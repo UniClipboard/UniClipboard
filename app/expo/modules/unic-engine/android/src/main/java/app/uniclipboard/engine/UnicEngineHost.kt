@@ -435,6 +435,9 @@ internal object UnicEngineHost {
     derpMapUrl: String? = null,
     hasFocusProvider: () -> Boolean,
   ): String {
+    if (!RootHistoryProbe.allowsLocalEngine(context)) {
+      throw RootHistoryProbe.failure("root history ownership does not allow a local Engine")
+    }
     foregroundFocusProvider = hasFocusProvider
     val app = ensureInitialized(context)
     resolvedDataDir = dataDir
@@ -488,6 +491,7 @@ internal object UnicEngineHost {
   }
 
   private fun startHeadlessEngine(app: Context): Engine? {
+    if (!RootHistoryProbe.allowsLocalEngine(app)) return null
     engine?.let {
       reconcileRuntimeState(app)
       reconcileBackgroundMonitors(app)
@@ -513,7 +517,7 @@ internal object UnicEngineHost {
 
     val name = BackgroundSyncPrefs.deviceName(app) ?: (Build.MODEL ?: "Android")
     return try {
-      startNewEngineInternal(app, dataDir, cacheDir, name)
+      startNewEngineInternal(app, dataDir, cacheDir, name, RootHistoryProbe.ordinaryDerpMap(app))
       Log.i(TAG, "Headless Go Engine started successfully")
       engine
     } catch (error: Exception) {
@@ -525,7 +529,7 @@ internal object UnicEngineHost {
   /** Called on [engineScope] so the broadcast and UI share one native Engine instance. */
   fun captureSmsCode(context: Context, code: String, cancel: CancelToken, isPending: () -> Boolean) {
     val app = context.applicationContext
-    if (!isSmsCapturePermitted(app)) return
+    if (!RootHistoryProbe.allowsLocalEngine(app) || !isSmsCapturePermitted(app)) return
     val eng = engine ?: startHeadlessEngine(ensureInitialized(app)) ?: return
     if (!isPending() || !isSmsCapturePermitted(app) || isEngineSuspended) return
     val request = JSONObject()
@@ -593,6 +597,9 @@ internal object UnicEngineHost {
           .put("observe", computeObserveCapability(app))
           .put("apply", computeApplyCapability(app)),
       )
+    if (!RootHistoryProbe.allowsLocalEngine(app)) {
+      throw RootHistoryProbe.failure("root history ownership does not allow a local Engine")
+    }
     Mobile.registerAndroidNetworkInterfaces(androidNetworkInterfaces)
     syncAndroidDefaultRoute(app)
     val eng = Mobile.newEngine(cfg.toString())
@@ -1421,7 +1428,7 @@ internal object UnicEngineHost {
         val destFile = File(clipDir, "clip-recv-${UUID.randomUUID()}.$ext")
         eng.exportPartToFile(leaseID, partID, destFile.canonicalPath)
         val appliedFp = fileImageFingerprint(destFile)
-        applied = writeImageToClipboardAware(app, destFile, allowWrite)
+        applied = writeImageToClipboardAware(app, destFile, mime, allowWrite)
         if (applied && observedClipboardVersion != null) {
           lastAppliedFingerprint = appliedFp
           lastObservedFingerprint = appliedFp
@@ -1534,7 +1541,7 @@ internal object UnicEngineHost {
           throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
         }
         appliedFingerprint = fileImageFingerprint(tmpFile)
-        applied = writeImageToClipboardAware(app, tmpFile)
+        applied = writeImageToClipboardAware(app, tmpFile, exportedMime)
         cleanupOldClipboardFiles(clipDir)
       } else {
         val previewJSON = eng.readHistoryFullText(historyID, 4194304L)
@@ -1608,12 +1615,21 @@ internal object UnicEngineHost {
   private fun writeImageToClipboardAware(
     app: Context,
     destFile: File,
+    mimeType: String = "image/png",
     allowWrite: ((String?) -> Boolean)? = null,
   ): Boolean {
     overlayController?.suppressLogcatBriefly()
     val contentUri = FileProvider.getUriForFile(app, "${app.packageName}.unic.fileprovider", destFile)
     if (!isForeground) {
-      if (overlayController?.hasOverlayPermission() == true) {
+      val method = BackgroundSyncPrefs.clipboardAccessMethod(app)
+      if (method == ClipboardAccessMethod.SHIZUKU && shizukuController?.hasPermission() == true) {
+        runCatching {
+          app.grantUriPermission("com.android.shell", contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (shizukuController?.writeImageUriSync(contentUri, mimeType, allowWrite, ::rememberClipboardWrite) == true) {
+          return true
+        }
+      } else if (overlayController?.hasOverlayPermission() == true) {
         return overlayController?.writeImageUriSync(contentUri, allowWrite, ::rememberClipboardWrite) == true
       }
       return false

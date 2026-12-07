@@ -11,7 +11,13 @@ import {
   type HistorySourceFilter,
 } from "@/utils/historyFilters";
 import { buildDeviceNameMap, mapEngineHistoryItem } from "./mapper";
-import { isNativeEngineAvailable, parseEngineError, unicEngineNative } from "./nativeModule";
+import {
+  isNativeEngineAvailable,
+  isRootModeRecoveryState,
+  parseEngineError,
+  unicEngineNative,
+  type RootModeRecoveryState,
+} from "./nativeModule";
 import type {
   ActionInfo,
   Capabilities,
@@ -40,7 +46,7 @@ import type {
 } from "./types";
 
 export type EngineMode = "loading" | "live" | "unavailable";
-export type BootStage = "loading" | "setup" | "onboarding" | "main";
+export type BootStage = "loading" | "setup" | "onboarding" | "main" | "root-recovery";
 export type SetupEntryMode = "first-install" | "later";
 
 const HISTORY_PAGE_SIZE = 50;
@@ -56,6 +62,7 @@ export interface EngineHistoryQueryFilters {
 interface EngineStoreState {
   mode: EngineMode;
   bootStage: BootStage;
+  rootModeRecoveryState: RootModeRecoveryState | null;
   setupEntryMode: SetupEntryMode;
   snapshot: EngineStateSnapshot | null;
   capabilities: Capabilities | null;
@@ -102,6 +109,7 @@ interface EngineStoreState {
 
   // Lifecycle & Setup actions
   bootstrap: () => Promise<void>;
+  showRootModeRecovery: (state: RootModeRecoveryState) => void;
   redetectSource: (customDir?: string) => Promise<void>;
   pickCustomSetupSource: () => Promise<void>;
   setSetupViewState: (state: SetupScreenViewState) => void;
@@ -544,9 +552,17 @@ async function startLiveEngineAndSubscribe(
   }
 }
 
+async function showRootModeRecoveryIfNeeded(get: () => EngineStoreState): Promise<boolean> {
+  const state = await unicEngineNative.getRootModeProbeState().catch(() => null);
+  if (!isRootModeRecoveryState(state)) return false;
+  get().showRootModeRecovery(state);
+  return true;
+}
+
 export const useEngineStore = create<EngineStoreState>((set, get) => ({
   mode: isNativeEngineAvailable() ? "loading" : "unavailable",
   bootStage: isNativeEngineAvailable() ? "loading" : "main",
+  rootModeRecoveryState: null,
   setupEntryMode: "first-install",
   snapshot: null,
   capabilities: null,
@@ -594,7 +610,8 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       return;
     }
 
-    set({ mode: "live", bootStage: "loading", lastError: null });
+    if (await showRootModeRecoveryIfNeeded(get)) return;
+    set({ mode: "live", bootStage: "loading", rootModeRecoveryState: null, lastError: null });
     try {
       const setupState = await unicEngineNative.openSetupFlow();
       if (!setupState.complete) unicEngineNative.recordStartup("setup");
@@ -604,6 +621,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
         try {
           await startLiveEngineAndSubscribe(set, get);
         } catch (engineErr) {
+          if (await showRootModeRecoveryIfNeeded(get)) return;
           const error = parseEngineError(engineErr);
           unicEngineNative.recordStartup("", error.code);
           set({
@@ -634,6 +652,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
         setupViewState: "w-clean",
       });
     } catch (err) {
+      if (await showRootModeRecoveryIfNeeded(get)) return;
       const error = parseEngineError(err);
       unicEngineNative.recordStartup("", error.code);
       set({
@@ -643,6 +662,19 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
         migrationErrorMessage: error.message,
       });
     }
+  },
+
+  showRootModeRecovery: (state) => {
+    if (get().bootStage !== "root-recovery") clearNativeListeners();
+    set({
+      mode: "live",
+      bootStage: "root-recovery",
+      rootModeRecoveryState: state,
+      snapshot: null,
+      capabilities: null,
+      pendingClipboardHint: null,
+      lastError: null,
+    });
   },
 
   redetectSource: async (customDir = "") => {

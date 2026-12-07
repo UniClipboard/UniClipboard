@@ -20,6 +20,7 @@ import { MATERIAL_SEED_COLOR } from '@/theme/colors';
 import { ClipboardAccessMethodSheetProvider } from './ClipboardAccessMethodSheet';
 import { AboutSection } from './android/AboutSection';
 import { AccountSection } from './android/AccountSection';
+import { BackgroundModeSection } from './android/BackgroundModeSection';
 import { BackgroundSection } from './android/BackgroundSection';
 import { ClipboardAccessSection } from './android/ClipboardAccessSection';
 import { DeveloperSection } from './android/DeveloperSection';
@@ -73,6 +74,7 @@ export function SettingsSubScreen() {
             {section === 'storage' ? <StorageSection /> : null}
             {section === 'network' ? <NetworkSection onEdit={setEdit} /> : null}
             {section === 'background' ? <BackgroundSection /> : null}
+            {section === 'backgroundMode' ? <BackgroundModeSection /> : null}
             {section === 'clipboard' ? <ClipboardAccessSection /> : null}
             {section === 'diagnostics' ? <DiagnosticsSection /> : null}
             {section === 'privacy' && !isFdroidBuild ? <PrivacySection /> : null}

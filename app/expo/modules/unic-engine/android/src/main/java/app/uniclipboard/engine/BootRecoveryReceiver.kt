@@ -24,7 +24,7 @@ class BootRecoveryReceiver : BroadcastReceiver() {
     if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) {
       return
     }
-    if (!BackgroundSyncPrefs.enabled(context)) return
+    if (!RootHistoryProbe.allowsLocalEngine(context) || !BackgroundSyncPrefs.enabled(context)) return
     if (ServiceStopRecord.lastReason(context) in ServiceStopRecord.USER_CHOSEN) return
     if (!BackgroundSyncPrefs.foregroundNotification(context)) return
 

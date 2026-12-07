@@ -1,0 +1,2405 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unic · Android 后台运行与 Magisk 模式重设计原型</title>
+<!--
+  Interactive design-review prototype for Unic Android:
+    Settings → Background activity (设置 → 后台运行)
+    and Background mode / Unic Magisk setup & recovery flow (后台运行模式).
+  Visual system: Material 3 Expressive (aligned with app/expo/src/theme/colors.android.ts
+  and SettingsHeroCard / SettingsSectionItem / SettingsListRow / SettingsSwitchRow).
+  Open directly in any browser. Zero external dependencies.
+-->
+<style>
+:root {
+  /* Workbench */
+  --wb-bg: #ebeef4;
+  --wb-surface: #ffffff;
+  --wb-surface-2: #f4f6fa;
+  --wb-border: #dce1ea;
+  --wb-text: #181b22;
+  --wb-muted: #5d6675;
+  --wb-faint: #8b94a3;
+  --wb-chip-active: #1d1b20;
+  --wb-chip-active-text: #ffffff;
+
+  /* Android Material 3 Expressive — Light (matching colors.android.ts) */
+  --m3-primary: #6750a4;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #eaddff;
+  --m3-on-primary-container: #21005d;
+  --m3-secondary-container: #e8def8;
+  --m3-on-secondary-container: #1d192b;
+  --m3-bg: #fef7ff;
+  --m3-surface-lowest: #ffffff;
+  --m3-surface-low: #f7f2fa;
+  --m3-surface-mid: #f3edf7;
+  --m3-surface-high: #ece6f0;
+  --m3-surface-highest: #e6e0e9;
+  --m3-on-surface: #1d1b20;
+  --m3-on-surface-variant: #49454f;
+  --m3-outline: #79747e;
+  --m3-outline-variant: #cac4d0;
+  --m3-inverse-surface: #322f35;
+  --m3-inverse-on-surface: #f5eff7;
+
+  /* Semantic Status Tokens */
+  --m3-warn-bg: #ffddb3;
+  --m3-warn-fg: #2b1700;
+  --m3-warn-sub: #543308;
+  --m3-warn-btn: #7c4d00;
+  --m3-warn-btn-fg: #ffffff;
+
+  --m3-err-bg: #f9dedc;
+  --m3-err-fg: #410e0b;
+  --m3-err-sub: #6b1d18;
+  --m3-err-btn: #b3261e;
+  --m3-err-btn-fg: #ffffff;
+
+  --m3-ok-bg: #d7f2df;
+  --m3-ok-fg: #0b3d1e;
+  --m3-ok-icon: #1b6d37;
+
+  --m3-info-bg: #e1ecff;
+  --m3-info-fg: #0c2e5e;
+
+  --m3-icon-bg: #e3e7ff;
+  --m3-icon-fg: #3b4a8b;
+  --m3-icon-muted-bg: #e6e0e9;
+  --m3-icon-muted-fg: #49454f;
+
+  --m3-switch-track-off: #e6e0e9;
+  --m3-switch-outline-off: #79747e;
+  --m3-switch-thumb-off: #79747e;
+  --m3-switch-track-on: #6750a4;
+  --m3-switch-thumb-on: #ffffff;
+  --m3-backdrop: rgba(20, 18, 24, 0.45);
+}
+
+html[data-theme="dark"] {
+  --wb-bg: #101217;
+  --wb-surface: #191c24;
+  --wb-surface-2: #222631;
+  --wb-border: #2c313f;
+  --wb-text: #eef1f7;
+  --wb-muted: #a0a9ba;
+  --wb-faint: #6f7889;
+  --wb-chip-active: #eaddff;
+  --wb-chip-active-text: #21005d;
+
+  --m3-primary: #d0bcff;
+  --m3-on-primary: #381e72;
+  --m3-primary-container: #4f378b;
+  --m3-on-primary-container: #eaddff;
+  --m3-secondary-container: #4a4458;
+  --m3-on-secondary-container: #e8def8;
+  --m3-bg: #141218;
+  --m3-surface-lowest: #0f0d13;
+  --m3-surface-low: #1d1b20;
+  --m3-surface-mid: #211f26;
+  --m3-surface-high: #2b2930;
+  --m3-surface-highest: #36343b;
+  --m3-on-surface: #e6e0e9;
+  --m3-on-surface-variant: #cac4d0;
+  --m3-outline: #938f99;
+  --m3-outline-variant: #49454f;
+  --m3-inverse-surface: #e6e0e9;
+  --m3-inverse-on-surface: #322f35;
+
+  --m3-warn-bg: #513507;
+  --m3-warn-fg: #ffddb3;
+  --m3-warn-sub: #f0c286;
+  --m3-warn-btn: #ffb95c;
+  --m3-warn-btn-fg: #462a00;
+
+  --m3-err-bg: #5c1916;
+  --m3-err-fg: #f9dedc;
+  --m3-err-sub: #f2b8b5;
+  --m3-err-btn: #f2b8b5;
+  --m3-err-btn-fg: #601410;
+
+  --m3-ok-bg: #163d25;
+  --m3-ok-fg: #c2f0cf;
+  --m3-ok-icon: #7bd896;
+
+  --m3-info-bg: #1b3154;
+  --m3-info-fg: #d1e4ff;
+
+  --m3-icon-bg: #313657;
+  --m3-icon-fg: #c5ceff;
+  --m3-icon-muted-bg: #36343b;
+  --m3-icon-muted-fg: #cac4d0;
+
+  --m3-switch-track-off: #36343b;
+  --m3-switch-outline-off: #938f99;
+  --m3-switch-thumb-off: #938f99;
+  --m3-switch-track-on: #d0bcff;
+  --m3-switch-thumb-on: #381e72;
+  --m3-backdrop: rgba(0, 0, 0, 0.62);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--wb-bg);
+  color: var(--wb-text);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Roboto", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Workbench Header */
+.wb-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--wb-surface);
+  border-bottom: 1px solid var(--wb-border);
+  padding: 12px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wb-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.wb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.wb-badge {
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.02em;
+}
+.wb-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+.wb-sub {
+  font-size: 12px;
+  color: var(--wb-muted);
+}
+.wb-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wb-btn {
+  appearance: none;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface-2);
+  color: var(--wb-text);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.wb-btn:hover { background: var(--wb-border); }
+
+.wb-scenarios {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.wb-scenarios-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--wb-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+.sc-chip {
+  appearance: none;
+  border: 1px solid var(--wb-border);
+  background: var(--wb-surface-2);
+  color: var(--wb-text);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+.sc-chip:hover { border-color: var(--m3-primary); }
+.sc-chip.active {
+  background: var(--wb-chip-active);
+  color: var(--wb-chip-active-text);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+/* Main Stage */
+.stage {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+  display: grid;
+  grid-template-columns: 405px 1fr;
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .stage {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+}
+
+/* Android Device Frame */
+.phone-wrap {
+  position: sticky;
+  top: 110px;
+}
+.phone {
+  width: 393px;
+  height: 832px;
+  border-radius: 42px;
+  background: var(--m3-bg);
+  color: var(--m3-on-surface);
+  box-shadow: 0 24px 60px -16px rgba(15, 20, 35, 0.28), 0 0 0 8px #1e2028, 0 0 0 9px rgba(255,255,255,0.08);
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+}
+
+/* Status Bar */
+.status-bar {
+  height: 36px;
+  padding: 0 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--m3-on-surface);
+  flex-shrink: 0;
+  background: var(--m3-bg);
+  z-index: 5;
+}
+.sb-left { display: flex; align-items: center; gap: 8px; }
+.sb-right { display: flex; align-items: center; gap: 6px; }
+
+/* Top App Bar */
+.app-bar {
+  height: 56px;
+  padding: 0 12px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--m3-bg);
+  flex-shrink: 0;
+  z-index: 5;
+}
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  border: none;
+  background: transparent;
+  color: var(--m3-on-surface);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.icon-btn:hover { background: rgba(127, 127, 127, 0.12); }
+.app-bar-title {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  flex: 1;
+}
+.app-bar-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface-variant);
+}
+
+/* Screen Viewport */
+.screen-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 16px 32px;
+  scrollbar-width: thin;
+}
+.screen-scroll::-webkit-scrollbar { width: 4px; }
+.screen-scroll::-webkit-scrollbar-thumb { background: rgba(127,127,127,0.25); border-radius: 4px; }
+
+/* Gesture Bar */
+.nav-bar {
+  height: 22px;
+  display: grid;
+  place-items: center;
+  background: var(--m3-bg);
+  flex-shrink: 0;
+}
+.nav-pill {
+  width: 116px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--m3-on-surface);
+  opacity: 0.45;
+}
+
+/* M3 Expressive Components */
+.hero-card {
+  border-radius: 28px;
+  padding: 18px 18px;
+  background: var(--m3-surface-mid);
+  color: var(--m3-on-surface);
+  transition: background 0.2s, color 0.2s;
+}
+.hero-card.primary {
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+}
+.hero-card.warning {
+  background: var(--m3-warn-bg);
+  color: var(--m3-warn-fg);
+}
+.hero-card.error {
+  background: var(--m3-err-bg);
+  color: var(--m3-err-fg);
+}
+.hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.hero-title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.hero-desc {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+.hero-status-strip {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(127, 127, 127, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.status-dot-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.dot.ok { background: var(--m3-ok-icon); }
+.dot.warn { background: var(--m3-warn-btn); }
+.dot.err { background: var(--m3-err-btn); }
+.dot.off { background: var(--m3-outline); }
+.dot.spin {
+  background: transparent;
+  border: 2px solid var(--m3-primary);
+  border-top-color: transparent;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* M3 Switch */
+.m3-switch {
+  position: relative;
+  width: 52px;
+  height: 32px;
+  border-radius: 16px;
+  border: 2px solid var(--m3-switch-outline-off);
+  background: var(--m3-switch-track-off);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.18s ease;
+  padding: 0;
+}
+.m3-switch::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--m3-switch-thumb-off);
+  transform: translateY(-50%);
+  transition: all 0.18s ease;
+}
+.m3-switch.on {
+  border-color: var(--m3-switch-track-on);
+  background: var(--m3-switch-track-on);
+}
+.m3-switch.on::after {
+  left: 24px;
+  width: 24px;
+  height: 24px;
+  background: var(--m3-switch-thumb-on);
+}
+.m3-switch.disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+/* Section Groups (M3 Expressive grouped rows: 20dp outer, 4dp inner, 2dp gap) */
+.section-label {
+  margin: 22px 0 8px 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--m3-primary);
+  letter-spacing: 0.01em;
+}
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row {
+  background: var(--m3-surface-mid);
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: filter 0.12s, background 0.15s;
+  text-align: left;
+  border: none;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+}
+.row.static { cursor: default; }
+.row:first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.row:last-child { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.row:not(.static):not(.disabled):hover { filter: brightness(0.97); }
+html[data-theme="dark"] .row:not(.static):not(.disabled):hover { filter: brightness(1.08); }
+.row.disabled { opacity: 0.5; cursor: not-allowed; }
+
+.row.tone-warning {
+  background: var(--m3-warn-bg);
+  color: var(--m3-warn-fg);
+}
+.row.tone-warning .row-desc { color: var(--m3-warn-sub); }
+
+.row.tone-error {
+  background: var(--m3-err-bg);
+  color: var(--m3-err-fg);
+}
+.row.tone-error .row-desc { color: var(--m3-err-sub); }
+
+.row.tone-ok {
+  background: var(--m3-surface-mid);
+}
+
+.row-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--m3-icon-bg);
+  color: var(--m3-icon-fg);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.row-icon.muted { background: var(--m3-icon-muted-bg); color: var(--m3-icon-muted-fg); }
+.row-icon.ok { background: var(--m3-ok-bg); color: var(--m3-ok-icon); }
+.row-icon.warn { background: transparent; color: var(--m3-warn-fg); width: 28px; height: 28px; }
+.row-icon.err { background: transparent; color: var(--m3-err-btn); width: 28px; height: 28px; }
+
+.row-body {
+  flex: 1;
+  min-width: 0;
+}
+.row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.row-title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.row-desc {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: var(--m3-on-surface-variant);
+}
+.row-trailing {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  color: var(--m3-on-surface-variant);
+  font-size: 13px;
+  font-weight: 500;
+}
+.row-trailing.action-text { color: var(--m3-primary); font-weight: 600; }
+
+/* Inline Pills & Tags */
+.pill-btn {
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pill-btn.warn { background: var(--m3-warn-btn); color: var(--m3-warn-btn-fg); }
+.pill-btn.err { background: var(--m3-err-btn); color: var(--m3-err-btn-fg); }
+.pill-btn.primary { background: var(--m3-primary); color: var(--m3-on-primary); }
+.pill-btn.tonal { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+
+.mini-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  letter-spacing: 0.01em;
+}
+.mini-tag.preview { background: var(--m3-primary-container); color: var(--m3-on-primary-container); }
+.mini-tag.ok { background: var(--m3-ok-bg); color: var(--m3-ok-fg); }
+.mini-tag.warn { background: var(--m3-warn-bg); color: var(--m3-warn-fg); }
+.mini-tag.err { background: var(--m3-err-bg); color: var(--m3-err-fg); }
+.mini-tag.muted { background: var(--m3-surface-highest); color: var(--m3-on-surface-variant); }
+
+.section-footer {
+  margin: 8px 8px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--m3-on-surface-variant);
+}
+
+/* Action Strip inside warning/error row */
+.banner-card {
+  border-radius: 4px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.banner-card:first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.banner-card:last-child { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.banner-card.warn { background: var(--m3-warn-bg); color: var(--m3-warn-fg); }
+.banner-card.warn .banner-desc { color: var(--m3-warn-sub); }
+.banner-card.err { background: var(--m3-err-bg); color: var(--m3-err-fg); }
+.banner-card.err .banner-desc { color: var(--m3-err-sub); }
+.banner-head { display: flex; align-items: flex-start; gap: 10px; }
+.banner-title { font-size: 14px; font-weight: 600; line-height: 1.35; }
+.banner-desc { font-size: 12.5px; line-height: 1.45; margin-top: 3px; }
+.banner-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-left: 30px; }
+.text-link-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.text-link-btn:hover { background: rgba(0, 0, 0, 0.08); }
+
+/* Sub-page: Mode Selection Cards & Checklist */
+.mode-card {
+  background: var(--m3-surface-mid);
+  border-radius: 20px;
+  padding: 15px 16px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.mode-card + .mode-card { margin-top: 10px; }
+.mode-card.selected {
+  border-color: var(--m3-primary);
+  background: var(--m3-surface-low);
+}
+.mode-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.radio {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--m3-outline);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.mode-card.selected .radio { border-color: var(--m3-primary); }
+.mode-card.selected .radio::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--m3-primary);
+}
+.mode-note {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--m3-surface-high);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--m3-on-surface-variant);
+}
+
+/* Setup Steps */
+.step-row {
+  background: var(--m3-surface-mid);
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border-radius: 4px;
+}
+.step-row:first-child { border-top-left-radius: 20px; border-top-right-radius: 20px; }
+.step-row:last-child { border-bottom-left-radius: 20px; border-bottom-right-radius: 20px; }
+.step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--m3-surface-highest);
+  color: var(--m3-on-surface-variant);
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.step-num.done { background: var(--m3-ok-bg); color: var(--m3-ok-icon); }
+.step-num.current { background: var(--m3-primary); color: var(--m3-on-primary); }
+.step-num.warn { background: var(--m3-warn-bg); color: var(--m3-warn-btn); }
+.step-body { flex: 1; min-width: 0; }
+.step-title { font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.step-desc { margin-top: 3px; font-size: 12.5px; line-height: 1.45; color: var(--m3-on-surface-variant); }
+.step-actions { margin-top: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Full-width M3 Buttons */
+.m3-btn {
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  padding: 12px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  width: 100%;
+  text-align: center;
+  transition: opacity 0.15s, filter 0.15s;
+}
+.m3-btn.filled { background: var(--m3-primary); color: var(--m3-on-primary); }
+.m3-btn.tonal { background: var(--m3-secondary-container); color: var(--m3-on-secondary-container); }
+.m3-btn.outlined {
+  background: transparent;
+  color: var(--m3-primary);
+  border: 1px solid var(--m3-outline);
+}
+.m3-btn.danger-outlined {
+  background: transparent;
+  color: var(--m3-err-btn);
+  border: 1px solid var(--m3-outline-variant);
+}
+.m3-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.m3-btn + .m3-btn { margin-top: 8px; }
+
+/* Fact Table inside Active Status Card */
+.fact-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(127, 127, 127, 0.18);
+  font-size: 12.5px;
+}
+.fact-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fact-k { opacity: 0.78; }
+.fact-v { font-weight: 600; text-align: right; }
+
+/* Modal Bottom Sheet & Dialog inside Phone */
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--m3-backdrop);
+  z-index: 30;
+  display: none;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.overlay.open { display: flex; }
+.overlay.center { justify-content: center; align-items: center; padding: 24px; }
+
+.sheet {
+  background: var(--m3-surface-low);
+  color: var(--m3-on-surface);
+  border-top-left-radius: 28px;
+  border-top-right-radius: 28px;
+  padding: 12px 18px 24px;
+  max-height: 82%;
+  overflow-y: auto;
+  animation: slideUp 0.2s ease-out;
+}
+@keyframes slideUp {
+  from { transform: translateY(28px); opacity: 0.5; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--m3-outline-variant);
+  margin: 0 auto 14px;
+}
+.sheet-title { font-size: 18px; font-weight: 600; }
+.sheet-sub { margin-top: 4px; font-size: 13px; line-height: 1.45; color: var(--m3-on-surface-variant); }
+
+.dialog {
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface);
+  border-radius: 28px;
+  padding: 22px 22px 16px;
+  width: 100%;
+  max-width: 330px;
+  box-shadow: 0 16px 40px rgba(0,0,0,0.3);
+}
+.dialog-title { font-size: 19px; font-weight: 600; line-height: 1.3; }
+.dialog-body { margin-top: 12px; font-size: 13.5px; line-height: 1.55; color: var(--m3-on-surface-variant); }
+.dialog-actions {
+  margin-top: 20px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.dialog-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--m3-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dialog-btn:hover { background: rgba(103, 80, 164, 0.12); }
+
+/* Snackbar inside Phone */
+.snackbar {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 30px;
+  background: var(--m3-inverse-surface);
+  color: var(--m3-inverse-on-surface);
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  z-index: 35;
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: all 0.2s ease;
+}
+.snackbar.show { opacity: 1; transform: translateY(0); }
+
+/* Right-hand Design Spec & Review Panel */
+.spec-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.spec-card {
+  background: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  border-radius: 16px;
+  padding: 18px 20px;
+}
+.spec-card h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spec-card p, .spec-card li {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--wb-muted);
+}
+.spec-card ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.spec-card li + li { margin-top: 5px; }
+.spec-card strong { color: var(--wb-text); }
+
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.check-item {
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+  border-radius: 12px;
+  padding: 12px;
+}
+.check-q { font-size: 12.5px; font-weight: 700; color: var(--wb-text); }
+.check-a { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--wb-muted); }
+
+.copy-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-top: 8px;
+}
+.copy-table th, .copy-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--wb-border);
+  vertical-align: top;
+}
+.copy-table th {
+  color: var(--wb-faint);
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.copy-table td { color: var(--wb-muted); line-height: 1.5; }
+.copy-table td:first-child { color: var(--wb-text); font-weight: 600; white-space: nowrap; }
+
+.live-state-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.kv-pill {
+  background: var(--wb-surface-2);
+  border: 1px solid var(--wb-border);
+  border-radius: 8px;
+  padding: 4px 9px;
+  font-size: 11.5px;
+  color: var(--wb-muted);
+}
+.kv-pill b { color: var(--wb-text); }
+</style>
+</head>
+<body>
+
+<header class="wb-header">
+  <div class="wb-top">
+    <div class="wb-brand">
+      <span class="wb-badge">Design Review</span>
+      <div>
+        <div class="wb-title">Unic Android · 设置 → 后台运行 重设计</div>
+        <div class="wb-sub">M3 Expressive · 完整可点击流程（普通模式 / 首次配置 Unic Magisk / 运行中 / 故障恢复 / 切回普通模式）</div>
+      </div>
+    </div>
+    <div class="wb-tools">
+      <button class="wb-btn" id="btnToggleTheme">切换深色模式</button>
+      <button class="wb-btn" id="btnReset">重置当前场景</button>
+    </div>
+  </div>
+  <div class="wb-scenarios" id="scenarioBar">
+    <span class="wb-scenarios-label">场景切换</span>
+  </div>
+</header>
+
+<main class="stage">
+  <!-- Interactive Android Device -->
+  <div class="phone-wrap">
+    <div class="phone" id="phone">
+      <div class="status-bar">
+        <div class="sb-left">
+          <span>9:39</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" opacity="0.7"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8z"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M8.5 14.5c1 1.3 2.1 1.8 3.5 1.8s2.5-.5 3.5-1.8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </div>
+        <div class="sb-right">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3a4.237 4.237 0 0 0-6 0zm-4-4l2 2a7.074 7.074 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M2 22h20V2z"/></svg>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M15.67 4H14V2h-4v2H8.33C7.6 4 7 4.6 7 5.33v15.33C7 21.4 7.6 22 8.33 22h7.33c.74 0 1.34-.6 1.34-1.33V5.33C17 4.6 16.4 4 15.67 4z"/></svg>
+        </div>
+      </div>
+
+      <div class="app-bar" id="appBar"></div>
+      <div class="screen-scroll" id="screenScroll"></div>
+
+      <div class="nav-bar"><div class="nav-pill"></div></div>
+
+      <!-- Bottom Sheet Overlay -->
+      <div class="overlay" id="sheetOverlay">
+        <div class="sheet" id="sheetContent"></div>
+      </div>
+
+      <!-- Alert Dialog Overlay -->
+      <div class="overlay center" id="dialogOverlay">
+        <div class="dialog" id="dialogContent"></div>
+      </div>
+
+      <!-- Snackbar -->
+      <div class="snackbar" id="snackbar"></div>
+    </div>
+  </div>
+
+  <!-- Design Rationale & Review Guide -->
+  <section class="spec-panel">
+    <div class="spec-card">
+      <h2>当前原型实时状态</h2>
+      <p id="scenarioExplain"></p>
+      <div class="live-state-bar" id="liveStateBar"></div>
+    </div>
+
+    <div class="spec-card">
+      <h2>核心信息架构调整（对照 Build 230 截图）</h2>
+      <ul>
+        <li><strong>顶部主开关兼任「全局状态锚点」：</strong>「后台自动同步」Hero 卡片底部新增一行实时状态条，一眼区分 <em>运行中 / 需要处理 / 已暂停 / 已关闭</em>，避免用户猜开关开了但到底有没有在同步。</li>
+        <li><strong>将「后台运行模式」独立到主开关正下方：</strong>不再把「Magisk 后台同步」塞在「后台同步」的下载/上传开关旁边。普通用户只看到平静的一行 <code>普通模式 · 系统后台服务</code>，无需理解 Root；Magisk 用户点击进入专用配置与状态页。</li>
+        <li><strong>「剪贴板读取方式」职责单一且边界清晰：</strong>固定使用「剪贴板读取方式」命名。普通模式下展示定时轮询 / ADB 事件 / Shizuku 及对应授权状态；Magisk 预览模式下明确标示 <code>Shizuku（Magisk 预览必需）</code>，缺授权时给出直达按钮。</li>
+        <li><strong>用可验证信号驱动 Unic Magisk 向导：</strong>把原生三颗灰按钮重构为「模式选择 + 4 步可验证向导（兼容模块 → 重启生效 → Shizuku 授权 → 显式启用）」与「运行态/故障恢复卡片」。</li>
+        <li><strong>任何异常态都能一键安全退回：</strong>Shizuku 失效、模块版本不兼容、模块被禁用/移除、强行停止后暂停均有专属恢复动作，并始终提供 <code>切回普通模式</code>（明确保留本机档案、设备配对与历史记录）。</li>
+      </ul>
+    </div>
+
+    <div class="spec-card">
+      <h2>评审验证清单（Design Review）</h2>
+      <div class="check-grid">
+        <div class="check-item">
+          <div class="check-q">1. 哪项设置控制剪贴板读取？</div>
+          <div class="check-a">独立的「剪贴板读取 → 剪贴板读取方式」分组，显示当前方式、就绪状态或缺失授权的一键修复按钮。</div>
+        </div>
+        <div class="check-item">
+          <div class="check-q">2. 后台同步当前是否在运行？</div>
+          <div class="check-a">顶部「后台自动同步」卡片底栏 + 「后台运行模式」摘要实时反映已确认模式与实际同步状态（而非只看开关位置）。</div>
+        </div>
+        <div class="check-item">
+          <div class="check-q">3. 如何切回普通模式？</div>
+          <div class="check-a">异常横幅直接提供「切回普通模式」入口；正常运行时进入「后台运行模式」底部即可切换，并明确告知保留配对与历史。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spec-card">
+      <h2>简体中文文案与状态映射表</h2>
+      <table class="copy-table">
+        <thead>
+          <tr><th>状态 / 场景</th><th>主页面摘要与提示</th><th>主操作 / 退路</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>普通模式 · 未授权</td>
+            <td>模式：普通模式 · 系统后台服务<br>剪贴板：定时轮询 → 警告「还需允许剪贴板访问」</td>
+            <td>去授权 / 更改读取方式</td>
+          </tr>
+          <tr>
+            <td>普通模式 · 运行中</td>
+            <td>顶栏：普通模式运行中<br>剪贴板：Shizuku → 已就绪</td>
+            <td>正常调节同步方向与网络策略</td>
+          </tr>
+          <tr>
+            <td>首次配置 Magisk</td>
+            <td>4 步可验证引导：1. 在 Magisk 安装兼容 Unic Magisk 模块 → 2. 重启设备 → 3. 配置并授权 Shizuku → 4. 启用 Magisk 模式（明示纯文本预览限制）</td>
+            <td>查看安装指引 / 重新检测 / 配置 Shizuku / 启用 Magisk 模式</td>
+          </tr>
+          <tr>
+            <td>Magisk · 运行中</td>
+            <td>顶栏：Magisk 模式运行中（纯文本预览）<br>明示划掉最近任务可继续运行；强行停止会暂停</td>
+            <td>进入「后台运行模式」查看详情或切回普通模式</td>
+          </tr>
+          <tr>
+            <td>故障 · Shizuku 未授权</td>
+            <td>「Magisk 预览版需要 Shizuku 才能自动读取剪贴板」</td>
+            <td>去授权 Shizuku / 切回普通模式</td>
+          </tr>
+          <tr>
+            <td>故障 · 版本不兼容</td>
+            <td>「Unic Magisk (v2.1.0) 与当前 Unic (v2.3.0) 不兼容，后台同步已暂停」</td>
+            <td>更新模块指引 / 切回普通模式</td>
+          </tr>
+          <tr>
+            <td>故障 · 模块已移除</td>
+            <td>「未检测到 Unic Magisk 模块（可能已禁用、卸载或处于安全模式）」</td>
+            <td>切回普通模式（主按钮）/ 重新检测</td>
+          </tr>
+          <tr>
+            <td>故障 · 强行停止</td>
+            <td>「应用已被系统强行停止，Magisk 后台同步已暂停，需手动恢复」</td>
+            <td>恢复 Magisk 同步 / 切回普通模式</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------------------
+// State Model (Strictly backed by verifiable app/runtime signals)
+// ---------------------------------------------------------------------------
+const SCENARIOS = [
+  {
+    id: 'ordinary-blocked',
+    label: '1. 普通模式 · 未授权',
+    explain: '对照 Build 230 原始截图：普通用户刚开启后台自动同步，但「定时轮询」尚未授予悬浮窗权限。页面第一时间标出需要处理的事项，同时「后台运行模式」安静显示为普通模式，不向普通用户抛 Root 概念。',
+    state: {
+      screen: 'main',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'ordinary', // 'ordinary' | 'magisk'
+      magiskHealth: 'idle', // 'idle' | 'switching' | 'running' | 'recovering' | 'missing-shizuku' | 'version-mismatch' | 'module-missing' | 'force-stopped' | 'unavailable'
+      moduleStatus: 'not-installed', // 'not-installed' | 'needs-reboot' | 'version-mismatch' | 'compatible' | 'removed'
+      moduleVersion: null,
+      appVersion: '2.3.0',
+      clipboardMethod: 'overlay-polling', // 'overlay-polling' | 'overlay-event' | 'shizuku'
+      clipboardAuth: 'permission-required', // 'ready' | 'permission-required' | 'service-unavailable' | 'monitoring-setup-required'
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: false,
+      smsCapture: false,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+  {
+    id: 'ordinary-ready',
+    label: '2. 普通模式 · 运行中',
+    explain: '普通模式健康运行状态：使用 Shizuku 读取剪贴板且已就绪，顶部状态条与剪贴板卡片一致显示「运行中 / 已就绪」。',
+    state: {
+      screen: 'main',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'ordinary',
+      magiskHealth: 'idle',
+      moduleStatus: 'not-installed',
+      moduleVersion: null,
+      appVersion: '2.3.0',
+      clipboardMethod: 'shizuku',
+      clipboardAuth: 'ready',
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: true,
+      smsCapture: true,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+  {
+    id: 'magisk-setup',
+    label: '3. 首次配置 Magisk',
+    explain: '直接打开「后台运行模式」页的首次配置流程。你可以按顺序点击模拟：安装 Unic Magisk 模块 → 重启检测 → 配置并授权 Shizuku → 显式启用 Magisk 模式。',
+    state: {
+      screen: 'mode',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'ordinary',
+      selectedDraftMode: 'magisk',
+      magiskHealth: 'idle',
+      moduleStatus: 'not-installed',
+      moduleVersion: null,
+      appVersion: '2.3.0',
+      clipboardMethod: 'overlay-polling',
+      clipboardAuth: 'ready',
+      shizukuState: 'not-running', // 'not-running' | 'unauthorized' | 'ready'
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: true,
+      smsCapture: false,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+  {
+    id: 'magisk-active',
+    label: '4. Magisk · 运行中',
+    explain: 'Unic Magisk 独立后台已激活且 Shizuku 已授权。主页面明确显示「Magisk 模式运行中（纯文本预览）」，剪贴板读取区说明当前预览依赖 Shizuku；点击「后台运行模式」可查看可验证运行事实或切回普通模式。',
+    state: {
+      screen: 'main',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'magisk',
+      magiskHealth: 'running',
+      moduleStatus: 'compatible',
+      moduleVersion: '2.3.0',
+      appVersion: '2.3.0',
+      clipboardMethod: 'shizuku',
+      clipboardAuth: 'ready',
+      shizukuState: 'ready',
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: true,
+      smsCapture: false,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+  {
+    id: 'fault-shizuku',
+    label: '5. 故障 · Shizuku 失效',
+    explain: 'Magisk 独立进程运行中，但设备重启后 Shizuku 未启动或授权丢失。主页面与模式页均清晰区分：后台进程在线，但自动读取剪贴板受阻，提供直达「打开 Shizuku / 去授权」与「切回普通模式」。',
+    state: {
+      screen: 'main',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'magisk',
+      magiskHealth: 'missing-shizuku',
+      moduleStatus: 'compatible',
+      moduleVersion: '2.3.0',
+      appVersion: '2.3.0',
+      clipboardMethod: 'shizuku',
+      clipboardAuth: 'service-unavailable',
+      shizukuState: 'not-running',
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: true,
+      smsCapture: false,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+  {
+    id: 'fault-mismatch',
+    label: '6. 故障 · 版本不兼容',
+    explain: '用户升级了 Unic APK (v2.3.0)，但 Unic Magisk 模块仍停留在 v2.1.0。为防止旧版引擎损坏档案，Magisk 同步已暂停，并给出更新模块步骤或立即切回普通模式的安全退路。',
+    state: {
+      screen: 'main',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'magisk',
+      magiskHealth: 'version-mismatch',
+      moduleStatus: 'version-mismatch',
+      moduleVersion: '2.1.0',
+      appVersion: '2.3.0',
+      clipboardMethod: 'shizuku',
+      clipboardAuth: 'ready',
+      shizukuState: 'ready',
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: true,
+      smsCapture: false,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+  {
+    id: 'fault-removed',
+    label: '7. 故障 · 模块已移除',
+    explain: '用户在 Magisk 中禁用或卸载了 Unic Magisk 模块，或手机重启进了安全模式。主操作直接突出「切回普通模式（保留全部数据）」，让用户零恐慌恢复同步。',
+    state: {
+      screen: 'main',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'magisk',
+      magiskHealth: 'module-missing',
+      moduleStatus: 'removed',
+      moduleVersion: null,
+      appVersion: '2.3.0',
+      clipboardMethod: 'shizuku',
+      clipboardAuth: 'ready',
+      shizukuState: 'ready',
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: false,
+      smsCapture: false,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+  {
+    id: 'fault-forcestop',
+    label: '8. 故障 · 强行停止',
+    explain: '用户在 Android 系统设置中对 Unic 执行了「强行停止」。与从最近任务划掉不同，强行停止会显式暂停 Magisk 后台活动，需用户手动点按「恢复 Magisk 同步」或「切回普通模式」。',
+    state: {
+      screen: 'main',
+      bgEnabled: true,
+      tempDisabled: false,
+      mode: 'magisk',
+      magiskHealth: 'force-stopped',
+      moduleStatus: 'compatible',
+      moduleVersion: '2.3.0',
+      appVersion: '2.3.0',
+      clipboardMethod: 'shizuku',
+      clipboardAuth: 'ready',
+      shizukuState: 'ready',
+      bgDownload: true,
+      bgUpload: true,
+      cellularSync: true,
+      smsCapture: false,
+      fgNotification: true,
+      ignoreBattery: true,
+      excludeRecents: false,
+    },
+  },
+];
+
+let currentScenarioId = 'ordinary-blocked';
+let state = {};
+let snackTimer = null;
+
+const METHOD_NAMES = {
+  'overlay-polling': '定时轮询',
+  'overlay-event': 'ADB 事件',
+  'shizuku': 'Shizuku',
+};
+
+const METHOD_READY_DESC = {
+  'overlay-polling': '每秒检查一次剪贴板',
+  'overlay-event': '仅在复制事件发生后读取',
+  'shizuku': '通过 Shizuku 读取，无需悬浮窗',
+};
+
+// SVG Icon Helpers
+const SVG = {
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>',
+  chevron: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>',
+  layers: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11.99 18.54l-7.37-5.73L3 14.07l9 7 9-7-1.63-1.27-7.38 5.74zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27L12 16z"/></svg>',
+  terminal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+  warn: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>',
+  check: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  settings: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.37 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.57 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>',
+  shield: '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>',
+};
+
+function loadScenario(id) {
+  currentScenarioId = id;
+  const sc = SCENARIOS.find(s => s.id === id) || SCENARIOS[0];
+  state = JSON.parse(JSON.stringify(sc.state));
+  closeOverlays();
+  renderScenarioBar();
+  render();
+}
+
+function showSnack(msg) {
+  const el = document.getElementById('snackbar');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(snackTimer);
+  snackTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function closeOverlays() {
+  document.getElementById('sheetOverlay').classList.remove('open');
+  document.getElementById('dialogOverlay').classList.remove('open');
+}
+
+function openDialog({ title, body, confirmText, cancelText = '取消', onConfirm }) {
+  const box = document.getElementById('dialogContent');
+  box.innerHTML = `
+    <div class="dialog-title">${title}</div>
+    <div class="dialog-body">${body}</div>
+    <div class="dialog-actions">
+      ${cancelText ? `<button class="dialog-btn" id="dlgCancel">${cancelText}</button>` : ''}
+      <button class="dialog-btn" id="dlgConfirm">${confirmText}</button>
+    </div>
+  `;
+  const overlay = document.getElementById('dialogOverlay');
+  overlay.classList.add('open');
+  if (cancelText) {
+    document.getElementById('dlgCancel').onclick = closeOverlays;
+  }
+  document.getElementById('dlgConfirm').onclick = () => {
+    closeOverlays();
+    if (onConfirm) onConfirm();
+  };
+}
+
+function openSheet(html) {
+  const box = document.getElementById('sheetContent');
+  box.innerHTML = `<div class="sheet-handle"></div>${html}`;
+  document.getElementById('sheetOverlay').classList.add('open');
+}
+
+// ---------------------------------------------------------------------------
+// Derived Status Summary (Answers: Is background sync actually active?)
+// ---------------------------------------------------------------------------
+function getOverallStatus() {
+  if (!state.bgEnabled) {
+    return { tone: 'neutral', dot: 'off', label: '后台自动同步已关闭', detail: '仅在前台打开 Unic 时同步' };
+  }
+  if (state.mode === 'magisk') {
+    switch (state.magiskHealth) {
+      case 'running':
+        return { tone: 'primary', dot: 'ok', label: 'Magisk 模式运行中', detail: '纯文本预览 · 划掉最近任务可继续' };
+      case 'switching':
+        return { tone: 'neutral', dot: 'spin', label: '正在切换运行模式…', detail: '正在移交本机档案锁' };
+      case 'recovering':
+        return { tone: 'neutral', dot: 'spin', label: 'Magisk 引擎正在恢复…', detail: '等待独立后台进程就绪' };
+      case 'missing-shizuku':
+        return { tone: 'warning', dot: 'warn', label: 'Magisk 运行受限：缺少 Shizuku', detail: '无法自动读取剪贴板，需授权 Shizuku' };
+      case 'version-mismatch':
+        return { tone: 'error', dot: 'err', label: 'Magisk 同步已暂停：模块版本不兼容', detail: '请更新 Unic Magisk 或切回普通模式' };
+      case 'module-missing':
+        return { tone: 'error', dot: 'err', label: 'Magisk 同步不可用：未检测到模块', detail: '建议切回普通模式（保留全部数据）' };
+      case 'force-stopped':
+        return { tone: 'warning', dot: 'warn', label: 'Magisk 同步已暂停（强行停止）', detail: '需手动恢复同步或切回普通模式' };
+      case 'unavailable':
+        return { tone: 'error', dot: 'err', label: 'Magisk 引擎启动失败', detail: '可重试启动或切回普通模式' };
+    }
+  }
+  // Ordinary mode
+  if (state.clipboardAuth !== 'ready') {
+    return { tone: 'primary', dot: 'warn', label: '普通模式 · 待授予剪贴板访问', detail: '后台读取尚未就绪' };
+  }
+  return { tone: 'primary', dot: 'ok', label: '普通模式运行中', detail: `${METHOD_NAMES[state.clipboardMethod]} · 已就绪` };
+}
+
+// ---------------------------------------------------------------------------
+// Render Main Screen: 设置 → 后台运行
+// ---------------------------------------------------------------------------
+function renderMainScreen() {
+  const overall = getOverallStatus();
+  const isMagisk = state.mode === 'magisk';
+  const magiskBroken = isMagisk && !['running', 'switching', 'recovering'].includes(state.magiskHealth);
+
+  // Mode row summary
+  let modeDesc = '普通模式 · 系统后台服务（推荐大多数用户）';
+  let modeBadge = '';
+  let modeTrailing = '更改';
+  if (isMagisk) {
+    if (state.magiskHealth === 'running') {
+      modeDesc = 'Magisk 模式 · 独立后台运行中（划掉最近任务不中断）';
+      modeBadge = '<span class="mini-tag preview">纯文本预览</span>';
+      modeTrailing = '管理';
+    } else if (state.magiskHealth === 'switching' || state.magiskHealth === 'recovering') {
+      modeDesc = 'Magisk 模式 · 正在移交后台进程…';
+      modeBadge = '<span class="mini-tag muted">处理中</span>';
+      modeTrailing = '查看';
+    } else {
+      modeDesc = 'Magisk 模式 · 需要处理';
+      modeBadge = '<span class="mini-tag err">已暂停</span>';
+      modeTrailing = '处理';
+    }
+  }
+
+  // Magisk inline recovery banner right under mode row (only when broken)
+  let magiskAlertHtml = '';
+  if (isMagisk && state.magiskHealth === 'version-mismatch') {
+    magiskAlertHtml = `
+      <div class="banner-card err">
+        <div class="banner-head">
+          <div class="row-icon err">${SVG.warn}</div>
+          <div class="row-body">
+            <div class="banner-title">Unic Magisk 模块版本不兼容</div>
+            <div class="banner-desc">当前模块为 v${state.moduleVersion}，需升级至匹配 Unic v${state.appVersion} 的版本；在此之前可随时切回普通模式。</div>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button class="pill-btn err" id="btnQuickUpdateModule">查看更新步骤</button>
+          <button class="text-link-btn" id="btnQuickFallback">切回普通模式</button>
+        </div>
+      </div>
+    `;
+  } else if (isMagisk && state.magiskHealth === 'module-missing') {
+    magiskAlertHtml = `
+      <div class="banner-card err">
+        <div class="banner-head">
+          <div class="row-icon err">${SVG.warn}</div>
+          <div class="row-body">
+            <div class="banner-title">未检测到 Unic Magisk 模块</div>
+            <div class="banner-desc">模块可能已在 Magisk 中禁用、移除，或设备处于安全模式。切回普通模式会保留全部配对与历史记录。</div>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button class="pill-btn err" id="btnQuickFallback">切回普通模式</button>
+          <button class="text-link-btn" id="btnQuickRecheckModule">重新检测</button>
+        </div>
+      </div>
+    `;
+  } else if (isMagisk && state.magiskHealth === 'force-stopped') {
+    magiskAlertHtml = `
+      <div class="banner-card warn">
+        <div class="banner-head">
+          <div class="row-icon warn">${SVG.warn}</div>
+          <div class="row-body">
+            <div class="banner-title">已因系统「强行停止」暂停</div>
+            <div class="banner-desc">从最近任务划掉 Unic 不会中断 Magisk 同步；但在系统设置中强行停止后，需要你手动恢复。</div>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button class="pill-btn warn" id="btnQuickResumeMagisk">恢复 Magisk 同步</button>
+          <button class="text-link-btn" id="btnQuickFallback">切回普通模式</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // Clipboard Access Section (Strictly separated from Background Mode)
+  let clipMethodTitle = '剪贴板读取方式';
+  let clipMethodDesc = isMagisk
+    ? 'Shizuku（当前 Magisk 纯文本预览必需）'
+    : METHOD_NAMES[state.clipboardMethod];
+  let clipMethodTrailing = isMagisk
+    ? `<span class="row-trailing">说明 ${SVG.chevron}</span>`
+    : `<span class="row-trailing action-text">更改 ${SVG.chevron}</span>`;
+
+  let clipStatusRow = '';
+  if (isMagisk && state.magiskHealth === 'missing-shizuku') {
+    clipStatusRow = `
+      <div class="banner-card warn">
+        <div class="banner-head">
+          <div class="row-icon warn">${SVG.warn}</div>
+          <div class="row-body">
+            <div class="banner-title">${state.shizukuState === 'not-running' ? 'Shizuku 尚未运行' : '还需授权 Shizuku'}</div>
+            <div class="banner-desc">当前 Magisk 预览版需要 Shizuku 才能自动读取本机剪贴板。</div>
+          </div>
+        </div>
+        <div class="banner-actions">
+          <button class="pill-btn warn" id="btnFixClipAuth">${state.shizukuState === 'not-running' ? '启动并配置 Shizuku' : '去授权 Shizuku'}</button>
+          <button class="text-link-btn" id="btnQuickFallbackFromClip">切回普通模式</button>
+        </div>
+      </div>
+    `;
+  } else if (!isMagisk && state.clipboardAuth !== 'ready') {
+    const issueMap = {
+      'permission-required': {
+        title: '还需允许剪贴板访问',
+        desc: '按照系统提示允许 Unic 使用当前方式读取剪贴板',
+        cta: '去授权',
+      },
+      'service-unavailable': {
+        title: 'Shizuku 尚未运行',
+        desc: '先安装并启动 Shizuku，再返回 Unic 授权',
+        cta: '打开 Shizuku',
+      },
+      'monitoring-setup-required': {
+        title: '需要一次性 ADB 授权',
+        desc: '复制一条 adb 命令并在电脑终端运行',
+        cta: '去设置',
+      },
+    };
+    const issue = issueMap[state.clipboardAuth] || issueMap['permission-required'];
+    clipStatusRow = `
+      <button class="row tone-warning" id="btnFixClipAuth">
+        <div class="row-icon warn">${SVG.warn}</div>
+        <div class="row-body">
+          <div class="row-title">${issue.title}</div>
+          <div class="row-desc">${issue.desc}</div>
+        </div>
+        <span class="pill-btn warn">${issue.cta}</span>
+      </button>
+    `;
+  } else {
+    clipStatusRow = `
+      <button class="row tone-ok" id="btnClipReadyRow">
+        <div class="row-icon ok">${SVG.check}</div>
+        <div class="row-body">
+          <div class="row-title">已就绪</div>
+          <div class="row-desc">${isMagisk ? '已通过 Shizuku 授权 · 当前预览仅支持纯文本' : METHOD_READY_DESC[state.clipboardMethod]}</div>
+        </div>
+        <span class="row-trailing">${SVG.chevron}</span>
+      </button>
+    `;
+  }
+
+  const syncDisabled = !state.bgEnabled;
+
+  document.getElementById('appBar').innerHTML = `
+    <button class="icon-btn" id="btnAppBack" aria-label="返回">${SVG.back}</button>
+    <div class="app-bar-title">后台运行</div>
+  `;
+
+  document.getElementById('screenScroll').innerHTML = `
+    <!-- Hero Switch + Live Status -->
+    <div class="hero-card ${overall.tone}">
+      <div class="hero-row">
+        <div style="flex:1;min-width:0;">
+          <div class="hero-title">后台自动同步</div>
+          <div class="hero-desc">允许已开启的同步方向在后台运行，并引导授予所需权限</div>
+        </div>
+        <button class="m3-switch ${state.bgEnabled ? 'on' : ''}" id="swMainBg" aria-label="后台自动同步"></button>
+      </div>
+      <div class="hero-status-strip">
+        <div class="status-dot-row">
+          <span class="dot ${overall.dot}"></span>
+          <span>${overall.label}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 1: Background Mode (Near Main Switch) -->
+    <div class="section-label">后台运行模式</div>
+    <div class="group">
+      <button class="row" id="btnOpenModePage">
+        <div class="row-icon">${SVG.layers}</div>
+        <div class="row-body">
+          <div class="row-title-line">
+            <span class="row-title">运行模式</span>
+            ${modeBadge}
+          </div>
+          <div class="row-desc">${modeDesc}</div>
+        </div>
+        <span class="row-trailing action-text">${modeTrailing} ${SVG.chevron}</span>
+      </button>
+      ${magiskAlertHtml}
+    </div>
+
+    <!-- Section 2: Clipboard Access -->
+    <div class="section-label">剪贴板读取</div>
+    <div class="group">
+      <button class="row" id="btnClipMethod">
+        <div class="row-icon">${SVG.terminal}</div>
+        <div class="row-body">
+          <div class="row-title">${clipMethodTitle}</div>
+          <div class="row-desc">${clipMethodDesc}</div>
+        </div>
+        ${clipMethodTrailing}
+      </button>
+      ${clipStatusRow}
+    </div>
+
+    <!-- Section 3: Sync Direction & Network -->
+    <div class="section-label">同步方向与网络</div>
+    <div class="group">
+      <div class="row static ${syncDisabled ? 'disabled' : ''}">
+        <div class="row-body">
+          <div class="row-title">后台下载远程</div>
+          <div class="row-desc">自动写入开启时，在后台接收远程新内容</div>
+        </div>
+        <button class="m3-switch ${state.bgEnabled && state.bgDownload ? 'on' : ''} ${syncDisabled ? 'disabled' : ''}" id="swDownload"></button>
+      </div>
+      <div class="row static ${syncDisabled ? 'disabled' : ''}">
+        <div class="row-body">
+          <div class="row-title">后台上传本地</div>
+          <div class="row-desc">自动推送开启时，在后台上传本机剪贴板变化</div>
+        </div>
+        <button class="m3-switch ${state.bgEnabled && state.bgUpload ? 'on' : ''} ${syncDisabled ? 'disabled' : ''}" id="swUpload"></button>
+      </div>
+      <div class="row static ${syncDisabled ? 'disabled' : ''}">
+        <div class="row-body">
+          <div class="row-title">移动数据下继续后台同步</div>
+          <div class="row-desc">关闭后，仅在连接 Wi-Fi 时进行后台同步</div>
+        </div>
+        <button class="m3-switch ${state.bgEnabled && state.cellularSync ? 'on' : ''} ${syncDisabled ? 'disabled' : ''}" id="swCellular"></button>
+      </div>
+    </div>
+    <div class="section-footer">后台下载与上传遵循「自动写入」和「自动推送」方向开关${isMagisk ? '；当前 Magisk 预览版仅同步纯文本' : ''}。</div>
+
+    <!-- Section 4: SMS Code -->
+    <div class="section-label">验证码</div>
+    <div class="group">
+      <div class="row static">
+        <div class="row-body">
+          <div class="row-title">自动同步短信验证码</div>
+          <div class="row-desc">后台同步需开启后台上传和自动推送</div>
+        </div>
+        <button class="m3-switch ${state.smsCapture ? 'on' : ''}" id="swSms"></button>
+      </div>
+    </div>
+
+    <!-- Section 5: Reliability -->
+    <div class="section-label">运行保障</div>
+    <div class="group">
+      <div class="row static ${syncDisabled ? 'disabled' : ''}">
+        <div class="row-body">
+          <div class="row-title">后台服务常驻通知</div>
+          <div class="row-desc">${isMagisk ? '主要保障普通模式与系统保活稳定性' : '启用后会增加普通模式后台服务的稳定性'}</div>
+        </div>
+        <button class="m3-switch ${state.bgEnabled && state.fgNotification ? 'on' : ''} ${syncDisabled ? 'disabled' : ''}" id="swNotif"></button>
+      </div>
+      <div class="row static">
+        <div class="row-body">
+          <div class="row-title">忽略电池优化</div>
+          <div class="row-desc">防止省电模式中断后台同步</div>
+        </div>
+        <button class="m3-switch ${state.ignoreBattery ? 'on' : ''}" id="swBattery"></button>
+      </div>
+      <div class="row static">
+        <div class="row-body">
+          <div class="row-title">在最近任务中隐藏</div>
+          <div class="row-desc">在系统多任务列表中隐藏应用卡片</div>
+        </div>
+        <button class="m3-switch ${state.excludeRecents ? 'on' : ''}" id="swRecents"></button>
+      </div>
+      <button class="row" id="btnSysSettings">
+        <div class="row-icon muted">${SVG.settings}</div>
+        <div class="row-body">
+          <div class="row-title">打开系统应用设置</div>
+        </div>
+        <span class="row-trailing">${SVG.chevron}</span>
+      </button>
+    </div>
+  `;
+
+  // Bind events
+  document.getElementById('btnAppBack').onclick = () => showSnack('已处于「设置 → 后台运行」根页面');
+  document.getElementById('swMainBg').onclick = () => {
+    if (!state.bgEnabled) {
+      openDialog({
+        title: '开启后台自动同步',
+        body: '开启后 Unic 将在后台持续同步剪贴板，并依次引导电池、通知与剪贴板读取所需授权。',
+        confirmText: '确认开启',
+        onConfirm: () => {
+          state.bgEnabled = true;
+          showSnack('已启用后台自动同步');
+          render();
+        },
+      });
+    } else {
+      state.bgEnabled = false;
+      showSnack('已关闭后台自动同步');
+      render();
+    }
+  };
+  document.getElementById('btnOpenModePage').onclick = () => {
+    state.screen = 'mode';
+    state.selectedDraftMode = state.mode;
+    render();
+  };
+  document.getElementById('btnClipMethod').onclick = () => {
+    if (isMagisk) {
+      openSheet(`
+        <div class="sheet-title">Magisk 预览版的剪贴板读取</div>
+        <div class="sheet-sub">当前 Unic Magisk 纯文本预览版需要通过 Shizuku 自动读取剪贴板。待后续版本移除该依赖后，将可在此切换读取方式。</div>
+        <div style="margin-top:16px;">
+          <button class="m3-btn filled" id="shGoShizuku">${state.shizukuState === 'ready' ? '查看 Shizuku 状态（已就绪）' : '去配置 Shizuku'}</button>
+          <button class="m3-btn outlined" id="shClose">知道了</button>
+        </div>
+      `);
+      document.getElementById('shGoShizuku').onclick = () => {
+        closeOverlays();
+        openShizukuSheet();
+      };
+      document.getElementById('shClose').onclick = closeOverlays;
+    } else {
+      openClipboardMethodSheet();
+    }
+  };
+  const btnReady = document.getElementById('btnClipReadyRow');
+  if (btnReady) btnReady.onclick = () => document.getElementById('btnClipMethod').click();
+
+  const btnFix = document.getElementById('btnFixClipAuth');
+  if (btnFix) {
+    btnFix.onclick = () => {
+      if (isMagisk || state.clipboardMethod === 'shizuku') {
+        openShizukuSheet();
+      } else {
+        openDialog({
+          title: '允许悬浮窗权限',
+          body: '即将前往系统设置允许 Unic 显示在其他应用上层。授权完成后返回 Unic 即可自动就绪。',
+          confirmText: '模拟授予权限',
+          onConfirm: () => {
+            state.clipboardAuth = 'ready';
+            showSnack('后台剪贴板访问已就绪');
+            render();
+          },
+        });
+      }
+    };
+  }
+
+  const bindSwitch = (id, key, label) => {
+    const el = document.getElementById(id);
+    if (!el || el.classList.contains('disabled')) return;
+    el.onclick = () => {
+      state[key] = !state[key];
+      showSnack(`${state[key] ? '已开启' : '已关闭'}${label}`);
+      render();
+    };
+  };
+  bindSwitch('swDownload', 'bgDownload', '后台下载远程');
+  bindSwitch('swUpload', 'bgUpload', '后台上传本地');
+  bindSwitch('swCellular', 'cellularSync', '移动数据下继续后台同步');
+  bindSwitch('swSms', 'smsCapture', '自动同步短信验证码');
+  bindSwitch('swNotif', 'fgNotification', '常驻通知');
+  bindSwitch('swBattery', 'ignoreBattery', '忽略电池优化');
+  bindSwitch('swRecents', 'excludeRecents', '在最近任务中隐藏');
+
+  document.getElementById('btnSysSettings').onclick = () => showSnack('已跳转至 Android 系统应用详情页');
+
+  const btnFallback = document.getElementById('btnQuickFallback');
+  if (btnFallback) btnFallback.onclick = confirmReturnToOrdinary;
+  const btnFallbackClip = document.getElementById('btnQuickFallbackFromClip');
+  if (btnFallbackClip) btnFallbackClip.onclick = confirmReturnToOrdinary;
+
+  const btnUpdate = document.getElementById('btnQuickUpdateModule');
+  if (btnUpdate) btnUpdate.onclick = openMagiskInstallSheet;
+
+  const btnRecheck = document.getElementById('btnQuickRecheckModule');
+  if (btnRecheck) {
+    btnRecheck.onclick = () => {
+      showSnack('仍未检测到 Unic Magisk 模块，建议先切回普通模式');
+    };
+  }
+  const btnResume = document.getElementById('btnQuickResumeMagisk');
+  if (btnResume) {
+    btnResume.onclick = () => {
+      state.magiskHealth = 'recovering';
+      render();
+      setTimeout(() => {
+        state.magiskHealth = 'running';
+        showSnack('Magisk 后台同步已恢复运行');
+        render();
+      }, 900);
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Render Sub-Screen: 后台运行模式 (Ordinary / First Magisk Setup / Active & Recovery)
+// ---------------------------------------------------------------------------
+function renderModeScreen() {
+  document.getElementById('appBar').innerHTML = `
+    <button class="icon-btn" id="btnModeBack" aria-label="返回">${SVG.back}</button>
+    <div class="app-bar-title">后台运行模式</div>
+  `;
+
+  const isMagiskActive = state.mode === 'magisk';
+  const draftMode = state.selectedDraftMode || state.mode;
+  const scroll = document.getElementById('screenScroll');
+
+  if (isMagiskActive) {
+    scroll.innerHTML = renderActiveOrRecoveryMagiskHtml();
+    bindActiveOrRecoveryMagiskEvents();
+  } else {
+    scroll.innerHTML = renderOrdinaryAndSetupHtml(draftMode);
+    bindOrdinaryAndSetupEvents();
+  }
+
+  document.getElementById('btnModeBack').onclick = () => {
+    state.screen = 'main';
+    render();
+  };
+}
+
+function renderOrdinaryAndSetupHtml(draftMode) {
+  const showWizard = draftMode === 'magisk';
+  const modDone = state.moduleStatus === 'compatible';
+  const modNeedsReboot = state.moduleStatus === 'needs-reboot';
+  const modMismatch = state.moduleStatus === 'version-mismatch';
+  const shizukuDone = state.shizukuState === 'ready';
+  const canActivate = modDone && shizukuDone;
+
+  // Step 1 status
+  let s1Class = 'current', s1Icon = '1', s1Tag = '<span class="mini-tag warn">未检测到</span>';
+  let s1Desc = `在 Magisk 中安装匹配 Unic v${state.appVersion} 的 <b>Unic Magisk</b> 模块包。`;
+  let s1Actions = `
+    <button class="pill-btn primary" id="btnStepInstallGuide">安装 Unic Magisk 指引</button>
+    <button class="pill-btn tonal" id="btnStepRecheckMod">重新检测</button>
+  `;
+  if (modMismatch) {
+    s1Class = 'warn'; s1Icon = '!'; s1Tag = `<span class="mini-tag err">版本不兼容 v${state.moduleVersion}</span>`;
+    s1Desc = `检测到旧版模块 v${state.moduleVersion}，请更新至兼容 v${state.appVersion} 的模块。`;
+  } else if (modNeedsReboot || modDone) {
+    s1Class = 'done'; s1Icon = '✓'; s1Tag = `<span class="mini-tag ok">已安装 v${state.appVersion}</span>`;
+    s1Desc = `已检测到兼容的 Unic Magisk 模块包（v${state.appVersion}）。`;
+    s1Actions = '';
+  }
+
+  // Step 2 status (Reboot)
+  let s2Class = '', s2Icon = '2', s2Tag = '<span class="mini-tag muted">等待上一步</span>';
+  let s2Desc = '在 Magisk 刷入或更新模块后，必须重启设备以拉起独立后台服务。';
+  let s2Actions = '';
+  if (modNeedsReboot) {
+    s2Class = 'current'; s2Tag = '<span class="mini-tag warn">需要重启设备</span>';
+    s2Desc = '模块已写入 Magisk，但尚未在开机阶段激活。请重启设备后再回到 Unic 刷新检测。';
+    s2Actions = `<button class="pill-btn primary" id="btnSimReboot">模拟已重启并重新检测</button>`;
+  } else if (modDone) {
+    s2Class = 'done'; s2Icon = '✓'; s2Tag = '<span class="mini-tag ok">模块已生效</span>';
+    s2Desc = 'Unic Magisk 服务已在开机后响应，本地控制通道校验通过。';
+  }
+
+  // Step 3 status (Shizuku)
+  let s3Class = modDone ? 'current' : '', s3Icon = '3';
+  let s3Tag = shizukuDone ? '<span class="mini-tag ok">已授权</span>' : (state.shizukuState === 'unauthorized' ? '<span class="mini-tag warn">待授权</span>' : '<span class="mini-tag warn">未运行</span>');
+  if (shizukuDone) { s3Class = 'done'; s3Icon = '✓'; }
+  let s3Desc = shizukuDone
+    ? 'Shizuku 运行中且已授权 Unic，可自动读取纯文本剪贴板。'
+    : '当前 Magisk 预览版需要 Shizuku 才能自动读取本机剪贴板（仅支持纯文本）。';
+  let s3Actions = shizukuDone ? '' : `<button class="pill-btn ${modDone ? 'primary' : 'tonal'}" id="btnStepShizuku">配置并授权 Shizuku</button>`;
+
+  return `
+    <div class="mode-card ${draftMode === 'ordinary' ? 'selected' : ''}" id="cardModeOrdinary">
+      <div class="mode-card-head">
+        <div>
+          <div class="row-title-line">
+            <span class="row-title" style="font-weight:600;">普通模式</span>
+            <span class="mini-tag ok">当前使用中</span>
+          </div>
+          <div class="row-desc" style="margin-top:4px;">由 Android 系统后台服务运行，支持文本、图片与文件同步，无需 Root。</div>
+        </div>
+        <div class="radio"></div>
+      </div>
+    </div>
+
+    <div class="mode-card ${draftMode === 'magisk' ? 'selected' : ''}" id="cardModeMagisk">
+      <div class="mode-card-head">
+        <div>
+          <div class="row-title-line">
+            <span class="row-title" style="font-weight:600;">Magisk 模式</span>
+            <span class="mini-tag preview">可选 · 纯文本预览</span>
+          </div>
+          <div class="row-desc" style="margin-top:4px;">适合已安装 Magisk 的设备。从最近任务划掉 Unic 后仍可由独立后台保持同步。</div>
+        </div>
+        <div class="radio"></div>
+      </div>
+      <div class="mode-note">
+        <b>能力边界：</b>当前预览版仅支持<b>纯文本</b>（图片与文件将在后续版本支持），且需要 Shizuku 读取剪贴板。从最近任务划掉不影响运行；在系统设置中「强行停止」会暂停同步。
+      </div>
+    </div>
+
+    ${showWizard ? `
+      <div class="section-label">启用前准备（共 3 项可验证检查）</div>
+      <div class="group">
+        <div class="step-row">
+          <div class="step-num ${s1Class}">${s1Icon}</div>
+          <div class="step-body">
+            <div class="step-title">安装兼容的 Unic Magisk 模块 ${s1Tag}</div>
+            <div class="step-desc">${s1Desc}</div>
+            ${s1Actions ? `<div class="step-actions">${s1Actions}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="step-row">
+          <div class="step-num ${s2Class}">${s2Icon}</div>
+          <div class="step-body">
+            <div class="step-title">重启设备使模块生效 ${s2Tag}</div>
+            <div class="step-desc">${s2Desc}</div>
+            ${s2Actions ? `<div class="step-actions">${s2Actions}</div>` : ''}
+          </div>
+        </div>
+
+        <div class="step-row">
+          <div class="step-num ${s3Class}">${s3Icon}</div>
+          <div class="step-body">
+            <div class="step-title">配置并授权 Shizuku ${s3Tag}</div>
+            <div class="step-desc">${s3Desc}</div>
+            ${s3Actions ? `<div class="step-actions">${s3Actions}</div>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:18px;">
+        <button class="m3-btn filled" id="btnActivateMagisk" ${canActivate ? '' : 'disabled'}>
+          启用 Magisk 模式
+        </button>
+        <div class="section-footer" style="text-align:center;">
+          ${canActivate
+            ? '切换过程会保留当前本机档案、设备配对与全部历史记录。'
+            : '完成上方全部可验证检查后，即可显式启用 Magisk 模式。'}
+        </div>
+      </div>
+    ` : `
+      <div class="section-footer" style="margin-top:14px;">
+        你当前正在使用普通模式。若你的设备已安装 Magisk 并希望在划掉最近任务后持续同步纯文本，可点选上方「Magisk 模式」查看配置步骤。
+      </div>
+    `}
+  `;
+}
+
+function bindOrdinaryAndSetupEvents() {
+  document.getElementById('cardModeOrdinary').onclick = () => {
+    state.selectedDraftMode = 'ordinary';
+    render();
+  };
+  document.getElementById('cardModeMagisk').onclick = () => {
+    state.selectedDraftMode = 'magisk';
+    render();
+  };
+
+  const btnInstall = document.getElementById('btnStepInstallGuide');
+  if (btnInstall) btnInstall.onclick = openMagiskInstallSheet;
+
+  const btnRecheck = document.getElementById('btnStepRecheckMod');
+  if (btnRecheck) {
+    btnRecheck.onclick = () => showSnack('未检测到兼容的 Unic Magisk 模块，请先按指引安装');
+  }
+
+  const btnReboot = document.getElementById('btnSimReboot');
+  if (btnReboot) {
+    btnReboot.onclick = () => {
+      state.moduleStatus = 'compatible';
+      state.moduleVersion = state.appVersion;
+      showSnack('已检测到 Unic Magisk v2.3.0 服务响应');
+      render();
+    };
+  }
+
+  const btnShizuku = document.getElementById('btnStepShizuku');
+  if (btnShizuku) btnShizuku.onclick = openShizukuSheet;
+
+  const btnActivate = document.getElementById('btnActivateMagisk');
+  if (btnActivate) {
+    btnActivate.onclick = () => {
+      openDialog({
+        title: '启用 Magisk 模式？',
+        body: 'Unic 将把本机档案移交给 Unic Magisk 独立后台进程。你的设备配对、设置与历史记录都会完整保留；当前预览版仅同步纯文本。',
+        confirmText: '确认启用',
+        onConfirm: () => {
+          state.mode = 'magisk';
+          state.magiskHealth = 'switching';
+          state.clipboardMethod = 'shizuku';
+          state.clipboardAuth = 'ready';
+          render();
+          setTimeout(() => {
+            state.magiskHealth = 'running';
+            showSnack('已切换至 Magisk 模式（纯文本预览）');
+            render();
+          }, 950);
+        },
+      });
+    };
+  }
+}
+
+function renderActiveOrRecoveryMagiskHtml() {
+  const h = state.magiskHealth;
+  let heroTone = 'primary', dot = 'ok', title = 'Magisk 模式 · 同步运行中', desc = '由 Unic Magisk 独立进程承载后台同步；从最近任务划掉 Unic 不会中断同步。';
+  let primaryFixHtml = '';
+
+  if (h === 'switching') {
+    heroTone = 'neutral'; dot = 'spin';
+    title = '正在切换至 Magisk 模式…';
+    desc = '正在关闭普通后台并移交本机档案锁，请稍候。';
+  } else if (h === 'recovering') {
+    heroTone = 'neutral'; dot = 'spin';
+    title = 'Magisk 引擎正在恢复…';
+    desc = 'Unic Magisk 正在重启剪贴板引擎，历史记录与配对不受影响。';
+  } else if (h === 'missing-shizuku') {
+    heroTone = 'warning'; dot = 'warn';
+    title = 'Magisk 运行受限 · 缺少 Shizuku 授权';
+    desc = '独立后台进程在线，但当前预览版依赖 Shizuku 自动读取剪贴板。请先恢复 Shizuku。';
+    primaryFixHtml = `
+      <button class="m3-btn filled" id="btnRecFixShizuku">${state.shizukuState === 'not-running' ? '打开并启动 Shizuku' : '授权 Shizuku'}</button>
+      <button class="m3-btn tonal" id="btnRecRecheckShizuku">重新检查 Shizuku</button>
+    `;
+  } else if (h === 'version-mismatch') {
+    heroTone = 'error'; dot = 'err';
+    title = 'Magisk 同步已暂停 · 模块版本不兼容';
+    desc = `已安装的 Unic Magisk (v${state.moduleVersion}) 与当前 Unic (v${state.appVersion}) 不匹配。为保护本机档案，已暂停独立后台。`;
+    primaryFixHtml = `
+      <button class="m3-btn filled" id="btnRecUpdateMod">查看更新模块步骤</button>
+      <button class="m3-btn tonal" id="btnRecRecheckMod">我已更新并重启，重新检测</button>
+    `;
+  } else if (h === 'module-missing') {
+    heroTone = 'error'; dot = 'err';
+    title = '未检测到 Unic Magisk 模块';
+    desc = '模块可能已在 Magisk 中禁用、卸载，或设备处于安全模式。请切回普通模式以立即恢复同步。';
+    primaryFixHtml = `
+      <button class="m3-btn filled" id="btnRecFallbackPrimary">切回普通模式（保留全部数据）</button>
+      <button class="m3-btn tonal" id="btnRecRecheckMod">重新检测模块</button>
+    `;
+  } else if (h === 'force-stopped') {
+    heroTone = 'warning'; dot = 'warn';
+    title = 'Magisk 同步已暂停 · 应用曾被强行停止';
+    desc = '你在系统设置中执行了「强行停止」。为遵循系统停止状态，Unic Magisk 已暂停后台同步，需要你手动恢复。';
+    primaryFixHtml = `
+      <button class="m3-btn filled" id="btnRecResumeForceStop">恢复 Magisk 同步</button>
+    `;
+  } else if (h === 'unavailable') {
+    heroTone = 'error'; dot = 'err';
+    title = 'Magisk 引擎启动失败';
+    desc = '达到重启上限后仍未能拉起独立引擎。你可以重试，或直接切回普通模式。';
+    primaryFixHtml = `
+      <button class="m3-btn filled" id="btnRecRetry">重试启动 Magisk 引擎</button>
+    `;
+  }
+
+  const factProcess = h === 'running' || h === 'missing-shizuku'
+    ? 'Unic Magisk 运行中'
+    : (h === 'recovering' || h === 'switching' ? '移交 / 恢复中' : '已暂停');
+  const factModule = state.moduleStatus === 'compatible'
+    ? `v${state.moduleVersion}（兼容）`
+    : (state.moduleStatus === 'version-mismatch' ? `v${state.moduleVersion}（需 v${state.appVersion}）` : '未检测到');
+  const factClip = state.shizukuState === 'ready'
+    ? 'Shizuku 已授权（纯文本）'
+    : (state.shizukuState === 'unauthorized' ? 'Shizuku 未授权' : 'Shizuku 未运行');
+
+  return `
+    <div class="hero-card ${heroTone}">
+      <div class="status-dot-row" style="font-size:15px;">
+        <span class="dot ${dot}"></span>
+        <span>${title}</span>
+      </div>
+      <div class="hero-desc" style="margin-top:8px;">${desc}</div>
+      <div class="fact-grid">
+        <div class="fact-item"><span class="fact-k">已确认模式</span><span class="fact-v">Magisk 模式</span></div>
+        <div class="fact-item"><span class="fact-k">后台进程</span><span class="fact-v">${factProcess}</span></div>
+        <div class="fact-item"><span class="fact-k">Unic Magisk 模块</span><span class="fact-v">${factModule}</span></div>
+        <div class="fact-item"><span class="fact-k">剪贴板读取</span><span class="fact-v">${factClip}</span></div>
+        <div class="fact-item"><span class="fact-k">支持内容</span><span class="fact-v">纯文本（预览版）</span></div>
+      </div>
+    </div>
+
+    ${primaryFixHtml ? `
+      <div class="section-label">推荐操作</div>
+      <div>${primaryFixHtml}</div>
+    ` : ''}
+
+    <div class="section-label">行为说明</div>
+    <div class="group">
+      <div class="row static">
+        <div class="row-icon muted">${SVG.shield}</div>
+        <div class="row-body">
+          <div class="row-title">最近任务划掉 vs 强行停止</div>
+          <div class="row-desc">从最近任务列表划掉 Unic 后，后台同步会继续运行；在系统设置中点按「强行停止」则会暂停同步，直到你再次打开 Unic 手动恢复。</div>
+        </div>
+      </div>
+      <div class="row static">
+        <div class="row-icon muted">${SVG.layers}</div>
+        <div class="row-body">
+          <div class="row-title">单档案无缝切换</div>
+          <div class="row-desc">Magisk 模式与普通模式共用同一份本机档案、设备配对与剪贴板历史，不会产生重复数据。</div>
+        </div>
+      </div>
+    </div>
+
+    ${h !== 'module-missing' ? `
+      <div class="section-label">退回普通模式</div>
+      <div style="margin-top:4px;">
+        <button class="m3-btn outlined" id="btnReturnOrdinary">切回普通模式</button>
+        <div class="section-footer" style="text-align:center;">
+          仅切换后台运行方式，完整保留设备配对、设置与全部历史记录。
+        </div>
+      </div>
+    ` : ''}
+  `;
+}
+
+function bindActiveOrRecoveryMagiskEvents() {
+  const b1 = document.getElementById('btnReturnOrdinary');
+  if (b1) b1.onclick = confirmReturnToOrdinary;
+  const b1p = document.getElementById('btnRecFallbackPrimary');
+  if (b1p) b1p.onclick = confirmReturnToOrdinary;
+
+  const bShizuku = document.getElementById('btnRecFixShizuku');
+  if (bShizuku) bShizuku.onclick = openShizukuSheet;
+
+  const bRecheckSh = document.getElementById('btnRecRecheckShizuku');
+  if (bRecheckSh) {
+    bRecheckSh.onclick = () => {
+      if (state.shizukuState === 'ready') {
+        state.magiskHealth = 'running';
+        state.clipboardAuth = 'ready';
+        showSnack('Shizuku 已恢复，Magisk 同步运行中');
+        render();
+      } else {
+        showSnack('Shizuku 尚未就绪，请先点击上方按钮配置');
+      }
+    };
+  }
+
+  const bUpdate = document.getElementById('btnRecUpdateMod');
+  if (bUpdate) bUpdate.onclick = openMagiskInstallSheet;
+
+  const bRecheckMod = document.getElementById('btnRecRecheckMod');
+  if (bRecheckMod) {
+    bRecheckMod.onclick = () => {
+      if (state.magiskHealth === 'version-mismatch') {
+        state.moduleStatus = 'compatible';
+        state.moduleVersion = state.appVersion;
+        state.magiskHealth = 'running';
+        showSnack(`已检测到 Unic Magisk v${state.appVersion}，同步已恢复`);
+        render();
+      } else {
+        showSnack('仍未检测到 Unic Magisk 模块，建议先切回普通模式');
+      }
+    };
+  }
+
+  const bResume = document.getElementById('btnRecResumeForceStop');
+  if (bResume) {
+    bResume.onclick = () => {
+      state.magiskHealth = 'recovering';
+      render();
+      setTimeout(() => {
+        state.magiskHealth = 'running';
+        showSnack('Magisk 后台同步已恢复运行');
+        render();
+      }, 900);
+    };
+  }
+
+  const bRetry = document.getElementById('btnRecRetry');
+  if (bRetry) {
+    bRetry.onclick = () => {
+      state.magiskHealth = 'recovering';
+      render();
+      setTimeout(() => {
+        state.magiskHealth = 'running';
+        showSnack('Magisk 引擎重启成功');
+        render();
+      }, 950);
+    };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Shared Bottom Sheets & Confirmation Flows
+// ---------------------------------------------------------------------------
+function confirmReturnToOrdinary() {
+  openDialog({
+    title: '切回普通模式？',
+    body: 'Unic 将停止 Magisk 独立后台并改由系统后台服务运行。你的<b>本机档案、设备配对与全部剪贴板历史都会完整保留</b>，无需重新配对。',
+    confirmText: '确认切回',
+    onConfirm: () => {
+      state.mode = 'ordinary';
+      state.magiskHealth = 'idle';
+      state.selectedDraftMode = 'ordinary';
+      state.clipboardMethod = state.shizukuState === 'ready' ? 'shizuku' : 'overlay-polling';
+      state.clipboardAuth = 'ready';
+      state.screen = 'main';
+      showSnack('已切回普通模式，所有配对与历史已保留');
+      render();
+    },
+  });
+}
+
+function openClipboardMethodSheet() {
+  const methods = [
+    { id: 'shizuku', title: 'Shizuku', badge: '推荐', desc: '最流畅，事件驱动，无需悬浮窗。设备重启后需重新启动 Shizuku。' },
+    { id: 'overlay-event', title: 'ADB 事件', badge: '需电脑一次', desc: '仅在复制后读取，更省电。重装应用后需再次执行一次 adb 命令。' },
+    { id: 'overlay-polling', title: '定时轮询', badge: '无需电脑', desc: '每秒轮询剪贴板，可能短暂打断输入或游戏，适合临时使用。' },
+  ];
+  openSheet(`
+    <div class="sheet-title">选择剪贴板读取方式</div>
+    <div class="sheet-sub">Android 限制后台直接读取剪贴板，请选择普通模式下 Unic 感知复制的方式。</div>
+    <div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">
+      ${methods.map(m => `
+        <div class="mode-card ${state.clipboardMethod === m.id ? 'selected' : ''}" data-method="${m.id}" style="margin:0;">
+          <div class="mode-card-head">
+            <div>
+              <div class="row-title-line">
+                <span class="row-title" style="font-weight:600;">${m.title}</span>
+                <span class="mini-tag muted">${m.badge}</span>
+              </div>
+              <div class="row-desc" style="margin-top:3px;">${m.desc}</div>
+            </div>
+            <div class="radio"></div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+    <div style="margin-top:14px;">
+      <button class="m3-btn outlined" id="btnCloseMethodSheet">关闭</button>
+    </div>
+  `);
+  document.querySelectorAll('[data-method]').forEach(el => {
+    el.onclick = () => {
+      const m = el.getAttribute('data-method');
+      state.clipboardMethod = m;
+      state.clipboardAuth = m === 'shizuku' && state.shizukuState !== 'ready'
+        ? 'service-unavailable'
+        : (m === 'overlay-event' ? 'monitoring-setup-required' : 'ready');
+      closeOverlays();
+      showSnack(`已切换为「${METHOD_NAMES[m]}」`);
+      render();
+    };
+  });
+  document.getElementById('btnCloseMethodSheet').onclick = closeOverlays;
+}
+
+function openShizukuSheet() {
+  const isRunning = state.shizukuState === 'unauthorized' || state.shizukuState === 'ready';
+  const isReady = state.shizukuState === 'ready';
+  openSheet(`
+    <div class="sheet-title">配置 Shizuku</div>
+    <div class="sheet-sub">Unic 通过 Shizuku 监听剪贴板变化，无需悬浮窗。</div>
+    <div class="group" style="margin-top:14px;">
+      <div class="step-row">
+        <div class="step-num ${isRunning ? 'done' : 'current'}">${isRunning ? '✓' : '1'}</div>
+        <div class="step-body">
+          <div class="step-title">启动 Shizuku 服务</div>
+          <div class="step-desc">${isRunning ? '已检测到 Shizuku 正在运行。' : '打开 Shizuku 应用，通过「无线调试」或 Root 启动服务。'}</div>
+          ${!isRunning ? `<div class="step-actions"><button class="pill-btn primary" id="btnSimStartShizuku">模拟在 Shizuku 中启动</button></div>` : ''}
+        </div>
+      </div>
+      <div class="step-row">
+        <div class="step-num ${isReady ? 'done' : (isRunning ? 'current' : '')}">${isReady ? '✓' : '2'}</div>
+        <div class="step-body">
+          <div class="step-title">授权 Unic 访问</div>
+          <div class="step-desc">${isReady ? '已授权 Unic 使用 Shizuku。' : '允许 Unic 通过 Shizuku 读取剪贴板变化。'}</div>
+          ${isRunning && !isReady ? `<div class="step-actions"><button class="pill-btn primary" id="btnSimAuthShizuku">允许 Unic 授权</button></div>` : ''}
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:14px;">
+      <button class="m3-btn outlined" id="btnCloseShSheet">${isReady ? '完成' : '稍后再说'}</button>
+    </div>
+  `);
+  const bStart = document.getElementById('btnSimStartShizuku');
+  if (bStart) {
+    bStart.onclick = () => {
+      state.shizukuState = 'unauthorized';
+      openShizukuSheet();
+      render();
+    };
+  }
+  const bAuth = document.getElementById('btnSimAuthShizuku');
+  if (bAuth) {
+    bAuth.onclick = () => {
+      state.shizukuState = 'ready';
+      state.clipboardAuth = 'ready';
+      if (state.mode === 'magisk' && state.magiskHealth === 'missing-shizuku') {
+        state.magiskHealth = 'running';
+      }
+      closeOverlays();
+      showSnack('Shizuku 已授权，剪贴板读取已就绪');
+      render();
+    };
+  }
+  document.getElementById('btnCloseShSheet').onclick = closeOverlays;
+}
+
+function openMagiskInstallSheet() {
+  openSheet(`
+    <div class="sheet-title">在 Magisk 中安装 Unic Magisk</div>
+    <div class="sheet-sub">Unic 无法直接刷入系统模块，请在 Magisk 应用内完成以下三步：</div>
+    <div class="group" style="margin-top:14px;">
+      <div class="step-row">
+        <div class="step-num current">1</div>
+        <div class="step-body">
+          <div class="step-title">保存兼容模块包</div>
+          <div class="step-desc">获取匹配当前 Unic v${state.appVersion} 的 <code>unic-magisk-v${state.appVersion}.zip</code>。</div>
+        </div>
+      </div>
+      <div class="step-row">
+        <div class="step-num current">2</div>
+        <div class="step-body">
+          <div class="step-title">在 Magisk 中刷入</div>
+          <div class="step-desc">打开 Magisk → 模块 → 从本地安装 → 选择模块包。</div>
+        </div>
+      </div>
+      <div class="step-row">
+        <div class="step-num current">3</div>
+        <div class="step-body">
+          <div class="step-title">重启设备并返回 Unic</div>
+          <div class="step-desc">重启后 Unic 会自动校验模块版本与本地控制通道，随后即可显式启用。</div>
+        </div>
+      </div>
+    </div>
+    <div style="margin-top:16px;">
+      <button class="m3-btn filled" id="btnSimFlashed">模拟已在 Magisk 刷入模块包</button>
+      <button class="m3-btn outlined" id="btnCloseModSheet">关闭</button>
+    </div>
+  `);
+  document.getElementById('btnSimFlashed').onclick = () => {
+    closeOverlays();
+    if (state.mode === 'magisk' && state.magiskHealth === 'version-mismatch') {
+      state.moduleStatus = 'compatible';
+      state.moduleVersion = state.appVersion;
+      state.magiskHealth = 'running';
+      showSnack(`已模拟更新至 Unic Magisk v${state.appVersion} 并重启恢复`);
+    } else {
+      state.moduleStatus = 'needs-reboot';
+      state.moduleVersion = state.appVersion;
+      showSnack('已检测到模块包写入，请执行第 2 步重启设备');
+    }
+    render();
+  };
+  document.getElementById('btnCloseModSheet').onclick = closeOverlays;
+}
+
+// ---------------------------------------------------------------------------
+// Workbench & Master Render
+// ---------------------------------------------------------------------------
+function renderScenarioBar() {
+  const bar = document.getElementById('scenarioBar');
+  bar.innerHTML = `<span class="wb-scenarios-label">场景切换</span>` + SCENARIOS.map(sc => `
+    <button class="sc-chip ${sc.id === currentScenarioId ? 'active' : ''}" data-sc="${sc.id}">${sc.label}</button>
+  `).join('');
+  bar.querySelectorAll('[data-sc]').forEach(btn => {
+    btn.onclick = () => loadScenario(btn.getAttribute('data-sc'));
+  });
+}
+
+function renderLiveInspector() {
+  const sc = SCENARIOS.find(s => s.id === currentScenarioId);
+  document.getElementById('scenarioExplain').textContent = sc ? sc.explain : '';
+  const overall = getOverallStatus();
+  document.getElementById('liveStateBar').innerHTML = `
+    <span class="kv-pill">当前页面：<b>${state.screen === 'main' ? '设置 → 后台运行' : '后台运行模式'}</b></span>
+    <span class="kv-pill">已确认模式：<b>${state.mode === 'magisk' ? 'Magisk 模式' : '普通模式'}</b></span>
+    <span class="kv-pill">实际状态：<b>${overall.label}</b></span>
+    <span class="kv-pill">剪贴板方式：<b>${METHOD_NAMES[state.clipboardMethod]}</b></span>
+  `;
+}
+
+function render() {
+  if (state.screen === 'mode') {
+    renderModeScreen();
+  } else {
+    renderMainScreen();
+  }
+  renderLiveInspector();
+}
+
+// Backdrop dismiss
+document.getElementById('sheetOverlay').onclick = (e) => {
+  if (e.target.id === 'sheetOverlay') closeOverlays();
+};
+document.getElementById('dialogOverlay').onclick = (e) => {
+  if (e.target.id === 'dialogOverlay') closeOverlays();
+};
+
+// Theme toggle & reset
+document.getElementById('btnToggleTheme').onclick = () => {
+  const root = document.documentElement;
+  const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  root.setAttribute('data-theme', next);
+  document.getElementById('btnToggleTheme').textContent = next === 'dark' ? '切换浅色模式' : '切换深色模式';
+};
+document.getElementById('btnReset').onclick = () => loadScenario(currentScenarioId);
+
+// Boot
+loadScenario('ordinary-blocked');
+</script>
+</body>
+</html>

@@ -1,9 +1,197 @@
 {
+  "rootProbe": {
+    "title": "Unic Magisk background mode",
+    "enable": "Enable Magisk mode",
+    "disable": "Return to ordinary mode",
+    "confirm": "Changing the background runtime preserves your local profile, device pairing, and clipboard history. Unic will close briefly during handoff; reopen it to check status.",
+    "switchBack": "Return to ordinary mode",
+    "requestFailed": "Could not request a Magisk mode change",
+    "state": {
+      "app": "Ordinary mode is active",
+      "root": "Magisk mode is active",
+      "pending": "Waiting for Unic Magisk to finish switching modes",
+      "blocked": "Could not verify the active runtime owner. Return to ordinary mode to recover.",
+      "recovering": "Unic Magisk is restarting the clipboard Engine",
+      "unavailable": "Unic Magisk could not start the clipboard Engine. Retry or return to ordinary mode (your data is kept).",
+      "failed-root": "The last attempt to enable Magisk mode did not complete. Ordinary mode is still active.",
+      "failed-app": "The last attempt to return to ordinary mode did not complete. Magisk mode is still active."
+    }
+  },
+  "mode": {
+    "screenTitle": "Background mode",
+    "groupTitle": "Background mode",
+    "names": {
+      "ordinary": "Ordinary mode",
+      "magisk": "Magisk mode"
+    },
+    "entry": {
+      "title": "Background mode",
+      "actionManage": "Manage",
+      "actionFix": "Fix",
+      "summary": {
+        "not-detected": "Ordinary mode",
+        "ready-to-enable": "Ordinary · Module detected",
+        "failed-enable": "Ordinary · Last switch failed",
+        "running": "Magisk · Running",
+        "missing-shizuku": "Magisk · Needs Shizuku",
+        "failed-disable": "Magisk · Switch-back failed",
+        "pending": "Magisk · Switching…",
+        "recovering": "Magisk · Recovering…",
+        "blocked": "Magisk · Needs attention",
+        "unavailable": "Magisk · Failed to start"
+      }
+    },
+    "ordinaryActive": {
+      "title": "Ordinary mode is active",
+      "desc": "Standard Android background sync. No root required."
+    },
+    "sections": {
+      "magiskOptional": "Optional: Magisk mode",
+      "setupChecklist": "Setup steps",
+      "activate": "Activation",
+      "recovery": "Recovery",
+      "facts": "Current status",
+      "behavior": "Good to know",
+      "leave": "Return to ordinary mode"
+    },
+    "magiskOverview": {
+      "title": "What Unic Magisk adds",
+      "desc": "Keeps syncing after you swipe Unic away from Recents. Requires Magisk."
+    },
+    "setup": {
+      "readyBadge": "Ready",
+      "step1": {
+        "title": "1. Install Unic Magisk",
+        "pending": "Flash a matching Unic Magisk module in Magisk, then tap Recheck.",
+        "done": "Compatible module detected."
+      },
+      "step2": {
+        "title": "2. Reboot device",
+        "pending": "Reboot after installing or updating the module.",
+        "done": "Module service is running."
+      },
+      "step3": {
+        "title": "3. Set up Shizuku",
+        "pending": "Required for automatic clipboard reading and writing.",
+        "done": "Shizuku is running and authorized.",
+        "action": "Set up"
+      },
+      "activateReadyFooter": "Keeps your profile, pairing, and history.",
+      "activateBlockedFooter": "Finish the steps above to enable Magisk mode."
+    },
+    "magiskStatus": {
+      "not-detected": {
+        "title": "Module not detected",
+        "desc": "Install Unic Magisk in Magisk and reboot first."
+      },
+      "ready-to-enable": {
+        "title": "Unic Magisk ready",
+        "desc": "Ready to switch to Magisk mode."
+      },
+      "failed-enable": {
+        "title": "Last switch failed",
+        "desc": "Ordinary mode is still active. Recheck and try again."
+      },
+      "running": {
+        "title": "Magisk mode active",
+        "desc": "Running via Unic Magisk standalone runtime."
+      },
+      "missing-shizuku": {
+        "title": "Shizuku needed",
+        "desc": "Service is running, but Shizuku is needed for clipboard access."
+      },
+      "failed-disable": {
+        "title": "Switch-back failed",
+        "desc": "Magisk mode is still active. Try returning to ordinary mode again."
+      },
+      "pending": {
+        "title": "Switching mode…",
+        "desc": "Handing off the local profile safely."
+      },
+      "recovering": {
+        "title": "Recovering Engine…",
+        "desc": "Unic Magisk is restarting. Your data is safe."
+      },
+      "blocked": {
+        "title": "Module unavailable",
+        "desc": "Module may be disabled or removed. Return to ordinary mode to restore sync."
+      },
+      "unavailable": {
+        "title": "Engine failed to start",
+        "desc": "Could not start the clipboard Engine. Retry or return to ordinary mode."
+      }
+    },
+    "recovery": {
+      "missingShizuku": {
+        "title": "Authorize Shizuku",
+        "desc": "Start and authorize Shizuku to resume automatic clipboard sync.",
+        "action": "Set up"
+      },
+      "retryMagisk": {
+        "title": "Retry Magisk Engine",
+        "desc": "Ask Unic Magisk to start again"
+      }
+    },
+    "facts": {
+      "confirmedMode": "Confirmed mode",
+      "clipboard": "Clipboard reading",
+      "clipboardReady": "Shizuku authorized",
+      "clipboardNeedsShizuku": "Shizuku needed"
+    },
+    "behavior": {
+      "recentsVsForceStop": {
+        "title": "Recents vs. Force stop",
+        "desc": "Swiping from Recents keeps sync running. Force stop pauses sync until you resume."
+      },
+      "singleProfile": {
+        "title": "Shared profile",
+        "desc": "Ordinary and Magisk modes share your profile, paired devices, and history."
+      }
+    },
+    "actions": {
+      "recheck": "Recheck",
+      "recheckDesc": "Refresh Unic Magisk status",
+      "enableMagisk": "Enable Magisk mode",
+      "enableMagiskDesc": "Switch to Unic Magisk standalone runtime",
+      "enableNow": "Enable",
+      "returnOrdinary": "Return to ordinary mode",
+      "returnOrdinaryDesc": "Switch back to Android's background service",
+      "switchNow": "Return"
+    },
+    "returnOrdinaryFooter": "Keeps your profile, paired devices, and history.",
+    "dialog": {
+      "enableMagisk": {
+        "title": "Enable Magisk mode?",
+        "text": "Hand off background sync to Unic Magisk. Your profile, pairing, and history stay intact. Unic will close briefly.",
+        "confirm": "Enable"
+      },
+      "returnOrdinary": {
+        "title": "Return to ordinary mode?",
+        "text": "Stop Unic Magisk and return to ordinary mode. Your profile, pairing, and history stay intact.",
+        "confirm": "Return"
+      }
+    },
+    "toast": {
+      "moduleNotDetected": "No compatible Unic Magisk module detected. Install it in Magisk and reboot.",
+      "statusRefreshed": "Status refreshed"
+    }
+  },
   "main": {
     "cardTitle": "Background auto-sync",
     "toggle": {
-      "descTempDisabled": "Temporarily stopped; will resume after restarting the app",
-      "descNormal": "Lets enabled sync directions run in the background and guides you through required permissions"
+      "descTempDisabled": "Paused; resumes after restarting Unic",
+      "descNormal": "Runs enabled sync directions in the background"
+    },
+    "liveStatus": {
+      "disabled": "Off · Syncs only while open",
+      "tempDisabled": "Paused · Resumes on restart",
+      "ordinaryReady": "Ordinary mode · {{method}} ready",
+      "ordinaryNeedsAuth": "Ordinary mode · Needs clipboard access",
+      "magiskRunning": "Magisk mode · Active",
+      "magiskNeedsShizuku": "Magisk mode · Needs Shizuku",
+      "magiskSwitching": "Switching mode…",
+      "magiskRecovering": "Recovering Engine…",
+      "magiskAttention": "Magisk paused · Needs attention"
     },
     "footer": "Background download and upload follow the Auto-copy received and Auto-send copied direction settings"
   },
@@ -34,7 +222,8 @@
       "desc": "Upload background clipboard changes when Auto-send copied is on"
     },
     "clipboardAccess": {
-      "title": "Background reading",
+      "title": "Clipboard reading method",
+      "magiskShizukuLabel": "Shizuku (required in Magisk mode)",
       "method": {
         "overlay-polling": "Polling",
         "overlay-event": "ADB events",
@@ -48,8 +237,8 @@
       },
       "issueDescription": {
         "service-unavailable": "Install and start Shizuku, then return to authorize",
-        "permission-required": "Follow the system prompt to allow UniClip to use this method",
-        "system-restriction": "Use Shizuku to turn off the MIUI smart clipboard restriction",
+        "permission-required": "Follow the system prompt to allow Unic",
+        "system-restriction": "Use Shizuku to turn off MIUI's clipboard restriction",
         "monitoring-setup-required": "Copy one adb command and run it on your computer"
       },
       "action": {

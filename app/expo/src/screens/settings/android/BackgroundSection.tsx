@@ -10,7 +10,8 @@
  */
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, PermissionsAndroid } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   AlertDialog,
   Column,
@@ -22,13 +23,20 @@ import { fillMaxWidth, height as heightModifier } from '@expo/ui/jetpack-compose
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
-import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
+import {
+  isRootModeRecoveryState,
+  parseEngineError,
+  unicEngineNative,
+  type RootModeProbeState,
+} from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type {
   BackgroundSyncConfigPatch,
   BackgroundSyncStatus,
   ClipboardAccessMethod,
 } from '@/engine/types';
+import type { RootStackParamList } from '@/navigation/AppNavigator.types';
+import { pushSettingsSub } from '@/navigation/settingsSubNavigation';
 import { useMessageStore } from '@/stores/messageStore';
 import {
   continueBackgroundClipboardSetup,
@@ -41,11 +49,13 @@ import {
 import { useClipboardAccessMethodSheet } from '../ClipboardAccessMethodSheet';
 import { resolveAdbAuthorizationCheck } from '../ClipboardAccessMethodSheet.state';
 import { SettingsSectionItem } from '../SettingsSectionItem';
+import { resolveBackgroundModeSummary } from './backgroundModeState';
 import { SettingsHeroCard } from './SettingsHeroCard';
 import { SettingsListRow } from './SettingsListRow';
 import { SettingsSwitchRow } from './SettingsSwitchRow';
 
 const ICONS = {
+  layers: require('../../../assets/icons/layers.xml'),
   terminal: require('../../../assets/icons/terminal.xml'),
   error: require('../../../assets/icons/error.xml'),
   check: require('../../../assets/icons/check.xml'),
@@ -80,7 +90,9 @@ function waitForNextActiveState(timeoutMs = 60_000): Promise<void> {
 
 export const BackgroundSection = memo(function BackgroundSection() {
   const { t } = useTranslation('settingsBackground');
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const showMessage = useMessageStore((s) => s.showMessage);
+  const showRootModeRecovery = useEngineStore((s) => s.showRootModeRecovery);
   const {
     openMethodSheet,
     openAdbSetupSheet,
@@ -97,6 +109,7 @@ export const BackgroundSection = memo(function BackgroundSection() {
   );
 
   const [status, setStatus] = useState<BackgroundSyncStatus | null>(null);
+  const [rootProbeState, setRootProbeState] = useState<RootModeProbeState | null>(null);
   const [smsCapture, setSmsCapture] = useState(false);
   const smsCaptureBusy = useRef(false);
   const [dialog, setDialog] = useState<BgDialog | null>(null);
@@ -107,17 +120,22 @@ export const BackgroundSection = memo(function BackgroundSection() {
 
   const refreshStatus = useCallback(async (): Promise<BackgroundSyncStatus | null> => {
     try {
-      const [next, smsEnabled] = await Promise.all([
+      const [next, smsEnabled, probe] = await Promise.all([
         unicEngineNative.getBackgroundSyncStatus(),
         unicEngineNative.getSmsCodeAutoCaptureEnabled().catch(() => false),
+        unicEngineNative.getRootModeProbeState().catch(() => null),
       ]);
       if (!smsCaptureBusy.current) setSmsCapture(smsEnabled);
       setStatus(next);
+      setRootProbeState(probe);
+      if (isRootModeRecoveryState(probe)) {
+        showRootModeRecovery(probe);
+      }
       return next;
     } catch {
       return null;
     }
-  }, []);
+  }, [showRootModeRecovery]);
 
   useFocusEffect(
     useCallback(() => {
@@ -571,16 +589,27 @@ export const BackgroundSection = memo(function BackgroundSection() {
   const backgroundTasksEnabled = status.enabled && !status.temp_disabled;
   const method = status.clipboard_access_method;
   const clipboardSetupState = getBackgroundClipboardSetupState(status.authorization);
+  const modeSummary = resolveBackgroundModeSummary(status, rootProbeState);
+  const isMagiskMode = modeSummary.confirmedMode === 'magisk';
+  const openBackgroundMode = () => pushSettingsSub(navigation, { section: 'backgroundMode' });
+
+  const handleOpenMagiskShizukuSetup = () => {
+    if (method !== 'shizuku') {
+      void handleSetClipboardAccessMethod('shizuku');
+      return;
+    }
+    handleContinueClipboardAccessSetup();
+  };
 
   return (
     <Column modifiers={[fillMaxWidth()]}>
-      <SettingsHeroCard tone={backgroundTasksEnabled ? 'primary' : 'neutral'} contentPadding={8}>
+      <SettingsHeroCard tone={modeSummary.overallTone} contentPadding={8}>
         <SettingsSwitchRow
           testID="background-sync"
           title={t('main.cardTitle')}
-          description={
-            status.temp_disabled ? t('main.toggle.descTempDisabled') : t('main.toggle.descNormal')
-          }
+          description={t(`main.liveStatus.${modeSummary.overallStatusKey}`, {
+            method: t(`advanced.clipboardAccess.method.${method}`),
+          })}
           value={backgroundTasksEnabled}
           onValueChange={(enabled) => void handleToggleBackgroundTasks(enabled)}
         />
@@ -589,7 +618,7 @@ export const BackgroundSection = memo(function BackgroundSection() {
       <Spacer modifiers={[heightModifier(24)]} />
       <SettingsSectionItem
         variant="grouped"
-        title={t('advanced.groups.clipboardAccess')}
+        title={t('mode.groupTitle')}
         dialogs={
           dialog ? (
             <AlertDialog onDismissRequest={() => setDialog(null)}>
@@ -622,18 +651,70 @@ export const BackgroundSection = memo(function BackgroundSection() {
         }
       >
         <SettingsListRow
+          key="backgroundMode"
+          testID="background-mode-entry"
+          icon={ICONS.layers}
+          title={t('mode.entry.title')}
+          description={t(`mode.entry.summary.${modeSummary.magiskHealth}`)}
+          trailing={{
+            action: isMagiskMode
+              ? modeSummary.requiresAttention
+                ? t('mode.entry.actionFix')
+                : t('mode.entry.actionManage')
+              : t('advanced.clipboardAccess.entry.change'),
+            chevron: true,
+          }}
+          onPress={openBackgroundMode}
+        />
+        {isMagiskMode &&
+        (modeSummary.magiskHealth === 'unavailable' ||
+          modeSummary.magiskHealth === 'blocked' ||
+          modeSummary.magiskHealth === 'failed-disable') ? (
+          <SettingsListRow
+            key="backgroundModeIssue"
+            testID="background-mode-issue"
+            tone="warning"
+            icon={ICONS.error}
+            title={t(`mode.magiskStatus.${modeSummary.magiskHealth}.title`)}
+            description={t(`mode.magiskStatus.${modeSummary.magiskHealth}.desc`)}
+            trailing={{ pill: t('mode.entry.actionFix') }}
+            onPress={openBackgroundMode}
+          />
+        ) : null}
+      </SettingsSectionItem>
+
+      <Spacer modifiers={[heightModifier(24)]} />
+      <SettingsSectionItem variant="grouped" title={t('advanced.groups.clipboardAccess')}>
+        <SettingsListRow
           key="clipboardAccess"
           testID="background-clipboard-access"
           icon={ICONS.terminal}
           title={t('advanced.clipboardAccess.title')}
-          description={t(`advanced.clipboardAccess.method.${method}`)}
+          description={
+            isMagiskMode
+              ? t('advanced.clipboardAccess.magiskShizukuLabel')
+              : t(`advanced.clipboardAccess.method.${method}`)
+          }
           trailing={{
-            action: t('advanced.clipboardAccess.entry.change'),
+            action: isMagiskMode
+              ? t('mode.entry.actionManage')
+              : t('advanced.clipboardAccess.entry.change'),
             chevron: true,
           }}
-          onPress={handleOpenClipboardMethodSheet}
+          onPress={isMagiskMode ? openBackgroundMode : handleOpenClipboardMethodSheet}
         />
-        {clipboardSetupState.status === 'action-required' && clipboardSetupState.issue ? (
+        {isMagiskMode && !modeSummary.shizukuReady ? (
+          <SettingsListRow
+            key="clipboardAccessMagiskShizuku"
+            testID="background-clipboard-access-issue"
+            tone="warning"
+            icon={ICONS.error}
+            title={t('mode.recovery.missingShizuku.title')}
+            description={t('mode.recovery.missingShizuku.desc')}
+            trailing={{ pill: t('mode.recovery.missingShizuku.action') }}
+            onPress={handleOpenMagiskShizukuSetup}
+          />
+        ) : clipboardSetupState.status === 'action-required' && clipboardSetupState.issue ? (
           <SettingsListRow
             key="clipboardAccessIssue"
             testID="background-clipboard-access-issue"
@@ -654,9 +735,11 @@ export const BackgroundSection = memo(function BackgroundSection() {
             testID="background-clipboard-access-ready"
             icon={ICONS.check}
             title={t('advanced.clipboardAccess.status.ready.title')}
-            description={t(`advanced.clipboardAccess.status.ready.description.${method}`)}
+            description={t(
+              `advanced.clipboardAccess.status.ready.description.${isMagiskMode ? 'shizuku' : method}`
+            )}
             trailing="chevron"
-            onPress={handleOpenClipboardMethodSheet}
+            onPress={isMagiskMode ? openBackgroundMode : handleOpenClipboardMethodSheet}
           />
         )}
       </SettingsSectionItem>

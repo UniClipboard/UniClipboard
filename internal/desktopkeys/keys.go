@@ -37,6 +37,8 @@ const (
 	All                  = "nav.allHistory"
 	Favorites            = "nav.favorites"
 	Devices              = "nav.devices"
+	Plugins              = "nav.plugins"
+	Audit                = "nav.audit"
 	Layout               = "clipboard.toggleLayout"
 	Tags                 = "clipboard.editTags"
 	Actions              = "clipboard.actions"
@@ -79,8 +81,10 @@ func buildActionsForPlatform() []Action {
 		{ZoomOut, Window, "缩小主界面", []string{"mod+minus"}},
 		{Sidebar, History, "切换侧栏", []string{sidebar}},
 		{All, Window, "打开全部历史", []string{"mod+1"}},
-		{Favorites, Window, "打开已收藏", []string{"mod+2"}},
-		{Devices, Window, "管理设备…", []string{"mod+3"}},
+		{Devices, Window, "管理设备…", []string{"mod+2"}},
+		{Plugins, Window, "插件", []string{"mod+3"}},
+		{Audit, Window, "审计日志", []string{"mod+4"}},
+		{Favorites, Window, "打开已收藏", []string{"mod+shift+f"}},
 		{Favorite, History, "切换收藏", []string{"f"}},
 		{Search, History, "聚焦历史搜索框", []string{"mod+f"}},
 		{Layout, History, "切换列表和网格", []string{"mod+shift+g"}},

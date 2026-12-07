@@ -169,7 +169,8 @@ func zoomScale(step int) float32 { return 1 + float32(step)/10 }
 func (d *viewState) hasKeyboardAction(actionID string) bool {
 	switch actionID {
 	case desktopkeys.Settings, desktopkeys.ZoomIn, desktopkeys.ZoomOut,
-		desktopkeys.All, desktopkeys.Favorites, desktopkeys.Devices:
+		desktopkeys.All, desktopkeys.Favorites, desktopkeys.Devices,
+		desktopkeys.Plugins, desktopkeys.Audit:
 		return true
 	case desktopkeys.Sidebar, desktopkeys.Search, desktopkeys.Favorite,
 		desktopkeys.Tags, desktopkeys.Layout, desktopkeys.Send, desktopkeys.Actions:
@@ -195,11 +196,17 @@ func (d *viewState) runKeyboardAction(actionID string) {
 	case desktopkeys.ZoomOut:
 		d.zoomStep = max(-3, d.zoomStep-1)
 	case desktopkeys.All:
+		d.switchWorkspace("history")
 		d.openHistoryLibrary("all")
 	case desktopkeys.Favorites:
+		d.switchWorkspace("history")
 		d.openHistoryLibrary("pinned")
 	case desktopkeys.Devices:
-		d.page = "devices"
+		d.switchWorkspace("devices")
+	case desktopkeys.Plugins:
+		d.switchWorkspace("plugins")
+	case desktopkeys.Audit:
+		d.switchWorkspace("audit")
 	case desktopkeys.Sidebar:
 		d.sidebarHidden = !d.sidebarHidden
 	case desktopkeys.Search:

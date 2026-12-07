@@ -320,7 +320,9 @@ no control characters or leading/trailing whitespace). When the instance starts
 (at service startup or live activation), the service idempotently registers the
 local external channel `local:<name>` so single-repository backends such as
 WebDAV work immediately after configuration without requiring manual channel
-registration.
+registration. Explicitly removing that channel suppresses future automatic
+registration for the same instance and channel, including after restart. An
+existing disabled channel stays disabled. An explicit add can restore it.
 
 ### Marketplace catalog
 

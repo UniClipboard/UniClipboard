@@ -8,6 +8,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// BootElapsed is unavailable on this platform.
+func BootElapsed() time.Duration { return 0 }
+
 func readPlatformSnapshot() Snapshot {
 	snap := Snapshot{
 		Monotonic:     time.Now(),

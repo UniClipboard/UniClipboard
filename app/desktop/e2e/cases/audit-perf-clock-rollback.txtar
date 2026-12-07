@@ -1,0 +1,12 @@
+# Case: Audit performance private wall rollback
+# Mode: process
+# Purpose: Verify monotonic performance lifetimes when an isolated unic_e2e service simulates a 60-second wall-clock rollback without changing the host clock.
+# Steps: Build only the isolated unicd with unic_e2e; start real nonvisual GUI, Helper, Quick Panel and Cue processes; close GUI and wait for a background sample.
+#   Exit Cue #1, atomically replace the private offset file with -60000 milliseconds, run Cue #2, and read raw local Audit responses before and after the offset; reopen GUI.
+# Expected: Timestamps remain nondecreasing and no later than generated_ms; both Cue pulse exits remain separate with zero CPU/memory in the idle gap and after exit.
+#   Completed GUI-free background duration stays positive and equals its projected end minus start, with two on-demand Cue activations; the receipt states this is a private simulation, not a host-clock change.
+# Forbidden: Host clock changes, native windows, browser or VM launch, missing first Cue exit, merged Cue pulses, future timestamps, or inverted background duration.
+# Failure inventory: Wall rollback projects old samples into the future; request-window filtering drops the first Cue exit; separate Cue lifetimes merge;
+#   GUI-free period start and end use incompatible clocks; same-millisecond events reorder; offset leaks into an untagged production binary.
+
+acceptance startup audit-perf-clock-rollback

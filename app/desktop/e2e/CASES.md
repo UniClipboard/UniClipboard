@@ -4,8 +4,12 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 
 | Case | Mode | Purpose |
 |---|---|---|
+| [audit-perf-clock-rollback](#audit-perf-clock-rollback) | process | Verify monotonic performance lifetimes when an isolated unic_e2e service simulates a 60-second wall-clock rollback without changing the host clock. |
 | [audit-perf-cue-background](#audit-perf-cue-background) | process | Verify CPU and memory attribution with real service and Desktop role processes while no native window is open. |
-| [audit-perf-view](#audit-perf-view) | view | Verify the production performance page renders exited Cue and GUI-free background summaries without a native window. |
+| [audit-perf-persistence](#audit-perf-persistence) | process | Verify raw performance history and GUI-free sessions persist in the shared audit store. |
+| [audit-perf-pulses-fifo](#audit-perf-pulses-fifo) | process | Verify Cue and Stack lifecycle event positions, idle zeros, and the 1,024-point Engine FIFO through real unicd local Audit responses. |
+| [audit-perf-shared-cap](#audit-perf-shared-cap) | process | Exercise the production audit Recorder's segmented SQLite capacity with both lifecycle traces and raw performance samples. |
+| [audit-perf-view](#audit-perf-view) | view | Verify the production performance page renders live and persisted performance history without a native window. |
 | [boardui-composition](#boardui-composition) | view | Retain the existing complete input, control, navigation, layout and overlay interaction coverage in one BoardUI design system and both color schemes. |
 | [boardui-menus](#boardui-menus) | view | Retain filter/action menu cancellation, visible choices and selected-value dispatch using real in-window BoardUI popups. |
 | [boardui-palette](#boardui-palette) | view | Verify brand-only and complete light/dark palettes drive real controls without source-blue primary states or lost caller state. |
@@ -106,29 +110,85 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [window-chrome-startup-error](#window-chrome-startup-error) | native | Keep Windows custom controls available when real service startup fails. |
 | [window-chrome](#window-chrome) | view | Select native title bars on all platforms and put Windows custom controls in the application toolbar. |
 
+## audit-perf-clock-rollback
+
+Audit performance private wall rollback
+
+Steps: Build only the isolated unicd with unic_e2e; start real nonvisual GUI, Helper, Quick Panel and Cue processes; close GUI and wait for a background sample. Exit Cue #1, atomically replace the private offset file with -60000 milliseconds, run Cue #2, and read raw local Audit responses before and after the offset; reopen GUI.
+
+Expected: Timestamps remain nondecreasing and no later than generated_ms; both Cue pulse exits remain separate with zero CPU/memory in the idle gap and after exit. Completed GUI-free background duration stays positive and equals its projected end minus start, with two on-demand Cue activations; the receipt states this is a private simulation, not a host-clock change.
+
+Forbidden: Host clock changes, native windows, browser or VM launch, missing first Cue exit, merged Cue pulses, future timestamps, or inverted background duration. Failure inventory: Wall rollback projects old samples into the future; request-window filtering drops the first Cue exit; separate Cue lifetimes merge; GUI-free period start and end use incompatible clocks; same-millisecond events reorder; offset leaks into an untagged production binary.
+
+```text
+acceptance startup audit-perf-clock-rollback
+```
+
 ## audit-perf-cue-background
 
 Audit performance for short Cue and GUI-free background periods
 
-Steps: Start isolated normal-mode unicd; verify there is no background period before or after the first GUI registration. Start Helper and hidden Quick Panel processes; run a Cue for less than five seconds and close it. Read the real service until more than 24 unique timestamps have been observed; inspect the compressed 24-point response. Close GUI, run another short Cue, collect background samples, reopen GUI and inspect the completed interval. Close and reopen GUI before another sample, then repeat the GUI-free interval in lightweight mode.
+Steps: Start isolated normal-mode unicd; verify there is no background period before or after the first GUI registration. Start Helper and hidden Quick Panel processes; run a Cue for less than five seconds and close it. Read the real service until at least 36 event positions have been returned; inspect the exact response. Close GUI, run another short Cue, collect background samples, run a short Stack, then reopen GUI and inspect the completed interval. Close and reopen GUI before another sample, then repeat the GUI-free interval in lightweight mode.
 
-Expected: A fresh service does not invent a GUI-free period. Cue has OS memory and CPU samples before exit, then zero current usage and retained peaks. Compression retains Cue's exit timestamp, with active memory before it and zero Cue CPU and memory at and after it. The normal background interval contains unicd, Helper and hidden Quick Panel, with Cue listed separately and GUI excluded. The lightweight background interval contains only unicd. A zero-sample reopen preserves the prior completed interval.
+Expected: A fresh service does not invent a GUI-free period. Cue has OS memory and CPU samples before exit, then zero current usage and retained peaks. The exact time axis retains its initial event-order prefix and Cue's exit position, with active memory before it and zero Cue CPU and memory at and after it. Each GET projects absolute milliseconds from its generated_ms, so values can differ slightly across requests. The normal background interval contains unicd, Helper and hidden Quick Panel, with Cue and Stack listed separately and GUI excluded. Stack has an independent PID and active OS CPU/memory sample, then zero current usage and retained peaks after exit. The lightweight background interval contains only unicd. A zero-sample reopen preserves the prior completed interval.
 
-Forbidden: A missed short Cue, stale exited-process usage, GUI-contaminated background totals, hidden Quick Panel omission, ghost lightweight roles, or native-window claims. Failure inventory: First-only CPU baseline; expiry before the 5-second tick; delayed old-PID unregister; stale current values after exit; role samples projected outside their lifetime; GUI exit or reentry crossing a sample window; quick reopen replacing a completed interval; lightweight Helper or Quick Panel lingering; process or cleanup race; 24-point compression dropping the Cue terminal zero sample and visually extending its active state.
+Forbidden: A missed short Cue or Stack, stale exited-process usage, GUI-contaminated background totals, hidden Quick Panel omission, ghost lightweight roles, or native-window claims. Failure inventory: First-only CPU baseline; expiry before the 5-second tick; delayed old-PID unregister; stale current values after exit; role samples projected outside their lifetime; GUI exit or reentry crossing a sample window; quick reopen replacing a completed interval; lightweight Helper or Quick Panel lingering; process or cleanup race; Time-axis reduction dropping Cue or Stack terminal zero samples and visually extending their active state; Stack included in resident totals or losing its on-demand attribution; completed-window duration changing by one millisecond between reads because projected wall-clock endpoints are rounded independently.
 
 ```text
 acceptance startup audit-perf-cue-background
+```
+
+## audit-perf-persistence
+
+Audit performance survives service restart
+
+Steps: Start isolated production unicd and nonvisual Desktop roles. Capture GUI, Cue, Stack, and GUI-free background samples. Stop unicd, restart the same profile, and query a historical time interval through the production local API. Query historical GUI-free sessions. Add one content-free capture trace and check the trace export includes it without performance records. Clear audit, then crash a sampled GUI-free service interval and restart it.
+
+Expected: Pre-restart core-process and built-in plugin samples, on-demand exit boundaries, and the completed background session remain available after restart. Historical rows have zero current usage. The restart gap is explicitly marked unobserved and does not extend old process usage or invent a measured zero. GUI is excluded from background totals. Performance and trace records use the same audit generation, retention setting, and disk capacity. Crash recovery marks the later sampled interval interrupted.
+
+Forbidden: Empty history after restart; stale PID or current usage; an active-value plateau across the service gap; GUI in background totals; performance records in the trace export; a separate unbounded performance database; old-generation data after ClearAudit; an active interval surviving a crash as active. Failure inventory: The audit writer loses queued samples on graceful close; a process exit zero point is not persisted; a service restart reuses an old PID; selected time boundaries include external points; a GUI-free session crosses service shutdown as if still active; a segment containing only performance data is pruned as empty; disk accounting ignores performance pages; a race between ClearAudit and queued samples resurrects old data; trace export includes performance rows; a completed GUI-free session appears interrupted when until_ms precedes its completion marker; a clipped range retains the full session duration.
+
+```text
+acceptance startup audit-perf-persistence
+```
+
+## audit-perf-pulses-fifo
+
+Exact audit performance pulses and FIFO
+
+Steps: Launch 12 real nonvisual Cue and Stack role processes in alternation and inspect every start, exit and idle gap. Keep one real Stack PID alive, then issue 350 synthetic register/unregister pairs against its local Audit process API to exceed 1,024 events without waiting for 5-second samples.
+
+Expected: Each role has six separate nonzero memory pulses with zero CPU and memory between sessions; the final GET keeps exactly the newest 1,024 event positions with nondecreasing real-millisecond timestamps. Same-millisecond Stack start and exit events keep separate zero/nonzero positions; the final timestamp never exceeds generated_ms, and an extra pair advances the FIFO by event position even if its first millisecond is unchanged. Each GET projects absolute milliseconds from its generated_ms, so cross-request identity uses event positions and series values. The live unicd and Stack rows remain current, unicd has a left-window memory baseline, and every total series value equals the sum of returned plugin values.
+
+Forbidden: Conflating synthetic API events with OS process exits, native windows, a compressed 24-point response, stale running roles, false idle usage, or a shifted FIFO that keeps evicted timestamps. Failure inventory: Missing short role registration; stale PID after exit; series interpolation across zero gaps; FIFO overflow, reordered same-millisecond events or synthetic timestamps in the future; current rows disappearing after old points are evicted; missing left-window resident baseline; CPU or memory totals diverging from plugin rows; fixture cleanup race.
+
+```text
+acceptance startup audit-perf-pulses-fifo
+```
+
+## audit-perf-shared-cap
+
+Audit performance and trace records share one disk cap
+
+Steps: Open an isolated audit Recorder with a small MaxDiskBytes value. Commit one trace and one raw performance sample to the oldest segment. Repeatedly enqueue large valid raw performance samples and flush bounded batches until the oldest segment retires. Check the old trace and old sample are both gone, a recent performance sample remains, and a new trace still commits. Measure all catalogue, segment, WAL, SHM, and journal files independently of the Recorder's reported disk bytes.
+
+Expected: Trace and performance rows retire together with the same oldest segment. New performance and trace writes remain available. Physical audit files stay within the shared cap.
+
+Forbidden: An independent performance file or quota; old trace surviving after its performance sibling disappears; new data lost while old data remains; a capacity overrun; a blocked trace enqueue; a corrupt catalogue. Failure inventory: Performance writes bypass segment rotation or disk accounting; WAL growth exceeds the reserve; segment retirement removes only one data type; old trace IDs continue to resolve from a retired segment; oldest sample remains visible after its segment is retired; the writer rejects all later traces; a full performance queue blocks the caller or silently drops the pressure sample; a read cursor references a retired segment.
+
+```text
+acceptance startup audit-perf-shared-cap
 ```
 
 ## audit-perf-view
 
 Audit performance software view
 
-Steps: Render completed normal-mode data in light and dark themes, zh-CN/en/ru, and 1280x820/760x600 sizes; render the empty state and an unequal-time Cue lifecycle chart.
+Steps: Render completed normal-mode data in light and dark themes, zh-CN/en/ru, and 1280x820/760x600 sizes; render the empty state, an unequal-time Cue lifecycle chart, 1,024 exact points with 12 Cue/Stack pulses, malformed timestamps [1000,2000,1500], custom time selection, a persisted interrupted background session, and a long-range chart with explicit display resolution.
 
-Expected: Cue remains visible as exited, resident and on-demand sections are distinct, translated headings render, and the Cue chart has a high plateau bounded by 1 ms vertical startup and exit steps. Software-view PNGs are retained.
+Expected: Cue and Stack remain visible as exited, Stack is shown in the on-demand group, resident and on-demand sections are distinct, translated headings render, and all 1,024 raw points retain visible pulse/zero gaps with clamped edge hover. Historical intervals and background sessions can be selected. A bucketed long-range chart is visibly labeled with its resolution. The malformed right-edge hover selects the final zero point. The Cue chart has a high plateau bounded by 1 ms vertical startup and exit steps. Software-view PNGs are retained.
 
-Forbidden: A native window, missing Cue or background section, GUI counted as a resident process, or screenshots claimed as native evidence. Failure inventory: Missing localized labels; scroll clipping at narrow width; expired Cue disappearing from the table; on-demand Cue merged into resident totals; empty state hidden; index-spaced or linearly interpolated Cue lifecycle chart.
+Forbidden: A native window, missing Cue or Stack or background section, GUI or Stack counted as a resident process, a long-range aggregate drawn as an exact step trace, or screenshots claimed as native evidence. Failure inventory: Missing localized labels; scroll clipping at narrow width; expired Cue or Stack disappearing from the table; on-demand Cue or Stack merged into resident totals; empty state hidden; index-spaced or linearly interpolated Cue lifecycle chart; 1,024-point pulse loss, false zero-gap plateau, incorrect custom-time bounds, missing historical session state, unlabeled aggregate resolution, or hover beyond the first/final timestamp or onto the wrong point of malformed input.
 
 ```text
 acceptance desktopui audit-perf-view

@@ -2,16 +2,17 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"os"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -19,17 +20,18 @@ import (
 const (
 	pluginPerfSampleInterval = 5 * time.Second
 	pluginPerfMaxSamples     = 1024
-	pluginPerfChartPoints    = 24
 )
 
 // AuditPluginPerfQuery filters the local plugin performance telemetry snapshot.
 type AuditPluginPerfQuery struct {
 	Window  string // "15m", "1h", "24h", "7d" (default "1h")
 	Runtime string // "", "all", "proc", "lua", "builtin"
+	SinceMs int64
+	UntilMs int64
 }
 
-// AuditPluginPerfSeries holds aggregated CPU/memory statistics and downsampled
-// time-series points for a single plugin over the requested window.
+// AuditPluginPerfSeries holds aggregated CPU/memory statistics and retained
+// time-series points for a single process or plugin over the requested window.
 type AuditPluginPerfSeries struct {
 	ID                 string    `json:"id"`
 	Name               string    `json:"name"`
@@ -54,8 +56,10 @@ type AuditPluginPerfSeries struct {
 type AuditPluginPerfResult struct {
 	Window            string                     `json:"window"`
 	SampleIntervalMs  int64                      `json:"sample_interval_ms"`
+	ChartResolutionMs int64                      `json:"chart_resolution_ms,omitempty"`
 	GeneratedMs       int64                      `json:"generated_ms"`
 	TimestampsMs      []int64                    `json:"timestamps_ms"`
+	ChartGaps         []bool                     `json:"chart_gaps,omitempty"`
 	TotalCPUPercent   float64                    `json:"total_cpu_percent"`
 	PeakCPUPercent    float64                    `json:"peak_cpu_percent"`
 	TotalMemoryBytes  uint64                     `json:"total_memory_bytes"`
@@ -64,6 +68,7 @@ type AuditPluginPerfResult struct {
 	TotalMemorySeries []uint64                   `json:"total_memory_series"`
 	Plugins           []AuditPluginPerfSeries    `json:"plugins"`
 	BackgroundWindow  *AuditBackgroundPerfWindow `json:"background_window,omitempty"`
+	Availability      *AuditAvailability         `json:"availability,omitempty"`
 }
 
 // AuditBackgroundPerfProcess summarizes one process during a GUI-free interval.
@@ -95,6 +100,19 @@ type AuditBackgroundPerfWindow struct {
 	OnDemand             []AuditBackgroundPerfProcess `json:"on_demand,omitempty"`
 }
 
+// AuditBackgroundPerfQuery selects stored GUI-free performance intervals.
+type AuditBackgroundPerfQuery struct {
+	SinceMs int64
+	UntilMs int64
+	Limit   int
+}
+
+// AuditBackgroundPerfResult contains one range summary and its sessions.
+type AuditBackgroundPerfResult struct {
+	Summary  *AuditBackgroundPerfWindow  `json:"summary,omitempty"`
+	Sessions []AuditBackgroundPerfWindow `json:"sessions"`
+}
+
 type pluginPIDProvider interface {
 	ProcessPID() int
 }
@@ -109,13 +127,26 @@ type pluginExecCounter struct {
 }
 
 type pluginPerfPoint struct {
-	atMs            int64
+	stamp           perfTimestamp
 	pid             int
 	running         bool
 	cpuPercent      float64
 	cpuValid        bool
 	memorySupported bool
 	memoryBytes     uint64
+	calls           uint64
+}
+
+type perfTimestamp struct {
+	at                  time.Time
+	wallMs              int64
+	bootElapsed         time.Duration
+	goElapsedNs         int64
+	seq                 uint64
+	generation          int64
+	kind                string
+	guiAbsent           bool
+	backgroundSessionID string
 }
 
 type backgroundProcessStats struct {
@@ -132,8 +163,10 @@ type backgroundProcessStats struct {
 }
 
 type backgroundPerfSession struct {
-	startedAtMs int64
-	lastAtMs    int64
+	id          string
+	generation  int64
+	startedAt   perfTimestamp
+	lastMarker  perfTimestamp
 	sampleCount int
 	cpuCount    int
 	cpuSum      float64
@@ -155,14 +188,30 @@ type pluginPerfRecord struct {
 }
 
 type pluginPerfTracker struct {
+	persistMu       sync.Mutex
 	mu              sync.Mutex
+	runID           string
+	runStartAt      time.Time
+	auditGen        int64
+	lastStoredSeq   uint64
+	pendingSessions []audit.PerfSession
 	records         map[string]*pluginPerfRecord
 	hostProcs       map[string]int // normalized Desktop role -> OS PID
-	timestampsMs    []int64
+	timestamps      []perfTimestamp
+	nextSampleSeq   uint64
+	useBoot         bool
+	lastBootElapsed time.Duration
+	bootWallMinMs   int64
+	bootWallMaxMs   int64
+	goWallMinMs     int64
+	goWallMaxMs     int64
+	bootWallSet     bool
+	goWallSet       bool
 	lastSampleAt    time.Time
 	pendingGUIPID   int
 	activeBg        *backgroundPerfSession
-	lastCompletedBg *AuditBackgroundPerfWindow
+	lastCompletedBg *backgroundPerfSession
+	completedBgEnd  perfTimestamp
 
 	execMu sync.RWMutex
 	execs  map[string]*pluginExecCounter
@@ -180,6 +229,7 @@ func newPluginPerfTracker() *pluginPerfTracker {
 		hostProcs: make(map[string]int),
 		execs:     make(map[string]*pluginExecCounter),
 		probePID:  procmetrics.ReadPIDSnapshot,
+		useBoot:   true,
 		stopCh:    make(chan struct{}),
 	}
 }
@@ -188,6 +238,11 @@ func (t *pluginPerfTracker) start(e *Engine) {
 	if t == nil {
 		return
 	}
+	t.mu.Lock()
+	t.runID = string(e.instance)
+	t.runStartAt = time.Now()
+	t.auditGen = e.auditGeneration()
+	t.mu.Unlock()
 	t.sample(e, time.Now())
 	t.wg.Go(func() {
 		ticker := time.NewTicker(pluginPerfSampleInterval)
@@ -203,7 +258,7 @@ func (t *pluginPerfTracker) start(e *Engine) {
 	})
 }
 
-func (t *pluginPerfTracker) stop() {
+func (t *pluginPerfTracker) stop(e *Engine) {
 	if t == nil {
 		return
 	}
@@ -211,6 +266,19 @@ func (t *pluginPerfTracker) stop() {
 		close(t.stopCh)
 	})
 	t.wg.Wait()
+	t.mu.Lock()
+	stamp := t.appendTimestampLocked()
+	t.timestamps[len(t.timestamps)-1].kind = "stop"
+	for _, rec := range t.records {
+		if len(rec.points) > 0 && rec.points[len(rec.points)-1].running {
+			rec.points = appendPerfPoint(rec.points, pluginPerfPoint{stamp: stamp})
+		}
+	}
+	if t.activeBg != nil {
+		t.finishBackgroundWithStatusLocked(perfClockStamp(), "interrupted")
+	}
+	t.mu.Unlock()
+	e.flushPendingPerf()
 }
 
 func (t *pluginPerfTracker) execCounter(id string) *pluginExecCounter {
@@ -268,13 +336,20 @@ func normalizeHostRole(role string) (id, name string, ok bool) {
 		return "system.quick_panel", "quick-panel", true
 	case "cue":
 		return "system.cue", "cue", true
+	case "stack":
+		return "system.stack", "stack", true
 	default:
 		return "", "", false
 	}
 }
 
+func isOnDemandHostID(id string) bool {
+	return id == "system.cue" || id == "system.stack"
+}
+
 // RegisterHostProcess registers a Desktop role, or unconditionally removes it
-// when pid is nonpositive. Cue registration captures an immediate baseline.
+// when pid is nonpositive. Registration captures an immediate OS baseline when
+// the process can be probed; CPU needs a second sample to form an interval.
 func (e *Engine) RegisterHostProcess(role string, pid int) bool {
 	if e == nil || e.perf == nil {
 		return false
@@ -287,30 +362,33 @@ func (e *Engine) RegisterHostProcess(role string, pid int) bool {
 		return e.UnregisterHostProcess(role, 0)
 	}
 	t := e.perf
+	defer e.flushPendingPerf()
 	t.mu.Lock()
 	if t.hostProcs[id] == pid {
 		t.mu.Unlock()
 		return true
 	}
 	if old := t.hostProcs[id]; old > 0 {
-		t.stopHostLocked(id, old, time.Now().UnixMilli())
+		t.stopHostLocked(id, old)
 	}
 	if id == "system.gui" {
-		t.finishBackgroundLocked(time.Now().UnixMilli())
+		t.finishBackgroundLocked(perfClockStamp())
 		t.pendingGUIPID = 0
 	}
 	t.hostProcs[id] = pid
 	t.mu.Unlock()
-	if id != "system.cue" {
-		return true
-	}
 
 	snap := t.probePID(pid)
+	if snap.CPUStatus == procmetrics.StatusError && snap.MemoryStatus == procmetrics.StatusError {
+		return true
+	}
 	now := time.Now()
 	t.mu.Lock()
 	if t.hostProcs[id] == pid {
-		atMs := t.appendTimestampLocked(now.UnixMilli())
-		t.recordPluginSampleLocked(pluginSnapshotDesc{id: id, name: strings.TrimPrefix(id, "system."), runtime: "core", pid: pid, running: true}, pidReading{snap: snap, ok: true}, now, atMs)
+		stamp := t.appendTimestampLocked()
+		stamp.kind = "start"
+		t.timestamps[len(t.timestamps)-1].kind = stamp.kind
+		t.recordPluginSampleLocked(pluginSnapshotDesc{id: id, name: strings.TrimPrefix(id, "system."), runtime: "core", pid: pid, running: true}, pidReading{snap: snap, ok: true}, now, stamp)
 	}
 	t.mu.Unlock()
 	return true
@@ -327,6 +405,7 @@ func (e *Engine) UnregisterHostProcess(role string, expectedPID int) bool {
 		return false
 	}
 	t := e.perf
+	defer e.flushPendingPerf()
 	t.mu.Lock()
 	pid := t.hostProcs[id]
 	if pid <= 0 || (expectedPID > 0 && expectedPID != pid) {
@@ -339,9 +418,10 @@ func (e *Engine) UnregisterHostProcess(role string, expectedPID int) bool {
 	now := time.Now()
 	t.mu.Lock()
 	if t.hostProcs[id] == pid {
-		atMs := t.appendTimestampLocked(now.UnixMilli())
-		t.recordPluginSampleLocked(pluginSnapshotDesc{id: id, name: strings.TrimPrefix(id, "system."), runtime: "core", pid: pid, running: true}, pidReading{snap: snap, ok: true}, now, atMs)
-		t.stopHostLocked(id, pid, atMs+1)
+		stamp := t.appendTimestampLocked()
+		stamp.kind = "boundary"
+		t.recordPluginSampleLocked(pluginSnapshotDesc{id: id, name: strings.TrimPrefix(id, "system."), runtime: "core", pid: pid, running: true}, pidReading{snap: snap, ok: true}, now, stamp)
+		t.stopHostLocked(id, pid)
 	}
 	t.mu.Unlock()
 	return true
@@ -437,16 +517,21 @@ func (t *pluginPerfTracker) sampleAt(e *Engine, now time.Time, backgroundTick bo
 	}
 
 	t.mu.Lock()
-	defer t.mu.Unlock()
 
 	t.lastSampleAt = now
-	atMs := t.appendTimestampLocked(now.UnixMilli())
+	stamp := t.appendTimestampLocked()
+	if backgroundTick {
+		stamp.kind = "tick"
+	} else {
+		stamp.kind = "boundary"
+	}
+	t.timestamps[len(t.timestamps)-1].kind = stamp.kind
 
 	for _, d := range descs {
 		if strings.HasPrefix(d.id, "system.") && d.id != "system.unicd" && t.hostProcs[d.id] != d.pid {
 			continue
 		}
-		t.recordPluginSampleLocked(d, readings[d.id], now, atMs)
+		t.recordPluginSampleLocked(d, readings[d.id], now, stamp)
 	}
 	if t.pendingGUIPID > 0 {
 		var snap procmetrics.Snapshot
@@ -457,15 +542,17 @@ func (t *pluginPerfTracker) sampleAt(e *Engine, now time.Time, backgroundTick bo
 		}
 		if snap.CPUStatus == procmetrics.StatusError && snap.MemoryStatus == procmetrics.StatusError {
 			t.pendingGUIPID = 0
-			t.activeBg = newBackgroundPerfSession(max(atMs, time.Now().UnixMilli()))
+			t.beginBackgroundLocked(t.appendTimestampLocked())
 		}
 	}
 	if backgroundTick {
-		t.recordBackgroundSampleLocked(atMs)
+		t.recordBackgroundSampleLocked(stamp)
 	}
+	t.mu.Unlock()
+	e.flushPendingPerf()
 }
 
-func (t *pluginPerfTracker) recordPluginSampleLocked(d pluginSnapshotDesc, rd pidReading, now time.Time, atMs int64) {
+func (t *pluginPerfTracker) recordPluginSampleLocked(d pluginSnapshotDesc, rd pidReading, now time.Time, stamp perfTimestamp) {
 	rec := t.records[d.id]
 	isOSProc := d.runtime == "proc" || d.runtime == "core"
 	if rec == nil {
@@ -487,9 +574,12 @@ func (t *pluginPerfTracker) recordPluginSampleLocked(d pluginSnapshotDesc, rd pi
 	}
 
 	pt := pluginPerfPoint{
-		atMs:    atMs,
+		stamp:   stamp,
 		pid:     d.pid,
 		running: d.running,
+	}
+	if c := t.execCounter(d.id); c != nil {
+		pt.calls = c.calls.Load()
 	}
 
 	var snap procmetrics.Snapshot
@@ -506,7 +596,7 @@ func (t *pluginPerfTracker) recordPluginSampleLocked(d pluginSnapshotDesc, rd pi
 		if snap.CPUStatus != procmetrics.StatusOK && snap.MemoryStatus != procmetrics.StatusOK {
 			pt.running = false
 			if snap.CPUStatus == procmetrics.StatusError && snap.MemoryStatus == procmetrics.StatusError && strings.HasPrefix(d.id, "system.") && d.id != "system.unicd" {
-				t.stopHostLocked(d.id, d.pid, atMs+1)
+				t.stopHostLocked(d.id, d.pid)
 				return
 			}
 		}
@@ -533,8 +623,8 @@ func (t *pluginPerfTracker) recordPluginSampleLocked(d pluginSnapshotDesc, rd pi
 	}
 
 	rec.points = appendPerfPoint(rec.points, pt)
-	if d.id == "system.cue" {
-		t.recordBackgroundCueLocked(pt)
+	if isOnDemandHostID(d.id) {
+		t.recordBackgroundOnDemandLocked(d.id, pt)
 	}
 }
 
@@ -546,28 +636,77 @@ func appendPerfPoint(points []pluginPerfPoint, pt pluginPerfPoint) []pluginPerfP
 	return points
 }
 
-func (t *pluginPerfTracker) appendTimestampLocked(atMs int64) int64 {
-	if n := len(t.timestampsMs); n > 0 && atMs <= t.timestampsMs[n-1] {
-		atMs = t.timestampsMs[n-1] + 1
+func (t *pluginPerfTracker) appendTimestampLocked() perfTimestamp {
+	t.nextSampleSeq++
+	stamp := perfClockStamp()
+	if t.runStartAt.IsZero() {
+		t.runStartAt = stamp.at
 	}
-	t.timestampsMs = append(t.timestampsMs, atMs)
-	if len(t.timestampsMs) > pluginPerfMaxSamples {
-		t.timestampsMs = t.timestampsMs[len(t.timestampsMs)-pluginPerfMaxSamples:]
+	t.observeClockLocked(stamp)
+	stamp.seq = t.nextSampleSeq
+	stamp.generation = t.auditGen
+	stamp.kind = "boundary"
+	stamp.wallMs = stamp.at.UnixMilli() + perfWallOffsetMs()
+	stamp.goElapsedNs = max(int64(0), stamp.at.Sub(t.runStartAt).Nanoseconds())
+	goOffset := stamp.wallMs - stamp.goElapsedNs/int64(time.Millisecond)
+	if !t.goWallSet {
+		t.goWallMinMs, t.goWallMaxMs, t.goWallSet = goOffset, goOffset, true
+	} else {
+		t.goWallMinMs = min(t.goWallMinMs, goOffset)
+		t.goWallMaxMs = max(t.goWallMaxMs, goOffset)
 	}
-	return atMs
+	if stamp.bootElapsed > 0 {
+		bootOffset := stamp.wallMs - stamp.bootElapsed.Milliseconds()
+		if !t.bootWallSet {
+			t.bootWallMinMs, t.bootWallMaxMs, t.bootWallSet = bootOffset, bootOffset, true
+		} else {
+			t.bootWallMinMs = min(t.bootWallMinMs, bootOffset)
+			t.bootWallMaxMs = max(t.bootWallMaxMs, bootOffset)
+		}
+	}
+	if t.activeBg != nil && t.pendingGUIPID == 0 && t.hostProcs["system.gui"] == 0 && stamp.seq > t.activeBg.startedAt.seq {
+		stamp.guiAbsent = true
+		stamp.backgroundSessionID = t.activeBg.id
+	}
+	t.timestamps = append(t.timestamps, stamp)
+	if len(t.timestamps) > pluginPerfMaxSamples {
+		t.timestamps = t.timestamps[len(t.timestamps)-pluginPerfMaxSamples:]
+	}
+	return stamp
 }
 
-func (t *pluginPerfTracker) stopHostLocked(id string, pid int, atMs int64) {
+func perfClockStamp() perfTimestamp {
+	return perfTimestamp{at: time.Now(), bootElapsed: perfBootElapsed()}
+}
+
+func (t *pluginPerfTracker) observeClockLocked(stamp perfTimestamp) {
+	if stamp.bootElapsed <= 0 || (t.lastBootElapsed > 0 && stamp.bootElapsed < t.lastBootElapsed) {
+		t.useBoot = false
+	}
+	t.lastBootElapsed = stamp.bootElapsed
+}
+
+func perfElapsed(later, earlier perfTimestamp, useBoot bool) time.Duration {
+	if useBoot {
+		return max(time.Duration(0), later.bootElapsed-earlier.bootElapsed)
+	}
+	return max(time.Duration(0), later.at.Sub(earlier.at))
+}
+
+func projectPerfMillis(now, earlier perfTimestamp, generatedMs int64, useBoot bool) int64 {
+	return generatedMs - perfElapsed(now, earlier, useBoot).Milliseconds()
+}
+
+func (t *pluginPerfTracker) stopHostLocked(id string, pid int) {
 	if t.hostProcs[id] != pid {
 		return
 	}
 	delete(t.hostProcs, id)
 	if rec := t.records[id]; rec != nil {
-		if n := len(rec.points); n > 0 && atMs <= rec.points[n-1].atMs {
-			atMs = rec.points[n-1].atMs + 1
-		}
-		atMs = t.appendTimestampLocked(atMs)
-		rec.points = appendPerfPoint(rec.points, pluginPerfPoint{atMs: atMs})
+		stamp := t.appendTimestampLocked()
+		stamp.kind = "stop"
+		t.timestamps[len(t.timestamps)-1].kind = stamp.kind
+		rec.points = appendPerfPoint(rec.points, pluginPerfPoint{stamp: stamp})
 		rec.pid = 0
 		rec.sampler.Reset()
 	}
@@ -576,12 +715,19 @@ func (t *pluginPerfTracker) stopHostLocked(id string, pid int, atMs int64) {
 	}
 }
 
-func newBackgroundPerfSession(startedAtMs int64) *backgroundPerfSession {
+func newBackgroundPerfSession(stamp perfTimestamp) *backgroundPerfSession {
 	return &backgroundPerfSession{
-		startedAtMs: startedAtMs,
-		processes:   make(map[string]*backgroundProcessStats, 3),
-		onDemand:    make(map[string]*backgroundProcessStats, 1),
+		startedAt: stamp,
+		processes: make(map[string]*backgroundProcessStats, 3),
+		onDemand:  make(map[string]*backgroundProcessStats, 2),
 	}
+}
+
+func (t *pluginPerfTracker) beginBackgroundLocked(stamp perfTimestamp) {
+	s := newBackgroundPerfSession(stamp)
+	s.id = fmt.Sprintf("%s-%d", t.runID, stamp.seq)
+	s.generation = stamp.generation
+	t.activeBg = s
 }
 
 func (s *backgroundPerfSession) record(p pluginPerfRecord, pt pluginPerfPoint, onDemand bool) {
@@ -614,18 +760,18 @@ func (s *backgroundPerfSession) record(p pluginPerfRecord, pt pluginPerfPoint, o
 	}
 }
 
-func (t *pluginPerfTracker) recordBackgroundCueLocked(pt pluginPerfPoint) {
-	if t.activeBg == nil || t.pendingGUIPID != 0 || t.hostProcs["system.gui"] != 0 || pt.atMs <= t.activeBg.startedAtMs {
+func (t *pluginPerfTracker) recordBackgroundOnDemandLocked(id string, pt pluginPerfPoint) {
+	if t.activeBg == nil || t.pendingGUIPID != 0 || t.hostProcs["system.gui"] != 0 || pt.stamp.seq <= t.activeBg.startedAt.seq {
 		return
 	}
-	if rec := t.records["system.cue"]; rec != nil {
+	if rec := t.records[id]; rec != nil {
 		t.activeBg.record(*rec, pt, true)
 	}
 }
 
-func (t *pluginPerfTracker) recordBackgroundSampleLocked(atMs int64) {
+func (t *pluginPerfTracker) recordBackgroundSampleLocked(stamp perfTimestamp) {
 	s := t.activeBg
-	if s == nil || t.pendingGUIPID != 0 || t.hostProcs["system.gui"] != 0 || atMs <= s.startedAtMs {
+	if s == nil || t.pendingGUIPID != 0 || t.hostProcs["system.gui"] != 0 || stamp.seq <= s.startedAt.seq {
 		return
 	}
 	var cpuTotal float64
@@ -637,7 +783,7 @@ func (t *pluginPerfTracker) recordBackgroundSampleLocked(atMs int64) {
 			continue
 		}
 		pt := rec.points[len(rec.points)-1]
-		if pt.atMs != atMs || !pt.running {
+		if pt.stamp.seq != stamp.seq || !pt.running {
 			continue
 		}
 		s.record(*rec, pt, false)
@@ -654,7 +800,16 @@ func (t *pluginPerfTracker) recordBackgroundSampleLocked(atMs int64) {
 		return
 	}
 	s.sampleCount++
-	s.lastAtMs = atMs
+	if s.sampleCount == 1 || perfElapsed(stamp, s.lastMarker, t.useBoot) >= time.Hour {
+		s.lastMarker = stamp
+		t.pendingSessions = append(t.pendingSessions, audit.PerfSession{
+			Generation: s.generation,
+			SessionID:  s.id, RunID: t.runID, Status: "active",
+			StartedAtMs:      s.startedAt.wallMs,
+			StartedElapsedNs: s.startedAt.bootElapsed.Nanoseconds(),
+			RecordedAtMs:     stamp.wallMs,
+		})
+	}
 	if cpuValid {
 		s.cpuCount++
 		s.cpuSum += cpuTotal
@@ -667,20 +822,22 @@ func (t *pluginPerfTracker) recordBackgroundSampleLocked(atMs int64) {
 	}
 }
 
-func (s *backgroundPerfSession) snapshot(status string, endedAtMs int64) *AuditBackgroundPerfWindow {
+func (s *backgroundPerfSession) snapshot(status string, endedAt, now perfTimestamp, generatedMs int64, useBoot bool) *AuditBackgroundPerfWindow {
 	if s == nil || s.sampleCount == 0 {
 		return nil
 	}
+	startedAtMs := projectPerfMillis(now, s.startedAt, generatedMs, useBoot)
+	endedAtMs := projectPerfMillis(now, endedAt, generatedMs, useBoot)
 	out := &AuditBackgroundPerfWindow{
 		Status:               status,
-		StartedAtMs:          s.startedAtMs,
-		EndedAtMs:            max(endedAtMs, s.lastAtMs),
+		StartedAtMs:          startedAtMs,
+		EndedAtMs:            max(endedAtMs, startedAtMs),
 		SampleCount:          s.sampleCount,
 		TotalPeakCPUPercent:  round2(s.cpuPeak),
 		TotalPeakMemoryBytes: s.memPeak,
 		Processes:            make([]AuditBackgroundPerfProcess, 0, len(s.processes)),
 	}
-	out.DurationMs = max(int64(0), out.EndedAtMs-out.StartedAtMs)
+	out.DurationMs = perfElapsed(endedAt, s.startedAt, useBoot).Milliseconds()
 	if s.cpuCount > 0 {
 		out.TotalAvgCPUPercent = round2(s.cpuSum / float64(s.cpuCount))
 	}
@@ -707,9 +864,25 @@ func (s *backgroundPerfSession) snapshot(status string, endedAtMs int64) *AuditB
 	return out
 }
 
-func (t *pluginPerfTracker) finishBackgroundLocked(atMs int64) {
-	if snapshot := t.activeBg.snapshot("completed", atMs); snapshot != nil {
-		t.lastCompletedBg = snapshot
+func (t *pluginPerfTracker) finishBackgroundLocked(endedAt perfTimestamp) {
+	t.finishBackgroundWithStatusLocked(endedAt, "completed")
+}
+
+func (t *pluginPerfTracker) finishBackgroundWithStatusLocked(endedAt perfTimestamp, status string) {
+	t.observeClockLocked(endedAt)
+	if t.activeBg != nil && t.activeBg.sampleCount > 0 {
+		t.lastCompletedBg = t.activeBg
+		t.completedBgEnd = endedAt
+		startMs := t.activeBg.startedAt.wallMs
+		endMs := endedAt.at.UnixMilli() + perfWallOffsetMs()
+		t.pendingSessions = append(t.pendingSessions, audit.PerfSession{
+			Generation: t.activeBg.generation,
+			SessionID:  t.activeBg.id, RunID: t.runID, Status: status,
+			StartedAtMs: startMs, EndedAtMs: max(startMs, endMs),
+			StartedElapsedNs: t.activeBg.startedAt.bootElapsed.Nanoseconds(),
+			EndedElapsedNs:   endedAt.bootElapsed.Nanoseconds(),
+			DurationMs:       perfElapsed(endedAt, t.activeBg.startedAt, t.useBoot).Milliseconds(),
+		})
 	}
 	t.activeBg = nil
 }
@@ -722,6 +895,10 @@ func normalizePerfWindow(w string) (string, time.Duration) {
 		return "24h", 24 * time.Hour
 	case "7d":
 		return "7d", 7 * 24 * time.Hour
+	case "30d":
+		return "30d", 30 * 24 * time.Hour
+	case "90d":
+		return "90d", 90 * 24 * time.Hour
 	default:
 		return "1h", time.Hour
 	}
@@ -744,8 +921,11 @@ func round2(v float64) float64 {
 }
 
 // GetAuditPluginPerf returns per-plugin CPU and memory statistics and
-// downsampled time-series data for the Audit Log performance view.
+// retained time-series data for the Audit Log performance view.
 func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery) (AuditPluginPerfResult, error) {
+	if q.SinceMs < 0 || q.UntilMs < 0 || (q.SinceMs == 0) != (q.UntilMs == 0) || (q.SinceMs > 0 && q.SinceMs > q.UntilMs) {
+		return AuditPluginPerfResult{}, newErr(CodeInvalidArgument, "invalid performance time range")
+	}
 	release, gerr := e.enter(ctx)
 	if gerr != nil {
 		return AuditPluginPerfResult{}, gerr
@@ -759,11 +939,10 @@ func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery)
 		e.perf.sampleIfStale(e)
 	}
 
-	now := time.Now()
 	res := AuditPluginPerfResult{
 		Window:            winLabel,
 		SampleIntervalMs:  pluginPerfSampleInterval.Milliseconds(),
-		GeneratedMs:       now.UnixMilli(),
+		GeneratedMs:       time.Now().UnixMilli() + perfWallOffsetMs(),
 		TimestampsMs:      []int64{},
 		TotalCPUSeries:    []float64{},
 		TotalMemorySeries: []uint64{},
@@ -772,8 +951,24 @@ func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery)
 	if e.perf == nil {
 		return res, nil
 	}
+	if e.audit == nil && q.SinceMs > 0 {
+		return AuditPluginPerfResult{}, newErr(CodeUnavailable, "persistent performance history is disabled")
+	}
+	if e.audit != nil {
+		sinceMs, untilMs := res.GeneratedMs-winDur.Milliseconds(), res.GeneratedMs
+		if q.SinceMs > 0 {
+			sinceMs, untilMs = q.SinceMs, q.UntilMs
+			res.Window = "custom"
+		}
+		if err := e.buildPersistedPerfResult(ctx, max(0, sinceMs), untilMs, rtFilter, &res); err != nil {
+			return AuditPluginPerfResult{}, err
+		}
+		availability := toPublicAvailability(e.audit.Availability(ctx))
+		res.Availability = &availability
+		return res, nil
+	}
 
-	e.perf.buildResult(now.Add(-winDur).UnixMilli(), rtFilter, &res)
+	e.perf.buildResult(winDur, rtFilter, &res)
 	return res, nil
 }
 
@@ -786,18 +981,24 @@ func (t *pluginPerfTracker) sampleIfStale(e *Engine) {
 	}
 }
 
-func (t *pluginPerfTracker) buildResult(cutoffMs int64, rtFilter string, res *AuditPluginPerfResult) {
+func (t *pluginPerfTracker) buildResult(window time.Duration, rtFilter string, res *AuditPluginPerfResult) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := perfClockStamp()
+	t.observeClockLocked(now)
+	res.GeneratedMs = now.at.UnixMilli() + perfWallOffsetMs()
 	if t.hostProcs["system.gui"] == 0 && t.pendingGUIPID == 0 {
-		res.BackgroundWindow = t.activeBg.snapshot("active", time.Now().UnixMilli())
+		res.BackgroundWindow = t.activeBg.snapshot("active", now, now, res.GeneratedMs, t.useBoot)
 	}
 	if res.BackgroundWindow == nil {
-		res.BackgroundWindow = t.lastCompletedBg
+		res.BackgroundWindow = t.lastCompletedBg.snapshot("completed", t.completedBgEnd, now, res.GeneratedMs, t.useBoot)
 	}
 
-	bucketTS := t.chartTimestampsLocked(cutoffMs, pluginPerfChartPoints)
-	res.TimestampsMs = bucketTS
+	bucketTS := filterTimestamps(t.timestamps, now, window, t.useBoot)
+	res.TimestampsMs = make([]int64, len(bucketTS))
+	for i, stamp := range bucketTS {
+		res.TimestampsMs[i] = projectPerfMillis(now, stamp, res.GeneratedMs, t.useBoot)
+	}
 	nBuckets := len(bucketTS)
 	totalCPUSeries := make([]float64, nBuckets)
 	totalMemSeries := make([]uint64, nBuckets)
@@ -808,11 +1009,11 @@ func (t *pluginPerfTracker) buildResult(cutoffMs int64, rtFilter string, res *Au
 		if rtFilter != "all" && rec.runtime != rtFilter {
 			continue
 		}
-		pts := filterPerfPoints(rec.points, cutoffMs)
-		if len(pts) == 0 {
+		pts, chartPts := windowPerfPoints(rec.points, now, window, t.useBoot)
+		if len(pts) == 0 && (len(chartPts) == 0 || !t.isCurrentHostLocked(id, rec)) {
 			continue
 		}
-		series := t.buildPluginSeries(rec, pts, bucketTS)
+		series := t.buildPluginSeries(rec, pts, chartPts, bucketTS)
 		for i := range nBuckets {
 			totalCPUSeries[i] = round2(totalCPUSeries[i] + series.CPUSeries[i])
 			if series.MemorySupported && i < len(series.MemorySeries) {
@@ -829,8 +1030,18 @@ func (t *pluginPerfTracker) buildResult(cutoffMs int64, rtFilter string, res *Au
 	finalizePerfTotals(res, totalCPUSeries, totalMemSeries)
 }
 
-func (t *pluginPerfTracker) buildPluginSeries(rec *pluginPerfRecord, pts []pluginPerfPoint, bucketTS []int64) AuditPluginPerfSeries {
-	latest := pts[len(pts)-1]
+func (t *pluginPerfTracker) isCurrentHostLocked(id string, rec *pluginPerfRecord) bool {
+	if rec == nil || len(rec.points) == 0 || !rec.points[len(rec.points)-1].running {
+		return false
+	}
+	if id == "system.unicd" {
+		return true
+	}
+	return rec.runtime == "core" && t.hostProcs[id] == rec.pid
+}
+
+func (t *pluginPerfTracker) buildPluginSeries(rec *pluginPerfRecord, pts, chartPts []pluginPerfPoint, bucketTS []perfTimestamp) AuditPluginPerfSeries {
+	latest := chartPts[len(chartPts)-1]
 	var cpuSum, cpuPeak float64
 	var cpuCount int
 	var memSum, memPeak, memCount uint64
@@ -850,6 +1061,14 @@ func (t *pluginPerfTracker) buildPluginSeries(rec *pluginPerfRecord, pts []plugi
 			}
 		}
 	}
+	if !memSupported {
+		for _, pt := range chartPts {
+			if pt.memorySupported {
+				memSupported = true
+				break
+			}
+		}
+	}
 
 	var calls uint64
 	if c := t.execCounter(rec.id); c != nil {
@@ -866,7 +1085,7 @@ func (t *pluginPerfTracker) buildPluginSeries(rec *pluginPerfRecord, pts []plugi
 		PeakCPUPercent:    round2(cpuPeak),
 		MemorySupported:   memSupported,
 		Calls:             calls,
-		CPUSeries:         alignCPUSeries(pts, bucketTS),
+		CPUSeries:         alignCPUSeries(chartPts, bucketTS),
 	}
 	if !latest.running {
 		series.PID = 0
@@ -876,8 +1095,8 @@ func (t *pluginPerfTracker) buildPluginSeries(rec *pluginPerfRecord, pts []plugi
 		series.AvgCPUPercent = round2(cpuSum / float64(cpuCount))
 	}
 	if memSupported {
-		series.MemorySeries = alignMemSeries(pts, bucketTS)
-		if latest.running {
+		series.MemorySeries = alignMemSeries(chartPts, bucketTS)
+		if latest.running && latest.memorySupported {
 			series.CurrentMemoryBytes = latest.memoryBytes
 		}
 		if memCount > 0 {
@@ -930,143 +1149,43 @@ func finalizePerfTotals(res *AuditPluginPerfResult, totalCPUSeries []float64, to
 	})
 }
 
-func filterTimestamps(all []int64, cutoffMs int64) []int64 {
-	var out []int64
+func filterTimestamps(all []perfTimestamp, now perfTimestamp, window time.Duration, useBoot bool) []perfTimestamp {
+	var out []perfTimestamp
 	for _, ts := range all {
-		if ts >= cutoffMs {
+		if perfElapsed(now, ts, useBoot) <= window {
 			out = append(out, ts)
 		}
 	}
-	if len(out) == 0 && len(all) > 0 {
-		out = append(out, all[len(all)-1])
-	}
 	return out
 }
 
-func filterPerfPoints(all []pluginPerfPoint, cutoffMs int64) []pluginPerfPoint {
-	var out []pluginPerfPoint
-	for _, pt := range all {
-		if pt.atMs >= cutoffMs {
-			out = append(out, pt)
-		}
+// windowPerfPoints returns the in-window samples and a chart view with the
+// immediately preceding point, if one exists. The preceding point is only a
+// left-edge baseline; it does not contribute to window averages or peaks.
+func windowPerfPoints(all []pluginPerfPoint, now perfTimestamp, span time.Duration, useBoot bool) (window, chart []pluginPerfPoint) {
+	index := 0
+	for index < len(all) && perfElapsed(now, all[index].stamp, useBoot) > span {
+		index++
 	}
-	return out
+	window = all[index:]
+	chart = window
+	if index > 0 {
+		chart = all[index-1:]
+	}
+	return window, chart
 }
 
-type perfBoundary struct {
-	index    int
-	priority int
-	atMs     int64
-}
-
-// chartTimestampsLocked keeps process lifetime edges before reducing ordinary
-// samples. Every series and total uses the same selected timestamp coordinates.
-func (t *pluginPerfTracker) chartTimestampsLocked(cutoffMs int64, maxPts int) []int64 {
-	ts := filterTimestamps(t.timestampsMs, cutoffMs)
-	if len(ts) <= maxPts || maxPts <= 1 {
-		out := make([]int64, len(ts))
-		copy(out, ts)
-		return out
-	}
-	indexByTime := make(map[int64]int, len(ts))
-	for i, atMs := range ts {
-		indexByTime[atMs] = i
-	}
-	boundaries := t.perfBoundariesLocked(indexByTime)
-	selected := map[int]bool{0: true, len(ts) - 1: true}
-	for _, edge := range boundaries {
-		if len(selected) >= maxPts {
-			break
-		}
-		selected[edge.index] = true
-	}
-	indices := make([]int, 0, maxPts)
-	for index := range selected {
-		indices = append(indices, index)
-	}
-	indices = fillPerfTimestampGaps(ts, indices, maxPts)
-	out := make([]int64, 0, len(indices))
-	for _, index := range indices {
-		out = append(out, ts[index])
-	}
-	return out
-}
-
-func (t *pluginPerfTracker) perfBoundariesLocked(indexByTime map[int64]int) []perfBoundary {
-	boundaries := make([]perfBoundary, 0)
-	for _, rec := range t.records {
-		if rec.runtime != "core" && rec.runtime != "proc" {
-			continue
-		}
-		priority := 2
-		if rec.runtime == "core" {
-			priority = 1
-		}
-		if rec.id == "system.cue" {
-			priority = 0
-		}
-		for i, point := range rec.points {
-			index, ok := indexByTime[point.atMs]
-			if !ok {
-				continue
-			}
-			if i > 0 && point.running == rec.points[i-1].running && point.pid == rec.points[i-1].pid {
-				continue
-			}
-			boundaries = append(boundaries, perfBoundary{index: index, priority: priority, atMs: point.atMs})
-		}
-	}
-	slices.SortFunc(boundaries, func(a, b perfBoundary) int {
-		if a.priority != b.priority {
-			return a.priority - b.priority
-		}
-		if a.atMs != b.atMs {
-			if a.atMs > b.atMs {
-				return -1
-			}
-			return 1
-		}
-		return a.index - b.index
-	})
-	return boundaries
-}
-
-func fillPerfTimestampGaps(ts []int64, indices []int, maxPts int) []int {
-	for len(indices) < maxPts {
-		slices.Sort(indices)
-		bestGap := int64(-1)
-		bestIndex := -1
-		for i := 1; i < len(indices); i++ {
-			left, right := indices[i-1], indices[i]
-			if right-left < 2 || ts[right]-ts[left] <= bestGap {
-				continue
-			}
-			target := ts[left] + (ts[right]-ts[left])/2
-			mid := left + sort.Search(right-left, func(offset int) bool { return ts[left+offset] >= target })
-			mid = max(left+1, min(mid, right-1))
-			bestGap = ts[right] - ts[left]
-			bestIndex = mid
-		}
-		if bestIndex < 0 {
-			break
-		}
-		indices = append(indices, bestIndex)
-	}
-	slices.Sort(indices)
-	return indices
-}
-
-func alignCPUSeries(pts []pluginPerfPoint, bucketTS []int64) []float64 {
+func alignCPUSeries(pts []pluginPerfPoint, bucketTS []perfTimestamp) []float64 {
 	out := make([]float64, len(bucketTS))
 	if len(pts) == 0 || len(bucketTS) == 0 {
 		return out
 	}
 	j := 0
 	for i, ts := range bucketTS {
-		if ts < pts[0].atMs {
+		if ts.seq < pts[0].stamp.seq {
 			continue
 		}
-		for j+1 < len(pts) && pts[j+1].atMs <= ts {
+		for j+1 < len(pts) && pts[j+1].stamp.seq <= ts.seq {
 			j++
 		}
 		out[i] = pts[j].cpuPercent
@@ -1074,17 +1193,17 @@ func alignCPUSeries(pts []pluginPerfPoint, bucketTS []int64) []float64 {
 	return out
 }
 
-func alignMemSeries(pts []pluginPerfPoint, bucketTS []int64) []uint64 {
+func alignMemSeries(pts []pluginPerfPoint, bucketTS []perfTimestamp) []uint64 {
 	out := make([]uint64, len(bucketTS))
 	if len(pts) == 0 || len(bucketTS) == 0 {
 		return out
 	}
 	j := 0
 	for i, ts := range bucketTS {
-		if ts < pts[0].atMs {
+		if ts.seq < pts[0].stamp.seq {
 			continue
 		}
-		for j+1 < len(pts) && pts[j+1].atMs <= ts {
+		for j+1 < len(pts) && pts[j+1].stamp.seq <= ts.seq {
 			j++
 		}
 		out[i] = pts[j].memoryBytes

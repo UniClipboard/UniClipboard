@@ -83,7 +83,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		<-ctx.Done()
 		return nil
 	}
-	if role == desktopprocess.Cue {
+	if role == desktopprocess.Cue || role == desktopprocess.Stack {
 		handler := func(_ context.Context, command string, _ json.RawMessage) (any, error) {
 			switch command {
 			case "status":
@@ -98,7 +98,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 			case "quit":
 				return desktopprocess.ReplyAfter(nil, cancel), nil
 			default:
-				return nil, errors.New("unknown fixture cue command")
+				return nil, errors.New("unknown fixture on-demand command")
 			}
 		}
 		owner, err := desktopprocess.Acquire(ctx, dir, role, handler)
@@ -109,7 +109,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 			return err
 		}
 		defer func() { _ = owner.Close() }()
-		stopPerf := startCuePerfRegistration(ctx, api.NewClient(socket))
+		stopPerf := startOnDemandPerfRegistration(ctx, api.NewClient(socket), string(role))
 		defer stopPerf()
 		<-ctx.Done()
 		return nil

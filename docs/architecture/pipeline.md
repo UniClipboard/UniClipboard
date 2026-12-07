@@ -354,6 +354,9 @@ enqueue strictly allowlisted metadata non-blockingly to a single background
 writer with bounds for the queue (1,024 events), metadata (2 KiB) and steps
 per trace (128). Retention defaults to 30 days. The writer prunes against a
 512 MiB disk target by default. Desktop uses the local service default.
+The same segment files also hold raw process and plugin performance samples,
+process lifecycle points, and GUI-free background intervals. They share the
+same retention period, disk target, generation, and oldest-segment eviction.
 The Desktop settings let users change retention days. Engine embedders can
 override the disk target with `AuditOptions.MaxDiskBytes`. The audit writer
 starts a new segment on a new UTC day or when the latest file needs rotation.
@@ -393,7 +396,10 @@ cleanup are system records.
 
 The catalogue owns the retention setting. Users can select 7, 30, or 90 days.
 Retention removes a wholly expired segment as a file and prunes a partially
-expired segment in bounded batches.
+expired segment in bounded batches. The checks include segments containing
+only performance data. Disk pressure can evict records before their selected
+retention period ends. Clearing the audit generation removes both lifecycle
+traces and performance history, including queued writes from the old generation.
 
 Clear advances the generation, removes the old segment registrations and
 writes the receipt in one durable catalogue transaction. Pruning and startup
@@ -401,19 +407,33 @@ remove unregistered audit segment files. Queued and late results keep the
 generation of their operation. Export releases each bounded read before
 writing the batch to the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
 
-Engine also keeps process and plugin performance samples in memory. A tracker
-starts with Engine, samples at five-second intervals, and stops on close.
+Engine keeps a 1,024-point live performance cache in memory. A tracker starts
+with Engine, samples at five-second intervals, and stops on close. The audit
+writer persists these raw samples and process lifecycle events in the existing
+segments so earlier Engine instances remain queryable after `unicd` restarts.
 `internal/procmetrics` reads operating-system process counters. Processor,
 Action, and Enricher callbacks add per-plugin invocation counts and elapsed
-time. Query responses aggregate recent samples to at most 24 chart points.
-The on-demand Cue process contributes a registration and exit sample without
-starting a resident sampler. A successful unregister or a failed OS probe
-sets an exited Desktop role's current usage to zero. Retained samples remain
-available within the selected window, subject to the per-record capacity.
+time. A historical query aggregates retained readings actually sampled inside
+its selected absolute interval for averages and peaks. Carried chart values do
+not add another reading. Long charts may reduce their display
+to 1,024 time buckets and report their `chart_resolution_ms`. Narrowing the range
+shows the raw process exit positions. The reduced display does not change
+interval statistics or extend usage across service downtime. An aligned
+`chart_gaps` flag marks unobserved positions. The view breaks its line instead
+of inventing zero samples during service downtime.
+The on-demand Cue and Stack processes contribute registration and exit samples
+and use the shared five-second sampler while running. They do not start a
+resident sampler. A successful unregister or a failed OS probe
+sets an exited Desktop role's current usage to zero. The live memory cache is
+subject to its per-record capacity; committed audit samples remain available
+until retention or the shared disk limit removes them.
 The tracker keeps one active and one latest completed in-memory background
-summary after the previous GUI PID becomes unreadable to the OS probe. It does
+summary after the previous GUI PID becomes unreadable to the OS probe. The
+audit store retains historical GUI-free intervals, including intervals closed
+by `unicd` restart. It does
 not infer GUI absence from a missing registration at service startup. These
-summaries exclude GUI usage and list on-demand Cue activity separately from
+summaries exclude GUI usage and list on-demand Cue and Stack activity separately from
 resident process totals. The
-performance tracker has its own history and lifecycle. See the
+performance tracker keeps its live cache separate from persistent audit
+history. See the
 [Engine audit contract](../contracts/engine-contract.md#local-audit).

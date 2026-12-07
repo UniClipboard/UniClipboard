@@ -4,19 +4,21 @@
 # Steps:
 #   Start isolated normal-mode unicd; verify there is no background period before or after the first GUI registration.
 #   Start Helper and hidden Quick Panel processes; run a Cue for less than five seconds and close it.
-#   Read the real service until more than 24 unique timestamps have been observed; inspect the compressed 24-point response.
-#   Close GUI, run another short Cue, collect background samples, reopen GUI and inspect the completed interval.
+#   Read the real service until at least 36 event positions have been returned; inspect the exact response.
+#   Close GUI, run another short Cue, collect background samples, run a short Stack, then reopen GUI and inspect the completed interval.
 #   Close and reopen GUI before another sample, then repeat the GUI-free interval in lightweight mode.
 # Expected:
 #   A fresh service does not invent a GUI-free period. Cue has OS memory and CPU samples before exit, then zero current usage and retained peaks.
-#   Compression retains Cue's exit timestamp, with active memory before it and zero Cue CPU and memory at and after it.
-#   The normal background interval contains unicd, Helper and hidden Quick Panel, with Cue listed separately and GUI excluded.
+#   The exact time axis retains its initial event-order prefix and Cue's exit position, with active memory before it and zero Cue CPU and memory at and after it. Each GET projects absolute milliseconds from its generated_ms, so values can differ slightly across requests.
+#   The normal background interval contains unicd, Helper and hidden Quick Panel, with Cue and Stack listed separately and GUI excluded.
+#   Stack has an independent PID and active OS CPU/memory sample, then zero current usage and retained peaks after exit.
 #   The lightweight background interval contains only unicd. A zero-sample reopen preserves the prior completed interval.
 # Forbidden:
-#   A missed short Cue, stale exited-process usage, GUI-contaminated background totals, hidden Quick Panel omission, ghost lightweight roles, or native-window claims.
+#   A missed short Cue or Stack, stale exited-process usage, GUI-contaminated background totals, hidden Quick Panel omission, ghost lightweight roles, or native-window claims.
 # Failure inventory:
 #   First-only CPU baseline; expiry before the 5-second tick; delayed old-PID unregister; stale current values after exit; role samples projected outside their lifetime;
 #   GUI exit or reentry crossing a sample window; quick reopen replacing a completed interval; lightweight Helper or Quick Panel lingering; process or cleanup race;
-#   24-point compression dropping the Cue terminal zero sample and visually extending its active state.
+#   Time-axis reduction dropping Cue or Stack terminal zero samples and visually extending their active state; Stack included in resident totals or losing its on-demand attribution;
+#   completed-window duration changing by one millisecond between reads because projected wall-clock endpoints are rounded independently.
 
 acceptance startup audit-perf-cue-background

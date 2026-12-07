@@ -223,14 +223,19 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 	})
 }
 
-// startCuePerfRegistration keeps the short-lived Cue role visible to local
-// Audit Performance. It does not submit remote resource telemetry.
+// startCuePerfRegistration tracks the Cue role in local Audit Performance.
 func startCuePerfRegistration(ctx context.Context, client *api.Client) func() {
+	return startOnDemandPerfRegistration(ctx, client, "cue")
+}
+
+// startOnDemandPerfRegistration tracks an ephemeral Desktop role in local
+// Audit Performance without submitting remote resource telemetry.
+func startOnDemandPerfRegistration(ctx context.Context, client *api.Client, role string) func() {
 	pid := os.Getpid()
 	register := func(parent context.Context) {
 		reqCtx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
 		defer cancel()
-		_ = client.RegisterAuditPerfProcess(reqCtx, "cue", pid)
+		_ = client.RegisterAuditPerfProcess(reqCtx, role, pid)
 	}
 	register(ctx)
 	stop := make(chan struct{})
@@ -255,7 +260,7 @@ func startCuePerfRegistration(ctx context.Context, client *api.Client) func() {
 		<-done
 		reqCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		defer cancel()
-		_ = client.UnregisterAuditPerfProcess(reqCtx, "cue", pid)
+		_ = client.UnregisterAuditPerfProcess(reqCtx, role, pid)
 	}
 }
 

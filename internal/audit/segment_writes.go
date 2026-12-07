@@ -87,7 +87,7 @@ func (s *segmentedStore) resolveBatchDest(
 	if owner != nil {
 		return owner, id, committed, readers, nil
 	}
-	if op.kind != opUpsertTrace && op.kind != opRecordGap {
+	if op.kind != opUpsertTrace && op.kind != opRecordGap && op.kind != opPerfSample && op.kind != opPerfSession {
 		return nil, "", committed, readers, nil
 	}
 	if batch.active == nil {

@@ -86,7 +86,10 @@ func (s *segmentedStore) clear(ctx context.Context, generation int64) (TraceDeta
 		return TraceDetail{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, query := range []string{`DELETE FROM audit_traces`, `DELETE FROM audit_gaps`} {
+	for _, query := range []string{
+		`DELETE FROM audit_traces`, `DELETE FROM audit_gaps`,
+		`DELETE FROM audit_perf_samples`, `DELETE FROM audit_perf_sessions`,
+	} {
 		if _, err := tx.ExecContext(ctx, query); err != nil {
 			return TraceDetail{}, err
 		}
@@ -212,21 +215,26 @@ func (s *segmentedStore) pruneBefore(ctx context.Context, cutoff int64) (int64, 
 	var retired []string
 	var partial []*store
 	for _, segment := range s.segments {
-		var first, last, gapLast sql.NullInt64
+		var first, last, gapLast, perfFirst, perfLast, sessionFirst, sessionLast sql.NullInt64
 		if err := segment.readDB.QueryRowContext(ctx, `SELECT
 			(SELECT MIN(created_ms) FROM audit_traces), (SELECT MAX(created_ms) FROM audit_traces),
-			(SELECT MAX(ended_ms) FROM audit_gaps)`).Scan(&first, &last, &gapLast); err != nil {
+			(SELECT MAX(ended_ms) FROM audit_gaps),
+			(SELECT MIN(at_ms) FROM audit_perf_samples), (SELECT MAX(at_ms) FROM audit_perf_samples),
+			(SELECT MIN(at_ms) FROM audit_perf_sessions), (SELECT MAX(at_ms) FROM audit_perf_sessions)`,
+		).Scan(&first, &last, &gapLast, &perfFirst, &perfLast, &sessionFirst, &sessionLast); err != nil {
 			return 0, err
 		}
-		fullyExpired := (!last.Valid || last.Int64 < cutoff) && (!gapLast.Valid || gapLast.Int64 < cutoff)
-		if fullyExpired && (last.Valid || gapLast.Valid || segment != s.segments[len(s.segments)-1]) {
+		fullyExpired := (!last.Valid || last.Int64 < cutoff) && (!gapLast.Valid || gapLast.Int64 < cutoff) &&
+			(!perfLast.Valid || perfLast.Int64 < cutoff) && (!sessionLast.Valid || sessionLast.Int64 < cutoff)
+		if fullyExpired && (last.Valid || gapLast.Valid || perfLast.Valid || sessionLast.Valid || segment != s.segments[len(s.segments)-1]) {
 			var traces int64
 			if err := segment.readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_traces`).Scan(&traces); err != nil {
 				return 0, err
 			}
 			retired = append(retired, segment.id)
 			deleted += traces
-		} else if first.Valid && first.Int64 < cutoff || gapLast.Valid {
+		} else if first.Valid && first.Int64 < cutoff || gapLast.Valid ||
+			perfFirst.Valid && perfFirst.Int64 < cutoff || sessionFirst.Valid && sessionFirst.Int64 < cutoff {
 			partial = append(partial, segment.store)
 		}
 	}
@@ -251,7 +259,10 @@ func (s *segmentedStore) prunePartial(ctx context.Context, file *store, cutoff i
 	var expired bool
 	if err := file.readDB.QueryRowContext(ctx, `SELECT
 		EXISTS(SELECT 1 FROM audit_traces WHERE created_ms < ?) OR
-		EXISTS(SELECT 1 FROM audit_gaps WHERE ended_ms < ?)`, cutoff, cutoff).Scan(&expired); err != nil || !expired {
+		EXISTS(SELECT 1 FROM audit_gaps WHERE ended_ms < ?) OR
+		EXISTS(SELECT 1 FROM audit_perf_samples WHERE at_ms < ?) OR
+		EXISTS(SELECT 1 FROM audit_perf_sessions WHERE at_ms < ?)`,
+		cutoff, cutoff, cutoff, cutoff).Scan(&expired); err != nil || !expired {
 		return 0, err
 	}
 	var deleted int64
@@ -259,6 +270,8 @@ func (s *segmentedStore) prunePartial(ctx context.Context, file *store, cutoff i
 	for _, query := range []string{
 		`DELETE FROM audit_traces WHERE trace_id IN (SELECT trace_id FROM audit_traces WHERE created_ms < ? ORDER BY created_ms LIMIT ?)`,
 		`DELETE FROM audit_gaps WHERE id IN (SELECT id FROM audit_gaps WHERE ended_ms < ? ORDER BY ended_ms LIMIT ?)`,
+		`DELETE FROM audit_perf_samples WHERE id IN (SELECT id FROM audit_perf_samples WHERE at_ms < ? ORDER BY at_ms LIMIT ?)`,
+		`DELETE FROM audit_perf_sessions WHERE id IN (SELECT id FROM audit_perf_sessions WHERE at_ms < ? ORDER BY at_ms LIMIT ?)`,
 	} {
 		for {
 			conn, err := s.reserveSegmentWrite(ctx, file)

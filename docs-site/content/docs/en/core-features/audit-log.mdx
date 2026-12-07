@@ -78,9 +78,13 @@ Switch to **System and trust** at the top of the left sidebar to review local tr
 
 ## Inspect local performance
 
-In **Audit Log**, select **Performance** in the left sidebar. Use the runtime filter to inspect core processes, independent plugins, Lua plugins, or built-in plugins. Use the charts and table to compare the available activity and memory measurements.
+In **Audit Log**, select **Performance** in the left sidebar. Use the runtime filter to inspect core processes, independent plugins, Lua plugins, or built-in plugins. Use the charts and table to compare CPU, memory, and activity measurements.
 
-The service keeps recent samples in memory. The time filter selects from those samples, and the history starts over when the service restarts. Lua and built-in plugin activity uses elapsed callback time.
+Select a preset range from the last 15 minutes to 90 days, or select **Custom range**, enter the start and end times, and select **View range**. Retained performance samples remain available after the service restarts. A blank chart interval means no sample was collected; it does not mean zero usage. Lua and built-in plugin activity uses elapsed callback time.
+
+Under **Background performance without GUI**, inspect the selected range summary or choose an earlier period from **Background period**. The resident total includes only the service, Helper, and Quick Panel. It excludes the GUI window. Cue and Stack appear separately as on-demand processes.
+
+Performance samples and clipboard traces use the same local audit segments. They share one retention period and a 512 MiB storage cap. Disk pressure can remove older data before the selected retention period ends.
 
 ## Export, retention, and clearing records
 
@@ -90,9 +94,9 @@ Open the **More (`···`)** menu in the top-right toolbar for full management o
 
 | Action | What it does |
 | --- | --- |
-| **Export Audit Log…** | Export the selected trace or current filter results as **JSONL** or **CSV** to a location you choose (exported files also exclude clipboard content). |
-| **Audit Log Retention…** | Keep records for **7**, **30** (default), or **90 days**. Desktop enforces a **512 MiB** local storage cap and automatically removes the oldest records first. |
-| **Clear Audit Log…** | Permanently delete existing local audit records and leave a single clear receipt. This cannot be undone, and **does not delete your clipboard history**. |
+| **Export Audit Log…** | Export clipboard traces only: the selected trace or current filter results as **JSONL** or **CSV**. Exports exclude clipboard content and performance samples. Performance history remains available in the local app. |
+| **Audit Log Retention…** | Keep clipboard traces and performance samples for **7**, **30** (default), or **90 days**. Both share the **512 MiB** storage cap. Older records are removed when they expire or the cap is reached. |
+| **Clear Audit Log…** | Permanently delete local clipboard traces and performance history, then leave a single clear receipt. This cannot be undone and **does not delete your clipboard history**. |
 
 Audit records and clipboard history have independent retention. An audit trace can remain after its linked history item is deleted or expires. To open the linked item or resend it from the trace, the history item must still exist.
 

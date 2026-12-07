@@ -29,6 +29,7 @@ type AuditManagementBackend interface {
 // AuditPerfBackend is the optional local-service interface for plugin performance statistics.
 type AuditPerfBackend interface {
 	GetAuditPluginPerf(context.Context, engine.AuditPluginPerfQuery) (engine.AuditPluginPerfResult, error)
+	GetAuditBackgroundPerf(context.Context, engine.AuditBackgroundPerfQuery) (engine.AuditBackgroundPerfResult, error)
 	RegisterAuditPerfProcess(role string, pid int) bool
 	UnregisterAuditPerfProcess(role string, expectedPID int) bool
 }
@@ -50,7 +51,33 @@ func (c *Client) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPer
 	if v := strings.TrimSpace(q.Runtime); v != "" {
 		vals.Set("runtime", v)
 	}
+	if q.SinceMs > 0 {
+		vals.Set("since_ms", strconv.FormatInt(q.SinceMs, 10))
+	}
+	if q.UntilMs > 0 {
+		vals.Set("until_ms", strconv.FormatInt(q.UntilMs, 10))
+	}
 	path := "/v1/audit/perf"
+	if encoded := vals.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	err = c.do(ctx, "GET", path, nil, &out)
+	return out, err
+}
+
+// GetAuditBackgroundPerf queries historical GUI-free performance sessions.
+func (c *Client) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (out engine.AuditBackgroundPerfResult, err error) {
+	vals := url.Values{}
+	if q.SinceMs > 0 {
+		vals.Set("since_ms", strconv.FormatInt(q.SinceMs, 10))
+	}
+	if q.UntilMs > 0 {
+		vals.Set("until_ms", strconv.FormatInt(q.UntilMs, 10))
+	}
+	if q.Limit > 0 {
+		vals.Set("limit", strconv.Itoa(q.Limit))
+	}
+	path := "/v1/audit/perf/background"
 	if encoded := vals.Encode(); encoded != "" {
 		path += "?" + encoded
 	}
@@ -61,19 +88,19 @@ func (c *Client) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPer
 // RegisterAuditPerfProcess registers a local Desktop process with unicd's
 // performance panel. A nonpositive PID retains unconditional removal for callers.
 func (c *Client) RegisterAuditPerfProcess(ctx context.Context, role string, pid int) error {
-	return c.do(ctx, "POST", "/v1/audit/perf/process", struct {
+	return c.doWithStatus(ctx, "POST", "/v1/audit/perf/process", struct {
 		Role string `json:"role"`
 		PID  int    `json:"pid"`
-	}{Role: role, PID: pid}, nil)
+	}{Role: role, PID: pid}, nil, http.StatusNoContent)
 }
 
 // UnregisterAuditPerfProcess removes only the matching role generation.
 func (c *Client) UnregisterAuditPerfProcess(ctx context.Context, role string, expectedPID int) error {
-	return c.do(ctx, "POST", "/v1/audit/perf/process", struct {
+	return c.doWithStatus(ctx, "POST", "/v1/audit/perf/process", struct {
 		Role        string `json:"role"`
 		PID         int    `json:"pid"`
 		ExpectedPID int    `json:"expected_pid"`
-	}{Role: role, ExpectedPID: expectedPID}, nil)
+	}{Role: role, ExpectedPID: expectedPID}, nil, http.StatusNoContent)
 }
 
 func auditQueryPath(path string, q engine.AuditListQuery) string {

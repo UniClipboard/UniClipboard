@@ -15190,5 +15190,107 @@
     "ja": "メモリ平均 %.1f MB · ピーク %.1f MB",
     "pt-BR": "Memória média %.1f MB · pico %.1f MB",
     "ru": "Средняя память %.1f МБ · пиковая память %.1f МБ"
+  },
+  "最近 90 天": {
+    "en": "Last 90 days",
+    "ja": "過去 90 日間",
+    "pt-BR": "Últimos 90 dias",
+    "ru": "Последние 90 дней"
+  },
+  "自定义时间段": {
+    "en": "Custom time range",
+    "ja": "期間を指定",
+    "pt-BR": "Período personalizado",
+    "ru": "Произвольный период"
+  },
+  "开始时间": {
+    "en": "Start time",
+    "ja": "開始日時",
+    "pt-BR": "Hora de início",
+    "ru": "Время начала"
+  },
+  "结束时间": {
+    "en": "End time",
+    "ja": "終了日時",
+    "pt-BR": "Hora de término",
+    "ru": "Время окончания"
+  },
+  "查看时间段": {
+    "en": "View time range",
+    "ja": "期間を表示",
+    "pt-BR": "Ver período",
+    "ru": "Показать период"
+  },
+  "请输入有效的起止时间": {
+    "en": "Enter a valid start and end time",
+    "ja": "有効な開始日時と終了日時を入力してください",
+    "pt-BR": "Informe uma hora de início e término válida",
+    "ru": "Укажите допустимое время начала и окончания"
+  },
+  "后台时段": {
+    "en": "Background period",
+    "ja": "バックグラウンド期間",
+    "pt-BR": "Período em segundo plano",
+    "ru": "Фоновый период"
+  },
+  "所选时间段汇总": {
+    "en": "Selected range summary",
+    "ja": "選択期間の集計",
+    "pt-BR": "Resumo do período selecionado",
+    "ru": "Сводка за выбранный период"
+  },
+  "所选时间段暂无后台性能统计": {
+    "en": "No background performance data in the selected range",
+    "ja": "選択期間にバックグラウンドの性能データはありません",
+    "pt-BR": "Não há dados de desempenho em segundo plano no período selecionado",
+    "ru": "За выбранный период нет данных о производительности в фоне"
+  },
+  "采集中断": {
+    "en": "Collection interrupted",
+    "ja": "計測が中断されました",
+    "pt-BR": "Coleta interrompida",
+    "ru": "Сбор данных прерван"
+  },
+  "当前 CPU 占用": {
+    "en": "Current CPU usage",
+    "ja": "現在の CPU 使用率",
+    "pt-BR": "Uso atual de CPU",
+    "ru": "Текущая загрузка CPU"
+  },
+  "当前内存占用": {
+    "en": "Current memory usage",
+    "ja": "現在のメモリ使用量",
+    "pt-BR": "Uso atual de memória",
+    "ru": "Текущее использование памяти"
+  },
+  "平均 CPU %.2f%% · 峰值 CPU %.2f%%": {
+    "en": "Avg CPU %.2f%% · peak CPU %.2f%%",
+    "ja": "CPU 平均 %.2f%% · ピーク %.2f%%",
+    "pt-BR": "CPU médio %.2f%% · pico de CPU %.2f%%",
+    "ru": "Средняя загрузка CPU %.2f%% · пик %.2f%%"
+  },
+  "图表按约 %d 秒聚合。缩小时间范围可查看原始采样。": {
+    "en": "Chart points are grouped by about %d seconds. Narrow the time range to see raw samples.",
+    "ja": "グラフは約 %d 秒ごとに集計しています。元のサンプルを見るには期間を短くしてください。",
+    "pt-BR": "Os pontos do gráfico são agrupados em intervalos de cerca de %d segundos. Reduza o período para ver as amostras originais.",
+    "ru": "Точки графика сгруппированы примерно по %d с. Уменьшите период, чтобы увидеть исходные замеры."
+  },
+  "时间轴存在未采集的数据空档。": {
+    "en": "The timeline contains gaps without collected data.",
+    "ja": "時間軸に未計測の空白期間があります。",
+    "pt-BR": "A linha do tempo contém intervalos sem dados coletados.",
+    "ru": "На временной шкале есть промежутки без собранных данных."
+  },
+  "数据空档": {
+    "en": "Data gap",
+    "ja": "データの空白",
+    "pt-BR": "Intervalo sem dados",
+    "ru": "Пробел в данных"
+  },
+  "性能采集存在缺口，所选时间段的统计可能不完整。": {
+    "en": "Performance collection has gaps. Statistics for the selected range may be incomplete.",
+    "ja": "性能データの収集に欠落があります。選択期間の統計は不完全な可能性があります。",
+    "pt-BR": "Há lacunas na coleta de desempenho. As estatísticas do período selecionado podem estar incompletas.",
+    "ru": "В сборе показателей производительности есть пропуски. Статистика за выбранный период может быть неполной."
   }
 }

@@ -29,6 +29,9 @@ func (e *Engine) ClearAudit(ctx context.Context) (AuditTraceDetail, error) {
 	if clearErr != nil {
 		return AuditTraceDetail{}, auditManagementError(clearErr)
 	}
+	if e.perf != nil {
+		e.perf.resetAfterAuditClear(e.auditGeneration())
+	}
 	e.commit(EventAudit)
 	return toPublicTraceDetail(receipt), nil
 }

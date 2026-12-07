@@ -150,64 +150,57 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	}
 	checks = append(checks, "sub-five-second Cue has live memory and CPU peak, then exits with zero current usage")
 	initialCueSeries := findPerfRole(t, exitedCue, "system.cue")
-	exitBoundary := int64(0)
+	exitBoundaryIndex := -1
 	for i := 1; i < len(exitedCue.TimestampsMs) && i < len(initialCueSeries.MemorySeries); i++ {
 		if initialCueSeries.MemorySeries[i-1] > 0 && initialCueSeries.MemorySeries[i] == 0 {
-			exitBoundary = exitedCue.TimestampsMs[i]
+			exitBoundaryIndex = i
 		}
 	}
-	if exitBoundary == 0 {
-		t.Fatal("short Cue exit has no zero-memory timestamp before compression")
+	if exitBoundaryIndex < 1 {
+		t.Fatal("short Cue exit has no zero-memory position in exact timeline")
 	}
-	observed := make(map[int64]struct{}, 40)
-	for _, ts := range exitedCue.TimestampsMs {
-		observed[ts] = struct{}{}
-	}
-	compressionStart := time.Now()
-	var compressed engine.AuditPluginPerfResult
-	for len(observed) < 36 && time.Since(compressionStart) < 90*time.Second {
+	timelineStart := time.Now()
+	fullTimeline := exitedCue
+	for len(fullTimeline.TimestampsMs) < 36 && time.Since(timelineStart) < 90*time.Second {
 		time.Sleep(2100 * time.Millisecond)
-		compressed = normal.snapshot()
-		for _, ts := range compressed.TimestampsMs {
-			observed[ts] = struct{}{}
+		fullTimeline = normal.snapshot()
+	}
+	snapshots["cue_exit_after_36_timestamps"] = fullTimeline
+	if len(fullTimeline.TimestampsMs) < 36 {
+		t.Fatalf("did not receive 36 exact service positions: got=%d after %s", len(fullTimeline.TimestampsMs), time.Since(timelineStart))
+	}
+	for i := 1; i < len(fullTimeline.TimestampsMs); i++ {
+		if fullTimeline.TimestampsMs[i] < fullTimeline.TimestampsMs[i-1] {
+			t.Fatalf("exact timeline moves backward at position %d", i)
 		}
 	}
-	if len(observed) < 36 {
-		t.Fatalf("did not observe more than 24 service timestamps: observed=%d after %s", len(observed), time.Since(compressionStart))
+	if fullTimeline.TimestampsMs[len(fullTimeline.TimestampsMs)-1] > fullTimeline.GeneratedMs {
+		t.Fatal("exact timeline timestamp is later than the GET generation time")
 	}
-	snapshots["cue_exit_after_36_timestamps"] = compressed
-	if len(compressed.TimestampsMs) != 24 {
-		t.Fatalf("expected compressed 24-point timeline, got %d", len(compressed.TimestampsMs))
+	fullCue := findPerfRole(t, fullTimeline, "system.cue")
+	if len(fullCue.CPUSeries) != len(fullTimeline.TimestampsMs) || len(fullCue.MemorySeries) != len(fullTimeline.TimestampsMs) {
+		t.Fatalf("exact Cue series lengths do not match timestamps: cpu=%d memory=%d timestamps=%d", len(fullCue.CPUSeries), len(fullCue.MemorySeries), len(fullTimeline.TimestampsMs))
 	}
-	boundaryIndex := slices.Index(compressed.TimestampsMs, exitBoundary)
-	if boundaryIndex < 1 || boundaryIndex >= len(compressed.TimestampsMs)-1 {
-		t.Fatalf("Cue exit boundary %d was not retained inside compressed timeline: %v", exitBoundary, compressed.TimestampsMs)
+	if !slices.Equal(fullCue.CPUSeries[:len(initialCueSeries.CPUSeries)], initialCueSeries.CPUSeries) ||
+		!slices.Equal(fullCue.MemorySeries[:len(initialCueSeries.MemorySeries)], initialCueSeries.MemorySeries) {
+		t.Fatal("exact timeline changed the initial Cue event-order prefix")
 	}
-	compressedCue := findPerfRole(t, compressed, "system.cue")
-	if len(compressedCue.CPUSeries) != len(compressed.TimestampsMs) || len(compressedCue.MemorySeries) != len(compressed.TimestampsMs) {
-		t.Fatalf("compressed Cue series lengths do not match timestamps: cpu=%d memory=%d timestamps=%d", len(compressedCue.CPUSeries), len(compressedCue.MemorySeries), len(compressed.TimestampsMs))
+	if fullCue.MemorySeries[exitBoundaryIndex-1] == 0 {
+		t.Fatal("exact Cue timeline lost the active memory point before exit")
 	}
-	if compressedCue.MemorySeries[boundaryIndex-1] == 0 {
-		t.Fatal("compressed Cue timeline lost the active memory point before exit")
-	}
-	for i := boundaryIndex; i < len(compressed.TimestampsMs); i++ {
-		if compressedCue.CPUSeries[i] != 0 || compressedCue.MemorySeries[i] != 0 {
-			t.Fatalf("Cue usage continued after its retained exit boundary at index %d: cpu=%.2f memory=%d", i, compressedCue.CPUSeries[i], compressedCue.MemorySeries[i])
+	for i := exitBoundaryIndex; i < len(fullTimeline.TimestampsMs); i++ {
+		if fullCue.CPUSeries[i] != 0 || fullCue.MemorySeries[i] != 0 {
+			t.Fatalf("Cue usage continued after its exact exit boundary at index %d: cpu=%.2f memory=%d", i, fullCue.CPUSeries[i], fullCue.MemorySeries[i])
 		}
 	}
-	observedTimestamps := make([]int64, 0, len(observed))
-	for ts := range observed {
-		observedTimestamps = append(observedTimestamps, ts)
+	receipt["exact_timeline_probe"] = map[string]any{
+		"initial_positions":       len(exitedCue.TimestampsMs),
+		"returned_positions":      len(fullTimeline.TimestampsMs),
+		"cue_exit_boundary_ms":    exitedCue.TimestampsMs[exitBoundaryIndex],
+		"cue_exit_boundary_index": exitBoundaryIndex,
+		"duration_ms":             time.Since(timelineStart).Milliseconds(),
 	}
-	slices.Sort(observedTimestamps)
-	receipt["compression_probe"] = map[string]any{
-		"observed_unique_service_timestamps": len(observed),
-		"observed_timestamps_ms":             observedTimestamps,
-		"cue_exit_boundary_ms":               exitBoundary,
-		"retained_boundary_index":            boundaryIndex,
-		"duration_ms":                        time.Since(compressionStart).Milliseconds(),
-	}
-	checks = append(checks, "after at least 36 real service timestamps, the 24-point timeline retains Cue's active-to-zero exit boundary")
+	checks = append(checks, "after at least 36 real service positions, the exact timeline preserves event order and Cue's active-to-zero exit position")
 
 	normal.command("gui", "close")
 	normal.waitGone("gui", gui.PID)
@@ -228,7 +221,51 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	}
 	whileClosed := normal.waitActiveBackground()
 	snapshots["normal_gui_closed"] = whileClosed
-	assertBackgroundRoles(t, whileClosed.BackgroundWindow, "active", []string{"system.unicd", "system.helper", "system.quick_panel"}, true)
+	assertBackgroundRoles(t, whileClosed.BackgroundWindow, "active", []string{"system.unicd", "system.helper", "system.quick_panel"}, []string{"system.cue"})
+	shortStackStarted := time.Now()
+	shortStack := normal.launch("unic-desktop", "--role", "stack")
+	stackID := normal.waitRole("stack")
+	if stackID.PID != shortStack.cmd.Process.Pid || stackID.PID == servicePID || stackID.PID == helper.PID || stackID.PID == panel.PID {
+		t.Fatal("Stack role does not have an independent process identity")
+	}
+	normal.command("stack", "burn-cpu")
+	time.Sleep(2100 * time.Millisecond)
+	activeStackSnapshot := normal.snapshot()
+	snapshots["normal_stack_active"] = activeStackSnapshot
+	activeStack := findPerfRole(t, activeStackSnapshot, "system.stack")
+	if !activeStack.Running || activeStack.PID != stackID.PID || !activeStack.MemorySupported || activeStack.CurrentMemoryBytes == 0 || activeStack.PeakCPUPercent <= 0 {
+		t.Fatalf("active short Stack has no OS CPU peak and memory sample: %+v", activeStack)
+	}
+	normal.command("stack", "quit")
+	normal.waitGone("stack", stackID.PID)
+	stackLifetime := time.Since(shortStackStarted)
+	receipt["stack_lifetime_ms"] = stackLifetime.Milliseconds()
+	if stackLifetime >= 10*time.Second {
+		t.Fatalf("short Stack lived %s, outside the two-sample-interval scenario", stackLifetime)
+	}
+	exitedStackSnapshot := normal.snapshot()
+	snapshots["normal_stack_exited"] = exitedStackSnapshot
+	exitedStack := findPerfRole(t, exitedStackSnapshot, "system.stack")
+	if exitedStack.Running || exitedStack.PID != 0 || exitedStack.CurrentCPUPercent != 0 || exitedStack.CurrentMemoryBytes != 0 || exitedStack.PeakCPUPercent <= 0 || exitedStack.PeakMemoryBytes == 0 {
+		t.Fatalf("short Stack exit did not retain peaks and clear current usage: %+v", exitedStack)
+	}
+	stackExitIndex := -1
+	for i := 1; i < len(exitedStack.MemorySeries); i++ {
+		if exitedStack.MemorySeries[i-1] > 0 && exitedStack.MemorySeries[i] == 0 {
+			stackExitIndex = i
+		}
+	}
+	if stackExitIndex < 1 {
+		t.Fatal("Stack exact timeline has no active-to-zero exit boundary")
+	}
+	for i := stackExitIndex; i < len(exitedStackSnapshot.TimestampsMs); i++ {
+		if exitedStack.CPUSeries[i] != 0 || exitedStack.MemorySeries[i] != 0 {
+			t.Fatalf("Stack exact timeline has nonzero idle interval at index %d", i)
+		}
+	}
+	receipt["stack_exit_boundary_ms"] = exitedStackSnapshot.TimestampsMs[stackExitIndex]
+	assertBackgroundRoles(t, exitedStackSnapshot.BackgroundWindow, "active", []string{"system.unicd", "system.helper", "system.quick_panel"}, []string{"system.cue", "system.stack"})
+	checks = append(checks, "short Stack has independent PID and live CPU/memory, then exits within two sample intervals with zero current usage and retained peaks")
 	normal.command("helper", "open-gui")
 	newGUI := normal.waitRole("gui")
 	if newGUI.PID == gui.PID {
@@ -236,8 +273,8 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	}
 	normalCompleted := normal.snapshot()
 	snapshots["normal_gui_closed_reopened"] = normalCompleted
-	assertBackgroundRoles(t, normalCompleted.BackgroundWindow, "completed", []string{"system.unicd", "system.helper", "system.quick_panel"}, true)
-	checks = append(checks, "normal GUI-free interval captures unicd, Helper and hidden Quick Panel; short Cue is separate")
+	assertBackgroundRoles(t, normalCompleted.BackgroundWindow, "completed", []string{"system.unicd", "system.helper", "system.quick_panel"}, []string{"system.cue", "system.stack"})
+	checks = append(checks, "normal GUI-free interval captures unicd, Helper and hidden Quick Panel; short Cue and Stack are separate")
 
 	normal.command("gui", "close")
 	normal.waitGone("gui", newGUI.PID)
@@ -245,7 +282,9 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	normal.waitRole("gui")
 	shortReopen := normal.snapshot()
 	snapshots["short_reopen_preserved"] = shortReopen
-	if shortReopen.BackgroundWindow == nil || shortReopen.BackgroundWindow.StartedAtMs != normalCompleted.BackgroundWindow.StartedAtMs {
+	if shortReopen.BackgroundWindow == nil || shortReopen.BackgroundWindow.Status != "completed" ||
+		shortReopen.BackgroundWindow.DurationMs != normalCompleted.BackgroundWindow.DurationMs ||
+		shortReopen.BackgroundWindow.SampleCount != normalCompleted.BackgroundWindow.SampleCount {
 		t.Fatal("zero-sample GUI-free interval overwrote the last completed background period")
 	}
 	checks = append(checks, "quick GUI close and reopen preserves the previous complete background period")
@@ -266,12 +305,12 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	light.waitGone("quick-panel", lightPanel.PID)
 	lightClosed := light.waitActiveBackground()
 	snapshots["lightweight_gui_closed"] = lightClosed
-	assertBackgroundRoles(t, lightClosed.BackgroundWindow, "active", []string{"system.unicd"}, false)
+	assertBackgroundRoles(t, lightClosed.BackgroundWindow, "active", []string{"system.unicd"}, nil)
 	light.startDesktop()
 	light.waitRole("gui")
 	lightCompleted := light.snapshot()
 	snapshots["lightweight_gui_closed_reopened"] = lightCompleted
-	assertBackgroundRoles(t, lightCompleted.BackgroundWindow, "completed", []string{"system.unicd"}, false)
+	assertBackgroundRoles(t, lightCompleted.BackgroundWindow, "completed", []string{"system.unicd"}, nil)
 	checks = append(checks, "lightweight GUI-free interval captures only the independently retained unicd")
 }
 
@@ -487,7 +526,7 @@ func (p *auditPerfProfile) waitPerfRoles(ids ...string) {
 }
 
 func (p *auditPerfProfile) close() error {
-	for _, role := range []string{"cue", "gui", "quick-panel", "helper"} {
+	for _, role := range []string{"stack", "cue", "gui", "quick-panel", "helper"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		cmd := exec.CommandContext(ctx, p.executable("unic-desktop"), "--role", role, "--command", "quit")
 		cmd.Env = p.env
@@ -495,7 +534,7 @@ func (p *auditPerfProfile) close() error {
 		cancel()
 	}
 	var failures []string
-	for _, role := range []string{"cue", "gui", "quick-panel", "helper"} {
+	for _, role := range []string{"stack", "cue", "gui", "quick-panel", "helper"} {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			if _, err := p.probe(role); err != nil {
@@ -548,7 +587,7 @@ func findPerfRole(t *testing.T, snapshot engine.AuditPluginPerfResult, id string
 	return engine.AuditPluginPerfSeries{}
 }
 
-func assertBackgroundRoles(t *testing.T, bg *engine.AuditBackgroundPerfWindow, status string, want []string, cue bool) {
+func assertBackgroundRoles(t *testing.T, bg *engine.AuditBackgroundPerfWindow, status string, want, onDemand []string) {
 	t.Helper()
 	if bg == nil || bg.Status != status || bg.SampleCount < 1 || bg.EndedAtMs < bg.StartedAtMs || bg.TotalAvgMemoryBytes == 0 {
 		t.Fatalf("invalid background window: %+v", bg)
@@ -565,11 +604,16 @@ func assertBackgroundRoles(t *testing.T, bg *engine.AuditBackgroundPerfWindow, s
 	if !slices.Equal(got, want) {
 		t.Fatalf("background processes = %v, want %v", got, want)
 	}
-	if cue {
-		if len(bg.OnDemand) != 1 || bg.OnDemand[0].ID != "system.cue" || bg.OnDemand[0].Activations < 1 || bg.OnDemand[0].PeakMemoryBytes == 0 || bg.OnDemand[0].PeakCPUPercent <= 0 {
-			t.Fatalf("background Cue is not separately attributed: %+v", bg.OnDemand)
+	gotOnDemand := make([]string, 0, len(bg.OnDemand))
+	for _, row := range bg.OnDemand {
+		if row.ID == "system.gui" || row.Activations < 1 || row.PeakMemoryBytes == 0 || row.PeakCPUPercent <= 0 {
+			t.Fatalf("invalid on-demand background process: %+v", row)
 		}
-	} else if len(bg.OnDemand) != 0 {
-		t.Fatalf("unexpected on-demand background process: %+v", bg.OnDemand)
+		gotOnDemand = append(gotOnDemand, row.ID)
+	}
+	slices.Sort(gotOnDemand)
+	slices.Sort(onDemand)
+	if !slices.Equal(gotOnDemand, onDemand) {
+		t.Fatalf("background on-demand processes = %v, want %v", gotOnDemand, onDemand)
 	}
 }

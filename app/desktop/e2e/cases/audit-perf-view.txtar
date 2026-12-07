@@ -1,9 +1,9 @@
 # Case: Audit performance software view
 # Mode: view
-# Purpose: Verify the production performance page renders exited Cue and GUI-free background summaries without a native window.
-# Steps: Render completed normal-mode data in light and dark themes, zh-CN/en/ru, and 1280x820/760x600 sizes; render the empty state and an unequal-time Cue lifecycle chart.
-# Expected: Cue remains visible as exited, resident and on-demand sections are distinct, translated headings render, and the Cue chart has a high plateau bounded by 1 ms vertical startup and exit steps. Software-view PNGs are retained.
-# Forbidden: A native window, missing Cue or background section, GUI counted as a resident process, or screenshots claimed as native evidence.
-# Failure inventory: Missing localized labels; scroll clipping at narrow width; expired Cue disappearing from the table; on-demand Cue merged into resident totals; empty state hidden; index-spaced or linearly interpolated Cue lifecycle chart.
+# Purpose: Verify the production performance page renders live and persisted performance history without a native window.
+# Steps: Render completed normal-mode data in light and dark themes, zh-CN/en/ru, and 1280x820/760x600 sizes; render the empty state, an unequal-time Cue lifecycle chart, 1,024 exact points with 12 Cue/Stack pulses, malformed timestamps [1000,2000,1500], custom time selection, a persisted interrupted background session, and a long-range chart with explicit display resolution.
+# Expected: Cue and Stack remain visible as exited, Stack is shown in the on-demand group, resident and on-demand sections are distinct, translated headings render, and all 1,024 raw points retain visible pulse/zero gaps with clamped edge hover. Historical intervals and background sessions can be selected. A bucketed long-range chart is visibly labeled with its resolution. The malformed right-edge hover selects the final zero point. The Cue chart has a high plateau bounded by 1 ms vertical startup and exit steps. Software-view PNGs are retained.
+# Forbidden: A native window, missing Cue or Stack or background section, GUI or Stack counted as a resident process, a long-range aggregate drawn as an exact step trace, or screenshots claimed as native evidence.
+# Failure inventory: Missing localized labels; scroll clipping at narrow width; expired Cue or Stack disappearing from the table; on-demand Cue or Stack merged into resident totals; empty state hidden; index-spaced or linearly interpolated Cue lifecycle chart; 1,024-point pulse loss, false zero-gap plateau, incorrect custom-time bounds, missing historical session state, unlabeled aggregate resolution, or hover beyond the first/final timestamp or onto the wrong point of malformed input.
 
 acceptance desktopui audit-perf-view

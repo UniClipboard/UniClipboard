@@ -54,6 +54,9 @@ type Options struct {
 	// Plugins are extra plugin instances, e.g. sync backends with external
 	// channels, assembled by the program next to the built-in ones.
 	Plugins []engine.PluginInstance
+	// Audit overrides local audit bounds for embedded or test hosts. The
+	// production daemon leaves this nil and uses Engine defaults.
+	Audit *engine.AuditOptions
 	// LuaDir holds installed Lua plugins; the ones listed in the
 	// configuration's plugins.lua run, and edits to their scripts are applied
 	// while the node runs. Empty: no Lua plugins.
@@ -160,6 +163,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	opts := engine.Options{
 		Logger: diagnostics.Logger(), Diagnostics: diagnostics.Record, ProductEvents: diagnostics.ProductEvent, Tracer: diagnostics,
 		DataDir:                o.Dir,
+		Audit:                  o.Audit,
 		CacheDir:               filepath.Join(o.Dir, "inbox", "file-cache"),
 		StoreReceivedFile:      storeReceived,
 		StoreReceivedDirectory: receivedDirectoryWriter(c.Inbox, o.Dir),

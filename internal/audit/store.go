@@ -114,6 +114,41 @@ CREATE TABLE IF NOT EXISTS audit_gaps (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_gaps_ended ON audit_gaps(ended_ms DESC);
+
+CREATE TABLE IF NOT EXISTS audit_perf_samples (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	generation INTEGER NOT NULL,
+	run_id TEXT NOT NULL,
+	seq INTEGER NOT NULL,
+	at_ms INTEGER NOT NULL,
+	elapsed_ns INTEGER NOT NULL DEFAULT 0,
+	go_elapsed_ns INTEGER NOT NULL DEFAULT 0,
+	kind TEXT NOT NULL,
+	gui_absent INTEGER NOT NULL DEFAULT 0,
+	background_session_id TEXT NOT NULL DEFAULT '',
+	entries_json TEXT NOT NULL,
+	UNIQUE (generation, run_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_audit_perf_samples_time ON audit_perf_samples(at_ms, id);
+CREATE INDEX IF NOT EXISTS idx_audit_perf_samples_boot ON audit_perf_samples(generation, run_id, elapsed_ns, seq);
+CREATE INDEX IF NOT EXISTS idx_audit_perf_samples_go ON audit_perf_samples(generation, run_id, go_elapsed_ns, seq);
+CREATE INDEX IF NOT EXISTS idx_audit_perf_samples_session ON audit_perf_samples(background_session_id, id) WHERE background_session_id != '';
+
+CREATE TABLE IF NOT EXISTS audit_perf_sessions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	generation INTEGER NOT NULL,
+	session_id TEXT NOT NULL,
+	run_id TEXT NOT NULL,
+	status TEXT NOT NULL,
+	started_ms INTEGER NOT NULL,
+	ended_ms INTEGER NOT NULL DEFAULT 0,
+	duration_ms INTEGER NOT NULL DEFAULT 0,
+	started_elapsed_ns INTEGER NOT NULL DEFAULT 0,
+	ended_elapsed_ns INTEGER NOT NULL DEFAULT 0,
+	at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_perf_sessions_time ON audit_perf_sessions(at_ms, id);
+CREATE INDEX IF NOT EXISTS idx_audit_perf_sessions_session ON audit_perf_sessions(session_id, id);
 `
 
 type store struct {
@@ -226,6 +261,9 @@ func (s *store) recoverInFlightOnRestart(nowMs int64) error {
 	`); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`UPDATE audit_perf_sessions SET status = 'interrupted' WHERE status = 'active'`); err != nil {
+		return err
+	}
 
 	return tx.Commit()
 }
@@ -262,6 +300,9 @@ func (s *store) settings(retention time.Duration) (int64, time.Duration, error) 
 
 // applyOpTx persists an operation whose trace references the writer resolved.
 func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
+	if op.kind == opPerfSample || op.kind == opPerfSession {
+		return applyPerfOpTx(tx, op)
+	}
 	switch op.kind {
 	case opUpsertTrace:
 		t := op.trace

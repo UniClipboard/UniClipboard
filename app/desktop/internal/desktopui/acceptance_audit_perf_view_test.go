@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -19,11 +20,11 @@ import (
 func scenarioAuditPerfView(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		for _, language := range []struct {
-			code, heading, completed, resident, onDemand, exited string
+			code, heading, completed, resident, onDemand, exited, stack string
 		}{
-			{"zh-CN", "无 GUI 时的后台性能", "最近完整时段", "后台常驻进程", "期间按需运行的进程", "已退出"},
-			{"en", "Background performance without GUI", "Latest completed period", "Resident background processes", "On-demand processes during this period", "Exited"},
-			{"ru", "Производительность в фоне без GUI", "Последний завершённый период", "Постоянные фоновые процессы", "Процессы по запросу за этот период", "Завершён"},
+			{"zh-CN", "无 GUI 时的后台性能", "最近完整时段", "后台常驻进程", "期间按需运行的进程", "已退出", "悬浮模式"},
+			{"en", "Background performance without GUI", "Latest completed period", "Resident background processes", "On-demand processes during this period", "Exited", "Floating Stack"},
+			{"ru", "Производительность в фоне без GUI", "Последний завершённый период", "Постоянные фоновые процессы", "Процессы по запросу за этот период", "Завершён", "Плавающая стопка"},
 		} {
 			for _, size := range []struct {
 				name          string
@@ -44,10 +45,14 @@ func scenarioAuditPerfView(t *testing.T) {
 					if _, ok := view.AccessByRole(ui.RoleRegion, language.heading); !ok {
 						t.Fatalf("background region missing for %s", language.code)
 					}
-					for _, want := range []string{language.completed, language.resident, language.onDemand, language.exited, "Cue"} {
+					for _, want := range []string{language.completed, language.resident, language.onDemand, "Cue", language.stack,
+						"system.cue · " + language.exited, "system.stack · " + language.exited} {
 						if !auditPerfViewHasText(view, want) {
 							t.Fatalf("missing %q in %s/%s", want, language.code, size.name)
 						}
+					}
+					if !auditPerfTextFollowsBefore(view.Texts(), language.onDemand, language.stack, d.tr("CPU 占用趋势 (%)")) {
+						t.Fatal("Stack is not displayed in the on-demand background group")
 					}
 					if auditPerfViewHasText(view, "GUI · active") {
 						t.Fatal("GUI appeared in background process summary")
@@ -70,6 +75,256 @@ func scenarioAuditPerfView(t *testing.T) {
 		}
 	})
 	t.Run("cue-lifecycle-time-axis", scenarioAuditPerfCueTimeAxis)
+	t.Run("exact-1024-pulses", scenarioAuditPerfExact1024Pulses)
+	t.Run("nonmonotonic-time-hover", scenarioAuditPerfNonmonotonicTimeHover)
+	t.Run("persisted-history", scenarioAuditPerfPersistedHistoryView)
+}
+
+// The software-rendered history view distinguishes stored aggregate points
+// from exact samples and leaves service downtime disconnected in the chart.
+func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
+	data := auditPerfViewFixture()
+	data.ChartResolutionMs = 60_000
+	data.ChartGaps = []bool{false, true, false}
+	data.Availability = &engine.AuditAvailability{Degraded: true, Gaps: []engine.AuditGapWindow{{StartedMs: data.TimestampsMs[1], EndedMs: data.TimestampsMs[1]}}}
+	data.TotalCPUSeries = []float64{10, 0, 10}
+	data.TotalCPUPercent = 0
+	data.TotalMemoryBytes = 0
+	data.Plugins = []engine.AuditPluginPerfSeries{{
+		ID: "system.unicd", Name: "unicd", Runtime: "core", Running: false,
+		AvgCPUPercent: 10, PeakCPUPercent: 10, CurrentCPUPercent: 0, MemorySupported: true,
+		AvgMemoryBytes: 32 * 1024 * 1024, PeakMemoryBytes: 34 * 1024 * 1024,
+		CPUSeries: []float64{10, 0, 10}, MemorySeries: []uint64{32 * 1024 * 1024, 0, 34 * 1024 * 1024},
+	}}
+	data.BackgroundWindow = nil
+	period := *auditPerfViewFixture().BackgroundWindow
+	period.Status = "interrupted"
+	d := newDemo("audit", "light")
+	d.audit.nav.Value = "perf"
+	d.audit.perf.loaded = true
+	d.audit.perf.window = "custom"
+	d.audit.perf.sinceMs = period.StartedAtMs - time.Minute.Milliseconds()
+	d.audit.perf.untilMs = period.EndedAtMs + time.Minute.Milliseconds()
+	d.audit.perf.customFrom = time.UnixMilli(d.audit.perf.sinceMs).Local().Format("2006-01-02 15:04")
+	d.audit.perf.customUntil = time.UnixMilli(d.audit.perf.untilMs).Local().Format("2006-01-02 15:04")
+	d.audit.perf.data = data
+	d.audit.perf.backgroundLoaded = true
+	d.audit.perf.background = engine.AuditBackgroundPerfResult{Summary: &period, Sessions: []engine.AuditBackgroundPerfWindow{period}}
+	d.audit.perf.backgroundSelection = perfBackgroundSelectionKey(period)
+	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})
+	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+	proof.Capture(t, view)
+	for _, want := range []string{"采集中断", "性能采集存在缺口，所选时间段的统计可能不完整。", "图表按约 60 秒聚合。缩小时间范围可查看原始采样。", "时间轴存在未采集的数据空档。", "平均 CPU 10.00%"} {
+		if !auditPerfViewHasText(view, want) {
+			t.Fatalf("persisted history view missing %q", want)
+		}
+	}
+	if _, ok := view.AccessByRole(ui.RoleTextField, "开始时间"); !ok {
+		t.Fatal("custom start-time field is missing")
+	}
+	if _, ok := view.AccessByRole(ui.RoleTextField, "结束时间"); !ok {
+		t.Fatal("custom end-time field is missing")
+	}
+	var title ui.Rect
+	for _, node := range view.AccessAll() {
+		if node.Name == "CPU 占用趋势 (%)" {
+			title = node.Bounds
+			break
+		}
+	}
+	region, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
+	if !ok || title.W <= 0 || region.Bounds.W <= 0 {
+		t.Fatal("historical CPU chart is missing")
+	}
+	plotLeft := float64(title.X) + float64(perfChartPadL)
+	plotWidth := float64(region.Bounds.W)/2 - 36 - float64(perfChartPadL) - float64(perfChartPadR)
+	midX := int(math.Round(plotLeft + plotWidth/2))
+	if y := auditPerfBlueLineY(view.Image(), midX, int(title.Y+45), int(title.Y+240)); y >= 0 {
+		t.Fatalf("aggregated history drew a continuous CPU line across the data gap at x=%d, y=%d", midX, y)
+	}
+}
+
+// Malformed descending timestamps are rendered by index. The right edge must
+// still select the final zero point, never the middle active point.
+func scenarioAuditPerfNonmonotonicTimeHover(t *testing.T) {
+	data := auditPerfViewFixture()
+	data.BackgroundWindow = nil
+	data.TimestampsMs = []int64{1000, 2000, 1500}
+	data.Plugins = []engine.AuditPluginPerfSeries{{
+		ID: "system.cue", Name: "cue", Runtime: "core", Running: false,
+		PeakCPUPercent: 10, MemorySupported: true, PeakMemoryBytes: 19 * 1024 * 1024,
+		CPUSeries: []float64{0, 10, 0}, MemorySeries: []uint64{0, 19 * 1024 * 1024, 0},
+	}}
+	data.TotalCPUSeries = []float64{0, 10, 0}
+	data.TotalMemorySeries = []uint64{0, 19 * 1024 * 1024, 0}
+	d := newDemo("audit", "light")
+	d.audit.nav.Value = "perf"
+	d.audit.perf.loaded = true
+	d.audit.perf.data = data
+	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})
+	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+	proof.Capture(t, view)
+	var title ui.Rect
+	for _, node := range view.AccessAll() {
+		if node.Name == "CPU 占用趋势 (%)" {
+			title = node.Bounds
+			break
+		}
+	}
+	region, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
+	if !ok || title.W <= 0 || region.Bounds.W <= 0 {
+		t.Fatal("malformed-time CPU chart is not visible")
+	}
+	plotLeft := float64(title.X) + float64(perfChartPadL)
+	plotWidth := float64(region.Bounds.W)/2 - 36 - float64(perfChartPadL) - float64(perfChartPadR)
+	y := title.Y + 100
+	view.Move(float32(plotLeft+plotWidth/2), y)
+	if !auditPerfViewHasText(view, "10.00%") {
+		t.Fatal("middle hover did not select the active Cue point")
+	}
+	view.Move(float32(plotLeft+plotWidth+10), y)
+	if !auditPerfViewHasText(view, "0.00%") || auditPerfViewHasText(view, "10.00%") {
+		t.Fatal("descending-time right hover did not select the final zero Cue point")
+	}
+}
+
+// The full Engine-sized response reaches the production renderer unchanged.
+// Twelve short nonzero intervals must stay separate from their zero gaps.
+func scenarioAuditPerfExact1024Pulses(t *testing.T) {
+	data := auditPerf1024PulseFixture()
+	for _, theme := range []string{"light", "dark"} {
+		for _, language := range []struct{ code, stack string }{
+			{"zh-CN", "悬浮模式"}, {"en", "Floating Stack"}, {"ru", "Плавающая стопка"},
+		} {
+			for _, size := range []struct {
+				name          string
+				width, height int
+			}{
+				{"wide", 1280, 820}, {"narrow", 760, 600},
+			} {
+				t.Run(theme+"/"+language.code+"/"+size.name, func(t *testing.T) {
+					d := newDemo("audit", theme)
+					d.language = language.code
+					d.audit.nav.Value = "perf"
+					d.audit.perf.loaded = true
+					d.audit.perf.data = data
+					view := ui.NewTesterWith(d.view, size.width, size.height, ui.TesterOptions{Dark: theme == "dark"})
+					view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+					proof.Capture(t, view)
+					if _, ok := view.AccessByRole(ui.RoleRegion, d.tr("插件性能统计")); !ok {
+						t.Fatal("1024-point performance region missing")
+					}
+					for _, want := range []string{"Cue", language.stack, "system.cue · " + d.tr("已退出"), "system.stack · " + d.tr("已退出")} {
+						if !auditPerfViewHasText(view, want) {
+							t.Fatalf("1024-point view missing %q", want)
+						}
+					}
+					if theme == "light" && language.code == "zh-CN" && size.name == "wide" {
+						assertAuditPerf1024Chart(t, view, data)
+					}
+					if size.name == "narrow" {
+						view.Scroll(float32(size.width)/2, float32(size.height)/2, 0, 280)
+					}
+				})
+			}
+		}
+	}
+}
+
+func auditPerf1024PulseFixture() engine.AuditPluginPerfResult {
+	const (
+		points = 1024
+		mb     = 1024 * 1024
+	)
+	start := int64(1796600000000)
+	data := engine.AuditPluginPerfResult{
+		Window: "1h", SampleIntervalMs: 5000, GeneratedMs: start + points*1000,
+		TimestampsMs: make([]int64, points), TotalCPUSeries: make([]float64, points), TotalMemorySeries: make([]uint64, points),
+		Plugins: []engine.AuditPluginPerfSeries{
+			{ID: "system.cue", Name: "cue", Runtime: "core", Running: false, MemorySupported: true, PeakCPUPercent: 10, PeakMemoryBytes: 19 * mb,
+				CPUSeries: make([]float64, points), MemorySeries: make([]uint64, points)},
+			{ID: "system.stack", Name: "stack", Runtime: "core", Running: false, MemorySupported: true, PeakCPUPercent: 6, PeakMemoryBytes: 21 * mb,
+				CPUSeries: make([]float64, points), MemorySeries: make([]uint64, points)},
+		},
+	}
+	for i := range points {
+		data.TimestampsMs[i] = start + int64(i)*1000
+	}
+	for pulse := range 6 {
+		cueStart := 40 + pulse*160
+		stackStart := 100 + pulse*160
+		for i := range 12 {
+			data.Plugins[0].CPUSeries[cueStart+i] = 10
+			data.Plugins[0].MemorySeries[cueStart+i] = 19 * mb
+			data.Plugins[1].CPUSeries[stackStart+i] = 6
+			data.Plugins[1].MemorySeries[stackStart+i] = 21 * mb
+		}
+	}
+	for i := range points {
+		for _, row := range data.Plugins {
+			data.TotalCPUSeries[i] += row.CPUSeries[i]
+			data.TotalMemorySeries[i] += row.MemorySeries[i]
+		}
+	}
+	return data
+}
+
+func assertAuditPerf1024Chart(t *testing.T, view *ui.Tester, data engine.AuditPluginPerfResult) {
+	t.Helper()
+	var title ui.Rect
+	for _, node := range view.AccessAll() {
+		if node.Name == "CPU 占用趋势 (%)" {
+			title = node.Bounds
+			break
+		}
+	}
+	region, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
+	if !ok || title.W <= 0 || region.Bounds.W <= 0 {
+		t.Fatal("1024-point CPU chart is not visible")
+	}
+	plotLeft := float64(title.X) + float64(perfChartPadL)
+	plotWidth := float64(region.Bounds.W)/2 - 36 - float64(perfChartPadL) - float64(perfChartPadR)
+	frame := view.Image()
+	plotX := func(index int) int { return int(math.Round(plotLeft + float64(index)*plotWidth/1023)) }
+	for _, check := range []struct {
+		role       string
+		pulse, gap int
+	}{
+		{"cue", 46, 76}, {"cue", 366, 396}, {"stack", 106, 136}, {"stack", 426, 456},
+	} {
+		probe := auditPerfBlueLineY
+		if check.role == "stack" {
+			probe = auditPerfRoseLineY
+		}
+		pulseY := probe(frame, plotX(check.pulse), int(title.Y+45), int(title.Y+240))
+		gapY := probe(frame, plotX(check.gap), int(title.Y+45), int(title.Y+240))
+		// At zero, the later Stack stroke can cover Cue's blue baseline.
+		// Missing color is valid there; a high colored platform is not.
+		if pulseY < 0 || (gapY >= 0 && gapY < pulseY+45) {
+			t.Fatalf("%s pulse or zero gap was visually lost at indices %d/%d: y=%d/%d", check.role, check.pulse, check.gap, pulseY, gapY)
+		}
+	}
+	// The pointer is inside the chart but outside its plot at both ends.
+	// Hover must clamp to the first or final original timestamp.
+	y := title.Y + 100
+	view.Move(float32(plotLeft-30), y)
+	if !auditPerfViewHasText(view, "时间 "+formatPerfTimeLabel(data.TimestampsMs[0], data.Window)) {
+		t.Fatal("left-edge hover did not clamp to the first original sample")
+	}
+	view.Move(float32(plotLeft+plotWidth+10), y)
+	if !auditPerfViewHasText(view, "时间 "+formatPerfTimeLabel(data.TimestampsMs[len(data.TimestampsMs)-1], data.Window)) {
+		t.Fatal("right-edge hover did not clamp to the final original sample")
+	}
+}
+
+func auditPerfRoseLineY(frame *image.RGBA, x, minY, maxY int) int {
+	for y := max(minY, frame.Bounds().Min.Y); y < min(maxY, frame.Bounds().Max.Y); y++ {
+		pixel := frame.RGBAAt(x, y)
+		if pixel.R > 175 && pixel.G < 120 && pixel.B < 130 {
+			return y
+		}
+	}
+	return -1
 }
 
 // The Cue is active for nearly the whole plotted interval. The 1 ms startup
@@ -178,6 +433,23 @@ func auditPerfViewHasText(view *ui.Tester, fragment string) bool {
 	return false
 }
 
+func auditPerfTextFollowsBefore(lines []string, start, middle, end string) bool {
+	started := false
+	for _, line := range lines {
+		if strings.Contains(line, start) {
+			started = true
+			continue
+		}
+		if started && strings.Contains(line, end) {
+			return false
+		}
+		if started && strings.Contains(line, middle) {
+			return true
+		}
+	}
+	return false
+}
+
 func auditPerfViewFixture() engine.AuditPluginPerfResult {
 	const mb = 1024 * 1024
 	started := int64(1796600000000)
@@ -196,6 +468,10 @@ func auditPerfViewFixture() engine.AuditPluginPerfResult {
 				CurrentCPUPercent: 0, AvgCPUPercent: 0.7, PeakCPUPercent: 3.5,
 				MemorySupported: true, CurrentMemoryBytes: 0, AvgMemoryBytes: 15 * mb, PeakMemoryBytes: 19 * mb,
 				CPUSeries: []float64{0, 3.5, 0}, MemorySeries: []uint64{0, 19 * mb, 0}},
+			{ID: "system.stack", Name: "stack", Runtime: "core", Running: false,
+				CurrentCPUPercent: 0, AvgCPUPercent: 0.8, PeakCPUPercent: 2.8,
+				MemorySupported: true, CurrentMemoryBytes: 0, AvgMemoryBytes: 17 * mb, PeakMemoryBytes: 21 * mb,
+				CPUSeries: []float64{0, 2.8, 0}, MemorySeries: []uint64{0, 21 * mb, 0}},
 		},
 		BackgroundWindow: &engine.AuditBackgroundPerfWindow{
 			Status: "completed", StartedAtMs: started, EndedAtMs: started + 60000,
@@ -209,6 +485,7 @@ func auditPerfViewFixture() engine.AuditPluginPerfResult {
 			},
 			OnDemand: []engine.AuditBackgroundPerfProcess{
 				{ID: "system.cue", Name: "cue", Runtime: "core", SampleCount: 1, Activations: 1, AvgCPUPercent: 1.6, PeakCPUPercent: 3.5, MemorySupported: true, AvgMemoryBytes: 18 * mb, PeakMemoryBytes: 19 * mb},
+				{ID: "system.stack", Name: "stack", Runtime: "core", SampleCount: 1, Activations: 1, AvgCPUPercent: 1.2, PeakCPUPercent: 2.8, MemorySupported: true, AvgMemoryBytes: 20 * mb, PeakMemoryBytes: 21 * mb},
 			},
 		},
 	}

@@ -33,6 +33,9 @@ func linuxBootElapsed() time.Duration {
 	return time.Duration(ts.Sec)*time.Second + time.Duration(ts.Nsec)
 }
 
+// BootElapsed returns time since boot, including time spent asleep, when available.
+func BootElapsed() time.Duration { return linuxBootElapsed() }
+
 func readLinuxProcCommon(base string, snap *Snapshot) {
 	statusBytes, statusErr := readProcBounded(base + "status")
 	if rollupBytes, err := readProcBounded(base + "smaps_rollup"); err == nil {

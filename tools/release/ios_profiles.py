@@ -560,19 +560,13 @@ def distribute_testflight_build(
         current_active = next((b for b in active_reviews if b["id"] == resolved_build_id), None)
         other_active = next((b for b in active_reviews if b["id"] != resolved_build_id), None)
 
-        approved_same_version = ios_builds_with_review_states(
-            api_base, app_id, ("APPROVED",), token, version=version
-        )
-        version_already_approved = bool(approved_same_version) or (
-            external_state in APPROVED_EXTERNAL_BUILD_STATES
-        )
         missing_external = [g["id"] for g in external_groups if g["id"] not in existing_group_ids]
 
-        if version_already_approved:
+        if external_state in APPROVED_EXTERNAL_BUILD_STATES:
             if missing_external:
                 attach_beta_groups(api_base, resolved_build_id, missing_external, token)
                 attached_now.extend(missing_external)
-            review_status = "not_needed_version_approved"
+            review_status = "not_needed_build_approved"
             overall_status = "distributed"
         elif current_active is not None or external_state in IN_REVIEW_EXTERNAL_BUILD_STATES:
             if missing_external:

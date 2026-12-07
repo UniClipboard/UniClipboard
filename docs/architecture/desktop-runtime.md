@@ -157,9 +157,11 @@ when the selection changes. Audit Log opens with **All traces** selected.
 Select a trace filter, **System and trust**, or **Performance** from the sidebar.
 Resetting filters in **System and trust** keeps that view selected.
 Trace IDs and structured evidence retain their stored values.
-The remote receive timeline shows the observed payload route and available
-per-path bytes, chunks, and reception times. Older records show that route
-evidence is unavailable.
+The remote receive timeline shows the observed payload route, the underlying
+P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
+available, and per-path bytes, chunks, and reception times. Sync target pills
+likewise distinguish UDP direct P2P from DERP or peer-relayed P2P when
+recorded. Older records show that route evidence is unavailable.
 The management menu exports the selected trace or the current filter results
 in JSONL or CSV, sets the audit retention period, and asks for confirmation
 before clearing.

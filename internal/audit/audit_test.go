@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -399,5 +400,56 @@ func TestRecorderPaginationAndRetention(t *testing.T) {
 	}
 	if len(seen) != 5 {
 		t.Fatalf("paginated count = %d (%v), want 5", len(seen), seen)
+	}
+}
+
+func TestTransportPathAllowlist(t *testing.T) {
+	for _, valid := range []string{"direct", "derp", "peer_relay", "unknown"} {
+		raw, truncated := (StepMeta{
+			Route:         "p2p",
+			TransportPath: valid,
+			ReceiveTransfer: &ReceiveTransfer{
+				Route:        "hybrid",
+				DeliveryMode: "live",
+				P2P:          &ReceivePath{Bytes: 64, TransportPath: valid},
+				Relay:        &ReceivePath{Bytes: 32, TransportPath: valid},
+			},
+		}).Encode(DefaultMaxEventMetaBytes)
+		if truncated {
+			t.Fatalf("Encode(%q) unexpectedly truncated", valid)
+		}
+		var got StepMeta
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			t.Fatalf("Unmarshal(%q): %v", valid, err)
+		}
+		if got.TransportPath != valid {
+			t.Fatalf("StepMeta.TransportPath = %q, want %q", got.TransportPath, valid)
+		}
+		if got.ReceiveTransfer == nil || got.ReceiveTransfer.P2P == nil || got.ReceiveTransfer.P2P.TransportPath != valid {
+			t.Fatalf("ReceiveTransfer.P2P.TransportPath = %+v, want %q", got.ReceiveTransfer, valid)
+		}
+		if got.ReceiveTransfer.Relay == nil || got.ReceiveTransfer.Relay.TransportPath != "" {
+			t.Fatalf("ReceiveTransfer.Relay.TransportPath must be cleared, got %+v", got.ReceiveTransfer.Relay)
+		}
+	}
+
+	// Sensitive or unknown strings must be stripped completely.
+	raw, _ := (StepMeta{
+		Route:         "p2p",
+		TransportPath: "192.168.1.5:41641",
+		ReceiveTransfer: &ReceiveTransfer{
+			Route: "p2p",
+			P2P:   &ReceivePath{Bytes: 12, TransportPath: "derp-sfo-region-9"},
+		},
+	}).Encode(DefaultMaxEventMetaBytes)
+	if strings.Contains(raw, "192.168.1.5") || strings.Contains(raw, "derp-sfo") {
+		t.Fatalf("sensitive transport_path leaked into encoded meta: %s", raw)
+	}
+	var got StepMeta
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if got.TransportPath != "" || got.ReceiveTransfer.P2P.TransportPath != "" {
+		t.Fatalf("expected invalid transport_path values stripped, got %+v", got)
 	}
 }

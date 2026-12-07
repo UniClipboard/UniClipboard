@@ -100,7 +100,10 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 	if b.e.audit != nil {
 		evidence = &AuditReceiveTransfer{
 			Route: string(RouteP2P), DeliveryMode: string(DeliveryLive),
-			P2P: &AuditReceivePath{Bytes: total},
+			P2P: &AuditReceivePath{
+				Bytes:         total,
+				TransportPath: b.peerTransportPath(peer),
+			},
 		}
 	}
 	adm, ok := b.e.admitReceive(receiveRequest{
@@ -199,6 +202,11 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 	if pr.audit != nil {
 		duration := time.Since(readStarted).Milliseconds()
 		pr.audit.P2P.DurationMs = &duration
+		if !isKnownTransportPath(pr.audit.P2P.TransportPath) {
+			if tp := b.peerTransportPath(string(pr.peer)); tp != "" {
+				pr.audit.P2P.TransportPath = tp
+			}
+		}
 	}
 	if discarded.Load() || errors.Is(err, errReceiveDiscarded) {
 		pr.adm.Fail(errReceiveDiscarded)

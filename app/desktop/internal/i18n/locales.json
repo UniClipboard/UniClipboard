@@ -11411,11 +11411,53 @@
     "pt-BR": "Rota de transferência",
     "ru": "Маршрут передачи"
   },
+  "UDP 直连": {
+    "en": "UDP direct",
+    "ja": "UDP 直接接続",
+    "pt-BR": "UDP direto",
+    "ru": "Прямой UDP"
+  },
+  "DERP 中继": {
+    "en": "DERP relay",
+    "ja": "DERP 中継",
+    "pt-BR": "Relay DERP",
+    "ru": "Ретранслятор DERP"
+  },
+  "对等中继": {
+    "en": "Peer relay",
+    "ja": "ピア中継",
+    "pt-BR": "Retransmissão por par",
+    "ru": "Ретрансляция через узел"
+  },
+  "路径未知": {
+    "en": "Unknown path",
+    "ja": "経路不明",
+    "pt-BR": "Rota desconhecida",
+    "ru": "Неизвестный маршрут"
+  },
   "仅 P2P": {
     "en": "P2P only",
     "ja": "P2P のみ",
     "pt-BR": "Somente P2P",
     "ru": "Только P2P"
+  },
+  "仅 P2P（UDP 直连）": {
+    "en": "P2P only (UDP direct)",
+    "ja": "P2P のみ（UDP 直接接続）",
+    "pt-BR": "Somente P2P (UDP direto)",
+    "ru": "Только P2P (прямой UDP)"
+  },
+  "仅 P2P（DERP 中继）": {
+    "en": "P2P only (DERP relay)",
+    "ja": "P2P のみ（DERP 中継）",
+    "pt-BR": "Somente P2P (relay DERP)",
+    "ru": "Только P2P (ретранслятор DERP)"
+  },
+  "仅 P2P（对等中继）": {
+    "en": "P2P only (peer relay)",
+    "ja": "P2P のみ（ピア中継）",
+    "pt-BR": "Somente P2P (retransmissão por par)",
+    "ru": "Только P2P (ретрансляция через узел)"
   },
   "仅中转": {
     "en": "Relay only",
@@ -11428,6 +11470,24 @@
     "ja": "P2P + 中継",
     "pt-BR": "P2P + retransmissão",
     "ru": "P2P + ретрансляция"
+  },
+  "P2P（UDP 直连）+ 中转": {
+    "en": "P2P (UDP direct) + relay",
+    "ja": "P2P（UDP 直接接続）+ 中継",
+    "pt-BR": "P2P (UDP direto) + retransmissão",
+    "ru": "P2P (прямой UDP) + ретрансляция"
+  },
+  "P2P（DERP 中继）+ 中转": {
+    "en": "P2P (DERP relay) + relay",
+    "ja": "P2P（DERP 中継）+ 中継",
+    "pt-BR": "P2P (relay DERP) + retransmissão",
+    "ru": "P2P (ретранслятор DERP) + ретрансляция"
+  },
+  "P2P（对等中继）+ 中转": {
+    "en": "P2P (peer relay) + relay",
+    "ja": "P2P（ピア中継）+ 中継",
+    "pt-BR": "P2P (retransmissão por par) + retransmissão",
+    "ru": "P2P (ретрансляция через узел) + ретрансляция"
   },
   "未记录": {
     "en": "Not recorded",
@@ -11507,11 +11567,29 @@
     "pt-BR": "Tempo acumulado",
     "ru": "Суммарное время"
   },
-  "普通 P2P 直连流（未启用分块）": {
+  "普通 P2P 流（未启用分块）": {
     "en": "Plain P2P stream (chunking not used)",
     "ja": "通常の P2P ストリーム（分割なし）",
-    "pt-BR": "Fluxo P2P direto (sem divisão em blocos)",
+    "pt-BR": "Fluxo P2P comum (sem divisão em blocos)",
     "ru": "Обычный поток P2P (без разбиения на блоки)"
+  },
+  "P2P 直连流（UDP，未启用分块）": {
+    "en": "Direct P2P stream (UDP, chunking not used)",
+    "ja": "P2P 直接ストリーム（UDP、分割なし）",
+    "pt-BR": "Fluxo P2P direto (UDP, sem divisão em blocos)",
+    "ru": "Прямой поток P2P (UDP, без разбиения на блоки)"
+  },
+  "P2P 中继流（DERP，未启用分块）": {
+    "en": "Relayed P2P stream (DERP, chunking not used)",
+    "ja": "P2P 中継ストリーム（DERP、分割なし）",
+    "pt-BR": "Fluxo P2P via relay (DERP, sem divisão em blocos)",
+    "ru": "Поток P2P через ретранслятор (DERP, без разбиения на блоки)"
+  },
+  "P2P 对等中继流（未启用分块）": {
+    "en": "Peer-relayed P2P stream (chunking not used)",
+    "ja": "ピア中継 P2P ストリーム（分割なし）",
+    "pt-BR": "Fluxo P2P via retransmissão por par (sem divisão em blocos)",
+    "ru": "Поток P2P через узел-ретранслятор (без разбиения на блоки)"
   },
   "普通中转流（未启用分块）": {
     "en": "Plain relay stream (chunking not used)",

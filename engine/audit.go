@@ -87,6 +87,7 @@ type AuditStepMeta struct {
 	BackendID        string                `json:"backend_id,omitempty"`
 	BindingID        string                `json:"binding_id,omitempty"`
 	Route            string                `json:"route,omitempty"`
+	TransportPath    string                `json:"transport_path,omitempty"`
 	RouteOutcome     string                `json:"route_outcome,omitempty"`
 	ReceiptStage     string                `json:"receipt_stage,omitempty"`
 	Disposition      string                `json:"disposition,omitempty"`
@@ -789,9 +790,33 @@ func auditTargetIdentity(k targetKey) (id, kind string) {
 	}
 }
 
-func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, route TransportRoute) {
+func isKnownTransportPath(path string) bool {
+	return path == "direct" || path == "derp" || path == "peer_relay"
+}
+
+func (e *Engine) peerTransportPath(backendID PluginID, peerID string) string {
+	if peerID == "" || len(e.peerProcs) == 0 {
+		return ""
+	}
+	var fallback string
+	for _, pb := range e.peerProcs {
+		if backendID != "" && pb.id != backendID {
+			continue
+		}
+		tp := pb.peerTransportPath(peerID)
+		if isKnownTransportPath(tp) {
+			return tp
+		}
+		if tp != "" && fallback == "" {
+			fallback = tp
+		}
+	}
+	return fallback
+}
+
+func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, route TransportRoute) string {
 	if e.audit == nil || traceID == "" || attemptID == "" || route == "" {
-		return
+		return ""
 	}
 	nowMs := time.Now().UnixMilli()
 	id, tk := auditTargetIdentity(k)
@@ -815,7 +840,11 @@ func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, 
 		tg.P2POutcome = audit.RouteAttempted
 		tg.RelayOutcome = audit.RouteAttempted
 	default:
-		return
+		return ""
+	}
+	var transportPath string
+	if routeName == "p2p" && k.kind == TargetDevice {
+		transportPath = e.peerTransportPath(k.backend, k.id)
 	}
 	e.audit.UpsertTarget(traceID, attemptID, tg)
 	e.audit.AppendStep(traceID, audit.StepRecord{
@@ -827,13 +856,15 @@ func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, 
 		ActorID:    id,
 		AttemptID:  attemptID,
 		Meta: &audit.StepMeta{
-			TargetID:     id,
-			TargetKind:   tk,
-			BackendID:    string(k.backend),
-			Route:        routeName,
-			RouteOutcome: string(audit.RouteAttempted),
+			TargetID:      id,
+			TargetKind:    tk,
+			BackendID:     string(k.backend),
+			Route:         routeName,
+			TransportPath: transportPath,
+			RouteOutcome:  string(audit.RouteAttempted),
 		},
 	})
+	return transportPath
 }
 
 func applyTargetRouteOutcome(tg *audit.TargetRecord, route TransportRoute, kind SyncTargetKind, state TargetState, rs audit.ReceiptStage) string {
@@ -892,7 +923,7 @@ func (e *Engine) auditRecordTargetProgress(traceID, attemptID string, k targetKe
 	e.audit.UpsertTarget(traceID, attemptID, tg)
 }
 
-func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID OperationID, k targetKey, t TargetStatus) {
+func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID OperationID, k targetKey, t TargetStatus, cachedPath string) {
 	if e.audit == nil || traceID == "" || attemptID == "" {
 		return
 	}
@@ -936,6 +967,13 @@ func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID Operatio
 		UpdatedMs:    nowMs,
 	}
 	routeName := applyTargetRouteOutcome(&tg, t.TransportRoute, t.TargetKind, t.State, rs)
+	var transportPath string
+	if routeName == "p2p" && k.kind == TargetDevice {
+		transportPath = e.peerTransportPath(k.backend, k.id)
+		if !isKnownTransportPath(transportPath) && isKnownTransportPath(cachedPath) {
+			transportPath = cachedPath
+		}
+	}
 	e.audit.UpsertTarget(traceID, attemptID, tg)
 	e.audit.AppendStep(traceID, audit.StepRecord{
 		Stage:       audit.StageSync,
@@ -947,11 +985,12 @@ func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID Operatio
 		OperationID: string(opID),
 		ReasonCode:  reason,
 		Meta: &audit.StepMeta{
-			TargetID:     targetID,
-			TargetKind:   tk,
-			BackendID:    string(t.BackendID),
-			Route:        routeName,
-			ReceiptStage: string(rs),
+			TargetID:      targetID,
+			TargetKind:    tk,
+			BackendID:     string(t.BackendID),
+			Route:         routeName,
+			TransportPath: transportPath,
+			ReceiptStage:  string(rs),
 		},
 	})
 }

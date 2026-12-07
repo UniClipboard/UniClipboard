@@ -3,6 +3,7 @@ module github.com/uniclipboard/unic/bindings
 go 1.27.3
 
 require (
+	github.com/fsnotify/fsnotify v1.9.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/uniclipboard/unic v0.0.0
 	go.opentelemetry.io/proto/otlp v1.11.0
@@ -26,7 +27,6 @@ require (
 	github.com/dblohm7/wingoes v0.0.0-20240119213807-a09d6be7affa // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
-	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.0 // indirect
 	github.com/gaissmai/bart v0.26.1 // indirect
 	github.com/go-json-experiment/json v0.0.0-20260623181947-01eb4420fa68 // indirect
@@ -108,3 +108,5 @@ require (
 )
 
 replace github.com/uniclipboard/unic => ..
+
+replace github.com/tailscale/tailcat => github.com/UniClipboard/tailcat v0.7.0-unic.1

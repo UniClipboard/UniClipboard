@@ -9,7 +9,7 @@ When copying across devices, you may want clear answers to everyday questions: "
 
 ![Desktop Audit Log workspace showing impact filters on the left, date-grouped traces in the middle, and the 6-stage timeline with per-device delivery receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
 
-The illustrations on this page use demo data and show the sidebar before the **Performance** view was added. The overview shows a **Synced** badge. Desktop shows **Partial** for the mix of receipts in this example. Check each target's receipt to confirm delivery.
+The illustrations on this page use demo data and predate both the **Performance** sidebar view and underlying P2P transport-path labels (such as **P2P · UDP direct** and **P2P · DERP relay**). The overview shows a **Synced** badge. Desktop shows **Partial** for the mix of receipts in this example. Check each target's receipt to confirm delivery.
 
 ## Trace a clipboard item in 3 steps
 
@@ -45,7 +45,7 @@ In the **Sync** stage, unic shows P2P and relay results separately for each targ
 | **Stored by Relay (unconfirmed)** (`relay_stored`) | The relay temporarily stored the encrypted payload. Receipt by the peer remains unconfirmed. |
 | **Peer confirmed receipt** (`remote_received`) | unic on the peer device acknowledged receipt. This confirms delivery to the app, not that the peer wrote it to its system clipboard or pasted it. |
 
-In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over direct P2P. For `Windows Desktop`, P2P timed out and **Stored by Relay (unconfirmed)** confirms only relay storage.
+In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over P2P. For `Windows Desktop`, P2P timed out and **Stored by Relay (unconfirmed)** confirms only relay storage.
 
 <Callout>
 If the workspace reports a collection gap or a trace is incomplete, treat any missing outcome as unknown.
@@ -53,9 +53,9 @@ If the workspace reports a collection gap or a trace is incomplete, treat any mi
 
 ## Check which path carried a received item
 
-Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. The panel shows **P2P only**, **Relay only**, or **P2P + relay**, along with **Live delivery** or **Catch-up delivery**. A P2P session can use DERP. The **Received over P2P** and **Received over relay** cards show bytes, chunk counts, and **Cumulative time** when available. For chunked transfers, the panel also shows chunk attribution and byte share by path.
+Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. The panel shows **P2P only**, **Relay only**, or **P2P + relay**, along with **Live delivery** or **Catch-up delivery**. When the underlying P2P tunnel path is available, both the receive panel and sync target pills distinguish **UDP direct**, **DERP relay**, **Peer relay**, and **Unknown path** so DERP-relayed P2P sessions are clearly separated from direct UDP. The **Received over P2P** and **Received over relay** cards show bytes, chunk counts, and **Cumulative time** when available. For chunked transfers, the panel also shows chunk attribution and byte share by path.
 
-When the same chunk arrives via both paths, unic credits the first path to verify and stage it. Plain streams show **Chunk count not applicable**. Older traces without path evidence show **Not recorded**. **Receive stage time** covers the stage as a whole. The cumulative times measure each path separately and can overlap. The allowlisted `receive_transfer` metadata is also available in **Allowed JSON fields** and JSONL exports.
+When the same chunk arrives via both paths, unic credits the first path to verify and stage it. Plain streams show **Chunk count not applicable**. Older traces without path evidence show **Not recorded**. **Receive stage time** covers the stage as a whole. The cumulative times measure each path separately and can overlap. The allowlisted `receive_transfer` and `transport_path` metadata is also available in **Allowed JSON fields** and JSONL exports.
 
 ## Review recorded security blocks
 

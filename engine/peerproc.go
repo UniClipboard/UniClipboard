@@ -72,6 +72,21 @@ func (b *peerProcBackend) linkSnapshots() map[string]rpc.PeerLinkStatus {
 	return insp.LinkSnapshots()
 }
 
+// peerTransportPath returns the finite transport path classification for a peer
+// from the backend's non-blocking link snapshot, or "" when the backend does
+// not implement PeerLinkInspector.
+func (b *peerProcBackend) peerTransportPath(peerID string) string {
+	insp, ok := b.pb.(plugin.PeerLinkInspector)
+	if !ok {
+		return ""
+	}
+	snaps := insp.LinkSnapshots()
+	if st, found := snaps[peerID]; found && rpc.ValidLinkPath(st.Path) {
+		return st.Path
+	}
+	return rpc.LinkPathUnknown
+}
+
 func (b *peerProcBackend) probePeers(ctx context.Context, peerIDs []string) ([]rpc.PeerLinkStatus, bool, error) {
 	insp, ok := b.pb.(plugin.PeerLinkInspector)
 	if !ok {

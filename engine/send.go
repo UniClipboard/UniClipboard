@@ -116,11 +116,12 @@ func (e *Engine) reportTargetReceipt(id OperationID, k targetKey, st TargetState
 		t.Error = e.sendFailure(cause)
 	}
 	traceID, attemptID := o.traceID, o.attemptID
+	cachedPath := o.targetPaths[k]
 	targetSnap := *t
 	done := e.refreshOpLocked(o)
 	e.mu.Unlock()
 	if st.final() {
-		e.auditRecordTargetFinal(traceID, attemptID, id, k, targetSnap)
+		e.auditRecordTargetFinal(traceID, attemptID, id, k, targetSnap, cachedPath)
 	}
 	if done != nil {
 		e.cs.unref(done)
@@ -156,7 +157,17 @@ func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportR
 	}
 	e.mu.Unlock()
 	if changed {
-		e.auditRecordTargetRoute(traceID, attemptID, k, route)
+		tp := e.auditRecordTargetRoute(traceID, attemptID, k, route)
+		if isKnownTransportPath(tp) {
+			e.mu.Lock()
+			if o := e.ops.byID[id]; o != nil {
+				if o.targetPaths == nil {
+					o.targetPaths = map[targetKey]string{}
+				}
+				o.targetPaths[k] = tp
+			}
+			e.mu.Unlock()
+		}
 	}
 }
 

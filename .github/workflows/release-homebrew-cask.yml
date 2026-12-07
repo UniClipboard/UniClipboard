@@ -52,12 +52,13 @@ jobs:
         run: |
           set -euo pipefail
           tap=uniclipboard/cask-check
+          cask="$tap/uniclipboard"
           brew tap-new --no-git "$tap"
-          trap 'brew untap "$tap"' EXIT
+          trap 'brew untrust --cask "$cask" || true; brew untap "$tap"' EXIT
           tap_dir=$(brew --repository "$tap")
           mkdir -p "$tap_dir/Casks"
           cp dist/channel/homebrew-cask/uniclipboard.rb "$tap_dir/Casks/uniclipboard.rb"
-          cask="$tap/uniclipboard"
+          brew trust --cask "$cask"
           brew audit --cask --online "$cask"
           brew livecheck --cask --json "$cask" > "$RUNNER_TEMP/uniclipboard-livecheck.json"
           jq -e --arg version "$EXPECTED_VERSION" \

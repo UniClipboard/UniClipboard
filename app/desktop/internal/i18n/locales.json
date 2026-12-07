@@ -3755,6 +3755,42 @@
     "pt-BR": "Preparando o aplicativo…",
     "ru": "Подготовка приложения…"
   },
+  "正在唤醒后台服务…": {
+    "en": "Connecting to background service…",
+    "ja": "バックグラウンドサービスに接続中…",
+    "pt-BR": "Conectando ao serviço em segundo plano…",
+    "ru": "Подключение к фоновой службе…"
+  },
+  "正在校验本地配置与数据目录…": {
+    "en": "Checking local settings and data folder…",
+    "ja": "ローカル設定とデータフォルダーを確認中…",
+    "pt-BR": "Verificando configurações locais e pasta de dados…",
+    "ru": "Проверка локальных настроек и папки данных…"
+  },
+  "正在初始化剪贴板同步引擎…": {
+    "en": "Initializing clipboard sync engine…",
+    "ja": "クリップボード同期エンジンを初期化中…",
+    "pt-BR": "Inicializando o mecanismo de sincronização…",
+    "ru": "Инициализация движка синхронизации буфера…"
+  },
+  "正在载入历史记录首帧…": {
+    "en": "Loading clipboard history…",
+    "ja": "クリップボード履歴を読み込み中…",
+    "pt-BR": "Carregando histórico da área de transferência…",
+    "ru": "Загрузка истории буфера обмена…"
+  },
+  "后台服务响应较慢，仍在等待连接。如长时间无响应可导出诊断日志。": {
+    "en": "Background service is taking longer than expected. Export diagnostic logs if this persists.",
+    "ja": "バックグラウンドサービスの応答に時間がかかっています。続く場合は診断ログを書き出してください。",
+    "pt-BR": "O serviço em segundo plano está demorando para responder. Exporte os logs de diagnóstico se persistir.",
+    "ru": "Фоновая служба отвечает дольше обычного. Если ожидание затянется, экспортируйте журнал диагностики."
+  },
+  "无法启动应用": {
+    "en": "Could not start the app",
+    "ja": "アプリを起動できませんでした",
+    "pt-BR": "Não foi possível iniciar o aplicativo",
+    "ru": "Не удалось запустить приложение"
+  },
   "无法启动应用。请检查数据目录和后台服务，然后重试。": {
     "en": "Could not start the app. Check the data folder and background service, then retry.",
     "ja": "アプリを起動できませんでした。データフォルダーとバックグラウンドサービスを確認して再試行してください。",

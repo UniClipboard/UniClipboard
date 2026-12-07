@@ -66,6 +66,11 @@ func (s *Desktop) View(c *ui.Context) {
 // HistoryReady reports whether the view has applied an authoritative history page.
 func (s *Desktop) HistoryReady() bool { return s.d.live.loaded }
 
+// Prewarm advances background data loading (history, sidebar counts, catalogue,
+// operations, and initial detail) without rendering the workspace yet.
+// Call on the view thread while the preparing screen is still displayed.
+func (s *Desktop) Prewarm() { s.d.live.poll(s.d) }
+
 // OnFirstHistoryFrame observes the first composed frame with current history.
 // Register it on the view thread before display.
 func (s *Desktop) OnFirstHistoryFrame(ready func()) { s.firstHistoryFrame = ready }

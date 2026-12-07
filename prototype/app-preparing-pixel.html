@@ -1,0 +1,1804 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unic · 正在准备应用（满屏像素点阵原型）</title>
+<style>
+:root {
+  /* Light Theme — BoardUI v2 */
+  --bg-page: #eceef3;
+  --bg-window: #f7f8fb;
+  --bg-panel: rgba(255, 255, 255, 0.86);
+  --bg-panel-solid: #ffffff;
+  --bg-subtle: rgba(15, 23, 42, 0.05);
+  --bg-subtle-hover: rgba(15, 23, 42, 0.09);
+
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.16);
+
+  --text-primary: #111318;
+  --text-secondary: #5c6270;
+  --text-tertiary: #878e9c;
+
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+  --accent-soft: rgba(43, 127, 255, 0.12);
+
+  --warn-500: #d97706;
+  --warn-soft: rgba(217, 119, 6, 0.12);
+
+  --ok-500: #16a34a;
+  --ok-soft: rgba(22, 163, 74, 0.12);
+
+  --err-500: #dc2626;
+  --err-soft: rgba(220, 38, 38, 0.12);
+
+  --window-shadow: 0 28px 80px rgba(15, 23, 42, 0.16), 0 4px 16px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --pill-shadow: 0 8px 28px rgba(15, 23, 42, 0.10), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --toast-bg: rgba(255, 255, 255, 0.94);
+
+  /* Canvas Pixel Palette (Light) */
+  --px-bg: #f6f7fa;
+  --px-base: 15, 23, 42;
+  --px-accent: 43, 127, 255;
+  --px-cyan: 14, 165, 233;
+  --px-cat-a: 30, 41, 59;
+  --px-cat-b: 43, 127, 255;
+  --px-nose: 244, 114, 182;
+  --px-fish: 245, 158, 11;
+  --px-warn: 217, 119, 6;
+  --px-err: 220, 38, 38;
+  --px-ok: 22, 163, 74;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg-page: #08090c;
+  --bg-window: #111216;
+  --bg-panel: rgba(22, 23, 28, 0.84);
+  --bg-panel-solid: #18191f;
+  --bg-subtle: rgba(255, 255, 255, 0.07);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.12);
+
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text-primary: #f4f5f8;
+  --text-secondary: #9a9fab;
+  --text-tertiary: #6c7280;
+
+  --accent-500: #3b93ff;
+  --accent-600: #2578f5;
+  --accent-soft: rgba(59, 147, 255, 0.16);
+
+  --warn-500: #f59e0b;
+  --warn-soft: rgba(245, 158, 11, 0.16);
+
+  --ok-500: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.15);
+
+  --err-500: #f87171;
+  --err-soft: rgba(248, 113, 113, 0.16);
+
+  --window-shadow: 0 32px 90px rgba(0, 0, 0, 0.65), 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --pill-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), 0 1px 4px rgba(0, 0, 0, 0.30);
+  --toast-bg: rgba(28, 29, 36, 0.94);
+
+  /* Canvas Pixel Palette (Dark) */
+  --px-bg: #101116;
+  --px-base: 255, 255, 255;
+  --px-accent: 59, 147, 255;
+  --px-cyan: 56, 189, 248;
+  --px-cat-a: 241, 245, 249;
+  --px-cat-b: 96, 165, 250;
+  --px-nose: 244, 114, 182;
+  --px-fish: 251, 191, 36;
+  --px-warn: 245, 158, 11;
+  --px-err: 248, 113, 113;
+  --px-ok: 52, 211, 153;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+}
+button:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-500);
+}
+
+/* ── Prototype Shell Layout ──────────────────────────────────── */
+.proto-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  transition: padding 0.25s ease;
+}
+
+.proto-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 18px;
+  background: var(--bg-panel-solid);
+  border-bottom: 1px solid var(--border);
+  z-index: 30;
+}
+
+.proto-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.proto-dot-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(59, 147, 255, 0.28);
+  display: grid;
+  grid-template-columns: repeat(3, 3px);
+  grid-template-rows: repeat(3, 3px);
+  gap: 2px;
+  place-content: center;
+}
+.proto-dot-mark span {
+  width: 3px;
+  height: 3px;
+  background: var(--accent-500);
+  border-radius: 0.5px;
+}
+.proto-dot-mark span:nth-child(2),
+.proto-dot-mark span:nth-child(8) { opacity: 0.35; }
+.proto-dot-mark span:nth-child(5) { opacity: 1; transform: scale(1.15); }
+
+.proto-title {
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+.proto-sub {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+}
+
+.proto-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ctrl-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+.ctrl-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  padding: 0 6px 0 7px;
+  user-select: none;
+}
+
+.seg-btn {
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.seg-btn:hover {
+  color: var(--text-primary);
+}
+.seg-btn.active {
+  background: var(--bg-panel-solid);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border);
+}
+.seg-btn.accent-active.active {
+  background: var(--accent-500);
+  color: #fff;
+  box-shadow: none;
+}
+
+.icon-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.icon-pill:hover {
+  background: var(--bg-subtle-hover);
+  color: var(--text-primary);
+}
+.icon-pill.active {
+  background: var(--accent-soft);
+  color: var(--accent-500);
+  border-color: rgba(59, 147, 255, 0.3);
+}
+.icon-pill svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── Stage Area ──────────────────────────────────────────────── */
+.stage {
+  flex: 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 20% 20%, rgba(59, 147, 255, 0.06), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(56, 189, 248, 0.05), transparent 45%),
+    var(--bg-page);
+}
+
+/* ── Desktop App Window Mock ─────────────────────────────────── */
+.app-window {
+  position: relative;
+  width: min(920px, 100%);
+  height: min(600px, 100%);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg-window);
+  box-shadow: var(--window-shadow);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              border-radius 0.28s ease;
+}
+
+/* Fullscreen / Immersive Mode */
+body.immersive .proto-bar {
+  display: none;
+}
+body.immersive .stage {
+  padding: 0;
+}
+body.immersive .app-window {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+  box-shadow: none;
+}
+body.immersive .window-chrome {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.immersive-exit {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 60;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 12px;
+  box-shadow: var(--pill-shadow);
+}
+.immersive-exit:hover {
+  color: var(--text-primary);
+}
+body.immersive .immersive-exit {
+  display: inline-flex;
+}
+
+/* macOS Traffic Lights */
+.window-chrome {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 38px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 15;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.traffic-lights {
+  display: flex;
+  gap: 8px;
+  pointer-events: auto;
+}
+.tl {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 0.5px solid rgba(0, 0, 0, 0.16);
+}
+.tl.close { background: #ff5f57; }
+.tl.min   { background: #febc2e; }
+.tl.max   { background: #28c840; }
+
+.window-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+  letter-spacing: 0.03em;
+  opacity: 0.72;
+}
+
+/* ── Underlying App Screen (Revealed on Ready) ───────────────── */
+.app-ready-preview {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  background: var(--bg-window);
+  opacity: 0;
+  transform: scale(0.985);
+  transition: opacity 0.45s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.app-window.is-ready .app-ready-preview {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+.mock-sidebar {
+  width: 204px;
+  border-right: 1px solid var(--border);
+  padding: 50px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--bg-subtle);
+}
+.mock-nav {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.mock-nav.active {
+  background: var(--accent-soft);
+  color: var(--accent-500);
+  font-weight: 600;
+}
+.mock-nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.7;
+}
+.mock-main {
+  flex: 1;
+  padding: 50px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mock-search {
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-solid);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.mock-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.mock-card {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel-solid);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mock-card-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.mock-card-body {
+  font-size: 12.5px;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mock-ready-banner {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ok-soft);
+  border: 1px solid rgba(52, 211, 153, 0.25);
+  color: var(--ok-500);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ── Full-Screen Pixel Matrix Layer ──────────────────────────── */
+.loading-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.app-window.is-ready .loading-layer {
+  opacity: 0;
+  transform: scale(1.02);
+  pointer-events: none;
+}
+
+#pixelCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* Subtle vignette so center copy stays razor sharp over full-screen dots */
+.matrix-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 42% 36% at 50% 52%,
+    color-mix(in srgb, var(--bg-window) 68%, transparent) 0%,
+    color-mix(in srgb, var(--bg-window) 28%, transparent) 55%,
+    transparent 100%
+  );
+}
+
+/* ── Foreground Content Overlay ──────────────────────────────── */
+.loading-overlay {
+  position: relative;
+  z-index: 8;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 32px 32px;
+  pointer-events: none;
+}
+
+/* Reserved center stage for the pixel cat head + Unic wordmark rendered on canvas */
+.glyph-spacer {
+  width: 480px;
+  height: 140px;
+  flex: none;
+  margin-bottom: 16px;
+}
+
+.status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 420px;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.status-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pixel-cursor {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  background: var(--accent-500);
+  border-radius: 1px;
+  animation: blinkStep 0.9s steps(2, start) infinite;
+}
+[data-state="slow"] .pixel-cursor { background: var(--warn-500); }
+[data-state="error"] .pixel-cursor { display: none; }
+[data-reduced-motion="true"] .pixel-cursor { animation: none; opacity: 0.7; }
+
+@keyframes blinkStep {
+  0% { opacity: 1; }
+  100% { opacity: 0.15; }
+}
+
+.status-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  min-height: 19px;
+}
+
+/* Pixel-segmented progress bar */
+.pixel-progress-wrap {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 240px;
+}
+.pixel-progress-track {
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 3px;
+  width: 100%;
+  padding: 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-panel-solid) 78%, transparent);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.px-cell {
+  height: 6px;
+  border-radius: 1px;
+  background: var(--bg-subtle);
+  transition: background 0.18s steps(2), opacity 0.18s;
+}
+.px-cell.lit {
+  background: var(--accent-500);
+  box-shadow: 0 0 6px rgba(59, 147, 255, 0.35);
+}
+.px-cell.head {
+  background: #7cc4ff;
+}
+[data-state="slow"] .px-cell.lit {
+  background: var(--warn-500);
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.35);
+}
+[data-state="slow"] .px-cell.head {
+  background: #fcd34d;
+}
+[data-state="error"] .pixel-progress-wrap {
+  display: none;
+}
+
+.phase-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.phase-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.phase-led {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--accent-500);
+}
+[data-state="slow"] .phase-led { background: var(--warn-500); }
+
+/* Action Buttons (matching desktopkit.Button) */
+.action-row {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s, opacity 0.15s;
+}
+.dk-btn:active:not(:disabled) { transform: scale(0.98); }
+.dk-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.dk-btn.primary {
+  background: var(--accent-500);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(43, 127, 255, 0.32);
+}
+.dk-btn.primary:hover:not(:disabled) {
+  background: var(--accent-600);
+}
+
+.dk-btn.standard {
+  background: var(--bg-panel);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+}
+.dk-btn.standard:hover:not(:disabled) {
+  background: var(--bg-panel-solid);
+}
+
+.dk-btn.sm {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+  border-radius: 7px;
+  color: var(--text-secondary);
+}
+.dk-btn.sm:hover:not(:disabled) {
+  color: var(--text-primary);
+}
+
+.dk-btn svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-spin {
+  width: 12px;
+  height: 12px;
+  border: 1.8px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Bottom Diagnostics Bar (quiet during normal load, elevated on slow/error) */
+.bottom-utility {
+  position: absolute;
+  bottom: 18px;
+  left: 24px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.bottom-utility > * {
+  pointer-events: auto;
+}
+.coord-readout {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  opacity: 0.7;
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+.diag-btn-wrap {
+  opacity: 0.72;
+  transition: opacity 0.2s;
+}
+.diag-btn-wrap:hover,
+[data-state="slow"] .diag-btn-wrap,
+[data-state="error"] .diag-btn-wrap {
+  opacity: 1;
+}
+[data-state="error"] .diag-btn-wrap .dk-btn {
+  border-color: color-mix(in srgb, var(--err-500) 52%, var(--border-strong));
+  color: var(--text-primary);
+  box-shadow: 0 0 0 3px var(--err-soft);
+}
+
+/* ── Top-Center Toaster (matching desktopkit.ToastTopCenter) ─── */
+.toaster {
+  position: absolute;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px);
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--toast-bg);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--pill-shadow);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font-size: 12px;
+  color: var(--text-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.toaster.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+.toast-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 1.5px;
+  background: var(--ok-500);
+}
+.toast-close {
+  margin-left: 4px;
+  color: var(--text-tertiary);
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.toast-close:hover { color: var(--text-primary); }
+
+/* ── Spec Drawer ─────────────────────────────────────────────── */
+.spec-drawer {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: min(380px, calc(100vw - 32px));
+  max-height: 72vh;
+  overflow: auto;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--bg-panel-solid);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--window-shadow);
+  z-index: 50;
+  display: none;
+}
+.spec-drawer.open { display: block; }
+.spec-drawer h3 {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.spec-drawer p, .spec-drawer li {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.55;
+}
+.spec-drawer ul {
+  margin: 6px 0 10px;
+  padding-left: 16px;
+}
+.spec-drawer code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+</style>
+</head>
+<body>
+<div class="proto-shell">
+  <!-- Prototype Control Toolbar -->
+  <header class="proto-bar">
+    <div class="proto-brand">
+      <div class="proto-dot-mark" aria-hidden="true">
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
+        <span></span><span></span><span></span>
+      </div>
+      <div>
+        <div class="proto-title">Unic · 正在准备应用（满屏像素点阵原型）</div>
+        <div class="proto-sub">app/desktop/cmd/unic-desktop/session_gui.go · view()</div>
+      </div>
+    </div>
+
+    <div class="proto-controls">
+      <div class="ctrl-group" role="group" aria-label="页面状态">
+        <span class="ctrl-label">状态</span>
+        <button class="seg-btn accent-active active" data-set-state="loading">准备中</button>
+        <button class="seg-btn" data-set-state="slow">耗时较长</button>
+        <button class="seg-btn" data-set-state="error">启动失败</button>
+        <button class="seg-btn" data-set-state="ready">完成进入</button>
+        <button class="seg-btn" id="btnAutoPlay">▶ 自动演示</button>
+      </div>
+
+      <div class="ctrl-group" role="group" aria-label="像素动效">
+        <span class="ctrl-label">动效</span>
+        <button class="seg-btn active" data-set-pattern="ripple">涟漪星阵</button>
+        <button class="seg-btn" data-set-pattern="stream">数据流阵</button>
+        <button class="seg-btn" data-set-pattern="ambient">矩阵呼吸</button>
+      </div>
+
+      <div class="ctrl-group" role="group" aria-label="像素形状">
+        <span class="ctrl-label">点形</span>
+        <button class="seg-btn active" data-set-shape="square">方点</button>
+        <button class="seg-btn" data-set-shape="round">圆点</button>
+        <button class="seg-btn" data-set-shape="cross">十字</button>
+      </div>
+
+      <div class="ctrl-group" role="group" aria-label="点阵密度">
+        <span class="ctrl-label">密度</span>
+        <button class="seg-btn" data-set-density="10">细密</button>
+        <button class="seg-btn active" data-set-density="13">标准</button>
+        <button class="seg-btn" data-set-density="18">复古</button>
+      </div>
+
+      <button class="icon-pill" id="btnTheme" title="切换深浅色主题">
+        <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <span id="themeLabel">深色</span>
+      </button>
+
+      <button class="icon-pill" id="btnLang" title="切换中英文文案">
+        <span id="langLabel">中文</span>
+      </button>
+
+      <button class="icon-pill" id="btnMotion" title="减弱动态效果">
+        <span>减弱动效</span>
+      </button>
+
+      <button class="icon-pill" id="btnFullscreen" title="满屏体验当前像素加载页">
+        <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        <span>全屏预览</span>
+      </button>
+
+      <button class="icon-pill" id="btnSpec" title="查看设计说明与 mygo 实现思路">
+        <span>说明</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Stage -->
+  <main class="stage">
+    <div class="app-window" id="appWindow" data-state="loading" data-reduced-motion="false">
+      <!-- Window Chrome -->
+      <div class="window-chrome">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="tl close"></span>
+          <span class="tl min"></span>
+          <span class="tl max"></span>
+        </div>
+        <div class="window-meta" id="windowMeta">UNIC · BOOTSTRAP</div>
+      </div>
+
+      <!-- Top-Center Toast -->
+      <div class="toaster" id="toaster" role="status" aria-live="polite">
+        <span class="toast-dot"></span>
+        <span id="toastText">诊断日志已导出至桌面</span>
+        <button class="toast-close" id="toastClose" aria-label="关闭提示">×</button>
+      </div>
+
+      <!-- Underlying Desktop Preview (shown when state = ready) -->
+      <div class="app-ready-preview" aria-hidden="true">
+        <aside class="mock-sidebar">
+          <div class="mock-nav active"><span class="mock-nav-dot"></span>历史记录</div>
+          <div class="mock-nav"><span class="mock-nav-dot"></span>已连接设备</div>
+          <div class="mock-nav"><span class="mock-nav-dot"></span>插件与扩展</div>
+          <div class="mock-nav"><span class="mock-nav-dot"></span>设置</div>
+        </aside>
+        <section class="mock-main">
+          <div class="mock-search">
+            <span>搜索剪贴板历史…</span>
+            <span style="font-family:var(--font-mono);font-size:11px;">⌘K</span>
+          </div>
+          <div class="mock-cards">
+            <div class="mock-card">
+              <div class="mock-card-head"><span>MacBook Pro · 刚刚</span><span>TEXT</span></div>
+              <div class="mock-card-body">go test -race ./app/desktop/...</div>
+            </div>
+            <div class="mock-card">
+              <div class="mock-card-head"><span>iPhone 16 Pro · 2 分钟前</span><span>LINK</span></div>
+              <div class="mock-card-body">https://uniclipboard.dev/docs</div>
+            </div>
+            <div class="mock-card">
+              <div class="mock-card-head"><span>Mac Studio · 14 分钟前</span><span>IMAGE</span></div>
+              <div class="mock-card-body">screenshot-2026-12-07.png · 428 KB</div>
+            </div>
+            <div class="mock-card">
+              <div class="mock-card-head"><span>MacBook Pro · 1 小时前</span><span>CODE</span></div>
+              <div class="mock-card-body">observability.StartupPhase(ctx, "gui_prepare")</div>
+            </div>
+          </div>
+          <div class="mock-ready-banner">
+            <span>✓ 应用已就绪 · 像素加载层已完成平滑过渡</span>
+            <button class="dk-btn standard sm" id="btnReplayFromReady">重新播放加载</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Full-Screen Pixel Matrix Loading Layer -->
+      <div class="loading-layer" id="loadingLayer">
+        <canvas id="pixelCanvas"></canvas>
+        <div class="matrix-scrim"></div>
+
+        <div class="loading-overlay">
+          <!-- Center pixel emblem is rendered directly in the full-screen pixel matrix -->
+          <div class="glyph-spacer" aria-hidden="true"></div>
+
+          <div class="status-stack">
+            <h1 class="status-title">
+              <span id="statusTitleText">正在准备应用…</span>
+              <span class="pixel-cursor" aria-hidden="true"></span>
+            </h1>
+
+            <p class="status-desc" id="statusDescText">正在连接后台服务并载入剪贴板引擎</p>
+
+            <!-- Pixel-segmented progress track -->
+            <div class="pixel-progress-wrap" id="progressWrap">
+              <div class="pixel-progress-track" id="pixelProgressTrack" aria-hidden="true"></div>
+              <div class="phase-line">
+                <span class="phase-tag">
+                  <span class="phase-led"></span>
+                  <span id="phaseLabel">TRAY_REQUEST</span>
+                </span>
+                <span id="phasePercent">00%</span>
+              </div>
+            </div>
+
+            <!-- Error Action Row -->
+            <div class="action-row" id="errorActions" style="display:none;">
+              <button class="dk-btn primary" id="btnRetry">
+                <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                <span id="retryLabel">重试</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Bottom Bar: Matrix telemetry + Export Diagnostics -->
+          <div class="bottom-utility">
+            <div class="coord-readout" id="coordReadout">MATRIX 00×00 · 60HZ</div>
+            <div class="diag-btn-wrap">
+              <button class="dk-btn standard sm" id="btnExportDiag">
+                <svg id="diagIcon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span class="btn-spin" id="diagSpin" style="display:none;"></span>
+                <span id="diagLabel">导出诊断日志</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Immersive Exit Pill -->
+<button class="immersive-exit" id="btnExitFullscreen">
+  <span>退出全屏 (Esc)</span>
+</button>
+
+<!-- Design Spec Drawer -->
+<aside class="spec-drawer" id="specDrawer">
+  <h3>
+    <span>满屏像素点阵加载页 · 设计说明</span>
+    <button id="btnCloseSpec" style="color:var(--text-tertiary);font-size:16px;">×</button>
+  </h3>
+  <p>对应桌面端 <code>app/desktop/cmd/unic-desktop/session_gui.go</code> 中 <code>view()</code> 的启动等待态，替换原本空白背景 + 单个系统 Spinner 的方案。</p>
+  <ul>
+    <li><strong>满屏统一栅格：</strong>整个窗口画布由等距像素点阵铺满，中央「经典像素猫头 + Unic 字标」直接由同一套点阵格点点亮构成，无割裂贴图感。</li>
+    <li><strong>四态语义一致：</strong>
+      <ul>
+        <li><code>准备中</code>：猫头偶发自然眨眼，高亮光波沿猫头与 <code>Unic</code> 字标缓缓扫过，<code>i</code> 顶部像素点作为状态指示灯呼吸，映射 <code>tray_request → gui_profile → gui_prepare → history</code>。</li>
+        <li><code>耗时较长 (&gt;5s)</code>：对应 <code>StartupWaiting</code> 5 秒阈值，色调温和转为琥珀提醒，底部“导出诊断日志”权重提升。</li>
+        <li><code>启动失败</code>：点阵静止低对比，猫眼与 <code>i</code> 指示点亮起珊瑚红警示，呈现“重试”主按钮。</li>
+        <li><code>完成进入</code>：点阵向外扩散淡出，平滑衔接主界面历史列表。</li>
+      </ul>
+    </li>
+    <li><strong>交互与可访问性：</strong>鼠标滑过产生轻微磁吸点亮反馈；支持深浅双主题（BoardUI v2 色板）与“减弱动效”模式（静态微呼吸，低 CPU）。</li>
+    <li><strong>mygo 实现友好：</strong>纯过程式网格 + 位图字标计算（零外部图片依赖），在原生 Go 2D Canvas 中仅需一次循环绘制可见格点，30–60fps 极低开销。</li>
+  </ul>
+</aside>
+
+<script>
+(() => {
+  /* ── Copy Table (synced with app/desktop/internal/i18n/locales.json) ── */
+  const I18N = {
+    zh: {
+      loadingTitle: '正在准备应用…',
+      loadingPhases: [
+        { code: 'TRAY_REQUEST', desc: '正在唤醒后台服务…' },
+        { code: 'GUI_PROFILE',  desc: '正在校验本地配置与数据目录…' },
+        { code: 'GUI_PREPARE',  desc: '正在初始化剪贴板同步引擎…' },
+        { code: 'HISTORY_LOAD', desc: '正在载入历史记录首帧…' },
+      ],
+      slowTitle: '正在准备应用…',
+      slowDesc: '后台服务响应较慢，仍在等待连接。如长时间无响应可导出诊断日志。',
+      slowCode: 'WAITING > 5S',
+      errorTitle: '无法启动应用',
+      errorDesc: '无法启动应用。请检查数据目录和后台服务，然后重试。',
+      retry: '重试',
+      exportDiag: '导出诊断日志',
+      exportingDiag: '正在导出…',
+      toastExported: '诊断日志已导出（unic-startup-diagnostics.zip）',
+      metaBoot: 'UNIC · BOOTSTRAP',
+      metaSlow: 'UNIC · WAITING',
+      metaError: 'UNIC · STARTUP FAILED',
+      metaReady: 'UNIC · READY',
+    },
+    en: {
+      loadingTitle: 'Preparing the app…',
+      loadingPhases: [
+        { code: 'TRAY_REQUEST', desc: 'Connecting to background service…' },
+        { code: 'GUI_PROFILE',  desc: 'Loading local profile & data directory…' },
+        { code: 'GUI_PREPARE',  desc: 'Initializing clipboard sync engine…' },
+        { code: 'HISTORY_LOAD', desc: 'Preparing first history frame…' },
+      ],
+      slowTitle: 'Preparing the app…',
+      slowDesc: 'Background service is taking longer than expected. You can export diagnostics if this persists.',
+      slowCode: 'WAITING > 5S',
+      errorTitle: 'Could not start the app',
+      errorDesc: 'Could not start the app. Check the data folder and background service, then retry.',
+      retry: 'Retry',
+      exportDiag: 'Export diagnostic logs',
+      exportingDiag: 'Exporting…',
+      toastExported: 'Diagnostic logs exported (unic-startup-diagnostics.zip)',
+      metaBoot: 'UNIC · BOOTSTRAP',
+      metaSlow: 'UNIC · WAITING',
+      metaError: 'UNIC · STARTUP FAILED',
+      metaReady: 'UNIC · READY',
+    }
+  };
+
+  /* ── Pixel Sprites: Official Unic Pixel Cat Logo + Bold Wordmark ── */
+  // Official Unic pixel cat head (15 cols × 11 rows), matched 1:1 to
+  // app/desktop/internal/appicons/unic-logo.svg (stepped ears, inner ear cutouts,
+  // 3 pairs of whiskers, 1×2 vertical eyes, inverted-T nose/mouth cutout, stepped chin).
+  // Legend: '1' logo fill, 'H' inner ear cutout, 'E' eye cutout, 'M' nose/mouth cutout
+  const CAT_HEAD = [
+    '..11.......11..',
+    '..111.....111..',
+    '..1111...1111..',
+    '..11H11111H11..',
+    '..11111111111..',
+    '.1111111111111.',
+    '..111E111E111..',
+    '11111E111E11111',
+    '..1111MMM1111..',
+    '.111111M111111.',
+    '...111111111...',
+  ];
+
+  // Bold 2-dot-stroke pixel "Unic" wordmark (29 cols × 10 rows)
+  // Legend: 'W' letter dot, 'I' accent status dot on 'i'
+  const WORDMARK_UNIC = [
+    'WW...WW...........II.........',
+    'WW...WW...........II.........',
+    'WW...WW......................',
+    'WW...WW..WW.WWW...WW...WWWWW.',
+    'WW...WW..WWWWWWW..WW..WWWWWWW',
+    'WW...WW..WW...WW..WW..WW.....',
+    'WW...WW..WW...WW..WW..WW.....',
+    'WW...WW..WW...WW..WW..WW.....',
+    'WWWWWWW..WW...WW..WW..WWWWWWW',
+    '.WWWWW...WW...WW..WW...WWWWW.',
+  ];
+
+  /* ── App Prototype State ────────────────────────────────────── */
+  const state = {
+    mode: 'loading',       // 'loading' | 'slow' | 'error' | 'ready'
+    pattern: 'ripple',     // 'ripple' | 'stream' | 'ambient'
+    shape: 'square',       // 'square' | 'round' | 'cross'
+    density: 13,           // grid cell spacing in px
+    theme: 'dark',         // 'dark' | 'light'
+    lang: 'zh',            // 'zh' | 'en'
+    reducedMotion: false,
+    progress: 0.14,
+    phaseIdx: 0,
+    exporting: false,
+    exportPulse: 0,        // triggers downward pixel wave when exporting
+    autoPlayTimers: [],
+    mouse: { x: -9999, y: -9999, active: false },
+  };
+
+  /* ── DOM Refs ────────────────────────────────────────────────── */
+  const htmlEl = document.documentElement;
+  const appWindow = document.getElementById('appWindow');
+  const canvas = document.getElementById('pixelCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const statusTitleText = document.getElementById('statusTitleText');
+  const statusDescText = document.getElementById('statusDescText');
+  const phaseLabel = document.getElementById('phaseLabel');
+  const phasePercent = document.getElementById('phasePercent');
+  const errorActions = document.getElementById('errorActions');
+  const retryLabel = document.getElementById('retryLabel');
+  const diagLabel = document.getElementById('diagLabel');
+  const diagIcon = document.getElementById('diagIcon');
+  const diagSpin = document.getElementById('diagSpin');
+  const btnExportDiag = document.getElementById('btnExportDiag');
+  const btnRetry = document.getElementById('btnRetry');
+  const coordReadout = document.getElementById('coordReadout');
+  const windowMeta = document.getElementById('windowMeta');
+  const toaster = document.getElementById('toaster');
+  const toastText = document.getElementById('toastText');
+  const progressTrack = document.getElementById('pixelProgressTrack');
+
+  // Build 20 pixel cells for the progress bar
+  const progressCells = [];
+  for (let i = 0; i < 20; i++) {
+    const cell = document.createElement('span');
+    cell.className = 'px-cell';
+    progressTrack.appendChild(cell);
+    progressCells.push(cell);
+  }
+
+  /* ── UI Synchronization ─────────────────────────────────────── */
+  function updateCopyAndControls() {
+    const t = I18N[state.lang];
+    appWindow.dataset.state = state.mode;
+    appWindow.dataset.reducedMotion = String(state.reducedMotion);
+    appWindow.classList.toggle('is-ready', state.mode === 'ready');
+
+    retryLabel.textContent = t.retry;
+    diagLabel.textContent = state.exporting ? t.exportingDiag : t.exportDiag;
+
+    if (state.mode === 'loading') {
+      const p = t.loadingPhases[state.phaseIdx % t.loadingPhases.length];
+      statusTitleText.textContent = t.loadingTitle;
+      statusDescText.textContent = p.desc;
+      phaseLabel.textContent = p.code;
+      errorActions.style.display = 'none';
+      windowMeta.textContent = t.metaBoot;
+    } else if (state.mode === 'slow') {
+      statusTitleText.textContent = t.slowTitle;
+      statusDescText.textContent = t.slowDesc;
+      phaseLabel.textContent = t.slowCode;
+      errorActions.style.display = 'none';
+      windowMeta.textContent = t.metaSlow;
+    } else if (state.mode === 'error') {
+      statusTitleText.textContent = t.errorTitle;
+      statusDescText.textContent = t.errorDesc;
+      errorActions.style.display = 'flex';
+      windowMeta.textContent = t.metaError;
+    } else if (state.mode === 'ready') {
+      windowMeta.textContent = t.metaReady;
+    }
+
+    // Highlight active state buttons
+    document.querySelectorAll('[data-set-state]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.setState === state.mode);
+      btn.classList.toggle('accent-active', btn.dataset.setState === state.mode);
+    });
+    document.querySelectorAll('[data-set-pattern]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.setPattern === state.pattern);
+    });
+    document.querySelectorAll('[data-set-shape]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.setShape === state.shape);
+    });
+    document.querySelectorAll('[data-set-density]').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.setDensity) === state.density);
+    });
+
+    renderProgressCells();
+    updateDiagTarget();
+  }
+
+  function renderProgressCells() {
+    const pct = Math.max(0, Math.min(100, Math.round(state.progress * 100)));
+    phasePercent.textContent = String(pct).padStart(2, '0') + '%';
+    const litCount = Math.round(state.progress * progressCells.length);
+    progressCells.forEach((cell, i) => {
+      cell.classList.toggle('lit', i < litCount);
+      cell.classList.toggle('head', i === litCount - 1 && litCount > 0 && state.mode !== 'error');
+    });
+  }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastText.textContent = msg;
+    toaster.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toaster.classList.remove('show'), 3600);
+  }
+  document.getElementById('toastClose').addEventListener('click', () => {
+    toaster.classList.remove('show');
+  });
+
+  function stopAutoPlay() {
+    state.autoPlayTimers.forEach(id => clearTimeout(id));
+    state.autoPlayTimers = [];
+    document.getElementById('btnAutoPlay').classList.remove('active', 'accent-active');
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    if (mode === 'loading') {
+      state.progress = 0.08;
+      state.phaseIdx = 0;
+    } else if (mode === 'slow') {
+      state.progress = 0.42;
+    }
+    updateCopyAndControls();
+  }
+
+  /* ── Toolbar Event Bindings ─────────────────────────────────── */
+  document.querySelectorAll('[data-set-state]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      stopAutoPlay();
+      setMode(btn.dataset.setState);
+    });
+  });
+
+  document.querySelectorAll('[data-set-pattern]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.pattern = btn.dataset.setPattern;
+      updateCopyAndControls();
+    });
+  });
+
+  document.querySelectorAll('[data-set-shape]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.shape = btn.dataset.setShape;
+      updateCopyAndControls();
+    });
+  });
+
+  document.querySelectorAll('[data-set-density]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.density = Number(btn.dataset.setDensity);
+      resizeCanvas();
+      updateCopyAndControls();
+    });
+  });
+
+  document.getElementById('btnTheme').addEventListener('click', () => {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    htmlEl.dataset.theme = state.theme;
+    document.getElementById('themeLabel').textContent = state.theme === 'dark' ? '深色' : '浅色';
+    refreshPalette();
+  });
+
+  document.getElementById('btnLang').addEventListener('click', () => {
+    state.lang = state.lang === 'zh' ? 'en' : 'zh';
+    document.getElementById('langLabel').textContent = state.lang === 'zh' ? '中文' : 'EN';
+    updateCopyAndControls();
+  });
+
+  document.getElementById('btnMotion').addEventListener('click', (e) => {
+    state.reducedMotion = !state.reducedMotion;
+    e.currentTarget.classList.toggle('active', state.reducedMotion);
+    resizeCanvas();
+    updateCopyAndControls();
+  });
+
+  document.getElementById('btnFullscreen').addEventListener('click', () => {
+    document.body.classList.add('immersive');
+    setTimeout(resizeCanvas, 300);
+  });
+  document.getElementById('btnExitFullscreen').addEventListener('click', () => {
+    document.body.classList.remove('immersive');
+    setTimeout(resizeCanvas, 300);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('immersive')) {
+      document.body.classList.remove('immersive');
+      setTimeout(resizeCanvas, 300);
+    }
+  });
+
+  const specDrawer = document.getElementById('specDrawer');
+  document.getElementById('btnSpec').addEventListener('click', (e) => {
+    const open = specDrawer.classList.toggle('open');
+    e.currentTarget.classList.toggle('active', open);
+  });
+  document.getElementById('btnCloseSpec').addEventListener('click', () => {
+    specDrawer.classList.remove('open');
+    document.getElementById('btnSpec').classList.remove('active');
+  });
+
+  // Retry button inside error state
+  btnRetry.addEventListener('click', () => {
+    stopAutoPlay();
+    setMode('loading');
+  });
+
+  // Replay from ready screen
+  document.getElementById('btnReplayFromReady').addEventListener('click', () => {
+    stopAutoPlay();
+    setMode('loading');
+  });
+
+  // Export diagnostics button
+  btnExportDiag.addEventListener('click', () => {
+    if (state.exporting) return;
+    state.exporting = true;
+    state.exportPulse = 1.0;
+    btnExportDiag.disabled = true;
+    diagIcon.style.display = 'none';
+    diagSpin.style.display = 'inline-block';
+    updateCopyAndControls();
+
+    setTimeout(() => {
+      state.exporting = false;
+      btnExportDiag.disabled = false;
+      diagIcon.style.display = 'inline-block';
+      diagSpin.style.display = 'none';
+      updateCopyAndControls();
+      showToast(I18N[state.lang].toastExported);
+    }, 1100);
+  });
+
+  // Auto-play full lifecycle demo
+  document.getElementById('btnAutoPlay').addEventListener('click', (e) => {
+    stopAutoPlay();
+    e.currentTarget.classList.add('active', 'accent-active');
+    setMode('loading');
+
+    const timeline = [
+      { delay: 900,  fn: () => { state.phaseIdx = 1; state.progress = 0.34; updateCopyAndControls(); } },
+      { delay: 1900, fn: () => { state.phaseIdx = 2; state.progress = 0.66; updateCopyAndControls(); } },
+      { delay: 2900, fn: () => { state.phaseIdx = 3; state.progress = 0.92; updateCopyAndControls(); } },
+      { delay: 3700, fn: () => { state.progress = 1.0; renderProgressCells(); } },
+      { delay: 4050, fn: () => { setMode('ready'); } },
+      { delay: 6200, fn: () => { stopAutoPlay(); } },
+    ];
+    state.autoPlayTimers = timeline.map(step => setTimeout(step.fn, step.delay));
+  });
+
+  /* ── Canvas Full-Screen Pixel Matrix Engine ─────────────────── */
+  let width = 0, height = 0, cols = 0, rows = 0, dpr = 1;
+  let diagTarget = { x: 0, y: 0 };
+  let palette = {};
+
+  function updateDiagTarget() {
+    const winRect = appWindow.getBoundingClientRect();
+    const btnRect = btnExportDiag.getBoundingClientRect();
+    if (winRect.width > 0 && btnRect.width > 0) {
+      diagTarget.x = btnRect.left - winRect.left;
+      diagTarget.y = btnRect.top - winRect.top;
+    }
+  }
+
+  function refreshPalette() {
+    const cs = getComputedStyle(htmlEl);
+    palette = {
+      bg:     cs.getPropertyValue('--px-bg').trim(),
+      base:   cs.getPropertyValue('--px-base').trim(),
+      accent: cs.getPropertyValue('--px-accent').trim(),
+      cyan:   cs.getPropertyValue('--px-cyan').trim(),
+      catA:   cs.getPropertyValue('--px-cat-a').trim(),
+      catB:   cs.getPropertyValue('--px-cat-b').trim(),
+      nose:   cs.getPropertyValue('--px-nose').trim(),
+      fish:   cs.getPropertyValue('--px-fish').trim(),
+      warn:   cs.getPropertyValue('--px-warn').trim(),
+      err:    cs.getPropertyValue('--px-err').trim(),
+      ok:     cs.getPropertyValue('--px-ok').trim(),
+    };
+  }
+
+  function resizeCanvas() {
+    const rect = appWindow.getBoundingClientRect();
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = Math.max(1, Math.floor(rect.width));
+    height = Math.max(1, Math.floor(rect.height));
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    cols = Math.ceil(width / state.density);
+    rows = Math.ceil(height / state.density);
+    updateDiagTarget();
+    coordReadout.textContent = `MATRIX ${String(cols).padStart(2, '0')}×${String(rows).padStart(2, '0')} · ${state.reducedMotion ? 'STATIC' : '60HZ'}`;
+  }
+
+  // Track pointer over window for subtle tactile dot-highlight
+  appWindow.addEventListener('pointermove', (e) => {
+    const rect = appWindow.getBoundingClientRect();
+    state.mouse.x = e.clientX - rect.left;
+    state.mouse.y = e.clientY - rect.top;
+    state.mouse.active = true;
+  });
+  appWindow.addEventListener('pointerleave', () => {
+    state.mouse.active = false;
+  });
+
+  // Deterministic pseudo-noise for organic shimmer without allocations
+  function hash2(x, y) {
+    const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  }
+
+  function drawDot(cx, cy, size, shape) {
+    const half = size * 0.5;
+    if (shape === 'square') {
+      ctx.fillRect(cx - half, cy - half, size, size);
+    } else if (shape === 'round') {
+      ctx.beginPath();
+      ctx.arc(cx, cy, half, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Cross pixel (+)
+      const arm = Math.max(1, size * 0.34);
+      ctx.fillRect(cx - half, cy - arm * 0.5, size, arm);
+      ctx.fillRect(cx - arm * 0.5, cy - half, arm, size);
+    }
+  }
+
+  let lastTs = performance.now();
+  let t = 0;
+
+  function render(now) {
+    const dt = Math.min(0.05, (now - lastTs) / 1000);
+    lastTs = now;
+
+    if (!state.reducedMotion) {
+      t += dt;
+    }
+
+    // Gentle autonomous progress simulation in normal loading mode (when not auto-playing)
+    if (state.mode === 'loading' && state.autoPlayTimers.length === 0) {
+      state.progress += dt * 0.11;
+      if (state.progress >= 0.99) {
+        state.progress = 0.06;
+      }
+      const nextPhase = Math.min(3, Math.floor(state.progress * 4));
+      if (nextPhase !== state.phaseIdx) {
+        state.phaseIdx = nextPhase;
+        const p = I18N[state.lang].loadingPhases[state.phaseIdx];
+        statusDescText.textContent = p.desc;
+        phaseLabel.textContent = p.code;
+      }
+      renderProgressCells();
+    }
+
+    // Decay export ripple pulse
+    if (state.exportPulse > 0) {
+      state.exportPulse = Math.max(0, state.exportPulse - dt * 0.9);
+    }
+
+    // Fill background
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(0, 0, width, height);
+
+    const step = state.density;
+    const offsetX = (width - (cols - 1) * step) * 0.5;
+    const offsetY = (height - (rows - 1) * step) * 0.5;
+
+    // Center of the Cat Head + Unic wordmark lockup (aligned with .glyph-spacer)
+    const sceneCenterCol = Math.floor(cols * 0.5);
+    const sceneCenterRow = Math.floor((height * 0.5 - 64) / step);
+
+    const catW = CAT_HEAD[0].length;        // 15
+    const catH = CAT_HEAD.length;           // 11
+    const wordW = WORDMARK_UNIC[0].length;  // 29
+    const wordH = WORDMARK_UNIC.length;     // 10
+    const lockupGap = 3;
+    const totalW = catW + lockupGap + wordW; // 47
+    const lockupH = Math.max(catH, wordH);
+
+    const startCol = sceneCenterCol - Math.floor(totalW / 2);
+    const startRow = sceneCenterRow - Math.floor(lockupH / 2);
+    const catStartRow = startRow + Math.floor((lockupH - catH) / 2);
+    const wordStartRow = startRow + Math.floor((lockupH - wordH) / 2);
+    const wordStartCol = startCol + catW + lockupGap;
+
+    const isDark = state.theme === 'dark';
+    const primaryRGB =
+      state.mode === 'error' ? palette.err :
+      state.mode === 'slow'  ? palette.warn :
+      palette.accent;
+
+    // Natural cat eye blink every ~3.5s
+    const isBlinking = !state.reducedMotion && state.mode !== 'error' && ((t % 3.6) > 3.44);
+    // Subtle left-to-right light sweep across the lockup
+    const sweepPos = state.reducedMotion ? -99 : (((t * (state.mode === 'slow' ? 14 : 24)) % (totalW + 24)) - 10);
+
+    // Build lookup map for foreground lockup pixels on the exact full-screen grid
+    // Map key = r * 1000 + c -> { rgb, alpha, scale }
+    const scenePixels = new Map();
+    const putScenePx = (c, r, rgb, alpha, scale) => {
+      if (c >= 0 && c < cols && r >= 0 && r < rows) {
+        scenePixels.set(r * 1000 + c, { rgb, alpha, scale });
+      }
+    };
+
+    const shimmerAt = (gc, gr, localX) => {
+      if (state.reducedMotion || state.mode === 'error') return 0;
+      if (state.pattern === 'ripple') {
+        // Exact same radial center, spatial frequency & speed as the background ripple
+        const dist = Math.hypot(gc - sceneCenterCol, gr - sceneCenterRow);
+        const speed = state.mode === 'slow' ? 2.2 : 3.8;
+        const wave1 = Math.sin(dist * 0.36 - t * speed);
+        const wave2 = Math.sin(dist * 0.17 - t * (speed * 0.55) + 1.2);
+        const pulse = Math.max(0, wave1 * 0.65 + wave2 * 0.35);
+        return pulse * pulse;
+      }
+      if (state.pattern === 'ambient') {
+        const nx = gc * 0.16;
+        const ny = gr * 0.16;
+        const speed = state.mode === 'slow' ? 0.7 : 1.3;
+        const field = (Math.sin(nx + t * speed) + Math.cos(ny - t * speed * 0.8) + Math.sin((nx + ny) * 0.7 + t * 0.9)) / 3;
+        return Math.max(0, field);
+      }
+      // Stream mode: horizontal sweep synced with horizontal data packets
+      return Math.exp(-Math.pow(localX - sweepPos, 2) / 14);
+    };
+
+    const parseRGB = (str) => str.split(',').map(Number);
+    const mixRGB = (rgbA, rgbB, ratio) => {
+      const a = parseRGB(rgbA);
+      const b = parseRGB(rgbB);
+      const r = Math.round(a[0] + (b[0] - a[0]) * ratio);
+      const g = Math.round(a[1] + (b[1] - a[1]) * ratio);
+      const bl = Math.round(a[2] + (b[2] - a[2]) * ratio);
+      return `${r}, ${g}, ${bl}`;
+    };
+
+    // Stamp Official Unic Pixel Cat Head (matching unic-logo.svg fill-rule="evenodd")
+    const catBodyRGB = state.mode === 'error' ? palette.base : palette.catA;
+    const lockupHighlightRGB = state.mode === 'slow' ? palette.warn : palette.cyan;
+    const cutoutRGB = isDark ? '16, 17, 22' : '246, 247, 250';
+
+    for (let sr = 0; sr < catH; sr++) {
+      const line = CAT_HEAD[sr];
+      for (let sc = 0; sc < catW; sc++) {
+        const ch = line[sc];
+        if (ch === '.') continue;
+        const gc = startCol + sc;
+        const gr = catStartRow + sr;
+        const boost = shimmerAt(gc, gr, sc);
+        if (ch === 'E') {
+          // 1×2 vertical eye cutout: during blink, top pixel closes for a natural blink
+          if (isBlinking && sr === 6) {
+            putScenePx(gc, gr, catBodyRGB, 0.94, 1.92);
+          } else if (state.mode === 'error') {
+            const errPulse = state.reducedMotion ? 1 : (0.65 + 0.35 * Math.sin(t * 5));
+            putScenePx(gc, gr, palette.err, errPulse, 1.92);
+          } else {
+            putScenePx(gc, gr, cutoutRGB, 0.96, 1.65);
+          }
+        } else if (ch === 'H' || ch === 'M') {
+          // Inner ear & inverted-T mouth/nose cutouts
+          putScenePx(gc, gr, cutoutRGB, 0.96, 1.65);
+        } else {
+          const rgb = state.mode === 'error' ? catBodyRGB : mixRGB(catBodyRGB, lockupHighlightRGB, boost * 0.85);
+          const alpha = state.mode === 'error' ? 0.52 : Math.min(1, 0.82 + boost * 0.18);
+          putScenePx(gc, gr, rgb, alpha, 1.88 + boost * 0.28);
+        }
+      }
+    }
+
+    // Stamp "Unic" Pixel Wordmark
+    const wordRGB = state.mode === 'error' ? palette.base : palette.catA;
+    for (let wr = 0; wr < wordH; wr++) {
+      const line = WORDMARK_UNIC[wr];
+      for (let wc = 0; wc < wordW; wc++) {
+        const ch = line[wc];
+        if (ch === '.') continue;
+        const gc = wordStartCol + wc;
+        const gr = wordStartRow + wr;
+        const localX = catW + lockupGap + wc;
+        const boost = shimmerAt(gc, gr, localX);
+        if (ch === 'I') {
+          // Top dot of 'i' acts as a live status pixel LED
+          const ledPulse = state.reducedMotion ? 1 : (0.72 + 0.28 * Math.sin(t * (state.mode === 'slow' ? 2.8 : 5.2)));
+          putScenePx(gc, gr, primaryRGB, ledPulse, 2.05 + boost * 0.18);
+        } else {
+          const rgb = state.mode === 'error' ? wordRGB : mixRGB(wordRGB, lockupHighlightRGB, boost * 0.85);
+          const alpha = state.mode === 'error' ? 0.55 : Math.min(1, 0.82 + boost * 0.18);
+          putScenePx(gc, gr, rgb, alpha, 1.88 + boost * 0.28);
+        }
+      }
+    }
+
+    // Stamp animated pixel arrow pointing to the bottom-right Export Diagnostics button on error
+    if (state.mode === 'error' && diagTarget.x > 0 && diagTarget.y > 0) {
+      const baseTipCol = Math.round((diagTarget.x - offsetX) / step) - 2;
+      const baseTipRow = Math.round((diagTarget.y - offsetY) / step) - 1;
+      // Gentle rhythmic 1-cell diagonal nudge toward the button
+      const nudge = state.reducedMotion ? 0 : ((Math.sin(t * 4.6) > 0.25) ? 1 : 0);
+      const tipC = Math.min(cols - 2, baseTipCol + nudge);
+      const tipR = Math.min(rows - 2, baseTipRow + nudge);
+
+      // Travelling energy wave running down-right along the diagonal
+      const waveHead = state.reducedMotion ? 0 : ((t * 10) % 14);
+
+      // Trailing cascading chevrons (↘) guiding the eye from center-bottom to the button
+      for (const offset of [6, 10]) {
+        const cc = baseTipCol - offset;
+        const cr = baseTipRow - offset;
+        const distFromWave = Math.abs((12 - offset) - waveHead);
+        const chevAlpha = state.reducedMotion ? 0.42 : Math.max(0.22, 0.85 - distFromWave * 0.16);
+        const chevScale = 1.45 + chevAlpha * 0.45;
+        putScenePx(cc, cr, palette.err, chevAlpha, chevScale);
+        putScenePx(cc - 1, cr, palette.err, chevAlpha * 0.85, chevScale * 0.92);
+        putScenePx(cc, cr - 1, palette.err, chevAlpha * 0.85, chevScale * 0.92);
+      }
+
+      // Main diagonal pixel shaft (5 cells leading into the arrowhead)
+      for (let k = 1; k <= 5; k++) {
+        const sc = tipC - k;
+        const sr = tipR - k;
+        const pulse = state.reducedMotion ? 0.8 : Math.max(0.42, 1 - Math.abs((10 - k) - waveHead) * 0.14);
+        putScenePx(sc, sr, palette.err, pulse, 1.78 + pulse * 0.2);
+      }
+
+      // Crisp ↘ pixel arrowhead pointing straight at the Export Diagnostics button
+      const headAlpha = state.reducedMotion ? 0.96 : (0.82 + 0.18 * Math.sin(t * 6.5));
+      const headCoords = [
+        [0, 0],
+        [-1, 0], [-2, 0], [-3, 0],
+        [0, -1], [0, -2], [0, -3],
+        [-1, -1],
+      ];
+      for (const [dc, dr] of headCoords) {
+        putScenePx(tipC + dc, tipR + dr, palette.err, headAlpha, 2.02);
+      }
+    }
+
+    const baseMinAlpha = isDark ? 0.075 : 0.085;
+    const baseDotSize = Math.max(2, step * 0.28);
+
+    // Draw every pixel dot across the entire window
+    for (let r = 0; r < rows; r++) {
+      const py = offsetY + r * step;
+      const dr = r - sceneCenterRow;
+
+      for (let c = 0; c < cols; c++) {
+        const px = offsetX + c * step;
+        const dc = c - sceneCenterCol;
+        const dist = Math.hypot(dc, dr);
+
+        // Foreground Cat Head + Unic wordmark dot
+        const scenePx = scenePixels.get(r * 1000 + c);
+        if (scenePx) {
+          const dotSize = Math.min(step - 2, baseDotSize * scenePx.scale);
+          ctx.fillStyle = `rgba(${scenePx.rgb}, ${scenePx.alpha.toFixed(3)})`;
+          drawDot(px, py, dotSize, state.shape);
+          continue;
+        }
+
+        // Compute background full-screen pattern energy (0..1)
+        let energy = 0;
+        let secondaryMix = 0;
+
+        if (state.mode === 'error') {
+          const faultBand = Math.exp(-Math.pow((dist - 16), 2) / 18);
+          const scan = state.reducedMotion ? 0 : Math.max(0, Math.sin(t * 1.4 - dist * 0.35)) * 0.14;
+          energy = faultBand * 0.22 + scan * 0.18;
+        } else if (state.pattern === 'ripple') {
+          const speed = state.mode === 'slow' ? 2.2 : 3.8;
+          const wave1 = Math.sin(dist * 0.36 - t * speed);
+          const wave2 = Math.sin(dist * 0.17 - t * (speed * 0.55) + 1.2);
+          const pulse = Math.max(0, (wave1 * 0.65 + wave2 * 0.35));
+          const falloff = Math.max(0.16, 1 - dist / (Math.max(cols, rows) * 0.72));
+          const sparkle = hash2(c, r) > 0.94 ? (0.22 + 0.22 * Math.sin(t * 3 + c + r)) : 0;
+          energy = pulse * pulse * falloff * 0.68 + sparkle;
+          secondaryMix = Math.max(0, Math.sin(dist * 0.26 - t * 2.0)) * 0.4;
+        } else if (state.pattern === 'stream') {
+          const rowSeed = hash2(0, r);
+          const dir = r % 2 === 0 ? 1 : -1;
+          const speed = (state.mode === 'slow' ? 5 : 11) * (0.55 + rowSeed * 0.8);
+          const streamPos = ((c * dir - t * speed + rowSeed * 40) % 24 + 24) % 24;
+          const packet = streamPos < 5 ? (1 - streamPos / 5) : 0;
+          const rowActive = hash2(r, 7) > 0.42 ? 1 : 0.22;
+          energy = packet * packet * rowActive * 0.66;
+          secondaryMix = dir < 0 ? 0.55 : 0;
+        } else {
+          const nx = c * 0.16;
+          const ny = r * 0.16;
+          const speed = state.mode === 'slow' ? 0.7 : 1.3;
+          const field = (Math.sin(nx + t * speed) + Math.cos(ny - t * speed * 0.8) + Math.sin((nx + ny) * 0.7 + t * 0.9)) / 3;
+          energy = Math.max(0, field) * 0.48;
+        }
+
+        // Export diagnostics downward sweep wave
+        if (state.exportPulse > 0) {
+          const sweepRow = (1 - state.exportPulse) * rows;
+          const band = Math.exp(-Math.pow(r - sweepRow, 2) / 10);
+          energy = Math.min(1, energy + band * 0.75);
+          secondaryMix = Math.max(secondaryMix, band);
+        }
+
+        // Subtle interactive hover illumination
+        let hoverBoost = 0;
+        if (state.mouse.active) {
+          const md = Math.hypot(px - state.mouse.x, py - state.mouse.y);
+          if (md < 96) {
+            hoverBoost = Math.pow(1 - md / 96, 2) * 0.55;
+          }
+        }
+
+        const totalEnergy = Math.min(1, energy + hoverBoost);
+        if (totalEnergy > 0.14) {
+          const rgb = (secondaryMix > 0.35 && state.mode === 'loading') ? palette.cyan : primaryRGB;
+          const alpha = Math.min(0.84, baseMinAlpha + totalEnergy * (isDark ? 0.64 : 0.58));
+          const dotSize = baseDotSize * (1 + totalEnergy * 0.65);
+          ctx.fillStyle = `rgba(${rgb}, ${alpha.toFixed(3)})`;
+          drawDot(px, py, dotSize, state.shape);
+        } else {
+          const alpha = baseMinAlpha + totalEnergy * 0.18;
+          ctx.fillStyle = `rgba(${palette.base}, ${alpha.toFixed(3)})`;
+          drawDot(px, py, baseDotSize, state.shape);
+        }
+      }
+    }
+
+    requestAnimationFrame(render);
+  }
+
+  /* ── Init ────────────────────────────────────────────────────── */
+  refreshPalette();
+  resizeCanvas();
+  updateCopyAndControls();
+  window.addEventListener('resize', resizeCanvas);
+  requestAnimationFrame(render);
+})();
+</script>
+</body>
+</html>

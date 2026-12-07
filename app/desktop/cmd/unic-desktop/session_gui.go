@@ -49,6 +49,12 @@ type desktopSession struct {
 	runtime                *desktopRuntime
 	starting, closing      bool
 	exportingStartupLogs   bool
+	startupPhase           string
+	startupSlow            bool
+	startupStarted         time.Time
+	preparingShownAt       time.Time
+	exportPulseAt          time.Time
+	preparing              preparingViewState
 	message                string
 	toasts                 desktopkit.ToastStore
 	pendingAction          string
@@ -155,29 +161,37 @@ func (s *desktopSession) view(c *ui.Context) {
 		s.setup.View(c, s.windowControls)
 		return
 	}
-	if s.runtime != nil {
-		s.runtime.screen.View(c)
-		return
+	now := time.Now()
+	if s.preparingShownAt.IsZero() && s.message == "" {
+		s.preparingShownAt = now
+	}
+	if s.runtime != nil && s.message == "" {
+		if rem := preparingRemaining(s.preparingShownAt, now); rem > 0 {
+			s.runtime.screen.Prewarm()
+			c.After(rem)
+		} else {
+			s.runtime.screen.View(c)
+			return
+		}
 	}
 	lang := s.currentLanguage()
 	k := desktopkit.For(c.Theme().Dark)
 	k.UiRoot(c, func() {
-		ui.Column(c).Fill().Padding(40).Gap(12).Center().Children(func() {
-			if s.message == "" {
-				ui.Spinner(c)
-				k.Text(c, i18n.Translate(lang, "正在准备应用…"), desktopkit.TextProps{})
-			} else {
-				k.Text(c, i18n.Translate(lang, s.message), desktopkit.TextProps{Tone: desktopkit.ToneSecondary})
-				if k.Button(c, i18n.Translate(lang, "重试"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: s.starting}).Clicked() {
-					s.start()
-				}
-			}
-			if k.Button(c.Key("export-startup-diagnostics"), i18n.Translate(lang, "导出诊断日志"), desktopkit.ButtonProps{
-				Variant: desktopkit.Standard, Size: desktopkit.SizeSmall, Icon: desktopkit.IconDownload,
-				Disabled: s.exportingStartupLogs, Busy: s.exportingStartupLogs,
-			}).Clicked() && !s.exportingStartupLogs {
+		renderPreparingView(c, k, &s.preparing, preparingViewProps{
+			Lang:          lang,
+			Phase:         s.startupPhase,
+			Ready:         s.runtime != nil,
+			Slow:          s.startupSlow,
+			ErrorMessage:  s.message,
+			Starting:      s.starting,
+			Exporting:     s.exportingStartupLogs,
+			StartedAt:     s.startupStarted,
+			ShownAt:       s.preparingShownAt,
+			ExportPulseAt: s.exportPulseAt,
+			OnRetry:       s.start,
+			OnExport: func() {
 				s.exportStartupDiagnostics(lang)
-			}
+			},
 		})
 		k.Toaster(c, &s.toasts, desktopkit.ToasterProps{
 			Position:   desktopkit.ToastTopCenter,
@@ -193,6 +207,10 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 		return
 	}
 	s.starting, s.message = true, ""
+	s.startupPhase = "tray_request"
+	s.startupSlow = false
+	s.startupStarted = time.Now()
+	s.preparingShownAt = time.Time{}
 	s.toasts.Dismiss("startup-error")
 	var request any = mode
 	if s.startup != nil {
@@ -205,6 +223,14 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 		finish := observability.StartupPhase(s.ctx, "tray_request")
 		waiting := time.AfterFunc(5*time.Second, func() {
 			observability.StartupWaiting(s.ctx, "tray_request", time.Since(started))
+			mygo.RunOnMain(func() {
+				if s.starting && s.runtime == nil && !s.closing && s.ctx.Err() == nil {
+					s.startupSlow = true
+					if s.g != nil && s.g.win != nil {
+						s.g.win.Invalidate()
+					}
+				}
+			})
 		})
 		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Helper, "start-runtime", request, nil)
 		waiting.Stop()
@@ -212,6 +238,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 		finishGUI := observability.StartupPhase(s.ctx, "gui_prepare")
 		mygo.RunOnMain(func() {
 			s.starting = false
+			s.startupSlow = false
 			if s.closing || s.ctx.Err() != nil {
 				finishGUI(context.Canceled)
 				mygo.App.Quit()
@@ -230,6 +257,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 				s.startFailed()
 				return
 			}
+			s.startupPhase = "gui_profile"
 			finishProfile := observability.StartupPhase(s.ctx, "gui_profile")
 			flow, flowErr := setupflow.Open(s.dir)
 			finishProfile(flowErr)
@@ -242,6 +270,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			wasSetup := s.setup != nil
 			s.flow = flow
 			s.setup = nil
+			s.startupPhase = "history"
 			ctx, cancel := context.WithCancel(s.ctx)
 			s.startup.send("history", "")
 			screen := desktopui.NewDesktop(ctx, s.g.c)
@@ -268,6 +297,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			screen.SetWindowCornerRadius(s.windowCornerRadius)
 			r := &desktopRuntime{screen: screen, cancel: cancel}
 			s.runtime = r
+			screen.Prewarm()
 			s.navigate(s.pendingAction)
 			screen.SetMigrationOpener(s.migrate)
 			screen.SetRestarter(s.restart)
@@ -383,6 +413,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 
 func (s *desktopSession) exportStartupDiagnostics(language string) {
 	s.exportingStartupLogs = true
+	s.exportPulseAt = time.Now()
 	go func() {
 		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute)
 		defer cancel()

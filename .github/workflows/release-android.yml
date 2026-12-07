@@ -403,3 +403,12 @@ jobs:
           gh workflow run mirror-gitcode.yml --repo "$GITHUB_REPOSITORY" \
             --ref "$DEFAULT_BRANCH" -f tag_name="$TAG_NAME"
           echo "Dispatched mirror-gitcode.yml for $TAG_NAME from $DEFAULT_BRANCH." >> "$GITHUB_STEP_SUMMARY"
+
+  submit-fdroid:
+    needs: deliver
+    if: ${{ success() && inputs.publish && inputs.promote && inputs.channel == 'stable' && needs.deliver.outputs.published_tag != '' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/submit-fdroid.yml
+    with:
+      tag_name: ${{ needs.deliver.outputs.published_tag }}

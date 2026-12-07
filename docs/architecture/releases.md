@@ -53,6 +53,9 @@ paths:
   - .github/workflows/check-expo.yml
   - .github/workflows/release-android.yml
   - app/expo/scripts/build-fdroid-android.sh
+  - .github/workflows/submit-fdroid.yml
+  - tools/release/fdroid_submit.py
+  - release/fdroid/app.uniclipboard.android.yml
   - .github/workflows/release-ios.yml
   - .github/workflows/prepare-ios-appstore-notes.yml
   - .github/workflows/submit-ios-appstore.yml
@@ -204,6 +207,40 @@ declares `group.app.uniclipboard.UniClipboard` alongside its
 `.incoming-share` group. Real Store in-place update behavior, Android upload
 certificate lineage, and iOS production provisioning still require verification
 before rollout.
+
+### F-Droid submission
+
+For stable Android and joint mobile release PRs, **Prepare Release** generates
+the English and Simplified Chinese Fastlane changelogs for the assigned Android
+build number. It preserves existing valid notes for that build and limits each
+new note to 500 characters.
+
+After the Android stable delivery job succeeds with promotion enabled,
+**Android release** invokes **Submit Android release to F-Droid**. The submitter
+verifies the public GitHub Release, its production APK candidate record, and the
+tag's source commit. It loads the build recipe from that exact commit. The
+recipe pins Node, Go, and the Android toolchain. Update the template when the
+build's toolchain or source preparation changes. Carry any shared build-step
+fixes from F-Droid review back to this template before the next stable release.
+
+In GitHub repository settings, create an environment named `fdroid` and restrict
+it to the default branch (`main`). Set the environment variable
+`FDROID_GITLAB_FORK_ID` to the numeric project ID of a public fork of
+`fdroid/fdroiddata`. Set the environment secret `FDROID_GITLAB_TOKEN` to an
+`api` token for an account with permission to create branches in the fork and
+open merge requests against the official project. The automatic job skips when
+both settings are absent.
+
+The submitter uses the official project's default branch as its baseline.
+It opens a GitLab merge request for the first build or adds the new build to
+the existing package metadata while preserving review changes. The first
+merge request is titled `New app: UniClipboard`. F-Droid owns the build,
+review, signing, and index publication. The workflow summary records the merge
+request URL. An open or merged request for the same revision is reused. An
+earlier open submission must finish review before a newer build can be
+submitted. After resolving it or configuring credentials, use the
+**Submit Android release to F-Droid** workflow on `main` with the published
+Android stable tag to retry without republishing the Android release.
 
 ### Prepare Release and automatic merge dispatch
 

@@ -1,0 +1,157 @@
+{
+  "generatedAt": "2026-12-07T14:47:15Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 2 个桌面端 UI 文件变更，已编排 2 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/internal/cue/receive.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "动作提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "接收进度提示",
+      "reason": "检测到对应浮窗实现变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.325213534,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作胶囊的初始外观。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录主动作的悬停状态。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录关闭按钮的悬停状态。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作提示浮窗中的动作胶囊。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作胶囊的初始外观。",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主动作「打开链接」，观察反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录主动作的悬停状态。",
+          "target": "cue-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次动作「生成二维码」，观察反馈。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，观察反馈。",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录关闭按钮的悬停状态。",
+          "target": "cue-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.166831876,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录接收进度与设备信息。",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录进度和取消入口。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看接收提示中的设备名称、文件数量和当前状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录接收进度与设备信息。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查已接收数据量、总量及放弃接收按钮是否显示。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录进度和取消入口。",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

@@ -107,6 +107,12 @@ class UnicEngineModule : Module() {
     }
   }
 
+  private val focusGainedListener: () -> Unit = {
+    if (foreground) engineScope.launch {
+      runCatching { remote("foregroundFocus") }
+    }
+  }
+
   @Synchronized
   private fun connection(): EngineBridgeConnection {
     check(!destroyed) { "engine client is closed" }
@@ -601,6 +607,7 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     OnCreate {
+      AndroidUiLifecycle.setFocusGainedListener(focusGainedListener)
       AndroidUiLifecycle.setPendingWorkCheck(this@UnicEngineModule) {
         shareSessionActive || pendingUiWork.get() > 0 || migrationRunning || updateRunning ||
           pendingFolderPromise != null || pendingFile != null || pendingImage != null ||
@@ -730,6 +737,7 @@ class UnicEngineModule : Module() {
     }
 
     OnDestroy {
+      AndroidUiLifecycle.clearFocusGainedListener(focusGainedListener)
       AndroidUiLifecycle.clearPendingWorkCheck(this@UnicEngineModule)
       appUpdateManager.cancelDownload()
       updateScope.cancel()

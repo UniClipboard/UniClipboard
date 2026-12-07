@@ -50,8 +50,13 @@ class AndroidUiLifecycle(
   }
 
   fun onWindowFocusChanged(hasFocus: Boolean) {
-    if (hasFocus && !stopped) focusedActivity = activityToken
-    else if (focusedActivity === activityToken) focusedActivity = null
+    if (hasFocus && !stopped) {
+      val gained = focusedActivity !== activityToken
+      focusedActivity = activityToken
+      if (gained) focusGainedListener?.invoke()
+    } else if (focusedActivity === activityToken) {
+      focusedActivity = null
+    }
   }
 
   fun onExternalActivityStarted(intent: Intent, requestCode: Int) {
@@ -151,8 +156,18 @@ class AndroidUiLifecycle(
     @Volatile private var pendingWork: PendingWork? = null
     @Volatile private var externalUiHoldUntil = 0L
     @Volatile private var focusedActivity: Any? = null
+    @Volatile private var focusGainedListener: (() -> Unit)? = null
 
     internal val windowFocused: Boolean get() = focusedActivity != null
+
+    internal fun setFocusGainedListener(listener: () -> Unit) {
+      focusGainedListener = listener
+      if (windowFocused) listener()
+    }
+
+    internal fun clearFocusGainedListener(listener: () -> Unit) {
+      if (focusGainedListener === listener) focusGainedListener = null
+    }
 
     internal fun setBackgroundServiceRunning(running: Boolean) {
       backgroundServiceRunning = running

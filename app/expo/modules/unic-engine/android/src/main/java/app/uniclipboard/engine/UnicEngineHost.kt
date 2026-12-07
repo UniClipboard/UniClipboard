@@ -44,6 +44,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 internal interface UnicEngineUiListener {
   fun onEngineEvent(eventJSON: String)
@@ -142,6 +143,10 @@ internal object UnicEngineHost {
   private var shareEndedAtMs = 0L
   private var shareReceipts = emptySet<String>()
   @Volatile private var foregroundClipboardNeedsSync = true
+  @Volatile private var foregroundClipboardReadRetryUsed = false
+  @Volatile private var foregroundClipboardReadRetryPending = false
+  private val foregroundClipboardReadRetryToken = AtomicLong()
+  @Volatile private var failedForegroundClipboardVersion: String? = null
   @Volatile private var foregroundFocusProvider: (() -> Boolean)? = null
   private var resolvedDataDir: String? = null
   private var resolvedCacheDir: String? = null
@@ -285,6 +290,7 @@ internal object UnicEngineHost {
 
   fun onActivityEntersForeground(context: Context, hasFocusProvider: () -> Boolean) {
     foregroundFocusProvider = hasFocusProvider
+    if (!isForeground) resetForegroundClipboardReadRetry()
     foregroundClipboardNeedsSync = true
     isForeground = true
     overlayController?.setForegroundState(true)
@@ -319,6 +325,24 @@ internal object UnicEngineHost {
         syncForegroundClipboard(app, eng, hasFocusProvider)
       }
     }, 150L)
+  }
+
+  fun onActivityWindowFocusGained(context: Context, hasFocusProvider: () -> Boolean) {
+    if (!isForeground || !foregroundClipboardNeedsSync) return
+    resetForegroundClipboardReadRetry()
+    engineScope.launch {
+      val app = ensureInitialized(context)
+      val eng = engine ?: return@launch
+      if (isForeground && foregroundClipboardNeedsSync) {
+        syncForegroundClipboard(app, eng, hasFocusProvider)
+      }
+    }
+  }
+
+  private fun resetForegroundClipboardReadRetry() {
+    foregroundClipboardReadRetryToken.incrementAndGet()
+    foregroundClipboardReadRetryUsed = false
+    foregroundClipboardReadRetryPending = false
   }
 
   fun onActivityEntersBackground(context: Context) {
@@ -1131,24 +1155,48 @@ internal object UnicEngineHost {
     ctx: Context,
     eng: Engine,
     hasFocusProvider: () -> Boolean,
+    retryNullRead: Boolean = false,
   ) {
     val hasFocus = onMainSync { hasFocusProvider() }
     hasActivityWindowFocus = hasFocus
     refreshHostCapabilities(ctx)
     if (!hasFocus || shareSessionActive || !foregroundClipboardNeedsSync) return
+    if (!retryNullRead && (foregroundClipboardReadRetryUsed || foregroundClipboardReadRetryPending)) return
     val (snap, version) = readAndroidClipboard(ctx)
+    if (snap is AndroidClipSnapshot.Empty && version == null) {
+      // Android also returns null when the OS denies a read during focus handoff.
+      // Keep this observation pending; make one delayed attempt per focus or clipboard event.
+      if (!foregroundClipboardReadRetryUsed) {
+        foregroundClipboardReadRetryUsed = true
+        foregroundClipboardReadRetryPending = true
+        val retryToken = foregroundClipboardReadRetryToken.get()
+        mainHandler.postDelayed({
+          engineScope.launch {
+            if (retryToken == foregroundClipboardReadRetryToken.get()) {
+              foregroundClipboardReadRetryPending = false
+              if (isForeground && foregroundClipboardNeedsSync) {
+                syncForegroundClipboard(ctx, eng, hasFocusProvider, retryNullRead = true)
+              }
+            }
+          }
+        }, 500L)
+      }
+      return
+    }
+    resetForegroundClipboardReadRetry()
+    if (version != failedForegroundClipboardVersion) failedForegroundClipboardVersion = null
+    if (version != null && version == failedForegroundClipboardVersion) return
     val previous = observedClipboardVersion
     if (previous != version && (previous != null || snap !is AndroidClipSnapshot.Empty)) {
       localClipboardChanged = true
     }
     if (!BackgroundSyncPrefs.automaticCapture(ctx)) {
       val readable = version == EMPTY_CLIPBOARD_VERSION || (version != null && snap !is AndroidClipSnapshot.Empty)
-      if (readable) {
-        if (version == EMPTY_CLIPBOARD_VERSION || (baselineAfterShare && snap.copiedAtMs <= shareEndedAtMs)) {
-          observedClipboardVersion = version
-        }
-        baselineAfterShare = false
+      if (!readable) return
+      if (version == EMPTY_CLIPBOARD_VERSION || (baselineAfterShare && snap.copiedAtMs <= shareEndedAtMs)) {
+        observedClipboardVersion = version
       }
+      baselineAfterShare = false
       foregroundClipboardNeedsSync = baselineAfterShare
       return
     }
@@ -1166,7 +1214,10 @@ internal object UnicEngineHost {
       stageAndroidClipboardSnapshot(eng, ctx, snap)
     } catch (_: Exception) {
       null
-    } ?: return
+    } ?: run {
+      failedForegroundClipboardVersion = version
+      return
+    }
     val (fp, leaseID) = staged
     try {
       if (shareSessionActive) return
@@ -1191,6 +1242,7 @@ internal object UnicEngineHost {
       baselineAfterShare = false
       foregroundClipboardNeedsSync = false
     } catch (_: Exception) {
+      failedForegroundClipboardVersion = version
     } finally {
       try { eng.releaseContent(leaseID) } catch (_: Exception) {}
     }
@@ -1598,6 +1650,7 @@ internal object UnicEngineHost {
           }
           return@OnPrimaryClipChangedListener
         }
+        resetForegroundClipboardReadRetry()
         engineScope.launch {
           val eng = engine ?: return@launch
           if (!isForeground || shareSessionActive) return@launch
@@ -1736,7 +1789,9 @@ internal object UnicEngineHost {
         if (explicit) throw error
         return@onMainSync AndroidClipSnapshot.Empty to null
       }
-      val version = androidClipboardVersion(clip)
+      // A null read can mean either an empty clipboard or an OS focus denial.
+      // Do not advance the foreground observation baseline without ClipData.
+      val version = clip?.let(::androidClipboardVersion)
       if (clip == null || clip.itemCount <= 0) return@onMainSync AndroidClipSnapshot.Empty to version
       val item = clip.getItemAt(0)
       val uri = item.uri

@@ -1,0 +1,8 @@
+appId: app.uniclipboard.shell
+name: Original image selected MIME failure
+---
+- tapOn:
+    id: home-add-fab
+- assertVisible: Upload clipboard
+- tapOn: Upload clipboard
+- takeScreenshot: issue2738-android-invalid-image

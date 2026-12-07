@@ -1,8 +1,8 @@
 # Original clipboard image contract
 
-- Status: approved target for issue #2738. Engine admission, history, export, and built-in peer transfer support all seven representations. The native macOS Board supports WebP, GIF, HEIC, and HEIF capture and byte-preserving write-back in an isolated named-pasteboard fixture. Other native routes require acceptance.
+- Status: approved target for issue #2738. Engine admission, history, export, and built-in peer transfer support all seven representations. The native macOS Board supports WebP, GIF, HEIC, and HEIF capture and byte-preserving write-back in an isolated named-pasteboard fixture. Isolated native Linux X11 and Wayland services captured, committed, and exported all seven MIME values with equal hashes. A Windows VM captured all seven registered MIME values through its native Board. Mobile routes and remaining platform cases still require acceptance.
 - Scope: clipboard capture and explicit upload, imported image files, Engine content, built-in peer transfer, history/export, native write-back, and optional external channels.
-- Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. The native macOS Board declares the four new formats after named-pasteboard byte-equality checks. Other native host declarations remain limited to their verified formats; see the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
+- Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. macOS declares read and write support for its accepted native Board. Windows and Linux declare read support for their accepted native paths; their write declarations remain PNG-only. Android and iOS keep conservative declarations pending route-specific acceptance. See the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
 
 ## 1. Meaning of original bytes
 

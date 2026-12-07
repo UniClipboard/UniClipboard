@@ -49,14 +49,14 @@ func desktopReadImage(_ context.Context, _ clipboard.Format, _ int64) ([]byte, e
 
 func New() (*Board, error) {
 	if waylandClipboardAvailable() && clipboard.Init() == nil {
-		return &Board{}, nil
+		return &Board{verifiedImageRead: true}, nil
 	}
 	x11, err := openX11Clipboard()
 	if err != nil {
 		return nil, ErrDesktopClipboardUnsupported
 	}
 	x11.conn.Close()
-	return &Board{read: readX11Clipboard, write: writeX11Clipboard}, nil
+	return &Board{read: readX11Clipboard, write: writeX11Clipboard, verifiedImageRead: true}, nil
 }
 
 func waylandClipboardAvailable() bool {

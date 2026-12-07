@@ -99,8 +99,10 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 		run, stop := context.WithCancel(ctx)
 		r := &Remote{Client: c, Session: session, importLocal: importLocal, readResult: readResult}
 		caps := engine.HostCapabilities{ReadFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, ReadFiles: true, WriteFiles: true, Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable}
-		if importLocal != nil && supportsOriginalImages(b) {
+		if importLocal != nil && supportsOriginalImageRead(b) {
 			caps.ReadFormats = append(caps.ReadFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
+		}
+		if importLocal != nil && supportsOriginalImages(b) {
 			caps.WriteFormats = append(caps.WriteFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
 		}
 		if err := r.call(run, "capabilities", caps, nil); err != nil {

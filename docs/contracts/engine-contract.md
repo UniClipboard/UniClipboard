@@ -202,9 +202,9 @@ DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Op
 
 `HostCapabilities` 包含 `ReadFormats`、`WriteFormats`（MIME 集合）、`ReadFiles`、`WriteFiles`，以及观察与应用状态 `available | permission_required | unavailable | unsupported`。能力描述宿主当前能做什么，不代表远端支持什么。
 
-`Capabilities` returns the host declarations, the core formats, their effective intersection, and reasons why configuration or suspension makes a capability unavailable. The core supports `text/plain`, `text/html`, `image/png`, `image/tiff`, `image/jpeg`, and regular files. Unknown formats return `unsupported`. Capability changes preserve trust and received content. They do not trigger system clipboard reads or writes.
+`Capabilities` returns the host declarations, the core formats, their effective intersection, and reasons why configuration or suspension makes a capability unavailable. The core supports `text/plain`, `text/html`, `image/png`, `image/tiff`, `image/jpeg`, `image/webp`, `image/gif`, `image/heic`, `image/heif`, and regular files. Unknown formats return `unsupported`. Capability changes preserve trust and received content. They do not trigger system clipboard reads or writes.
 
-The [original clipboard image contract](original-image-contract.md) defines the WebP/GIF/HEIC/HEIF format set and per-route read/write capability rules. These formats are in `CoreFormats`; host declarations include them only after native route acceptance.
+The [original clipboard image contract](original-image-contract.md) defines the WebP/GIF/HEIC/HEIF format set and per-route read/write capability rules. These formats are in `CoreFormats`; the native macOS Board declares both read and write support after its named-pasteboard byte-equality check. Windows and Linux declare read support after their isolated native clipboard checks; their write declarations remain PNG-only. Mobile declarations await route-specific native acceptance.
 
 Host format and file declarations describe system clipboard integration. They do not restrict `ImportContent`,
 explicit commit, received-content admission, history reads or export. `CoreFormats` describes supported representations;

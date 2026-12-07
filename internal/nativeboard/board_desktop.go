@@ -20,9 +20,12 @@ const maxRepresentation = 64 << 20
 
 // Board uses the native clipboard of the daemon's interactive desktop.
 type Board struct {
-	read  func() (clip.Snapshot, error)
-	write func(clip.Snapshot) error
+	read              func() (clip.Snapshot, error)
+	write             func(clip.Snapshot) error
+	verifiedImageRead bool
 }
+
+func (b *Board) SupportsOriginalImageRead() bool { return b != nil && b.verifiedImageRead }
 
 func (b *Board) Read() (clip.Snapshot, error) {
 	if b.read != nil {

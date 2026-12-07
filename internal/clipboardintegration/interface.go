@@ -37,6 +37,13 @@ func supportsOriginalImages(b Board) bool {
 	return ok && images.SupportsOriginalImages()
 }
 
+func supportsOriginalImageRead(b Board) bool {
+	if images, ok := b.(interface{ SupportsOriginalImageRead() bool }); ok {
+		return images.SupportsOriginalImageRead()
+	}
+	return supportsOriginalImages(b)
+}
+
 // copyIDBoard binds a native write to the generation returned by the platform.
 // A nonempty generation also signals possible modification on write failure.
 type copyIDBoard interface {

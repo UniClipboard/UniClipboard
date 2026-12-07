@@ -335,5 +335,5 @@ func New() (*Board, error) {
 	if err := clipboard.Init(); err != nil {
 		return nil, ErrDesktopClipboardUnsupported
 	}
-	return &Board{}, nil
+	return &Board{verifiedImageRead: true}, nil
 }

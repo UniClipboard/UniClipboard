@@ -151,6 +151,17 @@ def render(args):
         if channel in ["homebrew-tap", "homebrew-cask"]:
             arm = asset("darwin-arm64", "dmg")
             intel = asset("darwin-amd64", "dmg")
+            arm_url = arm["url"]
+            intel_url = intel["url"]
+            if channel == "homebrew-cask":
+                build_text = f"{version}-build.{build}"
+                version_expr = "#{version.before_comma}-build.#{version.after_comma}"
+                if any(url.count(build_text) != 2 for url in (arm_url, intel_url)):
+                    raise ValueError(
+                        "official Cask URLs must contain the exact build identity twice"
+                    )
+                arm_url = arm_url.replace(build_text, version_expr)
+                intel_url = intel_url.replace(build_text, version_expr)
             if channel == "homebrew-tap" and args.cli_manifest:
                 if sha(args.cli_manifest) != lock:
                     raise ValueError(
@@ -169,12 +180,12 @@ def render(args):
   on_arm do
     sha256 "{arm["sha256"]}"
 
-    url "{arm["url"]}"
+    url "{arm_url}"
   end
   on_intel do
     sha256 "{intel["sha256"]}"
 
-    url "{intel["url"]}"
+    url "{intel_url}"
   end
 
   name "{APP_NAME}"

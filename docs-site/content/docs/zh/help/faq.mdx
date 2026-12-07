@@ -53,3 +53,7 @@ unic config set sync.enabled false
 ## 支持手机（iOS / Android）吗？
 
 支持。iOS 与 Android 应用内置与桌面端相同的同步引擎，支持本地历史、相机/相册/文件发送、iOS 键盘扩展与分享面板、Android 后台自动同步及 v1 历史迁移。详见[移动端使用指南](../core-features/mobile)。
+
+## iOS 快捷指令能从剪贴板同步 HEIF 图片吗？
+
+暂时不能。`获取剪贴板 → Sync to Unic` 目前不支持 HEIF 剪贴板图片。请在快捷指令中使用 `选择文件 → Sync to Unic`，选择原始 HEIF 文件。这个文件入口会保留原始图片字节。此限制只针对 iOS 快捷指令的 HEIF 剪贴板输入。

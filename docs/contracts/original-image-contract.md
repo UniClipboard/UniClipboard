@@ -14,10 +14,14 @@ and a Shortcuts HEIC import after controlled release of the Keyboard Engine
 lock. The first Keyboard HEIC and lock-handoff runs failed; see the
 [extension receipt](../exec/0053-step9-ios-extensions.md). A later controlled
 Keyboard HEIC run preserved its source bytes after explicit paste permission.
-A normal switch to the system keyboard released the Engine lock, while a
-transition interrupted by the system paste permission alert retained it.
+A normal switch to the system keyboard released the Engine lock. The first
+read-only handoff run showed the system keyboard while the lock remained held.
+The later paste-alert probe did not complete a keyboard switch, so it cannot
+identify the cause of that first lock failure. The lock failure remains open.
 Shortcuts did not convert the tested custom MIME offers or `public.heif`
-clipboard offer to an `IntentFile`. A separate `Select File -> Sync to Unic`
+clipboard offer to an `IntentFile`. HEIF clipboard input through
+`Get Clipboard -> Sync to Unic` is currently unsupported and is listed in
+the docs-site FAQ. A separate `Select File -> Sync to Unic`
 control imported a HEIF file as an image representation with equal bytes.
 An isolated Photos HEIC copy also passed `Get Clipboard -> Sync to Unic` with
 source, history, and stored bytes equal; the clipboard offer itself was not

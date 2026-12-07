@@ -9,6 +9,9 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
   private let status = UILabel()
   private let share = UIButton(type: .system)
+  private let input = UITextField()
+  private var didPublishClipboardImage = false
+  private var didFocusInput = false
 
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
     guard let windowScene = scene as? UIWindowScene else { return }
@@ -17,7 +20,12 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
     share.setTitle("Share fixture text", for: .normal)
     share.addTarget(self, action: #selector(shareText), for: .touchUpInside)
     share.isHidden = UserDefaults.standard.string(forKey: "shareText") == nil
-    let content = UIStackView(arrangedSubviews: [status, share])
+    input.placeholder = "Tap to show keyboard"
+    input.borderStyle = .roundedRect
+    input.autocorrectionType = .no
+    input.isHidden = !UserDefaults.standard.bool(forKey: "keyboardInput")
+    input.widthAnchor.constraint(equalToConstant: 280).isActive = true
+    let content = UIStackView(arrangedSubviews: [status, input, share])
     content.axis = .vertical
     content.alignment = .center
     content.spacing = 16
@@ -43,14 +51,21 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
     } ?? UserDefaults.standard.string(forKey: "clipboardImageBase64").flatMap { Data(base64Encoded: $0) }
     if let type = UserDefaults.standard.string(forKey: "clipboardImageType"),
        let data = imageData, !data.isEmpty {
-      UIPasteboard.general.setItems([[type: data]], options: [.localOnly: true])
-      recordImageReceipt(type: type, source: data)
+      if !didPublishClipboardImage {
+        didPublishClipboardImage = true
+        UIPasteboard.general.setItems([[type: data]], options: [.localOnly: true])
+        recordImageReceipt(type: type, source: data)
+      }
     } else if let text = UserDefaults.standard.string(forKey: "clipboardText"), !text.isEmpty {
       UIPasteboard.general.string = text
     } else {
       UIPasteboard.general.items = []
     }
     status.text = "Clipboard fixture ready"
+    if !didFocusInput && !input.isHidden {
+      didFocusInput = true
+      input.becomeFirstResponder()
+    }
   }
 
   private func recordImageReceipt(type: String, source: Data) {

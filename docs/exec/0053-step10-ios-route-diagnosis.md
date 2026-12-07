@@ -1,6 +1,6 @@
 # 0053 step 10: iOS Keyboard and Shortcuts route diagnosis
 
-- Status: controlled Keyboard HEIC, Shortcuts HEIF file input, and real Photos HEIC through Shortcuts passed. The paste-alert lock case and synthetic `public.heif` clipboard conversion remain open; real Photos HEIF is untested. The first native failures and exact build identity are preserved in [step 9](0053-step9-ios-extensions.md). No production source change has passed the gate below. The [machine receipt](0053-step10-ios-route-diagnosis.json) records the later native results.
+- Status: controlled Keyboard HEIC, Shortcuts HEIF file input, and real Photos HEIC through Shortcuts passed. The first Keyboard lock-handoff failure remains unexplained. A later paste-alert probe did not complete a keyboard switch and cannot establish its cause. Synthetic `public.heif` clipboard conversion remains unsupported; real Photos HEIF is untested. The first native failures and exact build identity are preserved in [step 9](0053-step9-ios-extensions.md). No production Keyboard source fix has passed the gate below. The [machine receipt](0053-step10-ios-route-diagnosis.json) records the later native results.
 - Scope: Keyboard HEIC capture, Keyboard Engine lock release, and Shortcuts encoded-image input. The approved [original-image contract](../contracts/original-image-contract.md) remains unchanged.
 
 ## Failure inventory before implementation
@@ -16,10 +16,11 @@
 9. A proposed workaround changes the selected MIME or bytes, degrades an image to File, or calls an unadvertised PNG conversion.
 10. A native run passes a later retry while its first failure, source hash, installed binary, permission state, or process ownership remains unrecorded.
 11. A HEIF test file exists in an app sandbox but the app does not expose its Documents directory to the iOS Files provider, so Shortcuts cannot select it.
+12. The clipboard fixture rewrites the same image in every `sceneDidBecomeActive` callback, including after a paste permission alert. Each write creates a new clipboard version and can produce another alert or duplicate history row, making a lock-handoff run non-diagnostic.
 
 ## Acceptance gate
 
-Use only the isolated iOS Simulator identified in the step 9 receipt. Keep its first failure artifacts. Before each capture, confirm the fixture's source and pasteboard read-back SHA-256 and record the pasteboard change count. Verify that Keyboard HEIC adds exactly one new `kind=image` row with `image/heic` and identical source, history-part, and stored-blob hashes. Switch to the system keyboard and verify that the extension's Engine lock is released without terminating its process. Then run `Get Clipboard -> Sync to Unic` with native `public.heic` and verify the same byte equality without `busy`. Compare native `public.heif` through Shortcuts' `View Content Graph` and `Get File -> Sync to Unic`; report the two entry points separately. Record `PASS`, `FAIL`, or `NOT_RUN` for each route, along with binary hashes and screenshots.
+Use only the isolated iOS Simulator identified in the step 9 receipt. Keep its first failure artifacts. Before each capture, confirm the fixture's source and pasteboard read-back SHA-256 and record the pasteboard change count. Verify that Keyboard HEIC adds exactly one new `kind=image` row with `image/heic` and identical source, history-part, and stored-blob hashes. Switch to the system keyboard and verify that the extension's Engine lock is released without terminating its process. Then run `Get Clipboard -> Sync to Unic` with native `public.heic` and verify the same byte equality without `busy`. HEIF clipboard input through Shortcuts is deferred and documented as unsupported in the docs-site FAQ; `Select File -> Sync to Unic` is a separate supported file route. Record `PASS`, `FAIL`, or `NOT_RUN` for each tested route, along with binary hashes and screenshots.
 
 ## Native observations
 
@@ -61,12 +62,65 @@ has SHA-256
 On a normal system-keyboard switch in the Settings search field, UIKit called
 `viewWillDisappear`, the queued `stop` ran, and `MobileEngine.close` succeeded
 within four milliseconds. The system keyboard was visible and a separate
-nonblocking `flock` probe reported `FREE`. In a separate transition while the
-paste permission alert covered the Keyboard, neither the view-exit callback nor
-the observed app/scene notifications appeared before the extension stopped
-making progress. The lock remained held. The current evidence identifies a
-permission-alert lifecycle boundary; it does not establish a safe source fix
-for extension suspension without a callback.
+nonblocking `flock` probe reported `FREE`. A separate paste-permission alert
+covered the Keyboard. Its screenshot still showed the Unic keyboard beneath
+the alert, so that probe did not complete the claimed keyboard transition.
+No view-exit callback was expected in that state. Its held lock does not
+identify the cause of the first handoff failure.
+
+The first red handoff screenshots do show Unic before the switch and the
+system keyboard afterward. The lock remained `HELD` after ten seconds, and
+the Keyboard process still had a writable descriptor on the lock file. The
+original build did not log the view-exit, stop-queue, and close stages. A
+process sample showed an idle main run loop, but did not identify which of
+those stages failed. File-descriptor presence alone is not proof of `flock`
+ownership; pair it with the nonblocking lock probe and process-specific close
+or termination evidence. The first failure is therefore real, but its exact
+callback or queue cause is still unknown.
+
+The repository clipboard fixture previously published the same image on every
+`sceneDidBecomeActive`. This incremented the pasteboard version on app return
+and could contaminate permission and duplicate-capture observations. The
+fixture now publishes the image once per scene lifetime and exposes an
+optional text field with `-keyboardInput YES` for keyboard handoff. The normal
+fixture path keeps that field hidden. The first red receipt remains unchanged.
+
+A follow-up on the same isolated iOS 26.3 Simulator used the corrected fixture
+source (SHA-256 `193b12f2cad21e89cb60e4a5bc36592907b39cf51b888a3b870bbfd14d3edc13`;
+signed executable SHA-256 `fe40d8fbbb6e46a7a73054608000d494c7d3335812190f5935f9f1a950583e27`).
+The first selection attempt stopped at the system paste permission alert,
+before any keyboard switch; its receipt is
+`/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T070430433464Z/receipt.json`.
+After explicitly allowing paste, the 542-byte HEIC source became history
+sequence 8 with `kind=image`, `part_kind=rep`, `image/heic`, and source and
+stored SHA-256 both
+`972f66d0415c7ec819016c08db2e122cbece1b1c9d7a0710101b75eb8a33207f`.
+The Unic keyboard held the Engine lock before switching. Maestro then selected
+the English system keyboard. A screenshot confirms that keyboard was visible;
+the Keyboard lifecycle log reports Engine release in nine milliseconds. A
+separate nonblocking `flock` probe reported `FREE`, while `lsof` showed only
+a read-only descriptor from the Keyboard process. This confirms normal
+handoff with explicit paste permission. It does not resolve the first red
+handoff or establish release behavior when permission interrupts switching.
+
+The current code opens a long-lived Engine in the Keyboard. Its only view
+exit cleanup entry is `KeyboardViewController.viewWillDisappear`, which calls
+`KeyboardEngineSession.stop`; `stop` queues `MobileEngine.close` asynchronously.
+That makes lock release depend on both a UIKit callback and a queued close.
+One concrete queue-blocking candidate is
+`captureSystemClipboardIfNeeded`: it calls `DispatchQueue.main.sync` to read
+the pasteboard while the Engine is open. If that call waits during paste
+permission handling, the close queued behind it cannot run. The first process
+sample does not confirm that this wait occurred; log entry and exit around
+this call on the next diagnostic build.
+The next diagnostic build must record callback entry, queue admission,
+queue execution, close result, and lock state on one fresh-permission handoff.
+If callback entry is missing, a queue-only fix cannot solve it; avoid a
+long-lived exclusive Engine lock in the Keyboard or add a verified independent
+exit signal. If callback entry occurs but close is delayed, move close ahead
+of normal queue work and await a bounded release confirmation before reporting
+handoff. Verify the chosen fix on the first permission prompt and an ordinary
+switch, without process termination or a later retry masking the first failure.
 
 Shortcuts' `Get Clipboard -> View Content Graph` showed an empty item for the
 synthetic `public.heif` clipboard offer. Its screenshot is

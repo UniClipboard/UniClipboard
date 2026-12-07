@@ -49,10 +49,10 @@
     },
     {
       "route": "paste_alert_interrupted_keyboard_transition",
-      "status": "FAIL",
-      "flock_after_transition": "HELD",
-      "observed_view_exit_or_app_scene_notification": false,
-      "note": "The callback boundary is observed; no production fix is established"
+      "status": "NOT_RUN",
+      "flock_while_alert_visible": "HELD",
+      "keyboard_switch_completed": false,
+      "note": "The screenshot shows the Unic keyboard beneath the alert. This probe cannot explain the first handoff failure."
     },
     {
       "route": "shortcuts_get_clipboard_public_heif",
@@ -95,6 +95,38 @@
       "first_run_screenshot_sha256": "b01ffa834f4258be2f3fbee1ef504e3b39c4acd0e50942b22490bac2dd0c1705"
     }
   ],
+  "followup_keyboard_handoff": {
+    "status": "PASS_WITH_FIRST_FAILURE_OPEN",
+    "device": "C1E50402-B1A7-4AD2-961A-2845CE0775B7",
+    "fixture_source_sha256": "193b12f2cad21e89cb60e4a5bc36592907b39cf51b888a3b870bbfd14d3edc13",
+    "fixture_executable_sha256": "fe40d8fbbb6e46a7a73054608000d494c7d3335812190f5935f9f1a950583e27",
+    "first_selection": {
+      "status": "PRECONDITION_FAILED",
+      "reason": "System paste permission alert blocked keyboard selection",
+      "receipt": "/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T070430433464Z/receipt.json"
+    },
+    "controlled_route": {
+      "permission": "Explicitly allowed in the simulator",
+      "source_bytes": 542,
+      "source_sha256": "972f66d0415c7ec819016c08db2e122cbece1b1c9d7a0710101b75eb8a33207f",
+      "history_seq": 8,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "mime": "image/heic",
+      "stored_sha256": "972f66d0415c7ec819016c08db2e122cbece1b1c9d7a0710101b75eb8a33207f",
+      "lock_before_switch": "HELD; keyboard process had a writable lock descriptor",
+      "system_keyboard_visible_after_switch": true,
+      "close_log": "Keyboard Engine released in 9 ms",
+      "lock_after_switch": "FREE by nonblocking flock; keyboard process retained only a read-only descriptor",
+      "after_permission_screenshot": "/private/tmp/unic2738-allow-paste-result.png",
+      "after_permission_screenshot_sha256": "edde68a4793d3f15a5db7e19bd96ec600edcac48895ec3aa12f1a0135cbe07da",
+      "after_switch_screenshot": "/private/tmp/unic2738-after-clean-switch.png",
+      "after_switch_screenshot_sha256": "f31e0ad609f3f83e8ac40098f2509c8757639e1f7770672a413fbc7403322451",
+      "lifecycle_log": "/private/tmp/unic2738-clean-switch-lifecycle.log",
+      "lifecycle_log_sha256": "a5312ba05d3f03544ec4965ee6e68b7d048cbacfaa8ad69d14407ff226a71fa3"
+    },
+    "unresolved": "The first red run showed the system keyboard and a held lock, but did not log callback, queue, or close stages."
+  },
   "real_photos_heif_probe": {
     "status": "NOT_RUN",
     "generated_source_sha256": "03735962e1d8c0f8a6b5e562b3dbfedd72c095108e08fa6ee26b167ae4497b63",

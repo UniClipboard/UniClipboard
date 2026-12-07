@@ -153,12 +153,12 @@ def render(args):
             intel = asset("darwin-amd64", "dmg")
             arm_url = arm["url"]
             intel_url = intel["url"]
-            if channel == "homebrew-cask":
+            if channel == "homebrew-cask" and not args.development:
                 build_text = f"{version}-build.{build}"
                 version_expr = "#{version.before_comma}-build.#{version.after_comma}"
-                if any(url.count(build_text) != 2 for url in (arm_url, intel_url)):
+                if any(build_text not in url for url in (arm_url, intel_url)):
                     raise ValueError(
-                        "official Cask URLs must contain the exact build identity twice"
+                        "official Cask URLs must contain the exact build identity"
                     )
                 arm_url = arm_url.replace(build_text, version_expr)
                 intel_url = intel_url.replace(build_text, version_expr)

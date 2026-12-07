@@ -25,9 +25,9 @@ type Source = desktopupdate.Source
 // Owner identifies installations whose files stay under their package manager.
 // It returns an empty string if ownership cannot be determined.
 func Owner(ctx context.Context, executable string) string {
-	real, e := paths.EvalSymlinks(executable)
+	resolved, e := paths.EvalSymlinks(executable)
 	if e == nil {
-		executable = real
+		executable = resolved
 	}
 	dir := filepath.Dir(executable)
 	if os.Getenv("SNAP") != "" {
@@ -60,26 +60,104 @@ func Owner(ctx context.Context, executable string) string {
 	return "direct"
 }
 
+type homebrewPrefix struct {
+	caskroom string
+	brewPath string
+}
+
+const homebrewCaskToken = "uniclipboard"
+
 func homebrewOwner(ctx context.Context, bundle string) string {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	if path, err := exec.LookPath("brew"); err == nil {
-		return probeHomebrew(ctx, path, bundle)
-	} else if !errors.Is(err, exec.ErrNotFound) {
+	prefixes, ok := discoverHomebrewPrefixes()
+	if !ok {
 		return ""
+	}
+	return homebrewOwnerWith(ctx, bundle, prefixes)
+}
+
+func discoverHomebrewPrefixes() ([]homebrewPrefix, bool) {
+	var raw []homebrewPrefix
+	lookedBrew, lookErr := exec.LookPath("brew")
+	if lookErr != nil && !errors.Is(lookErr, exec.ErrNotFound) {
+		return nil, false
+	}
+
+	if envCaskroom := strings.TrimSpace(os.Getenv("HOMEBREW_CASKROOM")); envCaskroom != "" {
+		raw = append(raw, homebrewPrefix{caskroom: envCaskroom, brewPath: lookedBrew})
+	}
+	if envPrefix := strings.TrimSpace(os.Getenv("HOMEBREW_PREFIX")); envPrefix != "" {
+		raw = append(raw, homebrewPrefix{
+			caskroom: filepath.Join(envPrefix, "Caskroom"),
+			brewPath: filepath.Join(envPrefix, "bin", "brew"),
+		})
+	}
+	if lookErr == nil {
+		raw = append(raw, homebrewPrefix{
+			caskroom: filepath.Join(filepath.Dir(filepath.Dir(lookedBrew)), "Caskroom"),
+			brewPath: lookedBrew,
+		})
+		if realBrew, err := paths.EvalSymlinks(lookedBrew); err == nil && realBrew != lookedBrew {
+			raw = append(raw, homebrewPrefix{
+				caskroom: filepath.Join(filepath.Dir(filepath.Dir(realBrew)), "Caskroom"),
+				brewPath: realBrew,
+			})
+		}
 	}
 
 	// Finder starts with a system PATH that often omits Homebrew. When both
 	// standard installations exist, either can own the bundle.
+	raw = append(raw,
+		homebrewPrefix{caskroom: "/opt/homebrew/Caskroom", brewPath: "/opt/homebrew/bin/brew"},
+		homebrewPrefix{caskroom: "/usr/local/Caskroom", brewPath: "/usr/local/bin/brew"},
+	)
+
+	seen := make(map[string]int, len(raw))
+	prefixes := make([]homebrewPrefix, 0, len(raw))
+	for _, p := range raw {
+		cleaned := filepath.Clean(p.caskroom)
+		if idx, exists := seen[cleaned]; exists {
+			if prefixes[idx].brewPath == "" && p.brewPath != "" {
+				prefixes[idx].brewPath = p.brewPath
+			}
+			continue
+		}
+		seen[cleaned] = len(prefixes)
+		prefixes = append(prefixes, homebrewPrefix{caskroom: cleaned, brewPath: p.brewPath})
+	}
+	return prefixes, true
+}
+
+func homebrewOwnerWith(ctx context.Context, bundle string, prefixes []homebrewPrefix) string {
 	owner := "direct"
-	for _, path := range []string{"/opt/homebrew/bin/brew", "/usr/local/bin/brew"} {
-		if _, err := os.Stat(path); err != nil {
+	for _, p := range prefixes {
+		caskDir := filepath.Join(p.caskroom, homebrewCaskToken)
+		info, err := os.Stat(caskDir)
+		if err != nil {
 			if !errors.Is(err, os.ErrNotExist) {
 				owner = ""
 			}
 			continue
 		}
-		switch probeHomebrew(ctx, path, bundle) {
+		if !info.IsDir() {
+			continue
+		}
+		owned, err := caskDirOwnsBundle(caskDir, bundle)
+		if owned {
+			return "Homebrew"
+		}
+		if err != nil {
+			owner = ""
+		}
+		if p.brewPath == "" {
+			continue
+		}
+		if _, err := os.Stat(p.brewPath); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				owner = ""
+			}
+			continue
+		}
+		switch probeHomebrew(ctx, p.brewPath, bundle) {
 		case "Homebrew":
 			return "Homebrew"
 		case "":
@@ -89,18 +167,87 @@ func homebrewOwner(ctx context.Context, bundle string) string {
 	return owner
 }
 
+func caskDirOwnsBundle(caskDir, bundle string) (bool, error) {
+	entries, err := os.ReadDir(caskDir)
+	if err != nil {
+		return false, err
+	}
+	var readErr error
+	for _, entry := range entries {
+		if entry.Name() == ".metadata" || !entry.IsDir() {
+			continue
+		}
+		owned, err := caskVersionOwnsBundle(filepath.Join(caskDir, entry.Name()), bundle, 0)
+		if owned {
+			return true, nil
+		}
+		if err != nil && readErr == nil {
+			readErr = err
+		}
+	}
+	return false, readErr
+}
+
+func caskVersionOwnsBundle(dir, bundle string, depth int) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false, err
+	}
+	var readErr error
+	for _, entry := range entries {
+		child := filepath.Join(dir, entry.Name())
+		if entry.Type()&os.ModeSymlink != 0 {
+			if resolved, err := paths.EvalSymlinks(child); err == nil && bundleContains(bundle, resolved) {
+				return true, nil
+			}
+			continue
+		}
+		if !entry.IsDir() {
+			continue
+		}
+		if resolved, err := paths.EvalSymlinks(child); err == nil && bundleContains(bundle, resolved) {
+			return true, nil
+		}
+		if depth < 1 && !strings.HasSuffix(entry.Name(), ".app") {
+			owned, err := caskVersionOwnsBundle(child, bundle, depth+1)
+			if owned {
+				return true, nil
+			}
+			if err != nil && readErr == nil {
+				readErr = err
+			}
+		}
+	}
+	return false, readErr
+}
+
+func bundleContains(bundle, listed string) bool {
+	if resolved, err := paths.EvalSymlinks(listed); err == nil {
+		listed = resolved
+	}
+	relative, err := filepath.Rel(bundle, listed)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
+}
+
 func probeHomebrew(ctx context.Context, path, bundle string) string {
-	cmd := exec.CommandContext(ctx, path, "list", "--cask", "uniclipboard")
-	cmd.Env = append(cmd.Environ(), "LC_ALL=C", "HOMEBREW_NO_AUTO_UPDATE=1", "HOMEBREW_NO_COLOR=1")
+	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(probeCtx, path, "list", "--cask", homebrewCaskToken)
+	cmd.Env = append(cmd.Environ(),
+		"LC_ALL=C",
+		"HOMEBREW_NO_AUTO_UPDATE=1",
+		"HOMEBREW_NO_COLOR=1",
+		"HOMEBREW_NO_INSTALL_FROM_API=1",
+	)
 	cmd.WaitDelay = 100 * time.Millisecond
 	output, err := cmd.Output()
-	if ctx.Err() != nil {
+	if probeCtx.Err() != nil {
 		return ""
 	}
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) && exit.ExitCode() == 1 {
-			for _, line := range strings.Split(string(exit.Stderr), "\n") {
+			for line := range strings.SplitSeq(string(exit.Stderr), "\n") {
 				switch strings.TrimSpace(line) {
 				case "Error: Cask 'uniclipboard' is not installed.",
 					"Error: Cask 'uniclipboard' is unavailable: No Cask with this name exists.":
@@ -110,13 +257,12 @@ func probeHomebrew(ctx context.Context, path, bundle string) string {
 		}
 		return ""
 	}
-	for _, line := range strings.Split(string(output), "\n") {
+	for line := range strings.SplitSeq(string(output), "\n") {
 		listed := strings.TrimSpace(strings.SplitN(line, " (", 2)[0])
-		if resolved, err := filepath.EvalSymlinks(listed); err == nil {
-			listed = resolved
+		if listed == "" {
+			continue
 		}
-		relative, err := filepath.Rel(bundle, listed)
-		if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		if bundleContains(bundle, listed) {
 			return "Homebrew"
 		}
 	}

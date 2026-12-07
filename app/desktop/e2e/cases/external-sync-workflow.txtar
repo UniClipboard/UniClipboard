@@ -10,6 +10,8 @@ ui-wait button 插件
 ui-click button 插件
 ui-wait listItem e2e.tcp
 ui-click listItem e2e.tcp
+ui-wait button 新增同步实例
+ui-click button 新增同步实例
 ui-wait textField '实例 ID'
 ui-set textField '实例 ID' e2e.desktop
 ui-enabled button 创建实例

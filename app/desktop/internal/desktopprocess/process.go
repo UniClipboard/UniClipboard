@@ -29,6 +29,7 @@ const (
 	GUI        Role = "gui"
 	QuickPanel Role = "quick-panel"
 	Cue        Role = "cue"
+	Stack      Role = "stack"
 	Update     Role = "update"
 	legacyTray Role = "tray"
 )
@@ -94,7 +95,7 @@ type Owner struct {
 }
 
 func validRole(role Role) bool {
-	return role == Helper || role == GUI || role == QuickPanel || role == Cue || role == Update
+	return role == Helper || role == GUI || role == QuickPanel || role == Cue || role == Stack || role == Update
 }
 
 func identity(dir string, role Role) (Info, error) {
@@ -607,7 +608,7 @@ func Probe(ctx context.Context, dir string, role Role) (Info, error) {
 // this profile's private IPC endpoint after an executable replacement. It
 // refuses unrecognized executables and never touches a live current-build role.
 func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
-	if role != GUI && role != QuickPanel && role != Cue && role != Update {
+	if role != GUI && role != QuickPanel && role != Cue && role != Stack && role != Update {
 		return false, errors.New("stale retirement is limited to view roles")
 	}
 	info, err := identity(dir, role)

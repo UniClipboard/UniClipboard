@@ -18,6 +18,8 @@ paths:
   - app/desktop/internal/i18n
   - app/desktop/internal/notifications
   - app/desktop/internal/quickpanel
+  - app/desktop/internal/stackhelper
+  - app/desktop/internal/stackui
   - app/desktop/internal/resourcereport
   - app/desktop/cmd/unic-desktop
   - internal/localconfig
@@ -102,6 +104,14 @@ previous `tray` role share the profile's kernel lock. On upgrade the new build
 verifies a live legacy endpoint against the installed executable identity before
 requesting retirement. It waits for the shared lock before opening its endpoint.
 Existing resource metrics and crash reports keep the `tray` role label.
+
+Helper also coordinates Floating Stack sessions (`app/desktop/internal/stackhelper`)
+and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, rendered by
+`app/desktop/internal/stackui`) when a session is active. Settings changes to
+`desktop.stack` (`display_mode` and `intercept_paste`, edited in Settings > Quick Panel
+or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
+`stackhelper` coordinator without restarting Desktop. See
+[Floating Stack contract](../contracts/desktop-quick-panel-contract.md#floating-stack-desktopstack).
 
 ## Built-in plugin management
 
@@ -679,6 +689,8 @@ Migration reports unsupported bindings. See the [quick-panel contract](../contra
 Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter applies the plain-text representation from a new history item prepared by the service. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
 
 Quick Panel ordered multi-select and built-in text merge live in `app/desktop/internal/desktopui/quick_panel_multi.go` and `live_quick.go`. Selection state survives search/filter edits (`Escape` clears suggestions and filters before selection), `Space` adapts between list-browsing toggle and search-input space outside IME/text selection (`Shift+Space` toggles outside menus/suggestions/IME; `Cmd/Ctrl+1–9` toggles visible items in multi-select), and the top-aligned satellite window auto-expands up to the height cap with a pinned merge footer and drag-to-reorder queue. Live merge resolves `text/plain` parts (fetching metadata via `/v1/history/{id}` for filtered-out entries), enforces the 16 MiB total cap including separators, commits one local-only item via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing `request_id` on retry), and applies that `HistoryID` with `plain=false` and `local_only=true` so no second history, restore-sync, or Cue is triggered; selection is cleared only after confirmed copy/paste and stale completions are cancelled across blur or edits.
+
+Floating Stack session coordination (`app/desktop/internal/stackhelper`) runs inside the resident Desktop Helper alongside `cuehelper.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
 
 Generation cancellation prevents stale clipboard completions from sending input. Focus checks, held-key waits and input dispatch are bounded; failed or uncertain write completions never inject paste input or automatically replay the write. External blur does not restore focus. Explicit Escape dismissal restores the original target only while unic still owns the foreground. Target names, IDs and clipboard fingerprints remain transient host state and never enter logs or analytics.
 

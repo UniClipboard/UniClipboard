@@ -797,7 +797,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			r.state.Shortcut = state
 			r.mu.Unlock()
 		}
-		err := r.closeViews(ctx, desktopprocess.QuickPanel, desktopprocess.Cue)
+		err := r.closeViews(ctx, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack)
 		if err == nil {
 			err = r.pause(true)
 		}
@@ -962,7 +962,7 @@ func (r *trayRuntime) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if closeAll || ownsService {
-		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue)
+		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack)
 	}
 	release, done := context.WithTimeout(context.Background(), 30*time.Second)
 	defer done()
@@ -992,7 +992,7 @@ func (r *trayRuntime) restart(restartService bool, action string) error {
 	closeCtx, cancelClose := context.WithTimeout(r.ctx, 8*time.Second)
 	defer cancelClose()
 	if restartService {
-		if err := r.closeViews(closeCtx, desktopprocess.QuickPanel, desktopprocess.Cue); err != nil {
+		if err := r.closeViews(closeCtx, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack); err != nil {
 			return err
 		}
 	}

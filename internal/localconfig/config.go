@@ -134,6 +134,7 @@ type Desktop struct {
 	SystemWindowFrame   bool                 `toml:"system_window_frame" json:"system_window_frame"`
 	Notifications       DesktopNotifications `toml:"notifications" json:"notifications"`
 	Cue                 DesktopCue           `toml:"cue" json:"cue"`
+	Stack               DesktopStack         `toml:"stack" json:"stack"`
 	QuickOpen           DesktopQuickOpen     `toml:"quick_open" json:"quick_open"`
 }
 
@@ -209,6 +210,35 @@ func (c DesktopCue) EnabledOrDefault() bool {
 // AllowLocalCopyOrDefault reports whether plugins may trigger Cue on local_system copies.
 func (c DesktopCue) AllowLocalCopyOrDefault() bool {
 	return c.AllowLocalCopy != nil && *c.AllowLocalCopy
+}
+
+const (
+	// StackDisplayCursor follows the mouse pointer with click-through stacked cards.
+	StackDisplayCursor = "cursor"
+	// StackDisplayCue pins a bottom-center Cue capsule for keyboard-only workflows.
+	StackDisplayCue = "cue"
+)
+
+// DesktopStack configures the Floating Stack collection and sequential paste overlay.
+// DisplayMode defaults to "cursor"; InterceptPaste defaults to true on macOS/Windows.
+type DesktopStack struct {
+	DisplayMode    string `toml:"display_mode,omitempty" json:"display_mode,omitempty"`
+	InterceptPaste *bool  `toml:"intercept_paste,omitempty" json:"intercept_paste,omitempty"`
+}
+
+// DisplayModeOrDefault returns the configured Floating Stack display mode,
+// defaulting to StackDisplayCursor ("cursor") when unset.
+func (s DesktopStack) DisplayModeOrDefault() string {
+	if s.DisplayMode == "" {
+		return StackDisplayCursor
+	}
+	return s.DisplayMode
+}
+
+// InterceptPasteOrDefault reports whether Floating Stack should temporarily
+// intercept Cmd+V / Ctrl+V while queued items are present.
+func (s DesktopStack) InterceptPasteOrDefault() bool {
+	return s.InterceptPaste == nil || *s.InterceptPaste
 }
 
 // DesktopQuickOpen configures host-owned Quick Open actions surfaced in Cue
@@ -697,6 +727,11 @@ func (c Config) Validate() error {
 	case "", "center", "cursor", "caret":
 	default:
 		return errors.New(`desktop.quick_panel_position: must be "center", "cursor" or "caret"`)
+	}
+	switch c.Desktop.Stack.DisplayMode {
+	case "", StackDisplayCursor, StackDisplayCue:
+	default:
+		return errors.New(`desktop.stack.display_mode: must be "cursor" or "cue"`)
 	}
 	if !IsValidTrayIcon(c.Desktop.TrayIcon) {
 		return fmt.Errorf("desktop.tray_icon: unsupported style %q", c.Desktop.TrayIcon)

@@ -1,8 +1,10 @@
 package desktopui
 
 import (
+	"fmt"
 	"maps"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -313,6 +315,7 @@ func (d *viewState) openHistoryLibrary(id string) {
 
 type shortcutEditor struct {
 	id, value, error string
+	index            int // >=0 edits existing binding at index; -1 appends a new binding
 	confirm          bool
 }
 
@@ -321,7 +324,11 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 	panelPreset := cfg.Desktop.QuickPanelShortcutForPlatform()
 	changed := false
 	for _, scope := range []struct{ id, title string }{
-		{desktopkeys.Global, "全局快捷键"}, {desktopkeys.Window, "主窗口"}, {desktopkeys.History, "历史记录"}, {desktopkeys.Panel, "快捷面板"},
+		{desktopkeys.Global, "全局快捷键"},
+		{desktopkeys.Stack, "悬浮模式（仅悬浮时临时生效）"},
+		{desktopkeys.Window, "主窗口"},
+		{desktopkeys.History, "历史记录"},
+		{desktopkeys.Panel, "快捷面板"},
 	} {
 		k.SettingsGroup(c.Key(scope.id), desktopkit.SettingsGroupProps{Title: d.tr(scope.title)}, func() {
 			for _, action := range desktopkeys.ActionsForPlatform() {
@@ -333,17 +340,7 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 					keys = []string{panelPreset}
 				}
 				k.SettingsRow(c.Key(action.ID), desktopkit.SettingsRowProps{Label: d.tr(action.Label)}, nil, func() {
-					caption := formatShortcutBindings(keys)
-					if caption == "" {
-						caption = d.tr("关闭")
-					}
-					trigger := k.Button(c.Key("edit"), caption, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()})
-					if trigger.Clicked() && !d.live.busy {
-						*editor = shortcutEditor{id: action.ID}
-					}
-					if editor.id == action.ID {
-						changed = d.recordShortcut(c.Key("record"), k, cfg, trigger) || changed
-					}
+					changed = d.renderShortcutChips(c.Key("chips"), k, cfg, action.ID, keys) || changed
 					_, command := k.ToolbarIconMenu(c.Key("binding-menu"), desktopkit.ToolbarIconMenuProps{
 						Label: d.tr("更多操作"), Icon: desktopkit.IconMore, Disabled: d.live.showBusy(),
 						Items: []desktopkit.MenuEntry{
@@ -371,14 +368,122 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 	return changed
 }
 
-func (d *viewState) recordShortcut(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, trigger ui.Element) bool {
+func mergeShortcutBinding(existing []string, index int, value string) []string {
+	updated := slices.Clone(existing)
+	if index >= 0 && index < len(updated) {
+		updated[index] = value
+	} else {
+		updated = append(updated, value)
+	}
+	// Deduplicate by normalized physical chord while preserving order.
+	seen := make(map[string]bool, len(updated))
+	deduped := make([]string, 0, len(updated))
+	for _, b := range updated {
+		norm, err := desktopkeys.Normalize(b)
+		key := b
+		if err == nil {
+			key = desktopkeys.Physical(norm)
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		deduped = append(deduped, b)
+	}
+	return deduped
+}
+
+func (d *viewState) renderShortcutChipButton(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID, label string, keys []string, index int) bool {
+	editor := &d.shortcutEditor
+	btn := k.Button(c, label, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()})
+	if btn.Clicked() && !d.live.busy {
+		*editor = shortcutEditor{id: actionID, index: index}
+	}
+	if editor.id == actionID && editor.index == index {
+		return d.recordShortcut(c.Key("record"), k, cfg, keys, btn)
+	}
+	return false
+}
+
+func (d *viewState) renderShortcutChips(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID string, keys []string) bool {
+	changed := false
+	ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+		if len(keys) == 0 {
+			changed = d.renderShortcutChipButton(c.Key("edit-empty"), k, cfg, actionID, d.tr("关闭"), keys, -1) || changed
+			return
+		}
+		for i, binding := range keys {
+			label := formatShortcutBindings([]string{binding})
+			changed = d.renderShortcutChipButton(c.Key(fmt.Sprintf("edit-%d", i)), k, cfg, actionID, label, keys, i) || changed
+		}
+		if len(keys) < 8 {
+			changed = d.renderShortcutChipButton(c.Key("add-binding"), k, cfg, actionID, "+", keys, -1) || changed
+		}
+	})
+	return changed
+}
+
+func handleShortcutRecordInput(editor *shortcutEditor, key ui.InputEvent) bool {
+	if key.Kind != ui.InputKeyDown || key.Key == ui.KeyTab && key.Mods&^ui.Shift == 0 {
+		return false
+	}
+	if key.Repeat {
+		return true
+	}
+	if key.Mods == 0 {
+		switch key.Key {
+		case ui.KeyEscape:
+			*editor = shortcutEditor{}
+			return true
+		case ui.KeyEnter:
+			editor.confirm = true
+			return true
+		}
+	}
+	if stroke := recordStroke(key); stroke != "" {
+		if strings.Contains(editor.value, " ") {
+			editor.value = ""
+		}
+		editor.value = strings.TrimSpace(editor.value + " " + stroke)
+		editor.error = ""
+	}
+	return true
+}
+
+func (d *viewState) renderShortcutRecordActions(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, currentKeys []string, save func() bool) bool {
+	editor := &d.shortcutEditor
+	changed := false
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Text(c.Key("hint"), d.tr("Enter 确认 · Esc 取消")).FontSize(11).TextColor(k.Color("text-secondary"))
+		ui.Row(c.Key("btns")).Gap(6).AlignItems(ui.Center).Children(func() {
+			if editor.index >= 0 && editor.index < len(currentKeys) {
+				if k.Button(c.Key("remove"), d.tr("移除"), desktopkit.ButtonProps{
+					Size:     desktopkit.SizeSmall,
+					Disabled: d.live.showBusy(),
+				}).Clicked() && !d.live.busy {
+					removed := slices.Delete(slices.Clone(currentKeys), editor.index, editor.index+1)
+					changed = d.applyShortcut(cfg, editor.id, removed) || changed
+				}
+			}
+			if k.Button(c.Key("save"), d.tr("确认"), desktopkit.ButtonProps{
+				Variant: desktopkit.Primary, Size: desktopkit.SizeSmall,
+				Disabled: d.live.showBusy() || editor.value == "",
+			}).Clicked() {
+				changed = save()
+			}
+		})
+	})
+	return changed
+}
+
+func (d *viewState) recordShortcut(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, currentKeys []string, trigger ui.Element) bool {
 	editor := &d.shortcutEditor
 	save := func() bool {
 		editor.confirm = false
 		if d.live.busy || editor.value == "" {
 			return false
 		}
-		return d.applyShortcut(cfg, editor.id, []string{editor.value})
+		return d.applyShortcut(cfg, editor.id, mergeShortcutBinding(currentKeys, editor.index, editor.value))
 	}
 	if editor.confirm && save() {
 		trigger.Focus()
@@ -394,30 +499,7 @@ func (d *viewState) recordShortcut(c *ui.Context, k desktopkit.Kit, cfg *localco
 			Focusable().AutoFocus().Role(ui.RoleGroup).Label(d.tr("按下一组或两组组合键"))
 		target.OnClick(func() { target.Focus() })
 		target.HandleInput(func(key ui.InputEvent) bool {
-			if key.Kind != ui.InputKeyDown || key.Key == ui.KeyTab && key.Mods&^ui.Shift == 0 {
-				return false
-			}
-			if key.Repeat {
-				return true
-			}
-			if key.Mods == 0 {
-				switch key.Key {
-				case ui.KeyEscape:
-					*editor = shortcutEditor{}
-					return true
-				case ui.KeyEnter:
-					editor.confirm = true
-					return true
-				}
-			}
-			if stroke := recordStroke(key); stroke != "" {
-				if strings.Contains(editor.value, " ") {
-					editor.value = ""
-				}
-				editor.value = strings.TrimSpace(editor.value + " " + stroke)
-				editor.error = ""
-			}
-			return true
+			return handleShortcutRecordInput(editor, key)
 		})
 		target.Children(func() {
 			first, second, _ := strings.Cut(editor.value, " ")
@@ -434,15 +516,7 @@ func (d *viewState) recordShortcut(c *ui.Context, k desktopkit.Kit, cfg *localco
 		if editor.error != "" {
 			ui.Text(c.Key("error"), editor.error).Role(ui.RoleAlert).FontSize(12).TextColor(k.Color("text-error-primary"))
 		}
-		ui.Row(c.Key("actions")).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c.Key("hint"), d.tr("Enter 确认 · Esc 取消")).FontSize(11).TextColor(k.Color("text-secondary"))
-			if k.Button(c.Key("save"), d.tr("确认"), desktopkit.ButtonProps{
-				Variant: desktopkit.Primary, Size: desktopkit.SizeSmall,
-				Disabled: d.live.showBusy() || editor.value == "",
-			}).Clicked() {
-				changed = save()
-			}
-		})
+		changed = d.renderShortcutRecordActions(c.Key("actions"), k, cfg, currentKeys, save) || changed
 	})
 	if popup.Dismissed() {
 		*editor = shortcutEditor{}

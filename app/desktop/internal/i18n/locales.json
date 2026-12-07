@@ -14836,5 +14836,197 @@
     "ja": "選択中の %d 件を保持しています。フィルターをクリアすると表示されます",
     "pt-BR": "%d itens selecionados mantidos; limpe os filtros para vê-los",
     "ru": "Сохранено выбранных записей: %d; очистите фильтры для просмотра"
+  },
+  "悬浮": {
+    "en": "Float",
+    "ja": "フローティング",
+    "pt-BR": "Flutuar",
+    "ru": "Плавающий"
+  },
+  "悬浮收集 / 顺序粘贴": {
+    "en": "Floating Collect / Paste in Order",
+    "ja": "フローティング収集 / 順に貼り付け",
+    "pt-BR": "Coleta flutuante / Colar em ordem",
+    "ru": "Плавающий сбор / Вставка по порядку"
+  },
+  "顺序粘贴已完成": {
+    "en": "Sequential paste complete",
+    "ja": "順次貼り付けが完了しました",
+    "pt-BR": "Colagem em ordem concluída",
+    "ru": "Последовательная вставка завершена"
+  },
+  "等待复制…": {
+    "en": "Waiting for copies…",
+    "ja": "コピーを待機中…",
+    "pt-BR": "Aguardando cópias…",
+    "ru": "Ожидание копирования…"
+  },
+  "复制内容将自动按顺序加入待粘队列": {
+    "en": "Copied items will queue automatically in order",
+    "ja": "コピーした内容が順番にキューへ追加されます",
+    "pt-BR": "Itens copiados entram automaticamente na fila",
+    "ru": "Скопированные элементы добавятся в очередь по порядку"
+  },
+  "下一张：": {
+    "en": "Next: ",
+    "ja": "次：",
+    "pt-BR": "Próximo: ",
+    "ru": "Далее: "
+  },
+  "队列已满，新复制将不再入栈": {
+    "en": "Queue is full; new copies won't be added",
+    "ja": "キューが上限に達しました。新しいコピーは追加されません",
+    "pt-BR": "Fila cheia; novas cópias não serão adicionadas",
+    "ru": "Очередь заполнена; новые копии не добавляются"
+  },
+  "上一张": {
+    "en": "Previous",
+    "ja": "前へ",
+    "pt-BR": "Anterior",
+    "ru": "Предыдущая"
+  },
+  "下一张": {
+    "en": "Next",
+    "ja": "次へ",
+    "pt-BR": "Próxima",
+    "ru": "Следующая"
+  },
+  "粘贴": {
+    "en": "Paste",
+    "ja": "貼り付け",
+    "pt-BR": "Colar",
+    "ru": "Вставить"
+  },
+  "悬浮模式": {
+    "en": "Floating Stack",
+    "ja": "フローティングスタック",
+    "pt-BR": "Pilha flutuante",
+    "ru": "Плавающая стопка"
+  },
+  "展示形态": {
+    "en": "Display style",
+    "ja": "表示スタイル",
+    "pt-BR": "Estilo de exibição",
+    "ru": "Стиль отображения"
+  },
+  "选“跟随光标”时卡片贴近鼠标移动（适合鼠标操作）；选“底部固定胶囊”时固定在屏幕下方（适合纯键盘操作）。": {
+    "en": "Choose Follow cursor to keep cards near the pointer, or Pinned bottom capsule for keyboard-only workflows.",
+    "ja": "「カーソルに追従」はポインタ付近にカードを表示し、「下部固定カプセル」はキーボード中心の操作向けに画面下部に固定します。",
+    "pt-BR": "Escolha Seguir o cursor para manter os cartões perto do ponteiro ou Cápsula fixa na base para fluxos apenas por teclado.",
+    "ru": "Выберите «Следовать за курсором» для работы мышью или «Закреплённая капсула внизу» для работы с клавиатуры."
+  },
+  "跟随光标（堆叠卡片）": {
+    "en": "Follow cursor (stacked cards)",
+    "ja": "カーソルに追従（スタックカード）",
+    "pt-BR": "Seguir o cursor (cartões empilhados)",
+    "ru": "Следовать за курсором (стопка карточек)"
+  },
+  "底部固定胶囊（Cue 形态）": {
+    "en": "Pinned bottom capsule (Cue)",
+    "ja": "下部固定カプセル（Cue）",
+    "pt-BR": "Cápsula fixa na base (Cue)",
+    "ru": "Закреплённая капсула внизу (Cue)"
+  },
+  "临时接管系统粘贴键": {
+    "en": "Temporarily use system Paste key",
+    "ja": "システムのペーストキーを一時的に使用",
+    "pt-BR": "Usar temporariamente o atalho de colar do sistema",
+    "ru": "Временно перехватывать системную вставку"
+  },
+  "悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。": {
+    "en": "While items are queued, pressing ⌘V / Ctrl+V pastes sequentially and restores automatically when empty or exited; turn off to use only the dedicated paste shortcut.",
+    "ja": "キューに項目がある間は ⌘V / Ctrl+V で順次貼り付けし、空になるか終了すると自動復帰します。オフにすると専用ショートカットのみ使用します。",
+    "pt-BR": "Com itens na fila, ⌘V / Ctrl+V cola em sequência e restaura ao esvaziar ou sair; desative para usar apenas o atalho dedicado.",
+    "ru": "Пока очередь не пуста, ⌘V / Ctrl+V вставляет по порядку и автоматически возвращается при опустошении или выходе; отключите, чтобы использовать только выделенную клавишу."
+  },
+  "悬浮形态：切换到底部固定胶囊": {
+    "en": "Floating style: switch to pinned capsule",
+    "ja": "フローティング表示：下部固定カプセルへ切替",
+    "pt-BR": "Estilo flutuante: alternar para cápsula fixa",
+    "ru": "Стиль стопки: закрепить капсулу внизу"
+  },
+  "悬浮形态：切换到跟随光标": {
+    "en": "Floating style: switch to follow cursor",
+    "ja": "フローティング表示：カーソル追従へ切替",
+    "pt-BR": "Estilo flutuante: alternar para seguir cursor",
+    "ru": "Стиль стопки: следовать за курсором"
+  },
+  "最后一张": {
+    "en": "Last item",
+    "ja": "最後の項目",
+    "pt-BR": "Último item",
+    "ru": "Последний элемент"
+  },
+  "悬浮模式（仅悬浮时临时生效）": {
+    "en": "Floating Stack (active session only)",
+    "ja": "フローティングスタック（表示中のみ有効）",
+    "pt-BR": "Pilha flutuante (apenas enquanto ativa)",
+    "ru": "Плавающая стопка (только пока активна)"
+  },
+  "粘贴当前项": {
+    "en": "Paste current item",
+    "ja": "現在の項目を貼り付け",
+    "pt-BR": "Colar item atual",
+    "ru": "Вставить текущий элемент"
+  },
+  "退出悬浮": {
+    "en": "Exit Floating Stack",
+    "ja": "フローティングを終了",
+    "pt-BR": "Sair da pilha flutuante",
+    "ru": "Выйти из плавающей стопки"
+  },
+  "跟随光标演示：移动鼠标点击目标输入框，按 ⌘V / Ctrl+V 逐张粘贴。": {
+    "en": "Follow cursor preview: click each target field and press ⌘V / Ctrl+V to paste cards in order.",
+    "ja": "カーソル追従デモ：入力欄をクリックし、⌘V / Ctrl+V で順に貼り付けます。",
+    "pt-BR": "Prévia seguir cursor: clique em cada campo e pressione ⌘V / Ctrl+V para colar em ordem.",
+    "ru": "Следование за курсором: нажмите на поле и нажимайте ⌘V / Ctrl+V для последовательной вставки."
+  },
+  "底部固定胶囊演示：纯键盘 Tab 切换焦点 + ⌘V / Ctrl+V 顺序粘贴，底部胶囊保持固定。": {
+    "en": "Pinned bottom capsule preview: switch fields with Tab and paste sequentially with ⌘V / Ctrl+V while the capsule stays anchored.",
+    "ja": "下部固定カプセルデモ：キーボードのみで Tab 移動と ⌘V / Ctrl+V 順次貼り付けを行い、下部カプセルは固定表示されます。",
+    "pt-BR": "Prévia cápsula fixa: alterne campos com Tab e cole em ordem com ⌘V / Ctrl+V mantendo a cápsula fixa na base.",
+    "ru": "Закреплённая капсула: переключайте поля клавишей Tab и вставляйте по порядку с помощью ⌘V / Ctrl+V."
+  },
+  "点击卡片选择悬浮粘贴时的展示方式，更改后立即生效。": {
+    "en": "Click a card to choose how Floating Stack appears. Changes apply immediately.",
+    "ja": "カードをクリックしてフローティング表示スタイルを選択します。変更は即座に反映されます。",
+    "pt-BR": "Clique em um cartão para escolher como a Pilha flutuante é exibida. A alteração entra em vigor imediatamente.",
+    "ru": "Нажмите на карточку, чтобы выбрать стиль плавающей стопки. Изменение применяется сразу."
+  },
+  "跟随光标": {
+    "en": "Follow cursor",
+    "ja": "カーソル追従",
+    "pt-BR": "Seguir cursor",
+    "ru": "За курсором"
+  },
+  "鼠标操作": {
+    "en": "Mouse",
+    "ja": "マウス向け",
+    "pt-BR": "Mouse",
+    "ru": "Мышь"
+  },
+  "堆叠卡片贴近鼠标移动，点击目标框按 ⌘V / Ctrl+V 顺序粘贴。": {
+    "en": "Stacked cards follow the pointer; click a target field and press ⌘V / Ctrl+V to paste in order.",
+    "ja": "スタックカードがカーソルに追従し、入力欄をクリックして ⌘V / Ctrl+V で順次貼り付けします。",
+    "pt-BR": "Cartões empilhados seguem o cursor; clique no campo e pressione ⌘V / Ctrl+V para colar em ordem.",
+    "ru": "Стопка карточек следует за курсором; нажмите на поле и вставьте по порядку с ⌘V / Ctrl+V."
+  },
+  "底部固定胶囊": {
+    "en": "Pinned capsule",
+    "ja": "下部固定カプセル",
+    "pt-BR": "Cápsula fixa",
+    "ru": "Капсула внизу"
+  },
+  "纯键盘": {
+    "en": "Keyboard",
+    "ja": "キーボード向け",
+    "pt-BR": "Teclado",
+    "ru": "Клавиатура"
+  },
+  "固定在屏幕底部居中，Tab 切换焦点 + ⌘V / Ctrl+V 顺序粘贴。": {
+    "en": "Anchored at the bottom center; move focus with Tab and paste sequentially with ⌘V / Ctrl+V.",
+    "ja": "画面下部中央に固定され、Tab でフォーカス移動し ⌘V / Ctrl+V で順次貼り付けします。",
+    "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com ⌘V / Ctrl+V.",
+    "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с ⌘V / Ctrl+V."
   }
 }

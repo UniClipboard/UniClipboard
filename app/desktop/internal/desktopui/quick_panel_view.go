@@ -154,40 +154,53 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 					Role(ui.RoleAlert).FontSize(11*zoomScale(p.textZoom)).FillWidth().Padding(5, 12).Shrink(0)
 			}
 		}
-		if p.inMultiSelect() {
-			p.renderMultiFooter(c, a)
-		} else {
-			ui.Row(c).Height(34).Shrink(0).Padding(0, 10, 0, 12).BorderWidth(1, 0, 0, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(7).Children(func() {
-				ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
-				ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom))
-				shortcut := "⏎"
-				if p.live != nil && (p.live.system == nil || !p.live.system.CanPaste) {
-					shortcut = p.commandLabel() + "C"
+		ui.Row(c).Height(34).Shrink(0).Padding(0, 10, 0, 12).BorderWidth(1, 0, 0, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(7).Children(func() {
+			ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
+			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom))
+			shortcut := "⏎"
+			if p.live != nil && (p.live.system == nil || !p.live.system.CanPaste) {
+				shortcut = p.commandLabel() + "C"
+			}
+			qpKeycap(c, shortcut, a)
+			ui.Spacer(c)
+			multiLabel := p.tr("多选")
+			if p.inMultiSelect() {
+				multiLabel = p.tr("退出多选")
+			}
+			multiBtn := ui.ButtonBase(c.Key("multi-toggle")).Label(multiLabel).KeepFocus().Row().Gap(4).AlignItems(ui.Center).Padding(2, 5).Radius(5)
+			if p.inMultiSelect() {
+				multiBtn.Background(a.primary.Alpha(.14))
+			} else if multiBtn.Hovered() {
+				multiBtn.Background(a.muted)
+			}
+			multiBtn.Children(func() {
+				ink := a.quiet
+				if p.inMultiSelect() {
+					ink = a.primary
 				}
-				qpKeycap(c, shortcut, a)
-				ui.Spacer(c)
-				multiBtn := ui.ButtonBase(c.Key("multi-toggle")).Label(p.tr("多选")).KeepFocus().Row().Gap(4).AlignItems(ui.Center).Padding(2, 5).Radius(5)
-				if multiBtn.Hovered() {
-					multiBtn.Background(a.muted)
-				}
-				multiBtn.Children(func() {
-					ui.Text(c, p.tr("多选")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-				})
-				multiBtn.OnClick(func() { p.enterMultiSelect(); p.input.Focus() })
-				b := ui.ButtonBase(c.Key("actions")).Label(p.tr("操作")).KeepFocus().Row().Gap(6).AlignItems(ui.Center)
-				b.Children(func() {
-					ui.Text(c, p.tr("操作")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-					hint := p.commandLabel() + "K"
-					if p.live != nil {
-						hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
-					}
-					if hint != "" {
-						qpKeycap(c, hint, a)
-					}
-				})
-				b.OnClick(p.openActions)
+				ui.Text(c, multiLabel).FontSize(12 * zoomScale(p.textZoom)).TextColor(ink)
 			})
-		}
+			multiBtn.OnClick(func() {
+				if p.inMultiSelect() {
+					p.exitMultiSelect()
+				} else {
+					p.enterMultiSelect()
+				}
+				p.input.Focus()
+			})
+			b := ui.ButtonBase(c.Key("actions")).Label(p.tr("操作")).KeepFocus().Row().Gap(6).AlignItems(ui.Center)
+			b.Children(func() {
+				ui.Text(c, p.tr("操作")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
+				hint := p.commandLabel() + "K"
+				if p.live != nil {
+					hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+				}
+				if hint != "" {
+					qpKeycap(c, hint, a)
+				}
+			})
+			b.OnClick(p.openActions)
+		})
 	})
 	p.syncFloatingAnchors()
 	// A pending timer can be created by an input action after the prior build.
@@ -424,6 +437,10 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		}
 		if p.inMultiSelect() {
 			p.menu = ""
+			if plain && !keep {
+				p.startFloatingStack()
+				return
+			}
 			p.mergeAndApply(true, keep)
 			return
 		}

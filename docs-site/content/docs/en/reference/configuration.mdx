@@ -49,6 +49,8 @@ Desktop settings; the CLI service only persists them.
 | `quick_panel_double_tap` | `""` (disabled) | `alt`, `control`, `meta`: double-tap this modifier key to open the Quick Panel |
 | `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open the Quick Panel at the screen center, mouse pointer, or text cursor on macOS and Windows |
 | `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; use `[]` to disable |
+| `stack.display_mode` | `"cursor"` | [Floating Stack](../core-features/quick-panel) display mode: `cursor` (follow cursor stacked cards) or `cue` (pinned bottom capsule); takes effect immediately |
+| `stack.intercept_paste` | `true` | On macOS and Windows, temporarily use `⌘V` / `Ctrl+V` for sequential paste while the Floating Stack queue is non-empty; restores automatically when empty or exited; takes effect immediately |
 | `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
 | `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |
 | `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while an Action Cue is visible (inactive during receive progress); `""` disables keyboard trigger |

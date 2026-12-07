@@ -11,7 +11,13 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-const VALID_PAGES = new Set(["history", "devices", "audit", "plugins", "settings", "quick-panel"]);
+const VALID_PAGES = new Set(["history", "devices", "audit", "plugins", "settings", "quick-panel", "cue", "receive-cue", "stack", "stack-cursor"]);
+const OVERLAY_TARGETS = [
+  { page: "cue", title: "动作提示", goal: "观察动作胶囊，悬停检查主次动作和关闭按钮的反馈", hover: "打开链接" },
+  { page: "receive-cue", title: "接收进度提示", goal: "检查模拟文件接收中的进度、设备信息和取消按钮" },
+  { page: "stack", title: "悬浮 Stack 控制条", goal: "点击下一张，检查当前序号和预览内容随选择更新", click: "下一张" },
+  { page: "stack-cursor", title: "悬浮 Stack 光标卡片", goal: "检查堆叠卡片、当前项和猫咪的位置" },
+];
 const VALID_THEMES = new Set(["light", "dark"]);
 const VALID_ACTIONS = new Set(["hover", "click", "type", "key", "observe", "screenshot"]);
 
@@ -190,13 +196,14 @@ function buildTriagePrompt() {
     "你是 UniClipboard (unic-desktop) 的资深 UI/UX 评审与预览分诊专家。",
     "任务：阅读本次 PR 的 git diff，首先严格判断预览宿主 `unic-desktop-demo` **能否真实呈现本次改动**，再选出最直接的 1-2 个录屏目标页面。",
     "",
-    "`unic-desktop-demo` 当前**仅支持**以下 6 个页面（使用离线合成数据，不含真实 unicd IPC）：",
+    "`unic-desktop-demo` 当前支持以下页面（使用离线合成数据，不含真实 unicd IPC）：",
     "- history: 剪贴板历史主工作区（侧边栏标签、搜索、列表、右侧详情预览）",
     "- devices: 设备管理工作区（本机、已配对设备、通道、待审批、候选设备）",
     "- audit: 审计日志工作区（审计记录列表 + 右侧详情时间线、同步目标路由、P2P/中转接收卡片）",
     "- plugins: 插件工作区（插件市场与配置视图）",
     "- settings: 设置工作区（外观、通用、快捷键、存储、备份、诊断、关于）",
     "- quick-panel: 快捷剪贴板浮窗（紧凑搜索、键盘上下切换）",
+    ...OVERLAY_TARGETS.map(({ page, title, goal }) => `- ${page}: ${title}（${goal}）`),
     "",
     "`unic-desktop-demo` **不支持**（必须诚实返回 coverage: \"unsupported\"）：",
     "- 首次安装引导向导（setup / onboarding / macOS 辅助功能权限引导）",
@@ -352,6 +359,14 @@ function sanitizeGroundedStep(raw, idx, nodeMap) {
   return base;
 }
 
+function supportsOverlayStep(page, step) {
+  if (!step) return false;
+  if (!OVERLAY_TARGETS.some((target) => target.page === page)) return true;
+  if (step.action === "observe" || step.action === "screenshot") return true;
+  if (page === "cue") return step.action === "hover";
+  return page === "stack" && step.action === "click" && ["上一张", "下一张"].includes(step.label);
+}
+
 function buildFallbackStepsFromTree(target, nodes) {
   const steps = [
     { action: "observe", ms: 700, caption: `查看 ${target.page} 页面初始界面` },
@@ -363,6 +378,19 @@ function buildFallbackStepsFromTree(target, nodes) {
       { action: "observe", ms: 600, caption: "检查选中态高亮" },
       { action: "screenshot", name: "selected", caption: "键盘切换后的状态" },
     );
+    return steps;
+  }
+  const overlay = OVERLAY_TARGETS.find(({ page }) => page === target.page);
+  if (overlay) {
+    const label = overlay.click || overlay.hover;
+    const node = label && nodes?.find((n) => n.role === "button" && n.label === label);
+    if (node) {
+      steps.push(
+        { action: overlay.click ? "click" : "hover", nodeId: node.id, role: node.role, label, caption: overlay.goal },
+        { action: "observe", ms: 600, caption: "观察浮窗反馈" },
+        { action: "screenshot", name: "after-interaction", caption: `${target.title} · 交互后` },
+      );
+    }
     return steps;
   }
   const clickable = (nodes || []).filter(
@@ -386,6 +414,15 @@ function buildFallbackStepsFromTree(target, nodes) {
   }
   steps.push({ action: "screenshot", name: "after-interaction", caption: `${target.title} · 交互后` });
   return steps;
+}
+
+function changedOverlayTargets(files) {
+  const joined = files.filter((file) => !file.endsWith("_test.go")).join("\n");
+  const shared = /\/desktopdemo\/overlay\.go|\/designspec\/cues\.toml/.test(joined);
+  const cue = shared || /\/(?:cue|cuehelper)\/|\/cue_entry\.go/.test(joined);
+  const stack = shared || /\/(?:stackui|stackhelper)\/|\/stack_entry\.go/.test(joined);
+  return OVERLAY_TARGETS.filter(({ page }) => (page.startsWith("stack") ? stack : cue))
+    .map(({ page, title, goal }) => sanitizeTarget({ id: `${page}-light`, page, title, goal, theme: "light" }, 0));
 }
 
 function buildFallbackTriage(files, reason) {
@@ -418,8 +455,8 @@ function buildFallbackTriage(files, reason) {
     };
   }
 
-  const targets = [];
-  const impactedAreas = [];
+  const targets = changedOverlayTargets(nonTestDesktop);
+  const impactedAreas = targets.map(({ title }) => ({ surface: title, reason: "检测到对应浮窗实现变更" }));
   if (/audit/.test(joined)) {
     impactedAreas.push({ surface: "审计日志工作区", reason: "检测到 audit 视图或详情组件变更" });
     targets.push(
@@ -438,7 +475,7 @@ function buildFallbackTriage(files, reason) {
   } else if (/settings|security|backup|about/.test(joined)) {
     impactedAreas.push({ surface: "设置页", reason: "检测到设置页面变更" });
     targets.push({ id: "settings-light", title: "设置面板浏览与切换（浅色）", page: "settings", theme: "light", width: 1180, height: 740, goal: "切换设置分组并检查排版对齐" });
-  } else {
+  } else if (targets.length === 0) {
     impactedAreas.push({ surface: "剪贴板历史主窗口", reason: "检测到桌面端主界面或通用组件变更" });
     targets.push({ id: "history-light", title: "剪贴板历史浏览与详情预览（浅色）", page: "history", theme: "light", width: 1180, height: 740, goal: "切换历史条目与标签筛选，检查排版与状态反馈" });
     if (/boardui|desktopkit|color|theme|windowchrome|tokens/.test(joined)) {
@@ -457,12 +494,13 @@ function buildFallbackTriage(files, reason) {
       "检查受影响页面的布局间距、文字截断与信息层级",
       "观察点击交互后的选中态与局部刷新是否顺滑无闪烁",
     ],
-    targets: targets.slice(0, 2),
+    targets,
   };
 }
 
 function sanitizeTarget(raw, idx) {
-  const page = VALID_PAGES.has(raw?.page) ? raw.page : "history";
+  if (!VALID_PAGES.has(raw?.page)) return null;
+  const page = raw.page;
   const theme = VALID_THEMES.has(raw?.theme) ? raw.theme : "light";
   const id =
     String(raw?.id || `${page}-${theme}-${idx + 1}`)
@@ -510,10 +548,17 @@ async function main() {
       const coverage = raw?.coverage === "unsupported" ? "unsupported" : "supported";
       const targets =
         coverage === "supported" && Array.isArray(raw?.targets)
-          ? raw.targets.slice(0, 2).map(sanitizeTarget)
+          ? raw.targets.slice(0, 2).map(sanitizeTarget).filter(Boolean)
           : [];
+      const overlays = changedOverlayTargets(diff.files);
+      if (coverage === "unsupported" && overlays.length > 0) {
+        throw new Error("triage marked directly supported overlays as unsupported");
+      }
       if (coverage === "supported" && targets.length === 0) {
         throw new Error("triage returned supported with zero targets");
+      }
+      for (const overlay of overlays) {
+        if (!targets.some(({ page }) => page === overlay.page)) targets.push(overlay);
       }
       triage = {
         source: "llm-grounded",
@@ -557,6 +602,9 @@ async function main() {
         `PR 改动摘要：${triage.summary}`,
         `当前录屏目标：${target.title} (page=${target.page}, theme=${target.theme})`,
         `具体检查目标：${target.goal}`,
+        ...(OVERLAY_TARGETS.some(({ page }) => page === target.page)
+          ? ["浮窗使用合成数据。动作提示可悬停，Stack 控制条可点击上一张/下一张，其余场景只观察和截图。"]
+          : []),
         "",
         `页面真实无障碍树节点（共 ${liveNodes.length} 个，只能从这里选 nodeId/role/label）：`,
         formatNodesForPrompt(liveNodes),
@@ -566,7 +614,7 @@ async function main() {
         needsFollowup = Boolean(rawSteps?.needsFollowup) || target.page === "quick-panel";
         const cleaned = (Array.isArray(rawSteps?.steps) ? rawSteps.steps : [])
           .map((s, i) => sanitizeGroundedStep(s, i, nodeMap))
-          .filter(Boolean)
+          .filter((step) => supportsOverlayStep(target.page, step))
           .slice(0, 10);
         if (cleaned.length > 0) {
           steps = cleaned;
@@ -603,7 +651,7 @@ async function main() {
           const rawFollow = await callLlmJson(llm, buildGroundedStepsPrompt(true), followupPrompt);
           const extra = (Array.isArray(rawFollow?.steps) ? rawFollow.steps : [])
             .map((s, i) => sanitizeGroundedStep(s, steps.length + i, postNodeMap))
-            .filter(Boolean)
+            .filter((step) => supportsOverlayStep(target.page, step))
             .slice(0, 6);
           if (extra.length > 0) {
             steps = [...steps, ...extra];

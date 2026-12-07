@@ -87,6 +87,10 @@ func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 			Window:  strings.TrimSpace(qs.Get("window")),
 			Runtime: strings.TrimSpace(qs.Get("runtime")),
 		}
+		if err := auditPerfTimeRange(qs, &q.SinceMs, &q.UntilMs); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
 		res, err := perf.GetAuditPluginPerf(r.Context(), q)
 		if err != nil {
 			fail(w, 500, err)
@@ -104,22 +108,80 @@ func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 		if res.TotalMemorySeries == nil {
 			res.TotalMemorySeries = []uint64{}
 		}
+		if res.BackgroundWindow != nil && res.BackgroundWindow.Processes == nil {
+			res.BackgroundWindow.Processes = []engine.AuditBackgroundPerfProcess{}
+		}
+		reply(w, 200, res)
+	}), 8))
+	mux.Handle("GET /v1/audit/perf/background", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		qs := r.URL.Query()
+		q := engine.AuditBackgroundPerfQuery{}
+		if err := auditPerfTimeRange(qs, &q.SinceMs, &q.UntilMs); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if raw := strings.TrimSpace(qs.Get("limit")); raw != "" {
+			limit, err := strconv.Atoi(raw)
+			if err != nil || limit < 1 || limit > 100 {
+				fail(w, http.StatusBadRequest, &api.Error{Message: "invalid limit", Reason: "invalid_argument"})
+				return
+			}
+			q.Limit = limit
+		}
+		res, err := perf.GetAuditBackgroundPerf(r.Context(), q)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		if res.Sessions == nil {
+			res.Sessions = []engine.AuditBackgroundPerfWindow{}
+		}
 		reply(w, 200, res)
 	}), 8))
 	mux.Handle("POST /v1/audit/perf/process", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Role string `json:"role"`
-			PID  int    `json:"pid"`
+			Role        string `json:"role"`
+			PID         int    `json:"pid"`
+			ExpectedPID int    `json:"expected_pid"`
 		}
 		if !decodeAuditRequest(w, r, &req) {
 			return
 		}
-		if !perf.RegisterAuditPerfProcess(req.Role, req.PID) {
+		if req.ExpectedPID < 0 || (req.PID > 0 && req.ExpectedPID > 0) {
+			fail(w, http.StatusBadRequest, &api.Error{Message: "invalid process PID", Reason: "invalid_argument"})
+			return
+		}
+		var ok bool
+		if req.PID <= 0 {
+			ok = perf.UnregisterAuditPerfProcess(req.Role, req.ExpectedPID)
+		} else {
+			ok = perf.RegisterAuditPerfProcess(req.Role, req.PID)
+		}
+		if !ok {
 			fail(w, http.StatusBadRequest, &api.Error{Message: "invalid process role", Reason: "invalid_argument"})
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}), 8))
+}
+
+func auditPerfTimeRange(qs url.Values, sinceMs, untilMs *int64) error {
+	for _, field := range []struct {
+		name string
+		dest *int64
+	}{{"since_ms", sinceMs}, {"until_ms", untilMs}} {
+		if raw := strings.TrimSpace(qs.Get(field.name)); raw != "" {
+			value, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil || value <= 0 {
+				return &api.Error{Message: "invalid " + field.name, Reason: "invalid_argument"}
+			}
+			*field.dest = value
+		}
+	}
+	if (*sinceMs == 0) != (*untilMs == 0) || *sinceMs > *untilMs {
+		return &api.Error{Message: "invalid performance time range", Reason: "invalid_argument"}
+	}
+	return nil
 }
 
 func auditQuery(qs url.Values) (engine.AuditListQuery, error) {

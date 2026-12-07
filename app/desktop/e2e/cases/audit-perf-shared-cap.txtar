@@ -1,0 +1,18 @@
+# Case: Audit performance and trace records share one disk cap
+# Mode: process
+# Purpose: Exercise the production audit Recorder's segmented SQLite capacity with both lifecycle traces and raw performance samples.
+# Steps:
+#   Open an isolated audit Recorder with a small MaxDiskBytes value. Commit one trace and one raw performance sample to the oldest segment.
+#   Repeatedly enqueue large valid raw performance samples and flush bounded batches until the oldest segment retires.
+#   Check the old trace and old sample are both gone, a recent performance sample remains, and a new trace still commits.
+#   Measure all catalogue, segment, WAL, SHM, and journal files independently of the Recorder's reported disk bytes.
+# Expected:
+#   Trace and performance rows retire together with the same oldest segment. New performance and trace writes remain available. Physical audit files stay within the shared cap.
+# Forbidden:
+#   An independent performance file or quota; old trace surviving after its performance sibling disappears; new data lost while old data remains; a capacity overrun; a blocked trace enqueue; a corrupt catalogue.
+# Failure inventory:
+#   Performance writes bypass segment rotation or disk accounting; WAL growth exceeds the reserve; segment retirement removes only one data type;
+#   old trace IDs continue to resolve from a retired segment; oldest sample remains visible after its segment is retired; the writer rejects all later traces;
+#   a full performance queue blocks the caller or silently drops the pressure sample; a read cursor references a retired segment.
+
+acceptance startup audit-perf-shared-cap

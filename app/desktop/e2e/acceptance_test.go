@@ -18,4 +18,9 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("production-boundary", scenarioProductionBoundary)
 	t.Run("standalone-quick-panel-lifecycle", scenarioStandaloneQuickPanelLifecycle)
 	t.Run("resource-telemetry", scenarioResourceTelemetry)
+	t.Run("audit-perf-cue-background", scenarioAuditPerfCueBackground)
+	t.Run("audit-perf-pulses-fifo", scenarioAuditPerfPulsesFIFO)
+	t.Run("audit-perf-clock-rollback", scenarioAuditPerfClockRollback)
+	t.Run("audit-perf-persistence", scenarioAuditPerfPersistence)
+	t.Run("audit-perf-shared-cap", scenarioAuditPerfSharedCap)
 }

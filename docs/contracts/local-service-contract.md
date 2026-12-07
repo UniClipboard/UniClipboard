@@ -883,14 +883,75 @@ clear operation. History and its files use a separate retention policy.
 
 | Method and path | Request | Result |
 |---|---|---|
-| `GET /v1/audit/perf` | `window` (`15m`, `1h`, `24h`, `7d`) and `runtime` (`all`, `core`, `proc`, `lua`, `builtin`). Defaults are `1h` and `all`. | `AuditPluginPerfResult` with sample timing, selected totals, and `plugins` rows. |
-| `POST /v1/audit/perf/process` | `{role, pid}` (maximum 4 KiB). Accepts `gui`, `helper`, `tray`, `quick_panel`, and `quick-panel`. A nonpositive `pid` removes the registration. | HTTP 204 on success. HTTP 400 for an invalid body or role. |
+| `GET /v1/audit/perf` | `window` (`15m`, `1h`, `24h`, `7d`, `30d`, `90d`) and `runtime` (`all`, `core`, `proc`, `lua`, `builtin`). Optional paired positive `since_ms` and `until_ms` override `window`; `since_ms` must not exceed `until_ms`. Defaults are `1h` and `all`. | `AuditPluginPerfResult` with sample timing, selected totals, `plugins` rows, and optional `background_window`. Invalid absolute bounds return HTTP 400. |
+| `GET /v1/audit/perf/background` | Optional paired positive `since_ms` and `until_ms` select overlapping GUI-free intervals. Optional `limit` is 1 through 100. | `{summary, sessions}` with selected GUI-free statistics and historical interval rows. Invalid bounds or limit return HTTP 400. |
+| `POST /v1/audit/perf/process` | `{role, pid, expected_pid?}` (maximum 4 KiB). Accepts `gui`, `helper`, `tray`, `quick_panel`, `quick-panel`, `cue`, and `stack`. A nonpositive `pid` removes the registration; a positive `expected_pid` makes removal conditional on the current PID. | HTTP 204 on success, including a stale conditional removal. HTTP 400 for an invalid body, role, or negative `expected_pid`. |
 
-The result includes up to 24 timestamps with aligned CPU and memory series.
+The current Engine keeps a 1,024-entry global FIFO for live queries. The audit
+store also retains committed five-second samples and lifecycle points for all
+core processes and plugin runtimes. Historical queries can cross Engine restarts
+and use all retained raw points within the requested interval for averages and
+peaks. A long-range chart may show at most 1,024 time buckets with
+`chart_resolution_ms` set to the bucket width. Raw responses use `0`.
+The result includes shared audit `availability`, including known collection
+gaps when a performance sample could not be retained.
+Narrowing the interval to at most 1,024 raw points restores
+the exact process start and exit positions. Reduced charts do not remove points
+from interval statistics. `chart_gaps` aligns with `timestamps_ms`; `true`
+marks an unobserved position. Clients break the line there instead of drawing
+a measured zero. Service gaps therefore do not extend nonzero resource usage
+across downtime. Each CPU and memory series and
+its total have the same length and use the same timestamp positions. Current-run
+timestamps are projected from monotonic sample age onto the response's
+`generated_ms` wall-clock anchor. Earlier-run persisted timestamps use their
+recorded wall-clock anchor for absolute-range filtering. A later clock change
+can shift those earlier readings outside a newly selected wall-clock range.
+Current-run projected milliseconds can repeat,
+remain in FIFO event order, and never exceed `generated_ms`. Array position
+distinguishes events within the same millisecond. All points in a response use
+one elapsed-time source for current-run projection. The Engine uses its platform boot clock when all
+readings remain available and ordered; after an unavailable or regressed boot
+reading, it uses Go's monotonic clock for all later responses. Individual series
+carry their last known value between process samples; totals sum the aligned
+values. The five-second sampler, query samples, and process lifecycle events
+all consume FIFO space in relative `15m` and `1h` charts; these charts may
+cover less time than the selected window. Longer presets and custom ranges
+aggregate display points when necessary while their interval statistics still
+use retained readings. A running process
+can use its preceding sample as a left-edge chart baseline. A process that
+exited before the window and has no in-window sample is omitted.
 Rows carry runtime, last sampled state, activity measurements and any
-available memory readings. The performance snapshot uses data held in memory
-by the current Engine instance. See the [Engine audit contract](engine-contract.md#local-audit)
+available memory readings. A purely historical interval has no old live PID or
+old current CPU/memory value. The performance snapshot combines the current
+Engine's live state with retained audit performance data. Performance records
+retain plugin call counts by Engine run. A historical interval sums observed
+increases within each run and does not invent calls before its first retained
+baseline. Performance records
+and clipboard lifecycle evidence share one audit generation, the 7/30/90-day
+retention setting, and the `MaxDiskBytes` target (512 MiB by default). Space
+pressure removes the oldest audit segments containing either kind of record.
+`ClearAudit` removes both kinds; `ExportAudit` continues to export clipboard
+lifecycle traces only. See the [Engine audit contract](engine-contract.md#local-audit)
 for sampling and CPU attribution.
+
+When audit collection is disabled, relative performance windows use only the
+current Engine's memory. Absolute historical ranges return unavailable.
+
+`background_window` is present only after at least one complete GUI-free
+regular sample. It has `status` (`active`, `completed`, or `interrupted`), start/end times,
+duration, sample count, simultaneous resident CPU/memory averages and peaks,
+`processes`, and optional `on_demand`. The resident rows include only running
+`unicd`, Helper, and Quick Panel processes observed in that interval. Cue and
+Stack are listed in `on_demand`; GUI is never included. A completed window remains
+available after GUI reopens or Engine restart. A restart interrupts an active
+interval; downtime has no samples and cannot continue an earlier active value.
+The background history endpoint lists retained intervals and returns a summary
+restricted to the requested time range. Its resident totals exclude GUI in all
+cases. A historical session keeps its final retained status when the selected
+end precedes its completion marker; its displayed end and duration are clipped
+to the selected interval. Current live intervals use monotonic projection after a wall-clock
+change; persisted intervals retain their committed absolute times and elapsed
+durations.
 
 ## Action Cue slot
 

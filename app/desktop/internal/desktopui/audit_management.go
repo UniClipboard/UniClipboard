@@ -216,6 +216,11 @@ func (d *viewState) clearAudit() {
 		return func() {
 			d.audit.management.clearOpen = false
 			d.invalidateAuditReads()
+			d.audit.perf.loaded = false
+			d.audit.perf.data = engine.AuditPluginPerfResult{}
+			d.audit.perf.background = engine.AuditBackgroundPerfResult{}
+			d.audit.perf.backgroundLoaded = false
+			d.audit.perf.backgroundSelection = ""
 			d.audit.traces = nil
 			d.audit.availability.Gaps = nil
 			d.audit.availability.DroppedCount = 0

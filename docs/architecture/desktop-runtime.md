@@ -179,11 +179,40 @@ Desktop owns the save dialog and publishes the destination file after the
 service confirms a complete stream. Clearing invalidates the current view and
 reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
 
-The **Performance** view reads recent in-memory samples from `unicd`.
-The view filters by runtime type and time range and can refresh on demand.
+The **Performance** view reads live and retained samples from `unicd`.
+The view filters by runtime type and preset or custom absolute time range, and
+can refresh on demand. It can show a period sampled before a service restart.
+Its trend charts and sparklines draw up to 1,024 returned timestamps. For raw
+points they place each sample at its recorded time, hold its value until the
+next sample (including Cue and Stack exit boundaries), and stop at the last
+returned timestamp. They break at unobserved positions. Aggregated historical
+points use separate columns and display their time resolution. Relative `15m`
+and `1h` charts keep the newest 1,024 raw positions; custom and longer ranges
+can aggregate older positions while retaining interval statistics. If a malformed response contains
+decreasing timestamps, the Desktop view uses sample order for positions,
+hover, and axis labels instead of drawing a line backward.
 GUI, Helper, and Quick Panel attempt to register their PIDs at startup and
-every 30 seconds. They request removal at shutdown. Registration runs
-independently of remote telemetry settings.
+refresh the registration every 30 seconds. The on-demand Cue and Stack roles
+register only after acquiring their process roles and while those processes
+run. Each role attempts to unregister its own PID before releasing role
+ownership on normal exit. Cue and Stack use the local performance API without
+enabling remote resource telemetry. Process registration runs independently of
+telemetry settings.
+
+The view separates current process totals from a GUI-absent background period.
+`unicd` collects background samples after the previous GUI PID becomes
+unreadable to the OS probe. It does not infer GUI absence merely from a missing
+registration at service startup. It persists committed sampled periods in the audit
+segments. The view can select a historical period or show the summary for the
+selected time range. A period interrupted by a service restart is marked as
+interrupted. The resident total covers
+`unicd`, Helper, and Quick Panel when each is registered and its probe succeeds.
+Cue and Stack processes active during that period appear separately as
+on-demand processes.
+The period includes timestamps and a sample count; it remains available after
+GUI returns or `unicd` restarts. `chart_gaps` marks unobserved service downtime.
+The trend view breaks the line there. It does not draw a measured zero or
+extend an earlier resource value through the gap.
 See the [performance API](../contracts/local-service-contract.md#local-audit-performance).
 
 ## Main-window decoration

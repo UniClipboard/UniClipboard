@@ -544,25 +544,132 @@ ticket. Replayed results do not add another step.
 `ClearAudit` returns a durable clear receipt. Operations that began in the
 previous audit generation cannot restore removed traces. `SetAuditRetention`
 persists 7, 30, or 90 days for the profile with a 30-day default. Audit
-management has no effect on history content, sync, or the system clipboard.
+management applies to both clipboard lifecycle evidence and performance
+history. `ClearAudit` removes both kinds from the current audit generation;
+`SetAuditRetention` prunes both kinds by the selected retention period. Neither
+operation changes history content, sync, or the system clipboard.
 See the [pipeline architecture](../architecture/pipeline.md#local-audit-log)
 and [local service contract](local-service-contract.md#local-audit-log).
 
 `GetAuditPluginPerf` returns a local snapshot of process and plugin activity.
-The tracker keeps up to 1,024 samples per record in memory. Each Engine starts
-with an empty history. The regular sampling interval is five seconds. A query
-can collect an extra sample when the previous one is at least two seconds old.
-Time ranges filter the available samples. At the regular interval, the full
-buffer covers about 85 minutes. A query can reduce this span by adding samples.
-The query can return a record's last sample when its time range has no samples
-for that record.
+The tracker keeps up to 1,024 global timestamps and 1,024 samples per record
+in memory, with oldest entries removed first. The current Engine's live cache
+starts empty; retained performance samples from earlier Engine instances remain
+queryable from the audit store. The regular sampling interval is five seconds.
+A query can collect an
+extra sample when the previous one is at least two seconds old. Event samples
+also consume live FIFO capacity, so the live cache can span less than 85 minutes.
+The audit writer persists the regular samples and process lifecycle points for
+all core processes and plugin runtimes. Each committed point keeps its original
+CPU, memory, running-state, and activity measurements. The writer stores these
+points in the existing audit segments. Performance and clipboard lifecycle
+records share the audit disk target, retention period, generation, and oldest
+segment eviction policy. No separate performance database or disk allowance
+exists. The disk target and retention period are upper bounds; capacity-driven
+eviction can remove older records sooner.
+
+`AuditPluginPerfQuery` accepts either a relative `Window` or both `SinceMs` and
+`UntilMs` for an absolute inclusive interval. Supplying only one absolute bound,
+a negative bound, or a reversed interval is invalid. Absolute bounds take
+precedence over `Window`. A historical query aggregates averages and peaks from
+retained readings actually sampled inside the interval. Values carried forward
+to align a chart do not add another reading to an average. Relative `15m` and
+`1h` charts retain the latest 1,024 original positions in FIFO order, even if
+the selected interval contains more readings. Other ranges may reduce a long
+interval to at most 1,024 displayed time buckets. The result reports the bucket
+width in `chart_resolution_ms` (`0` for raw points). A range with at most 1,024
+raw points preserves the exact sample and process-boundary order; a larger
+custom or long preset range shows bucketed values and requires narrowing the
+range to inspect individual starts and exits. Service
+gaps are explicit and never extend a nonzero value across downtime.
+`chart_gaps` has one Boolean entry per displayed timestamp; `true` marks an
+unobserved position. Clients break the line there instead of drawing a measured
+zero. Points omitted from the displayed chart still contribute to interval statistics. A
+historical interval does not report an old PID or old
+current resource usage as live.
+The result carries audit collection availability. A rejected or dropped sample
+marks the shared audit collection degraded; a final missing point may appear
+only in this availability until a later accepted point reveals a sequence gap.
+
+At query time, the tracker projects current-run samples from their monotonic
+age onto the response's `generated_ms` wall-clock anchor. A wall-clock change
+therefore cannot make a recent sample appear in the future or outside the
+requested window. Samples retained from an earlier Engine run use their recorded
+wall-clock milliseconds for absolute-range filtering. A later wall-clock
+correction can move those historical readings outside a newly requested wall
+range; the API does not infer a clock correction across process or OS boots.
+The platform boot clock includes sleep where available. If
+any boot-clock reading is unavailable or regresses, that Engine instance uses
+Go's monotonic clock for every later query and background summary. The switch
+applies to all retained samples together and does not mix clock sources within
+a response. Go's monotonic fallback does not count time spent asleep.
+Projected millisecond timestamps may repeat when several
+events occur in one millisecond. Their array order preserves FIFO event order;
+the tracker never advances a timestamp to make it unique. Current-run projected
+timestamps are no later than `generated_ms`; earlier-run historical timestamps
+keep their recorded wall-clock anchor. Internal sample order distinguishes events that
+share a millisecond. All process series and totals use the same
+timestamp positions and length. At a position without a new sample for a given process, its series carries
+the last known value until that process exits. Totals sum those aligned values.
+Samples before a process starts and after its exit contribute zero. A process
+already running at the window's left edge uses its immediately preceding sample
+only as a chart baseline; that sample does not enter window averages or peaks.
+An exited process with no in-window sample is omitted. A currently registered
+host process with no in-window sample remains listed using its last known point;
+its window average and peak do not include that preceding point.
 
 OS process rows use CPU time and memory readings from the platform probe.
 Lua and built-in rows use elapsed time from Processor, Action, and Enricher
 callbacks. That elapsed time includes waits. Totals sum the selected rows, so
 the total can include both in-process elapsed time and its host's CPU time.
-`RegisterHostProcess` associates a local Desktop role with a PID. Removing the
-association stops future probes for that role. Older samples can still appear.
+The live `calls` field is the current Engine run's cumulative count. A
+historical interval adds the visible count increase separately for each Engine
+run. If the interval begins without an earlier retained count baseline, the
+query does not infer calls that happened before its first visible sample.
+`RegisterHostProcess` associates a local Desktop role with a PID. Supported
+roles are GUI, Helper, Quick Panel, Cue, and Stack. Registration immediately
+captures an OS baseline when the process is readable. Its first CPU value has
+no interval and is unavailable until a later sample; supported memory is
+reported immediately. Unregistration probes the still-running
+process once more, then records an inactive point with zero current CPU and
+memory. This captures short Cue and Stack lifetimes without a permanent extra
+sampler. Historical peaks remain within the selected window. `UnregisterHostProcess` accepts an
+expected PID so an older instance cannot unregister a replacement. A regular
+probe that finds both CPU and memory unavailable removes a dead registered PID.
+
+The tracker also maintains an in-memory background window. A newly started
+Engine does not infer GUI absence from a missing registration. GUI unregistration
+first enters a pending state. A process probe must find that the old GUI PID
+is no longer readable before the window starts. The confirmation sample is a
+boundary and does not enter the window; the next regular sample has a complete
+GUI-free CPU interval. Each subsequent regular sample aggregates the actual
+running `unicd`, Helper, and Quick Panel processes. Cue and Stack activity
+during that interval is reported separately and does not raise resident totals.
+Re-registering GUI completes the window. A window with no valid background
+sample does not replace the most recently completed window. The audit store
+persists every sampled background interval. `GetAuditBackgroundPerf` returns
+the intervals overlapping a requested absolute time range, with a summary
+computed only from the selected GUI-free samples. It never adds GUI CPU or
+memory to resident totals. Cue and Stack remain separate on-demand rows.
+An Engine restart closes any previous active interval as `interrupted`;
+the next Engine does not infer continuity across its downtime.
+`GetAuditPluginPerf.background_window` shows the most recent retained interval
+that overlaps its selected range. A current Engine can also show its active or
+last completed interval from memory. Older intervals remain selectable through
+`GetAuditBackgroundPerf` after a restart.
+GUI reopening does not add its own resource use to the completed summary.
+An active in-memory summary uses the monotonic elapsed-time projection. Stored
+session markers keep recorded wall-clock start and end timestamps and a
+monotonic duration when both boundaries were observed in one Engine run.
+A completed in-memory window also reports the stored monotonic duration;
+independent millisecond rounding of its displayed endpoints can differ by
+one millisecond from that duration.
+A selected partial interval uses the selected wall-clock bounds.
+Its status comes from the latest retained session marker, even when the
+selected end precedes the completion marker. A partial interval clips its
+displayed end and duration without changing a completed session to interrupted.
+When audit collection is disabled, relative queries use only the current
+Engine's memory; absolute historical queries return unavailable.
 
 ## Receive admission and temporary startup cleanup
 

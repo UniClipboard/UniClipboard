@@ -705,7 +705,7 @@ func (e *Engine) finalize() {
 		s.finish()
 	}
 	if e.perf != nil {
-		e.perf.stop()
+		e.perf.stop(e)
 	}
 	e.closePlugins(context.Background())
 	e.dropContent()

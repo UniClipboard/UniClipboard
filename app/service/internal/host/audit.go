@@ -35,6 +35,14 @@ func (n *Node) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPerfQ
 	return n.e.GetAuditPluginPerf(ctx, q)
 }
 
+func (n *Node) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (engine.AuditBackgroundPerfResult, error) {
+	return n.e.GetAuditBackgroundPerf(ctx, q)
+}
+
 func (n *Node) RegisterAuditPerfProcess(role string, pid int) bool {
 	return n.e.RegisterHostProcess(role, pid)
+}
+
+func (n *Node) UnregisterAuditPerfProcess(role string, expectedPID int) bool {
+	return n.e.UnregisterHostProcess(role, expectedPID)
 }

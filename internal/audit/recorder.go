@@ -21,6 +21,8 @@ const (
 	opMarkIncomplete
 	opRecordGap
 	opFlush
+	opPerfSample
+	opPerfSession
 )
 
 type traceUpdate struct {
@@ -57,6 +59,8 @@ type writeOp struct {
 	reason        string
 	atMs          int64
 	gap           GapWindow
+	perfSample    perfSampleWrite
+	perfSession   PerfSession
 	flushDone     chan struct{}
 }
 
@@ -214,9 +218,9 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	}
 }
 
-func (r *Recorder) enqueue(op writeOp) {
+func (r *Recorder) enqueue(op writeOp) bool {
 	if r == nil || r.closed.Load() {
-		return
+		return false
 	}
 	refGeneration, _, _ := parseTraceRef(op.associatedTraceID())
 	if refGeneration != 0 {
@@ -227,12 +231,14 @@ func (r *Recorder) enqueue(op writeOp) {
 		op.generation = current
 	}
 	if op.generation != current {
-		return
+		return false
 	}
 	select {
 	case r.ch <- op:
+		return true
 	default:
 		r.recordOverflow(op, time.Now().UnixMilli())
+		return false
 	}
 }
 
@@ -409,8 +415,17 @@ func (r *Recorder) run() {
 			if shouldPrune {
 				_, _ = r.st.prune(time.Now(), r.retention)
 			}
-			if r.onChange != nil && len(batch) > 0 {
-				r.onChange()
+			if r.onChange != nil {
+				notify := len(recovery) > 0
+				for _, op := range batch {
+					if op.kind != opPerfSample && op.kind != opPerfSession {
+						notify = true
+						break
+					}
+				}
+				if notify {
+					r.onChange()
+				}
 			}
 		}
 	}

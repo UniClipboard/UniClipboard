@@ -198,6 +198,7 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
+	defer startCuePerfRegistration(ctx, c)()
 
 	var notices sync.WaitGroup
 	defer func() {
@@ -220,6 +221,47 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			notify("cue-visible", id)
 		}
 	})
+}
+
+// startCuePerfRegistration tracks the Cue role in local Audit Performance.
+func startCuePerfRegistration(ctx context.Context, client *api.Client) func() {
+	return startOnDemandPerfRegistration(ctx, client, "cue")
+}
+
+// startOnDemandPerfRegistration tracks an ephemeral Desktop role in local
+// Audit Performance without submitting remote resource telemetry.
+func startOnDemandPerfRegistration(ctx context.Context, client *api.Client, role string) func() {
+	pid := os.Getpid()
+	register := func(parent context.Context) {
+		reqCtx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
+		defer cancel()
+		_ = client.RegisterAuditPerfProcess(reqCtx, role, pid)
+	}
+	register(ctx)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stop:
+				return
+			case <-ticker.C:
+				register(ctx)
+			}
+		}
+	}()
+	return func() {
+		close(stop)
+		<-done
+		reqCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		_ = client.UnregisterAuditPerfProcess(reqCtx, role, pid)
+	}
 }
 
 func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {

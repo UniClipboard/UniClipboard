@@ -37,6 +37,9 @@ func windowsBootElapsed() time.Duration {
 	return time.Duration(r1) * time.Millisecond
 }
 
+// BootElapsed returns time since boot, including time spent asleep, when available.
+func BootElapsed() time.Duration { return windowsBootElapsed() }
+
 func fileTimeSeconds(ft windows.Filetime) float64 {
 	ticks := (uint64(ft.HighDateTime) << 32) | uint64(ft.LowDateTime)
 	return float64(ticks) / 1e7

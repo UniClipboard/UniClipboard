@@ -46,6 +46,7 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("plugin-workspace", scenarioPluginWorkspace)
 	t.Run("shared-plugin-icons", scenarioSharedPluginIcons)
 	t.Run("settings-diagnostics", scenarioSettingsDiagnostics)
+	t.Run("audit-perf-view", scenarioAuditPerfView)
 	t.Run("settings-storage", scenarioSettingsStorageProcess)
 	t.Run("settings-appearance", scenarioSettingsAppearance)
 	t.Run("settings-external-api", scenarioSettingsExternalAPI)

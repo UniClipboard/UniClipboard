@@ -44,7 +44,7 @@ The Local Audit Log is separate from the local diagnostic logs above:
 
 - Use diagnostic logs (`$UNIC_HOME/logs/`) to troubleshoot and report bugs. Use **Audit Log** to inspect recorded clipboard lifecycle events and system and trust events.
 - **Separate storage**: Stored in segmented SQLite databases inside the local data directory with a default 30-day retention (7 / 30 / 90 days) and a 512 MiB cap. It is **never** bundled by `unic dev logs export` and **never** uploaded via telemetry.
-- **Viewing and export**: Open **Audit Log** from the desktop activity rail to filter by impact, export JSONL or CSV, adjust retention, or clear local audit records. See the [Local Audit Log guide](../core-features/audit-log).
+- **Viewing and export**: Open **Audit Log** from the desktop activity rail to inspect clipboard traces and historical performance. JSONL and CSV export clipboard traces only. Both kinds share retention and storage limits, and clearing local audit removes both. See the [Local Audit Log guide](../core-features/audit-log).
 
 ## Telemetry
 

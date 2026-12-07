@@ -35,6 +35,13 @@ func retireHold() {
 
 func configureDaemon(o *host.Options) error {
 	configureSyncFollowup(o)
+	if raw := os.Getenv("UNIC_E2E_AUDIT_MAX_DISK_BYTES"); raw != "" {
+		bytes, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || bytes <= 0 {
+			return &api.Error{Message: "invalid E2E audit disk capacity", Reason: "invalid_argument"}
+		}
+		o.Audit = &engine.AuditOptions{MaxDiskBytes: bytes}
+	}
 	// A slow startup lets a test kill the launching CLI before readiness.
 	if ms, err := strconv.Atoi(os.Getenv("UNIC_E2E_START_DELAY_MS")); err == nil && ms > 0 {
 		time.Sleep(time.Duration(ms) * time.Millisecond)

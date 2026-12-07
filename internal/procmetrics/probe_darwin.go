@@ -76,6 +76,9 @@ func darwinBootElapsed() time.Duration {
 	return darwinTicksToDuration(darwinMachContinuousTime())
 }
 
+// BootElapsed returns time since boot, including time spent asleep, when available.
+func BootElapsed() time.Duration { return darwinBootElapsed() }
+
 func readDarwinSnapshot(pid int, self bool) Snapshot {
 	snap := Snapshot{
 		Monotonic:   time.Now(),

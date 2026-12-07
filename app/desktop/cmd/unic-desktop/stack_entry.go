@@ -13,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
@@ -53,7 +54,7 @@ func runStackRole(settings *config.Manager) error {
 	return runStackRoleWithPaths(dir, socket, settings)
 }
 
-func runStackRoleWithPaths(dir, _ string, settings *config.Manager) error {
+func runStackRoleWithPaths(dir, socket string, settings *config.Manager) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
@@ -109,6 +110,7 @@ func runStackRoleWithPaths(dir, _ string, settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
+	defer startOnDemandPerfRegistration(ctx, api.NewClient(socket), "stack")()
 
 	callHelper := func(cmd string) {
 		go func() {

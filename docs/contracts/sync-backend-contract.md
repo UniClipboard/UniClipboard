@@ -160,6 +160,11 @@ representation and handshake. The host requests clipboard-supplied PNG bytes
 only for an eligible automatic file copy and an enabled channel. It discards
 the optional bytes if eligibility or spare content quota is lost before import.
 
+The approved cross-platform image target keeps this projection opt-in and
+separate from original-byte delivery. Its expanded image representation set
+does not change the external RPC implicitly; see the
+[original clipboard image contract](original-image-contract.md#5-peer-and-external-channel-boundary).
+
 ### Provider pairing and group resolution
 
 An external-channel plugin can implement `plugin.ChannelPairer`. Engine sends
@@ -244,6 +249,13 @@ prefix and original size followed by the binary SHA-256 of the original
 body. The receiver hashes the restored bytes while staging them and
 checks the clip hash before committing. The external plugin RPC retains
 its existing in-memory representation limit and supported formats.
+
+WebP, GIF, HEIC, and HEIF use a distinct `original_images_v2` capability.
+A v2 peer also advertises `original_images`. Direct and saved offline Relay
+routes reject these four MIME values when the peer lacks v2. The receiver
+rejects an unnegotiated v2 image part. These parts carry their original bytes
+without TIFF packing. PNG/JPEG/TIFF compatibility remains. The wire rules are in the
+[original clipboard image contract](original-image-contract.md#5-peer-and-external-channel-boundary).
 
 ### Concurrent receive handlers
 

@@ -35,6 +35,12 @@ func containsOriginalImage(set sendSet) bool {
 	})
 }
 
+func containsV2OriginalImage(set sendSet) bool {
+	return slices.ContainsFunc(set.parts, func(p *partRec) bool {
+		return p.desc.Kind == PartRepresentation && clip.IsV2OriginalImage(p.desc.MIME)
+	})
+}
+
 func unsupportedOriginalImage() *Error {
 	return newErr(CodeUnsupported, OriginalImageUpgradeMessage)
 }
@@ -401,6 +407,13 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				if containsOriginalImage(pv.set) {
 					caps, supported := b.pb.(interface{ SupportsOriginalImages(string) bool })
 					if !supported || !caps.SupportsOriginalImages(s.peerID) {
+						sendOutcome, sendCode = reportPeerSendStartFailure(ctx, h, k, unsupportedOriginalImage())
+						return
+					}
+				}
+				if containsV2OriginalImage(pv.set) {
+					caps, supported := b.pb.(interface{ SupportsOriginalImagesV2(string) bool })
+					if !supported || !caps.SupportsOriginalImagesV2(s.peerID) {
 						sendOutcome, sendCode = reportPeerSendStartFailure(ctx, h, k, unsupportedOriginalImage())
 						return
 					}

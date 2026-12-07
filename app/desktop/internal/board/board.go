@@ -5,11 +5,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
+	"github.com/uniclipboard/unic/internal/nativeboard"
 )
 
 type MyGo struct{}
@@ -37,14 +42,7 @@ func (MyGo) Read() (clip.Snapshot, error) {
 func readContent() (clip.Snapshot, error) {
 	s := clip.Snapshot{CopyID: clipboardCopyID()}
 	offered := mygo.Clipboard.Formats()
-	has := func(f transfer.Format) bool {
-		for _, o := range offered {
-			if o == f {
-				return true
-			}
-		}
-		return false
-	}
+	has := func(f transfer.Format) bool { return slices.Contains(offered, f) }
 
 	// Files win over the text some file managers put next to them (the name).
 	if has(transfer.FileList) || has(transfer.URIList) {
@@ -66,27 +64,62 @@ func readContent() (clip.Snapshot, error) {
 		}
 	}
 
+	desktopImage := runtime.GOOS == "windows" || runtime.GOOS == "linux"
 	var want []transfer.Format
 	for _, f := range syncFormats {
+		if desktopImage && f == transfer.PNG {
+			continue
+		}
 		if has(f) {
 			want = append(want, f)
 		}
 	}
-	if len(want) == 0 {
-		return finishClipboardRead(s)
+	if len(want) != 0 {
+		d, err := mygo.Clipboard.Read(want...)
+		if err != nil {
+			return s, err
+		}
+		for _, f := range want {
+			b, err := d.Read(f)
+			if err != nil || len(b) == 0 {
+				continue
+			}
+			s.Parts = append(s.Parts, clip.Part{Format: string(f), Data: b})
+		}
 	}
-	d, err := mygo.Clipboard.Read(want...)
+	parts, err := readDesktopImages(offered, desktopImage)
 	if err != nil {
-		return s, err
+		return clip.Snapshot{}, err
 	}
-	for _, f := range want {
-		b, err := d.Read(f)
-		if err != nil || len(b) == 0 {
+	s.Parts = append(s.Parts, parts...)
+	return finishClipboardRead(s)
+}
+
+func readDesktopImages(offered []transfer.Format, enabled bool) ([]clip.Part, error) {
+	if !enabled {
+		return nil, nil
+	}
+	for _, f := range offered {
+		if !strings.HasPrefix(string(f), "image/") && imagecapture.CanonicalMIME(string(f)) == "" {
 			continue
 		}
-		s.Parts = append(s.Parts, clip.Part{Format: string(f), Data: b})
+		native, err := nativeboard.New()
+		if err != nil {
+			return nil, &imagecapture.Error{Code: imagecapture.Unavailable}
+		}
+		captured, err := native.Read()
+		if err != nil {
+			return nil, err
+		}
+		var images []clip.Part
+		for _, part := range captured.Parts {
+			if strings.HasPrefix(part.Format, "image/") {
+				images = append(images, part)
+			}
+		}
+		return images, nil
 	}
-	return finishClipboardRead(s)
+	return nil, nil
 }
 
 func (MyGo) Write(s clip.Snapshot) error {

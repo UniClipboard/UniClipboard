@@ -1,0 +1,93 @@
+{
+  "source_commit": "fb6be216a69f7cb639ca38df08f1e736504ddd16",
+  "source_sha256": {
+    "app/expo/modules/unic-engine/android/build.gradle": "71e2d6ed793d8261406221c3a67bb7b5b621e0d18cac1d6ccf6c0faf96d2b920",
+    "app/expo/modules/unic-engine/android/shizuku-provider-rules.pro": "bf3e5d88afeb862a06ad24a7ff611a8588992e8dfc884d86905ea91c4ba077f4",
+    "app/expo/modules/unic-engine/android/src/main/aidl/app/uniclipboard/engine/IClipboardUserService.aidl": "01d16728b21696c93c851560b0dbd860792adac5732d2a2710d3e79ba751ce74",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ClipboardUserService.kt": "89d10ada97a29c4645b81272b3067a7bab65b7108fa5a9f322b280eb5ad055ca",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ShizukuClipboardController.kt": "47c17340567e20e225289efe534d635c49e7f5dc6a06b4f730d093c3ef719ad1",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ShizukuUriReader.kt": "945f7d8dd743f1c137f3535a8fb5afdd0ae27397b45ca329c82907f4eef2fdc0",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/OverlayClipboardController.kt": "46a1f9a9235596b8a5543d20262f1b124eb465012a217baedbfb4e1f5b857be6",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt": "d698ada253683ae6d6b2bed440201bd2106912a889119127e86d18f316f14233",
+    "app/expo/e2e/fixtures/android-clipboard/ClipboardFixture.java": "b13d617d1ad4e80d7a24308d36bc9600fa4e787a8455df319786ec5f13230d4a",
+    "app/expo/e2e/fixtures/android-clipboard/ImageProvider.java": "8dc6d3b6fb0d387ed6231d6a7656c39db9edc77c78d4bd7567a7e0f227ebf991",
+    "app/expo/e2e/fixtures/android-clipboard/AndroidManifest.xml": "edefa2f1ca4e5a4f37fd60222189e77655223647ea3b7b16ce54c5be8ba23d3d",
+    "app/expo/e2e/fixtures/android-clipboard/build.sh": "736e1d8a8861d7b43b154a4bdd87e46c5da8aec616252d061c4ca6fd657d3116",
+    "app/expo/e2e/fixtures/android-clipboard/images/still-alt6.heif": "10d17aa87e9e7b8f31aabaf8f788223fc0fcb846e5d5b064e1e8939af40f6b2c",
+    "app/expo/e2e/android-original-image.py": "28aec791dda46f19ff4d37261f39eb10fe2bfe570d70f858cdef05ae634e586a",
+    "app/expo/e2e/android-shizuku-original-image.py": "12ae96c22afad359a47d0974c8657f642eada818bff2fad7920c181aaba0ea53"
+  },
+  "device": "emulator-5580",
+  "avd": "Unic2738_Image_API29",
+  "api": "29",
+  "app_apk_sha256": "91ab45aeaa16eec8ec4ba623241eb9a081d129bb8efb39cbb96e1490fcf74250",
+  "installed_app_apk_sha256": "91ab45aeaa16eec8ec4ba623241eb9a081d129bb8efb39cbb96e1490fcf74250",
+  "fixture_apk_sha256": "3f51ba13a578fa41b1a771e8063e05cb682c6b0592f9f8398b3636c3406200cd",
+  "installed_fixture_apk_sha256": "3f51ba13a578fa41b1a771e8063e05cb682c6b0592f9f8398b3636c3406200cd",
+  "user_service_uid": "shell",
+  "user_service_pid": 5763,
+  "user_service_version": "6",
+  "cases": [
+    {
+      "case": "heif_alt6",
+      "advertised_mimes": [
+        "image/heif"
+      ],
+      "before_seq": 0,
+      "after_seq": 1,
+      "source_size": 544,
+      "source_sha256": "10d17aa87e9e7b8f31aabaf8f788223fc0fcb846e5d5b064e1e8939af40f6b2c",
+      "kind": "image",
+      "part_kind": "rep",
+      "mime": "image/heif",
+      "stored_size": 544,
+      "stored_sha256": "10d17aa87e9e7b8f31aabaf8f788223fc0fcb846e5d5b064e1e8939af40f6b2c",
+      "status": "PASS"
+    },
+    {
+      "case": "heif_alt5",
+      "advertised_mimes": [
+        "text/uri-list"
+      ],
+      "before_seq": 1,
+      "after_seq": 2,
+      "source_size": 536,
+      "source_sha256": "7f35b973a180ff207858396fafbb765632704ed1b55b58a143d0b61a0ca7e473",
+      "kind": "image",
+      "part_kind": "rep",
+      "mime": "image/heif",
+      "stored_size": 536,
+      "stored_sha256": "7f35b973a180ff207858396fafbb765632704ed1b55b58a143d0b61a0ca7e473",
+      "status": "PASS"
+    },
+    {
+      "case": "multi_item_uri_only_mime",
+      "advertised_mimes": [
+        "text/uri-list"
+      ],
+      "clip_item_count": 2,
+      "before_seq": 2,
+      "after_seq": 2,
+      "staged_file_count": 0,
+      "status": "PASS"
+    },
+    {
+      "case": "wrong_container",
+      "advertised_mimes": [
+        "image/heic",
+        "image/png"
+      ],
+      "before_seq": 2,
+      "after_seq": 2,
+      "staged_file_count": 0,
+      "failure_codes": [
+        "invalid_argument"
+      ],
+      "elapsed_seconds": 5.64,
+      "status": "PASS"
+    }
+  ],
+  "first_error_type": "CalledProcessError",
+  "status": "FAIL",
+  "screenshot_sha256": "c82ed986c39fb398f3e2d085b1ffb9efc9f220cf087996a6b9a90f95e37d7ca5"
+}

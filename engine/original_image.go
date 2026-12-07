@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
@@ -72,12 +73,24 @@ func (e *Engine) copyOriginalImage(ctx context.Context, path string, input Repre
 
 func validateOriginalImage(ctx context.Context, r io.Reader, mime string, size int64) *Error {
 	image := ctxReader{ctx, r}
-	if mime == MimeJPEG {
+	switch mime {
+	case MimeWebP, MimeGIF, MimeHEIC, MimeHEIF:
+		code := imagecapture.ValidateComplete(mime, image, size)
+		if code == "" {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return ctxErr(err)
+		}
+		return newErr(Code(code), "invalid original image container")
+	case MimeJPEG:
 		if _, err := jpeg.DecodeConfig(image); err == nil {
 			return nil
 		}
-	} else if validTIFFHeader(image, size) {
-		return nil
+	case MimeTIFF:
+		if validTIFFHeader(image, size) {
+			return nil
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return ctxErr(err)

@@ -298,6 +298,14 @@ func prepareSearch(it *store.HistoryItem, dir string, budget int64) {
 			ext = "tiff"
 		case p.MIME == MimeJPEG:
 			ext = "jpg"
+		case p.MIME == MimeWebP:
+			ext = "webp"
+		case p.MIME == MimeGIF:
+			ext = "gif"
+		case p.MIME == MimeHEIC:
+			ext = "heic"
+		case p.MIME == MimeHEIF:
+			ext = "heif"
 		case p.MIME == MimeText || (!hasPlain && p.MIME == MimeHTML):
 			limit := int64(64 << 20)
 			if p.MIME == MimeHTML {

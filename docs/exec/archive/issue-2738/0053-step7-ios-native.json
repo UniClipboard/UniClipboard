@@ -1,0 +1,337 @@
+{
+  "schema": "unic.0053.ios-native-acceptance.v1",
+  "date": "2026-12-07",
+  "source": {
+    "git_head_at_validation": "81bb65366471cf64136440a53f5d4d17aced7064",
+    "branch": "inspect-issue-2738",
+    "ios_clipboard_swift_sha256": "ae8aeec49e2cfc4deec3befa622e733451029ecc0a06a4fb181cadae94a54808",
+    "fixture_swift_sha256": "6ac614fab6c0a5c0b86ea85f3e9f46b8e6c70404d538c299175359fd44a47c10",
+    "e2e_python_sha256": "b27c1f360e1f67ebc7bd4aafcdd53367812e155ae9b9f711a9653a9e38fc618e",
+    "foreground_flow_sha256": "f5aa9dccc4e04f0e0ffd8259f584b5a1c7a55ee320ec9ed213aacaed332a6447"
+  },
+  "runtime": {
+    "platform": "iOS 26.3 Simulator",
+    "device": "iPhone 17 Pro",
+    "udid": "C1E50402-B1A7-4AD2-961A-2845CE0775B7",
+    "app_bundle_id": "app.uniclipboard.shell",
+    "fixture_bundle_id": "app.uniclipboard.e2e.clipboard",
+    "build_configuration": "Debug",
+    "app_dylib_sha256": "da15139109176f7cce5a62e5c9f763dea1d3df9bbbe0b8b462427160def5ffa1",
+    "fixture_binary_sha256": "d0745001cbb66376c5bd96d81507016155cd4689a3f3b3f2839b8dd34726c10f",
+    "framework_source_sha256": "11a5047dc1f7218e86734c65d8e04489d88386b10116e3494b7017af8b008a0b",
+    "framework_installed_sha256": "8cd90a5482fed41a51df514d8536fed889157b7603d7bc79d881cd3750b13371",
+    "framework_arm64_uuid": "9AF4E109-8E4F-3DF7-B0E3-2B0A09119EB8",
+    "release_build": "STOPPED_BEFORE_ARTIFACT"
+  },
+  "cases": [
+    {
+      "route": "foreground",
+      "status": "PASS",
+      "history_seq": 1,
+      "selected_mime": "image/png",
+      "source_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6",
+      "stored_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6",
+      "source_bytes": 408,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/png",
+      "policy": "Images (inferred from representation image contract; no database policy column)",
+      "fixture": {
+        "advertised_types": [
+          "image/png"
+        ],
+        "has_images": false,
+        "readback_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6"
+      }
+    },
+    {
+      "route": "foreground",
+      "status": "PASS",
+      "history_seq": 2,
+      "selected_mime": "image/heic",
+      "source_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+      "stored_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+      "source_bytes": 496,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/heic",
+      "policy": "Images (inferred from representation image contract; no database policy column)",
+      "fixture": {
+        "advertised_types": [
+          "image/heic"
+        ],
+        "has_images": false,
+        "readback_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296"
+      }
+    },
+    {
+      "route": "foreground",
+      "status": "PASS",
+      "history_seq": 3,
+      "selected_mime": "image/jpeg",
+      "source_sha256": "5901adc96e3b1c45e14214be733455e77f2590174d3710426b7a7748fdacefb8",
+      "stored_sha256": "5901adc96e3b1c45e14214be733455e77f2590174d3710426b7a7748fdacefb8",
+      "source_bytes": 1072,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/jpeg",
+      "policy": "Images (inferred from representation image contract; no database policy column)",
+      "fixture": {
+        "advertised_types": [
+          "image/jpeg"
+        ],
+        "change_count": 8,
+        "has_images": false,
+        "readback_sha256": "5901adc96e3b1c45e14214be733455e77f2590174d3710426b7a7748fdacefb8",
+        "requested_type": "image/jpeg",
+        "source_sha256": "5901adc96e3b1c45e14214be733455e77f2590174d3710426b7a7748fdacefb8"
+      }
+    },
+    {
+      "route": "foreground",
+      "status": "PASS",
+      "history_seq": 4,
+      "selected_mime": "image/tiff",
+      "source_sha256": "12e0eab0d02e46b3689ce73b20cbd6bd99b7c96b4389ddbf4eedbf0caa67f440",
+      "stored_sha256": "12e0eab0d02e46b3689ce73b20cbd6bd99b7c96b4389ddbf4eedbf0caa67f440",
+      "source_bytes": 15680,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/tiff",
+      "policy": "Images (inferred from representation image contract; no database policy column)",
+      "fixture": {
+        "advertised_types": [
+          "image/tiff"
+        ],
+        "change_count": 9,
+        "has_images": false,
+        "readback_sha256": "12e0eab0d02e46b3689ce73b20cbd6bd99b7c96b4389ddbf4eedbf0caa67f440",
+        "requested_type": "image/tiff",
+        "source_sha256": "12e0eab0d02e46b3689ce73b20cbd6bd99b7c96b4389ddbf4eedbf0caa67f440"
+      }
+    },
+    {
+      "route": "foreground",
+      "status": "PASS",
+      "history_seq": 5,
+      "selected_mime": "image/webp",
+      "source_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+      "stored_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+      "source_bytes": 250,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/webp",
+      "policy": "Images (inferred from representation image contract; no database policy column)",
+      "fixture": {
+        "advertised_types": [
+          "image/webp"
+        ],
+        "change_count": 10,
+        "has_images": false,
+        "readback_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+        "requested_type": "image/webp",
+        "source_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e"
+      }
+    },
+    {
+      "route": "foreground",
+      "status": "PASS",
+      "history_seq": 6,
+      "selected_mime": "image/gif",
+      "source_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+      "stored_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+      "source_bytes": 225,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/gif",
+      "policy": "Images (inferred from representation image contract; no database policy column)",
+      "fixture": {
+        "advertised_types": [
+          "image/gif"
+        ],
+        "change_count": 11,
+        "has_images": false,
+        "readback_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+        "requested_type": "image/gif",
+        "source_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193"
+      }
+    },
+    {
+      "route": "foreground",
+      "status": "PASS",
+      "history_seq": 7,
+      "selected_mime": "image/heif",
+      "source_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "stored_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "source_bytes": 496,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/heif",
+      "policy": "Images (inferred from representation image contract; no database policy column)",
+      "fixture": {
+        "advertised_types": [
+          "image/heif"
+        ],
+        "change_count": 12,
+        "has_images": false,
+        "readback_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+        "requested_type": "image/heif",
+        "source_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178"
+      }
+    },
+    {
+      "route": "explicit_upload",
+      "status": "PASS",
+      "history_seq": 8,
+      "selected_mime": "image/png",
+      "source_sha256": "5011feb093ae5c0fabfa6398f14c01f2e4f575eb09d1be41b010b605fdd615cd",
+      "stored_sha256": "5011feb093ae5c0fabfa6398f14c01f2e4f575eb09d1be41b010b605fdd615cd",
+      "source_bytes": 980,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/png",
+      "policy": "Images (inferred from representation image contract; no database policy column)"
+    },
+    {
+      "route": "explicit_upload",
+      "status": "PASS",
+      "history_seq": 9,
+      "selected_mime": "image/heic",
+      "source_sha256": "c6502d38853b12a1457bcab86c0f332b8250083eb469520931a811e8b1b7c1ce",
+      "stored_sha256": "c6502d38853b12a1457bcab86c0f332b8250083eb469520931a811e8b1b7c1ce",
+      "source_bytes": 700,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "part_mime": "image/heic",
+      "policy": "Images (inferred from representation image contract; no database policy column)"
+    }
+  ],
+  "terminal_cases": [
+    {
+      "condition": "PNG bytes advertised as image/webp",
+      "status": "PASS",
+      "ui_error": "invalid clipboard image representation",
+      "history_count_before": 9,
+      "history_count_after": 9,
+      "max_seq_before": 9,
+      "max_seq_after": 9,
+      "read_prompt_preserved": true,
+      "screenshot": {
+        "path": "/private/tmp/unic2738-ios-invalid/2026-12-07_082924/Invalid encoded image is terminal/takeScreenshot/issue2738-ios-invalid-image.png",
+        "sha256": "4a57f4716866e6690f94ce9828ea596aaf705296c76a08e60e447969a6d57489"
+      }
+    },
+    {
+      "condition": "image/png offer of 33554433 bytes",
+      "status": "PASS",
+      "source_sha256": "715ea2b4b2a2e93944b9b7c70acb778a0573ebe85cf3fb4315baaa8aadc29516",
+      "ui_error": "clipboard image exceeds the size limit",
+      "history_count_before": 9,
+      "history_count_after": 9,
+      "max_seq_before": 9,
+      "max_seq_after": 9,
+      "read_prompt_preserved": true,
+      "screenshot": {
+        "path": "/private/tmp/unic2738-ios-oversize-recheck/2026-12-07_083233/Oversized encoded image is terminal/takeScreenshot/issue2738-ios-oversized-image.png",
+        "sha256": "607dd574c22b276a07479c5e504752d8bd7967472564fdda514538868aecd197"
+      }
+    }
+  ],
+  "first_failures": [
+    {
+      "condition": "PNG image/png offer",
+      "observed": "UIPasteboard.hasImages=false; no image read prompt",
+      "source_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6",
+      "resolution": "IOSClipboard.metadata checks explicit image MIME/UTI offers",
+      "screenshot": {
+        "path": "/private/tmp/unic2738-ios-first-failure-no-image-prompt.png",
+        "sha256": "bfe0eabbd8758e1e09bcbaab5dfe3de7b4b2bd1105c81e8e07ba1b675baf37b0"
+      }
+    },
+    {
+      "condition": "HEIC offer on old Go framework",
+      "observed": "unsupported image representation; no history entry",
+      "old_framework_sha256": "4f58a8a31e3a0477b056629e7c569d8c08765ed84e7df6da40e964d3505023ed",
+      "resolution": "Rebuilt UnicCore.xcframework from current source; new arm64 UUID matches installed framework",
+      "screenshot": {
+        "path": "/private/tmp/unic2738-ios-heic-first-failure-stale-engine.png",
+        "sha256": "23eec26d40b841bb94800237176e0032d91302dc84c6fe0abb70a15250005e6f"
+      }
+    },
+    {
+      "condition": "Explicit menu E2E first run",
+      "observed": "iOS paste permission alert covered menu",
+      "resolution": "E2E flow handles the system alert before opening menu",
+      "screenshot": {
+        "path": "/private/tmp/unic2738-ios-explicit-paste-prompt.png",
+        "sha256": "6af6688c2ec044f200f19bdd03061dd95202780c690e2fb3a9f860e0cb5b1e13"
+      }
+    },
+    {
+      "condition": "Oversized image first E2E assertion",
+      "observed": "Generic alert assertion saw stale invalid-container alert",
+      "resolution": "Revised flow dismisses old alert and asserts exact size-limit message"
+    }
+  ],
+  "routes": [
+    {
+      "name": "foreground_capture",
+      "status": "PASS",
+      "history_sequences": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "name": "explicit_clipboard_upload",
+      "status": "PASS",
+      "history_sequences": [
+        8,
+        9
+      ]
+    },
+    {
+      "name": "keyboard_extension",
+      "status": "NOT_RUN",
+      "reason": "CODE_SIGNING_ALLOWED=NO Debug app has no installed App Group entitlement; shared Engine state unavailable"
+    },
+    {
+      "name": "shortcuts_appintent",
+      "status": "NOT_RUN",
+      "reason": "No signed App Group build or configured Simulator Shortcuts workflow exercised"
+    },
+    {
+      "name": "non_png_receive_history_apply",
+      "status": "NOT_RUN",
+      "reason": "No second receiving Engine or native history restore flow exercised"
+    },
+    {
+      "name": "simulator_engine_export_api",
+      "status": "NOT_RUN",
+      "reason": "Committed SQLite/blob bytes were compared; the Simulator Engine export API was not invoked"
+    },
+    {
+      "name": "extension_memory_limit",
+      "status": "NOT_RUN",
+      "reason": "No Keyboard Extension runtime memory measurement"
+    },
+    {
+      "name": "third_party_owner_order",
+      "status": "NOT_RUN",
+      "reason": "Only single-format synthetic fixture offers exercised"
+    }
+  ],
+  "limits": {
+    "pasteboard_data_materialized_before_size_check": true,
+    "peak_memory_bound_proven": false
+  },
+  "raw_receipt": {
+    "path": "/private/tmp/unic2738-ios-native-six/receipt.json",
+    "sha256": "4f835e4767d3eee686e9beffa88832ec1049c54c155817423c9b61d92013aec6"
+  }
+}

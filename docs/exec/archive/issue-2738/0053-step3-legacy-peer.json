@@ -1,0 +1,8 @@
+{
+  "offline_gif": "unsupported",
+  "offline_jpeg_route": "relay",
+  "offline_jpeg_state": "sent",
+  "relay_route_retained": true,
+  "replay": "TMPDIR=/private/tmp go test -count=1 -run '^TestOriginalImageV2LegacyPeerE2E$' ./engine -v -artifacts",
+  "source_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193"
+}

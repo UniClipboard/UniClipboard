@@ -1,0 +1,93 @@
+{
+  "platform": "linux/arm64",
+  "mode": "x11",
+  "display": ":99",
+  "binary_sha256": "0770d91fb7033d5ae066db1f8422cb1daeef00d725cfac9a3762f9fd64188a01",
+  "daemon_sha256": "2743d3329f732baf2d6dcb8186f2724004d8bf134aa7e3790d76f008f754c8b9",
+  "read_formats": [
+    "image/gif",
+    "image/heic",
+    "image/heif",
+    "image/jpeg",
+    "image/png",
+    "image/tiff",
+    "image/webp",
+    "text/html",
+    "text/plain"
+  ],
+  "write_formats": [
+    "image/png",
+    "text/html",
+    "text/plain"
+  ],
+  "checks": {
+    "gif": {
+      "mime": "image/gif",
+      "source_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+      "board_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+      "history_kind": "image",
+      "history_mime": "image/gif",
+      "history_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+      "export_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193"
+    },
+    "heic": {
+      "mime": "image/heic",
+      "source_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+      "board_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+      "history_kind": "image",
+      "history_mime": "image/heic",
+      "history_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+      "export_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296"
+    },
+    "heif": {
+      "mime": "image/heif",
+      "source_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "board_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "history_kind": "image",
+      "history_mime": "image/heif",
+      "history_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "export_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178"
+    },
+    "jpeg": {
+      "mime": "image/jpeg",
+      "source_sha256": "ac06cc467dadb59c37582d0a004592b901f075ad7999f1b216c68b725c73d930",
+      "board_sha256": "ac06cc467dadb59c37582d0a004592b901f075ad7999f1b216c68b725c73d930",
+      "history_kind": "image",
+      "history_mime": "image/jpeg",
+      "history_sha256": "ac06cc467dadb59c37582d0a004592b901f075ad7999f1b216c68b725c73d930",
+      "export_sha256": "ac06cc467dadb59c37582d0a004592b901f075ad7999f1b216c68b725c73d930"
+    },
+    "png": {
+      "mime": "image/png",
+      "source_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456",
+      "board_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456",
+      "history_kind": "image",
+      "history_mime": "image/png",
+      "history_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456",
+      "export_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456"
+    },
+    "tiff": {
+      "mime": "image/tiff",
+      "source_sha256": "c37e17ffad699c434f3e742e63207776cf4eab017efde278d2ee6fde02381b0d",
+      "board_sha256": "c37e17ffad699c434f3e742e63207776cf4eab017efde278d2ee6fde02381b0d",
+      "history_kind": "image",
+      "history_mime": "image/tiff",
+      "history_sha256": "c37e17ffad699c434f3e742e63207776cf4eab017efde278d2ee6fde02381b0d",
+      "export_sha256": "c37e17ffad699c434f3e742e63207776cf4eab017efde278d2ee6fde02381b0d"
+    },
+    "webp": {
+      "mime": "image/webp",
+      "source_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+      "board_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+      "history_kind": "image",
+      "history_mime": "image/webp",
+      "history_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+      "export_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e"
+    },
+    "wrong_container": {
+      "mime": "image/webp",
+      "source_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456",
+      "error": "invalid_argument"
+    }
+  }
+}

@@ -253,8 +253,8 @@ func (e *Engine) newID() string { return string(e.instance) + "-" + randHex(8) }
 // foreign reports whether id was made by another instance.
 func (e *Engine) foreign(id string) bool { return !strings.HasPrefix(id, string(e.instance)+"-") }
 
-// ImportContent stores content so it can be sent. TIFF and JPEG representations
-// are stored in private files. Other representations are copied into memory.
+// ImportContent stores content so it can be sent. Original encoded image
+// representations are stored in private files. Other representations are copied into memory.
 // Files are copied (Reader) or kept where they are (Source). It returns a lease
 // the caller must release. On any error nothing is left behind.
 func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHandle, error) {

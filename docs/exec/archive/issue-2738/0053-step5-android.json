@@ -1,0 +1,21 @@
+{
+  "source_commit": "db3269e7e",
+  "android_source_sha256": "0178ed43c921f9821936aaebeb12e669a5a4b6aea3370bbc5919c7772eab6675",
+  "image_fingerprint_buffer_bytes": 65536,
+  "non_png_apply_or_restore": "UNSUPPORTED_BEFORE_EXPORT",
+  "binding_e2e": "PASS",
+  "kotlin_compile": "PASS",
+  "android_aar": "PASS",
+  "android_aar_sha256": "29218d3754411e5e226c0ebb2b5e29ec684ec7639fb2d3ad2230bccb04f30386",
+  "android_aar_first_failure": "gobind was not found because bindings/.bin was absent from PATH",
+  "expo_bundle_verify": "PASS_JS_ONLY",
+  "expo_report_sha256": "49683e0ca5d8f3f75d4e55850f881cac83526602a0ee2b0c1ff9c7fb195dc867",
+  "read_formats": ["image/png", "image/jpeg", "image/tiff"],
+  "write_formats": ["image/png"],
+  "native_routes": {
+    "foreground_automatic": "NOT_RUN",
+    "explicit_clipboard_upload": "NOT_RUN",
+    "overlay": "NOT_RUN",
+    "shizuku": "NOT_RUN"
+  }
+}

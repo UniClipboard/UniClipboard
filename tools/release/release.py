@@ -4,7 +4,7 @@
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import itertools
 import json
@@ -647,6 +647,23 @@ def distribute(args):
         save(args.receipt, receipt)
 
 
+@contextmanager
+def smoke_directory():
+    temporary = tempfile.TemporaryDirectory(prefix="unic-smoke-")
+    try:
+        yield temporary.name
+    finally:
+        attempts = 10 if os.name == "nt" else 1
+        for attempt in range(attempts):
+            try:
+                temporary.cleanup()
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) != 32 or attempt == attempts - 1:
+                    raise
+                time.sleep(0.5)
+
+
 def smoke(args):
     directory = Path(args.directory)
     paths = list(directory.glob("manifest-*.json"))
@@ -656,7 +673,7 @@ def smoke(args):
     archive_name, sha = next(iter(manifest["archives_sha256"].items()))
     archive = checked_file(directory, archive_name, sha)
     suffix = ".exe" if manifest["os"] == "windows" else ""
-    with tempfile.TemporaryDirectory(prefix="unic-smoke-") as temporary:
+    with smoke_directory() as temporary:
         dest = Path(temporary)
         if suffix:
             with zipfile.ZipFile(archive) as z:

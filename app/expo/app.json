@@ -54,6 +54,7 @@
       "./plugins/withAndroidIncomingShare.js",
       "./plugins/withAndroidSplashScreen.js",
       "./plugins/withAndroidProcessLifecycle.js",
+      "./plugins/withAndroidSupportFloor.js",
       "./plugins/withKeyboardUnicCore.js",
       "./plugins/withAppIntents.js",
       "@bacons/apple-targets",

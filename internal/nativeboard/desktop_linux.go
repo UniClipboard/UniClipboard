@@ -1,11 +1,17 @@
 package nativeboard
 
 import (
+	"context"
+	"time"
+
 	"golang.design/x/clipboard"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 	"github.com/uniclipboard/unic/internal/waylandwire"
 )
+
+const desktopReadTimeout = 10 * time.Second
 
 var desktopFormats = []desktopFormat{
 	{mime: clip.Text, format: clipboard.FmtText},
@@ -13,16 +19,44 @@ var desktopFormats = []desktopFormat{
 	{mime: clip.PNG, format: clipboard.FmtImage},
 }
 
+// The shared desktop format path is not used for Wayland image reads.
+func desktopImageFormats() []string { return []string{clip.PNG, clip.JPEG, clip.TIFF} }
+
+func readNativeDesktopImage(ctx context.Context) (*clip.Part, bool, error) {
+	image, err := waylandwire.ReadImage(ctx, []string{
+		clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF,
+	}, 0)
+	if err != nil {
+		return nil, true, err
+	}
+	if image.MIME == "" {
+		return nil, true, nil
+	}
+	return &clip.Part{Format: image.MIME, Data: image.Data}, true, nil
+}
+
+// The Wayland backend maps FmtImage only to an explicitly offered image/png
+// MIME and returns the owner's bytes without an encoding conversion.
+func desktopEncodedOffer(format clipboard.Format) string { return format.MIME() }
+
+func desktopBitmapAvailable([]clipboard.Format) bool { return false }
+
+// Wayland image reads must enter readNativeDesktopImage before the shared
+// format path. Never use the dependency's unbounded receive as a fallback.
+func desktopReadImage(_ context.Context, _ clipboard.Format, _ int64) ([]byte, error) {
+	return nil, &imagecapture.Error{Code: imagecapture.Unsupported}
+}
+
 func New() (*Board, error) {
 	if waylandClipboardAvailable() && clipboard.Init() == nil {
-		return &Board{}, nil
+		return &Board{verifiedImageRead: true}, nil
 	}
 	x11, err := openX11Clipboard()
 	if err != nil {
 		return nil, ErrDesktopClipboardUnsupported
 	}
 	x11.conn.Close()
-	return &Board{read: readX11Clipboard, write: writeX11Clipboard}, nil
+	return &Board{read: readX11Clipboard, write: writeX11Clipboard, verifiedImageRead: true}, nil
 }
 
 func waylandClipboardAvailable() bool {

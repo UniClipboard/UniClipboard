@@ -33,8 +33,8 @@ internal sealed class AndroidClipSnapshot(open val version: String?) {
 
   object Empty : AndroidClipSnapshot(null)
   data class Text(val text: String, val html: String, override val version: String? = null) : AndroidClipSnapshot(version)
-  data class ImageUri(val uri: Uri, val mime: String, override val version: String? = null) : AndroidClipSnapshot(version)
-  data class StagedImageFile(val file: File, val mime: String, override val version: String? = null) : AndroidClipSnapshot(version)
+  data class ImageUri(val uri: Uri, val mimes: List<String>, override val version: String? = null) : AndroidClipSnapshot(version)
+  data class StagedImageFile(val file: File, val mimes: List<String>, override val version: String? = null) : AndroidClipSnapshot(version)
 }
 
 internal object BackgroundSyncPrefs {

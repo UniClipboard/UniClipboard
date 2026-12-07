@@ -1,0 +1,267 @@
+{
+  "issue": 2738,
+  "decision": "0053",
+  "step": 7,
+  "platform": "Android",
+  "environment": {
+    "avd": "Unic2738_Image_API36",
+    "serial": "emulator-5580",
+    "api": 36,
+    "model": "sdk_gphone64_arm64",
+    "physical_device_used": false
+  },
+  "source": {
+    "base_commit_at_build": "c81014efefb32ad3671866e92e3e9cf0249c05f3",
+    "dirty_file_sha256": {
+      "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidUiLifecycle.kt": "7c86ea9f9f964ba9ae02069fbaca51bef5a171709eb64a1b648644942cd009dd",
+      "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/EngineBridgeService.kt": "8b46b7d96e4d3bed9d68ab5621e66878032327eaf2809ac9eecc4be5cf68fa71",
+      "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt": "d895e0ab3963611f3f277ae078dd5d4abffddf536b06ecfe78349a77562d6e4f",
+      "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineModule.kt": "fe6a29ebcd0128c0d9008ec6c59c0a92174fa7ca82d272ed33491a81004a5644",
+      "app/expo/e2e/android-original-image.py": "aba7249a0f66104127260cc300101804c6a0460d958d4b925641270ef6a6d2c4",
+      "app/expo/e2e/fixtures/android-clipboard/ClipboardFixture.java": "39b3d248f8d9250fd244cfe906fa9e49b3c4c4cdda8bfca79c9d4fc04d96fb6b",
+      "app/expo/e2e/fixtures/android-clipboard/ImageProvider.java": "b2c48f96afe4444f68d2f8ee78ef03db47faf6b284ac1e453aff51865894eea1",
+      "app/expo/e2e/fixtures/android-clipboard/build.sh": "85159f2ef721256b852cd6dc398040d986bd269ec61c6c072585e4f5023adaed"
+    },
+    "aar_sha256": "761c4ded9fc050616a820ef65d812d8c68d551ffff258861052ea2d4c189f343",
+    "release_apk_sha256": "7898e126ccb4a44f19143216aff321b33c44bd7e4bbfb6894489cfd9a0984dcc",
+    "fixture_apk_sha256": "088abdb33f440bb346498754ca7daaf5fb76091d3eca2d16750f47ffb8c98b32",
+    "aar_source_commit": "16eb7ccab8a87e69a2a6123b4c788af1c5b9115e"
+  },
+  "routes": {
+    "foreground_automatic": {
+      "status": "PASS",
+      "cases": [
+        {
+          "source": "png",
+          "advertised_mimes": [
+            "image/png"
+          ],
+          "source_size": 408,
+          "source_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6",
+          "before_seq": 18,
+          "after_seq": 19,
+          "kind": "image",
+          "part_kind": "rep",
+          "mime": "image/png",
+          "stored_size": 408,
+          "stored_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6",
+          "status": "PASS"
+        },
+        {
+          "source": "jpeg",
+          "advertised_mimes": [
+            "image/jpeg"
+          ],
+          "source_size": 1072,
+          "source_sha256": "5901adc96e3b1c45e14214be733455e77f2590174d3710426b7a7748fdacefb8",
+          "before_seq": 19,
+          "after_seq": 20,
+          "kind": "image",
+          "part_kind": "rep",
+          "mime": "image/jpeg",
+          "stored_size": 1072,
+          "stored_sha256": "5901adc96e3b1c45e14214be733455e77f2590174d3710426b7a7748fdacefb8",
+          "status": "PASS"
+        },
+        {
+          "source": "tiff",
+          "advertised_mimes": [
+            "image/tiff"
+          ],
+          "source_size": 15680,
+          "source_sha256": "12e0eab0d02e46b3689ce73b20cbd6bd99b7c96b4389ddbf4eedbf0caa67f440",
+          "before_seq": 20,
+          "after_seq": 21,
+          "kind": "image",
+          "part_kind": "rep",
+          "mime": "image/tiff",
+          "stored_size": 15680,
+          "stored_sha256": "12e0eab0d02e46b3689ce73b20cbd6bd99b7c96b4389ddbf4eedbf0caa67f440",
+          "status": "PASS"
+        },
+        {
+          "source": "webp",
+          "advertised_mimes": [
+            "image/webp"
+          ],
+          "source_size": 250,
+          "source_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+          "before_seq": 21,
+          "after_seq": 22,
+          "kind": "image",
+          "part_kind": "rep",
+          "mime": "image/webp",
+          "stored_size": 250,
+          "stored_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+          "status": "PASS"
+        },
+        {
+          "source": "gif",
+          "advertised_mimes": [
+            "image/png",
+            "image/gif"
+          ],
+          "source_size": 225,
+          "source_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+          "before_seq": 22,
+          "after_seq": 23,
+          "kind": "image",
+          "part_kind": "rep",
+          "mime": "image/gif",
+          "stored_size": 225,
+          "stored_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+          "status": "PASS"
+        },
+        {
+          "source": "heic",
+          "advertised_mimes": [
+            "image/heic"
+          ],
+          "source_size": 496,
+          "source_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+          "before_seq": 23,
+          "after_seq": 24,
+          "kind": "image",
+          "part_kind": "rep",
+          "mime": "image/heic",
+          "stored_size": 496,
+          "stored_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+          "status": "PASS"
+        },
+        {
+          "source": "heif",
+          "advertised_mimes": [
+            "image/heif"
+          ],
+          "source_size": 496,
+          "source_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+          "before_seq": 24,
+          "after_seq": 25,
+          "kind": "image",
+          "part_kind": "rep",
+          "mime": "image/heif",
+          "stored_size": 496,
+          "stored_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+          "status": "PASS"
+        }
+      ],
+      "receipt": "/private/tmp/unic2738-android-final-foreground/receipt.json"
+    },
+    "foreground_wrong_container": {
+      "status": "PASS",
+      "case": {
+        "source": "png",
+        "advertised_mimes": [
+          "image/heic",
+          "image/png"
+        ],
+        "source_size": 408,
+        "source_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6",
+        "before_seq": 25,
+        "after_seq": 25,
+        "status": "PASS",
+        "expected": "selected invalid container; no history commit"
+      },
+      "behavior": "Selected HEIC MIME with PNG bytes produced no history item; source review shows failed-version stage skip; native stage call count was not measured."
+    },
+    "foreground_new_version_after_error": {
+      "status": "PASS",
+      "case": {
+        "source": "heif_alt5",
+        "advertised_mimes": [
+          "image/heif"
+        ],
+        "source_size": 536,
+        "source_sha256": "7f35b973a180ff207858396fafbb765632704ed1b55b58a143d0b61a0ca7e473",
+        "before_seq": 25,
+        "after_seq": 26,
+        "kind": "image",
+        "part_kind": "rep",
+        "mime": "image/heif",
+        "stored_size": 536,
+        "stored_sha256": "7f35b973a180ff207858396fafbb765632704ed1b55b58a143d0b61a0ca7e473",
+        "status": "PASS"
+      },
+      "receipt": "/private/tmp/unic2738-android-final-after-error/receipt.json"
+    },
+    "explicit_clipboard_upload": {
+      "status": "PASS",
+      "cases": [
+        {
+          "mime": "image/heic",
+          "source_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296"
+        },
+        {
+          "mime": "image/heif",
+          "source_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178"
+        }
+      ],
+      "limitation": "tested before final APK; source path unchanged",
+      "tested_apk_sha256": "37e66aa8dbbd1f755997ff8ecf9050877a3020bc91552732442d4f073a1aa374",
+      "coverage": "HEIC and HEIF only on the earlier APK"
+    },
+    "overlay_polling": {
+      "status": "PASS",
+      "seq": 27,
+      "mime": "image/heif",
+      "kind": "image",
+      "part_kind": "rep",
+      "source_size": 528,
+      "stored_size": 528,
+      "source_sha256": "05c8df4e797cd46c8df410176048618178a28a67e9f98ef60db2fd63992bb28c",
+      "stored_sha256": "05c8df4e797cd46c8df410176048618178a28a67e9f98ef60db2fd63992bb28c"
+    },
+    "overlay_event": {
+      "status": "PASS",
+      "seq": 28,
+      "mime": "image/heif",
+      "kind": "image",
+      "part_kind": "rep",
+      "source_size": 520,
+      "stored_size": 520,
+      "source_sha256": "05fd08a2a6dfe66a55c724cceb307d21113fd23c5aa3241aedaa43e3752c0fea",
+      "stored_sha256": "05fd08a2a6dfe66a55c724cceb307d21113fd23c5aa3241aedaa43e3752c0fea"
+    },
+    "shizuku": {
+      "status": "FAIL",
+      "first_attempt_at": "2026-12-07T08:49:15+08:00",
+      "first_result": "no history item; cause not established from first log",
+      "controlled_second_at": "2026-12-07T08:58:32+08:00",
+      "controlled_second_result": "no history item despite stable UserService and foreground fixture",
+      "diagnostic_result": "UserService ContentResolver.openInputStream threw SecurityException: calling package app.uniclipboard.shell does not match caller uid 2000; 0 bytes copied",
+      "product_fix": "NOT_IMPLEMENTED",
+      "first_failure_screenshot_sha256": "1a9e4961140523394f061c576b31249f5478b7ea657889d289f4edbd1c7203cb"
+    },
+    "non_png_writeback": {
+      "status": "NOT_RUN",
+      "reason": "production capability remains PNG-only; native non-PNG read-back was not exercised in final APK"
+    }
+  },
+  "history_policy_evidence": {
+    "kind": "image",
+    "origin_kind": "local_system",
+    "sync_allowed": 1,
+    "policy": "Images inferred from kind; no separate policy column in SQLite"
+  },
+  "export_sha256_evidence": "NOT_RUN; physical history bytes verified, Engine export API was not invoked on Android",
+  "screenshots": {
+    "/private/tmp/unic2738-android-shizuku-first-fail.png": "1a9e4961140523394f061c576b31249f5478b7ea657889d289f4edbd1c7203cb",
+    "/private/tmp/unic2738-android-shizuku-second.png": "87c0f242a3e74a60680e9f35051ca3ece6f45dde2b88fd9dda2f43f8ee086546",
+    "/private/tmp/unic2738-android-final-foreground/final.png": "246888c2525960326c0686031d18b980cbb85d2e232f832a55bb35309ae09b08",
+    "/private/tmp/unic2738-android-final-after-error/final.png": "042d8df287ede404454d95ab27383880adae619904d92c38e9a1bc86128d3fb6",
+    "/private/tmp/unic2738-android-final-overlay-polling.png": "4c2deaf20d622673e89714238a11ccc4e962363939365aa7d14a6c1eff6500f7",
+    "/private/tmp/unic2738-android-final-overlay-event.png": "7bbf5288f6346f6ae1f3dc134916d4f953658d7f792526a6e702af54aac12a1e"
+  },
+  "known_limitations": [
+    "Android null primaryClip cannot reliably distinguish true empty clipboard from OS focus denial; foreground observation stays pending.",
+    "The Shizuku settings Ready label checks permission and restriction, not UserService connection.",
+    "Shizuku controller consumes the stamp before successful URI copy; a failed copy is not retried for the same version."
+  ],
+  "repeat": {
+    "build_fixture": "bash app/expo/e2e/fixtures/android-clipboard/build.sh /private/tmp/unic2738-android-fixture",
+    "build_app": "cd app/expo/android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain",
+    "foreground": "python3 app/expo/e2e/android-original-image.py --device emulator-5580 --out /private/tmp/unic2738-android-final-foreground --formats png,jpeg,tiff,webp,gif,heic,heif --negative",
+    "after_error": "python3 app/expo/e2e/android-original-image.py --device emulator-5580 --out /private/tmp/unic2738-android-final-after-error --formats heif_alt5"
+  },
+  "overall_status": "FAIL"
+}

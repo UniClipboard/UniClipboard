@@ -1,0 +1,20 @@
+appId: app.uniclipboard.shell
+name: Oversized encoded image is terminal
+---
+- tapOn:
+    text: "^(OK|好)$"
+    optional: true
+- tapOn:
+    text: "^(Don’t Allow Paste|Don't Allow Paste|不允许粘贴)$"
+    optional: true
+- tapOn:
+    id: home-read-detected-clipboard
+- tapOn:
+    text: "^(Allow Paste|允许粘贴)$"
+    optional: true
+- extendedWaitUntil:
+    visible: ".*clipboard image exceeds the size limit.*"
+    timeout: 30000
+- assertVisible:
+    id: home-read-detected-clipboard
+- takeScreenshot: issue2738-ios-oversized-image

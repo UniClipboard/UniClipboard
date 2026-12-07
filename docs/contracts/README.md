@@ -5,6 +5,7 @@
 ## 核心与流水线
 
 - [Engine 公共契约](engine-contract.md)：Engine 接口、DTO、生命周期、信任、内容租约、发送与应用语义、事件恢复及错误码。
+- [Original clipboard image contract](original-image-contract.md): approved target for encoded image capture, format capabilities, transfer, history, and native write-back; expanded formats remain pending implementation.
 - [流水线提交契约](pipeline-contract.md)：提交与网络结果分离、请求幂等、三类入口状态转换、提交屏障、接收去重与资源账本。
 - [本机历史契约](history-contract.md)：稳定历史 ID、分页查询、内容租约、更新/删除、过期与配额及历史应用。
 - [History search contract](history-search-contract.md)：Engine 侧文本/文件搜索、类型过滤、预览与资源边界。

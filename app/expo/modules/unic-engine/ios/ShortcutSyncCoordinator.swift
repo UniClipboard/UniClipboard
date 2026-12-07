@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 import UIKit
 import UnicCore
 import UniformTypeIdentifiers
@@ -35,6 +34,7 @@ public struct UnicShortcutSyncOutcome: Sendable {
     case busy
     case emptyContent
     case tooLarge
+    case unsupported
     case failed(String)
   }
 
@@ -99,7 +99,6 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   private static let maxTextBytes = 4 * 1024 * 1024
   private static let maxImageBytes = 8 * 1024 * 1024
   private static let maxFileBytes = 25 * 1024 * 1024
-  private static let maxImagePixel: CGFloat = 2048
   private static let maxTotalBudgetSeconds: TimeInterval = 14.0
   private static let closeReserveSeconds: TimeInterval = 5.0
   private static let p2pConnectGraceSeconds: TimeInterval = 5.5
@@ -290,12 +289,15 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
         return UnicShortcutSyncOutcome(status: .tooLarge)
       }
       return nil
-    case .image(let data, _):
+    case .image(let data, let mimeType):
       if data.isEmpty {
         return UnicShortcutSyncOutcome(status: .emptyContent)
       }
-      if data.count > Self.maxImageBytes * 2 {
+      if data.count > Self.maxImageBytes {
         return UnicShortcutSyncOutcome(status: .tooLarge)
+      }
+      if Self.selectedImageMIME(mimeType) == nil {
+        return UnicShortcutSyncOutcome(status: .unsupported)
       }
       return nil
     case .file(let data, _, _):
@@ -545,11 +547,12 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     case .text(let text):
       hJSON = engine.importText(text, html: "", obsKey: "", error: &err)
     case .image(let data, let mimeType):
-      guard let encoded = self.encodeBoundedImage(data: data, mimeType: mimeType) else {
+      guard data.count <= Self.maxImageBytes,
+            let selectedMIME = Self.selectedImageMIME(mimeType) else {
         return nil
       }
       // fileName MUST be empty so Engine stores as clipboard image representation.
-      hJSON = engine.importBytes(encoded.mime, fileName: "", data: encoded.data, error: &err)
+      hJSON = engine.importBytes(selectedMIME, fileName: "", data: data, error: &err)
     case .file(let data, let mimeType, let fileName):
       let safeName = fileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "clipboard-item" : fileName
       let safeMime = mimeType.isEmpty ? "application/octet-stream" : mimeType
@@ -565,38 +568,21 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     return leaseID
   }
 
-  private func encodeBoundedImage(data: Data, mimeType: String) -> (data: Data, mime: String)? {
-    if data.count <= Self.maxImageBytes,
-       (mimeType == "image/png" || mimeType == "image/jpeg") {
-      return (data, mimeType)
-    }
-    guard let image = UIImage(data: data) else {
-      return data.count <= Self.maxImageBytes ? (data, mimeType.isEmpty ? "image/png" : mimeType) : nil
-    }
-    let scale = max(image.scale, 1)
-    let pxW = image.size.width * scale
-    let pxH = image.size.height * scale
-    let maxDim = max(pxW, pxH)
-    let rendered: UIImage
-    if maxDim > Self.maxImagePixel && maxDim > 0 {
-      let ratio = Self.maxImagePixel / maxDim
-      let newSize = CGSize(width: floor(pxW * ratio), height: floor(pxH * ratio))
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = 1
-      let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
-      rendered = renderer.image { _ in
-        image.draw(in: CGRect(origin: .zero, size: newSize))
-      }
-    } else {
-      rendered = image
-    }
-    if let png = rendered.pngData(), png.count <= Self.maxImageBytes {
-      return (png, "image/png")
-    }
-    if let jpeg = rendered.jpegData(compressionQuality: 0.85), jpeg.count <= Self.maxImageBytes {
-      return (jpeg, "image/jpeg")
-    }
-    return nil
+  private static func selectedImageMIME(_ token: String) -> String? {
+    let request: [String: Any] = [
+      "offers": [["token": token]],
+      "supported": ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif", "image/heic", "image/heif"],
+      "owner_ordered": false,
+      "bitmap_available": false,
+      "host_max_bytes": maxImageBytes,
+    ]
+    guard let payload = try? JSONSerialization.data(withJSONObject: request) else { return nil }
+    var error: NSError?
+    let raw: String? = MobileDecideImageCapture(String(decoding: payload, as: UTF8.self), &error)
+    guard error == nil, let data = raw?.data(using: .utf8),
+          let choice = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          choice["action"] as? String == "read_encoded" else { return nil }
+    return choice["mime"] as? String
   }
 
   private struct CommitOutcome {

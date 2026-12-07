@@ -1,0 +1,26 @@
+{
+  "status": "NOT_RUN",
+  "scope": "Shizuku image URI native E2E",
+  "avd": "Unic2738_Image_API35",
+  "device": "emulator-5584",
+  "api": 35,
+  "page_size": 16384,
+  "source_commit": "fb6be216a69f7cb639ca38df08f1e736504ddd16",
+  "source_sha256": {
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ClipboardUserService.kt": "89d10ada97a29c4645b81272b3067a7bab65b7108fa5a9f322b280eb5ad055ca",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ShizukuClipboardController.kt": "47c17340567e20e225289efe534d635c49e7f5dc6a06b4f730d093c3ef719ad1",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/ShizukuUriReader.kt": "945f7d8dd743f1c137f3535a8fb5afdd0ae27397b45ca329c82907f4eef2fdc0",
+    "app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/UnicEngineHost.kt": "1db6f3649d9ba35a12d3f8236474d5085e1bcf20684a237c89e2860827833de8"
+  },
+  "app_apk_sha256": "42817b88392a8f0ce0a43b339ec328597e844988fa6061be5b8563d3a570bbb9",
+  "installed_app_apk_sha256": "42817b88392a8f0ce0a43b339ec328597e844988fa6061be5b8563d3a570bbb9",
+  "fixture_apk_sha256": "29f24a3ce0043dc514e70281360f9488fda7247eb79a09637c984895f188182f",
+  "setup_flow": "app/expo/e2e/flows/live-setup.yaml",
+  "setup_result": "FAIL",
+  "first_failure": "first_install_flow_did_not_complete",
+  "implementation_observation": "An UnsatisfiedLinkError mentioning libgojni.so and DT_HASH/DT_GNU_HASH was seen during setup, but its raw log was not saved with this receipt.",
+  "exception_log_saved": false,
+  "maestro_artifact": "/Users/mark/.maestro/tests/2026-12-07_103455",
+  "first_failure_screenshot_sha256": "268d9041b3a41174d77643282b1e8c0a1d49f1c8440aa38ee9dcd90363048623",
+  "shizuku_e2e": "NOT_RUN"
+}

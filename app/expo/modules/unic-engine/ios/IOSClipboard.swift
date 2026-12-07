@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 import UIKit
 import UnicCore
 import UniformTypeIdentifiers
@@ -8,7 +7,8 @@ import UniformTypeIdentifiers
 // single write and only proves ownership alongside its observed change count.
 enum IOSClipboard {
   private static let markerType = "app.uniclipboard.local-pasteboard-write"
-  private static let uploadImageTypes: [UTType] = [.heic, .heif, .jpeg, .png]
+  private static let captureFormats = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif", "image/heic", "image/heif"]
+  private static let maxCaptureImageBytes: Int64 = 32 * 1024 * 1024
 
   struct Version: Codable, Equatable {
     let changeCount: Int
@@ -34,12 +34,11 @@ enum IOSClipboard {
     case image(UIImage)
     case png(Data)
 
-    static func receivedImage(_ data: Data) -> Content? {
-      guard let image = UIImage(data: data) else { return nil }
-      if data.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
-        return .png(data)
-      }
-      return image.pngData().map(Content.png)
+    static func receivedImage(_ data: Data, mime: String) -> Content? {
+      guard mime == "image/png",
+            data.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            UIImage(data: data) != nil else { return nil }
+      return .png(data)
     }
 
     fileprivate var item: [String: Any]? {
@@ -65,6 +64,8 @@ enum IOSClipboard {
     let version: Version
     let content: Content?
     let metadata: Metadata
+    let encodedImage: EncodedImage?
+    let captureFailure: String?
 
     var hasSupportedType: Bool { metadata.hasStrings || metadata.hasImages }
     var isEmpty: Bool { metadata.isEmpty }
@@ -72,18 +73,7 @@ enum IOSClipboard {
 
   struct EncodedImage {
     let data: Data
-    let declaredType: UTType
-
-    // Check the container without asking ImageIO to render the pixels.
-    var fileType: UTType? {
-      guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-            let identifier = CGImageSourceGetType(source) as String?,
-            let type = UTType(identifier), CGImageSourceGetStatus(source) == .statusComplete else { return nil }
-      if declaredType == .heic || declaredType == .heif {
-        return type == .heic || type == .heif ? type : nil
-      }
-      return type == declaredType ? type : nil
-    }
+    let mime: String
   }
 
   enum UploadImageError: Error {
@@ -151,55 +141,92 @@ enum IOSClipboard {
       changeCount: count,
       hasWriteMarker: board.contains(pasteboardTypes: [markerType]),
       hasStrings: board.hasStrings,
-      hasImages: board.hasImages,
+      hasImages: board.hasImages || hasEncodedImageOffer(board),
       isEmpty: board.numberOfItems == 0
     )
     return board.changeCount == count ? metadata : nil
   }
 
-  static func read(_ board: UIPasteboard, expected: Version? = nil) -> Snapshot? {
-    guard let before = version(of: board), expected == nil || expected == before,
-          let metadata = metadata(of: board), metadata.changeCount == before.changeCount else { return nil }
-    let content: Content?
-    if metadata.hasStrings, let string = board.string, !string.isEmpty {
-      content = .text(string)
-    } else if metadata.hasImages, let png = board.data(forPasteboardType: UTType.png.identifier), UIImage(data: png) != nil {
-      content = .png(png)
-    } else if metadata.hasImages, let image = board.image {
-      content = .image(image)
-    } else {
-      content = nil
+  private static func hasEncodedImageOffer(_ board: UIPasteboard) -> Bool {
+    board.types.contains {
+      $0.lowercased().hasPrefix("image/") || UTType($0)?.conforms(to: .image) == true
     }
-    guard version(of: board) == before else { return nil }
-    return Snapshot(version: before, content: content, metadata: metadata)
   }
 
-  static func readForUpload(_ board: UIPasteboard, expected: Version) -> (snapshot: Snapshot, encodedImage: EncodedImage?)? {
+  static func read(_ board: UIPasteboard, expected: Version? = nil, maxImageBytes: Int64 = maxCaptureImageBytes) -> Snapshot? {
+    guard let before = version(of: board), expected == nil || expected == before else { return nil }
+    return readForUpload(board, expected: before, maxImageBytes: maxImageBytes)?.snapshot
+  }
+
+  static func readForUpload(_ board: UIPasteboard, expected: Version, maxImageBytes: Int64 = maxCaptureImageBytes) -> (snapshot: Snapshot, encodedImage: EncodedImage?)? {
     guard version(of: board) == expected,
           let metadata = metadata(of: board), metadata.changeCount == expected.changeCount else { return nil }
-    let content: Content?
-    let encodedImage: EncodedImage?
-    if metadata.hasStrings, let string = board.string, !string.isEmpty {
+    var content: Content?
+    var encodedImage: EncodedImage?
+    var captureFailure: String?
+    let imageOffered = metadata.hasImages
+    if !imageOffered, metadata.hasStrings, let string = board.string, !string.isEmpty {
       content = .text(string)
-      encodedImage = nil
     } else {
-      let declaredTypes = board.types
-      var original: EncodedImage?
-      for type in uploadImageTypes where declaredTypes.contains(type.identifier) {
-        if let data = board.data(forPasteboardType: type.identifier), !data.isEmpty {
-          original = EncodedImage(data: data, declaredType: type)
-          break
-        }
+      // Keep native indices intact. An unknown image UTI blocks a bitmap
+      // fallback when no supported encoded representation is available.
+      var offers = board.types.map { ["token": $0] }
+      if imageOffered {
+        offers.append(["token": "image/unsupported"])
       }
-      encodedImage = original
-      if original == nil, metadata.hasImages, let image = board.image {
-        content = .image(image)
+      let request: [String: Any] = [
+        "offers": offers,
+        "supported": captureFormats,
+        // UIPasteboard.types order has not passed native owner-order acceptance.
+        "owner_ordered": false,
+        "bitmap_available": metadata.hasImages,
+        "host_max_bytes": maxImageBytes,
+      ]
+      var error: NSError?
+      let raw: String?
+      if let payload = try? JSONSerialization.data(withJSONObject: request) {
+        raw = MobileDecideImageCapture(String(decoding: payload, as: UTF8.self), &error)
       } else {
-        content = nil
+        raw = nil
+      }
+      if error != nil || raw == nil || raw?.isEmpty == true {
+        captureFailure = "unavailable"
+      } else if let data = raw?.data(using: .utf8),
+                let choice = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let action = choice["action"] as? String {
+        switch action {
+        case "read_encoded":
+          guard let token = choice["token"] as? String,
+                let mime = choice["mime"] as? String,
+                let bytes = board.data(forPasteboardType: token), !bytes.isEmpty else {
+            captureFailure = "unavailable"
+            break
+          }
+          let limit = choice["max_bytes"] as? Int64 ?? maxImageBytes
+          if Int64(bytes.count) > limit {
+            captureFailure = "limit_exceeded"
+          } else {
+            encodedImage = EncodedImage(data: bytes, mime: mime)
+            if mime == "image/png" { content = .png(bytes) }
+          }
+        case "derived_bitmap_png":
+          content = board.image.map(Content.image)
+          if content == nil { captureFailure = "unavailable" }
+        case "reject":
+          captureFailure = choice["code"] as? String ?? "unsupported"
+        case "none":
+          break
+        default:
+          captureFailure = "unavailable"
+        }
+      } else {
+        captureFailure = "unavailable"
       }
     }
     guard version(of: board) == expected else { return nil }
-    return (Snapshot(version: expected, content: content, metadata: metadata), encodedImage)
+    let snapshot = Snapshot(version: expected, content: content, metadata: metadata,
+                            encodedImage: encodedImage, captureFailure: captureFailure)
+    return (snapshot, encodedImage)
   }
 
   static func renderUploadPNG(_ image: UIImage) throws -> Data {
@@ -257,6 +284,14 @@ enum IOSClipboard {
       guard let data = image.pngData() else { return nil }
       raw = engine.importBytes("image/png", fileName: "", data: data, error: &error)
     }
+    if let error { throw error }
+    let result = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
+    return result?["lease_id"] as? String
+  }
+
+  static func stageEncoded(_ encoded: EncodedImage, in engine: MobileEngine, copyID: String) throws -> String? {
+    var error: NSError?
+    let raw = engine.importBytes(encoded.mime, fileName: "", data: encoded.data, error: &error)
     if let error { throw error }
     let result = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
     return result?["lease_id"] as? String

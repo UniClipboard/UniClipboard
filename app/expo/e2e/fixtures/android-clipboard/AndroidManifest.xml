@@ -2,6 +2,10 @@
     package="app.uniclipboard.e2e.clipboard">
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
     <application android:label="Clipboard Fixture" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <activity android:name=".ClipboardFixture" android:exported="true" />
+        <activity android:name=".ClipboardFixture" android:exported="true"
+            android:launchMode="singleTop" />
+        <provider android:name=".ImageProvider"
+            android:authorities="app.uniclipboard.e2e.clipboard.images"
+            android:exported="true" android:grantUriPermissions="true" />
     </application>
 </manifest>

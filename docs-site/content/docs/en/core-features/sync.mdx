@@ -92,7 +92,7 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
 | **Files** | Default per-file limit is **100 MB** (`limits.max_file_bytes`); larger files still enter local history but are not auto-sent |
 | **Folders** | **Not synced automatically** by default (only a source reference is recorded locally); send explicitly, see [Folders](#folders) |
 
-When you copy an image on macOS, Unic keeps the PNG, TIFF, or JPEG data supplied by the source app. A TIFF or JPEG clipboard image can be up to 128 MiB before transport compression. TIFF is compressed without loss during transfer. The receiving device restores the original bytes and saves it as an image. Update the receiving device if the send status asks for an update. Unic keeps the original image in local history for you to send again.
+When you copy an image on macOS, Unic can keep the original PNG, JPEG, TIFF, WebP, GIF, HEIC, or HEIF bytes if the source app provides an encoded representation. The limit is 64 MiB for PNG and 128 MiB for each other format. TIFF can be compressed without loss during transfer. The receiving device must support the corresponding original-image capability; update it if the send status asks for an update. Unic keeps the selected original bytes in local history for you to send again.
 
 Manual clipboard upload on iOS and Android preserves the encoded image when the clipboard provides it. Images copied as files from Finder or imported as files, including JPEG and HEIC, follow the file sync settings.
 

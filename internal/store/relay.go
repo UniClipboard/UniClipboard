@@ -37,14 +37,15 @@ var (
 // RelayRoute is the secret routing information a peer advertised so this device
 // can upload E2EE transfers to its mailbox while P2P is offline.
 type RelayRoute struct {
-	DeviceID       string
-	RelayOrigin    string
-	MailboxID      string
-	DeliveryToken  string
-	MaxBytes       int64
-	Epoch          uint64
-	UpdatedMs      int64
-	OriginalImages bool
+	DeviceID         string
+	RelayOrigin      string
+	MailboxID        string
+	DeliveryToken    string
+	MaxBytes         int64
+	Epoch            uint64
+	UpdatedMs        int64
+	OriginalImages   bool
+	OriginalImagesV2 bool
 }
 
 // RelayToken is the per-peer delivery token this device issued for its own mailbox.
@@ -58,6 +59,9 @@ type RelayToken struct {
 }
 
 func (s *Store) UpsertRelayRoute(r RelayRoute) error {
+	if r.OriginalImagesV2 && !r.OriginalImages {
+		return errors.New("store: original_images_v2 requires original_images")
+	}
 	if r.UpdatedMs <= 0 {
 		r.UpdatedMs = time.Now().UnixMilli()
 	}
@@ -87,15 +91,24 @@ func (s *Store) UpsertRelayRoute(r RelayRoute) error {
 	if err != nil {
 		return err
 	}
+	if r.OriginalImagesV2 {
+		_, err = tx.Exec(`INSERT OR IGNORE INTO device_relay_original_images_v2 (device_id) VALUES (?)`, r.DeviceID)
+	} else {
+		_, err = tx.Exec(`DELETE FROM device_relay_original_images_v2 WHERE device_id = ?`, r.DeviceID)
+	}
+	if err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
 func (s *Store) RelayRoute(deviceID string) (RelayRoute, error) {
 	var r RelayRoute
 	err := s.db.QueryRow(`SELECT route.device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms,
-		EXISTS (SELECT 1 FROM device_relay_original_images AS i WHERE i.device_id = route.device_id)
+		EXISTS (SELECT 1 FROM device_relay_original_images AS i WHERE i.device_id = route.device_id),
+		EXISTS (SELECT 1 FROM device_relay_original_images_v2 AS i WHERE i.device_id = route.device_id)
 		FROM device_relay_routes AS route WHERE route.device_id = ?`, deviceID).
-		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs, &r.OriginalImages)
+		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs, &r.OriginalImages, &r.OriginalImagesV2)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RelayRoute{}, ErrRelayRouteNotFound
 	}

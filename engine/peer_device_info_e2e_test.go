@@ -3,12 +3,18 @@ package engine
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -16,6 +22,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
+	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -28,18 +35,40 @@ type wireFrameRecord struct {
 
 type deviceInfoTestTransport struct {
 	*fakeNet
-	stripDeviceInfoCap     atomic.Bool
-	stripOriginalImagesCap bool
-	dropOwnDeviceInfo      atomic.Bool
+	stripDeviceInfoCap       atomic.Bool
+	stripOriginalImagesCap   bool
+	stripOriginalImagesV2Cap bool
+	dropOwnDeviceInfo        atomic.Bool
+	blocked                  atomic.Bool
 
 	mu                  sync.Mutex
+	conns               map[net.Conn]struct{}
 	inbound             []wireFrameRecord
 	injectQueue         [][]byte
 	injectAfterDevQueue [][]byte
 }
 
 func newDeviceInfoTestTransport(t *testing.T) *deviceInfoTestTransport {
-	return &deviceInfoTestTransport{fakeNet: newFakeNet(t)}
+	return &deviceInfoTestTransport{fakeNet: newFakeNet(t), conns: make(map[net.Conn]struct{})}
+}
+
+func (tr *deviceInfoTestTransport) SetBlocked(blocked bool) {
+	tr.blocked.Store(blocked)
+	if !blocked {
+		return
+	}
+	tr.mu.Lock()
+	for conn := range tr.conns {
+		_ = conn.Close()
+	}
+	clear(tr.conns)
+	tr.mu.Unlock()
+}
+
+func (tr *deviceInfoTestTransport) track(conn net.Conn) {
+	tr.mu.Lock()
+	tr.conns[conn] = struct{}{}
+	tr.mu.Unlock()
 }
 
 func frameControlJSON(v any) []byte {
@@ -126,10 +155,14 @@ func (tr *deviceInfoTestTransport) Listen(ctx context.Context) (net.Listener, er
 }
 
 func (tr *deviceInfoTestTransport) Dial(ctx context.Context, addr string) (net.Conn, error) {
+	if tr.blocked.Load() {
+		return nil, net.ErrClosed
+	}
 	c, err := tr.fakeNet.Dial(ctx, addr)
 	if err != nil {
 		return nil, err
 	}
+	tr.track(c)
 	return &deviceInfoConn{Conn: c, tr: tr}, nil
 }
 
@@ -139,11 +172,18 @@ type deviceInfoListener struct {
 }
 
 func (l *deviceInfoListener) Accept() (net.Conn, error) {
-	c, err := l.Listener.Accept()
-	if err != nil {
-		return nil, err
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		if l.tr.blocked.Load() {
+			_ = c.Close()
+			continue
+		}
+		l.tr.track(c)
+		return &deviceInfoConn{Conn: c, tr: l.tr}, nil
 	}
-	return &deviceInfoConn{Conn: c, tr: l.tr}, nil
 }
 
 // deviceInfoConn inspects and optionally mutates/injects control frames on
@@ -187,12 +227,13 @@ func (c *deviceInfoConn) Read(p []byte) (int, error) {
 		_ = json.Unmarshal(payload, &envelope)
 		c.tr.recordInbound(envelope.T, payload, c.afterVerdict)
 
-		if envelope.T == "hello" && (c.tr.stripDeviceInfoCap.Load() || c.tr.stripOriginalImagesCap) {
+		if envelope.T == "hello" && (c.tr.stripDeviceInfoCap.Load() || c.tr.stripOriginalImagesCap || c.tr.stripOriginalImagesV2Cap) {
 			var h wire.Hello
 			if json.Unmarshal(payload, &h) == nil {
 				h.Caps = slices.DeleteFunc(h.Caps, func(cap string) bool {
 					return cap == wire.CapDeviceInfo && c.tr.stripDeviceInfoCap.Load() ||
-						cap == wire.CapOriginalImages && c.tr.stripOriginalImagesCap
+						cap == wire.CapOriginalImages && c.tr.stripOriginalImagesCap ||
+						cap == "original_images_v2" && c.tr.stripOriginalImagesV2Cap
 				})
 				if rewritten, err := json.Marshal(h); err == nil {
 					payload = rewritten
@@ -265,6 +306,112 @@ func TestOriginalImageLegacyPeerE2E(t *testing.T) {
 	deliverTextAndWait(t, a.e, b.e, "legacy-compatible clipboard")
 }
 
+func TestOriginalImageV2LegacyPeerE2E(t *testing.T) {
+	relay := relayserver.New(relayserver.Config{})
+	server := httptest.NewServer(http.HandlerFunc(relay.ServeHTTP))
+	t.Cleanup(server.Close)
+	t.Cleanup(relay.Close)
+	trA, trB := newDeviceInfoTestTransport(t), newDeviceInfoTestTransport(t)
+	trA.stripOriginalImagesV2Cap = true
+	a := newDeviceInfoRelayNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, server.URL)
+	b := newDeviceInfoRelayNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, server.URL)
+	start(t, a)
+	start(t, b)
+	pairTwo(t, a, b)
+	eventually(t, "legacy peer relay route ready", func() bool {
+		devices, err := a.e.ListDevices(bg)
+		return err == nil && len(devices) == 1 && len(devices[0].Bindings) == 1 && devices[0].Bindings[0].RelayRouteReady
+	})
+	encoded, err := os.ReadFile(filepath.Join("testdata", "original-image-v2", "animation.gif"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{{
+		MIME: "image/gif", Size: int64(len(encoded)), Reader: bytes.NewReader(encoded),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.e.ReleaseContent(bg, handle.LeaseID) }()
+	id, err := submit(a.e, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := waitSend(t, a.e, id)
+	if len(op.Targets) != 1 || op.Targets[0].State != TargetFailed ||
+		op.Targets[0].Error == nil || op.Targets[0].Error.Code != CodeUnsupported ||
+		op.Targets[0].Error.Message != OriginalImageUpgradeMessage {
+		t.Fatalf("expected v2 unsupported target, got %+v", op.Targets)
+	}
+	if items := received(b.e); len(items) != 0 {
+		t.Fatal("legacy target received a v2 image without negotiation")
+	}
+	var jpegBytes bytes.Buffer
+	if err := jpeg.Encode(&jpegBytes, image.NewGray(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{{
+		MIME: MimeJPEG, Size: int64(jpegBytes.Len()), Reader: &jpegBytes,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.e.ReleaseContent(bg, legacy.LeaseID) }()
+	legacyID, err := submit(a.e, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent := waitSend(t, a.e, legacyID); len(sent.Targets) != 1 || sent.Targets[0].State != TargetSent {
+		t.Fatalf("v1 image was rejected by v2 gate: %+v", sent.Targets)
+	}
+	beforeOffline := len(received(b.e))
+
+	trA.SetBlocked(true)
+	trB.SetBlocked(true)
+	eventually(t, "legacy peer direct session closed with relay route retained", func() bool {
+		devices, err := a.e.ListDevices(bg)
+		return err == nil && len(devices) == 1 && len(devices[0].Bindings) == 1 &&
+			devices[0].Bindings[0].Connection != Connected && devices[0].Bindings[0].RelayRouteReady
+	})
+	offlineID, err := submit(a.e, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offline := waitSend(t, a.e, offlineID)
+	if len(offline.Targets) != 1 || offline.Targets[0].State != TargetFailed ||
+		offline.Targets[0].Error == nil || offline.Targets[0].Error.Code != CodeUnsupported ||
+		offline.Targets[0].Error.Message != OriginalImageUpgradeMessage {
+		t.Fatalf("expected offline legacy route to reject v2 image, got %+v", offline.Targets)
+	}
+	if items := received(b.e); len(items) != beforeOffline {
+		t.Fatalf("legacy target received an offline v2 image: %+v", items)
+	}
+	jpegID, err := submit(a.e, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jpegSend := waitSend(t, a.e, jpegID)
+	if len(jpegSend.Targets) != 1 || jpegSend.Targets[0].State != TargetSent ||
+		jpegSend.Targets[0].TransportRoute != RouteRelay {
+		t.Fatalf("v1 JPEG was rejected on offline relay route: %+v", jpegSend.Targets)
+	}
+	receipt, err := json.MarshalIndent(map[string]any{
+		"source_sha256":        fmt.Sprintf("%x", sha256.Sum256(encoded)),
+		"offline_gif":          string(offline.Targets[0].Error.Code),
+		"offline_jpeg_route":   string(jpegSend.Targets[0].TransportRoute),
+		"offline_jpeg_state":   string(jpegSend.Targets[0].State),
+		"relay_route_retained": true,
+		"replay":               "TMPDIR=/private/tmp go test -count=1 -run '^TestOriginalImageV2LegacyPeerE2E$' ./engine -v -artifacts",
+	}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(t.ArtifactDir(), "original-image-v2-legacy-relay.json"), receipt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("legacy Relay receipt: %s", receipt)
+}
+
 type capturedDeviceInfoCallback struct {
 	connID string
 	token  string
@@ -329,6 +476,21 @@ func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, in
 		DataDir:         dir,
 		LocalDeviceInfo: info,
 		Plugins:         []PluginInstance{{Plugin: p, Builtin: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close(bg) })
+	return node{e: e, dir: dir}
+}
+
+func newDeviceInfoRelayNode(t *testing.T, dir string, tr *deviceInfoTestTransport, info DeviceInfo, relayURL string) node {
+	t.Helper()
+	settings := DefaultSettings()
+	settings.Sync.Relay = RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 2 << 20}
+	e, err := New(bg, Options{
+		DataDir: dir, LocalDeviceInfo: info, Settings: settings,
+		Plugins: []PluginInstance{{Plugin: tailcat.NewOn(tr), Builtin: true}},
 	})
 	if err != nil {
 		t.Fatal(err)

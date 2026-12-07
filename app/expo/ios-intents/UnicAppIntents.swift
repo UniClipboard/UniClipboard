@@ -113,7 +113,7 @@ struct SyncContentToUnicIntent: AppIntent {
     let type = file.type
 
     if let type, type.conforms(to: .image) {
-      return .image(data, mimeType: type.preferredMIMEType ?? "image/png")
+      return .image(data, mimeType: type.preferredMIMEType ?? type.identifier)
     }
     if let type, (type.conforms(to: .plainText) || type.conforms(to: .url)) {
       if let text = String(data: data, encoding: .utf8),
@@ -140,6 +140,7 @@ struct SyncContentToUnicIntent: AppIntent {
     case targetUnavailable
     case busy
     case tooLarge
+    case unsupported
     case savedLocally
     case failed
   }
@@ -157,6 +158,7 @@ struct SyncContentToUnicIntent: AppIntent {
       case .targetUnavailable: return "目标设备不可用。"
       case .busy: return "Unic 正忙，请稍后重试。"
       case .tooLarge: return "内容过大，超出快捷指令同步限制。"
+      case .unsupported: return "此图片格式暂不支持同步。"
       case .savedLocally: return "已保存到 Unic，尚未确认送达。"
       case .failed: return "同步失败，请打开 Unic 检查连接状态。"
       }
@@ -168,6 +170,7 @@ struct SyncContentToUnicIntent: AppIntent {
     case .targetUnavailable: return "Target device is unavailable."
     case .busy: return "Unic is busy. Please try again."
     case .tooLarge: return "Content is too large to sync via Shortcuts."
+    case .unsupported: return "This image format is not supported for sync."
     case .savedLocally: return "Saved to Unic. Delivery is unconfirmed."
     case .failed: return "Sync failed. Open Unic to check connection status."
     }
@@ -199,6 +202,8 @@ struct SyncContentToUnicIntent: AppIntent {
       return localized(.emptyContent)
     case .tooLarge:
       return localized(.tooLarge)
+    case .unsupported:
+      return localized(.unsupported)
     case .failed:
       return localized(.failed)
     }

@@ -111,6 +111,9 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	func(tx *sql.Tx) error {
 		return ensureColumn(tx, "sync_dedup", "relay_signature", "TEXT NOT NULL DEFAULT ''")
 	},
+	execStep(`CREATE TABLE IF NOT EXISTS device_relay_original_images_v2 (
+  device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
+) WITHOUT ROWID;`), // v2 original-image capability on saved Relay routes (0054)
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {

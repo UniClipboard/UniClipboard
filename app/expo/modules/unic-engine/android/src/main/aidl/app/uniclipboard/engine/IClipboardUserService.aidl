@@ -8,7 +8,7 @@ interface IClipboardUserService {
     String getPrimaryClipStamp();
     String getPrimaryClipJson();
     @nullable String getPrimaryClipVersion();
-    boolean copyPrimaryClipToFile(in ParcelFileDescriptor destination);
+    String copyPrimaryClipToFile(in ParcelFileDescriptor destination, String expectedVersion);
     @nullable String setPrimaryClipText(String text, @nullable String expectedVersion);
     boolean resolveBackgroundClipboardRestriction();
     void destroy();

@@ -1,0 +1,143 @@
+{
+  "schema": "0053-step10-ios-route-diagnosis-v1",
+  "date": "2026-12-07",
+  "source_head": "1c3fffd35d2b883c1c3e57cb538a845b055ddef2",
+  "device": {
+    "name": "Unic 2738 iOS Native 20261207",
+    "udid": "C1E50402-B1A7-4AD2-961A-2845CE0775B7",
+    "runtime": "iOS 26.3 Simulator"
+  },
+  "first_failures": [
+    {
+      "route": "keyboard_heic_capture_and_lock_handoff",
+      "status": "FAIL",
+      "receipt": "/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T051901867835Z/receipt.json"
+    },
+    {
+      "route": "keyboard_gif_capture_and_lock_handoff",
+      "status": "FAIL",
+      "receipt": "/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T052148396405Z/receipt.json"
+    },
+    {
+      "route": "shortcuts_heif_select_file_initial",
+      "status": "NOT_RUN",
+      "reason": "The Files picker had no exposed local document provider",
+      "screenshot": "/private/tmp/unic2738-ios-keyboard-diagnostic/file-picker-browse.png"
+    }
+  ],
+  "controlled_results": [
+    {
+      "route": "keyboard_heic_capture_after_explicit_paste_permission",
+      "status": "PASS",
+      "source_bytes": 30962,
+      "history_seq": 1,
+      "kind": "image",
+      "part_kind": "rep",
+      "mime": "image/heic",
+      "source_part_and_blob_sha256": "ce6f5228e0c123414425e7f46cccfd4a945e0288e93308f0b915cf921bb0bea4",
+      "keyboard_binary_sha256": "c41b746f5e23e61c2d2c684651a9df60b68ae26b9f57a8d64e689a991e479e47",
+      "setup_limit": "The diagnostic installation used a new isolated App Group database initialized by a Go Engine host"
+    },
+    {
+      "route": "normal_system_keyboard_switch",
+      "status": "PASS",
+      "engine_close": "succeeded within four milliseconds",
+      "flock_after_switch": "FREE",
+      "lifecycle_log": "/private/tmp/unic2738-ios-keyboard-diagnostic/step10-lifecycle-notification-probe.log",
+      "lifecycle_log_sha256": "e3891bf372e0e2a1a5e15d9640601b953159496b4c10c327c7f8b7d7519fe518",
+      "keyboard_binary_sha256": "b1cbbe02f9301af0989091d7cc235c6bbb3578a714f78aa371314bb46941e6e8"
+    },
+    {
+      "route": "paste_alert_interrupted_keyboard_transition",
+      "status": "NOT_RUN",
+      "flock_while_alert_visible": "HELD",
+      "keyboard_switch_completed": false,
+      "note": "The screenshot shows the Unic keyboard beneath the alert. This probe cannot explain the first handoff failure."
+    },
+    {
+      "route": "shortcuts_get_clipboard_public_heif",
+      "status": "FAIL",
+      "observed": "Shortcuts requested a Content value before AppIntent.perform",
+      "content_graph": "empty item",
+      "screenshot": "/private/tmp/unic2738-ios-keyboard-diagnostic/shortcut-content-graph-second-result.png"
+    },
+    {
+      "route": "shortcuts_select_file_heif",
+      "status": "PASS",
+      "source_bytes": 496,
+      "source_fixture": "app/expo/e2e/fixtures/ios-clipboard/issue2738-still.heif",
+      "history_seq": 4,
+      "kind": "image",
+      "origin_kind": "explicit",
+      "part_kind": "rep",
+      "mime": "image/heif",
+      "source_part_and_blob_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "fixture_binary_sha256": "86acfabab2d47bcb3081b777d927ba3e7d61f6e93f86ac021d47484b7172e638",
+      "fixture_info_plist_sha256": "cd5b318fa2d197ea8ebb9ff9a07e2e71eda9184a5aaf0162c5b4dbeab9b9b1aa",
+      "screenshot": "/private/tmp/unic2738-ios-files-fixture/after-select.png",
+      "screenshot_sha256": "89bc76c53fcd5dc43364152fdba967863b7d19230a7598b6b59dc41c23916a86"
+    },
+    {
+      "route": "photos_heic_get_clipboard_shortcuts",
+      "status": "PASS",
+      "source_bytes": 30962,
+      "history_seq": 5,
+      "kind": "image",
+      "origin_kind": "explicit",
+      "part_kind": "rep",
+      "mime": "image/heic",
+      "source_part_and_blob_sha256": "ce6f5228e0c123414425e7f46cccfd4a945e0288e93308f0b915cf921bb0bea4",
+      "stored_blob_id": "d35f661e5865ce5ae4231555cbb09b12",
+      "clipboard_offer_readback": "NOT_RUN",
+      "first_run_content_prompt": false,
+      "installed_main_binary_sha256": "a8e61a2dd2e47a1d25494a776f19831b8b6f73fdba6c1370630af47f62b2a58c",
+      "first_run_screenshot": "/private/tmp/unic2738-ios-real-source-20261207/shortcuts-photos-heic-first-result.png",
+      "first_run_screenshot_sha256": "b01ffa834f4258be2f3fbee1ef504e3b39c4acd0e50942b22490bac2dd0c1705"
+    }
+  ],
+  "followup_keyboard_handoff": {
+    "status": "PASS_WITH_FIRST_FAILURE_OPEN",
+    "device": "C1E50402-B1A7-4AD2-961A-2845CE0775B7",
+    "fixture_source_sha256": "193b12f2cad21e89cb60e4a5bc36592907b39cf51b888a3b870bbfd14d3edc13",
+    "fixture_executable_sha256": "fe40d8fbbb6e46a7a73054608000d494c7d3335812190f5935f9f1a950583e27",
+    "first_selection": {
+      "status": "PRECONDITION_FAILED",
+      "reason": "System paste permission alert blocked keyboard selection",
+      "receipt": "/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T070430433464Z/receipt.json"
+    },
+    "controlled_route": {
+      "permission": "Explicitly allowed in the simulator",
+      "source_bytes": 542,
+      "source_sha256": "972f66d0415c7ec819016c08db2e122cbece1b1c9d7a0710101b75eb8a33207f",
+      "history_seq": 8,
+      "history_kind": "image",
+      "part_kind": "rep",
+      "mime": "image/heic",
+      "stored_sha256": "972f66d0415c7ec819016c08db2e122cbece1b1c9d7a0710101b75eb8a33207f",
+      "lock_before_switch": "HELD; keyboard process had a writable lock descriptor",
+      "system_keyboard_visible_after_switch": true,
+      "close_log": "Keyboard Engine released in 9 ms",
+      "lock_after_switch": "FREE by nonblocking flock; keyboard process retained only a read-only descriptor",
+      "after_permission_screenshot": "/private/tmp/unic2738-allow-paste-result.png",
+      "after_permission_screenshot_sha256": "edde68a4793d3f15a5db7e19bd96ec600edcac48895ec3aa12f1a0135cbe07da",
+      "after_switch_screenshot": "/private/tmp/unic2738-after-clean-switch.png",
+      "after_switch_screenshot_sha256": "f31e0ad609f3f83e8ac40098f2509c8757639e1f7770672a413fbc7403322451",
+      "lifecycle_log": "/private/tmp/unic2738-clean-switch-lifecycle.log",
+      "lifecycle_log_sha256": "a5312ba05d3f03544ec4965ee6e68b7d048cbacfaa8ad69d14407ff226a71fa3"
+    },
+    "unresolved": "The first red run showed the system keyboard and a held lock, but did not log callback, queue, or close stages."
+  },
+  "real_photos_heif_probe": {
+    "status": "NOT_RUN",
+    "generated_source_sha256": "03735962e1d8c0f8a6b5e562b3dbfedd72c095108e08fa6ee26b167ae4497b63",
+    "generation": "sips -s format png step10-debug.heic --out native-source.png; heif-enc -q 90 -o native-source.heif native-source.png",
+    "simctl_addmedia": "FAIL: File type unsupported, NSPOSIXErrorDomain 22"
+  },
+  "not_run": [
+    "physical_iPhone_permission_and_suspension",
+    "main_app_first_run_after_diagnostic_installation",
+    "keyboard_other_image_formats_and_limit_terminals",
+    "shortcuts_other_image_formats",
+    "real_photos_heif_get_clipboard: simctl addmedia rejected the generated HEIF source"
+  ]
+}

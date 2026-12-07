@@ -36,7 +36,8 @@ func (b *TrackedBoard) ReadForCapture() (clip.Snapshot, string, error) {
 	return readForCapture(b.board)
 }
 
-func (b *TrackedBoard) SupportsOriginalImages() bool { return supportsOriginalImages(b.board) }
+func (b *TrackedBoard) SupportsOriginalImages() bool    { return supportsOriginalImages(b.board) }
+func (b *TrackedBoard) SupportsOriginalImageRead() bool { return supportsOriginalImageRead(b.board) }
 
 func (b *TrackedBoard) HasCopyID() bool {
 	native, ok := b.board.(copyIDBoard)

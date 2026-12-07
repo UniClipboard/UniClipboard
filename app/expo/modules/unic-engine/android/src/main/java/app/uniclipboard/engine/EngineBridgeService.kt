@@ -183,6 +183,7 @@ class EngineBridgeService : Service() {
         if (args.getBoolean(0)) UnicEngineHost.onActivityEntersForeground(app, ::hasWindowFocus)
         else UnicEngineHost.onActivityEntersBackground(app)
       }
+      "foregroundFocus" -> effect { UnicEngineHost.onActivityWindowFocusGained(app, ::hasWindowFocus) }
       "initialize" -> UnicEngineHost.initializeEngine(
         app, args.getString(0), args.getString(1), args.nullableString(2),
         args.nullableString(3), ::hasWindowFocus,

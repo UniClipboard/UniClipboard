@@ -1,6 +1,7 @@
 package nativeboard
 
 import (
+	"bytes"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"github.com/jezek/xgb/xproto"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 )
 
 // x11Clipboard owns an unmapped requestor or selection owner for CLIPBOARD.
@@ -60,6 +62,10 @@ func (c *x11Clipboard) atom(name string) xproto.Atom {
 }
 
 func (c *x11Clipboard) read(target xproto.Atom, format uint8) ([]byte, error) {
+	return c.readLimited(target, format, maxRepresentation)
+}
+
+func (c *x11Clipboard) readLimited(target xproto.Atom, format uint8, limit int64) ([]byte, error) {
 	err := xproto.ConvertSelectionChecked(c.conn, c.window, c.selection, target, c.property, xproto.TimeCurrentTime).Check()
 	if err != nil {
 		return nil, err
@@ -77,7 +83,7 @@ func (c *x11Clipboard) read(target xproto.Atom, format uint8) ([]byte, error) {
 			break
 		}
 	}
-	reply, err := c.readProperty()
+	reply, err := c.readProperty(limit)
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +92,13 @@ func (c *x11Clipboard) read(target xproto.Atom, format uint8) ([]byte, error) {
 			return nil, nil
 		}
 		return reply.Value, nil
+	}
+	return c.readIncremental(format, limit, reply.Value)
+}
+
+func (c *x11Clipboard) readIncremental(format uint8, limit int64, hint []byte) ([]byte, error) {
+	if len(hint) >= 4 && int64(xgb.Get32(hint)) > limit {
+		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
 	// ICCCM INCR transfers start with a size hint. Deleting each property
 	// acknowledges it and lets the owner publish the next chunk.
@@ -99,12 +112,15 @@ func (c *x11Clipboard) read(target xproto.Atom, format uint8) ([]byte, error) {
 		if !ok || change.Atom != c.property || change.Window != c.window || change.State != xproto.PropertyNewValue {
 			continue
 		}
-		reply, readErr := c.readProperty()
+		reply, readErr := c.readProperty(limit)
 		if readErr != nil {
 			return nil, readErr
 		}
-		if reply.Format != format || len(reply.Value) > maxRepresentation-len(data) {
-			return nil, errors.New("invalid or oversized X11 clipboard representation")
+		if reply.Format != format {
+			return nil, &imagecapture.Error{Code: imagecapture.InvalidArgument}
+		}
+		if int64(len(reply.Value)) > limit-int64(len(data)) {
+			return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 		}
 		if len(reply.Value) == 0 {
 			return data, nil
@@ -113,10 +129,10 @@ func (c *x11Clipboard) read(target xproto.Atom, format uint8) ([]byte, error) {
 	}
 }
 
-func (c *x11Clipboard) readProperty() (*xproto.GetPropertyReply, error) {
-	reply, err := xproto.GetProperty(c.conn, true, c.window, c.property, xproto.AtomAny, 0, maxRepresentation/4).Reply()
+func (c *x11Clipboard) readProperty(limit int64) (*xproto.GetPropertyReply, error) {
+	reply, err := xproto.GetProperty(c.conn, true, c.window, c.property, xproto.AtomAny, 0, uint32((limit+3)/4)).Reply()
 	if err == nil && reply.BytesAfter != 0 {
-		err = errors.New("oversized X11 clipboard property")
+		err = &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
 	return reply, err
 }
@@ -146,26 +162,68 @@ func readX11Clipboard() (clip.Snapshot, error) {
 	if !isWaylandSession() {
 		out.SourceApplication = x11Source(c.conn, owner)
 	}
-	targets, err := c.read(c.atom("TARGETS"), 32)
+	offered, imageOffers, imageAtoms, err := c.offers()
 	if err != nil {
 		return clip.Snapshot{}, err
 	}
-	offered := make(map[xproto.Atom]bool)
-	for len(targets) >= 4 {
-		offered[xproto.Atom(xgb.Get32(targets))] = true
-		targets = targets[4:]
+	out.Files, err = c.readFiles(offered)
+	if err != nil {
+		return clip.Snapshot{}, err
 	}
-	read := func(name string) ([]byte, error) {
-		atom := c.atom(name)
-		if len(offered) > 0 && !offered[atom] {
-			return nil, nil
-		}
-		return c.read(atom, 8)
-	}
-	for _, target := range []string{"text/uri-list", "x-special/gnome-copied-files"} {
-		data, err := read(target)
+	if len(out.Files) == 0 {
+		out.Parts, err = c.readText(offered)
 		if err != nil {
 			return clip.Snapshot{}, err
+		}
+		image, imageErr := c.readImage(imageOffers, imageAtoms)
+		if imageErr != nil {
+			return clip.Snapshot{}, imageErr
+		}
+		if image != nil {
+			out.Parts = append(out.Parts, *image)
+		}
+	}
+	if owner != selectionOwner(c.conn) {
+		return clip.Snapshot{}, errors.New("X11 clipboard changed during read")
+	}
+	return out, nil
+}
+
+func (c *x11Clipboard) offers() (map[xproto.Atom]bool, []imagecapture.Offer, []xproto.Atom, error) {
+	targets, err := c.read(c.atom("TARGETS"), 32)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	offered := make(map[xproto.Atom]bool)
+	var imageOffers []imagecapture.Offer
+	var imageAtoms []xproto.Atom
+	for len(targets) >= 4 {
+		atom := xproto.Atom(xgb.Get32(targets))
+		offered[atom] = true
+		name, nameErr := xproto.GetAtomName(c.conn, atom).Reply()
+		if nameErr != nil {
+			return nil, nil, nil, nameErr
+		}
+		imageOffers = append(imageOffers, imagecapture.Offer{Token: name.Name})
+		imageAtoms = append(imageAtoms, atom)
+		targets = targets[4:]
+	}
+	return offered, imageOffers, imageAtoms, nil
+}
+
+func (c *x11Clipboard) readTarget(name string, offered map[xproto.Atom]bool) ([]byte, error) {
+	atom := c.atom(name)
+	if len(offered) > 0 && !offered[atom] {
+		return nil, nil
+	}
+	return c.read(atom, 8)
+}
+
+func (c *x11Clipboard) readFiles(offered map[xproto.Atom]bool) ([]clip.File, error) {
+	for _, target := range []string{"text/uri-list", "x-special/gnome-copied-files"} {
+		data, err := c.readTarget(target, offered)
+		if err != nil {
+			return nil, err
 		}
 		var paths []string
 		for line := range strings.Lines(string(data)) {
@@ -174,29 +232,52 @@ func readX11Clipboard() (clip.Snapshot, error) {
 				paths = append(paths, u.Path)
 			}
 		}
-		out.Files = clipboardFiles(paths)
-		if len(out.Files) != 0 {
-			break
+		if files := clipboardFiles(paths); len(files) != 0 {
+			return files, nil
 		}
 	}
-	if len(out.Files) == 0 {
-		for _, spec := range x11Formats {
-			for _, name := range spec.targets {
-				data, err := read(name)
-				if err != nil {
-					return clip.Snapshot{}, err
-				}
-				if len(data) != 0 {
-					out.Parts = append(out.Parts, clip.Part{Format: spec.mime, Data: data})
-					break
-				}
+	return nil, nil
+}
+
+func (c *x11Clipboard) readText(offered map[xproto.Atom]bool) ([]clip.Part, error) {
+	var parts []clip.Part
+	for _, spec := range x11Formats {
+		if spec.mime == clip.PNG {
+			continue
+		}
+		for _, name := range spec.targets {
+			data, err := c.readTarget(name, offered)
+			if err != nil {
+				return nil, err
+			}
+			if len(data) != 0 {
+				parts = append(parts, clip.Part{Format: spec.mime, Data: data})
+				break
 			}
 		}
 	}
-	if owner != selectionOwner(c.conn) {
-		return clip.Snapshot{}, errors.New("X11 clipboard changed during read")
+	return parts, nil
+}
+
+func (c *x11Clipboard) readImage(offers []imagecapture.Offer, atoms []xproto.Atom) (*clip.Part, error) {
+	// TARGETS exposes offered atoms but does not establish preference order.
+	decision := imagecapture.Choose(imagecapture.Request{
+		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF},
+	})
+	if decision.Action == imagecapture.Reject {
+		return nil, &imagecapture.Error{Code: decision.Code}
 	}
-	return out, nil
+	if decision.Action == imagecapture.None {
+		return nil, nil
+	}
+	data, err := c.readLimited(atoms[decision.Rank], 8, decision.MaxBytes)
+	if err != nil {
+		return nil, err
+	}
+	if code := imagecapture.ValidateComplete(decision.MIME, bytes.NewReader(data), int64(len(data))); code != "" {
+		return nil, &imagecapture.Error{Code: code}
+	}
+	return &clip.Part{Format: decision.MIME, Data: data}, nil
 }
 
 func writeX11Clipboard(s clip.Snapshot) error {
@@ -224,12 +305,18 @@ func writeX11Clipboard(s clip.Snapshot) error {
 		add(c.atom("x-special/gnome-copied-files"), []byte("copy\n"+strings.Join(lines, "\n")))
 	} else {
 		for _, part := range s.Parts {
+			matched := false
 			for _, spec := range x11Formats {
 				if spec.mime == part.Format {
+					matched = true
 					for _, target := range spec.targets {
 						add(c.atom(target), part.Data)
 					}
 				}
+			}
+			if !matched {
+				c.conn.Close()
+				return &imagecapture.Error{Code: imagecapture.Unsupported}
 			}
 		}
 	}

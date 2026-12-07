@@ -1,0 +1,17 @@
+{
+  "source_baseline": "db3269e7e",
+  "source_sha256": {
+    "internal/nativeboard/board_desktop.go": "b3df177ad12d5cb59a9fe1eec813cded0dfbcfef9cf00e82d4be6aaec7f1c9df",
+    "internal/nativeboard/desktop_windows.go": "a64e37ffd5a56d35721761080015f39f9dd924c77c8b937638cd5fd4abeb5afd",
+    "internal/nativeboard/desktop_linux.go": "309c9b55b6a5547268c5abe1a76db7316e8a831081411246b1786d055f13656a",
+    "internal/nativeboard/clipboard_x11_linux.go": "1de8b7b94538261d864e3a70d2e762f7e0714d8b22d99b2c85d2ed19dc23ea19"
+  },
+  "windows_cross_build": "PASS",
+  "linux_cross_build": "PASS",
+  "windows_changed_code_lint": "PASS",
+  "linux_changed_code_lint": "PASS",
+  "windows_native_clipboard": "NOT_RUN",
+  "x11_native_clipboard": "NOT_RUN",
+  "wayland_native_clipboard": "NOT_RUN",
+  "wayland_new_formats": "DISABLED_UNBOUNDED_PIPE"
+}

@@ -53,3 +53,7 @@ Yes. `unic` and `unicd` have no GUI dependencies. See [Headless Deployment](../c
 ## Are iOS and Android supported?
 
 Yes. The iOS and Android apps embed the same sync engine as desktop, with local history, camera/photo/file sending, the iOS keyboard and Share Sheet extensions, Android background auto-sync, and v1 history migration. See the [Mobile Guide](../core-features/mobile).
+
+## Can iOS Shortcuts sync a HEIF image from the clipboard?
+
+Not yet. `Get Clipboard → Sync to Unic` currently does not support HEIF clipboard images. Use `Select File → Sync to Unic` in Shortcuts and choose the original HEIF file. This file route preserves the original image bytes. This limitation applies only to HEIF clipboard input through iOS Shortcuts.

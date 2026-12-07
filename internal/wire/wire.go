@@ -38,6 +38,7 @@ const (
 	CapRelayChunkProgress = "relay_chunk_progress"
 	CapDeviceInfo         = "device_info"
 	CapOriginalImages     = "original_images"
+	CapOriginalImagesV2   = "original_images_v2"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"

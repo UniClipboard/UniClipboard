@@ -75,6 +75,8 @@ GetItem 不分配内容租约。RetainHistoryContent 在单一提交点检查记
 
 History keeps TIFF and JPEG representations in private blobs with their original MIME, byte length, and bytes. Image-only content uses the `image` history kind. Retaining history pins the blob for the lifetime of the content lease and any open reader. Clients read the original bytes through `ReadContent`.
 
+The approved target extends original-byte image history and export to WebP, GIF, HEIC, and HEIF, while user-selected image files retain file kind. It also separates retained original bytes from native clipboard write-back. See the [original clipboard image contract](original-image-contract.md). This target remains pending implementation and native acceptance.
+
 `UpdateItemRequest{ID HistoryID, ExpectedRevision uint64, Tags *[]string, ExpiresAtMs *int64}`：两个可选字段至少给一个；非 nil Tags 替换全部标签（空数组清空）；ExpiresAtMs 为 0 清除期限，为正则必须晚于提交时本机当前时间，负数无效。插件的 SetExpire(duration) 仍从原 commit 起算，管理 API 使用绝对时间。全部字段校验成功且 Revision 一致才原子更新；相同值为成功无变化，不递增修订、不发事件、不改变排序。
 
 `DeleteItemRequest{ID HistoryID, ExpectedRevision uint64}`。更新和删除都要求非零 ExpectedRevision；存在但修订不符报 conflict，未知/已删除/已到期报 not_found，不保留永久墓碑。删除不是幂等成功接口；发生超时可重新 GetItem 判断，不承诺跨重启请求去重。context 取消不撤销已提交变更。

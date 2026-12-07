@@ -1,0 +1,36 @@
+{
+  "source_head_before_change": "39dfc2647d32d10525b39dc3c1e4c3df04599dc4",
+  "apk_sha256": "18af4f3e90937d3428ed575913fd1c994dc5c6c3140ad52cff7c1bb7c9bb26cc",
+  "apk_manifest_min_sdk": 30,
+  "apk_manifest_target_sdk": 36,
+  "build": "./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain",
+  "build_status": "PASS",
+  "debug_prebuild_gradle_property": "android.minSdkVersion=30",
+  "production_prebuild_gradle_property": "android.minSdkVersion=30",
+  "api29": {
+    "avd": "Unic2738_Image_API29",
+    "os_api": 29,
+    "install_command": "adb -s emulator-5580 install -r /private/tmp/unic2738-android-api30-support-floor.apk",
+    "exit_code": 1,
+    "error_code": "INSTALL_FAILED_OLDER_SDK",
+    "requires_api": 30,
+    "status": "PASS"
+  },
+  "api30": {
+    "avd": "Unic2738_Image_API30",
+    "os_api": 30,
+    "install_command": "adb -s emulator-5580 install -r /private/tmp/unic2738-android-api30-support-floor.apk",
+    "exit_code": 0,
+    "installed_apk_sha256": "18af4f3e90937d3428ed575913fd1c994dc5c6c3140ad52cff7c1bb7c9bb26cc",
+    "installed_min_sdk": 30,
+    "status": "PASS"
+  },
+  "first_e2e_preflight_failure": {
+    "error": "Shizuku server or clipboard UserService is not running",
+    "cause": "The isolated AVD had rebooted and Shizuku had not restarted",
+    "product_capture_started": false,
+    "resolution": "Start the installed Shizuku shell server and confirm the clipboard UserService process before rerunning"
+  },
+  "api30_shizuku_e2e_receipt": "0053-android-support-floor-api30-e2e.json",
+  "api30_shizuku_e2e_status": "PASS"
+}

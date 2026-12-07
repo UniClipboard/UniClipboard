@@ -16,6 +16,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
@@ -93,7 +94,7 @@ internal class ShizukuClipboardController(
       .daemon(false)
       .processNameSuffix("clipboard")
       .debuggable(BuildConfig.DEBUG)
-      .version(7)
+      .version(8)
   }
 
   private val bindWatchdogRunnable: Runnable = Runnable {
@@ -554,7 +555,7 @@ internal class ShizukuClipboardController(
       true
     }
     if (!shouldBind) return
-    Log.i(TAG, "Binding ClipboardUserService (version=7)")
+    Log.i(TAG, "Binding ClipboardUserService (version=8)")
     workerHandler.removeCallbacks(bindWatchdogRunnable)
     workerHandler.postDelayed(bindWatchdogRunnable, BIND_STALE_TIMEOUT_MS)
     try {
@@ -629,33 +630,46 @@ internal class ShizukuClipboardController(
         }
       }
       "image" -> {
-        val mime = obj.optString("mimeType", "image/png").lowercase()
+        val listed = obj.optJSONArray("mimeTypes") ?: JSONArray().put(obj.optString("mimeType", ""))
+        val mimes = (0 until listed.length()).map { listed.optString(it) }
+          .filter { it.startsWith("image/", ignoreCase = true) }
+        if (mimes.isEmpty()) return
+        val mime = mimes.first().lowercase()
         val ext = when {
           mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
           mime.contains("gif") -> "gif"
           mime.contains("webp") -> "webp"
+          mime.contains("heic") -> "heic"
+          mime.contains("heif") -> "heif"
+          mime.contains("tiff") -> "tiff"
           else -> "png"
         }
         val dir = File(appContext.cacheDir, "unic-shizuku-clip").apply { mkdirs() }
         val dest = File(dir, "clip_${UUID.randomUUID()}.$ext")
-        val copied = try {
+        val copyStatus = try {
           ParcelFileDescriptor.open(
             dest,
             ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or
               ParcelFileDescriptor.MODE_READ_WRITE,
           ).use { pfd ->
-            service.copyPrimaryClipToFile(pfd)
+            service.copyPrimaryClipToFile(pfd, version.orEmpty())
           }
         } catch (error: Exception) {
           Log.w(TAG, "Shizuku copyPrimaryClipToFile threw ${error.javaClass.simpleName}")
-          false
+          "unavailable"
         }
-        if (copied && dest.length() > 0L) {
+        if (copyStatus == "ok" && dest.length() > 0L) {
           Log.d(TAG, "Staged background image via Shizuku (bytes=${dest.length()}, mime=$mime)")
-          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mime, version))
+          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mimes, version))
         } else {
-          Log.w(TAG, "Shizuku background image stage failed (copied=$copied, bytes=${dest.length()})")
+          Log.w(TAG, "Shizuku background image stage failed (status=$copyStatus, bytes=${dest.length()})")
           runCatching { dest.delete() }
+          val failure = when (copyStatus) {
+            "permission_denied", "source_changed", "limit_exceeded", "unsupported", "unavailable" -> copyStatus
+            else -> "unavailable"
+          }
+          Log.w(TAG, "Image capture failed: $failure")
+          onStateChanged("capture_failed:$failure")
         }
       }
     }

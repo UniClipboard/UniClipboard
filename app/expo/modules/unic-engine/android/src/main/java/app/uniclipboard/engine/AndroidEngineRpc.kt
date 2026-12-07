@@ -323,7 +323,8 @@ internal class AndroidContentFileOpener(
         val size = maxBytes.coerceAtMost(262144).toInt()
         val buffer = ByteArray(size)
         val count = stream.read(buffer, 0, size)
-        if (count <= 0) return ByteArray(0)
+        if (count < 0) return ByteArray(0)
+        if (count == 0) throw IOException("content stream made no progress")
         digest?.update(buffer, 0, count)
         return if (count == size) buffer else buffer.copyOf(count)
       }

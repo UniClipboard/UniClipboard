@@ -76,10 +76,11 @@ func runDesktop(args []string, started time.Time) error {
 	flags := flag.NewFlagSet("unic-desktop", flag.ContinueOnError)
 	cueFlag := flags.Bool("cue", false, "show the current Action Cue")
 	cueTrigger := flags.Bool("cue-trigger", false, "trigger the current Action Cue")
+	stackFlag := flags.Bool("stack", false, "toggle or show the Floating Stack overlay")
 	quickPanel := flags.Bool("quick-panel", false, "open or focus Quick Panel using an already running unicd")
 	mode := flags.String("mode", "", "normal or lightweight background startup policy; defaults to desktop.mode")
 	background := flags.Bool("background", false, "start without a GUI after setup; lightweight runs only unicd")
-	role := flags.String("role", "", "helper, gui, quick-panel, cue or update")
+	role := flags.String("role", "", "helper, gui, quick-panel, cue, stack or update")
 	command := flags.String("command", "", "send a private desktop role command")
 	payload := flags.String("payload", "null", "JSON command payload")
 	if err := flags.Parse(args); err != nil {
@@ -88,7 +89,7 @@ func runDesktop(args []string, started time.Time) error {
 	setFlags := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 	if *cueFlag || *cueTrigger {
-		if flags.NArg() != 0 || setFlags["quick-panel"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] ||
+		if flags.NArg() != 0 || setFlags["quick-panel"] || setFlags["stack"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] ||
 			setFlags["background"] || setFlags["mode"] || (*cueFlag && setFlags["cue-trigger"]) {
 			return errors.New("--cue and --cue-trigger must be used alone")
 		}
@@ -96,6 +97,12 @@ func runDesktop(args []string, started time.Time) error {
 			return runCueEntry()
 		}
 		return runCueTriggerEntry()
+	}
+	if *stackFlag {
+		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
+			return errors.New("--stack cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
+		}
+		return runStackEntry()
 	}
 	if *role == "tray" {
 		*role = string(desktopprocess.Helper)
@@ -401,6 +408,8 @@ func desktopCrashRole(role desktopprocess.Role) string {
 		return "gui"
 	case desktopprocess.QuickPanel:
 		return "quick_panel"
+	case desktopprocess.Stack:
+		return "stack"
 	case desktopprocess.Update:
 		return "update"
 	default:

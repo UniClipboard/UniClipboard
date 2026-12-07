@@ -81,6 +81,8 @@ session_pids() {
 	tray_pids
 	pgrep -f "$desktop --role gui\$" 2>/dev/null || true
 	pgrep -f "$desktop --role quick-panel\$" 2>/dev/null || true
+	pgrep -f "$desktop --role stack\$" 2>/dev/null || true
+	pgrep -f "$desktop --role cue\$" 2>/dev/null || true
 }
 session_idle() { [ -z "$(session_pids)" ]; }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
+	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -59,6 +61,8 @@ func runNativeRole(role desktopprocess.Role, settings *config.Manager) error {
 		return runPanel(settings)
 	case desktopprocess.Cue:
 		return runCueRole(settings)
+	case desktopprocess.Stack:
+		return runStackRole(settings)
 	case desktopprocess.Update:
 		return runUpdate(settings)
 	default:
@@ -100,6 +104,41 @@ func runTray(settings *config.Manager) (resultErr error) {
 		}
 		return value
 	})
+	stackSyncCh := make(chan stackhelper.Snapshot, 8)
+	stackCoord := stackhelper.New(stackhelper.Options{
+		Client: serviceClient,
+		Config: func() config.DesktopStack {
+			return settings.Current().Desktop.Stack
+		},
+		ShortcutsFn: func() stackhelper.SessionShortcuts {
+			return stackhelper.SessionShortcutsFromOverrides(settings.Current().Desktop.Shortcuts)
+		},
+		OnStateChange: func(snap stackhelper.Snapshot) {
+			cueCoord.SetSuppressed("floating_stack", snap.Active)
+			select {
+			case stackSyncCh <- snap:
+			default:
+				select {
+				case <-stackSyncCh:
+				default:
+				}
+				select {
+				case stackSyncCh <- snap:
+				default:
+				}
+			}
+		},
+	})
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case snap := <-stackSyncCh:
+				syncStackOverlay(ctx, r.dir, r.socket, snap)
+			}
+		}
+	}()
 	owner, err := desktopprocess.Acquire(ctx, r.dir, desktopprocess.Helper, func(call context.Context, command string, raw json.RawMessage) (any, error) {
 		switch command {
 		case "cue-visible", "cue-hidden":
@@ -113,6 +152,38 @@ func runTray(settings *config.Manager) (resultErr error) {
 				cueCoord.Wake()
 			}
 			return nil, nil
+		case "panel-visibility":
+			var in struct {
+				Visible bool `json:"visible"`
+			}
+			if err := json.Unmarshal(raw, &in); err != nil {
+				return nil, err
+			}
+			cueCoord.SetSuppressed("quick_panel", in.Visible)
+			return nil, nil
+		case "stack-start":
+			var req stackhelper.StartRequest
+			if len(raw) > 0 {
+				if err := json.Unmarshal(raw, &req); err != nil {
+					return nil, err
+				}
+			}
+			return stackCoord.Start(call, req), nil
+		case "stack-toggle":
+			return stackCoord.ToggleEmpty(call), nil
+		case "stack-status":
+			return stackCoord.Status(), nil
+		case "stack-prev":
+			return stackCoord.Prev(), nil
+		case "stack-next":
+			return stackCoord.Next(), nil
+		case "stack-skip":
+			return stackCoord.Skip(), nil
+		case "stack-paste":
+			err := stackCoord.PasteCurrent(call)
+			return stackCoord.Status(), err
+		case "stack-exit":
+			return stackCoord.Exit(), nil
 		default:
 			return r.handler(call, command, raw)
 		}
@@ -171,7 +242,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 		Config:     func() config.Desktop { return settings.Current().Desktop },
 		OnNavigate: openDesktopRoute,
 		OnError:    func(error) { logHostFailure() },
-		OnEvent:    cueCoord.Observe,
+		OnEvent: func(ev api.Event) {
+			cueCoord.Observe(ev)
+			stackCoord.Observe(ev)
+		},
 	})
 	r.testNotification = notifier.SendTest
 	mygo.App.OnNotificationClick(notifier.HandleClick)
@@ -188,6 +262,17 @@ func runTray(settings *config.Manager) (resultErr error) {
 	}
 	mygo.App.WhenReady(func() {
 		nativePlatform := quickpanel.NewNative()
+		var stackClipboard stackhelper.ClipboardApplier
+		if useDaemonClipboard {
+			adapter := daemonClipboard{daemon: serviceClient}
+			if runtime.GOOS == "linux" {
+				adapter.fallback = clipboardintegration.NewPanelClipboard(r.dir, newDesktopBoard())
+			}
+			stackClipboard = adapter
+		} else {
+			stackClipboard = clipboardintegration.NewPanelClipboard(r.dir, newDesktopBoard())
+		}
+		stackCoord.SetRuntime(nativePlatform, stackClipboard)
 		shortcuts := globalShortcuts{ctx: ctx}
 		var effective, listeningModifier string
 		var winVRuntimeReady bool
@@ -197,6 +282,9 @@ func runTray(settings *config.Manager) (resultErr error) {
 			desktopkeys.ShowMain:    showDesktop,
 			desktopkeys.ShowFavorites: func() {
 				nativeAsync(func(ctx context.Context) error { return r.openPanelFiltered(ctx, true) })
+			},
+			desktopkeys.ToggleStack: func() {
+				go func() { _ = stackCoord.ToggleEmpty(ctx) }()
 			},
 		}
 		r.capture = func() panelActivation {
@@ -329,7 +417,12 @@ func runTray(settings *config.Manager) (resultErr error) {
 		trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 		stopWake := watchSystemWake(ctx, r.socket)
 		go cueCoord.Run(ctx)
+		go stackCoord.Run(ctx)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			stackCoord.Stop()
+			closeStackCtx, closeStackCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			syncStackOverlay(closeStackCtx, r.dir, r.socket, stackhelper.Snapshot{Active: false})
+			closeStackCancel()
 			cueCoord.Stop()
 			if stopWake != nil {
 				stopWake()
@@ -356,6 +449,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 				if previous.Desktop.Cue.EnabledOrDefault() != current.Desktop.Cue.EnabledOrDefault() ||
 					previous.Desktop.Cue.Shortcut != current.Desktop.Cue.Shortcut {
 					cueCoord.Wake()
+				}
+				if previous.Desktop.Stack.DisplayModeOrDefault() != current.Desktop.Stack.DisplayModeOrDefault() ||
+					previous.Desktop.Stack.InterceptPasteOrDefault() != current.Desktop.Stack.InterceptPasteOrDefault() {
+					stackCoord.RefreshConfig()
 				}
 				reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
 				mygo.RunOnMain(func() {
@@ -562,6 +659,11 @@ func runPanel(settings *config.Manager) error {
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		cancel()
+		notifyCtx, notifyCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		_ = desktopprocess.Call(notifyCtx, dir, desktopprocess.Helper, "panel-visibility", struct {
+			Visible bool `json:"visible"`
+		}{Visible: false}, nil)
+		notifyCancel()
 		if panel != nil {
 			panel.Close()
 		}
@@ -590,6 +692,27 @@ func runPanel(settings *config.Manager) error {
 			} else {
 				reporter.SetAppState("background")
 			}
+			go func(v bool) {
+				notifyCtx, notifyCancel := context.WithTimeout(context.Background(), time.Second)
+				defer notifyCancel()
+				_ = desktopprocess.Call(notifyCtx, dir, desktopprocess.Helper, "panel-visibility", struct {
+					Visible bool `json:"visible"`
+				}{Visible: v}, nil)
+			}(visible)
+		})
+		panel.SetStackCallback(func(ids []string) {
+			go func(selected []string) {
+				callCtx, callCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer callCancel()
+				mode := stackhelper.ModeMultiSelect
+				if len(selected) == 0 {
+					mode = stackhelper.ModeEmptyCollect
+				}
+				_ = desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "stack-start", stackhelper.StartRequest{
+					Mode:       mode,
+					HistoryIDs: selected,
+				}, nil)
+			}(slices.Clone(ids))
 		})
 		panel.SetTelemetryCallback(qpReporter.Submit)
 		close(ready)

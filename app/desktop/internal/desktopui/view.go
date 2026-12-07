@@ -234,6 +234,7 @@ type viewState struct {
 	announcement                                                            announcementState
 	lightweightClose                                                        lightweightCloseState
 	quick                                                                   *quickPanelState
+	stackPreview                                                            *stackModePreviewPair
 	tags                                                                    []historyTag
 	tagManager                                                              tagManagerState
 	search                                                                  historySearchState

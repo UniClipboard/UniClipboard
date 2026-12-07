@@ -170,6 +170,7 @@ func TestParseRejects(t *testing.T) {
 		"relay bad url":       "[sync.relay]\nenabled = true\nurl = \"ftp://relay.example\"",
 		"relay over hard cap": "[sync.relay]\nenabled = true\nurl = \"https://relay.example\"\nmax_bytes = \"5GiB\"",
 		"bad quick panel pos": "[desktop]\nquick_panel_position = \"top\"",
+		"bad stack mode":      "[desktop.stack]\ndisplay_mode = \"floating\"",
 		"bad mirror http":     "[plugins]\nmirror_url = \"http://plugins.example.com\"",
 		"bad mirror creds":    "[plugins]\nmirror_url = \"https://user:pass@plugins.example.com\"",
 		"bad mirror query":    "[plugins]\nmirror_url = \"https://plugins.example.com?a=1\"",

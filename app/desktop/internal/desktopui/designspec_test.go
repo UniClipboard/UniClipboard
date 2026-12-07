@@ -14,6 +14,9 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/stackui"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -97,6 +100,9 @@ func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport
 		tt.Frame()
 		return tt, p.tr
 	}
+	if variant, ok := strings.CutPrefix(sceneID, "stack-cue:"); ok {
+		return renderStackCueDesignSpecScene(variant, locale, vp, scale, opts)
+	}
 
 	page, subTab, hasSub := strings.Cut(sceneID, ":")
 	d := newDemo(page, theme)
@@ -117,6 +123,85 @@ func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport
 	}
 	tt.Frame()
 	return tt, d.tr
+}
+
+func renderStackCueDesignSpecScene(variant, locale string, vp designspec.Viewport, scale float32, opts ui.TesterOptions) (*ui.Tester, designspec.TranslateFunc) {
+	snap := stackCueDesignSpecSnapshot(variant)
+	catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
+	if variant == "completed" {
+		catFrame.Mood = stackui.CatHappy
+	}
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		stackui.Render(c, stackui.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
+	}, vp.Width, vp.Height, opts)
+	if scale != 1 {
+		tt.SetScale(scale)
+	}
+	tt.Frame()
+	return tt, func(s string) string { return i18n.Translate(locale, s) }
+}
+
+func stackCueDesignSpecSnapshot(variant string) stackhelper.Snapshot {
+	switch variant {
+	case "empty":
+		return stackhelper.Snapshot{
+			Active:               true,
+			Mode:                 stackhelper.ModeEmptyCollect,
+			Capacity:             50,
+			PasteInterceptActive: true,
+		}
+	case "single":
+		return stackhelper.Snapshot{
+			Active:               true,
+			Mode:                 stackhelper.ModeMultiSelect,
+			Items:                []stackhelper.Entry{{HistoryID: "h1", Kind: "text", Title: "alice@example.com"}},
+			Index:                0,
+			Capacity:             50,
+			PasteInterceptActive: true,
+		}
+	case "full":
+		return stackhelper.Snapshot{
+			Active: true,
+			Mode:   stackhelper.ModeMultiSelect,
+			Items: []stackhelper.Entry{
+				{HistoryID: "h1", Kind: "text", Title: "alice@example.com"},
+				{HistoryID: "h2", Kind: "link", Title: "https://unic.app"},
+			},
+			Index:                0,
+			Capacity:             2,
+			Full:                 true,
+			PasteInterceptActive: true,
+		}
+	case "error":
+		return stackhelper.Snapshot{
+			Active:               true,
+			Mode:                 stackhelper.ModeMultiSelect,
+			Items:                []stackhelper.Entry{{HistoryID: "h1", Kind: "text", Title: "alice@example.com"}},
+			Index:                0,
+			Capacity:             50,
+			Error:                "Paste failed",
+			PasteInterceptActive: true,
+		}
+	case "completed":
+		return stackhelper.Snapshot{
+			Active:    false,
+			LastEvent: stackhelper.EventCompleted,
+			Capacity:  50,
+		}
+	default: // "active"
+		return stackhelper.Snapshot{
+			Active: true,
+			Mode:   stackhelper.ModeMultiSelect,
+			Items: []stackhelper.Entry{
+				{HistoryID: "h1", Kind: "text", Title: "alice@example.com"},
+				{HistoryID: "h2", Kind: "link", Title: "https://unic.app"},
+				{HistoryID: "h3", Kind: "text", Title: "third item"},
+			},
+			Index:                0,
+			Capacity:             50,
+			PasteInterceptActive: true,
+		}
+	}
 }
 
 func saveDesignSpecShot(t *testing.T, dir, filename string, img *image.RGBA) {

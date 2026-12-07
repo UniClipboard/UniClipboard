@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 type qpMultiDragItem struct {
@@ -399,6 +400,54 @@ func (p *quickPanelState) mergeAndApply(paste, keep bool) {
 	p.update()
 }
 
+func (p *quickPanelState) currentStackDisplayMode() string {
+	if p.live != nil {
+		return p.live.d.live.config.Config.Desktop.Stack.DisplayModeOrDefault()
+	}
+	if p.stackDisplayMode == config.StackDisplayCue {
+		return config.StackDisplayCue
+	}
+	return config.StackDisplayCursor
+}
+
+func (p *quickPanelState) toggleStackDisplayMode() {
+	next := config.StackDisplayCue
+	if p.currentStackDisplayMode() == config.StackDisplayCue {
+		next = config.StackDisplayCursor
+	}
+	if p.live != nil {
+		cfg := p.live.d.live.config.Config
+		cfg.Desktop.Stack.DisplayMode = next
+		p.live.d.live.config.Config.Desktop.Stack.DisplayMode = next
+		p.live.d.saveLiveConfig(cfg)
+	} else {
+		p.stackDisplayMode = next
+	}
+	p.update()
+}
+
+func (p *quickPanelState) startFloatingStack() {
+	if p.mergeBusy || !p.queryDue.IsZero() {
+		return
+	}
+	ids := slices.Clone(p.multiIDs)
+	if p.onStartStack != nil {
+		p.onStartStack(ids)
+	} else {
+		p.effects = append(p.effects, qpEffect{
+			Action: "start_stack",
+			Entry:  strings.Join(ids, ","),
+		})
+	}
+	p.menu = ""
+	p.resetMultiSelect()
+	if p.live != nil && p.live.system != nil {
+		p.live.system.Dismiss(true)
+	}
+	p.visible = false
+	p.update()
+}
+
 func (p *quickPanelState) renderMultiFooter(c *ui.Context, a qpPalette) {
 	items := p.multiSelectedEntries()
 	scale := zoomScale(p.textZoom)
@@ -481,6 +530,18 @@ func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, c
 			qpKeycap(c, p.commandLabel()+"C", a)
 		})
 		copyBtn.OnClick(func() { p.mergeAndApply(false, false) })
+
+		stackBtn := ui.ButtonBase(c.Key("multi-start-stack")).Label(p.tr("悬浮")).KeepFocus().Disabled(p.mergeBusy).Height(28).Radius(7).PaddingX(8).Row().Gap(4).AlignItems(ui.Center).Justify(ui.Center).Background(a.background).Border(1, a.border).TextColor(a.foreground).Shrink(0)
+		if p.mergeBusy {
+			stackBtn.Opacity(.45)
+		} else if stackBtn.Hovered() {
+			stackBtn.Background(a.muted)
+		}
+		stackBtn.Children(func() {
+			ui.Text(c, p.tr("悬浮")).FontSize(12 * scale).FontWeight(500).TextColor(a.foreground).SingleLine()
+			qpKeycap(c, "⇧⏎", a)
+		})
+		stackBtn.OnClick(p.startFloatingStack)
 	})
 }
 
@@ -502,11 +563,12 @@ func (p *quickPanelState) renderMultiSatellite(c *ui.Context, k desktopkit.Kit, 
 		ui.Text(c, fmt.Sprintf(p.tr("共 %d 项"), len(items))).FontSize(11 * scale).TextColor(a.quiet).Shrink(0)
 	})
 	if len(items) == 0 {
-		ui.Column(c).FillWidth().Grow(1).MinHeight(180).Padding(10, 14, 12, 14).Gap(6).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).FillWidth().Grow(1).MinHeight(150).Padding(10, 14, 12, 14).Gap(6).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, p.tr("在左侧按顺序勾选记录")).FontSize(13.5 * scale).FontWeight(600).TextColor(a.foreground)
 			ui.Text(c, p.tr("勾选顺序即合并顺序（① → ② → ③）")).FontSize(12 * scale).TextColor(a.quiet)
 			ui.Text(c, fmt.Sprintf(p.tr("点击行、%s点击、Shift+↑↓ 或 Space"), p.commandLabel())).FontSize(11.5 * scale).TextColor(a.quiet)
 		})
+		p.renderMultiFooter(c, a)
 		return
 	}
 	scroll := k.Scroll(c.Key("satellite-multi-scroll")).TrackScroll(&p.satelliteScroll).Grow(1).MinHeight(0)
@@ -518,6 +580,7 @@ func (p *quickPanelState) renderMultiSatellite(c *ui.Context, k desktopkit.Kit, 
 		})
 	})
 	p.renderMultiMergeBox(c, a, scale)
+	p.renderMultiFooter(c, a)
 }
 
 func (p *quickPanelState) renderMultiQueueRow(c *ui.Context, a qpPalette, idx int, entry qpEntry, scale float32) {

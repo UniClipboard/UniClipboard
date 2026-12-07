@@ -38,3 +38,7 @@ func (n *Node) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPerfQ
 func (n *Node) RegisterAuditPerfProcess(role string, pid int) bool {
 	return n.e.RegisterHostProcess(role, pid)
 }
+
+func (n *Node) UnregisterAuditPerfProcess(role string, expectedPID int) bool {
+	return n.e.UnregisterHostProcess(role, expectedPID)
+}

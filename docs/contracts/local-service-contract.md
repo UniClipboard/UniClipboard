@@ -883,14 +883,26 @@ clear operation. History and its files use a separate retention policy.
 
 | Method and path | Request | Result |
 |---|---|---|
-| `GET /v1/audit/perf` | `window` (`15m`, `1h`, `24h`, `7d`) and `runtime` (`all`, `core`, `proc`, `lua`, `builtin`). Defaults are `1h` and `all`. | `AuditPluginPerfResult` with sample timing, selected totals, and `plugins` rows. |
-| `POST /v1/audit/perf/process` | `{role, pid}` (maximum 4 KiB). Accepts `gui`, `helper`, `tray`, `quick_panel`, and `quick-panel`. A nonpositive `pid` removes the registration. | HTTP 204 on success. HTTP 400 for an invalid body or role. |
+| `GET /v1/audit/perf` | `window` (`15m`, `1h`, `24h`, `7d`) and `runtime` (`all`, `core`, `proc`, `lua`, `builtin`). Defaults are `1h` and `all`. | `AuditPluginPerfResult` with sample timing, selected totals, `plugins` rows, and optional `background_window`. |
+| `POST /v1/audit/perf/process` | `{role, pid, expected_pid?}` (maximum 4 KiB). Accepts `gui`, `helper`, `tray`, `quick_panel`, `quick-panel`, and `cue`. A nonpositive `pid` removes the registration; a positive `expected_pid` makes removal conditional on the current PID. | HTTP 204 on success, including a stale conditional removal. HTTP 400 for an invalid body, role, or negative `expected_pid`. |
 
 The result includes up to 24 timestamps with aligned CPU and memory series.
+Compression preserves window endpoints and prioritizes recent Cue lifecycle
+boundaries before other process boundaries. More than 24 boundaries cannot all
+be represented; older lower-priority boundaries may be omitted. Every series
+and total uses the returned timestamps.
 Rows carry runtime, last sampled state, activity measurements and any
 available memory readings. The performance snapshot uses data held in memory
 by the current Engine instance. See the [Engine audit contract](engine-contract.md#local-audit)
 for sampling and CPU attribution.
+
+`background_window` is present only after at least one complete GUI-free
+regular sample. It has `status` (`active` or `completed`), start/end times,
+duration, sample count, simultaneous resident CPU/memory averages and peaks,
+`processes`, and optional `on_demand`. The resident rows include only running
+`unicd`, Helper, and Quick Panel processes observed in that interval. Cue is
+listed in `on_demand`; GUI is never included. A completed window remains
+available after GUI reopens. The summary resets with the Engine instance.
 
 ## Action Cue slot
 

@@ -83,6 +83,37 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		<-ctx.Done()
 		return nil
 	}
+	if role == desktopprocess.Cue {
+		handler := func(_ context.Context, command string, _ json.RawMessage) (any, error) {
+			switch command {
+			case "status":
+				return roleStatus{Ready: true, Visible: true}, nil
+			case "burn-cpu":
+				deadline := time.Now().Add(300 * time.Millisecond)
+				var count uint64
+				for time.Now().Before(deadline) {
+					count = count*1664525 + 1013904223
+				}
+				return count, nil
+			case "quit":
+				return desktopprocess.ReplyAfter(nil, cancel), nil
+			default:
+				return nil, errors.New("unknown fixture cue command")
+			}
+		}
+		owner, err := desktopprocess.Acquire(ctx, dir, role, handler)
+		if errors.Is(err, desktopprocess.ErrRunning) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		defer func() { _ = owner.Close() }()
+		stopPerf := startCuePerfRegistration(ctx, api.NewClient(socket))
+		defer stopPerf()
+		<-ctx.Done()
+		return nil
+	}
 	if role != desktopprocess.GUI && role != desktopprocess.QuickPanel {
 		return errors.New("unknown desktop role")
 	}
@@ -97,7 +128,6 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		roleName = "quick_panel"
 	}
 	reporter := startRoleResourceReporter(ctx, roleName, socket, settings, initialState)
-	defer reporter.Close()
 	settings.OnChange = func(_, current config.Config, err error) {
 		if err == nil {
 			reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
@@ -186,12 +216,15 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 	}
 	owner, err := desktopprocess.Acquire(ctx, dir, role, handler)
 	if errors.Is(err, desktopprocess.ErrRunning) {
+		reporter.Close()
 		return nil
 	}
 	if err != nil {
+		reporter.Close()
 		return err
 	}
 	defer func() {
+		reporter.Close()
 		_ = owner.Close()
 		mu.Lock()
 		closed := userClosed

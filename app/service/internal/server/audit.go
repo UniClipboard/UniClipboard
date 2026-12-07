@@ -104,17 +104,31 @@ func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
 		if res.TotalMemorySeries == nil {
 			res.TotalMemorySeries = []uint64{}
 		}
+		if res.BackgroundWindow != nil && res.BackgroundWindow.Processes == nil {
+			res.BackgroundWindow.Processes = []engine.AuditBackgroundPerfProcess{}
+		}
 		reply(w, 200, res)
 	}), 8))
 	mux.Handle("POST /v1/audit/perf/process", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Role string `json:"role"`
-			PID  int    `json:"pid"`
+			Role        string `json:"role"`
+			PID         int    `json:"pid"`
+			ExpectedPID int    `json:"expected_pid"`
 		}
 		if !decodeAuditRequest(w, r, &req) {
 			return
 		}
-		if !perf.RegisterAuditPerfProcess(req.Role, req.PID) {
+		if req.ExpectedPID < 0 || (req.PID > 0 && req.ExpectedPID > 0) {
+			fail(w, http.StatusBadRequest, &api.Error{Message: "invalid process PID", Reason: "invalid_argument"})
+			return
+		}
+		var ok bool
+		if req.PID <= 0 {
+			ok = perf.UnregisterAuditPerfProcess(req.Role, req.ExpectedPID)
+		} else {
+			ok = perf.RegisterAuditPerfProcess(req.Role, req.PID)
+		}
+		if !ok {
 			fail(w, http.StatusBadRequest, &api.Error{Message: "invalid process role", Reason: "invalid_argument"})
 			return
 		}

@@ -554,15 +554,40 @@ with an empty history. The regular sampling interval is five seconds. A query
 can collect an extra sample when the previous one is at least two seconds old.
 Time ranges filter the available samples. At the regular interval, the full
 buffer covers about 85 minutes. A query can reduce this span by adding samples.
-The query can return a record's last sample when its time range has no samples
-for that record.
+An inactive process with no sample in the requested range is omitted. Samples
+before a process starts and after its exit contribute zero to chart series.
+The chart contains at most 24 shared timestamps. When a window has more
+samples, it keeps the first and last timestamp, then recent Cue process
+start/exit boundaries, then recent boundaries of other core and external
+processes. Remaining slots cover the largest time gaps. All process series
+and totals use these same timestamps. If boundaries exceed the 24-point
+capacity, older boundaries yield to newer ones within their priority group.
 
 OS process rows use CPU time and memory readings from the platform probe.
 Lua and built-in rows use elapsed time from Processor, Action, and Enricher
 callbacks. That elapsed time includes waits. Totals sum the selected rows, so
 the total can include both in-process elapsed time and its host's CPU time.
-`RegisterHostProcess` associates a local Desktop role with a PID. Removing the
-association stops future probes for that role. Older samples can still appear.
+`RegisterHostProcess` associates a local Desktop role with a PID. Supported
+roles are GUI, Helper, Quick Panel, and Cue. Cue registration immediately
+captures a memory and CPU baseline. Unregistration probes the still-running
+process once more, then records an inactive point with zero current CPU and
+memory. This captures short Cue lifetimes without a permanent extra sampler. Historical
+peaks remain within the selected window. `UnregisterHostProcess` accepts an
+expected PID so an older instance cannot unregister a replacement. A regular
+probe that finds both CPU and memory unavailable removes a dead registered PID.
+
+The tracker also maintains an in-memory background window. A newly started
+Engine does not infer GUI absence from a missing registration. GUI unregistration
+first enters a pending state. A process probe must find that the old GUI PID
+is no longer readable before the window starts. The confirmation sample is a
+boundary and does not enter the window; the next regular sample has a complete
+GUI-free CPU interval. Each subsequent regular sample aggregates the actual
+running `unicd`, Helper, and Quick Panel processes. Cue activity during that
+interval is reported separately and does not raise the resident totals.
+Re-registering GUI completes the window. A window with no valid background
+sample does not replace the most recently completed window. The Engine retains
+only the current and most recently completed summary, without disk persistence.
+GUI reopening does not add its own resource use to the completed summary.
 
 ## Receive admission and temporary startup cleanup
 

@@ -1,0 +1,22 @@
+# Case: Audit performance for short Cue and GUI-free background periods
+# Mode: process
+# Purpose: Verify CPU and memory attribution with real service and Desktop role processes while no native window is open.
+# Steps:
+#   Start isolated normal-mode unicd; verify there is no background period before or after the first GUI registration.
+#   Start Helper and hidden Quick Panel processes; run a Cue for less than five seconds and close it.
+#   Read the real service until more than 24 unique timestamps have been observed; inspect the compressed 24-point response.
+#   Close GUI, run another short Cue, collect background samples, reopen GUI and inspect the completed interval.
+#   Close and reopen GUI before another sample, then repeat the GUI-free interval in lightweight mode.
+# Expected:
+#   A fresh service does not invent a GUI-free period. Cue has OS memory and CPU samples before exit, then zero current usage and retained peaks.
+#   Compression retains Cue's exit timestamp, with active memory before it and zero Cue CPU and memory at and after it.
+#   The normal background interval contains unicd, Helper and hidden Quick Panel, with Cue listed separately and GUI excluded.
+#   The lightweight background interval contains only unicd. A zero-sample reopen preserves the prior completed interval.
+# Forbidden:
+#   A missed short Cue, stale exited-process usage, GUI-contaminated background totals, hidden Quick Panel omission, ghost lightweight roles, or native-window claims.
+# Failure inventory:
+#   First-only CPU baseline; expiry before the 5-second tick; delayed old-PID unregister; stale current values after exit; role samples projected outside their lifetime;
+#   GUI exit or reentry crossing a sample window; quick reopen replacing a completed interval; lightweight Helper or Quick Panel lingering; process or cleanup race;
+#   24-point compression dropping the Cue terminal zero sample and visually extending its active state.
+
+acceptance startup audit-perf-cue-background

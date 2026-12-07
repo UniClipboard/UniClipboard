@@ -30,6 +30,7 @@ type AuditManagementBackend interface {
 type AuditPerfBackend interface {
 	GetAuditPluginPerf(context.Context, engine.AuditPluginPerfQuery) (engine.AuditPluginPerfResult, error)
 	RegisterAuditPerfProcess(role string, pid int) bool
+	UnregisterAuditPerfProcess(role string, expectedPID int) bool
 }
 
 const AuditExportStatusTrailer = "Unic-Audit-Export-Status"
@@ -57,13 +58,22 @@ func (c *Client) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPer
 	return out, err
 }
 
-// RegisterAuditPerfProcess registers or unregisters (pid <= 0) a local desktop
-// process role (gui, helper/tray, quick_panel) with unicd's local performance panel.
+// RegisterAuditPerfProcess registers a local Desktop process with unicd's
+// performance panel. A nonpositive PID retains unconditional removal for callers.
 func (c *Client) RegisterAuditPerfProcess(ctx context.Context, role string, pid int) error {
 	return c.do(ctx, "POST", "/v1/audit/perf/process", struct {
 		Role string `json:"role"`
 		PID  int    `json:"pid"`
 	}{Role: role, PID: pid}, nil)
+}
+
+// UnregisterAuditPerfProcess removes only the matching role generation.
+func (c *Client) UnregisterAuditPerfProcess(ctx context.Context, role string, expectedPID int) error {
+	return c.do(ctx, "POST", "/v1/audit/perf/process", struct {
+		Role        string `json:"role"`
+		PID         int    `json:"pid"`
+		ExpectedPID int    `json:"expected_pid"`
+	}{Role: role, ExpectedPID: expectedPID}, nil)
 }
 
 func auditQueryPath(path string, q engine.AuditListQuery) string {

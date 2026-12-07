@@ -4,6 +4,8 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 
 | Case | Mode | Purpose |
 |---|---|---|
+| [audit-perf-cue-background](#audit-perf-cue-background) | process | Verify CPU and memory attribution with real service and Desktop role processes while no native window is open. |
+| [audit-perf-view](#audit-perf-view) | view | Verify the production performance page renders exited Cue and GUI-free background summaries without a native window. |
 | [boardui-composition](#boardui-composition) | view | Retain the existing complete input, control, navigation, layout and overlay interaction coverage in one BoardUI design system and both color schemes. |
 | [boardui-menus](#boardui-menus) | view | Retain filter/action menu cancellation, visible choices and selected-value dispatch using real in-window BoardUI popups. |
 | [boardui-palette](#boardui-palette) | view | Verify brand-only and complete light/dark palettes drive real controls without source-blue primary states or lost caller state. |
@@ -103,6 +105,34 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [window-chrome-setup](#window-chrome-setup) | native | Keep Windows caption actions available before the ordinary application toolbar exists. |
 | [window-chrome-startup-error](#window-chrome-startup-error) | native | Keep Windows custom controls available when real service startup fails. |
 | [window-chrome](#window-chrome) | view | Select native title bars on all platforms and put Windows custom controls in the application toolbar. |
+
+## audit-perf-cue-background
+
+Audit performance for short Cue and GUI-free background periods
+
+Steps: Start isolated normal-mode unicd; verify there is no background period before or after the first GUI registration. Start Helper and hidden Quick Panel processes; run a Cue for less than five seconds and close it. Read the real service until more than 24 unique timestamps have been observed; inspect the compressed 24-point response. Close GUI, run another short Cue, collect background samples, reopen GUI and inspect the completed interval. Close and reopen GUI before another sample, then repeat the GUI-free interval in lightweight mode.
+
+Expected: A fresh service does not invent a GUI-free period. Cue has OS memory and CPU samples before exit, then zero current usage and retained peaks. Compression retains Cue's exit timestamp, with active memory before it and zero Cue CPU and memory at and after it. The normal background interval contains unicd, Helper and hidden Quick Panel, with Cue listed separately and GUI excluded. The lightweight background interval contains only unicd. A zero-sample reopen preserves the prior completed interval.
+
+Forbidden: A missed short Cue, stale exited-process usage, GUI-contaminated background totals, hidden Quick Panel omission, ghost lightweight roles, or native-window claims. Failure inventory: First-only CPU baseline; expiry before the 5-second tick; delayed old-PID unregister; stale current values after exit; role samples projected outside their lifetime; GUI exit or reentry crossing a sample window; quick reopen replacing a completed interval; lightweight Helper or Quick Panel lingering; process or cleanup race; 24-point compression dropping the Cue terminal zero sample and visually extending its active state.
+
+```text
+acceptance startup audit-perf-cue-background
+```
+
+## audit-perf-view
+
+Audit performance software view
+
+Steps: Render completed normal-mode data in light and dark themes, zh-CN/en/ru, and 1280x820/760x600 sizes; render the empty state and an unequal-time Cue lifecycle chart.
+
+Expected: Cue remains visible as exited, resident and on-demand sections are distinct, translated headings render, and the Cue chart has a high plateau bounded by 1 ms vertical startup and exit steps. Software-view PNGs are retained.
+
+Forbidden: A native window, missing Cue or background section, GUI counted as a resident process, or screenshots claimed as native evidence. Failure inventory: Missing localized labels; scroll clipping at narrow width; expired Cue disappearing from the table; on-demand Cue merged into resident totals; empty state hidden; index-spaced or linearly interpolated Cue lifecycle chart.
+
+```text
+acceptance desktopui audit-perf-view
+```
 
 ## boardui-composition
 

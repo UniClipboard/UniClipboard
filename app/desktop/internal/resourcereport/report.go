@@ -394,7 +394,16 @@ func (r *Reporter) Close() {
 		defer cancel()
 		_ = r.client.SendResourceSample(ctx, *exitSample)
 	}
-	r.registerPerfPID(context.Background(), 0)
+	r.unregisterPerfPID()
+}
+
+func (r *Reporter) unregisterPerfPID() {
+	if r == nil || r.client == nil || r.role == "" {
+		return
+	}
+	reqCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	_ = r.client.UnregisterAuditPerfProcess(reqCtx, r.role, os.Getpid())
 }
 
 func (r *Reporter) registerPerfPID(parent context.Context, pid int) {

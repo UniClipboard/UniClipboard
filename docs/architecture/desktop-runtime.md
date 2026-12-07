@@ -181,9 +181,24 @@ reloads the service snapshot. See the [local audit API](../contracts/local-servi
 
 The **Performance** view reads recent in-memory samples from `unicd`.
 The view filters by runtime type and time range and can refresh on demand.
+Its trend charts and sparklines place samples at their recorded timestamps and
+hold each value until the next sample, including process exit boundaries.
 GUI, Helper, and Quick Panel attempt to register their PIDs at startup and
-every 30 seconds. They request removal at shutdown. Registration runs
-independently of remote telemetry settings.
+refresh the registration every 30 seconds. The on-demand Cue role attempts
+registration only while its process runs. Each role attempts to unregister its
+own PID before releasing role ownership on normal exit.
+The Cue registration uses the local performance API and does not enable remote
+resource telemetry. Process registration runs independently of telemetry settings.
+
+The view separates current process totals from a GUI-absent background period.
+`unicd` collects background samples after the previous GUI PID becomes
+unreadable to the OS probe. It does not infer GUI absence merely from a missing
+registration at service startup. It retains the most recent completed period
+in memory after GUI returns. The resident total covers
+`unicd`, Helper, and Quick Panel when each is registered and its probe succeeds.
+A Cue active during that period appears separately as an on-demand process.
+The period includes timestamps and a sample count; it is historical data when
+viewed from the reopened GUI. A service restart clears the period.
 See the [performance API](../contracts/local-service-contract.md#local-audit-performance).
 
 ## Main-window decoration

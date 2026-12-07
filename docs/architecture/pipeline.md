@@ -406,5 +406,14 @@ starts with Engine, samples at five-second intervals, and stops on close.
 `internal/procmetrics` reads operating-system process counters. Processor,
 Action, and Enricher callbacks add per-plugin invocation counts and elapsed
 time. Query responses aggregate recent samples to at most 24 chart points.
-The performance tracker has its own history and lifecycle. See the
+The on-demand Cue process contributes a registration and exit sample without
+starting a resident sampler. A successful unregister or a failed OS probe
+sets an exited Desktop role's current usage to zero. Retained samples remain
+available within the selected window, subject to the per-record capacity.
+The tracker keeps one active and one latest completed in-memory background
+summary after the previous GUI PID becomes unreadable to the OS probe. It does
+not infer GUI absence from a missing registration at service startup. These
+summaries exclude GUI usage and list on-demand Cue activity separately from
+resident process totals. The
+performance tracker has its own history and lifecycle. See the
 [Engine audit contract](../contracts/engine-contract.md#local-audit).

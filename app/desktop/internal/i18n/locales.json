@@ -15088,5 +15088,107 @@
     "ja": "クイックアクション",
     "pt-BR": "Ações rápidas",
     "ru": "Быстрые действия"
+  },
+  "Cue 轻提示": {
+    "en": "Cue",
+    "ja": "Cue",
+    "pt-BR": "Cue",
+    "ru": "Cue"
+  },
+  "已退出": {
+    "en": "Exited",
+    "ja": "終了済み",
+    "pt-BR": "Encerrado",
+    "ru": "Завершён"
+  },
+  "无 GUI 时的后台性能": {
+    "en": "Background performance without GUI",
+    "ja": "GUI 非稼働時のバックグラウンド性能",
+    "pt-BR": "Desempenho em segundo plano sem a GUI",
+    "ru": "Производительность в фоне без GUI"
+  },
+  "GUI 退出后，服务会采集后台进程。进入此页可查看最近一次后台时段。": {
+    "en": "The service samples background processes after GUI exits. Open this page to view the latest period.",
+    "ja": "GUI の終了後、サービスがバックグラウンドプロセスを計測します。このページで直近の期間を確認できます。",
+    "pt-BR": "O serviço mede os processos em segundo plano após a saída da GUI. Abra esta página para ver o período mais recente.",
+    "ru": "После выхода из GUI служба собирает показатели фоновых процессов. Откройте эту страницу, чтобы посмотреть последний период."
+  },
+  "最近完整时段": {
+    "en": "Latest completed period",
+    "ja": "直近の完了期間",
+    "pt-BR": "Último período concluído",
+    "ru": "Последний завершённый период"
+  },
+  "正在采集": {
+    "en": "Collecting",
+    "ja": "計測中",
+    "pt-BR": "Coletando",
+    "ru": "Сбор данных"
+  },
+  "%s · %s 至 %s · %d 个样本": {
+    "en": "%s · %s to %s · %d samples",
+    "ja": "%s · %s ～ %s · %d サンプル",
+    "pt-BR": "%s · %s até %s · %d amostras",
+    "ru": "%s · %s–%s · образцов: %d"
+  },
+  "常驻合计不含 GUI 主窗口和按需进程。": {
+    "en": "Resident totals exclude the main GUI and on-demand processes.",
+    "ja": "常駐プロセスの合計にメイン GUI とオンデマンドプロセスは含みません。",
+    "pt-BR": "Os totais residentes não incluem a GUI principal nem processos sob demanda.",
+    "ru": "В сумме постоянных процессов не учитываются главное окно GUI и процессы по запросу."
+  },
+  "后台平均 CPU": {
+    "en": "Average background CPU",
+    "ja": "バックグラウンド CPU 平均",
+    "pt-BR": "CPU médio em segundo plano",
+    "ru": "Средняя загрузка CPU в фоне"
+  },
+  "后台峰值 CPU": {
+    "en": "Peak background CPU",
+    "ja": "バックグラウンド CPU ピーク",
+    "pt-BR": "Pico de CPU em segundo plano",
+    "ru": "Пиковая загрузка CPU в фоне"
+  },
+  "后台平均内存": {
+    "en": "Average background memory",
+    "ja": "バックグラウンドメモリ平均",
+    "pt-BR": "Memória média em segundo plano",
+    "ru": "Средний расход памяти в фоне"
+  },
+  "后台峰值内存": {
+    "en": "Peak background memory",
+    "ja": "バックグラウンドメモリピーク",
+    "pt-BR": "Pico de memória em segundo plano",
+    "ru": "Пиковый расход памяти в фоне"
+  },
+  "后台常驻进程": {
+    "en": "Resident background processes",
+    "ja": "常駐バックグラウンドプロセス",
+    "pt-BR": "Processos residentes em segundo plano",
+    "ru": "Постоянные фоновые процессы"
+  },
+  "期间按需运行的进程": {
+    "en": "On-demand processes during this period",
+    "ja": "この期間のオンデマンドプロセス",
+    "pt-BR": "Processos sob demanda neste período",
+    "ru": "Процессы по запросу за этот период"
+  },
+  "%s · 活跃 %d 次": {
+    "en": "%s · active %d times",
+    "ja": "%s · %d 回稼働",
+    "pt-BR": "%s · ativo %d vezes",
+    "ru": "%s · запусков: %d"
+  },
+  "%d 个样本 · 平均 CPU %.1f%% · 峰值 CPU %.1f%%": {
+    "en": "%d samples · avg CPU %.1f%% · peak CPU %.1f%%",
+    "ja": "%d サンプル · CPU 平均 %.1f%% · CPU ピーク %.1f%%",
+    "pt-BR": "%d amostras · CPU médio %.1f%% · pico de CPU %.1f%%",
+    "ru": "Образцов: %d · средняя загрузка CPU %.1f%% · пик CPU %.1f%%"
+  },
+  "平均内存 %.1f MB · 峰值内存 %.1f MB": {
+    "en": "Avg memory %.1f MB · peak memory %.1f MB",
+    "ja": "メモリ平均 %.1f MB · ピーク %.1f MB",
+    "pt-BR": "Memória média %.1f MB · pico %.1f MB",
+    "ru": "Средняя память %.1f МБ · пиковая память %.1f МБ"
   }
 }

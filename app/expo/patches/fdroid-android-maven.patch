@@ -1,0 +1,121 @@
+--- a/react-native/ReactAndroid/publish.gradle
++++ b/react-native/ReactAndroid/publish.gradle
+@@ -13,7 +13,6 @@
+ def signingPwd = findProperty("SIGNING_PWD")
+
+ def reactAndroidProjectDir = project(':packages:react-native:ReactAndroid').projectDir
+-def mavenTempLocalUrl = "file:///tmp/maven-local"
+
+ publishing {
+     publications {
+@@ -64,10 +63,6 @@
+     }
+
+     repositories {
+-        maven {
+-            name = "mavenTempLocal"
+-            url = mavenTempLocalUrl
+-        }
+     }
+
+     if (signingKey && signingPwd) {
+--- a/expo-modules-core/android/ExpoModulesCorePlugin.gradle
++++ b/expo-modules-core/android/ExpoModulesCorePlugin.gradle
+@@ -100,9 +100,6 @@
+         }
+       }
+       repositories {
+-        maven {
+-          url = mavenLocal().url
+-        }
+       }
+     }
+   }
+--- a/react-native-safe-area-context/android/build.gradle
++++ b/react-native-safe-area-context/android/build.gradle
+@@ -109,10 +109,6 @@
+
+ repositories {
+     google()
+-    maven {
+-        // All of React Native (JS, Obj-C sources, Android binaries) is installed from npm
+-        url "$rootDir/../node_modules/react-native/android"
+-    }
+     mavenCentral()
+ }
+
+--- a/react-native-svg/android/build.gradle
++++ b/react-native-svg/android/build.gradle
+@@ -127,12 +127,7 @@
+
+ repositories {
+     mavenCentral()
+-    mavenLocal()
+     google()
+-    maven {
+-        // All of React Native (JS, Obj-C sources, Android binaries) is installed from npm
+-        url "$rootDir/../node_modules/react-native/android"
+-    }
+ }
+
+ dependencies {
+--- a/react-native-screens/android/build.gradle
++++ b/react-native-screens/android/build.gradle
+@@ -186,12 +186,8 @@
+ }
+
+ repositories {
+-    maven {
+-        url "${reactNativeRootDir}/android"
+-    }
+
+     mavenCentral()
+-    mavenLocal()
+     google()
+ }
+
+--- a/@react-native-async-storage/async-storage/android/build.gradle
++++ b/@react-native-async-storage/async-storage/android/build.gradle
+@@ -93,10 +93,6 @@
+ }
+
+ repositories {
+-    maven {
+-        // All of React Native (JS, Obj-C sources, Android binaries) is installed from npm
+-        url "${project.ext.resolveModulePath("react-native")}/android"
+-    }
+     google()
+     mavenCentral()
+ }
+--- a/react-native-pager-view/android/build.gradle
++++ b/react-native-pager-view/android/build.gradle
+@@ -168,10 +168,6 @@
+   }
+
+   if (defaultDir.exists()) {
+-    maven {
+-      url defaultDir.toString()
+-      name androidSourcesName
+-    }
+
+     logger.info(":${project.name}:reactNativeAndroidRoot ${defaultDir.canonicalPath}")
+     found = true
+@@ -193,18 +189,10 @@
+       )
+
+       if (androidPrebuiltBinaryDir.exists()) {
+-        maven {
+-          url androidPrebuiltBinaryDir.toString()
+-          name androidSourcesName
+-        }
+
+         logger.info(":${project.name}:reactNativeAndroidRoot ${androidPrebuiltBinaryDir.canonicalPath}")
+         found = true
+       } else if (androidSourcesDir.exists()) {
+-        maven {
+-          url androidSourcesDir.toString()
+-          name androidSourcesName
+-        }
+
+         logger.info(":${project.name}:reactNativeAndroidRoot ${androidSourcesDir.canonicalPath}")
+         found = true

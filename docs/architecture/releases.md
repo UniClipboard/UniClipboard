@@ -52,6 +52,7 @@ paths:
   - .github/workflows/promote.yml
   - .github/workflows/check-expo.yml
   - .github/workflows/release-android.yml
+  - app/expo/scripts/build-fdroid-android.sh
   - .github/workflows/release-ios.yml
   - .github/workflows/prepare-ios-appstore-notes.yml
   - .github/workflows/submit-ios-appstore.yml
@@ -107,6 +108,27 @@ build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. GitHub preserves Markdown formatting
 on the release page and links to both source files. FlareRelease and the generated
 `android-notes.json` attachment use the bodies with section-heading markers removed.
+
+The F-Droid build uses the production Android package ID and the version from
+`release/products.toml`. Run `bash app/expo/scripts/build-fdroid-android.sh`
+with the Node version in `app/expo/.nvmrc`, JDK 17, Python 3.11 or later,
+Android SDK Platform 36, Build Tools 36.0.0, and NDK 27.1.12297006 installed
+under `ANDROID_HOME`. The script supports separate `prepare` and `assemble`
+phases so the packager can scan the prepared source tree before compilation.
+Use the Gradle version from the generated wrapper properties when the packager
+removes the wrapper itself.
+The build compiles the Go binding from source and produces an unsigned
+`arm64-v8a` APK at `app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+`EXPO_PUBLIC_UNIC_FDROID=1` selects the F-Droid Android distribution in
+the Expo config, Metro, and the mobile binding build. Preparation selects
+Expo module sources, removes legacy local Maven declarations, and removes the
+unused Google Play Install Referrer dependency from Expo Application. The
+distribution omits Expo Camera and uses existing code and ticket entry for
+pairing. The Engine's Android
+photo action uses the system camera. This distribution delegates app updates
+to F-Droid and has no APK installation permission. It does not configure an
+upload endpoint for telemetry. Local diagnostic capture and export remain available.
 
 The **iOS release** workflow
 runs on `xcode-27` (Xcode 27.2, iOS 27.2 SDK), fetches and validates the active App Store

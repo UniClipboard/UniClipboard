@@ -31,6 +31,7 @@ import {
 } from 'lucide-react-native';
 import { AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
+import { isFdroidBuild } from '@/lib/distribution';
 import type { OnboardingScreenProps } from './OnboardingScreen.types';
 import { OnboardingBackButton } from './onboarding/OnboardingBackButton';
 import { OnboardingHeroArt } from './onboarding/OnboardingHeroArt';
@@ -83,6 +84,13 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
   const segmented = ONBOARDING_PLATFORM_CONFIG.segmentedCards;
 
   const flow = useOnboardingFlow(onComplete);
+  const finishOrRequestTelemetry = (from: 'intro' | 'ready') => {
+    if (isFdroidBuild) {
+      void flow.finishOnboarding(false);
+      return;
+    }
+    flow.openTelemetry(from);
+  };
   const scrollProgress = useRef(new Animated.Value(flow.slide)).current;
   const latestSlideRef = useRef(flow.slide);
   latestSlideRef.current = flow.slide;
@@ -246,7 +254,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
       <>
         {renderTopBar({
           rightLabel: t('onboarding:guide.skip'),
-          onRightPress: () => flow.openTelemetry('intro'),
+          onRightPress: () => finishOrRequestTelemetry('intro'),
           rightTestID: 'setup-start-clean',
           rightOpacity: skipOpacity,
           rightHidden: isLast,
@@ -426,7 +434,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
                 fullWidth
                 colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
                 disabled={!isLast || flow.busy || flow.finishing}
-                onPress={() => flow.openTelemetry('intro')}
+                onPress={() => finishOrRequestTelemetry('intro')}
               />
             </AppHost>
           </Animated.View>
@@ -462,7 +470,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
           </Text>
         </View>
 
-        <View
+        {!isFdroidBuild && <View
           style={[
             s.pairHeroCard,
             {
@@ -496,7 +504,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               onPress={scanner.openScanner}
             />
           </AppHost>
-        </View>
+        </View>}
 
         <View
           style={[
@@ -778,7 +786,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             onPress={flow.submitCodeForm}
           />
         </AppHost>
-        <AppHost style={s.secondaryHost} matchContents={{ vertical: true }}>
+        {!isFdroidBuild && <AppHost style={s.secondaryHost} matchContents={{ vertical: true }}>
           <AppButton
             title={t('onboarding:guide.pair.switchToScan')}
             variant="text"
@@ -786,7 +794,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
             colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
             onPress={scanner.openScanner}
           />
-        </AppHost>
+        </AppHost>}
       </View>
     </>
   );
@@ -1215,7 +1223,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               size="large"
               colors={{ containerColor: c.accent, contentColor: c.onAccent }}
               disabled={flow.finishing}
-              onPress={() => flow.openTelemetry('ready')}
+              onPress={() => finishOrRequestTelemetry('ready')}
             />
           </AppHost>
         </View>
@@ -1246,7 +1254,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
       {flow.step === 'ready' && renderReady()}
       {flow.step === 'telemetry' && renderTelemetry()}
 
-      {scanner.renderScannerOverlay()}
+      {!isFdroidBuild && scanner.renderScannerOverlay()}
       {caps.renderOverlays()}
     </SafeAreaView>
   );

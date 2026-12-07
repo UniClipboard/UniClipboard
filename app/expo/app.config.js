@@ -3,6 +3,11 @@ const { resolve } = require("node:path");
 
 module.exports = ({ config }) => {
   const variant = process.env.UNIC_MOBILE_VARIANT ?? "test";
+  const platform = process.env.UNIC_MOBILE_RELEASE_PLATFORM;
+  const fdroid = process.env.EXPO_PUBLIC_UNIC_FDROID === "1";
+  if (fdroid && (variant !== "production" || platform !== "android")) {
+    throw new Error("F-Droid requires production Android configuration");
+  }
   if (variant === "test") return config;
   if (variant !== "production") throw new Error("Invalid UNIC_MOBILE_VARIANT");
 
@@ -12,9 +17,15 @@ module.exports = ({ config }) => {
   const { android, ios } = JSON.parse(execFileSync(python, [
     resolve(__dirname, "../../tools/release/mobile.py"), "config",
   ], { encoding: "utf8" }));
-  const platform = process.env.UNIC_MOBILE_RELEASE_PLATFORM;
   if (platform !== "ios" && platform !== "android") {
     throw new Error("Production configuration requires UNIC_MOBILE_RELEASE_PLATFORM=ios or android");
+  }
+
+  const plugins = [...config.plugins, "./plugins/withUnsignedAndroidRelease.js"];
+  if (fdroid) {
+    const cameraIndex = plugins.findIndex((plugin) => Array.isArray(plugin) && plugin[0] === "expo-camera");
+    if (cameraIndex === -1) throw new Error("Expected expo-camera config plugin");
+    plugins.splice(cameraIndex, 1, "./plugins/withFdroidAndroid.js");
   }
 
   return {
@@ -45,7 +56,14 @@ module.exports = ({ config }) => {
       ...config.android,
       package: android.application_id,
       versionCode: android.build_number,
+      ...(fdroid && {
+        permissions: [...(config.android.permissions ?? []), "android.permission.CAMERA"],
+        blockedPermissions: [
+          ...(config.android.blockedPermissions ?? []),
+          "android.permission.REQUEST_INSTALL_PACKAGES",
+        ],
+      }),
     },
-    plugins: [...config.plugins, "./plugins/withUnsignedAndroidRelease.js"],
+    plugins,
   };
 };

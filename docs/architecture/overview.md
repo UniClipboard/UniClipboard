@@ -379,7 +379,10 @@ The iOS and Android product onboarding ends with an optional telemetry choice.
 Both actions save the choice before entering the app. The settings preview
 shows the same page without changing the saved preference. Settings → Privacy
 can change the choice after onboarding. The consent page opens the iOS privacy
-policy on iOS and shows a local privacy explanation on Android.
+policy on iOS and shows a local privacy explanation on Android. The F-Droid
+Android distribution completes onboarding with uploads disabled and omits the
+consent page and telemetry settings. Its local diagnostic capture and export
+remain available.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual

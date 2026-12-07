@@ -26,6 +26,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { type TelemetryState, unicEngineNative } from '@/engine/nativeModule';
+import { isFdroidBuild } from '@/lib/distribution';
 import { useMessageStore } from '@/stores/messageStore';
 import { SettingsSectionItem } from '../SettingsSectionItem';
 import { mapDiagnosticWarningKeys, useDiagnosticCapture } from '../useDiagnosticCapture';
@@ -53,6 +54,7 @@ export const DiagnosticsSection = memo(function DiagnosticsSection() {
   const capture = useDiagnosticCapture();
 
   useEffect(() => {
+    if (isFdroidBuild) return;
     let live = true;
     void unicEngineNative.getTelemetryState().then(
       (value) => {
@@ -196,9 +198,9 @@ export const DiagnosticsSection = memo(function DiagnosticsSection() {
         />
       </SettingsSectionItem>
 
-      <Spacer modifiers={[heightModifier(16)]} />
+      {!isFdroidBuild && <Spacer modifiers={[heightModifier(16)]} />}
 
-      <SettingsSectionItem
+      {!isFdroidBuild && <SettingsSectionItem
         variant="grouped"
         footer={
           state?.configured_enabled && !state.effective_enabled
@@ -216,7 +218,7 @@ export const DiagnosticsSection = memo(function DiagnosticsSection() {
             onValueChange={(enabled) => void change(enabled)}
           />
         ) : null}
-      </SettingsSectionItem>
+      </SettingsSectionItem>}
     </Column>
   );
 });

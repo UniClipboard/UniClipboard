@@ -189,6 +189,7 @@ type Clip struct {
 	SendSeq           uint64                 `json:"send_seq,omitempty"`
 	SendIntent        string                 `json:"send_intent,omitempty"`
 	Hedged            bool                   `json:"hedged,omitempty"`
+	Framed            bool                   `json:"framed,omitempty"`
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
 	TraceParent       string                 `json:"traceparent,omitempty"`
 	T                 string                 `json:"t"` // "clip"
@@ -449,6 +450,9 @@ func (c *Conn) Body(n int64) io.Reader { return io.LimitReader(c.r, n) }
 // Discard reads and drops the blobs announced by m, keeping the stream in
 // sync when the clip is not wanted. m must have passed Validate.
 func (c *Conn) Discard(m *Clip) error {
+	if m.Framed {
+		return NewFramedClipReader(c, len(m.Parts)).DiscardRemaining()
+	}
 	var total int64
 	for _, p := range m.Parts {
 		total += p.BodySize()

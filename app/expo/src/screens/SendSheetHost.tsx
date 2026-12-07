@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AppState, Linking } from "react-native";
 import { applicationId } from "expo-application";
 import { parseEngineError, unicEngineNative } from "@/engine/nativeModule";
 import { useEngineStore } from "@/engine/store";
 import i18n from "@/i18n";
+import { useMessageStore } from "@/stores/messageStore";
+import { useTransferProgressStore } from "@/stores/transferProgressStore";
 import { SendSheet } from "./SendSheet";
 import { loadSendDeviceUsage } from "./sendDeviceUsage";
+import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
 import { useSendSheetStore } from "./sendSheetStore";
 
 const shareURL = applicationId ? `${applicationId.toLowerCase()}://share` : null;
@@ -15,12 +18,27 @@ export function SendSheetHost() {
   const request = useSendSheetStore((state) => state.queue[0]);
   const finish = useSendSheetStore((state) => state.finish);
   const [closing, setClosing] = useState(false);
+  const closedPresentationRef = useRef<number | null>(null);
   const [deviceUsageLoaded, setDeviceUsageLoaded] = useState(false);
   const close = useCallback(() => {
     if (!request || useSendSheetStore.getState().queue[0] !== request) return;
-    void request.sendSession.cancel().catch(() => {
-      Alert.alert(i18n.t("share:send.unconfirmed"));
-    });
+    if (closedPresentationRef.current === request.sendSession.presentationID) {
+      setClosing(true);
+      return;
+    }
+    closedPresentationRef.current = request.sendSession.presentationID;
+    const transferStore = useTransferProgressStore.getState();
+    const shouldHandOff =
+      HANDS_OFF_TRANSFER_ON_CLOSE &&
+      transferStore.hasActiveForSession(request.sendSession);
+    if (shouldHandOff) {
+      transferStore.notifyHandoff();
+      useMessageStore.getState().showMessage(i18n.t("share:send.backgroundHandoff"), "info");
+    } else {
+      void request.sendSession.cancel().catch(() => {
+        Alert.alert(i18n.t("share:send.unconfirmed"));
+      });
+    }
     setClosing(true);
   }, [request]);
   const didDismiss = useCallback(() => {
@@ -28,6 +46,7 @@ export function SendSheetHost() {
     close();
     finish();
     setClosing(false);
+    closedPresentationRef.current = null;
   }, [close, finish, request]);
 
   useEffect(() => {

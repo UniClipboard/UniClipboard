@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { openWebLink, shareHistoryItems } from "@/engine/historyActions";
 import { unicEngineNative } from "@/engine/nativeModule";
 import { useMessageStore } from "@/stores/messageStore";
+import { useTransferProgressStore } from "@/stores/transferProgressStore";
 import { recordStartupHomeReady, setStartupHomeFocused, useEngineStore } from "@/engine/store";
 import { useTheme } from "@/hooks/useTheme";
 import { useHistoryDisplaySettings } from "@/hooks/useHistoryDisplaySettings";
@@ -23,6 +24,7 @@ import {
 } from "@/utils/historyFilters";
 import { useShellStore } from "@/shell/store";
 import { showUnavailable } from "@/shell/notice";
+import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
 import { useSendSheetStore } from "./sendSheetStore";
 
 function filterLiveItems(
@@ -557,15 +559,42 @@ export function useHomeController(
     setShowAddMenu,
     handleTakePhoto: () => {
       setShowAddMenu(false);
-      runHistoryAction(() => unicEngineNative.pickAndCommitImage(true));
+      runHistoryAction(async () => {
+        const res = await unicEngineNative.pickAndCommitImage(true);
+        if (!res.cancelled) {
+          await useEngineStore.getState().refreshHistory();
+          if (HANDS_OFF_TRANSFER_ON_CLOSE && res.submission?.operation_id) {
+            useTransferProgressStore
+              .getState()
+              .trackUploadSubmission(res.submission, "Image", t("fab.takePhoto"));
+          }
+        }
+      });
     },
     handleUploadImage: () => {
       setShowAddMenu(false);
-      runHistoryAction(() => unicEngineNative.pickAndCommitImage(false));
+      runHistoryAction(async () => {
+        const res = await unicEngineNative.pickAndCommitImage(false);
+        if (!res.cancelled) {
+          await useEngineStore.getState().refreshHistory();
+          if (HANDS_OFF_TRANSFER_ON_CLOSE && res.submission?.operation_id) {
+            useTransferProgressStore
+              .getState()
+              .trackUploadSubmission(res.submission, "Image", t("fab.pickImage"));
+          }
+        }
+      });
     },
     handleUploadFile: () => {
       setShowAddMenu(false);
-      runHistoryAction(() => useEngineStore.getState().pickAndCommitFile());
+      runHistoryAction(async () => {
+        const res = await useEngineStore.getState().pickAndCommitFile();
+        if (!res.cancelled && HANDS_OFF_TRANSFER_ON_CLOSE && res.submission?.operation_id) {
+          useTransferProgressStore
+            .getState()
+            .trackUploadSubmission(res.submission, "File", t("fab.pickFile"));
+        }
+      });
     },
     handleUpload: () => {
       setShowAddMenu(false);

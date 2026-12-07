@@ -61,6 +61,12 @@
     "sendToCount": "Enviar para {{count}} dispositivos",
     "sendingPercent": "Enviando {{percent}}%",
     "failedRetry": "Falhou · Toque para tentar",
+    "backgroundHandoff": "Transferência continua em segundo plano",
+    "cancelTransfer": "Cancelar envio",
+    "tapAgainToCancel": "Toque novamente para cancelar",
+    "cancelled": "Envio cancelado",
+    "openPanel": "Abrir painel de envio",
+    "fabProgressLabel": "Progresso do envio {{percent}}%, toque para ver detalhes",
     "targetState": {
       "queued": "Na fila",
       "preparing": "Preparando…",
@@ -68,6 +74,7 @@
       "confirming": "Aguardando confirmação…",
       "relay_stored": "Armazenado no relay",
       "success": "Enviado",
+      "remote_discarded": "Cancelado pelo destino",
       "failed": "Falha no envio",
       "unconfirmed": "Entrega não confirmada"
     }

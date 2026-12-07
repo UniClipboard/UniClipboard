@@ -27,15 +27,16 @@ const (
 // transfer shown in the Floating Pill. It never contains filenames, paths,
 // clipboard text, or device addresses.
 type ReceiveSnapshot struct {
-	OperationID   string
-	Phase         ReceivePhase
-	PeerName      string
-	ContentKind   string
-	FileCount     int
-	BytesReceived int64
-	TotalBytes    int64
-	Indeterminate bool
-	Fraction      float32
+	OperationID     string
+	Phase           ReceivePhase
+	CancelledByPeer bool
+	PeerName        string
+	ContentKind     string
+	FileCount       int
+	BytesReceived   int64
+	TotalBytes      int64
+	Indeterminate   bool
+	Fraction        float32
 }
 
 // ShouldShowReceiveCue reports whether an active inbound transfer warrants
@@ -81,15 +82,16 @@ func ReceiveSnapshotFromOperation(op engine.Operation, peerName string) (Receive
 		frac = float32(math.Max(0, math.Min(1, v)))
 	}
 	return ReceiveSnapshot{
-		OperationID:   string(op.ID),
-		Phase:         phase,
-		PeerName:      name,
-		ContentKind:   r.ContentKind,
-		FileCount:     r.FileCount,
-		BytesReceived: r.Progress.BytesReceived,
-		TotalBytes:    r.Progress.TotalBytes,
-		Indeterminate: indet,
-		Fraction:      frac,
+		OperationID:     string(op.ID),
+		Phase:           phase,
+		CancelledByPeer: phase == ReceivePhaseFailed && op.Error != nil && op.Error.Code == engine.CodeCancelled,
+		PeerName:        name,
+		ContentKind:     r.ContentKind,
+		FileCount:       r.FileCount,
+		BytesReceived:   r.Progress.BytesReceived,
+		TotalBytes:      r.Progress.TotalBytes,
+		Indeterminate:   indet,
+		Fraction:        frac,
 	}, true
 }
 
@@ -99,6 +101,9 @@ func formatReceiveTitle(lang string, r *ReceiveSnapshot) string {
 	}
 	tr := func(s string) string { return i18n.Translate(lang, s) }
 	if r.Phase == ReceivePhaseFailed {
+		if r.CancelledByPeer {
+			return tr("对端已取消发送")
+		}
 		return tr("接收中断，连接已断开")
 	}
 	peer := r.PeerName

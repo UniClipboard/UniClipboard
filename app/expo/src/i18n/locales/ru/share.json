@@ -61,6 +61,12 @@
     "sendToCount": "Отправить на {{count}} устр.",
     "sendingPercent": "Отправка {{percent}}%",
     "failedRetry": "Ошибка · Нажмите для повтора",
+    "backgroundHandoff": "Передача продолжается в фоне",
+    "cancelTransfer": "Отменить передачу",
+    "tapAgainToCancel": "Нажмите ещё раз для отмены",
+    "cancelled": "Передача отменена",
+    "openPanel": "Открыть панель отправки",
+    "fabProgressLabel": "Прогресс передачи {{percent}}%, нажмите для подробностей",
     "targetState": {
       "queued": "В очереди",
       "preparing": "Подготовка…",
@@ -68,6 +74,7 @@
       "confirming": "Ожидание подтверждения…",
       "relay_stored": "Сохранено на ретрансляторе",
       "success": "Отправлено",
+      "remote_discarded": "Отменено получателем",
       "failed": "Ошибка отправки",
       "unconfirmed": "Доставка не подтверждена"
     }

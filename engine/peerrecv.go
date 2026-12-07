@@ -220,6 +220,9 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		err = rpcErr(rpc.CodeInvalidState) // the content is not what its header promised
 	}
 	if err != nil {
+		if errors.Is(err, wire.ErrClipCancelled) {
+			err = newErr(CodeCancelled, "cancelled by sender")
+		}
 		pr.adm.Fail(err)
 		if dir != "" {
 			_ = os.RemoveAll(dir)

@@ -10,11 +10,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 )
 
-func testSolidPNG(t *testing.T, w, h int, fill color.RGBA) ui.ImageSource {
+func testSolidPNG(t *testing.T, w, h int, fill color.RGBA) []byte {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	for y := 0; y < h; y++ {
@@ -26,11 +25,7 @@ func testSolidPNG(t *testing.T, w, h int, fill color.RGBA) ui.ImageSource {
 	if err := png.Encode(&buf, img); err != nil {
 		t.Fatal(err)
 	}
-	src, err := ui.DecodeImage(buf.Bytes())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return src
+	return buf.Bytes()
 }
 
 func hasPixelColor(img *image.RGBA, target color.RGBA, tolerance int) bool {
@@ -137,8 +132,8 @@ func TestQPFileExtensionBadge(t *testing.T) {
 
 func TestQuickPanelResultRowFileBadges(t *testing.T) {
 	p := &quickPanelState{
-		theme:    "light",
-		mode:     "history",
+		theme: "light",
+
 		visible:  true,
 		hovered:  -1,
 		keyboard: true,
@@ -149,7 +144,7 @@ func TestQuickPanelResultRowFileBadges(t *testing.T) {
 			{id: "dir", title: "release-artifacts", text: "release-artifacts", kind: "文件夹", source: "本机", age: "今天 10:00"},
 		},
 	}
-	p.applySearch()
+	bindFixtureQuick(t, p)
 
 	tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{})
 	if !tt.HasText("PNG") {
@@ -177,12 +172,11 @@ func TestQuickPanelImageFilePreview(t *testing.T) {
 	img := testSolidPNG(t, 48, 32, sentinel)
 
 	p := &quickPanelState{
-		theme:        "light",
-		mode:         "history",
-		visible:      true,
-		hovered:      -1,
-		keyboard:     true,
-		previewImage: img,
+		theme: "light",
+
+		visible:  true,
+		hovered:  -1,
+		keyboard: true,
 		entries: []qpEntry{
 			{id: "png", title: "PixPin_2026-11-24_10-31-22.png", text: "PixPin_2026-11-24_10-31-22.png", kind: "文件", source: "本机", age: "今天 10:31"},
 			{id: "jpg", title: "photo.jpg", text: "photo.jpg", kind: "文件", source: "本机", age: "今天 10:25"},
@@ -190,7 +184,7 @@ func TestQuickPanelImageFilePreview(t *testing.T) {
 			{id: "multi", title: "a.png", text: "a.png\nb.png", kind: "文件", source: "本机", age: "今天 10:15"},
 		},
 	}
-	p.applySearch()
+	bindFixtureQuick(t, p, img)
 
 	if !p.quickHasImagePreview(p.rows[0]) {
 		t.Fatal("expected single .png file to have image preview")
@@ -232,11 +226,12 @@ func TestQuickPanelImageFilePreview(t *testing.T) {
 	if p.previewID != "jpg" {
 		t.Fatalf("previewID = %q, want jpg", p.previewID)
 	}
+	waitFixtureView(t, panel, func() bool { return p.quickImageAvailable(p.rows[1]) })
 	sat.Frame()
 	sat.Move(200, 140)
 	sat.Advance(160 * time.Millisecond)
-	if !sat.HasText("800 × 500 · JPG · 来自 本机") {
-		t.Fatal("expected satellite overlay to display JPG format for .jpg file")
+	if !sat.HasText("48 × 32 · JPG · 来自 本机") {
+		t.Fatalf("expected the JPEG dimensions and format, got %v", sat.Texts())
 	}
 
 	panel.Key(0, ui.KeyDown)
@@ -259,33 +254,35 @@ func TestMainWindowImageFilePreviews(t *testing.T) {
 
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
-			app := NewPreview(preview.Desktop{
-				Page:     "history",
-				Theme:    "light",
-				Layout:   layout,
-				Selected: "pdf",
-				Image:    img,
-				Entries: []preview.Entry{
-					{
-						ID:     "png-file",
-						Title:  "PixPin_2026-11-24_10-31-22.png",
-						Text:   "PixPin_2026-11-24_10-31-22.png",
-						Source: "local",
-						Date:   "今天 10:31",
-						Size:   "128 KB",
-						Kind:   desktopkit.KindFile,
-					},
-					{
-						ID:     "pdf",
-						Title:  "spec.pdf",
-						Text:   "spec.pdf",
-						Source: "local",
-						Date:   "今天 10:20",
-						Size:   "2.4 MB",
-						Kind:   desktopkit.KindFile,
-					},
+			app := newFixtureHistory(t, layout, "pdf", []fixtures.EntrySeed{
+				{
+					ID:     "png-file",
+					Title:  "PixPin_2026-11-24_10-31-22.png",
+					Text:   "PixPin_2026-11-24_10-31-22.png",
+					Source: "local",
+					Date:   "今天 10:31",
+					Size:   "128 KB",
+					Kind:   "file",
+				},
+				{
+					ID:     "pdf",
+					Title:  "spec.pdf",
+					Text:   "spec.pdf",
+					Source: "local",
+					Date:   "今天 10:20",
+					Size:   "2.4 MB",
+					Kind:   "file",
 				},
 			})
+			file := &app.d.entries[0]
+			src, err := ui.DecodeBitmap(img)
+			if err != nil {
+				t.Fatal(err)
+			}
+			file.image = src
+			file.picture = &historyImage{bitmap: src, width: 64, height: 48}
+			file.text = "PixPin_2026-11-24_10-31-22.png"
+			app.d.live.details[file.id] = *file
 			tt := ui.NewTesterWith(app.d.view, 960, 640, ui.TesterOptions{})
 			if !hasPixelColor(tt.Image(), sentinel, 8) {
 				t.Fatalf("expected %s layout to render preview image for single .png file entry", layout)

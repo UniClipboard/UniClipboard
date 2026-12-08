@@ -119,7 +119,7 @@ func (d *viewState) liveAppearanceContent(c *ui.Context, k desktopkit.Kit, cfg *
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 				bg := k.SubtleCardSurface()
 				borderCol := k.Color("border-button-default")
-				var borderW float32 = 1.5
+				const borderW = 1
 				if selected {
 					bg = k.Color("accent-50")
 					borderCol = k.Color("accent-500")
@@ -253,7 +253,7 @@ func (d *viewState) trayIconGridItems(c *ui.Context, k desktopkit.Kit, current *
 
 			bg := k.SubtleCardSurface()
 			borderCol := k.Color("border-button-default")
-			var borderW float32 = 1.5
+			const borderW = 1
 			if selected {
 				if k.Dark {
 					bg = k.SubtleCardSurface().MixOklab(k.Color("accent-500"), .16)

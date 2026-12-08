@@ -3,6 +3,7 @@ package desktopui
 import (
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 	})
 
 	t.Run("chinese-label-and-pinyin-initials", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		d.tags = append(builtinTags(),
 			historyTag{id: "项目文档", name: "项目文档", color: "blue"},
 			historyTag{id: "银行账单", name: "银行账单", color: "green"},
@@ -84,8 +85,8 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 
 	t.Run("multilingual-localized-and-diacritic-folding", func(t *testing.T) {
 		// Japanese: /画像 matches type:image, /fairu matches type:file
-		d := newDemo("history", "dark")
-		d.language = "ja"
+		d := newFixtureDesktop(t, "history", "dark")
+		setFixtureLanguage(d, "ja")
 		cands := d.searchCandidates("type", "画像")
 		if len(cands) == 0 || cands[0].value != "image" {
 			t.Fatalf("ja /画像 expected image first, got %+v", cands)
@@ -96,7 +97,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 		}
 
 		// Portuguese: diacritic folding (#codigo matches builtin:code)
-		d.language = "pt-BR"
+		setFixtureLanguage(d, "pt-BR")
 		d.tags = builtinTags()
 		cands = d.searchCandidates("tag", "codigo")
 		if len(cands) == 0 || cands[0].value != plugin.TagCode {
@@ -104,7 +105,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 		}
 
 		// Russian: /файл matches type:file
-		d.language = "ru"
+		setFixtureLanguage(d, "ru")
 		cands = d.searchCandidates("type", "файл")
 		if len(cands) == 0 || cands[0].value != "file" {
 			t.Fatalf("ru /файл expected file first, got %+v", cands)
@@ -113,7 +114,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 }
 
 func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
-	d := newDemo("history", "dark")
+	d := newFixtureDesktop(t, "history", "dark")
 	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 	total := len(d.filtered())
 	favCount := 0
@@ -169,7 +170,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 	}
 
 	create := func() (*quickPanelState, *ui.Tester) {
-		p := newQuickDemo("dark", "history")
+		p := newFixtureQuick(t, "dark", "history")
 		return p, ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
 	}
 
@@ -226,7 +227,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		// Explicit #wj triggers suggestions with #文件 highlighted by default.
 		tt.Type("#wj")
 		opts := p.suggestions()
-		if len(opts) < 2 || opts[0].value != "文件" || !p.suggestFocused || p.suggestCursor != 0 {
+		if len(opts) < 2 || opts[0].value != "builtin:files" || !p.suggestFocused || p.suggestCursor != 0 {
 			t.Fatalf("#wj expected default-highlighted 文件 first, got focused=%v cursor=%d opts=%+v", p.suggestFocused, p.suggestCursor, opts)
 		}
 		// Up arrow moves visually upward inside the bottom-up suggestion flyout (not history list!) to #文件夹.
@@ -247,8 +248,8 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		}
 		// Enter accepts the highlighted suggestion (#文件) instead of pasting history.
 		tt.Key(0, ui.KeyEnter)
-		if len(p.effects) != 0 || len(p.chips) != 1 || p.chips[0].value != "文件" || p.query != "" {
-			t.Fatalf("Enter did not accept suggestion cleanly: effects=%+v chips=%+v query=%q", p.effects, p.chips, p.query)
+		if p.live.system.Busy || len(p.chips) != 1 || p.chips[0].value != "builtin:files" || p.query != "" {
+			t.Fatalf("Enter did not accept suggestion cleanly: chips=%+v query=%q", p.chips, p.query)
 		}
 
 		// #sc accepts Favorites filter.
@@ -259,7 +260,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		}
 	})
 
-	t.Run("menu-locks-text-input-and-arrow-submenu", func(t *testing.T) {
+	t.Run("menu-locks-text-input-and-navigates-actions", func(t *testing.T) {
 		p, tt := create()
 		tt.Key(command, ui.KeyK)
 		if p.menu != "main" {
@@ -270,20 +271,11 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		if p.menu != "main" || p.query != "" {
 			t.Fatalf("typing leaked through open action menu: menu=%q query=%q", p.menu, p.query)
 		}
-		// Navigate to "发送到设备" and open with Right arrow, go back with Left arrow.
-		for i := 0; i < len(p.actions()); i++ {
-			if p.actions()[p.cursor].id == "devices" {
-				break
-			}
-			tt.Key(0, ui.KeyDown)
-		}
-		tt.Key(0, ui.KeyRight)
-		if p.menu != "devices" {
-			t.Fatalf("Right arrow did not enter devices submenu: menu=%q", p.menu)
-		}
-		tt.Key(0, ui.KeyLeft)
-		if p.menu != "main" {
-			t.Fatalf("Left arrow did not return to main menu: menu=%q", p.menu)
+		// Navigation stays inside the production action list.
+		before := p.cursor
+		tt.Key(0, ui.KeyDown)
+		if p.cursor == before || p.menu != "main" {
+			t.Fatal("Down did not move inside the action menu")
 		}
 		tt.Key(0, ui.KeyEscape)
 		if p.menu != "" {
@@ -324,7 +316,13 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		tt.Type("/图片")
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
-		tt.Key(ui.Ctrl, ui.KeySpace)
+		waitFixtureView(t, tt, func() bool {
+			row := p.active()
+			return row != nil && row.kind == "图片" && p.quickImageAvailable(*row)
+		})
+		if p.previewID == "" {
+			tt.Key(ui.Ctrl, ui.KeySpace)
+		}
 		tt.Key(command, ui.Key0)
 		if !p.actualSize {
 			t.Fatal("Cmd/Ctrl+0 did not toggle image actualSize")
@@ -335,8 +333,9 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		}
 
 		// Alt+Right steps in image grid even when query is non-empty.
-		p.query = "图"
-		tt.Frame()
+		tt.Type("界面方案")
+		tt.Advance(310 * time.Millisecond)
+		waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) > 1 && strings.HasPrefix(p.rows[0].id, "image-") })
 		tt.Key(ui.Alt, ui.KeyRight)
 		if p.selected != 1 {
 			t.Fatalf("Alt+Right did not move in image grid with non-empty query: selected=%d", p.selected)
@@ -351,13 +350,9 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		tt.Type("#工作")
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
-		if len(p.rows) != 0 || len(p.relaxations()) == 0 {
-			t.Fatal("expected zero rows with relaxation proposals")
-		}
+		waitFixtureView(t, tt, func() bool { return len(p.rows) == 0 && len(p.relaxations()) > 0 })
 		tt.Key(command, ui.Key1)
 		tt.Advance(310 * time.Millisecond)
-		if len(p.rows) == 0 {
-			t.Fatal("Cmd/Ctrl+1 did not apply first relaxation proposal")
-		}
+		waitFixtureView(t, tt, func() bool { return len(p.rows) > 0 })
 	})
 }

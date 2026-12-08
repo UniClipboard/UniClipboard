@@ -20,11 +20,9 @@ type historyTag struct {
 	builtin, sidebar bool
 }
 type tagManagerState struct {
-	filter, sort, editing, name, error string
-	newColor                           desktopkit.TagColor
-	colorPop                           string
-	next                               int
-	selected                           []string
+	filter, sort string
+	colorPop     string
+	selected     []string
 }
 
 func builtinTags() []historyTag {
@@ -49,35 +47,28 @@ func (d *viewState) projectTags(ids []string) {
 		visibility[tag.id] = tag.sidebar
 	}
 	sidebar := func(id string, fallback bool) bool {
-		if d.live != nil {
-			if saved, ok := d.live.config.Config.Desktop.TagSidebar[tagColorKey(id)]; ok {
-				return saved
-			}
-			return fallback
-		}
-		if previous, ok := visibility[id]; ok {
-			return previous
+		if saved, ok := d.live.config.Config.Desktop.TagSidebar[tagColorKey(id)]; ok {
+			return saved
 		}
 		return fallback
 	}
 	builtins := builtinTags()
 	for i := range builtins {
-		if d.live != nil {
-			if saved := d.live.config.Config.Desktop.TagColors[tagColorKey(builtins[i].id)]; saved != "" {
-				builtins[i].color = desktopkit.TagColor(saved)
-			}
+		if saved := d.live.config.Config.Desktop.TagColors[tagColorKey(builtins[i].id)]; saved != "" {
+			builtins[i].color = desktopkit.TagColor(saved)
 		}
+
 		builtins[i].sidebar = sidebar(builtins[i].id, builtins[i].sidebar)
 	}
 	d.tags = builtins
 	for _, id := range ids {
 		if d.tagByID(id) == nil {
 			color := desktopkit.TagColor("gray")
-			if d.live != nil {
-				if saved := d.live.config.Config.Desktop.TagColors[tagColorKey(id)]; saved != "" {
-					color = desktopkit.TagColor(saved)
-				}
+
+			if saved := d.live.config.Config.Desktop.TagColors[tagColorKey(id)]; saved != "" {
+				color = desktopkit.TagColor(saved)
 			}
+
 			d.tags = append(d.tags, historyTag{id: id, name: id, color: color, sidebar: sidebar(id, true)})
 		}
 	}
@@ -109,11 +100,10 @@ func (d *viewState) entryHasTag(e entry, id string) bool {
 	return slices.Contains(e.tags, id)
 }
 func (d *viewState) tagCount(id string) int {
-	if d.live != nil {
-		if n, ok := d.live.countFor(tagHistoryQuery(id)); ok {
-			return int(n)
-		}
+	if n, ok := d.live.countFor(tagHistoryQuery(id)); ok {
+		return int(n)
 	}
+
 	n := 0
 	for _, e := range d.entries {
 		if d.entryHasTag(e, id) {
@@ -122,159 +112,42 @@ func (d *viewState) tagCount(id string) int {
 	}
 	return n
 }
-func (d *viewState) localTagIDs(ids []string) []string {
-	var out []string
-	for _, id := range ids {
-		if tag := d.tagByID(id); tag != nil && !tag.builtin {
-			out = append(out, id)
-		}
-	}
-	return out
-}
-
-func (d *viewState) removeTags(ids []string, target string) {
-	if d.live != nil {
-		return
-	}
-	ids = d.localTagIDs(ids)
-	if len(ids) == 0 {
-		return
-	}
-	if target != "" {
-		tag := d.tagByID(target)
-		if tag == nil || tag.builtin || slices.Contains(ids, target) {
-			return
-		}
-	}
-	for i := range d.entries {
-		e := &d.entries[i]
-		had := slices.ContainsFunc(e.tags, func(id string) bool { return slices.Contains(ids, id) })
-		e.tags = slices.DeleteFunc(e.tags, func(id string) bool { return slices.Contains(ids, id) })
-		if had && target != "" && !slices.Contains(e.tags, target) {
-			e.tags = append(e.tags, target)
-		}
-	}
-	d.tags = slices.DeleteFunc(d.tags, func(tag historyTag) bool { return slices.Contains(ids, tag.id) })
-	selected := selectedSearchTags(d.tag)
-	had := slices.ContainsFunc(selected, func(id string) bool { return slices.Contains(ids, id) })
-	selected = slices.DeleteFunc(selected, func(id string) bool { return slices.Contains(ids, id) })
-	if had && target != "" && !slices.Contains(selected, target) {
-		selected = append(selected, target)
-	}
-	d.tag = strings.Join(selected, "\x1f")
-	if strings.HasPrefix(d.nav.Value, "tag:") && slices.Contains(ids, strings.TrimPrefix(d.nav.Value, "tag:")) {
-		d.nav.Value = "all"
-	}
-	d.tagManager.selected = slices.DeleteFunc(d.tagManager.selected, func(id string) bool { return slices.Contains(ids, id) })
-}
-
 func (d *viewState) tagMenu(ids []string) []desktopkit.MenuEntry {
-	own := d.localTagIDs(ids)
 	var out []desktopkit.MenuEntry
 	var single *historyTag
 	if len(ids) == 1 {
 		single = d.tagByID(ids[0])
 	}
-	if single != nil && !single.builtin && d.live == nil {
-		out = append(out, desktopkit.MenuEntry{ID: "rename", Label: d.tr("重命名…"), Icon: desktopkit.IconEdit})
-	}
-	if len(own) > 0 && d.live == nil {
-		var targets []desktopkit.MenuEntry
-		for _, tag := range d.tags {
-			if !tag.builtin && !slices.Contains(ids, tag.id) {
-				targets = append(targets, desktopkit.MenuEntry{ID: "merge:" + tag.id, Label: "#" + d.tagLabel(tag.id)})
-			}
-		}
-		if len(targets) > 0 {
-			out = append(out, desktopkit.MenuEntry{ID: "merge", Label: d.tr("合并到"), Icon: desktopkit.IconMerge, Children: targets})
-		}
-	}
+
 	if single != nil {
 		out = append(out, desktopkit.MenuEntry{ID: "show", Label: d.tr("显示条目"), Icon: desktopkit.IconSearch}, desktopkit.MenuSeparator("colors"))
 		for _, v := range [][2]string{{"orange", "橙色"}, {"blue", "蓝色"}, {"green", "绿色"}, {"purple", "紫色"}, {"gray", "灰色"}} {
-			out = append(out, desktopkit.MenuEntry{ID: "color:" + v[0], Label: d.tr(v[1]), Swatch: desktopkit.TagColor(v[0]), Checked: single.color == desktopkit.TagColor(v[0]), Disabled: d.live != nil && d.live.showBusy()})
+			out = append(out, desktopkit.MenuEntry{ID: "color:" + v[0], Label: d.tr(v[1]), Swatch: desktopkit.TagColor(v[0]), Checked: single.color == desktopkit.TagColor(v[0]), Disabled: d.live.showBusy()})
 		}
 	}
-	if len(own) > 0 && d.live == nil {
-		label := d.tr("删除标签（保留条目）")
-		if len(own) > 1 {
-			label = fmt.Sprintf(d.tr("删除 %d 个标签（保留条目）"), len(own))
-		}
-		out = append(out, desktopkit.MenuSeparator("delete-separator"), desktopkit.MenuEntry{ID: "delete", Label: label, Icon: desktopkit.IconDelete, Destructive: true})
-	}
+
 	return out
 }
 
 func (d *viewState) tagAction(action string, ids []string) {
-	m := &d.tagManager
+	if len(ids) != 1 {
+		return
+	}
 	switch {
-	case action == "rename" && len(ids) == 1:
-		if tag := d.tagByID(ids[0]); tag != nil && !tag.builtin {
-			m.editing, m.name, m.error = tag.id, tag.name, ""
-		}
-	case action == "show" && len(ids) == 1:
+	case action == "show":
 		d.tag = ids[0]
 		d.nav.Value = "all"
 		d.tagsOpen = false
-	case action == "delete":
-		d.removeTags(ids, "")
-	case strings.HasPrefix(action, "merge:"):
-		d.removeTags(ids, strings.TrimPrefix(action, "merge:"))
-	case strings.HasPrefix(action, "color:") && len(ids) == 1:
+	case strings.HasPrefix(action, "color:"):
 		d.setTagColor(ids[0], desktopkit.TagColor(strings.TrimPrefix(action, "color:")))
 	}
-}
-func (d *viewState) submitTagEdit() {
-	m := &d.tagManager
-	name := strings.TrimSpace(m.name)
-	if name == "" {
-		m.editing, m.error = "", ""
-		return
-	}
-	if name == plugin.TagFavorite {
-		m.error = "已存在同名标签"
-		return
-	}
-	for _, tag := range d.tags {
-		if tag.id != m.editing && strings.EqualFold(d.tagLabel(tag.id), name) {
-			m.error = "已存在同名标签"
-			return
-		}
-	}
-	if m.editing == "new" {
-		m.next++
-		id := fmt.Sprintf("custom:%d", m.next)
-		color := m.newColor
-		if color == "" {
-			color = "blue"
-		}
-		d.tags = append(d.tags, historyTag{id: id, name: name, color: color, sidebar: true})
-		m.selected = []string{id}
-	} else if tag := d.tagByID(m.editing); tag != nil && !tag.builtin {
-		tag.name = name
-	}
-	m.editing, m.name, m.error = "", "", ""
 }
 
 var tagColorPalette = [][2]string{{"blue", "蓝色"}, {"purple", "紫色"}, {"green", "绿色"}, {"orange", "橙色"}, {"gray", "灰色"}}
 
 func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 	m := &d.tagManager
-	if m.newColor == "" {
-		m.newColor = "blue"
-	}
 	foot := func() {
-		selectedCustom := d.localTagIDs(m.selected)
-		if len(selectedCustom) > 0 && d.live == nil {
-			k.Text(c.Key("bulk-count"), fmt.Sprintf(d.tr("已选择 %d 项"), len(selectedCustom)), desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true}).Shrink(0)
-			if k.Button(c.Key("delete"), d.tr("删除选中标签"), desktopkit.ButtonProps{Variant: desktopkit.Destructive, Size: desktopkit.SizeSmall, Icon: desktopkit.IconDelete}).Clicked() {
-				d.removeTags(selectedCustom, "")
-			}
-			if k.Button(c.Key("clear-sel"), d.tr("取消选择"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).Clicked() {
-				m.selected = nil
-			}
-			return
-		}
 		sidebar, unused := 0, 0
 		for _, tag := range d.tags {
 			if tag.sidebar {
@@ -295,7 +168,7 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 		Done:    d.tr("完成"),
 		OnClosed: func() {
 			m.selected = nil
-			m.editing, m.name, m.error, m.colorPop = "", "", "", ""
+			m.colorPop = ""
 		},
 	}, func() {
 		palette := tagColorPalette
@@ -326,7 +199,7 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 			return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
 		})
 		ui.Column(c.Key("tag-manager-body")).Gap(12).Children(func() {
-			// Controls row: search, sort, and inline create trigger.
+			// Controls row: search and sort.
 			ui.Row(c.Key("controls")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 				k.SearchField(c.Key("filter"), desktopkit.SearchFieldProps{
 					Label:       d.tr("筛选标签"),
@@ -342,67 +215,7 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 						{Value: "newest", Label: d.tr("最新")},
 					},
 				}).Element.Shrink(0)
-				if k.Button(c.Key("add"), d.tr("新建标签"), desktopkit.ButtonProps{
-					Variant:  desktopkit.Primary,
-					Size:     desktopkit.SizeSmall,
-					Icon:     desktopkit.IconAdd,
-					Disabled: d.live != nil,
-				}).Clicked() {
-					if m.editing == "new" {
-						m.editing, m.name, m.error = "", "", ""
-					} else {
-						m.editing, m.name, m.error, m.colorPop = "new", "", "", ""
-						m.filter = ""
-					}
-				}
 			})
-
-			// Inline creation bar (expands cleanly under controls).
-			if m.editing == "new" {
-				ui.Row(c.Key("create-bar")).Gap(8).AlignItems(ui.Center).Padding(8, 12).Radius(10).Shrink(0).
-					Background(k.Color("background-secondary-default")).
-					Border(1, k.Color("separator-border")).Children(func() {
-					ui.Row(c.Key("new-colors")).Gap(3).AlignItems(ui.Center).Shrink(0).Children(func() {
-						for _, v := range palette {
-							col := desktopkit.TagColor(v[0])
-							btn := ui.ButtonBase(c.Key("nc-"+v[0])).Label(d.tr(v[1])).Size(22, 22).Radius(11).
-								Justify(ui.Center).AlignItems(ui.Center)
-							if m.newColor == col {
-								btn.Border(1.5, k.Color("text-primary"))
-							}
-							btn.Children(func() {
-								ui.Box(c).Size(10, 10).Radius(5).Background(k.SwatchColor(col))
-							})
-							if btn.Clicked() {
-								m.newColor = col
-							}
-						}
-					})
-					field := k.TextField(c.Key("new-editor"), desktopkit.TextFieldProps{
-						Label:     d.tr("新标签名称"),
-						Value:     &m.name,
-						AutoFocus: true,
-						MaxLength: 64,
-						Error:     d.tr(m.error),
-					})
-					field.Element.Grow(1).MinWidth(0)
-					if field.Edited {
-						m.error = ""
-					}
-					if field.Submitted {
-						d.submitTagEdit()
-					}
-					if field.Escaped {
-						m.editing, m.name, m.error = "", "", ""
-					}
-					if k.Button(c.Key("confirm-create"), d.tr("创建"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).Clicked() {
-						d.submitTagEdit()
-					}
-					if k.Button(c.Key("cancel-create"), d.tr("取消"), desktopkit.ButtonProps{Variant: desktopkit.Standard, Size: desktopkit.SizeSmall}).Clicked() {
-						m.editing, m.name, m.error = "", "", ""
-					}
-				})
-			}
 
 			// Grouped tag list with inline quick actions and right-click context menu.
 			list := k.Scroll(c.Key("tag-list")).Height(360).MinHeight(120).Gap(14).
@@ -444,8 +257,8 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 						d.tagAction(action, menuIDs)
 					})
 					row.Children(func() {
-						busy := d.live != nil && d.live.busy
-						showBusy := d.live != nil && d.live.showBusy()
+						busy := d.live.busy
+						showBusy := d.live.showBusy()
 						sw := ui.ButtonBase(c.Key("swatch")).Label(d.tr("修改颜色")+" #"+d.tagLabel(id)).Disabled(showBusy).
 							Size(22, 22).Radius(11).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 						if sw.Hovered() || m.colorPop == id {
@@ -483,73 +296,37 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 							})
 						}
 
-						// Tag name or inline rename field.
-						if m.editing == id {
-							field := k.TextField(c.Key("editor"), desktopkit.TextFieldProps{
-								Label:     d.tr("标签名称"),
-								Value:     &m.name,
-								AutoFocus: true,
-								MaxLength: 64,
-								Error:     d.tr(m.error),
-							})
-							field.Element.Grow(1).MinWidth(0)
-							if field.Edited {
-								m.error = ""
+						ui.Row(c.Key("name-col")).Gap(6).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+							k.Text(c.Key("name"), "#"+d.tagLabel(id), desktopkit.TextProps{Emphasized: !t.builtin, Truncate: true}).MinWidth(0)
+							badge := ""
+							if t.builtin {
+								badge = "内置"
+							} else if count == 0 {
+								badge = "未使用"
 							}
-							if field.Submitted {
-								d.submitTagEdit()
+							if badge != "" {
+								ui.Row(c.Key("badge")).Height(18).Padding(0, 6).Radius(5).
+									Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+									Background(k.Color("background-tertiary-default")).Children(func() {
+									k.Text(c, d.tr(badge), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+								})
 							}
-							if field.Escaped {
-								m.editing, m.name, m.error = "", "", ""
-							}
-						} else {
-							ui.Row(c.Key("name-col")).Gap(6).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-								k.Text(c.Key("name"), "#"+d.tagLabel(id), desktopkit.TextProps{Emphasized: !t.builtin, Truncate: true}).MinWidth(0)
-								badge := ""
-								if t.builtin {
-									badge = "内置"
-								} else if count == 0 {
-									badge = "未使用"
-								}
-								if badge != "" {
-									ui.Row(c.Key("badge")).Height(18).Padding(0, 6).Radius(5).
-										Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-										Background(k.Color("background-tertiary-default")).Children(func() {
-										k.Text(c, d.tr(badge), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-									})
-								}
-							})
-						}
+						})
 
 						// Inline quick actions revealed on hover or selection.
-						if m.editing != id && m.colorPop != id && (hovered || isSelected) {
+						if m.colorPop != id && (hovered || isSelected) {
 							ui.Row(c.Key("inline-acts")).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-								quickBtn := func(key, label string, icon desktopkit.IconName, danger bool) bool {
-									b := ui.ButtonBase(c.Key(key)).Label(label).Tooltip(label).
-										Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center)
-									icColor := k.Color("foreground-icon-secondary")
-									if b.Hovered() {
-										if danger {
-											b.Background(k.Color("background-tertiary-error"))
-											icColor = k.Color("text-error-primary")
-										} else {
-											b.Background(k.Color("background-secondary-hover"))
-											icColor = k.Color("foreground-icon-primary")
-										}
-									}
-									b.Children(func() { k.Icon(c, icon, 14).TextColor(icColor).AccessHidden(true) })
-									return b.Clicked()
+								label := d.tr("显示条目")
+								button := ui.ButtonBase(c.Key("act-show")).Label(label).Tooltip(label).
+									Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center)
+								iconColor := k.Color("foreground-icon-secondary")
+								if button.Hovered() {
+									button.Background(k.Color("background-secondary-hover"))
+									iconColor = k.Color("foreground-icon-primary")
 								}
-								if quickBtn("act-show", d.tr("显示条目"), desktopkit.IconSearch, false) {
+								button.Children(func() { k.Icon(c, desktopkit.IconSearch, 14).TextColor(iconColor).AccessHidden(true) })
+								if button.Clicked() {
 									d.tagAction("show", []string{id})
-								}
-								if !t.builtin && d.live == nil {
-									if quickBtn("act-rename", d.tr("重命名…"), desktopkit.IconEdit, false) {
-										d.tagAction("rename", []string{id})
-									}
-									if quickBtn("act-del", d.tr("删除标签（保留条目）"), desktopkit.IconDelete, true) {
-										d.tagAction("delete", []string{id})
-									}
 								}
 							})
 						}
@@ -558,8 +335,8 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 						k.Text(c.Key("count"), fmt.Sprintf(d.tr("%d 项"), count), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Shrink(0)
 						if tag := d.tagByID(id); tag != nil {
 							visible := tag.sidebar
-							k.Switch(c.Key("sb"), &visible, desktopkit.SwitchProps{Label: d.tr("在侧边栏显示 #") + d.tagLabel(tag.id), Disabled: d.live != nil && d.live.showBusy()})
-							if visible != tag.sidebar && (d.live == nil || !d.live.busy) {
+							k.Switch(c.Key("sb"), &visible, desktopkit.SwitchProps{Label: d.tr("在侧边栏显示 #") + d.tagLabel(tag.id), Disabled: d.live.showBusy()})
+							if visible != tag.sidebar && (!d.live.busy) {
 								d.setTagSidebar(id, visible)
 							}
 						}
@@ -616,12 +393,6 @@ func tagColorKey(id string) string {
 }
 
 func (d *viewState) setTagSidebar(id string, visible bool) {
-	if d.live == nil {
-		if tag := d.tagByID(id); tag != nil {
-			tag.sidebar = visible
-		}
-		return
-	}
 	cfg := d.live.config.Config
 	cfg.Desktop.TagSidebar = maps.Clone(cfg.Desktop.TagSidebar)
 	if cfg.Desktop.TagSidebar == nil {
@@ -637,13 +408,10 @@ func (d *viewState) setTagSidebar(id string, visible bool) {
 
 func (d *viewState) setTagColor(id string, color desktopkit.TagColor) {
 	tag := d.tagByID(id)
-	if tag == nil || d.live != nil && d.live.busy {
+	if tag == nil || d.live.busy {
 		return
 	}
-	if d.live == nil {
-		tag.color = color
-		return
-	}
+
 	cfg := d.live.config.Config
 	cfg.Desktop.TagColors = maps.Clone(cfg.Desktop.TagColors)
 	if cfg.Desktop.TagColors == nil {

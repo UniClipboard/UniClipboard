@@ -88,7 +88,7 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("devices", theme)
+			d := newFixtureDesktop(t, "devices", theme)
 			tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 			if evidenceDir != "" {
 				tt.SetScale(2)
@@ -113,6 +113,7 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 			tt.Advance(350 * time.Millisecond)
 
 			// 1. Default 6-digit code mode displays a scannable QR code for the active pairing code.
+			waitFixtureView(t, tt, func() bool { return d.pairingQR.bitmap != nil })
 			qrNode, ok := tt.AccessByRole(ui.RoleImage, "配对二维码")
 			if !ok {
 				t.Fatal("code mode missing pairing QR image")
@@ -148,6 +149,7 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 			}
 			tt.Advance(350 * time.Millisecond)
 
+			waitFixtureView(t, tt, func() bool { return strings.HasPrefix(d.pairingQR.payload, "unic-pair:") })
 			ticketQR, ok := tt.AccessByRole(ui.RoleImage, "配对二维码")
 			if !ok {
 				t.Fatal("ticket mode missing pairing QR image")
@@ -172,6 +174,7 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Advance(350 * time.Millisecond)
+			waitFixtureView(t, tt, func() bool { return d.inviteCode != "" && d.pairingQR.payload == d.inviteCode })
 			if d.pairingQR.payload != d.inviteCode {
 				t.Fatalf("returning to code mode retained stale payload %q, want %q", d.pairingQR.payload, d.inviteCode)
 			}
@@ -190,6 +193,7 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Advance(350 * time.Millisecond)
+			waitFixtureView(t, tt, func() bool { return d.pairingQR.bitmap != nil })
 			if d.pairingQR.bitmap == nil || d.pairingQR.payload == "" {
 				t.Fatal("re-entering invite did not restore QR bitmap")
 			}
@@ -257,7 +261,7 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 		})
 	})
 
-	d := newDemo("devices", "light")
+	d := newFixtureDesktop(t, "devices", "light")
 	d.inviteCode = ""
 	d.pending = nil
 	d.live = &liveState{

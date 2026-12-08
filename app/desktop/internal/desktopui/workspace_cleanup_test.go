@@ -17,7 +17,7 @@ func TestSwitchWorkspaceReleasesTransientState(t *testing.T) {
 	canceledOrig := false
 	canceledThumb := false
 
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.selected = "orig-1"
 	d.dockPickerOpen = true
 	d.historySendMenu = true

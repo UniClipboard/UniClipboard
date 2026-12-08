@@ -29,9 +29,9 @@ func (s *Desktop) RequestLightweightClose() bool {
 	}
 	s.d.lightweightClose.open = true
 	s.d.lightweightClose.dontAskAgain = false
-	if s.d.live != nil {
-		s.d.live.wake()
-	}
+
+	s.d.live.wake()
+
 	return false
 }
 
@@ -63,13 +63,11 @@ func (d *viewState) lightweightCloseDialog(c *ui.Context, k desktopkit.Kit) {
 	}
 	if r.Cancelled {
 		d.lightweightClose.dontAskAgain = false
-		if d.live != nil {
-			cfg := d.live.config.Config
-			cfg.Desktop.Mode = "normal"
-			d.saveLiveConfig(cfg)
-		} else {
-			d.choices["mode"] = "normal"
-		}
+
+		cfg := d.live.config.Config
+		cfg.Desktop.Mode = "normal"
+		d.saveLiveConfig(cfg)
+
 		return
 	}
 	if !d.lightweightClose.open {

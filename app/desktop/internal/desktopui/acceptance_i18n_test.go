@@ -3,12 +3,14 @@ package desktopui
 import (
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 )
@@ -34,7 +36,14 @@ func scenarioI18n(t *testing.T) {
 			} {
 				t.Run(skin+"/"+theme+"/"+language.code, func(t *testing.T) {
 
-					d := newDemo("settings", theme)
+					trace := engine.AuditTraceSummary{
+						TraceID: "i18n-audit-trace", Kind: "copy", Origin: "local_system",
+						SourceAppName: "示例应用", ContentType: "text", CreatedMs: time.Now().UnixMilli(),
+						Stages: engine.AuditStageSummary{Capture: "ok"},
+					}
+					data := fixtures.Desktop(theme)
+					data.AuditTraces = []engine.AuditTraceDetail{{Trace: trace}}
+					d := openFixtureDesktop(t, "settings", data).d
 					tt := ui.NewTesterWith(d.view, 1100, 760, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
 					role := ui.RolePopUpButton
@@ -51,10 +60,7 @@ func scenarioI18n(t *testing.T) {
 							t.Fatal(err)
 						}
 					}
-					tt.Advance(400 * time.Millisecond)
-					if d.currentLanguage() != language.code {
-						t.Fatalf("selection not applied: %s", d.currentLanguage())
-					}
+					waitFixtureView(t, tt, func() bool { return !d.live.busy && d.currentLanguage() == language.code })
 					for id, source := range map[string]string{
 						"builtin:text": "文本", "builtin:image": "图片", "builtin:files": "文件", "builtin:folder": "文件夹",
 						"builtin:link": "链接", "builtin:email": "邮箱地址", "builtin:color": "颜色", "builtin:version": "版本号",
@@ -74,9 +80,12 @@ func scenarioI18n(t *testing.T) {
 						}
 						// Failures: duplicate visible switch captions; missing
 						// accessible name; mouse or keyboard no longer toggles.
-						for _, item := range []struct{ key, label string }{
-							{"startup", "登录时启动"}, {"tray", "显示托盘图标"},
-							{"sound", "交互声音"}, {"telemetry", "发送匿名使用数据"},
+						for _, item := range []struct {
+							label string
+							value func() bool
+						}{
+							{"登录时启动", func() bool { return d.live.config.Config.Desktop.LaunchAtLogin }},
+							{"后台启动", func() bool { return d.live.config.Config.Desktop.StartInBackground }},
 						} {
 							label := d.tr(item.label)
 							count := 0
@@ -97,15 +106,17 @@ func scenarioI18n(t *testing.T) {
 							if sw.Bounds.W > 56 {
 								t.Fatalf("switch contains extra visible content: %s (%g points)", label, sw.Bounds.W)
 							}
-							before := d.options[item.key]
+							before := item.value()
 							x, y := sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2
 							tt.Press(x, y)
 							tt.Release(x, y)
-							if d.options[item.key] == before {
+							settleFixtureHistory(t, tt, d)
+							if item.value() == before {
 								t.Fatalf("switch click failed: %s", label)
 							}
 							tt.Key(0, ui.KeySpace)
-							if d.options[item.key] != before {
+							settleFixtureHistory(t, tt, d)
+							if item.value() != before {
 								t.Fatalf("switch keyboard failed: %s", label)
 							}
 						}
@@ -118,11 +129,15 @@ func scenarioI18n(t *testing.T) {
 					if !tt.HasText(language.history) {
 						t.Fatalf("missing library: %s", language.history)
 					}
-					if d.entries[0].title != "周一产品讨论" || d.devices[1].name != "工作电脑" || d.tags[0].name != "工作" {
-						t.Fatal("user data changed")
+					if !slices.ContainsFunc(d.entries, func(e entry) bool { return e.id == "note" && e.title == "周一产品讨论" }) {
+						t.Fatal("history title changed")
+					}
+					if dev, tag := d.deviceByID("windows"), d.tagByID("工作"); dev == nil || dev.name != "工作电脑" || tag == nil || tag.name != "工作" {
+						t.Fatal("device or tag name changed")
 					}
 					d.kind = "文件"
-					tt.Advance(20 * time.Millisecond)
+					d.search.refresh(d)
+					settleFixtureHistory(t, tt, d)
 					if len(d.filtered()) != 1 || d.filtered()[0].id != "files" {
 						t.Fatal("localized filter changed internal identity")
 					}
@@ -130,22 +145,14 @@ func scenarioI18n(t *testing.T) {
 						t.Fatal("invalid formatted label")
 					}
 					t.Run("audit", func(t *testing.T) {
-						trace := engine.AuditTraceSummary{
-							TraceID: "i18n-audit-trace", Kind: "copy", Origin: "local_system",
-							SourceAppName: "示例应用", ContentType: "text", CreatedMs: time.Now().UnixMilli(),
-							Stages: engine.AuditStageSummary{Capture: "ok"},
-						}
-						d.audit.loaded = true
-						d.audit.traces = []engine.AuditTraceSummary{trace}
-						d.audit.cacheDetail(trace.TraceID, engine.AuditTraceDetail{Trace: trace}, false)
 						if err := tt.Click(d.tr("审计日志")); err != nil {
 							t.Fatal(err)
 						}
-						tt.Advance(400 * time.Millisecond)
+						waitFixtureView(t, tt, func() bool { return tt.HasText(d.auditTraceTitle(trace)) })
 						if err := tt.Click(d.auditTraceTitle(trace)); err != nil {
 							t.Fatal(err)
 						}
-						tt.Advance(400 * time.Millisecond)
+						waitFixtureView(t, tt, func() bool { return tt.HasText(d.tr("① Capture · 本机捕获")) })
 						for _, label := range []string{language.auditTitle, d.tr("阶段证据时间线"), d.tr("① Capture · 本机捕获")} {
 							if !tt.HasText(label) {
 								t.Fatalf("missing audit label: %s", label)
@@ -156,8 +163,8 @@ func scenarioI18n(t *testing.T) {
 						}
 						proof.Capture(t, tt)
 					})
-					p := newQuickDemo(theme, "history")
-					p.language = language.code
+					p := newFixtureQuick(t, theme, "history")
+					setFixtureLanguage(p.live.d, language.code)
 					qt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, qt)
 					if !qt.HasText(p.tr("操作")) {

@@ -26,17 +26,18 @@ import (
 func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	entries := []qpEntry{
 		{id: "a", title: "Alpha", text: "Alpha full", kind: "文本", source: "本机", age: "刚刚"},
-		{id: "b", title: "Beta", text: "Beta full", kind: "链接", source: "本机", age: "1m"},
+		{id: "b", title: "Beta full", text: "Beta full", kind: "链接", source: "本机", age: "1m"},
 		{id: "c", title: "Gamma", text: "Gamma full", kind: "代码", source: "本机", age: "2m"},
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
 		hovered: -1,
 	}
+	clipboard := bindFixtureQuick(t, p)
 
 	// Select in custom order: c -> a -> b.
 	p.toggleMultiSelect(entries[2])
@@ -52,6 +53,7 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	// Filter rows so only "b" remains visible; selection must be preserved.
 	p.query = "Beta"
 	p.applySearch()
+	waitFixtureQuick(t, p, func() bool { return len(p.rows) == 1 })
 	if len(p.rows) != 1 || p.rows[0].id != "b" {
 		t.Fatalf("filtered rows = %v, want only b", p.rows)
 	}
@@ -88,12 +90,15 @@ func TestQuickPanelMultiSelectOrderSearchReorderAndMerge(t *testing.T) {
 	// Merge and paste.
 	p.queryDue = time.Time{}
 	p.mergeAndApply(true, false)
-	if len(p.effects) != 1 {
-		t.Fatalf("effects = %v, want 1 merge_paste effect", p.effects)
+	waitFixtureQuick(t, p, func() bool { return !p.mergeBusy && !p.visible })
+	id, _ := fixtureClipboardResult(clipboard)
+	item, err := p.live.d.live.client.GetHistory(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
 	}
-	eff := p.effects[0]
-	if eff.Action != "merge_paste" || eff.Text != wantMerged || eff.Entry != "a,b,c" {
-		t.Fatalf("unexpected effect: %+v", eff)
+	merged, err := p.live.d.live.client.HistoryPreview(t.Context(), item)
+	if err != nil || merged != wantMerged {
+		t.Fatalf("applied merged text = %q, %v, want %q", merged, err, wantMerged)
 	}
 	if p.visible || p.inMultiSelect() {
 		t.Fatalf("expected panel hidden and multi-select reset after merge_paste")
@@ -106,13 +111,14 @@ func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 		{id: "img1", title: "shot.png", text: "shot.png", kind: "图片", source: "本机", age: "1m"},
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
 		hovered: -1,
 	}
+	bindFixtureQuick(t, p)
 
 	p.toggleMultiSelect(entries[0])
 	if ok, _ := p.mergeEligibility(); ok {
@@ -124,8 +130,8 @@ func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 		t.Fatalf("expected mixed text+image not merge-eligible, got ok=%v reason=%q", ok, reason)
 	}
 	p.mergeAndApply(true, false)
-	if len(p.effects) != 0 {
-		t.Fatalf("expected no merge effect for non-text selection, got %+v", p.effects)
+	if p.mergeBusy {
+		t.Fatal("non-text selection started a merge")
 	}
 	if p.pasteFailure == "" {
 		t.Fatal("expected pasteFailure hint when attempting non-text merge")
@@ -153,8 +159,8 @@ func TestQuickPanelMultiSelectStartFloatingStack(t *testing.T) {
 	}
 	var startedIDs []string
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
@@ -163,6 +169,7 @@ func TestQuickPanelMultiSelectStartFloatingStack(t *testing.T) {
 			startedIDs = slices.Clone(ids)
 		},
 	}
+	bindFixtureQuick(t, p)
 
 	// Non-text selection disables merge, but start_stack remains enabled.
 	p.toggleMultiSelect(entries[1])
@@ -197,13 +204,14 @@ func TestQuickPanelMultiSelectRenderUI(t *testing.T) {
 		{id: "e3", title: "cover.png", text: "cover.png", kind: "图片", source: "iPhone", age: "2m"},
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
 		hovered: -1,
 	}
+	bindFixtureQuick(t, p)
 
 	panelTester := ui.NewTester(p.panel, qpPanelWidth, qpPanelHeight)
 	satTester := ui.NewTester(p.satellite, qpSatellitePreviewWidth, qpPanelHeight)
@@ -248,13 +256,14 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 		})
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
 		hovered: -1,
 	}
+	bindFixtureQuick(t, p)
 
 	// Select 3 items first: satellite should grow without hitting maxHeight yet.
 	p.toggleMultiSelect(entries[0])
@@ -321,13 +330,14 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 		{id: "e3", title: "redis cli", text: "redis cli", kind: "文本", source: "本机", age: "2m"},
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
 		hovered: -1,
 	}
+	bindFixtureQuick(t, p)
 	tt := ui.NewTester(p.panel, qpPanelWidth, qpPanelHeight)
 	tt.Frame()
 
@@ -387,8 +397,8 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 		cmd = ui.Ctrl
 	}
 	tt.Key(cmd, ui.Key2)
-	if !p.visible || len(p.effects) != 0 {
-		t.Fatalf("Cmd+2 in multi-select should not paste/close: visible=%v effects=%v", p.visible, p.effects)
+	if !p.visible || p.live.system.Busy {
+		t.Fatal("Cmd+2 in multi-select should not paste or close the panel")
 	}
 	if !slices.Equal(p.multiIDs, []string{"e1", "e2"}) {
 		t.Fatalf("after Cmd+2 in multi-select: multiIDs = %v, want [e1 e2]", p.multiIDs)
@@ -414,9 +424,15 @@ type stubQuickPanelClipboard struct {
 	applied      []string
 	appliedPlain []bool
 	appliedLocal []bool
+	restore      func(context.Context, string) error
 }
 
-func (s *stubQuickPanelClipboard) Apply(_ context.Context, _ *api.Client, id string, plain bool) (string, error) {
+func (s *stubQuickPanelClipboard) Apply(ctx context.Context, _ *api.Client, id string, plain bool) (string, error) {
+	if s.restore != nil {
+		if err := s.restore(ctx, id); err != nil {
+			return "", err
+		}
+	}
 	s.mu.Lock()
 	s.applied = append(s.applied, id)
 	s.appliedPlain = append(s.appliedPlain, plain)
@@ -424,7 +440,12 @@ func (s *stubQuickPanelClipboard) Apply(_ context.Context, _ *api.Client, id str
 	s.mu.Unlock()
 	return "m-" + id, nil
 }
-func (s *stubQuickPanelClipboard) ApplyLocalOnly(_ context.Context, _ *api.Client, id string, plain bool) (string, error) {
+func (s *stubQuickPanelClipboard) ApplyLocalOnly(ctx context.Context, _ *api.Client, id string, plain bool) (string, error) {
+	if s.restore != nil {
+		if err := s.restore(ctx, id); err != nil {
+			return "", err
+		}
+	}
 	s.mu.Lock()
 	s.applied = append(s.applied, id)
 	s.appliedPlain = append(s.appliedPlain, plain)
@@ -993,13 +1014,14 @@ func TestQuickPanelMultiSelectIMECompositionProtectsSpace(t *testing.T) {
 		{id: "e2", title: "其他条目", text: "其他条目", kind: "文本", source: "本机", age: "1m"},
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
 		hovered: -1,
 	}
+	bindFixtureQuick(t, p)
 	tt := ui.NewTester(p.panel, qpPanelWidth, qpPanelHeight)
 	tt.Frame()
 
@@ -1040,14 +1062,15 @@ func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 		rows[i] = qpEntry{id: "img-" + string(rune('a'+i)), title: "img", kind: "图片", source: "本机"}
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		kind:    "图片",
 		visible: true,
 		entries: rows,
 		rows:    rows,
 		hovered: -1,
 	}
+	bindFixtureQuick(t, p)
 	// Starting in 3-row single-select at index 6 (row 2, gridTop=0), entering multi-select
 	// must clamp gridTop to 1 so the active item stays inside the 2-row viewport.
 	p.selectRow(6)
@@ -1075,13 +1098,14 @@ func TestQuickPanelMultiSelectToggleStackDisplayMode(t *testing.T) {
 		{id: "a", title: "Alpha", text: "Alpha", kind: "文本", source: "本机", age: "刚刚"},
 	}
 	p := &quickPanelState{
-		theme:   "light",
-		mode:    "history",
+		theme: "light",
+
 		visible: true,
 		entries: slices.Clone(entries),
 		rows:    slices.Clone(entries),
 		hovered: -1,
 	}
+	bindFixtureQuick(t, p)
 	p.enterMultiSelect()
 
 	findToggleLabel := func() string {
@@ -1097,16 +1121,16 @@ func TestQuickPanelMultiSelectToggleStackDisplayMode(t *testing.T) {
 	}
 
 	p.runAction("toggle_stack_mode")
-	if p.stackDisplayMode != config.StackDisplayCue {
-		t.Fatalf("after first toggle: stackDisplayMode = %q, want %q", p.stackDisplayMode, config.StackDisplayCue)
+	if p.currentStackDisplayMode() != config.StackDisplayCue {
+		t.Fatalf("after first toggle: stackDisplayMode = %q, want %q", p.currentStackDisplayMode(), config.StackDisplayCue)
 	}
 	if got := findToggleLabel(); got != "悬浮形态：切换到跟随光标" {
 		t.Fatalf("after first toggle label = %q, want 悬浮形态：切换到跟随光标", got)
 	}
 
 	p.runAction("toggle_stack_mode")
-	if p.stackDisplayMode != config.StackDisplayCursor {
-		t.Fatalf("after second toggle: stackDisplayMode = %q, want %q", p.stackDisplayMode, config.StackDisplayCursor)
+	if p.currentStackDisplayMode() != config.StackDisplayCursor {
+		t.Fatalf("after second toggle: stackDisplayMode = %q, want %q", p.currentStackDisplayMode(), config.StackDisplayCursor)
 	}
 	if got := findToggleLabel(); got != "悬浮形态：切换到底部固定胶囊" {
 		t.Fatalf("after second toggle label = %q, want 悬浮形态：切换到底部固定胶囊", got)
@@ -1150,7 +1174,7 @@ func TestStackModeGIFPreviewPlayer(t *testing.T) {
 	// and verify clicking the second card switches display mode to "cue".
 	mode := config.StackDisplayCursor
 	changed := false
-	d := &viewState{}
+	d := &viewState{live: &liveState{}}
 	tt := ui.NewTester(func(c *ui.Context) {
 		k := desktopkit.Kit{Dark: false}
 		k.Apply(c)

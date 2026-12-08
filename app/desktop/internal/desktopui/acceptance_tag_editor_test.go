@@ -17,7 +17,7 @@ func scenarioTagEditor(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			t.Run(skin+"/"+theme, func(t *testing.T) {
 
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				mustClick := func(name string) {
@@ -53,32 +53,28 @@ func scenarioTagEditor(t *testing.T) {
 					t.Fatal("color choice created a tag")
 				}
 				tt.Key(0, ui.KeyEnter)
-				if !slices.Contains(d.current().tags, "旅行") || d.tagColor("旅行") != "purple" {
-					t.Fatal("create-and-attach lost name/color")
-				}
+				waitFixtureView(t, tt, func() bool {
+					return slices.Contains(d.current().tags, "旅行") && d.tagColor("旅行") == "purple"
+				})
 				if d.selected != original || len(d.entries) != originalCount {
 					t.Fatal("tag action changed history or selection")
 				}
 				mustClick("移除 #旅行")
-				if slices.Contains(d.current().tags, "旅行") || d.tagByID("旅行") == nil {
-					t.Fatal("remove deleted registry tag or kept association")
-				}
+				waitFixtureView(t, tt, func() bool { return !slices.Contains(d.current().tags, "旅行") })
 				mustClick("添加标签")
-				tt.Type("旅行")
+				tt.Type("设计")
 				if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "颜色"); ok {
 					t.Fatal("existing tag offered duplicate creation")
 				}
 				tt.Key(0, ui.KeyEnter)
-				if !slices.Contains(d.current().tags, "旅行") {
-					t.Fatal("existing tag not attached")
-				}
+				waitFixtureView(t, tt, func() bool { return slices.Contains(d.current().tags, "设计") })
+				mustClick("移除 #设计")
+				waitFixtureView(t, tt, func() bool { return !slices.Contains(d.current().tags, "设计") && d.tagByID("设计") != nil })
 				mustClick("添加标签")
 				tt.Type("键盘")
 				tt.Key(0, ui.KeyTab)
 				tt.Key(0, ui.KeyEnter)
-				if d.tagColor("键盘") != "blue" {
-					t.Fatal("Tab did not cycle creation color")
-				}
+				waitFixtureView(t, tt, func() bool { return d.tagColor("键盘") == "blue" })
 				mustClick("添加标签")
 				tt.Type("取消")
 				tt.Key(ui.Shift, ui.KeyTab)
@@ -104,15 +100,13 @@ func scenarioTagEditor(t *testing.T) {
 				}
 				mustClick("管理标签")
 				tt.Advance(350 * time.Millisecond)
-				if err := boarduiTableClick(tt, "标签", "#旅行", 0, true); err != nil {
+				if err := boarduiTableClick(tt, "标签", "#设计", 0, true); err != nil {
 					t.Fatal(err)
 				}
 				if err := boarduiChooseMenu(tt, "绿色"); err != nil {
 					t.Fatal(err)
 				}
-				if d.tagColor("旅行") != "green" {
-					t.Fatal("Sheet color did not reach shared registry")
-				}
+				waitFixtureView(t, tt, func() bool { return d.tagColor("设计") == "green" })
 				mustClick("完成")
 				// Wait through the fixed source 300ms modal exit.
 				tt.Advance(350 * time.Millisecond)

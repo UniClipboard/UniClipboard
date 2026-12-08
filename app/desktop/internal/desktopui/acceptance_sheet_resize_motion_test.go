@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 )
 
 // Failure inventory: instant width/height changes, center drift, stretched
@@ -41,7 +43,7 @@ func scenarioSheetResizeMotion(t *testing.T) {
 		for _, reduced := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/reduced-%t", theme, reduced), func(t *testing.T) {
 
-				d := newDemo("history", theme)
+				d := openFixtureDesktop(t, "history", fixtures.Desktop(theme)).d
 				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: reduced}})
 				click := func(label string) {
 					t.Helper()

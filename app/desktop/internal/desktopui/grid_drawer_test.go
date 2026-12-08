@@ -43,7 +43,7 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("history", theme)
+			d := newFixtureDesktop(t, "history", theme)
 			d.layout = "grid"
 			d.inspector = false
 			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
@@ -172,7 +172,7 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("history", theme)
+			d := newFixtureDesktop(t, "history", theme)
 			d.layout = "list"
 			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -201,12 +201,15 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 			if !d.filterOpen {
 				t.Fatal("filter popover did not open")
 			}
+			tt.Advance(220 * time.Millisecond)
 			saveSnap(tt, "list-l1-u1-popover-"+theme)
-			if err := tt.Click("代码"); err != nil {
-				t.Fatalf("click code chip: %v", err)
+			chip, ok := tt.AccessByRole(ui.RoleButton, "文本")
+			if !ok {
+				t.Fatal("text chip is missing")
 			}
-			if d.kind != "代码" {
-				t.Fatalf("kind=%q, want 代码", d.kind)
+			tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
+			if d.kind != "文本" {
+				t.Fatalf("kind=%q, want 文本", d.kind)
 			}
 			// Clear all filters from inside the popover.
 			if err := tt.Click("清除全部"); err != nil {
@@ -269,7 +272,7 @@ func TestOtherPagesDarkAudit(t *testing.T) {
 
 	for _, page := range []string{"devices", "settings", "quick-panel"} {
 		t.Run(page, func(t *testing.T) {
-			d := newDemo(page, "dark")
+			d := newFixtureDesktop(t, page, "dark")
 			w, h := 1180, 760
 			if page == "quick-panel" {
 				w, h = 420, 420
@@ -309,7 +312,7 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 
 	// 3. Live filter popover exposes only Engine-supported types, includes catalogue sources,
 	//    and generates prospective count queries.
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.live = &liveState{
 		catalogue: map[string][]engine.HistorySearchCandidate{
 			"source": {
@@ -348,7 +351,7 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 }
 
 func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
-	d := newDemo("history", "dark")
+	d := newFixtureDesktop(t, "history", "dark")
 	d.layout = "list"
 	tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -380,7 +383,7 @@ func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 }
 
 func TestHistoryItemContextMenu(t *testing.T) {
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	// Entry 0 ("note") is pinned; entry 1 ("code") is unpinned.
 	pinnedMenu := d.historyItemMenu([]string{"note"})
 	if len(pinnedMenu) != 5 {
@@ -402,7 +405,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 	snapDir := os.Getenv("UNIC_GRID_SNAP_DIR")
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
-			d := newDemo("history", "dark")
+			d := newFixtureDesktop(t, "history", "dark")
 			d.layout = layout
 			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -431,6 +434,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 			if err := tt.Click("收藏"); err != nil {
 				t.Fatalf("click pin from context menu: %v", err)
 			}
+			settleFixtureHistory(t, tt, d)
 			if !d.entries[1].pinned {
 				t.Fatal("context menu pin did not pin HTTP 服务示例")
 			}
@@ -455,7 +459,7 @@ func TestHistoryItemContextMenu(t *testing.T) {
 func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
-			d := newDemo("history", "dark")
+			d := newFixtureDesktop(t, "history", "dark")
 			d.layout = layout
 			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -597,7 +601,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	}
 	go live.work()
 
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.live = live
 
 	// 1. Single text item: only text + history.item_menu actions appear inside the "动作" submenu.
@@ -658,7 +662,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	snapDir := os.Getenv("UNIC_GRID_SNAP_DIR")
 	for _, layout := range []string{"list", "grid"} {
 		t.Run(layout, func(t *testing.T) {
-			d := newDemo("history", "dark")
+			d := newFixtureDesktop(t, "history", "dark")
 			d.layout = layout
 			live.key = d.liveQueryKey()
 			live.nextRefresh = time.Now().Add(time.Hour)

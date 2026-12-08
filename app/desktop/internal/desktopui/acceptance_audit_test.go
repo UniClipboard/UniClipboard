@@ -158,7 +158,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := newDemo("history", tc.theme)
+			d := newFixtureDesktop(t, "history", tc.theme)
 			d.page = "audit"
 			trace := engine.AuditTraceSummary{
 				TraceID: "trc_receive", Kind: "copy", Origin: "remote", EntryType: "receive",
@@ -167,6 +167,7 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "skipped", Use: "unavailable", End: "active",
 				},
 			}
+			d.live.cancel()
 			d.audit.loaded = true
 			d.audit.traces = []engine.AuditTraceSummary{trace}
 			d.audit.selectedID = trace.TraceID
@@ -217,7 +218,7 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 		{name: "legacy_empty", transportPath: "", wantPrefix: "P2P"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := newDemo("history", "light")
+			d := newFixtureDesktop(t, "history", "light")
 			d.page = "audit"
 			trace := engine.AuditTraceSummary{
 				TraceID: "trc_sync", Kind: "copy", Origin: "local_system", EntryType: "observe",
@@ -226,6 +227,7 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "ok", Use: "unavailable", End: "active",
 				},
 			}
+			d.live.cancel()
 			d.audit.loaded = true
 			d.audit.traces = []engine.AuditTraceSummary{trace}
 			d.audit.selectedID = trace.TraceID
@@ -295,7 +297,8 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("history", theme)
+			d := newFixtureDesktop(t, "history", theme)
+			d.live.cancel()
 			d.audit.loaded = true
 			d.audit.availability = engine.AuditAvailability{
 				Status:        "degraded",
@@ -509,7 +512,8 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("audit", theme)
+			d := newFixtureDesktop(t, "audit", theme)
+			d.live.cancel()
 			d.audit.loaded = true
 			d.audit.availability = engine.AuditAvailability{
 				Status:        "ok",
@@ -793,7 +797,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	}
 
 	t.Run("cached-switch-animates-without-loading-flash", func(t *testing.T) {
-		d := newDemo("audit", "dark")
+		d := newFixtureDesktop(t, "audit", "dark")
+		d.live.cancel()
 		d.audit.loaded = true
 		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
 		d.audit.selectedID = traceA.TraceID
@@ -852,8 +857,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	})
 
 	t.Run("uncached-live-switch-keeps-previous-detail-until-loaded", func(t *testing.T) {
-		d := newDemo("audit", "dark")
-		d.live = &liveState{}
+		d := newFixtureDesktop(t, "audit", "dark")
+		d.live.cancel()
 		d.audit.loaded = true
 		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
 		d.audit.selectedID = traceA.TraceID
@@ -866,7 +871,7 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceA.TraceID {
 			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", d.audit.detail)
 		}
-		d.live = nil // keep render self-contained without a live API client
+		d.live.cancel()
 
 		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -880,7 +885,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 	})
 
 	t.Run("reduce-motion-disables-slide", func(t *testing.T) {
-		d := newDemo("audit", "dark")
+		d := newFixtureDesktop(t, "audit", "dark")
+		d.live.cancel()
 		d.audit.loaded = true
 		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
 		d.audit.selectedID = traceA.TraceID
@@ -916,7 +922,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		shortDet := engine.AuditTraceDetail{Trace: shortTrace, Steps: detailA.Steps}
 		longDet := engine.AuditTraceDetail{Trace: longTrace, Steps: detailB.Steps}
 
-		d := newDemo("audit", "dark")
+		d := newFixtureDesktop(t, "audit", "dark")
+		d.live.cancel()
 		d.audit.loaded = true
 		d.audit.traces = []engine.AuditTraceSummary{shortTrace, longTrace}
 		d.audit.selectedID = shortTrace.TraceID
@@ -948,7 +955,7 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 }
 
 func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
-	d := newDemo("settings", "dark")
+	d := newFixtureDesktop(t, "settings", "dark")
 	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	tt.Frame()

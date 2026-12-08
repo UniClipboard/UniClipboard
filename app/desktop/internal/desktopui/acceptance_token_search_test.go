@@ -47,7 +47,7 @@ func scenarioTokenSearch(t *testing.T) {
 			for _, scenario := range []string{"device", "tags", "type", "time", "extension", "middle", "literal", "paste", "pointer", "quote", "filters", "keyboard", "escape", "zero"} {
 				t.Run(skin+"/"+theme+"/"+scenario, func(t *testing.T) {
 
-					d := newDemo("history", theme)
+					d := newFixtureDesktop(t, "history", theme)
 					tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
 					if err := tt.Click("搜索历史"); err != nil {
@@ -60,6 +60,7 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatalf("candidate missing: %s", label)
 						}
 						tt.Key(0, ui.KeyEnter)
+						settleFixtureHistory(t, tt, d)
 					}
 					switch scenario {
 					case "device":
@@ -149,6 +150,7 @@ func scenarioTokenSearch(t *testing.T) {
 						}
 					case "paste":
 						tt.Type("/image #设计 ext:png ")
+						settleFixtureHistory(t, tt, d)
 						if d.kind != "图片" || d.tag != "设计" || len(d.filtered()) != 1 {
 							t.Fatal("completed pasted conditions were not applied")
 						}
@@ -192,8 +194,8 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("chip and filter control drifted")
 						}
 					case "keyboard":
-						lastSource := d.devices[len(d.devices)-1].id
 						tt.Type("@")
+						lastSource := d.search.options[len(d.search.options)-1].value
 						tt.Key(0, ui.KeyUp)
 						tt.Key(0, ui.KeyTab)
 						if d.source != lastSource {
@@ -207,9 +209,11 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("clearing conditions lost input focus")
 						}
 						tt.Type("@")
+						next := (d.search.highlight + 1) % len(d.search.options)
+						want := d.search.options[next].value
 						tt.Key(0, ui.KeyDown)
 						tt.Key(0, ui.KeyEnter)
-						if d.source != "windows" {
+						if d.source != want {
 							t.Fatalf("Down choice: source=%q buffer=%q highlight=%d", d.source, d.search.buffer, d.search.highlight)
 						}
 					case "escape":

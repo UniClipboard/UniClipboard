@@ -18,7 +18,7 @@ import (
 )
 
 func TestActionPlacementsInMenusAndActionDock(t *testing.T) {
-	d := &viewState{}
+	d := &viewState{live: &liveState{}}
 	d.live = &liveState{
 		items: map[string]api.HistoryItem{
 			"img-1": {ID: "img-1", Kind: "image"},
@@ -124,7 +124,7 @@ func TestWriteExportedHistoryPartAndRevealToast(t *testing.T) {
 		t.Fatalf("exported bytes = %x, want %x", got, wantBytes)
 	}
 
-	d := &viewState{}
+	d := &viewState{live: &liveState{}}
 	var revealed string
 	d.revealFile = func(p string) error {
 		revealed = p

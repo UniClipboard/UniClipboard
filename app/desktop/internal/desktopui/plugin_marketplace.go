@@ -49,7 +49,7 @@ func manualInstallDisplayName(repo string) string {
 }
 
 func (d *viewState) pluginInstallTask(trackID string) *pluginInstallTask {
-	if d.live == nil || trackID == "" || d.live.pluginInstalls == nil {
+	if trackID == "" || d.live.pluginInstalls == nil {
 		return nil
 	}
 	return d.live.pluginInstalls[trackID]
@@ -169,9 +169,6 @@ func (d *viewState) categoryLabel(cat string) string {
 }
 
 func (d *viewState) marketplaceEntry(id string) (api.MarketplaceEntry, bool) {
-	if d.live == nil {
-		return api.MarketplaceEntry{}, false
-	}
 	for _, entry := range d.live.marketplace.Plugins {
 		if entry.ID == id {
 			return d.localizedMarketplaceEntry(entry), true
@@ -217,9 +214,6 @@ func (d *viewState) localizedMarketplaceEntry(entry api.MarketplaceEntry) api.Ma
 }
 
 func (d *viewState) installedExternalPlugin(id string) (api.PluginInfo, bool) {
-	if d.live == nil {
-		return api.PluginInfo{}, false
-	}
 	for _, item := range d.live.externalPlugins {
 		if item.ID == id {
 			return item, true
@@ -807,7 +801,6 @@ func (d *viewState) marketplaceCard(c *ui.Context, k desktopkit.Kit, entry api.M
 	if isSelected {
 		bg, _ = deviceAccentSurface(k)
 		border = k.Color("accent-500")
-		borderW = 1.5
 	} else if card.Hovered() {
 		border = deviceCardBorderHover(k)
 	}

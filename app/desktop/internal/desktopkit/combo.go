@@ -20,6 +20,8 @@ type ComboFieldProps struct {
 	// AutoFocus focuses the field when it first appears (the contract's field always does:
 	// it opens on demand, e.g. "Add Tag").
 	AutoFocus bool
+	// OpenAbove leaves the controls below an inline editor unobstructed.
+	OpenAbove bool
 }
 
 // ComboResult is what ComboField reports for one frame.
@@ -81,6 +83,9 @@ func (k Kit) ComboField(c *ui.Context, p ComboFieldProps) ComboResult {
 		typed = *p.Value
 	}
 	ui.PopoverBase(c, row, &open, func(panel ui.Element) {
+		if p.OpenAbove {
+			panel.AttachTo(row, ui.AnchorTopStart, ui.AnchorBottomStart)
+		}
 		width := max(row.Bounds().W, 220)
 
 		k.fldPopup(panel, pal, width)

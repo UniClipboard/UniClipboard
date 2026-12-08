@@ -38,9 +38,10 @@ func scenarioAuditPerfView(t *testing.T) {
 				{"wide", 1280, 820}, {"narrow", 760, 600},
 			} {
 				t.Run(theme+"/"+language.code+"/"+size.name, func(t *testing.T) {
-					d := newDemo("audit", theme)
-					d.language = language.code
+					d := newFixtureDesktop(t, "audit", theme)
+					setFixtureLanguage(d, language.code)
 					d.audit.nav.Value = "perf"
+					d.live.cancel()
 					d.audit.perf.loaded = true
 					d.audit.perf.data = auditPerfViewFixture()
 					view := ui.NewTesterWith(d.view, size.width, size.height, ui.TesterOptions{Dark: theme == "dark"})
@@ -69,8 +70,9 @@ func scenarioAuditPerfView(t *testing.T) {
 	}
 
 	t.Run("empty", func(t *testing.T) {
-		d := newDemo("audit", "light")
+		d := newFixtureDesktop(t, "audit", "light")
 		d.audit.nav.Value = "perf"
+		d.live.cancel()
 		d.audit.perf.loaded = true
 		d.audit.perf.data = engine.AuditPluginPerfResult{}
 		view := ui.NewTesterWith(d.view, 760, 600, ui.TesterOptions{})
@@ -92,8 +94,9 @@ func scenarioAuditPerfAlignmentGate(t *testing.T) {
 		for _, width := range []int{760, 1280} {
 			for _, scale := range []float32{1, 2} {
 				t.Run(fmt.Sprintf("%s/%d/%.0fx", theme, width, scale), func(t *testing.T) {
-					d := newDemo("audit", theme)
+					d := newFixtureDesktop(t, "audit", theme)
 					d.audit.nav.Value = "perf"
+					d.live.cancel()
 					d.audit.perf.loaded = true
 					d.audit.perf.data = auditPerfViewFixture()
 					view := ui.NewTesterWith(d.view, width, 820, ui.TesterOptions{Dark: theme == "dark"})
@@ -191,8 +194,9 @@ func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
 	data.BackgroundWindow = nil
 	period := *auditPerfViewFixture().BackgroundWindow
 	period.Status = "interrupted"
-	d := newDemo("audit", "light")
+	d := newFixtureDesktop(t, "audit", "light")
 	d.audit.nav.Value = "perf"
+	d.live.cancel()
 	d.audit.perf.loaded = true
 	d.audit.perf.window = "custom"
 	d.audit.perf.sinceMs = period.StartedAtMs - time.Minute.Milliseconds()
@@ -237,8 +241,9 @@ func scenarioAuditPerfNonmonotonicTimeHover(t *testing.T) {
 	}}
 	data.TotalCPUSeries = []float64{0, 10, 0}
 	data.TotalMemorySeries = []uint64{0, 19 * 1024 * 1024, 0}
-	d := newDemo("audit", "light")
+	d := newFixtureDesktop(t, "audit", "light")
 	d.audit.nav.Value = "perf"
+	d.live.cancel()
 	d.audit.perf.loaded = true
 	d.audit.perf.data = data
 	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})
@@ -271,9 +276,10 @@ func scenarioAuditPerfExact1024Pulses(t *testing.T) {
 				{"wide", 1280, 820}, {"narrow", 760, 600},
 			} {
 				t.Run(theme+"/"+language.code+"/"+size.name, func(t *testing.T) {
-					d := newDemo("audit", theme)
-					d.language = language.code
+					d := newFixtureDesktop(t, "audit", theme)
+					setFixtureLanguage(d, language.code)
 					d.audit.nav.Value = "perf"
+					d.live.cancel()
 					d.audit.perf.loaded = true
 					d.audit.perf.data = data
 					view := ui.NewTesterWith(d.view, size.width, size.height, ui.TesterOptions{Dark: theme == "dark"})
@@ -397,8 +403,9 @@ func scenarioAuditPerfCueTimeAxis(t *testing.T) {
 		CPUSeries:    []float64{0, 10, 10, 0},
 		MemorySeries: []uint64{0, 19 * 1024 * 1024, 19 * 1024 * 1024, 0},
 	}}
-	d := newDemo("audit", "light")
+	d := newFixtureDesktop(t, "audit", "light")
 	d.audit.nav.Value = "perf"
+	d.live.cancel()
 	d.audit.perf.loaded = true
 	d.audit.perf.data = data
 	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})

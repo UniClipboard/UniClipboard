@@ -66,24 +66,15 @@ type qpSatelliteSizeKey struct {
 	entryTitle      string
 	entryText       string
 	hasImage        bool
-	live            bool
-}
-
-func (p *quickPanelState) satelliteLanguage() string {
-	if p.live != nil {
-		return p.live.d.currentLanguage()
-	}
-	return p.language
 }
 
 func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 	key := qpSatelliteSizeKey{
 		windowZoom:      p.windowZoom,
 		textZoom:        p.textZoom,
-		language:        p.satelliteLanguage(),
+		language:        p.live.d.currentLanguage(),
 		stableSatellite: p.stableSatellite,
 		menu:            p.menu,
-		live:            p.live != nil,
 	}
 	if p.menu != "" {
 		key.actionRows = len(p.actions())
@@ -151,9 +142,6 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 	if p.menu != "" {
 		width = max(1, int(math.Round(float64(qpSatelliteMenuWidth*scale))))
 		title := p.tr("操作")
-		if p.menu == "devices" {
-			title = p.tr("发送到")
-		}
 		headerW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteMenuPad)
 		headerH := p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + 2*qpSatelliteMenuPad
 		footerH := p.measureTextHeight(headerW, p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回"), "", 11*textScale, 0, float32(maxHeight)) + 20
@@ -187,11 +175,9 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 	var bodyH float32
 	switch e.kind {
 	case "富文本":
-		if p.live != nil {
-			bodyH = p.measureTextHeight(bodyW, e.text, "", 14*textScale, 0, float32(maxHeight))
-		} else {
-			bodyH = 200
-		}
+
+		bodyH = p.measureTextHeight(bodyW, e.text, "", 14*textScale, 0, float32(maxHeight))
+
 	case "链接":
 		titleH := p.measureTextHeight(bodyW, e.title, "", 14*textScale, 700, float32(maxHeight))
 		textH := p.measureTextHeight(bodyW, e.text, "", 12*textScale, 0, float32(maxHeight))
@@ -526,17 +512,15 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	p.stableSatellite = windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland
 	p.satelliteMeasuredOK = false
 
-	title := "unic · 快捷面板演示"
-	if p.live != nil {
-		title = "unic · 快捷面板"
-	}
+	title := "unic · 快捷面板"
+
 	windowZoom := p.windowZoom
 	scale := zoomScale(windowZoom)
 	var history *mygo.Window
 	opts := mygo.WindowOptions{
 		Title: title, Width: int(qpPanelWidth * scale), Height: int(qpPanelHeight * scale), UseContentSize: true,
 		DisableResize: true, AlwaysOnTop: true,
-		Panel:   (runtime.GOOS == "darwin" || runtime.GOOS == "linux") && p.live != nil,
+		Panel:   (runtime.GOOS == "darwin" || runtime.GOOS == "linux"),
 		Content: ui.View(func(c *ui.Context) { p.renderPanel(c, history) }),
 	}
 	if pos != nil {
@@ -672,18 +656,6 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		p.dismissBlur()
 	})
 	offActivate := func() {}
-	if p.live == nil {
-		offActivate = mygo.App.OnActivate(func(hasVisibleWindows bool) {
-			if !hasVisibleWindows {
-				p.visible = true
-				p.expanded = false
-				p.menu = ""
-				p.applySearch()
-				history.Show()
-				history.Invalidate()
-			}
-		})
-	}
 
 	history.OnClosed(func() {
 		detachBackdrop()

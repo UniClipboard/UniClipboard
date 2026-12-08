@@ -1,0 +1,191 @@
+package desktopui
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	api "github.com/uniclipboard/unic/internal/localapi"
+)
+
+const quickPanelReference = fixtures.QuickReference
+
+func newFixtureDesktop(t *testing.T, page, theme string) *viewState {
+	data := fixtures.Desktop(theme)
+	if page != "devices" {
+		data.Status.Pending = nil
+	}
+	return openFixtureDesktop(t, page, data).d
+}
+
+func openFixtureDesktop(t *testing.T, page string, data fixtures.Data) *Desktop {
+	t.Helper()
+	client := api.NewClientWithHandler(demoapi.New(data, ""))
+	desktop := NewDesktop(t.Context(), client)
+	t.Cleanup(desktop.d.live.cancel)
+	desktop.SetInitialWorkspace(page, data.Layout, data.Selected)
+	desktop.SetPreferredLanguages([]string{"zh-CN"})
+	desktop.SetAnnouncementFetcher(func(context.Context, string, string, string) ([]announcements.Announcement, error) {
+		return nil, nil
+	})
+	desktop.SetSponsorFetcher(func(context.Context) ([]Sponsor, error) {
+		return demoSponsors(), nil
+	})
+	desktop.SetTextClipboard(func(text string) error {
+		return client.SetClipboard(t.Context(), api.SetClipboard{Text: &text})
+	})
+	desktop.d.about.version, desktop.d.about.buildNumber = "2.0.0", "1"
+	desktop.SetRemoteAnnouncements(nil)
+	desktop.d.announcement.fetchLocale = data.Config.Desktop.Language
+	desktop.d.announcement.fetchChannel = "stable"
+	desktop.d.announcement.lastFetch = time.Now()
+
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+		desktop.Prewarm()
+		if desktop.d.live.loaded && !desktop.d.live.detailBusy {
+			if page == "devices" && len(data.Status.Peers) > 0 {
+				desktop.d.deviceList.Value = data.Status.Peers[0].ID
+			}
+			desktop.d.detailOpen, desktop.d.inspector = false, false
+			return desktop
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("fixture Desktop did not load through the local API")
+	return nil
+}
+
+func newFixtureHistory(t *testing.T, layout, selected string, entries []fixtures.EntrySeed) *Desktop {
+	t.Helper()
+	data := fixtures.Desktop("light")
+	data.Layout, data.Selected, data.Entries = layout, selected, entries
+	desktop := openFixtureDesktop(t, "history", data)
+	for i := range desktop.d.entries {
+		row := &desktop.d.entries[i]
+		detail := loadSearchEntry(t.Context(), desktop.d.live.client, desktop.d.live.items[row.id], 0)
+		copyDetail(row, detail)
+	}
+	// These cases inspect preloaded content presentation. Individual tests
+	// supply the enrichment or bitmap they want to measure.
+	desktop.d.live.cancel()
+	desktop.d.live.detailEpoch++
+	return desktop
+}
+
+func newFixtureQuick(t *testing.T, theme, mode string) *quickPanelState {
+	t.Helper()
+	panel, _ := newFixtureQuickWithClipboard(t, theme, mode)
+	return panel
+}
+
+func newFixtureQuickWithClipboard(t *testing.T, theme, mode string) (*quickPanelState, *stubQuickPanelClipboard) {
+	t.Helper()
+	panel := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
+	return panel, openFixtureQuick(t, panel, mode, nil)
+}
+
+func fixtureClipboardResult(clipboard *stubQuickPanelClipboard) (string, bool) {
+	clipboard.mu.Lock()
+	defer clipboard.mu.Unlock()
+	if len(clipboard.applied) != 0 {
+		return clipboard.applied[len(clipboard.applied)-1], clipboard.appliedPlain[len(clipboard.appliedPlain)-1]
+	}
+	return "", false
+}
+
+func bindFixtureQuick(t *testing.T, p *quickPanelState, imagePNG ...[]byte) *stubQuickPanelClipboard {
+	t.Helper()
+	if len(imagePNG) > 0 {
+		return openFixtureQuick(t, p, "history", imagePNG[0])
+	}
+	return openFixtureQuick(t, p, "history", nil)
+}
+
+func openFixtureQuick(t *testing.T, p *quickPanelState, mode string, imagePNG []byte) *stubQuickPanelClipboard {
+	t.Helper()
+	data := fixtures.Desktop(p.theme)
+	data.ImagePNG = imagePNG
+	if len(p.entries) > 0 {
+		data.QuickEntries = make([]fixtures.QuickEntrySeed, 0, len(p.entries))
+		for _, row := range p.entries {
+			data.QuickEntries = append(data.QuickEntries, fixtures.QuickEntrySeed{
+				ID: row.id, Title: row.title, Text: row.text, Kind: row.kind,
+				Source: row.source, Age: row.age, Tags: slices.Clone(row.tags), Favorite: row.favorite, Lost: row.lost,
+			})
+		}
+	}
+	client := api.NewClientWithHandler(demoapi.New(data, mode))
+	quick := newLiveQuick(t.Context(), client, p.theme, nil)
+	p.live = quick.live
+	p.live.d.queryOverride = p.searchQuery
+	t.Cleanup(p.live.d.live.cancel)
+	clipboard := &stubQuickPanelClipboard{restore: client.UseHistory}
+	p.live.system = quickpanel.New(quickpanel.Options{
+		Context: p.live.d.live.ctx, Client: client, Clipboard: clipboard,
+		Platform: &stubQuickPanelPlatform{target: quickpanel.Target{ID: 123, PID: 123, Born: 1}, ownsForeground: true},
+		Dispatch: func(apply func()) {
+			select {
+			case p.live.mergeDone <- apply:
+			case <-t.Context().Done():
+			}
+		},
+		Visible: func(visible bool) { p.visible = visible },
+	})
+	p.live.system.Open()
+	waitFixtureQuick(t, p, func() bool {
+		live := p.live.d.live
+		return live.appliedSerial >= 2 || mode == "disconnected" && live.readError != ""
+	})
+	return clipboard
+}
+
+func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+		p.live.poll(p)
+		if ready() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("fixture Quick Panel did not settle: rows=%d visible=%t busy=%t error=%q", len(p.rows), p.visible, p.mergeBusy, p.pasteFailure)
+}
+
+func setFixtureLanguage(d *viewState, locale string) {
+	d.language = locale
+	d.live.config.Config.Desktop.Language = locale
+}
+func demoSponsors() []Sponsor {
+	return []Sponsor{
+		{ID: "demo-gold", Name: "Ada Lovelace", Tier: "gold", URL: sponsorChannelURL},
+		{ID: "demo-2", Name: "Linus Torvalds", Note: "Keep shipping!", Tier: "regular", URL: githubRepositoryURL},
+		{ID: "demo-3", Name: "云端用户", Note: "跨设备同步很好用", Tier: "regular"},
+	}
+}
+
+func waitFixtureView(t *testing.T, view *ui.Tester, ready func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+		view.Frame()
+		if ready() {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("fixture view did not settle: %v", view.Texts())
+}
+
+func settleFixtureHistory(t *testing.T, view *ui.Tester, d *viewState) {
+	t.Helper()
+	waitFixtureView(t, view, func() bool {
+		l := d.live
+		return l.loaded && !l.busy && !l.loading && l.displayedKey == d.liveQueryKey()
+	})
+}

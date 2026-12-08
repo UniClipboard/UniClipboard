@@ -26,7 +26,7 @@ import (
 )
 
 func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.notice = "已复制"
 	selected := d.current()
 	if selected == nil {
@@ -468,7 +468,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 }
 
 func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
-	d := newDemo("history", "dark")
+	d := newFixtureDesktop(t, "history", "dark")
 	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 
 	first := d.entries[0]

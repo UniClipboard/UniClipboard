@@ -40,7 +40,7 @@ type Desktop struct {
 }
 
 func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
-	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4, options: map[string]bool{}, choices: map[string]string{}}
+	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4}
 	ctx, cancel := context.WithCancel(ctx)
 	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), auditChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, discardedReceives: map[string]struct{}{}, dismissedTransfers: map[string]struct{}{}, transferSpeeds: map[string]transferSpeedSample{}, pluginInstalls: map[string]*pluginInstallTask{}}
 	context.AfterFunc(ctx, d.live.stopWake)
@@ -49,6 +49,25 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 	benchRegisterView(d)
 	return &Desktop{d: d}
 }
+
+// SetInitialWorkspace configures the host's opening workspace and history view.
+func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
+	switch page {
+	case "history", "devices", "audit", "plugins", "settings":
+		s.d.page = page
+	}
+	if layout == "grid" || layout == "list" {
+		s.d.layout = layout
+	}
+	s.d.live.pendingSelectID = selected
+}
+
+// SetTextClipboard delegates copying standalone text to the host.
+func (s *Desktop) SetTextClipboard(copyText func(string) error) {
+	s.d.copyText = copyText
+	s.d.about.copyText = copyText
+}
+
 func (s *Desktop) View(c *ui.Context) {
 	d := s.d
 	d.view(c)
@@ -117,11 +136,9 @@ func (d *viewState) trailingToolbar(c *ui.Context) func() {
 }
 
 func (s *Desktop) Close() {
-	if s.d.live != nil {
-		s.d.live.cancel()
-		if closeClipboard := s.d.live.closeClipboardFallback; closeClipboard != nil {
-			closeClipboard()
-		}
+	s.d.live.cancel()
+	if closeClipboard := s.d.live.closeClipboardFallback; closeClipboard != nil {
+		closeClipboard()
 	}
 }
 
@@ -174,7 +191,6 @@ type liveState struct {
 	sendRequest                                engine.RequestID
 	sendStage, sendRetryItem                   string
 	sendCancelling                             bool
-	queryOverride                              func() engine.HistorySearchQuery
 	appliedSerial, contentSerial               uint64
 	resultEpoch                                uint64
 	searchCancel, catalogueCancel, countCancel context.CancelFunc
@@ -528,7 +544,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	l.searchCancel = cancel
 	l.key = key
 	l.nextRefresh = time.Now().Add(historyRecoveryInterval)
-	firstPanelPage := l.queryOverride != nil && !wasLoaded && !more && !previous
+	firstPanelPage := d.queryOverride != nil && !wasLoaded && !more && !previous
 	started = true
 	go func() {
 		defer func() {
@@ -908,7 +924,6 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 			publish(apply)
 		}
 	}()
-
 }
 func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
 	bindings := make([]deviceBinding, 0, len(p.Bindings))
@@ -1324,11 +1339,7 @@ func (d *viewState) useEntry() {
 	if cur == nil {
 		return
 	}
-	if d.live == nil {
-		d.markDockCopied(cur.id)
-		d.notice = "演示：已复制"
-		return
-	}
+
 	id := d.selected
 	request := "desktop-" + newRequestID()
 	d.mutateWithinOnSuccess(d.live.copyHistory(id, request), "已复制", 15*time.Second, func() {
@@ -1346,14 +1357,6 @@ func (l *liveState) copyHistory(id, request string) func(context.Context) error 
 }
 
 func (d *viewState) setEntryTags(id string, tags []string) {
-	if d.live == nil {
-		for i := range d.entries {
-			if d.entries[i].id == id {
-				d.entries[i].tags = slices.Clone(tags)
-			}
-		}
-		return
-	}
 	it, ok := d.live.items[id]
 	if !ok {
 		return
@@ -1472,11 +1475,6 @@ func (d *viewState) saveLiveConfigTOMLThen(cfg config.Config, clearRelayAccessKe
 func (d *viewState) projectLiveConfig() {
 	c := d.live.config.Config
 	d.theme = c.Desktop.ColorMode
-	d.options["startup"] = c.Desktop.LaunchAtLogin
-	d.options["sync"] = c.Sync.Enabled
-	d.options["autoSync"] = c.Sync.Automatic
-	d.options["restore"] = c.Sync.OnRestore
-	d.options["telemetry"] = c.Telemetry.Enabled
 	if c.Sync.Relay.URL != d.relay.urlSynced {
 		d.relay.urlDraft = c.Sync.Relay.URL
 		d.relay.urlSynced = c.Sync.Relay.URL
@@ -1737,9 +1735,6 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 }
 
 func (d *viewState) findLiveAction(key string) (api.Action, bool) {
-	if d.live == nil {
-		return api.Action{}, false
-	}
 	for _, a := range d.live.actions {
 		if a.Key == key {
 			return a, true

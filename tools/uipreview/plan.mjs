@@ -30,6 +30,7 @@ function parseArgs(argv) {
     demoBin: "",
     seed: "",
     maxDiffChars: 14000,
+    maxScenarios: Math.max(1, Math.min(10, Number.parseInt(process.env.UI_PREVIEW_MAX_SCENARIOS || "6", 10) || 6)),
     noLlm: false,
   };
   for (let i = 2; i < argv.length; i += 1) {
@@ -42,6 +43,8 @@ function parseArgs(argv) {
     else if (token === "--seed" && argv[i + 1]) args.seed = argv[++i];
     else if (token === "--max-diff-chars" && argv[i + 1]) {
       args.maxDiffChars = Number.parseInt(argv[++i], 10) || 14000;
+    } else if (token === "--max-scenarios" && argv[i + 1]) {
+      args.maxScenarios = Math.max(1, Math.min(10, Number.parseInt(argv[++i], 10) || 6));
     } else if (token === "--no-llm") args.noLlm = true;
   }
   return args;
@@ -191,17 +194,17 @@ async function callLlmJson(config, systemPrompt, userPrompt) {
   return callResponsesApi(`${config.baseUrl}/responses`, headers, config.model, systemPrompt, userPrompt);
 }
 
-function buildTriagePrompt() {
+function buildTriagePrompt(maxScenarios) {
   return [
     "你是 UniClipboard (unic-desktop) 的资深 UI/UX 评审与预览分诊专家。",
-    "任务：阅读本次 PR 的 git diff，首先严格判断预览宿主 `unic-desktop-demo` **能否真实呈现本次改动**，再选出最直接的 1-2 个录屏目标页面。",
+    `任务：阅读本次 PR 的 git diff，首先严格判断预览宿主 \`unic-desktop-demo\` **能否真实呈现本次改动**，然后为**每一个受影响且宿主支持的页面**编排至少 1 个录屏目标（最多 ${maxScenarios} 个；若涉及主题/色彩/通用组件改动，可为关键页面补充深浅双色）。`,
     "",
     "`unic-desktop-demo` 当前支持以下页面（使用离线合成数据，不含真实 unicd IPC）：",
     "- history: 剪贴板历史主工作区（侧边栏标签、搜索、列表、右侧详情预览）",
     "- devices: 设备管理工作区（本机、已配对设备、通道、待审批、候选设备）",
-    "- audit: 审计日志工作区（审计记录列表 + 右侧详情时间线、同步目标路由、P2P/中转接收卡片）",
+    "- audit: 审计日志工作区（审计记录列表 + 右侧详情时间线、同步目标路由、P2P/中转接收卡片；性能统计的 CPU、内存趋势、时间窗与后台进程）",
     "- plugins: 插件工作区（插件市场与配置视图）",
-    "- settings: 设置工作区（外观、通用、快捷键、存储、备份、诊断、关于）",
+    "- settings: 设置工作区（外观、通用、快捷键、云用量、存储、备份、诊断、关于）",
     "- quick-panel: 快捷剪贴板浮窗（紧凑搜索、键盘上下切换）",
     ...OVERLAY_TARGETS.map(({ page, title, goal }) => `- ${page}: ${title}（${goal}）`),
     "",
@@ -393,6 +396,17 @@ function buildFallbackStepsFromTree(target, nodes) {
     }
     return steps;
   }
+  if (target.page === "audit" && target.id === "audit-perf") {
+    const perf = nodes?.find((node) => node.label === "性能统计" && node.bounds?.width > 0);
+    if (perf) {
+      steps.push(
+        { action: "click", nodeId: perf.id, role: perf.role, label: perf.label, caption: "打开性能统计" },
+        { action: "observe", ms: 900, caption: "查看 CPU、内存和后台进程" },
+        { action: "screenshot", name: "performance", caption: "审计性能统计" },
+      );
+    }
+    return steps;
+  }
   const clickable = (nodes || []).filter(
     (n) =>
       ["button", "listitem", "tab", "switch", "checkbox", "row"].includes(String(n.role || "").toLowerCase()) &&
@@ -425,7 +439,7 @@ function changedOverlayTargets(files) {
     .map(({ page, title, goal }) => sanitizeTarget({ id: `${page}-light`, page, title, goal, theme: "light" }, 0));
 }
 
-function buildFallbackTriage(files, reason) {
+function buildFallbackTriage(files, reason, maxScenarios = 6) {
   const nonTestDesktop = files.filter((f) => !f.endsWith("_test.go") && !f.startsWith("app/desktop/e2e/"));
   const joined = nonTestDesktop.join("\n").toLowerCase();
 
@@ -459,42 +473,48 @@ function buildFallbackTriage(files, reason) {
   const impactedAreas = targets.map(({ title }) => ({ surface: title, reason: "检测到对应浮窗实现变更" }));
   if (/audit/.test(joined)) {
     impactedAreas.push({ surface: "审计日志工作区", reason: "检测到 audit 视图或详情组件变更" });
-    targets.push(
-      { id: "audit-light", title: "审计日志与传输路径详情（浅色）", page: "audit", theme: "light", width: 1280, height: 780, goal: "浏览审计列表并切换多条记录查看传输路径与时间线" },
-      { id: "audit-dark", title: "审计日志与传输路径详情（深色）", page: "audit", theme: "dark", width: 1280, height: 780, goal: "检查深色模式下审计详情卡片与状态色对比度" },
-    );
-  } else if (/quick_panel|quickpanel/.test(joined)) {
+    if (/audit_perf|demoapi\/audit/.test(joined)) {
+      targets.push({ id: "audit-perf", title: "审计性能统计", page: "audit", theme: "light", width: 1280, height: 820, goal: "切换到性能统计，查看时间窗、CPU、内存趋势和后台进程" });
+    }
+    targets.push({ id: "audit-light", title: "审计日志与传输路径详情（浅色）", page: "audit", theme: "light", width: 1280, height: 780, goal: "浏览审计列表并切换多条记录查看传输路径与时间线" });
+  }
+  if (/quick_panel|quickpanel/.test(joined)) {
     impactedAreas.push({ surface: "Quick Panel", reason: "检测到快捷面板视图或交互变更" });
     targets.push({ id: "quick-panel-dark", title: "快捷面板键盘浏览（深色）", page: "quick-panel", theme: "dark", width: 680, height: 560, goal: "检查快捷面板初始列表与键盘切换高亮" });
-  } else if (/device|pairing|relay|channel/.test(joined)) {
+  }
+  if (/device|pairing|relay|channel/.test(joined)) {
     impactedAreas.push({ surface: "设备管理", reason: "检测到设备列表、配对或通道界面变更" });
     targets.push({ id: "devices-light", title: "设备管理与通道状态（浅色）", page: "devices", theme: "light", width: 1180, height: 740, goal: "切换已配对设备查看通道状态与延迟" });
-  } else if (/plugin_marketplace|plugin_schema|plugin_settings/.test(joined)) {
+  }
+  if (/plugin_marketplace|plugin_schema|plugin_settings/.test(joined)) {
     impactedAreas.push({ surface: "插件工作区", reason: "检测到插件市场或插件设置界面变更" });
     targets.push({ id: "plugins-light", title: "插件工作区浏览（浅色）", page: "plugins", theme: "light", width: 1180, height: 740, goal: "检查插件工作区布局与控件状态" });
-  } else if (/settings|security|backup|about/.test(joined)) {
+  }
+  if (/settings|security|backup|about/.test(joined)) {
     impactedAreas.push({ surface: "设置页", reason: "检测到设置页面变更" });
     targets.push({ id: "settings-light", title: "设置面板浏览与切换（浅色）", page: "settings", theme: "light", width: 1180, height: 740, goal: "切换设置分组并检查排版对齐" });
-  } else if (targets.length === 0) {
+  }
+  if (targets.length === 0 || /history|live_search|live_details|live_browsing|tag_/.test(joined)) {
     impactedAreas.push({ surface: "剪贴板历史主窗口", reason: "检测到桌面端主界面或通用组件变更" });
-    targets.push({ id: "history-light", title: "剪贴板历史浏览与详情预览（浅色）", page: "history", theme: "light", width: 1180, height: 740, goal: "切换历史条目与标签筛选，检查排版与状态反馈" });
+    targets.unshift({ id: "history-light", title: "剪贴板历史浏览与详情预览（浅色）", page: "history", theme: "light", width: 1180, height: 740, goal: "切换历史条目与标签筛选，检查排版与状态反馈" });
     if (/boardui|desktopkit|color|theme|windowchrome|tokens/.test(joined)) {
       targets.push({ id: "history-dark", title: "剪贴板历史与侧边栏对比度（深色）", page: "history", theme: "dark", width: 1180, height: 740, goal: "核对深色模式下边框、文字与选中态对比度" });
     }
   }
+  const boundedTargets = targets.slice(0, maxScenarios);
 
   return {
     source: `fallback (${reason})`,
     model: "deterministic",
     coverage: "supported",
     unsupportedReason: "",
-    summary: `检测到 ${nonTestDesktop.length} 个桌面端 UI 文件变更，已编排 ${targets.length} 组定向预览场景。`,
+    summary: `检测到 ${nonTestDesktop.length} 个桌面端 UI 文件变更，已编排 ${boundedTargets.length} 组定向预览场景。`,
     impactedAreas,
     reviewHints: [
       "检查受影响页面的布局间距、文字截断与信息层级",
       "观察点击交互后的选中态与局部刷新是否顺滑无闪烁",
     ],
-    targets,
+    targets: boundedTargets,
   };
 }
 
@@ -544,11 +564,11 @@ async function main() {
       diff.patch || "(empty)",
     ].join("\n");
     try {
-      const raw = await callLlmJson(llm, buildTriagePrompt(), triageUserPrompt);
+      const raw = await callLlmJson(llm, buildTriagePrompt(args.maxScenarios), triageUserPrompt);
       const coverage = raw?.coverage === "unsupported" ? "unsupported" : "supported";
       const targets =
         coverage === "supported" && Array.isArray(raw?.targets)
-          ? raw.targets.slice(0, 2).map(sanitizeTarget).filter(Boolean)
+          ? raw.targets.slice(0, args.maxScenarios).map(sanitizeTarget).filter(Boolean)
           : [];
       const overlays = changedOverlayTargets(diff.files);
       if (coverage === "unsupported" && overlays.length > 0) {
@@ -580,10 +600,14 @@ async function main() {
       console.log(`[plan] Stage 1 triage (${llm.model}): coverage=${triage.coverage}, targets=${triage.targets.length}`);
     } catch (err) {
       console.warn(`[plan] Stage 1 LLM triage failed, falling back: ${err.message}`);
-      triage = buildFallbackTriage(diff.files, "llm-error");
+      triage = buildFallbackTriage(diff.files, "llm-error", args.maxScenarios);
     }
   } else {
-    triage = buildFallbackTriage(diff.files, args.noLlm ? "--no-llm" : !llm.apiKey ? "no-api-key" : "empty-diff");
+    triage = buildFallbackTriage(
+      diff.files,
+      args.noLlm ? "--no-llm" : !llm.apiKey ? "no-api-key" : "empty-diff",
+      args.maxScenarios,
+    );
   }
 
   // Stage 2: For each supported target, dump the live accessibility tree and ground every step to real nodes.

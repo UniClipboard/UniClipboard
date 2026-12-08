@@ -62,7 +62,7 @@ func scenarioWindowChrome(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			for _, page := range []string{"history", "settings"} {
 				t.Run("mac-integrated/"+theme+"/"+page, func(t *testing.T) {
-					d := newDemo(page, theme)
+					d := newFixtureDesktop(t, page, theme)
 					tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 					tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 					proof.Capture(t, tt)
@@ -115,7 +115,7 @@ func scenarioWindowChrome(t *testing.T) {
 					if dark {
 						theme = "dark"
 					}
-					d := newDemo("history", theme)
+					d := newFixtureDesktop(t, "history", theme)
 					minimized, closed, maximized := 0, 0, false
 					actions := windowchrome.Actions{
 						Minimize: func() { minimized++ }, Close: func() { closed++ },
@@ -225,7 +225,7 @@ func scenarioWindowChrome(t *testing.T) {
 					checkpoint("general")
 					d.page = "plugins"
 					tt.Frame()
-					assertBar("插件")
+					assertBar("插件市场")
 				})
 			}
 		}
@@ -297,7 +297,7 @@ func scenarioWindowChrome(t *testing.T) {
 				Minimize: func() { minimized++ }, Close: func() { closed++ },
 				ToggleMaximize: func() { maximized = !maximized }, IsMaximized: func() bool { return maximized },
 			}
-			d := newDemo(page, "light")
+			d := newFixtureDesktop(t, page, "light")
 			d.toolbarLeading = func(c *ui.Context) {
 				windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", []string{"close"})
 			}

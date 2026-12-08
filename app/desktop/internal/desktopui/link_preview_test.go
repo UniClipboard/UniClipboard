@@ -11,8 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 )
 
 func syntheticBitmap(t *testing.T, w, h int, c color.RGBA) *ui.Bitmap {
@@ -41,43 +40,35 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 	fav := syntheticBitmap(t, 32, 32, color.RGBA{R: 37, G: 99, B: 235, A: 255})
 	og := syntheticBitmap(t, 640, 360, color.RGBA{R: 16, G: 135, B: 129, A: 255})
 
-	data := preview.Desktop{
-		Page:     "history",
-		Theme:    "light",
-		Layout:   "list",
-		Selected: "l-og",
-		Entries: []preview.Entry{
-			{
-				ID:     "l-og",
-				Title:  "https://docs.unic.example/guide/enricher",
-				Text:   "https://docs.unic.example/guide/enricher",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 17:40",
-				Tags:   []string{"builtin:link"},
-			},
-			{
-				ID:     "l-text-only",
-				Title:  "https://blog.unic.example/notes",
-				Text:   "https://blog.unic.example/notes",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 17:39",
-				Tags:   []string{"builtin:link"},
-			},
-			{
-				ID:     "l-fallback",
-				Title:  "https://plain.unic.example/raw",
-				Text:   "https://plain.unic.example/raw",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 17:38",
-				Tags:   []string{"builtin:link"},
-			},
+	desk := newFixtureHistory(t, "list", "l-og", []fixtures.EntrySeed{
+		{
+			ID:     "l-og",
+			Title:  "https://docs.unic.example/guide/enricher",
+			Text:   "https://docs.unic.example/guide/enricher",
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 17:40",
+			Tags:   []string{"builtin:link"},
 		},
-	}
-
-	desk := NewPreview(data)
+		{
+			ID:     "l-text-only",
+			Title:  "https://blog.unic.example/notes",
+			Text:   "https://blog.unic.example/notes",
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 17:39",
+			Tags:   []string{"builtin:link"},
+		},
+		{
+			ID:     "l-fallback",
+			Title:  "https://plain.unic.example/raw",
+			Text:   "https://plain.unic.example/raw",
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 17:38",
+			Tags:   []string{"builtin:link"},
+		},
+	})
 	desk.d.entries[0].linkPreview = &linkPreviewInfo{
 		siteName:    "Unic Docs",
 		title:       "异步历史富化能力（Enricher）指南",

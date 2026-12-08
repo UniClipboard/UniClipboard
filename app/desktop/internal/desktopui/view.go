@@ -212,30 +212,28 @@ type viewState struct {
 	relay              relaySettingsState
 	audit              auditWorkspaceState
 
-	reference                                                               string
-	previewImage                                                            ui.ImageSource
-	language                                                                string
-	preferredLanguages                                                      []string
-	quickShortcutStatus                                                     func() (string, string)
-	retryQuickShortcut                                                      func()
-	live                                                                    *liveState
-	extAPI                                                                  externalAPISettingsState
-	tagEditor                                                               tagEditorState
-	actionResult                                                            actionResultState
-	toasts                                                                  desktopkit.ToastStore
-	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending     string
-	transferPopoverOpen                                                     bool
-	transferFilter                                                          string
-	pendingCountChanged                                                     func(int)
-	lastPendingCount                                                        int
-	openURL                                                                 func(string) error
-	copyText                                                                func(string) error
-	openQuickPanel                                                          func()
-	saveExportFile                                                          func(title, defaultName, mime string) (string, error)
-	revealFile                                                              func(string) error
-	announcement                                                            announcementState
-	lightweightClose                                                        lightweightCloseState
-	quick                                                                   *quickPanelState
+	language                                                            string
+	preferredLanguages                                                  []string
+	quickShortcutStatus                                                 func() (string, string)
+	retryQuickShortcut                                                  func()
+	live                                                                *liveState
+	extAPI                                                              externalAPISettingsState
+	tagEditor                                                           tagEditorState
+	actionResult                                                        actionResultState
+	toasts                                                              desktopkit.ToastStore
+	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending string
+	transferPopoverOpen                                                 bool
+	transferFilter                                                      string
+	pendingCountChanged                                                 func(int)
+	lastPendingCount                                                    int
+	openURL                                                             func(string) error
+	copyText                                                            func(string) error
+	openQuickPanel                                                      func()
+	saveExportFile                                                      func(title, defaultName, mime string) (string, error)
+	revealFile                                                          func(string) error
+	announcement                                                        announcementState
+	lightweightClose                                                    lightweightCloseState
+
 	stackPreview                                                            *stackModePreviewPair
 	tags                                                                    []historyTag
 	tagManager                                                              tagManagerState
@@ -243,7 +241,7 @@ type viewState struct {
 	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout string
 	nav, settings, pluginsNav                                               desktopkit.NavState
 	list                                                                    desktopkit.ListState
-	nonLiveQueryKey                                                         string
+	queryOverride                                                           func() engine.HistorySearchQuery
 	deviceList                                                              desktopkit.SourceState
 	entries                                                                 []entry
 	syncChannels                                                            []syncChannel
@@ -267,7 +265,7 @@ type viewState struct {
 	dockCopiedUntil                                                         time.Time
 	compact, ultraNarrow                                                    bool
 	gridSize                                                                float64
-	deviceTask, deviceTaskForID, pairingChannelID                           string
+	deviceTask, deviceTaskForID                                             string
 	fieldError, notice, confirm, confirmDesc, confirmLabel, confirmID       string
 	deviceName                                                              string
 	pending                                                                 []pendingDevice
@@ -275,8 +273,6 @@ type viewState struct {
 	inviteCode, inviteMode, connectInput, renameValue, deviceNote           string
 	pairingQR                                                               pairingQRCache
 	renaming, deviceDetailOpen, restartPending                              bool
-	options                                                                 map[string]bool
-	choices                                                                 map[string]string
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number
@@ -287,10 +283,9 @@ func (s *Desktop) SetPendingCountChanged(fn func(int)) {
 }
 
 func (d *viewState) view(c *ui.Context) {
-	if d.live != nil {
-		d.live.bindWake(c)
-		d.live.poll(d)
-	}
+	d.live.bindWake(c)
+	d.live.poll(d)
+
 	if d.pendingCountChanged != nil && len(d.pending) != d.lastPendingCount {
 		d.lastPendingCount = len(d.pending)
 		d.pendingCountChanged(d.lastPendingCount)
@@ -351,11 +346,7 @@ func (d *viewState) view(c *ui.Context) {
 				})
 			}
 		}
-		if d.page == "quick-panel" {
-			d.quickPanel(c, k)
-		} else {
-			d.renderWorkspaceShell(c, k)
-		}
+		d.renderWorkspaceShell(c, k)
 		d.deviceTaskSheet(c.Key("devices"), k)
 		d.tagSheet(c.Key("tags"), k)
 		d.actionResultDialog(c.Key("action-result"), k)
@@ -427,13 +418,13 @@ func (d *viewState) sourceName(id string) string {
 	if label := d.historyOriginLabel(id, ""); label != "" {
 		return label
 	}
-	if d.live != nil {
-		for _, v := range d.live.catalogue["source"] {
-			if v.Value == id {
-				return v.Label
-			}
+
+	for _, v := range d.live.catalogue["source"] {
+		if v.Value == id {
+			return v.Label
 		}
 	}
+
 	if id == "external" {
 		return d.tr("外部来源")
 	}
@@ -456,23 +447,10 @@ func kindName(kind desktopkit.ContentKind) string {
 }
 
 func (d *viewState) filtered() []entry {
-	if d.live != nil {
-		if d.unsupportedSearch() {
-			return nil
-		}
-		return d.entries
+	if d.unsupportedSearch() {
+		return nil
 	}
-	var out []entry
-	for _, v := range d.entries {
-		if d.nav.Value == "pinned" && !v.pinned {
-			continue
-		}
-		if !d.matchesSearch(v) {
-			continue
-		}
-		out = append(out, v)
-	}
-	return out
+	return d.entries
 }
 
 func (d *viewState) current() *entry {
@@ -481,7 +459,7 @@ func (d *viewState) current() *entry {
 			return &d.entries[i]
 		}
 	}
-	if d.live != nil && d.live.retained != nil && d.live.retained.id == d.selected {
+	if d.live.retained != nil && d.live.retained.id == d.selected {
 		return d.live.retained
 	}
 	return nil
@@ -511,10 +489,8 @@ func (d *viewState) confirmDialog(c *ui.Context, k desktopkit.Kit) {
 	open := true
 	desc := d.confirmDesc
 	if desc == "" {
-		desc = d.tr("此操作只修改本次演示中的假数据。")
-		if d.live != nil {
-			desc = d.tr("删除历史记录及应用管理的内容。此操作无法撤销。")
-		}
+		desc = d.tr("删除历史记录及应用管理的内容。此操作无法撤销。")
+
 		if strings.HasPrefix(d.confirmID, "device:") {
 			desc = d.tr("将撤销此设备的信任并移除全部同步路径。对方需要重新配对并批准。已同步到对方的内容无法撤回。")
 		}
@@ -524,73 +500,8 @@ func (d *viewState) confirmDialog(c *ui.Context, k desktopkit.Kit) {
 		confirmLabel = d.tr("移除")
 	}
 	r := k.AlertDialog(c, desktopkit.AlertDialogProps{Open: &open, Title: d.confirm, Description: desc, ConfirmLabel: confirmLabel, CancelLabel: d.tr("取消"), Destructive: true}, nil)
-	if r.Confirmed && d.live != nil {
-		switch {
-		case d.confirmID == "history:clear-all":
-			d.clearAllHistory()
-		case strings.HasPrefix(d.confirmID, "device:"):
-			id := strings.TrimPrefix(d.confirmID, "device:")
-			client := d.live.client
-			rev := int64(0)
-			if peer, ok := d.live.peers[id]; ok {
-				rev = peer.Revision
-			} else if dev := d.deviceByID(id); dev != nil {
-				rev = dev.revision
-			}
-			d.mutate(func(ctx context.Context) error {
-				if rev > 0 {
-					return client.UnpairAt(ctx, id, rev)
-				}
-				return client.Unpair(ctx, id)
-			}, "设备已移除")
-		case strings.HasPrefix(d.confirmID, "binding:"):
-			rest := strings.TrimPrefix(d.confirmID, "binding:")
-			devID, bindID, _ := strings.Cut(rest, ":")
-			var rev int64
-			if dev := d.deviceByID(devID); dev != nil {
-				for _, b := range dev.bindings {
-					if b.id == bindID {
-						rev = b.revision
-						break
-					}
-				}
-			}
-			client := d.live.client
-			d.mutate(func(ctx context.Context) error { return client.RemoveBinding(ctx, bindID, rev) }, "同步路径已移除")
-		case strings.HasPrefix(d.confirmID, "channel:"):
-			id := strings.TrimPrefix(d.confirmID, "channel:")
-			var rev int64
-			if ch := d.channelByID(id); ch != nil {
-				rev = ch.revision
-			}
-			client := d.live.client
-			d.mutate(func(ctx context.Context) error { return client.RemoveChannel(ctx, id, rev) }, "外部渠道已移除")
-		default:
-			d.deleteLiveEntries(d.confirmEntries)
-		}
-	} else if r.Confirmed {
-		switch {
-		case strings.HasPrefix(d.confirmID, "device:"):
-			id := strings.TrimPrefix(d.confirmID, "device:")
-			d.devices = slices.DeleteFunc(d.devices, func(v device) bool { return v.id == id })
-			d.pending = slices.DeleteFunc(d.pending, func(p pendingDevice) bool { return p.id == id })
-			d.deviceList.Value, d.deviceDetailOpen = "local", false
-			d.ensureDeviceSelection()
-		case strings.HasPrefix(d.confirmID, "binding:"):
-			rest := strings.TrimPrefix(d.confirmID, "binding:")
-			devID, bindID, _ := strings.Cut(rest, ":")
-			if dev := d.deviceByID(devID); dev != nil {
-				dev.bindings = slices.DeleteFunc(dev.bindings, func(b deviceBinding) bool { return b.id == bindID })
-			}
-		case strings.HasPrefix(d.confirmID, "channel:"):
-			id := strings.TrimPrefix(d.confirmID, "channel:")
-			d.channels = slices.DeleteFunc(d.channels, func(ch externalChannel) bool { return ch.id == id })
-			d.deviceDetailOpen = false
-			d.ensureDeviceSelection()
-		default:
-			d.entries = slices.DeleteFunc(d.entries, func(v entry) bool { return slices.Contains(d.confirmEntries, v.id) })
-			d.selected = ""
-		}
+	if r.Confirmed {
+		d.applyConfirmation()
 	}
 	if !open {
 		d.confirm, d.confirmDesc, d.confirmLabel, d.confirmID = "", "", "", ""
@@ -598,10 +509,48 @@ func (d *viewState) confirmDialog(c *ui.Context, k desktopkit.Kit) {
 	}
 }
 
-func (d *viewState) quickPanel(c *ui.Context, _ desktopkit.Kit) {
-	if d.quick == nil {
-		return
+func (d *viewState) applyConfirmation() {
+	switch {
+	case d.confirmID == "history:clear-all":
+		d.clearAllHistory()
+	case strings.HasPrefix(d.confirmID, "device:"):
+		id := strings.TrimPrefix(d.confirmID, "device:")
+		client := d.live.client
+		rev := int64(0)
+		if peer, ok := d.live.peers[id]; ok {
+			rev = peer.Revision
+		} else if dev := d.deviceByID(id); dev != nil {
+			rev = dev.revision
+		}
+		d.mutate(func(ctx context.Context) error {
+			if rev > 0 {
+				return client.UnpairAt(ctx, id, rev)
+			}
+			return client.Unpair(ctx, id)
+		}, "设备已移除")
+	case strings.HasPrefix(d.confirmID, "binding:"):
+		rest := strings.TrimPrefix(d.confirmID, "binding:")
+		devID, bindID, _ := strings.Cut(rest, ":")
+		var rev int64
+		if dev := d.deviceByID(devID); dev != nil {
+			for _, b := range dev.bindings {
+				if b.id == bindID {
+					rev = b.revision
+					break
+				}
+			}
+		}
+		client := d.live.client
+		d.mutate(func(ctx context.Context) error { return client.RemoveBinding(ctx, bindID, rev) }, "同步路径已移除")
+	case strings.HasPrefix(d.confirmID, "channel:"):
+		id := strings.TrimPrefix(d.confirmID, "channel:")
+		var rev int64
+		if ch := d.channelByID(id); ch != nil {
+			rev = ch.revision
+		}
+		client := d.live.client
+		d.mutate(func(ctx context.Context) error { return client.RemoveChannel(ctx, id, rev) }, "外部渠道已移除")
+	default:
+		d.deleteLiveEntries(d.confirmEntries)
 	}
-	d.quick.colors = d.colors
-	d.quick.panel(c)
 }

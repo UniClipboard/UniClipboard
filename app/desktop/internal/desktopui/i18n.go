@@ -12,17 +12,14 @@ import (
 
 func (d *viewState) currentLanguage() string {
 	language := d.language
-	if d.live != nil && d.live.loaded {
+	if d.live.loaded {
 		language = d.live.config.Config.Desktop.Language
 	}
 	return i18n.ResolveLanguage(language, d.preferredLanguages)
 }
 func (d *viewState) tr(source string) string { return i18n.Translate(d.currentLanguage(), source) }
 func (p *quickPanelState) tr(source string) string {
-	if p.live != nil {
-		return p.live.d.tr(source)
-	}
-	return i18n.Translate(p.language, source)
+	return p.live.d.tr(source)
 }
 
 func (d *viewState) languageRow(c *ui.Context, k desktopkit.Kit) {
@@ -35,14 +32,10 @@ func (d *viewState) languageRow(c *ui.Context, k desktopkit.Kit) {
 		for _, language := range i18n.Languages {
 			items = append(items, desktopkit.SelectItem{Value: language.Code, Label: language.NativeName})
 		}
-		if k.Select(c, desktopkit.SelectProps{Label: d.tr("界面语言"), Value: &value, Items: items, Disabled: d.live != nil && d.live.showBusy()}).Changed {
-			if d.live == nil {
-				d.language = value
-			} else {
-				cfg := d.live.config.Config
-				cfg.Desktop.Language = value
-				d.saveLiveConfig(cfg)
-			}
+		if k.Select(c, desktopkit.SelectProps{Label: d.tr("界面语言"), Value: &value, Items: items, Disabled: d.live.showBusy()}).Changed {
+			cfg := d.live.config.Config
+			cfg.Desktop.Language = value
+			d.saveLiveConfig(cfg)
 		}
 	})
 }
@@ -80,15 +73,9 @@ func (p *quickPanelState) filterLabel(f qpFilter) string {
 		return "★ " + p.tr("已收藏")
 	}
 	if f.dimension == "tag" {
-		if p.live != nil {
-			return "#" + p.live.d.tagLabel(f.value)
-		}
-		if f.label != "" {
-			return f.label
-		}
-		return "#" + f.value
+		return "#" + p.live.d.tagLabel(f.value)
 	}
-	if f.dimension == "source" && p.live != nil {
+	if f.dimension == "source" {
 		if label := p.live.d.historyOriginLabel(f.value, ""); label != "" {
 			return "@" + label
 		}

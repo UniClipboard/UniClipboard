@@ -44,7 +44,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 			value           func(*viewState) string
 			want            string
 		}{
-			{"内容类型", "代码", func(d *viewState) string { return d.kind }, "代码"},
+			{"内容类型", "文本", func(d *viewState) string { return d.kind }, "文本"},
 			{"来源设备", "Linux 工作站", func(d *viewState) string { return d.source }, "linux"},
 			{"标签筛选", "设计", func(d *viewState) string { return d.tag }, "设计"},
 			{"时间范围", "今天", func(d *viewState) string { return d.timeRange }, "today"},
@@ -56,7 +56,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 			}, "open"},
 		} {
 			t.Run(theme+"/"+tc.trigger, func(t *testing.T) {
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				before := tc.value(d)

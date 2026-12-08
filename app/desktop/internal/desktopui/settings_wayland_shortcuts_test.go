@@ -63,7 +63,8 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 		desktopkeys.ToggleStack: {"ctrl+alt+c"},
 	}
 
-	d := newDemo("light", "settings")
+	d := newFixtureDesktop(t, "settings", "light")
+	d.live.config.Config = cfg
 	d.shortcuts.wayland = waylandShortcutUIState{
 		forceShow:   true,
 		compositor:  waylandbinds.CompositorNiri,
@@ -91,7 +92,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 					})
 					rowWrap := ui.Column(c.Key("wayland-wrap")).FillWidth()
 					rowWrap.Children(func() {
-						d.waylandShortcutExportRow(c, k, &cfg)
+						d.waylandShortcutExportRow(c, k, &d.live.config.Config)
 					})
 					rowBounds = rowWrap.Bounds()
 				})
@@ -179,7 +180,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	}
 
 	// Updating shortcuts in config automatically updates the managed file on next render.
-	cfg.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
+	d.live.config.Config.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
 	tt.Frame()
 	updated, err := os.ReadFile(managedPath)
 	if err != nil {
@@ -210,7 +211,8 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 		if dark {
 			theme = "dark"
 		}
-		d := newDemo(theme, "settings")
+		d := newFixtureDesktop(t, "settings", theme)
+		d.live.config.Config = cfg
 		d.shortcuts.wayland = waylandShortcutUIState{
 			forceShow:   true,
 			sheetOpen:   openSheet,
@@ -231,7 +233,7 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 						k.SettingsRow(c.Key("toggle-stack"), desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
 							k.Button(c.Key("k"), "Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 						})
-						d.waylandShortcutExportRow(c, k, &cfg)
+						d.waylandShortcutExportRow(c, k, &d.live.config.Config)
 					})
 					k.SettingsGroup(c.Key("stack"), desktopkit.SettingsGroupProps{Title: d.tr("悬浮模式（仅悬浮时临时生效）")}, func() {
 						k.SettingsRow(c.Key("paste-next"), desktopkit.SettingsRowProps{Label: d.tr("粘贴下一项")}, nil, func() {

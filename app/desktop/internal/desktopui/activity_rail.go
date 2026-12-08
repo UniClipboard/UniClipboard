@@ -11,7 +11,7 @@ import (
 )
 
 func (d *viewState) pluginUpdateCount() int {
-	if d.live == nil || len(d.live.marketplace.Plugins) == 0 {
+	if len(d.live.marketplace.Plugins) == 0 {
 		return 0
 	}
 	count := 0
@@ -57,9 +57,9 @@ func (d *viewState) switchWorkspace(target string) {
 			d.historySendMenu = false
 			d.historyActionsMenu = false
 			d.quickLook = false
-			if d.live != nil {
-				d.live.releaseSelectedOriginal(d)
-			}
+
+			d.live.releaseSelectedOriginal(d)
+
 		case "devices":
 			d.clearPairingQR()
 		case "plugins":
@@ -75,7 +75,7 @@ func (d *viewState) switchWorkspace(target string) {
 	case "history":
 		d.page = "history"
 	case "devices":
-		if d.live != nil && len(d.pending) > 0 && d.page != "devices" {
+		if len(d.pending) > 0 && d.page != "devices" {
 			d.openPendingDevice("")
 		} else {
 			d.page = "devices"
@@ -136,10 +136,7 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 }
 
 func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
-	var overrides map[string][]string
-	if d.live != nil {
-		overrides = d.live.config.Config.Desktop.Shortcuts
-	}
+	overrides := d.live.config.Config.Desktop.Shortcuts
 
 	historyItem := desktopkit.ActivityRailItem{
 		ID:     "history",
@@ -247,38 +244,36 @@ func (d *viewState) ultraNarrowRailHeader(c *ui.Context, k desktopkit.Kit) func(
 
 func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
 	p := &d.pluginSettings
-	if d.live != nil && p.id == "" && p.view == "" {
+	if p.id == "" && p.view == "" {
 		p.view = "marketplace"
 	}
 
-	title := d.tr("插件市场")
+	var title string
 	var toolbar func()
 	var detailOpen *bool
 
-	if d.live != nil {
-		d.ensureMarketplaceLoaded(false)
-		if p.showingMarketplace() {
-			detailOpen = &p.marketDetailOpen
+	d.ensureMarketplaceLoaded(false)
+	if p.showingMarketplace() {
+		detailOpen = &p.marketDetailOpen
+	}
+	switch {
+	case p.id != "":
+		if entry, ok := builtinPluginByID(p.id); ok {
+			title = d.tr(entry.name)
+		} else if ext, ok := d.installedExternalPlugin(p.id); ok {
+			title, _ = d.pluginDisplay(ext)
+		} else {
+			title = d.tr("插件")
 		}
-		switch {
-		case p.id != "":
-			if entry, ok := builtinPluginByID(p.id); ok {
-				title = d.tr(entry.name)
-			} else if ext, ok := d.installedExternalPlugin(p.id); ok {
-				title, _ = d.pluginDisplay(ext)
-			} else {
-				title = d.tr("插件")
-			}
-		case p.view == "order":
-			title = d.tr("执行顺序")
-		case p.view == "advanced":
-			title = d.tr("高级设置")
-		default:
-			title = d.tr("插件市场")
-		}
-		toolbar = func() {
-			d.pluginsToolbarActions(c, k)
-		}
+	case p.view == "order":
+		title = d.tr("执行顺序")
+	case p.view == "advanced":
+		title = d.tr("高级设置")
+	default:
+		title = d.tr("插件市场")
+	}
+	toolbar = func() {
+		d.pluginsToolbarActions(c, k)
 	}
 
 	switch {
@@ -301,7 +296,7 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 	if n := d.pluginUpdateCount(); n > 0 {
 		marketItem.Badge = fmt.Sprintf(d.tr("%d 更新"), n)
 		marketItem.BadgeTone = desktopkit.StatusInfo
-	} else if d.live != nil && len(d.live.marketplace.Plugins) > 0 {
+	} else if len(d.live.marketplace.Plugins) > 0 {
 		marketItem.Count = strconv.Itoa(len(d.live.marketplace.Plugins))
 	}
 
@@ -313,87 +308,85 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 		},
 	}
 
-	if d.live != nil {
-		cfg := d.live.config.Config
-		builtinItems := make([]desktopkit.SidebarNavItem, 0, len(builtinPluginEntries))
-		for _, entry := range builtinPluginEntries {
-			e := entry
-			enabled := cfg.PluginEnabled(e.id)
-			ind := desktopkit.StatusNeutral
-			if enabled {
-				ind = desktopkit.StatusPositive
-			}
-			builtinItems = append(builtinItems, desktopkit.SidebarNavItem{
-				ID:        e.id,
-				Label:     d.tr(e.name),
-				Icon:      e.icon,
-				Muted:     !enabled,
-				Indicator: &ind,
-				Leading: func() {
-					pluginSidebarIcon(c.Key("sb-ico-"+e.id), k, e.icon, e.tone, nil, !enabled)
-				},
-			})
+	cfg := d.live.config.Config
+	builtinItems := make([]desktopkit.SidebarNavItem, 0, len(builtinPluginEntries))
+	for _, entry := range builtinPluginEntries {
+		e := entry
+		enabled := cfg.PluginEnabled(e.id)
+		ind := desktopkit.StatusNeutral
+		if enabled {
+			ind = desktopkit.StatusPositive
 		}
-		builtinSection := desktopkit.SidebarNavSection{
-			ID:    "plugins-builtin",
-			Title: d.tr("内置插件"),
-			Count: strconv.Itoa(len(builtinItems)),
-			Icon:  desktopkit.IconPackage,
-			Items: builtinItems,
-		}
-
-		extItems := make([]desktopkit.SidebarNavItem, 0, len(d.live.externalPlugins))
-		for _, ext := range d.live.externalPlugins {
-			item := ext
-			cat, _ := d.installedPluginCatalog(item)
-			displayName, _ := d.pluginDisplay(item)
-			if item.ID != pluginImplementationID(item) && displayName != item.ID {
-				displayName += " · " + item.ID
-			}
-			icon, tone := pluginPresentationIcon(cat.Category, item.Capabilities, item.Icon, cat.Icon)
-			img := d.installedPluginImage(item, cat)
-			ind := desktopkit.StatusNeutral
-			switch {
-			case d.marketplaceUpdateAvailable(item, cat):
-				ind = desktopkit.StatusInfo
-			case item.Configured:
-				ind = desktopkit.StatusPositive
-			}
-			extItems = append(extItems, desktopkit.SidebarNavItem{
-				ID:        item.ID,
-				Label:     displayName,
-				Icon:      icon,
-				Muted:     !item.Configured,
-				Indicator: &ind,
-				Leading: func() {
-					pluginSidebarIcon(c.Key("sb-ico-"+item.ID), k, icon, tone, img, !item.Configured)
-				},
-			})
-		}
-		sections = append(sections,
-			builtinSection,
-			desktopkit.SidebarNavSection{
-				ID:    "plugins-external",
-				Title: d.tr("第三方插件"),
-				Count: strconv.Itoa(len(extItems)),
-				Icon:  desktopkit.IconPlugins,
-				Items: extItems,
-				Placeholder: &desktopkit.NavPlaceholder{
-					Text: d.tr("尚未安装第三方插件，可在上方「插件市场」一键安装。"),
-				},
+		builtinItems = append(builtinItems, desktopkit.SidebarNavItem{
+			ID:        e.id,
+			Label:     d.tr(e.name),
+			Icon:      e.icon,
+			Muted:     !enabled,
+			Indicator: &ind,
+			Leading: func() {
+				pluginSidebarIcon(c.Key("sb-ico-"+e.id), k, e.icon, e.tone, nil, !enabled)
 			},
-			desktopkit.SidebarNavSection{
-				ID:        "plugins-manage",
-				Title:     d.tr("管理"),
-				Separator: true,
-				Icon:      desktopkit.IconSettings,
-				Items: []desktopkit.SidebarNavItem{
-					{ID: "order", Label: d.tr("执行顺序"), Icon: desktopkit.IconList},
-					{ID: "advanced", Label: d.tr("高级设置"), Icon: desktopkit.IconSettings},
-				},
-			},
-		)
+		})
 	}
+	builtinSection := desktopkit.SidebarNavSection{
+		ID:    "plugins-builtin",
+		Title: d.tr("内置插件"),
+		Count: strconv.Itoa(len(builtinItems)),
+		Icon:  desktopkit.IconPackage,
+		Items: builtinItems,
+	}
+
+	extItems := make([]desktopkit.SidebarNavItem, 0, len(d.live.externalPlugins))
+	for _, ext := range d.live.externalPlugins {
+		item := ext
+		cat, _ := d.installedPluginCatalog(item)
+		displayName, _ := d.pluginDisplay(item)
+		if item.ID != pluginImplementationID(item) && displayName != item.ID {
+			displayName += " · " + item.ID
+		}
+		icon, tone := pluginPresentationIcon(cat.Category, item.Capabilities, item.Icon, cat.Icon)
+		img := d.installedPluginImage(item, cat)
+		ind := desktopkit.StatusNeutral
+		switch {
+		case d.marketplaceUpdateAvailable(item, cat):
+			ind = desktopkit.StatusInfo
+		case item.Configured:
+			ind = desktopkit.StatusPositive
+		}
+		extItems = append(extItems, desktopkit.SidebarNavItem{
+			ID:        item.ID,
+			Label:     displayName,
+			Icon:      icon,
+			Muted:     !item.Configured,
+			Indicator: &ind,
+			Leading: func() {
+				pluginSidebarIcon(c.Key("sb-ico-"+item.ID), k, icon, tone, img, !item.Configured)
+			},
+		})
+	}
+	sections = append(sections,
+		builtinSection,
+		desktopkit.SidebarNavSection{
+			ID:    "plugins-external",
+			Title: d.tr("第三方插件"),
+			Count: strconv.Itoa(len(extItems)),
+			Icon:  desktopkit.IconPlugins,
+			Items: extItems,
+			Placeholder: &desktopkit.NavPlaceholder{
+				Text: d.tr("尚未安装第三方插件，可在上方「插件市场」一键安装。"),
+			},
+		},
+		desktopkit.SidebarNavSection{
+			ID:        "plugins-manage",
+			Title:     d.tr("管理"),
+			Separator: true,
+			Icon:      desktopkit.IconSettings,
+			Items: []desktopkit.SidebarNavItem{
+				{ID: "order", Label: d.tr("执行顺序"), Icon: desktopkit.IconList},
+				{ID: "advanced", Label: d.tr("高级设置"), Icon: desktopkit.IconSettings},
+			},
+		},
+	)
 
 	return workspaceView{
 		props: desktopkit.SplitViewProps{
@@ -421,9 +414,9 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 					case "marketplace":
 						p.id = ""
 						p.view = "marketplace"
-						if d.live != nil {
-							d.ensureMarketplaceLoaded(false)
-						}
+
+						d.ensureMarketplaceLoaded(false)
+
 					case "order":
 						p.id = ""
 						p.view = "order"
@@ -442,12 +435,6 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 		},
 		body: func() {
 			k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
-				if d.live == nil {
-					k.SettingsContent(c.Key("plugins-demo"), desktopkit.SettingsContentProps{Label: title}, func() {
-						d.demoPluginsContent(c, k)
-					})
-					return
-				}
 				if p.showingMarketplace() {
 					d.pluginsMarketplaceWorkspace(c, k)
 					return
@@ -458,26 +445,4 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 			})
 		},
 	}
-}
-
-func (d *viewState) demoPluginsContent(c *ui.Context, k desktopkit.Kit) {
-	k.SettingsGroup(c.Key("sync-channels"), desktopkit.SettingsGroupProps{Title: d.tr("同步渠道")}, func() {
-		for i := range d.syncChannels {
-			ch := &d.syncChannels[i]
-			desc := ch.implementationID
-			if ch.policy != "" {
-				desc += " · " + ch.policy
-			}
-			k.SettingsRow(c.Key("demo-ch-"+ch.id), desktopkit.SettingsRowProps{Label: d.channelDisplayName(ch.id), Description: desc}, nil, func() {
-				on := ch.state == "running"
-				if k.Switch(c.Key("en-"+ch.id), &on, desktopkit.SwitchProps{Label: d.tr("启用") + d.channelDisplayName(ch.id)}).Changed() {
-					if on {
-						ch.state = "running"
-					} else {
-						ch.state = "disabled"
-					}
-				}
-			})
-		}
-	})
 }

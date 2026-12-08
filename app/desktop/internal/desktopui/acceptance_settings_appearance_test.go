@@ -160,7 +160,7 @@ func scenarioSettingsAppearance(t *testing.T) {
 	}
 	project := func(state config.State, expected string) {
 		t.Helper()
-		d := &viewState{live: &liveState{config: state}, options: map[string]bool{}, choices: map[string]string{}}
+		d := &viewState{live: &liveState{config: state}}
 		d.projectLiveConfig()
 		if d.theme != expected {
 			t.Fatalf("production config projection: got %q, want %q", d.theme, expected)

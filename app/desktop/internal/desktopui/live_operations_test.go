@@ -14,6 +14,7 @@ import (
 
 func TestTransferTargetRowStatesAndReceipts(t *testing.T) {
 	d := &viewState{
+		live:     &liveState{},
 		language: "zh-CN",
 		devices: []device{
 			{id: "dev-mac", deviceID: "dev-mac", name: "MacBook Pro"},

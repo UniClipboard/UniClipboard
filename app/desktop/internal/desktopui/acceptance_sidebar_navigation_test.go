@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
@@ -32,7 +33,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 		t.Run(theme+"/devices", func(t *testing.T) { checkSidebarDevices(t, theme) })
 		for _, scale := range []float32{1, 2} {
 			t.Run(fmt.Sprintf("%s/scale%.0f", theme, scale), func(t *testing.T) {
-				d := newDemo("history", theme)
+				d := openFixtureDesktop(t, "history", fixtures.Desktop(theme)).d
 				for i := 0; i < 24; i++ {
 					d.devices = append(d.devices, device{id: fmt.Sprintf("overflow-%d", i), name: fmt.Sprintf("Sidebar overflow device %d", i)})
 				}
@@ -236,7 +237,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 					}
 				}
 				tt.ClickAt(work.X+work.W/2, work.Y+work.H/2)
-				tt.Frame()
+				settleFixtureHistory(t, tt, d)
 				if d.nav.Value != "tag:工作" || d.tag != "工作" || len(d.filtered()) != 3 {
 					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.nav.Value, d.tag, len(d.filtered()))
 				}
@@ -311,7 +312,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 // Device rows can lose their metadata, confuse simultaneous paths, keep stale
 // status after an update, or route the header command to the tag manager.
 func checkSidebarDevices(t *testing.T, theme string) {
-	d := newDemo("history", theme)
+	d := newFixtureDesktop(t, "history", theme)
 	connecting := deviceBinding{state: engine.BindingAuthorized, syncEnabled: true, connection: string(engine.Connecting)}
 	d.devices = []device{
 		{id: "local", name: "This computer"},

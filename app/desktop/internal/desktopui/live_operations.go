@@ -322,11 +322,11 @@ func (d *viewState) peerDisplayName(peerID engine.DeviceID, backendID engine.Plu
 			}
 		}
 	}
-	if d.live != nil {
-		if p, ok := d.live.peers[id]; ok && p.Name != "" {
-			return p.Name
-		}
+
+	if p, ok := d.live.peers[id]; ok && p.Name != "" {
+		return p.Name
 	}
+
 	if id != "" {
 		return id
 	}
@@ -334,7 +334,7 @@ func (d *viewState) peerDisplayName(peerID engine.DeviceID, backendID engine.Plu
 }
 
 func (d *viewState) discardReceive(opID string) {
-	if d.live == nil || opID == "" {
+	if opID == "" {
 		return
 	}
 	l := d.live
@@ -517,9 +517,7 @@ func (d *viewState) sendTaskTitleAndKind(op engine.Operation) (string, desktopki
 			return d.entries[i].title, transferKindFromContentKind(d.entries[i].kind)
 		}
 	}
-	if d.live == nil {
-		return d.tr("发送内容"), desktopkit.TransferKindFile
-	}
+
 	if det, ok := d.live.details[id]; ok && strings.TrimSpace(det.title) != "" {
 		return det.title, transferKindFromContentKind(det.kind)
 	}
@@ -1196,23 +1194,23 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 			break
 		}
 	}
-	if d.live != nil {
-		if p, ok := d.live.peers[id]; ok {
-			if p.Kind == "external" {
-				external = true
-			}
-			if name == "" && p.Name != "" {
-				name = p.Name
-			}
-			if devInfo == nil && p.DeviceInfo != nil {
-				norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
-				devInfo = &norm
-			}
-			if !external && retryTarget == "" && p.ID != "" {
-				retryTarget = p.ID
-			}
+
+	if p, ok := d.live.peers[id]; ok {
+		if p.Kind == "external" {
+			external = true
+		}
+		if name == "" && p.Name != "" {
+			name = p.Name
+		}
+		if devInfo == nil && p.DeviceInfo != nil {
+			norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
+			devInfo = &norm
+		}
+		if !external && retryTarget == "" && p.ID != "" {
+			retryTarget = p.ID
 		}
 	}
+
 	if name == "" {
 		if id != "" {
 			name = id
@@ -1398,102 +1396,86 @@ func persistedOperationForEntry(v *entry) (engine.Operation, bool) {
 
 func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *entry, inDrawer bool) {
 	ui.Column(c).Gap(6).Children(func() {
-		if d.live != nil {
-			op, ok := d.live.operationForHistory(v.id)
-			if !ok || len(op.Targets) == 0 {
-				op, ok = persistedOperationForEntry(v)
+		op, ok := d.live.operationForHistory(v.id)
+		if !ok || len(op.Targets) == 0 {
+			op, ok = persistedOperationForEntry(v)
+		}
+		if ok && len(op.Targets) > 0 {
+			items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
+			received, active, failed, discarded := 0, 0, 0, 0
+			hasExternal := false
+			hasCriticalFailure := false
+			for _, t := range op.Targets {
+				item := d.deliveryTargetItem(v.id, t)
+				item.RetryBusy = item.ID == d.live.sendRetryItem && (op.RequestID == "" || op.RequestID != d.live.sendRequest)
+				hasExternal = hasExternal || item.External
+				items = append(items, item)
+				switch t.State {
+				case engine.TargetSent:
+					received++
+				case engine.TargetQueued, engine.TargetSending:
+					active++
+				case engine.TargetFailed:
+					failed++
+					hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
+				case engine.TargetDiscarded, engine.TargetInterrupted:
+					discarded++
+				}
 			}
-			if ok && len(op.Targets) > 0 {
-				items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
-				received, active, failed, discarded := 0, 0, 0, 0
-				hasExternal := false
-				hasCriticalFailure := false
-				for _, t := range op.Targets {
-					item := d.deliveryTargetItem(v.id, t)
-					item.RetryBusy = item.ID == d.live.sendRetryItem && (op.RequestID == "" || op.RequestID != d.live.sendRequest)
-					hasExternal = hasExternal || item.External
-					items = append(items, item)
-					switch t.State {
-					case engine.TargetSent:
-						received++
-					case engine.TargetQueued, engine.TargetSending:
-						active++
-					case engine.TargetFailed:
-						failed++
-						hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
-					case engine.TargetDiscarded, engine.TargetInterrupted:
-						discarded++
-					}
+			summary := d.deliverySummary(received, len(op.Targets), hasExternal)
+			if active > 0 {
+				summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), active)
+				if hasExternal {
+					summary = d.tr("正在传输…")
 				}
-				summary := d.deliverySummary(received, len(op.Targets), hasExternal)
-				if active > 0 {
-					summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), active)
-					if hasExternal {
-						summary = d.tr("正在传输…")
-					}
-				}
-				headTone := desktopkit.StatusPositive
-				switch {
-				case active > 0:
-					headTone = desktopkit.StatusInfo
-				case hasCriticalFailure:
-					headTone = desktopkit.StatusCritical
-				case discarded > 0:
-					headTone = desktopkit.StatusWarning
-				case failed > 0:
-					headTone = desktopkit.StatusNeutral
-				}
-				res := k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{
-					EntryID:       v.id,
-					ListLabel:     d.tr("送达情况"),
-					Summary:       summary,
-					Tone:          headTone,
-					ExpandLabel:   d.tr("明细"),
-					CollapseLabel: d.tr("收起"),
-					Compact:       inDrawer,
-					InDrawer:      inDrawer,
-					Items:         items,
-				})
-				if res.RetryTarget != "" && v.id == d.selected {
-					d.startHistorySend(v.id, res.RetryTarget, res.RetryItemID, op)
-				}
-				return
 			}
-			if items := d.historyBackendItems(v); len(items) > 0 {
-				k.DeliveryCard(c.Key("backends"), desktopkit.DeliveryCardProps{
-					EntryID:       v.id,
-					ListLabel:     d.tr("同步渠道"),
-					Summary:       d.tr("同步状态：") + d.tr(syncStateLabel(v.syncState)),
-					Tone:          syncStateTone(v.syncState),
-					ExpandLabel:   d.tr("明细"),
-					CollapseLabel: d.tr("收起"),
-					Compact:       inDrawer,
-					InDrawer:      inDrawer,
-					Items:         items,
-				})
-				return
+			headTone := desktopkit.StatusPositive
+			switch {
+			case active > 0:
+				headTone = desktopkit.StatusInfo
+			case hasCriticalFailure:
+				headTone = desktopkit.StatusCritical
+			case discarded > 0:
+				headTone = desktopkit.StatusWarning
+			case failed > 0:
+				headTone = desktopkit.StatusNeutral
 			}
-			k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{
-				EntryID:        v.id,
-				InDrawer:       inDrawer,
-				FallbackPrefix: d.tr("同步状态："),
-				FallbackValue:  d.tr(syncStateLabel(v.syncState)),
-				FallbackTone:   syncStateTone(v.syncState),
+			res := k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{
+				EntryID:       v.id,
+				ListLabel:     d.tr("送达情况"),
+				Summary:       summary,
+				Tone:          headTone,
+				ExpandLabel:   d.tr("明细"),
+				CollapseLabel: d.tr("收起"),
+				Compact:       inDrawer,
+				InDrawer:      inDrawer,
+				Items:         items,
+			})
+			if res.RetryTarget != "" && v.id == d.selected {
+				d.startHistorySend(v.id, res.RetryTarget, res.RetryItemID, op)
+			}
+			return
+		}
+		if items := d.historyBackendItems(v); len(items) > 0 {
+			k.DeliveryCard(c.Key("backends"), desktopkit.DeliveryCardProps{
+				EntryID:       v.id,
+				ListLabel:     d.tr("同步渠道"),
+				Summary:       d.tr("同步状态：") + d.tr(syncStateLabel(v.syncState)),
+				Tone:          syncStateTone(v.syncState),
+				ExpandLabel:   d.tr("明细"),
+				CollapseLabel: d.tr("收起"),
+				Compact:       inDrawer,
+				InDrawer:      inDrawer,
+				Items:         items,
 			})
 			return
 		}
-		rows := []desktopkit.InsetListRow{}
-		for _, peer := range d.devices {
-			if peer.id == "local" {
-				continue
-			}
-			rows = append(rows, desktopkit.InsetListRow{ID: peer.id, Title: peer.name, Status: func() { k.Icon(c, desktopkit.IconInfo, 16).TextColor(k.Color("text-secondary")) }})
-		}
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			k.Text(c, d.tr("送达"), desktopkit.TextProps{Emphasized: true})
-			k.Text(c, fmt.Sprintf(d.tr("0/%d 台设备"), len(rows)), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary})
+		k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{
+			EntryID:        v.id,
+			InDrawer:       inDrawer,
+			FallbackPrefix: d.tr("同步状态："),
+			FallbackValue:  d.tr(syncStateLabel(v.syncState)),
+			FallbackTone:   syncStateTone(v.syncState),
 		})
-		k.InsetList(c, desktopkit.InsetListProps{Label: d.tr("送达情况"), Rows: rows})
-		k.Text(c, d.tr("本地加密存储 · 设备之间端到端加密"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
 	})
 }

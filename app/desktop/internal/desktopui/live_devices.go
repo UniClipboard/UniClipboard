@@ -534,7 +534,7 @@ func (d *viewState) cancelLiveInvitation() {
 }
 
 func (d *viewState) refreshLiveDevices(deviceID string) {
-	if d.live == nil || d.live.busy || d.refreshingDevices {
+	if d.live.busy || d.refreshingDevices {
 		return
 	}
 	l := d.live

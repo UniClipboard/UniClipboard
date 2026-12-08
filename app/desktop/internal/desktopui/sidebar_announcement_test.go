@@ -21,7 +21,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 	t.Run("announcement with actionUrl aligns to sidebar grid, opens URL and persists ID", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			t.Run(theme, func(t *testing.T) {
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				desktop := &Desktop{d: d}
 				var openedURL string
 				var dismissedIDs []string
@@ -82,7 +82,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 	})
 
 	t.Run("close button dismisses without opening URL and open error keeps card visible", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		desktop := &Desktop{d: d}
 		opened := false
 		var dismissedIDs []string
@@ -103,7 +103,8 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 				PublishedAt: "2026-11-25T00:00:00Z",
 			},
 		})
-		d.language = "en"
+		setFixtureLanguage(d, "en")
+		d.announcement.fetchLocale = "en"
 
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
 			Preferences: ui.Preferences{ReduceMotion: true},
@@ -136,7 +137,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 	})
 
 	t.Run("remote announcement without actionUrl opens detail sheet and dismisses from footer", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		desktop := &Desktop{d: d}
 		var dismissedIDs []string
 		desktop.SetDismissedAnnouncements(nil, func(id string) {
@@ -183,7 +184,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 	})
 
 	t.Run("priority: urgent beats info, dismissed IDs skipped, next queued announcement appears on dismiss", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		desktop := &Desktop{d: d}
 		desktop.SetDismissedAnnouncements([]string{"already-dismissed"}, nil)
 		desktop.SetRemoteAnnouncements([]announcements.Announcement{
@@ -209,7 +210,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 	})
 
 	t.Run("no card rendered when FlareRelease returns empty list", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		desktop := &Desktop{d: d}
 		desktop.SetRemoteAnnouncements(nil)
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{})

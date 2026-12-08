@@ -123,7 +123,7 @@ func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 	benchMu.Unlock()
 
 	d := wp.Value()
-	if d == nil || d.live == nil {
+	if d == nil {
 		return BenchCacheSnapshot{}, false
 	}
 	l := d.live

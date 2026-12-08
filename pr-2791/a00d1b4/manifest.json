@@ -1,0 +1,132 @@
+{
+  "generatedAt": "2026-12-08T05:12:29Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史工作区新增压缩包与表格文件的摘要及内容预览，并在列表中显示对应类型和摘要。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_previews.go",
+    "app/desktop/internal/desktopui/history_previews_test.go",
+    "app/desktop/internal/desktopui/live_details.go",
+    "app/desktop/internal/desktopui/preview_settings.go",
+    "app/desktop/internal/desktopui/preview_settings_test.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history 列表",
+      "reason": "压缩包和表格条目新增类型标签与摘要信息。"
+    },
+    {
+      "surface": "history 详情预览",
+      "reason": "新增压缩包目录条目、表格数据网格及工作表概览预览。"
+    }
+  ],
+  "reviewHints": [
+    "检查压缩包预览的文件/文件夹统计、目录条目截断提示，以及文件名较长时的布局。",
+    "检查表格预览的工作表信息、行列摘要、列数截断和窄布局下的单元格可读性。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-archive-light",
+      "title": "历史记录中的压缩包预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.64561398,
+      "mp4": "history-archive-light.mp4",
+      "gif": "history-archive-light.gif",
+      "screenshots": [
+        {
+          "file": "history-archive-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "检查详情区是否显示压缩包摘要、首层目录、统计信息和截断提示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看历史列表中的文件记录，定位包含压缩包的交付包条目。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中设计交付包，查看相关文件详情。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查详情区是否显示压缩包摘要、首层目录、统计信息和截断提示。",
+          "target": "history-archive-light-01-step-3.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-table-light",
+      "title": "历史记录中的表格预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.949585153,
+      "mp4": "history-table-light.mp4",
+      "gif": "history-table-light.gif",
+      "screenshots": [
+        {
+          "file": "history-table-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下的历史列表与详情区域。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-table-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查详情中的行列摘要、数据网格及工作表概览。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看历史记录列表，定位包含 CSV 的设计交付包。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下的历史列表与详情区域。",
+          "target": "history-table-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "聚焦包含表格文件的交付包记录。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开交付包详情，查看 CSV 与表格预览。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查详情中的行列摘要、数据网格及工作表概览。",
+          "target": "history-table-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

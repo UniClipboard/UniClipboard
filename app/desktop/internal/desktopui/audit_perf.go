@@ -349,7 +349,7 @@ func (d *viewState) renderAuditPerfView(c *ui.Context, k desktopkit.Kit, pal aud
 		d.renderAuditBannerBox(c.Key("perf-err"), k, desktopkit.StatusCritical, d.tr("无法读取插件性能统计数据。请重试。"))
 	}
 
-	scroll := k.Scroll(c.Key("perf-scroll")).Grow(1).MinHeight(0).MinWidth(0).Background(pal.cardBg).Role(ui.RoleRegion).Label(d.tr("插件性能统计"))
+	scroll := k.Scroll(c.Key("perf-scroll")).Grow(1).MinHeight(0).MinWidth(0).Background(pal.workspaceBg).Role(ui.RoleRegion).Label(d.tr("插件性能统计"))
 	scroll.Children(func() {
 		ui.Column(c.Key("perf-pad")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 			if availability := d.audit.perf.data.Availability; availability != nil && (availability.Degraded || len(availability.Gaps) > 0) {
@@ -561,13 +561,13 @@ func (d *viewState) backgroundStatusLabel(status string) string {
 }
 
 func (d *viewState) renderPerfKPICPUCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult, historical bool) {
+	label := d.tr("总 CPU 占用")
+	if historical {
+		label = d.tr("当前 CPU 占用")
+	}
 	ui.Column(c).Grow(1).MinWidth(0).Padding(12, 14).Gap(6).Radius(10).
-		Background(pal.insetBg).Border(1, pal.sep).Children(func() {
+		Background(pal.insetBg).Border(1, pal.sep).Role(ui.RoleRegion).Label(label).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
-			label := d.tr("总 CPU 占用")
-			if historical {
-				label = d.tr("当前 CPU 占用")
-			}
 			ui.Text(c.Key("lbl"), label).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			pillText := d.tr("正常")
 			pillTone := "ok"
@@ -671,7 +671,7 @@ func (d *viewState) renderPerfKPITopCPUCard(c *ui.Context, k desktopkit.Kit, pal
 
 func (d *viewState) renderPerfKPITopMemCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, topMem *engine.AuditPluginPerfSeries, totalMemBytes uint64, metas map[string]perfSeriesMeta, historical bool) {
 	ui.Column(c).Grow(1).MinWidth(0).Padding(12, 14).Gap(6).Radius(10).
-		Background(pal.insetBg).Border(1, pal.sep).Children(func() {
+		Background(pal.insetBg).Border(1, pal.sep).Role(ui.RoleRegion).Label(d.tr("内存占用最高")).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c.Key("lbl"), d.tr("内存占用最高")).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			ui.Text(c.Key("meta"), "Top 1").FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
@@ -764,13 +764,13 @@ func (d *viewState) renderAuditPerfTrendRow(
 	}
 
 	if bodyW > 0 && bodyW < 820 {
-		ui.Column(c).Padding(14, 12, 16, 12).Gap(12).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+		ui.Column(c).Padding(14, 18, 16, 18).Gap(12).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 			renderCPUCard(c.Key("cpu"))
 			renderMemCard(c.Key("mem"))
 		})
 		return
 	}
-	ui.Row(c).Padding(14, 12, 16, 12).Gap(12).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+	ui.Row(c).Padding(14, 18, 16, 18).Gap(12).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 		renderCPUCard(c.Key("cpu"))
 		renderMemCard(c.Key("mem"))
 	})
@@ -788,7 +788,8 @@ func (d *viewState) renderAuditPerfChartCard(
 	resolutionMs int64,
 	emptyHint, gapHint string,
 ) {
-	ui.Column(c).Grow(1).MinWidth(0).Radius(10).Background(pal.insetBg).Border(1, pal.sep).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Radius(10).Background(pal.insetBg).Border(1, pal.sep).
+		Role(ui.RoleRegion).Label(title).Children(func() {
 		ui.Row(c.Key("hdr")).Padding(12, 8, 8, 8).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c.Key("t"), title).FontSize(12.5).FontWeight(650).TextColor(k.Color("text-primary")).Grow(1).SingleLine()
 			ui.Text(c.Key("m"), meta).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
@@ -1286,7 +1287,8 @@ func (d *viewState) renderAuditPerfTable(
 			ui.Text(c.Key("m"), d.tr("点击列头切换排序，点击行聚焦趋势图")).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
 
-		ui.Column(c.Key("card")).Radius(10).Border(1, pal.sep).Background(pal.cardBg).Clip().Children(func() {
+		ui.Column(c.Key("card")).Radius(10).Border(1, k.Color("border-button-default")).Background(pal.cardBg).
+			Role(ui.RoleRegion).Label(d.tr("进程与插件资源消耗排行")).Clip().Children(func() {
 			d.renderAuditPerfTableHeader(c.Key("thead"), k, pal, sortCol, asc)
 
 			if len(sorted) == 0 {

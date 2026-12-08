@@ -1,8 +1,13 @@
 package desktopui
 
 import (
+	"encoding/json"
+	"fmt"
 	"image"
+	"image/color"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -78,6 +83,93 @@ func scenarioAuditPerfView(t *testing.T) {
 	t.Run("exact-1024-pulses", scenarioAuditPerfExact1024Pulses)
 	t.Run("nonmonotonic-time-hover", scenarioAuditPerfNonmonotonicTimeHover)
 	t.Run("persisted-history", scenarioAuditPerfPersistedHistoryView)
+	t.Run("alignment-gate", scenarioAuditPerfAlignmentGate)
+}
+
+// This view case checks rendered pixels and section bounds at both display scales.
+func scenarioAuditPerfAlignmentGate(t *testing.T) {
+	for _, theme := range []string{"light", "dark"} {
+		for _, width := range []int{760, 1280} {
+			for _, scale := range []float32{1, 2} {
+				t.Run(fmt.Sprintf("%s/%d/%.0fx", theme, width, scale), func(t *testing.T) {
+					d := newDemo("audit", theme)
+					d.audit.nav.Value = "perf"
+					d.audit.perf.loaded = true
+					d.audit.perf.data = auditPerfViewFixture()
+					view := ui.NewTesterWith(d.view, width, 820, ui.TesterOptions{Dark: theme == "dark"})
+					view.SetScale(scale)
+					view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+					proof.Capture(t, view)
+
+					summary := perfVisibleRegion(t, view, d.tr("总 CPU 占用"), width, 820)
+					summaryEnd := perfVisibleRegion(t, view, d.tr("内存占用最高"), width, 820)
+					trend := perfVisibleRegion(t, view, d.tr("CPU 占用趋势 (%)"), width, 820)
+					trendEnd := perfVisibleRegion(t, view, d.tr("内存占用趋势 (MB)"), width, 820)
+					table := perfVisibleRegion(t, view, d.tr("进程与插件资源消耗排行"), width, 820)
+					for name, edge := range map[string][2]float32{"trend": {trend.X, trendEnd.X + trendEnd.W}, "ranking": {table.X, table.X + table.W}} {
+						if math.Abs(float64(edge[0]-summary.X))*float64(scale) > 1 || math.Abs(float64(edge[1]-summaryEnd.X-summaryEnd.W))*float64(scale) > 1 {
+							t.Fatalf("%s edges differ from summary by more than one rendered pixel: summary-left=%+v summary-right=%+v section=%v scale=%.0f", name, summary, summaryEnd, edge, scale)
+						}
+					}
+
+					y := int((table.Y + 60) * scale)
+					x := int(table.X * scale)
+					frame := view.Image()
+					outside := frame.RGBAAt(x-int(4*scale), y)
+					fill := frame.RGBAAt(x+int(5*scale), y)
+					border := frame.RGBAAt(x, y)
+					if theme == "dark" && perfMaxRGBDelta(outside, fill) < 7 {
+						t.Fatalf("ranking fill blends into workspace: outside=%v fill=%v", outside, fill)
+					}
+					if perfMaxRGBDelta(outside, border) < 12 {
+						t.Fatalf("ranking border blends into workspace: outside=%v border=%v", outside, border)
+					}
+
+					receipt := map[string]any{"theme": theme, "width_dip": width, "scale": scale,
+						"summary_first": summary, "summary_last": summaryEnd, "trend_first": trend, "trend_last": trendEnd, "ranking": table,
+						"workspace_pixel": outside, "ranking_fill_pixel": fill, "ranking_border_pixel": border}
+					body, err := json.MarshalIndent(receipt, "", "  ")
+					if err != nil {
+						t.Fatal(err)
+					}
+					path := filepath.Join(os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"), fmt.Sprintf("alignment-%s-%d-%.0fx.json", theme, width, scale))
+					if err := os.WriteFile(path, append(body, '\n'), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				})
+			}
+		}
+	}
+}
+
+func perfVisibleRegion(t *testing.T, view *ui.Tester, label string, width, height int) ui.Rect {
+	t.Helper()
+	for range 12 {
+		if region, ok := view.AccessByRole(ui.RoleRegion, label); ok && !region.Offscreen && region.Bounds.W > 0 && region.Bounds.H > 80 {
+			return region.Bounds
+		}
+		view.Scroll(float32(width-40), float32(height/2), 0, 300)
+	}
+	t.Fatalf("visible performance region %q missing after scrolling", label)
+	return ui.Rect{}
+}
+
+func perfMaxRGBDelta(a, b color.RGBA) int {
+	return max(int(math.Abs(float64(a.R)-float64(b.R))), int(math.Abs(float64(a.G)-float64(b.G))), int(math.Abs(float64(a.B)-float64(b.B))))
+}
+
+func auditPerfCPUPlot(t *testing.T, view *ui.Tester) (ui.Rect, float64, float64) {
+	t.Helper()
+	title, titleOK := view.AccessByRole(ui.RoleText, "CPU 占用趋势 (%)")
+	chart, chartOK := view.AccessByRole(ui.RoleRegion, "CPU 占用趋势 (%)")
+	if !titleOK || !chartOK || title.Bounds.W <= 0 || chart.Bounds.W <= 0 {
+		t.Fatal("CPU chart title or card is not visible")
+	}
+	// The chart canvas has an 8 DIP margin inside the card on each side.
+	const canvasMargin float64 = 8
+	left := float64(chart.Bounds.X) + canvasMargin + float64(perfChartPadL)
+	width := float64(chart.Bounds.W) - 2*canvasMargin - float64(perfChartPadL) - float64(perfChartPadR)
+	return title.Bounds, left, width
 }
 
 // The software-rendered history view distinguishes stored aggregate points
@@ -125,19 +217,7 @@ func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
 	if _, ok := view.AccessByRole(ui.RoleTextField, "结束时间"); !ok {
 		t.Fatal("custom end-time field is missing")
 	}
-	var title ui.Rect
-	for _, node := range view.AccessAll() {
-		if node.Name == "CPU 占用趋势 (%)" {
-			title = node.Bounds
-			break
-		}
-	}
-	region, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
-	if !ok || title.W <= 0 || region.Bounds.W <= 0 {
-		t.Fatal("historical CPU chart is missing")
-	}
-	plotLeft := float64(title.X) + float64(perfChartPadL)
-	plotWidth := float64(region.Bounds.W)/2 - 36 - float64(perfChartPadL) - float64(perfChartPadR)
+	title, plotLeft, plotWidth := auditPerfCPUPlot(t, view)
 	midX := int(math.Round(plotLeft + plotWidth/2))
 	if y := auditPerfBlueLineY(view.Image(), midX, int(title.Y+45), int(title.Y+240)); y >= 0 {
 		t.Fatalf("aggregated history drew a continuous CPU line across the data gap at x=%d, y=%d", midX, y)
@@ -164,19 +244,7 @@ func scenarioAuditPerfNonmonotonicTimeHover(t *testing.T) {
 	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	proof.Capture(t, view)
-	var title ui.Rect
-	for _, node := range view.AccessAll() {
-		if node.Name == "CPU 占用趋势 (%)" {
-			title = node.Bounds
-			break
-		}
-	}
-	region, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
-	if !ok || title.W <= 0 || region.Bounds.W <= 0 {
-		t.Fatal("malformed-time CPU chart is not visible")
-	}
-	plotLeft := float64(title.X) + float64(perfChartPadL)
-	plotWidth := float64(region.Bounds.W)/2 - 36 - float64(perfChartPadL) - float64(perfChartPadR)
+	title, plotLeft, plotWidth := auditPerfCPUPlot(t, view)
 	y := title.Y + 100
 	view.Move(float32(plotLeft+plotWidth/2), y)
 	if !auditPerfViewHasText(view, "10.00%") {
@@ -271,19 +339,7 @@ func auditPerf1024PulseFixture() engine.AuditPluginPerfResult {
 
 func assertAuditPerf1024Chart(t *testing.T, view *ui.Tester, data engine.AuditPluginPerfResult) {
 	t.Helper()
-	var title ui.Rect
-	for _, node := range view.AccessAll() {
-		if node.Name == "CPU 占用趋势 (%)" {
-			title = node.Bounds
-			break
-		}
-	}
-	region, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
-	if !ok || title.W <= 0 || region.Bounds.W <= 0 {
-		t.Fatal("1024-point CPU chart is not visible")
-	}
-	plotLeft := float64(title.X) + float64(perfChartPadL)
-	plotWidth := float64(region.Bounds.W)/2 - 36 - float64(perfChartPadL) - float64(perfChartPadR)
+	title, plotLeft, plotWidth := auditPerfCPUPlot(t, view)
 	frame := view.Image()
 	plotX := func(index int) int { return int(math.Round(plotLeft + float64(index)*plotWidth/1023)) }
 	for _, check := range []struct {
@@ -349,24 +405,7 @@ func scenarioAuditPerfCueTimeAxis(t *testing.T) {
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	proof.Capture(t, view)
 
-	var title ui.Rect
-	for _, node := range view.AccessAll() {
-		if node.Name == "CPU 占用趋势 (%)" {
-			title = node.Bounds
-			break
-		}
-	}
-	if title.W <= 0 || title.H <= 0 {
-		t.Fatal("CPU trend title is not visible")
-	}
-	// The production chart occupies the left card. Its plot starts 38 DIPs
-	// after the card's 18 DIP inset and ends 12 DIPs before the right edge.
-	region, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
-	if !ok || region.Bounds.W <= 0 {
-		t.Fatal("performance chart region is not visible")
-	}
-	plotLeft := float64(title.X) + float64(perfChartPadL)
-	plotWidth := float64(region.Bounds.W)/2 - 36 - float64(perfChartPadL) - float64(perfChartPadR)
+	title, plotLeft, plotWidth := auditPerfCPUPlot(t, view)
 	frame := view.Image()
 	lineY := make([]int, 0, 3)
 	for _, fraction := range []float64{0.2, 0.5, 0.8} {

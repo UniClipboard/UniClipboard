@@ -18185,6 +18185,216 @@
     "ru": "Удалено записей истории: %d.",
     "de": "%d Verlaufseinträge gelöscht."
   },
+  "点击列头切换排序，点击行聚焦趋势图": {
+    "en": "Click headers to sort; click a row to focus its trend",
+    "ja": "列ヘッダーで並び替え、行クリックでトレンドを強調",
+    "pt-BR": "Clique nos cabeçalhos para ordenar; clique em uma linha para focar",
+    "ru": "Нажмите на заголовок для сортировки, на строку — для фокуса графика",
+    "de": "Zum Sortieren auf Spalten klicken; Zeile klicken, um den Trend zu fokussieren"
+  },
+  "CPU（当前 / 峰值）": {
+    "en": "CPU (Current / Peak)",
+    "ja": "CPU（現在 / ピーク）",
+    "pt-BR": "CPU (Atual / Pico)",
+    "ru": "ЦП (текущ. / пик)",
+    "de": "CPU (Aktuell / Spitze)"
+  },
+  "内存（当前 / 峰值）": {
+    "en": "Memory (Current / Peak)",
+    "ja": "メモリ（現在 / ピーク）",
+    "pt-BR": "Memória (Atual / Pico)",
+    "ru": "Память (текущ. / пик)",
+    "de": "Speicher (Aktuell / Spitze)"
+  },
+  "峰 %.1f%%": {
+    "en": "Peak %.1f%%",
+    "ja": "ピーク %.1f%%",
+    "pt-BR": "Pico %.1f%%",
+    "ru": "Пик %.1f%%",
+    "de": "Spitze %.1f%%"
+  },
+  "峰 %.1f MB": {
+    "en": "Peak %.1f MB",
+    "ja": "ピーク %.1f MB",
+    "pt-BR": "Pico %.1f MB",
+    "ru": "Пик %.1f МБ",
+    "de": "Spitze %.1f MB"
+  },
+  "%s · %s 至 %s · 累计 %s · %d 个样本": {
+    "en": "%s · %s to %s · Total %s · %d samples",
+    "ja": "%s · %s 〜 %s · 合計 %s · %d サンプル",
+    "pt-BR": "%s · %s a %s · Total %s · %d amostras",
+    "ru": "%s · %s – %s · Всего %s · %d выборок",
+    "de": "%s · %s bis %s · Gesamt %s · %d Messpunkte"
+  },
+  "全部汇总 (%d)": {
+    "en": "All Periods (%d)",
+    "ja": "全期間合計 (%d)",
+    "pt-BR": "Resumo (%d)",
+    "ru": "Сводка (%d)",
+    "de": "Gesamt (%d)"
+  },
+  "最近时段": {
+    "en": "Latest Period",
+    "ja": "直近の期間",
+    "pt-BR": "Período recente",
+    "ru": "Последний период",
+    "de": "Letzter Zeitraum"
+  },
+  "后台运行时段分布": {
+    "en": "Background Session Timeline",
+    "ja": "バックグラウンド稼働タイムライン",
+    "pt-BR": "Linha do tempo em segundo plano",
+    "ru": "Хронология фоновых периодов",
+    "de": "Zeitverlauf im Hintergrund"
+  },
+  "完整时段": {
+    "en": "Completed",
+    "ja": "完了期間",
+    "pt-BR": "Concluído",
+    "ru": "Завершён",
+    "de": "Abgeschlossen"
+  },
+  "GUI 运行中": {
+    "en": "GUI Active",
+    "ja": "GUI 稼働中",
+    "pt-BR": "GUI ativa",
+    "ru": "GUI активен",
+    "de": "GUI aktiv"
+  },
+  "%s–%s · %s · 时长 %s · CPU %.1f%% / 峰 %.1f%% · 内存 %s": {
+    "en": "%s–%s · %s · %s · CPU %.1f%% / Peak %.1f%% · Memory %s",
+    "ja": "%s–%s · %s · %s · CPU %.1f%% / ピーク %.1f%% · メモリ %s",
+    "pt-BR": "%s–%s · %s · %s · CPU %.1f%% / Pico %.1f%% · Memória %s",
+    "ru": "%s–%s · %s · %s · ЦП %.1f%% / пик %.1f%% · Память %s",
+    "de": "%s–%s · %s · %s · CPU %.1f%% / Spitze %.1f%% · Speicher %s"
+  },
+  "暂无内存数据": {
+    "en": "No memory data",
+    "ja": "メモリデータなし",
+    "pt-BR": "Sem dados de memória",
+    "ru": "Нет данных о памяти",
+    "de": "Keine Speicherdaten"
+  },
+  "共 %d 个常驻进程": {
+    "en": "%d resident processes",
+    "ja": "常駐プロセス %d 件",
+    "pt-BR": "%d processos residentes",
+    "ru": "Постоянных процессов: %d",
+    "de": "%d dauerhafte Prozesse"
+  },
+  "较含 GUI 节省 %.1f MB": {
+    "en": "%.1f MB saved vs. with GUI",
+    "ja": "GUI 起動時より %.1f MB 削減",
+    "pt-BR": "Economia de %.1f MB sem GUI",
+    "ru": "Экономия %.1f МБ без GUI",
+    "de": "%.1f MB weniger als mit GUI"
+  },
+  "波动幅度 +%.1f MB": {
+    "en": "Headroom +%.1f MB",
+    "ja": "変動幅 +%.1f MB",
+    "pt-BR": "Variação +%.1f MB",
+    "ru": "Разброс +%.1f МБ",
+    "de": "Schwankung +%.1f MB"
+  },
+  "常驻合计": {
+    "en": "Resident Total",
+    "ja": "常駐合計",
+    "pt-BR": "Total residente",
+    "ru": "Итого постоянных",
+    "de": "Dauerhaft gesamt"
+  },
+  "占峰值 %d%%": {
+    "en": "%d%% of peak",
+    "ja": "ピーク比 %d%%",
+    "pt-BR": "%d%% do pico",
+    "ru": "%d%% от пика",
+    "de": "%d%% der Spitze"
+  },
+  "健康阈值参考 < 25%": {
+    "en": "Healthy target < 25%",
+    "ja": "正常目安 < 25%",
+    "pt-BR": "Referência saudável < 25%",
+    "ru": "Норма < 25%",
+    "de": "Richtwert < 25%"
+  },
+  "常驻资源构成占比": {
+    "en": "Resident Resource Breakdown",
+    "ja": "常駐リソース構成比",
+    "pt-BR": "Distribuição de recursos residentes",
+    "ru": "Распределение постоянных ресурсов",
+    "de": "Ressourcenverteilung (dauerhaft)"
+  },
+  "平均 CPU 分布": {
+    "en": "Avg CPU Share",
+    "ja": "平均 CPU 構成",
+    "pt-BR": "Média de CPU",
+    "ru": "Доля среднего ЦП",
+    "de": "Ø-CPU-Verteilung"
+  },
+  "平均内存分布": {
+    "en": "Avg Memory Share",
+    "ja": "平均メモリ構成",
+    "pt-BR": "Média de memória",
+    "ru": "Доля средней памяти",
+    "de": "Ø-Speicherverteilung"
+  },
+  "%d 个样本": {
+    "en": "%d samples",
+    "ja": "%d サンプル",
+    "pt-BR": "%d amostras",
+    "ru": "%d выборок",
+    "de": "%d Messpunkte"
+  },
+  "均值 %.1f%% · 峰值 %.1f%%": {
+    "en": "Avg %.1f%% · Peak %.1f%%",
+    "ja": "平均 %.1f%% · ピーク %.1f%%",
+    "pt-BR": "Média %.1f%% · Pico %.1f%%",
+    "ru": "Средн. %.1f%% · Пик %.1f%%",
+    "de": "Ø %.1f%% · Spitze %.1f%%"
+  },
+  "均值 %.1f MB · 峰值 %.1f MB": {
+    "en": "Avg %.1f MB · Peak %.1f MB",
+    "ja": "平均 %.1f MB · ピーク %.1f MB",
+    "pt-BR": "Média %.1f MB · Pico %.1f MB",
+    "ru": "Средн. %.1f МБ · Пик %.1f МБ",
+    "de": "Ø %.1f MB · Spitze %.1f MB"
+  },
+  "内存": {
+    "en": "Memory",
+    "ja": "メモリ",
+    "pt-BR": "Memória",
+    "ru": "Память",
+    "de": "Speicher"
+  },
+  "短时唤醒，不计入常驻合计": {
+    "en": "Short-lived activations, excluded from resident totals",
+    "ja": "一時起動のため常駐合計から除外",
+    "pt-BR": "Ativações breves, fora do total residente",
+    "ru": "Кратковременные запуски, не входят в итог",
+    "de": "Kurzzeitig aktiv, nicht in der Summe enthalten"
+  },
+  "活跃 %d 次": {
+    "en": "%d activations",
+    "ja": "%d 回起動",
+    "pt-BR": "%d ativações",
+    "ru": "Запусков: %d",
+    "de": "%d Aktivierungen"
+  },
+  "均值": {
+    "en": "Avg",
+    "ja": "平均",
+    "pt-BR": "Média",
+    "ru": "Средн.",
+    "de": "Ø"
+  },
+  "峰值区间": {
+    "en": "Peak Range",
+    "ja": "ピーク範囲",
+    "pt-BR": "Faixa de pico",
+    "ru": "Пиковый диапазон",
+    "de": "Spitzenbereich"
+  },
   "%d 个发送": {
     "de": "%d werden gesendet",
     "en": "%d sending",

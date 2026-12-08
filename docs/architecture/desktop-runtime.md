@@ -379,6 +379,8 @@ Desktop uses the supplied display name, or the application identifier if the nam
 A missing or malformed PNG uses the existing generic package icon; unknown application metadata adds no header item.
 Long names stay on one line within a bounded area. The tooltip retains the full name and identifier.
 Application names are never translated. The accessible group label uses the desktop locale.
+
+The History list, grid, detail, and Desktop and Quick Panel source filters localize the built-in `local` and `migration` source IDs using the current Desktop language. Service catalogue labels cannot override these two display strings. Other catalogue labels, including device display names, are preserved. Source IDs, matching aliases, and stored history stay unchanged.
 The [source application contract](../contracts/source-application-contract.md) defines capture and storage semantics.
 The [Desktop source application receipt](../exec/desktop-source-application.md) records view acceptance and native evidence limits.
 

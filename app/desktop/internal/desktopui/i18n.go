@@ -47,12 +47,28 @@ func (d *viewState) languageRow(c *ui.Context, k desktopkit.Kit) {
 	})
 }
 
+// historyOriginLabel localizes built-in source IDs, not catalogue text.
+// Device names and all other catalogue labels pass through verbatim.
+func (d *viewState) historyOriginLabel(id, fallback string) string {
+	switch id {
+	case "local":
+		return d.tr("本机")
+	case "migration":
+		return d.tr("从旧版导入")
+	default:
+		return fallback
+	}
+}
+
 func (d *viewState) searchCandidateLabel(c searchCandidate) string {
 	if c.dimension == "favorite" {
 		return "★ " + d.tr("已收藏")
 	}
 	if c.dimension == "tag" {
 		return d.tagLabel(c.value)
+	}
+	if c.dimension == "source" {
+		return d.historyOriginLabel(c.value, c.label)
 	}
 	if c.dimension == "type" || c.dimension == "time" {
 		return d.tr(c.label)
@@ -71,6 +87,11 @@ func (p *quickPanelState) filterLabel(f qpFilter) string {
 			return f.label
 		}
 		return "#" + f.value
+	}
+	if f.dimension == "source" && p.live != nil {
+		if label := p.live.d.historyOriginLabel(f.value, ""); label != "" {
+			return "@" + label
+		}
 	}
 	if f.dimension == "type" {
 		return "/" + p.tr(f.value)

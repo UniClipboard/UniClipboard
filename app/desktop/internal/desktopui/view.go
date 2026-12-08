@@ -421,6 +421,9 @@ func (d *viewState) renderWorkspaceShell(c *ui.Context, k desktopkit.Kit) {
 }
 
 func (d *viewState) sourceName(id string) string {
+	if label := d.historyOriginLabel(id, ""); label != "" {
+		return label
+	}
 	if d.live != nil {
 		for _, v := range d.live.catalogue["source"] {
 			if v.Value == id {
@@ -428,17 +431,11 @@ func (d *viewState) sourceName(id string) string {
 			}
 		}
 	}
-	if id == "migration" {
-		return d.tr("从旧版导入")
-	}
 	if id == "external" {
 		return d.tr("外部来源")
 	}
 	for _, v := range d.devices {
 		if v.id == id {
-			if id == "local" {
-				return d.tr("本机")
-			}
 			return v.name
 		}
 	}

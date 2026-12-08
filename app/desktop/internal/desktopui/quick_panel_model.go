@@ -645,16 +645,17 @@ func (p *quickPanelState) sourceSuggestionCandidates() []qpCandidate {
 			continue
 		}
 		seen[v.Value] = true
-		lbl := v.Label
-		if lbl == "" {
-			lbl = p.live.d.sourceName(v.Value)
+		raw := v.Label
+		if raw == "" {
+			raw = p.live.d.sourceName(v.Value)
 		}
+		lbl := p.live.d.historyOriginLabel(v.Value, raw)
 		pool = append(pool, qpCandidate{
 			filter:       qpFilter{dimension: "source", value: v.Value, label: "@" + lbl},
 			matchDim:     "source",
 			matchValue:   v.Value,
 			displayLabel: lbl,
-			rawLabel:     lbl,
+			rawLabel:     raw,
 		})
 	}
 	for _, dev := range p.live.d.devices {

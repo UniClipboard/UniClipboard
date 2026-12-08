@@ -2,8 +2,15 @@ package i18n
 
 import "strings"
 
-// SupportedLanguages lists the desktop UI language codes in display order.
-var SupportedLanguages = []string{"zh-CN", "en", "ja", "pt-BR", "ru"}
+// Languages lists the desktop UI languages and their native display names.
+var Languages = []struct{ Code, NativeName string }{
+	{"zh-CN", "简体中文"},
+	{"en", "English"},
+	{"ja", "日本語"},
+	{"pt-BR", "Português (Brasil)"},
+	{"ru", "Русский"},
+	{"de", "Deutsch"},
+}
 
 // ResolveLanguage returns configured if non-empty, or the first supported
 // language matching preferred (BCP-47 tags from the OS). When preferred is
@@ -30,18 +37,11 @@ func matchSupportedLanguage(tag string) (string, bool) {
 		return "", false
 	}
 	primary, _, _ := strings.Cut(norm, "-")
-	switch primary {
-	case "zh":
-		return "zh-CN", true
-	case "en":
-		return "en", true
-	case "ja":
-		return "ja", true
-	case "pt":
-		return "pt-BR", true
-	case "ru":
-		return "ru", true
-	default:
-		return "", false
+	for _, language := range Languages {
+		code, _, _ := strings.Cut(language.Code, "-")
+		if strings.EqualFold(primary, code) {
+			return language.Code, true
+		}
 	}
+	return "", false
 }

@@ -1,0 +1,274 @@
+{
+  "search": {
+    "recordCount_one": "{{count}} Eintrag",
+    "recordCount_other": "{{count}} Einträge",
+    "allTypes": "Alle Typen",
+    "anyTime": "Beliebiger Zeitraum",
+    "clearFilters": "Filter löschen",
+    "reset": "Suche zurücksetzen",
+    "loading": "Suche läuft…",
+    "resultCount_one": "{{count}} Ergebnis",
+    "resultCount_other": "{{count}} Ergebnisse",
+    "emptyTitle": "Keine passenden Inhalte",
+    "emptyTitleQuery": "Keine Ergebnisse für „{{query}}“",
+    "emptyDescription": "Keine Inhalte entsprechen der aktuellen Suche.",
+    "emptyDescriptionFilters": "Keine Treffer in {{filters}}.",
+    "clear": "Löschen",
+    "clearFiltersKeepQuery": "Filter löschen, Suche beibehalten",
+    "shortcut": {
+      "kind": "Nach Typ",
+      "date": "Nach Datum",
+      "source": "Nach Quelle"
+    },
+    "suggestions": "Vorschläge"
+  },
+  "empty": {
+    "unconfigured": {
+      "title": "Noch kein P2P-Arbeitsbereich",
+      "description": "Tritt mit einer Einladung einem Arbeitsbereich bei, um die Synchronisierung fortzusetzen. Dein lokaler Verlauf bleibt verfügbar."
+    },
+    "connecting": {
+      "title": "Verbindung wird hergestellt…",
+      "description": "Verbindung zu den Geräten in {{space}} wird hergestellt."
+    },
+    "online": {
+      "title": "Noch nichts vorhanden",
+      "description": "Kopiere oder füge etwas hinzu, damit es hier erscheint."
+    },
+    "offline": {
+      "title": "Geräte in {{space}} sind offline",
+      "description": "Andere Geräte sind derzeit nicht erreichbar. Überprüfe ihre Netzwerkverbindung."
+    },
+    "error": {
+      "title": "Synchronisierung erfordert Aufmerksamkeit",
+      "description": "Die Synchronisierung ist pausiert. Überprüfe deinen Arbeitsbereich und den Netzwerkstatus."
+    }
+  },
+  "topBar": {
+    "selectedCount": "{{n}} ausgewählt",
+    "deselectAll": "Auswahl aufheben",
+    "searchPlaceholder": "Zwischenablage durchsuchen"
+  },
+  "a11y": {
+    "addContent": "Inhalt hinzufügen",
+    "more": "Mehr",
+    "closeMenu": "Menü schließen",
+    "closeCamera": "Kamera schließen",
+    "switchCamera": "Kamera wechseln",
+    "toggleFlash": "Blitz ein- oder ausschalten",
+    "takePicture": "Foto aufnehmen",
+    "startRecording": "Aufnahme starten",
+    "stopRecording": "Aufnahme stoppen",
+    "search": "Verlauf durchsuchen",
+    "clearSearch": "Suchtext löschen",
+    "searchFilters": "Suchergebnisse filtern",
+    "toggleSelection": "Auswahl für diesen Eintrag umschalten",
+    "copyItem": "Diesen Eintrag kopieren; für weitere Aktionen lange drücken",
+    "openItemDetail": "Details öffnen; zum Kopieren zweimal tippen"
+  },
+  "fab": {
+    "takePhoto": "Foto aufnehmen",
+    "pickImage": "Fotomediathek",
+    "pickFile": "Datei auswählen",
+    "uploadClipboard": "Zwischenablage hochladen",
+    "syncNow": "Jetzt synchronisieren",
+    "photoMode": "Foto",
+    "videoMode": "Video"
+  },
+  "toast": {
+    "copied": "In die Zwischenablage kopiert",
+    "copiedLocal": "Auf dieses Gerät kopiert",
+    "copiedAutoPushEnabled": "Kopiert; automatisches Senden ist aktiviert",
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "copiedPlainText": "Als reinen Text kopiert",
+    "savedToGallery": "In der Galerie gespeichert",
+    "saveFailed": "Speichern fehlgeschlagen",
+    "savedFile": "Datei gespeichert",
+    "deleted": "Gelöscht",
+    "deletedCount": "{{count}} Einträge gelöscht",
+    "copiedSelected": "Ausgewählte Inhalte kopiert",
+    "syncDone": "Synchronisierung abgeschlossen",
+    "syncFailed": "Synchronisierung fehlgeschlagen",
+    "sentToPeers": "An deine anderen Geräte gesendet",
+    "uploadFailed": "Upload fehlgeschlagen",
+    "savedLocally": "Lokal gespeichert",
+    "p2pDelivery": {
+      "delivered": "An deine anderen Geräte zugestellt",
+      "partial": "Teilweise zugestellt: {{accepted}} gesendet, {{duplicate}} bereits vorhanden, {{offline}} offline, {{errored}} fehlgeschlagen, {{pending}} ausstehend",
+      "offline": "Hier gespeichert; das andere Gerät ist offline",
+      "failed": "Hier gespeichert; Senden fehlgeschlagen",
+      "pending": "Hier gespeichert; wird noch gesendet"
+    },
+    "pickFileFailed": "Datei konnte nicht ausgewählt werden",
+    "pickImageFailed": "Bild konnte nicht ausgewählt werden",
+    "cameraPermissionNeeded": "Kameraberechtigung erforderlich",
+    "micPermissionNeeded": "Mikrofonberechtigung erforderlich",
+    "takePhotoFailed": "Foto konnte nicht aufgenommen werden",
+    "takeVideoFailed": "Video konnte nicht aufgenommen werden",
+    "cameraUnavailable": "Kamera nicht verfügbar",
+    "sendToUnavailable": "Dieser Inhalt kann derzeit nicht gesendet werden"
+  },
+  "deleteConfirm": {
+    "singleTitle": "Diesen Verlaufseintrag löschen?",
+    "singleMessage": "Dieser Eintrag wird danach nicht mehr im Verlauf angezeigt.",
+    "batchTitle": "Ausgewählte Verlaufseinträge löschen?",
+    "batchMessage": "Dadurch werden {{count}} ausgewählte Einträge gelöscht."
+  },
+  "detail": {
+    "placeholderTitle": "Eintrag auswählen",
+    "placeholderDesc": "Wähle einen Eintrag aus der Liste aus, um hier den vollständigen Inhalt und die verfügbaren Aktionen anzuzeigen.",
+    "fromDevice": "Von {{device}}",
+    "unknownDevice": "Dieses Gerät",
+    "quickActions": {
+      "select": "Auswählen",
+      "open": "Öffnen",
+      "save": "Speichern"
+    },
+    "close": "Details schließen",
+    "view": "Details anzeigen",
+    "stats": {
+      "chars_one": "{{count}} Zeichen",
+      "chars_other": "{{count}} Zeichen",
+      "lines_one": "{{count}} Zeile",
+      "lines_other": "{{count}} Zeilen"
+    },
+    "fullUrl": "Vollständiger Link",
+    "imageUnavailable": "Bild noch nicht heruntergeladen",
+    "info": {
+      "dimensions": "Abmessungen",
+      "format": "Format",
+      "size": "Größe",
+      "fileName": "Dateiname",
+      "fileType": "Typ",
+      "localState": "Auf diesem Gerät",
+      "time": "Zeit",
+      "localReady": "Heruntergeladen",
+      "localMissing": "Noch nicht heruntergeladen"
+    },
+    "sendTo": "Senden an",
+    "star": "Favorit"
+  },
+  "rail": {
+    "filters": "Filtern",
+    "all": "Alle"
+  },
+  "nav": {
+    "clipboard": "Zwischenablage",
+    "devices": "Geräte",
+    "settings": "Einstellungen"
+  },
+  "card": {
+    "copied": "Kopiert"
+  },
+  "receive": {
+    "title": "Übertragungsergebnisse",
+    "menuEntry": "Übertragungsergebnisse",
+    "empty": "Es werden gerade keine Dateien empfangen.",
+    "stale": "Letzter bekannter Status. Der aktuelle Status konnte nicht abgerufen werden.",
+    "entryTitle": "Übertragung {{index}}",
+    "bytes": "{{completed}} von {{total}} gespeichert",
+    "members": "{{completed}} von {{total}} Dateien im Ordner gespeichert",
+    "item": {
+      "file": "Datei {{index}}",
+      "content": "Inhalt",
+      "directory": "Ordner (als Einheit empfangen)",
+      "unknown": "Element"
+    },
+    "state": {
+      "pending": "Wartet",
+      "transferring": "Wird empfangen",
+      "completed": "Gespeichert",
+      "failed": "Fehlgeschlagen",
+      "cancelled": "Abgebrochen",
+      "unknown": "Unbekannt"
+    },
+    "attempt": {
+      "receiving": "Wird empfangen",
+      "committing": "Wird gespeichert",
+      "cancelling": "Wird abgebrochen",
+      "failing": "Wird beendet",
+      "completed": "Alles gespeichert",
+      "failed": "Einige Elemente sind fehlgeschlagen",
+      "cancelled": "Abgebrochen",
+      "unknown": "Unbekannt"
+    },
+    "reason": {
+      "network_unavailable": "Netzwerk nicht verfügbar",
+      "timed_out": "Zeitüberschreitung",
+      "access_denied": "Zugriff verweigert",
+      "storage_unavailable": "Speicher nicht verfügbar",
+      "integrity_check_failed": "Integritätsprüfung fehlgeschlagen",
+      "interrupted": "Unterbrochen",
+      "unknown": "Unbekannter Grund"
+    },
+    "action": {
+      "cancel": "Empfang abbrechen",
+      "retrySelected": "Ausgewählte erneut versuchen ({{count}})"
+    },
+    "notice": {
+      "retryAccepted": "Erneuter Versuch gestartet. Ein Element gilt erst als gespeichert, wenn „Gespeichert“ angezeigt wird.",
+      "alreadyReceiving": "Diese Übertragung wird bereits empfangen.",
+      "superseded": "Dieser Versuch wurde durch einen neueren ersetzt. Die Liste wurde aktualisiert.",
+      "retryCancellationIncomplete": "Der vorherige Versuch wird noch beendet. Versuche es gleich noch einmal.",
+      "sourceUnavailable": "Die Quelle ist nicht mehr verfügbar. Diese Elemente können nicht erneut versucht werden. Gespeicherte Dateien bleiben erhalten.",
+      "accessDenied": "Der Zugriff wurde verweigert. Diese Elemente können nicht erneut versucht werden.",
+      "cancelled": "Der Empfang wurde abgebrochen.",
+      "cancellationIncomplete": "Wird noch abgebrochen. Die Bereinigung ist noch nicht abgeschlossen.",
+      "notReceiving": "Diese Übertragung wird nicht empfangen.",
+      "tooLate": "Abbrechen ist nicht mehr möglich. Die Übertragung wird bereits beendet.",
+      "alreadyTerminal": "Diese Übertragung ist bereits abgeschlossen.",
+      "requestFailed": "Die Anfrage konnte nicht abgeschlossen werden."
+    }
+  },
+  "outbound": {
+    "title": "Versandergebnisse",
+    "target": "Ziel {{index}}",
+    "item": "Element {{index}}",
+    "unknown": "Unbekannt",
+    "bytes": "{{completed}} / {{total}} Bytes",
+    "unavailable": "Die aktuellen Ergebnisse konnten nicht bestätigt werden. Frühere Angaben sind möglicherweise nicht mehr aktuell.",
+    "freshness": "Nachweis: {{value}}",
+    "freshnessUnavailable": "Aktualität nicht verfügbar",
+    "lastPhase": "Zuletzt bekannter Status: {{value}}",
+    "round": "Runde {{round}}",
+    "reconcile": "Vorhandene Übertragung prüfen",
+    "requestNew": "Neue Übertragung anfordern",
+    "confirmNew": "Neue Übertragung bestätigen",
+    "cancel": "Abbrechen",
+    "duplicateWarning": "Eine neue Übertragung kann doppelte Dateien auf diesem Gerät erstellen.",
+    "newRequested": "Neue Übertragung angefordert; Zustellung nicht bestätigt",
+    "noNewRequest": "Keine neue Übertragung angefordert",
+    "freshnessValue": {
+      "waiting": "Wird erwartet",
+      "live": "Aktuell",
+      "unconfirmed": "Unbestätigt",
+      "settled": "Abgeschlossen"
+    },
+    "state": {
+      "no_items": "Keine Dateien",
+      "waiting": "Wird erwartet",
+      "in_progress": "In Bearbeitung",
+      "transferring": "Wird übertragen",
+      "processing": "Wird verarbeitet",
+      "retrying": "Wird erneut versucht",
+      "completed": "Abgeschlossen",
+      "failed": "Fehlgeschlagen",
+      "cancelled": "Abgebrochen",
+      "unconfirmed": "Ergebnis unbestätigt",
+      "partially_failed": "Teilweise fehlgeschlagen",
+      "partially_cancelled": "Teilweise abgebrochen",
+      "partially_unconfirmed": "Teilweise unbestätigt"
+    },
+    "reconciliation": {
+      "running": "Vorhandene Übertragung läuft",
+      "settled": "Vorhandenes Ergebnis übernommen",
+      "superseded": "Aktueller Ersatz übernommen",
+      "not_retained": "Nachweis nicht gespeichert",
+      "unsupported": "Gegenstelle kann Ergebnisse nicht prüfen",
+      "unreachable": "Gegenstelle nicht erreichbar",
+      "busy": "Prüfung nicht abgeschlossen"
+    },
+    "unknownDevice": "Unbekanntes Gerät",
+    "entry": "Übertragung {{index}}"
+  }
+}

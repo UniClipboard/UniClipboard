@@ -1,0 +1,14 @@
+{
+  "title": "Oberflächendemo",
+  "banner": "Oberflächendemo · Engine nicht verbunden",
+  "unavailable": "Diese Funktion ist noch nicht verbunden. Es werden keine Daten gesendet und die Zwischenablage bleibt unverändert.",
+  "empty": "Keine passenden Demoeinträge",
+  "localOnly": "Änderungen gelten nur für diese Demo.",
+  "reset": "Demoeinträge zurücksetzen",
+  "source": "Quelle der Oberfläche",
+  "onboarding": "Einführung ansehen",
+  "integration": "Systemintegration",
+  "disconnected": "Nicht verbunden",
+  "addConnection": "Verbindung hinzufügen",
+  "demoDevices": "Demogeräte"
+}

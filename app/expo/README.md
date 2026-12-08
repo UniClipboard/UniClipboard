@@ -13,6 +13,9 @@ which files were adapted during migration.
 - Original history cards, list/compact layouts, search, filters, multi-selection,
   context menus, word selection, phone detail pages and tablet workspace.
 - Original theme, translations, onboarding artwork and platform UI components.
+- Interface languages: Simplified Chinese, English, Russian, Brazilian Portuguese,
+  and German. The language setting applies immediately; system preference uses the
+  first supported device language.
 - Go Engine integration via `modules/unic-engine` (wrapping
   `bindings/mobile` as `UnicCore.xcframework` on iOS and `unic-engine.aar` on
   Android) and `src/engine/`, including native iOS/Android first-install and

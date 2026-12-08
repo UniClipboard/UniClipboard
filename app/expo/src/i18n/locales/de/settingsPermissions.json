@@ -1,0 +1,71 @@
+{
+  "action": {
+    "openSettings": "Einstellungen öffnen"
+  },
+  "quickActions": {
+    "title": "Schnellaktionen",
+    "addDownloadShortcut": "Home-Bildschirm-Kurzbefehl hinzufügen: Herunterladen",
+    "addUploadShortcut": "Home-Bildschirm-Kurzbefehl hinzufügen: Hochladen",
+    "addFailed": "Hinzufügen fehlgeschlagen"
+  },
+  "clipboardAccess": {
+    "title": "Zugriff auf die Zwischenablage",
+    "hero": {
+      "title": "Einfügen ohne Nachfrage",
+      "description": "iOS fragt jedes Mal nach, wenn Unic etwas ausliest, das du in einer anderen App kopiert hast. Erlaube den Zugriff einmal, und die Synchronisierung läuft danach ohne Rückfragen.",
+      "trigger": "Hinweis anzeigen",
+      "triggerAgain": "Erneut anzeigen",
+      "emptyClipboardHint": "Kopiere zuerst Text in einer anderen App. Ist die Zwischenablage leer, zeigt iOS den Hinweis nicht an.",
+      "triggered": "Hinweis angefordert. Wenn er angezeigt wurde, tippe einfach auf „Einfügen erlauben“."
+    },
+    "prompt": {
+      "title": "„Unic“ möchte aus „Notizen“ einfügen",
+      "message": "Möchtest du das erlauben?",
+      "deny": "Einfügen nicht erlauben",
+      "allow": "Einfügen erlauben"
+    },
+    "fallbackSection": {
+      "header": "Kein Hinweis angezeigt oder auf „Nicht erlauben“ getippt?",
+      "footer": "Die Zeile „Aus anderen Apps einfügen“ erscheint erst, nachdem Unic einmal gefragt hat. iOS teilt Apps nicht mit, welche Option du gewählt hast. Du musst also nicht hierher zurückkehren, um das zu bestätigen.",
+      "guideRow": "In den iOS-Einstellungen erlauben",
+      "guideRowSubtitle": "3 Schritte mit Bildern",
+      "openSettings": "iOS-Einstellungen öffnen"
+    },
+    "guide": {
+      "title": "In den Einstellungen erlauben",
+      "progress": "Schritt {{current}} von {{total}}",
+      "back": "Vorheriger Schritt",
+      "close": "Schließen",
+      "next": "Nächster Schritt",
+      "done": "Fertig",
+      "openSettings": "iOS-Einstellungen öffnen",
+      "steps": {
+        "findApp": {
+          "title": "Unic in den Einstellungen suchen",
+          "description": "Öffne die App „Einstellungen“, gehe zu „Apps“ und tippe auf Unic. Über „iOS-Einstellungen öffnen“ gelangst du direkt dorthin.",
+          "tip": "Unter iOS 17 und älter findest du Unic weiter unten in der Hauptliste der Einstellungen."
+        },
+        "openPaste": {
+          "title": "Auf „Aus anderen Apps einfügen“ tippen",
+          "description": "Die Option befindet sich in der Liste „Zugriff für Unic erlauben“ und steht normalerweise auf „Fragen“.",
+          "tip": "Die Zeile fehlt? iOS zeigt sie erst an, nachdem Unic einmal gefragt hat. Schließe diese Anleitung und tippe zuerst auf „Hinweis anzeigen“."
+        },
+        "chooseAllow": {
+          "title": "„Erlauben“ auswählen",
+          "description": "Unic kann jetzt ohne Nachfrage auslesen, was du in anderen Apps kopierst. Die Änderung wird sofort wirksam.",
+          "tip": "iOS teilt Unic nicht mit, welche Option du gewählt hast. Du musst also nicht auf eine Bestätigung warten."
+        }
+      },
+      "illustration": {
+        "settings": "Einstellungen",
+        "apps": "Apps",
+        "search": "Suchen",
+        "accessHeader": "Zugriff für Unic erlauben",
+        "pasteFromOtherApps": "Aus anderen Apps einfügen",
+        "ask": "Fragen",
+        "deny": "Ablehnen",
+        "allow": "Erlauben"
+      }
+    }
+  }
+}

@@ -48,7 +48,7 @@ func checkTranslations(translations map[string]map[string]string) error {
 	formats := regexp.MustCompile(`%[-+.#0-9]*[dfs]`)
 	for key, values := range translations {
 		expected := formats.FindAllString(key, -1)
-		for _, code := range []string{"en", "ja", "pt-BR", "ru"} {
+		for _, code := range []string{"en", "ja", "pt-BR", "ru", "de"} {
 			text := values[code]
 			if strings.TrimSpace(text) == "" {
 				return fmt.Errorf("missing translation %s: %s", code, key)

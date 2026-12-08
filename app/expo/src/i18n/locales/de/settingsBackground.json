@@ -1,0 +1,244 @@
+{
+  "main": {
+    "cardTitle": "Automatische Synchronisierung im Hintergrund",
+    "toggle": {
+      "descTempDisabled": "Vorübergehend angehalten; wird nach einem Neustart der App fortgesetzt",
+      "descNormal": "Ermöglicht die Synchronisierung im Hintergrund für aktivierte Richtungen und führt dich durch die erforderlichen Berechtigungen"
+    },
+    "footer": "Downloads und Uploads im Hintergrund richten sich nach den Einstellungen für „Automatisches Schreiben“ und „Automatisches Pushen“."
+  },
+  "advanced": {
+    "cardTitle": "Erweiterte Optionen",
+    "notification": {
+      "title": "Dauerhafte Benachrichtigung für den Hintergrunddienst",
+      "desc": "Wenn diese Option aktiviert ist, wird der Hintergrunddienst stabiler"
+    },
+    "battery": {
+      "title": "Akkuoptimierung ignorieren",
+      "desc": "Verhindert, dass der Energiesparmodus die Synchronisierung im Hintergrund unterbricht"
+    },
+    "excludeFromRecents": {
+      "title": "Aus der Liste der zuletzt verwendeten Apps ausblenden",
+      "desc": "App-Karte aus der Liste der zuletzt verwendeten Apps ausblenden. Öffne die App wieder über den Startbildschirm oder eine Benachrichtigung."
+    },
+    "network": {
+      "title": "Synchronisierung im Hintergrund über mobile Daten fortsetzen",
+      "desc": "Ist diese Option deaktiviert, wird die Synchronisierung im Hintergrund nur über WLAN ausgeführt"
+    },
+    "download": {
+      "title": "Aus der Cloud herunterladen",
+      "desc": "Neue Inhalte aus der Cloud im Hintergrund empfangen, wenn „Automatisches Schreiben“ aktiviert ist"
+    },
+    "upload": {
+      "title": "Lokale Zwischenablage hochladen",
+      "desc": "Änderungen an der Zwischenablage im Hintergrund hochladen, wenn „Automatisches Pushen“ aktiviert ist"
+    },
+    "clipboardAccess": {
+      "title": "Zugriff im Hintergrund",
+      "method": {
+        "overlay-polling": "Regelmäßige Abfrage",
+        "overlay-event": "ADB-Ereignisse",
+        "shizuku": "Shizuku"
+      },
+      "issue": {
+        "service-unavailable": "Shizuku wird nicht ausgeführt",
+        "permission-required": "Der Zugriff auf die Zwischenablage benötigt noch eine Berechtigung",
+        "system-restriction": "MIUI blockiert den Zugriff im Hintergrund",
+        "monitoring-setup-required": "Einmalige Einrichtung erforderlich"
+      },
+      "issueDescription": {
+        "service-unavailable": "Installiere und starte Shizuku und kehre dann zurück, um die Berechtigung zu erteilen",
+        "permission-required": "Folge der Systemaufforderung, um UniClip diese Zugriffsmethode zu erlauben",
+        "system-restriction": "Deaktiviere die MIUI-Beschränkung für die intelligente Zwischenablage mit Shizuku",
+        "monitoring-setup-required": "Kopiere einen adb-Befehl und führe ihn auf deinem Computer aus"
+      },
+      "action": {
+        "service-unavailable": "Shizuku öffnen",
+        "permission-required": "Berechtigung erteilen",
+        "system-restriction": "Beheben",
+        "monitoring-setup-required": "Einrichten",
+        "check": "Zugriff prüfen"
+      },
+      "setup": {
+        "completed": "Der Zugriff auf die Zwischenablage im Hintergrund ist bereit",
+        "commandCopied": "Befehl kopiert; führe ihn in einem Terminal auf deinem Computer aus",
+        "failed": "Die Einrichtung des Zugriffs auf die Zwischenablage im Hintergrund ist fehlgeschlagen"
+      },
+      "sheet": {
+        "title": "Zugriff im Hintergrund",
+        "subtitle": "Android blockiert den Zugriff auf die Zwischenablage im Hintergrund. Wähle aus, wie UniClip Kopiervorgänge erkennen soll.",
+        "inUse": "Wird verwendet",
+        "currentButton": "Derzeit verwendet",
+        "continue": {
+          "overlay-polling": "Zeitgesteuerte Abfrage verwenden",
+          "overlay-event": "Mit ADB-Ereignissen fortfahren",
+          "shizuku": "Mit Shizuku fortfahren"
+        },
+        "nextHint": {
+          "overlay-event": "Als Nächstes: Einen ADB-Befehl kopieren und auf deinem Computer ausführen"
+        },
+        "labels": {
+          "bestFor": "Am besten geeignet für",
+          "tradeoff": "Zu beachten",
+          "setup": "Vor dem Start"
+        },
+        "methods": {
+          "overlay-polling": {
+            "title": "Zeitgesteuerte Abfrage",
+            "summary": "Keine Einrichtung nötig, unterbricht aber die Eingabe.",
+            "tag1": "Kein Computer nötig",
+            "tag2": "Unterbricht die Eingabe",
+            "bestFor": "Zum Ausprobieren von UniClip oder wenn keine andere Möglichkeit verfügbar ist",
+            "tradeoff": "Prüft jede Sekunde die Zwischenablage und übernimmt kurz den Fokus. Dadurch kann die Tastatur ausgeblendet werden, Tastenanschläge können verloren gehen und Spiele oder Vollbild-Apps können gestört werden",
+            "setup": "UniClip erlauben, über anderen Apps angezeigt zu werden"
+          },
+          "overlay-event": {
+            "title": "ADB-Ereignisse",
+            "summary": "Liest nur nach dem Kopieren. Weniger Störungen, geringerer Stromverbrauch.",
+            "tag1": "Computer einmalig erforderlich",
+            "tag2": "Ereignisgesteuert",
+            "bestFor": "Für alle, die einen Computer anschließen können und weniger Strom verbrauchen möchten",
+            "tradeoff": "Führe den Befehl nach einer Neuinstallation der App erneut aus",
+            "setup": "Berechtigung zum Einblenden über anderen Apps, USB-Debugging und ADB auf einem Computer"
+          },
+          "shizuku": {
+            "title": "Shizuku",
+            "summary": "Am flüssigsten, ganz ohne Einblendung über anderen Apps.",
+            "tag1": "Shizuku muss laufen",
+            "tag2": "Ereignisgesteuert",
+            "bestFor": "Für alle, die Shizuku bereits verwenden",
+            "tradeoff": "Shizuku muss normalerweise nach jedem Neustart erneut gestartet werden",
+            "setup": "Shizuku installieren und starten, dann Zugriff gewähren"
+          }
+        }
+      },
+      "adbGuide": {
+        "title": "ADB-Ereignisse autorisieren",
+        "subtitle": "UniClip verwendet diese Funktion nur, um Kopierereignisse zu erkennen. Andere Protokollinhalte werden nicht gelesen.",
+        "status": {
+          "copied": "Befehl kopiert. Füge ihn in das Terminal deines Computers ein und tippe dann auf „Zugriff prüfen“.",
+          "notDetected": "Zugriff noch nicht erkannt. Stelle sicher, dass der Befehl fehlerfrei ausgeführt wurde und das Telefon als „device“ aufgeführt ist."
+        },
+        "step1": {
+          "title": "Computer vorbereiten",
+          "text": "Installiere Android Platform Tools (adb). Aktiviere auf deinem Telefon USB-Debugging in den Entwickleroptionen."
+        },
+        "step2": {
+          "title": "Verbinden und zulassen",
+          "text": "Verbinde das Telefon per USB und tippe darauf auf „Zulassen“. Mit diesem Befehl sollte dein Telefon als „device“ aufgeführt werden:"
+        },
+        "step3": {
+          "title": "Zugriff einmalig gewähren",
+          "text": "Führe den Befehl im selben Terminal aus. Erst nach einer Neuinstallation von UniClip musst du ihn erneut ausführen."
+        },
+        "terminalLabel": "Terminal",
+        "copy": "Kopieren",
+        "copied": "Kopiert",
+        "copyCommand": "Berechtigungsbefehl kopieren",
+        "copyAgain": "Berechtigungsbefehl erneut kopieren",
+        "check": "Zugriff prüfen",
+        "checkAgain": "Erneut prüfen"
+      },
+      "restriction": {
+        "title": "MIUI-Einschränkung für die Zwischenablage deaktivieren",
+        "subtitle": "Erforderlich, damit das Lesen und Schreiben im Hintergrund funktioniert.",
+        "warning": "Dadurch wird möglicherweise auch die intelligente Zwischenablage von MIUI deaktiviert.",
+        "text": "UniClip verwendet Shizuku, um die MIUI-Einschränkung für die intelligente Zwischenablage zu deaktivieren. Du kannst sie jederzeit in den Systemeinstellungen wieder aktivieren.",
+        "confirm": "Einschränkung deaktivieren",
+        "dismiss": "Nicht jetzt"
+      },
+      "entry": {
+        "change": "Ändern"
+      },
+      "status": {
+        "ready": {
+          "title": "Bereit",
+          "description": {
+            "overlay-polling": "Prüft die Zwischenablage jede Sekunde",
+            "overlay-event": "Liest nur nach einem Kopierereignis",
+            "shizuku": "Liest über Shizuku"
+          }
+        }
+      },
+      "shizukuGuide": {
+        "title": "Shizuku einrichten",
+        "subtitle": "UniClip verwendet Shizuku, um die Zwischenablage ohne Einblendung über anderen Apps zu lesen.",
+        "status": {
+          "notRunning": "Shizuku läuft nicht. Starte Shizuku und kehre dann hierher zurück.",
+          "authorize": "Shizuku läuft. Noch ein Schritt: UniClip Zugriff gewähren."
+        },
+        "step1": {
+          "title": "Shizuku installieren",
+          "text": "Installiere die Shizuku-App und öffne sie einmal.",
+          "done": "Installiert."
+        },
+        "step2": {
+          "title": "Dienst starten",
+          "text": "Ab Android 11 kannst du in Shizuku das „Drahtlose Debugging“ verwenden – ganz ohne Computer. Oder führe diesen Befehl auf einem Computer aus:",
+          "done": "Wird ausgeführt."
+        },
+        "step3": {
+          "title": "UniClip erlauben",
+          "text": "Sobald Shizuku läuft, wirst du vom System aufgefordert, UniClip zu erlauben.",
+          "authorizeText": "Tippe auf „Autorisieren“ und bestätige die Shizuku-Abfrage. Dadurch kann UniClip lediglich Änderungen an der Zwischenablage erkennen."
+        },
+        "open": "Shizuku öffnen",
+        "authorize": "UniClip autorisieren",
+        "checkAgain": "Erneut prüfen"
+      }
+    },
+    "groups": {
+      "clipboardAccess": "Zugriff auf die Zwischenablage",
+      "sync": "Synchronisierung im Hintergrund",
+      "reliability": "Zuverlässigkeit"
+    }
+  },
+  "dialog": {
+    "enableAutoSync": {
+      "title": "Automatische Synchronisierung im Hintergrund aktivieren",
+      "text": "Nach der Aktivierung synchronisiert die App die Zwischenablage fortlaufend im Hintergrund. Wir führen dich durch die erforderlichen Berechtigungen für Akku, Benachrichtigungen und den Zugriff auf die Zwischenablage mit der ausgewählten Methode. Wenn du alle Berechtigungen erteilst, funktioniert die App am besten. Du kannst die App aber auch weiter nutzen, wenn du Berechtigungen ablehnst.",
+      "confirm": "Aktivieren"
+    },
+    "disableNotification": {
+      "title": "Dauerhafte Benachrichtigung deaktivieren",
+      "text": "Wenn du die dauerhafte Benachrichtigung deaktivierst, wird der Hintergrunddienst weniger zuverlässig und das System beendet Hintergrundaufgaben möglicherweise häufiger.",
+      "confirm": "Deaktivieren"
+    },
+    "missingNotificationPermission": {
+      "title": "Keine Berechtigung für Benachrichtigungen",
+      "text": "Die Berechtigung für Benachrichtigungen wurde nicht erteilt. Daher wird die dauerhafte Benachrichtigung möglicherweise nicht angezeigt. Wir empfehlen, Benachrichtigungen in den Systemeinstellungen zu erlauben.",
+      "confirm": "Einstellungen öffnen",
+      "dismiss": "Später"
+    },
+    "enableUpload": {
+      "title": "Hintergrund-Upload der lokalen Zwischenablage aktivieren",
+      "text": "Du musst diese Option nicht aktivieren – mit UniClip kannst du Text auch direkt über das Menü hochladen, das nach dem Auswählen des Textes erscheint.\n\nAb Android 10 können Apps im Hintergrund nicht direkt auf die lokale Zwischenablage zugreifen. Möglicherweise musst du das Overlay aktivieren oder ein anderes Tool verwenden, um diese Einschränkung zu umgehen.",
+      "confirm": "Aktivieren"
+    },
+    "batteryFallback": {
+      "title": "Systemdialog kann nicht geöffnet werden",
+      "text": "Das System erlaubt, die Anfrage zur Akkuoptimierung pro Installation nur einmal anzuzeigen. Deaktiviere die Akkuoptimierung bitte manuell in den Systemeinstellungen.",
+      "confirm": "Einstellungen öffnen"
+    }
+  },
+  "toast": {
+    "autoSyncRestored": "Automatische Synchronisierung im Hintergrund fortgesetzt",
+    "autoSyncEnabled": "Automatische Synchronisierung im Hintergrund aktiviert",
+    "autoSyncDisabled": "Automatische Synchronisierung im Hintergrund deaktiviert",
+    "downloadEnabled": "Hintergrund-Download aus der Ferne aktiviert",
+    "downloadDisabled": "Hintergrund-Download aus der Ferne deaktiviert",
+    "uploadEnabled": "Hintergrund-Upload lokaler Inhalte aktiviert",
+    "uploadDisabled": "Hintergrund-Upload lokaler Inhalte deaktiviert",
+    "clipboardAccessChanged": "Methode für den Hintergrundzugriff auf die Zwischenablage geändert",
+    "setFailed": "Einstellung konnte nicht aktualisiert werden"
+  },
+  "smsCode": {
+    "group": "Bestätigungscodes",
+    "title": "SMS-Bestätigungscodes synchronisieren",
+    "desc": "Für die Synchronisierung im Hintergrund müssen der Hintergrund-Upload und Auto-Push aktiviert sein.",
+    "denied": "Erlaube den Zugriff auf eingehende SMS, damit Bestätigungscodes erkannt werden können"
+  },
+  "live": {
+    "description": "Empfange weiterhin freigegebenen Zwischenablageverlauf, solange die Android-Benachrichtigung aktiv ist. Android kann den Dienst beenden, sobald das Zeitlimit erreicht ist."
+  }
+}

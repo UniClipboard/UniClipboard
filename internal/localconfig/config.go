@@ -680,7 +680,7 @@ func (c Config) Validate() error {
 		return errors.New("desktop.color_mode: must be system, light or dark")
 	}
 	switch c.Desktop.Language {
-	case "", "zh-CN", "en", "ja", "pt-BR", "ru":
+	case "", "zh-CN", "en", "ja", "pt-BR", "ru", "de":
 	default:
 		return errors.New("desktop.language: unsupported language")
 	}
@@ -874,7 +874,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Login registration is applied by a running normal desktop session.
 # [desktop]
 # update_channel = "stable"  # "stable" or "alpha"; applies on the next update check
-# language = ""  # "zh-CN", "en", "ja", "pt-BR", "ru", or "" for OS language; applies immediately
+# language = ""  # "zh-CN", "en", "ja", "pt-BR", "ru", "de", or "" for OS language; applies immediately
 # mode = "normal"  # "normal" or "lightweight"
 # launch_at_login = false
 # start_in_background = false

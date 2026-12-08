@@ -161,15 +161,17 @@ Notification settings place the permission status pill and a subtle refresh acti
 
 ### Desktop languages
 
-The shared desktop composition supports Simplified Chinese (`zh-CN`), English (`en`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Russian (`ru`). General settings provides a language selector with native language names. When `desktop.language` is empty or unset, the desktop chooses the first supported language matching the OS preferred languages (`mygo.App.PreferredLanguages()`), falling back to `en` when the OS list contains no supported language (or `zh-CN` when no OS language list is available, such as headless tests). Unsupported nonempty language codes fail configuration validation.
+The shared desktop composition supports Simplified Chinese (`zh-CN`), English (`en`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`), Russian (`ru`) and German (`de`). General settings provides a language selector with native language names. When `desktop.language` is empty or unset, the desktop chooses the first supported language matching the OS preferred languages (`mygo.App.PreferredLanguages()`), falling back to `en` when the OS list contains no supported language (or `zh-CN` when no OS language list is available, such as headless tests). Unsupported nonempty language codes fail configuration validation.
 
 `desktop.language` persists through the existing revision-checked configuration API. A successful save updates the main window and quick panel through the normal configuration refresh, without a process restart. The tray watches the same file to rebuild its labels. Device notifications use the current configured language. The demo keeps its selection in memory.
 
 `app/desktop/internal/i18n/i18n.go` resolves application-owned source strings from embedded `locales.json`. Navigation, settings, device sheets, history controls, quick-panel controls and actions share the catalogues. Action result dialogs and progress, cancellation, failure and completion notifications use the same catalogues, including clipboard-copy outcomes and link controls. Source strings are stable catalogue IDs; internal filter values and query syntax remain unchanged. Content, filenames, device names and user tags bypass translation. Service-generated history titles carry an explicit marker so they can be translated without translating user text. Missing catalogue text falls back to the Chinese source. No translation request leaves the device. Standard numeric/ISO timestamps remain unchanged; Today and Yesterday headings are translated.
 
+Desktop language codes and native names are registered together in `app/desktop/internal/i18n/resolve.go`. The independent configuration validator and catalogue checker must accept the same codes.
+
 The translation package depends only on the standard library. Production UI, tray/notifications and isolated previews share it. The catalogue is embedded from `app/desktop/internal/i18n/locales.json` into each executable that imports it. No demo package owns production translations.
 
-Run `make desktop-e2e CASE=i18n` for five-language, light/dark software-view acceptance of the shared BoardUI composition. OS host selection is separate from presentation and does not create alternative skins. The `data-binding` case verifies persistence with a real isolated service and a newly created desktop binding. See the [i18n receipt](../exec/desktop-i18n.md). Native tray, notification delivery, OS focus and platform visual acceptance require separate native evidence.
+Run `make desktop-e2e CASE=i18n` for six-language, light/dark software-view acceptance of the shared BoardUI composition. OS host selection is separate from presentation and does not create alternative skins. The `data-binding` case verifies persistence with a real isolated service and a newly created desktop binding. See the [i18n receipt](../exec/desktop-i18n.md). Native tray, notification delivery, OS focus and platform visual acceptance require separate native evidence.
 The service lifecycle, exclusive clipboard adapter, tray and normal/lightweight modes remain defined by the [headless architecture](headless.md).
 Global literal text/file-name search, rich-text classification, extension/source/tag/time filters, paged candidates and exact prospective counts use the Engine-owned [search interface](../contracts/history-search-contract.md).
 The main editor keeps word/all-tag semantics; the quick panel keeps phrase/any-tag semantics. Both reject obsolete read generations and use separately cancellable search/count/content reads.
@@ -265,6 +267,15 @@ Desktop and CLI share the Engine-owned [directory content model](../contracts/di
 imported UniClip presentation at `ac90f94805a9f2003f6e319aa84484cf0bd615c9` with
 MIT attribution and platform-resolved iOS SwiftUI/Liquid Glass and Android
 Compose/Material components.
+
+The shared mobile presentation loads Simplified Chinese (`zh-CN`), English
+(`en`), Russian (`ru`), Brazilian Portuguese (`pt-BR`) and German (`de`)
+resources. The language setting applies immediately. System preference uses
+the first supported device language and falls back to English. Android and
+iOS use the same resource namespaces. `app/expo/src/i18n/resources.ts`
+registers each language code, native name, and bundled resource once.
+`languages.ts` resolves the device language and supplies the shared setting
+options. Each locale directory exports its namespaces through `index.ts`.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
 On iOS, the root header places the large title on the leading edge and page

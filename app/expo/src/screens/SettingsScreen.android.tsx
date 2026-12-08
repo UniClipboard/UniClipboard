@@ -25,10 +25,8 @@ import type { BackgroundSyncStatus } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import { useAppLanguage } from '@/i18n/useAppLanguage';
 import {
-  LANGUAGE_NATIVE_NAMES,
-  SUPPORTED_LANGUAGES,
+  getLanguageOptions,
   resolvePreference,
-  type LanguagePreference,
 } from '@/i18n/languages';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
 import { isFdroidBuild } from '@/lib/distribution';
@@ -207,13 +205,7 @@ export function SettingsScreen() {
     { label: t('settings:appearance.mode.dark'), value: 'dark' },
   ];
 
-  const languageOptions: { label: string; value: LanguagePreference }[] = [
-    { label: t('common:language.system'), value: 'system' },
-    ...SUPPORTED_LANGUAGES.map((code) => ({
-      label: LANGUAGE_NATIVE_NAMES[code],
-      value: code as LanguagePreference,
-    })),
-  ];
+  const languageOptions = getLanguageOptions(t('common:language.system'));
 
   return (
     <SafeAreaView

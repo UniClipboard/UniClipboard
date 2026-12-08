@@ -1,0 +1,9 @@
+{
+  "quickLoad": {
+    "uploading": "Zwischenablage wird hochgeladen...",
+    "uploadSuccess": "Upload abgeschlossen!",
+    "uploadFailed": "Upload fehlgeschlagen",
+    "genericError": "Vorgang fehlgeschlagen. Bitte versuche es erneut",
+    "unknownFile": "Unbekannte Datei"
+  }
+}

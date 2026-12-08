@@ -17,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/settings"
 )
 
 const (
@@ -173,10 +174,46 @@ func (d *viewState) marketplaceEntry(id string) (api.MarketplaceEntry, bool) {
 	}
 	for _, entry := range d.live.marketplace.Plugins {
 		if entry.ID == id {
-			return entry, true
+			return d.localizedMarketplaceEntry(entry), true
 		}
 	}
 	return api.MarketplaceEntry{}, false
+}
+
+// localizedMarketplaceEntry resolves each display field independently. A more
+// specific language overrides its primary language, which overrides the
+// catalog's default text. Installation and identity fields are untouched.
+func (d *viewState) localizedMarketplaceEntry(entry api.MarketplaceEntry) api.MarketplaceEntry {
+	chain := settings.LanguageChain(d.currentLanguage())
+	for _, tag := range slices.Backward(chain) {
+		for language, text := range entry.I18N {
+			if !strings.EqualFold(language, tag) {
+				continue
+			}
+			if text.Name != "" {
+				entry.Name = text.Name
+			}
+			if text.Author != "" {
+				entry.Author = text.Author
+			}
+			if text.Summary != "" {
+				entry.Summary = text.Summary
+			}
+			if text.Description != "" {
+				entry.Description = text.Description
+			}
+			if len(text.Highlights) > 0 {
+				entry.Highlights = text.Highlights
+			}
+			if len(text.HowTo) > 0 {
+				entry.HowTo = text.HowTo
+			}
+			if text.Privacy != "" {
+				entry.Privacy = text.Privacy
+			}
+		}
+	}
+	return entry
 }
 
 func (d *viewState) installedExternalPlugin(id string) (api.PluginInfo, bool) {
@@ -638,12 +675,13 @@ func (d *viewState) pluginsMarketplaceWorkspace(c *ui.Context, k desktopkit.Kit)
 			continue
 		}
 		if q != "" {
-			hay := strings.ToLower(entry.Name + " " + entry.Summary + " " + entry.Description + " " + entry.Author + " " + entry.ID)
+			translated := d.localizedMarketplaceEntry(entry)
+			hay := strings.ToLower(entry.Name + " " + entry.Summary + " " + entry.Description + " " + entry.Author + " " + translated.Name + " " + translated.Summary + " " + translated.Description + " " + translated.Author + " " + entry.ID)
 			if !strings.Contains(hay, q) {
 				continue
 			}
 		}
-		filtered = append(filtered, entry)
+		filtered = append(filtered, d.localizedMarketplaceEntry(entry))
 	}
 
 	var selected *api.MarketplaceEntry

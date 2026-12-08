@@ -316,7 +316,7 @@ unic plugin enable yourname.demo
    ```
 
    The installer pins the ref to a specific commit; use `--replace` to upgrade, and `unic plugin rollback <id>` to roll back.
-4. Submit to the marketplace: open a PR adding an entry to `registry.json` in [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins). Required fields: `id`, `name`, `author`, `category` (one of `share`, `text`, `organize`, `sync`), `version`, `summary`, `repository`; optional: `official`, `description`, `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`, `build_fallback`, `capabilities`. The entire registry must be ≤512 KiB and ≤256 entries, with unique IDs.
+4. Submit to the marketplace: open a PR adding an entry to `registry.json` in [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins). Required fields: `id`, `name`, `author`, `category` (one of `share`, `text`, `organize`, `sync`), `version`, `summary`, `repository`; optional: `official`, `description`, `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`, `build_fallback`, `capabilities`, `i18n`. The `i18n` map accepts up to 16 language tags and may override the name, publisher, summary, description, highlights, steps, and privacy note. Translated highlight and step arrays must match the default item counts. The entire registry must be ≤512 KiB and ≤256 entries, with unique IDs.
 
 ## Common Errors
 

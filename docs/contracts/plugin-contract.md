@@ -367,6 +367,20 @@ bypasses the cache age. Fetch or validation failure uses a valid cache,
 including an expired cache, then the bundled official catalog. The response
 identifies its source and provides a warning when fallback follows failure.
 
+Catalog entries may provide an optional `i18n` map with up to 16 language tags.
+Each language may override `name`, `author`, `summary`, `description`,
+`highlights`, `how_to`, and `privacy`. Tags use the same syntax as plugin
+manifest display languages. The existing catalog byte limits also apply to
+translated text: 80 for `name` and `author`, 240 for `summary`, 2000 for
+`description`, 500 for `privacy`, 120 per highlight, and 240 per step. An
+override of `highlights` or `how_to`
+must contain the same number of items as the default array. Empty or omitted
+fields use the default text. Desktop resolves each field independently: full
+language tag, primary language subtag, then default text. Matching ignores
+case. These fields are display-only and never affect plugin identity, install
+options, or integrity checks. The bundled official catalog uses the same
+overrides when remote and cached catalogs are unavailable.
+
 Each catalog entry may declare `icon` as a [plugin icon name](#display-icon)
 and `icon_png` as a standard base64-encoded PNG. The image travels in the
 registry response and cache within the total catalog size limit. An invalid

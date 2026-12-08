@@ -66,25 +66,38 @@ type PluginSettingsEdit struct {
 }
 
 type MarketplaceEntry struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Icon          string   `json:"icon,omitempty"`
-	IconPNG       []byte   `json:"icon_png,omitempty"`
-	Author        string   `json:"author"`
-	Official      bool     `json:"official,omitempty"`
-	Category      string   `json:"category"`
-	Version       string   `json:"version"`
-	Summary       string   `json:"summary"`
-	Description   string   `json:"description,omitempty"`
-	Highlights    []string `json:"highlights,omitempty"`
-	HowTo         []string `json:"how_to,omitempty"`
-	Privacy       string   `json:"privacy,omitempty"`
-	ZeroConfig    bool     `json:"zero_config,omitempty"`
-	Repository    string   `json:"repository"`
-	Ref           string   `json:"ref,omitempty"`
-	Path          string   `json:"path,omitempty"`
-	BuildFallback bool     `json:"build_fallback,omitempty"`
-	Capabilities  []string `json:"capabilities,omitempty"`
+	ID            string                     `json:"id"`
+	Name          string                     `json:"name"`
+	Icon          string                     `json:"icon,omitempty"`
+	IconPNG       []byte                     `json:"icon_png,omitempty"`
+	Author        string                     `json:"author"`
+	Official      bool                       `json:"official,omitempty"`
+	Category      string                     `json:"category"`
+	Version       string                     `json:"version"`
+	Summary       string                     `json:"summary"`
+	Description   string                     `json:"description,omitempty"`
+	Highlights    []string                   `json:"highlights,omitempty"`
+	HowTo         []string                   `json:"how_to,omitempty"`
+	Privacy       string                     `json:"privacy,omitempty"`
+	ZeroConfig    bool                       `json:"zero_config,omitempty"`
+	Repository    string                     `json:"repository"`
+	Ref           string                     `json:"ref,omitempty"`
+	Path          string                     `json:"path,omitempty"`
+	BuildFallback bool                       `json:"build_fallback,omitempty"`
+	Capabilities  []string                   `json:"capabilities,omitempty"`
+	I18N          map[string]MarketplaceText `json:"i18n,omitempty"`
+}
+
+// MarketplaceText overrides display-only catalog fields for one language.
+// Empty fields use the catalog's default text.
+type MarketplaceText struct {
+	Name        string   `json:"name,omitempty"`
+	Author      string   `json:"author,omitempty"`
+	Summary     string   `json:"summary,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Highlights  []string `json:"highlights,omitempty"`
+	HowTo       []string `json:"how_to,omitempty"`
+	Privacy     string   `json:"privacy,omitempty"`
 }
 
 type PluginMarketplace struct {

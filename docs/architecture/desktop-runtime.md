@@ -247,7 +247,9 @@ heading leads its toolbar, and view/search/actions trail. Collapsed/overlay
 layouts continuously clear the native control area reported by mygo. Traffic
 lights use a (14,18)-DIP native inset; no replacement buttons are drawn.
 Setup extends its panel backgrounds behind the traffic lights and reserves a
-draggable area. Startup uses a separate draggable safe-area wrapper.
+draggable area. Loading and startup-error views fill the client area, including
+the top band. A transparent drag area overlays the matrix below the native
+traffic lights.
 
 Linux custom mode (`desktop.system_window_frame = false`) removes the separate
 `NativeView` white strip and shares the same unified 52-DIP Unic application
@@ -305,7 +307,9 @@ available width while caption and command hit targets retain their sizes.
 Setup and offline migration extend their panel backgrounds to the window top.
 The same controls occupy the top-right of a transparent 40-DIP draggable
 region. Setup reserves space for the region in both wide and compact layouts.
-Loading and startup-error pages use a separate minimal fallback band.
+Loading and startup-error pages extend the matrix to the window top. A
+transparent 48-DIP drag region overlays the matrix and holds caption actions.
+Linux positions those actions according to the session button layout.
 Only empty toolbar regions drag. Interactive children retain input. mygo owns
 native hit testing, edge resize and double-click maximize. Maximize/Restore reads
 the OS window state; the maximize element uses mygo's native maximize-button

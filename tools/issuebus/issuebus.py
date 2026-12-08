@@ -36,6 +36,10 @@ HARD_BLOCKED_LABELS = {"status:blocked", "wontfix", "duplicate"}
 BLOCKED_LABELS = HARD_BLOCKED_LABELS | {"status:needs-decision"}
 MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 RESUME_CMD_RE = re.compile(r"(?m)^\s*/(?:resume|requeue)\b", re.IGNORECASE)
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+AI_NOTICE_HEADER_RE = re.compile(r"^\s*>\s*.*(?:AI|Agent|代理回复|assistant)", re.IGNORECASE)
+AI_NOTICE_ZH = "> 🤖 本消息由 AI 助手代理回复，如有偏差请随时指正。"
+AI_NOTICE_EN = "> 🤖 This reply was posted by an AI assistant on behalf of the maintainer."
 STATUS_LABELS = (
     "status:triage",
     "status:in-progress",
@@ -584,6 +588,17 @@ def cmd_fencing_check(args: argparse.Namespace) -> int:
     return 0 if result["won"] else 2
 
 
+def ensure_ai_notice(body: str, *, lang: str = "auto") -> str:
+    """Prepend a top-of-comment AI assistant disclosure unless already present."""
+    stripped = body.strip()
+    first_line = stripped.splitlines()[0] if stripped else ""
+    if first_line and AI_NOTICE_HEADER_RE.match(first_line):
+        return stripped
+    use_zh = lang == "zh" or (lang == "auto" and bool(CJK_RE.search(stripped)))
+    notice = AI_NOTICE_ZH if use_zh else AI_NOTICE_EN
+    return f"{notice}\n\n{stripped}" if stripped else notice
+
+
 def cmd_transition(args: argparse.Namespace) -> int:
     """Atomically post a bus comment with structured marker and sync mutually exclusive status:* labels."""
     now = utc_now()
@@ -604,7 +619,10 @@ def cmd_transition(args: argparse.Namespace) -> int:
         takeover_from=args.takeover_from,
         pr=args.pr,
     )
-    comment_body = f"{args.body.rstrip()}\n\n{marker}"
+    body_text = args.body.rstrip()
+    if not args.no_ai_notice:
+        body_text = ensure_ai_notice(body_text, lang=args.lang)
+    comment_body = f"{body_text}\n\n{marker}"
 
     current_labels: set[str] | None = None
     if not args.dry_run:
@@ -719,6 +737,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--grace-minutes", type=int, default=DEFAULT_GRACE_MINUTES)
     p_tr.add_argument("--takeover-from", help="Previous owner when warning or taking over")
     p_tr.add_argument("--pr", type=int, help="Linked Draft PR number")
+    p_tr.add_argument(
+        "--lang",
+        default="auto",
+        choices=["auto", "zh", "en"],
+        help="Language for top AI assistant disclosure (default: auto)",
+    )
+    p_tr.add_argument(
+        "--no-ai-notice",
+        action="store_true",
+        help="Skip prepending the top AI assistant disclosure",
+    )
     p_tr.add_argument("--dry-run", action="store_true", help="Preview comment and label diff without writing")
     p_tr.set_defaults(func=cmd_transition)
 

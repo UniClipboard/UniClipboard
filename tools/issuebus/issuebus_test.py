@@ -241,6 +241,19 @@ class IssueBusTest(unittest.TestCase):
         ]
         self.assertTrue(issuebus.evaluate_fencing(comments, "lody:sess-b")["won"])
 
+    def test_ensure_ai_notice_auto_language_and_idempotency(self) -> None:
+        zh = issuebus.ensure_ai_notice("已接手排查这个问题。")
+        self.assertTrue(zh.startswith(issuebus.AI_NOTICE_ZH + "\n\n"))
+
+        en = issuebus.ensure_ai_notice("Taking this issue now.")
+        self.assertTrue(en.startswith(issuebus.AI_NOTICE_EN + "\n\n"))
+
+        forced_zh = issuebus.ensure_ai_notice("Taking this.", lang="zh")
+        self.assertTrue(forced_zh.startswith(issuebus.AI_NOTICE_ZH + "\n\n"))
+
+        already = "> 本消息由 Agent 代理回复\n\n已定位原因。"
+        self.assertEqual(issuebus.ensure_ai_notice(already), already)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -149,7 +149,10 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 			p.live.d.live.prefetchDetails(p.live.d, p.live.d.entries, first, last)
 		}
 		if p.live.system != nil {
-			failure := p.live.system.FailureMessage()
+			failure := ""
+			if p.live.system.CanPaste {
+				failure = p.live.system.FailureMessage()
+			}
 			if failure == "" {
 				failure = p.pasteFailure
 			}

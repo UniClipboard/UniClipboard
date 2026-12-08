@@ -1,0 +1,166 @@
+{
+  "generatedAt": "2026-12-08T06:17:50Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "本次改动调整了悬浮 Stack 的定位与可移动行为，并避免同一历史记录在 Stack 会话中重复加入。",
+  "changedFiles": [
+    "app/desktop/internal/quickpanel/paste_intercept_windows.go",
+    "app/desktop/internal/stackhelper/coordinator.go",
+    "app/desktop/internal/stackui/window.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "stack-cursor",
+      "reason": "指针及目标窗口坐标转换和窗口移动行为变化，可能影响光标卡片的位置与跟随效果。"
+    },
+    {
+      "surface": "stack",
+      "reason": "Stack 会话对历史事件去重，可能影响堆叠内容及当前项。"
+    }
+  ],
+  "reviewHints": [
+    "观察光标卡片是否贴合指针、堆叠卡片是否遮挡内容，并留意指针跨显示器时的位置变化。",
+    "检查 Stack 中同一历史记录发生元数据更新时是否仍只出现一次；该事件去重行为无法由离线合成数据完整验证。"
+  ],
+  "scenarios": [
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片（浅色）",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.169836851,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色光标卡片、堆叠卡片及猫咪的相对位置。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查光标卡片的定位表现及猫咪位置。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 当前项与卡片布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色光标卡片、堆叠卡片及猫咪的相对位置。",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看当前项对应的卡片内容。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查光标卡片的定位表现及猫咪位置。",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条（浅色）",
+      "page": "stack",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.926688974,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "先查看悬浮 Stack 当前序号与预览内容。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "查看当前堆叠项及会话内容呈现。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "检查末项的序号与预览内容。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "查看返回后的序号、预览与会话内容。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "先查看悬浮 Stack 当前序号与预览内容。",
+          "target": "stack-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到下一张，检查序号和预览内容变化。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看当前堆叠项及会话内容呈现。",
+          "target": "stack-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "继续切换到下一张堆叠项。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查末项的序号与预览内容。",
+          "target": "stack-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回上一项，确认堆叠项可双向切换。",
+          "target": "上一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看返回后的序号、预览与会话内容。",
+          "target": "stack-light-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

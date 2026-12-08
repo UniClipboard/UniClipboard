@@ -1,0 +1,128 @@
+{
+  "generatedAt": "2026-12-08T22:18:55Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计页调整远端接收筛选并补充拒绝事件标签，快捷面板修正超长文本测量时的截断处理。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "“已接收”筛选改为按远端来源查询，详情时间线新增入站接收被拒绝事件标签。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "超出测量字符上限时现在会正确标记溢出并采用最大测量高度，可能影响长文本条目的预览布局。"
+    }
+  ],
+  "reviewHints": [
+    "审计页检查“已接收”筛选是否呈现远端来源记录，并确认接收被拒绝事件在详情时间线中的标签显示。",
+    "快捷面板检查超长文本条目的预览高度与布局是否稳定；普通长度内容不应出现回归。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-remote-receive",
+      "title": "审计日志远端接收筛选与拒绝事件详情",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.447970073,
+      "mp4": "audit-remote-receive.mp4",
+      "gif": "audit-remote-receive.gif",
+      "screenshots": [
+        {
+          "file": "audit-remote-receive-01-step-4.png",
+          "name": "step-4",
+          "caption": "检查远端记录的详情时间线及接收信息。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前审计追踪列表与详情时间线。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "筛选出对端接收相关记录。",
+          "target": "对端接收",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选择一条远端来源记录，查看其详情。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查远端记录的详情时间线及接收信息。",
+          "target": "audit-remote-receive-01-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-long-text",
+      "title": "快捷面板长文本预览布局",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 760,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 2.143952318,
+      "mp4": "quick-panel-long-text.mp4",
+      "gif": "quick-panel-long-text.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-long-text-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录长文本预览检查前的面板布局。",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-long-text-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看预览内容及浮窗高度是否受控。",
+          "width": 1640,
+          "height": 846
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板当前列表与底部操作区。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录长文本预览检查前的面板布局。",
+          "target": "quick-panel-long-text-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停在清单条目上，检查长文本预览布局。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看预览内容及浮窗高度是否受控。",
+          "target": "quick-panel-long-text-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

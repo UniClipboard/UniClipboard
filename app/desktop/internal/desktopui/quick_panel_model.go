@@ -125,8 +125,12 @@ type quickPanelState struct {
 	panelInvalidate, satelliteInvalidate           func()
 	suggestInvalidate                              func()
 	measureText                                    func(float32, ...ui.Span) (float32, float32)
+	stableSatellite                                bool
 	satelliteWidth, satelliteHeight                int
 	satelliteAnchor                                mygo.Rectangle
+	satelliteMeasuredOK                            bool
+	satelliteMeasuredKey                           qpSatelliteSizeKey
+	satelliteMeasuredW, satelliteMeasuredH         int
 	syncSuggestions                                func(mygo.Rectangle, int)
 	suggestionCache                                qpSuggestionCache
 }

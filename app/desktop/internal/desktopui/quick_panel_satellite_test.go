@@ -615,3 +615,157 @@ func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
 		t.Fatalf("Up in downward flyout: suggestCursor = %d, want 0", p.suggestCursor)
 	}
 }
+
+type fakeFlyoutHandle struct {
+	ops []string
+}
+
+func (f *fakeFlyoutHandle) SetAnchor(mygo.Rectangle) { f.ops = append(f.ops, "anchor") }
+func (f *fakeFlyoutHandle) SetSize(int, int)         { f.ops = append(f.ops, "size") }
+func (f *fakeFlyoutHandle) Invalidate()              { f.ops = append(f.ops, "invalidate") }
+func (f *fakeFlyoutHandle) ShowInactive()            { f.ops = append(f.ops, "show") }
+func (f *fakeFlyoutHandle) Hide()                    { f.ops = append(f.ops, "hide") }
+func (f *fakeFlyoutHandle) Destroy()                 { f.ops = append(f.ops, "destroy") }
+
+func TestQuickPanelActionMenuNavigationDoesNotOscillateOrRemapSatellite(t *testing.T) {
+	p := newQuickDemo("light", "history")
+	p.menu = "main"
+	p.cursor = 0
+
+	var host qpSatelliteHost
+	fake := &fakeFlyoutHandle{}
+	sync := func() {
+		w, h := p.satelliteSize()
+		p.satelliteWidth, p.satelliteHeight = w, h
+		b := p.satelliteAnchorBounds(qpPanelWidth, qpPanelHeight)
+		p.satelliteAnchor = b
+		host.sync(p.satellitePlacement(), b, w, h, true, func(mygo.Placement, mygo.Rectangle, int, int) qpFlyoutHandle {
+			return fake
+		})
+	}
+	p.onUpdate = sync
+
+	// Initial open + first render measures real text metrics and settles size.
+	sync()
+	sat := ui.NewTesterWith(p.satellite, p.satelliteWidth, p.satelliteHeight, ui.TesterOptions{Dark: false})
+	sat.Frame()
+	if p.measureText != nil {
+		t.Fatal("expected p.measureText to be nil outside render")
+	}
+
+	// Navigating inside the action menu runs outside render (p.measureText == nil).
+	// It must reuse the cached measured size and never resize, re-anchor, hide, or reshow.
+	fake.ops = nil
+	for range 4 {
+		p.navigate(true)
+		sat.Frame()
+	}
+	for range 2 {
+		p.navigate(false)
+		sat.Frame()
+	}
+
+	var invalidates int
+	for _, op := range fake.ops {
+		if op == "invalidate" {
+			invalidates++
+			continue
+		}
+		t.Fatalf("unexpected flyout op %q during action menu navigation (all ops=%v)", op, fake.ops)
+	}
+	if invalidates == 0 {
+		t.Fatal("expected at least one invalidate during action menu navigation")
+	}
+}
+
+func TestQuickPanelWaylandStableSatelliteAvoidsRemapAcrossSelectionMoves(t *testing.T) {
+	p := newQuickDemo("light", "history")
+	p.stableSatellite = true
+	p.entries = []qpEntry{
+		{id: "short", title: "niri", text: "niri", kind: "文本", source: "本机", age: "刚刚"},
+		{id: "long", title: "long", text: strings.Repeat("line of preview text\n", 14), kind: "文本", source: "本机", age: "刚刚"},
+		{id: "code", title: "code", text: "func main() {\n\tprintln(\"hi\")\n}", kind: "代码", source: "本机", age: "刚刚"},
+		{id: "img", title: "shot.png", text: "shot.png", kind: "图片", source: "本机", age: "刚刚"},
+	}
+	p.applySearch()
+	p.previewID = "short"
+
+	var host qpSatelliteHost
+	fake := &fakeFlyoutHandle{}
+	sync := func() {
+		w, h := p.satelliteSize()
+		p.satelliteWidth, p.satelliteHeight = w, h
+		b := p.satelliteAnchorBounds(qpPanelWidth, qpPanelHeight)
+		p.satelliteAnchor = b
+		host.sync(p.satellitePlacement(), b, w, h, true, func(mygo.Placement, mygo.Rectangle, int, int) qpFlyoutHandle {
+			return fake
+		})
+	}
+	sync()
+	wantAnchor := mygo.Rectangle{X: 0, Y: 0, Width: qpPanelWidth, Height: qpPanelHeight}
+	if host.placement != mygo.PlacementRightStart {
+		t.Fatalf("Wayland satellite placement = %q, want %q", host.placement, mygo.PlacementRightStart)
+	}
+	if host.anchor != wantAnchor {
+		t.Fatalf("Wayland satellite anchor = %+v, want %+v", host.anchor, wantAnchor)
+	}
+	if host.width != qpSatellitePreviewWidth || host.height != qpPanelHeight {
+		t.Fatalf("Wayland satellite size = %dx%d, want %dx%d", host.width, host.height, qpSatellitePreviewWidth, qpPanelHeight)
+	}
+
+	// Moving across rows with different anchor Y and content lengths must not remap.
+	fake.ops = nil
+	for idx, id := range []string{"long", "code", "img", "short"} {
+		p.anchor = ui.Rect{Y: float32(54 + idx*38), W: qpPanelWidth, H: 36}
+		p.previewID = id
+		sync()
+	}
+	for _, op := range fake.ops {
+		if op != "invalidate" {
+			t.Fatalf("unexpected Wayland flyout op %q across row selection moves (all ops=%v)", op, fake.ops)
+		}
+	}
+
+	// Entering multi-select resizes once to the stable multi-select height, then
+	// adding/removing items and cycling separators must never resize or remap.
+	p.enterMultiSelect()
+	sync()
+	if host.width != qpSatellitePreviewWidth || host.height != qpSatelliteMaxHeight {
+		t.Fatalf("Wayland multi-select satellite size = %dx%d, want %dx%d", host.width, host.height, qpSatellitePreviewWidth, qpSatelliteMaxHeight)
+	}
+	fake.ops = nil
+	for _, e := range p.entries[:3] {
+		p.toggleMultiSelect(e)
+		sync()
+	}
+	p.cycleMergeSeparator()
+	sync()
+	p.toggleMultiSelect(p.entries[1])
+	sync()
+	for _, op := range fake.ops {
+		if op != "invalidate" {
+			t.Fatalf("unexpected Wayland flyout op %q during multi-select edits (all ops=%v)", op, fake.ops)
+		}
+	}
+}
+
+func TestQuickPanelSatelliteHostCoalescesAnchorAndSizeOnWayland(t *testing.T) {
+	var host qpSatelliteHost
+	fake := &fakeFlyoutHandle{}
+	create := func(mygo.Placement, mygo.Rectangle, int, int) qpFlyoutHandle { return fake }
+
+	host.sync(mygo.PlacementRight, mygo.Rectangle{X: 0, Y: 54, Width: 380, Height: 36}, 400, 120, true, create)
+	fake.ops = nil
+
+	// Changing both anchor and size while visible with coalesceHide=true hides once before updating both.
+	host.sync(mygo.PlacementRight, mygo.Rectangle{X: 0, Y: 92, Width: 380, Height: 36}, 400, 260, true, create)
+	want := []string{"hide", "anchor", "size", "invalidate", "show"}
+	if len(fake.ops) != len(want) {
+		t.Fatalf("coalesced ops = %v, want %v", fake.ops, want)
+	}
+	for i := range want {
+		if fake.ops[i] != want[i] {
+			t.Fatalf("coalesced ops = %v, want %v", fake.ops, want)
+		}
+	}
+}

@@ -655,7 +655,7 @@ func (d *viewState) filterPopoverSources() [][2]string {
 			if cand.Value == "" || seen[cand.Value] {
 				continue
 			}
-			label := cand.Label
+			label := d.historyOriginLabel(cand.Value, cand.Label)
 			if label == "" {
 				label = d.sourceName(cand.Value)
 			}

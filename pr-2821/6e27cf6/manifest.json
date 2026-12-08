@@ -1,0 +1,304 @@
+{
+  "generatedAt": "2026-12-08T14:39:25Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "桌面 UI 改为通过内存 API 呈现生产工作区与 Quick Panel，并调整历史、设备、设置及浮层等界面的实现和交互。",
+  "changedFiles": [
+    "app/desktop/QUICK-PANEL-DEMO.md",
+    "app/desktop/README.md",
+    "app/desktop/UI-DEMO.md",
+    "app/desktop/internal/desktopdemo/demo.go",
+    "app/desktop/internal/desktopdemo/demoapi/audit.go",
+    "app/desktop/internal/desktopdemo/demoapi/devices.go",
+    "app/desktop/internal/desktopdemo/demoapi/history.go",
+    "app/desktop/internal/desktopdemo/demoapi/operations.go",
+    "app/desktop/internal/desktopdemo/demoapi/plugins.go",
+    "app/desktop/internal/desktopdemo/demoapi/seed.go",
+    "app/desktop/internal/desktopdemo/demoapi/server.go",
+    "app/desktop/internal/desktopdemo/demoapi/settings.go",
+    "app/desktop/internal/desktopdemo/fixtures/data.go",
+    "app/desktop/internal/desktopdemo/fixtures/image.go",
+    "app/desktop/internal/desktopdemo/host.go",
+    "app/desktop/internal/desktopdemo/live_test.go",
+    "app/desktop/internal/desktopdemo/seed.go",
+    "app/desktop/internal/desktopdemo/seed_test.go",
+    "app/desktop/internal/desktopkit/combo.go",
+    "app/desktop/internal/desktopui/about.go",
+    "app/desktop/internal/desktopui/about_sponsors.go",
+    "app/desktop/internal/desktopui/about_test.go",
+    "app/desktop/internal/desktopui/acceptance_audit_perf_view_test.go",
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/acceptance_boardui_migration_test.go",
+    "app/desktop/internal/desktopui/acceptance_glass_test.go",
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/acceptance_interaction_test.go",
+    "app/desktop/internal/desktopui/acceptance_native_menus_test.go",
+    "app/desktop/internal/desktopui/acceptance_peer_device_info_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_icons_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_screenshots_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/acceptance_scrollbars_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_badge_delete_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_disclosure_test.go",
+    "app/desktop/internal/desktopui/acceptance_send_menu_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_appearance_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_notification_refresh_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_exit_stability_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_motion_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_resize_motion_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_navigation_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_test.go",
+    "app/desktop/internal/desktopui/acceptance_source_application_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_editor_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_fixed_columns_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_manager_platforms_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_manager_test.go",
+    "app/desktop/internal/desktopui/acceptance_token_search_test.go",
+    "app/desktop/internal/desktopui/acceptance_toolbar_alignment_test.go",
+    "app/desktop/internal/desktopui/acceptance_window_chrome_test.go",
+    "app/desktop/internal/desktopui/action_result.go",
+    "app/desktop/internal/desktopui/action_result_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/audit_management.go",
+    "app/desktop/internal/desktopui/audit_perf.go",
+    "app/desktop/internal/desktopui/audit_perf_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/bench_probe.go",
+    "app/desktop/internal/desktopui/cloud_settings.go",
+    "app/desktop/internal/desktopui/color_theme.go",
+    "app/desktop/internal/desktopui/copy_stability_test.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_redesign_test.go",
+    "app/desktop/internal/desktopui/devices_status_test.go",
+    "app/desktop/internal/desktopui/export_action_test.go",
+    "app/desktop/internal/desktopui/favorite.go",
+    "app/desktop/internal/desktopui/fingerprint_cat_test.go",
+    "app/desktop/internal/desktopui/grid_drawer_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_empty.go",
+    "app/desktop/internal/desktopui/history_empty_test.go",
+    "app/desktop/internal/desktopui/history_previews_test.go",
+    "app/desktop/internal/desktopui/history_source_i18n_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/lightweight_close.go",
+    "app/desktop/internal/desktopui/link_preview_test.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_devices.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_operations_test.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/live_search.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/narrow_titlebar_test.go",
+    "app/desktop/internal/desktopui/notifications_ui_test.go",
+    "app/desktop/internal/desktopui/pairing_qr_test.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_schema_form.go",
+    "app/desktop/internal/desktopui/preview.go",
+    "app/desktop/internal/desktopui/preview/data.go",
+    "app/desktop/internal/desktopui/preview_settings_test.go",
+    "app/desktop/internal/desktopui/preview_test.go",
+    "app/desktop/internal/desktopui/process_panel.go",
+    "app/desktop/internal/desktopui/quick_panel_badge_test.go",
+    "app/desktop/internal/desktopui/quick_panel_image.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_multi_test.go",
+    "app/desktop/internal/desktopui/quick_panel_satellite_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/desktopui/relay_settings_test.go",
+    "app/desktop/internal/desktopui/restart_notice_test.go",
+    "app/desktop/internal/desktopui/search_model.go",
+    "app/desktop/internal/desktopui/search_ux_test.go",
+    "app/desktop/internal/desktopui/settings.go",
+    "app/desktop/internal/desktopui/settings_appearance.go",
+    "app/desktop/internal/desktopui/settings_cli_test.go",
+    "app/desktop/internal/desktopui/sidebar_announcement.go",
+    "app/desktop/internal/desktopui/sidebar_announcement_test.go",
+    "app/desktop/internal/desktopui/smooth_search_test.go",
+    "app/desktop/internal/desktopui/tag_editor.go",
+    "app/desktop/internal/desktopui/tag_manager.go",
+    "app/desktop/internal/desktopui/toasts.go",
+    "app/desktop/internal/desktopui/toasts_test.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/desktopui/workspace_cleanup_test.go",
+    "app/desktop/internal/desktopui/workspace_fixture_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史工作区及搜索、预览和标签相关交互有大量调整；演示数据现在由内存 API 提供。"
+    },
+    {
+      "surface": "devices",
+      "reason": "设备工作区实现大幅重构，配对设备及设备状态的呈现受到影响。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板改为使用共享面板实现，并通过演示 API 读取合成历史数据。"
+    },
+    {
+      "surface": "settings",
+      "reason": "设置工作区及外观、云用量等设置组件有调整。"
+    },
+    {
+      "surface": "audit",
+      "reason": "审计与性能视图包含变更，且演示宿主新增相应工作区支持。"
+    }
+  ],
+  "reviewHints": [
+    "检查 history 中搜索、类型筛选、标签编辑、详情预览及空状态之间的布局和状态切换。",
+    "检查 devices 与 quick-panel 的主要交互是否能在离线合成数据下正确呈现，尤其是设备状态和面板选择后的预览更新。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "历史工作区搜索与内容预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.012740635,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前历史列表与浅色主题下的整体呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查记录预览内容及标签的浅色呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "查看搜索结果与列表筛选后的展示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看浅色历史工作区的列表、搜索框和左侧标签区。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前历史列表与浅色主题下的整体呈现。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开一条包含正文和标签的历史记录，查看详情预览。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查记录预览内容及标签的浅色呈现。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "在历史搜索框输入关键词，观察搜索筛选效果。",
+          "target": "搜索历史=\"设计系统\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看搜索结果与列表筛选后的展示。",
+          "target": "history-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-dark",
+      "title": "设备管理状态与配对设备（深色）",
+      "page": "devices",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.1442643740000005,
+      "mp4": "devices-dark.mp4",
+      "gif": "devices-dark.gif",
+      "screenshots": [
+        {
+          "file": "devices-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录本机详情、设备状态及同步渠道运行概览。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查已配对设备详情在深色主题下的呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录本机信息与运行状态的深色主题布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色主题下设备管理工作区的整体层级与布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录本机详情、设备状态及同步渠道运行概览。",
+          "target": "devices-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到已配对的工作电脑，查看其设备详情。",
+          "target": "工作电脑",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查已配对设备详情在深色主题下的呈现。",
+          "target": "devices-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回本机，与配对设备的详情层级进行对照。",
+          "target": "MacBook Pro · 设计评审机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录本机信息与运行状态的深色主题布局。",
+          "target": "devices-dark-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

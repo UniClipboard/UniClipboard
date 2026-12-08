@@ -369,7 +369,7 @@ func (d *viewState) renderAuditPerfView(c *ui.Context, k desktopkit.Kit, pal aud
 			}
 
 			d.renderAuditPerfKPIRow(c.Key("kpi"), k, pal, data, metas, bodyW)
-			d.renderAuditBackgroundView(c.Key("background"), k, pal, data.BackgroundWindow, bodyW)
+			d.renderAuditBackgroundView(c.Key("background"), k, pal, data.BackgroundWindow, data.TotalMemoryBytes, bodyW)
 			d.renderAuditPerfTrendRow(c.Key("trends"), k, pal, data, metas, bodyW)
 			d.renderAuditPerfTable(c.Key("table"), k, pal, data, metas)
 		})
@@ -498,107 +498,30 @@ func (d *viewState) renderAuditPerfKPIRow(
 
 	c1 := func(cc *ui.Context) { d.renderPerfKPICPUCard(cc, k, pal, data, historical) }
 	c2 := func(cc *ui.Context) { d.renderPerfKPIMemCard(cc, k, pal, data, historical) }
-	c3 := func(cc *ui.Context) { d.renderPerfKPITopCPUCard(cc, k, topCPU, metas, historical) }
-	c4 := func(cc *ui.Context) { d.renderPerfKPITopMemCard(cc, k, topMem, metas, historical) }
+	c3 := func(cc *ui.Context) { d.renderPerfKPITopCPUCard(cc, k, pal, topCPU, metas, historical) }
+	c4 := func(cc *ui.Context) {
+		d.renderPerfKPITopMemCard(cc, k, pal, topMem, data.TotalMemoryBytes, metas, historical)
+	}
 
 	if bodyW > 0 && bodyW < 820 {
-		ui.Column(c).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
-			ui.Row(c.Key("r1")).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+		ui.Column(c).Padding(14, 18).Gap(10).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+			ui.Row(c.Key("r1")).Gap(10).AlignItems(ui.Stretch).Children(func() {
 				c1(c.Key("c1"))
-				ui.Box(c.Key("d1")).Width(1).Shrink(0).Background(pal.sep)
 				c2(c.Key("c2"))
 			})
-			ui.Row(c.Key("r2")).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c.Key("r2")).Gap(10).AlignItems(ui.Stretch).Children(func() {
 				c3(c.Key("c3"))
-				ui.Box(c.Key("d2")).Width(1).Shrink(0).Background(pal.sep)
 				c4(c.Key("c4"))
 			})
 		})
 		return
 	}
 
-	ui.Row(c).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+	ui.Row(c).Padding(14, 18).Gap(10).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 		c1(c.Key("c1"))
-		ui.Box(c.Key("d1")).Width(1).Shrink(0).Background(pal.sep)
 		c2(c.Key("c2"))
-		ui.Box(c.Key("d2")).Width(1).Shrink(0).Background(pal.sep)
 		c3(c.Key("c3"))
-		ui.Box(c.Key("d3")).Width(1).Shrink(0).Background(pal.sep)
 		c4(c.Key("c4"))
-	})
-}
-
-func (d *viewState) backgroundProcessName(p engine.AuditBackgroundPerfProcess) string {
-	return d.perfPluginDisplayName(engine.AuditPluginPerfSeries{ID: p.ID, Name: p.Name})
-}
-
-func (d *viewState) renderAuditBackgroundView(
-	c *ui.Context,
-	k desktopkit.Kit,
-	pal auditPalette,
-	bg *engine.AuditBackgroundPerfWindow,
-	bodyW float32,
-) {
-	history := d.audit.perf.background
-	bg = d.selectedAuditBackgroundWindow(bg)
-	ui.Column(c).Padding(16, 18).Gap(12).InsetShadow(0, -1, 0, 0, pal.sep).
-		Role(ui.RoleRegion).Label(d.tr("无 GUI 时的后台性能")).Children(func() {
-		ui.Text(c.Key("title"), d.tr("无 GUI 时的后台性能")).FontSize(15).
-			FontWeight(650).TextColor(k.Color("text-primary"))
-		if d.audit.perf.backgroundLoaded && len(history.Sessions) > 0 {
-			selected := d.audit.perf.backgroundSelection
-			if selected == "" {
-				selected = "summary"
-			}
-			items := make([]desktopkit.SelectItem, 0, len(history.Sessions)+1)
-			items = append(items, desktopkit.SelectItem{Value: "summary", Label: d.tr("所选时间段汇总")})
-			for _, session := range history.Sessions {
-				label := fmt.Sprintf("%s · %s", time.UnixMilli(session.StartedAtMs).Local().Format("2006-01-02 15:04"), d.backgroundStatusLabel(session.Status))
-				items = append(items, desktopkit.SelectItem{Value: perfBackgroundSelectionKey(session), Label: label})
-			}
-			picker := k.Select(c.Key("period-select"), desktopkit.SelectProps{
-				Label: d.tr("后台时段"), Value: &selected, Items: items, Filter: true,
-			})
-			if picker.Changed {
-				d.audit.perf.backgroundSelection = selected
-			}
-		}
-		if bg == nil || bg.SampleCount == 0 {
-			message := d.tr("GUI 退出后，服务会采集后台进程。进入此页可查看最近一次后台时段。")
-			if d.audit.perf.backgroundLoaded {
-				message = d.tr("所选时间段暂无后台性能统计")
-			}
-			ui.Text(c.Key("empty"), message).
-				FontSize(12).TextColor(k.Color("text-secondary"))
-			return
-		}
-		status := d.tr("最近完整时段")
-		if d.audit.perf.backgroundLoaded {
-			status = d.backgroundStatusLabel(bg.Status)
-		} else if bg.Status == "active" {
-			status = d.tr("正在采集")
-		}
-		started := time.UnixMilli(bg.StartedAtMs).Local().Format("2006-01-02 15:04:05")
-		ended := time.UnixMilli(bg.EndedAtMs).Local().Format("15:04:05")
-		ui.Text(c.Key("period"), fmt.Sprintf(d.tr("%s · %s 至 %s · %d 个样本"), status, started, ended, bg.SampleCount)).
-			FontSize(11.5).FontFeatures("tnum").TextColor(k.Color("text-secondary"))
-		ui.Text(c.Key("scope"), d.tr("常驻合计不含 GUI 主窗口和按需进程。")).
-			FontSize(11.5).TextColor(k.Color("text-tertiary"))
-
-		d.renderAuditBackgroundStats(c.Key("stats"), k, pal, bg, bodyW)
-
-		ui.Text(c.Key("resident-label"), d.tr("后台常驻进程")).FontSize(12).
-			FontWeight(600).TextColor(k.Color("text-secondary"))
-		for i, p := range bg.Processes {
-			d.renderAuditBackgroundProcess(c.Key(fmt.Sprintf("resident-%d", i)), k, pal, p)
-		}
-		if len(bg.OnDemand) > 0 {
-			ui.Text(c.Key("demand-label"), d.tr("期间按需运行的进程")).FontSize(12).
-				FontWeight(600).TextColor(k.Color("text-secondary"))
-			for i, p := range bg.OnDemand {
-				d.renderAuditBackgroundProcess(c.Key(fmt.Sprintf("demand-%d", i)), k, pal, p)
-			}
-		}
 	})
 }
 
@@ -620,52 +543,6 @@ func (d *viewState) selectedAuditBackgroundWindow(fallback *engine.AuditBackgrou
 	return history.Summary
 }
 
-func (d *viewState) renderAuditBackgroundStats(
-	c *ui.Context,
-	k desktopkit.Kit,
-	pal auditPalette,
-	bg *engine.AuditBackgroundPerfWindow,
-	bodyW float32,
-) {
-	hasMemory := bg.MemorySupported || bg.TotalPeakMemoryBytes > 0
-	memoryAverage, memoryPeak := "—", "—"
-	if hasMemory {
-		memoryAverage = fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalAvgMemoryBytes))
-		memoryPeak = fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalPeakMemoryBytes))
-	}
-	cpuAverage := func(cc *ui.Context) {
-		renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均 CPU"), fmt.Sprintf("%.1f%%", bg.TotalAvgCPUPercent))
-	}
-	cpuPeak := func(cc *ui.Context) {
-		renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值 CPU"), fmt.Sprintf("%.1f%%", bg.TotalPeakCPUPercent))
-	}
-	memAverage := func(cc *ui.Context) {
-		renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均内存"), memoryAverage)
-	}
-	memPeak := func(cc *ui.Context) {
-		renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值内存"), memoryPeak)
-	}
-	if bodyW > 0 && bodyW < 820 {
-		ui.Column(c).Gap(8).Children(func() {
-			ui.Row(c.Key("cpu")).Gap(8).Children(func() {
-				cpuAverage(c.Key("avg"))
-				cpuPeak(c.Key("peak"))
-			})
-			ui.Row(c.Key("mem")).Gap(8).Children(func() {
-				memAverage(c.Key("avg"))
-				memPeak(c.Key("peak"))
-			})
-		})
-		return
-	}
-	ui.Row(c).Gap(8).Children(func() {
-		cpuAverage(c.Key("cpu-avg"))
-		cpuPeak(c.Key("cpu-peak"))
-		memAverage(c.Key("mem-avg"))
-		memPeak(c.Key("mem-peak"))
-	})
-}
-
 func perfBackgroundSelectionKey(session engine.AuditBackgroundPerfWindow) string {
 	return fmt.Sprintf("%d:%d:%s", session.StartedAtMs, session.EndedAtMs, session.Status)
 }
@@ -683,32 +560,9 @@ func (d *viewState) backgroundStatusLabel(status string) string {
 	}
 }
 
-func renderAuditBackgroundStat(c *ui.Context, k desktopkit.Kit, pal auditPalette, label, value string) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(10, 12).Gap(5).Radius(8).Background(pal.insetBg).Children(func() {
-		ui.Text(c.Key("label"), label).FontSize(11).TextColor(k.Color("text-secondary")).SingleLine()
-		ui.Text(c.Key("value"), value).FontSize(16).FontWeight(650).
-			FontFeatures("tnum").TextColor(k.Color("text-primary")).SingleLine()
-	})
-}
-
-func (d *viewState) renderAuditBackgroundProcess(c *ui.Context, k desktopkit.Kit, pal auditPalette, p engine.AuditBackgroundPerfProcess) {
-	ui.Column(c).Padding(10, 12).Gap(4).Radius(8).Background(pal.insetBg).Children(func() {
-		name := d.backgroundProcessName(p)
-		if p.Activations > 0 {
-			name = fmt.Sprintf(d.tr("%s · 活跃 %d 次"), name, p.Activations)
-		}
-		ui.Text(c.Key("name"), name).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary"))
-		ui.Text(c.Key("cpu"), fmt.Sprintf(d.tr("%d 个样本 · 平均 CPU %.1f%% · 峰值 CPU %.1f%%"), p.SampleCount, p.AvgCPUPercent, p.PeakCPUPercent)).
-			FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-secondary"))
-		if p.MemorySupported {
-			ui.Text(c.Key("memory"), fmt.Sprintf(d.tr("平均内存 %.1f MB · 峰值内存 %.1f MB"), bytesToMB(p.AvgMemoryBytes), bytesToMB(p.PeakMemoryBytes))).
-				FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-secondary"))
-		}
-	})
-}
-
 func (d *viewState) renderPerfKPICPUCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult, historical bool) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(12, 14).Gap(6).Radius(10).
+		Background(pal.insetBg).Border(1, pal.sep).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			label := d.tr("总 CPU 占用")
 			if historical {
@@ -716,16 +570,12 @@ func (d *viewState) renderPerfKPICPUCard(c *ui.Context, k desktopkit.Kit, pal au
 			}
 			ui.Text(c.Key("lbl"), label).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			pillText := d.tr("正常")
-			pillBg := k.Color("status-lime-background")
-			pillFg := k.Color("status-lime-text")
+			pillTone := "ok"
 			if data.TotalCPUPercent >= 25.0 {
 				pillText = d.tr("偏高")
-				pillBg = k.Color("status-orange-background")
-				pillFg = k.Color("status-orange-text")
+				pillTone = "warn"
 			}
-			ui.Row(c.Key("pill")).Padding(2, 7).Radius(999).Background(pillBg).Children(func() {
-				ui.Text(c.Key("t"), pillText).FontSize(10.5).FontWeight(600).TextColor(pillFg).SingleLine()
-			})
+			renderPerfStatusPill(c.Key("pill"), k, pal, pillText, pillTone)
 		})
 		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(6).Children(func() {
 			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(3).Children(func() {
@@ -757,7 +607,8 @@ func (d *viewState) renderPerfKPIMemCard(c *ui.Context, k desktopkit.Kit, pal au
 		unit = "MB"
 		peak = fmt.Sprintf(d.tr("窗口峰值 %.1f MB"), bytesToMB(data.PeakMemoryBytes))
 	}
-	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(12, 14).Gap(6).Radius(10).
+		Background(pal.insetBg).Border(1, pal.sep).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			label := d.tr("总内存占用")
 			if historical {
@@ -782,63 +633,77 @@ func (d *viewState) renderPerfKPIMemCard(c *ui.Context, k desktopkit.Kit, pal au
 	})
 }
 
-func (d *viewState) renderPerfKPITopCPUCard(c *ui.Context, k desktopkit.Kit, topCPU *engine.AuditPluginPerfSeries, metas map[string]perfSeriesMeta, historical bool) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
+func (d *viewState) renderPerfKPITopCPUCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, topCPU *engine.AuditPluginPerfSeries, metas map[string]perfSeriesMeta, historical bool) {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(12, 14).Gap(6).Radius(10).
+		Background(pal.insetBg).Border(1, pal.sep).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c.Key("lbl"), d.tr("CPU 消耗最高")).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			ui.Text(c.Key("meta"), "Top 1").FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
-		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(8).Children(func() {
-			name := "—"
-			sub := d.tr("暂无数据")
-			var meta *perfSeriesMeta
-			if topCPU != nil {
-				m := metas[topCPU.ID]
-				meta = &m
-				name = m.name
-				sub = fmt.Sprintf(d.tr("%.2f%%（占全部 %d%%）"), topCPU.CurrentCPUPercent, topCPU.CPUSharePercent)
-				if historical {
-					sub = fmt.Sprintf(d.tr("平均 CPU %.2f%% · 峰值 CPU %.2f%%"), topCPU.AvgCPUPercent, topCPU.PeakCPUPercent)
-				}
+		name := "—"
+		sub := d.tr("暂无数据")
+		var meta *perfSeriesMeta
+		shareRatio := float32(0)
+		barCol := perfHexColor(0x2B7FFF)
+		if topCPU != nil {
+			m := metas[topCPU.ID]
+			meta = &m
+			barCol = m.color
+			name = m.name
+			shareRatio = clamp01f(float32(topCPU.CPUSharePercent) / 100.0)
+			sub = fmt.Sprintf(d.tr("%.2f%%（占全部 %d%%）"), topCPU.CurrentCPUPercent, topCPU.CPUSharePercent)
+			if historical {
+				sub = fmt.Sprintf(d.tr("平均 CPU %.2f%% · 峰值 CPU %.2f%%"), topCPU.AvgCPUPercent, topCPU.PeakCPUPercent)
 			}
-			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c.Key("v"), name).FontSize(16).FontWeight(700).TextColor(k.Color("text-primary")).SingleLine()
+		}
+		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(8).Children(func() {
+			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c.Key("v"), name).FontSize(15).FontWeight(700).TextColor(k.Color("text-primary")).SingleLine()
 				ui.Text(c.Key("sub"), sub).FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
 			})
 			if meta != nil {
 				renderPerfPluginTile(c.Key("tile"), *meta, 28)
 			}
 		})
+		renderPerfGaugeTrack(c.Key("gauge"), pal.sep, barCol, shareRatio)
 	})
 }
 
-func (d *viewState) renderPerfKPITopMemCard(c *ui.Context, k desktopkit.Kit, topMem *engine.AuditPluginPerfSeries, metas map[string]perfSeriesMeta, historical bool) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
+func (d *viewState) renderPerfKPITopMemCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, topMem *engine.AuditPluginPerfSeries, totalMemBytes uint64, metas map[string]perfSeriesMeta, historical bool) {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(12, 14).Gap(6).Radius(10).
+		Background(pal.insetBg).Border(1, pal.sep).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c.Key("lbl"), d.tr("内存占用最高")).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			ui.Text(c.Key("meta"), "Top 1").FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
-		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(8).Children(func() {
-			name := d.tr("均为共享宿主")
-			sub := d.tr("无独立内存进程")
-			var meta *perfSeriesMeta
-			if topMem != nil {
-				m := metas[topMem.ID]
-				meta = &m
-				name = m.name
-				sub = fmt.Sprintf(d.tr("%.1f MB（峰值 %.1f MB）"), bytesToMB(topMem.CurrentMemoryBytes), bytesToMB(topMem.PeakMemoryBytes))
-				if historical {
-					sub = fmt.Sprintf(d.tr("平均内存 %.1f MB · 峰值内存 %.1f MB"), bytesToMB(topMem.AvgMemoryBytes), bytesToMB(topMem.PeakMemoryBytes))
-				}
+		name := d.tr("均为共享宿主")
+		sub := d.tr("无独立内存进程")
+		var meta *perfSeriesMeta
+		memRatio := float32(0)
+		barCol := perfHexColor(0x9810FA)
+		if topMem != nil {
+			m := metas[topMem.ID]
+			meta = &m
+			barCol = m.color
+			name = m.name
+			if totalMemBytes > 0 {
+				memRatio = clamp01f(float32(float64(topMem.CurrentMemoryBytes) / float64(totalMemBytes)))
 			}
-			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(4).Children(func() {
-				ui.Text(c.Key("v"), name).FontSize(16).FontWeight(700).TextColor(k.Color("text-primary")).SingleLine()
+			sub = fmt.Sprintf(d.tr("%.1f MB（峰值 %.1f MB）"), bytesToMB(topMem.CurrentMemoryBytes), bytesToMB(topMem.PeakMemoryBytes))
+			if historical {
+				sub = fmt.Sprintf(d.tr("平均内存 %.1f MB · 峰值内存 %.1f MB"), bytesToMB(topMem.AvgMemoryBytes), bytesToMB(topMem.PeakMemoryBytes))
+			}
+		}
+		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(8).Children(func() {
+			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Text(c.Key("v"), name).FontSize(15).FontWeight(700).TextColor(k.Color("text-primary")).SingleLine()
 				ui.Text(c.Key("sub"), sub).FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
 			})
 			if meta != nil {
 				renderPerfPluginTile(c.Key("tile"), *meta, 28)
 			}
 		})
+		renderPerfGaugeTrack(c.Key("gauge"), pal.sep, barCol, memRatio)
 	})
 }
 
@@ -899,17 +764,14 @@ func (d *viewState) renderAuditPerfTrendRow(
 	}
 
 	if bodyW > 0 && bodyW < 820 {
-		ui.Column(c).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
-			ui.Column(c.Key("cpu-wrap")).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
-				renderCPUCard(c.Key("cpu"))
-			})
+		ui.Column(c).Padding(14, 12, 16, 12).Gap(12).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+			renderCPUCard(c.Key("cpu"))
 			renderMemCard(c.Key("mem"))
 		})
 		return
 	}
-	ui.Row(c).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+	ui.Row(c).Padding(14, 12, 16, 12).Gap(12).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 		renderCPUCard(c.Key("cpu"))
-		ui.Box(c.Key("div")).Width(1).Shrink(0).Background(pal.sep)
 		renderMemCard(c.Key("mem"))
 	})
 }
@@ -926,26 +788,26 @@ func (d *viewState) renderAuditPerfChartCard(
 	resolutionMs int64,
 	emptyHint, gapHint string,
 ) {
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		ui.Row(c.Key("hdr")).Padding(14, 18, 8, 18).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c.Key("t"), title).FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).Grow(1).SingleLine()
+	ui.Column(c).Grow(1).MinWidth(0).Radius(10).Background(pal.insetBg).Border(1, pal.sep).Children(func() {
+		ui.Row(c.Key("hdr")).Padding(12, 8, 8, 8).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c.Key("t"), title).FontSize(12.5).FontWeight(650).TextColor(k.Color("text-primary")).Grow(1).SingleLine()
 			ui.Text(c.Key("m"), meta).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
 		d.renderPerfLegendRow(c.Key("legend"), k, pal, series, emptyHint)
 		if resolutionMs > 0 {
 			ui.Text(c.Key("resolution"), fmt.Sprintf(d.tr("图表按约 %d 秒聚合。缩小时间范围可查看原始采样。"), max(resolutionMs/1000, 1))).
-				Padding(0, 18, 6, 18).FontSize(10.5).TextColor(k.Color("text-tertiary"))
+				Padding(0, 8, 6, 8).FontSize(10.5).TextColor(k.Color("text-tertiary"))
 		}
 		if slices.Contains(gaps, true) {
 			ui.Text(c.Key("gaps"), gapHint).
-				Padding(0, 18, 6, 18).FontSize(10.5).TextColor(k.Color("text-tertiary"))
+				Padding(0, 8, 6, 8).FontSize(10.5).TextColor(k.Color("text-tertiary"))
 		}
 		d.renderAuditPerfMultiChart(c.Key("chart"), k, pal, series, timestampsMs, gaps, window, unit, resolutionMs > 0)
 	})
 }
 
 func (d *viewState) renderPerfLegendRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, series []perfChartSeries, emptyHint string) {
-	ui.Row(c).Padding(0, 18, 10, 18).Gap(6).Wrap().Children(func() {
+	ui.Row(c).Padding(0, 8, 8, 8).Gap(6).Wrap().Children(func() {
 		if len(series) == 0 {
 			ui.Text(c.Key("none"), emptyHint).FontSize(11).TextColor(k.Color("text-tertiary"))
 			return
@@ -964,7 +826,7 @@ func (d *viewState) renderPerfLegendChip(c *ui.Context, k desktopkit.Kit, pal au
 	if focused {
 		chip.Background(pal.rowSelected).Border(1, k.Color("accent-500"))
 	} else {
-		chip.Background(pal.insetBg).Border(1, pal.sep)
+		chip.Background(pal.cardBg).Border(1, pal.sep)
 	}
 	if dimmed {
 		chip.Opacity(0.42)
@@ -1076,7 +938,7 @@ func (d *viewState) renderAuditPerfMultiChart(
 	window, unit string,
 	aggregated bool,
 ) {
-	wrap := ui.Box(c).Height(perfChartH).Margin(0, 18, 14, 18)
+	wrap := ui.Box(c).Height(perfChartH).Margin(0, 8, 10, 8)
 	axis := newPerfTimeAxis(timestampsMs)
 
 	hoverIdx := -1
@@ -1406,52 +1268,55 @@ func (d *viewState) renderAuditPerfTable(
 	asc := d.audit.perf.sortAsc
 	sorted := sortPerfPlugins(data.Plugins, sortCol, asc)
 
-	maxCPU := 1.0
-	var maxMem uint64 = 1
+	maxCPU := 5.0
+	var maxMem uint64 = 40 * 1024 * 1024
 	for _, p := range sorted {
-		maxCPU = max(maxCPU, p.CurrentCPUPercent)
+		maxCPU = max(maxCPU, max(p.CurrentCPUPercent, p.PeakCPUPercent))
 		if p.MemorySupported {
-			maxMem = max(maxMem, p.CurrentMemoryBytes)
+			maxMem = max(maxMem, max(p.CurrentMemoryBytes, p.PeakMemoryBytes))
 		}
 	}
 
-	ui.Column(c).Children(func() {
-		ui.Row(c.Key("hdr")).Padding(14, 18, 10, 18).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c.Key("t"), d.tr("进程与插件资源消耗排行")).FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).Grow(1).SingleLine()
-			ui.Text(c.Key("m"), d.tr("点击列头切换排序")).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
+	ui.Column(c).Padding(16, 18, 22, 18).Gap(10).Children(func() {
+		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(8).Wrap().Children(func() {
+			ui.Row(c.Key("left")).AlignItems(ui.Center).Gap(6).Grow(1).Children(func() {
+				ui.Text(c.Key("t"), d.tr("进程与插件资源消耗排行")).FontSize(13.5).FontWeight(650).TextColor(k.Color("text-primary")).SingleLine()
+				renderPerfCountPill(c.Key("cnt"), k, pal, len(sorted))
+			})
+			ui.Text(c.Key("m"), d.tr("点击列头切换排序，点击行聚焦趋势图")).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
 
-		d.renderAuditPerfTableHeader(c.Key("thead"), k, pal, sortCol, asc)
+		ui.Column(c.Key("card")).Radius(10).Border(1, pal.sep).Background(pal.cardBg).Clip().Children(func() {
+			d.renderAuditPerfTableHeader(c.Key("thead"), k, pal, sortCol, asc)
 
-		if len(sorted) == 0 {
-			ui.Row(c.Key("no-rows")).Padding(28, 18).Justify(ui.Center).Children(func() {
-				ui.Text(c.Key("t"), d.tr("当前筛选条件下没有匹配的插件")).FontSize(12).TextColor(k.Color("text-tertiary"))
-			})
-			return
-		}
+			if len(sorted) == 0 {
+				ui.Row(c.Key("no-rows")).Padding(28, 18).Justify(ui.Center).Children(func() {
+					ui.Text(c.Key("t"), d.tr("当前筛选条件下没有匹配的插件")).FontSize(12).TextColor(k.Color("text-tertiary"))
+				})
+				return
+			}
 
-		for _, p := range sorted {
-			d.renderAuditPerfTableRow(c.Key("row-"+p.ID), k, pal, p, metas[p.ID], data.TimestampsMs, data.ChartGaps, data.ChartResolutionMs > 0, maxCPU, maxMem, true)
-		}
+			for i, p := range sorted {
+				d.renderAuditPerfTableRow(c.Key("row-"+p.ID), k, pal, p, metas[p.ID], data.TimestampsMs, data.ChartGaps, data.ChartResolutionMs > 0, maxCPU, maxMem, i < len(sorted)-1)
+			}
+		})
 	})
 }
 
 func (d *viewState) renderAuditPerfTableHeader(c *ui.Context, k desktopkit.Kit, pal auditPalette, sortCol string, asc bool) {
-	ui.Row(c).Padding(9, 18).Gap(10).AlignItems(ui.Center).Background(pal.cardSubtleBg).
-		InsetShadow(0, 1, 0, 0, pal.sep).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+	ui.Row(c).Padding(9, 14).Gap(12).AlignItems(ui.Center).Background(pal.insetBg).
+		InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 		ui.Text(c.Key("h-plug"), d.tr("进程 / 插件")).FontSize(11).FontWeight(600).TextColor(k.Color("text-tertiary")).Grow(1).MinWidth(140).SingleLine()
 		ui.Text(c.Key("h-rt"), d.tr("运行类型")).FontSize(11).FontWeight(600).TextColor(k.Color("text-tertiary")).Width(76).Shrink(0).SingleLine()
-		d.renderPerfSortHeader(c.Key("h-cpu"), k, "cpu", d.tr("当前 CPU"), 128, sortCol, asc)
-		d.renderPerfSortHeader(c.Key("h-cpup"), k, "cpuPeak", d.tr("峰值 CPU"), 74, sortCol, asc)
-		d.renderPerfSortHeader(c.Key("h-mem"), k, "mem", d.tr("当前内存"), 138, sortCol, asc)
-		d.renderPerfSortHeader(c.Key("h-memp"), k, "memPeak", d.tr("峰值内存"), 78, sortCol, asc)
+		d.renderPerfSortHeader(c.Key("h-cpu"), k, "cpu", d.tr("当前 CPU"), d.tr("CPU（当前 / 峰值）"), 168, sortCol, asc)
+		d.renderPerfSortHeader(c.Key("h-mem"), k, "mem", d.tr("当前内存"), d.tr("内存（当前 / 峰值）"), 176, sortCol, asc)
 		ui.Text(c.Key("h-spark"), d.tr("CPU 走势")).FontSize(11).FontWeight(600).TextColor(k.Color("text-tertiary")).Width(80).Shrink(0).SingleLine()
 	})
 }
 
-func (d *viewState) renderPerfSortHeader(c *ui.Context, k desktopkit.Kit, col, label string, w float32, sortCol string, asc bool) {
+func (d *viewState) renderPerfSortHeader(c *ui.Context, k desktopkit.Kit, col, accessLabel, displayLabel string, w float32, sortCol string, asc bool) {
 	active := sortCol == col
-	txt := label
+	txt := displayLabel
 	if active {
 		if asc {
 			txt += " ↑"
@@ -1459,7 +1324,7 @@ func (d *viewState) renderPerfSortHeader(c *ui.Context, k desktopkit.Kit, col, l
 			txt += " ↓"
 		}
 	}
-	btn := ui.Row(c).Width(w).Shrink(0).AlignItems(ui.Center).Role(ui.RoleButton).Label(label)
+	btn := ui.Row(c).Width(w).Shrink(0).AlignItems(ui.Center).Role(ui.RoleButton).Label(accessLabel)
 	colFg := k.Color("text-tertiary")
 	if active {
 		colFg = k.Color("accent-600")
@@ -1495,11 +1360,14 @@ func (d *viewState) renderAuditPerfTableRow(
 	maxMem uint64,
 	hasBorder bool,
 ) {
-	row := ui.Row(c).Padding(10, 18).Gap(10).AlignItems(ui.Center)
+	focused := d.audit.perf.focusedSeries == p.ID
+	row := ui.Row(c).Padding(10, 14).Gap(12).AlignItems(ui.Center)
 	if hasBorder {
 		row.InsetShadow(0, -1, 0, 0, pal.sep)
 	}
-	if row.Hovered() {
+	if focused {
+		row.Background(pal.rowSelected)
+	} else if row.Hovered() {
 		row.Background(pal.rowHoverBg)
 	}
 	row.Children(func() {
@@ -1521,28 +1389,25 @@ func (d *viewState) renderAuditPerfTableRow(
 			d.renderPerfRuntimePill(c.Key("pill"), k, pal, p.Runtime)
 		})
 
-		ui.Row(c.Key("cpu")).Width(128).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			ratio := float32(p.CurrentCPUPercent / maxCPU)
-			if ratio < 0.05 && p.CurrentCPUPercent > 0 {
-				ratio = 0.05
-			}
-			renderPerfMiniBar(c.Key("bar"), pal.insetBg, perfHexColor(0x2B7FFF), ratio, 62)
-			ui.Text(c.Key("v"), fmt.Sprintf("%.2f%%", p.CurrentCPUPercent)).
-				FontSize(12).FontWeight(600).FontFeatures("tnum").TextColor(k.Color("text-primary")).SingleLine()
+		ui.Column(c.Key("cpu")).Width(168).Shrink(0).Gap(4).Children(func() {
+			ui.Row(c.Key("top")).AlignItems(ui.Center).Children(func() {
+				ui.Text(c.Key("v"), fmt.Sprintf("%.2f%%", p.CurrentCPUPercent)).
+					FontSize(11.5).FontWeight(650).FontFeatures("tnum").TextColor(k.Color("text-primary")).Grow(1).SingleLine()
+				ui.Text(c.Key("pk"), fmt.Sprintf(d.tr("峰 %.1f%%"), p.PeakCPUPercent)).
+					FontSize(10.5).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
+			})
+			renderPerfRangeBar(c.Key("bar"), k, m.color, p.CurrentCPUPercent/maxCPU, p.PeakCPUPercent/maxCPU)
 		})
 
-		ui.Text(c.Key("cpup"), fmt.Sprintf("%.1f%%", p.PeakCPUPercent)).
-			Width(74).Shrink(0).FontSize(12).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine()
-
-		ui.Row(c.Key("mem")).Width(138).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Column(c.Key("mem")).Width(176).Shrink(0).Gap(4).Children(func() {
 			if p.MemorySupported && (!p.Running || p.CurrentMemoryBytes > 0) {
-				ratio := float32(float64(p.CurrentMemoryBytes) / float64(maxMem))
-				if ratio < 0.06 && p.CurrentMemoryBytes > 0 {
-					ratio = 0.06
-				}
-				renderPerfMiniBar(c.Key("bar"), pal.insetBg, perfHexColor(0x9810FA), ratio, 62)
-				ui.Text(c.Key("v"), fmt.Sprintf("%.1f MB", bytesToMB(p.CurrentMemoryBytes))).
-					FontSize(12).FontWeight(600).FontFeatures("tnum").TextColor(k.Color("text-primary")).SingleLine()
+				ui.Row(c.Key("top")).AlignItems(ui.Center).Children(func() {
+					ui.Text(c.Key("v"), fmt.Sprintf("%.1f MB", bytesToMB(p.CurrentMemoryBytes))).
+						FontSize(11.5).FontWeight(650).FontFeatures("tnum").TextColor(k.Color("text-primary")).Grow(1).SingleLine()
+					ui.Text(c.Key("pk"), fmt.Sprintf(d.tr("峰 %.1f MB"), bytesToMB(p.PeakMemoryBytes))).
+						FontSize(10.5).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
+				})
+				renderPerfRangeBar(c.Key("bar"), k, m.color, float64(p.CurrentMemoryBytes)/float64(maxMem), float64(p.PeakMemoryBytes)/float64(maxMem))
 			} else {
 				label := d.tr("共享宿主进程")
 				if p.Runtime == "core" || p.Runtime == "proc" {
@@ -1553,17 +1418,17 @@ func (d *viewState) renderAuditPerfTableRow(
 			}
 		})
 
-		peakMemTxt := "—"
-		if p.MemorySupported {
-			peakMemTxt = fmt.Sprintf("%.1f MB", bytesToMB(p.PeakMemoryBytes))
-		}
-		ui.Text(c.Key("memp"), peakMemTxt).
-			Width(78).Shrink(0).FontSize(12).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine()
-
 		ui.Row(c.Key("sp-wrap")).Width(80).Shrink(0).AlignItems(ui.Center).Children(func() {
 			renderPerfSparkline(c.Key("sp"), p.CPUSeries, timestampsMs, gaps, aggregated, m.color, 76, 22, false, pal.sep)
 		})
 	})
+	if row.Clicked() {
+		if focused {
+			d.audit.perf.focusedSeries = ""
+		} else {
+			d.audit.perf.focusedSeries = p.ID
+		}
+	}
 }
 
 func renderPerfPluginTile(c *ui.Context, m perfSeriesMeta, size float32) {
@@ -1596,18 +1461,6 @@ func (d *viewState) renderPerfRuntimePill(c *ui.Context, k desktopkit.Kit, pal a
 	}
 	ui.Row(c).Padding(2, 7).Radius(999).Background(bg).Children(func() {
 		ui.Text(c.Key("t"), label).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
-	})
-}
-
-func renderPerfMiniBar(c *ui.Context, trackBg, fillCol ui.Color, ratio, width float32) {
-	ratio = min(max(ratio, 0), 1)
-	ui.Row(c).Width(width).Height(5).Radius(999).Background(trackBg).Clip().Shrink(0).Children(func() {
-		if ratio > 0 {
-			ui.Box(c.Key("f")).Grow(ratio).Height(5).Radius(999).Background(fillCol)
-		}
-		if ratio < 1 {
-			ui.Box(c.Key("r")).Grow(1 - ratio).Height(5)
-		}
 	})
 }
 

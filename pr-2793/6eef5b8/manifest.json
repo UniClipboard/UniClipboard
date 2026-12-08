@@ -1,0 +1,145 @@
+{
+  "generatedAt": "2026-12-08T05:46:28Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计性能视图改进了内存指标的可用性判断、平台口径标注及趋势图空档提示。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/audit_perf.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "性能 KPI、插件资源表格和 CPU/内存趋势图的展示逻辑与提示文案均有调整。"
+    }
+  ],
+  "reviewHints": [
+    "检查不同平台的内存口径标签，以及无可用样本时 KPI、表格和图表的空状态是否清晰一致。",
+    "检查内存趋势在采样缺失或指标口径变化处是否正确断开，并显示对应空档说明。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-memory-light",
+      "title": "审计性能内存指标与趋势（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.999549635,
+      "mp4": "audit-memory-light.mp4",
+      "gif": "audit-memory-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-memory-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看性能统计页面，确认内存指标与趋势图区域。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-memory-light-02-step-7.png",
+          "name": "step-7",
+          "caption": "截图记录性能 KPI、插件内存排行与内存趋势的当前展示。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于审计日志页面，准备进入性能统计。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开审计日志下的性能统计视图。",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看性能统计页面，确认内存指标与趋势图区域。",
+          "target": "audit-memory-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查页面加载后的性能 KPI、内存排行及趋势图状态。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开时间范围选项，检查性能数据的时间口径。",
+          "target": "时间范围",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察时间范围菜单及当前性能视图的无数据状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录性能 KPI、插件内存排行与内存趋势的当前展示。",
+          "target": "audit-memory-light-02-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-memory-dark",
+      "title": "审计性能内存指标与趋势（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.578521892,
+      "mp4": "audit-memory-dark.mp4",
+      "gif": "audit-memory-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-memory-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前深色主题下的页面状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-memory-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查深色主题下内存数据、图表断点和辅助提示的可读性。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前审计日志页面及侧栏入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前深色主题下的页面状态。",
+          "target": "audit-memory-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入性能统计，查看内存指标与趋势图。",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查深色主题下内存数据、图表断点和辅助提示的可读性。",
+          "target": "audit-memory-dark-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

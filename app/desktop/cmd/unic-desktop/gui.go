@@ -344,7 +344,7 @@ func runGUI(settings *config.Manager) error {
 					session.view(c)
 					return
 				}
-				// macOS startup/error fallback retains its draggable safe-area row.
+				// macOS startup/error fallback overlays a drag area on the full-bleed matrix.
 				windowchrome.NativeView(c, func() { session.view(c) })
 			}
 		}

@@ -1,0 +1,8 @@
+# Case: Full-bleed startup chrome
+# Mode: view
+# Purpose: Keep the loading matrix and error page immersive on Windows, Linux, and macOS.
+# Steps: Render the production startup fallbacks on all three platforms and exercise their visible actions.
+# Expected: The matrix starts at the client top; caption controls overlay it; retry and diagnostics remain usable.
+# Forbidden: A separate opaque caption row, missing window actions, or a software view presented as native OS evidence.
+
+acceptance gui startup-chrome

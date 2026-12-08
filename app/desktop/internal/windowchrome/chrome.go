@@ -86,24 +86,14 @@ type Actions struct {
 	IsMaximized                     func() bool
 }
 
-// NativeView reserves host caption controls when the native title bar is hidden.
+// NativeView keeps the macOS traffic-light drag area over a full-bleed fallback.
 func NativeView(c *ui.Context, body func()) {
 	k := desktopkit.For(c.Theme().Dark)
 	bar := c.TitleBar()
-	height, left, right, alignment := max(bar.Height, 38), bar.Left, bar.Right, ui.Start
-	if runtime.GOOS == "darwin" {
-		// The application paints this bar; macOS paints its real traffic lights.
-		height = max(bar.Height, 32)
-		left = max(bar.Left, bar.Right) + 12
-		right, alignment = left, ui.Center
-	}
+	height := max(bar.Height, 32)
 	k.UiRoot(c, func() {
-		ui.Column(c).Fill().Gap(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Row(c.Key("native-caption")).Height(height).Padding(0, right, 0, left).AlignItems(ui.Center).Justify(alignment).DragWindow().Children(func() {
-				k.Text(c, "Unic", desktopkit.TextProps{})
-			})
-			ui.Column(c.Key("window-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(body)
-		})
+		body()
+		ui.Row(c.Key("native-caption")).Absolute().Top(0).Left(0).Right(0).Height(height).DragWindow()
 	})
 }
 
@@ -112,36 +102,32 @@ func Controls(c *ui.Context, actions Actions, language string) {
 	ControlsForSide(c, ControlsTrailing, actions, language, []string{"minimize", "maximize", "close"})
 }
 
-// View supplies a minimal fallback only for pages without an application toolbar.
+// View overlays caption actions on a full-bleed fallback without a toolbar.
 func View(c *ui.Context, actions Actions, language string, body func()) {
 	k := desktopkit.For(c.Theme().Dark)
 	k.UiRoot(c, func() {
-		ui.Column(c).Fill().Gap(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Row(c.Key("caption")).Height(48).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
-				ui.Spacer(c)
-				Controls(c, actions, language)
-			})
-			ui.Column(c.Key("window-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(body)
+		body()
+		ui.Row(c.Key("caption")).Absolute().Top(0).Left(0).Right(0).Height(48).
+			AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
+			Controls(c, actions, language)
 		})
 	})
 }
 
-// ViewWithLayout renders a minimal padded fallback band on Linux respecting start/end caption buttons and frame clipping.
+// ViewWithLayout overlays Linux caption actions on a full-bleed fallback.
 func ViewWithLayout(c *ui.Context, actions Actions, language string, startButtons, endButtons []string, decorateRoot func(*ui.Context, ui.Element), body func()) {
 	k := desktopkit.For(c.Theme().Dark)
 	root := k.UiRoot(c, func() {
-		ui.Column(c).Fill().Gap(0).AlignItems(ui.Stretch).Children(func() {
-			ui.Row(c.Key("caption")).Height(48).Padding(0, 12, 0, 16).Gap(8).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
-				if len(FilterCaptionButtons(startButtons)) > 0 {
-					ControlsForSide(c, ControlsLeading, actions, language, startButtons)
-				}
-				k.Text(c, "Unic", desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true})
-				ui.Spacer(c)
-				if len(FilterCaptionButtons(endButtons)) > 0 {
-					ControlsForSide(c, ControlsTrailing, actions, language, endButtons)
-				}
-			})
-			ui.Column(c.Key("window-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(body)
+		body()
+		ui.Row(c.Key("caption")).Absolute().Top(0).Left(0).Right(0).Height(48).
+			Padding(0, 12, 0, 16).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
+			if len(FilterCaptionButtons(startButtons)) > 0 {
+				ControlsForSide(c, ControlsLeading, actions, language, startButtons)
+			}
+			ui.Spacer(c)
+			if len(FilterCaptionButtons(endButtons)) > 0 {
+				ControlsForSide(c, ControlsTrailing, actions, language, endButtons)
+			}
 		})
 	})
 	if decorateRoot != nil {

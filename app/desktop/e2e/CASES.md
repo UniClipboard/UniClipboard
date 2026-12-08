@@ -77,6 +77,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [source-application](#source-application) | view | Show the captured application's cached icon and name immediately after device and time. |
 | [standalone-quick-panel-lifecycle](#standalone-quick-panel-lifecycle) | process | Public unic-desktop --quick-panel works with only standalone unicd, rejects invalid flags/services/uninitialized profiles, converges concurrent launches, coordinates clipboard writes with and without tray without echo or replay, releases managed file leases on replacement, and opens main GUI without tray. |
 | [standalone-quick-panel-native](#standalone-quick-panel-native) | native | Public unic-desktop --quick-panel opens a native Quick Panel window against standalone unicd without tray or GUI, searches and previews text/image/file history, copies to the isolated directory board, focuses without hiding on repeat launch, and keeps unicd and standby panel alive after dismissal. |
+| [startup-chrome](#startup-chrome) | view | Keep the loading matrix and error page immersive on Windows, Linux, and macOS. |
 | [startup-lifecycle](#startup-lifecycle) | process | Ownership, CLI login registration, background intent, lightweight launch and process cleanup. |
 | [storage-cleanup-settings](#storage-cleanup-settings) | native | Keep cleanup rules inactive when cleanup is off while preserving the independent cache quota. |
 | [system-clipboard-formats](#system-clipboard-formats) | native | Prove native MIME capture and application without shared-clipboard propagation. |
@@ -1605,6 +1606,20 @@ role-panel-copy
 board-equals 'Standalone Quick Panel native text'
 role-panel-hidden
 standalone-panel-only-check
+```
+
+## startup-chrome
+
+Full-bleed startup chrome
+
+Steps: Render the production startup fallbacks on all three platforms and exercise their visible actions.
+
+Expected: The matrix starts at the client top; caption controls overlay it; retry and diagnostics remain usable.
+
+Forbidden: A separate opaque caption row, missing window actions, or a software view presented as native OS evidence.
+
+```text
+acceptance gui startup-chrome
 ```
 
 ## startup-lifecycle

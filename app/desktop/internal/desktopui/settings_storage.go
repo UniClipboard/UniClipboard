@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -10,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
@@ -24,6 +26,86 @@ type storageSettingsState struct {
 	openDirectory              func() error
 	opening                    bool
 	openMessage                string
+	clearing                   bool
+}
+
+// clearHistorySnapshot resolves the complete current history before deleting
+// any record. Entries committed after the first page do not join this action.
+func clearHistorySnapshot(ctx context.Context, client *api.Client) (deleted, total int, err error) {
+	type target struct {
+		id       string
+		revision uint64
+	}
+	var targets []target
+	cursor := ""
+	for {
+		page, listErr := client.QueryHistory(ctx, api.HistoryQuery{Limit: 200, Cursor: cursor})
+		if listErr != nil {
+			return 0, 0, listErr
+		}
+		for _, item := range page.Items {
+			targets = append(targets, target{id: item.ID, revision: item.Revision})
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		if page.NextCursor == cursor {
+			return 0, 0, errors.New("history cursor did not advance")
+		}
+		cursor = page.NextCursor
+	}
+	total = len(targets)
+	for _, item := range targets {
+		deleteErr := client.DeleteHistory(ctx, item.id, item.revision)
+		if api.ReasonOf(deleteErr) == "conflict" {
+			current, getErr := client.GetHistory(ctx, item.id)
+			if getErr == nil {
+				deleteErr = client.DeleteHistory(ctx, item.id, current.Revision)
+			} else {
+				deleteErr = getErr
+			}
+		}
+		if deleteErr != nil && api.ReasonOf(deleteErr) != "not_found" {
+			return deleted, total, deleteErr
+		}
+		deleted++
+	}
+	return deleted, total, nil
+}
+
+func (d *viewState) clearAllHistory() {
+	l := d.live
+	if l == nil || l.busy || d.storage.clearing {
+		return
+	}
+	d.storage.clearing = true
+	l.startBusy("正在处理…")
+	client := l.client
+	if !l.enqueueWithin(func(ctx context.Context) func() {
+		deleted, total, err := clearHistorySnapshot(ctx, client)
+		return func() {
+			d.storage.clearing = false
+			l.stopBusy()
+			l.historyInvalid = true
+			l.nextRefresh = time.Time{}
+			if deleted > 0 {
+				d.refreshStorageUsage()
+			}
+			switch {
+			case err != nil && total > 0:
+				d.toastError(fmt.Sprintf(d.tr("清空历史失败。已处理 %d/%d 条，请重试。"), deleted, total), desktopkit.ToastOptions{ID: "history-clear"})
+			case err != nil:
+				d.toastError(d.tr("无法清空历史。请重试。"), desktopkit.ToastOptions{ID: "history-clear"})
+			case total == 0:
+				d.toastInfo(d.tr("没有可清空的历史记录。"), desktopkit.ToastOptions{ID: "history-clear"})
+			default:
+				d.toastSuccess(fmt.Sprintf(d.tr("已删除 %d 条历史记录。"), deleted), desktopkit.ToastOptions{ID: "history-clear"})
+			}
+		}
+	}, 10*time.Minute) {
+		d.storage.clearing = false
+		l.stopBusy()
+	}
 }
 
 // SetStorageDirectoryOpener binds the host-owned profile directory action.

@@ -63,7 +63,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [settings-external-api](#settings-external-api) | view | Verify the independent settings page, opt-in listener and read and write permission controls. |
 | [settings-notification-refresh](#settings-notification-refresh) | view | Verify the production notification settings layout while permission reads and host actions are pending and after they complete. |
 | [settings-shortcuts](#settings-shortcuts) | process | Exercise the production Desktop binding against a private service with controlled permission-host callbacks. |
-| [settings-storage](#settings-storage) | process | Read the real service cache ledger through the production settings model without scanning or deleting user files. |
+| [settings-storage](#settings-storage) | process | Read the real service cache ledger and clear all history pages through the production service. |
 | [settings-visual-evidence](#settings-visual-evidence) | native | Capture the actual settings composition for diagnostics, storage, appearance, permission guidance and portable backup. |
 | [setup-later-migration](#setup-later-migration) | native | Resume a later migration after cancelling and reopening the real Desktop. |
 | [setup-onboarding](#setup-onboarding) | native | Record the real welcome, migration confirmation, passphrase fallback, import, verification and history entry. |
@@ -1259,9 +1259,9 @@ acceptance desktopui settings-shortcuts
 
 Storage inventory and directory action
 
-Steps: Start an isolated service, refresh inventory, preserve unrelated files, restart with a custom destination, and exercise directory callbacks and failed refresh.
+Steps: Start an isolated service, refresh inventory, preserve unrelated files, restart with a custom destination, clear text/image/file history across pages, and exercise directory callbacks and failed refresh.
 
-Expected: Ledger bytes and reservations match the service, custom files remain outside the measurement, callback errors stay sanitized, and no setting is changed by reading.
+Expected: Ledger bytes and reservations match the service, all history is removed, custom files remain untouched, callback errors stay sanitized, and no setting is changed by reading.
 
 Forbidden: Native GUI or file-manager launch, user-file deletion, whole-disk usage claims, stale success after a failed refresh, or missing checksummed evidence.
 
@@ -1627,7 +1627,7 @@ Native cleanup control state and persistence
 
 Steps: Open real storage settings, verify disabled rules, enable cleanup, disable it again, restart and reopen.
 
-Expected: Age/count/tag controls follow the cleanup switch; cache quota stays enabled; the saved choice survives restart.
+Expected: Age/count/tag controls follow the cleanup switch; cache quota stays enabled; the saved choice survives restart. The confirmed clear action removes the current history even while automatic cleanup is off.
 
 Forbidden: Active cleanup-rule controls while cleanup is off, lost settings, or claims of native file deletion coverage.
 
@@ -1664,6 +1664,13 @@ ui-disabled popUpButton 最大历史条目数
 ui-disabled button '保留 #文本'
 ui-enabled popUpButton 单设备缓存配额
 screenshot persisted-after-restart
+ui-enabled button 清空历史
+ui-click button 清空历史
+ui-wait button 确认清空
+ui-click button 确认清空
+ui-enabled button 清空历史
+history-count 0
+screenshot history-cleared
 ```
 
 ## system-clipboard-formats

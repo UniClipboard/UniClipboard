@@ -5,6 +5,7 @@
 #   Open real storage settings, verify disabled rules, enable cleanup, disable it again, restart and reopen.
 # Expected:
 #   Age/count/tag controls follow the cleanup switch; cache quota stays enabled; the saved choice survives restart.
+#   The confirmed clear action removes the current history even while automatic cleanup is off.
 # Forbidden:
 #   Active cleanup-rule controls while cleanup is off, lost settings, or claims of native file deletion coverage.
 
@@ -40,3 +41,10 @@ ui-disabled popUpButton 最大历史条目数
 ui-disabled button '保留 #文本'
 ui-enabled popUpButton 单设备缓存配额
 screenshot persisted-after-restart
+ui-enabled button 清空历史
+ui-click button 清空历史
+ui-wait button 确认清空
+ui-click button 确认清空
+ui-enabled button 清空历史
+history-count 0
+screenshot history-cleared

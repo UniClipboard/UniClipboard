@@ -136,6 +136,14 @@ reject admission with resource exhaustion. Do not bypass protection or claim hel
 A single item larger than the history byte budget is rejected without deleting old history.
 
 Deleting managed-file history releases every managed-file reference in that record.
+Desktop's confirmed clear-history action enumerates the unfiltered local history
+before deletion and invokes the existing per-record delete operation for each
+snapshot record. It includes favorites and automatic-cleanup exclusions. New
+records committed after enumeration starts are outside this action. A failed
+delete may leave a partial result; Desktop reports the processed count and
+allows a new clear action. Each logical deletion uses the normal history event
+and owned-content reclamation path. Source files and user-managed custom receive
+directories remain untouched.
 There is no independent file-age worker, file-cleanup switch, or payload-only quota eviction.
 Cache capacity reclamation selects eligible history with an unheld payload whose other history references are also eligible, and deletes the record.
 Shared files survive while any history reference or content/clipboard holder remains.

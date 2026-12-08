@@ -1,0 +1,104 @@
+{
+  "generatedAt": "2026-12-08T07:08:57Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置中的存储页新增带二次确认的清空本机全部历史操作，并提示会回收应用管理的数据而保留源文件及自定义接收目录内容。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/settings-storage.txtar",
+    "app/desktop/e2e/cases/storage-cleanup-settings.txtar",
+    "app/desktop/internal/desktopui/acceptance_settings_storage_process_test.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/settings_storage.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 \u003e 存储",
+      "reason": "新增破坏性清空按钮、确认说明、忙碌状态及完成或失败反馈。"
+    },
+    {
+      "surface": "全局确认对话框与提示消息",
+      "reason": "清空操作通过确认对话框执行，并以成功、失败或空历史提示反馈结果。"
+    }
+  ],
+  "reviewHints": [
+    "检查清空按钮的破坏性样式、确认文案和忙碌状态是否清晰，尤其要确认自动清理关闭时仍能执行手动清空。",
+    "检查操作反馈是否准确，并留意清空后存储用量刷新；源文件及自定义接收目录中的文件应保持不变。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-storage-light",
+      "title": "存储设置：清空历史确认与反馈（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.842399822,
+      "mp4": "settings-storage-light.mp4",
+      "gif": "settings-storage-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-storage-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前设置界面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-storage-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看存储设置页内容。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-storage-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "截取存储设置页面，记录当前可见的本机历史与存储信息。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前设置页与侧边栏选项。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前设置界面。",
+          "target": "settings-storage-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开存储与备份设置页。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看存储设置页内容。",
+          "target": "settings-storage-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查存储与备份页当前可访问的控件，确认是否显示清空历史操作。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取存储设置页面，记录当前可见的本机历史与存储信息。",
+          "target": "settings-storage-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

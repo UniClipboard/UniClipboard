@@ -65,3 +65,9 @@ Rules:
 - **Why**: Independent padding values and identical table/workspace fills let a page pass functional checks while its sections drift and its table disappears into the canvas.
 - **Evidence**: `1cc3a2b9b` (2026-12-08) — Performance trends used a 12-unit gutter while adjacent sections used 18 units, and the ranking table shared the scroll canvas fill.
 - **Seen**: 1× (2026-12-08)
+
+### L-008: Keep Wayland flyout geometry stable and cache `MeasureText` sizes across callbacks
+- **Rule**: Keep Wayland flyout anchor, placement, and size constant during in-mode interactions (preview browsing, action-menu navigation, multi-select edits); cache `c.MeasureText`-computed dimensions so out-of-render event callbacks never fall back to rough text estimates, and guard `SetAnchor`/`SetSize`/`ShowInactive` against no-op calls.
+- **Why**: On Linux Wayland, `mygo`'s GTK3 `xdg_popup` cannot reposition or resize in place — every `SetAnchor` or `SetSize` unmaps and remaps the popup, causing visible flicker or vanishing frames on every move or click.
+- **Evidence**: `fix/niri-quick-panel-flicker` (2026-12-08) — Quick Panel satellite vanished on every action-menu keypress (`p.measureText == nil` oscillated height between estimate and measured) and on every Wayland row or multi-select change (`SetAnchor`/`SetSize` remapped `xdg_popup`).
+- **Seen**: 1× (2026-12-08)

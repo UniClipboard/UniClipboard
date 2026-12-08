@@ -493,9 +493,10 @@ reads superseded by a newer request or an Engine instance change.
 Image previews use a private cache limited to 120 files and 100 MiB.
 Reconciliation removes previews for deleted or expired history.
 The mobile history menu offers photo-library export for a single available image
-or video part with a media MIME. The host stages the original file bytes, then
-uses the native photo-library resource type for each media kind. File exports
-remain available through the system document picker.
+or video part. Received files can have a generic MIME; the client uses the file
+extension to offer the action, and the native host validates the staged original
+before saving it to the photo library. Image details also expose the action in
+the More menu. Other file exports remain available through the system document picker.
 See the [mobile settings and media receipt](../exec/0031-mobile-m2-receipt.md).
 
 The device screen reads pairing operations on Engine operation events,

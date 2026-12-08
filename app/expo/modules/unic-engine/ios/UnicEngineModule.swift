@@ -1596,6 +1596,20 @@ public final class UnicEngineModule: Module {
     return (URL(fileURLWithPath: dir), staged)
   }
 
+  private func photoResourceType(for file: StagedExportFile) -> PHAssetResourceType? {
+    if file.mime.hasPrefix("image/") { return .photo }
+    if file.mime.hasPrefix("video/") { return .video }
+    guard file.mime.isEmpty || file.mime == "application/octet-stream",
+          let type = UTType(filenameExtension: file.url.pathExtension) else { return nil }
+    if type.conforms(to: .image) {
+      guard let source = CGImageSourceCreateWithURL(file.url as CFURL, nil),
+            CGImageSourceGetCount(source) > 0 else { return nil }
+      return .photo
+    }
+    if type.conforms(to: .movie) { return .video }
+    return nil
+  }
+
   private func commitPickedContent(
     _ eng: MobileEngine, handleJSON: String, requestID: String,
     deviceIdsJson: String? = nil, sendToken: MobileCancelToken? = nil
@@ -2468,7 +2482,8 @@ public final class UnicEngineModule: Module {
           let (dir, files) = try self.stageExport(id)
           let cleanup = { try? FileManager.default.removeItem(at: dir) }
           if action == "photos" {
-            guard files.allSatisfy({ $0.mime.hasPrefix("image/") || $0.mime.hasPrefix("video/") }) else {
+            let resourceTypes = files.compactMap { self.photoResourceType(for: $0) }
+            guard resourceTypes.count == files.count else {
               cleanup()
               throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"only photos and videos can be saved to Photos\"}")
             }
@@ -2479,9 +2494,9 @@ public final class UnicEngineModule: Module {
                 return
               }
               PHPhotoLibrary.shared().performChanges {
-                for file in files {
+                for (file, resourceType) in zip(files, resourceTypes) {
                   let request = PHAssetCreationRequest.forAsset()
-                  request.addResource(with: file.mime.hasPrefix("video/") ? .video : .photo, fileURL: file.url, options: nil)
+                  request.addResource(with: resourceType, fileURL: file.url, options: nil)
                 }
               } completionHandler: { success, error in
                 cleanup()

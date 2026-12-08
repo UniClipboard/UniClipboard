@@ -9,6 +9,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -393,18 +395,49 @@ class UnicEngineModule : Module() {
     }
   }
 
+  private fun photoExportMime(file: ExportFile): String {
+    if (file.mime.startsWith("image/") || file.mime.startsWith("video/")) return file.mime
+    if (file.mime != "application/octet-stream" && file.mime.isNotEmpty()) {
+      throw rawCodeException("unsupported", "file is not photo or video media")
+    }
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.source.path, bounds)
+    val imageMime = bounds.outMimeType
+    if (bounds.outWidth > 0 && bounds.outHeight > 0 && imageMime?.startsWith("image/") == true) {
+      return imageMime
+    }
+
+    val extension = file.name.substringAfterLast('.', "").lowercase()
+    if (extension !in setOf("mp4", "mov", "m4v")) {
+      throw rawCodeException("unsupported", "file is not photo or video media")
+    }
+    val retriever = MediaMetadataRetriever()
+    try {
+      retriever.setDataSource(file.source.path)
+      if (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") {
+        val detected = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+        if (detected?.startsWith("video/") == true) return detected
+        return if (extension == "mov") "video/quicktime" else "video/mp4"
+      }
+    } catch (_: RuntimeException) {
+      // An unrecognized container is not a photo-library export.
+    } finally {
+      runCatching { retriever.release() }
+    }
+    throw rawCodeException("unsupported", "file is not photo or video media")
+  }
+
   private fun savePhotos(staged: StagedExport) {
     val resolver = appContextOrThrow().contentResolver
     val inserted = mutableListOf<Uri>()
     try {
       for (file in staged.files) {
-        val video = file.mime.startsWith("video/")
-        if (!video && !file.mime.startsWith("image/")) {
-          throw rawCodeException("unsupported", "only photos and videos can be saved to the gallery")
-        }
+        val mediaMime = photoExportMime(file)
+        val video = mediaMime.startsWith("video/")
         val row = ContentValues().apply {
           put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
-          put(MediaStore.MediaColumns.MIME_TYPE, file.mime)
+          put(MediaStore.MediaColumns.MIME_TYPE, mediaMime)
           if (Build.VERSION.SDK_INT >= 29) {
             put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/UniClipboard")
             put(MediaStore.MediaColumns.IS_PENDING, 1)

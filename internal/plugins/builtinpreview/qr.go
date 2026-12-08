@@ -24,9 +24,9 @@ const (
 
 type qrPreviewProvider struct{}
 
-func (qrPreviewProvider) AnnotationType() string        { return QRAnnotation }
-func (qrPreviewProvider) RequiredTags() []string        { return nil }
-func (qrPreviewProvider) Enabled(resolvedSettings) bool { return true }
+func (qrPreviewProvider) AnnotationType() string          { return QRAnnotation }
+func (qrPreviewProvider) RequiredTags() []string          { return nil }
+func (qrPreviewProvider) Enabled(s resolvedSettings) bool { return s.qrPreview }
 
 func (qrPreviewProvider) Enrich(ctx context.Context, item plugin.Item, source plugin.ActionSource, _ resolvedSettings, _ bool) (providerOutput, bool, error) {
 	if item.Type != "image" {

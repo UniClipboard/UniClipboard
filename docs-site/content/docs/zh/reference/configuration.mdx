@@ -182,4 +182,15 @@ tag = "Issue"
 
 ```
 
+智能预览默认启用。可在 `[plugins.instances."builtin.preview".preview]` 中设置以下键。所有布尔键默认都是 `true`。修改后需重启桌面端。
+
+| 键 | 功能 |
+|---|---|
+| `link_preview`、`fetch_favicon`、`fetch_thumbnail` | 网页链接、网站图标和网页封面图预览 |
+| `otp_preview`、`color_preview`、`json_preview`、`qr_preview` | 验证码、颜色、JSON 和图片二维码预览 |
+| `video_preview`、`archive_preview` | 视频元数据和压缩包第一层预览 |
+| `csv_preview`、`spreadsheet_preview` | CSV/TSV 和 XLSX 表格预览 |
+| `request_timeout_sec` | 网页预览请求超时；默认 `8` 秒 |
+| `excluded_domains` | 不进行网页预览的域名；默认 `[]` |
+
 插件开发相关内容见 [Lua 插件开发](../plugins/develop-lua) 与 [Go 插件开发](../plugins/develop-go)。

@@ -89,7 +89,12 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	desk.d.live.config.Config.Desktop.Language = "zh-CN"
 	desk.d.pluginSettings.id = builtinpreview.ID
 	ttDetail := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
-	for _, want := range []string{"智能预览", "启用智能预览", "网页链接预览", "抓取网站图标", "抓取网页封面图", "排除域名", "视频文件预览", "视频文件元数据预览"} {
+	for _, want := range []string{
+		"智能预览", "启用智能预览",
+		"网页链接预览", "抓取网站图标", "抓取网页封面图", "排除域名",
+		"文本与图片智能预览", "验证码识别", "颜色值预览", "JSON 结构化预览", "图片二维码识别",
+		"文件智能预览", "视频文件元数据预览", "压缩包第一层预览", "CSV / TSV 表格预览", "电子表格预览 (XLSX)",
+	} {
 		if !ttDetail.HasText(want) {
 			t.Fatalf("expected %q on Smart Preview detail page; texts=%v", want, ttDetail.Texts())
 		}
@@ -98,6 +103,10 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 		t.Fatal("Smart Preview enricher detail must not render processor on_error selector")
 	}
 	saveSnap("smart-preview-detail-light.png", ttDetail)
+	if snapDir != "" {
+		ttTall := ui.NewTesterWith(desk.View, 1100, 1280, ui.TesterOptions{})
+		saveSnap("smart-preview-detail-full-light.png", ttTall)
+	}
 
 	desk.d.theme = "dark"
 	ttDetailDark := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{Dark: true})
@@ -109,7 +118,12 @@ func TestSmartPreviewSettingsListAndDetailRender(t *testing.T) {
 	desk.d.theme = "light"
 	desk.d.live.config.Config.Desktop.Language = "en"
 	ttDetailEn := ui.NewTesterWith(desk.View, 1100, 820, ui.TesterOptions{})
-	for _, want := range []string{"Smart Preview", "Enable Smart Preview", "Web link previews", "Fetch site icons", "Fetch link cover images", "Excluded domains", "Video file previews", "Video metadata previews"} {
+	for _, want := range []string{
+		"Smart Preview", "Enable Smart Preview",
+		"Web link previews", "Fetch site icons", "Fetch link cover images", "Excluded domains",
+		"Text & image smart previews", "Verification code detection", "Color swatch previews", "Structured JSON previews", "Image QR code decoding",
+		"File smart previews", "Video metadata previews", "Archive top-level previews", "CSV / TSV table previews", "Spreadsheet previews (XLSX)",
+	} {
 		if !ttDetailEn.HasText(want) {
 			t.Fatalf("expected %q on English Smart Preview detail page; texts=%v", want, ttDetailEn.Texts())
 		}

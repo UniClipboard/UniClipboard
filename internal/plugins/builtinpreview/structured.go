@@ -76,9 +76,9 @@ func ParseColor(text string) (RGBColor, bool) {
 
 type colorPreviewProvider struct{}
 
-func (colorPreviewProvider) AnnotationType() string        { return ColorAnnotation }
-func (colorPreviewProvider) RequiredTags() []string        { return nil }
-func (colorPreviewProvider) Enabled(resolvedSettings) bool { return true }
+func (colorPreviewProvider) AnnotationType() string          { return ColorAnnotation }
+func (colorPreviewProvider) RequiredTags() []string          { return nil }
+func (colorPreviewProvider) Enabled(s resolvedSettings) bool { return s.colorPreview }
 
 func (colorPreviewProvider) Enrich(_ context.Context, item plugin.Item, _ plugin.ActionSource, _ resolvedSettings, _ bool) (providerOutput, bool, error) {
 	if item.Type == "text" {
@@ -150,9 +150,9 @@ func ReadJSONPreview(text string, visit func(key string, raw jsontext.Value)) (J
 
 type jsonPreviewProvider struct{}
 
-func (jsonPreviewProvider) AnnotationType() string        { return JSONAnnotation }
-func (jsonPreviewProvider) RequiredTags() []string        { return nil }
-func (jsonPreviewProvider) Enabled(resolvedSettings) bool { return true }
+func (jsonPreviewProvider) AnnotationType() string          { return JSONAnnotation }
+func (jsonPreviewProvider) RequiredTags() []string          { return nil }
+func (jsonPreviewProvider) Enabled(s resolvedSettings) bool { return s.jsonPreview }
 
 func (jsonPreviewProvider) Enrich(_ context.Context, item plugin.Item, _ plugin.ActionSource, _ resolvedSettings, _ bool) (providerOutput, bool, error) {
 	if item.Type == "text" {

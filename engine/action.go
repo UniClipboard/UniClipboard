@@ -771,6 +771,31 @@ func (r *actionReader) Read(b []byte) (int, error) {
 
 func (r *actionReader) Close() error { r.once.Do(func() { r.err = r.close() }); return r.err }
 
+// actionReaderAt exposes io.ReaderAt for in-process enrichers when the backing
+// ContentReader supports random access (e.g., local files or in-memory blobs).
+type actionReaderAt struct {
+	*actionReader
+	cr *ContentReader
+}
+
+func (r *actionReaderAt) ReadAt(b []byte, off int64) (int, error) {
+	r.readMu.Lock()
+	defer r.readMu.Unlock()
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := r.cr.readAt(b, off)
+	if err != nil && r.ctx.Err() != nil {
+		return n, r.ctx.Err()
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		failure := sourceErr(r.ctx, err)
+		r.record(failure)
+		return n, failure
+	}
+	return n, err
+}
+
 // ResolveHistoryOpenPath returns the existing absolute local file or directory
 // path backing a stored history item for host-owned Quick Open.
 func (e *Engine) ResolveHistoryOpenPath(ctx context.Context, id HistoryID) (string, error) {

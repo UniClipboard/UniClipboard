@@ -9,6 +9,8 @@ Unic saves eligible copies, received items, and Action results in **local histor
 
 The desktop main window displays history in reverse chronological order, supporting both list and grid views, and loads more automatically as you scroll to the bottom. Select an item to preview text, images, files, and folders, and restore it to the system clipboard.
 
+With Plugins > Smart Preview enabled, file details can show top-level entries from ZIP, TAR, TAR.GZ, and TAR.ZST archives, plus headers and the first five data rows of CSV, TSV, and XLSX tables. The preview shows only part of the archive or table. Archive, CSV/TSV, and XLSX previews have separate switches in Smart Preview settings. Restart Desktop after changing these settings.
+
 ![Desktop history list/grid view toggle and item preview pane](/images/docs/core-features/history-views-and-preview.png)
 
 The main window uses these default shortcuts to open pages. You can change them in Settings > Shortcuts.
@@ -48,7 +50,7 @@ Both the desktop main window and [Quick Panel](./quick-panel) search local histo
 Searchable fields:
 
 - Text body; for HTML-only rich text, its visible text is searched.
-- **Filenames** of files and folders (file contents are not read).
+- **Filenames** of files and folders. When Smart Preview is enabled, search can also match selected top-level archive names, XLSX sheet names, and CSV, TSV, or XLSX headers. Full file contents and table data rows are not indexed.
 
 Search rules:
 

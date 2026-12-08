@@ -34,7 +34,14 @@ func (d *viewState) smartPreviewSettings(c *ui.Context, k desktopkit.Kit, cfg co
 	linkOn := s.LinkPreviewEnabled()
 	favOn := s.FetchFaviconEnabled()
 	thumbOn := s.FetchThumbnailEnabled()
+	otpOn := s.OTPPreviewEnabled()
+	colorOn := s.ColorPreviewEnabled()
+	jsonOn := s.JSONPreviewEnabled()
+	qrOn := s.QRPreviewEnabled()
 	videoOn := s.VideoPreviewEnabled()
+	archiveOn := s.ArchivePreviewEnabled()
+	csvOn := s.CSVPreviewEnabled()
+	sheetOn := s.SpreadsheetPreviewEnabled()
 
 	save := func(nextEnabled bool, next builtinpreview.Settings) {
 		en := nextEnabled
@@ -117,13 +124,74 @@ func (d *viewState) smartPreviewSettings(c *ui.Context, k desktopkit.Kit, cfg co
 		})
 	})
 
-	k.SettingsGroup(c.Key("smart-preview-video"), desktopkit.SettingsGroupProps{
-		Title:  d.tr("视频文件预览"),
-		Footer: d.tr("仅读取 MP4 / MOV / WebM / MKV / AVI 容器头信息，不解码视频画面，重启桌面端后生效。"),
+	k.SettingsGroup(c.Key("smart-preview-text-image"), desktopkit.SettingsGroupProps{
+		Title:  d.tr("文本与图片智能预览"),
+		Footer: d.tr("纯本地轻量解析，不发起网络请求。修改后重启桌面端生效。"),
+	}, func() {
+		k.SettingsRow(c.Key("otp-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("验证码识别"),
+			Description: d.tr("自动提取短信或消息中的一次性验证码，支持高亮展示与一键复制。"),
+		}, nil, func() {
+			if k.Switch(c, &otpOn, desktopkit.SwitchProps{
+				Label:    d.tr("验证码识别"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := otpOn
+				s.OTPPreview = &v
+				save(enabled, s)
+			}
+		})
+
+		k.SettingsRow(c.Key("color-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("颜色值预览"),
+			Description: d.tr("识别 #RGB、#RRGGBB 与 rgb() 色值并展示色块预览。"),
+		}, nil, func() {
+			if k.Switch(c, &colorOn, desktopkit.SwitchProps{
+				Label:    d.tr("颜色值预览"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := colorOn
+				s.ColorPreview = &v
+				save(enabled, s)
+			}
+		})
+
+		k.SettingsRow(c.Key("json-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("JSON 结构化预览"),
+			Description: d.tr("对 32 KB 以内的完整 JSON 对象或数组展示结构摘要与格式化视图。"),
+		}, nil, func() {
+			if k.Switch(c, &jsonOn, desktopkit.SwitchProps{
+				Label:    d.tr("JSON 结构化预览"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := jsonOn
+				s.JSONPreview = &v
+				save(enabled, s)
+			}
+		})
+
+		k.SettingsRow(c.Key("qr-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("图片二维码识别"),
+			Description: d.tr("自动解析 PNG 图片中的二维码内容，支持直接复制或打开。"),
+		}, nil, func() {
+			if k.Switch(c, &qrOn, desktopkit.SwitchProps{
+				Label:    d.tr("图片二维码识别"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := qrOn
+				s.QRPreview = &v
+				save(enabled, s)
+			}
+		})
+	})
+
+	k.SettingsGroup(c.Key("smart-preview-files"), desktopkit.SettingsGroupProps{
+		Title:  d.tr("文件智能预览"),
+		Footer: d.tr("均采用纯 Go 轻量头信息/流式解析，不解压或加载完整大文件。重启桌面端后生效。"),
 	}, func() {
 		k.SettingsRow(c.Key("video-preview"), desktopkit.SettingsRowProps{
 			Label:       d.tr("视频文件元数据预览"),
-			Description: d.tr("展示视频时长、画幅、分辨率与编解码信息，并支持按 4K、竖屏、HEVC、无音轨 等特征检索。"),
+			Description: d.tr("展示 MP4 / MOV / WebM / MKV / AVI 时长、画幅、分辨率与编解码信息，并支持按 4K、竖屏、HEVC、无音轨 等特征检索。"),
 		}, nil, func() {
 			if k.Switch(c, &videoOn, desktopkit.SwitchProps{
 				Label:    d.tr("视频文件元数据预览"),
@@ -131,6 +199,48 @@ func (d *viewState) smartPreviewSettings(c *ui.Context, k desktopkit.Kit, cfg co
 			}).Changed() {
 				v := videoOn
 				s.VideoPreview = &v
+				save(enabled, s)
+			}
+		})
+
+		k.SettingsRow(c.Key("archive-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("压缩包第一层预览"),
+			Description: d.tr("无需解压即可查看 ZIP / TAR / TAR.GZ / TAR.ZST 压缩包第一层目录与文件列表。"),
+		}, nil, func() {
+			if k.Switch(c, &archiveOn, desktopkit.SwitchProps{
+				Label:    d.tr("压缩包第一层预览"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := archiveOn
+				s.ArchivePreview = &v
+				save(enabled, s)
+			}
+		})
+
+		k.SettingsRow(c.Key("csv-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("CSV / TSV 表格预览"),
+			Description: d.tr("仅读取前 64 KB 自动识别分隔符并预览表头与前 5 行数据。"),
+		}, nil, func() {
+			if k.Switch(c, &csvOn, desktopkit.SwitchProps{
+				Label:    d.tr("CSV / TSV 表格预览"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := csvOn
+				s.CSVPreview = &v
+				save(enabled, s)
+			}
+		})
+
+		k.SettingsRow(c.Key("spreadsheet-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("电子表格预览 (XLSX)"),
+			Description: d.tr("流式解析 XLSX 工作表名称、表头与前 5 行数据，不加载整表。"),
+		}, nil, func() {
+			if k.Switch(c, &sheetOn, desktopkit.SwitchProps{
+				Label:    d.tr("电子表格预览 (XLSX)"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := sheetOn
+				s.SpreadsheetPreview = &v
 				save(enabled, s)
 			}
 		})

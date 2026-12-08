@@ -46,6 +46,8 @@ type entry struct {
 	jsonPreview                         *builtinpreview.JSONSummary
 	qrPreview                           string
 	videoPreview                        *builtinpreview.VideoPreview
+	archivePreview                      *builtinpreview.ArchivePreview
+	tablePreview                        *builtinpreview.TablePreview
 	previewRevision                     uint64
 }
 

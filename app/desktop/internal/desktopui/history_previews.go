@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"encoding/json/jsontext"
@@ -86,7 +87,7 @@ func (v *entry) refreshPreviews(ctx context.Context, client *api.Client, it api.
 	v.previewRevision = it.Revision
 	v.linkPreview, v.verificationCode = nil, ""
 	v.colorPreview, v.jsonPreview, v.qrPreview = nil, nil, ""
-	v.videoPreview = nil
+	v.videoPreview, v.archivePreview, v.tablePreview = nil, nil, nil
 	codeRange := v.verificationCandidate
 	if client == nil || !v.canLoadPreviews(it) {
 		return
@@ -142,6 +143,20 @@ func (v *entry) refreshPreviews(ctx context.Context, client *api.Client, it api.
 			var vp builtinpreview.VideoPreview
 			if json.Unmarshal(ann.Payload, &vp) == nil && vp.Valid() {
 				v.videoPreview = &vp
+			}
+		case builtinpreview.ArchiveAnnotation:
+			if it.Kind != "files" || v.archivePreview != nil {
+				continue
+			}
+			if ap, ok := builtinpreview.ParseArchivePreview(ann.Payload); ok {
+				v.archivePreview = &ap
+			}
+		case builtinpreview.TableAnnotation:
+			if it.Kind != "files" || v.tablePreview != nil {
+				continue
+			}
+			if tp, ok := builtinpreview.ParseTablePreview(ann.Payload); ok {
+				v.tablePreview = &tp
 			}
 		}
 	}
@@ -883,4 +898,241 @@ func nonEmptyTrimmedLines(s string) []string {
 		}
 	}
 	return out
+}
+
+func (d *viewState) archivePreviewExcerpt(ap builtinpreview.ArchivePreview) string {
+	var parts []string
+	if ap.Format != "" {
+		parts = append(parts, ap.Format)
+	}
+	if ap.TotalFiles > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", ap.TotalFiles, d.tr("个文件")))
+	}
+	if ap.TotalDirs > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", ap.TotalDirs, d.tr("个文件夹")))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (d *viewState) archivePreviewSummary(ap builtinpreview.ArchivePreview) string {
+	var summary []string
+	if ap.TotalFiles > 0 {
+		summary = append(summary, fmt.Sprintf("%d %s", ap.TotalFiles, d.tr("个文件")))
+	}
+	if ap.TotalDirs > 0 {
+		summary = append(summary, fmt.Sprintf("%d %s", ap.TotalDirs, d.tr("个文件夹")))
+	}
+	if ap.UncompressedBytes > 0 {
+		summary = append(summary, fmt.Sprintf("%s %s", d.tr("解压后"), humanBytes(ap.UncompressedBytes)))
+	}
+	return strings.Join(summary, " · ")
+}
+
+func (d *viewState) renderArchiveEntries(c *ui.Context, k desktopkit.Kit, entries []builtinpreview.ArchiveEntry, pal previewCardPalette) {
+	if len(entries) == 0 {
+		return
+	}
+	ui.Column(c.Key("entries")).Padding(8, 12).Gap(3).
+		Background(pal.insetBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+		limit := min(len(entries), 12)
+		for i := range limit {
+			d.renderArchiveEntryRow(c.Key(fmt.Sprint("ent", i)), k, entries[i])
+		}
+	})
+}
+
+func (d *viewState) renderArchiveEntryRow(c *ui.Context, k desktopkit.Kit, ent builtinpreview.ArchiveEntry) {
+	ui.Row(c).Padding(4, 6).Gap(8).AlignItems(ui.Center).Children(func() {
+		icon := desktopkit.IconFile
+		label := ent.Name
+		if ent.IsDir {
+			icon = desktopkit.IconFolder
+			label += "/"
+		}
+		k.Icon(c.Key("ic"), icon, 14)
+		ui.Text(c.Key("nm"), label).FontSize(12).Font("monospace").
+			TextColor(k.Color("text-primary")).SingleLine().Grow(1).MinWidth(0)
+		if meta := d.archiveEntryMeta(ent); meta != "" {
+			ui.Text(c.Key("sz"), meta).FontSize(11).Font("monospace").
+				TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+		}
+	})
+}
+
+func (d *viewState) archiveEntryMeta(ent builtinpreview.ArchiveEntry) string {
+	if ent.IsDir && ent.ChildCount > 0 {
+		return fmt.Sprintf("%d %s", ent.ChildCount, d.tr("项"))
+	}
+	if ent.Size > 0 {
+		return humanBytes(ent.Size)
+	}
+	return ""
+}
+
+func (d *viewState) renderArchivePreview(c *ui.Context, k desktopkit.Kit, v entry, ap builtinpreview.ArchivePreview, pal previewCardPalette) {
+	orangeBg, orangeFg := k.TagTint("orange")
+	displayName := cmp.Or(ap.Filename, d.entryTitle(v))
+	summary := d.archivePreviewSummary(ap)
+
+	ui.Column(c.Key("archive-preview")).Radius(12).Clip().
+		Background(pal.cardBg).Border(1, pal.border).Shrink(0).Children(func() {
+		ui.Row(c.Key("hero")).Padding(14, 15).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Box(c.Key("badge")).Size(42, 42).Radius(10).Background(orangeBg).Center().Shrink(0).Children(func() {
+				ui.Text(c.Key("fmt"), ap.Format).FontSize(10).FontWeight(700).Font("monospace").
+					TextColor(orangeFg).SingleLine()
+			})
+			ui.Column(c.Key("main")).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				k.Text(c.Key("name"), displayName, desktopkit.TextProps{
+					Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true,
+				})
+				if summary != "" {
+					ui.Text(c.Key("sub"), summary).FontSize(11.5).
+						TextColor(k.Color("text-secondary")).SingleLine()
+				}
+			})
+		})
+
+		d.renderArchiveEntries(c, k, ap.Entries, pal)
+
+		ui.Row(c.Key("footer")).Padding(8, 14).Gap(8).AlignItems(ui.Center).
+			Background(pal.footerBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+			shown := min(len(ap.Entries), 12)
+			footText := fmt.Sprintf(d.tr("第一层共 %d 项"), len(ap.Entries))
+			if ap.Truncated || len(ap.Entries) > shown {
+				footText = fmt.Sprintf(d.tr("仅显示第一层前 %d 项"), shown)
+			}
+			ui.Text(c.Key("foot-info"), footText).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
+			ui.Spacer(c)
+			ui.Text(c.Key("foot-fmt"), ap.Format).FontSize(11).Font("monospace").TextColor(k.Color("text-tertiary")).SingleLine()
+		})
+	})
+}
+
+func (d *viewState) tablePreviewExcerpt(tp builtinpreview.TablePreview) string {
+	var parts []string
+	if tp.Format != "" {
+		parts = append(parts, tp.Format)
+	}
+	if tp.TotalCols > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", tp.TotalCols, d.tr("列")))
+	}
+	if tp.TotalRows > 0 {
+		prefix := ""
+		if tp.EstimatedRows {
+			prefix = "~"
+		}
+		parts = append(parts, fmt.Sprintf("%s%d %s", prefix, tp.TotalRows, d.tr("行")))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (d *viewState) tablePreviewSubtitle(tp builtinpreview.TablePreview) string {
+	var sub []string
+	if tp.ActiveSheet != "" {
+		sub = append(sub, tp.ActiveSheet)
+	}
+	if len(tp.Sheets) > 1 {
+		sub = append(sub, fmt.Sprintf(d.tr("共 %d 个工作表"), len(tp.Sheets)))
+	}
+	if tp.TotalCols > 0 {
+		prefix := ""
+		if tp.EstimatedRows {
+			prefix = "~"
+		}
+		sub = append(sub, fmt.Sprintf("%s%d %s × %d %s", prefix, tp.TotalRows, d.tr("行"), tp.TotalCols, d.tr("列")))
+	}
+	return strings.Join(sub, " · ")
+}
+
+func (d *viewState) renderTableGrid(c *ui.Context, k desktopkit.Kit, tp builtinpreview.TablePreview, cols int, pal previewCardPalette) {
+	if cols <= 0 {
+		return
+	}
+	ui.Column(c.Key("grid")).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+		ui.Row(c.Key("hdr")).Padding(7, 12).Gap(8).Background(pal.footerBg).Children(func() {
+			for col := range cols {
+				ui.Text(c.Key(fmt.Sprint("h", col)), tp.Headers[col]).FontSize(11).FontWeight(600).
+					TextColor(k.Color("text-secondary")).SingleLine().Grow(1).Basis(0).MinWidth(0)
+			}
+		})
+		rowLimit := min(len(tp.Rows), 5)
+		for r := range rowLimit {
+			renderTableDataRow(c.Key(fmt.Sprint("r", r)), k, tp.Rows[r], cols, pal.border)
+		}
+	})
+}
+
+func renderTableDataRow(c *ui.Context, k desktopkit.Kit, row []string, cols int, border ui.Color) {
+	ui.Row(c).Padding(6, 12).Gap(8).BorderWidth(1, 0, 0, 0).BorderColor(border).Children(func() {
+		for col := range cols {
+			val := ""
+			if col < len(row) {
+				val = row[col]
+			}
+			ui.Text(c.Key(fmt.Sprint("c", col)), val).FontSize(11.5).
+				TextColor(k.Color("text-primary")).SingleLine().Grow(1).Basis(0).MinWidth(0)
+		}
+	})
+}
+
+func (d *viewState) renderTablePreview(c *ui.Context, k desktopkit.Kit, v entry, tp builtinpreview.TablePreview, pal previewCardPalette) {
+	greenBg, greenFg := k.TagTint("green")
+	displayName := cmp.Or(tp.Filename, d.entryTitle(v))
+	subtitle := d.tablePreviewSubtitle(tp)
+	cols := min(len(tp.Headers), 4)
+
+	ui.Column(c.Key("table-preview")).Radius(12).Clip().
+		Background(pal.cardBg).Border(1, pal.border).Shrink(0).Children(func() {
+		ui.Row(c.Key("hero")).Padding(14, 15).Gap(12).AlignItems(ui.Center).Children(func() {
+			ui.Box(c.Key("badge")).Size(42, 42).Radius(10).Background(greenBg).Center().Shrink(0).Children(func() {
+				ui.Text(c.Key("fmt"), tp.Format).FontSize(10).FontWeight(700).Font("monospace").
+					TextColor(greenFg).SingleLine()
+			})
+			ui.Column(c.Key("main")).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				k.Text(c.Key("name"), displayName, desktopkit.TextProps{
+					Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true,
+				})
+				if subtitle != "" {
+					ui.Text(c.Key("sub"), subtitle).FontSize(11.5).
+						TextColor(k.Color("text-secondary")).SingleLine()
+				}
+			})
+		})
+
+		if cols > 0 {
+			d.renderTableGrid(c, k, tp, cols, pal)
+		} else if len(tp.Sheets) > 0 {
+			renderTableSheetsOverview(c, k, tp.Sheets, pal)
+		}
+
+		ui.Row(c.Key("footer")).Padding(8, 14).Gap(8).AlignItems(ui.Center).
+			Background(pal.footerBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+			foot := fmt.Sprintf(d.tr("已预览前 %d 行"), len(tp.Rows))
+			if cols == 0 && len(tp.Sheets) > 0 {
+				foot = fmt.Sprintf(d.tr("共 %d 个工作表"), len(tp.Sheets))
+			} else if tp.TotalCols > cols {
+				foot += fmt.Sprintf(d.tr(" · 仅显示前 %d/%d 列"), cols, tp.TotalCols)
+			}
+			ui.Text(c.Key("foot-info"), foot).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
+			ui.Spacer(c)
+			right := tp.Format
+			if tp.Delimiter != "" {
+				right += " · " + tp.Delimiter
+			}
+			ui.Text(c.Key("foot-fmt"), right).FontSize(11).Font("monospace").TextColor(k.Color("text-tertiary")).SingleLine()
+		})
+	})
+}
+
+func renderTableSheetsOverview(c *ui.Context, k desktopkit.Kit, sheets []string, pal previewCardPalette) {
+	ui.Row(c.Key("sheets")).Padding(10, 14).Gap(6).AlignItems(ui.Center).
+		Background(pal.insetBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+		limit := min(len(sheets), 6)
+		for i := range limit {
+			ui.Box(c.Key(fmt.Sprint("sh", i))).Padding(3, 8).Radius(6).
+				Background(pal.cardBg).Border(1, pal.border).Shrink(0).Children(func() {
+				ui.Text(c.Key("nm"), sheets[i]).FontSize(11).TextColor(k.Color("text-primary")).SingleLine()
+			})
+		}
+	})
 }

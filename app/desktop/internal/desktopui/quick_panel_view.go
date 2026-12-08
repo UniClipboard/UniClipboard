@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
@@ -92,8 +91,8 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 			return
 		}
 		p.searchRow(c, k, a)
-		qpSlow := p.live != nil && p.live.d.live.showForegroundLoading()
-		qpPending := !p.queryDue.IsZero() || (p.live != nil && p.live.d.live.foregroundLoading)
+		qpSlow := p.live.d.live.showForegroundLoading()
+		qpPending := !p.queryDue.IsZero() || (p.live.d.live.foregroundLoading)
 		scroll := k.Scroll(c.Key("history-scroll")).Grow(1).MinHeight(0)
 		viewport := scroll.Bounds()
 		p.listViewport = viewport
@@ -146,10 +145,10 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 				}
 			})
 		})
-		if p.live != nil && p.queryDue.IsZero() {
+		if p.queryDue.IsZero() {
 			p.live.d.live.prefetchDetails(p.live.d, p.live.d.entries, first, last)
 		}
-		if p.live != nil && p.live.system != nil {
+		if p.live.system != nil {
 			failure := p.live.system.FailureMessage()
 			if failure == "" {
 				failure = p.pasteFailure
@@ -163,7 +162,7 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 			ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
 			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom))
 			shortcut := "⏎"
-			if p.live != nil && (p.live.system == nil || !p.live.system.CanPaste) {
+			if p.live.system == nil || !p.live.system.CanPaste {
 				shortcut = p.commandLabel() + "C"
 			}
 			qpKeycap(c, shortcut, a)
@@ -197,9 +196,9 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 			b.Children(func() {
 				ui.Text(c, p.tr("操作")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
 				hint := p.commandLabel() + "K"
-				if p.live != nil {
-					hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
-				}
+
+				hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+
 				if hint != "" {
 					qpKeycap(c, hint, a)
 				}
@@ -226,12 +225,12 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 	}
 }
 func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette) {
-	qpSlow := p.live != nil && p.live.d.live.showForegroundLoading()
-	qpPending := !p.queryDue.IsZero() || (p.live != nil && p.live.d.live.foregroundLoading)
+	qpSlow := p.live.d.live.showForegroundLoading()
+	qpPending := !p.queryDue.IsZero() || (p.live.d.live.foregroundLoading)
 	var overrides map[string][]string
-	if p.live != nil {
-		overrides = p.live.d.live.config.Config.Desktop.Shortcuts
-	}
+
+	overrides = p.live.d.live.config.Config.Desktop.Shortcuts
+
 	ui.Row(c).Height(48).Shrink(0).PaddingX(14).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.border).Children(func() {
 		if qpSlow {
 			ui.Spinner(c.Key("search-spin")).Size(16, 16).TextColor(a.primary).Shrink(0).AccessHidden(true)
@@ -387,9 +386,9 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 	}
 	handlers := map[binding]func(){}
 	var overrides map[string][]string
-	if p.live != nil {
-		overrides = p.live.d.live.config.Config.Desktop.Shortcuts
-	}
+
+	overrides = p.live.d.live.config.Config.Desktop.Shortcuts
+
 	commands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions:         p.openActions,
 		desktopkeys.PanelClear:           p.clear,
@@ -413,11 +412,6 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		command = ui.Ctrl
 	}
 	enter := func(plain, keep bool) {
-		if p.mode == "disconnected" {
-			p.mode = "history"
-			p.applySearch()
-			return
-		}
 		if p.menu != "" && !plain && !keep {
 			rows := p.actions()
 			if len(rows) > p.cursor && rows[p.cursor].enabled {
@@ -491,20 +485,9 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 				p.navigate(true)
 			case key.Mods == 0 && key.Key == ui.KeyEnter:
 				enter(false, false)
-			case key.Mods == 0 && key.Key == ui.KeyRight:
-				rows := p.actions()
-				if p.cursor >= 0 && p.cursor < len(rows) && rows[p.cursor].enabled && rows[p.cursor].id == "devices" {
-					p.runAction("devices")
-				}
-			case key.Mods == 0 && (key.Key == ui.KeyLeft || key.Key == ui.KeyBackspace):
-				if p.menu == "devices" {
-					p.menu = "main"
-					p.cursor = 0
-					p.update()
-				}
 			case key.Mods == command && key.Key == ui.KeyQ:
 				p.invalidateMerge()
-				if p.live != nil && p.live.system != nil {
+				if p.live.system != nil {
 					p.live.system.Dismiss(true)
 				}
 				p.visible = false
@@ -720,7 +703,7 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 	}
 	c.OnWindowShortcut(command, ui.KeyQ, func() {
 		p.invalidateMerge()
-		if p.live != nil && p.live.system != nil {
+		if p.live.system != nil {
 			p.live.system.Dismiss(true)
 		}
 		p.visible = false
@@ -1176,32 +1159,24 @@ func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette
 func (p *quickPanelState) emptyView(c *ui.Context, a qpPalette) {
 	title := p.tr("还没有剪贴板历史")
 	hint := p.tr("在任意设备上复制内容，都会出现在这里。")
-	if p.mode == "disconnected" {
-		title = p.tr("同步服务未响应")
-		hint = p.tr("本次唤起期间恢复会自动刷新列表。")
-	} else if p.live != nil && p.live.d.live.readError != "" {
+	switch {
+	case p.live.d.live.readError != "":
 		title = p.tr(p.live.d.live.readError)
-	} else if p.query != "" {
+	case p.query != "":
 		title = p.tr("没有匹配“") + p.query + p.tr("”的内容")
-		if len(p.multiIDs) > 0 {
-			hint = fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.multiIDs))
-		} else {
-			hint = p.tr("试试其他关键词或筛选条件")
-		}
-	} else if p.hasActiveFilter() {
+	case p.hasActiveFilter():
 		title = p.tr("没有符合条件的内容")
+	}
+	if p.live.d.live.readError == "" && p.hasActiveFilter() {
+		hint = p.tr("试试其他关键词或筛选条件")
 		if len(p.multiIDs) > 0 {
 			hint = fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.multiIDs))
-		} else {
-			hint = p.tr("试试其他关键词或筛选条件")
 		}
 	}
 	ui.Column(c).FillWidth().MinHeight(220).Gap(10).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).Role(ui.RoleHeading).FontSize(15 * zoomScale(p.textZoom)).Bold()
 		ui.Text(c, hint).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-		if p.mode == "disconnected" {
-			ui.Button(c, p.tr("立即重连")).KeepFocus().OnClick(func() { p.mode = "history"; p.applySearch(); p.update() })
-		} else if p.hasActiveFilter() {
+		if p.hasActiveFilter() {
 			options := p.relaxations()
 			if len(options) > 0 {
 				ui.Text(c, p.tr("试试放宽：")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
@@ -1258,9 +1233,7 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 			p.telemetry.onPreviewReady(e.id)
 		}
 		title := p.tr("操作")
-		if p.menu == "devices" {
-			title = p.tr("发送到")
-		} else if p.menu == "" && e != nil {
+		if p.menu == "" {
 			title = p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
 		}
 		header := ui.Text(c, title).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0)
@@ -1305,14 +1278,8 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 				case "图片":
 					p.quickImage(*e).element(c).FillWidth().Height(230).Fit(ui.Contain).Label(e.title)
 				case "富文本":
-					if p.live != nil {
-						ui.Text(c, e.text).FontSize(14 * zoomScale(p.textZoom)).FillWidth().Selectable()
-						break
-					}
-					if p.richPreview == nil {
-						p.richPreview = richtext.NewDocument(richtext.ParseHTML("<h2>设计评审记录</h2><p>确认列表高度与<strong>键盘操作</strong>。</p><ul><li>保留清晰的选中状态。</li><li>核对浅色和深色主题。</li></ul>"))
-					}
-					richtext.EditorBase(c, p.richPreview, richtext.EditorOptions{Label: p.tr("富文本预览"), ReadOnly: true}).FillWidth().Height(200)
+					ui.Text(c, e.text).FontSize(14 * zoomScale(p.textZoom)).FillWidth().Selectable()
+
 				case "链接":
 					ui.Text(c, e.title).FontSize(14 * zoomScale(p.textZoom)).Bold().FillWidth().Selectable()
 					ui.Text(c, e.text).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet).FillWidth().Selectable()
@@ -1343,11 +1310,8 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 }
 
 func (p *quickPanelState) pasteTargetLabel() string {
-	if p.live != nil {
-		if p.live.system != nil && p.live.system.CanPaste {
-			return p.tr("粘贴到 ") + p.live.system.TargetName
-		}
-		return p.tr("复制到剪贴板")
+	if p.live.system != nil && p.live.system.CanPaste {
+		return p.tr("粘贴到 ") + p.live.system.TargetName
 	}
-	return p.tr("粘贴到 TextEdit")
+	return p.tr("复制到剪贴板")
 }

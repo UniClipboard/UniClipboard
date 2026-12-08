@@ -121,7 +121,7 @@ func (d *viewState) nextSidebarAnnouncement() (announcements.Announcement, bool)
 }
 
 func (d *viewState) ensureRemoteAnnouncementsLoaded() {
-	if d.live == nil || !d.live.loaded || d.announcement.fetchInFlight {
+	if !d.live.loaded || d.announcement.fetchInFlight {
 		return
 	}
 	locale := d.currentLanguage()

@@ -25,7 +25,7 @@ func TestDemoProductionWorkspaces(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	opt := demoOptions{page: "history", theme: "light", quickState: "history"}
-	demo, err := newDemo(ctx, opt)
+	demo, err := newDemoHost(ctx, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func assertViewText(t *testing.T, view *ui.Tester, text string) {
 }
 
 func TestDemoHistoryWriteAndEventStream(t *testing.T) {
-	demo, err := newDemo(t.Context(), demoOptions{theme: "light"})
+	demo, err := newDemoHost(t.Context(), demoOptions{theme: "light"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestDemoSeedWorkspaces(t *testing.T) {
 		title = "Q4 桌面端发布检查清单"
 	}
 
-	main, err := newDemo(t.Context(), demoOptions{page: "history", theme: "dark", seedPath: path})
+	main, err := newDemoHost(t.Context(), demoOptions{page: "history", theme: "dark", seedPath: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestDemoSeedWorkspaces(t *testing.T) {
 		{"history", title}, {"empty", "还没有剪贴板历史"}, {"disconnected", "无法完成搜索"},
 	} {
 		t.Run(scenario.mode, func(t *testing.T) {
-			demo, err := newDemo(t.Context(), demoOptions{page: "quick-panel", quickState: scenario.mode, theme: "dark", seedPath: path})
+			demo, err := newDemoHost(t.Context(), demoOptions{page: "quick-panel", quickState: scenario.mode, theme: "dark", seedPath: path})
 			if err != nil {
 				t.Fatal(err)
 			}

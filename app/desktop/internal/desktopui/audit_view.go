@@ -166,9 +166,8 @@ func (d *viewState) renderAuditTraceRow(c *ui.Context, k desktopkit.Kit, pal aud
 		d.audit.returnTraceID = ""
 		d.selectAuditTrace(tr.TraceID)
 		d.audit.detailOpen = true
-		if d.live != nil {
-			d.live.loadAuditDetail(d, tr.TraceID, false)
-		}
+
+		d.live.loadAuditDetail(d, tr.TraceID, false)
 	}
 }
 
@@ -970,9 +969,9 @@ func (d *viewState) renderAuditLineageBanner(c *ui.Context, k desktopkit.Kit, pa
 			d.audit.returnTraceID = d.audit.selectedID
 		}
 		d.selectAuditTrace(targetTraceID)
-		if d.live != nil {
-			d.live.loadAuditDetail(d, targetTraceID, false)
-		}
+
+		d.live.loadAuditDetail(d, targetTraceID, false)
+
 	})
 }
 

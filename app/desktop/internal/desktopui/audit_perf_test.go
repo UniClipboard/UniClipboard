@@ -91,8 +91,9 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 	shotDir := os.Getenv("UNIC_AUDIT_PERF_SCREENSHOT_DIR")
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("audit", theme)
+			d := newFixtureDesktop(t, "audit", theme)
 			d.audit.nav.Value = "perf"
+			d.live.cancel()
 			d.audit.perf.loaded = true
 			d.audit.perf.data = sampleAuditPerfData()
 
@@ -286,9 +287,10 @@ func sampleAuditPerfSeededData(base time.Time) (engine.AuditPluginPerfResult, en
 func TestAuditPerfSeededEvidence(t *testing.T) {
 	base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
 	perf, bg := sampleAuditPerfSeededData(base)
-	d := newDemo("audit", "light")
+	d := newFixtureDesktop(t, "audit", "light")
 	d.audit.nav.Value = "perf"
 	d.audit.perf.window = "24h"
+	d.live.cancel()
 	d.audit.perf.loaded = true
 	d.audit.perf.data = perf
 	d.audit.perf.backgroundLoaded = true
@@ -405,7 +407,7 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	capture(tt, 24)
 
 	// 9. Dark mode top & bottom screenshots + video pan
-	dDark := newDemo("audit", "dark")
+	dDark := newFixtureDesktop(t, "audit", "dark")
 	dDark.audit.nav.Value = "perf"
 	dDark.audit.perf.window = "24h"
 	dDark.audit.perf.loaded = true

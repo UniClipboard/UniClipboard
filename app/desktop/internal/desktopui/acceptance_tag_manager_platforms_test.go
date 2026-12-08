@@ -15,7 +15,7 @@ func scenarioTagManagerPlatforms(t *testing.T) {
 		for _, theme := range []string{"dark", "light"} {
 			t.Run(skin+"/"+theme, func(t *testing.T) {
 
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if err := tt.Click("管理标签"); err != nil {
@@ -50,9 +50,9 @@ func scenarioTagManagerPlatforms(t *testing.T) {
 				}
 				tt.Type("自定义标签")
 				tt.Key(0, ui.KeyEnter)
-				if d.tagCount("custom:0") != 1 || len(d.entries) != 22 {
-					t.Fatal("entry assignment did not share the tag registry")
-				}
+				waitFixtureView(t, tt, func() bool {
+					return d.tagCount("自定义标签") == 1 && len(d.entries) == 22
+				})
 			})
 		}
 	}

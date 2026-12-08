@@ -13,6 +13,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 func (s *Server) registerHistory() {
@@ -62,6 +63,7 @@ func (s *Server) tags() []string {
 			set[tag] = struct{}{}
 		}
 	}
+	delete(set, plugin.TagFavorite)
 	return slices.Sorted(maps.Keys(set))
 }
 
@@ -167,7 +169,7 @@ func (r record) matches(q engine.HistorySearchQuery) bool {
 	if len(q.TextTerms) == 0 {
 		return true
 	}
-	text := strings.ToLower(r.preview)
+	text := strings.ToLower(r.title + " " + r.preview)
 	return !slices.ContainsFunc(q.TextTerms, func(term string) bool {
 		return !strings.Contains(text, strings.ToLower(term))
 	})
@@ -186,6 +188,11 @@ func extension(name string) string {
 
 func (r record) hit(terms []string) api.HistorySearchHit {
 	text := r.preview
+	if len(terms) == 0 || !slices.ContainsFunc(terms, func(term string) bool {
+		return !strings.Contains(strings.ToLower(r.title), strings.ToLower(term))
+	}) {
+		text = cmp.Or(r.title, r.preview)
+	}
 	hit := api.HistorySearchHit{Item: r.item, Preview: engine.HistorySearchPreview{Text: text}}
 	if len(terms) == 0 {
 		return hit
@@ -316,6 +323,10 @@ func (s *Server) restoreHistory(w http.ResponseWriter, _ *http.Request, row *rec
 				view.Text = string(row.parts[i].data)
 			}
 		}
+	}
+	if len(row.item.Parts) > 0 && len(view.Files)+len(view.Formats) == 0 {
+		fail(w, http.StatusNotFound, "demo history content unavailable")
+		return
 	}
 	s.clipboard = view
 	reply(w, engine.RestoreSyncResult{LocalApplied: true, SyncDisposition: engine.SyncNotRequested})

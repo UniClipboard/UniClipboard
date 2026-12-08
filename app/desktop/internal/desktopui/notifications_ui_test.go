@@ -19,7 +19,7 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.pending = []pendingDevice{
 		{
 			id:          "dev-m02",
@@ -110,7 +110,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.pending = nil
 	d.live = &liveState{
 		ctx:         ctx,
@@ -208,7 +208,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 		}
 
 		// 1. History page (dark) with red badge on 管理设备… and pending guidance toast.
-		sd := newDemo("history", "dark")
+		sd := newFixtureDesktop(t, "history", "dark")
 		sd.pending = []pendingDevice{
 			{
 				id:          "dev-m02",
@@ -269,7 +269,7 @@ func TestNotificationSettingsPageAndRoutes(t *testing.T) {
 			{"04-settings-notifications-dark.png", "dark", true, "granted"},
 			{"05-settings-notifications-light-denied.png", "light", false, "denied"},
 		} {
-			nd := newDemo("settings", tc.theme)
+			nd := newFixtureDesktop(t, "settings", tc.theme)
 			nd.pending = nil
 			nd.settings.Value = "notifications"
 			nd.live = &liveState{

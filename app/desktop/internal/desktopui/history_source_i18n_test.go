@@ -76,7 +76,7 @@ func TestHistorySourceLabelsUseCurrentLanguage(t *testing.T) {
 			}
 		})
 	}
-	d.live = nil
+	d.live.loaded = false
 	d.language = "en"
 	if got := d.sourceName("local"); got != "This device" {
 		t.Errorf("local label without a catalogue = %q", got)

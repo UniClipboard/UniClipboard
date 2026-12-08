@@ -124,7 +124,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q := newLiveQuick(p.ctx, p.client, "system", p.root)
 	q.live.d.live.config.Config = p.settings()
 	q.live.d.preferredLanguages = append([]string(nil), p.preferredLanguages...)
-	q.live.d.language = q.live.d.currentLanguage()
+	q.live.d.language = q.live.d.live.config.Config.Desktop.Language
 	q.live.d.devices = []device{{id: "local"}}
 	q.query, q.kind, q.chips = p.resume.query, p.resume.kind, p.resume.chips
 	q.favoriteOnly = p.resume.favoriteOnly
@@ -395,4 +395,9 @@ func (s *Desktop) OpenFromPanel(action string) {
 	case action == "main":
 		s.d.page = "history"
 	}
+}
+
+// SetQuickPanelOpener delegates opening the independent panel window to the host.
+func (s *Desktop) SetQuickPanelOpener(open func(theme string)) {
+	s.d.openQuickPanel = func() { open(s.d.theme) }
 }

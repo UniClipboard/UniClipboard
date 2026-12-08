@@ -8,7 +8,7 @@ The visual source is official MIT BoardUI export `ec5c5eb3e29c2441be63b9422cd54f
 
 The page composition has historical lineage in local `main` commit `8dd3796f8bbb6b1e1e07ee352a4e65e4341f56e7`; the Quick Panel interaction model has a separate GPUI lineage documented in its [guide](QUICK-PANEL-DEMO.md). Those references explain product structure. They do not select the current visual skin or establish BoardUI pixel parity.
 
-The standalone demo uses 22 fabricated history entries and four devices. Operations remain in memory. Restarting restores fixtures. Copy/send show simulated effects; they do not write the system clipboard or send data. Settings retain session values without configuring the OS or real application. The GUI and Quick Panel use the production service binding with an in-process local API handler. The production entry connects to the local service over a socket.
+The standalone demo uses fabricated history and devices. The GUI and Quick Panel send requests through the production local API client to an in-process handler. Copy, send and configuration requests only change in-memory state. Restarting restores the fixtures. The production entry connects to the local service over a socket.
 
 | Current owner | Responsibility |
 | --- | --- |

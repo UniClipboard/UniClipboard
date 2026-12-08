@@ -83,7 +83,7 @@ func scenarioSourceApplication(t *testing.T) {
 					}
 					t.Run(fmt.Sprintf("%s-%s-%s-%d", skin, theme, sample.name, width), func(t *testing.T) {
 
-						d := newDemo("history", theme)
+						d := newFixtureDesktop(t, "history", theme)
 						d.language = "zh-CN"
 						item := api.HistoryItem{ID: "source-record", Kind: "text", Origin: "remote_device", DeviceID: "remote-workstation", CreatedAt: time.Now().UnixMilli(), SourceApplication: sample.app}
 						v := projectHistory(item)
@@ -168,7 +168,7 @@ func scenarioSourceApplication(t *testing.T) {
 			}
 			t.Run(skin+"-"+theme+"-selection", func(t *testing.T) {
 
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				d.language = "zh-CN"
 				a := projectHistory(api.HistoryItem{ID: "first", Kind: "text", SourceApplication: application("Example Editor", encoded.Bytes()), CreatedAt: time.Now().UnixMilli()})
 				a.title = "With application"

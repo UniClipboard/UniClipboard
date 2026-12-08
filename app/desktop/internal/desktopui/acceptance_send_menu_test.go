@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // Failure cases: sending without a choice; a legacy system-menu request; stale
@@ -18,7 +19,7 @@ func scenarioSendDeviceMenu(t *testing.T) {
 	type result struct {
 		Theme, Choice string
 		Items         []string
-		Notice        string
+		Targets       []string
 	}
 	var results []result
 	defer func() {
@@ -41,13 +42,19 @@ func scenarioSendDeviceMenu(t *testing.T) {
 		for _, choice := range []string{"所有设备", "工作电脑", "Linux 工作站", "我的手机", "cancel", "updated"} {
 			t.Run(theme+"/"+choice, func(t *testing.T) {
 
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if choice == "updated" {
-					d.devices[1].name = "办公室电脑"
-					d.devices = slices.DeleteFunc(d.devices, func(v device) bool { return v.id == "phone" })
-					tt.Frame()
+					if _, err := d.live.client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.deviceByID("windows").revision, Name: "办公室电脑"}); err != nil {
+						t.Fatal(err)
+					}
+					if err := d.live.client.UnpairAt(t.Context(), "phone", d.deviceByID("phone").revision); err != nil {
+						t.Fatal(err)
+					}
+					waitFixtureView(t, tt, func() bool {
+						return d.deviceByID("windows").name == "办公室电脑" && d.deviceByID("phone") == nil
+					})
 				}
 				trigger, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到…")
 				if !ok {
@@ -70,12 +77,13 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				if len(boarduiMenuItems(tt)) == 0 {
 					t.Fatal("in-window popup has no accessible menu/listbox items")
 				}
-				if d.notice != "" {
+				if d.live.sendCancel != nil {
 					t.Fatal("opening menu performed send")
 				}
+				var targets []string
 				if choice == "cancel" {
 					tt.Key(0, ui.KeyEscape)
-					if d.notice != "" {
+					if d.live.sendCancel != nil {
 						t.Fatal("cancelling performed send")
 					}
 				} else {
@@ -89,11 +97,25 @@ func scenarioSendDeviceMenu(t *testing.T) {
 					if err := boarduiChooseMenu(tt, target); err != nil {
 						t.Fatal(err)
 					}
-					if d.notice != "演示：已发送到"+target {
-						t.Fatalf("wrong send target: %s", d.notice)
+					waitFixtureView(t, tt, func() bool { return d.live.sendCancel == nil })
+					ops, err := d.live.client.Operations(t.Context(), api.OperationsFilter{HistoryID: d.selected})
+					if err != nil || len(ops) != 1 {
+						t.Fatalf("expected one send operation: %v, %v", ops, err)
+					}
+					for _, status := range ops[0].Targets {
+						targets = append(targets, status.TargetID)
+					}
+					var want []string
+					for _, device := range d.devices {
+						if device.id != "local" && (target == "所有设备" || device.name == target) {
+							want = append(want, device.id)
+						}
+					}
+					if !slices.Equal(targets, want) {
+						t.Fatalf("send targets = %v, want %v", targets, want)
 					}
 				}
-				results = append(results, result{theme, choice, items, d.notice})
+				results = append(results, result{theme, choice, items, targets})
 			})
 		}
 	}

@@ -73,7 +73,7 @@ func Run(args []string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	demo, err := newDemo(ctx, opt)
+	demo, err := newDemoHost(ctx, opt)
 	if err != nil {
 		return err
 	}

@@ -24,15 +24,10 @@ func withFavoriteTag(tags []string, on bool) []string {
 
 func (d *viewState) allFavorited(ids []string) bool {
 	for _, id := range ids {
-		if d.live != nil {
-			if !slices.Contains(d.live.items[id].Tags, plugin.TagFavorite) {
-				return false
-			}
-			continue
-		}
-		if !slices.ContainsFunc(d.entries, func(e entry) bool { return e.id == id && e.pinned }) {
+		if !slices.Contains(d.live.items[id].Tags, plugin.TagFavorite) {
 			return false
 		}
+		continue
 	}
 	return len(ids) > 0
 }
@@ -46,14 +41,7 @@ func (d *viewState) toggleFavorites(ids []string) {
 		return
 	}
 	on := !d.allFavorited(ids)
-	if d.live == nil {
-		for i := range d.entries {
-			if slices.Contains(ids, d.entries[i].id) {
-				d.entries[i].pinned = on
-			}
-		}
-		return
-	}
+
 	if d.live.busy {
 		return
 	}

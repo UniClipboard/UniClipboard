@@ -138,7 +138,7 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				// These values are intentionally hostile old overrides. They must no
 				// longer choose a skin on any host. They are not native OS acceptance.
 				t.Setenv("UNIC_UI_SKIN", override)
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				selected := d.selected
 				titles := make([]string, len(d.entries))
 				for i := range d.entries {
@@ -196,7 +196,7 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 					t.Fatal("settings value did not survive return")
 				}
 				capture(tt, label+"-returned")
-				p := newQuickDemo(theme, "history")
+				p := newFixtureQuick(t, theme, "history")
 				var quickTheme ui.Theme
 				qt := ui.NewTesterWith(func(c *ui.Context) { p.panel(c); quickTheme = *c.Theme() }, 380, 366, ui.TesterOptions{Dark: dark})
 				validateTheme(t, quickTheme, dark, label+" quick panel")

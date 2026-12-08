@@ -50,19 +50,9 @@ type qpAction struct {
 	enabled             bool
 }
 
-// qpEffect is the complete simulated host boundary. It never calls OS services.
-type qpEffect struct {
-	Action   string
-	Entry    string
-	Target   string `json:",omitempty"`
-	Text     string `json:",omitempty"`
-	Plain    bool   `json:",omitempty"`
-	KeepOpen bool   `json:",omitempty"`
-}
 type quickPanelState struct {
-	colors       *boardui.ColorTheme
-	previewImage ui.ImageSource
-	language     string
+	colors *boardui.ColorTheme
+
 	live         *quickLive
 	telemetry    *qpTelemetry
 	richPreview  *richtext.Document
@@ -83,18 +73,18 @@ type quickPanelState struct {
 	imageID     string
 	imagePan    ui.Point
 
-	theme, mode, query, kind                       string
-	favoriteOnly                                   bool
-	multiMode                                      bool
-	listBrowsing                                   bool
-	composing                                      bool
-	suppressSpaceText                              bool
-	suppressSpaceQuery                             string
-	commandLabelOverride                           string
-	multiIDs                                       []string
-	multiEntries                                   map[string]qpEntry
-	mergeSepID                                     string
-	stackDisplayMode                               string
+	theme, query, kind   string
+	favoriteOnly         bool
+	multiMode            bool
+	listBrowsing         bool
+	composing            bool
+	suppressSpaceText    bool
+	suppressSpaceQuery   string
+	commandLabelOverride string
+	multiIDs             []string
+	multiEntries         map[string]qpEntry
+	mergeSepID           string
+
 	mergeBusy                                      bool
 	mergeSince                                     time.Time
 	mergeGen                                       uint64
@@ -115,20 +105,20 @@ type quickPanelState struct {
 	satelliteScroll                                ui.ScrollState
 	queryDue, previewDue                           time.Time
 	now                                            time.Time
-	effects                                        []qpEffect
-	input                                          ui.Handle
-	anchor, listViewport, searchInputBounds        ui.Rect
-	pointerX, pointerY                             float32
-	pointerKnown                                   bool
-	onUpdate                                       func()
-	onStartStack                                   func([]string)
-	panelInvalidate, satelliteInvalidate           func()
-	suggestInvalidate                              func()
-	measureText                                    func(float32, ...ui.Span) (float32, float32)
-	satelliteWidth, satelliteHeight                int
-	satelliteAnchor                                mygo.Rectangle
-	syncSuggestions                                func(mygo.Rectangle, int)
-	suggestionCache                                qpSuggestionCache
+
+	input                                   ui.Handle
+	anchor, listViewport, searchInputBounds ui.Rect
+	pointerX, pointerY                      float32
+	pointerKnown                            bool
+	onUpdate                                func()
+	onStartStack                            func([]string)
+	panelInvalidate, satelliteInvalidate    func()
+	suggestInvalidate                       func()
+	measureText                             func(float32, ...ui.Span) (float32, float32)
+	satelliteWidth, satelliteHeight         int
+	satelliteAnchor                         mygo.Rectangle
+	syncSuggestions                         func(mygo.Rectangle, int)
+	suggestionCache                         qpSuggestionCache
 }
 
 func (p *quickPanelState) update() {
@@ -211,7 +201,7 @@ func (p *quickPanelState) tick(c *ui.Context) {
 				if p.visible {
 					p.invalidateMerge()
 					p.telemetry.setOutcome("dismissed_blur")
-					if p.live != nil && p.live.system != nil {
+					if p.live.system != nil {
 						p.live.system.Dismiss(false)
 					}
 					p.visible = false
@@ -220,10 +210,10 @@ func (p *quickPanelState) tick(c *ui.Context) {
 			}
 		}
 	}
-	if p.live != nil {
-		p.live.d.live.bindWake(c)
-		p.live.poll(p)
-	}
+
+	p.live.d.live.bindWake(c)
+	p.live.poll(p)
+
 	if p.mergeBusy && !p.mergeSince.IsZero() {
 		showAt := p.mergeSince.Add(foregroundLoadingIndicatorDelay)
 		if p.now.Before(showAt) {
@@ -254,9 +244,8 @@ func (p *quickPanelState) tick(c *ui.Context) {
 			p.update()
 			if previewChanged {
 				c.Invalidate()
-				if p.live != nil {
-					p.live.poll(p)
-				}
+
+				p.live.poll(p)
 			}
 		} else {
 			c.After(p.previewDue.Sub(p.now))
@@ -336,50 +325,27 @@ func (p *quickPanelState) normalizeFilters() {
 	}
 }
 func (p *quickPanelState) applySearch() {
-	if p.live != nil {
-		p.rows = nil
-		p.entries = nil
-		// Reopening the same query can reuse an unchanged service revision.
-		// Rebuild the cleared projection even when no new result serial arrives.
-		p.live.seen = 0
-		p.live.resetSelection = true
-		p.previewID = ""
-		p.pendingPreview = ""
-		p.previewDue = time.Time{}
-		p.selected = 0
-		p.hovered = -1
-		p.gridTop = 0
-		p.revealSelection = true
-		p.keyboard = true
-		p.anchor = ui.Rect{}
-		p.update()
-		p.normalizeFilters()
-		l := p.live.d.live
-		l.invalidateSearch()
-		p.telemetry.onSearchStart("remote_query")
-		l.loadHistory(p.live.d, false)
-		return
-	}
-	p.normalizeFilters()
-	p.relaxCursor = 0
 	p.rows = nil
-	p.revealSelection = true
-	p.selected = 0
-	p.hovered = -1
-	p.gridTop = 0
-	p.keyboard = true
-	p.anchor = ui.Rect{}
-	if p.mode == "history" {
-		for _, e := range p.entries {
-			if p.matches(e, -1) {
-				p.rows = append(p.rows, e)
-			}
-		}
-	}
+	p.entries = nil
+	// Reopening the same query can reuse an unchanged service revision.
+	// Rebuild the cleared projection even when no new result serial arrives.
+	p.live.seen = 0
+	p.live.resetSelection = true
 	p.previewID = ""
 	p.pendingPreview = ""
 	p.previewDue = time.Time{}
-	p.schedulePreview()
+	p.selected = 0
+	p.hovered = -1
+	p.gridTop = 0
+	p.revealSelection = true
+	p.keyboard = true
+	p.anchor = ui.Rect{}
+	p.update()
+	p.normalizeFilters()
+	l := p.live.d.live
+	l.invalidateSearch()
+	p.telemetry.onSearchStart("remote_query")
+	l.loadHistory(p.live.d, false)
 }
 func (p *quickPanelState) activeIndex() int {
 	at := p.selected
@@ -455,13 +421,12 @@ func (p *quickPanelState) suggestions() []qpFilter {
 		return nil
 	}
 	key := qpSuggestionKey{
-		query: p.query, kind: p.kind, language: p.language,
+		query: p.query, kind: p.kind, language: p.live.d.currentLanguage(),
 		start: p.queryStart, end: p.queryEnd, favoriteOnly: p.favoriteOnly, live: p.live,
 	}
-	if p.live != nil {
-		key.language = p.live.d.currentLanguage()
-		key.sourcesRevision = p.live.d.live.suggestionSourcesRevision
-	}
+
+	key.sourcesRevision = p.live.d.live.suggestionSourcesRevision
+
 	if key == cache.key && slices.Equal(p.chips, cache.chips) {
 		return cache.options
 	}
@@ -572,28 +537,7 @@ func (p *quickPanelState) tagSuggestionCandidates() []qpCandidate {
 			rawLabel:     "已收藏",
 		})
 	}
-	if p.live == nil {
-		for _, item := range [][2]string{
-			{plugin.TagLink, "链接"},
-			{plugin.TagCode, "代码"},
-			{plugin.TagImage, "图片"},
-			{plugin.TagFiles, "文件"},
-			{plugin.TagFolder, "文件夹"},
-			{"工作", "工作"},
-			{"开发", "开发"},
-			{"设计", "设计"},
-		} {
-			val := item[1]
-			pool = append(pool, qpCandidate{
-				filter:       qpFilter{dimension: "tag", value: val, label: "#" + val},
-				matchDim:     "tag",
-				matchValue:   item[0],
-				displayLabel: p.tr(val),
-				rawLabel:     val,
-			})
-		}
-		return pool
-	}
+
 	seen := map[string]bool{}
 	addTag := func(id string) {
 		if id == "" || id == plugin.TagFavorite || seen[id] {
@@ -624,22 +568,7 @@ func (p *quickPanelState) tagSuggestionCandidates() []qpCandidate {
 
 func (p *quickPanelState) sourceSuggestionCandidates() []qpCandidate {
 	var pool []qpCandidate
-	if p.live == nil {
-		for _, v := range []string{"本机", "工作电脑", "Linux 工作站", "我的手机"} {
-			matchVal := v
-			if v == "本机" {
-				matchVal = "local"
-			}
-			pool = append(pool, qpCandidate{
-				filter:       qpFilter{dimension: "source", value: v, label: "@" + v},
-				matchDim:     "source",
-				matchValue:   matchVal,
-				displayLabel: p.tr(v),
-				rawLabel:     v,
-			})
-		}
-		return pool
-	}
+
 	seen := map[string]bool{}
 	for _, v := range p.live.d.live.catalogue["source"] {
 		if v.Value == "" || seen[v.Value] {
@@ -678,18 +607,7 @@ func (p *quickPanelState) sourceSuggestionCandidates() []qpCandidate {
 
 func (p *quickPanelState) extensionSuggestionCandidates() []qpCandidate {
 	var pool []qpCandidate
-	if p.live == nil {
-		for _, ext := range []string{"txt", "md", "jpg", "png", "pdf", "ts", "js", "json", "rs", "go"} {
-			pool = append(pool, qpCandidate{
-				filter:       qpFilter{dimension: "extension", value: ext, label: "." + ext, replace: true},
-				matchDim:     "extension",
-				matchValue:   ext,
-				displayLabel: "." + ext,
-				rawLabel:     ext,
-			})
-		}
-		return pool
-	}
+
 	for _, v := range p.live.d.live.catalogue["extension"] {
 		if v.Value == "" {
 			continue
@@ -782,53 +700,29 @@ func (p *quickPanelState) tab(reverse bool) {
 	p.suggestFocused = false
 }
 func (p *quickPanelState) restore(paste, plain, keep bool) {
-	if p.live != nil {
-		if p.live.d.live.busy {
-			return
-		}
-		e := p.active()
-		if e == nil || !p.queryDue.IsZero() {
-			return
-		}
-		if plain && e.kind != "文本" && e.kind != "富文本" {
-			return
-		}
-		if p.live.system == nil {
-			return
-		}
-		p.pasteFailure = ""
-		_ = p.live.system.Start(e.id, plain, paste, keep)
-		p.menu = ""
-		p.update()
-		return
-	}
-
-	if !p.queryDue.IsZero() {
+	if p.live.d.live.busy {
 		return
 	}
 	e := p.active()
-	if e == nil {
+	if e == nil || !p.queryDue.IsZero() {
 		return
 	}
-	if e.lost {
+	if plain && e.kind != "文本" && e.kind != "富文本" {
 		return
 	}
-	action := "copy"
-	if paste {
-		action = "paste"
+	if p.live.system == nil {
+		return
 	}
-	p.effects = append(p.effects, qpEffect{Action: action, Entry: e.id, Target: "TextEdit", Plain: plain, KeepOpen: keep})
+	p.pasteFailure = ""
+	_ = p.live.system.Start(e.id, plain, paste, keep)
 	p.menu = ""
-	if !keep {
-		p.visible = false
-	}
 	p.update()
 }
 func (p *quickPanelState) actions() []qpAction {
 	if p.inMultiSelect() {
 		canMerge, _ := p.mergeEligibility()
 		visualBusy := p.showMergeBusy()
-		canPaste := canMerge && !visualBusy && (p.live == nil || (p.live.system != nil && p.live.system.CanPaste))
+		canPaste := canMerge && !visualBusy && (p.live.system != nil && p.live.system.CanPaste)
 		stackModeLabel := "悬浮形态：切换到底部固定胶囊"
 		if p.currentStackDisplayMode() == config.StackDisplayCue {
 			stackModeLabel = "悬浮形态：切换到跟随光标"
@@ -844,52 +738,25 @@ func (p *quickPanelState) actions() []qpAction {
 		}
 	}
 	e := p.active()
-	if p.live != nil {
-		available := e != nil && !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
-		canPaste := available && p.live.system != nil && p.live.system.CanPaste
-		favorite := "收藏"
-		if e != nil && e.favorite {
-			favorite = "取消收藏"
-		}
-		overrides := p.live.d.live.config.Config.Desktop.Shortcuts
-		return []qpAction{
-			{"paste", "粘贴到原应用", "⏎", canPaste},
-			{"plain", "纯文本粘贴", "⇧⏎", canPaste && (e.kind == "文本" || e.kind == "富文本")},
-			{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", canPaste},
-			{"copy", "复制到剪贴板", p.commandLabel() + "C", available},
-			{"enter_multi", "进入多选模式", "Space", !p.live.d.live.busy},
-			{"favorite", favorite, shortcutHint(overrides, desktopkeys.PanelFavorite), available},
-			{"delete", "删除", p.commandLabel() + "⇧⌫", available},
-			{"main", "打开主窗口", p.commandLabel() + "⇧O", true},
-			{"settings", "设置…", p.commandLabel() + ",", true},
-		}
-	}
-	if e == nil {
-		return nil
-	}
-	usable := !e.lost
-	if p.menu == "devices" {
-		return []qpAction{{"send:all", "所有设备", "", true}, {"send:windows", "工作电脑", "", true}, {"send:linux", "Linux 工作站", "", false}, {"send:phone", "我的手机", "", true}}
-	}
-	rows := []qpAction{{"paste", "粘贴到 TextEdit", "⏎", usable}}
-	if e.kind == "文本" || e.kind == "富文本" || e.kind == "代码" || e.kind == "链接" {
-		rows = append(rows, qpAction{"plain", "粘贴为纯文本", "⇧⏎", usable})
-	}
-	rows = append(rows, qpAction{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", usable}, qpAction{"copy", "只复制", p.commandLabel() + "C", usable}, qpAction{"enter_multi", "进入多选模式", "Space", true})
-	if e.kind == "文件" {
-		rows = append(rows, qpAction{"paths", "粘贴文件路径", "", usable})
-	}
-	if e.kind == "链接" || e.kind == "文件" {
-		rows = append(rows, qpAction{"open", "打开", p.commandLabel() + "O", true})
-	}
-	if e.kind == "文件" {
-		rows = append(rows, qpAction{"reveal", "在文件夹中显示", "", true})
-	}
+
+	available := e != nil && !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
+	canPaste := available && p.live.system != nil && p.live.system.CanPaste
 	favorite := "收藏"
-	if e.favorite {
+	if e != nil && e.favorite {
 		favorite = "取消收藏"
 	}
-	return append(rows, qpAction{"devices", "发送到设备", "", usable}, qpAction{"favorite", favorite, "", true}, qpAction{"main", "打开主窗口", p.commandLabel() + "⇧O", true}, qpAction{"delete", "删除", p.commandLabel() + "⇧⌫", true}, qpAction{"settings", "设置…", p.commandLabel() + ",", true})
+	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
+	return []qpAction{
+		{"paste", "粘贴到原应用", "⏎", canPaste},
+		{"plain", "纯文本粘贴", "⇧⏎", canPaste && (e.kind == "文本" || e.kind == "富文本")},
+		{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", canPaste},
+		{"copy", "复制到剪贴板", p.commandLabel() + "C", available},
+		{"enter_multi", "进入多选模式", "Space", !p.live.d.live.busy},
+		{"favorite", favorite, shortcutHint(overrides, desktopkeys.PanelFavorite), available},
+		{"delete", "删除", p.commandLabel() + "⇧⌫", available},
+		{"main", "打开主窗口", p.commandLabel() + "⇧O", true},
+		{"settings", "设置…", p.commandLabel() + ",", true},
+	}
 }
 func (p *quickPanelState) openActions() {
 	p.input.Focus()
@@ -948,58 +815,8 @@ func (p *quickPanelState) runAction(id string) {
 		p.exitMultiSelect()
 		return
 	}
-	if p.live != nil {
-		p.liveAction(id)
-		return
-	}
-	e := p.active()
-	if e == nil {
-		return
-	}
-	if id == "devices" {
-		p.menu = "devices"
-		p.cursor = 0
-		p.update()
-		return
-	}
-	p.menu = ""
-	switch id {
-	case "paste":
-		p.restore(true, false, false)
-	case "plain":
-		p.restore(true, true, false)
-	case "keep":
-		p.restore(true, false, true)
-	case "copy":
-		p.restore(false, false, false)
-	case "favorite":
-		for i := range p.entries {
-			if p.entries[i].id == e.id {
-				p.entries[i].favorite = !p.entries[i].favorite
-			}
-		}
-		selected := p.selected
-		p.applySearch()
-		p.selectRow(selected)
-	case "delete":
-		selected := p.selected
-		id := e.id
-		p.entries = slices.DeleteFunc(p.entries, func(v qpEntry) bool { return v.id == id })
-		p.applySearch()
-		p.selectRow(selected)
-	default:
-		effect := qpEffect{Action: id, Entry: e.id}
-		if strings.HasPrefix(id, "send:") {
-			effect.Action = "send"
-			effect.Target = strings.TrimPrefix(id, "send:")
-		}
-		p.effects = append(p.effects, effect)
-		if id == "main" || id == "settings" || id == "paths" {
-			p.visible = false
-		}
-	}
-	p.schedulePreview()
-	p.update()
+
+	p.liveAction(id)
 }
 func (p *quickPanelState) navigate(down bool) {
 	if p.menu != "" {
@@ -1118,9 +935,6 @@ func (p *quickPanelState) toggleImageActualSize() bool {
 
 func (p *quickPanelState) escape() {
 	switch {
-	case p.menu == "devices":
-		p.menu = "main"
-		p.cursor = 0
 	case p.menu != "":
 		p.menu = ""
 		p.schedulePreview()
@@ -1135,7 +949,7 @@ func (p *quickPanelState) escape() {
 		p.exitMultiSelect()
 	default:
 		p.invalidateMerge()
-		if p.live != nil && p.live.system != nil {
+		if p.live.system != nil {
 			p.live.system.Dismiss(true)
 		}
 		p.visible = false
@@ -1150,81 +964,7 @@ type qpRelaxation struct {
 }
 
 func (p *quickPanelState) relaxations() []qpRelaxation {
-	if p.live != nil {
-		return p.liveRelaxations()
-	}
-	result := []qpRelaxation{}
-	for _, dim := range []string{"favorite", "type", "tag", "time", "source", "extension"} {
-		values := []string{}
-		if dim == "favorite" {
-			if !p.favoriteOnly {
-				continue
-			}
-			values = []string{plugin.TagFavorite}
-		} else {
-			if dim == "type" && p.kind != "" {
-				values = append(values, p.kind)
-			}
-			for _, f := range p.chips {
-				if f.dimension == dim {
-					values = append(values, f.value)
-				}
-			}
-			if len(values) == 0 {
-				continue
-			}
-		}
-		label := ""
-		switch dim {
-		case "favorite":
-			label = p.tr("去掉 ★ 已收藏")
-		case "type":
-			label = p.tr("去掉所有类型")
-			if len(values) == 1 {
-				label = p.tr("去掉 /") + values[0]
-			}
-		case "tag":
-			label = p.tr("去掉所有标签")
-			if len(values) == 1 {
-				label = p.tr("去掉 #") + values[0]
-			}
-		case "time":
-			label = p.tr("时间范围扩大到全部")
-		case "source":
-			label = p.tr("包含所有设备")
-			if len(values) == 1 {
-				label = p.tr("去掉 @") + values[0] + p.tr("，包含所有设备")
-			}
-		case "extension":
-			label = p.tr("去掉扩展名限制")
-		}
-		// Copy only the fixture model used by matching. Never copy native callbacks.
-		relaxed := quickPanelState{kind: p.kind, query: p.query, favoriteOnly: p.favoriteOnly}
-		if dim == "favorite" {
-			relaxed.favoriteOnly = false
-		}
-		if dim == "type" {
-			relaxed.kind = ""
-		}
-		for _, f := range p.chips {
-			if f.dimension != dim {
-				relaxed.chips = append(relaxed.chips, f)
-			}
-		}
-		count := 0
-		for _, e := range p.entries {
-			if relaxed.matches(e, -1) {
-				count++
-			}
-		}
-		if count > 0 {
-			result = append(result, qpRelaxation{dim, label, count})
-		}
-	}
-	if len(result) > 3 {
-		result = result[:3]
-	}
-	return result
+	return p.liveRelaxations()
 }
 func (p *quickPanelState) relax(dim string) {
 	if dim == "favorite" {
@@ -1240,24 +980,13 @@ func (p *quickPanelState) relax(dim string) {
 }
 
 func (p *quickPanelState) host(action string) {
-	if p.live != nil {
-		if p.live.system != nil {
-			p.live.system.Dismiss(false)
-		}
-		if p.live.root != nil {
-			p.live.root(action)
-		}
-		p.visible = false
-		p.update()
-		return
+	if p.live.system != nil {
+		p.live.system.Dismiss(false)
 	}
-	effect := qpEffect{Action: action}
-	if e := p.active(); e != nil {
-		effect.Entry = e.id
+	if p.live.root != nil {
+		p.live.root(action)
 	}
-	p.effects = append(p.effects, effect)
 	p.visible = false
-	p.menu = ""
 	p.update()
 }
 

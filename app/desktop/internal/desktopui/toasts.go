@@ -237,7 +237,7 @@ func (d *viewState) syncRestartToast(active, restartService bool, key, title str
 			d.dismissedRestart = key
 		},
 	}
-	if d.live != nil && d.live.restartApp != nil {
+	if d.live.restartApp != nil {
 		restarting := d.live.restarting
 		opts.Actions = []desktopkit.ToastAction{{
 			Label:    d.tr("立即重启"),

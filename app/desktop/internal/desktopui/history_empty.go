@@ -170,13 +170,10 @@ func (d *viewState) isSearchUnavailableState() bool {
 	if d.unsupportedSearch() {
 		return true
 	}
-	return d.live != nil && d.live.readError != "" && d.hasActiveSearchOrFilter()
+	return d.live.readError != "" && d.hasActiveSearchOrFilter()
 }
 
 func (d *viewState) totalHistoryCount() (int, bool) {
-	if d.live == nil {
-		return len(d.entries), true
-	}
 	if count, ok := d.live.countFor(allHistoryQuery()); ok {
 		return int(count), true
 	}
@@ -190,9 +187,8 @@ func (d *viewState) clearAllHistoryFilters() {
 	d.search.clear(d)
 	d.nav.Value = "all"
 	d.filterOpen = false
-	if d.live != nil {
-		d.live.readError = ""
-	}
+
+	d.live.readError = ""
 }
 
 type historyRelaxation struct {
@@ -381,9 +377,6 @@ func (d *viewState) buildRelaxationCandidates() []historyRelaxation {
 }
 
 func (d *viewState) candidateMatchCount(trial viewState) int {
-	if d.live == nil {
-		return len(trial.filtered())
-	}
 	if n, ok := d.live.counts[searchQueryKey(trial.historySearchQuery())]; ok {
 		return int(n)
 	}
@@ -442,36 +435,7 @@ func shortcutText(mac, other string) string {
 
 func (d *viewState) trySampleCopy() {
 	sampleText := d.tr("让每一次复制更有用 — Unic 示例文本")
-	if d.live == nil {
-		id := fmt.Sprintf("sample-%d", time.Now().UnixNano())
-		tags := []string{"builtin:text"}
-		if strings.HasPrefix(d.nav.Value, "tag:") {
-			tid := strings.TrimPrefix(d.nav.Value, "tag:")
-			if tid != "builtin:text" {
-				tags = append(tags, tid)
-			}
-		}
-		src := "local"
-		if strings.HasPrefix(d.nav.Value, "device:") {
-			src = strings.TrimPrefix(d.nav.Value, "device:")
-		}
-		item := entry{
-			id:     id,
-			kind:   desktopkit.KindText,
-			title:  sampleText,
-			text:   sampleText,
-			source: src,
-			date:   d.tr("今天") + " " + time.Now().Format("15:04"),
-			size:   fmt.Sprintf("%d", len([]rune(sampleText))),
-			tags:   tags,
-			pinned: d.nav.Value == "pinned",
-		}
-		d.entries = append([]entry{item}, d.entries...)
-		d.clearAllHistoryFilters()
-		d.selectEntry(id)
-		d.notice = "已捕获新剪贴板内容"
-		return
-	}
+
 	l := d.live
 	if l.busy {
 		return
@@ -543,7 +507,7 @@ func (d *viewState) renderEmptySearchUnavailable(c *ui.Context, k desktopkit.Kit
 	if d.unsupportedSearch() {
 		title = d.tr("此搜索条件暂不可用")
 		desc = d.tr("请选择类型、设备、标签或时间筛选。")
-	} else if d.live != nil && d.live.readError != "" && !strings.Contains(d.live.readError, "索引") {
+	} else if d.live.readError != "" && !strings.Contains(d.live.readError, "索引") {
 		desc = d.tr(d.live.readError)
 	}
 	emptyTitleText(c.Key("title"), title, p)
@@ -552,7 +516,7 @@ func (d *viewState) renderEmptySearchUnavailable(c *ui.Context, k desktopkit.Kit
 		if emptyActionButton(c.Key("browse-all"), k, p, d.tr("浏览全部历史"), "", "", true, false).Clicked() {
 			d.clearAllHistoryFilters()
 		}
-		if d.live != nil && !d.unsupportedSearch() {
+		if !d.unsupportedSearch() {
 			if emptyActionButton(c.Key("retry"), k, p, d.tr("重试搜索"), "", "", false, false).Clicked() {
 				d.live.readError = ""
 				d.live.historyInvalid = true
@@ -590,7 +554,7 @@ func (d *viewState) renderEmptyFreshHistory(c *ui.Context, k desktopkit.Kit, p e
 	})
 
 	// Live listening status pill (.listen-pill).
-	connected := d.live == nil || d.live.connected
+	connected := d.live.connected
 	pillDot := p.okDot
 	pillText := d.tr("正在监听本机剪贴板")
 	if !connected {
@@ -675,7 +639,7 @@ func (d *viewState) renderEmptyFreshHistory(c *ui.Context, k desktopkit.Kit, p e
 		}
 		if !hasDevices {
 			if emptyActionButton(c.Key("import-v1"), k, p, d.tr("从旧版导入…"), "", "", false, true).Clicked() {
-				if d.live != nil && d.live.openMigration != nil {
+				if d.live.openMigration != nil {
 					d.live.openMigration()
 				} else {
 					d.page = "settings"

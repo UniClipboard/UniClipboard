@@ -124,7 +124,7 @@ func (d *viewState) openExternalURL(raw string) error {
 }
 
 func (d *viewState) copyHistoryID(id string, onApplied func()) {
-	if d.live == nil || id == "" {
+	if id == "" {
 		return
 	}
 	l := d.live
@@ -167,14 +167,13 @@ func (d *viewState) focusHistoryItem(id string) {
 		d.list.ScrollTo(id)
 		return
 	}
-	if d.live != nil {
-		d.live.pendingSelectID = id
-		d.live.nextRefresh = time.Time{}
-	}
+
+	d.live.pendingSelectID = id
+	d.live.nextRefresh = time.Time{}
 }
 
 func (d *viewState) cancelRunningAction() {
-	if d.live != nil && d.live.actionCancel != nil {
+	if d.live.actionCancel != nil {
 		d.live.actionCancel()
 	}
 }
@@ -258,7 +257,7 @@ func (d *viewState) actionResultDialog(c *ui.Context, k desktopkit.Kit) {
 				if k.Button(c.Key("copy-result"), copyLabel, desktopkit.ButtonProps{
 					Icon:     desktopkit.IconCopy,
 					Variant:  copyVariant,
-					Disabled: d.live != nil && d.live.showBusy(),
+					Disabled: d.live.showBusy(),
 				}).Clicked() {
 					targetID := d.actionResult.historyID
 					d.copyHistoryID(targetID, func() {

@@ -16,7 +16,7 @@ import (
 // Escape on an empty input releases focus, and Cmd+F can resume typing.
 func scenarioSearchDisclosure(t *testing.T) {
 
-	d := newDemo("history", "dark")
+	d := newFixtureDesktop(t, "history", "dark")
 	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 	proof.Capture(t, tt)
 	widths := []float32{}
@@ -97,13 +97,13 @@ func scenarioSearchDisclosure(t *testing.T) {
 	if !d.filterOpen {
 		t.Error("filter funnel button did not open filter popover")
 	}
-	chip, ok := tt.AccessByRole(ui.RoleButton, "代码")
+	chip, ok := tt.AccessByRole(ui.RoleButton, "文本")
 	if !ok {
-		t.Fatal("filter chip button 代码 missing in popover")
+		t.Fatal("filter chip button 文本 missing in popover")
 	}
 	tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
-	if d.kind != "代码" {
-		t.Errorf("filter chip did not apply kind=代码, got %q", d.kind)
+	if d.kind != "文本" {
+		t.Errorf("filter chip did not apply kind=文本, got %q", d.kind)
 	}
 	// Cmd+F closes the filter popover and focuses the input.
 	tt.Key(ui.Cmd, ui.KeyF)
@@ -115,7 +115,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 	}
 
 	t.Run("empty-history", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		d.entries = nil
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
@@ -145,7 +145,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 
 func scenarioSearchDisclosureReducedMotion(t *testing.T) {
 
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	proof.Capture(t, tt)
 	if err := tt.Click("搜索历史"); err != nil {

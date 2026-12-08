@@ -25,7 +25,7 @@ func (s *Server) registerDevices() {
 	s.mux.HandleFunc("GET /v1/code", readOnly(func() api.Code { return s.code }))
 	s.mux.HandleFunc("POST /v1/code", s.createCode)
 	s.mux.HandleFunc("DELETE /v1/code", s.cancelCode)
-	s.mux.HandleFunc("POST /v1/pairing-ticket", readOnly(func() map[string]string { return map[string]string{"ticket": "demo-pairing-ticket"} }))
+	s.mux.HandleFunc("POST /v1/pairing-ticket", readOnly(func() map[string]string { return map[string]string{"ticket": "unic-pair:demo-pairing-ticket"} }))
 	s.mux.HandleFunc("POST /v1/peers", readOnly(s.simulatedPair))
 	s.mux.HandleFunc("POST /v1/join", readOnly(s.simulatedPair))
 	s.mux.HandleFunc("PATCH /v1/peers/{id}", s.editPeer)

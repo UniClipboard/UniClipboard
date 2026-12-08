@@ -9,7 +9,7 @@ import (
 )
 
 func TestDeviceAggregateStatusDetailedStates(t *testing.T) {
-	d := &viewState{language: "zh-CN"}
+	d := &viewState{language: "zh-CN", live: &liveState{}}
 
 	cases := []struct {
 		name       string
@@ -73,7 +73,7 @@ func TestDeviceAggregateStatusDetailedStates(t *testing.T) {
 }
 
 func TestTrustedDeviceShowsConnectionAndChannelLimit(t *testing.T) {
-	d := newDemo("devices", "light")
+	d := newFixtureDesktop(t, "devices", "light")
 	d.deviceList.Value = "linux"
 	tt := ui.NewTester(d.view, 1120, 760)
 	if !tt.HasText("中继 · 42 ms · 检测于 刚刚") {

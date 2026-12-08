@@ -13,7 +13,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 // The model follows main's composite-search model and token-range controller.
@@ -129,30 +128,7 @@ func selectedSearchTags(value string) []string {
 	return strings.Split(value, "\x1f")
 }
 func (d *viewState) searchValues() []searchCandidate {
-	if d.live != nil {
-		return d.liveSearchValues()
-	}
-	var out []searchCandidate
-	add := func(dim, value, label string) {
-		out = append(out, searchCandidate{dim, value, label, searchKinds[dim]})
-	}
-	for _, v := range [][2]string{{"text", "文本"}, {"richtext", "富文本"}, {"image", "图片"}, {"file", "文件"}, {"folder", "文件夹"}} {
-		add("type", v[0], v[1])
-	}
-	add("favorite", plugin.TagFavorite, "已收藏")
-	for _, tag := range d.tags {
-		add("tag", tag.id, d.tagLabel(tag.id))
-	}
-	for _, v := range d.devices {
-		add("source", v.id, d.sourceName(v.id))
-	}
-	for _, v := range [][2]string{{"today", "今天"}, {"yesterday", "昨天"}, {"day_before_yesterday", "前天"}, {"last_7d", "最近 7 天"}, {"last_30d", "最近 30 天"}, {"this_week", "本周"}, {"last_week", "上周"}, {"this_month", "本月"}, {"last_month", "上月"}} {
-		add("time", v[0], v[1])
-	}
-	for _, ext := range []string{"txt", "md", "jpg", "png", "pdf", "ts", "js", "json", "rs", "go"} {
-		add("extension", ext, "."+ext)
-	}
-	return out
+	return d.liveSearchValues()
 }
 func (d *viewState) searchCandidates(dim, partial string) []searchCandidate {
 	type rankedCandidate struct {
@@ -475,28 +451,28 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 			selected = s.extension == candidate.value
 		}
 		detail := fmt.Sprintf(d.tr("%d 项"), n)
-		if d.live != nil {
-			detail = ""
-			q := trial.historySearchQuery()
-			prospective = append(prospective, q)
-			if count, ok := d.live.counts[searchQueryKey(q)]; ok {
-				detail = fmt.Sprintf(d.tr("%d 项"), count)
-				n = int(count)
-			}
+
+		detail = ""
+		q := trial.historySearchQuery()
+		prospective = append(prospective, q)
+		if count, ok := d.live.counts[searchQueryKey(q)]; ok {
+			detail = fmt.Sprintf(d.tr("%d 项"), count)
+			n = int(count)
 		}
-		suggestions = append(suggestions, desktopkit.SearchSuggestion{ID: candidate.dimension + ":" + candidate.value, Label: d.searchCandidateLabel(candidate), Kind: candidate.kind, Group: group, Detail: detail, Selected: selected, Muted: n == 0 && (d.live == nil || detail != "")})
+
+		suggestions = append(suggestions, desktopkit.SearchSuggestion{ID: candidate.dimension + ":" + candidate.value, Label: d.searchCandidateLabel(candidate), Kind: candidate.kind, Group: group, Detail: detail, Selected: selected, Muted: n == 0 && (detail != "")})
 	}
-	if d.live != nil {
-		if d.filterOpen && len(prospective) == 0 {
-			prospective = d.filterPopoverProspectiveQueries()
-		}
-		if len(d.entries) == 0 && !d.live.foregroundLoading && d.hasActiveSearchOrFilter() && !d.unsupportedSearch() && d.live.readError == "" {
-			prospective = append(prospective, d.searchRelaxationQueries()...)
-		}
-		if len(prospective) > 0 {
-			d.live.requestCounts(prospective)
-		}
+
+	if d.filterOpen && len(prospective) == 0 {
+		prospective = d.filterPopoverProspectiveQueries()
 	}
+	if len(d.entries) == 0 && !d.live.foregroundLoading && d.hasActiveSearchOrFilter() && !d.unsupportedSearch() && d.live.readError == "" {
+		prospective = append(prospective, d.searchRelaxationQueries()...)
+	}
+	if len(prospective) > 0 {
+		d.live.requestCounts(prospective)
+	}
+
 	feedback := ""
 	if w, ok := s.active(); ok {
 		if len(s.options) > 0 {
@@ -507,9 +483,9 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 	}
 	filterCount := d.activeFilterCount()
 	var overrides map[string][]string
-	if d.live != nil {
-		overrides = d.live.config.Config.Desktop.Shortcuts
-	}
+
+	overrides = d.live.config.Config.Desktop.Shortcuts
+
 	activeTooltip := ""
 	if collapsed && (strings.TrimSpace(s.buffer) != "" || filterCount > 0) {
 		var parts []string
@@ -558,7 +534,7 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 		FilterPanel: func(hidden []desktopkit.SearchFieldToken) {
 			d.filterPopover(c.Key("filter-popover"), k, hidden)
 		},
-		Loading: d.live != nil && d.live.showForegroundLoading(),
+		Loading: d.live.showForegroundLoading(),
 		OnKey:   func(key desktopkit.SearchFieldKey) bool { return s.key(d, key) },
 		OnSelectionChange: func(start, end int) {
 			if !restore && !s.restore && (s.start != start || s.end != end) {
@@ -637,10 +613,7 @@ func (d *viewState) activeFilterCount() int {
 }
 
 func (d *viewState) filterPopoverKinds() []string {
-	if d.live != nil {
-		return []string{"文本", "富文本", "图片", "文件", "文件夹"}
-	}
-	return []string{"文本", "代码", "链接", "图片", "文件", "文件夹"}
+	return []string{"文本", "富文本", "图片", "文件", "文件夹"}
 }
 
 func (d *viewState) filterPopoverSources() [][2]string {
@@ -650,19 +623,19 @@ func (d *viewState) filterPopoverSources() [][2]string {
 		out = append(out, [2]string{dev.id, d.sourceName(dev.id)})
 		seen[dev.id] = true
 	}
-	if d.live != nil {
-		for _, cand := range d.live.catalogue["source"] {
-			if cand.Value == "" || seen[cand.Value] {
-				continue
-			}
-			label := d.historyOriginLabel(cand.Value, cand.Label)
-			if label == "" {
-				label = d.sourceName(cand.Value)
-			}
-			out = append(out, [2]string{cand.Value, label})
-			seen[cand.Value] = true
+
+	for _, cand := range d.live.catalogue["source"] {
+		if cand.Value == "" || seen[cand.Value] {
+			continue
 		}
+		label := d.historyOriginLabel(cand.Value, cand.Label)
+		if label == "" {
+			label = d.sourceName(cand.Value)
+		}
+		out = append(out, [2]string{cand.Value, label})
+		seen[cand.Value] = true
 	}
+
 	return out
 }
 
@@ -723,31 +696,11 @@ func (d *viewState) filterPopoverProspectiveQueries() []engine.HistorySearchQuer
 // unified omnibar's trailing filter button.
 func (d *viewState) filterPopover(c *ui.Context, k desktopkit.Kit, hidden []desktopkit.SearchFieldToken) {
 	countFor := func(dim, val string) (int, bool) {
-		if d.live != nil {
-			q := d.filterPopoverTrialQuery(dim, val)
-			if cnt, ok := d.live.counts[searchQueryKey(q)]; ok {
-				return int(cnt), true
-			}
-			return 0, false
+		q := d.filterPopoverTrialQuery(dim, val)
+		if cnt, ok := d.live.counts[searchQueryKey(q)]; ok {
+			return int(cnt), true
 		}
-		trial := *d
-		switch dim {
-		case "favorite":
-			trial.search.favorite = true
-		case "type":
-			trial.kind = val
-		case "source":
-			trial.source = val
-		case "tag":
-			tags := selectedSearchTags(d.tag)
-			if !slices.Contains(tags, val) {
-				tags = append(slices.Clone(tags), val)
-			}
-			trial.tag = strings.Join(tags, "\x1f")
-		case "time":
-			trial.timeRange = val
-		}
-		return len(trial.filtered()), true
+		return 0, false
 	}
 
 	renderChip := func(key, label string, active bool, cnt int, hasCnt bool, swatch *desktopkit.TagColor, onClick func()) {

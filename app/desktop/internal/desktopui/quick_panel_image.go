@@ -26,9 +26,9 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 	stage := ui.Column(c).FillWidth().Grow(1).MinHeight(0).Clip().Background(a.muted).Label(e.title)
 	bounds := stage.Bounds()
 	width, height := float32(800), float32(500)
-	if p.live != nil {
-		width, height = p.quickImageSize(e)
-	}
+
+	width, height = p.quickImageSize(e)
+
 	clamp := func() {
 		maxX := max(float32(0), (width-bounds.W)/2)
 		maxY := max(float32(0), (height-bounds.H)/2)
@@ -89,30 +89,30 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 			target = 1
 		}
 		opacity := stage.Animate("image-overlay", target, 140*time.Millisecond)
-		{
-			format := "PNG"
-			if e.kind == "文件" {
-				if ext := qpFileExtensionBadge(e); ext != "" {
-					format = ext
-				}
-			} else if img.history != nil && img.history.mediaType != "" {
-				format = strings.ToUpper(strings.TrimPrefix(img.history.mediaType, "image/"))
+
+		format := "PNG"
+		if e.kind == "文件" {
+			if ext := qpFileExtensionBadge(e); ext != "" {
+				format = ext
 			}
-			meta := fmt.Sprintf(p.tr("%.0f × %.0f · PNG · 来自 %s"), width, height, e.source)
-			if format != "PNG" {
-				meta = strings.Replace(meta, " · PNG · ", " · "+format+" · ", 1)
-			}
-			ui.Row(c).Absolute().Top(12).Left(12).Padding(5, 8).Radius(6).Background(a.background).Opacity(opacity).Children(func() {
-				ui.Text(c, meta).FontSize(11).TextColor(a.quiet)
-			})
-			if canShowOriginal {
-				label := p.tr("原始尺寸")
-				if p.actualSize {
-					label = p.tr("完整显示")
-				}
-				ui.ButtonBase(c.Key("zoom")).Label(label).Disabled(opacity <= 0).KeepFocus().Absolute().Right(12).Bottom(12).Height(28).PaddingX(10).Radius(6).Background(a.background).Opacity(opacity).Children(func() { ui.Text(c, label).FontSize(12) }).OnClick(toggle)
-			}
+		} else if img.history != nil && img.history.mediaType != "" {
+			format = strings.ToUpper(strings.TrimPrefix(img.history.mediaType, "image/"))
 		}
+		meta := fmt.Sprintf(p.tr("%.0f × %.0f · PNG · 来自 %s"), width, height, e.source)
+		if format != "PNG" {
+			meta = strings.Replace(meta, " · PNG · ", " · "+format+" · ", 1)
+		}
+		ui.Row(c).Absolute().Top(12).Left(12).Padding(5, 8).Radius(6).Background(a.background).Opacity(opacity).Children(func() {
+			ui.Text(c, meta).FontSize(11).TextColor(a.quiet)
+		})
+		if canShowOriginal {
+			label := p.tr("原始尺寸")
+			if p.actualSize {
+				label = p.tr("完整显示")
+			}
+			ui.ButtonBase(c.Key("zoom")).Label(label).Disabled(opacity <= 0).KeepFocus().Absolute().Right(12).Bottom(12).Height(28).PaddingX(10).Radius(6).Background(a.background).Opacity(opacity).Children(func() { ui.Text(c, label).FontSize(12) }).OnClick(toggle)
+		}
+
 	})
 	if e.kind == "文件" {
 		if caption := qpSingleFileName(e); caption != "" {

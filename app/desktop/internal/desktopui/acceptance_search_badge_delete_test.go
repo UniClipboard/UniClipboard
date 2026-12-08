@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -38,19 +39,17 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 		for _, action := range []string{"backspace", "remove"} {
 			t.Run(skin+"/"+action, func(t *testing.T) {
 
-				d := newDemo("history", "dark")
-				for i := range d.tags {
-					if d.tags[i].name == "设计" {
-						d.tags[i].name = "DesignReviewAndInterfaceSpecification"
-					}
-				}
+				data := fixtures.Desktop("dark")
+				const longTag = "DesignReviewAndInterfaceSpecification"
+				data.SetTags([]fixtures.TagSeed{{ID: longTag, Sidebar: true}, {ID: "工作", Sidebar: true}})
+				d := openFixtureDesktop(t, "history", data).d
 				tt := ui.NewTesterWith(d.view, 1000, 720, ui.TesterOptions{Dark: true})
 				proof.Capture(t, tt)
 				if err := tt.Click("搜索历史"); err != nil {
 					t.Fatal(err)
 				}
 				tt.Advance(400 * time.Millisecond)
-				for _, word := range []string{"/file", "#DesignReviewAndInterfaceSpecification", "#工作"} {
+				for _, word := range []string{"/file", "#" + longTag, "#工作"} {
 					tt.Type(word)
 					tt.Key(0, ui.KeyEnter)
 				}
@@ -73,6 +72,7 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 					t.Fatalf("badge was not deleted whole: tags=%q type=%q buffer=%q query=%q", d.tag, d.kind, d.search.buffer, d.query)
 				}
 				tt.Type("界面规范")
+				settleFixtureHistory(t, tt, d)
 				if d.search.buffer != "界面规范" || len(d.filtered()) != 1 {
 					t.Fatal("badge deletion lost input focus or the remaining condition")
 				}
@@ -81,7 +81,7 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 		}
 	}
 	t.Run("preserve-query-space", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		attachWindowsControls(d)
 		tt := ui.NewTesterWith(d.view, 1080, 600, ui.TesterOptions{Dark: true})
 		if err := tt.Click("搜索历史"); err != nil {

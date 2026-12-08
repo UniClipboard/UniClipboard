@@ -171,7 +171,7 @@ func (d *viewState) relayUsageMetrics() relayUsageSummary {
 }
 
 func (d *viewState) ensureCloudUsageLoaded(cfg config.Config) {
-	if d.live == nil || (d.live.client == nil && d.cloud.usageFetchFn == nil) || !showsOfficialRelayQuota(cfg) || !d.cloud.signedIn || d.cloud.busy || d.cloud.usageLoading {
+	if (d.live.client == nil && d.cloud.usageFetchFn == nil) || !showsOfficialRelayQuota(cfg) || !d.cloud.signedIn || d.cloud.busy || d.cloud.usageLoading {
 		return
 	}
 	now := time.Now()
@@ -185,8 +185,7 @@ func (d *viewState) ensureCloudUsageLoaded(cfg config.Config) {
 }
 
 func (d *viewState) refreshCloudUsage(cfg config.Config) {
-	if d.live == nil || !showsOfficialRelayQuota(cfg) ||
-		!d.cloud.signedIn || d.cloud.busy || d.cloud.usageLoading {
+	if !showsOfficialRelayQuota(cfg) || !d.cloud.signedIn || d.cloud.busy || d.cloud.usageLoading {
 		return
 	}
 	baseCtx := d.live.ctx
@@ -306,7 +305,7 @@ func (d *viewState) newCloudManager(profileDir, deviceName string) *cloudauth.Ma
 }
 
 func (d *viewState) cloudProfileDir() string {
-	if d.live == nil || strings.TrimSpace(d.live.config.Path) == "" {
+	if strings.TrimSpace(d.live.config.Path) == "" {
 		return ""
 	}
 	return filepath.Dir(d.live.config.Path)
@@ -690,7 +689,7 @@ func (d *viewState) cloudQuotaMeterBlock(c *ui.Context, k desktopkit.Kit, cfg *c
 }
 
 func (d *viewState) startCloudLogin(curCfg config.Config, autoEnableRelay bool) {
-	if d.live == nil || d.cloud.busy {
+	if d.cloud.busy {
 		return
 	}
 	baseCtx := d.live.ctx
@@ -777,7 +776,7 @@ func (d *viewState) startCloudLogin(curCfg config.Config, autoEnableRelay bool) 
 }
 
 func (d *viewState) provisionCloudRelay(curCfg config.Config) {
-	if d.live == nil || d.cloud.busy || !d.cloud.signedIn {
+	if d.cloud.busy || !d.cloud.signedIn {
 		return
 	}
 	baseCtx := d.live.ctx
@@ -834,7 +833,7 @@ func (d *viewState) provisionCloudRelay(curCfg config.Config) {
 }
 
 func (d *viewState) startCloudLogout(curCfg config.Config) {
-	if d.live == nil || d.cloud.busy || !d.cloud.signedIn {
+	if d.cloud.busy || !d.cloud.signedIn {
 		return
 	}
 	baseCtx := d.live.ctx

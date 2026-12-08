@@ -487,7 +487,7 @@ func (d *viewState) externalPluginSettings(c *ui.Context, k desktopkit.Kit, item
 }
 
 func (d *viewState) savePluginForm(id string, f *pluginSettingsForm) {
-	if f == nil || !f.ready || d.live == nil || d.live.busy {
+	if f == nil || !f.ready || d.live.busy {
 		return
 	}
 	raw, err := json.Marshal(f.values)
@@ -520,7 +520,7 @@ func (d *viewState) syncPluginUnsavedToast() {
 		return
 	}
 	updating := d.pluginInstallTask(pluginImplementationID(item)) != nil
-	busy := d.live == nil || d.live.showBusy() || updating
+	busy := d.live.showBusy() || updating
 	id := p.id
 	title := d.tr("有未保存的更改，点击保存以应用设置。")
 	if !f.lastValid {

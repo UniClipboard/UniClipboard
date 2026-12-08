@@ -22,8 +22,8 @@ type demoHost struct {
 	layout, selected string
 }
 
-func newDemo(ctx context.Context, opt demoOptions) (*demoHost, error) {
-	data, err := LoadDesktopSeed(opt.seedPath, opt.page, opt.theme)
+func newDemoHost(ctx context.Context, opt demoOptions) (*demoHost, error) {
+	data, err := loadSeed(opt.seedPath, opt.theme)
 	if err != nil {
 		return nil, err
 	}

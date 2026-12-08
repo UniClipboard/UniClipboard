@@ -31,7 +31,7 @@ func (s *Desktop) SetAuditExporter(export func(context.Context, string, engine.A
 
 func (d *viewState) auditManagementStatus() (unavailable, writing, exporting bool) {
 	m := &d.audit.management
-	unavailable = d.live == nil || !d.audit.loaded || d.audit.availability.Status == "unavailable"
+	unavailable = !d.audit.loaded || d.audit.availability.Status == "unavailable"
 	writing = !m.writeSince.IsZero() && time.Since(m.writeSince) >= foregroundLoadingIndicatorDelay
 	exporting = !m.exportSince.IsZero() && time.Since(m.exportSince) >= foregroundLoadingIndicatorDelay
 	return unavailable, writing, exporting
@@ -46,7 +46,7 @@ func (d *viewState) openAuditExport(scope string) {
 
 func (d *viewState) openAuditRetention(days int) {
 	m := &d.audit.management
-	if m.writeSince.IsZero() && (d.live == nil || !d.live.busy) {
+	if m.writeSince.IsZero() && (!d.live.busy) {
 		m.retention = strconv.Itoa(days)
 		m.writeError, m.retentionOpen = "", true
 	}
@@ -54,7 +54,7 @@ func (d *viewState) openAuditRetention(days int) {
 
 func (d *viewState) openAuditClear() {
 	m := &d.audit.management
-	if m.writeSince.IsZero() && (d.live == nil || !d.live.busy) {
+	if m.writeSince.IsZero() && (!d.live.busy) {
 		m.writeError, m.clearOpen = "", true
 	}
 }

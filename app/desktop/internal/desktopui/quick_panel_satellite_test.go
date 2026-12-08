@@ -86,7 +86,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 			entry: qpEntry{
 				id:     "files-long",
 				title:  "files",
-				text:   "/Users/mark/workspace/UniClipboard/app/desktop/internal/desktopui/quick_panel_window.go\n/Users/mark/workspace/UniClipboard/app/desktop/internal/desktopui/quick_panel_view.go",
+				text:   "/Users/mark/workspace/UniClipboard/app/desktop/internal/desktopui/quick_panel_window.go\nuni-clipboard-desktop-quick-panel-rendering-and-satellite-sizing.go",
 				kind:   "文件",
 				source: "本机",
 				age:    "刚刚",
@@ -130,8 +130,8 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			p := &quickPanelState{
-				theme:      "light",
-				mode:       "history",
+				theme: "light",
+
 				visible:    true,
 				keyboard:   true,
 				hovered:    -1,
@@ -140,6 +140,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				entries:    []qpEntry{tc.entry},
 				rows:       []qpEntry{tc.entry},
 			}
+			bindFixtureQuick(t, p)
 			var gotW, gotH int
 			p.onUpdate = func() {
 				gotW, gotH = p.satelliteSize()
@@ -198,7 +199,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 
 func TestQuickPanelSatelliteMenuFitsWithoutOverflow(t *testing.T) {
 	for _, textZoom := range []int{0, 3} {
-		p := newQuickDemo("light", "history")
+		p := newFixtureQuick(t, "light", "history")
 		p.textZoom = textZoom
 		var gotW, gotH int
 		p.onUpdate = func() {
@@ -239,14 +240,15 @@ func TestQuickPanelSatelliteSizeClampsHugeTextAndFollowsPreviewID(t *testing.T) 
 	multi := qpEntry{id: "multi", title: "multi", text: strings.Repeat("第 1 行内容\n", 10), kind: "文本", source: "本机", age: "刚刚"}
 
 	p := &quickPanelState{
-		theme:    "light",
-		mode:     "history",
+		theme: "light",
+
 		visible:  true,
 		keyboard: true,
 		hovered:  -1,
 		entries:  []qpEntry{multi, short, huge},
 		rows:     []qpEntry{multi, short, huge},
 	}
+	bindFixtureQuick(t, p)
 	var gotW, gotH int
 	p.onUpdate = func() {
 		gotW, gotH = p.satelliteSize()
@@ -406,14 +408,15 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 		}
 	}
 	p := &quickPanelState{
-		theme:    "light",
-		mode:     "history",
+		theme: "light",
+
 		visible:  true,
 		keyboard: true,
 		hovered:  -1,
 		entries:  entries,
 		rows:     entries,
 	}
+	bindFixtureQuick(t, p)
 	var lastBounds mygo.Rectangle
 	updates := 0
 	p.onUpdate = func() {
@@ -469,7 +472,7 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 }
 
 func TestQuickPanelSuggestionFlyoutCompactCaretAnchorAndNoSqueeze(t *testing.T) {
-	p := newQuickDemo("light", "history")
+	p := newFixtureQuick(t, "light", "history")
 	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	tt.Frame()
 
@@ -569,7 +572,7 @@ func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
 		t.Fatal("expected empty flyout bounds not to report placed below")
 	}
 
-	p := newQuickDemo("light", "history")
+	p := newFixtureQuick(t, "light", "history")
 	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
 	tt.Frame()
 	tt.Type("#")

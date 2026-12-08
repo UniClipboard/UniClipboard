@@ -79,9 +79,16 @@ func (s *Server) sendHistory(w http.ResponseWriter, in api.SubmitInput) {
 		now := time.Now().UnixMilli()
 		result.OperationID = engine.OperationID(fmt.Sprintf("demo-send-%d", s.nextID))
 		result.SyncDisposition = engine.SyncQueued
+		targets := make([]engine.TargetStatus, 0, len(in.DeviceIDs))
+		for _, id := range in.DeviceIDs {
+			targets = append(targets, engine.TargetStatus{
+				PeerID: engine.DeviceID(id), TargetKind: engine.TargetDevice, TargetID: id, State: engine.TargetSent,
+			})
+		}
 		s.operations = append(s.operations, engine.Operation{
 			ID: result.OperationID, RequestID: result.RequestID, Kind: engine.OperationSend,
 			HistoryID: result.HistoryID, CreatedAtMs: now, UpdatedAtMs: now, Phase: engine.PhaseCompleted,
+			Targets: targets, Outcome: engine.OutcomeSuccess,
 		})
 		s.submissions[result.RequestID] = result
 		s.changed("operations", "")

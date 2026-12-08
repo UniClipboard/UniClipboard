@@ -41,7 +41,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 	// The inline editor can become too narrow when the heading, grid slider,
 	// and caption buttons all share the toolbar. Typing must leave space to edit.
 	t.Run("inline-search-with-caption-controls", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		d.layout = "grid"
 		attachWindowsControls(d)
 		tt := ui.NewTesterWith(d.view, 1080, 600, ui.TesterOptions{})
@@ -76,7 +76,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 				for _, theme := range []string{"dark", "light"} {
 					name := fmt.Sprintf("%s/%dx%d/scale%.0f/%s/search%t", theme, width, height, scale, layout, expanded)
 					t.Run(name, func(t *testing.T) {
-						d := newDemo("history", theme)
+						d := newFixtureDesktop(t, "history", theme)
 						d.layout = layout
 						tt := ui.NewTesterWith(d.view, width, height, ui.TesterOptions{Dark: theme == "dark"})
 						tt.SetScale(scale)

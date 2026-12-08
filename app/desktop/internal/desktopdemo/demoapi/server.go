@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -20,6 +20,7 @@ import (
 )
 
 type Server struct {
+	imagePNG        []byte
 	mux             *http.ServeMux
 	mu              sync.Mutex
 	misses, routes  map[string]struct{}
@@ -48,7 +49,7 @@ type Server struct {
 	nextID          uint64
 }
 
-func New(data preview.Desktop, quickMode string) *Server {
+func New(data fixtures.Data, quickMode string) *Server {
 	s := &Server{
 		mux: http.NewServeMux(), misses: map[string]struct{}{}, routes: map[string]struct{}{},
 		subscribers: map[chan api.Event]struct{}{}, started: time.Now(), disconnected: quickMode == "disconnected",
@@ -182,8 +183,16 @@ func reply(w http.ResponseWriter, data any) {
 
 func fail(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
+	err := api.ErrorBody{Error: message}
+	switch status {
+	case http.StatusNotFound:
+		err.Reason = string(engine.CodeNotFound)
+	case http.StatusConflict:
+		err.Reason = string(engine.CodeConflict)
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	reply(w, api.ErrorBody{Error: message})
+	_ = json.NewEncoder(w).Encode(err)
 }
 
 func decode(w http.ResponseWriter, r *http.Request, data any) bool {

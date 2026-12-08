@@ -50,7 +50,7 @@ func scenarioSheetExitStability(t *testing.T) {
 		for _, closeBy := range []string{"done", "escape", "backdrop"} {
 			t.Run(theme+"/"+closeBy, func(t *testing.T) {
 
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if err := tt.Click("管理标签"); err != nil {

@@ -146,18 +146,6 @@ func aboutChannelLabel(channel string) string {
 }
 
 func (d *viewState) currentUpdateStatus() UpdateStatus {
-	if d.live == nil {
-		autoCheck := true
-		if v, ok := d.options["autoCheckUpdate"]; ok {
-			autoCheck = v
-		}
-		return UpdateStatus{
-			Supported:          true,
-			Owner:              "direct",
-			AutoCheckUpdate:    autoCheck,
-			AutoDownloadUpdate: d.options["autoDownloadUpdate"],
-		}
-	}
 	if d.about.updateRead != nil {
 		return d.about.updateRead()
 	}
@@ -165,13 +153,7 @@ func (d *viewState) currentUpdateStatus() UpdateStatus {
 }
 
 func (d *viewState) currentUpdateChannel() string {
-	if d.live != nil {
-		if ch := d.live.config.Config.Desktop.UpdateChannel; ch == "alpha" || ch == "stable" {
-			return ch
-		}
-		return "stable"
-	}
-	if ch := d.choices["updateChannel"]; ch == "alpha" || ch == "stable" {
+	if ch := d.live.config.Config.Desktop.UpdateChannel; ch == "alpha" || ch == "stable" {
 		return ch
 	}
 	return "stable"
@@ -233,13 +215,7 @@ func (d *viewState) commitUpdateChannel(channel string, checkAfter bool) {
 	if channel != "stable" && channel != "alpha" {
 		return
 	}
-	if d.live == nil {
-		d.choices["updateChannel"] = channel
-		if checkAfter {
-			d.about.updateNotice = "当前已是最新版本。"
-		}
-		return
-	}
+
 	cfg := d.live.config.Config
 	cfg.Desktop.UpdateChannel = channel
 	var after func()
@@ -253,15 +229,14 @@ func (d *viewState) commitUpdateChannel(channel string, checkAfter bool) {
 }
 
 func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
-	if d.live != nil {
-		d.ensureSponsorsLoaded()
-	}
+	d.ensureSponsorsLoaded()
+
 	status := d.currentUpdateStatus()
 	channel := d.currentUpdateChannel()
 	ver, _ := d.aboutVersionParts()
 	badgeChannel := parseAboutChannel(ver, channel)
-	busy := d.live != nil && d.live.showBusy()
-	logicBusy := d.live != nil && d.live.busy
+	busy := d.live.showBusy()
+	logicBusy := d.live.busy
 	isExternalOwner := status.Owner != "" && status.Owner != "direct"
 
 	// 1. App header: icon + title + channel badge + version + check-for-updates button.
@@ -285,10 +260,7 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 			k.Text(c.Key("version"), fmt.Sprintf(d.tr("版本 %s"), d.aboutDisplayVersion()), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 		})
 		if k.Button(c.Key("check-update"), d.tr("检查更新"), desktopkit.ButtonProps{Variant: desktopkit.Standard, Size: desktopkit.SizeSmall, Icon: desktopkit.IconUpdate, Disabled: busy || d.about.updateChecking, Busy: d.about.updateChecking}).Clicked() && !logicBusy && !d.about.updateChecking {
-			if d.live == nil {
-				d.about.updateNotice = "当前已是最新版本。"
-				d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
-			} else if isExternalOwner {
+			if isExternalOwner {
 				d.about.copiedCommand = false
 				d.about.manualUpdateOpen = true
 			} else if (!status.Supported && status.Owner != "") || d.about.updateCheck == nil {
@@ -304,16 +276,14 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 
 	// 2. Update preferences group.
 	k.SettingsGroup(c.Key("updates"), desktopkit.SettingsGroupProps{Title: d.tr("更新")}, func() {
-		prefsDisabled := busy || (d.live != nil && (!status.Supported || d.about.updateSetPrefs == nil))
+		prefsDisabled := busy || (!status.Supported || d.about.updateSetPrefs == nil)
 		autoCheck := status.AutoCheckUpdate
 		k.SettingsRow(c.Key("auto-check"), desktopkit.SettingsRowProps{
 			Label:       d.tr("自动检查更新"),
 			Description: d.tr("应用启动时自动检查是否有新版本"),
 		}, nil, func() {
 			if k.Switch(c, &autoCheck, desktopkit.SwitchProps{Label: d.tr("自动检查更新"), Disabled: prefsDisabled}).Changed() && !logicBusy {
-				if d.live == nil {
-					d.options["autoCheckUpdate"] = autoCheck
-				} else if d.about.updateSetPrefs != nil {
+				if d.about.updateSetPrefs != nil {
 					next := autoCheck
 					d.about.updateSetPrefs(&next, nil)
 				}
@@ -330,9 +300,7 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 			Description: downloadDesc,
 		}, nil, func() {
 			if k.Switch(c, &autoDownload, desktopkit.SwitchProps{Label: d.tr("后台下载更新"), Disabled: prefsDisabled || !autoCheck}).Changed() && !logicBusy {
-				if d.live == nil {
-					d.options["autoDownloadUpdate"] = autoDownload
-				} else if d.about.updateSetPrefs != nil {
+				if d.about.updateSetPrefs != nil {
 					next := autoDownload
 					d.about.updateSetPrefs(nil, &next)
 				}
@@ -364,7 +332,7 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 		})
 	})
 
-	if d.live != nil && isExternalOwner {
+	if isExternalOwner {
 		subtleInfoCard(c.Key("external-owner"), k, "", fmt.Sprintf(d.tr("此安装由 %s 管理更新，应用内自动更新已关闭。"), d.ownerDisplayName(status.Owner)))
 	}
 

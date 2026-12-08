@@ -150,13 +150,8 @@ var appIcons = sync.OnceValue(func() map[string]ui.ImageSource {
 })
 
 // AppIconPNG returns the original encoded payload for a synthetic app icon.
-func AppIconPNG(src ui.ImageSource) []byte {
-	for name, icon := range appIcons() {
-		if src == icon {
-			return appIconPNGs()[name]
-		}
-	}
-	return nil
+func AppIconPNG(name string) []byte {
+	return appIconPNGs()[name]
 }
 
 // AppIcon returns a deterministic synthetic source-application icon for preview fixtures.

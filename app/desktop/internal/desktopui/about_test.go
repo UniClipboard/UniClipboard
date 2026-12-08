@@ -15,7 +15,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -70,8 +69,7 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 		settings:   desktopkit.NavState{Value: "about"},
 		deviceList: desktopkit.SourceState{Value: "local"},
 		gridSize:   .4,
-		options:    map[string]bool{},
-		choices:    map[string]string{},
+
 		about: aboutState{
 			version:     "2.0.0",
 			buildNumber: "1",
@@ -97,7 +95,7 @@ func newTestAboutLive(t *testing.T) (*Desktop, *viewState) {
 }
 
 func TestAboutHeaderAndLinks(t *testing.T) {
-	desktop := NewPreview(preview.Desktop{Page: "settings", Theme: "light", Layout: "list"})
+	desktop := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
 	d := desktop.d
 	d.settings.Value = "about"
 	var opened []string
@@ -119,7 +117,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 			_ = f.Close()
 		}
 		savePNG("about-light.png", tt)
-		darkDesktop := NewPreview(preview.Desktop{Page: "settings", Theme: "dark", Layout: "list"})
+		darkDesktop := &Desktop{d: newFixtureDesktop(t, "settings", "dark")}
 		darkDesktop.d.settings.Value = "about"
 		darkTT := ui.NewTesterWith(darkDesktop.d.view, 1100, 900, ui.TesterOptions{Dark: true})
 		savePNG("about-dark.png", darkTT)
@@ -242,7 +240,7 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	}
 
 	// 4. Switching channel to Alpha in demo mode shows warning dialog first.
-	demo := NewPreview(preview.Desktop{Page: "settings", Theme: "light", Layout: "list"})
+	demo := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
 	demo.d.settings.Value = "about"
 	dt := ui.NewTesterWith(demo.d.view, 1100, 900, ui.TesterOptions{})
 	sel, ok := dt.AccessByRole(ui.RolePopUpButton, "更新渠道")

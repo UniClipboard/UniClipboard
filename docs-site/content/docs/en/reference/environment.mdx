@@ -47,10 +47,6 @@ Run `unic config path` to see the exact configuration file path in use.
 
 External Go plugin processes receive `UNIC_PLUGIN_DIR` on startup, pointing to the plugin's own directory. See [Go Plugin Development](../plugins/develop-go).
 
-<Callout>
-Other `UNIC_` variables in the repository (such as `UNIC_E2E*` and `UNIC_DESKTOP_E2E*`) are for testing and builds only, not for end users.
-</Callout>
-
 <Callout type="warn">
 Do not pass a v1 passphrase via environment variables; use `--passphrase-stdin` when migrating. See [v1 Migration](../migration/v1-to-v2).
 </Callout>

@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -26,8 +27,12 @@ func logDaemonStderr(format string, args ...any) {
 }
 
 func main() {
+	os.Exit(daemonMain())
+}
+
+func daemonMain() int {
 	if releaseinfo.Print(os.Stdout, "unicd", "cli", os.Args[1:]) {
-		return
+		return 0
 	}
 	mode, profile, ok := parseArgs(os.Args[1:])
 	login := len(os.Args) == 3 && os.Args[1] == "--login" && filepath.IsAbs(os.Args[2])
@@ -35,29 +40,38 @@ func main() {
 		mode, ok = servicelifecycle.ModeStandalone, true
 		if err := os.Setenv("UNIC_HOME", os.Args[2]); err != nil {
 			logDaemonStderr("cannot select the registered data directory")
-			os.Exit(1)
+			return 1
 		}
 		_ = os.Unsetenv("UNIC_SOCK")
 		detachLoginConsole()
 	}
 	if !ok {
 		fmt.Fprintln(os.Stderr, "usage: unicd [--profile NAME] [--desktop-owned|--cli-temporary]")
-		os.Exit(2)
+		return 2
 	}
 	if profile != "" {
 		if err := paths.SetProfile(profile); err != nil {
 			logDaemonStderr("%v", err)
-			os.Exit(2)
+			return 2
 		}
+	}
+	if os.Getenv(servicelaunch.DesktopDaemonLogEnv) == "1" {
+		closeOutput, err := startDesktopDaemonLog(mode)
+		if err != nil {
+			logDaemonStderr("cannot open Desktop service output log")
+			return servicelaunch.ExitDesktopLogUnavailable
+		}
+		defer closeOutput()
 	}
 	if err := runDaemonPlatform(mode, login); err != nil {
 		logDaemonStderr("%v", err)
 		var engineError *engine.Error
 		if errors.As(err, &engineError) && engineError.Code == engine.CodeInUse {
-			os.Exit(servicelifecycle.ExitDirectoryInUse)
+			return servicelifecycle.ExitDirectoryInUse
 		}
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 // parseArgs parses the optional --profile flag and lifetime mode. Plain unicd is standalone.

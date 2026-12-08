@@ -16,6 +16,12 @@ import (
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
+// DesktopDaemonLogEnv enables daemon-owned output capture for a Desktop launch.
+const DesktopDaemonLogEnv = "UNIC_DESKTOP_DAEMON_LOG"
+
+// ExitDesktopLogUnavailable reports that unicd could not start output capture.
+const ExitDesktopLogUnavailable = 74
+
 // Sibling resolves unicd from the installation of the running executable.
 // It never searches PATH, so a tested pair of programs stays together.
 func Sibling() (string, error) {

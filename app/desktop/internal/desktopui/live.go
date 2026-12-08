@@ -42,7 +42,7 @@ type Desktop struct {
 func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4, options: map[string]bool{}, choices: map[string]string{}}
 	ctx, cancel := context.WithCancel(ctx)
-	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), auditChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, discardedReceives: map[string]struct{}{}, pluginInstalls: map[string]*pluginInstallTask{}}
+	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), auditChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, discardedReceives: map[string]struct{}{}, dismissedTransfers: map[string]struct{}{}, transferSpeeds: map[string]transferSpeedSample{}, pluginInstalls: map[string]*pluginInstallTask{}}
 	context.AfterFunc(ctx, d.live.stopWake)
 	go d.live.work()
 	go d.live.follow()
@@ -205,8 +205,11 @@ type liveState struct {
 	opsLoading, opsDirty                         bool
 	opsNextRefresh                               time.Time
 	activeOps                                    []engine.Operation
-	activeReceives                               []engine.Operation
+	transferOps                                  []engine.Operation
 	discardedReceives                            map[string]struct{}
+	dismissedTransfers                           map[string]struct{}
+	transferAutoHideAt                           time.Time
+	transferSpeeds                               map[string]transferSpeedSample
 	opsByHistory                                 map[string]engine.Operation
 	retryTargets                                 map[engine.RequestID]historyRetry
 	recovery                                     chan struct{}

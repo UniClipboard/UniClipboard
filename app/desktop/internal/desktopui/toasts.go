@@ -84,7 +84,6 @@ func (d *viewState) syncStateToasts() {
 		d.toasts.Dismiss(toastIDConfigInvalid)
 		d.toasts.Dismiss(toastIDPendingDevices)
 		d.syncRestartToast(false, false, "", "")
-		d.syncReceiveToasts()
 		return
 	}
 
@@ -168,13 +167,10 @@ func (d *viewState) syncStateToasts() {
 	// 4. Pending device approval guidance when viewing other pages.
 	d.syncPendingDeviceToast()
 
-	// 5. Active inbound receive progress toasts (dismissing discards transfer).
-	d.syncReceiveToasts()
-
-	// 6. Active asynchronous plugin installation/update progress toasts.
+	// 5. Active asynchronous plugin installation/update progress toasts.
 	d.syncPluginInstallToasts()
 
-	// 7. Unsaved plugin settings reminder (scoped strictly to the plugin settings page).
+	// 6. Unsaved plugin settings reminder (scoped strictly to the plugin settings page).
 	d.syncPluginUnsavedToast()
 }
 

@@ -1,0 +1,2113 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>传输任务管理浮层 · Sidebar 小组件与交互原型 — Unic</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Workbench Stage */
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.92);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f1f2f5;
+    --bar-pill-hover: #e4e6ec;
+
+    /* BoardUI v2 Light Tokens */
+    --bg-window: #ffffff;
+    --bg-rail: #efeff2;
+    --bg-sidebar: #f7f7f7;
+    --bg-workspace: #ffffff;
+    --bg-popover: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: #e5e5ea;
+    --bg-item-hover: #f5f5f7;
+    --bg-input: #f5f5f7;
+    --bg-tooltip: #18181b;
+    --text-tooltip: #fafafa;
+    --bg-track: #ebebeb;
+
+    --border-sep: #ebebeb;
+    --border-strong: #d8d8de;
+    --border-btn: #e2e2e6;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #737373;
+    --text-tertiary: #a1a1a1;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+
+    --recv-fg: #0084a8;
+    --recv-bg: #e0f7fc;
+    --recv-ring: #06b6d4;
+
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+    --warn-fg: #c27803;
+    --warn-bg: #fef3c7;
+    --danger-fg: #e7000b;
+    --danger-bg: #ffe4e6;
+
+    --shadow-win: 0 26px 64px -16px rgba(15, 23, 42, 0.2), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-popover: 0 18px 48px -10px rgba(15, 23, 42, 0.18), 0 4px 14px -2px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.07);
+
+    --rail-w: 58px;
+    --ctx-w: 214px;
+    --chrome-h: 46px;
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.92);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    --bg-window: #121212;
+    --bg-rail: #101012;
+    --bg-sidebar: #171717;
+    --bg-workspace: #121212;
+    --bg-popover: #1d1d20;
+    --bg-card: #1c1c1f;
+    --bg-card-subtle: #242428;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.065);
+    --bg-item-hover: rgba(255, 255, 255, 0.045);
+    --bg-input: #1e1e22;
+    --bg-tooltip: #27272a;
+    --text-tooltip: #fafafa;
+    --bg-track: #2c2c31;
+
+    --border-sep: #262626;
+    --border-strong: #3a3a40;
+    --border-btn: #35353a;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa2;
+    --text-tertiary: #66666e;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a92;
+
+    --accent-50: rgba(22, 37, 86, 0.72);
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #60a5fa;
+
+    --recv-fg: #22d3ee;
+    --recv-bg: rgba(5, 52, 68, 0.72);
+    --recv-ring: #22d3ee;
+
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.45);
+    --warn-fg: #f59e0b;
+    --warn-bg: rgba(194, 120, 3, 0.25);
+    --danger-fg: #ff6467;
+    --danger-bg: rgba(163, 0, 54, 0.45);
+
+    --shadow-win: 0 28px 72px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-nav: none;
+    --shadow-popover: 0 22px 54px -10px rgba(0, 0, 0, 0.72), 0 6px 18px -4px rgba(0, 0, 0, 0.48), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* =========================================================
+     WORKBENCH BAR
+     ========================================================= */
+  .wb-bar {
+    position: sticky; top: 0; z-index: 80;
+    background: var(--bar-bg); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+    padding: 10px 20px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .wb-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .wb-brand { display: flex; align-items: center; gap: 10px; }
+  .wb-badge {
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--accent-100); color: var(--accent-600);
+  }
+  .wb-title { font-size: 14px; font-weight: 650; color: var(--bar-text); }
+  .wb-sub { font-size: 12px; color: var(--bar-muted); }
+
+  .wb-controls { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .ctrl-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill); color: var(--bar-text);
+    font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    font-family: inherit; transition: .14s; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .ctrl-btn:hover { background: var(--bar-pill-hover); }
+  .ctrl-btn.on { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); font-weight: 600; }
+  .ctrl-btn.primary { background: var(--accent-500); border-color: var(--accent-500); color: #fff; font-weight: 600; }
+  .ctrl-btn.primary:hover { background: var(--accent-600); }
+
+  .sim-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding-top: 8px; border-top: 1px solid var(--bar-border);
+  }
+  .sim-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sim-label { font-size: 12px; font-weight: 600; color: var(--bar-text); white-space: nowrap; }
+  .sim-presets { display: flex; gap: 3px; background: var(--bar-pill); padding: 3px; border-radius: 8px; flex-wrap: wrap; }
+  .sim-preset {
+    border: 0; background: transparent; color: var(--bar-muted); font-family: inherit;
+    font-size: 11.5px; font-weight: 500; padding: 4px 9px; border-radius: 6px; cursor: pointer; transition: .14s;
+  }
+  .sim-preset:hover { color: var(--bar-text); background: var(--bar-pill-hover); }
+  .sim-preset.active { background: var(--bg-window); color: var(--bar-text); font-weight: 650; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+  /* =========================================================
+     MAIN STAGE
+     ========================================================= */
+  .stage {
+    max-width: 1180px; margin: 22px auto 48px; padding: 0 20px;
+    display: flex; flex-direction: column; align-items: center; gap: 16px;
+  }
+
+  .change-strip {
+    width: 100%; max-width: 1100px;
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+  }
+  @media (max-width: 820px) { .change-strip { grid-template-columns: 1fr; } }
+  .change-card {
+    background: var(--bar-bg); border: 1px solid var(--bar-border); border-radius: 10px;
+    padding: 10px 13px; display: flex; align-items: flex-start; gap: 9px;
+  }
+  .change-dot {
+    width: 20px; height: 20px; border-radius: 6px; flex-shrink: 0; margin-top: 1px;
+    display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700;
+  }
+  .change-dot.rm { background: var(--danger-bg); color: var(--danger-fg); }
+  .change-dot.add { background: var(--accent-50); color: var(--accent-600); }
+  .change-dot.recv { background: var(--recv-bg); color: var(--recv-fg); }
+  .change-card h4 { margin: 0 0 2px; font-size: 12px; font-weight: 650; color: var(--bar-text); }
+  .change-card p { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--bar-muted); }
+
+  /* =========================================================
+     DESKTOP APP SHELL
+     ========================================================= */
+  .app-shell {
+    position: relative;
+    width: 1100px;
+    max-width: 100%;
+    height: 640px;
+    border-radius: 14px;
+    background: var(--bg-window);
+    box-shadow: var(--shadow-win);
+    overflow: hidden;
+    user-select: none;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* macOS Traffic Lights */
+  .mac-traffic {
+    position: absolute; top: 17px; left: 14px; z-index: 45;
+    display: flex; gap: 8px; pointer-events: none;
+  }
+  .mac-traffic span { width: 12px; height: 12px; border-radius: 50%; }
+  .mac-traffic .r { background: #ff5f57; }
+  .mac-traffic .y { background: #febc2e; }
+  .mac-traffic .g { background: #28c840; }
+
+  .app-body {
+    position: relative;
+    flex: 1; min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* =========================================================
+     1. ACTIVITY RAIL (58px)
+     ========================================================= */
+  .activity-rail {
+    width: var(--rail-w);
+    flex-shrink: 0;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border-sep);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 46px 0 10px;
+    position: relative;
+    z-index: 30;
+  }
+  .rail-top {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .rail-spacer { flex: 1; min-height: 8px; }
+  .rail-bottom {
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+    width: 100%;
+  }
+
+  .rail-btn {
+    position: relative;
+    width: 44px; height: 44px; border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--icon-secondary);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: background .15s, color .15s, transform .1s;
+    padding: 0;
+  }
+  .rail-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .rail-btn:active { transform: scale(0.93); }
+  .rail-btn.active {
+    background: var(--bg-nav-selected);
+    color: var(--accent-600);
+    border-color: var(--border-sep);
+    box-shadow: var(--shadow-nav);
+  }
+  [data-theme="dark"] .rail-btn.active {
+    border-color: transparent;
+    color: var(--accent-400);
+  }
+
+  .rail-badge {
+    position: absolute; top: 2px; right: 2px;
+    min-width: 15px; height: 15px; padding: 0 4px; border-radius: 7.5px;
+    background: var(--accent-500); color: #fff;
+    font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+    display: flex; align-items: center; justify-content: center;
+    line-height: 1; pointer-events: none;
+    box-shadow: 0 0 0 1.5px var(--bg-rail);
+  }
+  .rail-badge.danger { background: var(--danger-fg); }
+  .rail-badge.warn { background: var(--warn-fg); }
+  .rail-badge.recv { background: var(--recv-ring); }
+  .rail-badge.ok { background: var(--ok-fg); }
+
+  /* Right Tooltip on Rail Hover */
+  .rail-tooltip {
+    position: absolute;
+    left: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%) translateX(-4px);
+    background: var(--bg-tooltip);
+    color: var(--text-tooltip);
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 5px 9px;
+    border-radius: 7px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .14s, transform .14s;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+    z-index: 60;
+  }
+  .rail-btn:hover .rail-tooltip {
+    opacity: 1;
+    transform: translateY(-50%) translateX(0);
+  }
+  .rail-btn.popover-open .rail-tooltip {
+    opacity: 0 !important;
+  }
+
+  /* =========================================================
+     TRANSFER TRIGGER SLOT (Above Settings in Activity Rail)
+     ========================================================= */
+  .transfer-slot {
+    width: 44px;
+    height: 0;
+    opacity: 0;
+    transform: scale(0.65) translateY(8px);
+    overflow: visible;
+    pointer-events: none;
+    margin-bottom: -6px;
+    transition:
+      height 0.28s cubic-bezier(.22, 1, .36, 1),
+      margin-bottom 0.28s cubic-bezier(.22, 1, .36, 1),
+      opacity 0.22s ease,
+      transform 0.28s cubic-bezier(.22, 1, .36, 1);
+  }
+  .transfer-slot.visible {
+    height: 44px;
+    margin-bottom: 0;
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    pointer-events: auto;
+  }
+
+  .transfer-trigger {
+    position: relative;
+    width: 44px; height: 44px; border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background .15s, border-color .15s, box-shadow .15s, transform .1s;
+  }
+  .transfer-trigger:hover { background: var(--bg-nav-hover); }
+  .transfer-trigger:active { transform: scale(0.93); }
+  .transfer-trigger.open {
+    background: var(--bg-nav-selected);
+    border-color: var(--border-sep);
+    box-shadow: var(--shadow-nav);
+  }
+  [data-theme="dark"] .transfer-trigger.open {
+    border-color: rgba(255,255,255,0.08);
+  }
+
+  /* Subtle ambient glow while actively transferring */
+  .transfer-trigger.is-active::before {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: 999px;
+    background: var(--ring-color, var(--accent-500));
+    opacity: 0.12;
+    animation: transferPulseGlow 2s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes transferPulseGlow {
+    0%, 100% { transform: scale(0.92); opacity: 0.08; }
+    50% { transform: scale(1.06); opacity: 0.20; }
+  }
+
+  /* Progress Ring SVG */
+  .ring-svg {
+    width: 30px; height: 30px;
+    transform: rotate(-90deg);
+    display: block;
+    overflow: visible;
+  }
+  .ring-track {
+    fill: none;
+    stroke: var(--ring-track-color, rgba(43, 127, 255, 0.18));
+    stroke-width: 2.4;
+  }
+  .ring-arc {
+    fill: none;
+    stroke: var(--ring-color, var(--accent-500));
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.22s linear, stroke 0.2s ease;
+  }
+  .ring-svg.indeterminate {
+    animation: ringSpin 1.15s linear infinite;
+  }
+  @keyframes ringSpin {
+    from { transform: rotate(-90deg); }
+    to { transform: rotate(270deg); }
+  }
+
+  /* Center Animated Glyph inside Ring */
+  .ring-glyph {
+    position: absolute;
+    inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--ring-color, var(--accent-500));
+    pointer-events: none;
+  }
+  .ring-glyph svg { display: block; }
+
+  .anim-send { animation: floatUp 1.25s cubic-bezier(.4, 0, .2, 1) infinite; }
+  @keyframes floatUp {
+    0% { transform: translateY(2.2px); opacity: 0.55; }
+    45% { transform: translateY(-2px); opacity: 1; }
+    100% { transform: translateY(2.2px); opacity: 0.55; }
+  }
+
+  .anim-recv { animation: floatDown 1.25s cubic-bezier(.4, 0, .2, 1) infinite; }
+  @keyframes floatDown {
+    0% { transform: translateY(-2.2px); opacity: 0.55; }
+    45% { transform: translateY(2px); opacity: 1; }
+    100% { transform: translateY(-2.2px); opacity: 0.55; }
+  }
+
+  .anim-both .arrow-up { animation: microUp 1.3s ease-in-out infinite; }
+  .anim-both .arrow-dn { animation: microDn 1.3s ease-in-out infinite; }
+  @keyframes microUp {
+    0%, 100% { transform: translateY(1.2px); opacity: 0.65; }
+    50% { transform: translateY(-1.5px); opacity: 1; }
+  }
+  @keyframes microDn {
+    0%, 100% { transform: translateY(-1.2px); opacity: 0.65; }
+    50% { transform: translateY(1.5px); opacity: 1; }
+  }
+
+  .anim-pop { animation: checkPop 0.32s cubic-bezier(.22, 1.35, .36, 1) both; }
+  @keyframes checkPop {
+    0% { transform: scale(0.5); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* =========================================================
+     2. CONTEXTUAL SIDEBAR (214px)
+     ========================================================= */
+  .ctx-sidebar {
+    width: var(--ctx-w);
+    flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column;
+    padding: 46px 12px 12px;
+    gap: 14px;
+    transition: width 0.22s cubic-bezier(.22,1,.36,1), padding 0.22s, opacity 0.18s;
+    overflow: hidden;
+  }
+  .ctx-sidebar.collapsed {
+    width: 0; padding-left: 0; padding-right: 0; border-right-color: transparent; opacity: 0;
+  }
+  .sb-section-title {
+    font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+    padding: 0 8px 5px; letter-spacing: 0.02em;
+  }
+  .sb-nav { display: flex; flex-direction: column; gap: 2px; }
+  .sb-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 7px 9px; border-radius: 8px;
+    font-size: 12.5px; font-weight: 500; color: var(--text-secondary);
+    cursor: default;
+  }
+  .sb-item.active {
+    background: var(--bg-nav-selected); color: var(--text-primary); font-weight: 600;
+    box-shadow: var(--shadow-nav);
+  }
+  .sb-item .cnt {
+    margin-left: auto; font-size: 11px; color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+  .sb-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* =========================================================
+     3. MAIN WORKSPACE (History List + Detail)
+     ========================================================= */
+  .workspace {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column;
+    background: var(--bg-workspace);
+    position: relative;
+  }
+
+  /* Clean Titlebar — NO Transfer Status Button! */
+  .titlebar {
+    height: var(--chrome-h);
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border-sep);
+    padding: 0 16px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .tb-icon-btn {
+    width: 28px; height: 28px; border-radius: 7px; border: 0;
+    background: transparent; color: var(--icon-secondary);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: .12s;
+  }
+  .tb-icon-btn:hover { background: var(--bg-item-hover); color: var(--icon-primary); }
+  .tb-title { font-size: 13.5px; font-weight: 650; color: var(--text-primary); }
+  .tb-search {
+    margin-left: auto;
+    width: 220px; height: 28px; border-radius: 8px;
+    background: var(--bg-input); border: 1px solid var(--border-sep);
+    padding: 0 10px; display: flex; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--text-tertiary);
+  }
+  .tb-removed-hint {
+    font-size: 11px; color: var(--text-tertiary);
+    border: 1px dashed var(--border-strong);
+    border-radius: 7px;
+    padding: 3px 8px;
+    display: inline-flex; align-items: center; gap: 5px;
+    background: var(--bg-card-subtle);
+  }
+
+  .ws-split {
+    flex: 1; min-height: 0;
+    display: flex;
+  }
+  .history-col {
+    width: 310px; flex-shrink: 0;
+    border-right: 1px solid var(--border-sep);
+    padding: 12px 10px;
+    display: flex; flex-direction: column; gap: 6px;
+    overflow-y: auto;
+  }
+  .day-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  }
+  .h-card {
+    padding: 10px 11px; border-radius: 10px;
+    border: 1px solid transparent;
+    display: flex; flex-direction: column; gap: 5px;
+    cursor: default;
+  }
+  .h-card.selected {
+    background: var(--accent-50);
+    border-color: var(--accent-100);
+  }
+  .h-card-top { display: flex; align-items: center; gap: 7px; }
+  .h-card-title {
+    font-size: 12.5px; font-weight: 600; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1;
+  }
+  .h-card-time { font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+  .h-card-sub {
+    font-size: 11.5px; color: var(--text-secondary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .h-card-meta { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-tertiary); }
+
+  .detail-col {
+    flex: 1; min-width: 0;
+    padding: 20px 24px;
+    display: flex; flex-direction: column; gap: 14px;
+    position: relative;
+  }
+  .detail-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .detail-title { font-size: 15px; font-weight: 650; }
+  .detail-pill {
+    font-size: 11px; padding: 3px 8px; border-radius: 999px;
+    background: var(--bg-card-subtle); color: var(--text-secondary); border: 1px solid var(--border-sep);
+  }
+  .detail-preview {
+    flex: 1; border-radius: 12px;
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep);
+    padding: 18px; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 10px; text-align: center;
+  }
+  .detail-preview-icon {
+    width: 48px; height: 48px; border-radius: 12px;
+    background: var(--bg-window); border: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: center; color: var(--accent-500);
+  }
+  .detail-preview-name { font-size: 13.5px; font-weight: 600; }
+  .detail-preview-meta { font-size: 12px; color: var(--text-secondary); }
+  .detail-actions {
+    display: flex; align-items: center; gap: 8px; margin-top: 6px;
+  }
+  .mini-btn {
+    height: 30px; padding: 0 11px; border-radius: 8px;
+    border: 1px solid var(--border-btn); background: var(--bg-window); color: var(--text-primary);
+    font-size: 12px; font-weight: 550; font-family: inherit;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer; transition: .13s;
+  }
+  .mini-btn:hover { background: var(--bg-item-hover); }
+  .mini-btn.accent {
+    background: var(--accent-500); border-color: var(--accent-500); color: #fff;
+  }
+  .mini-btn.accent:hover { background: var(--accent-600); }
+
+  /* Bottom-Center Ghost Indicator showing Receive Toast was REMOVED */
+  .no-toast-note {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 11px;
+    color: var(--text-tertiary);
+    background: var(--bg-card-subtle);
+    border: 1px dashed var(--border-strong);
+    border-radius: 999px;
+    padding: 4px 12px;
+    display: flex; align-items: center; gap: 6px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s ease;
+    white-space: nowrap;
+  }
+  .no-toast-note.show { opacity: 0.92; }
+
+  /* =========================================================
+     4. TRANSFER TASK MANAGEMENT POPOVER (Floating Inspector)
+        Anchored to the right of Activity Rail, bottom-aligned
+        near the Transfer Trigger (above Settings).
+     ========================================================= */
+  .popover-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    display: none;
+  }
+  .popover-backdrop.open { display: block; }
+
+  .transfer-popover {
+    position: absolute;
+    left: calc(var(--rail-w) + 10px);
+    bottom: 14px;
+    width: 382px;
+    max-width: calc(100% - var(--rail-w) - 24px);
+    height: 432px;
+    max-height: calc(100% - 28px);
+    background: var(--bg-popover);
+    border-radius: 13px;
+    box-shadow: var(--shadow-popover);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    /* Pop-out spring animation from the trigger on the left */
+    transform-origin: left bottom;
+    opacity: 0;
+    transform: translateX(-10px) scale(0.95);
+    pointer-events: none;
+    transition:
+      opacity 0.18s ease,
+      transform 0.24s cubic-bezier(.22, 1, .36, 1);
+  }
+  .transfer-popover.open {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+  }
+
+  /* Header */
+  .tp-header {
+    padding: 13px 14px 11px;
+    border-bottom: 1px solid var(--border-sep);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .tp-title-wrap {
+    display: flex; align-items: center; gap: 7px; min-width: 0;
+  }
+  .tp-title {
+    font-size: 13.5px; font-weight: 650; color: var(--text-primary);
+  }
+  .tp-count-pill {
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    padding: 1.5px 7px; border-radius: 999px;
+    background: var(--bg-card-subtle); color: var(--text-secondary);
+    border: 1px solid var(--border-sep);
+  }
+  .tp-count-pill.active {
+    background: var(--accent-50); color: var(--accent-600); border-color: transparent;
+  }
+  .tp-head-actions {
+    display: flex; align-items: center; gap: 4px;
+  }
+  .tp-text-btn {
+    border: 0; background: transparent; color: var(--text-secondary);
+    font-family: inherit; font-size: 11.5px; font-weight: 550;
+    padding: 4px 7px; border-radius: 6px; cursor: pointer; transition: .12s;
+  }
+  .tp-text-btn:hover { background: var(--bg-item-hover); color: var(--text-primary); }
+  .tp-text-btn:disabled { opacity: 0.4; cursor: default; }
+  .tp-close-btn {
+    width: 24px; height: 24px; border-radius: 6px; border: 0;
+    background: transparent; color: var(--icon-secondary);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: .12s;
+  }
+  .tp-close-btn:hover { background: var(--bg-item-hover); color: var(--icon-primary); }
+
+  /* Always-present Filter Strip (fixed height, zero layout shift) */
+  .tp-filter-bar {
+    height: 36px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; gap: 4px;
+    flex-shrink: 0;
+  }
+  .tp-tab {
+    border: 0; background: transparent; color: var(--text-secondary);
+    font-family: inherit; font-size: 11.5px; font-weight: 550;
+    padding: 4px 9px; border-radius: 7px; cursor: pointer; transition: .12s;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .tp-tab:hover { background: var(--bg-item-hover); color: var(--text-primary); }
+  .tp-tab.active {
+    background: var(--bg-card-subtle); color: var(--text-primary); font-weight: 650;
+  }
+  .tp-tab .n {
+    font-size: 10.5px; color: var(--text-tertiary); font-variant-numeric: tabular-nums;
+  }
+
+  /* Scrollable Task List */
+  .tp-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .tp-body::-webkit-scrollbar { width: 6px; }
+  .tp-body::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.28); border-radius: 3px; }
+
+  .tp-section-label {
+    font-size: 10.5px; font-weight: 650; color: var(--text-tertiary);
+    padding: 4px 6px 2px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  /* Task Card */
+  .task-card {
+    border-radius: 10px;
+    border: 1px solid var(--border-sep);
+    background: var(--bg-card);
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color .15s, background .15s;
+  }
+  .task-card.is-active {
+    background: var(--bg-card-subtle);
+    border-color: var(--border-sep);
+  }
+  .task-card.is-error {
+    border-color: rgba(231, 0, 11, 0.28);
+  }
+  [data-theme="dark"] .task-card.is-error {
+    border-color: rgba(255, 100, 103, 0.32);
+  }
+
+  .task-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+  }
+
+  /* Direction + Content Icon Badge */
+  .task-icon-box {
+    position: relative;
+    width: 30px; height: 30px; border-radius: 8px;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--accent-50);
+    color: var(--accent-600);
+  }
+  .task-icon-box.recv {
+    background: var(--recv-bg);
+    color: var(--recv-fg);
+  }
+  .task-icon-box.ok {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+  }
+  .task-icon-box.error {
+    background: var(--danger-bg);
+    color: var(--danger-fg);
+  }
+  .task-icon-box.warn {
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+  }
+  .dir-chip {
+    position: absolute;
+    right: -3px; bottom: -3px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--bg-popover);
+    border: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--accent-600);
+  }
+  .task-icon-box.recv .dir-chip { color: var(--recv-fg); }
+
+  .task-main {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .task-title-row {
+    display: flex; align-items: center; gap: 6px;
+  }
+  .task-title {
+    font-size: 12.5px; font-weight: 600; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    flex: 1; min-width: 0;
+  }
+  .task-status-tag {
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    color: var(--text-secondary); flex-shrink: 0;
+  }
+  .task-status-tag.accent { color: var(--accent-600); }
+  .task-status-tag.recv { color: var(--recv-fg); }
+  .task-status-tag.ok { color: var(--ok-fg); }
+  .task-status-tag.warn { color: var(--warn-fg); }
+  .task-status-tag.danger { color: var(--danger-fg); }
+
+  .task-sub {
+    font-size: 11px; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .task-sub .sep { opacity: 0.45; }
+
+  .task-actions {
+    display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+  }
+  .icon-act {
+    width: 24px; height: 24px; border-radius: 6px; border: 0;
+    background: transparent; color: var(--icon-secondary);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: .12s;
+  }
+  .icon-act:hover { background: var(--bg-item-hover); color: var(--icon-primary); }
+  .icon-act.danger:hover { background: var(--danger-bg); color: var(--danger-fg); }
+  .pill-act {
+    height: 22px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--border-btn); background: var(--bg-window);
+    color: var(--text-primary); font-family: inherit;
+    font-size: 11px; font-weight: 550; cursor: pointer; transition: .12s;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  .pill-act:hover { background: var(--bg-item-hover); }
+  .pill-act.danger {
+    border-color: transparent; background: var(--danger-bg); color: var(--danger-fg);
+  }
+  .pill-act.danger:hover { filter: brightness(0.95); }
+
+  /* Progress Bar */
+  .prog-wrap {
+    display: flex; flex-direction: column; gap: 4px;
+    padding-left: 39px;
+  }
+  .prog-track {
+    height: 4px; border-radius: 2px;
+    background: var(--bg-track);
+    overflow: hidden;
+    position: relative;
+  }
+  .prog-fill {
+    height: 100%; border-radius: 2px;
+    background: var(--accent-500);
+    transition: width 0.22s linear, background-color 0.25s ease;
+  }
+  .prog-fill.recv { background: var(--recv-ring); }
+  .prog-fill.done { background: var(--ok-fg); opacity: 0.72; }
+  .prog-fill.indeterminate {
+    width: 38% !important;
+    position: absolute;
+    animation: indeterminateSlide 1.25s cubic-bezier(.4, 0, .2, 1) infinite;
+  }
+  @keyframes indeterminateSlide {
+    0% { left: -40%; }
+    100% { left: 105%; }
+  }
+  .prog-meta {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Per-Target Sub-Rows (for multi-target sends) */
+  .target-list {
+    margin-left: 39px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-sep);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .target-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .target-row-head {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11.5px;
+  }
+  .t-dot {
+    width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
+    background: var(--text-tertiary);
+  }
+  .t-dot.info { background: var(--accent-500); animation: dotBlink 1.2s ease-in-out infinite; }
+  .t-dot.ok { background: var(--ok-fg); }
+  .t-dot.warn { background: var(--warn-fg); }
+  .t-dot.danger { background: var(--danger-fg); }
+  @keyframes dotBlink {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 1; }
+  }
+  .t-name {
+    flex: 1; min-width: 0; color: var(--text-primary); font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .t-name.muted { color: var(--text-secondary); font-weight: 400; }
+  .t-state {
+    font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0;
+  }
+  .t-state.danger { color: var(--danger-fg); }
+  .t-state.warn { color: var(--warn-fg); }
+  .t-state.ok { color: var(--ok-fg); }
+  .t-reason {
+    padding-left: 12px;
+    font-size: 10.5px;
+    color: var(--danger-fg);
+  }
+  .t-mini-bar {
+    margin-left: 12px;
+    height: 3px; border-radius: 1.5px;
+    background: var(--bg-track); overflow: hidden;
+  }
+  .t-mini-fill {
+    height: 100%; border-radius: 1.5px;
+    background: var(--accent-500);
+    transition: width 0.22s linear, background-color 0.25s ease;
+  }
+  .t-mini-fill.ok { background: var(--ok-fg); opacity: 0.65; }
+  .t-mini-fill.danger { background: var(--danger-fg); opacity: 0.75; }
+  .t-mini-fill.warn { background: var(--warn-fg); opacity: 0.75; }
+  .t-mini-fill.queued { background: var(--text-tertiary); opacity: 0.35; }
+
+  /* Empty State */
+  .tp-empty {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--text-tertiary);
+    font-size: 12px;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+
+  /* Footer (fixed height so popover bottom never shifts) */
+  .tp-footer {
+    height: 38px;
+    padding: 0 14px;
+    border-top: 1px solid var(--border-sep);
+    background: var(--bg-card-subtle);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    font-size: 11px; color: var(--text-secondary);
+    flex-shrink: 0;
+  }
+  .tp-footer-left {
+    display: flex; align-items: center; gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .auto-hide-pill {
+    font-size: 10.5px; color: var(--ok-fg); background: var(--ok-bg);
+    padding: 2px 7px; border-radius: 999px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Design Spec Notes below Window */
+  .spec-grid {
+    width: 100%; max-width: 1100px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;
+  }
+  @media (max-width: 780px) { .spec-grid { grid-template-columns: 1fr; } }
+  .spec-box {
+    background: var(--bar-bg); border: 1px solid var(--bar-border); border-radius: 11px;
+    padding: 13px 15px;
+  }
+  .spec-box h3 {
+    margin: 0 0 8px; font-size: 12.5px; font-weight: 650; color: var(--bar-text);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .spec-box ul {
+    margin: 0; padding-left: 16px;
+    font-size: 11.5px; line-height: 1.65; color: var(--bar-muted);
+  }
+  .spec-box li strong { color: var(--bar-text); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<!-- =========================================================
+     TOP WORKBENCH CONTROLS
+     ========================================================= -->
+<header class="wb-bar">
+  <div class="wb-row">
+    <div class="wb-brand">
+      <span class="wb-badge">HTML 原型</span>
+      <span class="wb-title">Sidebar 传输任务小组件 &amp; 浮层管理面板</span>
+      <span class="wb-sub">移除 Titlebar 传输图标与接收进度 Toast · 统一收归 ActivityRail 设置上方</span>
+    </div>
+    <div class="wb-controls">
+      <button class="ctrl-btn" id="btnToggleTheme">🌓 切换深浅色</button>
+      <button class="ctrl-btn" id="btnToggleSidebar">◧ 展开/收起侧栏</button>
+      <button class="ctrl-btn primary" id="btnSpawnSend">↑ 模拟发送</button>
+      <button class="ctrl-btn primary" id="btnSpawnRecv" style="background:var(--recv-fg);border-color:var(--recv-fg);">↓ 模拟接收</button>
+    </div>
+  </div>
+  <div class="sim-row">
+    <div class="sim-group">
+      <span class="sim-label">场景预设：</span>
+      <div class="sim-presets" id="scenarioPresets">
+        <button class="sim-preset" data-scene="idle">空闲（隐藏）</button>
+        <button class="sim-preset" data-scene="receiving">接收中（原 Toast）</button>
+        <button class="sim-preset" data-scene="sending">多设备发送中</button>
+        <button class="sim-preset active" data-scene="mixed">收发并发</button>
+        <button class="sim-preset" data-scene="failed">失败 / 异常</button>
+        <button class="sim-preset" data-scene="done">全部完成（自动收起）</button>
+      </div>
+    </div>
+    <div class="sim-group">
+      <button class="ctrl-btn" id="btnTogglePopover">打开 / 关闭浮层</button>
+      <button class="ctrl-btn" id="btnPauseSim">⏸ 暂停进度演进</button>
+    </div>
+  </div>
+</header>
+
+<!-- =========================================================
+     MAIN STAGE
+     ========================================================= -->
+<main class="stage">
+  <!-- Summary of Structural Changes -->
+  <section class="change-strip">
+    <div class="change-card">
+      <div class="change-dot rm">✕</div>
+      <div>
+        <h4>移除 Titlebar 传输按钮</h4>
+        <p>历史页顶栏不再占位 32px 传输状态图标，顶栏恢复简洁，不再仅限历史页可见。</p>
+      </div>
+    </div>
+    <div class="change-card">
+      <div class="change-dot add">↑↓</div>
+      <div>
+        <h4>Sidebar 设置上方动态浮现</h4>
+        <p>无任务时自动收起不占位；有发送或接收时平滑出现并播放方向动画 + 环形总进度，点击呼出小浮层。</p>
+      </div>
+    </div>
+    <div class="change-card">
+      <div class="change-dot recv">↓</div>
+      <div>
+        <h4>接收进度 Toast 迁移至此</h4>
+        <p>删除底部居中持久接收 Toast，所有入站接收任务与「放弃接收」操作统一收敛到传输浮层。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- DESKTOP WINDOW -->
+  <div class="app-shell" id="appShell">
+    <div class="mac-traffic" aria-hidden="true">
+      <span class="r"></span><span class="y"></span><span class="g"></span>
+    </div>
+
+    <div class="app-body">
+      <!-- 1. ACTIVITY RAIL -->
+      <nav class="activity-rail" aria-label="工作区">
+        <div class="rail-top">
+          <button class="rail-btn active" title="历史">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+            <span class="rail-tooltip">历史</span>
+          </button>
+          <button class="rail-btn" title="设备">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><rect x="16" y="9" width="6" height="11" rx="1.5"/></svg>
+            <span class="rail-tooltip">设备</span>
+          </button>
+          <button class="rail-btn" title="插件">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            <span class="rail-tooltip">插件</span>
+          </button>
+          <button class="rail-btn" title="审计日志">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/></svg>
+            <span class="rail-tooltip">审计日志</span>
+          </button>
+        </div>
+
+        <div class="rail-spacer"></div>
+
+        <!-- BOTTOM RAIL: TRANSFER TRIGGER (DYNAMICALLY ABOVE SETTINGS) + SETTINGS -->
+        <div class="rail-bottom">
+          <div class="transfer-slot" id="transferSlot">
+            <button class="transfer-trigger" id="transferTrigger" aria-label="传输任务" aria-expanded="false">
+              <svg class="ring-svg" id="ringSvg" viewBox="0 0 32 32">
+                <circle class="ring-track" cx="16" cy="16" r="13"></circle>
+                <circle class="ring-arc" id="ringArc" cx="16" cy="16" r="13" stroke-dasharray="81.68" stroke-dashoffset="81.68"></circle>
+              </svg>
+              <span class="ring-glyph" id="ringGlyph"></span>
+              <span class="rail-badge" id="transferBadge" style="display:none;"></span>
+              <span class="rail-tooltip" id="transferTooltip">传输任务</span>
+            </button>
+          </div>
+
+          <button class="rail-btn" title="设置">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="rail-tooltip">设置 (⌘,)</span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- 2. CONTEXTUAL SIDEBAR -->
+      <aside class="ctx-sidebar" id="ctxSidebar">
+        <div>
+          <div class="sb-section-title">剪贴板历史</div>
+          <div class="sb-nav">
+            <div class="sb-item active">全部项目 <span class="cnt">128</span></div>
+            <div class="sb-item">收藏夹 <span class="cnt">14</span></div>
+            <div class="sb-item">图片 <span class="cnt">31</span></div>
+            <div class="sb-item">文件与文件夹 <span class="cnt">19</span></div>
+          </div>
+        </div>
+        <div>
+          <div class="sb-section-title">标签</div>
+          <div class="sb-nav">
+            <div class="sb-item"><span class="sb-dot" style="background:#2b7fff"></span>设计素材 <span class="cnt">9</span></div>
+            <div class="sb-item"><span class="sb-dot" style="background:#9810fa"></span>代码片段 <span class="cnt">22</span></div>
+            <div class="sb-item"><span class="sb-dot" style="background:#5ea500"></span>待整理 <span class="cnt">5</span></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 3. MAIN WORKSPACE -->
+      <section class="workspace">
+        <div class="titlebar">
+          <button class="tb-icon-btn" id="tbSidebarBtn" title="切换侧边栏">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+          </button>
+          <span class="tb-title">全部项目</span>
+
+          <div class="tb-search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="20" y1="20" x2="16.65" y2="16.65"/></svg>
+            <span>搜索剪贴板历史…</span>
+          </div>
+
+          <span class="tb-removed-hint" title="原 titlebar 右侧的 TransferStatus 图标已移除">
+            <span>原顶栏传输位已移除</span>
+          </span>
+        </div>
+
+        <div class="ws-split">
+          <div class="history-col">
+            <div class="day-head"><span>今天</span><span>4 项</span></div>
+            <div class="h-card selected">
+              <div class="h-card-top">
+                <span class="h-card-title">Q4-product-assets.zip</span>
+                <span class="h-card-time">刚刚</span>
+              </div>
+              <div class="h-card-sub">压缩包 · 42.6 MB · Finder</div>
+              <div class="h-card-meta"><span>本机</span><span>·</span><span>正在同步至 2 台设备</span></div>
+            </div>
+            <div class="h-card">
+              <div class="h-card-top">
+                <span class="h-card-title">design-tokens-v3.fig</span>
+                <span class="h-card-time">17:42</span>
+              </div>
+              <div class="h-card-sub">文件 · 18.4 MB · MacBook Pro</div>
+              <div class="h-card-meta"><span>已接收</span></div>
+            </div>
+            <div class="h-card">
+              <div class="h-card-top">
+                <span class="h-card-title">会议纪要与排期确认</span>
+                <span class="h-card-time">17:18</span>
+              </div>
+              <div class="h-card-sub">本周五前完成桌面端传输浮层评审与原型验收…</div>
+              <div class="h-card-meta"><span>文本</span><span>·</span><span>已送达 3/3</span></div>
+            </div>
+            <div class="h-card">
+              <div class="h-card-top">
+                <span class="h-card-title">截图 2026-12-08 16.50.png</span>
+                <span class="h-card-time">16:50</span>
+              </div>
+              <div class="h-card-sub">PNG · 2880 × 1800 · 3.2 MB</div>
+              <div class="h-card-meta"><span>图片</span><span>·</span><span>已送达 2/2</span></div>
+            </div>
+          </div>
+
+          <div class="detail-col">
+            <div class="detail-head">
+              <span class="detail-title">Q4-product-assets.zip</span>
+              <span class="detail-pill">文件 · 42.6 MB</span>
+            </div>
+            <div class="detail-preview">
+              <div class="detail-preview-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              </div>
+              <div class="detail-preview-name">Q4-product-assets.zip</div>
+              <div class="detail-preview-meta">点击下方按钮可直接触发实时传输，观察左下角 Sidebar 传输小组件变化</div>
+              <div class="detail-actions">
+                <button class="mini-btn accent" id="detailSendBtn">↑ 发送到设备…</button>
+                <button class="mini-btn" id="detailRecvBtn">↓ 模拟对端发来文件</button>
+              </div>
+            </div>
+
+            <!-- Visual marker proving Receive Progress Toast is gone -->
+            <div class="no-toast-note" id="noToastNote">
+              <span>✓ 底部接收进度 Toast 已移除 — 接收进度现由左下角 Sidebar 传输小组件承载</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =========================================================
+           4. TRANSFER TASK MANAGEMENT POPOVER
+           ========================================================= -->
+      <div class="popover-backdrop" id="popoverBackdrop"></div>
+      <section class="transfer-popover" id="transferPopover" role="dialog" aria-label="传输任务">
+        <header class="tp-header">
+          <div class="tp-title-wrap">
+            <span class="tp-title">传输任务</span>
+            <span class="tp-count-pill" id="tpCountPill">0</span>
+          </div>
+          <div class="tp-head-actions">
+            <button class="tp-text-btn" id="btnClearFinished" style="display:none;">清除已完成</button>
+            <button class="tp-close-btn" id="btnClosePopover" title="关闭 (Esc)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="tp-filter-bar" id="tpFilterBar">
+          <button class="tp-tab active" data-filter="all">全部 <span class="n" id="cntAll">0</span></button>
+          <button class="tp-tab" data-filter="active">进行中 <span class="n" id="cntActive">0</span></button>
+          <button class="tp-tab" data-filter="done">已结束 <span class="n" id="cntDone">0</span></button>
+        </div>
+
+        <div class="tp-body" id="tpBody"></div>
+
+        <footer class="tp-footer" id="tpFooter">
+          <div class="tp-footer-left" id="tpFooterLeft"></div>
+          <div id="tpFooterRight"></div>
+        </footer>
+      </section>
+    </div>
+  </div>
+
+  <!-- DESIGN SPEC SUMMARY -->
+  <section class="spec-grid">
+    <div class="spec-box">
+      <h3>Sidebar 传输小组件状态机</h3>
+      <ul>
+        <li><strong>空闲隐藏</strong>：无进行中任务、无未处理失败、且无 8 秒内刚完成任务时，设置上方插槽折叠为 <code>0px</code>，零视觉干扰。</li>
+        <li><strong>动态出现 + 方向动画</strong>：任意发送（<code>OperationSend</code>）或接收（<code>OperationReceive</code>）启动时平滑展开（<code>280ms</code>），外圈显示环形总进度，中心显示方向动画（仅发送 <code>↑</code> 蓝、仅接收 <code>↓</code> 青、并发 <code>⇅</code> 双箭）。</li>
+        <li><strong>角标规则</strong>：进行中任务数 <code>&gt; 1</code> 显示数字角标；存在失败/异常时切为红色/琥珀色警示态并常驻，不自动收起。</li>
+        <li><strong>完成自动收起</strong>：全部成功时切换绿色对勾 <code>✓</code>，保持 <code>8s</code>（与现有 <code>transferRecentBannerWindow</code> 一致）后自动收起；<strong>浮层展开期间暂停倒计时</strong>。</li>
+      </ul>
+    </div>
+    <div class="spec-box">
+      <h3>浮层面板与接收 Toast 替换规范</h3>
+      <ul>
+        <li><strong>非独立页面</strong>：以 <code>382px</code> 轻量浮层（<code>RoleDialog</code>）贴合 ActivityRail 右侧底部弹出，无论当前处于历史、设备、插件还是设置页均可随时查看，点击外部或 <code>Esc</code> 关闭。</li>
+        <li><strong>替代接收进度 Toast</strong>：移除 <code>syncReceiveToasts()</code> 产生的底部持久 Toast；入站接收任务直接以「接收 <code>↓</code>」卡片呈现，展示来源设备、字节进度、速率与「放弃接收」操作（对应 <code>DiscardReceive</code>）。</li>
+        <li><strong>多目标发送明细</strong>：单目标发送行内紧凑展示；多设备/外部插件发送支持展示各目标状态（排队、传输中、等待对端确认、对端已接收、暂存中转、离线、失败原因）及单任务「取消发送 / 重试」。</li>
+        <li><strong>零跳动稳定性约束</strong>：浮层采用固定外框高度（<code>432px</code>）+ 内部滚动，筛选栏与底栏常驻占位；条目在传输完成时<strong>原地就地变态（不重排、不折叠进度条或目标明细）</strong>，彻底避免完成瞬间列表跳行与浮窗高度抖动。</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const RING_CIRC = 2 * Math.PI * 13; // ~81.6814
+  let nextId = 100;
+  let popoverOpen = true;
+  let simPaused = false;
+  let currentFilter = 'all';
+  let autoHideRemaining = null; // seconds when all tasks are finished & ok
+  let tasks = [];
+
+  const $ = (id) => document.getElementById(id);
+
+  // =========================================================
+  // HELPERS
+  // =========================================================
+  function fmtBytes(b) {
+    if (b < 1024) return `${Math.round(b)} B`;
+    const u = ['KB', 'MB', 'GB'];
+    let v = b / 1024, i = 0;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return `${v.toFixed(1)} ${u[i]}`;
+  }
+
+  function taskProgress(t) {
+    if (t.dir === 'receive') {
+      if (t.state === 'done') return 100;
+      if (!t.totalBytes) return null;
+      return Math.min(100, Math.max(0, (t.bytes / t.totalBytes) * 100));
+    }
+    if (t.stage === 'scanning' || t.stage === 'preparing') return null;
+    if (!t.targets || t.targets.length === 0) return t.state === 'done' ? 100 : null;
+    let total = 0, sent = 0;
+    for (const tg of t.targets) {
+      if (tg.state === 'sending' || tg.state === 'queued' || tg.state === 'sent') {
+        total += tg.totalBytes || 100;
+        sent += tg.state === 'sent' ? (tg.totalBytes || 100) : (tg.bytes || 0);
+      }
+    }
+    if (total <= 0) return null;
+    return Math.min(100, Math.max(0, (sent / total) * 100));
+  }
+
+  function isTaskActive(t) {
+    return t.state === 'active';
+  }
+
+  function isTaskFailed(t) {
+    if (t.state === 'failed') return true;
+    if (t.targets) {
+      return t.targets.some(tg => tg.state === 'failed' || tg.state === 'discarded');
+    }
+    return false;
+  }
+
+  // =========================================================
+  // SCENARIO PRESETS
+  // =========================================================
+  function loadScene(name) {
+    autoHideRemaining = null;
+    currentFilter = 'all';
+    document.querySelectorAll('#scenarioPresets .sim-preset').forEach(b => {
+      b.classList.toggle('active', b.dataset.scene === name);
+    });
+
+    if (name === 'idle') {
+      tasks = [];
+      popoverOpen = false;
+    } else if (name === 'receiving') {
+      tasks = [
+        {
+          id: 'r-1',
+          dir: 'receive',
+          kind: 'folder',
+          title: '产品设计稿（12 个文件）',
+          peer: 'MacBook Pro',
+          path: '直连',
+          state: 'active',
+          bytes: 42.8 * 1024 * 1024,
+          totalBytes: 68.0 * 1024 * 1024,
+          speedBps: 4.8 * 1024 * 1024
+        }
+      ];
+      popoverOpen = true;
+    } else if (name === 'sending') {
+      tasks = [
+        {
+          id: 's-1',
+          dir: 'send',
+          kind: 'file',
+          title: 'Q4-product-assets.zip',
+          state: 'active',
+          stage: 'sending',
+          targets: [
+            { id: 't1', name: 'Mac Studio', state: 'sending', bytes: 28.4 * 1024 * 1024, totalBytes: 42.6 * 1024 * 1024, speedBps: 5.2 * 1024 * 1024 },
+            { id: 't2', name: 'iPhone 16 Pro', state: 'sending', bytes: 14.1 * 1024 * 1024, totalBytes: 42.6 * 1024 * 1024, speedBps: 2.6 * 1024 * 1024 },
+            { id: 't3', name: 'iPad Air', state: 'sent', receipt: 'remote_received', bytes: 42.6 * 1024 * 1024, totalBytes: 42.6 * 1024 * 1024 }
+          ]
+        }
+      ];
+      popoverOpen = true;
+    } else if (name === 'mixed') {
+      tasks = [
+        {
+          id: 'r-2',
+          dir: 'receive',
+          kind: 'folder',
+          title: '品牌图标与规范（18 个文件）',
+          peer: 'MacBook Pro',
+          path: '直连',
+          state: 'active',
+          bytes: 31.2 * 1024 * 1024,
+          totalBytes: 54.0 * 1024 * 1024,
+          speedBps: 4.2 * 1024 * 1024
+        },
+        {
+          id: 's-2',
+          dir: 'send',
+          kind: 'file',
+          title: 'Q4-product-assets.zip',
+          state: 'active',
+          stage: 'sending',
+          targets: [
+            { id: 't1', name: 'Mac Studio', state: 'sending', bytes: 24.5 * 1024 * 1024, totalBytes: 42.6 * 1024 * 1024, speedBps: 4.5 * 1024 * 1024 },
+            { id: 't2', name: 'iPhone 16 Pro', state: 'queued', bytes: 0, totalBytes: 42.6 * 1024 * 1024, speedBps: 2.9 * 1024 * 1024 }
+          ]
+        },
+        {
+          id: 's-3',
+          dir: 'send',
+          kind: 'image',
+          title: '截图 2026-12-08 17.42.png',
+          state: 'done',
+          finishedAt: '刚刚',
+          targets: [
+            { id: 't4', name: 'MacBook Pro', state: 'sent', receipt: 'remote_received', bytes: 3.2 * 1024 * 1024, totalBytes: 3.2 * 1024 * 1024 },
+            { id: 't5', name: 'iPhone 16 Pro', state: 'sent', receipt: 'relay_stored', bytes: 3.2 * 1024 * 1024, totalBytes: 3.2 * 1024 * 1024 }
+          ]
+        }
+      ];
+      popoverOpen = true;
+    } else if (name === 'failed') {
+      tasks = [
+        {
+          id: 's-err',
+          dir: 'send',
+          kind: 'file',
+          title: 'release-build-arm64.dmg',
+          state: 'failed',
+          finishedAt: '1 分钟前',
+          targets: [
+            { id: 'e1', name: 'Mac Studio', state: 'sent', receipt: 'remote_received', bytes: 86 * 1024 * 1024, totalBytes: 86 * 1024 * 1024 },
+            { id: 'e2', name: 'Windows 工作站', state: 'failed', reason: '连接超时', bytes: 19 * 1024 * 1024, totalBytes: 86 * 1024 * 1024 },
+            { id: 'e3', name: 'iPad Air', state: 'discarded', reason: '对端未接纳', bytes: 0, totalBytes: 86 * 1024 * 1024 }
+          ]
+        },
+        {
+          id: 'r-ok',
+          dir: 'receive',
+          kind: 'image',
+          title: '架构草图.png',
+          peer: 'iPhone 16 Pro',
+          path: '直连',
+          state: 'done',
+          finishedAt: '2 分钟前',
+          bytes: 4.1 * 1024 * 1024,
+          totalBytes: 4.1 * 1024 * 1024
+        }
+      ];
+      popoverOpen = true;
+    } else if (name === 'done') {
+      tasks = [
+        {
+          id: 'r-done',
+          dir: 'receive',
+          kind: 'file',
+          title: 'design-tokens-v3.fig',
+          peer: 'MacBook Pro',
+          path: '直连',
+          state: 'done',
+          finishedAt: '刚刚',
+          bytes: 18.4 * 1024 * 1024,
+          totalBytes: 18.4 * 1024 * 1024
+        },
+        {
+          id: 's-done',
+          dir: 'send',
+          kind: 'file',
+          title: 'Q4-product-assets.zip',
+          state: 'done',
+          finishedAt: '刚刚',
+          targets: [
+            { id: 'd1', name: 'Mac Studio', state: 'sent', receipt: 'remote_received', bytes: 42.6 * 1024 * 1024, totalBytes: 42.6 * 1024 * 1024 },
+            { id: 'd2', name: 'iPhone 16 Pro', state: 'sent', receipt: 'remote_received', bytes: 42.6 * 1024 * 1024, totalBytes: 42.6 * 1024 * 1024 }
+          ]
+        }
+      ];
+      autoHideRemaining = 8;
+      popoverOpen = false;
+    }
+
+    render();
+  }
+
+  function spawnSend() {
+    autoHideRemaining = null;
+    const names = ['演示文稿-final.key', '日志诊断包.tar.gz', '组件库截图（4 张）', '同步协议草案.pdf'];
+    const name = names[nextId % names.length];
+    const sz = (12 + (nextId % 4) * 14) * 1024 * 1024;
+    tasks.unshift({
+      id: 's-' + (++nextId),
+      dir: 'send',
+      kind: 'file',
+      title: name,
+      state: 'active',
+      stage: 'sending',
+      targets: [
+        { id: 'tg-' + nextId + 'a', name: 'MacBook Pro', state: 'sending', bytes: 0, totalBytes: sz, speedBps: 4.8 * 1024 * 1024 },
+        { id: 'tg-' + nextId + 'b', name: 'iPhone 16 Pro', state: 'sending', bytes: 0, totalBytes: sz, speedBps: 3.1 * 1024 * 1024 }
+      ]
+    });
+    render();
+  }
+
+  function spawnRecv() {
+    autoHideRemaining = null;
+    const names = ['来自手机的录像.mov', '合同扫描件（3 个文件）', '设计切图包.zip', '截图原图.heic'];
+    const peers = ['iPhone 16 Pro', 'MacBook Pro', 'Mac Studio'];
+    const name = names[nextId % names.length];
+    const peer = peers[nextId % peers.length];
+    const sz = (16 + (nextId % 3) * 18) * 1024 * 1024;
+    tasks.unshift({
+      id: 'r-' + (++nextId),
+      dir: 'receive',
+      kind: nextId % 2 === 0 ? 'folder' : 'file',
+      title: name,
+      peer,
+      path: '直连',
+      state: 'active',
+      bytes: 0,
+      totalBytes: sz,
+      speedBps: 5.4 * 1024 * 1024
+    });
+    render();
+  }
+
+  // =========================================================
+  // RENDER SIDEBAR TRIGGER
+  // =========================================================
+  function renderTrigger() {
+    const slot = $('transferSlot');
+    const trig = $('transferTrigger');
+    const ringSvg = $('ringSvg');
+    const ringArc = $('ringArc');
+    const glyph = $('ringGlyph');
+    const badge = $('transferBadge');
+    const tip = $('transferTooltip');
+    const noToastNote = $('noToastNote');
+
+    const activeTasks = tasks.filter(isTaskActive);
+    const activeSends = activeTasks.filter(t => t.dir === 'send');
+    const activeRecvs = activeTasks.filter(t => t.dir === 'receive');
+    const failedTasks = tasks.filter(isTaskFailed);
+    const visible = tasks.length > 0;
+
+    slot.classList.toggle('visible', visible);
+    trig.classList.toggle('open', popoverOpen && visible);
+    trig.classList.toggle('popover-open', popoverOpen && visible);
+    trig.setAttribute('aria-expanded', String(popoverOpen && visible));
+    noToastNote.classList.toggle('show', activeRecvs.length > 0);
+
+    if (!visible) {
+      trig.classList.remove('is-active');
+      return;
+    }
+
+    // Determine aggregate progress & visual tone
+    let ringColor = 'var(--accent-500)';
+    let trackColor = 'rgba(43, 127, 255, 0.18)';
+    let pct = 100;
+    let indeterminate = false;
+    let glyphHTML = '';
+    let tooltipText = '传输任务';
+
+    if (activeTasks.length > 0) {
+      trig.classList.add('is-active');
+      const vals = activeTasks.map(taskProgress).filter(v => v !== null);
+      if (vals.length === 0) {
+        indeterminate = true;
+        pct = 28;
+      } else {
+        pct = vals.reduce((a, b) => a + b, 0) / vals.length;
+      }
+
+      if (activeSends.length > 0 && activeRecvs.length > 0) {
+        ringColor = 'var(--accent-500)';
+        trackColor = 'rgba(43, 127, 255, 0.18)';
+        glyphHTML = `
+          <svg class="anim-both" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <g class="arrow-up"><path d="M5.2 12.5V3.8"/><path d="M2.6 6.2L5.2 3.5l2.6 2.7"/></g>
+            <g class="arrow-dn" style="color:var(--recv-fg)"><path d="M10.8 3.5v8.7"/><path d="M8.2 9.8l2.6 2.7 2.6-2.7"/></g>
+          </svg>`;
+        tooltipText = `收发进行中 · ${activeTasks.length} 项 (${Math.round(pct)}%)`;
+      } else if (activeRecvs.length > 0) {
+        ringColor = 'var(--recv-ring)';
+        trackColor = 'rgba(6, 182, 212, 0.20)';
+        glyphHTML = `
+          <svg class="anim-recv" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 3v9.5"/><path d="M4.2 8.8L8 12.6l3.8-3.8"/>
+          </svg>`;
+        const r0 = activeRecvs[0];
+        tooltipText = activeRecvs.length === 1
+          ? `正在接收 · ${r0.peer} (${Math.round(pct)}%)`
+          : `正在接收 ${activeRecvs.length} 项 (${Math.round(pct)}%)`;
+      } else {
+        ringColor = 'var(--accent-500)';
+        trackColor = 'rgba(43, 127, 255, 0.18)';
+        glyphHTML = `
+          <svg class="anim-send" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 13V3.5"/><path d="M4.2 7.2L8 3.4l3.8 3.8"/>
+          </svg>`;
+        tooltipText = activeSends.length === 1
+          ? `正在发送 (${Math.round(pct)}%)`
+          : `正在发送 ${activeSends.length} 项 (${Math.round(pct)}%)`;
+      }
+
+      if (activeTasks.length > 1) {
+        badge.style.display = 'flex';
+        badge.textContent = String(activeTasks.length);
+        badge.className = 'rail-badge' + (activeSends.length === 0 ? ' recv' : '');
+      } else {
+        badge.style.display = 'none';
+      }
+    } else if (failedTasks.length > 0) {
+      trig.classList.remove('is-active');
+      ringColor = 'var(--danger-fg)';
+      trackColor = 'rgba(231, 0, 11, 0.2)';
+      pct = 100;
+      glyphHTML = `
+        <svg class="anim-pop" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+          <path d="M8 4.2v4.6"/><circle cx="8" cy="11.6" r="0.7" fill="currentColor"/>
+        </svg>`;
+      badge.style.display = 'flex';
+      badge.textContent = String(failedTasks.length);
+      badge.className = 'rail-badge danger';
+      tooltipText = `${failedTasks.length} 项传输未送达，点击查看`;
+    } else {
+      trig.classList.remove('is-active');
+      ringColor = 'var(--ok-fg)';
+      trackColor = 'rgba(94, 165, 0, 0.22)';
+      pct = 100;
+      glyphHTML = `
+        <svg class="anim-pop" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3.6 8.3l3 3 5.8-6.2"/>
+        </svg>`;
+      badge.style.display = 'none';
+      tooltipText = autoHideRemaining != null
+        ? `传输已完成（${Math.ceil(autoHideRemaining)}s 后自动收起）`
+        : '传输已完成';
+    }
+
+    trig.style.setProperty('--ring-color', ringColor);
+    trig.style.setProperty('--ring-track-color', trackColor);
+    ringSvg.classList.toggle('indeterminate', indeterminate);
+    ringArc.style.strokeDasharray = RING_CIRC.toFixed(2);
+    ringArc.style.strokeDashoffset = (RING_CIRC * (1 - pct / 100)).toFixed(2);
+    glyph.innerHTML = glyphHTML;
+    tip.textContent = tooltipText;
+  }
+
+  // =========================================================
+  // RENDER POPOVER
+  // =========================================================
+  function contentIconSVG(kind) {
+    if (kind === 'folder') {
+      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>`;
+    }
+    if (kind === 'image') {
+      return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15l-5-5L5 20"/></svg>`;
+    }
+    return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+  }
+
+  function dirChipSVG(dir) {
+    if (dir === 'receive') {
+      return `<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v8M3 7l3 3 3-3"/></svg>`;
+    }
+    return `<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10V2M3 5l3-3 3 3"/></svg>`;
+  }
+
+  function renderTaskCard(t) {
+    const active = isTaskActive(t);
+    const failed = isTaskFailed(t);
+    const pct = taskProgress(t);
+
+    let iconCls = t.dir === 'receive' ? 'recv' : '';
+    if (!active) {
+      iconCls = failed ? 'error' : 'ok';
+    }
+
+    let statusText = '';
+    let statusCls = '';
+    if (t.dir === 'receive') {
+      if (active) {
+        statusText = pct != null ? `${Math.round(pct)}%` : '接收中…';
+        statusCls = 'recv';
+      } else {
+        statusText = '已接收';
+        statusCls = 'ok';
+      }
+    } else {
+      if (active) {
+        statusText = pct != null ? `${Math.round(pct)}%` : '准备中…';
+        statusCls = 'accent';
+      } else if (failed) {
+        const okCnt = (t.targets || []).filter(x => x.state === 'sent').length;
+        statusText = okCnt > 0 ? '部分送达' : '发送失败';
+        statusCls = 'danger';
+      } else {
+        statusText = '已送达';
+        statusCls = 'ok';
+      }
+    }
+
+    let subHTML = '';
+    if (t.dir === 'receive') {
+      subHTML = `<span>来自 ${t.peer}</span><span class="sep">·</span><span>${t.path || '直连'}</span>`;
+      if (!active && t.totalBytes) {
+        subHTML += `<span class="sep">·</span><span>${fmtBytes(t.totalBytes)}</span>`;
+      }
+    } else {
+      const n = (t.targets || []).length;
+      if (active) {
+        subHTML = `<span>发送到 ${n} 台设备</span>`;
+      } else {
+        const okCnt = (t.targets || []).filter(x => x.state === 'sent').length;
+        subHTML = `<span>已送达 ${okCnt}/${n} 台设备</span>`;
+        if (t.finishedAt) subHTML += `<span class="sep">·</span><span>${t.finishedAt}</span>`;
+      }
+    }
+
+    let actionsHTML = '';
+    if (active) {
+      const label = t.dir === 'receive' ? '放弃接收' : '取消发送';
+      actionsHTML = `<button class="icon-act danger" data-act="cancel" data-id="${t.id}" title="${label}">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>`;
+    } else if (failed) {
+      actionsHTML = `
+        <button class="pill-act" data-act="retry" data-id="${t.id}">重试</button>
+        <button class="icon-act" data-act="remove" data-id="${t.id}" title="移除">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>`;
+    } else {
+      actionsHTML = `<button class="icon-act" data-act="remove" data-id="${t.id}" title="移除记录">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>`;
+    }
+
+    // Receive progress bar — kept in place on completion (same height, 0px jump)
+    let progHTML = '';
+    if (t.dir === 'receive') {
+      const fillCls = active ? ('recv' + (pct == null ? ' indeterminate' : '')) : 'done';
+      const fillPct = active ? (pct ?? 35) : 100;
+      const leftMeta = active
+        ? (t.totalBytes ? `${fmtBytes(t.bytes)} / ${fmtBytes(t.totalBytes)}` : '正在接收…')
+        : (t.totalBytes ? `${fmtBytes(t.totalBytes)} · 已保存到历史` : '已保存到历史');
+      const rightMeta = active
+        ? (t.speedBps ? `${fmtBytes(t.speedBps)}/s` : '')
+        : (t.finishedAt || '刚刚');
+      progHTML = `
+        <div class="prog-wrap">
+          <div class="prog-track">
+            <div class="prog-fill ${fillCls}" style="width:${fillPct}%"></div>
+          </div>
+          <div class="prog-meta">
+            <span>${leftMeta}</span>
+            <span>${rightMeta}</span>
+          </div>
+        </div>`;
+    }
+
+    // Send targets breakdown — never auto-collapse on completion, mini-bar stays in place (0px jump)
+    let targetsHTML = '';
+    if (t.dir === 'send' && t.targets && t.targets.length > 0) {
+      const rows = t.targets.map(tg => {
+        let dotCls = '', stText = '', stCls = '', barCls = '', barW = 0, reasonHTML = '';
+        if (tg.state === 'sending') {
+          const tp = tg.totalBytes ? Math.round((tg.bytes / tg.totalBytes) * 100) : 0;
+          dotCls = 'info';
+          stText = `${tp}% · ${fmtBytes(tg.bytes)} / ${fmtBytes(tg.totalBytes)}`;
+          barW = tp;
+        } else if (tg.state === 'queued') {
+          dotCls = '';
+          stText = '排队中';
+          barCls = 'queued';
+          barW = 8;
+        } else if (tg.state === 'sent') {
+          dotCls = 'ok';
+          stText = tg.receipt === 'relay_stored' ? '已暂存中转' : '对端已接收';
+          stCls = 'ok';
+          barCls = 'ok';
+          barW = 100;
+        } else if (tg.state === 'discarded') {
+          dotCls = 'warn';
+          stText = '对端未接纳';
+          stCls = 'warn';
+          barCls = 'warn';
+          barW = 100;
+        } else if (tg.state === 'failed') {
+          dotCls = 'danger';
+          stText = '发送失败';
+          stCls = 'danger';
+          barCls = 'danger';
+          barW = tg.totalBytes ? Math.max(12, Math.round(((tg.bytes || 0) / tg.totalBytes) * 100)) : 100;
+          if (tg.reason) reasonHTML = `<div class="t-reason">${tg.reason}</div>`;
+        }
+        return `
+          <div class="target-row">
+            <div class="target-row-head">
+              <span class="t-dot ${dotCls}"></span>
+              <span class="t-name ${tg.state === 'sent' ? 'muted' : ''}">${tg.name}</span>
+              <span class="t-state ${stCls}">${stText}</span>
+            </div>
+            <div class="t-mini-bar"><div class="t-mini-fill ${barCls}" style="width:${barW}%"></div></div>
+            ${reasonHTML}
+          </div>`;
+      }).join('');
+      targetsHTML = `<div class="target-list">${rows}</div>`;
+    }
+
+    return `
+      <article class="task-card ${active ? 'is-active' : ''} ${failed ? 'is-error' : ''}">
+        <div class="task-top">
+          <div class="task-icon-box ${iconCls}">
+            ${contentIconSVG(t.kind)}
+            <span class="dir-chip">${dirChipSVG(t.dir)}</span>
+          </div>
+          <div class="task-main">
+            <div class="task-title-row">
+              <span class="task-title" title="${t.title}">${t.title}</span>
+              <span class="task-status-tag ${statusCls}">${statusText}</span>
+            </div>
+            <div class="task-sub">${subHTML}</div>
+          </div>
+          <div class="task-actions">${actionsHTML}</div>
+        </div>
+        ${progHTML}
+        ${targetsHTML}
+      </article>`;
+  }
+
+  function renderPopover() {
+    const pop = $('transferPopover');
+    const backdrop = $('popoverBackdrop');
+    const countPill = $('tpCountPill');
+    const clearBtn = $('btnClearFinished');
+    const filterBar = $('tpFilterBar');
+    const body = $('tpBody');
+    const footer = $('tpFooter');
+    const fLeft = $('tpFooterLeft');
+    const fRight = $('tpFooterRight');
+
+    const visible = popoverOpen && tasks.length > 0;
+    pop.classList.toggle('open', visible);
+    backdrop.classList.toggle('open', visible);
+
+    const activeTasks = tasks.filter(isTaskActive);
+    const doneTasks = tasks.filter(t => !isTaskActive(t));
+    const failedTasks = tasks.filter(isTaskFailed);
+
+    countPill.textContent = activeTasks.length > 0 ? `进行中 ${activeTasks.length}` : `${tasks.length} 项`;
+    countPill.classList.toggle('active', activeTasks.length > 0);
+    clearBtn.style.display = 'inline-block';
+    clearBtn.disabled = doneTasks.length === 0;
+
+    // Filter bar stays mounted with fixed height so header-to-list boundary never jumps.
+    $('cntAll').textContent = tasks.length;
+    $('cntActive').textContent = activeTasks.length;
+    $('cntDone').textContent = doneTasks.length;
+    document.querySelectorAll('.tp-tab').forEach(tb => {
+      tb.classList.toggle('active', tb.dataset.filter === currentFilter);
+    });
+
+    // Keep unified chronological order in "all" view so completing a task NEVER teleports it.
+    let list = tasks;
+    if (currentFilter === 'active') list = activeTasks;
+    if (currentFilter === 'done') list = doneTasks;
+
+    if (list.length === 0) {
+      const emptyMsg = currentFilter === 'active'
+        ? '当前无进行中的传输任务'
+        : currentFilter === 'done'
+          ? '暂无已结束的传输记录'
+          : '暂无传输任务';
+      body.innerHTML = `<div class="tp-empty">${emptyMsg}</div>`;
+    } else {
+      body.innerHTML = list.map(renderTaskCard).join('');
+    }
+
+    // Footer stays mounted at fixed height (38px).
+    if (activeTasks.length > 0) {
+      const rCnt = activeTasks.filter(t => t.dir === 'receive').length;
+      const sCnt = activeTasks.filter(t => t.dir === 'send').length;
+      const parts = [];
+      if (rCnt) parts.push(`${rCnt} 个接收`);
+      if (sCnt) parts.push(`${sCnt} 个发送`);
+      fLeft.innerHTML = `<span>${parts.join(' · ')}</span>`;
+      fRight.innerHTML = activeTasks.length > 1
+        ? `<button class="tp-text-btn" id="btnCancelAll" style="color:var(--danger-fg);">全部取消</button>`
+        : `<span>关闭浮层不影响后台传输</span>`;
+      const cancelAll = $('btnCancelAll');
+      if (cancelAll) {
+        cancelAll.onclick = () => {
+          tasks = tasks.filter(t => !isTaskActive(t));
+          if (tasks.length === 0) popoverOpen = false;
+          render();
+        };
+      }
+    } else if (failedTasks.length > 0) {
+      fLeft.innerHTML = `<span style="color:var(--danger-fg);font-weight:600;">${failedTasks.length} 项存在未送达目标</span>`;
+      fRight.innerHTML = `<span>异常任务不会自动收起</span>`;
+    } else if (tasks.length > 0) {
+      fLeft.innerHTML = `<span style="color:var(--ok-fg);font-weight:600;">全部传输已完成</span>`;
+      fRight.innerHTML = popoverOpen
+        ? `<span class="auto-hide-pill">浮层打开中 · 暂停自动收起</span>`
+        : `<span class="auto-hide-pill">${Math.ceil(autoHideRemaining ?? 8)}s 后收起</span>`;
+    } else {
+      fLeft.innerHTML = `<span>无传输任务</span>`;
+      fRight.innerHTML = ``;
+    }
+  }
+
+  function render() {
+    renderTrigger();
+    renderPopover();
+  }
+
+  // =========================================================
+  // LIVE TICK SIMULATION (250ms)
+  // =========================================================
+  setInterval(() => {
+    if (simPaused) return;
+    let changed = false;
+    const dt = 0.25;
+
+    for (const t of tasks) {
+      if (t.state !== 'active') continue;
+      changed = true;
+      if (t.dir === 'receive') {
+        t.bytes = Math.min(t.totalBytes, t.bytes + (t.speedBps || 3.5e6) * dt);
+        if (t.bytes >= t.totalBytes) {
+          t.state = 'done';
+          t.finishedAt = '刚刚';
+        }
+      } else if (t.targets) {
+        let allDone = true;
+        for (const tg of t.targets) {
+          if (tg.state === 'queued') {
+            tg.state = 'sending';
+            allDone = false;
+          } else if (tg.state === 'sending') {
+            tg.bytes = Math.min(tg.totalBytes, (tg.bytes || 0) + (tg.speedBps || 3.2e6) * dt);
+            if (tg.bytes >= tg.totalBytes) {
+              tg.state = 'sent';
+              tg.receipt = 'remote_received';
+            } else {
+              allDone = false;
+            }
+          }
+        }
+        if (allDone) {
+          t.state = 'done';
+          t.finishedAt = '刚刚';
+        }
+      }
+    }
+
+    // Check auto-hide countdown when all tasks are completed & no failures
+    const anyActive = tasks.some(isTaskActive);
+    const anyFailed = tasks.some(isTaskFailed);
+    if (tasks.length > 0 && !anyActive && !anyFailed) {
+      if (autoHideRemaining === null) autoHideRemaining = 8;
+      if (!popoverOpen) {
+        autoHideRemaining -= dt;
+        changed = true;
+        if (autoHideRemaining <= 0) {
+          tasks = [];
+          autoHideRemaining = null;
+        }
+      }
+    } else {
+      autoHideRemaining = null;
+    }
+
+    if (changed) render();
+  }, 250);
+
+  // =========================================================
+  // INTERACTIONS
+  // =========================================================
+  $('transferTrigger').addEventListener('click', () => {
+    if (tasks.length === 0) return;
+    popoverOpen = !popoverOpen;
+    render();
+  });
+
+  $('popoverBackdrop').addEventListener('click', () => {
+    popoverOpen = false;
+    render();
+  });
+
+  $('btnClosePopover').addEventListener('click', () => {
+    popoverOpen = false;
+    render();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && popoverOpen) {
+      popoverOpen = false;
+      render();
+    }
+  });
+
+  $('btnClearFinished').addEventListener('click', () => {
+    tasks = tasks.filter(isTaskActive);
+    if (tasks.length === 0) popoverOpen = false;
+    render();
+  });
+
+  $('tpFilterBar').addEventListener('click', (e) => {
+    const tab = e.target.closest('.tp-tab');
+    if (!tab) return;
+    currentFilter = tab.dataset.filter;
+    renderPopover();
+  });
+
+  $('tpBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    const id = btn.dataset.id;
+    const idx = tasks.findIndex(t => t.id === id);
+    if (idx < 0) return;
+
+    if (act === 'cancel' || act === 'remove') {
+      tasks.splice(idx, 1);
+      if (tasks.length === 0) popoverOpen = false;
+    } else if (act === 'retry') {
+      const t = tasks[idx];
+      t.state = 'active';
+      autoHideRemaining = null;
+      if (t.targets) {
+        for (const tg of t.targets) {
+          if (tg.state === 'failed' || tg.state === 'discarded') {
+            tg.state = 'sending';
+            tg.bytes = 0;
+            tg.reason = '';
+            tg.speedBps = 6.5 * 1024 * 1024;
+          }
+        }
+      }
+    }
+    render();
+  });
+
+  // Workbench Controls
+  $('scenarioPresets').addEventListener('click', (e) => {
+    const btn = e.target.closest('.sim-preset');
+    if (!btn) return;
+    loadScene(btn.dataset.scene);
+  });
+
+  $('btnToggleTheme').addEventListener('click', () => {
+    const root = document.documentElement;
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+
+  const toggleSidebar = () => $('ctxSidebar').classList.toggle('collapsed');
+  $('btnToggleSidebar').addEventListener('click', toggleSidebar);
+  $('tbSidebarBtn').addEventListener('click', toggleSidebar);
+
+  $('btnSpawnSend').addEventListener('click', spawnSend);
+  $('detailSendBtn').addEventListener('click', spawnSend);
+  $('btnSpawnRecv').addEventListener('click', spawnRecv);
+  $('detailRecvBtn').addEventListener('click', spawnRecv);
+
+  $('btnTogglePopover').addEventListener('click', () => {
+    if (tasks.length === 0) spawnRecv();
+    popoverOpen = !popoverOpen;
+    render();
+  });
+
+  $('btnPauseSim').addEventListener('click', () => {
+    simPaused = !simPaused;
+    $('btnPauseSim').textContent = simPaused ? '▶ 继续进度演进' : '⏸ 暂停进度演进';
+    $('btnPauseSim').classList.toggle('on', simPaused);
+  });
+
+  // Initial scene
+  loadScene('mixed');
+})();
+</script>
+</body>
+</html>

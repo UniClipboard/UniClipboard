@@ -12,7 +12,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-func TestTransferTargetItemStatesAndReceipts(t *testing.T) {
+func TestTransferTargetRowStatesAndReceipts(t *testing.T) {
 	d := &viewState{
 		language: "zh-CN",
 		devices: []device{
@@ -21,41 +21,41 @@ func TestTransferTargetItemStatesAndReceipts(t *testing.T) {
 		},
 	}
 
-	sending := d.transferTargetItem("op1", engine.TargetStatus{
+	sending := d.transferTargetRow("op1", engine.TargetStatus{
 		BackendID: engine.BackendTailcat,
 		TargetID:  "dev-mac",
 		State:     engine.TargetSending,
 		Progress:  &engine.TransferProgress{BytesSent: 50 * 1024 * 1024, TotalBytes: 100 * 1024 * 1024, PartCount: 1},
 	})
-	if sending.Label != "MacBook Pro" || sending.Tone != desktopkit.StatusInfo || sending.Status != "50%" || sending.Value == nil || *sending.Value != 50 {
-		t.Fatalf("sending item = %+v", sending)
+	if sending.Name != "MacBook Pro" || sending.Tone != desktopkit.StatusInfo || sending.Progress != 50 {
+		t.Fatalf("sending row = %+v", sending)
 	}
-	if !strings.Contains(sending.Bytes, "50.0 MB") || !strings.Contains(sending.Bytes, "100.0 MB") {
-		t.Fatalf("sending bytes = %q", sending.Bytes)
+	if !strings.Contains(sending.Status, "50%") || !strings.Contains(sending.Status, "50.0 MB") || !strings.Contains(sending.Status, "100.0 MB") {
+		t.Fatalf("sending status = %q", sending.Status)
 	}
 
-	awaiting := d.transferTargetItem("op1", engine.TargetStatus{
+	awaiting := d.transferTargetRow("op1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-mac",
 		State:        engine.TargetSending,
 		ReceiptStage: engine.ReceiptStageLocalWritten,
 		Progress:     &engine.TransferProgress{BytesSent: 100 * 1024 * 1024, TotalBytes: 100 * 1024 * 1024},
 	})
-	if awaiting.Tone != desktopkit.StatusInfo || awaiting.Status != "等待对端确认…" || awaiting.Value != nil {
-		t.Fatalf("awaiting item = %+v", awaiting)
+	if awaiting.Tone != desktopkit.StatusInfo || awaiting.Status != "等待对端确认…" {
+		t.Fatalf("awaiting row = %+v", awaiting)
 	}
 
-	received := d.transferTargetItem("op1", engine.TargetStatus{
+	received := d.transferTargetRow("op1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-mac",
 		State:        engine.TargetSent,
 		ReceiptStage: engine.ReceiptStageRemoteReceived,
 	})
-	if received.Tone != desktopkit.StatusPositive || received.Status != "对端已接收" {
-		t.Fatalf("received item = %+v", received)
+	if received.Tone != desktopkit.StatusPositive || received.Status != "对端已接收" || !received.Muted {
+		t.Fatalf("received row = %+v", received)
 	}
 
-	relayStored := d.transferTargetItem("op1", engine.TargetStatus{
+	relayStored := d.transferTargetRow("op1", engine.TargetStatus{
 		BackendID:      engine.BackendTailcat,
 		TargetID:       "dev-mac",
 		State:          engine.TargetSent,
@@ -63,20 +63,20 @@ func TestTransferTargetItemStatesAndReceipts(t *testing.T) {
 		TransportRoute: engine.RouteRelay,
 	})
 	if relayStored.Tone != desktopkit.StatusPositive || relayStored.Status != "已暂存中转" {
-		t.Fatalf("relay stored item = %+v", relayStored)
+		t.Fatalf("relay stored row = %+v", relayStored)
 	}
 
-	discarded := d.transferTargetItem("op1", engine.TargetStatus{
+	discarded := d.transferTargetRow("op1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-win",
 		State:        engine.TargetDiscarded,
 		ReceiptStage: engine.ReceiptStageRemoteDiscarded,
 	})
-	if discarded.Label != "Workstation" || discarded.Tone != desktopkit.StatusWarning || discarded.Status != "对端未接纳" {
-		t.Fatalf("discarded item = %+v", discarded)
+	if discarded.Name != "Workstation" || discarded.Tone != desktopkit.StatusWarning || discarded.Status != "对端未接纳" {
+		t.Fatalf("discarded row = %+v", discarded)
 	}
 
-	unconfirmed := d.transferTargetItem("op1", engine.TargetStatus{
+	unconfirmed := d.transferTargetRow("op1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-win",
 		State:        engine.TargetFailed,
@@ -84,7 +84,7 @@ func TestTransferTargetItemStatesAndReceipts(t *testing.T) {
 		Error:        &engine.Error{Code: engine.CodeTimeout},
 	})
 	if unconfirmed.Tone != desktopkit.StatusCritical || unconfirmed.Status != "未收到对端确认" || unconfirmed.Reason == "" {
-		t.Fatalf("unconfirmed item = %+v", unconfirmed)
+		t.Fatalf("unconfirmed row = %+v", unconfirmed)
 	}
 }
 
@@ -120,11 +120,11 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	}
 	tester := ui.NewTester(func(c *ui.Context) {
 		k.Apply(c)
-		ui.Column(c).Children(func() {
-			d.toolbarTransferStatus(c, k)
+		ui.Row(c).Children(func() {
+			d.sidebarTransferCenter(c.Key("transfer"), k, false)
 			d.renderDeliverySection(c.Key("delivery"), k, detailEntry, false)
 		})
-	}, 600, 400)
+	}, 900, 600)
 	tester.Frame()
 	if err := tester.Click("正在传输到 1 台设备"); err != nil {
 		t.Fatal(err)
@@ -135,8 +135,11 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	if tester.HasText(string(engine.BackendTailcat)) {
 		t.Fatalf("did not expect raw backend ID summary in delivery section, texts=%v", tester.Texts())
 	}
-	if _, ok := tester.Find("传输进度"); !ok {
-		t.Fatalf("expected active transfer status indicator in toolbar, texts=%v", tester.Texts())
+	if _, ok := tester.Find("传输任务"); !ok {
+		t.Fatalf("expected active sidebar transfer trigger, texts=%v", tester.Texts())
+	}
+	if d.transferPopoverOpen {
+		t.Fatal("transfer popover should remain closed by default during active send")
 	}
 
 	// Transition to remote_received and verify UI updates to "对端已接收" without collapsing.
@@ -224,22 +227,26 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 	}
 }
 
-func TestReceiveProgressToastThresholdProgressDismissAndCompletion(t *testing.T) {
-	nowMs := time.Now().UnixMilli()
+func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) {
+	now := time.Now()
+	nowMs := now.UnixMilli()
 	d := &viewState{
 		language: "zh-CN",
 		devices:  []device{{id: "dev-mac", deviceID: "dev-mac", name: "macOS (MacBook)"}},
 		live: &liveState{
-			opsByHistory:      map[string]engine.Operation{},
-			discardedReceives: map[string]struct{}{},
+			opsByHistory:       map[string]engine.Operation{},
+			discardedReceives:  map[string]struct{}{},
+			dismissedTransfers: map[string]struct{}{},
+			transferSpeeds:     map[string]transferSpeedSample{},
 		},
 	}
 
-	// Small text receive (< 256 KiB) must NOT open a toast.
+	// Small fast text receive (< 256 KiB and < 300ms) must NOT trigger the sidebar widget.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-small",
 		Kind:        engine.OperationReceive,
 		Phase:       engine.PhaseReceiving,
+		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
 		Receive: &engine.ReceiveOperation{
 			BackendID:   engine.BackendTailcat,
@@ -249,15 +256,16 @@ func TestReceiveProgressToastThresholdProgressDismissAndCompletion(t *testing.T)
 			Progress:    engine.ReceiveProgress{BytesReceived: 64, TotalBytes: 128, PartCount: 1},
 		},
 	}})
-	if len(d.live.activeReceives) != 0 {
-		t.Fatalf("small text should not trigger receive toast: %+v", d.live.activeReceives)
+	if d.sidebarTransferVisible() {
+		t.Fatalf("small fast text should not show sidebar transfer widget: %+v", d.live.transferOps)
 	}
 
-	// File receive triggers persistent progress toast.
+	// File receive appears in the sidebar transfer widget (NOT as a toast) and stays collapsed by default.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-file",
 		Kind:        engine.OperationReceive,
 		Phase:       engine.PhaseReceiving,
+		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
 		Receive: &engine.ReceiveOperation{
 			BackendID:   engine.BackendTailcat,
@@ -272,19 +280,34 @@ func TestReceiveProgressToastThresholdProgressDismissAndCompletion(t *testing.T)
 	k := desktopkit.Kit{}
 	tester := ui.NewTester(func(c *ui.Context) {
 		k.Apply(c)
-		d.toasterOverlay(c, k)
+		ui.Row(c).Padding(20).Children(func() {
+			d.sidebarTransferCenter(c.Key("transfer"), k, false)
+			d.toasterOverlay(c, k)
+		})
 	}, 900, 600)
 	tester.Frame()
 
-	if !tester.HasText("正在接收来自 macOS (MacBook) 的文件") || !tester.HasText("40%") {
-		t.Fatalf("expected receive progress toast with 40%%, texts=%v", tester.Texts())
+	// Popover must stay closed by default during receiving; no receive toast should exist.
+	if d.transferPopoverOpen {
+		t.Fatal("transfer popover must not auto-open while receiving")
+	}
+	if tester.HasText("正在接收来自 macOS (MacBook) 的文件") {
+		t.Fatalf("receive progress toast should be removed, texts=%v", tester.Texts())
+	}
+	if err := tester.Click("传输任务"); err != nil {
+		t.Fatalf("click sidebar transfer trigger: %v", err)
+	}
+	tester.Frame()
+	if !tester.HasText("来自 macOS (MacBook) 的文件") || !tester.HasText("40%") {
+		t.Fatalf("expected receive task with 40%% in sidebar popover, texts=%v", tester.Texts())
 	}
 
-	// Natural completion auto-dismisses the toast WITHOUT recording local discard.
+	// Natural completion transitions in place without marking local discard, and pauses auto-hide while popover is open.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-file",
 		Kind:        engine.OperationReceive,
 		Phase:       engine.PhaseCompleted,
+		CreatedAtMs: nowMs,
 		UpdatedAtMs: nowMs,
 		Receive: &engine.ReceiveOperation{
 			BackendID:   engine.BackendTailcat,
@@ -296,19 +319,37 @@ func TestReceiveProgressToastThresholdProgressDismissAndCompletion(t *testing.T)
 		},
 	}})
 	tester.Frame()
-	if d.toasts.Has(toastIDReceivePrefix + "op-rx-file") {
-		t.Fatal("receive toast should auto-dismiss on natural commit")
+	if !tester.HasText("已接收") {
+		t.Fatalf("expected in-place completion status in popover, texts=%v", tester.Texts())
 	}
 	if _, discarded := d.live.discardedReceives["op-rx-file"]; discarded {
 		t.Fatal("natural completion must NOT mark receive as discarded")
 	}
+	if !d.live.transferAutoHideAt.IsZero() {
+		t.Fatal("auto-hide timer must pause while popover is open")
+	}
 
-	// User clicking × ("放弃接收") discards the active receive immediately.
+	// Closing the popover starts the 8s auto-hide; once expired, old batch is dismissed so next task starts fresh.
+	d.transferPopoverOpen = false
+	d.reconcileTransferAutoHide(now)
+	if d.live.transferAutoHideAt.IsZero() {
+		t.Fatal("expected auto-hide timer to start once popover closes")
+	}
+	d.reconcileTransferAutoHide(now.Add(transferRecentBannerWindow + time.Second))
+	if len(d.live.transferOps) != 0 {
+		t.Fatalf("expected finished batch to auto-hide after 8s, got %d", len(d.live.transferOps))
+	}
+	if _, dismissed := d.live.dismissedTransfers["op-rx-file"]; !dismissed {
+		t.Fatal("expired finished task should be dismissed so future batches only show new tasks")
+	}
+
+	// User clicking "放弃接收" inside popover discards the active receive immediately.
 	d.live.applyOperations([]engine.Operation{{
 		ID:          "op-rx-file-2",
 		Kind:        engine.OperationReceive,
 		Phase:       engine.PhaseReceiving,
-		UpdatedAtMs: nowMs,
+		CreatedAtMs: nowMs + 1000,
+		UpdatedAtMs: nowMs + 1000,
 		Receive: &engine.ReceiveOperation{
 			BackendID:   engine.BackendTailcat,
 			PeerID:      "dev-mac",
@@ -319,18 +360,22 @@ func TestReceiveProgressToastThresholdProgressDismissAndCompletion(t *testing.T)
 		},
 	}})
 	tester.Frame()
+	if err := tester.Click("传输任务"); err != nil {
+		t.Fatalf("open transfer popover for second receive: %v", err)
+	}
+	tester.Frame()
 	if !tester.HasText("20%") {
-		t.Fatalf("expected second receive toast at 20%%, texts=%v", tester.Texts())
+		t.Fatalf("expected second receive task at 20%%, texts=%v", tester.Texts())
 	}
 	if err := tester.Click("放弃接收"); err != nil {
 		t.Fatalf("click discard button: %v", err)
 	}
 	tester.Frame()
-	if d.toasts.Has(toastIDReceivePrefix + "op-rx-file-2") {
-		t.Fatal("receive toast should disappear immediately after clicking discard")
-	}
 	if _, discarded := d.live.discardedReceives["op-rx-file-2"]; !discarded {
-		t.Fatal("clicking discard close button must mark receive as discarded")
+		t.Fatal("clicking discard button must mark receive as discarded")
+	}
+	if len(d.live.transferOps) != 0 {
+		t.Fatalf("discarded receive should disappear immediately, got %d", len(d.live.transferOps))
 	}
 }
 

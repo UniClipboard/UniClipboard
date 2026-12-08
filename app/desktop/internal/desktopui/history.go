@@ -231,7 +231,6 @@ func (d *viewState) historyWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 					}
 				})
 			},
-			Toolbar: func() { k.ToolbarGroup(c, func() { d.historyCommands(c, k, tm) }) },
 		},
 		body: func() {
 			// V3 Segmented Directional Slide between List and Grid views (±28 DIP).
@@ -707,10 +706,6 @@ func listRowExcerpt(v entry, title string) string {
 		}
 		return strings.Join(strings.Fields(text), " ")
 	}
-}
-
-func (d *viewState) historyCommands(c *ui.Context, k desktopkit.Kit, _ desktopkit.ToolbarMetrics) {
-	d.toolbarTransferStatus(c, k)
 }
 
 func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) {

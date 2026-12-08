@@ -975,9 +975,9 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		t.Fatal("other device did not update from the original operation")
 	}
 	checkLayout()
-	trigger, ok := tt.AccessByRole(ui.RoleButton, "传输进度")
+	trigger, ok := tt.AccessByRole(ui.RoleButton, "传输任务")
 	if !ok {
-		t.Fatal("missing existing transfer inspector")
+		t.Fatal("missing sidebar transfer center trigger")
 	}
 	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
 	tt.Frame()

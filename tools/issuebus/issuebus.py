@@ -1,0 +1,674 @@
+#!/usr/bin/env python3
+"""L0 deterministic scanner and protocol helper for unic's GitHub Issue Task Bus.
+
+Implements:
+- Structured `<!-- unic-bus: {...} -->` lease/takeover marker parsing & formatting
+- Soft-lease expiry & two-phase timeout takeover detection (warn -> takeover)
+- Objective progress detection via linked open PRs (prevents stealing active work)
+- Optimistic-lock fencing check (15s read-back after claim)
+- Deterministic L1 -> L3 escalation gate (`check-escalation`)
+
+Uses Python 3 stdlib + `gh` CLI only (zero external dependencies, zero LLM tokens).
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import socket
+import subprocess
+import sys
+from typing import Any
+
+MARKER_RE = re.compile(r"<!--\s*unic-bus:\s*(\{.*?\})\s*-->", re.DOTALL)
+PR_ISSUE_REF_RE = re.compile(
+    r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|ref(?:s)?|issue)\s+#(\d+)",
+    re.IGNORECASE,
+)
+
+DEFAULT_LEASE_MINUTES = 90
+DEFAULT_GRACE_MINUTES = 30
+DEFAULT_MAX_L1_FILES = 8
+ESCALATION_PREFIXES = ("docs/contracts/", "docs/decisions/")
+BLOCKED_LABELS = {"status:needs-decision", "status:blocked", "wontfix", "duplicate"}
+STATUS_LABELS = (
+    "status:triage",
+    "status:in-progress",
+    "status:needs-decision",
+    "status:ready-for-test",
+)
+STATE_TARGET_LABEL: dict[str, str | None] = {
+    "claimed": "status:in-progress",
+    "warned": None,
+    "released": "status:triage",
+    "needs_decision": "status:needs-decision",
+    "pr_opened": "status:ready-for-test",
+}
+
+
+def compute_label_diff(state: str, current_labels: set[str] | None = None) -> tuple[list[str], list[str]]:
+    """Compute mutually exclusive `status:*` labels to add and remove for a state transition."""
+    target = STATE_TARGET_LABEL.get(state)
+    if target is None:
+        return [], []
+    add = [target] if (current_labels is None or target not in current_labels) else []
+    remove = [
+        lbl
+        for lbl in STATUS_LABELS
+        if lbl != target and (current_labels is None or lbl in current_labels)
+    ]
+    return add, remove
+
+
+def utc_now() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
+def format_rfc3339(ts: dt.datetime) -> str:
+    return ts.astimezone(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def parse_rfc3339(raw: str | None) -> dt.datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def extract_markers(body: str) -> list[dict[str, Any]]:
+    markers: list[dict[str, Any]] = []
+    if not body:
+        return markers
+    for match in MARKER_RE.finditer(body):
+        try:
+            payload = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and payload.get("state"):
+            markers.append(payload)
+    return markers
+
+
+def format_marker(
+    *,
+    state: str,
+    owner: str,
+    host: str,
+    model: str = "gpt-6.2-sol:high",
+    lease_until: str | None = None,
+    takeover_at: str | None = None,
+    takeover_from: str | None = None,
+    pr: int | None = None,
+) -> str:
+    payload: dict[str, Any] = {
+        "v": 1,
+        "state": state,
+        "owner": owner,
+        "host": host,
+        "model": model,
+    }
+    if lease_until:
+        payload["lease_until"] = lease_until
+    if takeover_at:
+        payload["takeover_at"] = takeover_at
+    if takeover_from:
+        payload["takeover_from"] = takeover_from
+    if pr is not None:
+        payload["pr"] = pr
+    compact = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+    return f"<!-- unic-bus: {compact} -->"
+
+
+def linked_prs_for_issue(issue_number: int, open_prs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    matched: list[dict[str, Any]] = []
+    issue_str = str(issue_number)
+    for pr in open_prs:
+        text = f"{pr.get('title', '')}\n{pr.get('body', '')}"
+        refs = PR_ISSUE_REF_RE.findall(text)
+        branch = str(pr.get("headRefName", ""))
+        if issue_str in refs or re.search(rf"(?:^|[-_/])(?:issue-)?{issue_number}(?:$|[-_/])", branch):
+            matched.append(pr)
+    return matched
+
+
+def has_recent_pr_activity(prs: list[dict[str, Any]], since: dt.datetime | None) -> bool:
+    if not prs:
+        return False
+    if since is None:
+        return True
+    for pr in prs:
+        updated = parse_rfc3339(pr.get("updatedAt"))
+        if updated is not None and updated >= since:
+            return True
+    return False
+
+
+def evaluate_issue(
+    issue: dict[str, Any],
+    open_prs: list[dict[str, Any]],
+    *,
+    now: dt.datetime,
+    lease_minutes: int = DEFAULT_LEASE_MINUTES,
+    grace_minutes: int = DEFAULT_GRACE_MINUTES,
+) -> dict[str, Any]:
+    """Evaluate a single issue's bus state and return its recommended action."""
+    number = int(issue["number"])
+    title = str(issue.get("title", ""))
+    labels = {
+        lbl["name"] if isinstance(lbl, dict) else str(lbl)
+        for lbl in (issue.get("labels") or [])
+    }
+
+    if labels & BLOCKED_LABELS:
+        return {
+            "number": number,
+            "title": title,
+            "action": "skip",
+            "reason": f"blocked_label:{sorted(labels & BLOCKED_LABELS)}",
+        }
+
+    prs = linked_prs_for_issue(number, open_prs)
+
+    events: list[tuple[dt.datetime, dict[str, Any]]] = []
+    for comment in issue.get("comments") or []:
+        created = parse_rfc3339(comment.get("createdAt")) or now
+        for marker in extract_markers(str(comment.get("body") or "")):
+            events.append((created, marker))
+    events.sort(key=lambda item: item[0])
+
+    if not events:
+        if prs:
+            return {
+                "number": number,
+                "title": title,
+                "action": "skip",
+                "reason": "linked_open_pr_exists",
+                "prs": [p["number"] for p in prs],
+            }
+        if "status:triage" in labels or "status:in-progress" not in labels:
+            return {
+                "number": number,
+                "title": title,
+                "action": "claim_ready",
+                "reason": "unclaimed_issue",
+                "labels": sorted(labels),
+            }
+        return {
+            "number": number,
+            "title": title,
+            "action": "skip",
+            "reason": "in_progress_without_bus_marker",
+        }
+
+    last_ts, last_marker = events[-1]
+    state = str(last_marker.get("state", ""))
+    owner = str(last_marker.get("owner", ""))
+
+    if state in ("needs_decision", "pr_opened"):
+        return {
+            "number": number,
+            "title": title,
+            "action": "skip",
+            "reason": f"terminal_or_handoff:{state}",
+            "owner": owner,
+            "pr": last_marker.get("pr"),
+        }
+
+    if state == "released":
+        return {
+            "number": number,
+            "title": title,
+            "action": "claim_ready",
+            "reason": "previously_released",
+            "previous_owner": owner,
+        }
+
+    if state == "claimed":
+        lease_until = parse_rfc3339(last_marker.get("lease_until"))
+        if lease_until is None:
+            lease_until = last_ts + dt.timedelta(minutes=lease_minutes)
+        if now < lease_until:
+            return {
+                "number": number,
+                "title": title,
+                "action": "skip",
+                "reason": "lease_active",
+                "owner": owner,
+                "lease_until": format_rfc3339(lease_until),
+            }
+        if has_recent_pr_activity(prs, last_ts):
+            return {
+                "number": number,
+                "title": title,
+                "action": "skip",
+                "reason": "active_pr_progress",
+                "owner": owner,
+                "prs": [p["number"] for p in prs],
+            }
+        return {
+            "number": number,
+            "title": title,
+            "action": "warn_ready",
+            "reason": "lease_expired_no_progress",
+            "owner": owner,
+            "claimed_at": format_rfc3339(last_ts),
+            "lease_until": format_rfc3339(lease_until),
+            "recommended_takeover_at": format_rfc3339(now + dt.timedelta(minutes=grace_minutes)),
+        }
+
+    if state == "warned":
+        takeover_at = parse_rfc3339(last_marker.get("takeover_at"))
+        if takeover_at is None:
+            takeover_at = last_ts + dt.timedelta(minutes=grace_minutes)
+        if has_recent_pr_activity(prs, last_ts):
+            return {
+                "number": number,
+                "title": title,
+                "action": "skip",
+                "reason": "pr_activity_during_grace",
+                "owner": owner,
+                "prs": [p["number"] for p in prs],
+            }
+        if now < takeover_at:
+            return {
+                "number": number,
+                "title": title,
+                "action": "skip",
+                "reason": "grace_period_active",
+                "owner": owner,
+                "takeover_at": format_rfc3339(takeover_at),
+            }
+        return {
+            "number": number,
+            "title": title,
+            "action": "takeover_ready",
+            "reason": "grace_period_expired",
+            "previous_owner": last_marker.get("takeover_from") or owner,
+            "warned_at": format_rfc3339(last_ts),
+            "takeover_at": format_rfc3339(takeover_at),
+        }
+
+    return {
+        "number": number,
+        "title": title,
+        "action": "skip",
+        "reason": f"unknown_state:{state}",
+    }
+
+
+def evaluate_fencing(comments: list[dict[str, Any]], expected_owner: str) -> dict[str, Any]:
+    """Check whether `expected_owner` holds the winning claim in the latest claim epoch.
+
+    Epoch boundaries reset when a `released` or `warned` marker appears, so a post-grace
+    takeover starts a fresh epoch and the first `claimed` marker in that epoch wins.
+    """
+    epoch_claims: list[dict[str, Any]] = []
+    for idx, comment in enumerate(comments):
+        for marker in extract_markers(str(comment.get("body") or "")):
+            state = marker.get("state")
+            if state in ("released", "warned"):
+                epoch_claims = []
+            elif state == "claimed":
+                epoch_claims.append(
+                    {
+                        "index": idx,
+                        "owner": str(marker.get("owner", "")),
+                        "createdAt": comment.get("createdAt"),
+                    }
+                )
+
+    if not epoch_claims:
+        return {"won": False, "reason": "no_claim_found", "winner": None, "claims": []}
+
+    winner = epoch_claims[0]["owner"]
+    return {
+        "won": winner == expected_owner,
+        "reason": "winner" if winner == expected_owner else "lost_race",
+        "winner": winner,
+        "expected_owner": expected_owner,
+        "claims": epoch_claims,
+    }
+
+
+def evaluate_escalation(changed_files: list[str], *, max_files: int = DEFAULT_MAX_L1_FILES) -> dict[str, Any]:
+    """Deterministic L1 -> L3 escalation gate based on changed file paths."""
+    normalized = sorted({f.strip() for f in changed_files if f.strip()})
+    reasons: list[str] = []
+
+    contract_hits = [
+        path for path in normalized if any(path.startswith(prefix) for prefix in ESCALATION_PREFIXES)
+    ]
+    if contract_hits:
+        reasons.append(f"touches_contract_or_decision:{contract_hits}")
+
+    if len(normalized) > max_files:
+        reasons.append(f"too_many_files:{len(normalized)}>{max_files}")
+
+    if ("go.mod" in normalized or "go.sum" in normalized) and not (
+        "nix/package.nix" in normalized and "nix/unic.nix" in normalized
+    ):
+        reasons.append("missing_nix_vendor_hash_update:nix/package.nix,nix/unic.nix")
+
+    return {
+        "escalate": bool(reasons),
+        "tier": "L3" if reasons else "L1",
+        "file_count": len(normalized),
+        "reasons": reasons,
+        "files": normalized,
+    }
+
+
+def run_cmd(args: list[str]) -> str:
+    proc = subprocess.run(args, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(f"command failed ({proc.returncode}): {' '.join(args)}\n{proc.stderr.strip()}")
+    return proc.stdout
+
+
+def gh_json(args: list[str], repo: str | None = None) -> Any:
+    cmd = ["gh", *args]
+    if repo:
+        cmd.extend(["--repo", repo])
+    out = run_cmd(cmd)
+    return json.loads(out) if out.strip() else []
+
+
+def fetch_failed_main_runs(repo: str | None, branch: str = "main", limit: int = 10) -> list[dict[str, Any]]:
+    runs = gh_json(
+        [
+            "run",
+            "list",
+            "--branch",
+            branch,
+            "--limit",
+            str(limit),
+            "--json",
+            "databaseId,workflowName,conclusion,status,headSha,createdAt,url",
+        ],
+        repo=repo,
+    )
+    return [
+        r
+        for r in runs
+        if r.get("status") == "completed" and r.get("conclusion") == "failure"
+    ]
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    now = utc_now()
+    issue_args = [
+        "issue",
+        "list",
+        "--state",
+        "open",
+        "--limit",
+        str(args.limit),
+        "--json",
+        "number,title,labels,createdAt,updatedAt,comments",
+    ]
+    if args.label:
+        issue_args.extend(["--label", args.label])
+    issues = gh_json(issue_args, repo=args.repo)
+    open_prs = gh_json(
+        [
+            "pr",
+            "list",
+            "--state",
+            "open",
+            "--limit",
+            "50",
+            "--json",
+            "number,title,body,headRefName,updatedAt,isDraft,url",
+        ],
+        repo=args.repo,
+    )
+
+    buckets: dict[str, list[dict[str, Any]]] = {
+        "takeover_ready": [],
+        "warn_ready": [],
+        "claim_ready": [],
+        "skipped": [],
+    }
+    for issue in issues:
+        result = evaluate_issue(
+            issue,
+            open_prs,
+            now=now,
+            lease_minutes=args.lease_minutes,
+            grace_minutes=args.grace_minutes,
+        )
+        action = result["action"]
+        if action in buckets:
+            buckets[action].append(result)
+        else:
+            buckets["skipped"].append(result)
+
+    ci_red: list[dict[str, Any]] = []
+    if args.check_ci:
+        ci_red = fetch_failed_main_runs(args.repo, branch=args.branch)
+
+    actionable = bool(
+        buckets["takeover_ready"]
+        or buckets["warn_ready"]
+        or buckets["claim_ready"]
+        or ci_red
+    )
+    summary = {
+        "scanned_at": format_rfc3339(now),
+        "action": "work_available" if actionable else "noop",
+        "counts": {
+            "takeover_ready": len(buckets["takeover_ready"]),
+            "warn_ready": len(buckets["warn_ready"]),
+            "claim_ready": len(buckets["claim_ready"]),
+            "ci_red": len(ci_red),
+            "skipped": len(buckets["skipped"]),
+        },
+        "takeover_ready": buckets["takeover_ready"],
+        "warn_ready": buckets["warn_ready"],
+        "claim_ready": buckets["claim_ready"],
+        "ci_red": ci_red,
+    }
+    if args.include_skipped:
+        summary["skipped"] = buckets["skipped"]
+
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    if args.exit_code and actionable:
+        return 10
+    return 0
+
+
+def cmd_format_marker(args: argparse.Namespace) -> int:
+    now = utc_now()
+    lease_until = None
+    takeover_at = None
+    if args.state == "claimed":
+        lease_until = format_rfc3339(now + dt.timedelta(minutes=args.lease_minutes))
+    elif args.state == "warned":
+        takeover_at = format_rfc3339(now + dt.timedelta(minutes=args.grace_minutes))
+    print(
+        format_marker(
+            state=args.state,
+            owner=args.owner,
+            host=args.host,
+            model=args.model,
+            lease_until=lease_until,
+            takeover_at=takeover_at,
+            takeover_from=args.takeover_from,
+            pr=args.pr,
+        )
+    )
+    return 0
+
+
+def cmd_fencing_check(args: argparse.Namespace) -> int:
+    data = gh_json(["issue", "view", str(args.issue), "--json", "comments"], repo=args.repo)
+    result = evaluate_fencing(data.get("comments") or [], args.owner)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result["won"] else 2
+
+
+def cmd_transition(args: argparse.Namespace) -> int:
+    """Atomically post a bus comment with structured marker and sync mutually exclusive status:* labels."""
+    now = utc_now()
+    lease_until = None
+    takeover_at = None
+    if args.state == "claimed":
+        lease_until = format_rfc3339(now + dt.timedelta(minutes=args.lease_minutes))
+    elif args.state == "warned":
+        takeover_at = format_rfc3339(now + dt.timedelta(minutes=args.grace_minutes))
+
+    marker = format_marker(
+        state=args.state,
+        owner=args.owner,
+        host=args.host,
+        model=args.model,
+        lease_until=lease_until,
+        takeover_at=takeover_at,
+        takeover_from=args.takeover_from,
+        pr=args.pr,
+    )
+    comment_body = f"{args.body.rstrip()}\n\n{marker}"
+
+    current_labels: set[str] | None = None
+    if not args.dry_run:
+        info = gh_json(["issue", "view", str(args.issue), "--json", "labels"], repo=args.repo)
+        current_labels = {
+            lbl["name"] if isinstance(lbl, dict) else str(lbl)
+            for lbl in (info.get("labels") or [])
+        }
+    add_labels, remove_labels = compute_label_diff(args.state, current_labels)
+
+    result = {
+        "issue": args.issue,
+        "state": args.state,
+        "marker": marker,
+        "add_labels": add_labels,
+        "remove_labels": remove_labels,
+        "dry_run": args.dry_run,
+    }
+    if args.dry_run:
+        result["comment_body"] = comment_body
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0
+
+    comment_cmd = ["gh", "issue", "comment", str(args.issue), "--body", comment_body]
+    if args.repo:
+        comment_cmd.extend(["--repo", args.repo])
+    run_cmd(comment_cmd)
+
+    if add_labels or remove_labels:
+        edit_cmd = ["gh", "issue", "edit", str(args.issue)]
+        if args.repo:
+            edit_cmd.extend(["--repo", args.repo])
+        for lbl in add_labels:
+            edit_cmd.extend(["--add-label", lbl])
+        for lbl in remove_labels:
+            edit_cmd.extend(["--remove-label", lbl])
+        run_cmd(edit_cmd)
+
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+def cmd_check_escalation(args: argparse.Namespace) -> int:
+    if args.files:
+        changed = args.files
+    else:
+        changed = run_cmd(["git", "diff", "--name-only", args.base]).splitlines()
+        untracked = run_cmd(["git", "ls-files", "--others", "--exclude-standard"]).splitlines()
+        changed.extend(untracked)
+    result = evaluate_escalation(changed, max_files=args.max_files)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 3 if result["escalate"] else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="unic L0 Issue Bus & Timeout Takeover CLI")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_scan = sub.add_parser("scan", help="Scan open issues and optional main CI status")
+    p_scan.add_argument("--repo", help="GitHub repo (owner/name); defaults to current repo")
+    p_scan.add_argument("--label", default="bug", help="Issue label filter (default: bug; '' for all)")
+    p_scan.add_argument("--limit", type=int, default=30, help="Max open issues to inspect")
+    p_scan.add_argument("--lease-minutes", type=int, default=DEFAULT_LEASE_MINUTES)
+    p_scan.add_argument("--grace-minutes", type=int, default=DEFAULT_GRACE_MINUTES)
+    p_scan.add_argument("--check-ci", action="store_true", help="Also scan recent failed runs on main")
+    p_scan.add_argument("--branch", default="main", help="Branch for --check-ci (default: main)")
+    p_scan.add_argument("--include-skipped", action="store_true", help="Include skipped issues in JSON")
+    p_scan.add_argument(
+        "--exit-code",
+        action="store_true",
+        help="Exit 10 when actionable work exists, 0 on noop (for 0-token cron gating)",
+    )
+    p_scan.set_defaults(func=cmd_scan)
+
+    p_fmt = sub.add_parser("format-marker", help="Generate a structured <!-- unic-bus: ... --> marker")
+    p_fmt.add_argument(
+        "--state",
+        required=True,
+        choices=["claimed", "warned", "pr_opened", "needs_decision", "released"],
+    )
+    p_fmt.add_argument("--owner", required=True, help="Unique session/agent owner identifier")
+    p_fmt.add_argument("--host", default=socket.gethostname(), help="Machine hostname")
+    p_fmt.add_argument("--model", default="gpt-6.2-sol:high", help="Model tag")
+    p_fmt.add_argument("--lease-minutes", type=int, default=DEFAULT_LEASE_MINUTES)
+    p_fmt.add_argument("--grace-minutes", type=int, default=DEFAULT_GRACE_MINUTES)
+    p_fmt.add_argument("--takeover-from", help="Previous owner when warning or taking over")
+    p_fmt.add_argument("--pr", type=int, help="Linked Draft PR number")
+    p_fmt.set_defaults(func=cmd_format_marker)
+
+    p_fence = sub.add_parser("fencing-check", help="Verify optimistic-lock claim ownership on an issue")
+    p_fence.add_argument("--repo", help="GitHub repo (owner/name)")
+    p_fence.add_argument("--issue", type=int, required=True, help="Issue number")
+    p_fence.add_argument("--owner", required=True, help="Expected owner identifier")
+    p_fence.set_defaults(func=cmd_fencing_check)
+
+    p_tr = sub.add_parser(
+        "transition",
+        help="Post a bus comment with marker and sync mutually exclusive status:* labels",
+    )
+    p_tr.add_argument("--repo", help="GitHub repo (owner/name)")
+    p_tr.add_argument("--issue", type=int, required=True, help="Issue number")
+    p_tr.add_argument(
+        "--state",
+        required=True,
+        choices=["claimed", "warned", "pr_opened", "needs_decision", "released"],
+    )
+    p_tr.add_argument("--owner", required=True, help="Unique session/agent owner identifier")
+    p_tr.add_argument("--body", required=True, help="Human-readable comment body")
+    p_tr.add_argument("--host", default=socket.gethostname(), help="Machine hostname")
+    p_tr.add_argument("--model", default="gpt-6.2-sol:high", help="Model tag")
+    p_tr.add_argument("--lease-minutes", type=int, default=DEFAULT_LEASE_MINUTES)
+    p_tr.add_argument("--grace-minutes", type=int, default=DEFAULT_GRACE_MINUTES)
+    p_tr.add_argument("--takeover-from", help="Previous owner when warning or taking over")
+    p_tr.add_argument("--pr", type=int, help="Linked Draft PR number")
+    p_tr.add_argument("--dry-run", action="store_true", help="Preview comment and label diff without writing")
+    p_tr.set_defaults(func=cmd_transition)
+
+    p_esc = sub.add_parser("check-escalation", help="Deterministic L1 -> L3 escalation check on diff")
+    p_esc.add_argument("--base", default="HEAD", help="Git diff base ref (default: HEAD)")
+    p_esc.add_argument("--max-files", type=int, default=DEFAULT_MAX_L1_FILES)
+    p_esc.add_argument("--files", nargs="*", help="Explicit file list instead of git diff")
+    p_esc.set_defaults(func=cmd_check_escalation)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

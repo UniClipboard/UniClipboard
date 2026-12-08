@@ -1,13 +1,14 @@
 name: 问题反馈（中文）
 description: 使用中文反馈 Unic 的问题
 title: "[Bug] "
+labels: ["bug", "status:triage"]
 body:
   - type: input
     id: version
     attributes:
       label: 当前版本
-      description: 请写明分支（v1 或 v2）、发布版本或提交、应用（CLI 或 Desktop），以及操作系统版本。
-      placeholder: 例如：v2，提交 b25562d9，CLI，macOS 15.0
+      description: 请写明分支（v1 或 v2）、发布版本或提交、应用（Desktop、CLI、iOS 或 Android），以及操作系统版本。
+      placeholder: 例如：v2.0.0，Desktop，macOS 15.0
     validations:
       required: true
 
@@ -16,13 +17,15 @@ body:
     attributes:
       label: 日志
       description: |
-        请尽量在问题发生后导出日志，并把 ZIP 文件拖入此处。
+        请尽量在问题发生后导出日志，并把压缩包（`.zip` 或 `.tar.gz`）拖入此处。
 
-        - v2：运行 `unic logs export`。命令会显示导出文件的路径。服务停止时也可以导出。
-        - v1：运行 `uniclip debug export-logs`。
+        - **桌面端（v2）**：打开 **设置 → 隐私与诊断 → 导出诊断日志**（生成诊断 `.zip` 压缩包）。
+        - **CLI（v2）**：运行 `unic dev logs export`（在当前目录生成 `unic-logs-<时间>.tar.gz`，服务停止时也可导出）。
+        - **移动端（iOS / Android）**：打开 **设置 → 诊断 → 导出日志**（可先开启临时详细记录再复现问题，最后导出）。
+        - **v1（旧版）**：运行 `uniclip debug export-logs`。
 
-        上传前请检查日志中是否包含个人信息、剪贴板内容、设备信息或凭据；请勿公开敏感内容。无法导出或不方便公开时，请说明原因，不必上传。
-      placeholder: 将日志 ZIP 拖到这里，或说明无法提供日志的原因。
+        诊断日志默认不包含剪贴板正文和凭据，但上传前仍建议确认不含敏感信息。无法导出或不方便公开时，请说明原因，不必上传。
+      placeholder: 将日志压缩包拖到这里，或说明无法提供日志的原因。
     validations:
       required: false
 

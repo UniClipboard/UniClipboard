@@ -22,13 +22,17 @@ description: 编排 unic 仓库的端到端开发闭环（Coordinator 调度 Lod
    - 发起异步创建后直接结束本轮等待回调，**不要轮询 `lody_operation`**。
 3. 同一角色需要继续返工时，优先用 `lody_session_chat` 发往该角色已有 Tab（保留其调查上下文），或按需新开 Tab。
 
-## 二、先按任务规模选通道
+## 二、先按任务规模与成本选通道（默认低 Token 优先）
 
-| 级别 | 适用场景 | 执行路径 |
-|---|---|---|
-| **S（微改动）** | 文案、单文件显而易见小修、局部文档修正 | Coordinator 写 3 行目标与验收点 → `Implementer` → `Verifier` 跑最小定向验证 |
-| **M（常规任务）** | 常规功能开发、跨模块 Bugfix、Desktop / Mobile 交互改动 | 完整三段：`Planner` → **Gate 1** → `Implementer` → **Gate 2** → `Verifier` → **Gate 3/4** |
-| **L（复杂 / 改契约 / 跨端）** | 新 Decision、修改公共契约、多端联动特性 | `Planner` + **强制 Gate 1 用户拍板** → 按独立可验收 Slice 循环执行 `Implementer → Verifier` → 统一 `maintain-docs` 落地收口 |
+> **省 Token 原则**：不要把所有任务都送进四角色接力。每个独立 Role Tab 都会产生冷启动与重复读码开销；**80% 的日常修复（S 级微改动、CI 红灯、局部 Bugfix）走 L1 单会话直通**，用 `go test -race` / `docscheck` / `lefthook` / CI / CodeRabbit 充当确定性 Verifier。
+
+| 级别 | 适用场景 | 执行路径 | 推荐模型 |
+|---|---|---|---|
+| **L1（Fast Track / 单会话直通）** | S 级微改动、CI 红灯 / `-race`、局部 Bugfix、文档/文案修正（**不改 `docs/contracts/`、无复杂 UI 录证**） | **单会话端到端**（跳过 Coordinator / Planner / Verifier）：内联 3–5 行计划 → 修改 → 跑 `-race` + `docscheck` + `python3 tools/issuebus/issuebus.py check-escalation --base origin/main` → 建 Draft PR，交给 CI + CodeRabbit 复核；若被打回则唤醒**同一原会话**复用 Cache 修复（Issue 认领/接管细节见 [issue-bus](../issue-bus/SKILL.md)） | **`gpt-6.2-sol`（`high`）** |
+| **L2（双会话最小闭环）** | 中等跨模块 Bugfix、Desktop / Mobile UI 交互改动（需要截图/E2E 录证，但不改公共契约） | **单实现会话**（自带简短内联计划，不单开 Planner/Coordinator）→ **按需仅唤起 1 次 `Verifier`** 执行 E2E 录证与视觉截图交付（Gate 4） | 实现优先 `gpt-6.2-sol`（`high`）或 `Implementer`；按需 `Verifier` |
+| **L3（完整四角色重装闭环）** | 新 Decision、修改 `docs/contracts/` 公共契约、多端联动大特性、或 `check-escalation` 触发升级 | 完整三段：`Planner` + **强制 Gate 1 用户拍板** → 按独立可验收 Slice 循环执行 `Implementer → Verifier` → 统一 `maintain-docs` 落地收口 | 沿用下方 Lody Agent Roles 配置 |
+
+> 仅在 **L3**（或 **L2** 需要独立 `Verifier` 录证时）启用下方第三节的多角色编排与交接单流转；**L1 任务严禁无故拆分多 Tab**。
 
 ## 三、标准闭环与 4 道硬门禁
 

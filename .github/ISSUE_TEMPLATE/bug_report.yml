@@ -1,13 +1,14 @@
 name: Bug report
 description: Report a problem with Unic
 title: "[Bug] "
+labels: ["bug", "status:triage"]
 body:
   - type: input
     id: version
     attributes:
       label: Current version
-      description: Include the branch (v1 or v2), release version or commit, application (CLI or Desktop), and operating system version.
-      placeholder: "For example: v2, commit b25562d9, CLI, macOS 15.0"
+      description: Include the branch (v1 or v2), release version or commit, application (Desktop, CLI, iOS, or Android), and operating system version.
+      placeholder: "For example: v2.0.0, Desktop, macOS 15.0"
     validations:
       required: true
 
@@ -16,13 +17,15 @@ body:
     attributes:
       label: Logs
       description: |
-        If possible, export logs after the problem occurs and drag the ZIP file here.
+        If possible, export logs after the problem occurs and drag the archive here (`.zip` or `.tar.gz`).
 
-        - v2: Run `unic logs export`. The command prints the path to the exported file and also works when the service is stopped.
-        - v1: Run `uniclip debug export-logs`.
+        - **Desktop (v2)**: Open **Settings → Privacy and diagnostics → Export diagnostic logs** (generates a diagnostic `.zip` archive).
+        - **CLI (v2)**: Run `unic dev logs export` (generates `unic-logs-<timestamp>.tar.gz` in the current directory; works even when the service is stopped).
+        - **Mobile (iOS / Android)**: Open **Settings → Diagnostics → Export logs** (optionally start temporary capture before reproducing the issue, then export).
+        - **v1 (legacy)**: Run `uniclip debug export-logs`.
 
-        Before uploading, check the logs for personal information, clipboard content, device details, or credentials. Do not post sensitive information publicly. If you cannot export logs or do not want to share them publicly, explain why instead.
-      placeholder: Drag the log ZIP here, or explain why you cannot provide logs.
+        Diagnostic logs are designed to exclude clipboard content and secrets, but please still review before uploading if you are unsure. If you cannot export or share logs publicly, explain why instead.
+      placeholder: Drag the log archive here, or explain why you cannot provide logs.
     validations:
       required: false
 

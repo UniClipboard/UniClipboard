@@ -1,0 +1,187 @@
+{
+  "generatedAt": "2026-12-08T00:34:42Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "新增德语界面语言，并将其加入设置语言选择及桌面各工作区的本地化目录。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/i18n.txtar",
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/i18n/resolve.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "settings",
+      "reason": "设置中的界面语言选项现在从语言目录动态生成，新增德语选项；设置相关文案也加入德语翻译。"
+    },
+    {
+      "surface": "history",
+      "reason": "新增德语历史、列表与筛选等工作区文案，可在切换德语后检查显示效果。"
+    },
+    {
+      "surface": "audit",
+      "reason": "新增审计记录与时间线等文案的德语翻译；现有国际化验收场景会覆盖审计详情。"
+    }
+  ],
+  "reviewHints": [
+    "检查德语设置与工作区文案是否完整切换，且语言选择标签和当前选中状态清晰。",
+    "留意德语较长的词组是否造成设置行、导航项或审计时间线的截断与布局拥挤。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-german",
+      "title": "德语界面语言设置（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.495017134,
+      "mp4": "settings-german.mp4",
+      "gif": "settings-german.gif",
+      "screenshots": [
+        {
+          "file": "settings-german-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下界面语言选项的当前显示效果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-german-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看语言菜单弹出后的标签和布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-german-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图记录德语界面语言设置与较长文案的显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看通用设置中的语言区域及当前控件布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下界面语言选项的当前显示效果。",
+          "target": "settings-german-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开界面语言选择菜单，检查可选语言。",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看语言菜单弹出后的标签和布局。",
+          "target": "settings-german-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选择德语界面语言。",
+          "target": "Deutsch",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察语言切换后的通用设置布局及德语文案。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录德语界面语言设置与较长文案的显示效果。",
+          "target": "settings-german-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-german",
+      "title": "德语审计日志与详情（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.509026085,
+      "mp4": "audit-german.mp4",
+      "gif": "audit-german.gif",
+      "screenshots": [
+        {
+          "file": "audit-german-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前页面的列表、时间线和传输信息布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-german-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查所选记录的时间线、传输标签和详情文字可读性。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-german-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录完整时间线与传输目标信息的显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看审计日志列表与追踪详情的当前显示。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前页面的列表、时间线和传输信息布局。",
+          "target": "audit-german-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到一条包含远端传输信息的审计记录。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查所选记录的时间线、传输标签和详情文字可读性。",
+          "target": "audit-german-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回带有完整追踪阶段的记录，查看时间线详情。",
+          "target": "Notion 复制内容 · 328 B",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录完整时间线与传输目标信息的显示效果。",
+          "target": "audit-german-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

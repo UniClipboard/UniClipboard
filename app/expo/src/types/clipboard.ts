@@ -68,6 +68,7 @@ export interface ClipboardItem extends HistoryItemRevision {
   dataName?: string;
   fileName?: string;
   isFolder?: boolean;
+  photoMediaKind?: 'image' | 'video';
 
   /** 文件大小（字节） */
   size?: number;

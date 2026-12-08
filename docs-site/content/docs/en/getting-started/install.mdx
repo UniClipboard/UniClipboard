@@ -78,8 +78,8 @@ See [CLI Installation](../cli/installation) and [Headless Deployment](../cli/hea
 
 ## Release Channels: stable and alpha
 
-- **stable**: Releases that have passed stability acceptance; maps to the `latest` tag on npm.
-- **alpha**: Preview builds with earlier access to new features; maps to the `alpha` tag on npm and is marked as a prerelease on GitHub Releases.
+- **stable**: The Android APK and directly installed Desktop app receive only builds explicitly promoted to Stable. npm uses the `latest` tag.
+- **alpha**: The Android APK and directly installed Desktop app receive the newer promoted build from Alpha or Stable. Installing a Stable build leaves the in-app update channel set to `alpha`. The npm `alpha` tag and GitHub Releases prerelease marker still identify Alpha releases.
 
 The channel name does not appear in the version string, which looks like `2.0.0-build.N`. Within the same channel, the v2 desktop app replaces an installed v1 while preserving user data; `alpha` and `stable` share the same installation identity.
 

@@ -9,6 +9,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -307,8 +309,8 @@ class UnicEngineModule : Module() {
     stagedMigrationSource = null
   }
 
-  private fun stageExport(id: String, imagesOnly: Boolean): StagedExport {
-    val payload = JSONObject(requireEngine().stageHistoryExport(id, imagesOnly))
+  private fun stageExport(id: String): StagedExport {
+    val payload = JSONObject(requireEngine().stageHistoryExport(id, false))
     val parts = payload.getJSONArray("files")
     return StagedExport(File(payload.getString("directory")), List(parts.length()) { i ->
       val file = parts.getJSONObject(i)
@@ -393,27 +395,63 @@ class UnicEngineModule : Module() {
     }
   }
 
+  private fun photoExportMime(file: ExportFile): String {
+    if (file.mime.startsWith("image/") || file.mime.startsWith("video/")) return file.mime
+    if (file.mime != "application/octet-stream" && file.mime.isNotEmpty()) {
+      throw rawCodeException("unsupported", "file is not photo or video media")
+    }
+
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.source.path, bounds)
+    val imageMime = bounds.outMimeType
+    if (bounds.outWidth > 0 && bounds.outHeight > 0 && imageMime?.startsWith("image/") == true) {
+      return imageMime
+    }
+
+    val extension = file.name.substringAfterLast('.', "").lowercase()
+    if (extension !in setOf("mp4", "mov", "m4v")) {
+      throw rawCodeException("unsupported", "file is not photo or video media")
+    }
+    val retriever = MediaMetadataRetriever()
+    try {
+      retriever.setDataSource(file.source.path)
+      if (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes") {
+        val detected = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+        if (detected?.startsWith("video/") == true) return detected
+        return if (extension == "mov") "video/quicktime" else "video/mp4"
+      }
+    } catch (_: RuntimeException) {
+      // An unrecognized container is not a photo-library export.
+    } finally {
+      runCatching { retriever.release() }
+    }
+    throw rawCodeException("unsupported", "file is not photo or video media")
+  }
+
   private fun savePhotos(staged: StagedExport) {
     val resolver = appContextOrThrow().contentResolver
     val inserted = mutableListOf<Uri>()
     try {
       for (file in staged.files) {
+        val mediaMime = photoExportMime(file)
+        val video = mediaMime.startsWith("video/")
         val row = ContentValues().apply {
-          put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
-          put(MediaStore.Images.Media.MIME_TYPE, file.mime)
+          put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+          put(MediaStore.MediaColumns.MIME_TYPE, mediaMime)
           if (Build.VERSION.SDK_INT >= 29) {
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/UniClipboard")
-            put(MediaStore.Images.Media.IS_PENDING, 1)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/UniClipboard")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
           }
         }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, row)
+        val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val uri = resolver.insert(collection, row)
           ?: throw rawCodeException("permission_denied", "cannot create photo")
         inserted.add(uri)
         writeExport(file, uri)
       }
       if (Build.VERSION.SDK_INT < 29) return
       for (uri in inserted) {
-        val published = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+        val published = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
         if (resolver.update(uri, published, null, null) != 1) {
           throw rawCodeException("internal", "cannot publish photo")
         }
@@ -1321,7 +1359,7 @@ class UnicEngineModule : Module() {
       val startExport = {
         engineScope.launch {
           try {
-            val staged = stageExport(id, photos)
+            val staged = stageExport(id)
             if (photos) {
               try {
                 savePhotos(staged)
@@ -1365,7 +1403,7 @@ class UnicEngineModule : Module() {
         val staged = mutableListOf<StagedExport>()
         try {
           val ids = JSONArray(idsJSON)
-          for (i in 0 until ids.length()) staged.add(stageExport(ids.getString(i), false))
+          for (i in 0 until ids.length()) staged.add(stageExport(ids.getString(i)))
           val files = staged.flatMap { it.files }
           val ctx = appContextOrThrow()
           val uris = ArrayList(files.map { file ->

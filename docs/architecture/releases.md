@@ -113,6 +113,9 @@ build; Stable GitHub pages group every same-version build through the candidate
 and link all source files. FlareRelease and the generated
 `android-notes.json` attachment use the bodies with section-heading markers removed.
 When the numbered Android feed receives a valid installed `from` identity, it groups eligible published builds through the selected target under one version heading and feature/fix sections. Each bullet includes its source version and build. The native updater sends the installed identity. The response keeps the selected artifact and manifest metadata. The plain-text dialog shows the grouped text.
+The public Android Alpha feed selects the newer build from the promoted Alpha
+and Stable pointers. The Stable feed uses only its promoted pointer. The app
+requests its saved channel and preserves Alpha after installing a Stable build.
 
 The F-Droid build uses the production Android package ID and the version from
 `release/products.toml`. Run `bash app/expo/scripts/build-fdroid-android.sh`
@@ -309,6 +312,8 @@ The same Actions run displays the two results. Re-run failed jobs to reuse each 
 
 After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. Each dispatch checks its own product's publication result, including when the release reuses existing builds. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
 
+Package preparation paginates the job list for each attempt through the requested attempt. It requires the latest matching job to succeed and uses the original attempt's receipt when GitHub copies that job into a rerun. A jobs API error stops preparation.
+
 The official Homebrew Cask workflow preserves the existing upstream Cask metadata while changing the build identity, architecture downloads, minimum macOS version, and Desktop-only release discovery. It checks the rendered Cask as a Cask in a temporary tap. For Stable, it audits the Cask online, verifies that livecheck selects the candidate, and installs and uninstalls it from a temporary app directory before submission. It checks the proposed PR body against Homebrew's current template before the human approval gate, includes that body in the prepare job summary, and checks it again after approval before creating the PR. It trusts only that temporary Cask and removes the trust and tap on exit. The official and Tap Desktop Casks use `https://release.uniclipboard.app/v1/desktop/stable.json` for livecheck. They take `identity.version` and `identity.buildNumber` from the feed and combine them as `version,build`. Both Casks download the exact GitHub DMGs for their recorded build. Chocolatey only pushes with a verified Stable promotion and rechecks the selected Stable feed before push. Alpha generates a preview, not a Community Repository submission.
 
 The joint release summary records both publication results and both dispatch results. On the project repository's default branch, a successful joint release requires both dispatch requests to succeed. Package workflows and registry review continue independently.
@@ -413,6 +418,10 @@ The bundled unicd performs scheduled and manual checks. `internal/desktopupdate`
 The adapter allows up to three remote archive attempts in ten minutes. Each attempt stops after 30 seconds without progress. A retry requests the remaining bytes with HTTP Range and accepts them only when the response matches the staged offset and the selected archive size. A server that sends the entire archive again restarts the staging file from byte zero. If a FlareRelease mirror fails to serve the selected archive, the adapter discards any partial bytes and retries the same numbered artifact with `source=origin` to bypass the mirror. The adapter verifies the complete archive before handing it to the installer.
 
 `desktop.update_channel` accepts `stable` (default) or `alpha` and takes effect on the next check. Updater preferences use the v2 data directory. `release/products.toml` selects the durable `update_public_key`; an empty key disables in-app updates. The production private key must use mygo's raw Ed25519 format, independent of existing Minisign/Tauri keys. `go run ./tools/release/update-sign` generates a private key directory or signs archives from `UNIC_UPDATE_PRIVATE_KEY` without logging the private key.
+The public Desktop Alpha feed selects the newer build from the promoted Alpha
+and Stable pointers. The Stable feed uses only its promoted pointer. Desktop
+requests its saved channel, and installing a Stable build through Alpha leaves
+`desktop.update_channel` set to `alpha`.
 
 The Desktop release workflow derives the bilingual updater notes from the finalized Markdown changelogs at the candidate's source commit. Each update check selects the release notes using the current `desktop.language`. The adapter sends the Chinese section to mygo for Chinese when the feed includes a translation. Other languages and missing Chinese translations use the English section.
 

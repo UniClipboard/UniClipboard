@@ -49,13 +49,15 @@ def product_job(gh, run_id, attempt, name):
         or run["head_branch"] != default_branch
     ):
         raise ValueError("expected a canonical release run on the default branch")
-    # A rerun can reuse jobs from earlier attempts. Select the latest execution
-    # up to the requested attempt, even when the other product is still running.
-    jobs = get_jobs(f"{PREFIX}/actions/runs/{run_id}/jobs?filter=all&per_page=100")
+    # The run-wide jobs listing can fail while paginating a large rerun history.
+    # Read each attempt through the requested one, including artifact origins.
     matching = [
         job
-        for job in jobs
-        if job["name"] == name and job["run_attempt"] <= int(attempt)
+        for number in range(1, int(attempt) + 1)
+        for job in get_jobs(
+            f"{PREFIX}/actions/runs/{run_id}/attempts/{number}/jobs?per_page=100"
+        )
+        if job["name"] == name and job["run_attempt"] == number
     ]
     if matching:
         newest = max(job["run_attempt"] for job in matching)

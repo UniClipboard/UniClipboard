@@ -14,6 +14,7 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "UniClipboard/UniClipboard"
 PREFIX = "repos/" + REPO
+RUN_ID = "321"
 SOURCE = "a" * 40
 DESKTOP = "Advance and verify Desktop channel / deliver"
 CLI = "Publish CLI to npm"
@@ -29,20 +30,32 @@ def gh(args):
     work = Path(os.environ["PRODUCT_DISPATCH_FIXTURE"])
     scenario = json.loads((work / "scenario.json").read_text())
     if args[0] == "api":
-        route = (args[-1] if "--slurp" in args else args[1]).removeprefix(
-            "https://api.github.com/"
-        )
-        if "/attempts/" in route:
-            result = {
-                "path": ".github/workflows/release-cli.yml@main",
-                "event": "workflow_dispatch",
-                "head_repository": {"full_name": REPO},
-                "head_branch": scenario["branch"],
-                "status": "in_progress",
-                "conclusion": None,
-            }
-        elif "/jobs?filter=all" in route:
-            result = [{"jobs": scenario["jobs"]}]
+        paginated = args[1:3] == ["--paginate", "--slurp"]
+        route = args[-1] if paginated else args[1]
+        route = route.removeprefix("https://api.github.com/").removeprefix("/")
+        attempts = f"{PREFIX}/actions/runs/{RUN_ID}/attempts/"
+        if route.startswith(attempts):
+            attempt, separator, resource = route.removeprefix(attempts).partition("/")
+            if attempt not in {"1", "2"}:
+                raise ValueError("unexpected fixture API attempt: " + route)
+            if paginated and resource == "jobs?per_page=100":
+                jobs = [
+                    job
+                    for job in scenario["jobs"]
+                    if job["run_attempt"] == int(attempt)
+                ]
+                result = [{"total_count": len(jobs), "jobs": jobs}]
+            elif not separator and args[2:] == ["--method", "GET"]:
+                result = {
+                    "path": ".github/workflows/release-cli.yml@main",
+                    "event": "workflow_dispatch",
+                    "head_repository": {"full_name": REPO},
+                    "head_branch": scenario["branch"],
+                    "status": "in_progress",
+                    "conclusion": None,
+                }
+            else:
+                raise ValueError("unexpected fixture API route: " + route)
         elif "/git/ref/tags/" in route:
             result = {"object": {"type": "commit", "sha": SOURCE}}
         elif "/releases/tags/" in route:
@@ -251,7 +264,7 @@ def main():
                     str(ROOT / "tools/release/package_channel.py"),
                     operation,
                     "--run-id",
-                    "321",
+                    RUN_ID,
                     "--attempt",
                     "2",
                     "--github-output",
@@ -285,7 +298,7 @@ def main():
                 str(ROOT / "tools/release/package_channel.py"),
                 "prepare",
                 "--run-id",
-                "321",
+                RUN_ID,
                 "--attempt",
                 "2",
                 "--channel",

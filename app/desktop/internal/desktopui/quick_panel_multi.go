@@ -501,26 +501,64 @@ func (p *quickPanelState) renderMultiFooterTop(c *ui.Context, a qpPalette, count
 	})
 }
 
+func (p *quickPanelState) multiFooterActionWidth(label, keycap string, gap, textScale float32) float32 {
+	labelW := p.measureSingleLineWidth(label, 12*textScale) * 1.06
+	if p.measureText != nil {
+		if w, _ := p.measureText(10000, ui.Span{Text: label, Size: 12 * textScale, Weight: 500}); w > 0 {
+			labelW = w
+		}
+	}
+	keycapW := max(float32(18), p.measureSingleLineWidth(keycap, 10.5)+10)
+	if p.measureText != nil {
+		if w, _ := p.measureText(10000, ui.Span{Text: keycap, Font: "monospace", Size: 10.5}); w > 0 {
+			keycapW = max(float32(18), w+10)
+		}
+	}
+	// PaddingX(8) on both sides (16) + border/rounding headroom (4).
+	return labelW + gap + keycapW + 20
+}
+
+func (p *quickPanelState) multiFooterActionsTwoRows(rowWidth float32, count int, textScale float32) bool {
+	pasteLabel := p.tr("合并粘贴")
+	if count > 0 {
+		pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)
+	}
+	pasteW := p.multiFooterActionWidth(pasteLabel, "⏎", 6, textScale)
+	copyW := p.multiFooterActionWidth(p.tr("合并复制"), p.commandLabel()+"C", 6, textScale)
+	stackW := p.multiFooterActionWidth(p.tr("悬浮"), "⇧⏎", 4, textScale)
+	return pasteW+copyW+stackW+12 > rowWidth
+}
+
 func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, count int, scale float32) {
 	canMerge, reason := p.mergeEligibility()
 	canPaste := canMerge && (p.live == nil || (p.live.system != nil && p.live.system.CanPaste))
-	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-		pasteLabel := p.tr("合并粘贴")
-		if count > 0 {
-			pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)
+	pasteLabel := p.tr("合并粘贴")
+	if count > 0 {
+		pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)
+	}
+	rowWidth := max(float32(1), float32(qpSatellitePreviewWidth)*zoomScale(p.windowZoom)-2*qpSatelliteBorder-22)
+	twoRows := p.multiFooterActionsTwoRows(rowWidth, count, scale)
+
+	renderPaste := func(fillRow bool) {
+		pasteBtn := ui.ButtonBase(c.Key("multi-merge-paste")).Label(pasteLabel).Tooltip(p.tr(reason)).KeepFocus().Disabled(!canPaste).Height(28).Radius(7).PaddingX(8).Row().Gap(6).AlignItems(ui.Center).Justify(ui.Center).Background(a.primary).TextColor(a.white)
+		if fillRow {
+			pasteBtn.FillWidth()
+		} else {
+			pasteBtn.Grow(1)
 		}
-		pasteBtn := ui.ButtonBase(c.Key("multi-merge-paste")).Label(pasteLabel).Tooltip(p.tr(reason)).KeepFocus().Disabled(!canPaste).Grow(1).Height(28).Radius(7).PaddingX(8).Row().Gap(6).AlignItems(ui.Center).Justify(ui.Center).Background(a.primary).TextColor(a.white)
 		if !canPaste {
 			pasteBtn.Opacity(.45)
 		}
 		pasteBtn.Children(func() {
 			ui.Text(c, pasteLabel).FontSize(12 * scale).FontWeight(500).TextColor(a.white).SingleLine()
-			ui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(4).Background(a.white.Alpha(.22)).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "⏎").Font("monospace").FontSize(10.5).TextColor(a.white)
+			ui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(4).Background(a.white.Alpha(.22)).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+				ui.Text(c, "⏎").Font("monospace").FontSize(10.5).TextColor(a.white).SingleLine()
 			})
 		})
 		pasteBtn.OnClick(func() { p.mergeAndApply(true, false) })
+	}
 
+	renderCopy := func() {
 		copyBtn := ui.ButtonBase(c.Key("multi-merge-copy")).Label(p.tr("合并复制")).Tooltip(p.tr(reason)).KeepFocus().Disabled(!canMerge).Grow(1).Height(28).Radius(7).PaddingX(8).Row().Gap(6).AlignItems(ui.Center).Justify(ui.Center).Background(a.background).Border(1, a.border).TextColor(a.foreground)
 		if !canMerge {
 			copyBtn.Opacity(.45)
@@ -530,7 +568,9 @@ func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, c
 			qpKeycap(c, p.commandLabel()+"C", a)
 		})
 		copyBtn.OnClick(func() { p.mergeAndApply(false, false) })
+	}
 
+	renderStack := func() {
 		stackBtn := ui.ButtonBase(c.Key("multi-start-stack")).Label(p.tr("悬浮")).KeepFocus().Disabled(p.mergeBusy).Height(28).Radius(7).PaddingX(8).Row().Gap(4).AlignItems(ui.Center).Justify(ui.Center).Background(a.background).Border(1, a.border).TextColor(a.foreground).Shrink(0)
 		if p.mergeBusy {
 			stackBtn.Opacity(.45)
@@ -542,6 +582,23 @@ func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, c
 			qpKeycap(c, "⇧⏎", a)
 		})
 		stackBtn.OnClick(p.startFloatingStack)
+	}
+
+	if twoRows {
+		ui.Column(c.Key("multi-footer-actions-stack")).FillWidth().Gap(6).Children(func() {
+			renderPaste(true)
+			ui.Row(c.Key("multi-footer-actions-secondary")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+				renderCopy()
+				renderStack()
+			})
+		})
+		return
+	}
+
+	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		renderPaste(false)
+		renderCopy()
+		renderStack()
 	})
 }
 

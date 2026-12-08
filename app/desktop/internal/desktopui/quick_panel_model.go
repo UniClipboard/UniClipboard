@@ -90,6 +90,7 @@ type quickPanelState struct {
 	composing                                      bool
 	suppressSpaceText                              bool
 	suppressSpaceQuery                             string
+	commandLabelOverride                           string
 	multiIDs                                       []string
 	multiEntries                                   map[string]qpEntry
 	mergeSepID                                     string

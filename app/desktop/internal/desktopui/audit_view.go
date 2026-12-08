@@ -285,7 +285,7 @@ func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit, pal au
 	}
 
 	det := d.audit.detail
-	narrowHead := inspectorW > 0 && inspectorW < 400
+	narrowHead := inspectorW > 0 && inspectorW < 460
 	narrowGrid := inspectorW > 0 && inspectorW < 420
 	headPadH := float32(18)
 	if inspectorW > 0 && inspectorW < 540 {
@@ -327,7 +327,7 @@ func (d *viewState) renderAuditInspectorHeader(c *ui.Context, k desktopkit.Kit, 
 				d.renderAuditHeaderActions(c.Key("head-actions"), k, tr)
 			})
 		} else {
-			ui.Row(c.Key("head-top")).Gap(10).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("head-top")).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
 				d.renderAuditHeaderTitle(c.Key("head-left"), k, tr)
 				d.renderAuditHeaderActions(c.Key("head-actions"), k, tr)
 			})

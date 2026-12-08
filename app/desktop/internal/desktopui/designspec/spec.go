@@ -33,6 +33,8 @@ const (
 	MinLegalFastWindowMS           = 100
 	MaxLegalNarrowViewportWidth    = 800
 	MinLegalContrastRatio          = 3.0
+	MaxLegalSingleLineInkRatio     = 0.78
+	MaxLegalVerticalBleedInsetDIP  = 2.0
 	MaxLegalCueHeightToleranceDIP  = 0.5
 	MaxLegalCueControlToleranceDIP = 0.5
 	MaxLegalCueAlignToleranceDIP   = 0.5
@@ -74,13 +76,17 @@ type GeometrySpec struct {
 
 // PixelSpec defines global pixel-probe invariants.
 type PixelSpec struct {
-	TextBleedEnabled      bool     `toml:"text_bleed_enabled"`
-	TextBleedInsetDIP     float32  `toml:"text_bleed_inset_dip"`
-	TextBleedRGBThreshold int      `toml:"text_bleed_rgb_threshold"`
-	TextBleedRoles        []string `toml:"text_bleed_roles"`
-	ContrastEnabled       bool     `toml:"contrast_enabled"`
-	MinContrastRatio      float64  `toml:"min_contrast_ratio"`
-	ContrastRoles         []string `toml:"contrast_roles"`
+	TextBleedEnabled       bool     `toml:"text_bleed_enabled"`
+	TextBleedInsetDIP      float32  `toml:"text_bleed_inset_dip"`
+	TextBleedRGBThreshold  int      `toml:"text_bleed_rgb_threshold"`
+	TextBleedRoles         []string `toml:"text_bleed_roles"`
+	VerticalBleedEnabled   bool     `toml:"vertical_bleed_enabled"`
+	VerticalBleedInsetDIP  float32  `toml:"vertical_bleed_inset_dip"`
+	MaxSingleLineHeightDIP float32  `toml:"max_single_line_height_dip"`
+	MaxSingleLineInkRatio  float32  `toml:"max_single_line_ink_ratio"`
+	ContrastEnabled        bool     `toml:"contrast_enabled"`
+	MinContrastRatio       float64  `toml:"min_contrast_ratio"`
+	ContrastRoles          []string `toml:"contrast_roles"`
 }
 
 // LawsFile is the top-level schema for laws.toml.
@@ -123,7 +129,7 @@ type AnchorSpec struct {
 // ConstraintSpec defines a relative topological or token-color constraint between scene anchors.
 type ConstraintSpec struct {
 	ID           string   `toml:"id"`
-	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token"
+	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token" | "no_label_truncation"
 	Targets      []string `toml:"targets"`
 	Target       string   `toml:"target"`
 	Token        string   `toml:"token"`
@@ -132,6 +138,11 @@ type ConstraintSpec struct {
 	Right        string   `toml:"right"`
 	MinGapDIP    float32  `toml:"min_gap_dip"`
 	ToleranceDIP float32  `toml:"tolerance_dip"`
+	Keycap       string   `toml:"keycap"`
+	FontSizeDIP  float32  `toml:"font_size_dip"`
+	FontWeight   int      `toml:"font_weight"`
+	PaddingXDIP  float32  `toml:"padding_x_dip"`
+	GapDIP       float32  `toml:"gap_dip"`
 }
 
 // SceneSpec defines a registered scene and its structural contract.
@@ -392,6 +403,14 @@ func validateLaws(laws LawsFile) error {
 	}
 	if laws.Pixel.ContrastEnabled && laws.Pixel.MinContrastRatio < MinLegalContrastRatio {
 		return fmt.Errorf("SPEC_TAMPERED: min_contrast_ratio=%.2f below legal minimum %.2f", laws.Pixel.MinContrastRatio, MinLegalContrastRatio)
+	}
+	if laws.Pixel.VerticalBleedEnabled {
+		if laws.Pixel.VerticalBleedInsetDIP < 0 || laws.Pixel.VerticalBleedInsetDIP > MaxLegalVerticalBleedInsetDIP {
+			return fmt.Errorf("SPEC_TAMPERED: vertical_bleed_inset_dip=%.2f outside legal range [0, %.2f]", laws.Pixel.VerticalBleedInsetDIP, MaxLegalVerticalBleedInsetDIP)
+		}
+		if laws.Pixel.MaxSingleLineInkRatio <= 0 || laws.Pixel.MaxSingleLineInkRatio > MaxLegalSingleLineInkRatio {
+			return fmt.Errorf("SPEC_TAMPERED: max_single_line_ink_ratio=%.2f outside legal range (0, %.2f]", laws.Pixel.MaxSingleLineInkRatio, MaxLegalSingleLineInkRatio)
+		}
 	}
 	return nil
 }

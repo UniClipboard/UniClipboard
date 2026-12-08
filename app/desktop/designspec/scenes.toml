@@ -114,3 +114,55 @@ custom_viewport = { name = "panel", width = 380, height = 366 }
 min_hit_height_dip = 18.0
 min_interactive_controls = 1
 
+[[scenes]]
+id = "quick-panel:multi-satellite"
+vertical_scroll = true
+custom_viewport = { name = "panel", width = 400, height = 430 }
+min_hit_height_dip = 18.0
+min_interactive_controls = 5
+
+[[scenes.anchors]]
+id = "merge_paste"
+role = "button"
+name_key = "合并粘贴 (%d)"
+
+[[scenes.anchors]]
+id = "merge_copy"
+role = "button"
+name_key = "合并复制"
+
+[[scenes.anchors]]
+id = "float_stack"
+role = "button"
+name_key = "悬浮"
+
+[[scenes.constraints]]
+id = "SPEC-QP-MULTI-PASTE-NO-TRUNC"
+rule = "no_label_truncation"
+target = "merge_paste"
+keycap = "⏎"
+font_size_dip = 12.0
+font_weight = 500
+padding_x_dip = 8.0
+gap_dip = 6.0
+
+[[scenes.constraints]]
+id = "SPEC-QP-MULTI-COPY-NO-TRUNC"
+rule = "no_label_truncation"
+target = "merge_copy"
+keycap = "Ctrl+C"
+font_size_dip = 12.0
+font_weight = 500
+padding_x_dip = 8.0
+gap_dip = 6.0
+
+[[scenes.constraints]]
+id = "SPEC-QP-MULTI-FLOAT-NO-TRUNC"
+rule = "no_label_truncation"
+target = "float_stack"
+keycap = "⇧⏎"
+font_size_dip = 12.0
+font_weight = 500
+padding_x_dip = 8.0
+gap_dip = 4.0
+

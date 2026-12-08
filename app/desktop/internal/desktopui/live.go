@@ -49,6 +49,25 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 	benchRegisterView(d)
 	return &Desktop{d: d}
 }
+
+// SetInitialWorkspace configures the host's opening workspace and history view.
+func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
+	switch page {
+	case "history", "devices", "audit", "plugins", "settings":
+		s.d.page = page
+	}
+	if layout == "grid" || layout == "list" {
+		s.d.layout = layout
+	}
+	s.d.live.pendingSelectID = selected
+}
+
+// SetTextClipboard delegates copying standalone text to the host.
+func (s *Desktop) SetTextClipboard(copyText func(string) error) {
+	s.d.copyText = copyText
+	s.d.about.copyText = copyText
+}
+
 func (s *Desktop) View(c *ui.Context) {
 	d := s.d
 	d.view(c)

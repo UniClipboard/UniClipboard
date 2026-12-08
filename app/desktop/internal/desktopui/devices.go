@@ -1843,7 +1843,11 @@ func (d *viewState) inlineRenameBox(c *ui.Context, k desktopkit.Kit, label, plac
 
 func (d *viewState) copyDeviceText(val, note string) {
 	if d.live != nil {
-		mygo.Clipboard.WriteText(val)
+		if d.copyText != nil {
+			_ = d.copyText(val)
+		} else {
+			mygo.Clipboard.WriteText(val)
+		}
 		d.deviceNote = note
 		return
 	}

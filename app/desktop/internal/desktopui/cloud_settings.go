@@ -44,6 +44,19 @@ type cloudAccountState struct {
 	httpClient   *http.Client
 }
 
+// SetCloudAccount binds a host-managed account and its cloud I/O.
+func (s *Desktop) SetCloudAccount(session cloudauth.Session, client *http.Client,
+	login func(context.Context, cloudauth.LoginOptions) (cloudauth.Session, error),
+	usage func(context.Context, cloudauth.Session) (cloudauth.RelayUsage, cloudauth.Session, error),
+) {
+	s.d.cloud.session = session.Clone()
+	s.d.cloud.signedIn = session.EffectiveState() == cloudauth.SessionStateActive
+	s.d.cloud.reauthRequired = session.EffectiveState() == cloudauth.SessionStateReauthRequired
+	s.d.cloud.httpClient = client
+	s.d.cloud.loginFn = login
+	s.d.cloud.usageFetchFn = usage
+}
+
 const (
 	cloudUsageTTL      = 30 * time.Second
 	cloudUsageCooldown = 3 * time.Second

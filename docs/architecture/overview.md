@@ -83,7 +83,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 
 `unic-desktop-demo` opens the native desktop layouts with in-memory fixtures.
 The composition follows local `main` commit `8dd3796f8bbb6b1e1e07ee352a4e65e4341f56e7`.
-`app/desktop/internal/desktopdemo` owns preview startup and fixture builders. `app/desktop/internal/desktopui` owns shared page composition and production service binding. The independent `unic-desktop-demo` command supplies explicit preview records from `desktopui/preview`; `unic-desktop` imports neither the demo launcher nor fixture builders.
+`app/desktop/internal/desktopdemo` owns preview startup and fixture builders. `app/desktop/internal/desktopui` owns shared page composition and production service binding. The independent `unic-desktop-demo` command runs the production workspace and Quick Panel views against an in-process local API handler. The production dependency graph excludes demo packages. See the [Desktop workspace demo](desktop-runtime.md#desktop-workspace-demo).
 Desktop PR preview recordings also use `unic-desktop-demo` to open frameless Action Cue, Receive Cue, Floating Stack control bar, and cursor-card windows. These surfaces reuse the production Cue and Stack views with synthetic state. The preview planner selects them for directly affected paths, including when the LLM is unavailable. Stack control-bar navigation updates the preview selection in memory. Native process and system integration require separate acceptance evidence. See the [AI UI preview guide](../../tools/uipreview/README.md).
 The public native `boardui` package supplies shared controls and source-generated semantic resources. `internal/desktopkit` supplies application-only compositions over those controls and mature mygo behavior primitives. Main GUI, setup, Quick Panel, preview and component demo use one BoardUI content presentation on Windows, macOS and Linux. The former three-skin package, token snapshots and skin selector are removed. Color mode still supports system/light/dark. See [native BoardUI presentation](#native-boardui-presentation).
 
@@ -199,7 +199,7 @@ Run `make desktop-e2e CASE=search-contract` for real-service viewport scheduling
 
 The dedicated `unic-desktop-demo --page quick-panel` interaction/window composition has historical lineage in cached `origin/main` commit `885546c7cf6f6f0d2076104efd1d90d9f73d9744`.
 Its current content palette, typography and glyphs use the same native BoardUI resources as the main interface; the old GPUI palette is not a selectable visual scheme.
-`desktopdemo/fixtures` owns synthetic quick-panel data. `desktopui/quick_panel_model.go` owns shared quick-panel state and isolated preview effects.
+`desktopdemo/fixtures` supplies synthetic history to the demo local API handler. The Quick Panel demo reads that history through the production client and panel view.
 `quick_panel_view.go` owns the 380 × 366 history composition, filter suggestions, nine result shortcuts, 3 × 3 image grid, empty states and action list.
 `quick_panel_image.go` owns image fit, actual-size and bounded pan.
 `quick_panel_window.go` creates the frameless history window and a parent-owned nonfocusable mygo Flyout.

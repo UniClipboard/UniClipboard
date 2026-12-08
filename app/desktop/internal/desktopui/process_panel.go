@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -79,7 +80,12 @@ func (p *capturedPlatform) PreparePaste(ctx context.Context) error {
 	return nil
 }
 func NewProcessPanel(ctx context.Context, client *api.Client, clipboard PanelClipboard, settings func() config.Config, root func(string)) *ProcessPanel {
-	p := &ProcessPanel{ctx: ctx, client: client, clipboard: clipboard, native: &capturedPlatform{Platform: quickpanel.NewNative()}, settings: settings, root: root}
+	return NewProcessPanelWithPlatform(ctx, client, clipboard, settings, root, quickpanel.NewNative())
+}
+
+// NewProcessPanelWithPlatform binds host-supplied target and input handling.
+func NewProcessPanelWithPlatform(ctx context.Context, client *api.Client, clipboard PanelClipboard, settings func() config.Config, root func(string), platform quickpanel.Platform) *ProcessPanel {
+	p := &ProcessPanel{ctx: ctx, client: client, clipboard: clipboard, native: &capturedPlatform{Platform: platform}, settings: settings, root: root}
 	if fc, ok := p.native.Platform.(interface{ SetFocusChecker(func() bool) }); ok {
 		fc.SetFocusChecker(func() bool {
 			return p.window != nil && p.window.IsVisible() && p.window.IsFocused()
@@ -141,6 +147,13 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q.normalizeFilters()
 	return q
 }
+
+// BeginView opens the production panel content without a native window.
+func (p *ProcessPanel) BeginView(favorites bool) (func(*ui.Context), func()) {
+	q := p.newOpenState(favorites)
+	return q.panel, q.live.d.live.cancel
+}
+
 func (p *ProcessPanel) Open(target quickpanel.Target, captureError string, favorites bool) {
 	p.OpenWithTelemetry(target, captureError, favorites, OpenTelemetryMeta{})
 }

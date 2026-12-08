@@ -135,7 +135,7 @@ func NewPreview(data preview.Desktop) *Desktop {
 	return &Desktop{d: d}
 }
 
-// SetQuickPanelOpener lets the preview launcher own its independent window.
+// SetQuickPanelOpener delegates opening the independent panel window to the host.
 func (s *Desktop) SetQuickPanelOpener(open func(theme string)) {
 	s.d.openQuickPanel = func() { open(s.d.theme) }
 }

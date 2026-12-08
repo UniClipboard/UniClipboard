@@ -12,7 +12,7 @@ import (
 )
 
 // A deterministic local image keeps image history and Quick Look usable offline.
-var Image = sync.OnceValue(func() ui.ImageSource {
+var ImagePNG = sync.OnceValue(func() []byte {
 	im := image.NewRGBA(image.Rect(0, 0, 800, 500))
 	fill := func(r image.Rectangle, col color.RGBA) {
 		draw.Draw(im, r, &image.Uniform{C: col}, image.Point{}, draw.Src)
@@ -32,26 +32,26 @@ var Image = sync.OnceValue(func() ui.ImageSource {
 	if err := png.Encode(&b, im); err != nil {
 		panic(err)
 	}
-	src, err := ui.DecodeImage(b.Bytes())
+	return b.Bytes()
+})
+
+var Image = sync.OnceValue(func() ui.ImageSource {
+	src, err := ui.DecodeImage(ImagePNG())
 	if err != nil {
 		panic(err)
 	}
 	return src
 })
 
-var appIcons = sync.OnceValue(func() map[string]ui.ImageSource {
-	makeIcon := func(paint func(im *image.RGBA)) ui.ImageSource {
+var appIconPNGs = sync.OnceValue(func() map[string][]byte {
+	makeIcon := func(paint func(im *image.RGBA)) []byte {
 		im := image.NewRGBA(image.Rect(0, 0, 32, 32))
 		paint(im)
 		var b bytes.Buffer
 		if err := png.Encode(&b, im); err != nil {
 			panic(err)
 		}
-		src, err := ui.DecodeImage(b.Bytes())
-		if err != nil {
-			panic(err)
-		}
-		return src
+		return b.Bytes()
 	}
 	fill := func(im *image.RGBA, r image.Rectangle, c color.RGBA) {
 		draw.Draw(im, r, &image.Uniform{C: c}, image.Point{}, draw.Src)
@@ -66,7 +66,7 @@ var appIcons = sync.OnceValue(func() map[string]ui.ImageSource {
 			}
 		}
 	}
-	return map[string]ui.ImageSource{
+	return map[string][]byte{
 		"chrome": makeIcon(func(im *image.RGBA) {
 			fill(im, im.Bounds(), color.RGBA{255, 255, 255, 255})
 			for y := 0; y < 32; y++ {
@@ -136,6 +136,28 @@ var appIcons = sync.OnceValue(func() map[string]ui.ImageSource {
 		}),
 	}
 })
+
+var appIcons = sync.OnceValue(func() map[string]ui.ImageSource {
+	out := map[string]ui.ImageSource{}
+	for name, data := range appIconPNGs() {
+		src, err := ui.DecodeImage(data)
+		if err != nil {
+			panic(err)
+		}
+		out[name] = src
+	}
+	return out
+})
+
+// AppIconPNG returns the original encoded payload for a synthetic app icon.
+func AppIconPNG(src ui.ImageSource) []byte {
+	for name, icon := range appIcons() {
+		if src == icon {
+			return appIconPNGs()[name]
+		}
+	}
+	return nil
+}
 
 // AppIcon returns a deterministic synthetic source-application icon for preview fixtures.
 func AppIcon(name string) ui.ImageSource {

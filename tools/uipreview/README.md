@@ -31,10 +31,18 @@ git diff ─▶ seed.mjs (30天合成数据)
 
 仓库的 `TestPreviewPagesStayInSync`（[`cmd/recorder/contract_test.go`](cmd/recorder/contract_test.go)）检查每个 `view.go` 工作区都有预览入口，并确保 `desktopdemo` 与 `plan.mjs` 的完整目标清单一致。新增桌面工作区时：
 
-1. 在 `app/desktop/internal/desktopui/preview/data.go` 与 `preview.go` 补充离线预览数据字段。
-2. 在 `app/desktop/internal/desktopdemo/fixtures/` 补充合成样本（严禁真实隐私数据），并在 `desktopdemo/demo.go` 开放 `-page <name>`。
-3. 在 `tools/uipreview/plan.mjs` 的 `VALID_PAGES`、Triage Prompt 与 `buildFallbackTriage` 中登记该页面。
-4. 运行 `TMPDIR=/private/tmp go test -race ./app/desktop/internal/desktopdemo ./tools/uipreview/cmd/recorder` 验证守卫测试通过。
+1. Render the workspace through the production Desktop view. Add synthetic data in `app/desktop/internal/desktopdemo/fixtures/` and implement any new local API routes in `desktopdemo/demoapi` using the production DTOs.
+2. Register the opening workspace in `desktopdemo/demo.go` and in the `VALID_PAGES`, triage prompt, and fallback targets in `plan.mjs`.
+3. Add a content assertion to `TestDemoProductionWorkspaces`. Its route log must contain zero missing routes.
+4. Run the workspace and planner guards with the command below.
+
+```sh
+mkdir -p .build/ui-preview/receipt
+TMPDIR=/private/tmp UNIC_DEMO_RECEIPT_DIR="$PWD/.build/ui-preview/receipt" \
+  go test -race -count=1 ./app/desktop/internal/desktopdemo ./tools/uipreview/cmd/recorder
+```
+
+The workspace guard renders the production composition in a software view. It writes a JSON receipt with the registered routes exercised by the guard. Audit includes CPU and memory trends, time-range selection, and resident and on-demand background processes. The plugin marketplace and cloud usage use synthetic catalogue and account data.
 
 ## 品味反馈沉淀闭环
 

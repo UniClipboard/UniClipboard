@@ -200,6 +200,11 @@ func sponsorInitials(name string) string {
 	return string(unicode.ToUpper(r))
 }
 
+// SetSponsorFetcher supplies the sponsor list for the About view.
+func (s *Desktop) SetSponsorFetcher(fetch func(context.Context) ([]Sponsor, error)) {
+	s.d.about.fetchSponsors = fetch
+}
+
 func (d *viewState) ensureSponsorsLoaded() {
 	if d.live == nil || d.about.sponsorsStarted {
 		return

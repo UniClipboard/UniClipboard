@@ -92,7 +92,7 @@ func (s *backgroundHistoryState) addSample(sample audit.PerfSample) error {
 func recordBackgroundHistorySample(target *backgroundPerfSession, sample audit.PerfSample) {
 	var cpuTotal float64
 	var memTotal uint64
-	var cpuValid, memValid bool
+	var cpuValid, memValid, memIncomplete bool
 	for _, entry := range sample.Entries {
 		resident := entry.ID == "system.unicd" || entry.ID == "system.helper" || entry.ID == "system.quick_panel"
 		onDemand := isOnDemandHostID(entry.ID)
@@ -114,11 +114,13 @@ func recordBackgroundHistorySample(target *backgroundPerfSession, sample audit.P
 			if entry.MemorySupported {
 				memTotal += entry.MemoryBytes
 				memValid = true
+			} else {
+				memIncomplete = true
 			}
 		}
 	}
 	if sample.Kind == "tick" {
-		recordBackgroundHistoryTotals(target, cpuTotal, memTotal, cpuValid, memValid)
+		recordBackgroundHistoryTotals(target, cpuTotal, memTotal, cpuValid, memValid && !memIncomplete)
 	}
 }
 

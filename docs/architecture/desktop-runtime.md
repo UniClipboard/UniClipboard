@@ -180,6 +180,10 @@ service confirms a complete stream. Clearing invalidates the current view and
 reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
 
 The **Performance** view reads live and retained samples from `unicd`.
+It labels the memory metric by platform: private working set on Windows,
+memory footprint on macOS, and PSS on Linux. It displays unavailable process
+memory as unavailable rather than zero. Legacy memory samples do not enter
+the current memory trend; CPU samples remain visible.
 The view filters by runtime type and preset or custom absolute time range, and
 can refresh on demand. It can show a period sampled before a service restart.
 Its trend charts and sparklines draw up to 1,024 returned timestamps. For raw

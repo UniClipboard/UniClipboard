@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/procmetrics"
 )
 
 // flushPendingPerf copies tracker state while locked, then submits it to the
@@ -59,12 +60,16 @@ func (t *pluginPerfTracker) pendingPerfWritesLocked() ([]audit.PerfSample, []aud
 			if pt == nil || (!pt.running && pt.stamp.seq != stamp.seq) {
 				continue
 			}
+			memoryBasis := ""
+			if pt.memorySupported {
+				memoryBasis = procmetrics.PerformanceMemoryBasis()
+			}
 			row.Entries = append(row.Entries, audit.PerfEntry{
 				ID: rec.id, Runtime: rec.runtime, PID: pt.pid,
 				Running: pt.running, CPUValid: pt.cpuValid,
 				Sampled:    pt.stamp.seq == stamp.seq,
 				CPUPercent: pt.cpuPercent, MemorySupported: pt.memorySupported,
-				MemoryBytes: pt.memoryBytes, Calls: pt.calls,
+				MemoryBytes: pt.memoryBytes, MemoryBasis: memoryBasis, Calls: pt.calls,
 			})
 		}
 		samples = append(samples, row)

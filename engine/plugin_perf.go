@@ -60,6 +60,7 @@ type AuditPluginPerfResult struct {
 	GeneratedMs       int64                      `json:"generated_ms"`
 	TimestampsMs      []int64                    `json:"timestamps_ms"`
 	ChartGaps         []bool                     `json:"chart_gaps,omitempty"`
+	MemoryChartGaps   []bool                     `json:"memory_chart_gaps,omitempty"`
 	TotalCPUPercent   float64                    `json:"total_cpu_percent"`
 	PeakCPUPercent    float64                    `json:"peak_cpu_percent"`
 	TotalMemoryBytes  uint64                     `json:"total_memory_bytes"`
@@ -96,6 +97,7 @@ type AuditBackgroundPerfWindow struct {
 	TotalPeakCPUPercent  float64                      `json:"total_peak_cpu_percent"`
 	TotalAvgMemoryBytes  uint64                       `json:"total_avg_memory_bytes"`
 	TotalPeakMemoryBytes uint64                       `json:"total_peak_memory_bytes"`
+	MemorySupported      bool                         `json:"memory_supported"`
 	Processes            []AuditBackgroundPerfProcess `json:"processes"`
 	OnDemand             []AuditBackgroundPerfProcess `json:"on_demand,omitempty"`
 }
@@ -228,7 +230,7 @@ func newPluginPerfTracker() *pluginPerfTracker {
 		records:   make(map[string]*pluginPerfRecord),
 		hostProcs: make(map[string]int),
 		execs:     make(map[string]*pluginExecCounter),
-		probePID:  procmetrics.ReadPIDSnapshot,
+		probePID:  procmetrics.ReadPIDPerformanceSnapshot,
 		useBoot:   true,
 		stopCh:    make(chan struct{}),
 	}
@@ -776,7 +778,7 @@ func (t *pluginPerfTracker) recordBackgroundSampleLocked(stamp perfTimestamp) {
 	}
 	var cpuTotal float64
 	var memTotal uint64
-	var cpuValid, memValid bool
+	var cpuValid, memValid, memIncomplete bool
 	for _, id := range []string{"system.unicd", "system.helper", "system.quick_panel"} {
 		rec := t.records[id]
 		if rec == nil || len(rec.points) == 0 {
@@ -794,6 +796,8 @@ func (t *pluginPerfTracker) recordBackgroundSampleLocked(stamp perfTimestamp) {
 		if pt.memorySupported {
 			memTotal += pt.memoryBytes
 			memValid = true
+		} else {
+			memIncomplete = true
 		}
 	}
 	if !cpuValid && !memValid {
@@ -815,7 +819,7 @@ func (t *pluginPerfTracker) recordBackgroundSampleLocked(stamp perfTimestamp) {
 		s.cpuSum += cpuTotal
 		s.cpuPeak = max(s.cpuPeak, cpuTotal)
 	}
-	if memValid {
+	if memValid && !memIncomplete {
 		s.memCount++
 		s.memSum += memTotal
 		s.memPeak = max(s.memPeak, memTotal)
@@ -835,6 +839,7 @@ func (s *backgroundPerfSession) snapshot(status string, endedAt, now perfTimesta
 		SampleCount:          s.sampleCount,
 		TotalPeakCPUPercent:  round2(s.cpuPeak),
 		TotalPeakMemoryBytes: s.memPeak,
+		MemorySupported:      s.memCount > 0,
 		Processes:            make([]AuditBackgroundPerfProcess, 0, len(s.processes)),
 	}
 	out.DurationMs = perfElapsed(endedAt, s.startedAt, useBoot).Milliseconds()
@@ -1002,6 +1007,7 @@ func (t *pluginPerfTracker) buildResult(window time.Duration, rtFilter string, r
 	nBuckets := len(bucketTS)
 	totalCPUSeries := make([]float64, nBuckets)
 	totalMemSeries := make([]uint64, nBuckets)
+	res.MemoryChartGaps = make([]bool, nBuckets)
 
 	keys := slices.Sorted(maps.Keys(t.records))
 	for _, id := range keys {
@@ -1014,6 +1020,21 @@ func (t *pluginPerfTracker) buildResult(window time.Duration, rtFilter string, r
 			continue
 		}
 		series := t.buildPluginSeries(rec, pts, chartPts, bucketTS)
+		if rec.runtime == "core" || rec.runtime == "proc" {
+			pointIndex := 0
+			for i, ts := range bucketTS {
+				if ts.seq < chartPts[0].stamp.seq {
+					continue
+				}
+				for pointIndex+1 < len(chartPts) && chartPts[pointIndex+1].stamp.seq <= ts.seq {
+					pointIndex++
+				}
+				pt := chartPts[pointIndex]
+				if pt.running && !pt.memorySupported {
+					res.MemoryChartGaps[i] = true
+				}
+			}
+		}
 		for i := range nBuckets {
 			totalCPUSeries[i] = round2(totalCPUSeries[i] + series.CPUSeries[i])
 			if series.MemorySupported && i < len(series.MemorySeries) {

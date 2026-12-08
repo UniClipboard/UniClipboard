@@ -411,8 +411,15 @@ Engine keeps a 1,024-point live performance cache in memory. A tracker starts
 with Engine, samples at five-second intervals, and stops on close. The audit
 writer persists these raw samples and process lifecycle events in the existing
 segments so earlier Engine instances remain queryable after `unicd` restarts.
-`internal/procmetrics` reads operating-system process counters. Processor,
-Action, and Enricher callbacks add per-plugin invocation counts and elapsed
+`internal/procmetrics` reads operating-system process counters. The performance
+tracker uses a dedicated PID probe: private working set on Windows, physical
+footprint on macOS, and PSS on Linux. It does not replace an unavailable value
+with another memory metric. Resource telemetry retains its separate platform
+footprint probe. Stored performance entries identify their memory basis; older
+entries without a matching basis retain CPU data but do not enter memory
+statistics. Legacy or unavailable process-memory positions break memory trends
+without breaking CPU trends. Processor, Action, and Enricher callbacks add
+per-plugin invocation counts and elapsed
 time. A historical query aggregates retained readings actually sampled inside
 its selected absolute interval for averages and peaks. Carried chart values do
 not add another reading. Long charts may reduce their display

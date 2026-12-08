@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/procmetrics"
 )
 
 type perfHistoryStats struct {
@@ -31,10 +32,11 @@ type perfHistoryFrame struct {
 }
 
 type perfHistoryBucket struct {
-	count int
-	gap   bool
-	cpu   map[string]float64
-	mem   map[string]uint64
+	count            int
+	gap              bool
+	memoryIncomplete bool
+	cpu              map[string]float64
+	mem              map[string]uint64
 }
 
 func (e *Engine) scanPerfHistory(ctx context.Context, sinceMs, untilMs int64, visit func(audit.PerfSample) error) error {
@@ -48,6 +50,15 @@ func (e *Engine) scanPerfHistory(ctx context.Context, sinceMs, untilMs int64, vi
 			return err
 		}
 		for _, sample := range batch {
+			basis := procmetrics.PerformanceMemoryBasis()
+			for i := range sample.Entries {
+				entry := &sample.Entries[i]
+				if entry.MemorySupported && (basis == "" || entry.MemoryBasis != basis) {
+					entry.MemorySupported = false
+					entry.MemoryBytes = 0
+					entry.MemoryBasis = "legacy"
+				}
+			}
 			if err := visit(sample); err != nil {
 				return err
 			}

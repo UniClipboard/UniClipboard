@@ -113,6 +113,19 @@ func ReadPIDSnapshot(pid int) Snapshot {
 	return readPlatformPIDSnapshot(pid)
 }
 
+// ReadPIDPerformanceSnapshot reads the platform's user-facing process-memory
+// metric. Unlike ReadPIDSnapshot, it does not substitute a different memory
+// metric when the preferred one is unavailable.
+func ReadPIDPerformanceSnapshot(pid int) Snapshot {
+	if pid <= 0 {
+		return ReadPIDSnapshot(pid)
+	}
+	return readPlatformPIDPerformanceSnapshot(pid)
+}
+
+// PerformanceMemoryBasis identifies the memory metric in performance history.
+func PerformanceMemoryBasis() string { return performanceMemoryBasis }
+
 // Reset discards the stored baseline so disabled-period activity is never replayed.
 func (s *Sampler) Reset() {
 	s.mu.Lock()

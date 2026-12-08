@@ -80,7 +80,9 @@ Switch to **System and trust** at the top of the left sidebar to review local tr
 
 In **Audit Log**, select **Performance** in the left sidebar. Use the runtime filter to inspect core processes, independent plugins, Lua plugins, or built-in plugins. Use the charts and table to compare CPU, memory, and activity measurements.
 
-Select a preset range from the last 15 minutes to 90 days, or select **Custom range**, enter the start and end times, and select **View range**. Retained performance samples remain available after the service restarts. A blank chart interval means no sample was collected; it does not mean zero usage. Lua and built-in plugin activity uses elapsed callback time.
+Select a preset range from the last 15 minutes to 90 days, or select **Custom range**, enter the start and end times, and select **View range**. Retained performance samples remain available after the service restarts. A blank CPU chart interval means no sample was collected. The memory chart also breaks where older samples use a different metric or a memory reading is unavailable. A blank interval does not mean zero usage. Lua and built-in plugin activity uses elapsed callback time.
+
+Memory statistics use private working set on Windows, memory footprint on macOS, and PSS on Linux. Older samples using a different metric still contribute to CPU statistics but not memory statistics. Background memory totals skip samples with incomplete resident process readings. If no complete samples remain, the total appears as unavailable.
 
 Under **Background performance without GUI**, inspect the selected range summary or choose an earlier period from **Background period**. The resident total includes only the service, Helper, and Quick Panel. It excludes the GUI window. Cue and Stack appear separately as on-demand processes.
 

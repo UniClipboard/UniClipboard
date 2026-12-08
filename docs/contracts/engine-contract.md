@@ -618,7 +618,21 @@ An exited process with no in-window sample is omitted. A currently registered
 host process with no in-window sample remains listed using its last known point;
 its window average and peak do not include that preceding point.
 
-OS process rows use CPU time and memory readings from the platform probe.
+OS process rows use CPU time and a platform-specific user-facing memory reading:
+Windows private working set (`PrivateWorkingSetSize`), macOS physical footprint
+(`ri_phys_footprint`), and Linux proportional set size (`smaps_rollup.Pss`).
+The performance probe reports memory unavailable if that metric cannot be read;
+it does not substitute private commit, resident size, or `VmRSS`.
+Background totals include a sample only when every sampled resident process has
+the chosen memory metric; `memory_supported` distinguishes an available zero
+from a period without a complete memory reading.
+This does not change the separate resource telemetry memory-footprint contract.
+Persisted entries carry `memory_basis`. A retained entry without the current
+platform's basis keeps its CPU and call data, but contributes no memory reading
+to totals, averages, peaks, or background summaries. `memory_chart_gaps` marks
+legacy or unavailable memory positions separately from `chart_gaps`, so the
+memory trend cannot connect readings with different meanings or present a
+partial process total. A bucket containing any such position is a memory gap.
 Lua and built-in rows use elapsed time from Processor, Action, and Enricher
 callbacks. That elapsed time includes waits. Totals sum the selected rows, so
 the total can include both in-process elapsed time and its host's CPU time.

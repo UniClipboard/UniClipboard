@@ -212,6 +212,9 @@ func (h *perfHistoryBuild) addBucket(frame perfHistoryFrame) {
 		if h.runtimeFilter != "all" && entry.Runtime != h.runtimeFilter {
 			continue
 		}
+		if entry.Running && (entry.Runtime == "core" || entry.Runtime == "proc") && !entry.MemorySupported {
+			b.memoryIncomplete = true
+		}
 		if entry.Running && entry.CPUValid {
 			b.cpu[entry.ID] += entry.CPUPercent
 		}
@@ -277,9 +280,18 @@ func (h *perfHistoryBuild) fillChart(out *AuditPluginPerfResult) {
 	if h.buckets == nil {
 		out.TimestampsMs = make([]int64, len(h.raw))
 		out.ChartGaps = make([]bool, len(h.raw))
+		out.MemoryChartGaps = make([]bool, len(h.raw))
 		for i, frame := range h.raw {
 			out.TimestampsMs[i] = frame.atMs
 			out.ChartGaps[i] = frame.gap
+			out.MemoryChartGaps[i] = frame.gap
+			for _, entry := range frame.entries {
+				if (h.runtimeFilter == "all" || entry.Runtime == h.runtimeFilter) && entry.Running &&
+					(entry.Runtime == "core" || entry.Runtime == "proc") && !entry.MemorySupported {
+					out.MemoryChartGaps[i] = true
+					break
+				}
+			}
 			if i > 0 {
 				out.TimestampsMs[i] = max(out.TimestampsMs[i], out.TimestampsMs[i-1])
 			}
@@ -288,9 +300,11 @@ func (h *perfHistoryBuild) fillChart(out *AuditPluginPerfResult) {
 		out.ChartResolutionMs = h.resolution
 		out.TimestampsMs = make([]int64, len(h.buckets))
 		out.ChartGaps = make([]bool, len(h.buckets))
+		out.MemoryChartGaps = make([]bool, len(h.buckets))
 		for i, bucket := range h.buckets {
 			out.TimestampsMs[i] = h.sinceMs + int64(i)*h.resolution
 			out.ChartGaps[i] = bucket.count == 0 || bucket.gap
+			out.MemoryChartGaps[i] = out.ChartGaps[i] || bucket.memoryIncomplete
 		}
 	}
 	out.TotalCPUSeries = make([]float64, len(out.TimestampsMs))
@@ -330,7 +344,7 @@ func (h *perfHistoryBuild) fillRows(out *AuditPluginPerfResult, live bool) {
 	for _, id := range ids {
 		st := h.stats[id]
 		row := h.makeRow(st, live, len(out.TimestampsMs))
-		h.fillRowSeries(&row, st, out.ChartGaps)
+		h.fillRowSeries(&row, st, out.ChartGaps, out.MemoryChartGaps)
 		out.TotalCPUPercent += row.CurrentCPUPercent
 		out.TotalMemoryBytes += row.CurrentMemoryBytes
 		for i := range row.CPUSeries {
@@ -377,7 +391,7 @@ func (h *perfHistoryBuild) makeRow(st *perfHistoryStats, live bool, length int) 
 	return row
 }
 
-func (h *perfHistoryBuild) fillRowSeries(row *AuditPluginPerfSeries, st *perfHistoryStats, gaps []bool) {
+func (h *perfHistoryBuild) fillRowSeries(row *AuditPluginPerfSeries, st *perfHistoryStats, gaps, memoryGaps []bool) {
 	if st.carriedHost {
 		for i := range row.CPUSeries {
 			if gaps[i] {
@@ -386,7 +400,7 @@ func (h *perfHistoryBuild) fillRowSeries(row *AuditPluginPerfSeries, st *perfHis
 			if st.last.CPUValid {
 				row.CPUSeries[i] = st.last.CPUPercent
 			}
-			if row.MemorySeries != nil {
+			if row.MemorySeries != nil && !memoryGaps[i] {
 				row.MemorySeries[i] = st.last.MemoryBytes
 			}
 		}

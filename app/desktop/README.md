@@ -50,12 +50,12 @@ Run the command again after changing code.
 
 ### Native layout demo
 
-Build `unic-desktop-demo` with `go build -o .build/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo`, then run it to open the restored layouts with local fixtures.
+Build `unic-desktop-demo` with `go build -o .build/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo`, then run it to open the production workspaces with synthetic data.
 The demo uses the same BoardUI content presentation on every OS. There is no platform-skin selector.
 Use `--theme light|dark|system` to select a color mode.
 Use `--page history|devices|audit|plugins|settings|quick-panel` to choose the initial page.
 Use `--page cue|receive-cue|stack|stack-cursor` to open an isolated floating-window preview with synthetic data.
-The demo does not require `unicd`. All changes remain in memory.
+The demo runs an in-process local API handler. It keeps all changes in memory and supports `--seed <file>` for synthetic history, devices, and Quick Panel entries. See the [Desktop workspace demo](../../docs/architecture/desktop-runtime.md#desktop-workspace-demo).
 The normal `unic-desktop` entry uses the same history, device sheet and settings composition with real service data. Fresh profiles show first-install setup and optional offline v1 migration. Completed setup and established v2 profiles open history directly. Settings > Storage > Migrate from v1 permits later import. See [startup and migration behavior](../../docs/architecture/overview.md#live-desktop-composition).
 See the [live-data execution receipt](../../docs/exec/desktop-live-data.md) for supported operations, remaining gaps and nonvisual process acceptance.
 See [UI-DEMO.md](UI-DEMO.md) for the reference commit, scope, and repeatable acceptance steps.

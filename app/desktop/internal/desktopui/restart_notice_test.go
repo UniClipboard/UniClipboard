@@ -23,8 +23,6 @@ func newRestartNoticeTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		layout:     "list",
 		settings:   desktopkit.NavState{Value: "plugins"},
 		deviceList: desktopkit.SourceState{Value: "local"},
-		options:    map[string]bool{},
-		choices:    map[string]string{},
 	}
 	d.live = &liveState{
 		ctx:               ctx,

@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func saveEmptyShot(t *testing.T, tt *ui.Tester, name string) {
@@ -35,9 +38,9 @@ func saveEmptyShot(t *testing.T, tt *ui.Tester, name string) {
 func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 	t.Run("fresh-empty-light-and-dark", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
-			d := newDemo("history", theme)
-			d.entries = nil
-			d.devices = []device{{id: "local", name: "本机", online: true}}
+			data := fixtures.Desktop(theme)
+			data.Entries, data.Status.Peers = nil, nil
+			d := openFixtureDesktop(t, "history", data).d
 			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -54,6 +57,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			if err := tt.Click("复制示例试试"); err != nil {
 				t.Fatalf("%s: click sample copy: %v", theme, err)
 			}
+			waitFixtureView(t, tt, func() bool { return len(d.entries) == 1 })
 			if len(d.entries) != 1 {
 				t.Fatalf("%s: expected 1 sample entry, got %d", theme, len(d.entries))
 			}
@@ -64,8 +68,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 	})
 
 	t.Run("cleared-empty-with-paired-devices", func(t *testing.T) {
-		d := newDemo("history", "light")
-		d.entries = nil
+		data := fixtures.Desktop("light")
+		data.Entries = nil
+		d := openFixtureDesktop(t, "history", data).d
 		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: false})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -81,14 +86,18 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 	t.Run("scoped-empty-favorites-tag-device", func(t *testing.T) {
 		// Favorites empty
-		d := newDemo("history", "light")
-		for i := range d.entries {
-			d.entries[i].pinned = false
+		data := fixtures.Desktop("light")
+		for i := range data.Entries {
+			data.Entries[i].Pinned = false
 		}
+		data.Tags = append(data.Tags, "归档")
+		data.Status.Peers = append(data.Status.Peers, api.PeerStatus{ID: "mba-empty", Name: "MacBook Air"})
+		d := openFixtureDesktop(t, "history", data).d
 		d.nav.Value = "pinned"
 		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: false})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		settleFixtureHistory(t, tt, d)
 		if !tt.HasText("还没有收藏的内容") {
 			t.Fatalf("empty favorites heading missing: %v", tt.Texts())
 		}
@@ -116,21 +125,21 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		}
 
 		// Tag empty
-		d.tags = append(d.tags, historyTag{id: "custom:empty", name: "归档", color: "purple", sidebar: true})
-		d.nav.Value = "tag:custom:empty"
-		d.tag = "custom:empty"
+		d.nav.Value = "tag:归档"
+		d.tag = "归档"
 		tt.SetDark(false)
+		settleFixtureHistory(t, tt, d)
 		if !tt.HasText("“归档” 标签下还没有内容") {
 			t.Fatalf("empty tag heading missing: %v", tt.Texts())
 		}
 		saveEmptyShot(t, tt, "04-empty-tag-light")
 
 		// Device empty (offline)
-		d.devices = append(d.devices, device{id: "mba-empty", name: "MacBook Air", online: false})
 		d.nav.Value = "device:mba-empty"
 		d.source = "mba-empty"
 		d.tag = ""
 		tt.SetDark(false)
+		settleFixtureHistory(t, tt, d)
 		if !tt.HasText("还没有来自 MacBook Air 的历史") {
 			t.Fatalf("empty device heading missing: %v", tt.Texts())
 		}
@@ -139,8 +148,8 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 	t.Run("search-composite-relaxation", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
-			d := newDemo("history", theme)
-			d.query = "Notion"
+			d := newFixtureDesktop(t, "history", theme)
+			d.query = "周一"
 			d.kind = "图片"
 			d.timeRange = "today"
 			d.search.buffer = d.query
@@ -151,10 +160,12 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			tt.SetScale(2)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
+			settleFixtureHistory(t, tt, d)
+			waitFixtureView(t, tt, func() bool { return tt.HasText("试试放宽条件") })
 			if !tt.HasText("试试放宽条件") {
 				t.Fatalf("%s: relaxation card missing: %v", theme, tt.Texts())
 			}
-			if !tt.HasText("Notion") {
+			if !tt.HasText("周一") {
 				t.Fatalf("%s: query highlight missing", theme)
 			}
 			saveEmptyShot(t, tt, "06-search-composite-"+theme)
@@ -167,6 +178,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			if err := tt.Click(relax[0].label); err != nil {
 				t.Fatalf("%s: click relaxation %q: %v", theme, relax[0].label, err)
 			}
+			settleFixtureHistory(t, tt, d)
 			if len(d.filtered()) == 0 {
 				t.Fatalf("%s: clicking relaxation did not recover results", theme)
 			}
@@ -174,7 +186,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 	})
 
 	t.Run("search-keyword-only-and-escape", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		d.query = "webpack.config.mjs"
 		d.search.buffer = d.query
 		d.search.last = d.query
@@ -184,6 +196,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
+		settleFixtureHistory(t, tt, d)
 		if !tt.HasText("webpack.config.mjs") || !tt.HasText("按条件筛选：") {
 			t.Fatalf("keyword-only empty search missing elements: %v", tt.Texts())
 		}
@@ -191,6 +204,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 		// Pressing Escape clears the search and restores items.
 		tt.Key(0, ui.KeyEscape)
+		settleFixtureHistory(t, tt, d)
 		if d.query != "" || len(d.filtered()) == 0 {
 			t.Fatalf("Escape did not clear empty search: query=%q items=%d", d.query, len(d.filtered()))
 		}
@@ -198,7 +212,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 
 	t.Run("populated-toolbar-visual", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
-			d := newDemo("history", theme)
+			d := newFixtureDesktop(t, "history", theme)
 			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
@@ -208,7 +222,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 }
 
 func TestHistoryPaneOmitsWarningBanner(t *testing.T) {
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	l := newStaticLiveState()
 	l.loaded = true
 	l.key = d.liveQueryKey()

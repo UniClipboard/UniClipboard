@@ -40,7 +40,7 @@ func scenarioBoardUISurfaces(t *testing.T) {
 	for _, theme := range []string{"dark", "light"} {
 		for _, surface := range []string{"view-switch", "search", "secondary-action"} {
 			t.Run(theme+"/"+surface, func(t *testing.T) {
-				d := newDemo("history", theme)
+				d := newFixtureDesktop(t, "history", theme)
 				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(2)
 				proof.Capture(t, tt)

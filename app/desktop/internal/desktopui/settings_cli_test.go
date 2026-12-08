@@ -18,7 +18,7 @@ import (
 func newCLIInstallTestDesktop(t *testing.T, lang string) (*Desktop, *viewState, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	d := newDemo("settings", "light")
+	d := newFixtureDesktop(t, "settings", "light")
 	d.pending = nil
 	cfg := config.Default()
 	cfg.Desktop.Language = lang

@@ -21,7 +21,7 @@ import (
 // is opened. Geometry checks do not establish visual/native acceptance.
 func scenarioSidebarCollapse(t *testing.T) {
 
-	d := newDemo("history", "dark")
+	d := newFixtureDesktop(t, "history", "dark")
 	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 	proof.Capture(t, tt)
 	type sample struct {

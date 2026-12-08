@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -20,10 +21,10 @@ import (
 // - Escape skips the suggestion/filter/close layers; empty Backspace edits plain text;
 // - selection wraps, pointer hover changes keyboard selection, or preview races selection;
 // - the satellite root paints an opaque rectangle behind the rounded preview;
-// - menu replaces history, loses input focus, skips no disabled rows or closes on a page back;
+// - menu replaces history, loses input focus, includes disabled rows or sends Escape to the history;
 // - paste modifiers, numbered rows and copy-with-selected-text run the wrong action;
 // - image navigation uses list geometry or numbering ignores the visible grid page;
-// - lost payloads paste, deletion removes the wrong row, or sending targets the local device;
+// - lost payloads paste, or deletion removes the wrong row;
 // - lock, empty and disconnected views expose unavailable actions;
 // - fixtures call real clipboard, host, network or persistence APIs.
 // These scenarios drive the complete mygo views. They do not launch a native window.
@@ -48,9 +49,9 @@ func scenarioQuickPanel(t *testing.T) {
 			}
 		}
 	}()
-	create := func() (*quickPanelState, *ui.Tester) {
-		p := newQuickDemo("dark", "history")
-		return p, ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
+	create := func(t *testing.T) (*quickPanelState, *ui.Tester, *stubQuickPanelClipboard) {
+		p, clipboard := newFixtureQuickWithClipboard(t, "dark", "history")
+		return p, ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true}), clipboard
 	}
 	click := func(tt *ui.Tester, name string) {
 		t.Helper()
@@ -59,7 +60,7 @@ func scenarioQuickPanel(t *testing.T) {
 		}
 	}
 	t.Run("geometry-and-preview", func(t *testing.T) {
-		p, tt := create()
+		p, tt, _ := create(t)
 		receipt["initial_accessibility"] = tt.AccessAll()
 		search, ok := tt.AccessByRole(ui.RoleTextField, "搜索快捷面板")
 		if !ok {
@@ -109,7 +110,7 @@ func scenarioQuickPanel(t *testing.T) {
 		record("geometry-and-preview")
 	})
 	t.Run("search-suggestions-and-escape", func(t *testing.T) {
-		p, tt := create()
+		p, tt, _ := create(t)
 		tt.Type("/图片")
 		if p.kind != "" {
 			t.Fatal("typing accepted suggestion")
@@ -119,9 +120,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal("Tab did not accept image suggestion")
 		}
 		tt.Advance(310 * time.Millisecond)
-		if len(p.rows) < 10 {
-			t.Fatal("grid pagination fixture missing")
-		}
+		waitFixtureView(t, tt, func() bool { return len(p.rows) >= 10 })
 		tt.Key(0, ui.KeyRight)
 		tt.Key(0, ui.KeyDown)
 		if p.selected != 4 {
@@ -141,7 +140,7 @@ func scenarioQuickPanel(t *testing.T) {
 		for _, theme := range []string{"dark", "light"} {
 			t.Run(theme, func(t *testing.T) {
 				dark := theme == "dark"
-				p := newQuickDemo(theme, "history")
+				p := newFixtureQuick(t, theme, "history")
 				tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: dark})
 				tt.Type("#")
 				options := p.suggestions()
@@ -198,7 +197,7 @@ func scenarioQuickPanel(t *testing.T) {
 		record("tag-suggestion-highlight")
 	})
 	t.Run("literal-search-and-backspace", func(t *testing.T) {
-		p, tt := create()
+		p, tt, _ := create(t)
 		tt.Type("#工作")
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
@@ -212,21 +211,17 @@ func scenarioQuickPanel(t *testing.T) {
 		}
 		tt.Type("does-not-exist")
 		tt.Advance(310 * time.Millisecond)
-		if len(p.rows) != 0 {
-			t.Fatal("literal search not applied")
-		}
-		if _, ok := tt.AccessByRole(ui.RoleHeading, "没有匹配“does-not-exist”的内容"); !ok {
-			t.Fatal("empty search view missing")
-		}
+		waitFixtureView(t, tt, func() bool {
+			_, empty := tt.AccessByRole(ui.RoleHeading, "没有匹配“does-not-exist”的内容")
+			return empty && len(p.rows) == 0
+		})
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(310 * time.Millisecond)
-		if p.query != "" || len(p.rows) == 0 || !p.visible {
-			t.Fatal("Escape did not reset search")
-		}
+		waitFixtureView(t, tt, func() bool { return p.query == "" && len(p.rows) > 0 && p.visible })
 		record("literal-search-and-backspace")
 	})
-	t.Run("actions-and-device-page", func(t *testing.T) {
-		p, tt := create()
+	t.Run("action-menu", func(t *testing.T) {
+		p, tt, _ := create(t)
 		tt.Key(ui.Cmd, ui.KeyK)
 		if p.menu != "main" {
 			t.Fatal("menu missing")
@@ -234,18 +229,14 @@ func scenarioQuickPanel(t *testing.T) {
 		satellite := ui.NewTesterWith(p.satellite, 380, 400, ui.TesterOptions{Dark: true})
 		proof.Capture(t, satellite)
 		receipt["actions_accessibility"] = satellite.AccessAll()
-		click(satellite, "发送到设备")
-		if p.menu != "devices" {
-			t.Fatal("device page missing")
+		cursor := p.cursor
+		tt.Key(0, ui.KeyDown)
+		if p.cursor == cursor || !p.actions()[p.cursor].enabled {
+			t.Fatal("Down did not select the next enabled action")
 		}
-		satellite.Frame()
-		offline, ok := satellite.AccessByRole(ui.RoleButton, "Linux 工作站")
-		if !ok || !offline.Disabled {
-			t.Fatal("offline device not disabled")
-		}
-		tt.Key(0, ui.KeyEscape)
-		if p.menu != "main" {
-			t.Fatal("Escape closed entire menu from device page")
+		tt.Key(0, ui.KeyUp)
+		if p.cursor != cursor {
+			t.Fatal("Up did not return to the previous enabled action")
 		}
 		tt.Key(0, ui.KeyEscape)
 		if p.menu != "" || !p.visible {
@@ -254,50 +245,53 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Key(ui.Cmd, ui.KeyK)
 		satellite.Frame()
 		click(satellite, "收藏")
-		if !p.rows[p.selected].favorite {
-			t.Fatal("favorite not updated")
-		}
-		record("actions-and-device-page")
+		waitFixtureQuick(t, p, func() bool {
+			e := p.active()
+			return e != nil && e.favorite
+		})
+		record("action-menu")
 	})
 	t.Run("restore-modifiers-and-numbering", func(t *testing.T) {
 		for _, item := range []struct {
 			mods        ui.Modifiers
 			plain, keep bool
 		}{{0, false, false}, {ui.Shift, true, false}, {ui.Cmd, false, true}} {
-			p, tt := create()
+			p, tt, clipboard := create(t)
 			tt.Key(item.mods, ui.KeyEnter)
-			if len(p.effects) != 1 || p.effects[0].Plain != item.plain || p.effects[0].KeepOpen != item.keep || p.visible != item.keep {
-				t.Fatalf("restore mismatch: %+v", p.effects)
+			waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+			if id, plain := fixtureClipboardResult(clipboard); id == "" || plain != item.plain || p.visible != item.keep {
+				t.Fatalf("restore mismatch: id=%q plain=%v visible=%v", id, plain, p.visible)
 			}
 		}
-		p, tt := create()
+		p, tt, clipboard := create(t)
 		id := p.rows[8].id
 		tt.Key(ui.Cmd, ui.Key9)
-		if len(p.effects) != 1 || p.effects[0].Entry != id {
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		if applied, _ := fixtureClipboardResult(clipboard); applied != id {
 			t.Fatal("numbered restore mismatch")
 		}
-		receipt["sample_effects"] = p.effects
+		receipt["numbered_restore_id"] = id
 		record("restore-modifiers-and-numbering")
 	})
 	t.Run("lost-delete-and-hover", func(t *testing.T) {
-		p, tt := create()
+		p, tt, clipboard := create(t)
 		tt.Type("丢失的文件")
 		tt.Advance(310 * time.Millisecond)
+		waitFixtureView(t, tt, func() bool { return len(p.rows) == 1 && p.rows[0].id == "lost" })
 		tt.Key(0, ui.KeyEnter)
-		if len(p.effects) != 0 || !p.visible {
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		if applied, _ := fixtureClipboardResult(clipboard); applied != "" || !p.visible {
 			t.Fatal("lost payload restored")
 		}
-		for _, node := range tt.AccessAll() {
-			if node.Role == ui.RoleAlert {
-				t.Fatalf("unexpected quick-panel alert node: %+v", node)
-			}
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleAlert, p.live.system.FailureMessage()); !ok || p.live.system.FailureMessage() == "" {
+			t.Fatal("missing error for unavailable history content")
 		}
-		tt.Key(ui.Cmd|ui.Shift, ui.KeyBackspace)
-		tt.Advance(310 * time.Millisecond)
-		if len(p.rows) != 0 {
-			t.Fatal("delete failed")
-		}
-		p, tt = create()
+		tt.Key(ui.Cmd, ui.KeyK)
+		satellite := ui.NewTesterWith(p.satellite, 380, 400, ui.TesterOptions{Dark: true})
+		click(satellite, "删除")
+		waitFixtureView(t, tt, func() bool { return !p.live.d.live.busy && len(p.rows) == 0 })
+		p, tt, _ = create(t)
 		row, _ := tt.AccessByRole(ui.RoleButton, "历史：HTTP 服务示例")
 		tt.Move(row.Bounds.X+20, row.Bounds.Y+15)
 		tt.Advance(510 * time.Millisecond)
@@ -312,25 +306,29 @@ func scenarioQuickPanel(t *testing.T) {
 		record("lost-delete-and-hover")
 	})
 	t.Run("grid-scroll-and-satellite-image", func(t *testing.T) {
-		p, tt := create()
+		p, tt, clipboard := create(t)
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
+		waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) >= 10 })
 		tt.Scroll(180, 150, 0, 30)
 		if p.gridTop != 1 {
 			t.Fatalf("grid wheel page: %d", p.gridTop)
 		}
 		tt.Key(ui.Cmd, ui.Key1)
-		if len(p.effects) != 1 || p.effects[0].Entry != p.rows[3].id {
+		waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+		if applied, _ := fixtureClipboardResult(clipboard); applied != p.rows[3].id {
 			t.Fatal("grid number ignored visible page")
 		}
-		p, tt = create()
+		p, tt, _ = create(t)
 		tt.Type("/图片")
 		tt.Key(0, ui.KeyTab)
-		tt.Advance(850 * time.Millisecond)
+		tt.Advance(310 * time.Millisecond)
+		waitFixtureView(t, tt, func() bool { return p.active() != nil && p.quickImageAvailable(*p.active()) })
+		tt.Advance(510 * time.Millisecond)
 		satellite := ui.NewTesterWith(p.satellite, 400, 300, ui.TesterOptions{Dark: true})
 		proof.Capture(t, satellite)
 		satellite.Move(200, 150)
@@ -346,21 +344,17 @@ func scenarioQuickPanel(t *testing.T) {
 		record("grid-scroll-and-satellite-image")
 	})
 	t.Run("multiple-types-and-relaxation", func(t *testing.T) {
-		p, tt := create()
+		p, tt, _ := create(t)
 		tt.Type("/文本")
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
 		tt.Type("/文件")
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
-		hasText, hasFile := false, false
-		for _, e := range p.rows {
-			hasText = hasText || e.kind == "文本"
-			hasFile = hasFile || e.kind == "文件"
-		}
-		if !hasText || !hasFile {
-			t.Fatal("types were combined with AND")
-		}
+		waitFixtureView(t, tt, func() bool {
+			return slices.ContainsFunc(p.rows, func(e qpEntry) bool { return e.kind == "文本" }) &&
+				slices.ContainsFunc(p.rows, func(e qpEntry) bool { return e.kind == "文件" })
+		})
 		tt.Key(0, ui.KeyEscape)
 		tt.Advance(310 * time.Millisecond)
 		tt.Type("/图片")
@@ -369,23 +363,19 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Type("#工作")
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
-		if len(p.rows) != 0 || len(p.relaxations()) == 0 {
-			t.Fatal("relaxation proposals missing")
-		}
+		waitFixtureView(t, tt, func() bool { return len(p.rows) == 0 && len(p.relaxations()) > 0 })
 		tt.Key(0, ui.KeyEnter)
 		tt.Advance(310 * time.Millisecond)
-		if len(p.rows) == 0 {
-			t.Fatal("Enter did not apply relaxation")
-		}
+		waitFixtureView(t, tt, func() bool { return len(p.rows) > 0 })
 		record("multiple-types-and-relaxation")
 	})
 	t.Run("copy-query-selection", func(t *testing.T) {
-		p, tt := create()
+		_, tt, clipboard := create(t)
 		tt.Type("周一")
 		tt.Advance(310 * time.Millisecond)
 		tt.Key(ui.Cmd, ui.KeyA)
 		tt.Key(ui.Cmd, ui.KeyC)
-		if len(p.effects) != 0 || tt.Clipboard() != "周一" {
+		if applied, _ := fixtureClipboardResult(clipboard); applied != "" || tt.Clipboard() != "周一" {
 			t.Fatal("copying selected query restored an entry or lost selection")
 		}
 		record("copy-query-selection")
@@ -394,7 +384,7 @@ func scenarioQuickPanel(t *testing.T) {
 		for _, skin := range []string{"boardui"} {
 
 			for _, theme := range []string{"light", "dark"} {
-				p := newQuickDemo(theme, "history")
+				p, clipboard := newFixtureQuickWithClipboard(t, theme, "history")
 				tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if _, ok := tt.AccessByRole(ui.RoleTextField, "搜索快捷面板"); !ok {
@@ -411,7 +401,8 @@ func scenarioQuickPanel(t *testing.T) {
 				}
 				tt.Key(0, ui.KeyEscape)
 				tt.Key(command, ui.KeyEnter)
-				if len(p.effects) != 1 || !p.effects[0].KeepOpen {
+				waitFixtureQuick(t, p, func() bool { return !p.live.system.Busy })
+				if applied, _ := fixtureClipboardResult(clipboard); applied == "" || !p.visible {
 					t.Fatalf("platform shortcut mismatch: %s/%s", skin, theme)
 				}
 			}
@@ -420,25 +411,23 @@ func scenarioQuickPanel(t *testing.T) {
 	})
 	t.Run("disconnected-empty", func(t *testing.T) {
 		for _, mode := range []string{"disconnected", "empty"} {
-			p := newQuickDemo("light", mode)
+			p := newFixtureQuick(t, "light", mode)
 			tt := ui.NewTester(p.panel, 380, 366)
 			proof.Capture(t, tt)
 			tt.Key(ui.Cmd, ui.KeyK)
 			if p.menu != "" {
 				t.Fatal("unavailable menu opened")
 			}
-			if mode == "disconnected" {
-				tt.Key(0, ui.KeyEnter)
-				tt.Advance(310 * time.Millisecond)
-				if p.mode != "history" || len(p.rows) == 0 {
-					t.Fatal("reconnect failed")
-				}
+			if mode == "disconnected" && p.live.d.live.readError == "" {
+				t.Fatal("disconnected service did not reach the view")
 			}
-			host := newQuickDemo("light", mode)
+			host := newFixtureQuick(t, "light", mode)
+			var command string
+			host.live.root = func(action string) { command = action }
 			hostView := ui.NewTester(host.panel, 380, 366)
 			proof.Capture(t, hostView)
 			hostView.Key(ui.Cmd|ui.Shift, ui.KeyO)
-			if len(host.effects) != 1 || host.effects[0].Action != "main" || host.visible {
+			if command != "main" || host.visible {
 				t.Fatal("host command unavailable without a selected entry")
 			}
 

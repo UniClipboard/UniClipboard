@@ -27,7 +27,7 @@ type tagEditorState struct {
 var tagPalette = []desktopkit.TagColor{"orange", "blue", "green", "purple", "gray"}
 
 func (d *viewState) openTagEditor() {
-	if d.current() == nil || d.live != nil && d.live.busy {
+	if d.current() == nil || d.live.busy {
 		return
 	}
 	d.tagEditor = tagEditorState{open: true, owner: d.selected, color: "orange"}
@@ -86,8 +86,8 @@ func (d *viewState) detailTags(c *ui.Context, k desktopkit.Kit, v *entry) {
 	if d.tagEditor.open && d.tagEditor.owner != v.id {
 		d.tagEditor = tagEditorState{}
 	}
-	busy := d.live != nil && d.live.busy
-	showBusy := d.live != nil && d.live.showBusy()
+	busy := d.live.busy
+	showBusy := d.live.showBusy()
 	ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 		for _, id := range v.tags {
 			props := desktopkit.TagProps{Color: d.tagColor(id)}
@@ -116,7 +116,7 @@ func (d *viewState) detailTags(c *ui.Context, k desktopkit.Kit, v *entry) {
 		picked := -1
 		result := k.ComboField(c.Key("editor"), desktopkit.ComboFieldProps{
 			Label: d.tr("标签名"), Prefix: "#", Value: &editor.query, Highlighted: &editor.highlight,
-			Suggestions: suggestions, MaxLength: 64, AutoFocus: true,
+			Suggestions: suggestions, MaxLength: 64, AutoFocus: true, OpenAbove: true,
 			Footer:      d.tr("↑↓ 选择 · ↩ 添加 · ⇥ 颜色 · esc 关闭"),
 			CreateColor: &desktopkit.ComboFieldCreateColor{Label: d.tr("颜色"), Colors: tagPalette, Value: &editor.color},
 			OnKey: func(key desktopkit.SearchFieldKey) bool {
@@ -168,49 +168,45 @@ func (d *viewState) detailTags(c *ui.Context, k desktopkit.Kit, v *entry) {
 }
 
 func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color desktopkit.TagColor) {
-	if d.selected != v.id || s.ID == plugin.TagFavorite || d.live != nil && d.live.busy || slices.Contains(v.tags, s.ID) {
+	if d.selected != v.id || s.ID == plugin.TagFavorite || d.live.busy || slices.Contains(v.tags, s.ID) {
 		return
 	}
 	tags := append(slices.Clone(v.tags), s.ID)
-	if d.live == nil {
-		if s.Create {
-			d.tags = append(d.tags, historyTag{id: s.ID, name: s.ID, color: color, sidebar: true})
-		}
+	if !s.Create {
 		d.setEntryTags(v.id, tags)
-	} else if !s.Create {
-		d.setEntryTags(v.id, tags)
-	} else {
-		// A single user intent uses the existing config CAS and revision-checked history APIs.
-		// A failed config save must never publish a color that was not persisted.
-		cfg := d.live.config.Config
-		cfg.Desktop.TagColors = maps.Clone(cfg.Desktop.TagColors)
-		if cfg.Desktop.TagColors == nil {
-			cfg.Desktop.TagColors = map[string]string{}
-		}
-		cfg.Desktop.TagColors[tagColorKey(s.ID)] = string(color)
-		revision := d.live.config.Revision
-		item, ok := d.live.items[v.id]
-		if !ok {
-			return
-		}
-		tags = withFavoriteTag(tags, slices.Contains(item.Tags, plugin.TagFavorite))
-		entryID := v.id
-		client := d.live.client
-		d.mutate(func(ctx context.Context) error {
-			var buf bytes.Buffer
-			if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
-				return err
-			}
-			state, err := client.SaveConfig(ctx, revision, buf.Bytes())
-			if err != nil {
-				return err
-			}
-			if state.ApplyError != "" {
-				return &api.Error{Reason: "config_apply_failed"}
-			}
-			_, err = client.UpdateHistory(ctx, entryID, api.HistoryUpdate{Revision: item.Revision, Tags: &tags})
-			return err
-		}, "标签已保存")
+		d.tagEditor.open = false
+		return
 	}
+	// A single user intent uses the existing config CAS and revision-checked history APIs.
+	// A failed config save must never publish a color that was not persisted.
+	cfg := d.live.config.Config
+	cfg.Desktop.TagColors = maps.Clone(cfg.Desktop.TagColors)
+	if cfg.Desktop.TagColors == nil {
+		cfg.Desktop.TagColors = map[string]string{}
+	}
+	cfg.Desktop.TagColors[tagColorKey(s.ID)] = string(color)
+	revision := d.live.config.Revision
+	item, ok := d.live.items[v.id]
+	if !ok {
+		return
+	}
+	tags = withFavoriteTag(tags, slices.Contains(item.Tags, plugin.TagFavorite))
+	entryID := v.id
+	client := d.live.client
+	d.mutate(func(ctx context.Context) error {
+		var buf bytes.Buffer
+		if err := toml.NewEncoder(&buf).Encode(cfg); err != nil {
+			return err
+		}
+		state, err := client.SaveConfig(ctx, revision, buf.Bytes())
+		if err != nil {
+			return err
+		}
+		if state.ApplyError != "" {
+			return &api.Error{Reason: "config_apply_failed"}
+		}
+		_, err = client.UpdateHistory(ctx, entryID, api.HistoryUpdate{Revision: item.Revision, Tags: &tags})
+		return err
+	}, "标签已保存")
 	d.tagEditor.open = false
 }

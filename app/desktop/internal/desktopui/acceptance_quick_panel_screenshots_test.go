@@ -65,7 +65,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		for _, scenario := range []string{"history", "actions", "images"} {
 			t.Run(scenario+"-"+theme, func(t *testing.T) {
-				p := newQuickDemo(theme, "history")
+				p := newFixtureQuick(t, theme, "history")
 				options := ui.TesterOptions{Dark: theme == "dark"}
 				history := ui.NewTesterWith(p.panel, 380, 366, options)
 				proof.Capture(t, history)

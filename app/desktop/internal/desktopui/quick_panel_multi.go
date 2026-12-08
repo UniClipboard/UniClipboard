@@ -102,7 +102,7 @@ func (p *quickPanelState) invalidateMerge() {
 		p.mergeCancel()
 		p.mergeCancel = nil
 	}
-	if p.live != nil && p.live.system != nil && p.live.system.Busy {
+	if p.live.system != nil && p.live.system.Busy {
 		p.live.system.Cancel()
 	}
 	p.mergeBusy = false
@@ -121,7 +121,7 @@ func (p *quickPanelState) showMergeBusy() bool {
 	if p.mergeBusy && !p.mergeSince.IsZero() && !p.now.IsZero() && !p.now.Before(p.mergeSince.Add(foregroundLoadingIndicatorDelay)) {
 		return true
 	}
-	return p.live != nil && p.live.d.live.showBusy()
+	return p.live.d.live.showBusy()
 }
 
 func (p *quickPanelState) clampGridTopForSelection() {
@@ -330,11 +330,10 @@ func (p *quickPanelState) mergeEligibility() (bool, string) {
 		if !qpIsTextMergeableKind(e.kind) {
 			return false, "所选条目包含图片或文件，不支持文本合并。"
 		}
-		if p.live != nil {
-			if it, ok := p.live.d.live.items[e.id]; ok && len(it.Parts) > 0 {
-				if _, okPlain := qpFindPlainTextPart(it); !okPlain {
-					return false, "所选条目缺少纯文本表示，无法合并。"
-				}
+
+		if it, ok := p.live.d.live.items[e.id]; ok && len(it.Parts) > 0 {
+			if _, okPlain := qpFindPlainTextPart(it); !okPlain {
+				return false, "所选条目缺少纯文本表示，无法合并。"
 			}
 		}
 	}
@@ -342,11 +341,10 @@ func (p *quickPanelState) mergeEligibility() (bool, string) {
 }
 
 func (p *quickPanelState) entryPreviewText(e qpEntry) string {
-	if p.live != nil {
-		if detail, ok := p.live.d.live.details[e.id]; ok && detail.text != "" {
-			return detail.text
-		}
+	if detail, ok := p.live.d.live.details[e.id]; ok && detail.text != "" {
+		return detail.text
 	}
+
 	if e.text != "" {
 		return e.text
 	}
@@ -375,39 +373,12 @@ func (p *quickPanelState) mergeAndApply(paste, keep bool) {
 		p.update()
 		return
 	}
-	if p.live != nil {
-		p.liveMergeAndApply(paste, keep)
-		return
-	}
-	merged := p.mergedPreviewText()
-	action := "merge_copy"
-	if paste {
-		action = "merge_paste"
-	}
-	p.effects = append(p.effects, qpEffect{
-		Action:   action,
-		Entry:    strings.Join(p.multiIDs, ","),
-		Target:   "TextEdit",
-		Text:     merged,
-		Plain:    true,
-		KeepOpen: keep,
-	})
-	p.menu = ""
-	if !keep {
-		p.visible = false
-		p.resetMultiSelect()
-	}
-	p.update()
+
+	p.liveMergeAndApply(paste, keep)
 }
 
 func (p *quickPanelState) currentStackDisplayMode() string {
-	if p.live != nil {
-		return p.live.d.live.config.Config.Desktop.Stack.DisplayModeOrDefault()
-	}
-	if p.stackDisplayMode == config.StackDisplayCue {
-		return config.StackDisplayCue
-	}
-	return config.StackDisplayCursor
+	return p.live.d.live.config.Config.Desktop.Stack.DisplayModeOrDefault()
 }
 
 func (p *quickPanelState) toggleStackDisplayMode() {
@@ -415,33 +386,23 @@ func (p *quickPanelState) toggleStackDisplayMode() {
 	if p.currentStackDisplayMode() == config.StackDisplayCue {
 		next = config.StackDisplayCursor
 	}
-	if p.live != nil {
-		cfg := p.live.d.live.config.Config
-		cfg.Desktop.Stack.DisplayMode = next
-		p.live.d.live.config.Config.Desktop.Stack.DisplayMode = next
-		p.live.d.saveLiveConfig(cfg)
-	} else {
-		p.stackDisplayMode = next
-	}
+
+	cfg := p.live.d.live.config.Config
+	cfg.Desktop.Stack.DisplayMode = next
+	p.live.d.live.config.Config.Desktop.Stack.DisplayMode = next
+	p.live.d.saveLiveConfig(cfg)
+
 	p.update()
 }
 
 func (p *quickPanelState) startFloatingStack() {
-	if p.mergeBusy || !p.queryDue.IsZero() {
+	if p.mergeBusy || !p.queryDue.IsZero() || p.onStartStack == nil {
 		return
 	}
-	ids := slices.Clone(p.multiIDs)
-	if p.onStartStack != nil {
-		p.onStartStack(ids)
-	} else {
-		p.effects = append(p.effects, qpEffect{
-			Action: "start_stack",
-			Entry:  strings.Join(ids, ","),
-		})
-	}
+	p.onStartStack(slices.Clone(p.multiIDs))
 	p.menu = ""
 	p.resetMultiSelect()
-	if p.live != nil && p.live.system != nil {
+	if p.live.system != nil {
 		p.live.system.Dismiss(true)
 	}
 	p.visible = false
@@ -489,10 +450,8 @@ func (p *quickPanelState) renderMultiFooterTop(c *ui.Context, a qpPalette, count
 		}
 		actBtn.Children(func() {
 			ui.Text(c, p.tr("操作")).FontSize(11.5 * scale).TextColor(a.quiet)
-			hint := p.commandLabel() + "K"
-			if p.live != nil {
-				hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
-			}
+			hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+
 			if hint != "" {
 				qpKeycap(c, hint, a)
 			}
@@ -537,7 +496,7 @@ func (p *quickPanelState) multiFooterActionRows(rowWidth float32, count int, tex
 
 func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, count int, scale float32) {
 	canMerge, reason := p.mergeEligibility()
-	canPaste := canMerge && (p.live == nil || (p.live.system != nil && p.live.system.CanPaste))
+	canPaste := canMerge && (p.live.system != nil && p.live.system.CanPaste)
 	pasteLabel := p.tr("合并粘贴")
 	if count > 0 {
 		pasteLabel = fmt.Sprintf(p.tr("合并粘贴 (%d)"), count)

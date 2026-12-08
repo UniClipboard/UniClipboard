@@ -13,8 +13,8 @@ import (
 
 func searchQueryKey(q engine.HistorySearchQuery) string { b, _ := json.Marshal(q); return string(b) }
 func (d *viewState) historySearchQuery() engine.HistorySearchQuery {
-	if d.live != nil && d.live.queryOverride != nil {
-		return d.live.queryOverride()
+	if d.queryOverride != nil {
+		return d.queryOverride()
 	}
 	base := d.liveQuery()
 	q := engine.HistorySearchQuery{Tags: selectedSearchTags(d.tag), TagMatch: "all", CreatedFromMs: base.FromMs, CreatedBeforeMs: base.BeforeMs}
@@ -151,7 +151,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 			l.catalogueBaseSerial = serial
 			l.catalogue = values
 			l.suggestionSourcesRevision++
-			if l.queryOverride == nil && d.search.initialized {
+			if d.queryOverride == nil && d.search.initialized {
 				d.search.change(d, d.search.start, d.search.end)
 			}
 		}:

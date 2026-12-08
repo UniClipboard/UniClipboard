@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"encoding/json"
-	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -48,15 +48,19 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 			for _, area := range []string{"history", "grid", "detail", "preview"} {
 				t.Run(skin+"/"+theme+"/"+area, func(t *testing.T) {
 
-					d := newDemo("history", theme)
+					data := fixtures.Desktop(theme)
+					data.Status.Pending = nil
 					if area == "grid" {
-						d.layout = "grid"
+						data.Layout = "grid"
 					}
-					d.entries[0].text = strings.Repeat("长文本预览，用于验证独立滚动。\n", 80)
-					for i := 0; i < 24; i++ {
-						d.devices = append(d.devices, device{id: fmt.Sprintf("overflow-%d", i), name: fmt.Sprintf("演示设备 %d", i)})
+					data.Entries[0].Text = strings.Repeat("长文本预览，用于验证独立滚动。\n", 80)
+					d := openFixtureDesktop(t, "history", data).d
+					height := 720
+					if area == "detail" {
+						height = 520
 					}
-					tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+					tt := ui.NewTesterWith(d.view, 1100, height, ui.TesterOptions{Dark: theme == "dark"})
+					waitFixtureView(t, tt, func() bool { return !d.live.detailBusy && strings.HasPrefix(d.current().text, "长文本预览") })
 					proof.Capture(t, tt)
 					var box, parentBox ui.Rect
 					if area == "history" || area == "grid" {
@@ -120,6 +124,9 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 						return n
 					}
 					x, y := box.X+box.W-14, box.Y+box.H/2
+					if area == "detail" {
+						x = box.X + 6
+					}
 					tt.Move(x, y)
 					r := result{Skin: skin, Theme: theme, Area: area, Hover: difference(box, base)}
 					tt.Scroll(x, y, 0, 120)

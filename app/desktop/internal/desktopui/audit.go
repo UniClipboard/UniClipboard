@@ -156,9 +156,6 @@ func (d *viewState) auditQueryKey() string {
 }
 
 func (d *viewState) refreshAudit(force bool) {
-	if d.live == nil {
-		return
-	}
 	if force {
 		d.audit.dirty = true
 	}
@@ -305,16 +302,16 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 
 func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
 	tab := d.auditTabValue()
-	if d.live != nil {
-		if tab == "perf" {
-			d.live.loadAuditPerf(d, false)
-		} else {
-			d.live.loadAudit(d, false, "")
-			if !d.audit.detailFailed {
-				d.live.loadAuditDetail(d, d.audit.selectedID, false)
-			}
+
+	if tab == "perf" {
+		d.live.loadAuditPerf(d, false)
+	} else {
+		d.live.loadAudit(d, false, "")
+		if !d.audit.detailFailed {
+			d.live.loadAuditDetail(d, d.audit.selectedID, false)
 		}
 	}
+
 	d.auditNavValue()
 	pal := newAuditPalette(k)
 
@@ -764,7 +761,7 @@ func (d *viewState) renderAuditMasterList(c *ui.Context, k desktopkit.Kit, pal a
 						Variant:  desktopkit.Subtle,
 						Size:     desktopkit.SizeSmall,
 						Disabled: d.audit.loading,
-					}).Clicked() && d.live != nil {
+					}).Clicked() {
 						d.live.loadAudit(d, true, d.audit.nextCursor)
 					}
 				})
@@ -796,10 +793,6 @@ func (d *viewState) selectAuditTrace(traceID string) {
 			d.audit.detailLoadedID = traceID
 		}
 		return
-	}
-	if d.live == nil {
-		d.audit.detail = nil
-		d.audit.detailLoadedID = ""
 	}
 }
 

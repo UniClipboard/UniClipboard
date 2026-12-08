@@ -257,10 +257,8 @@ func (d *viewState) runKeyboardAction(actionID string) {
 }
 
 func (d *viewState) bindKeyboardCommands(c *ui.Context) {
-	var overrides map[string][]string
-	if d.live != nil {
-		overrides = d.live.config.Config.Desktop.Shortcuts
-	}
+	overrides := d.live.config.Config.Desktop.Shortcuts
+
 	actions := desktopkeys.ActionsForPlatform()
 	bindings := make([]shortcutCommand, 0, len(actions)+6)
 	for _, action := range actions {
@@ -402,7 +400,7 @@ func mergeShortcutBinding(existing []string, index int, value string) []string {
 
 func (d *viewState) renderShortcutChipButton(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID, label string, keys []string, index int) bool {
 	editor := &d.shortcutEditor
-	btn := k.Button(c, label, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()})
+	btn := k.Button(c, label, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Label: d.tr("录制快捷键") + " " + label, Disabled: d.live.showBusy()})
 	if btn.Clicked() && !d.live.busy {
 		*editor = shortcutEditor{id: actionID, index: index}
 	}

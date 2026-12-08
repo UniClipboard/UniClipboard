@@ -50,7 +50,7 @@ func TestDesignSpecLaws(t *testing.T) {
 						scaleTag := fmt.Sprintf("%.0fx", scale)
 						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
 						t.Run(name, func(t *testing.T) {
-							tt, translate := renderDesignSpecScene(sc.ID, theme, locale, vp, scale)
+							tt, translate := renderDesignSpecScene(t, sc.ID, theme, locale, vp, scale)
 
 							ctx := designspec.EvalContext{
 								Scene:    sc.ID,
@@ -94,14 +94,14 @@ func TestDesignSpecLaws(t *testing.T) {
 	}
 }
 
-func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
+func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
 	opts := ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
 	}
 	if sceneID == "quick-panel" {
-		p := newQuickDemo(theme, "history")
-		p.language = locale
+		p := newFixtureQuick(t, theme, "history")
+		setFixtureLanguage(p.live.d, locale)
 		tt := ui.NewTesterWith(p.panel, vp.Width, vp.Height, opts)
 		if scale != 1 {
 			tt.SetScale(scale)
@@ -110,8 +110,8 @@ func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport
 		return tt, p.tr
 	}
 	if sceneID == "quick-panel:multi-satellite" {
-		p := newQuickDemo(theme, "history")
-		p.language = locale
+		p := newFixtureQuick(t, theme, "history")
+		setFixtureLanguage(p.live.d, locale)
 		p.commandLabelOverride = "Ctrl+"
 		if len(p.entries) >= 2 {
 			p.toggleMultiSelect(p.entries[0])
@@ -131,8 +131,8 @@ func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport
 	}
 
 	page, subTab, hasSub := strings.Cut(sceneID, ":")
-	d := newDemo(page, theme)
-	d.language = locale
+	d := newFixtureDesktop(t, page, theme)
+	setFixtureLanguage(d, locale)
 	if hasSub {
 		switch {
 		case page == "settings":
@@ -258,7 +258,7 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 	t.Helper()
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo(page, theme)
+			d := newFixtureDesktop(t, page, theme)
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			live := newMockLiveState(ctx, cancel, d)
@@ -314,7 +314,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 	t.Helper()
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("history", theme)
+			d := newFixtureDesktop(t, "history", theme)
 			d.notice = "已复制"
 			selected := d.current()
 			if selected == nil {

@@ -26,8 +26,6 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 		layout:     "list",
 		settings:   desktopkit.NavState{Value: "general"},
 		deviceList: desktopkit.SourceState{Value: "local"},
-		options:    map[string]bool{},
-		choices:    map[string]string{},
 	}
 	d.live = &liveState{
 		ctx:               ctx,

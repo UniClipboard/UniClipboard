@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -63,7 +64,7 @@ func TestFormatSeenSecondsVsLastActiveMs(t *testing.T) {
 }
 
 func TestDeviceAggregateStatus(t *testing.T) {
-	d := &viewState{language: "zh-CN"}
+	d := &viewState{language: "zh-CN", live: &liveState{}}
 	cases := []struct {
 		name   string
 		dev    device
@@ -146,7 +147,7 @@ func TestDeviceAggregateStatus(t *testing.T) {
 func TestBatchPauseButtonVisibility(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("devices", theme)
+			d := newFixtureDesktop(t, "devices", theme)
 			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 
 			// 0 authorized paths ("spare"): no batch pause button.
@@ -330,7 +331,7 @@ func TestTrustedDevicePendingPathRejectUsesRemoveBinding(t *testing.T) {
 func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("devices", theme)
+			d := newFixtureDesktop(t, "devices", theme)
 			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 
 			for _, label := range []string{"待批准请求", "我的设备", "外部渠道", "可能认识", "同步渠道运行状态"} {
@@ -368,7 +369,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.
 			d.page = "devices"
-			d.options["sync"] = false
+			d.live.config.Config.Sync.Enabled = false
 			tt.Frame()
 			if !tt.HasText("全局同步已关闭") || !tt.HasText("开启同步") {
 				t.Fatal("missing global sync disabled banner")
@@ -376,8 +377,8 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			if err := tt.Click("开启同步"); err != nil {
 				t.Fatal(err)
 			}
-			tt.Frame()
-			if !d.options["sync"] {
+			waitFixtureView(t, tt, func() bool { return d.live.config.Config.Sync.Enabled && !d.live.busy })
+			if !d.live.config.Config.Sync.Enabled {
 				t.Fatal("one-click 开启同步 did not re-enable global sync")
 			}
 
@@ -440,9 +441,9 @@ func TestLiveErrorMessageMappingAndI18n(t *testing.T) {
 
 func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	t.Run("sidebar entry without focus returns to history", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
-		if err := tt.Click("设备, 2"); err != nil {
+		if err := tt.Click("设备"); err != nil {
 			t.Fatal(err)
 		}
 		if d.page != "devices" {
@@ -455,7 +456,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	})
 
 	t.Run("keyboard shortcut entry returns to history", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
 		tt.Key(ui.Cmd, ui.Key2)
 		if d.page != "devices" {
@@ -468,9 +469,9 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	})
 
 	t.Run("wide layout after selecting device card returns to history and clears detail flag", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
-		if err := tt.Click("设备, 2"); err != nil {
+		if err := tt.Click("设备"); err != nil {
 			t.Fatal(err)
 		}
 		if err := tt.Click("Linux 工作站"); err != nil {
@@ -486,7 +487,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	})
 
 	t.Run("single pane pops detail then returns to history", func(t *testing.T) {
-		d := newDemo("devices", "light")
+		d := newFixtureDesktop(t, "devices", "light")
 		tt := ui.NewTester(d.view, 640, 760)
 		if err := tt.Click("Linux 工作站"); err != nil {
 			t.Fatal(err)
@@ -505,7 +506,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	})
 
 	t.Run("inline rename cancels before leaving devices", func(t *testing.T) {
-		d := newDemo("devices", "light")
+		d := newFixtureDesktop(t, "devices", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
 		d.deviceList.Value = "linux"
 		tt.Frame()
@@ -537,7 +538,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	})
 
 	t.Run("path menu and dialogs dismiss before leaving devices", func(t *testing.T) {
-		d := newDemo("devices", "light")
+		d := newFixtureDesktop(t, "devices", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
 		d.deviceList.Value = "linux"
 		tt.Frame()
@@ -589,8 +590,9 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 }
 
 func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
-	d := newDemo("devices", "light")
-	d.pending = d.pending[1:]
+	data := fixtures.Desktop("light")
+	data.Status.Pending = data.Status.Pending[1:]
+	d := openFixtureDesktop(t, "devices", data).d
 	request := d.pending[0]
 	tt := ui.NewTester(d.view, 1120, 760)
 	if err := tt.Click("待批准请求"); err != nil {
@@ -603,8 +605,8 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	if err := tt.Click("接受"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
-	if len(d.pending) != 0 || d.deviceList.Value != "a"+request.id || d.deviceByID(d.deviceList.Value) == nil {
+	waitFixtureView(t, tt, func() bool { return len(d.pending) == 0 && !d.live.busy })
+	if len(d.pending) != 0 || d.deviceList.Value != request.id || d.deviceByID(d.deviceList.Value) == nil {
 		t.Fatalf("approval did not select the newly trusted device: selection=%q pending=%d", d.deviceList.Value, len(d.pending))
 	}
 	if !tt.HasText("安全核对（设备指纹）") {
@@ -622,7 +624,7 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 func TestDevicesSidebarRowsAndWorkspaceWidth(t *testing.T) {
 	for _, width := range []float32{640, 1540} {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			d := newDemo("devices", "light")
+			d := newFixtureDesktop(t, "devices", "light")
 			d.candidates = nil
 			tt := ui.NewTester(d.view, int(width), 760)
 			local, ok := tt.AccessByRole(ui.RoleButton, "MacBook Pro")
@@ -657,7 +659,7 @@ func TestDevicesSidebarMatchesWorkspaceWidthAndGrid(t *testing.T) {
 
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
-			d := newDemo("history", theme)
+			d := newFixtureDesktop(t, "history", theme)
 			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
@@ -723,15 +725,15 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 	t.Run("demo plan A presets, per-type directions, upper ceiling and reset", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			t.Run(theme, func(t *testing.T) {
-				d := newDemo("devices", theme)
-				d.deviceList.Value = "phone"
-				// Make phone active and connected with default bidirectional policy.
-				for i := range d.devices {
-					if d.devices[i].id == "phone" {
-						d.devices[i].bindings[0].syncEnabled = true
-						d.devices[i].bindings[0].policy = engine.DefaultBindingSyncPolicy()
+				data := fixtures.Desktop(theme)
+				data.Config.Sync.Files = true
+				for i := range data.Status.Peers {
+					if data.Status.Peers[i].ID == "phone" {
+						data.Status.Peers[i].Bindings[0].SyncEnabled = true
 					}
 				}
+				d := openFixtureDesktop(t, "devices", data).d
+				d.deviceList.Value = "phone"
 				tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 				tt.Frame()
 
@@ -744,12 +746,15 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				if err := tt.Click("文本：仅发"); err != nil {
 					t.Fatal(err)
 				}
+				settleFixtureHistory(t, tt, d)
 				if err := tt.Click("图片：仅收"); err != nil {
 					t.Fatal(err)
 				}
+				settleFixtureHistory(t, tt, d)
 				if err := tt.Click("文件：关闭"); err != nil {
 					t.Fatal(err)
 				}
+				settleFixtureHistory(t, tt, d)
 				tt.Frame()
 
 				dev := d.deviceByID("phone")
@@ -785,12 +790,14 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				if err := tt.Click("仅发送"); err != nil {
 					t.Fatal(err)
 				}
+				settleFixtureHistory(t, tt, d)
 				tt.Frame()
 				wantSend := engine.BindingSyncPolicy{
 					Text:   engine.SyncDirectionSendOnly,
 					Images: engine.SyncDirectionSendOnly,
 					Files:  engine.SyncDirectionSendOnly,
 				}
+				dev = d.deviceByID("phone")
 				if dev.bindings[0].policy != wantSend {
 					t.Fatalf("after 仅发送 preset: %+v, want %+v", dev.bindings[0].policy, wantSend)
 				}
@@ -886,7 +893,7 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 		}
 	}
 	makeScreenshotState := func(theme string) *viewState {
-		d := newDemo("devices", theme)
+		d := newFixtureDesktop(t, "devices", theme)
 		d.pending = nil
 		d.syncChannels = []syncChannel{
 			{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "running", pairing: true},
@@ -949,7 +956,7 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 	save("02-devices-dark-channel-ceiling.png", ttDark)
 
 	// 3. Multi-channel device: 2 independent channels on one device (one expanded, one collapsed with summary).
-	dMulti := newDemo("devices", "light")
+	dMulti := newFixtureDesktop(t, "devices", "light")
 	dMulti.deviceList.Value = "linux"
 	for i := range dMulti.devices {
 		if dMulti.devices[i].id == "linux" && len(dMulti.devices[i].bindings) >= 2 {

@@ -2,6 +2,7 @@
 package desktopdemo
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,9 +12,9 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
@@ -70,28 +71,41 @@ func Run(args []string) error {
 	case "cue", "receive-cue", "stack", "stack-cursor":
 		return runOverlayPreview(opt.page)
 	}
-	if opt.page == "quick-panel" {
-		quickSeed, err := LoadQuickSeed(opt.seedPath, opt.theme, opt.quickState)
-		if err != nil {
-			return err
-		}
-		quick := desktopui.NewQuickPreview(quickSeed)
-		mygo.App.SetName("unic Quick Panel Demo")
-		mygo.App.WhenReady(func() { quick.Open(mygo.App.Quit) })
-		mygo.App.OnWindowAllClosed(func() {})
-		return mygo.App.Run()
-	}
-	desktopSeed, err := LoadDesktopSeed(opt.seedPath, opt.page, opt.theme)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	demo, err := newDemoHost(ctx, opt)
 	if err != nil {
 		return err
 	}
-	screen := desktopui.NewPreview(desktopSeed)
+	if opt.page == "quick-panel" {
+		panel := demo.panel(nil)
+		defer panel.Close()
+		mygo.App.SetName("unic Quick Panel Demo")
+		panel.SetVisibilityCallback(func(visible bool) {
+			if !visible {
+				mygo.App.Quit()
+			}
+		})
+		mygo.App.WhenReady(func() { panel.Open(quickpanel.Target{}, "", false) })
+		mygo.App.OnWindowAllClosed(func() {})
+		return mygo.App.Run()
+	}
+	screen := demo.desktop(opt.page)
+	defer screen.Close()
+	var win *mygo.Window
+	panel := demo.panel(func(action string) {
+		screen.OpenFromPanel(action)
+		win.Show()
+		win.Focus()
+		win.Invalidate()
+	})
+	defer panel.Close()
 	mygo.App.SetName("unic UI Demo")
-	mygo.App.WhenReady(func() { openDemoWindow(screen, opt) })
+	mygo.App.WhenReady(func() { win = openDemoWindow(screen, panel, opt) })
 	return mygo.App.Run()
 }
 
-func openDemoWindow(screen *desktopui.Desktop, opt demoOptions) {
+func openDemoWindow(screen *desktopui.Desktop, panel *desktopui.ProcessPanel, opt demoOptions) *mygo.Window {
 	opts := mygo.WindowOptions{Title: "unic · " + i18n.Translate("zh-CN", "界面演示"), Width: opt.width, Height: opt.height, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(screen.View)}
 	var win *mygo.Window
 	if runtime.GOOS == "linux" {
@@ -142,13 +156,8 @@ func openDemoWindow(screen *desktopui.Desktop, opt demoOptions) {
 		}
 		return windowchrome.WindowCornerRadius(win, systemFrame)
 	})
-	var quick *desktopui.QuickPreview
-	screen.SetQuickPanelOpener(func(theme string) {
-		if quick == nil {
-			quick = desktopui.NewQuickPreview(fixtures.Quick(theme, "history"))
-			quick.Open(func() { quick = nil })
-		} else {
-			quick.Show()
-		}
+	screen.SetQuickPanelOpener(func(string) {
+		panel.Open(quickpanel.Target{}, "", false)
 	})
+	return win
 }

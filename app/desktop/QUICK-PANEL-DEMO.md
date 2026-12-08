@@ -12,7 +12,7 @@ The main Desktop composition keeps its separate historical reference. Current pr
 | --- | --- |
 | `crates/quick-panel-core/src/geometry/window_pair.rs`, `apps/quick-panel/src/app/window.rs` | `quick_panel_window.go`: history and parent-owned satellite windows |
 | `apps/quick-panel/src/ui/history/{mod,row,search_row,footer,suggestions,empty_page}.rs` | `quick_panel_view.go`: compact history, search, suggestions, result rows and empty states |
-| `crates/quick-panel-core/src/state/{keys,search,suggest,menu,preview,session}.rs` | `quick_panel_model.go`: fixture state, delayed search/preview, focus zones, actions and simulated effects |
+| `crates/quick-panel-core/src/state/{keys,search,suggest,menu,preview,session}.rs` | `quick_panel_model.go`: shared panel state, delayed search and preview, focus zones and actions |
 | `crates/quick-panel-core/src/{actions,selection,grid,empty_page}.rs` | `quick_panel_model.go`, `quick_panel_view.go`: enabled action traversal, bounded selection, image paging and relaxation proposals |
 | `apps/quick-panel/src/ui/{view,image_preview}.rs` | `quick_panel_view.go`, `quick_panel_image.go`: typed preview and image fit/actual-size/pan |
 | `apps/quick-panel/assets/themes.json` | Historical geometry/color lineage only; current `quick_panel_view.go` palette uses native BoardUI semantic resources |
@@ -29,10 +29,8 @@ go build -o .build/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo
 
 Use `--theme light` for the light preset.
 Use `--quick-state disconnected|empty` for the other initial states.
-The unlock fixture was removed. Reconnect replaces the disconnected state with local fixtures.
-The demo contains 24 fabricated entries, including 15 images, rich text, code, links, multiple files, a favorite and a lost payload.
-The footer's `TextEdit` target is fabricated.
-Paste, copy-entry, send, open, reveal and host commands append simulated effects. They do not invoke the OS or Engine.
+Restart with `--quick-state history` to return to the default history.
+The demo uses fabricated history with images, rich text, code, links, files and favorites. Its copy and history mutations use the in-memory local API. The demo host leaves native paste unavailable.
 The normal text field retains ordinary text editing and copying selected search text.
 Closing the panel hides both windows. On macOS, reactivate the demo from the Dock to reopen it. Quit exits the demo.
 
@@ -46,9 +44,9 @@ Closing the panel hides both windows. On macOS, reactivate the demo from the Doc
 6. Type `#工作`, `@工作电脑`, `wb`, or `今天`. Accept suggestions with Tab. Use Up from the first result to enter suggestions. Use Enter to accept the focused suggestion. Use Down to return to results.
 7. Accept `/文本`, then `/文件`. Confirm OR within the type dimension. Add a tag or device. Confirm AND across dimensions. Remove a chip. Press Backspace in an empty input. Confirm removal of the last condition.
 8. Search for absent content. Confirm the no-match page. Combine `/图片` with `#工作`. Confirm relaxation proposals and apply one with Enter.
-9. Press Command/Ctrl+K or right-click a result. Confirm that actions replace the satellite preview. Confirm that Up/Down wrap over enabled actions. Open Send to Device. Confirm that the local device is absent and the offline device is disabled. Press Escape to return one level.
-10. Exercise Enter, Shift+Enter, Command/Ctrl+Enter, Command/Ctrl+C and Command/Ctrl+1–9. Confirm simulated hide, plain-text, and keep-open behavior. Select search text before copying. Confirm that this copies search text.
-11. Favorite and delete entries. Confirm immediate in-memory updates. Select the lost file. Confirm that restore shows an error and does not produce a paste effect.
+9. Press Command/Ctrl+K or right-click a result. Confirm that actions replace the satellite preview. Confirm that Up/Down wrap over enabled actions. Press Escape to close the action menu and return to the history.
+10. Use Command/Ctrl+C and Command/Ctrl+1–9 to exercise copy and the numbered commands. Select search text before copying. Confirm that the search field handles the selected text.
+11. Favorite and delete entries. Confirm that the service refresh updates the panel.
 12. Hover an image preview. Toggle actual size and fit. Double-click to toggle zoom. Drag while at actual size. Confirm bounded pan and reset when the image changes.
 13. Press Escape with suggestions, with filters, and with an empty search. Confirm suggestion dismissal, filter reset, then panel hide.
 14. Move the parent near each display edge. Confirm satellite flipping and clamping. Click satellite actions. Confirm that the history input retains keyboard focus. Activate another application. Confirm that both windows hide.
@@ -100,13 +98,12 @@ It demonstrates the current view rendering. It does not establish native window 
 
 ## Normal desktop binding
 
-The standalone `unic-desktop-demo --page quick-panel` remains a fixture.
-The normal desktop opens this composition with real history from Settings or the history menu.
+Both `unic-desktop-demo --page quick-panel` and normal Desktop open the same Quick Panel renderer. The demo serves fabricated history from memory and normal Desktop reads history from the local service.
 `live_quick.go` projects literal phrases, type/source alternatives and any-match tags into the shared service query.
 Candidates come from persisted catalogues; empty-state relaxation counts come from exact prospective queries.
 Punctuation-only input remains literal in the production binding.
-Full selected content is separately cancellable. Real images replace fixture images and use their actual dimensions.
-Copy and Delete call the service. Production global activation, target capture and native paste dispatch now use the [Desktop system contract](../../docs/contracts/desktop-quick-panel-contract.md). Native acceptance remains separate; Wayland paste, favorites and semantic classifications remain unavailable. The isolated fixture still simulates host effects.
+Full selected content is separately cancellable. The preview uses the dimensions of the image returned by the API.
+Copy and Delete call the service. Production global activation, target capture and native paste dispatch now use the [Desktop system contract](../../docs/contracts/desktop-quick-panel-contract.md). Native paste and target capture remain scoped to the production host.
 The production window does not install the standalone fixture's Dock-reactivation behavior.
 See the [search contract](../../docs/contracts/history-search-contract.md) and [process receipt](../../docs/exec/desktop-search-implementation.md).
 

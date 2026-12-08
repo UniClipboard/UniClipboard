@@ -250,7 +250,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	}
 
 	// 1. copy + present: passes Apply=true, opens modal with URL + copied badge + Open Link + Re-copy.
-	d := newDemo("history", "dark")
+	d := newFixtureDesktop(t, "history", "dark")
 	d.layout = "grid"
 	live.key = d.liveQueryKey()
 	live.nextRefresh = time.Now().Add(time.Hour)

@@ -35,7 +35,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		}
 	}()
 	t.Run("button", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
 		read := func() ui.Rect {
@@ -73,15 +73,15 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt.Advance(500 * time.Millisecond)
 		released := read()
 		results["button"] = []ui.Rect{r, pressed, returning, released}
-		if ratio := pressed.W / r.W; ratio < .978 || ratio > .982 {
-			t.Errorf("button press ratio=%g, want fixed-source 0.98", ratio)
+		if ratio := pressed.W / r.W; ratio < .958 || ratio > .962 {
+			t.Errorf("button press ratio=%g, want the ActionDock scale of 0.96", ratio)
 		}
 		if released.W < r.W-.1 || released.W > r.W+.1 {
 			t.Error("button did not return to its resting size")
 		}
 	})
 	t.Run("selection", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
 		tt.SetScale(2)
@@ -123,7 +123,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		}
 	})
 	t.Run("menu", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
 		if err := tt.Click("更多动作"); err != nil {
@@ -140,7 +140,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		}
 	})
 	t.Run("reduce-motion", func(t *testing.T) {
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 		proof.Capture(t, tt)
 		findPin := func() (ui.Rect, bool) {

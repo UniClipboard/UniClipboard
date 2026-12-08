@@ -22,7 +22,6 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
@@ -536,7 +535,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			for _, width := range []int{1120, 640} {
 				t.Run(fmt.Sprintf("%s-%d", theme, width), func(t *testing.T) {
-					desktop := NewPreview(fixtures.Desktop("devices", theme))
+					desktop := &Desktop{d: newFixtureDesktop(t, "devices", theme)}
 					tt := ui.NewTesterWith(desktop.View, width, 760, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
 					for _, os := range []string{"Windows", "Linux", "Android", "未知系统"} {

@@ -1,258 +1,173 @@
 package desktopdemo
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
 	"github.com/uniclipboard/unic/engine"
-	"github.com/uniclipboard/unic/plugin"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-// SeedDocument is the JSON schema emitted by tools/uipreview/seed.mjs.
+// SeedDocument preserves the recorder's input format. Device seed fields
+// describe presentation values which predate the local API-backed demo.
 type SeedDocument struct {
-	DeviceName   string                    `json:"deviceName"`
-	Selected     string                    `json:"selected"`
-	Layout       string                    `json:"layout"`
-	Entries      []SeedEntry               `json:"entries"`
-	Tags         []SeedTag                 `json:"tags"`
-	Devices      []SeedDevice              `json:"devices"`
-	SyncChannels []preview.SyncChannel     `json:"syncChannels"`
-	Channels     []preview.ExternalChannel `json:"channels"`
-	Pending      []preview.PendingDevice   `json:"pending"`
-	Candidates   []preview.DeviceCandidate `json:"candidates"`
-	QuickEntries []preview.QuickEntry      `json:"quickEntries"`
+	DeviceName   string
+	Selected     string
+	Layout       string
+	Entries      []fixtures.EntrySeed
+	Tags         []fixtures.TagSeed
+	Devices      []seedDevice
+	SyncChannels []seedBackend
+	Channels     []seedChannel
+	Pending      []seedPending
+	Candidates   []seedCandidate
+	QuickEntries []fixtures.QuickEntrySeed
 }
 
-// SeedEntry describes a synthetic clipboard history row in JSON.
-type SeedEntry struct {
-	ID            string   `json:"id"`
-	Title         string   `json:"title"`
-	Text          string   `json:"text"`
-	Source        string   `json:"source"`
-	Date          string   `json:"date"`
-	Size          string   `json:"size"`
-	SourceAppName string   `json:"sourceAppName"`
-	SourceAppID   string   `json:"sourceAppId"`
-	SourceAppIcon string   `json:"sourceAppIcon"`
-	Kind          string   `json:"kind"`
-	Tags          []string `json:"tags"`
-	Pinned        bool     `json:"pinned"`
+type seedDevice struct {
+	ID, Name, UserName, ReportedName, Kind, OS, Fingerprint string
+	Online                                                  bool
+	Bindings                                                []seedBinding
 }
 
-// SeedTag describes a sidebar or custom tag in JSON.
-type SeedTag struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Color   string `json:"color"`
-	Sidebar bool   `json:"sidebar"`
+type seedBinding struct {
+	ID, InstanceID, State, Connection, ConnectionPath, LastError string
+	SyncEnabled                                                  bool
+	LatencyMs                                                    int64
 }
 
-// SeedDevice describes a peer device row in JSON.
-type SeedDevice struct {
-	ID           string                  `json:"id"`
-	Name         string                  `json:"name"`
-	UserName     string                  `json:"userName"`
-	ReportedName string                  `json:"reportedName"`
-	DeviceID     string                  `json:"deviceId"`
-	Icon         string                  `json:"icon"`
-	Kind         string                  `json:"kind"`
-	OS           string                  `json:"os"`
-	Online       bool                    `json:"online"`
-	LastSeen     string                  `json:"lastSeen"`
-	Fingerprint  string                  `json:"fingerprint"`
-	Bindings     []preview.DeviceBinding `json:"bindings"`
+type seedBackend struct {
+	ID, ImplementationID, TransportKind, State string
+	Pairing, ExternalChannels                  bool
 }
 
-// LoadDesktopSeed loads a JSON seed file and overlays it onto the default desktop fixture.
-func LoadDesktopSeed(path, page, theme string) (preview.Desktop, error) {
-	base := fixtures.Desktop(page, theme)
+type seedChannel struct {
+	ID, Name, BackendID, LastError       string
+	Enabled, AutoApply, RemoteRevocation bool
+}
+
+type seedPending struct {
+	ID, Name, Fingerprint string
+	ByCode                bool
+	Paths                 []seedBinding
+}
+
+type seedCandidate struct {
+	ID, Name, Introducer, BackendID string
+}
+
+func loadSeed(path, theme string) (fixtures.Data, error) {
+	base := fixtures.Desktop(theme)
 	if path == "" {
 		return base, nil
 	}
-	doc, err := readSeedDocument(path)
-	if err != nil {
-		return preview.Desktop{}, err
-	}
-	applyDesktopSeed(&base, doc)
-	return base, nil
-}
-
-// LoadQuickSeed loads a JSON seed file and overlays it onto the default quick-panel fixture.
-func LoadQuickSeed(path, theme, mode string) (preview.Quick, error) {
-	base := fixtures.Quick(theme, mode)
-	if path == "" {
-		return base, nil
-	}
-	doc, err := readSeedDocument(path)
-	if err != nil {
-		return preview.Quick{}, err
-	}
-	if len(doc.QuickEntries) > 0 {
-		base.Entries = slices.Clone(doc.QuickEntries)
-	}
-	return base, nil
-}
-
-func readSeedDocument(path string) (SeedDocument, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return SeedDocument{}, fmt.Errorf("read seed %s: %w", path, err)
+		return fixtures.Data{}, fmt.Errorf("read seed %s: %w", path, err)
 	}
 	var doc SeedDocument
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return SeedDocument{}, fmt.Errorf("parse seed %s: %w", path, err)
+		return fixtures.Data{}, fmt.Errorf("parse seed %s: %w", path, err)
 	}
-	return doc, nil
-}
-
-func applyDesktopSeed(d *preview.Desktop, doc SeedDocument) {
-	if doc.DeviceName != "" {
-		d.DeviceName = doc.DeviceName
-	}
-	if doc.Layout != "" {
-		d.Layout = doc.Layout
-	}
+	base.Config.DeviceName = cmp.Or(doc.DeviceName, base.Config.DeviceName)
+	base.Status.Name = base.Config.DeviceName
+	base.Layout = cmp.Or(doc.Layout, base.Layout)
 	if len(doc.Entries) > 0 {
-		entries := make([]preview.Entry, 0, len(doc.Entries))
-		for _, item := range doc.Entries {
-			kind := parseContentKind(item.Kind)
-			tags := slices.Clone(item.Tags)
-			kindTag := contentKindTag(kind)
-			if !slices.Contains(tags, kindTag) {
-				tags = append(tags, kindTag)
-			}
-			entry := preview.Entry{
-				ID:            item.ID,
-				Title:         item.Title,
-				Text:          item.Text,
-				Source:        item.Source,
-				Date:          item.Date,
-				Size:          item.Size,
-				SourceAppName: item.SourceAppName,
-				SourceAppID:   item.SourceAppID,
-				Kind:          kind,
-				Tags:          tags,
-				Pinned:        item.Pinned,
-			}
-			if item.SourceAppIcon != "" {
-				entry.SourceAppIcon = fixtures.AppIcon(item.SourceAppIcon)
-			}
-			entries = append(entries, entry)
-		}
-		d.Entries = entries
-		if doc.Selected != "" {
-			d.Selected = doc.Selected
-		} else if len(entries) > 0 {
-			d.Selected = entries[0].ID
-		}
+		base.Entries = doc.Entries
+		base.Selected = cmp.Or(doc.Selected, doc.Entries[0].ID)
 	}
 	if len(doc.Tags) > 0 {
-		tags := make([]preview.Tag, 0, len(doc.Tags))
-		for _, t := range doc.Tags {
-			tags = append(tags, preview.Tag{
-				ID:      t.ID,
-				Name:    t.Name,
-				Color:   desktopkit.TagColor(t.Color),
-				Sidebar: t.Sidebar,
-			})
-		}
-		d.Tags = tags
-	}
-	if len(doc.Devices) > 0 {
-		devices := make([]preview.Device, 0, len(doc.Devices))
-		for _, dev := range doc.Devices {
-			devices = append(devices, preview.Device{
-				ID:           dev.ID,
-				Name:         dev.Name,
-				UserName:     dev.UserName,
-				ReportedName: dev.ReportedName,
-				DeviceID:     dev.DeviceID,
-				Icon:         parseDeviceIcon(dev.Icon),
-				DeviceInfo:   parseDeviceInfo(dev.Kind, dev.OS),
-				Online:       dev.Online,
-				LastSeen:     dev.LastSeen,
-				Fingerprint:  dev.Fingerprint,
-				Bindings:     slices.Clone(dev.Bindings),
-			})
-		}
-		d.Devices = devices
-	}
-	if len(doc.SyncChannels) > 0 {
-		d.SyncChannels = slices.Clone(doc.SyncChannels)
-	}
-	if len(doc.Channels) > 0 {
-		d.Channels = slices.Clone(doc.Channels)
-	}
-	if len(doc.Pending) > 0 {
-		d.Pending = slices.Clone(doc.Pending)
-	}
-	if len(doc.Candidates) > 0 {
-		d.Candidates = slices.Clone(doc.Candidates)
+		base.SetTags(doc.Tags)
 	}
 	if len(doc.QuickEntries) > 0 {
-		d.Quick.Entries = slices.Clone(doc.QuickEntries)
+		base.QuickEntries = doc.QuickEntries
+	}
+	applySeedDevices(&base, doc)
+	return base, nil
+}
+
+func applySeedDevices(base *fixtures.Data, doc SeedDocument) {
+	now := time.Now()
+	if len(doc.Devices) > 0 {
+		base.Status.Peers = slices.DeleteFunc(base.Status.Peers, func(peer api.PeerStatus) bool { return peer.Kind != "external" })
+		for _, d := range doc.Devices {
+			if d.ID != "local" {
+				base.Status.Peers = append(base.Status.Peers, d.peer(now))
+			}
+		}
+	}
+	if len(doc.Channels) > 0 {
+		base.Status.Peers = slices.DeleteFunc(base.Status.Peers, func(peer api.PeerStatus) bool { return peer.Kind == "external" })
+		for _, ch := range doc.Channels {
+			base.Status.Peers = append(base.Status.Peers, api.PeerStatus{
+				ID: ch.ID, Name: ch.Name, Kind: "external", BackendID: ch.BackendID, LastError: ch.LastError,
+				Enabled: ch.Enabled, AutoApply: ch.AutoApply, RemoteRevocation: ch.RemoteRevocation, Revision: 1, LastSeen: now.Unix(),
+			})
+		}
+	}
+	if len(doc.SyncChannels) > 0 {
+		base.Backends = make([]api.SyncBackendInfo, len(doc.SyncChannels))
+		for i, backend := range doc.SyncChannels {
+			base.Backends[i] = api.SyncBackendInfo{ID: backend.ID, ImplementationID: backend.ImplementationID, TransportKind: backend.TransportKind, State: backend.State, Pairing: backend.Pairing, ExternalChannels: backend.ExternalChannels}
+		}
+	}
+	if len(doc.Pending) > 0 {
+		base.Status.Pending = make([]api.PendingPeer, len(doc.Pending))
+		for i, pending := range doc.Pending {
+			base.Status.Pending[i] = pending.peer(now)
+		}
+	}
+	if len(doc.Candidates) > 0 {
+		base.Candidates = make([]api.Candidate, len(doc.Candidates))
+		for i, candidate := range doc.Candidates {
+			base.Candidates[i] = api.Candidate{ID: candidate.ID, Name: candidate.Name, BackendID: candidate.BackendID, IntroducedBy: []string{candidate.Introducer}, LastSeen: now.Unix()}
+		}
 	}
 }
 
-func parseContentKind(raw string) desktopkit.ContentKind {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "code":
-		return desktopkit.KindCode
-	case "image":
-		return desktopkit.KindImage
-	case "file", "files":
-		return desktopkit.KindFile
-	default:
-		return desktopkit.KindText
+func (d seedDevice) peer(now time.Time) api.PeerStatus {
+	out := api.PeerStatus{
+		ID: d.ID, Name: d.Name, UserName: d.UserName, ReportedName: cmp.Or(d.ReportedName, d.Name),
+		Fingerprint: d.Fingerprint, Connected: d.Online, DeviceInfo: parseDeviceInfo(d.Kind, d.OS), Revision: 1, LastSeen: now.Unix(),
+	}
+	for _, b := range d.Bindings {
+		out.Bindings = append(out.Bindings, b.binding(now))
+	}
+	return out
+}
+
+func (p seedPending) peer(now time.Time) api.PendingPeer {
+	out := api.PendingPeer{ID: p.ID, Name: p.Name, Fingerprint: p.Fingerprint, ByCode: p.ByCode, Time: now.Unix(), Revision: 1}
+	for _, b := range p.Paths {
+		out.Paths = append(out.Paths, b.binding(now))
+		out.Bindings = append(out.Bindings, api.BindingApproval{ID: b.ID, Revision: 1})
+	}
+	return out
+}
+
+func (b seedBinding) binding(now time.Time) engine.DeviceBinding {
+	return engine.DeviceBinding{
+		ID: b.ID, InstanceID: b.InstanceID, State: b.State, SyncEnabled: b.SyncEnabled,
+		Policy: engine.DefaultBindingSyncPolicy(), Connection: engine.Connection(b.Connection),
+		ConnectionPath: b.ConnectionPath, LastError: b.LastError, LatencyMs: b.LatencyMs,
+		LastCheckedMs: now.UnixMilli(), LastActiveMs: now.UnixMilli(), Revision: 1,
 	}
 }
 
-func contentKindTag(kind desktopkit.ContentKind) string {
-	switch kind {
-	case desktopkit.KindImage:
-		return plugin.TagImage
-	case desktopkit.KindFile:
-		return plugin.TagFiles
-	default:
-		return plugin.TagText
+func parseDeviceInfo(kind, osName string) *engine.DeviceInfo {
+	kinds := map[string]engine.DeviceKind{"phone": engine.DeviceKindPhone, "unknown": engine.DeviceKindUnknown}
+	systems := map[string]engine.DeviceOS{
+		"macos": engine.DeviceOSMacOS, "darwin": engine.DeviceOSMacOS, "windows": engine.DeviceOSWindows,
+		"linux": engine.DeviceOSLinux, "android": engine.DeviceOSAndroid, "ios": engine.DeviceOSiOS,
 	}
-}
-
-func parseDeviceIcon(raw string) desktopkit.IconName {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "phone":
-		return desktopkit.IconPhone
-	default:
-		return desktopkit.IconDesktop
+	return &engine.DeviceInfo{
+		Kind: cmp.Or(kinds[strings.ToLower(strings.TrimSpace(kind))], engine.DeviceKindComputer),
+		OS:   cmp.Or(systems[strings.ToLower(strings.TrimSpace(osName))], engine.DeviceOSUnknown),
 	}
-}
-
-func parseDeviceInfo(kindRaw, osRaw string) *engine.DeviceInfo {
-	kind := engine.DeviceKindComputer
-	switch strings.ToLower(strings.TrimSpace(kindRaw)) {
-	case "phone":
-		kind = engine.DeviceKindPhone
-	case "unknown":
-		kind = engine.DeviceKindUnknown
-	}
-	devOS := engine.DeviceOSUnknown
-	switch strings.ToLower(strings.TrimSpace(osRaw)) {
-	case "macos", "darwin":
-		devOS = engine.DeviceOSMacOS
-	case "windows":
-		devOS = engine.DeviceOSWindows
-	case "linux":
-		devOS = engine.DeviceOSLinux
-	case "android":
-		devOS = engine.DeviceOSAndroid
-	case "ios":
-		devOS = engine.DeviceOSiOS
-	}
-	return &engine.DeviceInfo{Kind: kind, OS: devOS}
 }

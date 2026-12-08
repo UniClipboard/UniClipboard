@@ -199,9 +199,9 @@ function buildTriagePrompt() {
     "`unic-desktop-demo` 当前支持以下页面（使用离线合成数据，不含真实 unicd IPC）：",
     "- history: 剪贴板历史主工作区（侧边栏标签、搜索、列表、右侧详情预览）",
     "- devices: 设备管理工作区（本机、已配对设备、通道、待审批、候选设备）",
-    "- audit: 审计日志工作区（审计记录列表 + 右侧详情时间线、同步目标路由、P2P/中转接收卡片）",
+    "- audit: 审计日志工作区（审计记录列表 + 右侧详情时间线、同步目标路由、P2P/中转接收卡片；性能统计的 CPU、内存趋势、时间窗与后台进程）",
     "- plugins: 插件工作区（插件市场与配置视图）",
-    "- settings: 设置工作区（外观、通用、快捷键、存储、备份、诊断、关于）",
+    "- settings: 设置工作区（外观、通用、快捷键、云用量、存储、备份、诊断、关于）",
     "- quick-panel: 快捷剪贴板浮窗（紧凑搜索、键盘上下切换）",
     ...OVERLAY_TARGETS.map(({ page, title, goal }) => `- ${page}: ${title}（${goal}）`),
     "",
@@ -393,6 +393,17 @@ function buildFallbackStepsFromTree(target, nodes) {
     }
     return steps;
   }
+  if (target.page === "audit" && target.id === "audit-perf") {
+    const perf = nodes?.find((node) => node.label === "性能统计" && node.bounds?.width > 0);
+    if (perf) {
+      steps.push(
+        { action: "click", nodeId: perf.id, role: perf.role, label: perf.label, caption: "打开性能统计" },
+        { action: "observe", ms: 900, caption: "查看 CPU、内存和后台进程" },
+        { action: "screenshot", name: "performance", caption: "审计性能统计" },
+      );
+    }
+    return steps;
+  }
   const clickable = (nodes || []).filter(
     (n) =>
       ["button", "listitem", "tab", "switch", "checkbox", "row"].includes(String(n.role || "").toLowerCase()) &&
@@ -459,6 +470,9 @@ function buildFallbackTriage(files, reason) {
   const impactedAreas = targets.map(({ title }) => ({ surface: title, reason: "检测到对应浮窗实现变更" }));
   if (/audit/.test(joined)) {
     impactedAreas.push({ surface: "审计日志工作区", reason: "检测到 audit 视图或详情组件变更" });
+    if (/audit_perf|demoapi\/audit/.test(joined)) {
+      targets.push({ id: "audit-perf", title: "审计性能统计", page: "audit", theme: "light", width: 1280, height: 820, goal: "切换到性能统计，查看时间窗、CPU、内存趋势和后台进程" });
+    }
     targets.push(
       { id: "audit-light", title: "审计日志与传输路径详情（浅色）", page: "audit", theme: "light", width: 1280, height: 780, goal: "浏览审计列表并切换多条记录查看传输路径与时间线" },
       { id: "audit-dark", title: "审计日志与传输路径详情（深色）", page: "audit", theme: "dark", width: 1280, height: 780, goal: "检查深色模式下审计详情卡片与状态色对比度" },

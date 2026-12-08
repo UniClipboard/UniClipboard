@@ -8,7 +8,7 @@ The visual source is official MIT BoardUI export `ec5c5eb3e29c2441be63b9422cd54f
 
 The page composition has historical lineage in local `main` commit `8dd3796f8bbb6b1e1e07ee352a4e65e4341f56e7`; the Quick Panel interaction model has a separate GPUI lineage documented in its [guide](QUICK-PANEL-DEMO.md). Those references explain product structure. They do not select the current visual skin or establish BoardUI pixel parity.
 
-The standalone demo uses 22 fabricated history entries and four devices. Operations remain in memory. Restarting restores fixtures. Copy/send show simulated effects; they do not write the system clipboard or send data. Settings retain session values without configuring the OS or real application. The production entry instead uses the live service binding and its normal setup/runtime lifecycle.
+The standalone demo uses fabricated history and devices. The GUI and Quick Panel send requests through the production local API client to an in-process handler. Copy, send and configuration requests only change in-memory state. Restarting restores the fixtures. The production entry connects to the local service over a socket.
 
 | Current owner | Responsibility |
 | --- | --- |
@@ -40,7 +40,7 @@ Run one demo process at a time. Other initial states:
 .build/unic-desktop-demo --theme dark --page quick-panel
 ```
 
-Pages are `history`, `devices`, `settings` and `quick-panel`. Color modes are `system`, `light` and `dark`. There is one BoardUI presentation on all three OS targets. Old skin environment overrides are not a supported selection path. Setup and unlock preview routes are rejected; production first-install setup remains a separate live flow.
+Workspaces are `history`, `devices`, `audit`, `plugins`, and `settings`. Use `quick-panel` to open the standalone panel. Use `--seed <path>` to load a synthetic recorder seed. Color modes are `system`, `light` and `dark`. There is one BoardUI presentation on all three OS targets. Old skin environment overrides are not a supported selection path. Setup and unlock preview routes are rejected; production first-install setup remains a separate live flow.
 
 The default main demo client area is 1100×720 DIP. On macOS the native host keeps real traffic lights at (14,18) DIP. History and Settings reach the window top with one 52-DIP toolbar/traffic-light band. The sidebar clears the lights; its toggle stays outside the animated sidebar. When collapsed, the toolbar controls clear the native safe area. There is no separate application-name title row or replacement window button. Windows/Linux native frame behavior remains a host concern. The reusable `boardui-demo` provides a separate, bounded synthetic settings form for component/reference comparison; it does not demonstrate every product page.
 

@@ -522,7 +522,7 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 }
 
 func (d *viewState) requestRestart(restartService bool) {
-	if d.live == nil || d.live.restartApp == nil || d.live.restarting {
+	if d.live.restartApp == nil || d.live.restarting {
 		return
 	}
 	l := d.live
@@ -545,7 +545,7 @@ func (d *viewState) requestRestart(restartService bool) {
 }
 
 func (d *viewState) requestStopServiceAndQuit() {
-	if d.live == nil || d.live.stopServiceAndQuit == nil || d.live.stoppingService {
+	if d.live.stopServiceAndQuit == nil || d.live.stoppingService {
 		return
 	}
 	l := d.live

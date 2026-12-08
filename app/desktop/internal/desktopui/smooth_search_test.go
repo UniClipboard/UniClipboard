@@ -35,7 +35,7 @@ func testBitmap(w, h int) *ui.Bitmap {
 }
 
 func TestHistoryHighlightTermsCoverage(t *testing.T) {
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.live = &liveState{}
 	// Span beyond the 90-rune title truncation must still be extracted from preview.
 	longPreview := strings.Repeat("a", 100) + "TargetKeyword tail"
@@ -77,7 +77,7 @@ func newStaticLiveState() *liveState {
 
 func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 	t.Run("stale-subtitle-preserved-during-pending-query", func(t *testing.T) {
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
 		l.loaded = true
 		l.foregroundLoading = true
@@ -110,7 +110,7 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 
 	t.Run("cold-start-skeleton-keeps-split-geometry", func(t *testing.T) {
 		for _, layout := range []string{"list", "grid"} {
-			d := newDemo("history", "light")
+			d := newFixtureDesktop(t, "history", "light")
 			d.layout = layout
 			d.entries = nil
 			d.selected = ""
@@ -131,7 +131,7 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 
 func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
-		d := newDemo("history", theme)
+		d := newFixtureDesktop(t, "history", theme)
 		d.query = "release"
 		l := newStaticLiveState()
 		l.loaded = true
@@ -204,12 +204,12 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 }
 
 func TestQuickPanelDebouncePreservesRows(t *testing.T) {
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.live = newStaticLiveState()
 	d.live.loaded = true
 	p := &quickPanelState{
-		theme:    "light",
-		mode:     "history",
+		theme: "light",
+
 		visible:  true,
 		hovered:  -1,
 		keyboard: true,
@@ -513,7 +513,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 	// ---------------- 1. Static 2x HiDPI Screenshots ----------------
 	// Shot 01: List + Detail search highlights (Light)
 	{
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
 		l.loaded = true
 		d.query = "release"
@@ -532,7 +532,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 
 	// Shot 02: Grid + 436px Floating Detail Drawer + Shimmer uncached image card + Highlights (Dark)
 	{
-		d := newDemo("history", "dark")
+		d := newFixtureDesktop(t, "history", "dark")
 		d.layout = "grid"
 		d.inspector = true
 		d.query = "release"
@@ -553,7 +553,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 
 	// Shot 03: Slow Query (>120ms) — 2px Top Hairline Progress + Inline Spinner + Muted Subtitle + Coordinated Dual-Pane Dim
 	{
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		d.query = "release"
 		l := newStaticLiveState()
 		l.loaded = true
@@ -581,7 +581,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 
 	// Shot 04: Progressive Detail Image Blur-up (Cached Thumbnail -> Full-Res + "正在加载原图…" badge)
 	{
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
 		l.loaded = true
 		l.detailLoadingSince = time.Now().Add(-300 * time.Millisecond)
@@ -602,7 +602,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 
 	// Shot 05: Cold-Start Structural Skeleton (>120ms, Split List + Detail preserved)
 	{
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		d.entries = nil
 		d.selected = ""
 		l := newStaticLiveState()
@@ -620,12 +620,12 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 
 	// Shot 06: Quick Panel 300ms Debounce Stale-While-Revalidate (Rows preserved + Live Highlight + 2px Hairline)
 	{
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
 		l.loaded = true
 		d.live = l
 		p := &quickPanelState{
-			theme: "light", mode: "history", visible: true, hovered: -1, keyboard: true,
+			theme: "light", visible: true, hovered: -1, keyboard: true,
 			live:  &quickLive{d: d},
 			query: "docker",
 			rows: []qpEntry{
@@ -658,7 +658,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		frameIdx := 0
 		const dt = 42 * time.Millisecond
 
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		d.entries = nil
 		d.selected = ""
 		l := newStaticLiveState()
@@ -752,7 +752,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		frameIdx := 0
 		const dt = 42 * time.Millisecond
 
-		d := newDemo("history", "light")
+		d := newFixtureDesktop(t, "history", "light")
 		l := newStaticLiveState()
 		l.loaded = true
 		d.live = l
@@ -765,7 +765,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 			{id: "q5", title: "docker-release-checksums.txt", kind: "文件", source: "Linux", age: "昨天"},
 		}
 		p := &quickPanelState{
-			theme: "light", mode: "history", visible: true, hovered: -1, keyboard: true,
+			theme: "light", visible: true, hovered: -1, keyboard: true,
 			live: &quickLive{d: d},
 			rows: allRows,
 		}

@@ -112,9 +112,6 @@ func (d *viewState) auditPerfShowBusy() bool {
 }
 
 func (d *viewState) refreshAuditPerf() {
-	if d.live == nil {
-		return
-	}
 	d.live.loadAuditPerf(d, true)
 }
 

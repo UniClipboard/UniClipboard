@@ -238,7 +238,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/service/internal/server` | Service-owned HTTP routes and socket listener |
 | `app/service/internal/extapi`, `app/service/internal/exttoken` | External clipboard HTTP and SSE routes, request limits, profile bearer token |
 | `app/service/internal/host/external_api.go` | External listener lifecycle, adapter dispatch, Engine imports and commits |
-| `internal/localapi` | Shared protocol DTOs and clients |
+| `internal/localapi` | Shared protocol DTOs, the production socket client, and the in-process HTTP transport used by the Desktop demo |
 | `internal/localconfig`, `internal/localpaths` | Shared local configuration and state paths |
 | `app/desktop/internal/lifecycle` | Serialized service acquisition, parent pipe and saved login intent |
 | `internal/servicelifecycle` | Generation, lifetime mode, usage leases and owner EOF detection |

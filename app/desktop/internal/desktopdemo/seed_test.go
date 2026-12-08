@@ -6,7 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -51,23 +52,26 @@ func TestLoadDesktopSeedOverlaysEntriesAndTags(t *testing.T) {
 	if err := os.WriteFile(path, []byte(payload), 0o600); err != nil {
 		t.Fatalf("write seed: %v", err)
 	}
-	got, err := LoadDesktopSeed(path, "history", "dark")
+	got, err := loadSeed(path, "dark")
 	if err != nil {
 		t.Fatalf("LoadDesktopSeed: %v", err)
 	}
-	if got.DeviceName != "Studio Mac" || got.Selected != "e-code" {
-		t.Fatalf("unexpected header: device=%q selected=%q", got.DeviceName, got.Selected)
+	if got.Status.Name != "Studio Mac" || got.Selected != "e-code" {
+		t.Fatalf("unexpected header: device=%q selected=%q", got.Status.Name, got.Selected)
 	}
 	if len(got.Entries) != 2 {
 		t.Fatalf("expected 2 entries, got %d", len(got.Entries))
 	}
-	if got.Entries[0].Kind != desktopkit.KindCode || got.Entries[0].SourceAppIcon == nil {
-		t.Fatalf("expected code entry with resolved vscode icon")
+	client := api.NewClientWithHandler(demoapi.New(got, ""))
+	code, err := client.GetHistory(t.Context(), "e-code")
+	if err != nil || code.Kind != "text" || code.SourceApplication == nil || len(code.SourceApplication.IconPNG) == 0 {
+		t.Fatalf("code entry did not retain its application icon: %v", err)
 	}
-	if !slices.Contains(got.Entries[0].Tags, plugin.TagText) {
-		t.Fatalf("expected code entry to include %q tag, got %v", plugin.TagText, got.Entries[0].Tags)
+	if !slices.Contains(code.Tags, plugin.TagText) {
+		t.Fatalf("code entry did not include %q: %v", plugin.TagText, code.Tags)
 	}
-	if got.Entries[1].Kind != desktopkit.KindImage || !slices.Contains(got.Entries[1].Tags, plugin.TagImage) {
-		t.Fatalf("expected image entry to include %q tag, got %v", plugin.TagImage, got.Entries[1].Tags)
+	image, err := client.GetHistory(t.Context(), "e-img")
+	if err != nil || image.Kind != "image" || !slices.Contains(image.Tags, plugin.TagImage) {
+		t.Fatalf("image entry did not retain its content kind and tag: %v", err)
 	}
 }

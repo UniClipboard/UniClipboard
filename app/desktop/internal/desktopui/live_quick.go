@@ -31,10 +31,10 @@ type quickLive struct {
 }
 
 func newLiveQuick(ctx context.Context, client *api.Client, theme string, root func(string)) *quickPanelState {
-	p := &quickPanelState{theme: theme, mode: "history", visible: true, hovered: -1, keyboard: true}
+	p := &quickPanelState{theme: theme, visible: true, hovered: -1, keyboard: true}
 	desktop := NewDesktop(ctx, client)
 	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4)}
-	p.live.d.live.queryOverride = func() engine.HistorySearchQuery { return p.searchQuery() }
+	p.live.d.queryOverride = func() engine.HistorySearchQuery { return p.searchQuery() }
 	return p
 }
 func (p *quickPanelState) searchQuery() engine.HistorySearchQuery {
@@ -126,10 +126,8 @@ drained:
 		resultsChanged := q.seen != l.appliedSerial
 		q.seen, q.contentSeen = l.appliedSerial, l.contentSerial
 		old := ""
-		if !q.resetSelection {
-			if a := p.active(); a != nil {
-				old = a.id
-			}
+		if !q.resetSelection && p.selected >= 0 && p.selected < len(p.rows) {
+			old = p.rows[p.selected].id
 		}
 		p.entries = nil
 		for _, v := range d.entries {
@@ -179,23 +177,16 @@ drained:
 	benchNotifyView(d)
 }
 func (p *quickPanelState) quickImageSize(e qpEntry) (float32, float32) {
-	if p.live != nil {
-		for _, v := range p.live.d.entries {
-			if v.id == e.id {
-				return imageDimensions(v)
-			}
+	for _, v := range p.live.d.entries {
+		if v.id == e.id {
+			return imageDimensions(v)
 		}
 	}
-	return ui.ImageSize(p.previewImage)
+
+	return 0, 0
 }
 
 func (p *quickPanelState) quickImage(e qpEntry) bitmapPreview {
-	if p.live == nil {
-		if e.kind == "图片" || qpIsSingleImageFile(e) {
-			return bitmapPreview{source: p.previewImage}
-		}
-		return bitmapPreview{}
-	}
 	for _, v := range p.live.d.entries {
 		if v.id == e.id {
 			return v.bitmapPreview()
@@ -204,9 +195,6 @@ func (p *quickPanelState) quickImage(e qpEntry) bitmapPreview {
 	return bitmapPreview{}
 }
 func (p *quickPanelState) quickImageAvailable(e qpEntry) bool {
-	if p.live == nil {
-		return p.previewImage != nil && (e.kind == "图片" || qpIsSingleImageFile(e))
-	}
 	for _, v := range p.live.d.entries {
 		if v.id == e.id {
 			return v.picture != nil || v.image != nil
@@ -215,7 +203,7 @@ func (p *quickPanelState) quickImageAvailable(e qpEntry) bool {
 	return false
 }
 func (p *quickPanelState) quickImageLoading(e qpEntry) bool {
-	if p.live == nil || e.kind != "文件" || e.lost {
+	if e.kind != "文件" || e.lost {
 		return false
 	}
 	l := p.live.d.live

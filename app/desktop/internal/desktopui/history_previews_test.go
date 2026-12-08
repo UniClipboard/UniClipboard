@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
@@ -32,70 +32,62 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		t.Fatal("invalid test json")
 	}
 
-	data := preview.Desktop{
-		Page:     "history",
-		Theme:    "light",
-		Layout:   "list",
-		Selected: "otp-msg",
-		Entries: []preview.Entry{
-			{
-				ID:     "otp-msg",
-				Title:  "【示例】验证码为 004217，10 分钟内有效。",
-				Text:   "【示例】验证码为 004217，10 分钟内有效。",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 15:40",
-			},
-			{
-				ID:     "otp-bare",
-				Title:  "004318",
-				Text:   " 004318 ",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 15:39",
-			},
-			{
-				ID:     "color-rgb",
-				Title:  "rgb(59, 130, 246)",
-				Text:   "rgb(59, 130, 246)",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 15:38",
-			},
-			{
-				ID:     "color-light",
-				Title:  "#f5f5f4",
-				Text:   "#f5f5f4",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 15:37",
-			},
-			{
-				ID:     "json-obj",
-				Title:  jsonDoc,
-				Text:   jsonDoc,
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Date:   "今天 15:36",
-			},
-			{
-				ID:     "qr-url",
-				Title:  "qr-url.png",
-				Kind:   desktopkit.KindImage,
-				Source: "local",
-				Date:   "今天 15:35",
-			},
-			{
-				ID:     "qr-text",
-				Title:  "qr-text.png",
-				Kind:   desktopkit.KindImage,
-				Source: "local",
-				Date:   "今天 15:34",
-			},
+	desk := newFixtureHistory(t, "list", "otp-msg", []fixtures.EntrySeed{
+		{
+			ID:     "otp-msg",
+			Title:  "【示例】验证码为 004217，10 分钟内有效。",
+			Text:   "【示例】验证码为 004217，10 分钟内有效。",
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 15:40",
 		},
-	}
-
-	desk := NewPreview(data)
+		{
+			ID:     "otp-bare",
+			Title:  "004318",
+			Text:   " 004318 ",
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 15:39",
+		},
+		{
+			ID:     "color-rgb",
+			Title:  "rgb(59, 130, 246)",
+			Text:   "rgb(59, 130, 246)",
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 15:38",
+		},
+		{
+			ID:     "color-light",
+			Title:  "#f5f5f4",
+			Text:   "#f5f5f4",
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 15:37",
+		},
+		{
+			ID:     "json-obj",
+			Title:  jsonDoc,
+			Text:   jsonDoc,
+			Kind:   "text",
+			Source: "local",
+			Date:   "今天 15:36",
+		},
+		{
+			ID:     "qr-url",
+			Title:  "qr-url.png",
+			Kind:   "image",
+			Source: "local",
+			Date:   "今天 15:35",
+		},
+		{
+			ID:     "qr-text",
+			Title:  "qr-text.png",
+			Kind:   "image",
+			Source: "local",
+			Date:   "今天 15:34",
+		},
+	})
 	desk.d.entries[0].verificationCode = "004217"
 	desk.d.entries[1].verificationCode = "004318"
 	desk.d.entries[2].colorPreview = &blue
@@ -105,7 +97,6 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	desk.d.entries[5].qrPreview = "https://example.invalid/share"
 	desk.d.entries[6].image = qrImg
 	desk.d.entries[6].qrPreview = "WIFI:T:WPA;S:Studio;P:secret;;"
-	desk.d.previewImage = qrImg
 
 	var copied []string
 	var opened string
@@ -369,17 +360,11 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		VideoCount: 1,
 	}
 
-	desk := NewPreview(preview.Desktop{
-		Page:     "history",
-		Theme:    "light",
-		Layout:   "list",
-		Selected: "vid-4k",
-		Entries: []preview.Entry{
-			{ID: "vid-4k", Title: "unic-demo-4k.mp4", Text: "unic-demo-4k.mp4", Kind: desktopkit.KindFile, Source: "local", Size: "184.2 MB", Date: "今天 14:26"},
-			{ID: "vid-portrait", Title: "IMG_4821.MOV", Text: "IMG_4821.MOV", Kind: desktopkit.KindFile, Source: "local", Size: "41.2 MB", Date: "今天 11:08"},
-			{ID: "vid-muted", Title: "bug-repro.webm", Text: "bug-repro.webm", Kind: desktopkit.KindFile, Source: "local", Size: "4.8 MB", Date: "今天 09:42"},
-			{ID: "vid-multi", Title: "teaser-zh.mp4", Text: "teaser-zh.mp4\nsubtitles.srt", Kind: desktopkit.KindFile, Source: "local", Size: "78.4 MB", Date: "昨天 19:15"},
-		},
+	desk := newFixtureHistory(t, "list", "vid-4k", []fixtures.EntrySeed{
+		{ID: "vid-4k", Title: "unic-demo-4k.mp4", Text: "unic-demo-4k.mp4", Kind: "file", Source: "local", Size: "184.2 MB", Date: "今天 14:26"},
+		{ID: "vid-portrait", Title: "IMG_4821.MOV", Text: "IMG_4821.MOV", Kind: "file", Source: "local", Size: "41.2 MB", Date: "今天 11:08"},
+		{ID: "vid-muted", Title: "bug-repro.webm", Text: "bug-repro.webm", Kind: "file", Source: "local", Size: "4.8 MB", Date: "今天 09:42"},
+		{ID: "vid-multi", Title: "teaser-zh.mp4", Text: "teaser-zh.mp4\nsubtitles.srt", Kind: "file", Source: "local", Size: "78.4 MB", Date: "昨天 19:15"},
 	})
 	desk.d.entries[0].videoPreview = &vp4K
 	desk.d.entries[1].videoPreview = &vpPortrait
@@ -481,51 +466,45 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 }
 
 func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
-	desk := NewPreview(preview.Desktop{
-		Page:     "history",
-		Theme:    "light",
-		Layout:   "grid",
-		Selected: "link-text",
-		Entries: []preview.Entry{
-			{
-				ID:            "link-text",
-				Title:         "https://preview.docs.uniclipboard.app/guide/audit",
-				Text:          "https://preview.docs.uniclipboard.app/guide/audit",
-				Kind:          desktopkit.KindText,
-				Source:        "local",
-				SourceAppName: "Google Chrome",
-				Size:          "64 B",
-				Date:          "今天 09:58",
-				Tags:          []string{"builtin:link"},
-			},
-			{
-				ID:     "vid-sparse",
-				Title:  "ScreenRecording_12-02-2026 10.32.45.mp4",
-				Text:   "ScreenRecording_12-02-2026 10.32.45.mp4",
-				Kind:   desktopkit.KindFile,
-				Source: "M02 Physical",
-				Size:   "1.5 MB",
-				Date:   "今天 09:56",
-			},
-			{
-				ID:     "vid-rich",
-				Title:  "unic-demo-4k.mp4",
-				Text:   "unic-demo-4k.mp4",
-				Kind:   desktopkit.KindFile,
-				Source: "local",
-				Size:   "184.2 MB",
-				Date:   "今天 09:50",
-			},
-			{
-				ID:     "link-no-app",
-				Title:  "https://docs.uniclipboard.app/architecture",
-				Text:   "https://docs.uniclipboard.app/architecture",
-				Kind:   desktopkit.KindText,
-				Source: "local",
-				Size:   "48 B",
-				Date:   "今天 09:45",
-				Tags:   []string{"builtin:link"},
-			},
+	desk := newFixtureHistory(t, "grid", "link-text", []fixtures.EntrySeed{
+		{
+			ID:            "link-text",
+			Title:         "https://preview.docs.uniclipboard.app/guide/audit",
+			Text:          "https://preview.docs.uniclipboard.app/guide/audit",
+			Kind:          "text",
+			Source:        "local",
+			SourceAppName: "Google Chrome",
+			Size:          "64 B",
+			Date:          "今天 09:58",
+			Tags:          []string{"builtin:link"},
+		},
+		{
+			ID:     "vid-sparse",
+			Title:  "ScreenRecording_12-02-2026 10.32.45.mp4",
+			Text:   "ScreenRecording_12-02-2026 10.32.45.mp4",
+			Kind:   "file",
+			Source: "M02 Physical",
+			Size:   "1.5 MB",
+			Date:   "今天 09:56",
+		},
+		{
+			ID:     "vid-rich",
+			Title:  "unic-demo-4k.mp4",
+			Text:   "unic-demo-4k.mp4",
+			Kind:   "file",
+			Source: "local",
+			Size:   "184.2 MB",
+			Date:   "今天 09:50",
+		},
+		{
+			ID:     "link-no-app",
+			Title:  "https://docs.uniclipboard.app/architecture",
+			Text:   "https://docs.uniclipboard.app/architecture",
+			Kind:   "text",
+			Source: "local",
+			Size:   "48 B",
+			Date:   "今天 09:45",
+			Tags:   []string{"builtin:link"},
 		},
 	})
 	desk.d.entries[0].linkPreview = &linkPreviewInfo{
@@ -598,16 +577,10 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 }
 
 func TestArchiveAndTablePreviewsRender(t *testing.T) {
-	desk := NewPreview(preview.Desktop{
-		Page:     "history",
-		Layout:   "list",
-		Theme:    "light",
-		Selected: "arch",
-		Entries: []preview.Entry{
-			{ID: "arch", Title: "unic-diagnostics-20261208T015328Z.zip", Text: "unic-diagnostics-20261208T015328Z.zip", Source: "iPhone", Date: "今天 09:58", Size: "25.4 KB", Kind: desktopkit.KindFile},
-			{ID: "tbl", Title: "sync-latency-benchmark.csv", Text: "sync-latency-benchmark.csv", Source: "MacBook Pro", Date: "今天 09:50", Size: "12.8 KB", Kind: desktopkit.KindFile},
-			{ID: "xlsx", Title: "Q4-release-metrics.xlsx", Text: "Q4-release-metrics.xlsx", Source: "Mac Studio", Date: "今天 09:42", Size: "84.2 KB", Kind: desktopkit.KindFile},
-		},
+	desk := newFixtureHistory(t, "list", "arch", []fixtures.EntrySeed{
+		{ID: "arch", Title: "unic-diagnostics-20261208T015328Z.zip", Text: "unic-diagnostics-20261208T015328Z.zip", Source: "iPhone", Date: "今天 09:58", Size: "25.4 KB", Kind: "file"},
+		{ID: "tbl", Title: "sync-latency-benchmark.csv", Text: "sync-latency-benchmark.csv", Source: "MacBook Pro", Date: "今天 09:50", Size: "12.8 KB", Kind: "file"},
+		{ID: "xlsx", Title: "Q4-release-metrics.xlsx", Text: "Q4-release-metrics.xlsx", Source: "Mac Studio", Date: "今天 09:42", Size: "84.2 KB", Kind: "file"},
 	})
 	desk.d.entries[0].archivePreview = &builtinpreview.ArchivePreview{
 		Filename:          "unic-diagnostics-20261208T015328Z.zip",

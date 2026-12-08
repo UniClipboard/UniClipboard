@@ -201,8 +201,13 @@ func sponsorInitials(name string) string {
 	return string(unicode.ToUpper(r))
 }
 
+// SetSponsorFetcher supplies the sponsor list for the About view.
+func (s *Desktop) SetSponsorFetcher(fetch func(context.Context) ([]Sponsor, error)) {
+	s.d.about.fetchSponsors = fetch
+}
+
 func (d *viewState) ensureSponsorsLoaded() {
-	if d.live == nil || d.about.sponsorsStarted {
+	if d.about.sponsorsStarted {
 		return
 	}
 	d.about.sponsorsStarted = true
@@ -230,7 +235,7 @@ func (d *viewState) ensureSponsorsLoaded() {
 }
 
 func (d *viewState) startSponsorAvatarLoads() {
-	if d.live == nil || len(d.about.sponsors) == 0 {
+	if len(d.about.sponsors) == 0 {
 		return
 	}
 	if d.about.sponsorAvatars == nil {
@@ -272,13 +277,5 @@ func (d *viewState) startSponsorAvatarLoads() {
 			case <-l.ctx.Done():
 			}
 		}()
-	}
-}
-
-func demoSponsors() []Sponsor {
-	return []Sponsor{
-		{ID: "demo-gold", Name: "Ada Lovelace", Tier: "gold", URL: sponsorChannelURL},
-		{ID: "demo-2", Name: "Linus Torvalds", Note: "Keep shipping!", Tier: "regular", URL: githubRepositoryURL},
-		{ID: "demo-3", Name: "云端用户", Note: "跨设备同步很好用", Tier: "regular"},
 	}
 }

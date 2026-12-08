@@ -3,7 +3,6 @@ package desktopui
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 	"regexp"
 	"slices"
 	"strings"
@@ -34,8 +33,6 @@ func connectKind(s string) string {
 	}
 	return ""
 }
-
-func newPairCode() string { return fmt.Sprintf("%03d-%03d", 100+rand.IntN(900), 100+rand.IntN(900)) }
 
 // ---- Unified Surface Palette Helpers (BoardUI Tokens & desktopkit Surfaces) ----
 
@@ -191,7 +188,7 @@ func deviceApproveButton(c *ui.Context, k desktopkit.Kit, label string, disabled
 	return btn
 }
 
-// ---- Unified Derived Data Helpers (Live + Demo) ----
+// ---- Derived device data ----
 
 func (d *viewState) channelDisplayName(id string) string {
 	if id == "builtin.tailcat" {
@@ -368,11 +365,8 @@ func (d *viewState) toggleBindingExpanded(b deviceBinding, total int) {
 }
 
 func (d *viewState) globalFilesEnabled() bool {
-	if d.live != nil && d.live.loaded {
+	if d.live.loaded {
 		return d.live.config.Config.Sync.Files
-	}
-	if on, ok := d.options["syncFiles"]; ok {
-		return on
 	}
 	return true
 }
@@ -401,23 +395,6 @@ func (d *viewState) bindingTypeLockedReason(ch *syncChannel, kind string) (strin
 		}
 	}
 	return "", false
-}
-
-func (d *viewState) applyBindingPolicyUpdate(v *device, b deviceBinding, enabled *bool, next engine.BindingSyncPolicy) {
-	next = next.Normalized()
-	if d.live != nil {
-		d.setLiveBindingPolicy(b.id, b.revision, enabled, next)
-		return
-	}
-	for j := range v.bindings {
-		if v.bindings[j].id == b.id {
-			v.bindings[j].policy = next
-			if enabled != nil {
-				v.bindings[j].syncEnabled = *enabled
-			}
-			break
-		}
-	}
 }
 
 func (d *viewState) runningSyncChannels() []syncChannel {
@@ -464,46 +441,22 @@ func (d *viewState) unboundRunningPairingChannels(v device) []syncChannel {
 }
 
 func (d *viewState) globalSyncEnabled() bool {
-	if d.live != nil && d.live.loaded {
+	if d.live.loaded {
 		return d.live.config.Config.Sync.Enabled
-	}
-	if on, ok := d.options["sync"]; ok {
-		return on
 	}
 	return true
 }
 
 func (d *viewState) activePairingChannel() string {
-	if d.live != nil {
-		return d.live.pairingBackend
-	}
-	avail := d.runningPairingChannels()
-	for _, ch := range avail {
-		if ch.id == d.pairingChannelID {
-			return ch.id
-		}
-	}
-	if len(avail) > 0 {
-		d.pairingChannelID = avail[0].id
-		return d.pairingChannelID
-	}
-	return ""
+	return d.live.pairingBackend
 }
 
 func (d *viewState) setActivePairingChannel(id string, invitation bool) {
-	if d.live != nil {
-		if invitation {
-			d.cancelLiveInvitation()
-		}
-		d.live.pairingBackend = id
-		d.live.codeAttempted, d.live.ticketAttempted = false, false
-		return
-	}
-	d.pairingChannelID = id
 	if invitation {
-		d.inviteCode = newPairCode()
-		d.deviceNote = ""
+		d.cancelLiveInvitation()
 	}
+	d.live.pairingBackend = id
+	d.live.codeAttempted, d.live.ticketAttempted = false, false
 }
 
 func (d *viewState) deviceByID(id string) *device {
@@ -549,36 +502,24 @@ func (d *viewState) pendingPathNames(p pendingDevice) string {
 }
 
 func (d *viewState) openPairingSheet(forDeviceID, preferredChannel string) {
-	if d.live != nil {
-		if d.deviceTask == "" {
-			known := make(map[string]int64, len(d.live.pending))
-			for id, p := range d.live.pending {
-				known[id] = p.Revision
-			}
-			d.live.taskKnownPending = known
+	if d.deviceTask == "" {
+		known := make(map[string]int64, len(d.live.pending))
+		for id, p := range d.live.pending {
+			known[id] = p.Revision
 		}
-		avail := d.runningPairingChannels()
-		if preferredChannel != "" && slices.ContainsFunc(avail, func(ch syncChannel) bool { return ch.id == preferredChannel }) {
-			d.live.pairingBackend = preferredChannel
-		} else if !slices.ContainsFunc(avail, func(ch syncChannel) bool { return ch.id == d.live.pairingBackend }) {
-			if len(avail) > 0 {
-				d.live.pairingBackend = avail[0].id
-			} else {
-				d.live.pairingBackend = ""
-			}
-		}
-	} else {
-		avail := d.runningPairingChannels()
-		if preferredChannel != "" && slices.ContainsFunc(avail, func(ch syncChannel) bool { return ch.id == preferredChannel }) {
-			d.pairingChannelID = preferredChannel
-		} else if !slices.ContainsFunc(avail, func(ch syncChannel) bool { return ch.id == d.pairingChannelID }) {
-			if len(avail) > 0 {
-				d.pairingChannelID = avail[0].id
-			} else {
-				d.pairingChannelID = ""
-			}
+		d.live.taskKnownPending = known
+	}
+	avail := d.runningPairingChannels()
+	if preferredChannel != "" && slices.ContainsFunc(avail, func(ch syncChannel) bool { return ch.id == preferredChannel }) {
+		d.live.pairingBackend = preferredChannel
+	} else if !slices.ContainsFunc(avail, func(ch syncChannel) bool { return ch.id == d.live.pairingBackend }) {
+		if len(avail) > 0 {
+			d.live.pairingBackend = avail[0].id
+		} else {
+			d.live.pairingBackend = ""
 		}
 	}
+
 	d.deviceTaskForID = forDeviceID
 	d.setDeviceTask("invite")
 }
@@ -587,33 +528,21 @@ func (d *viewState) setDeviceTask(task string) {
 	if task != "invite" {
 		d.clearPairingQR()
 	}
-	if d.live != nil {
-		if d.deviceTask == "invite" && task != "invite" {
-			d.cancelLiveInvitation()
-		}
-		if task == "" {
-			d.deviceTaskForID = ""
-			d.live.taskKnownPending = nil
-			d.live.join = nil
-		}
-		d.deviceTask, d.fieldError, d.deviceNote = task, "", ""
-		if task == "invite" {
-			d.inviteMode = "code"
-			d.live.codeAttempted, d.live.ticketAttempted = false, false
-		}
-		if task == "connect" {
-			d.connectInput = ""
-		}
-		return
+
+	if d.deviceTask == "invite" && task != "invite" {
+		d.cancelLiveInvitation()
 	}
 	if task == "" {
 		d.deviceTaskForID = ""
+		d.live.taskKnownPending = nil
+		d.live.join = nil
 	}
 	d.deviceTask, d.fieldError, d.deviceNote = task, "", ""
-	switch task {
-	case "invite":
-		d.inviteCode, d.inviteMode = newPairCode(), "code"
-	case "connect":
+	if task == "invite" {
+		d.inviteMode = "code"
+		d.live.codeAttempted, d.live.ticketAttempted = false, false
+	}
+	if task == "connect" {
 		d.connectInput = ""
 	}
 }
@@ -621,7 +550,7 @@ func (d *viewState) setDeviceTask(task string) {
 // matchingInlinePending returns a pending request that belongs to the active pairing
 // sheet session, ignoring unrelated pre-existing pending requests captured before opening.
 func (d *viewState) matchingInlinePending() *pendingDevice {
-	if d.live == nil || (d.deviceTask != "invite" && d.deviceTask != "wait") {
+	if d.deviceTask != "invite" && d.deviceTask != "wait" {
 		return nil
 	}
 	l := d.live
@@ -673,7 +602,7 @@ func (d *viewState) ensureDeviceSelection() {
 	case id == pendingQueue || id == channelsOverview:
 		return
 	case strings.HasPrefix(id, "pending:"):
-		if d.live != nil && !d.live.loaded {
+		if !d.live.loaded {
 			return
 		}
 		pid := strings.TrimPrefix(id, "pending:")
@@ -953,7 +882,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 				if refreshBusy {
 					refreshLabel = d.tr("检测中…")
 				}
-				refreshDisabled := d.refreshingDevices || (d.live != nil && d.live.showBusy())
+				refreshDisabled := d.refreshingDevices || (d.live.showBusy())
 				if tm.Narrow {
 					if k.ToolbarIconButton(c.Key("refresh-devices"), desktopkit.ToolbarIconButtonProps{
 						Icon:     desktopkit.IconRetry,
@@ -962,9 +891,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 						Busy:     refreshBusy,
 						Disabled: refreshDisabled,
 					}).Clicked() {
-						if d.live != nil {
-							d.refreshLiveDevices("")
-						}
+						d.refreshLiveDevices("")
 					}
 				} else if k.Button(c.Key("refresh-devices"), refreshLabel, desktopkit.ButtonProps{
 					Variant:  desktopkit.Subtle,
@@ -972,9 +899,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 					Icon:     desktopkit.IconRetry,
 					Disabled: refreshDisabled,
 				}).Clicked() {
-					if d.live != nil {
-						d.refreshLiveDevices("")
-					}
+					d.refreshLiveDevices("")
 				}
 				if k.Button(c.Key("add-device"), d.tr("添加设备"), desktopkit.ButtonProps{
 					Variant: desktopkit.Primary,
@@ -1020,12 +945,8 @@ func (d *viewState) deviceSyncWarning(c *ui.Context, k desktopkit.Kit) {
 				k.Text(c.Key("t"), d.tr("全局同步已关闭"), desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true}).TextColor(fg)
 				k.Text(c.Key("s"), d.tr("所有同步渠道与设备路径当前不传输剪贴板内容，本机历史与配对管理不受影响。"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).TextColor(fg)
 			})
-			if k.Button(c.Key("enable-sync"), d.tr("开启同步"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: d.live != nil && d.live.showBusy()}).Clicked() {
-				if d.live != nil {
-					d.enableLiveGlobalSync()
-				} else {
-					d.options["sync"] = true
-				}
+			if k.Button(c.Key("enable-sync"), d.tr("开启同步"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()}).Clicked() {
+				d.enableLiveGlobalSync()
 			}
 		})
 	}
@@ -1095,14 +1016,11 @@ func (d *viewState) localDeviceDetail(c *ui.Context, k desktopkit.Kit, v *device
 				if val == "" {
 					return
 				}
-				if d.live != nil {
-					cfg := d.live.config.Config
-					cfg.DeviceName = val
-					d.saveLiveConfig(cfg)
-				} else {
-					v.name = val
-					d.deviceName = val
-				}
+
+				cfg := d.live.config.Config
+				cfg.DeviceName = val
+				d.saveLiveConfig(cfg)
+
 			})
 		}
 
@@ -1135,8 +1053,8 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 	unbound := d.unboundRunningPairingChannels(*v)
 	allPaused := len(auth) > 0 && !slices.ContainsFunc(auth, func(b deviceBinding) bool { return b.syncEnabled })
 	showBatchPause := len(auth) >= 2
-	busy := d.live != nil && d.live.showBusy()
-	logicBusy := d.live != nil && d.live.busy
+	busy := d.live.showBusy()
+	logicBusy := d.live.busy
 
 	var connBadgeText string
 	for _, b := range auth {
@@ -1200,15 +1118,8 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 						}
 						if k.Button(c.Key("toggle-all-paths"), pauseLabel, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Disabled: busy}).Clicked() {
 							target := allPaused
-							if d.live != nil {
-								d.setLiveAllBindingsSync(auth, target)
-							} else {
-								for j := range v.bindings {
-									if v.bindings[j].state == "authorized" {
-										v.bindings[j].syncEnabled = target
-									}
-								}
-							}
+
+							d.setLiveAllBindingsSync(auth, target)
 						}
 					}
 					if deviceOutlineDangerButton(c.Key("remove-device"), k, d.tr("移除设备"), "", busy).Clicked() && !logicBusy {
@@ -1228,16 +1139,8 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 				hint = fmt.Sprintf(d.tr("只修改本机显示的名称；留空则恢复使用对方自报名（%s）。"), v.reportedName)
 			}
 			d.inlineRenameBox(c.Key("rename-peer"), k, d.tr("设备备注名"), v.reportedName, hint, true, func(val string) {
-				if d.live != nil {
-					d.renameLivePeer(v.id, v.revision, val)
-				} else {
-					v.userName = val
-					if val != "" {
-						v.name = val
-					} else if v.reportedName != "" {
-						v.name = v.reportedName
-					}
-				}
+				d.renameLivePeer(v.id, v.revision, val)
+
 			})
 		}
 
@@ -1256,18 +1159,10 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 				d.fingerprintVisualPanel(c.Key("fp"), k, "inline-path-"+pendEntry.id, pendEntry.fingerprint, true, fpVisualApproval)
 				ui.Row(c.Key("acts")).Gap(8).Justify(ui.End).Children(func() {
 					if deviceOutlineDangerButton(c.Key("deny-path"), k, d.tr("拒绝"), "", busy).Clicked() {
-						if d.live != nil {
-							d.rejectLivePendingPaths(pendEntry.id)
-						} else {
-							d.rejectDemoPending(pendEntry.id)
-						}
+						d.rejectLivePendingPaths(pendEntry.id)
 					}
 					if deviceApproveButton(c.Key("approve-path"), k, d.tr("接受"), busy).Clicked() {
-						if d.live != nil {
-							d.approveLive(pendEntry.id, true)
-						} else {
-							d.approveDemoPending(pendEntry.id)
-						}
+						d.approveLive(pendEntry.id, true)
 					}
 				})
 			})
@@ -1288,9 +1183,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 							Icon:     desktopkit.IconRetry,
 							Disabled: d.refreshingDevices || busy,
 						}).Clicked() {
-							if d.live != nil {
-								d.refreshLiveDevices(v.id)
-							}
+							d.refreshLiveDevices(v.id)
 						}
 					}
 					addTip := ""
@@ -1415,16 +1308,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 								ui.Row(c.Key("acts")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 									on := b.syncEnabled
 									if k.Switch(c.Key("sw"), &on, desktopkit.SwitchProps{Label: d.tr("同步") + " " + d.channelDisplayName(b.instanceID), Disabled: busy}).Changed() {
-										if d.live != nil {
-											d.setLiveBindingSync(b.id, b.revision, on)
-										} else {
-											for j := range v.bindings {
-												if v.bindings[j].id == b.id {
-													v.bindings[j].syncEnabled = on
-													break
-												}
-											}
-										}
+										d.setLiveBindingSync(b.id, b.revision, on)
 									}
 									menuItems := []desktopkit.MenuEntry{}
 									if customized {
@@ -1454,7 +1338,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 										if !b.syncEnabled {
 											enPtr = &en
 										}
-										d.applyBindingPolicyUpdate(v, b, enPtr, engine.DefaultBindingSyncPolicy())
+										d.setLiveBindingPolicy(b.id, b.revision, enPtr, engine.DefaultBindingSyncPolicy())
 									case "policy":
 										d.openPluginSettings(b.instanceID)
 									case "remove":
@@ -1557,7 +1441,7 @@ func (d *viewState) bindingPolicyPanel(c *ui.Context, k desktopkit.Kit, v *devic
 							en := true
 							enPtr = &en
 						}
-						d.applyBindingPolicyUpdate(v, b, enPtr, next)
+						d.setLiveBindingPolicy(b.id, b.revision, enPtr, next)
 					}
 				}
 			})
@@ -1643,7 +1527,7 @@ func (d *viewState) bindingPolicyPanel(c *ui.Context, k desktopkit.Kit, v *devic
 								if btn.Clicked() && tr.cur != opt.dir {
 									next := pol
 									tr.set(&next, opt.dir)
-									d.applyBindingPolicyUpdate(v, b, nil, next)
+									d.setLiveBindingPolicy(b.id, b.revision, nil, next)
 								}
 							}
 						})
@@ -1705,8 +1589,8 @@ func (d *viewState) externalChannelDetail(c *ui.Context, k desktopkit.Kit, id st
 	if ch == nil {
 		return
 	}
-	busy := d.live != nil && d.live.showBusy()
-	logicBusy := d.live != nil && d.live.busy
+	busy := d.live.showBusy()
+	logicBusy := d.live.busy
 	ui.Column(c.Key("ext-ch-detail")).Gap(16).Children(func() {
 		// Hero Card
 		deviceSectionCard(c.Key("hero"), k).Children(func() {
@@ -1755,11 +1639,9 @@ func (d *viewState) externalChannelDetail(c *ui.Context, k desktopkit.Kit, id st
 				if val == "" {
 					return
 				}
-				if d.live != nil {
-					d.updateLiveChannel(ch.id, api.ChannelUpdate{Revision: ch.revision, Name: &val})
-				} else {
-					ch.name = val
-				}
+
+				d.updateLiveChannel(ch.id, api.ChannelUpdate{Revision: ch.revision, Name: &val})
+
 			})
 		}
 
@@ -1782,11 +1664,7 @@ func (d *viewState) externalChannelDetail(c *ui.Context, k desktopkit.Kit, id st
 					})
 					en := ch.enabled
 					if k.Switch(c.Key("sw-en"), &en, desktopkit.SwitchProps{Label: d.tr("启用此渠道同步"), Disabled: busy}).Changed() {
-						if d.live != nil {
-							d.updateLiveChannel(ch.id, api.ChannelUpdate{Revision: ch.revision, Enabled: &en})
-						} else {
-							ch.enabled = en
-						}
+						d.updateLiveChannel(ch.id, api.ChannelUpdate{Revision: ch.revision, Enabled: &en})
 					}
 				})
 				ui.Box(c.Key("sep")).Height(1).Background(k.Color("separator-border"))
@@ -1797,11 +1675,7 @@ func (d *viewState) externalChannelDetail(c *ui.Context, k desktopkit.Kit, id st
 					})
 					aa := ch.autoApply
 					if k.Switch(c.Key("sw-auto"), &aa, desktopkit.SwitchProps{Label: d.tr("收到时自动写入剪贴板"), Disabled: busy || !ch.enabled}).Changed() {
-						if d.live != nil {
-							d.updateLiveChannel(ch.id, api.ChannelUpdate{Revision: ch.revision, AutoApply: &aa})
-						} else {
-							ch.autoApply = aa
-						}
+						d.updateLiveChannel(ch.id, api.ChannelUpdate{Revision: ch.revision, AutoApply: &aa})
 					}
 				})
 			})
@@ -1810,8 +1684,8 @@ func (d *viewState) externalChannelDetail(c *ui.Context, k desktopkit.Kit, id st
 }
 
 func (d *viewState) inlineRenameBox(c *ui.Context, k desktopkit.Kit, label, placeholder, hint string, allowEmpty bool, onCommit func(string)) {
-	busy := d.live != nil && d.live.showBusy()
-	logicBusy := d.live != nil && d.live.busy
+	busy := d.live.showBusy()
+	logicBusy := d.live.busy
 	ui.Column(c).Padding(10, 12).Radius(10).Gap(8).
 		Background(deviceInspectorCardBg(k)).Border(1, k.Color("accent-400")).Children(func() {
 		r := k.FormField(c.Key("field"), desktopkit.FormFieldProps{
@@ -1842,12 +1716,12 @@ func (d *viewState) inlineRenameBox(c *ui.Context, k desktopkit.Kit, label, plac
 }
 
 func (d *viewState) copyDeviceText(val, note string) {
-	if d.live != nil {
+	if d.copyText != nil {
+		_ = d.copyText(val)
+	} else {
 		mygo.Clipboard.WriteText(val)
-		d.deviceNote = note
-		return
 	}
-	d.deviceNote = note + "（演示，未写入剪贴板）"
+	d.deviceNote = note
 }
 
 func (d *viewState) pendingWorkspace(c *ui.Context, k desktopkit.Kit, selection string) {
@@ -1888,7 +1762,7 @@ func (d *viewState) pendingWorkspace(c *ui.Context, k desktopkit.Kit, selection 
 
 func (d *viewState) pendingDetail(c *ui.Context, k desktopkit.Kit, p pendingDevice) {
 	id := p.id
-	busy := d.live != nil && d.live.showBusy()
+	busy := d.live.showBusy()
 	_, warnEdge, _ := deviceWarnBannerSurface(k)
 
 	card := deviceSectionCard(c.Key("pending-detail-"+id), k).Border(1, warnEdge).Gap(14)
@@ -1934,18 +1808,12 @@ func (d *viewState) pendingDetail(c *ui.Context, k desktopkit.Kit, p pendingDevi
 			k.Text(c.Key("note"), d.tr("名称由对方自报，未经验证。拒绝后，对方再次请求会重新出现在这里。"), footnote).Grow(1).MinWidth(200)
 			ui.Row(c.Key("p-acts")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 				if deviceOutlineDangerButton(c.Key("deny"), k, d.tr("拒绝"), "", busy).Clicked() {
-					if d.live != nil {
-						d.approveLive(id, false)
-						return
-					}
-					d.rejectDemoPending(id)
+					d.approveLive(id, false)
+					return
 				}
 				if deviceApproveButton(c.Key("accept"), k, d.tr("接受"), busy).Clicked() {
-					if d.live != nil {
-						d.approveLive(id, true)
-						return
-					}
-					d.approveDemoPending(id)
+					d.approveLive(id, true)
+					return
 				}
 			})
 		})
@@ -1958,7 +1826,7 @@ func (d *viewState) candidateDetail(c *ui.Context, k desktopkit.Kit, id string) 
 		return
 	}
 	cd := d.candidates[i]
-	busy := d.live != nil && d.live.showBusy()
+	busy := d.live.showBusy()
 	ui.Column(c.Key("cand-detail")).Gap(16).Children(func() {
 		deviceSectionCard(c.Key("c-hero"), k).Children(func() {
 			ui.Row(c.Key("row")).Wrap().Gap(14).AlignItems(ui.Center).Children(func() {
@@ -1979,22 +1847,13 @@ func (d *viewState) candidateDetail(c *ui.Context, k desktopkit.Kit, id string) 
 				})
 				ui.Row(c.Key("c-acts")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 					if k.Button(c.Key("ignore"), d.tr("忽略"), desktopkit.ButtonProps{Disabled: busy}).Clicked() {
-						if d.live != nil {
-							client := d.live.client
-							d.mutate(func(ctx context.Context) error { return client.IgnoreCandidate(ctx, cd.id, true) }, "已忽略")
-							return
-						}
-						d.candidates = slices.Delete(d.candidates, i, i+1)
-						d.ensureDeviceSelection()
+						client := d.live.client
+						d.mutate(func(ctx context.Context) error { return client.IgnoreCandidate(ctx, cd.id, true) }, "已忽略")
+						return
 					}
 					if k.Button(c.Key("join"), d.tr("发起连接"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy}).Clicked() {
-						if d.live != nil {
-							d.pairLive(cd.id, cd.backendID)
-							return
-						}
-						d.candidates = slices.Delete(d.candidates, i, i+1)
-						d.ensureDeviceSelection()
-						d.setDeviceTask("wait")
+						d.pairLive(cd.id, cd.backendID)
+						return
 					}
 				})
 			})
@@ -2005,101 +1864,7 @@ func (d *viewState) candidateDetail(c *ui.Context, k desktopkit.Kit, id string) 
 	})
 }
 
-func (d *viewState) approveDemoPending(id string) {
-	idx := slices.IndexFunc(d.pending, func(p pendingDevice) bool { return p.id == id })
-	if idx < 0 {
-		return
-	}
-	p := d.pending[idx]
-	d.pending = slices.Delete(d.pending, idx, idx+1)
-	if dev := d.deviceByID(p.id); dev != nil && p.id != "local" {
-		for _, pp := range p.paths {
-			found := false
-			for j := range dev.bindings {
-				if dev.bindings[j].id == pp.id || dev.bindings[j].instanceID == pp.instanceID {
-					dev.bindings[j].state = "authorized"
-					dev.bindings[j].connection = "connected"
-					dev.bindings[j].lastActive = "刚刚"
-					found = true
-					break
-				}
-			}
-			if !found {
-				impl := pp.instanceID
-				if ch := d.syncChannelByID(pp.instanceID); ch != nil && ch.implementationID != "" {
-					impl = ch.implementationID
-				}
-				dev.bindings = append(dev.bindings, deviceBinding{
-					id:               fmt.Sprintf("b-%d", len(dev.bindings)+1),
-					instanceID:       pp.instanceID,
-					implementationID: impl,
-					state:            "authorized",
-					syncEnabled:      true,
-					connection:       "connected",
-					lastActive:       "刚刚",
-				})
-			}
-		}
-		dev.online = true
-		dev.lastSeen = "刚刚"
-		d.deviceList.Value, d.deviceDetailOpen = dev.id, true
-		return
-	}
-	d.addDemoPeer("a"+p.id, p.name, p.icon, p.fingerprint, p.paths)
-}
-
-func (d *viewState) rejectDemoPending(id string) {
-	idx := slices.IndexFunc(d.pending, func(p pendingDevice) bool { return p.id == id })
-	if idx < 0 {
-		return
-	}
-	p := d.pending[idx]
-	d.pending = slices.Delete(d.pending, idx, idx+1)
-	if dev := d.deviceByID(p.id); dev != nil && p.id != "local" {
-		dev.bindings = slices.DeleteFunc(dev.bindings, func(b deviceBinding) bool { return b.state == "pending" })
-		return
-	}
-	d.ensureDeviceSelection()
-}
-
-func (d *viewState) addDemoPeer(id, name string, icon desktopkit.IconName, fingerprint string, paths []pendingPath) {
-	if len(paths) == 0 {
-		chID := d.activePairingChannel()
-		if chID == "" {
-			chID = "builtin.tailcat"
-		}
-		paths = []pendingPath{{id: "b1", instanceID: chID, state: "pending"}}
-	}
-	bindings := make([]deviceBinding, 0, len(paths))
-	for i, pp := range paths {
-		impl := pp.instanceID
-		if ch := d.syncChannelByID(pp.instanceID); ch != nil && ch.implementationID != "" {
-			impl = ch.implementationID
-		}
-		bindings = append(bindings, deviceBinding{
-			id:               fmt.Sprintf("b-%s-%d", id, i),
-			instanceID:       pp.instanceID,
-			implementationID: impl,
-			state:            "authorized",
-			syncEnabled:      true,
-			connection:       "connected",
-			lastActive:       "刚刚",
-		})
-	}
-	d.devices = append(d.devices, device{
-		id:           id,
-		name:         name,
-		reportedName: name,
-		icon:         icon,
-		online:       true,
-		lastSeen:     "刚刚",
-		fingerprint:  fingerprint,
-		bindings:     bindings,
-	})
-	d.deviceList.Value, d.deviceDetailOpen = id, true
-}
-
-// ---- 440-DIP Pairing Sheet (Unified Live + Demo) ----
+// ---- 440-DIP Pairing Sheet ----
 
 func (d *viewState) pairCodeBoxes(c *ui.Context, k desktopkit.Kit, code string) {
 	digits := strings.ReplaceAll(strings.TrimSpace(code), "-", "")
@@ -2198,8 +1963,8 @@ func (d *viewState) deviceTaskSheet(c *ui.Context, k desktopkit.Kit) {
 
 func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 	avail := d.runningPairingChannels()
-	busy := d.live != nil && d.live.showBusy()
-	logicBusy := d.live != nil && d.live.busy
+	busy := d.live.showBusy()
+	logicBusy := d.live.busy
 	var targetDev *device
 	if d.deviceTaskForID != "" {
 		targetDev = d.deviceByID(d.deviceTaskForID)
@@ -2292,7 +2057,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 			}
 			k.Text(c, intro, secondary)
 
-			showLoading := d.live != nil && d.live.showBusy()
+			showLoading := d.live.showBusy()
 			if !ticket {
 				ui.Row(c.Key("code-card")).Padding(14).Radius(14).Gap(14).AlignItems(ui.Center).
 					Background(deviceInsetBg(k, false)).
@@ -2313,28 +2078,20 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 				})
 				ui.Row(c.Key("meta")).AlignItems(ui.Center).Gap(6).Children(func() {
 					ui.Box(c.Key("dot")).Size(7, 7).Radius(3.5).Background(k.Color("accent-500")).Shrink(0)
-					if d.live != nil {
-						remaining := max(int(time.Until(time.UnixMilli(d.live.code.ExpiresAtMs)).Seconds()), 0)
-						k.Text(c, fmt.Sprintf(d.tr("%d 秒内有效，仅可使用一次。"), remaining), footnote).Grow(1)
-					} else {
-						k.Text(c, d.tr("300 秒内有效 · 仅限一次"), footnote).Grow(1)
-					}
+
+					remaining := max(int(time.Until(time.UnixMilli(d.live.code.ExpiresAtMs)).Seconds()), 0)
+					k.Text(c, fmt.Sprintf(d.tr("%d 秒内有效，仅可使用一次。"), remaining), footnote).Grow(1)
+
 					if k.Button(c.Key("copy-code"), d.tr("复制"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy, Disabled: d.inviteCode == ""}).Clicked() {
 						d.copyDeviceText(d.inviteCode, "已复制配对码")
 					}
 					if k.Button(c.Key("regen"), d.tr("刷新"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconRetry, Disabled: busy}).Clicked() {
-						if d.live != nil {
-							d.newLiveCode()
-						} else {
-							d.inviteCode, d.deviceNote = newPairCode(), ""
-						}
+						d.newLiveCode()
 					}
 				})
 			} else {
-				ticketText := "unic-pair:AQ7xK2m9pR4vN8qL…"
-				if d.live != nil {
-					ticketText = d.live.ticket
-				}
+				ticketText := d.live.ticket
+
 				ui.Column(c.Key("ticket-box")).Padding(12, 14).Radius(14).Gap(10).
 					Background(deviceInsetBg(k, false)).
 					Border(1, deviceCardBorder(k)).Children(func() {
@@ -2378,7 +2135,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 				k.Text(c, d.tr(d.deviceNote), footnote)
 			}
 
-			if !showSelector || d.live == nil {
+			if !showSelector {
 				ui.Box(c.Key("sep")).Height(1).Background(k.Color("separator-border"))
 				ui.Row(c.Key("foot")).AlignItems(ui.Center).Gap(8).Children(func() {
 					footLabel := d.tr("配对全程端到端加密")
@@ -2386,31 +2143,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 						footLabel = fmt.Sprintf(d.tr("通过 %s · 端到端加密"), d.channelDisplayName(activeCh))
 					}
 					k.Text(c, footLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Grow(1)
-					if d.live == nil {
-						if k.Button(c.Key("sim"), d.tr("模拟对方加入"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Clicked() {
-							chID := activeCh
-							if chID == "" {
-								chID = "builtin.tailcat"
-							}
-							if targetDev != nil {
-								d.pending = append(d.pending, pendingDevice{
-									id: targetDev.id, name: targetDev.displayName(), via: "配对码 " + d.inviteCode,
-									byCode: true, icon: targetDev.icon, fingerprint: targetDev.fingerprint,
-									paths: []pendingPath{{id: "bp-sim", instanceID: chID, state: "pending"}},
-								})
-								d.deviceList.Value, d.deviceDetailOpen = targetDev.id, true
-							} else {
-								id := fmt.Sprintf("p%d", len(d.pending)+len(d.devices)+1)
-								d.pending = append(d.pending, pendingDevice{
-									id: id, name: "新电脑", via: "配对码 " + d.inviteCode,
-									byCode: true, icon: desktopkit.IconDesktop, fingerprint: "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D",
-									paths: []pendingPath{{id: "bp-" + id, instanceID: chID, state: "pending"}},
-								})
-								d.deviceList.Value, d.deviceDetailOpen = "pending:"+id, true
-							}
-							d.setDeviceTask("")
-						}
-					}
+
 				})
 			}
 
@@ -2435,19 +2168,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 			}
 			submit := ((r.Submitted && kind != "") || k.Button(c.Key("go"), d.tr("连接设备"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: kind == "" || busy}).FillWidth().Clicked()) && !logicBusy
 			if submit {
-				if d.live != nil {
-					d.pairLive(strings.TrimSpace(d.connectInput), "")
-				} else {
-					raw := strings.ReplaceAll(strings.TrimSpace(d.connectInput), "-", "")
-					switch raw {
-					case "000000":
-						d.fieldError = "配对码或票据已过期，请让对方刷新后重试。"
-					case "999999":
-						d.fieldError = "当前选择的本地同步渠道与该票据不兼容，请切换为对应的同步渠道。"
-					default:
-						d.setDeviceTask("wait")
-					}
-				}
+				d.pairLive(strings.TrimSpace(d.connectInput), "")
 			}
 			if !showSelector && activeCh != "" {
 				k.Text(c, fmt.Sprintf(d.tr("通过 %s · 端到端加密"), d.channelDisplayName(activeCh)), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
@@ -2462,13 +2183,11 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 					k.Text(c, d.tr("在另一台设备核对指纹。批准本机收到的请求后，设备才会关联。"), footnote)
 				})
 			})
-			fp := "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D"
-			if d.live != nil {
-				fp = ""
-				if d.live.join != nil {
-					fp = d.live.join.Fingerprint
-				}
+			fp := ""
+			if d.live.join != nil {
+				fp = d.live.join.Fingerprint
 			}
+
 			if fp != "" {
 				d.fingerprintVisualPanel(c.Key("fp-vis"), k, "wait", fp, false, fpVisualWait)
 			}
@@ -2477,17 +2196,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 				if k.Button(c.Key("back"), d.tr("返回"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconBack}).Clicked() {
 					d.setDeviceTask("connect")
 				}
-				if d.live == nil {
-					ui.Spacer(c)
-					if k.Button(c.Key("reject"), d.tr("模拟对方拒绝"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Clicked() {
-						d.setDeviceTask("connect")
-						d.fieldError = "对方拒绝了请求，或网络不通。请检查后重试。"
-					}
-					if k.Button(c.Key("ok"), d.tr("模拟对方批准"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall}).Clicked() {
-						d.addDemoPeer(fmt.Sprintf("joined%d", len(d.devices)), "对方设备", desktopkit.IconDesktop, fp, nil)
-						d.setDeviceTask("")
-					}
-				}
+
 			})
 		}
 	})
@@ -2495,8 +2204,8 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 
 // approvalTask shows the fingerprint approval inside the pairing task, so the user need not leave it.
 func (d *viewState) approvalTask(c *ui.Context, k desktopkit.Kit, p pendingDevice) {
-	busy := d.live != nil && d.live.showBusy()
-	logicBusy := d.live != nil && d.live.busy
+	busy := d.live.showBusy()
+	logicBusy := d.live.busy
 	existing := d.isExistingPendingDevice(p.id)
 	ui.Column(c.Key("live-approval")).Gap(14).Children(func() {
 		bg, edge := deviceAccentSurface(k)
@@ -2521,25 +2230,17 @@ func (d *viewState) approvalTask(c *ui.Context, k desktopkit.Kit, p pendingDevic
 		k.Text(c, d.tr("名称由对方自报，未经验证。"), footnote)
 		ui.Row(c.Key("acts")).Gap(8).Justify(ui.End).Children(func() {
 			if k.Button(c.Key("deny"), d.tr("拒绝"), desktopkit.ButtonProps{Variant: desktopkit.Destructive, Size: desktopkit.SizeSmall, Disabled: busy}).Clicked() && !logicBusy {
-				if d.live != nil {
-					if existing {
-						d.rejectLivePendingPaths(p.id)
-					} else {
-						d.approveLive(p.id, false)
-					}
+				if existing {
+					d.rejectLivePendingPaths(p.id)
 				} else {
-					d.rejectDemoPending(p.id)
+					d.approveLive(p.id, false)
 				}
+
 				d.setDeviceTask("")
 				return
 			}
 			if k.Button(c.Key("accept"), d.tr("接受"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: busy}).Clicked() {
-				if d.live != nil {
-					d.approveLive(p.id, true)
-				} else {
-					d.approveDemoPending(p.id)
-					d.setDeviceTask("")
-				}
+				d.approveLive(p.id, true)
 			}
 		})
 	})

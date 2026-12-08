@@ -109,7 +109,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
-			d := newDemo("history", "light")
+			d := newFixtureDesktop(t, "history", "light")
 			d.language = "zh-CN"
 			d.devices = []device{{id: deviceID, deviceID: deviceID, name: deviceName}}
 			d.channels = []externalChannel{{id: channelID, name: channelName, backendID: instanceID, enabled: true}}

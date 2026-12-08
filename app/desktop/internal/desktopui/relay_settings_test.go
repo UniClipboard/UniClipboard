@@ -57,8 +57,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 
 	d := &viewState{
 		language: "zh-CN",
-		options:  map[string]bool{},
-		choices:  map[string]string{},
+
 		devices: []device{
 			{
 				id: "dev-1", name: "iPhone",
@@ -175,8 +174,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	loginCalls := 0
 	d := &viewState{
 		language: "zh-CN",
-		options:  map[string]bool{},
-		choices:  map[string]string{},
+
 		live: &liveState{
 			ctx:     context.Background(),
 			loaded:  true,
@@ -377,8 +375,7 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 
 	d := &viewState{
 		language: "zh-CN",
-		options:  map[string]bool{},
-		choices:  map[string]string{},
+
 		live: &liveState{
 			ctx:     context.Background(),
 			loaded:  true,

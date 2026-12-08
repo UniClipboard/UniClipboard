@@ -19,7 +19,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	d := newDemo("history", "light")
+	d := newFixtureDesktop(t, "history", "light")
 	d.live = &liveState{
 		ctx:         ctx,
 		cancel:      cancel,
@@ -108,7 +108,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 	if snapDir := os.Getenv("UNIC_TOAST_SNAP_DIR"); snapDir != "" {
 		_ = os.MkdirAll(snapDir, 0755)
 		for _, theme := range []string{"light", "dark"} {
-			sd := newDemo("history", theme)
+			sd := newFixtureDesktop(t, "history", theme)
 			sd.live = &liveState{
 				ctx:         ctx,
 				cancel:      cancel,
@@ -146,7 +146,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	d := newDemo("settings", "light")
+	d := newFixtureDesktop(t, "settings", "light")
 	d.page = "plugins"
 	d.live = &liveState{
 		ctx:               ctx,

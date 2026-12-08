@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -59,7 +60,7 @@ func scenarioSheetMotion(t *testing.T) {
 				for _, closeBy := range []string{"done", "escape", "backdrop"} {
 					t.Run(mode+"/"+theme+"/"+sheet+"/"+closeBy, func(t *testing.T) {
 
-						d := newDemo("history", theme)
+						d := openFixtureDesktop(t, "history", fixtures.Desktop(theme)).d
 						tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: reduced}})
 						proof.Capture(t, tt)
 						label := sheet
@@ -198,7 +199,7 @@ func scenarioSheetMotion(t *testing.T) {
 						}
 						afterBtn := "管理标签"
 						if sheet == "添加设备" {
-							afterBtn = "返回"
+							afterBtn = "添加设备"
 						}
 						if err := tt.Click(afterBtn); err != nil {
 							t.Fatalf("modal blocked input after exit: %v", err)

@@ -1,0 +1,83 @@
+{
+  "generatedAt": "2026-12-08T16:14:19Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计日志的“已接收”筛选改为按远端来源查询，并为入站接收被拒绝事件补充了可读标签。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "筛选条件和审计详情时间线中的事件类型文案发生变化；宿主支持审计列表、详情时间线及离线合成数据预览。"
+    }
+  ],
+  "reviewHints": [
+    "确认“已接收”筛选呈现的是远端来源记录，而不是按影响类型筛选。",
+    "检查详情时间线中的“入站接收被拒绝”文案是否清晰，并在宿主当前语言下正确显示。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-received-filter",
+      "title": "审计日志远端接收筛选与事件详情",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.522283847,
+      "mp4": "audit-received-filter.mp4",
+      "gif": "audit-received-filter.gif",
+      "screenshots": [
+        {
+          "file": "audit-received-filter-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看筛选后的记录列表及当前详情内容。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-received-filter-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查远端接收记录详情，留意入站接收被拒绝事件的可读标签。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看当前审计列表、远端接收记录与详情时间线。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到对端接收记录，检查远端来源筛选结果。",
+          "target": "对端接收",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看筛选后的记录列表及当前详情内容。",
+          "target": "audit-received-filter-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开一条远端接收记录，查看其来源信息和阶段证据时间线。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查远端接收记录详情，留意入站接收被拒绝事件的可读标签。",
+          "target": "audit-received-filter-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

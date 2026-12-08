@@ -105,20 +105,23 @@ type quickPanelState struct {
 	satelliteScroll                                ui.ScrollState
 	queryDue, previewDue                           time.Time
 	now                                            time.Time
-
-	input                                   ui.Handle
-	anchor, listViewport, searchInputBounds ui.Rect
-	pointerX, pointerY                      float32
-	pointerKnown                            bool
-	onUpdate                                func()
-	onStartStack                            func([]string)
-	panelInvalidate, satelliteInvalidate    func()
-	suggestInvalidate                       func()
-	measureText                             func(float32, ...ui.Span) (float32, float32)
-	satelliteWidth, satelliteHeight         int
-	satelliteAnchor                         mygo.Rectangle
-	syncSuggestions                         func(mygo.Rectangle, int)
-	suggestionCache                         qpSuggestionCache
+	input                                          ui.Handle
+	anchor, listViewport, searchInputBounds        ui.Rect
+	pointerX, pointerY                             float32
+	pointerKnown                                   bool
+	onUpdate                                       func()
+	onStartStack                                   func([]string)
+	panelInvalidate, satelliteInvalidate           func()
+	suggestInvalidate                              func()
+	measureText                                    func(float32, ...ui.Span) (float32, float32)
+	stableSatellite                                bool
+	satelliteWidth, satelliteHeight                int
+	satelliteAnchor                                mygo.Rectangle
+	satelliteMeasuredOK                            bool
+	satelliteMeasuredKey                           qpSatelliteSizeKey
+	satelliteMeasuredW, satelliteMeasuredH         int
+	syncSuggestions                                func(mygo.Rectangle, int)
+	suggestionCache                                qpSuggestionCache
 }
 
 func (p *quickPanelState) update() {

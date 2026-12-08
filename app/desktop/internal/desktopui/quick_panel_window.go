@@ -47,11 +47,97 @@ const (
 	qpSuggestGap             = 8
 )
 
+type qpSatelliteSizeKey struct {
+	windowZoom      int
+	textZoom        int
+	language        string
+	stableSatellite bool
+	menu            string
+	actionRows      int
+	multi           bool
+	multiCount      int
+	multiCanMerge   bool
+	multiReason     string
+	multiPreview    string
+	entryID         string
+	entryKind       string
+	entryAge        string
+	entrySrc        string
+	entryTitle      string
+	entryText       string
+	hasImage        bool
+}
+
+func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
+	key := qpSatelliteSizeKey{
+		windowZoom:      p.windowZoom,
+		textZoom:        p.textZoom,
+		language:        p.live.d.currentLanguage(),
+		stableSatellite: p.stableSatellite,
+		menu:            p.menu,
+	}
+	if p.menu != "" {
+		key.actionRows = len(p.actions())
+		return key
+	}
+	if p.inMultiSelect() {
+		key.multi = true
+		items := p.multiSelectedEntries()
+		key.multiCount = len(items)
+		if len(items) > 0 {
+			canMerge, reason := p.mergeEligibility()
+			key.multiCanMerge = canMerge
+			if canMerge {
+				key.multiPreview = p.mergedPreviewText()
+			} else {
+				key.multiReason = reason
+			}
+		}
+		return key
+	}
+	if e := p.previewEntry(); e != nil {
+		key.entryID = e.id
+		key.entryKind = e.kind
+		key.entryAge = e.age
+		key.entrySrc = e.source
+		key.entryTitle = e.title
+		key.entryText = e.text
+		key.hasImage = p.quickHasImagePreview(*e)
+	}
+	return key
+}
+
 func (p *quickPanelState) satelliteSize() (width, height int) {
 	scale := zoomScale(p.windowZoom)
-	textScale := zoomScale(p.textZoom)
 	minHeight := max(1, int(math.Ceil(float64(qpSatelliteMinHeight*scale))))
 	maxHeight := max(minHeight, int(math.Ceil(float64(qpSatelliteMaxHeight*scale))))
+
+	if p.menu == "" && p.stableSatellite {
+		width = max(1, int(math.Round(float64(qpSatellitePreviewWidth*scale))))
+		if p.inMultiSelect() {
+			return width, maxHeight
+		}
+		height = max(minHeight, min(maxHeight, int(math.Round(float64(qpPanelHeight*scale)))))
+		return width, height
+	}
+
+	key := p.satelliteSizeKey()
+	if p.measureText == nil && p.satelliteMeasuredOK && p.satelliteMeasuredKey == key {
+		return p.satelliteMeasuredW, p.satelliteMeasuredH
+	}
+
+	width, height = p.computeSatelliteSize(scale, minHeight, maxHeight)
+	if p.measureText != nil {
+		p.satelliteMeasuredKey = key
+		p.satelliteMeasuredW = width
+		p.satelliteMeasuredH = height
+		p.satelliteMeasuredOK = true
+	}
+	return width, height
+}
+
+func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeight int) (width, height int) {
+	textScale := zoomScale(p.textZoom)
 
 	if p.menu != "" {
 		width = max(1, int(math.Round(float64(qpSatelliteMenuWidth*scale))))
@@ -247,7 +333,7 @@ func (p *quickPanelState) clampedAnchor(rect, viewport ui.Rect) ui.Rect {
 }
 
 func (p *quickPanelState) satelliteAnchorBounds(panelWidth, panelHeight int) mygo.Rectangle {
-	if p.menu == "" && p.inMultiSelect() {
+	if p.stableSatellite || (p.menu == "" && p.inMultiSelect()) {
 		return mygo.Rectangle{X: 0, Y: 0, Width: panelWidth, Height: max(1, panelHeight)}
 	}
 	anchor := p.anchor
@@ -264,7 +350,7 @@ func (p *quickPanelState) satelliteAnchorBounds(panelWidth, panelHeight int) myg
 }
 
 func (p *quickPanelState) satellitePlacement() mygo.Placement {
-	if p.menu == "" && p.inMultiSelect() {
+	if p.stableSatellite || (p.menu == "" && p.inMultiSelect()) {
 		return mygo.PlacementRightStart
 	}
 	return mygo.PlacementRight
@@ -351,8 +437,80 @@ func suggestionFlyoutPlacedBelow(parentContent, anchor, flyoutBounds mygo.Rectan
 	return flyoutBounds.Y >= parentContent.Y+anchor.Y+anchor.Height
 }
 
+type qpFlyoutHandle interface {
+	SetAnchor(mygo.Rectangle)
+	SetSize(int, int)
+	Invalidate()
+	ShowInactive()
+	Hide()
+	Destroy()
+}
+
+type qpSatelliteHost struct {
+	flyout    qpFlyoutHandle
+	placement mygo.Placement
+	anchor    mygo.Rectangle
+	width     int
+	height    int
+	visible   bool
+}
+
+func (h *qpSatelliteHost) hide() {
+	if !h.visible {
+		return
+	}
+	h.visible = false
+	if h.flyout != nil {
+		h.flyout.Hide()
+	}
+}
+
+func (h *qpSatelliteHost) sync(
+	placement mygo.Placement,
+	bounds mygo.Rectangle,
+	width, height int,
+	coalesceHide bool,
+	create func(mygo.Placement, mygo.Rectangle, int, int) qpFlyoutHandle,
+) {
+	if h.flyout != nil && h.placement != placement {
+		h.flyout.Destroy()
+		h.flyout = nil
+		h.visible = false
+	}
+	if h.flyout == nil {
+		h.placement = placement
+		h.anchor = bounds
+		h.width, h.height = width, height
+		h.flyout = create(placement, bounds, width, height)
+	} else {
+		anchorChanged := bounds != h.anchor
+		sizeChanged := width != h.width || height != h.height
+		if h.visible && anchorChanged && sizeChanged && coalesceHide {
+			// On Wayland, GTK3 xdg_popup unmaps and remaps on each PlaceFlyout call.
+			// Hide once before applying both anchor and size to avoid a double remap.
+			h.flyout.Hide()
+			h.visible = false
+		}
+		if anchorChanged {
+			h.anchor = bounds
+			h.flyout.SetAnchor(bounds)
+		}
+		if sizeChanged {
+			h.width, h.height = width, height
+			h.flyout.SetSize(width, height)
+		}
+	}
+	h.flyout.Invalidate()
+	if !h.visible {
+		h.visible = true
+		h.flyout.ShowInactive()
+	}
+}
+
 func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.Window {
 	p.quit = mygo.App.Quit
+	p.stableSatellite = windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland
+	p.satelliteMeasuredOK = false
 
 	title := "unic · 快捷面板演示"
 
@@ -377,8 +535,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	if pos != nil && pos.X == 0 && pos.Y == 0 {
 		history.SetPosition(0, 0)
 	}
-	var satellite *mygo.Window
-	var satellitePlacement mygo.Placement
+	var satelliteHost qpSatelliteHost
 	var suggestFlyout *mygo.Window
 	var suggestAnchor mygo.Rectangle
 	var suggestHeight int
@@ -387,9 +544,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	hideSatellite := func() {
 		p.satelliteWidth, p.satelliteHeight = 0, 0
 		p.satelliteAnchor = mygo.Rectangle{}
-		if satellite != nil {
-			satellite.Hide()
-		}
+		satelliteHost.hide()
 	}
 	hideSuggestFlyout := func() {
 		if suggestVisible {
@@ -425,6 +580,10 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			})
 			suggestFlyout.OnMove(refreshSuggestionDirection)
 		} else {
+			if suggestVisible && anchorChanged && sizeChanged && p.stableSatellite {
+				suggestFlyout.Hide()
+				suggestVisible = false
+			}
 			if anchorChanged {
 				suggestFlyout.SetAnchor(anchor)
 			}
@@ -471,23 +630,15 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		bounds := p.satelliteAnchorBounds(panelWidth, panelHeight)
 		p.satelliteAnchor = bounds
 		placement := p.satellitePlacement()
-		if satellite != nil && satellitePlacement != placement {
-			satellite.Destroy()
-			satellite = nil
-		}
-		if satellite == nil {
-			satellitePlacement = placement
-			satellite = windowchrome.NewFlyout(mygo.FlyoutOptions{
-				Parent: history, Width: width, Height: height, Hidden: true, Focusable: false,
-				Placement: placement, Gap: 8, Shadow: true,
-				Anchor: bounds, Content: ui.View(func(c *ui.Context) { p.renderSatellite(c, satellite) }),
+		satelliteHost.sync(placement, bounds, width, height, p.stableSatellite, func(pl mygo.Placement, b mygo.Rectangle, w, h int) qpFlyoutHandle {
+			var flyout *mygo.Window
+			flyout = windowchrome.NewFlyout(mygo.FlyoutOptions{
+				Parent: history, Width: w, Height: h, Hidden: true, Focusable: false,
+				Placement: pl, Gap: 8, Shadow: true,
+				Anchor: b, Content: ui.View(func(c *ui.Context) { p.renderSatellite(c, flyout) }),
 			})
-		} else {
-			satellite.SetAnchor(bounds)
-			satellite.SetSize(width, height)
-		}
-		satellite.Invalidate()
-		satellite.ShowInactive()
+			return flyout
+		})
 	}
 	p.onUpdate = syncWindow
 	history.OnMove(syncWindow)
@@ -513,6 +664,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		p.suggestInvalidate = nil
 		p.syncSuggestions = nil
 		p.suggestionCache = qpSuggestionCache{}
+		p.satelliteMeasuredOK = false
 		p.nativeFocused = nil
 		if closed != nil {
 			closed()

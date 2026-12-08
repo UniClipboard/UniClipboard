@@ -3,6 +3,7 @@ package desktopui
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -107,6 +108,29 @@ func (d *viewState) aboutDisplayVersion() string {
 		return fmt.Sprintf("%s (%s)", ver, build)
 	}
 	return ver
+}
+
+func (d *viewState) aboutDiagnosticVersion() string {
+	summary := fmt.Sprintf("Unic %s · %s/%s", d.aboutDisplayVersion(), runtime.GOOS, runtime.GOARCH)
+	src := strings.TrimSpace(releaseinfo.Source)
+	if src != "" && src != "unknown" {
+		if len(src) > 7 {
+			src = src[:7]
+		}
+		summary = fmt.Sprintf("%s (%s)", summary, src)
+	}
+	return summary
+}
+
+func aboutChannelTone(channel string) desktopkit.StatusTone {
+	switch channel {
+	case "alpha", "beta", "rc":
+		return desktopkit.StatusWarning
+	case "dev":
+		return desktopkit.StatusInfo
+	default:
+		return desktopkit.StatusNeutral
+	}
 }
 
 func parseAboutChannel(version, configured string) string {
@@ -239,54 +263,140 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 	logicBusy := d.live.busy
 	isExternalOwner := status.Owner != "" && status.Owner != "direct"
 
-	// 1. App header: icon + title + channel badge + version + check-for-updates button.
-	ui.Row(c.Key("about-header")).Wrap().Gap(16).AlignItems(ui.Center).Padding(0, 4).MinWidth(0).Children(func() {
-		ui.Box(c.Key("icon-wrap")).Size(48, 48).Radius(10).Clip().Shrink(0).Children(func() {
-			ui.Image(c.Key("app-icon"), appIcon()).Size(48, 48).Fit(ui.Cover)
-		})
-		ui.Column(c.Key("identity")).Grow(1).Basis(200).MinWidth(0).Gap(4).Children(func() {
-			ui.Row(c.Key("title-row")).Wrap().Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				k.Text(c.Key("app-name"), "Unic", desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Level(2)
-				badge := ui.Row(c.Key("channel-badge")).Height(22).Padding(0, 9).Radius(11).AlignItems(ui.Center).Shrink(0)
-				if badgeChannel == "stable" {
-					badge.Background(k.Color("background-tertiary-default"))
-				} else {
-					badge.Border(1, k.Color("border-button-default"))
-				}
-				badge.Children(func() {
-					k.Text(c.Key("label"), aboutChannelLabel(badgeChannel), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
-				})
-			})
-			k.Text(c.Key("version"), fmt.Sprintf(d.tr("版本 %s"), d.aboutDisplayVersion()), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-		})
-		if k.Button(c.Key("check-update"), d.tr("检查更新"), desktopkit.ButtonProps{Variant: desktopkit.Standard, Size: desktopkit.SizeSmall, Icon: desktopkit.IconUpdate, Disabled: busy || d.about.updateChecking, Busy: d.about.updateChecking}).Clicked() && !logicBusy && !d.about.updateChecking {
-			if isExternalOwner {
-				d.about.copiedCommand = false
-				d.about.manualUpdateOpen = true
-			} else if (!status.Supported && status.Owner != "") || d.about.updateCheck == nil {
-				d.about.updateNotice = "当前开发构建未启用应用内更新。"
-				d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
-			} else {
-				d.about.updateNotice = ""
-				d.about.updateChecking = status.Owner == ""
-				d.about.updateCheck()
-			}
-		}
+	// 1. Top Bento Row: Hero identity card (2/3) + Update Radar card (1/3).
+	ui.Row(c.Key("about-bento-top")).Wrap().Gap(12).AlignItems(ui.Stretch).MinWidth(0).Children(func() {
+		d.aboutHeroCard(c.Key("about-hero"), k, badgeChannel)
+		d.aboutUpdateRadarCard(c.Key("about-radar"), k, status, isExternalOwner, busy, logicBusy)
 	})
 
-	// 2. Update preferences group.
-	k.SettingsGroup(c.Key("updates"), desktopkit.SettingsGroupProps{Title: d.tr("更新")}, func() {
-		prefsDisabled := busy || (!status.Supported || d.about.updateSetPrefs == nil)
+	// 2. Middle Bento Row: Update strategy card (7/12) + 2x2 Resource tiles card (5/12).
+	ui.Row(c.Key("about-bento-mid")).Wrap().Gap(12).AlignItems(ui.Stretch).MinWidth(0).Children(func() {
+		d.aboutUpdatePrefsCard(c.Key("updates"), k, status, channel, isExternalOwner, busy, logicBusy)
+		d.aboutResourceTilesCard(c.Key("resources"), k)
+	})
+
+	// 3. Bottom Bento Card: G2 Sponsors Pill Cloud.
+	d.aboutSponsorsSection(c.Key("sponsors"), k)
+
+	// 4. Minimal legal footer.
+	d.aboutFooter(c.Key("about-footer"), k)
+}
+
+func (d *viewState) aboutHeroCard(c *ui.Context, k desktopkit.Kit, badgeChannel string) {
+	ui.Column(c).Grow(2).Basis(380).MinWidth(260).Padding(18).Radius(14).
+		Background(k.CardSurface()).Border(1, k.Color("separator-border")).
+		Justify(ui.SpaceBetween).Gap(14).Children(func() {
+		ui.Row(c.Key("about-header")).Gap(14).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			ui.Box(c.Key("icon-wrap")).Size(52, 52).Radius(12).Clip().Shrink(0).Children(func() {
+				ui.Image(c.Key("app-icon"), appIcon()).Size(52, 52).Fit(ui.Cover)
+			})
+			ui.Column(c.Key("identity")).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				ui.Row(c.Key("title-row")).Wrap().Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+					k.Text(c.Key("app-name"), "Unic", desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Level(2)
+					settingsPill(c.Key("channel-badge"), k, aboutChannelLabel(badgeChannel), aboutChannelTone(badgeChannel), false, badgeChannel == "dev")
+				})
+				k.Text(c.Key("tagline"), d.tr("跨设备剪贴板同步"), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary})
+			})
+		})
+		ui.Row(c.Key("version-row")).Wrap().Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).MinWidth(0).Children(func() {
+			k.Text(c.Key("version"), fmt.Sprintf(d.tr("版本 %s"), d.aboutDisplayVersion()), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary, Monospace: true})
+			if k.Button(c.Key("copy-version"), d.tr("复制版本"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Clicked() {
+				d.copyAboutText(d.aboutDiagnosticVersion())
+				d.toastSuccess(d.tr("已复制版本信息"), desktopkit.ToastOptions{ID: "about-copy-version"})
+			}
+		})
+	})
+}
+
+func (d *viewState) aboutUpdateRadarCard(c *ui.Context, k desktopkit.Kit, status UpdateStatus, isExternalOwner, busy, logicBusy bool) {
+	availableVersion := strings.TrimSpace(status.AvailableVersion)
+	hasUpdate := availableVersion != ""
+
+	cardBg := k.CardSurface()
+	cardBorder := k.Color("separator-border")
+	iconBg := k.Color("status-lime-background")
+	iconFg := k.Color("status-lime-text")
+	iconName := desktopkit.IconCheck
+	statusTitle := d.tr("已是最新")
+	statusSub := d.tr("当前版本可正常接收更新")
+
+	if hasUpdate {
+		cardBg = k.Color("status-blue-background").Alpha(0.28)
+		cardBorder = k.Color("status-blue-text").Alpha(0.32)
+		iconBg = k.Color("status-blue-background")
+		iconFg = k.Color("status-blue-text")
+		iconName = desktopkit.IconUpdate
+		statusTitle = fmt.Sprintf(d.tr("发现新版本 %s"), availableVersion)
+		statusSub = d.tr("点击下方按钮查看并更新")
+	} else if isExternalOwner {
+		iconBg = k.Color("background-tertiary-default")
+		iconFg = k.Color("text-secondary")
+		iconName = desktopkit.IconPackage
+		statusTitle = d.ownerDisplayName(status.Owner)
+		statusSub = d.tr("由包管理器托管更新")
+	}
+
+	ui.Column(c).Grow(1).Basis(200).MinWidth(180).Padding(16).Radius(14).
+		Background(cardBg).Border(1, cardBorder).
+		Justify(ui.SpaceBetween).Gap(12).Children(func() {
+		ui.Row(c.Key("radar-status")).Gap(10).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			ui.Row(c.Key("pulse")).Size(32, 32).Radius(9).Center().Shrink(0).
+				Background(iconBg).AccessHidden(true).Children(func() {
+				k.Icon(c.Key("ic"), iconName, 16).TextColor(iconFg)
+			})
+			ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				k.Text(c.Key("title"), statusTitle, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true}).Tooltip(statusTitle)
+				k.Text(c.Key("sub"), statusSub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Tooltip(statusSub)
+			})
+		})
+
+		checkVariant := desktopkit.Standard
+		if hasUpdate {
+			checkVariant = desktopkit.Primary
+		}
+		if k.Button(c.Key("check-update"), d.tr("检查更新"), desktopkit.ButtonProps{
+			Variant:  checkVariant,
+			Size:     desktopkit.SizeSmall,
+			Icon:     desktopkit.IconUpdate,
+			Disabled: busy || d.about.updateChecking,
+			Busy:     d.about.updateChecking,
+		}).FillWidth().Clicked() && !logicBusy && !d.about.updateChecking {
+			d.triggerAboutUpdateCheck(status, isExternalOwner)
+		}
+	})
+}
+
+func (d *viewState) triggerAboutUpdateCheck(status UpdateStatus, isExternalOwner bool) {
+	if isExternalOwner {
+		d.about.copiedCommand = false
+		d.about.manualUpdateOpen = true
+		return
+	}
+	if (!status.Supported && status.Owner != "") || d.about.updateCheck == nil {
+		d.about.updateNotice = "当前开发构建未启用应用内更新。"
+		d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
+		return
+	}
+	d.about.updateNotice = ""
+	d.about.updateChecking = status.Owner == ""
+	d.about.updateCheck()
+}
+
+func (d *viewState) aboutUpdatePrefsCard(c *ui.Context, k desktopkit.Kit, status UpdateStatus, channel string, isExternalOwner, busy, logicBusy bool) {
+	ui.Column(c).Role(ui.RoleGroup).Label(d.tr("更新")).Grow(7).Basis(360).MinWidth(260).
+		Radius(14).Background(k.CardSurface()).Border(1, k.Color("separator-border")).
+		Dividers(1, k.Color("separator-border")).Clip().Children(func() {
+		if isExternalOwner {
+			settingsNoteRow(c.Key("external-owner"), k, fmt.Sprintf(d.tr("此安装由 %s 管理更新，应用内自动更新已关闭。"), d.ownerDisplayName(status.Owner)))
+		}
+		prefsDisabled := busy || !status.Supported || d.about.updateSetPrefs == nil
 		autoCheck := status.AutoCheckUpdate
 		k.SettingsRow(c.Key("auto-check"), desktopkit.SettingsRowProps{
 			Label:       d.tr("自动检查更新"),
 			Description: d.tr("应用启动时自动检查是否有新版本"),
 		}, nil, func() {
 			if k.Switch(c, &autoCheck, desktopkit.SwitchProps{Label: d.tr("自动检查更新"), Disabled: prefsDisabled}).Changed() && !logicBusy {
-				if d.about.updateSetPrefs != nil {
-					next := autoCheck
-					d.about.updateSetPrefs(&next, nil)
-				}
+				d.applyAutoCheckUpdate(autoCheck)
 			}
 		})
 
@@ -298,12 +408,10 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 		k.SettingsRow(c.Key("auto-download"), desktopkit.SettingsRowProps{
 			Label:       d.tr("后台下载更新"),
 			Description: downloadDesc,
+			Dim:         !autoCheck,
 		}, nil, func() {
 			if k.Switch(c, &autoDownload, desktopkit.SwitchProps{Label: d.tr("后台下载更新"), Disabled: prefsDisabled || !autoCheck}).Changed() && !logicBusy {
-				if d.about.updateSetPrefs != nil {
-					next := autoDownload
-					d.about.updateSetPrefs(nil, &next)
-				}
+				d.applyAutoDownloadUpdate(autoDownload)
 			}
 		})
 
@@ -312,11 +420,11 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 			Label:       d.tr("更新渠道"),
 			Description: d.tr("选择接收更新的发布渠道"),
 		}, nil, func() {
-			res := k.Select(c, desktopkit.SelectProps{
-				Label:    d.tr("更新渠道"),
-				Value:    &selectedChannel,
-				Disabled: busy,
-				Items: []desktopkit.SelectItem{
+			res := k.SegmentedControl(c, desktopkit.SegmentedControlProps{
+				Label:   d.tr("更新渠道"),
+				Value:   &selectedChannel,
+				Toolbar: true,
+				Items: []desktopkit.SegmentedItem{
 					{Value: "stable", Label: d.tr("稳定版")},
 					{Value: "alpha", Label: d.tr("内测版")},
 				},
@@ -331,29 +439,91 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 			}
 		})
 	})
+}
 
-	if isExternalOwner {
-		subtleInfoCard(c.Key("external-owner"), k, "", fmt.Sprintf(d.tr("此安装由 %s 管理更新，应用内自动更新已关闭。"), d.ownerDisplayName(status.Owner)))
+func (d *viewState) applyAutoCheckUpdate(next bool) {
+	if d.about.updateSetPrefs != nil {
+		v := next
+		d.about.updateSetPrefs(&v, nil)
+	}
+}
+
+func (d *viewState) applyAutoDownloadUpdate(next bool) {
+	if d.about.updateSetPrefs != nil {
+		v := next
+		d.about.updateSetPrefs(nil, &v)
+	}
+}
+
+func (d *viewState) aboutResourceTilesCard(c *ui.Context, k desktopkit.Kit) {
+	ui.Column(c).Role(ui.RoleGroup).Label(d.tr("项目与资源")).Grow(5).Basis(240).MinWidth(220).
+		Padding(12).Radius(14).Background(k.CardSurface()).Border(1, k.Color("separator-border")).
+		Gap(8).Children(func() {
+		ui.Row(c.Key("row-1")).Grow(1).Gap(8).AlignItems(ui.Stretch).MinWidth(0).Children(func() {
+			d.aboutResourceTile(c.Key("github"), k, desktopkit.IconCode, "GitHub", d.tr("源码与 Star"), githubRepositoryURL, false)
+			d.aboutResourceTile(c.Key("website"), k, desktopkit.IconGlobe, d.tr("官方网站"), d.tr("文档与下载"), websiteURL, false)
+		})
+		ui.Row(c.Key("row-2")).Grow(1).Gap(8).AlignItems(ui.Stretch).MinWidth(0).Children(func() {
+			d.aboutResourceTile(c.Key("maintainers"), k, desktopkit.IconInfo, d.tr("关于与维护者"), d.tr("项目背景"), aboutMaintainersURL, false)
+			d.aboutResourceTile(c.Key("support"), k, desktopkit.IconSend, d.tr("赞助支持"), d.tr("爱发电"), sponsorChannelURL, true)
+		})
+	})
+}
+
+func (d *viewState) aboutResourceTile(c *ui.Context, k desktopkit.Kit, icon desktopkit.IconName, title, sub, targetURL string, gold bool) {
+	tile := ui.ButtonBase(c).Label(title).Grow(1).Basis(0).MinWidth(0).MinHeight(74).
+		Padding(10, 12).Radius(10).Clip()
+
+	if gold {
+		restAlpha, hoverAlpha := float32(0.20), float32(0.32)
+		if k.Dark {
+			restAlpha, hoverAlpha = 0.14, 0.22
+		}
+		bg := k.Color("status-yellow-background").Alpha(restAlpha)
+		if tile.Hovered() {
+			bg = k.Color("status-yellow-background").Alpha(hoverAlpha)
+		}
+		tile.Background(bg).Border(1, k.Color("status-yellow-text").Alpha(0.30))
+	} else {
+		bg := k.DrawerInnerSurface()
+		if tile.Hovered() {
+			bg = k.Color("background-tertiary-default")
+		}
+		tile.Background(bg).Border(1, k.Color("border-button-default"))
 	}
 
-	// 3. Sponsors section.
-	d.aboutSponsorsSection(c.Key("sponsors"), k)
-
-	// 4. Footer: links + copyright.
-	ui.Column(c.Key("about-footer")).Gap(8).AlignItems(ui.Center).Padding(4, 0, 8).MinWidth(0).Children(func() {
-		ui.Row(c.Key("links")).Wrap().Justify(ui.Center).AlignItems(ui.Center).GapX(20).GapY(6).Children(func() {
-			if k.Button(c.Key("privacy"), d.tr("隐私政策"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Clicked() {
-				_ = d.openExternalURL(privacyPolicyURL)
+	tile.Children(func() {
+		ui.Column(c.Key("body")).FillWidth().FillHeight().Justify(ui.SpaceBetween).Gap(8).MinWidth(0).Children(func() {
+			iconCol := k.Color("text-secondary")
+			if gold {
+				iconCol = k.Color("status-yellow-text")
 			}
-			if k.Button(c.Key("terms"), d.tr("使用条款"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Clicked() {
-				_ = d.openExternalURL(termsOfServiceURL)
-			}
-			if k.Button(c.Key("maintainers"), d.tr("关于与维护者"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Clicked() {
-				_ = d.openExternalURL(aboutMaintainersURL)
-			}
+			k.Icon(c.Key("ic"), icon, 15).TextColor(iconCol)
+			ui.Column(c.Key("txt")).MinWidth(0).Gap(2).Children(func() {
+				titleEl := k.Text(c.Key("t"), title, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true}).Tooltip(title)
+				if gold {
+					titleEl.TextColor(k.Color("status-yellow-text"))
+				}
+				k.Text(c.Key("s"), sub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Tooltip(sub)
+			})
 		})
-		k.Text(c.Key("copyright"), d.tr("© 2025 Unic. All rights reserved."), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
 	})
+
+	if tile.Clicked() {
+		_ = d.openExternalURL(targetURL)
+	}
+}
+
+func allGoldSponsors(list []Sponsor) bool {
+	if len(list) == 0 {
+		return false
+	}
+	for _, sp := range list {
+		if sp.Tier != "gold" {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *viewState) aboutSponsorsSection(c *ui.Context, k desktopkit.Kit) {
@@ -361,108 +531,134 @@ func (d *viewState) aboutSponsorsSection(c *ui.Context, k desktopkit.Kit) {
 	if d.about.sponsorsLoaded && len(d.about.sponsors) == 0 {
 		return
 	}
-	ui.Column(c).Role(ui.RoleRegion).Label(d.tr("赞助者")).Gap(12).MinWidth(0).Children(func() {
-		ui.Box(c.Key("title")).Padding(0, 2, 0).Children(func() {
-			k.Text(c, d.tr("赞助者"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Level(3)
+	allGold := d.about.sponsorsLoaded && allGoldSponsors(d.about.sponsors)
+
+	ui.Column(c).Role(ui.RoleRegion).Label(d.tr("赞助者")).Padding(16).Radius(14).
+		Background(k.CardSurface()).Border(1, k.Color("separator-border")).Gap(12).MinWidth(0).Children(func() {
+		ui.Row(c.Key("head")).Wrap().Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			if allGold {
+				settingsPill(c.Key("gold-title"), k, fmt.Sprintf(d.tr("金牌赞助者 · %d"), len(d.about.sponsors)), desktopkit.StatusWarning, false, false)
+			} else {
+				k.Text(c.Key("title"), d.tr("赞助者"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Level(3)
+				if d.about.sponsorsLoaded && len(d.about.sponsors) > 0 {
+					settingsPill(c.Key("count"), k, fmt.Sprintf(d.tr("%d 位支持者"), len(d.about.sponsors)), desktopkit.StatusNeutral, false, false)
+				}
+			}
+			k.Text(c.Key("thanks"), d.tr("感谢以下朋友的赞助支持，让 Unic 持续向前。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 		})
-		k.Text(c.Key("thanks"), d.tr("感谢以下朋友的赞助支持，让 Unic 持续向前。"), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary})
 
 		if !d.about.sponsorsLoaded {
-			ui.Row(c.Key("skeletons")).Wrap().Gap(10).MinWidth(0).Children(func() {
-				for i := 0; i < 3; i++ {
-					ui.Column(c.Key(fmt.Sprintf("sk-%d", i))).Basis(180).Grow(1).MinWidth(150).MaxWidth(260).
-						Padding(12).Gap(8).AlignItems(ui.Center).Radius(10).
-						Background(k.CardSurface()).Border(1, k.Color("border-button-default")).Children(func() {
-						ui.Box(c.Key("av")).Size(40, 40).Radius(20).Background(k.Color("background-tertiary-default"))
-						ui.Box(c.Key("n")).Size(72, 12).Radius(4).Background(k.Color("background-tertiary-default"))
-						ui.Box(c.Key("s")).Size(48, 10).Radius(4).Background(k.Color("background-secondary-default"))
+			ui.Row(c.Key("skeletons")).Wrap().Gap(8).MinWidth(0).Children(func() {
+				for i := range 4 {
+					ui.Row(c.Key(fmt.Sprintf("sk-%d", i))).Height(34).Padding(0, 12, 0, 5).Gap(7).
+						AlignItems(ui.Center).Radius(17).Background(k.DrawerInnerSurface()).
+						Border(1, k.Color("border-button-default")).Children(func() {
+						ui.Box(c.Key("av")).Size(24, 24).Radius(12).Background(k.Color("background-tertiary-default"))
+						ui.Box(c.Key("n")).Size(72, 11).Radius(4).Background(k.Color("background-tertiary-default"))
 					})
 				}
 			})
 			return
 		}
 
-		ui.Row(c.Key("grid")).Wrap().Gap(10).AlignItems(ui.Stretch).MinWidth(0).Children(func() {
+		ui.Row(c.Key("grid")).Wrap().Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 			for _, sp := range d.about.sponsors {
-				d.aboutSponsorCard(c.Key("sp-"+sp.ID), k, sp)
+				d.aboutSponsorChip(c.Key("sp-"+sp.ID), k, sp, allGold)
 			}
-		})
-
-		ui.Row(c.Key("actions")).Wrap().Justify(ui.Center).Gap(8).Padding(2, 0, 0).Children(func() {
-			if k.Button(c.Key("become-sponsor"), d.tr("成为赞助者 →"), desktopkit.ButtonProps{Variant: desktopkit.Standard, Size: desktopkit.SizeSmall}).Clicked() {
+			if k.Button(c.Key("become-sponsor"), d.tr("成为赞助者"), desktopkit.ButtonProps{
+				Variant: desktopkit.Subtle,
+				Size:    desktopkit.SizeSmall,
+				Icon:    desktopkit.IconAdd,
+			}).Clicked() {
 				_ = d.openExternalURL(sponsorChannelURL)
-			}
-			if k.Button(c.Key("github-star"), d.tr("去 GitHub 点 Star →"), desktopkit.ButtonProps{Variant: desktopkit.Standard, Size: desktopkit.SizeSmall}).Clicked() {
-				_ = d.openExternalURL(githubRepositoryURL)
 			}
 		})
 	})
 }
 
-func (d *viewState) aboutSponsorCard(c *ui.Context, k desktopkit.Kit, sp Sponsor) {
+func (d *viewState) aboutSponsorChip(c *ui.Context, k desktopkit.Kit, sp Sponsor, allGold bool) {
 	isGold := sp.Tier == "gold"
 	clickable := allowedExternalURL(sp.URL)
 
-	var card ui.Element
+	var chip ui.Element
 	if clickable {
-		card = ui.ButtonBase(c).Label(sp.Name)
+		chip = ui.ButtonBase(c).Label(sp.Name)
 	} else {
-		card = ui.Box(c)
+		chip = ui.Box(c)
 	}
-	card.Basis(180).Grow(1).MinWidth(150).MaxWidth(260).
-		Padding(12).Radius(10).Clip()
+	chip.Height(34).Padding(0, 11, 0, 5).Radius(17).Clip()
 
 	if isGold {
-		bg := k.Color("status-yellow-background").Alpha(0.22)
-		if clickable && card.Hovered() {
-			bg = k.Color("status-yellow-background").Alpha(0.36)
+		restAlpha, hoverAlpha := float32(0.18), float32(0.30)
+		if k.Dark {
+			restAlpha, hoverAlpha = 0.14, 0.22
 		}
-		card.Background(bg).Border(1, k.Color("status-yellow-text").Alpha(0.35))
+		bg := k.Color("status-yellow-background").Alpha(restAlpha)
+		if clickable && chip.Hovered() {
+			bg = k.Color("status-yellow-background").Alpha(hoverAlpha)
+		}
+		chip.Background(bg).Border(1, k.Color("status-yellow-text").Alpha(0.30))
 	} else {
-		bg := k.CardSurface()
-		if clickable && card.Hovered() {
-			bg = k.Color("background-primary-hover")
+		bg := k.DrawerInnerSurface()
+		if clickable && chip.Hovered() {
+			bg = k.Color("background-tertiary-default")
 		}
-		card.Background(bg).Border(1, k.Color("border-button-default"))
+		chip.Background(bg).Border(1, k.Color("border-button-default"))
 	}
 
-	card.Children(func() {
-		ui.Column(c.Key("body")).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			if img := d.about.sponsorAvatars[sp.ID]; img != nil {
-				ui.Box(c.Key("avatar-img")).Size(40, 40).Radius(20).Clip().Shrink(0).Children(func() {
-					ui.Image(c.Key("img"), img).Size(40, 40).Fit(ui.Cover)
-				})
-			} else {
-				avatarBg := k.Color("background-tertiary-default")
-				if k.Dark {
-					avatarBg = k.Color("background-secondary-default")
-				}
-				ui.Row(c.Key("avatar-fallback")).Size(40, 40).Radius(20).Center().Shrink(0).
-					Background(avatarBg).Border(1, k.Color("border-button-default")).AccessHidden(true).Children(func() {
-					k.Text(c.Key("initials"), sponsorInitials(sp.Name), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Emphasized: true})
-				})
+	chip.Children(func() {
+		ui.Row(c.Key("body")).FillHeight().Gap(7).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			d.aboutSponsorChipAvatar(c.Key("av"), k, sp, isGold)
+			k.Text(c.Key("name"), sp.Name, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true}).Tooltip(sp.Name)
+			if isGold && !allGold {
+				k.Text(c.Key("gold"), d.tr("金牌"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).
+					TextColor(k.Color("status-yellow-text"))
 			}
-
-			ui.Column(c.Key("info")).FillWidth().MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
-				k.Text(c.Key("name"), sp.Name, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true}).Tooltip(sp.Name)
-				if isGold {
-					ui.Row(c.Key("gold-badge")).Height(20).Padding(0, 8).Radius(10).AlignItems(ui.Center).
-						Background(k.Color("status-yellow-background")).Children(func() {
-						k.Text(c.Key("gold"), d.tr("金牌"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).
-							TextColor(k.Color("status-yellow-text"))
-					})
-				} else if sp.Note != "" {
-					ui.Row(c.Key("note-wrap")).MinHeight(20).AlignItems(ui.Center).Children(func() {
-						k.Text(c.Key("note"), sp.Note, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Tooltip(sp.Note)
-					})
-				}
-			})
+			if sp.Note != "" {
+				k.Text(c.Key("note"), "· "+sp.Note, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).
+					MaxWidth(130).Tooltip(sp.Note)
+			}
 		})
 	})
 
-	if clickable && card.Clicked() {
+	if clickable && chip.Clicked() {
 		_ = d.openExternalURL(sp.URL)
 	}
+}
+
+func (d *viewState) aboutSponsorChipAvatar(c *ui.Context, k desktopkit.Kit, sp Sponsor, isGold bool) {
+	avatarBorder := k.Color("border-button-default")
+	if isGold {
+		avatarBorder = k.Color("status-yellow-text").Alpha(0.55)
+	}
+	if img := d.about.sponsorAvatars[sp.ID]; img != nil {
+		ui.Box(c.Key("img-wrap")).Size(24, 24).Radius(12).Border(1, avatarBorder).Clip().Shrink(0).Children(func() {
+			ui.Image(c.Key("img"), img).Size(24, 24).Fit(ui.Cover)
+		})
+		return
+	}
+	avatarBg := k.Color("background-tertiary-default")
+	if k.Dark {
+		avatarBg = k.Color("background-secondary-default")
+	}
+	ui.Row(c.Key("fallback")).Size(24, 24).Radius(12).Center().Shrink(0).
+		Background(avatarBg).Border(1, avatarBorder).AccessHidden(true).Children(func() {
+		k.Text(c.Key("initials"), sponsorInitials(sp.Name), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
+	})
+}
+
+func (d *viewState) aboutFooter(c *ui.Context, k desktopkit.Kit) {
+	ui.Row(c).Wrap().Justify(ui.SpaceBetween).AlignItems(ui.Center).GapX(16).GapY(6).Padding(2, 4, 8).MinWidth(0).Children(func() {
+		ui.Row(c.Key("links")).Wrap().AlignItems(ui.Center).GapX(16).GapY(4).Children(func() {
+			if k.Button(c.Key("privacy"), d.tr("隐私政策"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Clicked() {
+				_ = d.openExternalURL(privacyPolicyURL)
+			}
+			if k.Button(c.Key("terms"), d.tr("使用条款"), desktopkit.ButtonProps{Variant: desktopkit.Link, Size: desktopkit.SizeSmall}).Clicked() {
+				_ = d.openExternalURL(termsOfServiceURL)
+			}
+		})
+		k.Text(c.Key("copyright"), d.tr("© 2025 Unic. All rights reserved."), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
+	})
 }
 
 func (d *viewState) aboutDialogs(c *ui.Context, k desktopkit.Kit) {

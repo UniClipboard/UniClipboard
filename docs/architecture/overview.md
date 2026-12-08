@@ -286,7 +286,9 @@ can wrap within the leading area. See Apple's guidance on
 and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
 Android uses the tab navigator header. Clipboard search and selection use
 their own controls. Tab changes use a brief fade and respect the platform's
-Reduce Motion preference.
+Reduce Motion preference. On phones, opening the add menu hides the floating
+navigation bar. Choosing an add action closes the menu and clears the bar's
+hidden state before a native picker opens.
 
 On Android, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same

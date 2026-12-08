@@ -1,4 +1,4 @@
-import React, { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, BackHandler } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -96,7 +96,7 @@ export function AddActionsFab({
     [transferJob, devices],
   );
 
-  // 本地展开态即刻响应点按;上报父级放进 transition,不必等整页重渲才起动画。
+  // 本地展开态即刻响应点按。
   const [localOpen, setLocalOpen] = useState(open);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [popoverMounted, setPopoverMounted] = useState(false);
@@ -110,9 +110,12 @@ export function AddActionsFab({
   const setOpen = useCallback(
     (next: boolean) => {
       setLocalOpen(next);
-      startTransition(() => onOpenChange(next));
+      // The document picker can background React before effects run. Release the
+      // navigation bar and commit the closed state before opening native UI.
+      if (openSignal) openSignal.value = next;
+      onOpenChange(next);
     },
-    [onOpenChange],
+    [onOpenChange, openSignal],
   );
 
   // 传输消失时关闭详情浮卡;保留最后一帧数据直到退场动画播完

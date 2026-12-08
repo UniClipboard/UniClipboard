@@ -32,7 +32,10 @@ DEFAULT_LEASE_MINUTES = 90
 DEFAULT_GRACE_MINUTES = 30
 DEFAULT_MAX_L1_FILES = 8
 ESCALATION_PREFIXES = ("docs/contracts/", "docs/decisions/")
-BLOCKED_LABELS = {"status:needs-decision", "status:blocked", "wontfix", "duplicate"}
+HARD_BLOCKED_LABELS = {"status:blocked", "wontfix", "duplicate"}
+BLOCKED_LABELS = HARD_BLOCKED_LABELS | {"status:needs-decision"}
+MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+RESUME_CMD_RE = re.compile(r"(?m)^\s*/(?:resume|requeue)\b", re.IGNORECASE)
 STATUS_LABELS = (
     "status:triage",
     "status:in-progress",
@@ -153,6 +156,27 @@ def has_recent_pr_activity(prs: list[dict[str, Any]], since: dt.datetime | None)
     return False
 
 
+def find_maintainer_resume_after(
+    comments: list[dict[str, Any]],
+    since: dt.datetime,
+) -> str | None:
+    """Return maintainer login if an authorized /resume or /requeue comment was posted after `since`."""
+    for comment in comments:
+        created = parse_rfc3339(comment.get("createdAt"))
+        if created is None or created <= since:
+            continue
+        assoc = str(comment.get("authorAssociation", "")).upper()
+        if assoc not in MAINTAINER_ASSOCIATIONS:
+            continue
+        body = str(comment.get("body") or "")
+        if RESUME_CMD_RE.search(body):
+            author = comment.get("author")
+            if isinstance(author, dict):
+                return str(author.get("login") or assoc.lower())
+            return str(author or assoc.lower())
+    return None
+
+
 def evaluate_issue(
     issue: dict[str, Any],
     open_prs: list[dict[str, Any]],
@@ -169,24 +193,32 @@ def evaluate_issue(
         for lbl in (issue.get("labels") or [])
     }
 
-    if labels & BLOCKED_LABELS:
+    if labels & HARD_BLOCKED_LABELS:
         return {
             "number": number,
             "title": title,
             "action": "skip",
-            "reason": f"blocked_label:{sorted(labels & BLOCKED_LABELS)}",
+            "reason": f"blocked_label:{sorted(labels & HARD_BLOCKED_LABELS)}",
         }
 
     prs = linked_prs_for_issue(number, open_prs)
+    comments = issue.get("comments") or []
 
     events: list[tuple[dt.datetime, dict[str, Any]]] = []
-    for comment in issue.get("comments") or []:
+    for comment in comments:
         created = parse_rfc3339(comment.get("createdAt")) or now
         for marker in extract_markers(str(comment.get("body") or "")):
             events.append((created, marker))
     events.sort(key=lambda item: item[0])
 
     if not events:
+        if "status:needs-decision" in labels:
+            return {
+                "number": number,
+                "title": title,
+                "action": "skip",
+                "reason": "blocked_label:['status:needs-decision']",
+            }
         if prs:
             return {
                 "number": number,
@@ -214,12 +246,47 @@ def evaluate_issue(
     state = str(last_marker.get("state", ""))
     owner = str(last_marker.get("owner", ""))
 
-    if state in ("needs_decision", "pr_opened"):
+    if state == "needs_decision":
+        resumed_by = find_maintainer_resume_after(comments, last_ts)
+        if resumed_by:
+            return {
+                "number": number,
+                "title": title,
+                "action": "claim_ready",
+                "reason": "decision_resolved_by_command",
+                "resumed_by": resumed_by,
+                "previous_owner": owner,
+            }
+        if "status:needs-decision" not in labels and "status:triage" in labels:
+            return {
+                "number": number,
+                "title": title,
+                "action": "claim_ready",
+                "reason": "decision_resolved_by_label",
+                "previous_owner": owner,
+            }
         return {
             "number": number,
             "title": title,
             "action": "skip",
-            "reason": f"terminal_or_handoff:{state}",
+            "reason": "terminal_or_handoff:needs_decision",
+            "owner": owner,
+        }
+
+    if "status:needs-decision" in labels:
+        return {
+            "number": number,
+            "title": title,
+            "action": "skip",
+            "reason": "blocked_label:['status:needs-decision']",
+        }
+
+    if state == "pr_opened":
+        return {
+            "number": number,
+            "title": title,
+            "action": "skip",
+            "reason": "terminal_or_handoff:pr_opened",
             "owner": owner,
             "pr": last_marker.get("pr"),
         }
@@ -316,7 +383,7 @@ def evaluate_fencing(comments: list[dict[str, Any]], expected_owner: str) -> dic
     for idx, comment in enumerate(comments):
         for marker in extract_markers(str(comment.get("body") or "")):
             state = marker.get("state")
-            if state in ("released", "warned"):
+            if state in ("released", "warned", "needs_decision"):
                 epoch_claims = []
             elif state == "claimed":
                 epoch_claims.append(

@@ -26,7 +26,7 @@ description: 低成本 GitHub Issue 分布式任务总线与超时接管协议�
 | `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **90 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
 | `warned` | 已发出超时接管倒计时 | 默认宽限期 **30 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
 | `pr_opened` | 已提交 Draft PR（附 `pr` 编号） | 总线退场，交由 GitHub CI + CodeRabbit 验证与人类 Review |
-| `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板 |
+| `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板；维护者拍板后在评论中附 `/resume`（或 `/requeue`），或直接移除 `status:needs-decision` 切回 `status:triage`，由 `.github/workflows/issue-bus-resume.yml` + L0 扫描器自动重新入队（无需敲 CLI） |
 
 ## 二、L0 确定性巡检（省 Token 核心）
 

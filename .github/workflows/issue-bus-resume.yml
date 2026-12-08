@@ -1,0 +1,135 @@
+name: Issue Bus Auto-Resume
+
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [unlabeled]
+
+permissions:
+  issues: write
+
+jobs:
+  resume-on-command:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requeue issue on maintainer /resume or /requeue command
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.comment.body || "";
+            if (!/^\s*\/(?:resume|requeue)\b/im.test(body)) {
+              core.info("No /resume or /requeue command found; skipping.");
+              return;
+            }
+            const issue = context.payload.issue;
+            const labels = new Set((issue.labels || []).map((l) => l.name));
+            if (!labels.has("status:needs-decision")) {
+              core.info("Issue is not labeled status:needs-decision; skipping.");
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const issue_number = issue.number;
+
+            try {
+              await github.rest.issues.removeLabel({
+                owner,
+                repo,
+                issue_number,
+                name: "status:needs-decision",
+              });
+            } catch (err) {
+              if (err.status !== 404) throw err;
+            }
+
+            if (!labels.has("status:triage")) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number,
+                labels: ["status:triage"],
+              });
+            }
+
+            const marker =
+              '<!-- unic-bus: {"v":1,"state":"released","owner":"github-actions:issue-bus-resume","host":"github-actions","model":"none"} -->';
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number,
+              body: `Requeued to \`status:triage\` by @${context.payload.comment.user.login}.\n\n${marker}`,
+            });
+
+            await github.rest.reactions.createForIssueComment({
+              owner,
+              repo,
+              comment_id: context.payload.comment.id,
+              content: "rocket",
+            });
+
+  resume-on-unlabel:
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.issue.state == 'open' &&
+      github.event.label.name == 'status:needs-decision' &&
+      github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Requeue issue when maintainer removes status:needs-decision
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const labels = new Set((issue.labels || []).map((l) => l.name));
+            if (labels.has("status:in-progress") || labels.has("status:ready-for-test") || labels.has("status:blocked")) {
+              core.info("Issue already transitioned to an active or blocked state; skipping.");
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const issue_number = issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+
+            const markerRe = /<!--\s*unic-bus:\s*(\{.*?\})\s*-->/gs;
+            let lastState = null;
+            for (const c of comments) {
+              for (const m of (c.body || "").matchAll(markerRe)) {
+                try {
+                  const parsed = JSON.parse(m[1]);
+                  if (parsed && parsed.state) lastState = parsed.state;
+                } catch (_) {}
+              }
+            }
+
+            if (lastState !== "needs_decision") {
+              core.info(`Latest bus state is ${lastState}, not needs_decision; skipping.`);
+              return;
+            }
+
+            if (!labels.has("status:triage")) {
+              await github.rest.issues.addLabels({
+                owner,
+                repo,
+                issue_number,
+                labels: ["status:triage"],
+              });
+            }
+
+            const marker =
+              '<!-- unic-bus: {"v":1,"state":"released","owner":"github-actions:issue-bus-resume","host":"github-actions","model":"none"} -->';
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number,
+              body: `\`status:needs-decision\` removed by @${context.actor}; requeued to \`status:triage\`.\n\n${marker}`,
+            });

@@ -42,13 +42,18 @@ func (p *quickPanelState) palette(c *ui.Context) qpPalette {
 	}
 }
 func (p *quickPanelState) commandLabel() string {
+	if p.commandLabelOverride != "" {
+		return p.commandLabelOverride
+	}
 	if runtime.GOOS == "darwin" {
 		return "⌘"
 	}
 	return "Ctrl+"
 }
 func qpKeycap(c *ui.Context, text string, a qpPalette) {
-	ui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(4).Background(a.muted).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, text).Font("monospace").FontSize(10.5).TextColor(a.quiet) })
+	ui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(4).Background(a.muted).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, text).Font("monospace").FontSize(10.5).TextColor(a.quiet).SingleLine()
+	})
 }
 func (p *quickPanelState) panel(c *ui.Context) {
 	p.renderPanel(c, nil)

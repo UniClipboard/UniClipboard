@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -41,6 +42,7 @@ func EvaluateTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nod
 			continue
 		}
 		if bleedPixels, maxDiff := probeRightInnerEdge(img, n.Bounds, scale, inset, thresh); bleedPixels > 0 {
+			rect := n.Bounds
 			vs = append(vs, Violation{
 				SpecID:  "SPEC-PIX-TEXT-BLEED",
 				Context: ctx,
@@ -49,7 +51,22 @@ func EvaluateTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nod
 				Details: []string{
 					fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
 				},
-				Hint: "Text is clipped or pressed against the control border. Widen the control, enable ellipsis with padding, or shorten the localized label.",
+				Hint:      "Text is clipped or pressed against the control border. Widen the control, enable ellipsis with padding, or shorten the localized label.",
+				Highlight: &rect,
+			})
+		}
+		if bleedPixels, maxDiff := probeLeftInnerEdge(img, n.Bounds, scale, inset, thresh); bleedPixels > 0 {
+			rect := n.Bounds
+			vs = append(vs, Violation{
+				SpecID:  "SPEC-PIX-TEXT-BLEED",
+				Context: ctx,
+				Summary: fmt.Sprintf("Control %s %q has %d glyph pixels colliding with its left inner edge (maxRGBDiff=%d > %d)",
+					RoleName(n.Role), n.Name, bleedPixels, maxDiff, thresh),
+				Details: []string{
+					fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
+				},
+				Hint:      "Centered or overflowing text is colliding with the left control border. Widen the control or prevent overflow.",
+				Highlight: &rect,
 			})
 		}
 	}
@@ -57,15 +74,20 @@ func EvaluateTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nod
 }
 
 func probeRightInnerEdge(img *image.RGBA, b ui.Rect, scale, insetDIP float32, threshold int) (int, int) {
-	rect := img.Bounds()
-	// Sample background from a safe top-interior pixel (just below top border).
-	bgX := clampInt(int(math.Round(float64((b.X+b.W/2)*scale))), rect.Min.X, rect.Max.X-1)
-	bgY := clampInt(int(math.Round(float64((b.Y+2.5)*scale))), rect.Min.Y, rect.Max.Y-1)
-	bg := img.RGBAAt(bgX, bgY)
+	return probeHorizontalInnerEdge(img, b, scale, b.X+b.W-insetDIP-1.5, threshold)
+}
 
-	// Probe a 1px vertical line just inside the right border along the vertical
+func probeLeftInnerEdge(img *image.RGBA, b ui.Rect, scale, insetDIP float32, threshold int) (int, int) {
+	return probeHorizontalInnerEdge(img, b, scale, b.X+insetDIP+1.5, threshold)
+}
+
+func probeHorizontalInnerEdge(img *image.RGBA, b ui.Rect, scale, probeXDIP float32, threshold int) (int, int) {
+	rect := img.Bounds()
+	bg := sampleControlBackground(img, b, scale)
+
+	// Probe a 1px vertical line just inside the border along the vertical
 	// center band [0.42h..0.58h], which stays strictly inside full-pill corners.
-	probeX := clampInt(int(math.Round(float64((b.X+b.W-insetDIP-1.5)*scale))), rect.Min.X, rect.Max.X-1)
+	probeX := clampInt(int(math.Round(float64(probeXDIP*scale))), rect.Min.X, rect.Max.X-1)
 	yStart := clampInt(int(math.Round(float64((b.Y+b.H*0.42)*scale))), rect.Min.Y, rect.Max.Y-1)
 	yEnd := clampInt(int(math.Round(float64((b.Y+b.H*0.58)*scale))), rect.Min.Y, rect.Max.Y-1)
 
@@ -82,6 +104,342 @@ func probeRightInnerEdge(img *image.RGBA, b ui.Rect, scale, insetDIP float32, th
 		}
 	}
 	return bleedCount, maxDiff
+}
+
+// sampleControlBackground samples 5 corner-safe interior points and returns
+// their RGB medoid so that a single glyph colliding with top-center cannot
+// corrupt the reference background color.
+func sampleControlBackground(img *image.RGBA, b ui.Rect, scale float32) color.RGBA {
+	rect := img.Bounds()
+	cornerX := min(b.H*0.5, b.W*0.3)
+	pts := [5][2]float32{
+		{b.X + b.W/2, b.Y + 2.5},
+		{b.X + cornerX, b.Y + 2.5},
+		{b.X + b.W - cornerX, b.Y + 2.5},
+		{b.X + cornerX, b.Y + b.H - 2.5},
+		{b.X + b.W - cornerX, b.Y + b.H - 2.5},
+	}
+	var samples [5]color.RGBA
+	for i, pt := range pts {
+		x := clampInt(int(math.Round(float64(pt[0]*scale))), rect.Min.X, rect.Max.X-1)
+		y := clampInt(int(math.Round(float64(pt[1]*scale))), rect.Min.Y, rect.Max.Y-1)
+		samples[i] = img.RGBAAt(x, y)
+	}
+	bestIdx := 0
+	bestDist := math.MaxInt
+	for i := range samples {
+		dist := 0
+		for j := range samples {
+			dist += maxRGBDiff(samples[i], samples[j])
+		}
+		if dist < bestDist {
+			bestDist = dist
+			bestIdx = i
+		}
+	}
+	return samples[bestIdx]
+}
+
+// EvaluateVerticalTextBleed probes top/bottom inner edges and vertical ink span
+// inside compact single-line controls to catch unintended multi-line wrapping
+// (such as a squeezed shortcut keycap wrapping "Ctrl+C" onto two lines) and
+// vertical glyph overflow.
+func EvaluateVerticalTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nodes []ui.AccessInfo) []Violation {
+	if !spec.Laws.Pixel.VerticalBleedEnabled || img == nil {
+		return nil
+	}
+	var vs []Violation
+	scale := ctx.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	inset := spec.Laws.Pixel.VerticalBleedInsetDIP
+	thresh := spec.Laws.Pixel.TextBleedRGBThreshold
+	maxSingleLineH := spec.Laws.Pixel.MaxSingleLineHeightDIP
+	if maxSingleLineH <= 0 {
+		maxSingleLineH = 36
+	}
+	maxInkRatio := spec.Laws.Pixel.MaxSingleLineInkRatio
+	maxH := float32(ctx.Viewport.Height)
+	overlays := visibleOverlays(nodes)
+	scrolls := visibleScrollAreas(nodes)
+
+	for i, n := range nodes {
+		if n.Offscreen || n.Multiline || n.Name == "" || !spec.TextBleedRoles[n.Role] {
+			continue
+		}
+		if n.Bounds.W < 36 || n.Bounds.H < 24 || n.Bounds.H > maxSingleLineH || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
+			continue
+		}
+		if isOccludedByLaterOverlay(i, n.Bounds, overlays) || isPartiallyScrollClipped(n.Bounds, scrolls) {
+			continue
+		}
+		topBleed, botBleed, maxDiff, inkSpanDIP := probeVerticalIntegrity(img, n.Bounds, scale, inset, thresh)
+		if topBleed > 0 || botBleed > 0 {
+			rect := n.Bounds
+			vs = append(vs, Violation{
+				SpecID:  "SPEC-PIX-VERTICAL-BLEED",
+				Context: ctx,
+				Summary: fmt.Sprintf("Control %s %q has glyph pixels colliding with its vertical inner edges (top=%d, bottom=%d, maxRGBDiff=%d > %d)",
+					RoleName(n.Role), n.Name, topBleed, botBleed, maxDiff, thresh),
+				Details: []string{
+					fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f} ink_span=%.1fdip", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H, inkSpanDIP),
+				},
+				Hint:      "Prevent multi-line wrapping inside single-line buttons and keycaps (add Shrink(0) and SingleLine() on badges, or widen/wrap the button row).",
+				Highlight: &rect,
+			})
+			continue
+		}
+		if maxInkRatio > 0 && inkSpanDIP > 0 && inkSpanDIP/n.Bounds.H > maxInkRatio {
+			rect := n.Bounds
+			vs = append(vs, Violation{
+				SpecID:  "SPEC-PIX-VERTICAL-BLEED",
+				Context: ctx,
+				Summary: fmt.Sprintf("Control %s %q vertical ink span %.1f dip (%.0f%% of %.1f dip height) exceeds single-line limit %.0f%%",
+					RoleName(n.Role), n.Name, inkSpanDIP, (inkSpanDIP/n.Bounds.H)*100, n.Bounds.H, maxInkRatio*100),
+				Details: []string{
+					fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
+				},
+				Hint:      "Text or a child shortcut badge wrapped onto multiple lines inside a single-line control. Enforce SingleLine() and Shrink(0) on badges and give action buttons enough width.",
+				Highlight: &rect,
+			})
+		}
+	}
+	return vs
+}
+
+func probeVerticalIntegrity(img *image.RGBA, b ui.Rect, scale, insetDIP float32, threshold int) (topBleed, botBleed, maxDiff int, inkSpanDIP float32) {
+	rect := img.Bounds()
+	bg := sampleControlBackground(img, b, scale)
+
+	// Inset horizontally by H/2 (capped at 30% of width) so the horizontal
+	// probe stays strictly inside the flat top/bottom segment of any rounded
+	// control up to a full pill (radius = H/2).
+	cornerX := min(b.H*0.5, b.W*0.3)
+	xStart := clampInt(int(math.Round(float64((b.X+cornerX)*scale))), rect.Min.X, rect.Max.X-1)
+	xEnd := clampInt(int(math.Round(float64((b.X+b.W-cornerX)*scale))), rect.Min.X, rect.Max.X-1)
+	if xEnd < xStart {
+		return 0, 0, 0, 0
+	}
+
+	topY := clampInt(int(math.Round(float64((b.Y+insetDIP+1.0)*scale))), rect.Min.Y, rect.Max.Y-1)
+	botY := clampInt(int(math.Round(float64((b.Y+b.H-insetDIP-1.0)*scale))), rect.Min.Y, rect.Max.Y-1)
+	for x := xStart; x <= xEnd; x++ {
+		if d := maxRGBDiff(bg, img.RGBAAt(x, topY)); d > threshold {
+			topBleed++
+			if d > maxDiff {
+				maxDiff = d
+			}
+		}
+		if d := maxRGBDiff(bg, img.RGBAAt(x, botY)); d > threshold {
+			botBleed++
+			if d > maxDiff {
+				maxDiff = d
+			}
+		}
+	}
+
+	yMin := clampInt(int(math.Round(float64((b.Y+2.0)*scale))), rect.Min.Y, rect.Max.Y-1)
+	yMax := clampInt(int(math.Round(float64((b.Y+b.H-2.0)*scale))), rect.Min.Y, rect.Max.Y-1)
+	minRowInk := max(2, int(math.Round(float64(scale))))
+	firstY, lastY := -1, -1
+	for y := yMin; y <= yMax; y++ {
+		rowInk := 0
+		for x := xStart; x <= xEnd; x++ {
+			if maxRGBDiff(bg, img.RGBAAt(x, y)) > threshold {
+				rowInk++
+			}
+		}
+		if rowInk >= minRowInk {
+			if firstY < 0 {
+				firstY = y
+			}
+			lastY = y
+		}
+	}
+	if firstY >= 0 && lastY >= firstY {
+		inkSpanDIP = float32(lastY-firstY+1) / scale
+	}
+	return topBleed, botBleed, maxDiff, inkSpanDIP
+}
+
+// ControlTextFitInput supplies rendered text boxes and a text measurer to
+// verify that shortcut keycaps never wrap onto multiple lines and that
+// registered action buttons display their full localized label without ellipsis
+// truncation.
+type ControlTextFitInput struct {
+	Spec        *CompiledSpec
+	Context     EvalContext
+	Nodes       []ui.AccessInfo
+	Translate   TranslateFunc
+	Texts       []string
+	FindText    func(string) (ui.Rect, bool)
+	MeasureText func(text string, fontSize float32, weight int) float32
+}
+
+const maxSingleLineKeycapHeightDIP = 22.0
+
+// EvaluateControlTextFit checks that rendered shortcut keycaps remain single-line
+// and inside their parent controls, and enforces scene-level no_label_truncation
+// constraints so action buttons never truncate like "Merge & C...".
+func EvaluateControlTextFit(in ControlTextFitInput) []Violation {
+	var vs []Violation
+	if in.FindText != nil {
+		seen := make(map[string]bool)
+		for _, txt := range in.Texts {
+			if seen[txt] || !isShortcutKeycapText(txt) {
+				continue
+			}
+			seen[txt] = true
+			if r, ok := in.FindText(txt); ok && r.H > maxSingleLineKeycapHeightDIP {
+				rect := r
+				vs = append(vs, Violation{
+					SpecID:  "SPEC-GEO-KEYCAP-WRAP",
+					Context: in.Context,
+					Summary: fmt.Sprintf("Shortcut keycap %q wrapped onto multiple lines (height %.1f dip > %.1f dip)", txt, r.H, maxSingleLineKeycapHeightDIP),
+					Details: []string{
+						fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", r.X, r.Y, r.W, r.H),
+					},
+					Hint:      "Add Shrink(0) on the keycap container and SingleLine() on the keycap text so shortcut hints never wrap.",
+					Highlight: &rect,
+				})
+			}
+		}
+	}
+
+	sc, ok := in.Spec.SceneByID(in.Context.Scene)
+	if !ok {
+		return vs
+	}
+	anchors := resolveSceneAnchors(sc, in.Nodes, in.Translate)
+	for _, c := range sc.Constraints {
+		if c.Rule != "no_label_truncation" {
+			continue
+		}
+		target, found := anchors[c.Target]
+		if !found {
+			continue
+		}
+		vs = append(vs, checkNoLabelTruncation(c, in, target)...)
+	}
+	return vs
+}
+
+func resolveSceneAnchors(sc SceneSpec, nodes []ui.AccessInfo, translate TranslateFunc) map[string]ui.AccessInfo {
+	anchors := make(map[string]ui.AccessInfo, len(sc.Anchors))
+	for _, a := range sc.Anchors {
+		role, _ := ParseRole(a.Role)
+		wantName := a.NameKey
+		if wantName != "" && translate != nil {
+			wantName = translate(wantName)
+		}
+		if node, found := findAnchor(nodes, role, wantName); found {
+			anchors[a.ID] = node
+		}
+	}
+	return anchors
+}
+
+func checkNoLabelTruncation(c ConstraintSpec, in ControlTextFitInput, target ui.AccessInfo) []Violation {
+	var vs []Violation
+	tol := c.ToleranceDIP
+	if tol <= 0 {
+		tol = 1.0
+	}
+	padX := c.PaddingXDIP
+	if padX <= 0 {
+		padX = 8.0
+	}
+	gap := c.GapDIP
+	if gap <= 0 {
+		gap = 6.0
+	}
+	fontSize := c.FontSizeDIP
+	if fontSize <= 0 {
+		fontSize = 12.0
+	}
+	fontWeight := c.FontWeight
+	if fontWeight <= 0 {
+		fontWeight = 500
+	}
+
+	availW := target.Bounds.W - 2*padX
+	if c.Keycap != "" && in.FindText != nil {
+		keycapVs, reducedAvail := checkButtonKeycap(c, in, target, padX, gap, tol, availW)
+		vs = append(vs, keycapVs...)
+		availW = reducedAvail
+	}
+
+	if in.MeasureText != nil && target.Name != "" {
+		natW := in.MeasureText(target.Name, fontSize, fontWeight)
+		if natW > availW+tol {
+			rect := target.Bounds
+			vs = append(vs, Violation{
+				SpecID:  c.ID,
+				Context: in.Context,
+				Summary: fmt.Sprintf("Action button %q label is truncated (natural width %.1f dip > available %.1f dip)", target.Name, natW, availW),
+				Details: []string{
+					fmt.Sprintf("button={x:%.1f, y:%.1f, w:%.1f, h:%.1f} keycap=%q", target.Bounds.X, target.Bounds.Y, target.Bounds.W, target.Bounds.H, c.Keycap),
+				},
+				Hint:      "Allow the action row to wrap, give the primary/secondary actions dedicated rows, or widen the container so action labels never truncate with ellipsis.",
+				Highlight: &rect,
+			})
+		}
+	}
+	return vs
+}
+
+func checkButtonKeycap(c ConstraintSpec, in ControlTextFitInput, target ui.AccessInfo, padX, gap, tol, availW float32) ([]Violation, float32) {
+	kr, ok := in.FindText(c.Keycap)
+	if !ok {
+		return nil, availW
+	}
+	var vs []Violation
+	if kr.H > maxSingleLineKeycapHeightDIP {
+		rect := kr
+		vs = append(vs, Violation{
+			SpecID:  "SPEC-GEO-KEYCAP-WRAP",
+			Context: in.Context,
+			Summary: fmt.Sprintf("Keycap %q inside anchor %q wrapped onto multiple lines (height %.1f dip > %.1f dip)", c.Keycap, c.Target, kr.H, maxSingleLineKeycapHeightDIP),
+			Details: []string{
+				fmt.Sprintf("keycap={x:%.1f, y:%.1f, w:%.1f, h:%.1f} button={x:%.1f, y:%.1f, w:%.1f, h:%.1f}",
+					kr.X, kr.Y, kr.W, kr.H, target.Bounds.X, target.Bounds.Y, target.Bounds.W, target.Bounds.H),
+			},
+			Hint:      "Add Shrink(0) on the keycap container and SingleLine() on the keycap text.",
+			Highlight: &rect,
+		})
+	}
+	if !rectContainsRect(target.Bounds, kr, tol) {
+		rect := target.Bounds
+		vs = append(vs, Violation{
+			SpecID:  "SPEC-GEO-KEYCAP-OVERFLOW",
+			Context: in.Context,
+			Summary: fmt.Sprintf("Keycap %q overflows its parent button %q", c.Keycap, target.Name),
+			Details: []string{
+				fmt.Sprintf("keycap={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", kr.X, kr.Y, kr.W, kr.H),
+				fmt.Sprintf("button={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", target.Bounds.X, target.Bounds.Y, target.Bounds.W, target.Bounds.H),
+			},
+			Hint:      "Give the button row enough width or wrap secondary buttons onto a second row so keycaps never spill out.",
+			Highlight: &rect,
+		})
+	}
+	// Reserve keycap box width (min 18dip or text width + 10dip padding) + gap.
+	keycapW := max(float32(18), kr.W+10.0)
+	keycapLeft := kr.X + kr.W/2 - keycapW/2
+	if leftSpace := keycapLeft - target.Bounds.X - padX - gap; leftSpace < availW {
+		availW = leftSpace
+	}
+	return vs, availW
+}
+
+func isShortcutKeycapText(s string) bool {
+	if s == "" || len(s) > 16 || strings.Contains(s, " ") {
+		return false
+	}
+	return s == "Esc" || s == "⇧⏎" ||
+		strings.HasPrefix(s, "Ctrl+") ||
+		strings.HasPrefix(s, "⌘") ||
+		strings.HasPrefix(s, "⌥")
 }
 
 // EvaluateContrast checks WCAG 2.1 luminance contrast between background and
@@ -127,6 +485,17 @@ func EvaluateContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, node
 		})
 	}
 	return vs
+}
+
+func isPartiallyScrollClipped(b ui.Rect, scrolls []ui.Rect) bool {
+	for _, s := range scrolls {
+		if b.X >= s.X-1 && b.X+b.W <= s.X+s.W+1 && b.Y < s.Y+s.H && b.Y+b.H > s.Y {
+			if b.Y < s.Y-0.5 || b.Y+b.H > s.Y+s.H+0.5 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isOccludedByLaterOverlay(idx int, b ui.Rect, overlays []indexedOverlay) bool {

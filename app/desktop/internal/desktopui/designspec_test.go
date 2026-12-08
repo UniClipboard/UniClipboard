@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -61,6 +63,16 @@ func TestDesignSpecLaws(t *testing.T) {
 							img := tt.Image()
 							vs := designspec.EvaluateGeometry(spec, ctx, nodes, translate)
 							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateVerticalTextBleed(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateControlTextFit(designspec.ControlTextFitInput{
+								Spec:        spec,
+								Context:     ctx,
+								Nodes:       nodes,
+								Translate:   translate,
+								Texts:       tt.Texts(),
+								FindText:    tt.Find,
+								MeasureText: measureSingleLineTextWidth,
+							})...)
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 							if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
@@ -97,6 +109,26 @@ func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport
 		tt.Frame()
 		return tt, p.tr
 	}
+	if sceneID == "quick-panel:multi-satellite" {
+		p := newQuickDemo(theme, "history")
+		p.language = locale
+		p.commandLabelOverride = "Ctrl+"
+		if len(p.entries) >= 2 {
+			p.toggleMultiSelect(p.entries[0])
+			p.toggleMultiSelect(p.entries[1])
+		}
+		tt := ui.NewTesterWith(p.satellite, vp.Width, vp.Height, opts)
+		if scale != 1 {
+			tt.SetScale(scale)
+		}
+		tt.Frame()
+		return tt, func(key string) string {
+			if key == "合并粘贴 (%d)" {
+				return fmt.Sprintf(p.tr(key), len(p.multiIDs))
+			}
+			return p.tr(key)
+		}
+	}
 
 	page, subTab, hasSub := strings.Cut(sceneID, ":")
 	d := newDemo(page, theme)
@@ -117,6 +149,40 @@ func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport
 	}
 	tt.Frame()
 	return tt, d.tr
+}
+
+type textMeasureKey struct {
+	text   string
+	size   float32
+	weight int
+}
+
+var (
+	textMeasureMu    sync.Mutex
+	textMeasureCache = map[textMeasureKey]float32{}
+)
+
+func measureSingleLineTextWidth(text string, fontSize float32, weight int) float32 {
+	key := textMeasureKey{text: text, size: fontSize, weight: weight}
+	textMeasureMu.Lock()
+	if w, ok := textMeasureCache[key]; ok {
+		textMeasureMu.Unlock()
+		return w
+	}
+	textMeasureMu.Unlock()
+
+	var measured float32
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		(desktopkit.Kit{}).Apply(c)
+		w, _ := c.MeasureText(10000, ui.Span{Text: text, Size: fontSize, Weight: weight})
+		measured = w
+	}, 100, 40, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Frame()
+
+	textMeasureMu.Lock()
+	textMeasureCache[key] = measured
+	textMeasureMu.Unlock()
+	return measured
 }
 
 func saveDesignSpecShot(t *testing.T, dir, filename string, img *image.RGBA) {

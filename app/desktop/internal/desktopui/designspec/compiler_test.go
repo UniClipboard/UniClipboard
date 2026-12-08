@@ -39,13 +39,17 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			MinHitHeightDIP:       20,
 		},
 		Pixel: PixelSpec{
-			TextBleedEnabled:      true,
-			TextBleedInsetDIP:     1,
-			TextBleedRGBThreshold: 36,
-			TextBleedRoles:        []string{"button"},
-			ContrastEnabled:       true,
-			MinContrastRatio:      3.0,
-			ContrastRoles:         []string{"button"},
+			TextBleedEnabled:       true,
+			TextBleedInsetDIP:      1,
+			TextBleedRGBThreshold:  36,
+			TextBleedRoles:         []string{"button"},
+			VerticalBleedEnabled:   true,
+			VerticalBleedInsetDIP:  1,
+			MaxSingleLineHeightDIP: 36,
+			MaxSingleLineInkRatio:  0.72,
+			ContrastEnabled:        true,
+			MinContrastRatio:       3.0,
+			ContrastRoles:          []string{"button"},
 		},
 	}
 	interactions := InteractionsFile{
@@ -124,6 +128,14 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
 				l.FullMatrix.Locales = []string{"zh-CN", "en", "ja", "ru"}
 			},
+		},
+		{
+			name:   "vertical_bleed_inset_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.VerticalBleedInsetDIP = 6 },
+		},
+		{
+			name:   "max_single_line_ink_ratio_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.MaxSingleLineInkRatio = 0.95 },
 		},
 	}
 
@@ -299,6 +311,113 @@ func fillRect(img *image.RGBA, r image.Rectangle, c color.RGBA) {
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {
 			img.SetRGBA(x, y, c)
+		}
+	}
+}
+
+func TestVerticalBleedAndMultiLineWrapDetection(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Scene: "history", Theme: "light", Locale: "en", Viewport: Viewport{Name: "default", Width: 240, Height: 80}, Scale: 1}
+	nodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "Merge & Copy", Bounds: ui.Rect{X: 20, Y: 20, W: 150, H: 28}},
+	}
+
+	// Clean single-line glyph band inside [dy=9..20] -> 12dip / 28dip = 43% -> PASS.
+	cleanImg := image.NewRGBA(image.Rect(0, 0, 240, 80))
+	fillRect(cleanImg, image.Rect(0, 0, 240, 80), color.RGBA{255, 255, 255, 255})
+	fillRect(cleanImg, image.Rect(40, 29, 140, 41), color.RGBA{24, 24, 26, 255})
+	if vs := EvaluateVerticalTextBleed(compiled, ctx, cleanImg, nodes); len(vs) != 0 {
+		t.Fatalf("expected 0 violations for clean single-line button, got:\n%s", FormatViolations(vs))
+	}
+
+	// Wrapped 2-line keycap colliding with top/bottom inner edges -> SPEC-PIX-VERTICAL-BLEED.
+	edgeBleedImg := image.NewRGBA(image.Rect(0, 0, 240, 80))
+	fillRect(edgeBleedImg, image.Rect(0, 0, 240, 80), color.RGBA{255, 255, 255, 255})
+	fillRect(edgeBleedImg, image.Rect(110, 22, 145, 32), color.RGBA{40, 40, 44, 255})
+	fillRect(edgeBleedImg, image.Rect(110, 36, 145, 47), color.RGBA{40, 40, 44, 255})
+	if vs := EvaluateVerticalTextBleed(compiled, ctx, edgeBleedImg, nodes); len(vs) != 1 || vs[0].SpecID != "SPEC-PIX-VERTICAL-BLEED" {
+		t.Fatalf("expected 1 SPEC-PIX-VERTICAL-BLEED for edge bleed, got:\n%s", FormatViolations(vs))
+	}
+
+	// Wrapped 2-line ink inside interior (dy=3..24 -> 22dip / 28dip = 79% > 72%) -> SPEC-PIX-VERTICAL-BLEED.
+	spanImg := image.NewRGBA(image.Rect(0, 0, 240, 80))
+	fillRect(spanImg, image.Rect(0, 0, 240, 80), color.RGBA{255, 255, 255, 255})
+	fillRect(spanImg, image.Rect(110, 23, 145, 32), color.RGBA{40, 40, 44, 255})
+	fillRect(spanImg, image.Rect(110, 36, 145, 45), color.RGBA{40, 40, 44, 255})
+	if vs := EvaluateVerticalTextBleed(compiled, ctx, spanImg, nodes); len(vs) != 1 || vs[0].SpecID != "SPEC-PIX-VERTICAL-BLEED" {
+		t.Fatalf("expected 1 SPEC-PIX-VERTICAL-BLEED for wrapped ink span, got:\n%s", FormatViolations(vs))
+	}
+}
+
+func TestLeftEdgeBleedDetection(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Scene: "history", Theme: "light", Locale: "ru", Viewport: Viewport{Name: "narrow", Width: 240, Height: 80}, Scale: 1}
+	nodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "Отправить повторно", Bounds: ui.Rect{X: 20, Y: 20, W: 160, H: 28}},
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 240, 80))
+	fillRect(img, image.Rect(0, 0, 240, 80), color.RGBA{255, 255, 255, 255})
+	// Simulate an overlapping sibling badge colliding with the left inner edge (x=22..24).
+	fillRect(img, image.Rect(16, 26, 28, 42), color.RGBA{80, 160, 40, 255})
+
+	vs := EvaluateTextBleed(compiled, ctx, img, nodes)
+	if len(vs) != 1 || vs[0].SpecID != "SPEC-PIX-TEXT-BLEED" {
+		t.Fatalf("expected 1 SPEC-PIX-TEXT-BLEED for left inner edge collision, got:\n%s", FormatViolations(vs))
+	}
+}
+
+func TestControlTextFitAndKeycapGuards(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	scenes.Scenes[0].Anchors = []AnchorSpec{{ID: "merge_copy", Role: "button", NameKey: "Merge & Copy"}}
+	scenes.Scenes[0].Constraints = []ConstraintSpec{{
+		ID:          "SPEC-COPY-NO-TRUNC",
+		Rule:        "no_label_truncation",
+		Target:      "merge_copy",
+		Keycap:      "Ctrl+C",
+		FontSizeDIP: 12,
+		FontWeight:  500,
+		PaddingXDIP: 8,
+		GapDIP:      6,
+	}}
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Scene: "history", Theme: "light", Locale: "en", Viewport: Viewport{Name: "default", Width: 400, Height: 200}, Scale: 1}
+	nodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "Merge & Copy", Bounds: ui.Rect{X: 160, Y: 100, W: 135, H: 28}},
+	}
+	vs := EvaluateControlTextFit(ControlTextFitInput{
+		Spec:    compiled,
+		Context: ctx,
+		Nodes:   nodes,
+		Texts:   []string{"Merge & Copy", "Ctrl+C"},
+		FindText: func(s string) (ui.Rect, bool) {
+			if s == "Ctrl+C" {
+				// Simulate a 2-line wrapped keycap overflowing past right edge of button.
+				return ui.Rect{X: 258, Y: 101, W: 42, H: 25}, true
+			}
+			return ui.Rect{}, false
+		},
+		MeasureText: func(text string, _ float32, _ int) float32 {
+			if text == "Merge & Copy" {
+				return 86
+			}
+			return 20
+		},
+	})
+	formatted := FormatViolations(vs)
+	for _, want := range []string{"SPEC-GEO-KEYCAP-WRAP", "SPEC-GEO-KEYCAP-OVERFLOW", "SPEC-COPY-NO-TRUNC"} {
+		if !strings.Contains(formatted, want) {
+			t.Fatalf("expected %s in violations, got:\n%s", want, formatted)
 		}
 	}
 }

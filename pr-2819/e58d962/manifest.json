@@ -1,0 +1,72 @@
+{
+  "generatedAt": "2026-12-08T13:38:42Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷面板卫星预览在 Wayland 上改为稳定定位与尺寸，并减少导航和预览更新引发的弹窗重映射。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_satellite_test.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板的卫星预览尺寸、锚点与定位策略发生变化；选择项切换和多选编辑时应保持窗口稳定。"
+    }
+  ],
+  "reviewHints": [
+    "观察切换不同长度、类型的条目时，右侧预览是否保持尺寸与位置稳定，内容是否正确更新。",
+    "在 Wayland 环境重点检查快捷面板导航及多选编辑期间是否出现弹窗闪烁、隐藏或重复映射；离线预览无法完全验证原生窗口映射行为。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-light",
+      "title": "快捷剪贴板浮窗与稳定预览（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 1.740142785,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色面板初始布局和预览位置。",
+          "width": 1640,
+          "height": 846
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板当前列表与预览状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色面板初始布局和预览位置。",
+          "target": "quick-panel-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到清单内容，检查预览更新与定位。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换后的预览尺寸、位置和内容。",
+          "status": "warn"
+        }
+      ],
+      "warnings": [
+        "screenshot \"step-4\" failed: no visible content windows"
+      ]
+    }
+  ]
+}

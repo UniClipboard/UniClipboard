@@ -138,7 +138,9 @@ def render(args):
         files[name] = (
             content
             if isinstance(content, str)
-            else json.dumps(content, indent=2) + "\n"
+            else json.dumps(
+                content, indent=4 if name == "scoop/uniclipboard.json" else 2
+            ) + "\n"
         )
 
     def asset(target, kind):
@@ -263,7 +265,12 @@ end
                     "description": "Cross-device clipboard synchronization",
                     "homepage": "https://uniclipboard.app",
                     "license": "AGPL-3.0-only",
+                    "notes": [
+                        "Portable v2 data stays in the persisted data directory. This package provides the bundled unic and unicd commands.",
+                        "v1 history is not imported automatically. Use the Desktop setup wizard on first launch to import it.",
+                    ],
                     "architecture": architecture,
+                    "bin": ["unic.exe", "unicd.exe"],
                     "shortcuts": [["unic-desktop.exe", APP_NAME]],
                     "persist": "data",
                     "checkver": {
@@ -288,10 +295,6 @@ end
                         },
                         "hash": {"url": "$baseurl/SHA256SUMS.txt"},
                     },
-                    "notes": [
-                        "Portable v2 data stays in the persisted data directory. Standalone CLI commands are not replaced.",
-                        "v1 history is not imported automatically. Use the Desktop setup wizard on first launch to import it.",
-                    ],
                 },
             )
         elif channel == "winget":

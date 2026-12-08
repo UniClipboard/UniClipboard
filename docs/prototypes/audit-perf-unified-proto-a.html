@@ -1,0 +1,1319 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>unic 审计日志 · 性能统计整体原型（方案 A 统一设计语言）</title>
+<style>
+  :root {
+    --bg-canvas: #F3F4F7;
+    --bg-card: #FFFFFF;
+    --bg-inset: #F7F8FA;
+    --bg-hover: #F1F3F7;
+    --bg-selected: rgba(43, 127, 255, 0.08);
+    --border-sep: #E6E8EE;
+    --border-strong: #CFD4E0;
+    --text-primary: #0F172A;
+    --text-secondary: #525B6B;
+    --text-tertiary: #8A93A5;
+
+    --accent: #2B7FFF;
+    --accent-soft: rgba(43, 127, 255, 0.12);
+
+    /* Series palette (matches audit_perf.go) */
+    --c-blue: #2B7FFF;
+    --c-purple: #9810FA;
+    --c-cyan: #00A6C2;
+    --c-lime: #5EA500;
+    --c-orange: #F57C00;
+    --c-rose: #EC003F;
+    --c-indigo: #6366F1;
+    --c-slate: #64748B;
+
+    /* Status tokens */
+    --st-ok-bg: #DCFCE7;
+    --st-ok-fg: #15803D;
+    --st-ok-dot: #22C55E;
+    --st-active-bg: #DBEAFE;
+    --st-active-fg: #1D4ED8;
+    --st-active-dot: #2B7FFF;
+    --st-warn-bg: #FEF3C7;
+    --st-warn-fg: #B45309;
+    --st-warn-dot: #F59E0B;
+
+    --rt-core-bg: #CFFAFE; --rt-core-fg: #0E7490;
+    --rt-proc-bg: #DBEAFE; --rt-proc-fg: #1D4ED8;
+    --rt-lua-bg:  #F3E8FF; --rt-lua-fg:  #7E22CE;
+    --rt-bi-bg:   #ECEFF4; --rt-bi-fg:   #475569;
+
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+  }
+
+  [data-theme="dark"] {
+    --bg-canvas: #0D0E12;
+    --bg-card: #15171C;
+    --bg-inset: #1D2027;
+    --bg-hover: #242833;
+    --bg-selected: rgba(43, 127, 255, 0.16);
+    --border-sep: #272B35;
+    --border-strong: #394050;
+    --text-primary: #F3F4F6;
+    --text-secondary: #A1A8B8;
+    --text-tertiary: #6C7486;
+
+    --accent-soft: rgba(43, 127, 255, 0.2);
+    --st-ok-bg: rgba(34, 197, 94, 0.16);   --st-ok-fg: #4ADE80;
+    --st-active-bg: rgba(43, 127, 255, 0.2); --st-active-fg: #60A5FA;
+    --st-warn-bg: rgba(245, 158, 11, 0.18);  --st-warn-fg: #FBBF24;
+
+    --rt-core-bg: rgba(0, 166, 194, 0.18);  --rt-core-fg: #22D3EE;
+    --rt-proc-bg: rgba(43, 127, 255, 0.20); --rt-proc-fg: #60A5FA;
+    --rt-lua-bg:  rgba(152, 16, 250, 0.22); --rt-lua-fg:  #C084FC;
+    --rt-bi-bg:   rgba(148, 163, 184, 0.14);--rt-bi-fg:   #94A3B8;
+
+    --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.5);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    line-height: 1.45;
+    padding: 20px 18px 64px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  /* Prototype Top Ribbon */
+  .proto-ribbon {
+    max-width: 1120px; margin: 0 auto 14px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; border-radius: 11px;
+    background: var(--bg-card); border: 1px solid var(--border-sep); box-shadow: var(--shadow-sm);
+  }
+  .proto-left { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .proto-tag {
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent);
+  }
+  .proto-left strong { font-size: 13px; font-weight: 650; }
+  .proto-left span { font-size: 11.5px; color: var(--text-secondary); }
+  .proto-right { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ctrl-btn {
+    border: 1px solid var(--border-sep); background: var(--bg-inset); color: var(--text-secondary);
+    font-size: 11.5px; font-weight: 500; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    transition: all .15s;
+  }
+  .ctrl-btn:hover { border-color: var(--border-strong); color: var(--text-primary); }
+  .ctrl-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+  /* Main App Window Shell */
+  .app-shell {
+    max-width: 1120px; margin: 0 auto;
+    background: var(--bg-card);
+    border: 1px solid var(--border-sep);
+    border-radius: 14px;
+    box-shadow: var(--shadow-md);
+    overflow: hidden;
+  }
+
+  /* Page Toolbar */
+  .page-toolbar {
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--bg-card);
+  }
+  .tb-title-wrap { display: flex; flex-direction: column; gap: 2px; }
+  .tb-title-row { display: flex; align-items: center; gap: 8px; }
+  .tb-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+  .tb-sub { font-size: 11.5px; color: var(--text-tertiary); }
+  .tb-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .ui-select {
+    appearance: none;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-sep);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px; font-weight: 500;
+    padding: 6px 26px 6px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--text-tertiary) 50%),
+                      linear-gradient(135deg, var(--text-tertiary) 50%, transparent 50%);
+    background-position: calc(100% - 13px) 50%, calc(100% - 8px) 50%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .ui-select:hover { border-color: var(--border-strong); }
+  .icon-btn {
+    width: 30px; height: 30px; border-radius: 8px;
+    border: 1px solid var(--border-sep); background: var(--bg-inset);
+    color: var(--text-secondary); cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: all .15s;
+  }
+  .icon-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+
+  /* Custom Range Drawer */
+  .custom-range-bar {
+    padding: 12px 20px; background: var(--bg-inset); border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap;
+  }
+  .field-grp { display: flex; flex-direction: column; gap: 4px; }
+  .field-grp label { font-size: 11px; color: var(--text-secondary); }
+  .field-grp input {
+    background: var(--bg-card); border: 1px solid var(--border-sep); color: var(--text-primary);
+    border-radius: 7px; padding: 6px 10px; font-size: 12px; font-family: inherit; width: 165px;
+  }
+  .apply-btn {
+    padding: 6px 12px; border-radius: 7px; border: 1px solid var(--accent);
+    background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+
+  /* Gap Warning Banner */
+  .warn-banner {
+    margin: 14px 20px 0;
+    padding: 9px 13px; border-radius: 9px;
+    background: var(--st-warn-bg); color: var(--st-warn-fg);
+    font-size: 12px; font-weight: 500;
+    display: flex; align-items: center; gap: 8px;
+  }
+
+  /* Unified Section Wrapper */
+  .page-body {
+    padding: 18px 20px 24px;
+    display: flex; flex-direction: column; gap: 22px;
+  }
+  .section-block { display: flex; flex-direction: column; gap: 12px; }
+  .section-divider { height: 1px; background: var(--border-sep); margin: 2px 0; }
+
+  .sec-header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .sec-title-wrap { display: flex; flex-direction: column; gap: 3px; }
+  .sec-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sec-title { font-size: 14.5px; font-weight: 650; }
+  .sec-meta { font-size: 11.5px; color: var(--text-secondary); display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .sec-hint { font-size: 11px; color: var(--text-tertiary); }
+
+  /* Status Pills */
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  }
+  .status-pill .dot { width: 6px; height: 6px; border-radius: 999px; }
+  .status-pill.ok { background: var(--st-ok-bg); color: var(--st-ok-fg); }
+  .status-pill.ok .dot { background: var(--st-ok-dot); }
+  .status-pill.active { background: var(--st-active-bg); color: var(--st-active-fg); }
+  .status-pill.active .dot { background: var(--st-active-dot); animation: pulse 1.6s infinite; }
+  .status-pill.warn { background: var(--st-warn-bg); color: var(--st-warn-fg); }
+  .status-pill.warn .dot { background: var(--st-warn-dot); }
+  .status-pill.neutral { background: var(--bg-inset); color: var(--text-secondary); border: 1px solid var(--border-sep); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+
+  /* Segmented Buttons */
+  .seg-group { display: inline-flex; gap: 6px; }
+  .seg-btn {
+    font-size: 11.5px; font-weight: 500; padding: 5px 10px;
+    border-radius: 7px; border: 1px solid var(--border-sep);
+    background: var(--bg-inset); color: var(--text-secondary); cursor: pointer;
+    transition: all .15s;
+  }
+  .seg-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+  .seg-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+  /* Shared Inset Card Token (Proto A Language) */
+  .a-card {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-sep);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+
+  /* 1. Top KPI Grid */
+  .kpi-grid-4 {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  }
+  @media (max-width: 820px) { .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi-card {
+    background: var(--bg-inset);
+    border: 1px solid var(--border-sep);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
+  .kpi-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+  .kpi-num { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .kpi-unit { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+  .kpi-sub { font-size: 11px; color: var(--text-tertiary); margin-top: 3px; }
+  .kpi-name { font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .gauge-track { height: 6px; border-radius: 999px; background: var(--border-sep); overflow: hidden; }
+  .gauge-fill { height: 100%; border-radius: 999px; transition: width .3s ease; }
+
+  /* Avatar Tile */
+  .tile {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 700; flex-shrink: 0;
+  }
+  .tile-sm { width: 25px; height: 25px; border-radius: 7px; font-size: 9.5px; }
+
+  /* 2. Background Timeline Strip (Proto A) */
+  .timeline-top {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    font-size: 11.5px; color: var(--text-secondary); margin-bottom: 8px;
+  }
+  .legend-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-tertiary); }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-swatch { width: 10px; height: 6px; border-radius: 2px; }
+
+  .timeline-track-wrap { position: relative; padding: 3px 0 18px; }
+  .timeline-track {
+    position: relative; height: 28px; border-radius: 7px;
+    background: repeating-linear-gradient(-45deg, rgba(148,163,184,0.08), rgba(148,163,184,0.08) 6px, transparent 6px, transparent 12px);
+    border: 1px solid var(--border-sep); overflow: hidden;
+  }
+  .session-block {
+    position: absolute; top: 3px; bottom: 3px; border-radius: 5px;
+    cursor: pointer; transition: transform .12s, box-shadow .12s, opacity .15s;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; padding: 0 4px;
+  }
+  .session-block.completed { background: linear-gradient(180deg, #3B82F6, #2563EB); }
+  .session-block.active { background: linear-gradient(90deg, #0EA5E9, #2B7FFF); }
+  .session-block.interrupted { background: linear-gradient(180deg, #F59E0B, #D97706); }
+  .session-block:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,.18); z-index: 3; }
+  .session-block.dimmed { opacity: 0.3; }
+  .session-block.selected { outline: 2px solid var(--text-primary); outline-offset: 1px; z-index: 4; opacity: 1; }
+  .timeline-ticks {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    display: flex; justify-content: space-between; font-size: 10px; color: var(--text-tertiary);
+  }
+
+  /* Composition Stacked Bars */
+  .comp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 8px; }
+  @media (max-width: 720px) { .comp-grid { grid-template-columns: 1fr; } }
+  .stack-group { display: flex; flex-direction: column; gap: 6px; }
+  .stack-label { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); }
+  .stack-bar { height: 9px; border-radius: 999px; overflow: hidden; display: flex; gap: 2px; background: var(--border-sep); }
+  .stack-seg { height: 100%; transition: width .3s ease; }
+  .stack-seg:first-child { border-radius: 999px 0 0 999px; }
+  .stack-seg:last-child { border-radius: 0 999px 999px 0; }
+  .dot-sm { width: 7px; height: 7px; border-radius: 999px; flex-shrink: 0; }
+
+  /* Range Bar Component (Shared between Background Processes & Main Table!) */
+  .range-track {
+    position: relative; height: 7px; border-radius: 999px;
+    background: rgba(148, 163, 184, 0.17);
+  }
+  .range-peak-tail { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; opacity: 0.25; transition: width .3s ease; }
+  .range-avg-bar   { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; transition: width .3s ease; }
+  .range-peak-mark { position: absolute; top: -2px; width: 2.5px; height: 11px; border-radius: 2px; transform: translateX(-1.25px); transition: left .3s ease; }
+
+  .sub-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .sub-title { font-size: 12px; font-weight: 650; color: var(--text-primary); display: flex; align-items: center; gap: 6px; }
+  .count-pill { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--bg-inset); border: 1px solid var(--border-sep); color: var(--text-secondary); }
+
+  .proc-rows { display: flex; flex-direction: column; gap: 7px; }
+  .proc-row {
+    background: var(--bg-inset); border: 1px solid var(--border-sep); border-radius: 10px;
+    padding: 10px 14px;
+    display: grid; grid-template-columns: 210px 1fr 1fr; gap: 16px; align-items: center;
+  }
+  @media (max-width: 780px) { .proc-row { grid-template-columns: 1fr; gap: 9px; } }
+  .proc-id { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .proc-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .proc-sub { font-size: 10.5px; color: var(--text-tertiary); }
+  .metric-col { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .metric-nums { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); }
+  .metric-nums strong { color: var(--text-primary); font-weight: 650; }
+
+  .ondemand-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 680px) { .ondemand-grid { grid-template-columns: 1fr; } }
+  .ondemand-card {
+    background: var(--bg-inset); border: 1px dashed var(--border-strong); border-radius: 10px;
+    padding: 10px 14px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .od-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .od-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .od-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  /* 3. Trend Charts Section (Unified Proto A Cards) */
+  .trends-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 840px) { .trends-grid { grid-template-columns: 1fr; } }
+  .chart-card {
+    background: var(--bg-inset); border: 1px solid var(--border-sep); border-radius: 10px;
+    padding: 13px 15px 10px; display: flex; flex-direction: column; gap: 8px;
+    position: relative;
+  }
+  .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chart-title { font-size: 12.5px; font-weight: 650; }
+  .chart-meta { font-size: 11px; color: var(--text-tertiary); }
+  .legend-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .lg-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 8px; border-radius: 999px; font-size: 11px;
+    background: var(--bg-card); border: 1px solid var(--border-sep); color: var(--text-secondary);
+    cursor: pointer; transition: all .12s;
+  }
+  .lg-chip:hover { border-color: var(--border-strong); color: var(--text-primary); }
+  .lg-chip.focused { background: var(--bg-selected); border-color: var(--accent); color: var(--text-primary); font-weight: 600; }
+  .lg-chip.dimmed { opacity: 0.38; }
+
+  .chart-box { position: relative; height: 175px; width: 100%; }
+  .chart-box svg { width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+  .chart-tip {
+    position: absolute; top: 8px; pointer-events: none; z-index: 20;
+    background: var(--bg-card); border: 1px solid var(--border-strong);
+    border-radius: 9px; padding: 7px 10px; min-width: 168px;
+    box-shadow: var(--shadow-md); font-size: 11px;
+    opacity: 0; transition: opacity .1s;
+  }
+  .chart-tip.show { opacity: 1; }
+  .ct-hdr { font-weight: 650; padding-bottom: 4px; margin-bottom: 4px; border-bottom: 1px solid var(--border-sep); }
+  .ct-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 1.5px 0; }
+  .ct-name { display: flex; align-items: center; gap: 5px; color: var(--text-secondary); }
+
+  /* 4. Process & Plugin Ranking Table (Unified with Proto A Range Bars!) */
+  .table-card {
+    background: var(--bg-inset); border: 1px solid var(--border-sep); border-radius: 10px; overflow: hidden;
+  }
+  .rank-table { width: 100%; border-collapse: collapse; }
+  .rank-table th {
+    text-align: left; font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+    padding: 9px 14px; border-bottom: 1px solid var(--border-sep);
+    background: var(--bg-card); white-space: nowrap;
+  }
+  .rank-table th.sortable { cursor: pointer; user-select: none; }
+  .rank-table th.sortable:hover { color: var(--text-primary); }
+  .rank-table th.sorted { color: var(--accent); }
+  .rank-table td {
+    padding: 10px 14px; border-bottom: 1px solid var(--border-sep);
+    font-size: 12px; vertical-align: middle; background: var(--bg-card);
+  }
+  .rank-table tr:last-child td { border-bottom: none; }
+  .rank-table tbody tr { cursor: pointer; transition: background .12s; }
+  .rank-table tbody tr:hover td { background: var(--bg-hover); }
+  .rank-table tbody tr.focused-row td { background: var(--bg-selected); }
+
+  .rt-pill {
+    display: inline-block; font-size: 10.5px; font-weight: 600;
+    padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+  }
+  .rt-core    { background: var(--rt-core-bg); color: var(--rt-core-fg); }
+  .rt-proc    { background: var(--rt-proc-bg); color: var(--rt-proc-fg); }
+  .rt-lua     { background: var(--rt-lua-bg);  color: var(--rt-lua-fg); }
+  .rt-builtin { background: var(--rt-bi-bg);   color: var(--rt-bi-fg); }
+
+  .cell-range { display: flex; flex-direction: column; gap: 4px; min-width: 130px; }
+  .cell-range-top { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); }
+  .cell-range-top strong { color: var(--text-primary); font-weight: 650; }
+
+  /* Floating Tooltip for Timeline */
+  .float-tip {
+    position: fixed; pointer-events: none; z-index: 99;
+    background: #0F172A; color: #F8FAFC;
+    padding: 8px 11px; border-radius: 8px; font-size: 11.5px;
+    box-shadow: 0 8px 22px rgba(0,0,0,.3);
+    opacity: 0; transition: opacity .12s; max-width: 260px;
+  }
+  .float-tip.show { opacity: 1; }
+  .ft-title { font-weight: 650; margin-bottom: 3px; }
+  .ft-line { color: #CBD5E1; font-size: 11px; }
+
+  @media (max-width: 820px) {
+    .rank-table th:nth-child(5), .rank-table td:nth-child(5) { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Prototype Switcher Bar -->
+<div class="proto-ribbon">
+  <div class="proto-left">
+    <span class="proto-tag">整体原型 · 方案 A 统一设计语言</span>
+    <strong>审计日志 / 性能统计（完整页面）</strong>
+    <span>实时 KPI + 无 GUI 后台性能 + 双趋势折线图 + 进程/插件排行表</span>
+  </div>
+  <div class="proto-right">
+    <button class="ctrl-btn" id="gapToggle">模拟采集缺口</button>
+    <button class="ctrl-btn" id="themeToggle">切换深色</button>
+  </div>
+</div>
+
+<!-- Main Audit Perf Window -->
+<div class="app-shell">
+  <!-- Toolbar -->
+  <div class="page-toolbar">
+    <div class="tb-title-wrap">
+      <div class="tb-title-row">
+        <span class="tb-title">性能统计</span>
+        <span class="status-pill ok"><span class="dot"></span>采集正常</span>
+      </div>
+      <span class="tb-sub tnum" id="tbSub">采样间隔 5s · 内存口径：内存足迹 · 点击图例或表格行可聚焦单进程</span>
+    </div>
+    <div class="tb-controls">
+      <select class="ui-select" id="rtSelect" aria-label="按运行类型筛选">
+        <option value="all">全部运行类型</option>
+        <option value="core">核心进程</option>
+        <option value="proc">外部独立进程</option>
+        <option value="lua">Lua 沙盒</option>
+        <option value="builtin">内置插件</option>
+      </select>
+      <select class="ui-select" id="winSelect" aria-label="时间范围">
+        <option value="15m">最近 15 分钟</option>
+        <option value="1h">最近 1 小时</option>
+        <option value="24h" selected>最近 24 小时</option>
+        <option value="7d">最近 7 天</option>
+        <option value="custom">自定义时间段</option>
+      </select>
+      <button class="icon-btn" id="refreshBtn" title="刷新性能统计">↻</button>
+    </div>
+  </div>
+
+  <!-- Optional Custom Range Drawer -->
+  <div class="custom-range-bar" id="customBar" style="display:none;">
+    <div class="field-grp">
+      <label>开始时间</label>
+      <input type="text" value="2026-12-07 17:00" class="tnum" />
+    </div>
+    <div class="field-grp">
+      <label>结束时间</label>
+      <input type="text" value="2026-12-08 17:00" class="tnum" />
+    </div>
+    <button class="apply-btn" onclick="flashRefresh()">查看时间段</button>
+  </div>
+
+  <!-- Optional Gap Banner -->
+  <div class="warn-banner" id="gapBanner" style="display:none;">
+    <span>⚠</span>
+    <span>性能采集存在缺口，所选时间段的统计可能不完整（趋势图中断处为未采集空档）。</span>
+  </div>
+
+  <!-- Main Scroll Body -->
+  <div class="page-body" id="pageBody"></div>
+</div>
+
+<div class="float-tip" id="floatTip"></div>
+
+<script>
+// === Mock Data matching engine.AuditPluginPerfResult & engine.AuditBackgroundPerfResult ===
+const TIMES = ["17:00","18:00","19:00","20:00","21:00","22:00","23:00","00:00","01:00","02:00","03:00","04:00","05:00","06:00","07:00","08:00","09:00","10:00","11:00","12:00","13:00","14:00","15:00","16:00","17:00"];
+
+const PLUGINS = [
+  {
+    id: "system.gui", name: "GUI 主窗口", short: "GUI", runtime: "core", pid: 48210, running: true,
+    color: "#64748B", bg: "rgba(100,116,139,0.16)",
+    curCPU: 2.9, avgCPU: 2.4, peakCPU: 11.4, shareCPU: 45,
+    memSup: true, curMem: 118.4, avgMem: 112.0, peakMem: 142.6,
+    cpuSeries: [3.4,2.8,0,0,0,0,2.1,0,0,0,0,0,0,0,0,3.2,4.1,0,0,2.7,3.5,0,0,0,2.9],
+    memSeries: [122,119,0,0,0,0,115,0,0,0,0,0,0,0,0,128,136,0,0,114,121,0,0,0,118.4]
+  },
+  {
+    id: "system.unicd", name: "unicd 后台服务", short: "UNI", runtime: "core", pid: 1024, running: true,
+    color: "#2B7FFF", bg: "rgba(43,127,255,0.14)",
+    curCPU: 1.2, avgCPU: 0.9, peakCPU: 6.4, shareCPU: 22,
+    memSup: true, curMem: 38.6, avgMem: 36.2, peakMem: 44.5,
+    cpuSeries: [1.4,1.1,1.0,1.6,1.2,0.9,1.1,0.6,0.5,0.5,0.4,0.5,0.6,0.5,0.8,1.5,1.8,1.4,1.2,1.1,1.3,0.9,0.8,1.0,1.2],
+    memSeries: [39,38,37.5,41,38.2,37,36.8,35,34.6,34.4,34.2,34.5,34.8,35.1,36,39.5,42,40.2,39,38.4,39.1,36.5,36.2,37.4,38.6]
+  },
+  {
+    id: "system.helper", name: "Helper 托盘助手", short: "HLP", runtime: "core", pid: 1089, running: true,
+    color: "#00A6C2", bg: "rgba(0,166,194,0.14)",
+    curCPU: 0.4, avgCPU: 0.3, peakCPU: 1.5, shareCPU: 8,
+    memSup: true, curMem: 16.2, avgMem: 15.8, peakMem: 18.2,
+    cpuSeries: [0.5,0.4,0.3,0.4,0.3,0.3,0.4,0.2,0.2,0.2,0.1,0.2,0.2,0.2,0.3,0.5,0.6,0.4,0.4,0.3,0.4,0.3,0.3,0.3,0.4],
+    memSeries: [16.5,16.2,16,16.4,16.1,15.9,16,15.4,15.2,15.1,15.2,15.3,15.4,15.5,15.8,16.8,17.2,16.6,16.3,16.1,16.4,15.8,15.7,16,16.2]
+  },
+  {
+    id: "system.quick_panel", name: "Quick Panel 快捷面板", short: "QP", runtime: "core", pid: 1120, running: true,
+    color: "#9810FA", bg: "rgba(152,16,250,0.14)",
+    curCPU: 0.3, avgCPU: 0.2, peakCPU: 1.1, shareCPU: 6,
+    memSup: true, curMem: 11.4, avgMem: 10.4, peakMem: 13.6,
+    cpuSeries: [0.3,0.2,0.2,0.3,0.2,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2,0.3,0.4,0.3,0.2,0.2,0.3,0.2,0.2,0.2,0.3],
+    memSeries: [11.2,11,10.8,11.1,10.6,10.5,10.6,10.2,10.1,10.2,10.1,10.2,10.3,10.3,10.5,11.4,11.8,11.2,11,10.8,11.2,10.6,10.5,10.9,11.4]
+  },
+  {
+    id: "plugin.ocr-vision", name: "OCR 文字识别", short: "OCR", runtime: "proc", pid: 29411, running: true,
+    color: "#5EA500", bg: "rgba(94,165,0,0.15)",
+    curCPU: 0.7, avgCPU: 0.6, peakCPU: 9.2, shareCPU: 12,
+    memSup: true, curMem: 24.8, avgMem: 22.1, peakMem: 51.2,
+    cpuSeries: [0.8,0.5,0.2,2.4,0.4,0.2,0.6,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.2,1.4,3.8,0.6,0.4,1.2,0.9,0.3,0.2,0.4,0.7],
+    memSeries: [26,24,22,34,23,22,25,20,20,20,20,20,20,20,21,28,42,25,24,27,26,22,22,23,24.8]
+  },
+  {
+    id: "system.stack", name: "悬浮模式", short: "STK", runtime: "core", pid: 0, running: false,
+    color: "#EC003F", bg: "rgba(236,0,63,0.14)",
+    curCPU: 0.0, avgCPU: 0.4, peakCPU: 7.4, shareCPU: 3,
+    memSup: true, curMem: 0.0, avgMem: 31.8, peakMem: 38.5,
+    cpuSeries: [0,0,0,2.8,0,0,0,0,0,0,0,0,0,0,0,0,0,2.4,0,0,0,0,0,0,0],
+    memSeries: [0,0,0,34,0,0,0,0,0,0,0,0,0,0,0,0,0,31,0,0,0,0,0,0,0]
+  },
+  {
+    id: "plugin.link-preview", name: "链接预览增强", short: "LNK", runtime: "lua", pid: 0, running: true,
+    color: "#F57C00", bg: "rgba(245,124,0,0.14)",
+    curCPU: 0.2, avgCPU: 0.15, peakCPU: 2.1, shareCPU: 3,
+    memSup: false, curMem: 0, avgMem: 0, peakMem: 0,
+    cpuSeries: [0.2,0.3,0.1,0.4,0.1,0.1,0.2,0,0,0,0,0,0,0,0.1,0.3,0.5,0.2,0.1,0.2,0.3,0.1,0.1,0.1,0.2],
+    memSeries: []
+  },
+  {
+    id: "builtin.code-detect", name: "代码片段识别", short: "COD", runtime: "builtin", pid: 0, running: true,
+    color: "#6366F1", bg: "rgba(99,102,241,0.14)",
+    curCPU: 0.1, avgCPU: 0.08, peakCPU: 0.9, shareCPU: 1,
+    memSup: false, curMem: 0, avgMem: 0, peakMem: 0,
+    cpuSeries: [0.1,0.1,0.1,0.2,0.1,0.1,0.1,0,0,0,0,0,0,0,0.1,0.2,0.2,0.1,0.1,0.1,0.1,0.1,0.1,0.1,0.1],
+    memSeries: []
+  }
+];
+
+const BG_META = {
+  "system.unicd":       { name: "unicd 后台服务",       short: "UNI", color: "#2B7FFF", bg: "rgba(43,127,255,0.14)" },
+  "system.helper":      { name: "Helper 托盘助手",      short: "HLP", color: "#00A6C2", bg: "rgba(0,166,194,0.14)" },
+  "system.quick_panel": { name: "Quick Panel 快捷面板", short: "QP",  color: "#9810FA", bg: "rgba(152,16,250,0.14)" },
+  "system.cue":         { name: "Cue 轻提示",           short: "CUE", color: "#F57C00", bg: "rgba(245,124,0,0.14)" },
+  "system.stack":       { name: "悬浮模式",             short: "STK", color: "#EC003F", bg: "rgba(236,0,63,0.14)" }
+};
+
+const BG_DATA = {
+  ticks: ["17:00", "23:00", "05:00", "11:00", "17:00"],
+  summary: {
+    status: "summary", started: "2026-12-07 18:10:00", ended: "2026-12-08 16:40:00",
+    durationText: "16h 22m", sampleCount: 11784,
+    avgCPU: 1.3, peakCPU: 8.6, avgMem: 62.1, peakMem: 74.8,
+    processes: [
+      { id: "system.unicd", sampleCount: 11784, avgCPU: 0.8, peakCPU: 6.4, avgMem: 36.0, peakMem: 44.5 },
+      { id: "system.helper", sampleCount: 11784, avgCPU: 0.3, peakCPU: 1.5, avgMem: 15.7, peakMem: 18.2 },
+      { id: "system.quick_panel", sampleCount: 11784, avgCPU: 0.2, peakCPU: 1.1, avgMem: 10.4, peakMem: 13.6 }
+    ],
+    onDemand: [
+      { id: "system.cue", activations: 18, sampleCount: 54, avgCPU: 1.8, peakCPU: 5.2, avgMem: 19.4, peakMem: 23.1 },
+      { id: "system.stack", activations: 4, sampleCount: 142, avgCPU: 2.6, peakCPU: 7.4, avgMem: 31.8, peakMem: 38.5 }
+    ]
+  },
+  sessions: [
+    {
+      key: "s1", status: "completed", leftPct: 5, widthPct: 16, shortTime: "18:10–22:00",
+      started: "2026-12-07 18:10:00", ended: "22:00:00", durationText: "3h 50m", sampleCount: 2760,
+      avgCPU: 1.6, peakCPU: 8.6, avgMem: 64.1, peakMem: 74.8,
+      processes: [
+        { id: "system.unicd", sampleCount: 2760, avgCPU: 1.1, peakCPU: 6.4, avgMem: 37.5, peakMem: 44.5 },
+        { id: "system.helper", sampleCount: 2760, avgCPU: 0.3, peakCPU: 1.5, avgMem: 16.0, peakMem: 18.2 },
+        { id: "system.quick_panel", sampleCount: 2760, avgCPU: 0.2, peakCPU: 1.1, avgMem: 10.6, peakMem: 13.6 }
+      ],
+      onDemand: [
+        { id: "system.cue", activations: 9, sampleCount: 27, avgCPU: 2.1, peakCPU: 5.2, avgMem: 19.8, peakMem: 23.1 },
+        { id: "system.stack", activations: 2, sampleCount: 80, avgCPU: 2.8, peakCPU: 7.4, avgMem: 32.5, peakMem: 38.5 }
+      ]
+    },
+    {
+      key: "s2", status: "completed", leftPct: 28, widthPct: 33, shortTime: "23:45–07:45",
+      started: "2026-12-07 23:45:00", ended: "07:45:00", durationText: "8h 00m", sampleCount: 5760,
+      avgCPU: 0.8, peakCPU: 3.1, avgMem: 59.8, peakMem: 65.2,
+      processes: [
+        { id: "system.unicd", sampleCount: 5760, avgCPU: 0.5, peakCPU: 2.2, avgMem: 34.4, peakMem: 38.0 },
+        { id: "system.helper", sampleCount: 5760, avgCPU: 0.2, peakCPU: 0.6, avgMem: 15.2, peakMem: 16.5 },
+        { id: "system.quick_panel", sampleCount: 5760, avgCPU: 0.1, peakCPU: 0.4, avgMem: 10.2, peakMem: 11.4 }
+      ],
+      onDemand: [
+        { id: "system.cue", activations: 2, sampleCount: 6, avgCPU: 0.9, peakCPU: 1.6, avgMem: 18.0, peakMem: 19.2 }
+      ]
+    },
+    {
+      key: "s3", status: "interrupted", leftPct: 68, widthPct: 7, shortTime: "09:20–11:02",
+      started: "2026-12-08 09:20:00", ended: "11:02:00", durationText: "1h 42m", sampleCount: 1224,
+      avgCPU: 2.2, peakCPU: 7.9, avgMem: 66.5, peakMem: 72.1,
+      processes: [
+        { id: "system.unicd", sampleCount: 1224, avgCPU: 1.5, peakCPU: 5.8, avgMem: 39.2, peakMem: 43.1 },
+        { id: "system.helper", sampleCount: 1224, avgCPU: 0.4, peakCPU: 1.3, avgMem: 16.5, peakMem: 17.8 },
+        { id: "system.quick_panel", sampleCount: 1224, avgCPU: 0.3, peakCPU: 1.0, avgMem: 10.8, peakMem: 12.2 }
+      ],
+      onDemand: [
+        { id: "system.cue", activations: 5, sampleCount: 15, avgCPU: 1.7, peakCPU: 3.9, avgMem: 19.5, peakMem: 21.8 },
+        { id: "system.stack", activations: 2, sampleCount: 62, avgCPU: 2.4, peakCPU: 6.1, avgMem: 30.8, peakMem: 35.0 }
+      ]
+    },
+    {
+      key: "s4", status: "completed", leftPct: 86, widthPct: 11, shortTime: "13:50–16:40",
+      started: "2026-12-08 13:50:00", ended: "16:40:00", durationText: "2h 50m", sampleCount: 2040,
+      avgCPU: 1.3, peakCPU: 5.4, avgMem: 61.9, peakMem: 68.4,
+      processes: [
+        { id: "system.unicd", sampleCount: 2040, avgCPU: 0.8, peakCPU: 3.9, avgMem: 35.8, peakMem: 40.2 },
+        { id: "system.helper", sampleCount: 2040, avgCPU: 0.3, peakCPU: 0.9, avgMem: 15.7, peakMem: 17.0 },
+        { id: "system.quick_panel", sampleCount: 2040, avgCPU: 0.2, peakCPU: 0.8, avgMem: 10.4, peakMem: 11.8 }
+      ],
+      onDemand: [
+        { id: "system.cue", activations: 2, sampleCount: 6, avgCPU: 1.5, peakCPU: 2.8, avgMem: 19.1, peakMem: 20.6 }
+      ]
+    }
+  ]
+};
+
+// === Interactive State ===
+let state = {
+  runtime: "all",
+  window: "24h",
+  bgSelected: "summary",
+  focusedSeries: "",
+  sortCol: "cpu",
+  sortAsc: false,
+  showGaps: false
+};
+
+function statusLabel(s) {
+  return { summary: "所选时间段汇总", completed: "完整时段", active: "正在采集", interrupted: "采集中断" }[s] || "完整时段";
+}
+function statusClass(s) {
+  return { summary: "neutral", completed: "ok", active: "active", interrupted: "warn" }[s] || "ok";
+}
+function rtInfo(rt) {
+  return {
+    core:    { label: "核心进程", cls: "rt-core" },
+    proc:    { label: "独立进程", cls: "rt-proc" },
+    lua:     { label: "Lua 沙盒", cls: "rt-lua" },
+    builtin: { label: "内置",     cls: "rt-builtin" }
+  }[rt] || { label: "内置", cls: "rt-builtin" };
+}
+
+function sparkSVG(vals, color, w, h, fill) {
+  const maxV = Math.max(0.5, ...vals) * 1.15;
+  const n = vals.length;
+  let d = "", area = "";
+  for (let i = 0; i < n; i++) {
+    const x = 2 + (i / (n - 1)) * (w - 4);
+    const y = h - 3 - (vals[i] / maxV) * (h - 6);
+    if (i === 0) { d = `M ${x.toFixed(1)},${y.toFixed(1)}`; area = d; }
+    else {
+      const prevY = h - 3 - (vals[i - 1] / maxV) * (h - 6);
+      d += ` L ${x.toFixed(1)},${prevY.toFixed(1)} L ${x.toFixed(1)},${y.toFixed(1)}`;
+      area += ` L ${x.toFixed(1)},${prevY.toFixed(1)} L ${x.toFixed(1)},${y.toFixed(1)}`;
+    }
+  }
+  area += ` L ${(w - 2).toFixed(1)},${h} L 2,${h} Z`;
+  const gid = "g" + Math.random().toString(36).slice(2, 8);
+  return `
+    <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="flex-shrink:0;overflow:visible">
+      ${fill ? `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${color}" stop-opacity="0.28"/><stop offset="100%" stop-color="${color}" stop-opacity="0.01"/></linearGradient></defs><path d="${area}" fill="url(#${gid})"/>` : ''}
+      <path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+    </svg>
+  `;
+}
+
+function multiChartSVG(series, unit, hoverIdx, gaps) {
+  const W = 500, H = 175, padL = 38, padR = 12, padT = 12, padB = 22;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  const n = TIMES.length;
+  let maxVal = 1;
+  series.forEach(s => s.vals.forEach(v => { if (v > maxVal) maxVal = v; }));
+  maxVal *= 1.15;
+
+  const xOf = i => padL + (i / (n - 1)) * cw;
+  const yOf = v => padT + ch - (v / maxVal) * ch;
+
+  let grid = "";
+  for (let g = 0; g < 4; g++) {
+    const y = padT + (ch / 3) * g;
+    const val = maxVal * (1 - g / 3);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border-sep)" stroke-width="1" />`;
+    grid += `<text x="${padL - 5}" y="${y + 3}" text-anchor="end" font-size="9.5" fill="var(--text-tertiary)" class="tnum">${unit === '%' ? val.toFixed(1) : Math.round(val)}</text>`;
+  }
+
+  // Optional gap shading
+  let gapShade = "";
+  if (gaps) {
+    gapShade = `<rect x="${xOf(10)}" y="${padT}" width="${xOf(12) - xOf(10)}" height="${ch}" fill="var(--st-warn-dot)" fill-opacity="0.09" />`;
+  }
+
+  let paths = "";
+  series.forEach(s => {
+    const focused = state.focusedSeries === s.id;
+    const dimmed = state.focusedSeries && !focused;
+    const opacity = dimmed ? 0.16 : 1;
+    const sw = focused ? 2.4 : 1.7;
+    let d = "", started = false, lastY = 0;
+    for (let i = 0; i < n; i++) {
+      if (gaps && (i === 10 || i === 11)) { started = false; continue; }
+      const x = xOf(i), y = yOf(s.vals[i] || 0);
+      if (!started) { d += `M ${x.toFixed(1)},${y.toFixed(1)}`; started = true; }
+      else { d += ` L ${x.toFixed(1)},${lastY.toFixed(1)} L ${x.toFixed(1)},${y.toFixed(1)}`; }
+      lastY = y;
+    }
+    if (focused && !gaps) {
+      const areaD = d + ` L ${xOf(n-1).toFixed(1)},${(padT+ch).toFixed(1)} L ${xOf(0).toFixed(1)},${(padT+ch).toFixed(1)} Z`;
+      paths += `<path d="${areaD}" fill="${s.color}" fill-opacity="0.16" />`;
+    }
+    paths += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${sw}" stroke-opacity="${opacity}" stroke-linejoin="round" stroke-linecap="round"/>`;
+  });
+
+  // X ticks
+  const ticks = [0, 8, 16, 24].map(i => `
+    <text x="${xOf(i)}" y="${H - 5}" text-anchor="${i === 0 ? 'start' : (i === 24 ? 'end' : 'middle')}" font-size="9.5" fill="var(--text-tertiary)" class="tnum">${TIMES[i]}</text>
+  `).join("");
+
+  // Hover crosshair
+  let cross = "";
+  if (hoverIdx >= 0 && hoverIdx < n) {
+    const cx = xOf(hoverIdx);
+    cross += `<line x1="${cx}" y1="${padT}" x2="${cx}" y2="${padT + ch}" stroke="var(--accent)" stroke-width="1" stroke-dasharray="3 3"/>`;
+    if (!(gaps && (hoverIdx === 10 || hoverIdx === 11))) {
+      series.forEach(s => {
+        if (state.focusedSeries && state.focusedSeries !== s.id) return;
+        cross += `<circle cx="${cx}" cy="${yOf(s.vals[hoverIdx] || 0)}" r="3.2" fill="${s.color}" stroke="var(--bg-card)" stroke-width="1.2"/>`;
+      });
+    }
+  }
+
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${grid}${gapShade}${paths}${cross}${ticks}</svg>`;
+}
+
+function filteredPlugins() {
+  if (state.runtime === "all") return PLUGINS;
+  return PLUGINS.filter(p => p.runtime === state.runtime);
+}
+
+function sortedPlugins(list) {
+  const arr = [...list];
+  const val = p => {
+    switch (state.sortCol) {
+      case "cpuPeak": return p.peakCPU;
+      case "mem": return p.memSup ? p.curMem : -1;
+      case "memPeak": return p.memSup ? p.peakMem : -1;
+      default: return p.curCPU;
+    }
+  };
+  arr.sort((a, b) => {
+    const d = val(a) - val(b);
+    return state.sortAsc ? d : -d;
+  });
+  return arr;
+}
+
+function render() {
+  const list = filteredPlugins();
+  const running = list.filter(p => p.running);
+  const totalCPU = running.reduce((a, p) => a + p.curCPU, 0);
+  const peakCPU = Math.max(1, ...list.map(p => p.peakCPU)) + 4.2;
+  const totalMem = running.filter(p => p.memSup).reduce((a, p) => a + p.curMem, 0);
+  const peakMem = totalMem + 32.4;
+  const topCPU = [...running].sort((a, b) => b.curCPU - a.curCPU)[0];
+  const topMem = [...running].filter(p => p.memSup).sort((a, b) => b.curMem - a.curMem)[0];
+
+  const totalCPUSeries = TIMES.map((_, i) => list.reduce((a, p) => a + (p.cpuSeries[i] || 0), 0));
+  const totalMemSeries = TIMES.map((_, i) => list.filter(p => p.memSup).reduce((a, p) => a + (p.memSeries[i] || 0), 0));
+
+  // Background data
+  const bg = state.bgSelected === "summary"
+    ? BG_DATA.summary
+    : (BG_DATA.sessions.find(s => s.key === state.bgSelected) || BG_DATA.summary);
+  const maxBgCPU = Math.max(10, ...bg.processes.map(p => p.peakCPU), ...(bg.onDemand || []).map(p => p.peakCPU));
+  const maxBgMem = Math.max(50, ...bg.processes.map(p => p.peakMem), ...(bg.onDemand || []).map(p => p.peakMem));
+  const sumBgCPU = bg.processes.reduce((a, b) => a + b.avgCPU, 0) || 1;
+  const sumBgMem = bg.processes.reduce((a, b) => a + b.avgMem, 0) || 1;
+
+  // Trend series
+  const cpuTrendSeries = [...list].sort((a, b) => b.avgCPU - a.avgCPU).slice(0, 5).map(p => ({ id: p.id, name: p.name, color: p.color, vals: p.cpuSeries }));
+  const memTrendSeries = list.filter(p => p.memSup).slice(0, 5).map(p => ({ id: p.id, name: p.name, color: p.color, vals: p.memSeries }));
+
+  // Table rows
+  const tableRows = sortedPlugins(list);
+  const tblMaxCPU = Math.max(5, ...tableRows.map(p => Math.max(p.curCPU, p.peakCPU)));
+  const tblMaxMem = Math.max(40, ...tableRows.filter(p => p.memSup).map(p => Math.max(p.curMem, p.peakMem)));
+
+  document.getElementById("gapBanner").style.display = state.showGaps ? "flex" : "none";
+
+  document.getElementById("pageBody").innerHTML = `
+    <!-- SECTION 1: TOP KPI OVERVIEW (Unified Proto A Language) -->
+    <div class="section-block">
+      <div class="kpi-grid-4">
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span>总 CPU 占用</span>
+            <span class="status-pill ${totalCPU >= 25 ? 'warn' : 'ok'}">${totalCPU >= 25 ? '偏高' : '正常'}</span>
+          </div>
+          <div class="kpi-main">
+            <div>
+              <div class="kpi-num tnum">${totalCPU.toFixed(1)}<span class="kpi-unit">%</span></div>
+              <div class="kpi-sub tnum">窗口峰值 ${peakCPU.toFixed(1)}%</div>
+            </div>
+            ${sparkSVG(totalCPUSeries, "#2B7FFF", 68, 28, true)}
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top">
+            <span>总内存占用</span>
+            <span style="font-size:10.5px;color:var(--text-tertiary)">内存足迹</span>
+          </div>
+          <div class="kpi-main">
+            <div>
+              <div class="kpi-num tnum">${totalMem > 0 ? totalMem.toFixed(1) : '—'}<span class="kpi-unit">${totalMem > 0 ? 'MB' : ''}</span></div>
+              <div class="kpi-sub tnum">${totalMem > 0 ? `窗口峰值 ${peakMem.toFixed(1)} MB` : '均为共享宿主'}</div>
+            </div>
+            ${totalMem > 0 ? sparkSVG(totalMemSeries, "#9810FA", 68, 28, true) : ''}
+          </div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top"><span>CPU 消耗最高</span><span style="font-size:10.5px;color:var(--text-tertiary)">Top 1</span></div>
+          <div class="kpi-main">
+            <div style="min-width:0;flex:1">
+              <div class="kpi-name">${topCPU ? topCPU.name : '—'}</div>
+              <div class="kpi-sub tnum">${topCPU ? `${topCPU.curCPU.toFixed(2)}%（占全部 ${topCPU.shareCPU}%）` : '暂无数据'}</div>
+            </div>
+            ${topCPU ? `<span class="tile" style="background:${topCPU.bg};color:${topCPU.color}">${topCPU.short}</span>` : ''}
+          </div>
+          <div class="gauge-track"><div class="gauge-fill" style="width:${topCPU ? topCPU.shareCPU : 0}%;background:${topCPU ? topCPU.color : 'var(--accent)'}"></div></div>
+        </div>
+
+        <div class="kpi-card">
+          <div class="kpi-top"><span>内存占用最高</span><span style="font-size:10.5px;color:var(--text-tertiary)">Top 1</span></div>
+          <div class="kpi-main">
+            <div style="min-width:0;flex:1">
+              <div class="kpi-name">${topMem ? topMem.name : '均为共享宿主'}</div>
+              <div class="kpi-sub tnum">${topMem ? `${topMem.curMem.toFixed(1)} MB（峰值 ${topMem.peakMem.toFixed(1)} MB）` : '无独立内存进程'}</div>
+            </div>
+            ${topMem ? `<span class="tile" style="background:${topMem.bg};color:${topMem.color}">${topMem.short}</span>` : ''}
+          </div>
+          <div class="gauge-track"><div class="gauge-fill" style="width:${topMem && totalMem > 0 ? Math.min(100, topMem.curMem / totalMem * 100).toFixed(0) : 0}%;background:${topMem ? topMem.color : 'var(--c-purple)'}"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <!-- SECTION 2: BACKGROUND PERFORMANCE WITHOUT GUI (Proto A) -->
+    <div class="section-block">
+      <div class="sec-header">
+        <div class="sec-title-wrap">
+          <div class="sec-title-row">
+            <span class="sec-title">无 GUI 时的后台性能</span>
+            <span class="status-pill ${statusClass(bg.status)}"><span class="dot"></span>${statusLabel(bg.status)}</span>
+          </div>
+          <div class="sec-meta tnum">
+            <span>${bg.started} 至 ${bg.ended}</span>
+            <span>·</span><span>累计 ${bg.durationText}</span>
+            <span>·</span><span>${bg.sampleCount.toLocaleString()} 个样本</span>
+          </div>
+          <div class="sec-hint">常驻合计仅统计 unicd / Helper / Quick Panel，不含 GUI 主窗口和按需进程。</div>
+        </div>
+        <div class="seg-group">
+          <button class="seg-btn ${state.bgSelected === 'summary' ? 'active' : ''}" onclick="selectBg('summary')">全部汇总 (${BG_DATA.sessions.length})</button>
+          <button class="seg-btn ${state.bgSelected !== 'summary' ? 'active' : ''}" onclick="selectBg('s4')">最近时段</button>
+        </div>
+      </div>
+
+      <!-- Interactive Session Timeline -->
+      <div class="a-card">
+        <div class="timeline-top">
+          <span><strong>后台运行时段分布</strong>（点击色块切换单个无 GUI 时段）</span>
+          <div class="legend-row">
+            <span class="legend-item"><span class="legend-swatch" style="background:#2B7FFF"></span>完整时段</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:#F59E0B"></span>采集中断</span>
+            <span class="legend-item"><span class="legend-swatch" style="background:rgba(148,163,184,0.28)"></span>GUI 运行中</span>
+          </div>
+        </div>
+        <div class="timeline-track-wrap">
+          <div class="timeline-track">
+            ${BG_DATA.sessions.map(s => `
+              <div class="session-block ${s.status} ${state.bgSelected !== 'summary' && state.bgSelected !== s.key ? 'dimmed' : ''} ${state.bgSelected === s.key ? 'selected' : ''}"
+                   style="left:${s.leftPct}%;width:${s.widthPct}%"
+                   onclick="selectBg('${s.key}')"
+                   onmouseenter="showBgTip(event,'${s.key}')"
+                   onmousemove="moveBgTip(event)"
+                   onmouseleave="hideBgTip()">
+                ${s.widthPct >= 14 ? s.durationText : ''}
+              </div>
+            `).join('')}
+          </div>
+          <div class="timeline-ticks tnum">${BG_DATA.ticks.map(t => `<span>${t}</span>`).join('')}</div>
+        </div>
+      </div>
+
+      <!-- Background 4 KPI Tiles -->
+      <div class="kpi-grid-4">
+        <div class="kpi-card">
+          <div class="kpi-top"><span>后台平均 CPU</span><span style="color:var(--c-blue)">常驻合计</span></div>
+          <div class="kpi-num tnum">${bg.avgCPU.toFixed(1)}<span class="kpi-unit">%</span></div>
+          <div class="gauge-track"><div class="gauge-fill" style="width:${(bg.avgCPU / Math.max(bg.peakCPU, 1) * 100).toFixed(0)}%;background:var(--c-blue)"></div></div>
+          <div class="kpi-sub tnum">占峰值 ${Math.round(bg.avgCPU / Math.max(bg.peakCPU, 0.1) * 100)}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span>后台峰值 CPU</span><span>Max</span></div>
+          <div class="kpi-num tnum">${bg.peakCPU.toFixed(1)}<span class="kpi-unit">%</span></div>
+          <div class="gauge-track"><div class="gauge-fill" style="width:${Math.min(100, bg.peakCPU / 25 * 100).toFixed(0)}%;background:#60A5FA"></div></div>
+          <div class="kpi-sub tnum">健康阈值参考 &lt; 25%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span>后台平均内存</span><span style="color:var(--c-purple)">内存足迹</span></div>
+          <div class="kpi-num tnum">${bg.avgMem.toFixed(1)}<span class="kpi-unit">MB</span></div>
+          <div class="gauge-track"><div class="gauge-fill" style="width:${(bg.avgMem / Math.max(bg.peakMem, 1) * 100).toFixed(0)}%;background:var(--c-purple)"></div></div>
+          <div class="kpi-sub tnum">较含 GUI 节省 ${(Math.max(0, totalMem - bg.avgMem)).toFixed(1)} MB</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-top"><span>后台峰值内存</span><span>Max</span></div>
+          <div class="kpi-num tnum">${bg.peakMem.toFixed(1)}<span class="kpi-unit">MB</span></div>
+          <div class="gauge-track"><div class="gauge-fill" style="width:${Math.min(100, bg.peakMem / 120 * 100).toFixed(0)}%;background:#C084FC"></div></div>
+          <div class="kpi-sub tnum">波动幅度 +${(bg.peakMem - bg.avgMem).toFixed(1)} MB</div>
+        </div>
+      </div>
+
+      <!-- Composition Stacked Bars -->
+      <div class="a-card">
+        <div class="sub-head">
+          <span class="sub-title" style="color:var(--text-secondary)">常驻资源构成占比</span>
+          <div class="legend-row">
+            ${bg.processes.map(p => `<span class="legend-item"><span class="dot-sm" style="background:${BG_META[p.id].color}"></span>${BG_META[p.id].name}</span>`).join('')}
+          </div>
+        </div>
+        <div class="comp-grid">
+          <div class="stack-group">
+            <div class="stack-label tnum"><span>平均 CPU 分布</span><strong>${bg.avgCPU.toFixed(1)}%</strong></div>
+            <div class="stack-bar">
+              ${bg.processes.map(p => `<div class="stack-seg" style="width:${(p.avgCPU/sumBgCPU*100).toFixed(1)}%;background:${BG_META[p.id].color}" title="${BG_META[p.id].name}: ${p.avgCPU}%"></div>`).join('')}
+            </div>
+          </div>
+          <div class="stack-group">
+            <div class="stack-label tnum"><span>平均内存分布</span><strong>${bg.avgMem.toFixed(1)} MB</strong></div>
+            <div class="stack-bar">
+              ${bg.processes.map(p => `<div class="stack-seg" style="width:${(p.avgMem/sumBgMem*100).toFixed(1)}%;background:${BG_META[p.id].color}" title="${BG_META[p.id].name}: ${p.avgMem} MB"></div>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Resident Processes Range Bars -->
+      <div class="sub-head">
+        <span class="sub-title">后台常驻进程 <span class="count-pill tnum">${bg.processes.length}</span></span>
+        <div class="legend-row">
+          <span class="legend-item"><span class="legend-swatch" style="background:var(--accent)"></span>均值</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:var(--accent);opacity:.28;border-right:2px solid var(--accent)"></span>峰值区间</span>
+        </div>
+      </div>
+      <div class="proc-rows">
+        ${bg.processes.map(p => {
+          const m = BG_META[p.id];
+          return `
+            <div class="proc-row">
+              <div class="proc-id">
+                <span class="tile" style="background:${m.bg};color:${m.color}">${m.short}</span>
+                <div style="min-width:0">
+                  <div class="proc-name">${m.name}</div>
+                  <div class="proc-sub tnum">${p.sampleCount.toLocaleString()} 个样本</div>
+                </div>
+              </div>
+              <div class="metric-col">
+                <div class="metric-nums tnum"><span>CPU</span><span>均值 <strong>${p.avgCPU.toFixed(1)}%</strong> · 峰值 ${p.peakCPU.toFixed(1)}%</span></div>
+                <div class="range-track">
+                  <div class="range-peak-tail" style="width:${(p.peakCPU/maxBgCPU*100).toFixed(1)}%;background:${m.color}"></div>
+                  <div class="range-avg-bar" style="width:${(p.avgCPU/maxBgCPU*100).toFixed(1)}%;background:${m.color}"></div>
+                  <div class="range-peak-mark" style="left:${(p.peakCPU/maxBgCPU*100).toFixed(1)}%;background:${m.color}"></div>
+                </div>
+              </div>
+              <div class="metric-col">
+                <div class="metric-nums tnum"><span>内存</span><span>均值 <strong>${p.avgMem.toFixed(1)} MB</strong> · 峰值 ${p.peakMem.toFixed(1)} MB</span></div>
+                <div class="range-track">
+                  <div class="range-peak-tail" style="width:${(p.peakMem/maxBgMem*100).toFixed(1)}%;background:${m.color}"></div>
+                  <div class="range-avg-bar" style="width:${(p.avgMem/maxBgMem*100).toFixed(1)}%;background:${m.color}"></div>
+                  <div class="range-peak-mark" style="left:${(p.peakMem/maxBgMem*100).toFixed(1)}%;background:${m.color}"></div>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <!-- On-Demand Processes -->
+      ${bg.onDemand && bg.onDemand.length ? `
+        <div class="sub-head">
+          <span class="sub-title">期间按需运行的进程 <span class="count-pill tnum">${bg.onDemand.length}</span></span>
+          <span class="sec-hint">短时唤醒，不计入常驻合计</span>
+        </div>
+        <div class="ondemand-grid">
+          ${bg.onDemand.map(p => {
+            const m = BG_META[p.id];
+            return `
+              <div class="ondemand-card">
+                <div class="od-top">
+                  <div class="proc-id">
+                    <span class="tile" style="background:${m.bg};color:${m.color}">${m.short}</span>
+                    <div><div class="proc-name">${m.name}</div><div class="proc-sub tnum">${p.sampleCount} 个样本</div></div>
+                  </div>
+                  <span class="od-badge tnum" style="background:${m.bg};color:${m.color}">唤醒 ${p.activations} 次</span>
+                </div>
+                <div class="od-bars">
+                  <div class="metric-col">
+                    <div class="metric-nums tnum"><span>CPU</span><span><strong>${p.avgCPU.toFixed(1)}%</strong> / ${p.peakCPU.toFixed(1)}%</span></div>
+                    <div class="range-track">
+                      <div class="range-peak-tail" style="width:${Math.min(100,p.peakCPU/maxBgCPU*100).toFixed(1)}%;background:${m.color}"></div>
+                      <div class="range-avg-bar" style="width:${Math.min(100,p.avgCPU/maxBgCPU*100).toFixed(1)}%;background:${m.color}"></div>
+                      <div class="range-peak-mark" style="left:${Math.min(100,p.peakCPU/maxBgCPU*100).toFixed(1)}%;background:${m.color}"></div>
+                    </div>
+                  </div>
+                  <div class="metric-col">
+                    <div class="metric-nums tnum"><span>内存</span><span><strong>${p.avgMem.toFixed(1)}</strong> / ${p.peakMem.toFixed(1)} MB</span></div>
+                    <div class="range-track">
+                      <div class="range-peak-tail" style="width:${Math.min(100,p.peakMem/maxBgMem*100).toFixed(1)}%;background:${m.color}"></div>
+                      <div class="range-avg-bar" style="width:${Math.min(100,p.avgMem/maxBgMem*100).toFixed(1)}%;background:${m.color}"></div>
+                      <div class="range-peak-mark" style="left:${Math.min(100,p.peakMem/maxBgMem*100).toFixed(1)}%;background:${m.color}"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="section-divider"></div>
+
+    <!-- SECTION 3: CPU & MEMORY TREND CHARTS (Unified Proto A Cards) -->
+    <div class="section-block">
+      <div class="sec-header">
+        <div class="sec-title-wrap">
+          <div class="sec-title-row"><span class="sec-title">资源占用趋势</span></div>
+          <div class="sec-hint">点击图例胶囊或下方表格行可聚焦单进程曲线；悬停图表查看时间点明细。</div>
+        </div>
+        ${state.focusedSeries ? `<button class="seg-btn" onclick="toggleFocus('')">取消聚焦</button>` : ''}
+      </div>
+
+      <div class="trends-grid">
+        <div class="chart-card">
+          <div class="chart-head">
+            <span class="chart-title">CPU 占用趋势 (%)</span>
+            <span class="chart-meta">Top ${cpuTrendSeries.length} 进程/插件</span>
+          </div>
+          <div class="legend-chips">
+            ${cpuTrendSeries.map(s => `
+              <button class="lg-chip ${state.focusedSeries === s.id ? 'focused' : (state.focusedSeries ? 'dimmed' : '')}" onclick="toggleFocus('${s.id}')">
+                <span class="dot-sm" style="background:${s.color}"></span>${s.name}
+              </button>
+            `).join('')}
+          </div>
+          <div class="chart-box" id="cpuChartBox">
+            ${multiChartSVG(cpuTrendSeries, "%", -1, state.showGaps)}
+            <div class="chart-tip" id="cpuTip"></div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-head">
+            <span class="chart-title">内存占用趋势 (MB)</span>
+            <span class="chart-meta">核心与独立进程 · 内存足迹</span>
+          </div>
+          <div class="legend-chips">
+            ${memTrendSeries.length ? memTrendSeries.map(s => `
+              <button class="lg-chip ${state.focusedSeries === s.id ? 'focused' : (state.focusedSeries ? 'dimmed' : '')}" onclick="toggleFocus('${s.id}')">
+                <span class="dot-sm" style="background:${s.color}"></span>${s.name}
+              </button>
+            `).join('') : '<span class="sec-hint">当前筛选下没有可用内存样本</span>'}
+          </div>
+          <div class="chart-box" id="memChartBox">
+            ${memTrendSeries.length ? multiChartSVG(memTrendSeries, " MB", -1, state.showGaps) : '<div style="height:100%;display:flex;align-items:center;justify-content:center;color:var(--text-tertiary);font-size:12px;">无独立内存进程</div>'}
+            <div class="chart-tip" id="memTip"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-divider"></div>
+
+    <!-- SECTION 4: PROCESS & PLUGIN RANKING TABLE (Unified with Proto A Range Bars) -->
+    <div class="section-block">
+      <div class="sec-header">
+        <div class="sec-title-wrap">
+          <div class="sec-title-row">
+            <span class="sec-title">进程与插件资源消耗排行</span>
+            <span class="count-pill tnum">${tableRows.length}</span>
+          </div>
+          <div class="sec-hint">实心条为当前占用，淡色尾标与竖线为窗口峰值；点击列头切换排序，点击行联动聚焦趋势图。</div>
+        </div>
+      </div>
+
+      <div class="table-card">
+        <table class="rank-table">
+          <thead>
+            <tr>
+              <th style="width:28%">进程 / 插件</th>
+              <th style="width:11%">运行类型</th>
+              <th class="sortable ${state.sortCol==='cpu'||state.sortCol==='cpuPeak'?'sorted':''}" style="width:24%" onclick="sortBy('cpu')">
+                CPU（当前 / 峰值）${state.sortCol==='cpu'?(state.sortAsc?' ↑':' ↓'):''}
+              </th>
+              <th class="sortable ${state.sortCol==='mem'||state.sortCol==='memPeak'?'sorted':''}" style="width:25%" onclick="sortBy('mem')">
+                内存（当前 / 峰值）${state.sortCol==='mem'?(state.sortAsc?' ↑':' ↓'):''}
+              </th>
+              <th style="width:12%;text-align:right">CPU 走势</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tableRows.map(p => {
+              const rt = rtInfo(p.runtime);
+              const sub = !p.running && (p.runtime === 'core' || p.runtime === 'proc')
+                ? `${p.id} · 已退出`
+                : (p.pid > 0 ? `${p.id} · PID ${p.pid}` : p.id);
+              const cpuCurW = Math.min(100, p.curCPU / tblMaxCPU * 100).toFixed(1);
+              const cpuPeakW = Math.min(100, p.peakCPU / tblMaxCPU * 100).toFixed(1);
+              const memCurW = p.memSup ? Math.min(100, p.curMem / tblMaxMem * 100).toFixed(1) : 0;
+              const memPeakW = p.memSup ? Math.min(100, p.peakMem / tblMaxMem * 100).toFixed(1) : 0;
+              return `
+                <tr class="${state.focusedSeries === p.id ? 'focused-row' : ''}" onclick="toggleFocus('${p.id}')">
+                  <td>
+                    <div class="proc-id">
+                      <span class="tile tile-sm" style="background:${p.bg};color:${p.color}">${p.short}</span>
+                      <div style="min-width:0">
+                        <div class="proc-name">${p.name}</div>
+                        <div class="proc-sub tnum">${sub}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="rt-pill ${rt.cls}">${rt.label}</span></td>
+                  <td>
+                    <div class="cell-range">
+                      <div class="cell-range-top tnum">
+                        <strong>${p.curCPU.toFixed(2)}%</strong>
+                        <span>峰 ${p.peakCPU.toFixed(1)}%</span>
+                      </div>
+                      <div class="range-track">
+                        <div class="range-peak-tail" style="width:${cpuPeakW}%;background:${p.color}"></div>
+                        <div class="range-avg-bar" style="width:${cpuCurW}%;background:${p.color}"></div>
+                        <div class="range-peak-mark" style="left:${cpuPeakW}%;background:${p.color}"></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    ${p.memSup ? `
+                      <div class="cell-range">
+                        <div class="cell-range-top tnum">
+                          <strong>${p.curMem.toFixed(1)} MB</strong>
+                          <span>峰 ${p.peakMem.toFixed(1)} MB</span>
+                        </div>
+                        <div class="range-track">
+                          <div class="range-peak-tail" style="width:${memPeakW}%;background:${p.color}"></div>
+                          <div class="range-avg-bar" style="width:${memCurW}%;background:${p.color}"></div>
+                          <div class="range-peak-mark" style="left:${memPeakW}%;background:${p.color}"></div>
+                        </div>
+                      </div>
+                    ` : `<span style="font-size:11.5px;color:var(--text-tertiary)">共享宿主进程</span>`}
+                  </td>
+                  <td style="text-align:right">${sparkSVG(p.cpuSeries, p.color, 74, 22, false)}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  bindChartHover("cpuChartBox", "cpuTip", cpuTrendSeries, "%");
+  if (memTrendSeries.length) bindChartHover("memChartBox", "memTip", memTrendSeries, " MB");
+}
+
+function bindChartHover(boxId, tipId, series, unit) {
+  const box = document.getElementById(boxId);
+  const tip = document.getElementById(tipId);
+  if (!box || !tip) return;
+  const n = TIMES.length;
+  box.onmousemove = (e) => {
+    const rect = box.getBoundingClientRect();
+    const rel = Math.max(0, Math.min(1, (e.clientX - rect.left - 38) / Math.max(10, rect.width - 50)));
+    const idx = Math.round(rel * (n - 1));
+    const svg = box.querySelector("svg");
+    if (svg) svg.outerHTML = multiChartSVG(series, unit, idx, state.showGaps);
+    const isGap = state.showGaps && (idx === 10 || idx === 11);
+    const rows = [...series].sort((a, b) => (b.vals[idx] || 0) - (a.vals[idx] || 0));
+    tip.innerHTML = `
+      <div class="ct-hdr tnum">时间 ${TIMES[idx]}</div>
+      ${isGap ? '<div style="color:var(--st-warn-fg)">数据空档</div>' : rows.map(r => `
+        <div class="ct-row tnum">
+          <span class="ct-name"><span class="dot-sm" style="background:${r.color}"></span>${r.name}</span>
+          <strong>${unit === '%' ? (r.vals[idx] || 0).toFixed(2) + '%' : (r.vals[idx] || 0).toFixed(1) + ' MB'}</strong>
+        </div>
+      `).join('')}
+    `;
+    const left = (e.clientX - rect.left) > rect.width * 0.58 ? (e.clientX - rect.left - 182) : (e.clientX - rect.left + 14);
+    tip.style.left = Math.max(8, left) + "px";
+    tip.classList.add("show");
+  };
+  box.onmouseleave = () => {
+    tip.classList.remove("show");
+    const svg = box.querySelector("svg");
+    if (svg) svg.outerHTML = multiChartSVG(series, unit, -1, state.showGaps);
+  };
+}
+
+// === Global Handlers ===
+window.selectBg = function(key) {
+  state.bgSelected = (state.bgSelected === key && key !== "summary") ? "summary" : key;
+  render();
+};
+window.toggleFocus = function(id) {
+  state.focusedSeries = (state.focusedSeries === id) ? "" : id;
+  render();
+};
+window.sortBy = function(col) {
+  if (state.sortCol === col) state.sortAsc = !state.sortAsc;
+  else { state.sortCol = col; state.sortAsc = false; }
+  render();
+};
+window.flashRefresh = function() {
+  const btn = document.getElementById("refreshBtn");
+  btn.style.transform = "rotate(360deg)";
+  btn.style.transition = "transform .4s";
+  setTimeout(() => { btn.style.transform = ""; btn.style.transition = ""; }, 420);
+};
+
+const floatTip = document.getElementById("floatTip");
+window.showBgTip = function(e, key) {
+  const s = BG_DATA.sessions.find(x => x.key === key);
+  if (!s) return;
+  floatTip.innerHTML = `
+    <div class="ft-title">${s.shortTime} · ${statusLabel(s.status)}</div>
+    <div class="ft-line tnum">时长 ${s.durationText} · ${s.sampleCount.toLocaleString()} 个样本</div>
+    <div class="ft-line tnum">CPU 均值 ${s.avgCPU}% / 峰值 ${s.peakCPU}%</div>
+    <div class="ft-line tnum">内存 均值 ${s.avgMem} MB / 峰值 ${s.peakMem} MB</div>
+  `;
+  floatTip.classList.add("show");
+  moveBgTip(e);
+};
+window.moveBgTip = function(e) {
+  floatTip.style.left = Math.min(window.innerWidth - 270, e.clientX + 12) + "px";
+  floatTip.style.top = (e.clientY + 14) + "px";
+};
+window.hideBgTip = function() { floatTip.classList.remove("show"); };
+
+document.getElementById("rtSelect").addEventListener("change", (e) => {
+  state.runtime = e.target.value;
+  state.focusedSeries = "";
+  render();
+});
+document.getElementById("winSelect").addEventListener("change", (e) => {
+  state.window = e.target.value;
+  document.getElementById("customBar").style.display = state.window === "custom" ? "flex" : "none";
+  render();
+});
+document.getElementById("refreshBtn").addEventListener("click", flashRefresh);
+document.getElementById("gapToggle").addEventListener("click", (e) => {
+  state.showGaps = !state.showGaps;
+  e.target.classList.toggle("active", state.showGaps);
+  render();
+});
+document.getElementById("themeToggle").addEventListener("click", (e) => {
+  const html = document.documentElement;
+  const dark = html.dataset.theme === "dark";
+  html.dataset.theme = dark ? "light" : "dark";
+  e.target.textContent = dark ? "切换深色" : "切换浅色";
+});
+
+render();
+</script>
+</body>
+</html>

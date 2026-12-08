@@ -59,7 +59,7 @@ While multi-select is active, the right-side satellite window expands automatica
 Floating Stack lets you collect clipboard items in FIFO order and paste them one by one into target applications—ideal for form filling and multi-field workflows:
 
 - **Two ways to start**:
-  - **Global shortcut**: Press `Ctrl+Alt+C` (macOS, Windows, and Linux) to open an empty collecting stack. Each subsequent copy automatically enqueues in order (up to 50 items, with consecutive duplicates ignored). After pasting the final item, the session returns to empty listening; press the toggle shortcut again or `Esc` to exit.
+  - **Global shortcut**: Press `⌘⌃C` (macOS) or `Ctrl+Alt+C` (Windows / Linux) to open an empty collecting stack. Each subsequent copy automatically enqueues in order (up to 50 items, with consecutive duplicates ignored). After pasting the final item, the session returns to empty listening; press the toggle shortcut again or `Esc` to exit.
   - **From Quick Panel multi-select**: Select items in the Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically once the last item is pasted.
 - **Local-only sequential paste**: Each paste writes only to the local clipboard and dispatches paste to the active app without triggering cross-device sync, and Action Cue pauses automatically while Floating Stack is active.
 - **Two display modes** (pick visually in **Settings > Quick Panel > Floating Stack**, or toggle via `⌘K` in multi-select):
@@ -69,7 +69,7 @@ Floating Stack lets you collect clipboard items in FIFO order and paste them one
 
 ## Custom Shortcuts
 
-In **Settings > Shortcuts**, each action supports multiple key bindings (click an existing keycap to edit or remove it, or click `+` to add another; two-step chords stay valid within 1 second of the first step). Global shortcuts include opening the Quick Panel, **Floating Collect / Paste in Order** (default `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default).
+In **Settings > Shortcuts**, each action supports multiple key bindings (click an existing keycap to edit or remove it, or click `+` to add another; two-step chords stay valid within 1 second of the first step). Global shortcuts include opening the Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default).
 
 Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
 

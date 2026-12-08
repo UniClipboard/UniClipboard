@@ -61,13 +61,18 @@ func ActionsForPlatform() []Action {
 }
 
 func buildActionsForPlatform() []Action {
+	return buildActionsForGOOS(runtime.GOOS)
+}
+
+func buildActionsForGOOS(goos string) []Action {
 	sidebar := "super+ctrl+s"
-	if runtime.GOOS == "linux" {
+	if goos == "linux" {
 		sidebar = "ctrl+b"
 	}
 	toggleStack := "ctrl+alt+c"
 	stackPaste := "ctrl+alt+shift+v"
-	if runtime.GOOS == "darwin" {
+	if goos == "darwin" {
+		toggleStack = "super+ctrl+c"
 		stackPaste = "super+ctrl+shift+v"
 	}
 	actions := []Action{
@@ -99,7 +104,7 @@ func buildActionsForPlatform() []Action {
 		{StackPaste, Stack, "粘贴当前项", []string{stackPaste}},
 		{StackExit, Stack, "退出悬浮", []string{"escape"}},
 	}
-	if runtime.GOOS == "linux" {
+	if goos == "linux" {
 		actions = append(actions,
 			Action{PanelWindowIn, Panel, "放大快捷面板窗口", []string{"ctrl+equal"}},
 			Action{PanelWindowOut, Panel, "缩小快捷面板窗口", []string{"ctrl+minus"}},

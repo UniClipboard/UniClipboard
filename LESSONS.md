@@ -71,3 +71,27 @@ Rules:
 - **Why**: On Linux Wayland, `mygo`'s GTK3 `xdg_popup` cannot reposition or resize in place — every `SetAnchor` or `SetSize` unmaps and remaps the popup, causing visible flicker or vanishing frames on every move or click.
 - **Evidence**: `fix/niri-quick-panel-flicker` (2026-12-08) — Quick Panel satellite vanished on every action-menu keypress (`p.measureText == nil` oscillated height between estimate and measured) and on every Wayland row or multi-select change (`SetAnchor`/`SetSize` remapped `xdg_popup`).
 - **Seen**: 1× (2026-12-08)
+
+### L-009: Preserve per-OS default bindings when updating desktop shortcuts
+- **Rule**: When changing a default shortcut in `internal/desktopkeys/keys.go` for one OS (such as Windows or Linux), explicitly preserve the other `GOOS` branches (`darwin`, `windows`, `linux`) and assert all three platforms in unit tests (`buildActionsForGOOS`) plus any affected shortcut assertions.
+- **Why**: Updating a shared default variable and deleting a platform override silently breaks other operating systems' established shortcuts.
+- **Evidence**: `9c23c196f` (2026-12-08, `Review-Source: human`) — `244f1e704` dropped `toggleStack = "super+ctrl+c"` for `darwin` when changing the non-macOS default to `ctrl+alt+c`; `3070a5290` (2026-12-08, `Review-Source: ci`) — device Escape test still pressed `Cmd+3` after the device shortcut moved to `Cmd+2`
+- **Seen**: 1× (2026-12-08)
+
+### L-010: Apply the active `desktopkit.Kit` in UI text measurement helpers for cross-OS DesignSpec parity
+- **Rule**: Any Desktop UI layout helper in a live context must use the active configured `desktopkit.Kit` (reserving `desktopkit.Kit{}` for isolated DesignSpec/test helpers) so Linux CI measures with the bundled boardui font rather than host fallback fonts while preserving the active theme, and must budget multi-row fallbacks for verbose locales such as German.
+- **Why**: Measuring text without the active UI kit falls back to DejaVu Sans on Linux, causing text-width drift, 2-row button overflow, and contrast failures only visible in Linux CI.
+- **Evidence**: `bdc9520bb` (2026-12-08, `Review-Source: ci`) — Linux CI DesignSpec failed because `measureSingleLineTextWidth` omitted `desktopkit.Kit{}`, German secondary buttons overflowed 2 rows, and dark-mode Japanese separator chips dropped to 2.92:1 contrast
+- **Seen**: 1× (2026-12-08)
+
+### L-011: Read dedicated Stable feeds and preserve upstream fields in package-manager generators
+- **Rule**: Package-manager livechecks and manifest generators (Homebrew Cask, Scoop) must read the product's dedicated Stable feed instead of paginated shared GitHub release lists, and must preserve existing upstream manifest fields such as CLI `bin` shims and indentation.
+- **Why**: Shared GitHub release pagination can push the current Desktop Stable build off the livecheck page, and regenerating manifests without upstream shims or formatting breaks CLI installs and triggers manual review churn.
+- **Evidence**: `448f04d16` (2026-12-08, `Review-Source: human`) — Homebrew livecheck switched from shared GitHub release pagination to the Stable feed; `b8cd4cdb9` (2026-12-08, `Review-Source: human`) — Scoop renderer omitted CLI `bin` shims and 4-space JSON indentation
+- **Seen**: 1× (2026-12-08)
+
+### L-012: Re-validate upstream PR templates immediately before submission after approval waits
+- **Rule**: In release workflows with a manual approval pause, re-run upstream PR body/template validation right before submission rather than relying solely on the pre-approval preflight check.
+- **Why**: Upstream repositories such as `homebrew-cask` can change their PR template while a workflow waits for human approval, causing automated PR closure on submit.
+- **Evidence**: `812210f6b` (2026-12-08, `Review-Source: human`) — added post-approval Homebrew Cask template recheck; `3bdb13a16` (2026-12-08, `Review-Source: ci`) — omitted upstream template items caused Homebrew `check-prs` to close the release PR
+- **Seen**: 1× (2026-12-08)

@@ -32,6 +32,19 @@ export function mapEngineHistoryItem(
   const type = mapKindToContentType(item);
   const fileParts = item.parts.filter((p) => p.kind === "file");
   const isFolder = item.kind === "directory" || item.kind === "directory_reference";
+  const onlyPart = item.parts.length === 1 && item.parts[0].available ? item.parts[0] : undefined;
+  let photoMediaKind: "image" | "video" | undefined;
+  if (onlyPart?.mime?.startsWith("image/")) {
+    photoMediaKind = "image";
+  } else if (onlyPart?.kind === "file") {
+    if (onlyPart.mime?.startsWith("video/")) {
+      photoMediaKind = "video";
+    } else if ((!onlyPart.mime || onlyPart.mime === "application/octet-stream") && files?.length === 1) {
+      const name = files[0].name ?? "";
+      if (/\.(png|jpe?g|heic|heif|gif|tiff?|webp)$/i.test(name)) photoMediaKind = "image";
+      else if (/\.(mp4|mov|m4v)$/i.test(name)) photoMediaKind = "video";
+    }
+  }
   const primaryName = imagePreview?.part?.name || files?.[0]?.name;
   const title = primaryName && fileParts.length > 1
     ? `${primaryName} (+${fileParts.length - 1})`
@@ -62,6 +75,7 @@ export function mapEngineHistoryItem(
     dataName: title,
     fileName: primaryName,
     isFolder,
+    photoMediaKind,
     size: item.total_bytes || undefined,
     timestamp: item.created_at_ms,
     lastModified: item.updated_at_ms,

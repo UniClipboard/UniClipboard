@@ -1574,15 +1574,40 @@ public final class UnicEngineModule: Module {
     }
   }
 
-  private func stageExport(_ id: String, imagesOnly: Bool) throws -> (URL, [URL]) {
+  private struct StagedExportFile {
+    let url: URL
+    let mime: String
+  }
+
+  private func stageExport(_ id: String) throws -> (URL, [StagedExportFile]) {
     let eng = try requireEngine()
-    let json = try callGoString { eng.stageHistoryExport(id, imagesOnly: imagesOnly, error: $0) }
+    let json = try callGoString { eng.stageHistoryExport(id, imagesOnly: false, error: $0) }
     guard let value = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
           let dir = value["directory"] as? String,
           let files = value["files"] as? [[String: String]] else {
       throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid export\"}")
     }
-    return (URL(fileURLWithPath: dir), files.compactMap { $0["path"].map { URL(fileURLWithPath: $0) } })
+    let staged = try files.map { file -> StagedExportFile in
+      guard let path = file["path"], let mime = file["mime"] else {
+        throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid export file\"}")
+      }
+      return StagedExportFile(url: URL(fileURLWithPath: path), mime: mime)
+    }
+    return (URL(fileURLWithPath: dir), staged)
+  }
+
+  private func photoResourceType(for file: StagedExportFile) -> PHAssetResourceType? {
+    if file.mime.hasPrefix("image/") { return .photo }
+    if file.mime.hasPrefix("video/") { return .video }
+    guard file.mime.isEmpty || file.mime == "application/octet-stream",
+          let type = UTType(filenameExtension: file.url.pathExtension) else { return nil }
+    if type.conforms(to: .image) {
+      guard let source = CGImageSourceCreateWithURL(file.url as CFURL, nil),
+            CGImageSourceGetCount(source) > 0 else { return nil }
+      return .photo
+    }
+    if type.conforms(to: .movie) { return .video }
+    return nil
   }
 
   private func commitPickedContent(
@@ -2454,9 +2479,14 @@ public final class UnicEngineModule: Module {
     AsyncFunction("exportHistoryMedia") { (id: String, action: String, promise: Promise) in
       self.engineQueue.async {
         do {
-          let (dir, files) = try self.stageExport(id, imagesOnly: action == "photos")
+          let (dir, files) = try self.stageExport(id)
           let cleanup = { try? FileManager.default.removeItem(at: dir) }
           if action == "photos" {
+            let resourceTypes = files.compactMap { self.photoResourceType(for: $0) }
+            guard resourceTypes.count == files.count else {
+              cleanup()
+              throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"only photos and videos can be saved to Photos\"}")
+            }
             PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
               guard status == .authorized || status == .limited else {
                 cleanup()
@@ -2464,9 +2494,9 @@ public final class UnicEngineModule: Module {
                 return
               }
               PHPhotoLibrary.shared().performChanges {
-                for file in files {
+                for (file, resourceType) in zip(files, resourceTypes) {
                   let request = PHAssetCreationRequest.forAsset()
-                  request.addResource(with: .photo, fileURL: file, options: nil)
+                  request.addResource(with: resourceType, fileURL: file.url, options: nil)
                 }
               } completionHandler: { success, error in
                 cleanup()
@@ -2481,7 +2511,7 @@ public final class UnicEngineModule: Module {
                 promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
                 return
               }
-              let picker = UIDocumentPickerViewController(forExporting: files, asCopy: true)
+              let picker = UIDocumentPickerViewController(forExporting: files.map(\.url), asCopy: true)
               let coordinator = DocumentPickerCoordinator { [weak self] urls in
                 self?.activePickerCoordinator = nil
                 cleanup()
@@ -2507,9 +2537,9 @@ public final class UnicEngineModule: Module {
           let ids = try JSONDecoder().decode([String].self, from: Data(idsJSON.utf8))
           var files: [URL] = []
           for id in ids {
-            let (dir, parts) = try self.stageExport(id, imagesOnly: false)
+            let (dir, parts) = try self.stageExport(id)
             directories.append(dir)
-            files.append(contentsOf: parts)
+            files.append(contentsOf: parts.map(\.url))
           }
           DispatchQueue.main.async {
             let cleanup = { for dir in directories { try? FileManager.default.removeItem(at: dir) } }

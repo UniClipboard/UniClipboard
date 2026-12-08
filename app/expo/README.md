@@ -86,9 +86,12 @@ profile. Storage shows managed file-cache usage, clears local image previews
 and opens v1 migration. Clipboard access shows the host's effective abilities
 and the restrictions reported by the Engine.
 
-History details can export images and files, open HTTP(S) links and invoke the
-system share sheet. The plus menu opens the platform camera, photo picker or
-document picker. The directory viewer lists up to 200 entries.
+History details can save a single image or video to the system photo library when
+its media MIME is available. Image files also retain the Save file action, and
+other files use the system document picker. History details can open HTTP(S)
+links and invoke the system share sheet. The plus menu opens the platform
+camera, photo picker or document picker. The directory viewer lists up to 200
+entries.
 
 Run the [settings and media process E2E](../../docs/exec/0031-mobile-m2-receipt.md)
 against a disposable profile before native interaction acceptance.

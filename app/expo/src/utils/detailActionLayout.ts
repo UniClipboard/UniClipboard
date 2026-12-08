@@ -36,7 +36,7 @@ export function getDetailActionLayout(
 
   const quickKeySet = new Set(quick.map((action) => action.key));
   const overflow = actions.filter(
-    (action) => action.key !== primary?.key && !quickKeySet.has(action.key)
+    (action) => action.key !== primary?.key && (action.key === 'saveImage' || !quickKeySet.has(action.key))
   );
 
   return { primary, quick, overflow };
@@ -84,6 +84,6 @@ export function getDetailPageActionLayout(
     ...quick.map((action) => action.key),
     ...Object.keys(inline),
   ]);
-  const overflow = actions.filter((action) => !placed.has(action.key));
+  const overflow = actions.filter((action) => action.key === 'saveImage' || !placed.has(action.key));
   return { primary, quick, overflow, inline };
 }

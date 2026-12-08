@@ -82,7 +82,7 @@ export function getClipboardCardActionDescriptors(
     });
   }
 
-  if (displayKind === 'image' && item.isLocalFileReady) {
+  if ((item.photoMediaKind || (displayKind === 'image' && item.type === 'Image')) && item.isLocalFileReady) {
     descriptors.push({
       key: 'saveImage',
       label: i18n.t('history:menu.saveImage'),
@@ -92,7 +92,7 @@ export function getClipboardCardActionDescriptors(
   }
 
   if (
-    (displayKind === 'file' || displayKind === 'group') &&
+    (item.type === 'File' || displayKind === 'group') &&
     item.isLocalFileReady &&
     !item.isFolder
   ) {

@@ -22,9 +22,9 @@ type VerificationCodeRange struct {
 
 type verificationCodeProvider struct{}
 
-func (verificationCodeProvider) AnnotationType() string        { return VerificationCodeAnnotation }
-func (verificationCodeProvider) RequiredTags() []string        { return nil }
-func (verificationCodeProvider) Enabled(resolvedSettings) bool { return true }
+func (verificationCodeProvider) AnnotationType() string          { return VerificationCodeAnnotation }
+func (verificationCodeProvider) RequiredTags() []string          { return nil }
+func (verificationCodeProvider) Enabled(s resolvedSettings) bool { return s.otpPreview }
 
 func (verificationCodeProvider) Enrich(_ context.Context, item plugin.Item, _ plugin.ActionSource, _ resolvedSettings, _ bool) (providerOutput, bool, error) {
 	if item.Type != "text" {

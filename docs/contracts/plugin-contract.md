@@ -631,7 +631,7 @@ External Go plugins declaring only `enricher` (or `action` + `enricher`) support
 
 ### Built-in Smart Preview (`builtin.preview`)
 
-`builtin.preview` (display name: Smart Preview / 智能预览) is a reserved built-in Go `enricher` assembled by the service and mobile hosts (`internal/plugins/builtinpreview/`). It ships enabled by default and can be disabled wholly via `plugins.instances."builtin.preview".enabled = false` or tuned per sub-preview under `[plugins.instances."builtin.preview".preview]` (`link_preview`, `fetch_favicon`, `fetch_thumbnail`, `request_timeout_sec`, `excluded_domains`). Changes apply after restart.
+`builtin.preview` (display name: Smart Preview / 智能预览) is a reserved built-in Go `enricher` assembled by the service and mobile hosts (`internal/plugins/builtinpreview/`). It ships enabled by default and can be disabled wholly via `plugins.instances."builtin.preview".enabled = false` or tuned per sub-preview under `[plugins.instances."builtin.preview".preview]` (`link_preview`, `fetch_favicon`, `fetch_thumbnail`, `otp_preview`, `color_preview`, `json_preview`, `qr_preview`, `video_preview`, `archive_preview`, `csv_preview`, `spreadsheet_preview`, `request_timeout_sec`, `excluded_domains`). Changes apply after restart.
 
 `builtin.preview` uses the exact same `CapEnricher`, derived search document, and versioned annotation contracts as external plugins:
 

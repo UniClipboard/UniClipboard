@@ -17890,5 +17890,215 @@
     "pt-BR": "Há lacunas na coleta de desempenho. As estatísticas do período selecionado podem estar incompletas.",
     "ru": "В сборе показателей производительности есть пропуски. Статистика за выбранный период может быть неполной.",
     "de": "Bei der Erfassung der Leistungsdaten gibt es Lücken. Die Statistik für den ausgewählten Zeitraum ist daher möglicherweise unvollständig."
+  },
+  "文本与图片智能预览": {
+    "en": "Text & image smart previews",
+    "ja": "テキスト・画像のスマートプレビュー",
+    "pt-BR": "Pré-visualizações inteligentes de texto e imagem",
+    "ru": "Умный предпросмотр текста и изображений",
+    "de": "Intelligente Text- & Bildvorschauen"
+  },
+  "纯本地轻量解析，不发起网络请求。修改后重启桌面端生效。": {
+    "en": "Parsed locally without network requests. Takes effect after restarting Desktop.",
+    "ja": "ネットワーク通信なしでローカル解析します。デスクトップ再起動後に反映されます。",
+    "pt-BR": "Analisado localmente sem requisições de rede. Entra em vigor ao reiniciar o app.",
+    "ru": "Локальный разбор без сетевых запросов. Вступит в силу после перезапуска.",
+    "de": "Lokal ohne Netzwerkanfragen verarbeitet. Wird nach Neustart wirksam."
+  },
+  "验证码识别": {
+    "en": "Verification code detection",
+    "ja": "認証コードの検出",
+    "pt-BR": "Detecção de código de verificação",
+    "ru": "Распознавание кодов подтверждения",
+    "de": "Bestätigungscode-Erkennung"
+  },
+  "自动提取短信或消息中的一次性验证码，支持高亮展示与一键复制。": {
+    "en": "Detect one-time verification codes in messages for highlighted display and one-click copy.",
+    "ja": "メッセージ内のワンタイム認証コードを自動抽出し、強調表示とワンクリックコピーに対応します。",
+    "pt-BR": "Detecta códigos de verificação únicos em mensagens com destaque e cópia em um clique.",
+    "ru": "Извлекает одноразовые коды из сообщений для выделения и копирования в один клик.",
+    "de": "Erkennt Einmal-Bestätigungscodes in Nachrichten zur Hervorhebung und Ein-Klick-Kopie."
+  },
+  "颜色值预览": {
+    "en": "Color swatch previews",
+    "ja": "カラー値プレビュー",
+    "pt-BR": "Pré-visualização de cores",
+    "ru": "Предпросмотр цветов",
+    "de": "Farbvorschau"
+  },
+  "识别 #RGB、#RRGGBB 与 rgb() 色值并展示色块预览。": {
+    "en": "Detect #RGB, #RRGGBB, and rgb() color values and render a color swatch.",
+    "ja": "#RGB、#RRGGBB、rgb() の色コードを検出し、カラー見本を表示します。",
+    "pt-BR": "Reconhece valores #RGB, #RRGGBB e rgb() e exibe uma amostra de cor.",
+    "ru": "Распознаёт цвета #RGB, #RRGGBB и rgb() и отображает образец цвета.",
+    "de": "Erkennt #RGB-, #RRGGBB- und rgb()-Farbwerte und zeigt ein Farbmuster."
+  },
+  "JSON 结构化预览": {
+    "en": "Structured JSON previews",
+    "ja": "JSON 構造化プレビュー",
+    "pt-BR": "Pré-visualização estruturada de JSON",
+    "ru": "Структурированный предпросмотр JSON",
+    "de": "Strukturierte JSON-Vorschau"
+  },
+  "对 32 KB 以内的完整 JSON 对象或数组展示结构摘要与格式化视图。": {
+    "en": "Show structural summary and formatted view for complete JSON objects or arrays up to 32 KB.",
+    "ja": "32 KB 以下の完全な JSON オブジェクトや配列の構造サマリーと整形ビューを表示します。",
+    "pt-BR": "Exibe resumo estrutural e visualização formatada para objetos ou arrays JSON de até 32 KB.",
+    "ru": "Показывает сводку структуры и форматированный вид для JSON-объектов и массивов до 32 КБ.",
+    "de": "Zeigt Strukturübersicht und formatierte Ansicht für JSON-Objekte/-Arrays bis 32 KB."
+  },
+  "图片二维码识别": {
+    "en": "Image QR code decoding",
+    "ja": "画像 QR コード読み取り",
+    "pt-BR": "Leitura de QR Code em imagens",
+    "ru": "Распознавание QR-кодов на изображениях",
+    "de": "QR-Code-Erkennung in Bildern"
+  },
+  "自动解析 PNG 图片中的二维码内容，支持直接复制或打开。": {
+    "en": "Decode QR codes inside PNG images for one-click copying or opening.",
+    "ja": "PNG 画像内の QR コードを自動解析し、コピーやリンク展開に対応します。",
+    "pt-BR": "Decodifica QR Codes em imagens PNG para copiar ou abrir diretamente.",
+    "ru": "Декодирует QR-коды на PNG-изображениях для быстрого копирования или открытия.",
+    "de": "Dekodiert QR-Codes in PNG-Bildern zum direkten Kopieren oder Öffnen."
+  },
+  "文件智能预览": {
+    "en": "File smart previews",
+    "ja": "ファイルのスマートプレビュー",
+    "pt-BR": "Pré-visualizações inteligentes de arquivos",
+    "ru": "Умный предпросмотр файлов",
+    "de": "Intelligente Dateivorschauen"
+  },
+  "均采用纯 Go 轻量头信息/流式解析，不解压或加载完整大文件。重启桌面端后生效。": {
+    "en": "Lightweight header and streaming inspection in pure Go—never extracts or loads full large files. Restart Desktop to apply.",
+    "ja": "純 Go の軽量ヘッダー／ストリーム解析のみを行い、大容量ファイルを展開・全読み込みしません。再起動後に反映されます。",
+    "pt-BR": "Inspeção leve por cabeçalho e streaming em Go puro, sem extrair nem carregar arquivos grandes inteiros. Reinicie para aplicar.",
+    "ru": "Лёгкий потоковый разбор заголовков на Go без распаковки и полной загрузки больших файлов. Требуется перезапуск.",
+    "de": "Leichtgewichtige Header-/Streaming-Analyse in reinem Go ohne Entpacken großer Dateien. Nach Neustart aktiv."
+  },
+  "展示 MP4 / MOV / WebM / MKV / AVI 时长、画幅、分辨率与编解码信息，并支持按 4K、竖屏、HEVC、无音轨 等特征检索。": {
+    "en": "Show duration, aspect ratio, resolution, and codecs for MP4 / MOV / WebM / MKV / AVI, searchable by 4K, portrait, HEVC, or muted.",
+    "ja": "MP4 / MOV / WebM / MKV / AVI の再生時間・比率・解像度・コーデックを表示し、4K や縦向き等で検索できます。",
+    "pt-BR": "Exibe duração, proporção, resolução e codecs de MP4 / MOV / WebM / MKV / AVI, pesquisável por 4K, vertical, HEVC ou sem áudio.",
+    "ru": "Показывает длительность, разрешение и кодеки для MP4 / MOV / WebM / MKV / AVI с поиском по 4K, HEVC и др.",
+    "de": "Zeigt Dauer, Seitenverhältnis, Auflösung und Codecs für MP4 / MOV / WebM / MKV / AVI, durchsuchbar nach 4K, HEVC usw."
+  },
+  "压缩包第一层预览": {
+    "en": "Archive top-level previews",
+    "ja": "アーカイブ第1階層プレビュー",
+    "pt-BR": "Pré-visualização do primeiro nível de arquivos compactados",
+    "ru": "Предпросмотр верхнего уровня архивов",
+    "de": "Archiv-Vorschau (oberste Ebene)"
+  },
+  "无需解压即可查看 ZIP / TAR / TAR.GZ / TAR.ZST 压缩包第一层目录与文件列表。": {
+    "en": "Inspect top-level folders and files inside ZIP / TAR / TAR.GZ / TAR.ZST archives without extracting.",
+    "ja": "ZIP / TAR / TAR.GZ / TAR.ZST の第1階層フォルダとファイル一覧を解凍せずに確認できます。",
+    "pt-BR": "Inspecione pastas e arquivos do primeiro nível em ZIP / TAR / TAR.GZ / TAR.ZST sem extrair.",
+    "ru": "Просмотр файлов и папок верхнего уровня в архивах ZIP / TAR / TAR.GZ / TAR.ZST без распаковки.",
+    "de": "Zeigt Ordner und Dateien der obersten Ebene in ZIP / TAR / TAR.GZ / TAR.ZST ohne Entpacken."
+  },
+  "CSV / TSV 表格预览": {
+    "en": "CSV / TSV table previews",
+    "ja": "CSV / TSV テーブルプレビュー",
+    "pt-BR": "Pré-visualização de tabelas CSV / TSV",
+    "ru": "Предпросмотр таблиц CSV / TSV",
+    "de": "CSV- / TSV-Tabellenvorschau"
+  },
+  "仅读取前 64 KB 自动识别分隔符并预览表头与前 5 行数据。": {
+    "en": "Read only the first 64 KB to detect delimiters and preview column headers plus the first 5 rows.",
+    "ja": "先頭 64 KB のみを読み取り、区切り文字を自動判別してヘッダーと先頭 5 行を表示します。",
+    "pt-BR": "Lê apenas os primeiros 64 KB para detectar delimitadores e exibir cabeçalhos e as 5 primeiras linhas.",
+    "ru": "Читает только первые 64 КБ, определяет разделитель и показывает заголовки и первые 5 строк.",
+    "de": "Liest nur die ersten 64 KB, erkennt Trennzeichen und zeigt Kopfzeile sowie die ersten 5 Zeilen."
+  },
+  "电子表格预览 (XLSX)": {
+    "en": "Spreadsheet previews (XLSX)",
+    "ja": "スプレッドシートプレビュー (XLSX)",
+    "pt-BR": "Pré-visualização de planilhas (XLSX)",
+    "ru": "Предпросмотр таблиц (XLSX)",
+    "de": "Tabellenkalkulations-Vorschau (XLSX)"
+  },
+  "流式解析 XLSX 工作表名称、表头与前 5 行数据，不加载整表。": {
+    "en": "Stream XLSX sheet names, headers, and the first 5 rows without loading the full workbook.",
+    "ja": "ブック全体を読み込まずに XLSX のシート名・ヘッダー・先頭 5 行をストリーム解析します。",
+    "pt-BR": "Lê por streaming nomes das abas, cabeçalhos e as 5 primeiras linhas de XLSX sem carregar toda a pasta.",
+    "ru": "Потоково читает имена листов, заголовки и первые 5 строк XLSX без полной загрузки книги.",
+    "de": "Liest XLSX-Blattnamen, Kopfzeilen und die ersten 5 Zeilen per Stream ohne vollständiges Laden."
+  },
+  "压缩包": {
+    "en": "Archive",
+    "ja": "アーカイブ",
+    "pt-BR": "Arquivo compactado",
+    "ru": "Архив",
+    "de": "Archiv"
+  },
+  "表格": {
+    "en": "Table",
+    "ja": "テーブル",
+    "pt-BR": "Tabela",
+    "ru": "Таблица",
+    "de": "Tabelle"
+  },
+  "解压后": {
+    "en": "Uncompressed",
+    "ja": "展開後",
+    "pt-BR": "Descompactado",
+    "ru": "Распаковано",
+    "de": "Entpackt"
+  },
+  "项": {
+    "en": "items",
+    "ja": "件",
+    "pt-BR": "itens",
+    "ru": "эл.",
+    "de": "Einträge"
+  },
+  "第一层共 %d 项": {
+    "en": "%d top-level items",
+    "ja": "第1階層 計 %d 件",
+    "pt-BR": "%d itens no primeiro nível",
+    "ru": "Элементов верхнего уровня: %d",
+    "de": "%d Einträge auf oberster Ebene"
+  },
+  "仅显示第一层前 %d 项": {
+    "en": "Showing first %d top-level items",
+    "ja": "第1階層の先頭 %d 件を表示",
+    "pt-BR": "Exibindo os primeiros %d itens do primeiro nível",
+    "ru": "Показаны первые %d элементов верхнего уровня",
+    "de": "Erste %d Einträge auf oberster Ebene"
+  },
+  "列": {
+    "en": "cols",
+    "ja": "列",
+    "pt-BR": "colunas",
+    "ru": "столб.",
+    "de": "Spalten"
+  },
+  "行": {
+    "en": "rows",
+    "ja": "行",
+    "pt-BR": "linhas",
+    "ru": "строк",
+    "de": "Zeilen"
+  },
+  "共 %d 个工作表": {
+    "en": "%d sheets",
+    "ja": "全 %d シート",
+    "pt-BR": "%d planilhas",
+    "ru": "Листов: %d",
+    "de": "%d Blätter"
+  },
+  "已预览前 %d 行": {
+    "en": "Showing first %d rows",
+    "ja": "先頭 %d 行をプレビュー",
+    "pt-BR": "Exibindo as primeiras %d linhas",
+    "ru": "Показаны первые %d строк",
+    "de": "Erste %d Zeilen angezeigt"
+  },
+  " · 仅显示前 %d/%d 列": {
+    "en": " · Showing %d/%d cols",
+    "ja": " · 先頭 %d/%d 列を表示",
+    "pt-BR": " · Exibindo %d/%d colunas",
+    "ru": " · Показано %d/%d столб.",
+    "de": " · %d/%d Spalten angezeigt"
   }
 }

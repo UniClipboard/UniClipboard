@@ -871,6 +871,12 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			if v.videoPreview != nil {
 				excerpt = d.videoPreviewExcerpt(*v.videoPreview)
 			}
+			if v.archivePreview != nil {
+				excerpt = d.archivePreviewExcerpt(*v.archivePreview)
+			}
+			if v.tablePreview != nil {
+				excerpt = d.tablePreviewExcerpt(*v.tablePreview)
+			}
 			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
 			sourceName := d.historySourceName(v)
 			sourceIcon := d.syncPluginImage(v.sourceBackendID)
@@ -890,6 +896,12 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			}
 			if v.videoPreview != nil {
 				meta = d.tr("视频") + " · " + meta
+			}
+			if v.archivePreview != nil {
+				meta = d.tr("压缩包") + " · " + meta
+			}
+			if v.tablePreview != nil {
+				meta = d.tr("表格") + " · " + meta
 			}
 			var rowTags []desktopkit.GridTag
 			for _, name := range v.tags {
@@ -1211,6 +1223,10 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
 				case v.videoPreview != nil:
 					d.renderVideoPreview(c, k, *v, *v.videoPreview, previewPal, false)
+				case v.archivePreview != nil:
+					d.renderArchivePreview(c, k, *v, *v.archivePreview, previewPal)
+				case v.tablePreview != nil:
+					d.renderTablePreview(c, k, *v, *v.tablePreview, previewPal)
 				default:
 					p := desktopkit.PreviewFrameProps{Kind: kind}
 					if kind == desktopkit.PreviewImage {
@@ -1489,6 +1505,10 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
 				case item.videoPreview != nil:
 					d.renderVideoPreview(c, k, *item, *item.videoPreview, drawerPreviewPal, true)
+				case item.archivePreview != nil:
+					d.renderArchivePreview(c, k, *item, *item.archivePreview, drawerPreviewPal)
+				case item.tablePreview != nil:
+					d.renderTablePreview(c, k, *item, *item.tablePreview, drawerPreviewPal)
 				default:
 					kind := desktopkit.PreviewPlain
 					if item.kind == desktopkit.KindCode {

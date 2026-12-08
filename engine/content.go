@@ -574,6 +574,28 @@ func (r *ContentReader) Read(p []byte) (int, error) {
 	return r.rc.Read(p)
 }
 
+func (r *ContentReader) canReadAt() bool {
+	_, ok := r.rc.(io.ReaderAt)
+	return ok
+}
+
+func (r *ContentReader) readAt(p []byte, off int64) (int, error) {
+	r.mu.Lock()
+	dead, done := r.dead, r.done
+	r.mu.Unlock()
+	switch {
+	case dead:
+		return 0, errClosed
+	case done:
+		return 0, io.ErrClosedPipe
+	}
+	ra, ok := r.rc.(io.ReaderAt)
+	if !ok {
+		return 0, newErr(CodeUnsupported, "content reader does not support random access")
+	}
+	return ra.ReadAt(p, off)
+}
+
 // Close releases the reader's hold on the content. It is idempotent.
 func (r *ContentReader) Close() error {
 	r.mu.Lock()
@@ -633,10 +655,16 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 	return r, nil
 }
 
+type nopCloserReaderAt struct {
+	*bytes.Reader
+}
+
+func (nopCloserReaderAt) Close() error { return nil }
+
 func (e *Engine) openPart(ctx context.Context, p *partRec) (io.ReadCloser, *Error) {
 	switch {
 	case p.data != nil:
-		return io.NopCloser(bytes.NewReader(p.data)), nil
+		return nopCloserReaderAt{bytes.NewReader(p.data)}, nil
 	case p.src != nil:
 		rc, meta, err := p.src.Open(ctx)
 		if err != nil {

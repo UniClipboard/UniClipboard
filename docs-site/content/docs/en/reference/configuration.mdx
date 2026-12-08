@@ -182,4 +182,15 @@ tag = "Issue"
 
 ```
 
+Smart Preview is enabled by default. Configure these keys under `[plugins.instances."builtin.preview".preview]`. All boolean keys default to `true`. Restart Desktop after changes.
+
+| Key | Function |
+|---|---|
+| `link_preview`, `fetch_favicon`, `fetch_thumbnail` | Link, site icon, and web cover previews |
+| `otp_preview`, `color_preview`, `json_preview`, `qr_preview` | Verification code, color, JSON, and image QR code previews |
+| `video_preview`, `archive_preview` | Video metadata and top-level archive previews |
+| `csv_preview`, `spreadsheet_preview` | CSV/TSV and XLSX table previews |
+| `request_timeout_sec` | Web preview request timeout; defaults to `8` seconds |
+| `excluded_domains` | Domains excluded from web previews; defaults to `[]` |
+
 For plugin development, see [Lua Plugin Development](../plugins/develop-lua) and [Go Plugin Development](../plugins/develop-go).

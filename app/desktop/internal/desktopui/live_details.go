@@ -57,6 +57,8 @@ func copyDetail(dst *entry, src entry) {
 	dst.verificationCandidate = src.verificationCandidate
 	dst.colorPreview, dst.jsonPreview, dst.qrPreview = src.colorPreview, src.jsonPreview, src.qrPreview
 	dst.videoPreview = src.videoPreview
+	dst.archivePreview = src.archivePreview
+	dst.tablePreview = src.tablePreview
 }
 
 func samePreviews(a, b entry) bool {
@@ -70,6 +72,12 @@ func samePreviews(a, b entry) bool {
 		return false
 	}
 	if (a.videoPreview == nil) != (b.videoPreview == nil) || (a.videoPreview != nil && !a.videoPreview.Equal(*b.videoPreview)) {
+		return false
+	}
+	if (a.archivePreview == nil) != (b.archivePreview == nil) || (a.archivePreview != nil && !a.archivePreview.Equal(*b.archivePreview)) {
+		return false
+	}
+	if (a.tablePreview == nil) != (b.tablePreview == nil) || (a.tablePreview != nil && !a.tablePreview.Equal(*b.tablePreview)) {
 		return false
 	}
 	if (a.linkPreview == nil) != (b.linkPreview == nil) {

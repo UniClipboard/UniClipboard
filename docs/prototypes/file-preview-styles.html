@@ -1,0 +1,2574 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>unic — File Preview Styles Prototype</title>
+<style>
+  :root {
+    /* BoardUI Light Tokens (from app/desktop/boardui/COLOR-TOKENS.md) */
+    --bg-full: #FFFFFF;
+    --bg-canvas: #F7F7F7;
+    --bg-primary: #FFFFFF;
+    --bg-primary-hover: #F7F7F7;
+    --bg-secondary: #F7F7F7;
+    --bg-tertiary: #EBEBEB;
+    --bg-code: #18181B;
+    --bg-code-header: #222227;
+    --bg-stage: #F4F4F5;
+
+    --border-default: #EBEBEB;
+    --border-strong: #D4D4D4;
+    --border-subtle: #F0F0F0;
+
+    --text-primary: #0A0A0A;
+    --text-secondary: #737373;
+    --text-tertiary: #A1A1A1;
+    --text-on-code: #EBEBF0;
+    --text-on-code-muted: #8E8E98;
+
+    --accent-50: #EFF6FF;
+    --accent-100: #DBEAFE;
+    --accent-500: #2B7FFF;
+    --accent-600: #155DFC;
+    --accent-700: #1447E6;
+
+    --status-orange-bg: #FFD6A8;
+    --status-orange-text: #9F2D00;
+    --status-blue-bg: #BEDBFF;
+    --status-blue-text: #193CB8;
+    --status-cyan-bg: #A2F4FD;
+    --status-cyan-text: #005F78;
+    --status-lime-bg: #D8F999;
+    --status-lime-text: #3C6300;
+    --status-purple-bg: #F3E8FF;
+    --status-purple-text: #9810FA;
+    --status-rose-bg: #FFCCD3;
+    --status-rose-text: #A50036;
+    --status-yellow-bg: #FFF085;
+    --status-yellow-text: #894B00;
+    --badge-neutral-bg: #EBEBEB;
+
+    --shadow-2xs: 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.03);
+    --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-dock: 0 8px 24px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.06);
+    --checker-a: #EFEFEF;
+    --checker-b: #FFFFFF;
+  }
+
+  [data-theme="dark"] {
+    /* BoardUI Dark Tokens */
+    --bg-full: #121212;
+    --bg-canvas: #0D0D0D;
+    --bg-primary: #1C1C1C;
+    --bg-primary-hover: #262626;
+    --bg-secondary: #171717;
+    --bg-tertiary: #262626;
+    --bg-code: #141417;
+    --bg-code-header: #1E1E24;
+    --bg-stage: #141416;
+
+    --border-default: #262626;
+    --border-strong: #404040;
+    --border-subtle: #1F1F1F;
+
+    --text-primary: #FAFAFA;
+    --text-secondary: #A1A1A1;
+    --text-tertiary: #737373;
+    --text-on-code: #EBEBF0;
+    --text-on-code-muted: #8E8E98;
+
+    --accent-50: #162556;
+    --accent-100: #1C398E;
+    --accent-500: #2B7FFF;
+    --accent-600: #3392FF;
+    --accent-700: #8EC5FF;
+
+    --status-orange-bg: rgba(68, 18, 7, 0.72);
+    --status-orange-text: #FF8938;
+    --status-blue-bg: rgba(22, 37, 87, 0.72);
+    --status-blue-text: #8EC5FF;
+    --status-cyan-bg: rgba(5, 52, 68, 0.72);
+    --status-cyan-text: #22D3EE;
+    --status-lime-bg: rgba(25, 47, 3, 0.72);
+    --status-lime-text: #8CE01A;
+    --status-purple-bg: rgba(90, 22, 139, 0.55);
+    --status-purple-text: #DAB2FF;
+    --status-rose-bg: rgba(77, 2, 23, 0.72);
+    --status-rose-text: #FF647F;
+    --status-yellow-bg: rgba(67, 32, 3, 0.72);
+    --status-yellow-text: #F5B82E;
+    --badge-neutral-bg: #262626;
+
+    --shadow-2xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.32);
+    --shadow-card: 0 4px 14px rgba(0, 0, 0, 0.38);
+    --shadow-dock: 0 10px 28px rgba(0, 0, 0, 0.55);
+    --checker-a: #1D1D20;
+    --checker-b: #141416;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+    line-height: 1.45;
+  }
+
+  /* ── Top Prototype Bar ─────────────────────────────────── */
+  .proto-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 24px;
+    background: var(--bg-full);
+    border-bottom: 1px solid var(--border-default);
+    backdrop-filter: blur(12px);
+  }
+
+  .proto-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .proto-logo {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: linear-gradient(180deg, #2B7FFF 0%, #155DFC 100%);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: -0.02em;
+    box-shadow: 0 1px 3px rgba(21, 93, 252, 0.35);
+  }
+
+  .proto-title {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .proto-subtitle {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-left: 6px;
+    font-weight: 400;
+  }
+
+  .proto-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-default);
+    gap: 2px;
+  }
+
+  .segmented button {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+
+  .segmented button.active {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-2xs);
+  }
+
+  .icon-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+
+  .icon-toggle:hover {
+    background: var(--bg-primary-hover);
+    border-color: var(--border-strong);
+  }
+
+  /* ── Mode 1: Inspector (Desktop Detail Simulator) ──────── */
+  .inspector-layout {
+    max-width: 1180px;
+    margin: 24px auto;
+    padding: 0 24px 48px;
+    display: grid;
+    grid-template-columns: 310px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .history-sidebar {
+    background: var(--bg-full);
+    border: 1px solid var(--border-default);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: var(--shadow-xs);
+  }
+
+  .sidebar-head {
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border-default);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sidebar-head span {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .sidebar-count {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    background: var(--bg-secondary);
+    padding: 1px 7px;
+    border-radius: 99px;
+  }
+
+  .sidebar-list {
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: calc(100vh - 150px);
+    overflow-y: auto;
+  }
+
+  .history-item {
+    width: 100%;
+    text-align: left;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    padding: 9px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .history-item:hover {
+    background: var(--bg-secondary);
+  }
+
+  .history-item.active {
+    background: var(--bg-secondary);
+    border-color: var(--border-default);
+    box-shadow: var(--shadow-2xs);
+  }
+
+  .hi-badge {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .hi-body {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .hi-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hi-meta {
+    font-size: 11px;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 1px;
+  }
+
+  /* ── Detail Panel (Exact unic Desktop Anatomy) ─────────── */
+  .detail-shell {
+    background: var(--bg-full);
+    border: 1px solid var(--border-default);
+    border-radius: 16px;
+    box-shadow: var(--shadow-card);
+    overflow: hidden;
+  }
+
+  .detail-banner {
+    padding: 12px 22px;
+    border-bottom: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .detail-banner-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .detail-banner-info strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .compare-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: 99px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.14s ease;
+  }
+
+  .compare-pill:hover {
+    border-color: var(--accent-500);
+    color: var(--accent-600);
+  }
+
+  .compare-pill.active {
+    background: var(--accent-100);
+    border-color: var(--accent-500);
+    color: var(--accent-700);
+  }
+
+  .detail-pane {
+    padding: 24px 26px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 640px;
+    margin: 0 auto;
+  }
+
+  /* Top Meta Row: [Files] iPhone · Today 09:58 */
+  .detail-top-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .kind-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px 3px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--status-orange-bg);
+    color: var(--status-orange-text);
+  }
+
+  .stamp-text {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  /* Preview Frame */
+  .preview-frame {
+    border: 1px solid var(--border-default);
+    border-radius: 13px;
+    background: var(--bg-primary);
+    overflow: hidden;
+    box-shadow: var(--shadow-2xs);
+  }
+
+  /* 3-Column Compact Facts Strip (exact match to history.go:1306) */
+  .facts-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .fact-card {
+    padding: 8px 11px;
+    border-radius: 9px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-default);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .fact-k {
+    font-size: 10.5px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .fact-v {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Tags Row */
+  .tags-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 2px;
+  }
+
+  .tag-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--status-orange-bg);
+    color: var(--status-orange-text);
+  }
+
+  .tag-pill.neutral {
+    background: var(--badge-neutral-bg);
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+
+  .add-tag-btn {
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 3px 6px;
+    border-radius: 6px;
+  }
+
+  .add-tag-btn:hover {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+  }
+
+  /* Sync Status Row */
+  .sync-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-default);
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .sync-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--text-tertiary);
+    flex-shrink: 0;
+  }
+
+  .sync-dot.synced {
+    background: #22C55E;
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
+  }
+
+  .sync-dot.pending {
+    background: #F59E0B;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
+  }
+
+  .sync-bar strong {
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  /* Action Dock */
+  .action-dock-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 6px 24px 20px;
+  }
+
+  .action-dock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 12px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-default);
+    box-shadow: var(--shadow-dock);
+  }
+
+  .dock-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+
+  .dock-btn:hover {
+    background: var(--bg-secondary);
+  }
+
+  .dock-btn.primary {
+    background: linear-gradient(180deg, #2B7FFF 0%, #155DFC 100%);
+    color: #FFFFFF;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(21, 93, 252, 0.25);
+  }
+
+  .dock-btn.primary:hover {
+    filter: brightness(1.06);
+  }
+
+  .dock-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border-default);
+    margin: 0 2px;
+  }
+
+  /* Design Notes Callout */
+  .design-notes {
+    margin-top: 4px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--accent-50);
+    border: 1px solid var(--accent-100);
+    font-size: 12px;
+    color: var(--text-primary);
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .design-notes-label {
+    font-weight: 700;
+    color: var(--accent-700);
+    white-space: nowrap;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding-top: 1px;
+  }
+
+  .design-notes p {
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+
+  .design-notes strong {
+    color: var(--text-primary);
+  }
+
+  /* ── Mode 2: Gallery Grid Overview ─────────────────────── */
+  .gallery-layout {
+    max-width: 1320px;
+    margin: 24px auto;
+    padding: 0 24px 60px;
+    display: none;
+  }
+
+  .gallery-layout.visible {
+    display: block;
+  }
+
+  .inspector-layout.hidden {
+    display: none;
+  }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+
+  .gallery-card {
+    background: var(--bg-full);
+    border: 1px solid var(--border-default);
+    border-radius: 14px;
+    padding: 16px;
+    box-shadow: var(--shadow-xs);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+
+  .gallery-card:hover {
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-card);
+  }
+
+  .gallery-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .gallery-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ext-chip {
+    font-size: 10.5px;
+    font-weight: 600;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-default);
+  }
+
+  .gallery-inspect-btn {
+    border: 0;
+    background: transparent;
+    color: var(--accent-600);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    padding: 3px 7px;
+    border-radius: 6px;
+  }
+
+  .gallery-inspect-btn:hover {
+    background: var(--accent-50);
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     SHARED FILE PREVIEW PRIMITIVES
+     ═══════════════════════════════════════════════════════════ */
+  .fp-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 15px;
+    border-bottom: 1px solid var(--border-default);
+    background: var(--bg-primary);
+  }
+
+  .fp-header.borderless {
+    border-bottom: 0;
+  }
+
+  .fp-file-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    position: relative;
+  }
+
+  .fp-file-icon .ext-tag {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+  }
+
+  .fp-title-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .fp-filename {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .fp-sub {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .fp-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-default);
+    white-space: nowrap;
+  }
+
+  .fp-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+
+  .fp-action-btn:hover {
+    background: var(--bg-secondary);
+    border-color: var(--border-strong);
+  }
+
+  .fp-footer {
+    padding: 8px 15px;
+    border-top: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  /* Color themes for file type tiles */
+  .tone-amber  { background: var(--status-orange-bg); color: var(--status-orange-text); }
+  .tone-rose   { background: var(--status-rose-bg);   color: var(--status-rose-text); }
+  .tone-purple { background: var(--status-purple-bg); color: var(--status-purple-text); }
+  .tone-blue   { background: var(--status-blue-bg);   color: var(--status-blue-text); }
+  .tone-cyan   { background: var(--status-cyan-bg);   color: var(--status-cyan-text); }
+  .tone-lime   { background: var(--status-lime-bg);   color: var(--status-lime-text); }
+  .tone-yellow { background: var(--status-yellow-bg); color: var(--status-yellow-text); }
+  .tone-neutral{ background: var(--badge-neutral-bg); color: var(--text-secondary); }
+
+  /* ── 0. Legacy / Before Style (matching screenshot) ─────── */
+  .legacy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px;
+    gap: 12px;
+  }
+
+  .legacy-row-title {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
+
+  .legacy-row-sub {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+  }
+
+  /* ── 1. Archive (.zip / .tar.gz) ───────────────────────── */
+  .archive-tree {
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    background: var(--bg-primary);
+    max-height: 210px;
+    overflow-y: auto;
+  }
+
+  .tree-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 7px;
+    font-size: 12px;
+    color: var(--text-primary);
+    cursor: default;
+  }
+
+  .tree-row.folder {
+    cursor: pointer;
+    font-weight: 500;
+  }
+
+  .tree-row:hover {
+    background: var(--bg-secondary);
+  }
+
+  .tree-indent-1 { padding-left: 26px; }
+  .tree-indent-2 { padding-left: 44px; }
+
+  .tree-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 11.5px;
+  }
+
+  .tree-size {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tree-chevron {
+    transition: transform 0.15s ease;
+    color: var(--text-tertiary);
+    flex-shrink: 0;
+  }
+
+  .tree-row.collapsed .tree-chevron {
+    transform: rotate(-90deg);
+  }
+
+  /* ── 2. PDF Document ───────────────────────────────────── */
+  .pdf-stage {
+    background: var(--bg-stage);
+    padding: 18px 20px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    position: relative;
+  }
+
+  .pdf-page-sheet {
+    width: 100%;
+    max-width: 310px;
+    background: #FFFFFF;
+    color: #18181B;
+    border-radius: 6px;
+    padding: 18px 20px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.10), 0 1px 2px rgba(0, 0, 0, 0.06);
+    border: 1px solid rgba(0, 0, 0, 0.06);
+    min-height: 176px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: transform 0.16s ease;
+  }
+
+  .pdf-doc-kicker {
+    font-size: 8.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #155DFC;
+  }
+
+  .pdf-doc-h1 {
+    font-size: 13px;
+    font-weight: 700;
+    color: #0A0A0A;
+    line-height: 1.3;
+  }
+
+  .pdf-doc-p {
+    font-size: 9.5px;
+    color: #52525B;
+    line-height: 1.5;
+  }
+
+  .pdf-doc-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    height: 40px;
+    padding-top: 6px;
+    border-bottom: 1px solid #E4E4E7;
+  }
+
+  .pdf-bar {
+    flex: 1;
+    border-radius: 3px 3px 0 0;
+    background: #DBEAFE;
+  }
+
+  .pdf-bar.hi { background: #2B7FFF; }
+
+  .pdf-pager {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 8px;
+    border-radius: 99px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-default);
+    font-size: 11px;
+    color: var(--text-secondary);
+    box-shadow: var(--shadow-2xs);
+  }
+
+  .pdf-pager button {
+    border: 0;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+  }
+
+  .pdf-pager button:hover {
+    background: var(--bg-secondary);
+  }
+
+  /* ── 3. Audio Player ───────────────────────────────────── */
+  .audio-body {
+    padding: 16px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .audio-controls {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .play-circle {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 0;
+    background: linear-gradient(180deg, #2B7FFF 0%, #155DFC 100%);
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(21, 93, 252, 0.30);
+    transition: transform 0.12s ease, filter 0.12s ease;
+  }
+
+  .play-circle:hover { filter: brightness(1.07); }
+  .play-circle:active { transform: scale(0.95); }
+
+  .waveform-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .waveform {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    height: 34px;
+    cursor: pointer;
+  }
+
+  .wave-bar {
+    flex: 1;
+    border-radius: 99px;
+    background: var(--border-strong);
+    transition: background 0.12s ease, height 0.15s ease;
+    min-width: 2.5px;
+  }
+
+  .wave-bar.played {
+    background: var(--accent-500);
+  }
+
+  .audio-times {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .speed-btn {
+    border: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+
+  /* ── 4. Video Poster ───────────────────────────────────── */
+  .video-stage {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    max-height: 230px;
+    width: 100%;
+    background: linear-gradient(135deg, #0F172A 0%, #1E293B 45%, #312E81 100%);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+  }
+
+  .video-grid-art {
+    position: absolute;
+    inset: 0;
+    background-image:
+      radial-gradient(circle at 28% 35%, rgba(56, 189, 248, 0.28), transparent 45%),
+      radial-gradient(circle at 75% 68%, rgba(168, 85, 247, 0.28), transparent 45%),
+      linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 24px 24px, 24px 24px;
+  }
+
+  .video-play-glass {
+    position: relative;
+    z-index: 2;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(10px);
+    color: #FFFFFF;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    transition: transform 0.14s ease, background 0.14s ease;
+  }
+
+  .video-play-glass:hover {
+    transform: scale(1.06);
+    background: rgba(15, 23, 42, 0.72);
+  }
+
+  .video-badge-tl {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    z-index: 2;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(8px);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  .video-badge-br {
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    z-index: 2;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #FFFFFF;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .video-progress-rail {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  .video-progress-fill {
+    width: 32%;
+    height: 100%;
+    background: #38BDF8;
+  }
+
+  /* ── 5. Code & Structured Text ─────────────────────────── */
+  .code-frame {
+    background: var(--bg-code);
+    color: var(--text-on-code);
+  }
+
+  .code-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 14px;
+    background: var(--bg-code-header);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    font-size: 11.5px;
+  }
+
+  .code-bar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    color: #FAFAFA;
+    font-weight: 500;
+  }
+
+  .code-lang-pill {
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(56, 189, 248, 0.16);
+    color: #7DD3FC;
+    text-transform: uppercase;
+  }
+
+  .code-body {
+    position: relative;
+    padding: 12px 14px 16px;
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.62;
+    overflow-x: auto;
+  }
+
+  .code-line {
+    display: flex;
+    gap: 14px;
+    white-space: pre;
+  }
+
+  .ln {
+    color: #52525B;
+    user-select: none;
+    text-align: right;
+    width: 18px;
+    flex-shrink: 0;
+  }
+
+  .tok-kw  { color: #C084FC; }
+  .tok-fn  { color: #60A5FA; }
+  .tok-str { color: #86EFAC; }
+  .tok-num { color: #FDBA74; }
+  .tok-cmt { color: #71717A; font-style: italic; }
+  .tok-typ { color: #67E8F9; }
+
+  .code-fade {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 36px;
+    background: linear-gradient(180deg, rgba(24, 24, 27, 0) 0%, var(--bg-code) 95%);
+    pointer-events: none;
+  }
+
+  .code-footer {
+    padding: 7px 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    background: var(--bg-code-header);
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-on-code-muted);
+  }
+
+  /* ── 6. Spreadsheet / CSV Table ────────────────────────── */
+  .table-wrap {
+    overflow-x: auto;
+    position: relative;
+  }
+
+  .mini-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+
+  .mini-table th {
+    text-align: left;
+    font-weight: 600;
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border-default);
+    white-space: nowrap;
+  }
+
+  .mini-table td {
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .mini-table tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .mini-table .num {
+    text-align: right;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mini-table .row-idx {
+    color: var(--text-tertiary);
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    width: 28px;
+    text-align: center;
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border-subtle);
+  }
+
+  /* ── 7. Office Doc / Presentation ──────────────────────── */
+  .doc-excerpt-body {
+    padding: 14px 16px;
+    background: var(--bg-stage);
+  }
+
+  .doc-paper {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-default);
+    border-radius: 9px;
+    padding: 14px 16px;
+    box-shadow: var(--shadow-2xs);
+  }
+
+  .doc-paper-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    color: var(--text-primary);
+  }
+
+  .doc-paper-text {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.55;
+  }
+
+  .slide-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .mini-slide {
+    aspect-ratio: 16 / 10;
+    border-radius: 6px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-primary);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    position: relative;
+  }
+
+  .mini-slide.active {
+    border-color: var(--accent-500);
+    box-shadow: 0 0 0 2px rgba(43, 127, 255, 0.16);
+  }
+
+  .ms-bar {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+    width: 72%;
+  }
+
+  .ms-bar.accent { background: var(--accent-500); width: 45%; }
+  .ms-bar.sm { width: 52%; opacity: 0.5; }
+  .ms-num {
+    font-size: 9px;
+    color: var(--text-tertiary);
+    align-self: flex-end;
+    font-weight: 600;
+  }
+
+  /* ── 8. Image / Vector File ────────────────────────────── */
+  .image-stage {
+    position: relative;
+    height: 205px;
+    background-image:
+      linear-gradient(45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker-a) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker-a) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker-a) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-color: var(--checker-b);
+    display: grid;
+    place-items: center;
+    padding: 18px;
+  }
+
+  .image-floating-btn {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 27px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border-default);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 500;
+    box-shadow: var(--shadow-xs);
+    cursor: pointer;
+  }
+
+  .image-dim-pill {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(10, 10, 10, 0.72);
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── 9. Font Specimen ──────────────────────────────────── */
+  .font-stage {
+    padding: 20px 18px 18px;
+    background: var(--bg-primary);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .font-hero {
+    font-size: 36px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--text-primary);
+  }
+
+  .font-pangram {
+    font-size: 13.5px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+  }
+
+  .font-weights {
+    display: flex;
+    gap: 14px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border-default);
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  /* ── 10. Installer / Package / Binary ──────────────────── */
+  .pkg-body {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .pkg-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pkg-kv {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-default);
+    font-size: 11.5px;
+  }
+
+  .pkg-kv span {
+    display: block;
+    font-size: 10px;
+    color: var(--text-tertiary);
+    margin-bottom: 2px;
+  }
+
+  .pkg-kv strong {
+    font-weight: 600;
+    color: var(--text-primary);
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 11px;
+  }
+
+  .pkg-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--status-lime-bg);
+    color: var(--status-lime-text);
+    font-size: 11.5px;
+    font-weight: 500;
+  }
+
+  /* ── 11. Multi-File Bundle ─────────────────────────────── */
+  .bundle-summary {
+    padding: 10px 15px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-default);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .bundle-chips {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .bundle-list {
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .bundle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    transition: background 0.12s ease;
+  }
+
+  .bundle-row:hover {
+    background: var(--bg-secondary);
+  }
+
+  .bundle-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    font-size: 9px;
+    font-weight: 800;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    flex-shrink: 0;
+  }
+
+  .bundle-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .bundle-size {
+    font-size: 11.5px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── 12. Remote / Fallback / Downloadable File ─────────── */
+  .remote-body {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .remote-progress {
+    height: 6px;
+    border-radius: 99px;
+    background: var(--bg-tertiary);
+    overflow: hidden;
+    display: none;
+  }
+
+  .remote-progress.show {
+    display: block;
+  }
+
+  .remote-progress-bar {
+    height: 100%;
+    width: 0%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #2B7FFF, #38BDF8);
+    transition: width 0.25s ease;
+  }
+
+  .remote-action-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--bg-secondary);
+    border: 1px dashed var(--border-strong);
+  }
+
+  .remote-hint {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .remote-hint strong {
+    display: block;
+    color: var(--text-primary);
+    font-size: 12.5px;
+    margin-bottom: 1px;
+  }
+
+  .btn-download {
+    border: 0;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 8px;
+    background: linear-gradient(180deg, #2B7FFF 0%, #155DFC 100%);
+    color: #fff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .btn-download:hover { filter: brightness(1.06); }
+  .btn-download:disabled { opacity: 0.65; cursor: default; }
+
+  /* Responsive */
+  @media (max-width: 860px) {
+    .inspector-layout {
+      grid-template-columns: 1fr;
+    }
+    .sidebar-list {
+      max-height: 240px;
+    }
+    .gallery-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header class="proto-topbar">
+  <div class="proto-brand">
+    <div class="proto-logo">u</div>
+    <div>
+      <span class="proto-title">unic Desktop · File Preview Styles</span>
+      <span class="proto-subtitle">BoardUI Interactive Prototype (12 Types)</span>
+    </div>
+  </div>
+  <div class="proto-controls">
+    <div class="segmented" role="tablist" aria-label="View mode">
+      <button id="modeInspector" class="active" onclick="setMode('inspector')">Detail Inspector</button>
+      <button id="modeGallery" onclick="setMode('gallery')">All 12 Gallery</button>
+    </div>
+    <button class="icon-toggle" id="themeToggle" onclick="toggleTheme()" title="Toggle Light/Dark theme">
+      <span id="themeIcon">🌙</span>
+      <span id="themeLabel">Dark</span>
+    </button>
+  </div>
+</header>
+
+<!-- MODE 1: INTERACTIVE DETAIL INSPECTOR -->
+<main id="inspectorView" class="inspector-layout">
+  <aside class="history-sidebar">
+    <div class="sidebar-head">
+      <span>File Types</span>
+      <span class="sidebar-count">12</span>
+    </div>
+    <div class="sidebar-list" id="sidebarList"></div>
+  </aside>
+
+  <section class="detail-shell">
+    <div class="detail-banner">
+      <div class="detail-banner-info">
+        <strong id="bannerTitle">Archive / Compressed</strong>
+        <span>·</span>
+        <span id="bannerExt">.zip / .tar.gz / .7z</span>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button id="compareBtn" class="compare-pill" onclick="toggleBeforeAfter()" style="display:none;">
+          <span>⇄</span> <span id="compareLabel">Compare with Current UI</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="detail-pane">
+      <!-- Top Metadata Row -->
+      <div class="detail-top-meta">
+        <span class="kind-pill" id="detailKindPill">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          Files
+        </span>
+        <span class="stamp-text" id="detailStamp">iPhone · Today 09:58</span>
+      </div>
+
+      <!-- Hero Preview Frame -->
+      <div class="preview-frame" id="detailPreviewFrame"></div>
+
+      <!-- 3-Column Compact Facts Strip -->
+      <div class="facts-strip">
+        <div class="fact-card">
+          <span class="fact-k">Content type</span>
+          <span class="fact-v" id="factType">Files</span>
+        </div>
+        <div class="fact-card">
+          <span class="fact-k">Size &amp; format</span>
+          <span class="fact-v" id="factSize">25.4 KB · ZIP</span>
+        </div>
+        <div class="fact-card">
+          <span class="fact-k">Source device</span>
+          <span class="fact-v" id="factDevice">iPhone</span>
+        </div>
+      </div>
+
+      <!-- Tags Row -->
+      <div class="tags-row" id="detailTags">
+        <span class="tag-pill">#Files</span>
+        <button class="add-tag-btn" type="button">+ Add tag</button>
+      </div>
+
+      <!-- Sync Status Bar -->
+      <div class="sync-bar" id="detailSyncBar">
+        <span class="sync-dot"></span>
+        <span>Sync status: <strong id="detailSyncText">Sync not requested</strong></span>
+      </div>
+
+      <!-- Design Rationale -->
+      <div class="design-notes">
+        <span class="design-notes-label">Design Spec</span>
+        <p id="detailDesignNote"></p>
+      </div>
+    </div>
+
+    <!-- Floating Bottom Action Dock -->
+    <div class="action-dock-wrap">
+      <div class="action-dock" id="detailDock"></div>
+    </div>
+  </section>
+</main>
+
+<!-- MODE 2: GALLERY OVERVIEW -->
+<section id="galleryView" class="gallery-layout">
+  <div class="gallery-grid" id="galleryGrid"></div>
+</section>
+
+<script>
+const FILE_TYPES = [
+  {
+    id: 'archive',
+    label: 'Archive',
+    exts: '.zip · .tar.gz · .7z',
+    shortExt: 'ZIP',
+    tone: 'tone-amber',
+    filename: 'unic-diagnostics-20261208T015328Z.zip',
+    device: 'iPhone',
+    time: 'Today 09:58',
+    factType: 'Files · Archive',
+    factSize: '25.4 KB · ZIP',
+    tags: ['#Files', '#Diagnostics'],
+    syncState: 'none',
+    syncText: 'Sync not requested',
+    hasBeforeAfter: true,
+    note: '<strong>压缩包不再是黑盒</strong>：头部展示压缩率与条目统计，主体内嵌可折叠的目录树（仅读 Central Directory，无需解压），支持直接判断内容后再决定是否保存/解压。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Reveal in Finder', 'Extract…'],
+    render: (ctx) => {
+      if (ctx.showLegacy) {
+        return `
+          <div class="legacy-row">
+            <div>
+              <div class="legacy-row-title">unic-diagnostics-20261208T015328Z.zip</div>
+              <div class="legacy-row-sub">Received</div>
+            </div>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          </div>`;
+      }
+      return `
+        <div class="fp-header">
+          <div class="fp-file-icon tone-amber"><span class="ext-tag">ZIP</span></div>
+          <div class="fp-title-wrap">
+            <div class="fp-filename">unic-diagnostics-20261208T015328Z.zip</div>
+            <div class="fp-sub">
+              <span>14 files · 2 folders</span>
+              <span>·</span>
+              <span>25.4 KB → 118 KB (78% saved)</span>
+            </div>
+          </div>
+          <button class="fp-action-btn" onclick="alert('Open in Archive Utility / Finder')">Reveal</button>
+        </div>
+        <div class="archive-tree" data-tree>
+          <div class="tree-row folder" onclick="toggleArchiveFolder(this)">
+            <svg class="tree-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"/></svg>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--status-orange-text)"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span class="tree-name">logs/</span>
+            <span class="tree-size">8 files</span>
+          </div>
+          <div class="tree-group">
+            <div class="tree-row tree-indent-1">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--text-tertiary)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              <span class="tree-name">unicd-2026-12-08.log</span>
+              <span class="tree-size">64.2 KB</span>
+            </div>
+            <div class="tree-row tree-indent-1">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--text-tertiary)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+              <span class="tree-name">sync-trace-summary.json</span>
+              <span class="tree-size">18.7 KB</span>
+            </div>
+          </div>
+          <div class="tree-row">
+            <span style="width:12px"></span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--text-tertiary)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span class="tree-name">manifest.json</span>
+            <span class="tree-size">2.1 KB</span>
+          </div>
+          <div class="tree-row">
+            <span style="width:12px"></span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color:var(--text-tertiary)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span class="tree-name">environment-redacted.toml</span>
+            <span class="tree-size">4.8 KB</span>
+          </div>
+        </div>
+        <div class="fp-footer">
+          <span>Showing 4 of 14 entries</span>
+          <span>Deflate · UTF-8</span>
+        </div>`;
+    }
+  },
+  {
+    id: 'pdf',
+    label: 'PDF Document',
+    exts: '.pdf',
+    shortExt: 'PDF',
+    tone: 'tone-rose',
+    filename: 'Q4-Sync-Architecture-Review.pdf',
+    device: 'MacBook Pro',
+    time: 'Today 09:42',
+    factType: 'Files · PDF',
+    factSize: '1.84 MB · 12 pages',
+    tags: ['#Files', '#Work'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>纸张舞台 + 快速翻页</strong>：柔和灰底衬托真实 PDF 首页缩略图，底部悬浮紧凑页码切换器（可点击翻页），头部保留文件名、页数与 Quick Look 入口。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Quick Look', 'Open in Preview'],
+    render: () => `
+      <div class="fp-header">
+        <div class="fp-file-icon tone-rose"><span class="ext-tag">PDF</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">Q4-Sync-Architecture-Review.pdf</div>
+          <div class="fp-sub"><span>12 pages</span><span>·</span><span>A4 Portrait</span><span>·</span><span>PDF 1.7</span></div>
+        </div>
+        <button class="fp-action-btn">Quick Look</button>
+      </div>
+      <div class="pdf-stage">
+        <div class="pdf-page-sheet" data-pdf-sheet>
+          <div class="pdf-doc-kicker">UNIC ENGINE · ARCHITECTURE RFC</div>
+          <div class="pdf-doc-h1">Cross-Device File Transfer &amp; Content Preview Pipeline</div>
+          <div class="pdf-doc-p">Latency benchmarks across LAN direct transport and QUIC relay show p95 transfer setup under 180ms for payloads up to 25 MB.</div>
+          <div class="pdf-doc-chart">
+            <div class="pdf-bar" style="height:45%"></div>
+            <div class="pdf-bar" style="height:68%"></div>
+            <div class="pdf-bar hi" style="height:92%"></div>
+            <div class="pdf-bar" style="height:58%"></div>
+            <div class="pdf-bar hi" style="height:84%"></div>
+            <div class="pdf-bar" style="height:72%"></div>
+          </div>
+        </div>
+        <div class="pdf-pager" data-pdf-pager data-page="1" data-total="12">
+          <button onclick="stepPdf(this, -1)" title="Previous page">‹</button>
+          <span class="pdf-page-label">Page 1 / 12</span>
+          <button onclick="stepPdf(this, 1)" title="Next page">›</button>
+        </div>
+      </div>`
+  },
+  {
+    id: 'audio',
+    label: 'Audio',
+    exts: '.m4a · .mp3 · .wav · .flac',
+    shortExt: 'M4A',
+    tone: 'tone-purple',
+    filename: 'voice-memo-design-critique.m4a',
+    device: 'iPhone',
+    time: 'Today 09:15',
+    factType: 'Files · Audio',
+    factSize: '3.42 MB · 02:18',
+    tags: ['#Files', '#Audio'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>内联波形播放器</strong>：无需跳出应用即可试听语音备忘录或音频素材；点击任意波形柱可跳转进度，支持倍速切换与音频编码参数展示。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Reveal in Finder', 'Save As…'],
+    render: () => {
+      const bars = [26,42,58,34,76,90,62,48,84,95,70,40,30,52,88,74,60,44,82,92,66,54,38,72,86,64,46,32,58,76,50,36,28,44,62,40];
+      const barHtml = bars.map((h, i) => `<div class="wave-bar ${i < 11 ? 'played' : ''}" style="height:${h}%" onclick="seekWave(this, ${i}, ${bars.length})"></div>`).join('');
+      return `
+        <div class="fp-header">
+          <div class="fp-file-icon tone-purple"><span class="ext-tag">M4A</span></div>
+          <div class="fp-title-wrap">
+            <div class="fp-filename">voice-memo-design-critique.m4a</div>
+            <div class="fp-sub"><span>AAC · 48 kHz · Stereo · 192 kbps</span></div>
+          </div>
+          <button class="speed-btn" onclick="cycleSpeed(this)">1×</button>
+        </div>
+        <div class="audio-body" data-audio-player data-playing="false" data-pos="42" data-dur="138">
+          <div class="audio-controls">
+            <button class="play-circle" onclick="toggleAudio(this)" aria-label="Play/Pause">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </button>
+            <div class="waveform-wrap">
+              <div class="waveform">${barHtml}</div>
+              <div class="audio-times">
+                <span class="audio-cur">00:42</span>
+                <span>02:18</span>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }
+  },
+  {
+    id: 'video',
+    label: 'Video',
+    exts: '.mp4 · .mov · .webm · .mkv',
+    shortExt: 'MOV',
+    tone: 'tone-cyan',
+    filename: 'quick-panel-motion-capture.mov',
+    device: 'MacBook Pro',
+    time: 'Yesterday 21:40',
+    factType: 'Files · Video',
+    factSize: '18.6 MB · 1080p',
+    tags: ['#Files', '#Video'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>16:9 首帧海报 + 轻浮层信息</strong>：左上角展示分辨率/编码/帧率，右下角显示时长，居中毛玻璃播放按钮直接触发 Quick Look 或内联播放。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Quick Look', 'Reveal in Finder'],
+    render: () => `
+      <div class="video-stage">
+        <div class="video-grid-art"></div>
+        <span class="video-badge-tl">1920×1080 · H.264 · 60 fps</span>
+        <button class="video-play-glass" onclick="alert('Launch inline / Quick Look video player')" aria-label="Play video">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="margin-left:2px"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+        </button>
+        <span class="video-badge-br">01:24</span>
+        <div class="video-progress-rail"><div class="video-progress-fill"></div></div>
+      </div>
+      <div class="fp-header borderless">
+        <div class="fp-file-icon tone-cyan"><span class="ext-tag">MOV</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">quick-panel-motion-capture.mov</div>
+          <div class="fp-sub"><span>QuickTime Movie · Audio AAC 48 kHz</span></div>
+        </div>
+        <button class="fp-action-btn">Quick Look</button>
+      </div>`
+  },
+  {
+    id: 'code',
+    label: 'Code & Config',
+    exts: '.go · .ts · .json · .yaml · .md',
+    shortExt: 'GO',
+    tone: 'tone-blue',
+    filename: 'folder_preview.go',
+    device: 'Mac Studio',
+    time: 'Today 08:30',
+    factType: 'Files · Source Code',
+    factSize: '4.12 KB · 118 lines',
+    tags: ['#Files', '#Code'],
+    syncState: 'synced',
+    syncText: 'Synced to 3 devices',
+    note: '<strong>复用 BoardUI 深色代码画布</strong>：读取文件头部前 ~12 行做轻量语法高亮与行号展示，底部渐隐提示完整行数与编码，不加载大文件全文。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Copy Contents', 'Open in Editor'],
+    render: () => `
+      <div class="code-frame">
+        <div class="code-bar">
+          <div class="code-bar-left">
+            <span class="code-lang-pill">Go</span>
+            <span>folder_preview.go</span>
+          </div>
+          <span style="color:var(--text-on-code-muted); font-size:11px;">UTF-8 · LF</span>
+        </div>
+        <div class="code-body">
+          <div class="code-line"><span class="ln">1</span><span><span class="tok-kw">package</span> desktopui</span></div>
+          <div class="code-line"><span class="ln">2</span><span></span></div>
+          <div class="code-line"><span class="ln">3</span><span><span class="tok-cmt">// PreviewKind resolves the tailored file preview renderer.</span></span></div>
+          <div class="code-line"><span class="ln">4</span><span><span class="tok-kw">func</span> <span class="tok-fn">ResolveFilePreview</span>(meta <span class="tok-typ">FileMeta</span>) <span class="tok-typ">PreviewKind</span> {</span></div>
+          <div class="code-line"><span class="ln">5</span><span>    <span class="tok-kw">switch</span> meta.Category() {</span></div>
+          <div class="code-line"><span class="ln">6</span><span>    <span class="tok-kw">case</span> <span class="tok-str">"archive"</span>:</span></div>
+          <div class="code-line"><span class="ln">7</span><span>        <span class="tok-kw">return</span> PreviewArchiveTree</span></div>
+          <div class="code-line"><span class="ln">8</span><span>    <span class="tok-kw">case</span> <span class="tok-str">"audio"</span>:</span></div>
+          <div class="code-line"><span class="ln">9</span><span>        <span class="tok-kw">return</span> PreviewAudioWave</span></div>
+          <div class="code-line"><span class="ln">10</span><span>    }</span></div>
+          <div class="code-fade"></div>
+        </div>
+        <div class="code-footer">
+          <span>Showing lines 1–10 of 118</span>
+          <span>4.12 KB</span>
+        </div>
+      </div>`
+  },
+  {
+    id: 'spreadsheet',
+    label: 'Spreadsheet / CSV',
+    exts: '.csv · .xlsx · .tsv',
+    shortExt: 'CSV',
+    tone: 'tone-lime',
+    filename: 'sync-latency-benchmark-2026Q4.csv',
+    device: 'MacBook Pro',
+    time: 'Yesterday 18:12',
+    factType: 'Files · Table',
+    factSize: '86.4 KB · 248 rows',
+    tags: ['#Files', '#Data'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>迷你数据表直览</strong>：直接解析表头与前 4 行数据，数值列右对齐等宽字体，底部给出工作表/总行列统计，适合快速核对导出报表或 CSV。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Copy as Table', 'Open in Numbers'],
+    render: () => `
+      <div class="fp-header">
+        <div class="fp-file-icon tone-lime"><span class="ext-tag">CSV</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">sync-latency-benchmark-2026Q4.csv</div>
+          <div class="fp-sub"><span>248 rows × 4 columns</span><span>·</span><span>UTF-8</span></div>
+        </div>
+        <button class="fp-action-btn">Open</button>
+      </div>
+      <div class="table-wrap">
+        <table class="mini-table">
+          <thead>
+            <tr>
+              <th class="row-idx">#</th>
+              <th>transport</th>
+              <th class="num">p50_ms</th>
+              <th class="num">p95_ms</th>
+              <th class="num">throughput</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="row-idx">1</td><td>lan_direct</td><td class="num">14.2</td><td class="num">28.6</td><td class="num">94.2 MB/s</td></tr>
+            <tr><td class="row-idx">2</td><td>quic_relay</td><td class="num">62.8</td><td class="num">141.0</td><td class="num">18.5 MB/s</td></tr>
+            <tr><td class="row-idx">3</td><td>tailscale_p2p</td><td class="num">21.5</td><td class="num">44.3</td><td class="num">61.8 MB/s</td></tr>
+            <tr><td class="row-idx">4</td><td>cloud_object</td><td class="num">185.0</td><td class="num">312.4</td><td class="num">12.1 MB/s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="fp-footer">
+        <span>Showing first 4 of 248 rows</span>
+        <span>Delimiter: ,</span>
+      </div>`
+  },
+  {
+    id: 'office',
+    label: 'Office / Slides',
+    exts: '.docx · .pptx · .pages · .key',
+    shortExt: 'PPTX',
+    tone: 'tone-amber',
+    filename: 'unic-2.0-launch-deck.pptx',
+    device: 'iPad Pro',
+    time: 'Yesterday 15:20',
+    factType: 'Files · Presentation',
+    factSize: '6.9 MB · 18 slides',
+    tags: ['#Files', '#Deck'],
+    syncState: 'synced',
+    syncText: 'Synced to 3 devices',
+    note: '<strong>文档摘要 + 缩略幻灯片条</strong>：Word/Pages 展示标题与首段摘要；Keynote/PPTX 展示关键页摘要与 16:10 迷你幻灯片缩略条，一眼识别哪份演示文稿。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Quick Look', 'Open in Keynote'],
+    render: () => `
+      <div class="fp-header">
+        <div class="fp-file-icon tone-amber"><span class="ext-tag">PPTX</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">unic-2.0-launch-deck.pptx</div>
+          <div class="fp-sub"><span>18 slides</span><span>·</span><span>16:9 Widescreen</span><span>·</span><span>Author: Mark</span></div>
+        </div>
+        <button class="fp-action-btn">Quick Look</button>
+      </div>
+      <div class="doc-excerpt-body">
+        <div class="doc-paper">
+          <div class="doc-paper-title">unic 2.0 — Instant Clipboard Across Every Device</div>
+          <div class="doc-paper-text">Zero-config LAN discovery, end-to-end encrypted relay, native desktop BoardUI, and rich file previews without leaving your workflow.</div>
+          <div class="slide-strip">
+            <div class="mini-slide active">
+              <div style="display:flex;flex-direction:column;gap:4px"><div class="ms-bar accent"></div><div class="ms-bar"></div><div class="ms-bar sm"></div></div>
+              <span class="ms-num">01</span>
+            </div>
+            <div class="mini-slide">
+              <div style="display:flex;flex-direction:column;gap:4px"><div class="ms-bar"></div><div class="ms-bar sm"></div></div>
+              <span class="ms-num">02</span>
+            </div>
+            <div class="mini-slide">
+              <div style="display:flex;flex-direction:column;gap:4px"><div class="ms-bar accent"></div><div class="ms-bar sm"></div></div>
+              <span class="ms-num">03</span>
+            </div>
+          </div>
+        </div>
+      </div>`
+  },
+  {
+    id: 'image',
+    label: 'Image / Vector',
+    exts: '.png · .svg · .webp · .heic',
+    shortExt: 'SVG',
+    tone: 'tone-blue',
+    filename: 'tray-icon-adaptive-mark.svg',
+    device: 'MacBook Pro',
+    time: 'Today 09:05',
+    factType: 'Files · Vector Image',
+    factSize: '8.2 KB · 512×512',
+    tags: ['#Files', '#Design'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>棋盘格透明画布 + Quick Look</strong>：延续现有图片预览交互（左下角 Quick Look 按钮），增加棋盘格背景直观展示透明 PNG/SVG，右下角浮标标明尺寸与格式。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Copy Image', 'Quick Look'],
+    render: () => `
+      <div class="image-stage">
+        <svg width="116" height="116" viewBox="0 0 120 120" fill="none">
+          <defs>
+            <linearGradient id="unicG" x1="16" y1="12" x2="104" y2="108" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#3392FF"/>
+              <stop offset="100%" stop-color="#1447E6"/>
+            </linearGradient>
+          </defs>
+          <rect x="14" y="14" width="92" height="92" rx="24" fill="url(#unicG)"/>
+          <path d="M42 42V66C42 75.9411 50.0589 84 60 84C69.9411 84 78 75.9411 78 66V42" stroke="white" stroke-width="10" stroke-linecap="round"/>
+          <circle cx="78" cy="34" r="5" fill="#A2F4FD"/>
+        </svg>
+        <button class="image-floating-btn">Quick Look</button>
+        <span class="image-dim-pill">512 × 512 · SVG</span>
+      </div>
+      <div class="fp-header borderless">
+        <div class="fp-file-icon tone-blue"><span class="ext-tag">SVG</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">tray-icon-adaptive-mark.svg</div>
+          <div class="fp-sub"><span>Scalable Vector Graphics · Transparent</span></div>
+        </div>
+      </div>`
+  },
+  {
+    id: 'font',
+    label: 'Font Specimen',
+    exts: '.ttf · .otf · .woff2',
+    shortExt: 'TTF',
+    tone: 'tone-purple',
+    filename: 'InterVariable-v4.1.ttf',
+    device: 'Mac Studio',
+    time: 'Dec 06 · 14:18',
+    factType: 'Files · Font',
+    factSize: '842 KB · TrueType',
+    tags: ['#Files', '#Typography'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>字体样本卡</strong>：对设计师极其友好——直接展示大号字形样本（含中英文与数字）以及字重/字形数，省去先安装再查看的麻烦。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Install Font', 'Reveal in Finder'],
+    render: () => `
+      <div class="fp-header">
+        <div class="fp-file-icon tone-purple"><span class="ext-tag">TTF</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">InterVariable-v4.1.ttf</div>
+          <div class="fp-sub"><span>Inter Variable · 100–900 · 2,418 glyphs</span></div>
+        </div>
+        <button class="fp-action-btn">Install</button>
+      </div>
+      <div class="font-stage">
+        <div class="font-hero">Aa Bb Cc 0123</div>
+        <div class="font-pangram">The quick brown fox jumps over the lazy dog.<br/>永和九年，岁在癸丑，暮春之初。</div>
+        <div class="font-weights">
+          <span style="font-weight:400">Regular 400</span>
+          <span style="font-weight:500">Medium 500</span>
+          <span style="font-weight:600">Semibold 600</span>
+          <span style="font-weight:700">Bold 700</span>
+        </div>
+      </div>`
+  },
+  {
+    id: 'installer',
+    label: 'Installer / Package',
+    exts: '.dmg · .pkg · .exe · .apk',
+    shortExt: 'DMG',
+    tone: 'tone-yellow',
+    filename: 'unic-desktop-2.4.0-arm64.dmg',
+    device: 'MacBook Pro',
+    time: 'Dec 05 · 19:02',
+    factType: 'Files · Disk Image',
+    factSize: '34.8 MB · arm64',
+    tags: ['#Files', '#Release'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>安装包结构化验真卡</strong>：对可执行/安装包克制处理，不自动执行；醒目展示版本号、目标架构与校验和/签名状态，降低误操作风险。',
+    dockPrimary: 'Copy File',
+    dockSecondary: ['Reveal in Finder', 'Copy SHA-256'],
+    render: () => `
+      <div class="fp-header">
+        <div class="fp-file-icon tone-yellow"><span class="ext-tag">DMG</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">unic-desktop-2.4.0-arm64.dmg</div>
+          <div class="fp-sub"><span>macOS Disk Image · Apple Silicon</span></div>
+        </div>
+        <button class="fp-action-btn">Reveal</button>
+      </div>
+      <div class="pkg-body">
+        <div class="pkg-meta-grid">
+          <div class="pkg-kv"><span>Version &amp; Arch</span><strong>v2.4.0 · arm64</strong></div>
+          <div class="pkg-kv"><span>SHA-256</span><strong>8f3a…9c4e</strong></div>
+        </div>
+        <div class="pkg-notice">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+          <span>Developer ID Signed &amp; Notarized · Checksum verified</span>
+        </div>
+      </div>`
+  },
+  {
+    id: 'bundle',
+    label: 'Multi-File Bundle',
+    exts: 'Multiple files copied together',
+    shortExt: '5×',
+    tone: 'tone-orange',
+    filename: '5 files (2 Images, 1 PDF, 1 ZIP, 1 CSV)',
+    device: 'MacBook Pro',
+    time: 'Today 09:50',
+    factType: 'Files · 5 items',
+    factSize: '14.2 MB total',
+    tags: ['#Files', '#Batch'],
+    syncState: 'synced',
+    syncText: 'Synced to 2 devices',
+    note: '<strong>多文件组合列表</strong>：当用户一次复制多个混合文件时，顶部聚合类型分布标签，每行按各自扩展名着色微图标并显示独立体积，避免堆叠重复大卡片。',
+    dockPrimary: 'Copy All (5)',
+    dockSecondary: ['Reveal All', 'Save to Folder…'],
+    render: () => `
+      <div class="bundle-summary">
+        <span style="font-size:12.5px; font-weight:600; color:var(--text-primary)">5 files · 14.2 MB</span>
+        <div class="bundle-chips">
+          <span class="fp-pill">2 PNG</span>
+          <span class="fp-pill">1 PDF</span>
+          <span class="fp-pill">1 ZIP</span>
+          <span class="fp-pill">1 CSV</span>
+        </div>
+      </div>
+      <div class="bundle-list">
+        <div class="bundle-row">
+          <span class="bundle-icon tone-blue">PNG</span>
+          <span class="bundle-name">hero-light-mode.png</span>
+          <span class="bundle-size">2.4 MB</span>
+        </div>
+        <div class="bundle-row">
+          <span class="bundle-icon tone-blue">PNG</span>
+          <span class="bundle-name">hero-dark-mode.png</span>
+          <span class="bundle-size">2.1 MB</span>
+        </div>
+        <div class="bundle-row">
+          <span class="bundle-icon tone-rose">PDF</span>
+          <span class="bundle-name">release-checklist-v2.pdf</span>
+          <span class="bundle-size">640 KB</span>
+        </div>
+        <div class="bundle-row">
+          <span class="bundle-icon tone-amber">ZIP</span>
+          <span class="bundle-name">assets-exported.zip</span>
+          <span class="bundle-size">8.9 MB</span>
+        </div>
+        <div class="bundle-row">
+          <span class="bundle-icon tone-lime">CSV</span>
+          <span class="bundle-name">metrics-summary.csv</span>
+          <span class="bundle-size">142 KB</span>
+        </div>
+      </div>`
+  },
+  {
+    id: 'remote',
+    label: 'Generic / On-Demand',
+    exts: '.bin · .dat · Remote pending',
+    shortExt: 'BIN',
+    tone: 'tone-neutral',
+    filename: 'whisper-small-q5_1.gguf',
+    device: 'Mac Studio',
+    time: 'Today 09:55',
+    factType: 'Files · Binary',
+    factSize: '182.4 MB · GGUF',
+    tags: ['#Files', '#Large'],
+    syncState: 'pending',
+    syncText: 'Available on Mac Studio (exceeds auto-sync limit)',
+    note: '<strong>大文件按需拉取 &amp; 兜底态</strong>：超出自动同步阈值或未知二进制类型时，展示扩展名徽章与清晰的“按需下载”操作栏（可点击体验模拟进度条），替代冰冷的纯文字行。',
+    dockPrimary: 'Download (182 MB)',
+    dockSecondary: ['Copy Filename'],
+    render: () => `
+      <div class="fp-header">
+        <div class="fp-file-icon tone-neutral"><span class="ext-tag">GGUF</span></div>
+        <div class="fp-title-wrap">
+          <div class="fp-filename">whisper-small-q5_1.gguf</div>
+          <div class="fp-sub"><span>Binary Model Weights</span><span>·</span><span>182.4 MB</span></div>
+        </div>
+        <span class="fp-pill">Remote only</span>
+      </div>
+      <div class="remote-body" data-remote-box>
+        <div class="remote-action-row">
+          <div class="remote-hint">
+            <strong class="remote-title">Stored on Mac Studio</strong>
+            <span class="remote-desc">Skipped auto-sync (&gt; 25 MB limit). Fetch on demand via LAN.</span>
+          </div>
+          <button class="btn-download" onclick="simulateDownload(this)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download</span>
+          </button>
+        </div>
+        <div class="remote-progress"><div class="remote-progress-bar"></div></div>
+      </div>`
+  }
+];
+
+let activeId = 'archive';
+let showLegacy = false;
+let currentMode = 'inspector';
+let audioTimer = null;
+
+function renderSidebar() {
+  const list = document.getElementById('sidebarList');
+  list.innerHTML = FILE_TYPES.map(item => `
+    <button class="history-item ${item.id === activeId ? 'active' : ''}" onclick="selectType('${item.id}')">
+      <div class="hi-badge ${item.tone === 'tone-orange' ? 'tone-amber' : item.tone}">${item.shortExt}</div>
+      <div class="hi-body">
+        <div class="hi-title">${item.label}</div>
+        <div class="hi-meta">
+          <span>${item.exts.split(' · ')[0]}</span>
+          <span>·</span>
+          <span>${item.factSize.split(' · ')[0]}</span>
+        </div>
+      </div>
+    </button>
+  `).join('');
+}
+
+function renderDetail() {
+  const item = FILE_TYPES.find(t => t.id === activeId);
+  if (!item) return;
+
+  if (audioTimer) { clearInterval(audioTimer); audioTimer = null; }
+
+  document.getElementById('bannerTitle').textContent = item.label;
+  document.getElementById('bannerExt').textContent = item.exts;
+
+  const compareBtn = document.getElementById('compareBtn');
+  if (item.hasBeforeAfter) {
+    compareBtn.style.display = 'inline-flex';
+    compareBtn.classList.toggle('active', showLegacy);
+    document.getElementById('compareLabel').textContent = showLegacy ? 'Showing Current UI (Click for New)' : 'Compare with Current UI';
+  } else {
+    compareBtn.style.display = 'none';
+    showLegacy = false;
+  }
+
+  document.getElementById('detailStamp').textContent = `${item.device} · ${item.time}`;
+  document.getElementById('detailPreviewFrame').innerHTML = item.render({ showLegacy });
+  document.getElementById('factType').textContent = item.factType;
+  document.getElementById('factSize').textContent = item.factSize;
+  document.getElementById('factDevice').textContent = item.device;
+
+  document.getElementById('detailTags').innerHTML =
+    item.tags.map((t, idx) => `<span class="tag-pill ${idx > 0 ? 'neutral' : ''}">${t}</span>`).join('') +
+    `<button class="add-tag-btn" type="button">+ Add tag</button>`;
+
+  const dotClass = item.syncState === 'synced' ? 'synced' : (item.syncState === 'pending' ? 'pending' : '');
+  document.getElementById('detailSyncBar').innerHTML = `
+    <span class="sync-dot ${dotClass}"></span>
+    <span>Sync status: <strong>${item.syncText}</strong></span>`;
+
+  document.getElementById('detailDesignNote').innerHTML = item.note;
+
+  const dock = document.getElementById('detailDock');
+  dock.innerHTML = `
+    <button class="dock-btn primary">${item.dockPrimary}</button>
+    <div class="dock-sep"></div>
+    ${item.dockSecondary.map(lbl => `<button class="dock-btn">${lbl}</button>`).join('')}`;
+}
+
+function renderGallery() {
+  const grid = document.getElementById('galleryGrid');
+  grid.innerHTML = FILE_TYPES.map(item => `
+    <article class="gallery-card">
+      <div class="gallery-card-head">
+        <div class="gallery-card-title">
+          <span>${item.label}</span>
+          <span class="ext-chip">${item.exts.split(' · ')[0]}</span>
+        </div>
+        <button class="gallery-inspect-btn" onclick="inspectFromGallery('${item.id}')">Inspect →</button>
+      </div>
+      <div class="preview-frame">${item.render({ showLegacy: false })}</div>
+    </article>
+  `).join('');
+}
+
+function selectType(id) {
+  activeId = id;
+  showLegacy = false;
+  renderSidebar();
+  renderDetail();
+}
+
+function inspectFromGallery(id) {
+  activeId = id;
+  setMode('inspector');
+  renderSidebar();
+  renderDetail();
+}
+
+function toggleBeforeAfter() {
+  showLegacy = !showLegacy;
+  renderDetail();
+}
+
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('modeInspector').classList.toggle('active', mode === 'inspector');
+  document.getElementById('modeGallery').classList.toggle('active', mode === 'gallery');
+  document.getElementById('inspectorView').classList.toggle('hidden', mode !== 'inspector');
+  document.getElementById('galleryView').classList.toggle('visible', mode === 'gallery');
+  if (mode === 'gallery') renderGallery();
+}
+
+function toggleTheme() {
+  const html = document.documentElement;
+  const next = html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  html.setAttribute('data-theme', next);
+  document.getElementById('themeIcon').textContent = next === 'dark' ? '☀️' : '🌙';
+  document.getElementById('themeLabel').textContent = next === 'dark' ? 'Light' : 'Dark';
+}
+
+/* ── Interactive Widget Handlers ─────────────────────────── */
+function toggleArchiveFolder(row) {
+  row.classList.toggle('collapsed');
+  const grp = row.nextElementSibling;
+  if (grp && grp.classList.contains('tree-group')) {
+    grp.style.display = row.classList.contains('collapsed') ? 'none' : 'block';
+  }
+}
+
+const PDF_PAGES = [
+  { kicker: 'UNIC ENGINE · ARCHITECTURE RFC', h1: 'Cross-Device File Transfer & Content Preview Pipeline', p: 'Latency benchmarks across LAN direct transport and QUIC relay show p95 transfer setup under 180ms for payloads up to 25 MB.' },
+  { kicker: 'SECTION 2 · METADATA EXTRACTION', h1: 'Zero-Extraction Archive & Document Inspection', p: 'ZIP central directory reads complete in < 2ms on SSDs. PDF thumbnails render lazily via PDFKit / Poppler with a strict 64 MB memory budget.' },
+  { kicker: 'SECTION 3 · SECURITY & PRIVACY', h1: 'Sandboxed Previews Without Arbitrary Execution', p: 'Executable packages (.dmg, .exe, .pkg) never auto-open; only static manifest metadata and SHA-256 verification badges are surfaced.' }
+];
+
+function stepPdf(btn, delta) {
+  const pager = btn.closest('[data-pdf-pager]');
+  const total = Number(pager.dataset.total);
+  let page = Number(pager.dataset.page) + delta;
+  if (page < 1) page = total;
+  if (page > total) page = 1;
+  pager.dataset.page = page;
+  pager.querySelector('.pdf-page-label').textContent = `Page ${page} / ${total}`;
+
+  const sheet = pager.previousElementSibling;
+  const content = PDF_PAGES[(page - 1) % PDF_PAGES.length];
+  sheet.querySelector('.pdf-doc-kicker').textContent = content.kicker;
+  sheet.querySelector('.pdf-doc-h1').textContent = content.h1;
+  sheet.querySelector('.pdf-doc-p').textContent = content.p;
+}
+
+function formatTime(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(Math.floor(sec % 60)).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function updateAudioUI(box) {
+  const pos = Number(box.dataset.pos);
+  const dur = Number(box.dataset.dur);
+  const bars = box.querySelectorAll('.wave-bar');
+  const activeCount = Math.round((pos / dur) * bars.length);
+  bars.forEach((b, idx) => b.classList.toggle('played', idx < activeCount));
+  box.querySelector('.audio-cur').textContent = formatTime(pos);
+}
+
+function toggleAudio(btn) {
+  const box = btn.closest('[data-audio-player]');
+  const playing = box.dataset.playing === 'true';
+  if (audioTimer) { clearInterval(audioTimer); audioTimer = null; }
+
+  if (playing) {
+    box.dataset.playing = 'false';
+    btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+  } else {
+    box.dataset.playing = 'true';
+    btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`;
+    audioTimer = setInterval(() => {
+      let pos = Number(box.dataset.pos) + 1;
+      const dur = Number(box.dataset.dur);
+      if (pos >= dur) pos = 0;
+      box.dataset.pos = pos;
+      updateAudioUI(box);
+    }, 500);
+  }
+}
+
+function seekWave(bar, index, total) {
+  const box = bar.closest('[data-audio-player]');
+  const dur = Number(box.dataset.dur);
+  box.dataset.pos = Math.round(((index + 1) / total) * dur);
+  updateAudioUI(box);
+}
+
+const SPEEDS = ['1×', '1.25×', '1.5×', '2×'];
+function cycleSpeed(btn) {
+  const idx = (SPEEDS.indexOf(btn.textContent) + 1) % SPEEDS.length;
+  btn.textContent = SPEEDS[idx];
+}
+
+function simulateDownload(btn) {
+  const box = btn.closest('[data-remote-box]');
+  const prog = box.querySelector('.remote-progress');
+  const bar = box.querySelector('.remote-progress-bar');
+  const title = box.querySelector('.remote-title');
+  const desc = box.querySelector('.remote-desc');
+
+  btn.disabled = true;
+  btn.textContent = 'Downloading…';
+  prog.classList.add('show');
+  let pct = 0;
+  const iv = setInterval(() => {
+    pct += 16;
+    if (pct >= 100) {
+      pct = 100;
+      clearInterval(iv);
+      bar.style.width = '100%';
+      title.textContent = 'Downloaded · Ready locally';
+      desc.textContent = '182.4 MB verified via LAN direct transfer.';
+      btn.textContent = 'Reveal';
+      btn.disabled = false;
+      btn.onclick = () => alert('Reveal downloaded file in Finder');
+    } else {
+      bar.style.width = pct + '%';
+    }
+  }, 180);
+}
+
+// Init
+renderSidebar();
+renderDetail();
+</script>
+</body>
+</html>

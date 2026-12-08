@@ -432,6 +432,9 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 			return cerr
 		}
 		context.AfterFunc(merged, func() { _ = reader.Close() })
+		if rc.canReadAt() {
+			return &actionReaderAt{actionReader: reader, cr: rc}, nil
+		}
 		return reader, nil
 	}
 

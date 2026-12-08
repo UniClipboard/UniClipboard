@@ -596,3 +596,112 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 		}
 	}
 }
+
+func TestArchiveAndTablePreviewsRender(t *testing.T) {
+	desk := NewPreview(preview.Desktop{
+		Page:     "history",
+		Layout:   "list",
+		Theme:    "light",
+		Selected: "arch",
+		Entries: []preview.Entry{
+			{ID: "arch", Title: "unic-diagnostics-20261208T015328Z.zip", Text: "unic-diagnostics-20261208T015328Z.zip", Source: "iPhone", Date: "今天 09:58", Size: "25.4 KB", Kind: desktopkit.KindFile},
+			{ID: "tbl", Title: "sync-latency-benchmark.csv", Text: "sync-latency-benchmark.csv", Source: "MacBook Pro", Date: "今天 09:50", Size: "12.8 KB", Kind: desktopkit.KindFile},
+			{ID: "xlsx", Title: "Q4-release-metrics.xlsx", Text: "Q4-release-metrics.xlsx", Source: "Mac Studio", Date: "今天 09:42", Size: "84.2 KB", Kind: desktopkit.KindFile},
+		},
+	})
+	desk.d.entries[0].archivePreview = &builtinpreview.ArchivePreview{
+		Filename:          "unic-diagnostics-20261208T015328Z.zip",
+		Format:            "ZIP",
+		TotalFiles:        14,
+		TotalDirs:         2,
+		CompressedBytes:   26000,
+		UncompressedBytes: 120000,
+		Entries: []builtinpreview.ArchiveEntry{
+			{Name: "logs", IsDir: true, ChildCount: 8, Size: 84000},
+			{Name: "traces", IsDir: true, ChildCount: 4, Size: 29100},
+			{Name: "environment-redacted.toml", IsDir: false, Size: 4800},
+			{Name: "manifest.json", IsDir: false, Size: 2100},
+		},
+	}
+	desk.d.entries[1].tablePreview = &builtinpreview.TablePreview{
+		Filename:  "sync-latency-benchmark.csv",
+		Format:    "CSV",
+		Delimiter: ",",
+		Headers:   []string{"transport", "p50_ms", "p95_ms", "throughput"},
+		Rows: [][]string{
+			{"lan_direct", "14.2", "28.6", "94.2 MB/s"},
+			{"quic_relay", "62.8", "141.0", "18.5 MB/s"},
+			{"tailscale_p2p", "21.5", "44.3", "61.8 MB/s"},
+		},
+		TotalRows: 248,
+		TotalCols: 4,
+		Truncated: true,
+	}
+	desk.d.entries[2].tablePreview = &builtinpreview.TablePreview{
+		Filename:    "Q4-release-metrics.xlsx",
+		Format:      "XLSX",
+		Sheets:      []string{"Summary", "Latency", "Errors"},
+		ActiveSheet: "Summary",
+		Headers:     []string{"Platform", "DAU", "CrashFree", "P95Sync"},
+		Rows: [][]string{
+			{"macOS", "18,420", "99.94%", "42 ms"},
+			{"iOS", "12,180", "99.89%", "68 ms"},
+			{"Windows", "9,640", "99.82%", "54 ms"},
+		},
+		TotalRows:     3,
+		TotalCols:     4,
+		EstimatedRows: false,
+	}
+
+	snapDir := os.Getenv("UNIC_FILE_PREVIEW_SNAP_DIR")
+	saveSnap := func(name string, tt *ui.Tester) {
+		if snapDir == "" {
+			return
+		}
+		_ = os.MkdirAll(snapDir, 0o755)
+		img := tt.Image()
+		if img == nil {
+			t.Fatalf("nil image for %s", name)
+		}
+		f, err := os.Create(filepath.Join(snapDir, name))
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		if err := png.Encode(f, img); err != nil {
+			_ = f.Close()
+			t.Fatalf("encode %s: %v", name, err)
+		}
+		_ = f.Close()
+	}
+
+	ttArch := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	for _, want := range []string{"unic-diagnostics-20261208T015328Z.zip", "ZIP", "logs/", "manifest.json"} {
+		if !ttArch.HasText(want) {
+			t.Fatalf("archive detail missing %q; texts=%v", want, ttArch.Texts())
+		}
+	}
+	saveSnap("archive-zip-light.png", ttArch)
+
+	desk.d.selectEntry("tbl")
+	ttCSV := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	for _, want := range []string{"sync-latency-benchmark.csv", "CSV", "transport", "lan_direct", "14.2"} {
+		if !ttCSV.HasText(want) {
+			t.Fatalf("table detail missing %q; texts=%v", want, ttCSV.Texts())
+		}
+	}
+	saveSnap("table-csv-light.png", ttCSV)
+
+	desk.d.selectEntry("xlsx")
+	ttXLSX := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	for _, want := range []string{"Q4-release-metrics.xlsx", "XLSX", "Summary", "macOS", "99.94%"} {
+		if !ttXLSX.HasText(want) {
+			t.Fatalf("xlsx detail missing %q; texts=%v", want, ttXLSX.Texts())
+		}
+	}
+	saveSnap("table-xlsx-light.png", ttXLSX)
+
+	desk.d.theme = "dark"
+	desk.d.selectEntry("arch")
+	ttDark := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{Dark: true})
+	saveSnap("archive-zip-dark.png", ttDark)
+}

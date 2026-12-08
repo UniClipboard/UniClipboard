@@ -1,0 +1,176 @@
+{
+  "unic.wenshushu": {
+    "en": {
+      "name": "Wenshushu Temporary Share",
+      "author": "UniClipboard Official",
+      "summary": "Creates a temporary download link for selected text, images, or files, valid for about 24 hours.",
+      "description": "No account or setup is required. Select text, an image, or files in clipboard history and run the share action. The plugin uploads the selected content to Wenshushu and adds the public download link as a new history item.",
+      "highlights": [
+        "Ready to use without configuration",
+        "Supports text, images, and files (not folders)",
+        "Links expire after about 24 hours"
+      ],
+      "how_to": [
+        "Select a text, image, or file item in clipboard history",
+        "Open Actions from the context menu or toolbar and select Share via Wenshushu",
+        "After upload, a public download link is added; the original item stays unchanged"
+      ],
+      "privacy": "The selected item is uploaded only when you run the share action. Installing or enabling the plugin does not upload clipboard content."
+    },
+    "ja": {
+      "name": "文叔叔で一時共有",
+      "author": "UniClipboard 公式",
+      "summary": "選択したテキスト、画像、ファイル用に約24時間有効な一時ダウンロードリンクを作成します。",
+      "description": "アカウントも設定も不要です。クリップボード履歴でテキスト、画像、ファイルを選択して共有アクションを実行します。選択した内容を文叔叔にアップロードし、公開ダウンロードリンクを新しい履歴項目として追加します。",
+      "highlights": [
+        "設定なしですぐに利用可能",
+        "テキスト、画像、ファイルに対応（フォルダーは対象外）",
+        "リンクは約24時間で期限切れ"
+      ],
+      "how_to": [
+        "クリップボード履歴でテキスト、画像、ファイルを選択",
+        "コンテキストメニューまたはツールバーの「アクション」から「文叔叔で共有」を選択",
+        "アップロード後に公開リンクが追加され、元の項目はそのまま残ります"
+      ],
+      "privacy": "共有アクションを実行したときだけ選択項目をアップロードします。インストールや有効化だけではアップロードしません。"
+    },
+    "pt-BR": {
+      "name": "Compartilhamento temporário Wenshushu",
+      "author": "UniClipboard Oficial",
+      "summary": "Cria um link temporário para baixar texto, imagens ou arquivos selecionados, válido por cerca de 24 horas.",
+      "description": "Não exige conta nem configuração. Selecione texto, imagem ou arquivos no histórico e execute a ação de compartilhamento. O plugin envia o conteúdo ao Wenshushu e adiciona o link público como novo item do histórico.",
+      "highlights": [
+        "Pronto para uso sem configuração",
+        "Aceita texto, imagens e arquivos (não pastas)",
+        "Links expiram em cerca de 24 horas"
+      ],
+      "how_to": [
+        "Selecione um item de texto, imagem ou arquivo no histórico",
+        "Abra Ações no menu de contexto ou na barra de ferramentas e escolha Compartilhar via Wenshushu",
+        "Após o envio, o link público é adicionado; o item original não muda"
+      ],
+      "privacy": "O item selecionado só é enviado quando você executa a ação de compartilhamento. Instalar ou ativar o plugin não envia o conteúdo."
+    },
+    "ru": {
+      "name": "Временный обмен через Wenshushu",
+      "author": "Официальный плагин UniClipboard",
+      "summary": "Создаёт временную ссылку для выбранного текста, изображения или файла. Ссылка действует около 24 часов.",
+      "description": "Учётная запись и настройка не нужны. Выберите текст, изображение или файлы в истории буфера обмена и запустите действие обмена. Плагин загрузит данные в Wenshushu и добавит публичную ссылку в историю.",
+      "highlights": [
+        "Работает без настройки",
+        "Поддерживает текст, изображения и файлы (кроме папок)",
+        "Ссылки действуют около 24 часов"
+      ],
+      "how_to": [
+        "Выберите текст, изображение или файл в истории буфера обмена",
+        "Откройте Действия в контекстном меню или на панели и выберите Обмен через Wenshushu",
+        "После загрузки появится публичная ссылка; исходный элемент не изменится"
+      ],
+      "privacy": "Данные загружаются только после запуска действия обмена. Установка или включение плагина не загружает содержимое буфера обмена."
+    },
+    "de": {
+      "name": "Temporäres Teilen mit Wenshushu",
+      "author": "UniClipboard (offiziell)",
+      "summary": "Erstellt für ausgewählten Text, Bilder oder Dateien einen temporären Downloadlink, der etwa 24 Stunden gültig ist.",
+      "description": "Ein Konto oder eine Einrichtung ist nicht nötig. Wählen Sie Text, ein Bild oder Dateien im Zwischenablageverlauf aus und starten Sie die Teilen-Aktion. Das Plugin lädt die Auswahl zu Wenshushu hoch und fügt den öffentlichen Downloadlink als neuen Verlaufseintrag hinzu.",
+      "highlights": [
+        "Sofort ohne Einrichtung nutzbar",
+        "Unterstützt Text, Bilder und Dateien (keine Ordner)",
+        "Links laufen nach etwa 24 Stunden ab"
+      ],
+      "how_to": [
+        "Wählen Sie im Zwischenablageverlauf einen Text-, Bild- oder Dateieintrag aus.",
+        "Öffnen Sie Aktionen im Kontextmenü oder in der Symbolleiste und wählen Sie Wenshushu.",
+        "Nach dem Hochladen erscheint ein öffentlicher Link. Der ursprüngliche Eintrag bleibt erhalten."
+      ],
+      "privacy": "Der ausgewählte Eintrag wird nur hochgeladen, wenn Sie die Teilen-Aktion starten. Installation und Aktivierung allein laden keine Zwischenablageinhalte hoch."
+    }
+  },
+  "unic.wormhole": {
+    "en": {
+      "name": "Wormhole Temporary Share",
+      "author": "UniClipboard Official",
+      "summary": "Creates an end-to-end encrypted temporary download link for selected text, images, or files.",
+      "description": "No account or setup is required. Select an item in clipboard history and run the share action. After upload, the link is saved as a new history item.",
+      "highlights": [
+        "End-to-end encryption",
+        "Supports text, images, and multiple files",
+        "Links expire after about 24 hours"
+      ],
+      "how_to": [
+        "Select a text, image, or file item in clipboard history",
+        "Open Actions and select Share via Wormhole",
+        "Send the download link to the recipient"
+      ],
+      "privacy": "Encrypted content is uploaded only when you run the action. The decryption key is in the link fragment. Anyone with the full link can download and decrypt the content."
+    },
+    "ja": {
+      "name": "Wormhole で一時共有",
+      "author": "UniClipboard 公式",
+      "summary": "選択したテキスト、画像、ファイル用にエンドツーエンド暗号化された一時ダウンロードリンクを作成します。",
+      "description": "アカウントも設定も不要です。クリップボード履歴で項目を選択して共有アクションを実行します。アップロード後、リンクが新しい履歴項目として保存されます。",
+      "highlights": [
+        "エンドツーエンド暗号化",
+        "テキスト、画像、複数のファイルに対応",
+        "リンクは約24時間で期限切れ"
+      ],
+      "how_to": [
+        "クリップボード履歴でテキスト、画像、ファイルを選択",
+        "「アクション」から「Wormhole で共有」を選択",
+        "ダウンロードリンクを受信者に送信"
+      ],
+      "privacy": "アクションを実行したときだけ暗号化した内容をアップロードします。復号鍵はリンクのフラグメントに含まれます。完全なリンクを持つ人はダウンロードして復号できます。"
+    },
+    "pt-BR": {
+      "name": "Compartilhamento temporário Wormhole",
+      "author": "UniClipboard Oficial",
+      "summary": "Cria um link temporário com criptografia de ponta a ponta para texto, imagens ou arquivos selecionados.",
+      "description": "Não exige conta nem configuração. Selecione um item no histórico e execute a ação de compartilhamento. Após o envio, o link é salvo como novo item do histórico.",
+      "highlights": [
+        "Criptografia de ponta a ponta",
+        "Aceita texto, imagens e vários arquivos",
+        "Links expiram em cerca de 24 horas"
+      ],
+      "how_to": [
+        "Selecione um item de texto, imagem ou arquivo no histórico",
+        "Abra Ações e escolha Compartilhar via Wormhole",
+        "Envie o link de download ao destinatário"
+      ],
+      "privacy": "O conteúdo criptografado só é enviado quando você executa a ação. A chave de descriptografia está no fragmento do link. Qualquer pessoa com o link completo pode baixar e descriptografar o conteúdo."
+    },
+    "ru": {
+      "name": "Временный обмен через Wormhole",
+      "author": "Официальный плагин UniClipboard",
+      "summary": "Создаёт временную ссылку с сквозным шифрованием для выбранного текста, изображений или файлов.",
+      "description": "Учётная запись и настройка не нужны. Выберите элемент в истории буфера обмена и запустите действие обмена. После загрузки ссылка появится как новый элемент истории.",
+      "highlights": [
+        "Сквозное шифрование",
+        "Поддерживает текст, изображения и несколько файлов",
+        "Ссылки действуют около 24 часов"
+      ],
+      "how_to": [
+        "Выберите текст, изображение или файл в истории буфера обмена",
+        "Откройте Действия и выберите Обмен через Wormhole",
+        "Отправьте ссылку получателю"
+      ],
+      "privacy": "Зашифрованные данные загружаются только после запуска действия. Ключ расшифровки находится во фрагменте ссылки. Любой обладатель полной ссылки может скачать и расшифровать данные."
+    },
+    "de": {
+      "name": "Temporäres Teilen mit Wormhole",
+      "author": "UniClipboard (offiziell)",
+      "summary": "Erstellt einen Ende-zu-Ende-verschlüsselten temporären Downloadlink für ausgewählten Text, Bilder oder Dateien.",
+      "description": "Ein Konto oder eine Einrichtung ist nicht nötig. Wählen Sie einen Eintrag im Zwischenablageverlauf aus und starten Sie die Teilen-Aktion. Nach dem Hochladen wird der Link als neuer Verlaufseintrag gespeichert.",
+      "highlights": [
+        "Ende-zu-Ende-Verschlüsselung",
+        "Unterstützt Text, Bilder und mehrere Dateien",
+        "Links laufen nach etwa 24 Stunden ab"
+      ],
+      "how_to": [
+        "Wählen Sie im Zwischenablageverlauf einen Text-, Bild- oder Dateieintrag aus.",
+        "Öffnen Sie Aktionen und wählen Sie Wormhole.",
+        "Senden Sie den Downloadlink an die empfangende Person."
+      ],
+      "privacy": "Verschlüsselte Inhalte werden nur hochgeladen, wenn Sie die Aktion starten. Der Entschlüsselungsschlüssel steht im Fragment des Links. Wer den vollständigen Link besitzt, kann die Inhalte herunterladen und entschlüsseln."
+    }
+  }
+}

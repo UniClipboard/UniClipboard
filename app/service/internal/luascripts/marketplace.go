@@ -2,6 +2,7 @@ package luascripts
 
 import (
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"unicode"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/plugin/settings"
 )
 
 const (
@@ -31,6 +33,17 @@ const (
 
 var validMarketplaceCategories = []string{"share", "text", "organize", "sync"}
 
+//go:embed marketplace_i18n.json
+var bundledMarketplaceTranslations []byte
+
+var bundledMarketplaceI18N = func() map[string]map[string]api.MarketplaceText {
+	var translations map[string]map[string]api.MarketplaceText
+	if err := json.Unmarshal(bundledMarketplaceTranslations, &translations); err != nil {
+		panic(err)
+	}
+	return translations
+}()
+
 type marketplaceCacheRecord struct {
 	FetchedAt time.Time             `json:"fetched_at"`
 	Catalog   api.PluginMarketplace `json:"catalog"`
@@ -39,7 +52,7 @@ type marketplaceCacheRecord struct {
 // BundledMarketplace returns the built-in official catalog used when remote
 // registry fetching is disabled or unreachable without a warm local cache.
 func BundledMarketplace() api.PluginMarketplace {
-	return api.PluginMarketplace{
+	cat := api.PluginMarketplace{
 		Version: 1,
 		Source:  "bundled",
 		Plugins: []api.MarketplaceEntry{
@@ -83,6 +96,10 @@ func BundledMarketplace() api.PluginMarketplace {
 			},
 		},
 	}
+	for i := range cat.Plugins {
+		cat.Plugins[i].I18N = bundledMarketplaceI18N[cat.Plugins[i].ID]
+	}
+	return cat
 }
 
 func marketplaceRegistryURLs(mirrorURL string) ([]string, bool) {
@@ -290,8 +307,51 @@ func validateMarketplace(cat api.PluginMarketplace) error {
 				return errors.New("invalid marketplace plugin step")
 			}
 		}
+		if len(p.I18N) > settings.MaxLanguages {
+			return errors.New("too many marketplace languages")
+		}
+		languages := make(map[string]bool, len(p.I18N))
+		for language, text := range p.I18N {
+			key := strings.ToLower(language)
+			if !settings.ValidLanguage(language) || languages[key] {
+				return errors.New("invalid or duplicate marketplace language")
+			}
+			languages[key] = true
+			if !validMarketplaceText(text, p) {
+				return errors.New("invalid marketplace translation")
+			}
+		}
 	}
 	return nil
+}
+
+func validMarketplaceText(text api.MarketplaceText, base api.MarketplaceEntry) bool {
+	for _, field := range []struct {
+		value string
+		limit int
+	}{
+		{text.Name, 80}, {text.Author, 80}, {text.Summary, 240},
+		{text.Description, 2000}, {text.Privacy, 500},
+	} {
+		if field.value != "" && !validText(field.value, 1, field.limit) {
+			return false
+		}
+	}
+	if len(text.Highlights) > 0 && len(text.Highlights) != len(base.Highlights) ||
+		len(text.HowTo) > 0 && len(text.HowTo) != len(base.HowTo) {
+		return false
+	}
+	for _, highlight := range text.Highlights {
+		if !validText(highlight, 1, 120) {
+			return false
+		}
+	}
+	for _, step := range text.HowTo {
+		if !validText(step, 1, 240) {
+			return false
+		}
+	}
+	return true
 }
 
 func validText(s string, minLen, maxLen int) bool {

@@ -729,7 +729,10 @@ validation failure returns a usable fallback catalog with an optional warning.
 Each catalog entry includes `id`, `name`, `author`, `category`, `version`,
 `summary` and `repository`. Optional fields are `official`, `description`,
 `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`,
-`build_fallback` and `capabilities`. Catalog metadata never bypasses installer
+`build_fallback`, `capabilities` and `i18n`. The `i18n` map carries optional
+localized `name`, `author`, `summary`, `description`, `highlights`, `how_to` and
+`privacy` fields. The service returns the validated map without choosing a UI
+language. Catalog metadata never bypasses installer
 validation. See the [plugin contract](plugin-contract.md#marketplace-catalog).
 
 Action `cancel_on_context` defaults false. CLI and Desktop opt in for explicit

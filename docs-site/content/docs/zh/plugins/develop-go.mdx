@@ -485,7 +485,7 @@ stderr 会被丢弃、错误文本不跨进程，所以排查问题主要依靠�
 2. **构建预编译包**：为每个目标平台 `GOOS=<os> GOARCH=<arch> go build`，打成 `.tar.gz`（包内含 `executable` 指定的文件），计算 SHA-256（`shasum -a 256 <asset>`），上传到 GitHub Release。
 3. **更新清单**：把每个平台的 `[[artifacts]]`（`release`、`asset`、`executable`、`sha256`）写入 `spec.toml` 并提交。清单是从被锁定的 commit 中读取的，所以 Release 对应的 commit 必须包含正确的清单。
 4. **验证安装**：在干净的 `UNIC_HOME` 中执行不带 `--build` 的安装，确认能直接使用预编译包。
-5. **上架市场**：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目：必填 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync`）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`。市场条目不会授予源码构建或执行权限，安装仍走完整校验。
+5. **上架市场**：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目：必填 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync`）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`、`i18n`。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明；亮点与步骤的翻译数量必须与默认数组相同。市场条目不会授予源码构建或执行权限，安装仍走完整校验。
 
 ## 常见错误
 

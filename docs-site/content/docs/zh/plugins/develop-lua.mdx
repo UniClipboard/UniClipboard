@@ -316,7 +316,7 @@ unic plugin enable yourname.demo
    ```
 
    安装器会把 ref 锁定到具体 commit；升级用 `--replace`，回滚用 `unic plugin rollback <id>`。
-4. 上架市场：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目。必填字段为 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync` 之一）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`。目录整体不超过 512 KiB、256 个条目，ID 必须唯一。
+4. 上架市场：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目。必填字段为 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync` 之一）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`、`i18n`。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明；亮点与步骤的翻译数量必须与默认数组相同。目录整体不超过 512 KiB、256 个条目，ID 必须唯一。
 
 ## 常见错误
 

@@ -88,13 +88,7 @@ jobs:
               "$PRODUCT_VERSION" "$PRODUCT_BUILD" "$RELEASE_TAG"
             cat .github/release-notes/homebrew-cask-pr.md
           } > "$pr_body"
-          template="$RUNNER_TEMP/homebrew-pr-template.md"
-          checker="$RUNNER_TEMP/homebrew-check-template.rb"
-          gh api repos/Homebrew/homebrew-cask/contents/.github/PULL_REQUEST_TEMPLATE.md --jq .content | /usr/bin/base64 -D > "$template"
-          gh api repos/Homebrew/.github/contents/.github/scripts/check_template.rb --jq .content | /usr/bin/base64 -D > "$checker"
-          title="uniclipboard ${PRODUCT_VERSION},${PRODUCT_BUILD}"
-          test "$(env -u GH_TOKEN ruby "$checker" pull-request "$pr_body" "$template" "$title" Homebrew/homebrew-cask)" = true
-          test "$(env -u GH_TOKEN ruby "$checker" pull-request-description "$pr_body" "$template" "$title" Homebrew/homebrew-cask)" = true
+          bash tools/release/check-homebrew-cask-pr-body.sh "$pr_body" "uniclipboard ${PRODUCT_VERSION},${PRODUCT_BUILD}"
           {
             printf '## Proposed Homebrew Cask pull request body\n\n'
             cat "$pr_body"
@@ -124,6 +118,14 @@ jobs:
         with:
           name: homebrew-cask-definitions
           path: dist/channel
+      - name: Recheck the Homebrew pull request body after approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT_VERSION: ${{ needs.prepare.outputs.version }}
+          PRODUCT_BUILD: ${{ needs.prepare.outputs.build }}
+        run: |
+          bash tools/release/check-homebrew-cask-pr-body.sh dist/channel/homebrew-cask-pr.md \
+            "uniclipboard ${PRODUCT_VERSION},${PRODUCT_BUILD}"
       - name: Record the human review required by Homebrew Cask
         id: review
         env:

@@ -423,8 +423,9 @@ func checkButtonKeycap(c ConstraintSpec, in ControlTextFitInput, target ui.Acces
 			Highlight: &rect,
 		})
 	}
-	// Reserve keycap box width (text width + 10dip horizontal keycap padding) + gap.
-	keycapLeft := kr.X - 5.0
+	// Reserve keycap box width (min 18dip or text width + 10dip padding) + gap.
+	keycapW := max(float32(18), kr.W+10.0)
+	keycapLeft := kr.X + kr.W/2 - keycapW/2
 	if leftSpace := keycapLeft - target.Bounds.X - padX - gap; leftSpace < availW {
 		availW = leftSpace
 	}

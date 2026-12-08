@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -172,6 +173,7 @@ func measureSingleLineTextWidth(text string, fontSize float32, weight int) float
 
 	var measured float32
 	tt := ui.NewTesterWith(func(c *ui.Context) {
+		(desktopkit.Kit{}).Apply(c)
 		w, _ := c.MeasureText(10000, ui.Span{Text: text, Size: fontSize, Weight: weight})
 		measured = w
 	}, 100, 40, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})

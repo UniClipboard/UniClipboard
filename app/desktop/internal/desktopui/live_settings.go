@@ -260,6 +260,23 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 					}
 				})
 			})
+			k.SettingsRow(c.Key("clear-history"), desktopkit.SettingsRowProps{
+				Label:       d.tr("清空历史"),
+				Description: d.tr("删除本机全部历史记录及应用管理的图片和文件。"),
+			}, nil, func() {
+				if k.Button(c.Key("clear"), d.tr("清空历史"), desktopkit.ButtonProps{
+					Variant:  desktopkit.Destructive,
+					Size:     desktopkit.SizeSmall,
+					Disabled: l.showBusy() || d.storage.clearing,
+					Busy:     d.storage.clearing,
+				}).Clicked() && !l.busy && !d.storage.clearing {
+					d.confirm = d.tr("删除本机全部历史记录？")
+					d.confirmID = "history:clear-all"
+					d.confirmEntries = nil
+					d.confirmDesc = d.tr("将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。不会删除源文件或自定义接收目录中的文件。")
+					d.confirmLabel = d.tr("确认清空")
+				}
+			})
 		})
 
 		d.backupSettingsContent(c, k)

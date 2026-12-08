@@ -18121,5 +18121,68 @@
     "pt-BR": " · Exibindo %d/%d colunas",
     "ru": " · Показано %d/%d столб.",
     "de": " · %d/%d Spalten angezeigt"
+  },
+  "清空历史": {
+    "en": "Clear history",
+    "ja": "履歴をすべて削除",
+    "pt-BR": "Limpar histórico",
+    "ru": "Очистить историю",
+    "de": "Verlauf löschen"
+  },
+  "确认清空": {
+    "en": "Confirm clear",
+    "ja": "削除を確定",
+    "pt-BR": "Confirmar limpeza",
+    "ru": "Подтвердить очистку",
+    "de": "Löschen bestätigen"
+  },
+  "删除本机全部历史记录及应用管理的图片和文件。": {
+    "en": "Delete all local history and app-managed images and files.",
+    "ja": "この端末の履歴とアプリが管理する画像・ファイルをすべて削除します。",
+    "pt-BR": "Exclui todo o histórico local e as imagens e arquivos gerenciados pelo aplicativo.",
+    "ru": "Удалить всю локальную историю, изображения и файлы, управляемые приложением.",
+    "de": "Alle lokalen Verlaufseinträge sowie von der App verwaltete Bilder und Dateien löschen."
+  },
+  "删除本机全部历史记录？": {
+    "en": "Delete all local history?",
+    "ja": "この端末の履歴をすべて削除しますか？",
+    "pt-BR": "Excluir todo o histórico local?",
+    "ru": "Удалить всю локальную историю?",
+    "de": "Alle lokalen Verlaufseinträge löschen?"
+  },
+  "将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。不会删除源文件或自定义接收目录中的文件。": {
+    "en": "This deletes all local history and app-managed images and files. It cannot be undone. Source files and files in custom receive directories remain.",
+    "ja": "この端末の履歴とアプリが管理する画像・ファイルをすべて削除します。元に戻せません。元のファイルとカスタム受信フォルダーのファイルは残ります。",
+    "pt-BR": "Isso exclui todo o histórico local e as imagens e arquivos gerenciados pelo aplicativo. Não é possível desfazer. Os arquivos de origem e os arquivos em pastas de recebimento personalizadas permanecem.",
+    "ru": "Будут удалены вся локальная история, изображения и файлы, управляемые приложением. Это действие нельзя отменить. Исходные файлы и файлы в пользовательских папках получения останутся.",
+    "de": "Dies löscht den gesamten lokalen Verlauf sowie von der App verwaltete Bilder und Dateien. Der Vorgang kann nicht rückgängig gemacht werden. Quelldateien und Dateien in benutzerdefinierten Empfangsordnern bleiben erhalten."
+  },
+  "清空历史失败。已处理 %d/%d 条，请重试。": {
+    "en": "Could not clear history. Processed %d of %d entries. Try again.",
+    "ja": "履歴を削除できませんでした。%d/%d 件を処理しました。再試行してください。",
+    "pt-BR": "Não foi possível limpar o histórico. %d de %d itens processados. Tente novamente.",
+    "ru": "Не удалось очистить историю. Обработано %d из %d записей. Повторите попытку.",
+    "de": "Der Verlauf konnte nicht gelöscht werden. %d von %d Einträgen verarbeitet. Erneut versuchen."
+  },
+  "无法清空历史。请重试。": {
+    "en": "Could not clear history. Try again.",
+    "ja": "履歴を削除できませんでした。再試行してください。",
+    "pt-BR": "Não foi possível limpar o histórico. Tente novamente.",
+    "ru": "Не удалось очистить историю. Повторите попытку.",
+    "de": "Der Verlauf konnte nicht gelöscht werden. Erneut versuchen."
+  },
+  "没有可清空的历史记录。": {
+    "en": "There is no history to clear.",
+    "ja": "削除する履歴はありません。",
+    "pt-BR": "Não há histórico para limpar.",
+    "ru": "Нет записей истории для удаления.",
+    "de": "Es gibt keine Verlaufseinträge zum Löschen."
+  },
+  "已删除 %d 条历史记录。": {
+    "en": "Deleted %d history entries.",
+    "ja": "履歴を %d 件削除しました。",
+    "pt-BR": "%d itens do histórico excluídos.",
+    "ru": "Удалено записей истории: %d.",
+    "de": "%d Verlaufseinträge gelöscht."
   }
 }

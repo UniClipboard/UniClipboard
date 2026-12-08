@@ -448,11 +448,18 @@ archive contract. Opening the logs directory remains host-owned. See the
 Settings > Storage & Backup shows aggregate default-cache stored/reserved bytes
 and file/held counts through the existing service operation, paired with a
 quota meter, cache quota control, receive directory indicator, history
-retention tag-pill exclusions and local data directory/migration actions. Cache
+retention tag-pill exclusions, a confirmed clear-history action and local data
+directory/migration actions. Clear history enumerates the current unfiltered
+history through the service, then uses each record's normal deletion path.
+The action includes favorites and records excluded from automatic cleanup. It
+releases app-managed image and file content when no other holder remains. It
+does not unlink source files or files in a custom receive directory. A partial
+failure reports how many snapshot records were processed and permits retry.
+Cache
 values exclude the database, logs, user-managed receive directories and other
 user files. An explicit refresh failure marks any retained sample as previous
 data. The profile-directory opener remains host-owned. Full disk inventory,
-manual cache maintenance, clear-all history and explicit search-index
+manual cache maintenance and explicit search-index
 maintenance are not supplied by these reads. See the
 [storage receipt](../exec/desktop-settings-storage.md).
 

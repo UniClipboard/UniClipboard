@@ -525,6 +525,8 @@ func (d *viewState) confirmDialog(c *ui.Context, k desktopkit.Kit) {
 	r := k.AlertDialog(c, desktopkit.AlertDialogProps{Open: &open, Title: d.confirm, Description: desc, ConfirmLabel: confirmLabel, CancelLabel: d.tr("取消"), Destructive: true}, nil)
 	if r.Confirmed && d.live != nil {
 		switch {
+		case d.confirmID == "history:clear-all":
+			d.clearAllHistory()
 		case strings.HasPrefix(d.confirmID, "device:"):
 			id := strings.TrimPrefix(d.confirmID, "device:")
 			client := d.live.client

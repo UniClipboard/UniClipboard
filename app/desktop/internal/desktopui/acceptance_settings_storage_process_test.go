@@ -7,14 +7,19 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -221,6 +226,64 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("custom user file changed")
 	}
 	checks = append(checks, "custom destination correctly excluded after real service restart")
+	// Failure inventory: a visible-page-only clear leaves older records; image
+	// blobs or file references survive record removal; source/custom files are
+	// unlinked; a completed clear reports success before the service is empty.
+	for n := range 201 {
+		_, e := client.Submit(ctx, api.SubmitInput{RequestID: "clear-history-text-" + strconv.Itoa(n), Snapshot: clip.Snapshot{
+			Parts: []clip.Part{{Format: clip.Text, Data: []byte("clear history fixture " + strconv.Itoa(n))}},
+		}})
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	var imageBytes bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 600, 600))
+	seed := uint32(1)
+	for y := range 600 {
+		for x := range 600 {
+			seed = seed*1664525 + 1013904223
+			img.Set(x, y, color.RGBA{R: byte(seed >> 24), G: byte(seed >> 16), B: byte(seed >> 8), A: 255})
+		}
+	}
+	if e := png.Encode(&imageBytes, img); e != nil {
+		t.Fatal(e)
+	}
+	if imageBytes.Len() <= 256<<10 {
+		t.Fatal("image fixture did not require an owned blob")
+	}
+	for _, input := range []api.SubmitInput{
+		{RequestID: "clear-history-image", Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: imageBytes.Bytes()}}}},
+		{RequestID: "clear-history-file", Snapshot: clip.Snapshot{Files: []clip.File{{Name: "user-original", Path: customFile, Size: int64(len("preserve custom bytes"))}}}},
+	} {
+		if _, e := client.Submit(ctx, input); e != nil {
+			t.Fatal(e)
+		}
+	}
+	page, err := client.QueryHistory(ctx, api.HistoryQuery{Limit: 200})
+	if err != nil || len(page.Items) != 200 || page.NextCursor == "" {
+		t.Fatalf("expected a full first page before clear, got %d: %v", len(page.Items), err)
+	}
+	blobsBefore, err := os.ReadDir(filepath.Join(home, "history"))
+	if err != nil || len(blobsBefore) == 0 {
+		t.Fatalf("expected app-owned history blob before clear: %v", err)
+	}
+	deleted, total, err := clearHistorySnapshot(ctx, client)
+	if err != nil || deleted != 203 || total != 203 {
+		t.Fatalf("clear result deleted=%d total=%d err=%v", deleted, total, err)
+	}
+	page, err = client.QueryHistory(ctx, api.HistoryQuery{Limit: 200})
+	if err != nil || len(page.Items) != 0 {
+		t.Fatalf("history remains after clear: %d, %v", len(page.Items), err)
+	}
+	blobsAfter, err := os.ReadDir(filepath.Join(home, "history"))
+	if err != nil || len(blobsAfter) != 0 {
+		t.Fatalf("owned history blob remains after clear: %d, %v", len(blobsAfter), err)
+	}
+	if got, e := os.ReadFile(customFile); e != nil || string(got) != "preserve custom bytes" {
+		t.Fatal("clear changed a user-owned file")
+	}
+	checks = append(checks, "all text, image and file-reference history removed; owned image blob reclaimed; custom source preserved")
 	stop()
 	d.refreshStorageUsage()
 	drain(func() bool { return !d.storage.loading })

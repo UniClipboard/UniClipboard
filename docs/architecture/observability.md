@@ -190,9 +190,12 @@ Long-lived `unicd` instances (desktop-owned and standalone) run a periodic hang 
 (`30s` interval, `5s` probe timeout, `2` consecutive `Status` probe failures, `15m` rate limit)
 that probes both `/v1/status` and `/v1/service`, emits a categorical `WARN` `service.hang_detected`
 event (`service_probe`, `status_probe`, `goroutines`), and writes up to `4` path-redacted
-goroutine stack snapshots (`<= 512 KiB` each) to `logs/hang-*.txt`. Desktop-launched `unicd`
-stderr (`desktop-daemon.log`) includes UTC timestamps and rotates at `2 MiB`, while remaining
-excluded from exported diagnostic archives.
+goroutine stack snapshots (`<= 512 KiB` each) to `logs/hang-*.txt`.
+Desktop-launched `unicd` captures its Go stdout and stderr in `desktop-daemon.log`.
+The daemon rotates this log during writes, including after the Desktop owner exits.
+It retains the active file and one `.1` backup, each at most `2 MiB`.
+Both files stay outside exported diagnostic archives. Fatal Go runtime output
+uses the separate crash capture.
 Desktop writes categorical startup milestones to the same bounded local log
 segments before contacting unicd. The preparation and startup error screen
 offers the same diagnostic export as Settings. A still-running phase has a

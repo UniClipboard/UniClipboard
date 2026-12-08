@@ -47,10 +47,6 @@ Unix 套接字路径长度有限（macOS 约 104 字节）。使用 `UNIC_HOME` 
 
 外部 Go 插件进程启动时会收到 `UNIC_PLUGIN_DIR`，指向插件自身的目录。详见 [Go 插件开发](../plugins/develop-go)。
 
-<Callout>
-仓库中其它以 `UNIC_` 开头的变量（如 `UNIC_E2E*`、`UNIC_DESKTOP_E2E*`）仅用于测试与构建，不面向终端用户。
-</Callout>
-
 <Callout type="warn">
 不要用环境变量传递 v1 旧口令；迁移时请使用 `--passphrase-stdin`，见 [v1 迁移](../migration/v1-to-v2)。
 </Callout>

@@ -23,6 +23,7 @@ const (
 	defaultSponsorsAPIURL = "https://www.uniclipboard.app/api/v1/sponsors"
 	sponsorChannelURL     = "https://afdian.com/a/mkdir700"
 	githubRepositoryURL   = "https://github.com/UniClipboard/UniClipboard"
+	websiteURL            = "https://uniclipboard.app"
 	privacyPolicyURL      = "https://github.com/UniClipboard/UniClipboard"
 	termsOfServiceURL     = "https://github.com/UniClipboard/UniClipboard"
 	aboutMaintainersURL   = "https://github.com/UniClipboard/UniClipboard/blob/main/ABOUT.md"

@@ -7454,12 +7454,180 @@
     "ru": "Золотой",
     "de": "Gold"
   },
+  "成为赞助者": {
+    "en": "Become a Sponsor",
+    "ja": "スポンサーになる",
+    "pt-BR": "Tornar-se patrocinador",
+    "ru": "Стать спонсором",
+    "de": "Sponsor werden"
+  },
   "成为赞助者 →": {
     "en": "Become a sponsor →",
     "ja": "スポンサーになる →",
     "pt-BR": "Seja um patrocinador →",
     "ru": "Стать спонсором →",
     "de": "Sponsor werden →"
+  },
+  "发现新版本 %s": {
+    "en": "Update %s available",
+    "ja": "新バージョン %s",
+    "pt-BR": "Atualização %s disponível",
+    "ru": "Доступна версия %s",
+    "de": "Update %s verfügbar"
+  },
+  "已是最新": {
+    "en": "Up to Date",
+    "ja": "最新です",
+    "pt-BR": "Atualizado",
+    "ru": "Актуальная версия",
+    "de": "Auf dem neuesten Stand"
+  },
+  "当前版本可正常接收更新": {
+    "en": "Ready to receive updates",
+    "ja": "アップデートを受信できます",
+    "pt-BR": "Pronto para receber atualizações",
+    "ru": "Готово к получению обновлений",
+    "de": "Bereit für Updates"
+  },
+  "点击下方按钮查看并更新": {
+    "en": "Click below to review and install",
+    "ja": "下のボタンから詳細を確認して更新",
+    "pt-BR": "Clique abaixo para revisar e atualizar",
+    "ru": "Нажмите ниже, чтобы обновить",
+    "de": "Unten klicken zum Prüfen und Aktualisieren"
+  },
+  "由包管理器托管更新": {
+    "en": "Managed by package manager",
+    "ja": "パッケージマネージャで管理中",
+    "pt-BR": "Gerenciado pelo gerenciador de pacotes",
+    "ru": "Управляется пакетным менеджером",
+    "de": "Vom Paketmanager verwaltet"
+  },
+  "源码与 Star": {
+    "en": "Source & Stars",
+    "ja": "ソースとスター",
+    "pt-BR": "Código e estrelas",
+    "ru": "Код и звёзды",
+    "de": "Quellcode & Sterne"
+  },
+  "文档与下载": {
+    "en": "Docs & Downloads",
+    "ja": "ドキュメントと配布",
+    "pt-BR": "Docs e downloads",
+    "ru": "Документация",
+    "de": "Doku & Downloads"
+  },
+  "项目背景": {
+    "en": "Project & Team",
+    "ja": "プロジェクト概要",
+    "pt-BR": "Sobre o projeto",
+    "ru": "О проекте",
+    "de": "Projekt & Team"
+  },
+  "赞助支持": {
+    "en": "Sponsor",
+    "ja": "スポンサー",
+    "pt-BR": "Patrocinar",
+    "ru": "Поддержать",
+    "de": "Unterstützen"
+  },
+  "爱发电": {
+    "en": "Afdian",
+    "ja": "Afdian",
+    "pt-BR": "Afdian",
+    "ru": "Afdian",
+    "de": "Afdian"
+  },
+  "金牌赞助者 · %d": {
+    "en": "Gold Sponsors · %d",
+    "ja": "ゴールドスポンサー · %d",
+    "pt-BR": "Patrocinadores Ouro · %d",
+    "ru": "Золотые спонсоры · %d",
+    "de": "Gold-Sponsoren · %d"
+  },
+  "%d 位支持者": {
+    "en": "%d supporters",
+    "ja": "%d 人のサポーター",
+    "pt-BR": "%d apoiadores",
+    "ru": "Поддержали: %d",
+    "de": "%d Unterstützer"
+  },
+  "跨设备剪贴板同步": {
+    "en": "Cross-device clipboard sync",
+    "ja": "クロスデバイス クリップボード同期",
+    "pt-BR": "Sincronização de área de transferência entre dispositivos",
+    "ru": "Синхронизация буфера обмена между устройствами",
+    "de": "Geräteübergreifende Zwischenablage-Synchronisierung"
+  },
+  "复制版本": {
+    "en": "Copy Version",
+    "ja": "バージョンをコピー",
+    "pt-BR": "Copiar versão",
+    "ru": "Копировать версию",
+    "de": "Version kopieren"
+  },
+  "已复制版本信息": {
+    "en": "Version info copied",
+    "ja": "バージョン情報をコピーしました",
+    "pt-BR": "Informações da versão copiadas",
+    "ru": "Сведения о версии скопированы",
+    "de": "Versionsinfo kopiert"
+  },
+  "项目与资源": {
+    "en": "Resources",
+    "ja": "リソース",
+    "pt-BR": "Recursos",
+    "ru": "Ресурсы",
+    "de": "Ressourcen"
+  },
+  "GitHub 仓库": {
+    "en": "GitHub Repository",
+    "ja": "GitHub リポジトリ",
+    "pt-BR": "Repositório no GitHub",
+    "ru": "Репозиторий GitHub",
+    "de": "GitHub-Repository"
+  },
+  "查看源代码、反馈问题或点亮 Star": {
+    "en": "Browse source code, report issues, or star the project",
+    "ja": "ソースコードの閲覧、問題の報告、スターの付与",
+    "pt-BR": "Veja o código-fonte, relate problemas ou deixe uma estrela",
+    "ru": "Исходный код, сообщения об ошибках и звезда проекту",
+    "de": "Quellcode ansehen, Probleme melden oder einen Stern vergeben"
+  },
+  "前往 GitHub": {
+    "en": "Open GitHub",
+    "ja": "GitHub を開く",
+    "pt-BR": "Abrir GitHub",
+    "ru": "Открыть GitHub",
+    "de": "GitHub öffnen"
+  },
+  "官方网站": {
+    "en": "Official Website",
+    "ja": "公式サイト",
+    "pt-BR": "Site oficial",
+    "ru": "Официальный сайт",
+    "de": "Offizielle Website"
+  },
+  "下载安装包与查阅使用文档": {
+    "en": "Download installers and read the documentation",
+    "ja": "インストーラーのダウンロードとドキュメントの閲覧",
+    "pt-BR": "Baixe instaladores e consulte a documentação",
+    "ru": "Загрузка установщиков и документация",
+    "de": "Installationsdateien herunterladen und Dokumentation lesen"
+  },
+  "访问官网": {
+    "en": "Visit Website",
+    "ja": "サイトを開く",
+    "pt-BR": "Visitar site",
+    "ru": "Открыть сайт",
+    "de": "Website öffnen"
+  },
+  "了解项目背景与核心维护团队": {
+    "en": "Learn about the project and core maintainers",
+    "ja": "プロジェクトの背景とメンテナーについて",
+    "pt-BR": "Conheça o projeto e a equipe mantenedora",
+    "ru": "О проекте и основных сопровождающих",
+    "de": "Mehr über das Projekt und die Maintainer"
   },
   "去 GitHub 点 Star →": {
     "en": "Star on GitHub →",

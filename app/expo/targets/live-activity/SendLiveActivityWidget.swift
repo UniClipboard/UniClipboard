@@ -12,34 +12,34 @@ struct UniClipboardLiveActivityBundle: WidgetBundle {
 struct SendLiveActivityWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: SendActivityAttributes.self) { context in
-      LockScreenSendView(
+      LockScreenTransferView(
         attributes: context.attributes,
         state: context.state
       )
       .activityBackgroundTint(Color(.secondarySystemBackground).opacity(0.92))
       .activitySystemActionForegroundColor(.primary)
     } dynamicIsland: { context in
-      DynamicIsland {
+      let tint = statusColor(for: context.state)
+      return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
           HStack(spacing: 6) {
-            Image(systemName: statusSymbol(for: context.state.phase))
-              .font(.system(size: 18, weight: .semibold))
-              .foregroundStyle(statusColor(for: context.state.phase))
+            ExpandedLeadingRing(state: context.state)
             if !context.state.route.isEmpty {
               Text(routeBadgeText(for: context.state.route))
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.white.opacity(0.88))
+                .padding(.horizontal, 7)
                 .padding(.vertical, 2)
-                .background(Color.white.opacity(0.14), in: Capsule())
+                .background(Color.white.opacity(0.16), in: Capsule())
             }
           }
         }
 
         DynamicIslandExpandedRegion(.trailing) {
           Text(trailingBadgeText(for: context.state))
-            .font(.system(size: 13.5, weight: .bold, design: .monospaced))
-            .foregroundStyle(statusColor(for: context.state.phase))
+            .font(.system(size: 14, weight: .bold, design: .monospaced))
+            .foregroundStyle(tint)
+            .contentTransition(.numericText())
         }
 
         DynamicIslandExpandedRegion(.center) {
@@ -47,7 +47,7 @@ struct SendLiveActivityWidget: Widget {
             Text(context.state.targetSummary)
               .font(.subheadline.weight(.semibold))
               .lineLimit(1)
-            Text(context.attributes.contentTitle)
+            Text(displaySubtitle(attributes: context.attributes, state: context.state))
               .font(.caption)
               .foregroundStyle(.secondary)
               .lineLimit(1)
@@ -56,21 +56,41 @@ struct SendLiveActivityWidget: Widget {
         }
 
         DynamicIslandExpandedRegion(.bottom) {
-          ProgressView(value: clampedProgress(context.state.progress))
-            .tint(statusColor(for: context.state.phase))
-            .padding(.top, 4)
+          VStack(alignment: .leading, spacing: 6) {
+            if !context.state.etaText.isEmpty {
+              HStack {
+                Text(statusCaption(for: context.state))
+                  .font(.caption2)
+                  .foregroundStyle(.secondary)
+                Spacer()
+                Text(context.state.etaText)
+                  .font(.system(size: 11, weight: .medium, design: .monospaced))
+                  .foregroundStyle(.secondary)
+              }
+            }
+            ProgressView(value: clampedProgress(context.state.progress))
+              .tint(tint)
+          }
+          .padding(.top, 4)
         }
       } compactLeading: {
-        CompactLeadingBadge(state: context.state)
+        HStack(spacing: 5) {
+          CompactLeadingBadge(state: context.state)
+          if !context.state.route.isEmpty {
+            Text(routeBadgeText(for: context.state.route))
+              .font(.system(size: 10.5, weight: .semibold))
+              .foregroundStyle(.secondary)
+          }
+        }
       } compactTrailing: {
         Text(trailingBadgeText(for: context.state))
-          .font(.system(size: 12, weight: .semibold, design: .monospaced))
-          .foregroundStyle(statusColor(for: context.state.phase))
+          .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+          .foregroundStyle(tint)
           .contentTransition(.numericText())
       } minimal: {
         CompactLeadingBadge(state: context.state)
       }
-      .keylineTint(statusColor(for: context.state.phase))
+      .keylineTint(tint)
     }
   }
 }
@@ -79,40 +99,80 @@ private struct CompactLeadingBadge: View {
   let state: SendActivityAttributes.ContentState
 
   var body: some View {
+    let tint = statusColor(for: state)
     if isActivePhase(state.phase) {
       Gauge(value: clampedProgress(state.progress), in: 0...1) {
-        Image(systemName: "arrow.up")
-          .font(.system(size: 8, weight: .bold))
+        Image(systemName: directionArrowSymbol(for: state.direction))
+          .font(.system(size: 8.5, weight: .bold))
       }
       .gaugeStyle(.accessoryCircularCapacity)
-      .tint(.blue)
-      .scaleEffect(0.62)
-      .frame(width: 20, height: 20)
+      .tint(tint)
+      .scaleEffect(0.64)
+      .frame(width: 22, height: 22)
     } else {
-      Image(systemName: statusSymbol(for: state.phase))
+      Image(systemName: statusSymbol(for: state))
         .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(statusColor(for: state.phase))
+        .foregroundStyle(tint)
     }
   }
 }
 
-private struct LockScreenSendView: View {
+private struct ExpandedLeadingRing: View {
+  let state: SendActivityAttributes.ContentState
+
+  var body: some View {
+    let tint = statusColor(for: state)
+    if isActivePhase(state.phase) {
+      Gauge(value: clampedProgress(state.progress), in: 0...1) {
+        Image(systemName: directionArrowSymbol(for: state.direction))
+          .font(.system(size: 11, weight: .bold))
+          .foregroundStyle(tint)
+      }
+      .gaugeStyle(.accessoryCircularCapacity)
+      .tint(tint)
+      .scaleEffect(0.76)
+      .frame(width: 30, height: 30)
+    } else {
+      Image(systemName: statusSymbol(for: state))
+        .font(.system(size: 20, weight: .semibold))
+        .foregroundStyle(tint)
+    }
+  }
+}
+
+private struct LockScreenTransferView: View {
   let attributes: SendActivityAttributes
   let state: SendActivityAttributes.ContentState
 
   var body: some View {
+    let tint = statusColor(for: state)
     VStack(alignment: .leading, spacing: 10) {
-      HStack(spacing: 10) {
-        Image(systemName: statusSymbol(for: state.phase))
-          .font(.system(size: 20, weight: .semibold))
-          .foregroundStyle(statusColor(for: state.phase))
+      HStack(spacing: 11) {
+        ZStack {
+          Circle()
+            .fill(tint)
+            .frame(width: 34, height: 34)
+          Image(systemName: lockBadgeSymbol(for: state))
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white)
+        }
 
         VStack(alignment: .leading, spacing: 2) {
-          Text(state.targetSummary)
-            .font(.subheadline.weight(.semibold))
-            .lineLimit(1)
-          Text(attributes.contentTitle)
-            .font(.caption)
+          HStack(spacing: 6) {
+            Text(state.targetSummary)
+              .font(.subheadline.weight(.semibold))
+              .lineLimit(1)
+            if !state.route.isEmpty {
+              Text(routeBadgeText(for: state.route))
+                .font(.system(size: 10.5, weight: .bold))
+                .foregroundStyle(routeTint(for: state.route))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1.5)
+                .background(routeTint(for: state.route).opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
+            }
+          }
+          Text(displaySubtitle(attributes: attributes, state: state))
+            .font(.system(size: 12, weight: .regular, design: .monospaced))
             .foregroundStyle(.secondary)
             .lineLimit(1)
         }
@@ -120,14 +180,16 @@ private struct LockScreenSendView: View {
         Spacer(minLength: 8)
 
         Text(trailingBadgeText(for: state))
-          .font(.system(size: 13, weight: .bold, design: .monospaced))
-          .foregroundStyle(statusColor(for: state.phase))
+          .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+          .foregroundStyle(tint)
+          .contentTransition(.numericText())
       }
 
       ProgressView(value: clampedProgress(state.progress))
-        .tint(statusColor(for: state.phase))
+        .tint(tint)
     }
-    .padding(14)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 15)
   }
 }
 
@@ -140,8 +202,32 @@ private func clampedProgress(_ value: Double) -> Double {
   return min(1, max(0, value))
 }
 
-private func statusSymbol(for phase: String) -> String {
-  switch phase {
+private func directionArrowSymbol(for direction: String) -> String {
+  switch direction {
+  case "receive":
+    return "arrow.down"
+  case "both":
+    return "arrow.up.arrow.down"
+  default:
+    return "arrow.up"
+  }
+}
+
+private func lockBadgeSymbol(for state: SendActivityAttributes.ContentState) -> String {
+  switch state.phase {
+  case "success":
+    return "checkmark"
+  case "relay_stored":
+    return "icloud.and.arrow.up"
+  case "failed", "unconfirmed":
+    return "exclamationmark"
+  default:
+    return directionArrowSymbol(for: state.direction)
+  }
+}
+
+private func statusSymbol(for state: SendActivityAttributes.ContentState) -> String {
+  switch state.phase {
   case "success":
     return "checkmark.circle.fill"
   case "relay_stored":
@@ -149,18 +235,29 @@ private func statusSymbol(for phase: String) -> String {
   case "failed", "unconfirmed":
     return "exclamationmark.circle.fill"
   default:
-    return "arrow.up.circle.fill"
+    return state.direction == "receive" ? "arrow.down.circle.fill" : "arrow.up.circle.fill"
   }
 }
 
-private func statusColor(for phase: String) -> Color {
-  switch phase {
+private func statusColor(for state: SendActivityAttributes.ContentState) -> Color {
+  switch state.phase {
   case "success":
     return .green
   case "relay_stored":
     return .blue
   case "failed", "unconfirmed":
     return .red
+  default:
+    return state.direction == "receive" ? .green : .blue
+  }
+}
+
+private func routeTint(for route: String) -> Color {
+  switch route {
+  case "p2p":
+    return .green
+  case "hybrid":
+    return .purple
   default:
     return .blue
   }
@@ -179,9 +276,33 @@ private func routeBadgeText(for route: String) -> String {
   }
 }
 
+private func displaySubtitle(
+  attributes: SendActivityAttributes,
+  state: SendActivityAttributes.ContentState
+) -> String {
+  if !state.detailText.isEmpty {
+    return state.detailText
+  }
+  return attributes.contentTitle
+}
+
+private func statusCaption(for state: SendActivityAttributes.ContentState) -> String {
+  switch state.direction {
+  case "receive":
+    return "Receiving"
+  case "both":
+    return "Sending & receiving"
+  default:
+    return "End-to-end encrypted"
+  }
+}
+
 private func trailingBadgeText(for state: SendActivityAttributes.ContentState) -> String {
   switch state.phase {
   case "success":
+    if state.direction == "receive" {
+      return "Saved"
+    }
     return state.targetCount > 1 ? "\(state.succeededCount)/\(state.targetCount)" : "Sent"
   case "relay_stored":
     return "Relay"

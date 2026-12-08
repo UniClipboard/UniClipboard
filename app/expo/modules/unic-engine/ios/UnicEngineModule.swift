@@ -2758,6 +2758,21 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.getOperation(opID, error: $0) }
     }.runOnQueue(engineQueue)
 
+    AsyncFunction("listOperations") { () -> String in
+      let eng = try self.requireEngine()
+      return try callGoString { eng.listOperations($0) }
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("discardReceive") { (opID: String) in
+      do {
+        try self.requireEngine().discardReceive(opID)
+      } catch let err as UnicModuleException {
+        throw err
+      } catch {
+        throw UnicModuleException(formatGoError(error))
+      }
+    }.runOnQueue(engineQueue)
+
     AsyncFunction("updateSendLiveActivity") { (payloadJSON: String) -> Bool in
       return SendLiveActivityBridge.update(payloadJSON: payloadJSON)
     }

@@ -38,13 +38,26 @@ import { getURLDomain, getURLWithoutScheme, type DisplayKind } from '@/utils/dis
 import { getDomainGradient, getDomainInitial, type DomainGradient } from '@/utils/domainColor';
 import { getFileExtension, getExtensionColor, stripExtension } from '@/utils/fileTypeColor';
 import { formatFileSize } from '@/utils';
+import { useEngineOperationsStore } from '@/stores/engineOperationsStore';
 import type { ClipboardCardProps } from './ClipboardCard.types';
 
 export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
   ({ item, isLatest, isSelected, isSelectMode, onPress, onDoublePress, onLongPress, surfaceColor }) => {
     const { t } = useTranslation('home');
+    const { t: tHistory } = useTranslation('history');
+    const { theme } = useTheme();
     const { displayKind, kindLabel, relativeTime } = useClipboardCardViewModel(item);
     const { justCopied, copy } = useCopyFeedback(item, onDoublePress);
+    const activeSendProgress = useEngineOperationsStore((s) => {
+      const match = s.transfers.find(
+        (tr) => tr.direction === 'send' && tr.phase === 'active' && tr.historyId === item.profileHash
+      );
+      return match ? match.progress : null;
+    });
+    const isSendingCard = activeSendProgress !== null;
+    const sendPercent = activeSendProgress !== null ? Math.round(activeSendProgress * 100) : 0;
+    const sendBlue = theme.isDark ? '#0A84FF' : '#007AFF';
+    const sendTrack = theme.isDark ? 'rgba(235, 235, 245, 0.14)' : 'rgba(120, 120, 128, 0.16)';
     // 单击看详情、双击复制;多选模式下单击只切换选中,不识别双击,也就没有等待延迟
     const handlePress = useDoubleTap(
       () => onPress(item),
@@ -94,8 +107,12 @@ export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
             !recessed && iosCardShadow,
             {
               backgroundColor: surfaceColor ?? iosColors!.secondarySystemGroupedBackground,
-              borderColor: isSelected ? iosAccentColor : 'transparent',
-              borderWidth: isSelected ? 2.5 : 0,
+              borderColor: isSelected
+                ? iosAccentColor
+                : isSendingCard
+                  ? hexToRgba(sendBlue, 0.38)
+                  : 'transparent',
+              borderWidth: isSelected ? 2.5 : isSendingCard ? 1.5 : 0,
             },
           ]}
         >
@@ -107,7 +124,30 @@ export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
             relativeTime={relativeTime}
             isLatest={isLatest}
             surfaceColor={surfaceColor}
+            sendingPill={
+              isSendingCard && !isSelectMode ? (
+                <View
+                  testID={`history-card-sending-${item.profileHash}`}
+                  style={[styles.sendingBadge, { backgroundColor: hexToRgba(sendBlue, 0.14) }]}
+                  accessible={false}
+                >
+                  <Text style={[styles.sendingBadgeText, { color: sendBlue }]} numberOfLines={1}>
+                    {tHistory('transfer.sendingCardBadge', { percent: sendPercent })}
+                  </Text>
+                </View>
+              ) : undefined
+            }
           />
+          {isSendingCard && !isSelectMode && (
+            <View style={[styles.sendingHairlineTrack, { backgroundColor: sendTrack }]}>
+              <View
+                style={[
+                  styles.sendingHairlineFill,
+                  { width: `${Math.max(4, sendPercent)}%`, backgroundColor: sendBlue },
+                ]}
+              />
+            </View>
+          )}
           {justCopied && !isSelectMode && (
             <View
               testID={`history-card-copied-${item.profileHash}`}
@@ -147,6 +187,7 @@ interface CardBodyProps {
   /** 覆盖的卡底色(与外层 Pressable 背景一致)。SVG 渐隐遮罩/折角缺口需要与卡底色
    *  严格一致,而 SVG 不认 PlatformColor,故仅当传入字符串色值时生效。 */
   surfaceColor?: ClipboardCardProps['surfaceColor'];
+  sendingPill?: React.ReactNode;
 }
 
 // 传入 surfaceColor(字符串)时用它,否则按明暗回退 secondarySystemGroupedBackground 的实际色值
@@ -205,14 +246,18 @@ function BottomRow({
   isLatest,
   overlay,
   meta,
+  sendingPill,
 }: {
   isLatest: boolean;
   overlay?: boolean;
   meta?: string;
+  sendingPill?: React.ReactNode;
 }) {
   return (
     <View style={styles.bottomRow}>
-      {meta ? (
+      {sendingPill ? (
+        sendingPill
+      ) : meta ? (
         <Text
           style={[styles.bottomMeta, { color: iosColors!.tertiaryLabel }]}
           numberOfLines={1}
@@ -301,7 +346,7 @@ const QUOTE_MAX_CHARS = 26;
 // 超出可视区的文本对排版无贡献，截断以免超长剪贴内容拖慢布局
 const PARA_RENDER_CHARS = 400;
 
-function TextCardBody({ item, kindLabel, relativeTime, isLatest, surfaceColor }: CardBodyProps) {
+function TextCardBody({ item, kindLabel, relativeTime, isLatest, surfaceColor, sendingPill }: CardBodyProps) {
   const { theme } = useTheme();
   const text = item.text.trim();
   const isQuote = text.length <= QUOTE_MAX_CHARS;
@@ -325,7 +370,7 @@ function TextCardBody({ item, kindLabel, relativeTime, isLatest, surfaceColor }:
           <TextFadeOut color={fadeColor} />
         </View>
       )}
-      <BottomRow isLatest={isLatest} />
+      <BottomRow isLatest={isLatest} sendingPill={sendingPill} />
     </View>
   );
 }
@@ -354,6 +399,7 @@ function FileCardBody({
   relativeTime,
   isLatest,
   surfaceColor,
+  sendingPill,
 }: CardBodyProps) {
   const { t } = useTranslation('history');
   const { theme } = useTheme();
@@ -405,12 +451,12 @@ function FileCardBody({
           </View>
         </View>
       </View>
-      <BottomRow isLatest={isLatest} meta={sizeLabel} />
+      <BottomRow isLatest={isLatest} meta={sizeLabel} sendingPill={sendingPill} />
     </View>
   );
 }
 
-function ImageCardBody({ item, kindColor, kindLabel, relativeTime, isLatest }: CardBodyProps) {
+function ImageCardBody({ item, kindColor, kindLabel, relativeTime, isLatest, sendingPill }: CardBodyProps) {
   const preview = useHistoryImagePreview(item);
   return (
     <View style={styles.imageBody}>
@@ -433,7 +479,7 @@ function ImageCardBody({ item, kindColor, kindLabel, relativeTime, isLatest }: C
       <View style={styles.imageOverlay}>
         <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} overlay />
         <View style={styles.spacer} />
-        <BottomRow isLatest={isLatest} overlay />
+        <BottomRow isLatest={isLatest} overlay sendingPill={sendingPill} />
       </View>
     </View>
   );
@@ -831,4 +877,25 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   copiedBadgeText: { fontSize: 12, fontWeight: '600' },
+  sendingBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+    flexShrink: 1,
+  },
+  sendingBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  sendingHairlineTrack: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+  },
+  sendingHairlineFill: {
+    height: '100%',
+  },
 });

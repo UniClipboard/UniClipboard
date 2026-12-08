@@ -81,6 +81,17 @@ export function DefaultTopBar({
             label={
               <View style={s.pillButton} accessibilityLabel={t('a11y.more')}>
                 <Ellipsis size={22} color={iconColor} />
+                {receiveResults?.dotColor ? (
+                  <View
+                    style={[
+                      s.moreBadgeDot,
+                      {
+                        backgroundColor: receiveResults.dotColor,
+                        borderColor: theme.isDark ? '#1C1C1E' : '#FFFFFF',
+                      },
+                    ]}
+                  />
+                ) : null}
               </View>
             }
           >
@@ -276,6 +287,15 @@ const s = StyleSheet.create({
   defaultRow: { height: 44, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   actionPill: { height: 44, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center' },
   pillButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
+  moreBadgeDot: {
+    position: 'absolute',
+    top: 9,
+    right: 9,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    borderWidth: 1.5,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -4,10 +4,11 @@ import Foundation
 import ActivityKit
 #endif
 
-/// Payload decoded from JS when updating the iOS Dynamic Island send Live Activity.
+/// Payload decoded from JS when updating the iOS Dynamic Island transfer Live Activity.
 struct SendLiveActivityPayload: Decodable {
   let contentTitle: String
   let contentKind: String
+  let direction: String?
   let phase: String
   let progress: Double
   let targetSummary: String
@@ -15,12 +16,15 @@ struct SendLiveActivityPayload: Decodable {
   let succeededCount: Int
   let failedCount: Int
   let route: String
+  let detailText: String?
+  let etaText: String?
 }
 
 #if canImport(ActivityKit)
 @available(iOS 16.2, *)
 public struct SendActivityAttributes: ActivityAttributes {
   public struct ContentState: Codable, Hashable {
+    public var direction: String
     public var phase: String
     public var progress: Double
     public var targetSummary: String
@@ -28,6 +32,8 @@ public struct SendActivityAttributes: ActivityAttributes {
     public var succeededCount: Int
     public var failedCount: Int
     public var route: String
+    public var detailText: String
+    public var etaText: String
   }
 
   public var contentTitle: String
@@ -51,13 +57,16 @@ final class SendLiveActivityManager {
 
     let clamped = payload.progress.isFinite ? min(1, max(0, payload.progress)) : 0
     let state = SendActivityAttributes.ContentState(
+      direction: payload.direction ?? "send",
       phase: payload.phase,
       progress: clamped,
       targetSummary: payload.targetSummary,
       targetCount: payload.targetCount,
       succeededCount: payload.succeededCount,
       failedCount: payload.failedCount,
-      route: payload.route
+      route: payload.route,
+      detailText: payload.detailText ?? "",
+      etaText: payload.etaText ?? ""
     )
 
     let isTerminal =

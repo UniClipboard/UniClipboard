@@ -1670,6 +1670,26 @@ func (m *Engine) GetOperation(opID string) (string, error) {
 	return marshalJSON(op)
 }
 
+// ListOperations returns all operations currently retained by this instance as JSON.
+func (m *Engine) ListOperations() (string, error) {
+	ops, err := m.e.ListOperations(context.Background())
+	if err != nil {
+		return "", wrapErr(err)
+	}
+	if ops == nil {
+		ops = []engine.Operation{}
+	}
+	return marshalJSON(ops)
+}
+
+// DiscardReceive cancels an in-flight inbound peer receive operation.
+func (m *Engine) DiscardReceive(opID string) error {
+	if err := m.e.DiscardReceive(context.Background(), engine.OperationID(opID)); err != nil {
+		return wrapErr(err)
+	}
+	return nil
+}
+
 // ListDevices returns all non-revoked devices with their bindings.
 func (m *Engine) ListDevices() (string, error) {
 	ds, err := m.e.ListDevices(context.Background())

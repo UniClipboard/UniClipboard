@@ -6,7 +6,8 @@
 
 <p>
   <strong>Unic</strong> is a native, local-first clipboard workspace and cross-device sync tool for Windows, macOS, Linux, iOS, Android, and the terminal.<br />
-  Fast history search, Quick Panel, smart previews, plugins, and encrypted P2P sync. Ready to use without signing in.
+  Fast history search, Quick Panel, smart previews, plugins, and encrypted P2P sync. Ready to use without signing in.<br />
+  Trace where copies go and see what Unic's processes and plugins use.
 </p>
 
 <p>
@@ -79,6 +80,14 @@
   <tr>
     <td>🧩 <strong>Actions &amp; plugins</strong></td>
     <td>Run non-destructive Actions (transform text, strip styling, turn images or files into share links) and install Go or Lua plugins in one click from Settings.</td>
+  </tr>
+  <tr>
+    <td>🧭 <strong>Audit Log: every copy has a trail</strong></td>
+    <td>See the recorded source, processing steps, plugins, destination, and outcome of a copy in one local timeline. Unknown outcomes and collection gaps are shown clearly. Clipboard content is never stored in the audit log.</td>
+  </tr>
+  <tr>
+    <td>📊 <strong>Performance: see where resources go</strong></td>
+    <td>See current and historical CPU and memory usage for tracked Unic processes and independent plugin processes. See activity time for Lua and built-in plugins. Filter by runtime and time range to find where resources are used.</td>
   </tr>
   <tr>
     <td>⌨️ <strong>Command line</strong></td>

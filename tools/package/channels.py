@@ -267,9 +267,12 @@ end
                     "shortcuts": [["unic-desktop.exe", APP_NAME]],
                     "persist": "data",
                     "checkver": {
-                        "url": "https://api.github.com/repos/UniClipboard/UniClipboard/releases/latest",
-                        "jsonpath": "$.tag_name",
-                        "regex": r"desktop/v(?<product>\d+\.\d+\.\d+)-build\.(?<build>\d+)",
+                        "url": "https://release.uniclipboard.app/v1/desktop/stable.json",
+                        "jsonpath": "$.platforms['windows-amd64'].url",
+                        "regex": (
+                            r"/uniclipboard-(?<product>[0-9]+\.[0-9]+\.[0-9]+)"
+                            r"-build\.(?<build>[0-9]+)-windows-amd64\.update\.tar\.gz$"
+                        ),
                         "replace": "${product}.${build}",
                     },
                     "autoupdate": {
@@ -285,7 +288,10 @@ end
                         },
                         "hash": {"url": "$baseurl/SHA256SUMS.txt"},
                     },
-                    "notes": "Portable v2 data stays in the persisted data directory. Standalone CLI commands are not replaced.",
+                    "notes": [
+                        "Portable v2 data stays in the persisted data directory. Standalone CLI commands are not replaced.",
+                        "v1 history is not imported automatically. Use the Desktop setup wizard on first launch to import it.",
+                    ],
                 },
             )
         elif channel == "winget":

@@ -5,6 +5,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -259,6 +260,56 @@ end
             report["checks"].append("generated Ruby livecheck filters mixed releases")
         else:
             report["not_run"].append("Ruby livecheck fixture (Ruby 2.7+ unavailable)")
+        scoop = json.loads((output / "scoop/uniclipboard.json").read_text())
+        checkver = scoop["checkver"]
+        assert checkver["url"] == "https://release.uniclipboard.app/v1/desktop/stable.json"
+        assert checkver["jsonpath"] == "$.platforms['windows-amd64'].url"
+        # Scoop uses .NET named captures; map only that syntax for this fixture.
+        selector = re.compile(checkver["regex"].replace("(?<", "(?P<"))
+        discovery = "https://release.uniclipboard.app/artifacts/"
+        stable_url = discovery + (
+            "desktop/2.3.0/build.10/uniclipboard-2.3.0-build.10-windows-amd64.update.tar.gz"
+        )
+        stable = selector.search(stable_url)
+        assert stable is not None
+        version = (
+            checkver["replace"]
+            .replace("${product}", stable["product"])
+            .replace("${build}", stable["build"])
+        )
+        assert version == "2.3.0.10"
+        for other in (
+            "android/v3.4.0-build.229",
+            "ios/v3.3.0-build.233",
+            "desktop/v9.0.0-build.99",
+            stable_url.replace("-build.10-", "-build.10-alpha-"),
+            stable_url.replace("windows-amd64", "windows-arm64"),
+            stable_url.replace(".update.tar.gz", "-portable.zip"),
+        ):
+            assert not selector.search(other)
+        for arch, label in (("amd64", "64bit"), ("arm64", "arm64")):
+            portable = inputs / f"windows-{arch}/fixture-windows-{arch}.portable.zip"
+            assert scoop["architecture"][label] == {
+                "url": f"{base_url}/{portable.name}",
+                "hash": sha(portable),
+            }
+            resolved = (
+                scoop["autoupdate"]["architecture"][label]["url"]
+                .replace("$matchProduct", stable["product"])
+                .replace("$matchBuild", stable["build"])
+            )
+            assert resolved == (
+                "https://github.com/UniClipboard/UniClipboard/releases/download/"
+                f"desktop%2Fv2.3.0-build.10/uniclipboard-2.3.0-build.10-windows-{arch}-portable.zip"
+            )
+        assert scoop["autoupdate"]["hash"]["url"] == "$baseurl/SHA256SUMS.txt"
+        assert any(
+            "Desktop setup wizard" in note and "v1 history" in note
+            for note in scoop["notes"]
+        )
+        report["checks"].append(
+            "Scoop uses the Desktop Stable feed; portable URLs, hashes and v1 import note verified"
+        )
         for suffix, kind in (
             (".installer.yaml", "installer"),
             (".yaml", "version"),

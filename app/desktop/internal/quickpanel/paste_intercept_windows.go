@@ -82,18 +82,30 @@ func (h *ctrlVHook) run(ready chan<- error) {
 
 	h.threadID = windows.GetCurrentThreadId()
 	var msg hookMessage
-	peekHookMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0)
+	_, _, _ = peekHookMessage.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0)
+	var module windows.Handle
+	if err := windows.GetModuleHandleEx(windows.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, nil, &module); err != nil {
+		ready <- err
+		return
+	}
+	for _, proc := range []*windows.LazyProc{waitHookMessage, callNextHook, postHookMessage} {
+		if err := proc.Find(); err != nil {
+			ready <- err
+			return
+		}
+	}
+	h.vDown = keyIsDown('V')
+	currentCtrlVHook.Store(h)
+	defer currentCtrlVHook.CompareAndSwap(h, nil)
 
-	handle, _, err := setKeyboardHook.Call(keyboardLowLevelHook, ctrlVCallback(), 0, 0)
+	handle, _, err := setKeyboardHook.Call(keyboardLowLevelHook, ctrlVCallback(), uintptr(module), 0)
 	if handle == 0 {
 		ready <- err
 		return
 	}
-	currentCtrlVHook.Store(h)
 	ready <- nil
 
 	defer func() {
-		currentCtrlVHook.CompareAndSwap(h, nil)
 		removeKeyboardHook.Call(handle)
 	}()
 

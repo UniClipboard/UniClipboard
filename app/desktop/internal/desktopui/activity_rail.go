@@ -121,6 +121,9 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 		crit := desktopkit.StatusCritical
 		return &crit
 	}
+	if tone := d.transferSidebarBadgeTone(); tone != nil {
+		return tone
+	}
 	if d.settingsHasWarning() {
 		warn := desktopkit.StatusWarning
 		return &warn
@@ -195,11 +198,20 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 
 func (d *viewState) renderActivityRail(c *ui.Context, k desktopkit.Kit, compactStrip bool) {
 	top, bottom := d.activityRailItems()
+	transferVisible := d.sidebarTransferVisible()
+	var transferSlot func()
+	if transferVisible {
+		transferSlot = func() {
+			d.sidebarTransferCenter(c.Key("transfer-center"), k, compactStrip)
+		}
+	}
 	clicked := k.ActivityRail(c, desktopkit.ActivityRailProps{
-		Label:        d.tr("工作区"),
-		TopItems:     top,
-		BottomItems:  bottom,
-		CompactStrip: compactStrip,
+		Label:             d.tr("工作区"),
+		TopItems:          top,
+		BottomItems:       bottom,
+		BottomSlot:        transferSlot,
+		BottomSlotVisible: transferVisible,
+		CompactStrip:      compactStrip,
 	})
 	if clicked == "" {
 		return

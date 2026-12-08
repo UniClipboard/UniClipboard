@@ -9,60 +9,117 @@ import (
 func scenarioCompositionTransfer(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		half := 50.0
-		props := TransferStatusProps{
-			Label: "Delivery to Phone", Title: "Phone", Status: "Sending", Summary: "1 of 2 files",
-			Tone: StatusInfo, Value: &half, Retryable: true,
-			Items: []TransferStatusItem{
-				{ID: "1", Label: "a.png", Status: "Done", Tone: StatusPositive, Bytes: "1 MB"},
-				{ID: "2", Label: "b.zip", Status: "Sending", Tone: StatusInfo, Value: &half, Bytes: "5 of 10 MB"},
-				{ID: "3", Label: "c.txt", Status: "Failed", Tone: StatusCritical, Reason: "Disk full"},
-			},
+		open := false
+		filter := "all"
+		cancelledID := ""
+		retriedID := ""
+		cleared := 0
+
+		props := func() TransferCenterProps {
+			return TransferCenterProps{
+				Visible:            true,
+				Open:               &open,
+				Filter:             &filter,
+				TriggerLabel:       "Transfers",
+				Title:              "Transfer Tasks",
+				CountLabel:         "Active 1",
+				ActiveCount:        1,
+				TotalCount:         2,
+				DoneCount:          1,
+				FailedCount:        1,
+				Direction:          TransferDirBoth,
+				Tone:               StatusInfo,
+				Progress:           &half,
+				Badge:              "2",
+				BadgeTone:          StatusInfo,
+				ClearFinishedLabel: "Clear finished",
+				CloseLabel:         "Close",
+				TabAllLabel:        "All",
+				TabActiveLabel:     "Active",
+				TabDoneLabel:       "Done",
+				FooterLeft:         "1 receiving · 1 sending",
+				FooterRight:        "Closing keeps transfers running",
+				Tasks: []TransferTaskItem{
+					{
+						ID:          "rx-1",
+						Direction:   TransferDirReceive,
+						Kind:        TransferKindFolder,
+						State:       TransferStateActive,
+						Title:       "Design Assets",
+						StatusText:  "50%",
+						StatusTone:  StatusInfo,
+						Subtitle:    "From MacBook · Direct",
+						Progress:    &half,
+						MetaLeft:    "5 MB / 10 MB",
+						MetaRight:   "4.2 MB/s",
+						CanCancel:   true,
+						CancelLabel: "Discard receive",
+					},
+					{
+						ID:         "tx-1",
+						Direction:  TransferDirSend,
+						Kind:       TransferKindFile,
+						State:      TransferStateFailed,
+						Title:      "release.dmg",
+						StatusText: "Failed",
+						StatusTone: StatusCritical,
+						Subtitle:   "Delivered 0/1",
+						Targets: []TransferTargetRow{
+							{ID: "t1", Name: "Workstation", Status: "Failed", Tone: StatusCritical, Progress: 30, Reason: "Connection timed out"},
+						},
+						CanRetry:    true,
+						RetryLabel:  "Retry",
+						CanRemove:   true,
+						RemoveLabel: "Remove",
+					},
+				},
+				OnCancelTask:    func(id string) { cancelledID = id },
+				OnRetryTask:     func(id string) { retriedID = id },
+				OnClearFinished: func() { cleared++ },
+			}
 		}
-		retries := 0
+
 		view := func(c *ui.Context) {
 			k.Apply(c)
 			ui.Row(c).Padding(40).Children(func() {
-				if k.TransferStatus(c, props).Retry {
-					retries++
-				}
+				k.TransferCenter(c, props())
 			})
 		}
-		tt := compositionTester(t, view, 700, 500)
-		if tt.HasText("b.zip") {
-			t.Fatal("details open before hover")
+
+		tt := compositionTester(t, view, 800, 600)
+		// Closed by default during active transfers.
+		if tt.HasText("Design Assets") {
+			t.Fatal("transfer popover should be closed by default")
 		}
-		rect, ok := tt.Find("Delivery to Phone")
-		_ = rect
-		if err := tt.Click("Delivery to Phone"); err != nil || retries != 1 {
-			t.Fatalf("retry click: %v %d (found=%v)", err, retries, ok)
+		if err := tt.Click("Transfers"); err != nil {
+			t.Fatalf("click transfer trigger: %v", err)
 		}
 		tt.Frame()
-		for _, s := range []string{"Phone", "1 of 2 files", "b.zip", "5 of 10 MB", "Disk full"} {
+		for _, s := range []string{"Transfer Tasks", "Design Assets", "5 MB / 10 MB", "release.dmg", "Connection timed out"} {
 			if !tt.HasText(s) {
-				t.Fatalf("details missing %q: %v", s, tt.Texts())
+				t.Fatalf("popover missing %q: %v", s, tt.Texts())
 			}
+		}
+		if err := tt.Click("Discard receive"); err != nil || cancelledID != "rx-1" {
+			t.Fatalf("cancel click: err=%v id=%q", err, cancelledID)
+		}
+		if err := tt.Click("Retry"); err != nil || retriedID != "tx-1" {
+			t.Fatalf("retry click: err=%v id=%q", err, retriedID)
+		}
+		if err := tt.Click("Clear finished"); err != nil || cleared != 1 {
+			t.Fatalf("clear finished click: err=%v cleared=%d", err, cleared)
 		}
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
-		if tt.HasText("b.zip") {
-			t.Fatal("Escape did not close the details")
+		if tt.HasText("Design Assets") {
+			t.Fatal("Escape did not close the transfer popover")
 		}
 
-		// Disabled: click never retries.
-		props.Disabled = true
-		tt = compositionTester(t, view, 700, 500)
-		_ = tt.Click("Delivery to Phone")
-		if retries != 1 {
-			t.Fatalf("disabled retried: %d", retries)
-		}
-
-		// Every tone draws an indicator.
-		for _, tone := range []StatusTone{StatusNeutral, StatusPositive, StatusInfo, StatusWarning, StatusCritical} {
-			compositionTester(t, func(c *ui.Context) {
-				k.Apply(c)
-				k.TransferIndicator(c, tone, nil, "x")
-				k.TransferIndicator(c.Key(1), tone, &half, "x")
-			}, 100, 100).Frame()
-		}
+		// Hidden state renders nothing.
+		hidden := false
+		compositionTester(t, func(c *ui.Context) {
+			k.Apply(c)
+			k.TransferCenter(c, TransferCenterProps{Visible: false, Open: &hidden, TriggerLabel: "Transfers"})
+		}, 200, 200).Frame()
 	})
 }

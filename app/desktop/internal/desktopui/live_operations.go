@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -15,11 +18,18 @@ import (
 )
 
 const (
-	transferRecentBannerWindow = 8 * time.Second
-	transferFallbackPollPeriod = 500 * time.Millisecond
-	receiveToastMinBytes       = 256 * 1024 // 256 KiB
-	toastIDReceivePrefix       = "receive-op:"
+	transferRecentBannerWindow  = 8 * time.Second
+	transferFallbackPollPeriod  = 500 * time.Millisecond
+	transferAntiFlickerBytes    = 1024 * 1024 // 1 MiB (aligned with mobile)
+	transferReceiveMinBytes     = 256 * 1024  // 256 KiB for generic receive payloads
+	transferAntiFlickerDuration = 300 * time.Millisecond
 )
+
+type transferSpeedSample struct {
+	bytes    int64
+	at       time.Time
+	speedBps float64
+}
 
 type historyRetry struct {
 	targets   []engine.TargetStatus
@@ -79,21 +89,97 @@ func (l *liveState) loadOperations(d *viewState) {
 	}()
 }
 
-func shouldShowReceiveToast(r *engine.ReceiveOperation) bool {
-	if r == nil || r.State != engine.ReceiveReceiving {
+func transferOpHasFailure(op engine.Operation) bool {
+	if op.Kind == engine.OperationReceive {
+		return op.Receive != nil && op.Receive.State == engine.ReceiveFailed
+	}
+	for _, t := range op.Targets {
+		if t.State == engine.TargetFailed || t.State == engine.TargetDiscarded || t.State == engine.TargetInterrupted {
+			return true
+		}
+	}
+	return false
+}
+
+func shouldTrackReceiveOp(op engine.Operation, now time.Time) bool {
+	r := op.Receive
+	if r == nil || r.State == engine.ReceiveDiscarded {
 		return false
 	}
-	if r.FileCount > 0 || r.ContentKind == "file" || r.ContentKind == "directory" || r.ContentKind == "mixed" {
+	if r.State == engine.ReceiveFailed {
 		return true
 	}
-	return r.Progress.TotalBytes >= receiveToastMinBytes
+	if r.FileCount > 0 || r.ContentKind == "file" || r.ContentKind == "directory" || r.ContentKind == "mixed" || r.ContentKind == "image" {
+		return true
+	}
+	if r.Progress.TotalBytes >= transferReceiveMinBytes {
+		return true
+	}
+	endMs := now.UnixMilli()
+	if op.Done() && op.UpdatedAtMs > 0 {
+		endMs = op.UpdatedAtMs
+	}
+	return op.CreatedAtMs > 0 && endMs-op.CreatedAtMs >= transferAntiFlickerDuration.Milliseconds()
+}
+
+func shouldTrackSendOp(op engine.Operation, manualReqID engine.RequestID, now time.Time) bool {
+	if len(op.Targets) == 0 {
+		return false
+	}
+	if manualReqID != "" && op.RequestID == manualReqID {
+		return true
+	}
+	if transferOpHasFailure(op) {
+		return true
+	}
+	for _, t := range op.Targets {
+		if t.Progress != nil && t.Progress.TotalBytes >= transferAntiFlickerBytes {
+			return true
+		}
+	}
+	endMs := now.UnixMilli()
+	if op.Done() && op.UpdatedAtMs > 0 {
+		endMs = op.UpdatedAtMs
+	}
+	return op.CreatedAtMs > 0 && endMs-op.CreatedAtMs >= transferAntiFlickerDuration.Milliseconds()
+}
+
+func (l *liveState) updateTransferSpeed(opID string, bytes int64, now time.Time, active bool) float64 {
+	if l.transferSpeeds == nil {
+		l.transferSpeeds = map[string]transferSpeedSample{}
+	}
+	if !active {
+		delete(l.transferSpeeds, opID)
+		return 0
+	}
+	prev, ok := l.transferSpeeds[opID]
+	if !ok {
+		l.transferSpeeds[opID] = transferSpeedSample{bytes: bytes, at: now}
+		return 0
+	}
+	dt := now.Sub(prev.at)
+	dBytes := bytes - prev.bytes
+	if dt >= 180*time.Millisecond && dBytes >= 0 {
+		instant := float64(dBytes) / dt.Seconds()
+		smoothed := instant
+		if prev.speedBps > 0 {
+			smoothed = prev.speedBps*0.65 + instant*0.35
+		}
+		l.transferSpeeds[opID] = transferSpeedSample{bytes: bytes, at: now, speedBps: smoothed}
+		return smoothed
+	}
+	return prev.speedBps
 }
 
 func (l *liveState) applyOperations(ops []engine.Operation) {
 	now := time.Now()
 	byHistory := make(map[string]engine.Operation, len(ops))
 	active := make([]engine.Operation, 0, len(ops))
-	receives := make([]engine.Operation, 0, 2)
+	tracked := make([]engine.Operation, 0, len(ops))
+	prevTracked := make(map[string]struct{}, len(l.transferOps))
+	for _, op := range l.transferOps {
+		prevTracked[string(op.ID)] = struct{}{}
+	}
 	seenReceives := make(map[string]struct{}, 2)
 	seenRetries := make(map[engine.RequestID]struct{}, len(l.retryTargets))
 	var operationsByID map[engine.OperationID]engine.Operation
@@ -107,6 +193,10 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 	var nextExpiry time.Time
 
 	for _, op := range ops {
+		id := string(op.ID)
+		_, isDismissed := l.dismissedTransfers[id]
+		_, wasTracked := prevTracked[id]
+
 		switch op.Kind {
 		case engine.OperationSend:
 			retry, retried := l.retryTargets[op.RequestID]
@@ -132,27 +222,56 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 			if !op.Done() {
 				hasInFlight = true
 				active = append(active, op)
-				continue
+			} else {
+				age := now.Sub(time.UnixMilli(op.UpdatedAtMs))
+				if age >= 0 && age <= transferRecentBannerWindow {
+					active = append(active, op)
+					exp := time.UnixMilli(op.UpdatedAtMs).Add(transferRecentBannerWindow)
+					if nextExpiry.IsZero() || exp.Before(nextExpiry) {
+						nextExpiry = exp
+					}
+				}
 			}
-			age := now.Sub(time.UnixMilli(op.UpdatedAtMs))
-			if age >= 0 && age <= transferRecentBannerWindow {
-				active = append(active, op)
-				exp := time.UnixMilli(op.UpdatedAtMs).Add(transferRecentBannerWindow)
-				if nextExpiry.IsZero() || exp.Before(nextExpiry) {
-					nextExpiry = exp
+			if !isDismissed && shouldTrackSendOp(op, l.sendRequest, now) {
+				if !op.Done() || wasTracked || transferOpHasFailure(op) || now.Sub(time.UnixMilli(op.UpdatedAtMs)) <= transferRecentBannerWindow {
+					tracked = append(tracked, op)
 				}
 			}
 		case engine.OperationReceive:
-			id := string(op.ID)
 			if !op.Done() {
 				hasInFlight = true
 				seenReceives[id] = struct{}{}
-				if _, locallyDiscarded := l.discardedReceives[id]; !locallyDiscarded && shouldShowReceiveToast(op.Receive) {
-					receives = append(receives, op)
+			}
+			if _, locallyDiscarded := l.discardedReceives[id]; locallyDiscarded {
+				continue
+			}
+			if !isDismissed && shouldTrackReceiveOp(op, now) {
+				if !op.Done() || wasTracked || transferOpHasFailure(op) || now.Sub(time.UnixMilli(op.UpdatedAtMs)) <= transferRecentBannerWindow {
+					if op.Receive != nil {
+						l.updateTransferSpeed(id, op.Receive.Progress.BytesReceived, now, !op.Done())
+					}
+					tracked = append(tracked, op)
 				}
 			}
 		}
 	}
+
+	// Keep unified chronological order (newest CreatedAtMs first) so completing a
+	// task never reorders or teleports its row inside the popover.
+	sort.SliceStable(tracked, func(i, j int) bool {
+		ci, cj := tracked[i].CreatedAtMs, tracked[j].CreatedAtMs
+		if ci == 0 {
+			ci = tracked[i].UpdatedAtMs
+		}
+		if cj == 0 {
+			cj = tracked[j].UpdatedAtMs
+		}
+		if ci != cj {
+			return ci > cj
+		}
+		return tracked[i].ID > tracked[j].ID
+	})
+
 	for req, retry := range l.retryTargets {
 		if _, ok := seenRetries[req]; !ok && (retry.seen || (!retry.expiresAt.IsZero() && now.After(retry.expiresAt))) {
 			delete(l.retryTargets, req)
@@ -165,7 +284,10 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 	}
 	l.opsByHistory = byHistory
 	l.activeOps = active
-	l.activeReceives = receives
+	l.transferOps = tracked
+	if hasInFlight {
+		l.transferAutoHideAt = time.Time{}
+	}
 	switch {
 	case hasInFlight:
 		l.opsNextRefresh = now.Add(transferFallbackPollPeriod)
@@ -219,14 +341,17 @@ func (d *viewState) discardReceive(opID string) {
 	if l.discardedReceives == nil {
 		l.discardedReceives = map[string]struct{}{}
 	}
-	l.discardedReceives[opID] = struct{}{}
-	kept := l.activeReceives[:0]
-	for _, op := range l.activeReceives {
-		if string(op.ID) != opID {
-			kept = append(kept, op)
-		}
+	if l.dismissedTransfers == nil {
+		l.dismissedTransfers = map[string]struct{}{}
 	}
-	l.activeReceives = kept
+	l.discardedReceives[opID] = struct{}{}
+	l.dismissedTransfers[opID] = struct{}{}
+	l.transferOps = slices.DeleteFunc(l.transferOps, func(op engine.Operation) bool {
+		return string(op.ID) == opID
+	})
+	if len(l.transferOps) == 0 && l.sendCancel == nil {
+		d.transferPopoverOpen = false
+	}
 	client := l.client
 	if client == nil {
 		return
@@ -239,70 +364,229 @@ func (d *viewState) discardReceive(opID string) {
 	}()
 }
 
-func (d *viewState) receiveToastTitle(r *engine.ReceiveOperation) string {
-	peer := d.peerDisplayName(r.PeerID, r.BackendID)
-	switch {
-	case r.ContentKind == "directory":
-		return fmt.Sprintf(d.tr("正在接收来自 %s 的文件夹"), peer)
-	case r.FileCount > 1:
-		return fmt.Sprintf(d.tr("正在接收 %d 个文件（来自 %s）"), r.FileCount, peer)
-	case r.FileCount == 1 || r.ContentKind == "file":
-		return fmt.Sprintf(d.tr("正在接收来自 %s 的文件"), peer)
-	case r.ContentKind == "image":
-		return fmt.Sprintf(d.tr("正在接收来自 %s 的图片"), peer)
-	default:
-		return fmt.Sprintf(d.tr("正在接收来自 %s 的内容"), peer)
+func (d *viewState) dismissTransferOp(opID string) {
+	l := d.live
+	if l == nil || opID == "" {
+		return
+	}
+	if l.dismissedTransfers == nil {
+		l.dismissedTransfers = map[string]struct{}{}
+	}
+	l.dismissedTransfers[opID] = struct{}{}
+	l.transferOps = slices.DeleteFunc(l.transferOps, func(op engine.Operation) bool {
+		return string(op.ID) == opID
+	})
+	if len(l.transferOps) == 0 && l.sendCancel == nil {
+		d.transferPopoverOpen = false
+		l.transferAutoHideAt = time.Time{}
 	}
 }
 
-func (d *viewState) syncReceiveToasts() {
+func (d *viewState) clearFinishedTransfers() {
 	l := d.live
-	activeIDs := map[string]struct{}{}
-	if l != nil {
-		for _, op := range l.activeReceives {
-			if op.Receive == nil {
-				continue
-			}
-			opID := string(op.ID)
-			toastID := toastIDReceivePrefix + opID
-			activeIDs[toastID] = struct{}{}
-			if d.receiveToastIDs == nil {
-				d.receiveToastIDs = map[string]struct{}{}
-			}
-			d.receiveToastIDs[toastID] = struct{}{}
-
-			var progress *float32
-			desc := d.tr("正在接收…")
-			if op.Receive.Progress.TotalBytes > 0 {
-				frac := float32(math.Max(0, math.Min(1, float64(op.Receive.Progress.BytesReceived)/float64(op.Receive.Progress.TotalBytes))))
-				progress = &frac
-				pct := int(math.Round(float64(frac) * 100))
-				desc = fmt.Sprintf("%d%% · %s / %s", pct, humanBytes(op.Receive.Progress.BytesReceived), humanBytes(op.Receive.Progress.TotalBytes))
-			}
-			d.toasts.SyncPersistent(toastID, d.receiveToastTitle(op.Receive), desktopkit.ToastOptions{
-				Status:      desktopkit.ToastInformation,
-				Loading:     true,
-				Description: desc,
-				Progress:    progress,
-				CloseLabel:  d.tr("放弃接收"),
-				OnDismiss: func() {
-					if d.suppressReceiveToastDiscard {
-						return
-					}
-					d.discardReceive(opID)
-				},
-			})
-		}
+	if l == nil {
+		return
 	}
-	for toastID := range d.receiveToastIDs {
-		if _, ok := activeIDs[toastID]; ok {
+	if l.dismissedTransfers == nil {
+		l.dismissedTransfers = map[string]struct{}{}
+	}
+	kept := l.transferOps[:0]
+	for _, op := range l.transferOps {
+		if !op.Done() {
+			kept = append(kept, op)
 			continue
 		}
-		d.suppressReceiveToastDiscard = true
-		d.toasts.Dismiss(toastID)
-		d.suppressReceiveToastDiscard = false
-		delete(d.receiveToastIDs, toastID)
+		l.dismissedTransfers[string(op.ID)] = struct{}{}
 	}
+	l.transferOps = kept
+	l.transferAutoHideAt = time.Time{}
+	if len(l.transferOps) == 0 && l.sendCancel == nil {
+		d.transferPopoverOpen = false
+	}
+}
+
+func (d *viewState) reconcileTransferAutoHide(now time.Time) (autoHideSec int) {
+	l := d.live
+	if l == nil {
+		return 0
+	}
+	pending := l.sendCancel != nil
+	hasActive := pending
+	hasFailed := false
+	for _, op := range l.transferOps {
+		if !op.Done() {
+			hasActive = true
+		} else if transferOpHasFailure(op) {
+			hasFailed = true
+		}
+	}
+	if hasActive || hasFailed || len(l.transferOps) == 0 {
+		l.transferAutoHideAt = time.Time{}
+		return 0
+	}
+	if d.transferPopoverOpen {
+		// Pause auto-hide countdown while the popover is open.
+		l.transferAutoHideAt = time.Time{}
+		return 0
+	}
+	if l.transferAutoHideAt.IsZero() {
+		l.transferAutoHideAt = now.Add(transferRecentBannerWindow)
+	}
+	rem := l.transferAutoHideAt.Sub(now)
+	if rem <= 0 {
+		// Auto-hide expired: dismiss finished batch so the next transfer starts fresh.
+		if l.dismissedTransfers == nil {
+			l.dismissedTransfers = map[string]struct{}{}
+		}
+		for _, op := range l.transferOps {
+			l.dismissedTransfers[string(op.ID)] = struct{}{}
+		}
+		l.transferOps = nil
+		l.transferAutoHideAt = time.Time{}
+		d.transferPopoverOpen = false
+		return 0
+	}
+	if l.opsNextRefresh.IsZero() || now.Add(500*time.Millisecond).Before(l.opsNextRefresh) {
+		l.opsNextRefresh = now.Add(500 * time.Millisecond)
+	}
+	return int(math.Ceil(rem.Seconds()))
+}
+
+func (d *viewState) sidebarTransferVisible() bool {
+	l := d.live
+	if l == nil {
+		return false
+	}
+	d.reconcileTransferAutoHide(time.Now())
+	return l.sendCancel != nil || len(l.transferOps) > 0
+}
+
+func (d *viewState) transferSidebarBadgeTone() *desktopkit.StatusTone {
+	l := d.live
+	if l == nil {
+		return nil
+	}
+	d.reconcileTransferAutoHide(time.Now())
+	if l.sendCancel != nil {
+		info := desktopkit.StatusInfo
+		return &info
+	}
+	hasActive, hasFailed := false, false
+	for _, op := range l.transferOps {
+		if !op.Done() {
+			hasActive = true
+		} else if transferOpHasFailure(op) {
+			hasFailed = true
+		}
+	}
+	switch {
+	case hasFailed:
+		crit := desktopkit.StatusCritical
+		return &crit
+	case hasActive:
+		info := desktopkit.StatusInfo
+		return &info
+	default:
+		return nil
+	}
+}
+
+func (d *viewState) receiveTaskTitle(r *engine.ReceiveOperation) string {
+	peer := d.peerDisplayName(r.PeerID, r.BackendID)
+	switch {
+	case r.ContentKind == "directory":
+		return fmt.Sprintf(d.tr("来自 %s 的文件夹"), peer)
+	case r.FileCount > 1:
+		return fmt.Sprintf(d.tr("%d 个文件（来自 %s）"), r.FileCount, peer)
+	case r.FileCount == 1 || r.ContentKind == "file":
+		return fmt.Sprintf(d.tr("来自 %s 的文件"), peer)
+	case r.ContentKind == "image":
+		return fmt.Sprintf(d.tr("来自 %s 的图片"), peer)
+	default:
+		return fmt.Sprintf(d.tr("来自 %s 的内容"), peer)
+	}
+}
+
+func (d *viewState) sendTaskTitleAndKind(op engine.Operation) (string, desktopkit.TransferTaskKind) {
+	if op.HistoryID == "" {
+		return d.tr("发送内容"), desktopkit.TransferKindFile
+	}
+	id := string(op.HistoryID)
+	for i := range d.entries {
+		if d.entries[i].id == id {
+			return d.entries[i].title, transferKindFromContentKind(d.entries[i].kind)
+		}
+	}
+	if d.live == nil {
+		return d.tr("发送内容"), desktopkit.TransferKindFile
+	}
+	if det, ok := d.live.details[id]; ok && strings.TrimSpace(det.title) != "" {
+		return det.title, transferKindFromContentKind(det.kind)
+	}
+	if item, ok := d.live.items[id]; ok {
+		return d.tr("剪贴板内容"), transferKindFromHistoryItem(item)
+	}
+	return d.tr("发送内容"), desktopkit.TransferKindFile
+}
+
+func transferKindFromContentKind(k desktopkit.ContentKind) desktopkit.TransferTaskKind {
+	switch k {
+	case desktopkit.KindFolder:
+		return desktopkit.TransferKindFolder
+	case desktopkit.KindImage:
+		return desktopkit.TransferKindImage
+	case desktopkit.KindText, desktopkit.KindCode:
+		return desktopkit.TransferKindText
+	default:
+		return desktopkit.TransferKindFile
+	}
+}
+
+func transferKindFromHistoryItem(item api.HistoryItem) desktopkit.TransferTaskKind {
+	switch item.Kind {
+	case "directory":
+		return desktopkit.TransferKindFolder
+	case "image":
+		return desktopkit.TransferKindImage
+	case "text", "html", "rtf":
+		return desktopkit.TransferKindText
+	default:
+		return desktopkit.TransferKindFile
+	}
+}
+
+func receiveTaskKind(r *engine.ReceiveOperation) desktopkit.TransferTaskKind {
+	if r == nil {
+		return desktopkit.TransferKindFile
+	}
+	switch r.ContentKind {
+	case "directory":
+		return desktopkit.TransferKindFolder
+	case "image":
+		return desktopkit.TransferKindImage
+	case "text", "html", "rtf":
+		return desktopkit.TransferKindText
+	default:
+		return desktopkit.TransferKindFile
+	}
+}
+
+func (d *viewState) peerConnectionRouteLabel(peerID engine.DeviceID) string {
+	id := string(peerID)
+	for _, dev := range d.devices {
+		if dev.id != id && dev.deviceID != id {
+			continue
+		}
+		for _, b := range dev.bindings {
+			switch b.connectionPath {
+			case "direct":
+				return d.tr("直连")
+			case "derp", "peer_relay":
+				return d.tr("中转")
+			}
+		}
+	}
+	return ""
 }
 
 func targetErrorText(d *viewState, err *engine.Error) string {
@@ -359,14 +643,12 @@ func (d *viewState) failedTargetPresentation(t engine.TargetStatus, external boo
 	return desktopkit.StatusCritical, d.tr("发送失败"), targetErrorText(d, t.Error)
 }
 
-func (d *viewState) transferTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.TransferStatusItem {
+func (d *viewState) transferTargetRow(idPrefix string, t engine.TargetStatus) desktopkit.TransferTargetRow {
 	name, _, external, _ := d.deliveryTargetMeta(t)
-	item := desktopkit.TransferStatusItem{
-		ID:    idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID,
-		Label: name,
-	}
-	if external {
-		item.Image = d.syncPluginImage(string(t.BackendID))
+	row := desktopkit.TransferTargetRow{
+		ID:       idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID,
+		Name:     name,
+		Progress: -1,
 	}
 	formatBytes := func(p *engine.TransferProgress) string {
 		if p == nil || p.TotalBytes <= 0 {
@@ -376,154 +658,490 @@ func (d *viewState) transferTargetItem(idPrefix string, t engine.TargetStatus) d
 	}
 	switch t.State {
 	case engine.TargetQueued:
-		item.Tone = desktopkit.StatusNeutral
-		item.Status = d.tr("排队中")
+		row.Tone = desktopkit.StatusNeutral
+		row.Status = d.tr("排队中")
+		row.Queued = true
+		row.Progress = 8
 	case engine.TargetSending:
-		item.Tone = desktopkit.StatusInfo
+		row.Tone = desktopkit.StatusInfo
 		if t.ReceiptStage == engine.ReceiptStageLocalWritten {
-			item.Status = d.tr("等待对端确认…")
-			item.Bytes = formatBytes(t.Progress)
+			row.Status = d.tr("等待对端确认…")
+			row.Progress = 94
 		} else if t.Progress != nil && t.Progress.TotalBytes > 0 {
 			pct := math.Max(0, math.Min(100, float64(t.Progress.BytesSent)*100/float64(t.Progress.TotalBytes)))
-			item.Value = &pct
-			item.Status = fmt.Sprintf("%d%%", int(math.Round(pct)))
-			item.Bytes = formatBytes(t.Progress)
+			row.Progress = pct
+			row.Status = fmt.Sprintf("%d%% · %s", int(math.Round(pct)), formatBytes(t.Progress))
 		} else {
-			item.Status = d.tr("正在传输")
+			row.Status = d.tr("正在传输")
+			row.Progress = -1
 		}
 	case engine.TargetSent:
-		item.Tone = desktopkit.StatusPositive
+		row.Tone = desktopkit.StatusPositive
+		row.Progress = 100
+		row.Muted = true
 		switch t.ReceiptStage {
 		case engine.ReceiptStageRemoteReceived:
-			item.Status = d.tr("对端已接收")
+			row.Status = d.tr("对端已接收")
 		case engine.ReceiptStageRelayStored:
-			item.Status = d.tr("已暂存中转")
+			row.Status = d.tr("已暂存中转")
 		default:
-			item.Status = d.tr("已发送")
+			row.Status = d.tr("已发送")
 		}
 	case engine.TargetDiscarded:
-		item.Tone = desktopkit.StatusWarning
-		item.Status = d.tr("对端未接纳")
+		row.Tone = desktopkit.StatusWarning
+		row.Status = d.tr("对端未接纳")
+		row.Progress = 100
 	case engine.TargetSuperseded:
-		item.Tone = desktopkit.StatusNeutral
-		item.Status = d.tr("已被新内容替代")
+		row.Tone = desktopkit.StatusNeutral
+		row.Status = d.tr("已被新内容替代")
+		row.Progress = 100
 	case engine.TargetInterrupted:
-		item.Tone = desktopkit.StatusWarning
-		item.Status = d.tr("已中断")
+		row.Tone = desktopkit.StatusWarning
+		row.Status = d.tr("已中断")
+		row.Progress = 100
 	case engine.TargetFailed:
-		item.Tone, item.Status, item.Reason = d.failedTargetPresentation(t, external)
+		row.Tone, row.Status, row.Reason = d.failedTargetPresentation(t, external)
+		if t.Progress != nil && t.Progress.TotalBytes > 0 {
+			row.Progress = math.Max(12, math.Min(100, float64(t.Progress.BytesSent)*100/float64(t.Progress.TotalBytes)))
+		} else {
+			row.Progress = 100
+		}
 	default:
-		item.Tone = desktopkit.StatusNeutral
-		item.Status = string(t.State)
+		row.Tone = desktopkit.StatusNeutral
+		row.Status = string(t.State)
+		row.Progress = 100
 	}
-	return item
+	return row
 }
 
-func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) buildTransferTaskItem(op engine.Operation) (desktopkit.TransferTaskItem, *float64) {
+	if op.Kind == engine.OperationReceive && op.Receive != nil {
+		return d.buildReceiveTaskItem(op)
+	}
+	return d.buildSendTaskItem(op)
+}
+
+func (d *viewState) buildReceiveTaskItem(op engine.Operation) (desktopkit.TransferTaskItem, *float64) {
+	l := d.live
+	id := string(op.ID)
+	r := op.Receive
+	active := !op.Done()
+	failed := r.State == engine.ReceiveFailed
+	peer := d.peerDisplayName(r.PeerID, r.BackendID)
+	sub := fmt.Sprintf(d.tr("来自 %s"), peer)
+	if route := d.peerConnectionRouteLabel(r.PeerID); route != "" {
+		sub += " · " + route
+	}
+	item := desktopkit.TransferTaskItem{
+		ID:          id,
+		Direction:   desktopkit.TransferDirReceive,
+		Kind:        receiveTaskKind(r),
+		Title:       d.receiveTaskTitle(r),
+		Subtitle:    sub,
+		CancelLabel: d.tr("放弃接收"),
+		RemoveLabel: d.tr("移除记录"),
+	}
+	var pctPtr *float64
+	if r.Progress.TotalBytes > 0 {
+		pct := math.Max(0, math.Min(100, float64(r.Progress.BytesReceived)*100/float64(r.Progress.TotalBytes)))
+		pctPtr = &pct
+		item.Progress = pctPtr
+	}
+	switch {
+	case active:
+		item.State = desktopkit.TransferStateActive
+		item.StatusTone = desktopkit.StatusInfo
+		item.CanCancel = true
+		if pctPtr != nil {
+			item.StatusText = fmt.Sprintf("%d%%", int(math.Round(*pctPtr)))
+			item.MetaLeft = humanBytes(r.Progress.BytesReceived) + " / " + humanBytes(r.Progress.TotalBytes)
+		} else {
+			item.StatusText = d.tr("接收中…")
+			item.MetaLeft = d.tr("正在接收…")
+		}
+		if l != nil {
+			if sample, ok := l.transferSpeeds[id]; ok && sample.speedBps >= 1024 {
+				item.MetaRight = humanBytes(int64(sample.speedBps)) + "/s"
+			}
+		}
+	case failed:
+		item.State = desktopkit.TransferStateFailed
+		item.StatusTone = desktopkit.StatusCritical
+		item.StatusText = d.tr("接收失败")
+		item.MetaLeft = targetErrorText(d, op.Error)
+		if item.MetaLeft == "" {
+			item.MetaLeft = d.tr("接收中断")
+		}
+		item.CanRemove = true
+	default:
+		item.State = desktopkit.TransferStateDone
+		item.StatusTone = desktopkit.StatusPositive
+		item.StatusText = d.tr("已接收")
+		full := 100.0
+		item.Progress = &full
+		if r.Progress.TotalBytes > 0 {
+			item.MetaLeft = humanBytes(r.Progress.TotalBytes) + " · " + d.tr("已保存到历史")
+		} else {
+			item.MetaLeft = d.tr("已保存到历史")
+		}
+		item.MetaRight = d.tr("刚刚")
+		item.CanRemove = true
+	}
+	return item, pctPtr
+}
+
+type sendTargetsSummary struct {
+	rows           []desktopkit.TransferTargetRow
+	pctPtr         *float64
+	sentCount      int
+	failedCount    int
+	discardedCount int
+	hasExternal    bool
+	hasRetryable   bool
+}
+
+func (d *viewState) summarizeSendTargets(op engine.Operation) sendTargetsSummary {
+	id := string(op.ID)
+	s := sendTargetsSummary{rows: make([]desktopkit.TransferTargetRow, 0, len(op.Targets))}
+	var sentBytes, totalBytes int64
+	for _, t := range op.Targets {
+		s.rows = append(s.rows, d.transferTargetRow(id, t))
+		_, _, external, retryTarget := d.deliveryTargetMeta(t)
+		s.hasExternal = s.hasExternal || external
+		switch t.State {
+		case engine.TargetQueued, engine.TargetSending:
+			if t.Progress != nil && t.Progress.TotalBytes > 0 {
+				totalBytes += t.Progress.TotalBytes
+				sentBytes += t.Progress.BytesSent
+			}
+		case engine.TargetSent:
+			s.sentCount++
+			if t.Progress != nil && t.Progress.TotalBytes > 0 {
+				totalBytes += t.Progress.TotalBytes
+				sentBytes += t.Progress.TotalBytes
+			}
+		case engine.TargetDiscarded:
+			s.discardedCount++
+			s.hasRetryable = s.hasRetryable || (retryTarget != "" && op.HistoryID != "")
+		case engine.TargetFailed, engine.TargetInterrupted:
+			s.failedCount++
+			s.hasRetryable = s.hasRetryable || (retryTarget != "" && op.HistoryID != "")
+		}
+	}
+	if totalBytes > 0 {
+		pct := math.Max(0, math.Min(100, float64(sentBytes)*100/float64(totalBytes)))
+		s.pctPtr = &pct
+	}
+	return s
+}
+
+func (d *viewState) buildSendTaskItem(op engine.Operation) (desktopkit.TransferTaskItem, *float64) {
+	l := d.live
+	title, kind := d.sendTaskTitleAndKind(op)
+	sum := d.summarizeSendTargets(op)
+	isCurrentManualSend := l != nil && l.sendCancel != nil && op.RequestID == l.sendRequest
+	item := desktopkit.TransferTaskItem{
+		ID:          string(op.ID),
+		Direction:   desktopkit.TransferDirSend,
+		Kind:        kind,
+		Title:       title,
+		Progress:    sum.pctPtr,
+		Targets:     sum.rows,
+		CancelLabel: d.tr("取消发送"),
+		RetryLabel:  d.tr("重试"),
+		RemoveLabel: d.tr("移除记录"),
+	}
+	switch {
+	case !op.Done():
+		item.State = desktopkit.TransferStateActive
+		item.StatusTone = desktopkit.StatusInfo
+		item.Subtitle = fmt.Sprintf(d.tr("正在发送到 %d 台设备"), len(op.Targets))
+		if sum.hasExternal {
+			item.Subtitle = d.tr("正在传输…")
+		}
+		if isCurrentManualSend && l.sendCancelling {
+			item.StatusText = d.tr("正在取消…")
+		} else if sum.pctPtr != nil {
+			item.StatusText = fmt.Sprintf("%d%%", int(math.Round(*sum.pctPtr)))
+		} else {
+			item.StatusText = d.tr("传输中…")
+		}
+		item.CanCancel = isCurrentManualSend && !l.sendCancelling
+	case sum.failedCount > 0 || sum.discardedCount > 0:
+		item.State = desktopkit.TransferStateFailed
+		item.StatusTone = desktopkit.StatusCritical
+		if sum.sentCount > 0 {
+			item.StatusText = d.tr("部分送达")
+		} else if sum.discardedCount > 0 && sum.failedCount == 0 {
+			item.StatusTone = desktopkit.StatusWarning
+			item.StatusText = d.tr("对端未接纳")
+		} else {
+			item.StatusText = d.tr("发送失败")
+		}
+		item.Subtitle = d.deliverySummary(sum.sentCount, len(op.Targets), sum.hasExternal)
+		item.CanRetry = sum.hasRetryable && (l == nil || l.sendCancel == nil)
+		item.CanRemove = true
+	default:
+		item.State = desktopkit.TransferStateDone
+		item.StatusTone = desktopkit.StatusPositive
+		item.StatusText = d.tr("已送达")
+		item.Subtitle = d.deliverySummary(sum.sentCount, len(op.Targets), sum.hasExternal)
+		item.CanRemove = true
+	}
+	return item, sum.pctPtr
+}
+
+func (d *viewState) retryTransferOp(opID string) {
+	l := d.live
+	if l == nil || l.sendCancel != nil {
+		return
+	}
+	for _, op := range l.transferOps {
+		if string(op.ID) != opID || op.Kind != engine.OperationSend || op.HistoryID == "" {
+			continue
+		}
+		for _, t := range op.Targets {
+			if t.State != engine.TargetFailed && t.State != engine.TargetDiscarded && t.State != engine.TargetInterrupted {
+				continue
+			}
+			_, _, external, retryTarget := d.deliveryTargetMeta(t)
+			if external || retryTarget == "" {
+				continue
+			}
+			itemID := string(op.ID) + ":" + string(t.BackendID) + ":" + t.TargetID
+			d.startHistorySend(string(op.HistoryID), retryTarget, itemID, op)
+			return
+		}
+	}
+}
+
+type transferAggregate struct {
+	items           []desktopkit.TransferTaskItem
+	activeSendCount int
+	activeRecvCount int
+	activeCount     int
+	doneCount       int
+	failedCount     int
+	avgProgress     *float64
+}
+
+func (d *viewState) collectTransferAggregate(pendingManual bool) transferAggregate {
+	l := d.live
+	agg := transferAggregate{items: make([]desktopkit.TransferTaskItem, 0, len(l.transferOps)+1)}
+	var pctSum float64
+	pctCount := 0
+
+	if pendingManual {
+		agg.activeCount++
+		agg.activeSendCount++
+		st := d.tr(historySendStageLabel(l.sendStage))
+		if l.sendCancelling {
+			st = d.tr("正在取消…")
+		}
+		agg.items = append(agg.items, desktopkit.TransferTaskItem{
+			ID:          "pending-manual-send",
+			Direction:   desktopkit.TransferDirSend,
+			Kind:        desktopkit.TransferKindFile,
+			State:       desktopkit.TransferStateActive,
+			Title:       d.tr("发送内容"),
+			StatusText:  st,
+			StatusTone:  desktopkit.StatusInfo,
+			Subtitle:    st,
+			CanCancel:   !l.sendCancelling,
+			CancelLabel: d.tr("取消发送"),
+		})
+	}
+
+	for _, op := range l.transferOps {
+		item, pctPtr := d.buildTransferTaskItem(op)
+		agg.items = append(agg.items, item)
+		switch item.State {
+		case desktopkit.TransferStateActive:
+			agg.activeCount++
+			if item.Direction == desktopkit.TransferDirReceive {
+				agg.activeRecvCount++
+			} else {
+				agg.activeSendCount++
+			}
+			if pctPtr != nil {
+				pctSum += *pctPtr
+				pctCount++
+			}
+		case desktopkit.TransferStateFailed:
+			agg.doneCount++
+			agg.failedCount++
+		default:
+			agg.doneCount++
+		}
+	}
+	if pctCount > 0 {
+		avg := pctSum / float64(pctCount)
+		agg.avgProgress = &avg
+	}
+	return agg
+}
+
+func filterTransferItems(all []desktopkit.TransferTaskItem, filter string) []desktopkit.TransferTaskItem {
+	if filter != "active" && filter != "done" {
+		return all
+	}
+	out := make([]desktopkit.TransferTaskItem, 0, len(all))
+	for _, it := range all {
+		isActive := it.State == desktopkit.TransferStateActive
+		if (filter == "active" && isActive) || (filter == "done" && !isActive) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func (d *viewState) cancelTransferByID(id string) {
 	l := d.live
 	if l == nil {
 		return
 	}
-	items := make([]desktopkit.TransferStatusItem, 0, 4)
-	var totalBytes, sentBytes int64
-	activeCount, receivedCount, failedCount, discardedCount, pausedCount := 0, 0, 0, 0, 0
-	hasExternal := false
-	hasCriticalFailure := false
-	pending := l.sendCancel != nil
-	for _, op := range l.activeOps {
-		if op.RequestID == l.sendRequest {
-			pending = false
-		}
-		for _, t := range op.Targets {
-			item := d.transferTargetItem(string(op.ID), t)
-			items = append(items, item)
-			hasExternal = hasExternal || t.TargetKind == engine.TargetGroup || t.TargetKind == engine.TargetRepository
-			switch t.State {
-			case engine.TargetQueued, engine.TargetSending:
-				activeCount++
-				if t.Progress != nil && t.Progress.TotalBytes > 0 {
-					totalBytes += t.Progress.TotalBytes
-					sentBytes += t.Progress.BytesSent
-				}
-			case engine.TargetSent:
-				receivedCount++
-			case engine.TargetDiscarded:
-				discardedCount++
-			case engine.TargetFailed:
-				failedCount++
-				if deviceSendBlockedBySyncPolicy(t) {
-					pausedCount++
-				}
-				hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
-			}
-		}
-	}
-	if len(items) == 0 && !pending {
-		ui.Box(c.Key("transfer-status-placeholder")).Size(desktopkit.TransferStatusSize, desktopkit.TransferStatusSize).
-			Shrink(0).PassThrough().AccessHidden(true)
-		return
-	}
-	props := desktopkit.TransferStatusProps{
-		Label: d.tr("传输进度"),
-		Title: d.tr("传输进度"),
-		Items: items,
-	}
-	if l.sendCancel != nil && !l.sendCancelling {
-		props.CancelLabel = d.tr("取消发送")
-		props.OnCancel = func() {
+	if id == "pending-manual-send" {
+		if l.sendCancel != nil && !l.sendCancelling {
 			l.sendCancelling = true
 			l.sendCancel()
 		}
+		return
 	}
-	sentSummary := d.deliverySummary(receivedCount, len(items), hasExternal)
+	for _, op := range l.transferOps {
+		if string(op.ID) != id {
+			continue
+		}
+		if op.Kind == engine.OperationReceive {
+			d.discardReceive(id)
+		} else if l.sendCancel != nil && !l.sendCancelling {
+			l.sendCancelling = true
+			l.sendCancel()
+		}
+		return
+	}
+}
+
+func (d *viewState) applyTransferActiveSummary(props *desktopkit.TransferCenterProps, agg transferAggregate) {
+	props.CountLabel = fmt.Sprintf(d.tr("进行中 %d"), agg.activeCount)
+	props.Tone = desktopkit.StatusInfo
+	props.Progress = agg.avgProgress
+
 	switch {
-	case l.sendCancelling:
-		props.Tone = desktopkit.StatusInfo
-		props.Status = d.tr("正在取消…")
-	case pending:
-		props.Tone = desktopkit.StatusInfo
-		props.Status = d.tr(historySendStageLabel(l.sendStage))
-	case activeCount > 0:
-		props.Tone = desktopkit.StatusInfo
-		props.Status = d.tr("正在传输…")
-		props.Summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), activeCount)
-		if hasExternal {
-			props.Summary = props.Status
-		}
-		if totalBytes > 0 {
-			pct := math.Max(0, math.Min(100, float64(sentBytes)*100/float64(totalBytes)))
-			props.Value = &pct
-		}
-	case hasCriticalFailure:
-		props.Tone = desktopkit.StatusCritical
-		props.Status = d.tr("发送失败")
-		props.Summary = sentSummary
-	case discardedCount > 0 && receivedCount == 0:
-		props.Tone = desktopkit.StatusWarning
-		props.Status = d.tr("对端未接纳")
-	case discardedCount > 0:
-		props.Tone = desktopkit.StatusWarning
-		props.Status = d.tr("部分发送")
-		props.Summary = sentSummary
-	case pausedCount > 0 && pausedCount == len(items):
-		props.Tone = desktopkit.StatusNeutral
-		props.Status = d.tr("本机暂停同步，未发送")
-	case failedCount > 0:
-		props.Tone = desktopkit.StatusNeutral
-		props.Status = d.tr("未送达")
-		if receivedCount > 0 {
-			props.Status = d.tr("部分发送")
-		}
-		props.Summary = sentSummary
+	case agg.activeSendCount > 0 && agg.activeRecvCount > 0:
+		props.Direction = desktopkit.TransferDirBoth
+		props.Tooltip = d.formatTransferTooltip("收发进行中 · %d 项 (%d%%)", "收发进行中 · %d 项", agg.activeCount, agg.avgProgress)
+	case agg.activeRecvCount > 0:
+		props.Direction = desktopkit.TransferDirReceive
+		props.Tooltip = d.formatTransferTooltip("正在接收 · %d 项 (%d%%)", "正在接收 · %d 项", agg.activeRecvCount, agg.avgProgress)
 	default:
-		props.Tone = desktopkit.StatusPositive
-		props.Status = d.tr("对端已接收")
-		if hasExternal {
-			props.Status = d.tr("已发送")
-		}
-		props.Summary = sentSummary
+		props.Direction = desktopkit.TransferDirSend
+		props.Tooltip = d.formatTransferTooltip("正在发送 · %d 项 (%d%%)", "正在发送 · %d 项", agg.activeSendCount, agg.avgProgress)
 	}
-	k.TransferStatus(c.Key("transfer-status"), props)
+
+	if agg.activeCount > 1 {
+		props.Badge = strconv.Itoa(agg.activeCount)
+		props.BadgeTone = desktopkit.StatusInfo
+	}
+	var footerParts []string
+	if agg.activeRecvCount > 0 {
+		footerParts = append(footerParts, fmt.Sprintf(d.tr("%d 个接收"), agg.activeRecvCount))
+	}
+	if agg.activeSendCount > 0 {
+		footerParts = append(footerParts, fmt.Sprintf(d.tr("%d 个发送"), agg.activeSendCount))
+	}
+	props.FooterLeft = strings.Join(footerParts, " · ")
+	props.FooterRight = d.tr("关闭浮层不影响后台传输")
+}
+
+func (d *viewState) formatTransferTooltip(withPct, withoutPct string, count int, pct *float64) string {
+	if pct != nil {
+		return fmt.Sprintf(d.tr(withPct), count, int(math.Round(*pct)))
+	}
+	return fmt.Sprintf(d.tr(withoutPct), count)
+}
+
+func (d *viewState) sidebarTransferCenter(c *ui.Context, k desktopkit.Kit, compactStrip bool) {
+	l := d.live
+	if l == nil {
+		return
+	}
+	autoHideSec := d.reconcileTransferAutoHide(time.Now())
+	pendingManual := l.sendCancel != nil
+	for _, op := range l.transferOps {
+		if op.RequestID == l.sendRequest {
+			pendingManual = false
+			break
+		}
+	}
+	if len(l.transferOps) == 0 && !pendingManual {
+		d.transferPopoverOpen = false
+		return
+	}
+
+	if d.transferFilter == "" {
+		d.transferFilter = "all"
+	}
+
+	agg := d.collectTransferAggregate(pendingManual)
+	props := desktopkit.TransferCenterProps{
+		Visible:            true,
+		Open:               &d.transferPopoverOpen,
+		Filter:             &d.transferFilter,
+		CompactStrip:       compactStrip,
+		TriggerLabel:       d.tr("传输任务"),
+		Title:              d.tr("传输任务"),
+		ActiveCount:        agg.activeCount,
+		TotalCount:         len(agg.items),
+		DoneCount:          agg.doneCount,
+		FailedCount:        agg.failedCount,
+		Tasks:              filterTransferItems(agg.items, d.transferFilter),
+		ClearFinishedLabel: d.tr("清除已完成"),
+		CloseLabel:         d.tr("关闭"),
+		TabAllLabel:        d.tr("全部"),
+		TabActiveLabel:     d.tr("进行中"),
+		TabDoneLabel:       d.tr("已结束"),
+		OnCancelTask:       d.cancelTransferByID,
+		OnRetryTask:        d.retryTransferOp,
+		OnRemoveTask:       d.dismissTransferOp,
+		OnClearFinished:    d.clearFinishedTransfers,
+	}
+
+	switch {
+	case agg.activeCount > 0:
+		d.applyTransferActiveSummary(&props, agg)
+	case agg.failedCount > 0:
+		props.CountLabel = fmt.Sprintf(d.tr("%d 项"), len(agg.items))
+		props.Tone = desktopkit.StatusCritical
+		props.Badge = strconv.Itoa(agg.failedCount)
+		props.BadgeTone = desktopkit.StatusCritical
+		props.Tooltip = fmt.Sprintf(d.tr("%d 项传输未送达，点击查看"), agg.failedCount)
+		props.FooterLeft = fmt.Sprintf(d.tr("%d 项存在未送达目标"), agg.failedCount)
+		props.FooterLeftTone = desktopkit.StatusCritical
+		props.FooterRight = d.tr("异常任务不会自动收起")
+	default:
+		props.CountLabel = fmt.Sprintf(d.tr("%d 项"), len(agg.items))
+		props.Tone = desktopkit.StatusPositive
+		if autoHideSec > 0 {
+			props.Tooltip = fmt.Sprintf(d.tr("传输已完成（%ds 后自动收起）"), autoHideSec)
+			props.AutoHidePill = fmt.Sprintf(d.tr("%ds 后收起"), autoHideSec)
+		} else {
+			props.Tooltip = d.tr("传输已完成")
+			props.AutoHidePill = d.tr("浮层打开中 · 暂停自动收起")
+		}
+		props.FooterLeft = d.tr("全部传输已完成")
+		props.FooterLeftTone = desktopkit.StatusPositive
+	}
+
+	switch d.transferFilter {
+	case "active":
+		props.EmptyLabel = d.tr("当前无进行中的传输任务")
+	case "done":
+		props.EmptyLabel = d.tr("暂无已结束的传输记录")
+	default:
+		props.EmptyLabel = d.tr("暂无传输任务")
+	}
+
+	k.TransferCenter(c, props)
 }
 
 func historySendStageLabel(stage string) string {

@@ -18,6 +18,8 @@ Photos selected from the photo library keep the file format supplied by the syst
 
 If **Send to** shows **Send size limit exceeded**, open **Settings → Storage** and check **Single-file limit** and **Total content limit** before retrying. The protocol allows up to 4 GiB per transfer. See [Sync settings](./sync) for direct transfer compatibility and Relay limits.
 
+If Android shows **Content exceeds receiving device's size limit**, check `limits.max_file_bytes` and `limits.max_total_bytes` on the receiving device. Sender and receiver limits are enforced separately. Image representations also have fixed protocol size caps that these settings cannot raise.
+
 On Android, history displays received TIFF clipboard images as image cards. Unic generates a preview when needed. If it cannot preview the image, you can still export the original TIFF.
 
 <Callout type="info">

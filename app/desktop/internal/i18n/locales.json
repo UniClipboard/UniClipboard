@@ -14720,6 +14720,13 @@
     "ru": "Входящая передача принята",
     "de": "Eingehender Empfang zugelassen"
   },
+  "入站接收被拒绝": {
+    "en": "Incoming transfer rejected",
+    "ja": "受信を拒否",
+    "pt-BR": "Recebimento recusado",
+    "ru": "Входящая передача отклонена",
+    "de": "Eingehender Empfang abgelehnt"
+  },
   "安全守卫处理（guard）": {
     "en": "Security guard processing",
     "ja": "セキュリティガード処理",

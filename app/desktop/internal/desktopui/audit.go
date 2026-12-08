@@ -137,7 +137,7 @@ func (d *viewState) auditQuery() engine.AuditListQuery {
 	case "failed":
 		q.Impact = "failed"
 	case "received":
-		q.Impact = "received"
+		q.Origin = "remote"
 	case "unknown":
 		q.Impact = "unknown"
 	case "system":

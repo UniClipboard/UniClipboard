@@ -476,6 +476,7 @@ export function SendSheet({
                 selected={selectedDeviceIds.includes(dev.id)}
                 phase={historySend.phaseFor(dev.id)}
                 progress={historySend.progressFor(dev.id)}
+                errorCode={historySend.errorCodeFor(dev.id)}
                 pendingCancel={pendingCancelId === dev.id && historySend.isDeviceBusy(dev.id)}
                 onPress={() => handleTilePress(dev)}
                 onLongPress={() => handleTileLongPress(dev)}
@@ -597,6 +598,7 @@ function AndroidPixelCatTile({
   selected,
   phase,
   progress,
+  errorCode,
   pendingCancel = false,
   onPress,
   onLongPress,
@@ -606,6 +608,7 @@ function AndroidPixelCatTile({
   selected: boolean;
   phase: HistorySendPhase;
   progress: number;
+  errorCode?: string;
   pendingCancel?: boolean;
   onPress: () => void;
   onLongPress: () => void;
@@ -631,6 +634,8 @@ function AndroidPixelCatTile({
     statusText = t("share:send.sendingPercent", {
       percent: Math.round(progress * 100),
     });
+  } else if (phase === "remote_discarded" && errorCode === "limit_exceeded") {
+    statusText = t("share:send.targetState.receiver_size_limit");
   } else if (phase === "failed") {
     statusText = t("share:send.failedRetry");
   } else if (phase !== "idle") {

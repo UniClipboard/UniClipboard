@@ -74,7 +74,8 @@
       "confirming": "Aguardando confirmação…",
       "relay_stored": "Armazenado no relay",
       "success": "Enviado",
-      "remote_discarded": "Cancelado pelo destino",
+      "remote_discarded": "Não aceito pelo dispositivo receptor",
+      "receiver_size_limit": "Conteúdo excede o limite de tamanho do dispositivo receptor",
       "failed": "Falha no envio",
       "unconfirmed": "Entrega não confirmada"
     }

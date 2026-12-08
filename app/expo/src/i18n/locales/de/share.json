@@ -76,7 +76,8 @@
       "confirming": "Warten auf Bestätigung…",
       "relay_stored": "Auf Relay gespeichert",
       "success": "Gesendet",
-      "remote_discarded": "Vom anderen Gerät abgebrochen",
+      "remote_discarded": "Vom Empfangsgerät nicht angenommen",
+      "receiver_size_limit": "Inhalt überschreitet das Größenlimit des Empfangsgeräts",
       "failed": "Senden fehlgeschlagen",
       "unconfirmed": "Zustellung nicht bestätigt"
     }

@@ -74,7 +74,8 @@
       "confirming": "等待设备确认…",
       "relay_stored": "已暂存中转",
       "success": "已发送",
-      "remote_discarded": "对端已取消",
+      "remote_discarded": "接收端未接收",
+      "receiver_size_limit": "内容超出接收端大小限制",
       "failed": "发送失败",
       "unconfirmed": "结果未确认"
     }

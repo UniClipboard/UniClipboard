@@ -95,12 +95,13 @@ type Pong struct {
 }
 
 // ClipAck reports the receiver's Engine receive outcome for one Clip ID on a
-// session where both peers negotiated CapClipAck. It carries no filenames,
-// policy reasons, or error text.
+// session where both peers negotiated CapClipAck. Reason is a finite code;
+// filenames and error text are never included.
 type ClipAck struct {
 	T      string `json:"t"`      // "clip_ack"
 	ID     string `json:"id"`     // wire.Clip.ID
 	Status string `json:"status"` // "received", "discarded", or "failed"
+	Reason string `json:"reason,omitempty"`
 }
 
 // DeviceInfo reports the sender's self-reported device category and OS on an

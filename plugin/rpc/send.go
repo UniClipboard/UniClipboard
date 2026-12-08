@@ -190,10 +190,14 @@ func (p SendProgress) Validate() error {
 type SendResult struct {
 	State        string `json:"state"`
 	ReceiptStage string `json:"receipt_stage,omitempty"`
+	Reason       string `json:"reason,omitempty"` // finite receiver rejection reason
 }
 
 func (r SendResult) Validate() error {
 	if r.State != SendSent {
+		return NewError(CodeInvalidArgument)
+	}
+	if r.Reason != "" && (r.ReceiptStage != ReceiptRemoteDiscarded || r.Reason != CodeLimitExceeded) {
 		return NewError(CodeInvalidArgument)
 	}
 	switch r.ReceiptStage {

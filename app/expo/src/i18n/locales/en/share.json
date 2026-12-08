@@ -76,7 +76,8 @@
       "confirming": "Waiting for confirmation…",
       "relay_stored": "Stored on relay",
       "success": "Sent",
-      "remote_discarded": "Cancelled by peer",
+      "remote_discarded": "Not accepted by receiving device",
+      "receiver_size_limit": "Content exceeds receiving device's size limit",
       "failed": "Send failed",
       "unconfirmed": "Delivery unconfirmed"
     }

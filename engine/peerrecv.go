@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/directory"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -94,6 +95,10 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 		endTrace(TraceSpanFinish{Result: outcome, Code: code, Backend: backend, ContentKind: kind})
 		b.e.diagnostic(context.Background(), DiagnosticRecord{Stage: "receive", Result: outcome, Code: code, Backend: backend, ContentKind: kind})
 		b.e.logPipelineFailure(context.Background(), "receive", outcome, backend, kind, code)
+		if code == CodeLimitExceeded {
+			b.e.auditRecordReceiveRejected(peer, b.id, kind, total, fileCount, audit.ReasonSizeLimit)
+			discard.Reason = rpc.CodeLimitExceeded
+		}
 		return discard, nil
 	}
 	var evidence *AuditReceiveTransfer

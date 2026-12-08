@@ -170,6 +170,9 @@ when the selection changes. Audit Log opens with **All traces** selected.
 Select a trace filter, **System and trust**, or **Performance** from the sidebar.
 Resetting filters in **System and trust** keeps that view selected.
 Trace IDs and structured evidence retain their stored values.
+The **Received from peer** filter selects remote-origin traces, including
+size-limit rejections. A rejected header has no retained content, history ID,
+or receive-path evidence; its timeline shows the `size_limit` reason.
 The remote receive timeline shows the observed payload route, the underlying
 P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
 available, and per-path bytes, chunks, and reception times. Sync target pills

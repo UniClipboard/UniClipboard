@@ -125,7 +125,7 @@ func (e *Engine) reportTargetReceipt(id OperationID, k targetKey, st TargetState
 	if (st == TargetSent || st == TargetDiscarded) && t.Progress != nil {
 		t.Progress.BytesSent = t.Progress.TotalBytes
 	}
-	if st == TargetFailed {
+	if st == TargetFailed || (st == TargetDiscarded && cause != nil) {
 		t.Error = e.sendFailure(cause)
 	}
 	traceID, attemptID := o.traceID, o.attemptID

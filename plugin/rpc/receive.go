@@ -69,13 +69,14 @@ func (r ReceiveOpen) validate(originalImages bool) error {
 type ReceiveGrant struct {
 	Decision  string  `json:"decision"`
 	ReceiveID *string `json:"receive_id"`
+	Reason    string  `json:"reason,omitempty"` // finite reason for a discarded admission
 }
 
 func (g ReceiveGrant) Validate() error {
 	switch {
-	case g.Decision == DecisionAccept && g.ReceiveID != nil && hex64Re.MatchString(*g.ReceiveID):
+	case g.Decision == DecisionAccept && g.ReceiveID != nil && hex64Re.MatchString(*g.ReceiveID) && g.Reason == "":
 		return nil
-	case g.Decision == DecisionDiscard && g.ReceiveID == nil:
+	case g.Decision == DecisionDiscard && g.ReceiveID == nil && (g.Reason == "" || g.Reason == CodeLimitExceeded):
 		return nil
 	}
 	return NewError(CodeInvalidArgument)

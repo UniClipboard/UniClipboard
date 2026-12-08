@@ -1,0 +1,139 @@
+{
+  "generatedAt": "2026-12-08T14:08:00Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置页的“关于”界面改为 Bento 卡片布局，重组更新状态与更新偏好，并新增资源入口、版本信息复制和赞助者展示。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/about.go",
+    "app/desktop/internal/desktopui/about_sponsors.go",
+    "app/desktop/internal/desktopui/about_test.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 / 关于",
+      "reason": "本次改动重构关于页布局，加入应用信息卡、更新状态卡、更新偏好卡、资源入口和页脚。"
+    },
+    {
+      "surface": "设置 / 更新偏好",
+      "reason": "更新渠道控件改为分段选择，并调整自动检查与后台下载选项的呈现。"
+    },
+    {
+      "surface": "设置 / 赞助者与资源入口",
+      "reason": "赞助者区域和项目资源入口的布局及本地化文案有更新。"
+    }
+  ],
+  "reviewHints": [
+    "检查关于页卡片在较窄窗口下的换行、最小宽度与内容溢出，尤其是更新状态和资源入口。",
+    "确认浅色与深色主题下状态色、分段渠道控件及自动下载禁用态仍有清晰层级和足够对比度。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-about-light",
+      "title": "关于页 Bento 布局与更新偏好（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.111364043,
+      "mp4": "settings-about-light.mp4",
+      "gif": "settings-about-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-about-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "先查看当前设置页面与侧栏，确认进入关于页前的界面状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-about-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看关于页 Bento 卡片整体布局，以及资源入口和赞助者卡片的可读性。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "先查看当前设置页面与侧栏，确认进入关于页前的界面状态。",
+          "target": "settings-about-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "在设置侧栏中选择“关于”，进入关于视图。",
+          "target": "关于",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查关于页的应用信息、更新状态与更新偏好区域。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看关于页 Bento 卡片整体布局，以及资源入口和赞助者卡片的可读性。",
+          "target": "settings-about-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-about-dark",
+      "title": "关于页状态色与卡片层级（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.897508401,
+      "mp4": "settings-about-dark.mp4",
+      "gif": "settings-about-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-about-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录深色主题下当前界面的基线。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-about-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看关于页深色主题下的卡片层级与更新选项对比度。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前设置页与侧边栏状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下当前界面的基线。",
+          "target": "settings-about-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开设置侧栏中的“关于”页面。",
+          "target": "关于",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看关于页深色主题下的卡片层级与更新选项对比度。",
+          "target": "settings-about-dark-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

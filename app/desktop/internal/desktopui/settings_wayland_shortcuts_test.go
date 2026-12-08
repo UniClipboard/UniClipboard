@@ -1,0 +1,267 @@
+package desktopui
+
+import (
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
+	localconfig "github.com/uniclipboard/unic/internal/localconfig"
+)
+
+func TestWaylandShortcutExportOnlyVisibleOnLinuxWayland(t *testing.T) {
+	t.Parallel()
+
+	waylandEnv := func(k string) string {
+		if k == "WAYLAND_DISPLAY" {
+			return "wayland-1"
+		}
+		return ""
+	}
+	x11Env := func(k string) string {
+		if k == "DISPLAY" {
+			return ":0"
+		}
+		if k == "XDG_SESSION_TYPE" {
+			return "x11"
+		}
+		return ""
+	}
+
+	if shouldShowWaylandShortcutExport("darwin", windowchrome.DisplayWayland, waylandEnv) {
+		t.Fatal("Wayland shortcut export must never be visible on macOS")
+	}
+	if shouldShowWaylandShortcutExport("windows", windowchrome.DisplayWayland, waylandEnv) {
+		t.Fatal("Wayland shortcut export must never be visible on Windows")
+	}
+	if shouldShowWaylandShortcutExport("linux", windowchrome.DisplayX11, x11Env) {
+		t.Fatal("Wayland shortcut export must be hidden on pure Linux X11")
+	}
+	if !shouldShowWaylandShortcutExport("linux", windowchrome.DisplayWayland, x11Env) {
+		t.Fatal("Wayland shortcut export must be visible on Linux Wayland")
+	}
+	if !shouldShowWaylandShortcutExport("linux", windowchrome.DisplayX11, waylandEnv) {
+		t.Fatal("Wayland shortcut export must be visible on Linux Wayland session under XWayland")
+	}
+}
+
+func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	cfg := localconfig.Default()
+	cfg.Desktop.Shortcuts = map[string][]string{
+		desktopkeys.TogglePanel: {"ctrl+alt+v"},
+		desktopkeys.ToggleStack: {"ctrl+alt+c"},
+	}
+
+	d := newDemo("light", "settings")
+	d.shortcuts.wayland = waylandShortcutUIState{
+		forceShow:   true,
+		compositor:  waylandbinds.CompositorNiri,
+		commandSpec: waylandbinds.CommandSpec{Executable: "/usr/local/bin/unic-desktop"},
+		configDir:   dir,
+	}
+	var copied []string
+	d.copyText = func(s string) error {
+		copied = append(copied, s)
+		return nil
+	}
+
+	var rowBounds ui.Rect
+	tt := ui.NewTesterWith(func(c *ui.Context) {
+		k := desktopkit.For(false)
+		k.Apply(c)
+		ui.Box(c).Fill().Children(func() {
+			k.SettingsContent(c.Key("content"), desktopkit.SettingsContentProps{Label: d.tr("快捷键")}, func() {
+				k.SettingsGroup(c.Key("global"), desktopkit.SettingsGroupProps{Title: d.tr("全局快捷键")}, func() {
+					k.SettingsRow(c.Key("toggle-panel"), desktopkit.SettingsRowProps{Label: d.tr("打开快捷面板")}, nil, func() {
+						k.Button(c.Key("k"), "Ctrl+Alt+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+					})
+					k.SettingsRow(c.Key("toggle-stack"), desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
+						k.Button(c.Key("k"), "Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+					})
+					rowWrap := ui.Column(c.Key("wayland-wrap")).FillWidth()
+					rowWrap.Children(func() {
+						d.waylandShortcutExportRow(c, k, &cfg)
+					})
+					rowBounds = rowWrap.Bounds()
+				})
+			})
+			d.waylandShortcutSheet(c.Key("wayland-shortcuts"), k)
+		})
+	}, 820, 680, ui.TesterOptions{Dark: false})
+	tt.Frame()
+	tt.Frame()
+
+	// The inline row must remain compact (single settings row) and never dump the full binds block inline.
+	if rowBounds.H <= 0 || rowBounds.H > 96 {
+		t.Fatalf("compact Wayland row height = %.1f DIP, want <= 96 DIP", rowBounds.H)
+	}
+	for _, txt := range tt.Texts() {
+		if strings.Contains(txt, "binds {") {
+			t.Fatalf("full snippet should not render inline on Settings > Shortcuts; found %q", txt)
+		}
+	}
+
+	managedPath := filepath.Join(dir, "unic", "niri-binds.kdl")
+	raw, err := os.ReadFile(managedPath)
+	if err != nil {
+		t.Fatalf("expected managed niri-binds.kdl to be auto-synced: %v", err)
+	}
+	if !strings.Contains(string(raw), `Ctrl+Alt+V `) || !strings.Contains(string(raw), `"--quick-panel"`) {
+		t.Fatalf("unexpected managed file content:\n%s", string(raw))
+	}
+
+	// Click "复制引用行" right on the compact row and verify exact include line copied.
+	incBtn, ok := tt.AccessByRole(ui.RoleButton, d.tr("复制引用行"))
+	if !ok {
+		t.Fatalf("missing inline copy include button; texts=%v", tt.Texts())
+	}
+	tt.ClickAt(incBtn.Bounds.X+incBtn.Bounds.W/2, incBtn.Bounds.Y+incBtn.Bounds.H/2)
+	tt.Frame()
+	if len(copied) != 1 || copied[0] != `include "`+managedPath+`"` {
+		t.Fatalf("copied include = %q, want %q", copied, `include "`+managedPath+`"`)
+	}
+
+	// Open the on-demand Sheet via "配置详情".
+	openBtn, ok := tt.AccessByRole(ui.RoleButton, d.tr("配置详情"))
+	if !ok {
+		t.Fatalf("missing configure details button; texts=%v", tt.Texts())
+	}
+	tt.ClickAt(openBtn.Bounds.X+openBtn.Bounds.W/2, openBtn.Bounds.Y+openBtn.Bounds.H/2)
+	tt.Frame()
+	tt.Advance(350 * time.Millisecond)
+	tt.Frame()
+
+	if _, ok := tt.AccessByRole(ui.RoleDialog, d.tr("Wayland 合成器快捷键配置")); !ok {
+		t.Fatalf("expected Wayland shortcut sheet dialog to open; texts=%v", tt.Texts())
+	}
+
+	// Switch to "完整配置" inside the Sheet and click "复制完整配置".
+	fullTab, ok := tt.AccessByRole(ui.RoleToggleButton, d.tr("完整配置"))
+	if !ok {
+		fullTab, ok = tt.AccessByRole(ui.RoleButton, d.tr("完整配置"))
+	}
+	if !ok {
+		t.Fatalf("missing full snippet segment inside sheet; texts=%v", tt.Texts())
+	}
+	tt.ClickAt(fullTab.Bounds.X+fullTab.Bounds.W/2, fullTab.Bounds.Y+fullTab.Bounds.H/2)
+	tt.Frame()
+
+	fullBtn, ok := tt.AccessByRole(ui.RoleButton, d.tr("复制完整配置"))
+	if !ok {
+		t.Fatalf("missing copy full config button inside sheet; texts=%v", tt.Texts())
+	}
+	tt.ClickAt(fullBtn.Bounds.X+fullBtn.Bounds.W/2, fullBtn.Bounds.Y+fullBtn.Bounds.H/2)
+	tt.Frame()
+	if len(copied) != 2 || !strings.Contains(copied[1], "binds {") || !strings.Contains(copied[1], `"--stack"`) {
+		t.Fatalf("copied full config = %v", copied)
+	}
+
+	// Close the Sheet with "完成".
+	doneBtn, ok := tt.AccessByRole(ui.RoleButton, d.tr("完成"))
+	if !ok {
+		t.Fatalf("missing done button in sheet; texts=%v", tt.Texts())
+	}
+	tt.ClickAt(doneBtn.Bounds.X+doneBtn.Bounds.W/2, doneBtn.Bounds.Y+doneBtn.Bounds.H/2)
+	tt.Frame()
+	if d.shortcuts.wayland.sheetOpen {
+		t.Fatal("expected sheet to close after clicking Done")
+	}
+
+	// Updating shortcuts in config automatically updates the managed file on next render.
+	cfg.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
+	tt.Frame()
+	updated, err := os.ReadFile(managedPath)
+	if err != nil {
+		t.Fatalf("read updated managed file: %v", err)
+	}
+	if !strings.Contains(string(updated), "Super+V ") {
+		t.Fatalf("expected updated Super+V binding in managed file:\n%s", string(updated))
+	}
+}
+
+func TestWaylandShortcutScreenshots(t *testing.T) {
+	outDir := os.Getenv("UNIC_SAVE_WAYLAND_SHOTS")
+	if outDir == "" {
+		t.Skip("set UNIC_SAVE_WAYLAND_SHOTS=<dir> to render visual review screenshots")
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	saveShot := func(name string, dark bool, openSheet bool, mode string) {
+		dir := t.TempDir()
+		cfg := localconfig.Default()
+		cfg.Desktop.Shortcuts = map[string][]string{
+			desktopkeys.TogglePanel: {"ctrl+alt+v"},
+			desktopkeys.ToggleStack: {"ctrl+alt+c"},
+		}
+		theme := "light"
+		if dark {
+			theme = "dark"
+		}
+		d := newDemo(theme, "settings")
+		d.shortcuts.wayland = waylandShortcutUIState{
+			forceShow:   true,
+			sheetOpen:   openSheet,
+			mode:        mode,
+			compositor:  waylandbinds.CompositorNiri,
+			commandSpec: waylandbinds.CommandSpec{Executable: "/usr/local/bin/unic-desktop"},
+			configDir:   dir,
+		}
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			k := desktopkit.For(dark)
+			k.Apply(c)
+			ui.Box(c).Fill().Background(k.Color("background-secondary-default")).Children(func() {
+				k.SettingsContent(c.Key("content"), desktopkit.SettingsContentProps{Label: d.tr("快捷键")}, func() {
+					k.SettingsGroup(c.Key("global"), desktopkit.SettingsGroupProps{Title: d.tr("全局快捷键")}, func() {
+						k.SettingsRow(c.Key("toggle-panel"), desktopkit.SettingsRowProps{Label: d.tr("打开快捷面板")}, nil, func() {
+							k.Button(c.Key("k"), "Ctrl+Alt+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+						})
+						k.SettingsRow(c.Key("toggle-stack"), desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
+							k.Button(c.Key("k"), "Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+						})
+						d.waylandShortcutExportRow(c, k, &cfg)
+					})
+					k.SettingsGroup(c.Key("stack"), desktopkit.SettingsGroupProps{Title: d.tr("悬浮模式（仅悬浮时临时生效）")}, func() {
+						k.SettingsRow(c.Key("paste-next"), desktopkit.SettingsRowProps{Label: d.tr("粘贴下一项")}, nil, func() {
+							k.Button(c.Key("k"), "Ctrl+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+						})
+					})
+				})
+				d.waylandShortcutSheet(c.Key("wayland-shortcuts"), k)
+			})
+		}, 820, 620, ui.TesterOptions{Dark: dark})
+		tt.Frame()
+		if openSheet {
+			tt.Advance(350 * time.Millisecond)
+			tt.Frame()
+		}
+		f, err := os.Create(filepath.Join(outDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, tt.Image()); err != nil {
+			_ = f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	saveShot("row-light.png", false, false, "include")
+	saveShot("sheet-include-light.png", false, true, "include")
+	saveShot("sheet-full-light.png", false, true, "full")
+	saveShot("sheet-include-dark.png", true, true, "include")
+}

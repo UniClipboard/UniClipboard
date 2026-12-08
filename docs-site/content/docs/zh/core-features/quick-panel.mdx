@@ -12,7 +12,7 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 | macOS | `⌘ ⌃ V`（Command+Control+V） |
 | Windows / Linux | `Ctrl Alt V` |
 
-也可以从托盘菜单或「设置 > 快捷面板」中的按钮打开。由 unic 注册的快捷键再次按下时会关闭面板。合成器绑定的 `unic-desktop --quick-panel` 只会打开或聚焦面板。
+也可以从托盘菜单或「设置 > 快捷面板」中的按钮打开。由 unic 注册的快捷键再次按下时会关闭面板；点击面板外的其他窗口也会自动关闭（包括支持 `wlr-layer-shell` 的 Wayland 合成器）。合成器绑定的 `unic-desktop --quick-panel` 和 `unic-desktop --quick-panel-favorites` 只会打开或聚焦面板。
 
 <Callout>
 桌面端 Helper 注册 unic 的快捷键。普通模式下关闭主窗口后快捷键仍然可用；轻量模式关闭后只剩后台服务 `unicd`，Helper 的快捷键会释放，需重新打开桌面端。Wayland 用户也可以在合成器或桌面设置中绑定公开命令。
@@ -82,18 +82,33 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 
 ## Wayland 合成器快捷键
 
-如果 Wayland 会话中的全局快捷键未生效，请在合成器或桌面的快捷键设置中绑定 `unic-desktop` 公开命令。这个绑定只负责呼出窗口。自动粘贴还须满足[平台差异与权限](#平台差异与权限)中的条件。
+在 Linux Wayland 会话中，Niri、Sway、Hyprland 等合成器不支持应用直接注册全局快捷键。桌面端会在 **设置 > 快捷键 > 全局快捷键** 底部自动显示 **Wayland 合成器配置** 行（仅 Linux Wayland 会话可见）：
 
-niri 用户应将以下两行加入 `~/.config/niri/config.kdl` 中现有的 `binds {}` 区块：
+1. unic 会自动识别当前合成器，并将所有已配置的全局快捷键同步写入托管文件（默认位于 `~/.config/unic/`，遵循 `$XDG_CONFIG_HOME`）：
+   - **Niri**：`~/.config/unic/niri-binds.kdl`（在 `~/.config/niri/config.kdl` 顶层添加一行 `include "..."`；注意该托管文件自带 `binds { ... }` 区块，请放在顶层而不要放进现有的 `binds {}` 内部）
+   - **Hyprland**：`~/.config/unic/hyprland-binds.conf`（在 `~/.config/hypr/hyprland.conf` 中添加 `source = ...`）
+   - **Sway**：`~/.config/unic/sway-binds.conf`（在 `~/.config/sway/config` 中添加 `include ...`）
+   - **通用命令**（GNOME / KDE / 其他合成器）：直接生成对应命令行供桌面快捷键设置绑定
+2. 点击 **复制引用行** 可一键复制对应语句；点击 **配置详情** 可切换 **合成器格式**，或在 **引用行（推荐）** 与 **完整配置** 之间切换。
+3. 后续在 **设置 > 快捷键** 修改任意全局快捷键时，托管文件会自动更新（两步组合键会被跳过，因合成器仅支持单步组合键）。如果当前运行环境设置了 `UNIC_HOME` 或使用自定义安装路径，生成命令会自动带上对应的 `env UNIC_HOME=...` 与可执行文件绝对路径。
+
+全部 4 项全局快捷键对应的公开命令如下：
+
+| 全局快捷键 | 公开命令 | 说明 |
+|---|---|---|
+| 打开快捷面板 | `unic-desktop --quick-panel` | 打开或聚焦快捷面板 |
+| 打开快捷面板并筛选已收藏 | `unic-desktop --quick-panel-favorites` | 打开或聚焦快捷面板并切换到「已收藏」筛选 |
+| 悬浮收集 / 顺序粘贴 | `unic-desktop --stack` | Helper 运行时切换悬浮收集状态；无 Helper 时仅打开独立浮窗 |
+| 打开主窗口 | `unic-desktop` | 打开或聚焦主窗口 |
+
+如果不使用自动同步的 `include` 文件，也可以在 **配置详情 → 完整配置** 中复制整段配置手动粘贴，例如在 `~/.config/niri/config.kdl` 现有的 `binds {}` 区块中加入：
 
 ```kdl
 Ctrl+Alt+V repeat=false { spawn "unic-desktop" "--quick-panel"; }
 Ctrl+Alt+C repeat=false { spawn "unic-desktop" "--stack"; }
 ```
 
-第一行打开或聚焦快捷面板。Helper 运行时，第二行切换悬浮收集状态。没有 Helper 时，第二行只打开独立浮窗；再次按下不会关闭浮窗，也不会自动收集后续复制内容。`repeat=false` 防止按住按键时重复执行。`unic-stack` 是悬浮窗口的进程名，不是绑定的命令。如果 niri 的 `PATH` 中没有 `unic-desktop`，请改用可执行文件的绝对路径。保存后运行 `niri validate` 检查配置；niri 会自动重新加载有效配置。参见 [niri 快捷键说明](https://github.com/niri-wm/niri/wiki/Configuration:-Key-Bindings)。
-
-使用任一命令前，请先运行 `unicd`。如需使用悬浮收集功能，请以普通模式运行桌面端并保持 Helper 运行。GNOME 或 KDE 用户可在桌面的自定义快捷键设置中绑定相同命令。
+`unic-stack` 是悬浮窗口的进程名，不是绑定的命令；如果合成器的 `PATH` 中没有 `unic-desktop`，请使用绝对路径。Niri 保存后可运行 `niri validate` 检查语法，有效配置会自动重载（参见 [niri 快捷键说明](https://github.com/niri-wm/niri/wiki/Configuration:-Key-Bindings)）。使用 `--quick-panel`、`--quick-panel-favorites` 或 `--stack` 前请先运行 `unicd`，悬浮收集需保持桌面端普通模式 Helper 运行；自动粘贴还须满足[平台差异与权限](#平台差异与权限)中的条件。
 
 对应的配置项（`config.toml`）：
 

@@ -2,12 +2,33 @@ package desktopui
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"runtime"
+	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
+	localconfig "github.com/uniclipboard/unic/internal/localconfig"
 )
+
+type waylandShortcutUIState struct {
+	compositor    waylandbinds.Compositor
+	forceShow     bool
+	sheetOpen     bool
+	mode          string // "include" (default) or "full"
+	commandSpec   waylandbinds.CommandSpec
+	configDir     string
+	lastSyncedKey string
+	syncedPath    string
+	syncErr       string
+	lastDesktop   localconfig.Desktop
+}
 
 // shortcutSettingsState contains a passive permission receipt, not a promise
 // that native target capture or paste is available. The native host owns the
@@ -24,6 +45,7 @@ type shortcutSettingsState struct {
 	opening    bool
 	generation uint64
 	nextRead   time.Time
+	wayland    waylandShortcutUIState
 }
 
 // SetShortcutPermissionActions binds the installed executable's permission
@@ -32,7 +54,8 @@ type shortcutSettingsState struct {
 // granted, denied, unknown or unsupported. Neither callback requests a grant.
 func (s *Desktop) SetShortcutPermissionActions(read func(context.Context) (string, error), open func(context.Context) error) {
 	previous := s.d.shortcuts.generation
-	s.d.shortcuts = shortcutSettingsState{read: read, open: open, status: "unknown", generation: previous + 1}
+	wayland := s.d.shortcuts.wayland
+	s.d.shortcuts = shortcutSettingsState{read: read, open: open, status: "unknown", generation: previous + 1, wayland: wayland}
 }
 
 // RefreshShortcutPermission schedules a passive re-read of the native
@@ -190,4 +213,292 @@ func (d *viewState) shortcutPermissionSettings(c *ui.Context, k desktopkit.Kit) 
 			}
 		})
 	})
+}
+
+func shouldShowWaylandShortcutExport(goos string, display windowchrome.DisplayServer, getenv func(string) string) bool {
+	return waylandbinds.IsWaylandSession(goos, display == windowchrome.DisplayWayland, getenv)
+}
+
+func (d *viewState) showWaylandShortcutExport() bool {
+	if d.shortcuts.wayland.forceShow {
+		return true
+	}
+	return shouldShowWaylandShortcutExport(runtime.GOOS, windowchrome.DetectDisplay(runtime.GOOS), os.Getenv)
+}
+
+func (d *viewState) copyShortcutSnippet(text, toastMsg string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	if d.copyText != nil {
+		if err := d.copyText(text); err != nil {
+			d.toastError(d.tr("复制失败，请重试。"), desktopkit.ToastOptions{ID: "wayland-shortcut-copy"})
+			return
+		}
+	} else {
+		mygo.Clipboard.WriteText(text)
+	}
+	d.toastSuccess(toastMsg, desktopkit.ToastOptions{ID: "wayland-shortcut-copy"})
+}
+
+func (d *viewState) waylandCompositorLabel(comp waylandbinds.Compositor) string {
+	switch comp {
+	case waylandbinds.CompositorNiri:
+		return "Niri"
+	case waylandbinds.CompositorHyprland:
+		return "Hyprland"
+	case waylandbinds.CompositorSway:
+		return "Sway"
+	default:
+		return d.tr("通用命令")
+	}
+}
+
+func (d *viewState) syncWaylandShortcutState(desktop localconfig.Desktop) waylandbinds.RenderResult {
+	w := &d.shortcuts.wayland
+	if w.compositor == "" {
+		w.compositor = waylandbinds.DetectCompositor(os.Getenv)
+	}
+	if w.commandSpec.Executable == "" {
+		w.commandSpec = waylandbinds.DefaultCommandSpec()
+	}
+	if w.configDir == "" {
+		w.configDir = waylandbinds.DefaultConfigDir()
+	}
+	res := waylandbinds.Render(desktop, w.compositor, w.commandSpec, w.configDir)
+	if !waylandbinds.SupportsInclude(w.compositor) || res.ManagedPath == "" {
+		return res
+	}
+	syncKey := res.ManagedPath + "\x00" + res.Content
+	if w.lastSyncedKey == syncKey {
+		return res
+	}
+	if _, err := waylandbinds.SyncManagedFile(res.ManagedPath, res.Content); err != nil {
+		w.syncErr = err.Error()
+		return res
+	}
+	w.syncErr = ""
+	w.syncedPath = res.ManagedPath
+	w.lastSyncedKey = syncKey
+	return res
+}
+
+// waylandShortcutExportRow renders a single compact Linux Wayland row inside the Global
+// Shortcuts group with one-click copy and an on-demand configuration sheet trigger.
+func (d *viewState) waylandShortcutExportRow(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config) {
+	if !d.showWaylandShortcutExport() || cfg == nil {
+		return
+	}
+	w := &d.shortcuts.wayland
+	w.lastDesktop = cfg.Desktop
+	res := d.syncWaylandShortcutState(cfg.Desktop)
+
+	desc := d.tr("将生成的快捷键命令添加到你的 Wayland 合成器配置中。")
+	if res.IncludeLine != "" {
+		desc = fmt.Sprintf(d.tr("在 %s 中引入托管配置，修改快捷键后自动更新。"), res.TargetConfigHint)
+	}
+	k.SettingsRow(c.Key("wayland-compositor-row"), desktopkit.SettingsRowProps{
+		Label:       d.tr("Wayland 合成器配置"),
+		Description: desc,
+	}, func() {
+		d.renderWaylandStatusPill(c.Key("status"), k)
+	}, func() {
+		if res.IncludeLine != "" {
+			if k.Button(c.Key("copy-include"), d.tr("复制引用行"), desktopkit.ButtonProps{
+				Size: desktopkit.SizeSmall,
+				Icon: desktopkit.IconCopy,
+			}).Clicked() {
+				d.copyShortcutSnippet(res.IncludeLine, d.tr("已复制引用行"))
+			}
+		} else {
+			if k.Button(c.Key("copy-full"), d.tr("复制完整配置"), desktopkit.ButtonProps{
+				Size: desktopkit.SizeSmall,
+				Icon: desktopkit.IconCopy,
+			}).Clicked() {
+				d.copyShortcutSnippet(res.Content, d.tr("已复制完整配置"))
+			}
+		}
+		if k.Button(c.Key("open-config"), d.tr("配置详情"), desktopkit.ButtonProps{
+			Variant: desktopkit.Subtle,
+			Size:    desktopkit.SizeSmall,
+		}).Clicked() {
+			w.sheetOpen = true
+		}
+	})
+}
+
+func (d *viewState) renderWaylandStatusPill(c *ui.Context, k desktopkit.Kit) {
+	w := &d.shortcuts.wayland
+	switch {
+	case w.syncErr != "":
+		settingsPill(c, k, d.tr("同步失败"), desktopkit.StatusWarning, true, false)
+	case waylandbinds.SupportsInclude(w.compositor) && w.syncedPath != "":
+		label := fmt.Sprintf(d.tr("%s · 已同步"), d.waylandCompositorLabel(w.compositor))
+		settingsPill(c, k, label, desktopkit.StatusPositive, true, false)
+	default:
+		settingsPill(c, k, d.waylandCompositorLabel(w.compositor), desktopkit.StatusNeutral, false, false)
+	}
+}
+
+func (d *viewState) waylandShortcutSheet(c *ui.Context, k desktopkit.Kit) {
+	w := &d.shortcuts.wayland
+	if !d.showWaylandShortcutExport() {
+		w.sheetOpen = false
+		return
+	}
+	desktop := w.lastDesktop
+	if d.live != nil {
+		desktop = d.live.config.Config.Desktop
+	}
+	done := k.Sheet(c, desktopkit.SheetProps{
+		Variant: desktopkit.SheetTask,
+		Open:    &w.sheetOpen,
+		Title:   d.tr("Wayland 合成器快捷键配置"),
+		Done:    d.tr("完成"),
+	}, func() {
+		res := d.syncWaylandShortcutState(desktop)
+		d.renderWaylandSheetBody(c.Key("body"), k, res)
+	})
+	if done {
+		w.sheetOpen = false
+	}
+}
+
+func (d *viewState) renderWaylandSheetBody(c *ui.Context, k desktopkit.Kit, res waylandbinds.RenderResult) {
+	w := &d.shortcuts.wayland
+	supportsInclude := res.IncludeLine != ""
+	if w.mode == "" || (!supportsInclude && w.mode == "include") {
+		if supportsInclude {
+			w.mode = "include"
+		} else {
+			w.mode = "full"
+		}
+	}
+
+	ui.Column(c).FillWidth().Gap(14).Children(func() {
+		k.Text(c.Key("intro"), d.tr("Niri、Sway 等合成器不支持应用直接注册全局快捷键，可将下方配置加入合成器配置中。"), desktopkit.TextProps{
+			Role: desktopkit.RoleCaption,
+			Tone: desktopkit.ToneSecondary,
+		})
+
+		k.SettingsGroup(c.Key("options"), desktopkit.SettingsGroupProps{}, func() {
+			selected := string(w.compositor)
+			k.SettingsRow(c.Key("compositor"), desktopkit.SettingsRowProps{
+				Label: d.tr("合成器格式"),
+			}, nil, func() {
+				if k.Select(c.Key("select"), desktopkit.SelectProps{
+					Label: d.tr("合成器格式"),
+					Value: &selected,
+					Items: []desktopkit.SelectItem{
+						{Value: string(waylandbinds.CompositorNiri), Label: "Niri"},
+						{Value: string(waylandbinds.CompositorHyprland), Label: "Hyprland"},
+						{Value: string(waylandbinds.CompositorSway), Label: "Sway"},
+						{Value: string(waylandbinds.CompositorGeneric), Label: d.tr("通用命令")},
+					},
+				}).Changed {
+					w.compositor = waylandbinds.Compositor(selected)
+					w.lastSyncedKey = ""
+					w.syncErr = ""
+					if waylandbinds.SupportsInclude(w.compositor) {
+						w.mode = "include"
+					} else {
+						w.mode = "full"
+					}
+				}
+			})
+
+			if supportsInclude {
+				k.SettingsRow(c.Key("mode-row"), desktopkit.SettingsRowProps{
+					Label: d.tr("配置方式"),
+				}, nil, func() {
+					k.SegmentedControl(c.Key("mode"), desktopkit.SegmentedControlProps{
+						Label: d.tr("配置方式"),
+						Value: &w.mode,
+						Items: []desktopkit.SegmentedItem{
+							{Value: "include", Label: d.tr("引用行（推荐）")},
+							{Value: "full", Label: d.tr("完整配置")},
+						},
+					})
+				})
+			}
+		})
+
+		d.renderWaylandSnippetCard(c.Key("snippet"), k, res)
+
+		if res.SkippedTwoStep > 0 {
+			subtleInfoCard(c.Key("skip-twostep"), k, "", d.tr("已跳过两段式快捷键（合成器配置仅支持单步组合键）。"))
+		}
+	})
+}
+
+func (d *viewState) renderWaylandSnippetCard(c *ui.Context, k desktopkit.Kit, res waylandbinds.RenderResult) {
+	w := &d.shortcuts.wayland
+	isInclude := w.mode == "include" && res.IncludeLine != ""
+
+	headerTitle := d.tr("完整配置片段")
+	copyLabel := d.tr("复制完整配置")
+	copyPayload := res.Content
+	copyToast := d.tr("已复制完整配置")
+	codeText := strings.TrimRight(res.Content, "\n")
+	if isInclude {
+		headerTitle = res.TargetConfigHint
+		copyLabel = d.tr("复制引用行")
+		copyPayload = res.IncludeLine
+		copyToast = d.tr("已复制引用行")
+		codeText = res.IncludeLine
+	}
+
+	ui.Column(c).FillWidth().Radius(12).
+		Background(k.CardSurface()).
+		Border(1, k.Color("separator-border")).
+		Dividers(1, k.Color("separator-border")).
+		Clip().
+		Children(func() {
+			ui.Row(c.Key("head")).FillWidth().Padding(10, 14).Gap(8).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).
+				Children(func() {
+					k.Text(c.Key("title"), headerTitle, desktopkit.TextProps{
+						Role:       desktopkit.RoleCaption,
+						Tone:       desktopkit.ToneSecondary,
+						Emphasized: true,
+						Monospace:  isInclude,
+					})
+					if k.Button(c.Key("copy"), copyLabel, desktopkit.ButtonProps{
+						Size: desktopkit.SizeSmall,
+						Icon: desktopkit.IconCopy,
+					}).Clicked() {
+						d.copyShortcutSnippet(copyPayload, copyToast)
+					}
+				})
+
+			ui.Column(c.Key("code-wrap")).FillWidth().Padding(12, 14).
+				Background(k.SubtleCardSurface()).
+				Children(func() {
+					ui.Text(c.Key("code"), codeText).Font("monospace").FontSize(11.5).
+						TextColor(k.Color("text-primary")).FillWidth().Selectable()
+				})
+
+			d.renderWaylandSnippetFooter(c.Key("foot"), k, res, isInclude)
+		})
+}
+
+func (d *viewState) renderWaylandSnippetFooter(c *ui.Context, k desktopkit.Kit, res waylandbinds.RenderResult, isInclude bool) {
+	w := &d.shortcuts.wayland
+	if isInclude {
+		if w.syncErr != "" {
+			settingsFooterBar(c.Key("sync-err"), k, d.tr("托管文件同步失败，请检查配置目录写入权限。"), true, nil)
+			return
+		}
+		if w.syncedPath != "" {
+			settingsNoteRow(c.Key("sync-ok"), k, fmt.Sprintf(d.tr("托管文件已自动同步：%s"), w.syncedPath))
+			return
+		}
+		settingsNoteRow(c.Key("include-hint"), k, fmt.Sprintf(d.tr("在 %s 中添加一次下方引用行；后续在此页修改快捷键会自动更新托管文件。"), res.TargetConfigHint))
+		return
+	}
+	if res.IncludeLine != "" {
+		settingsNoteRow(c.Key("full-hint"), k, d.tr("不使用 include 时，也可直接复制整段配置粘贴到合成器配置文件中。"))
+		return
+	}
+	settingsNoteRow(c.Key("generic-hint"), k, d.tr("将以下命令绑定到你的 Wayland 合成器快捷键配置中。"))
 }

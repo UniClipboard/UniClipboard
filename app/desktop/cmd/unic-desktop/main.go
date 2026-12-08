@@ -78,6 +78,7 @@ func runDesktop(args []string, started time.Time) error {
 	cueTrigger := flags.Bool("cue-trigger", false, "trigger the current Action Cue")
 	stackFlag := flags.Bool("stack", false, "toggle or show the Floating Stack overlay")
 	quickPanel := flags.Bool("quick-panel", false, "open or focus Quick Panel using an already running unicd")
+	quickPanelFavorites := flags.Bool("quick-panel-favorites", false, "open or focus Quick Panel filtered to favorites using an already running unicd")
 	mode := flags.String("mode", "", "normal or lightweight background startup policy; defaults to desktop.mode")
 	background := flags.Bool("background", false, "start without a GUI after setup; lightweight runs only unicd")
 	role := flags.String("role", "", "helper, gui, quick-panel, cue, stack or update")
@@ -89,7 +90,7 @@ func runDesktop(args []string, started time.Time) error {
 	setFlags := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 	if *cueFlag || *cueTrigger {
-		if flags.NArg() != 0 || setFlags["quick-panel"] || setFlags["stack"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] ||
+		if flags.NArg() != 0 || setFlags["quick-panel"] || setFlags["quick-panel-favorites"] || setFlags["stack"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] ||
 			setFlags["background"] || setFlags["mode"] || (*cueFlag && setFlags["cue-trigger"]) {
 			return errors.New("--cue and --cue-trigger must be used alone")
 		}
@@ -99,19 +100,23 @@ func runDesktop(args []string, started time.Time) error {
 		return runCueTriggerEntry()
 	}
 	if *stackFlag {
-		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
-			return errors.New("--stack cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
+		if flags.NArg() != 0 || setFlags["quick-panel-favorites"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
+			return errors.New("--stack cannot be combined with --quick-panel-favorites, --role, --command, --payload, --background, --mode, or positional arguments")
 		}
 		return runStackEntry()
 	}
 	if *role == "tray" {
 		*role = string(desktopprocess.Helper)
 	}
-	if *quickPanel {
+	if *quickPanel || *quickPanelFavorites {
 		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
-			return fmt.Errorf("--quick-panel cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
+			return errors.New("--quick-panel and --quick-panel-favorites cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
 		}
-		return runQuickPanelEntry()
+		action := panelActionOpen
+		if *quickPanelFavorites {
+			action = panelActionFavorites
+		}
+		return runQuickPanelEntry(action)
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected positional argument")
@@ -328,7 +333,7 @@ func registerBackgroundUpdate(generation string) {
 	}
 }
 
-func runQuickPanelEntry() error {
+func runQuickPanelEntry(action panelAction) error {
 	rawDir, err := paths.ResolveDir()
 	if err != nil {
 		return err
@@ -390,7 +395,7 @@ func runQuickPanelEntry() error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return activateQuickPanel(ctx, dir, socket, panelActionOpen, capturePublicTarget)
+	return activateQuickPanel(ctx, dir, socket, action, capturePublicTarget)
 }
 
 func trunc(s string, n int) string {

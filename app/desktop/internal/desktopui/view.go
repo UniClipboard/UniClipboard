@@ -363,6 +363,7 @@ func (d *viewState) view(c *ui.Context) {
 		d.aboutDialogs(c.Key("about"), k)
 		d.lightweightCloseDialog(c.Key("lightweight-close"), k)
 		d.announcementDetailSheet(c.Key("announcement-detail"), k)
+		d.waylandShortcutSheet(c.Key("wayland-shortcuts"), k)
 		d.toasterOverlay(c, k)
 	})
 	if d.decorateRoot != nil {

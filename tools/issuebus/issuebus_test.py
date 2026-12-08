@@ -169,6 +169,78 @@ class IssueBusTest(unittest.TestCase):
         self.assertEqual(add_pr, ["status:ready-for-test"])
         self.assertEqual(rem_pr, ["status:in-progress"])
 
+    def test_needs_decision_ignores_plain_reply_and_external_resume(self) -> None:
+        nd = issuebus.format_marker(state="needs_decision", owner="lody:sess-a", host="mac")
+        issue = {
+            "number": 2790,
+            "title": "[Bug] Ambiguous behavior",
+            "labels": [{"name": "bug"}, {"name": "status:needs-decision"}],
+            "comments": [
+                {"createdAt": "2026-12-08T10:00:00Z", "body": nd, "authorAssociation": "OWNER"},
+                {
+                    "createdAt": "2026-12-08T10:15:00Z",
+                    "body": "Can you share more logs first?",
+                    "authorAssociation": "OWNER",
+                    "author": {"login": "maintainer"},
+                },
+                {
+                    "createdAt": "2026-12-08T10:20:00Z",
+                    "body": "/resume",
+                    "authorAssociation": "NONE",
+                    "author": {"login": "random-user"},
+                },
+            ],
+        }
+        res = issuebus.evaluate_issue(issue, [], now=self.now)
+        self.assertEqual(res["action"], "skip")
+        self.assertEqual(res["reason"], "terminal_or_handoff:needs_decision")
+
+    def test_needs_decision_resumes_on_maintainer_command(self) -> None:
+        nd = issuebus.format_marker(state="needs_decision", owner="lody:sess-a", host="mac")
+        issue = {
+            "number": 2791,
+            "title": "[Bug] Contract confirmed",
+            "labels": [{"name": "bug"}, {"name": "status:needs-decision"}],
+            "comments": [
+                {"createdAt": "2026-12-08T10:00:00Z", "body": nd, "authorAssociation": "OWNER"},
+                {
+                    "createdAt": "2026-12-08T10:30:00Z",
+                    "body": "Confirmed: keep existing contract and fix the nil check.\n/resume",
+                    "authorAssociation": "OWNER",
+                    "author": {"login": "mark"},
+                },
+            ],
+        }
+        res = issuebus.evaluate_issue(issue, [], now=self.now)
+        self.assertEqual(res["action"], "claim_ready")
+        self.assertEqual(res["reason"], "decision_resolved_by_command")
+        self.assertEqual(res["resumed_by"], "mark")
+
+    def test_needs_decision_resumes_on_label_switch_to_triage(self) -> None:
+        nd = issuebus.format_marker(state="needs_decision", owner="lody:sess-a", host="mac")
+        issue = {
+            "number": 2792,
+            "title": "[Bug] Unlabeled needs-decision and re-triaged",
+            "labels": [{"name": "bug"}, {"name": "status:triage"}],
+            "comments": [
+                {"createdAt": "2026-12-08T10:00:00Z", "body": nd, "authorAssociation": "OWNER"},
+            ],
+        }
+        res = issuebus.evaluate_issue(issue, [], now=self.now)
+        self.assertEqual(res["action"], "claim_ready")
+        self.assertEqual(res["reason"], "decision_resolved_by_label")
+
+    def test_fencing_resets_epoch_after_needs_decision(self) -> None:
+        c1 = issuebus.format_marker(state="claimed", owner="lody:sess-a", host="m1")
+        nd = issuebus.format_marker(state="needs_decision", owner="lody:sess-a", host="m1")
+        c2 = issuebus.format_marker(state="claimed", owner="lody:sess-b", host="m2")
+        comments = [
+            {"createdAt": "2026-12-08T10:00:00Z", "body": c1},
+            {"createdAt": "2026-12-08T10:10:00Z", "body": nd},
+            {"createdAt": "2026-12-08T11:00:00Z", "body": c2},
+        ]
+        self.assertTrue(issuebus.evaluate_fencing(comments, "lody:sess-b")["won"])
+
 
 if __name__ == "__main__":
     unittest.main()

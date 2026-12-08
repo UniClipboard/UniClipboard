@@ -101,10 +101,15 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 	d := desktop.d
 	d.settings.Value = "about"
 	var opened []string
+	var copied string
 	desktop.SetOpenExternal(func(u string) error {
 		opened = append(opened, u)
 		return nil
 	})
+	d.about.copyText = func(s string) error {
+		copied = s
+		return nil
+	}
 
 	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
 	if dir := os.Getenv("UNIC_ABOUT_CAPTURE_DIR"); dir != "" {
@@ -127,20 +132,29 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 	for _, want := range []string{
 		"Unic",
 		"Stable",
+		"跨设备剪贴板同步",
 		"版本 2.0.0 (1)",
+		"复制版本",
+		"已是最新",
 		"检查更新",
-		"更新",
 		"自动检查更新",
 		"后台下载更新",
 		"更新渠道",
+		"GitHub",
+		"源码与 Star",
+		"官方网站",
+		"文档与下载",
+		"关于与维护者",
+		"项目背景",
+		"赞助支持",
+		"爱发电",
 		"赞助者",
+		"3 位支持者",
 		"Ada Lovelace",
 		"金牌",
-		"成为赞助者 →",
-		"去 GitHub 点 Star →",
+		"成为赞助者",
 		"隐私政策",
 		"使用条款",
-		"关于与维护者",
 		"© 2025 Unic. All rights reserved.",
 	} {
 		if !tt.HasText(want) {
@@ -148,16 +162,26 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		}
 	}
 
-	// Click footer and sponsor links.
+	// Copy diagnostic version string from hero card.
+	if err := tt.Click("复制版本"); err != nil {
+		t.Fatalf("click copy-version: %v", err)
+	}
+	if copied == "" || copied != d.aboutDiagnosticVersion() {
+		t.Fatalf("copied version = %q, want %q", copied, d.aboutDiagnosticVersion())
+	}
+
+	// Click sponsor, resource tile, and footer links.
 	for _, tc := range []struct {
 		label string
 		url   string
 	}{
-		{"成为赞助者 →", sponsorChannelURL},
-		{"去 GitHub 点 Star →", githubRepositoryURL},
+		{"GitHub", githubRepositoryURL},
+		{"官方网站", websiteURL},
+		{"关于与维护者", aboutMaintainersURL},
+		{"赞助支持", sponsorChannelURL},
+		{"成为赞助者", sponsorChannelURL},
 		{"隐私政策", privacyPolicyURL},
 		{"使用条款", termsOfServiceURL},
-		{"关于与维护者", aboutMaintainersURL},
 	} {
 		if err := tt.Click(tc.label); err != nil {
 			t.Fatalf("click %q: %v", tc.label, err)
@@ -165,6 +189,54 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		if len(opened) == 0 || opened[len(opened)-1] != tc.url {
 			t.Fatalf("click %q opened %v, want %q", tc.label, opened, tc.url)
 		}
+	}
+
+	// Verify 10 all-gold sponsors render with unified gold header (no redundant per-chip "金牌" badges).
+	goldDesktop := NewPreview(preview.Desktop{Page: "settings", Theme: "light", Layout: "list"})
+	goldDesktop.d.settings.Value = "about"
+	goldDesktop.d.about.sponsors = []Sponsor{
+		{ID: "g1", Name: "Ada Lovelace", Note: "希望 Unic 越来越好", Tier: "gold", URL: sponsorChannelURL},
+		{ID: "g2", Name: "Grace Hopper", Note: "本地优先太赞了", Tier: "gold", URL: githubRepositoryURL},
+		{ID: "g3", Name: "Linus Torvalds", Note: "Keep shipping!", Tier: "gold"},
+		{ID: "g4", Name: "云端用户", Note: "跨设备同步很好用", Tier: "gold"},
+		{ID: "g5", Name: "Kenji Sato", Note: "毎日使っています", Tier: "gold"},
+		{ID: "g6", Name: "林深见鹿", Note: "局域网秒传超快", Tier: "gold"},
+		{ID: "g7", Name: "Alex Rivera", Note: "Great macOS app", Tier: "gold"},
+		{ID: "g8", Name: "Momo", Note: "加油更新！", Tier: "gold"},
+		{ID: "g9", Name: "陈默", Note: "期待更多插件", Tier: "gold"},
+		{ID: "g10", Name: "Elena K.", Note: "Clean & fast", Tier: "gold"},
+	}
+	goldTT := ui.NewTesterWith(goldDesktop.d.view, 1100, 900, ui.TesterOptions{})
+	if !goldTT.HasText("金牌赞助者 · 10") {
+		t.Fatal("missing unified all-gold sponsors header")
+	}
+	for _, txt := range goldTT.Texts() {
+		if txt == "金牌" {
+			t.Fatal("all-gold sponsors should not repeat standalone 金牌 badges on every chip")
+		}
+	}
+	if dir := os.Getenv("UNIC_ABOUT_CAPTURE_DIR"); dir != "" {
+		f, err := os.Create(filepath.Join(dir, "about-10-gold-light.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, goldTT.Image()); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+
+		goldDark := NewPreview(preview.Desktop{Page: "settings", Theme: "dark", Layout: "list"})
+		goldDark.d.settings.Value = "about"
+		goldDark.d.about.sponsors = goldDesktop.d.about.sponsors
+		goldDarkTT := ui.NewTesterWith(goldDark.d.view, 1100, 900, ui.TesterOptions{Dark: true})
+		fd, err := os.Create(filepath.Join(dir, "about-10-gold-dark.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(fd, goldDarkTT.Image()); err != nil {
+			t.Fatal(err)
+		}
+		_ = fd.Close()
 	}
 }
 
@@ -245,12 +317,6 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	demo := NewPreview(preview.Desktop{Page: "settings", Theme: "light", Layout: "list"})
 	demo.d.settings.Value = "about"
 	dt := ui.NewTesterWith(demo.d.view, 1100, 900, ui.TesterOptions{})
-	sel, ok := dt.AccessByRole(ui.RolePopUpButton, "更新渠道")
-	if !ok {
-		t.Fatal("update channel select missing")
-	}
-	dt.Press(sel.Bounds.X+sel.Bounds.W/2, sel.Bounds.Y+sel.Bounds.H/2)
-	dt.Release(sel.Bounds.X+sel.Bounds.W/2, sel.Bounds.Y+sel.Bounds.H/2)
 	if err := dt.Click("内测版"); err != nil {
 		t.Fatalf("select alpha: %v", err)
 	}
@@ -270,9 +336,6 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	}
 	// Re-open and confirm switches to alpha.
 	dt.Advance(500 * time.Millisecond)
-	sel, _ = dt.AccessByRole(ui.RolePopUpButton, "更新渠道")
-	dt.Press(sel.Bounds.X+sel.Bounds.W/2, sel.Bounds.Y+sel.Bounds.H/2)
-	dt.Release(sel.Bounds.X+sel.Bounds.W/2, sel.Bounds.Y+sel.Bounds.H/2)
 	if err := dt.Click("内测版"); err != nil {
 		t.Fatal(err)
 	}

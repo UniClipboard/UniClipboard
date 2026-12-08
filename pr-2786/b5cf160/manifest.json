@@ -1,0 +1,82 @@
+{
+  "generatedAt": "2026-12-08T02:26:33Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "插件市场移除了底部提示与手动安装入口，测试改为通过“更多”菜单打开手动安装。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "plugins / 插件市场",
+      "reason": "市场列表底部不再显示完整性校验提示和手动安装链接，手动安装入口改由“更多”菜单访问。"
+    }
+  ],
+  "reviewHints": [
+    "确认“更多”菜单中的手动安装入口清晰易发现，且菜单打开、选择后的交互正常。",
+    "检查移除底栏后市场列表的高度、滚动区域和底部留白是否自然。"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-marketplace-light",
+      "title": "插件市场入口与列表布局（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.021231806,
+      "mp4": "plugins-marketplace-light.mp4",
+      "gif": "plugins-marketplace-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-marketplace-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "检查浅色主题下插件列表布局，确认页面底部没有提示或手动安装入口。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-marketplace-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "再次检查页面布局；当前无障碍树未包含“更多”菜单控件，无法确认其中的手动安装入口。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看插件市场当前页面及真实可交互控件。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查浅色主题下插件列表布局，确认页面底部没有提示或手动安装入口。",
+          "target": "plugins-marketplace-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中插件市场列表项，检查当前市场内容区域。",
+          "target": "插件市场",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "通过键盘焦点继续检查清单中未显示的菜单入口。",
+          "target": "Tab",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次检查页面布局；当前无障碍树未包含“更多”菜单控件，无法确认其中的手动安装入口。",
+          "target": "plugins-marketplace-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

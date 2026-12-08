@@ -78,8 +78,8 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 ## 发布通道：stable 与 alpha
 
-- **stable**：经过稳定验收的版本；npm 对应 `latest` 标签。
-- **alpha**：预览版本，更早获得新功能；npm 对应 `alpha` 标签，在 GitHub Releases 中标记为预发布（prerelease）。
+- **stable**：安卓 APK 和直接安装的桌面端只获取明确晋升到正式渠道的构建。npm 对应 `latest` 标签。
+- **alpha**：安卓 APK 和直接安装的桌面端可获取测试渠道与正式渠道中较新的已晋升构建。安装正式版后，应用内更新渠道仍保持 `alpha`。npm 的 `alpha` 标签和 GitHub Releases 的预发布标记仍用于测试版发布。
 
 通道名不出现在版本号中，版本号形如 `2.0.0-build.N`。同一通道内，v2 桌面端会替换已安装的 v1 并保留用户数据；`alpha` 与 `stable` 共用同一安装身份。
 

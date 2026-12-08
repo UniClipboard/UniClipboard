@@ -652,9 +652,13 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		}
 		history.Invalidate()
 	})
+	detachBackdrop := windowchrome.AttachWaylandLayerDismissBackdrop(history, func() {
+		p.dismissBlur()
+	})
 	offActivate := func() {}
 
 	history.OnClosed(func() {
+		detachBackdrop()
 		offActivate()
 		p.onUpdate = nil
 		p.panelInvalidate = nil

@@ -18842,5 +18842,180 @@
     "ja": "一部配信済み",
     "pt-BR": "Parcialmente entregue",
     "ru": "Доставлено частично"
+  },
+  "%s · 已同步": {
+    "de": "%s · Synchronisiert",
+    "en": "%s · Synced",
+    "ja": "%s · 同期済み",
+    "pt-BR": "%s · Sincronizado",
+    "ru": "%s · Синхронизировано"
+  },
+  "Niri、Sway 等合成器不支持应用直接注册全局快捷键，可将下方配置加入合成器配置中。": {
+    "de": "Compositors wie Niri und Sway erlauben Apps keine globale Tastenkürzel-Registrierung. Fügen Sie die folgende Konfiguration in Ihre Compositor-Konfiguration ein.",
+    "en": "Compositors like Niri and Sway do not let apps register global shortcuts directly. Add the configuration below to your compositor config.",
+    "ja": "Niri や Sway などのコンポジタではアプリからグローバルショートカットを直接登録できません。下の設定をコンポジタ設定に追加してください。",
+    "pt-BR": "Compositores como Niri e Sway não permitem que apps registrem atalhos globais diretamente. Adicione a configuração abaixo ao seu compositor.",
+    "ru": "Композиторы вроде Niri и Sway не позволяют приложениям регистрировать глобальные сочетания клавиш напрямую. Добавьте конфигурацию ниже в настройки композитора."
+  },
+  "Wayland 合成器快捷键配置": {
+    "de": "Wayland-Compositor-Kurzbefehle",
+    "en": "Wayland Compositor Shortcuts",
+    "ja": "Wayland コンポジタショートカット設定",
+    "pt-BR": "Atalhos do compositor Wayland",
+    "ru": "Сочетания клавиш Wayland"
+  },
+  "Wayland 合成器配置": {
+    "de": "Wayland-Compositor-Konfiguration",
+    "en": "Wayland compositor config",
+    "ja": "Wayland コンポジタ設定",
+    "pt-BR": "Configuração do compositor Wayland",
+    "ru": "Конфигурация Wayland"
+  },
+  "不使用 include 时，也可直接复制整段配置粘贴到合成器配置文件中。": {
+    "de": "Wenn Sie kein include verwenden möchten, kopieren Sie den vollständigen Block direkt in Ihre Compositor-Konfiguration.",
+    "en": "If you prefer not to use include, copy the full block directly into your compositor config.",
+    "ja": "include を使わない場合は、設定ブロック全体をコンポジタ設定ファイルに直接貼り付けてください。",
+    "pt-BR": "Se preferir não usar include, copie o bloco completo diretamente no arquivo de configuração do compositor.",
+    "ru": "Если не хотите использовать include, скопируйте весь блок в файл конфигурации композитора."
+  },
+  "合成器格式": {
+    "de": "Compositor-Format",
+    "en": "Compositor format",
+    "ja": "コンポジタ形式",
+    "pt-BR": "Formato do compositor",
+    "ru": "Формат композитора"
+  },
+  "同步失败": {
+    "de": "Sync fehlgeschlagen",
+    "en": "Sync failed",
+    "ja": "同期失敗",
+    "pt-BR": "Falha na sincr.",
+    "ru": "Ошибка синхр."
+  },
+  "在 %s 中引入托管配置，修改快捷键后自动更新。": {
+    "de": "In %s einbinden – Änderungen an Kurzbefehlen werden automatisch synchronisiert.",
+    "en": "Include the managed file in %s; shortcut edits update automatically.",
+    "ja": "%s で管理ファイルを読み込むと、ショートカット変更時に自動更新されます。",
+    "pt-BR": "Inclua o arquivo gerenciado em %s; alterações nos atalhos são sincronizadas automaticamente.",
+    "ru": "Подключите управляемый файл в %s — изменения сочетаний обновляются автоматически."
+  },
+  "在 %s 中添加一次下方引用行；后续在此页修改快捷键会自动更新托管文件。": {
+    "de": "Fügen Sie die Include-Zeile einmalig in %s ein; spätere Änderungen aktualisieren die verwaltete Datei automatisch.",
+    "en": "Add the include line below to %s once; future shortcut edits update the managed file automatically.",
+    "ja": "下の include 行を %s に一度追加すると、以降のショートカット変更は管理ファイルへ自動反映されます。",
+    "pt-BR": "Adicione a linha include abaixo em %s uma vez; futuras edições de atalhos atualizarão o arquivo automaticamente.",
+    "ru": "Добавьте строку подключения в %s один раз — дальнейшие изменения сочетаний обновляют файл автоматически."
+  },
+  "复制失败，请重试。": {
+    "de": "Kopieren fehlgeschlagen. Bitte erneut versuchen.",
+    "en": "Copy failed. Please try again.",
+    "ja": "コピーに失敗しました。もう一度お試しください。",
+    "pt-BR": "Falha ao copiar. Tente novamente.",
+    "ru": "Не удалось скопировать. Повторите попытку."
+  },
+  "复制完整配置": {
+    "de": "Vollständige Konfiguration kopieren",
+    "en": "Copy full config",
+    "ja": "完全な設定をコピー",
+    "pt-BR": "Copiar config. completa",
+    "ru": "Копировать всё"
+  },
+  "复制引用行": {
+    "de": "Include-Zeile kopieren",
+    "en": "Copy include line",
+    "ja": "include 行をコピー",
+    "pt-BR": "Copiar linha include",
+    "ru": "Копировать include"
+  },
+  "完整配置": {
+    "de": "Vollständig",
+    "en": "Full snippet",
+    "ja": "完全な設定",
+    "pt-BR": "Bloco completo",
+    "ru": "Весь блок"
+  },
+  "完整配置片段": {
+    "de": "Vollständiger Konfigurationsblock",
+    "en": "Full configuration snippet",
+    "ja": "完全な設定スニペット",
+    "pt-BR": "Trecho de configuração completa",
+    "ru": "Полный фрагмент конфигурации"
+  },
+  "将以下命令绑定到你的 Wayland 合成器快捷键配置中。": {
+    "de": "Binden Sie die folgenden Befehle in Ihrer Wayland-Compositor-Konfiguration an Kurzbefehle.",
+    "en": "Bind the following commands in your Wayland compositor shortcut configuration.",
+    "ja": "以下のコマンドを Wayland コンポジタのショートカット設定に割り当ててください。",
+    "pt-BR": "Vincule os comandos abaixo na configuração de atalhos do seu compositor Wayland.",
+    "ru": "Привяжите указанные команды в настройках сочетаний клавиш вашего композитора Wayland."
+  },
+  "将生成的快捷键命令添加到你的 Wayland 合成器配置中。": {
+    "de": "Fügen Sie die erzeugten Befehle Ihrer Wayland-Compositor-Konfiguration hinzu.",
+    "en": "Add the generated shortcut commands to your Wayland compositor config.",
+    "ja": "生成されたショートカットコマンドを Wayland コンポジタ設定に追加してください。",
+    "pt-BR": "Adicione os comandos de atalho gerados à configuração do seu compositor Wayland.",
+    "ru": "Добавьте сгенерированные команды в настройки композитора Wayland."
+  },
+  "已复制完整配置": {
+    "de": "Vollständige Konfiguration kopiert",
+    "en": "Full configuration copied",
+    "ja": "完全な設定をコピーしました",
+    "pt-BR": "Configuração completa copiada",
+    "ru": "Конфигурация скопирована"
+  },
+  "已复制引用行": {
+    "de": "Include-Zeile kopiert",
+    "en": "Include line copied",
+    "ja": "include 行をコピーしました",
+    "pt-BR": "Linha include copiada",
+    "ru": "Строка include скопирована"
+  },
+  "已跳过两段式快捷键（合成器配置仅支持单步组合键）。": {
+    "de": "Zweistufige Kurzbefehle wurden übersprungen (Compositor-Konfigurationen unterstützen nur einstufige Kombinationen).",
+    "en": "Two-step shortcuts were skipped (compositor configs only support single-chord bindings).",
+    "ja": "2 段階ショートカットはスキップされました（コンポジタ設定では単一のキー組み合わせのみ対応）。",
+    "pt-BR": "Atalhos em duas etapas foram ignorados (compositores suportam apenas combinações simples).",
+    "ru": "Двухшаговые сочетания пропущены (композиторы поддерживают только одиночные комбинации)."
+  },
+  "引用行（推荐）": {
+    "de": "Include (empfohlen)",
+    "en": "Include (recommended)",
+    "ja": "include（推奨）",
+    "pt-BR": "Include (recomendado)",
+    "ru": "Include (реком.)"
+  },
+  "托管文件同步失败，请检查配置目录写入权限。": {
+    "de": "Synchronisierung der verwalteten Datei fehlgeschlagen. Prüfen Sie die Schreibrechte im Konfigurationsordner.",
+    "en": "Failed to sync the managed file. Check write permissions on the config directory.",
+    "ja": "管理ファイルの同期に失敗しました。設定ディレクトリの書き込み権限を確認してください。",
+    "pt-BR": "Falha ao sincronizar o arquivo gerenciado. Verifique as permissões de gravação na pasta de configuração.",
+    "ru": "Не удалось синхронизировать управляемый файл. Проверьте права на запись в каталог конфигурации."
+  },
+  "托管文件已自动同步：%s": {
+    "de": "Verwaltete Datei automatisch synchronisiert: %s",
+    "en": "Managed file synced automatically: %s",
+    "ja": "管理ファイルを自動同期しました: %s",
+    "pt-BR": "Arquivo gerenciado sincronizado automaticamente: %s",
+    "ru": "Управляемый файл синхронизирован: %s"
+  },
+  "通用命令": {
+    "de": "Allgemeine Befehle",
+    "en": "Generic commands",
+    "ja": "汎用コマンド",
+    "pt-BR": "Comandos genéricos",
+    "ru": "Общие команды"
+  },
+  "配置方式": {
+    "de": "Modus",
+    "en": "Mode",
+    "ja": "設定方式",
+    "pt-BR": "Modo",
+    "ru": "Режим"
+  },
+  "配置详情": {
+    "de": "Details",
+    "en": "Configure",
+    "ja": "設定詳細",
+    "pt-BR": "Detalhes",
+    "ru": "Настроить"
   }
 }

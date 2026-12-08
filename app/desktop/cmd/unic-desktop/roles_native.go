@@ -21,6 +21,8 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
+	"github.com/uniclipboard/unic/app/desktop/internal/waylandbinds"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -371,6 +373,14 @@ func runTray(settings *config.Manager) (resultErr error) {
 						}
 					}
 					winVRuntimeReady = winVRuntimeReady || runtimeReady
+				}
+				if !paused && waylandbinds.IsWaylandSession(runtime.GOOS, windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland, os.Getenv) {
+					if comp := waylandbinds.DetectCompositor(os.Getenv); waylandbinds.SupportsInclude(comp) {
+						snapshot := desktop
+						go func() {
+							_, _, _ = waylandbinds.SyncForDesktop(snapshot, comp, waylandbinds.DefaultCommandSpec(), waylandbinds.DefaultConfigDir())
+						}()
+					}
 				}
 				done <- shortcutStatus{Requested: requested, Effective: effective, Error: message}
 			})

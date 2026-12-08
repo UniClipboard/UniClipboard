@@ -143,6 +143,7 @@ func (d *viewState) settingsWorkspace(c *ui.Context, k desktopkit.Kit) workspace
 				}).Grow(1)
 				if d.settings.Changed() {
 					d.shortcutEditor = shortcutEditor{}
+					d.shortcuts.wayland.sheetOpen = false
 					if d.compact {
 						d.sidebarHidden = true
 					}

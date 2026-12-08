@@ -363,6 +363,9 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 					}
 				})
 			}
+			if scope.id == desktopkeys.Global {
+				d.waylandShortcutExportRow(c, k, cfg)
+			}
 		})
 	}
 	if k.Button(c.Key("reset-shortcuts"), d.tr("全部恢复默认"), desktopkit.ButtonProps{Disabled: d.live.showBusy() || len(cfg.Desktop.Shortcuts) == 0}).Clicked() && !d.live.busy {

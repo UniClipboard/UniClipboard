@@ -12,7 +12,7 @@ The Quick Panel is a lightweight history window in the desktop app: press a shor
 | macOS | `⌘ ⌃ V` (Command+Control+V) |
 | Windows / Linux | `Ctrl Alt V` |
 
-You can also open it from the tray menu or the button in **Settings > Quick Panel**. When unic registers the shortcut, pressing it again closes the visible panel. A compositor binding that runs `unic-desktop --quick-panel` only opens or focuses the panel.
+You can also open it from the tray menu or the button in **Settings > Quick Panel**. When unic registers the shortcut, pressing it again closes the visible panel, and clicking outside closes the panel automatically (including on Wayland compositors supporting `wlr-layer-shell`). Compositor bindings running `unic-desktop --quick-panel` or `unic-desktop --quick-panel-favorites` open or focus the panel rather than toggling it closed.
 
 <Callout>
 The Desktop Helper registers unic's shortcuts. In normal mode, shortcuts remain active after closing the main window; in lightweight mode, closing it leaves only the background service `unicd`, releasing the Helper's shortcuts until you reopen the desktop app. On Wayland, you can also bind the public commands in your compositor or desktop settings.
@@ -82,18 +82,33 @@ Settings rejects bindings that conflict or share a prefix within the same scope.
 
 ## Wayland compositor shortcuts
 
-If a global shortcut does not work in your Wayland session, bind the public `unic-desktop` command in your compositor or desktop's shortcut settings. This controls activation only; automatic paste has separate requirements under [Platform Differences & Permissions](#platform-differences--permissions).
+On Linux Wayland sessions, compositors such as Niri, Sway, and Hyprland do not allow applications to register global shortcuts directly. The desktop app automatically shows a **Wayland compositor config** row at the bottom of **Settings > Shortcuts > Global shortcuts** (visible on Linux Wayland sessions only):
 
-For niri, add these entries to the existing `binds {}` section of `~/.config/niri/config.kdl`:
+1. unic detects your active compositor and atomically syncs all configured global shortcuts to a managed file under `$XDG_CONFIG_HOME/unic/` (default `~/.config/unic/`):
+   - **Niri**: `~/.config/unic/niri-binds.kdl` — add the generated `include "..."` line at the top level of `~/.config/niri/config.kdl` (not inside an existing `binds {}` block, because the managed file already wraps its own `binds { ... }` block)
+   - **Hyprland**: `~/.config/unic/hyprland-binds.conf` — add `source = ...` to `~/.config/hypr/hyprland.conf`
+   - **Sway**: `~/.config/unic/sway-binds.conf` — add `include ...` to `~/.config/sway/config`
+   - **Generic commands** (GNOME, KDE, and other desktops): generates ready-to-bind commands for your desktop's custom keyboard shortcut settings
+2. Click **Copy include line** for one-click copy, or click **Configure** to open the **Wayland Compositor Shortcuts** sheet to switch **Compositor format** or toggle between **Include (recommended)** and **Full snippet**.
+3. Future global shortcut edits in **Settings > Shortcuts** update the managed file automatically (two-step chords are skipped because compositor configs only support single-chord bindings). When running from a custom executable path or with `UNIC_HOME` set, the generated commands include the exact executable path and `env UNIC_HOME=...` wrapper.
+
+All four global actions map to these public commands:
+
+| Global Action | Public Command | Behavior |
+|---|---|---|
+| Open Quick Panel | `unic-desktop --quick-panel` | Opens or focuses the Quick Panel |
+| Open Favorites in Quick Panel | `unic-desktop --quick-panel-favorites` | Opens or focuses the Quick Panel filtered to Favorites |
+| Floating Collect / Paste in Order | `unic-desktop --stack` | Toggles Floating Stack collection while the Desktop Helper is running (without the Helper, opens a standalone overlay only) |
+| Show Main Window | `unic-desktop` | Opens or focuses the main window |
+
+If you prefer not to use an auto-synced include file, copy the block from **Configure → Full snippet** or add manual entries to the existing `binds {}` section of `~/.config/niri/config.kdl`:
 
 ```kdl
 Ctrl+Alt+V repeat=false { spawn "unic-desktop" "--quick-panel"; }
 Ctrl+Alt+C repeat=false { spawn "unic-desktop" "--stack"; }
 ```
 
-The first command opens or focuses the Quick Panel. The second toggles a collecting Floating Stack while the Desktop Helper is running. Without the Helper, it only opens a standalone overlay; pressing it again does not close the overlay or collect later copies. `repeat=false` prevents a held key from repeatedly running either command. `unic-stack` is the Stack process name, not the command to bind. If `unic-desktop` is not on niri's `PATH`, replace it with the executable's absolute path. Save the file and run `niri validate` to check it; niri reloads valid changes automatically. See [niri's key binding guide](https://github.com/niri-wm/niri/wiki/Configuration:-Key-Bindings).
-
-Keep `unicd` running before using either command. Run Desktop in normal mode to keep the Helper available for Floating Stack collection. For GNOME or KDE, add the same commands through the desktop's custom keyboard shortcut settings.
+`unic-stack` is the Stack process name, not the command to bind; use the absolute path if `unic-desktop` is not on your compositor's `PATH`. For Niri, run `niri validate` to verify syntax; valid edits reload automatically (see [niri's key binding guide](https://github.com/niri-wm/niri/wiki/Configuration:-Key-Bindings)). Keep `unicd` running before invoking `--quick-panel`, `--quick-panel-favorites`, or `--stack`, and run Desktop in normal mode to keep the Helper available for Floating Stack collection. Automatic paste has separate requirements under [Platform Differences & Permissions](#platform-differences--permissions).
 
 Corresponding options in `config.toml`:
 

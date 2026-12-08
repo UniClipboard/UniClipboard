@@ -90,8 +90,8 @@ func (w *stackWindow) onAppReady() {
 	w.lang = i18n.ResolveLanguage(w.cfg.Language, mygo.App.PreferredLanguages())
 	w.cat.Trigger(w.snap.LastEvent, time.Now())
 
-	cursor, hasCursor, targetRect := w.samplePointerAndTarget()
 	displays := currentDisplays()
+	cursor, hasCursor, targetRect := w.samplePointerAndTarget(displays)
 	canPos := len(displays) > 0
 	w.mode = SelectDisplayMode(w.snap, hasCursor, canPos)
 
@@ -100,19 +100,20 @@ func (w *stackWindow) onAppReady() {
 	w.lastW, w.lastH, w.lastX, w.lastY = width, height, x, y
 
 	w.win = windowchrome.NewFramelessWindow(mygo.WindowOptions{
-		Title:             "Unic Floating Stack",
-		Width:             width,
-		Height:            height,
-		X:                 x,
-		Y:                 y,
-		Hidden:            true,
-		Panel:             true,
-		AlwaysOnTop:       true,
-		SkipTaskbar:       true,
-		Transparent:       true,
-		DisableShadow:     true,
-		DisableResize:     true,
-		DisableMove:       true,
+		Title:         "Unic Floating Stack",
+		Width:         width,
+		Height:        height,
+		X:             x,
+		Y:             y,
+		Hidden:        true,
+		Panel:         true,
+		AlwaysOnTop:   true,
+		SkipTaskbar:   true,
+		Transparent:   true,
+		DisableShadow: true,
+		DisableResize: true,
+		// Windows blocks SetBounds moves while DisableMove is set.
+		DisableMove:       runtime.GOOS != "windows",
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
@@ -198,8 +199,8 @@ func (w *stackWindow) applySignal(sig Signal) {
 	}
 
 	now := time.Now()
-	cursor, hasCursor, targetRect := w.samplePointerAndTarget()
 	displays := currentDisplays()
+	cursor, hasCursor, targetRect := w.samplePointerAndTarget(displays)
 	nextMode := SelectDisplayMode(sig.Snapshot, hasCursor, len(displays) > 0)
 
 	w.mu.Lock()
@@ -229,8 +230,8 @@ func (w *stackWindow) onTick(tickCount uint64) {
 	w.mu.Unlock()
 
 	if mode == DisplayCursorStack {
-		if cursor, hasCursor, _ := w.samplePointerAndTarget(); hasCursor {
-			displays := currentDisplays()
+		displays := currentDisplays()
+		if cursor, hasCursor, _ := w.samplePointerAndTarget(displays); hasCursor {
 			w.syncBounds(mode, snap, cursor, nil, displays)
 		}
 	}
@@ -259,7 +260,7 @@ func (w *stackWindow) resolvePosition(mode DisplayMode, width, height int, curso
 	return ResolveControlBarPosition(width, height, targetRect, 0, displays)
 }
 
-func (w *stackWindow) samplePointerAndTarget() (cursor quickpanel.Point, hasCursor bool, targetRect *quickpanel.Rect) {
+func (w *stackWindow) samplePointerAndTarget(displays []quickpanel.Display) (cursor quickpanel.Point, hasCursor bool, targetRect *quickpanel.Rect) {
 	resolver, ok := w.native.(quickpanel.PositionResolver)
 	if !ok {
 		return quickpanel.Point{}, false, nil
@@ -267,6 +268,14 @@ func (w *stackWindow) samplePointerAndTarget() (cursor quickpanel.Point, hasCurs
 	anchor, ok := resolver.CapturePlacement(quickpanel.PositionCursor, quickpanel.Target{})
 	if !ok {
 		return quickpanel.Point{}, false, nil
+	}
+	if !anchor.Logical {
+		if anchor.HasCursor {
+			anchor.Cursor, _, anchor.HasCursor = quickpanel.PhysicalPointToDIP(anchor.Cursor, anchor.Monitors, displays)
+		}
+		if anchor.HasWindow {
+			anchor.Window, _, anchor.HasWindow = quickpanel.PhysicalRectToDIP(anchor.Window, anchor.Monitors, displays)
+		}
 	}
 	if anchor.HasWindow && anchor.Window.Width > 0 && anchor.Window.Height > 0 {
 		r := anchor.Window

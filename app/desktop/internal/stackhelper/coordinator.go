@@ -241,6 +241,8 @@ type Coordinator struct {
 	pasteInterceptActive    bool
 	selfAppliedIDs          map[string]time.Time
 	selfAppliedFingerprints map[string]time.Time
+	// History events also report metadata updates; one record enters a session once.
+	seenHistoryIDs map[string]struct{}
 
 	shortcutQueued      atomic.Bool
 	registeredKeys      []string // UI main thread only
@@ -402,6 +404,10 @@ func (c *Coordinator) Start(ctx context.Context, req StartRequest) Snapshot {
 	c.active = true
 	c.mode = mode
 	c.items = entries
+	c.seenHistoryIDs = make(map[string]struct{}, len(entries))
+	for _, entry := range entries {
+		c.seenHistoryIDs[entry.HistoryID] = struct{}{}
+	}
 	c.index = 0
 	c.lastError = ""
 	c.lastEvent = EventStarted
@@ -420,6 +426,7 @@ func (c *Coordinator) Exit() Snapshot {
 	c.active = false
 	c.mode = ""
 	c.items = nil
+	c.seenHistoryIDs = nil
 	c.index = 0
 	c.lastError = ""
 	if wasActive {
@@ -558,6 +565,7 @@ func (c *Coordinator) Stop() {
 	c.stopped = true
 	c.active = false
 	c.items = nil
+	c.seenHistoryIDs = nil
 	c.index = 0
 	c.mu.Unlock()
 	c.applyShortcuts()
@@ -691,6 +699,10 @@ func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) 
 		c.mu.Unlock()
 		return
 	}
+	if _, seen := c.seenHistoryIDs[historyID]; seen {
+		c.mu.Unlock()
+		return
+	}
 	c.mu.Unlock()
 
 	entry, ok := c.loadEntry(ctx, historyID)
@@ -705,6 +717,10 @@ func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) 
 	}
 	now = time.Now()
 	c.pruneSelfAppliedLocked(now)
+	if _, seen := c.seenHistoryIDs[entry.HistoryID]; seen {
+		c.mu.Unlock()
+		return
+	}
 	if exp, ok := c.selfAppliedIDs[entry.HistoryID]; ok && now.Before(exp) {
 		c.mu.Unlock()
 		return
@@ -734,6 +750,7 @@ func (c *Coordinator) handleHistoryEvent(ctx context.Context, historyID string) 
 	}
 	wasEmpty := len(c.items) == 0
 	c.items = append(c.items, entry)
+	c.seenHistoryIDs[entry.HistoryID] = struct{}{}
 	// Preserve top pointer when non-empty; point to 0 when transitioning from empty.
 	if wasEmpty {
 		c.index = 0

@@ -528,11 +528,6 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 		return
 	}
 	if paste && !q.system.CanPaste {
-		p.pasteFailure = q.system.FailureMessage()
-		if p.pasteFailure == "" {
-			p.pasteFailure = "未找到原应用。请从其他应用使用全局快捷键打开面板。"
-		}
-		p.update()
 		return
 	}
 	ids := slices.Clone(p.multiIDs)

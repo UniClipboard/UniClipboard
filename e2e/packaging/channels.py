@@ -260,7 +260,14 @@ end
             report["checks"].append("generated Ruby livecheck filters mixed releases")
         else:
             report["not_run"].append("Ruby livecheck fixture (Ruby 2.7+ unavailable)")
-        scoop = json.loads((output / "scoop/uniclipboard.json").read_text())
+        scoop_text = (output / "scoop/uniclipboard.json").read_text()
+        scoop = json.loads(scoop_text)
+        scoop_problems = []
+        if scoop_text != json.dumps(scoop, indent=4) + "\n":
+            scoop_problems.append("Scoop manifest must use 4-space indentation")
+        if scoop.get("bin") != ["unic.exe", "unicd.exe"]:
+            scoop_problems.append("Scoop must retain the bundled CLI commands")
+        assert not scoop_problems, "; ".join(scoop_problems)
         checkver = scoop["checkver"]
         assert checkver["url"] == "https://release.uniclipboard.app/v1/desktop/stable.json"
         assert checkver["jsonpath"] == "$.platforms['windows-amd64'].url"
@@ -308,7 +315,7 @@ end
             for note in scoop["notes"]
         )
         report["checks"].append(
-            "Scoop uses the Desktop Stable feed; portable URLs, hashes and v1 import note verified"
+            "Scoop uses four-space JSON, bundled CLI shims, the Desktop Stable feed, portable URLs, hashes and v1 import note"
         )
         for suffix, kind in (
             (".installer.yaml", "installer"),

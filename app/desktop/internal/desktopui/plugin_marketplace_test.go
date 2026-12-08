@@ -257,7 +257,11 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 
 	// Hold a manual installation so its async non-blocking state can be observed.
-	if err := tt.Click("开发者：从链接手动安装"); err != nil {
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if err := tt.Click("从链接手动安装"); err != nil {
 		t.Fatal(err)
 	}
 	wait("manual install dialog", func() bool { return tt.HasText("仓库链接") })
@@ -277,7 +281,11 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	})
 	tt.Advance(350 * time.Millisecond)
 	// Reopening manual install dialog while the same repo is installing shows busy state without allowing duplicate submit.
-	if err := tt.Click("开发者：从链接手动安装"); err != nil {
+	if err := tt.Click("更多"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	if err := tt.Click("从链接手动安装"); err != nil {
 		t.Fatal(err)
 	}
 	wait("manual install dialog reopened in loading state", func() bool {

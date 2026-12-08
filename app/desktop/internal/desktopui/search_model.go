@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -450,9 +449,7 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 		case "extension":
 			selected = s.extension == candidate.value
 		}
-		detail := fmt.Sprintf(d.tr("%d 项"), n)
-
-		detail = ""
+		detail := ""
 		q := trial.historySearchQuery()
 		prospective = append(prospective, q)
 		if count, ok := d.live.counts[searchQueryKey(q)]; ok {
@@ -482,9 +479,7 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 		}
 	}
 	filterCount := d.activeFilterCount()
-	var overrides map[string][]string
-
-	overrides = d.live.config.Config.Desktop.Shortcuts
+	overrides := d.live.config.Config.Desktop.Shortcuts
 
 	activeTooltip := ""
 	if collapsed && (strings.TrimSpace(s.buffer) != "" || filterCount > 0) {
@@ -868,58 +863,4 @@ func (d *viewState) filterPopover(c *ui.Context, k desktopkit.Kit, hidden []desk
 			}
 		})
 	})
-}
-
-func (d *viewState) matchesSearch(e entry) bool {
-	if d.search.favorite && !e.pinned {
-		return false
-	}
-	if d.kind != "" && d.kind != "all" {
-		if d.kind == "文本" {
-			if e.kind != desktopkit.KindText && e.kind != desktopkit.KindCode {
-				return false
-			}
-		} else if d.kind != kindName(e.kind) {
-			return false
-		}
-	}
-	if d.source != "" && d.source != "all" && d.source != e.source {
-		return false
-	}
-	for _, tag := range selectedSearchTags(d.tag) {
-		if !d.entryHasTag(e, tag) {
-			return false
-		}
-	}
-	switch d.timeRange {
-	case "today", "this_week":
-		if !strings.HasPrefix(e.date, "今天") {
-			return false
-		}
-	case "yesterday":
-		if !strings.HasPrefix(e.date, "昨天") {
-			return false
-		}
-	}
-	if d.search.extension != "" {
-		found := false
-		if e.kind == desktopkit.KindImage || e.kind == desktopkit.KindFile {
-			for _, name := range append([]string{e.title}, strings.Split(e.text, "\n")...) {
-				if strings.EqualFold(strings.TrimPrefix(filepath.Ext(name), "."), d.search.extension) {
-					found = true
-					break
-				}
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	haystack := strings.ToLower(e.title + "\n" + e.text)
-	for _, word := range searchWords(d.query) {
-		if !strings.Contains(haystack, strings.ToLower(literalSearchWord(word.raw))) {
-			return false
-		}
-	}
-	return true
 }

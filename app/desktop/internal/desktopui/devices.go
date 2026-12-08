@@ -3,7 +3,6 @@ package desktopui
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 	"regexp"
 	"slices"
 	"strings"
@@ -34,8 +33,6 @@ func connectKind(s string) string {
 	}
 	return ""
 }
-
-func newPairCode() string { return fmt.Sprintf("%03d-%03d", 100+rand.IntN(900), 100+rand.IntN(900)) }
 
 // ---- Unified Surface Palette Helpers (BoardUI Tokens & desktopkit Surfaces) ----
 
@@ -2093,9 +2090,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 					}
 				})
 			} else {
-				ticketText := "unic-pair:AQ7xK2m9pR4vN8qL…"
-
-				ticketText = d.live.ticket
+				ticketText := d.live.ticket
 
 				ui.Column(c.Key("ticket-box")).Padding(12, 14).Radius(14).Gap(10).
 					Background(deviceInsetBg(k, false)).
@@ -2188,9 +2183,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 					k.Text(c, d.tr("在另一台设备核对指纹。批准本机收到的请求后，设备才会关联。"), footnote)
 				})
 			})
-			fp := "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D"
-
-			fp = ""
+			fp := ""
 			if d.live.join != nil {
 				fp = d.live.join.Fingerprint
 			}

@@ -136,9 +136,7 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 }
 
 func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
-	var overrides map[string][]string
-
-	overrides = d.live.config.Config.Desktop.Shortcuts
+	overrides := d.live.config.Config.Desktop.Shortcuts
 
 	historyItem := desktopkit.ActivityRailItem{
 		ID:     "history",
@@ -250,7 +248,7 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 		p.view = "marketplace"
 	}
 
-	title := d.tr("插件市场")
+	var title string
 	var toolbar func()
 	var detailOpen *bool
 

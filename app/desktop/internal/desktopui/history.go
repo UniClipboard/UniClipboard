@@ -1294,9 +1294,7 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					factCard("dev", d.historySourceLabel(*v), sourceName)
 				})
 				if kind == desktopkit.PreviewImage {
-					facts := []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: "1600 × 1000"}, {ID: "format", Label: d.tr("格式"), Value: "PNG · 286 KB"}}
-
-					facts = nil
+					var facts []desktopkit.Fact
 					if v.image != nil {
 						w, h := imageDimensions(*v)
 						facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: fmt.Sprintf("%.0f × %.0f", w, h)}, {ID: "bytes", Label: d.tr("大小"), Value: v.size}}

@@ -195,9 +195,7 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 			b := ui.ButtonBase(c.Key("actions")).Label(p.tr("操作")).KeepFocus().Row().Gap(6).AlignItems(ui.Center)
 			b.Children(func() {
 				ui.Text(c, p.tr("操作")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-				hint := p.commandLabel() + "K"
-
-				hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+				hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 
 				if hint != "" {
 					qpKeycap(c, hint, a)
@@ -227,9 +225,7 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette) {
 	qpSlow := p.live.d.live.showForegroundLoading()
 	qpPending := !p.queryDue.IsZero() || (p.live.d.live.foregroundLoading)
-	var overrides map[string][]string
-
-	overrides = p.live.d.live.config.Config.Desktop.Shortcuts
+	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
 
 	ui.Row(c).Height(48).Shrink(0).PaddingX(14).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.border).Children(func() {
 		if qpSlow {
@@ -385,9 +381,7 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		key  ui.Key
 	}
 	handlers := map[binding]func(){}
-	var overrides map[string][]string
-
-	overrides = p.live.d.live.config.Config.Desktop.Shortcuts
+	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
 
 	commands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions:         p.openActions,
@@ -923,13 +917,6 @@ func qpSingleFileName(e qpEntry) string {
 		name = strings.TrimSpace(e.title)
 	}
 	return name
-}
-
-func qpIsSingleImageFile(e qpEntry) bool {
-	if e.kind != "文件" || e.lost {
-		return false
-	}
-	return isImageFilename(qpSingleFileName(e))
 }
 
 func qpFileExtensionBadge(e qpEntry) string {

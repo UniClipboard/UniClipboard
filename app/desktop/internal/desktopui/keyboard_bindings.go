@@ -257,9 +257,7 @@ func (d *viewState) runKeyboardAction(actionID string) {
 }
 
 func (d *viewState) bindKeyboardCommands(c *ui.Context) {
-	var overrides map[string][]string
-
-	overrides = d.live.config.Config.Desktop.Shortcuts
+	overrides := d.live.config.Config.Desktop.Shortcuts
 
 	actions := desktopkeys.ActionsForPlatform()
 	bindings := make([]shortcutCommand, 0, len(actions)+6)

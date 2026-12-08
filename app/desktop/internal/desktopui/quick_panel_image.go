@@ -25,9 +25,7 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 	}
 	stage := ui.Column(c).FillWidth().Grow(1).MinHeight(0).Clip().Background(a.muted).Label(e.title)
 	bounds := stage.Bounds()
-	width, height := float32(800), float32(500)
-
-	width, height = p.quickImageSize(e)
+	width, height := p.quickImageSize(e)
 
 	clamp := func() {
 		maxX := max(float32(0), (width-bounds.W)/2)

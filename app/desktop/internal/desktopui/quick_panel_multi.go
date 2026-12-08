@@ -450,9 +450,7 @@ func (p *quickPanelState) renderMultiFooterTop(c *ui.Context, a qpPalette, count
 		}
 		actBtn.Children(func() {
 			ui.Text(c, p.tr("操作")).FontSize(11.5 * scale).TextColor(a.quiet)
-			hint := p.commandLabel() + "K"
-
-			hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 
 			if hint != "" {
 				qpKeycap(c, hint, a)

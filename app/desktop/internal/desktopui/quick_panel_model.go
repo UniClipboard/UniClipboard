@@ -2,14 +2,12 @@ package desktopui
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/engine"
@@ -55,7 +53,6 @@ type quickPanelState struct {
 
 	live         *quickLive
 	telemetry    *qpTelemetry
-	richPreview  *richtext.Document
 	pasteFailure string
 
 	revealSelection      bool
@@ -254,63 +251,6 @@ func (p *quickPanelState) tick(c *ui.Context) {
 			c.After(p.previewDue.Sub(p.now))
 		}
 	}
-}
-func (p *quickPanelState) matches(e qpEntry, skip int) bool {
-	kind := e.kind
-	if kind == "代码" || kind == "链接" {
-		kind = "文本"
-	}
-
-	q := strings.ToLower(p.literalQuery())
-	if q != "" && !strings.Contains(strings.ToLower(e.title+" "+e.text), q) {
-		return false
-	}
-	if p.favoriteOnly && !e.favorite {
-		return false
-	}
-	groups := map[string][]string{}
-	if p.kind != "" {
-		groups["type"] = []string{p.kind}
-	}
-	for i, f := range p.chips {
-		if i != skip {
-			groups[f.dimension] = append(groups[f.dimension], f.value)
-		}
-	}
-	for dim, values := range groups {
-		if dim == "tag" {
-			for _, v := range values {
-				hasTag := slices.Contains(e.tags, v) || ((v == "收藏" || v == plugin.TagFavorite) && e.favorite)
-				if !hasTag {
-					return false
-				}
-			}
-			continue
-		}
-		matched := false
-		for _, v := range values {
-			switch dim {
-			case "type":
-				matched = matched || v == kind
-			case "source":
-				matched = matched || e.source == v
-			case "time":
-				matched = matched || v == "本周" || v == "本月" || v == "最近 7 天" || v == "最近 30 天" || (v == "今天" && e.age != "昨天") || (v == "昨天" && e.age == "昨天")
-			case "extension":
-				ext := strings.TrimPrefix(v, ".")
-				for _, name := range append([]string{e.title}, strings.Split(e.text, "\n")...) {
-					if strings.EqualFold(strings.TrimPrefix(filepath.Ext(name), "."), ext) {
-						matched = true
-						break
-					}
-				}
-			}
-		}
-		if !matched {
-			return false
-		}
-	}
-	return true
 }
 func (p *quickPanelState) normalizeFilters() {
 	order := map[string]int{"type": 0, "tag": 1, "source": 2, "time": 3, "extension": 4}

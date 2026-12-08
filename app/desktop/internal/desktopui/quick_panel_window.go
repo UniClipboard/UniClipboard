@@ -512,9 +512,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	p.stableSatellite = windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland
 	p.satelliteMeasuredOK = false
 
-	title := "unic · 快捷面板演示"
-
-	title = "unic · 快捷面板"
+	title := "unic · 快捷面板"
 
 	windowZoom := p.windowZoom
 	scale := zoomScale(windowZoom)

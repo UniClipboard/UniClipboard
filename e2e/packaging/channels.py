@@ -206,60 +206,19 @@ try:
             dmg = inputs / f"darwin-{arch}/fixture-darwin-{arch}.dmg"
             if f'{base_url}/{dmg.name}"' not in definition or sha(dmg) not in definition:
                 problems.append(f"Homebrew Cask lost the exact {arch} URL or SHA256")
-        ruby = shutil.which("ruby")
-        ruby_has_filter_map = ruby and subprocess.run(
-            [ruby, "-e", 'exit([].respond_to?(:filter_map) ? 0 : 1)'],
-            capture_output=True,
-            check=False,
-        ).returncode == 0
-        if ruby_has_filter_map:
-            run(
-                [
-                    ruby,
-                    "-e",
-                    r"""
-source = File.read(ARGV.fetch(0))
-def cask(_token)
-  yield
-end
-def livecheck
-  yield
-end
-def regex(value)
-  @regex = value
-end
-def strategy(name, &block)
-  abort "unexpected strategy: #{name}" unless name == :github_releases
-  @strategy = block
-end
-def method_missing(*_args)
-  nil
-end
-eval(source, binding, ARGV.fetch(0))
-
-def release(tag, draft: false, prerelease: false)
-  { "tag_name" => tag, "draft" => draft, "prerelease" => prerelease }
-end
-excluded = [
-  release("android/v3.1.0-build.217"),
-  release("cli/v5.0.0-build.10"),
-  release("desktop/v9.0.0-build.9", prerelease: true),
-  release("desktop/v10.0.0-build.1", draft: true),
-  { "tag_name" => "desktop/v11.0.0-build.1" },
-  release("v1.6.2")
-]
-abort "accepted a non-Stable Desktop tag" unless @strategy.call(excluded, @regex).empty?
-mixed = excluded + [release("desktop/v2.0.1-build.1"), release("desktop/v2.1.0-build.9")]
-unless @strategy.call(mixed, @regex) == ["2.0.1,1", "2.1.0,9"]
-  abort "did not return exactly the numbered Stable Desktop candidates"
-end
-""",
-                    cask,
-                ]
+        tap_cask = (output / "homebrew-tap/uniclipboard.rb").read_text()
+        for rendered_cask in (production_cask, tap_cask):
+            livecheck = rendered_cask.partition("  livecheck do\n")[2]
+            livecheck = livecheck.partition("\n  end")[0]
+            assert (
+                'url "https://release.uniclipboard.app/v1/desktop/stable.json"'
+                in livecheck
             )
-            report["checks"].append("generated Ruby livecheck filters mixed releases")
-        else:
-            report["not_run"].append("Ruby livecheck fixture (Ruby 2.7+ unavailable)")
+            assert "strategy :json do |json|" in livecheck
+            assert 'json.dig("identity", "version")' in livecheck
+            assert 'json.dig("identity", "buildNumber")' in livecheck
+            assert '"#{version},#{build}"' in livecheck
+        report["checks"].append("both Casks read the Desktop Stable feed identity")
         scoop_text = (output / "scoop/uniclipboard.json").read_text()
         scoop = json.loads(scoop_text)
         scoop_problems = []

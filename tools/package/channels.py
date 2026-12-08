@@ -225,15 +225,13 @@ def render(args):
   homepage "{cask_homepage}"
 
   livecheck do
-    url "https://github.com/UniClipboard/UniClipboard"
-    regex(%r{{^desktop/v(\\d+(?:\\.\\d+)+)-build\\.(\\d+)$}}i)
-    strategy :github_releases do |json, regex|
-      json.filter_map do |release|
-        next if release["draft"] != false || release["prerelease"] != false
+    url "https://release.uniclipboard.app/v1/desktop/stable.json"
+    strategy :json do |json|
+      version = json.dig("identity", "version")
+      build = json.dig("identity", "buildNumber")
+      next if version.blank? || build.blank?
 
-        match = release["tag_name"]&.match(regex)
-        "#{{match[1]}},#{{match[2]}}" if match
-      end
+      "#{{version}},#{{build}}"
     end
   end
 

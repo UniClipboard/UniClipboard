@@ -1,0 +1,82 @@
+---
+name: issue-bus
+description: 低成本 GitHub Issue 分布式任务总线与超时接管协议（L0 脚本巡检 + L1 单会话直通）。用于自动认领 CI 红灯/常规 Bug、发出超时接管倒计时、到点在独立 worktree 中接管修复并提交 Draft PR（认领与修复会话优先使用 gpt-6.2-sol high 模型）。
+---
+
+# issue-bus（低 Token GitHub Issue 任务总线 + 超时接管手册）
+
+用 GitHub Issue 评论流充当“事件溯源黑板 + 软租约总线”，以 **L0 零 Token 确定性脚本 + L1 单会话直通** 替代昂贵的四角色接力，实现多会话/多机协作与防僵死超时接管。
+
+> **模型与隔离硬约定**
+> - **认领与修复会话优先使用 `gpt-6.2-sol`（`reasoning_effort: high`）**（在 Lody 中对应 Codex `agentConfigId: f11b498f-8b3e-4d67-8024-95c4d54a6283`，`modelId: "gpt-6.2-sol"`，`reasoningEffort: "high"`）。
+> - 认领或接管后必须在**独立 worktree / 分支**中单会话端到端完成，**禁止**为 L1 任务拆分 `Coordinator → Planner → Implementer → Verifier` 四段会话。
+> - **最高交付到 Draft PR**，绝不自动 Merge 或自动发版；外部验证由 GitHub CI + CodeRabbit 承担。
+
+## 一、结构化状态机与评论协议
+
+每条总线控制评论末尾必须附加一条由 `tools/issuebus/issuebus.py format-marker` 生成的隐藏 HTML 元数据尾注（人类界面不可见，脚本确定性解析）：
+
+```html
+<!-- unic-bus: {"v":1,"state":"claimed","owner":"lody:<session-id>","host":"<hostname>","model":"gpt-6.2-sol:high","lease_until":"2026-12-08T11:30:00Z"} -->
+```
+
+| 状态 (`state`) | 含义 | 默认超时 / 流转 |
+|---|---|---|
+| 无标记 / `released` | 待认领 | 含 `bug` 且未打阻断标签（`status:needs-decision` / `status:blocked`）且无关联开放 PR → `claim_ready` |
+| `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **90 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
+| `warned` | 已发出超时接管倒计时 | 默认宽限期 **30 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
+| `pr_opened` | 已提交 Draft PR（附 `pr` 编号） | 总线退场，交由 GitHub CI + CodeRabbit 验证与人类 Review |
+| `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板 |
+
+## 二、L0 确定性巡检（省 Token 核心）
+
+每次定时触发或手动巡检时，**第一步必须先跑 L0 脚本**（不要让 LLM 自己翻 Issue 列表）：
+
+```sh
+python3 tools/issuebus/issuebus.py scan --check-ci
+```
+
+- 若输出 `"action": "noop"` → **立刻结束本轮**（零额外探索、零代码读取）。
+- 若有可处理项，严格按以下优先级每次只处理 **1 项**：
+  1. **`takeover_ready`**（宽限期已过、无进展的超时任务）→ 直接接管修复；
+  2. **`warn_ready`**（租约已过、无 PR 进展）→ 仅发超时倒计时警告（不抢占），附 `format-marker --state warned`；
+  3. **`ci_red`**（`main` CI 红灯且尚无对应 Issue）→ 建单写清首个变红 SHA、CI Run URL 与最小复现；若确定性清晰可直接认领；
+  4. **`claim_ready`**（未认领的 `bug` + `status:triage`）→ 挑选 1 个范围清晰、无契约变更的 Issue 认领。
+
+## 三、L1 单会话认领 / 接管闭环（`gpt-6.2-sol` `high`）
+
+> 若当前会话不是 `gpt-6.2-sol`（`high`）且需要委派独立修复会话，调用 `lody_session_create` 显式指定 `agentConfigId: "f11b498f-8b3e-4d67-8024-95c4d54a6283"`、`modelId: "gpt-6.2-sol"`、`reasoningEffort: "high"`，并在独立 worktree/分支中运行。
+
+1. **发认领/接管评论 + 同步状态标签 + 15 秒乐观锁防脑裂**
+   - 使用 `transition` 一步完成“发带尾注评论 + 互斥切换 `status:*` 标签”（自动移出 `status:triage` 并加上 `status:in-progress`）：
+     ```sh
+     python3 tools/issuebus/issuebus.py transition \
+       --issue <num> --state claimed --owner "lody:<session-id>" \
+       --model "gpt-6.2-sol:high" \
+       --body "Taking this in an isolated worktree (branch: fix/issue-<num>)."
+     ```
+   - **等待 15 秒后执行防脑裂回读**：
+     ```sh
+     python3 tools/issuebus/issuebus.py fencing-check --issue <num> --owner "lody:<session-id>"
+     ```
+     若返回 `"won": false`（已有更早认领者），**立即放弃并退出**，避免重复开发。
+
+2. **单会话内联规划与根因修复**
+   - 先读 [LESSONS.md](../../../LESSONS.md) 与受影响模块的架构/契约页，写 3–5 行内联计划（不单开 Planner）。
+   - 若定位后发现需要修改 `docs/contracts/` 公共契约、涉及产品/UI 方案分歧，或无法安全复现：
+     - 不强行改码，执行 `transition --issue <num> --state needs_decision --owner "lody:<session-id>" --body "<调查结论与待拍板项>"`（自动贴 `status:needs-decision` 并移除 `status:in-progress`）后退出。
+   - **作用域卫生（Scope Hygiene）**：修复途中若偶遇无关 Bug 或数据竞争，**严禁顺手夹带**；单独 `gh issue create` 建新单回投总线，并在当前 Issue 收尾说明中引用新单号。
+
+3. **确定性自检 + L1→L3 升级门禁（0 Token Verifier）**
+   - 跑受影响包的 `TMPDIR=/private/tmp go test -race <pkgs>` 与 `go run ./tools/docscheck`；
+   - 跑 L1→L3 升级门禁：
+     ```sh
+     python3 tools/issuebus/issuebus.py check-escalation --base origin/main
+     ```
+     若返回 `escalate: true`（触碰 `docs/contracts/`、`docs/decisions/`、改动 >8 文件或改 `go.mod` 漏更 Nix `vendorHash`），按提示补齐或升级人工/L3，**不得硬推**。
+   - 遵守 `lefthook` 严格 lint 门禁与 `pre-pr-docs-site-check` 规则。
+
+4. **提交 Draft PR 并交棒给 CI + CodeRabbit**
+   - 创建 **Draft PR**（正文写 `Fixes #<num>` 与验证命令/结果）；
+   - 执行 `transition --issue <num> --state pr_opened --owner "lody:<session-id>" --pr <pr-num> --body "<Draft PR 链接与验证摘要>"`（自动切换为 `status:ready-for-test`）；
+   - 后续若 CI 变红或 CodeRabbit 给出有效评审意见，优先用 `lody_session_chat` 唤醒**同一个原会话**（复用 Prompt Cache）修复，不重开四角色闭环。

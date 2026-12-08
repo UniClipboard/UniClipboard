@@ -152,7 +152,7 @@ completes. An older Stable selection cannot overwrite the current selection.
 | Workflow | Destination and credentials |
 |---|---|
 | `release-homebrew-tap.yml` | Update the Desktop Cask or CLI Formula in `UniClipboard/homebrew-tap`. Select `product=desktop` for the Cask or `product=cli` for the Formula. `HOMEBREW_TAP_TOKEN` needs Contents write on the Tap. |
-| `release-homebrew-cask.yml` | Submit a Cask update from `UniClipboard/homebrew-cask`. Use `HOMEBREW_CASK_TOKEN` with access to that fork and upstream PRs. Configure required reviewers on `homebrew-cask-production`. Approve after reviewing the rendered Cask and its `zap` paths. The approver is recorded as a co-author and handles upstream replies. |
+| `release-homebrew-cask.yml` | Submit a Cask update from `UniClipboard/homebrew-cask`. Use `HOMEBREW_CASK_TOKEN` with access to that fork and upstream PRs. Configure required reviewers on `homebrew-cask-production`. Approve after reviewing the rendered Cask, its `zap` paths, and the proposed PR body in the prepare job summary. The approver is recorded as a co-author and handles upstream replies. |
 | `release-scoop.yml` | Submit to Scoop Extras. Set `SCOOP_FORK` to an existing pushable fork and configure `SCOOP_TOKEN`. After the migration, Scoop can also track numbered Stable tags through its manifest. |
 | `release-winget.yml` | Validate and submit both architectures through WinGetCreate. Configure `WINGET_TOKEN`. |
 | `release-chocolatey.yml` | Pack and submit to the Chocolatey community repository. Configure `CHOCOLATEY_API_KEY`. |

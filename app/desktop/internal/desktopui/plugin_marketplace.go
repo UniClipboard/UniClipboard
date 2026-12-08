@@ -772,8 +772,6 @@ func (d *viewState) marketplaceFilters(c *ui.Context, k desktopkit.Kit) {
 }
 
 func (d *viewState) marketplaceList(c *ui.Context, k desktopkit.Kit, entries []api.MarketplaceEntry, selected string) {
-	l := d.live
-	p := &d.pluginSettings
 	ui.Column(c.Key("market-left")).Grow(1).MinWidth(0).MinHeight(0).Background(deviceCanvasBg(k)).Children(func() {
 		k.Scroll(c.Key("market-cards-scroll")).Role(ui.RoleRegion).Label(d.tr("插件市场")).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c.Key("market-cards-pad")).Padding(16, 18, 20, 18).Gap(10).MinWidth(0).Children(func() {
@@ -789,14 +787,6 @@ func (d *viewState) marketplaceList(c *ui.Context, k desktopkit.Kit, entries []a
 					d.marketplaceCard(c.Key("card-"+entry.ID), k, entry, selected == entry.ID)
 				}
 			})
-		})
-
-		ui.Row(c.Key("market-footer")).Padding(8, 16).Background(deviceToolbarBg(k)).InsetShadow(0, 1, 0, 0, k.Color("separator-border")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Shrink(0).Children(func() {
-			k.Text(c.Key("note"), d.tr("从市场安装的插件都会在本地进行完整性校验。"), footnote)
-			if k.Button(c.Key("market-manual-link"), d.tr("开发者：从链接手动安装"), desktopkit.ButtonProps{Variant: desktopkit.Link, Disabled: l.showBusy()}).Clicked() && !l.busy {
-				p.manualOpen = true
-				p.installError = ""
-			}
 		})
 	})
 }

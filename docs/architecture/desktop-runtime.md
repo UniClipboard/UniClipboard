@@ -847,7 +847,8 @@ per-backend summaries when available. These summaries describe the local
 send outcome and do not establish remote receipt.
 The marketplace exposes the selected card state to accessibility. The Plugins
 workspace uses quiet 28-DIP toolbar controls for update checks and the
-overflow menu.
+overflow menu. Manual installation from a URL is available in the toolbar
+overflow menu. The marketplace list has no fixed footer.
 
 One-click install and update call `POST /v1/plugins/install`, reusing the
 existing GitHub commit-locked, SHA-256-verified installer

@@ -220,7 +220,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   pairCandidate(reqJSON: string): Promise<string>;
   ignoreCandidate(deviceID: string, ignored: boolean): Promise<void>;
 
-  checkAndroidUpdate?(channel: string): Promise<string>;
+  checkAndroidUpdate?(channel: string, from: string | null): Promise<string>;
   downloadAndInstallAndroidUpdate?(
     url: string,
     filename: string,
@@ -796,7 +796,7 @@ export const unicEngineNative = {
     if (!nativeMod) return { remove: () => {} };
     return nativeMod.addListener("onUpdateDownloadProgress", cb);
   },
-  checkAndroidUpdate: (channel: "alpha" | "stable") =>
+  checkAndroidUpdate: (channel: "alpha" | "stable", from: string | null) =>
     callJSON<{
       found: boolean;
       channel: "alpha" | "stable";
@@ -807,7 +807,7 @@ export const unicEngineNative = {
       if (!mod.checkAndroidUpdate) {
         throw new EngineError({ code: "unsupported", message: "android update check unavailable" });
       }
-      return mod.checkAndroidUpdate(channel);
+      return mod.checkAndroidUpdate(channel, from);
     }),
   downloadAndInstallAndroidUpdate: (
     url: string,

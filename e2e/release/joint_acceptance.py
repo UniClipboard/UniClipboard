@@ -114,6 +114,16 @@ def github_fixture(arguments):
         result = {"object": state["refs"][tag]}
     elif endpoint.startswith("git/tags/"):
         result = state["annotations"][endpoint.rsplit("/", 1)[1]]
+    elif endpoint.startswith("git/trees/"):
+        source = endpoint.removeprefix("git/trees/")
+        result = {
+            "truncated": False,
+            "tree": [
+                {"path": path.removeprefix(source + ":"), "type": "blob"}
+                for path, body in state.get("contents", {}).items()
+                if path.startswith(source + ":") and body not in (404, 503)
+            ],
+        }
     elif endpoint.startswith("releases/tags/"):
         tag = endpoint.removeprefix("releases/tags/")
         if tag not in state["releases"]:
@@ -635,6 +645,8 @@ def acceptance(work, report):
             f"{sha_a}:release/products.toml": '[products.desktop]\nversion = "2.0.0"\nbuild_number = 114\n',
             f"{sha_a}:release/changelogs/desktop/v2.0.0-build.114.md": "## v2.0.0-build.114 (desktop) - 2026-11-27\n\n- Candidate A item.\n",
             f"{sha_a}:release/changelogs/desktop/v2.0.0-build.114.zh.md": "## v2.0.0-build.114 (desktop) - 2026-11-27\n\n- 候选 A 条目。\n",
+            f"{sha_a}:release/changelogs/desktop/v2.0.0-build.113.md": "## v2.0.0-build.113 (desktop) - 2026-11-26\n\n### Features\n\n- Earlier Desktop feature. (#1113)\n",
+            f"{sha_a}:release/changelogs/desktop/v2.0.0-build.113.zh.md": "## v2.0.0-build.113 (desktop) - 2026-11-26\n\n### 新功能\n\n- 更早的桌面功能。 (#1113)\n",
             f"{sha_a}:release/changelogs/desktop/v2.0.0-build.115.md": 404,
             f"{sha_a}:release/changelogs/desktop/v2.0.0-build.115.zh.md": 404,
             f"{sha_b}:.github/release-notes/desktop.md.tmpl": "Template B\n",
@@ -671,6 +683,14 @@ def acceptance(work, report):
             assert resolved["build_number"] == expected_build
             assert resolved["en_rel"] == f"release/changelogs/desktop/v2.0.0-build.{expected_build}.md"
             assert expected_item in resolved["en"]
+            if label.startswith("fetch-stable exports candidate A"):
+                assert "Earlier Desktop feature" in (
+                    dest / "source/release/changelogs/desktop/v2.0.0-build.113.md"
+                ).read_text(encoding="utf-8")
+                grouped = gh_desktop.version_changelog(m_loaded, dest / "source", "desktop")
+                assert grouped["en"].count("### Features") == 1
+                assert "Earlier Desktop feature. (#1113, v2.0.0 build 113)" in grouped["en"]
+                assert "Candidate A item. (v2.0.0 build 114)" in grouped["en"]
 
         # 2. Existing baseline behaviour: non-empty directory rerun of fetch-stable fails
         # with `already exists` without altering existing files or source export.

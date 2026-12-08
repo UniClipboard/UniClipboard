@@ -171,7 +171,10 @@ export async function checkForAndroidUpdate(
   language: string
 ): Promise<AndroidUpdateCheckResult> {
   const installed = getInstalledAndroidIdentity();
-  const response = await unicEngineNative.checkAndroidUpdate(channel);
+  const from = /^\d+\.\d+\.\d+$/.test(installed.version) && installed.buildNumber > 0
+    ? `${installed.version}-build.${installed.buildNumber}`
+    : null;
+  const response = await unicEngineNative.checkAndroidUpdate(channel, from);
 
   if (!response.found || !response.manifest) {
     return {

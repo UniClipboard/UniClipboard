@@ -171,6 +171,13 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
     zh = changelogs / "v3.0.0-build.216.zh.md"
     en.write_text(header + "### Features\n\n- Signed IPA is available.\n", encoding="utf-8")
     zh.write_text(header + "### 新功能\n\n- 提供签名 IPA。\n", encoding="utf-8")
+    earlier_header = "## v3.0.0-build.215 (ios) - 2026-11-25\n\n"
+    (changelogs / "v3.0.0-build.215.md").write_text(
+        earlier_header + "### Fixes\n\n- Earlier iOS fix. (#1215)\n", encoding="utf-8",
+    )
+    (changelogs / "v3.0.0-build.215.zh.md").write_text(
+        earlier_header + "### 修复\n\n- 更早的 iOS 修复。 (#1215)\n", encoding="utf-8",
+    )
     source_sha = commit_fixture_source(source_root, "Prepare iOS release")
     zh.write_text(header + "- Uncommitted decoy.\n", encoding="utf-8")
 
@@ -275,6 +282,7 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
 
     publish()
     assert release["draft"] is False and release["prerelease"] is True
+    alpha_body = release["body"]
     assert release["make_latest"] == "false"
     alpha_receipt = json.loads(receipt.read_text(encoding="utf-8"))
     assert alpha_receipt["tag"] == tag
@@ -292,11 +300,18 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
     publish(channel="stable")
     assert release["draft"] is False and release["prerelease"] is False
     assert release["make_latest"] == "true"
+    assert "## v3.0.0" in release["body"]
+    assert "Earlier iOS fix. (#1215, v3.0.0 build 215)" in release["body"]
+    assert "Signed IPA is available. (v3.0.0 build 216)" in release["body"]
+    assert "## v3.0.0-build.215" not in release["body"]
     stable_receipt = json.loads(receipt.read_text(encoding="utf-8"))
     assert stable_receipt["channel"] == "stable"
     assert stable_receipt["assets"] == alpha_receipt["assets"]
     publish(error="cannot downgrade")
     assert release["prerelease"] is False
+    release["body"] = alpha_body
+    publish(channel="stable")
+    assert release["body"] == alpha_body
     return {
         "checks": [
             "source and IPA identity verified before GitHub writes",
@@ -669,6 +684,7 @@ def test_mobile_delivery_end_to_end(
         )
         assert releases[0]["draft"] is False
         assert releases[0]["prerelease"] is True
+        alpha_body = releases[0]["body"]
         assert releases[0]["name"] == "Unic Android 3.0.0 (build 205)"
         assert {a["name"] for a in assets.values()} == {
             apk.name,
@@ -679,6 +695,52 @@ def test_mobile_delivery_end_to_end(
         }
         checksums = next(a["bytes"].decode() for a in assets.values() if a["name"] == "SHA256SUMS.txt")
         assert f"{release_context['notes_sha256']}  android-notes.json" in checksums.splitlines()
+        stable_promotion = temp / "stable-promotion.json"
+        subprocess.run(
+            [
+                sys.executable, str(ROOT / "tools/release/android_release.py"),
+                "promote", "--candidate", str(cand_json),
+                "--publication", str(pub_receipt),
+                "--admin", base, "--public", base,
+                "--channel", "stable", "--expected-revision", "auto",
+                "--forward-only", "--receipt", str(stable_promotion), "--fixture",
+            ],
+            check=True, env=env,
+        )
+        subprocess.run(
+            [
+                sys.executable, str(ROOT / "tools/release/android_release.py"),
+                "github", "publish", "--candidate", str(cand_json),
+                "--source-root", str(source_root), "--output", str(gh_out),
+                "--channel", "stable", "--publication", str(pub_receipt),
+                "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
+            ],
+            check=True, env=env,
+        )
+        stable_body = releases[0]["body"]
+        assert releases[0]["prerelease"] is False
+        assert stable_body.count("### Features") == 1
+        assert "Earlier Android feature. (#1204, v3.0.0 build 204)" in stable_body
+        assert "Alpha Android notes. (v3.0.0 build 205)" in stable_body
+        assert "## v3.0.0-build.204" not in stable_body
+        assert {a["name"] for a in assets.values()} == {
+            apk.name, "candidate.json", "android-notes.json", "release-page.json", "SHA256SUMS.txt",
+        }
+        legacy_stable_body = alpha_body.replace(
+            "## Prerelease Warning\n\nThis is an alpha release for testing.\n\n", ""
+        )
+        releases[0]["body"] = legacy_stable_body
+        subprocess.run(
+            [
+                sys.executable, str(ROOT / "tools/release/android_release.py"),
+                "github", "publish", "--candidate", str(cand_json),
+                "--source-root", str(source_root), "--output", str(gh_out),
+                "--channel", "stable", "--publication", str(pub_receipt),
+                "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
+            ],
+            check=True, env=env,
+        )
+        assert releases[0]["body"] == legacy_stable_body
         android_receipt = {
             "source_sha": source_sha,
             "fixture_head_sha": rejected_sha,
@@ -865,6 +927,14 @@ def main():
         changelogs = source_root / "release/changelogs"
         for product in ("android", "ios"):
             (changelogs / product).mkdir(parents=True)
+            if product == "android":
+                for language, suffix, body in (
+                    ("en", ".md", "### Features\n\n- Earlier Android feature. (#1204)"),
+                    ("zh", ".zh.md", "### 新功能\n\n- 更早的 Android 功能。 (#1204)"),
+                ):
+                    (changelogs / product / ("v3.0.0-build.204" + suffix)).write_text(
+                        f"## v3.0.0-build.204 ({product}) - 2026-11-25\n\n{body}\n", encoding="utf-8",
+                    )
             for language, suffix in (("en", ".md"), ("zh", ".zh.md")):
                 body = notes[language] if product == "android" else "- Decoy iOS notes."
                 (changelogs / product / ("v3.0.0-build.205" + suffix)).write_text(

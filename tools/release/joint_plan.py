@@ -10,7 +10,6 @@ import re
 import shutil
 import sys
 import tempfile
-import tomllib
 from urllib.parse import quote
 
 sys.dont_write_bytecode = True
@@ -493,36 +492,25 @@ def export_source(github, output, version, build_number, source_sha):
         (staging_source / ".source-commit").write_text(
             source_sha + "\n", encoding="utf-8"
         )
-        toml_raw = fetch_source_file(
+        fetch_source_file(
             github, source_sha, "release/products.toml", staging_source, missing=True
         )
-        candidates = [build_number]
-        if toml_raw is not None:
-            desktop_meta = (
-                tomllib.loads(toml_raw.decode("utf-8"))
-                .get("products", {})
-                .get("desktop", {})
-            )
-            toml_build = desktop_meta.get("build_number")
-            if (
-                desktop_meta.get("version") == version
-                and type(toml_build) is int
-                and 1 <= toml_build < build_number
-            ):
-                candidates.append(toml_build)
-        for candidate_build in candidates:
-            en_rel = f"release/changelogs/desktop/v{version}-build.{candidate_build}.md"
-            zh_rel = (
-                f"release/changelogs/desktop/v{version}-build.{candidate_build}.zh.md"
-            )
-            en_raw = fetch_source_file(
-                github, source_sha, en_rel, staging_source, missing=True
-            )
-            zh_raw = fetch_source_file(
-                github, source_sha, zh_rel, staging_source, missing=True
-            )
-            if en_raw is not None or zh_raw is not None:
-                break
+        tree = github.api("GET", f"{PREFIX}/git/trees/{source_sha}?recursive=1")
+        if tree.get("truncated"):
+            raise ValueError("release source tree is truncated")
+        pattern = re.compile(
+            rf"release/changelogs/desktop/v{re.escape(version)}-build\.([1-9][0-9]{{0,8}})(?:\.zh)?\.md"
+        )
+        changelogs = sorted(
+            entry["path"]
+            for entry in tree.get("tree", [])
+            if entry.get("type") == "blob"
+            and (match := pattern.fullmatch(entry.get("path", "")))
+            and int(match[1]) <= build_number
+        )
+        for relpath in changelogs:
+            if fetch_source_file(github, source_sha, relpath, staging_source, missing=True) is None:
+                raise ValueError(f"release source changelog disappeared: {relpath}")
         if source_root.exists():
             backup_source = Path(
                 tempfile.mkdtemp(prefix=".source-old-", dir=output)

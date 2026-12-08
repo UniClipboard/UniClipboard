@@ -108,20 +108,32 @@ def flarerelease_notes(changelog):
     }
 
 
-def release_body(candidate, source_root):
+def release_body(candidate, source_root, channel="alpha"):
     source_sha = candidate["source_sha"]
     version, build = candidate["version"], candidate["build_number"]
     notes = resolve_changelog(candidate, source_root)
-    paths = prepare_release.changelog_paths("ios", version, build)
-    links = [
-        f"[{language}]({github_desktop.WEB}/blob/{source_sha}/{path.as_posix()})"
-        for language, path in zip(("English", "中文"), paths, strict=True)
-    ]
+    version_notes = (
+        github_desktop.version_changelog(candidate, source_root, "ios")
+        if channel == "stable" else None
+    )
+    displayed = version_notes or notes
+    if version_notes:
+        links = [
+            f"[{language} build {build_number}]({github_desktop.WEB}/blob/{source_sha}/{path})"
+            for language, key in (("English", "en"), ("中文", "zh"))
+            for build_number, path in version_notes["paths"][key]
+        ]
+    else:
+        paths = prepare_release.changelog_paths("ios", version, build)
+        links = [
+            f"[{language}]({github_desktop.WEB}/blob/{source_sha}/{path.as_posix()})"
+            for language, path in zip(("English", "中文"), paths, strict=True)
+        ]
+    heading = "" if version_notes else f"## {version} — iOS build {build}\n\n"
     return (
-        f"## {version} — iOS build {build}\n\n"
-        f"{notes['en']}\n\n"
+        f"{heading}{displayed['en']}\n\n"
         "<details>\n<summary>中文变更日志</summary>\n\n"
-        f"{notes['zh']}\n\n</details>\n\n"
+        f"{displayed['zh']}\n\n</details>\n\n"
         f"Changelog files · {' · '.join(links)}\n\n"
         f"Source commit [`{source_sha}`]({github_desktop.WEB}/commit/{source_sha})\n\n"
         f"`{IPA_NAME}` is signed for App Store Connect distribution.\n\n"
@@ -487,7 +499,8 @@ def publish(args):
     version, build = candidate["version"], candidate["build_number"]
     tag = f"ios/v{version}-build.{build}"
     title = f"Unic iOS {version} (build {build})"
-    body = release_body(candidate, args.source_root)
+    body = release_body(candidate, args.source_root, args.channel)
+    alpha_body = release_body(candidate, args.source_root)
     prerelease = args.channel == "alpha"
     receipt = {
         "status": "published",
@@ -509,10 +522,13 @@ def publish(args):
     if existing:
         if not has_tag:
             raise ValueError("existing iOS Release is missing its source tag")
-        if existing["name"] != title or existing["body"] != body:
-            raise ValueError("existing iOS Release title or notes conflict")
         if prerelease and not existing["prerelease"]:
             raise ValueError("cannot downgrade stable iOS Release to alpha")
+        accepted_legacy = args.channel == "stable" and existing["body"] == alpha_body
+        if existing["name"] != title or (existing["body"] != body and not accepted_legacy):
+            raise ValueError("existing iOS Release title or notes conflict")
+        if accepted_legacy and not existing["prerelease"] and not existing["draft"]:
+            body = existing["body"]
     else:
         if not has_tag:
             gh.api("POST", f"{REPO_PATH}/git/refs", {"ref": f"refs/tags/{tag}", "sha": source_sha})
@@ -551,10 +567,10 @@ def publish(args):
     verify_ipa(gh, existing, asset_id, size, receipt)
     if not verify_tag(gh, ref_path, source_sha):
         raise ValueError("iOS Release source tag disappeared during staging")
-    if existing["draft"] or existing["prerelease"] != prerelease:
+    if existing["draft"] or existing["prerelease"] != prerelease or existing["body"] != body:
         gh.api(
             "PATCH", release_path,
-            {"draft": False, "prerelease": prerelease, "make_latest": "false" if prerelease else "true"},
+            {"draft": False, "prerelease": prerelease, "body": body, "make_latest": "false" if prerelease else "true"},
         )
         if not verify_tag(gh, ref_path, source_sha):
             raise ValueError("published iOS Release is missing its source tag")

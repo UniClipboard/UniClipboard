@@ -83,6 +83,14 @@ Use a version that includes the target device fix, first included in iOS `v3.2.0
 
 If you see **Target device is unavailable**, check the pairing and select the target again. The fixed version stops the send. If the test string still does not appear, check the device connection or [Hybrid Relay](./hybrid-relay) settings and retry with a new test string.
 
+### 5. Live Transfer Progress & Dynamic Island
+
+When sending or receiving large images or files on iOS, Unic surfaces live transfer feedback across three layers:
+
+- **Home floating dock & inline card progress**: A Liquid Glass pill floats above the bottom tab bar showing send (`↑`), receive (`↓`), or concurrent progress, and turns into a one-tap **Copy** action once a manual-apply receive finishes. When new local clipboard content is detected at the same time, the clipboard prompt collapses coaxially into a circular read button on the right. Outgoing sends from history also show an inline progress bar on the source card.
+- **Transfers sheet**: Tap the floating dock (or open the top-right `…` menu) to open **Transfers**, filter by **All / ↑ Send / ↓ Receive**, inspect bytes transferred, speed, ETA, transport route (`P2P Direct` / `Relay` / `Hybrid`), and per-device delivery status, cancel an in-flight receive, or toggle **Auto-copy received items**.
+- **Dynamic Island & Lock Screen Live Activity (iOS 16.2+)**: With system Live Activities enabled, active send and receive progress continues to update in the Dynamic Island and on the Lock Screen when you switch apps.
+
 ## Android Highlights
 
 ### Background Auto-Sync

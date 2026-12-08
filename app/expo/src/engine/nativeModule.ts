@@ -207,6 +207,8 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   joinByCode(reqJSON: string): Promise<string>;
   joinByTicket(reqJSON: string): Promise<string>;
   getOperation(opID: string): Promise<string>;
+  listOperations?(): Promise<string>;
+  discardReceive?(opID: string): Promise<void>;
   updateSendLiveActivity?(payloadJSON: string): Promise<boolean>;
   endSendLiveActivity?(): Promise<boolean>;
   listDevices(): Promise<string>;
@@ -716,9 +718,30 @@ export const unicEngineNative = {
   joinByTicket: (req: { request_id: string; ticket: string; backend_id?: string }) =>
     callString(() => requireMod().joinByTicket(JSON.stringify(req))),
   getOperation: (opID: string) => callJSON<EngineOperation>(() => requireMod().getOperation(opID)),
+  listOperations: async (): Promise<EngineOperation[]> => {
+    if (!nativeMod) return [];
+    if (typeof nativeMod.listOperations === "function") {
+      return callJSON<EngineOperation[]>(() => nativeMod.listOperations!());
+    }
+    try {
+      const state = await callJSON<{ operations?: EngineOperation[] }>(() =>
+        requireMod().getState(),
+      );
+      return state.operations ?? [];
+    } catch {
+      return [];
+    }
+  },
+  discardReceive: async (opID: string): Promise<void> => {
+    if (!nativeMod || typeof nativeMod.discardReceive !== "function") {
+      return;
+    }
+    await callVoid(() => nativeMod.discardReceive!(opID));
+  },
   updateSendLiveActivity: async (payload: {
     contentTitle: string;
     contentKind: string;
+    direction?: "send" | "receive" | "both";
     phase: string;
     progress: number;
     targetSummary: string;
@@ -726,6 +749,8 @@ export const unicEngineNative = {
     succeededCount: number;
     failedCount: number;
     route: string;
+    detailText?: string;
+    etaText?: string;
   }): Promise<boolean> => {
     if (!nativeMod || typeof nativeMod.updateSendLiveActivity !== "function") {
       return false;

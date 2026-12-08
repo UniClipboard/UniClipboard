@@ -184,10 +184,27 @@ export interface SensitiveTicket {
   qr_png?: string;
 }
 
+export interface ReceiveProgress {
+  bytes_received: number;
+  total_bytes: number;
+  part_index?: number;
+  part_count?: number;
+}
+
+export interface ReceiveOperation {
+  backend_id: string;
+  peer_id: string;
+  state: "receiving" | "committed" | "discarded" | "failed" | string;
+  content_kind?: string;
+  file_count?: number;
+  progress: ReceiveProgress;
+}
+
 export interface EngineOperation {
   id: string;
   request_id: string;
-  kind: string;
+  kind: "send" | "receive" | "pair" | string;
+  history_id?: string;
   created_at_ms: number;
   updated_at_ms: number;
   phase:
@@ -206,7 +223,7 @@ export interface EngineOperation {
     backend_id?: string;
     target_id?: string;
     peer_id?: string;
-    state: "queued" | "sending" | "sent" | "discarded" | "failed" | "superseded";
+    state: "queued" | "sending" | "sent" | "discarded" | "failed" | "superseded" | "interrupted";
     receipt_stage?: "local_written" | "relay_stored" | "remote_received" | "remote_discarded" | string;
     transport_route?: "p2p" | "relay" | "hybrid" | string;
     progress?: {
@@ -216,6 +233,7 @@ export interface EngineOperation {
       part_count?: number;
     };
   }>;
+  receive?: ReceiveOperation;
   pairing?: {
     peer_id: string;
     awaiting_local_approval: boolean;

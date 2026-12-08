@@ -14,18 +14,20 @@ import { HomeExpandedView } from './HomeExpandedView';
 import { HomeOverlays } from './HomeOverlays';
 import { HomeClipboardPrompt } from './ios/HomeClipboardPrompt';
 import { HomeSearchDock } from './ios/HomeSearchDock';
+import { HomeTransferDock } from './ios/HomeTransferDock';
 import { getHomeHistoryCollection } from './ios/homeHistoryCollection';
 import { dismissHomeSearch, getHomeSearchSlots } from './ios/homeSearchSlots';
 import { HomeSearchFilterBar } from './ios/HomeSearchFilterBar';
 import { useHomeBaseItems } from './ios/useHomeBaseItems';
+import { useIosTransferSummary } from './ios/useIosTransferSummary';
 import { useSearchPullToDismiss } from './ios/useSearchPullToDismiss';
 import type { HomeViewProps } from './HomeView.types';
 
 /** 顶栏按钮行高度(玻璃胶囊 44pt) */
 const TOP_BAR_ROW_HEIGHT = 44;
 
-/** 悬浮剪贴板读取胶囊高度(48pt) + 上方余量(12pt),用于列表底部可滚动留白 */
-const CLIPBOARD_PROMPT_CLEARANCE = 60;
+/** 底部统一悬浮槽（传输浮窗 / 剪贴板读取胶囊）高度(54pt) + 上方余量(12pt) */
+const FLOATING_DOCK_CLEARANCE = 66;
 
 /** 搜索层进场淡入;退场时带着最后一帧淡出下移,露出下面的首页 */
 const SEARCH_LAYER_ENTERING = FadeIn.duration(160);
@@ -76,6 +78,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
   const dismissSearch = useCallback(() => dismissHomeSearch(closeSearch), [closeSearch]);
   const pullToDismiss = useSearchPullToDismiss(c.isSearching, dismissSearch);
   const baseItems = useHomeBaseItems(c);
+  const transferSummary = useIosTransferSummary(c.theme.isDark);
   // 搜索层的列表用自己的句柄;c.listRef 始终留给首页(新内容到来时滚回顶部)
   const searchListRef = useRef<AnimatedCardGridHandle>(null);
   const frozenHome = useRef<React.ReactElement | null>(null);
@@ -111,6 +114,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
     });
   }, [c.handleReadDetectedClipboard, clipboardHint, readingClipboard]);
 
+  const showTransferDock = transferSummary.dock != null && !immersive;
   const showClipboardPrompt = clipboardHint != null && !immersive;
   const clipboardPromptLabel = readingClipboard
     ? c.t('history:media.clipboardReading')
@@ -120,20 +124,55 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         ? c.t('history:media.clipboardChangedImage')
         : c.t('history:media.clipboardChanged');
 
-  const renderClipboardPrompt = (bottomOffset: number) =>
-    showClipboardPrompt ? (
-      <HomeClipboardPrompt
-        hint={clipboardHint}
-        bottomOffset={bottomOffset}
-        reading={readingClipboard}
-        label={clipboardPromptLabel}
-        subtitle={c.t('history:media.clipboardChangedSubtitle')}
-        dismissLabel={c.t('history:receiveQueue.dismiss')}
-        theme={c.theme}
-        onRead={handleReadDetectedClipboard}
-        onDismiss={dismissClipboardHint}
-      />
-    ) : null;
+  /**
+   * 方案 A：单一水平同轴悬浮槽（位于 iOS 26 标签栏正上方 12pt，高 54pt）。
+   * - 仅传输或仅剪贴板：全宽 54pt 液态玻璃胶囊；
+   * - 两者共存：左侧 flex:1 传输主胶囊 + 10pt 间距 + 右侧 54pt 圆形剪贴板读取钮（与底栏搜索圆钮垂直同轴）。
+   */
+  const renderFloatingDockStack = (bottomOffset: number) => {
+    if (!showTransferDock && !showClipboardPrompt) return null;
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[styles.floatingDockRow, { bottom: bottomOffset }]}
+      >
+        {showTransferDock && transferSummary.dock ? (
+          <HomeTransferDock
+            inline
+            mode={transferSummary.dock.mode}
+            progress={transferSummary.dock.progress}
+            title={transferSummary.dock.title}
+            subtitle={transferSummary.dock.subtitle}
+            theme={c.theme}
+            actionLabel={transferSummary.dock.actionLabel}
+            actionBusy={transferSummary.dock.actionBusy}
+            onPress={() => c.setReceiveResultsOpen(true)}
+            onActionPress={
+              transferSummary.dock.onActionPress ??
+              (transferSummary.dock.mode === 'failed'
+                ? () => c.setReceiveResultsOpen(true)
+                : undefined)
+            }
+          />
+        ) : null}
+        {showClipboardPrompt ? (
+          <HomeClipboardPrompt
+            inline
+            variant={showTransferDock ? 'circle' : 'full'}
+            hint={clipboardHint}
+            reading={readingClipboard}
+            label={clipboardPromptLabel}
+            subtitle={c.t('history:media.clipboardChangedSubtitle')}
+            readActionLabel={c.t('history:transfer.readAction')}
+            dismissLabel={c.t('history:receiveQueue.dismiss')}
+            theme={c.theme}
+            onRead={handleReadDetectedClipboard}
+            onDismiss={dismissClipboardHint}
+          />
+        ) : null}
+      </View>
+    );
+  };
 
   const titleBar = (
     <View style={[styles.titleBar, { paddingTop: c.insets.top }]}>
@@ -150,9 +189,15 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         historyLayout={mode === 'compact' ? c.historyLayout : undefined}
         onHistoryLayoutChange={mode === 'compact' ? c.setHistoryLayout : undefined}
         addActions={mode === 'compact' ? addActions : undefined}
-        receiveResults={c.receiveEntryCount > 0
-          ? { count: c.receiveEntryCount, onOpen: () => c.setReceiveResultsOpen(true) }
-          : undefined}
+        receiveResults={
+          c.receiveEntryCount > 0 || transferSummary.hasAnyTransferOrReceive
+            ? {
+                count: Math.max(c.receiveEntryCount, transferSummary.totalBadgeCount),
+                onOpen: () => c.setReceiveResultsOpen(true),
+                dotColor: transferSummary.dock?.dotColor,
+              }
+            : undefined
+        }
         theme={c.theme}
       />
     </View>
@@ -173,6 +218,9 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
     // 搜索结果数与主标题使用相同的屏幕左边距。
     const headerInset = c.historyLayout === 'grid' ? 20 : 4;
 
+    const floatingClearance =
+      showTransferDock || showClipboardPrompt ? FLOATING_DOCK_CLEARANCE : 0;
+
     // 搜索期间首页沿用进入搜索前的那一帧,输入关键词、切换筛选都不再重渲染它
     if (!c.isSearching || !frozenHome.current) {
       const home: HomeController = { ...c, items: baseItems, isSearching: false };
@@ -182,9 +230,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
           screenWidth={screenWidth}
           refreshTintColor={undefined}
           overlayTopBarHeight={home.isSelectMode ? searchTopBarHeight : 0}
-          gridBottomPadding={
-            tabBarClearance(c.insets.bottom) + (showClipboardPrompt ? CLIPBOARD_PROMPT_CLEARANCE : 0)
-          }
+          gridBottomPadding={tabBarClearance(c.insets.bottom) + floatingClearance}
           showAddActionsFab={false}
           renderOverlays={false}
           renderCollection={getHomeHistoryCollection(home)}
@@ -211,7 +257,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         >
           {frozenHome.current}
         </View>
-        {renderClipboardPrompt(clipboardPromptBottomOffset(c.insets.bottom))}
+        {renderFloatingDockStack(clipboardPromptBottomOffset(c.insets.bottom))}
         {c.isSearching ? (
           <Animated.View
             style={StyleSheet.absoluteFill}
@@ -265,7 +311,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         paneColor={iosColors?.secondarySystemGroupedBackground ?? c.theme.colors.surfaceLow}
         topBar={c.isSearching || c.isSelectMode ? undefined : titleBar}
       />
-      {renderClipboardPrompt(Math.max(16, c.insets.bottom + 12))}
+      {renderFloatingDockStack(Math.max(16, c.insets.bottom + 12))}
     </KeyboardAvoidingView>
   );
 }
@@ -276,4 +322,12 @@ const styles = StyleSheet.create({
   heading: { flex: 1, minWidth: 0 },
   topBar: { paddingHorizontal: 16 },
   searchFilterTopBar: { justifyContent: 'center' },
+  floatingDockRow: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
 });

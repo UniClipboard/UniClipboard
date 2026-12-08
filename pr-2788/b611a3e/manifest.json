@@ -1,0 +1,211 @@
+{
+  "generatedAt": "2026-12-08T02:53:32Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史来源的内置标签现在会随界面语言本地化，并在历史筛选、搜索建议和 Quick Panel 中保持一致。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/history_source_i18n_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/search_model.go",
+    "app/desktop/internal/desktopui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史来源名称及筛选弹层中的“本机”和“从旧版导入”标签会按当前语言显示。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "来源筛选建议与已选筛选标签会显示本地化名称，同时保留原始来源 ID 和目录文本用于匹配。"
+    }
+  ],
+  "reviewHints": [
+    "切换英文、中文和德文，核对历史来源名称、搜索候选和筛选弹层标签是否一致。",
+    "检查 Quick Panel 来源建议及已选筛选标签的显示名称是否本地化，且设备来源等非内置目录标签仍原样保留。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "历史来源标签本地化（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.968851516,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "查看历史列表中的来源名称与标签呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看搜索候选及过滤后的历史条目。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "查看筛选弹层中的来源设备与本地化标签。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-04-step-9.png",
+          "name": "step-9",
+          "caption": "查看搜索候选与历史列表的显示一致性。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "查看历史列表中的来源名称与标签呈现。",
+          "target": "history-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦历史搜索框，检查来源搜索候选。",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入来源名称，查看搜索候选与历史列表的一致性。",
+          "target": "搜索历史=\"VS Code\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看搜索候选及过滤后的历史条目。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开筛选条件，检查筛选弹层中的本地化来源标签。",
+          "target": "筛选条件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看筛选弹层中的来源设备与本地化标签。",
+          "target": "history-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选择“本机”来源筛选，观察筛选状态。",
+          "target": "本机",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开历史搜索候选，检查来源名称呈现。",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看搜索候选与历史列表的显示一致性。",
+          "target": "history-light-04-step-9.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-light",
+      "title": "Quick Panel 来源筛选本地化（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 6.532346066,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下的当前界面。",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录筛选选项弹出后的界面，供后续检查来源标签。",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录 Quick Panel 来源筛选显示",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察 Quick Panel 当前内容及来源筛选入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下的当前界面。",
+          "target": "quick-panel-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开类型与来源筛选选项，检查来源建议的本地化名称。",
+          "target": "切换类型",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录筛选选项弹出后的界面，供后续检查来源标签。",
+          "target": "quick-panel-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦搜索框，检查来源筛选建议",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入内置来源名称，查看本地化建议",
+          "target": "搜索快捷面板=\"本机\"",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察来源建议与已选标签，以及非内置来源名称是否原样保留",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录 Quick Panel 来源筛选显示",
+          "target": "quick-panel-light-03-step-8.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

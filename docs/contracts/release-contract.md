@@ -8,6 +8,13 @@ CLI packages belong to npm. Desktop and Android file delivery uses R2 and FlareR
 iOS build delivery uses TestFlight and GitHub Releases.
 GitCode is outside this implementation.
 
+For Android and direct-install Desktop update checks, the public `stable` feed
+returns only the explicitly promoted Stable build. The public `alpha` feed
+returns the newer build selected by the Alpha and Stable channel pointers.
+Registration alone does not make a build available to the updater. Installing
+a Stable build through the Alpha feed does not change the saved Alpha channel
+preference. An installed build is never offered an older build.
+
 ## Joint release plan
 
 The joint release takes a product version and channel. An Alpha plan binds

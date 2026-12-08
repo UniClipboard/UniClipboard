@@ -1,0 +1,108 @@
+{
+  "generatedAt": "2026-12-08T06:31:48Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计详情头部在较窄宽度下可换行，快捷面板增加多条目操作与布局约束。",
+  "changedFiles": [
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "审计详情检查器的窄宽判断阈值提高，标题与操作区改为可换行；demo 可用合成审计记录直接呈现。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板增加多条目操作及相应的文本适配约束；demo 可预览常规快捷面板，但不支持验证多选交互状态。"
+    }
+  ],
+  "reviewHints": [
+    "在 audit 页面检查较窄详情区中标题与操作按钮换行后的间距、对齐和可读性。",
+    "quick-panel 的 demo 仅覆盖常规搜索与键盘切换，不能据此确认多条目选择及合并操作状态。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-light",
+      "title": "审计详情窄宽布局（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.2740997830000005,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下详情头部的标题、状态和操作按钮对齐情况。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查切换记录后标题与操作区的间距和对齐。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录最终详情头部的显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察当前审计详情检查器的标题与操作区布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下详情头部的标题、状态和操作按钮对齐情况。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一条追踪记录，观察详情头部内容变化时的布局。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查切换记录后标题与操作区的间距和对齐。",
+          "target": "audit-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回原追踪记录，复核详情头部布局。",
+          "target": "Notion 复制内容 · 328 B",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录最终详情头部的显示效果。",
+          "target": "audit-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

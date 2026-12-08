@@ -203,6 +203,106 @@ def read_source_file(source_root, source_sha, relpath, use_git=None):
     return candidate.read_text(encoding="utf-8")
 
 
+def source_changelog_paths(source_root, source_sha, platform, version, max_build):
+    """List the committed changelogs for one product version through a build."""
+    source_root = Path(source_root)
+    use_git = _source_mode(source_root, source_sha)
+    products = (platform, "mobile") if platform in ("android", "ios") else (platform,)
+    directories = [f"release/changelogs/{product}" for product in products]
+    if use_git:
+        result = subprocess.run(
+            ["git", "-C", str(source_root), "ls-tree", "-r", "--name-only", source_sha, "--", *directories],
+            capture_output=True, text=True, check=True,
+        )
+        names = result.stdout.splitlines()
+    else:
+        names = [
+            path.relative_to(source_root).as_posix()
+            for directory in directories
+            for path in (source_root / directory).glob("*.md")
+        ]
+    patterns = {
+        product: re.compile(rf"^release/changelogs/{product}/v{re.escape(version)}-build\.([1-9][0-9]{{0,8}})(\.zh)?\.md$")
+        for product in products
+    }
+    by_build = {}
+    for name in names:
+        for product, pattern in patterns.items():
+            match = pattern.fullmatch(name)
+            if match is None:
+                continue
+            build = int(match[1])
+            if build > max_build:
+                continue
+            language = "zh" if match[2] else "en"
+            by_build.setdefault(build, {}).setdefault(product, {})[language] = name
+            break
+    selected = []
+    for build, variants in sorted(by_build.items(), reverse=True):
+        product = platform if platform in variants else "mobile"
+        pair = variants[product]
+        if set(pair) != {"en", "zh"}:
+            raise ValueError(f"incomplete bilingual {product} changelog for v{version}-build.{build}")
+        selected.append((build, product, pair))
+    return selected
+
+
+def version_changelog(m, source_root, platform):
+    """Group all build notes of a marketing version into bilingual release text."""
+    source_sha, version, max_build = m["source_sha"], m["version"], m["build_number"]
+    selected = source_changelog_paths(source_root, source_sha, platform, version, max_build)
+    if not selected:
+        raise ValueError(f"missing {platform} changelogs for v{version} at source commit {source_sha}")
+    headings = {
+        "en": {"features": "Features", "fixes": "Fixes", "breaking": "Breaking Changes", "other": "Other Changes"},
+        "zh": {"features": "新功能", "fixes": "修复", "breaking": "破坏性变更", "other": "其他变更"},
+    }
+    categories = {
+        "Features": "features", "新功能": "features",
+        "Fixes": "fixes", "修复": "fixes",
+        "Breaking Changes": "breaking", "破坏性变更": "breaking",
+    }
+    grouped = {language: {category: [] for category in headings[language]} for language in headings}
+    paths = {language: [] for language in headings}
+    for build, product, pair in selected:
+        for language in ("en", "zh"):
+            path = pair[language]
+            raw = read_source_file(source_root, source_sha, path)
+            if raw is None:
+                raise ValueError(f"missing {product} changelog {path} at source commit {source_sha}")
+            body = prepare_release.changelog_body(raw, path, version, build, product)
+            prepare_release.validate_note_size(product, body, path)
+            paths[language].append((build, path))
+            section = "other"
+            for line in body.splitlines():
+                stripped = line.strip()
+                if stripped.startswith("### "):
+                    section = categories.get(stripped[4:].strip(), "other")
+                    continue
+                if not (stripped.startswith("- ") or stripped.startswith("* ")):
+                    if stripped:
+                        grouped[language][section].append(
+                            f"- {stripped} (v{version} build {build})"
+                        )
+                    continue
+                item = stripped[2:].strip()
+                pr = re.search(r"\s*[（(](#\d+)[）)]\s*$", item)
+                if pr:
+                    item = item[:pr.start()].rstrip()
+                    source = f"{pr[1]}, v{version} build {build}"
+                else:
+                    source = f"v{version} build {build}"
+                grouped[language][section].append(f"- {item} ({source})")
+    text = {}
+    for language in ("en", "zh"):
+        sections = [f"## v{version}"]
+        for category in ("features", "fixes", "breaking", "other"):
+            if grouped[language][category]:
+                sections.append(f"### {headings[language][category]}\n\n" + "\n".join(grouped[language][category]))
+        text[language] = "\n\n".join(sections)
+    return {"en": text["en"], "zh": text["zh"], "paths": paths}
+
+
 def resolve_changelog(m, source_root):
     source_root = Path(source_root)
     source_sha = m["source_sha"]
@@ -272,7 +372,7 @@ def render_updater_notes(changelog):
     return (json.dumps(notes, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
-def page(m, cli, notes, channel, previous, generated, template, changelog=None):
+def page(m, cli, notes, channel, previous, generated, template, changelog=None, version_notes=None):
     tag = f"desktop/v{m['version']}-build.{m['build_number']}"
     download = WEB + "/releases/download/" + quote(tag, safe="") + "/"
     rows = ["| Platform | Architecture | Download |", "| --- | --- | --- |"]
@@ -305,18 +405,27 @@ def page(m, cli, notes, channel, previous, generated, template, changelog=None):
     if NEW_TEMPLATE_TOKEN in template:
         if changelog is None:
             raise ValueError("bilingual Desktop markdown changelog is required")
+        displayed = version_notes if channel == "stable" and version_notes else changelog
+        heading = "" if displayed is version_notes else f"## {m['version']} — Desktop build {m['build_number']}\n\n"
         changelog_section = (
-            f"## {m['version']} — Desktop build {m['build_number']}\n\n"
-            f"{changelog['en']}\n\n"
+            f"{heading}{displayed['en']}\n\n"
             "<details>\n"
             "<summary>中文变更日志</summary>\n\n"
-            f"{changelog['zh']}\n\n"
+            f"{displayed['zh']}\n\n"
             "</details>"
         )
-        en_url = f"{WEB}/blob/{m['source_sha']}/{changelog['en_rel']}"
-        zh_url = f"{WEB}/blob/{m['source_sha']}/{changelog['zh_rel']}"
+        if displayed is version_notes:
+            source_links = [
+                f"[{language} build {build}]({WEB}/blob/{m['source_sha']}/{path})"
+                for language, key in (("English", "en"), ("中文", "zh"))
+                for build, path in version_notes["paths"][key]
+            ]
+        else:
+            en_url = f"{WEB}/blob/{m['source_sha']}/{changelog['en_rel']}"
+            zh_url = f"{WEB}/blob/{m['source_sha']}/{changelog['zh_rel']}"
+            source_links = [f"[English]({en_url})", f"[中文]({zh_url})"]
         changelog_files_section = (
-            f"**Changelog Files**: [English]({en_url}) · [中文]({zh_url}) · "
+            "**Changelog Files**: " + " · ".join(source_links) + " · "
             f"[Updater Notes JSON]({notes_url})"
         )
     else:
@@ -459,6 +568,10 @@ def bundle(args, catalogue, notes_bytes=None):
         (output / LOCKED_CLI_ASSET).write_bytes(cli_bytes)
         files[LOCKED_CLI_ASSET] = output / LOCKED_CLI_ASSET
     if NEW_TEMPLATE_TOKEN in template:
+        version_notes = (
+            version_changelog(m, args.source_root, "desktop")
+            if args.channel == "stable" else None
+        )
         bodies = {
             c: page(
                 m,
@@ -469,10 +582,17 @@ def bundle(args, catalogue, notes_bytes=None):
                 generated,
                 template,
                 changelog=changelog,
+                version_notes=version_notes,
             )
             for c in ("alpha", "stable")
         }
-        backfilled_bodies = None
+        backfilled_bodies = {
+            c: page(
+                m, cli, notes, c, args.previous_tag, generated, template,
+                changelog=changelog,
+            )
+            for c in ("alpha", "stable")
+        }
     else:
         bodies = {
             c: page(

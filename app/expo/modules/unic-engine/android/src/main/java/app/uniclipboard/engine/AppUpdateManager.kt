@@ -33,6 +33,7 @@ internal class AppUpdateManager {
     private const val BUFFER_SIZE = 32 * 1024
     private val SAFE_APK_FILENAME = Regex("^[A-Za-z0-9._-]+\\.apk$")
     private val SAFE_VERSION_KEY = Regex("^[A-Za-z0-9._-]+$")
+    private val NUMBERED_VERSION = Regex("^[0-9]+\\.[0-9]+\\.[0-9]+-build\\.[1-9][0-9]{0,8}$")
   }
 
   private val cancelFlag = AtomicBoolean(false)
@@ -110,13 +111,14 @@ internal class AppUpdateManager {
     }
   }
 
-  fun checkUpdate(channel: String, baseUrlOverride: String?): String {
+  fun checkUpdate(channel: String, baseUrlOverride: String?, from: String?): String {
     if (channel != "alpha" && channel != "stable") {
       throw IllegalArgumentException("unsupported update channel: $channel")
     }
     val base = normalizeBaseUrl(baseUrlOverride)
     val allowedHttp = if (base.startsWith("http://")) base else null
-    val endpoint = "$base/v1/android/$channel.json"
+    val endpoint = "$base/v1/android/$channel.json" +
+      (if (from != null && NUMBERED_VERSION.matches(from)) "?from=$from" else "")
     val conn = openWithRedirects(endpoint, "application/json", allowedHttp)
     try {
       val status = conn.responseCode

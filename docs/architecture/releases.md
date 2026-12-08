@@ -108,9 +108,11 @@ with public `/v1/android/<channel>.json` read-back, and publishes the GitHub
 Release. An optional `publish_play` flag uploads the signed AAB to Google Play
 (`internal`, `alpha`, or `production`). The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
-files at the APK candidate's source commit. GitHub preserves Markdown formatting
-on the release page and links to both source files. FlareRelease and the generated
+files at the APK candidate's source commit. Alpha GitHub pages show the candidate
+build; Stable GitHub pages group every same-version build through the candidate
+and link all source files. FlareRelease and the generated
 `android-notes.json` attachment use the bodies with section-heading markers removed.
+When the numbered Android feed receives a valid installed `from` identity, it groups eligible published builds through the selected target under one version heading and feature/fix sections. Each bullet includes its source version and build. The native updater sends the installed identity. The response keeps the selected artifact and manifest metadata. The plain-text dialog shows the grouped text.
 
 The F-Droid build uses the production Android package ID and the version from
 `release/products.toml`. Run `bash app/expo/scripts/build-fdroid-android.sh`
@@ -173,6 +175,7 @@ Markdown from that commit, and verifies the IPA attachment before publishing.
 `alpha` creates a prerelease. `stable` creates a regular release and marks it as
 latest. Delivery receipts record the FlareRelease registration ID and attempts
 as well as the GitHub tag, source commit, channel, and IPA digest.
+New Stable GitHub Release bodies for Android and iOS group every bilingual changelog of the same marketing version through the selected build at the candidate source commit. They retain the per-build FlareRelease and TestFlight notes and link each source Markdown file. Existing Alpha GitHub bodies and immutable assets remain valid for promotion.
 Retry failed TestFlight notes or delivery jobs with the original build
 artifact. TestFlight availability, submission for review, and App Store
 publication have their own acceptance states. For App Store production release
@@ -413,7 +416,7 @@ The adapter allows up to three remote archive attempts in ten minutes. Each atte
 
 The Desktop release workflow derives the bilingual updater notes from the finalized Markdown changelogs at the candidate's source commit. Each update check selects the release notes using the current `desktop.language`. The adapter sends the Chinese section to mygo for Chinese when the feed includes a translation. Other languages and missing Chinese translations use the English section.
 
-The adapter sends the installed identity as `from=<version>-build.<number>` to the numbered Desktop feed. FlareRelease can return the selected build and up to four intervening, published builds from the selected channel in newest-first order. The adapter accepts single-build notes from the feed when there is no cumulative history.
+The adapter sends the installed identity as `from=<version>-build.<number>` to the numbered Desktop feed. FlareRelease groups eligible published builds between the installed identity and the selected target under one target-version heading and feature/fix sections. Each bullet identifies its source version and build. Stable feeds include eligible Alpha builds so a Stable user sees changes developed across that release series. The response keeps the target artifact and metadata. Invalid `from` values leave the exact single-build notes unchanged.
 
 The host enables automatic/native-menu updates only for direct installations. System Linux packages, Snap, Flatpak, AppImage, Homebrew-owned bundles, Scoop and portable archives remain externally managed. NSIS records winget/Chocolatey ownership from `/MANAGED=`. Manual reinstalls preserve that receipt. Windows and Linux updates use mygo's owned-file list and preserve unowned data. AppImage self-update remains unsupported by the pinned SDK. Public feed/key provisioning remains a deployment prerequisite.
 
@@ -445,6 +448,8 @@ existing GitHub draft, verifies and stages all twelve legacy upgrade receipts,
 and advances Alpha using the revision from staging.
 
 ### GitHub Desktop Release pages
+
+For a new Stable Desktop page, `github_desktop.py` reads every same-version bilingual build changelog through the accepted build from that exact source commit. The page groups items by feature or fix and adds source build attribution to each bullet. `joint_plan.py fetch-stable` exports those historical Markdown files into the source-bound directory. The original Alpha body and `desktop-notes.json` stay tied to the accepted build while the Stable page body changes on promotion.
 
 `tools/release/github_desktop.py` adapts the v1 Release template to independent numbered Desktop builds. The template is `.github/release-notes/desktop.md.tmpl`. It extracts detailed English and Chinese items from the fixed candidate source commit `m["source_sha"]` (`release/changelogs/desktop/v<version>-build.<number>.md` and `.zh.md`, falling back only to the same-version `release/products.toml` build number `<= m["build_number"]` when an earlier failed attempt shifted the build number), expands English items, folds Chinese items under `<details><summary>中文变更日志</summary>`, and links `Changelog Files` to both `blob/<source_sha>/...` Markdown files and the `desktop-notes.json` attachment. For new releases, draft staging generates the `desktop-notes.json` attachment directly from those Markdown bodies. It keeps the headings and list items, removes the build heading, and localizes standard headings in historical Chinese Markdown. FlareRelease registration uses the staged attachment. Resume and promotion operations use the same accepted attachment bytes. Mobile download claims remain outside this Desktop page.
 

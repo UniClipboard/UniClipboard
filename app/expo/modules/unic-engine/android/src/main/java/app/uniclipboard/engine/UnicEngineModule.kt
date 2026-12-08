@@ -1826,9 +1826,9 @@ class UnicEngineModule : Module() {
 
     // ---- Android In-App Updates ----
 
-    AsyncFunction("checkAndroidUpdate") { channel: String ->
+    AsyncFunction("checkAndroidUpdate") { channel: String, from: String? ->
       try {
-        appUpdateManager.checkUpdate(channel, launchOverride("UNIC_UPDATE_BASE_URL"))
+        appUpdateManager.checkUpdate(channel, launchOverride("UNIC_UPDATE_BASE_URL"), from)
       } catch (ce: CodedException) {
         throw ce
       } catch (e: IllegalArgumentException) {

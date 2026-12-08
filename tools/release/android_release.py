@@ -320,7 +320,7 @@ def promote(args):
     )
 
 
-def render_page(c, notes, channel, previous, generated, template):
+def render_page(c, notes, channel, previous, generated, template, version_notes=None):
     tag = f"android/v{c['version']}-build.{c['build_number']}"
     download = WEB + "/releases/download/" + quote(tag, safe="") + "/"
     apk = c["artifact"]["name"]
@@ -329,18 +329,27 @@ def render_page(c, notes, channel, previous, generated, template):
         "| --- | --- | --- | --- |",
         f"| Android | {c['architecture']} | APK | [{apk}]({download + quote(apk)}) |",
     ]
+    displayed = version_notes if channel == "stable" and version_notes else notes
+    heading = "" if displayed is version_notes else f"## {c['version']} — Android build {c['build_number']}\n\n"
     changelog = (
-        f"## {c['version']} — Android build {c['build_number']}\n\n"
-        f"{notes['en']}\n\n"
+        f"{heading}{displayed['en']}\n\n"
         "<details>\n<summary>中文变更日志</summary>\n\n"
-        f"{notes['zh']}\n\n</details>"
+        f"{displayed['zh']}\n\n</details>"
     )
     en_path, zh_path = prepare_release.changelog_paths("android", c["version"], c["build_number"])
     source_url = f"{WEB}/blob/{c['source_sha']}/"
-    changelog_files = (
-        f"[English]({source_url}{en_path.as_posix()}) · [中文]({source_url}{zh_path.as_posix()}) · "
-        f"[Updater Notes JSON]({download}android-notes.json)"
-    )
+    if displayed is version_notes:
+        source_links = [
+            f"[{language} build {build}]({source_url}{path})"
+            for language, key in (("English", "en"), ("中文", "zh"))
+            for build, path in version_notes["paths"][key]
+        ]
+    else:
+        source_links = [
+            f"[English]({source_url}{en_path.as_posix()})",
+            f"[中文]({source_url}{zh_path.as_posix()})",
+        ]
+    changelog_files = " · ".join(source_links + [f"[Updater Notes JSON]({download}android-notes.json)"])
     source = (
         f"**Full Changelog**: {WEB}/compare/{quote(previous, safe='')}...{c['source_sha']}"
         if previous
@@ -400,10 +409,18 @@ def bundle_github(args):
         else ""
     )
     template = args.template.read_text(encoding="utf-8")
+    version_notes = (
+        gh_desktop.version_changelog(c, args.source_root, "android")
+        if args.channel == "stable" else None
+    )
     bodies = {
-        ch: render_page(c, notes, ch, args.previous_tag, generated, template)
+        ch: render_page(c, notes, ch, args.previous_tag, generated, template, version_notes)
         for ch in ("alpha", "stable")
     }
+    if version_notes:
+        bodies["legacy_stable"] = render_page(
+            c, notes, "stable", args.previous_tag, generated, template
+        )
     write_text(output / "release-notes.md", bodies[args.channel])
     context = {
         "schema": 1,
@@ -528,6 +545,13 @@ def github_run(args):
                 gh.api("GET", prefix + f"/releases/assets/{a['id']}", download=downloaded)
                 if sha256_file(downloaded) != receipt["assets"][name]:
                     raise ValueError("existing Android Release attachment byte conflict")
+    selected_body = bodies[args.channel]
+    if (
+        existing and args.channel == "stable" and not existing["draft"]
+        and not existing["prerelease"]
+        and existing["body"] == bodies.get("legacy_stable")
+    ):
+        selected_body = existing["body"]
     if existing and not existing["draft"] and set(assets) != set(files):
         raise ValueError("published Android Release attachment set is incomplete")
     if args.operation == "publish" and (not existing or set(assets) != set(files)):
@@ -542,7 +566,7 @@ def github_run(args):
                 "tag_name": tag,
                 "target_commitish": c["source_sha"],
                 "name": title,
-                "body": bodies[args.channel],
+                "body": selected_body,
                 "draft": True,
                 "prerelease": args.channel == "alpha",
                 "make_latest": "false",
@@ -569,7 +593,7 @@ def github_run(args):
             {
                 "draft": False,
                 "prerelease": args.channel == "alpha",
-                "body": bodies[args.channel],
+                "body": selected_body,
                 "make_latest": "true" if args.channel == "stable" else "false",
             },
         )
@@ -577,7 +601,7 @@ def github_run(args):
     if args.operation == "publish" and (
         final["draft"]
         or final["prerelease"] != (args.channel == "alpha")
-        or final["body"] != bodies[args.channel]
+        or final["body"] != selected_body
     ):
         raise ValueError("published Android Release state read-back mismatch")
     receipt.update(

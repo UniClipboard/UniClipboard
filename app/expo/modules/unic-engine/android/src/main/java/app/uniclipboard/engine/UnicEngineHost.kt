@@ -16,16 +16,19 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.system.Os
 import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -70,6 +73,8 @@ internal interface UnicEngineUiListener {
  */
 internal object UnicEngineHost {
   private const val TAG = "UnicEngineHost"
+  private const val NETWORK_NOTIFY_COALESCE_MS = 250L
+  private const val WIFI_UNCHANGED_NOTIFY_INTERVAL_MS = 2_000L
 
   private data class ManualImageRead(val version: String, val fingerprint: String)
 
@@ -169,6 +174,9 @@ internal object UnicEngineHost {
 
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
   private var connectivityManager: ConnectivityManager? = null
+  private var networkNotifyJob: Job? = null
+  private var networkNotifyDueAtMs = 0L
+  private var lastNetworkNotifyAttemptAtMs = 0L
   @Volatile private var lastDefaultRouteSignature: String = ""
   private var clipboardManager: ClipboardManager? = null
   private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
@@ -368,7 +376,9 @@ internal object UnicEngineHost {
         syncForegroundClipboard(app, eng, hasFocusProvider)
       }
       resourceCollector?.onStateTransition(eng)
+      syncAndroidDefaultRoute(app)
       reconcileRuntimeState(app)
+      scheduleNetworkChangedNotification()
       reconcileBackgroundMonitors(app)
     }
 
@@ -1700,7 +1710,7 @@ internal object UnicEngineHost {
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
-          try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          scheduleNetworkChangedNotification()
         }
       }
 
@@ -1710,8 +1720,8 @@ internal object UnicEngineHost {
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
-          if (routeChanged) {
-            try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          if (routeChanged || networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+            scheduleNetworkChangedNotification(throttleUnchangedWifi = !routeChanged)
           }
         }
       }
@@ -1722,8 +1732,10 @@ internal object UnicEngineHost {
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
-          if (routeChanged) {
-            try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          val wifiChanged = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+          if (routeChanged || wifiChanged) {
+            scheduleNetworkChangedNotification(throttleUnchangedWifi = !routeChanged)
           }
         }
       }
@@ -1734,19 +1746,49 @@ internal object UnicEngineHost {
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
-          try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          scheduleNetworkChangedNotification()
         }
       }
     }
     try {
-      cm.registerDefaultNetworkCallback(cb)
+      // Observe the physical network even when a VPN owns Android's default network.
+      val request = NetworkRequest.Builder()
+        .clearCapabilities()
+        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+        .build()
+      cm.registerNetworkCallback(request, cb)
       connectivityManager = cm
       networkCallback = cb
     } catch (_: Exception) {
     }
   }
 
+  private fun scheduleNetworkChangedNotification(throttleUnchangedWifi: Boolean = false) {
+    if (isEngineSuspended || engine == null) return
+    val now = SystemClock.elapsedRealtime()
+    val soon = now + NETWORK_NOTIFY_COALESCE_MS
+    val due = if (throttleUnchangedWifi && lastNetworkNotifyAttemptAtMs != 0L) {
+      maxOf(soon, lastNetworkNotifyAttemptAtMs + WIFI_UNCHANGED_NOTIFY_INTERVAL_MS)
+    } else {
+      soon
+    }
+    if (networkNotifyJob?.isActive == true && networkNotifyDueAtMs <= due) return
+    networkNotifyJob?.cancel()
+    networkNotifyDueAtMs = due
+    networkNotifyJob = engineScope.launch {
+      kotlinx.coroutines.delay((due - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+      if (!isEngineSuspended && engine != null) {
+        lastNetworkNotifyAttemptAtMs = SystemClock.elapsedRealtime()
+        try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+      }
+    }
+  }
+
   private fun stopNetworkMonitor() {
+    networkNotifyJob?.cancel()
+    networkNotifyJob = null
+    networkNotifyDueAtMs = 0L
+    lastNetworkNotifyAttemptAtMs = 0L
     val cb = networkCallback ?: return
     val cm = connectivityManager
     networkCallback = null

@@ -131,6 +131,7 @@ export interface DeviceBinding {
   last_active_ms?: number;
   last_error?: string;
   connection: "disconnected" | "connecting" | "connected" | string;
+  connection_path?: string;
   relay_route_ready?: boolean;
   ticket?: boolean;
 }

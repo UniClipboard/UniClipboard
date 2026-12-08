@@ -21,6 +21,7 @@ import type { EngineDevice } from '@/engine/types';
 import { PixelCatSvg } from '@/screens/pairing/FingerprintCatSvg';
 import { catFeaturesOf, localAvatarCatFeatures } from '@/screens/pairing/fingerprintCat';
 import { SendDeviceAvatar } from '@/screens/SendDeviceAvatar';
+import { isDeviceConnectedViaDerp } from '@/screens/useSendDevices';
 import { useSendSheetStore } from '@/screens/sendSheetStore';
 import { useMessageStore } from '@/stores/messageStore';
 import {
@@ -586,6 +587,8 @@ function TransferPopoverCard({
               : t(`share:send.targetState.${peer.phase}`, {
                   defaultValue: t('share:send.sending'),
                 });
+          const viaDerp = dev && isDeviceConnectedViaDerp(dev) &&
+            peer.phase !== 'relay_stored' && (!peer.route || peer.route === 'p2p');
           return (
             <View
               key={peer.deviceId}
@@ -607,6 +610,11 @@ function TransferPopoverCard({
                     {statusLabel}
                   </Text>
                 </View>
+                {viaDerp ? (
+                  <Text style={[s.peerRoute, { color: colors.textSecondary }]} numberOfLines={2}>
+                    {t('share:send.derpConnection')}
+                  </Text>
+                ) : null}
                 <View style={[s.progressTrack, { backgroundColor: colors.surfaceHighest }]}>
                   <View
                     style={[
@@ -870,6 +878,10 @@ const s = StyleSheet.create({
   },
   peerStatus: {
     fontSize: 11.5,
+    fontWeight: '600',
+  },
+  peerRoute: {
+    fontSize: 11,
     fontWeight: '600',
   },
   progressTrack: {

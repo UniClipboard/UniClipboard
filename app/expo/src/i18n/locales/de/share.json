@@ -62,6 +62,7 @@
     "sendToCount_one": "An {{count}} Gerät senden",
     "sendToCount_other": "An {{count}} Geräte senden",
     "sendingPercent": "Wird gesendet {{percent}}%",
+    "derpConnection": "Geräteverbindung über DERP-Relay",
     "failedRetry": "Fehlgeschlagen · Zum Wiederholen tippen",
     "backgroundHandoff": "Übertragung läuft im Hintergrund weiter",
     "cancelTransfer": "Übertragung abbrechen",

@@ -62,6 +62,7 @@
     "sendToCount_one": "Send to {{count}} device",
     "sendToCount_other": "Send to {{count}} devices",
     "sendingPercent": "Sending {{percent}}%",
+    "derpConnection": "Device connected via DERP relay",
     "failedRetry": "Failed · Tap to retry",
     "backgroundHandoff": "Transfer continues in background",
     "cancelTransfer": "Cancel transfer",

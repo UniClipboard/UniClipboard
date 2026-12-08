@@ -60,6 +60,7 @@
     "sendAllAvailable": "一键群发",
     "sendToCount": "发送到 {{count}} 台设备",
     "sendingPercent": "发送中 {{percent}}%",
+    "derpConnection": "设备连接经 DERP 中继",
     "failedRetry": "失败 · 点此重试",
     "backgroundHandoff": "已转入后台传输，右下角继续展示进度",
     "cancelTransfer": "取消传输",

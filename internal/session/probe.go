@@ -25,6 +25,8 @@ const (
 	maxConnectingAttempts = 2
 	maxProbeConcurrency   = 8
 	maxPingIDBytes        = 64
+	largeFileDirectBytes  = 64 << 20
+	largeFileDirectWait   = 4 * time.Second
 )
 
 type dialStatus struct {
@@ -395,8 +397,19 @@ func (b *Backend) classifyPath(ctx context.Context, s *session, active bool) str
 			ProbePath(context.Context, net.Conn, bool) string
 		}); ok {
 			dctx, cancel := context.WithTimeout(ctx, discoProbeTimeout)
+			defer cancel()
+			select {
+			case b.pathProbeSlots <- struct{}{}:
+				defer func() { <-b.pathProbeSlots }()
+			case <-dctx.Done():
+				return rpc.LinkPathUnknown
+			case <-s.done:
+				return rpc.LinkPathUnknown
+			}
+			if s.isDone() {
+				return rpc.LinkPathUnknown
+			}
 			path := safeProbePath(prober, dctx, s.conn, s.outgoing)
-			cancel()
 			if rpc.ValidLinkPath(path) {
 				return path
 			}
@@ -447,6 +460,121 @@ func (b *Backend) probeAndHeal(s *session) {
 	}
 	b.mu.Unlock()
 	b.notifyLinkChanged(s.peerID)
+}
+
+// probeDirectAfterConnect gives a newly published tunnel a short, bounded
+// chance to leave DERP. A passive direct path needs no active probe; otherwise
+// the outgoing tailcat side sends DiscoPing and the incoming side advertises
+// its endpoints. The session remains usable throughout these checks.
+func (b *Backend) probeDirectAfterConnect(s *session) {
+	for _, pause := range [...]time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+		timer := time.NewTimer(pause)
+		select {
+		case <-timer.C:
+		case <-s.done:
+			timer.Stop()
+			return
+		case <-s.r.ctx.Done():
+			timer.Stop()
+			return
+		}
+		b.mu.Lock()
+		current := b.sessions[s.peerID] == s && !s.isDone()
+		b.mu.Unlock()
+		if !current {
+			return
+		}
+		started := time.Now()
+		path := b.classifyPath(s.r.ctx, s, false)
+		if path != rpc.LinkPathDirect {
+			path = b.classifyPath(s.r.ctx, s, true)
+		}
+		b.mu.Lock()
+		current = b.sessions[s.peerID] == s && !s.isDone()
+		if current {
+			if path != rpc.LinkPathUnknown {
+				s.link.path = path
+			}
+			s.link.lastCheckedMs = time.Now().UnixMilli()
+		}
+		b.mu.Unlock()
+		if !current {
+			return
+		}
+		result := "succeeded"
+		if path == rpc.LinkPathUnknown {
+			result = "failed"
+		}
+		syncdiag.LogConnection(b.cfg.Observer, syncdiag.Record{
+			Phase: "direct_probe", Direction: connectionDirection(s.outgoing),
+			Result: result, Reason: "unknown", Duration: time.Since(started), Path: path,
+		})
+		b.notifyLinkChanged(s.peerID)
+		if path == rpc.LinkPathDirect {
+			return
+		}
+	}
+}
+
+// preferDirectForLargeFile uses at most one active transport probe and a short
+// wait before a large P2P body starts. DERP remains a valid path when the
+// deadline expires; the current path is published for the send UI.
+func (b *Backend) preferDirectForLargeFile(ctx context.Context, s *session, parts []rpc.ClipPart) error {
+	if !hasLargeFileForDirect(parts) {
+		return nil
+	}
+	if _, ok := b.cfg.Transport.(interface {
+		ProbePath(context.Context, net.Conn, bool) string
+	}); !ok {
+		return nil
+	}
+	started := time.Now()
+	waitCtx, cancel := context.WithTimeout(ctx, largeFileDirectWait)
+	path := b.classifyPath(waitCtx, s, true)
+	if path != rpc.LinkPathDirect {
+		timer := time.NewTimer(time.Until(started.Add(largeFileDirectWait)))
+		select {
+		case <-timer.C:
+		case <-s.done:
+			timer.Stop()
+			cancel()
+			return rpc.NewError(rpc.CodeUnavailable)
+		case <-ctx.Done():
+			timer.Stop()
+			cancel()
+			return rpc.NewError(rpc.CodeCancelled)
+		}
+		path = b.classifyPath(ctx, s, false)
+	}
+	cancel()
+	if ctx.Err() != nil {
+		return rpc.NewError(rpc.CodeCancelled)
+	}
+	b.mu.Lock()
+	current := b.sessions[s.peerID] == s && !s.isDone()
+	if current {
+		s.link.path = path
+		s.link.lastCheckedMs = time.Now().UnixMilli()
+	}
+	b.mu.Unlock()
+	if !current {
+		return rpc.NewError(rpc.CodeUnavailable)
+	}
+	syncdiag.LogConnection(b.cfg.Observer, syncdiag.Record{
+		Phase: "direct_wait", Direction: connectionDirection(s.outgoing),
+		Result: "succeeded", Reason: "unknown", Duration: time.Since(started), Path: path,
+	})
+	b.notifyLinkChanged(s.peerID)
+	return nil
+}
+
+func hasLargeFileForDirect(parts []rpc.ClipPart) bool {
+	for _, p := range parts {
+		if p.Kind == "file" && p.Size >= largeFileDirectBytes {
+			return true
+		}
+	}
+	return false
 }
 
 // ProbePeers explicitly checks the requested peers (or all configured peers

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"time"
 
+	tailcatlib "github.com/tailscale/tailcat"
+
 	"github.com/uniclipboard/unic/internal/session"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/tcnet"
@@ -58,7 +60,16 @@ func (p *Plugin) SetDir(dir string) { p.dir = dir }
 
 func (p *Plugin) Init(context.Context, plugin.Host, plugin.Config) error {
 	if p.tr == nil {
-		t, err := tcnet.NewWithOptions(p.dir, func(string, ...any) {}, p.opts) // tailcat's logs may name addresses
+		opts := p.opts
+		if p.observer != nil {
+			opts.OnEndpointAdvertisement = func(side string, report tailcatlib.EndpointAdvertisement) {
+				syncdiag.LogEndpointAdvertisement(p.observer, syncdiag.EndpointAdvertisement{
+					Side: side, EndpointCount: report.EndpointCount, PeerCount: report.PeerCount,
+					SentCount: report.SentCount, ErrorCount: report.ErrorCount, DeferredCount: report.DeferredCount,
+				})
+			}
+		}
+		t, err := tcnet.NewWithOptions(p.dir, func(string, ...any) {}, opts) // tailcat's other logs may name addresses
 		if err != nil {
 			why := "unavailable"
 			if errors.Is(err, tcnet.ErrBadCredentials) {

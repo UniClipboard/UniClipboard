@@ -110,6 +110,7 @@ type Backend struct {
 	dialers           map[string]*dialer
 	dialing           map[string]dialStatus
 	lastChecked       map[string]int64
+	pathProbeSlots    chan struct{}
 	onLinkChange      func(string)
 	onPeerPong        func(peerID, connID string)
 	relayProvide      func(peerID string) (plugin.RelayProfile, bool)
@@ -139,12 +140,13 @@ func New(cfg Config) *Backend {
 		cfg.Logf = func(string, ...any) {} // session logs name devices; never default to the global logger
 	}
 	return &Backend{
-		cfg:         cfg,
-		recoveries:  map[string]recoveryObservation{},
-		sessions:    map[string]*session{},
-		dialers:     map[string]*dialer{},
-		dialing:     map[string]dialStatus{},
-		lastChecked: map[string]int64{},
+		cfg:            cfg,
+		recoveries:     map[string]recoveryObservation{},
+		sessions:       map[string]*session{},
+		dialers:        map[string]*dialer{},
+		dialing:        map[string]dialStatus{},
+		lastChecked:    map[string]int64{},
+		pathProbeSlots: make(chan struct{}, maxProbeConcurrency),
 	}
 }
 
@@ -1201,6 +1203,7 @@ func (b *Backend) establish(r *runState, s *session) bool {
 		go peerUp(s.peerID, s.relayHandoffCap, s.clipAckCap)
 	}
 	go func() { defer r.wg.Done(); b.serve(s) }()
+	b.spawn(r, func() { b.probeDirectAfterConnect(s) })
 	return true
 }
 
@@ -1957,6 +1960,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	if err := sess.prepareSend(ctx); err != nil {
 		return rpc.SendResult{}, err
 	}
+	if err := b.preferDirectForLargeFile(ctx, sess, m.Clip.Parts); err != nil {
+		return rpc.SendResult{}, err
+	}
 	sendStart := time.Now()
 	g, err := src.Authorize(ctx, rpc.Authorize{DispatchID: m.DispatchID, ContentHandle: m.ContentHandle, ConnectionID: m.ConnectionID, SessionToken: m.SessionToken})
 	if err != nil {
@@ -1967,6 +1973,10 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer_size", Direction: "outgoing", Declared: size, ContentKind: kind})
 	startPath := sess.startPath(epoch)
 	logPath := sess.transferPath(epoch)
+	var stopPathSamples func() transferPathSamples
+	if hasLargeFileForDirect(m.Clip.Parts) {
+		stopPathSamples = b.sampleTransferPath(sess)
+	}
 	var body wire.BodyObservation
 	var writeSlotWait time.Duration
 	var ackWait time.Duration
@@ -1992,6 +2002,10 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		})
 	}
 	defer func() {
+		var samples transferPathSamples
+		if stopPathSamples != nil {
+			samples = stopPathSamples()
+		}
 		res := "succeeded"
 		why := ""
 		if failure != nil {
@@ -2003,19 +2017,24 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		}
 		b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer", Direction: "outgoing", Result: res, Declared: size, Bytes: body.Bytes, Duration: body.Duration(), Path: startPath})
 		syncdiag.LogTransfer(b.cfg.Observer, syncdiag.Record{
-			Kind:          "transfer",
-			Direction:     "outgoing",
-			ContentKind:   kind,
-			Result:        res,
-			Reason:        why,
-			Path:          logPath,
-			Declared:      size,
-			Bytes:         body.Bytes,
-			Duration:      time.Since(sendStart),
-			WriteSlotWait: writeSlotWait,
-			BodyDuration:  body.Duration(),
-			AckWait:       ackWait,
-			ReceiptStage:  result.ReceiptStage,
+			Kind:             "transfer",
+			Direction:        "outgoing",
+			ContentKind:      kind,
+			Result:           res,
+			Reason:           why,
+			Path:             logPath,
+			PathEnd:          samples.end,
+			DirectSamples:    samples.direct,
+			DERPSamples:      samples.derp,
+			PeerRelaySamples: samples.peerRelay,
+			UnknownSamples:   samples.unknown,
+			Declared:         size,
+			Bytes:            body.Bytes,
+			Duration:         time.Since(sendStart),
+			WriteSlotWait:    writeSlotWait,
+			BodyDuration:     body.Duration(),
+			AckWait:          ackWait,
+			ReceiptStage:     result.ReceiptStage,
 		})
 	}()
 	var open []io.Closer
@@ -2689,6 +2708,9 @@ func (b *Backend) reconcile() {
 	b.mu.Unlock()
 	if genChanged {
 		b.logConnection("network_changed", "none", "started", "unknown", 0)
+		if tr, ok := b.cfg.Transport.(interface{ NetworkChanged() }); ok {
+			tr.NetworkChanged()
+		}
 	}
 	for _, id := range expiredNotify {
 		b.notifyLinkChanged(id)

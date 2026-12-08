@@ -7,6 +7,11 @@ export function isDeviceConnected(device: EngineDevice): boolean {
   return Boolean(device.bindings?.some((b) => b.connection === "connected"));
 }
 
+export function isDeviceConnectedViaDerp(device: EngineDevice): boolean {
+  const connected = device.bindings?.filter((b) => b.connection === "connected") ?? [];
+  return connected.length > 0 && connected.every((b) => b.connection_path === "derp");
+}
+
 export function isDeviceRelayReady(device: EngineDevice): boolean {
   return Boolean(device.bindings?.some((b) => b.relay_route_ready));
 }

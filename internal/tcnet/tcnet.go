@@ -32,6 +32,8 @@ type Options struct {
 	// DERP region. Plain http:// is restricted to loopback and private network
 	// addresses.
 	DERPMapURL string
+	// OnEndpointAdvertisement observes only endpoint and delivery counts.
+	OnEndpointAdvertisement func(side string, report tailcat.EndpointAdvertisement)
 }
 
 // ValidateDERPMapURL validates an optional DERP map URL override.
@@ -71,12 +73,13 @@ var ErrBadAddress = session.ErrBadAddress
 const Port = 7777
 
 type Transport struct {
-	statusMu     sync.Mutex
-	statusReady  bool
-	statusClosed bool
-	dir          string
-	derpMapURL   string
-	logf         func(string, ...any)
+	statusMu         sync.Mutex
+	statusReady      bool
+	statusClosed     bool
+	dir              string
+	derpMapURL       string
+	logf             func(string, ...any)
+	endpointObserver func(string, tailcat.EndpointAdvertisement)
 
 	startCtx    context.Context
 	startCancel context.CancelFunc
@@ -111,7 +114,7 @@ func NewWithOptions(dir string, logf func(string, ...any), opts Options) (*Trans
 		return nil, err
 	}
 	startCtx, startCancel := context.WithCancel(context.Background())
-	t := &Transport{dir: dir, derpMapURL: derpMapURL, logf: logf, startCtx: startCtx, startCancel: startCancel, clients: map[string]*peerClient{}}
+	t := &Transport{dir: dir, derpMapURL: derpMapURL, logf: logf, endpointObserver: opts.OnEndpointAdvertisement, startCtx: startCtx, startCancel: startCancel, clients: map[string]*peerClient{}}
 	c, err := loadCredentials(dir)
 	if err != nil {
 		return nil, err
@@ -131,6 +134,11 @@ func NewWithOptions(dir string, logf func(string, ...any), opts Options) (*Trans
 		return nil, ErrBadCredentials
 	}
 	t.srv = &tailcat.Server{Key: srvKey, PresharedKey: psk, Logf: logf}
+	if t.endpointObserver != nil {
+		t.srv.OnEndpointAdvertisement = func(report tailcat.EndpointAdvertisement) {
+			t.endpointObserver("server", report)
+		}
+	}
 
 	// Pin the DERP region the address was first issued with. Without this a
 	// laptop that wakes up on another network would pick another nearest
@@ -210,6 +218,28 @@ func (t *Transport) Close() error {
 	return t.srv.Close()
 }
 
+// NetworkChanged wakes tailcat's network monitors after the host updates its
+// interface snapshot. The monitors then discover and advertise fresh UDP
+// endpoints. Each client guards its own startup and shutdown state.
+func (t *Transport) NetworkChanged() {
+	t.statusMu.Lock()
+	ready := t.statusReady && !t.statusClosed
+	srv := t.srv
+	t.statusMu.Unlock()
+	if ready {
+		srv.NotifyNetworkChanged()
+	}
+	t.mu.Lock()
+	clients := make([]*tailcat.Client, 0, len(t.clients))
+	for _, peer := range t.clients {
+		clients = append(clients, peer.client)
+	}
+	t.mu.Unlock()
+	for _, client := range clients {
+		client.NotifyNetworkChanged()
+	}
+}
+
 func (t *Transport) Listen(ctx context.Context) (net.Listener, error) {
 	t.statusMu.Lock()
 	defer t.statusMu.Unlock()
@@ -239,6 +269,11 @@ func (t *Transport) Dial(ctx context.Context, addr string) (net.Conn, error) {
 			return nil, err
 		}
 		c = &peerClient{client: &tailcat.Client{Server: tailcat.Addr(addr), Key: clientKey, DERPMapURL: t.derpMapURL, Logf: t.logf}}
+		if t.endpointObserver != nil {
+			c.client.OnEndpointAdvertisement = func(report tailcat.EndpointAdvertisement) {
+				t.endpointObserver("client", report)
+			}
+		}
 		t.clients[addr] = c
 	}
 	c.users++

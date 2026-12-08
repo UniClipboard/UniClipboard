@@ -319,6 +319,43 @@ func (c *Controller) LogSyncConnection(r syncdiag.Record) {
 	}
 }
 
+// LogSyncEndpointAdvertisement records only bounded counts from tailcat's
+// local endpoint advertisement. It never passes through the remote log bridge.
+func (c *Controller) LogSyncEndpointAdvertisement(r syncdiag.EndpointAdvertisement) {
+	if !r.Valid() {
+		return
+	}
+	c.mu.Lock()
+	expired := c.expireLevelsLocked()
+	defer func() {
+		if expired {
+			c.changed()
+		}
+	}()
+	defer c.mu.Unlock()
+	if c.closed || c.levelLocked(0).Effective != "debug" {
+		return
+	}
+	result := "failed"
+	switch {
+	case r.EndpointCount == 0 || r.PeerCount == 0:
+		result = "skipped"
+	case r.SentCount == r.PeerCount:
+		result = "succeeded"
+	case r.SentCount > 0:
+		result = "partial"
+	}
+	obj := map[string]any{
+		"time": time.Now().UTC().Format(time.RFC3339Nano), "level": "DEBUG", "msg": "sync.endpoint_advertisement",
+		"side": r.Side, "result": result, "endpoint_count": r.EndpointCount, "peer_count": r.PeerCount,
+		"sent_count": r.SentCount, "error_count": r.ErrorCount, "deferred_count": r.DeferredCount,
+	}
+	encoded, err := json.Marshal(obj)
+	if err == nil {
+		c.enqueueLocalLogLocked(append(encoded, '\n'))
+	}
+}
+
 // LogSyncTransfer accepts only finite, local P2P transfer diagnostics. It
 // bypasses the remote log bridge and respects the local debug override.
 func (c *Controller) LogSyncTransfer(r syncdiag.Record) {
@@ -358,6 +395,13 @@ func (c *Controller) LogSyncTransfer(r syncdiag.Record) {
 	}
 	if r.Reason != "" {
 		obj["reason"] = r.Reason
+	}
+	if r.PathEnd != "" {
+		obj["path_end"] = r.PathEnd
+		obj["direct_samples"] = r.DirectSamples
+		obj["derp_samples"] = r.DERPSamples
+		obj["peer_relay_samples"] = r.PeerRelaySamples
+		obj["unknown_samples"] = r.UnknownSamples
 	}
 	encoded, err := json.Marshal(obj)
 	if err == nil {

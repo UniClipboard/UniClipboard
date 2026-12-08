@@ -248,6 +248,11 @@ func (s *session) transferPath(epoch uint64) string {
 	s.b.mu.Lock()
 	defer s.b.mu.Unlock()
 	o := s.observation
+	// An explicit direct check can finish between the periodic sample and the
+	// start of a send. Use the newer result for the local transfer record.
+	if s.link.lastCheckedMs > 0 && syncdiag.Path(s.link.path) && s.link.lastCheckedMs >= o.sampled.UnixMilli() {
+		return s.link.path
+	}
 	if epoch != 0 && o.epoch == epoch && !o.sampled.IsZero() && time.Since(o.sampled) <= 10*time.Second && syncdiag.KnownPath(o.path) {
 		return o.path
 	}
@@ -255,6 +260,77 @@ func (s *session) transferPath(epoch uint64) string {
 		return s.link.path
 	}
 	return "unknown"
+}
+
+type transferPathSamples struct {
+	end       string
+	direct    int
+	derp      int
+	peerRelay int
+	unknown   int
+}
+
+func (s *transferPathSamples) add(path string) {
+	if !syncdiag.Path(path) {
+		path = "unknown"
+	}
+	s.end = path
+	switch path {
+	case "direct":
+		s.direct++
+	case "derp":
+		s.derp++
+	case "peer_relay":
+		s.peerRelay++
+	default:
+		s.unknown++
+	}
+}
+
+// sampleTransferPath records passive snapshots only while one large send is
+// active. The stop function waits for its final sample and returns a summary
+// for that transfer's local diagnostic record.
+func (b *Backend) sampleTransferPath(s *session) func() transferPathSamples {
+	stop := make(chan struct{})
+	done := make(chan transferPathSamples, 1)
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var samples transferPathSamples
+		sample := func() {
+			path := b.classifyPath(s.r.ctx, s, false)
+			samples.add(path)
+			b.mu.Lock()
+			changed := b.sessions[s.peerID] == s && !s.isDone() && s.link.path != samples.end
+			if changed {
+				s.link.path = samples.end
+				s.link.lastCheckedMs = time.Now().UnixMilli()
+			}
+			b.mu.Unlock()
+			if changed {
+				b.notifyLinkChanged(s.peerID)
+			}
+		}
+		sample()
+		for {
+			select {
+			case <-ticker.C:
+				sample()
+			case <-stop:
+				sample()
+				done <- samples
+				return
+			case <-s.done:
+				sample()
+				done <- samples
+				return
+			}
+		}
+	}()
+	return func() transferPathSamples {
+		close(stop)
+		return <-done
+	}
 }
 
 // endObservation is called once by serve after the connection's close claim.

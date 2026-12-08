@@ -60,6 +60,7 @@
     "sendAllAvailable": "Enviar para todos",
     "sendToCount": "Enviar para {{count}} dispositivos",
     "sendingPercent": "Enviando {{percent}}%",
+    "derpConnection": "Conexão via relay DERP",
     "failedRetry": "Falhou · Toque para tentar",
     "backgroundHandoff": "Transferência continua em segundo plano",
     "cancelTransfer": "Cancelar envio",

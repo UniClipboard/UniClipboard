@@ -60,6 +60,7 @@
     "sendAllAvailable": "Отправить всем",
     "sendToCount": "Отправить на {{count}} устр.",
     "sendingPercent": "Отправка {{percent}}%",
+    "derpConnection": "Соединение через ретранслятор DERP",
     "failedRetry": "Ошибка · Нажмите для повтора",
     "backgroundHandoff": "Передача продолжается в фоне",
     "cancelTransfer": "Отменить передачу",

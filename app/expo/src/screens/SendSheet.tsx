@@ -38,6 +38,7 @@ import type { SendSession } from "./sendSession";
 import { useHistorySend, type HistorySendPhase } from "./useHistorySend";
 import {
   isDeviceConnected,
+  isDeviceConnectedViaDerp,
   isDeviceRelayReady,
   useSendDevices,
 } from "./useSendDevices";
@@ -476,6 +477,7 @@ export function SendSheet({
                 selected={selectedDeviceIds.includes(dev.id)}
                 phase={historySend.phaseFor(dev.id)}
                 progress={historySend.progressFor(dev.id)}
+                route={historySend.routeFor(dev.id)}
                 pendingCancel={pendingCancelId === dev.id && historySend.isDeviceBusy(dev.id)}
                 onPress={() => handleTilePress(dev)}
                 onLongPress={() => handleTileLongPress(dev)}
@@ -597,6 +599,7 @@ function AndroidPixelCatTile({
   selected,
   phase,
   progress,
+  route,
   pendingCancel = false,
   onPress,
   onLongPress,
@@ -606,6 +609,7 @@ function AndroidPixelCatTile({
   selected: boolean;
   phase: HistorySendPhase;
   progress: number;
+  route?: string;
   pendingCancel?: boolean;
   onPress: () => void;
   onLongPress: () => void;
@@ -616,6 +620,8 @@ function AndroidPixelCatTile({
   const connected = isDeviceConnected(device);
   const relayReady = isDeviceRelayReady(device);
   const offline = !connected && !relayReady;
+  const viaDerp = isDeviceConnectedViaDerp(device) && phase !== "relay_stored" && (!route || route === "p2p");
+  const derpConnectionLabel = viaDerp ? t("share:send.derpConnection") : "";
   const displayName = device.name || device.reported_name || device.id.slice(0, 8);
 
   let statusText = t(
@@ -699,7 +705,7 @@ function AndroidPixelCatTile({
       testID={`send-device-tile-${device.id}`}
       accessibilityRole={multiSelect ? "checkbox" : "button"}
       accessibilityState={multiSelect ? { checked: selected } : undefined}
-      accessibilityLabel={`${displayName}, ${statusText}`}
+      accessibilityLabel={`${displayName}, ${statusText}${viaDerp ? `, ${derpConnectionLabel}` : ""}`}
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={380}
@@ -759,6 +765,11 @@ function AndroidPixelCatTile({
           {statusText}
         </Text>
       </View>
+      {viaDerp ? (
+        <Text style={[styles.tileRoute, { color: colors.textSecondary }]} numberOfLines={2}>
+          {derpConnectionLabel}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -946,6 +957,12 @@ const styles = StyleSheet.create({
   tileBadgeText: {
     fontSize: 11,
     fontWeight: "600",
+  },
+  tileRoute: {
+    fontSize: 11,
+    fontWeight: "600",
+    lineHeight: 15,
+    textAlign: "center",
   },
   broadcastBar: {
     borderRadius: 24,

@@ -112,14 +112,12 @@ name: Live Engine history intake and search
       platform: Android
     commands:
       - extendedWaitUntil:
-          visible:
-            id: send-resend-item
+          visible: "^(No devices yet|暂无设备)$"
           timeout: 25000
       - assertNotVisible:
           id: incoming-share-save
-      - assertVisible:
-          id: send-resend-item
-          enabled: false
+      - assertNotVisible:
+          id: "^(send-all-available|send-resend-item)$"
       - tapOn:
           id: send-close
       - stopApp
@@ -150,9 +148,9 @@ name: Live Engine history intake and search
     id: "history-card-.*"
 - tapOn:
     id: detail-quick-sendTo
-- assertVisible:
-    id: send-resend-item
-    enabled: false
+- assertVisible: "^(No devices yet|暂无设备)$"
+- assertNotVisible:
+    id: "^(send-all-available|send-resend-item)$"
 - takeScreenshot: live-history-send
 - tapOn:
     id: send-close

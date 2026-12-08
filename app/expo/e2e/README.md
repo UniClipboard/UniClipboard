@@ -61,10 +61,11 @@ Tap the action and allow paste. Verify that the value appears in history once.
 
 On Android, the runner uses SDK adb to launch the app and deliver the text through
 a targeted share intent. Maestro checks that the shared send sheet opens,
-that sending is disabled without a device, and that closing the sheet leaves
-the imported content in history. Maestro checks live history search on both
-platforms. The Android live suite also shares a synthetic PNG into the Engine.
-It deletes the image through the history menu and the text through selection.
+that the empty device state offers no send action, and that closing the sheet
+leaves the imported content in history. Maestro checks live history search on
+both platforms and verifies the same empty device state when opening Send To
+from the saved entry. The Android live suite also shares a synthetic PNG into
+the Engine. It deletes the image through the history menu and the text through selection.
 It checks that the image deletion preserves the text and that deleted records
 stay absent after the app restarts.
 

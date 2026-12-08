@@ -291,6 +291,11 @@ The normal desktop uses the approved mygo composition. Fresh profiles complete f
 The service remains the Engine owner; the view uses the shared local socket client.
 The live binding and acceptance boundary are described in [repository overview](overview.md#live-desktop-composition) and the [execution receipt](../exec/desktop-live-data.md).
 
+The [Desktop demo](desktop-runtime.md#desktop-workspace-demo) uses the same
+client methods with an in-process HTTP transport. This transport calls the demo
+handler without opening a listener or starting `unicd`. Closing a response
+body cancels the handler's request context, including for event streams.
+
 ## Desktop startup settings
 
 The shared `config.toml` has a `[desktop]` section. Engine does not consume it.

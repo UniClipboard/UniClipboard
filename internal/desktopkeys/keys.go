@@ -65,10 +65,9 @@ func buildActionsForPlatform() []Action {
 	if runtime.GOOS == "linux" {
 		sidebar = "ctrl+b"
 	}
-	toggleStack := "ctrl+alt+shift+c"
+	toggleStack := "ctrl+alt+c"
 	stackPaste := "ctrl+alt+shift+v"
 	if runtime.GOOS == "darwin" {
-		toggleStack = "super+ctrl+c"
 		stackPaste = "super+ctrl+shift+v"
 	}
 	actions := []Action{

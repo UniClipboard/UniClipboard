@@ -9,7 +9,7 @@
 
 ## 摘要
 
-已采纳，阶段一已实现；Quick Panel 宿主内置有序多选、调序与文本合并粘贴（以 `explicit` + `local_only` + `suppress_cue` 存为新本机历史，并经本地应用路径跳过恢复同步与 Cue），不扩展单条插件 Action 契约；对齐 0045 `unic-helper` 协调 + 按需浮窗架构，支持空栈快捷键直入（`⌘⌃C` / `Ctrl+Alt+Shift+C`）、订阅 `unicd` 已持久化历史事件 FIFO 自动入栈（继承安全拦截与防回环）、空栈进入粘空回空栈继续监听、悬浮期与 Quick Panel 可见期自动抑制 Action Cue、光标旁点击穿透堆叠卡片与趴顶像素猫微交互、专用会话快捷键及底部控制条回退。
+已采纳，阶段一已实现；Quick Panel 宿主内置有序多选、调序与文本合并粘贴（以 `explicit` + `local_only` + `suppress_cue` 存为新本机历史，并经本地应用路径跳过恢复同步与 Cue），不扩展单条插件 Action 契约；对齐 0045 `unic-helper` 协调 + 按需浮窗架构，支持空栈快捷键直入（`Ctrl+Alt+C`）、订阅 `unicd` 已持久化历史事件 FIFO 自动入栈（继承安全拦截与防回环）、空栈进入粘空回空栈继续监听、悬浮期与 Quick Panel 可见期自动抑制 Action Cue、光标旁点击穿透堆叠卡片与趴顶像素猫微交互、专用会话快捷键及底部控制条回退。
 
 ## 背景
 
@@ -53,7 +53,7 @@
 ### 4. 与 `unic-helper` 及 Action Cue 的协同与互斥（对齐 0045）
 
 - **进程角色与协调归属**：对齐 [0045](0045-plugin-cue-and-helper-role.md) 的 `unic-helper` 架构：
-  - **`unic-helper`** 统一负责订阅 `unicd` `/v1/events`、管理全局唤醒快捷键（含空栈直入 `⌘⌃C` / `Ctrl+Alt+Shift+C`）以及按悬浮会话可见性动态注册/释放会话临时快捷键（复刻 `cuehelper.Coordinator` 的主线程并发安全范式）。
+  - **`unic-helper`** 统一负责订阅 `unicd` `/v1/events`、管理全局唤醒快捷键（含空栈直入 `Ctrl+Alt+C`）以及按悬浮会话可见性动态注册/释放会话临时快捷键（复刻 `cuehelper.Coordinator` 的主线程并发安全范式）。
   - **悬浮堆叠卡片 / 底部控制条**作为按需启动的独立无焦点浮窗角色（类似 `--cue`），会话结束即退出释放 GPU 内存；无 `unic-helper`（纯独立启动或 `lightweight` 模式）时，仍可通过公开入口（如 `unic-desktop --quick-panel --stack`）启动并退化为可点击控制条或独立进程内处理。
 - **与 Action Cue 的严格互斥**：
   - 悬浮会话激活期间以及 Quick Panel 可见期间，**自动抑制 Action Cue 弹出与 Cue 临时快捷键（默认 `Space`）**，避免底部落点重叠、视觉打断及 `Space` 按键冲突；退出悬浮会话与关闭 Quick Panel 后自动恢复 Action Cue。
@@ -74,7 +74,7 @@
 
 | 操作 | macOS 默认 | Windows / X11 默认 | 说明 |
 |---|---|---|---|
-| 直接进入 / 退出空栈悬浮收集 | `⌘⌃C` | `Ctrl+Alt+Shift+C` | Toggle 开关，0 项可直接进入 |
+| 直接进入 / 退出空栈悬浮收集 | `Ctrl+Alt+C` | `Ctrl+Alt+C` | Toggle 开关，0 项可直接进入 |
 | 上一张 / 下一张卡片 | `⌃⇧↑` / `⌃⇧↓` | `Ctrl+Shift+↑` / `↓` | 仅切换顶层预览，不改焦点与剪贴板 |
 | 粘贴当前顶层卡片 | `⌘⌃⇧V` | `Ctrl+Alt+Shift+V` | 成功派发后移出当前卡片 |
 | 提前退出悬浮会话 | `Esc` | `Esc` | 立即退出并释放会话快捷键 |

@@ -204,6 +204,20 @@ func (p *quickPanelState) isBlurPending() bool {
 	return !p.blurDue.IsZero() && !p.now.IsZero() && p.now.Before(p.blurDue)
 }
 
+func (p *quickPanelState) dismissBlur() {
+	if !p.visible {
+		return
+	}
+	p.blurDue = time.Time{}
+	p.invalidateMerge()
+	p.telemetry.setOutcome("dismissed_blur")
+	if p.live != nil && p.live.system != nil {
+		p.live.system.Dismiss(false)
+	}
+	p.visible = false
+	p.update()
+}
+
 func (p *quickPanelState) tick(c *ui.Context) {
 	p.now = c.Now()
 	if !p.blurDue.IsZero() {
@@ -212,15 +226,7 @@ func (p *quickPanelState) tick(c *ui.Context) {
 		} else {
 			p.blurDue = time.Time{}
 			if p.nativeFocused != nil && !p.nativeFocused() {
-				if p.visible {
-					p.invalidateMerge()
-					p.telemetry.setOutcome("dismissed_blur")
-					if p.live != nil && p.live.system != nil {
-						p.live.system.Dismiss(false)
-					}
-					p.visible = false
-					p.update()
-				}
+				p.dismissBlur()
 			}
 		}
 	}

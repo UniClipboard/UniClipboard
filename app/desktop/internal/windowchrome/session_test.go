@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -140,5 +141,32 @@ func TestResolveWorkspaceCornerRadius(t *testing.T) {
 				t.Fatalf("ResolveWorkspaceCornerRadius(%q, %v, %+v) = %v, want %v", tc.platform, tc.liveRadius, tc.caps, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestApplyFloatingLinuxCaps(t *testing.T) {
+	waylandSSD := ResolveSessionCapsWithProbe("linux", DisplayWayland, false, mygo.WindowButtons{}, true, false, false)
+	if waylandSSD.WindowBorder {
+		t.Fatalf("expected non-floating Wayland SSD WindowBorder=false")
+	}
+
+	nonFloating := applyFloatingLinuxCaps(waylandSSD, false)
+	if nonFloating.WindowBorder {
+		t.Fatalf("expected non-floating caps to preserve WindowBorder=false")
+	}
+
+	floating := applyFloatingLinuxCaps(waylandSSD, true)
+	if !floating.WindowBorder {
+		t.Fatalf("expected floating Wayland SSD WindowBorder=true")
+	}
+	if !floating.SupportsRoundedSurface || floating.CornerRadius != defaultCornerRadius {
+		t.Fatalf("expected floating Wayland SSD rounded surface radius=%v, got supports=%v radius=%v",
+			defaultCornerRadius, floating.SupportsRoundedSurface, floating.CornerRadius)
+	}
+
+	waylandCSD := ResolveSessionCapsWithProbe("linux", DisplayWayland, false, mygo.WindowButtons{End: []string{"close"}}, false, false, false)
+	floatingCSD := applyFloatingLinuxCaps(waylandCSD, true)
+	if !floatingCSD.WindowBorder {
+		t.Fatalf("expected floating Wayland CSD WindowBorder=true")
 	}
 }

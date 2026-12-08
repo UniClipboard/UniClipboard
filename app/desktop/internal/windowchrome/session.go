@@ -242,14 +242,24 @@ func WindowCornerRadius(win *mygo.Window, systemFrame bool) float32 {
 	return ResolveWorkspaceCornerRadius(runtime.GOOS, live, caps)
 }
 
-func linuxWindowSurfaceCaps(floating bool) SessionCaps {
-	caps := DetectCurrentSessionCaps(false)
-	if floating && caps.Decoration == DecorationCompositorSSD {
+func applyFloatingLinuxCaps(caps SessionCaps, floating bool) SessionCaps {
+	if !floating {
+		return caps
+	}
+	// Frameless floating panels and xdg_popup flyouts have no compositor border
+	// (and Wayland compositors may disable or skip drop shadows, especially on
+	// popups), so always draw a subtle hairline border for contrast.
+	caps.WindowBorder = true
+	if caps.Decoration == DecorationCompositorSSD {
 		// A frameless toplevel or parented popup has no compositor frame.
 		caps.SupportsRoundedSurface = true
 		caps.CornerRadius = defaultCornerRadius
 	}
 	return caps
+}
+
+func linuxWindowSurfaceCaps(floating bool) SessionCaps {
+	return applyFloatingLinuxCaps(DetectCurrentSessionCaps(false), floating)
 }
 
 // DecorateWindowRoot applies resolved Linux rounded corners, CSS classes, XShape fallback,

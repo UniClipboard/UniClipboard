@@ -95,3 +95,9 @@ Rules:
 - **Why**: Upstream repositories such as `homebrew-cask` can change their PR template while a workflow waits for human approval, causing automated PR closure on submit.
 - **Evidence**: `812210f6b` (2026-12-08, `Review-Source: human`) — added post-approval Homebrew Cask template recheck; `3bdb13a16` (2026-12-08, `Review-Source: ci`) — omitted upstream template items caused Homebrew `check-prs` to close the release PR
 - **Seen**: 1× (2026-12-08)
+
+### L-013: Cover every affected supported page in Desktop UI previews
+- **Rule**: For a Desktop change affecting multiple supported pages, include each affected page in the automated UI preview plan within the configured scenario limit; collect all matching fallback pages instead of stopping after the first match.
+- **Why**: A fixed two-scenario cap and first-match fallback can leave changed pages without recorded visual evidence, even when the planner identifies them.
+- **Evidence**: `5fe2ccb8d` (2026-12-08, PR #2824) — raised the default preview limit from two to six and changed fallback planning to collect every matching affected page after the multi-page demo refactor exposed missing recordings
+- **Seen**: 1× (2026-12-08)

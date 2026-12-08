@@ -23,8 +23,9 @@ HERE = ROOT / 'app/desktop/e2e'
 FIELDS = ('Case', 'Mode', 'Purpose', 'Steps', 'Expected', 'Forbidden')
 SUITES = ('all', 'smoke')
 # Curated PR smoke suite covering process boundaries/lifecycle, native windows,
-# external sync workflow, i18n, and BoardUI production composition.
+# external sync workflow, i18n, BoardUI production composition, and performance layout.
 SMOKE_CASES = (
+    'audit-perf-view',
     'boardui-production-migration',
     'desktop-native-processes',
     'desktop-processes',

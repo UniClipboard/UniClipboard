@@ -180,6 +180,10 @@ service confirms a complete stream. Clearing invalidates the current view and
 reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
 
 The **Performance** view reads live and retained samples from `unicd`.
+Its summary, background, trend, and ranking sections share an 18-unit horizontal
+gutter. The ranking table uses an elevated card surface with a distinct border.
+The PR smoke suite checks rendered section edges within one physical pixel at
+1x and 2x, and samples the table fill and border against the workspace.
 It labels the memory metric by platform: private working set on Windows,
 memory footprint on macOS, and PSS on Linux. It displays unavailable process
 memory as unavailable rather than zero. Legacy memory samples do not enter

@@ -59,3 +59,9 @@ Rules:
 - **Why**: Windows OS handle release or AV scanning briefly locks a recently exited executable, causing deterministic cleanup failures right after a passing smoke check.
 - **Evidence**: `06006daed` (2026-12-07, `Review-Source: ci`) — Windows ARM64 CLI smoke cleanup hit `WinError 32` while deleting the just-exited `unic.exe`
 - **Seen**: 1× (2026-12-07)
+
+### L-007: Gate repeated Desktop section edges and surface contrast with rendered pixels
+- **Rule**: For a Desktop page with repeated sections, assert their shared rendered edges within one physical pixel and sample card fill and border against the workspace in both themes and display scales.
+- **Why**: Independent padding values and identical table/workspace fills let a page pass functional checks while its sections drift and its table disappears into the canvas.
+- **Evidence**: `1cc3a2b9b` (2026-12-08) — Performance trends used a 12-unit gutter while adjacent sections used 18 units, and the ranking table shared the scroll canvas fill.
+- **Seen**: 1× (2026-12-08)

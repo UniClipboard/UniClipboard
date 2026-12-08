@@ -57,7 +57,7 @@
     "vite": "7.3.0",
     "react": "19.2.4",
     "reactAria": "1.17.0",
-    "lock_sha256": "a2b76d8a2a20270e1748a3ac2d39df0a3aa265f95e0ead25c05bbab588073c0d",
+    "lock_sha256": "bb6f256ad62a09b93416892512d5df21e602e54dbfac5e8d78d9e08b6773285e",
     "browser": {
       "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
       "platform": "MacIntel"

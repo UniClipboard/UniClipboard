@@ -19,7 +19,7 @@
         "NSSupportsLiveActivitiesFrequentUpdates": true,
         "LSApplicationQueriesSchemes": ["shortcuts"],
         "NSCameraUsageDescription": "Take a photo for clipboard history or scan a pairing code.",
-        "NSPhotoLibraryAddUsageDescription": "Save an image from clipboard history to Photos.",
+        "NSPhotoLibraryAddUsageDescription": "Save photos and videos from clipboard history to Photos.",
         "UIApplicationSceneManifest": {
           "UIApplicationSupportsMultipleScenes": false,
           "UISceneConfigurations": {

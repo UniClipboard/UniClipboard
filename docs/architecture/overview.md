@@ -492,6 +492,10 @@ subsequent device events use the new instance ID. The client discards device
 reads superseded by a newer request or an Engine instance change.
 Image previews use a private cache limited to 120 files and 100 MiB.
 Reconciliation removes previews for deleted or expired history.
+The mobile history menu offers photo-library export for a single available image
+or video part with a media MIME. The host stages the original file bytes, then
+uses the native photo-library resource type for each media kind. File exports
+remain available through the system document picker.
 See the [mobile settings and media receipt](../exec/0031-mobile-m2-receipt.md).
 
 The device screen reads pairing operations on Engine operation events,

@@ -1,0 +1,98 @@
+{
+  "generatedAt": "2026-12-08T06:03:48Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计详情头部在较窄宽度下改为可换行布局，降低标题与操作区拥挤或重叠的风险。",
+  "changedFiles": [
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit",
+      "reason": "详情检查器的窄宽判断阈值提高，头部标题与操作区启用换行。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "多条目快捷面板新增或调整合并粘贴、合并复制和悬浮操作；demo 描述的快捷面板场景未明确覆盖多选状态。"
+    },
+    {
+      "surface": "designspec",
+      "reason": "新增垂直文字溢出检测及快捷面板多条目操作的标签截断约束，属于设计规范与测试变更，不是独立预览页面。"
+    }
+  ],
+  "reviewHints": [
+    "在审计详情较窄布局中检查标题和操作按钮换行后的间距、对齐及可读性。",
+    "快捷面板多条目操作的变化未由 demo 已说明的场景明确覆盖；不要把普通快捷面板预览当作多选状态验证。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-narrow-header",
+      "title": "审计详情窄宽头部布局",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.744260911,
+      "mp4": "audit-narrow-header.mp4",
+      "gif": "audit-narrow-header.gif",
+      "screenshots": [
+        {
+          "file": "audit-narrow-header-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前宽度下标题、状态和操作按钮的排布。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-narrow-header-02-step-5.png",
+          "name": "step-5",
+          "caption": "留存较窄宽度下审计详情头部的布局效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看审计详情当前头部与操作区状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前宽度下标题、状态和操作按钮的排布。",
+          "target": "audit-narrow-header-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换窗口尺寸，检查较窄宽度下的头部布局。",
+          "target": "最大化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察窗口尺寸变化后标题与操作区是否换行，以及间距和可读性。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "留存较窄宽度下审计详情头部的布局效果。",
+          "target": "audit-narrow-header-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

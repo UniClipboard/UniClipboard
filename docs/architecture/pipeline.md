@@ -42,6 +42,7 @@ paths:
   - engine/backend.go
   - engine/image_file_sync.go
   - engine/receive.go
+  - engine/ops.go
   - engine/clipboard.go
   - engine/content.go
   - engine/original_image.go
@@ -58,6 +59,7 @@ paths:
   - engine/history_types.go
   - engine/history_import.go
   - bindings/mobile/capture.go
+  - bindings/mobile/engine.go
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/
   - app/expo/modules/unic-engine/ios/
   - app/expo/targets/keyboard/
@@ -143,6 +145,10 @@ defines the size and format bounds.
 - **Short-text Relay delivery**. Eligible single-chunk text can travel as bounded ciphertext through Relay when the receiver has a compatible live subscription. The receiver feeds the chunk through the same receive assembly. Relay can select presigned object storage when inline delivery is unavailable. See the [inline delivery contract](../contracts/hybrid-relay-contract.md#online-short-text-e2ee-inline-fast-path-single-chunk-text).
 - **Relay catch-up**. Each Engine uses one slot to buffer and commit an incoming Relay transfer. It checks for complete uploads during startup, after each successful WebSocket event connection, after releasing a slot that deferred another transfer, and on a manual refresh request. A failed mailbox query retries even while the WebSocket connection is active. Receipts report whether the receiver admitted the transfer from the pending mailbox list or a live path. See the [Relay receive contract](../contracts/hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
 - **Receive**: Admission checks part sizes, policy, deduplication and storage before body delivery. Processing sees only accepted parts. An empty filtered result is dropped without successful deduplication. Received content is never forwarded. Reserve a Received slot before writing history and successful deduplication. The final publication rechecks lifecycle, sync policy and source authorization. Failure removes the new history and deduplication record.
+- **iOS transfer progress**. The iOS host lists retained Engine operations to
+  restore send and receive progress. The transfer Live Activity shows the
+  direction and progress. A discard request for an active peer receive goes
+  through the mobile binding to Engine.
 - **Action Cue**: When `desktop.cue.enabled` is off, the service skips automatic Cue matching. When it is on, Engine takes a snapshot of the registered actions and releases its state lock before matching. It checks the persisted item's origin, type, tags, payload byte bounds, MIME formats, and precompiled RE2 expressions against up to 64 KiB of text. It does this in memory without waking plugins. Local submissions publish content-free matches after writing history. Receives publish them after final admission and receipt commit. The service checks the Cue switch again before merging plugin matches with enabled host Quick Open actions (`desktop.quick_open.*`, remote devices only). The Cue lists at most three actions. Local clipboard matches still require `desktop.cue.allow_local_copy` or a per-plugin `cue_allow_local_copy`. See the [Action contract](../contracts/clipboard-action-contract.md).
 - **Temporary receive**: `AdmitTransfer` reserves the shared receive path under backend `unic.transfer` and pseudo-channel `transfer`. It creates no stored device or channel. Ephemeral receipts bypass device/channel authorization, but still require active lifecycle, enabled sync, receive policy and storage admission. They use origin `external`, run received processors and do not request automatic clipboard application.
 - **Use**: `BeginApply` and `BeginApplyHistory` apply content without a new commit. History tickets freeze the stored origin classification for `history_applied`; the event requires successful application with `UserRestore=true`. Desktop can call `SyncRestoredHistory` after explicit restore when `sync.on_restore` is enabled. Action-result application remains local. See [desktop runtime](desktop-runtime.md).

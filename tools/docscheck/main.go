@@ -227,23 +227,77 @@ func architecturePages() []string {
 
 const verificationTrailer = "Docs-Verified"
 
+type verificationCommit struct {
+	parents []string
+	pages   string
+}
+
 func verificationHistory() (map[string]string, error) {
-	format := "%H%x00%(trailers:key=" + verificationTrailer + ",valueonly,separator=%x1f)"
-	log, err := gitOut("log", "--first-parent", "--format="+format)
-	baselines := make(map[string]string)
-	for _, record := range strings.Split(log, "\n") {
-		commit, values, ok := strings.Cut(record, "\x00")
-		if !ok {
+	format := "%H%x00%P%x00%(trailers:key=" + verificationTrailer + ",valueonly,unfold,separator=%x1f)"
+	log, err := gitOut("log", "--topo-order", "--format="+format)
+	if err != nil {
+		return nil, err
+	}
+	commits := make(map[string]verificationCommit)
+	head, _, _ := strings.Cut(log, "\x00")
+	for record := range strings.SplitSeq(log, "\n") {
+		fields := strings.SplitN(record, "\x00", 3)
+		if len(fields) != 3 {
 			continue
 		}
-		for _, value := range strings.Split(values, "\x1f") {
+		commits[fields[0]] = verificationCommit{parents: strings.Fields(fields[1]), pages: fields[2]}
+	}
+	baselines := make(map[string]string)
+	for sha := head; sha != ""; {
+		commit := commits[sha]
+		for value := range strings.SplitSeq(commit.pages, "\x1f") {
 			page := strings.TrimSpace(value)
 			if page != "" && baselines[page] == "" {
-				baselines[page] = commit
+				baselines[page] = sha
 			}
 		}
+		if len(commit.parents) == 2 {
+			reviewed := commits[commit.parents[1]].pages
+			recordMergedVerifications(baselines, sha, commit.parents[0], commit.parents[1], reviewed)
+		}
+		if len(commit.parents) == 0 {
+			break
+		}
+		sha = commit.parents[0]
 	}
-	return baselines, err
+	return baselines, nil
+}
+
+// Carry a merged branch tip's review onto the first-parent history only when
+// the page and its tracked paths match the reviewed tree.
+func recordMergedVerifications(baselines map[string]string, merge, firstParent, reviewedTip, trailers string) {
+	if trailers == "" {
+		return
+	}
+	introduced, err := gitOut("rev-list", "-1", reviewedTip, "--not", firstParent)
+	if err != nil || introduced == "" {
+		return
+	}
+	for value := range strings.SplitSeq(trailers, "\x1f") {
+		page := strings.TrimSpace(value)
+		if page == "" || baselines[page] != "" {
+			continue
+		}
+		content, err := gitOut("show", reviewedTip+":"+page)
+		if err != nil {
+			continue
+		}
+		fm, ok := parseFrontMatter(strings.Split(content, "\n"))
+		if ok && len(fm.paths) > 0 && reviewedPathsMatch(reviewedTip, merge, page, fm.paths) {
+			baselines[page] = merge
+		}
+	}
+}
+
+func reviewedPathsMatch(reviewed, merged, page string, paths []string) bool {
+	args := append([]string{"diff", "--name-only", reviewed, merged, "--", page}, paths...)
+	changed, err := gitOut(args...)
+	return err == nil && changed == ""
 }
 
 // Recover the original baseline from the last first-parent change to the old
@@ -386,9 +440,7 @@ func checkArchitecture(prBase, pushBase string) {
 		if reviewed[p] {
 			// Pull request checkouts have a synthetic merge commit with the PR
 			// head as the second parent. Require the reviewed scope to match.
-			args := append([]string{"diff", "--name-only", "HEAD^2", "HEAD", "--", p}, fm.paths...)
-			changed, err := gitOut(args...)
-			if err != nil || changed != "" {
+			if !reviewedPathsMatch("HEAD^2", "HEAD", p, fm.paths) {
 				errorf("%s: the PR head differs from the merge preview under the reviewed paths; update the branch and review again", p)
 				continue
 			}

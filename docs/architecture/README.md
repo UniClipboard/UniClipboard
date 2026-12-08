@@ -49,12 +49,13 @@ they differ.
 
 Copy the trailer block to the end of the final squash or merge commit message,
 after a blank line. GitHub's default commit message can omit the block from
-the PR description. The main-branch check reports missing trailers for merged
-page edits. When rebasing, keep each trailer on the commit that
+the PR description. For a two-parent merge, the main-branch check can also use
+a trailer on the newly merged branch tip when the page and its tracked paths
+match the merge commit. When rebasing, keep each trailer on the commit that
 contains the reviewed page and source state.
 
 `go run ./tools/docscheck` compares tracked paths with the newest commit on
-the first-parent history that has the page's trailer. Older pages keep their
+the first-parent history that records the page's verification. Older pages keep their
 pre-migration baseline until their first trailer. Run the check in a checkout
 with full history.
 

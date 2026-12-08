@@ -14,6 +14,8 @@ import (
 
 const rusageInfoV0 = 0
 
+const performanceMemoryBasis = "phys_footprint"
+
 type rusageInfoV0Data struct {
 	UUID             [16]byte
 	UserTime         uint64
@@ -79,7 +81,7 @@ func darwinBootElapsed() time.Duration {
 // BootElapsed returns time since boot, including time spent asleep, when available.
 func BootElapsed() time.Duration { return darwinBootElapsed() }
 
-func readDarwinSnapshot(pid int, self bool) Snapshot {
+func readDarwinSnapshot(pid int, self, allowResidentFallback bool) Snapshot {
 	snap := Snapshot{
 		Monotonic:   time.Now(),
 		BootElapsed: darwinBootElapsed(),
@@ -120,7 +122,7 @@ func readDarwinSnapshot(pid int, self bool) Snapshot {
 		snap.CPUStatus = StatusOK
 	}
 	mem := info.PhysFootprint
-	if !self && mem == 0 {
+	if allowResidentFallback && !self && mem == 0 {
 		mem = info.ResidentSize
 	}
 	if mem == 0 {
@@ -135,9 +137,13 @@ func readDarwinSnapshot(pid int, self bool) Snapshot {
 }
 
 func readPlatformSnapshot() Snapshot {
-	return readDarwinSnapshot(os.Getpid(), true)
+	return readDarwinSnapshot(os.Getpid(), true, true)
 }
 
 func readPlatformPIDSnapshot(pid int) Snapshot {
-	return readDarwinSnapshot(pid, false)
+	return readDarwinSnapshot(pid, false, true)
+}
+
+func readPlatformPIDPerformanceSnapshot(pid int) Snapshot {
+	return readDarwinSnapshot(pid, false, false)
 }

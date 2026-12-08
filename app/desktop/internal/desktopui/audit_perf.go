@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -490,7 +491,7 @@ func (d *viewState) renderAuditPerfKPIRow(
 				topMemValue = topMem.AvgMemoryBytes
 			}
 		}
-		if p.MemorySupported && (topMem == nil || memory > topMemValue) {
+		if p.MemorySupported && (historical || p.CurrentMemoryBytes > 0) && (topMem == nil || memory > topMemValue) {
 			topMem = p
 		}
 	}
@@ -626,6 +627,12 @@ func (d *viewState) renderAuditBackgroundStats(
 	bg *engine.AuditBackgroundPerfWindow,
 	bodyW float32,
 ) {
+	hasMemory := bg.MemorySupported || bg.TotalPeakMemoryBytes > 0
+	memoryAverage, memoryPeak := "—", "—"
+	if hasMemory {
+		memoryAverage = fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalAvgMemoryBytes))
+		memoryPeak = fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalPeakMemoryBytes))
+	}
 	cpuAverage := func(cc *ui.Context) {
 		renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均 CPU"), fmt.Sprintf("%.1f%%", bg.TotalAvgCPUPercent))
 	}
@@ -633,10 +640,10 @@ func (d *viewState) renderAuditBackgroundStats(
 		renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值 CPU"), fmt.Sprintf("%.1f%%", bg.TotalPeakCPUPercent))
 	}
 	memAverage := func(cc *ui.Context) {
-		renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均内存"), fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalAvgMemoryBytes)))
+		renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均内存"), memoryAverage)
 	}
 	memPeak := func(cc *ui.Context) {
-		renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值内存"), fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalPeakMemoryBytes)))
+		renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值内存"), memoryPeak)
 	}
 	if bodyW > 0 && bodyW < 820 {
 		ui.Column(c).Gap(8).Children(func() {
@@ -733,6 +740,23 @@ func (d *viewState) renderPerfKPICPUCard(c *ui.Context, k desktopkit.Kit, pal au
 }
 
 func (d *viewState) renderPerfKPIMemCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult, historical bool) {
+	hasMemory := false
+	for _, p := range data.Plugins {
+		if !p.Running || (p.Runtime != "core" && p.Runtime != "proc") {
+			continue
+		}
+		hasMemory = true
+		if p.CurrentMemoryBytes == 0 {
+			hasMemory = false
+			break
+		}
+	}
+	value, unit, peak := "—", "", d.tr("暂无数据")
+	if hasMemory {
+		value = fmt.Sprintf("%.1f", bytesToMB(data.TotalMemoryBytes))
+		unit = "MB"
+		peak = fmt.Sprintf(d.tr("窗口峰值 %.1f MB"), bytesToMB(data.PeakMemoryBytes))
+	}
 	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			label := d.tr("总内存占用")
@@ -740,20 +764,20 @@ func (d *viewState) renderPerfKPIMemCard(c *ui.Context, k desktopkit.Kit, pal au
 				label = d.tr("当前内存占用")
 			}
 			ui.Text(c.Key("lbl"), label).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
-			ui.Text(c.Key("meta"), "RSS").FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
+			ui.Text(c.Key("meta"), d.perfMemoryBasisLabel()).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
 		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(6).Children(func() {
 			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c.Key("vrow")).AlignItems(ui.Baseline).Gap(4).Children(func() {
-					ui.Text(c.Key("v"), fmt.Sprintf("%.1f", bytesToMB(data.TotalMemoryBytes))).
+					ui.Text(c.Key("v"), value).
 						FontSize(22).FontWeight(700).FontFeatures("tnum").TextColor(k.Color("text-primary")).SingleLine()
-					ui.Text(c.Key("u"), "MB").
+					ui.Text(c.Key("u"), unit).
 						FontSize(12.5).FontWeight(500).TextColor(k.Color("text-secondary")).SingleLine()
 				})
-				ui.Text(c.Key("sub"), fmt.Sprintf(d.tr("窗口峰值 %.1f MB"), bytesToMB(data.PeakMemoryBytes))).
+				ui.Text(c.Key("sub"), peak).
 					FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
 			})
-			renderPerfSparkline(c.Key("spark"), bytesSeriesToMB(data.TotalMemorySeries), data.TimestampsMs, data.ChartGaps, data.ChartResolutionMs > 0, perfHexColor(0x9810FA), 68, 28, true, pal.sep)
+			renderPerfSparkline(c.Key("spark"), bytesSeriesToMB(data.TotalMemorySeries), data.TimestampsMs, perfMemoryChartGaps(data), data.ChartResolutionMs > 0, perfHexColor(0x9810FA), 68, 28, true, pal.sep)
 		})
 	})
 }
@@ -864,12 +888,14 @@ func (d *viewState) renderAuditPerfTrendRow(
 	renderCPUCard := func(cc *ui.Context) {
 		d.renderAuditPerfChartCard(cc, k, pal,
 			d.tr("CPU 占用趋势 (%)"), d.tr("点击图例聚焦单插件"), "%",
-			cpuSeries, data.TimestampsMs, data.ChartGaps, d.auditPerfWindow(), data.ChartResolutionMs, d.tr("暂无 CPU 采样点"))
+			cpuSeries, data.TimestampsMs, data.ChartGaps, d.auditPerfWindow(), data.ChartResolutionMs,
+			d.tr("暂无 CPU 采样点"), d.tr("时间轴存在未采集的数据空档。"))
 	}
 	renderMemCard := func(cc *ui.Context) {
 		d.renderAuditPerfChartCard(cc, k, pal,
-			d.tr("内存占用趋势 (MB)"), d.tr("核心进程与独立插件 RSS"), " MB",
-			memSeries, data.TimestampsMs, data.ChartGaps, d.auditPerfWindow(), data.ChartResolutionMs, d.tr("当前筛选下均为宿主共享内存的内置插件"))
+			d.tr("内存占用趋势 (MB)"), d.tr("核心进程与独立插件内存")+" · "+d.perfMemoryBasisLabel(), " MB",
+			memSeries, data.TimestampsMs, perfMemoryChartGaps(data), d.auditPerfWindow(), data.ChartResolutionMs,
+			d.tr("当前筛选下没有可用内存样本"), d.tr("内存口径不同或未采样，图表中断。"))
 	}
 
 	if bodyW > 0 && bodyW < 820 {
@@ -898,7 +924,7 @@ func (d *viewState) renderAuditPerfChartCard(
 	gaps []bool,
 	window string,
 	resolutionMs int64,
-	emptyHint string,
+	emptyHint, gapHint string,
 ) {
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 		ui.Row(c.Key("hdr")).Padding(14, 18, 8, 18).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -911,7 +937,7 @@ func (d *viewState) renderAuditPerfChartCard(
 				Padding(0, 18, 6, 18).FontSize(10.5).TextColor(k.Color("text-tertiary"))
 		}
 		if slices.Contains(gaps, true) {
-			ui.Text(c.Key("gaps"), d.tr("时间轴存在未采集的数据空档。")).
+			ui.Text(c.Key("gaps"), gapHint).
 				Padding(0, 18, 6, 18).FontSize(10.5).TextColor(k.Color("text-tertiary"))
 		}
 		d.renderAuditPerfMultiChart(c.Key("chart"), k, pal, series, timestampsMs, gaps, window, unit, resolutionMs > 0)
@@ -1509,7 +1535,7 @@ func (d *viewState) renderAuditPerfTableRow(
 			Width(74).Shrink(0).FontSize(12).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine()
 
 		ui.Row(c.Key("mem")).Width(138).Shrink(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			if p.MemorySupported {
+			if p.MemorySupported && (!p.Running || p.CurrentMemoryBytes > 0) {
 				ratio := float32(float64(p.CurrentMemoryBytes) / float64(maxMem))
 				if ratio < 0.06 && p.CurrentMemoryBytes > 0 {
 					ratio = 0.06
@@ -1518,7 +1544,11 @@ func (d *viewState) renderAuditPerfTableRow(
 				ui.Text(c.Key("v"), fmt.Sprintf("%.1f MB", bytesToMB(p.CurrentMemoryBytes))).
 					FontSize(12).FontWeight(600).FontFeatures("tnum").TextColor(k.Color("text-primary")).SingleLine()
 			} else {
-				ui.Text(c.Key("shared"), d.tr("共享宿主进程")).
+				label := d.tr("共享宿主进程")
+				if p.Runtime == "core" || p.Runtime == "proc" {
+					label = d.tr("暂无数据")
+				}
+				ui.Text(c.Key("shared"), label).
 					FontSize(11.5).TextColor(k.Color("text-tertiary")).SingleLine()
 			}
 		})
@@ -1657,6 +1687,26 @@ func renderPerfSparkline(c *ui.Context, values []float64, timestampsMs []int64, 
 		}
 		p.StrokePath(&line, 1.6, col)
 	})
+}
+
+func (d *viewState) perfMemoryBasisLabel() string {
+	switch runtime.GOOS {
+	case "windows":
+		return d.tr("独占工作集")
+	case "darwin":
+		return d.tr("内存足迹")
+	case "linux":
+		return "PSS"
+	default:
+		return ""
+	}
+}
+
+func perfMemoryChartGaps(data engine.AuditPluginPerfResult) []bool {
+	if len(data.MemoryChartGaps) == len(data.TimestampsMs) && len(data.MemoryChartGaps) > 0 {
+		return data.MemoryChartGaps
+	}
+	return data.ChartGaps
 }
 
 func bytesToMB(b uint64) float64 {

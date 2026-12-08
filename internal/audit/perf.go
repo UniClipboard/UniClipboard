@@ -40,6 +40,7 @@ type PerfEntry struct {
 	CPUPercent      float64 `json:"cpu_percent"`
 	MemorySupported bool    `json:"memory_supported"`
 	MemoryBytes     uint64  `json:"memory_bytes"`
+	MemoryBasis     string  `json:"memory_basis,omitempty"`
 	Calls           uint64  `json:"calls,omitempty"`
 }
 
@@ -148,6 +149,9 @@ func (r *Recorder) RecordPerfSample(sample PerfSample) bool {
 	for _, entry := range sample.Entries {
 		entry.ID = sanitizePerfID(entry.ID)
 		entry.Runtime = sanitizeEnum(entry.Runtime, "core", "proc", "lua", "builtin")
+		if entry.MemoryBasis != "" {
+			entry.MemoryBasis = sanitizeEnum(entry.MemoryBasis, "private_working_set", "phys_footprint", "pss")
+		}
 		entry.Name = ""
 		if entry.ID == "" || entry.Runtime == "" {
 			return r.rejectPerfMetadata()

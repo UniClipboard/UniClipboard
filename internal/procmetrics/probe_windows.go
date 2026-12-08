@@ -3,11 +3,16 @@
 package procmetrics
 
 import (
+	"os"
 	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
+
+const performanceMemoryBasis = "private_working_set"
+
+const workingSetSharedBit = 0x100
 
 type processMemoryCountersEx struct {
 	CB                         uint32
@@ -23,10 +28,17 @@ type processMemoryCountersEx struct {
 	PrivateUsage               uintptr
 }
 
+type processMemoryCountersEx2 struct {
+	processMemoryCountersEx
+	PrivateWorkingSetSize uintptr
+	SharedCommitUsage     uint64
+}
+
 var (
 	kernel32DLL              = windows.NewLazySystemDLL("kernel32.dll")
 	procK32GetProcessMemInfo = kernel32DLL.NewProc("K32GetProcessMemoryInfo")
 	procGetTickCount64       = kernel32DLL.NewProc("GetTickCount64")
+	procQueryWorkingSet      = windows.NewLazySystemDLL("psapi.dll").NewProc("QueryWorkingSet")
 )
 
 func windowsBootElapsed() time.Duration {
@@ -104,4 +116,67 @@ func readPlatformPIDSnapshot(pid int) Snapshot {
 	}
 	defer func() { _ = windows.CloseHandle(h) }()
 	return readWindowsHandleSnapshot(h, false)
+}
+
+func readPlatformPIDPerformanceSnapshot(pid int) Snapshot {
+	access := uint32(windows.PROCESS_QUERY_INFORMATION | windows.PROCESS_VM_READ)
+	h, err := windows.OpenProcess(access, false, uint32(pid))
+	if err != nil {
+		h, err = windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+		if err != nil {
+			return Snapshot{
+				Monotonic:     time.Now(),
+				BootElapsed:   windowsBootElapsed(),
+				CPUStatus:     StatusError,
+				MemoryStatus:  StatusError,
+				WakeupsStatus: StatusUnsupported,
+			}
+		}
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	snap := readWindowsHandleSnapshot(h, false)
+	snap.MemoryFootprintBytes = 0
+	snap.MemoryStatus = StatusError
+	if bytes, ok := readPrivateWorkingSet(h); ok {
+		snap.MemoryFootprintBytes = bytes
+		snap.MemoryStatus = StatusOK
+	}
+	return snap
+}
+
+func readPrivateWorkingSet(h windows.Handle) (uint64, bool) {
+	var counters processMemoryCountersEx2
+	counters.CB = uint32(unsafe.Sizeof(counters))
+	if r1, _, _ := procK32GetProcessMemInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&counters)), uintptr(counters.CB)); r1 != 0 {
+		return uint64(counters.PrivateWorkingSetSize), true
+	}
+	if err := procQueryWorkingSet.Find(); err != nil {
+		return 0, false
+	}
+	pageSize := uint64(os.Getpagesize())
+	nEntries := 65536
+	for range 6 {
+		buf := make([]uintptr, 1+nEntries)
+		byteSize := len(buf) * int(unsafe.Sizeof(uintptr(0)))
+		r1, _, callErr := procQueryWorkingSet.Call(uintptr(h), uintptr(unsafe.Pointer(&buf[0])), uintptr(byteSize))
+		if r1 != 0 {
+			count := min(int(buf[0]), nEntries)
+			var privatePages uint64
+			for _, flags := range buf[1 : 1+count] {
+				if flags&workingSetSharedBit == 0 {
+					privatePages++
+				}
+			}
+			return privatePages * pageSize, true
+		}
+		if errno, ok := callErr.(windows.Errno); !ok || errno != windows.ERROR_BAD_LENGTH {
+			return 0, false
+		}
+		if int(buf[0]) > nEntries {
+			nEntries = int(buf[0]) + 4096
+		} else {
+			nEntries *= 2
+		}
+	}
+	return 0, false
 }

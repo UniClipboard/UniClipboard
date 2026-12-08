@@ -16,6 +16,8 @@ import (
 
 const maxProcReadBytes = 64 << 10
 
+const performanceMemoryBasis = "pss"
+
 func readProcBounded(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -36,7 +38,7 @@ func linuxBootElapsed() time.Duration {
 // BootElapsed returns time since boot, including time spent asleep, when available.
 func BootElapsed() time.Duration { return linuxBootElapsed() }
 
-func readLinuxProcCommon(base string, snap *Snapshot) {
+func readLinuxProcCommon(base string, snap *Snapshot, allowRSSFallback bool) {
 	statusBytes, statusErr := readProcBounded(base + "status")
 	if rollupBytes, err := readProcBounded(base + "smaps_rollup"); err == nil {
 		if pss, ok := ParseProcField(rollupBytes, "Pss", 1024); ok && pss > 0 {
@@ -44,7 +46,7 @@ func readLinuxProcCommon(base string, snap *Snapshot) {
 			snap.MemoryStatus = StatusOK
 		}
 	}
-	if snap.MemoryStatus != StatusOK && statusErr == nil {
+	if allowRSSFallback && snap.MemoryStatus != StatusOK && statusErr == nil {
 		if rss, ok := ParseProcField(statusBytes, "VmRSS", 1024); ok && rss > 0 {
 			snap.MemoryFootprintBytes = rss
 			snap.MemoryStatus = StatusOK
@@ -80,7 +82,7 @@ func readPlatformSnapshot() Snapshot {
 			float64(ru.Stime.Sec) + float64(ru.Stime.Usec)/1e6
 		snap.CPUStatus = StatusOK
 	}
-	readLinuxProcCommon("/proc/self/", &snap)
+	readLinuxProcCommon("/proc/self/", &snap, true)
 	return snap
 }
 
@@ -102,6 +104,14 @@ func parseLinuxProcStatCPU(statBytes []byte) (float64, bool) {
 }
 
 func readPlatformPIDSnapshot(pid int) Snapshot {
+	return readLinuxPIDSnapshot(pid, true)
+}
+
+func readPlatformPIDPerformanceSnapshot(pid int) Snapshot {
+	return readLinuxPIDSnapshot(pid, false)
+}
+
+func readLinuxPIDSnapshot(pid int, allowRSSFallback bool) Snapshot {
 	snap := Snapshot{
 		Monotonic:   time.Now(),
 		BootElapsed: linuxBootElapsed(),
@@ -114,6 +124,6 @@ func readPlatformPIDSnapshot(pid int) Snapshot {
 			snap.CPUStatus = StatusOK
 		}
 	}
-	readLinuxProcCommon(base, &snap)
+	readLinuxProcCommon(base, &snap, allowRSSFallback)
 	return snap
 }

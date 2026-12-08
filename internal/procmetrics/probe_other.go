@@ -8,6 +8,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const performanceMemoryBasis = ""
+
 // BootElapsed is unavailable on this platform.
 func BootElapsed() time.Duration { return 0 }
 
@@ -37,3 +39,5 @@ func readPlatformPIDSnapshot(int) Snapshot {
 		WakeupsStatus: StatusUnsupported,
 	}
 }
+
+func readPlatformPIDPerformanceSnapshot(pid int) Snapshot { return readPlatformPIDSnapshot(pid) }

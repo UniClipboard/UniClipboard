@@ -16218,12 +16218,19 @@
     "ru": "Внешние процессы и Lua",
     "de": "Nur externe Prozesse und Lua-Sandboxes"
   },
-  "当前筛选下均为宿主共享内存的内置插件": {
-    "en": "All matching plugins share host process memory",
-    "ja": "該当するプラグインはすべてホストプロセスとメモリを共有しています",
-    "pt-BR": "Todos os plugins filtrados compartilham a memória do host",
-    "ru": "Все выбранные плагины используют общую память хоста",
-    "de": "Alle Plugins in der aktuellen Auswahl nutzen den Speicher des Host-Prozesses gemeinsam."
+  "当前筛选下没有可用内存样本": {
+    "en": "No usable memory samples match this filter",
+    "ja": "この条件に一致する有効なメモリサンプルはありません",
+    "pt-BR": "Não há amostras de memória disponíveis para este filtro",
+    "ru": "Для этого фильтра нет доступных замеров памяти",
+    "de": "Für diesen Filter sind keine nutzbaren Speichermesswerte vorhanden"
+  },
+  "内存口径不同或未采样，图表中断。": {
+    "en": "The chart breaks where memory metrics differ or samples are missing.",
+    "ja": "メモリ指標が異なるかサンプルがない位置で、グラフを区切っています。",
+    "pt-BR": "O gráfico é interrompido quando as métricas de memória diferem ou faltam amostras.",
+    "ru": "График прерывается при смене метрики памяти или отсутствии замеров.",
+    "de": "Das Diagramm wird bei abweichenden Speicherkennzahlen oder fehlenden Messwerten unterbrochen."
   },
   "时间 %s": {
     "en": "Time %s",
@@ -16372,12 +16379,26 @@
     "ru": "Общая память",
     "de": "Gesamte Speichernutzung"
   },
-  "核心进程与独立插件 RSS": {
-    "en": "Core processes & external plugins RSS",
-    "ja": "コアプロセスと独立プラグインの RSS",
-    "pt-BR": "RSS de processos centrais e plugins externos",
-    "ru": "RSS основных процессов и внешних плагинов",
-    "de": "RSS von Kernprozessen und externen Plugins"
+  "核心进程与独立插件内存": {
+    "en": "Core processes & external plugins memory",
+    "ja": "コアプロセスと独立プラグインのメモリ",
+    "pt-BR": "Memória dos processos centrais e plugins externos",
+    "ru": "Память основных процессов и внешних плагинов",
+    "de": "Speicher von Kernprozessen und externen Plugins"
+  },
+  "独占工作集": {
+    "en": "Private working set",
+    "ja": "プライベート ワーキング セット",
+    "pt-BR": "Conjunto de trabalho privado",
+    "ru": "Частный рабочий набор",
+    "de": "Privater Arbeitssatz"
+  },
+  "内存足迹": {
+    "en": "Memory footprint",
+    "ja": "メモリフットプリント",
+    "pt-BR": "Pegada de memória",
+    "ru": "Объём памяти процесса",
+    "de": "Speicherbedarf"
   },
   "进程与插件资源消耗排行": {
     "en": "Process & Plugin Resource Ranking",

@@ -361,7 +361,7 @@ func (d *viewState) historyWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 				}
 				image := d.entryImage(*d.current())
 				r := k.QuickLook(c.Key("quick-look"), desktopkit.QuickLookProps{
-					Open: &d.quickLook, Title: d.entryTitle(*d.current()), CloseLabel: d.tr("关闭预览"),
+					Open: &d.quickLook, Title: desktopkit.SingleLineText(d.entryTitle(*d.current())), CloseLabel: d.tr("关闭预览"),
 					Src: image.source, Alt: d.current().title, ImageDrawOver: image.drawOver(), PrimaryLabel: d.tr(copyLabel),
 				}, nil)
 				if r.Primary {
@@ -1412,7 +1412,7 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 				ui.Text(c.Key("app-name"), item.sourceAppName).FontSize(13.5).FontWeight(600).
 					TextColor(k.Color("text-primary")).SingleLine().MinWidth(0).Shrink(1)
 			} else {
-				ui.Text(c.Key("entry-title"), d.entryTitle(*item)).FontSize(13.5).FontWeight(600).
+				ui.Text(c.Key("entry-title"), desktopkit.SingleLineText(d.entryTitle(*item))).FontSize(13.5).FontWeight(600).
 					TextColor(k.Color("text-primary")).SingleLine().MinWidth(0).Shrink(1)
 			}
 			k.KindBadge(c.Key("kind"), desktopkit.KindBadgeProps{Kind: item.kind, Label: d.tr(kindName(item.kind)), Variant: desktopkit.KindPill}).Shrink(0)

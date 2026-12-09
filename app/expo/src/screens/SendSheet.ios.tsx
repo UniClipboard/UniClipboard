@@ -30,6 +30,7 @@ import { DETAIL_TOOLBAR_HEIGHT } from '@/components/ios/ClipboardDetailPage';
 import { GlassContainer, IosBottomSheet } from '@/components/ui';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
+import { useTransferProgressStore } from '@/stores/transferProgressStore';
 import type { EngineDevice } from '@/engine/types';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
 import { useTheme } from '@/hooks/useTheme';
@@ -95,7 +96,12 @@ export function SendSheet({
     enterMultiSelect,
     toggleMultiSelect,
   } = useSendDevices(visible);
-  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash);
+  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash, {
+    handoffToStore: true,
+    item: targetItem,
+    draftText,
+    fallbackTitle: t('share:compose.sendFile'),
+  });
   const imagePreview = useHistoryImagePreview(targetItem ?? null, visible);
   const lastLiveActivitySig = useRef<string | null>(null);
 
@@ -257,6 +263,7 @@ export function SendSheet({
   const isSending = historySend.busy || composeSubmitting;
 
   const stopLiveActivity = () => {
+    if (useTransferProgressStore.getState().hasActiveForSession(sendSession)) return;
     const phase = lastLiveActivitySig.current?.split('|', 1)[0];
     if (phase === 'sending' || phase === 'confirming') {
       lastLiveActivitySig.current = null;
@@ -428,7 +435,7 @@ export function SendSheet({
               ? targetIds
               : availableDevices.map((d) => d.id);
           startLiveActivityImmediately(trackIds);
-          historySend.trackOperation(res.submission.operation_id, trackIds);
+          historySend.trackOperation(res.submission.operation_id, trackIds, 'File');
         } else {
           dismiss();
         }

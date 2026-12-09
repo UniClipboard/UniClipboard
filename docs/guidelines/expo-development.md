@@ -28,7 +28,9 @@ It serves as **Layer 2 (Permanent Standards)** for mobile in `unic`'s three-laye
 ## 4. Lifecycle, Clipboard Safety & Media Fidelity
 
 - **Prevent clipboard writeback loops**: Guard programmatic clipboard writes against re-triggering local capture, and recover foreground clipboard reads safely after app resume.
-- **Cancel unfinished async work on close/unmount**: Cancel in-flight sends (e.g. Send To), timers, and subscriptions when a sheet or screen closes to prevent stale state updates or dangling transfers.
+- **Release screen-owned work on close/unmount**: Cancel pending input, timers,
+  and subscriptions when a sheet or screen closes. Keep submitted Send To
+  transfers in app-owned tracking until they finish or the user cancels them.
 - **Validate targets before broadcasting**: Reject unpaired or invalid shortcut/intent target devices explicitly instead of silently falling back to broadcast.
 - **Preserve original images**: Keep original image payloads intact on import and sync without unintended re-encoding or lossy downscaling.
 - **Zero secret leakage**: Never log clipboard content, pairing tickets, credentials, or device addresses in JS console logs, native logs, or diagnostics.

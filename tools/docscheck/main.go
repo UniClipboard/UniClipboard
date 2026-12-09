@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -226,6 +227,7 @@ func architecturePages() []string {
 }
 
 const verificationTrailer = "Docs-Verified"
+const verificationTrailerFormat = "%(trailers:key=" + verificationTrailer + ",valueonly,unfold,separator=%x1f)"
 
 type verificationCommit struct {
 	parents []string
@@ -233,7 +235,7 @@ type verificationCommit struct {
 }
 
 func verificationHistory() (map[string]string, error) {
-	format := "%H%x00%P%x00%(trailers:key=" + verificationTrailer + ",valueonly,unfold,separator=%x1f)"
+	format := "%H%x00%P%x00" + verificationTrailerFormat
 	log, err := gitOut("log", "--topo-order", "--format="+format)
 	if err != nil {
 		return nil, err
@@ -339,6 +341,15 @@ func prVerifications(base string, pages []string) map[string]bool {
 		errorf("parse PR body trailers: %v", err)
 		return reviewed
 	}
+	if len(out) == 0 {
+		return reviewed
+	}
+	tipTrailers, err := gitOut("show", "-s", "--format="+verificationTrailerFormat, "HEAD^2")
+	if err != nil {
+		errorf("read PR branch tip trailers: %v", err)
+		return reviewed
+	}
+	tipPages := strings.Split(tipTrailers, "\x1f")
 	known := make(map[string]bool, len(pages))
 	for _, page := range pages {
 		known[page] = true
@@ -354,6 +365,9 @@ func prVerifications(base string, pages []string) map[string]bool {
 			continue
 		}
 		reviewed[page] = true
+		if !slices.ContainsFunc(tipPages, func(value string) bool { return strings.TrimSpace(value) == page }) {
+			errorf("%s: copy the %s trailer to the PR branch tip commit", page, verificationTrailer)
+		}
 	}
 	return reviewed
 }

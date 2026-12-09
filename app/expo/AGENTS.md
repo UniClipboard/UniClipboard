@@ -26,5 +26,9 @@ Read [README.md](README.md), [Expo React Native guidelines](../../docs/guideline
 - Run `npm run verify` for bundle acceptance. Use native Maestro E2E for
   interaction acceptance. Produce a receipt and screenshots. Do not add unit
   tests after implementing code.
+- Any mobile UI or interactive flow change requires local simulator/emulator
+  screenshots or screen recordings attached to the PR via `gh pr comment --attach`
+  per [pre-pr-mobile-ui-evidence](../../.agents/rules/pre-pr-mobile-ui-evidence.md)
+  (GitHub workflows cannot record mobile UI).
 - Do not claim native acceptance from TypeScript, prebuild or bundle checks.
 - Keep documentation in English. Retain upstream license attribution.

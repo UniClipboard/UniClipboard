@@ -18374,12 +18374,12 @@
     "ru": "Удалить всю локальную историю?",
     "de": "Alle lokalen Verlaufseinträge löschen?"
   },
-  "将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。不会删除源文件或自定义接收目录中的文件。": {
-    "en": "This deletes all local history and app-managed images and files. It cannot be undone. Source files and files in custom receive directories remain.",
-    "ja": "この端末の履歴とアプリが管理する画像・ファイルをすべて削除します。元に戻せません。元のファイルとカスタム受信フォルダーのファイルは残ります。",
-    "pt-BR": "Isso exclui todo o histórico local e as imagens e arquivos gerenciados pelo aplicativo. Não é possível desfazer. Os arquivos de origem e os arquivos em pastas de recebimento personalizadas permanecem.",
-    "ru": "Будут удалены вся локальная история, изображения и файлы, управляемые приложением. Это действие нельзя отменить. Исходные файлы и файлы в пользовательских папках получения останутся.",
-    "de": "Dies löscht den gesamten lokalen Verlauf sowie von der App verwaltete Bilder und Dateien. Der Vorgang kann nicht rückgängig gemacht werden. Quelldateien und Dateien in benutzerdefinierten Empfangsordnern bleiben erhalten."
+  "将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。源文件和接收目录中的文件会保留。": {
+    "en": "This deletes all local history and app-managed images and files. It cannot be undone. Source files and files in receive folders remain.",
+    "ja": "この端末の履歴とアプリが管理する画像・ファイルをすべて削除します。元に戻せません。元のファイルと受信フォルダーのファイルは残ります。",
+    "pt-BR": "Isso exclui todo o histórico local e as imagens e arquivos gerenciados pelo aplicativo. Não é possível desfazer. Os arquivos de origem e os arquivos nas pastas de recebimento permanecem.",
+    "ru": "Будут удалены вся локальная история, изображения и файлы, управляемые приложением. Это действие нельзя отменить. Исходные файлы и файлы в папках получения останутся.",
+    "de": "Dies löscht den gesamten lokalen Verlauf sowie von der App verwaltete Bilder und Dateien. Der Vorgang kann nicht rückgängig gemacht werden. Quelldateien und Dateien in Empfangsordnern bleiben erhalten."
   },
   "清空历史失败。已处理 %d/%d 条，请重试。": {
     "en": "Could not clear history. Processed %d of %d entries. Try again.",
@@ -19073,5 +19073,110 @@
     "ja": "設定詳細",
     "pt-BR": "Detalhes",
     "ru": "Настроить"
+  },
+  "跨网文件同步上限": {
+    "en": "Cross-network file limit",
+    "ja": "ネットワーク間のファイル上限",
+    "pt-BR": "Limite de arquivos entre redes",
+    "ru": "Лимит файлов между сетями",
+    "de": "Dateilimit zwischen Netzwerken"
+  },
+  "超限文件不会自动同步。可在局域网内手动发送。": {
+    "en": "Files over the limit can only be sent manually on the local network.",
+    "ja": "上限を超えるファイルは、ローカルネットワーク内で手動送信できます。",
+    "pt-BR": "Arquivos acima do limite só podem ser enviados manualmente pela rede local.",
+    "ru": "Файлы сверх лимита можно отправить вручную по локальной сети.",
+    "de": "Dateien über dem Limit können nur manuell im lokalen Netzwerk gesendet werden."
+  },
+  "禁用（0）": {
+    "en": "Disabled (0)",
+    "ja": "無効（0）",
+    "pt-BR": "Desativado (0)",
+    "ru": "Отключено (0)",
+    "de": "Deaktiviert (0)"
+  },
+  "100 MiB（默认）": {
+    "en": "100 MiB (default)",
+    "ja": "100 MiB（既定）",
+    "pt-BR": "100 MiB (padrão)",
+    "ru": "100 МиБ (по умолчанию)",
+    "de": "100 MiB (Standard)"
+  },
+  "25 MiB（默认）": {
+    "en": "25 MiB (default)",
+    "ja": "25 MiB（既定）",
+    "pt-BR": "25 MiB (padrão)",
+    "ru": "25 МиБ (по умолчанию)",
+    "de": "25 MiB (Standard)"
+  },
+  "局域网大文件直传": {
+    "en": "Direct large file transfer on LAN",
+    "ja": "LAN での大容量ファイル直接転送",
+    "pt-BR": "Transferência direta de arquivos grandes na rede local",
+    "ru": "Прямая передача больших файлов по локальной сети",
+    "de": "Große Dateien direkt im LAN übertragen"
+  },
+  "在局域网内向已授权设备手动发送大文件。": {
+    "en": "Manually send large files to authorized devices on the local network.",
+    "ja": "ローカルネットワーク内の許可済みデバイスに大容量ファイルを手動送信します。",
+    "pt-BR": "Envie arquivos grandes manualmente para dispositivos autorizados na rede local.",
+    "ru": "Отправляйте большие файлы вручную на разрешённые устройства в локальной сети.",
+    "de": "Große Dateien manuell an autorisierte Geräte im lokalen Netzwerk senden."
+  },
+  "应用存储": {
+    "en": "App storage",
+    "ja": "アプリのストレージ",
+    "pt-BR": "Armazenamento do aplicativo",
+    "ru": "Хранилище приложения",
+    "de": "App-Speicher"
+  },
+  "应用存储上限": {
+    "en": "App storage limit",
+    "ja": "アプリのストレージ上限",
+    "pt-BR": "Limite de armazenamento do aplicativo",
+    "ru": "Лимит хранилища приложения",
+    "de": "App-Speicherlimit"
+  },
+  "限制历史记录、图片和应用管理的缓存总量。": {
+    "en": "Limits the total size of history, images, and app-managed caches.",
+    "ja": "履歴、画像、アプリが管理するキャッシュの合計容量を制限します。",
+    "pt-BR": "Limita o tamanho total do histórico, das imagens e dos caches do aplicativo.",
+    "ru": "Ограничивает общий объём истории, изображений и кешей приложения.",
+    "de": "Begrenzt den Gesamtumfang von Verlauf, Bildern und App-Caches."
+  },
+  "4 GiB（默认）": {
+    "en": "4 GiB (default)",
+    "ja": "4 GiB（既定）",
+    "pt-BR": "4 GiB (padrão)",
+    "ru": "4 ГиБ (по умолчанию)",
+    "de": "4 GiB (Standard)"
+  },
+  "接收文件保存目录": {
+    "en": "Folder for received files",
+    "ja": "受信ファイルの保存先",
+    "pt-BR": "Pasta para arquivos recebidos",
+    "ru": "Папка для полученных файлов",
+    "de": "Ordner für empfangene Dateien"
+  },
+  "接收文件归用户管理，不占用应用存储额度，也不会自动清理。": {
+    "en": "You manage these files. They are outside the app storage limit and automatic cleanup.",
+    "ja": "このファイルはユーザーが管理します。アプリのストレージ上限と自動削除の対象外です。",
+    "pt-BR": "Você gerencia esses arquivos. Eles ficam fora do limite de armazenamento e da limpeza automática.",
+    "ru": "Вы управляете этими файлами. Лимит хранилища и автоочистка на них не распространяются.",
+    "de": "Sie verwalten diese Dateien. Speicherlimit und automatische Bereinigung gelten hier nicht."
+  },
+  "仅显示应用管理的接收文件缓存。": {
+    "en": "Shows only the app-managed cache of received files.",
+    "ja": "アプリが管理する受信ファイルのキャッシュのみを表示します。",
+    "pt-BR": "Mostra apenas o cache de arquivos recebidos gerenciado pelo aplicativo.",
+    "ru": "Показан только кеш полученных файлов, которым управляет приложение.",
+    "de": "Zeigt nur den App-Cache für empfangene Dateien an."
+  },
+  "大文件未自动同步": {
+    "en": "Large file skipped by auto-sync",
+    "ja": "大容量ファイルの自動同期をスキップ",
+    "pt-BR": "Arquivo grande ignorado na sincronização automática",
+    "ru": "Большой файл пропущен при автосинхронизации",
+    "de": "Große Datei bei Autosync übersprungen"
   }
 }

@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -308,8 +309,10 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 			return ContentHandle{}, newErr(CodeInvalidArgument, "give a file either a Reader or a Source")
 		case f.Size < 0:
 			return ContentHandle{}, newErr(CodeInvalidArgument, "negative file size")
-		case f.Size > wire.MaxFileBytes:
+		case f.Reader != nil && f.Size > wire.MaxFileBytes:
 			return ContentHandle{}, newErr(CodeLimitExceeded, "a file is over the size limit")
+		case f.Size > math.MaxInt64-total:
+			return ContentHandle{}, newErr(CodeLimitExceeded, "the content is over the size limit")
 		}
 		names[i] = wire.SafeName(f.Name)
 		total += f.Size
@@ -317,7 +320,7 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 			owned += f.Size
 		}
 	}
-	if total > wire.MaxTotal || total > lim.MaxTotalBytes {
+	if owned > wire.MaxTotal || owned > lim.MaxTotalBytes {
 		return ContentHandle{}, newErr(CodeLimitExceeded, "the content is over the size limit")
 	}
 
@@ -332,7 +335,7 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 			if _, err := png.DecodeConfig(bytes.NewReader(in.FileImagePNG)); err == nil {
 				size := int64(len(in.FileImagePNG))
 				cs.mu.Lock()
-				if cs.stored+e.hist.bytes.Load()+e.cachedBytes()+size <= e.res.MaxStoredBytes {
+				if cs.stored+e.hist.bytes.Load()+e.cachedBytes()+size <= e.managedStorageLimit() {
 					cs.stored += size
 					owned += size
 					fileImagePNG = in.FileImagePNG

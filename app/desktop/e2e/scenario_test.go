@@ -690,6 +690,14 @@ func (s *desktopScenario) launchNative() error {
 		s.app.Env = append(s.app.Env, fmt.Sprintf("UNIC_DESKTOP_E2E_WINDOW=%dx%d", s.windowWidth, s.windowHeight), "UNIC_DESKTOP_E2E_THEME="+s.windowTheme)
 	}
 	s.app.Env = append(s.app.Env, "UNIC_HOME="+s.home, "UNIC_DESKTOP_E2E_PROFILE="+s.home, "MYGO_AUTOMATION="+s.automation, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
+	downloads := filepath.Join(s.private, "downloads")
+	if err := os.MkdirAll(downloads, 0o700); err != nil {
+		return err
+	}
+	s.app.Env = append(s.app.Env, "UNIC_E2E_DOWNLOADS_DIR="+downloads)
+	if s.name == "system-managed-cleanup" {
+		s.app.Env = append(s.app.Env, "UNIC_E2E_MANAGED_RECEIVE_CACHE=true")
+	}
 	if s.systemClipboard {
 		s.app.Env = append(s.app.Env, "UNIC_DESKTOP_E2E_GUEST="+os.Getenv("UNIC_DESKTOP_E2E_GUEST"))
 	}

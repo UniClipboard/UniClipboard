@@ -254,12 +254,12 @@ func (b *peerProcBackend) continuationPolicy(p relayPlan, initial session) error
 	e := b.e
 	e.mu.Lock()
 	running := e.needRunningLocked()
-	enabled, limits := e.settings.Value.Sync.Enabled, e.settings.Value.Limits
+	syncSettings, limits := e.settings.Value.Sync, e.settings.Value.Limits
 	e.mu.Unlock()
 	if running != nil {
 		return running
 	}
-	if !enabled {
+	if !syncSettings.Enabled {
 		return newErr(CodeSyncDisabled, "sync was turned off during transfer")
 	}
 	policy := e.policyOf(b.id)
@@ -273,6 +273,9 @@ func (b *peerProcBackend) continuationPolicy(p relayPlan, initial session) error
 	}
 	if err := checkLimits(p.view.set, limits); err != nil {
 		return err
+	}
+	if crossNetworkFilesTooLarge(p.view.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
+		return crossNetworkFileLimitError()
 	}
 	return nil
 }

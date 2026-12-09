@@ -692,6 +692,11 @@ func (e *Engine) auditRecordSyncSkipped(traceID, attemptID string, req SubmitReq
 			stepStatus = audit.StepBlocked
 			stageSync = audit.StageBlocked
 		}
+	case SyncPolicyFilter:
+		if reason == audit.ReasonLargeFileAutoSyncBlocked {
+			stepStatus = audit.StepBlocked
+			stageSync = audit.StageBlocked
+		}
 	}
 	if attemptID != "" {
 		e.audit.UpsertAttempt(traceID, audit.AttemptRecord{

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -70,69 +71,40 @@ func (e *Engine) cleanupHistory() {
 	}
 }
 
-// reserveCachedFiles applies the quota without a payload-only eviction path.
-// Held files stay charged even after their record is removed.
+// reserveCachedFiles prepares the cache ledger for a pending receive. The
+// shared storage reservation counts these bytes with the other received parts.
 func (e *Engine) reserveCachedFiles(n int64) bool {
-	auditGen := e.auditGeneration()
-	e.hist.mu.Lock()
-	defer e.hist.mu.Unlock()
-	e.mu.Lock()
-	policy := e.settings.Value.FileCache
-	e.mu.Unlock()
-	if policy.MaxBytes == 0 {
-		policy = DefaultSettings().FileCache
-	}
-	if n > policy.MaxBytes {
-		return false
-	}
 	e.reapCachedFiles()
-	if e.cache.reserve(n, policy) {
-		return true
+	return e.cache.reserve(n)
+}
+
+// oldestReclaimableCacheHistory finds an older eligible item that can free
+// private cache bytes. The caller holds hist.mu while selecting and deleting.
+func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string {
+	if e.cache == nil || e.cachedBytes() == 0 {
+		return before.ID
 	}
-	if !e.hist.cleanup.AutoCleanup || e.opts.MigrationMode {
-		return false
-	}
-	var ids []string
-	defer func() {
-		if len(ids) > 0 {
-			e.auditHistoryCleanup(auditGen, len(ids), audit.ReasonHistoryFileCacheLimit)
-			e.historyChanged(ids...)
-			e.notifyObservers(plugin.EventDeleted, ids...)
-		}
-	}()
-	candidates, err := e.st.HistoryCleanupCandidates(e.hist.cleanup.ExcludedTags, 0, 256, "cache")
+	excluded := e.hist.cleanup.ExcludedTags
+	candidates, err := e.st.HistoryCleanupCandidates(excluded, 0, 256, "cache")
 	if err != nil {
-		return false
+		return before.ID
 	}
-	for _, it := range candidates {
-		full, err := e.st.GetHistory(it.ID, historyNow().UnixMilli(), false)
+	for _, candidate := range candidates {
+		if before.ID != "" && (candidate.CreatedMs > before.CreatedMs ||
+			candidate.CreatedMs == before.CreatedMs && candidate.Seq >= before.Seq) {
+			break
+		}
+		item, err := e.st.GetHistory(candidate.ID, historyNow().UnixMilli(), false)
 		if err != nil {
 			continue
 		}
-		frees := false
-		for _, p := range full.Parts {
-			if strings.HasPrefix(p.Ref, "cache:") && e.cache.reclaimable(strings.TrimPrefix(p.Ref, "cache:"), e.hist.cleanup.ExcludedTags) {
-				frees = true
-				break
+		for _, p := range item.Parts {
+			if id, ok := strings.CutPrefix(p.Ref, "cache:"); ok && e.cache.reclaimable(id, excluded) {
+				return candidate.ID
 			}
 		}
-		if !frees {
-			continue
-		}
-		blobs, _, err := e.st.DeleteHistory(it.ID, 0)
-		if err != nil {
-			return false
-		}
-		e.hist.dropUnreferenced(e.st, blobs)
-		e.hist.refresh(e.st)
-		ids = append(ids, it.ID)
-		e.auditHistoryRemoval(e.audit.HistoryRef(auditGen, it.ID), audit.ReasonHistoryFileCacheLimit)
-		e.reapCachedFiles()
-		if e.cache.reserve(n, policy) {
-			return true
-		}
 	}
-	return false
+	return before.ID
 }
 
 func (e *Engine) reapCachedFiles() {

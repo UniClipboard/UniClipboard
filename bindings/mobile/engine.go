@@ -21,12 +21,14 @@ import (
 	"github.com/skip2/go-qrcode"
 
 	"github.com/uniclipboard/unic/engine"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/tcnet"
+	"github.com/uniclipboard/unic/internal/wire"
 )
 
 // EventSink receives asynchronous Engine state change notifications.
@@ -160,11 +162,7 @@ func loadSettingsOrDefault(path string, cfg engineConfigDTO) (engine.Settings, e
 	def := engine.DefaultSettings()
 	raw, err := os.ReadFile(path)
 	if err == nil {
-		saved := def
-		if uerr := json.Unmarshal(raw, &saved); uerr == nil {
-			if saved.Limits.MaxTotalBytes == 0 {
-				saved.Limits.MaxTotalBytes = def.Limits.MaxTotalBytes
-			}
+		if saved, uerr := decodeSavedSettings(raw, def); uerr == nil {
 			if saved.DeviceName == "" && strings.TrimSpace(cfg.DeviceName) != "" {
 				saved.DeviceName = strings.TrimSpace(cfg.DeviceName)
 			}
@@ -187,6 +185,44 @@ func loadSettingsOrDefault(path string, cfg engineConfigDTO) (engine.Settings, e
 	return def, nil
 }
 
+func decodeSavedSettings(raw []byte, defaults engine.Settings) (engine.Settings, error) {
+	saved := defaults
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		return engine.Settings{}, err
+	}
+	var settingsKeys struct {
+		Sync struct {
+			CrossNetworkFileMaxBytes *int64 `json:"cross_network_file_max_bytes"`
+		} `json:"sync"`
+		Storage struct {
+			MaxBytes *int64 `json:"max_bytes"`
+		} `json:"storage"`
+	}
+	if err := json.Unmarshal(raw, &settingsKeys); err != nil {
+		return engine.Settings{}, err
+	}
+	tailcatPolicy, hasTailcatPolicy := saved.BackendPolicies[engine.BackendTailcat]
+	if settingsKeys.Sync.CrossNetworkFileMaxBytes == nil {
+		saved.Sync.CrossNetworkFileMaxBytes = int64(config.LegacyCrossNetworkFileLimit(
+			config.Size(saved.Limits.MaxFileBytes), config.Size(saved.Limits.MaxTotalBytes), config.Size(tailcatPolicy.AutoFileMaxBytes),
+		))
+	}
+	if hasTailcatPolicy {
+		tailcatPolicy.AutoFileMaxBytes = 0
+		saved.BackendPolicies[engine.BackendTailcat] = tailcatPolicy
+	}
+	if settingsKeys.Storage.MaxBytes == nil {
+		saved.Storage.MaxBytes = int64(config.LegacyStorageBudget(0, config.Size(saved.FileCache.MaxBytes)))
+	}
+	if saved.Storage.MaxBytes == 0 {
+		saved.Storage.MaxBytes = defaults.Storage.MaxBytes
+	}
+	saved.Limits = defaults.Limits
+	saved.FileCache = defaults.FileCache
+	saved.Sync.Relay.MaxBytes = min(saved.Sync.Relay.MaxBytes, wire.HardRelayMaxBytes)
+	return saved, nil
+}
+
 func applyRelayConfigDefaults(s *engine.Settings, cfg engineConfigDTO) {
 	if s.Sync.Relay.URL == "" {
 		if u := strings.TrimSpace(cfg.RelayURL); u != "" {
@@ -203,7 +239,7 @@ func applyRelayConfigDefaults(s *engine.Settings, cfg engineConfigDTO) {
 		}
 	}
 	if s.Sync.Relay.MaxBytes == 0 && cfg.RelayMaxBytes > 0 {
-		s.Sync.Relay.MaxBytes = cfg.RelayMaxBytes
+		s.Sync.Relay.MaxBytes = min(cfg.RelayMaxBytes, wire.HardRelayMaxBytes)
 	}
 	if cfg.RelayEnabled != nil && !s.Sync.Relay.Enabled && s.Sync.Relay.URL != "" {
 		s.Sync.Relay.Enabled = *cfg.RelayEnabled
@@ -684,17 +720,27 @@ func (m *Engine) rollbackSettingsLocked(currentRev uint64, prevStored engine.Set
 
 // UpdateSettings validates, updates, and persists Engine settings.
 func (m *Engine) UpdateSettings(reqJSON string) (string, error) {
-	var req updateSettingsDTO
+	m.settingsMu.Lock()
+	prevStored := m.storedSettings
+	// Older bridge clients omit these new fields. Preserve the active values
+	// while accepting explicit zero for the cross-network limit.
+	req := updateSettingsDTO{Value: engine.Settings{
+		Sync: engine.SyncSettings{
+			CrossNetworkFileMaxBytes: prevStored.Sync.CrossNetworkFileMaxBytes,
+			LanDirect:                prevStored.Sync.LanDirect,
+		},
+		Storage: prevStored.Storage,
+	}}
 	if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
+		m.settingsMu.Unlock()
 		return "", wrapErr(errors.New("invalid update settings json"))
 	}
 	rev, err := parseUint64Flexible(req.ExpectedRevision)
 	if err != nil {
+		m.settingsMu.Unlock()
 		return "", wrapErr(errors.New("invalid expected_revision"))
 	}
 
-	m.settingsMu.Lock()
-	prevStored := m.storedSettings
 	prevManualTarget := m.relayAccessKeyTarget
 	prevManualKey, prevManualBound := m.effectiveManualKeyForLocked(prevStored.Sync.Relay.URL)
 	prevTarget := normalizedRelayTarget(prevStored.Sync.Relay.URL)

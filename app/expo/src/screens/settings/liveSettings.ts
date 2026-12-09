@@ -19,6 +19,7 @@ import { useMessageStore } from "@/stores/messageStore";
 import { formatFileSize } from "@/utils";
 
 import { supportsBackgroundSync, useBackgroundSyncGroups } from "./backgroundSync";
+import { formatStorageBytes } from "./sizeLimits";
 
 type SettingsMutation = (value: EngineSettings) => EngineSettings;
 export type SettingEdit = {
@@ -236,16 +237,16 @@ export function useLiveSettingGroups(
   }
   if (page === "storage") return [
     { rows: [
-      ...(["max_file_bytes", "max_total_bytes"] as const).map((key) => field(
-        key, t(`settings:live.${key}`), settings.limits[key],
-        (value) => (old) => ({ ...old, limits: { ...old.limits, [key]: integer(value) } }),
-        settings.limits[key] === 0 && key === "max_file_bytes"
-          ? t("settings:live.unlimited")
-          : formatFileSize(settings.limits[key]),
-      )),
-      field("file-cache-limit", t("settings:live.cacheLimit"), settings.file_cache.max_bytes,
-        (value) => (old) => ({ ...old, file_cache: { max_bytes: integer(value) } }),
-        formatFileSize(settings.file_cache.max_bytes)),
+      field(
+        "cross-network-file-limit", t("settings:live.crossNetworkFileLimit"), settings.sync.cross_network_file_max_bytes,
+        (value) => (old) => ({ ...old, sync: { ...old.sync, cross_network_file_max_bytes: integer(value) } }),
+        settings.sync.cross_network_file_max_bytes === 0
+          ? t("settings:live.crossNetworkFilesDisabled")
+          : formatStorageBytes(settings.sync.cross_network_file_max_bytes),
+      ),
+      field("app-storage-limit", t("settings:live.appStorageLimit"), settings.storage.max_bytes,
+        (value) => (old) => ({ ...old, storage: { ...old.storage, max_bytes: integer(value) } }),
+        formatStorageBytes(settings.storage.max_bytes)),
       {
         id: "file-cache-usage", title: t("settingsStorage:cache.usageLabel"),
         value: state.fileCache

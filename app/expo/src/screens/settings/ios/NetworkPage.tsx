@@ -9,10 +9,9 @@ import { useEngineStore } from '@/engine/store';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
 import { computeRelayQuotaMetrics, formatRelayBytes } from '@/lib/relayQuota';
 import { useCloudStore } from '@/stores/cloudStore';
+import { DEFAULT_RELAY_MAX_MIB, HARD_RELAY_MAX_MIB, MIB, relayLimitMiB } from '../sizeLimits';
 import { SettingsNavRow, SettingsToggle, settingsTileColors, statusGreen, statusOrange } from './common';
 import type { IosSettingFieldEdit } from './types';
-
-const DEFAULT_RELAY_MAX_MB = 25;
 
 export function NetworkPage({
   onEdit,
@@ -58,9 +57,7 @@ export function NetworkPage({
   const runtime = state.snapshot?.runtime;
   const relay = settings?.sync.relay ?? { enabled: false };
   const isOfficialRelay = !relay.url?.trim();
-  const relayMaxMB = relay.max_bytes && relay.max_bytes > 0
-    ? Math.max(1, Math.round(relay.max_bytes / (1024 * 1024)))
-    : DEFAULT_RELAY_MAX_MB;
+  const relayMaxMiB = relayLimitMiB(relay.max_bytes);
 
   const run = (promise: Promise<unknown>) => {
     void promise.catch((error) =>
@@ -232,16 +229,17 @@ export function NetworkPage({
               <SettingsNavRow
                 testID="relay-max-bytes"
                 title={t('settings:live.relayMaxSize')}
-                value={`${relayMaxMB} MB`}
+                value={`${relayMaxMiB} MiB`}
                 onPress={() =>
                   onEdit({
                     id: 'relay-max-bytes',
                     title: t('settings:live.relayMaxSize'),
-                    value: String(relayMaxMB),
-                    placeholder: String(DEFAULT_RELAY_MAX_MB),
+                    value: String(relayMaxMiB),
+                    placeholder: String(DEFAULT_RELAY_MAX_MIB),
                     save: async (next) => {
-                      const mb = Number.parseInt(next.trim(), 10);
-                      if (!Number.isFinite(mb) || mb < 1 || mb > 4096) {
+                      const value = next.trim();
+                      const mib = Number(value);
+                      if (!/^\d+$/.test(value) || mib < 1 || mib > HARD_RELAY_MAX_MIB) {
                         throw new Error(t('settings:live.relayMaxSizeInvalid'));
                       }
                       await state.updateSettings((old) => ({
@@ -250,7 +248,7 @@ export function NetworkPage({
                           ...old.sync,
                           relay: {
                             ...(old.sync.relay ?? { enabled: false }),
-                            max_bytes: mb * 1024 * 1024,
+                            max_bytes: mib * MIB,
                           },
                         },
                       }));

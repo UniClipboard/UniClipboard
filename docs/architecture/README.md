@@ -65,7 +65,7 @@ with full history.
 - [pipeline](pipeline.md)：处理流水线、提交/同步/应用、本机历史、Action。
 - [identity-and-trust](identity-and-trust.md)：设备身份、握手、配对码/票据、信任与按后端关联、设备介绍。
 
-- [desktop-runtime](desktop-runtime.md): CLI configuration, restore sends, default-cache ownership, and custom received files.
+- [desktop-runtime](desktop-runtime.md): CLI configuration, restore sends, managed storage, and user-owned received files.
 - [observability](observability.md): bounded local logs, dynamic levels, optional OTLP logs/metrics, and nonvisual acceptance limits.
 
 - [Headless service and desktop integration](headless.md): independent distributions, CLI command requirements and temporary service leases, temporary transfer, process ownership and adapter sessions.

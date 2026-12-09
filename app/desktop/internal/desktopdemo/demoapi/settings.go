@@ -65,7 +65,7 @@ func (s *Server) fileCache() api.FileCacheState {
 	return api.FileCacheState{
 		Scope: s.cfg.CacheScope, StoredBytes: 96 * mib, ReservedBytes: 8 * mib,
 		Files:             []engine.CacheFileState{{ID: "demo-cache-file", Size: 96 * mib, Available: true, CompletedMs: s.started.UnixMilli()}},
-		CustomDestination: s.cfg.Config.Inbox != "",
+		CustomDestination: s.cfg.Config.Storage.Inbox != "",
 	}
 }
 

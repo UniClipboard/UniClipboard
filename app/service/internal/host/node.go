@@ -86,6 +86,7 @@ type Node struct {
 	runCtx        context.Context
 	logf          func(string, ...any)
 	customReceive bool
+	receiveInbox  string
 	customNet     bool
 	wake          wakeState
 	serviceInfo   func() servicelifecycle.Instance
@@ -118,7 +119,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	if o.Transport != nil {
 		peer = tailcat.NewOn(o.Transport)
 	}
-	storeReceived, err := receivedFileWriter(c.Inbox, o.Dir)
+	receive, err := configureReceiveDestination(c.Storage.Inbox, o.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -165,8 +166,8 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		DataDir:                o.Dir,
 		Audit:                  o.Audit,
 		CacheDir:               filepath.Join(o.Dir, "inbox", "file-cache"),
-		StoreReceivedFile:      storeReceived,
-		StoreReceivedDirectory: receivedDirectoryWriter(c.Inbox, o.Dir),
+		StoreReceivedFile:      receive.file,
+		StoreReceivedDirectory: receive.directory,
 		DeferFileCleanup:       false,
 		Settings:               toSettings(c),
 		RelayAuth:              n.cloudRelay,
@@ -174,7 +175,6 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		HostCapabilities: engine.HostCapabilities{
 			Observe: engine.AbilityUnavailable, Apply: engine.AbilityUnavailable,
 		},
-		History: c.HistoryOptions(),
 		// History remembers files by path; they are never copied.
 		ResolveFileRef: resolveDesktopFile,
 		CueEnabled:     func() bool { return n.cfg.Current().Desktop.Cue.EnabledOrDefault() },
@@ -303,7 +303,8 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	n.cfg = o.Settings
 	n.logf = func(string, ...any) { diagnostics.Logger().Error("host.failed", "code", "internal") }
 	n.luaDir = o.LuaDir
-	n.customReceive = storeReceived != nil
+	n.customReceive = receive.file != nil
+	n.receiveInbox = receive.path
 	opened = true
 	n.adapter.init(n)
 	n.clip = &remoteDesktop{n: n}
@@ -954,6 +955,7 @@ func (n *Node) applyConfiguration() error {
 }
 
 func (n *Node) decorateConfigState(st config.State) config.State {
+	st.ResolvedInbox = n.receiveInbox
 	st.Config.Sync.Relay.EnvAccessKeySet = strings.TrimSpace(os.Getenv("UNIC_RELAY_ACCESS_KEY")) != ""
 	if n.cloudRelay != nil {
 		official := n.cloudRelay.isOfficialMode(st.Config)

@@ -566,7 +566,7 @@ func (e *Engine) persistEnrichmentResult(historyID string, pe *pipelineEnricher,
 	// Reserve budget for annotation payloads and assets without evicting the target item.
 	if totalBytes > 0 {
 		e.cs.mu.Lock()
-		over := e.cs.stored+h.bytes.Load()+e.cachedBytes()+totalBytes > e.res.MaxStoredBytes ||
+		over := e.cs.stored+h.bytes.Load()+e.cachedBytes()+totalBytes > e.managedStorageLimit() ||
 			h.bytes.Load()+totalBytes > h.opts.MaxBytes
 		e.cs.mu.Unlock()
 		if over {
@@ -575,7 +575,7 @@ func (e *Engine) persistEnrichmentResult(historyID string, pe *pipelineEnricher,
 		}
 	}
 
-	searchBudget := min(h.opts.MaxBytes, 2<<30) / 2
+	searchBudget := min(h.opts.MaxBytes, e.managedStorageLimit(), 2<<30) / 2
 	h.mu.Lock()
 	_, _, oldBlobs, changed, err := e.st.SaveEnrichment(store.SaveEnrichmentInput{
 		ItemID:        historyID,

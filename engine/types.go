@@ -37,8 +37,9 @@ const (
 
 // ---- settings ----
 
-// Limits bound what is sent and accepted within the 4 GiB protocol total.
-// A zero MaxFileBytes removes the separate limit on each file.
+// Limits retains additional SDK limits within the 4 GiB protocol total.
+// A zero MaxFileBytes removes the separate SDK limit on each file.
+// The cross-network file budget belongs to SyncSettings.
 type Limits struct {
 	MaxFileBytes  int64 `json:"max_file_bytes"`
 	MaxTotalBytes int64 `json:"max_total_bytes"`
@@ -51,9 +52,6 @@ func (lim Limits) fileByteLimit() int64 {
 	return lim.MaxFileBytes
 }
 
-// SyncSettings is the one global switch for content sync. Enabled=false keeps
-// connections but neither sends nor applies content. What each backend syncs
-// is Settings.BackendPolicies.
 type DirectorySyncSettings struct {
 	Automatic bool `json:"automatic"`
 }
@@ -68,13 +66,23 @@ type RelaySyncSettings struct {
 	MaxBytes     int64  `json:"max_bytes,omitempty"`      // 0: default 25 MiB
 }
 
+// LanDirectSettings configures explicit transfers over the local network.
+type LanDirectSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
+// SyncSettings holds host sync policy. With Enabled=false the engine keeps
+// connections without sending or applying content. Individual backend
+// permissions are in Settings.BackendPolicies.
 type SyncSettings struct {
-	Directories DirectorySyncSettings `json:"directories"`
-	Relay       RelaySyncSettings     `json:"relay"`
-	Enabled     bool                  `json:"enabled"`
-	Automatic   bool                  `json:"automatic"`
-	OnRestore   bool                  `json:"on_restore"`
-	Files       bool                  `json:"files"`
+	CrossNetworkFileMaxBytes int64                 `json:"cross_network_file_max_bytes"` // 0 disables file transfer
+	LanDirect                LanDirectSettings     `json:"lan_direct"`
+	Directories              DirectorySyncSettings `json:"directories"`
+	Relay                    RelaySyncSettings     `json:"relay"`
+	Enabled                  bool                  `json:"enabled"`
+	Automatic                bool                  `json:"automatic"`
+	OnRestore                bool                  `json:"on_restore"`
+	Files                    bool                  `json:"files"`
 	// Introductions: tell connected devices which others this one vouches for,
 	// and accept theirs as candidates (see docs/architecture/identity-and-trust.md).
 	Introductions bool `json:"introductions"`
@@ -99,8 +107,15 @@ func DefaultBackendPolicy() BackendSyncPolicy {
 
 // Settings is the complete typed configuration. Parsing files and watching
 // them is the host's job.
+// FileCacheSettings is retained for compatibility with older SDK callers.
+// Use StorageSettings for the shared application-managed storage budget.
 type FileCacheSettings struct {
 	MaxBytes int64 `json:"max_bytes"`
+}
+
+// StorageSettings controls the budget shared by application-managed storage.
+type StorageSettings struct {
+	MaxBytes int64 `json:"max_bytes"` // 0 selects the default
 }
 
 // HistoryCleanupSettings governs automatic record and managed-payload deletion.
@@ -113,6 +128,7 @@ type HistoryCleanupSettings struct {
 }
 
 type Settings struct {
+	Storage       StorageSettings        `json:"storage"`
 	History       HistoryCleanupSettings `json:"history"`
 	FileCache     FileCacheSettings      `json:"file_cache"`
 	DeviceName    string                 `json:"device_name"` // empty: the default name chosen at first start

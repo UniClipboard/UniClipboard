@@ -145,6 +145,9 @@ func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
 		if st.Error != "" {
 			fmt.Printf("# ERROR, last edit not applied (the settings below are the previous ones):\n#   %s\n", st.Error)
 		}
+		for _, warning := range st.DeprecationWarnings {
+			fmt.Printf("# deprecated: %s\n", warning)
+		}
 		if len(st.RestartRequired) > 0 {
 			fmt.Printf("# run `unic daemon restart` to apply: %s\n", strings.Join(st.RestartRequired, ", "))
 		}

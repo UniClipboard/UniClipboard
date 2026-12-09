@@ -401,8 +401,9 @@ func writeBody(path string, r io.Reader, n int64) error {
 func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 	e.mu.Lock()
 	lim := e.settings.Value.Limits
+	fileMax := e.settings.Value.Sync.CrossNetworkFileMaxBytes
 	e.mu.Unlock()
-	var total int64
+	var total, fileBytes int64
 	manifestCount := 0
 	for i, p := range parts {
 		if p.MIME == directory.MIME {
@@ -416,6 +417,9 @@ func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 		return rpcErr(rpc.CodeInvalidArgument)
 	}
 	if manifestCount == 1 {
+		if fileMax == 0 {
+			return rpcErr(rpc.CodeLimitExceeded)
+		}
 		for _, p := range parts[1:] {
 			if p.Kind != "file" {
 				return rpcErr(rpc.CodeInvalidArgument)
@@ -430,6 +434,12 @@ func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 		if n < 0 || (p.Kind == "file" && (n > wire.MaxFileBytes || n > lim.fileByteLimit())) {
 			return rpcErr(rpc.CodeLimitExceeded)
 		}
+		if p.Kind == "file" {
+			if fileMax == 0 || n > fileMax-fileBytes {
+				return rpcErr(rpc.CodeLimitExceeded)
+			}
+			fileBytes += n
+		}
 		if p.Kind == "representation" {
 			maxSize := int64(wire.MaxPartBytes)
 			if clip.IsOriginalImage(p.MIME) {
@@ -439,10 +449,10 @@ func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 				return rpcErr(rpc.CodeLimitExceeded)
 			}
 		}
+		if n > min(int64(wire.MaxTotal), lim.MaxTotalBytes)-total {
+			return rpcErr(rpc.CodeLimitExceeded)
+		}
 		total += n
-	}
-	if total > wire.MaxTotal || total > lim.MaxTotalBytes {
-		return rpcErr(rpc.CodeLimitExceeded)
 	}
 	return nil
 }

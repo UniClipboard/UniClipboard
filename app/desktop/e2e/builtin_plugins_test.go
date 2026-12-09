@@ -306,31 +306,54 @@ func (s *desktopScenario) pluginSnapshot(kind string) (clip.Snapshot, error) {
 			return clip.Snapshot{}, e
 		}
 		return clip.Snapshot{Parts: []clip.Part{{Format: clip.PNG, Data: b.Bytes()}}}, nil
-	case "file", "large-file", "directory", "large-directory":
+	case "large-file", "large-multi-file", "large-directory":
+		root := filepath.Join(s.home, "probe-"+id)
+		if err := os.Mkdir(root, 0o700); err != nil {
+			return clip.Snapshot{}, err
+		}
+		writeSparse := func(name string, size int64) (clip.File, error) {
+			path := filepath.Join(root, name)
+			f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+			if err != nil {
+				return clip.File{}, err
+			}
+			_, err = f.WriteString(id)
+			if err == nil {
+				err = f.Truncate(size)
+			}
+			return clip.File{Name: name, Path: path, Size: size}, errors.Join(err, f.Close())
+		}
+		if kind == "large-file" {
+			file, err := writeSparse("large.bin", (100<<20)+1)
+			return clip.Snapshot{Files: []clip.File{file}}, err
+		}
+		var files []clip.File
+		for _, name := range []string{"first.bin", "second.bin"} {
+			file, err := writeSparse(name, (50<<20)+1)
+			if err != nil {
+				return clip.Snapshot{}, err
+			}
+			files = append(files, file)
+		}
+		if kind == "large-directory" {
+			files = []clip.File{{Name: filepath.Base(root), Path: root, Directory: true}}
+		}
+		return clip.Snapshot{Files: files}, nil
+	case "file", "directory":
 		p := filepath.Join(s.home, "probe-"+id)
 		size := 32
-		if kind == "large-file" {
-			size = 2 << 20
-		}
-		if kind == "directory" || kind == "large-directory" {
+		if kind == "directory" {
 			if e := os.MkdirAll(filepath.Join(p, "empty"), 0700); e != nil {
 				return clip.Snapshot{}, e
 			}
 			data := []byte(id)
-			if kind == "large-directory" {
-				data = bytes.Repeat([]byte("d"), 600<<10)
-				copy(data, []byte(id))
-				if e := os.WriteFile(filepath.Join(p, "second.txt"), data, 0600); e != nil {
-					return clip.Snapshot{}, e
-				}
-			}
 			if e := os.WriteFile(filepath.Join(p, "member.txt"), data, 0600); e != nil {
 				return clip.Snapshot{}, e
 			}
 		} else if e := os.WriteFile(p, append([]byte(id), bytes.Repeat([]byte("x"), size-len(id))...), 0600); e != nil {
 			return clip.Snapshot{}, e
 		}
-		return clip.Snapshot{Files: []clip.File{{Name: filepath.Base(p), Path: p, Size: int64(size), Directory: kind == "directory" || kind == "large-directory"}}}, nil
+		return clip.Snapshot{Files: []clip.File{{Name: filepath.Base(p), Path: p, Size: int64(size), Directory: kind == "directory"}}}, nil
 	}
 	return clip.Snapshot{}, fmt.Errorf("unknown probe kind %q", kind)
 }

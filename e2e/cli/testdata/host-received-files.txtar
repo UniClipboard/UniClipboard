@@ -1,7 +1,7 @@
 # 用例: Host-owned custom receive files
 # 目的: Verify stream storage and opaque host references through real daemons.
 # 流程:
-#   1. Start a custom receiver with a cache quota smaller than each incoming file.
+#   1. Start a custom receiver with an explicit application storage budget.
 #   2. Remove its destination and verify failure does not fall back to default storage.
 #   3. Restore the directory, receive a file, and read and apply it after restart.
 #   4. Expire its history and compare the user-owned file bytes.
@@ -17,8 +17,8 @@ mkdir custom
 node-start alpha
 node-start beta
 pair alpha beta
-u beta config set file_cache.max_bytes 1
-u beta config set inbox '"'$WORK'/custom"'
+u beta config set storage.max_bytes '"1GiB"'
+u beta config set storage.inbox '"'$WORK'/custom"'
 node-stop beta
 node-start beta
 retry-copy alpha beta store-ready

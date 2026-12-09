@@ -1,7 +1,7 @@
-# 用例: Unified cleanup preserves the per-device cache quota
+# 用例: Unified cleanup enforces the shared storage budget
 # 目的: Verify disabled cleanup and excluded tags block capacity reclamation.
 # 流程:
-#   1. Fill a small cache, release its clipboard holder, and disable cleanup.
+#   1. Fill most of the storage budget with protected history and release a cached file's clipboard holder.
 #   2. Enable cleanup while excluding the retained record's tag.
 #   3. Remove the exclusion and resend the rejected batch.
 # 期望:
@@ -11,10 +11,15 @@
 #   - Quota reclamation bypasses the unified switch or tag exclusions.
 
 node-start alpha
+node-start beta managed-cache
+u beta config set storage.max_bytes '"1GiB"'
+u beta config set history.excluded_tags '["budget-filler"]'
+u beta config set history.auto_cleanup false
+node-stop beta
+# Leave 150 bytes of the shared budget for the managed receive cache.
+history-budget-fill beta 1073741674
 node-start beta
 pair alpha beta
-u beta config set file_cache.max_bytes 150
-u beta config set history.auto_cleanup false
 genfile rand first.bin 100
 board-set alpha files first.bin
 board-wait beta files first.bin
@@ -32,7 +37,7 @@ board-set alpha files next.bin
 cmp $FIRST first.bin
 u beta h list --tag keep --json
 stdout keep
-u beta config set history.excluded_tags '["keep"]'
+u beta config set history.excluded_tags '["budget-filler","keep"]'
 u beta config set history.auto_cleanup true
 retry-copy alpha beta reset-protected
 board-set alpha files next.bin
@@ -40,10 +45,12 @@ board-set alpha files next.bin
 cmp $FIRST first.bin
 u beta h list --tag keep --json
 stdout keep
-u beta config set history.excluded_tags '[]'
+u beta config set history.excluded_tags '["budget-filler"]'
 retry-copy alpha beta reset-eligible
 board-set alpha files next.bin
 board-wait beta files next.bin
 ! file-wait $FIRST
 u beta h list --tag keep --json
 ! stdout keep
+u beta h list --tag budget-filler --json
+stdout budget-filler

@@ -228,9 +228,9 @@ BackendSyncStates 按 BackendID 排序且不重复；State 描述实际目标汇
 
 UpdateItem 的 nil Tags 表示不变，非 nil 且空切片表示清空；nil ExpiresAtMs 表示不变，指向 0 表示移除期限。Created 时间边界不得为负，两个非零边界须 from < before；0 是无边界。其余上限、排序、游标与 CAS 错误按历史契约。
 
-HistoryOptions.MaxBytes uses a default of 4 GiB (capped by ResourcePolicy.MaxStoredBytes); negative values are invalid.
+HistoryOptions.MaxBytes supplies an optional startup limit for history payloads. Zero delegates to the effective application storage budget. Negative values are invalid.
 Live cleanup fields belong to Settings.History: AutoCleanup, RetentionDays, MaxItems, and ExcludedTags.
-MaxItems=0 is unlimited. FileCacheSettings contains only MaxBytes (default 500 MB).
+MaxItems=0 is unlimited. Settings.Storage.MaxBytes controls the shared managed payload budget, defaulting to 4 GiB.
 See the [history contract](history-contract.md) for tag matching, storage pressure, and deletion ownership.
 Resources retain MaxSubmissions/SubmissionTTL and MaxSyncDedupEntries/SyncDedupTTL with defaults of 1024/30 minutes and 100000/7 days.
 

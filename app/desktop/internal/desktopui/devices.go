@@ -1572,12 +1572,29 @@ func (d *viewState) bindingPolicyPanel(c *ui.Context, k desktopkit.Kit, v *devic
 			if chInfo.autoFileMaxBytes > 0 {
 				limit = fmt.Sprintf("%g MiB", float64(chInfo.autoFileMaxBytes)/(1<<20))
 			}
+			label := fmt.Sprintf(d.tr("渠道自动文件上限：%s"), limit)
+			settingsLabel := d.tr("插件设置")
+			builtInPeer := chInfo.id == string(engine.BackendTailcat) && d.live != nil
+			if builtInPeer {
+				size := d.live.config.Config.Sync.CrossNetworkFileMaxBytes
+				limit = d.tr("禁用（0）")
+				if size > 0 {
+					limit = fmt.Sprintf("%g MiB", float64(size)/(1<<20))
+				}
+				label = d.tr("跨网文件同步上限") + " · " + limit
+				settingsLabel = d.tr("前往同步")
+			}
 			ui.Row(c.Key("file-limit")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-				k.Text(c, fmt.Sprintf(d.tr("渠道自动文件上限：%s"), limit), footnote).Grow(1)
-				if k.Button(c.Key("channel-policy"), d.tr("插件设置"), desktopkit.ButtonProps{
+				k.Text(c, label, footnote).Grow(1)
+				if k.Button(c.Key("channel-policy"), settingsLabel, desktopkit.ButtonProps{
 					Variant: desktopkit.Link, Size: desktopkit.SizeSmall,
 				}).Clicked() {
-					d.openPluginSettings(b.instanceID)
+					if builtInPeer {
+						d.switchWorkspace("settings")
+						d.settings.Value = "sync"
+					} else {
+						d.openPluginSettings(b.instanceID)
+					}
 				}
 			})
 		}

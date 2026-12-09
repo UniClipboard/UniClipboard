@@ -147,8 +147,8 @@ unic config --json
 unic config set sync.automatic false
 unic config set sync.on_restore true
 unic config set sync.files true
-unic config set limits.max_file_bytes '"100MB"'
-unic config set file_cache.max_bytes '"500MB"'
+unic config set sync.cross_network_file_max_bytes '"100MiB"'
+unic config set storage.max_bytes '"4GiB"'
 unic config set history.auto_cleanup true
 unic config set history.retention_days 180
 unic config set history.max_items 0
@@ -159,22 +159,21 @@ unic dev cache --json
 ```
 
 Saving `config.toml` also reloads valid settings. Invalid edits keep the last valid values.
-Change `inbox` to an existing absolute custom directory and restart the daemon to use that location.
-Use `unic config set inbox '"/absolute/path/received"'` to save the custom directory.
-Use `unic config set inbox '""'` to return to the default cache after restart.
+Set `storage.inbox` to an existing absolute directory and restart the daemon to use that location.
+Use `unic config set storage.inbox '"/absolute/path/received"'` to save the directory.
+Use `unic config set storage.inbox '""'` to use the `Unic` subdirectory of your system Downloads directory after restart.
 
-Quota, retention, and cleanup cover only the default managed cache.
-Custom received files are user-managed. History deletion, lease release, expiry, and restart never delete these files.
+The app storage limit covers application-managed content and caches.
+Files in the receive directory are user-managed. History deletion, lease release, expiry, and restart preserve these files.
 See [desktop runtime](../../docs/architecture/desktop-runtime.md) for limits, save conflicts, and file ownership.
 
 Custom receive directories and file creation belong to the desktop host.
 Engine receives a file stream callback and persists an opaque host reference.
-The desktop host supplies a separate private cache directory for Engine quota and cleanup.
+The desktop host keeps the existing private cache available for application-managed files and cleanup.
 
 Unified automatic cleanup removes eligible history and its managed files together.
-The Settings tab offers age, count, excluded tags, and the per-device cache quota.
-A matching excluded tag preserves both history and managed files. Custom received files remain user-managed.
-When cleanup is off or cannot free sufficient cache space, new file reception fails rather than bypassing the policy.
+The Settings tab offers age, count, excluded tags, and the app storage limit.
+A matching excluded tag preserves both history and managed files. Received files remain user-managed.
 See [desktop runtime](../../docs/architecture/desktop-runtime.md).
 
 ## Independent desktop program

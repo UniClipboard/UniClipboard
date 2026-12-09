@@ -40,6 +40,8 @@ type Engine struct {
 	instance       InstanceID
 	opts           Options
 	res            ResourcePolicy
+	storageLimit   atomic.Int64
+	storageFloor   int64 // imported history capacity, preserved across startup
 	log            *slog.Logger
 
 	lock              *dirLock
@@ -145,6 +147,9 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	if err := opts.Settings.validate(); err != nil {
 		return nil, err
+	}
+	if opts.Settings.Storage.MaxBytes == 0 {
+		opts.Settings.Storage.MaxBytes = DefaultStorageMaxBytes
 	}
 	luaIn, lerr := luaInstances(opts.LuaPlugins)
 	if lerr != nil {
@@ -267,7 +272,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return nil, closeAll(newErr(CodeUnavailable, "cannot read the device identity"))
 	}
 	e := &Engine{
-		instance: InstanceID(randHex(8)), opts: opts, res: res, log: opts.Logger,
+		instance: InstanceID(randHex(8)), opts: opts, res: res, storageFloor: storedFloor, log: opts.Logger,
 		lock: lock, st: st, ident: ident, defName: defName,
 		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
 		ctl:             make(chan struct{}, 1),
@@ -282,6 +287,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		dedupInflight: map[store.DedupKey]struct{}{},
 		hist:          hist,
 	}
+	e.storageLimit.Store(opts.Settings.Storage.MaxBytes)
 	e.relay = newRelayCoordinator(e)
 	e.enrich = newEnrichmentScheduler(e)
 	if !opts.MigrationMode {
@@ -329,6 +335,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	} else {
 		endCleanup := startuptrace.Phase(ctx, "startup_cleanup")
 		e.cleanupHistory()
+		e.reserveStored(0, false)
 		e.reapCachedFiles()
 		endCleanup(nil)
 	}

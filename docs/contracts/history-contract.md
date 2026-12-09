@@ -101,8 +101,8 @@ SQLite 存元数据、小正文和 blob 引用；大正文/文件存 `DataDir/hi
 
 ### Unified cleanup and storage budgets
 
-`Options.History.MaxBytes` is a startup storage budget. Zero selects 4 GiB, capped by
-`ResourcePolicy.MaxStoredBytes`; negative values are invalid.
+`Options.History.MaxBytes` is an optional startup limit for history payloads.
+Zero delegates to the effective application storage budget. Negative values are invalid.
 `HistoryOptions.MaxItems` and `DefaultTTL` are removed. Count and age are live policy,
 not per-record expiry defaults.
 
@@ -129,8 +129,9 @@ The existing read-time expiry check still applies only to those explicit deadlin
 Automatic age is a maintenance policy, not an ExpiresAtMs value.
 
 All automatic storage reclamation respects AutoCleanup and ExcludedTags.
-History byte budgets count inline/blob data; persistent host references remain zero-cost.
-The default file-cache quota counts each retained payload and pending reservation once.
+The application budget counts inline and blob data, owned live content and
+managed file payloads and reservations. Persistent host references charge no
+payload bytes. The file ledger counts each retained payload once.
 If cleanup is off, protected history fills storage, or active holders prevent enough reclamation,
 reject admission with resource exhaustion. Do not bypass protection or claim held bytes are freed.
 A single item larger than the history byte budget is rejected without deleting old history.

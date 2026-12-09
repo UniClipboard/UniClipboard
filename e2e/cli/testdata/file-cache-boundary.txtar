@@ -11,7 +11,7 @@
 #   - A stored cache ID grants deletion authority over an external symlink target.
 
 node-start alpha
-node-start beta
+node-start beta managed-cache
 pair alpha beta
 genfile rand payload.bin 100
 board-set alpha files payload.bin

@@ -41,6 +41,9 @@ type State struct {
 	Error string `json:"error,omitempty"`
 	// RestartRequired lists keys whose new value waits for a restart.
 	RestartRequired []string `json:"restart_required,omitempty"`
+	// ResolvedInbox is the active receive directory, filled in by the host.
+	ResolvedInbox       string   `json:"resolved_inbox,omitempty"`
+	DeprecationWarnings []string `json:"deprecation_warnings,omitempty"`
 }
 
 // Manager holds the current configuration and reloads it when the file changes.
@@ -48,14 +51,15 @@ type Manager struct {
 	path string
 	logf func(string, ...any)
 
-	ioMu       sync.Mutex
-	raw        []byte
-	applyError string
-	mu         sync.RWMutex
-	cur        Config
-	started    Config // as of startup, for keys that need a restart
-	err        error
-	marked     map[string]bool // keys the host found to need a restart
+	ioMu                sync.Mutex
+	raw                 []byte
+	applyError          string
+	mu                  sync.RWMutex
+	cur                 Config
+	started             Config // as of startup, for keys that need a restart
+	err                 error
+	marked              map[string]bool // keys the host found to need a restart
+	deprecationWarnings []string
 
 	// OnChange, if set before Watch, is called after each reload attempt
 	// (good or bad) with the state after it.
@@ -74,11 +78,13 @@ func Open(path string, logf func(string, ...any)) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := Parse(raw)
+	c, meta, err := parseWithMeta(raw)
 	if err != nil {
 		return nil, err
 	}
 	m.cur, m.started, m.raw = c, c, raw
+	m.deprecationWarnings = meta.deprecationWarnings
+	m.logDeprecations(meta.deprecationWarnings)
 	return m, nil
 }
 
@@ -101,17 +107,15 @@ func (m *Manager) State() State {
 	cfg.Sync.Relay.AccessKeySet = m.cur.Sync.Relay.AccessKey != ""
 	cfg.Sync.Relay.AccessKey = ""
 	s := State{CacheScope: "default_directory_only", Path: m.path, Config: cfg, Revision: hex.EncodeToString(sum[:]), ApplyError: m.applyError}
+	s.DeprecationWarnings = slices.Clone(m.deprecationWarnings)
 	if m.err != nil {
 		s.Error = m.err.Error()
 	}
 	if m.cur.Telemetry.Endpoint != m.started.Telemetry.Endpoint {
 		s.RestartRequired = append(s.RestartRequired, "telemetry.endpoint")
 	}
-	if m.cur.Inbox != m.started.Inbox {
-		s.RestartRequired = append(s.RestartRequired, "inbox")
-	}
-	if m.cur.History.MaxBytes != m.started.History.MaxBytes {
-		s.RestartRequired = append(s.RestartRequired, "history")
+	if m.cur.Storage.Inbox != m.started.Storage.Inbox {
+		s.RestartRequired = append(s.RestartRequired, "storage.inbox")
 	}
 	if m.cur.PluginEnabled("builtin.tailcat") != m.started.PluginEnabled("builtin.tailcat") ||
 		m.cur.PluginEnabled(builtinsecurity.ID) != m.started.PluginEnabled(builtinsecurity.ID) ||
@@ -206,35 +210,51 @@ func (m *Manager) Reload() error {
 	defer m.ioMu.Unlock()
 	raw, err := os.ReadFile(m.path)
 	var c Config
+	var meta parseMetadata
 	if err == nil {
-		c, err = Parse(raw)
+		c, meta, err = parseWithMeta(raw)
 	}
-	m.publish(raw, c, err)
+	m.publish(raw, c, meta, err)
 	return err
 }
 
 // publish calls OnChange without holding the state lock. ioMu serializes writes.
-func (m *Manager) publish(raw []byte, c Config, err error) {
+func (m *Manager) publish(raw []byte, c Config, meta parseMetadata, err error) {
 	m.mu.Lock()
 	old := m.cur
 	m.err = err
 	if raw != nil {
 		m.raw = bytes.Clone(raw)
 	}
+	var logDeprecations bool
 	if err == nil {
 		m.cur = c
+		logDeprecations = !slices.Equal(m.deprecationWarnings, meta.deprecationWarnings)
+		m.deprecationWarnings = meta.deprecationWarnings
 	}
 	cur := m.cur
 	m.mu.Unlock()
+	if logDeprecations {
+		m.logDeprecations(meta.deprecationWarnings)
+	}
 	if m.OnChange != nil {
 		m.OnChange(old, cur, err)
+	}
+}
+
+func (m *Manager) logDeprecations(warnings []string) {
+	if m.logf == nil {
+		return
+	}
+	for _, warning := range warnings {
+		m.logf("config: deprecated setting: %s", warning)
 	}
 }
 
 // Replace validates a complete TOML document and atomically replaces the file.
 // External editors do not honor ioMu; the watcher imports later external saves.
 func (m *Manager) Replace(revision string, raw []byte) (State, error) {
-	c, hasRelayKey, err := parseWithMeta(raw)
+	c, meta, err := parseWithMeta(raw)
 	if err != nil {
 		return State{}, err
 	}
@@ -265,8 +285,11 @@ func (m *Manager) Replace(revision string, raw []byte) (State, error) {
 	// ONLY when sync.relay.url remained unchanged. Switching relay origins
 	// clears an omitted access_key so an old server's key is never sent to
 	// the new origin. Explicit `access_key = ""` in TOML also clears it.
-	if !hasRelayKey && existingRelayKey != "" && relayURLUnchanged(existingRelayURL, c.Sync.Relay.URL) {
+	preserveRelayKey := !meta.hasRelayKey && existingRelayKey != "" && relayURLUnchanged(existingRelayURL, c.Sync.Relay.URL)
+	if preserveRelayKey {
 		c.Sync.Relay.AccessKey = existingRelayKey
+	}
+	if preserveRelayKey || len(meta.deprecationWarnings) != 0 {
 		var buf bytes.Buffer
 		if encErr := toml.NewEncoder(&buf).Encode(c); encErr != nil {
 			return State{}, errors.New("cannot encode configuration file")
@@ -290,7 +313,7 @@ func (m *Manager) Replace(revision string, raw []byte) (State, error) {
 	if err != nil {
 		return State{}, errors.New("cannot save configuration file")
 	}
-	m.publish(raw, c, nil)
+	m.publish(raw, c, meta, nil)
 	return m.State(), nil
 }
 
@@ -336,8 +359,12 @@ func Set(c Config, key, value string) ([]byte, error) {
 	if err := toml.NewEncoder(&buf).Encode(fields); err != nil {
 		return nil, err
 	}
-	if _, err := Parse(buf.Bytes()); err != nil {
+	_, meta, err := parseWithMeta(buf.Bytes())
+	if err != nil {
 		return nil, err
+	}
+	if len(meta.deprecationWarnings) != 0 {
+		return nil, errors.New(meta.deprecationWarnings[0])
 	}
 	return buf.Bytes(), nil
 }
@@ -382,11 +409,13 @@ func (m *Manager) Watch(ctx context.Context) error {
 		case <-fire:
 			fire = nil
 			_ = m.Reload()
-		case err, ok := <-w.Errors:
+		case _, ok := <-w.Errors:
 			if !ok {
 				return nil
 			}
-			m.logf("config: watch: %v", err)
+			if m.logf != nil {
+				m.logf("config: watch error")
+			}
 		}
 	}
 }

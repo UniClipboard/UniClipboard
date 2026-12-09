@@ -9,7 +9,6 @@
     "clearDialogTitle": "Cache leeren",
     "clearDialogMessage": "Möchtest du das Cache-Verzeichnis wirklich leeren? Dadurch werden alle zwischengespeicherten Dateien gelöscht.",
     "sectionHeader": "Cache",
-    "capLabel": "Cache-Limit",
     "iosUsageLabel": "Cache-Belegung",
     "clearing": "Wird geleert…"
   },

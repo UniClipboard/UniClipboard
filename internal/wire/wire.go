@@ -22,6 +22,11 @@ import (
 )
 
 const (
+	DefaultCrossNetworkFileMaxBytes = 100 << 20
+	HardCrossNetworkFileMaxBytes    = 100 << 20
+	DefaultRelayMaxBytes            = 25 << 20
+	HardRelayMaxBytes               = 100 << 20
+
 	Version              = 1
 	MaxControl           = 1 << 20  // largest JSON control message
 	MaxPartBytes         = 64 << 20 // in-memory format (text, HTML, PNG), same cap as mygo
@@ -41,6 +46,7 @@ const (
 	CapOriginalImages     = "original_images"
 	CapOriginalImagesV2   = "original_images_v2"
 	CapLargeFiles         = "large_files"
+	CapLanDirect          = "lan_direct_v1"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"

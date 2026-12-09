@@ -101,10 +101,7 @@ func (o HistoryOptions) withDefaults(maxStored int64) (HistoryOptions, *Error) {
 		return o, newErr(CodeInvalidArgument, "history options must not be negative")
 	}
 	if o.MaxBytes == 0 {
-		o.MaxBytes = 4 << 30
-		if o.MaxBytes > maxStored {
-			o.MaxBytes = maxStored
-		}
+		o.MaxBytes = maxStored
 	}
 	if o.MaxBytes > maxStored {
 		return o, newErr(CodeInvalidArgument, "history MaxBytes must not exceed MaxStoredBytes")
@@ -165,6 +162,9 @@ var historyNow = time.Now
 // by dropping what can be dropped: received entries nobody is applying (if
 // asked to) and then the oldest history items that store bytes of their own.
 func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
+	if n > e.managedStorageLimit() {
+		return false
+	}
 	for {
 		if e.tryReserveStored(n) {
 			return true
@@ -172,38 +172,45 @@ func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
 		if evictReceived && e.evictOldest(true) {
 			continue
 		}
-		if !e.evictOwnedHistory() {
+		if !e.evictStoredHistory(true) {
 			return false
 		}
 	}
 }
 
+func (e *Engine) managedStorageLimit() int64 {
+	return max(min(e.storageLimit.Load(), e.res.MaxStoredBytes), e.storageFloor)
+}
+
 func (e *Engine) tryReserveStored(n int64) bool {
 	e.cs.mu.Lock()
 	defer e.cs.mu.Unlock()
-	if e.cs.stored+e.hist.bytes.Load()+e.cachedBytes()+n > e.res.MaxStoredBytes {
+	if e.cs.stored+e.hist.bytes.Load()+e.cachedBytes()+n > e.managedStorageLimit() {
 		return false
 	}
 	e.cs.stored += n
 	return true
 }
 
-// evictOwnedHistory removes the oldest record that frees storage.
-func (e *Engine) evictOwnedHistory() bool {
+// evictStoredHistory removes the oldest eligible record that frees storage.
+func (e *Engine) evictStoredHistory(includeCache bool) bool {
 	generation := e.auditGeneration()
 	h := e.hist
 	h.mu.Lock()
-	if !h.cleanup.AutoCleanup {
+	if !h.cleanup.AutoCleanup || e.opts.MigrationMode {
 		h.mu.Unlock()
 		return false
 	}
 	candidates, err := e.st.HistoryCleanupCandidates(h.cleanup.ExcludedTags, 0, 1, "owned")
-	ok := len(candidates) > 0
-	id := ""
-	if ok {
-		id = candidates[0].ID
+	var oldest store.HistoryItem
+	if len(candidates) > 0 {
+		oldest = candidates[0]
 	}
-	if err != nil || !ok {
+	id := oldest.ID
+	if err == nil && includeCache {
+		id = e.oldestReclaimableCacheHistory(oldest)
+	}
+	if err != nil || id == "" {
 		h.mu.Unlock()
 		return false
 	}
@@ -388,10 +395,11 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 		e.cs.mu.Lock()
 		used := e.cs.stored - c.owned + h.bytes.Load() + e.cachedBytes()
 		e.cs.mu.Unlock()
-		if used+stored <= e.res.MaxStoredBytes && h.bytes.Load()+stored <= h.opts.MaxBytes {
+		historyFits := h.bytes.Load()+stored <= h.opts.MaxBytes
+		if used+stored <= e.managedStorageLimit() && historyFits {
 			break
 		}
-		if !e.evictOwnedHistory() {
+		if !e.evictStoredHistory(historyFits) {
 			return "", retryable(newErr(CodeResourceExhausted, "not enough storage for this history item"))
 		}
 	}
@@ -453,12 +461,15 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 			it.Parts[i].Ref = string(refs)
 		}
 	}
-	prepareSearch(&it, h.dir, min(h.opts.MaxBytes, 2<<30))
+	prepareSearch(&it, h.dir, min(h.opts.MaxBytes, e.managedStorageLimit(), 2<<30))
 	if err := ctx.Err(); err != nil {
 		return fail(ctxErr(err))
 	}
 	h.mu.Lock()
-	if h.bytes.Load()+stored > h.opts.MaxBytes {
+	e.cs.mu.Lock()
+	used := e.cs.stored - c.owned + h.bytes.Load() + e.cachedBytes()
+	e.cs.mu.Unlock()
+	if used+stored > e.managedStorageLimit() || h.bytes.Load()+stored > h.opts.MaxBytes {
 		h.mu.Unlock()
 		return fail(newErr(CodeResourceExhausted, "history storage budget exhausted"))
 	}

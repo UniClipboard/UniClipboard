@@ -1212,6 +1212,9 @@ func (d *viewState) auditTraceSubtitle(tr engine.AuditTraceSummary) string {
 		}
 		return d.tr("宿主在读取剪贴板正文前按策略拦截")
 	}
+	if tr.PrimaryReason == "large_file_auto_sync_blocked" {
+		return d.tr("超限文件不会自动同步。可在局域网内手动发送。")
+	}
 	if tr.Impact == "blocked" && tr.PrimaryReason != "" {
 		return fmt.Sprintf(d.tr("命中策略规则（%s），已阻止继续处理或同步"), d.auditReasonLabel(tr.PrimaryReason))
 	}
@@ -2167,6 +2170,8 @@ func (d *viewState) auditReasonLabel(rc string) string {
 		return d.tr("无同步后端")
 	case "size_limit":
 		return d.tr("超出大小限制")
+	case "large_file_auto_sync_blocked":
+		return d.tr("大文件未自动同步")
 	case "timeout":
 		return d.tr("超时")
 	case "relay_unconfirmed":

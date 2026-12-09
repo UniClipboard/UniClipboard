@@ -71,9 +71,6 @@ func Desktop(theme string) Data {
 	cfg.Desktop.Language = "zh-CN"
 	cfg.Desktop.ColorMode = theme
 	cfg.Sync.Relay.Enabled = true
-	cfg.Plugins.Instances = map[string]config.Instance{
-		"builtin.tailcat": {Sync: config.BackendSync{AutoFileMaxBytes: 100 << 20}},
-	}
 	d := Data{Config: cfg, Status: api.Status{ID: "demo-local", Name: cfg.DeviceName}, Layout: "list", Selected: "note"}
 
 	d.Entries = []EntrySeed{

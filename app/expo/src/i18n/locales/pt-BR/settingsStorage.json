@@ -9,7 +9,6 @@
     "clearDialogTitle": "Limpar cache",
     "clearDialogMessage": "Tem certeza de que deseja limpar o diretório de cache? Isso excluirá todos os arquivos de cache.",
     "sectionHeader": "Cache",
-    "capLabel": "Limite do cache",
     "iosUsageLabel": "Uso do cache",
     "clearing": "Limpando…"
   },

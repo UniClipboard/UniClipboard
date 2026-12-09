@@ -37,9 +37,9 @@ cp changed.txt source/tree/nested/file.txt
 u alpha send --to all -f $WORK/source/tree --json
 stdout '"outcome":"success"'
 tree-wait beta source/tree
-u alpha config set limits.max_file_bytes '1'
+u alpha config set sync.cross_network_file_max_bytes '1'
 ! u alpha send --to all -f $WORK/source/tree --json
-u alpha config set limits.max_file_bytes '"100MB"'
+u alpha config set sync.cross_network_file_max_bytes '"100MB"'
 symlink source/tree/link -> ../content.txt
 ! u alpha send --to all -f $WORK/source/tree --json
 rm source/tree/link

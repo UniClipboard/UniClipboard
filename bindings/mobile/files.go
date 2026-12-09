@@ -11,7 +11,8 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-// FileImportMaxBytes is the protocol cap for one file before device limits.
+// FileImportMaxBytes is the cap for importing one local file.
+// Cross-network file transfers apply a separate limit.
 func FileImportMaxBytes() int64 { return wire.MaxFileBytes }
 
 // RepresentationImportMaxBytes is the protocol cap for one in-memory format.

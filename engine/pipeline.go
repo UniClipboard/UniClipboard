@@ -86,11 +86,13 @@ func newStagedPipelineProcessor(id, stage string, events []pipelineEvent, blockS
 // processedContent owns exactly one content reference. Publication/dispatch
 // acquires its own reference before this working reference is released.
 type processedContent struct {
-	c         *contentObj
-	item      pipelineItem
-	policy    pipelinePolicy
-	blocked   bool
-	auditRecs []auditProcessorRecord
+	c                       *contentObj
+	item                    pipelineItem
+	policy                  pipelinePolicy
+	blocked                 bool
+	auditRecs               []auditProcessorRecord
+	crossNetworkFileBlocked bool
+	directoryPreparationErr *Error
 }
 
 type processingContext struct {

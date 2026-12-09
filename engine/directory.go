@@ -117,6 +117,8 @@ func (s *snapshotReader) Close() {
 	}
 }
 
+var errDirectoryCrossNetworkLimit = crossNetworkFileLimitError()
+
 // prepareDirectory consumes no input reference and returns one new content
 // reference. All payload bytes are reserved and copied by ImportContent.
 func (e *Engine) prepareDirectory(ctx context.Context, c *contentObj, entry *submissionEntry) (*contentObj, *Error) {
@@ -134,6 +136,9 @@ func (e *Engine) prepareDirectory(ctx context.Context, c *contentObj, entry *sub
 	}
 	if !allowed {
 		return nil, newErr(CodeSyncDisabled, "directory send is disabled by backend policy")
+	}
+	if settings.Sync.CrossNetworkFileMaxBytes == 0 {
+		return nil, errDirectoryCrossNetworkLimit
 	}
 	e.setSubmissionStage(entry, "scanning")
 	if err := e.directoryProbe.observe(ctx, "scan"); err != nil {
@@ -155,6 +160,9 @@ func (e *Engine) prepareDirectory(ctx context.Context, c *contentObj, entry *sub
 		}
 		v := directory.Entry{Root: root, Path: entry.Path, Directory: entry.Directory, Size: entry.Size}
 		if !entry.Directory {
+			if entry.Size > settings.Sync.CrossNetworkFileMaxBytes-total {
+				return errDirectoryCrossNetworkLimit
+			}
 			if len(in.Files) >= directory.MaxFiles || entry.Size > settings.Limits.fileByteLimit() || entry.Size < 0 {
 				return newErr(CodeLimitExceeded, "directory file limit exceeded")
 			}

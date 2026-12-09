@@ -206,6 +206,8 @@ const (
 	ReasonDetailLimit           = "detail_limit"
 	ReasonTargetIDUnavailable   = "target_identity_unavailable"
 	ReasonUnknown               = "unknown"
+
+	ReasonLargeFileAutoSyncBlocked = "large_file_auto_sync_blocked"
 )
 
 var allowedReasons = map[string]struct{}{
@@ -258,6 +260,8 @@ var allowedReasons = map[string]struct{}{
 	ReasonDetailLimit:           {},
 	ReasonTargetIDUnavailable:   {},
 	ReasonUnknown:               {},
+
+	ReasonLargeFileAutoSyncBlocked: {},
 }
 
 // NormalizeReason maps any string to an allowlisted reason code. Unknown inputs

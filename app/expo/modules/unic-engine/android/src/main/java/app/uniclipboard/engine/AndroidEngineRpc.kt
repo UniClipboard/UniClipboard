@@ -223,10 +223,9 @@ internal object AndroidEngineRpc {
       return engine.importFileSource(name, mime, true, AndroidContentFileOpener(context, uri, size, version))
     }
 
-    // Some providers supply a stream with no length. Stage it within the same
-    // limits the Engine applies when importing a file of known size.
-    val limits = JSONObject(engine.state).getJSONObject("settings").getJSONObject("value").getJSONObject("limits")
-    val maxBytes = minOf(Mobile.fileImportMaxBytes(), limits.getLong("max_total_bytes"))
+    // Some providers supply a stream with no length. Bound local staging by
+    // the Engine's local file import limit.
+    val maxBytes = Mobile.fileImportMaxBytes()
     val staged = try {
       File.createTempFile("unic-picked-file-", ".tmp", context.cacheDir)
     } catch (_: IOException) {

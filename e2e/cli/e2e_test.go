@@ -143,6 +143,7 @@ type node struct {
 	cmd             *exec.Cmd
 	done            chan struct{}
 	rv              string
+	managedCache    bool
 }
 
 func (n *node) env() []string {
@@ -155,8 +156,11 @@ func (n *node) env() []string {
 		boardDir = ""
 	}
 	return append(os.Environ(), "UNIC_HOME="+n.home, "UNIC_SOCK="+n.sock,
-		"UNIC_MOCK_CLIPBOARD_DIR="+boardDir, "UNIC_RENDEZVOUS_URL="+rv)
+		"UNIC_MOCK_CLIPBOARD_DIR="+boardDir, "UNIC_RENDEZVOUS_URL="+rv,
+		"UNIC_E2E_DOWNLOADS_DIR="+n.downloadsDir(), "UNIC_E2E_MANAGED_RECEIVE_CACHE="+strconv.FormatBool(n.managedCache))
 }
+
+func (n *node) downloadsDir() string { return n.home + "-downloads" }
 
 func setup(env *testscript.Env) error {
 	st := &state{work: env.WorkDir, nodes: map[string]*node{}, async: map[string]*asyncRun{}}
@@ -260,10 +264,12 @@ func commands() map[string]func(*testscript.TestScript, bool, []string) {
 		"external-ref":         cmdExternalRef,
 		"file-path":            cmdFilePath,
 		"history-age":          cmdHistoryAge,
+		"history-budget-fill":  cmdHistoryBudgetFill,
 		"cache-link":           cmdCacheLink,
 		"config-conflict":      cmdConfigConflict,
 		"file-wait":            cmdFileWait,
 		"board-set":            cmdBoardSet,
+		"audit-file-blocked":   cmdAuditFileBlocked,
 		"board-wait":           cmdBoardWait,
 		"board-select":         cmdBoardSelect,
 		"gen-tree":             cmdGenTree,
@@ -289,13 +295,13 @@ func commands() map[string]func(*testscript.TestScript, bool, []string) {
 	}
 }
 
-// node-start <name>: start a unicd with its own state directory (taken from
+// node-start <name> [managed-cache]: start a unicd with its own state directory (taken from
 // <name>/ in the case's files, so config.toml and plugins can be preloaded)
 // and an empty directory-backed clipboard, and wait for its socket.
 // Starting a stopped node again keeps its state: that is a restart.
 func cmdNodeStart(ts *testscript.TestScript, neg bool, args []string) {
-	if len(args) != 1 {
-		ts.Fatalf("usage: node-start name")
+	if len(args) < 1 || len(args) > 2 || (len(args) == 2 && args[1] != "managed-cache") {
+		ts.Fatalf("usage: node-start name [managed-cache]")
 	}
 	st := stateOf(ts)
 	st.mu.Lock()
@@ -305,6 +311,9 @@ func cmdNodeStart(ts *testscript.TestScript, neg bool, args []string) {
 		n = &node{name: args[0], home: filepath.Join(st.work, args[0]), rv: st.rv, nativeClipboard: args[0] == nativeNode}
 		n.sock = filepath.Join(st.work, "."+args[0]+".sock")
 		st.nodes[args[0]] = n
+	}
+	if len(args) == 2 {
+		n.managedCache = true
 	}
 	st.mu.Unlock()
 	if n.done != nil {
@@ -333,6 +342,7 @@ func cmdNodeStart(ts *testscript.TestScript, neg bool, args []string) {
 		}
 	}
 	ts.Check(os.MkdirAll(filepath.Join(n.home, "board"), 0o700))
+	ts.Check(os.MkdirAll(n.downloadsDir(), 0o700))
 	cfgPath := filepath.Join(n.home, "config.toml")
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil && !os.IsNotExist(err) {

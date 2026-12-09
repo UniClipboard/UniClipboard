@@ -439,6 +439,8 @@ export interface CloudRelayUsageSnapshot {
 export interface SyncSettings {
   directories: DirectorySyncSettings;
   relay?: RelaySyncSettings;
+  lan_direct: { enabled: boolean };
+  cross_network_file_max_bytes: number;
   enabled: boolean;
   automatic: boolean;
   on_restore: boolean;
@@ -460,21 +462,15 @@ export interface HistoryCleanupSettings {
   excluded_tags: string[];
 }
 
-export interface FileCacheSettings {
+export interface StorageSettings {
   max_bytes: number;
-}
-
-export interface LimitsSettings {
-  max_file_bytes: number;
-  max_total_bytes: number;
 }
 
 export interface EngineSettings {
   history: HistoryCleanupSettings;
-  file_cache: FileCacheSettings;
+  storage: StorageSettings;
   device_name: string;
   rendezvous_url: string;
-  limits: LimitsSettings;
   sync: SyncSettings;
   backend_policies: Record<string, BackendSyncPolicy>;
 }

@@ -1,12 +1,12 @@
-# 用例: File cache ownership and quota
-# 目的: Bound default cache without deleting custom received files.
+# 用例: File cache and receive ownership
+# 目的: Verify cleanup and ownership boundaries for managed and user-owned files.
 # 流程:
-#   1. Receive files with a small quota and release the clipboard pin.
+#   1. Clear interrupted Engine writes and receive files into the legacy managed cache.
 #   2. Change to a custom receive directory and delete its history.
 #   3. Restart with cleanup enabled and compare the custom files.
 # 期望:
-#   - Default quota rejects files when protected payloads fill the cache.
-#   - Releasing pins permits unified deletion of files and bound history.
+#   - Startup reclaims private staging files and leaves unrelated paths intact.
+#   - Managed files remain available through their history references after restart.
 #   - Custom receives ignore the default quota and survive history deletion and restart.
 # 不应:
 #   - Cleanup follows a symlink or deletes files outside the default directory.
@@ -36,22 +36,16 @@ node-start alpha
 ! exists alpha/inbox/unic-recv/clip-interrupted
 cmp alpha/inbox/holiday-photos/keep.txt reset.txt
 cmp outside/keep.txt reset.txt
-node-start beta
+node-start beta managed-cache
 pair alpha beta
-u beta config set file_cache.max_bytes 150
 genfile rand one.bin 100
 board-set alpha files one.bin
 board-wait beta files one.bin
 file-path beta ONE
 genfile rand two.bin 110
 board-set alpha files two.bin
-! board-wait beta files two.bin
-u beta dev copy clear
-u alpha dev copy reset
-board-wait beta text reset.txt
-board-set alpha files two.bin
 board-wait beta files two.bin
-! exists $ONE
+cmp $ONE one.bin
 file-path beta TWO
 node-stop beta KILL
 node-start beta
@@ -59,7 +53,7 @@ cmp $TWO two.bin
 u beta h list --json
 ! stdout '"available":false'
 mkdir custom
-u beta config set inbox '"'$WORK'/custom"'
+u beta config set storage.inbox '"'$WORK'/custom"'
 node-stop beta
 node-start beta
 until alpha 'online' device list
@@ -75,7 +69,7 @@ u beta dev copy clear
 node-stop beta
 node-start beta
 cmp $CUSTOM custom.bin
-u beta config set inbox '""'
+u beta config set storage.inbox '""'
 node-stop beta
 node-start beta
 cmp $CUSTOM custom.bin

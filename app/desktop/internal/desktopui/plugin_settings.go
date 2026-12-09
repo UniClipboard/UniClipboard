@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/engine"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -474,7 +475,8 @@ func (d *viewState) syncPluginPolicy(c *ui.Context, k desktopkit.Kit, id string,
 	}
 	name := d.tr("同步策略")
 
-	if p.revision != l.config.Revision {
+	hasPluginThreshold := id != string(engine.BackendTailcat)
+	if hasPluginThreshold && p.revision != l.config.Revision {
 		p.revision = l.config.Revision
 		p.threshold = strconv.FormatFloat(float64(instance.Sync.AutoFileMaxBytes)/(1<<20), 'f', -1, 64)
 		p.thresholdError = ""
@@ -489,6 +491,9 @@ func (d *viewState) syncPluginPolicy(c *ui.Context, k desktopkit.Kit, id string,
 			instance.Sync.Text = &text
 			instance.Sync.Images = &images
 			instance.Sync.Files = &files
+		}
+		if !hasPluginThreshold {
+			return
 		}
 		k.SettingsRow(c.Key("threshold"), desktopkit.SettingsRowProps{Label: d.tr("自动文件传输阈值（MB）"), Description: d.tr("0 表示不增加限制。逐个文件检查。任一文件超限时跳过整次自动发送。主动发送不受此阈值限制。") + " " + d.tr("输入后按回车保存。")}, nil, func() {
 			field := k.TextField(c, desktopkit.TextFieldProps{Label: d.tr("自动文件传输阈值（MB）"), Value: &p.threshold, Disabled: l.showBusy(), Error: d.tr(p.thresholdError)})

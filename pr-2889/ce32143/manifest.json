@@ -1,0 +1,233 @@
+{
+  "generatedAt": "2026-12-09T11:05:34Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷剪贴板现在可展示条目的来源应用名称与图标，并在图片预览和多选队列中提供对应标识。",
+  "changedFiles": [
+    "app/desktop/internal/desktopdemo/demoapi/seed.go",
+    "app/desktop/internal/desktopdemo/fixtures/data.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/quick_panel_image.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_source_app_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "快捷面板条目从实时记录投影来源应用信息；合成种子也补充了应用名称、标识和图标，页面可预览有图标、仅有名称及无来源应用等情况。"
+    },
+    {
+      "surface": "quick-panel 图片预览",
+      "reason": "图片预览信息胶囊新增来源应用图标和名称。"
+    },
+    {
+      "surface": "quick-panel 多选队列",
+      "reason": "多选队列条目新增来源应用图标，缺少图标但有应用名称时显示通用图标。"
+    }
+  ],
+  "reviewHints": [
+    "检查快捷面板条目中的应用图标与来源名称是否清晰、对齐，尤其是来源信息缺失或仅有名称时的回退表现。",
+    "切换到图片条目及多选队列，确认新增来源标识不会挤压标题或预览元数据，并留意图标圆角和单行截断效果。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-light",
+      "title": "快捷剪贴板来源应用标识（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.603778567,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下条目来源标识的初始布局",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看图片预览与来源标识布局",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "查看快捷面板图片条目及多选队列中的来源应用标识。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看快捷面板中的条目与当前布局",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下条目来源标识的初始布局",
+          "target": "quick-panel-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中图片条目，检查图片预览中的来源应用标识",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看图片预览与来源标识布局",
+          "target": "quick-panel-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入多选，检查队列中的来源标识",
+          "target": "多选",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "将另一条目加入多选队列",
+          "target": "历史：HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "将图片条目加入多选队列，检查其来源标识布局。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看快捷面板图片条目及多选队列中的来源应用标识。",
+          "target": "quick-panel-light-03-step-8.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-dark",
+      "title": "快捷剪贴板来源应用标识（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.477538237,
+      "mp4": "quick-panel-dark.mp4",
+      "gif": "quick-panel-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "先查看深色主题下来源应用标识在历史列表中的整体对比度与布局。",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-dark-02-step-3.png",
+          "name": "step-3",
+          "caption": "观察图片预览信息与来源标识的深色主题表现。",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "检查多选队列的图标对比度、间距及整体布局。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-dark-04-step-8.png",
+          "name": "step-8",
+          "caption": "记录当前深色主题下的多选队列及图片条目标识。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-dark-05-step-10.png",
+          "name": "step-10",
+          "caption": "检查图片预览及队列回退图标的深色对比度和布局。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "先查看深色主题下来源应用标识在历史列表中的整体对比度与布局。",
+          "target": "quick-panel-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停图片条目，检查图片预览及来源应用信息胶囊。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察图片预览信息与来源标识的深色主题表现。",
+          "target": "quick-panel-dark-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入多选模式，检查队列中的回退图标。",
+          "target": "多选",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "将文本条目加入多选队列，查看其来源标识。",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再加入图片条目，检查多选队列中无来源图标时的回退图标。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查多选队列的图标对比度、间距及整体布局。",
+          "target": "quick-panel-dark-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前深色主题下的多选队列及图片条目标识。",
+          "target": "quick-panel-dark-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停图片条目，查看来源应用标识与图片预览信息胶囊。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查图片预览及队列回退图标的深色对比度和布局。",
+          "target": "quick-panel-dark-05-step-10.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

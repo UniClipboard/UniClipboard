@@ -190,6 +190,7 @@
     "receivingCardLabel": "Receiving",
     "sendingCardBadge": "↑ Sending {{percent}}%",
     "routeP2P": "P2P Direct",
+    "routeLanDirect": "LAN Direct",
     "routeRelay": "Relay",
     "routeHybrid": "Hybrid",
     "etaSeconds": "{{seconds}}s left",

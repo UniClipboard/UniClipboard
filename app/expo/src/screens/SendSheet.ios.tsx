@@ -39,6 +39,7 @@ import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import { SendDeviceAvatar } from './SendDeviceAvatar';
 import { recordSendDeviceUsage } from './sendDeviceUsage';
+import { useSendSheetStore } from './sendSheetStore';
 import type { SendSession } from './sendSession';
 import { useHistorySend } from './useHistorySend';
 import {
@@ -297,12 +298,12 @@ export function SendSheet({
     const route = routes.size === 1 ? Array.from(routes)[0] : routes.size > 1 ? 'hybrid' : '';
     const { contentKind, contentTitle } = buildContentSummary();
 
-    lastLiveActivitySig.current = `sending|8|${targetSummary}|0|0|${route}`;
+    lastLiveActivitySig.current = `sending|0|${targetSummary}|0|0|${route}`;
     void unicEngineNative.updateSendLiveActivity({
       contentTitle,
       contentKind,
       phase: 'sending',
-      progress: 0.08,
+      progress: 0,
       targetSummary,
       targetCount: targets.length,
       succeededCount: 0,
@@ -437,6 +438,7 @@ export function SendSheet({
           startLiveActivityImmediately(trackIds);
           historySend.trackOperation(res.submission.operation_id, trackIds, 'File');
         } else {
+          if (res.selectDeviceFor) useSendSheetStore.getState().open({ item: res.selectDeviceFor });
           dismiss();
         }
       }
@@ -676,9 +678,9 @@ export function SendSheet({
                       if (pendingCancel) {
                         statusText = t('share:send.tapAgainToCancel');
                       } else if (phase === 'sending') {
-                        statusText = t('share:send.sendingPercent', {
-                          percent: Math.round(progress * 100),
-                        });
+                        statusText = progress > 0
+                          ? t('share:send.sendingPercent', { percent: Math.round(progress * 100) })
+                          : t('share:send.sending');
                       } else if (phase === 'failed') {
                         statusText = t('share:send.failedRetry');
                       } else if (phase !== 'idle') {

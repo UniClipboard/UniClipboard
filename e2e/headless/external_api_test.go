@@ -217,6 +217,8 @@ func (r *externalFixture) node(t *testing.T) *externalNode {
 	r.nodes++
 	home := filepath.Join(r.root, fmt.Sprint(r.nodes))
 	need(t, os.Mkdir(home, 0o700))
+	inbox := filepath.Join(r.root, fmt.Sprintf("received-%d", r.nodes))
+	need(t, os.Mkdir(inbox, 0o700))
 	discovery := filepath.Join(r.root, fmt.Sprintf("source-home-%d", r.nodes))
 	need(t, os.Mkdir(discovery, 0o700))
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -228,7 +230,8 @@ func (r *externalFixture) node(t *testing.T) *externalNode {
 		"HOME="+discovery, "USERPROFILE="+discovery, "XDG_DATA_HOME="+filepath.Join(discovery, "data"),
 		"LOCALAPPDATA="+filepath.Join(discovery, "local"), "UC_PROFILE=")
 	n := &externalNode{fixture: r, home: home, listen: listen, env: env, local: api.NewClient(socket)}
-	need(t, os.WriteFile(filepath.Join(home, "config.toml"), fmt.Appendf(nil, "[telemetry]\nenabled = false\n[external_api]\nlisten = %q\n", listen), 0o600))
+	cfg := fmt.Appendf(nil, "[telemetry]\nenabled = false\n[external_api]\nlisten = %q\n[storage]\ninbox = %q\n", listen, inbox)
+	need(t, os.WriteFile(filepath.Join(home, "config.toml"), cfg, 0o600))
 	if _, err = n.command(t, "migrate", "--initialize-empty", "--target", home, "--json"); err != nil {
 		var exited *exec.ExitError
 		var diagnostic struct{ Reason string }

@@ -528,7 +528,7 @@ An updated receiver makes no transfer-scoped Relay HTTP requests while an assemb
 | `sync.relay.enabled` | `false` (enabled automatically after Cloud sign-in unless `--no-relay`, or when configuring manual/self-hosted relay) | Zero relay network requests or staging overhead when false |
 | `sync.relay.url` | `""` (official `https://relay.uniclipboard.app` or Cloud-advertised HTTPS origin) | Official mode when empty (UI hides access-key controls; Engine receives a runtime view of the Cloud session. The session stores its trusted HTTPS origins and origin-bound credentials in `cloud-session.json`. The URL configuration stays in `config.toml`); custom `sync.relay.url` or `UNIC_RELAY_URL` selects a static explicit target |
 | `sync.relay.access_key` | `""` | Optional manual Cloud API key (`uc_ak_...`) or self-hosted `X-Unic-Relay-Key` (or `UNIC_RELAY_ACCESS_KEY`); only sent to an explicit `sync.relay.url` / `UNIC_RELAY_URL` origin or the fixed default `https://relay.uniclipboard.app` when empty (never sent to expired/non-default Cloud-advertised origins), cleared on origin change when omitted in `Replace`, and never serialized in logs/status DTOs |
-| `sync.relay.max_bytes` | `25 MiB`（官方默认） | 不得超过 `limits.max_total_bytes`；自托管可调大 |
+| `sync.relay.max_bytes` | `25 MiB` | At most `100 MiB` of ciphertext per transfer, including the encrypted clip header and chunk authentication tags. Files also obey `sync.cross_network_file_max_bytes`. |
 | `SINGLE_CHUNK_THRESHOLD` | `2 MiB` | ≤ 2 MiB 走 1-RTT 单块上传 |
 | `DEFAULT_CHUNK_SIZE` | `1 MiB` | 允许范围 `256 KiB .. 4 MiB` |
 | `MAX_CHUNKS` | `4096` | 超过拒绝 |

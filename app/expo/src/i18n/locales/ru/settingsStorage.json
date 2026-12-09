@@ -9,7 +9,6 @@
     "clearDialogTitle": "Очистить кеш",
     "clearDialogMessage": "Очистить папку кеша? Все кешированные файлы будут удалены.",
     "sectionHeader": "Кеш",
-    "capLabel": "Лимит кеша",
     "iosUsageLabel": "Занято",
     "clearing": "Очистка…"
   },

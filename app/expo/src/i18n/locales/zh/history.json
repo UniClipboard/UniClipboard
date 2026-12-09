@@ -187,6 +187,7 @@
     "receivingCardLabel": "接收中",
     "sendingCardBadge": "↑ 发送中 {{percent}}%",
     "routeP2P": "P2P 直连",
+    "routeLanDirect": "局域网直传",
     "routeRelay": "Relay 中转",
     "routeHybrid": "Hybrid",
     "etaSeconds": "剩余 {{seconds}} 秒",

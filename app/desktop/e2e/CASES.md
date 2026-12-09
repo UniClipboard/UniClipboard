@@ -18,7 +18,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [boardui-states](#boardui-states) | view | Exercise fixed-source BoardUI component variants and narrow reduced-motion behavior through the public native API. |
 | [boardui-surfaces](#boardui-surfaces) | view | Retain full-view hover feedback, pointer-exit reset, visible actions and send-popup cancellation in the unified BoardUI design system. |
 | [boardui-theme](#boardui-theme) | view | Resolve custom light/dark tokens through public controls, application composition and native mygo defaults. |
-| [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
+| [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and verify the global cross-network file limit. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
 | [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
 | [data-binding](#data-binding) | process | History, tags, tag color persistence, restore, pairing, resend and reconnect through real services. |
@@ -79,7 +79,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [standalone-quick-panel-native](#standalone-quick-panel-native) | native | Public unic-desktop --quick-panel opens a native Quick Panel window against standalone unicd without tray or GUI, searches and previews text/image/file history, copies to the isolated directory board, focuses without hiding on repeat launch, and keeps unicd and standby panel alive after dismissal. |
 | [startup-chrome](#startup-chrome) | view | Keep the loading matrix and error page immersive on Windows, Linux, and macOS. |
 | [startup-lifecycle](#startup-lifecycle) | process | Ownership, CLI login registration, background intent, lightweight launch and process cleanup. |
-| [storage-cleanup-settings](#storage-cleanup-settings) | native | Keep cleanup rules inactive when cleanup is off while preserving the independent cache quota. |
+| [storage-cleanup-settings](#storage-cleanup-settings) | native | Keep cleanup rules inactive when cleanup is off and distinguish app storage from user-owned downloads. |
 | [system-clipboard-formats](#system-clipboard-formats) | native | Prove native MIME capture and application without shared-clipboard propagation. |
 | [system-clipboard-receive](#system-clipboard-receive) | native | Verify incoming production synchronization reaches the native clipboard without sender echo. |
 | [system-clipboard-target](#system-clipboard-target) | native | Prove actual cross-application insertion independently from clipboard application. |
@@ -311,11 +311,11 @@ acceptance boardui boardui-theme
 
 Built-in Tailcat policy through Desktop settings
 
-Steps: Toggle each content permission, validate Engine decisions, check directory grouping and total-byte threshold, then reopen Desktop.
+Steps: Toggle each permission, connect a peer, check local history and audit for oversized copies, then reopen Desktop.
 
-Expected: Saved policies persist; Engine decisions change immediately; manual sends bypass only the automatic threshold.
+Expected: Saved policies persist; below-limit files arrive; oversized files and directories remain local.
 
-Forbidden: Fixture settings, unsupported Tailcat disablement, altered global permissions, or false runtime success.
+Forbidden: A duplicate plugin size control, oversized payload reaching the peer, or a missing audit reason.
 
 ```text
 start
@@ -360,41 +360,24 @@ ui-enabled switch '同步文件与文件夹'
 ui-click switch '同步文件与文件夹'
 config-equals plugins.instances.builtin.tailcat.sync.files true
 plugin-probe directory no_targets
-ui-enabled textField '自动文件传输阈值（MB）'
-ui-click textField '自动文件传输阈值（MB）'
-ui-set textField '自动文件传输阈值（MB）' '-1'
-ui-key Enter
-ui-wait text '请输入 0 到 4096 之间的整数。'
-ui-invalid textField '自动文件传输阈值（MB）'
-config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 0
-ui-enabled textField '自动文件传输阈值（MB）'
-ui-click textField '自动文件传输阈值（MB）'
-ui-set textField '自动文件传输阈值（MB）' '1'
-ui-key Enter
-config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 1048576
+ui-absent textField '自动文件传输阈值（MB）'
 connect-policy-peer
 plugin-auto-probe file auto_file_too_large
-plugin-probe large-file queued
+plugin-auto-probe multi-file auto_file_too_large
+plugin-auto-probe file queued
 ui-click button 设置
 ui-click listItem 同步
+ui-value popUpButton 跨网文件同步上限 '100 MiB（默认）'
+config-equals sync.cross_network_file_max_bytes 104857600
+ui-enabled switch 局域网大文件直传
+config-equals sync.lan_direct.enabled true
+ui-click switch 局域网大文件直传
+config-equals sync.lan_direct.enabled false
 ui-enabled switch 自动同步目录
 ui-click switch 自动同步目录
 config-equals sync.directories.automatic true
-ui-click button 插件
-ui-click listItem 'Tailcat 同步'
 plugin-auto-probe directory auto_file_too_large
-plugin-probe large-directory queued
-ui-enabled textField '自动文件传输阈值（MB）'
-ui-click textField '自动文件传输阈值（MB）'
-ui-set textField '自动文件传输阈值（MB）' '0'
-ui-key Enter
-config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 0
 plugin-auto-probe directory queued
-ui-enabled textField '自动文件传输阈值（MB）'
-ui-click textField '自动文件传输阈值（MB）'
-ui-set textField '自动文件传输阈值（MB）' '1'
-ui-key Enter
-config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 1048576
 screenshot tailcat-saved
 stop-policy-peer
 restart-desktop
@@ -404,7 +387,9 @@ ui-enabled listItem 'Tailcat 同步'
 ui-click listItem 'Tailcat 同步'
 ui-wait switch '同步文本'
 ui-absent switch '启用Tailcat 同步'
-config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 1048576
+ui-absent textField '自动文件传输阈值（MB）'
+config-equals sync.cross_network_file_max_bytes 104857600
+config-equals sync.lan_direct.enabled false
 plugin-probe text no_targets
 screenshot tailcat-reopened
 ```
@@ -1653,7 +1638,7 @@ Native cleanup control state and persistence
 
 Steps: Open real storage settings, verify disabled rules, enable cleanup, disable it again, restart and reopen.
 
-Expected: Age/count/tag controls follow the cleanup switch; cache quota stays enabled; the saved choice survives restart. The confirmed clear action removes the current history even while automatic cleanup is off.
+Expected: Age/count/tag controls follow the cleanup switch; the app storage limit and receive folder stay visible. The saved choice survives restart. The confirmed clear action removes the current history even while automatic cleanup is off.
 
 Forbidden: Active cleanup-rule controls while cleanup is off, lost settings, or claims of native file deletion coverage.
 
@@ -1661,14 +1646,18 @@ Forbidden: Active cleanup-rule controls while cleanup is off, lost settings, or 
 start
 submit text 'UNIC-D cleanup settings synthetic'
 ui-wait listItem 'UNIC-D cleanup settings synthetic'
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 存储与备份
 ui-click listItem 存储与备份
 config-equals history.auto_cleanup false
+config-equals storage.max_bytes 4294967296
+config-equals storage.inbox '""'
+ui-wait text '接收文件保存目录'
 ui-disabled popUpButton 历史保留时间
 ui-disabled popUpButton 最大历史条目数
 ui-disabled button '保留 #文本'
-ui-enabled popUpButton 单设备缓存配额
+ui-enabled popUpButton 应用存储上限
 screenshot cleanup-off
 ui-enabled switch 自动清理历史
 ui-click switch 自动清理历史
@@ -1680,16 +1669,17 @@ ui-enabled switch 自动清理历史
 ui-click switch 自动清理历史
 config-equals history.auto_cleanup false
 restart-desktop
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 存储与备份
 ui-click listItem 存储与备份
 config-equals history.auto_cleanup false
 ui-disabled popUpButton 历史保留时间
 ui-disabled popUpButton 最大历史条目数
 ui-disabled button '保留 #文本'
-ui-enabled popUpButton 单设备缓存配额
+ui-enabled popUpButton 应用存储上限
 screenshot persisted-after-restart
+ui-reveal button 清空历史
 ui-enabled button 清空历史
 ui-click button 清空历史
 ui-wait button 确认清空

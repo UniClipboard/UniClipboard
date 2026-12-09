@@ -130,6 +130,12 @@ The CLI is organized by user intent with grouped top-level help, uniform per-com
 
 `send --to all|DEVICE` goes through the normal sync path. `CommitRequest.DeviceIDs` limits the send to named paired devices; unknown, repeated or empty selections are `invalid_argument`. Only peer-session backends honor it.
 
+The service applies the cross-network file limit to paired-device sends and
+receives. The service saves received files in the active `storage.inbox`, which
+defaults to the system Downloads directory's `Unic` child. History holds an
+external reference to the completed file. See the [storage configuration
+contract](../contracts/local-service-contract.md#cross-network-file-and-storage-configuration).
+
 `send` without `--to` and `recv CODE|LINK` run a temporary transfer with a peer that has no unic device identity, such as the page at `try.uniclipboard.app`. It speaks the page's pull protocol (`internal/webtransfer`: frames, offer, SHA-256 verification, 20 MiB and 50 items per transfer). The sender listens on a fresh random-key tailcat endpoint (`internal/tcnet/ephemeral.go`) that accepts every virtual port and serves one receiver. When rendezvous accepts the ticket, a 6-digit code aliases it for at most five minutes with ticket kind `uc-web-try`; otherwise the sender prints only a link. Bare tailcat addresses cannot initiate a pull. `recv` accepts links or ticket fragments (`#c=…&k=…`); `recv` refuses a `unic-pair` code and `device add` refuses a transfer code.
 
 The receiver admits the offer through `Engine.AdmitTransfer` before reading data, writes files into a private inbox directory and completes into the ordinary received pipeline. History origin is `external` with plugin ID `unic.transfer`. The transfer never creates a device or trust. The sender keeps its prepared transfer payload in memory. Delivery means that the receiver verified payload hashes and sent a protocol ACK. The ACK precedes receiver file placement and pipeline completion; it does not prove history persistence or system clipboard application. Addresses, tokens, codes and links are never logged.
@@ -157,7 +163,7 @@ There is no idle timeout, durable counter or configuration setting.
 Acquisition shares one profile transition lock (`service-transition.lock`) with desktop startup. It covers probing, launch and lease admission. The service serializes last release and new admission with its own internal lock. Commands do not hold the transition lock while business work runs.
 Desktop startup refuses a CLI-temporary generation and leaves its clients running. It never promotes or replaces that generation. Retry after the command retires its temporary service.
 
-Commands that start a paired-device send observe only their own Engine operation and report `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted` or `none`. An operation-query error returns a command error without a send report; it does not prove that the local commit failed.
+Commands that start a paired-device send observe only their own Engine operation and report `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted` or `none`. LAN Direct sends renew the command's wait budget with data activity. The displayed progress follows the receiver-verified byte count. An operation-query error returns a command error without a send report; it does not prove that the local commit failed.
 Interactive `pair`, `device add` (issuer, code joiner, or ticket joiner), and 0–1 argument `device approve` hold their service lease through code wait, fingerprint review, and the connection wait. After local approval, the CLI waits for a connection for up to two minutes under either service lifetime. The last lease release stops a temporary service. A persistent service remains available for later sync.
 Noninteractive joins use manual approval. A waiting temporary service can accept local approval through a second terminal. Noninteractive `device add` without an argument and `dev logs level --for` each hold a temporary generation for an announced window.
 Exact DTOs, budgets and exit codes are in the [local service contract](../contracts/local-service-contract.md#service-lifecycle).
@@ -252,7 +258,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `e2e/webinterop` | unic against the real page code under bun |
 | `internal/localcontent` | Local snapshot import and file-reference conversion |
 | `internal/clipboardintegration` | UI-independent observation/application state machine and IPC client |
-| `e2e/headless` | Production-binary, multi-process acceptance and manifest |
+| `e2e/headless` | Production-binary, multi-process acceptance with per-node receive directories and a manifest |
 | `tools/package` | Shared headless binaries and optional desktop archives |
 
 ## Specifications

@@ -9,7 +9,6 @@
     "clearDialogTitle": "Clear cache",
     "clearDialogMessage": "Are you sure you want to clear the cache directory? This will delete all cached files.",
     "sectionHeader": "Cache",
-    "capLabel": "Cache limit",
     "iosUsageLabel": "Cache usage",
     "clearing": "Clearing…"
   },

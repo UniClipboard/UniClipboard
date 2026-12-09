@@ -188,7 +188,7 @@ func (s *Subscription) Close() error
 
 `UpdateSettingsRequest{ExpectedRevision, Value}` 替换完整配置，修订不匹配报 `conflict`；验证失败无字段生效。返回 `SettingsState{Revision, Value}`。名称仅影响之后的握手；端点仅影响之后的新配对码请求；大小限制在新传输开始时取快照。在途传输不追溯。同步开关过滤规则沿用 0002。
 
-DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Options.History`，见历史契约。桌面配置中的 inbox 修改继续显示需重启。文件加载失败信息由桌面配置层持有，不能作为 SDK 配置状态的底层错误直接转发。
+DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Options.History`，见历史契约。桌面配置中的 `storage.inbox` 修改继续显示需重启。文件加载失败信息由桌面配置层持有，不能作为 SDK 配置状态的底层错误直接转发。
 
 `RuntimeState` 为 `active` 或 `suspended`，默认 active。suspended 禁止新网络操作并关闭现有监听和会话；active 后重新建立监听与重连。`Sync.Enabled=false` 仍保留连接，新的提交返回 `sync_disabled`，新接收读完丢弃。已开始传输不因同步开关变化回滚，应用前还须重新检查开关。
 
@@ -261,7 +261,7 @@ Paired device queries include the optional `Device.Info` field (`device_info` in
 - Text and HTML require valid UTF-8. PNG and JPEG require valid image configuration headers. TIFF requires a valid header and first directory offset. WebP, GIF, HEIC, and HEIF require bounded streaming container-structure validation without pixel decoding. Engine streams the six non-PNG image formats into private files and preserves the original MIME and bytes. A content item can contain one representation per MIME type. Duplicate formats and empty content return `invalid_argument`. Different representations are alternatives for the same content.
 - 不遍历文件夹，不接受目录输入。文件名称只用作展示和安全落盘名称，不用作路径；消除目录分隔、`.`、`..` 等路径语义，重复名可存在且 PartID 不同。
 - A regular file may contain zero bytes. A nonempty set of zero-byte files is content and must follow the same receive, history and export path as other files. Empty representations and a snapshot without parts remain invalid.
-- Import reads exactly the declared size and requires end of stream. Short reads, extra bytes and read errors fail. The caps are 128 MiB per JPEG, TIFF, WebP, GIF, HEIC, or HEIF representation, 64 MiB per other representation, 4 GiB total and 4096 parts. One file can occupy the entire total. Import enforces the configured total limit and Engine storage budget. The configured per-file limit applies when transfer starts, so a larger local source can still be imported.
+- Import reads exactly the declared size and requires end of stream. Short reads, extra bytes and read errors fail. The caps are 128 MiB per JPEG, TIFF, WebP, GIF, HEIC, or HEIF representation, 64 MiB per other representation, 4 GiB of owned payload and 4096 parts. A file with a persistent source reference can exceed the owned-byte limit because local history stores only the reference. Transfer admission applies its own file and protocol limits.
 - The Images policy applies to PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF. Clipboard writes require the host to declare support for the representation's MIME type. JPEG and TIFF use `original_images` paired transport. WebP, GIF, HEIC, and HEIF require `original_images_v2`. Legacy plugin backends and plugin-facing format and part lists omit these original representations. The built-in image export action can read them through the same content lease.
 - The [original clipboard image contract](original-image-contract.md) specifies container validation, file/image distinction, and native capture and write-back boundaries. Container validation checks structure and declared MIME without decoding pixels.
 - Import 返回 `ContentHandle{Content: ContentDescriptor, LeaseID}`。Descriptor 包含 ID、各 part 的 PartID、Kind（representation/file）、MIME、Name、Size、是否引用（Referenced）和总大小；不含字节、路径和 hash。
@@ -481,12 +481,11 @@ The numbered notes below record the initial SDK implementation. Use the linked f
 
 [0011](../decisions/proposed/0011-v1-history-migration.md) 的独立 CLI 使用 `Options.MigrationMode` 获取目标目录锁并离线导入。`ImportHistory`、`LookupHistoryImport`、`ImportHistoryTags` 与 `ListHistoryTags` 的契约见[本机历史契约](history-contract.md)。该模式禁止 Start，不启动网络或插件，不应用剪贴板。
 
-## Sync settings and file ownership (0016, CLI implemented)
+## Sync settings and file ownership
 
-`SyncSettings` includes Enabled, Automatic, OnRestore, Files, and Introductions.
-`FileCacheSettings` includes MaxBytes. Unified history cleanup controls retention.
-The sync defaults are true, true, false, true and true respectively. The default file-cache quota is 500 MB.
-The default per-file limit for paired sync is 1 GiB. `limits.max_file_bytes = 0` removes the separate per-file limit. The configured content total, the 4 GiB protocol total and storage quotas still apply. Source import uses the total and storage limits without applying the transfer-only file setting. Temporary transfers use the separate limits in the [local service contract](local-service-contract.md).
+`SyncSettings.CrossNetworkFileMaxBytes` defaults to 100 MiB. It accepts 0 to 100 MiB. Zero disables file batches on the cross-network sync path, including zero-byte files and empty directory batches. The limit counts the combined bytes of all files in a batch. The Engine enforces it before automatic backend dispatch, before built-in peer payload sends, and at peer and Relay receive admission.
+An oversized automatic copy retains its local history under the existing history policy, records `large_file_auto_sync_blocked`, and skips every backend. Ordinary peer-session sends return `limit_exceeded` above the same threshold. Explicit external-channel submits use the channel's capabilities and limits. Directory preparation has its own shared file-batch check.
+The 64 MiB representation guard, 128 MiB original-image guard and 4 GiB total protocol guard continue to apply. Local source references use the local import rules. Temporary transfers use separate limits in the [local service contract](local-service-contract.md).
 `SyncRestoredHistory` requires the last successful history apply token and a retained content lease.
 The method consumes the token's resend permission once, preserves stored processor policy, and creates no duplicate history.
 Its result separates local apply from sync disposition, operation ID, and sync error.
@@ -501,7 +500,7 @@ Engine validates the source without holding state, history, or content locks.
 Callback errors and panics produce stable errors without forwarding host text, references, or paths.
 A failed callback cannot publish history, Received, or fallback cache content.
 Files that the host already created remain host-owned, including after a later receive commit fails.
-Engine receives no destination path or URI and no authority to delete host files.
+The `StoreReceivedFile` callback conveys no destination path or URI to Engine. It grants no authority to delete host files.
 `FileReference` explicitly returns a persistent host reference after validating the leased source.
 Engine does not interpret that value; a host can resolve it as a URI, handle, or path.
 `LocalFilePath` returns `unsupported` for host-managed sources.
@@ -510,13 +509,23 @@ Engine does not interpret that value; a host can resolve it as a URI, handle, or
 Cache deletion authority never follows a custom file reference.
 See [desktop runtime](../architecture/desktop-runtime.md) for the CLI, configuration revision, and complete deletion boundary.
 
+### LAN Direct transfers
+
+`SyncSettings.LanDirect.Enabled` defaults to true. An explicit file or history send with a nonempty device selection can use LAN Direct when the file batch exceeds the cross-network byte limit, the content exceeds the ordinary wire part limit, or ordinary directory preparation returns `limit_exceeded`. Set `CommitRequest.DeviceIDs` or `SendHistoryRequest.DeviceIDs` to select devices. Automatic copies, actions and sync-on-restore use their existing dispatch policies.
+
+The Engine requires an active authorized peer session with negotiated LAN Direct support. Global sync, LAN Direct, backend and global file permission, and binding sync must permit the operation. The receiver also checks the binding's file-receive direction. An older connected peer yields `unsupported`. An unreachable LAN route yields `lan_unreachable`. The payload uses only the LAN data connection.
+
+`Options.LANDirectDestination` supplies the host-owned inbox for inbound transfers. The host returns an absolute directory and adopts completed roots as `PersistentFileSource` references. With no callback, inbound LAN Direct is unavailable. The Engine checks remaining disk space and receive authorization before publication. When the host supplies a filesystem identity, the Engine checks it before each publication. Completed roots stay in the user-managed inbox. History retains their external references without copying their file bytes into the application-managed budget.
+
+The Engine reports `transport_route: "lan_direct"` on the send target and the receive operation. Both sides use the existing operation progress and cancellation APIs. For a LAN Direct target, `progress.bytes_sent` reflects the receiver's last reported cumulative verified bytes. The first pull after revalidation includes checkpoint data. A successful receipt completes progress at the total. The sender reports `remote_received` only after `lan_complete` on the authenticated session. The receiver sends it after the files verify and publish, and local history and deduplication commit. A later history failure leaves previously published, verified files under user ownership and prevents a success receipt. See the [LAN Direct wire contract](sync-backend-contract.md#lan-direct-control-and-data).
+
 ## Unified automatic cleanup
 
 `Settings.History` exposes live `HistoryCleanupSettings{AutoCleanup, RetentionDays, MaxItems, ExcludedTags}`.
-`Settings.FileCache` retains only `MaxBytes`. Independent file-age cleanup and its settings are removed.
-`Options.History` retains only the startup `MaxBytes` budget.
+`Settings.Storage.MaxBytes` controls the combined managed storage budget. Zero selects the 4 GiB default. Explicit values range from 1 GiB to 8 GiB. The resource policy still bounds managed storage.
+History payloads, live owned content, managed files and their pending reservations share the budget. Host-owned file references charge no payload bytes. SDK options can still impose a stricter history limit or resource policy. A persisted v1 import capacity floor can increase the effective budget. SQLite file and journal overhead are outside payload accounting.
 Settings snapshots deep-copy the excluded-tag slice. UpdateSettings validates the whole policy and applies it with revision checking.
-Age/count deletion and default-cache capacity reclamation share history deletion and tag exclusion rules.
+Age and count deletion and capacity reclamation share history deletion and tag exclusion rules.
 See the [history contract](history-contract.md) and [desktop runtime](../architecture/desktop-runtime.md).
 
 ## Local headless host

@@ -36,7 +36,8 @@ flowchart LR
 ```
 
 - **P2P 传输健康时**，本次传输的混合中转请求数为 0。
-- **离线 0 等待回退**：目标设备暂无活跃 P2P 连接，且内容大小不超过单次中转上限（官方默认 **25 MB**）时，立即走 HTTPS 加密上传，同时后台异步唤醒 P2P 重连。
+- **离线 0 等待回退**：目标设备暂无活跃 P2P 连接，且内容大小不超过单次中转上限（官方默认 **25 MiB**）时，立即走 HTTPS 加密上传，同时后台异步唤醒 P2P 重连。
+- **文件传输**也受跨网文件上限约束。使用局域网直传时，文件数据只在局域网传输。
 - **原格式剪贴板图片**：目标离线时，JPEG、TIFF、WebP、GIF、HEIC 和 HEIF 可以在单次中转大小上限内通过中转发送。TIFF 可先做无损压缩。接收设备必须支持对应的原图能力；WebP、GIF、HEIC 和 HEIF 还需要 `original_images_v2` 能力。目标在线时，这些图片使用普通直连，不走下文的 P2P 到中转分块续传。
 - **官方中转路由与 Direct-to-S3**。Unic Cloud 在有可用节点时推荐区域中转。支持多节点的客户端向接收设备选定的可信信箱投递。全球入口（`https://relay.uniclipboard.app`）服务旧版客户端，并在 Cloud 目录允许时提供回退。进行中的传输继续使用原信箱。中转签发短时效 URL，供客户端直接通过对象存储收发加密分片。官方中转在中国大陆可使用腾讯云 COS，在其他地区可使用 Cloudflare R2。自部署中转支持 S3 兼容存储。
 - **双向分块接力续传（Relay ↔ P2P）**：
@@ -86,7 +87,7 @@ unic cloud logout
 enabled = true
 url = ""                           # 留空为官方模式（也可填写自建 https://... 或使用 $UNIC_RELAY_URL）
 access_key = ""                    # 可选：手工 Cloud API Key（uc_ak_...）或自部署 X-Unic-Relay-Key
-max_bytes = "25MB"                 # 单次中转上限，最大不超过 4GiB
+max_bytes = "25MiB"                 # 单次中转上限，最高 100 MiB
 ```
 
 ```bash
@@ -95,7 +96,7 @@ unic config set sync.relay.enabled false
 
 # 切换为自部署地址并提高单次上限
 unic config set sync.relay.url '"https://relay.example.com"'
-unic config set sync.relay.max_bytes '"100MB"'
+unic config set sync.relay.max_bytes '"100MiB"'
 ```
 
 也可以通过服务宿主环境变量 `UNIC_RELAY_URL`、`UNIC_RELAY_ACCESS_KEY` 以及仅用于 `unic cloud` 的 `UNIC_CLOUD_URL` 提供默认值（`--cloud-url` 可覆盖 `UNIC_CLOUD_URL`；`config.toml` **没有** `cloud_url` 配置项，且宿主 `UNIC_RELAY_ACCESS_KEY` 作为独立后备不因切换配置地址而失效）。`unic config set` 与 `unic config apply` 均经带修订号的 `PUT /v1/config` 服务接口保存：`unic config set` 与桌面端从脱敏快照构造请求（不含旧 `access_key`），换址时会自动清除先前保存的 `sync.relay.access_key`；而 `unic config apply <file>` 若省略 `access_key` 会在换址时清除旧密钥，**若文件内仍带有旧 `access_key = "..."` 行则会将其作为显式输入保存**。只有**直接编辑磁盘 `config.toml` 文件**才走 `Reload()` 原文解析——手工编辑换址时请在同次保存中清空（`access_key = ""` 或删去该行）或替换 `access_key`。官方托管设备凭证（`uc_dc_...`）仅保存在 `cloud-session.json` 并严格绑定到其授权源地址，绝不写入 `config.toml`。见[环境变量](../reference/environment)。

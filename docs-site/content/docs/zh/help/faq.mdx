@@ -13,14 +13,14 @@ description: 关于 Unic v2 同步、数据、隐私与迁移的常见问题。
 
 ## 数据存在哪里？
 
-全部在本机数据目录中（历史数据库、本地审计日志 SQLite、配置、诊断日志、接收文件），位置见[环境变量](../reference/environment#默认数据目录)。没有云端存储历史；本地审计日志默认保留 30 天，且可随时在桌面端清空。
+Unic 将历史、配置和本地日志保存在[数据目录](../reference/environment#默认数据目录)。桌面端和 CLI 默认将接收文件保存到系统下载目录下的 `Unic`。可以用 `storage.inbox` 修改位置。历史保存在本机。本地审计日志默认保留 30 天，可在桌面端清除。
 
 ## 一台设备复制的内容一定会同步到其它设备吗？
 
 默认会自动同步文本、图片和文件。以下情况不会：
 
 - 关闭了 `sync.enabled` 或 `sync.automatic`；
-- 文件超过 `limits.max_file_bytes`（默认 1 GiB）或该同步后端的 `auto_file_max_bytes`；
+- 文件总大小超过 `sync.cross_network_file_max_bytes`（默认 100 MiB）。发送此类文件时，请选择同一局域网上的已配对设备。
 - 复制的是文件夹（默认不自动同步，需要手动发送）；
 - 插件设置了 `block_sync` 并失败。
 
@@ -36,7 +36,7 @@ unic config set sync.enabled false
 
 ## 历史会一直保留吗？
 
-默认自动清理 180 天前的条目，历史存储上限 4 GiB。可在 `[history]` 中调整，或用 `excluded_tags` 保护带特定标签的条目。
+Unic 默认自动清理 180 天前的条目。使用 `storage.max_bytes` 可修改默认 4 GiB 的应用存储上限。使用 `history.excluded_tags` 可保护带特定标签的条目。
 
 ## 会收集使用数据吗？
 
@@ -60,7 +60,7 @@ unic config set sync.enabled false
 
 ## 同一局域网内传文件（尤其是 Android 端）为什么很慢？
 
-常见原因是设备开启了 **Clash / Mihomo / v2rayNG 等 VPN（TUN 模式）**，导致局域网 UDP 直连被拦截，连接退化到海外 DERP 中继（延迟通常 300 ms 以上，速率可能只有百 KB/s 级别）。
+对于普通文件同步，常见原因是设备开启了 **Clash / Mihomo / v2rayNG 等 VPN（TUN 模式）**，导致局域网 UDP 直连被拦截，连接退化到海外 DERP 中继（延迟通常 300 ms 以上，速率可能只有百 KB/s 级别）。
 
 由于 Android 系统限制，只有 VPN 应用自身可以调用 `VpnService.protect()` 放行套接字，Unic 无法在应用内绕过第三方 VPN。请按以下任一方式配置：
 

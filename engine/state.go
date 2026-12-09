@@ -306,6 +306,9 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	if verr := req.Value.validate(); verr != nil {
 		return SettingsState{}, verr
 	}
+	if req.Value.Storage.MaxBytes == 0 {
+		req.Value.Storage.MaxBytes = DefaultStorageMaxBytes
+	}
 	if req.Value.Limits.MaxTotalBytes > e.res.MaxStoredBytes {
 		return SettingsState{}, newErr(CodeInvalidArgument, "limits.max_total_bytes exceeds the resource policy")
 	}
@@ -317,10 +320,13 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	}
 	req.Value.History.ExcludedTags = tags
 	changed := false
+	storageChanged := false
 	defer func() {
 		if changed && e.cache != nil {
 			e.cleanupHistory()
-			e.reserveCachedFiles(0)
+			if storageChanged {
+				e.reserveStored(0, false)
+			}
 			e.reapCachedFiles()
 		}
 	}()
@@ -346,11 +352,19 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		return e.settingsLocked(), nil
 	}
 	toggled := value.Sync.Enabled != e.settings.Value.Sync.Enabled
+	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Files || !value.Sync.Enabled
+	storageChanged = value.Storage != e.settings.Value.Storage
+	e.storageLimit.Store(value.Storage.MaxBytes)
 	e.settings = SettingsState{Revision: e.settings.Revision + 1, Value: value}
 	e.hist.cleanup = value.History
 	changed = true
 	if toggled {
 		e.resetSendCtxLocked() // turning sync off cancels transfers in flight
+	}
+	for _, b := range e.peerProcs {
+		if b.lan != nil && (lanDisabled || !e.policyLocked(b.id).Files) {
+			b.lan.stop()
+		}
 	}
 	if !req.Value.Sync.Enabled && (e.ticket == nil || e.ticket.history == "") {
 		e.killTicketLocked() // a stored record is local: pausing sync does not void its application

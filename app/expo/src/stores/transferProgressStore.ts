@@ -138,9 +138,6 @@ export function derivePeerProgress(
   ) {
     return 1;
   }
-  if (phase === "confirming") return 0.92;
-  if (phase === "preparing") return 0.08;
-
   const op = slot?.opID ? operations[slot.opID] : undefined;
   const targets =
     op?.targets?.filter((target) => target.peer_id === deviceId || target.target_id === deviceId) ??
@@ -153,11 +150,7 @@ export function derivePeerProgress(
       sentBytes += Math.min(target.progress.bytes_sent, target.progress.total_bytes);
     }
   }
-  if (totalBytes > 0) {
-    // Reserve the final 8% for receipt confirmation so the ring doesn't freeze at 100%.
-    return clampProgress(0.08 + (sentBytes / totalBytes) * 0.84);
-  }
-  return phase === "sending" ? 0.45 : 0.14;
+  return totalBytes > 0 ? clampProgress(sentBytes / totalBytes) : 0;
 }
 
 export function summarizeTransferJob(

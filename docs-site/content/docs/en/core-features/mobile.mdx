@@ -11,14 +11,12 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local S
 - **Send Directly**: Tap the `+` menu to take a photo with the camera, pick images from your photo library, or choose files from the system document picker.
 - **Device Pairing & Verification**: Generate or enter 6-digit pairing codes and verify fingerprints before approving devices. Scan a QR code when the app offers a scanner.
 - **Export & Share**: For a single available image or video file, including PNG or MP4 files received from another device, long-press its history card and choose **Save to gallery**, or open its details and choose the same action from the top-right **More** menu. Use **Save file** for other files. History details also open `http(s)` links and invoke the system share sheet.
-- **Storage & Diagnostics**: Manage cache limits, clear local image preview caches, or import v1 history under **Settings → Storage**; export redacted local diagnostic logs under **Settings → Diagnostic logs**. Telemetry controls are available in builds that support telemetry.
+- **Storage & Diagnostics**: Manage the app storage limit, clear local image preview caches, or import v1 history under **Settings → Storage**; export redacted local diagnostic logs under **Settings → Diagnostic logs**. Telemetry controls are available in builds that support telemetry.
 - **Cloud & Hybrid Relay**: Sign in to Unic Cloud at the top of **Settings** for zero-wait, zero-knowledge E2EE temporary relay, or configure a self-hosted relay URL under **Settings → Advanced Network → Hybrid Relay**. See [Hybrid Relay & Self-Hosting](./hybrid-relay).
 
 Photos selected from the photo library keep the file format supplied by the system. The history list can show a thumbnail for a single HEIC or HEIF file if the device can decode it. Sending and exporting use the original file.
 
-If **Send to** shows **Send size limit exceeded**, open **Settings → Storage** and check **Single-file limit** and **Total content limit** before retrying. The protocol allows up to 4 GiB per transfer. See [Sync settings](./sync) for direct transfer compatibility and Relay limits.
-
-If Android shows **Content exceeds receiving device's size limit**, check `limits.max_file_bytes` and `limits.max_total_bytes` on the receiving device. Sender and receiver limits are enforced separately. Image representations also have fixed protocol size caps that these settings cannot raise.
+To send files over the cross-network limit, select a paired device on the same LAN in **Send to**. The limit for ordinary file sync can be set under **Settings → Storage → Cross-network file limit**. Both devices apply their own limit to ordinary file sync. Clipboard images have separate protocol limits. See [Clipboard Sync](./sync).
 
 On Android, history displays received TIFF clipboard images as image cards. Unic generates a preview when needed. If it cannot preview the image, you can still export the original TIFF.
 

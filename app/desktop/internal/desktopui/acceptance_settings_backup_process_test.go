@@ -18,6 +18,8 @@ import (
 )
 
 // The failure inventory and portable allowlist precede runtime implementation.
+// Old backups can lose custom limits, reset a current LAN preference, accept an
+// invalid legacy value, or accept a mix of both versions.
 // This crosses the production Desktop binding and daemon; no renderer runs.
 func scenarioSettingsBackup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -62,7 +64,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	}()
 	daemon, cli := filepath.Join(private, "unicd"), filepath.Join(private, "unic")
 	for _, target := range []struct{ path, pkg string }{{daemon, "./app/service/cmd/unicd"}, {cli, "./app/service/cmd/unic"}} {
-		c := exec.CommandContext(ctx, "go", "build", "-o", target.path, target.pkg)
+		c := exec.CommandContext(ctx, "go", "build", "-tags", "unic_e2e", "-o", target.path, target.pkg)
 		c.Dir = root
 		if b, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("build: %v\n%s", err, b)
@@ -87,7 +89,12 @@ func scenarioSettingsBackup(t *testing.T) {
 		}
 	}
 	discovery := filepath.Join(private, "discovery")
+	downloads := filepath.Join(private, "Downloads")
+	if err := os.Mkdir(downloads, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	env = append(env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1",
+		"UNIC_E2E_DOWNLOADS_DIR="+downloads,
 		"HOME="+discovery, "USERPROFILE="+discovery, "APPDATA="+filepath.Join(discovery, "roaming"),
 		"LOCALAPPDATA="+filepath.Join(discovery, "local"), "XDG_CONFIG_HOME="+filepath.Join(discovery, "config"),
 		"XDG_DATA_HOME="+filepath.Join(discovery, "data"), "UC_PROFILE=")
@@ -145,6 +152,9 @@ func scenarioSettingsBackup(t *testing.T) {
 	cfg := screen.d.live.config.Config
 	cfg.Logging.Level = "warn"
 	cfg.History.RetentionDays = 90
+	cfg.Storage.MaxBytes = 2 << 30
+	cfg.Sync.CrossNetworkFileMaxBytes = 0
+	cfg.Sync.LanDirect.Enabled = false
 	cfg.Desktop.Language = "en"
 	cfg.Sync.Relay.Enabled = true
 	cfg.Sync.Relay.URL = "https://relay.private.example"
@@ -153,7 +163,7 @@ func scenarioSettingsBackup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, excluded := range []string{"device_name", "inbox", "rendezvous_url", "relay", "access_key", "backup-must-never-include-relay-key", "endpoint", "plugins", "launch_at_login", "quick_panel_shortcut", "excluded_tags", "tag_colors"} {
+	for _, excluded := range []string{"device_name", "inbox", "rendezvous_url", "relay", "access_key", "backup-must-never-include-relay-key", "endpoint", "plugins", "launch_at_login", "quick_panel_shortcut", "excluded_tags", "tag_colors", "history.max_bytes", "file_cache.max_bytes", "limits."} {
 		if bytes.Contains(encoded, []byte(excluded)) {
 			t.Fatalf("excluded field in backup: %s", excluded)
 		}
@@ -179,7 +189,7 @@ func scenarioSettingsBackup(t *testing.T) {
 		t.Fatal("cancel retained import")
 	}
 	checks = append(checks, "preview and cancellation never mutate configuration")
-	invalid := [][]byte{[]byte("{"), append(append([]byte{}, encoded...), []byte("{}")...), bytes.Replace(encoded, []byte(`"version": 1`), []byte(`"version": 2`), 1), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"logging.level": "invalid"`), 1), []byte(strings.Repeat(" ", MaxSettingsBackupBytes+1)), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"plugin.secret": "sensitive"`), 1)}
+	invalid := [][]byte{[]byte("{"), append(append([]byte{}, encoded...), []byte("{}")...), bytes.Replace(encoded, []byte(`"version": 2`), []byte(`"version": 3`), 1), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"logging.level": "invalid"`), 1), []byte(strings.Repeat(" ", MaxSettingsBackupBytes+1)), bytes.Replace(encoded, []byte(`"logging.level": "warn"`), []byte(`"plugin.secret": "sensitive"`), 1)}
 	for i, data := range invalid {
 		screen.d.prepareBackupImport(data, screen.d.live.config)
 		if screen.d.backup.preview != nil || screen.d.backup.err == "" {
@@ -200,10 +210,43 @@ func scenarioSettingsBackup(t *testing.T) {
 	if screen.d.live.config.Config.Desktop.Language != "en" || screen.d.live.config.Config.History.RetentionDays != 90 {
 		t.Fatal("portable values not applied")
 	}
-	if screen.d.live.config.Config.DeviceName != cfg.DeviceName || screen.d.live.config.Config.Inbox != cfg.Inbox || screen.d.live.config.Config.RendezvousURL != cfg.RendezvousURL {
+	if screen.d.live.config.Config.DeviceName != cfg.DeviceName || screen.d.live.config.Config.Storage.Inbox != cfg.Storage.Inbox || screen.d.live.config.Config.RendezvousURL != cfg.RendezvousURL {
 		t.Fatal("excluded local state changed")
 	}
+	if applied := screen.d.live.config.Config; applied.Storage.MaxBytes != 2<<30 || applied.Sync.CrossNetworkFileMaxBytes != 0 || applied.Sync.LanDirect.Enabled {
+		t.Fatal("new storage and sync preferences were not applied")
+	}
 	checks = append(checks, "confirmed import applies through revision-checked production config and preserves excluded state")
+	var oldDoc settingsBackupDocument
+	if err := json.Unmarshal(encoded, &oldDoc); err != nil {
+		t.Fatal(err)
+	}
+	var legacy map[string]json.RawMessage
+	if err := json.Unmarshal(oldDoc.Preferences, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	delete(legacy, "storage.max_bytes")
+	delete(legacy, "sync.cross_network_file_max_bytes")
+	delete(legacy, "sync.lan_direct.enabled")
+	legacy["history.max_bytes"] = json.RawMessage("4294967296")
+	legacy["file_cache.max_bytes"] = json.RawMessage("524288000")
+	legacy["limits.max_file_bytes"] = json.RawMessage("1073741824")
+	legacy["limits.max_total_bytes"] = json.RawMessage("26214400")
+	oldDoc.Version = 1
+	oldDoc.Preferences, err = json.Marshal(legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldBackup, err := json.Marshal(oldDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen.d.prepareBackupImport(oldBackup, screen.d.live.config)
+	if preview := screen.d.backup.preview; preview == nil || preview.config.Storage.MaxBytes != 4<<30 || preview.config.Sync.CrossNetworkFileMaxBytes != 25<<20 || preview.config.Sync.LanDirect.Enabled {
+		t.Fatal("legacy backup did not map portable limits and preserve current LAN Direct preference")
+	}
+	screen.d.cancelBackupImport()
+	checks = append(checks, "version 1 backup maps old limits and keeps the current LAN Direct preference")
 	saved := screen.d.live.config
 	changed := saved.Config
 	changed.Logging.Level = "error"

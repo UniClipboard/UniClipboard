@@ -28,6 +28,7 @@ type peerProcBackend struct {
 	id             PluginID
 	pb             plugin.PeerBackend
 	bindingID      string
+	lan            *lanCoordinator
 
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool

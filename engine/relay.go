@@ -25,7 +25,6 @@ import (
 )
 
 const (
-	defaultRelayMaxBytes      = 25 << 20 // 25 MiB official default
 	relayUploadConcurrency    = 3
 	relayCleanupTimeout       = 2 * time.Second
 	relayChunkWaitPoll        = 400 * time.Millisecond
@@ -278,14 +277,14 @@ func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey st
 	if u == "" {
 		u = relayclient.DefaultURL
 	}
-	mb := s.Sync.Relay.MaxBytes
-	if mb <= 0 {
-		mb = defaultRelayMaxBytes
+	return true, u, s.Sync.Relay.AccessKey, relayMaxBytes(s.Sync.Relay), fleet
+}
+
+func relayMaxBytes(s RelaySyncSettings) int64 {
+	if s.MaxBytes == 0 {
+		return wire.DefaultRelayMaxBytes
 	}
-	if s.Limits.MaxTotalBytes > 0 && mb > s.Limits.MaxTotalBytes {
-		mb = s.Limits.MaxTotalBytes
-	}
-	return true, u, s.Sync.Relay.AccessKey, mb, fleet
+	return min(s.MaxBytes, int64(wire.HardRelayMaxBytes))
 }
 
 func (r *relayCoordinator) snapshotClient() (*relayclient.Client, string, int64, bool) {
@@ -1228,15 +1227,13 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	}
 	relayAnnounced := !fromP2P || relaycrypto.CountBits(initialBM, env.TotalChunks) != 0
 	r.e.mu.Lock()
-	lim := r.e.settings.Value.Limits
-	syncOn := r.e.settings.Value.Sync.Enabled
+	settings := r.e.settings.Value.Sync
 	r.e.mu.Unlock()
-	if !syncOn {
+	if !settings.Enabled || !settings.Relay.Enabled {
 		return nil, false, "policy"
 	}
 	// Ciphertext includes GCM tag per chunk; reject oversized envelopes up front.
-	maxAllowedCT := lim.MaxTotalBytes + int64(wire.MaxControl) + int64(env.TotalChunks)*relaycrypto.GCMTagSize
-	if env.TotalCiphertextBytes > maxAllowedCT {
+	if env.TotalCiphertextBytes > relayMaxBytes(settings.Relay) {
 		if !fromP2P {
 			r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
 		}
@@ -2090,17 +2087,21 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 	e.mu.Lock()
 	rerr := e.needRunningLocked()
-	enabled, relayEnabled, lim := e.settings.Value.Sync.Enabled, e.settings.Value.Sync.Relay.Enabled, e.settings.Value.Limits
+	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
 	e.mu.Unlock()
 	if rerr != nil {
 		return relaySendResult{}, rerr
 	}
-	if !enabled || !relayEnabled {
+	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
 		return relaySendResult{}, newErr(CodeSyncDisabled, "sync is paused")
 	}
 	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
 		return relaySendResult{}, lerr
 	}
+	if crossNetworkFilesTooLarge(plan.view.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
+		return relaySendResult{}, crossNetworkFileLimitError()
+	}
+	plan.effectiveMax = min(plan.effectiveMax, relayMaxBytes(syncSettings.Relay))
 	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
 	if !ok {
 		return relaySendResult{}, retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))
@@ -2125,6 +2126,9 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	chunkSize, totalChunks, err := relaycrypto.ChunkParams(plainTotal)
 	if err != nil {
 		return relaySendResult{}, newErr(CodeLimitExceeded, "content too large for relay chunking")
+	}
+	if plainTotal+int64(totalChunks)*relaycrypto.GCMTagSize > plan.effectiveMax {
+		return relaySendResult{}, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 	bodies, err := e.relayChunkBodies(plan, chunkSize, totalChunks, plainTotal)
 	if err != nil {

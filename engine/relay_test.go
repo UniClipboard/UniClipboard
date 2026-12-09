@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -627,7 +628,13 @@ func TestHybridRelayMidReceiveDiscardDeletesServerTransfer(t *testing.T) {
 func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 10 << 20})
-	ts := httptest.NewServer(srv)
+	var creates atomic.Int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/transfers") {
+			creates.Add(1)
+		}
+		srv.ServeHTTP(w, r)
+	}))
 	defer func() {
 		srv.Close()
 		ts.Close()
@@ -661,7 +668,9 @@ func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 		return false
 	})
 
-	bigText := bytes.Repeat([]byte("A"), 200<<10) // 200 KiB > 64 KiB relay cap
+	// Equal plaintext bytes do not fit once the encrypted header and GCM tag
+	// are added. The sender should reject this before it creates a transfer.
+	bigText := bytes.Repeat([]byte("A"), 64<<10)
 	lease, err := a.ImportContent(ctx, engine.ContentInput{
 		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(bigText)), Reader: bytes.NewReader(bigText)}},
 	})
@@ -676,18 +685,37 @@ func TestHybridRelayRejectsOversizedOfflinePayload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CommitContent: %v", err)
 	}
-	if res.OperationID != "" {
-		waitUntil(t, 5*time.Second, "oversized relay op fails with limit_exceeded", func() bool {
-			op, err := a.GetOperation(ctx, res.OperationID)
-			if err != nil || !op.Done() || len(op.Targets) != 1 {
-				return false
-			}
-			tg := op.Targets[0]
-			return tg.State == engine.TargetFailed && tg.Error != nil && tg.Error.Code == engine.CodeLimitExceeded
-		})
+	if res.OperationID == "" {
+		t.Fatalf("expected an offline relay operation, got %+v", res)
 	}
-	if srv.ActiveTransferCount() != 0 {
-		t.Fatalf("expected 0 relay transfers for oversized payload, got %d", srv.ActiveTransferCount())
+	waitUntil(t, 5*time.Second, "oversized relay op fails with limit_exceeded", func() bool {
+		op, err := a.GetOperation(ctx, res.OperationID)
+		if err != nil || !op.Done() || len(op.Targets) != 1 {
+			return false
+		}
+		tg := op.Targets[0]
+		return tg.State == engine.TargetFailed && tg.Error != nil && tg.Error.Code == engine.CodeLimitExceeded
+	})
+	if creates.Load() != 0 || srv.ActiveTransferCount() != 0 {
+		t.Fatalf("oversized relay payload created a transfer: requests=%d active=%d", creates.Load(), srv.ActiveTransferCount())
+	}
+	if dir := os.Getenv("UNIC_E2E_ARTIFACTS"); dir != "" {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		receipt, err := json.MarshalIndent(map[string]any{
+			"scenario":              "offline relay encrypted payload limit",
+			"plaintext_body_bytes":  len(bigText),
+			"relay_max_bytes":       64 << 10,
+			"sender_error_code":     engine.CodeLimitExceeded,
+			"relay_create_requests": creates.Load(),
+		}, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "relay-ciphertext-limit-e2e.json"), receipt, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

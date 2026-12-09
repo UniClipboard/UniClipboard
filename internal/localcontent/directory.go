@@ -84,7 +84,7 @@ func (d *DirectorySource) Open(ctx context.Context) (io.ReadCloser, engine.FileM
 	}
 	return io.NopCloser(strings.NewReader("")), engine.FileMeta{Version: d.ref.Identity}, nil
 }
-func (d *DirectorySource) entries(ctx context.Context) ([]engine.DirectoryEntry, error) {
+func (d *DirectorySource) entries(ctx context.Context, maxEntries int) ([]engine.DirectoryEntry, error) {
 	rc, _, err := d.Open(ctx)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func (d *DirectorySource) entries(ctx context.Context) ([]engine.DirectoryEntry,
 		if rel == "." {
 			rel = ""
 		}
-		if len(out) >= directory.MaxEntries || len(strings.Split(rel, "/")) > directory.MaxDepth || len(rel) > 4096 {
+		if (maxEntries > 0 && len(out) >= maxEntries) || len(strings.Split(rel, "/")) > directory.MaxDepth || len(rel) > 4096 {
 			return sourceFailure(engine.CodeLimitExceeded)
 		}
 		entry := engine.DirectoryEntry{Path: rel, Directory: st.IsDir(), Size: st.Size()}
@@ -127,31 +127,35 @@ func (d *DirectorySource) entries(ctx context.Context) ([]engine.DirectoryEntry,
 		if !st.IsDir() {
 			return nil
 		}
-		f, err := root.Open(path)
-		if err != nil {
-			return sourceFailure(engine.CodePermissionDenied)
-		}
-		defer func() { _ = f.Close() }()
-		for {
-			entries, err := f.ReadDir(64)
-			for _, e := range entries {
-				if err := walk(filepath.Join(path, e.Name())); err != nil {
-					return err
-				}
-			}
-			if err == io.EOF {
-				return nil
-			}
-			if err != nil {
-				return sourceFailure(engine.CodePermissionDenied)
-			}
-		}
+		return walkChildren(root, path, walk)
 	}
 	err = walk(".")
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+func walkChildren(root *os.Root, path string, walk func(string) error) error {
+	f, err := root.Open(path)
+	if err != nil {
+		return sourceFailure(engine.CodePermissionDenied)
+	}
+	defer func() { _ = f.Close() }()
+	for {
+		entries, err := f.ReadDir(64)
+		for _, e := range entries {
+			if err := walk(filepath.Join(path, e.Name())); err != nil {
+				return err
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return sourceFailure(engine.CodePermissionDenied)
+		}
+	}
 }
 func (d *DirectorySource) verify(ctx context.Context) error {
 	root, err := os.OpenRoot(d.ref.Path)
@@ -203,8 +207,16 @@ func (s *treeFileSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMe
 }
 
 func (d *DirectorySource) ReadDirectory(ctx context.Context) (engine.DirectoryListing, error) {
+	return d.readDirectory(ctx, directory.MaxEntries)
+}
+
+func (d *DirectorySource) ReadLANDirectory(ctx context.Context) (engine.DirectoryListing, error) {
+	return d.readDirectory(ctx, 0)
+}
+
+func (d *DirectorySource) readDirectory(ctx context.Context, maxEntries int) (engine.DirectoryListing, error) {
 	scan := &DirectorySource{ref: d.ref}
-	entries, err := scan.entries(ctx)
+	entries, err := scan.entries(ctx, maxEntries)
 	if err != nil {
 		return engine.DirectoryListing{}, err
 	}

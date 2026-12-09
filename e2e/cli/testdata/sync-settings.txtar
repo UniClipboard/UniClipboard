@@ -37,7 +37,7 @@ until alpha '"total_bytes":7' h list --json
 ! board-wait beta text paused.txt
 u alpha config set sync.enabled true
 ! board-wait beta text paused.txt
-u alpha config set limits.max_file_bytes '"100B"'
+u alpha config set sync.cross_network_file_max_bytes '"100B"'
 genfile rand too-big.bin 101
 board-set alpha files too-big.bin
 until alpha '"total_bytes":101' h list --json
@@ -50,7 +50,7 @@ genfile rand disabled.bin 80
 board-set alpha files disabled.bin
 ! board-wait beta files disabled.bin
 cp alpha/config.toml saved.toml
-! u alpha config set limits.max_file_bytes 0
+! u alpha config set sync.cross_network_file_max_bytes -1
 cmp alpha/config.toml saved.toml
 cp invalid.toml alpha/config.toml
 until alpha 'unknown key' config
@@ -60,7 +60,7 @@ node-stop alpha
 node-start alpha
 u alpha config --json
 stdout '"files":false'
-stdout '"max_file_bytes":100'
+stdout '"cross_network_file_max_bytes":100'
 
 -- local.txt --
 local-only

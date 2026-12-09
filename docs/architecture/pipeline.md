@@ -4,7 +4,10 @@ paths:
   - internal/mobilemigration/
   - bindings/mobile/migration.go
   - engine/directory.go
+  - engine/landirect.go
+  - engine/landirect_source.go
   - internal/directory
+  - internal/landirect
   - internal/localcontent/directory.go
   - sourceapp/
   - app/desktop/internal/board/
@@ -17,6 +20,7 @@ paths:
   - internal/session/
   - internal/tcnet/
   - internal/wire/wire.go
+  - internal/wire/landirect.go
   - internal/wire/original_image.go
   - plugin/rpc/
   - plugin/serve.go
@@ -24,6 +28,7 @@ paths:
   - plugin/serve_backend.go
   - internal/pluginproc/
   - app/service/internal/host/history.go
+  - app/service/internal/host/received_files.go
   - engine/pipeline.go
   - engine/types.go
   - engine/peersend.go
@@ -159,7 +164,7 @@ defines the size and format bounds.
 - **Temporary receive**: `AdmitTransfer` reserves the shared receive path under backend `unic.transfer` and pseudo-channel `transfer`. It creates no stored device or channel. Ephemeral receipts bypass device/channel authorization, but still require active lifecycle, enabled sync, receive policy and storage admission. They use origin `external`, run received processors and do not request automatic clipboard application.
 - **Use**: `BeginApply` and `BeginApplyHistory` apply content without a new commit. History tickets freeze the stored origin classification for `history_applied`; the event requires successful application with `UserRestore=true`. Desktop can call `SyncRestoredHistory` after explicit restore when `sync.on_restore` is enabled. Action-result application remains local. See [desktop runtime](desktop-runtime.md).
 - **Actions**: User-triggered `ListActions`/`RunAction` support text, image, file and directory history for Go plugins; Lua Actions remain text-only. An Action declares where the host can show it (`history.item_menu`, `history.context_menu`, `history.toolbar`, `history.actionbar_more`, `quick_panel`, `cue`), its bounded `Effect` (`commit_text`, `open_url`, `notify`, or `export_file`), and which follow-up behaviors it requests. A `commit_text` result writes a new `action` record through the capture processors and ordinary sync decisions. An `open_url` effect returns a validated `http://`/`https://`/`mailto:` URL intent, a `notify` effect returns a single-line status notice (≤ 256 bytes), and an `export_file` effect returns a validated source-part export intent (`PartIndex`, `SuggestedName`, `MIME`) for the host to stream to a user-selected file; none of these three writes a new history record. The source remains unchanged. Action execution shares the processor instance gate. Go declarations can select deadlines up to five minutes; zero keeps the ten-second default. Lua retains its VM budget. Request IDs share the submission namespace. Plugin failures return opaque errors. The host applies the new history item or carries out the returned effect. The built-in `builtin.export` plugin ships enabled by default and exposes `builtin.export/export_image` (`image` -> `export_file`) for `history.context_menu` and `history.actionbar_more`. The [text tools example](../../plugins/examples/texttools/README.md) provides upper/lower/trim/plain (`history.item_menu`, `history.toolbar`; `copy`, `notify`) when explicitly installed and enabled. Service routes are `GET /v1/actions` and `POST /v1/history/{id}/actions/{key}`.
-- **History**: SQLite records and private blobs belong to Engine. Host-managed files remain external references. Stable IDs, pagination, edits, leases, expiry and apply follow the [history contract](../contracts/history-contract.md). Cleanup defaults to enabled, 180 days, unlimited eligible records and an exclusion for `favorite`. The startup history byte budget is 4 GiB. Live history settings affect existing records. Tag exclusions protect records and managed files. Explicit item expiry is independent. The service exposes `/v1/history*` and `unic history`.
+- **History**: SQLite records and private blobs belong to Engine. Host-managed files remain external references. Stable IDs, pagination, edits, leases, expiry and apply follow the [history contract](../contracts/history-contract.md). Cleanup defaults to enabled, 180 days, unlimited eligible records and an exclusion for `favorite`. The shared managed storage budget defaults to 4 GiB. Live history settings affect existing records. Tag exclusions protect records and managed files. Explicit item expiry is independent. The service exposes `/v1/history*` and `unic history`.
 - **Notifications**: Observers receive content-free events and cannot mutate content. Each observer has a 64-entry queue that drops the newest event when full and a 200 ms callback budget. Delivery is lossy. Successful capacity eviction emits `clipboard.deleted` once per deleted history ID.
 
 The service can activate eligible Go plugins at runtime. The eligible classes
@@ -237,14 +242,22 @@ import, and it does not change clean-install or Desktop policy.
 
 `sync.automatic=false` suppresses clipboard-origin dispatch after local commit.
 `sync.files` restricts file policy in both directions.
-`limits.max_file_bytes` defaults to 1 GiB. Zero leaves the content total and storage quotas to bound the file. Source references can still enter local history. A built-in P2P peer must advertise large-file support before it can receive a file over 2 GiB.
+`sync.cross_network_file_max_bytes` bounds combined file bytes for peer-session and Relay paths. It defaults to 100 MiB, which is also the hard limit. Zero disables file batches on those paths. Automatic copies above the limit retain local history and record `large_file_auto_sync_blocked` before dispatch to any backend when the applicable sync policy permits an attempt.
 History preserves processor sync prohibition for later restore sends.
 Received files use the default-cache ledger or a user-managed external reference.
-The per-device cache quota applies only to default-cache payloads.
+`storage.max_bytes` governs managed payloads and outstanding reservations across live content, history and private cache.
 Unified age/count cleanup and capacity reclamation delete eligible records and release their managed files, with the same tag exclusions.
 There is no separate file-retention or payload-only eviction path.
-History deletion and expiry preserve custom received files.
+History deletion and expiry preserve user-managed received files.
 See [desktop runtime](desktop-runtime.md) for host storage boundaries.
+
+## LAN Direct
+
+An explicit send to selected devices can route oversized file batches and directories through LAN Direct. Automatic clipboard copies and sync-on-restore stay on their existing policy paths. Engine checks both sides' authorized peer session and file permissions. The built-in session carries offer, response, fallback and final receipt controls. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. No LAN Direct payload uses DERP or Cloud Relay.
+
+The data plane pulls a paginated manifest, large-file chunks and small-file batches. The receiver validates file bytes against BLAKE3 before publishing completed roots in the host-owned receive directory. The inbox retains incomplete transfer staging and the Engine data directory retains checkpoints. Later sends can resume from verified checkpoints. The receiver includes the revalidated byte count in its first data request, so the sender's progress starts at the same checkpoint. Later requests carry the cumulative count. Successful local history and deduplication commit produce the sender's remote receipt. See the [wire contract](../contracts/sync-backend-contract.md#lan-direct-control-and-data) and [directory contract](../contracts/directory-contract.md#lan-direct-preparation-and-receive).
+
+Desktop uses the history item's existing Send To action for an explicit device selection. Mobile uses the existing file picker and Send To sheet. Both display LAN Direct in the same transfer operations as ordinary sync.
 
 ## Receive boundaries and diagnostics
 
@@ -281,6 +294,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/observers.go` | Bounded read-only notification dispatch |
 | `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
 | `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload, missing-chunk continuation, and shared receive assembly |
+| `engine/landirect.go`, `engine/landirect_source.go`, `internal/landirect/`, `internal/wire/landirect.go` | LAN Direct routing, control frames, transfer progress, verified pull and resume |
 | `engine/relay_fleet.go`, `internal/cloudauth/relay_fleet.go`, `internal/store/relay.go` | Official origin directory, origin-bound client pool, and persistent mailbox routes |
 | `internal/store/history.go` | History and deduplication storage |
 
@@ -296,6 +310,7 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 - Two-host CLI acceptance covers the recorded source snapshot. Native clipboard acceptance remains pending. See the [physical-host receipt](../exec/baselines/0004-2026-11-10-cli-twohost.md).
 - Nonempty `CommitRequest.WritebackGuard` returns `unsupported`; automatic writeback is cancelled.
+- Native LAN Direct passed in both directions between macOS and Windows VMs on the pre-merge client snapshot. Native mobile transfer acceptance and automatic recovery after mobile suspension remain pending.
 
 ## Explicit history search
 

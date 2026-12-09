@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -105,6 +106,9 @@ func newHostWith(t *testing.T, extra bool, plugins []engine.PluginInstance) *hos
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(path, []byte("[storage]\ninbox = "+strconv.Quote(t.TempDir())+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	m, err := config.Open(path, t.Logf)
 	if err != nil {
 		t.Fatal(err)
@@ -243,8 +247,8 @@ func TestFileSync(t *testing.T) {
 	if err != nil || string(data) != "hello file" || s.Files[0].Name != "report.txt" {
 		t.Fatalf("got %q %v %+v", data, err, s.Files)
 	}
-	// The received file is the engine's own copy: it is not copied again for the clipboard.
-	if !strings.HasPrefix(s.Files[0].Path, filepath.Join(b.cfgDir(), "inbox")) {
+	// The clipboard refers to the host-owned receive file.
+	if !strings.HasPrefix(s.Files[0].Path, b.n.receiveInbox+string(os.PathSeparator)) {
 		t.Fatalf("path = %s", s.Files[0].Path)
 	}
 	// Replacing the clipboard releases its lease; persisted history retains the file.
@@ -343,11 +347,16 @@ func TestSyncTypeSwitches(t *testing.T) {
 func TestReceiveLimitDropsClipButKeepsStreamInSync(t *testing.T) {
 	a, b := newHost(t, false), newHost(t, false)
 	pair(t, a, b)
-	b.edit("[limits]\nmax_total_bytes = 10")
-	a.board.user(text("this is longer than ten bytes"))
+	b.edit("[sync]\ncross_network_file_max_bytes = 10")
+	src := filepath.Join(t.TempDir(), "large.bin")
+	content := []byte("this is longer than ten bytes")
+	if err := os.WriteFile(src, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.board.user(clip.Snapshot{Files: []clip.File{{Name: "large.bin", Path: src, Size: int64(len(content))}}})
 	time.Sleep(300 * time.Millisecond)
-	if got(b) != "" {
-		t.Fatalf("over-limit clip applied: %q", got(b))
+	if s, _ := b.board.Read(); len(s.Files) != 0 {
+		t.Fatal("over-limit file applied")
 	}
 	a.board.user(text("short"))
 	eventually(t, "the stream is still in step", func() bool { return got(b) == "short" })
@@ -377,11 +386,16 @@ func TestReceiveLimitDropsClipButKeepsStreamInSync(t *testing.T) {
 func TestSendLimit(t *testing.T) {
 	a, b := newHost(t, false), newHost(t, false)
 	pair(t, a, b)
-	a.edit("[limits]\nmax_total_bytes = 10")
-	a.board.user(text("this is longer than ten bytes"))
+	a.edit("[sync]\ncross_network_file_max_bytes = 10")
+	src := filepath.Join(t.TempDir(), "large.bin")
+	content := []byte("this is longer than ten bytes")
+	if err := os.WriteFile(src, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.board.user(clip.Snapshot{Files: []clip.File{{Name: "large.bin", Path: src, Size: int64(len(content))}}})
 	time.Sleep(300 * time.Millisecond)
-	if got(b) != "" {
-		t.Fatalf("over-limit clip was sent: %q", got(b))
+	if s, _ := b.board.Read(); len(s.Files) != 0 {
+		t.Fatal("over-limit file was sent")
 	}
 	a.board.user(text("ok"))
 	eventually(t, "small clips still go", func() bool { return got(b) == "ok" })
@@ -561,9 +575,7 @@ func TestPairingIsRemembered(t *testing.T) {
 	}
 }
 
-// The sender's per-backend policy: files can be switched off, the automatic
-// size threshold applies to what is copied but not to what the user sends by
-// hand, and every edit takes effect without a restart.
+// File permissions and the cross-network limit take effect without a restart.
 func TestFilePolicyAndAutoThresholdHotReload(t *testing.T) {
 	a, b := newHost(t, false), newHost(t, false)
 	pair(t, a, b)
@@ -586,20 +598,18 @@ func TestFilePolicyAndAutoThresholdHotReload(t *testing.T) {
 	a.board.user(file)
 	none("files off")
 
-	a.edit(sec + "auto_file_max_bytes = 5")
+	a.edit("[sync]\ncross_network_file_max_bytes = 5")
 	a.board.user(text("reset")) // a new copy, so the same file counts as new below
 	eventually(t, "text still flows", func() bool { return got(b) == "reset" })
 	a.board.user(file)
 	none("over the automatic threshold")
 
-	// Sending by hand ignores the threshold.
-	if err := a.n.SetClipboard(bg, api.SetClipboard{Files: []string{src}}); err != nil {
-		t.Fatal(err)
+	if err := a.n.SetClipboard(bg, api.SetClipboard{Files: []string{src}}); err == nil {
+		t.Fatal("explicit send exceeded the cross-network limit")
 	}
-	eventually(t, "manual send", hasFile)
 
 	// Raising the threshold lets an automatic copy through.
-	a.edit(sec + "auto_file_max_bytes = 100")
+	a.edit("[sync]\ncross_network_file_max_bytes = 100")
 	a.board.user(text("again"))
 	eventually(t, "text", func() bool { return got(b) == "again" })
 	a.board.user(file)

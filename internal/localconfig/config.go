@@ -29,15 +29,6 @@ import (
 	"github.com/uniclipboard/unic/internal/tcnet"
 )
 
-// Hard caps of the wire protocol; limits in the file cannot exceed them.
-const (
-	HardMaxFile  = HardMaxTotal
-	HardMaxTotal = 4 << 30
-	// HardMaxHistory is the engine's default total storage budget, which
-	// history's own budget must fit in.
-	HardMaxHistory = 8 << 30
-)
-
 // Size is a byte count written as an integer or as a string like "512MB".
 type Size int64
 
@@ -81,12 +72,10 @@ type Config struct {
 	Telemetry     observability.Telemetry `toml:"telemetry" json:"telemetry"`
 	DeviceName    string                  `toml:"device_name" json:"device_name"`
 	RendezvousURL string                  `toml:"rendezvous_url" json:"rendezvous_url"`
-	Inbox         string                  `toml:"inbox" json:"inbox"`
-	Limits        Limits                  `toml:"limits" json:"limits"`
 	Sync          Sync                    `toml:"sync" json:"sync"`
 	Plugins       Plugins                 `toml:"plugins" json:"plugins"`
 	History       History                 `toml:"history" json:"history"`
-	FileCache     FileCache               `toml:"file_cache" json:"file_cache"`
+	Storage       Storage                 `toml:"storage" json:"storage"`
 	ExternalAPI   ExternalAPI             `toml:"external_api" json:"external_api"`
 }
 
@@ -327,27 +316,26 @@ func validCueShortcut(shortcut string) bool {
 	return slices.Contains(desktopkeys.NamedKeys, lowerKey)
 }
 
-// History configures live cleanup and the startup storage budget.
+// History configures live cleanup.
 type History struct {
 	AutoCleanup   bool     `toml:"auto_cleanup" json:"auto_cleanup"`
 	RetentionDays int      `toml:"retention_days" json:"retention_days"`
 	MaxItems      int      `toml:"max_items" json:"max_items"`
 	ExcludedTags  []string `toml:"excluded_tags" json:"excluded_tags"`
-	MaxBytes      Size     `toml:"max_bytes" json:"max_bytes"`
 }
 
-type Limits struct {
-	MaxFileBytes  Size `toml:"max_file_bytes" json:"max_file_bytes"`
-	MaxTotalBytes Size `toml:"max_total_bytes" json:"max_total_bytes"`
-}
-
-// Sync is the one global switch for content sync.
-type FileCache struct {
-	MaxBytes Size `toml:"max_bytes" json:"max_bytes"`
+// Storage sets the application storage budget and user-managed receive directory.
+type Storage struct {
+	MaxBytes Size   `toml:"max_bytes" json:"max_bytes"`
+	Inbox    string `toml:"inbox" json:"inbox"`
 }
 
 type DirectorySync struct {
 	Automatic bool `toml:"automatic" json:"automatic"`
+}
+
+type LanDirect struct {
+	Enabled bool `toml:"enabled" json:"enabled"`
 }
 
 // RelaySync configures the optional zero-knowledge E2EE HTTP relay fallback
@@ -366,12 +354,14 @@ type RelaySync struct {
 }
 
 type Sync struct {
-	Directories DirectorySync `toml:"directories" json:"directories"`
-	Relay       RelaySync     `toml:"relay" json:"relay"`
-	Automatic   bool          `toml:"automatic" json:"automatic"`
-	OnRestore   bool          `toml:"on_restore" json:"on_restore"`
-	Files       bool          `toml:"files" json:"files"`
-	Enabled     bool          `toml:"enabled" json:"enabled"`
+	Directories              DirectorySync `toml:"directories" json:"directories"`
+	Relay                    RelaySync     `toml:"relay" json:"relay"`
+	LanDirect                LanDirect     `toml:"lan_direct" json:"lan_direct"`
+	CrossNetworkFileMaxBytes Size          `toml:"cross_network_file_max_bytes" json:"cross_network_file_max_bytes"`
+	Automatic                bool          `toml:"automatic" json:"automatic"`
+	OnRestore                bool          `toml:"on_restore" json:"on_restore"`
+	Files                    bool          `toml:"files" json:"files"`
+	Enabled                  bool          `toml:"enabled" json:"enabled"`
 	// Introductions: devices tell each other which others they vouch for; the
 	// result is only a list of candidates (see docs/architecture/identity-and-trust.md).
 	Introductions bool `toml:"introductions" json:"introductions"`
@@ -531,7 +521,7 @@ type BackendSync struct {
 	Text             *bool `toml:"text" json:"text,omitempty"`
 	Images           *bool `toml:"images" json:"images,omitempty"`
 	Files            *bool `toml:"files" json:"files,omitempty"`
-	AutoFileMaxBytes Size  `toml:"auto_file_max_bytes" json:"auto_file_max_bytes"`
+	AutoFileMaxBytes Size  `toml:"auto_file_max_bytes,omitempty" json:"auto_file_max_bytes,omitempty"`
 }
 
 func (b BackendSync) policy() engine.BackendSyncPolicy {
@@ -580,14 +570,17 @@ func Default() Config {
 			},
 		},
 		Logging: observability.Default().Logging, Telemetry: observability.Default().Telemetry,
-		Limits: Limits{MaxFileBytes: Size(defaults.Limits.MaxFileBytes), MaxTotalBytes: HardMaxTotal},
-		Sync:   Sync{Enabled: true, Automatic: true, Files: true, Introductions: true},
+		Sync: Sync{
+			Enabled: true, Automatic: true, Files: true, Introductions: true,
+			CrossNetworkFileMaxBytes: Size(defaults.Sync.CrossNetworkFileMaxBytes),
+			LanDirect:                LanDirect{Enabled: defaults.Sync.LanDirect.Enabled},
+		},
 		History: History{
 			AutoCleanup: cleanup.AutoCleanup, RetentionDays: cleanup.RetentionDays, MaxItems: cleanup.MaxItems,
-			MaxBytes: 4 << 30, ExcludedTags: cleanup.ExcludedTags,
+			ExcludedTags: cleanup.ExcludedTags,
 		},
-		FileCache: FileCache{MaxBytes: 500 << 20},
-		Plugins:   Plugins{MirrorURL: OfficialPluginMirrorURL},
+		Storage: Storage{MaxBytes: Size(defaults.Storage.MaxBytes)},
+		Plugins: Plugins{MirrorURL: OfficialPluginMirrorURL},
 		ExternalAPI: ExternalAPI{
 			Listen: "127.0.0.1:17420", AllowRead: true, AllowWrite: true,
 		},
@@ -603,37 +596,50 @@ func Parse(data []byte) (Config, error) {
 
 const retiredTextPlugin = "builtin.text"
 
-func parseWithMeta(data []byte) (Config, bool, error) {
-	c := Default()
-	md, err := toml.Decode(string(data), &c)
+type parseMetadata struct {
+	hasRelayKey         bool
+	deprecationWarnings []string
+}
+
+func parseWithMeta(data []byte) (Config, parseMetadata, error) {
+	raw := configDocument{Config: Default()}
+	raw.History.History = raw.Config.History
+	md, err := toml.Decode(string(data), &raw)
 	if err != nil {
-		return Config{}, false, err
+		return Config{}, parseMetadata{}, err
 	}
 	if un := md.Undecoded(); len(un) > 0 {
 		keys := make([]string, len(un))
 		for i, k := range un {
 			keys[i] = k.String()
 		}
-		return Config{}, false, fmt.Errorf("unknown key(s): %s", strings.Join(keys, ", "))
+		return Config{}, parseMetadata{}, fmt.Errorf("unknown key(s): %s", strings.Join(keys, ", "))
+	}
+	c, warnings, err := raw.normalize(md)
+	if err != nil {
+		return Config{}, parseMetadata{}, err
 	}
 	if err := c.Validate(); err != nil {
-		return c, false, err
+		return c, parseMetadata{}, err
 	}
 	// Discard valid settings for the retired plugin when reading older profiles.
 	delete(c.Plugins.Instances, retiredTextPlugin)
 	c.Plugins.Order = slices.DeleteFunc(c.Plugins.Order, func(id string) bool { return id == retiredTextPlugin })
-	return c, md.IsDefined("sync", "relay", "access_key"), nil
+	return c, parseMetadata{hasRelayKey: md.IsDefined("sync", "relay", "access_key"), deprecationWarnings: warnings}, nil
 }
 
 // Settings is the configuration as engine settings.
 func (c Config) Settings() engine.Settings {
+	defaults := engine.DefaultSettings()
 	return engine.Settings{
 		DeviceName: c.DeviceName, RendezvousURL: c.RendezvousURL,
-		History:   engine.HistoryCleanupSettings{AutoCleanup: c.History.AutoCleanup, RetentionDays: c.History.RetentionDays, MaxItems: c.History.MaxItems, ExcludedTags: append([]string{}, c.History.ExcludedTags...)},
-		FileCache: engine.FileCacheSettings{MaxBytes: int64(c.FileCache.MaxBytes)},
-		Limits:    engine.Limits{MaxFileBytes: int64(c.Limits.MaxFileBytes), MaxTotalBytes: int64(c.Limits.MaxTotalBytes)},
+		History: engine.HistoryCleanupSettings{AutoCleanup: c.History.AutoCleanup, RetentionDays: c.History.RetentionDays, MaxItems: c.History.MaxItems, ExcludedTags: append([]string{}, c.History.ExcludedTags...)},
+		Storage: engine.StorageSettings{MaxBytes: int64(c.Storage.MaxBytes)},
+		Limits:  defaults.Limits,
 		Sync: engine.SyncSettings{
-			Directories: engine.DirectorySyncSettings{Automatic: c.Sync.Directories.Automatic},
+			Directories:              engine.DirectorySyncSettings{Automatic: c.Sync.Directories.Automatic},
+			CrossNetworkFileMaxBytes: int64(c.Sync.CrossNetworkFileMaxBytes),
+			LanDirect:                engine.LanDirectSettings{Enabled: c.Sync.LanDirect.Enabled},
 			Relay: engine.RelaySyncSettings{
 				Enabled:   c.Sync.Relay.Enabled,
 				URL:       c.Sync.Relay.URL,
@@ -754,11 +760,8 @@ func (c Config) Validate() error {
 	if err := c.Observability().Validate(); err != nil {
 		return err
 	}
-	if c.FileCache.MaxBytes <= 0 || c.FileCache.MaxBytes > HardMaxHistory {
-		return errors.New("file_cache: max_bytes must be between 1 byte and 8GiB")
-	}
-	if c.Inbox != "" && !filepath.IsAbs(c.Inbox) {
-		return errors.New("inbox: must be an absolute path")
+	if c.Storage.Inbox != "" && !filepath.IsAbs(c.Storage.Inbox) {
+		return errors.New("storage.inbox: must be an absolute path")
 	}
 	if !validOnError(c.Plugins.OnError) {
 		return errors.New(`plugins.on_error: must be "continue" or "block_sync"`)
@@ -853,17 +856,10 @@ func (c Config) Validate() error {
 	switch {
 	case h.MaxItems < 0 || h.MaxItems > 1_000_000:
 		return errors.New("history.max_items: must be between 0 and 1000000")
-	case h.MaxBytes <= 0 || h.MaxBytes > HardMaxHistory:
-		return errors.New("history.max_bytes: must be between 1 byte and 8GiB")
 	case h.RetentionDays < 0 || h.RetentionDays > 36500:
 		return errors.New("history.retention_days: must be between 0 and 36500")
 	}
 	return c.Settings().Validate()
-}
-
-// HistoryOptions is the history section as engine options.
-func (c Config) HistoryOptions() engine.HistoryOptions {
-	return engine.HistoryOptions{MaxBytes: int64(c.History.MaxBytes)}
 }
 
 // Template is written when no config file exists. Everything is commented
@@ -922,9 +918,6 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Pairing code service. Default: $UNIC_RENDEZVOUS_URL, else the built-in one.
 # rendezvous_url = "https://rendezvous.example.com"
 
-# Where received files are placed (absolute path). Needs a restart of unicd.
-# inbox = "/Users/me/unic-inbox"
-
 # Opt in to the loopback HTTP API for local clipboard integrations.
 # [external_api]
 # enabled = false
@@ -932,35 +925,32 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # allow_read = true
 # allow_write = true
 
-[limits]
-# Sizes are bytes, or strings like "512MB". Applies to transfers that start
-# after the change. Use 0 for no separate per-file limit. Clipboard contents
-# remain capped at 4GiB.
-# max_file_bytes = "1GiB"
-# max_total_bytes = "4GiB"
-
 [history]
-# Unified automatic cleanup. Rules apply without restart. The oldest entries go
-# first. Only max_bytes needs a restart. Files you copy from disk are remembered by path, not copied, so they
-# do not count towards max_bytes (but stop being readable if they are moved).
+# Automatic cleanup applies without restart and removes the oldest entries first.
 # auto_cleanup = true
 # retention_days = 180  # 0: no age limit
 # max_items = 0         # 0: no count limit
 # excluded_tags = ["favorite"]  # any exact matching tag prevents automatic deletion
-# max_bytes = "4GiB"
 
-[file_cache]
-# Applies ONLY to the default managed receive directory.
-# Custom received files are user-managed and are never deleted by cleanup.
-# max_bytes = "500MB"
-# Capacity pressure uses unified history cleanup; excluded tags remain protected.
-# When cleanup is off or cannot reclaim enough space, new files are rejected.
+[storage]
+# Application-managed storage limit (1 to 8 GiB, default 4 GiB).
+# max_bytes = "4GiB"
+# Absolute path for user-managed files. Empty uses Unic in the system downloads
+# directory. These files are outside max_bytes and automatic cleanup.
+# Changing inbox needs a restart of unicd.
+# inbox = ""
 
 [sync]
 # automatic = true    # new clipboard copies; local history remains enabled
 # on_restore = false  # send only after successful history restore
 # files = true        # global file send/receive permission
 # enabled = false pauses sync both ways; devices stay connected.
+# enabled = true
+# Cross-network file bytes per transfer (default and hard limit: 100 MiB).
+# Use 0 to disable cross-network file transfers.
+# cross_network_file_max_bytes = "100MiB"
+
+# [sync.lan_direct]
 # enabled = true
 
 # [sync.directories]
@@ -973,7 +963,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # enabled = false
 # url = "https://relay.uniclipboard.app"  # or $UNIC_RELAY_URL / self-hosted HTTPS URL
 # access_key = ""                         # Manual Cloud API key (uc_ak_...) or self-host X-Unic-Relay-Key ($UNIC_RELAY_ACCESS_KEY)
-# max_bytes = "25MB"                      # per-transfer relay cap (default 25 MiB, max 4 GiB)
+# max_bytes = "25MiB"                     # per-transfer relay cap (default 25 MiB, max 100 MiB)
 
 # What the built-in device-to-device sync (builtin.tailcat) sends and accepts.
 # Applies to transfers that start after the change. Uncomment the header too.
@@ -981,9 +971,6 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # text = true     # text, HTML and other non-image formats
 # images = true
 # files = true
-# Files copied automatically above this size are not sent (and neither is the
-# rest of that copy); sending by hand ignores it. 0 = no extra limit.
-# auto_file_max_bytes = "100MB"
 
 # builtin.security ("Sensitive Content Guard") runs in the Guard stage before
 # standard processors and sync backends, detecting private keys, API tokens,

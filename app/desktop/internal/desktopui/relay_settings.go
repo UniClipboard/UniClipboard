@@ -171,24 +171,27 @@ func (d *viewState) relaySettingsGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 			})
 		})
 
-		maxMB := int(cfg.Sync.Relay.MaxBytes / (1 << 20))
-		if maxMB <= 0 {
-			maxMB = 25
+		maxBytes := int64(cfg.Sync.Relay.MaxBytes)
+		if maxBytes == 0 {
+			maxBytes = 25 << 20
 		}
-		values := []int{10, 25, 50, 100, 250}
-		if !slices.Contains(values, maxMB) {
-			values = append(values, maxMB)
+		values := []int64{10 << 20, 25 << 20, 50 << 20, 100 << 20}
+		if !slices.Contains(values, maxBytes) {
+			values = append(values, maxBytes)
 			slices.Sort(values)
 		}
 		opts := make([]desktopkit.SelectItem, 0, len(values))
-		for _, v := range values {
-			label := fmt.Sprintf("%d MB", v)
-			if v == 25 {
-				label = d.tr("25 MB（默认）")
+		for _, size := range values {
+			label := fmt.Sprintf("%d MiB", size>>20)
+			if size%(1<<20) != 0 {
+				label = fmt.Sprintf("%d B", size)
 			}
-			opts = append(opts, desktopkit.SelectItem{Value: strconv.Itoa(v), Label: label})
+			if size == 25<<20 {
+				label = d.tr("25 MiB（默认）")
+			}
+			opts = append(opts, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: label})
 		}
-		selectedMB := strconv.Itoa(maxMB)
+		selectedBytes := strconv.FormatInt(maxBytes, 10)
 		k.SettingsRow(c.Key("relay-max-bytes"), desktopkit.SettingsRowProps{
 			Label:       d.tr("单次大小上限"),
 			Description: d.tr("超出后仅在设备在线时直连发送。"),
@@ -196,12 +199,12 @@ func (d *viewState) relaySettingsGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 		}, nil, func() {
 			if k.Select(c.Key("relay-max-select"), desktopkit.SelectProps{
 				Label:    d.tr("单次大小上限"),
-				Value:    &selectedMB,
+				Value:    &selectedBytes,
 				Items:    opts,
 				Disabled: l.showBusy() || relayDim,
 			}).Changed && !l.busy && !relayDim {
-				if parsed, err := strconv.Atoi(selectedMB); err == nil && parsed > 0 {
-					cfg.Sync.Relay.MaxBytes = config.Size(parsed) * (1 << 20)
+				if parsed, err := strconv.ParseInt(selectedBytes, 10, 64); err == nil {
+					cfg.Sync.Relay.MaxBytes = config.Size(parsed)
 					*changed = true
 				}
 			}

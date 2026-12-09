@@ -137,6 +137,9 @@
     "filter": "Etiquetas",
     "all": "Todas as etiquetas"
   },
+  "transfer": {
+    "routeLanDirect": "Transferência por LAN"
+  },
   "receiveQueue": {
     "title": "Itens recebidos",
     "autoApply": "Aplicar automaticamente à área de transferência",

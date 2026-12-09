@@ -141,6 +141,12 @@ internal object UnicEngineHost {
             .put("loopback", false)
             .put("addresses", JSONArray(lpAddrs))
         }
+        val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+        if (caps != null && !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+          (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        ) {
+          byName.getValue(name).put("lan_addresses", JSONArray(lpAddrs))
+        }
       }
     }
     val snapshot = JSONArray()
@@ -595,7 +601,7 @@ internal object UnicEngineHost {
       )
     Mobile.registerAndroidNetworkInterfaces(androidNetworkInterfaces)
     syncAndroidDefaultRoute(app)
-    val eng = Mobile.newEngine(cfg.toString())
+    val eng = Mobile.newEngineWithFileResolver(cfg.toString(), AndroidFileDescriptorResolver(app))
     resourceCollector?.onEngineStarted()
     resourceCollector?.let { eng.setHostResourceProvider(it) }
     val sink = object : EventSink {

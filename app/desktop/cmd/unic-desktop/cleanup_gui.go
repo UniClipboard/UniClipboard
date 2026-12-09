@@ -178,25 +178,26 @@ func (g *gui) cleanupSettingsTab(c *ui.Context, k desktopkit.Kit) {
 			})
 		})
 		k.SettingsGroup(c.Key("files"), desktopkit.SettingsGroupProps{Title: "文件存储"}, func() {
-			k.SettingsRow(c.Key("quota"), desktopkit.SettingsRowProps{Label: "单设备缓存配额", Description: "仅限制默认文件缓存。无法清理时拒绝接收新文件。"}, nil, func() {
-				quota := int(state.Config.FileCache.MaxBytes)
-				value := strconv.Itoa(quota)
+			const label = "应用存储上限"
+			k.SettingsRow(c.Key("quota"), desktopkit.SettingsRowProps{Label: label, Description: "限制历史记录、图片和应用管理的缓存总量。"}, nil, func() {
+				quota := int64(state.Config.Storage.MaxBytes)
+				value := strconv.FormatInt(quota, 10)
 				items := []desktopkit.SelectItem{}
-				values := []int{100 << 20, 500 << 20, 1 << 30, 2 << 30, 4 << 30, 8 << 30}
-				if !slices.Contains(values, quota) {
-					values = append(values, quota)
-				}
+				values := []int64{1 << 30, 2 << 30, 4 << 30, 8 << 30}
 				for _, n := range values {
-					items = append(items, desktopkit.SelectItem{Value: strconv.Itoa(n), Label: strconv.Itoa(n/(1<<20)) + " MB"})
+					items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(n, 10), Label: strconv.FormatInt(n>>30, 10) + " GiB"})
 				}
-				if k.Select(c.Key("select"), desktopkit.SelectProps{Label: "单设备缓存配额", Value: &value, Items: items, Disabled: view.busy}).Changed {
+				if !slices.Contains(values, quota) {
+					items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
+				}
+				if k.Select(c.Key("select"), desktopkit.SelectProps{Label: label, Value: &value, Items: items, Disabled: view.busy}).Changed {
 					n, _ := strconv.ParseInt(value, 10, 64)
-					state.Config.FileCache.MaxBytes = config.Size(n)
+					state.Config.Storage.MaxBytes = config.Size(n)
 					changed = true
 				}
 			})
 		})
-		k.Text(c.Key("note"), "关闭自动清理后，存储配额和显式过期仍生效。清理不会删除源文件或自定义接收目录中的文件。", desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+		k.Text(c.Key("note"), "关闭自动清理后，应用存储上限和显式过期仍生效。清理会保留源文件和接收目录中的文件。", desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 		if changed {
 			g.saveCleanupSettings(state)
 		}

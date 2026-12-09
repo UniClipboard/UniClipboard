@@ -486,15 +486,15 @@ sibling CLI against the current profile. Export safety follows the offline log
 archive contract. Opening the logs directory remains host-owned. See the
 [diagnostic receipt](../exec/desktop-settings-diagnostics.md).
 
-Settings > Storage & Backup shows aggregate default-cache stored/reserved bytes
-and file/held counts through the existing service operation, paired with a
-quota meter, cache quota control, receive directory indicator, history
-retention tag-pill exclusions, a confirmed clear-history action and local data
+Settings > Storage & Backup shows bytes and file counts for the legacy managed
+cache through the existing service operation. It also shows the application
+storage limit, receive directory, history retention tag exclusions, a confirmed
+clear-history action and local data
 directory/migration actions. Clear history enumerates the current unfiltered
 history through the service, then uses each record's normal deletion path.
 The action includes favorites and records excluded from automatic cleanup. It
 releases app-managed image and file content when no other holder remains. It
-does not unlink source files or files in a custom receive directory. A partial
+preserves source files and files in a user-managed receive directory. A partial
 failure reports how many snapshot records were processed and permits retry.
 Cache
 values exclude the database, logs, user-managed receive directories and other
@@ -510,8 +510,10 @@ full configuration. Import validates before preview, requires confirmation and
 saves against the preview's original revision. Local identities, credentials,
 plugin settings, paths, login registration, shortcut bindings and the separate
 Desktop updater preferences remain excluded. Exports refuse existing destinations.
-See the [backup receipt](../exec/desktop-settings-backup.md) for the format,
-allowlist and unexecuted native-file-panel boundaries.
+Version 2 carries the new file limit, LAN Direct preference and storage budget.
+Version 1 backups map their legacy limits into the same settings.
+See the [version 1 backup receipt](../exec/desktop-settings-backup.md) for
+earlier process acceptance and native-file-panel boundaries.
 
 On macOS, first-install setup offers an optional Accessibility step before
 entering Desktop when permission is missing. The step can open a floating guide
@@ -543,18 +545,18 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.enabled` | `false` | Enable hybrid Direct-to-S3 relay fallback when devices are offline. |
 | `sync.relay.url` | Empty | Empty uses the official hosted relay via Cloud session credentials; non-empty targets a self-hosted server and clears an omitted previous `access_key` on URL changes. |
 | `sync.relay.access_key` | Empty | Write-only manual scoped Cloud API key (`uc_ak_...`) or self-hosted `X-Unic-Relay-Key`; hidden in official UI when `url` is empty, cleared on URL change when omitted, and never returned in status or backups. |
-| `sync.relay.max_bytes` | `"25MB"` | Per-transfer relay payload cap; larger items transfer only over direct P2P. |
-| `inbox` | Empty | Empty selects the default file cache. An absolute custom directory selects user-managed receives after restart. |
-| `limits.max_file_bytes` | `"1GiB"` | Bound each file in paired sync in either direction. Zero removes the separate file cap. The content total and storage quotas still apply. |
-| `file_cache.max_bytes` | `"500MB"` | Bound default-cache file bytes and pending file reservations. |
+| `sync.relay.max_bytes` | `"25MiB"` | Per-transfer Relay ciphertext limit, up to 100 MiB. |
+| `sync.cross_network_file_max_bytes` | `"100MiB"` | Bound combined file bytes in cross-network sync. Zero disables file batches. |
+| `sync.lan_direct.enabled` | `true` | Persist the LAN Direct preference. |
+| `storage.inbox` | Empty | Empty selects the operating system Downloads directory's `Unic` child. Changes take effect after restart. |
+| `storage.max_bytes` | `"4GiB"` | Share a live budget across managed storage, from 1 GiB to 8 GiB. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
-| `history.max_bytes` | `"4GiB"` | Startup history storage budget; a change requires restart. |
 | `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
-When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The cache-quota control remains enabled. Reenabling cleanup makes the retained rules editable again.
+When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The application storage limit remains editable. Reenabling cleanup makes the retained rules editable again.
 
 The existing size parser uses powers of 1024: 100 MB is 104857600 bytes.
 A file-size limit governs transfer, not local reference import or local history.
@@ -572,7 +574,9 @@ The revision tracks the latest observed disk document, including an invalid docu
 
 The saved file and runtime Engine state do not share a transaction.
 `apply_error` reports a saved configuration that the host could not apply.
-`restart_required` reports fields that need a restart, including `inbox` for the service.
+`restart_required` reports fields that need a restart, including `storage.inbox` for the service.
+`resolved_inbox` gives the active receive directory for local settings display.
+`deprecation_warnings` identifies old keys read for compatibility.
 `desktop.mode` applies to the next GUI close. `desktop.start_in_background` applies
 to normal-mode login startup. Neither field requires a restart flag or suppresses manual activation.
 The service only validates and stores desktop settings. It never registers a login item or opens a window.
@@ -620,16 +624,18 @@ Desktop expands All Devices to its paired device list, including offline devices
 The service uses Engine `SendHistory` for submissions with both a history ID and a device selection.
 The transfer updates delivery status on the original item and does not create a new history item or rerun its processors.
 Directory references are prepared for the transfer. Stored snapshots are sent from their retained content.
+When a user copies a file that exceeds the cross-network file limit, the file stays in history. The user can choose Send To from the history entry's context menu and select a paired device. Engine selects LAN Direct when available.
 
 Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
 The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
+The transfer center shows LAN Direct for these sends and receives and derives transfer speed from the current operation's byte counters. Audit shows the LAN data route separately from the paired session.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
 
-The desktop host supplies `DataDir/inbox/file-cache` through `Options.CacheDir`.
-Engine retains received payloads in the private cache that the host provides.
+The desktop host supplies `DataDir/inbox/file-cache` through `Options.CacheDir` to reopen legacy managed files.
+Engine also supports app-private receives for hosts with no receive callback.
 Temporary import and receive staging remains separate from retained cache ownership.
 Other hosts can supply a different app-private directory without exposing a user-selected destination to Engine.
 Its SQLite ledger records payload identity, size, completion time, and availability.
@@ -641,15 +647,16 @@ If automatic cleanup is off or eligible records cannot free enough bytes, defaul
 `parts[].available=false` reports unavailable default-cache content.
 Reading or restoring unavailable content returns `resource_expired`.
 
-Custom receive files are user-managed.
-The desktop host validates the configured destination and supplies `Options.StoreReceivedFile`.
+The default Downloads destination and a configured receive directory both produce user-managed files.
+The host supplies `Options.StoreReceivedFile` and `Options.StoreReceivedDirectory` for either destination.
+The host creates the default `Unic` child when the first file or directory arrives.
 Engine calls that callback with `ReceivedFile{Name, MIME, Size, Reader}` after processing the received content.
 The callback consumes the stream and returns a readable `PersistentFileSource`.
 The desktop host creates the file exclusively and owns its destination, permissions, and reference format.
 Engine validates the source and stores its persistent reference without interpreting the reference.
 A callback failure publishes no received item or history and does not fall back to the default cache.
 The callback runs without Engine state, history, or content locks and must honor its context.
-The default-cache quota does not count custom receives or reject them because the default cache is full.
+User-managed receives do not consume the retained managed payload budget.
 Transfer limits, transient transfer resources, and disk-write errors still apply.
 Custom finalization never silently overwrites an existing file.
 The desktop host uses an opaque `desktop-received:` reference for custom received files.
@@ -717,8 +724,8 @@ The desktop Settings tab reads `GET /v1/config` and `GET /v1/history/tags`.
 The tag endpoint returns the persisted tag-name list, including unassociated imported tags.
 It contains no content or file references.
 Settings save through the existing revision-checked `PUT /v1/config` path.
-The page provides the unified switch, retention time, count limit, excluded-tag checkboxes, and per-device cache quota.
-Configured values outside the preset lists remain selectable. The quota control remains enabled when cleanup is off.
+The page provides the unified switch, retention time, count limit, excluded-tag checkboxes, and application storage limit.
+Configured values outside the preset lists remain selectable. The storage limit remains editable when cleanup is off.
 Explicit clipboard writes release a replaced file lease after importing the new snapshot; otherwise rebasing would hide that release from polling.
 Native visual acceptance remains separate from CLI acceptance.
 

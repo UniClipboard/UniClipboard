@@ -216,7 +216,7 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 		hashes[i] = hsum
 		totalCT += int64(len(ct))
 	}
-	if totalCT > plan.effectiveMax+int64(wire.MaxControl)+int64(totalChunks)*relaycrypto.GCMTagSize {
+	if totalCT > plan.effectiveMax {
 		return relaycrypto.Envelope{}, nil, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 

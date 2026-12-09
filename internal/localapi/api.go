@@ -300,7 +300,7 @@ func ReasonOf(err error) string {
 
 // Backend is the local service protocol seam. The service host implements it
 // on top of the engine; tests can implement it with a fake.
-// FileCacheState adds desktop configuration to Engine's private-cache inventory.
+// FileCacheState adds the active receive ownership to Engine's private-cache inventory.
 type FileCacheState struct {
 	engine.FileCacheState
 	CustomDestination bool `json:"custom_destination"`

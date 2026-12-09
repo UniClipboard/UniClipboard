@@ -206,6 +206,8 @@ const (
 	ReasonDetailLimit           = "detail_limit"
 	ReasonTargetIDUnavailable   = "target_identity_unavailable"
 	ReasonUnknown               = "unknown"
+
+	ReasonLargeFileAutoSyncBlocked = "large_file_auto_sync_blocked"
 )
 
 var allowedReasons = map[string]struct{}{
@@ -258,6 +260,8 @@ var allowedReasons = map[string]struct{}{
 	ReasonDetailLimit:           {},
 	ReasonTargetIDUnavailable:   {},
 	ReasonUnknown:               {},
+
+	ReasonLargeFileAutoSyncBlocked: {},
 }
 
 // NormalizeReason maps any string to an allowlisted reason code. Unknown inputs
@@ -379,7 +383,7 @@ func (t *ReceiveTransfer) sanitized() *ReceiveTransfer {
 		return nil
 	}
 	clean := *t
-	clean.Route = sanitizeEnum(t.Route, "p2p", "relay", "hybrid")
+	clean.Route = sanitizeEnum(t.Route, "p2p", "relay", "hybrid", "lan_direct")
 	clean.DeliveryMode = sanitizeEnum(t.DeliveryMode, "live", "catchup")
 	if clean.Route == "" {
 		return nil
@@ -453,7 +457,7 @@ func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
 		TargetKind:       sanitizeEnum(m.TargetKind, "device", "channel", "repository", "provider"),
 		BackendID:        SanitizeToken(m.BackendID, MaxIDBytes),
 		BindingID:        SanitizeToken(m.BindingID, MaxIDBytes),
-		Route:            sanitizeEnum(m.Route, "p2p", "relay", "channel"),
+		Route:            sanitizeEnum(m.Route, "p2p", "relay", "channel", "lan_direct"),
 		TransportPath:    sanitizeEnum(m.TransportPath, "direct", "derp", "peer_relay", "unknown"),
 		RouteOutcome:     SanitizeToken(m.RouteOutcome, 32),
 		ReceiptStage:     SanitizeToken(m.ReceiptStage, 32),

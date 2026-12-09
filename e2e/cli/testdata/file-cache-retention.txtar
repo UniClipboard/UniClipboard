@@ -11,7 +11,7 @@
 #   - File-only cleanup leaves unavailable history records.
 
 node-start alpha
-node-start beta
+node-start beta managed-cache
 pair alpha beta
 u beta config set history.auto_cleanup false
 genfile rand protected.bin 100

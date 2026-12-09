@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/localcontent"
@@ -16,6 +17,142 @@ import (
 )
 
 const receivedFilePrefix = "desktop-received:"
+
+var errDownloadsUnavailable = errors.New("system download directory is unavailable")
+
+type receiveDestination struct {
+	path      string
+	file      func(context.Context, engine.ReceivedFile) (engine.PersistentFileSource, error)
+	directory func(context.Context, engine.ReceivedDirectory) (engine.StoredDirectory, error)
+	lan       func() (engine.LANDirectDestination, error)
+}
+
+func configureReceiveDestination(inbox, dataDir string) (receiveDestination, error) {
+	if inbox != "" {
+		return receiveDestinationAt(inbox, dataDir)
+	}
+	downloads, legacy := downloadsFixture()
+	if legacy {
+		return receiveDestination{}, nil
+	}
+	var resolveErr error
+	if downloads == "" {
+		downloads, resolveErr = systemDownloadsDir()
+	}
+	var path string
+	if resolveErr == nil && filepath.IsAbs(downloads) {
+		path = filepath.Join(downloads, "Unic")
+	}
+	// Create the default subdirectory when receiving the first file. An
+	// unavailable download folder must not prevent text sync or a config edit.
+	var mu sync.Mutex
+	var active receiveDestination
+	open := func() (receiveDestination, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if active.file != nil {
+			return active, nil
+		}
+		if path == "" {
+			return receiveDestination{}, errDownloadsUnavailable
+		}
+		dest, err := openDefaultReceiveDestination(downloads, dataDir)
+		if err == nil {
+			active = dest
+		}
+		return dest, err
+	}
+	return receiveDestination{
+		path: path,
+		file: func(ctx context.Context, file engine.ReceivedFile) (engine.PersistentFileSource, error) {
+			dest, err := open()
+			if err != nil {
+				return nil, err
+			}
+			return dest.file(ctx, file)
+		},
+		directory: func(ctx context.Context, directory engine.ReceivedDirectory) (engine.StoredDirectory, error) {
+			dest, err := open()
+			if err != nil {
+				return engine.StoredDirectory{}, err
+			}
+			return dest.directory(ctx, directory)
+		},
+		lan: func() (engine.LANDirectDestination, error) {
+			dest, err := open()
+			if err != nil {
+				return engine.LANDirectDestination{}, err
+			}
+			return dest.lan()
+		},
+	}, nil
+}
+
+func receiveDestinationAt(inbox, dataDir string) (receiveDestination, error) {
+	file, err := receivedFileWriter(inbox, dataDir)
+	if err != nil {
+		return receiveDestination{}, err
+	}
+	return receiveDestination{
+		path: inbox, file: file, directory: receivedDirectoryWriter(inbox, dataDir),
+		lan: func() (engine.LANDirectDestination, error) { return lanDestination(inbox, dataDir) },
+	}, nil
+}
+
+func openDefaultReceiveDestination(downloads, dataDir string) (receiveDestination, error) {
+	base, err := paths.EvalSymlinks(downloads)
+	if err != nil {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	dir := filepath.Join(base, "Unic")
+	if err := checkReceiveDirectory(dir, dataDir); err != nil {
+		return receiveDestination{}, err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Mkdir("Unic", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	info, err := root.Lstat("Unic")
+	if err != nil || !info.IsDir() {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	return receiveDestinationAt(dir, dataDir)
+}
+
+func lanDestination(inbox, dataDir string) (engine.LANDirectDestination, error) {
+	dir, err := paths.EvalSymlinks(inbox)
+	if err != nil {
+		return engine.LANDirectDestination{}, errDownloadsUnavailable
+	}
+	if err := checkReceiveDirectory(dir, dataDir); err != nil {
+		return engine.LANDirectDestination{}, err
+	}
+	identity, err := os.Stat(dir)
+	if err != nil || !identity.IsDir() {
+		return engine.LANDirectDestination{}, errDownloadsUnavailable
+	}
+	return engine.LANDirectDestination{Directory: dir, Identity: identity, Adopt: func(path string, directory bool) (engine.PersistentFileSource, error) {
+		current, statErr := os.Stat(dir)
+		if statErr != nil || !os.SameFile(identity, current) || filepath.Dir(path) != dir {
+			return nil, errDownloadsUnavailable
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, errDownloadsUnavailable
+		}
+		if directory && info.IsDir() {
+			return localcontent.NewDirectorySource(path, info), nil
+		}
+		if !directory && info.Mode().IsRegular() {
+			return receivedPathSource{pathSource{Path: path}}, nil
+		}
+		return nil, errDownloadsUnavailable
+	}}, nil
+}
 
 // receivedPathSource belongs to the desktop host. Engine stores its reference
 // unchanged and never interprets the encoded path or receives deletion rights.
@@ -67,12 +204,8 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 	if err != nil {
 		return nil, errors.New("invalid custom receive directory")
 	}
-	internal, err := filepath.Abs(dataDir)
-	if err != nil {
+	if err := checkReceiveDirectory(resolved, dataDir); err != nil {
 		return nil, err
-	}
-	if resolved == internal || strings.HasPrefix(resolved, internal+string(os.PathSeparator)) || strings.HasPrefix(internal, resolved+string(os.PathSeparator)) {
-		return nil, errors.New("custom receive directory must be outside application storage")
 	}
 	identity, err := os.Stat(resolved)
 	if err != nil || !identity.IsDir() {
@@ -110,6 +243,20 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 		}
 		return receivedPathSource{pathSource{Path: filepath.Join(resolved, name)}}, nil
 	}, nil
+}
+
+func checkReceiveDirectory(directory, dataDir string) error {
+	internal, err := filepath.Abs(dataDir)
+	if err != nil {
+		return errors.New("application storage directory is unavailable")
+	}
+	if resolved, err := paths.EvalSymlinks(internal); err == nil {
+		internal = resolved
+	}
+	if directory == internal || strings.HasPrefix(directory, internal+string(os.PathSeparator)) || strings.HasPrefix(internal, directory+string(os.PathSeparator)) {
+		return errors.New("receive directory must be outside application storage")
+	}
+	return nil
 }
 
 type contextFileReader struct {

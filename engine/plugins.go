@@ -248,6 +248,10 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				if db, ok := in.Plugin.(plugin.PeerDeviceInfoBridge); ok && in.Builtin {
 					db.SetDeviceInfoCallbacks(e.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
 				}
+				if bridge, ok := in.Plugin.(lanPeerBridge); ok && in.Builtin {
+					pp.lan = newLANCoordinator(pp, bridge)
+					bridge.SetLANDirectHandler(pp.lan.handle)
+				}
 				if berr := peerAware.Bind(ctx, pp.bindMsg()); berr != nil {
 					return invalidPlugin(spec.ID, "Bind failed")
 				}

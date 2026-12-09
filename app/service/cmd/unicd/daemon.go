@@ -157,7 +157,10 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	if err != nil {
 		return err
 	}
-	settings, err := config.Open(cfgPath, func(string, ...any) {})
+	configLog := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	settings, err := config.Open(cfgPath, func(format string, args ...any) {
+		configLog.Warn(fmt.Sprintf(format, args...))
+	})
 	if err != nil {
 		return err
 	}

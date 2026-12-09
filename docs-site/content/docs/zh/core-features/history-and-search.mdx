@@ -79,8 +79,7 @@ unic history export @1 --output ./out   # 导出文件或文件夹快照副本
 | `history.retention_days` | `180` | 保留天数，`0` 表示不按时间清理 |
 | `history.max_items` | `0` | 最多保留条数，`0` 表示不限 |
 | `history.excluded_tags` | `[]` | 带有这些标签的条目永不被自动清理 |
-| `history.max_bytes` | `4GiB` | 历史存储总预算（重启后生效） |
-| `file_cache.max_bytes` | `500MiB` | 接收文件默认缓存的配额 |
+| `storage.max_bytes` | `4GiB` | 应用管理的历史与缓存上限（1–8 GiB）。保存后生效。 |
 
 ```bash
 unic config set history.retention_days 30
@@ -90,7 +89,7 @@ unic config set history.excluded_tags '["favorite", "work"]'
 - 清理从最旧的条目开始，在启动、修改设置后、每次提交后以及运行期间每 30 秒执行一次。
 - 修改策略会立即作用于已有历史；读取或恢复条目不会重置其"年龄"。
 - 被排除的条目不计入 `max_items`。
-- 删除历史会一并释放 unic 自己缓存的文件，但**不会删除**你的源文件，也不会删除你指定的自定义接收目录中的文件。
+- 删除历史会释放应用管理的副本。源文件和桌面端或 CLI 保存到接收目录的文件会保留。默认接收目录是系统下载目录下的 `Unic`。可使用 `storage.inbox` 指定其他位置。
 - 手动设置的过期时间独立于自动清理：
 
 ```bash

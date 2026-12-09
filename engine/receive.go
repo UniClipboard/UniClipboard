@@ -411,10 +411,12 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		}
 	}
 	var fileBytes int64
+	var hasFileParts bool
 	for _, p := range req.parts {
 		if p.file {
 			fileBytes += p.size
 		}
+		hasFileParts = hasFileParts || p.file || p.mime == directory.MIME
 	}
 	if req.relay != nil {
 		auditGen = min(auditGen, req.relay.auditGen)
@@ -513,7 +515,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		},
 		finish: finish,
 	}
-	if shared != nil || len(originalSizes) != 0 {
+	if shared != nil || len(originalSizes) != 0 || hasFileParts && e.opts.StoreReceivedFile != nil {
 		admission.Complete = func(snap clip.Snapshot, dir string) string {
 			switch finish(snap, dir, true, nil) {
 			case receiveCommittedHistory, receiveCommittedTemporary, receiveAlreadyCommittedHistory, receiveAlreadyProcessed:
@@ -671,6 +673,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	if ferr := e.finalizeReceivedFiles(workCtx, c); ferr != nil {
 		outcome, code = diagnosticOutcome(ferr)
 		giveBack(oldOwned - c.owned)
+		e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", ferr)
 		return
 	}
 	giveBack(oldOwned - c.owned)

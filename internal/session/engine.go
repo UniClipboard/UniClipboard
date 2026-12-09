@@ -86,6 +86,7 @@ const (
 // state snapshots: the network is up exactly while the latest state is active.
 type Backend struct {
 	hedgeHandler func(peer, conn string, msg wire.HedgeControl) // guarded by mu
+	lanHandler   func(peer, conn string, msg wire.LANControl)   // guarded by mu
 	closing      bool
 	cfg          Config
 	auth         plugin.PeerAuthority
@@ -821,6 +822,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	hasRelayFleet := b.relayFleetProvide != nil && b.onRelayFleetPeer != nil
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
+	hasLAN := b.lanHandler != nil
 	b.mu.Unlock()
 	if hasRelay {
 		localCaps = append(localCaps, wire.CapRelayProfile)
@@ -839,6 +841,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	if hasHedge {
 		localCaps = append(localCaps, wire.CapRelayHedge)
+	}
+	if hasLAN {
+		localCaps = append(localCaps, wire.CapLanDirect)
 	}
 	werr := make(chan error, 1)
 	go func() {
@@ -931,6 +936,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
 			largeFilesCap:       slices.Contains(h.Caps, wire.CapLargeFiles),
 			clipFramedCap:       slices.Contains(h.Caps, wire.CapClipFramed),
+			lanDirectCap:        hasLAN && slices.Contains(h.Caps, wire.CapLanDirect),
 			done:                make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
@@ -1074,6 +1080,7 @@ type session struct {
 	originalImagesV2Cap bool
 	largeFilesCap       bool
 	clipFramedCap       bool
+	lanDirectCap        bool
 	deviceInfoWake      chan struct{}
 	deviceInfoAccepted  bool
 	link                peerLinkCache // guarded by b.mu
@@ -2284,6 +2291,10 @@ func (b *Backend) recvLoop(s *session) error {
 		}
 		if typ == wire.HedgeControlType {
 			s.handleHedge(raw)
+			continue
+		}
+		if wire.IsLANControlType(typ) {
+			s.handleLANDirectControl(raw)
 			continue
 		}
 		if typ == "clip_ack" {

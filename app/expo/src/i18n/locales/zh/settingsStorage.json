@@ -9,7 +9,6 @@
     "clearDialogTitle": "清空缓存",
     "clearDialogMessage": "确定要清空缓存目录吗？这将删除所有缓存文件。",
     "sectionHeader": "缓存",
-    "capLabel": "缓存上限",
     "iosUsageLabel": "缓存占用",
     "clearing": "清除中…"
   },

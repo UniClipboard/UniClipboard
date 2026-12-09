@@ -118,11 +118,11 @@ func (c *fileCache) available(id string) bool {
 	return err == nil && info.Mode().IsRegular() && info.Size() == f.Size
 }
 
-// reserve counts each retained byte and each pending byte once. Unlink failures stay charged.
-func (c *fileCache) reserve(n int64, policy FileCacheSettings) bool {
+// reserve tracks pending receive bytes until the receive promotes or cancels.
+func (c *fileCache) reserve(n int64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.safe() || (n > 0 && c.deferStartup) || c.bytes.Load()+c.reserved+n > policy.MaxBytes {
+	if !c.safe() || c.deferStartup {
 		return false
 	}
 	c.reserved += n
@@ -365,6 +365,7 @@ func (e *Engine) ReconcileClipboardFiles(ctx context.Context, paths []string) er
 	c.mu.Unlock()
 	if startup {
 		e.cleanupHistory()
+		e.reserveStored(0, false)
 	}
 	e.reapCachedFiles()
 	return nil

@@ -24,6 +24,7 @@
 | [directory-custom-receive](#directory-custom-receive) | Directory custom receives remain user-managed |
 | [directory-history-cancel](#directory-history-cancel) | Directory history references defer work and cancellation releases preparation |
 | [directory-invalid-manifest](#directory-invalid-manifest) | Directory manifests are validated through a real peer connection |
+| [directory-lan-direct](#directory-lan-direct) | Explicit LAN Direct directory transfer |
 | [directory-mixed-auto](#directory-mixed-auto) | Mixed directory selections follow directory automatic policy |
 | [directory-receive-race](#directory-receive-race) | A late directory apply preserves a newer local copy |
 | [directory-roots-and-bounds](#directory-roots-and-bounds) | Directory roots and resource bounds apply to the entire selection |
@@ -31,11 +32,11 @@
 | [directory-source-metadata](#directory-source-metadata) | Directory capture and preparation retain source application metadata |
 | [file-cache-boundary](#file-cache-boundary) | Cache cleanup cannot escape the managed directory |
 | [file-cache-retention](#file-cache-retention) | Unified cleanup deletes managed files with history |
-| [file-cache-scope](#file-cache-scope) | File cache ownership and quota |
+| [file-cache-scope](#file-cache-scope) | File cache and receive ownership |
 | [file-path-tags](#file-path-tags) | File path classification |
-| [file-size-policy](#file-size-policy) | Default 100 MB file boundary |
+| [file-size-policy](#file-size-policy) | Cross-network file limit and user-managed receives |
 | [history-auto-cleanup](#history-auto-cleanup) | Unified history cleanup and tag exclusions |
-| [history-cache-quota](#history-cache-quota) | Unified cleanup preserves the per-device cache quota |
+| [history-cache-quota](#history-cache-quota) | Unified cleanup enforces the shared storage budget |
 | [history-restore-sync](#history-restore-sync) | History restore sync policy |
 | [host-received-files](#host-received-files) | Host-owned custom receive files |
 | [interactive-device-pairing](#interactive-device-pairing) | 终端交互式设备配对全流程（出码端原地审批、加入端六位码/票据、事后审批、拒绝与安全边界） |
@@ -214,19 +215,18 @@ u beta history list -n 1 --json
 u beta history list -n 10 --json
 ! stdout '"id".*"id".*"id".*"id"'
 
-# Metadata must fit the history budget even when the clipboard body is tiny.
+# Metadata must fit the remaining application storage budget even when the body is tiny.
 node-start budget
-u budget config set history.max_bytes 128
+u budget config set storage.max_bytes '"1GiB"'
+u budget config set history.auto_cleanup false
 node-stop budget
+# Leave 128 bytes available for a clipboard capture.
+history-budget-fill budget 1073741696
 node-start budget
 board-set budget source app.json text tiny.txt
-sleep 1s
-u budget history list --json
-stdout '^\[\]$'
+! until budget '"kind":"text"' history list --json
 board-set budget text third.txt
-sleep 1s
-u budget history list --json
-stdout '"kind":"text"'
+until budget '"kind":"text"' history list --json
 ! stdout '"source_application"'
 ```
 
@@ -1073,9 +1073,9 @@ cp changed.txt source/tree/nested/file.txt
 u alpha send --to all -f $WORK/source/tree --json
 stdout '"outcome":"success"'
 tree-wait beta source/tree
-u alpha config set limits.max_file_bytes '1'
+u alpha config set sync.cross_network_file_max_bytes '1'
 ! u alpha send --to all -f $WORK/source/tree --json
-u alpha config set limits.max_file_bytes '"100MB"'
+u alpha config set sync.cross_network_file_max_bytes '"100MB"'
 symlink source/tree/link -> ../content.txt
 ! u alpha send --to all -f $WORK/source/tree --json
 rm source/tree/link
@@ -1124,7 +1124,7 @@ mkdir empty-only
 mkdir custom
 node-start alpha
 node-start beta
-u beta config set inbox '"'$WORK'/custom"'
+u beta config set storage.inbox '"'$WORK'/custom"'
 node-stop beta
 node-start beta
 pair alpha beta
@@ -1254,6 +1254,54 @@ directory-attack alpha reserved
 directory-attack alpha manifest-limit
 ! until beta '"kind":"directory"' history list --json
 ! exists beta/escape
+```
+
+</details>
+
+## directory-lan-direct
+
+**Explicit LAN Direct directory transfer**
+
+运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/directory-lan-direct' -v`
+
+**目的**
+
+Exercise the production CLI and two services over the paired LAN path.
+
+
+**流程**
+
+1. Pair the services and set a small cross-network cap.
+2. Send a directory to the selected device.
+3. Verify the LAN receipt, downloaded tree and reference history.
+
+**期望**
+
+- One chunked file, one small file and an empty directory are published.
+- The destination holds the received tree and history retains a reference.
+
+**不应**
+
+- Transfer the oversized payload through the ordinary peer clip path.
+
+<details><summary>脚本 testdata/directory-lan-direct.txtar</summary>
+
+```
+[!lan] skip 'set UNIC_LAN_E2E=1 on a host with a private LAN interface'
+mkdir source/project/empty
+genfile rand source/project/chunked.bin 5242883
+cp small.txt source/project/small.txt
+node-start alpha
+node-start beta
+pair alpha beta
+node-id beta TARGET
+u alpha config set sync.cross_network_file_max_bytes 64
+u alpha send --to $TARGET -f $WORK/source/project --json
+stdout '"transport_route":"lan_direct"'
+stdout '"receipt_stage":"remote_received"'
+tree-equal source/project beta-downloads/Unic/project
+u beta history list --json
+stdout '"kind":"directory_reference"'
 ```
 
 </details>
@@ -1583,7 +1631,7 @@ Exercise cleanup after a cache directory becomes a symlink.
 
 ```
 node-start alpha
-node-start beta
+node-start beta managed-cache
 pair alpha beta
 genfile rand payload.bin 100
 board-set alpha files payload.bin
@@ -1633,7 +1681,7 @@ Verify history count cleanup releases managed payloads and honors tags.
 
 ```
 node-start alpha
-node-start beta
+node-start beta managed-cache
 pair alpha beta
 u beta config set history.auto_cleanup false
 genfile rand protected.bin 100
@@ -1670,25 +1718,25 @@ u beta h list --json
 
 ## file-cache-scope
 
-**File cache ownership and quota**
+**File cache and receive ownership**
 
 运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/file-cache-scope' -v`
 
 **目的**
 
-Bound default cache without deleting custom received files.
+Verify cleanup and ownership boundaries for managed and user-owned files.
 
 
 **流程**
 
-1. Receive files with a small quota and release the clipboard pin.
+1. Clear interrupted Engine writes and receive files into the legacy managed cache.
 2. Change to a custom receive directory and delete its history.
 3. Restart with cleanup enabled and compare the custom files.
 
 **期望**
 
-- Default quota rejects files when protected payloads fill the cache.
-- Releasing pins permits unified deletion of files and bound history.
+- Startup reclaims private staging files and leaves unrelated paths intact.
+- Managed files remain available through their history references after restart.
 - Custom receives ignore the default quota and survive history deletion and restart.
 
 **不应**
@@ -1723,22 +1771,16 @@ node-start alpha
 ! exists alpha/inbox/unic-recv/clip-interrupted
 cmp alpha/inbox/holiday-photos/keep.txt reset.txt
 cmp outside/keep.txt reset.txt
-node-start beta
+node-start beta managed-cache
 pair alpha beta
-u beta config set file_cache.max_bytes 150
 genfile rand one.bin 100
 board-set alpha files one.bin
 board-wait beta files one.bin
 file-path beta ONE
 genfile rand two.bin 110
 board-set alpha files two.bin
-! board-wait beta files two.bin
-u beta dev copy clear
-u alpha dev copy reset
-board-wait beta text reset.txt
-board-set alpha files two.bin
 board-wait beta files two.bin
-! exists $ONE
+cmp $ONE one.bin
 file-path beta TWO
 node-stop beta KILL
 node-start beta
@@ -1746,7 +1788,7 @@ cmp $TWO two.bin
 u beta h list --json
 ! stdout '"available":false'
 mkdir custom
-u beta config set inbox '"'$WORK'/custom"'
+u beta config set storage.inbox '"'$WORK'/custom"'
 node-stop beta
 node-start beta
 until alpha 'online' device list
@@ -1762,7 +1804,7 @@ u beta dev copy clear
 node-stop beta
 node-start beta
 cmp $CUSTOM custom.bin
-u beta config set inbox '""'
+u beta config set storage.inbox '""'
 node-stop beta
 node-start beta
 cmp $CUSTOM custom.bin
@@ -1871,25 +1913,27 @@ stdout '"tags":\["builtin:path","builtin:text"\]'
 
 ## file-size-policy
 
-**Default 100 MB file boundary**
+**Cross-network file limit and user-managed receives**
 
 运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/file-size-policy' -v`
 
 **目的**
 
-Exercise the real default file-size limit on both devices.
+Exercise file transfer admission, local history and audit through paired daemons.
 
 
 **流程**
 
-1. Receive a file of exactly 100 MB.
-2. Try a file one byte larger and retain its local history.
-3. Lower the receive limit and reject a smaller sender-accepted file.
+1. Receive a file of exactly 100 MiB.
+2. Expire the received history item and verify the downloaded file remains.
+3. Copy an oversized file, a multi-file batch and a directory.
+4. Lower the receive limit and reject a smaller sender-accepted file.
 
 **期望**
 
 - The default is 104857600 bytes and an exact-size file transfers in full.
-- An oversized copy remains in local history without reaching the peer.
+- Each oversized copy stays in local history and has a redacted audit reason.
+- The old settings map to 100 MiB and 4 GiB with deprecation warnings.
 
 **不应**
 
@@ -1902,18 +1946,48 @@ node-start alpha
 node-start beta
 pair alpha beta
 u alpha config --json
-stdout '"max_file_bytes":104857600'
+stdout '"cross_network_file_max_bytes":104857600'
+stdout '"max_bytes":4294967296'
+stdout '"deprecation_warnings":\['
+logs alpha 'limits.max_file_bytes'
+logs alpha 'file_cache.max_bytes'
 genfile rand exact.bin 104857600
 board-set alpha files exact.bin
 board-wait beta files exact.bin
+u beta config --json
+stdout '"resolved_inbox":"[^"]*/beta-downloads/Unic"'
+file-path beta SAVED
+u beta h expire @1 1s
+until beta '^\[\]$' h list --json
+cmp $SAVED exact.bin
 genfile rand over.bin 104857601
 board-set alpha files over.bin
 until alpha '"total_bytes":104857601' h list --json
 ! board-wait beta files over.bin
-u beta config set limits.max_file_bytes '"1MB"'
+audit-file-blocked alpha 1
+! stdout 'over.bin|/beta-downloads/'
+u beta config set sync.cross_network_file_max_bytes '"1MiB"'
 genfile rand rejected.bin 1048577
 board-set alpha files rejected.bin
 ! board-wait beta files rejected.bin
+u alpha config set sync.cross_network_file_max_bytes 100
+u alpha config set sync.directories.automatic true
+genfile rand one.bin 60
+genfile rand two.bin 61
+board-select alpha one.bin two.bin
+until alpha '"total_bytes":121' h list --json
+audit-file-blocked alpha 2
+! stdout 'one.bin|two.bin'
+mkdir tree
+cp one.bin tree/one.bin
+cp two.bin tree/two.bin
+board-set alpha files tree
+until alpha '"kind":"directory_reference"' h list --json
+audit-file-blocked alpha 3
+! stdout 'tree/|one.bin|two.bin'
+! tree-wait beta tree
+u beta h list --json
+! stdout '"kind":"files"|"kind":"directory"'
 ```
 
 </details>
@@ -2029,7 +2103,7 @@ stdout '"excluded_tags":[[:space:]]*\[\]'
 
 ## history-cache-quota
 
-**Unified cleanup preserves the per-device cache quota**
+**Unified cleanup enforces the shared storage budget**
 
 运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/history-cache-quota' -v`
 
@@ -2040,7 +2114,7 @@ Verify disabled cleanup and excluded tags block capacity reclamation.
 
 **流程**
 
-1. Fill a small cache, release its clipboard holder, and disable cleanup.
+1. Fill most of the storage budget with protected history and release a cached file's clipboard holder.
 2. Enable cleanup while excluding the retained record's tag.
 3. Remove the exclusion and resend the rejected batch.
 
@@ -2057,10 +2131,15 @@ Verify disabled cleanup and excluded tags block capacity reclamation.
 
 ```
 node-start alpha
+node-start beta managed-cache
+u beta config set storage.max_bytes '"1GiB"'
+u beta config set history.excluded_tags '["budget-filler"]'
+u beta config set history.auto_cleanup false
+node-stop beta
+# Leave 150 bytes of the shared budget for the managed receive cache.
+history-budget-fill beta 1073741674
 node-start beta
 pair alpha beta
-u beta config set file_cache.max_bytes 150
-u beta config set history.auto_cleanup false
 genfile rand first.bin 100
 board-set alpha files first.bin
 board-wait beta files first.bin
@@ -2078,7 +2157,7 @@ board-set alpha files next.bin
 cmp $FIRST first.bin
 u beta h list --tag keep --json
 stdout keep
-u beta config set history.excluded_tags '["keep"]'
+u beta config set history.excluded_tags '["budget-filler","keep"]'
 u beta config set history.auto_cleanup true
 retry-copy alpha beta reset-protected
 board-set alpha files next.bin
@@ -2086,13 +2165,15 @@ board-set alpha files next.bin
 cmp $FIRST first.bin
 u beta h list --tag keep --json
 stdout keep
-u beta config set history.excluded_tags '[]'
+u beta config set history.excluded_tags '["budget-filler"]'
 retry-copy alpha beta reset-eligible
 board-set alpha files next.bin
 board-wait beta files next.bin
 ! file-wait $FIRST
 u beta h list --tag keep --json
 ! stdout keep
+u beta h list --tag budget-filler --json
+stdout budget-filler
 ```
 
 </details>
@@ -2174,7 +2255,7 @@ Verify stream storage and opaque host references through real daemons.
 
 **流程**
 
-1. Start a custom receiver with a cache quota smaller than each incoming file.
+1. Start a custom receiver with an explicit application storage budget.
 2. Remove its destination and verify failure does not fall back to default storage.
 3. Restore the directory, receive a file, and read and apply it after restart.
 4. Expire its history and compare the user-owned file bytes.
@@ -2197,8 +2278,8 @@ mkdir custom
 node-start alpha
 node-start beta
 pair alpha beta
-u beta config set file_cache.max_bytes 1
-u beta config set inbox '"'$WORK'/custom"'
+u beta config set storage.max_bytes '"1GiB"'
+u beta config set storage.inbox '"'$WORK'/custom"'
 node-stop beta
 node-start beta
 retry-copy alpha beta store-ready
@@ -3025,7 +3106,7 @@ until beta 'offline skipped text' h show
 
 **期望**
 
-- 命令非零退出，本地提交为 committed，发送结果不是 success。
+- 命令以状态 4 退出，本地提交为 committed，发送结果为 timeout。
 - alpha 历史里该文件恰好一条，alpha 的服务仍在运行。
 
 **不应**
@@ -3042,14 +3123,15 @@ pair alpha beta
 
 genfile rand slow.bin 94371840
 node-stop beta STOP
-env UNIC_E2E_SEND_DEADLINE_MS=4000
-! u alpha send --to all --json --request-id slow-1 -f $WORK/slow.bin
+u-async slow alpha ENV:UNIC_E2E_SEND_DEADLINE_MS=4000 send --to all --json --request-id slow-1 -f $WORK/slow.bin
+! u-wait slow
+stderr 'exit status 4'
 stdout '"phase":"committed"'
-! stdout '"outcome":"success"'
+stdout '"outcome":"timeout"'
 node-stop beta CONT
 sleep 5s
-u alpha history list
-stdout -count=1 'files'
+u alpha history list --json
+stdout -count=1 '"kind":"files"'
 ! service-gone alpha
 ```
 
@@ -3258,7 +3340,7 @@ until alpha '"total_bytes":7' h list --json
 ! board-wait beta text paused.txt
 u alpha config set sync.enabled true
 ! board-wait beta text paused.txt
-u alpha config set limits.max_file_bytes '"100B"'
+u alpha config set sync.cross_network_file_max_bytes '"100B"'
 genfile rand too-big.bin 101
 board-set alpha files too-big.bin
 until alpha '"total_bytes":101' h list --json
@@ -3271,7 +3353,7 @@ genfile rand disabled.bin 80
 board-set alpha files disabled.bin
 ! board-wait beta files disabled.bin
 cp alpha/config.toml saved.toml
-! u alpha config set limits.max_file_bytes 0
+! u alpha config set sync.cross_network_file_max_bytes -1
 cmp alpha/config.toml saved.toml
 cp invalid.toml alpha/config.toml
 until alpha 'unknown key' config
@@ -3281,7 +3363,7 @@ node-stop alpha
 node-start alpha
 u alpha config --json
 stdout '"files":false'
-stdout '"max_file_bytes":100'
+stdout '"cross_network_file_max_bytes":100'
 ```
 
 </details>

@@ -1,0 +1,30 @@
+# 用例: Explicit LAN Direct directory transfer
+# 目的: Exercise the production CLI and two services over the paired LAN path.
+# 流程:
+#   1. Pair the services and set a small cross-network cap.
+#   2. Send a directory to the selected device.
+#   3. Verify the LAN receipt, downloaded tree and reference history.
+# 期望:
+#   - One chunked file, one small file and an empty directory are published.
+#   - The destination holds the received tree and history retains a reference.
+# 不应:
+#   - Transfer the oversized payload through the ordinary peer clip path.
+
+[!lan] skip 'set UNIC_LAN_E2E=1 on a host with a private LAN interface'
+mkdir source/project/empty
+genfile rand source/project/chunked.bin 5242883
+cp small.txt source/project/small.txt
+node-start alpha
+node-start beta
+pair alpha beta
+node-id beta TARGET
+u alpha config set sync.cross_network_file_max_bytes 64
+u alpha send --to $TARGET -f $WORK/source/project --json
+stdout '"transport_route":"lan_direct"'
+stdout '"receipt_stage":"remote_received"'
+tree-equal source/project beta-downloads/Unic/project
+u beta history list --json
+stdout '"kind":"directory_reference"'
+
+-- small.txt --
+LAN Direct batch member

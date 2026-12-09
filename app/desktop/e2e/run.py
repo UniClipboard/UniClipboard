@@ -319,7 +319,7 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
         binaries.mkdir()
         manifest['binary_sha256'] = {}
         if native:
-            programs = [('unicd', []), ('unic-desktop', ['-tags', 'desktop_e2e'])]
+            programs = [('unicd', ['-tags', 'unic_e2e']), ('unic-desktop', ['-tags', 'desktop_e2e'])]
             if guest:
                 programs.append(('unic', []))
             for name, tags in programs:
@@ -329,6 +329,7 @@ def run(specs, selected, output, guest=None, control=None, shard=None, suite='al
                                 './app/' + ('desktop' if name == 'unic-desktop' else 'service') + '/cmd/' + name], cwd=snapshot, check=True)
                 manifest['binary_sha256'][name] = digest(target)
         manifest['desktop_build_tags'] = ['desktop_e2e'] if native else []
+        manifest['service_build_tags'] = ['unic_e2e'] if native else []
         environment = {k: v for k, v in os.environ.items() if not k.startswith(('UNIC_', 'MYGO_AUTOMATION'))}
         environment.update(TMPDIR=str(private), UNIC_DESKTOP_E2E='1', UNIC_DESKTOP_E2E_BIN=str(binaries),
                            UNIC_DESKTOP_E2E_SOURCE_HEAD=manifest['source_head'], UNIC_DESKTOP_E2E_ARTIFACTS=str(out / 'cases'), UNIC_DESKTOP_E2E_PRIVATE=str(private / 'cases'))

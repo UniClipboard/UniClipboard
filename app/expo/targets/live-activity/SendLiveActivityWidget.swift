@@ -271,6 +271,8 @@ private func routeBadgeText(for route: String) -> String {
     return "Relay"
   case "hybrid":
     return "Hybrid"
+  case "lan_direct":
+    return "LAN Direct"
   default:
     return route.uppercased()
   }

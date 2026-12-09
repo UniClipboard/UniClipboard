@@ -72,7 +72,9 @@ func TestDeviceAggregateStatusDetailedStates(t *testing.T) {
 	}
 }
 
-func TestTrustedDeviceShowsConnectionAndChannelLimit(t *testing.T) {
+// The Tailcat detail may retain the retired plugin limit, show the wrong cap,
+// or send the user to a settings page without the current control.
+func TestTrustedDeviceShowsConnectionAndCrossNetworkLimit(t *testing.T) {
 	d := newFixtureDesktop(t, "devices", "light")
 	d.deviceList.Value = "linux"
 	tt := ui.NewTester(d.view, 1120, 760)
@@ -83,13 +85,13 @@ func TestTrustedDeviceShowsConnectionAndChannelLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("渠道自动文件上限：100 MiB") {
-		t.Fatal("expanded path did not show its channel's automatic file limit")
+	if !tt.HasText("跨网文件同步上限 · 100 MiB") {
+		t.Fatal("expanded Tailcat path did not show the cross-network file limit")
 	}
-	if err := tt.Click("插件设置"); err != nil {
+	if err := tt.Click("前往同步"); err != nil {
 		t.Fatal(err)
 	}
-	if d.page != "plugins" || d.pluginSettings.id != "builtin.tailcat" {
-		t.Fatalf("file limit settings opened %s / %s", d.page, d.pluginSettings.id)
+	if d.page != "settings" || d.settings.Value != "sync" {
+		t.Fatalf("file limit settings opened %s / %s", d.page, d.settings.Value)
 	}
 }

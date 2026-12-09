@@ -29,10 +29,11 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
+	"github.com/uniclipboard/unic/internal/wire"
 )
 
 const (
-	DefaultMaxTransferBytes = 25 << 20 // 25 MiB
+	DefaultMaxTransferBytes = wire.DefaultRelayMaxBytes
 	DefaultMaxSenders       = 64
 	DefaultMaxTransfers     = 32
 	DefaultEventBuffer      = 128
@@ -49,7 +50,7 @@ type Config struct {
 	// StorageBaseURL optionally points presigned URLs to a separate storage HTTP server.
 	// When empty, presigned URLs point back to this server's /_s3/ handler.
 	StorageBaseURL string
-	// MaxTransferBytes bounds total ciphertext bytes per transfer (default 25 MiB).
+	// MaxTransferBytes bounds total ciphertext bytes per transfer (default 25 MiB, maximum 100 MiB).
 	MaxTransferBytes int64
 	// DefaultTTL and MaxTTL bound transfer lifetime (default 10m / 30m).
 	DefaultTTL time.Duration
@@ -169,6 +170,7 @@ func New(cfg Config) *Server {
 	if cfg.MaxTransferBytes <= 0 {
 		cfg.MaxTransferBytes = DefaultMaxTransferBytes
 	}
+	cfg.MaxTransferBytes = min(cfg.MaxTransferBytes, wire.HardRelayMaxBytes)
 	if cfg.DefaultTTL <= 0 {
 		cfg.DefaultTTL = relaycrypto.DefaultTTL
 	}

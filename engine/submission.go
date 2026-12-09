@@ -305,15 +305,27 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	if failure == nil {
 		traceID, attemptID = e.auditStartSubmission(entry.auditGen, req, c)
 	}
+	var directoryOverLimit bool
+	var directoryPreparationErr *Error
 	if failure == nil && directoryReference(c) {
 		e.mu.Lock()
 		sy := e.settings.Value.Sync
 		e.mu.Unlock()
 		if req.Origin == OriginExplicit || (!req.localOnly && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic) {
 			prepared, err := e.prepareDirectory(ctx, c, entry)
-			e.cs.unref(c)
-			c = prepared
-			failure = err
+			switch {
+			case err != nil && wantsLAN(req, sy) && err.Code == CodeLimitExceeded:
+				directoryPreparationErr = err
+			case err != nil && req.Origin != OriginExplicit && ctx.Err() == nil:
+				// Automatic preparation is independent of the local reference.
+				// A rejected transfer still commits that reference to history.
+				directoryOverLimit = err == errDirectoryCrossNetworkLimit
+				directoryPreparationErr = err
+			default:
+				e.cs.unref(c)
+				c = prepared
+				failure = cloneError(err)
+			}
 		}
 	}
 	e.setSubmissionStage(entry, "processing")
@@ -327,6 +339,10 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		}
 		if failure == nil && req.action != nil {
 			processed.policy.Persist = true // the host applies the result through its history item
+		}
+		if failure == nil {
+			processed.crossNetworkFileBlocked = directoryOverLimit
+			processed.directoryPreparationErr = directoryPreparationErr
 		}
 		if failure == nil && req.history == "" {
 			guardReason = e.auditRecordProcessing(traceID, processed.auditRecs, processed.policy)
@@ -375,6 +391,9 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 				disp, syncErr, failure = SyncFailed, failure, nil
 			}
 			if failure == nil && id == "" && (processed.policy.Persist || req.history != "") {
+				if disp == SyncPolicyFilter && processed.crossNetworkFileBlocked {
+					guardReason = audit.ReasonLargeFileAutoSyncBlocked
+				}
 				e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, guardReason)
 			}
 		}

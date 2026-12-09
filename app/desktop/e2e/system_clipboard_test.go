@@ -475,7 +475,7 @@ func (s *desktopScenario) systemFileCleanup() error {
 		if err != nil {
 			return err
 		}
-		st.Config.History = config.History{AutoCleanup: true, MaxItems: 1, RetentionDays: 0, MaxBytes: st.Config.History.MaxBytes, ExcludedTags: excluded}
+		st.Config.History = config.History{AutoCleanup: true, MaxItems: 1, RetentionDays: 0, ExcludedTags: excluded}
 		var b bytes.Buffer
 		if err = toml.NewEncoder(&b).Encode(st.Config); err != nil {
 			return err

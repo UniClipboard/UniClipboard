@@ -11,11 +11,13 @@ Unic (`unic`) syncs your clipboard between devices that are paired and mutually 
 flowchart LR
   A["Copy / Explicit Send"] --> B["Process (tag, decide save/sync)"]
   B --> C["Write to local SQLite history"]
-  C --> D{"Usable P2P session?"}
-  D -->|Yes| E["Tailcat P2P E2EE transfer"]
-  D -->|No session and Relay enabled| F["E2EE temporary relay"]
-  E -->|Eligible P2P failure or stall| F
-  E --> G["Peer commits history and applies to clipboard"]
+  C --> D{"File batch over cross-network limit?"}
+  D -->|"Yes, automatic"| L["Keep in local history"]
+  D -->|"Yes, explicit with selected device"| H["LAN Direct"]
+  D -->|"No"| E["Tailcat P2P"]
+  E -->|"Eligible offline, failed or stalled send"| F["Hybrid Relay if enabled"]
+  H --> G["Peer commits history and confirms receipt"]
+  E --> G
   F --> G
 ```
 
@@ -89,7 +91,7 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
 |---|---|
 | **Text / Rich Text** | Plain text and text with HTML; synced automatically in both directions by default |
 | **Images** | Use the image sync policy and sync automatically by default |
-| **Files** | Default per-file transfer limit is **1 GiB** (`limits.max_file_bytes`). Larger files can still enter local history. |
+| **Files** | The default cross-network limit is **100 MiB** per batch. Larger batches stay in local history and can be sent explicitly using LAN Direct. |
 | **Folders** | **Not synced automatically** by default (only a source reference is recorded locally); send explicitly, see [Folders](#folders) |
 
 When you copy an image on macOS, Unic can keep the original PNG, JPEG, TIFF, WebP, GIF, HEIC, or HEIF bytes if the source app provides an encoded representation. The limit is 64 MiB for PNG and 128 MiB for each other format. TIFF can be compressed without loss during transfer. The receiving device must support the corresponding original-image capability; update it if the send status asks for an update. Unic keeps the selected original bytes in local history for you to send again.
@@ -108,20 +110,17 @@ Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard S
 | `sync.on_restore` | `false` | Whether restoring an item from history sends it to other devices again |
 | `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends a snapshot |
 | `sync.relay.enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures or stalls. [Hybrid Relay & Self-Hosting](./hybrid-relay) explains Cloud sign-in and self-hosting. |
-| `limits.max_file_bytes` | `1GiB` | Maximum size per transferred file in either direction. On mobile, set it under **Settings → Storage → Single-file limit**. |
+| `sync.cross_network_file_max_bytes` | `100MiB` | Maximum combined file bytes for cross-network sends and receives. A value of `0` disables this file path. |
+| `sync.lan_direct.enabled` | `true` | Allow LAN Direct between paired devices that support it. |
 
-Choose **2 GB** or **Unlimited** under **Settings → Sync → Maximum file size** on Desktop or **Settings → Storage → Single-file limit** on mobile. **Unlimited** removes the separate file limit. Each transfer is still subject to the configured content total, the 4 GiB protocol total, and receive storage.
-
-The legacy direct protocol supports files up to 2 GiB, subject to both devices' configured limits. For larger direct transfers, update Unic on both devices. If the receiving device lacks large-file support, the sender stops before sending the file. Check the receiving device's file cache quota if it uses the default receive location. Relay has its own payload limit.
-
-Each sync backend can also independently configure whether to transfer text, images, and files, as well as an auto-send file size threshold (`plugins.instances.<backend>.sync.auto_file_max_bytes`, where `0` means no extra limit). **Explicit sends are not subject to this auto-send threshold**. See [Configuration Reference](../reference/configuration) for all options.
+Use **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on mobile. The limit can be set to at most 100 MiB. A file batch over the limit stays in local history and records `large_file_auto_sync_blocked` in audit when automatic sync skips it. Hybrid Relay has a separate payload limit.
 
 ```bash
 unic config set sync.automatic false
-unic config set limits.max_file_bytes '"200MB"'
+unic config set sync.cross_network_file_max_bytes '"50MiB"'
 ```
 
-![Sync toggles, file size limits, and Hybrid Relay settings in Desktop Settings → Sync](/images/docs/core-features/sync-settings.png)
+See [Configuration File](../reference/configuration) for all options.
 
 ## Explicit Send
 
@@ -130,27 +129,29 @@ When you don't want to wait for automatic sync, when `sync.automatic` is disable
 ```bash
 echo hello | unic send --to all          # Send to all paired devices
 unic send --to Windows-11-PC "hello"     # Send to a specific device (name or ID)
-unic send --to all -f ./report.pdf       # Send a file explicitly
+unic send --to laptop -f ./report.pdf    # Send a file to one paired device
 unic history send @1 --to laptop         # Resend the latest history item
 ```
 
 `unic send` waits for the send to finish: if the content is saved but sending did not complete for all targets, it exits with code `4`. Omitting `--to` starts a [Quick Transfer](./quick-transfer) instead and prints a 6-digit pickup code.
+
+To send a file batch over the cross-network limit, copy the files on Desktop, then right-click the history item and choose **Send to**. On mobile, use the file picker and the existing **Send to** sheet. Select a paired device on the same LAN. Both devices must support LAN Direct and have it enabled. If LAN Direct cannot connect, the send fails without transferring file data over DERP or Hybrid Relay.
 
 ## Folders
 
 When you copy a folder, unic by default records only a **source reference** in local history without scanning its contents or sending it. Send explicitly when needed:
 
 ```bash
-unic send --to all -f /absolute/path/to/folder
+unic send --to laptop -f /absolute/path/to/folder
 unic history send @1 --to Windows-11-PC
 ```
 
-Only an explicit send reads the folder's current contents and creates an immutable snapshot for all targets. Key points:
+An explicit send reads the folder's current contents. Ordinary sync creates an immutable snapshot. When the folder exceeds the cross-network limit or ordinary directory snapshot limits, an explicit send to a selected device can use LAN Direct.
 
 - You can mix files and folders in one selection; empty folders and hidden files are preserved.
 - Symlinks, junctions, and special files cause the entire send to fail rather than being skipped.
 - Owners, permissions, timestamps, and extended attributes are not preserved.
-- Limits: at most 128 top-level items, 4,096 entries, and 2,048 files.
+- Ordinary directory snapshots allow up to 128 top-level items, 4,096 entries, and 2,048 files.
 - Folders must be sent to paired devices (`--to`); [Quick Transfer](./quick-transfer) does not support folders.
 - Changes to the source folder after sending are not synced automatically.
 

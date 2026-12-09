@@ -385,10 +385,10 @@ Cleanup uses its own context even when the command context is cancelled.
 ### Operation observation
 
 `GET /v1/operations` returns the Engine `Operation[]` retained by this generation (newest first) and supports optional filters `active=true` (in-flight send/receive operations and recently completed sends) and `history_id=<id>`.
-`GET /v1/operations/{id}` returns the Engine `Operation` for an operation created by this generation. Operations are in memory and do not survive restart. Send operations include optional `history_id` and per-target `receipt_stage` and `progress` snapshots; receive operations include `receive` progress snapshots (both without filenames or paths). Throttled `EventOperations` updates emit content-free `operations` events on `GET /v1/events`.
+`GET /v1/operations/{id}` returns the Engine `Operation` for an operation created by this generation. Operations are in memory and do not survive restart. Send operations include optional `history_id` and per-target `receipt_stage` and `progress` snapshots; receive operations include `receive` progress snapshots (both without filenames or paths). LAN Direct receive operations set `receive.transport_route` to `lan_direct`. Throttled `EventOperations` updates emit content-free `operations` events on `GET /v1/events`.
 `POST /v1/operations/{id}/discard` requests user-initiated discard of an in-flight receive operation (`engine.DiscardReceive`). It returns `{"ok":true}` (idempotent if already discarded), `404` (`not_found`) for unknown IDs, `400` (`invalid_argument`) for non-receive operations, and `409` (`conflict`) if the receive already committed.
 A command that initiates a send waits only for the operation it created. `SubmissionResult.SyncDisposition=queued` is not completion.
-The client polls every 200 ms until the operation is done, 60 s pass, or the command is cancelled. It never resubmits.
+The client polls every 200 ms until the operation is done, its 60 s observation budget expires, or the command is cancelled. LAN Direct data activity renews the observation budget. The command reads the operation update time separately from the receiver-verified progress count. It never resubmits.
 Reported result values are `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted` and `none` (no operation: disabled, no backend, no target). An operation-query error produces an internal `unknown` result, but the handlers return the error before emitting the send report; the CLI exits 1. The local commit may already exist.
 Local commit and network outcome stay separate. `send --json` prints `{submission, send:{outcome, operation?}}`.
 Exit code 4 means committed but not fully completed: `partial`, `failed`, `timeout` or `interrupted`.
@@ -556,6 +556,37 @@ is host-owned, does not change Engine settings and is not restart-required.
 Desktop applies the saved value to mygo's shared theme source in each native
 role, including startup/setup before the normal history view exists. The
 service stores the value without importing or initializing a graphical host.
+
+## Cross-network file and storage configuration
+
+`GET /v1/config` and successful `PUT /v1/config` return the canonical settings
+and optional `deprecation_warnings`. Warnings identify old and replacement
+keys. They carry no paths or values. Saves use the canonical keys below.
+
+- `sync.cross_network_file_max_bytes` bounds the combined file bytes in a
+  cross-network batch. The default and maximum are 100 MiB. An explicit zero
+  disables this file path. `sync.lan_direct.enabled` stores the LAN Direct
+  preference and defaults to true.
+- `storage.max_bytes` sets the application-managed budget. It defaults to 4 GiB,
+  accepts 1 to 8 GiB and applies without a restart.
+- `storage.inbox` specifies an absolute user-managed receive directory.
+  An empty value selects `Unic` under the operating system Downloads directory.
+  The service creates the default `Unic` child on first receive. A missing or
+  inaccessible Downloads directory produces a file receive error.
+  The local API reports the active destination as `resolved_inbox` when
+  available. Path edits require a service restart and appear as `storage.inbox`
+  in `restart_required`. Completed files survive deletion or expiry of their
+  history records and use no managed payload quota.
+
+When no new file limit is present, the service takes the smallest positive
+value from the legacy `limits.max_file_bytes`, `limits.max_total_bytes` and
+built-in tailcat `sync.auto_file_max_bytes` keys, bounded by 100 MiB.
+Legacy zero values leave the limit at its default unless a positive legacy
+value is present. For storage, a positive `history.max_bytes` takes precedence
+over `file_cache.max_bytes` and is raised to 1 GiB if needed. If only the cache
+budget is set and it is below 1 GiB, the new budget is 4 GiB.
+The root `inbox` key supplies a fallback when `storage.inbox`
+is absent. An oversized saved `sync.relay.max_bytes` is capped at 100 MiB.
 
 ## Hybrid relay host status projection
 

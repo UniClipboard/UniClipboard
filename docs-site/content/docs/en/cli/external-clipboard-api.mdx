@@ -117,7 +117,7 @@ Sync follows the profile's policies. Use `sync=false` for a local-only commit. H
 | `image/png` | PNG bytes | 16 MiB |
 | `multipart/form-data` | One or more `file` fields | 64 MiB and 20 files |
 
-The profile's content and per-file limits also apply. Use safe file names without path separators, traversal markers or control characters. Files travel as bytes. For multipart requests, supply optional `mode` and `sync` in the query or in form fields.
+File sync from this endpoint follows the profile's cross-network file limit. Use safe file names without path separators, traversal markers or control characters. Files travel as bytes. For multipart requests, supply optional `mode` and `sync` in the query or in form fields.
 
 ```sh
 # Put text on the desktop clipboard without sending it to peers

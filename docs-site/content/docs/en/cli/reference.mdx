@@ -56,6 +56,8 @@ Requirement: `service`. Provide content using exactly one of: text arguments, `-
 
 **Sending to paired devices** (`--to`): stderr prints `request_id=…` first so you can query it later with `unic dev submission` if interrupted. The command only observes the current send and reports `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted`, or `none` on completion. Text output is a single line `request_id=… history_id=… phase=… sync=… send=…`; `--json` outputs `{"submission": {...}, "send": {"outcome": "...", "operation": {...}}}`. Exit code is `4` if content was committed but sending did not fully succeed.
 
+For files over the cross-network limit, use `unic send --to DEVICE -f PATH` and select a paired device on the same LAN. While LAN Direct makes byte progress, the CLI renews its wait budget.
+
 **One-off transfer** (without `--to`): prints a 6-digit code and link, waiting for a single receiver until delivered, failed, or expired; `Ctrl+C` cancels. With `--json`, the first JSON line carries the code and link, and a final status line is printed on completion. Exit code is `4` if undelivered or cancelled. Directories cannot be sent via one-off transfer; `--to` is required.
 
 ## recv

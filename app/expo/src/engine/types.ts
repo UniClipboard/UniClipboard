@@ -195,6 +195,7 @@ export interface ReceiveOperation {
   backend_id: string;
   peer_id: string;
   state: "receiving" | "committed" | "discarded" | "failed" | string;
+  transport_route?: string;
   content_kind?: string;
   file_count?: number;
   progress: ReceiveProgress;
@@ -225,7 +226,7 @@ export interface EngineOperation {
     peer_id?: string;
     state: "queued" | "sending" | "sent" | "discarded" | "failed" | "superseded" | "interrupted";
     receipt_stage?: "local_written" | "relay_stored" | "remote_received" | "remote_discarded" | string;
-    transport_route?: "p2p" | "relay" | "hybrid" | string;
+    transport_route?: string;
     error?: EngineErrorPayload;
     progress?: {
       bytes_sent: number;
@@ -439,6 +440,8 @@ export interface CloudRelayUsageSnapshot {
 export interface SyncSettings {
   directories: DirectorySyncSettings;
   relay?: RelaySyncSettings;
+  lan_direct: { enabled: boolean };
+  cross_network_file_max_bytes: number;
   enabled: boolean;
   automatic: boolean;
   on_restore: boolean;
@@ -460,21 +463,15 @@ export interface HistoryCleanupSettings {
   excluded_tags: string[];
 }
 
-export interface FileCacheSettings {
+export interface StorageSettings {
   max_bytes: number;
-}
-
-export interface LimitsSettings {
-  max_file_bytes: number;
-  max_total_bytes: number;
 }
 
 export interface EngineSettings {
   history: HistoryCleanupSettings;
-  file_cache: FileCacheSettings;
+  storage: StorageSettings;
   device_name: string;
   rendezvous_url: string;
-  limits: LimitsSettings;
   sync: SyncSettings;
   backend_policies: Record<string, BackendSyncPolicy>;
 }

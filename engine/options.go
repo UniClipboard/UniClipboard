@@ -17,6 +17,12 @@ import (
 
 var errLocked = errors.New("data directory is locked")
 
+const (
+	MinStorageMaxBytes     = 1 << 30
+	DefaultStorageMaxBytes = 4 << 30
+	HardStorageMaxBytes    = 8 << 30
+)
+
 // Options configure New. DataDir and the zero values of the rest are enough
 // for a first run; hosts normally also pass Settings and HostCapabilities.
 type Options struct {
@@ -36,6 +42,9 @@ type Options struct {
 	// Engine never deletes host-managed files, including after a failed commit.
 	StoreReceivedFile      func(context.Context, ReceivedFile) (PersistentFileSource, error)
 	StoreReceivedDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)
+	// LANDirectDestination selects a host-managed inbox and adopts completed
+	// files by reference. A nil callback leaves LAN Direct reception unavailable.
+	LANDirectDestination func() (LANDirectDestination, error)
 	// DeferFileCleanup lets a clipboard host establish startup pins before physical reclamation.
 	DeferFileCleanup bool
 	// Settings is the complete configuration. The zero value means
@@ -150,10 +159,14 @@ type ResourcePolicy struct {
 // the protocol's limits.
 func DefaultSettings() Settings {
 	return Settings{
-		FileCache: FileCacheSettings{MaxBytes: 500 << 20},
-		History:   HistoryCleanupSettings{AutoCleanup: true, RetentionDays: 180, ExcludedTags: []string{plugin.TagFavorite}},
-		Limits:    Limits{MaxFileBytes: 1 << 30, MaxTotalBytes: wire.MaxTotal},
-		Sync:      SyncSettings{Enabled: true, Automatic: true, Files: true, Introductions: true},
+		Storage: StorageSettings{MaxBytes: DefaultStorageMaxBytes},
+		History: HistoryCleanupSettings{AutoCleanup: true, RetentionDays: 180, ExcludedTags: []string{plugin.TagFavorite}},
+		Limits:  Limits{MaxFileBytes: 1 << 30, MaxTotalBytes: wire.MaxTotal},
+		Sync: SyncSettings{
+			Enabled: true, Automatic: true, Files: true, Introductions: true,
+			CrossNetworkFileMaxBytes: wire.DefaultCrossNetworkFileMaxBytes,
+			LanDirect:                LanDirectSettings{Enabled: true},
+		},
 	}
 }
 
@@ -175,8 +188,11 @@ func (s Settings) validate() *Error {
 		return err
 	}
 
-	if s.FileCache.MaxBytes < 0 || s.FileCache.MaxBytes > 8<<30 {
-		return newErr(CodeInvalidArgument, "file_cache: invalid quota")
+	if n := s.Storage.MaxBytes; n != 0 && (n < MinStorageMaxBytes || n > HardStorageMaxBytes) {
+		return newErr(CodeInvalidArgument, "storage.max_bytes: must be 0 or between 1GiB and 8GiB")
+	}
+	if n := s.Sync.CrossNetworkFileMaxBytes; n < 0 || n > wire.HardCrossNetworkFileMaxBytes {
+		return newErr(CodeInvalidArgument, "sync.cross_network_file_max_bytes: must be between 0 and 100MiB")
 	}
 	name := strings.TrimSpace(s.DeviceName)
 	if len(name) > 64 || strings.ContainsAny(name, "\r\n\x00") {
@@ -192,8 +208,8 @@ func (s Settings) validate() *Error {
 			return newErr(CodeInvalidArgument, "sync.relay.url: must be a valid http(s) origin")
 		}
 	}
-	if s.Sync.Relay.MaxBytes < 0 || s.Sync.Relay.MaxBytes > wire.MaxTotal {
-		return errf(CodeInvalidArgument, "sync.relay.max_bytes: must be between 0 and %d bytes (4GiB)", int64(wire.MaxTotal))
+	if s.Sync.Relay.MaxBytes < 0 || s.Sync.Relay.MaxBytes > wire.HardRelayMaxBytes {
+		return newErr(CodeInvalidArgument, "sync.relay.max_bytes: must be between 0 and 100MiB")
 	}
 	if len(s.Sync.Relay.AccessKey) > 512 || strings.ContainsAny(s.Sync.Relay.AccessKey, "\r\n\x00") {
 		return newErr(CodeInvalidArgument, "sync.relay.access_key: invalid access key")

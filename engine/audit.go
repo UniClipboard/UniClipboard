@@ -692,6 +692,11 @@ func (e *Engine) auditRecordSyncSkipped(traceID, attemptID string, req SubmitReq
 			stepStatus = audit.StepBlocked
 			stageSync = audit.StageBlocked
 		}
+	case SyncPolicyFilter:
+		if reason == audit.ReasonLargeFileAutoSyncBlocked {
+			stepStatus = audit.StepBlocked
+			stageSync = audit.StageBlocked
+		}
 	}
 	if attemptID != "" {
 		e.audit.UpsertAttempt(traceID, audit.AttemptRecord{
@@ -835,6 +840,8 @@ func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, 
 	case RouteP2P:
 		routeName = "p2p"
 		tg.P2POutcome = audit.RouteAttempted
+	case RouteLANDirect:
+		routeName = string(RouteLANDirect)
 	case RouteHybrid:
 		routeName = "p2p"
 		tg.P2POutcome = audit.RouteAttempted
@@ -891,6 +898,9 @@ func applyTargetRouteOutcome(tg *audit.TargetRecord, route TransportRoute, kind 
 	if route == RouteRelay {
 		tg.RelayOutcome = outcome
 		return "relay"
+	}
+	if route == RouteLANDirect {
+		return string(RouteLANDirect)
 	}
 	tg.P2POutcome = outcome
 	if tg.TargetID == "" {

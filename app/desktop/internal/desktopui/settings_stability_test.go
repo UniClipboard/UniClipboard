@@ -128,7 +128,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.page = "settings"
 	d.settings.Value = "sync"
 
-	tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{})
+	tt := ui.NewTesterWith(d.view, 1120, 720, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -156,7 +156,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		tt.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
 	}
 
-	// 1. Settings > Sync: toggling "自动同步" must not flash sibling switches/controls during <120ms save.
+	// Sync writes can flash or move sibling controls, undo an optimistic change,
+	// accept duplicate input, or put the LAN Direct switch below the fold.
 	baselineImg := cloneRGBA(tt.Image())
 	siblingBefore, ok := tt.AccessByRole(ui.RoleSwitch, "使用历史时同步")
 	if !ok {
@@ -165,6 +166,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	filesBefore, ok := tt.AccessByRole(ui.RoleSwitch, "同步文件")
 	if !ok {
 		t.Fatal("missing sibling switch 同步文件")
+	}
+	lanBefore, ok := tt.AccessByRole(ui.RoleSwitch, "局域网大文件直传")
+	if !ok || !lanBefore.Checked || lanBefore.Bounds.Y+lanBefore.Bounds.H > 720 {
+		t.Fatalf("LAN Direct switch must default on and fit the first viewport: %+v", lanBefore)
 	}
 
 	mu.Lock()
@@ -189,6 +194,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}{
 		{"使用历史时同步", siblingBefore.Bounds},
 		{"同步文件", filesBefore.Bounds},
+		{"局域网大文件直传", lanBefore.Bounds},
 	} {
 		n, ok := tt.AccessByRole(ui.RoleSwitch, pair.label)
 		if !ok || n.Disabled || n.Bounds != pair.before {
@@ -201,8 +207,12 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	// Concurrent toggle of sibling while busy must be ignored.
 	clickSwitch("同步文件")
+	clickSwitch("局域网大文件直传")
 	if !live.config.Config.Sync.Files {
 		t.Fatal("concurrent sibling switch click bypassed busy guard")
+	}
+	if !live.config.Config.Sync.LanDirect.Enabled {
+		t.Fatal("concurrent LAN Direct switch click bypassed busy guard")
 	}
 
 	close(saveGate)
@@ -216,8 +226,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatal("missing sibling file sync switch")
 	}
 	limitBaseline := cloneRGBA(tt.Image())
-	limit, ok := tt.AccessByRole(ui.RolePopUpButton, "单文件传输上限")
-	if !ok || limit.Value != "1 GB" {
+	limit, ok := tt.AccessByRole(ui.RolePopUpButton, "跨网文件同步上限")
+	if !ok || limit.Value != "100 MiB（默认）" {
 		t.Fatalf("default file limit control = %+v", limit)
 	}
 	mu.Lock()
@@ -225,14 +235,15 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	mu.Unlock()
 	tt.Press(limit.Bounds.X+limit.Bounds.W/2, limit.Bounds.Y+limit.Bounds.H/2)
 	tt.Release(limit.Bounds.X+limit.Bounds.W/2, limit.Bounds.Y+limit.Bounds.H/2)
-	tt.Key(0, ui.KeyDown)
-	tt.Key(0, ui.KeyDown)
+	for range 4 {
+		tt.Key(0, ui.KeyUp)
+	}
 	tt.Key(0, ui.KeyEnter)
 	live.busySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
-	limit, ok = tt.AccessByRole(ui.RolePopUpButton, "单文件传输上限")
-	if !ok || limit.Value != "无限制" || limit.Disabled || live.config.Config.Limits.MaxFileBytes != 0 {
-		t.Fatalf("unlimited file size did not update in place: %+v", limit)
+	limit, ok = tt.AccessByRole(ui.RolePopUpButton, "跨网文件同步上限")
+	if !ok || limit.Value != "禁用（0）" || limit.Disabled || live.config.Config.Sync.CrossNetworkFileMaxBytes != 0 {
+		t.Fatalf("disabled cross-network files did not update in place: %+v", limit)
 	}
 	sibling, ok := tt.AccessByRole(ui.RoleSwitch, "同步文件")
 	if !ok || sibling.Disabled || sibling.Bounds != siblingBefore.Bounds ||
@@ -240,9 +251,9 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatalf("file sync switch flickered during file-limit save: %+v", sibling)
 	}
 	close(saveGate)
-	waitFor("unlimited file limit saved", func() bool { return !live.busy })
+	waitFor("disabled cross-network files saved", func() bool { return !live.busy })
 	mu.Lock()
-	savedFileLimit := curCfg.Limits.MaxFileBytes
+	savedFileLimit := curCfg.Sync.CrossNetworkFileMaxBytes
 	mu.Unlock()
 	if savedFileLimit != 0 || saveCalls.Load() != 2 {
 		t.Fatalf("saved file limit = %d, save calls = %d", savedFileLimit, saveCalls.Load())

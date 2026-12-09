@@ -56,6 +56,8 @@ unic send [TEXT...] [--to all|DEVICE] [-f] [--png PATH] [--request-id KEY] [--js
 
 **发给已配对设备**（`--to`）：stderr 先打印 `request_id=…`，便于中断后用 `unic dev submission` 查询。命令只观察本次发送，结束时报告 `success`、`partial`、`failed`、`superseded`、`timeout`、`interrupted` 或 `none`。文本输出为一行 `request_id=… history_id=… phase=… sync=… send=…`；`--json` 输出 `{"submission": {...}, "send": {"outcome": "...", "operation": {...}}}`。内容已提交但发送未完全成功时退出码为 `4`。
 
+发送超过跨网上限的文件时，使用 `unic send --to DEVICE -f PATH`，指定同一局域网上的已配对设备。局域网直传持续传输字节时，CLI 会延长等待期限。
+
 **临时传输**（不带 `--to`）：打印 6 位码和链接，等待一个接收方，直到送达、失败或过期；`Ctrl+C` 取消。`--json` 时第一行 JSON 携带码与链接，结束时再输出一行最终状态。未送达或取消时退出码为 `4`。目录不能用临时传输，必须带 `--to`。
 
 ## recv

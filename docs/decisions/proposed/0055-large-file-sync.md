@@ -1,6 +1,8 @@
 # 0055 · Large-file sync
 
 - 状态：已采纳
+- The cross-network policy in [0057](0057-tiered-transfer-and-lan-direct.md)
+  supersedes the per-file transfer setting in this decision.
 
 ## Context
 

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
@@ -100,7 +101,11 @@ func (s *desktopScenario) probeAutomaticPolicy(a []string) error {
 	if len(a) != 2 || s.policyPeer == nil {
 		return errors.New("plugin-auto-probe requires kind, disposition and connected policy peer")
 	}
-	snap, err := s.pluginSnapshot("large-" + a[0])
+	probe := a[0]
+	if a[1] == "auto_file_too_large" {
+		probe = "large-" + probe
+	}
+	snap, err := s.pluginSnapshot(probe)
 	if err != nil {
 		return err
 	}
@@ -128,19 +133,36 @@ func (s *desktopScenario) probeAutomaticPolicy(a []string) error {
 	// History intentionally omits backend summaries when no send is attempted.
 	// Require a fresh local capture, a bounded receiver-side absence interval,
 	// then a delivered text barrier on the same live connection.
+	var historyID string
+	expectedKind := "files"
+	if a[0] == "directory" {
+		expectedKind = "directory_reference"
+	}
 	if err = s.wait(func() bool {
 		page, e := s.client.ListHistory(s.ctx, "", "")
 		if e != nil {
 			return false
 		}
 		for _, it := range page.Items {
-			if !seen[it.ID] && it.Origin == "local_system" && ((a[0] == "file" && it.Kind == "files") || (a[0] == "directory" && it.Kind == "directory")) {
+			if !seen[it.ID] && it.Origin == "local_system" && it.Kind == expectedKind {
+				historyID = it.ID
 				return true
 			}
 		}
 		return false
 	}); err != nil {
 		return err
+	}
+	if err = s.wait(func() bool {
+		page, e := s.client.ListAuditTraces(s.ctx, engine.AuditListQuery{HistoryID: historyID})
+		if e != nil {
+			return false
+		}
+		return slices.ContainsFunc(page.Traces, func(trace engine.AuditTraceSummary) bool {
+			return trace.PrimaryReason == "large_file_auto_sync_blocked"
+		})
+	}); err != nil {
+		return fmt.Errorf("oversized copy missing its audit reason: %w", err)
 	}
 	until := time.Now().Add(1500 * time.Millisecond)
 	for time.Now().Before(until) {
@@ -160,7 +182,7 @@ func (s *desktopScenario) probeAutomaticPolicy(a []string) error {
 	if err = s.policyBarrier(); err != nil {
 		return err
 	}
-	s.result.Assertions = append(s.result.Assertions, "automatic "+a[0]+" retained locally; receiver unchanged for 1.5s; live connection verified by delivered barrier")
+	s.result.Assertions = append(s.result.Assertions, "automatic "+a[0]+" retained locally with a size-blocked audit reason; receiver unchanged for 1.5s; live connection verified by delivered barrier")
 	return nil
 }
 func (s *desktopScenario) verifyPeerContent(snap clip.Snapshot) error {
@@ -254,7 +276,11 @@ func (s *desktopScenario) spawnPeer() (*pluginPolicyPeer, string, error) {
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
-	cmd.Env = append(cmd.Env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
+	downloads := filepath.Join(s.private, "peer-downloads")
+	if err := os.MkdirAll(downloads, 0o700); err != nil {
+		return nil, "", err
+	}
+	cmd.Env = append(cmd.Env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "UNIC_E2E_DOWNLOADS_DIR="+downloads)
 	log, err := os.Create(filepath.Join(s.private, "policy-peer.log"))
 	if err != nil {
 		return nil, "", err

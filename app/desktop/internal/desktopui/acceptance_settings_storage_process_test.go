@@ -67,7 +67,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		}
 	}()
 	exe := filepath.Join(private, "unicd")
-	build := exec.CommandContext(ctx, "go", "build", "-race", "-o", exe, "./app/service/cmd/unicd")
+	build := exec.CommandContext(ctx, "go", "build", "-race", "-tags", "unic_e2e", "-o", exe, "./app/service/cmd/unicd")
 	build.Dir = root
 	if out, e := build.CombinedOutput(); e != nil {
 		t.Fatalf("production daemon build: %v\n%s", e, out)
@@ -102,6 +102,10 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	configPath := filepath.Join(home, "config.toml")
+	downloads := filepath.Join(private, "Downloads")
+	if err = os.Mkdir(downloads, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	configText := "[telemetry]\nenabled=false\n[sync]\nenabled=false\n[history]\nauto_cleanup=false\n"
 	if err = os.WriteFile(configPath, []byte(configText), 0600); err != nil {
 		t.Fatal(err)
@@ -112,6 +116,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 			env = append(env, value)
 		}
 	}
+	env = append(env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "UNIC_E2E_DOWNLOADS_DIR="+downloads)
 	var proc *exec.Cmd
 	var logs bytes.Buffer
 	stop := func() {
@@ -152,7 +157,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Helper()
 		logs.Reset()
 		proc = exec.CommandContext(ctx, exe)
-		proc.Env = append(env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
+		proc.Env = env
 		proc.Stdout, proc.Stderr = &logs, &logs
 		if e := proc.Start(); e != nil {
 			t.Fatal(e)
@@ -186,10 +191,14 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	d.refreshStorageUsage()
 	d.refreshStorageUsage()
 	drain(func() bool { return !d.storage.loading })
-	if !d.storage.loaded || d.storage.message != "" || d.storage.storedBytes != 0 || d.storage.reservedBytes != 0 || d.storage.fileCount != 0 || d.storage.customDestination {
+	if !d.storage.loaded || d.storage.message != "" || d.storage.storedBytes != 0 || d.storage.reservedBytes != 0 || d.storage.fileCount != 0 {
 		t.Fatal("initial cache inventory differs from the empty ledger")
 	}
-	checks = append(checks, "real-service default-cache ledger read and duplicate refresh coalescing")
+	state, err := client.Config(ctx)
+	if err != nil || state.Config.Storage.Inbox != "" || state.ResolvedInbox != filepath.Join(downloads, "Unic") {
+		t.Fatalf("default downloads directory was not resolved: %v", err)
+	}
+	checks = append(checks, "real-service default downloads resolution, legacy cache ledger read and duplicate refresh coalescing")
 	if got, e := os.ReadFile(unknown); e != nil || string(got) != "not a ledger payload" {
 		t.Fatal("unknown user file changed")
 	}
@@ -212,15 +221,19 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	}
 	checks = append(checks, "directory host callback and sanitized failure without file-manager launch")
 	stop()
-	configText = "inbox=" + "\"" + filepath.ToSlash(custom) + "\"\n" + configText
+	configText += "[storage]\ninbox=" + "\"" + filepath.ToSlash(custom) + "\"\n"
 	if err = os.WriteFile(configPath, []byte(configText), 0600); err != nil {
 		t.Fatal(err)
 	}
 	start()
 	d.refreshStorageUsage()
 	drain(func() bool { return !d.storage.loading })
-	if !d.storage.loaded || !d.storage.customDestination || d.storage.storedBytes != 0 || d.storage.fileCount != 0 {
+	if !d.storage.loaded || d.storage.storedBytes != 0 || d.storage.fileCount != 0 {
 		t.Fatal("custom destination was counted as managed cache")
+	}
+	state, err = client.Config(ctx)
+	if err != nil || filepath.Clean(state.ResolvedInbox) != custom {
+		t.Fatalf("custom downloads directory was not resolved: %v", err)
 	}
 	if got, e := os.ReadFile(customFile); e != nil || string(got) != "preserve custom bytes" {
 		t.Fatal("custom user file changed")

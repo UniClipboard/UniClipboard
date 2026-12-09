@@ -126,5 +126,5 @@ type DeleteItemRequest struct {
 
 // HistoryOptions sets the storage budget at New. Cleanup rules are live Settings.
 type HistoryOptions struct {
-	MaxBytes int64 // default 4 GiB; at most ResourcePolicy.MaxStoredBytes
+	MaxBytes int64 // optional additional history-only ceiling; defaults to ResourcePolicy.MaxStoredBytes
 }

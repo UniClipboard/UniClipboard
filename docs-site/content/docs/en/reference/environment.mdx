@@ -7,7 +7,7 @@ description: Environment variables read by unic, unicd, and the desktop app, plu
 
 | Variable | Purpose |
 |---|---|
-| `UNIC_HOME` | Data directory (database, config, logs, received files, plugins). Used to run a second instance or an isolated profile |
+| `UNIC_HOME` | Data directory (database, config, logs, plugins). Used to run a second instance or an isolated profile |
 | `UNIC_SOCK` | Control socket path; defaults to `$UNIC_HOME/unic.sock` |
 | `UNIC_RENDEZVOUS_URL` | Pairing code service URL; `rendezvous_url` in the config file takes precedence |
 | `UNIC_RELAY_URL` | Explicit hybrid relay origin on `unicd` (`https://`, or `http://` for local/private-network use; public deployments should use HTTPS); `sync.relay.url` in `config.toml` takes precedence over `UNIC_RELAY_URL`, and both override Cloud-advertised origins (which strictly require `https://`). Checked by `unicd`, whereas `unic cloud` checks saved TOML `sync.relay.url`; see [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay) |

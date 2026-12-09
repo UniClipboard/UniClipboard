@@ -31,7 +31,8 @@ export interface IosTransferSummaryResult {
   totalBadgeCount: number;
 }
 
-function routeShortLabel(route: string): string {
+function routeShortLabel(route: string, lanDirectLabel: string): string {
+  if (route === 'lan_direct') return lanDirectLabel;
   if (route === 'relay') return 'Relay';
   if (route === 'hybrid') return 'Hybrid';
   if (route === 'p2p') return 'P2P';
@@ -142,7 +143,7 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
       const primary = activeReceives[0];
       const pct = Math.round(primary.progress * 100);
       const sender = deviceNameOf(primary.peerId);
-      const route = routeShortLabel(primary.route);
+      const route = routeShortLabel(primary.route, t('history:transfer.routeLanDirect'));
       const parts =
         primary.partCount > 1
           ? t('history:transfer.filesProgress', {
@@ -172,7 +173,7 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
         targetCount > 1
           ? `${t('history:transfer.sendingToCount', { count: targetCount })} · ${pct}%`
           : `${t('history:transfer.sendingTo', { device: targetName })} · ${pct}%`;
-      const route = routeShortLabel(primary.route);
+      const route = routeShortLabel(primary.route, t('history:transfer.routeLanDirect'));
       const bytes = formatBytesPair(primary.bytesTransferred, primary.totalBytes);
       const speed = formatTransferSpeed(primary.speedBps);
       const sub = [route, bytes, speed].filter(Boolean).join(' · ') || `${pct}%`;

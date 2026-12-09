@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
@@ -21,7 +22,6 @@ type storageSettingsState struct {
 	requested, loaded, loading bool
 	storedBytes, reservedBytes int64
 	fileCount, heldCount       int
-	customDestination          bool
 	message                    string
 	openDirectory              func() error
 	opening                    bool
@@ -142,7 +142,6 @@ func (d *viewState) refreshStorageUsage() {
 			}
 			d.storage.storedBytes, d.storage.reservedBytes = state.StoredBytes, state.ReservedBytes
 			d.storage.fileCount, d.storage.heldCount = len(state.Files), held
-			d.storage.customDestination = state.CustomDestination
 			d.storage.loaded, d.storage.message = true, ""
 		}
 	}, 5*time.Second) {
@@ -175,15 +174,58 @@ func (d *viewState) openStorageDirectory() {
 	}
 }
 
-func (d *viewState) storageCacheGroup(c *ui.Context, k desktopkit.Kit, cfg *config.Config, changed *bool) {
+func (d *viewState) storageBudgetGroup(c *ui.Context, k desktopkit.Kit, cfg *config.Config, changed *bool) {
+	l := d.live
+	k.SettingsGroup(c.Key("app-storage"), desktopkit.SettingsGroupProps{Title: d.tr("应用存储")}, func() {
+		label := d.tr("应用存储上限")
+		k.SettingsRow(c.Key("quota"), desktopkit.SettingsRowProps{
+			Label:       label,
+			Description: d.tr("限制历史记录、图片和应用管理的缓存总量。"),
+		}, nil, func() {
+			presets := []int64{1 << 30, 2 << 30, 4 << 30, 8 << 30}
+			items := make([]desktopkit.SelectItem, 0, len(presets)+1)
+			for _, size := range presets {
+				text := fmt.Sprintf("%d GiB", size>>30)
+				if size == 4<<30 {
+					text = d.tr("4 GiB（默认）")
+				}
+				items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
+			}
+			current := int64(cfg.Storage.MaxBytes)
+			if current == 0 {
+				current = 4 << 30
+			}
+			value := strconv.FormatInt(current, 10)
+			if !slices.Contains(presets, current) {
+				items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
+			}
+			if k.Select(c, desktopkit.SelectProps{Label: label, Value: &value, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
+				if size, err := strconv.ParseInt(value, 10, 64); err == nil {
+					cfg.Storage.MaxBytes = config.Size(size)
+					*changed = true
+				}
+			}
+		})
+
+		inbox := cfg.Storage.Inbox
+		if inbox == "" && !slices.Contains(l.config.RestartRequired, "storage.inbox") {
+			inbox = l.config.ResolvedInbox
+		}
+		if inbox == "" {
+			inbox = filepath.Join("Downloads", "Unic")
+		}
+		k.SettingsRow(c.Key("inbox"), desktopkit.SettingsRowProps{
+			Label:       d.tr("接收文件保存目录"),
+			Description: inbox + "\n" + d.tr("接收文件归用户管理，不占用应用存储额度，也不会自动清理。"),
+		}, nil, nil)
+	})
+}
+
+func (d *viewState) storageCacheGroup(c *ui.Context, k desktopkit.Kit) {
 	if !d.storage.requested {
 		d.refreshStorageUsage()
 	}
 	s := &d.storage
-	l := d.live
-	quotaBytes := int64(cfg.FileCache.MaxBytes)
-	quotaMB := int(quotaBytes / (1 << 20))
-
 	k.SettingsGroup(c.Key("storage-usage"), desktopkit.SettingsGroupProps{
 		Title: d.tr("接收文件缓存"),
 		Trailing: func() {
@@ -197,43 +239,10 @@ func (d *viewState) storageCacheGroup(c *ui.Context, k desktopkit.Kit, cfg *conf
 				d.refreshStorageUsage()
 			}
 		},
-		Footer: d.tr("仅统计应用管理的接收文件缓存账本；不包含 SQLite 数据库、日志、自定义接收目录或其他用户文件。"),
+		Footer: d.tr("仅显示应用管理的接收文件缓存。"),
 	}, func() {
-		// Visual quota meter + 4-column metric strip.
-		ui.Column(c.Key("meter-block")).Padding(14, 16).Gap(10).MinWidth(0).Children(func() {
+		ui.Column(c.Key("cache-metrics")).Padding(14, 16).Gap(10).MinWidth(0).Children(func() {
 			if s.loaded {
-				var pctStored, pctRes float64
-				if quotaBytes > 0 {
-					pctStored = min(100, float64(s.storedBytes)*100/float64(quotaBytes))
-					pctRes = min(100-pctStored, float64(s.reservedBytes)*100/float64(quotaBytes))
-				}
-				remPct := max(0, 100-pctStored-pctRes)
-
-				ui.Row(c.Key("quota-head")).Wrap().AlignItems(ui.Baseline).Justify(ui.SpaceBetween).Gap(8).MinWidth(0).Children(func() {
-					ui.Row(c.Key("left")).Wrap().AlignItems(ui.Baseline).Gap(6).Children(func() {
-						ui.Text(c.Key("primary"), humanBytes(s.storedBytes)).FontSize(18).FontWeight(700).TextColor(k.Color("text-primary"))
-						sub := d.tr("已存储")
-						if s.reservedBytes > 0 {
-							sub += " · + " + humanBytes(s.reservedBytes) + " " + d.tr("传输预留")
-						}
-						k.Text(c.Key("sub"), sub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-					})
-					capLabel := fmt.Sprintf("%s %s (%.1f%%)", d.tr("配额"), humanBytes(quotaBytes), pctStored)
-					k.Text(c.Key("cap"), capLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-				})
-
-				ui.Row(c.Key("quota-bar")).FillWidth().Height(8).Radius(4).Clip().Background(k.Color("background-tertiary-default")).AccessHidden(true).Children(func() {
-					if pctStored > 0 {
-						ui.Box(c.Key("stored")).Grow(float32(pctStored)).FillHeight().Background(k.Color("accent-500"))
-					}
-					if pctRes > 0 {
-						ui.Box(c.Key("reserved")).Grow(float32(pctRes)).FillHeight().Background(k.Color("accent-500").Alpha(.38))
-					}
-					if remPct > 0 {
-						ui.Box(c.Key("rem")).Grow(float32(remPct)).FillHeight()
-					}
-				})
-
 				ui.Row(c.Key("facts")).Wrap().Gap(8).MinWidth(0).Children(func() {
 					for _, tile := range []struct{ id, label, value string }{
 						{"stored", d.tr("已存储文件"), humanBytes(s.storedBytes)},
@@ -252,53 +261,6 @@ func (d *viewState) storageCacheGroup(c *ui.Context, k desktopkit.Kit, cfg *conf
 				k.Text(c.Key("loading"), d.tr("正在读取缓存用量…"), footnote)
 			}
 		})
-
-		if s.loaded && s.customDestination {
-			settingsNoteRow(c.Key("custom"), k, d.tr("当前使用自定义接收目录。该目录由用户管理，不计入上方默认缓存用量。"))
-		}
-
-		// Quota selector inside the same cache card.
-		k.SettingsRow(c.Key("quota"), desktopkit.SettingsRowProps{
-			Label:       d.tr("单设备缓存配额"),
-			Description: d.tr("仅限制应用管理的文件缓存上限。"),
-		}, nil, func() {
-			values := []int{100, 500, 1024, 2048, 4096}
-			if !slices.Contains(values, quotaMB) {
-				values = append(slices.Clone(values), quotaMB)
-			}
-			opts := make([]desktopkit.SelectItem, 0, len(values))
-			for _, n := range values {
-				label := fmt.Sprintf("%d MB", n)
-				if n >= 1024 && n%1024 == 0 {
-					label = fmt.Sprintf("%d GB", n/1024)
-				}
-				opts = append(opts, desktopkit.SelectItem{Value: strconv.Itoa(n), Label: label})
-			}
-			v := strconv.Itoa(quotaMB)
-			if k.Select(c, desktopkit.SelectProps{Label: d.tr("单设备缓存配额"), Value: &v, Items: opts, Disabled: l.showBusy()}).Changed && !l.busy {
-				if parsed, err := strconv.Atoi(v); err == nil {
-					cfg.FileCache.MaxBytes = config.Size(parsed) * (1 << 20)
-					*changed = true
-				}
-			}
-		})
-
-		// Receive directory row inside the same cache card.
-		inbox := cfg.Inbox
-		badgeLabel := d.tr("应用管理")
-		badgeTone := desktopkit.StatusNeutral
-		if inbox == "" {
-			inbox = d.tr("应用管理的默认缓存目录")
-		} else {
-			badgeLabel = d.tr("用户管理")
-			badgeTone = desktopkit.StatusInfo
-		}
-		k.SettingsRow(c.Key("inbox"), desktopkit.SettingsRowProps{
-			Label:       d.tr("接收目录"),
-			Description: inbox,
-		}, func() {
-			settingsPill(c.Key("inbox-badge"), k, badgeLabel, badgeTone, false, false)
-		}, nil)
 	})
 }
 

@@ -171,6 +171,7 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 			toggle("enabled", d.tr("启用同步"), d.tr("控制所有同步后端的发送与接收。"), &cfg.Sync.Enabled, false, false)
 			dim := !cfg.Sync.Enabled
 			toggle("automatic", d.tr("自动同步"), d.tr("复制内容后自动发送给已授权设备。"), &cfg.Sync.Automatic, dim, false)
+			toggle("lan-direct", d.tr("局域网大文件直传"), d.tr("在局域网内向已授权设备手动发送大文件。"), &cfg.Sync.LanDirect.Enabled, dim, false)
 			toggle("restore", d.tr("使用历史时同步"), d.tr("再次应用本机历史条目后发送一次。"), &cfg.Sync.OnRestore, dim, false)
 			toggle("files", d.tr("同步文件"), d.tr("允许在设备之间发送和接收文件。"), &cfg.Sync.Files, dim, false)
 			toggle("directoryAutomatic", d.tr("自动同步目录"), d.tr("默认关闭。开启后，每次复制目录都会扫描并发送。"), &cfg.Sync.Directories.Automatic, dim, false)
@@ -179,25 +180,28 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 			}
 		})
 		group("limits", d.tr("文件传输"), func() {
-			label := d.tr("单文件传输上限")
-			k.SettingsRow(c.Key("limit"), desktopkit.SettingsRowProps{Label: label, Description: d.tr("双向限制单个文件的最大传输大小。")}, nil, func() {
-				presets := []int64{10 << 20, 50 << 20, 100 << 20, 500 << 20, 1 << 30, 2 << 30, 0}
+			label := d.tr("跨网文件同步上限")
+			k.SettingsRow(c.Key("limit"), desktopkit.SettingsRowProps{Label: label, Description: d.tr("超限文件不会自动同步。可在局域网内手动发送。")}, nil, func() {
+				presets := []int64{0, 10 << 20, 25 << 20, 50 << 20, 100 << 20}
 				items := make([]desktopkit.SelectItem, 0, len(presets)+1)
 				for _, size := range presets {
-					text := strings.Replace(humanBytes(size), ".0 ", " ", 1)
-					if size == 0 {
-						text = d.tr("无限制")
+					text := fmt.Sprintf("%d MiB", size>>20)
+					switch size {
+					case 0:
+						text = d.tr("禁用（0）")
+					case 100 << 20:
+						text = d.tr("100 MiB（默认）")
 					}
 					items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
 				}
-				current := int64(cfg.Limits.MaxFileBytes)
+				current := int64(cfg.Sync.CrossNetworkFileMaxBytes)
 				value := strconv.FormatInt(current, 10)
 				if !slices.Contains(presets, current) {
 					items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
 				}
 				if k.Select(c, desktopkit.SelectProps{Label: label, Value: &value, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
 					if size, err := strconv.ParseInt(value, 10, 64); err == nil {
-						cfg.Limits.MaxFileBytes = config.Size(size)
+						cfg.Sync.CrossNetworkFileMaxBytes = config.Size(size)
 						changed = true
 					}
 				}
@@ -206,7 +210,7 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 		d.relaySettingsGroup(c, k, &cfg, &changed)
 
 	case "storage":
-		d.storageCacheGroup(c, k, &cfg, &changed)
+		d.storageBudgetGroup(c, k, &cfg, &changed)
 
 		group("history", d.tr("历史保留"), func() {
 			toggle("cleanup", d.tr("自动清理历史"), d.tr("定期清理过期历史记录及应用管理的关联文件。"), &cfg.History.AutoCleanup, false, false)
@@ -265,7 +269,6 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 				Description: d.tr("删除本机全部历史记录及应用管理的图片和文件。"),
 			}, nil, func() {
 				if k.Button(c.Key("clear"), d.tr("清空历史"), desktopkit.ButtonProps{
-					Variant:  desktopkit.Destructive,
 					Size:     desktopkit.SizeSmall,
 					Disabled: l.showBusy() || d.storage.clearing,
 					Busy:     d.storage.clearing,
@@ -273,7 +276,7 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 					d.confirm = d.tr("删除本机全部历史记录？")
 					d.confirmID = "history:clear-all"
 					d.confirmEntries = nil
-					d.confirmDesc = d.tr("将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。不会删除源文件或自定义接收目录中的文件。")
+					d.confirmDesc = d.tr("将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。源文件和接收目录中的文件会保留。")
 					d.confirmLabel = d.tr("确认清空")
 				}
 			})
@@ -281,6 +284,7 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 
 		d.backupSettingsContent(c, k)
 		d.storageLocalDataGroup(c, k)
+		d.storageCacheGroup(c, k)
 
 	case "shortcuts":
 		changed = d.editShortcuts(c, k, &cfg)

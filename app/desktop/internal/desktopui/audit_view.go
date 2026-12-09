@@ -845,14 +845,15 @@ func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal a
 		}
 
 		for i, tg := range att.Targets {
-			tp := auditTargetTransportPath(stageSteps, att.AttemptID, tg.TargetID, tg.BackendID)
-			d.renderAuditTargetRouteRow(c.Key("tg-"+tg.TargetID+"-"+tg.BackendID), k, pal, tg, tp, i == len(att.Targets)-1)
+			route, path := auditTargetRoute(stageSteps, att.AttemptID, tg.TargetID, tg.BackendID)
+			d.renderAuditTargetRouteRow(c.Key("tg-"+tg.TargetID+"-"+tg.BackendID), k, pal, tg, route, path, i == len(att.Targets)-1)
 		}
 	})
 }
 
-func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, tg engine.AuditTarget, transportPath string, isLast bool) {
+func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, tg engine.AuditTarget, route, transportPath string, isLast bool) {
 	targetName := d.auditTargetName(tg.TargetID)
+	lanDirect := route == string(engine.RouteLANDirect)
 
 	row := ui.Column(c).Padding(9, 11).Gap(6)
 	if !isLast {
@@ -871,6 +872,9 @@ func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, p
 
 		// Separate route evidence pills (P2P + Relay shown independently per 0047 §1)
 		ui.Row(c.Key("routes")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			if lanDirect {
+				d.renderAuditRoutePill(c.Key("lan"), k, pal, d.tr("局域网直传"), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
+			}
 			if tg.P2POutcome != "" {
 				p2pKind := "P2P"
 				if lbl := d.auditTransportPathLabel(transportPath); lbl != "" {
@@ -888,7 +892,7 @@ func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, p
 			if tg.ReasonCode != "" {
 				d.renderAuditRoutePill(c.Key("reason"), k, pal, d.tr("策略"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
 			}
-			if tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
+			if !lanDirect && tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
 				d.renderAuditRoutePill(c.Key("st"), k, pal, auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
 			}
 		})
@@ -1212,6 +1216,9 @@ func (d *viewState) auditTraceSubtitle(tr engine.AuditTraceSummary) string {
 		}
 		return d.tr("宿主在读取剪贴板正文前按策略拦截")
 	}
+	if tr.PrimaryReason == "large_file_auto_sync_blocked" {
+		return d.tr("超限文件不会自动同步。可在局域网内手动发送。")
+	}
 	if tr.Impact == "blocked" && tr.PrimaryReason != "" {
 		return fmt.Sprintf(d.tr("命中策略规则（%s），已阻止继续处理或同步"), d.auditReasonLabel(tr.PrimaryReason))
 	}
@@ -1362,23 +1369,25 @@ func (d *viewState) auditTransportPathLabel(path string) string {
 	}
 }
 
-func auditTargetTransportPath(steps []engine.AuditStep, attemptID, targetID, backendID string) string {
-	var routePath string
+func auditTargetRoute(steps []engine.AuditStep, attemptID, targetID, backendID string) (route, path string) {
 	for _, st := range steps {
-		if st.AttemptID != attemptID || st.Meta == nil || st.Meta.TransportPath == "" {
+		if st.AttemptID != attemptID || st.Meta == nil {
 			continue
 		}
 		if st.Meta.TargetID != targetID || st.Meta.BackendID != backendID {
 			continue
 		}
-		if st.Type == "sync.target_result" {
-			return st.Meta.TransportPath
+		if st.Meta.TransportPath == "" && st.Meta.Route != string(engine.RouteLANDirect) {
+			continue
 		}
-		if st.Type == "sync.target_route" {
-			routePath = st.Meta.TransportPath
+		switch st.Type {
+		case "sync.target_result":
+			return st.Meta.Route, st.Meta.TransportPath
+		case "sync.target_route":
+			route, path = st.Meta.Route, st.Meta.TransportPath
 		}
 	}
-	return routePath
+	return route, path
 }
 
 func auditReceiveP2PTransportPath(transfer *engine.AuditReceiveTransfer) string {
@@ -1392,6 +1401,8 @@ func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer
 	if transfer != nil {
 		tp := auditReceiveP2PTransportPath(transfer)
 		switch transfer.Route {
+		case string(engine.RouteLANDirect):
+			return d.tr("局域网直传")
 		case string(engine.RouteP2P):
 			switch tp {
 			case "direct":
@@ -1424,6 +1435,9 @@ func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer
 func auditReceiveRouteColors(k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) (bg, fg, dot ui.Color, hybrid bool) {
 	if transfer != nil {
 		switch transfer.Route {
+		case string(engine.RouteLANDirect):
+			bg, fg, dot = auditToneColors(k, desktopkit.StatusPositive)
+			return bg, fg, dot, false
 		case string(engine.RouteP2P):
 			bg, fg, dot = auditToneColors(k, auditTransportPathTone(auditReceiveP2PTransportPath(transfer)))
 			return bg, fg, dot, false
@@ -1518,6 +1532,9 @@ func (d *viewState) renderAuditReceiveTransferBox(c *ui.Context, k desktopkit.Ki
 			})
 			return
 		}
+		if transfer.Route == string(engine.RouteLANDirect) {
+			return
+		}
 
 		ui.Column(c.Key("inner")).Padding(10, 11).Gap(9).Children(func() {
 			d.renderAuditReceiveChunkBar(c.Key("viz"), k, pal, transfer, st, narrow)
@@ -1539,6 +1556,9 @@ func (d *viewState) renderAuditReceiveTransferHeader(c *ui.Context, k desktopkit
 		if transfer == nil {
 			ui.Text(c.Key("sum"), d.tr("传输路径")).FontSize(11).
 				TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+			return
+		}
+		if transfer.Route == string(engine.RouteLANDirect) {
 			return
 		}
 		summary := humanBytes(st.totalBytes())
@@ -2167,6 +2187,8 @@ func (d *viewState) auditReasonLabel(rc string) string {
 		return d.tr("无同步后端")
 	case "size_limit":
 		return d.tr("超出大小限制")
+	case "large_file_auto_sync_blocked":
+		return d.tr("大文件未自动同步")
 	case "timeout":
 		return d.tr("超时")
 	case "relay_unconfirmed":

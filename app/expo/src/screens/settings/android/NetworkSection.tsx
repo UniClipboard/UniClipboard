@@ -34,6 +34,7 @@ import type { RootStackParamList } from '@/navigation/AppNavigator.types';
 import { pushSettingsSub } from '@/navigation/settingsSubNavigation';
 import { useCloudStore } from '@/stores/cloudStore';
 import { SettingsSectionItem } from '../SettingsSectionItem';
+import { DEFAULT_RELAY_MAX_MIB, HARD_RELAY_MAX_MIB, MIB, relayLimitMiB } from '../sizeLimits';
 import type { AndroidSettingFieldEdit } from './SettingsFieldDialog';
 import { SettingsHeroCard } from './SettingsHeroCard';
 import { SettingsLeadingIcon } from './SettingsLeadingIcon';
@@ -41,8 +42,7 @@ import { SettingsListRow } from './SettingsListRow';
 import { SettingsSelectRow } from './SettingsSelectRow';
 import { SettingsSwitchRow } from './SettingsSwitchRow';
 
-const DEFAULT_RELAY_MAX_MB = 25;
-const RELAY_MAX_MB_OPTIONS = [10, 25, 50, 100, 250];
+const RELAY_MAX_MIB_OPTIONS = [10, DEFAULT_RELAY_MAX_MIB, 50, HARD_RELAY_MAX_MIB];
 
 const ICONS = {
   network: require('../../../assets/icons/wifi.xml'),
@@ -130,15 +130,13 @@ export const NetworkSection = memo(function NetworkSection({
   const relayReadyText = t('settings:live.relayReadyCount', { ready: relayReady, total: bindings.length });
   const relay = settings?.sync.relay ?? { enabled: false };
   const isOfficialRelay = !relay.url?.trim();
-  const relayMaxMB = relay.max_bytes && relay.max_bytes > 0
-    ? Math.max(1, Math.round(relay.max_bytes / (1024 * 1024)))
-    : DEFAULT_RELAY_MAX_MB;
-  const relayMaxPresets = RELAY_MAX_MB_OPTIONS.includes(relayMaxMB)
-    ? RELAY_MAX_MB_OPTIONS
-    : [...RELAY_MAX_MB_OPTIONS, relayMaxMB].sort((a, b) => a - b);
-  const relayMaxOptions = relayMaxPresets.map((mb) => ({
-    value: String(mb),
-    label: mb === DEFAULT_RELAY_MAX_MB ? `${mb} MB (${t('settings:live.default')})` : `${mb} MB`,
+  const relayMaxMiB = relayLimitMiB(relay.max_bytes);
+  const relayMaxPresets = RELAY_MAX_MIB_OPTIONS.includes(relayMaxMiB)
+    ? RELAY_MAX_MIB_OPTIONS
+    : [...RELAY_MAX_MIB_OPTIONS, relayMaxMiB].sort((a, b) => a - b);
+  const relayMaxOptions = relayMaxPresets.map((mib) => ({
+    value: String(mib),
+    label: mib === DEFAULT_RELAY_MAX_MIB ? `${mib} MiB (${t('settings:live.default')})` : `${mib} MiB`,
   }));
 
   const handleRelayToggle = (enabled: boolean) => {
@@ -333,10 +331,10 @@ export const NetworkSection = memo(function NetworkSection({
               testID="relay-max-bytes"
               title={t('settings:live.relayMaxSize')}
               options={relayMaxOptions}
-              selectedValue={String(relayMaxMB)}
+              selectedValue={String(relayMaxMiB)}
               onSelect={(value) => {
-                const mb = Number.parseInt(value, 10);
-                if (!Number.isFinite(mb) || mb <= 0) return;
+                const mib = Number(value);
+                if (!Number.isInteger(mib) || mib < 1 || mib > HARD_RELAY_MAX_MIB) return;
                 run(
                   state.updateSettings((old) => ({
                     ...old,
@@ -344,7 +342,7 @@ export const NetworkSection = memo(function NetworkSection({
                       ...old.sync,
                       relay: {
                         ...(old.sync.relay ?? { enabled: false }),
-                        max_bytes: mb * 1024 * 1024,
+                        max_bytes: mib * MIB,
                       },
                     },
                   }))

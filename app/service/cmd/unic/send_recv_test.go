@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
@@ -242,6 +243,48 @@ func TestWriteOSC52(t *testing.T) {
 	want := "\x1b]52;c;aGVsbG8=\x07"
 	if buf.String() != want {
 		t.Fatalf("writeOSC52 wrote %q, want %q", buf.String(), want)
+	}
+}
+
+// Body activity can advance while the receiver's verified byte count stays
+// at the prior checkpoint. That must renew the LAN CLI wait. A stalled LAN
+// target and an ordinary P2P send must still expire.
+func TestSendObservationWithLANActivity(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		route  engine.TransportRoute
+		active bool
+		want   string
+	}{
+		{"LAN Direct active without new verified bytes", engine.RouteLANDirect, true, "success"},
+		{"LAN Direct stalled", engine.RouteLANDirect, false, "timeout"},
+		{"ordinary P2P active", engine.RouteP2P, true, "timeout"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				client := api.NewClientWithHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					op := engine.Operation{
+						ID: "op", Phase: engine.PhaseSending, UpdatedAtMs: start.UnixMilli(),
+						Targets: []engine.TargetStatus{{
+							State: engine.TargetSending, TransportRoute: tc.route,
+							Progress: &engine.TransferProgress{BytesSent: 12 << 20, TotalBytes: 24 << 20},
+						}},
+					}
+					if tc.active {
+						op.UpdatedAtMs = time.Now().Truncate(time.Second).UnixMilli()
+					}
+					if time.Since(start) > sendDeadline+time.Second {
+						op.Phase, op.Outcome = engine.PhaseCompleted, engine.OutcomeSuccess
+					}
+					_ = json.NewEncoder(w).Encode(op)
+				}))
+				got, _, err := awaitSend(t.Context(), client, "op")
+				if err != nil || got != tc.want {
+					t.Fatalf("observation outcome = %q, want %q, error = %v", got, tc.want, err)
+				}
+			})
+		})
 	}
 }
 

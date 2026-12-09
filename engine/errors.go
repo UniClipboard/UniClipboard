@@ -28,6 +28,7 @@ const (
 	CodeLimitExceeded     Code = "limit_exceeded"
 	CodeResourceExhausted Code = "resource_exhausted"
 	CodeUnavailable       Code = "unavailable"
+	CodeLANUnreachable    Code = "lan_unreachable"
 	CodeTimeout           Code = "timeout"
 	CodeCancelled         Code = "cancelled"
 	CodeIdentityMismatch  Code = "identity_mismatch"

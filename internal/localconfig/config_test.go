@@ -19,16 +19,20 @@ func TestParseDefaultsAndValues(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(c, Default()) {
 		t.Fatalf("empty file: %+v, %v", c, err)
 	}
-	if got := c.Settings().Limits.MaxFileBytes; got != 1<<30 {
-		t.Fatalf("default file limit = %d, want 1 GiB", got)
+	if s := c.Settings(); s.Sync.CrossNetworkFileMaxBytes != 100<<20 || !s.Sync.LanDirect.Enabled || s.Storage.MaxBytes != 4<<30 {
+		t.Fatalf("unexpected sync or storage defaults: %+v, %+v", s.Sync, s.Storage)
 	}
-	atCap, err := Parse([]byte("[limits]\nmax_file_bytes = \"2GiB\""))
-	if err != nil || atCap.Settings().Limits.MaxFileBytes != 2<<30 {
-		t.Fatalf("2 GiB file limit = %d, err = %v", atCap.Settings().Limits.MaxFileBytes, err)
+	atCap, err := Parse([]byte("[limits]\nmax_file_bytes = \"2GiB\"\n[file_cache]\nmax_bytes = \"500MB\""))
+	if err != nil || atCap.Sync.CrossNetworkFileMaxBytes != 100<<20 || atCap.Storage.MaxBytes != 4<<30 {
+		t.Fatalf("mapped limits = %d, %d, err = %v", atCap.Sync.CrossNetworkFileMaxBytes, atCap.Storage.MaxBytes, err)
 	}
 	unlimited, err := Parse([]byte("[limits]\nmax_file_bytes = 0"))
-	if err != nil || unlimited.Settings().Limits.MaxFileBytes != 0 || unlimited.Settings().Limits.MaxTotalBytes != 4<<30 {
-		t.Fatalf("unlimited file limit: %+v, %v", unlimited.Limits, err)
+	if err != nil || unlimited.Sync.CrossNetworkFileMaxBytes != 100<<20 {
+		t.Fatalf("legacy unlimited file limit: %d, %v", unlimited.Sync.CrossNetworkFileMaxBytes, err)
+	}
+	disabled, err := Parse([]byte("[sync]\ncross_network_file_max_bytes = 0\n[limits]\nmax_file_bytes = \"20MiB\""))
+	if err != nil || disabled.Settings().Sync.CrossNetworkFileMaxBytes != 0 {
+		t.Fatalf("explicitly disabled file sync: %d, %v", disabled.Settings().Sync.CrossNetworkFileMaxBytes, err)
 	}
 	c, err = Parse([]byte(`
 device_name = "laptop"
@@ -44,12 +48,12 @@ auto_file_max_bytes = "100MB"
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DeviceName != "laptop" || c.Limits.MaxFileBytes != 512<<20 || c.Limits.MaxTotalBytes != 1<<20 ||
+	if c.DeviceName != "laptop" || c.Sync.CrossNetworkFileMaxBytes != 1<<20 ||
 		c.Sync.Enabled {
 		t.Errorf("unexpected: %+v", c)
 	}
 	p := c.Settings().BackendPolicies[engine.BackendTailcat]
-	if p.Images || !p.Text || !p.Files || p.AutoFileMaxBytes != 100<<20 {
+	if p.Images || !p.Text || !p.Files || p.AutoFileMaxBytes != 0 {
 		t.Errorf("policy = %+v (omitted booleans must stay true)", p)
 	}
 	if got := c.Desktop.QuickPanelPositionOrDefault(); got != "center" {
@@ -123,15 +127,24 @@ access_key = "keep-me-secret"
 	// Save an unrelated edit without access_key in TOML: existing key must be preserved.
 	st, err = mgr.Replace(st.Revision, []byte(`
 device_name = "updated"
+[limits]
+max_file_bytes = "1GiB"
 [sync.relay]
 enabled = true
 url = "https://relay.example.com"
+max_bytes = "1GiB"
 `))
 	if err != nil {
 		t.Fatalf("Replace preserving key: %v", err)
 	}
 	if !st.Config.Sync.Relay.AccessKeySet || mgr.Current().Sync.Relay.AccessKey != "keep-me-secret" {
 		t.Fatalf("expected existing access_key preserved, got key=%q set=%v", mgr.Current().Sync.Relay.AccessKey, st.Config.Sync.Relay.AccessKeySet)
+	}
+	if len(st.DeprecationWarnings) != 2 || st.Config.Sync.Relay.MaxBytes != 100<<20 {
+		t.Fatalf("expected relay cap and both warnings, got %d, %v", st.Config.Sync.Relay.MaxBytes, st.DeprecationWarnings)
+	}
+	if raw, err := os.ReadFile(p); err != nil || strings.Contains(string(raw), "[limits]") || !strings.Contains(string(raw), "cross_network_file_max_bytes") {
+		t.Fatalf("expected canonical configuration, read error %v", err)
 	}
 	// Explicit empty access_key clears it.
 	st, err = mgr.Replace(st.Revision, []byte(`
@@ -156,13 +169,13 @@ func TestParseRejects(t *testing.T) {
 		"syntax":              `device_name = `,
 		"bad url":             `rendezvous_url = "ftp://x"`,
 		"relative":            `inbox = "rel/dir"`,
-		"over hard cap":       "[limits]\nmax_file_bytes = \"5GiB\"",
-		"zero":                "[limits]\nmax_total_bytes = 0",
+		"over hard cap":       "[sync]\ncross_network_file_max_bytes = \"101MiB\"",
+		"below storage floor": "[storage]\nmax_bytes = \"500MiB\"",
 		"bad size":            "[limits]\nmax_file_bytes = \"lots\"",
 		"wrong type":          "[sync]\nenabled = \"yes\"",
 		"old sync key":        "[sync]\ntext = false",
 		"other plugin":        "[plugins.instances.\"example.webdav\".sync]\ntext = false",
-		"bad threshold":       "[plugins.instances.\"builtin.tailcat\".sync]\nauto_file_max_bytes = \"5GiB\"",
+		"bad threshold":       "[plugins.instances.\"builtin.tailcat\".sync]\nauto_file_max_bytes = -1",
 		"text sync":           "[plugins.instances.\"builtin.text\".sync]\ntext = false",
 		"negative history":    "[history]\nmax_items = -1",
 		"history size":        "[history]\nmax_bytes = \"9GiB\"",
@@ -179,7 +192,6 @@ func TestParseRejects(t *testing.T) {
 		"preview bad timeout": "[plugins.instances.\"builtin.preview\".preview]\nrequest_timeout_sec = 99",
 		"preview bad domain":  "[plugins.instances.\"builtin.preview\".preview]\nexcluded_domains = [\"bad host\"]",
 		"relay bad url":       "[sync.relay]\nenabled = true\nurl = \"ftp://relay.example\"",
-		"relay over hard cap": "[sync.relay]\nenabled = true\nurl = \"https://relay.example\"\nmax_bytes = \"5GiB\"",
 		"bad quick panel pos": "[desktop]\nquick_panel_position = \"top\"",
 		"bad stack mode":      "[desktop.stack]\ndisplay_mode = \"floating\"",
 		"bad mirror http":     "[plugins]\nmirror_url = \"http://plugins.example.com\"",
@@ -282,16 +294,16 @@ func TestWatchAppliesSavesAndKeepsLastGood(t *testing.T) {
 	}
 
 	// Inbox changes wait for a restart.
-	save("inbox = \"" + t.TempDir() + "\"")
-	waitFor("inbox edit", func() bool { return len(m.State().RestartRequired) == 1 })
+	save("[storage]\ninbox = \"" + t.TempDir() + "\"")
+	waitFor("inbox edit", func() bool { return reflect.DeepEqual(m.State().RestartRequired, []string{"storage.inbox"}) })
 	// Cleanup rules apply live.
-	save("inbox = \"\"\n[history]\nmax_items = 5\nretention_days = 7")
+	save("[storage]\ninbox = \"\"\nmax_bytes = \"2GiB\"\n[history]\nmax_items = 5\nretention_days = 7")
 	waitFor("history edit", func() bool {
 		rr := m.State().RestartRequired
 		return len(rr) == 0 && m.Current().History.MaxItems == 5
 	})
-	if o := m.Current().HistoryOptions(); o.MaxBytes != 4<<30 || m.Current().Settings().History.MaxItems != 5 || m.Current().Settings().History.RetentionDays != 7 {
-		t.Errorf("options = %+v", o)
+	if s := m.Current().Settings(); s.Storage.MaxBytes != 2<<30 || s.History.MaxItems != 5 || s.History.RetentionDays != 7 {
+		t.Errorf("storage and history options = %+v, %+v", s.Storage, s.History)
 	}
 }
 

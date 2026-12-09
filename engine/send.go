@@ -98,6 +98,25 @@ func checkLimits(set sendSet, lim Limits) *Error {
 	return nil
 }
 
+func crossNetworkFilesTooLarge(parts []*partRec, maxBytes int64) bool {
+	var total int64
+	for _, p := range parts {
+		if p.desc.Kind == PartFile {
+			if maxBytes == 0 || p.desc.Size > maxBytes-total {
+				return true
+			}
+			total += p.desc.Size
+		} else if p.desc.MIME == directory.MIME && maxBytes == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func crossNetworkFileLimitError() *Error {
+	return newErr(CodeLimitExceeded, "files exceed the cross-network file limit")
+}
+
 // reportTargetReceipt records how a send fares towards one target (including
 // its verified receipt stage) and finishes the operation when every target is
 // final and no backend can still register more.

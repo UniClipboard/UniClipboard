@@ -22,6 +22,8 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 	_ "modernc.org/sqlite"
+
+	"github.com/uniclipboard/unic/internal/store"
 )
 
 func cmdFilePath(ts *testscript.TestScript, _ bool, args []string) {
@@ -55,6 +57,48 @@ func cmdHistoryAge(ts *testscript.TestScript, _ bool, args []string) {
 	_, err = db.Exec(`UPDATE clip_items SET created_ms=?`, time.Now().Add(-time.Duration(seconds)*time.Second).UnixMilli())
 	ts.Check(err)
 }
+
+// cmdHistoryBudgetFill records one sparse owned file on a stopped disposable node.
+func cmdHistoryBudgetFill(ts *testscript.TestScript, _ bool, args []string) {
+	if len(args) != 2 {
+		ts.Fatalf("usage: history-budget-fill stopped-node bytes")
+	}
+	n := stateOf(ts).node(ts, args[0])
+	select {
+	case <-n.done:
+	default:
+		ts.Fatalf("history-budget-fill requires a stopped disposable node")
+	}
+	size, err := strconv.ParseInt(args[1], 10, 64)
+	ts.Check(err)
+	if size <= 0 || size >= 1<<30 {
+		ts.Fatalf("history-budget-fill requires a size between 1 byte and 1 GiB")
+	}
+	const blob = "e2e-history-budget-filler"
+	file, err := os.OpenFile(filepath.Join(n.home, "history", blob), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	ts.Check(err)
+	truncateErr := file.Truncate(size)
+	closeErr := file.Close()
+	ts.Check(truncateErr)
+	ts.Check(closeErr)
+
+	db, err := store.Open(filepath.Join(n.home, "unic.db"))
+	ts.Check(err)
+	_, _, insertErr := db.InsertHistory(store.HistoryItem{
+		ID:          "00000000000000000000000000000001",
+		Kind:        "files",
+		OriginKind:  "local_system",
+		CreatedMs:   time.Now().UnixMilli(),
+		TotalBytes:  size,
+		Tags:        []string{"budget-filler"},
+		SearchReady: true,
+		Parts:       []store.HistoryPart{{Kind: "file", Name: "budget-filler", Size: size, Blob: blob}},
+	})
+	closeErr = db.Close()
+	ts.Check(insertErr)
+	ts.Check(closeErr)
+}
+
 func digest(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
 
 // exportArtifact retains only fixture configs, file hashes, and test identities.

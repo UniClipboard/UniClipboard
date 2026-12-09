@@ -56,19 +56,18 @@ u beta history list -n 1 --json
 u beta history list -n 10 --json
 ! stdout '"id".*"id".*"id".*"id"'
 
-# Metadata must fit the history budget even when the clipboard body is tiny.
+# Metadata must fit the remaining application storage budget even when the body is tiny.
 node-start budget
-u budget config set history.max_bytes 128
+u budget config set storage.max_bytes '"1GiB"'
+u budget config set history.auto_cleanup false
 node-stop budget
+# Leave 128 bytes available for a clipboard capture.
+history-budget-fill budget 1073741696
 node-start budget
 board-set budget source app.json text tiny.txt
-sleep 1s
-u budget history list --json
-stdout '^\[\]$'
+! until budget '"kind":"text"' history list --json
 board-set budget text third.txt
-sleep 1s
-u budget history list --json
-stdout '"kind":"text"'
+until budget '"kind":"text"' history list --json
 ! stdout '"source_application"'
 
 -- tiny.txt --

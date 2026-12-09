@@ -822,12 +822,12 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	}
 	e.mu.Lock()
 	rerr := e.needRunningLocked()
-	enabled, lim := e.settings.Value.Sync.Enabled, e.settings.Value.Limits
+	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
 	e.mu.Unlock()
 	if rerr != nil {
 		return rpc.SendGrant{}, rpcFromErr(rerr)
 	}
-	if !enabled {
+	if !syncSettings.Enabled {
 		return rpc.SendGrant{}, rpc.NewError("sync_disabled")
 	}
 	sy := e.policyOf(b.id)
@@ -841,6 +841,9 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	}
 	if lerr := checkLimits(s.v.set, lim); lerr != nil {
 		return rpc.SendGrant{}, rpcFromErr(lerr)
+	}
+	if crossNetworkFilesTooLarge(s.v.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
+		return rpc.SendGrant{}, rpcFromErr(crossNetworkFileLimitError())
 	}
 	// Every referenced file is opened now, so a change cannot be found out
 	// after the header went out.

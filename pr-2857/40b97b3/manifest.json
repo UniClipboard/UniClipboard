@@ -1,0 +1,210 @@
+{
+  "generatedAt": "2026-12-09T03:38:04Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "审计性能时间线的悬停摘要改为锚定提示浮层，并调整窄时间段的时长文字显示与中断状态文字颜色。",
+  "changedFiles": [
+    "app/desktop/AGENTS.md",
+    "app/desktop/designspec/interactions.toml",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/audit_perf_background.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/cue_dynamic.go",
+    "app/desktop/internal/desktopui/designspec/hover.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "audit：后台性能时间线",
+      "reason": "时间段悬停详情改为脱离文档流的 Tooltip 浮层；较窄时间段也可显示时长，且中断状态采用深色文字。"
+    }
+  ],
+  "reviewHints": [
+    "悬停时间线区段时确认摘要提示贴合目标且不推动刻度、指标或其他页面内容；移开后画面应完全恢复。",
+    "检查窄时间段的时长是否清晰可读，并确认中断状态色块上的深色文字有足够对比度。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-perf-hover-light",
+      "title": "后台性能时间线悬停提示（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.929136614,
+      "mp4": "audit-perf-hover-light.mp4",
+      "gif": "audit-perf-hover-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-perf-hover-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录进入性能统计前的页面布局",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-hover-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "截取区段悬停时的摘要提示与时间线。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-hover-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "截取移开光标后的页面状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前审计日志页面与侧边栏状态",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录进入性能统计前的页面布局",
+          "target": "audit-perf-hover-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入后台性能统计视图",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停最近完整时段区段，检查锚定摘要提示。",
+          "status": "failed"
+        },
+        {
+          "action": "observe",
+          "caption": "观察提示内容与位置，并确认悬停未造成页面布局位移。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取区段悬停时的摘要提示与时间线。",
+          "target": "audit-perf-hover-light-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "将光标移离时间线区段，确认页面恢复。",
+          "target": "后台运行时段分布",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取移开光标后的页面状态。",
+          "target": "audit-perf-hover-light-03-step-8.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: id=\"7002421878668262691\" role=\"button\" label=\"03:28 · 最近完整时段\""
+      ]
+    },
+    {
+      "id": "audit-perf-hover-dark",
+      "title": "后台性能时间线悬停提示（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.49941332,
+      "mp4": "audit-perf-hover-dark.mp4",
+      "gif": "audit-perf-hover-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-perf-hover-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录切换前的页面布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-hover-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看切换后的页面并准备检查悬停提示。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-hover-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录悬停后的摘要浮层，并对照页面布局是否保持不变。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-hover-dark-04-step-8.png",
+          "name": "step-8",
+          "caption": "截图检查提示内容、文字颜色和悬停前后布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前审计页面与侧边栏状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换前的页面布局。",
+          "target": "audit-perf-hover-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开性能统计页面，进入目标时间线。",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看切换后的页面并准备检查悬停提示。",
+          "target": "audit-perf-hover-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停时间线区段，查看深色摘要浮层及其锚定位置。",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录悬停后的摘要浮层，并对照页面布局是否保持不变。",
+          "target": "audit-perf-hover-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "移至另一时间线区段，检查摘要提示与区段状态文字的可读性。",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查提示内容、文字颜色和悬停前后布局。",
+          "target": "audit-perf-hover-dark-04-step-8.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: id=\"17235656532070253189\" role=\"button\" label=\"03:04 · 最近完整时段\"",
+        "element not found: id=\"10009009107993789704\" role=\"button\" label=\"03:28 · 最近完整时段\""
+      ]
+    }
+  ]
+}

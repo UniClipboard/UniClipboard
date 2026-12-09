@@ -277,6 +277,7 @@ func (l *lanCoordinator) submit(lifetime context.Context, devices []DeviceID, ca
 			if err := l.sendLAN(ctx, key, w.frames, catalog, progress); err != nil {
 				h.Report(target, TargetFailed, err)
 			} else {
+				progress(catalog.total)
 				h.ReportReceipt(target, TargetSent, ReceiptStageRemoteReceived, nil)
 			}
 		}()
@@ -305,8 +306,7 @@ func lanReason(reason string) *Error {
 
 func (l *lanCoordinator) newLANHandler(key lanKey, token string, c lanCatalog, progress func(int64), activity func()) (http.Handler, error) {
 	var lock sync.Mutex
-	var done int64
-	seen := make(map[[2]uint64]struct{})
+	lastVerified := int64(-1)
 	return landirect.NewHandler(key.transfer, token, landirect.Source{
 		Entries: c.entries,
 		Open: func(ctx context.Context, id uint32) (landirect.ReadAtCloser, error) {
@@ -323,15 +323,21 @@ func (l *lanCoordinator) newLANHandler(key lanKey, token string, c lanCatalog, p
 			}
 			return r.Close()
 		},
-		Sent: func(id uint32, offset, n int64) {
+		VerifiedProgress: func(bytes int64) {
+			lock.Lock()
+			defer lock.Unlock()
+			if bytes > lastVerified && l.ready(key, false) == "" {
+				lastVerified = bytes
+				progress(bytes)
+			}
+		},
+		Activity: func() {
 			activity()
 			lock.Lock()
 			defer lock.Unlock()
-			key := [2]uint64{uint64(id), uint64(offset)}
-			if _, ok := seen[key]; !ok {
-				seen[key] = struct{}{}
-				done += n
-				progress(done)
+			// Refresh operation activity without advancing verified bytes.
+			if lastVerified >= 0 {
+				progress(lastVerified)
 			}
 		},
 	})

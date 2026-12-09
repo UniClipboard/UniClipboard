@@ -16,23 +16,27 @@ import (
 )
 
 type payloadHandler struct {
-	prefix  string
-	token   string
-	source  Source
-	entries []Entry
-	files   map[uint32]Entry
+	prefix     string
+	token      string
+	source     Source
+	entries    []Entry
+	files      map[uint32]Entry
+	totalBytes int64
 }
 
-// NewHandler exposes the transfer listing and read-only range operations.
+// NewHandler exposes the transfer listing and verified file reads.
 func NewHandler(transferID, token string, source Source) (http.Handler, error) {
 	if !validTransferID(transferID) || token == "" || source.Open == nil || source.Verify == nil {
 		return nil, ErrInvalidPayload
 	}
-	entries, files, err := indexedEntries(source.Entries)
+	entries, index, err := indexedEntries(source.Entries)
 	if err != nil {
 		return nil, err
 	}
-	return payloadHandler{prefix: endpointPrefix(transferID), token: token, source: source, entries: entries, files: files}, nil
+	return payloadHandler{
+		prefix: endpointPrefix(transferID), token: token, source: source,
+		entries: entries, files: index.entries, totalBytes: index.bytes,
+	}, nil
 }
 
 func (h payloadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -102,9 +106,14 @@ func (h payloadHandler) serveChunk(w http.ResponseWriter, r *http.Request, path 
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	if r.Method == http.MethodGet && file.Size <= SmallFileThreshold {
-		w.WriteHeader(http.StatusNotFound)
-		return
+	if r.Method == http.MethodGet {
+		if file.Size <= SmallFileThreshold {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if !h.reportVerifiedProgress(w, r) {
+			return
+		}
 	}
 	source, err := h.checkedSource(r.Context(), file.ID)
 	if err != nil {
@@ -133,8 +142,8 @@ func (h payloadHandler) serveChunk(w http.ResponseWriter, r *http.Request, path 
 		return
 	}
 	w.Header().Set(chunkHashHeader, hex.EncodeToString(hash.Sum(nil)))
-	if r.Method == http.MethodGet && h.source.Sent != nil {
-		h.source.Sent(file.ID, offset, length)
+	if r.Method == http.MethodGet && h.source.Activity != nil {
+		h.source.Activity()
 	}
 }
 
@@ -168,10 +177,30 @@ func (h payloadHandler) batchFiles(w http.ResponseWriter, r *http.Request) ([]En
 	return files, nil
 }
 
+func (h payloadHandler) reportVerifiedProgress(w http.ResponseWriter, r *http.Request) bool {
+	values := r.Header.Values(verifiedBytesHeader)
+	if len(values) != 1 {
+		w.WriteHeader(http.StatusBadRequest)
+		return false
+	}
+	verified, err := strconv.ParseUint(values[0], 10, 63)
+	if err != nil || verified > uint64(h.totalBytes) {
+		w.WriteHeader(http.StatusBadRequest)
+		return false
+	}
+	if h.source.VerifiedProgress != nil {
+		h.source.VerifiedProgress(int64(verified))
+	}
+	return true
+}
+
 func (h payloadHandler) serveBatch(w http.ResponseWriter, r *http.Request) {
 	files, err := h.batchFiles(w, r)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if !h.reportVerifiedProgress(w, r) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -210,8 +239,8 @@ func (h payloadHandler) writeBatchFile(ctx context.Context, w io.Writer, f Entry
 		return ErrSourceChanged
 	}
 	_, err = w.Write(hash.Sum(nil))
-	if err == nil && h.source.Sent != nil {
-		h.source.Sent(f.ID, 0, f.Size)
+	if err == nil && h.source.Activity != nil {
+		h.source.Activity()
 	}
 	return err
 }

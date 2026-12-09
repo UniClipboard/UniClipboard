@@ -19,13 +19,14 @@ const (
 	ParallelChunks     = 4
 	BufferSize         = 512 << 10
 
-	manifestPageSize = 1000
-	maxManifestPage  = 9 << 20
-	maxBatchFiles    = 256
-	maxBatchBytes    = 16 << 20
-	chunkHashHeader  = "X-Chunk-Blake3"
-	streamErrHeader  = "X-Unic-Error"
-	sourceChanged    = "source_changed"
+	manifestPageSize    = 1000
+	maxManifestPage     = 9 << 20
+	maxBatchFiles       = 256
+	maxBatchBytes       = 16 << 20
+	verifiedBytesHeader = "X-Unic-Verified-Bytes"
+	chunkHashHeader     = "X-Chunk-Blake3"
+	streamErrHeader     = "X-Unic-Error"
+	sourceChanged       = "source_changed"
 )
 
 var (
@@ -56,8 +57,10 @@ type Source struct {
 	Entries []Entry
 	Open    func(context.Context, uint32) (ReadAtCloser, error)
 	Verify  func(context.Context, uint32) error
-	// Sent reports bytes served from a verified payload, including retransmissions.
-	Sent func(id uint32, offset, bytes int64)
+	// VerifiedProgress reports cumulative bytes validated by the receiver.
+	VerifiedProgress func(int64)
+	// Activity reports a completed chunk or file body, including retransmissions.
+	Activity func()
 }
 
 type HTTPClient interface {
@@ -139,7 +142,7 @@ func (m *manifestIndex) add(entry Entry) error {
 	return nil
 }
 
-func indexedEntries(input []Entry) ([]Entry, map[uint32]Entry, error) {
+func indexedEntries(input []Entry) ([]Entry, *manifestIndex, error) {
 	entries := slices.Clone(input)
 	slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
 	index := newManifestIndex()
@@ -151,7 +154,7 @@ func indexedEntries(input []Entry) ([]Entry, map[uint32]Entry, error) {
 	if len(entries) == 0 {
 		return nil, nil, ErrInvalidPayload
 	}
-	return entries, index.entries, nil
+	return entries, index, nil
 }
 
 func validTransferID(id string) bool {

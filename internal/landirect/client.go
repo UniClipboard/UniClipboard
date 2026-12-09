@@ -81,12 +81,15 @@ func Pull(ctx context.Context, client HTTPClient, transferID, token string, dest
 	return p.publish(ctx, entries)
 }
 
-func (p pullClient) request(ctx context.Context, method, subpath string, body io.Reader) (*http.Response, error) {
+func (p pullClient) request(ctx context.Context, method, subpath string, body io.Reader, verifiedBytes *int64) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, p.url+subpath, body)
 	if err != nil {
 		return nil, ErrInvalidPayload
 	}
 	req.Header.Set("Authorization", "Bearer "+p.token)
+	if verifiedBytes != nil {
+		req.Header.Set(verifiedBytesHeader, strconv.FormatInt(*verifiedBytes, 10))
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -144,7 +147,7 @@ func (p pullClient) manifest(ctx context.Context, dest Destination) ([]Entry, er
 
 func (p pullClient) manifestPage(ctx context.Context, cursor int) (manifestPage, error) {
 	params := "/manifest?cursor=" + strconv.Itoa(cursor) + "&limit=" + strconv.Itoa(manifestPageSize)
-	resp, err := p.request(ctx, http.MethodGet, params, nil)
+	resp, err := p.request(ctx, http.MethodGet, params, nil, nil)
 	if err != nil {
 		return manifestPage{}, err
 	}
@@ -252,7 +255,7 @@ func chunkURL(id uint32, index int64) string {
 }
 
 func (p pullClient) remoteDigest(ctx context.Context, id uint32, index int64) (string, error) {
-	resp, err := p.request(ctx, http.MethodHead, chunkURL(id, index), nil)
+	resp, err := p.request(ctx, http.MethodHead, chunkURL(id, index), nil, nil)
 	if err != nil {
 		return "", err
 	}
@@ -386,11 +389,12 @@ func (p pullClient) pullWave(ctx context.Context, entry Entry, file *os.File, ba
 		return err
 	}
 	results := make(chan chunkResult, len(batch))
+	verified := p.stage.state.Verified
 	for _, index := range batch {
 		go func() {
-			digest, err := p.fetchChunk(ctx, entry, index, file)
+			digest, err := p.fetchChunk(ctx, entry, index, file, verified)
 			if errors.Is(err, errHashMismatch) {
-				digest, err = p.fetchChunk(ctx, entry, index, file)
+				digest, err = p.fetchChunk(ctx, entry, index, file, verified)
 			}
 			results <- chunkResult{index: index, digest: digest, err: err}
 		}()
@@ -409,8 +413,8 @@ func (p pullClient) pullWave(ctx context.Context, entry Entry, file *os.File, ba
 	return failure
 }
 
-func (p pullClient) fetchChunk(ctx context.Context, entry Entry, index int64, file *os.File) (string, error) {
-	resp, err := p.request(ctx, http.MethodGet, chunkURL(entry.ID, index), nil)
+func (p pullClient) fetchChunk(ctx context.Context, entry Entry, index int64, file *os.File, verified int64) (string, error) {
+	resp, err := p.request(ctx, http.MethodGet, chunkURL(entry.ID, index), nil, &verified)
 	if err != nil {
 		return "", err
 	}
@@ -464,7 +468,8 @@ func (p pullClient) pullBatch(ctx context.Context, batch []Entry) error {
 	if err != nil {
 		return ErrInvalidPayload
 	}
-	resp, err := p.request(ctx, http.MethodPost, "/batch", bytes.NewReader(body))
+	verified := p.stage.state.Verified
+	resp, err := p.request(ctx, http.MethodPost, "/batch", bytes.NewReader(body), &verified)
 	if err != nil {
 		return err
 	}

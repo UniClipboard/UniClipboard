@@ -20,7 +20,8 @@ import (
 // Exercise the complete HTTP payload path. A failed body must keep its
 // verified chunks, and a new session must not publish stale chunks. Name
 // collisions must preserve existing files. Hash errors and path escapes
-// must not publish an incomplete file.
+// must not publish an incomplete file. The sender's first retry update
+// must match the receiver's revalidated checkpoint, before any new body.
 func TestPullResumeEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -54,9 +55,16 @@ func TestPullResumeEndToEnd(t *testing.T) {
 	second := strings.Repeat("b", 32)
 	var heads atomic.Int64
 	var headHits atomic.Int64
+	var firstSenderProgress atomic.Pointer[int64]
 	start := func(id string, interrupt bool) *httptest.Server {
 		t.Helper()
-		payload, err := NewHandler(id, token, src)
+		transferSource := src
+		if !interrupt {
+			transferSource.VerifiedProgress = func(verified int64) {
+				firstSenderProgress.CompareAndSwap(nil, &verified)
+			}
+		}
+		payload, err := NewHandler(id, token, transferSource)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,9 +99,22 @@ func TestPullResumeEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	two := start(second, false)
-	roots, err := Pull(ctx, serverClient{two}, second, token, dest, nil)
+	checkInvalidProgressRequests(t, two, second, token, dest.TotalBytes)
+	if firstSenderProgress.Load() != nil {
+		t.Fatal("a request with invalid authorization, range or progress updated sender progress")
+	}
+	var receiverStart int64
+	roots, err := Pull(ctx, serverClient{two}, second, token, dest, func(verified int64) {
+		if receiverStart == 0 {
+			receiverStart = verified
+		}
+	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	senderStart := firstSenderProgress.Load()
+	if senderStart == nil || *senderStart != 3*ChunkSize || receiverStart != *senderStart {
+		t.Fatalf("first sender progress must match %d revalidated bytes before the next body (sender matches: %t, receiver: %d)", 3*ChunkSize, senderStart != nil && *senderStart == 3*ChunkSize, receiverStart)
 	}
 	if len(roots) != 1 || filepath.Base(roots[0].Path) != "bundle (1)" || heads.Load() == 0 || headHits.Load() != 0 {
 		t.Fatalf("unsafe destination or resume result: roots=%d verified=%d redundant=%d", len(roots), heads.Load(), headHits.Load())
@@ -136,7 +157,39 @@ func TestPullResumeEndToEnd(t *testing.T) {
 		"scenario": "LAN Direct encrypted HTTP/2 pull", "resume_verified": true,
 		"destination_collision_preserved": true, "expired_staging_removed": true,
 		"remote_digests_checked": heads.Load(), "avoided_chunk_replay": headHits.Load() == 0,
+		"resumed_bytes":       receiverStart,
+		"sender_resume_bytes": *senderStart,
 	})
+}
+
+// A rejected request must not make the sender display progress.
+func checkInvalidProgressRequests(t *testing.T, server *httptest.Server, id, token string, total int64) {
+	t.Helper()
+	for _, tc := range []struct {
+		path, authorization, verified string
+		wantStatus                    int
+	}{
+		{chunkURL(2, 0), "Bearer invalid-token", "1", http.StatusUnauthorized},
+		{chunkURL(2, 1000), "Bearer " + token, "1", http.StatusNotFound},
+		{chunkURL(2, 0), "Bearer " + token, strconv.FormatInt(total+1, 10), http.StatusBadRequest},
+		{chunkURL(2, 0), "Bearer " + token, "-1", http.StatusBadRequest},
+		{chunkURL(2, 0), "Bearer " + token, "", http.StatusBadRequest},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+endpointPrefix(id)+tc.path, http.NoBody)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", tc.authorization)
+		req.Header.Set("X-Unic-Verified-Bytes", tc.verified)
+		resp, err := server.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != tc.wantStatus {
+			t.Fatalf("invalid progress request returned %d, want %d", resp.StatusCode, tc.wantStatus)
+		}
+	}
 }
 
 type bufferHandle struct{ *bytes.Reader }

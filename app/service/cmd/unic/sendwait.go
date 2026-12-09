@@ -25,7 +25,7 @@ var (
 	// connectWindow is how long after a generation starts that eligible paired devices may still connect
 	// before a command sends. It applies to every service, so send semantics do not depend on who started it.
 	connectWindow = 10 * time.Second
-	sendDeadline  = 60 * time.Second // send observation budget, renewed by LAN Direct byte progress
+	sendDeadline  = 60 * time.Second // send observation budget, renewed by LAN Direct data activity
 	pairingWindow = 2 * time.Minute  // wait for pairing to connect under a temporary service
 )
 
@@ -194,7 +194,7 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.Operati
 	prog := newProgressLine(showProgress && errTTY, "Sending...")
 	defer prog.Clear()
 	deadline := time.Now().Add(sendDeadline)
-	var lastLANBytes int64
+	var lastLANUpdate int64
 	for {
 		wctx, cancel := context.WithDeadline(ctx, deadline)
 		v, e := c.Operation(wctx, string(id))
@@ -210,12 +210,12 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.Operati
 			return out, &v, nil
 		case e == nil:
 			label := "Sending..."
-			if lanBytes := lanSendBytes(v.Targets); lanBytes > lastLANBytes {
-				lastLANBytes = lanBytes
-				deadline = time.Now().Add(sendDeadline)
-			}
-			if lastLANBytes > 0 {
+			if slices.ContainsFunc(v.Targets, lanSending) {
 				label = "Sending over LAN Direct..."
+				if v.UpdatedAtMs > lastLANUpdate {
+					lastLANUpdate = v.UpdatedAtMs
+					deadline = time.Now().Add(sendDeadline)
+				}
 			}
 			sent, total := aggregateSendProgress(v.Targets)
 			prog.Update(label, sent, total)
@@ -236,13 +236,8 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.Operati
 	}
 }
 
-func lanSendBytes(targets []engine.TargetStatus) (sent int64) {
-	for _, t := range targets {
-		if t.TransportRoute == engine.RouteLANDirect && t.Progress != nil {
-			sent += t.Progress.BytesSent
-		}
-	}
-	return sent
+func lanSending(target engine.TargetStatus) bool {
+	return target.TransportRoute == engine.RouteLANDirect && target.State == engine.TargetSending
 }
 
 func aggregateSendProgress(targets []engine.TargetStatus) (sent, total int64) {

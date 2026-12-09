@@ -38,7 +38,7 @@ flowchart LR
 - **P2P 传输健康时**，本次传输的混合中转请求数为 0。
 - **离线 0 等待回退**：目标设备暂无活跃 P2P 连接，且内容大小不超过单次中转上限（官方默认 **25 MB**）时，立即走 HTTPS 加密上传，同时后台异步唤醒 P2P 重连。
 - **原格式剪贴板图片**：目标离线时，JPEG、TIFF、WebP、GIF、HEIC 和 HEIF 可以在单次中转大小上限内通过中转发送。TIFF 可先做无损压缩。接收设备必须支持对应的原图能力；WebP、GIF、HEIC 和 HEIF 还需要 `original_images_v2` 能力。目标在线时，这些图片使用普通直连，不走下文的 P2P 到中转分块续传。
-- **Direct-to-S3 数据面分离与全球就近存储**：官方统一入口域名为 `https://relay.uniclipboard.app`（保证全球设备与跨区/切代理时的 `relay_origin` 与 `mailbox_id` 始终一致），控制面负责 Ed25519 鉴权、信箱事件通知和短时效 AWS SigV4 预签名；数据面按请求区域自动就近路由——**中国大陆直传腾讯云 COS，海外直传 Cloudflare R2**，跨区设备之间也能无缝下载解密。自部署时同样支持任意 S3 兼容存储，即使 1 vCPU / 1 Mbps 的轻量服务器也能稳定承载大文件传输。
+- **官方中转路由与 Direct-to-S3**。Unic Cloud 在有可用节点时推荐区域中转。支持多节点的客户端向接收设备选定的可信信箱投递。全球入口（`https://relay.uniclipboard.app`）服务旧版客户端，并在 Cloud 目录允许时提供回退。进行中的传输继续使用原信箱。中转签发短时效 URL，供客户端直接通过对象存储收发加密分片。官方中转在中国大陆可使用腾讯云 COS，在其他地区可使用 Cloudflare R2。自部署中转支持 S3 兼容存储。
 - **双向分块接力续传（Relay ↔ P2P）**：
   - **Relay → P2P**：离线中转下超过 2 MiB 的内容按 1 MiB 独立加密分块；上传中途若目标设备恢复 P2P 连接，双方通过位图结算已传分块，剩余分块无缝切至 P2P 续传，并在接收完成后立即清理云端临时对象。
   - **P2P → 中转**采用自适应加密分块。多分块载荷不超过 2 MiB 时，分块大小为 256 KiB。超过 2 MiB 时，分块大小为 1 MiB。P2P 失败、3 秒没有接收进度或 30 秒没有新通过校验的分块，都可以触发中转。中转补传缺失分块。接收端合并两条路径的分块，只保存一条历史记录。中转失败时，P2P 可以继续。中转按完整密文大小计算额度。
@@ -72,7 +72,7 @@ unic cloud logout
 ```
 
 <Callout>
-存在活跃会话时，客户端退出登录会先按有界请求上下文尽力向云端请求吊销设备凭证与会话（仅当服务端成功处理吊销请求时才更新 Cloud D1；在 `https://cloud.uniclipboard.app/account/devices` 主动吊销则会直接在服务端更新 D1），随后即使远端吊销失败或离线，仍会尝试删除本机 `cloud-session.json` 并仅在删档成功后清空内存会话快照（本机锁或文件读写/删除本身仍可能失败，不承诺立即清除、固定总耗时或离线必成功）。吊销只会使该台设备的托管凭证（`uc_dc_...`）失效，同一账号下的其余设备、手工创建的 API Key（`uc_ak_...`）以及自部署配置均不受影响。下游 `UniClipboard/relay` 实例使用可配置的正向校验缓存（`d51e721` 默认 60 秒）。
+存在活跃会话时，客户端退出登录会先按有界请求上下文尽力向云端请求吊销设备凭证与会话（仅当服务端成功处理吊销请求时才更新 Cloud D1；在 `https://cloud.uniclipboard.app/account/devices` 主动吊销则会直接在服务端更新 D1），随后即使远端吊销失败或离线，仍会尝试删除本机 `cloud-session.json` 并仅在删档成功后清空内存会话快照（本机锁或文件读写/删除本身仍可能失败，不承诺立即清除、固定总耗时或离线必成功）。吊销只会使本次登录会话下的所有托管设备凭证（`uc_dc_...`）失效，同一账号下的其余设备、手工创建的 API Key（`uc_ak_...`）以及自部署配置均不受影响。下游 `UniClipboard/relay` 实例使用可配置的正向校验缓存（`d51e721` 默认 60 秒）。
 </Callout>
 
 ### 手工 API Key（无头服务器 / 脚本）、配置文件与命令行
@@ -101,7 +101,7 @@ unic config set sync.relay.max_bytes '"100MB"'
 也可以通过服务宿主环境变量 `UNIC_RELAY_URL`、`UNIC_RELAY_ACCESS_KEY` 以及仅用于 `unic cloud` 的 `UNIC_CLOUD_URL` 提供默认值（`--cloud-url` 可覆盖 `UNIC_CLOUD_URL`；`config.toml` **没有** `cloud_url` 配置项，且宿主 `UNIC_RELAY_ACCESS_KEY` 作为独立后备不因切换配置地址而失效）。`unic config set` 与 `unic config apply` 均经带修订号的 `PUT /v1/config` 服务接口保存：`unic config set` 与桌面端从脱敏快照构造请求（不含旧 `access_key`），换址时会自动清除先前保存的 `sync.relay.access_key`；而 `unic config apply <file>` 若省略 `access_key` 会在换址时清除旧密钥，**若文件内仍带有旧 `access_key = "..."` 行则会将其作为显式输入保存**。只有**直接编辑磁盘 `config.toml` 文件**才走 `Reload()` 原文解析——手工编辑换址时请在同次保存中清空（`access_key = ""` 或删去该行）或替换 `access_key`。官方托管设备凭证（`uc_dc_...`）仅保存在 `cloud-session.json` 并严格绑定到其授权源地址，绝不写入 `config.toml`。见[环境变量](../reference/environment)。
 
 <Callout type="warn">
-地址校验按来源严格区分：**Cloud 官方下发地址**强制要求 `https://`（拒绝明文 HTTP）；**用户显式配置的自建 `sync.relay.url` / `UNIC_RELAY_URL`** 解析器允许规范的 `https://` 或 `http://`，且可用于私网/内网部署（本地测试与模拟器回执使用回环 HTTP，公网部署请启用 HTTPS）；**对端在 `relay_profile` 中自报的地址**要求来自已信任设备且与本机当前规范化中转目标完全一致，未知或不一致的源地址一律拒绝。使用自部署实例时，请确保需要互通的设备填写**相同的中转地址**，并在配置完成后至少完成一次 P2P 连接以交换投递路由。
+当 Unic Cloud 提供多节点信任目录时，官方中转只接受已配对设备公布的信箱，且信箱的 HTTPS 源必须在当前目录中。旧版 Cloud 未提供目录时，客户端继续使用单源校验。已取得的目录到期且无法刷新时，客户端暂停启动新的中转传输。显式配置的自部署 `sync.relay.url` 或 `UNIC_RELAY_URL` 支持规范的 HTTPS 或 HTTP 地址，也可使用私网地址。使用同一自部署实例的设备必须填写相同的中转地址，并至少建立一次 P2P 连接以交换投递路由。公网部署请使用 HTTPS。
 </Callout>
 
 ## 信箱通知协议与版本兼容性

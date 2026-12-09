@@ -451,10 +451,9 @@ service host's redacted `GET /v1/config` / `PUT /v1/config` `access_key_set` and
 `env_access_key_set` flags rather than the Desktop process environment), the hybrid
 relay enable toggle (which provisions a managed credential or starts sign-in when
 needed), and the custom server URL field. Older daemon responses omitting `env_access_key_set`
-default to `false`. Even when Cloud provisions a non-default HTTPS official relay origin
-inside `cloud-session.json` (plain HTTP advertised URLs are rejected), `sync.relay.url`
-stays empty in `config.toml` while the service injects the managed HTTPS origin into
-Engine in memory and binds each credential strictly to its origin. Entering a custom `sync.relay.url` reveals the write-only access key controls
+default to `false`. In official fleet mode, `sync.relay.url` stays empty in
+`config.toml`. The service supplies Engine with the authenticated origin directory
+and the credential for each origin from `cloud-session.json`. Entering a custom `sync.relay.url` reveals the write-only access key controls
 exclusively for that self-hosted server and hides the Cloud account row. Managed
 device credentials remain isolated in `cloud-session.json` and are never shown or
 written into `config.toml`; visual disabled/busy states across both `liveState` and

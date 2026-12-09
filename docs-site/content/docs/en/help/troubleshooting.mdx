@@ -64,6 +64,7 @@ Recommended setup:
        - '+.tailscale.com'
        - 'relay.uniclipboard.app'
    ```
+   If the client uses a regional official Relay, add that hostname to the direct rules and to `fake-ip-filter` when enabled. Leave `sync.relay.url` empty for automatic official Relay selection.
 5. **Verify direct upgrade**: resend a file and check the desktop [Audit Log](../core-features/audit-log) to confirm the transport path switched from **DERP relay** to **UDP direct**.
 
 ## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)

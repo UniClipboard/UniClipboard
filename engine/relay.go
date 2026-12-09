@@ -51,23 +51,27 @@ var handoffProbeTimeout = 3 * time.Second
 type relayCoordinator struct {
 	e *Engine
 
-	mu        sync.Mutex
-	active    bool
-	origin    string
-	accessKey string
-	maxBytes  int64
-	client    *relayclient.Client
-	mailboxID string
+	mu           sync.Mutex
+	active       bool
+	origin       string
+	accessKey    string
+	maxBytes     int64
+	client       *relayclient.Client
+	mailboxID    string
+	fleetEnabled bool
 
 	cancel            context.CancelFunc
+	runCtx            context.Context
 	wg                sync.WaitGroup
+	clients           map[string]*relayclient.Client
+	mailboxes         map[string]*relayMailbox
+	unhealthy         map[string]time.Time
+	fleetWake         chan struct{}
+	pendingProfiles   map[string]store.RelayRoute
 	registered        map[string]bool // origin + ":" + tokenHash
 	assemblies        map[string]*relayAssembly
 	completed         map[string]relayAssemblyOutcome
 	peerUpWake        map[string]map[chan struct{}]struct{}
-	authWake          chan struct{}
-	reconnectWake     chan struct{} // present only during the current SSE reconnect delay
-	mailboxWake       chan string
 	scanAfterAssembly bool
 	deferred          map[string]time.Time
 }
@@ -75,6 +79,7 @@ type relayCoordinator struct {
 type relayAssembly struct {
 	r            *relayCoordinator
 	transferID   string
+	origin       string
 	senderID     string
 	backendID    PluginID
 	deliveryMode DeliveryMode
@@ -193,13 +198,12 @@ func asmKey(senderID, transferID string) string { return senderID + ":" + transf
 
 func newRelayCoordinator(e *Engine) *relayCoordinator {
 	return &relayCoordinator{
-		e:           e,
-		registered:  map[string]bool{},
-		assemblies:  map[string]*relayAssembly{},
-		completed:   map[string]relayAssemblyOutcome{},
-		peerUpWake:  map[string]map[chan struct{}]struct{}{},
-		authWake:    make(chan struct{}, 1),
-		mailboxWake: make(chan string, 1),
+		e:          e,
+		registered: map[string]bool{},
+		assemblies: map[string]*relayAssembly{},
+		completed:  map[string]relayAssemblyOutcome{},
+		peerUpWake: map[string]map[chan struct{}]struct{}{},
+		fleetWake:  make(chan struct{}, 1),
 	}
 }
 
@@ -209,10 +213,16 @@ func (e *Engine) NotifyRelayAuthChanged() {
 	if e == nil || e.relay == nil {
 		return
 	}
-	select {
-	case e.relay.authWake <- struct{}{}:
-	default:
+	r := e.relay
+	r.mu.Lock()
+	for _, mailbox := range r.mailboxes {
+		select {
+		case mailbox.authWake <- struct{}{}:
+		default:
+		}
 	}
+	r.mu.Unlock()
+	r.wakeFleet()
 }
 
 // RefreshRelay requests a mailbox scan and skips any active SSE reconnect
@@ -236,27 +246,32 @@ func (e *Engine) RefreshRelay(ctx context.Context) error {
 		return nil
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if !r.active {
+		r.mu.Unlock()
 		return nil
 	}
-	r.wakeMailbox("manual")
-	if r.reconnectWake != nil {
-		close(r.reconnectWake)
-		r.reconnectWake = nil
+	for _, mb := range r.mailboxes {
+		mb.wakeScan("manual")
+		if mb.reconnectWake != nil {
+			close(mb.reconnectWake)
+			mb.reconnectWake = nil
+		}
 	}
+	r.mu.Unlock()
+	r.wakeFleet()
 	return nil
 }
 
-func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey string, maxBytes int64) {
+func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey string, maxBytes int64, fleet bool) {
 	r.e.mu.Lock()
 	up := r.e.netUp && r.e.life != LifecycleStopping && r.e.life != LifecycleStopped && r.e.life != LifecycleClosed
 	s := r.e.settings.Value
 	r.e.mu.Unlock()
 	if !up || !s.Sync.Enabled || !s.Sync.Relay.Enabled {
-		return false, "", "", 0
+		return false, "", "", 0, false
 	}
 	u := strings.TrimSpace(s.Sync.Relay.URL)
+	fleet = u == "" && r.fleetAuth() != nil
 	if u == "" && r.e.opts.relayClient != nil {
 		u = r.e.opts.relayClient.Origin()
 	}
@@ -270,7 +285,7 @@ func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey st
 	if s.Limits.MaxTotalBytes > 0 && mb > s.Limits.MaxTotalBytes {
 		mb = s.Limits.MaxTotalBytes
 	}
-	return true, u, s.Sync.Relay.AccessKey, mb
+	return true, u, s.Sync.Relay.AccessKey, mb, fleet
 }
 
 func (r *relayCoordinator) snapshotClient() (*relayclient.Client, string, int64, bool) {
@@ -285,7 +300,7 @@ func (r *relayCoordinator) snapshotClient() (*relayclient.Client, string, int64,
 // reconcile aligns the coordinator with current Engine runtime/settings.
 // Stopping waits for SSE and active downloads to finish (revocation/suspension barrier).
 func (r *relayCoordinator) reconcile() {
-	enabled, rawURL, accessKey, maxBytes := r.effectiveConfig()
+	enabled, rawURL, accessKey, maxBytes, fleet := r.effectiveConfig()
 	if !enabled {
 		r.stop()
 		return
@@ -303,21 +318,8 @@ func (r *relayCoordinator) reconcile() {
 			r.stop()
 			return
 		}
-		rcfg := relayclient.Config{
-			BaseURL: normOrigin,
-			Logger:  r.e.log,
-		}
-		if auth := r.e.opts.RelayAuth; auth != nil {
-			// Host provider owns live key/admission decisions; keep snapshot AccessKey empty.
-			rcfg.AccessKeyProvider = func() (string, bool) { return auth.AccessKey(normOrigin) }
-			rcfg.OnAuthFailure = func(ctx context.Context, rejectedKey string) bool {
-				return auth.OnUnauthorized(ctx, normOrigin, rejectedKey)
-			}
-		} else {
-			rcfg.AccessKey = accessKey
-		}
 		var err error
-		cli, err = relayclient.New(rcfg)
+		cli, err = r.makeClient(normOrigin, accessKey)
 		if err != nil {
 			r.stop()
 			return
@@ -331,10 +333,13 @@ func (r *relayCoordinator) reconcile() {
 	}
 
 	r.mu.Lock()
-	same := r.active && r.origin == origin && r.accessKey == accessKey && r.client != nil
+	same := r.active && r.origin == origin && r.accessKey == accessKey && r.client != nil && r.fleetEnabled == fleet
 	if same {
 		changedMax := r.maxBytes != maxBytes
 		r.maxBytes = maxBytes
+		if changedMax {
+			clear(r.registered)
+		}
 		r.mu.Unlock()
 		if changedMax {
 			r.pushProfiles()
@@ -373,16 +378,20 @@ func (r *relayCoordinator) reconcile() {
 	r.client = cli
 	r.mailboxID = mailboxID
 	r.cancel = cancel
+	r.runCtx = ctx
+	r.clients = map[string]*relayclient.Client{origin: cli}
+	r.mailboxes = make(map[string]*relayMailbox)
+	r.unhealthy = make(map[string]time.Time)
+	r.pendingProfiles = make(map[string]store.RelayRoute)
+	r.fleetEnabled = fleet
 	r.registered = map[string]bool{}
 	r.deferred = map[string]time.Time{}
 	r.scanAfterAssembly = false
-	r.wg.Add(1)
+	r.startMailboxLocked(cli, mailboxID)
+	if fleet {
+		r.wg.Go(func() { r.runRelayFleet(ctx) })
+	}
 	r.mu.Unlock()
-
-	go func() {
-		defer r.wg.Done()
-		r.runLoop(ctx, cli, mailboxID, origin)
-	}()
 	r.pushProfiles()
 }
 
@@ -395,6 +404,9 @@ func (r *relayCoordinator) stop() {
 	r.client = nil
 	r.origin = ""
 	r.mailboxID = ""
+	r.clients = nil
+	r.mailboxes = nil
+	r.pendingProfiles = nil
 	var asmCancels []context.CancelFunc
 	for _, a := range r.assemblies {
 		if a.cancel != nil {
@@ -426,36 +438,36 @@ func (r *relayCoordinator) pushProfiles() {
 // provideRelayProfile builds/loads a per-peer delivery token for peerID and
 // ensures its hash is registered on the relay server before advertising it.
 func (r *relayCoordinator) provideRelayProfile(peerID string) (plugin.RelayProfile, bool) {
-	cli, mailboxID, maxBytes, ok := r.snapshotClient()
-	if !ok {
-		return plugin.RelayProfile{}, false
-	}
+	return r.provideFleetRelayProfile(peerID, false)
+}
+
+func (r *relayCoordinator) registerRelayProfile(ctx context.Context, peerID string, cli *relayclient.Client, mailboxID string, maxBytes int64) (plugin.RelayProfile, bool) {
 	d, err := r.e.st.Device(peerID)
 	if err != nil || d.Trust != store.TrustTrusted {
 		return plugin.RelayProfile{}, false
 	}
 	origin := cli.Origin()
-	tok, err := r.e.st.RelayToken(peerID)
-	if err != nil || tok.RelayOrigin != origin || tok.DeliveryToken == "" {
+	tok, err := r.e.st.RelayToken(peerID, origin)
+	if errors.Is(err, store.ErrRelayTokenNotFound) {
 		rawTok, gerr := relaycrypto.NewDeliveryToken()
 		if gerr != nil {
 			return plugin.RelayProfile{}, false
-		}
-		epoch := uint64(1)
-		if err == nil && tok.Epoch > 0 {
-			epoch = tok.Epoch + 1
 		}
 		tok = store.RelayToken{
 			DeviceID:      peerID,
 			RelayOrigin:   origin,
 			DeliveryToken: rawTok,
 			TokenHash:     relaycrypto.TokenHash(rawTok),
-			Epoch:         epoch,
+			Epoch:         1,
 			CreatedMs:     time.Now().UnixMilli(),
 		}
 		if uerr := r.e.st.UpsertRelayToken(tok); uerr != nil {
 			return plugin.RelayProfile{}, false
 		}
+		tok, err = r.e.st.RelayToken(peerID, origin)
+	}
+	if err != nil || tok.DeliveryToken == "" {
+		return plugin.RelayProfile{}, false
 	}
 
 	regKey := origin + ":" + tok.TokenHash
@@ -463,15 +475,12 @@ func (r *relayCoordinator) provideRelayProfile(peerID string) (plugin.RelayProfi
 	already := r.registered[regKey]
 	r.mu.Unlock()
 	if !already {
-		regCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err := cli.RegisterSender(regCtx, r.e.ident, mailboxID, tok.TokenHash, maxBytes)
-		cancel()
-		if err != nil {
+		if err := cli.RegisterSender(ctx, r.e.ident, mailboxID, tok.TokenHash, maxBytes); err != nil {
 			r.e.logf(slog.LevelWarn, "relay sender registration failed")
 			return plugin.RelayProfile{}, false
 		}
 		r.mu.Lock()
-		if r.origin == origin {
+		if r.clients[origin] == cli {
 			r.registered[regKey] = true
 		}
 		r.mu.Unlock()
@@ -488,24 +497,24 @@ func (r *relayCoordinator) provideRelayProfile(peerID string) (plugin.RelayProfi
 
 // onPeerRelayProfile stores a validated relay route received from a trusted peer.
 func (r *relayCoordinator) onPeerRelayProfile(peerID string, prof plugin.RelayProfile) {
+	r.onFleetRelayProfile(peerID, prof, false)
+}
+
+func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof plugin.RelayProfile, multiOrigin bool) {
 	cli, _, _, ok := r.snapshotClient()
 	if !ok {
 		return
 	}
-	d, err := r.e.st.Device(peerID)
-	if err != nil || d.Trust != store.TrustTrusted {
-		return
-	}
-	// SSRF guard: only accept routes matching our configured relay origin.
-	if err := cli.ValidatePeerOrigin(prof.RelayOrigin); err != nil {
-		r.e.logf(slog.LevelWarn, "relay peer profile origin mismatch")
-		return
-	}
+	_, trusted, official := r.directory(context.Background(), false)
 	normOrigin, err := relaycrypto.NormalizeRelayOrigin(prof.RelayOrigin)
-	if err != nil {
+	if err != nil || (official && normOrigin != prof.RelayOrigin) {
 		return
 	}
-	if err := r.e.st.UpsertRelayRoute(store.RelayRoute{
+	mailboxID, err := relaycrypto.DeriveMailboxID(normOrigin, peerKey)
+	if err != nil || mailboxID != prof.MailboxID {
+		return
+	}
+	route := store.RelayRoute{
 		DeviceID:         peerID,
 		RelayOrigin:      normOrigin,
 		MailboxID:        prof.MailboxID,
@@ -513,12 +522,24 @@ func (r *relayCoordinator) onPeerRelayProfile(peerID string, prof plugin.RelayPr
 		MaxBytes:         prof.MaxBytes,
 		Epoch:            prof.Epoch,
 		UpdatedMs:        time.Now().UnixMilli(),
+		MultiOrigin:      multiOrigin,
 		OriginalImages:   prof.OriginalImages,
 		OriginalImagesV2: prof.OriginalImagesV2,
-	}); err != nil {
+	}
+	if official && trusted == nil && relayRouteCanRefresh(cli, route, trusted, true) {
+		r.mu.Lock()
+		if r.active && r.client == cli {
+			r.pendingProfiles[peerID] = route
+		}
+		r.mu.Unlock()
+		r.wakeFleet()
 		return
 	}
-	r.e.deviceChanged(peerID)
+	if !relayRouteAllowed(cli, route, trusted, official) {
+		r.e.logf(slog.LevelWarn, "relay peer profile origin mismatch")
+		return
+	}
+	r.savePeerRelayRoute(route)
 }
 
 // routeReady reports whether peerID has a valid stored relay route compatible
@@ -532,7 +553,8 @@ func (r *relayCoordinator) routeReady(peerID string) bool {
 	if err != nil {
 		return false
 	}
-	return cli.ValidatePeerOrigin(route.RelayOrigin) == nil && route.MailboxID != "" && route.DeliveryToken != ""
+	_, trusted, official := r.directory(context.Background(), false)
+	return relayRouteAllowed(cli, route, trusted, official)
 }
 
 // revokePeer cancels active inbound downloads from peerID, removes stored route
@@ -553,32 +575,34 @@ func (r *relayCoordinator) revokePeer(deviceID string, dropToken bool) {
 		return
 	}
 	_ = r.e.st.DeleteRelayRoute(deviceID)
-	tok, err := r.e.st.DeleteRelayToken(deviceID)
+	tokens, err := r.e.st.DeleteRelayTokens(deviceID)
 	if err != nil {
 		return
 	}
-	cli, mailboxID, _, ok := r.snapshotClient()
-	if !ok || cli.Origin() != tok.RelayOrigin {
-		return
-	}
-	r.mu.Lock()
-	delete(r.registered, tok.RelayOrigin+":"+tok.TokenHash)
-	r.mu.Unlock()
 	revCtx, cancel := context.WithTimeout(context.Background(), relayCleanupTimeout)
 	defer cancel()
-	_ = cli.RevokeSender(revCtx, r.e.ident, mailboxID, tok.TokenHash)
+	for _, tok := range tokens {
+		r.mu.Lock()
+		mb := r.mailboxes[tok.RelayOrigin]
+		delete(r.registered, tok.RelayOrigin+":"+tok.TokenHash)
+		r.mu.Unlock()
+		if mb != nil {
+			_ = mb.client.RevokeSender(revCtx, r.e.ident, mb.id, tok.TokenHash)
+		}
+	}
 }
 
 // ---- inbound mailbox loop & chunked assembly ----
 
-func (r *relayCoordinator) runLoop(ctx context.Context, cli *relayclient.Client, mailboxID, origin string) {
+func (r *relayCoordinator) runLoop(mb *relayMailbox) {
+	ctx, cli, mailboxID, origin := mb.ctx, mb.client, mb.id, mb.client.Origin()
 	r.ensureRegisteredTokens(ctx, cli, mailboxID, origin)
 	startupErr := r.pollPending(ctx, cli, mailboxID, origin, "startup")
 	scanCtx, stopScan := context.WithCancel(ctx)
 	scanDone := make(chan struct{})
 	go func() {
 		defer close(scanDone)
-		r.runMailboxScan(scanCtx, cli, mailboxID, origin, startupErr)
+		r.runMailboxScan(scanCtx, mb, startupErr)
 	}()
 	defer func() {
 		stopScan()
@@ -587,11 +611,12 @@ func (r *relayCoordinator) runLoop(ctx context.Context, cli *relayclient.Client,
 
 	var lastEventID string
 	backoff := relayReconnectMinBackoff
+	failures := 0
 	for ctx.Err() == nil {
 		connectedAt := time.Now()
 		// SubscribeEvents logs the outcome before the reconnect loop continues.
 		_ = cli.SubscribeEventsWithReady(ctx, r.e.ident, mailboxID, lastEventID, func() {
-			r.wakeMailbox("reconnect")
+			mb.wakeScan("reconnect")
 		}, func(ev relayclient.SSEEvent) error {
 			if ev.ID != "" {
 				lastEventID = ev.ID
@@ -604,15 +629,22 @@ func (r *relayCoordinator) runLoop(ctx context.Context, cli *relayclient.Client,
 		}
 		reconnect := make(chan struct{})
 		r.mu.Lock()
-		r.reconnectWake = reconnect
-		r.mu.Unlock()
+		mb.reconnectWake = reconnect
 		if time.Since(connectedAt) > 10*time.Second {
+			failures = 0
 			backoff = relayReconnectMinBackoff
+		} else {
+			failures++
 		}
+		if failures >= relayFleetFailures && !time.Now().Before(r.unhealthy[origin]) && r.mailboxes[origin] == mb {
+			r.unhealthy[origin] = time.Now().Add(relayFleetHealthRetry)
+			r.wakeFleet()
+		}
+		r.mu.Unlock()
 		t := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
-		case <-r.authWake:
+		case <-mb.authWake:
 			backoff = relayReconnectMinBackoff
 		case <-reconnect:
 			backoff = relayReconnectMinBackoff
@@ -621,24 +653,32 @@ func (r *relayCoordinator) runLoop(ctx context.Context, cli *relayclient.Client,
 		}
 		t.Stop()
 		r.mu.Lock()
-		r.reconnectWake = nil
+		mb.reconnectWake = nil
 		r.mu.Unlock()
 		if ctx.Err() == nil {
-			r.wakeMailbox("reconnect")
+			mb.wakeScan("reconnect")
 		}
 	}
 }
 
 func (r *relayCoordinator) wakeMailbox(trigger string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, mb := range r.mailboxes {
+		mb.wakeScan(trigger)
+	}
+}
+
+func (m *relayMailbox) wakeScan(trigger string) {
 	select {
-	case r.mailboxWake <- trigger:
+	case m.wake <- trigger:
 	default:
 	}
 }
 
 // The mailbox scan retries independently of the event stream. A healthy
 // stream cannot replay an offline transfer when the initial scan failed.
-func (r *relayCoordinator) runMailboxScan(ctx context.Context, cli *relayclient.Client, mailboxID, origin string, scanErr error) {
+func (r *relayCoordinator) runMailboxScan(ctx context.Context, mb *relayMailbox, scanErr error) {
 	backoff := relayReconnectMinBackoff
 	for ctx.Err() == nil {
 		var retry <-chan time.Time
@@ -653,14 +693,14 @@ func (r *relayCoordinator) runMailboxScan(ctx context.Context, cli *relayclient.
 		trigger := "reconnect"
 		select {
 		case <-ctx.Done():
-		case trigger = <-r.mailboxWake:
+		case trigger = <-mb.wake:
 		case <-retry:
 		}
 		if timer != nil {
 			timer.Stop()
 		}
 		if ctx.Err() == nil {
-			scanErr = r.pollPending(ctx, cli, mailboxID, origin, trigger)
+			scanErr = r.pollPending(ctx, mb.client, mb.id, mb.client.Origin(), trigger)
 		}
 	}
 }
@@ -687,7 +727,7 @@ func (r *relayCoordinator) ensureRegisteredTokens(ctx context.Context, cli *rela
 		cancel()
 		if rerr == nil {
 			r.mu.Lock()
-			if r.origin == origin {
+			if r.clients[origin] == cli {
 				r.registered[origin+":"+tok.TokenHash] = true
 			}
 			r.mu.Unlock()
@@ -767,7 +807,7 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		r.mu.Lock()
 		var asm *relayAssembly
 		for _, a := range r.assemblies {
-			if a.transferID == ev.TransferID {
+			if a.transferID == ev.TransferID && a.origin == origin {
 				asm = a
 				break
 			}
@@ -930,10 +970,6 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 	reject := func(reason string) plugin.RelayHandoffAck {
 		return plugin.RelayHandoffAck{TransferID: offer.TransferID, Accept: false, Reason: reason}
 	}
-	cli, mailboxID, _, ok := r.snapshotClient()
-	if !ok {
-		return reject("unavailable")
-	}
 	var env relaycrypto.Envelope
 	if err := json.Unmarshal(offer.EnvelopeJSON, &env); err != nil {
 		return reject("invalid_argument")
@@ -941,17 +977,15 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 	if env.TransferID != offer.TransferID || env.SenderID != peerID {
 		return reject("invalid_argument")
 	}
+	mailbox := r.mailboxForEnvelope(env)
+	if mailbox == nil {
+		return reject("unavailable")
+	}
 	relayUploadedBM, err := relaycrypto.DecodeBitmap(offer.RelayUploadedBitmap, env.TotalChunks)
 	if err != nil {
 		relayUploadedBM, _ = relaycrypto.NewBitmap(env.TotalChunks)
 	}
-	r.e.mu.Lock()
-	baseCtx := r.e.runCtx
-	r.e.mu.Unlock()
-	if baseCtx == nil {
-		return reject("unavailable")
-	}
-	asm, alreadyDone, rejReason := r.admitOrGetAssembly(baseCtx, cli, mailboxID, cli.Origin(), env, relayUploadedBM, true, nil, DeliveryLive)
+	asm, alreadyDone, rejReason := r.admitOrGetAssembly(mailbox.ctx, mailbox.client, mailbox.id, mailbox.client.Origin(), env, relayUploadedBM, true, nil, DeliveryLive)
 	if alreadyDone {
 		allOnes, _ := relaycrypto.NewBitmap(env.TotalChunks)
 		allZeros, _ := relaycrypto.NewBitmap(env.TotalChunks)
@@ -1219,7 +1253,8 @@ func (r *relayCoordinator) admitOrGetAssembly(
 
 	key := asmKey(env.SenderID, env.TransferID)
 	r.mu.Lock()
-	if !r.active || r.client != cli || parentCtx.Err() != nil {
+	mb := r.mailboxes[origin]
+	if !r.active || mb == nil || mb.client != cli || parentCtx.Err() != nil {
 		r.mu.Unlock()
 		return nil, false, "unavailable"
 	}
@@ -1335,6 +1370,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	}
 
 	asm = &relayAssembly{
+		origin:         origin,
 		r:              r,
 		transferID:     env.TransferID,
 		senderID:       env.SenderID,
@@ -1915,6 +1951,7 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 	if !ok {
 		return nil, nil
 	}
+	_, trusted, official := e.relay.directory(context.Background(), false)
 	ds, err := e.st.Devices()
 	if err != nil {
 		return nil, nil
@@ -1934,7 +1971,7 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 			continue
 		}
 		route, rerr := e.st.RelayRoute(d.ID)
-		if rerr != nil || cli.ValidatePeerOrigin(route.RelayOrigin) != nil || route.MailboxID == "" || route.DeliveryToken == "" {
+		if rerr != nil || !relayRouteCanRefresh(cli, route, trusted, official) {
 			continue
 		}
 		pv := v
@@ -2043,10 +2080,6 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	if plan.rejection != nil {
 		return relaySendResult{}, plan.rejection
 	}
-	cli, _, _, ok := e.relay.snapshotClient()
-	if !ok {
-		return relaySendResult{}, newErr(CodeUnavailable, "relay is unavailable")
-	}
 	if err := ctx.Err(); err != nil {
 		return relaySendResult{}, ctxErr(err)
 	}
@@ -2067,6 +2100,10 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
 		return relaySendResult{}, lerr
+	}
+	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
+	if !ok {
+		return relaySendResult{}, retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))
 	}
 	checked := time.Now()
 

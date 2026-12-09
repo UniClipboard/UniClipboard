@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -307,6 +308,25 @@ func (c *Client) Origin() string { return c.origin }
 func (c *Client) ValidatePeerOrigin(peerOrigin string) error {
 	norm, err := relaycrypto.NormalizeRelayOrigin(peerOrigin)
 	if err != nil || norm != c.origin {
+		return &Error{Code: "origin_mismatch"}
+	}
+	return nil
+}
+
+// CanonicalOfficialOrigin accepts a canonical HTTPS origin without a path.
+func CanonicalOfficialOrigin(raw string) bool {
+	norm, err := relaycrypto.NormalizeRelayOrigin(raw)
+	if err != nil || norm != raw {
+		return false
+	}
+	u, err := url.Parse(norm)
+	return err == nil && u.Scheme == "https" && u.Path == ""
+}
+
+// ValidateOfficialPeerOrigin checks an official peer route against the
+// authenticated Cloud directory.
+func ValidateOfficialPeerOrigin(origin string, trusted []string) error {
+	if !CanonicalOfficialOrigin(origin) || !slices.Contains(trusted, origin) {
 		return &Error{Code: "origin_mismatch"}
 	}
 	return nil

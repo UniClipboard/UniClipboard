@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.uniclipboard.desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <name>Unic</name>
+  <summary>Encrypted cross-device clipboard sync</summary>
+  <developer id="app.uniclipboard">
+    <name>UniClipboard</name>
+  </developer>
+  <description>
+    <p>Unic is a local-first clipboard workspace and encrypted peer-to-peer clipboard synchronization tool for desktop and mobile devices.</p>
+    <ul>
+      <li>Search and filter local clipboard history by text, tags, device, or content type</li>
+      <li>Open the Quick Panel from any application to search and paste with the keyboard</li>
+      <li>Sync text, images, files, and folders directly between paired devices with end-to-end encryption</li>
+      <li>Extend workflows with built-in and Lua plugins without requiring cloud storage or sign-in</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">app.uniclipboard.desktop.desktop</launchable>
+  <url type="homepage">https://uniclipboard.app</url>
+  <url type="bugtracker">https://github.com/UniClipboard/UniClipboard/issues</url>
+  <url type="vcs-browser">https://github.com/UniClipboard/UniClipboard</url>
+  <url type="help">https://docs.uniclipboard.app</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#dbeafe</color>
+    <color type="primary" scheme_preference="dark">#1e3a8a</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Clipboard workspace with history search, tags, and previews</caption>
+      <image>https://raw.githubusercontent.com/UniClipboard/UniClipboard/b5b1c5773d12c2e7be13439e82b901b5e9ae20b3/docs-site/public/images/docs/overview/desktop-main-window.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Quick Panel overlay for keyboard search and paste</caption>
+      <image>https://raw.githubusercontent.com/UniClipboard/UniClipboard/b5b1c5773d12c2e7be13439e82b901b5e9ae20b3/docs-site/public/images/docs/core-features/quick-panel-overlay.png</image>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>clipboard</keyword>
+    <keyword>sync</keyword>
+    <keyword>history</keyword>
+    <keyword>p2p</keyword>
+  </keywords>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="2.3.0" date="2026-12-07">
+      <url type="details">https://github.com/UniClipboard/UniClipboard/releases/tag/desktop/v2.3.0-build.10</url>
+      <description>
+        <p>Unic 2.3.0 stable desktop release with local-first clipboard workspace, Quick Panel, plugins, and encrypted peer-to-peer sync.</p>
+      </description>
+    </release>
+  </releases>
+</component>

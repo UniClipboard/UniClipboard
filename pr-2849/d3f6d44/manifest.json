@@ -1,0 +1,140 @@
+{
+  "generatedAt": "2026-12-09T04:53:57Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史页传输任务触发器的进度环与图标缩小，并调整成功状态色；新增图标尺寸与同级一致性门禁。",
+  "changedFiles": [
+    "app/desktop/AGENTS.md",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/icon_size.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history / 传输任务触发器",
+      "reason": "传输环尺寸、描边和中心图标绘制比例发生变化，成功状态使用新的语义色；宿主支持历史工作区，可检查触发器的常态呈现。"
+    },
+    {
+      "surface": "DesignSpec 图标尺寸门禁",
+      "reason": "新增导航与工具栏图标占比及同级尺寸一致性检测规则，并为 history:transfer-done 场景声明触发器锚点。"
+    }
+  ],
+  "reviewHints": [
+    "检查历史页传输任务按钮中进度环、中心图标与按钮留白是否协调，图标缩小后仍应清晰可辨。",
+    "若预览包含成功状态，确认状态色与勾形图标清楚且协调；同时留意深浅主题下的对比度。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-transfer-light",
+      "title": "历史页传输任务触发器（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.312570348,
+      "mp4": "history-transfer-light.mp4",
+      "gif": "history-transfer-light.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取历史页工具栏，观察传输任务触发器及其周围控件的视觉比例。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "再次截图，对比进度环与中心图标尺寸，并观察其在工具栏中的整体呈现。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前显示的是浅色历史页。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取历史页工具栏，观察传输任务触发器及其周围控件的视觉比例。",
+          "target": "history-transfer-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "将指针移至工具栏区域，检查触发器的悬停状态与同级控件的视觉平衡。",
+          "target": "工具栏",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次截图，对比进度环与中心图标尺寸，并观察其在工具栏中的整体呈现。",
+          "target": "history-transfer-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-transfer-dark",
+      "title": "历史页传输任务触发器（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.918225485,
+      "mp4": "history-transfer-dark.mp4",
+      "gif": "history-transfer-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取当前页面，记录传输任务触发器所在区域的视觉状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查详情区域中可见的触发器图标、环线对比度与成功状态呈现。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先观察深色主题下历史页的当前布局与可见内容。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取当前页面，记录传输任务触发器所在区域的视觉状态。",
+          "target": "history-transfer-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中包含多个文件的历史记录，查看其详情区域。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查详情区域中可见的触发器图标、环线对比度与成功状态呈现。",
+          "target": "history-transfer-dark-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

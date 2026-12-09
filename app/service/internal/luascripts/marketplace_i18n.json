@@ -172,5 +172,24 @@
       ],
       "privacy": "Verschlüsselte Inhalte werden nur hochgeladen, wenn Sie die Aktion starten. Der Entschlüsselungsschlüssel steht im Fragment des Links. Wer den vollständigen Link besitzt, kann die Inhalte herunterladen und entschlüsseln."
     }
+  },
+  "unic.importer": {
+    "zh-CN": {
+      "name": "Maccy 历史导入",
+      "author": "UniClipboard 官方",
+      "summary": "将已验证结构的 Maccy 剪贴板历史导入本机 UniClipboard 历史。",
+      "description": "选择 Maccy 的 Storage.sqlite 文件，检查元数据预览，然后导入本机历史。未知的来源数据库结构会在导入前被拒绝。",
+      "highlights": [
+        "只在用户发起导入后运行",
+        "保留原始时间和置顶收藏",
+        "可复制当前仍可读取的文件引用"
+      ],
+      "how_to": [
+        "安装导入插件",
+        "打开设置 > 存储与备份 > 导入历史，选择 Maccy 的 Storage.sqlite 文件",
+        "检查预览和历史保留策略，然后确认导入"
+      ],
+      "privacy": "只在用户发起导入后读取所选的本机 Maccy 数据库。导入记录不会写入系统剪贴板或同步。"
+    }
   }
 }

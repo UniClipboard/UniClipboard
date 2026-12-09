@@ -13,14 +13,14 @@ No. v2 manages trust per device: devices are added via pairing codes and each on
 
 ## Where is data stored?
 
-Everything is stored in the local data directory (history database, local audit log SQLite segments, config, diagnostic logs, and received files); see [Environment Variables](../reference/environment#default-data-directory) for locations. No history is stored in the cloud; local audit logs are retained for 30 days by default and can be cleared anytime from Desktop.
+Unic keeps history, configuration, and local logs in the [data directory](../reference/environment#default-data-directory). Desktop and CLI save received files under Downloads in the `Unic` folder by default. Set `storage.inbox` to use a different directory. History stays on the device. Local audit logs are kept for 30 days by default and can be cleared from Desktop.
 
 ## Does everything copied on one device sync to other devices?
 
 Text, images, and files sync automatically by default. They will not sync when:
 
 - `sync.enabled` or `sync.automatic` is disabled;
-- A file exceeds `limits.max_file_bytes` (default 1 GiB) or the backend's `auto_file_max_bytes`;
+- The combined file bytes exceed `sync.cross_network_file_max_bytes` (100 MiB by default). To send such files, select a paired device on the same LAN.
 - A folder is copied (not auto-synced by default; must be sent manually);
 - A plugin with `block_sync` fails.
 
@@ -36,7 +36,7 @@ Devices stay connected, but sending and receiving pause in both directions.
 
 ## Is history kept forever?
 
-By default, entries older than 180 days are cleaned up automatically, with a 4 GiB history storage limit. You can adjust this under `[history]`, or use `excluded_tags` to protect entries with specific tags.
+Unic automatically cleans up entries older than 180 days by default. Use `storage.max_bytes` to change the 4 GiB app-managed storage budget. Use `history.excluded_tags` to protect entries with specific tags.
 
 ## Is usage data collected?
 
@@ -60,7 +60,7 @@ Not yet. `Get Clipboard → Sync to Unic` currently does not support HEIF clipbo
 
 ## Why is LAN file transfer very slow (especially from Android)?
 
-The most common cause is a **TUN-mode VPN or proxy (such as Clash, Mihomo, or v2rayNG)** intercepting LAN UDP packets, which prevents direct P2P upgrade and forces traffic over a distant DERP relay (typically 300+ ms RTT and ~100 KB/s throughput).
+For ordinary file sync, the most common cause is a **TUN-mode VPN or proxy (such as Clash, Mihomo, or v2rayNG)** intercepting LAN UDP packets, which prevents direct P2P upgrade and forces traffic over a distant DERP relay (typically 300+ ms RTT and ~100 KB/s throughput).
 
 Because Android only allows the active VPN app itself to call `VpnService.protect()`, Unic cannot bypass a third-party VPN from inside the app. Fix it with either option:
 

@@ -79,8 +79,7 @@ You can mark items as favorites in History or the Quick Panel. Favorites use the
 | `history.retention_days` | `180` | Days to keep; `0` disables age-based cleanup |
 | `history.max_items` | `0` | Maximum items to keep; `0` means unlimited |
 | `history.excluded_tags` | `[]` | Items with any of these tags are never auto-cleaned |
-| `history.max_bytes` | `4GiB` | Total storage budget for history (requires restart) |
-| `file_cache.max_bytes` | `500MiB` | Default cache quota for received files |
+| `storage.max_bytes` | `4GiB` | App-managed history and cache budget (1–8 GiB). Applies on save. |
 
 ```bash
 unic config set history.retention_days 30
@@ -90,7 +89,7 @@ unic config set history.excluded_tags '["favorite", "work"]'
 - Cleanup starts from the oldest items and runs at startup, after settings changes, after every commit, and every 30 seconds while running.
 - Policy changes apply immediately to existing history; reading or restoring an item does not reset its age.
 - Excluded items do not count toward `max_items`.
-- Deleting history also frees files cached by unic itself, but **never deletes** your source files or files in a custom inbox directory you specified.
+- Deleting history frees app-managed copies. Original source files and files saved by Desktop and CLI in the receive directory remain on disk. The default receive directory is `Unic` under Downloads. You can set another location with `storage.inbox`.
 - Manually set expiration times work independently of auto-cleanup:
 
 ```bash

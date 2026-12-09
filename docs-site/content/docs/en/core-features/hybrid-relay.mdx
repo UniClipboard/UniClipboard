@@ -36,7 +36,8 @@ flowchart LR
 ```
 
 - **Healthy P2P** sends make zero Hybrid Relay requests for that transfer.
-- **Zero-wait offline fallback**: When a peer has no active P2P session and the payload fits within the per-transfer cap (official default **25 MB**), unic starts encrypted HTTPS upload immediately while asynchronously waking P2P reconnection.
+- **Zero-wait offline fallback**: When a peer has no active P2P session and the payload fits within the per-transfer cap (official default **25 MiB**), unic starts encrypted HTTPS upload immediately while asynchronously waking P2P reconnection.
+- **File transfers** also follow the cross-network file limit. Files sent using LAN Direct stay on the local network.
 - **Original clipboard images**: JPEG, TIFF, WebP, GIF, HEIC, and HEIF can use Relay while the target is offline and the transfer fits the per-transfer cap. TIFF may be compressed without loss before the cap is checked. The receiving device must support the corresponding original-image capability; WebP, GIF, HEIC, and HEIF also require `original_images_v2`. When a peer is online, these images use ordinary direct delivery without the P2P-to-Relay chunk continuation described below.
 - **Direct-to-S3 control/data split & geo-routed storage**: Official hosting uses a single global origin (`https://relay.uniclipboard.app`), keeping `relay_origin` and `mailbox_id` identical across borders and proxy switches. The control plane handles Ed25519 authentication, mailbox event notifications, and short-lived AWS SigV4 presigned URLs, while object storage routes by region per transfer (**Tencent Cloud COS in mainland China, Cloudflare R2 overseas**) with transparent cross-region download. Self-hosted setups work with any S3-compatible bucket so even a 1 vCPU / 1 Mbps VM handles large transfers cleanly.
 - **Bidirectional mid-transfer chunked continuation (Relay ↔ P2P)**:
@@ -86,7 +87,7 @@ Edit `$UNIC_HOME/config.toml` (hot-reloaded on save) or run `unic config set` / 
 enabled = true
 url = ""                           # leave empty for official mode (or set custom https://... / $UNIC_RELAY_URL)
 access_key = ""                    # optional manual Cloud API key (uc_ak_...) or self-hosted X-Unic-Relay-Key
-max_bytes = "25MB"                 # per-transfer relay cap (up to 4GiB)
+max_bytes = "25MiB"                 # per-transfer relay cap (up to 100 MiB)
 ```
 
 ```bash
@@ -95,7 +96,7 @@ unic config set sync.relay.enabled false
 
 # Switch to a self-hosted endpoint and raise the size cap
 unic config set sync.relay.url '"https://relay.example.com"'
-unic config set sync.relay.max_bytes '"100MB"'
+unic config set sync.relay.max_bytes '"100MiB"'
 ```
 
 You can also provide defaults through `UNIC_RELAY_URL` and `UNIC_RELAY_ACCESS_KEY` on the `unicd` host, plus `UNIC_CLOUD_URL` for `unic cloud` (`--cloud-url` overrides `UNIC_CLOUD_URL`; there is **no** `cloud_url` key in `config.toml`, and host `UNIC_RELAY_ACCESS_KEY` fallback stays active independently across config edits). Both `unic config set` and `unic config apply` save through the revision-checked `PUT /v1/config` service path: `unic config set` and Desktop Settings build from the redacted service snapshot (`access_key` omitted), so changing `sync.relay.url` drops any previous persisted `sync.relay.access_key`; `unic config apply <file>` clears a previous key if `access_key` is omitted on URL change, **or treats any `access_key = "..."` line present in `<file>` as explicit input**. Only **direct on-disk edits** to `config.toml` bypass `PUT /v1/config` and reload verbatim—when editing `config.toml` directly to switch URLs, always clear (`access_key = ""` or remove the line) or replace `access_key` in the same edit. Cloud-managed device credentials (`uc_dc_...`) stay in `cloud-session.json`, bind strictly to their authorized official origin, and never enter `config.toml`. See [Environment Variables](../reference/environment).

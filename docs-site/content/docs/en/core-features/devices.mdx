@@ -81,7 +81,7 @@ To specify a backend instance when pairing, use `unic device add … --backend <
 
 The name you assign to a peer device is stored separately from the name it advertises. To change the name this device advertises to others, set `device_name` in config (defaults to hostname; takes effect on next connection).
 
-Select a device under **My devices** to open its details. If the device has multiple sync paths, expand the path you want to change. Set the sync direction for text, images, and files in that path. The path shows the channel's automatic file limit. For `builtin.tailcat`, select **Plugin settings** to change the limit. For other channels, see `auto_file_max_bytes` in the [configuration reference](../reference/configuration#plugins). Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
+Select a device under **My devices** to open its details. If the device has multiple sync paths, expand the path you want to change. Set the sync direction for text, images, and files in that path. The built-in sync path follows the cross-network file limit. Change it under **Settings → Sync**. For other channels, see `auto_file_max_bytes` in the [configuration reference](../reference/configuration#plugins). Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
 
 ## Remove a Device
 

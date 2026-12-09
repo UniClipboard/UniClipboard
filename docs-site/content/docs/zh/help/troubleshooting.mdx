@@ -18,17 +18,16 @@ description: 常见错误的原因与处理方法。
 ## 修改配置后没有生效
 
 1. 运行 `unic config`，查看顶部是否有 `ERROR` 提示。有错误时整份修改都会被忽略，沿用上一份有效配置。
-2. 常见错误：未知键、拼写错误、`inbox` 不是绝对路径、取值不在允许范围内。
-3. 输出中的 `restart unicd to apply` 列出了需要重启才能生效的键，例如 `inbox`、`history.max_bytes`、插件列表与插件设置。
+2. 常见错误：未知键、拼写错误、`storage.inbox` 不是绝对路径、取值不在允许范围内。
+3. 输出中的 `restart unicd to apply` 列出了需要重启才能生效的键，例如 `storage.inbox`、插件列表与插件设置。
 
 ## 内容没有同步到其它设备
 
 - 确认双方都在 `unic status` 的设备列表中并处于连接状态。
 - 检查 `sync.enabled`、`sync.automatic`、`sync.files`。
 - 检查内置同步的类型开关 `[plugins.instances."builtin.tailcat".sync]`。
-- 检查两台设备的 `limits.max_file_bytes`（默认 1 GiB），它同时适用于手动和自动发送。若仅超过同步后端的 `auto_file_max_bytes`，可手动发送。
-- 移动端提示 **超过发送大小上限** 时，请前往 **设置 → 存储** 检查 **单文件上限** 和 **内容总量上限**，再重试。直连发送超过 2 GiB 的文件请参阅[同步设置](../core-features/sync)。
-- Android 提示 **内容超出接收端大小限制** 时，请检查接收设备的 `limits.max_file_bytes` 和 `limits.max_total_bytes`。这与发送设备的大小上限、接收文件缓存容量是不同的检查项。图片表示还有固定的协议大小上限，无法通过这些配置键提高。
+- 检查两台设备的 `sync.cross_network_file_max_bytes`。移动端可在 **设置 → 存储 → 跨网文件同步上限** 查看。默认每批最多 100 MiB。
+- 发送超限批次时，请选择同一局域网上的已配对设备。确认两台设备支持局域网直传并能互相连接。参见[剪贴板同步](../core-features/sync)。
 - 文件夹默认不自动同步，请手动发送。
 - 若使用了插件，检查其 `on_error` 是否为 `block_sync`。
 
@@ -39,6 +38,8 @@ description: 常见错误的原因与处理方法。
 - 如果图片已送达但无法预览，可以从历史条目导出原图。
 
 ## 局域网内同步很慢、一直走 DERP 中继，或开启 Clash / VPN 后显示离线
+
+以下 UDP 与 DERP 排查步骤适用于普通同步。局域网直传的文件数据只在局域网传输。
 
 设备间同步会先通过 DERP（`*.ipn.dev`）完成引导握手，再自动升级为局域网 UDP 直连。开启 Clash、Mihomo 等 TUN 模式代理时，常见以下现象：
 
@@ -82,14 +83,9 @@ macOS 15（Sequoia）及更高版本对 `.app` 及其后台子进程（`unicd`�
 
 ## 接收文件被拒绝
 
-接收设备先按文件大小和单次内容总量检查传输。超过 `limits.max_file_bytes` 或 `limits.max_total_bytes` 时，文件在接收前被拒绝，不会写入接收缓存。请在接收设备上检查这两个上限。
+普通同步被拒绝时，检查接收设备的 `sync.cross_network_file_max_bytes`。在桌面端和 CLI 上，检查默认 `Downloads/Unic` 或自定义 `storage.inbox` 的磁盘余量和写入权限。已保存在该位置的文件由你管理。移动端使用应用私有接收目录。
 
-默认接收目录达到 `file_cache.max_bytes`（默认 500 MB）且清理无法腾出空间时，新文件会被拒收。可以：
-
-- 提高 `file_cache.max_bytes`；
-- 删除不需要的历史；
-- 检查 `history.excluded_tags` 是否保护了太多条目；
-- 改用自定义 `inbox`（其中的文件由你自己管理）。
+应用管理的数据达到存储上限时，请检查 `storage.max_bytes` 和历史清理设置。
 
 ## 历史中的文件打不开
 

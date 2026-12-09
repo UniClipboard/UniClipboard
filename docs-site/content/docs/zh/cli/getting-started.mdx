@@ -66,9 +66,11 @@ unic device approve
 unic send --to all "hello"            # 所有已配对设备
 unic send --to laptop "hello"         # 按设备名或 ID
 echo hello | unic send --to all       # 从 stdin 读取
-unic send --to all -f report.pdf      # 文件或目录
+unic send --to laptop -f report.pdf      # 文件或目录
 unic send --to all --png shot.png     # PNG 图片
 ```
+
+发送超过跨网上限的文件时，请指定同一局域网上的设备。
 
 `send --to` 会等待本次发送结束；内容已写入历史但发送未完全完成时退出码为 `4`。
 

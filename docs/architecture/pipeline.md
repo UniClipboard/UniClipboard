@@ -306,7 +306,7 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 - Two-host CLI acceptance covers the recorded source snapshot. Native clipboard acceptance remains pending. See the [physical-host receipt](../exec/baselines/0004-2026-11-10-cli-twohost.md).
 - Nonempty `CommitRequest.WritebackGuard` returns `unsupported`; automatic writeback is cancelled.
-- Cross-device native LAN Direct acceptance and automatic transfer recovery after mobile suspension remain pending.
+- Native LAN Direct passed in both directions between macOS and Windows VMs on the pre-merge client snapshot. Native mobile transfer acceptance and automatic recovery after mobile suspension remain pending.
 
 ## Explicit history search
 

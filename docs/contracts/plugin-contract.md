@@ -653,3 +653,42 @@ External Go plugins declaring only `enricher` (or `action` + `enricher`) support
 - Built-in preview providers extend `builtin.preview` internally while keeping the same capability open to third-party plugins. See [Smart Preview's local preview behavior](../architecture/pipeline.md#asynchronous-history-enrichment).
 - External `enricher` plugins may provide new preview annotation types or override `builtin.preview` for the same annotation type by appearing ahead of `builtin.preview` in `plugins.order` (or when `builtin.preview` / its sub-preview is disabled).
 - When `builtin.preview` is disabled, Engine runs no enrichment and performs zero outbound network requests for it.
+
+## On-demand history importer
+
+An installed Go process may declare `plugin.CapHistoryImporter = "history_importer"` in API version 1. This capability must be its only capability. Its manifest must omit processor events and stage, Actions, Enricher, backend transport and channel fields. Lua plugins cannot declare it. An importer never enters `Options.Plugins` or `plugins.order`, and ordinary Engine startup never starts it. `GET /v1/plugins` still lists an installed importer with its capability and no configured or running state. The normal plugin enable operation rejects it.
+
+The host selects an installed importer by its implementation ID. `pluginproc.NewInstalledImporter(root, id, workDir)` reads the pinned installation lock and manifest, checks the current platform and the exclusive capability, and returns an unstarted `plugin.Importer`. Here `root` is the ordinary `plugins/lua` directory and `workDir` is an absolute, owner-only private directory. `Init` stages the pinned executable while checking its SHA-256 and completes the normal identity handshake. The host calls `Init`, `Start`, the import methods, `CloseImport`, and `Close` for one operation. A crashed importer does not restart into a lost snapshot; a retry creates a new process and snapshot.
+
+```go
+type Importer interface {
+    Plugin
+    OpenImport(context.Context, ImportOpen) (ImportPreview, error)
+    NextImport(context.Context, ImportNext) (ImportRecord, error)
+    CloseImport(context.Context) error
+}
+type ImportOpen struct { SourcePath, WorkDir string }
+type ImportPreview struct { SourceID, SchemaID string; Total int64 }
+type ImportNext struct { Cursor string; IncludeContent, CopyFiles bool }
+type ImportRecord struct {
+    NextCursor string
+    Done bool
+    RecordID string
+    CreatedAtMs, UpdatedAtMs int64
+    Tags []string
+    SourceApplication *sourceapp.Application
+    Status string
+    Parts []ImportPart
+}
+type ImportPart struct {
+    Kind, MIME, Name string
+    Size int64
+    Reader io.ReadCloser
+}
+```
+
+`OpenImport` creates one consistent source snapshot and returns an opaque, non-path `SourceID`, a bounded `SchemaID`, and the number of source records in that snapshot. `NextImport` scans one record at a time. An empty `Cursor` starts a pass; each nonterminal response has a nonempty, advancing `NextCursor`. The host rejects repeated, out-of-order, oversized, or cyclic cursors. A `Done` response has no record fields, and each complete pass yields exactly `Total` records, including skipped records. A completed pass can restart from the empty cursor on the same snapshot.
+
+`Status` is `ready`, `unsupported`, `missing`, `oversized`, or `changed`. The last value identifies a file reference that changed after preview. A skipped record has no Parts and must be counted as partial. A ready record contains one or more Parts. Part `Kind` is `rep` or `file`; `Name` is present only for files and must be a UTF-8 basename of at most 255 bytes, without path separators, NUL, `.` or `..`. A ready representation has positive `Size`. MIME is valid UTF-8 of 1..128 bytes. The host keeps the Engine's format, tag, part-count, and per-item byte limits. Importer protocol metadata allows at most 4,096 parts and 4 GiB per record.
+
+With `IncludeContent=false`, Parts carry metadata only, all Readers are nil, and no body stream is opened. The host uses this pass for an exact destination-policy preview. With `IncludeContent=true`, every ready Part has a Reader yielding exactly `Size` bytes. RPC methods are `importer.open`, `importer.next`, and `importer.close`. Each Part body uses a child binary stream under the active `importer.next` request with purpose `import_part`; the response carries only its stream descriptor. The host drains streams to private files with back pressure and closes their readers after committing or skipping the record. Stream interruption fails the operation. All RPC errors use stable codes; source paths, file names, clipboard bodies, and plugin error text never enter errors, logs, events, or receipts.

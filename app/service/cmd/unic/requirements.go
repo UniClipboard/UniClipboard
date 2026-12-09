@@ -77,6 +77,7 @@ var catalog = []leaf{
 	{Name: "plugin settings save", Requirement: reqService, Completion: doneResponse},
 	{Name: "plugin", Requirement: reqLocal, Completion: doneNone},
 	{Name: "history help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
+	{Name: "history import", Requirement: reqOffline, Completion: doneNone},
 	{Name: "device help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
 	{Name: "channel help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
 

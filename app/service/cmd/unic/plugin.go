@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 const pluginUsage = `usage: unic plugin <command>
@@ -38,6 +39,8 @@ const pluginUsage = `usage: unic plugin <command>
 A Lua plugin is a directory holding spec.toml and its script. Put it under
 the plugins directory (see 'unic plugin list') and it shows up here, but it
 does not run until it is enabled. Enabling takes effect when unicd restarts.
+History importers run only when 'unic history import' is requested. They
+cannot be enabled.
 `
 
 // runPlugin works on files only, so it does not need the daemon.
@@ -163,7 +166,9 @@ func pluginList(root, cfgPath string, out io.Writer) error {
 	for _, id := range slices.Sorted(mapKeys(found)) {
 		s := found[id]
 		state := "disabled"
-		if enabled[id] {
+		if slices.Contains(s.Manifest.Capabilities, plugin.CapHistoryImporter) {
+			state = "on-demand"
+		} else if enabled[id] {
 			state = "enabled"
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", id, s.Manifest.Version, state, strings.Join(s.Manifest.Capabilities, ","), filepath.Base(s.Dir))
@@ -224,6 +229,9 @@ func pluginSet(on bool, id, root, cfgPath string, out io.Writer) error {
 				}
 			}
 			return fmt.Errorf("%q was not found in %s", id, root)
+		}
+		if slices.Contains(found[id].Manifest.Capabilities, plugin.CapHistoryImporter) {
+			return errors.New("history importers run on demand and cannot be enabled")
 		}
 		if found[id].Schema != nil {
 			if _, err := found[id].RuntimeConfig(root, nil); err != nil {
@@ -302,7 +310,10 @@ func pluginInstall(ctx context.Context, args []string, root, cfg string, out io.
 		return err
 	}
 	if enable {
-		if err := pluginSet(true, id, root, cfg, out); err != nil {
+		found, _ := luascripts.Scan(root)
+		if installed, ok := found[id]; ok && slices.Contains(installed.Manifest.Capabilities, plugin.CapHistoryImporter) {
+			_, _ = fmt.Fprintln(out, "history importer runs on demand; --enable has no effect")
+		} else if err := pluginSet(true, id, root, cfg, out); err != nil {
 			return fmt.Errorf("%s installed but could not be enabled: %w", id, err)
 		}
 	}

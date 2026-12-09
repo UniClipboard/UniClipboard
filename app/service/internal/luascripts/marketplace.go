@@ -31,7 +31,7 @@ const (
 	marketplaceMaxItems  = 256
 )
 
-var validMarketplaceCategories = []string{"share", "text", "organize", "sync"}
+var validMarketplaceCategories = []string{"share", "text", "organize", "sync", "import"}
 
 //go:embed marketplace_i18n.json
 var bundledMarketplaceTranslations []byte
@@ -146,7 +146,7 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 		if rec, err := readMarketplaceCache(cachePath); err == nil {
 			cached = &rec
 			if !refresh && time.Since(rec.FetchedAt) < marketplaceCacheTTL {
-				out := rec.Catalog
+				out := withBundledOfficial(rec.Catalog, bundled)
 				out.Source = "cache"
 				out.Warning = ""
 				return out
@@ -171,11 +171,11 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 		if cachePath != "" {
 			_ = writeMarketplaceCache(cachePath, marketplaceCacheRecord{FetchedAt: time.Now().UTC(), Catalog: remote})
 		}
-		return remote
+		return withBundledOfficial(remote, bundled)
 	}
 
 	if cached != nil {
-		out := cached.Catalog
+		out := withBundledOfficial(cached.Catalog, bundled)
 		out.Source = "cache"
 		out.Warning = "未能连接在线插件市场，当前展示上次缓存目录。"
 		return out
@@ -183,6 +183,23 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 
 	bundled.Warning = "未能连接在线插件市场，当前展示内置官方推荐目录。"
 	return bundled
+}
+
+// withBundledOfficial keeps the built-in official catalog as a minimum.
+// A remote or cached entry with the same ID takes precedence.
+func withBundledOfficial(cat, bundled api.PluginMarketplace) api.PluginMarketplace {
+	seen := make(map[string]bool, len(cat.Plugins))
+	for _, entry := range cat.Plugins {
+		seen[entry.ID] = true
+	}
+	for _, entry := range bundled.Plugins {
+		if !entry.Official || seen[entry.ID] || len(cat.Plugins) >= marketplaceMaxItems {
+			continue
+		}
+		cat.Plugins = append(cat.Plugins, entry)
+		seen[entry.ID] = true
+	}
+	return cat
 }
 
 func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarketplace, error) {
@@ -287,6 +304,16 @@ func validateMarketplace(cat api.PluginMarketplace) error {
 		}
 		if !slices.Contains(validMarketplaceCategories, p.Category) {
 			return errors.New("invalid marketplace plugin category")
+		}
+		if len(p.Platforms) > 3 {
+			return errors.New("invalid marketplace plugin platforms")
+		}
+		platforms := make(map[string]bool, len(p.Platforms))
+		for _, platform := range p.Platforms {
+			if !slices.Contains([]string{"darwin", "windows", "linux"}, platform) || platforms[platform] {
+				return errors.New("invalid marketplace plugin platforms")
+			}
+			platforms[platform] = true
 		}
 		if _, err := openGitHub(p.Repository); err != nil {
 			return errors.New("invalid marketplace plugin repository")

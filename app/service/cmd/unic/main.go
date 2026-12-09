@@ -144,6 +144,9 @@ func run(args []string) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if l.Name == "history import" {
+		return runHistoryImport(ctx, left, os.Stdin, os.Stdout, os.Stderr)
+	}
 
 	var c *api.Client
 	if l.Requirement == reqLocal {

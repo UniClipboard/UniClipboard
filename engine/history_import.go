@@ -1,13 +1,19 @@
 package engine
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"errors"
+	"image/png"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
@@ -64,6 +70,9 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 	if known {
 		return HistoryImportResult{HistoryID: HistoryID(old), AlreadyImported: true}, nil
 	}
+	if err := req.Content.SourceApplication.Validate(); err != nil {
+		return HistoryImportResult{}, newErr(CodeInvalidArgument, "invalid source application")
+	}
 	tags, err := normalizeTags(req.Tags)
 	if err != nil {
 		return HistoryImportResult{}, err
@@ -74,7 +83,8 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 	}
 	it := store.HistoryItem{
 		ID: randHex(16), Kind: string(HistoryText), OriginKind: string(OriginKindMigration),
-		CreatedMs: req.CreatedAtMs, UpdatedMs: max(req.CreatedAtMs, req.UpdatedAtMs), Tags: tags,
+		SourceApplication: req.Content.SourceApplication.Encode(),
+		CreatedMs:         req.CreatedAtMs, UpdatedMs: max(req.CreatedAtMs, req.UpdatedAtMs), Tags: tags,
 		SyncState: string(HistorySyncNotRequested), ImportSource: req.Source, ImportRecord: req.RecordID,
 	}
 	type input struct {
@@ -107,6 +117,11 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 	if it.TotalBytes > wire.MaxTotal {
 		return HistoryImportResult{}, newErr(CodeLimitExceeded, "imported history is too large")
 	}
+	// The store raises durable import capacity floors after every commit. Keep
+	// that behavior while ensuring its SUM plus 8 GiB margin cannot overflow.
+	if h.bytes.Load() > math.MaxInt64-(8<<30)-it.TotalBytes-int64(len(it.SourceApplication)) {
+		return HistoryImportResult{}, newErr(CodeLimitExceeded, "imported history capacity is too large")
+	}
 	var written []string
 	published := false
 	defer func() {
@@ -128,6 +143,9 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 				return HistoryImportResult{}, inputErr(ctx, readErr)
 			}
 			if err := expectEOF(ctx, in.reader); err != nil {
+				return HistoryImportResult{}, err
+			}
+			if err := validateImportedBytes(p.MIME, b); err != nil {
 				return HistoryImportResult{}, err
 			}
 			p.Inline = b
@@ -158,6 +176,12 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 		if openErr != nil {
 			return HistoryImportResult{}, newErr(CodeUnavailable, "cannot persist imported content")
 		}
+		if p.Kind == "rep" && !original {
+			if err := validateImportedFile(ctx, p.MIME, f); err != nil {
+				_ = f.Close()
+				return HistoryImportResult{}, err
+			}
+		}
 		syncErr := f.Sync()
 		closeErr := f.Close()
 		if syncErr != nil || closeErr != nil {
@@ -183,6 +207,50 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 	h.refresh(e.st)
 	e.historyChanged(it.ID)
 	return HistoryImportResult{HistoryID: HistoryID(it.ID)}, nil
+}
+
+func validateImportedBytes(mime string, data []byte) *Error {
+	switch mime {
+	case MimeText, MimeHTML:
+		if !utf8.Valid(data) {
+			return newErr(CodeInvalidArgument, "imported text is not valid UTF-8")
+		}
+	case MimePNG:
+		if _, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
+			return newErr(CodeInvalidArgument, "imported image is not a valid PNG")
+		}
+	}
+	return nil
+}
+
+func validateImportedFile(ctx context.Context, mime string, f *os.File) *Error {
+	switch mime {
+	case MimeText, MimeHTML:
+		r := bufio.NewReader(ctxReader{ctx, f})
+		for {
+			char, size, err := r.ReadRune()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			if err != nil {
+				if ctx.Err() != nil {
+					return ctxErr(ctx.Err())
+				}
+				return newErr(CodeUnavailable, "cannot validate imported text")
+			}
+			if char == utf8.RuneError && size == 1 {
+				return newErr(CodeInvalidArgument, "imported text is not valid UTF-8")
+			}
+		}
+	case MimePNG:
+		if _, err := png.DecodeConfig(ctxReader{ctx, f}); err != nil {
+			if ctx.Err() != nil {
+				return ctxErr(ctx.Err())
+			}
+			return newErr(CodeInvalidArgument, "imported image is not a valid PNG")
+		}
+	}
+	return nil
 }
 
 func nonEmptyMIME(s string) string {

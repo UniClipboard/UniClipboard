@@ -432,7 +432,7 @@ The sender reports `delivered` only after a successful hash-verification ACK. Th
 
 ### Exit codes
 
-0 done; 1 operation failed; 2 usage, flag, or unknown-command error (or no command); 3 migration partial; 4 committed but not fully completed; 5 command done but stopping its temporary service failed; 6 profile not initialized.
+0 done; 1 operation failed; 2 usage, flag, or unknown-command error (or no command); 3 history import or v1 migration partial; 4 committed but not fully completed; 5 command done but stopping its temporary service failed; 6 profile not initialized.
 
 A directory-in-use startup failure exits `unicd` with code 75.
 Other daemon startup failures exit 1. Invalid daemon arguments exit 2.
@@ -442,9 +442,26 @@ Other daemon startup failures exit 1. Invalid daemon arguments exit 2.
 Every leaf command declares one requirement in `app/service/cmd/unic/requirements.go`: `local`, `service`, `service+clipboard` or `offline`.
 Aliases resolve to the same leaf. `history action` becomes `service+clipboard` with `--apply`.
 `unic help --json` prints the catalog. Text help lists commands without requirement badges or lifecycle-window descriptions. This is a known help gap; the declarations still control dispatch.
-A `local` command receives a client that fails on any request. `offline` (`migrate`) never starts or stops a service; its target-profile lock decides.
+A `local` command receives a client that fails on any request. `offline` (`migrate`, `history import`) never starts or stops a service; its target-profile lock decides.
 `service+clipboard` commands acquire the service, then the existing adapter errors apply (`unavailable`, `unsupported`, `permission_denied`). The CLI never starts a GUI.
 Locally detected syntax, arity and flag errors are reported before any service starts. Values that need service state, such as a configuration key, are checked after acquisition. `recv` source shape is validated locally; resolving a code and rejecting a pairing code happen after acquisition.
+
+`unic history import --source FILE` requires an initialized profile and an
+installed `history_importer`. The command opens the importer and destination
+through the shared offline coordinator. It emits a metadata preview before
+writing. A nonterminal caller must explicitly confirm with `--yes`; an
+interactive caller may type `yes`. `--preview` ends after the preview.
+`--copy-files` permits copying current referenced file bytes. The
+`--retention` choice is `preserve` (default, disables automatic cleanup)
+or `current` (keeps the saved policy). A successful import reopens the
+destination under its normal cleanup policy and verifies retained content.
+Exit 0 means complete, 3 means partial, 1 means failed, and 2 means invalid
+usage or missing confirmation. The command never starts a service or
+automatically stops an independently owned service. JSON mode emits preview,
+progress, and report objects without source paths or clipboard bodies.
+JSON errors use `error` and `reason` fields on stderr. An unconfirmed Engine
+close returns a failure and never reports a complete import; Desktop requires
+process exit rather than restarting the paused runtime in that state.
 
 
 ## Product analytics ownership
@@ -726,14 +743,25 @@ the source of activation state.
 
 Marketplace `source` is `remote`, `cache` or `bundled`. A network or registry
 validation failure returns a usable fallback catalog with an optional warning.
+Bundled official entries fill IDs missing from a valid remote or cached
+catalog, up to the catalog size limit. A remote entry with the same ID wins.
 Each catalog entry includes `id`, `name`, `author`, `category`, `version`,
 `summary` and `repository`. Optional fields are `official`, `description`,
 `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`,
-`build_fallback`, `capabilities` and `i18n`. The `i18n` map carries optional
+`build_fallback`, `capabilities`, `platforms` and `i18n`. `platforms` is
+an optional unique list of `darwin`, `windows`, and `linux`; omission means
+all platforms. The `import` category identifies on-demand history importers.
+The `i18n` map carries optional
 localized `name`, `author`, `summary`, `description`, `highlights`, `how_to` and
 `privacy` fields. The service returns the validated map without choosing a UI
 language. Catalog metadata never bypasses installer
 validation. See the [plugin contract](plugin-contract.md#marketplace-catalog).
+
+An importer has `history_importer` as its only capability. Installation
+records it, but an importer is never enabled or started by the service.
+`PluginInfo.configured_enabled` remains false. The Desktop import flow
+starts its verified process only after user selection and releases it when
+the flow ends. Runtime start and stop routes do not apply to an importer.
 
 Action `cancel_on_context` defaults false. CLI and Desktop opt in for explicit
 user Actions. CLI permits up to five minutes plus five seconds of transport

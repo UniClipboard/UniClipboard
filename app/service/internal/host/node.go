@@ -240,6 +240,10 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			return slices.Contains(c.Plugins.Order, id)
 		})
 		opts.PluginOrder = append(opts.PluginOrder, c.Plugins.Order...)
+		opts.PluginOrder = slices.DeleteFunc(opts.PluginOrder, func(id string) bool {
+			s, ok := loaded[c.PluginImplementation(id)]
+			return ok && slices.Contains(s.Manifest.Capabilities, plugin.CapHistoryImporter)
+		})
 		n.runningPlugins = make(map[string]luascripts.Script)
 		n.lua = make(map[string]luascripts.Script)
 		for _, spec := range specs {
@@ -249,6 +253,9 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		}
 		for _, id := range enabled {
 			s := loaded[c.PluginImplementation(id)]
+			if slices.Contains(s.Manifest.Capabilities, plugin.CapHistoryImporter) {
+				continue
+			}
 			if id != s.Manifest.ID && (s.Manifest.Kind != "go" || !slices.Contains(s.Manifest.Capabilities, plugin.CapSyncBackend)) {
 				err := errors.New("distinct instances require an external Go sync backend")
 				endDiscover(err)

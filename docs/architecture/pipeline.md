@@ -58,6 +58,9 @@ paths:
   - engine/history_sync.go
   - engine/history_types.go
   - engine/history_import.go
+  - internal/historyimport/
+  - plugin/importer.go
+  - plugin/serve_importer.go
   - bindings/mobile/capture.go
   - bindings/mobile/engine.go
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/
@@ -89,6 +92,8 @@ paths:
 # Clipboard pipeline and local history
 
 Engine owns processing, commit, synchronization, local history and user-triggered Actions.
+
+An explicitly selected history importer reads an external source through a one-shot Go plugin. The host owns the destination lock, policy choice, record commits, progress, and verification. The importer receives a private snapshot directory but no destination database path or history-writing interface. Ordinary Engine startup does not start importers or scan an external source.
 
 ## Current behavior
 

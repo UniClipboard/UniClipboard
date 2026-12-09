@@ -1,4 +1,5 @@
-# Declarative interaction stability contracts (fast <120ms, slow >=120ms, and resolved first frame).
+# Declarative interaction stability contracts (fast <120ms, slow >=120ms, resolved first frame,
+# and hover layout-shift / pixel-isolation contracts).
 # Mirrors the Desktop UI stability rules in app/desktop/AGENTS.md.
 
 version = 1
@@ -41,3 +42,14 @@ zero_pixel_diff_outside = true
 slow_window_zero_bounds_shift = true
 resolved_immediate_state = true
 allow_regions = ["target"]
+
+[[hover_interactions]]
+id = "SPEC-STAB-AUDIT-PERF-TIMELINE-HOVER"
+scene = "audit:perf"
+action = "audit_perf_timeline_hover"
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+require_unhover_restore = true
+require_hover_overlay = true
+overlay_role = "tooltip"
+allow_regions = ["target", "overlay"]

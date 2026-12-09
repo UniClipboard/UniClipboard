@@ -199,6 +199,8 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify production binaries without a display
         run: env -u DISPLAY -u WAYLAND_DISPLAY make headless-e2e
+      - name: Verify SQLite profile upgrades and offline Relay delivery
+        run: make relay-upgrade-e2e
       - name: Verify plugin install fallback after a mirror download interruption
         env:
           UNIC_E2E: "1"
@@ -212,7 +214,9 @@ jobs:
         if: always()
         with:
           name: headless-acceptance
-          path: .cache/0015-acceptance
+          path: |
+            .cache/0015-acceptance
+            .cache/relay-upgrade
           include-hidden-files: true
 
   desktop-e2e:

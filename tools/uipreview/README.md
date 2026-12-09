@@ -3,12 +3,12 @@
 当 PR 修改 `app/desktop/**` 时，[`.github/workflows/ui-preview.yml`](../../.github/workflows/ui-preview.yml) 会自动执行以下闭环：
 
 ```text
-git diff ─▶ seed.mjs (30天合成数据)
-         ─▶ plan.mjs Stage 1 (LLM 分诊：supported / unsupported + 目标页面)
+git diff ─▶ seed.mjs (读取 fixtures/baseline.json 生成 30 天合成数据)
+         ─▶ plan.mjs Stage 1 (LLM 分诊：supported / unsupported + 目标页面 + 可选 PR 定制假数据 seedOverlay)
          ─▶ recorder -dump-tree (Xvfb 下导出真实多窗口无障碍树)
          ─▶ plan.mjs Stage 2 (只从真实 nodeId 编排步骤；必要时 -dump-tree-after 续排卫星窗/弹窗)
          ─▶ recorder (多窗口同框 24fps 录制 + 缓动光标/点击涟漪 + 2x PNG / MP4 / GIF)
-         ─▶ ui-preview-assets 分支托管 + render-comment.mjs 回贴置顶 PR 评论
+         ─▶ ui-preview-assets 分支托管（含 seed-overlay.json）+ render-comment.mjs 回贴置顶 PR 评论 + 自动打 ui-preview:custom-seed 标签
 ```
 
 ## 定位与边界
@@ -84,4 +84,7 @@ node tools/uipreview/plan.mjs \
 | `UI_PREVIEW_LLM_BASE_URL` / `OPENAI_BASE_URL` / `DEEPSEEK_BASE_URL` | Secret（可选） | 备用 OpenAI 兼容 Base URL |
 | `UI_PREVIEW_LLM_MODEL` / `CODEX_MODEL` | Variable（可选） | 指定模型名，使用 `CODEX_API_ENDPOINT` 时默认 `gpt-5.6-luna` |
 
-- **素材分支清理**：[`.github/workflows/ui-preview-cleanup.yml`](../../.github/workflows/ui-preview-cleanup.yml) 每周自动清理 `ui-preview-assets` 分支中已关闭/合并超过 30 天的 PR 素材目录并压缩历史，防止仓库体积膨胀。
+- **定制假数据实时注入与周度沉淀**：
+  - 当 PR 改动涉及 `history`、`quick-panel` 或 `devices` 且基线 [`fixtures/baseline.json`](fixtures/baseline.json) 缺少能复现本次边界场景的样本时，`plan.mjs` Stage 1 会实时生成增量 `seedOverlay`（经 `seed-overlay.mjs` 白名单校验后注入 `seed.json` 顶部），并将 `seed-overlay.json` 随素材提交至 `ui-preview-assets` 分支，同时自动为 PR 打上 `ui-preview:custom-seed` 标签。
+  - [`.github/workflows/ui-preview-harvest-seed.yml`](../../.github/workflows/ui-preview-harvest-seed.yml) 每周一（及手动 `workflow_dispatch`）批量扫描带有 `ui-preview:custom-seed` 且已合并的 PR，通过 `harvest-seed.mjs` 将样本去重沉淀到 `fixtures/baseline.json` 的 `edgeCases` 分组、跑完校验后自动开 PR，并将源 PR 标签切换为 `ui-preview:seed-harvested`。
+- **素材分支清理**：[`.github/workflows/ui-preview-cleanup.yml`](../../.github/workflows/ui-preview-cleanup.yml) 每周自动清理 `ui-preview-assets` 分支中已关闭/合并超过 30 天的 PR 素材目录并压缩历史（跳过仍带有 `ui-preview:custom-seed` 待收割标签的 PR），防止仓库体积膨胀。

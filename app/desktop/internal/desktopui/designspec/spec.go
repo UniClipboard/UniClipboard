@@ -24,28 +24,30 @@ import (
 // SPEC_TAMPERED. This prevents automated agents from loosening tolerances to
 // make failing UI tests pass.
 const (
-	MaxLegalViewportToleranceDIP   = 1.0
-	MaxLegalOverlapToleranceDIP    = 1.0
-	MaxLegalHeightToleranceDIP     = 1.0
-	MaxLegalColorToleranceRGB      = 12
-	MinLegalGapDIP                 = 0.0
-	MinLegalHitTargetDIP           = 16.0
-	MinLegalFastWindowMS           = 100
-	MaxLegalNarrowViewportWidth    = 800
-	MinLegalContrastRatio          = 3.0
-	MaxLegalSingleLineInkRatio     = 0.78
-	MaxLegalVerticalBleedInsetDIP  = 2.0
-	MaxLegalIconFillRatio          = 0.60
-	MaxLegalIconSiblingRatio       = 1.35
-	MaxLegalCueHeightToleranceDIP  = 0.5
-	MaxLegalCueControlToleranceDIP = 0.5
-	MaxLegalCueAlignToleranceDIP   = 0.5
-	MinLegalCueControlGapDIP       = 4.0
-	MaxLegalCueColorToleranceRGB   = 2
-	MaxLegalCueCornerOpaqueAlpha   = 199
-	MaxLegalCueBottomShadowAlpha   = 4
-	MinLegalCueTextContrastRatio   = 4.5
-	MinLegalCueIconContrastRatio   = 3.0
+	MaxLegalViewportToleranceDIP         = 1.0
+	MaxLegalOverlapToleranceDIP          = 1.0
+	MaxLegalHeightToleranceDIP           = 1.0
+	MaxLegalColorToleranceRGB            = 12
+	MinLegalGapDIP                       = 0.0
+	MinLegalHitTargetDIP                 = 16.0
+	MinLegalFastWindowMS                 = 100
+	MaxLegalNarrowViewportWidth          = 800
+	MinLegalContrastRatio                = 3.0
+	MaxLegalSingleLineInkRatio           = 0.78
+	MaxLegalVerticalBleedInsetDIP        = 2.0
+	MaxLegalIconFillRatio                = 0.60
+	MaxLegalIconSiblingRatio             = 1.35
+	MaxLegalCueHeightToleranceDIP        = 0.5
+	MaxLegalCueControlToleranceDIP       = 0.5
+	MaxLegalCueAlignToleranceDIP         = 0.5
+	MinLegalCueControlGapDIP             = 4.0
+	MaxLegalCueColorToleranceRGB         = 2
+	MaxLegalCueCornerOpaqueAlpha         = 199
+	MaxLegalCueBottomShadowAlpha         = 4
+	MinLegalCueTextContrastRatio         = 4.5
+	MinLegalCueIconContrastRatio         = 3.0
+	MaxLegalHoverLayoutShiftToleranceDIP = 0.5
+	MaxLegalHoverOverlayHaloDIP          = 32.0
 )
 
 // Viewport defines a target window size in DIPs.
@@ -96,6 +98,16 @@ type PixelSpec struct {
 	MaxIconSiblingRatio    float32  `toml:"max_icon_sibling_ratio"`
 }
 
+// HoverSpec defines global hover layout-shift and unhover-restoration laws.
+type HoverSpec struct {
+	Enabled               bool    `toml:"enabled"`
+	LayoutShiftTolDIP     float32 `toml:"layout_shift_tolerance_dip"`
+	TargetHaloDIP         float32 `toml:"target_halo_dip"`
+	OverlayShadowHaloDIP  float32 `toml:"overlay_shadow_halo_dip"`
+	RequireUnhoverRestore bool    `toml:"require_unhover_restore"`
+	MaxUnhoverDiffPixels  int     `toml:"max_unhover_diff_pixels"`
+}
+
 // LawsFile is the top-level schema for laws.toml.
 type LawsFile struct {
 	Version    int          `toml:"version"`
@@ -103,6 +115,7 @@ type LawsFile struct {
 	FullMatrix MatrixSpec   `toml:"full_matrix"`
 	Geometry   GeometrySpec `toml:"geometry"`
 	Pixel      PixelSpec    `toml:"pixel"`
+	Hover      HoverSpec    `toml:"hover"`
 }
 
 // InteractionSpec defines a fast-window / slow-window / resolved stability contract.
@@ -120,10 +133,24 @@ type InteractionSpec struct {
 	AllowRegions              []string `toml:"allow_regions"`
 }
 
+// HoverInteractionSpec defines a pointer-hover layout-shift and pixel-isolation contract.
+type HoverInteractionSpec struct {
+	ID                    string   `toml:"id"`
+	Scene                 string   `toml:"scene"`
+	Action                string   `toml:"action"`
+	ZeroBoundsShift       bool     `toml:"zero_bounds_shift"`
+	ZeroPixelDiffOutside  bool     `toml:"zero_pixel_diff_outside"`
+	RequireUnhoverRestore bool     `toml:"require_unhover_restore"`
+	RequireHoverOverlay   bool     `toml:"require_hover_overlay"`
+	OverlayRole           string   `toml:"overlay_role"`
+	AllowRegions          []string `toml:"allow_regions"`
+}
+
 // InteractionsFile is the top-level schema for interactions.toml.
 type InteractionsFile struct {
-	Version      int               `toml:"version"`
-	Interactions []InteractionSpec `toml:"interactions"`
+	Version           int                    `toml:"version"`
+	Interactions      []InteractionSpec      `toml:"interactions"`
+	HoverInteractions []HoverInteractionSpec `toml:"hover_interactions"`
 }
 
 // AnchorSpec identifies a required semantic control within a scene.
@@ -249,6 +276,7 @@ type CuesFile struct {
 type CompiledSpec struct {
 	Laws                   LawsFile
 	Interactions           []InteractionSpec
+	HoverInteractions      []HoverInteractionSpec
 	Scenes                 []SceneSpec
 	CueProfile             CueCapsuleProfile
 	CueScenes              []CueSceneSpec
@@ -320,6 +348,7 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 	compiled := &CompiledSpec{
 		Laws:                   laws,
 		Interactions:           interactions.Interactions,
+		HoverInteractions:      interactions.HoverInteractions,
 		Scenes:                 scenes.Scenes,
 		ControlHeightRoles:     heightRoles,
 		TextBleedRoles:         bleedRoles,
@@ -436,6 +465,31 @@ func validateLaws(laws LawsFile) error {
 			return fmt.Errorf("SPEC_TAMPERED: max_icon_sibling_ratio=%.2f outside legal range [1.00, %.2f]", laws.Pixel.MaxIconSiblingRatio, MaxLegalIconSiblingRatio)
 		}
 	}
+	if err := validateHoverLaws(laws.Hover); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateHoverLaws(h HoverSpec) error {
+	if !h.Enabled {
+		return errors.New("SPEC_TAMPERED: hover.enabled must be true")
+	}
+	if h.LayoutShiftTolDIP < 0 || h.LayoutShiftTolDIP > MaxLegalHoverLayoutShiftToleranceDIP {
+		return fmt.Errorf("SPEC_TAMPERED: hover.layout_shift_tolerance_dip=%.2f outside legal range [0, %.2f]", h.LayoutShiftTolDIP, MaxLegalHoverLayoutShiftToleranceDIP)
+	}
+	if h.TargetHaloDIP < 0 || h.TargetHaloDIP > MaxLegalHoverOverlayHaloDIP {
+		return fmt.Errorf("SPEC_TAMPERED: hover.target_halo_dip=%.2f outside legal range [0, %.2f]", h.TargetHaloDIP, MaxLegalHoverOverlayHaloDIP)
+	}
+	if h.OverlayShadowHaloDIP < 0 || h.OverlayShadowHaloDIP > MaxLegalHoverOverlayHaloDIP {
+		return fmt.Errorf("SPEC_TAMPERED: hover.overlay_shadow_halo_dip=%.2f outside legal range [0, %.2f]", h.OverlayShadowHaloDIP, MaxLegalHoverOverlayHaloDIP)
+	}
+	if !h.RequireUnhoverRestore {
+		return errors.New("SPEC_TAMPERED: hover.require_unhover_restore must be true")
+	}
+	if h.MaxUnhoverDiffPixels != 0 {
+		return fmt.Errorf("SPEC_TAMPERED: hover.max_unhover_diff_pixels=%d must be 0", h.MaxUnhoverDiffPixels)
+	}
 	return nil
 }
 
@@ -495,6 +549,30 @@ func validateInteractions(f InteractionsFile) error {
 		}
 		if !it.ZeroBoundsShift || !it.ZeroPixelDiffOutside {
 			return fmt.Errorf("SPEC_TAMPERED: interaction %s must enforce zero_bounds_shift and zero_pixel_diff_outside", it.ID)
+		}
+	}
+	return validateHoverInteractions(f.HoverInteractions)
+}
+
+func validateHoverInteractions(items []HoverInteractionSpec) error {
+	if len(items) == 0 {
+		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one hover_interactions stability contract")
+	}
+	for _, h := range items {
+		if h.ID == "" || h.Scene == "" || h.Action == "" {
+			return fmt.Errorf("SPEC_TAMPERED: hover interaction missing id/scene/action: %+v", h)
+		}
+		if !h.ZeroBoundsShift || !h.ZeroPixelDiffOutside {
+			return fmt.Errorf("SPEC_TAMPERED: hover interaction %s must enforce zero_bounds_shift and zero_pixel_diff_outside", h.ID)
+		}
+		if !h.RequireUnhoverRestore {
+			return fmt.Errorf("SPEC_TAMPERED: hover interaction %s must enforce require_unhover_restore", h.ID)
+		}
+		if h.RequireHoverOverlay {
+			role, ok := ParseRole(h.OverlayRole)
+			if !ok || !IsOverlayContainer(role) {
+				return fmt.Errorf("SPEC_TAMPERED: hover interaction %s has invalid overlay_role %q", h.ID, h.OverlayRole)
+			}
 		}
 	}
 	return nil

@@ -21,9 +21,13 @@ var roleByName = map[string]ui.Role{
 	"alert_dialog":  ui.RoleAlertDialog,
 	"menu":          ui.RoleMenu,
 	"popup":         ui.RolePopup,
+	"tooltip":       ui.RoleTooltip,
 	"toolbar":       ui.RoleToolbar,
 	"navigation":    ui.RoleNavigation,
 	"heading":       ui.RoleHeading,
+	"region":        ui.RoleRegion,
+	"text":          ui.RoleText,
+	"scroll":        ui.RoleScroll,
 }
 
 var nameByRole = func() map[ui.Role]string {
@@ -76,7 +80,28 @@ func IsLeafInteractive(r ui.Role) bool {
 // whose interior controls should be scoped separately from underlying controls.
 func IsOverlayContainer(r ui.Role) bool {
 	switch r {
-	case ui.RoleDialog, ui.RoleAlertDialog, ui.RoleMenu, ui.RolePopup:
+	case ui.RoleDialog, ui.RoleAlertDialog, ui.RoleMenu, ui.RolePopup, ui.RoleTooltip:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsLayoutTrackedRole reports whether r participates in hover layout-shift
+// tracking (interactive controls, landmarks/containers, and rendered text).
+func IsLayoutTrackedRole(r ui.Role) bool {
+	if IsLeafInteractive(r) {
+		return true
+	}
+	switch r {
+	case ui.RoleRegion,
+		ui.RoleToolbar,
+		ui.RoleHeading,
+		ui.RoleText,
+		ui.RoleTable,
+		ui.RoleList,
+		ui.RoleScroll,
+		ui.RoleColumnHeader:
 		return true
 	default:
 		return false

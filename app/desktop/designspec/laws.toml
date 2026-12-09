@@ -63,3 +63,11 @@ icon_size_container_roles = ["navigation", "toolbar"]
 icon_size_rgb_threshold = 24
 max_icon_fill_ratio = 0.56
 max_icon_sibling_ratio = 1.30
+
+[hover]
+enabled = true
+layout_shift_tolerance_dip = 0.5
+target_halo_dip = 4.0
+overlay_shadow_halo_dip = 24.0
+require_unhover_restore = true
+max_unhover_diff_pixels = 0

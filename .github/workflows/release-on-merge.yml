@@ -47,6 +47,19 @@ jobs:
             --validate-repo \
             --github-output "$GITHUB_OUTPUT"
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Verify profile upgrades on the release source
+        run: make relay-upgrade-e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relay-upgrade-attempt-${{ github.run_attempt }}
+          path: .cache/relay-upgrade
+          include-hidden-files: true
+          if-no-files-found: ignore
+
       - name: Dispatch build and release workflow
         env:
           GH_TOKEN: ${{ github.token }}

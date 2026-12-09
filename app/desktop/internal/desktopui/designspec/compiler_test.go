@@ -56,6 +56,14 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			MaxIconFillRatio:       0.56,
 			MaxIconSiblingRatio:    1.30,
 		},
+		Hover: HoverSpec{
+			Enabled:               true,
+			LayoutShiftTolDIP:     0.5,
+			TargetHaloDIP:         4.0,
+			OverlayShadowHaloDIP:  24.0,
+			RequireUnhoverRestore: true,
+			MaxUnhoverDiffPixels:  0,
+		},
 	}
 	interactions := InteractionsFile{
 		Version: 1,
@@ -68,6 +76,16 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			ZeroBoundsShift:      true,
 			DisabledUnchanged:    true,
 			ZeroPixelDiffOutside: true,
+		}},
+		HoverInteractions: []HoverInteractionSpec{{
+			ID:                    "SPEC-STAB-HOVER-DEMO",
+			Scene:                 "audit:perf",
+			Action:                "timeline_hover",
+			ZeroBoundsShift:       true,
+			ZeroPixelDiffOutside:  true,
+			RequireUnhoverRestore: true,
+			RequireHoverOverlay:   true,
+			OverlayRole:           "tooltip",
 		}},
 	}
 	scenes := ScenesFile{
@@ -154,6 +172,42 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			name: "icon_size_container_roles_empty",
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
 				l.Pixel.IconSizeContainerRoles = nil
+			},
+		},
+		{
+			name:   "hover_disabled",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Hover.Enabled = false },
+		},
+		{
+			name:   "hover_layout_shift_tol_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Hover.LayoutShiftTolDIP = 4.0 },
+		},
+		{
+			name:   "hover_overlay_halo_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Hover.OverlayShadowHaloDIP = 100 },
+		},
+		{
+			name:   "hover_disable_unhover_restore",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Hover.RequireUnhoverRestore = false },
+		},
+		{
+			name:   "hover_allow_unhover_pixel_diff",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Hover.MaxUnhoverDiffPixels = 10 },
+		},
+		{
+			name:   "hover_interactions_deleted",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) { it.HoverInteractions = nil },
+		},
+		{
+			name: "hover_interaction_disable_zero_bounds_shift",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.HoverInteractions[0].ZeroBoundsShift = false
+			},
+		},
+		{
+			name: "hover_interaction_invalid_overlay_role",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.HoverInteractions[0].OverlayRole = "button"
 			},
 		},
 	}
@@ -490,4 +544,144 @@ func TestIconSizeFillAndSiblingParity(t *testing.T) {
 	if len(underVs) != 1 || underVs[0].SpecID != "SPEC-PIX-ICON-PARITY" {
 		t.Fatalf("expected 1 SPEC-PIX-ICON-PARITY for undersized icon, got:\n%s", FormatViolations(underVs))
 	}
+}
+
+func TestHoverLayoutShiftAndPixelDriftDetection(t *testing.T) {
+	laws, _, _ := validBaseSpec()
+	ctx := EvalContext{
+		Scene:    "audit:perf",
+		Theme:    "light",
+		Locale:   "zh-CN",
+		Viewport: Viewport{Name: "default", Width: 400, Height: 260},
+		Scale:    1,
+	}
+	target := ui.AccessInfo{
+		Role:   ui.RoleButton,
+		Name:   "09:31 · 最近完整时段",
+		Bounds: ui.Rect{X: 20, Y: 50, W: 160, H: 22},
+	}
+	idleNodes := []ui.AccessInfo{
+		{Role: ui.RoleRegion, Name: "无 GUI 时的后台性能", Bounds: ui.Rect{X: 10, Y: 10, W: 380, H: 180}},
+		target,
+		{Role: ui.RoleText, Name: "09:31", Bounds: ui.Rect{X: 20, Y: 90, W: 40, H: 14}},
+		{Role: ui.RoleText, Name: "10:31", Bounds: ui.Rect{X: 330, Y: 90, W: 40, H: 14}},
+		{Role: ui.RoleButton, Name: "最近时段", Bounds: ui.Rect{X: 280, Y: 140, W: 90, H: 26}},
+	}
+	idleImg := image.NewRGBA(image.Rect(0, 0, 400, 260))
+	fillRect(idleImg, image.Rect(0, 0, 400, 260), color.RGBA{255, 255, 255, 255})
+	fillRect(idleImg, image.Rect(20, 50, 180, 72), color.RGBA{43, 127, 255, 255})
+	fillRect(idleImg, image.Rect(20, 90, 60, 104), color.RGBA{120, 120, 130, 255})
+
+	t.Run("inline_hover_tip_expands_page_downward", func(t *testing.T) {
+		// Exact negative example: hovering the blue timeline bar inserts an inline
+		// summary row, expanding the region by +36 dip and shifting ticks and
+		// downstream controls downward.
+		shiftedNodes := []ui.AccessInfo{
+			{Role: ui.RoleRegion, Name: "无 GUI 时的后台性能", Bounds: ui.Rect{X: 10, Y: 10, W: 380, H: 216}},
+			target,
+			{Role: ui.RoleText, Name: "09:31–09:56 · 最近完整时段", Bounds: ui.Rect{X: 20, Y: 82, W: 280, H: 26}},
+			{Role: ui.RoleText, Name: "09:31", Bounds: ui.Rect{X: 20, Y: 126, W: 40, H: 14}},
+			{Role: ui.RoleText, Name: "10:31", Bounds: ui.Rect{X: 330, Y: 126, W: 40, H: 14}},
+			{Role: ui.RoleButton, Name: "最近时段", Bounds: ui.Rect{X: 280, Y: 176, W: 90, H: 26}},
+		}
+		hoverImg := image.NewRGBA(image.Rect(0, 0, 400, 260))
+		copy(hoverImg.Pix, idleImg.Pix)
+		// Tick moved down from y=90 to y=126 and inline summary box appeared at y=82.
+		fillRect(hoverImg, image.Rect(20, 90, 60, 104), color.RGBA{255, 255, 255, 255})
+		fillRect(hoverImg, image.Rect(20, 82, 300, 108), color.RGBA{245, 245, 248, 255})
+		fillRect(hoverImg, image.Rect(20, 126, 60, 140), color.RGBA{120, 120, 130, 255})
+
+		vs := EvaluateHoverStability(HoverStabilityInput{
+			SpecID:                "SPEC-STAB-AUDIT-PERF-TIMELINE-HOVER",
+			HoverLaws:             laws.Hover,
+			Context:               ctx,
+			Target:                target,
+			IdleImg:               idleImg,
+			HoverImg:              hoverImg,
+			RestoredImg:           idleImg,
+			IdleNodes:             idleNodes,
+			HoverNodes:            shiftedNodes,
+			RestoredNodes:         idleNodes,
+			CheckPixelIsolation:   true,
+			RequireHoverOverlay:   true,
+			ExpectedOverlayRole:   ui.RoleTooltip,
+			RequireUnhoverRestore: true,
+		})
+		formatted := FormatViolations(vs)
+		for _, want := range []string{
+			"did not show expected floating tooltip overlay",
+			"无 GUI 时的后台性能",
+			"Δh=+36.0",
+			"最近时段",
+			"Δy=+36.0",
+			"Unexpected pixel drift outside target/overlay",
+		} {
+			if !strings.Contains(formatted, want) {
+				t.Fatalf("expected %q in hover violations, got:\n%s", want, formatted)
+			}
+		}
+	})
+
+	t.Run("floating_tooltip_overlay_passes_with_zero_shift", func(t *testing.T) {
+		overlayRect := ui.Rect{X: 20, Y: 16, W: 240, H: 28}
+		hoverNodes := append(append([]ui.AccessInfo(nil), idleNodes...),
+			ui.AccessInfo{Role: ui.RoleTooltip, Name: "09:31–09:56 · 最近完整时段", Bounds: overlayRect},
+			ui.AccessInfo{Role: ui.RoleText, Name: "09:31–09:56 · 最近完整时段", Bounds: ui.Rect{X: 30, Y: 22, W: 220, H: 14}},
+		)
+		hoverImg := image.NewRGBA(image.Rect(0, 0, 400, 260))
+		copy(hoverImg.Pix, idleImg.Pix)
+		fillRect(hoverImg, image.Rect(20, 16, 260, 44), color.RGBA{250, 250, 252, 255})
+
+		vs := EvaluateHoverStability(HoverStabilityInput{
+			SpecID:                "SPEC-STAB-AUDIT-PERF-TIMELINE-HOVER",
+			HoverLaws:             laws.Hover,
+			Context:               ctx,
+			Target:                target,
+			IdleImg:               idleImg,
+			HoverImg:              hoverImg,
+			RestoredImg:           idleImg,
+			IdleNodes:             idleNodes,
+			HoverNodes:            hoverNodes,
+			RestoredNodes:         idleNodes,
+			CheckPixelIsolation:   true,
+			RequireHoverOverlay:   true,
+			ExpectedOverlayRole:   ui.RoleTooltip,
+			RequireUnhoverRestore: true,
+		})
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations for floating tooltip overlay, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("sticky_unhover_pixels_caught", func(t *testing.T) {
+		overlayRect := ui.Rect{X: 20, Y: 16, W: 240, H: 28}
+		hoverNodes := append(append([]ui.AccessInfo(nil), idleNodes...),
+			ui.AccessInfo{Role: ui.RoleTooltip, Name: "09:31–09:56 · 最近完整时段", Bounds: overlayRect},
+		)
+		hoverImg := image.NewRGBA(image.Rect(0, 0, 400, 260))
+		copy(hoverImg.Pix, idleImg.Pix)
+		fillRect(hoverImg, image.Rect(20, 16, 260, 44), color.RGBA{250, 250, 252, 255})
+
+		// Simulate unhover leaving the tooltip pixels stuck on screen.
+		vs := EvaluateHoverStability(HoverStabilityInput{
+			SpecID:                "SPEC-STAB-AUDIT-PERF-TIMELINE-HOVER",
+			HoverLaws:             laws.Hover,
+			Context:               ctx,
+			Target:                target,
+			IdleImg:               idleImg,
+			HoverImg:              hoverImg,
+			RestoredImg:           hoverImg,
+			IdleNodes:             idleNodes,
+			HoverNodes:            hoverNodes,
+			RestoredNodes:         idleNodes,
+			CheckPixelIsolation:   true,
+			RequireHoverOverlay:   true,
+			ExpectedOverlayRole:   ui.RoleTooltip,
+			RequireUnhoverRestore: true,
+		})
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "did not restore idle pixels") {
+			t.Fatalf("expected unhover pixel restore violation, got:\n%s", formatted)
+		}
+	})
 }

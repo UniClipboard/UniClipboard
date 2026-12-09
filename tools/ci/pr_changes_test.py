@@ -315,7 +315,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
                 if wf_path.name == "pr-automerge.yml":
                     self.assertNotIn("paths", pr_cfg)
                     self.assertNotIn("paths-ignore", pr_cfg)
-                    self.assertIn("ready_for_review", types or [])
+                    self.assertIn("synchronize", types or [])
                     continue
                 self.assertNotEqual(
                     bool(pr_cfg.get("paths")),
@@ -329,7 +329,10 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             "release/changelogs/desktop/v2.0.0-build.13.zh.md",
             "release/products.toml",
         ]
-        self.assertEqual(pr_trigger_workflows(files), {"pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"})
+        self.assertEqual(
+            pr_trigger_workflows(files),
+            {"pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+        )
         self.assertEqual(
             pr_trigger_workflows([*files, "docs/architecture/releases.md"]),
             {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
@@ -458,7 +461,10 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             "tools/release/gitcode_mirror.py",
             "e2e/release/gitcode_mirror_test.py",
         ]
-        self.assertEqual(pr_trigger_workflows(files), {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"})
+        self.assertEqual(
+            pr_trigger_workflows(files),
+            {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+        )
 
     def test_desktop_only_internal_does_not_trigger_mobile(self):
         self.assertEqual(

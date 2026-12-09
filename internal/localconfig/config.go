@@ -415,6 +415,7 @@ type Instance struct {
 	// These settings belong to the built-in content classifier.
 	Rules               []builtinclassify.Rule `toml:"rules,omitempty" json:"rules,omitempty"`
 	DisabledDefaultTags []string               `toml:"disabled_default_tags,omitempty" json:"disabled_default_tags,omitempty"`
+	EnabledOptionalTags []string               `toml:"enabled_optional_tags,omitempty" json:"enabled_optional_tags,omitempty"`
 	// Preview belongs to the built-in Smart Preview enricher ("builtin.preview").
 	Preview *builtinpreview.Settings `toml:"preview,omitempty" json:"preview,omitempty"`
 	// Security belongs to the built-in Sensitive Content Guard processor ("builtin.security").
@@ -510,6 +511,7 @@ func (c Config) processorSettingsKey() map[string]Instance {
 			Config:              cfg,
 			Rules:               in.Rules,
 			DisabledDefaultTags: slices.Sorted(slices.Values(in.DisabledDefaultTags)),
+			EnabledOptionalTags: slices.Sorted(slices.Values(in.EnabledOptionalTags)),
 			Preview:             preview,
 			Security:            sec,
 		}
@@ -781,11 +783,11 @@ func (c Config) Validate() error {
 		if !validOnError(in.OnError) {
 			return fmt.Errorf(`plugins.instances.%q.on_error: must be "continue" or "block_sync"`, id)
 		}
-		if len(in.Rules) != 0 || len(in.DisabledDefaultTags) != 0 {
+		if len(in.Rules) != 0 || len(in.DisabledDefaultTags) != 0 || len(in.EnabledOptionalTags) != 0 {
 			if id != builtinclassify.ID {
 				return fmt.Errorf("plugins.instances.%q: this plugin takes no classification rules", id)
 			}
-			if _, err := builtinclassify.New(in.Rules, in.DisabledDefaultTags); err != nil {
+			if _, err := builtinclassify.New(in.Rules, in.DisabledDefaultTags, in.EnabledOptionalTags...); err != nil {
 				return fmt.Errorf("plugins.instances.%q: %w", id, err)
 			}
 		}
@@ -999,8 +1001,10 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Link text also receives builtin:text. It never changes content.
 # [plugins.instances."builtin.classify"]
 # enabled = true
-# Full-text rules are enabled by default. List individual tag IDs to disable.
-# disabled_default_tags = ["builtin:color"]
+# The five default full-text rules and the email address rule can be disabled by tag ID.
+# disabled_default_tags = ["builtin:email"]
+# Opt-in JSON, CSV/TSV, IPv6, and date rules default to off.
+# enabled_optional_tags = ["builtin:json", "builtin:table_text", "builtin:ipv6", "builtin:date"]
 #
 # Each matching rule adds a tag to new text after a service restart.
 # [[plugins.instances."builtin.classify".rules]]

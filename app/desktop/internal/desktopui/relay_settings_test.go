@@ -241,7 +241,8 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 
 	// Fast busy (<120ms) keeps controls visually enabled while ignoring concurrent clicks.
 	d.live.busy = true
-	d.live.busySince = time.Now()
+	// Keep software-rendered frames inside the fast window even under -race.
+	d.live.busySince = time.Now().Add(5 * time.Second)
 	tester.Frame()
 	sw, ok := tester.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || sw.Disabled {

@@ -1,6 +1,6 @@
 ---
 name: issue-bus
-description: 低成本 GitHub Issue 分布式任务总线与超时接管协议（L0 脚本巡检 + L1 单会话直通）。用于自动认领 CI 红灯/常规 Bug、发出超时接管倒计时、到点在独立 worktree 中接管修复并提交 Draft PR（认领与修复会话优先使用 gpt-6.2-sol high 模型）。
+description: Scan the unic GitHub Issue Bus, warn about expired claims, and take over stalled fixes in an isolated worktree. Use gpt-6.2-sol at high reasoning for L1 repairs and route verified fixes to the Tier auto-merge workflow or draft review.
 ---
 
 # issue-bus（低 Token GitHub Issue 任务总线 + 超时接管手册）
@@ -10,9 +10,6 @@ description: 低成本 GitHub Issue 分布式任务总线与超时接管协议�
 > **模型与隔离硬约定**
 > - **认领与修复会话优先使用 `gpt-6.2-sol`（`reasoning_effort: high`）**（在 Lody 中对应 Codex `agentConfigId: f11b498f-8b3e-4d67-8024-95c4d54a6283`，`modelId: "gpt-6.2-sol"`，`reasoningEffort: "high"`）。
 > - 认领或接管后必须在**独立 worktree / 分支**中单会话端到端完成，**禁止**为 L1 任务拆分 `Coordinator → Planner → Implementer → Verifier` 四段会话。
-> - **自动合并分级（Tier 0 & Tier 1）**：提交前运行 `python3 tools/issuebus/issuebus.py check-automerge --base origin/main`：
->   - 若返回 `eligible: true`（Tier 0 纯文档/翻译/测试，或 Tier 1 ≤3 文件、≤60 行且含回归单测、未命中安全/契约/遥测/UI/Workflow 黑名单），可创建**非草稿 PR**，交由 `.github/workflows/pr-automerge.yml` 在所有 CI 绿灯且无 CodeRabbit 高危意见后自动 Squash 合并；
->   - 其余所有改动**最高只创建 Draft PR**，绝不直接手动 `gh pr merge` 或自动发版。
 
 ## 一、结构化状态机与评论协议
 
@@ -27,7 +24,7 @@ description: 低成本 GitHub Issue 分布式任务总线与超时接管协议�
 | 无标记 / `released` | 待认领 | 含 `bug` 且未打阻断标签（`status:needs-decision` / `status:blocked`）且无关联开放 PR → `claim_ready` |
 | `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **90 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
 | `warned` | 已发出超时接管倒计时 | 默认宽限期 **30 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
-| `pr_opened` | 已提交 Draft PR（附 `pr` 编号，标签切为 `status:ready-for-test`） | 交由 CI + CodeRabbit + 人工 Review：① **PR 合并** → Actions 自动切 `status:verified` 并随 `Fixes #` 关单；② **PR 未合并被关** → Actions + L0 自动复活回 `status:triage`（`released`）；③ **验测打回** → 维护者评论 `/requeue`（或 `/resume`）自动回退 `status:triage` |
+| `pr_opened` | A PR is open. Record its number in `pr` and apply `status:ready-for-test`. | A merged PR goes to `status:verified` and uses `Fixes #` to close the issue. Closing an unmerged PR requeues the issue to `status:triage` (`released`). Maintainers can also requeue it with `/requeue` or `/resume`. |
 | `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板；维护者拍板后在评论中附 `/resume`（或 `/requeue`），或直接移除 `status:needs-decision` 切回 `status:triage`，由 `.github/workflows/issue-bus-resume.yml` + L0 扫描器自动重新入队（无需敲 CLI） |
 
 ## 二、L0 确定性巡检（省 Token 核心）
@@ -78,9 +75,11 @@ python3 tools/issuebus/issuebus.py scan --check-ci
      若返回 `escalate: true`（触碰 `docs/contracts/`、`docs/decisions/`、改动 >8 文件或改 `go.mod` 漏更 Nix `vendorHash`），按提示补齐或升级人工/L3，**不得硬推**。
    - 遵守 `lefthook` 严格 lint 门禁与 `pre-pr-docs-site-check` 规则。
 
-4. **提交 Draft PR 并交棒给 CI + CodeRabbit**
-   - 创建 **Draft PR**（正文写 `Fixes #<num>` 与验证命令/结果）；
-   - 执行 `transition --issue <num> --state pr_opened --owner "lody:<session-id>" --pr <pr-num> --body "<Draft PR 链接与验证摘要>"`（自动切换为 `status:ready-for-test`）；
+4. **Open the PR according to Tier eligibility**
+   - After verification and escalation checks pass, run `python3 tools/issuebus/issuebus.py check-automerge --base origin/main` on the final diff before opening the PR.
+   - For `eligible: true`, open the PR ready for review. If the fix already has a draft PR, mark it ready for review. The [PR auto-merge workflow](../../../.github/workflows/pr-automerge.yml) handles squash merge after hosted checks and review gates pass.
+   - For `eligible: false`, open a draft PR for review. Leave merge execution to a maintainer and publication to the separate release workflow.
+   - Include `Fixes #<num>` and the verification results in either PR. Run `transition --issue <num> --state pr_opened --owner "lody:<session-id>" --pr <pr-num> --body "<PR link and verification summary>"` to set `status:ready-for-test`.
    - 后续若 CI 变红或 CodeRabbit 给出有效评审意见，优先用 `lody_session_chat` 唤醒**同一个原会话**（复用 Prompt Cache）修复，不重开四角色闭环。
 
 ## 四、Issue 公开回复写作硬约束（直白、抓重点、禁止车轱辘话）
@@ -100,4 +99,4 @@ python3 tools/issuebus/issuebus.py scan --check-ci
 6. **精简模板**：
    - `claimed`：1 句话说明已接手排查。
    - `needs_decision`：`目前判断`（1–2 句大白话）+ `需要确认`（最多 2–3 条简单步骤或选项，并提示维护者回复 `/resume` 即可自动继续）。
-   - `pr_opened`：1 句说明根因与改法 + Draft PR 链接。
+   - `pr_opened`: Give the cause and fix in one sentence. Link the PR.

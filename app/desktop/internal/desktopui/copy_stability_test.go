@@ -469,7 +469,10 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 
 func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
-	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
+		Dark:        true,
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
 
 	first := d.entries[0]
 	row, ok := tt.AccessByRole(ui.RoleListItem, first.title)
@@ -498,9 +501,8 @@ func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
 	if !tt.HasText("已复制") {
 		t.Fatal("expected Copy button to display 已复制 feedback after pressing Enter")
 	}
-	// Expiring the feedback window restores the idle Copy label.
-	d.dockCopiedUntil = time.Now().Add(-time.Second)
-	tt.Frame()
+	// Advance past the scheduled redraw without waiting on the wall clock.
+	tt.Advance(d.dockCopiedUntil.Sub(tt.Now()) + 16*time.Millisecond)
 	if tt.HasText("已复制") {
 		t.Fatal("expected Copy button to return to idle state after feedback timeout")
 	}

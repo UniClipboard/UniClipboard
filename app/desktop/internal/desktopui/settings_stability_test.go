@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
@@ -252,6 +254,48 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.pluginSettings.view = ""
 	d.live.marketplaceLoaded = true
 	tt.Frame()
+
+	// The email rule can fail by starting disabled, bouncing after a click,
+	// flashing another switch, allowing a concurrent save, or losing the saved value.
+	email, emailOK := tt.AccessByRole(ui.RoleSwitch, "邮箱地址")
+	other, otherOK := tt.AccessByRole(ui.RoleSwitch, "JSON")
+	if !emailOK || !otherOK || !email.Checked || other.Checked {
+		t.Fatalf("expected email on and JSON off by default: email=%+v JSON=%+v", email, other)
+	}
+	optionalBaseline := cloneRGBA(tt.Image())
+	mu.Lock()
+	saveGate = make(chan struct{})
+	optionalGate := saveGate
+	mu.Unlock()
+	defer func() {
+		select {
+		case <-optionalGate:
+		default:
+			close(optionalGate)
+		}
+	}()
+	clickSwitch("邮箱地址")
+	live.busySince = time.Now().Add(5 * time.Second)
+	tt.Frame()
+	email, emailOK = tt.AccessByRole(ui.RoleSwitch, "邮箱地址")
+	otherAfter, otherOK := tt.AccessByRole(ui.RoleSwitch, "JSON")
+	if !live.busy || !emailOK || email.Checked || email.Disabled {
+		t.Fatalf("email rule did not update in place while saving: %+v", email)
+	}
+	if !otherOK || otherAfter.Disabled || otherAfter.Bounds != other.Bounds ||
+		!regionPixelsEqual(optionalBaseline, tt.Image(), other.Bounds) {
+		t.Fatalf("JSON switch flickered during email rule save: %+v", otherAfter)
+	}
+	clickSwitch("JSON")
+	close(optionalGate)
+	waitFor("email rule saved", func() bool { return !live.busy })
+	email, emailOK = tt.AccessByRole(ui.RoleSwitch, "邮箱地址")
+	mu.Lock()
+	savedDisabled := curCfg.Plugins.Instances["builtin.classify"].DisabledDefaultTags
+	mu.Unlock()
+	if !emailOK || email.Checked || !slices.Equal(savedDisabled, []string{plugin.TagEmail}) || saveCalls.Load() != 3 {
+		t.Fatalf("email rule save: email=%+v disabled=%v calls=%d", email, savedDisabled, saveCalls.Load())
+	}
 
 	marketBefore, ok := tt.AccessByRole(ui.RoleButton, "检查更新")
 	if !ok {

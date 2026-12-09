@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Interactive, isolated Android-to-Mac LAN transfer acceptance."""
+"""Interactive Android-to-Mac LAN transfer acceptance."""
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import getpass
 import hashlib
 import json
 import os
@@ -23,6 +24,7 @@ import zipfile
 BYTES = 500 * 1024 * 1024
 CHUNK = 1024 * 1024
 TEST_PACKAGE = "app.uniclipboard.shell"
+INSTALLED_BIN_DIR = Path("/Applications/UniClipboard.app/Contents/MacOS")
 SCENARIOS = (
     ("baseline", "Send the file from Android to the paired test Mac."),
     ("share_return", "Open Android Sharesheet, return to the app, then send the file."),
@@ -141,6 +143,50 @@ def mac_command(unic: Path, env: dict[str, str], *args: str, timeout: int = 120)
     return checked([str(unic), *args], env=env, timeout=timeout)
 
 
+def mac_json(unic: Path, env: dict[str, str], *args: str) -> dict[str, object]:
+    try:
+        value = json.loads(mac_command(unic, env, *args))
+    except json.JSONDecodeError as exc:
+        raise HarnessError("mac_response_invalid", "The Mac command returned invalid JSON.") from exc
+    if not isinstance(value, dict):
+        raise HarnessError("mac_response_invalid", "The Mac command returned an invalid object.")
+    return value
+
+
+def installed_desktop_status(unic: Path, unicd: Path, env: dict[str, str]) -> dict[str, object]:
+    status = mac_json(unic, env, "daemon", "status", "--json")
+    instance = status.get("instance")
+    expected = (Path.home() / "Library/Application Support/unic").resolve()
+    directory = status.get("directory")
+    instance_directory = instance.get("directory") if isinstance(instance, dict) else None
+    if (not status.get("running") or not isinstance(instance, dict)
+            or instance.get("mode") != "desktop"
+            or not isinstance(directory, str) or not isinstance(instance_directory, str)
+            or Path(directory).resolve() != expected
+            or Path(instance_directory).resolve() != expected):
+        raise HarnessError("installed_desktop_mismatch", "The running Desktop does not own the default Mac profile.")
+    pid = instance.get("pid")
+    if type(pid) is not int or pid <= 0:
+        raise HarnessError("installed_desktop_mismatch", "The Desktop daemon PID is invalid.")
+    command = checked(["/bin/ps", "-p", str(pid), "-o", "command="]).strip().split()
+    if (not command or Path(command[0]).resolve() != unicd.resolve()
+            or "--desktop-owned" not in command[1:]):
+        raise HarnessError("installed_desktop_mismatch", "The default profile is not served by the installed Desktop daemon.")
+    return instance
+
+
+def installed_desktop_build(unic: Path, unicd: Path, env: dict[str, str]) -> dict[str, str]:
+    cli = mac_json(unic, env, "--version", "--json")
+    daemon = mac_json(unicd, env, "--version", "--json")
+    source = cli.get("source_sha")
+    if (cli.get("program") != "unic" or daemon.get("program") != "unicd"
+            or not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source)
+            or not isinstance(cli.get("version"), str) or not cli["version"]
+            or daemon.get("source_sha") != source or daemon.get("version") != cli.get("version")):
+        raise HarnessError("installed_build_mismatch", "Installed Desktop binaries do not have one source version.")
+    return {"mode": "installed_desktop", "version": str(cli["version"]), "source_sha": source}
+
+
 def history(unic: Path, env: dict[str, str]) -> list[dict[str, object]]:
     raw = mac_command(unic, env, "history", "list", "--origin", "remote_device",
                       "--type", "files", "--limit", "200", "--json")
@@ -153,12 +199,13 @@ def history(unic: Path, env: dict[str, str]) -> list[dict[str, object]]:
     return items
 
 
-def new_received_item(unic: Path, env: dict[str, str], before: set[str], timeout: int) -> tuple[str, int]:
+def new_received_item(unic: Path, env: dict[str, str], before: set[str],
+                      peer_id: str, timeout: int) -> tuple[str, int]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         candidates: list[tuple[str, int]] = []
         for item in history(unic, env):
-            if not isinstance(item, dict) or item.get("origin") != "remote_device":
+            if not isinstance(item, dict) or item.get("origin") != "remote_device" or item.get("device_id") != peer_id:
                 continue
             item_id = item.get("id")
             if not isinstance(item_id, str) or item_id in before:
@@ -311,6 +358,7 @@ def run(args: argparse.Namespace) -> int:
     daemon_started = False
     env: dict[str, str] | None = None
     unic: Path | None = None
+    installed_instance_id: str | None = None
     error: HarnessError | None = None
     current_round: dict[str, object] | None = None
     try:
@@ -327,15 +375,27 @@ def run(args: argparse.Namespace) -> int:
             shutil.copyfile(apk, apk_snapshot)
         except OSError as exc:
             raise HarnessError("apk_snapshot_failed", "The test APK could not be copied for verification.") from exc
-        bin_dir = Path(args.bin_dir).expanduser().resolve()
+        bin_dir = INSTALLED_BIN_DIR if args.installed_desktop else Path(args.bin_dir).expanduser().resolve()
         unic, unicd = bin_dir / "unic", bin_dir / "unicd"
         if not all(path.is_file() and os.access(path, os.X_OK) for path in (unic, unicd)):
             raise HarnessError("mac_binary_missing", "--bin-dir must contain executable unic and unicd.")
-        if "/Applications/UniClipboard.app/" in str(bin_dir):
+        if not args.installed_desktop and "/Applications/UniClipboard.app/" in str(bin_dir):
             raise HarnessError("mac_binary_is_production", "Build test Mac binaries outside the production app bundle.")
-        receipt["build"] = {"mac_unic_sha256": digest_file(unic)[0],
+        env = os.environ.copy()
+        for name in ("UNIC_HOME", "UNIC_SOCK", "UNIC_PROFILE", "UC_PROFILE"):
+            env.pop(name, None)
+        receipt["build"] = {"harness_sha256": digest_file(Path(__file__).resolve())[0],
+                            "mac_unic_sha256": digest_file(unic)[0],
                             "mac_unicd_sha256": digest_file(unicd)[0],
                             "apk": verify_apk(apk_snapshot, aapt, apksigner)}
+        if args.installed_desktop:
+            receipt["build"]["mac_receiver"] = installed_desktop_build(unic, unicd, env)
+            instance = installed_desktop_status(unic, unicd, env)
+            installed_instance_id = instance.get("id")
+            if not isinstance(installed_instance_id, str) or not installed_instance_id:
+                raise HarnessError("installed_desktop_mismatch", "The installed Desktop instance ID is missing.")
+        else:
+            receipt["build"]["mac_receiver"] = {"mode": "isolated_same_source"}
         receipt["device"] = verify_device(args.serial, args.expected_model)
         # Every ADB command below selects the checked serial. Install -r preserves test app data.
         try:
@@ -345,32 +405,61 @@ def run(args: argparse.Namespace) -> int:
         verify_device(args.serial, args.expected_model)
         if f"package:{TEST_PACKAGE}" not in adb(args.serial, "shell", "pm", "list", "packages", TEST_PACKAGE).splitlines():
             raise HarnessError("test_apk_not_installed", "The test package is not installed.")
-        profile = Path(tempfile.mkdtemp(prefix="unic-android-lan-", dir="/private/tmp"))
-        env = os.environ.copy()
-        for name in ("UNIC_HOME", "UNIC_SOCK", "UNIC_PROFILE", "UC_PROFILE"):
-            env.pop(name, None)
-        env["UNIC_HOME"] = str(profile / "data")
-        env["UNIC_SOCK"] = str(profile / "unic.sock")
-        initialized = json.loads(mac_command(unic, env, "init", "--fresh", "--json"))
-        if Path(initialized.get("directory", "")).resolve() != (profile / "data").resolve():
-            raise HarnessError("profile_mismatch", "Mac init selected a different profile.")
-        started = json.loads(mac_command(unic, env, "daemon", "start", "--json"))
-        instance = started.get("instance", {})
-        if not started.get("started") or Path(instance.get("directory", "")).resolve() != (profile / "data").resolve():
-            raise HarnessError("profile_mismatch", "Mac daemon did not start in the isolated profile.")
-        daemon_started = True
-        print(f"Isolated Mac profile: {profile}")
-        print("Pair the test app with this Mac profile. Verify fingerprints and approve on both devices.")
-        print("In another terminal, use:")
-        print(" ".join(f"{name}={shlex.quote(env[name])}" for name in ("UNIC_HOME", "UNIC_SOCK"))
-              + " " + shlex.quote(str(unic)) + " device add")
+        if args.installed_desktop:
+            print("Installed Desktop receiver: its normal history may retain up to three synthetic 500 MiB files.")
+            print("Pair the test app with the installed Desktop. Verify fingerprints and approve on both devices.")
+            print("In the Desktop UI, add a device; or run in another terminal:")
+            print(shlex.quote(str(unic)) + " device add")
+        else:
+            profile = Path(tempfile.mkdtemp(prefix="unic-android-lan-", dir="/private/tmp"))
+            env["UNIC_HOME"] = str(profile / "data")
+            env["UNIC_SOCK"] = str(profile / "unic.sock")
+            initialized = mac_json(unic, env, "init", "--fresh", "--json")
+            if Path(initialized.get("directory", "")).resolve() != (profile / "data").resolve():
+                raise HarnessError("profile_mismatch", "Mac init selected a different profile.")
+            started = mac_json(unic, env, "daemon", "start", "--json")
+            instance = started.get("instance", {})
+            if not started.get("started") or Path(instance.get("directory", "")).resolve() != (profile / "data").resolve():
+                raise HarnessError("profile_mismatch", "Mac daemon did not start in the isolated profile.")
+            daemon_started = True
+            print(f"Isolated Mac profile: {profile}")
+            print("Pair the test app with this Mac profile. Verify fingerprints and approve on both devices.")
+            print("In another terminal, use:")
+            print(" ".join(f"{name}={shlex.quote(env[name])}" for name in ("UNIC_HOME", "UNIC_SOCK"))
+                  + " " + shlex.quote(str(unic)) + " device add")
+        prior_status = mac_json(unic, env, "device", "list", "--json")
+        prior_peers = prior_status.get("peers", [])
+        if not isinstance(prior_peers, list):
+            raise HarnessError("mac_response_invalid", "Mac device list is invalid.")
+        prior_ids = {peer.get("id") for peer in prior_peers if isinstance(peer, dict)}
         input("Press Enter after pairing is complete: ")
-        status = json.loads(mac_command(unic, env, "device", "list", "--refresh", "--json"))
-        connected = [peer for peer in status.get("peers", []) if isinstance(peer, dict)
+        status = mac_json(unic, env, "device", "list", "--refresh", "--json")
+        peers = status.get("peers", [])
+        if not isinstance(peers, list):
+            raise HarnessError("mac_response_invalid", "Mac device list is invalid.")
+        connected = [peer for peer in peers if isinstance(peer, dict)
                      and peer.get("connected") is True and peer.get("kind", "device") == "device"]
-        if len(connected) != 1:
-            raise HarnessError("pairing_incomplete", "The isolated Mac profile must have exactly one connected device.")
+        if args.installed_desktop:
+            fresh = [peer for peer in connected if peer.get("id") not in prior_ids]
+            if len(fresh) > 1:
+                raise HarnessError("pairing_ambiguous", "More than one new Mac device connected during pairing.")
+            if not fresh:
+                peer_id = getpass.getpass("Already paired? Enter the connected test app's device ID from Desktop: ").strip()
+                fresh = [peer for peer in connected if peer.get("id") == peer_id]
+            if len(fresh) != 1:
+                raise HarnessError("pairing_incomplete", "The installed Desktop has no uniquely selected test device.")
+            test_peer_id = fresh[0]["id"]
+        else:
+            if len(connected) != 1:
+                raise HarnessError("pairing_incomplete", "The isolated Mac profile must have exactly one connected device.")
+            test_peer_id = connected[0]["id"]
+        if not isinstance(test_peer_id, str) or not test_peer_id:
+            raise HarnessError("pairing_incomplete", "The selected test device has no valid ID.")
         for number, (scenario, instruction) in enumerate(SCENARIOS, start=1):
+            if installed_instance_id is not None:
+                current = installed_desktop_status(unic, unicd, env)
+                if current.get("id") != installed_instance_id:
+                    raise HarnessError("installed_desktop_changed", "Installed Desktop restarted during this run.")
             round_result: dict[str, object] = {"scenario": scenario, "status": "failed"}
             receipt["rounds"].append(round_result)
             current_round = round_result
@@ -399,8 +488,12 @@ def run(args: argparse.Namespace) -> int:
             print("Select only the paired test Mac as recipient.")
             input("Press Enter after Android reports the transfer finished: ")
             round_result["manual_action_confirmed"] = True
-            item_id, part = new_received_item(unic, env, before, args.timeout)
+            item_id, part = new_received_item(unic, env, before, test_peer_id, args.timeout)
             receiver_sha, receiver_bytes = hash_history_part(unic, env, item_id, part)
+            if installed_instance_id is not None:
+                current = installed_desktop_status(unic, unicd, env)
+                if current.get("id") != installed_instance_id:
+                    raise HarnessError("installed_desktop_changed", "Installed Desktop restarted during this round.")
             round_result["receiver"] = {"bytes": receiver_bytes, "sha256": receiver_sha}
             archive = Path(input("Export Android diagnostics now; enter the ZIP path: ").strip().strip("'\"")).expanduser()
             sender, archive_sha = sender_record(archive, start)
@@ -463,7 +556,10 @@ def main() -> int:
     parser.add_argument("--serial", default="7bac761b", help="ADB serial; checked at runtime")
     parser.add_argument("--expected-model", default="23127PN0CC", help="expected Android model")
     parser.add_argument("--apk", required=True, help="signed app.uniclipboard.shell APK")
-    parser.add_argument("--bin-dir", required=True, help="directory containing same-source unic and unicd")
+    receiver = parser.add_mutually_exclusive_group(required=True)
+    receiver.add_argument("--bin-dir", help="directory containing same-source unic and unicd")
+    receiver.add_argument("--installed-desktop", action="store_true",
+                          help="use the running Desktop in /Applications/UniClipboard.app")
     parser.add_argument("--output", required=True, help="new receipt directory")
     parser.add_argument("--timeout", type=int, default=600, help="seconds to wait for each Mac history item")
     parser.add_argument("--aapt", help="Android SDK aapt executable")

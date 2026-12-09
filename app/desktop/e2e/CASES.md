@@ -1646,7 +1646,8 @@ Forbidden: Active cleanup-rule controls while cleanup is off, lost settings, or 
 start
 submit text 'UNIC-D cleanup settings synthetic'
 ui-wait listItem 'UNIC-D cleanup settings synthetic'
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 存储与备份
 ui-click listItem 存储与备份
 config-equals history.auto_cleanup false
@@ -1668,8 +1669,8 @@ ui-enabled switch 自动清理历史
 ui-click switch 自动清理历史
 config-equals history.auto_cleanup false
 restart-desktop
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 存储与备份
 ui-click listItem 存储与备份
 config-equals history.auto_cleanup false
@@ -1678,6 +1679,7 @@ ui-disabled popUpButton 最大历史条目数
 ui-disabled button '保留 #文本'
 ui-enabled popUpButton 应用存储上限
 screenshot persisted-after-restart
+ui-reveal button 清空历史
 ui-enabled button 清空历史
 ui-click button 清空历史
 ui-wait button 确认清空

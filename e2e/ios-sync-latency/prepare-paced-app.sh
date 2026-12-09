@@ -27,18 +27,18 @@ from pathlib import Path
 import sys
 
 repo, build_dir = map(Path, sys.argv[1:])
-wire = repo / "internal/wire"
-original = wire / "wire.go"
+session = repo / "internal/session"
+original = session / "engine.go"
 patched = build_dir / original.name
-before = "return io.LimitReader(c.r, n)"
-after = "return fixturePaceBody(io.LimitReader(c.r, n), n)"
+before = "\tif p.observation != nil {\n"
+after = "\treader = fixturePaceBody(reader, meta.BodySize())\n" + before
 source = original.read_text()
 if source.count(before) != 1:
-    raise SystemExit("The wire body reader changed. Update the simulator fixture seam.")
+    raise SystemExit("The session body reader changed. Update the simulator fixture seam.")
 patched.write_text(source.replace(before, after))
 replace = {
     str(original): str(patched),
-    str(wire / "fixture_body_pacing.go"): str(repo / "e2e/ios-sync-latency/lab/body_pacing.go.txt"),
+    str(session / "fixture_body_pacing.go"): str(repo / "e2e/ios-sync-latency/lab/body_pacing.go.txt"),
 }
 (build_dir / "overlay.json").write_text(json.dumps({"Replace": replace}) + "\n")
 PY

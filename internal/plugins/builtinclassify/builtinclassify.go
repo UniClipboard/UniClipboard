@@ -54,7 +54,7 @@ var defaultRules = [...]compiledRule{
 	{tag: plugin.TagPath, pattern: regexp.MustCompile(`^(?:` + filePath + `|"` + filePath + `")$`)},
 }
 
-// DefaultTags returns the tag IDs of the individually switchable rules.
+// DefaultTags returns the tag IDs of the default full-text regular expressions.
 func DefaultTags() []string {
 	tags := make([]string, 0, len(defaultRules))
 	for _, rule := range defaultRules {
@@ -66,16 +66,19 @@ func DefaultTags() []string {
 type Plugin struct {
 	defaults []compiledRule
 	rules    []compiledRule
+	selected []selectableRule
 }
 
-func New(rules []Rule, disabledDefaultTags []string) (*Plugin, error) {
+func New(rules []Rule, disabledDefaultTags []string, enabledOptionalTags ...string) (*Plugin, error) {
 	if len(rules) > MaxRules {
 		return nil, fmt.Errorf("at most %d classification rules are allowed", MaxRules)
 	}
 	p := &Plugin{rules: make([]compiledRule, 0, len(rules))}
 	defaultTags := DefaultTags()
 	for i, tag := range disabledDefaultTags {
-		if !slices.Contains(defaultTags, tag) {
+		if !slices.Contains(defaultTags, tag) && !slices.ContainsFunc(selectableRules[:], func(rule selectableRule) bool {
+			return rule.DefaultEnabled && rule.Tag == tag
+		}) {
 			return nil, fmt.Errorf("unknown default classification tag at position %d", i+1)
 		}
 		if slices.Contains(disabledDefaultTags[:i], tag) {
@@ -87,11 +90,16 @@ func New(rules []Rule, disabledDefaultTags []string) (*Plugin, error) {
 			p.defaults = append(p.defaults, rule)
 		}
 	}
+	selected, err := selectRules(disabledDefaultTags, enabledOptionalTags)
+	if err != nil {
+		return nil, err
+	}
+	p.selected = selected
 	for i, rule := range rules {
 		if strings.TrimSpace(rule.Tag) == "" || len(rule.Tag) > 64 || !utf8.ValidString(rule.Tag) {
 			return nil, fmt.Errorf("classification rule %d: tag must contain 1 to 64 UTF-8 bytes", i+1)
 		}
-		if len(rule.Pattern) == 0 || len(rule.Pattern) > MaxPatternBytes {
+		if rule.Pattern == "" || len(rule.Pattern) > MaxPatternBytes {
 			return nil, fmt.Errorf("classification rule %d: pattern must contain 1 to %d bytes", i+1, MaxPatternBytes)
 		}
 		pattern, err := regexp.Compile(rule.Pattern)
@@ -136,7 +144,8 @@ func (p *Plugin) Process(ctx context.Context, c plugin.ProcessContext) error {
 		return nil
 	}
 	text := item.Text
-	if len(text) > scanLimit {
+	complete := len(text) <= scanLimit
+	if !complete {
 		text = text[:scanLimit]
 	} else if err := addMatchingTags(ctx, c, strings.TrimSpace(text), p.defaults); err != nil {
 		return err
@@ -150,6 +159,9 @@ func (p *Plugin) Process(ctx context.Context, c plugin.ProcessContext) error {
 		if err := c.AddTag(plugin.TagAppLink); err != nil {
 			return err
 		}
+	}
+	if err := p.addSelectedTags(ctx, c, text, complete); err != nil {
+		return err
 	}
 	return addMatchingTags(ctx, c, text, p.rules)
 }

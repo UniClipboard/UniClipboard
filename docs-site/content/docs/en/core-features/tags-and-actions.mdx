@@ -13,9 +13,11 @@ The built-in classifier adds tags to copied, explicitly sent, Action-generated, 
 |---|---|
 | `builtin:text` / `builtin:image` / `builtin:files` / `builtin:folder` | By content type |
 | `builtin:link` | Contains an HTTP(S) URL within the first 64 KiB of text |
-| Color, version, UUID, IPv4 | The entire trimmed text matches the format; each rule can be toggled individually |
+| Email address (`builtin:email`) | Enabled by default. Matches a complete address within the first 64 KiB of text, such as `name@example.com`. A fragment such as `@example.com` does not match. |
+| Color, version, UUID, IPv4, file path | Each rule is enabled by default and matches the entire trimmed text. |
+| JSON, tabular text, IPv6, date | Enable these rules individually. They match complete JSON objects or arrays, CSV or TSV tables, IPv6 addresses, and dates in `YYYY-MM-DD` format. |
 
-- You can add **custom regex rules** in desktop Settings to apply a specified tag to matching text. Classifier rule changes take effect **after a service restart**, and existing history keeps its original tags.
+- Open **Plugins → Content classification → Automatic tags** in Desktop to change the email and optional format rules. Open the same plugin to add **custom regex rules**. Classifier changes take effect after a service restart. Existing history keeps its tags.
 - The classifier makes no network requests and does not read file contents.
 - Tags belong to local history and do not sync; each device tags items according to its own rules.
 - Local Lua plugins can also add tags; see [Lua Plugin Development](../plugins/develop-lua).

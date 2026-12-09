@@ -81,6 +81,7 @@ paths:
   - internal/sqldb
   - plugins/examples/texttools
   - internal/plugins/builtinclassify
+  - internal/emailaddr/
   - internal/plugins/builtinpreview
   - internal/plugins/builtinsecurity
   - plugin/tags.go
@@ -177,11 +178,10 @@ credentials.
 The service assembles `builtin.security` (Guard stage, enabled by default and user-disableable via `plugins.instances."builtin.security"`) and `builtin.classify` by default. The service ignores the retired `builtin.text` instance and order entry when reading an existing configuration.
 `builtin.security` runs in the `guard` processor sub-stage before standard `annotate` processors and before commit/sync, detecting private keys, API tokens/JWTs, credentialed connection strings, secret key-value assignments, known password-manager source applications, sensitive filenames, and user-defined app/regex/keyword rules locally with zero network access. By default (`mode = "block"`), matched items set `Persist = false` and `Sync = false`.
 The classifier adds `builtin:text`, `builtin:image`, `builtin:files` or `builtin:folder` from the Engine item type on capture, explicit commit, Action results and receipt.
-It also adds `builtin:link` when the first 64 KiB of text contains an HTTP(S) URL. The optional text tools example adds `builtin:email` for email addresses.
-Its standalone Go module and manifest support GitHub source installation
-with `--path plugins/examples/texttools --build`. The example pins the SDK
-at a published commit and runs in a separate plugin process.
-The classifier runs five default full-text rules for colors, version numbers, UUIDs, IPv4 addresses and file paths. The path rule tags Unix and Windows path text with `builtin:path` alongside `builtin:text` on any host OS. The classifier trims surrounding whitespace before matching text up to 64 KiB. Each default rule has an independent switch. The classifier applies custom [regular expression rules](../contracts/plugin-contract.md#built-in-content-classification) to the original text prefix. Local Lua processors can apply tags through `ctx:add_tag` under the existing sandbox and event subscriptions. Tags belong to the local history, so each peer applies its own rules.
+It also adds `builtin:link` when the first 64 KiB of text contains an HTTP(S) URL.
+The classifier runs five default full-text rules for colors, version numbers, UUIDs, IPv4 addresses and file paths. The path rule tags Unix and Windows path text with `builtin:path` alongside `builtin:text` on any host OS. The classifier trims surrounding whitespace before matching these full-text rules. Each default rule has an independent switch.
+Email address classification is enabled by default. Desktop and the CLI can disable it and enable JSON, table text, IPv6 and date rules, which start disabled. Desktop lists these switches in the classifier's Auto Tags settings, independently of sidebar visibility. The service applies the selected rules to up to 64 KiB of plain text. The mobile binding uses the default rules. See the [classification contract](../contracts/plugin-contract.md#built-in-content-classification) for the matching details and custom regular expressions. Local Lua processors can apply tags through `ctx:add_tag` under the existing sandbox and event subscriptions. Tags belong to the local history, so each peer applies its own rules.
+The optional text tools example adds `builtin:email` independently. Its standalone Go module and manifest support GitHub source installation with `--path plugins/examples/texttools --build`. The example pins the SDK at a published commit and runs in a separate plugin process.
 These processors annotate content without changing it. The classifier performs no network or file-body reads. Changes to its rules or enablement apply after service restart. Existing history retains its stored tags.
 Tag IDs remain language-independent through storage, filtering and cleanup settings. Desktop localizes built-in labels, protects their management operations and lists them even when history is empty. Custom tag labels retain their literal names. Built-in sidebar visibility survives refresh within the current desktop session.
 

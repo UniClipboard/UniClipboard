@@ -39,6 +39,7 @@
 | [history-restore-sync](#history-restore-sync) | History restore sync policy |
 | [host-received-files](#host-received-files) | Host-owned custom receive files |
 | [interactive-device-pairing](#interactive-device-pairing) | 终端交互式设备配对全流程（出码端原地审批、加入端六位码/票据、事后审批、拒绝与安全边界） |
+| [optional-classification](#optional-classification) | Optional content classification |
 | [pair-and-sync-text](#pair-and-sync-text) | 两台设备配对批准后，文本双向同步 |
 | [peer-device-information](#peer-device-information) | Exchange peer device information and retain it across an offline restart |
 | [plugin-schema-reload](#plugin-schema-reload) | 插件设置与 Lua 热替换 |
@@ -2386,6 +2387,160 @@ u-wait unattended
 ! stderr '\[y\] Approve'
 u unattended device list --json
 stdout '"peers":\[\],"pending":\[\{'
+```
+
+</details>
+
+## optional-classification
+
+**Optional content classification**
+
+运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/optional-classification' -v`
+
+**目的**
+
+Verify opt-in tags on clipboard capture and peer receipt through real service processes.
+
+
+**流程**
+
+1. Pair two fresh nodes and copy a complete email address.
+2. Save the four opt-in rules on one node and verify the pending restart.
+3. Restart that node, copy valid and invalid examples, and filter history by tag.
+4. Disable email classification, restart, and check new and existing records.
+
+**期望**
+
+- Valid email receives its tag by default. Other valid text receives its selected tags.
+- Peers classify new records with their own settings.
+
+**不应**
+
+- Enable opt-in rules by default, accept malformed input, or rewrite existing tags.
+
+<details><summary>脚本 testdata/optional-classification.txtar</summary>
+
+```
+node-start alpha
+node-start beta
+pair alpha beta
+
+board-set alpha text default-email.txt
+board-wait beta text default-email.txt
+until alpha '^default@163\.com$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:text"'
+stdout '"builtin:email"'
+
+u alpha config apply $WORK/enabled.toml
+u alpha config --json
+stdout 'plugins.settings'
+! u alpha config apply $WORK/unknown.toml
+stderr 'unknown optional classification tag'
+! u alpha config apply $WORK/duplicate.toml
+stderr 'duplicate optional classification tag'
+
+board-set alpha text pending-email.txt
+board-wait beta text pending-email.txt
+until alpha '"pending"' h show @1
+u alpha h show @1 --json
+stdout '"builtin:email"'
+! stdout '"builtin:json"'
+node-stop alpha
+node-start alpha
+until alpha 'online' device list
+until beta 'online' device list
+u alpha config --json
+! stdout 'plugins.settings'
+
+board-set alpha text json-email.txt
+board-wait beta text json-email.txt
+until alpha '"contact"' h show @1
+u alpha h show @1 --json
+stdout '"builtin:email"'
+stdout '"builtin:json"'
+until beta '"contact"' h show @1
+u beta h show @1 --json
+stdout '"builtin:email"'
+! stdout '"builtin:json"'
+
+board-set beta text email.txt
+board-wait alpha text email.txt
+until alpha 'Contact fixture@163\.com or fixture@hotmail\.com' h show @1
+u alpha h show @1 --json
+stdout '"origin":"remote_device"'
+stdout '"builtin:email"'
+! stdout '"builtin:json"'
+u alpha h action @1 host.open/email
+stdout '"value":"mailto:fixture@163.com"'
+
+board-set alpha text csv.txt
+until alpha '^Name,Value$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:table_text"'
+
+board-set alpha text tsv.txt
+until alpha '^First\s+Second$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:table_text"'
+
+board-set alpha text ipv6.txt
+until alpha '^2001:db8::1$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:ipv6"'
+
+board-set alpha text date.txt
+until alpha '^2028-02-29$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:date"'
+
+board-set alpha text malformed-date.txt
+until alpha '^2026-02-29$' h show @1
+u alpha h show @1 --json
+! stdout '"builtin:date"'
+
+board-set alpha text malformed-table.txt
+until alpha '^Ragged,Table$' h show @1
+u alpha h show @1 --json
+! stdout '"builtin:table_text"'
+
+board-set alpha text malformed-json.txt
+until alpha 'trailing text' h show @1
+u alpha h show @1 --json
+! stdout '"builtin:json"'
+
+board-set alpha text ipv4.txt
+until alpha '^192\.0\.2\.1$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:ipv4"'
+! stdout '"builtin:ipv6"'
+
+board-set alpha text unsupported.txt
+until alpha '^@163\.com  @hotmail\.com$' h show @1
+u alpha h show @1 --json
+! stdout '"builtin:(email|email_domain)"'
+
+board-set alpha text excluded.txt
+until alpha '^192\.0\.2\.0/24$' h show @1
+u alpha h show @1 --json
+! stdout '"builtin:(ipv4|ipv6|network_prefix|code)"'
+
+u alpha config apply $WORK/email-disabled.toml
+node-stop alpha
+node-start alpha
+board-set alpha text disabled-email.txt
+until alpha '^disabled@163\.com$' h show @1
+u alpha h show @1 --json
+! stdout '"builtin:email"'
+u alpha h list --tag builtin:email --json
+stdout '"builtin:email"'
+u alpha h list --tag builtin:json --json
+stdout '"builtin:json"'
+
+board-set alpha text array.txt
+until alpha '^\[1,2\]$' h show @1
+u alpha h show @1 --json
+stdout '"builtin:json"'
 ```
 
 </details>

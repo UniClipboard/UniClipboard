@@ -29,7 +29,7 @@ description: unic 全部子命令、别名、参数、JSON 输出与退出码。
 | `0` | 完成 |
 | `1` | 失败 |
 | `2` | 用法错误 |
-| `3` | 迁移部分完成 |
+| `3` | v1 迁移或外部历史导入部分完成 |
 | `4` | 已提交但未完成（发送、批准或等待窗口未完成；临时传输被取消或未送达） |
 | `5` | 命令完成，但停止临时 `unicd` 失败 |
 | `6` | 需要先完成初始化（`migration_required`），运行 `unic init` 或 `unic migrate` |
@@ -76,7 +76,7 @@ unic recv dismiss ID
 
 ## history（h）
 
-需求：`service`；`use` 为 `service+clipboard`，`action --apply` 同样提升为 `service+clipboard`。`unic history help` 为本地命令。
+需求：一般历史命令为 `service`；`import` 为 `offline`；`use` 为 `service+clipboard`，`action --apply` 同样提升为 `service+clipboard`。`unic history help` 为本地命令。
 
 | 子命令 | 用法 | 说明 |
 |---|---|---|
@@ -89,8 +89,13 @@ unic recv dismiss ID
 | `expire` | `expire ref DURATION\|never` | 如 `24h`、`7d`、`never` |
 | `export` | `export ref --output DIR` | 写出用户拥有的副本，不覆盖已有文件 |
 | `action` | `action ref [KEY] [--apply] [--request-id KEY]` | 运行插件 Action；不给 `KEY` 时列出可用 Action；`--apply` 把结果写入剪贴板 |
+| `import` | `import --source FILE [--plugin ID] [--copy-files] [--retention preserve\|current] [--preview] [--yes] [--json]` | 离线预览并导入外部应用的历史 |
 
 `use` 与 `action --apply` 需要桌面版的剪贴板适配器；纯无头环境中会报告不可用。参见 [标签与 Action](../core-features/tags-and-actions) 和 [搜索语法](../reference/search-syntax)。
+
+`import` 要求已初始化的数据目录，并且目标目录的 `unicd` 已停止。先安装导入插件。`--plugin` 默认为 `unic.importer`；该插件仅支持 macOS 上匹配已验证结构的 Maccy SwiftData 数据库。`--source` 指向来源 `Storage.sqlite` 文件。先用 `--preview` 查看记录数量和自动清理影响；加 `--copy-files` 可评估当前可读取的文件引用。预览不会写入历史。实际导入会先显示预览，再要求在终端输入 `yes`；非交互运行时须加 `--yes`。
+
+`--copy-files` 会复制当前仍可读取的文件引用内容，默认不复制。`--retention preserve` 是默认值，会关闭目标历史的自动清理；`--retention current` 保留当前清理策略，可能在重开目标后删除旧记录。`--json` 将预览和结果写为 JSON，并将进度写到 stderr。重复导入会跳过已处理的来源记录；部分完成返回退出码 `3`。参见[插件市场](../plugins/marketplace)。
 
 ## device
 

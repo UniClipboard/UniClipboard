@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,6 +38,30 @@ type pluginInstallTask struct {
 
 func pluginConfigurable(info api.PluginInfo) bool {
 	return info.HasSettings || info.NeedsSettings || slices.Contains(info.Capabilities, "sync_backend")
+}
+
+func isHistoryImporter(info api.PluginInfo) bool {
+	return slices.Contains(info.Capabilities, plugin.CapHistoryImporter)
+}
+
+func marketplaceSupportsCurrentOS(entry api.MarketplaceEntry) bool {
+	return len(entry.Platforms) == 0 || slices.Contains(entry.Platforms, runtime.GOOS)
+}
+
+func (d *viewState) marketplacePlatformLabel(entry api.MarketplaceEntry) string {
+	if len(entry.Platforms) != 1 {
+		return ""
+	}
+	switch entry.Platforms[0] {
+	case "darwin":
+		return d.tr("仅 macOS")
+	case "windows":
+		return d.tr("仅 Windows")
+	case "linux":
+		return d.tr("仅 Linux")
+	default:
+		return ""
+	}
 }
 
 func manualInstallDisplayName(repo string) string {
@@ -163,6 +188,8 @@ func (d *viewState) categoryLabel(cat string) string {
 		return d.tr("智能整理")
 	case "sync":
 		return d.tr("同步扩展")
+	case "import":
+		return d.tr("导入与迁移")
 	default:
 		return d.tr("全部")
 	}
@@ -429,6 +456,8 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 			case info.NeedsSettings:
 				status = desktopkit.ToastInformation
 				notice = name + " · " + d.tr("需要配置")
+			case isHistoryImporter(info):
+				notice = fmt.Sprintf(d.tr("已安装「%s」，可按需导入历史。"), name)
 			case req.Replace && info.Restart:
 				notice = fmt.Sprintf(d.tr("已更新「%s」，请重启桌面端生效。"), name)
 			case req.Replace:
@@ -639,7 +668,7 @@ func (d *viewState) updateMarketplacePlugin(entry api.MarketplaceEntry, name str
 
 func (d *viewState) updateAllMarketplacePlugins() {
 	for _, entry := range d.live.marketplace.Plugins {
-		if inst, ok := d.installedExternalPlugin(entry.ID); ok && d.marketplaceUpdateAvailable(inst, entry) {
+		if inst, ok := d.installedExternalPlugin(entry.ID); ok && marketplaceSupportsCurrentOS(entry) && d.marketplaceUpdateAvailable(inst, entry) {
 			name, _ := d.pluginDisplay(inst)
 			d.updateMarketplacePlugin(entry, name)
 		}
@@ -729,6 +758,7 @@ func (d *viewState) marketplaceFilters(c *ui.Context, k desktopkit.Kit) {
 		{"text", "文本效率"},
 		{"organize", "智能整理"},
 		{"sync", "同步扩展"},
+		{"import", "导入与迁移"},
 	}
 
 	ui.Column(c.Key("market-header")).Padding(12, 18, 12, 18).Gap(10).Background(deviceToolbarBg(k)).InsetShadow(0, -1, 0, 0, k.Color("separator-border")).Shrink(0).Children(func() {
@@ -816,6 +846,9 @@ func (d *viewState) marketplaceCard(c *ui.Context, k desktopkit.Kit, entry api.M
 						if entry.Official {
 							k.Tag(c.Key("off"), d.tr("官方"), desktopkit.TagProps{Color: "blue"})
 						}
+						if platform := d.marketplacePlatformLabel(entry); platform != "" {
+							k.Tag(c.Key("platform"), platform, desktopkit.TagProps{Color: "gray"})
+						}
 					})
 					if installing {
 						lbl := d.tr("正在安装")
@@ -823,15 +856,17 @@ func (d *viewState) marketplaceCard(c *ui.Context, k desktopkit.Kit, entry api.M
 							lbl = d.tr("正在更新")
 						}
 						k.Tag(c.Key("st"), lbl, desktopkit.TagProps{Color: "blue"}).Shrink(0)
+					} else if !marketplaceSupportsCurrentOS(entry) {
+						k.Tag(c.Key("st"), d.tr("此平台不可用"), desktopkit.TagProps{Color: "gray"}).Shrink(0)
 					} else if canUpdate {
 						k.Tag(c.Key("st"), d.tr("可更新"), desktopkit.TagProps{Color: "green"}).Shrink(0)
 					} else if isInstalled {
 						lbl := d.tr("已安装")
-						if inst.Configured {
+						if inst.Configured && !isHistoryImporter(inst) {
 							lbl = d.tr("已启用")
 						}
 						k.Tag(c.Key("st"), lbl, desktopkit.TagProps{Color: "green"}).Shrink(0)
-					} else if entry.ZeroConfig {
+					} else if entry.ZeroConfig && !slices.Contains(entry.Capabilities, plugin.CapHistoryImporter) {
 						k.Tag(c.Key("zc"), d.tr("免配置"), desktopkit.TagProps{Color: "gray"}).Shrink(0)
 					}
 				})
@@ -866,6 +901,7 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 	canUpdate := isInstalled && d.marketplaceUpdateAvailable(inst, entry)
 	installTask := d.pluginInstallTask(entry.ID)
 	installing := installTask != nil
+	platformSupported := marketplaceSupportsCurrentOS(entry)
 	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
 
 	k.Scroll(c.Key("scroll")).Role(ui.RoleRegion).Label(entry.Name).Grow(1).MinHeight(0).Children(func() {
@@ -878,6 +914,9 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 						k.Text(c.Key("name"), entry.Name, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true})
 						if entry.Official {
 							k.Tag(c.Key("off"), d.tr("官方"), desktopkit.TagProps{Color: "blue"})
+						}
+						if platform := d.marketplacePlatformLabel(entry); platform != "" {
+							k.Tag(c.Key("platform"), platform, desktopkit.TagProps{Color: "gray"})
 						}
 					})
 					sub := entry.Author + " · v" + entry.Version
@@ -901,7 +940,7 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 						if k.Button(c.Key("m-install-cancel"), cancelLabel, desktopkit.ButtonProps{Busy: installTask.cancelling, Disabled: installTask.cancelling}).Clicked() {
 							d.cancelPluginInstall(entry.ID)
 						}
-					} else if k.Button(c.Key("m-install"), d.tr("安装"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconDownload}).Clicked() {
+					} else if k.Button(c.Key("m-install"), d.tr("安装"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconDownload, Disabled: !platformSupported}).Clicked() && platformSupported {
 						d.installMarketplacePlugin(api.PluginInstallRequest{
 							Repository: entry.Repository,
 							Ref:        entry.Ref,
@@ -920,11 +959,15 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 							if k.Button(c.Key("m-update-cancel"), cancelLabel, desktopkit.ButtonProps{Busy: installTask.cancelling, Disabled: installTask.cancelling}).Clicked() {
 								d.cancelPluginInstall(entry.ID)
 							}
-						} else if k.Button(c.Key("m-update"), fmt.Sprintf(d.tr("更新至 v%s"), entry.Version), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconUpdate, Disabled: l.showBusy()}).Clicked() && !l.busy {
+						} else if k.Button(c.Key("m-update"), fmt.Sprintf(d.tr("更新至 v%s"), entry.Version), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconUpdate, Disabled: l.showBusy() || !platformSupported}).Clicked() && !l.busy && platformSupported {
 							d.updateMarketplacePlugin(entry, entry.Name)
 						}
 					}
-					if !inst.Configured || inst.LiveStart && inst.RunningVersion == "" && !inst.NeedsSettings {
+					if isHistoryImporter(inst) {
+						if k.Button(c.Key("m-import"), d.tr("导入历史"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconFolder, Disabled: l.openHistoryImport == nil || l.showBusy() || installing || !platformSupported}).Clicked() && !l.busy && !installing && platformSupported && l.openHistoryImport != nil {
+							l.openHistoryImport(inst.ID)
+						}
+					} else if !inst.Configured || inst.LiveStart && inst.RunningVersion == "" && !inst.NeedsSettings {
 						label := "启用"
 						if inst.LiveStart && inst.RunningVersion == "" {
 							label = "启动"
@@ -937,7 +980,7 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 							d.setExternalPluginEnabled(cfg, inst.ID, false)
 						}
 					}
-					if pluginConfigurable(inst) {
+					if !isHistoryImporter(inst) && pluginConfigurable(inst) {
 						label, icon := "选项", desktopkit.IconSettings
 						if isWeType(inst) && inst.Configured && d.channelForPlugin(inst.ID) == nil {
 							label, icon = "加入共享空间", desktopkit.IconLink

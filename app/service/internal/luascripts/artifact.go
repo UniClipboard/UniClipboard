@@ -87,7 +87,7 @@ func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m
 		}
 		return errors.New("plugin build requires a local Go toolchain")
 	}
-	if err := run("build", "-mod=readonly", "-o", out, m.Package).Run(); err != nil {
+	if err := run("build", "-trimpath", "-mod=readonly", "-o", out, m.Package).Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

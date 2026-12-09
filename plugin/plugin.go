@@ -29,6 +29,9 @@ const (
 	// CapEnricher asynchronously derives searchable text, tags and versioned
 	// preview annotations after a history item commits.
 	CapEnricher = "enricher"
+	// CapHistoryImporter reads an external history archive only when the host
+	// explicitly starts an import. It must be the plugin's only capability.
+	CapHistoryImporter = "history_importer"
 )
 
 // Processor stages control coarse execution order inside the processing

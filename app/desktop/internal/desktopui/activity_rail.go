@@ -346,21 +346,22 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 		}
 		icon, tone := pluginPresentationIcon(cat.Category, item.Capabilities, item.Icon, cat.Icon)
 		img := d.installedPluginImage(item, cat)
+		active := item.Configured || isHistoryImporter(item)
 		ind := desktopkit.StatusNeutral
 		switch {
 		case d.marketplaceUpdateAvailable(item, cat):
 			ind = desktopkit.StatusInfo
-		case item.Configured:
+		case item.Configured && !isHistoryImporter(item):
 			ind = desktopkit.StatusPositive
 		}
 		extItems = append(extItems, desktopkit.SidebarNavItem{
 			ID:        item.ID,
 			Label:     displayName,
 			Icon:      icon,
-			Muted:     !item.Configured,
+			Muted:     !active,
 			Indicator: &ind,
 			Leading: func() {
-				pluginSidebarIcon(c.Key("sb-ico-"+item.ID), k, icon, tone, img, !item.Configured)
+				pluginSidebarIcon(c.Key("sb-ico-"+item.ID), k, icon, tone, img, !active)
 			},
 		})
 	}

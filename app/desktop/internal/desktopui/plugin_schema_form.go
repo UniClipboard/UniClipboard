@@ -62,6 +62,12 @@ func (f *pluginSettingsForm) isDirty() bool {
 }
 
 func (d *viewState) externalPluginStatus(item api.PluginInfo) (string, desktopkit.StatusTone) {
+	if isHistoryImporter(item) {
+		if catalog, ok := d.installedPluginCatalog(item); ok && !marketplaceSupportsCurrentOS(catalog) {
+			return d.tr("此平台不可用"), desktopkit.StatusWarning
+		}
+		return d.tr("按需使用"), desktopkit.StatusNeutral
+	}
 	if item.NeedsSettings {
 		return d.tr("需要配置"), desktopkit.StatusWarning
 	}
@@ -149,6 +155,8 @@ func (d *viewState) externalPluginCapsLabel(item api.PluginInfo) string {
 			parts = append(parts, d.tr("异步富化")+" (Enricher)")
 		case plugin.CapAction:
 			parts = append(parts, d.tr("动作")+" (Action)")
+		case plugin.CapHistoryImporter:
+			parts = append(parts, d.tr("历史导入"))
 		default:
 			parts = append(parts, capName)
 		}
@@ -172,11 +180,12 @@ func (d *viewState) externalPluginUpdateButton(c *ui.Context, k desktopkit.Kit, 
 		return
 	}
 	dirty := d.pluginSettings.form != nil && d.pluginSettings.form.isDirty()
-	props := desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy() || dirty}
+	platformSupported := marketplaceSupportsCurrentOS(cat)
+	props := desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy() || dirty || !platformSupported}
 	if dirty {
 		props.Tooltip = d.tr("有未保存的更改。")
 	}
-	if k.Button(c.Key("update"), fmt.Sprintf(d.tr("更新至 v%s"), cat.Version), props).Clicked() && !d.live.busy && !dirty {
+	if k.Button(c.Key("update"), fmt.Sprintf(d.tr("更新至 v%s"), cat.Version), props).Clicked() && !d.live.busy && !dirty && platformSupported {
 		d.updateMarketplacePlugin(cat, title)
 	}
 }
@@ -244,6 +253,8 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	isProcessor := slices.Contains(item.Capabilities, plugin.CapProcessor)
 	isGuard := isProcessor && item.ProcessorStage == plugin.ProcessorStageGuard
 	isSyncBackend := slices.Contains(item.Capabilities, "sync_backend")
+	isImporter := isHistoryImporter(item)
+	platformSupported := !hasCat || marketplaceSupportsCurrentOS(cat)
 	canUpdate := d.marketplaceUpdateAvailable(item, cat)
 	updateTask := d.pluginInstallTask(pluginImplementationID(item))
 	updating := updateTask != nil
@@ -252,8 +263,13 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	badges := []pluginHeaderBadge{
 		{text: badge, color: badgeColor},
 	}
-	if hasCat && cat.ZeroConfig {
+	if hasCat && cat.ZeroConfig && !isImporter {
 		badges = append(badges, pluginHeaderBadge{text: d.tr("免配置"), color: "gray"})
+	}
+	if hasCat {
+		if platform := d.marketplacePlatformLabel(cat); platform != "" {
+			badges = append(badges, pluginHeaderBadge{text: platform, color: "gray"})
+		}
 	}
 	if isGuard {
 		badges = append(badges, pluginHeaderBadge{text: d.tr("前置拦截"), color: "purple"})
@@ -273,9 +289,15 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 			if canUpdate || updating {
 				d.externalPluginUpdateButton(c, k, cat, title, updateTask)
 			}
-			on := item.Configured
-			if k.Switch(c.Key("header-enable"), &on, desktopkit.SwitchProps{Label: d.tr("启用"), Disabled: l.showBusy() || updating}).Changed() && !l.busy && !updating {
-				d.setExternalPluginEnabled(cfg, item.ID, on)
+			if isImporter {
+				if k.Button(c.Key("header-import"), d.tr("导入历史"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconFolder, Disabled: l.openHistoryImport == nil || l.showBusy() || updating || !platformSupported}).Clicked() && !l.busy && !updating && platformSupported && l.openHistoryImport != nil {
+					l.openHistoryImport(item.ID)
+				}
+			} else {
+				on := item.Configured
+				if k.Switch(c.Key("header-enable"), &on, desktopkit.SwitchProps{Label: d.tr("启用"), Disabled: l.showBusy() || updating}).Changed() && !l.busy && !updating {
+					d.setExternalPluginEnabled(cfg, item.ID, on)
+				}
 			}
 		},
 	)
@@ -303,7 +325,7 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 		d.externalPluginProcessorPolicy(c, k, item, cfg, isGuard)
 	}
 
-	if !item.HasSettings && !isSyncBackend {
+	if !item.HasSettings && !isSyncBackend && !isImporter {
 		pluginZeroConfigCard(
 			c.Key("external-zero-config"),
 			k,
@@ -389,7 +411,9 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 		facts := []desktopkit.Fact{
 			{ID: "id", Label: d.tr("插件标识"), Value: item.ID, Monospace: true},
 			{ID: "ver", Label: d.tr("安装版本"), Value: "v" + item.Version, Monospace: true},
-			{ID: "run", Label: d.tr("运行版本"), Value: runningVer, Monospace: true},
+		}
+		if !isImporter {
+			facts = append(facts, desktopkit.Fact{ID: "run", Label: d.tr("运行版本"), Value: runningVer, Monospace: true})
 		}
 		if isProcessor {
 			stageLabel := d.tr("常规处理（annotate）")

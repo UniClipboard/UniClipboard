@@ -62,7 +62,7 @@ const helpExitCodesText = `Exit codes:
   0   Done
   1   Operation failed
   2   Usage or argument error
-  3   v1 migration partially completed
+  3   History import or v1 migration partially completed
   4   Committed locally, but send/pairing/stream did not complete
   5   Command finished, but temporary unicd cleanup failed
   6   Profile not initialized (run ` + "`unic init`" + ` or ` + "`unic migrate`" + `)
@@ -290,6 +290,8 @@ func helpForCommand(name string) (string, bool) {
 		return externalAPIUsage, true
 	case "history", "history help":
 		return historyUsage, true
+	case "history import":
+		return historyImportUsage, true
 	case "plugin":
 		return pluginUsage, true
 	case "migrate":

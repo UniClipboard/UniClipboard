@@ -94,6 +94,7 @@ type session struct {
 	exited      chan struct{}
 	actions     sync.Map // run_action request ID -> *collector
 	enrichments sync.Map // enrich request ID -> *enrichCollector
+	imports     sync.Map // importer.next request ID -> *importCollector
 }
 
 // Proxy is the engine-facing side of one plugin process.
@@ -126,7 +127,9 @@ type Proxy struct {
 	rgrants   map[string]*recvGrant
 	recvs     map[uint64]*activeRecv
 
-	applyGate chan struct{} // serializes ApplyState
+	applyGate   chan struct{} // serializes ApplyState
+	importMu    sync.Mutex
+	importState importCursorState
 }
 
 // ErrUnavailable is returned while the process is down or has exhausted its
@@ -139,6 +142,12 @@ func New(spec Spec, opts Options) plugin.Plugin {
 	opts.fill()
 	p := &Proxy{spec: spec, opts: opts, gate: make(chan struct{}, 1), applyGate: make(chan struct{}, 1), stop: make(chan struct{})}
 	has := func(c string) bool { return slices.Contains(spec.Expected.Capabilities, c) }
+	if slices.Equal(spec.Expected.Capabilities, []string{plugin.CapHistoryImporter}) {
+		return struct {
+			*Proxy
+			importM
+		}{p, importM{p}}
+	}
 	if has(plugin.CapSyncBackend) && spec.Expected.TransportKind == plugin.TransportPeerSessions && !spec.Expected.ExternalChannels {
 		return struct {
 			*Proxy
@@ -571,6 +580,12 @@ func (p *Proxy) onExit(s *session) {
 
 // failLocked records a crash and either schedules a restart or gives up.
 func (p *Proxy) failLocked() {
+	// A one-shot importer cannot resume a snapshot in a new process. The
+	// coordinator may explicitly open a fresh process for a retry.
+	if slices.Equal(p.spec.Expected.Capabilities, []string{plugin.CapHistoryImporter}) {
+		p.state = stUnavailable
+		return
+	}
 	now := time.Now()
 	p.crashes = append(slices.DeleteFunc(p.crashes, func(t time.Time) bool { return now.Sub(t) > p.opts.RestartWindow }), now)
 	if len(p.crashes) > p.opts.MaxRestarts {
@@ -678,6 +693,13 @@ func (p *Proxy) handle(s *session, ctx context.Context, c *rpc.Call) (any, error
 	case rpc.MethodOpenEnrichPart:
 		return p.openEnrichPart(s, ctx, c)
 	case rpc.MethodStream:
+		var d rpc.StreamDesc
+		if rpc.Decode(c.Params, &d) != nil {
+			return nil, rpc.NewError(rpc.CodeInvalidArgument)
+		}
+		if d.Purpose == rpc.PurposeImportPart {
+			return p.openImportStream(s, c, d)
+		}
 		return p.openActionStream(s, c)
 	}
 	return nil, rpc.NewError(rpc.CodeUnsupported)

@@ -29,9 +29,10 @@ const (
 	marketplaceCacheTTL  = 15 * time.Minute
 	marketplaceMaxBytes  = 512 << 10
 	marketplaceMaxItems  = 256
+	marketplaceFetchTime = 4 * time.Second
 )
 
-var validMarketplaceCategories = []string{"share", "text", "organize", "sync"}
+var validMarketplaceCategories = []string{"share", "text", "organize", "sync", "import"}
 
 //go:embed marketplace_i18n.json
 var bundledMarketplaceTranslations []byte
@@ -94,6 +95,26 @@ func BundledMarketplace() api.PluginMarketplace {
 				BuildFallback: true,
 				Capabilities:  []string{"action"},
 			},
+			{
+				ID:            "unic.importer",
+				Name:          "Maccy History Importer",
+				Icon:          "folder",
+				Author:        "UniClipboard Official",
+				Official:      true,
+				Category:      "import",
+				Platforms:     []string{"darwin"},
+				Version:       "0.1.0",
+				Summary:       "Import supported Maccy SwiftData clipboard history into local UniClipboard history.",
+				Description:   "Select a Maccy Storage.sqlite file, review the metadata preview, then import records into local history. Unknown source schemas are rejected before import.",
+				Highlights:    []string{"Runs only when you start an import", "Preserves source times and pinned favorites", "Can copy currently readable file references"},
+				HowTo:         []string{"Install the importer", "Open Settings > Storage & Backup > Import history and select a Maccy Storage.sqlite file", "Review the preview and retention choice, then confirm the import"},
+				Privacy:       "Reads the selected local Maccy store only after you start an import. Imported records do not enter the system clipboard or sync.",
+				ZeroConfig:    true,
+				Repository:    "https://github.com/UniClipboard/unic-plugin-importer",
+				Ref:           "6eacca5e6837d8dc1cc055b39a748d8c2e0a31e7",
+				BuildFallback: true,
+				Capabilities:  []string{"history_importer"},
+			},
 		},
 	}
 	for i := range cat.Plugins {
@@ -146,7 +167,7 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 		if rec, err := readMarketplaceCache(cachePath); err == nil {
 			cached = &rec
 			if !refresh && time.Since(rec.FetchedAt) < marketplaceCacheTTL {
-				out := rec.Catalog
+				out := withBundledOfficial(rec.Catalog, bundled)
 				out.Source = "cache"
 				out.Warning = ""
 				return out
@@ -171,11 +192,11 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 		if cachePath != "" {
 			_ = writeMarketplaceCache(cachePath, marketplaceCacheRecord{FetchedAt: time.Now().UTC(), Catalog: remote})
 		}
-		return remote
+		return withBundledOfficial(remote, bundled)
 	}
 
 	if cached != nil {
-		out := cached.Catalog
+		out := withBundledOfficial(cached.Catalog, bundled)
 		out.Source = "cache"
 		out.Warning = "未能连接在线插件市场，当前展示上次缓存目录。"
 		return out
@@ -183,6 +204,23 @@ func FetchMarketplaceWithMirror(ctx context.Context, root string, refresh bool, 
 
 	bundled.Warning = "未能连接在线插件市场，当前展示内置官方推荐目录。"
 	return bundled
+}
+
+// withBundledOfficial keeps the built-in official catalog as a minimum.
+// A remote or cached entry with the same ID takes precedence.
+func withBundledOfficial(cat, bundled api.PluginMarketplace) api.PluginMarketplace {
+	seen := make(map[string]bool, len(cat.Plugins))
+	for _, entry := range cat.Plugins {
+		seen[entry.ID] = true
+	}
+	for _, entry := range bundled.Plugins {
+		if !entry.Official || seen[entry.ID] || len(cat.Plugins) >= marketplaceMaxItems {
+			continue
+		}
+		cat.Plugins = append(cat.Plugins, entry)
+		seen[entry.ID] = true
+	}
+	return cat
 }
 
 func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarketplace, error) {
@@ -193,7 +231,7 @@ func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarke
 	if u.Scheme != "https" && (u.Scheme != "http" || !isLoopbackHost(u.Hostname())) {
 		return api.PluginMarketplace{}, errors.New("marketplace registry URL must use https")
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, marketplaceFetchTime)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -202,7 +240,7 @@ func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarke
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "unic-desktop/plugin-marketplace")
 	client := &http.Client{
-		Timeout: 8 * time.Second,
+		Timeout: marketplaceFetchTime,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || next.URL.User != nil {
 				return errors.New("unexpected marketplace redirect")
@@ -287,6 +325,16 @@ func validateMarketplace(cat api.PluginMarketplace) error {
 		}
 		if !slices.Contains(validMarketplaceCategories, p.Category) {
 			return errors.New("invalid marketplace plugin category")
+		}
+		if len(p.Platforms) > 3 {
+			return errors.New("invalid marketplace plugin platforms")
+		}
+		platforms := make(map[string]bool, len(p.Platforms))
+		for _, platform := range p.Platforms {
+			if !slices.Contains([]string{"darwin", "windows", "linux"}, platform) || platforms[platform] {
+				return errors.New("invalid marketplace plugin platforms")
+			}
+			platforms[platform] = true
 		}
 		if _, err := openGitHub(p.Repository); err != nil {
 			return errors.New("invalid marketplace plugin repository")

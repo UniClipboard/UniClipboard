@@ -73,6 +73,7 @@ type MarketplaceEntry struct {
 	Author        string                     `json:"author"`
 	Official      bool                       `json:"official,omitempty"`
 	Category      string                     `json:"category"`
+	Platforms     []string                   `json:"platforms,omitempty"`
 	Version       string                     `json:"version"`
 	Summary       string                     `json:"summary"`
 	Description   string                     `json:"description,omitempty"`

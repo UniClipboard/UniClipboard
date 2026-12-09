@@ -198,6 +198,10 @@ State 新增 `HistoryRevision`，不嵌入全量历史。历史增删改在持�
 
 容量下限、旧格式解锁、目录 ZIP 与完成校验见[0011](../decisions/proposed/0011-v1-history-migration.md)。旧密码与旧源目录均不进入 SDK 请求。
 
+`ImportHistory` validates `ContentInput.SourceApplication` and stores its bounded encoded identity on the imported item. It validates imported text and HTML as UTF-8 and checks PNG encoding with the same decoder configuration check used by ordinary content intake. It keeps the Engine's MIME, representation-size, file-size, part-count, tag, and 4 GiB per-item limits. It rejects an accumulated byte count that would overflow the store's persistent import-capacity floor. It does not reject an otherwise valid archive solely because it exceeds the initial normal history byte budget: each successful import transaction raises the durable floor that the next Engine opening uses. The host previews required capacity and obtains confirmation before writing; the offline method still performs no ordinary history eviction.
+
+A history importer reads source data through the [on-demand importer contract](plugin-contract.md#on-demand-history-importer). The host owns the destination and passes each ready source record into `ImportHistory` with its opaque source mapping, original timestamps, tags, application identity, and owned Part readers. The importer cannot call `ImportHistory` or write the target store. The host counts unsupported, missing, oversized, and changed source records separately. A completed import verifies committed records after reopening the Engine under the destination's ordinary cleanup policy. A partial, cancelled, or failed import keeps committed mappings for an explicit idempotent retry; it neither overwrites target edits nor revives a deleted target item.
+
 存储共享预算压力触发的自有历史淘汰，在删除提交成功后与配额淘汰一样发布每条 ID 的 `clipboard.deleted` 只读通知；删除失败不发。通知仍遵守 observer 有界队列与尽力交付语义。
 
 ## Received-file storage classes and restore sends (0016)

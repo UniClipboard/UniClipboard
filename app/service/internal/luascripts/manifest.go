@@ -40,6 +40,12 @@ func (m Manifest) validate(installed bool) error {
 	if !validIcon(m.Icon) && !validIconPath(m.Icon) {
 		return errors.New("invalid plugin icon")
 	}
+	if slices.Contains(m.Capabilities, plugin.CapHistoryImporter) &&
+		(m.Kind != "go" || !slices.Equal(m.Capabilities, []string{plugin.CapHistoryImporter}) ||
+			m.ProcessorStage != "" || len(m.Events) != 0 || len(m.Actions) != 0 || m.Enricher != nil ||
+			m.TransportKind != "" || m.ExternalChannels || m.RemoteRevocation || m.ImageFilesAsImages || m.DefaultChannel != "") {
+		return errors.New("history importer must be an exclusive Go capability")
+	}
 	if m.SettingsSchema != "" && !localPath(m.SettingsSchema) ||
 		m.SettingsSHA256 != "" && (m.SettingsSchema == "" || !hashPattern.MatchString(m.SettingsSHA256)) {
 		return errors.New("invalid settings schema declaration")

@@ -66,6 +66,9 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 	for id, s := range found {
 		running, active := n.runningPlugins[id]
 		wanted := slices.Contains(enabled, id)
+		if slices.Contains(s.Manifest.Capabilities, plugin.CapHistoryImporter) {
+			wanted = false
+		}
 		needsSettings := false
 		if wanted && !active && s.Schema != nil {
 			_, err := s.RuntimeConfig(n.luaDir, nil)
@@ -242,6 +245,12 @@ func (n *Node) RollbackPlugin(_ context.Context, id string) (api.PluginInfo, err
 }
 
 func (n *Node) setPluginEnabledLocked(id string, on bool) error {
+	if on {
+		found, _ := luascripts.Scan(n.luaDir)
+		if s, ok := found[id]; ok && slices.Contains(s.Manifest.Capabilities, plugin.CapHistoryImporter) {
+			return &api.Error{Status: 400, Reason: "unsupported", Message: "history importer runs on demand"}
+		}
+	}
 	st := n.cfg.State()
 	cfg := st.Config
 	cfg.Plugins.Lua = slices.DeleteFunc(slices.Clone(cfg.Plugins.Lua), func(x string) bool { return x == id })

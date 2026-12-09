@@ -200,6 +200,9 @@ const (
 	MethodCloseEnrichPart = "enrich.close_part"
 	MethodOnEvent         = "plugin.on_event"
 	MethodNotify          = "host.notify"
+	MethodOpenImport      = "importer.open"
+	MethodNextImport      = "importer.next"
+	MethodCloseImport     = "importer.close"
 
 	// External-channel sync backend profile (sync-backend-contract §6a).
 	MethodSubmit           = "backend.submit"            // Engine→plugin
@@ -305,6 +308,7 @@ const (
 	PurposeEnrichText  = "enrich_text"
 	PurposeEnrichPart  = "enrich_part"
 	PurposeEnrichAsset = "enrich_asset"
+	PurposeImportPart  = "import_part"
 	// Sync backends only.
 	PurposeSyncPart    = "sync_part"    // Engine→plugin, content to send
 	PurposeReceivePart = "receive_part" // plugin→Engine, content that arrived

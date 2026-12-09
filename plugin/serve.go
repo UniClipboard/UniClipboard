@@ -109,10 +109,11 @@ type server struct {
 	ready chan struct{} // closed once conn is set
 	gate  chan struct{} // Process/Run run one at a time
 
-	mu      sync.Mutex
-	state   int // 0 new, 1 initialized, 2 started, 3 closed
-	events  []string
-	closing bool
+	mu         sync.Mutex
+	state      int // 0 new, 1 initialized, 2 started, 3 closed
+	events     []string
+	closing    bool
+	importOpen bool // importer operation, serialized by gate
 
 	peer       peerState
 	notifyMu   sync.Mutex
@@ -156,6 +157,12 @@ func (s *server) handle(ctx context.Context, c *rpc.Call) (any, error) {
 		res, err = s.pairingAddress(ctx, c)
 	case rpc.MethodConnect:
 		res, err = s.connectPeer(ctx, c)
+	case rpc.MethodOpenImport:
+		res, err = s.openImport(ctx, c)
+	case rpc.MethodNextImport:
+		res, err = s.nextImport(ctx, c)
+	case rpc.MethodCloseImport:
+		res, err = s.closeImport(ctx)
 	default:
 		return nil, rpc.NewError(rpc.CodeUnsupported)
 	}

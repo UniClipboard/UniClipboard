@@ -29,7 +29,7 @@ This page is compiled from the command table in the `unic` source. Run `unic hel
 | `0` | Completed |
 | `1` | Failed |
 | `2` | Usage error |
-| `3` | Migration partially completed |
+| `3` | v1 migration or external history import partially completed |
 | `4` | Committed but incomplete (send, approval, or wait window did not complete; one-off transfer cancelled or undelivered) |
 | `5` | Command completed, but stopping the temporary `unicd` failed |
 | `6` | Initialization required (`migration_required`); run `unic init` or `unic migrate` |
@@ -76,7 +76,7 @@ Requirement: `service`.
 
 ## history (h)
 
-Requirement: `service`; `use` requires `service+clipboard`, and `action --apply` also elevates to `service+clipboard`. `unic history help` is `local`.
+Requirement: most history commands are `service`; `import` is `offline`; `use` requires `service+clipboard`, and `action --apply` also elevates to `service+clipboard`. `unic history help` is `local`.
 
 | Subcommand | Usage | Description |
 |---|---|---|
@@ -89,8 +89,13 @@ Requirement: `service`; `use` requires `service+clipboard`, and `action --apply`
 | `expire` | `expire ref DURATION\|never` | e.g. `24h`, `7d`, `never` |
 | `export` | `export ref --output DIR` | Write user-owned copies without overwriting existing files |
 | `action` | `action ref [KEY] [--apply] [--request-id KEY]` | Run a plugin Action; omit `KEY` to list available Actions; `--apply` writes the result to the clipboard |
+| `import` | `import --source FILE [--plugin ID] [--copy-files] [--retention preserve\|current] [--preview] [--yes] [--json]` | Preview and import another app's history offline |
 
 `use` and `action --apply` require the Desktop clipboard adapter and report unavailable in a pure headless environment. See [Tags and Actions](../core-features/tags-and-actions) and [Search Syntax](../reference/search-syntax).
+
+`import` requires an initialized profile and a stopped `unicd` for the target directory. Install an importer first. `--plugin` defaults to `unic.importer`; this plugin supports Maccy SwiftData stores matching its verified schema on macOS only. Point `--source` to the source `Storage.sqlite` file. Run `--preview` first to inspect record counts and cleanup impact; add `--copy-files` to evaluate readable file references. Preview does not write history. An actual import shows the preview before asking you to type `yes` in a terminal; use `--yes` for a non-interactive run.
+
+`--copy-files` copies the current bytes of readable file references; it is off by default. `--retention preserve` is the default and disables automatic history cleanup in the target; `--retention current` keeps the current cleanup policy and may remove old records when the target reopens. `--json` writes the preview and report as JSON, with progress on stderr. Repeating an import skips previously processed source records. A partial import exits with code `3`. See [Plugin Marketplace](../plugins/marketplace).
 
 ## device
 

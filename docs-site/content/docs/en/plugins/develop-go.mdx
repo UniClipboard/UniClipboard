@@ -11,9 +11,9 @@ Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on
 
 ## Architecture and Constraints
 
-- A Go plugin is a **standalone executable**. `unicd` launches it and communicates over binary-framed RPC on stdin/stdout; it is not compiled into the host, does not use Go shared libraries, and does not listen on any port.
+- A Go plugin is a **standalone executable**. The host starts it for the relevant operation and communicates over binary-framed RPC on stdin/stdout; it is not compiled into the host, does not use Go shared libraries, and does not listen on any port.
 - The SDK package is `github.com/uniclipboard/unic/plugin` (settings helpers in `github.com/uniclipboard/unic/plugin/settings`), with entry point `plugin.Serve(p)`.
-- Each enabled plugin runs as one long-lived process reused across calls.
+- Enabled runtime plugins use a long-lived process. A history importer starts only for a user-requested import and closes when that import ends.
 - Process isolation is **not** a permission sandbox: plugins are trusted native code.
 - Capabilities:
 
@@ -23,6 +23,9 @@ Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on
 | `action` | `plugin.Actor` | Only when triggered by the user | Read source content (text/image/files) and produce a new text history item or a bounded host intent (`commit_text`, `open_url`, `notify`, `export_file`) |
 | `observer` | `plugin.Observer` | After history change events | Read-only notifications, history ID only |
 | `sync_backend` | `plugin.SyncBackend` | Sync | Sync backend (including [External Channels](./external-channels)), interface still evolving |
+| `history_importer` | `plugin.Importer` | Only during an explicit offline import | Read a consistent external source snapshot and stream bounded records; the host owns target writes and verification |
+
+`history_importer` is an exclusive Go capability. It cannot be combined with another capability, declared by a Lua plugin, or enabled as a runtime plugin. The host calls `OpenImport`, repeated `NextImport` passes, and `CloseImport`. A metadata-only pass carries no body streams. The importer receives a private work directory and never receives a destination database handle. See the [importer protocol contract](https://github.com/UniClipboard/UniClipboard/blob/main/docs/contracts/plugin-contract.md#on-demand-history-importer).
 
 ### Runtime Rules
 
@@ -44,6 +47,7 @@ const (
 	CapAction      = "action"
 	CapObserver    = "observer"
 	CapSyncBackend = "sync_backend"
+	CapHistoryImporter = "history_importer"
 )
 
 type Spec struct {
@@ -485,7 +489,7 @@ stderr is discarded and error text does not cross process boundaries, so debuggi
 2. **Build prebuilt archives**: Run `GOOS=<os> GOARCH=<arch> go build` for each target platform, package into `.tar.gz` (containing the file specified by `executable`), compute SHA-256 (`shasum -a 256 <asset>`), and upload to a GitHub Release.
 3. **Update the manifest**: Add each platform's `[[artifacts]]` (`release`, `asset`, `executable`, `sha256`) to `spec.toml` and commit. The manifest is read from the pinned commit, so the commit corresponding to the Release must contain the updated manifest.
 4. **Verify installation**: Install without `--build` in a clean `UNIC_HOME` to confirm the prebuilt archive is used directly.
-5. **Submit to the marketplace**: Open a PR adding an entry to `registry.json` in [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins): required `id`, `name`, `author`, `category` (`share`, `text`, `organize`, `sync`), `version`, `summary`, `repository`; optional `official`, `description`, `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`, `build_fallback`, `capabilities`, `i18n`. The `i18n` map accepts up to 16 language tags and may override the name, publisher, summary, description, highlights, steps, and privacy note. Translated highlight and step arrays must match the default item counts. Marketplace entries do not grant source-build or execution permissions; installation still goes through full verification.
+5. **Submit to the marketplace**: Open a PR adding an entry to `registry.json` in [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins): required `id`, `name`, `author`, `category` (`share`, `text`, `organize`, `sync`, `import`), `version`, `summary`, `repository`; optional `official`, `description`, `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`, `build_fallback`, `capabilities`, `platforms`, `i18n`. `platforms` lists supported desktop systems from `darwin`, `windows`, and `linux`; omission means all. The `i18n` map accepts up to 16 language tags and may override the name, publisher, summary, description, highlights, steps, and privacy note. Translated highlight and step arrays must match the default item counts. Marketplace entries do not grant source-build or execution permissions; installation still goes through full verification.
 
 ## Common Errors
 

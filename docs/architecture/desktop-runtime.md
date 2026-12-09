@@ -397,7 +397,9 @@ checks dimensions before decoding. The source limit is 20 million pixels and
 8,192 pixels on either edge. Selected previews have a longest edge of 1,024
 pixels. macOS Image I/O handles staged JPEG and TIFF. The Go decoders handle
 HEVC primary images, still WebP, and the first composited frame of animated
-WebP. PNG, GIF, BMP and single-file JPEG, TIFF and still WebP use the
+WebP. The desktop preview owns the HEVC and animated WebP codecs. Mobile
+bindings reuse the shared bounded TIFF decoder. PNG, GIF, BMP and
+single-file JPEG, TIFF and still WebP use the
 streaming limits above. The GIF preview places the first frame at its
 original offset on the logical canvas. Receiver history uses the same local
 preview policy for content from direct connections, DERP and Hybrid Relay.

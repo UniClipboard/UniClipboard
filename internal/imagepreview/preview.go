@@ -10,14 +10,8 @@ import (
 	"io"
 	"os"
 
-	"github.com/gen2brain/h265/heic"
-	animatedwebp "github.com/gen2brain/vpx/webp"
 	"golang.org/x/image/draw"
-	"golang.org/x/image/riff"
 	"golang.org/x/image/tiff"
-	"golang.org/x/image/vp8"
-	"golang.org/x/image/vp8l"
-	"golang.org/x/image/webp"
 
 	"github.com/uniclipboard/unic/internal/clip"
 )
@@ -29,59 +23,34 @@ const (
 	MaxEdge        = 1024
 )
 
-type ReadMode uint8
-
-const (
-	Unsupported ReadMode = iota
-	Stream
-	Stage
-)
-
-// Mode gives the read strategy for a history representation or a detected
-// single-file format. A nil prefix can be used to check support.
-func Mode(mime string, file bool, prefix []byte) ReadMode {
-	return formatFor(mime, file, prefix).mode
-}
-
-type previewFormat struct {
-	mode   ReadMode
-	config func(io.Reader) (image.Config, error)
-	decode func(io.Reader) (image.Image, error)
-}
-
-func formatFor(mime string, file bool, prefix []byte) previewFormat {
-	fileMode := Stage
-	if file {
-		fileMode = Stream
-	}
-	switch mime {
-	case clip.PNG, clip.GIF, "image/bmp":
-		return previewFormat{mode: Stream}
-	case clip.JPEG:
-		return previewFormat{fileMode, jpeg.DecodeConfig, jpeg.Decode}
-	case clip.TIFF:
-		return previewFormat{fileMode, tiff.DecodeConfig, tiff.Decode}
-	case clip.HEIC, clip.HEIF:
-		return previewFormat{Stage, heic.DecodeConfig, func(r io.Reader) (image.Image, error) {
-			return heic.Decode(r, heic.Options{AutoRotate: true, FrameSizeLimit: MaxPixels, Threads: 1})
-		}}
-	case clip.WebP:
-		// The animation flag is bit 1 of the VP8X feature byte.
-		if len(prefix) >= 21 && string(prefix[12:16]) == "VP8X" && prefix[20]&0x02 != 0 {
-			return previewFormat{Stage, animatedwebp.DecodeConfig, func(r io.Reader) (image.Image, error) {
-				return animatedwebp.Decode(r, animatedwebp.Options{AutoRotate: true, FrameSizeLimit: MaxPixels, Threads: 1})
-			}}
-		}
-		return previewFormat{fileMode, webp.DecodeConfig, webp.Decode}
-	default:
-		return previewFormat{}
-	}
-}
-
-// Decode reads a staged original from disk and returns a small raster and its
-// original display dimensions. The Go codecs may allocate a full source
-// raster. Call Decode with serialized work and a deadline.
+// Decode reads a staged JPEG or TIFF and returns a bounded preview.
 func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*image.RGBA, image.Point, error) {
+	switch mediaType {
+	case clip.JPEG:
+		return DecodeWith(ctx, source, edge, jpeg.DecodeConfig, jpeg.Decode)
+	case clip.TIFF:
+		return DecodeWith(ctx, source, edge, tiffPreviewConfig, tiff.Decode)
+	default:
+		return nil, image.Point{}, errors.New("unsupported image preview format")
+	}
+}
+
+func tiffPreviewConfig(r io.Reader) (image.Config, error) {
+	cfg, err := tiff.DecodeConfig(r)
+	if err != nil {
+		return image.Config{}, err
+	}
+	// The 8-bit TIFF modes allocate at most four bytes per source pixel.
+	switch cfg.ColorModel {
+	case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
+		return image.Config{}, errors.New("unsupported TIFF preview color depth")
+	}
+	return cfg, nil
+}
+
+// DecodeWith checks source and raster dimensions, then scales the decoded
+// image. The codec receives a seekable reader with a shared read budget.
+func DecodeWith(ctx context.Context, source *os.File, edge int, decodeConfig func(io.Reader) (image.Config, error), decode func(io.Reader) (image.Image, error)) (*image.RGBA, image.Point, error) {
 	if edge <= 0 || edge > MaxEdge {
 		return nil, image.Point{}, errors.New("invalid image preview edge")
 	}
@@ -96,35 +65,17 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	// seekable and cap the total number of bytes read across both passes.
 	reader := &sourceReader{ctx: ctx, reader: source, remaining: 2*info.Size() + 1<<20}
 	section := io.NewSectionReader(reader, 0, info.Size())
-	var prefix [21]byte
-	var header []byte
-	if mediaType == clip.WebP {
-		if _, err := section.ReadAt(prefix[:], 0); err == nil {
-			header = prefix[:]
-		}
-	}
-	format := formatFor(mediaType, false, header)
-	if format.mode != Stage {
-		return nil, image.Point{}, errors.New("unsupported image preview format")
-	}
-	cfg, err := format.config(section)
+	cfg, err := decodeConfig(section)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
 	if !validDimensions(cfg.Width, cfg.Height) {
 		return nil, image.Point{}, errors.New("image dimensions exceed preview limits")
 	}
-	// The 8-bit TIFF modes allocate at most four bytes per source pixel.
-	if mediaType == clip.TIFF {
-		switch cfg.ColorModel {
-		case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
-			return nil, image.Point{}, errors.New("unsupported TIFF preview color depth")
-		}
-	}
 	if _, err := section.Seek(0, io.SeekStart); err != nil {
 		return nil, image.Point{}, err
 	}
-	img, err := format.decode(section)
+	img, err := decode(section)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
@@ -147,34 +98,6 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 
 func validDimensions(width, height int) bool {
 	return width > 0 && width <= MaxDimension && height > 0 && height <= MaxDimension && width <= MaxPixels/height
-}
-
-// StillWebPFrameMatches checks the coded frame before a bitmap keeps the
-// original WebP for reconstruction. DecodeConfig can return the VP8X canvas
-// dimensions without inspecting the VP8 or VP8L frame header.
-func StillWebPFrameMatches(r io.Reader, canvas image.Config) bool {
-	form, chunks, err := riff.NewReader(r)
-	if err != nil || string(form[:]) != "WEBP" {
-		return false
-	}
-	for {
-		id, size, payload, err := chunks.Next()
-		if err != nil {
-			return false
-		}
-		switch string(id[:]) {
-		case "VP8 ":
-			decoder := vp8.NewDecoder()
-			decoder.Init(payload, int(size))
-			frame, err := decoder.DecodeFrameHeader()
-			return err == nil && frame.KeyFrame && frame.Width == canvas.Width && frame.Height == canvas.Height
-		case "VP8L":
-			frame, err := vp8l.DecodeConfig(payload)
-			return err == nil && frame.Width == canvas.Width && frame.Height == canvas.Height
-		case "ANIM", "ANMF":
-			return false
-		}
-	}
 }
 
 type sourceReader struct {

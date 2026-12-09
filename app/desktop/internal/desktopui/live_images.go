@@ -16,7 +16,6 @@ import (
 	"golang.org/x/image/webp"
 
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/imagepreview"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -202,7 +201,7 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 				raster = nil
 			}
 		case "webp":
-			if !imagepreview.StillWebPFrameMatches(bytes.NewReader(raw), cfg) {
+			if !stillWebPFrameMatches(bytes.NewReader(raw), cfg) {
 				return nil, "图片无法预览。"
 			}
 		}

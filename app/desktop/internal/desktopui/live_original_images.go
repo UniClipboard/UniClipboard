@@ -25,7 +25,7 @@ func imagePreviewPart(parts []api.HistoryPart) int {
 		return index
 	}
 	return slices.IndexFunc(parts, func(part api.HistoryPart) bool {
-		return imagepreview.Mode(part.MIME, false, nil) != imagepreview.Unsupported
+		return formatFor(part.MIME, false, nil).mode != previewUnsupported
 	})
 }
 
@@ -52,14 +52,14 @@ func readHistoryImagePreview(ctx context.Context, content api.HistoryContent, ed
 			content.MIME = http.DetectContentType(prefix)
 		}
 	}
-	switch imagepreview.Mode(content.MIME, file, prefix) {
-	case imagepreview.Stream:
+	switch formatFor(content.MIME, file, prefix).mode {
+	case previewStream:
 		picture, message := readPreviewImage(ctx, content, edge)
 		if picture != nil {
 			picture.mediaType = content.MIME
 		}
 		return picture, message, ""
-	case imagepreview.Stage:
+	case previewStage:
 		picture, message := readStagedImagePreview(ctx, content, edge, maxBytes)
 		return picture, "", message
 	default:
@@ -113,7 +113,7 @@ func readStagedImagePreview(ctx context.Context, content api.HistoryContent, edg
 }
 
 func renderGoImagePreview(ctx context.Context, source *os.File, mediaType string, maxEdge int) ([]byte, image.Point, error) {
-	preview, dimensions, err := imagepreview.Decode(ctx, source, mediaType, maxEdge)
+	preview, dimensions, err := decodeGoImagePreview(ctx, source, mediaType, maxEdge)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
@@ -123,4 +123,19 @@ func renderGoImagePreview(ctx context.Context, source *os.File, mediaType string
 		return nil, image.Point{}, err
 	}
 	return encoded.Bytes(), dimensions, nil
+}
+
+func decodeGoImagePreview(ctx context.Context, source *os.File, mediaType string, edge int) (*image.RGBA, image.Point, error) {
+	var prefix [21]byte
+	var header []byte
+	if mediaType == clip.WebP {
+		if _, err := source.ReadAt(prefix[:], 0); err == nil {
+			header = prefix[:]
+		}
+	}
+	format := formatFor(mediaType, false, header)
+	if format.decode != nil {
+		return imagepreview.DecodeWith(ctx, source, edge, format.config, format.decode)
+	}
+	return imagepreview.Decode(ctx, source, mediaType, edge)
 }

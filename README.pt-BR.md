@@ -45,6 +45,7 @@
 
 ## Por que o Unic
 
+- **Cobertura completa em 6 plataformas**: Disponível para Windows, macOS, Linux, iOS, Android e CLI — conectando desktops, celulares, terminais e servidores headless em uma única ferramenta.
 - **Ótimo em um computador, fluido em todos**: busca local, Painel rápido, etiquetas automáticas e prévias de links desde o início — além de sincronizar texto, imagens, arquivos e pastas ao adicionar outros dispositivos.
 - **Nativo de verdade, sem Electron**: núcleo em Go com interface desktop nativa. A janela principal encerra ao fechar, e o `unicd` também roda sozinho em ambientes headless.
 - **Sem nuvem, sem conta**: dispositivos se conectam diretamente com criptografia de ponta a ponta após conferir a impressão digital; revogar corta o acesso na hora e o histórico fica só nos seus dispositivos.

@@ -147,7 +147,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fc-cache -f
       - name: Test with race detector
-        run: go test -race -timeout 15m ./...
+        # The dedicated design job runs these same tests with the full matrix.
+        run: go test -race -timeout 15m -skip '^TestDesignSpec' ./...
       - name: Build
         run: |
           go build -o unic ./app/service/cmd/unic

@@ -4,16 +4,22 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/png"
 	"io"
+	"os"
 	"time"
 
 	"github.com/disintegration/imaging"
 	"github.com/egoist/mygo/ui"
+	"github.com/gen2brain/h265/heic"
 	_ "golang.org/x/image/webp"
 
+	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/imagepreview"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/wire"
 )
 
 const thumbnailMemoryBudget = 32 << 20
@@ -129,8 +135,9 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		// The shared limit stays beneath this buffer, including replay/drain.
 		buffered := bufio.NewReaderSize(limited, 64<<10)
 		var header bytes.Buffer
-		cfg, _, err = image.DecodeConfig(io.TeeReader(buffered, &header))
-		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
+		var format string
+		cfg, format, err = image.DecodeConfig(io.TeeReader(buffered, &header))
+		if err != nil || format == "heic" || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
 			return nil, "图片无法预览。"
 		}
 		limited.N++
@@ -178,8 +185,9 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		if len(raw) > limit {
 			return nil, "内容超过预览大小限制。"
 		}
-		cfg, _, err = image.DecodeConfig(bytes.NewReader(raw))
-		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
+		var format string
+		cfg, format, err = image.DecodeConfig(bytes.NewReader(raw))
+		if err != nil || format == "heic" || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
 			return nil, "图片无法预览。"
 		}
 	}
@@ -194,6 +202,84 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		return nil, "读取内容失败。"
 	}
 	return p, ""
+}
+
+func isHEIFPreviewMIME(mediaType string) bool {
+	return mediaType == engine.MimeHEIC || mediaType == engine.MimeHEIF
+}
+
+func readHEIFImagePreview(ctx context.Context, content api.HistoryContent, edge int) (*historyImage, string) {
+	if content.Size > imagepreview.MaxSourceBytes {
+		return nil, "内容超过预览大小限制。"
+	}
+	staged, err := wire.StageOriginalImage("", content.MIME, content.Size, previewContextReader{ctx: ctx, reader: content})
+	if err != nil {
+		return nil, "读取内容失败。"
+	}
+	defer func() { _ = os.Remove(staged.Path) }()
+	source, err := os.Open(staged.Path)
+	if err != nil {
+		return nil, "图片无法预览。"
+	}
+	defer func() { _ = source.Close() }()
+	maxEdge := edge
+	if maxEdge == 0 {
+		maxEdge = imagepreview.MaxEdge
+	}
+	preview, dimensions, err := decodeHEIFPreview(ctx, source, staged.Size, maxEdge)
+	if err != nil {
+		return nil, "图片无法预览。"
+	}
+	var data bytes.Buffer
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := encoder.Encode(&data, preview); err != nil || ctx.Err() != nil {
+		return nil, "图片无法预览。"
+	}
+	bitmap, err := ui.DecodeBitmap(data.Bytes())
+	if err != nil {
+		return nil, "图片无法预览。"
+	}
+	w, h := bitmap.Size()
+	return &historyImage{
+		bitmap: bitmap, width: dimensions.X, height: dimensions.Y, edge: edge,
+		mediaType: content.MIME, reduced: w != dimensions.X || h != dimensions.Y,
+	}, ""
+}
+
+func decodeHEIFPreview(ctx context.Context, source *os.File, size int64, edge int) (image.Image, image.Point, error) {
+	reader := io.NewSectionReader(source, 0, size)
+	cfg, err := heic.DecodeConfig(previewContextReader{ctx: ctx, reader: reader})
+	if err != nil {
+		return nil, image.Point{}, err
+	}
+	withinLimits := func(width, height int) bool {
+		return width > 0 && width <= imagepreview.MaxDimension && height > 0 && height <= imagepreview.MaxDimension &&
+			width <= imagepreview.MaxPixels/height
+	}
+	if !withinLimits(cfg.Width, cfg.Height) {
+		return nil, image.Point{}, errors.New("image dimensions exceed preview limits")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, image.Point{}, err
+	}
+	// A fresh, seekable view lets the decoder read only the regions it needs.
+	// Apply the pixel limit to the encoded frames as well as the image header.
+	decoded, err := heic.Decode(io.NewSectionReader(source, 0, size), heic.Options{
+		AutoRotate:     true,
+		FrameSizeLimit: imagepreview.MaxPixels,
+		Threads:        1,
+	})
+	if err != nil {
+		return nil, image.Point{}, err
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, image.Point{}, err
+	}
+	dimensions := decoded.Bounds().Size()
+	if !withinLimits(dimensions.X, dimensions.Y) {
+		return nil, image.Point{}, errors.New("decoded image dimensions exceed preview limits")
+	}
+	return imaging.Fit(decoded, edge, edge, imaging.Lanczos), dimensions, nil
 }
 
 // Codec reads observe cancellation even when their source is already buffered.

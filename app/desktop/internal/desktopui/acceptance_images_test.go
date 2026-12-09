@@ -395,4 +395,91 @@ func scenarioImagePreviews(t *testing.T) {
 		}
 		wait("restarted image service", func() bool { _, err := client.Status(ctx); return err == nil })
 	})
+	heifPreviewAcceptance(ctx, t, client, root, private, wait)
+	if !t.Failed() {
+		checks = append(checks, "GUI and Quick Panel preview HEIC and HEIF; Desktop export preserves original bytes")
+	}
+}
+
+func heifPreviewAcceptance(ctx context.Context, t *testing.T, client *api.Client, root, output string, wait func(string, func() bool)) {
+	t.Helper()
+	desktop := NewDesktop(ctx, client)
+	defer desktop.Close()
+	view := ui.NewTester(desktop.View, 1100, 720)
+	quick := newLiveQuick(ctx, client, "system", nil)
+	defer quick.live.d.live.cancel()
+	panel := ui.NewTester(quick.panel, 380, 366)
+
+	for _, fixture := range []struct{ name, mime string }{
+		{"still.heic", clip.HEIC},
+		{"still.heif", clip.HEIF},
+	} {
+		original, err := os.ReadFile(filepath.Join(root, "engine", "testdata", "original-image-v2", fixture.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := client.Submit(ctx, api.SubmitInput{
+			RequestID: "preview-" + fixture.name,
+			LocalOnly: true,
+			Snapshot:  clip.Snapshot{Parts: []clip.Part{{Format: fixture.mime, Data: original}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := string(out.HistoryID)
+		wait(fixture.name+" GUI metadata", func() bool {
+			view.Advance(20 * time.Millisecond)
+			_, ok := desktop.d.live.items[id]
+			return ok
+		})
+		desktop.d.selectEntry(id)
+		wait(fixture.name+" Quick Panel metadata", func() bool {
+			panel.Advance(20 * time.Millisecond)
+			for i, row := range quick.rows {
+				if row.id == id {
+					quick.selected = i
+					return true
+				}
+			}
+			return false
+		})
+		quick.hovered = -1
+		quick.keyboard = true
+		quick.previewID = id
+		quick.pendingPreview = id
+		quick.previewDue = time.Time{}
+		for _, surface := range []struct {
+			name    string
+			current func() *entry
+			advance func()
+		}{
+			{"GUI", desktop.d.current, func() { view.Advance(20 * time.Millisecond) }},
+			{"Quick Panel", quick.live.d.current, func() { panel.Advance(20 * time.Millisecond) }},
+		} {
+			// Stop on an explicit preview failure so the baseline reports
+			// the missing bitmap instead of timing out.
+			wait(fixture.name+" "+surface.name+" preview", func() bool {
+				surface.advance()
+				v := surface.current()
+				return v != nil && v.id == id && (v.picture != nil || v.contentError != "" || v.previewError != "")
+			})
+			v := surface.current()
+			if v.picture == nil {
+				t.Errorf("%s %s has no bitmap: %s%s", fixture.name, surface.name, v.contentError, v.previewError)
+				continue
+			}
+			w, h := ui.ImageSize(v.image)
+			if w != 64 || h != 64 || v.picture.mediaType != fixture.mime {
+				t.Errorf("%s %s returned %gx%g %q, want 64x64 %q", fixture.name, surface.name, w, h, v.picture.mediaType, fixture.mime)
+			}
+		}
+		path := filepath.Join(output, fixture.name)
+		if err := writeExportedHistoryPart(ctx, client, id, 0, path); err != nil {
+			t.Fatal(err)
+		}
+		exported, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(exported, original) {
+			t.Fatalf("%s original export changed: %v", fixture.name, err)
+		}
+	}
 }

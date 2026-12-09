@@ -1,5 +1,5 @@
-// This wire package fixture is injected only by prepare-paced-app.sh.
-package wire
+// This session package fixture is injected only by prepare-paced-app.sh.
+package session
 
 import (
 	"fmt"

@@ -343,10 +343,15 @@ func makeSmallPNG(t *testing.T, w, h int) []byte {
 
 func waitForHistoryText(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int) engine.HistoryID {
 	t.Helper()
+	return waitForHistoryTextWithin(t, eng, senderID, wantText, wantCount, 5*time.Second)
+}
+
+func waitForHistoryTextWithin(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int, timeout time.Duration) engine.HistoryID {
+	t.Helper()
 	ctx := context.Background()
 	wantSum := sha256.Sum256([]byte(wantText))
 	var historyID engine.HistoryID
-	waitUntil(t, 5*time.Second, "receiver history "+wantText[:min(len(wantText), 16)], func() bool {
+	waitUntil(t, timeout, "receiver history "+wantText[:min(len(wantText), 16)], func() bool {
 		page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
 		if err != nil || len(page.Items) != wantCount {
 			return false

@@ -204,6 +204,8 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	if target.TransportRoute != engine.RouteRelay || target.ReceiptStage != engine.ReceiptStageRelayStored {
 		t.Fatalf("expected explicit Relay receipt after session cancellation, got %+v", target)
 	}
-	waitForHistoryText(t, receiver, senderID, recoveredExplicit, 3)
+	// The cancelled P2P receive can hold the slot for five idle seconds.
+	// Allow time after it yields for Relay catch-up and history commit.
+	waitForHistoryTextWithin(t, receiver, senderID, recoveredExplicit, 3, 10*time.Second)
 	t.Log("cancelled the P2P body and used Relay for the explicit send on the same operation")
 }

@@ -15,10 +15,7 @@ CREATE TABLE IF NOT EXISTS device_relay_routes (
   max_bytes      INTEGER NOT NULL DEFAULT 0,
   epoch          INTEGER NOT NULL DEFAULT 1,
   updated_ms     INTEGER NOT NULL
-) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS device_relay_original_images (
-  device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
-) WITHOUT ROWID;
+) WITHOUT ROWID;` + "\n" + relayOriginalImagesSchema + `
 CREATE TABLE IF NOT EXISTS device_relay_tokens (
   device_id      TEXT PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
   relay_origin   TEXT NOT NULL,
@@ -28,6 +25,10 @@ CREATE TABLE IF NOT EXISTS device_relay_tokens (
   created_ms     INTEGER NOT NULL
 ) WITHOUT ROWID;
 `
+
+const relayOriginalImagesSchema = `CREATE TABLE IF NOT EXISTS device_relay_original_images (
+  device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
+) WITHOUT ROWID;`
 
 var (
 	ErrRelayRouteNotFound = errors.New("store: no relay route for device")

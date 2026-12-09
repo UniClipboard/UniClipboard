@@ -12,8 +12,8 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 )
 
-// This fixture simulates an existing database at the last released schema
-// version and verifies that opening it adds the v2 Relay capability table.
+// This fixture simulates a released schema v9 database and verifies that
+// opening it adds both Relay capability tables.
 func main() {
 	dir, err := os.MkdirTemp("", "unic-original-image-v2-db-")
 	if err != nil {
@@ -36,10 +36,10 @@ func main() {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&current); err != nil {
 		panic(err)
 	}
-	if current != 10 {
-		panic(fmt.Errorf("unexpected current schema version %d", current))
-	}
-	if _, err := db.Exec(`DROP TABLE device_relay_original_images_v2; PRAGMA user_version = 9`); err != nil {
+	const previous = 9
+	if _, err := db.Exec(`DROP TABLE device_relay_original_images;
+DROP TABLE device_relay_original_images_v2;
+PRAGMA user_version = 9;`); err != nil {
 		panic(err)
 	}
 	if err := db.Close(); err != nil {
@@ -67,7 +67,7 @@ func main() {
 	if upgraded != current {
 		panic(fmt.Errorf("schema version after upgrade = %d, want %d", upgraded, current))
 	}
-	receipt := map[string]any{"previous_version": current - 1, "upgraded_version": upgraded, "relay_route_query": "not_found"}
+	receipt := map[string]any{"previous_version": previous, "upgraded_version": upgraded, "relay_route_query": "not_found"}
 	raw, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		panic(err)

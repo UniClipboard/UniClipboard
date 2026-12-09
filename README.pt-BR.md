@@ -97,7 +97,7 @@
 
 - **Desktop**: baixe o instalador para Windows (`.exe`/`.zip`), macOS (`.dmg`) ou Linux (`.deb`/`.rpm`/`.AppImage`) no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 - **iOS**: participe do beta público pelo [TestFlight](https://testflight.apple.com/join/nyNQ8dQe).
-- **Android**: Baixe o APK `arm64-v8a` no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Requer Android 11 (API 30) ou posterior e um sistema Android ARM de 64 bits.
+- **Android**: Baixe o APK no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Use `arm64-v8a` para Android ARM de 64 bits ou `armeabi-v7a` para Android ARM de 32 bits. Requer Android 11 (API 30) ou posterior.
 - **Somente CLI**: execute `npm install -g @uniclipboard/cli`.
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

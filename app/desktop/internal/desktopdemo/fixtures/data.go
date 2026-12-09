@@ -40,9 +40,10 @@ type EntrySeed struct {
 
 // QuickEntrySeed preserves the recorder's standalone Quick Panel inputs.
 type QuickEntrySeed struct {
-	ID, Title, Text, Kind, Source, Age string
-	Tags                               []string
-	Favorite, Lost                     bool
+	ID, Title, Text, Kind, Source, Age        string
+	SourceAppName, SourceAppID, SourceAppIcon string
+	Tags                                      []string
+	Favorite, Lost                            bool
 }
 
 // TagSeed is the JSON input for a tag name and desktop presentation.
@@ -155,19 +156,26 @@ func Desktop(theme string) Data {
 
 func quickEntries() []QuickEntrySeed {
 	entries := []QuickEntrySeed{
-		{ID: "note", Title: "周一产品讨论", Text: "周一产品讨论\n\n1. 确认桌面端布局与导航。\n2. 核对设备连接状态。\n3. 整理本周设计评审记录。\n\n下次评审：周三 14:00。", Kind: "文本", Source: "本机", Age: "刚刚", Tags: []string{"工作"}},
-		{ID: "code", Title: "HTTP 服务示例", Text: "func main() {\n    http.HandleFunc(\"/health\", handler)\n    http.ListenAndServe(\":8080\", nil)\n}", Kind: "代码", Source: "Linux 工作站", Age: "2分钟前", Tags: []string{"代码", "开发"}},
-		{ID: "link", Title: "github.com/UniClipboard/UniClipboard", Text: "https://github.com/UniClipboard/UniClipboard", Kind: "链接", Source: "工作电脑", Age: "5分钟前", Tags: []string{"链接", "工作"}},
-		{ID: "rich", Title: "设计评审记录", Text: "设计评审记录\n\n确认列表高度与键盘操作。\n保留清晰的选中状态。", Kind: "富文本", Source: "本机", Age: "8分钟前", Tags: []string{"工作"}},
-		{ID: "files", Title: "界面规范.pdf", Text: "界面规范.pdf\n组件清单.csv\n桌面布局.png", Kind: "文件", Source: "工作电脑", Age: "12分钟前", Tags: []string{"设计", "工作"}},
-		{ID: "image", Title: "桌面布局.png", Text: "桌面布局.png", Kind: "图片", Source: "我的手机", Age: "16分钟前", Tags: []string{"设计"}},
-		{ID: "schedule", Title: "下午设计评审：确认三栏布局、字体和控件间距", Text: "下午 14:00 开始设计评审。请准备界面规范与组件清单。", Kind: "文本", Source: "本机", Age: "20分钟前"},
-		{ID: "meeting", Title: "会议室预订", Text: "已预订 3 楼会议室。\n时间：14:00—15:00。\n参会人数：6 人。", Kind: "文本", Source: "本机", Age: "25分钟前", Favorite: true},
+		{ID: "note", Title: "周一产品讨论", Text: "周一产品讨论\n\n1. 确认桌面端布局与导航。\n2. 核对设备连接状态。\n3. 整理本周设计评审记录。\n\n下次评审：周三 14:00。", Kind: "文本", Source: "本机", Age: "刚刚", SourceAppName: "Notion", SourceAppID: "notion.id", SourceAppIcon: "notion", Tags: []string{"工作"}},
+		{ID: "code", Title: "HTTP 服务示例", Text: "func main() {\n    http.HandleFunc(\"/health\", handler)\n    http.ListenAndServe(\":8080\", nil)\n}", Kind: "代码", Source: "Linux 工作站", Age: "2分钟前", SourceAppName: "VS Code", SourceAppID: "com.microsoft.VSCode", SourceAppIcon: "vscode", Tags: []string{"代码", "开发"}},
+		{ID: "link", Title: "github.com/UniClipboard/UniClipboard", Text: "https://github.com/UniClipboard/UniClipboard", Kind: "链接", Source: "工作电脑", Age: "5分钟前", SourceAppName: "Google Chrome", SourceAppID: "com.google.Chrome", SourceAppIcon: "chrome", Tags: []string{"链接", "工作"}},
+		{ID: "rich", Title: "设计评审记录", Text: "设计评审记录\n\n确认列表高度与键盘操作。\n保留清晰的选中状态。", Kind: "富文本", Source: "本机", Age: "8分钟前", SourceAppName: "Slack", SourceAppID: "com.tinyspeck.slackmacgap", SourceAppIcon: "slack", Tags: []string{"工作"}},
+		{ID: "files", Title: "界面规范.pdf", Text: "界面规范.pdf\n组件清单.csv\n桌面布局.png", Kind: "文件", Source: "工作电脑", Age: "12分钟前", SourceAppName: "访达", SourceAppID: "com.apple.finder", SourceAppIcon: "finder", Tags: []string{"设计", "工作"}},
+		{ID: "image", Title: "桌面布局.png", Text: "桌面布局.png", Kind: "图片", Source: "我的手机", Age: "16分钟前", SourceAppName: "Figma", SourceAppID: "com.figma.Desktop", SourceAppIcon: "figma", Tags: []string{"设计"}},
+		{ID: "schedule", Title: "下午设计评审：确认三栏布局、字体和控件间距", Text: "下午 14:00 开始设计评审。请准备界面规范与组件清单。", Kind: "文本", Source: "本机", Age: "20分钟前", SourceAppName: "Slack", SourceAppID: "com.tinyspeck.slackmacgap", SourceAppIcon: "slack"},
+		{ID: "meeting", Title: "会议室预订", Text: "已预订 3 楼会议室。\n时间：14:00—15:00。\n参会人数：6 人。", Kind: "文本", Source: "本机", Age: "25分钟前", SourceAppName: "微信", SourceAppID: "com.tencent.xinWeChat", SourceAppIcon: "wechat", Favorite: true},
 		{ID: "older", Title: "发布检查清单", Text: "确认版本号\n确认安装包\n核对更新说明", Kind: "文本", Source: "本机", Age: "昨天", Tags: []string{"开发"}},
 		{ID: "lost", Title: "丢失的文件.zip", Text: "丢失的文件.zip", Kind: "文件", Source: "工作电脑", Age: "1小时前", Lost: true},
 	}
 	for i := 1; i <= 14; i++ {
-		entries = append(entries, QuickEntrySeed{ID: fmt.Sprintf("image-%02d", i), Title: fmt.Sprintf("界面方案-%02d.png", i), Text: fmt.Sprintf("界面方案-%02d.png", i), Kind: "图片", Source: "我的手机", Age: "昨天", Tags: []string{"设计"}})
+		item := QuickEntrySeed{ID: fmt.Sprintf("image-%02d", i), Title: fmt.Sprintf("界面方案-%02d.png", i), Text: fmt.Sprintf("界面方案-%02d.png", i), Kind: "图片", Source: "我的手机", Age: "昨天", Tags: []string{"设计"}}
+		switch i % 3 {
+		case 1:
+			item.SourceAppName, item.SourceAppID, item.SourceAppIcon = "Figma", "com.figma.Desktop", "figma"
+		case 2:
+			item.SourceAppName, item.SourceAppID, item.SourceAppIcon = "Google Chrome", "com.google.Chrome", "chrome"
+		}
+		entries = append(entries, item)
 	}
 
 	return entries

@@ -613,7 +613,7 @@ func (p *quickPanelState) renderMultiSatellite(c *ui.Context, k desktopkit.Kit, 
 	scroll.Children(func() {
 		ui.Column(c.Key("multi-queue")).FillWidth().Padding(10, 14, 10, 14).Gap(4).Children(func() {
 			for idx, it := range items {
-				p.renderMultiQueueRow(c, a, idx, it, scale)
+				p.renderMultiQueueRow(c, k, a, idx, it, scale)
 			}
 		})
 	})
@@ -621,7 +621,7 @@ func (p *quickPanelState) renderMultiSatellite(c *ui.Context, k desktopkit.Kit, 
 	p.renderMultiFooter(c, a)
 }
 
-func (p *quickPanelState) renderMultiQueueRow(c *ui.Context, a qpPalette, idx int, entry qpEntry, scale float32) {
+func (p *quickPanelState) renderMultiQueueRow(c *ui.Context, k desktopkit.Kit, a qpPalette, idx int, entry qpEntry, scale float32) {
 	row := ui.Row(c.Key("q-"+entry.id)).FillWidth().Padding(5, 7).Radius(7).Background(a.muted.Alpha(.55)).Border(1, a.border).AlignItems(ui.Center).Gap(7).Drag(qpMultiDragItem{id: entry.id})
 	if row.Dragging() {
 		row.Cursor(ui.CursorGrabbing).Opacity(.45)
@@ -640,6 +640,13 @@ func (p *quickPanelState) renderMultiQueueRow(c *ui.Context, a qpPalette, idx in
 		ui.Row(c).Size(18, 18).Radius(9).Background(a.primary).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
 			ui.Text(c, strconv.Itoa(idx+1)).FontSize(10.5 * scale).Bold().TextColor(a.white)
 		})
+		if entry.sourceAppIcon != nil {
+			ui.Image(c.Key("app-ico"), entry.sourceAppIcon).Size(15, 15).Radius(3.5).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+		} else if entry.sourceAppName != "" {
+			ui.Box(c.Key("app-fallback")).Size(15, 15).Radius(3.5).Background(a.background).Center().Shrink(0).AccessHidden(true).Children(func() {
+				k.Icon(c, desktopkit.IconPackage, 10).TextColor(a.quiet)
+			})
+		}
 		title := ui.Text(c, strings.NewReplacer("\n", " ", "\r", " ").Replace(entry.title)).FontSize(12 * scale).Grow(1).MinWidth(0).MaxLines(1)
 		if entry.kind == "代码" {
 			title.Font("monospace").FontSize(11.5 * scale)

@@ -91,7 +91,9 @@ func (s *Server) quickRecord(row fixtures.QuickEntrySeed, index int) record {
 		}
 	}
 	rec := s.seedRecord(fixtures.EntrySeed{
-		ID: row.ID, Title: row.Title, Text: row.Text, Kind: kind, Source: source, Pinned: row.Favorite, Tags: tags,
+		ID: row.ID, Title: row.Title, Text: row.Text, Kind: kind, Source: source,
+		SourceAppName: row.SourceAppName, SourceAppID: row.SourceAppID, SourceAppIcon: row.SourceAppIcon,
+		Pinned: row.Favorite, Tags: tags,
 	}, index)
 	if row.Kind == "富文本" {
 		rec.addPart("representation", "text/html", "", []byte("<p>"+html.EscapeString(rec.preview)+"</p>"))

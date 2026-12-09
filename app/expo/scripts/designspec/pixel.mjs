@@ -207,3 +207,86 @@ export function evaluateScreenshotPixels(sceneId, pngPath, pixelLaw) {
 
   return { width, height, stddev255, violations };
 }
+
+/**
+ * Evaluates whether a bottom sheet with an open soft keyboard expanded to full screen.
+ *
+ * Samples the left/right outer gutters (avoiding centered controls/text) just above
+ * the soft keyboard (58%-63% height, guaranteed to be inside the sheet surface whether
+ * partial or expanded) to establish the sheet surface color, then scans downward from
+ * below the status bar (6%-62% height) to locate the top edge of the sheet surface.
+ *
+ * - Expanded full-screen sheet: sheet surface reaches <= max_expanded_top_ratio * height
+ * - Non-expanded partial sheet (counterexample): dimmed backdrop scrim occupies the
+ *   upper screen, pushing the sheet top edge well below max_expanded_top_ratio.
+ */
+export function evaluateKeyboardSheetFullscreenPixels(sceneId, pngPath, sheetKeyboardLaw) {
+  const violations = [];
+  const { width, height, pixels } = decodePng(pngPath);
+
+  const gutterLeft = Math.max(4, Math.floor(width * 0.02));
+  const gutterRight = Math.min(width - 5, width - 1 - gutterLeft);
+  const refYStart = Math.floor(height * 0.58);
+  const refYEnd = Math.floor(height * 0.63);
+
+  const refRs = [];
+  const refGs = [];
+  const refBs = [];
+  for (let y = refYStart; y < refYEnd; y += 2) {
+    for (const x of [gutterLeft, gutterRight]) {
+      const idx = (y * width + x) * 4;
+      refRs.push(pixels[idx]);
+      refGs.push(pixels[idx + 1]);
+      refBs.push(pixels[idx + 2]);
+    }
+  }
+  const median = (arr) => {
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)] ?? 0;
+  };
+  const surfR = median(refRs);
+  const surfG = median(refGs);
+  const surfB = median(refBs);
+
+  const threshold = sheetKeyboardLaw.surface_match_rgb_threshold;
+  const scanStart = Math.floor(height * 0.06);
+  const scanEnd = Math.floor(height * 0.62);
+  const runRequired = Math.max(8, Math.floor(height * 0.01));
+
+  let sheetTopY = scanEnd;
+  let consecutive = 0;
+  for (let y = scanStart; y < scanEnd; y += 1) {
+    const lIdx = (y * width + gutterLeft) * 4;
+    const rIdx = (y * width + gutterRight) * 4;
+    const lDiff = Math.max(
+      Math.abs(pixels[lIdx] - surfR),
+      Math.abs(pixels[lIdx + 1] - surfG),
+      Math.abs(pixels[lIdx + 2] - surfB),
+    );
+    const rDiff = Math.max(
+      Math.abs(pixels[rIdx] - surfR),
+      Math.abs(pixels[rIdx + 1] - surfG),
+      Math.abs(pixels[rIdx + 2] - surfB),
+    );
+    if (lDiff <= threshold && rDiff <= threshold) {
+      consecutive += 1;
+      if (consecutive >= runRequired) {
+        sheetTopY = y - runRequired + 1;
+        break;
+      }
+    } else {
+      consecutive = 0;
+    }
+  }
+
+  const topRatio = sheetTopY / height;
+  if (topRatio > sheetKeyboardLaw.max_expanded_top_ratio) {
+    violations.push({
+      ruleId: "SPEC-MOB-PIX-SHEET-KEYBOARD-FULLSCREEN",
+      location: `${sceneId} (${pngPath})`,
+      message: `Bottom sheet did not expand to full screen while keyboard is open: sheet top edge at ${(topRatio * 100).toFixed(1)}% of screen height (y=${sheetTopY}px) > max ${(sheetKeyboardLaw.max_expanded_top_ratio * 100).toFixed(1)}%`,
+    });
+  }
+
+  return { width, height, sheetTopY, topRatio, violations };
+}

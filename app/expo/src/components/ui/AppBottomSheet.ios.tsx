@@ -18,6 +18,7 @@ export interface AppBottomSheetProps {
   onDismiss: () => void;
   children: React.ReactNode;
   containerColor?: ColorValue;
+  fullScreen?: boolean;
 }
 
 /**
@@ -31,6 +32,7 @@ export function AppBottomSheet({
   onDismiss,
   children,
   containerColor,
+  fullScreen = false,
 }: AppBottomSheetProps) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -41,7 +43,7 @@ export function AppBottomSheet({
       standalone
       visible={visible}
       onDismiss={onDismiss}
-      detents={['medium', 'large']}
+      detents={fullScreen ? ['large'] : ['medium', 'large']}
       backgroundColor={sheetBg}
     >
       <RNHostView>

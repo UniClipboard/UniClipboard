@@ -10,7 +10,7 @@
  * 5. Compact "This device" row at the bottom (tap to copy ID).
  */
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Alert, AppState, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -699,7 +699,11 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
       {/* Polished M3 Device Detail Sheet */}
       <AppBottomSheet visible={trusted !== undefined} onDismiss={() => setSelectedDeviceID(null)}>
         {trusted ? (
-          <View style={styles.sheetBody}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.sheetBody}
+          >
             <View style={styles.detailHeader}>
               <DeviceAvatar
                 fingerprint={trusted.fingerprint}
@@ -786,7 +790,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 }}
               />
             </AppHost>
-          </View>
+          </ScrollView>
         ) : null}
       </AppBottomSheet>
 

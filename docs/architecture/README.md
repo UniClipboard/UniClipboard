@@ -42,17 +42,17 @@ end of the PR description, after a blank line:
 Docs-Verified: docs/architecture/overview.md
 ```
 
-Add a trailer for a review with no page edits as well. The PR check validates
-page names and checks that the PR head and merge preview match under the
-page and its tracked paths. Update the branch and review those paths again if
-they differ.
+Add a trailer for a review with no page edits as well. Put the same trailer
+block at the end of the PR branch tip's commit message, after a blank line.
+The PR check validates the page names and tip trailers, then compares the PR
+head and merge preview under each reviewed page and its tracked paths. Update
+the branch and review those paths again if they differ.
 
-Copy the trailer block to the end of the final squash or merge commit message,
-after a blank line. GitHub's default commit message can omit the block from
-the PR description. For a two-parent merge, the main-branch check can also use
-a trailer on the newly merged branch tip when the page and its tracked paths
-match the merge commit. When rebasing, keep each trailer on the commit that
-contains the reviewed page and source state.
+For a two-parent merge, the main-branch check can use the branch tip's trailers
+when each reviewed page and its tracked paths match the merge commit. For a
+squash merge, copy the trailer block to the end of the squash commit message.
+When rebasing, keep each trailer on the commit that contains the reviewed page
+and source state.
 
 `go run ./tools/docscheck` compares tracked paths with the newest commit on
 the first-parent history that records the page's verification. Older pages keep their

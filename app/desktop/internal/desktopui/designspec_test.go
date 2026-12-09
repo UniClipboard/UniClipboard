@@ -45,13 +45,17 @@ func TestDesignSpecLaws(t *testing.T) {
 			viewports = []designspec.Viewport{*sc.CustomViewport}
 		}
 		for _, theme := range matrix.Themes {
+			var sharedDesktop *viewState
+			if sc.ID != "quick-panel" && sc.ID != "quick-panel:multi-satellite" {
+				sharedDesktop = newDesignSpecDesktopFixture(t, sc.ID, theme)
+			}
 			for _, locale := range matrix.Locales {
 				for _, vp := range viewports {
 					for _, scale := range matrix.Scales {
 						scaleTag := fmt.Sprintf("%.0fx", scale)
 						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
 						t.Run(name, func(t *testing.T) {
-							tt, translate := renderDesignSpecScene(t, sc.ID, theme, locale, vp, scale)
+							tt, translate := renderDesignSpecScene(t, sharedDesktop, sc.ID, theme, locale, vp, scale)
 
 							ctx := designspec.EvalContext{
 								Scene:    sc.ID,
@@ -96,7 +100,26 @@ func TestDesignSpecLaws(t *testing.T) {
 	}
 }
 
-func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
+func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState {
+	t.Helper()
+	page, subTab, hasSub := strings.Cut(sceneID, ":")
+	d := newFixtureDesktop(t, page, theme)
+	if hasSub {
+		switch {
+		case page == "settings":
+			d.settings.Value = subTab
+		case page == "history" && subTab == "tag-editor":
+			d.openTagEditor()
+		case page == "history" && subTab == "send-picker":
+			d.dockPickerOpen = true
+		case page == "history" && subTab == "transfer-done":
+			attachFixtureTransferDone(t, d)
+		}
+	}
+	return d
+}
+
+func renderDesignSpecScene(t *testing.T, sharedDesktop *viewState, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
 	opts := ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
@@ -132,21 +155,13 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 		}
 	}
 
-	page, subTab, hasSub := strings.Cut(sceneID, ":")
-	d := newFixtureDesktop(t, page, theme)
-	setFixtureLanguage(d, locale)
-	if hasSub {
-		switch {
-		case page == "settings":
-			d.settings.Value = subTab
-		case page == "history" && subTab == "tag-editor":
-			d.openTagEditor()
-		case page == "history" && subTab == "send-picker":
-			d.dockPickerOpen = true
-		case page == "history" && subTab == "transfer-done":
-			attachFixtureTransferDone(t, d)
-		}
+	d := sharedDesktop
+	if d == nil {
+		d = newDesignSpecDesktopFixture(t, sceneID, theme)
 	}
+	d.compact = false
+	d.sidebarHidden = false
+	setFixtureLanguage(d, locale)
 	tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, opts)
 	if scale != 1 {
 		tt.SetScale(scale)
@@ -157,6 +172,10 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 
 func attachFixtureTransferDone(t *testing.T, d *viewState) {
 	t.Helper()
+	if d.live != nil {
+		d.live.cancel()
+		d.live.stopWake()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	live := newMockLiveState(ctx, cancel, d)

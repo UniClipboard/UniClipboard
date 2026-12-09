@@ -91,6 +91,11 @@ to `main`, scheduled runs, and manual dispatches also build the native iOS and
 Android apps and run the live and migration Maestro suites. Native receipts and
 Expo bundle verification artifacts are uploaded separately.
 
+The hosted iOS acceptance job uses Xcode 26.6 on `macos-26` and an iPhone 17 Pro
+simulator on iOS 26.5. The clipboard history flow uses the system paste prompt
+and checks that tapping Read saves the fixture text to history. The iOS release
+workflow selects its own Xcode version for App Store builds.
+
 The **Android release** workflow builds separate `arm64-v8a` and `armeabi-v7a`
 production APKs when the selected source declares both APK targets. Both APKs
 are zipaligned and signed with `apksigner` using APK Signature Scheme v3 key

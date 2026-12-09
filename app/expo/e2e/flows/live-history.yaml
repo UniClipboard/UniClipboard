@@ -5,7 +5,15 @@ name: Live Engine history intake and search
     when:
       platform: iOS
     commands:
-      - tapOn: "Settings|设置"
+      - waitForAnimationToEnd
+      - tapOn: "^(Settings|设置)$"
+      - waitForAnimationToEnd
+      - runFlow:
+          when:
+            visible:
+              id: home-add-menu
+          commands:
+            - tapOn: "^(Settings|设置)$"
       - extendedWaitUntil:
           visible:
             id: settings-auto-push
@@ -69,7 +77,7 @@ name: Live Engine history intake and search
           timeout: 25000
       - assertNotVisible: ".*Unic Mobile Confirmed E2E.*"
       - tapOn:
-          id: home-read-detected-clipboard
+          id: home-read-detected-clipboard-cta
       - extendedWaitUntil:
           visible: "^(Allow Paste|允许粘贴)$|.*Unic Mobile Confirmed E2E.*"
           timeout: 25000

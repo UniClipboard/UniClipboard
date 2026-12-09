@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { PairingScanner } from '@/screens/PairingScanner';
-import { showUnavailable } from '@/shell/notice';
 import type { OnboardingScannerController } from './useOnboardingScanner.types';
 
 export function useOnboardingScanner({
@@ -22,10 +21,7 @@ export function useOnboardingScanner({
   const [visible, setVisible] = useState(false);
 
   const openScanner = useCallback(() => {
-    if (!isLive) {
-      showUnavailable();
-      return;
-    }
+    if (!isLive) return;
     setVisible(true);
   }, [isLive]);
 

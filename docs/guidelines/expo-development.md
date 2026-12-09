@@ -15,7 +15,7 @@ It serves as **Layer 2 (Permanent Standards)** for mobile in `unic`'s three-laye
 - **Respect platform Engine ownership**:
   - **Android**: The `:sync` process owns the Go Engine and sync settings; the Expo module communicates through the private Binder bridge. Keep UI memory release safe while background sync stays active.
   - **iOS**: The native host embeds the Go Engine in-process via `bindings/mobile`. Always release Engine resources cleanly before suspension.
-- **Explicit JS-only fallback (`mode: "unavailable"`)**: When `UnicEngine` is absent in JS-only runs, keep operations explicitly in `mode: "unavailable"` and never fabricate a real pair, transfer, copy, or sync success.
+- **Unified UI with swappable `UnicEngineRuntime`**: Demo and production render the exact same screens and stores without UI-level demo branches. `src/engine/nativeModule.ts` selects between `nativeRuntime` (real Go Engine) and the in-memory `demoRuntime` (`EXPO_PUBLIC_UNIC_RUNTIME=demo`, or non-production JS-only runs). Production builds (`UNIC_MOBILE_VARIANT=production`) strip `demoRuntime` and `demoFixtures` via `metro.config.js` and guard against leakage in `scripts/verify-shell.mjs`.
 - **Android network interface snapshots**: Register the Java network interface provider (including `ConnectivityManager` `LinkProperties`) before starting the Engine, because the Android sandbox restricts Go's direct interface enumeration.
 
 ## 3. Cross-Platform UI Composition & Platform Splitting

@@ -5,10 +5,8 @@ import { frame, tint } from '@expo/ui/swift-ui/modifiers';
 
 import { IosPageChromeProvider, type IosPageChrome } from '@/components/ui';
 import { unicEngineNative } from '@/engine/nativeModule';
-import { useEngineStore } from '@/engine/store';
 import { useHideTabBarOnSubPage } from '@/navigation/ios/useHideTabBarOnSubPage';
 import { iosAccentColor } from '@/theme/iosDesignTokens';
-import { SettingsScreenContent } from './settings/SettingsScreenContent';
 import { AboutPage } from './settings/ios/AboutPage';
 import { AccountPage } from './settings/ios/AccountPage';
 import { ClipboardAccessPage } from './settings/ios/ClipboardAccessPage';
@@ -37,7 +35,6 @@ const NAVIGATION_CHROME: IosPageChrome = { kind: 'navigation' };
  * 剪贴板授权图文引导、分享收藏引导与文本编辑 sheet 均作为导航栈兄弟节点由本稳定宿主持有。
  */
 export function SettingsScreen() {
-  const mode = useEngineStore((s) => s.mode);
   const [path, setPath] = useState<string[]>([]);
   const [clipboardGuideVisible, setClipboardGuideVisible] = useState(false);
   const [shareGuideVisible, setShareGuideVisible] = useState(false);
@@ -57,10 +54,6 @@ export function SettingsScreen() {
   const popSubPage = useCallback(() => {
     setPath((current) => (current.length > 0 ? current.slice(0, -1) : current));
   }, []);
-
-  if (mode === 'unavailable') {
-    return <SettingsScreenContent page="root" />;
-  }
 
   return (
     <Host style={styles.host}>

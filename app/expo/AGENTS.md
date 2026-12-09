@@ -8,9 +8,11 @@ Read [README.md](README.md), [Expo React Native guidelines](../../docs/guideline
 - Native builds integrate the Go Engine via `modules/unic-engine`
   (`bindings/mobile`). The Android `:sync` process owns the Engine and sync
   settings. The Android Expo module uses the private Binder bridge. iOS embeds
-  the Engine in its native host. When `UnicEngine` is absent in JS-only runs, keep demo
-  operations explicit via `mode: "unavailable"` and never report a real pair,
-  transfer, copy or sync success.
+  the Engine in its native host. Demo and production share one UI tree and swap
+  only the internal `UnicEngineRuntime` (`src/engine/nativeRuntime.ts` vs
+  `src/engine/demoRuntime.ts`, selected via `EXPO_PUBLIC_UNIC_RUNTIME=demo` or
+  non-production JS-only runs). Production builds (`UNIC_MOBILE_VARIANT=production`)
+  strip the demo runtime via `metro.config.js` and enforce this in `npm run verify`.
 - Keep `app/expo/package.json` `dependencies` and `devDependencies` pinned to the
   accepted Expo 57 versions and retain the mandatory navigation patches.
 - Reuse existing components in `src/components/ui` and platform settings rows.

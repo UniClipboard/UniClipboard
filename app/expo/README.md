@@ -22,9 +22,16 @@ which files were adapted during migration.
   offline v1 migration setup (`src/screens/setup/`), SQLite-backed history,
   pairing with mandatory fingerprint approval, text/file commits and Settings >
   Storage v1 migration.
-- When `UnicEngine` is absent in JS-only runs, `useEngineStore` explicitly enters
-  `mode: "unavailable"` and renders the `src/shell` demo presentation with explicit
-  unavailable notices rather than faking native behavior.
+- Unified production & demo UI backed by a swappable `UnicEngineRuntime`
+  (`src/engine/runtime.ts`): production runs against the native Go Engine
+  (`src/engine/nativeRuntime.ts`), while demo mode (`EXPO_PUBLIC_UNIC_RUNTIME=demo`,
+  or non-production JS-only runs without native `UnicEngine`) swaps in an
+  in-memory runtime (`src/engine/demoRuntime.ts`) hydrated from the shared
+  iOS/Android JSON seed (`src/engine/demoSeed.default.json`, overridable via
+  `EXPO_PUBLIC_UNIC_DEMO_SEED_JSON` or `resetDemoRuntime({ seedDocument })`)
+  driving the exact same production screens, stores, and event pipeline.
+  Production release bundles (`UNIC_MOBILE_VARIANT=production`) strip the demo
+  runtime and JSON seed at bundle time via `metro.config.js`.
 
 ## Development
 
@@ -34,6 +41,16 @@ Use Node from `.nvmrc` and npm 10. Run commands from this directory:
 nvm use
 npm ci
 npm start
+```
+
+Run the unified production UI against the in-memory demo runtime (works in both
+native Simulator/Emulator builds and JS-only runs, ideal for UI verification):
+
+```sh
+npm run start:demo
+npm run ios:demo -- --device <device-id>
+npm run android:demo -- --device <device-id>
+# Optional: EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup
 ```
 
 Build native Go bindings (`UnicCore.xcframework` + `unic-engine.aar`) and run on a device/simulator:

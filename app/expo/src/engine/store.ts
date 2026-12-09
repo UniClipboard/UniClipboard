@@ -134,7 +134,10 @@ interface EngineStoreState {
   readHistoryFullText: (historyID: string) => Promise<string>;
   saveIncomingShare: (id: string) => Promise<ClipboardItem | null | undefined>;
   commitText: (text: string, deviceIds?: string[], sessionID?: string) => Promise<SubmissionResult>;
-  pickAndCommitFile: (deviceIds?: string[], sessionID?: string) => Promise<PickAndCommitFileResult>;
+  pickAndCommitFile: (
+    deviceIds?: string[],
+    sessionID?: string,
+  ) => Promise<PickAndCommitFileResult & { selectDeviceFor?: ClipboardItem }>;
   resendHistoryItem: (historyID: string, deviceIds: string[], sessionID?: string) => Promise<SubmissionResult>;
   readSystemClipboardAndCommit: (explicit?: boolean, expectedChangeCount?: number, sessionID?: string) => Promise<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>;
   applyToClipboard: (historyID: string) => Promise<void>;
@@ -1218,8 +1221,18 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
 
   pickAndCommitFile: async (deviceIds, sessionID) => {
     const res = await unicEngineNative.pickAndCommitFile(deviceIds, sessionID);
-    if (!res.cancelled) {
-      await get().refreshHistory();
+    if (res.cancelled) return res;
+    await get().refreshHistory();
+    const submission = res.submission;
+    if (
+      !deviceIds?.length &&
+      !submission?.operation_id &&
+      submission?.sync_error?.code === "limit_exceeded" &&
+      submission.history_id
+    ) {
+      const item = await unicEngineNative.getHistoryItem(submission.history_id);
+      const [selectDeviceFor] = await hydrateHistoryItems([item], get().devices);
+      return { ...res, selectDeviceFor };
     }
     return res;
   },

@@ -136,6 +136,9 @@
     "filter": "Tags",
     "all": "Alle Tags"
   },
+  "transfer": {
+    "routeLanDirect": "LAN-Direktübertragung"
+  },
   "receiveQueue": {
     "title": "Empfangene Inhalte",
     "autoApply": "Automatisch in die Zwischenablage übernehmen",

@@ -324,6 +324,7 @@ class UnicEngineModule : Module() {
     sendSessionID: String? = null,
     cameraFile: File? = null,
     requireNonEmpty: Boolean = false,
+    documentPicker: Boolean = false,
   ): String {
     var displayName = cameraFile?.name
     var fileSize = cameraFile?.length() ?: -1L
@@ -377,7 +378,7 @@ class UnicEngineModule : Module() {
     }
     val eng = requireEngine()
     val version = "size:$fileSize;uri:${uri.hashCode()}"
-    val handle = JSONObject(eng.importFileSource(name, mime, uri.toString(), fileSize, version, requireNonEmpty, sendSessionID))
+    val handle = JSONObject(eng.importFileSource(name, mime, uri.toString(), fileSize, version, requireNonEmpty, sendSessionID, documentPicker))
     val lease = handle.optString("lease_id")
     if (lease.isEmpty()) throw rawCodeException("internal", "invalid file handle")
     try {
@@ -871,7 +872,7 @@ class UnicEngineModule : Module() {
           }
           val uri = payload.data!!.data!!
           commitAfterResume(promise) {
-            promise.resolve(commitPickedFile(uri, deviceIdsJson, sendSessionID))
+            promise.resolve(commitPickedFile(uri, deviceIdsJson, sendSessionID, documentPicker = true))
           }
         }
       }
@@ -1608,6 +1609,7 @@ class UnicEngineModule : Module() {
       pendingFile = FileRequest(promise, deviceIdsJson, sendSessionID)
       val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         type = "*/*"
       }
       try {

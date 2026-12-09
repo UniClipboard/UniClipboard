@@ -6,6 +6,8 @@ import (
 	"sync"
 
 	"tailscale.com/net/netmon"
+
+	"github.com/uniclipboard/unic/internal/landirect"
 )
 
 // AndroidNetworkInterfaces supplies a snapshot from Android's Java networking API.
@@ -15,21 +17,37 @@ type AndroidNetworkInterfaces interface {
 
 var registerAndroidNetworkInterfaces sync.Once
 
+type androidInterface struct {
+	Name         string   `json:"name"`
+	Index        int      `json:"index"`
+	MTU          int      `json:"mtu"`
+	Up           bool     `json:"up"`
+	Loopback     bool     `json:"loopback"`
+	Addresses    []string `json:"addresses"`
+	LANAddresses []string `json:"lan_addresses"`
+}
+
 // RegisterAndroidNetworkInterfaces installs the process-wide interface getter before Engine startup.
 func RegisterAndroidNetworkInterfaces(source AndroidNetworkInterfaces) {
 	registerAndroidNetworkInterfaces.Do(func() {
-		netmon.RegisterInterfaceGetter(func() ([]netmon.Interface, error) {
-			var snapshot []struct {
-				Name      string   `json:"name"`
-				Index     int      `json:"index"`
-				MTU       int      `json:"mtu"`
-				Up        bool     `json:"up"`
-				Loopback  bool     `json:"loopback"`
-				Addresses []string `json:"addresses"`
-			}
+		links := func() []androidInterface {
+			var snapshot []androidInterface
 			if err := json.Unmarshal([]byte(source.Snapshot()), &snapshot); err != nil {
-				return nil, nil
+				return nil
 			}
+			return snapshot
+		}
+		landirect.RegisterAndroidLANInterfaces(func() []landirect.AndroidLANInterface {
+			var interfaces []landirect.AndroidLANInterface
+			for _, item := range links() {
+				if len(item.LANAddresses) > 0 {
+					interfaces = append(interfaces, landirect.AndroidLANInterface{Name: item.Name, Addresses: item.LANAddresses})
+				}
+			}
+			return interfaces
+		})
+		netmon.RegisterInterfaceGetter(func() ([]netmon.Interface, error) {
+			snapshot := links()
 			interfaces := make([]netmon.Interface, 0, len(snapshot))
 			for _, item := range snapshot {
 				iface := &net.Interface{Name: item.Name, Index: item.Index, MTU: item.MTU}

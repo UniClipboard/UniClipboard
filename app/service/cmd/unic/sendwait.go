@@ -25,7 +25,7 @@ var (
 	// connectWindow is how long after a generation starts that eligible paired devices may still connect
 	// before a command sends. It applies to every service, so send semantics do not depend on who started it.
 	connectWindow = 10 * time.Second
-	sendDeadline  = 60 * time.Second // wait for this command's own send operation
+	sendDeadline  = 60 * time.Second // send observation budget, renewed by LAN Direct byte progress
 	pairingWindow = 2 * time.Minute  // wait for pairing to connect under a temporary service
 )
 
@@ -193,11 +193,13 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.Operati
 	}
 	prog := newProgressLine(showProgress && errTTY, "Sending...")
 	defer prog.Clear()
-	wctx, cancel := context.WithTimeout(ctx, sendDeadline)
-	defer cancel()
+	deadline := time.Now().Add(sendDeadline)
+	var lastLANBytes int64
 	for {
-		// Each poll has its own request deadline; the overall wait is wctx.
+		wctx, cancel := context.WithDeadline(ctx, deadline)
 		v, e := c.Operation(wctx, string(id))
+		waitErr := wctx.Err()
+		cancel()
 		switch {
 		case e == nil && v.Done():
 			prog.Clear()
@@ -207,12 +209,20 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.Operati
 			}
 			return out, &v, nil
 		case e == nil:
+			label := "Sending..."
+			if lanBytes := lanSendBytes(v.Targets); lanBytes > lastLANBytes {
+				lastLANBytes = lanBytes
+				deadline = time.Now().Add(sendDeadline)
+			}
+			if lastLANBytes > 0 {
+				label = "Sending over LAN Direct..."
+			}
 			sent, total := aggregateSendProgress(v.Targets)
-			prog.Update("Sending...", sent, total)
-		case e != nil && wctx.Err() == nil:
+			prog.Update(label, sent, total)
+		case waitErr == nil:
 			prog.Clear()
 			return "unknown", nil, e
-		case wctx.Err() != nil:
+		default:
 			prog.Clear()
 			if ctx.Err() != nil {
 				return "interrupted", nil, nil
@@ -220,10 +230,19 @@ func awaitSendWithProgress(ctx context.Context, c *api.Client, id engine.Operati
 			return "timeout", nil, nil
 		}
 		select {
-		case <-wctx.Done():
-		case <-time.After(pollEvery):
+		case <-ctx.Done():
+		case <-time.After(min(pollEvery, time.Until(deadline))):
 		}
 	}
+}
+
+func lanSendBytes(targets []engine.TargetStatus) (sent int64) {
+	for _, t := range targets {
+		if t.TransportRoute == engine.RouteLANDirect && t.Progress != nil {
+			sent += t.Progress.BytesSent
+		}
+	}
+	return sent
 }
 
 func aggregateSendProgress(targets []engine.TargetStatus) (sent, total int64) {

@@ -253,6 +253,8 @@ An explicit send to selected devices can route oversized file batches and direct
 
 The data plane pulls a paginated manifest, large-file chunks and small-file batches. The receiver validates file bytes against BLAKE3 before publishing completed roots in the host-owned receive directory. The inbox retains incomplete transfer staging and the Engine data directory retains checkpoints. Later sends can resume from verified checkpoints. Successful local history and deduplication commit produce the sender's remote receipt. See the [wire contract](../contracts/sync-backend-contract.md#lan-direct-control-and-data) and [directory contract](../contracts/directory-contract.md#lan-direct-preparation-and-receive).
 
+Desktop uses the history item's existing Send To action for an explicit device selection. Mobile uses the existing file picker and Send To sheet. Both display LAN Direct in the same transfer operations as ordinary sync.
+
 ## Receive boundaries and diagnostics
 
 Every adapter supplies part sizes before shared admission. External channels supply actual byte lengths.
@@ -303,7 +305,7 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 - Two-host CLI acceptance covers the recorded source snapshot. Native clipboard acceptance remains pending. See the [physical-host receipt](../exec/baselines/0004-2026-11-10-cli-twohost.md).
 - Nonempty `CommitRequest.WritebackGuard` returns `unsupported`; automatic writeback is cancelled.
-- Native LAN Direct progress UI, mobile file descriptor sources and cross-device native acceptance remain pending.
+- Cross-device native LAN Direct acceptance and automatic transfer recovery after mobile suspension remain pending.
 
 ## Explicit history search
 

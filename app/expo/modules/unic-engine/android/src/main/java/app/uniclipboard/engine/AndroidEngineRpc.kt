@@ -1,13 +1,19 @@
 package app.uniclipboard.engine
 
 import android.content.Context
+import android.content.ContentResolver
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import androidx.annotation.RequiresApi
 import mobile.CancelToken
 import mobile.Engine
+import mobile.FileDescriptorResolver
 import mobile.FileOpener
 import mobile.FileStream
 import mobile.ImagePreviewEncoder
@@ -55,8 +61,8 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
 
   fun importFileSource(
     name: String, mime: String, uri: String, size: Long, version: String, requireNonEmpty: Boolean,
-    sendSessionID: String? = null,
-  ): String = call("importFileSource", name, mime, uri, size, version, sendSessionID, requireNonEmpty)
+    sendSessionID: String? = null, documentPicker: Boolean = false,
+  ): String = call("importFileSource", name, mime, uri, size, version, sendSessionID, requireNonEmpty, documentPicker)
 
   fun releaseContent(leaseID: String) = command("releaseContent", leaseID)
   fun commitContent(requestJSON: String, sendSessionID: String? = null): String =
@@ -220,6 +226,10 @@ internal object AndroidEngineRpc {
     }.getOrNull()?.takeIf { it >= minimumSize }
     val version = args.getString(4)
     if (size != null) {
+      if (args.optBoolean(7) && needsLANReference(engine, size)) {
+        val resolver = AndroidFileDescriptorResolver(context)
+        if (resolver.retain(uri, size)) return engine.importFileReference(name, mime, size, uri.toString())
+      }
       return engine.importFileSource(name, mime, true, AndroidContentFileOpener(context, uri, size, version))
     }
 
@@ -270,6 +280,12 @@ internal object AndroidEngineRpc {
 
   private fun fileImportError(code: String, message: String): IllegalStateException =
     IllegalStateException(JSONObject().put("code", code).put("message", message).toString())
+
+  private fun needsLANReference(engine: Engine, size: Long): Boolean {
+    val sync = JSONObject(engine.state).getJSONObject("settings").getJSONObject("value").getJSONObject("sync")
+    val limit = sync.getLong("cross_network_file_max_bytes")
+    return sync.getJSONObject("lan_direct").getBoolean("enabled") && (limit == 0L || size > limit)
+  }
 }
 
 /** Decodes just the preview in the Engine owner process. */
@@ -339,4 +355,42 @@ internal class AndroidContentFileOpener(
   override fun size(): Long = fileSize
 
   override fun version(): String = fileVersion
+}
+
+/** Reopens durable SAF selections in the Engine owner process. */
+internal class AndroidFileDescriptorResolver(context: Context) : FileDescriptorResolver {
+  private val resolver = context.applicationContext.contentResolver
+
+  fun retain(uri: Uri, size: Long): Boolean = runCatching {
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return false
+    openSeekable(uri).use { descriptor ->
+      if (descriptor.statSize != size) return false
+    }
+    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    hasReadGrant(uri)
+  }.getOrDefault(false)
+
+  override fun openFileDescriptor(reference: String): Long {
+    val uri = Uri.parse(reference)
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT || !hasReadGrant(uri)) {
+      throw IOException("document read access is unavailable")
+    }
+    return openSeekable(uri).use { it.detachFd().toLong() }
+  }
+
+  private fun hasReadGrant(uri: Uri): Boolean =
+    resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+
+  private fun openSeekable(uri: Uri): ParcelFileDescriptor {
+    val descriptor = resolver.openFileDescriptor(uri, "r") ?: throw IOException("document is unavailable")
+    try {
+      val file = descriptor.fileDescriptor
+      if (!OsConstants.S_ISREG(Os.fstat(file).st_mode)) throw IOException("document is not a regular file")
+      Os.lseek(file, 0, OsConstants.SEEK_SET)
+      return descriptor
+    } catch (error: Exception) {
+      runCatching { descriptor.close() }
+      throw error
+    }
+  }
 }

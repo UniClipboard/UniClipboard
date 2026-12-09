@@ -34,6 +34,7 @@ import { formatFileSize } from "@/utils";
 import { SendDeviceAvatar } from "./SendDeviceAvatar";
 import { recordSendDeviceUsage } from "./sendDeviceUsage";
 import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
+import { useSendSheetStore } from "./sendSheetStore";
 import type { SendSession } from "./sendSession";
 import { useHistorySend, type HistorySendPhase } from "./useHistorySend";
 import {
@@ -276,6 +277,7 @@ export function SendSheet({
               : availableDevices.map((d) => d.id);
           historySend.trackOperation(res.submission.operation_id, trackIds, "File");
         } else {
+          if (res.selectDeviceFor) useSendSheetStore.getState().open({ item: res.selectDeviceFor });
           onClose();
         }
       }

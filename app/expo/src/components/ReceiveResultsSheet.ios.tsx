@@ -221,9 +221,9 @@ export function ReceiveResultsSheet({
         bg: hexToRgba(purpleColor, 0.16),
       };
     }
-    if (route === 'p2p') {
+    if (route === 'p2p' || route === 'lan_direct') {
       return {
-        label: t('history:transfer.routeP2P'),
+        label: route === 'lan_direct' ? t('history:transfer.routeLanDirect') : t('history:transfer.routeP2P'),
         color: greenColor,
         bg: hexToRgba(greenBright, 0.16),
       };

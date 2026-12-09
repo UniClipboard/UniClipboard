@@ -427,6 +427,14 @@ binding also manages Unic Cloud PKCE session exchange,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
 runtime shared with headless background services and the iOS Keyboard Extension.
+
+The existing mobile Send To sheet selects paired devices for explicit file
+sends. The Engine selects LAN Direct for an eligible file batch over the
+cross-network limit. On Android, a seekable Storage Access Framework file with
+a persisted read grant can remain an external history reference. The Engine
+reopens its descriptor and reads chunks by offset. Both mobile hosts publish
+received LAN files in their private inbox and keep references in history.
+
 Mobile browser sign-in uses Expo Crypto's native random generator for the PKCE
 verifier and OAuth state, and its native SHA-256 digest for the S256 challenge.
 On iOS a callback received in the background waits up to ten seconds for the

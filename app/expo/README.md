@@ -87,6 +87,12 @@ application storage budget and cross-network file transfer limit. It also
 clears local image previews and opens v1 migration. Clipboard access shows
 the host's effective abilities and the restrictions reported by the Engine.
 
+Send files to paired devices from the ordinary Send To sheet. If a picked file
+exceeds the cross-network limit and has no selected target, the app saves it to
+history and opens Send To for that history item. The Engine picks the eligible
+transfer route. The existing transfer progress surfaces show LAN Direct when that
+route is active.
+
 History details can save a single image or video to the system photo library when
 its media MIME is available. Image files also retain the Save file action, and
 other files use the system document picker. History details can open HTTP(S)

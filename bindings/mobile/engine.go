@@ -44,6 +44,7 @@ type Engine struct {
 	settingsPath         string
 	relaySecretPath      string
 	cacheDir             string
+	files                mobileFileSources
 	extensionMode        bool
 	settingsMu           sync.Mutex
 	storedSettings       engine.Settings
@@ -401,11 +402,20 @@ func NewEngine(configJSON string) (*Engine, error) {
 	return newEngineWithBackend(configJSON, nil)
 }
 
+// NewEngineWithFileResolver additionally resolves durable files selected by the native host.
+func NewEngineWithFileResolver(configJSON string, resolver FileDescriptorResolver) (*Engine, error) {
+	return newEngineWithHostFiles(configJSON, nil, nil, nil, resolver)
+}
+
 func newEngineWithBackend(configJSON string, peer *tailcat.Plugin) (*Engine, error) {
 	return newEngineWithOptions(configJSON, peer, nil, nil)
 }
 
 func newEngineWithOptions(configJSON string, peer *tailcat.Plugin, cloudHTTP *http.Client, nowFn func() time.Time) (*Engine, error) {
+	return newEngineWithHostFiles(configJSON, peer, cloudHTTP, nowFn, nil)
+}
+
+func newEngineWithHostFiles(configJSON string, peer *tailcat.Plugin, cloudHTTP *http.Client, nowFn func() time.Time, resolver FileDescriptorResolver) (*Engine, error) {
 	var cfg engineConfigDTO
 	if err := json.Unmarshal([]byte(configJSON), &cfg); err != nil {
 		return nil, wrapErr(errors.New("invalid engine config json"))
@@ -499,6 +509,7 @@ func newEngineWithOptions(configJSON string, peer *tailcat.Plugin, cloudHTTP *ht
 		settingsPath:         settingsPath,
 		relaySecretPath:      relaySecretPath,
 		cacheDir:             cacheDir,
+		files:                mobileFileSources{inbox: filepath.Join(dataDir, "received"), resolver: resolver},
 		extensionMode:        cfg.ExtensionMode,
 		storedSettings:       storedSettings,
 		relayURL:             storedSettings.Sync.Relay.URL,
@@ -535,6 +546,7 @@ func newEngineWithOptions(configJSON string, peer *tailcat.Plugin, cloudHTTP *ht
 		Plugins:          plugins,
 		RelayAuth:        m.cloudRelay,
 	}
+	m.files.configure(&opts, cfg.ExtensionMode)
 
 	eng, err := engine.New(context.Background(), opts)
 	if err != nil {

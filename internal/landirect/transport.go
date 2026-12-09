@@ -97,6 +97,9 @@ func NewEndpoint() (*Endpoint, error) {
 }
 
 func localLANPrefixes() []netip.Prefix {
+	if get := androidInterfaceGetter.Load(); get != nil {
+		return androidLANPrefixes((*get)())
+	}
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil
@@ -127,7 +130,14 @@ func isLANInterface(iface net.Interface) bool {
 	if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 || len(iface.HardwareAddr) == 0 {
 		return false
 	}
-	name := strings.ToLower(iface.Name)
+	return isLANInterfaceName(iface.Name)
+}
+
+func isLANInterfaceName(name string) bool {
+	if name == "" {
+		return false
+	}
+	name = strings.ToLower(name)
 	for _, overlay := range []string{"tailscale", "utun", "tun", "tap", "wg", "wireguard", "veth", "docker", "virbr", "vmenet", "vmnet", "vethernet", "awdl", "llw", "nan", "anpi", "gif", "stf"} {
 		if strings.HasPrefix(name, overlay) {
 			return false

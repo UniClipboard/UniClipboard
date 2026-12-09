@@ -39,6 +39,7 @@ import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import { SendDeviceAvatar } from './SendDeviceAvatar';
 import { recordSendDeviceUsage } from './sendDeviceUsage';
+import { useSendSheetStore } from './sendSheetStore';
 import type { SendSession } from './sendSession';
 import { useHistorySend } from './useHistorySend';
 import {
@@ -431,6 +432,7 @@ export function SendSheet({
           startLiveActivityImmediately(trackIds);
           historySend.trackOperation(res.submission.operation_id, trackIds);
         } else {
+          if (res.selectDeviceFor) useSendSheetStore.getState().open({ item: res.selectDeviceFor });
           dismiss();
         }
       }

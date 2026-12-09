@@ -68,6 +68,20 @@ func TestLANDirectExplicitFilesEndToEnd(t *testing.T) {
 	if op.Outcome != OutcomeSuccess || len(op.Targets) != 1 || op.Targets[0].TransportRoute != RouteLANDirect || op.Targets[0].ReceiptStage != ReceiptStageRemoteReceived {
 		t.Fatalf("missing LAN Direct delivery receipt: %+v", op)
 	}
+	operations, err := b.e.ListOperations(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var received bool
+	for _, operation := range operations {
+		if r := operation.Receive; r != nil && r.State == ReceiveCommitted && r.TransportRoute == RouteLANDirect {
+			received = true
+			break
+		}
+	}
+	if !received {
+		t.Fatal("missing committed LAN Direct receive operation")
+	}
 	for name, want := range map[string][]byte{"large.bin": large, "small.bin": small} {
 		got, err := os.ReadFile(filepath.Join(inbox, name))
 		if err != nil || !bytes.Equal(got, want) {

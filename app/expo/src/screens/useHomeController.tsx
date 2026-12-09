@@ -589,6 +589,9 @@ export function useHomeController(
       setShowAddMenu(false);
       runHistoryAction(async () => {
         const res = await useEngineStore.getState().pickAndCommitFile();
+        if (res.selectDeviceFor) {
+          openSendTo(res.selectDeviceFor);
+        }
         if (!res.cancelled && HANDS_OFF_TRANSFER_ON_CLOSE && res.submission?.operation_id) {
           useTransferProgressStore
             .getState()

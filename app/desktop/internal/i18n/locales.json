@@ -19109,6 +19109,20 @@
     "ru": "25 МиБ (по умолчанию)",
     "de": "25 MiB (Standard)"
   },
+  "局域网直传": {
+    "en": "LAN Direct",
+    "ja": "LAN 直接転送",
+    "pt-BR": "Transferência direta na LAN",
+    "ru": "Прямая передача по локальной сети",
+    "de": "LAN-Direkttransfer"
+  },
+  "无法通过局域网连接对端": {
+    "en": "The other device is unreachable on the local network",
+    "ja": "ローカルネットワークで相手のデバイスに接続できません",
+    "pt-BR": "Não é possível acessar o outro dispositivo na rede local",
+    "ru": "Другое устройство недоступно в локальной сети",
+    "de": "Das andere Gerät ist im lokalen Netzwerk nicht erreichbar"
+  },
   "局域网大文件直传": {
     "en": "Direct large file transfer on LAN",
     "ja": "LAN での大容量ファイル直接転送",

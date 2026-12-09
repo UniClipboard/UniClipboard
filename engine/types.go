@@ -416,12 +416,13 @@ type ReceiveProgress struct {
 
 // ReceiveOperation tracks an in-flight or recently completed inbound peer transfer.
 type ReceiveOperation struct {
-	BackendID   PluginID        `json:"backend_id"`
-	PeerID      DeviceID        `json:"peer_id"`
-	State       ReceiveState    `json:"state"`
-	ContentKind string          `json:"content_kind,omitempty"`
-	FileCount   int             `json:"file_count,omitempty"`
-	Progress    ReceiveProgress `json:"progress"`
+	BackendID      PluginID        `json:"backend_id"`
+	PeerID         DeviceID        `json:"peer_id"`
+	State          ReceiveState    `json:"state"`
+	ContentKind    string          `json:"content_kind,omitempty"`
+	FileCount      int             `json:"file_count,omitempty"`
+	TransportRoute TransportRoute  `json:"transport_route,omitempty"`
+	Progress       ReceiveProgress `json:"progress"`
 }
 
 // TargetStatus is the progress towards one device.

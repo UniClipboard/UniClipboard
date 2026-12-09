@@ -618,6 +618,7 @@ function TransferPopoverCard({
                     {displayName}
                   </Text>
                   <Text style={[s.peerStatus, { color: barColor }]} numberOfLines={1}>
+                    {peer.route === 'lan_direct' ? `${t('history:transfer.routeLanDirect')} · ` : ''}
                     {statusLabel}
                   </Text>
                 </View>

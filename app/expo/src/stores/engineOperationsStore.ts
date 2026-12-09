@@ -5,7 +5,7 @@ import { formatFileSize } from "@/utils";
 
 export type TransferDirection = "send" | "receive";
 export type TransferItemPhase = "active" | "done" | "relay_stored" | "failed" | "discarded";
-export type TransferRoute = "p2p" | "relay" | "hybrid" | "";
+export type TransferRoute = "p2p" | "relay" | "hybrid" | "lan_direct" | "";
 
 export interface SendTargetView {
   peerId: string;
@@ -59,7 +59,7 @@ function clamp01(value: number): number {
 }
 
 function normalizeRoute(route?: string): TransferRoute {
-  if (route === "p2p" || route === "relay" || route === "hybrid") return route;
+  if (route === "p2p" || route === "relay" || route === "hybrid" || route === "lan_direct") return route;
   return "";
 }
 
@@ -228,7 +228,7 @@ function deriveReceiveItem(op: EngineOperation, nowMs: number): EngineTransferIt
       ? Math.max(1, Math.ceil((totalBytes - bytesTransferred) / speedBps))
       : null;
 
-  const route: TransferRoute = recv.backend_id?.includes("relay") ? "relay" : "p2p";
+  const route = normalizeRoute(recv.transport_route) || (recv.backend_id?.includes("relay") ? "relay" : "p2p");
 
   return {
     id: op.id,

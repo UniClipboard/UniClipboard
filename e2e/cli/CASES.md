@@ -3106,7 +3106,7 @@ until beta 'offline skipped text' h show
 
 **期望**
 
-- 命令非零退出，本地提交为 committed，发送结果不是 success。
+- 命令以状态 4 退出，本地提交为 committed，发送结果为 timeout。
 - alpha 历史里该文件恰好一条，alpha 的服务仍在运行。
 
 **不应**
@@ -3123,14 +3123,15 @@ pair alpha beta
 
 genfile rand slow.bin 94371840
 node-stop beta STOP
-env UNIC_E2E_SEND_DEADLINE_MS=4000
-! u alpha send --to all --json --request-id slow-1 -f $WORK/slow.bin
+u-async slow alpha ENV:UNIC_E2E_SEND_DEADLINE_MS=4000 send --to all --json --request-id slow-1 -f $WORK/slow.bin
+! u-wait slow
+stderr 'exit status 4'
 stdout '"phase":"committed"'
-! stdout '"outcome":"success"'
+stdout '"outcome":"timeout"'
 node-stop beta CONT
 sleep 5s
-u alpha history list
-stdout -count=1 'files'
+u alpha history list --json
+stdout -count=1 '"kind":"files"'
 ! service-gone alpha
 ```
 

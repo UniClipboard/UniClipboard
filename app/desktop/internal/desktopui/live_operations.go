@@ -234,6 +234,9 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 			}
 			if !isDismissed && shouldTrackSendOp(op, l.sendRequest, now) {
 				if !op.Done() || wasTracked || transferOpHasFailure(op) || now.Sub(time.UnixMilli(op.UpdatedAtMs)) <= transferRecentBannerWindow {
+					if sent, lan := lanSendProgress(op.Targets); lan {
+						l.updateTransferSpeed(id, sent, now, !op.Done())
+					}
 					tracked = append(tracked, op)
 				}
 			}
@@ -596,6 +599,8 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 		return d.tr("暂不可用")
 	case engine.CodeTimeout:
 		return d.tr("连接超时")
+	case engine.CodeLANUnreachable:
+		return d.tr("无法通过局域网连接对端")
 	case engine.CodeCancelled:
 		return d.tr("已取消")
 	case engine.CodeSyncDisabled:
@@ -727,7 +732,9 @@ func (d *viewState) buildReceiveTaskItem(op engine.Operation) (desktopkit.Transf
 	failed := r.State == engine.ReceiveFailed
 	peer := d.peerDisplayName(r.PeerID, r.BackendID)
 	sub := fmt.Sprintf(d.tr("来自 %s"), peer)
-	if route := d.peerConnectionRouteLabel(r.PeerID); route != "" {
+	if r.TransportRoute == engine.RouteLANDirect {
+		sub = d.tr("局域网直传") + " · " + sub
+	} else if route := d.peerConnectionRouteLabel(r.PeerID); route != "" {
 		sub += " · " + route
 	}
 	item := desktopkit.TransferTaskItem{
@@ -795,7 +802,21 @@ type sendTargetsSummary struct {
 	failedCount    int
 	discardedCount int
 	hasExternal    bool
+	hasLAN         bool
 	hasRetryable   bool
+}
+
+func lanSendProgress(targets []engine.TargetStatus) (sent int64, lan bool) {
+	for _, t := range targets {
+		if t.TransportRoute != engine.RouteLANDirect {
+			continue
+		}
+		lan = true
+		if t.Progress != nil {
+			sent += t.Progress.BytesSent
+		}
+	}
+	return sent, lan
 }
 
 func (d *viewState) summarizeSendTargets(op engine.Operation) sendTargetsSummary {
@@ -806,6 +827,7 @@ func (d *viewState) summarizeSendTargets(op engine.Operation) sendTargetsSummary
 		s.rows = append(s.rows, d.transferTargetRow(id, t))
 		_, _, external, retryTarget := d.deliveryTargetMeta(t)
 		s.hasExternal = s.hasExternal || external
+		s.hasLAN = s.hasLAN || t.TransportRoute == engine.RouteLANDirect
 		switch t.State {
 		case engine.TargetQueued, engine.TargetSending:
 			if t.Progress != nil && t.Progress.TotalBytes > 0 {
@@ -857,6 +879,11 @@ func (d *viewState) buildSendTaskItem(op engine.Operation) (desktopkit.TransferT
 		if sum.hasExternal {
 			item.Subtitle = d.tr("正在传输…")
 		}
+		if l != nil {
+			if sample, ok := l.transferSpeeds[item.ID]; ok && sample.speedBps >= 1024 {
+				item.Subtitle += " · " + humanBytes(int64(sample.speedBps)) + "/s"
+			}
+		}
 		if isCurrentManualSend && l.sendCancelling {
 			item.StatusText = d.tr("正在取消…")
 		} else if sum.pctPtr != nil {
@@ -885,6 +912,9 @@ func (d *viewState) buildSendTaskItem(op engine.Operation) (desktopkit.TransferT
 		item.StatusText = d.tr("已送达")
 		item.Subtitle = d.deliverySummary(sum.sentCount, len(op.Targets), sum.hasExternal)
 		item.CanRemove = true
+	}
+	if sum.hasLAN {
+		item.Subtitle = d.tr("局域网直传") + " · " + item.Subtitle
 	}
 	return item, sum.pctPtr
 }
@@ -1238,6 +1268,9 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 
 func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.DeliveryTargetItem {
 	name, icon, external, retryTarget := d.deliveryTargetMeta(t)
+	if t.TransportRoute == engine.RouteLANDirect {
+		name += " · " + d.tr("局域网直传")
+	}
 	item := desktopkit.DeliveryTargetItem{
 		ID:           idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID,
 		Label:        name,

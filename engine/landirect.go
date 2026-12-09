@@ -495,7 +495,8 @@ func (l *lanCoordinator) receiveLAN(ctx context.Context, key lanKey, offer wire.
 		kind = "directory"
 	}
 	op := e.startReceiveOp(ReceiveOperation{BackendID: l.b.id, PeerID: DeviceID(key.peer), State: ReceiveReceiving,
-		ContentKind: kind, FileCount: offer.FileCount, Progress: ReceiveProgress{TotalBytes: offer.TotalBytes, PartCount: offer.FileCount}}, cancel)
+		ContentKind: kind, FileCount: offer.FileCount, TransportRoute: RouteLANDirect,
+		Progress: ReceiveProgress{TotalBytes: offer.TotalBytes, PartCount: offer.FileCount}}, cancel)
 	failure := l.pullLAN(ctx, key, offer, ep, host, dest, dedup, op)
 	if failure == "" {
 		e.finishReceiveOp(op, ReceiveCommitted, nil)

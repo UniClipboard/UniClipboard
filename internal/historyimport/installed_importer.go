@@ -1,4 +1,4 @@
-package pluginproc
+package historyimport
 
 import (
 	"crypto/sha256"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -50,10 +51,10 @@ type importerManifest struct {
 	DefaultChannel     string               `toml:"default_channel"`
 }
 
-// NewInstalledImporter resolves one locked installed Go importer. It never
+// newInstalledImporter resolves one locked installed Go importer. It never
 // starts a process; Init stages and verifies the executable before execution.
 // root is the ordinary plugin directory, alongside installed/.
-func NewInstalledImporter(root, id, workDir string) (plugin.Importer, error) {
+func newInstalledImporter(root, id, workDir string) (plugin.Importer, error) {
 	if root == "" || len(id) > 128 || !installedImporterID.MatchString(id) || !filepath.IsAbs(workDir) {
 		return nil, errors.New("invalid importer selection")
 	}
@@ -106,9 +107,9 @@ func NewInstalledImporter(root, id, workDir string) (plugin.Importer, error) {
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() <= 0 || stat.Size() > 128<<20 {
 		return nil, errors.New("importer executable unavailable")
 	}
-	client := New(Spec{Path: filepath.Join(version, program), SHA256: pin.Digest, Dir: workDir,
+	client := pluginproc.New(pluginproc.Spec{Path: filepath.Join(version, program), SHA256: pin.Digest, Dir: workDir,
 		Expected: plugin.Spec{ID: id, Version: manifest.Version, APIVersion: manifest.APIVersion,
-			SettingsSHA256: manifest.SettingsSHA256, Capabilities: []string{plugin.CapHistoryImporter}}}, Options{})
+			SettingsSHA256: manifest.SettingsSHA256, Capabilities: []string{plugin.CapHistoryImporter}}}, pluginproc.Options{})
 	importer, ok := client.(plugin.Importer)
 	if !ok {
 		return nil, errors.New("importer client unavailable")

@@ -20,7 +20,6 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -185,7 +184,7 @@ func (s *Session) prepare(ctx context.Context) error {
 	if err != nil {
 		return errors.New("cannot prepare private import directory")
 	}
-	s.importer, err = pluginproc.NewInstalledImporter(filepath.Join(targetDir, "plugins", "lua"), in.PluginID, s.workDir)
+	s.importer, err = newInstalledImporter(filepath.Join(targetDir, "plugins", "lua"), in.PluginID, s.workDir)
 	if err != nil {
 		return errors.New("cannot load installed importer")
 	}

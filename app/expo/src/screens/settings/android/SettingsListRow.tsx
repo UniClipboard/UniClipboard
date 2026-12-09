@@ -22,6 +22,7 @@ import {
 } from '@expo/ui/jetpack-compose';
 import {
   clickable,
+  graphicsLayer,
   height as heightModifier,
   padding,
   testID as testIDModifier,
@@ -47,6 +48,7 @@ export type SettingsListRowTrailing =
   | 'chevron'
   | 'external'
   | 'none'
+  | { expanded: boolean }
   | { action: string; chevron?: boolean }
   | { pill: string }
   | { text: string; color?: string; chevron?: boolean }
@@ -135,6 +137,15 @@ export const SettingsListRow = memo(function SettingsListRow({
       ) : trailing === 'external' ? (
         <ListItem.TrailingContent>
           <Icon source={ICONS.openInNew} size={20} tint={colors.onSurfaceVariant} />
+        </ListItem.TrailingContent>
+      ) : typeof trailing === 'object' && 'expanded' in trailing ? (
+        <ListItem.TrailingContent>
+          <Icon
+            source={ICONS.expand}
+            size={20}
+            tint={colors.onSurfaceVariant}
+            modifiers={[graphicsLayer({ rotationZ: trailing.expanded ? 180 : 0 })]}
+          />
         </ListItem.TrailingContent>
       ) : typeof trailing === 'object' && 'action' in trailing ? (
         <ListItem.TrailingContent>

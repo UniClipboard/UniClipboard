@@ -1,7 +1,7 @@
 /**
  * 账号二级页(Android) — M3 Expressive 分组列表：
  * 账号信息（邮箱 / 状态 / 当前设备 / 需重新授权时显示重新登录）→ 退出登录（二次确认）
- * → 危险操作区（删除账号：两次确认，第一次确认在右，第二次确认在左）。
+ * → 默认折叠的危险操作区（删除账号：两次确认，第一次确认在右，第二次确认在左）。
  */
 import { memo, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
@@ -59,6 +59,7 @@ export const AccountSection = memo(function AccountSection({
   const colors = useMaterialColors();
   const { theme } = useTheme();
   const [showSignOutDialog, setShowSignOutDialog] = useState(false);
+  const [dangerZoneExpanded, setDangerZoneExpanded] = useState(false);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const relayUrl = useEngineStore((s) => s.snapshot?.settings.value.sync.relay?.url?.trim() ?? '');
 
@@ -405,11 +406,14 @@ export const AccountSection = memo(function AccountSection({
       {/* ── 危险操作区 ── */}
       <SettingsSectionItem
         variant="grouped"
-        title={t('settings:live.cloudDangerZone')}
         footer={
-          isReauthRequired
-            ? t('settings:live.cloudDeleteAccountReauthHint')
-            : t('settings:live.cloudDangerZoneFooter')
+          dangerZoneExpanded
+            ? t(
+                isReauthRequired
+                  ? 'settings:live.cloudDeleteAccountReauthHint'
+                  : 'settings:live.cloudDangerZoneFooter'
+              )
+            : undefined
         }
         dialogs={
           deleteStep === 1 ? (
@@ -464,19 +468,26 @@ export const AccountSection = memo(function AccountSection({
         }
       >
         <SettingsListRow
-          key="cloud-delete-account"
-          testID="cloud-delete-account"
-          title={
-            cloud.deleting
-              ? t('settings:live.cloudDeleteAccountPending')
-              : t('settings:live.cloudDeleteAccount')
-          }
-          description={t('settings:live.cloudDeleteAccountDesc')}
-          destructive
-          disabled={cloud.busy || !isSignedIn}
-          trailing="none"
-          onPress={() => setDeleteStep(1)}
+          key="cloud-danger-zone"
+          title={t('settings:live.cloudDangerZone')}
+          trailing={{ expanded: dangerZoneExpanded }}
+          onPress={() => setDangerZoneExpanded((expanded) => !expanded)}
         />
+        {dangerZoneExpanded ? (
+          <SettingsListRow
+            key="cloud-delete-account"
+            testID="cloud-delete-account"
+            title={
+              cloud.deleting
+                ? t('settings:live.cloudDeleteAccountPending')
+                : t('settings:live.cloudDeleteAccount')
+            }
+            description={t('settings:live.cloudDeleteAccountDesc')}
+            destructive
+            disabled={cloud.busy || !isSignedIn}
+            onPress={() => setDeleteStep(1)}
+          />
+        ) : null}
       </SettingsSectionItem>
     </Column>
   );

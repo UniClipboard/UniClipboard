@@ -1,0 +1,171 @@
+{
+  "generatedAt": "2026-12-09T11:50:50Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "扩展剪贴板图像格式识别与预览解码，History 和 Quick Panel 可预览 HEIC/HEIF 等格式并保留原始导出字节。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/image-previews.txtar",
+    "app/desktop/internal/desktopui/acceptance_images_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_image_formats.go",
+    "app/desktop/internal/desktopui/live_images.go",
+    "app/desktop/internal/desktopui/live_original_images.go",
+    "app/desktop/internal/desktopui/live_original_images_darwin.go",
+    "app/desktop/internal/desktopui/live_original_images_other.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "改动了历史记录中图片文件的识别、流式预览限制和原图解码；现有合成图片条目可用于观察右侧预览。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "本次新增验收覆盖 Quick Panel 的多格式图片预览与原图尺寸显示；宿主有对应页面，但其离线合成数据无法验证新增格式解码路径。"
+    }
+  ],
+  "reviewHints": [
+    "检查 History 详情预览对 HEIC/HEIF、GIF/WebP 首帧及多种单图文件的显示和尺寸表现，并确认超限或损坏内容不会导致异常。",
+    "检查 Quick Panel 图片预览是否与主工作区一致；原始导出字节应保持不变，邻近条目缩略图不应意外加载完整原图。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-image-preview-light",
+      "title": "历史记录多格式图片预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.190436418,
+      "mp4": "history-image-preview-light.mp4",
+      "gif": "history-image-preview-light.gif",
+      "screenshots": [
+        {
+          "file": "history-image-preview-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "检查图片预览和详情中显示的图像尺寸。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-image-preview-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "查看网格中的图片缩略图显示效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先查看当前历史列表及可见的图片记录。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中图片历史条目，查看其详情预览。",
+          "target": "主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查图片预览和详情中显示的图像尺寸。",
+          "target": "history-image-preview-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到网格视图，查看图片历史记录的缩略图表现。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看网格中的图片缩略图显示效果。",
+          "target": "history-image-preview-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-image-preview-light",
+      "title": "快捷面板图片条目（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 3.861398889,
+      "mp4": "quick-panel-image-preview-light.mp4",
+      "gif": "quick-panel-image-preview-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-image-preview-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "记录图片条目悬停状态和面板布局。",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-image-preview-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录选中后的图片预览与紧凑布局。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-image-preview-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截取现有图片条目的预览和布局表现。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板当前图片条目与紧凑列表布局。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停图片条目，检查其预览与条目呈现。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录图片条目悬停状态和面板布局。",
+          "target": "quick-panel-image-preview-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中现有图片条目，查看其预览表现。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录选中后的图片预览与紧凑布局。",
+          "target": "quick-panel-image-preview-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看当前快捷面板中已选图片条目的预览与紧凑布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取现有图片条目的预览和布局表现。",
+          "target": "quick-panel-image-preview-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

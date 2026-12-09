@@ -31,7 +31,51 @@ PR_ISSUE_REF_RE = re.compile(
 DEFAULT_LEASE_MINUTES = 90
 DEFAULT_GRACE_MINUTES = 30
 DEFAULT_MAX_L1_FILES = 8
+TIER0_MAX_FILES = 15
+TIER0_MAX_LINES = 400
+TIER1_MAX_FILES = 3
+TIER1_MAX_LINES = 60
 ESCALATION_PREFIXES = ("docs/contracts/", "docs/decisions/")
+AUTOMERGE_DENY_PREFIXES = (
+    "docs/contracts/",
+    "docs/decisions/",
+    ".github/workflows/",
+    ".github/actions/",
+    "engine/",
+    "app/desktop/boardui/",
+    "app/desktop/internal/desktopui/",
+)
+AUTOMERGE_DENY_EXACT = {
+    "go.mod",
+    "go.sum",
+    "package.json",
+    "package-lock.json",
+    "bun.lock",
+}
+AUTOMERGE_DENY_SEGMENT_RE = re.compile(
+    r"(?:^|/)(?:auth|billing|crypto|e2ee|identity|metrics|observability|otlp|pairing|posthog|relay|secret|security|tailcat|telemetry|trust)(?:/|_|\.|$)",
+    re.IGNORECASE,
+)
+TEST_FILE_RE = re.compile(
+    r"(?:_test\.go|\.(?:test|spec)\.[cm]?[jt]sx?|^app/desktop/e2e/cases/.*\.txtar)$",
+    re.IGNORECASE,
+)
+TIER0_EXACT = {
+    "LESSONS.md",
+    "README.md",
+    "README_zh.md",
+    "CONTRIBUTING.md",
+    "app/desktop/internal/i18n/locales.json",
+    "nix/package.nix",
+    "nix/unic.nix",
+}
+TIER0_PREFIXES = (
+    "docs/guidelines/",
+    "docs/architecture/",
+    "docs-site/content/docs/",
+    "app/expo/src/i18n/locales/",
+    ".github/ISSUE_TEMPLATE/",
+)
 HARD_BLOCKED_LABELS = {"status:blocked", "wontfix", "duplicate"}
 BLOCKED_LABELS = HARD_BLOCKED_LABELS | {"status:needs-decision"}
 MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -471,6 +515,106 @@ def evaluate_escalation(changed_files: list[str], *, max_files: int = DEFAULT_MA
     }
 
 
+def _is_test_file(path: str) -> bool:
+    return bool(TEST_FILE_RE.search(path))
+
+
+def _is_tier0_file(path: str) -> bool:
+    if path in TIER0_EXACT:
+        return True
+    if any(path.startswith(prefix) for prefix in TIER0_PREFIXES):
+        return True
+    return _is_test_file(path)
+
+
+def _is_automerge_denied(path: str) -> bool:
+    if path in AUTOMERGE_DENY_EXACT:
+        return True
+    if any(path.startswith(prefix) for prefix in AUTOMERGE_DENY_PREFIXES):
+        return True
+    if path.startswith("app/expo/src/") and not path.startswith("app/expo/src/i18n/locales/"):
+        return True
+    if AUTOMERGE_DENY_SEGMENT_RE.search(path) and not _is_test_file(path):
+        return True
+    return False
+
+
+def evaluate_automerge(
+    changed_files: list[str],
+    *,
+    changed_lines: int = 0,
+    head_ref: str = "",
+    same_repo: bool = True,
+    is_draft: bool = False,
+) -> dict[str, Any]:
+    """Deterministic Tier 0 / Tier 1 auto-merge eligibility gate."""
+    normalized = sorted({f.strip() for f in changed_files if f.strip()})
+    reasons: list[str] = []
+
+    if not normalized:
+        return {
+            "eligible": False,
+            "tier": "manual",
+            "file_count": 0,
+            "changed_lines": changed_lines,
+            "reasons": ["empty_diff"],
+            "files": [],
+        }
+
+    if not same_repo:
+        reasons.append("external_fork_pr")
+    if is_draft:
+        reasons.append("draft_pr")
+    if head_ref.startswith("release/"):
+        reasons.append("release_branch_forbidden")
+
+    denied = [p for p in normalized if _is_automerge_denied(p)]
+    if denied:
+        reasons.append(f"denylisted_paths:{denied}")
+
+    if reasons:
+        return {
+            "eligible": False,
+            "tier": "manual",
+            "file_count": len(normalized),
+            "changed_lines": changed_lines,
+            "reasons": reasons,
+            "files": normalized,
+        }
+
+    if all(_is_tier0_file(p) for p in normalized):
+        t0_reasons: list[str] = []
+        if len(normalized) > TIER0_MAX_FILES:
+            t0_reasons.append(f"tier0_too_many_files:{len(normalized)}>{TIER0_MAX_FILES}")
+        if changed_lines > TIER0_MAX_LINES:
+            t0_reasons.append(f"tier0_too_many_lines:{changed_lines}>{TIER0_MAX_LINES}")
+        return {
+            "eligible": not t0_reasons,
+            "tier": "tier0" if not t0_reasons else "manual",
+            "file_count": len(normalized),
+            "changed_lines": changed_lines,
+            "reasons": t0_reasons,
+            "files": normalized,
+        }
+
+    t1_reasons: list[str] = []
+    if len(normalized) > TIER1_MAX_FILES:
+        t1_reasons.append(f"tier1_too_many_files:{len(normalized)}>{TIER1_MAX_FILES}")
+    if changed_lines > TIER1_MAX_LINES:
+        t1_reasons.append(f"tier1_too_many_lines:{changed_lines}>{TIER1_MAX_LINES}")
+    if not any(_is_test_file(p) for p in normalized):
+        t1_reasons.append("tier1_requires_regression_test")
+
+    return {
+        "eligible": not t1_reasons,
+        "tier": "tier1" if not t1_reasons else "manual",
+        "file_count": len(normalized),
+        "changed_lines": changed_lines,
+        "reasons": t1_reasons,
+        "files": normalized,
+    }
+
+
 def run_cmd(args: list[str]) -> str:
     proc = subprocess.run(args, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
@@ -709,6 +853,46 @@ def cmd_check_escalation(args: argparse.Namespace) -> int:
     return 3 if result["escalate"] else 0
 
 
+def _git_numstat_lines(base: str) -> int:
+    total = 0
+    for line in run_cmd(["git", "diff", "--numstat", base]).splitlines():
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        for val in parts[:2]:
+            if val.isdigit():
+                total += int(val)
+    return total
+
+
+def cmd_check_automerge(args: argparse.Namespace) -> int:
+    if args.files:
+        changed = args.files
+        changed_lines = args.changed_lines if args.changed_lines is not None else 0
+    else:
+        changed = run_cmd(["git", "diff", "--name-only", args.base]).splitlines()
+        untracked = run_cmd(["git", "ls-files", "--others", "--exclude-standard"]).splitlines()
+        changed.extend(untracked)
+        changed_lines = args.changed_lines if args.changed_lines is not None else _git_numstat_lines(args.base)
+
+    head_ref = args.head_ref
+    if not head_ref:
+        try:
+            head_ref = run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"]).strip()
+        except RuntimeError:
+            head_ref = ""
+
+    result = evaluate_automerge(
+        changed,
+        changed_lines=changed_lines,
+        head_ref=head_ref,
+        same_repo=not args.external_fork,
+        is_draft=args.draft,
+    )
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0 if result["eligible"] else 4
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="unic L0 Issue Bus & Timeout Takeover CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -788,6 +972,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_esc.add_argument("--max-files", type=int, default=DEFAULT_MAX_L1_FILES)
     p_esc.add_argument("--files", nargs="*", help="Explicit file list instead of git diff")
     p_esc.set_defaults(func=cmd_check_escalation)
+
+    p_am = sub.add_parser("check-automerge", help="Deterministic Tier 0 / Tier 1 auto-merge eligibility gate")
+    p_am.add_argument("--base", default="origin/main", help="Git diff base ref (default: origin/main)")
+    p_am.add_argument("--files", nargs="*", help="Explicit file list instead of git diff")
+    p_am.add_argument("--changed-lines", type=int, help="Explicit total added+deleted lines")
+    p_am.add_argument("--head-ref", default="", help="PR head branch name")
+    p_am.add_argument("--external-fork", action="store_true", help="Mark PR as originating from an external fork")
+    p_am.add_argument("--draft", action="store_true", help="Mark PR as draft")
+    p_am.set_defaults(func=cmd_check_automerge)
 
     return parser
 

@@ -1,0 +1,146 @@
+{
+  "generatedAt": "2026-12-09T04:09:20Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史工作区的传输任务入口环形图标缩小并适配紧凑尺寸，成功状态改用新的强调色，同时新增导航与工具栏图标尺寸门禁。",
+  "changedFiles": [
+    "app/desktop/AGENTS.md",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/icon_size.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history（传输任务入口）",
+      "reason": "传输入口的环形尺寸、笔画和中心状态图形发生变化，成功状态颜色也已调整。"
+    },
+    {
+      "surface": "navigation / toolbar 图标尺寸门禁",
+      "reason": "新增图标填充比例与同级图标尺寸一致性检查，覆盖导航栏及工具栏容器。"
+    }
+  ],
+  "reviewHints": [
+    "在历史工作区检查传输任务入口在普通与紧凑尺寸下的环形、进度弧和中心符号是否清晰且居中。",
+    "检查成功状态的新颜色在浅色与深色主题下是否易辨认，并确认设备徽标不会干扰同级图标尺寸判断。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-transfer-light",
+      "title": "历史工作区传输任务入口（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.168123919,
+      "mp4": "history-transfer-light.mp4",
+      "gif": "history-transfer-light.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下当前页面与入口的可见状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "观察入口环形图标的尺寸、笔画、中心状态符号及成功状态颜色。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看历史工作区当前布局，定位传输任务入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下当前页面与入口的可见状态。",
+          "target": "history-transfer-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，检查其详情区域中的传输任务入口。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察入口环形图标的尺寸、笔画、中心状态符号及成功状态颜色。",
+          "target": "history-transfer-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-transfer-dark",
+      "title": "历史工作区传输任务入口（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.806035597,
+      "mp4": "history-transfer-dark.mp4",
+      "gif": "history-transfer-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取当前页面，检查传输入口及成功状态强调色的可见性。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "截取悬停状态，记录相邻导航图标与目标入口的视觉对比。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先观察历史工作区深色主题下的整体布局与图标关系。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取当前页面，检查传输入口及成功状态强调色的可见性。",
+          "target": "history-transfer-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停历史导航图标，比较它与传输入口的尺寸和视觉重量。",
+          "target": "历史",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停相邻设备导航图标，检查深色背景下的辨识度与均衡感。",
+          "target": "设备, 2",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取悬停状态，记录相邻导航图标与目标入口的视觉对比。",
+          "target": "history-transfer-dark-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

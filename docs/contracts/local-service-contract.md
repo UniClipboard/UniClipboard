@@ -745,6 +745,9 @@ Marketplace `source` is `remote`, `cache` or `bundled`. A network or registry
 validation failure returns a usable fallback catalog with an optional warning.
 Bundled official entries fill IDs missing from a valid remote or cached
 catalog, up to the catalog size limit. A remote entry with the same ID wins.
+Each remote endpoint has a four-second fetch budget. The two sequential
+requests have an eight-second budget, below the Desktop catalog request's
+ten-second deadline for returning a cached or bundled catalog.
 Each catalog entry includes `id`, `name`, `author`, `category`, `version`,
 `summary` and `repository`. Optional fields are `official`, `description`,
 `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`,

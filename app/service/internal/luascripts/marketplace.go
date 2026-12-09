@@ -29,6 +29,7 @@ const (
 	marketplaceCacheTTL  = 15 * time.Minute
 	marketplaceMaxBytes  = 512 << 10
 	marketplaceMaxItems  = 256
+	marketplaceFetchTime = 4 * time.Second
 )
 
 var validMarketplaceCategories = []string{"share", "text", "organize", "sync", "import"}
@@ -210,7 +211,7 @@ func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarke
 	if u.Scheme != "https" && (u.Scheme != "http" || !isLoopbackHost(u.Hostname())) {
 		return api.PluginMarketplace{}, errors.New("marketplace registry URL must use https")
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, marketplaceFetchTime)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -219,7 +220,7 @@ func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarke
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "unic-desktop/plugin-marketplace")
 	client := &http.Client{
-		Timeout: 8 * time.Second,
+		Timeout: marketplaceFetchTime,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
 			if len(via) >= 5 || next.URL.User != nil {
 				return errors.New("unexpected marketplace redirect")

@@ -1,0 +1,82 @@
+{
+  "generatedAt": "2026-12-09T03:04:12Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史记录中的单行标题现在会将换行折叠为空格并清理首尾空白，同时保留详情正文的多行格式。",
+  "changedFiles": [
+    "app/desktop/internal/desktopkit/loading.go",
+    "app/desktop/internal/desktopkit/loading_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_singleline_title_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史列表标题、详情抽屉标题和 Quick Look 标题会对换行内容进行单行规范化；详情正文仍保留原始换行。"
+    },
+    {
+      "surface": "desktopkit HighlightedText",
+      "reason": "共享高亮文本组件在启用 SingleLine 时也会规范化换行，影响使用该组件的单行标题呈现。"
+    }
+  ],
+  "reviewHints": [
+    "重点观察以空行或空格开头、包含 LF/CRLF 的标题是否折叠成易读的单行，且首尾空白清理符合预期。",
+    "确认列表标题的高亮内容仍正确显示，并且右侧详情正文的原始多行布局没有被压平。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-leading-blank-title",
+      "title": "历史记录单行标题与多行详情",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.890658712,
+      "mp4": "history-leading-blank-title.mp4",
+      "gif": "history-leading-blank-title.gif",
+      "screenshots": [
+        {
+          "file": "history-leading-blank-title-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前历史列表画面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-leading-blank-title-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查详情正文是否保留多行格式。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看历史列表中的条目与标题。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前历史列表画面。",
+          "target": "history-leading-blank-title-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开一条包含多段内容的历史记录。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查详情正文是否保留多行格式。",
+          "target": "history-leading-blank-title-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

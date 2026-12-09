@@ -1750,9 +1750,10 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 
 	transfer := d.actionDockTransfer(v.id)
 
-	copied := d.dockCopiedID == v.id && time.Now().Before(d.dockCopiedUntil)
+	now := c.Now()
+	copied := d.dockCopiedID == v.id && now.Before(d.dockCopiedUntil)
 	if copied {
-		c.After(time.Until(d.dockCopiedUntil) + 16*time.Millisecond)
+		c.After(d.dockCopiedUntil.Sub(now) + 16*time.Millisecond)
 	}
 	pinLabel := d.tr("收藏")
 	if v.pinned {

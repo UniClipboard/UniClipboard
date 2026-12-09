@@ -46,6 +46,21 @@ vertical_scroll = true
 min_interactive_controls = 2
 
 [[scenes]]
+id = "audit:perf"
+vertical_scroll = true
+min_interactive_controls = 4
+
+[[scenes.anchors]]
+id = "bg_region"
+role = "region"
+name_key = "无 GUI 时的后台性能"
+
+[[scenes.anchors]]
+id = "bg_latest"
+role = "button"
+name_key = "最近时段"
+
+[[scenes]]
 id = "settings"
 vertical_scroll = true
 min_interactive_controls = 3

@@ -57,6 +57,9 @@
   - `zero_pixel_diff_outside`：排除声明的 `allow_regions`（目标控件与 toast 区）后，帧间 RGBA 差异像素必须严格为 `0`。
 - **写完成首帧（Mutation Resolved）**：立即呈现新状态，禁止出现“忙碌态已结束但界面仍为旧值”的空窗帧。
 - **慢路径窗口（`>= 120ms`）**：允许视觉忙碌态生效，但仍须维持 `zero_bounds_shift`。
+- **悬停布局稳定性与像素隔离（`laws.toml` `[hover]` + `interactions.toml` `[[hover_interactions]]`）**：
+  - `SPEC-HOVER-LAYOUT-SHIFT`（全局 `TestDesignSpecHoverSweep` 自动巡检所有已注册页面）：光标悬停任意可见交互控件时，非浮层控件、Landmark（`RoleRegion`/`RoleToolbar`/`RoleHeading`）与文本节点（`RoleText`）的 `Bounds` 零位移、零撑高、零卸载（容差 `<= 0.5 dip`），移开光标后必须像素级恢复初始帧（`max_unhover_diff_pixels = 0`）；
+  - `[[hover_interactions]]`（如 `SPEC-STAB-AUDIT-PERF-TIMELINE-HOVER`）：在全矩阵（主题 × 语种 × 视口 × 缩放）上额外校验 `zero_pixel_diff_outside`（目标控件与新增 `RoleTooltip` 浮动浮层 + 阴影光晕之外像素差严格为 `0`，连通聚类输出青框诊断），并通过 `require_hover_overlay = true` 防止通过删除悬停提示绕过校验。
 
 #### 2.3 页面结构契约（`scenes.toml`）与悬浮 Cue 像素契约（`cues.toml`）—— 锁定视觉骨架与像素对齐
 - 主窗与 Quick Panel 页面通过 `scenes.toml` 声明相对拓扑关系（`align_center_y`、`horizontal_order`、容器包含）、关键 Token 色彩采样（`interior_color_matches_token`）以及必选语义锚点（`anchors`），禁止写死脆性绝对坐标。

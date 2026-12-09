@@ -259,13 +259,15 @@ Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform
 
 The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing Markdown. For `mobile`, it generates the Android changelog, and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job; that job replaces the finalized checkpoint before `publish` runs. It checks the list of edited files, rejects placeholders, and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
 
-When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit, dispatches the matching release workflow(s), and deletes the merged release branch:
+When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit. It runs `make relay-upgrade-e2e` on that commit before dispatch. The check compares published SQLite schema steps with release fingerprints, then verifies a fresh profile and two upgrade profiles through route exchange and offline Relay delivery. After the check passes, the workflow dispatches the matching release workflow(s) and deletes the merged release branch:
 
 - `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
 - `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
 - `mobile` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal` for `alpha` or `production` for `stable`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
 - `android` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal|production`, `expected_source=<merge_commit_sha>`)
 - `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
+
+Keep the existing SQLite schema fingerprints fixed. When adding a migration, run `go test ./internal/store -run '^TestReleasedSchemaSteps$'`. Review the schema for the new step and append the fingerprint printed by the test to [the baseline](../../internal/store/testdata/released_schema_digests.json). The headless PR checks also run `make relay-upgrade-e2e` and upload its delivery receipts.
 
 ### Joint CLI and Desktop delivery
 

@@ -219,7 +219,11 @@ unreadable to the OS probe. It does not infer GUI absence merely from a missing
 registration at service startup. It persists committed sampled periods in the audit
 segments. The view can select a historical period or show the summary for the
 selected time range. A period interrupted by a service restart is marked as
-interrupted. The resident total covers
+interrupted. Hovering a background timeline segment displays its detail summary
+in a floating `RoleTooltip` overlay so the timeline card and downstream sections
+never shift; the declarative DesignSpec suite enforces zero hover layout shift,
+pixel-change isolation outside the target/overlay, and exact unhover pixel
+restoration. The resident total covers
 `unicd`, Helper, and Quick Panel when each is registered and its probe succeeds.
 Cue and Stack processes active during that period appear separately as
 on-demand processes.

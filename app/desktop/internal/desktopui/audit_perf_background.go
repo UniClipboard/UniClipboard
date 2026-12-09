@@ -285,19 +285,23 @@ func (d *viewState) renderAuditBackgroundTrack(
 		trackW = 680
 	}
 
-	var hoveredSession *engine.AuditBackgroundPerfWindow
+	var (
+		hoveredSession *engine.AuditBackgroundPerfWindow
+		hoveredAnchor  ui.Element
+	)
 
 	track.Children(func() {
 		for i := range sessions {
-			if d.renderAuditBackgroundSessionBlock(c.Key(fmt.Sprintf("seg-%d", i)), k, sessions[i], rng, span, trackW, selectedKey, isSummary) {
+			if el, ok := d.renderAuditBackgroundSessionBlock(c.Key(fmt.Sprintf("seg-%d", i)), k, sessions[i], rng, span, trackW, selectedKey, isSummary); ok {
 				sc := sessions[i]
 				hoveredSession = &sc
+				hoveredAnchor = el
 			}
 		}
 	})
 
 	if hoveredSession != nil {
-		d.renderAuditBackgroundHoverSummary(c.Key("hover"), k, pal, *hoveredSession)
+		d.renderAuditBackgroundHoverSummary(c.Key("hover"), k, pal, hoveredAnchor, *hoveredSession)
 	}
 }
 
@@ -310,7 +314,7 @@ func (d *viewState) renderAuditBackgroundSessionBlock(
 	trackW float32,
 	selectedKey string,
 	isSummary bool,
-) bool {
+) (ui.Element, bool) {
 	key := perfBackgroundSelectionKey(s)
 	leftFrac := clamp01(float64(s.StartedAtMs-rng.startMs) / span)
 	rightFrac := clamp01(float64(s.EndedAtMs-rng.startMs) / span)
@@ -321,9 +325,11 @@ func (d *viewState) renderAuditBackgroundSessionBlock(
 	}
 
 	blockCol := perfHexColor(0x2B7FFF)
+	textCol := ui.RGBA(0xFF, 0xFF, 0xFF, 0xFF)
 	switch s.Status {
 	case "interrupted":
 		blockCol = perfHexColor(0xF59E0B)
+		textCol = ui.RGBA(0x18, 0x18, 0x1B, 0xFF)
 	case "active":
 		blockCol = perfHexColor(0x0EA5E9)
 	}
@@ -341,11 +347,11 @@ func (d *viewState) renderAuditBackgroundSessionBlock(
 	if dimmed {
 		block.Opacity(0.32)
 	}
-	if widthPx >= 52 {
+	if widthPx >= 42 {
 		if dur := formatPerfDuration(s.DurationMs); dur != "" {
 			block.Children(func() {
 				ui.Text(c.Key("dur"), dur).FontSize(10).FontWeight(650).
-					FontFeatures("tnum").TextColor(ui.RGBA(0xFF, 0xFF, 0xFF, 0xFF)).SingleLine()
+					FontFeatures("tnum").TextColor(textCol).SingleLine()
 			})
 		}
 	}
@@ -356,13 +362,14 @@ func (d *viewState) renderAuditBackgroundSessionBlock(
 			d.audit.perf.backgroundSelection = key
 		}
 	}
-	return block.Hovered()
+	return block, block.Hovered()
 }
 
 func (d *viewState) renderAuditBackgroundHoverSummary(
 	c *ui.Context,
 	k desktopkit.Kit,
 	pal auditPalette,
+	anchor ui.Element,
 	s engine.AuditBackgroundPerfWindow,
 ) {
 	startTxt := time.UnixMilli(s.StartedAtMs).Local().Format("15:04")
@@ -374,8 +381,20 @@ func (d *viewState) renderAuditBackgroundHoverSummary(
 	}
 	summary := fmt.Sprintf(d.tr("%s–%s · %s · 时长 %s · CPU %.1f%% / 峰 %.1f%% · 内存 %s"),
 		startTxt, endTxt, status, formatPerfDuration(s.DurationMs), s.TotalAvgCPUPercent, s.TotalPeakCPUPercent, memTxt)
-	ui.Row(c).Padding(5, 10).Radius(7).Background(pal.cardBg).Border(1, k.Color("border-button-hover")).Children(func() {
-		ui.Text(c.Key("t"), summary).FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-primary")).SingleLine()
+	ui.Overlay(c, func() {
+		tip := ui.Row(c.Key("tip")).
+			AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).
+			AttachEdgeMargin(8).
+			MarginY(6).
+			PassThrough().
+			MaxWidthPercent(90).
+			Padding(5, 10).Radius(7).
+			Background(pal.cardBg).Border(1, k.Color("border-button-hover")).
+			Shadow(0, 4, 14, 0, k.Color("shadow-dropdown-0")).
+			Role(ui.RoleTooltip).Label(summary)
+		tip.Children(func() {
+			ui.Text(c.Key("t"), summary).FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-primary"))
+		})
 	})
 }
 

@@ -1,6 +1,7 @@
 package designspec
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"math"
@@ -103,6 +104,9 @@ func checkCueTransitionPixels(in CueTransitionInput) []Violation {
 }
 
 func clusterDiffPixelsOutside(before, after *image.RGBA, allowed []ui.Rect, scale float32) (int, []diffCluster) {
+	if before.Rect == after.Rect && before.Stride == after.Stride && bytes.Equal(before.Pix, after.Pix) {
+		return 0, nil
+	}
 	b := before.Bounds().Intersect(after.Bounds())
 	w, h := b.Dx(), b.Dy()
 	if w <= 0 || h <= 0 {
@@ -146,16 +150,28 @@ func buildOutsideDiffMask(before, after *image.RGBA, b image.Rectangle, allowed 
 	w, h := b.Dx(), b.Dy()
 	diffMask := make([]bool, w*h)
 	total := 0
+	bPix, aPix := before.Pix, after.Pix
+	bMinX, bMinY, bStride := before.Rect.Min.X, before.Rect.Min.Y, before.Stride
+	aMinX, aMinY, aStride := after.Rect.Min.X, after.Rect.Min.Y, after.Stride
 	for y := b.Min.Y; y < b.Max.Y; y++ {
+		bRow := (y-bMinY)*bStride + (b.Min.X-bMinX)*4
+		aRow := (y-aMinY)*aStride + (b.Min.X-aMinX)*4
+		if bytes.Equal(bPix[bRow:bRow+w*4], aPix[aRow:aRow+w*4]) {
+			continue
+		}
 		row := (y - b.Min.Y) * w
-		for x := b.Min.X; x < b.Max.X; x++ {
-			if pointInAllowed(float32(x)/scale, float32(y)/scale, allowed) {
+		yDIP := float32(y) / scale
+		for x := range w {
+			off := x * 4
+			bo, ao := bRow+off, aRow+off
+			if bPix[bo] == aPix[ao] && bPix[bo+1] == aPix[ao+1] && bPix[bo+2] == aPix[ao+2] && bPix[bo+3] == aPix[ao+3] {
 				continue
 			}
-			if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
-				diffMask[row+(x-b.Min.X)] = true
-				total++
+			if pointInAllowed(float32(b.Min.X+x)/scale, yDIP, allowed) {
+				continue
 			}
+			diffMask[row+x] = true
+			total++
 		}
 	}
 	return diffMask, total

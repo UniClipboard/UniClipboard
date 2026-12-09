@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
@@ -102,6 +103,7 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 	if sceneID == "quick-panel" {
 		p := newFixtureQuick(t, theme, "history")
 		setFixtureLanguage(p.live.d, locale)
+		p.live.d.live.cancel()
 		tt := ui.NewTesterWith(p.panel, vp.Width, vp.Height, opts)
 		if scale != 1 {
 			tt.SetScale(scale)
@@ -141,6 +143,17 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 			d.openTagEditor()
 		case page == "history" && subTab == "send-picker":
 			d.dockPickerOpen = true
+		case page == "audit" && subTab == "perf":
+			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
+			perf, bg := sampleAuditPerfSeededData(base)
+			d.audit.nav.Value = "perf"
+			d.audit.perf.window = "24h"
+			d.live.cancel()
+			d.audit.perf.loaded = true
+			d.audit.perf.data = perf
+			d.audit.perf.backgroundLoaded = true
+			d.audit.perf.background = bg
+			d.audit.perf.backgroundSelection = "summary"
 		}
 	}
 	tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, opts)
@@ -229,11 +242,243 @@ func TestDesignSpecInteractions(t *testing.T) {
 			}
 		})
 	}
+
+	for _, hoverContract := range spec.HoverInteractions {
+		t.Run(hoverContract.ID, func(t *testing.T) {
+			switch hoverContract.Action {
+			case "audit_perf_timeline_hover":
+				runAuditPerfTimelineHoverSpec(t, spec, hoverContract)
+			default:
+				t.Fatalf("unhandled hover interaction action %q in %s", hoverContract.Action, hoverContract.ID)
+			}
+		})
+	}
+}
+
+func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, contract designspec.HoverInteractionSpec) {
+	t.Helper()
+	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
+	matrix := spec.Laws.Matrix
+	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" && len(spec.Laws.FullMatrix.Themes) > 0 {
+		matrix = spec.Laws.FullMatrix
+	}
+	expectedOverlayRole, _ := designspec.ParseRole(contract.OverlayRole)
+
+	for _, theme := range matrix.Themes {
+		for _, locale := range matrix.Locales {
+			for _, vp := range matrix.Viewports {
+				for _, scale := range matrix.Scales {
+					scaleTag := fmt.Sprintf("%.0fx", scale)
+					name := theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
+					t.Run(name, func(t *testing.T) {
+						tt, translate := renderDesignSpecScene(t, contract.Scene, theme, locale, vp, scale)
+						// Ensure neutral pointer position for the idle baseline.
+						tt.Move(1, 1)
+						idleImg := settleIdleFrame(tt)
+						idleNodes := tt.AccessAll()
+
+						// Locate a visible completed (blue) session block on the background timeline.
+						targetLabel := "23:45 · " + translate("最近完整时段")
+						target, ok := tt.AccessByRole(ui.RoleButton, targetLabel)
+						if !ok || target.Offscreen || target.Bounds.W <= 1 || target.Bounds.H <= 1 {
+							t.Fatalf("timeline session target %q not found or offscreen", targetLabel)
+						}
+
+						// Hover the timeline segment.
+						tt.Move(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+						tt.Frame()
+						hoverImg := cloneRGBA(tt.Image())
+						hoverNodes := tt.AccessAll()
+
+						// Unhover back to neutral position.
+						tt.Move(1, 1)
+						tt.Frame()
+						restoredImg := cloneRGBA(tt.Image())
+						restoredNodes := tt.AccessAll()
+
+						evalCtx := designspec.EvalContext{
+							Scene:    contract.Scene,
+							Theme:    theme,
+							Locale:   locale,
+							Viewport: vp,
+							Scale:    scale,
+						}
+						vs := designspec.EvaluateHoverStability(designspec.HoverStabilityInput{
+							SpecID:                contract.ID,
+							HoverLaws:             spec.Laws.Hover,
+							Context:               evalCtx,
+							Target:                target,
+							IdleImg:               idleImg,
+							HoverImg:              hoverImg,
+							RestoredImg:           restoredImg,
+							IdleNodes:             idleNodes,
+							HoverNodes:            hoverNodes,
+							RestoredNodes:         restoredNodes,
+							CheckPixelIsolation:   contract.ZeroPixelDiffOutside,
+							RequireHoverOverlay:   contract.RequireHoverOverlay,
+							ExpectedOverlayRole:   expectedOverlayRole,
+							RequireUnhoverRestore: contract.RequireUnhoverRestore,
+						})
+						if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+							outImg := hoverImg
+							if len(vs) > 0 {
+								outImg = designspec.AnnotateImage(hoverImg, vs, scale)
+							}
+							saveDesignSpecShot(t, shotDir, "hover-"+strings.ToLower(contract.ID)+"-"+theme+"-"+locale+"-"+vp.Name+"-"+scaleTag+".png", outImg)
+						}
+						if len(vs) > 0 {
+							t.Fatalf("hover stability violations:\n%s", designspec.FormatViolations(vs))
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+func TestDesignSpecHoverSweep(t *testing.T) {
+	spec := loadDesktopDesignSpec(t)
+	if !spec.Laws.Hover.Enabled {
+		t.Fatal("hover stability law must be enabled")
+	}
+	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
+	fullMatrix := os.Getenv("UNIC_DESIGNSPEC_FULL") == "1"
+	themes := []string{"light"}
+	if fullMatrix {
+		themes = []string{"light", "dark"}
+	}
+
+	type shapeKey struct {
+		role ui.Role
+		x    int
+		w    int
+		h    int
+	}
+
+	for _, sc := range spec.Scenes {
+		vp := spec.Laws.Matrix.Viewports[0]
+		if sc.CustomViewport != nil {
+			vp = *sc.CustomViewport
+		}
+		for _, theme := range themes {
+			t.Run(sc.ID+"/"+theme, func(t *testing.T) {
+				tt, _ := renderDesignSpecScene(t, sc.ID, theme, "zh-CN", vp, 1)
+				tt.Move(1, 1)
+				idleImg := settleIdleFrame(tt)
+				idleNodes := tt.AccessAll()
+
+				evalCtx := designspec.EvalContext{
+					Scene:    sc.ID,
+					Theme:    theme,
+					Locale:   "zh-CN",
+					Viewport: vp,
+					Scale:    1,
+				}
+				var allVs []designspec.Violation
+				var firstFailImg *image.RGBA
+				var lastTarget ui.AccessInfo
+				hoveredAny := false
+				seenShapes := make(map[shapeKey]int)
+
+				for _, node := range idleNodes {
+					if node.Offscreen || node.Disabled || !designspec.IsLeafInteractive(node.Role) {
+						continue
+					}
+					if node.Bounds.W <= 2 || node.Bounds.H <= 2 {
+						continue
+					}
+					cx := node.Bounds.X + node.Bounds.W/2
+					cy := node.Bounds.Y + node.Bounds.H/2
+					if cx <= 1 || cy <= 1 || cx >= float32(vp.Width)-1 || cy >= float32(vp.Height)-1 {
+						continue
+					}
+					if !fullMatrix {
+						// In default fast mode, sweep up to 2 representatives per
+						// identical stacked column shape (e.g., 15 repeated list rows
+						// or sidebar items) while sweeping every unique control.
+						sk := shapeKey{
+							role: node.Role,
+							x:    int(node.Bounds.X),
+							w:    int(node.Bounds.W),
+							h:    int(node.Bounds.H),
+						}
+						seenShapes[sk]++
+						if seenShapes[sk] > 2 {
+							continue
+						}
+					}
+
+					tt.Move(cx, cy)
+					hoverNodes := tt.AccessAll()
+					lastTarget = node
+					hoveredAny = true
+
+					vs := designspec.EvaluateHoverStability(designspec.HoverStabilityInput{
+						SpecID:                "SPEC-HOVER-LAYOUT-SHIFT",
+						HoverLaws:             spec.Laws.Hover,
+						Context:               evalCtx,
+						Target:                node,
+						IdleNodes:             idleNodes,
+						HoverNodes:            hoverNodes,
+						CheckPixelIsolation:   false,
+						RequireUnhoverRestore: false,
+					})
+					if len(vs) > 0 {
+						if firstFailImg == nil {
+							firstFailImg = cloneRGBA(tt.Image())
+						}
+						allVs = append(allVs, vs...)
+						break
+					}
+				}
+				if len(allVs) == 0 && hoveredAny && spec.Laws.Hover.RequireUnhoverRestore {
+					tt.Move(1, 1)
+					restoredNodes := tt.AccessAll()
+					restoredImg := tt.Image()
+					vs := designspec.EvaluateHoverStability(designspec.HoverStabilityInput{
+						SpecID:                "SPEC-HOVER-LAYOUT-SHIFT",
+						HoverLaws:             spec.Laws.Hover,
+						Context:               evalCtx,
+						Target:                lastTarget,
+						IdleImg:               idleImg,
+						RestoredImg:           restoredImg,
+						IdleNodes:             idleNodes,
+						HoverNodes:            idleNodes,
+						RestoredNodes:         restoredNodes,
+						CheckPixelIsolation:   false,
+						RequireUnhoverRestore: true,
+					})
+					if len(vs) > 0 {
+						firstFailImg = cloneRGBA(restoredImg)
+						allVs = append(allVs, vs...)
+					}
+				}
+				if shouldSaveDesignSpecShot(shotDir, len(allVs) > 0) && firstFailImg != nil {
+					safeID := strings.ReplaceAll(sc.ID, ":", "_")
+					saveDesignSpecShot(t, shotDir, "hover-sweep-"+safeID+"-"+theme+".png", designspec.AnnotateImage(firstFailImg, allVs, 1))
+				}
+				if len(allVs) > 0 {
+					t.Fatalf("global hover sweep violations:\n%s", designspec.FormatViolations(allVs))
+				}
+			})
+		}
+	}
 }
 
 func settleIdleFrame(tt *ui.Tester) *image.RGBA {
 	tt.Frame()
-	return cloneRGBA(tt.Image())
+	prev := cloneRGBA(tt.Image())
+	// Allow one-shot async fixture thumbnails/images to settle before taking the
+	// pixel-exact idle baseline.
+	for range 4 {
+		tt.Frame()
+		cur := cloneRGBA(tt.Image())
+		if bytes.Equal(prev.Pix, cur.Pix) {
+			return cur
+		}
+		prev = cur
+	}
+	return prev
 }
 
 func newMockLiveState(ctx context.Context, cancel context.CancelFunc, d *viewState) *liveState {

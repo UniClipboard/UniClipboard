@@ -106,7 +106,7 @@
 
 - **桌面端**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 Windows（`.exe`/`.zip`）、macOS（`.dmg`）或 Linux（`.deb`/`.rpm`/`.AppImage`）安装包。
 - **iOS**：通过 [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) 加入公开 Beta 测试。
-- **Android**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK 安装（暂未计划上架 Google Play）。
+- **Android**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 `arm64-v8a` APK。要求 Android 11（API 30）或更新版本，且系统支持 64 位 ARM。
 - **仅命令行**：运行 `npm install -g @uniclipboard/cli`。
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

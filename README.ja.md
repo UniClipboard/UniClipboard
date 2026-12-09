@@ -97,7 +97,7 @@
 
 - **デスクトップ**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から Windows（`.exe`/`.zip`）、macOS（`.dmg`）、Linux（`.deb`/`.rpm`/`.AppImage`）向けインストーラーをダウンロードします。
 - **iOS**：[TestFlight](https://testflight.apple.com/join/nyNQ8dQe) からパブリックベータに参加できます。
-- **Android**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から APK をダウンロードしてインストールします（現在 Google Play での公開予定はありません）。
+- **Android**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から `arm64-v8a` APK をダウンロードしてください。Android 11（API 30）以降で、64 ビット ARM に対応した Android システムが必要です。
 - **CLI のみ**：`npm install -g @uniclipboard/cli` を実行します。
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

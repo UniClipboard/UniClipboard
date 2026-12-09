@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -58,6 +59,13 @@ func main() {
 }
 
 func runDesktop(args []string, started time.Time) error {
+	if runtime.GOOS == "linux" {
+		if backend, present := os.LookupEnv("GDK_BACKEND"); present && backend == "" {
+			if err := os.Unsetenv("GDK_BACKEND"); err != nil {
+				return err
+			}
+		}
+	}
 	if len(args) == 2 && args[0] == backgroundUpdateCommand {
 		registerBackgroundUpdate(args[1])
 		return nil

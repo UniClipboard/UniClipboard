@@ -265,6 +265,9 @@ draggable area. Loading and startup-error views fill the client area, including
 the top band. A transparent drag area overlays the matrix below the native
 traffic lights.
 
+At Linux Desktop startup, an empty `GDK_BACKEND` is cleared so GTK can select
+the display backend from the session. Nonempty overrides pass through to GTK.
+
 Linux custom mode (`desktop.system_window_frame = false`) removes the separate
 `NativeView` white strip and shares the same unified 52-DIP Unic application
 toolbar across History, Settings, Devices, and full-bleed Setup (`Settings >

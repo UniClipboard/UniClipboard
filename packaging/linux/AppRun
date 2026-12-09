@@ -2,4 +2,7 @@
 set -eu
 APPDIR=${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}
 export UNIC_INSTALL_FORMAT=appimage
+if [ -n "${APPIMAGE:-}" ] && [ -z "${UNIC_HOME:-}${UNIC_PROFILE:-}" ] && [ -d "$APPIMAGE.unic" ]; then
+    export UNIC_HOME="$APPIMAGE.unic"
+fi
 exec "$APPDIR/usr/lib/uniclipboard/unic-desktop" "$@"

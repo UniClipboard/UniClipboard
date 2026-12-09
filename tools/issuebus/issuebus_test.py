@@ -280,6 +280,18 @@ class IssueBusTest(unittest.TestCase):
         self.assertEqual(res["reason"], "linked_pr_closed_unmerged")
         self.assertEqual(res["closed_pr"], 2900)
 
+    def test_pr_opened_does_not_requeue_when_linked_pr_already_merged(self) -> None:
+        marker = issuebus.format_marker(state="pr_opened", owner="lody:sess-a", host="mac", pr=2860)
+        issue = {
+            "number": 2853,
+            "title": "Issue Bus requeues issues whose linked PRs have already merged",
+            "labels": [{"name": "bug"}, {"name": "status:ready-for-test"}],
+            "comments": [{"createdAt": "2026-12-08T10:00:00Z", "body": marker}],
+        }
+        res = issuebus.evaluate_issue(issue, [], now=self.now, get_pr_state=lambda _: "MERGED")
+        self.assertEqual(res["action"], "skip")
+        self.assertEqual(res["reason"], "terminal_or_handoff:pr_opened")
+
     def test_pr_opened_requeues_on_maintainer_requeue_command(self) -> None:
         marker = issuebus.format_marker(state="pr_opened", owner="lody:sess-a", host="mac", pr=2900)
         issue = {
@@ -351,6 +363,72 @@ class IssueBusTest(unittest.TestCase):
         self.assertFalse(fork["eligible"])
         draft = issuebus.evaluate_automerge(["LESSONS.md"], changed_lines=5, is_draft=True)
         self.assertFalse(draft["eligible"])
+
+    def test_evaluate_metrics_aggregates_bus_latency_merge_rate_and_collisions(self) -> None:
+        c1 = issuebus.format_marker(state="claimed", owner="lody:a", host="m1")
+        w1 = issuebus.format_marker(state="warned", owner="lody:scan", host="m1", takeover_from="lody:a")
+        c2 = issuebus.format_marker(state="claimed", owner="lody:b", host="m2", takeover_from="lody:a")
+        p1 = issuebus.format_marker(state="pr_opened", owner="lody:b", host="m2", pr=3001)
+        issues = [
+            {
+                "number": 2800,
+                "state": "CLOSED",
+                "closedAt": "2026-12-08T11:30:00Z",
+                "comments": [
+                    {"createdAt": "2026-12-08T08:00:00Z", "body": c1},
+                    {"createdAt": "2026-12-08T09:30:00Z", "body": w1},
+                    {"createdAt": "2026-12-08T10:00:00Z", "body": c2},
+                    {"createdAt": "2026-12-08T10:30:00Z", "body": p1},
+                ],
+            }
+        ]
+        prs = [
+            {
+                "number": 3001,
+                "title": "fix(shared): issue 2800",
+                "body": "Fixes #2800",
+                "state": "MERGED",
+                "labels": [{"name": "automerge:eligible"}],
+                "createdAt": "2026-12-08T10:30:00Z",
+                "updatedAt": "2026-12-08T11:30:00Z",
+                "mergedAt": "2026-12-08T11:30:00Z",
+            },
+            {
+                "number": 3002,
+                "title": "fix(shared): duplicate attempt",
+                "body": "Fixes #2800",
+                "state": "CLOSED",
+                "labels": [],
+                "createdAt": "2026-12-08T10:35:00Z",
+                "updatedAt": "2026-12-08T10:40:00Z",
+                "mergedAt": None,
+            },
+            {
+                "number": 3003,
+                "title": "Revert \"fix(shared): something\"",
+                "body": "",
+                "state": "MERGED",
+                "labels": [],
+                "createdAt": "2026-12-08T11:00:00Z",
+                "updatedAt": "2026-12-08T11:10:00Z",
+                "mergedAt": "2026-12-08T11:10:00Z",
+            },
+        ]
+        res = issuebus.evaluate_metrics(issues, prs, now=self.now, days=14)
+        self.assertEqual(res["issues"]["bus_active"], 1)
+        self.assertEqual(res["issues"]["claims"], 2)
+        self.assertEqual(res["issues"]["warnings"], 1)
+        self.assertEqual(res["issues"]["takeovers"], 1)
+        self.assertEqual(res["issues"]["double_pr_issues"], 1)
+        self.assertEqual(res["latency_minutes"]["claim_to_pr_p50"], 150.0)
+        self.assertEqual(res["latency_minutes"]["claim_to_close_p50"], 210.0)
+        self.assertEqual(res["prs"]["merged"], 1)
+        self.assertEqual(res["prs"]["closed_unmerged"], 1)
+        self.assertEqual(res["prs"]["merge_rate_pct"], 50.0)
+        self.assertEqual(res["prs"]["automerge_eligible"]["merged"], 1)
+        self.assertEqual(res["prs"]["merged_reverts_in_window"], 1)
+        md = issuebus.format_metrics_markdown(res)
+        self.assertIn("merge rate: 50.0%", md)
 
 
 if __name__ == "__main__":

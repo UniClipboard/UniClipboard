@@ -27,20 +27,19 @@ description: Scan the unic GitHub Issue Bus, warn about expired claims, and take
 | `pr_opened` | A PR is open. Record its number in `pr` and apply `status:ready-for-test`. | A merged PR goes to `status:verified` and uses `Fixes #` to close the issue. Closing an unmerged PR requeues the issue to `status:triage` (`released`). Maintainers can also requeue it with `/requeue` or `/resume`. |
 | `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板；维护者拍板后在评论中附 `/resume`（或 `/requeue`），或直接移除 `status:needs-decision` 切回 `status:triage`，由 `.github/workflows/issue-bus-resume.yml` + L0 扫描器自动重新入队（无需敲 CLI） |
 
-## 二、L0 确定性巡检（省 Token 核心）
+## 二、L0 确定性巡检与有界并发派发（省 Token + 高吞吐）
 
-每次定时触发或手动巡检时，**第一步必须先跑 L0 脚本**（不要让 LLM 自己翻 Issue 列表）：
+每次定时触发（默认每 15 分钟）或手动巡检时，**第一步必须先跑 L0 脚本**（不要让 LLM 自己翻 Issue 列表）：
 
 ```sh
-python3 tools/issuebus/issuebus.py scan --check-ci
+python3 tools/issuebus/issuebus.py scan --check-ci --max-in-flight 3
 ```
 
-- 若输出 `"action": "noop"` → **立刻结束本轮**（零额外探索、零代码读取）。
-- 若有可处理项，严格按以下优先级每次只处理 **1 项**：
-  1. **`takeover_ready`**（宽限期已过、无进展的超时任务）→ 直接接管修复；
-  2. **`warn_ready`**（租约已过、无 PR 进展）→ 仅发超时倒计时警告（不抢占），附 `format-marker --state warned`；
-  3. **`ci_red`**（`main` CI 红灯且尚无对应 Issue）→ 建单写清首个变红 SHA、CI Run URL 与最小复现；若确定性清晰可直接认领；
-  4. **`claim_ready`**（未认领的 `bug` + `status:triage`）→ 挑选 1 个范围清晰、无契约变更的 Issue 认领。
+- 若输出 `"action": "noop"`（无待办，或当前 `in_flight` 已达 `max_in_flight` 并发上限）→ **立刻结束本轮**（零额外探索、零代码读取）。
+- 若有可处理项，按以下规则**并发派发**：
+  1. **`warn_ready`**（极快，不占并发槽位）→ 一次性全部执行 `transition --state warned` 发 30 分钟倒计时预警；
+  2. **`ci_red`**（`main` CI 红灯且尚无对应 Issue）→ 建单写清首个变红 SHA 与 Run URL，并优先占用 1 个槽位；
+  3. **`dispatch_batch`**（已按 `takeover_ready` > `claim_ready` 排序并截断到 `available_slots = max_in_flight - in_flight`）→ 对批次内的每个 Issue **并发调用 `lody_session_create`**，为每个 Issue 起一个独立 worktree 的 L1 单会话（`gpt-6.2-sol` `high`），派发完立刻结束巡检会话，**不阻塞等待子会话完成**。
 
 ## 三、L1 单会话认领 / 接管闭环（`gpt-6.2-sol` `high`）
 
@@ -99,4 +98,12 @@ python3 tools/issuebus/issuebus.py scan --check-ci
 6. **精简模板**：
    - `claimed`：1 句话说明已接手排查。
    - `needs_decision`：`目前判断`（1–2 句大白话）+ `需要确认`（最多 2–3 条简单步骤或选项，并提示维护者回复 `/resume` 即可自动继续）。
-   - `pr_opened`: Give the cause and fix in one sentence. Link the PR.
+   - `pr_opened`：1 句说明根因与改法 + PR 链接。
+
+## 五、定期有效性评估
+
+运行以下命令即可一键统计过去 14 天的认领/接管次数、双 PR 碰撞、P50/P90 闭环耗时、Agent PR 合并率、自动合并情况与回滚次数：
+
+```sh
+python3 tools/issuebus/issuebus.py metrics --days 14
+```

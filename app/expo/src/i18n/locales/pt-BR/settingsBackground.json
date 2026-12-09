@@ -5,7 +5,7 @@
       "descTempDisabled": "Pausada temporariamente; será retomada após reiniciar o app",
       "descNormal": "Permite que as direções de sincronização ativadas sejam executadas em segundo plano e orienta sobre as permissões necessárias"
     },
-    "footer": "O download e o envio em segundo plano seguem as configurações de direção Gravar automaticamente e Enviar automaticamente"
+    "footer": "O download e o envio em segundo plano seguem as configurações \"Copiar recebidos automaticamente\" e \"Enviar cópias automaticamente\""
   },
   "advanced": {
     "cardTitle": "Opções avançadas",
@@ -27,11 +27,11 @@
     },
     "download": {
       "title": "Baixar do remoto",
-      "desc": "Recebe novo conteúdo remoto em segundo plano quando Gravar automaticamente está ativado"
+      "desc": "Recebe novo conteúdo remoto em segundo plano quando \"Copiar recebidos automaticamente\" está ativado"
     },
     "upload": {
       "title": "Enviar área de transferência local",
-      "desc": "Envia alterações da área de transferência em segundo plano quando Enviar automaticamente está ativado"
+      "desc": "Envia alterações da área de transferência em segundo plano quando \"Enviar cópias automaticamente\" está ativado"
     },
     "clipboardAccess": {
       "title": "Leitura em segundo plano",
@@ -235,7 +235,7 @@
   "smsCode": {
     "group": "Códigos de verificação",
     "title": "Sincronizar códigos de verificação por SMS",
-    "desc": "A sincronização em segundo plano requer o envio em segundo plano e o envio automático.",
+    "desc": "A sincronização em segundo plano requer o envio em segundo plano e \"Enviar cópias automaticamente\".",
     "denied": "Permita o recebimento de SMS para capturar códigos de verificação"
   },
   "live": {

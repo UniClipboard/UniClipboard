@@ -150,7 +150,7 @@ jobs:
         # Desktop UI tests run in separate processes below. All other packages
         # remain in the standard Go race suite.
         run: |
-          go list ./... | rg -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/go-packages.txt"
+          go list ./... | grep -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/go-packages.txt"
           xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
       - name: Build
         run: |

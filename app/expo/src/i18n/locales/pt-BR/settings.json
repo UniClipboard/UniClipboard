@@ -68,12 +68,12 @@
     "clipboardSync": {
       "title": "Sincronização da área de transferência",
       "autoApply": {
-        "title": "Gravar automaticamente na área de transferência",
+        "title": "Copiar recebidos automaticamente",
         "descLan": "Gravar automaticamente no clipboard deste dispositivo o conteúdo novo recebido do servidor",
         "descP2p": "Gravar automaticamente no clipboard deste dispositivo o conteúdo novo recebido dos dispositivos pareados"
       },
       "autoPush": {
-        "title": "Enviar automaticamente a área de transferência",
+        "title": "Enviar cópias automaticamente",
         "descLan": "Enviar automaticamente cópias e itens do histórico ao servidor atual",
         "descP2p": "Enviar automaticamente cópias deste dispositivo aos dispositivos pareados"
       },
@@ -99,9 +99,9 @@
   },
   "ios": {
     "sync": {
-      "footer": "Com a gravação automática ativada, o conteúdo novo dos dispositivos pareados é gravado imediatamente no clipboard deste dispositivo; quando desativada, ele só é destacado na tela inicial. O envio automático lê cada cópia; defina primeiro Acesso à área de transferência como Permitir, ou o iOS perguntará toda vez.",
-      "autoApply": "Gravar automaticamente na área de transferência",
-      "autoPush": "Enviar automaticamente a área de transferência",
+      "footer": "Com \"Copiar recebidos automaticamente\" ativado, o conteúdo novo dos dispositivos pareados é gravado imediatamente no clipboard deste dispositivo; quando desativado, ele só é destacado na tela inicial. \"Enviar cópias automaticamente\" lê cada cópia; defina primeiro Acesso à área de transferência como Permitir, ou o iOS perguntará toda vez.",
+      "autoApply": "Copiar recebidos automaticamente",
+      "autoPush": "Enviar cópias automaticamente",
       "sse": "Envio ao vivo (SSE)"
     },
     "extensions": {
@@ -145,7 +145,7 @@
     "syncFiles": "Sincronizar arquivos",
     "syncIntroductions": "Recomendar dispositivos",
     "capture": "Detectar alterações na área de transferência",
-    "captureHint": "Com o envio automático ativado, abrir o app lê o novo conteúdo automaticamente; quando desativado, o app pede confirmação na tela inicial.",
+    "captureHint": "Com \"Enviar cópias automaticamente\" ativado, abrir o app lê o novo conteúdo automaticamente; quando desativado, o app pede confirmação na tela inicial.",
     "cleanup": "Limpar histórico automaticamente",
     "retention": "Retenção em dias",
     "excludedTags": "Etiquetas excluídas da limpeza",

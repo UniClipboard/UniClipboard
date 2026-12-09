@@ -68,12 +68,12 @@
     "clipboardSync": {
       "title": "Zwischenablage-Synchronisierung",
       "autoApply": {
-        "title": "Automatisch in die Zwischenablage schreiben",
+        "title": "Empfangenes automatisch kopieren",
         "descLan": "Wenn neue Inhalte vom Server eintreffen, werden sie automatisch in die Zwischenablage dieses Geräts geschrieben",
         "descP2p": "Wenn neue Inhalte von gekoppelten Geräten eintreffen, werden sie automatisch in die Zwischenablage dieses Geräts geschrieben"
       },
       "autoPush": {
-        "title": "Zwischenablage automatisch übertragen",
+        "title": "Kopiertes automatisch senden",
         "descLan": "Wenn du etwas kopierst oder einen Verlaufseintrag verwendest, wird es automatisch an den aktuellen Server gesendet",
         "descP2p": "Wenn du auf diesem Gerät Inhalte kopierst, werden sie automatisch mit deinen gekoppelten Geräten synchronisiert"
       },
@@ -98,9 +98,9 @@
   },
   "ios": {
     "sync": {
-      "footer": "Wenn „Automatisch in die Zwischenablage schreiben“ aktiviert ist, werden neue Inhalte von gekoppelten Geräten sofort in die Zwischenablage dieses Geräts geschrieben. Ist die Option deaktiviert, werden sie nur auf der Startseite hervorgehoben. „Zwischenablage automatisch übertragen“ liest jeden kopierten Inhalt. Stelle den Zugriff auf die Zwischenablage daher zuerst auf „Erlauben“, damit iOS nicht jedes Mal nachfragt.",
-      "autoApply": "Automatisch in die Zwischenablage schreiben",
-      "autoPush": "Zwischenablage automatisch übertragen",
+      "footer": "Wenn „Empfangenes automatisch kopieren“ aktiviert ist, werden neue Inhalte von gekoppelten Geräten sofort in die Zwischenablage dieses Geräts geschrieben. Ist die Option deaktiviert, werden sie nur auf der Startseite hervorgehoben. „Kopiertes automatisch senden“ liest jeden kopierten Inhalt. Stelle den Zugriff auf die Zwischenablage daher zuerst auf „Erlauben“, damit iOS nicht jedes Mal nachfragt.",
+      "autoApply": "Empfangenes automatisch kopieren",
+      "autoPush": "Kopiertes automatisch senden",
       "sse": "Live-Übertragung (SSE)"
     },
     "extensions": {
@@ -144,7 +144,7 @@
     "syncFiles": "Dateien synchronisieren",
     "syncIntroductions": "Geräte empfehlen",
     "capture": "Änderungen an der Zwischenablage erkennen",
-    "captureHint": "Wenn „Zwischenablage automatisch übertragen“ aktiviert ist, liest die App beim Öffnen automatisch neue Inhalte aus der Zwischenablage. Andernfalls wirst du auf der Startseite aufgefordert, neue Inhalte vor dem Auslesen zu bestätigen.",
+    "captureHint": "Wenn „Kopiertes automatisch senden“ aktiviert ist, liest die App beim Öffnen automatisch neue Inhalte aus der Zwischenablage. Andernfalls wirst du auf der Startseite aufgefordert, neue Inhalte vor dem Auslesen zu bestätigen.",
     "cleanup": "Verlauf automatisch bereinigen",
     "retention": "Aufbewahrungsdauer in Tagen",
     "excludedTags": "Von der Bereinigung ausgeschlossene Tags",

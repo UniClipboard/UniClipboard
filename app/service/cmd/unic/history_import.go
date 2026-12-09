@@ -105,17 +105,7 @@ func runHistoryImport(ctx context.Context, args []string, in *os.File, out, errO
 		}
 	}
 	report, err := session.Import(ctx, *retention, *copyFiles, func(progress historyimport.Progress) {
-		if *asJSON {
-			_ = json.NewEncoder(errOut).Encode(struct {
-				Type string `json:"type"`
-				historyimport.Progress
-			}{Type: "progress", Progress: progress})
-		} else if progress.Verifying {
-			_, _ = fmt.Fprintln(errOut, "Verifying imported history...")
-		} else {
-			_, _ = fmt.Fprintf(errOut, "Processed %d/%d; imported %d; skipped %d\n",
-				progress.Processed, progress.Total, progress.Imported, progress.Skipped)
-		}
+		writeHistoryImportProgress(errOut, progress, *asJSON)
 	})
 	if *asJSON {
 		_ = json.NewEncoder(out).Encode(struct {
@@ -143,6 +133,20 @@ func runHistoryImport(ctx context.Context, args []string, in *os.File, out, errO
 		return 1
 	}
 	return 0
+}
+
+func writeHistoryImportProgress(out io.Writer, progress historyimport.Progress, jsonMode bool) {
+	if jsonMode {
+		_ = json.NewEncoder(out).Encode(struct {
+			Type string `json:"type"`
+			historyimport.Progress
+		}{Type: "progress", Progress: progress})
+	} else if progress.Verifying {
+		_, _ = fmt.Fprintln(out, "Verifying imported history...")
+	} else {
+		_, _ = fmt.Fprintf(out, "Processed %d/%d; imported %d; skipped %d\n",
+			progress.Processed, progress.Total, progress.Imported, progress.Skipped)
+	}
 }
 
 func confirmHistoryImport(in *os.File, errOut io.Writer, retention string, jsonMode bool) (code int, confirmed bool) {

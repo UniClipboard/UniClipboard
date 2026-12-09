@@ -68,12 +68,12 @@
     "clipboardSync": {
       "title": "Clipboard sync",
       "autoApply": {
-        "title": "Auto-write to clipboard",
+        "title": "Auto-copy received",
         "descLan": "When new content arrives from the server, write it to this device clipboard automatically",
         "descP2p": "When new content arrives from paired devices, write it to this device clipboard automatically"
       },
       "autoPush": {
-        "title": "Auto-push clipboard",
+        "title": "Auto-send copied",
         "descLan": "When you copy or use a history item, send it to the current server automatically",
         "descP2p": "When you copy content on this device, sync it to your paired devices automatically"
       },
@@ -98,9 +98,9 @@
   },
   "ios": {
     "sync": {
-      "footer": "When Auto-write is on, new content from paired devices is written to this device clipboard immediately; when off, it is only highlighted on Home. Auto-push reads every copy, so set Clipboard access to Allow first or iOS will ask each time.",
-      "autoApply": "Auto-write to clipboard",
-      "autoPush": "Auto-push clipboard",
+      "footer": "When Auto-copy received is on, new content from paired devices is written to this device clipboard immediately; when off, it is only highlighted on Home. Auto-send copied reads every copy, so set Clipboard access to Allow first or iOS will ask each time.",
+      "autoApply": "Auto-copy received",
+      "autoPush": "Auto-send copied",
       "sse": "Live push (SSE)"
     },
     "extensions": {
@@ -144,7 +144,7 @@
     "syncFiles": "Sync files",
     "syncIntroductions": "Recommend devices",
     "capture": "Detect clipboard changes",
-    "captureHint": "When Auto-push clipboard is on, opening the app reads new clipboard content automatically; when off, you are prompted on Home before reading.",
+    "captureHint": "When Auto-send copied is on, opening the app reads new clipboard content automatically; when off, you are prompted on Home before reading.",
     "cleanup": "Clean up history automatically",
     "retention": "Retention in days",
     "excludedTags": "Tags excluded from cleanup",

@@ -5,7 +5,7 @@
       "descTempDisabled": "Temporarily stopped; will resume after restarting the app",
       "descNormal": "Lets enabled sync directions run in the background and guides you through required permissions"
     },
-    "footer": "Background download and upload follow the Auto-write and Auto-push direction settings"
+    "footer": "Background download and upload follow the Auto-copy received and Auto-send copied direction settings"
   },
   "advanced": {
     "cardTitle": "Advanced options",
@@ -27,11 +27,11 @@
     },
     "download": {
       "title": "Download from remote",
-      "desc": "Receive new remote content in the background when Auto-write is on"
+      "desc": "Receive new remote content in the background when Auto-copy received is on"
     },
     "upload": {
       "title": "Upload local clipboard",
-      "desc": "Upload background clipboard changes when Auto-push is on"
+      "desc": "Upload background clipboard changes when Auto-send copied is on"
     },
     "clipboardAccess": {
       "title": "Background reading",
@@ -235,7 +235,7 @@
   "smsCode": {
     "group": "Verification codes",
     "title": "Sync SMS verification codes",
-    "desc": "Background sync requires background upload and Auto-push.",
+    "desc": "Background sync requires background upload and Auto-send copied.",
     "denied": "Allow incoming SMS access to capture verification codes"
   },
   "live": {

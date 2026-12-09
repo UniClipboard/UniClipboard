@@ -8,10 +8,17 @@
 //     real existing nodeId/role/label elements from that tree.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import {
+  applySeedOverlay,
+  countOverlayItems,
+  sanitizeSeedOverlay,
+  summarizeSeedForPrompt,
+} from "./seed-overlay.mjs";
 
 const VALID_PAGES = new Set(["history", "devices", "audit", "plugins", "settings", "quick-panel", "cue", "receive-cue", "stack", "stack-cursor"]);
+const SEED_OVERLAY_PAGES = new Set(["history", "quick-panel", "devices"]);
 const OVERLAY_TARGETS = [
   { page: "cue", title: "动作提示", goal: "观察动作胶囊，悬停检查主次动作和关闭按钮的反馈", hover: "打开链接" },
   { page: "receive-cue", title: "接收进度提示", goal: "检查模拟文件接收中的进度、设备信息和取消按钮" },
@@ -29,6 +36,8 @@ function parseArgs(argv) {
     recorderBin: "",
     demoBin: "",
     seed: "",
+    seedOverlayOut: "",
+    prNumber: "",
     maxDiffChars: 14000,
     maxScenarios: Math.max(1, Math.min(10, Number.parseInt(process.env.UI_PREVIEW_MAX_SCENARIOS || "6", 10) || 6)),
     noLlm: false,
@@ -41,6 +50,8 @@ function parseArgs(argv) {
     else if (token === "--recorder-bin" && argv[i + 1]) args.recorderBin = argv[++i];
     else if (token === "--demo-bin" && argv[i + 1]) args.demoBin = argv[++i];
     else if (token === "--seed" && argv[i + 1]) args.seed = argv[++i];
+    else if (token === "--seed-overlay-out" && argv[i + 1]) args.seedOverlayOut = argv[++i];
+    else if (token === "--pr-number" && argv[i + 1]) args.prNumber = argv[++i];
     else if (token === "--max-diff-chars" && argv[i + 1]) {
       args.maxDiffChars = Number.parseInt(argv[++i], 10) || 14000;
     } else if (token === "--max-scenarios" && argv[i + 1]) {
@@ -213,6 +224,11 @@ function buildTriagePrompt(maxScenarios) {
     "- 系统托盘菜单、原生 OS 权限弹窗、纯后台/测试文件/无 UI 变化的改动",
     "- 需要真实后台服务实时联动才能触发的状态",
     "",
+    "定制合成假数据（可选字段 `seedOverlay`）：",
+    "- 你还会看到当前基线 `seed.json` 的内容摘要。仅当 `coverage` 为 `supported` 且受影响页面包含 `history`、`quick-panel` 或 `devices`，且**现有基线数据缺少能够复现本次 PR 边界/视觉效果的样本**时（例如：带前导空行/CRLF 换行的历史标题、超长无空格 URL、不可用/丢失的快捷条目、离线/报错设备通道、待审批配对设备等），才返回 `seedOverlay`（1-3 条最小、真实、严格合成的假数据，严禁包含真实凭据或隐私）。",
+    "- 若现有基线已足以清晰展示本次改动，请返回 `\"seedOverlay\": null`，不要无故编造额外数据。",
+    "- `seedOverlay` 仅支持 `SeedDocument` 字段：`reason`、`selected`、`layout`、`entries`（id/title/text/source/date/size/sourceAppName/sourceAppId/sourceAppIcon/kind/tags/pinned）、`quickEntries`（ID/Title/Text/Kind/Source/Age/Tags/Favorite/Lost）、`tags`（id/name/color/sidebar）、`devices`、`syncChannels`、`channels`、`pending`、`candidates`。",
+    "",
     "只返回严格 JSON：",
     "{",
     "  \"coverage\": \"supported\" | \"unsupported\",",
@@ -220,6 +236,7 @@ function buildTriagePrompt(maxScenarios) {
     "  \"summary\": \"一句话总结本次改动对 UI 的核心影响\",",
     "  \"impactedAreas\": [{\"surface\": \"页面/组件名\", \"reason\": \"受影响原因\"}],",
     "  \"reviewHints\": [\"Owner 重点观察项 1\", \"Owner 重点观察项 2\"],",
+    "  \"seedOverlay\": null,",
     "  \"targets\": [",
     "    {",
     "      \"id\": \"audit-light\",",
@@ -550,8 +567,18 @@ async function main() {
   const llm = resolveLlmConfig();
   const useLlm = !args.noLlm && Boolean(llm.apiKey) && (diff.files.length > 0 || Boolean(diff.patch));
 
-  // Stage 1: Triage diff -> supported/unsupported + target pages.
+  let baseSeed = null;
+  if (args.seed && existsSync(resolve(args.seed))) {
+    try {
+      baseSeed = JSON.parse(readFileSync(resolve(args.seed), "utf8"));
+    } catch (err) {
+      console.warn(`[plan] failed to read baseline seed ${args.seed}: ${err.message}`);
+    }
+  }
+
+  // Stage 1: Triage diff -> supported/unsupported + target pages (+ optional PR-specific seedOverlay).
   let triage;
+  let customSeedDoc = null;
   if (useLlm) {
     const triageUserPrompt = [
       `变更文件 (${diff.files.length}):`,
@@ -560,6 +587,7 @@ async function main() {
       "Diff Stat:",
       diff.stat || "(none)",
       "",
+      ...(baseSeed ? ["当前基线 seed.json 摘要:", summarizeSeedForPrompt(baseSeed), ""] : []),
       "Git Diff:",
       diff.patch || "(empty)",
     ].join("\n");
@@ -598,6 +626,40 @@ async function main() {
         targets,
       };
       console.log(`[plan] Stage 1 triage (${llm.model}): coverage=${triage.coverage}, targets=${triage.targets.length}`);
+
+      const seedEligiblePages = targets
+        .map((t) => t.page)
+        .filter((p) => SEED_OVERLAY_PAGES.has(p));
+      if (coverage === "supported" && seedEligiblePages.length > 0 && raw?.seedOverlay) {
+        const sanitizedOverlay = sanitizeSeedOverlay(raw.seedOverlay);
+        if (sanitizedOverlay) {
+          const itemCount = countOverlayItems(sanitizedOverlay);
+          if (baseSeed && args.seed) {
+            const enrichedSeed = applySeedOverlay(baseSeed, sanitizedOverlay);
+            writeFileSync(resolve(args.seed), `${JSON.stringify(enrichedSeed, null, 2)}\n`, "utf8");
+          }
+          const prNum = Number.parseInt(args.prNumber, 10);
+          customSeedDoc = {
+            schemaVersion: 1,
+            prNumber: Number.isFinite(prNum) && prNum > 0 ? prNum : null,
+            generatedAt: new Date().toISOString(),
+            model: llm.model,
+            summary: triage.summary,
+            reason: sanitizedOverlay.reason || triage.summary,
+            impactedPages: [...new Set(seedEligiblePages)],
+            itemCount,
+            overlay: sanitizedOverlay,
+          };
+          if (args.seedOverlayOut) {
+            const overlayOutPath = resolve(args.seedOverlayOut);
+            mkdirSync(dirname(overlayOutPath), { recursive: true });
+            writeFileSync(overlayOutPath, `${JSON.stringify(customSeedDoc, null, 2)}\n`, "utf8");
+          }
+          console.log(
+            `[plan] Stage 1 applied PR-specific seedOverlay (${itemCount} item(s)) for pages=[${customSeedDoc.impactedPages.join(",")}]`,
+          );
+        }
+      }
     } catch (err) {
       console.warn(`[plan] Stage 1 LLM triage failed, falling back: ${err.message}`);
       triage = buildFallbackTriage(diff.files, "llm-error", args.maxScenarios);
@@ -626,6 +688,9 @@ async function main() {
         `PR 改动摘要：${triage.summary}`,
         `当前录屏目标：${target.title} (page=${target.page}, theme=${target.theme})`,
         `具体检查目标：${target.goal}`,
+        ...(customSeedDoc && SEED_OVERLAY_PAGES.has(target.page)
+          ? [`本次预览已注入 PR 专属合成样本（${customSeedDoc.reason}），请优先观察或点击相关新增条目。`]
+          : []),
         ...(OVERLAY_TARGETS.some(({ page }) => page === target.page)
           ? ["浮窗使用合成数据。动作提示可悬停，Stack 控制条可点击上一张/下一张，其余场景只观察和截图。"]
           : []),
@@ -711,6 +776,15 @@ async function main() {
     summary: triage.summary,
     impactedAreas: triage.impactedAreas,
     reviewHints: triage.reviewHints,
+    ...(customSeedDoc
+      ? {
+          customSeed: {
+            itemCount: customSeedDoc.itemCount,
+            reason: customSeedDoc.reason,
+            impactedPages: customSeedDoc.impactedPages,
+          },
+        }
+      : {}),
     scenarios,
   };
 

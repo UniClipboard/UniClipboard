@@ -28,6 +28,7 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - Check the built-in sync type switches under `[plugins.instances."builtin.tailcat".sync]`.
 - Check `limits.max_file_bytes` (default 1 GiB) on both devices. It applies to both manual and automatic sends. If only the backend's `auto_file_max_bytes` is exceeded, send manually.
 - If mobile shows **Send size limit exceeded**, check **Settings → Storage → Single-file limit** and **Total content limit** before retrying. For direct file transfers over 2 GiB, see [Sync settings](../core-features/sync).
+- If Android shows **Content exceeds receiving device's size limit**, check `limits.max_file_bytes` and `limits.max_total_bytes` on the receiving device. These checks differ from the sender's limits and the receive file-cache capacity. Image representations also have fixed protocol size caps that these settings cannot raise.
 - Folders are not auto-synced by default; send them manually.
 - If using plugins, check whether any has `on_error = "block_sync"`.
 
@@ -80,6 +81,8 @@ To fix this:
 Devices added via pairing code must be approved locally before joining. Run `unic device list` to view pending requests and `unic device approve` to approve them. Pairing requires access to the pairing code service (`rendezvous_url`).
 
 ## Received files are rejected
+
+The receiving device checks file size and total content size before accepting a transfer. A file exceeding `limits.max_file_bytes` or `limits.max_total_bytes` is rejected before receipt and is not written to the receive cache. Check both limits on the receiving device.
 
 When the default receive directory reaches `file_cache.max_bytes` (default 500 MB) and cleanup cannot free enough space, new files are rejected. You can:
 

@@ -236,7 +236,18 @@ func (b *Backend) RegisterRelayClipAckWaiter(peerID, transferID string) (<-chan 
 		return nil, nil, func() {}, false
 	}
 	ch, cleanup := s.registerAckWaiter(transferID)
-	return ch, s.done, cleanup, true
+	statusCh := make(chan string, 1)
+	stop := make(chan struct{})
+	var stopOnce sync.Once
+	go func() {
+		select {
+		case ack := <-ch:
+			statusCh <- ack.Status
+		case <-s.done:
+		case <-stop:
+		}
+	}()
+	return statusCh, s.done, func() { stopOnce.Do(func() { close(stop); cleanup() }) }, true
 }
 
 func (b *Backend) RegisterRelayChunkAckWaiter(peerID, transferID string) (<-chan plugin.RelayChunkAck, <-chan struct{}, func(), bool) {
@@ -1022,8 +1033,8 @@ type session struct {
 	pongWG              sync.WaitGroup
 	clipAckCap          bool
 	ackMu               sync.Mutex
-	ackWaiters          map[string]chan string
-	ackPending          map[string]chan string
+	ackWaiters          map[string]chan wire.ClipAck
+	ackPending          map[string]chan wire.ClipAck
 	earlyAcks           map[string]earlyAckEntry
 	ackQueue            chan any
 	hedgeCap            bool
@@ -1328,8 +1339,8 @@ func (b *Backend) ackBudget() time.Duration {
 }
 
 type earlyAckEntry struct {
-	status string
-	owner  chan string
+	ack   wire.ClipAck
+	owner chan wire.ClipAck
 }
 
 func (s *session) ensureAckWaiter(id string) func() {
@@ -1339,13 +1350,13 @@ func (s *session) ensureAckWaiter(id string) func() {
 		return func() {}
 	}
 	if s.ackWaiters == nil {
-		s.ackWaiters = map[string]chan string{}
+		s.ackWaiters = map[string]chan wire.ClipAck{}
 	}
 	if s.ackPending == nil {
-		s.ackPending = map[string]chan string{}
+		s.ackPending = map[string]chan wire.ClipAck{}
 	}
 	delete(s.earlyAcks, id)
-	ch := make(chan string, 1)
+	ch := make(chan wire.ClipAck, 1)
 	s.ackWaiters[id] = ch
 	s.ackPending[id] = ch
 	s.ackMu.Unlock()
@@ -1364,7 +1375,7 @@ func (s *session) ensureAckWaiter(id string) func() {
 	}
 }
 
-func (s *session) registerAckWaiter(id string) (chan string, func()) {
+func (s *session) registerAckWaiter(id string) (chan wire.ClipAck, func()) {
 	s.ackMu.Lock()
 	if ch := s.ackPending[id]; ch != nil {
 		// Promote the pre-installed offer waiter to caller ownership.
@@ -1381,13 +1392,13 @@ func (s *session) registerAckWaiter(id string) (chan string, func()) {
 	if e, ok := s.earlyAcks[id]; ok {
 		delete(s.earlyAcks, id)
 		s.ackMu.Unlock()
-		ch := make(chan string, 1)
-		ch <- e.status
+		ch := make(chan wire.ClipAck, 1)
+		ch <- e.ack
 		return ch, func() {}
 	}
-	ch := make(chan string, 1)
+	ch := make(chan wire.ClipAck, 1)
 	if s.ackWaiters == nil {
-		s.ackWaiters = map[string]chan string{}
+		s.ackWaiters = map[string]chan wire.ClipAck{}
 	}
 	s.ackWaiters[id] = ch
 	s.ackMu.Unlock()
@@ -1410,6 +1421,9 @@ func (s *session) handleClipAck(raw []byte) {
 	default:
 		return
 	}
+	if msg.Status != wire.ClipAckDiscarded || msg.Reason != rpc.CodeLimitExceeded {
+		msg.Reason = ""
+	}
 	s.ackMu.Lock()
 	ch := s.ackWaiters[msg.ID]
 	if ch != nil {
@@ -1419,13 +1433,13 @@ func (s *session) handleClipAck(raw []byte) {
 			if s.earlyAcks == nil {
 				s.earlyAcks = map[string]earlyAckEntry{}
 			}
-			s.earlyAcks[msg.ID] = earlyAckEntry{status: msg.Status, owner: ch}
+			s.earlyAcks[msg.ID] = earlyAckEntry{ack: msg, owner: ch}
 		}
 	}
 	s.ackMu.Unlock()
 	if ch != nil {
 		select {
-		case ch <- msg.Status:
+		case ch <- msg:
 		default:
 		}
 	}
@@ -2059,7 +2073,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		}
 		out[i] = op
 	}
-	var ackCh chan string
+	var ackCh chan wire.ClipAck
 	if sess.clipAckCap {
 		var cleanupAck func()
 		ackCh, cleanupAck = sess.registerAckWaiter(m.Clip.WireID)
@@ -2088,7 +2102,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		SourceApplication: m.Clip.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.Clip.TraceParent),
 		Hedged: sess.hedgeCap && peerbackend.HedgeView(ctx) != "",
 	}
-	earlyAckStatus, writeErr := sess.writeClipBody(ctx, clipMsg, out, &body, ackCh)
+	earlyAck, writeErr := sess.writeClipBody(ctx, clipMsg, out, &body, ackCh)
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = false
 		_ = sess.conn.SetWriteDeadline(time.Time{})
@@ -2098,8 +2112,8 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	// bidirectional sends and inbound clip_ack writes can never deadlock.
 	sess.releaseWrite()
 	closeParts()
-	if earlyAckStatus == wire.ClipAckDiscarded {
-		return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded}, nil
+	if earlyAck.Status == wire.ClipAckDiscarded {
+		return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded, Reason: earlyAck.Reason}, nil
 	}
 	if writeErr != nil {
 		if errors.Is(writeErr, wire.ErrClipCancelled) {
@@ -2127,12 +2141,12 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	if !sess.clipAckCap {
 		return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptLocalWritten}, nil
 	}
-	if earlyAckStatus != "" {
-		switch earlyAckStatus {
+	if earlyAck.Status != "" {
+		switch earlyAck.Status {
 		case wire.ClipAckReceived:
 			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteReceived}, nil
 		case wire.ClipAckDiscarded:
-			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded}, nil
+			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded, Reason: earlyAck.Reason}, nil
 		default:
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
 		}
@@ -2147,13 +2161,13 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	ackTimer := time.NewTimer(b.ackBudget())
 	defer ackTimer.Stop()
 	select {
-	case status := <-ackCh:
+	case ack := <-ackCh:
 		ackWait = time.Since(ackStart)
-		switch status {
+		switch ack.Status {
 		case wire.ClipAckReceived:
 			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteReceived}, nil
 		case wire.ClipAckDiscarded:
-			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded}, nil
+			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded, Reason: ack.Reason}, nil
 		default:
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
 		}
@@ -2171,7 +2185,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 
 // ---- receiving ----
 
-func (s *session) watchEarlyClipAck(ackCh <-chan string, writeDone <-chan struct{}, onDiscard func()) (*atomic.Value, <-chan struct{}) {
+func (s *session) watchEarlyClipAck(ackCh <-chan wire.ClipAck, writeDone <-chan struct{}, onDiscard func()) (*atomic.Value, <-chan struct{}) {
 	var earlyAck atomic.Value
 	if ackCh == nil {
 		return &earlyAck, nil
@@ -2180,9 +2194,9 @@ func (s *session) watchEarlyClipAck(ackCh <-chan string, writeDone <-chan struct
 	go func() {
 		defer close(done)
 		select {
-		case status := <-ackCh:
-			earlyAck.Store(status)
-			if status == wire.ClipAckDiscarded && onDiscard != nil {
+		case ack := <-ackCh:
+			earlyAck.Store(ack)
+			if ack.Status == wire.ClipAckDiscarded && onDiscard != nil {
 				onDiscard()
 			}
 		case <-writeDone:
@@ -2192,7 +2206,7 @@ func (s *session) watchEarlyClipAck(ackCh <-chan string, writeDone <-chan struct
 	return &earlyAck, done
 }
 
-func (s *session) writeClipBody(ctx context.Context, clipMsg wire.Clip, out []wire.OutPart, body *wire.BodyObservation, ackCh <-chan string) (string, error) {
+func (s *session) writeClipBody(ctx context.Context, clipMsg wire.Clip, out []wire.OutPart, body *wire.BodyObservation, ackCh <-chan wire.ClipAck) (wire.ClipAck, error) {
 	writeDone := make(chan struct{})
 	if s.clipFramedCap {
 		sendCtx, cancelSend := context.WithCancel(ctx)
@@ -2203,8 +2217,8 @@ func (s *session) writeClipBody(ctx context.Context, clipMsg wire.Clip, out []wi
 		if watchDone != nil {
 			<-watchDone
 		}
-		status, _ := earlyAck.Load().(string)
-		return status, err
+		ack, _ := earlyAck.Load().(wire.ClipAck)
+		return ack, err
 	}
 	stop := context.AfterFunc(ctx, func() { s.closeWith("cancellation") }) // a cancelled write leaves the stream out of step
 	earlyAck, watchDone := s.watchEarlyClipAck(ackCh, writeDone, func() { s.closeWith("remote_discarded") })
@@ -2214,8 +2228,8 @@ func (s *session) writeClipBody(ctx context.Context, clipMsg wire.Clip, out []wi
 		<-watchDone
 	}
 	stop()
-	status, _ := earlyAck.Load().(string)
-	return status, err
+	ack, _ := earlyAck.Load().(wire.ClipAck)
+	return ack, err
 }
 
 func (b *Backend) recvLoop(s *session) error {
@@ -2329,16 +2343,16 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		s.bodyConn.body = true
 		defer func() { s.bodyConn.body = false; _ = s.conn.SetReadDeadline(time.Time{}) }()
 	}
-	discardAndAck := func() error {
+	discardAndAck := func(reason string) error {
 		if err := s.w.Discard(m); err != nil {
 			return err
 		}
-		s.enqueueAck(wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckDiscarded})
+		s.enqueueAck(wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckDiscarded, Reason: reason})
 		return nil
 	}
 	rcv := b.receiver()
 	if rcv == nil {
-		return discardAndAck()
+		return discardAndAck("")
 	}
 	o := rpc.ReceiveOpen{ConnectionID: s.connID, SessionToken: s.token,
 		Clip: rpc.Clip{SourceApplication: m.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.TraceParent), WireID: m.ID, Origin: m.Origin, AtMs: rpc.U64(max(m.TS, 0)), Hash: m.Hash,
@@ -2353,7 +2367,7 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		o.Clip.Parts = append(o.Clip.Parts, cp)
 	}
 	if o.ValidateOriginalImages() != nil {
-		return discardAndAck() // malformed for the Engine: read and drop
+		return discardAndAck("") // malformed for the Engine: read and drop
 	}
 	base := context.Background()
 	if m.Hedged {
@@ -2370,7 +2384,10 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 	}()
 	g, err := rcv.OpenReceive(ctx, o)
 	if err != nil || g.Decision != rpc.DecisionAccept || g.ReceiveID == nil {
-		return discardAndAck()
+		if err == nil && g.Reason == rpc.CodeLimitExceeded {
+			return discardAndAck(g.Reason)
+		}
+		return discardAndAck("")
 	}
 	recvStart := time.Now()
 	epoch := b.epoch()

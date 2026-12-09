@@ -2052,6 +2052,8 @@ func (d *viewState) auditStepTypeLabel(tp string) string {
 		return d.tr("宿主预读拦截（未读正文）")
 	case "receive.admitted":
 		return d.tr("入站接收准入")
+	case "receive.rejected":
+		return d.tr("入站接收被拒绝")
 	case "processor.guard":
 		return d.tr("安全守卫处理（guard）")
 	case "processor.annotate":

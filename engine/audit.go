@@ -943,6 +943,9 @@ func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID Operatio
 		stepStatus = audit.StepBlocked
 		rs = audit.ReceiptRemoteDiscarded
 		reason = audit.ReasonRemoteDiscarded
+		if t.Error != nil && t.Error.Code == CodeLimitExceeded {
+			reason = audit.ReasonSizeLimit
+		}
 	case TargetSuperseded:
 		status = "cancelled"
 		stepStatus = audit.StepSkipped
@@ -1058,6 +1061,36 @@ func (e *Engine) auditRecordOpFinished(traceID, attemptID string, op Operation) 
 		u.StageSync = stageSync
 		u.Impact = impact
 		u.UpdatedMs = nowMs
+	})
+}
+
+// auditRecordReceiveRejected records a header-only rejection. No content was
+// admitted, so there is no history ID or received body to attach to the trace.
+func (e *Engine) auditRecordReceiveRejected(peer string, backend PluginID, kind DiagnosticContentKind, size int64, fileCount int, reason string) {
+	gen := e.auditGeneration()
+	if gen == 0 || e.audit == nil {
+		return
+	}
+	nowMs := time.Now().UnixMilli()
+	id := audit.NewID("trc_")
+	traceID := e.audit.TraceRef(gen, id)
+	ct := audit.NormalizeContentType(string(kind))
+	e.audit.UpsertTrace(audit.TraceSummary{
+		Generation: gen, TraceID: id, Kind: audit.KindCopy,
+		Origin: "remote", EntryType: "receive", ContentType: ct,
+		SizeBytes: size, ItemCount: fileCount, Impact: audit.ImpactBlocked,
+		PrimaryReason: reason, CreatedMs: nowMs, UpdatedMs: nowMs,
+		Stages: audit.StageSummary{
+			Capture: audit.StageBlocked, Processing: audit.StageSkipped,
+			Commit: audit.StageSkipped, Sync: audit.StageSkipped,
+			Use: audit.StageUnavailable, End: audit.StageTerminated,
+		},
+	})
+	e.audit.AppendStep(traceID, audit.StepRecord{
+		Stage: audit.StageCapture, Type: audit.StepReceiveRejected,
+		Status: audit.StepBlocked, AtMs: nowMs, ActorID: peer,
+		ReasonCode: reason,
+		Meta:       &audit.StepMeta{BackendID: string(backend), ContentType: ct, SizeBytes: &size, ItemCount: &fileCount},
 	})
 }
 

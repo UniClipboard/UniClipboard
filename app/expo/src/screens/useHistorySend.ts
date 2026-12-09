@@ -177,6 +177,15 @@ export function useHistorySend(
     [slots, operations],
   );
 
+  const errorCodeFor = useCallback(
+    (id: string): string | undefined => {
+      const slot = slots[id];
+      const op = slot?.opID ? operations[slot.opID] : undefined;
+      return op?.targets?.find((entry) => entry.peer_id === id || entry.target_id === id)?.error?.code;
+    },
+    [slots, operations],
+  );
+
   const isDeviceBusy = useCallback(
     (id: string): boolean => ACTIVE_TRANSFER_PHASES.has(phaseFor(id)),
     [phaseFor],
@@ -376,6 +385,7 @@ export function useHistorySend(
     phaseFor,
     progressFor,
     routeFor,
+    errorCodeFor,
     isDeviceBusy,
     waitingLabel,
   };

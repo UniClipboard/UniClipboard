@@ -262,8 +262,8 @@ func (p *quickPanelState) measureTextHeight(width float32, text, font string, si
 	}
 	const maxMeasureLines = 80
 	const maxMeasureRunes = 12000
-	sample, lineOverflow := truncateForMeasure(text, maxMeasureLines, maxMeasureRunes)
-	if lineOverflow {
+	sample, overflow := truncateForMeasure(text, maxMeasureLines, maxMeasureRunes)
+	if overflow {
 		return maxHeight
 	}
 	if p.measureText != nil {
@@ -277,6 +277,9 @@ func (p *quickPanelState) measureTextHeight(width float32, text, font string, si
 func truncateForMeasure(s string, maxLines, maxRunes int) (string, bool) {
 	lines, runes := 0, 0
 	for i, r := range s {
+		if runes >= maxRunes {
+			return s[:i], true
+		}
 		if r == '\n' {
 			lines++
 			if lines >= maxLines {
@@ -284,9 +287,6 @@ func truncateForMeasure(s string, maxLines, maxRunes int) (string, bool) {
 			}
 		}
 		runes++
-		if runes >= maxRunes {
-			return s[:i], false
-		}
 	}
 	return s, false
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, BackHandler } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -95,6 +95,15 @@ export function AddActionsFab({
     () => summarizeTransferJob(transferJob, devices),
     [transferJob, devices],
   );
+
+  const notifiedSizeLimitJob = useRef<string | null>(null);
+  useEffect(() => {
+    if (!transferJob || summary?.phase !== 'remote_discarded' ||
+        !summary.peers.some((peer) => peer.errorCode === 'limit_exceeded') ||
+        notifiedSizeLimitJob.current === transferJob.id) return;
+    notifiedSizeLimitJob.current = transferJob.id;
+    useMessageStore.getState().showMessage(t('share:send.targetState.receiver_size_limit'), 'error');
+  }, [transferJob, summary, t]);
 
   // 本地展开态即刻响应点按。
   const [localOpen, setLocalOpen] = useState(open);
@@ -441,9 +450,11 @@ export function AddActionsFab({
             accessibilityState={{ expanded: localOpen || popoverOpen }}
             accessibilityLabel={
               inTransferMode
-                ? t('share:send.fabProgressLabel', {
-                    percent: Math.round((summary?.progress ?? 0) * 100),
-                  })
+                ? summary?.phase === 'remote_discarded' && summary.peers.some((peer) => peer.errorCode === 'limit_exceeded')
+                  ? t('share:send.targetState.receiver_size_limit')
+                  : t('share:send.fabProgressLabel', {
+                      percent: Math.round((summary?.progress ?? 0) * 100),
+                    })
                 : localOpen
                   ? t('home:a11y.closeMenu')
                   : t('home:a11y.addContent')
@@ -526,7 +537,9 @@ function TransferPopoverCard({
   const Icon = job.kind === 'Image' ? ImageIcon : job.kind === 'Group' ? Folder : FileText;
   const pct = Math.round(summary.progress * 100);
   const subtitlePhase =
-    summary.phase === 'sending'
+    summary.phase === 'remote_discarded' && summary.peers.length === 1 && summary.peers[0].errorCode === 'limit_exceeded'
+      ? t('share:send.targetState.receiver_size_limit')
+      : summary.phase === 'sending'
       ? t('share:send.sendingPercent', { percent: pct })
       : summary.phase === 'failed'
         ? t('share:send.failed')
@@ -580,8 +593,9 @@ function TransferPopoverCard({
                     peer.phase === 'remote_discarded'
                   ? colors.error
                   : colors.accent;
-          const statusLabel =
-            peer.phase === 'sending'
+          const statusLabel = peer.phase === 'remote_discarded' && peer.errorCode === 'limit_exceeded'
+            ? t('share:send.targetState.receiver_size_limit')
+            : peer.phase === 'sending'
               ? `${peerPct}%`
               : t(`share:send.targetState.${peer.phase}`, {
                   defaultValue: t('share:send.sending'),

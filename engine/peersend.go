@@ -510,7 +510,11 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 							sendLog.firstProgress(ctx, RouteP2P, "remote_receipt")
 							h.ReportReceipt(k, TargetSent, ReceiptStageRemoteReceived, nil)
 						case rpc.ReceiptRemoteDiscarded:
-							h.ReportReceipt(k, TargetDiscarded, ReceiptStageRemoteDiscarded, nil)
+							var cause error
+							if res.Reason == rpc.CodeLimitExceeded {
+								cause = newErr(CodeLimitExceeded, "receiver size limit exceeded")
+							}
+							h.ReportReceipt(k, TargetDiscarded, ReceiptStageRemoteDiscarded, cause)
 						default:
 							h.ReportReceipt(k, TargetSent, ReceiptStageLocalWritten, nil)
 						}

@@ -130,6 +130,7 @@ const (
 	StepCaptureAdmitted   StepType = "capture.admitted"
 	StepCaptureBlocked    StepType = "capture.blocked"
 	StepReceiveAdmitted   StepType = "receive.admitted"
+	StepReceiveRejected   StepType = "receive.rejected"
 	StepReceiveDedup      StepType = "receive.dedup"
 	StepProcessorGuard    StepType = "processor.guard"
 	StepProcessorAnnotate StepType = "processor.annotate"

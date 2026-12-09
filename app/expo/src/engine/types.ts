@@ -226,6 +226,7 @@ export interface EngineOperation {
     state: "queued" | "sending" | "sent" | "discarded" | "failed" | "superseded" | "interrupted";
     receipt_stage?: "local_written" | "relay_stored" | "remote_received" | "remote_discarded" | string;
     transport_route?: "p2p" | "relay" | "hybrid" | string;
+    error?: EngineErrorPayload;
     progress?: {
       bytes_sent: number;
       total_bytes: number;

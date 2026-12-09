@@ -46,6 +46,7 @@ export interface PeerTransferSnapshot {
   phase: TransferPhase;
   progress: number;
   route?: string;
+  errorCode?: string;
 }
 
 export interface TransferJobSummary {
@@ -180,6 +181,7 @@ export function summarizeTransferJob(
       phase,
       progress,
       route: target?.transport_route,
+      errorCode: target?.error?.code,
     };
   });
 

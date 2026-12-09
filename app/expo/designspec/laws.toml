@@ -54,3 +54,10 @@ ios_require_large_detent = true
 # a partial bottom sheet behind the keyboard.
 max_expanded_top_ratio = 0.15
 surface_match_rgb_threshold = 24
+# Primary-input multi-step flows (such as pairing code entry) must open directly
+# in fullScreen mode (M3 full-screen dialog / iOS large detent) to avoid a jarring
+# half-sheet -> full-screen layout jump when the soft keyboard opens.
+require_primary_input_fullscreen = true
+primary_input_sheet_files = [
+  "src/screens/pairing/PairingFlowModal.tsx"
+]

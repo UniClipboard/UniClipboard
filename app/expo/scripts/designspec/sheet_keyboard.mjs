@@ -72,10 +72,29 @@ function evaluateAndroidSheetFile(expoRoot, law) {
   let hasStatusBarTopInset = false;
   let hasKeyboardPaddingBottom = false;
 
-  const isKeyboardExpr = (expr) => {
-    const text = expr.getText(sourceFile);
-    return /keyboard/i.test(text);
+  const keyboardDerivedVars = new Set();
+  const isKeyboardText = (text) => {
+    if (/keyboard/i.test(text)) return true;
+    for (const v of keyboardDerivedVars) {
+      if (new RegExp(`\\b${v}\\b`).test(text)) return true;
+    }
+    return false;
   };
+  const isKeyboardExpr = (expr) => isKeyboardText(expr.getText(sourceFile));
+
+  // Collect local variables derived from keyboard state (e.g. `const expanded = fullScreen || keyboardOpen`).
+  const collectDerived = (node) => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isKeyboardText(node.initializer.getText(sourceFile))
+    ) {
+      keyboardDerivedVars.add(node.name.text);
+    }
+    ts.forEachChild(node, collectDerived);
+  };
+  collectDerived(sourceFile);
 
   const visit = (node) => {
     // 1. Check Keyboard.addListener('keyboardDidShow'|'keyboardWillShow' / Hide)
@@ -259,6 +278,68 @@ function evaluateIosInputSheetDetents(expoRoot, law) {
   return violations;
 }
 
+function evaluatePrimaryInputSheets(expoRoot, law) {
+  if (!law.require_primary_input_fullscreen) return [];
+  const violations = [];
+  for (const relPath of law.primary_input_sheet_files ?? []) {
+    const absPath = resolve(expoRoot, relPath);
+    if (!existsSync(absPath)) {
+      violations.push({
+        ruleId: "SPEC-MOB-SHEET-PRIMARY-INPUT-FULLSCREEN",
+        location: relPath,
+        message: `Primary input sheet file not found: ${relPath}`,
+      });
+      continue;
+    }
+    const content = readFileSync(absPath, "utf8");
+    const sourceFile = ts.createSourceFile(absPath, content, ts.ScriptTarget.Latest, true);
+    let checked = false;
+
+    const visit = (node) => {
+      if (ts.isJsxElement(node)) {
+        const openTag = node.openingElement;
+        if (getJsxTagName(openTag.tagName) === "AppBottomSheet") {
+          checked = true;
+          let hasFullScreenTrue = false;
+          for (const attr of openTag.attributes.properties) {
+            if (!ts.isJsxAttribute(attr)) continue;
+            if (attr.name.getText(sourceFile) !== "fullScreen") continue;
+            if (!attr.initializer) {
+              hasFullScreenTrue = true;
+            } else if (
+              ts.isJsxExpression(attr.initializer) &&
+              attr.initializer.expression &&
+              attr.initializer.expression.kind === ts.SyntaxKind.TrueKeyword
+            ) {
+              hasFullScreenTrue = true;
+            }
+          }
+          if (!hasFullScreenTrue) {
+            const line = lineNumberOf(sourceFile, openTag);
+            violations.push({
+              ruleId: "SPEC-MOB-SHEET-PRIMARY-INPUT-FULLSCREEN",
+              location: `${relPath}:${line}`,
+              message:
+                "Primary input sheet must set fullScreen on <AppBottomSheet> so it opens full-screen with zero half-sheet-to-fullscreen layout jump when the keyboard appears",
+            });
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+
+    visit(sourceFile);
+    if (!checked) {
+      violations.push({
+        ruleId: "SPEC-MOB-SHEET-PRIMARY-INPUT-FULLSCREEN",
+        location: relPath,
+        message: `Expected <AppBottomSheet fullScreen> in primary input sheet ${relPath}`,
+      });
+    }
+  }
+  return violations;
+}
+
 /**
  * Evaluates bottom-sheet keyboard full-screen expansion laws across Android & iOS.
  */
@@ -266,5 +347,6 @@ export function evaluateSheetKeyboardLaws(expoRoot, law) {
   return [
     ...evaluateAndroidSheetFile(expoRoot, law),
     ...evaluateIosInputSheetDetents(expoRoot, law),
+    ...evaluatePrimaryInputSheets(expoRoot, law),
   ];
 }

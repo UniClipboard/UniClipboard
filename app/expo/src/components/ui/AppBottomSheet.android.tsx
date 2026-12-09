@@ -30,6 +30,8 @@ export interface AppBottomSheetProps {
   onDidDismiss?: () => void;
   children: React.ReactNode;
   containerColor?: ColorValue;
+  /** Open directly as an M3 full-screen sheet/dialog (no partial-to-fullscreen jump on keyboard show). */
+  fullScreen?: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export function AppBottomSheet({
   onDidDismiss,
   children,
   containerColor,
+  fullScreen = false,
 }: AppBottomSheetProps) {
   const { t } = useTranslation('history');
   const { theme } = useTheme();
@@ -67,6 +70,7 @@ export function AppBottomSheet({
   const [mounted, setMounted] = useState(visible);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const keyboardOpen = keyboardHeight > 0;
+  const expanded = fullScreen || keyboardOpen;
 
   // 0 = 完全收起,1 = 完全展开;面板高度首帧布局前按整屏兜底(保证初始在屏外)
   const progress = useSharedValue(0);
@@ -194,29 +198,31 @@ export function AppBottomSheet({
             s.panel,
             {
               backgroundColor: containerColor ?? theme.colors.surfaceLow,
-              top: keyboardOpen ? 0 : undefined,
-              paddingTop: keyboardOpen ? insets.top : 0,
+              top: expanded ? 0 : undefined,
+              paddingTop: expanded ? insets.top : 0,
               paddingBottom: keyboardOpen ? keyboardHeight : Math.max(insets.bottom, 12),
-              maxHeight: keyboardOpen ? windowHeight : windowHeight * 0.9,
-              borderTopLeftRadius: keyboardOpen ? 0 : 28,
-              borderTopRightRadius: keyboardOpen ? 0 : 28,
+              maxHeight: expanded ? windowHeight : windowHeight * 0.9,
+              borderTopLeftRadius: expanded ? 0 : 28,
+              borderTopRightRadius: expanded ? 0 : 28,
             },
             panelStyle,
           ]}
         >
-          <GestureDetector gesture={dragGesture}>
-            <View
-              testID="app-bottom-sheet-handle"
-              style={s.handleRow}
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel={t('action.close', { ns: 'common' })}
-              onAccessibilityTap={handleDismiss}
-            >
-              <View style={[s.handle, { backgroundColor: theme.colors.border }]} />
-            </View>
-          </GestureDetector>
-          <View style={[s.content, keyboardOpen && s.contentExpanded]}>{children}</View>
+          {!fullScreen ? (
+            <GestureDetector gesture={dragGesture}>
+              <View
+                testID="app-bottom-sheet-handle"
+                style={s.handleRow}
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={t('action.close', { ns: 'common' })}
+                onAccessibilityTap={handleDismiss}
+              >
+                <View style={[s.handle, { backgroundColor: theme.colors.border }]} />
+              </View>
+            </GestureDetector>
+          ) : null}
+          <View style={[s.content, expanded && s.contentExpanded]}>{children}</View>
         </Animated.View>
       </GestureHandlerRootView>
     </Modal>

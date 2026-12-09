@@ -17,6 +17,7 @@ import {
   QrCode,
   RefreshCw,
   ShieldCheck,
+  X,
 } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -114,6 +115,15 @@ export function PairingFlowModal({
     }
   }, [visible, stage]);
 
+  // Open directly into numeric entry without a half-sheet layout jump.
+  useEffect(() => {
+    if (!visible || stage !== 'idle' || tab !== 'enter' || ticketMode) return;
+    const timer = setTimeout(() => {
+      digitRefs.current[0]?.focus();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [visible, stage, tab, ticketMode]);
+
   const handleDigitChange = (index: number, value: string) => {
     const trimmed = value.trim();
     if (trimmed.startsWith('unic-pair:')) {
@@ -159,7 +169,23 @@ export function PairingFlowModal({
   ];
 
   return (
-    <AppBottomSheet visible={visible} onDismiss={busy ? () => {} : onClose}>
+    <AppBottomSheet visible={visible} fullScreen onDismiss={busy ? () => {} : onClose}>
+      <View style={s.topBar}>
+        <Pressable
+          testID="pairing-flow-close"
+          accessibilityRole="button"
+          accessibilityLabel={t('common:action.close')}
+          disabled={busy}
+          onPress={onClose}
+          hitSlop={8}
+          style={[s.closeBtn, busy && s.closeBtnDisabled]}
+        >
+          <X size={22} color={c.textPrimary as string} />
+        </Pressable>
+        <Text style={[s.title, s.flex1, { color: c.textPrimary }]} numberOfLines={1}>
+          {pair('codeSheetTitle')}
+        </Text>
+      </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -167,8 +193,6 @@ export function PairingFlowModal({
       >
         {stage === 'idle' ? (
           <>
-            <Text style={[s.title, { color: c.textPrimary }]}>{pair('codeSheetTitle')}</Text>
-
             {/* 2-tab segmented switcher */}
             <View style={[s.segmentBar, { backgroundColor: c.surfaceMid }]}>
               {(['enter', 'show'] as const).map((item) => {
@@ -620,6 +644,24 @@ export function PairingFlowModal({
 }
 
 const s = StyleSheet.create({
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 6,
+    gap: 8,
+  },
+  closeBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeBtnDisabled: {
+    opacity: 0.4,
+  },
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 20,

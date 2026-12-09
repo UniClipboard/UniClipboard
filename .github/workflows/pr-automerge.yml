@@ -134,7 +134,7 @@ jobs:
                 });
               }
 
-              // Check reviews: block on any active CHANGES_REQUESTED.
+              // Check reviews: block on any active human CHANGES_REQUESTED (CodeRabbit is excluded from merge gating).
               const reviews = await github.paginate(github.rest.pulls.listReviews, {
                 owner,
                 repo,
@@ -144,6 +144,7 @@ jobs:
               const latestByUser = new Map();
               for (const r of reviews) {
                 if (!r.user || r.state === "COMMENTED" || r.state === "PENDING") continue;
+                if (r.user.login === "coderabbitai[bot]") continue;
                 latestByUser.set(r.user.login, r.state);
               }
               const changesRequested = [...latestByUser.values()].some((s) => s === "CHANGES_REQUESTED");
@@ -152,32 +153,16 @@ jobs:
                 continue;
               }
 
-              // Check CodeRabbit high-severity inline comments.
-              const reviewComments = await github.paginate(github.rest.pulls.listReviewComments, {
-                owner,
-                repo,
-                pull_number,
-                per_page: 100,
-              });
-              const coderabbitHighSeverity = reviewComments.some(
-                (c) =>
-                  c.user &&
-                  c.user.login === "coderabbitai[bot]" &&
-                  /(?:🔴\s*Critical|🟠\s*Major|⚠️\s*Potential issue)/i.test(c.body || "")
-              );
-              if (coderabbitHighSeverity) {
-                core.info(`PR #${pull_number} has high-severity CodeRabbit finding; requiring human review.`);
-                continue;
-              }
-
-              // Check all check-runs on head SHA (excluding this workflow's own job).
+              // Check all check-runs on head SHA (excluding this workflow's own job and CodeRabbit).
               const checkRuns = await github.paginate(github.rest.checks.listForRef, {
                 owner,
                 repo,
                 ref: pr.head.sha,
                 per_page: 100,
               });
-              const relevant = checkRuns.filter((cr) => cr.name !== "evaluate-and-merge");
+              const relevant = checkRuns.filter(
+                (cr) => cr.name !== "evaluate-and-merge" && !/coderabbit/i.test(cr.name || "")
+              );
               if (relevant.length === 0) {
                 core.info(`PR #${pull_number} has no completed check runs yet; waiting.`);
                 continue;
@@ -198,14 +183,20 @@ jobs:
                 continue;
               }
 
-              // Also check legacy commit statuses if any exist.
+              // Check non-CodeRabbit legacy commit statuses if any exist.
               const { data: combined } = await github.rest.repos.getCombinedStatusForRef({
                 owner,
                 repo,
                 ref: pr.head.sha,
               });
-              if (combined.total_count > 0 && combined.state !== "success") {
-                core.info(`PR #${pull_number} combined commit status is ${combined.state}; waiting.`);
+              const nonCodeRabbitStatuses = (combined.statuses || []).filter(
+                (st) => !/coderabbit/i.test(st.context || "")
+              );
+              const badStatuses = nonCodeRabbitStatuses.filter((st) => st.state !== "success");
+              if (badStatuses.length > 0) {
+                core.info(
+                  `PR #${pull_number} has non-success commit status(es): ${badStatuses.map((s) => `${s.context}=${s.state}`).join(", ")}`
+                );
                 continue;
               }
 

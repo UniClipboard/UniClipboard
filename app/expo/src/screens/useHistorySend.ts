@@ -21,7 +21,7 @@ import { SendSession } from "./sendSession";
 export type HistorySendPhase = TransferPhase;
 
 export interface UseHistorySendOptions {
-  /** Persist & sync transfer state in the global background transfer store (Android FAB handoff). */
+  /** Keep tracking transfers after the sheet closes. */
   handoffToStore?: boolean;
   item?: ClipboardItem | null;
   draftText?: string | null;

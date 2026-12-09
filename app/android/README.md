@@ -5,10 +5,11 @@ The mobile UI is shared with the other mobile platform in
 Do not create a separate native application here. Expo generates its native
 project under `app/expo/android`.
 
-In-process Go Engine integration (`unic-engine.aar`) lives in the Expo
-Local Module `app/expo/modules/unic-engine/android`, following the
-[Engine contract](../../docs/contracts/engine-contract.md) and reporting Android
-10+ clipboard, SAF and network capabilities honestly. The
-[Android candidate workflow](../../docs/architecture/releases.md#mobile-candidates)
-packages the arm64-v8a and x86_64 ABIs, signs with the upload key and can
-upload to the selected Google Play track.
+The in-process Go Engine (`unic-engine.aar`) is integrated through the Expo
+local module `app/expo/modules/unic-engine/android` and follows the
+[Engine contract](../../docs/contracts/engine-contract.md).
+
+The [Android release workflow](../../docs/architecture/releases.md#mobile-candidates)
+builds signed `arm64-v8a` and `armeabi-v7a` APKs for GitHub Releases. Both require
+Android 11 (API 30) or newer. Use GitHub Releases to update the `armeabi-v7a`
+APK manually. The optional Google Play AAB includes `arm64-v8a` and `x86_64`.

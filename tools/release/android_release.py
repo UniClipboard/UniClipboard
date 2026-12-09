@@ -37,7 +37,7 @@ def sha256_file(path):
     return cli_release.digest(path)
 
 
-def load_candidate(path, production=True):
+def load_candidate(path, production=True, architectures=("arm64-v8a", "x86_64")):
     candidate_path = Path(path).resolve()
     data = json.loads(candidate_path.read_text(encoding="utf-8"))
     if (
@@ -51,7 +51,7 @@ def load_candidate(path, production=True):
         or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+", data.get("application_id", ""))
     ):
         raise ValueError("invalid Android APK candidate identity")
-    if data.get("architecture") not in ("arm64-v8a", "x86_64"):
+    if data.get("architecture") not in architectures:
         raise ValueError("unsupported Android APK architecture")
     if production and data.get("source_clean") is not True:
         raise ValueError("production Android delivery requires a clean source checkout")
@@ -320,15 +320,18 @@ def promote(args):
     )
 
 
-def render_page(c, notes, channel, previous, generated, template, version_notes=None):
+def render_page(c, notes, channel, previous, generated, template, version_notes=None, armv7=None):
     tag = f"android/v{c['version']}-build.{c['build_number']}"
     download = WEB + "/releases/download/" + quote(tag, safe="") + "/"
-    apk = c["artifact"]["name"]
     rows = [
         "| Platform | Architecture | Format | Download |",
         "| --- | --- | --- | --- |",
-        f"| Android | {c['architecture']} | APK | [{apk}]({download + quote(apk)}) |",
     ]
+    for candidate in (c, armv7) if armv7 else (c,):
+        apk = candidate["artifact"]["name"]
+        rows.append(f"| Android | {candidate['architecture']} | APK | [{apk}]({download + quote(apk)}) |")
+    if armv7:
+        rows.extend(["", "For 32-bit ARM devices, download and install the `armeabi-v7a` APK manually for each update."])
     displayed = version_notes if channel == "stable" and version_notes else notes
     heading = "" if displayed is version_notes else f"## {c['version']} — Android build {c['build_number']}\n\n"
     changelog = (
@@ -385,19 +388,34 @@ def render_page(c, notes, channel, previous, generated, template, version_notes=
 
 
 def bundle_github(args):
-    candidate_path, c, apk_path = load_candidate(args.candidate, production=not (args.fixture or args.development))
+    production = not (args.fixture or args.development)
+    candidate_path, c, apk_path = load_candidate(args.candidate, production=production)
+    installers = [(c, apk_path)]
+    receipts = {"candidate.json": candidate_path}
+    armv7 = None
+    if args.armv7_candidate:
+        armv7_path, armv7, armv7_apk = load_candidate(
+            args.armv7_candidate, production=production, architectures=("armeabi-v7a",)
+        )
+        identity = ("application_id", "version", "build_number", "source_sha", "source_clean")
+        if any(armv7[key] != c[key] for key in identity) or armv7_apk.name == apk_path.name:
+            raise ValueError("ARMv7 candidate identity differs from primary candidate")
+        installers.append((armv7, armv7_apk))
+        receipts["armv7-candidate.json"] = armv7_path
     notes = resolve_changelog(c, args.source_root)
     output = Path(args.output).resolve()
-    if output == candidate_path.parent:
+    if output in {path.parent for path in receipts.values()}:
         raise ValueError("GitHub page output must not replace candidate directory")
     output.mkdir(parents=True, exist_ok=True)
     files = {}
-    shutil.copyfile(apk_path, output / apk_path.name)
-    files[apk_path.name] = output / apk_path.name
-    if sha256_file(files[apk_path.name]) != c["artifact"]["sha256"]:
-        raise ValueError("APK changed during Release staging")
-    shutil.copyfile(candidate_path, output / "candidate.json")
-    files["candidate.json"] = output / "candidate.json"
+    for candidate, path in installers:
+        files[path.name] = output / path.name
+        shutil.copyfile(path, files[path.name])
+        if sha256_file(files[path.name]) != candidate["artifact"]["sha256"]:
+            raise ValueError("APK changed during Release staging")
+    for name, path in receipts.items():
+        files[name] = output / name
+        shutil.copyfile(path, files[name])
     write_text(
         output / "android-notes.json",
         json.dumps(updater_notes(notes), ensure_ascii=False, indent=2) + "\n",
@@ -414,12 +432,12 @@ def bundle_github(args):
         if args.channel == "stable" else None
     )
     bodies = {
-        ch: render_page(c, notes, ch, args.previous_tag, generated, template, version_notes)
+        ch: render_page(c, notes, ch, args.previous_tag, generated, template, version_notes, armv7)
         for ch in ("alpha", "stable")
     }
     if version_notes:
         bodies["legacy_stable"] = render_page(
-            c, notes, "stable", args.previous_tag, generated, template
+            c, notes, "stable", args.previous_tag, generated, template, armv7=armv7
         )
     write_text(output / "release-notes.md", bodies[args.channel])
     context = {
@@ -642,6 +660,7 @@ def main():
     gh_cmd = sub.add_parser("github")
     gh_cmd.add_argument("operation", choices=["preview", "draft", "publish"])
     gh_cmd.add_argument("--candidate", required=True)
+    gh_cmd.add_argument("--armv7-candidate", help="Additional armeabi-v7a APK candidate for GitHub Releases")
     gh_cmd.add_argument("--source-root", type=Path, default=ROOT, help="Git checkout containing the candidate source commit")
     gh_cmd.add_argument("--output", required=True)
     gh_cmd.add_argument("--template", type=Path, default=TEMPLATE)

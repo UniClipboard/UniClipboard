@@ -48,12 +48,9 @@ The desktop package bundles private copies of `unic` and `unicd` and does not ov
     After installing, see the [Mobile Guide](../core-features/mobile#ios-highlights) to configure clipboard paste permissions and the Unic keyboard.
   </Tab>
   <Tab value="Android">
-    Two installation options are available:
+    The Android APKs require Android 11 (API 30) or newer.
 
-    The Android app requires Android 11 (API 30) or newer.
-
-    - **Google Play**: Install **Unic** from Google Play.
-    - **APK Installer**: Download the `arm64-v8a` APK from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). The GitHub Releases build checks for updates under **Settings → About** and verifies the downloaded APK's SHA-256 digest.
+    Download the APK for your Android system from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Use `arm64-v8a` for 64-bit ARM Android and `armeabi-v7a` for 32-bit ARM Android. Check for `arm64-v8a` updates under **Settings → About**. For `armeabi-v7a` updates, download and install the new APK manually from GitHub Releases.
 
     See the [Mobile Guide](../core-features/mobile#android-highlights) to configure background sync and clipboard access methods.
   </Tab>
@@ -78,8 +75,8 @@ See [CLI Installation](../cli/installation) and [Headless Deployment](../cli/hea
 
 ## Release Channels: stable and alpha
 
-- **stable**: The Android APK and directly installed Desktop app receive only builds explicitly promoted to Stable. npm uses the `latest` tag.
-- **alpha**: The Android APK and directly installed Desktop app receive the newer promoted build from Alpha or Stable. Installing a Stable build leaves the in-app update channel set to `alpha`. The npm `alpha` tag and GitHub Releases prerelease marker still identify Alpha releases.
+- **stable**: The `arm64-v8a` Android APK and directly installed Desktop app receive only builds explicitly promoted to Stable. npm uses the `latest` tag.
+- **alpha**: The `arm64-v8a` Android APK and directly installed Desktop app receive the newer promoted build from Alpha or Stable. Installing a Stable build leaves the in-app update channel set to `alpha`. The npm `alpha` tag and GitHub Releases prerelease marker still identify Alpha releases.
 
 The channel name does not appear in the version string, which looks like `2.0.0-build.N`. Within the same channel, the v2 desktop app replaces an installed v1 while preserving user data; `alpha` and `stable` share the same installation identity.
 

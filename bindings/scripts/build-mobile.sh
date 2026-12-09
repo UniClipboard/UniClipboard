@@ -147,7 +147,8 @@ if [[ $PLATFORM != ios ]]; then
 
   ANDROID_ABI_TARGETS="${UNIC_ANDROID_ABI_TARGETS:-android/arm64,android/amd64}"
   case "$ANDROID_ABI_TARGETS" in
-    android/arm64|android/amd64|android/arm64,android/amd64) ;;
+    android/arm|android/arm64|android/amd64|android/arm64,android/amd64|\
+    android/arm64,android/arm|android/arm64,android/arm,android/amd64) ;;
     *) echo "error: invalid UNIC_ANDROID_ABI_TARGETS: $ANDROID_ABI_TARGETS" >&2; exit 1 ;;
   esac
 

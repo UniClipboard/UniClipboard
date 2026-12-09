@@ -1,0 +1,220 @@
+name: PR Auto-Merge (Tier 0 & Tier 1)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    branches:
+      - main
+  pull_request_review:
+    types: [submitted, dismissed]
+  check_suite:
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  checks: read
+
+concurrency:
+  group: pr-automerge-${{ github.event.pull_request.number || github.event.check_suite.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  evaluate-and-merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout default branch tooling
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Evaluate Tier 0 / Tier 1 eligibility and squash-merge when all checks are green
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { execFileSync } = require("child_process");
+            const { owner, repo } = context.repo;
+
+            // Resolve target PR(s) from the triggering event.
+            let prNumbers = [];
+            if (context.payload.pull_request) {
+              prNumbers = [context.payload.pull_request.number];
+            } else if (context.payload.check_suite) {
+              const prs = context.payload.check_suite.pull_requests || [];
+              if (prs.length > 0) {
+                prNumbers = prs.map((p) => p.number);
+              } else if (context.payload.check_suite.head_sha) {
+                const { data: openPrs } = await github.rest.pulls.list({
+                  owner,
+                  repo,
+                  state: "open",
+                  per_page: 50,
+                });
+                prNumbers = openPrs
+                  .filter((p) => p.head.sha === context.payload.check_suite.head_sha)
+                  .map((p) => p.number);
+              }
+            }
+
+            if (prNumbers.length === 0) {
+              core.info("No open PR matched this event; skipping.");
+              return;
+            }
+
+            for (const pull_number of [...new Set(prNumbers)]) {
+              const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
+              if (pr.state !== "open" || pr.base.ref !== "main") continue;
+
+              const sameRepo = pr.head.repo && pr.head.repo.full_name === `${owner}/${repo}`;
+              const files = await github.paginate(github.rest.pulls.listFiles, {
+                owner,
+                repo,
+                pull_number,
+                per_page: 100,
+              });
+              const fileNames = files.map((f) => f.filename);
+              const changedLines = files.reduce(
+                (acc, f) => acc + (f.additions || 0) + (f.deletions || 0),
+                0
+              );
+
+              const cliArgs = [
+                "tools/issuebus/issuebus.py",
+                "check-automerge",
+                "--head-ref",
+                pr.head.ref,
+                "--changed-lines",
+                String(changedLines),
+              ];
+              if (!sameRepo) cliArgs.push("--external-fork");
+              if (pr.draft) cliArgs.push("--draft");
+              if (fileNames.length > 0) cliArgs.push("--files", ...fileNames);
+
+              let verdict;
+              try {
+                const out = execFileSync("python3", cliArgs, { encoding: "utf8" });
+                verdict = JSON.parse(out);
+              } catch (err) {
+                if (err.stdout) {
+                  verdict = JSON.parse(err.stdout.toString());
+                } else {
+                  throw err;
+                }
+              }
+
+              const labels = new Set((pr.labels || []).map((l) => l.name));
+              const hasEligibleLabel = labels.has("automerge:eligible");
+
+              if (!verdict.eligible) {
+                core.info(`PR #${pull_number} not eligible (${verdict.reasons.join(", ")}).`);
+                if (hasEligibleLabel) {
+                  try {
+                    await github.rest.issues.removeLabel({
+                      owner,
+                      repo,
+                      issue_number: pull_number,
+                      name: "automerge:eligible",
+                    });
+                  } catch (err) {
+                    if (err.status !== 404) throw err;
+                  }
+                }
+                continue;
+              }
+
+              if (!hasEligibleLabel) {
+                await github.rest.issues.addLabels({
+                  owner,
+                  repo,
+                  issue_number: pull_number,
+                  labels: ["automerge:eligible"],
+                });
+              }
+
+              // Check reviews: block on any active CHANGES_REQUESTED.
+              const reviews = await github.paginate(github.rest.pulls.listReviews, {
+                owner,
+                repo,
+                pull_number,
+                per_page: 100,
+              });
+              const latestByUser = new Map();
+              for (const r of reviews) {
+                if (!r.user || r.state === "COMMENTED" || r.state === "PENDING") continue;
+                latestByUser.set(r.user.login, r.state);
+              }
+              const changesRequested = [...latestByUser.values()].some((s) => s === "CHANGES_REQUESTED");
+              if (changesRequested) {
+                core.info(`PR #${pull_number} has CHANGES_REQUESTED; skipping auto-merge.`);
+                continue;
+              }
+
+              // Check CodeRabbit high-severity inline comments.
+              const reviewComments = await github.paginate(github.rest.pulls.listReviewComments, {
+                owner,
+                repo,
+                pull_number,
+                per_page: 100,
+              });
+              const coderabbitHighSeverity = reviewComments.some(
+                (c) =>
+                  c.user &&
+                  c.user.login === "coderabbitai[bot]" &&
+                  /(?:🔴\s*Critical|🟠\s*Major|⚠️\s*Potential issue)/i.test(c.body || "")
+              );
+              if (coderabbitHighSeverity) {
+                core.info(`PR #${pull_number} has high-severity CodeRabbit finding; requiring human review.`);
+                continue;
+              }
+
+              // Check all check-runs on head SHA (excluding this workflow's own job).
+              const checkRuns = await github.paginate(github.rest.checks.listForRef, {
+                owner,
+                repo,
+                ref: pr.head.sha,
+                per_page: 100,
+              });
+              const relevant = checkRuns.filter((cr) => cr.name !== "evaluate-and-merge");
+              if (relevant.length === 0) {
+                core.info(`PR #${pull_number} has no completed check runs yet; waiting.`);
+                continue;
+              }
+              const pending = relevant.filter((cr) => cr.status !== "completed");
+              if (pending.length > 0) {
+                core.info(
+                  `PR #${pull_number} still waiting on ${pending.length} check(s): ${pending.map((c) => c.name).join(", ")}`
+                );
+                continue;
+              }
+              const okConclusions = new Set(["success", "neutral", "skipped"]);
+              const failed = relevant.filter((cr) => !okConclusions.has(cr.conclusion));
+              if (failed.length > 0) {
+                core.info(
+                  `PR #${pull_number} has non-green check(s): ${failed.map((c) => `${c.name}=${c.conclusion}`).join(", ")}`
+                );
+                continue;
+              }
+
+              // Also check legacy commit statuses if any exist.
+              const { data: combined } = await github.rest.repos.getCombinedStatusForRef({
+                owner,
+                repo,
+                ref: pr.head.sha,
+              });
+              if (combined.total_count > 0 && combined.state !== "success") {
+                core.info(`PR #${pull_number} combined commit status is ${combined.state}; waiting.`);
+                continue;
+              }
+
+              core.info(`PR #${pull_number} passed ${verdict.tier} gate and all checks; squash-merging.`);
+              await github.rest.pulls.merge({
+                owner,
+                repo,
+                pull_number,
+                sha: pr.head.sha,
+                merge_method: "squash",
+              });
+            }

@@ -15,7 +15,7 @@ from release import ROOT, digest, metadata, save
 
 METADATA = ROOT / "release/products.toml"
 ALLOWED_TARGETS = {
-    "android": {"android-apk-arm64", "android-aab"},
+    "android": {"android-apk-arm64", "android-apk-armv7", "android-aab"},
     "ios": {"ios-arm64"},
 }
 REQUIRED_TARGETS = {

@@ -20,6 +20,7 @@ import re
 import socket
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any
 
 MARKER_RE = re.compile(r"<!--\s*unic-bus:\s*(\{.*?\})\s*-->", re.DOTALL)
@@ -233,6 +234,7 @@ def evaluate_issue(
     now: dt.datetime,
     lease_minutes: int = DEFAULT_LEASE_MINUTES,
     grace_minutes: int = DEFAULT_GRACE_MINUTES,
+    get_pr_state: Callable[[int], str | None] | None = None,
 ) -> dict[str, Any]:
     """Evaluate a single issue's bus state and return its recommended action."""
     number = int(issue["number"])
@@ -353,7 +355,13 @@ def evaluate_issue(
             }
         pr_num = last_marker.get("pr")
         open_pr_numbers = {int(p["number"]) for p in open_prs if p.get("number") is not None}
-        if isinstance(pr_num, int) and pr_num not in open_pr_numbers and not prs:
+        if (
+            isinstance(pr_num, int)
+            and pr_num not in open_pr_numbers
+            and not prs
+            and get_pr_state is not None
+            and get_pr_state(pr_num) == "CLOSED"
+        ):
             return {
                 "number": number,
                 "title": title,
@@ -680,6 +688,14 @@ def cmd_scan(args: argparse.Namespace) -> int:
         repo=args.repo,
     )
 
+    def get_pr_state(pr_number: int) -> str | None:
+        try:
+            pr = gh_json(["pr", "view", str(pr_number), "--json", "state"], repo=args.repo)
+        except RuntimeError:
+            print(f"Could not confirm the state of PR #{pr_number}", file=sys.stderr)
+            return None
+        return pr.get("state") if isinstance(pr, dict) else None
+
     buckets: dict[str, list[dict[str, Any]]] = {
         "takeover_ready": [],
         "warn_ready": [],
@@ -693,6 +709,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
             now=now,
             lease_minutes=args.lease_minutes,
             grace_minutes=args.grace_minutes,
+            get_pr_state=get_pr_state,
         )
         action = result["action"]
         if action in buckets:

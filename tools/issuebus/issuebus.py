@@ -45,6 +45,7 @@ STATUS_LABELS = (
     "status:in-progress",
     "status:needs-decision",
     "status:ready-for-test",
+    "status:verified",
 )
 STATE_TARGET_LABEL: dict[str, str | None] = {
     "claimed": "status:in-progress",
@@ -286,13 +287,44 @@ def evaluate_issue(
         }
 
     if state == "pr_opened":
+        resumed_by = find_maintainer_resume_after(comments, last_ts)
+        if resumed_by:
+            return {
+                "number": number,
+                "title": title,
+                "action": "claim_ready",
+                "reason": "requeued_by_command",
+                "resumed_by": resumed_by,
+                "previous_owner": owner,
+                "pr": last_marker.get("pr"),
+            }
+        if "status:ready-for-test" not in labels and "status:triage" in labels:
+            return {
+                "number": number,
+                "title": title,
+                "action": "claim_ready",
+                "reason": "requeued_by_label",
+                "previous_owner": owner,
+                "pr": last_marker.get("pr"),
+            }
+        pr_num = last_marker.get("pr")
+        open_pr_numbers = {int(p["number"]) for p in open_prs if p.get("number") is not None}
+        if isinstance(pr_num, int) and pr_num not in open_pr_numbers and not prs:
+            return {
+                "number": number,
+                "title": title,
+                "action": "claim_ready",
+                "reason": "linked_pr_closed_unmerged",
+                "previous_owner": owner,
+                "closed_pr": pr_num,
+            }
         return {
             "number": number,
             "title": title,
             "action": "skip",
             "reason": "terminal_or_handoff:pr_opened",
             "owner": owner,
-            "pr": last_marker.get("pr"),
+            "pr": pr_num,
         }
 
     if state == "released":
@@ -387,7 +419,7 @@ def evaluate_fencing(comments: list[dict[str, Any]], expected_owner: str) -> dic
     for idx, comment in enumerate(comments):
         for marker in extract_markers(str(comment.get("body") or "")):
             state = marker.get("state")
-            if state in ("released", "warned", "needs_decision"):
+            if state in ("released", "warned", "needs_decision", "pr_opened"):
                 epoch_claims = []
             elif state == "claimed":
                 epoch_claims.append(
@@ -497,7 +529,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
             "--state",
             "open",
             "--limit",
-            "50",
+            "100",
             "--json",
             "number,title,body,headRefName,updatedAt,isDraft,url",
         ],

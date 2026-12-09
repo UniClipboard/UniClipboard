@@ -68,6 +68,10 @@ jobs:
               if [ "$state" = "open" ]; then
                 continue
               fi
+              has_pending_seed="$(printf '%s' "$pr_json" | jq -r 'any(.labels[]?; .name == "ui-preview:custom-seed")')"
+              if [ "$has_pending_seed" = "true" ]; then
+                continue
+              fi
               if [ -n "$closed_at" ]; then
                 closed_epoch="$(date -u -d "$closed_at" +%s)"
                 if [ "$closed_epoch" -gt "$cutoff_epoch" ]; then

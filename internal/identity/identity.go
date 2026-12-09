@@ -408,3 +408,13 @@ func (i *Identity) SignRelayEnvelope(bodyAndWrappedCEK []byte) []byte {
 func (i *Identity) SignRelayAuth(authPayload []byte) []byte {
 	return ed25519.Sign(i.priv, cat([]byte("unic/relay-auth/v1\x00"), authPayload))
 }
+
+const relayProfileSignatureDomain = "unic/relay-profile/v1\x00"
+
+func (i *Identity) SignRelayProfile(payload []byte) []byte {
+	return ed25519.Sign(i.priv, cat([]byte(relayProfileSignatureDomain), payload))
+}
+
+func VerifyRelayProfile(pub, payload, signature []byte) bool {
+	return len(pub) == ed25519.PublicKeySize && ed25519.Verify(pub, cat([]byte(relayProfileSignatureDomain), payload), signature)
+}

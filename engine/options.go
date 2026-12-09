@@ -104,10 +104,11 @@ type Options struct {
 	RelayAuth RelayAuthProvider
 
 	// Test seams, reachable from this package's tests only.
-	extraBackends    []syncBackend // fake backends for contract tests
-	noPersistDefault bool          // processed items default to persist=false
-	rendezvous       *rendezvous.Client
-	relayClient      *relayclient.Client
+	extraBackends        []syncBackend // fake backends for contract tests
+	noPersistDefault     bool          // processed items default to persist=false
+	rendezvous           *rendezvous.Client
+	relayClient          *relayclient.Client
+	configureRelayClient func(*relayclient.Config)
 }
 
 // RelayAuthProvider supplies dynamic control-plane credentials and handles
@@ -126,6 +127,16 @@ type Options struct {
 type RelayAuthProvider interface {
 	AccessKey(origin string) (key string, allow bool)
 	OnUnauthorized(ctx context.Context, origin, rejectedKey string) bool
+}
+
+// OfficialRelayAuthProvider adds Cloud-authenticated discovery and credential
+// preparation to a host's relay authentication provider. The directory is
+// unsupported in explicit relay mode and on legacy Cloud deployments.
+type OfficialRelayAuthProvider interface {
+	RelayAuthProvider
+	RelayDirectory(ctx context.Context, refresh bool) (recommended string, trustedOrigins []string, supported bool)
+	EnsureRelayOrigin(ctx context.Context, origin string) bool
+	EnsureDrainingRelayOrigin(ctx context.Context, origin string)
 }
 
 // ResourcePolicy bounds what the engine keeps. Zero fields mean the defaults.

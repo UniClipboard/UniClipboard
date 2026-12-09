@@ -65,6 +65,6 @@ Unic 默认自动清理 180 天前的条目。使用 `storage.max_bytes` 可修�
 由于 Android 系统限制，只有 VPN 应用自身可以调用 `VpnService.protect()` 放行套接字，Unic 无法在应用内绕过第三方 VPN。请按以下任一方式配置：
 
 1. **推荐（Android 最稳）**：在 Clash 等代理应用的 **访问控制 / 分应用代理** 中，将 **Unic** 加入**绕过（直连）应用名单**。
-2. **开启绕过私有网络（排除私有局域网路由）**：在 Android 端 Clash 或同类代理软件的网络/VPN 设置中，开启 **绕过私有网络 / 绕过局域网**（排除 `192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12` 等私有局域网路由），在规则中直连 `*.ipn.dev`、`*.tailscale.com` 与 `relay.uniclipboard.app`，开启 Fake-IP 时同步加入 `fake-ip-filter`。
+2. **开启绕过私有网络（排除私有局域网路由）**：在 Android 端 Clash 或同类代理软件的网络/VPN 设置中，开启 **绕过私有网络 / 绕过局域网**（排除 `192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12` 等私有局域网路由），在规则中直连 `*.ipn.dev`、`*.tailscale.com` 与 `relay.uniclipboard.app`，开启 Fake-IP 时同步加入 `fake-ip-filter`。使用区域官方中转时，也将实际使用的主机名加入这些规则。
 
 配置完成后，可在桌面端[审计日志](../core-features/audit-log)中确认传输路径已变为 **UDP 直连**。更多排查步骤（含 macOS 本地网络权限）见[故障排查](./troubleshooting#局域网内同步很慢一直走-derp-中继或开启-clash--vpn-后显示离线)。

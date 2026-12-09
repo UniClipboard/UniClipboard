@@ -114,6 +114,8 @@ type Backend struct {
 	onLinkChange      func(string)
 	onPeerPong        func(peerID, connID string)
 	relayProvide      func(peerID string) (plugin.RelayProfile, bool)
+	relayFleetProvide func(peerID string, multiOrigin bool) (plugin.RelayProfile, bool)
+	onRelayFleetPeer  func(peerID string, profile plugin.RelayProfile, multiOrigin bool)
 	onRelayPeer       func(peerID string, p plugin.RelayProfile)
 	onHandoffOffer    func(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
 	onHandoffChunk    func(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
@@ -171,6 +173,16 @@ func (b *Backend) SetRelayCallbacks(
 	b.mu.Lock()
 	b.relayProvide = provide
 	b.onRelayPeer = onPeerProfile
+	b.mu.Unlock()
+}
+
+func (b *Backend) SetRelayFleetCallbacks(
+	provide func(peerID string, multiOrigin bool) (plugin.RelayProfile, bool),
+	onPeerProfile func(peerID string, profile plugin.RelayProfile, multiOrigin bool),
+) {
+	b.mu.Lock()
+	b.relayFleetProvide = provide
+	b.onRelayFleetPeer = onPeerProfile
 	b.mu.Unlock()
 }
 
@@ -807,12 +819,16 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	b.mu.Lock()
 	hasHedge := b.hedgeHandler != nil && !b.cfg.DisableClipAck
 	hasRelay := b.relayProvide != nil || b.onRelayPeer != nil
+	hasRelayFleet := b.relayFleetProvide != nil && b.onRelayFleetPeer != nil
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
 	hasLAN := b.lanHandler != nil
 	b.mu.Unlock()
 	if hasRelay {
 		localCaps = append(localCaps, wire.CapRelayProfile)
+		if hasRelayFleet {
+			localCaps = append(localCaps, wire.CapRelayMultiOrigin)
+		}
 	}
 	if hasHandoff {
 		localCaps = append(localCaps, wire.CapRelayHandoff)
@@ -911,7 +927,8 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			clipAckCap: clipAckCap, ackQueue: make(chan any, 32),
 			hedgeCap:        hasHedge && clipAckCap && slices.Contains(h.Caps, wire.CapRelayHedge),
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
-			relayHandoffCap: relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
+			relayMultiOrigin: relayProfileCap && hasRelayFleet && slices.Contains(h.Caps, wire.CapRelayMultiOrigin),
+			relayHandoffCap:  relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
 			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
@@ -1046,6 +1063,7 @@ type session struct {
 	hedgeCap            bool
 	lastHedgeQuery      time.Time // read loop only
 	relayProfileCap     bool
+	relayMultiOrigin    bool
 	relayWake           chan struct{}
 	relayHandoffCap     bool
 	handoffMu           sync.Mutex
@@ -1476,11 +1494,19 @@ func (s *session) wakeRelayProfile() {
 func (s *session) sendRelayProfile() error {
 	s.b.mu.Lock()
 	provide := s.b.relayProvide
+	provideFleet := s.b.relayFleetProvide
 	s.b.mu.Unlock()
-	if provide == nil || !s.relayProfileCap {
+	if !s.relayProfileCap {
 		return nil
 	}
-	prof, ok := provide(s.peerID)
+	var prof plugin.RelayProfile
+	var ok bool
+	switch {
+	case provideFleet != nil:
+		prof, ok = provideFleet(s.peerID, s.relayMultiOrigin)
+	case provide != nil:
+		prof, ok = provide(s.peerID)
+	}
 	if !ok || prof.RelayOrigin == "" || prof.MailboxID == "" || prof.DeliveryToken == "" {
 		return nil
 	}
@@ -1498,6 +1524,7 @@ func (s *session) sendRelayProfile() error {
 		DeliveryToken: prof.DeliveryToken,
 		MaxBytes:      prof.MaxBytes,
 		Epoch:         prof.Epoch,
+		Signature:     prof.Signature,
 	})
 	_ = s.conn.SetWriteDeadline(time.Time{})
 	s.releaseWrite()
@@ -1524,17 +1551,22 @@ func (s *session) handleRelayProfile(raw []byte) {
 	}
 	s.b.mu.Lock()
 	cb := s.b.onRelayPeer
+	fleetCB := s.b.onRelayFleetPeer
 	s.b.mu.Unlock()
-	if cb != nil {
-		cb(s.peerID, plugin.RelayProfile{
-			RelayOrigin:      msg.RelayOrigin,
-			MailboxID:        msg.MailboxID,
-			DeliveryToken:    msg.DeliveryToken,
-			MaxBytes:         msg.MaxBytes,
-			Epoch:            msg.Epoch,
-			OriginalImages:   s.originalImagesCap,
-			OriginalImagesV2: s.originalImagesV2Cap,
-		})
+	profile := plugin.RelayProfile{
+		RelayOrigin:      msg.RelayOrigin,
+		MailboxID:        msg.MailboxID,
+		DeliveryToken:    msg.DeliveryToken,
+		MaxBytes:         msg.MaxBytes,
+		Epoch:            msg.Epoch,
+		Signature:        msg.Signature,
+		OriginalImages:   s.originalImagesCap,
+		OriginalImagesV2: s.originalImagesV2Cap,
+	}
+	if fleetCB != nil {
+		fleetCB(s.peerID, profile, s.relayMultiOrigin)
+	} else if cb != nil {
+		cb(s.peerID, profile)
 	}
 }
 

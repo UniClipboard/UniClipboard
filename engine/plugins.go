@@ -223,6 +223,9 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				}
 				if rb, ok := in.Plugin.(plugin.PeerRelayBridge); ok && e.relay != nil {
 					rb.SetRelayCallbacks(e.relay.provideRelayProfile, e.relay.onPeerRelayProfile)
+					if fleet, ok := in.Plugin.(plugin.PeerRelayFleetBridge); ok {
+						fleet.SetRelayFleetCallbacks(e.relay.provideFleetRelayProfile, e.relay.onFleetRelayProfile)
+					}
 				}
 				if hb, ok := in.Plugin.(plugin.PeerRelayHandoffBridge); ok && e.relay != nil {
 					hb.SetRelayHandoffCallbacks(

@@ -39,6 +39,7 @@ const (
 
 	CapClipAck            = "clip_ack"
 	CapRelayProfile       = "relay_profile"
+	CapRelayMultiOrigin   = "relay_multi_origin"
 	CapRelayHandoff       = "relay_handoff"
 	CapRelayChunkAck      = "relay_chunk_ack"
 	CapRelayChunkProgress = "relay_chunk_progress"
@@ -130,6 +131,7 @@ type RelayProfile struct {
 	DeliveryToken string `json:"delivery_token"`
 	MaxBytes      int64  `json:"max_bytes,omitempty"`
 	Epoch         uint64 `json:"epoch"`
+	Signature     string `json:"signature,omitempty"`
 }
 
 // RelayHandoffOffer proposes settling an in-flight multi-chunk relay transfer

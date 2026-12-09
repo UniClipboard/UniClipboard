@@ -45,6 +45,17 @@ type RelayProfile struct {
 	Epoch            uint64
 	OriginalImages   bool
 	OriginalImagesV2 bool
+	Signature        string
+}
+
+// PeerRelayFleetBridge adds negotiated multi-origin Relay profiles to a
+// PeerRelayBridge. The capability flag is true only after both devices
+// advertise support in the authenticated peer session.
+type PeerRelayFleetBridge interface {
+	SetRelayFleetCallbacks(
+		provide func(peerID string, multiOrigin bool) (RelayProfile, bool),
+		onPeerProfile func(peerID string, profile RelayProfile, multiOrigin bool),
+	)
 }
 
 // PeerRelayBridge is an optional in-process hook allowing built-in peer_sessions

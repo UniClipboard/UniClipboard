@@ -4,7 +4,10 @@ paths:
   - internal/mobilemigration/
   - bindings/mobile/migration.go
   - engine/directory.go
+  - engine/landirect.go
+  - engine/landirect_source.go
   - internal/directory
+  - internal/landirect
   - internal/localcontent/directory.go
   - sourceapp/
   - app/desktop/internal/board/
@@ -17,6 +20,7 @@ paths:
   - internal/session/
   - internal/tcnet/
   - internal/wire/wire.go
+  - internal/wire/landirect.go
   - internal/wire/original_image.go
   - plugin/rpc/
   - plugin/serve.go
@@ -24,6 +28,7 @@ paths:
   - plugin/serve_backend.go
   - internal/pluginproc/
   - app/service/internal/host/history.go
+  - app/service/internal/host/received_files.go
   - engine/pipeline.go
   - engine/types.go
   - engine/peersend.go
@@ -242,6 +247,12 @@ There is no separate file-retention or payload-only eviction path.
 History deletion and expiry preserve user-managed received files.
 See [desktop runtime](desktop-runtime.md) for host storage boundaries.
 
+## LAN Direct
+
+An explicit send to selected devices can route oversized file batches and directories through LAN Direct. Automatic clipboard copies and sync-on-restore stay on their existing policy paths. Engine checks both sides' authorized peer session and file permissions. The built-in session carries offer, response, fallback and final receipt controls. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. No LAN Direct payload uses DERP or Cloud Relay.
+
+The data plane pulls a paginated manifest, large-file chunks and small-file batches. The receiver validates file bytes against BLAKE3 before publishing completed roots in the host-owned receive directory. The inbox retains incomplete transfer staging and the Engine data directory retains checkpoints. Later sends can resume from verified checkpoints. Successful local history and deduplication commit produce the sender's remote receipt. See the [wire contract](../contracts/sync-backend-contract.md#lan-direct-control-and-data) and [directory contract](../contracts/directory-contract.md#lan-direct-preparation-and-receive).
+
 ## Receive boundaries and diagnostics
 
 Every adapter supplies part sizes before shared admission. External channels supply actual byte lengths.
@@ -277,6 +288,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/observers.go` | Bounded read-only notification dispatch |
 | `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
 | `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload, missing-chunk continuation, and shared receive assembly |
+| `engine/landirect.go`, `engine/landirect_source.go`, `internal/landirect/`, `internal/wire/landirect.go` | LAN Direct routing, control frames, transfer progress, verified pull and resume |
 | `internal/store/history.go` | History and deduplication storage |
 
 Service routes live in `app/service/internal/server/`; CLI handling lives in `app/service/cmd/unic/history.go`. Shared clients and DTOs live in `internal/localapi/`.
@@ -291,6 +303,7 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 - Two-host CLI acceptance covers the recorded source snapshot. Native clipboard acceptance remains pending. See the [physical-host receipt](../exec/baselines/0004-2026-11-10-cli-twohost.md).
 - Nonempty `CommitRequest.WritebackGuard` returns `unsupported`; automatic writeback is cancelled.
+- Native LAN Direct progress UI, mobile file descriptor sources and cross-device native acceptance remain pending.
 
 ## Explicit history search
 

@@ -24,6 +24,7 @@
 | [directory-custom-receive](#directory-custom-receive) | Directory custom receives remain user-managed |
 | [directory-history-cancel](#directory-history-cancel) | Directory history references defer work and cancellation releases preparation |
 | [directory-invalid-manifest](#directory-invalid-manifest) | Directory manifests are validated through a real peer connection |
+| [directory-lan-direct](#directory-lan-direct) | Explicit LAN Direct directory transfer |
 | [directory-mixed-auto](#directory-mixed-auto) | Mixed directory selections follow directory automatic policy |
 | [directory-receive-race](#directory-receive-race) | A late directory apply preserves a newer local copy |
 | [directory-roots-and-bounds](#directory-roots-and-bounds) | Directory roots and resource bounds apply to the entire selection |
@@ -1253,6 +1254,54 @@ directory-attack alpha reserved
 directory-attack alpha manifest-limit
 ! until beta '"kind":"directory"' history list --json
 ! exists beta/escape
+```
+
+</details>
+
+## directory-lan-direct
+
+**Explicit LAN Direct directory transfer**
+
+运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/directory-lan-direct' -v`
+
+**目的**
+
+Exercise the production CLI and two services over the paired LAN path.
+
+
+**流程**
+
+1. Pair the services and set a small cross-network cap.
+2. Send a directory to the selected device.
+3. Verify the LAN receipt, downloaded tree and reference history.
+
+**期望**
+
+- One chunked file, one small file and an empty directory are published.
+- The destination holds the received tree and history retains a reference.
+
+**不应**
+
+- Transfer the oversized payload through the ordinary peer clip path.
+
+<details><summary>脚本 testdata/directory-lan-direct.txtar</summary>
+
+```
+[!lan] skip 'set UNIC_LAN_E2E=1 on a host with a private LAN interface'
+mkdir source/project/empty
+genfile rand source/project/chunked.bin 5242883
+cp small.txt source/project/small.txt
+node-start alpha
+node-start beta
+pair alpha beta
+node-id beta TARGET
+u alpha config set sync.cross_network_file_max_bytes 64
+u alpha send --to $TARGET -f $WORK/source/project --json
+stdout '"transport_route":"lan_direct"'
+stdout '"receipt_stage":"remote_received"'
+tree-equal source/project beta-downloads/Unic/project
+u beta history list --json
+stdout '"kind":"directory_reference"'
 ```
 
 </details>

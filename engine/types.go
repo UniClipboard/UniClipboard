@@ -380,9 +380,10 @@ const (
 type TransportRoute string
 
 const (
-	RouteP2P    TransportRoute = "p2p"
-	RouteRelay  TransportRoute = "relay"
-	RouteHybrid TransportRoute = "hybrid"
+	RouteP2P       TransportRoute = "p2p"
+	RouteRelay     TransportRoute = "relay"
+	RouteHybrid    TransportRoute = "hybrid"
+	RouteLANDirect TransportRoute = "lan_direct"
 )
 
 // TransferProgress is the in-memory byte/part progress of one target transfer.

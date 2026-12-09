@@ -206,9 +206,8 @@ provider code and group context out of public status and error text.
 The effective backend file policy is `Settings.Sync.Files && BackendSyncPolicy.Files`.
 External peer backends receive this effective policy in `SyncState.Policy.Files`; protocol version remains 1.
 Engine still checks file permission and receive limits at admission.
-The 1 GiB default file limit applies to manual, automatic, and restore transfers.
-Zero disables the separate file limit. The configured content total and resource quotas still apply.
-The backend state publishes the configured total as the effective file limit when the separate limit is disabled.
+The built-in cross-network path limits the sum of file bytes to 100 MiB by default. Zero disables cross-network file batches.
+The SDK's internal content limits and resource quotas still apply to ordinary clipboard frames. The backend state publishes its effective internal per-file and total limits.
 Default-cache reservations do not apply to custom receive files. All receives still obey transient resource limits.
 See [desktop runtime](../architecture/desktop-runtime.md).
 
@@ -219,6 +218,32 @@ Backend authority callbacks must not synchronously invoke `ApplyState`. A backen
 ## Directory extension
 
 Directory selection references, preparation, manifests, file-policy grouping, bounds, and acceptance follow the [directory content contract](directory-contract.md). The 0024 execution receipt distinguishes specified behavior from verified implementation.
+
+## LAN Direct control and data
+
+The built-in peer-session backend advertises `lan_direct_v1` when the host installs a LAN Direct handler. Both ends negotiate the capability in wire version 1. Frames travel on the exact currently authorized peer session. A replacement session does not inherit an active transfer. The sender and receiver use the same 32-character lowercase hexadecimal transfer ID for all frames. Control frames use the common wire envelope and a 4 KiB LAN control limit.
+
+| Frame | Fields and transition |
+|---|---|
+| `lan_offer` | Sender supplies a root name, directory flag, file count, entry count, file byte total, 4 MiB chunk and small-file sizes, candidate addresses, certificate fingerprint, transfer token and expiry. Entry count includes directories, fits `uint32`, and is at least the file count. |
+| `lan_accept` | Receiver sends its candidate addresses and certificate fingerprint after admission, or declines with `sync_disabled`, `files_disabled`, `disk_full`, `busy`, `rejected`, or `unsupported`. |
+| `lan_dial_fallback` | Receiver asks the sender to initiate the LAN connection in the other direction. |
+| `lan_complete` | Receiver sends `status: received` after verified publication and history and deduplication commit. A repeated offer for a committed ID can receive the same result. |
+| `lan_cancel` | Either end can end the transfer with `user_cancelled`, `source_changed`, `lan_unreachable`, or `disk_full`. |
+
+The sender waits up to 20 seconds for the offer decision. Offers carry at most 16 literal private IPv4 or IPv6 ULA candidates. The data endpoint filters candidates to eligible local interface subnets and opens at most six listeners. The receiver first attempts four direct TCP connections to the sender. If that fails, the sender connects to the receiver and writes a transfer ID and token binding before reversing the HTTP/2 roles. Establishment has a 1.5-second budget in each direction. Data connections use TLS 1.3 with mutual SHA-256 leaf certificate pinning and HTTP/2 ALPN. The endpoints keep the ephemeral key pairs in memory for one transfer. A certificate allows reconnection for up to 24 hours after issuance. Every HTTP request carries the transfer token as a Bearer credential. Certificate fingerprints and transfer tokens encode 32 bytes as unpadded base64url. The payload uses the negotiated LAN connection set. DERP and Cloud Relay can never carry it. Candidate addresses, fingerprints and tokens stay out of logs, diagnostics, audit and public errors.
+
+Requests are scoped to `/v1/transfers/{id}`.
+
+| Endpoint | Payload |
+|---|---|
+| `GET /manifest?cursor=<n>&limit=<n>` | Up to 1000 entries per page. Entries carry a file ID, relative path, size, mode, modification time and directory flag. The receiver requires exact file bytes, file count and entry count from the offer. The manifest and its index use memory proportional to entry count. |
+| `GET /files/{file_id}/chunks/{chunk_index}` | For files over 4 MiB, the receiver pulls up to four 4 MiB ranges concurrently. The sender computes BLAKE3 while streaming each range and sends `X-Chunk-Blake3` in the trailer. The receiver verifies it before checkpointing the range. `HEAD` on the same endpoint returns the digest without sending the body for cross-session checkpoint validation. |
+| `POST /batch` | For files at most 4 MiB, one request can name up to 256 files totaling at most 16 MiB. The response streams records with a 4-byte file ID, 1-byte status, 8-byte size, file bytes and 32-byte BLAKE3 digest. |
+
+A chunk or batch error detected after streaming starts can report `source_changed` in the `X-Unic-Error` trailer. A chunk can also report that error in a 409 response before streaming. Batch status `0` marks a file record with bytes and a digest. Status `1` reports a source change before any file bytes for that record.
+
+The sender waits 60 seconds for transfer progress or a receipt. Opening a source file and completing a file body or chunk refresh this timer. The receiver can reconnect once when the pull reports that the data path is unavailable. This reconnect uses the same authenticated session and transfer ID. Persistent checkpoints support a later explicit send. See the [directory content contract](directory-contract.md#lan-direct-preparation-and-receive) for staging, path validation and resume ownership.
 
 ## Source application metadata
 
@@ -261,9 +286,9 @@ rejects an unnegotiated v2 image part. These parts carry their original bytes
 without TIFF packing. PNG/JPEG/TIFF compatibility remains. The wire rules are in the
 [original clipboard image contract](original-image-contract.md#5-peer-and-external-channel-boundary).
 
-### Files over 2 GiB
+### Legacy large-file capability
 
-The built-in P2P transport advertises `large_files` in `wire.Hello.Caps` without changing wire version or body framing. File sends and P2P handoffs over 2 GiB require the peer to advertise the capability. A live legacy P2P target fails with `limit_exceeded` before content authorization or body writes. An incoming `clip` header with a file above 2 GiB from a peer without that capability closes the session. The receiving Engine still checks its own configured file and total limits. Relay keeps its separate payload cap and uses the same Engine receive limits when reading the envelope. A legacy Relay recipient may reject a large file.
+The built-in P2P transport retains `large_files` in `wire.Hello.Caps` for wire v1 framing compatibility. An incoming `clip` header with a file above 2 GiB from a peer without that capability closes the session. Ordinary clipboard send and receive admission apply the current cross-network limit. LAN Direct uses its own negotiated capability and data plane.
 
 ### Concurrent receive handlers
 

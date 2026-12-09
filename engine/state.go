@@ -352,6 +352,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		return e.settingsLocked(), nil
 	}
 	toggled := value.Sync.Enabled != e.settings.Value.Sync.Enabled
+	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Files || !value.Sync.Enabled
 	storageChanged = value.Storage != e.settings.Value.Storage
 	e.storageLimit.Store(value.Storage.MaxBytes)
 	e.settings = SettingsState{Revision: e.settings.Revision + 1, Value: value}
@@ -359,6 +360,11 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	changed = true
 	if toggled {
 		e.resetSendCtxLocked() // turning sync off cancels transfers in flight
+	}
+	for _, b := range e.peerProcs {
+		if b.lan != nil && (lanDisabled || !e.policyLocked(b.id).Files) {
+			b.lan.stop()
+		}
 	}
 	if !req.Value.Sync.Enabled && (e.ticket == nil || e.ticket.history == "") {
 		e.killTicketLocked() // a stored record is local: pausing sync does not void its application

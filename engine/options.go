@@ -42,6 +42,9 @@ type Options struct {
 	// Engine never deletes host-managed files, including after a failed commit.
 	StoreReceivedFile      func(context.Context, ReceivedFile) (PersistentFileSource, error)
 	StoreReceivedDirectory func(context.Context, ReceivedDirectory) (StoredDirectory, error)
+	// LANDirectDestination selects a host-managed inbox and adopts completed
+	// files by reference. A nil callback leaves LAN Direct reception unavailable.
+	LANDirectDestination func() (LANDirectDestination, error)
 	// DeferFileCleanup lets a clipboard host establish startup pins before physical reclamation.
 	DeferFileCleanup bool
 	// Settings is the complete configuration. The zero value means

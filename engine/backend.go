@@ -299,6 +299,9 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
 	case !processed.policy.Sync:
 		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
+	case wantsLAN(req, syncSettings) && (processed.directoryPreparationErr != nil || len(processed.c.parts) > wire.MaxParts || crossNetworkFilesTooLarge(processed.c.parts, syncSettings.CrossNetworkFileMaxBytes)):
+		h := &dispatchHost{e: e, req: req, hash: hash, c: processed.c, traceID: traceID, attemptID: attemptID}
+		return e.dispatchLAN(ctx, h, backends, backendView{workContext: workContext})
 	case directoryReference(processed.c) && !processed.crossNetworkFileBlocked && processed.directoryPreparationErr == nil:
 		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
 	case req.Origin != OriginExplicit && (processed.crossNetworkFileBlocked || crossNetworkFilesTooLarge(processed.c.parts, syncSettings.CrossNetworkFileMaxBytes)):
@@ -310,6 +313,8 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 			results[i].Error = cloneError(processed.directoryPreparationErr)
 		}
 		return "", SyncFailed, results, cloneError(processed.directoryPreparationErr), nil
+	case len(processed.c.parts) > wire.MaxParts:
+		return "", SyncPolicyFilter, all(BackendPolicyFiltered), nil, nil
 	case len(backends) == 0:
 		return "", SyncNoBackend, nil, nil, nil
 	}

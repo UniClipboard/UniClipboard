@@ -85,6 +85,7 @@ func TestCLI(t *testing.T) {
 		Setup:       setup,
 		Cmds:        commands(),
 		WorkdirRoot: shortTemp(t),
+		Condition:   func(cond string) (bool, error) { return cond == "lan" && os.Getenv("UNIC_LAN_E2E") == "1", nil },
 	})
 }
 

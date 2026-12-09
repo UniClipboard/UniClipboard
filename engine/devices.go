@@ -596,6 +596,9 @@ func (e *Engine) bindingOp(ctx context.Context, id string, rev int64, step audit
 		return DeviceBinding{}, deviceStoreErr(err)
 	}
 	e.auditDeviceChange(generation, step, b.DeviceID, b.ID, b.InstanceID)
+	if !b.SyncEnabled || !fromStoreBindingPolicy(b.Policy).Files.AllowsReceive() {
+		e.stopLANBinding(b.InstanceID, b.DeviceID, b.SyncEnabled)
+	}
 	if reconcile {
 		e.reconcile()
 		if !b.SyncEnabled && e.relay != nil {
@@ -625,6 +628,7 @@ func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
 		return deviceStoreErr(err)
 	}
 	e.auditDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
+	e.stopLANBinding(b.InstanceID, b.DeviceID, false)
 	if e.relay != nil {
 		e.relay.revokePeer(b.DeviceID, true)
 	}

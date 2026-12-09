@@ -962,6 +962,7 @@ func (e *Engine) sweepTick() {
 	e.auditExpiredHistory(auditGen, ids)
 	e.reapCachedFiles()
 	e.cleanupHistory()
+	e.sweepLAN()
 	e.mu.Lock()
 	if len(ids) > 0 {
 		e.commitObjsLocked(historyRefs(ids), EventHistory)

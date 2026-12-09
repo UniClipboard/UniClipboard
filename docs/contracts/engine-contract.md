@@ -484,7 +484,7 @@ The numbered notes below record the initial SDK implementation. Use the linked f
 ## Sync settings and file ownership
 
 `SyncSettings.CrossNetworkFileMaxBytes` defaults to 100 MiB. It accepts 0 to 100 MiB. Zero disables file batches on the cross-network sync path, including zero-byte files and empty directory batches. The limit counts the combined bytes of all files in a batch. The Engine enforces it before automatic backend dispatch, before built-in peer payload sends, and at peer and Relay receive admission.
-An oversized automatic copy retains its local history under the existing history policy, records `large_file_auto_sync_blocked`, and skips every backend. Explicit peer-session sends return `limit_exceeded` above the same threshold. Explicit external-channel submits use the channel's capabilities and limits. Directory preparation has its own shared file-batch check. `SyncSettings.LanDirect.Enabled` defaults to true and stores the LAN Direct preference.
+An oversized automatic copy retains its local history under the existing history policy, records `large_file_auto_sync_blocked`, and skips every backend. Ordinary peer-session sends return `limit_exceeded` above the same threshold. Explicit external-channel submits use the channel's capabilities and limits. Directory preparation has its own shared file-batch check.
 The 64 MiB representation guard, 128 MiB original-image guard and 4 GiB total protocol guard continue to apply. Local source references use the local import rules. Temporary transfers use separate limits in the [local service contract](local-service-contract.md).
 `SyncRestoredHistory` requires the last successful history apply token and a retained content lease.
 The method consumes the token's resend permission once, preserves stored processor policy, and creates no duplicate history.
@@ -500,7 +500,7 @@ Engine validates the source without holding state, history, or content locks.
 Callback errors and panics produce stable errors without forwarding host text, references, or paths.
 A failed callback cannot publish history, Received, or fallback cache content.
 Files that the host already created remain host-owned, including after a later receive commit fails.
-Engine receives no destination path or URI and no authority to delete host files.
+The `StoreReceivedFile` callback conveys no destination path or URI to Engine. It grants no authority to delete host files.
 `FileReference` explicitly returns a persistent host reference after validating the leased source.
 Engine does not interpret that value; a host can resolve it as a URI, handle, or path.
 `LocalFilePath` returns `unsupported` for host-managed sources.
@@ -508,6 +508,16 @@ Engine does not interpret that value; a host can resolve it as a URI, handle, or
 `GetFileCacheState` exposes only IDs, byte counts, completion times, availability, and held flags.
 Cache deletion authority never follows a custom file reference.
 See [desktop runtime](../architecture/desktop-runtime.md) for the CLI, configuration revision, and complete deletion boundary.
+
+### LAN Direct transfers
+
+`SyncSettings.LanDirect.Enabled` defaults to true. An explicit file or history send with a nonempty device selection can use LAN Direct when the file batch exceeds the cross-network byte limit, the content exceeds the ordinary wire part limit, or ordinary directory preparation returns `limit_exceeded`. Set `CommitRequest.DeviceIDs` or `SendHistoryRequest.DeviceIDs` to select devices. Automatic copies, actions and sync-on-restore use their existing dispatch policies.
+
+The Engine requires an active authorized peer session with negotiated LAN Direct support. Global sync, LAN Direct, backend and global file permission, and binding sync must permit the operation. The receiver also checks the binding's file-receive direction. An older connected peer yields `unsupported`. An unreachable LAN route yields `lan_unreachable`. The payload uses only the LAN data connection.
+
+`Options.LANDirectDestination` supplies the host-owned inbox for inbound transfers. The host returns an absolute directory and adopts completed roots as `PersistentFileSource` references. With no callback, inbound LAN Direct is unavailable. The Engine checks remaining disk space and receive authorization before publication. When the host supplies a filesystem identity, the Engine checks it before each publication. Completed roots stay in the user-managed inbox. History retains their external references without copying their file bytes into the application-managed budget.
+
+The Engine exposes the `lan_direct` transport route and uses the existing send and receive operation progress and cancellation APIs. The sender reports `remote_received` only after `lan_complete` on the authenticated session. The receiver sends it after the files verify and publish, and local history and deduplication commit. A later history failure leaves previously published, verified files under user ownership and prevents a success receipt. See the [LAN Direct wire contract](sync-backend-contract.md#lan-direct-control-and-data).
 
 ## Unified automatic cleanup
 

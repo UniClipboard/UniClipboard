@@ -314,6 +314,8 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		if req.Origin == OriginExplicit || (!req.localOnly && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic) {
 			prepared, err := e.prepareDirectory(ctx, c, entry)
 			switch {
+			case err != nil && wantsLAN(req, sy) && err.Code == CodeLimitExceeded:
+				directoryPreparationErr = err
 			case err != nil && req.Origin != OriginExplicit && ctx.Err() == nil:
 				// Automatic preparation is independent of the local reference.
 				// A rejected transfer still commits that reference to history.

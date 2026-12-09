@@ -24,6 +24,7 @@ type receiveDestination struct {
 	path      string
 	file      func(context.Context, engine.ReceivedFile) (engine.PersistentFileSource, error)
 	directory func(context.Context, engine.ReceivedDirectory) (engine.StoredDirectory, error)
+	lan       func() (engine.LANDirectDestination, error)
 }
 
 func configureReceiveDestination(inbox, dataDir string) (receiveDestination, error) {
@@ -32,7 +33,8 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 		if err != nil {
 			return receiveDestination{}, err
 		}
-		return receiveDestination{path: inbox, file: file, directory: receivedDirectoryWriter(inbox, dataDir)}, nil
+		return receiveDestination{path: inbox, file: file, directory: receivedDirectoryWriter(inbox, dataDir),
+			lan: func() (engine.LANDirectDestination, error) { return lanDestination(inbox, dataDir) }}, nil
 	}
 	downloads, legacy := downloadsFixture()
 	if legacy {
@@ -102,7 +104,45 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 			}
 			return dest.directory(ctx, directory)
 		},
+		lan: func() (engine.LANDirectDestination, error) {
+			dest, err := open()
+			if err != nil {
+				return engine.LANDirectDestination{}, err
+			}
+			return lanDestination(dest.path, dataDir)
+		},
 	}, nil
+}
+
+func lanDestination(inbox, dataDir string) (engine.LANDirectDestination, error) {
+	dir, err := paths.EvalSymlinks(inbox)
+	if err != nil {
+		return engine.LANDirectDestination{}, errDownloadsUnavailable
+	}
+	if err := checkReceiveDirectory(dir, dataDir); err != nil {
+		return engine.LANDirectDestination{}, err
+	}
+	identity, err := os.Stat(dir)
+	if err != nil || !identity.IsDir() {
+		return engine.LANDirectDestination{}, errDownloadsUnavailable
+	}
+	return engine.LANDirectDestination{Directory: dir, Identity: identity, Adopt: func(path string, directory bool) (engine.PersistentFileSource, error) {
+		current, statErr := os.Stat(dir)
+		if statErr != nil || !os.SameFile(identity, current) || filepath.Dir(path) != dir {
+			return nil, errDownloadsUnavailable
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return nil, errDownloadsUnavailable
+		}
+		if directory && info.IsDir() {
+			return localcontent.NewDirectorySource(path, info), nil
+		}
+		if !directory && info.Mode().IsRegular() {
+			return receivedPathSource{pathSource{Path: path}}, nil
+		}
+		return nil, errDownloadsUnavailable
+	}}, nil
 }
 
 // receivedPathSource belongs to the desktop host. Engine stores its reference

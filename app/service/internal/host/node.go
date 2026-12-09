@@ -168,6 +168,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		CacheDir:               filepath.Join(o.Dir, "inbox", "file-cache"),
 		StoreReceivedFile:      receive.file,
 		StoreReceivedDirectory: receive.directory,
+		LANDirectDestination:   receive.lan,
 		DeferFileCleanup:       false,
 		Settings:               toSettings(c),
 		RelayAuth:              n.cloudRelay,

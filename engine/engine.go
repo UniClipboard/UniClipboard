@@ -327,6 +327,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return nil, newErr(CodeUnavailable, "cannot open default file cache")
 	}
 	e.cache, e.cs.cache = cache, cache
+	e.sweepLAN()
 	if opts.DeferFileCleanup || opts.MigrationMode {
 		cache.deferStartup = true
 		for id := range cache.files {

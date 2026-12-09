@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"io"
+	"os"
 
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/sourceapp"
@@ -124,6 +125,21 @@ type ContentInput struct {
 type DirectorySource interface {
 	PersistentFileSource
 	ReadDirectory(context.Context) (DirectoryListing, error)
+}
+
+// LANDirectorySource exposes the same verified listing without the clipboard
+// wire's entry-count cap. The host still rejects unsafe paths and file types.
+type LANDirectorySource interface {
+	DirectorySource
+	ReadLANDirectory(context.Context) (DirectoryListing, error)
+}
+
+// LANDirectDestination belongs to the host. Adopt receives only completed
+// roots published under Directory and returns host-owned persistent references.
+type LANDirectDestination struct {
+	Directory string
+	Identity  os.FileInfo // expected destination identity, when the host can verify it
+	Adopt     func(path string, directory bool) (PersistentFileSource, error)
 }
 
 type DirectoryEntry struct {

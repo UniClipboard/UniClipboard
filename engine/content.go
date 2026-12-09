@@ -278,7 +278,7 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 	if len(in.Representations)+len(in.Files) == 0 {
 		return ContentHandle{}, newErr(CodeInvalidArgument, "the content is empty")
 	}
-	if len(in.Representations)+len(in.Files) > wire.MaxParts {
+	if len(in.Representations)+len(in.Files) > wire.MaxParts && !localFileReferences(in) {
 		return ContentHandle{}, newErr(CodeLimitExceeded, "too many parts")
 	}
 	var total, owned int64
@@ -446,6 +446,18 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 	cs.mu.Unlock()
 	ok = true
 	return h, nil
+}
+
+func localFileReferences(in ContentInput) bool {
+	if len(in.Representations) != 0 || in.FileImagePNG != nil {
+		return false
+	}
+	for _, file := range in.Files {
+		if _, ok := file.Source.(PersistentFileSource); !ok || file.Reader != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // createNewFile makes a file that must not exist yet. It is a variable so that

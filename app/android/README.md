@@ -10,6 +10,6 @@ local module `app/expo/modules/unic-engine/android` and follows the
 [Engine contract](../../docs/contracts/engine-contract.md).
 
 The [Android release workflow](../../docs/architecture/releases.md#mobile-candidates)
-builds a signed `arm64-v8a` APK. The APK requires Android 11 (API 30) or newer
-and a 64-bit ARM Android system. The optional Google Play AAB includes
-`arm64-v8a` and `x86_64`; building it does not publish it to Google Play.
+builds signed `arm64-v8a` and `armeabi-v7a` APKs for GitHub Releases. Both require
+Android 11 (API 30) or newer. Use GitHub Releases to update the `armeabi-v7a`
+APK manually. The optional Google Play AAB includes `arm64-v8a` and `x86_64`.

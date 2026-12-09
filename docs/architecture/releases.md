@@ -52,6 +52,7 @@ paths:
   - .github/workflows/promote.yml
   - .github/workflows/check-expo.yml
   - .github/workflows/release-android.yml
+  - bindings/scripts/build-mobile.sh
   - app/expo/scripts/build-fdroid-android.sh
   - .github/workflows/submit-fdroid.yml
   - tools/release/fdroid_submit.py
@@ -90,22 +91,26 @@ to `main`, scheduled runs, and manual dispatches also build the native iOS and
 Android apps and run the live and migration Maestro suites. Native receipts and
 Expo bundle verification artifacts are uploaded separately.
 
-The **Android release** workflow builds a signed `arm64-v8a` production APK
-(zipaligned and signed with `apksigner` using APK Signature Scheme v3 key
+The **Android release** workflow builds separate `arm64-v8a` and `armeabi-v7a`
+production APKs when the selected source declares both APK targets. Both APKs
+are zipaligned and signed with `apksigner` using APK Signature Scheme v3 key
 rotation from the legacy Expo `debug.keystore` to `ANDROID_UPLOAD_KEYSTORE`
-with `--rotation-min-sdk-version 28` and rollback disabled on the legacy key,
-validated with `aapt2`, `apksigner verify`, and `apksigner lineage`) and
-optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB validated
-with `bundletool`. Android v3 Settings → About includes an in-app updater that
+with `--rotation-min-sdk-version 28` and rollback disabled on the legacy key.
+The workflow checks each APK's ABI, Go Engine library, identity, and signature
+lineage. It optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
+validated with `bundletool`. Android v3 Settings → About includes an in-app updater that
 checks `/v1/android/{stable,alpha}.json`, verifies downloaded APK SHA-256
 digests natively, and launches the system installer via `FileProvider`. When
 `publish` is enabled, a separate `Production` delivery job stages an immutable
 GitHub Release (`android/v<version>-build.<build>`, prerelease for `alpha`),
-uploads the APK and `candidate.json` to R2 with create-only conditional writes
+uploads the `arm64-v8a` APK and `candidate.json` to R2 with create-only conditional writes
 under `artifacts/android/<version>/build.<build>/`, registers the numbered
 build in FlareRelease, optionally promotes `android/alpha` or `android/stable`
 with public `/v1/android/<channel>.json` read-back, and publishes the GitHub
-Release. An optional `publish_play` flag uploads the signed AAB to Google Play
+Release. The GitHub Release lists each APK and includes its SHA-256 checksum.
+Users on 32-bit ARM devices install and update the `armeabi-v7a` APK manually
+from GitHub Releases. Both APKs require Android 11 (API 30) or later.
+An optional `publish_play` flag uploads the signed AAB to Google Play
 (`internal`, `alpha`, or `production`). The GitHub Release and numbered FlareRelease
 build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. Alpha GitHub pages show the candidate

@@ -45,6 +45,7 @@
 
 ## 為什麼選擇 Unic
 
+- **橫跨 6 端，全平台覆蓋**：完整涵蓋 Windows、macOS、Linux、iOS、Android 與 CLI，從桌面、手機到終端機與無介面伺服器，一套工具打通所有常用裝置。
 - **單機好用，多機無縫**：單機即有歷史搜尋、快速面板、自動分類與連結預覽；連上更多裝置就能在全平台同步文字、圖片、檔案與資料夾。
 - **真正原生，不套殼 Electron**：Go 核心 + 原生桌面介面，關閉主視窗即結束程序，背景服務 `unicd` 也能在無介面環境獨立執行。
 - **無帳號，不經過雲端**：裝置核對指紋後端對端加密直連，移除立即斷權，剪貼簿歷史始終只留在你自己的裝置上。
@@ -97,7 +98,7 @@
 
 - **桌面版**：從 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下載 Windows（`.exe`/`.zip`）、macOS（`.dmg`）或 Linux（`.deb`/`.rpm`/`.AppImage`）安裝檔。
 - **iOS**：透過 [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) 加入公開 Beta 測試。
-- **Android**：從 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下載 `arm64-v8a` APK。需要 Android 11（API 30）或更新版本，且系統支援 64 位元 ARM。
+- **Android**：從 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下載 APK。64 位元 ARM Android 使用 `arm64-v8a`，32 位元 ARM Android 使用 `armeabi-v7a`。需要 Android 11（API 30）或更新版本。
 - **僅命令列**：執行 `npm install -g @uniclipboard/cli`。
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

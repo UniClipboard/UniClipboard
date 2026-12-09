@@ -47,6 +47,7 @@
 
 ## Why Unic
 
+- **Across 6 platforms, all covered**: Covers Windows, macOS, Linux, iOS, Android, and CLI — connecting your desktops, phones, terminals, and headless servers with one tool.
 - **Great on one machine, seamless across all**: Local history search, Quick Panel, auto-tags, and link previews out of the box — plus cross-platform sync for text, images, files, and folders when you add more devices.
 - **Truly native, no Electron**: Built with a Go core and native desktop UI. Closing the main window exits its process, and `unicd` also runs standalone on headless machines.
 - **No sign-in required**: Use local history and end-to-end encrypted sync between paired devices without signing in. Clipboard history stays on your devices. You can sign in to Unic Cloud to enable official Hybrid Relay for offline delivery. The official relay uses account authentication to prevent abuse. It temporarily stores encrypted content for delivery while the receiving device is offline.
@@ -107,7 +108,7 @@
 
 - **Desktop**: Download the installer for Windows (`.exe`/`.zip`), macOS (`.dmg`), or Linux (`.deb`/`.rpm`/`.AppImage`) from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 - **iOS**: Join the public beta via [TestFlight](https://testflight.apple.com/join/nyNQ8dQe).
-- **Android**: Download the `arm64-v8a` APK from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Requires Android 11 (API 30) or newer and a 64-bit ARM Android system.
+- **Android**: Download the APK for your Android system from [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Use `arm64-v8a` for 64-bit ARM or `armeabi-v7a` for 32-bit ARM. Requires Android 11 (API 30) or newer.
 - **CLI only**: Run `npm install -g @uniclipboard/cli`.
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

@@ -45,6 +45,7 @@
 
 ## Почему Unic
 
+- **Охват всех 6 платформ**: Поддерживает Windows, macOS, Linux, iOS, Android и CLI — объединяя компьютеры, смартфоны, терминалы и серверы без GUI в одном инструменте.
 - **Удобен на одном компьютере, бесшовен на всех**: локальный поиск, быстрая панель, автометки и предпросмотр ссылок работают сразу, а с новыми устройствами добавляется синхронизация текста, изображений, файлов и папок.
 - **Нативный, без Electron**: ядро на Go и нативный десктопный интерфейс. Главное окно завершается при закрытии, а `unicd` может работать отдельно без GUI.
 - **Без облака и аккаунта**: устройства соединяются напрямую с E2E-шифрованием после сверки отпечатков, удаление мгновенно отзывает доступ, а история остаётся только у вас.
@@ -97,7 +98,7 @@
 
 - **Десктоп**: скачайте установщик для Windows (`.exe`/`.zip`), macOS (`.dmg`) или Linux (`.deb`/`.rpm`/`.AppImage`) на странице [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 - **iOS**: присоединитесь к публичному бета-тестированию через [TestFlight](https://testflight.apple.com/join/nyNQ8dQe).
-- **Android**: Скачайте APK `arm64-v8a` со страницы [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Требуется Android 11 (API 30) или новее и система Android с поддержкой 64-битной архитектуры ARM.
+- **Android**: Скачайте APK со страницы [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Для 64-битной системы Android на ARM используйте `arm64-v8a`, для 32-битной — `armeabi-v7a`. Требуется Android 11 (API 30) или новее.
 - **Только CLI**: выполните `npm install -g @uniclipboard/cli`.
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

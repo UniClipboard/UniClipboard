@@ -45,6 +45,7 @@
 
 ## Por que o Unic
 
+- **Cobertura completa em 6 plataformas**: Disponível para Windows, macOS, Linux, iOS, Android e CLI — conectando desktops, celulares, terminais e servidores headless em uma única ferramenta.
 - **Ótimo em um computador, fluido em todos**: busca local, Painel rápido, etiquetas automáticas e prévias de links desde o início — além de sincronizar texto, imagens, arquivos e pastas ao adicionar outros dispositivos.
 - **Nativo de verdade, sem Electron**: núcleo em Go com interface desktop nativa. A janela principal encerra ao fechar, e o `unicd` também roda sozinho em ambientes headless.
 - **Sem nuvem, sem conta**: dispositivos se conectam diretamente com criptografia de ponta a ponta após conferir a impressão digital; revogar corta o acesso na hora e o histórico fica só nos seus dispositivos.
@@ -97,7 +98,7 @@
 
 - **Desktop**: baixe o instalador para Windows (`.exe`/`.zip`), macOS (`.dmg`) ou Linux (`.deb`/`.rpm`/`.AppImage`) no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases).
 - **iOS**: participe do beta público pelo [TestFlight](https://testflight.apple.com/join/nyNQ8dQe).
-- **Android**: Baixe o APK `arm64-v8a` no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Requer Android 11 (API 30) ou posterior e um sistema Android ARM de 64 bits.
+- **Android**: Baixe o APK no [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases). Use `arm64-v8a` para Android ARM de 64 bits ou `armeabi-v7a` para Android ARM de 32 bits. Requer Android 11 (API 30) ou posterior.
 - **Somente CLI**: execute `npm install -g @uniclipboard/cli`.
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

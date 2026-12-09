@@ -45,6 +45,7 @@
 
 ## Unic を選ぶ理由
 
+- **6 プラットフォームを完全カバー**：Windows、macOS、Linux、iOS、Android、そして CLI まで幅広く対応。デスクトップからスマートフォン、ターミナルやヘッドレスサーバーまで 1 つのツールでつながります。
 - **1 台でも便利、複数台ならシームレス**：履歴検索、クイックパネル、自動タグ、リンクプレビューを単体で備え、端末を追加すれば全プラットフォームでテキスト・画像・ファイル・フォルダを同期できます。
 - **Electron を使わないネイティブ設計**：Go コア＋ネイティブ UI。メインウィンドウは閉じると終了し、`unicd` はヘッドレス環境でも単体動作します。
 - **アカウント不要・クラウド不要**：フィンガープリント確認後に端末同士がエンドツーエンド暗号化で直結。削除した端末は即座に遮断され、履歴は自分の端末だけに残ります。
@@ -97,7 +98,7 @@
 
 - **デスクトップ**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から Windows（`.exe`/`.zip`）、macOS（`.dmg`）、Linux（`.deb`/`.rpm`/`.AppImage`）向けインストーラーをダウンロードします。
 - **iOS**：[TestFlight](https://testflight.apple.com/join/nyNQ8dQe) からパブリックベータに参加できます。
-- **Android**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から `arm64-v8a` APK をダウンロードしてください。Android 11（API 30）以降で、64 ビット ARM に対応した Android システムが必要です。
+- **Android**：[GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) から APK をダウンロードしてください。64 ビット ARM 版 Android には `arm64-v8a`、32 ビット ARM 版 Android には `armeabi-v7a` を使用してください。Android 11（API 30）以降が必要です。
 - **CLI のみ**：`npm install -g @uniclipboard/cli` を実行します。
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

@@ -561,7 +561,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers. The trigger matrix covers release-only and mixed changes. It includes the repository documentation check and the `main` pull request auto-merge workflow in each expected workflow set because neither applies a path filter.
 
-`Test and build` runs the Go race suite for tests outside the Desktop design specification. The parallel `Desktop design specification` job runs all `TestDesignSpec` tests with the race detector, including the full matrix and interaction tests. Both jobs follow the `test` gate and install Noto CJK for glyph fallback in the pixel assertions.
+`Test and build` runs the repository-wide Go race suite with tests whose names start with `TestDesignSpec` excluded. The parallel `Desktop design specification` job selects those tests in the Desktop UI and design specification packages and runs them with the race detector. The selection includes the full matrix and interaction tests. Both jobs follow the `test` gate and install Noto CJK for glyph fallback in the pixel assertions.
 
 Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
 

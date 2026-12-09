@@ -33,15 +33,17 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - Root `internal/v1migration/` provides old-history migration through the in-process `unic migrate` command. It includes desktop profile discovery and platform credential reads, such as macOS Security.framework. Engine does not import it. There is no separate migration program. CLI and Desktop setup share `Source.Run`, including automatic safe tag and color completion on every migration run.
 - `app/service/` contains the UI-free CLI and service. `app/desktop/` contains `unic-desktop`, reusable native BoardUI controls, application composition and native integration. Shared local protocol, configuration, paths and content conversion live in root `internal/local*` packages.
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
-- `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine` (with an explicit `"unavailable"` shell fallback when the native module is absent in JS-only runs). `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
+- `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine`, with a swappable in-memory demo runtime (`EXPO_PUBLIC_UNIC_RUNTIME=demo`) driving the exact same production UI for UI verification while production bundles strip demo modules at build time. `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
-- CI scopes most workflows by changed paths (see [PR check trigger boundaries](releases.md#pr-check-trigger-boundaries)). `pr-checks.yml` classifies changed files via `tools/ci/pr_changes.py` to gate lint/formatting, race tests + builds, production headless E2E, and Desktop E2E smoke shards independently; `desktop-e2e-nightly.yml` runs the full six-shard Desktop E2E catalogue, timing report, and cross-platform native acceptance on a nightly schedule and on demand; `repo-docs-check.yml` validates repository docs and [architecture review trailers](README.md#verification) on all PRs and main pushes, `docs-check.yml` validates `docs-site/`, `release-checks.yml` validates release metadata/notes/tooling, and `desktop-benchmark.yml` provides scheduled nightly and manual (`workflow_dispatch`) Win/Mac resource benchmarking across four macOS and Windows runners (see [Win/Mac 桌面资源 Benchmark](desktop-benchmark.md)).
+- CI scopes most workflows by changed paths (see [PR check trigger boundaries](releases.md#pr-check-trigger-boundaries)). `pr-checks.yml` classifies changed files via `tools/ci/pr_changes.py` to gate lint/formatting, parallel Go race tests and builds, production headless E2E, and Desktop E2E smoke shards independently. The original `Test and build` and `Desktop design specification` check names aggregate the race and design-specification shards. `desktop-e2e-nightly.yml` runs the full six-shard Desktop E2E catalogue, timing report, and cross-platform native acceptance on a nightly schedule and on demand; `repo-docs-check.yml` validates repository docs and [architecture review trailers](README.md#verification) on all PRs and main pushes, `docs-check.yml` validates `docs-site/`, `release-checks.yml` validates release metadata/notes/tooling, and `desktop-benchmark.yml` provides scheduled nightly and manual (`workflow_dispatch`) Win/Mac resource benchmarking across four macOS and Windows runners (see [Win/Mac 桌面资源 Benchmark](desktop-benchmark.md)).
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. Native iOS and Android builds and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch.
+  The iOS migration suite starts the standalone clipboard fixture with no input and waits for it to clear the simulator pasteboard before launching the migration app. This prevents contents from the live suite from triggering a paste prompt during history verification.
 - The [Issue Bus scanner](../../tools/issuebus/issuebus.py) uses the open PR list to detect active work.
   If the list has no open PR for a testing handoff, the scanner checks the PR named in the handoff.
   Only a confirmed closed, unmerged PR triggers automatic requeue.
-  Merged PRs and unavailable PR states leave the handoff in place.
+  The scanner leaves merged PRs and unavailable PR states in the handoff state.
   Maintainers can still requeue through the existing commands or status label.
+- The [Issue Bus lifecycle workflow](../../.github/workflows/issue-bus-resume.yml) reads GitHub's closing issue links for PRs merged into the default branch. For eligible issues, it removes `status:ready-for-test`, `status:in-progress`, and `status:triage`, adds `status:verified`, and explicitly closes the open issue. It skips issues marked `status:blocked`, `status:needs-decision`, `wontfix`, or `duplicate`. A retry can close an issue whose label changed before the close request completed. When a PR closes without merging, the workflow requeues a ready-for-test issue if no other open PR links to it.
 - Desktop PR CI runs the curated smoke suite (`SUITE=smoke`) plus any isolated `cases/*.txtar` modified in the PR across two duration-balanced shards (twenty-minute limit per job). Full six-shard isolated Desktop E2E (thirty-minute limit per job) and six-target Win/macOS/Linux native acceptance run nightly in `desktop-e2e-nightly.yml`. Both Ubuntu workflows share a five-minute package bootstrap step that tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
 
 ## 不变量
@@ -72,7 +74,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 | `app/desktop/cmd/`、`app/desktop/internal/` | Go 桌面命令入口与宿主实现 |
 | `app/mac/` | 停止推进的 SwiftUI 实验原型与设置表单样例 |
 | `bindings/` | Nested Go module exposing `gomobile`-compatible Engine & setup/v1 migration bindings (`UnicCore.xcframework` / `unic-engine.aar`) |
-| `app/expo/` | Shared Expo 57 mobile application (`modules/unic-engine` native host, `src/engine/` client, Setup/migration UI, and JS-only shell fallback) |
+| `app/expo/` | Shared Expo 57 mobile application (`modules/unic-engine` native host, `src/engine/` swappable native/demo runtime, Setup/migration & unified production UI) |
 | `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
 | `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
@@ -157,7 +159,7 @@ The event stream requests fresh snapshots; an independent 30-second revision che
 Initial reads and changed queries show loading. Timer/event reconciliation and pagination keep existing history visible without adding a loading row. The quick panel uses the same foreground-loading state. Cancellation and completion clear only the matching read generation.
 The history list has no manual refresh button; event updates and periodic reconciliation refresh it automatically.
 History delivery details and stored sync-channel details start collapsed. Explicit disclosure stays open as the displayed operation updates for the same history entry. A device send with an unavailable outcome uses neutral styling. Its row shows Offline when the current device snapshot reports a disconnection, or Not delivered otherwise. A device send blocked by local sync policy before transfer starts shows a neutral status that says sync was paused on this device and the content was not sent. Desktop uses the recorded target error and transfer progress for this status. Device retry remains available. A completed local write awaiting a receipt retains its unconfirmed status, and explicit transfer errors retain their error styling.
-Selected single-image files use the same image frame and Quick Look as image records, with their filename and actual dimensions. Their stored file kind, type filters and file-copy semantics stay unchanged. Preview reads are limited to 32 MiB and 16 million decoded pixels; unsupported, corrupt, oversized and multi-file payloads retain the file list.
+Selected single-image files use the same image frame and Quick Look as image records, with their filename and actual dimensions. File previews retain their stored kind, type filters and file-copy semantics. They follow the [history image preview limits](desktop-runtime.md#history-previews). Unsupported, corrupt, oversized and multi-file payloads retain the file list.
 Refresh preserves loaded page depth. Query changes discard results for obsolete filters.
 `live_devices.go` binds existing pairing, approval, candidate and removal operations.
 `live_settings.go` binds the existing General, Sync and Storage settings; the persistent tray owns native login registration.
@@ -194,11 +196,11 @@ The selected detail has first priority, followed by visible entries and then buf
 
 Leaving the window cancels obsolete reads and clears payload references from both the cache and entry projections. The currently selected detail retains one additional payload while its row is outside the window. Switching selection releases that exception. Canceled reads retain their concurrency slot until completion; late results cannot repopulate an obsolete window or query. Changed history revisions invalidate affected details; unchanged background reconciliation preserves them. Neighbor images retain thumbnails with an edge of at most 256 pixels. A 32 MiB conservative reservation for thumbnail CPU pixels, mip levels and encoded reconstruction data determines a smaller power-of-two edge for larger windows. The existing original-resolution selected path is bounded by 32 MiB of encoded data and 16 million pixels. Changing selection downgrades the previous preview; stale tier completions cannot replace the current tier.
 
-Original JPEG and TIFF representations use a selected preview with a longest edge of at most 1,024 pixels. Desktop streams up to 128 MiB of encoded input into a private temporary file. Preview admission limits each original to 20 million pixels and 8,192 pixels along either dimension. macOS Image I/O reads the open file descriptor and produces a target-size PNG in the GUI or Quick Panel process. The Go fallback uses a full decode under the same source limits and supports 8-bit TIFF. The image preview keeps the original dimensions for labels. The Quick Panel offers actual-size display when the preview retains those dimensions. An unavailable preview leaves the image record and its original export usable.
+The GUI and Quick Panel use the same [history image preview](desktop-runtime.md#history-previews) logic for image representations and single-image files. It supports PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF, and retains BMP file previews. Animated GIF and WebP previews show the first frame. The image preview keeps the oriented original dimensions for labels. The Quick Panel offers actual-size display when the preview retains those dimensions. Copy and export use the history item and its original representation. An unavailable preview leaves the image record and its original export usable.
 
 `live_images.go` owns one shared bitmap lifecycle across the cache, projections and retained selection. The GUI list, grid, detail pane and Quick Look share the Quick Panel's bitmap paint callback. It schedules mygo `Bitmap.ReleasePixels` after an accelerated paint. A preview drawn in software keeps its decoded pixels while the view owns it. The bitmap retains its encoded reconstruction data for lost GPU textures. Undrawn thumbnails keep their small CPU raster. No recurring rendering timer is added. Each UI process owns a cancellation-aware image request/decode slot through response close, decoding, scaling and re-encoding; the four-content-read limit still applies. The independent GUI and quick-panel processes reuse this code with separate queues. Existing per-entry text and manifest bounds remain in effect. Failed previews stay cached for the current window and can be retried after leaving and reentering it. This cache is local to the desktop session and does not change Engine history or transfer ownership.
 
-Run `make desktop-e2e CASE=search-contract` for real-service viewport scheduling, immediate cached selection, eviction, reverse scrolling, query replacement and quick-panel process evidence. This process scenario supplies viewport indices directly and does not establish native scrolling or visual timing. Run `make desktop-e2e CASE=image-previews` for real-service thumbnail/selection, original-byte, EXIF and serial image-read acceptance. See the [prefetch receipt](../exec/history-detail-prefetch.md) and [memory receipt](../exec/desktop-memory.md). Normal GUI close terminates its process. The independent quick panel drops its windows and history binding between activations. After window teardown, it clears the cancelled history binding and projected rows from the old view, so retained window callbacks cannot keep those history payloads alive. Historical selected-original input allocation and native costs are recorded in the [quick-panel receipt](../exec/quick-panel-memory.md).
+Run `make desktop-e2e CASE=search-contract` for real-service viewport scheduling, immediate cached selection, eviction, reverse scrolling, query replacement and quick-panel process evidence. This process scenario supplies viewport indices directly and does not establish native scrolling or visual timing. Run `make desktop-e2e CASE=image-previews` for real-service thumbnail and selection, the shared format matrix, original-byte export, EXIF and serial image reads. See the [prefetch receipt](../exec/history-detail-prefetch.md) and [memory receipt](../exec/desktop-memory.md). Normal GUI close terminates its process. The independent quick panel drops its windows and history binding between activations. After window teardown, it clears the cancelled history binding and projected rows from the old view, so retained window callbacks cannot keep those history payloads alive. Historical selected-original input allocation and native costs are recorded in the [quick-panel receipt](../exec/quick-panel-memory.md).
 
 <a id="gpui-quick-panel-fixture"></a>
 
@@ -308,9 +310,17 @@ Android loads `libgojni.so` from `unic-engine.aar` in the private `:sync`
 process. `src/engine/` drives live
 setup/v1 migration (`MigrationSession`), history queries/previews, pairing code
 and ticket approval with mandatory fingerprint review, device sync management,
-actions and streaming file commits. When the native `UnicEngine` module is not
-loaded (JS-only/shell runs), `useEngineStore` explicitly enters `mode: "unavailable"`
-and retains the in-memory `src/shell` presentation with explicit unavailable notices.
+actions and streaming file commits. Demo and production share the same UI
+screens, Zustand stores, and event pipeline by swapping the internal
+`UnicEngineRuntime` (`src/engine/nativeRuntime.ts` vs `src/engine/demoRuntime.ts`).
+Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo` (or running non-production JS-only
+sessions without the native module) binds the in-memory demo runtime and seeded
+fixtures (`EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup`). Production
+release bundles (`UNIC_MOBILE_VARIANT=production`) replace `demoRuntimeLoader`
+with a no-op stub in `metro.config.js` so demo runtime and fixtures are excluded
+from release artifacts, enforced by `app/expo/scripts/verify-shell.mjs`.
+Demo image history keeps source metadata and supplies prepared preview URIs
+through the same preview interface as the native runtime.
 
 Android's `:sync` process owns the Engine, profile setup and migration, sync
 preferences, and the native clipboard controllers. The foreground service and
@@ -550,7 +560,9 @@ The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
 The user can dismiss the sheet during preparation, queueing, transfer, or
-confirmation. Dismissal cancels unfinished work submitted by that opening.
+confirmation. On iOS and Android, the app continues submitted transfers
+after dismissal. Queued transfers start when ready. The user can cancel a
+selected transfer with the device tile's cancel action.
 A late file picker or clipboard result cannot start another send from the
 closed sheet. Saved history and completed deliveries keep their results.
 
@@ -561,7 +573,11 @@ observation pipeline. With Auto-push off, Home offers a manual read. If an
 automatic read cannot obtain the content or the observation fails, Home offers
 the same manual read. The automatic observation pipeline follows the Engine
 automatic sync policy and suppresses clipboard writes made by the app or its
-keyboard. The paste permission buttons in onboarding and Settings read and
+keyboard. A successful read clears the Home prompt for that clipboard version.
+The foreground host reports clipboard reading as available after it reads a
+supported payload from outside the app. It keeps that result across Engine
+reopens in the same app process and updates it when a supported payload cannot
+be read. The paste permission buttons in onboarding and Settings read and
 discard the clipboard payload.
 
 The Android foreground service keeps the app-owned Engine active
@@ -617,8 +633,10 @@ reader retain the same schema and connection policies.
 
 The default Expo build keeps its isolated shell identity. The production
 variant preserves the previous mobile package identities and resolves each
-platform's version independently from `release/products.toml`. The mobile
-binding owns its observability controller and the profile's upload switch.
+platform's version independently from `release/products.toml`. The Android
+shell skips automatic update checks. Developers can still check for updates
+manually in Settings. The mobile binding owns its observability controller
+and the profile's upload switch.
 See [release construction](releases.md) and [observability](observability.md).
 
 Generated native directories belong under `app/expo/ios` and `app/expo/android`

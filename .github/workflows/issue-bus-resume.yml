@@ -146,16 +146,43 @@ jobs:
         with:
           script: |
             const pr = context.payload.pull_request;
-            const text = `${pr.title || ""}\n${pr.body || ""}`;
             const refRe = /(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/gi;
-            const issueNumbers = [...new Set([...text.matchAll(refRe)].map((m) => Number(m[1])))];
-            if (issueNumbers.length === 0) {
-              core.info("No linked issues referenced with closing keywords; skipping.");
-              return;
-            }
-
             const { owner, repo } = context.repo;
             const merged = Boolean(pr.merged);
+            let issueNumbers;
+            if (merged) {
+              const defaultBranch = context.payload.repository?.default_branch;
+              if (!defaultBranch || pr.base?.ref !== defaultBranch) {
+                core.info("Merged PR does not target the default branch; skipping.");
+                return;
+              }
+              const linked = await github.graphql(
+                [
+                  "query($owner: String!, $repo: String!, $number: Int!) {",
+                  "  repository(owner: $owner, name: $repo) {",
+                  "    pullRequest(number: $number) {",
+                  "      closingIssuesReferences(first: 100) {",
+                  "        nodes { number repository { nameWithOwner } }",
+                  "      }",
+                  "    }",
+                  "  }",
+                  "}",
+                ].join("\n"),
+                { owner, repo, number: pr.number }
+              );
+              const repoName = `${owner}/${repo}`.toLowerCase();
+              const nodes = linked.repository?.pullRequest?.closingIssuesReferences?.nodes || [];
+              issueNumbers = [...new Set(nodes.filter((issue) =>
+                issue?.repository?.nameWithOwner?.toLowerCase() === repoName
+              ).map((issue) => issue.number))];
+            } else {
+              const text = `${pr.title || ""}\n${pr.body || ""}`;
+              issueNumbers = [...new Set([...text.matchAll(refRe)].map((m) => Number(m[1])))];
+            }
+            if (issueNumbers.length === 0) {
+              core.info("No linked issues to sync; skipping.");
+              return;
+            }
 
             let openPrs = [];
             if (!merged) {
@@ -180,7 +207,10 @@ jobs:
               const labels = new Set((issue.labels || []).map((l) => l.name));
 
               if (merged) {
-                if (!labels.has("status:ready-for-test") && !labels.has("status:in-progress")) {
+                if (["status:blocked", "status:needs-decision", "wontfix", "duplicate"].some((name) => labels.has(name))) {
+                  continue;
+                }
+                if (!labels.has("status:ready-for-test") && !labels.has("status:in-progress") && !labels.has("status:verified")) {
                   continue;
                 }
                 for (const name of ["status:ready-for-test", "status:in-progress", "status:triage"]) {
@@ -197,6 +227,15 @@ jobs:
                     repo,
                     issue_number,
                     labels: ["status:verified"],
+                  });
+                }
+                if (issue.state === "open") {
+                  await github.rest.issues.update({
+                    owner,
+                    repo,
+                    issue_number,
+                    state: "closed",
+                    state_reason: "completed",
                   });
                 }
                 continue;

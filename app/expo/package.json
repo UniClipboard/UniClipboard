@@ -8,10 +8,14 @@
   },
   "scripts": {
     "start": "expo start",
+    "start:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo start",
     "ios": "expo run:ios",
+    "ios:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo run:ios",
     "android": "expo run:android",
+    "android:demo": "EXPO_PUBLIC_UNIC_RUNTIME=demo expo run:android",
     "prebuild": "expo prebuild",
     "type-check": "tsc --noEmit",
+    "designspec": "node scripts/designspec/run.mjs",
     "build:engine": "../../bindings/scripts/build-mobile.sh",
     "verify": "node scripts/verify-shell.mjs",
     "postinstall": "node scripts/patch-apple-targets.cjs && node scripts/patch-react-native-screens-search-tab.cjs && node scripts/patch-react-native-screens-tab-bar-animation.cjs"

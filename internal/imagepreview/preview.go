@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/image/draw"
 	"golang.org/x/image/tiff"
+
+	"github.com/uniclipboard/unic/internal/clip"
 )
 
 const (
@@ -21,10 +23,34 @@ const (
 	MaxEdge        = 1024
 )
 
-// Decode reads a staged TIFF or JPEG from disk and returns a small raster. The
-// Go codecs allocate a full source raster. Keep this in the preview consumer,
-// and call it with serialized decode work and a deadline.
+// Decode reads a staged JPEG or TIFF and returns a bounded preview.
 func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*image.RGBA, image.Point, error) {
+	switch mediaType {
+	case clip.JPEG:
+		return DecodeWith(ctx, source, edge, jpeg.DecodeConfig, jpeg.Decode)
+	case clip.TIFF:
+		return DecodeWith(ctx, source, edge, tiffPreviewConfig, tiff.Decode)
+	default:
+		return nil, image.Point{}, errors.New("unsupported image preview format")
+	}
+}
+
+func tiffPreviewConfig(r io.Reader) (image.Config, error) {
+	cfg, err := tiff.DecodeConfig(r)
+	if err != nil {
+		return image.Config{}, err
+	}
+	// The 8-bit TIFF modes allocate at most four bytes per source pixel.
+	switch cfg.ColorModel {
+	case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
+		return image.Config{}, errors.New("unsupported TIFF preview color depth")
+	}
+	return cfg, nil
+}
+
+// DecodeWith checks source and raster dimensions, then scales the decoded
+// image. The codec receives a seekable reader with a shared read budget.
+func DecodeWith(ctx context.Context, source *os.File, edge int, decodeConfig func(io.Reader) (image.Config, error), decode func(io.Reader) (image.Image, error)) (*image.RGBA, image.Point, error) {
 	if edge <= 0 || edge > MaxEdge {
 		return nil, image.Point{}, errors.New("invalid image preview edge")
 	}
@@ -35,32 +61,16 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxSourceBytes {
 		return nil, image.Point{}, errors.New("invalid image preview source")
 	}
-	decodeConfig, decode := jpeg.DecodeConfig, jpeg.Decode
-	switch mediaType {
-	case "image/tiff":
-		decodeConfig, decode = tiff.DecodeConfig, tiff.Decode
-	case "image/jpeg":
-	default:
-		return nil, image.Point{}, errors.New("unsupported image preview format")
-	}
-	// A TIFF decoder can follow several offsets back to the same encoded data.
-	// Bound aggregate reads while retaining ReaderAt so the source stays on disk.
+	// Container decoders can revisit encoded offsets. Keep the staged source
+	// seekable and cap the total number of bytes read across both passes.
 	reader := &sourceReader{ctx: ctx, reader: source, remaining: 2*info.Size() + 1<<20}
 	section := io.NewSectionReader(reader, 0, info.Size())
 	cfg, err := decodeConfig(section)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
-	if cfg.Width <= 0 || cfg.Width > MaxDimension || cfg.Height <= 0 || cfg.Height > MaxDimension ||
-		cfg.Width > MaxPixels/cfg.Height {
+	if !validDimensions(cfg.Width, cfg.Height) {
 		return nil, image.Point{}, errors.New("image dimensions exceed preview limits")
-	}
-	// The 8-bit TIFF modes allocate at most four bytes per source pixel.
-	if mediaType == "image/tiff" {
-		switch cfg.ColorModel {
-		case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
-			return nil, image.Point{}, errors.New("unsupported TIFF preview color depth")
-		}
 	}
 	if _, err := section.Seek(0, io.SeekStart); err != nil {
 		return nil, image.Point{}, err
@@ -72,7 +82,10 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	if err := ctx.Err(); err != nil {
 		return nil, image.Point{}, err
 	}
-	dimensions := image.Pt(cfg.Width, cfg.Height)
+	dimensions := img.Bounds().Size()
+	if !validDimensions(dimensions.X, dimensions.Y) {
+		return nil, image.Point{}, errors.New("decoded image dimensions exceed preview limits")
+	}
 	size := dimensions
 	if longest := max(size.X, size.Y); longest > edge {
 		size.X = max(1, size.X*edge/longest)
@@ -81,6 +94,10 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	preview := image.NewRGBA(image.Rectangle{Max: size})
 	draw.ApproxBiLinear.Scale(preview, preview.Bounds(), img, img.Bounds(), draw.Src, nil)
 	return preview, dimensions, nil
+}
+
+func validDimensions(width, height int) bool {
+	return width > 0 && width <= MaxDimension && height > 0 && height <= MaxDimension && width <= MaxPixels/height
 }
 
 type sourceReader struct {

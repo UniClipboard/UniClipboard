@@ -1,0 +1,53 @@
+name: Linux metadata check
+
+on:
+  pull_request:
+    paths:
+      - packaging/linux/**
+      - tools/package/channels.py
+      - e2e/packaging/channels.py
+      - .github/workflows/release-flatpak.yml
+      - .github/workflows/check-linux-metadata.yml
+  push:
+    branches: [main]
+    paths:
+      - packaging/linux/**
+      - tools/package/channels.py
+      - e2e/packaging/channels.py
+      - .github/workflows/release-flatpak.yml
+      - .github/workflows/check-linux-metadata.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: AppStream, desktop entry, and channel renderer checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - name: Run channel renderer E2E
+        run: python3 e2e/packaging/channels.py
+      - name: Validate desktop entry and AppStream metainfo with system tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y appstream desktop-file-utils flatpak
+          desktop-file-validate packaging/linux/uniclipboard.desktop
+          appstreamcli validate --pedantic --no-net packaging/linux/app.uniclipboard.desktop.metainfo.xml
+      - name: Validate AppStream metainfo with Flathub flatpak-builder-lint
+        run: |
+          flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y flathub org.flatpak.Builder
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \
+            packaging/linux/app.uniclipboard.desktop.metainfo.xml

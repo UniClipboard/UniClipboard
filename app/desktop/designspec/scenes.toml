@@ -31,6 +31,15 @@ id = "history:send-picker"
 min_interactive_controls = 3
 
 [[scenes]]
+id = "history:transfer-done"
+min_interactive_controls = 3
+
+[[scenes.anchors]]
+id = "transfer_trigger"
+role = "button"
+name_key = "传输任务"
+
+[[scenes]]
 id = "devices"
 vertical_scroll = true
 min_interactive_controls = 2

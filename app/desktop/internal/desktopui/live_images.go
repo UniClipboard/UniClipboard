@@ -5,18 +5,24 @@ import (
 	"bytes"
 	"context"
 	"image"
+	"image/draw"
+	"image/gif"
 	"image/png"
 	"io"
 	"time"
 
 	"github.com/disintegration/imaging"
 	"github.com/egoist/mygo/ui"
-	_ "golang.org/x/image/webp"
+	"golang.org/x/image/webp"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-const thumbnailMemoryBudget = 32 << 20
+const (
+	thumbnailMemoryBudget = 32 << 20
+	streamPreviewBytes    = 32 << 20
+)
 
 // One shared owner follows an image through cache, projections and selection.
 // An edge of zero denotes the selected preview tier.
@@ -104,37 +110,45 @@ func imageDimensions(v entry) (float32, float32) {
 	return ui.ImageSize(v.image)
 }
 
-// Preserve the original payload and oriented dimensions. Only neighbors are
-// re-encoded into a bounded thumbnail; the selected image uses mygo's decoder.
+// Preserve oriented dimensions. Encode thumbnails and composed GIF frames
+// as PNG. Other selected streaming previews keep their original encoding.
 func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage, string) {
 	if ctx.Err() != nil {
 		return nil, "读取内容失败。"
 	}
 	var sizeHint int64
+	decodeConfig := image.DecodeConfig
 	if content, ok := r.(api.HistoryContent); ok {
 		sizeHint = content.Size
+		if content.MIME == clip.WebP {
+			decodeConfig = func(r io.Reader) (image.Config, string, error) {
+				cfg, err := webp.DecodeConfig(r)
+				return cfg, "webp", err
+			}
+		}
 	}
 	r = previewContextReader{ctx: ctx, reader: r}
-	const limit = 32 << 20
 	var raw []byte
 	var err error
 	var cfg image.Config
+	var format string
+	var raster image.Image
 	p := &historyImage{edge: edge}
 	if edge > 0 {
 		// Do not let a hostile dimension header grow its replay buffer past
 		// the existing encoded-input budget. The extra overflow byte is only
 		// enabled after DecodeConfig has finished retaining the header.
-		limited := &io.LimitedReader{R: r, N: limit}
+		limited := &io.LimitedReader{R: r, N: streamPreviewBytes}
 		// Keep codec-sized reads from becoming separate local-socket reads.
 		// The shared limit stays beneath this buffer, including replay/drain.
 		buffered := bufio.NewReaderSize(limited, 64<<10)
 		var header bytes.Buffer
-		cfg, _, err = image.DecodeConfig(io.TeeReader(buffered, &header))
-		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
+		cfg, format, err = decodeConfig(io.TeeReader(buffered, &header))
+		if err != nil || format == "heic" || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
 			return nil, "图片无法预览。"
 		}
 		limited.N++
-		decoded, err := imaging.Decode(io.MultiReader(bytes.NewReader(header.Bytes()), buffered), imaging.AutoOrientation(true))
+		decoded, err := decodeStreamingRaster(io.MultiReader(bytes.NewReader(header.Bytes()), buffered), cfg, format)
 		if err != nil {
 			return nil, "图片无法预览。"
 		}
@@ -149,39 +163,61 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 			return nil, "读取内容失败。"
 		}
 		p.width, p.height = decoded.Bounds().Dx(), decoded.Bounds().Dy()
-		thumb := imaging.Fit(decoded, edge, edge, imaging.Lanczos)
+		raster = imaging.Fit(decoded, edge, edge, imaging.Lanczos)
 		if ctx.Err() != nil {
 			return nil, "读取内容失败。"
 		}
-		var encoded bytes.Buffer
-		encoder := png.Encoder{CompressionLevel: png.BestSpeed}
-		if err := encoder.Encode(&encoded, thumb); err != nil {
-			return nil, "图片无法预览。"
-		}
-		raw = encoded.Bytes()
 	} else {
-		if sizeHint > 0 && sizeHint <= limit {
+		if sizeHint > 0 && sizeHint <= streamPreviewBytes {
 			// Reserve the known input once, with bounded socket read requests.
 			// Keep the actual byte limit independent of this optional hint.
 			var encoded bytes.Buffer
 			encoded.Grow(int(sizeHint))
 			// Expose only Write so CopyBuffer keeps its fixed read buffer instead
 			// of delegating to Buffer.ReadFrom's whole-capacity read requests.
-			_, err = io.CopyBuffer(struct{ io.Writer }{&encoded}, io.LimitReader(r, limit+1), make([]byte, 64<<10))
+			_, err = io.CopyBuffer(struct{ io.Writer }{&encoded}, io.LimitReader(r, streamPreviewBytes+1), make([]byte, 64<<10))
 			raw = encoded.Bytes()
 		} else {
-			raw, err = io.ReadAll(io.LimitReader(r, limit+1))
+			raw, err = io.ReadAll(io.LimitReader(r, streamPreviewBytes+1))
 		}
 		if err != nil {
 			return nil, "读取内容失败。"
 		}
-		if len(raw) > limit {
+		if len(raw) > streamPreviewBytes {
 			return nil, "内容超过预览大小限制。"
 		}
-		cfg, _, err = image.DecodeConfig(bytes.NewReader(raw))
-		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
+		cfg, format, err = decodeConfig(bytes.NewReader(raw))
+		if err != nil || format == "heic" || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
 			return nil, "图片无法预览。"
 		}
+		switch format {
+		case "gif":
+			var composed bool
+			raster, composed, err = firstGIFFrame(bytes.NewReader(raw), cfg)
+			if err != nil {
+				return nil, "图片无法预览。"
+			}
+			if !composed {
+				raster = nil
+			}
+		case "webp":
+			if !stillWebPFrameMatches(bytes.NewReader(raw), cfg) {
+				return nil, "图片无法预览。"
+			}
+		}
+	}
+	if raster != nil {
+		// Keep encoded reconstruction data so accelerated painting can release
+		// the decoded pixels, including for a composed GIF preview.
+		var encoded bytes.Buffer
+		encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+		if err := encoder.Encode(&encoded, raster); err != nil {
+			return nil, "图片无法预览。"
+		}
+		if encoded.Len() > streamPreviewBytes {
+			return nil, "内容超过预览大小限制。"
+		}
+		raw = encoded.Bytes()
 	}
 	p.bitmap, err = ui.DecodeBitmap(raw)
 	if err != nil {
@@ -194,6 +230,29 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		return nil, "读取内容失败。"
 	}
 	return p, ""
+}
+
+func decodeStreamingRaster(r io.Reader, cfg image.Config, format string) (image.Image, error) {
+	switch format {
+	case "gif":
+		first, _, err := firstGIFFrame(r, cfg)
+		return first, err
+	case "webp":
+		return webp.Decode(r)
+	default:
+		return imaging.Decode(r, imaging.AutoOrientation(true))
+	}
+}
+
+func firstGIFFrame(r io.Reader, cfg image.Config) (image.Image, bool, error) {
+	first, err := gif.Decode(r)
+	canvas := image.Rect(0, 0, cfg.Width, cfg.Height)
+	if err != nil || first.Bounds() == canvas {
+		return first, false, err
+	}
+	preview := image.NewRGBA(canvas)
+	draw.Draw(preview, first.Bounds(), first, first.Bounds().Min, draw.Src)
+	return preview, true, nil
 }
 
 // Codec reads observe cancellation even when their source is already buffered.

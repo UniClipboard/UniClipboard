@@ -1651,9 +1651,8 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			names = append(names, r.Name)
 			// Preview a single image file without changing its file/copy semantics.
 			// Damaged or oversized images retain the ordinary file preview.
-			imageFile := strings.HasPrefix(r.MIME, "image/") || isImageFilename(r.Name)
-			if fileCount == 1 && imageFile && p.Size <= 32<<20 && r.Size <= 32<<20 {
-				v.picture, _ = readPreviewImage(ctx, r, edge)
+			if fileCount == 1 && p.Size <= streamPreviewBytes {
+				v.picture, _, _ = readHistoryImagePreview(ctx, r, edge, true)
 				if v.picture != nil {
 					v.image = v.picture.bitmap
 				}
@@ -1665,18 +1664,26 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			v.title = shortText(names[0], 90)
 			v.generatedTitle = false
 		}
-	default:
-		part := -1
-		isHTML := false
-		for i, p := range it.Parts {
-			if it.Kind == "image" && (p.MIME == engine.MimeJPEG || p.MIME == engine.MimeTIFF) && part < 0 {
-				part = i
-			}
-			if (it.Kind == "image" && p.MIME == "image/png") || (it.Kind != "image" && p.MIME == "text/plain") {
-				part = i
-				break
-			}
+	case "image":
+		part := imagePreviewPart(it.Parts)
+		if part < 0 {
+			v.contentError = "此内容没有可显示的预览。"
+			break
 		}
+		r, e := client.HistoryContent(ctx, id, part)
+		if e != nil {
+			v.contentError = "内容已不可用。"
+			break
+		}
+		v.picture, v.contentError, v.previewError = readHistoryImagePreview(ctx, r, edge, false)
+		if v.picture != nil {
+			v.image = v.picture.bitmap
+		}
+		_ = r.Close()
+		v.refreshPreviews(ctx, client, it, edge)
+	default:
+		part := slices.IndexFunc(it.Parts, func(p api.HistoryPart) bool { return p.MIME == "text/plain" })
+		isHTML := false
 		if part < 0 && it.Kind == "text" {
 			for i, p := range it.Parts {
 				if p.MIME == "text/html" {
@@ -1693,19 +1700,6 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 		r, e := client.HistoryContent(ctx, id, part)
 		if e != nil {
 			v.contentError = "内容已不可用。"
-			break
-		}
-		if it.Kind == "image" {
-			if r.MIME == engine.MimeJPEG || r.MIME == engine.MimeTIFF {
-				v.picture, v.previewError = readOriginalImagePreview(ctx, r, edge)
-			} else {
-				v.picture, v.contentError = readPreviewImage(ctx, r, edge)
-			}
-			if v.picture != nil {
-				v.image = v.picture.bitmap
-			}
-			_ = r.Close()
-			v.refreshPreviews(ctx, client, it, edge)
 			break
 		}
 		limit := int64(1 << 20)

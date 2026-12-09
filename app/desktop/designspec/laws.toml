@@ -58,6 +58,11 @@ max_single_line_ink_ratio = 0.72
 contrast_enabled = true
 min_contrast_ratio = 3.0
 contrast_roles = ["button", "popup_button", "tab"]
+icon_size_enabled = true
+icon_size_container_roles = ["navigation", "toolbar"]
+icon_size_rgb_threshold = 24
+max_icon_fill_ratio = 0.56
+max_icon_sibling_ratio = 1.30
 
 [hover]
 enabled = true

@@ -78,7 +78,7 @@
   "toast": {
     "copied": "Copied to clipboard",
     "copiedLocal": "Copied to this device",
-    "copiedAutoPushEnabled": "Copied; automatic push is on",
+    "copiedAutoPushEnabled": "Copied; auto-send is on",
     "copyFailed": "Copy failed",
     "copiedPlainText": "Copied as plain text",
     "savedToGallery": "Saved to gallery",

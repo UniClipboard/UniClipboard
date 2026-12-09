@@ -5,7 +5,7 @@
       "descTempDisabled": "Vorübergehend angehalten; wird nach einem Neustart der App fortgesetzt",
       "descNormal": "Ermöglicht die Synchronisierung im Hintergrund für aktivierte Richtungen und führt dich durch die erforderlichen Berechtigungen"
     },
-    "footer": "Downloads und Uploads im Hintergrund richten sich nach den Einstellungen für „Automatisches Schreiben“ und „Automatisches Pushen“."
+    "footer": "Downloads und Uploads im Hintergrund richten sich nach den Einstellungen für „Empfangenes automatisch kopieren“ und „Kopiertes automatisch senden“."
   },
   "advanced": {
     "cardTitle": "Erweiterte Optionen",
@@ -27,11 +27,11 @@
     },
     "download": {
       "title": "Aus der Cloud herunterladen",
-      "desc": "Neue Inhalte aus der Cloud im Hintergrund empfangen, wenn „Automatisches Schreiben“ aktiviert ist"
+      "desc": "Neue Inhalte aus der Cloud im Hintergrund empfangen, wenn „Empfangenes automatisch kopieren“ aktiviert ist"
     },
     "upload": {
       "title": "Lokale Zwischenablage hochladen",
-      "desc": "Änderungen an der Zwischenablage im Hintergrund hochladen, wenn „Automatisches Pushen“ aktiviert ist"
+      "desc": "Änderungen an der Zwischenablage im Hintergrund hochladen, wenn „Kopiertes automatisch senden“ aktiviert ist"
     },
     "clipboardAccess": {
       "title": "Zugriff im Hintergrund",
@@ -235,7 +235,7 @@
   "smsCode": {
     "group": "Bestätigungscodes",
     "title": "SMS-Bestätigungscodes synchronisieren",
-    "desc": "Für die Synchronisierung im Hintergrund müssen der Hintergrund-Upload und Auto-Push aktiviert sein.",
+    "desc": "Für die Synchronisierung im Hintergrund müssen der Hintergrund-Upload und „Kopiertes automatisch senden“ aktiviert sein.",
     "denied": "Erlaube den Zugriff auf eingehende SMS, damit Bestätigungscodes erkannt werden können"
   },
   "live": {

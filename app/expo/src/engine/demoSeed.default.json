@@ -1,0 +1,626 @@
+{
+  "$schema_version": 1,
+  "stage": "main",
+  "self": {
+    "id": "demo-self-phone",
+    "name": "Unic Demo Phone"
+  },
+  "settings": {
+    "device_name": "Unic Demo Phone",
+    "rendezvous_url": "",
+    "history": {
+      "auto_cleanup": true,
+      "retention_days": 30,
+      "max_items": 500,
+      "excluded_tags": ["favorite", "pinned"]
+    },
+    "file_cache": {
+      "max_bytes": 536870912
+    },
+    "limits": {
+      "max_file_bytes": 104857600,
+      "max_total_bytes": 268435456
+    },
+    "sync": {
+      "enabled": true,
+      "automatic": true,
+      "on_restore": false,
+      "files": true,
+      "introductions": true,
+      "directories": {
+        "automatic": false
+      },
+      "relay": {
+        "enabled": true,
+        "url": "",
+        "has_access_key": false,
+        "max_bytes": 26214400
+      }
+    },
+    "backend_policies": {
+      "tailcat": {
+        "text": true,
+        "images": true,
+        "files": true,
+        "auto_file_max_bytes": 10485760
+      }
+    }
+  },
+  "devices": [
+    {
+      "id": "demo-device-mac",
+      "name": "MacBook Pro",
+      "reported_name": "MacBook Pro",
+      "fingerprint": "A1B2 C3D4 E5F6 0718 293A 4B5C 6D7E 8F90",
+      "trust": "trusted",
+      "revision": 3,
+      "updated_offset_ms": -120000,
+      "device_info": { "kind": "computer", "os": "macos" },
+      "bindings": [
+        {
+          "id": "bind-mac-tailcat",
+          "instance_id": "tailcat",
+          "state": "authorized",
+          "sync_enabled": true,
+          "revision": 2,
+          "last_active_offset_ms": -45000,
+          "connection": "connected",
+          "relay_route_ready": true
+        }
+      ]
+    },
+    {
+      "id": "demo-device-linux",
+      "name": "ThinkPad Linux",
+      "reported_name": "ThinkPad Linux",
+      "fingerprint": "9F8E 7D6C 5B4A 3928 1726 3544 5362 7180",
+      "trust": "trusted",
+      "revision": 2,
+      "updated_offset_ms": -900000,
+      "device_info": { "kind": "computer", "os": "linux" },
+      "bindings": [
+        {
+          "id": "bind-linux-tailcat",
+          "instance_id": "tailcat",
+          "state": "authorized",
+          "sync_enabled": true,
+          "revision": 1,
+          "last_active_offset_ms": -300000,
+          "connection": "connected",
+          "relay_route_ready": false
+        }
+      ]
+    },
+    {
+      "id": "demo-device-ipad",
+      "name": "iPad Pro",
+      "reported_name": "iPad Pro",
+      "fingerprint": "1122 3344 5566 7788 9900 AABB CCDD EEFF",
+      "trust": "trusted",
+      "revision": 4,
+      "updated_offset_ms": -14400000,
+      "device_info": { "kind": "tablet", "os": "ios" },
+      "bindings": [
+        {
+          "id": "bind-ipad-tailcat",
+          "instance_id": "tailcat",
+          "state": "authorized",
+          "sync_enabled": false,
+          "revision": 3,
+          "last_active_offset_ms": -14400000,
+          "connection": "disconnected",
+          "relay_route_ready": true
+        }
+      ]
+    },
+    {
+      "id": "demo-device-pending",
+      "name": "Studio Mac Mini",
+      "reported_name": "Studio Mac Mini",
+      "fingerprint": "4B8F 12C9 E7A3 5601 D4F8 B2A6 C0E9 1357",
+      "trust": "pending",
+      "revision": 1,
+      "updated_offset_ms": -60000,
+      "device_info": { "kind": "computer", "os": "macos" },
+      "bindings": [
+        {
+          "id": "bind-pending-tailcat",
+          "instance_id": "tailcat",
+          "state": "pending",
+          "sync_enabled": true,
+          "revision": 1,
+          "connection": "connecting"
+        }
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "device_id": "demo-candidate-win",
+      "backend_id": "tailcat",
+      "name": "Office Windows PC",
+      "introducers": [{ "device_id": "demo-device-mac", "name": "MacBook Pro" }],
+      "last_seen_offset_ms": -180000,
+      "ignored": false,
+      "requested": false
+    }
+  ],
+  "history": [
+    {
+      "id": "demo-1",
+      "revision": "1",
+      "kind": "text",
+      "origin": { "kind": "local_system" },
+      "source_application": { "name": "Notes" },
+      "created_offset_ms": -600000,
+      "tags": ["favorite", "pinned"],
+      "sync_state": "synced",
+      "text": "欢迎使用 Unic。\n当前运行在内存 Demo 运行时，使用与生产完全一致的移动端界面与交互流程。"
+    },
+    {
+      "id": "demo-2",
+      "revision": "1",
+      "kind": "text",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "source_application": { "name": "Safari" },
+      "created_offset_ms": -2700000,
+      "tags": ["link"],
+      "sync_state": "synced",
+      "text": "https://uniclipboard.app"
+    },
+    {
+      "id": "demo-3",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "source_application": { "name": "Preview" },
+      "created_offset_ms": -7200000,
+      "tags": [],
+      "sync_state": "synced",
+      "imageAsset": "app_icon",
+      "total_bytes": 128000,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/png", "size": 128000 }],
+      "files": [{ "id": "part-demo-3", "kind": "representation", "mime": "image/png", "name": "Unic.png", "size": 128000 }]
+    },
+    {
+      "id": "demo-4",
+      "revision": "1",
+      "kind": "file",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-ipad" },
+      "source_application": { "name": "Files" },
+      "created_offset_ms": -10800000,
+      "tags": ["work"],
+      "sync_state": "synced",
+      "total_bytes": 1048576,
+      "parts": [{ "available": true, "kind": "file", "mime": "application/pdf", "size": 1048576 }],
+      "files": [{ "id": "part-demo-4", "kind": "file", "mime": "application/pdf", "name": "Design notes.pdf", "size": 1048576 }]
+    },
+    {
+      "id": "demo-5",
+      "revision": "1",
+      "kind": "directory",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "source_application": { "name": "Finder" },
+      "created_offset_ms": -18000000,
+      "tags": ["work"],
+      "sync_state": "synced",
+      "total_bytes": 3456000,
+      "parts": [{ "available": true, "kind": "file", "mime": "inode/directory", "size": 3456000 }],
+      "files": [{ "id": "part-demo-5", "kind": "file", "mime": "inode/directory", "name": "Project assets", "size": 3456000 }],
+      "folderEntries": [
+        { "path": "icons/", "directory": true, "size": 0 },
+        { "path": "icons/app-icon.png", "directory": false, "size": 245760 },
+        { "path": "specs/mobile-runtime.md", "directory": false, "size": 18432 },
+        { "path": "screenshots/ios-home-dark.png", "directory": false, "size": 1536000 },
+        { "path": "screenshots/android-settings.png", "directory": false, "size": 1655808 }
+      ]
+    },
+    {
+      "id": "demo-6",
+      "revision": "1",
+      "kind": "text",
+      "origin": { "kind": "local_system" },
+      "created_offset_ms": -28800000,
+      "tags": ["work"],
+      "sync_state": "local_only",
+      "text": "Meeting notes\n• Review mobile navigation and dark appearance\n• Verify search, filters, tags and multi-selection\n• Check Send To sheet and device approval flow"
+    },
+    {
+      "id": "demo-7",
+      "revision": "1",
+      "kind": "text",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-linux" },
+      "source_application": { "name": "VS Code" },
+      "created_offset_ms": -93600000,
+      "tags": ["code"],
+      "sync_state": "synced",
+      "text": "export function resolveRuntime(mode: \"native\" | \"demo\") {\n  return mode === \"demo\" ? createDemoEngineRuntime() : createNativeEngineRuntime();\n}"
+    },
+    {
+      "id": "demo-8",
+      "revision": "1",
+      "kind": "text",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -104400000,
+      "tags": ["link"],
+      "sync_state": "synced",
+      "text": "https://github.com/UniClipboard/UniClipboard"
+    },
+    {
+      "id": "demo-9",
+      "revision": "1",
+      "kind": "files",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "source_application": { "name": "Finder" },
+      "created_offset_ms": -172800000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 17200,
+      "parts": [
+        { "available": true, "kind": "file", "mime": "text/markdown", "size": 12400 },
+        { "available": true, "kind": "file", "mime": "application/json", "size": 4800 }
+      ],
+      "files": [
+        { "id": "part-demo-9a", "kind": "file", "mime": "text/markdown", "name": "CHANGELOG.md", "size": 12400 },
+        { "id": "part-demo-9b", "kind": "file", "mime": "application/json", "name": "seed.json", "size": 4800 }
+      ]
+    },
+    {
+      "id": "demo-preview-source-png",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -176400000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 408,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/png", "size": 408 }],
+      "files": [{ "id": "part-demo-preview-source-png", "kind": "representation", "mime": "image/png", "name": "source.png", "size": 408 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAAGYktHRAD/AP8A/6C9p5MAAAAHdElNRQfqDAYSAgXGbsGKAAAAeElEQVRo3u3awQnDQBAEwT2Q8w/YAikIP5rF1RFMca+FO8/s7rrnqjcA1BsA6g0A9QaAesOfA77zqTf8Blj/AgAAAAAAAJsDqAOoA6gDqAOoc9TXAdQB1AHUAdQB1AHUAdQB1AHU7Qc46gEAAAAANrcecGZ2f8B/ASYSQPlKoEJ/AAAAJXRFWHRkYXRlOmNyZWF0ZQAyMDI2LTEyLTA2VDE4OjAyOjA1KzAwOjAwre6loAAAACV0RVh0ZGF0ZTptb2RpZnkAMjAyNi0xMi0wNlQxODowMjowNSswMDowMNyzHRwAAAAodEVYdGRhdGU6dGltZXN0YW1wADIwMjYtMTItMDZUMTg6MDI6MDUrMDA6MDCLpjzDAAAAAElFTkSuQmCC"
+    },
+    {
+      "id": "demo-preview-still-jpg",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -180000000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 790,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/jpeg", "size": 790 }],
+      "files": [{ "id": "part-demo-preview-still-jpg", "kind": "representation", "mime": "image/jpeg", "name": "still.jpg", "size": 790 }],
+      "imageUri": "data:image/jpeg;base64,/9j/2wCEAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDIBCQkJDAsMGA0NGDIhHCEyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMv/AABEIAEAAQAMBIgACEQEDEQH/xAGiAAABBQEBAQEBAQAAAAAAAAAAAQIDBAUGBwgJCgsQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+gEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoLEQACAQIEBAMEBwUEBAABAncAAQIDEQQFITEGEkFRB2FxEyIygQgUQpGhscEJIzNS8BVictEKFiQ04SXxFxgZGiYnKCkqNTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqCg4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2dri4+Tl5ufo6ery8/T19vf4+fr/2gAMAwEAAhEDEQA/AOJ3Ubqh3Ubq8v6ofsX1om3Ubqh3UbqPqgfWibdRuqHdRuo+qB9aJt1G6od1G6j6oH1oh3Ubqh3Ubq+n+qHzv1km3Ubqh3UbqPqgfWSbdRuqHdRuo+qB9ZJt1G6od1G6j6oH1kg3Ubqi3Ubq+m+qHz31kl3Ubqi3UbqPqgfWSXdRuqLdRuo+qB9ZJd1G6ot1G6j6oH1kh3Ubqh3Ubq+m+qHzv1om3Ubqh3UbqPqgfWibdRuqHdRuo+qB9aJt1G6od1G6j6oH1o//2Q=="
+    },
+    {
+      "id": "demo-preview-still-tiff",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -183600000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 16578,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/tiff", "size": 16578 }],
+      "files": [{ "id": "part-demo-preview-still-tiff", "kind": "representation", "mime": "image/tiff", "name": "still.tiff", "size": 16578 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAdElEQVR42u3bwQkAIAwDwBR0/4EV6h72MsKRVyDVSWdw1s0KAAAAAAAAAAAAgIkAJ1sDAAAAAAAAAAAAAAAAAAAAAAAAAAAAYBTVAAAAAAAAAAAAAAAAAAAAAAAAAAAAABhFNQAAAAAAAAAAAOCfVNKj7/MPL5hC904OX3AAAAAASUVORK5CYII="
+    },
+    {
+      "id": "demo-preview-animation-gif",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -187200000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 225,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/gif", "size": 225 }],
+      "files": [{ "id": "part-demo-preview-animation-gif", "kind": "representation", "mime": "image/gif", "name": "animation.gif", "size": 225 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAYklEQVR42u3QAQEAAAQDsNO/Mz3YIqwmmTzWeU6AAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBFywUzUCftoTtj0AAAAASUVORK5CYII="
+    },
+    {
+      "id": "demo-preview-offset-gif",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -190800000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 167,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/gif", "size": 167 }],
+      "files": [{ "id": "part-demo-preview-offset-gif", "kind": "representation", "mime": "image/gif", "name": "offset.gif", "size": 167 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAYklEQVR42u3QAQEAAAQDsNO/Mz3YIqwmmTzWeU6AAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBFywUzUCftoTtj0AAAAASUVORK5CYII="
+    },
+    {
+      "id": "demo-preview-still-webp",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -194400000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 166,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/webp", "size": 166 }],
+      "files": [{ "id": "part-demo-preview-still-webp", "kind": "representation", "mime": "image/webp", "name": "still.webp", "size": 166 }],
+      "imageUri": "data:image/webp;base64,UklGRp4AAABXRUJQVlA4IJIAAAAwBgCdASpAAEAAPm00l0ikIqIhIgmYgA2JZAE6ArzN5/IPxu4acwC//QDp+1KOZWVPach092wtfongAP7xWZpw6//0J3nye3//EY/EY+4pvnvKojdAwTZYvEo/+gJaGj8ZSA79NGRrSRc/PGbnlE04a9o8+uYPyDCV3HzloG7n+Ow52b6e/ubSnudgAKe9fAAAAA=="
+    },
+    {
+      "id": "demo-preview-animation-webp",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -198000000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 250,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/webp", "size": 250 }],
+      "files": [{ "id": "part-demo-preview-animation-webp", "kind": "representation", "mime": "image/webp", "name": "animation.webp", "size": 250 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA90lEQVR42u2awQ6EIAxEW+L//7F0DxsvJAqRgmJfr0aML9NpKaglMemJ2tuWrp9rFteofa+IJMEDANEBbO4rHjnondtOOY8Chitgltu3rltRCAq4gbytEZjtBa0KKRRBGQRAl/xDeIBWXHUf6/qll9z1lpNqQAoAIHioaec8AAUAAADf7gMG1+Gn9wpUAaoAJggAAAAAAAAAAADC7gVe2qOjAAA8DcBSlHnA2Y/mP4SPewFVQCTPP9NfQgFByqD/ROgt9wLwAAAAYMwdobJBWtwsSQEACCdDnAwBAAD0AdwPoArgAQAAAAAAAABxmQkudKiCAgAQPH4oPz6JmmTj+gAAAABJRU5ErkJggg=="
+    },
+    {
+      "id": "demo-preview-large-webp",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -201600000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 48,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/webp", "size": 48 }],
+      "files": [{ "id": "part-demo-preview-large-webp", "kind": "representation", "mime": "image/webp", "name": "large.webp", "size": 48 }],
+      "imageUri": "data:image/webp;base64,UklGRigAAABXRUJQVlA4TBwAAAAvr8QPAAdQjMIXqv8BAkmb9c+//RH9T+7//Rcw"
+    },
+    {
+      "id": "demo-preview-still-heic",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -205200000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 496,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/heic", "size": 496 }],
+      "files": [{ "id": "part-demo-preview-still-heic", "kind": "representation", "mime": "image/heic", "name": "still.heic", "size": 496 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA5ElEQVR42u2bgRHDMAgDjZ12/3mb2HQM5e7fG0QnkBCknpo9wO/a4zPQADzjYgNwjyUD2AAUHYC+LAG2DNIZcE8ZwAbgR3eCWyc46Qz46gN0gugeUGsYiJgH2AQtASwAp3MAdMGd4HlHEwz2gH5FHvCly2BWBdJ7qbgVjgOwOyuDJ+4DCu8El01QAIKv4iqQngXKYchUmF0CeQDgDDh0BrgbpO8Fdnkiow+A7wbpPqC8FTYQ8T7AW2F7gJGYPkAGYIchb4RUAXgktkyFVQF2KAo/kDjhWeCEd4M162H/Pd6N/v7xBxH5WPPfptU9AAAAAElFTkSuQmCC"
+    },
+    {
+      "id": "demo-preview-still-heif",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -208800000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 496,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/heif", "size": 496 }],
+      "files": [{ "id": "part-demo-preview-still-heif", "kind": "representation", "mime": "image/heif", "name": "still.heif", "size": 496 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAA5ElEQVR42u2bgRHDMAgDjZ12/3mb2HQM5e7fG0QnkBCknpo9wO/a4zPQADzjYgNwjyUD2AAUHYC+LAG2DNIZcE8ZwAbgR3eCWyc46Qz46gN0gugeUGsYiJgH2AQtASwAp3MAdMGd4HlHEwz2gH5FHvCly2BWBdJ7qbgVjgOwOyuDJ+4DCu8El01QAIKv4iqQngXKYchUmF0CeQDgDDh0BrgbpO8Fdnkiow+A7wbpPqC8FTYQ8T7AW2F7gJGYPkAGYIchb4RUAXgktkyFVQF2KAo/kDjhWeCEd4M162H/Pd6N/v7xBxH5WPPfptU9AAAAAElFTkSuQmCC"
+    },
+    {
+      "id": "demo-preview-still-bmp",
+      "revision": "1",
+      "kind": "image",
+      "origin": { "kind": "remote_device", "device_id": "demo-device-mac" },
+      "created_offset_ms": -212400000,
+      "tags": [],
+      "sync_state": "synced",
+      "total_bytes": 12342,
+      "parts": [{ "available": true, "kind": "representation", "mime": "image/bmp", "size": 12342 }],
+      "files": [{ "id": "part-demo-preview-still-bmp", "kind": "representation", "mime": "image/bmp", "name": "still.bmp", "size": 12342 }],
+      "imageUri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAdElEQVR42u3bwQkAIAwDwBR0/4EV6h72MsKRVyDVSWdw1s0KAAAAAAAAAAAAgIkAJ1sDAAAAAAAAAAAAAAAAAAAAAAAAAAAAYBTVAAAAAAAAAAAAAAAAAAAAAAAAAAAAABhFNQAAAAAAAAAAAOCfVNKj7/MPL5hC904OX3AAAAAASUVORK5CYII="
+    }
+  ],
+  "received": [
+    {
+      "receipt_id": "demo-receipt-1",
+      "peer_id": "demo-device-mac",
+      "channel_id": "tailcat",
+      "auto_apply": false,
+      "delivery_mode": "live",
+      "received_offset_ms": -180000,
+      "expires_offset_ms": 600000,
+      "apply_state": "available",
+      "history_id": "demo-2",
+      "content": {
+        "id": "demo-content-receipt-1",
+        "source_application": { "name": "Safari" },
+        "total_size": 24,
+        "parts": [
+          {
+            "id": "part-receipt-1",
+            "kind": "representation",
+            "mime": "text/plain",
+            "size": 24
+          }
+        ]
+      }
+    }
+  ],
+  "operations": [
+    {
+      "id": "demo-op-recv-active",
+      "request_id": "demo-req-recv-1",
+      "kind": "receive",
+      "created_offset_ms": -12000,
+      "updated_offset_ms": -1000,
+      "phase": "running",
+      "receive": {
+        "backend_id": "tailcat",
+        "peer_id": "demo-device-mac",
+        "state": "receiving",
+        "content_kind": "files",
+        "file_count": 3,
+        "progress": {
+          "bytes_received": 18400000,
+          "total_bytes": 32000000,
+          "part_index": 1,
+          "part_count": 3
+        }
+      }
+    },
+    {
+      "id": "demo-op-send-active",
+      "request_id": "demo-req-send-1",
+      "kind": "send",
+      "history_id": "demo-5",
+      "created_offset_ms": -8000,
+      "updated_offset_ms": -500,
+      "phase": "sending",
+      "targets": [
+        {
+          "backend_id": "tailcat",
+          "peer_id": "demo-device-mac",
+          "target_id": "demo-device-mac",
+          "state": "sending",
+          "transport_route": "p2p",
+          "progress": {
+            "bytes_sent": 2140000,
+            "total_bytes": 3456000,
+            "part_index": 2,
+            "part_count": 4
+          }
+        },
+        {
+          "backend_id": "tailcat",
+          "peer_id": "demo-device-linux",
+          "target_id": "demo-device-linux",
+          "state": "sent",
+          "receipt_stage": "remote_received",
+          "transport_route": "p2p",
+          "progress": {
+            "bytes_sent": 3456000,
+            "total_bytes": 3456000
+          }
+        }
+      ]
+    },
+    {
+      "id": "demo-op-send-relay",
+      "request_id": "demo-req-send-2",
+      "kind": "send",
+      "history_id": "demo-4",
+      "created_offset_ms": -45000,
+      "updated_offset_ms": -40000,
+      "phase": "succeeded",
+      "targets": [
+        {
+          "backend_id": "tailcat",
+          "peer_id": "demo-device-ipad",
+          "target_id": "demo-device-ipad",
+          "state": "sent",
+          "receipt_stage": "relay_stored",
+          "transport_route": "relay",
+          "progress": {
+            "bytes_sent": 1048576,
+            "total_bytes": 1048576
+          }
+        }
+      ]
+    },
+    {
+      "id": "demo-op-send-failed",
+      "request_id": "demo-req-send-3",
+      "kind": "send",
+      "history_id": "demo-9",
+      "created_offset_ms": -90000,
+      "updated_offset_ms": -85000,
+      "phase": "failed",
+      "error": {
+        "code": "timeout",
+        "message": "Connection timed out",
+        "retryable": true
+      },
+      "targets": [
+        {
+          "backend_id": "tailcat",
+          "peer_id": "demo-device-ipad",
+          "target_id": "demo-device-ipad",
+          "state": "failed",
+          "transport_route": "p2p",
+          "error": {
+            "code": "timeout",
+            "message": "Connection timed out",
+            "retryable": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "demo-op-send-done",
+      "request_id": "demo-req-send-4",
+      "kind": "send",
+      "history_id": "demo-2",
+      "created_offset_ms": -150000,
+      "updated_offset_ms": -148000,
+      "phase": "succeeded",
+      "targets": [
+        {
+          "backend_id": "tailcat",
+          "peer_id": "demo-device-mac",
+          "target_id": "demo-device-mac",
+          "state": "sent",
+          "receipt_stage": "remote_received",
+          "transport_route": "p2p",
+          "progress": {
+            "bytes_sent": 24,
+            "total_bytes": 24
+          }
+        }
+      ]
+    }
+  ],
+  "cloud": {
+    "status": {
+      "signed_in": true,
+      "reauth_required": false,
+      "state": "active",
+      "cloud_url": "https://cloud.uniclipboard.app",
+      "account": "demo@uniclipboard.app",
+      "email": "demo@uniclipboard.app",
+      "device_name": "Unic Demo Phone",
+      "signed_in_offset_ms": -604800000,
+      "relay_url": "https://relay.uniclipboard.app",
+      "credential_prefix": "unic_demo_",
+      "credential_expires_offset_ms": 2592000000,
+      "credential_rotate_after_offset_ms": 1296000000
+    },
+    "usage": {
+      "tier": "pro",
+      "quota_bytes": 5368709120,
+      "used_bytes": 440401920,
+      "remaining_bytes": 4928307200,
+      "period_start": "2026-12-01T00:00:00Z",
+      "period_end": "2027-01-01T00:00:00Z",
+      "max_transfer_bytes": 26214400
+    }
+  },
+  "background_sync": {
+    "enabled": true,
+    "temp_disabled": false,
+    "running": true,
+    "foreground_notification": true,
+    "background_download": true,
+    "background_upload": true,
+    "network": "any",
+    "clipboard_access_method": "overlay-event",
+    "exclude_from_recents": false,
+    "ignoring_battery_optimizations": true,
+    "notification_permission_granted": true,
+    "application_id": "app.uniclipboard.shell",
+    "authorization": {
+      "status": "ready",
+      "monitoring_status": "ready"
+    }
+  },
+  "keyboard": {
+    "added": true,
+    "has_full_access_seen": true,
+    "last_seen_offset_ms": -300000,
+    "sound_enabled": true,
+    "haptic_enabled": true,
+    "auto_sync_enabled": true,
+    "extension_bundle_id": "app.uniclipboard.shell.Keyboard"
+  },
+  "shortcuts": {
+    "default_target_device_id": "demo-device-mac"
+  }
+}

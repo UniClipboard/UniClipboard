@@ -30,10 +30,10 @@ import { DETAIL_TOOLBAR_HEIGHT } from '@/components/ios/ClipboardDetailPage';
 import { GlassContainer, IosBottomSheet } from '@/components/ui';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
+import { useTransferProgressStore } from '@/stores/transferProgressStore';
 import type { EngineDevice } from '@/engine/types';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
 import { useTheme } from '@/hooks/useTheme';
-import { showUnavailable } from '@/shell/notice';
 import { iosAccent, iosColors, iosKindTints, iosSystemHex } from '@/theme/iosDesignTokens';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
@@ -97,7 +97,12 @@ export function SendSheet({
     enterMultiSelect,
     toggleMultiSelect,
   } = useSendDevices(visible);
-  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash);
+  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash, {
+    handoffToStore: true,
+    item: targetItem,
+    draftText,
+    fallbackTitle: t('share:compose.sendFile'),
+  });
   const imagePreview = useHistoryImagePreview(targetItem ?? null, visible);
   const lastLiveActivitySig = useRef<string | null>(null);
 
@@ -259,6 +264,7 @@ export function SendSheet({
   const isSending = historySend.busy || composeSubmitting;
 
   const stopLiveActivity = () => {
+    if (useTransferProgressStore.getState().hasActiveForSession(sendSession)) return;
     const phase = lastLiveActivitySig.current?.split('|', 1)[0];
     if (phase === 'sending' || phase === 'confirming') {
       lastLiveActivitySig.current = null;
@@ -430,7 +436,7 @@ export function SendSheet({
               ? targetIds
               : availableDevices.map((d) => d.id);
           startLiveActivityImmediately(trackIds);
-          historySend.trackOperation(res.submission.operation_id, trackIds);
+          historySend.trackOperation(res.submission.operation_id, trackIds, 'File');
         } else {
           if (res.selectDeviceFor) useSendSheetStore.getState().open({ item: res.selectDeviceFor });
           dismiss();
@@ -540,41 +546,8 @@ export function SendSheet({
             </View>
           </View>
 
-          {mode !== 'live' ? (
-            <View style={[styles.body, { paddingBottom: bottomPadding }]}>
-              <Text style={{ color: secondaryLabel, fontSize: 15 }}>{t('shell:unavailable')}</Text>
-              {(['demoMac', 'demoPhone'] as const).map((device) => (
-                <Pressable
-                  key={device}
-                  testID={`send-${device}`}
-                  onPress={showUnavailable}
-                  style={[styles.previewCard, { backgroundColor: cardBg }]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.previewTitle, { color: labelColor }]}>
-                      {t(`settingsSync:pairing.${device}`)}
-                    </Text>
-                    <Text style={[styles.previewMeta, { color: secondaryLabel }]}>
-                      {t('shell:disconnected')}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
-              <View style={{ marginTop: 'auto' }}>
-                <Pressable
-                  onPress={dismiss}
-                  style={[styles.capsuleCta, { backgroundColor: accentInk }]}
-                >
-                  <Text style={[styles.capsuleCtaText, { color: onAccentInk }]}>
-                    {t('common:action.close')}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <>
-              <ScrollView
-                style={styles.scroll}
+          <ScrollView
+            style={styles.scroll}
                 contentContainerStyle={styles.scrollContent}
                 keyboardShouldPersistTaps="handled"
                 showsVerticalScrollIndicator={false}
@@ -928,8 +901,6 @@ export function SendSheet({
                   </Pressable>
                 ) : null}
               </View>
-            </>
-          )}
         </KeyboardAvoidingView>
       </RNHostView>
     </IosBottomSheet>

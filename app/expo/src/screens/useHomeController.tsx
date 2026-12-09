@@ -18,12 +18,9 @@ import { buildActionMenuGroups } from "@/utils/actionMenuItems";
 import { getDisplayKind, type DisplayKind } from "@/utils/displayKind";
 import {
   createHistorySearchFilter,
-  matchesHistoryFilter,
   type HistoryDateFilter,
   type HistorySourceFilter,
 } from "@/utils/historyFilters";
-import { useShellStore } from "@/shell/store";
-import { showUnavailable } from "@/shell/notice";
 import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
 import { useSendSheetStore } from "./sendSheetStore";
 
@@ -48,14 +45,12 @@ export function useHomeController(
   const { theme, isThemeReady } = useTheme();
   const insets = useSafeAreaInsets();
   const engineMode = useEngineStore((s) => s.mode);
-  const engineRecords = useEngineStore((s) => s.records);
+  const records = useEngineStore((s) => s.records);
   const startupHistoryReady = useEngineStore((s) => s.startupHistoryReady);
   const startupTelemetryEpoch = useEngineStore((s) => s.startupTelemetryEpoch);
   const availableTags = useEngineStore((s) => s.availableTags);
   const engineActions = useEngineStore((s) => s.actions);
   const engineReceived = useEngineStore((s) => s.received);
-  const shellRecords = useShellStore((s) => s.records);
-  const records = engineMode === "live" ? engineRecords : shellRecords;
   const [selectedIds, setSelectedIds] = useState(new Set<string>());
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
@@ -135,11 +130,8 @@ export function useHomeController(
     ],
   );
   const items = useMemo(
-    () =>
-      engineMode === "live"
-        ? filterLiveItems(records, selectedFilterKinds)
-        : records.filter((item) => matchesHistoryFilter(item, filter)),
-    [engineMode, records, selectedFilterKinds, filter],
+    () => filterLiveItems(records, selectedFilterKinds),
+    [records, selectedFilterKinds],
   );
   const detailItem =
     records.find((item) => item.profileHash === detailId) ?? null;
@@ -199,30 +191,22 @@ export function useHomeController(
   const handleContextDismiss = useCallback(() => setContextTarget(null), []);
   const handleItemDelete = useCallback(
     (item: ClipboardItem) => {
-      if (engineMode === "live") {
-        void useEngineStore.getState().deleteHistoryItems([item.profileHash]);
-      } else {
-        useShellStore.getState().deleteRecords([item.profileHash]);
-      }
+      void useEngineStore.getState().deleteHistoryItems([item.profileHash]);
     },
-    [engineMode],
+    [],
   );
   const handleItemCopy = useCallback(
     async (item: ClipboardItem) => {
-      if (engineMode !== "live") {
-        showUnavailable();
-        return false;
-      }
       try {
         await useEngineStore.getState().applyToClipboard(item.profileHash);
         return true;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : t("shell:unavailable");
+        const msg = err instanceof Error ? err.message : t("errors:engine.internal");
         Alert.alert(t("common:action.copy"), msg);
         return false;
       }
     },
-    [engineMode, t],
+    [t],
   );
   const handleItemPress = useCallback(
     (item: ClipboardItem) => {
@@ -237,12 +221,8 @@ export function useHomeController(
     [],
   );
   const runHistoryAction = useCallback(
-    (action: () => Promise<unknown>): Promise<void> => {
-      if (engineMode !== "live") {
-        showUnavailable();
-        return Promise.resolve();
-      }
-      return action().then(
+    (action: () => Promise<unknown>): Promise<void> =>
+      action().then(
         () => undefined,
         (error: unknown) => {
           Alert.alert(
@@ -250,9 +230,8 @@ export function useHomeController(
             error instanceof Error ? error.message : undefined,
           );
         },
-      );
-    },
-    [engineMode, t],
+      ),
+    [t],
   );
   const saveHistoryMedia = useCallback((item: ClipboardItem, destination: "photos" | "files") => {
     runHistoryAction(async () => {
@@ -443,8 +422,8 @@ export function useHomeController(
   const emptyContent = {
     icon: "search-outline" as const,
     tint: theme.colors.textSecondary,
-    title: engineMode === "live" ? t("home:empty.online.title") : t("shell:empty"),
-    description: engineMode === "live" ? t("home:empty.online.description") : t("shell:localOnly"),
+    title: t("home:empty.online.title"),
+    description: t("home:empty.online.description"),
   };
   return {
     t,
@@ -548,11 +527,7 @@ export function useHomeController(
       if (first) openSendTo(first);
     },
     handleBatchDelete: () => {
-      if (engineMode === "live") {
-        void useEngineStore.getState().deleteHistoryItems([...selectedIds]);
-      } else {
-        useShellStore.getState().deleteRecords([...selectedIds]);
-      }
+      void useEngineStore.getState().deleteHistoryItems([...selectedIds]);
       exitSelectMode();
     },
     showAddMenu,
@@ -607,13 +582,9 @@ export function useHomeController(
       runHistoryAction(() => useEngineStore.getState().readSystemClipboardAndCommit()),
     handleReadDetectedClipboard: (changeCount: number) =>
       runHistoryAction(() => useEngineStore.getState().readSystemClipboardAndCommit(false, changeCount)),
-    receiveEntryCount: engineMode === "live" ? engineReceived.length : 0,
+    receiveEntryCount: engineReceived.length,
     receiveResultsOpen,
     setReceiveResultsOpen: (open: boolean) => {
-      if (engineMode !== "live") {
-        showUnavailable();
-        return;
-      }
       if (open) {
         void useEngineStore.getState().refreshReceived();
       }

@@ -3,7 +3,12 @@ import { Section, Text as SwiftUIText } from '@expo/ui/swift-ui';
 import { useTranslation } from 'react-i18next';
 
 import { IosSheetForm, IosSheetPage } from '@/components/ui';
-import { type SmoothnessSnapshot, unicEngineNative } from '@/engine/nativeModule';
+import {
+  isDemoRuntime,
+  resetDemoRuntime,
+  type SmoothnessSnapshot,
+  unicEngineNative,
+} from '@/engine/nativeModule';
 import { SettingsNavRow, settingsTileColors } from './common';
 
 export function DeveloperPage() {
@@ -151,6 +156,19 @@ export function DeveloperPage() {
             ))
           )}
         </Section>
+
+        {isDemoRuntime() ? (
+          <Section header={<SwiftUIText>{t('shell:title')}</SwiftUIText>}>
+            <SettingsNavRow
+              testID="developer-demo-reset"
+              icon="arrow.counterclockwise"
+              iconColor={settingsTileColors.orange}
+              title={t('shell:reset')}
+              showsChevron={false}
+              onPress={() => resetDemoRuntime()}
+            />
+          </Section>
+        ) : null}
       </IosSheetForm>
     </IosSheetPage>
   );

@@ -17,7 +17,6 @@ import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavi
 import { useHideTabBarOnSubPage } from '@/navigation/ios/useHideTabBarOnSubPage';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
-import { showUnavailable } from '@/shell/notice';
 import { useMessageStore } from '@/stores/messageStore';
 import { iosAccentColor } from '@/theme/iosDesignTokens';
 import { DeviceDetailSheet } from './ios/devices/DeviceDetailSheet';
@@ -101,7 +100,6 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         <IosPageChromeProvider value={NAVIGATION_CHROME}>
           <NavigationStack path={path} onPathChange={setPath}>
             <DevicesRootPage
-              mode={mode === 'live' ? 'live' : 'unavailable'}
               self={self}
               devices={devices}
               candidates={candidates}
@@ -122,8 +120,6 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               }
               onSelectDevice={(device) => setSelectedDeviceID(device.id)}
               onSelectCandidate={setSelectedCandidate}
-              onOpenConnectionPreview={() => navigation.navigate('ConnectionPreview')}
-              onShowUnavailable={showUnavailable}
             />
           </NavigationStack>
         </IosPageChromeProvider>

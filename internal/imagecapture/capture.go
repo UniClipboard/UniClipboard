@@ -155,12 +155,11 @@ func Validate(declared string, r io.Reader, size int64) Code {
 	if size <= 0 {
 		return InvalidArgument
 	}
-	const maxHeader = 4096
-	header := make([]byte, min(size, maxHeader))
+	header := make([]byte, min(size, HeaderBytes))
 	if _, err := io.ReadFull(r, header); err != nil {
 		return InvalidArgument
 	}
-	actual := detectHeader(header, size)
+	actual := HeaderMIME(header, size)
 	if actual == "" {
 		return InvalidArgument
 	}
@@ -170,7 +169,12 @@ func Validate(declared string, r io.Reader, size int64) Code {
 	return ""
 }
 
-func detectHeader(data []byte, size int64) string {
+// HeaderBytes bounds the input needed for a supported image container check.
+const HeaderBytes = 4096
+
+// HeaderMIME identifies a supported image container from its prefix and size.
+// A match says nothing about whether the remaining bytes are decodable.
+func HeaderMIME(data []byte, size int64) string {
 	switch {
 	case len(data) >= 24 && bytes.Equal(data[:8], []byte("\x89PNG\r\n\x1a\n")) &&
 		binary.BigEndian.Uint32(data[8:12]) == 13 && bytes.Equal(data[12:16], []byte("IHDR")) &&

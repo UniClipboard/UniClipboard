@@ -7,8 +7,6 @@ import * as Haptics from 'expo-haptics';
 import i18n from '@/i18n';
 import { openWebLink } from '@/engine/historyActions';
 import { unicEngineNative } from '@/engine/nativeModule';
-import { useEngineStore } from '@/engine/store';
-import { showUnavailable } from '@/shell/notice';
 import { useMessageStore } from '@/stores/messageStore';
 
 import {
@@ -546,10 +544,6 @@ export function useWordPicker(
 
   const withSelectedText = useCallback(async (action: (text: string) => Promise<void>) => {
     if (!outputText) return;
-    if (useEngineStore.getState().mode !== 'live') {
-      showUnavailable();
-      return;
-    }
     try {
       await action(outputText);
     } catch (error) {

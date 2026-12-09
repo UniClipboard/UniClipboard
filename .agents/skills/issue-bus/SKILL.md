@@ -1,6 +1,6 @@
 ---
 name: issue-bus
-description: 低成本 GitHub Issue 分布式任务总线与超时接管协议（L0 脚本巡检 + L1 单会话直通）。用于自动认领 CI 红灯/常规 Bug、发出超时接管倒计时、到点在独立 worktree 中接管修复并提交 Draft PR（认领与修复会话优先使用 gpt-6.2-sol high 模型）。
+description: Scan the unic GitHub Issue Bus, warn about expired claims, and take over stalled fixes in an isolated worktree. Use gpt-6.2-sol at high reasoning for L1 repairs and route verified fixes to the Tier auto-merge workflow or draft review.
 ---
 
 # issue-bus（低 Token GitHub Issue 任务总线 + 超时接管手册）
@@ -10,9 +10,6 @@ description: 低成本 GitHub Issue 分布式任务总线与超时接管协议�
 > **模型与隔离硬约定**
 > - **认领与修复会话优先使用 `gpt-6.2-sol`（`reasoning_effort: high`）**（在 Lody 中对应 Codex `agentConfigId: f11b498f-8b3e-4d67-8024-95c4d54a6283`，`modelId: "gpt-6.2-sol"`，`reasoningEffort: "high"`）。
 > - 认领或接管后必须在**独立 worktree / 分支**中单会话端到端完成，**禁止**为 L1 任务拆分 `Coordinator → Planner → Implementer → Verifier` 四段会话。
-> - **自动合并分级（Tier 0 & Tier 1）**：提交前运行 `python3 tools/issuebus/issuebus.py check-automerge --base origin/main`：
->   - 若返回 `eligible: true`（Tier 0 纯文档/翻译/测试，或 Tier 1 ≤3 文件、≤60 行且含回归单测、未命中安全/契约/遥测/UI/Workflow 黑名单），可创建**非草稿 PR**，交由 `.github/workflows/pr-automerge.yml` 在所有 CI 绿灯且无 CodeRabbit 高危意见后自动 Squash 合并；
->   - 其余所有改动**最高只创建 Draft PR**，绝不直接手动 `gh pr merge` 或自动发版。
 
 ## 一、结构化状态机与评论协议
 
@@ -25,25 +22,24 @@ description: 低成本 GitHub Issue 分布式任务总线与超时接管协议�
 | 状态 (`state`) | 含义 | 默认超时 / 流转 |
 |---|---|---|
 | 无标记 / `released` | 待认领 | 含 `bug` 且未打阻断标签（`status:needs-decision` / `status:blocked`）且无关联开放 PR → `claim_ready` |
-| `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **90 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
-| `warned` | 已发出超时接管倒计时 | 默认宽限期 **30 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
-| `pr_opened` | 已提交 Draft PR（附 `pr` 编号，标签切为 `status:ready-for-test`） | 交由 CI + CodeRabbit + 人工 Review：① **PR 合并** → Actions 自动切 `status:verified` 并随 `Fixes #` 关单；② **PR 未合并被关** → Actions + L0 自动复活回 `status:triage`（`released`）；③ **验测打回** → 维护者评论 `/requeue`（或 `/resume`）自动回退 `status:triage` |
+| `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **30 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
+| `warned` | 已发出超时接管倒计时 | 默认宽限期 **15 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
+| `pr_opened` | A PR is open. Record its number in `pr` and apply `status:ready-for-test`. | A PR merged into the default branch closes its linked issue after applying `status:verified`, if the issue is ready for test, in progress, or already verified and has no blocking label. Use `Fixes #<num>` to create the link. Closing an unmerged PR requeues the issue to `status:triage` (`released`). Maintainers can also requeue it with `/requeue` or `/resume`. |
 | `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板；维护者拍板后在评论中附 `/resume`（或 `/requeue`），或直接移除 `status:needs-decision` 切回 `status:triage`，由 `.github/workflows/issue-bus-resume.yml` + L0 扫描器自动重新入队（无需敲 CLI） |
 
-## 二、L0 确定性巡检（省 Token 核心）
+## 二、L0 确定性巡检与有界并发派发（省 Token + 高吞吐）
 
-每次定时触发或手动巡检时，**第一步必须先跑 L0 脚本**（不要让 LLM 自己翻 Issue 列表）：
+每次定时触发（默认每 15 分钟）或手动巡检时，**第一步必须先跑 L0 脚本**（不要让 LLM 自己翻 Issue 列表）：
 
 ```sh
-python3 tools/issuebus/issuebus.py scan --check-ci
+python3 tools/issuebus/issuebus.py scan --check-ci --max-in-flight 3
 ```
 
-- 若输出 `"action": "noop"` → **立刻结束本轮**（零额外探索、零代码读取）。
-- 若有可处理项，严格按以下优先级每次只处理 **1 项**：
-  1. **`takeover_ready`**（宽限期已过、无进展的超时任务）→ 直接接管修复；
-  2. **`warn_ready`**（租约已过、无 PR 进展）→ 仅发超时倒计时警告（不抢占），附 `format-marker --state warned`；
-  3. **`ci_red`**（`main` CI 红灯且尚无对应 Issue）→ 建单写清首个变红 SHA、CI Run URL 与最小复现；若确定性清晰可直接认领；
-  4. **`claim_ready`**（未认领的 `bug` + `status:triage`）→ 挑选 1 个范围清晰、无契约变更的 Issue 认领。
+- 若输出 `"action": "noop"`（无待办，或当前 `in_flight` 已达 `max_in_flight` 并发上限）→ **立刻结束本轮**（零额外探索、零代码读取）。
+- 若有可处理项，按以下规则**并发派发**：
+  1. **`warn_ready`**（极快，不占并发槽位）→ 一次性全部执行 `transition --state warned` 发 15 分钟倒计时预警；
+  2. **`ci_red`**（`main` CI 红灯且尚无对应 Issue）→ 建单写清首个变红 SHA 与 Run URL，并优先占用 1 个槽位；
+  3. **`dispatch_batch`**（已按 `takeover_ready` > `claim_ready` 排序并截断到 `available_slots = max_in_flight - in_flight`）→ 对批次内的每个 Issue **并发调用 `lody_session_create`**，为每个 Issue 起一个独立 worktree 的 L1 单会话（`gpt-6.2-sol` `high`），派发完立刻结束巡检会话，**不阻塞等待子会话完成**。
 
 ## 三、L1 单会话认领 / 接管闭环（`gpt-6.2-sol` `high`）
 
@@ -77,10 +73,13 @@ python3 tools/issuebus/issuebus.py scan --check-ci
      ```
      若返回 `escalate: true`（触碰 `docs/contracts/`、`docs/decisions/`、改动 >8 文件或改 `go.mod` 漏更 Nix `vendorHash`），按提示补齐或升级人工/L3，**不得硬推**。
    - 遵守 `lefthook` 严格 lint 门禁与 `pre-pr-docs-site-check` 规则。
+   - **移动端 UI 录屏/截图门禁**：只要改动涉及移动端 UI（`app/expo/` 界面或交互），因 GitHub workflow 无法录屏手机端，**建 PR 前必须在本地模拟器/真机完成录屏或截图，建 PR 后立即通过 `gh pr comment <pr-num> --body "..." --attach <视频或截图路径>` 上传展示**（细则见 [pre-pr-mobile-ui-evidence](../../rules/pre-pr-mobile-ui-evidence.md)），并保持 Draft PR 等人工视觉确认。
 
-4. **提交 Draft PR 并交棒给 CI + CodeRabbit**
-   - 创建 **Draft PR**（正文写 `Fixes #<num>` 与验证命令/结果）；
-   - 执行 `transition --issue <num> --state pr_opened --owner "lody:<session-id>" --pr <pr-num> --body "<Draft PR 链接与验证摘要>"`（自动切换为 `status:ready-for-test`）；
+4. **Open the PR according to Tier eligibility**
+   - After verification and escalation checks pass, run `python3 tools/issuebus/issuebus.py check-automerge --base origin/main` on the final diff before opening the PR.
+   - For `eligible: true`, open the PR ready for review. If the fix already has a draft PR, mark it ready for review. The [PR auto-merge workflow](../../../.github/workflows/pr-automerge.yml) handles squash merge after hosted checks and review gates pass.
+   - For `eligible: false`, open a draft PR for review. Leave merge execution to a maintainer and publication to the separate release workflow.
+   - Include `Fixes #<num>` and the verification results in either PR. Run `transition --issue <num> --state pr_opened --owner "lody:<session-id>" --pr <pr-num> --body "<PR link and verification summary>"` to set `status:ready-for-test`.
    - 后续若 CI 变红或 CodeRabbit 给出有效评审意见，优先用 `lody_session_chat` 唤醒**同一个原会话**（复用 Prompt Cache）修复，不重开四角色闭环。
 
 ## 四、Issue 公开回复写作硬约束（直白、抓重点、禁止车轱辘话）
@@ -100,4 +99,12 @@ python3 tools/issuebus/issuebus.py scan --check-ci
 6. **精简模板**：
    - `claimed`：1 句话说明已接手排查。
    - `needs_decision`：`目前判断`（1–2 句大白话）+ `需要确认`（最多 2–3 条简单步骤或选项，并提示维护者回复 `/resume` 即可自动继续）。
-   - `pr_opened`：1 句说明根因与改法 + Draft PR 链接。
+   - `pr_opened`：1 句说明根因与改法 + PR 链接。
+
+## 五、定期有效性评估
+
+运行以下命令即可一键统计过去 14 天的认领/接管次数、双 PR 碰撞、P50/P90 闭环耗时、Agent PR 合并率、自动合并情况与回滚次数：
+
+```sh
+python3 tools/issuebus/issuebus.py metrics --days 14
+```

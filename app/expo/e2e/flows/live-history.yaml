@@ -107,6 +107,20 @@ name: Live Engine history intake and search
       - assertNotVisible:
           id: home-read-detected-clipboard
       - takeScreenshot: live-history-clipboard-automatic
+      - tapOn: "Settings|设置"
+      - scrollUntilVisible:
+          element:
+            id: clipboard
+          direction: DOWN
+      - tapOn:
+          id: clipboard
+      - scrollUntilVisible:
+          element:
+            text: "^(Read clipboard|读取剪贴板)$"
+          direction: DOWN
+      - assertNotVisible: "^(Permission required|需要权限)$"
+      - takeScreenshot: live-history-clipboard-access
+      - launchApp
 - runFlow:
     when:
       platform: Android

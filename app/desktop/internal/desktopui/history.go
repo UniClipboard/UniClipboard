@@ -409,7 +409,7 @@ func isImageFilename(name string) bool {
 		return true
 	}
 	switch ext {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff":
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif":
 		return true
 	default:
 		return false
@@ -438,7 +438,7 @@ func (d *viewState) expectImagePreview(v entry) bool {
 				size = p.Size
 			}
 		}
-		if fileCount != 1 || size > 32<<20 {
+		if fileCount != 1 || size > streamPreviewBytes {
 			return false
 		}
 	}

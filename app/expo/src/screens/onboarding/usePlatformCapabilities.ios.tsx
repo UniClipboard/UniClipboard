@@ -28,7 +28,6 @@ import type { KeyboardExtensionStatus } from '@/engine/types';
 import { ClipboardSettingsGuideSheet } from '@/screens/settings/ios/ClipboardSettingsGuideSheet';
 import { ShareFavoritesGuideSheet } from '@/screens/settings/ios/ShareFavoritesGuideSheet';
 import { SettingsIconTile, settingsTileColors } from '@/screens/settings/ios/common';
-import { showUnavailable } from '@/shell/notice';
 import { iosAccentColor } from '@/theme/iosDesignTokens';
 import type { PlatformCapabilitiesController } from './usePlatformCapabilities.types';
 
@@ -70,10 +69,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
   }, [active, refreshKeyboard]);
 
   const triggerPastePrompt = useCallback(async () => {
-    if (mode !== 'live') {
-      showUnavailable();
-      return;
-    }
     try {
       await unicEngineNative.requestClipboardPastePermission();
     } catch {

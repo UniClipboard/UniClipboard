@@ -100,7 +100,15 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 		if format != "PNG" {
 			meta = strings.Replace(meta, " · PNG · ", " · "+format+" · ", 1)
 		}
-		ui.Row(c).Absolute().Top(12).Left(12).Padding(5, 8).Radius(6).Background(a.background).Opacity(opacity).Children(func() {
+		ui.Row(c).Absolute().Top(12).Left(12).Padding(5, 8).Radius(6).Gap(5).AlignItems(ui.Center).Background(a.background).Opacity(opacity).Children(func() {
+			if e.sourceAppName != "" {
+				if e.sourceAppIcon != nil {
+					ui.Image(c.Key("img-prev-app-ico"), e.sourceAppIcon).Size(14, 14).Radius(3.5).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+				} else {
+					k.Icon(c, desktopkit.IconPackage, 11).TextColor(a.quiet)
+				}
+				ui.Text(c.Key("img-prev-app-name"), e.sourceAppName+" ·").FontSize(11).FontWeight(600).TextColor(a.foreground).SingleLine()
+			}
 			ui.Text(c, meta).FontSize(11).TextColor(a.quiet)
 		})
 		if canShowOriginal {

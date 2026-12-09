@@ -17,6 +17,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
+	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -45,13 +46,17 @@ func TestDesignSpecLaws(t *testing.T) {
 			viewports = []designspec.Viewport{*sc.CustomViewport}
 		}
 		for _, theme := range matrix.Themes {
+			var sharedDesktop *viewState
+			if sc.ID != "quick-panel" && sc.ID != "quick-panel:multi-satellite" {
+				sharedDesktop = newDesignSpecDesktopFixture(t, sc.ID, theme)
+			}
 			for _, locale := range matrix.Locales {
 				for _, vp := range viewports {
 					for _, scale := range matrix.Scales {
 						scaleTag := fmt.Sprintf("%.0fx", scale)
 						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
 						t.Run(name, func(t *testing.T) {
-							tt, translate := renderDesignSpecScene(t, sc.ID, theme, locale, vp, scale)
+							tt, translate := renderDesignSpecSceneWithDesktop(t, sharedDesktop, sc.ID, theme, locale, vp, scale)
 
 							ctx := designspec.EvalContext{
 								Scene:    sc.ID,
@@ -75,6 +80,7 @@ func TestDesignSpecLaws(t *testing.T) {
 								MeasureText: measureSingleLineTextWidth,
 							})...)
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 							if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
 								safeID := strings.ReplaceAll(sc.ID, ":", "_")
@@ -95,7 +101,41 @@ func TestDesignSpecLaws(t *testing.T) {
 	}
 }
 
+func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState {
+	t.Helper()
+	page, subTab, hasSub := strings.Cut(sceneID, ":")
+	d := newFixtureDesktop(t, page, theme)
+	if hasSub {
+		switch {
+		case page == "settings":
+			d.settings.Value = subTab
+		case page == "history" && subTab == "tag-editor":
+			d.openTagEditor()
+		case page == "history" && subTab == "send-picker":
+			d.dockPickerOpen = true
+		case page == "history" && subTab == "transfer-done":
+			attachFixtureTransferDone(t, d)
+		case page == "audit" && subTab == "perf":
+			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
+			perf, bg := sampleAuditPerfSeededData(base)
+			d.audit.nav.Value = "perf"
+			d.audit.perf.window = "24h"
+			d.live.cancel()
+			d.audit.perf.loaded = true
+			d.audit.perf.data = perf
+			d.audit.perf.backgroundLoaded = true
+			d.audit.perf.background = bg
+			d.audit.perf.backgroundSelection = "summary"
+		}
+	}
+	return d
+}
+
 func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
+	return renderDesignSpecSceneWithDesktop(t, nil, sceneID, theme, locale, vp, scale)
+}
+
+func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
 	opts := ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
@@ -132,36 +172,52 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 		}
 	}
 
-	page, subTab, hasSub := strings.Cut(sceneID, ":")
-	d := newFixtureDesktop(t, page, theme)
-	setFixtureLanguage(d, locale)
-	if hasSub {
-		switch {
-		case page == "settings":
-			d.settings.Value = subTab
-		case page == "history" && subTab == "tag-editor":
-			d.openTagEditor()
-		case page == "history" && subTab == "send-picker":
-			d.dockPickerOpen = true
-		case page == "audit" && subTab == "perf":
-			base := time.Date(2026, 12, 8, 17, 0, 0, 0, time.Local)
-			perf, bg := sampleAuditPerfSeededData(base)
-			d.audit.nav.Value = "perf"
-			d.audit.perf.window = "24h"
-			d.live.cancel()
-			d.audit.perf.loaded = true
-			d.audit.perf.data = perf
-			d.audit.perf.backgroundLoaded = true
-			d.audit.perf.background = bg
-			d.audit.perf.backgroundSelection = "summary"
-		}
+	d := sharedDesktop
+	if d == nil {
+		d = newDesignSpecDesktopFixture(t, sceneID, theme)
 	}
+	d.compact = false
+	d.sidebarHidden = false
+	setFixtureLanguage(d, locale)
 	tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, opts)
 	if scale != 1 {
 		tt.SetScale(scale)
 	}
 	tt.Frame()
 	return tt, d.tr
+}
+
+func attachFixtureTransferDone(t *testing.T, d *viewState) {
+	t.Helper()
+	if d.live != nil {
+		d.live.cancel()
+		d.live.stopWake()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	live := newMockLiveState(ctx, cancel, d)
+	t.Cleanup(live.stopWake)
+	nowMs := time.Now().UnixMilli()
+	live.applyOperations([]engine.Operation{{
+		ID:          "op-designspec-transfer-done",
+		Kind:        engine.OperationReceive,
+		Phase:       engine.PhaseCompleted,
+		CreatedAtMs: nowMs,
+		UpdatedAtMs: nowMs,
+		Receive: &engine.ReceiveOperation{
+			BackendID:   engine.BackendTailcat,
+			PeerID:      "dev-mac",
+			State:       engine.ReceiveCommitted,
+			ContentKind: "file",
+			FileCount:   1,
+			Progress:    engine.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
+		},
+	}})
+	// Pin the auto-hide deadline far in the future so reusing this fixture
+	// across all 24 locale/viewport/scale cells under -race never expires the
+	// 8s transferRecentBannerWindow mid-matrix.
+	live.transferAutoHideAt = time.Now().Add(time.Hour)
+	d.live = live
 }
 
 type textMeasureKey struct {

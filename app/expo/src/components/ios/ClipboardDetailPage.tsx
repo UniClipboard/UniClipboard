@@ -32,7 +32,6 @@ import {
 import type { SFSymbol } from 'sf-symbols-typescript';
 import { GlassContainer } from '@/components/ui';
 import { useEngineStore } from '@/engine/store';
-import { useShellStore } from '@/shell/store';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
 import type { HomeController } from '@/screens/useHomeController';
 import { iosColors, iosKindTints } from '@/theme/iosDesignTokens';
@@ -188,12 +187,7 @@ export function ClipboardDetailPage({ c, item, onClose }: ClipboardDetailPagePro
           <Pressable
             testID="detail-star"
             onPress={() => {
-              const engineState = useEngineStore.getState();
-              if (engineState.mode === 'live') {
-                void engineState.toggleStar(item.profileHash);
-              } else {
-                void useShellStore.getState().toggleStar(item.profileHash);
-              }
+              void useEngineStore.getState().toggleStar(item.profileHash);
             }}
             accessibilityRole="button"
             accessibilityLabel={c.t('detail.star')}

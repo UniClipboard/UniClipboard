@@ -955,6 +955,82 @@ func qpFileExtensionBadge(e qpEntry) string {
 	return strings.ToUpper(ext)
 }
 
+func qpKindIcon(kind string) desktopkit.IconName {
+	switch kind {
+	case "代码":
+		return desktopkit.IconPackage
+	case "链接":
+		return desktopkit.IconGlobe
+	case "文件":
+		return desktopkit.IconFile
+	case "文件夹":
+		return desktopkit.IconFolder
+	default:
+		return desktopkit.IconList
+	}
+}
+
+func (p *quickPanelState) renderImageLeadIcon(c *ui.Context, k desktopkit.Kit, e qpEntry, hasSourceApp bool, rowBg, quiet ui.Color) {
+	if img := p.quickImage(e); img.source != nil {
+		img.element(c).Size(24, 16).Radius(3).Fit(ui.Cover)
+	} else if e.previewError != "" {
+		k.Icon(c, desktopkit.IconImage, 14).TextColor(quiet)
+	} else {
+		k.ShimmerBox(c.Key("thumb-skel"), 3).Size(24, 16)
+	}
+	if !hasSourceApp {
+		return
+	}
+	ui.Box(c.Key("img-app-badge")).Absolute().Right(0).Bottom(0).Size(12, 12).Radius(3.5).Background(rowBg).Border(1, rowBg).Center().AccessHidden(true).Children(func() {
+		if e.sourceAppIcon != nil {
+			ui.Image(c.Key("ico"), e.sourceAppIcon).Size(10, 10).Radius(2.5).Fit(ui.Contain).AccessHidden(true)
+			return
+		}
+		k.Icon(c, desktopkit.IconPackage, 8).TextColor(quiet)
+	})
+}
+
+func renderAppLeadIcon(c *ui.Context, k desktopkit.Kit, a qpPalette, e qpEntry, selected bool, rowBg ui.Color) {
+	appWrap := ui.Box(c.Key("app-wrap")).Size(18, 18).Radius(4.5).Center().Clip().AccessHidden(true)
+	if selected {
+		appWrap.Border(1, a.white.Alpha(.34))
+	}
+	appWrap.Children(func() {
+		if e.sourceAppIcon != nil {
+			ui.Image(c.Key("app-ico"), e.sourceAppIcon).Size(18, 18).Radius(4.5).Fit(ui.Contain).AccessHidden(true)
+			return
+		}
+		bg, fg := a.muted, a.quiet
+		if selected {
+			bg, fg = a.white.Alpha(.22), a.white
+		}
+		ui.Box(c.Key("app-fallback")).Fill().Radius(4.5).Background(bg).Center().AccessHidden(true).Children(func() {
+			k.Icon(c, desktopkit.IconPackage, 11).TextColor(fg)
+		})
+	})
+	subBg, subFg := a.background, a.quiet
+	if selected {
+		subBg, subFg = a.suggestionHighlight, a.white
+	}
+	ui.Box(c.Key("type-subbadge")).Absolute().Right(0).Bottom(0).Size(11, 11).Radius(3.5).Background(subBg).Border(1, rowBg).Center().AccessHidden(true).Children(func() {
+		k.Icon(c, qpKindIcon(e.kind), 7).TextColor(subFg)
+	})
+}
+
+func (p *quickPanelState) renderRowLeadIcon(c *ui.Context, k desktopkit.Kit, a qpPalette, e qpEntry, selected bool, rowBg, quiet ui.Color) {
+	hasSourceApp := e.sourceAppIcon != nil || e.sourceAppName != ""
+	ui.Box(c.Key("lead-slot")).Size(24, 22).Shrink(0).Center().Children(func() {
+		switch {
+		case p.quickHasImagePreview(e):
+			p.renderImageLeadIcon(c, k, e, hasSourceApp, rowBg, quiet)
+		case hasSourceApp:
+			renderAppLeadIcon(c, k, a, e, selected, rowBg)
+		default:
+			k.Icon(c, qpKindIcon(e.kind), 14).TextColor(quiet)
+		}
+	})
+}
+
 func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette, i int, e qpEntry, staleQuery bool) ui.Element {
 	selected := i == p.selected && !p.suggestFocused
 	inMulti := p.inMultiSelect()
@@ -966,12 +1042,15 @@ func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 		quiet = a.white.Alpha(.78)
 	}
 	b := ui.ButtonBase(c).Label(p.tr("历史：")+e.title).KeepFocus().FillWidth().Height(30).Shrink(0).Padding(0, 10, 0, 6).Radius(7).Row().Gap(8).AlignItems(ui.Center).TextColor(ink)
+	rowBg := a.background
 	if selected {
 		b.Background(a.primary)
+		rowBg = a.primary
 	} else if checked {
 		b.Background(a.primary.Alpha(.12))
 	} else if b.Hovered() && !p.keyboard {
 		b.Background(a.muted)
+		rowBg = a.muted
 	}
 	b.Children(func() {
 		if inMulti {
@@ -993,20 +1072,7 @@ func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 				badge.Border(1.5, a.quiet.Alpha(.55)).Background(a.background)
 			}
 		}
-		ui.Row(c).Width(24).Shrink(0).Justify(ui.Center).Children(func() {
-			if p.quickHasImagePreview(e) {
-				if img := p.quickImage(e); img.source != nil {
-					img.element(c).Size(24, 16).Radius(3).Fit(ui.Cover)
-				} else if e.previewError != "" {
-					k.Icon(c, desktopkit.IconImage, 14).TextColor(quiet)
-				} else {
-					k.ShimmerBox(c.Key("thumb-skel"), 3).Size(24, 16)
-				}
-			} else {
-				icons := map[string]desktopkit.IconName{"文本": desktopkit.IconList, "代码": desktopkit.IconPackage, "链接": desktopkit.IconGlobe, "文件": desktopkit.IconFile, "文件夹": desktopkit.IconFolder, "富文本": desktopkit.IconList}
-				k.Icon(c, icons[e.kind], 14).TextColor(quiet)
-			}
-		})
+		p.renderRowLeadIcon(c, k, a, e, selected, rowBg, quiet)
 		text := ui.RichText(c, qpMarkedSpans(e, p.query, selected, staleQuery, ink, quiet)...).FontSize(13 * zoomScale(p.textZoom)).Grow(1).MinWidth(0).MaxLines(1)
 		if e.kind == "代码" {
 			text.Font("monospace").FontSize(12 * zoomScale(p.textZoom))
@@ -1109,6 +1175,15 @@ func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette
 						if order > 0 {
 							ui.Row(c.Key("img-order")).Absolute().Left(5).Top(5).Size(18, 18).Radius(9).Background(a.primary).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 								ui.Text(c, strconv.Itoa(order)).FontSize(10.5 * zoomScale(p.textZoom)).Bold().TextColor(a.white)
+							})
+						}
+						if e.sourceAppIcon != nil || e.sourceAppName != "" {
+							ui.Box(c.Key("img-grid-app")).Absolute().Left(4).Bottom(4).Size(20, 20).Radius(5).Background(a.background.Alpha(.9)).Center().AccessHidden(true).Children(func() {
+								if e.sourceAppIcon != nil {
+									ui.Image(c.Key("ico"), e.sourceAppIcon).Size(14, 14).Radius(3).Fit(ui.Contain).AccessHidden(true)
+								} else {
+									k.Icon(c, desktopkit.IconPackage, 11).TextColor(a.quiet)
+								}
 							})
 						}
 						ui.Row(c).Absolute().Right(4).Bottom(4).Children(func() { qpKeycap(c, p.commandLabel()+strconv.Itoa(row*3+col+1), a) })
@@ -1222,15 +1297,23 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 		if p.menu == "" {
 			p.telemetry.onPreviewReady(e.id)
 		}
-		title := p.tr("操作")
-		if p.menu == "" {
-			title = p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
-		}
-		header := ui.Text(c, title).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0)
 		if p.menu != "" {
-			header.Padding(qpSatelliteMenuPad)
+			ui.Text(c, p.tr("操作")).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0).Padding(qpSatelliteMenuPad)
+		} else if e.sourceAppName != "" {
+			ui.Row(c.Key("sat-app-header")).FillWidth().Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+				if e.sourceAppIcon != nil {
+					ui.Image(c.Key("sat-app-ico"), e.sourceAppIcon).Size(16, 16).Radius(4).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+				} else {
+					ui.Box(c.Key("sat-app-fallback")).Size(16, 16).Radius(4).Background(a.muted).Center().Shrink(0).AccessHidden(true).Children(func() {
+						k.Icon(c, desktopkit.IconPackage, 10).TextColor(a.quiet)
+					})
+				}
+				ui.Text(c.Key("sat-app-name"), e.sourceAppName).FontSize(11.5 * zoomScale(p.textZoom)).FontWeight(600).TextColor(a.foreground).SingleLine().MinWidth(0).Shrink(1)
+				ui.Text(c.Key("sat-meta"), "· "+p.tr(e.kind)+" · "+e.age+" · "+e.source).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet).SingleLine().Shrink(0)
+			})
 		} else {
-			header.Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide)
+			title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
+			ui.Text(c, title).FontSize(11*zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0).Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide)
 		}
 		scrollKey := "menu"
 		if e != nil {

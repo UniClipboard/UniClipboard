@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { EngineDevice, EngineEvent, EngineOperation } from '@/engine/types';
-import { showUnavailable } from '@/shell/notice';
 import type { OnboardingScreenProps } from '../OnboardingScreen.types';
 
 export type OnboardingStep =
@@ -264,10 +263,6 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
     (rawInput: string) => {
       const raw = rawInput.trim();
       if (!raw) return;
-      if (mode !== 'live') {
-        showUnavailable();
-        return;
-      }
       const digits = raw.replace(/\s+/g, '');
       const store = useEngineStore.getState();
       if (/^\d{3}-?\d{3}$/.test(digits)) {
@@ -292,10 +287,6 @@ export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete'
 
   const toggleMyCode = useCallback(async () => {
     setError(null);
-    if (mode !== 'live') {
-      showUnavailable();
-      return;
-    }
     if (showMyCode) {
       setShowMyCode(false);
       void useEngineStore.getState().cancelPairingCode().catch(() => {});

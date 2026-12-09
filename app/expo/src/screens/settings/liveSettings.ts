@@ -13,7 +13,7 @@ import { useAppLanguage } from "@/i18n/useAppLanguage";
 import { cloudStatusLabel } from "@/lib/cloudAuth";
 import { getDesktopInstallDocsUrl } from "@/lib/docsLinks";
 import type { SettingsSubSection } from "@/navigation/AppNavigator.types";
-import type { ShellGroup, ShellRow } from "@/shell/settings";
+import type { SettingsGroup, SettingsRow } from "./SettingsPage.types";
 import { useCloudStore } from "@/stores/cloudStore";
 import { useMessageStore } from "@/stores/messageStore";
 import { formatFileSize } from "@/utils";
@@ -34,7 +34,7 @@ export function useLiveSettingGroups(
   page: SettingsSubSection | "root",
   edit: (value: SettingEdit) => void,
   open: (section: SettingsSubSection) => void,
-): ShellGroup[] {
+): SettingsGroup[] {
   const { t } = useTranslation();
   const state = useEngineStore(useShallow((state) => ({
     snapshot: state.snapshot, capabilities: state.capabilities, devices: state.devices,
@@ -74,12 +74,12 @@ export function useLiveSettingGroups(
       error instanceof Error ? error.message : undefined,
     ));
   };
-  const switchRow = (id: string, title: string, value: boolean, change: (value: boolean) => Promise<void>): ShellRow =>
+  const switchRow = (id: string, title: string, value: boolean, change: (value: boolean) => Promise<void>): SettingsRow =>
     ({ id, title, toggle: { value, onChange: (next) => run(change(next)) } });
   const field = (
     id: string, title: string, value: string | number, mutate: (value: string) => SettingsMutation,
     displayValue?: string,
-  ): ShellRow => ({
+  ): SettingsRow => ({
     id, title, value: displayValue ?? String(value),
     onPress: () => edit({
       id, title, value: String(value), numeric: typeof value === "number",
@@ -94,7 +94,7 @@ export function useLiveSettingGroups(
     }
     return parsed;
   };
-  const nav = (id: SettingsSubSection, title = t(`settings:category.${id}`)): ShellRow =>
+  const nav = (id: SettingsSubSection, title = t(`settings:category.${id}`)): SettingsRow =>
     ({ id, title, onPress: () => open(id) });
   const desktopInstallUrl = getDesktopInstallDocsUrl(resolvePreference(preference));
 

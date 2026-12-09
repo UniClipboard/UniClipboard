@@ -141,7 +141,21 @@ drained:
 			if text == "" {
 				text = v.preview
 			}
-			p.entries = append(p.entries, qpEntry{highlights: v.highlights, id: v.id, title: d.entryTitle(v), text: text, kind: kind, source: d.sourceName(v.source), age: d.displayDate(v.date), tags: slices.Clone(v.tags), favorite: v.pinned, lost: v.contentError != "", previewError: v.previewError})
+			p.entries = append(p.entries, qpEntry{
+				highlights:    v.highlights,
+				id:            v.id,
+				title:         d.entryTitle(v),
+				text:          text,
+				kind:          kind,
+				source:        d.sourceName(v.source),
+				age:           d.displayDate(v.date),
+				sourceAppName: v.sourceAppName,
+				sourceAppIcon: v.sourceAppIcon,
+				tags:          slices.Clone(v.tags),
+				favorite:      v.pinned,
+				lost:          v.contentError != "",
+				previewError:  v.previewError,
+			})
 		}
 		p.rows = slices.Clone(p.entries)
 		p.refreshMultiEntriesCache()

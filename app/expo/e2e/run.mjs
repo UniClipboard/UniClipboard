@@ -159,7 +159,7 @@ try {
       ["simctl", "install", options.device, artifact],
       "install",
     );
-    if (suite === "live") await installIOSClipboardFixture();
+    if (suite === "live" || suite === "migration") await installIOSClipboardFixture();
   } else {
     if (!artifact.endsWith(".apk") || !options.device.startsWith("emulator-"))
       throw new Error(
@@ -237,6 +237,7 @@ try {
       const agTarget = join(output, "ios-app-group-target");
       mkdirSync(agTarget, { recursive: true });
       await command("xcrun", ["simctl", "terminate", options.device, appId], "ios-ag-terminate").catch(() => {});
+      await runMaestroFlow("migration-clear-clipboard");
       await command("xcrun", ["simctl", "launch", options.device, appId], "ios-ag-launch", {
         SIMCTL_CHILD_UNIC_MOBILE_DATA_DIR: agTarget,
         SIMCTL_CHILD_UNIC_MOBILE_LEGACY_DB: manifest.ios_app_group.db_path,

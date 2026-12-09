@@ -152,7 +152,7 @@ func (k Kit) transferSendTint() ui.Color {
 func (k Kit) transferAccentFor(dir TransferDirection, tone StatusTone) ui.Color {
 	switch tone {
 	case StatusPositive:
-		return k.Color("notification-success-foreground")
+		return k.Color("status-lime-text")
 	case StatusCritical:
 		return k.Color("foreground-icon-error")
 	case StatusWarning:
@@ -273,8 +273,13 @@ func (k Kit) renderTransferTriggerContent(c *ui.Context, trigger ui.Element, p T
 	recvColor := k.transferReceiveText()
 	isActive := p.Tone == StatusInfo
 
+	boxSize := float32(22)
+	if p.CompactStrip {
+		boxSize = 20
+	}
+
 	trigger.Children(func() {
-		ui.Box(c.Key("ring")).Size(32, 32).AccessHidden(true).Draw(func(pt *ui.Painter, r ui.Rect) {
+		ui.Box(c.Key("ring")).Size(boxSize, boxSize).AccessHidden(true).Draw(func(pt *ui.Painter, r ui.Rect) {
 			drawTransferRing(pt, r, p, ringColor, recvColor, isActive)
 		})
 
@@ -295,31 +300,36 @@ func (k Kit) renderTransferTriggerContent(c *ui.Context, trigger ui.Element, p T
 func drawTransferRing(pt *ui.Painter, r ui.Rect, p TransferCenterProps, ringColor, recvColor ui.Color, isActive bool) {
 	reduce := pt.Preferences().ReduceMotion
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	rad := float32(12.5)
+	rad := float32(8.0)
+	stroke := float32(1.8)
+	if p.CompactStrip {
+		rad = 7.0
+		stroke = 1.6
+	}
 	nowNs := pt.Now().UnixNano()
 
 	if isActive {
 		drawTransferAmbientGlow(pt, cx, cy, rad, nowNs, reduce, ringColor)
 	}
-	pt.Stroke(ui.Rect{X: cx - rad, Y: cy - rad, W: 2 * rad, H: 2 * rad}, ringColor.Alpha(0.18), rad, 2.3)
-	drawTransferRingArc(pt, cx, cy, rad, nowNs, reduce, isActive, p.Progress, ringColor)
-	drawTransferCenterGlyph(pt, cx, cy, nowNs, reduce, isActive, p.Direction, p.Tone, ringColor, recvColor)
+	pt.Stroke(ui.Rect{X: cx - rad, Y: cy - rad, W: 2 * rad, H: 2 * rad}, ringColor.Alpha(0.18), rad, stroke)
+	drawTransferRingArc(pt, cx, cy, rad, stroke, nowNs, reduce, isActive, p.Progress, ringColor)
+	drawTransferCenterGlyph(pt, cx, cy, rad, nowNs, reduce, isActive, p.Direction, p.Tone, ringColor, recvColor)
 }
 
 func drawTransferAmbientGlow(pt *ui.Painter, cx, cy, rad float32, nowNs int64, reduce bool, ringColor ui.Color) {
 	glowAlpha := float32(0.14)
-	glowRad := rad + 2.5
+	glowRad := rad + 1.8
 	if !reduce {
 		const glowPeriod = 2000 * time.Millisecond
 		ph := float64(nowNs%glowPeriod.Nanoseconds()) / float64(glowPeriod.Nanoseconds())
 		wave := 0.5 - 0.5*math.Cos(2*math.Pi*ph)
 		glowAlpha = float32(0.08 + 0.12*wave)
-		glowRad = rad + float32(1.5+1.8*wave)
+		glowRad = rad + float32(1.1+1.3*wave)
 	}
 	pt.Fill(ui.Rect{X: cx - glowRad, Y: cy - glowRad, W: 2 * glowRad, H: 2 * glowRad}, ringColor.Alpha(glowAlpha), glowRad)
 }
 
-func drawTransferRingArc(pt *ui.Painter, cx, cy, rad float32, nowNs int64, reduce, isActive bool, progress *float64, ringColor ui.Color) {
+func drawTransferRingArc(pt *ui.Painter, cx, cy, rad, stroke float32, nowNs int64, reduce, isActive bool, progress *float64, ringColor ui.Color) {
 	startA := -math.Pi / 2
 	sweepA := 2 * math.Pi
 	if isActive && progress == nil {
@@ -347,10 +357,11 @@ func drawTransferRingArc(pt *ui.Painter, cx, cy, rad float32, nowNs int64, reduc
 			arc.LineTo(x, y)
 		}
 	}
-	pt.StrokePath(arc.Cap(ui.RoundCap), 2.3, ringColor)
+	pt.StrokePath(arc.Cap(ui.RoundCap), stroke, ringColor)
 }
 
-func drawTransferCenterGlyph(pt *ui.Painter, cx, cy float32, nowNs int64, reduce, isActive bool, dir TransferDirection, tone StatusTone, ringColor, recvColor ui.Color) {
+func drawTransferCenterGlyph(pt *ui.Painter, cx, cy, rad float32, nowNs int64, reduce, isActive bool, dir TransferDirection, tone StatusTone, ringColor, recvColor ui.Color) {
+	k := rad / 8.0
 	if isActive {
 		var dy float32
 		alpha := float32(1)
@@ -358,17 +369,17 @@ func drawTransferCenterGlyph(pt *ui.Painter, cx, cy float32, nowNs int64, reduce
 			const glyphPeriod = 1250 * time.Millisecond
 			ph := float64(nowNs%glyphPeriod.Nanoseconds()) / float64(glyphPeriod.Nanoseconds())
 			wave := math.Sin(2 * math.Pi * ph)
-			dy = float32(-1.8 * wave)
+			dy = float32(-1.2*wave) * k
 			alpha = float32(0.75 + 0.25*math.Abs(wave))
 		}
 		switch dir {
 		case TransferDirSend:
-			drawUpArrow(pt, cx, cy+dy, 4.4, 1.85, ringColor.Alpha(alpha))
+			drawUpArrow(pt, cx, cy+dy, 3.1*k, 1.55*k, ringColor.Alpha(alpha))
 		case TransferDirReceive:
-			drawDownArrow(pt, cx, cy-dy, 4.4, 1.85, ringColor.Alpha(alpha))
+			drawDownArrow(pt, cx, cy-dy, 3.1*k, 1.55*k, ringColor.Alpha(alpha))
 		case TransferDirBoth:
-			drawUpArrow(pt, cx-2.6, cy+dy*0.75, 3.6, 1.65, ringColor.Alpha(alpha))
-			drawDownArrow(pt, cx+2.6, cy-dy*0.75, 3.6, 1.65, recvColor.Alpha(alpha))
+			drawUpArrow(pt, cx-1.9*k, cy+dy*0.75, 2.6*k, 1.4*k, ringColor.Alpha(alpha))
+			drawDownArrow(pt, cx+1.9*k, cy-dy*0.75, 2.6*k, 1.4*k, recvColor.Alpha(alpha))
 		}
 		if !reduce {
 			pt.AnimationFrame()
@@ -377,13 +388,13 @@ func drawTransferCenterGlyph(pt *ui.Painter, cx, cy float32, nowNs int64, reduce
 	}
 	if tone == StatusPositive {
 		check := &ui.Path{}
-		check.MoveTo(cx-3.8, cy+0.3).LineTo(cx-1.1, cy+3.0).LineTo(cx+4.0, cy-2.8)
-		pt.StrokePath(check.Cap(ui.RoundCap).Join(ui.RoundJoin), 2.0, ringColor)
+		check.MoveTo(cx-2.9*k, cy+0.2*k).LineTo(cx-0.8*k, cy+2.3*k).LineTo(cx+3.1*k, cy-2.2*k)
+		pt.StrokePath(check.Cap(ui.RoundCap).Join(ui.RoundJoin), 1.65*k, ringColor)
 		return
 	}
 	excl := &ui.Path{}
-	excl.MoveTo(cx, cy-4.0).LineTo(cx, cy+0.8).MoveTo(cx, cy+3.3).LineTo(cx, cy+3.4)
-	pt.StrokePath(excl.Cap(ui.RoundCap), 2.0, ringColor)
+	excl.MoveTo(cx, cy-3.0*k).LineTo(cx, cy+0.5*k).MoveTo(cx, cy+2.5*k).LineTo(cx, cy+2.6*k)
+	pt.StrokePath(excl.Cap(ui.RoundCap), 1.65*k, ringColor)
 }
 
 func drawUpArrow(pt *ui.Painter, cx, cy, half, stroke float32, col ui.Color) {

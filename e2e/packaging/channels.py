@@ -318,6 +318,21 @@ try:
             command_path = recipe["apps"]["uniclipboard"]["command"]
             if command_path != "usr/lib/uniclipboard/unic-desktop":
                 problems.append(f"Snap {arch} desktop command changed")
+        metainfo_xml = (output / "flatpak" / "app.uniclipboard.desktop.metainfo.xml").read_text(
+            encoding="utf-8"
+        )
+        for required_snippet in (
+            "<id>app.uniclipboard.desktop</id>",
+            '<developer id="app.uniclipboard">',
+            '<content_rating type="oars-1.1" />',
+            "<screenshots>",
+            "<branding>",
+            '<url type="bugtracker">',
+            'version="2.0.0"',
+            "releases/tag/desktop/v2.0.0-build.1",
+        ):
+            if required_snippet not in metainfo_xml:
+                problems.append(f"Flatpak metainfo missing required element: {required_snippet}")
         if problems:
             raise ValueError("; ".join(problems))
         report["checks"] += [
@@ -325,6 +340,7 @@ try:
             "WinGet preserves the exact installer URLs and hashes",
             "the generated Nix package includes GTK layer-shell in the launcher library path",
             "both Snap recipes exclude the DEB launcher link and retain the packaged command",
+            "Flatpak metainfo renders from the canonical AppStream template with release details",
         ]
         run(command + ["--output", temp / "production"], ok=False)
         report["checks"].append(

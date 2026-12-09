@@ -30,6 +30,7 @@ paths:
   - .github/workflows/pr-checks.yml
   - .github/workflows/codeql.yml
   - .github/workflows/release-desktop.yml
+  - .github/workflows/deploy-docs-cloudflare.yml
   - .github/workflows/record-desktop-acceptance.yml
   - .github/workflows/prepare-legacy-desktop-alpha.yml
   - .github/workflows/native-desktop-acceptance.yml
@@ -42,6 +43,7 @@ paths:
   - .github/workflows/release-chocolatey.yml
   - .github/workflows/release-copr.yml
   - .github/workflows/release-flatpak.yml
+  - .github/workflows/check-linux-metadata.yml
   - .github/workflows/release-homebrew-cask.yml
   - .github/workflows/release-homebrew-tap.yml
   - .github/workflows/release-nix.yml
@@ -327,7 +329,7 @@ The joint release summary records both publication results and both dispatch res
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
-The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
+The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. Flatpak renders its AppStream metadata from `packaging/linux/app.uniclipboard.desktop.metainfo.xml` and validates it with `flatpak-builder-lint appstream` in `check-linux-metadata.yml` and `release-flatpak.yml`; Flathub itself still requires a human-authored submission per Flathub policy. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
 
 Scoop Extras discovers updates from `https://release.uniclipboard.app/v1/desktop/stable.json`, not the repository-wide GitHub Latest release, which can be Android or iOS. It uses the Windows x64 updater filename from that feed only to read the version and build; Scoop still installs the matching Windows x64 or ARM64 GitHub portable archive and checks the GitHub SHA-256 list. The generated manifest uses four-space JSON indentation, retains `bin` shims for the bundled `unic.exe` and `unicd.exe`, and directs v1 users to the Desktop setup wizard for an explicit history import.
 
@@ -448,6 +450,15 @@ The controller uses the maintained boto3 SDK with create-only conditional R2 wri
 
 Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The joint workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
 
+After Stable channel read-back and GitHub Release publication succeed, the
+Desktop delivery workflow dispatches a separate Stable documentation run
+from the repository's default branch. This applies to both standalone and
+joint Desktop promotion. The release summary links the documentation run.
+A repeated promotion reuses the run associated with its Desktop release tag.
+Dispatch failures leave Desktop package delivery eligible to proceed. Rerun
+the dispatch job after a dispatch failure. Rerun a failed documentation
+deployment from its link.
+
 #### Recover registration from an existing draft
 
 Dispatch `recover-desktop-alpha.yml` from the default branch after a joint run
@@ -561,7 +572,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers. The trigger matrix covers release-only and mixed changes. It includes the repository documentation check and the `main` pull request auto-merge workflow in each expected workflow set because neither applies a path filter.
 
-`Test and build` runs the Go race suite for tests outside the Desktop design specification. The parallel `Desktop design specification` job runs all `TestDesignSpec` tests with the race detector, including the full matrix and interaction tests. Both jobs follow the `test` gate and install Noto CJK for glyph fallback in the pixel assertions.
+`Go race tests and builds` tests every root Go package except `desktopui`, including the design specification package, then builds the CLI, service, and Desktop binaries. Two parallel `Desktop UI race tests` jobs split the remaining non-design-specification tests: one runs names beginning with `TestA` through `TestH`, and the other runs every test not selected by the first job. Three `Desktop design specification` shards run the excluded `TestDesignSpec*` tests with the race detector: the full laws matrix is divided by light and dark theme, and a third shard runs every other design specification test, including cue, interaction, and hover-sweep tests. Each Desktop UI shard has its own process because Linux UI testers share font state. All race test jobs install Noto CJK for pixel assertions. The `Test and build` result job fails if any race test, build, or design specification shard fails. The `Desktop design specification` result job fails if any design specification shard fails. Both result jobs preserve their required check names and follow the `test` gate.
 
 Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
 

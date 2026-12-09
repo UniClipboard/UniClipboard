@@ -216,6 +216,9 @@
       "Kind": "文本",
       "Source": "本机",
       "Age": "刚刚",
+      "SourceAppName": "Notion",
+      "SourceAppID": "notion.id",
+      "SourceAppIcon": "notion",
       "Tags": ["工作", "发布"],
       "Favorite": true
     },
@@ -226,6 +229,9 @@
       "Kind": "代码",
       "Source": "Linux 工作站",
       "Age": "3分钟前",
+      "SourceAppName": "VS Code",
+      "SourceAppID": "com.microsoft.VSCode",
+      "SourceAppIcon": "vscode",
       "Tags": ["代码", "开发"],
       "Favorite": true
     },
@@ -236,6 +242,9 @@
       "Kind": "链接",
       "Source": "工作电脑",
       "Age": "8分钟前",
+      "SourceAppName": "Google Chrome",
+      "SourceAppID": "com.google.Chrome",
+      "SourceAppIcon": "chrome",
       "Tags": ["链接", "工作"]
     },
     {
@@ -245,6 +254,9 @@
       "Kind": "图片",
       "Source": "我的手机",
       "Age": "15分钟前",
+      "SourceAppName": "Figma",
+      "SourceAppID": "com.figma.Desktop",
+      "SourceAppIcon": "figma",
       "Tags": ["设计"]
     },
     {
@@ -254,6 +266,9 @@
       "Kind": "文件",
       "Source": "工作电脑",
       "Age": "28分钟前",
+      "SourceAppName": "访达",
+      "SourceAppID": "com.apple.finder",
+      "SourceAppIcon": "finder",
       "Tags": ["设计", "工作"]
     },
     {
@@ -263,6 +278,9 @@
       "Kind": "文本",
       "Source": "本机",
       "Age": "42分钟前",
+      "SourceAppName": "Slack",
+      "SourceAppID": "com.tinyspeck.slackmacgap",
+      "SourceAppIcon": "slack",
       "Tags": ["工作"]
     },
     {
@@ -272,6 +290,9 @@
       "Kind": "代码",
       "Source": "Linux 工作站",
       "Age": "昨天",
+      "SourceAppName": "VS Code",
+      "SourceAppID": "com.microsoft.VSCode",
+      "SourceAppIcon": "vscode",
       "Tags": ["开发"]
     },
     {

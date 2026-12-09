@@ -5,7 +5,6 @@ import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import { unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
-import { showUnavailable } from '@/shell/notice';
 import type { PlatformCapabilitiesController } from './usePlatformCapabilities.types';
 
 export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesController {
@@ -51,10 +50,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
   }, [active, refreshStatus]);
 
   const requestNotifications = useCallback(async () => {
-    if (mode !== 'live') {
-      showUnavailable();
-      return;
-    }
     const notifPerm = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
     if (notifPerm) {
       const result = await PermissionsAndroid.request(notifPerm);
@@ -72,10 +67,6 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
   }, [mode, refreshStatus]);
 
   const requestBatteryExemption = useCallback(async () => {
-    if (mode !== 'live') {
-      showUnavailable();
-      return;
-    }
     const launched = await unicEngineNative.requestIgnoreBatteryOptimizations().catch(() => false);
     if (!launched) {
       void Linking.openSettings();

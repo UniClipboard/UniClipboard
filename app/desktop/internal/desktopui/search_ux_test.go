@@ -181,6 +181,7 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		if !p.favoriteOnly {
 			t.Fatal("Cmd/Ctrl+F did not toggle favoriteOnly")
 		}
+		waitFixtureQuick(t, p, func() bool { return len(p.rows) > 0 })
 		if len(p.rows) == 0 || len(p.rows) >= total {
 			t.Fatalf("expected filtered favorites subset, got %d of %d", len(p.rows), total)
 		}

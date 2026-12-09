@@ -31,6 +31,7 @@ PR_ISSUE_REF_RE = re.compile(
 
 DEFAULT_LEASE_MINUTES = 90
 DEFAULT_GRACE_MINUTES = 30
+DEFAULT_MAX_IN_FLIGHT = 3
 DEFAULT_MAX_L1_FILES = 8
 TIER0_MAX_FILES = 15
 TIER0_MAX_LINES = 400
@@ -243,6 +244,14 @@ def evaluate_issue(
         lbl["name"] if isinstance(lbl, dict) else str(lbl)
         for lbl in (issue.get("labels") or [])
     }
+
+    if "status:verified" in labels:
+        return {
+            "number": number,
+            "title": title,
+            "action": "skip",
+            "reason": "already_verified",
+        }
 
     if labels & HARD_BLOCKED_LABELS:
         return {
@@ -623,6 +632,184 @@ def evaluate_automerge(
     }
 
 
+def _percentile(values: list[float], pct: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    idx = int(round((pct / 100.0) * (len(ordered) - 1)))
+    return round(ordered[max(0, min(idx, len(ordered) - 1))], 1)
+
+
+def evaluate_metrics(
+    issues: list[dict[str, Any]],
+    prs: list[dict[str, Any]],
+    *,
+    now: dt.datetime,
+    days: int = 14,
+) -> dict[str, Any]:
+    """Compute effectiveness metrics for the Issue Bus and Tier 0/1 Auto-Merge over a rolling window."""
+    cutoff = now - dt.timedelta(days=days)
+
+    bus_issue_numbers: set[int] = set()
+    claims = 0
+    warnings = 0
+    takeovers = 0
+    needs_decision = 0
+    requeues = 0
+    pr_opened = 0
+    claim_to_pr_mins: list[float] = []
+    claim_to_close_mins: list[float] = []
+
+    for issue in issues:
+        number = int(issue["number"])
+        events: list[tuple[dt.datetime, dict[str, Any]]] = []
+        for comment in issue.get("comments") or []:
+            ts = parse_rfc3339(comment.get("createdAt"))
+            if ts is None:
+                continue
+            for marker in extract_markers(str(comment.get("body") or "")):
+                events.append((ts, marker))
+        if not events:
+            continue
+
+        events.sort(key=lambda item: item[0])
+        recent_events = [(ts, m) for ts, m in events if ts >= cutoff]
+        closed_at = parse_rfc3339(issue.get("closedAt"))
+        if not recent_events and (closed_at is None or closed_at < cutoff):
+            continue
+
+        bus_issue_numbers.add(number)
+        first_claim_ts: dt.datetime | None = None
+        first_pr_ts: dt.datetime | None = None
+
+        for ts, marker in events:
+            state = str(marker.get("state", ""))
+            if state == "claimed" and first_claim_ts is None:
+                first_claim_ts = ts
+            if state == "pr_opened" and first_pr_ts is None:
+                first_pr_ts = ts
+
+        for ts, marker in recent_events:
+            state = str(marker.get("state", ""))
+            if state == "claimed":
+                claims += 1
+                if marker.get("takeover_from"):
+                    takeovers += 1
+            elif state == "warned":
+                warnings += 1
+            elif state == "needs_decision":
+                needs_decision += 1
+            elif state == "released":
+                requeues += 1
+            elif state == "pr_opened":
+                pr_opened += 1
+
+        if first_claim_ts is not None and first_pr_ts is not None and first_pr_ts >= first_claim_ts:
+            claim_to_pr_mins.append((first_pr_ts - first_claim_ts).total_seconds() / 60.0)
+        if first_claim_ts is not None and closed_at is not None and closed_at >= first_claim_ts:
+            claim_to_close_mins.append((closed_at - first_claim_ts).total_seconds() / 60.0)
+
+    pr_counts_by_issue: dict[int, set[int]] = {}
+    bus_prs = {"merged": 0, "closed_unmerged": 0, "open": 0}
+    automerge_prs = {"merged": 0, "closed_unmerged": 0, "open": 0}
+    revert_prs = 0
+
+    for pr in prs:
+        created = parse_rfc3339(pr.get("createdAt"))
+        updated = parse_rfc3339(pr.get("updatedAt"))
+        merged_at = parse_rfc3339(pr.get("mergedAt"))
+        latest_ts = max((t for t in (created, updated, merged_at) if t is not None), default=None)
+        if latest_ts is None or latest_ts < cutoff:
+            continue
+
+        title = str(pr.get("title", ""))
+        body = str(pr.get("body", ""))
+        state = str(pr.get("state", "")).upper()
+        is_merged = state == "MERGED" or merged_at is not None
+        bucket = "merged" if is_merged else ("open" if state == "OPEN" else "closed_unmerged")
+
+        if is_merged and title.lower().startswith("revert"):
+            revert_prs += 1
+
+        labels = {
+            lbl["name"] if isinstance(lbl, dict) else str(lbl)
+            for lbl in (pr.get("labels") or [])
+        }
+        is_automerge = "automerge:eligible" in labels
+
+        refs = {int(n) for n in PR_ISSUE_REF_RE.findall(f"{title}\n{body}")}
+        linked_bus_issues = refs & bus_issue_numbers
+        for issue_num in linked_bus_issues:
+            pr_counts_by_issue.setdefault(issue_num, set()).add(int(pr["number"]))
+
+        if linked_bus_issues or is_automerge:
+            bus_prs[bucket] += 1
+        if is_automerge:
+            automerge_prs[bucket] += 1
+
+    resolved_bus_prs = bus_prs["merged"] + bus_prs["closed_unmerged"]
+    merge_rate_pct = (
+        round((bus_prs["merged"] / resolved_bus_prs) * 100.0, 1) if resolved_bus_prs > 0 else None
+    )
+    double_pr_issues = sum(1 for pr_set in pr_counts_by_issue.values() if len(pr_set) >= 2)
+
+    return {
+        "window_days": days,
+        "since": format_rfc3339(cutoff),
+        "generated_at": format_rfc3339(now),
+        "issues": {
+            "bus_active": len(bus_issue_numbers),
+            "claims": claims,
+            "warnings": warnings,
+            "takeovers": takeovers,
+            "needs_decision": needs_decision,
+            "requeues": requeues,
+            "pr_opened": pr_opened,
+            "double_pr_issues": double_pr_issues,
+        },
+        "latency_minutes": {
+            "claim_to_pr_p50": _percentile(claim_to_pr_mins, 50),
+            "claim_to_pr_p90": _percentile(claim_to_pr_mins, 90),
+            "claim_to_close_p50": _percentile(claim_to_close_mins, 50),
+        },
+        "prs": {
+            "bus_total": sum(bus_prs.values()),
+            **bus_prs,
+            "merge_rate_pct": merge_rate_pct,
+            "automerge_eligible": automerge_prs,
+            "merged_reverts_in_window": revert_prs,
+        },
+    }
+
+
+def format_metrics_markdown(data: dict[str, Any]) -> str:
+    iss = data["issues"]
+    lat = data["latency_minutes"]
+    prs = data["prs"]
+    am = prs["automerge_eligible"]
+    rate = f"{prs['merge_rate_pct']}%" if prs["merge_rate_pct"] is not None else "N/A"
+    p50_pr = f"{lat['claim_to_pr_p50']}m" if lat["claim_to_pr_p50"] is not None else "N/A"
+    p90_pr = f"{lat['claim_to_pr_p90']}m" if lat["claim_to_pr_p90"] is not None else "N/A"
+    p50_close = f"{lat['claim_to_close_p50']}m" if lat["claim_to_close_p50"] is not None else "N/A"
+    return "\n".join(
+        [
+            f"### Issue Bus Metrics (last {data['window_days']} days, since {data['since']})",
+            "",
+            "| Metric | Value |",
+            "|---|---|",
+            f"| Bus-managed issues active | {iss['bus_active']} |",
+            f"| Claims / Warnings / Takeovers | {iss['claims']} / {iss['warnings']} / {iss['takeovers']} |",
+            f"| Needs-decision / Requeues / PR opened | {iss['needs_decision']} / {iss['requeues']} / {iss['pr_opened']} |",
+            f"| Double-PR collisions (split-brain) | {iss['double_pr_issues']} |",
+            f"| Claim -> PR latency (P50 / P90) | {p50_pr} / {p90_pr} |",
+            f"| Claim -> Close latency (P50) | {p50_close} |",
+            f"| Bus PRs (merged / closed-unmerged / open) | {prs['merged']} / {prs['closed_unmerged']} / {prs['open']} (merge rate: {rate}) |",
+            f"| Auto-merge eligible PRs (merged / closed / open) | {am['merged']} / {am['closed_unmerged']} / {am['open']} |",
+            f"| Merged revert PRs in window | {prs['merged_reverts_in_window']} |",
+        ]
+    )
+
+
 def run_cmd(args: list[str]) -> str:
     proc = subprocess.run(args, capture_output=True, text=True, check=False)
     if proc.returncode != 0:
@@ -717,26 +904,40 @@ def cmd_scan(args: argparse.Namespace) -> int:
         else:
             buckets["skipped"].append(result)
 
+    in_flight_reasons = {"lease_active", "active_pr_progress", "grace_period_active"}
+    in_flight_count = sum(
+        1 for item in buckets["skipped"] if item.get("reason") in in_flight_reasons
+    )
+    available_slots = max(0, args.max_in_flight - in_flight_count)
+    dispatch_candidates = buckets["takeover_ready"] + buckets["claim_ready"]
+    dispatch_batch = dispatch_candidates[:available_slots]
+
     ci_red: list[dict[str, Any]] = []
     if args.check_ci:
         ci_red = fetch_failed_main_runs(args.repo, branch=args.branch)
 
     actionable = bool(
-        buckets["takeover_ready"]
-        or buckets["warn_ready"]
-        or buckets["claim_ready"]
+        buckets["warn_ready"]
+        or dispatch_batch
         or ci_red
     )
     summary = {
         "scanned_at": format_rfc3339(now),
         "action": "work_available" if actionable else "noop",
+        "concurrency": {
+            "max_in_flight": args.max_in_flight,
+            "in_flight": in_flight_count,
+            "available_slots": available_slots,
+        },
         "counts": {
             "takeover_ready": len(buckets["takeover_ready"]),
             "warn_ready": len(buckets["warn_ready"]),
             "claim_ready": len(buckets["claim_ready"]),
+            "dispatch_batch": len(dispatch_batch),
             "ci_red": len(ci_red),
             "skipped": len(buckets["skipped"]),
         },
+        "dispatch_batch": dispatch_batch,
         "takeover_ready": buckets["takeover_ready"],
         "warn_ready": buckets["warn_ready"],
         "claim_ready": buckets["claim_ready"],
@@ -910,6 +1111,42 @@ def cmd_check_automerge(args: argparse.Namespace) -> int:
     return 0 if result["eligible"] else 4
 
 
+def cmd_metrics(args: argparse.Namespace) -> int:
+    now = utc_now()
+    issues = gh_json(
+        [
+            "issue",
+            "list",
+            "--state",
+            "all",
+            "--limit",
+            str(args.limit),
+            "--json",
+            "number,title,state,labels,createdAt,updatedAt,closedAt,comments",
+        ],
+        repo=args.repo,
+    )
+    prs = gh_json(
+        [
+            "pr",
+            "list",
+            "--state",
+            "all",
+            "--limit",
+            str(args.limit),
+            "--json",
+            "number,title,body,state,labels,createdAt,updatedAt,mergedAt",
+        ],
+        repo=args.repo,
+    )
+    summary = evaluate_metrics(issues, prs, now=now, days=args.days)
+    if args.json:
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+    else:
+        print(format_metrics_markdown(summary))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="unic L0 Issue Bus & Timeout Takeover CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -920,6 +1157,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_scan.add_argument("--limit", type=int, default=30, help="Max open issues to inspect")
     p_scan.add_argument("--lease-minutes", type=int, default=DEFAULT_LEASE_MINUTES)
     p_scan.add_argument("--grace-minutes", type=int, default=DEFAULT_GRACE_MINUTES)
+    p_scan.add_argument(
+        "--max-in-flight",
+        type=int,
+        default=DEFAULT_MAX_IN_FLIGHT,
+        help=f"Max concurrent claimed issues allowed (default: {DEFAULT_MAX_IN_FLIGHT})",
+    )
     p_scan.add_argument("--check-ci", action="store_true", help="Also scan recent failed runs on main")
     p_scan.add_argument("--branch", default="main", help="Branch for --check-ci (default: main)")
     p_scan.add_argument("--include-skipped", action="store_true", help="Include skipped issues in JSON")
@@ -998,6 +1241,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_am.add_argument("--external-fork", action="store_true", help="Mark PR as originating from an external fork")
     p_am.add_argument("--draft", action="store_true", help="Mark PR as draft")
     p_am.set_defaults(func=cmd_check_automerge)
+
+    p_met = sub.add_parser("metrics", help="Compute Issue Bus and Auto-Merge effectiveness metrics")
+    p_met.add_argument("--repo", help="GitHub repo (owner/name)")
+    p_met.add_argument("--days", type=int, default=14, help="Rolling window in days (default: 14)")
+    p_met.add_argument("--limit", type=int, default=100, help="Max issues/PRs to fetch (default: 100)")
+    p_met.add_argument("--json", action="store_true", help="Output machine-readable JSON instead of Markdown")
+    p_met.set_defaults(func=cmd_metrics)
 
     return parser
 

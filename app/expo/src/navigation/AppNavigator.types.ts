@@ -37,8 +37,6 @@ export type MainTabParamList = {
 
 export type RootStackParamList = {
   Onboarding: undefined;
-  OnboardingPreview: undefined;
-  ConnectionPreview: undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Settings:
     | {

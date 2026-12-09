@@ -57,7 +57,6 @@ const capsuleButton = (prominent: boolean, size: 'regular' | 'large' = 'regular'
 ];
 
 export interface DevicesRootPageProps {
-  mode: 'live' | 'unavailable';
   self?: { id: string; name: string };
   devices: EngineDevice[];
   candidates: EngineCandidate[];
@@ -70,8 +69,6 @@ export interface DevicesRootPageProps {
   onReviewPending: (device: EngineDevice) => void;
   onSelectDevice: (device: EngineDevice) => void;
   onSelectCandidate: (candidate: EngineCandidate) => void;
-  onOpenConnectionPreview: () => void;
-  onShowUnavailable: () => void;
 }
 
 /**
@@ -83,7 +80,6 @@ export interface DevicesRootPageProps {
  * 5. Compact "This Device" section at bottom (tap to copy ID)
  */
 export function DevicesRootPage({
-  mode,
   self,
   devices,
   candidates,
@@ -96,63 +92,10 @@ export function DevicesRootPage({
   onReviewPending,
   onSelectDevice,
   onSelectCandidate,
-  onOpenConnectionPreview,
-  onShowUnavailable,
 }: DevicesRootPageProps) {
   const { t } = useTranslation();
   const pair = (key: string, values?: Record<string, string | number>) =>
     t(`settingsSync:pairing.${key}`, values);
-
-  if (mode !== 'live') {
-    return (
-      <IosSheetPage tabRoot title={t('home:nav.devices')}>
-        <IosSheetForm>
-          <Section
-            header={<SwiftUIText>{t('settings:syncChannel.title')}</SwiftUIText>}
-            footer={<SwiftUIText>{t('shell:unavailable')}</SwiftUIText>}
-          >
-            <SettingsNavRow
-              testID="devices-add"
-              icon="plus.circle.fill"
-              iconColor={settingsTileColors.blue}
-              title={t('shell:addConnection')}
-              onPress={onOpenConnectionPreview}
-            />
-          </Section>
-          <Section header={<SwiftUIText>{t('shell:demoDevices')}</SwiftUIText>}>
-            {(['demoMac', 'demoPhone'] as const).map((device, index) => (
-              <SwiftUIButton
-                key={device}
-                testID={`device-${index}`}
-                onPress={onShowUnavailable}
-                modifiers={[buttonStyle('plain')]}
-              >
-                <HStack
-                  spacing={16}
-                  alignment="center"
-                  modifiers={[
-                    frame({ maxWidth: Infinity, minHeight: 48 }),
-                    contentShape(shapes.rectangle()),
-                  ]}
-                >
-                  <DeviceIconTile systemName={device === 'demoMac' ? 'laptopcomputer' : 'iphone'} />
-                  <VStack alignment="leading" spacing={1}>
-                    <SwiftUIText>{pair(device)}</SwiftUIText>
-                    <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
-                      {t('shell:disconnected')}
-                    </SwiftUIText>
-                  </VStack>
-                  <Spacer />
-                  <Image systemName="circle.fill" size={8} color={OFFLINE_DOT} />
-                  <Image systemName="chevron.right" size={13} color={chevronColor} />
-                </HStack>
-              </SwiftUIButton>
-            ))}
-          </Section>
-        </IosSheetForm>
-      </IosSheetPage>
-    );
-  }
 
   const pendingDevices = devices.filter(needsDeviceApproval);
   const trustedDevices = sortTrustedDevices(devices.filter((d) => d.trust === 'trusted'));

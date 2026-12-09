@@ -37,7 +37,6 @@ import { pushSettingsSub } from '@/navigation/settingsSubNavigation';
 import { useCloudStore } from '@/stores/cloudStore';
 import { MATERIAL_SEED_COLOR } from '@/theme/colors';
 import type { ThemeMode } from '@/theme';
-import { SettingsScreenContent } from './settings/SettingsScreenContent';
 import { SettingsSectionItem } from './settings/SettingsSectionItem';
 import { SettingsLeadingIcon } from './settings/android/SettingsLeadingIcon';
 import { SettingsListRow } from './settings/android/SettingsListRow';
@@ -141,10 +140,6 @@ export function SettingsScreen() {
       };
     }, [state.mode])
   );
-
-  if (state.mode === 'unavailable') {
-    return <SettingsScreenContent page="root" />;
-  }
 
   const settings = state.snapshot?.settings.value;
   const run = (promise: Promise<unknown>) => {

@@ -316,15 +316,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: '600',
-    lineHeight: 17,
+    lineHeight: 19,
     letterSpacing: -0.15,
   },
   subtitle: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: '500',
-    lineHeight: 15,
+    lineHeight: 16,
     marginTop: 1,
     fontVariant: ['tabular-nums'],
   },
@@ -337,7 +337,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   actionBtnText: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '600',
   },
   divider: {

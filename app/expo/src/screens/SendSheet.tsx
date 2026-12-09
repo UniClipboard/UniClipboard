@@ -28,7 +28,6 @@ import { useEngineStore } from "@/engine/store";
 import type { EngineDevice } from "@/engine/types";
 import { useHistoryImagePreview } from "@/hooks/useHistoryImagePreview";
 import { useTheme } from "@/hooks/useTheme";
-import { showUnavailable } from "@/shell/notice";
 import type { ClipboardItem } from "@/types/clipboard";
 import { formatFileSize } from "@/utils";
 import { SendDeviceAvatar } from "./SendDeviceAvatar";
@@ -110,57 +109,6 @@ export function SendSheet({
     const timer = setTimeout(() => setPendingCancelId(null), 3500);
     return () => clearTimeout(timer);
   }, [pendingCancelId, multiSelect, historySend]);
-
-  if (mode !== "live") {
-    return (
-      <AppBottomSheet
-        visible={visible}
-        onDismiss={onClose}
-        onDidDismiss={onDidDismiss}
-        containerColor={colors.surfaceLow}
-      >
-        <View style={styles.container}>
-          <Text
-            accessibilityRole="header"
-            style={[styles.headerTitle, { color: colors.textPrimary }]}
-          >
-            {t("home:detail.sendTo")}
-          </Text>
-          <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
-            {t("shell:unavailable")}
-          </Text>
-          {(["demoMac", "demoPhone"] as const).map((device) => (
-            <Pressable
-              key={device}
-              testID={`send-${device}`}
-              onPress={showUnavailable}
-              style={{
-                padding: 18,
-                borderRadius: 20,
-                backgroundColor: colors.surfaceLowest,
-              }}
-            >
-              <Text style={{ color: colors.textPrimary, fontWeight: "600" }}>
-                {t(`settingsSync:pairing.${device}`)}
-              </Text>
-              <Text style={{ color: colors.textSecondary, fontSize: 12, marginTop: 2 }}>
-                {t("shell:disconnected")}
-              </Text>
-            </Pressable>
-          ))}
-          <AppHost matchContents={{ vertical: true }}>
-            <AppButton
-              testID="send-close"
-              title={t("common:action.close")}
-              variant="filled"
-              fullWidth
-              onPress={onClose}
-            />
-          </AppHost>
-        </View>
-      </AppBottomSheet>
-    );
-  }
 
   const isSending = historySend.busy || composeSubmitting;
   const targetType = targetItem

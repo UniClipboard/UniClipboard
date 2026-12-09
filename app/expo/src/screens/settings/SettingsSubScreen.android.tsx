@@ -12,14 +12,12 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { MessageToast } from '@/components/MessageToast.android';
 import { useFloatingNavigationClearance } from '@/components/android/floatingNavigationClearance';
-import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
 import { isFdroidBuild } from '@/lib/distribution';
 import type { RootStackParamList } from '@/navigation/AppNavigator.types';
 import { useMessageStore } from '@/stores/messageStore';
 import { MATERIAL_SEED_COLOR } from '@/theme/colors';
 import { ClipboardAccessMethodSheetProvider } from './ClipboardAccessMethodSheet';
-import { SettingsScreenContent } from './SettingsScreenContent';
 import { AboutSection } from './android/AboutSection';
 import { AccountSection } from './android/AccountSection';
 import { BackgroundSection } from './android/BackgroundSection';
@@ -39,17 +37,12 @@ import { SyncSection } from './android/SyncSection';
 export function SettingsSubScreen() {
   const navigation = useNavigation();
   const { params } = useRoute<RouteProp<RootStackParamList, 'SettingsSub'>>();
-  const mode = useEngineStore((s) => s.mode);
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const navClearance = useFloatingNavigationClearance();
   const [edit, setEdit] = useState<AndroidSettingFieldEdit | null>(null);
   const message = useMessageStore((s) => s.message);
   const clearMessage = useMessageStore((s) => s.clearMessage);
-
-  if (mode === 'unavailable') {
-    return <SettingsScreenContent page={params.section} onBack={() => navigation.goBack()} />;
-  }
 
   const section = params.section;
 

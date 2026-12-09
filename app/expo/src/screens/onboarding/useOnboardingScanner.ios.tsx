@@ -2,7 +2,6 @@ import { useCallback, useRef } from 'react';
 import { Alert, Linking } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
-import { showUnavailable } from '@/shell/notice';
 import type { OnboardingScannerController } from './useOnboardingScanner.types';
 
 export function useOnboardingScanner({
@@ -18,10 +17,7 @@ export function useOnboardingScanner({
   const scanningRef = useRef(false);
 
   const openScanner = useCallback(() => {
-    if (!isLive) {
-      showUnavailable();
-      return;
-    }
+    if (!isLive) return;
     if (scanningRef.current) return;
     scanningRef.current = true;
     void unicEngineNative

@@ -14,15 +14,10 @@ import { useEngineStore } from "@/engine/store";
 import { useTheme } from "@/hooks/useTheme";
 import { MigrationSetupScreen } from "@/screens/setup/MigrationSetupScreen";
 import { OnboardingScreen } from "@/screens/OnboardingScreen";
-import { OnboardingPreviewScreen } from "@/screens/OnboardingPreviewScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { SettingsSubScreen } from "@/screens/settings/SettingsSubScreen";
-import { ConnectionPreviewScreen } from "@/screens/ConnectionPreviewScreen";
 import { MainScreen } from "./MainScreen";
-import {
-  SafeAreaInsetsContext,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SendSheetHost } from "@/screens/SendSheetHost";
 import { PairingApprovalHost } from "@/screens/pairing/PairingApprovalHost";
 import { AndroidUpdateHost } from "@/updates/AndroidUpdateHost";
@@ -144,16 +139,6 @@ export function AppNavigator() {
         >
           <Stack.Screen name="Main" component={MainScreen} />
           <Stack.Screen
-            name="OnboardingPreview"
-            component={OnboardingPreviewScreen}
-            options={{ presentation: "fullScreenModal" }}
-          />
-          <Stack.Screen
-            name="ConnectionPreview"
-            component={ConnectionPreviewScreen}
-            options={{ presentation: "fullScreenModal" }}
-          />
-          <Stack.Screen
             name="Settings"
             component={SettingsScreen}
             options={
@@ -204,31 +189,27 @@ export function AppNavigator() {
     </>
   );
 
-  if (mode === "live") {
-    return <AndroidUpdateHost>{navigator}</AndroidUpdateHost>;
-  }
-
-  return (
-    <View
-      style={{
-        flex: 1,
-        paddingTop: insets.top,
-        backgroundColor: theme.colors.background,
-      }}
-    >
+  if (mode === "unavailable") {
+    return (
       <View
-        style={{ padding: 8, backgroundColor: theme.colors.accentContainer }}
+        style={{
+          flex: 1,
+          paddingTop: insets.top,
+          paddingHorizontal: 24,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: theme.colors.background,
+        }}
       >
         <Text
-          testID="shell-banner"
-          style={{ color: theme.colors.onAccentContainer, textAlign: "center" }}
+          testID="engine-unavailable"
+          style={{ color: theme.colors.textPrimary, fontSize: 16, textAlign: "center" }}
         >
-          {t("shell:banner")}
+          {t("shell:unavailable")}
         </Text>
       </View>
-      <SafeAreaInsetsContext.Provider value={{ ...insets, top: 0 }}>
-        {navigator}
-      </SafeAreaInsetsContext.Provider>
-    </View>
-  );
+    );
+  }
+
+  return <AndroidUpdateHost>{navigator}</AndroidUpdateHost>;
 }

@@ -2,7 +2,12 @@ import { memo, useCallback, useEffect, useState } from 'react';
 import { useMaterialColors } from '@expo/ui/jetpack-compose';
 import { useTranslation } from 'react-i18next';
 
-import { type SmoothnessSnapshot, unicEngineNative } from '@/engine/nativeModule';
+import {
+  isDemoRuntime,
+  resetDemoRuntime,
+  type SmoothnessSnapshot,
+  unicEngineNative,
+} from '@/engine/nativeModule';
 import { useMessageStore } from '@/stores/messageStore';
 import { SettingsSectionItem } from '../SettingsSectionItem';
 import { SettingsListRow } from './SettingsListRow';
@@ -162,6 +167,21 @@ export const DeveloperSection = memo(function DeveloperSection() {
           ))
         )}
       </SettingsSectionItem>
+
+      {isDemoRuntime() ? (
+        <SettingsSectionItem variant="grouped" title={t('shell:title')}>
+          <SettingsListRow
+            key="demo-reset"
+            testID="developer-demo-reset"
+            icon={ICONS.refresh}
+            title={t('shell:reset')}
+            onPress={() => {
+              resetDemoRuntime();
+              showMessage(t('shell:reset'), 'info');
+            }}
+          />
+        </SettingsSectionItem>
+      ) : null}
     </>
   );
 });

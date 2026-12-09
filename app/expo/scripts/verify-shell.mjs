@@ -132,6 +132,7 @@ try {
   if (Object.keys(pkg.dependencies).some((name) => name !== "expo-camera" && forbidden.test(name)))
     throw new Error("Integration package in dependencies");
   run("types", ["node_modules/typescript/bin/tsc", "--noEmit"]);
+  run("designspec", ["scripts/designspec/run.mjs"]);
   run("search-tab-patch", [
     "scripts/patch-react-native-screens-search-tab.cjs",
   ]);
@@ -170,6 +171,13 @@ try {
       )
     )
       throw new Error(`Legacy runtime in ${platform} bundle`);
+    if (
+      process.env.UNIC_MOBILE_VARIANT === "production" &&
+      sources.some((file) =>
+        /(?:^|\/)src\/engine\/(?:demo(?:Runtime|Fixtures)\.ts|demoSeed.*\.json)$/.test(file),
+      )
+    )
+      throw new Error(`Demo runtime leaked into production ${platform} bundle`);
     const checksums =
       bundleFiles
         .map((file) => `${hash(readFileSync(file))}  ${relative(root, file)}`)

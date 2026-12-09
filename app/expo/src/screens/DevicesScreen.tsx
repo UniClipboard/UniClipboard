@@ -25,7 +25,6 @@ import {
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
 import { SettingsPage } from '@/screens/settings/SettingsPage';
-import { showUnavailable } from '@/shell/notice';
 import { PairingScanner } from './PairingScanner';
 
 export function DevicesScreen(_props: SpaceDeviceTarget) {
@@ -73,36 +72,6 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
       Alert.alert(pair('actionFailed'), errorText(error));
     }
   };
-
-  if (mode !== 'live') {
-    return (
-      <SettingsPage
-        title={t('home:nav.devices')}
-        groups={[
-          {
-            title: t('settings:syncChannel.title'),
-            footer: t('shell:unavailable'),
-            rows: [
-              {
-                id: 'devices-add',
-                title: t('shell:addConnection'),
-                onPress: () => navigation.navigate('ConnectionPreview'),
-              },
-            ],
-          },
-          {
-            title: t('shell:demoDevices'),
-            rows: ['demoMac', 'demoPhone'].map((device, index) => ({
-              id: `device-${index}`,
-              title: pair(device),
-              value: t('shell:disconnected'),
-              onPress: showUnavailable,
-            })),
-          },
-        ]}
-      />
-    );
-  }
 
   const store = useEngineStore.getState();
   const pendingDevices = devices.filter(needsDeviceApproval);

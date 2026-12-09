@@ -71,7 +71,6 @@ import {
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
 import { SettingsSectionItem, useSettingsSectionRowColors } from '@/screens/settings/SettingsSectionItem';
 import { SettingsListRow } from '@/screens/settings/android/SettingsListRow';
-import { showUnavailable } from '@/shell/notice';
 import { useMessageStore } from '@/stores/messageStore';
 import { MATERIAL_SEED_COLOR } from '@/theme/colors';
 import { PairingScanner } from './PairingScanner';
@@ -466,56 +465,6 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
     top: 8,
     bottom: insets.bottom + navClearance + 40,
   };
-
-  if (mode !== 'live') {
-    return (
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: c.background }]}
-        edges={[]}
-      >
-        <Host
-          style={styles.container}
-          colorScheme={theme.isDark ? 'dark' : 'light'}
-          seedColor={MATERIAL_SEED_COLOR}
-        >
-          <LazyColumn
-            modifiers={[fillMaxSize()]}
-            contentPadding={contentPadding}
-            verticalArrangement={{ spacedBy: 16 }}
-          >
-            <SettingsSectionItem
-              variant="grouped"
-              title={t('settings:syncChannel.title')}
-              footer={t('shell:unavailable')}
-            >
-              <SettingsListRow
-                key="devices-add"
-                testID="devices-add"
-                icon={ICONS.add}
-                title={t('shell:addConnection')}
-                trailing="chevron"
-                onPress={() => navigation.navigate('ConnectionPreview')}
-              />
-            </SettingsSectionItem>
-            <SettingsSectionItem variant="grouped" title={t('shell:demoDevices')}>
-              {(['demoMac', 'demoPhone'] as const).map((device, index) => (
-                <SettingsListRow
-                  key={device}
-                  testID={`device-${index}`}
-                  icon={device === 'demoMac' ? ICONS.device : ICONS.phone}
-                  iconTone="muted"
-                  title={pair(device)}
-                  description={t('shell:disconnected')}
-                  trailing="chevron"
-                  onPress={showUnavailable}
-                />
-              ))}
-            </SettingsSectionItem>
-          </LazyColumn>
-        </Host>
-      </SafeAreaView>
-    );
-  }
 
   const store = useEngineStore.getState();
   const pendingDevices = devices.filter(needsDeviceApproval);

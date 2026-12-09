@@ -10,18 +10,24 @@ name: Live Engine history intake and search
           visible:
             id: settings-auto-push
           timeout: 20000
-      - runFlow:
-          when:
-            visible:
-              id: settings-auto-push
-              checked: true
+      # A simulator can cancel a tap before touch-up. Retry the switch assertion once.
+      - retry:
+          maxRetries: 1
           commands:
-            - tapOn:
+            - runFlow:
+                when:
+                  visible:
+                    id: settings-auto-push
+                    checked: true
+                commands:
+                  - tapOn:
+                      id: settings-auto-push
+                      checked: true
+                      point: "91%,50%"
+                      optional: true
+            - assertVisible:
                 id: settings-auto-push
-                point: "91%,50%"
-      - assertVisible:
-          id: settings-auto-push
-          checked: false
+                checked: false
       - tapOn: "^(Clipboard|剪贴板)$"
       - launchApp:
           appId: app.uniclipboard.e2e.clipboard

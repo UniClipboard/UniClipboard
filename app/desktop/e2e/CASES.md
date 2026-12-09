@@ -40,7 +40,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [history-smart-previews](#history-smart-previews) | process | Verify local verification code, color, JSON and QR code enrichment through production history. |
 | [i18n](#i18n) | view | Exercise six language catalogues through the shared desktop composition. |
 | [idle-event-wakeup](#idle-event-wakeup) | native | Verify native service event and content completion delivery. |
-| [image-previews](#image-previews) | process | Exercise thumbnail ownership, original selection, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads. |
+| [image-previews](#image-previews) | process | Exercise the shared image format policy, thumbnail ownership, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads. |
 | [incremental-browsing](#incremental-browsing) | process | Multi-page production browsing, idle request timeline, coalescing, selection and cancellation. |
 | [interaction-motion](#interaction-motion) | view | Fixed-source 0.98 button press/release, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [pairing-inline-approval](#pairing-inline-approval) | native | Approve an incoming device from the invitation page of the real Desktop. |
@@ -924,9 +924,9 @@ screenshot changed
 
 Bounded history image previews
 
-Steps: Submit synthetic PNG and JPEG-file history, prefetch both production views, switch selection and reread stored bytes, repaint the selected preview in software and count concurrent image-body readers.
+Steps: Submit the seven clipboard image formats and matching files, including still and animated WebP and a BMP file. Preview each in the GUI and Quick Panel, compare exported bytes, then verify thumbnail and selected preview transitions and count concurrent image-body readers.
 
-Expected: Neighbor thumbnails are bounded; selected images keep original dimensions; old selections downgrade; original bytes and EXIF orientation remain correct; software repaint preserves the selected preview and its decoded CPU pixels; image-body consumption and response ownership are serial; selected work wins queued neighbors; cancellation and shutdown return slots; thumbnail input streams through bounded reads; malformed streams are rejected.
+Expected: Each format displays in both views with original dimensions; animated previews show their first frame; export preserves exact bytes; neighbor thumbnails are bounded; old selections downgrade; EXIF orientation remains correct; software repaint preserves decoded CPU pixels; response ownership is serial; selected work wins queued neighbors; cancellation and shutdown return slots; malformed or over-limit streams are rejected.
 
 Forbidden: Full rasters for every neighbor, changed clipboard payloads, stale selection tiers, skipped assertions or missing receipt.
 

@@ -38,14 +38,14 @@ type deviceInfoTestTransport struct {
 	stripDeviceInfoCap       atomic.Bool
 	stripOriginalImagesCap   bool
 	stripOriginalImagesV2Cap bool
-	dropOwnDeviceInfo        atomic.Bool
 	blocked                  atomic.Bool
 
-	mu                  sync.Mutex
-	conns               map[net.Conn]struct{}
-	inbound             []wireFrameRecord
-	injectQueue         [][]byte
-	injectAfterDevQueue [][]byte
+	mu                    sync.Mutex
+	conns                 map[net.Conn]struct{}
+	inbound               []wireFrameRecord
+	injectQueue           [][]byte
+	injectAfterDevQueue   [][]byte
+	deviceInfoReplacement []byte
 }
 
 func newDeviceInfoTestTransport(t *testing.T) *deviceInfoTestTransport {
@@ -101,6 +101,25 @@ func (tr *deviceInfoTestTransport) queueAfterDeviceInfoFrame(v any) {
 	tr.mu.Lock()
 	tr.injectAfterDevQueue = append(tr.injectAfterDevQueue, frameControlJSON(v))
 	tr.mu.Unlock()
+}
+
+func (tr *deviceInfoTestTransport) setDeviceInfoReplacement(payloads ...string) {
+	var frames []byte
+	for _, payload := range payloads {
+		frames = append(frames, frameControlRaw([]byte(payload))...)
+	}
+	tr.mu.Lock()
+	tr.deviceInfoReplacement = frames
+	tr.mu.Unlock()
+}
+
+func (tr *deviceInfoTestTransport) replacementFor(typ string) []byte {
+	if typ != "device_info" {
+		return nil
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return tr.deviceInfoReplacement
 }
 
 func (tr *deviceInfoTestTransport) drainQueuedFrames() [][]byte {
@@ -242,8 +261,9 @@ func (c *deviceInfoConn) Read(p []byte) (int, error) {
 			}
 		}
 
-		drop := envelope.T == "device_info" && c.tr.dropOwnDeviceInfo.Load()
-		if !drop {
+		if replacement := c.tr.replacementFor(envelope.T); len(replacement) != 0 {
+			c.readBuf = append(c.readBuf, replacement...)
+		} else {
 			c.readBuf = append(c.readBuf, hdr[:]...)
 			c.readBuf = append(c.readBuf, payload...)
 		}
@@ -744,8 +764,7 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 	t.Run("unknown-and-missing-fields-normalize", func(t *testing.T) {
 		trA := newDeviceInfoTestTransport(t)
 		trB := newDeviceInfoTestTransport(t)
-		trA.dropOwnDeviceInfo.Store(true)
-		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":"watch","os":"plan9"}`))
+		trA.setDeviceInfoReplacement(`{"t":"device_info","kind":"watch","os":"plan9"}`)
 
 		dirA, dirB := t.TempDir(), t.TempDir()
 		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
@@ -761,8 +780,10 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 
 		// Reconnect on a new session with missing kind field -> replaces both fields together.
 		_ = b.e.Close(bg)
-		trA.queueInboundRaw([]byte(`{"t":"device_info","os":`))
-		trA.queueInboundRaw([]byte(`{"t":"device_info","os":"linux"}`))
+		trA.setDeviceInfoReplacement(
+			`{"t":"device_info","os":`,
+			`{"t":"device_info","os":"linux"}`,
+		)
 		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
 		start(t, b2)
 		_ = a.e.NotifyNetworkChanged(bg)

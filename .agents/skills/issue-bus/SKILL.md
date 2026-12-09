@@ -24,7 +24,7 @@ description: Scan the unic GitHub Issue Bus, warn about expired claims, and take
 | 无标记 / `released` | 待认领 | 含 `bug` 且未打阻断标签（`status:needs-decision` / `status:blocked`）且无关联开放 PR → `claim_ready` |
 | `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **30 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
 | `warned` | 已发出超时接管倒计时 | 默认宽限期 **15 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
-| `pr_opened` | A PR is open. Record its number in `pr` and apply `status:ready-for-test`. | A merged PR goes to `status:verified` and uses `Fixes #` to close the issue. Closing an unmerged PR requeues the issue to `status:triage` (`released`). Maintainers can also requeue it with `/requeue` or `/resume`. |
+| `pr_opened` | A PR is open. Record its number in `pr` and apply `status:ready-for-test`. | A PR merged into the default branch closes its linked issue after applying `status:verified`, if the issue is ready for test, in progress, or already verified and has no blocking label. Use `Fixes #<num>` to create the link. Closing an unmerged PR requeues the issue to `status:triage` (`released`). Maintainers can also requeue it with `/requeue` or `/resume`. |
 | `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板；维护者拍板后在评论中附 `/resume`（或 `/requeue`），或直接移除 `status:needs-decision` 切回 `status:triage`，由 `.github/workflows/issue-bus-resume.yml` + L0 扫描器自动重新入队（无需敲 CLI） |
 
 ## 二、L0 确定性巡检与有界并发派发（省 Token + 高吞吐）

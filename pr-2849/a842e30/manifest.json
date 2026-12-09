@@ -1,0 +1,145 @@
+{
+  "generatedAt": "2026-12-09T03:04:47Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史工作区的传输任务入口环形图标缩小并适配紧凑条，完成状态改用新的状态色；同时新增图标尺寸一致性设计规范。",
+  "changedFiles": [
+    "app/desktop/AGENTS.md",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/icon_size.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "传输任务入口的环形进度、中心图 glyph 和完成状态颜色发生变化；新增的 transfer-done 场景锚点也指向此入口。"
+    },
+    {
+      "surface": "设计规范 / 导航与工具栏图标",
+      "reason": "新增图标填充占比与同容器兄弟图标尺寸一致性检查，并为其增加规则和测试；这是规范门禁变化，不对应额外的可见页面。"
+    }
+  ],
+  "reviewHints": [
+    "检查传输任务入口的环形进度与中心 glyph 是否仍清晰、居中，紧凑条尺寸下尤其注意辨识度。",
+    "检查完成状态的新状态色在浅色和深色主题下是否清楚且符合整体色彩语义。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-transfer-light",
+      "title": "历史工作区传输任务入口（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.0501489939999997,
+      "mp4": "history-transfer-light.mp4",
+      "gif": "history-transfer-light.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "查看导航栏图标尺寸及传输任务入口的可见状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "对照侧栏中同组入口，检查图标清晰度与尺寸协调性。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于浅色历史工作区，检查导航区域布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看导航栏图标尺寸及传输任务入口的可见状态。",
+          "target": "history-transfer-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停历史入口，观察导航图标在当前状态下的呈现。",
+          "target": "历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对照侧栏中同组入口，检查图标清晰度与尺寸协调性。",
+          "target": "history-transfer-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-transfer-dark",
+      "title": "历史工作区传输任务入口（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.951338518,
+      "mp4": "history-transfer-dark.mp4",
+      "gif": "history-transfer-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前深色主题下历史列表的视觉状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "检查可见环形进度、完成状态色及紧凑 glyph 的辨识度。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色历史工作区当前布局与可见条目。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前深色主题下历史列表的视觉状态。",
+          "target": "history-transfer-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中包含多个文件的历史条目，查看相关详情。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察选中条目后的详情区域是否呈现传输任务入口。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查可见环形进度、完成状态色及紧凑 glyph 的辨识度。",
+          "target": "history-transfer-dark-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

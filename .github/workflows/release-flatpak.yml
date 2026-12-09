@@ -47,7 +47,7 @@ jobs:
           run-attempt: ${{ inputs.release_run_attempt }}
           channel: flatpak
           publish: ${{ inputs.publish }}
-      - name: Build the first-party Flatpak bundle
+      - name: Build and lint the first-party Flatpak bundle
         env:
           ARCH: ${{ matrix.arch }}
           TAG: ${{ steps.release.outputs.tag }}
@@ -55,6 +55,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak flatpak-builder
           flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak --user install -y flathub org.flatpak.Builder
+          flatpak run --command=flatpak-builder-lint org.flatpak.Builder appstream \
+            dist/channel/flatpak/app.uniclipboard.desktop.metainfo.xml
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           mkdir -p dist/bundles
           flatpak-builder --user --install-deps-from=flathub --default-branch=stable \

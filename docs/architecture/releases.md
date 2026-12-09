@@ -30,6 +30,7 @@ paths:
   - .github/workflows/pr-checks.yml
   - .github/workflows/codeql.yml
   - .github/workflows/release-desktop.yml
+  - .github/workflows/deploy-docs-cloudflare.yml
   - .github/workflows/record-desktop-acceptance.yml
   - .github/workflows/prepare-legacy-desktop-alpha.yml
   - .github/workflows/native-desktop-acceptance.yml
@@ -447,6 +448,15 @@ The registered CLI build entry can also call `native-desktop-acceptance.yml` to 
 The controller uses the maintained boto3 SDK with create-only conditional R2 writes and byte-for-byte read-back. It checks all existing objects before the first write. Four workers handle independent object checks, missing object uploads and public origin read-backs. It reuses objects whose bytes passed preflight. The catalogue and successful publication receipt remain immutable objects. It checks the deployed FlareRelease contract, authenticates with Cloudflare Access service credentials and registers the six updater archives through the existing API. The Production environment pins the R2 endpoint. When dedicated S3 credentials are absent, the controller verifies the existing Cloudflare token and derives the SigV4 key in memory for the configured account’s default-jurisdiction endpoint. The read-only preflight compares the full bytes of a known v1 object with its accepted hash and checks both numbered contracts. Numbered Desktop registration accepts up to 640 MiB for the updater set and 512 MiB per artifact. All other formats remain downloadable immutable objects. Registration does not change a channel.
 
 Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The joint workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
+
+After Stable channel read-back and GitHub Release publication succeed, the
+Desktop delivery workflow dispatches a separate Stable documentation run
+from the repository's default branch. This applies to both standalone and
+joint Desktop promotion. The release summary links the documentation run.
+A repeated promotion reuses the run associated with its Desktop release tag.
+Dispatch failures leave Desktop package delivery eligible to proceed. Rerun
+the dispatch job after a dispatch failure. Rerun a failed documentation
+deployment from its link.
 
 #### Recover registration from an existing draft
 

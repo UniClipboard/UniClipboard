@@ -388,6 +388,42 @@ jobs:
             dist/github-page/SHA256SUMS.txt
             dist/catalogue/release-manifest.json
           if-no-files-found: warn
+  dispatch-stable-docs:
+    needs: deliver
+    if: >-
+      !cancelled() && needs.deliver.result == 'success' &&
+      inputs.operation == 'promote' && inputs.channel == 'stable' &&
+      needs.deliver.outputs.published_tag != '' && github.repository == 'UniClipboard/UniClipboard'
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch stable docs from the default branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG_NAME: ${{ needs.deliver.outputs.published_tag }}
+        run: |
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/deploy-docs-cloudflare.yml"
+          run_url=$(gh api --paginate --slurp "$workflow/runs?per_page=100" |
+            jq -r --arg title "Stable docs for $TAG_NAME" \
+              'first(.[].workflow_runs[] | select(.display_title == $title) | .html_url) // empty')
+          if [[ -z "$run_url" ]]; then
+            run_url=$(gh api --method POST "$workflow/dispatches" \
+              --header "X-GitHub-Api-Version: 2026-03-10" \
+              --raw-field "ref=$DEFAULT_BRANCH" \
+              --raw-field "inputs[environment]=stable" \
+              --raw-field "inputs[desktop_release_tag]=$TAG_NAME" |
+              jq -er '.html_url')
+          fi
+          printf 'Stable documentation for %s — [deployment run](%s)\n' "$TAG_NAME" "$run_url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record documentation dispatch failure
+        if: failure()
+        run: |
+          echo 'Stable documentation dispatch failed. Rerun this job to check for an existing deployment and retry dispatch.' >> "$GITHUB_STEP_SUMMARY"
   dispatch-gitcode-mirror:
     needs: deliver
     if: ${{ success() && !inputs.joint && needs.deliver.outputs.published_tag != '' && github.repository == 'UniClipboard/UniClipboard' }}

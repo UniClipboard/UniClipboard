@@ -213,6 +213,10 @@ func attachFixtureTransferDone(t *testing.T, d *viewState) {
 			Progress:    engine.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
+	// Pin the auto-hide deadline far in the future so reusing this fixture
+	// across all 24 locale/viewport/scale cells under -race never expires the
+	// 8s transferRecentBannerWindow mid-matrix.
+	live.transferAutoHideAt = time.Now().Add(time.Hour)
 	d.live = live
 }
 

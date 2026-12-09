@@ -1,0 +1,165 @@
+{
+  "generatedAt": "2026-12-09T03:46:35Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史工作区的传输任务触发器环形图标缩小并适配紧凑条，成功状态改用 lime 文本色，同时新增图标尺寸一致性门禁。",
+  "changedFiles": [
+    "app/desktop/AGENTS.md",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/icon_size.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history：传输任务触发器",
+      "reason": "传输触发器的环形尺寸、描边、中心符号及成功状态颜色发生变化；新增 history:transfer-done 场景锚点。"
+    },
+    {
+      "surface": "navigation / toolbar 图标尺寸规范",
+      "reason": "新增图标填充比例与同容器兄弟图标尺寸一致性检查，可能影响导航栏或工具栏图标的视觉验收。"
+    }
+  ],
+  "reviewHints": [
+    "在历史工作区检查传输任务图标在常规与紧凑条中的尺寸、描边及中心符号是否清晰且居中。",
+    "分别检查浅色与深色主题下成功状态的 lime 色可辨识度，并留意其他导航图标是否显得过大或过小。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-transfer-light",
+      "title": "历史工作区传输任务触发器（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.752128542,
+      "mp4": "history-transfer-light.mp4",
+      "gif": "history-transfer-light.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前页面，查看传输任务触发器与侧栏图标的可见状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看侧栏图标外观，并与触发器环形图标比较。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "检查触发器环形图标尺寸、状态符号及成功状态文本颜色。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先观察浅色历史工作区及侧栏导航图标。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前页面，查看传输任务触发器与侧栏图标的可见状态。",
+          "target": "history-transfer-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停历史导航图标，作为侧栏图标尺寸的对照。",
+          "target": "历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看侧栏图标外观，并与触发器环形图标比较。",
+          "target": "history-transfer-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，查看其相关任务状态展示。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查触发器环形图标尺寸、状态符号及成功状态文本颜色。",
+          "target": "history-transfer-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-transfer-dark",
+      "title": "历史工作区传输任务触发器（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.762079901,
+      "mp4": "history-transfer-dark.mp4",
+      "gif": "history-transfer-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-transfer-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录深色主题下侧栏、历史列表和详情区域的整体视觉比例。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-transfer-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "查看图标与 lime 成功状态文本在深色主题下的对比及尺寸观感。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先检查当前历史工作区与详情栏的可见状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下侧栏、历史列表和详情区域的整体视觉比例。",
+          "target": "history-transfer-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停含多个文件的历史项，观察传输任务触发器在紧凑条中的呈现。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开文件交付历史项，检查详情中的传输任务图标与成功状态色。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看图标与 lime 成功状态文本在深色主题下的对比及尺寸观感。",
+          "target": "history-transfer-dark-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

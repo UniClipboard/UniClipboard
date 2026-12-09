@@ -45,6 +45,7 @@
 
 ## Neden Unic
 
+- **6 platformun tamamında tam kapsam**: Windows, macOS, Linux, iOS, Android ve CLI desteğiyle masaüstü bilgisayarlardan telefonlara, terminallerden başsız sunuculara kadar tüm cihazlarınızı tek araçta buluşturur.
 - **Tek makinede harika, tümünde sorunsuz**: Kutudan çıktığı anda yerel geçmiş araması, Hızlı Panel, otomatik etiketler ve bağlantı önizlemeleri — ayrıca daha fazla cihaz eklediğinizde metin, görsel, dosya ve klasörler için platformlar arası eşitleme.
 - **Gerçekten yerel, Electron yok**: Go çekirdeği ve yerel masaüstü arayüzüyle geliştirilmiştir. Ana pencereyi kapatmak sürecini sonlandırır ve `unicd` başsız (headless) makinelerde tek başına da çalışabilir.
 - **Oturum açmak gerekmez**: Yerel geçmişi ve eşleştirilmiş cihazlar arasında uçtan uca şifreli eşitlemeyi oturum açmadan kullanabilirsiniz. Pano geçmişi cihazlarınızda kalır. Çevrimdışı cihazlara gönderim için Unic Cloud'da oturum açıp resmî Hybrid Relay özelliğini etkinleştirebilirsiniz. Bu hizmet, kötüye kullanımı önlemek için kimlik doğrulaması gerektirir ve alıcı cihaz çevrimdışıyken şifreli içeriği geçici olarak saklar.

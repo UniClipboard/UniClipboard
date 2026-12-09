@@ -22,6 +22,7 @@ var roleByName = map[string]ui.Role{
 	"menu":          ui.RoleMenu,
 	"popup":         ui.RolePopup,
 	"toolbar":       ui.RoleToolbar,
+	"navigation":    ui.RoleNavigation,
 	"heading":       ui.RoleHeading,
 }
 

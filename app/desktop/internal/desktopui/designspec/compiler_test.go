@@ -50,6 +50,11 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			ContrastEnabled:        true,
 			MinContrastRatio:       3.0,
 			ContrastRoles:          []string{"button"},
+			IconSizeEnabled:        true,
+			IconSizeContainerRoles: []string{"navigation", "toolbar"},
+			IconSizeRGBThreshold:   24,
+			MaxIconFillRatio:       0.56,
+			MaxIconSiblingRatio:    1.30,
 		},
 	}
 	interactions := InteractionsFile{
@@ -136,6 +141,20 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 		{
 			name:   "max_single_line_ink_ratio_too_high",
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.MaxSingleLineInkRatio = 0.95 },
+		},
+		{
+			name:   "max_icon_fill_ratio_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.MaxIconFillRatio = 0.75 },
+		},
+		{
+			name:   "max_icon_sibling_ratio_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.MaxIconSiblingRatio = 1.60 },
+		},
+		{
+			name: "icon_size_container_roles_empty",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Pixel.IconSizeContainerRoles = nil
+			},
 		},
 	}
 
@@ -419,5 +438,56 @@ func TestControlTextFitAndKeycapGuards(t *testing.T) {
 		if !strings.Contains(formatted, want) {
 			t.Fatalf("expected %s in violations, got:\n%s", want, formatted)
 		}
+	}
+}
+
+func TestIconSizeFillAndSiblingParity(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Scene: "history", Theme: "light", Locale: "zh-CN", Viewport: Viewport{Name: "default", Width: 60, Height: 220}, Scale: 1}
+	nodes := []ui.AccessInfo{
+		{Role: ui.RoleNavigation, Name: "工作区", Bounds: ui.Rect{X: 0, Y: 0, W: 58, H: 220}},
+		{Role: ui.RoleButton, Name: "历史", Bounds: ui.Rect{X: 7, Y: 8, W: 44, H: 44}},
+		{Role: ui.RoleButton, Name: "设备, 2", Bounds: ui.Rect{X: 7, Y: 58, W: 44, H: 44}},
+		{Role: ui.RoleButton, Name: "传输任务", Bounds: ui.Rect{X: 7, Y: 108, W: 44, H: 44}},
+		{Role: ui.RoleButton, Name: "设置", Bounds: ui.Rect{X: 7, Y: 158, W: 44, H: 44}},
+	}
+
+	makeRailImg := func(transferHalf int) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 60, 220))
+		fillRect(img, image.Rect(0, 0, 60, 220), color.RGBA{239, 239, 242, 255})
+		// Three normal 18x18 icons centered in 44x44 buttons.
+		for _, y0 := range []int{8, 58, 158} {
+			cx, cy := 7+22, y0+22
+			fillRect(img, image.Rect(cx-9, cy-9, cx+9, cy+9), color.RGBA{80, 80, 88, 255})
+		}
+		// Corner notification badge on "设备, 2" overlapping top-right of icon must not trigger false positive.
+		fillRect(img, image.Rect(7+27, 58+2, 7+42, 58+17), color.RGBA{220, 48, 48, 255})
+		// Transfer button icon centered at (29, 130).
+		fillRect(img, image.Rect(29-transferHalf, 130-transferHalf, 29+transferHalf, 130+transferHalf), color.RGBA{60, 99, 0, 255})
+		return img
+	}
+
+	// Uniform 18x18 icon (half=9) passes cleanly even with top-right badge on sibling.
+	if vs := EvaluateIconSize(compiled, ctx, makeRailImg(9), nodes); len(vs) != 0 {
+		t.Fatalf("expected 0 violations for uniform rail icons, got:\n%s", FormatViolations(vs))
+	}
+
+	// Oversized 28x28 transfer icon (half=14) trips both SPEC-PIX-ICON-FILL and SPEC-PIX-ICON-PARITY.
+	vs := EvaluateIconSize(compiled, ctx, makeRailImg(14), nodes)
+	formatted := FormatViolations(vs)
+	for _, want := range []string{"SPEC-PIX-ICON-FILL", "SPEC-PIX-ICON-PARITY", "传输任务"} {
+		if !strings.Contains(formatted, want) {
+			t.Fatalf("expected %s for oversized transfer icon, got:\n%s", want, formatted)
+		}
+	}
+
+	// Undersized 10x10 transfer icon (half=5) trips SPEC-PIX-ICON-PARITY.
+	underVs := EvaluateIconSize(compiled, ctx, makeRailImg(5), nodes)
+	if len(underVs) != 1 || underVs[0].SpecID != "SPEC-PIX-ICON-PARITY" {
+		t.Fatalf("expected 1 SPEC-PIX-ICON-PARITY for undersized icon, got:\n%s", FormatViolations(underVs))
 	}
 }

@@ -35,6 +35,8 @@ const (
 	MinLegalContrastRatio          = 3.0
 	MaxLegalSingleLineInkRatio     = 0.78
 	MaxLegalVerticalBleedInsetDIP  = 2.0
+	MaxLegalIconFillRatio          = 0.60
+	MaxLegalIconSiblingRatio       = 1.35
 	MaxLegalCueHeightToleranceDIP  = 0.5
 	MaxLegalCueControlToleranceDIP = 0.5
 	MaxLegalCueAlignToleranceDIP   = 0.5
@@ -87,6 +89,11 @@ type PixelSpec struct {
 	ContrastEnabled        bool     `toml:"contrast_enabled"`
 	MinContrastRatio       float64  `toml:"min_contrast_ratio"`
 	ContrastRoles          []string `toml:"contrast_roles"`
+	IconSizeEnabled        bool     `toml:"icon_size_enabled"`
+	IconSizeContainerRoles []string `toml:"icon_size_container_roles"`
+	IconSizeRGBThreshold   int      `toml:"icon_size_rgb_threshold"`
+	MaxIconFillRatio       float32  `toml:"max_icon_fill_ratio"`
+	MaxIconSiblingRatio    float32  `toml:"max_icon_sibling_ratio"`
 }
 
 // LawsFile is the top-level schema for laws.toml.
@@ -240,18 +247,19 @@ type CuesFile struct {
 
 // CompiledSpec is the validated, executable representation of the design spec.
 type CompiledSpec struct {
-	Laws               LawsFile
-	Interactions       []InteractionSpec
-	Scenes             []SceneSpec
-	CueProfile         CueCapsuleProfile
-	CueScenes          []CueSceneSpec
-	CueTransitions     []CueTransitionSpec
-	CueMorphs          []CueMorphSpec
-	LightCueBackdrop   ui.Color
-	DarkCueBackdrop    ui.Color
-	ControlHeightRoles map[ui.Role]bool
-	TextBleedRoles     map[ui.Role]bool
-	ContrastRoles      map[ui.Role]bool
+	Laws                   LawsFile
+	Interactions           []InteractionSpec
+	Scenes                 []SceneSpec
+	CueProfile             CueCapsuleProfile
+	CueScenes              []CueSceneSpec
+	CueTransitions         []CueTransitionSpec
+	CueMorphs              []CueMorphSpec
+	LightCueBackdrop       ui.Color
+	DarkCueBackdrop        ui.Color
+	ControlHeightRoles     map[ui.Role]bool
+	TextBleedRoles         map[ui.Role]bool
+	ContrastRoles          map[ui.Role]bool
+	IconSizeContainerRoles map[ui.Role]bool
 }
 
 // LoadDir loads, parses, compiles, and validates all declarative specs in dir.
@@ -299,6 +307,10 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 	if err != nil {
 		return nil, err
 	}
+	iconContainerRoles, err := parseRoleSet("icon_size_container_roles", laws.Pixel.IconSizeContainerRoles)
+	if err != nil {
+		return nil, err
+	}
 	if err := validateInteractions(interactions); err != nil {
 		return nil, err
 	}
@@ -306,12 +318,13 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 		return nil, err
 	}
 	compiled := &CompiledSpec{
-		Laws:               laws,
-		Interactions:       interactions.Interactions,
-		Scenes:             scenes.Scenes,
-		ControlHeightRoles: heightRoles,
-		TextBleedRoles:     bleedRoles,
-		ContrastRoles:      contrastRoles,
+		Laws:                   laws,
+		Interactions:           interactions.Interactions,
+		Scenes:                 scenes.Scenes,
+		ControlHeightRoles:     heightRoles,
+		TextBleedRoles:         bleedRoles,
+		ContrastRoles:          contrastRoles,
+		IconSizeContainerRoles: iconContainerRoles,
 	}
 	if cues != nil {
 		lightBg, darkBg, err := validateCues(*cues)
@@ -410,6 +423,17 @@ func validateLaws(laws LawsFile) error {
 		}
 		if laws.Pixel.MaxSingleLineInkRatio <= 0 || laws.Pixel.MaxSingleLineInkRatio > MaxLegalSingleLineInkRatio {
 			return fmt.Errorf("SPEC_TAMPERED: max_single_line_ink_ratio=%.2f outside legal range (0, %.2f]", laws.Pixel.MaxSingleLineInkRatio, MaxLegalSingleLineInkRatio)
+		}
+	}
+	if laws.Pixel.IconSizeEnabled {
+		if len(laws.Pixel.IconSizeContainerRoles) == 0 {
+			return errors.New("SPEC_TAMPERED: icon_size_container_roles must not be empty when icon_size_enabled is true")
+		}
+		if laws.Pixel.MaxIconFillRatio <= 0 || laws.Pixel.MaxIconFillRatio > MaxLegalIconFillRatio {
+			return fmt.Errorf("SPEC_TAMPERED: max_icon_fill_ratio=%.2f outside legal range (0, %.2f]", laws.Pixel.MaxIconFillRatio, MaxLegalIconFillRatio)
+		}
+		if laws.Pixel.MaxIconSiblingRatio < 1.0 || laws.Pixel.MaxIconSiblingRatio > MaxLegalIconSiblingRatio {
+			return fmt.Errorf("SPEC_TAMPERED: max_icon_sibling_ratio=%.2f outside legal range [1.00, %.2f]", laws.Pixel.MaxIconSiblingRatio, MaxLegalIconSiblingRatio)
 		}
 	}
 	return nil

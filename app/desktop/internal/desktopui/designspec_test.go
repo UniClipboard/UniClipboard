@@ -16,6 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
+	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -74,6 +75,7 @@ func TestDesignSpecLaws(t *testing.T) {
 								MeasureText: measureSingleLineTextWidth,
 							})...)
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateIconSize(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 							if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
 								safeID := strings.ReplaceAll(sc.ID, ":", "_")
@@ -141,6 +143,8 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 			d.openTagEditor()
 		case page == "history" && subTab == "send-picker":
 			d.dockPickerOpen = true
+		case page == "history" && subTab == "transfer-done":
+			attachFixtureTransferDone(t, d)
 		}
 	}
 	tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, opts)
@@ -149,6 +153,31 @@ func renderDesignSpecScene(t *testing.T, sceneID, theme, locale string, vp desig
 	}
 	tt.Frame()
 	return tt, d.tr
+}
+
+func attachFixtureTransferDone(t *testing.T, d *viewState) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	live := newMockLiveState(ctx, cancel, d)
+	t.Cleanup(live.stopWake)
+	nowMs := time.Now().UnixMilli()
+	live.applyOperations([]engine.Operation{{
+		ID:          "op-designspec-transfer-done",
+		Kind:        engine.OperationReceive,
+		Phase:       engine.PhaseCompleted,
+		CreatedAtMs: nowMs,
+		UpdatedAtMs: nowMs,
+		Receive: &engine.ReceiveOperation{
+			BackendID:   engine.BackendTailcat,
+			PeerID:      "dev-mac",
+			State:       engine.ReceiveCommitted,
+			ContentKind: "file",
+			FileCount:   1,
+			Progress:    engine.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
+		},
+	}})
+	d.live = live
 }
 
 type textMeasureKey struct {

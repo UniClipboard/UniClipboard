@@ -1,0 +1,164 @@
+{
+  "generatedAt": "2026-12-09T10:20:50Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "扩展历史记录与快捷面板的图片预览格式支持，并调整单文件图片预览的大小限制。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/image-previews.txtar",
+    "app/desktop/internal/desktopui/acceptance_images_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_images.go",
+    "app/desktop/internal/desktopui/live_original_images.go",
+    "app/desktop/internal/desktopui/live_original_images_darwin.go",
+    "app/desktop/internal/desktopui/live_original_images_other.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "历史工作区的图片文件识别和预览大小判断逻辑发生变化；宿主可展示历史图片条目的详情预览。"
+    },
+    {
+      "surface": "quick-panel",
+      "reason": "改动覆盖快捷面板中的图片预览；宿主支持展示快捷面板图片条目。"
+    }
+  ],
+  "reviewHints": [
+    "检查历史工作区选中图片条目后，详情预览是否可见且布局正常。",
+    "检查快捷面板选中图片条目后，预览内容与图片条目匹配；宿主离线合成数据不能验证真实服务读取、原始字节导出或各格式解码策略。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "历史图片条目与详情预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.392804671,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前历史列表与详情区域的初始呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查图片预览区域及周边布局是否正常。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看历史列表中现有的图片条目及周边布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前历史列表与详情区域的初始呈现。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中图片历史条目，查看对应的详情预览。",
+          "target": "主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查图片预览区域及周边布局是否正常。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-light",
+      "title": "快捷面板图片条目预览（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 3.764622134,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "检查图片条目预览在紧凑布局中的可辨性。",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "查看选中后的图片条目及其预览。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图记录浅色紧凑布局下图片预览与条目对应情况。",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看快捷面板当前条目与布局。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停在图片条目上，查看其预览状态。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查图片条目预览在紧凑布局中的可辨性。",
+          "target": "quick-panel-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中图片条目，确认预览与当前条目对应。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看选中后的图片条目及其预览。",
+          "target": "quick-panel-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查快捷面板当前图片条目及其预览区域。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录浅色紧凑布局下图片预览与条目对应情况。",
+          "target": "quick-panel-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

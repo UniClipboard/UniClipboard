@@ -560,7 +560,11 @@ observation pipeline. With Auto-push off, Home offers a manual read. If an
 automatic read cannot obtain the content or the observation fails, Home offers
 the same manual read. The automatic observation pipeline follows the Engine
 automatic sync policy and suppresses clipboard writes made by the app or its
-keyboard. The paste permission buttons in onboarding and Settings read and
+keyboard. A successful read clears the Home prompt for that clipboard version.
+The foreground host reports clipboard reading as available after it reads a
+supported payload from outside the app. It keeps that result across Engine
+reopens in the same app process and updates it when a supported payload cannot
+be read. The paste permission buttons in onboarding and Settings read and
 discard the clipboard payload.
 
 The Android foreground service keeps the app-owned Engine active

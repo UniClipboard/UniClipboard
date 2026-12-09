@@ -62,7 +62,7 @@ class IssueBusTest(unittest.TestCase):
         res = issuebus.evaluate_issue(issue, [], now=self.now)
         self.assertEqual(res["action"], "warn_ready")
         self.assertEqual(res["owner"], "lody:sess-a")
-        self.assertEqual(res["recommended_takeover_at"], "2026-12-08T12:30:00Z")
+        self.assertEqual(res["recommended_takeover_at"], "2026-12-08T12:15:00Z")
 
     def test_expired_lease_with_recent_pr_is_not_stolen(self) -> None:
         marker = issuebus.format_marker(

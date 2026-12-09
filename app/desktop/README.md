@@ -91,7 +91,7 @@ curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b ./bin "$(cat .gola
 ./bin/golangci-lint fmt                    # 自动整理 gofmt / imports
 ```
 
-`.golangci.yml` 启用错误处理、vet、静态分析、无效赋值、未使用代码、拼写和 nolint 注释检查。PR checks 在 PR、主分支推送及合并队列中执行全量 lint、格式检查、`go test -race ./...` 和三个入口的构建；Go 版本读取 `go.mod`，使用 `ubuntu-latest` Linux runner。需要强制合并门禁时，在 GitHub 分支保护中将 `Lint` 和 `Test and build` 设为必需检查。
+`.golangci.yml` enables error handling, vet, static analysis, unused-code, spelling, and lint-directive checks. PR checks run lint and formatting checks, parallel Go race tests, the full Desktop design specification matrix, and all three binary builds. The Go version comes from `go.mod`, and the jobs use Ubuntu runners. Require `Lint`, `Test and build`, and `Desktop design specification` in GitHub branch protection when these checks must block merges.
 
 ## 第一阶段范围外
 

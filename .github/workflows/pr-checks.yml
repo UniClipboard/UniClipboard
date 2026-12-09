@@ -127,8 +127,8 @@ jobs:
       - name: Check formatting
         run: golangci-lint fmt --diff --diff-colored=false
 
-  test:
-    name: Test and build
+  test_core:
+    name: Go race tests and builds
     needs: changes
     if: needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
@@ -141,48 +141,116 @@ jobs:
       - name: Verify dependencies
         run: go mod verify
       - &install_cjk_fonts
-        name: Install CJK font for desktop designspec pixel tests
+        name: Install CJK font for desktop UI pixel tests
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fc-cache -f
       - name: Test with race detector
-        # The dedicated design job runs these same tests with the full matrix.
-        run: go test -race -timeout 15m -skip '^TestDesignSpec' ./...
+        # Desktop UI tests run in separate processes below. All other packages
+        # remain in the standard Go race suite.
+        run: |
+          go list ./... | grep -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/go-packages.txt"
+          xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
       - name: Build
         run: |
           go build -o unic ./app/service/cmd/unic
           go build -o unicd ./app/service/cmd/unicd
           go build -o unic-desktop ./app/desktop/cmd/unic-desktop
 
-  desktop_designspec:
-    name: Desktop design specification
+  desktop_ui_race:
+    name: Desktop UI race tests (${{ matrix.shard }})
     needs: changes
     if: needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: A-H
+            test_regex: '^Test[A-H]'
+            skip_regex: '^TestDesignSpec'
+          - shard: remaining
+            test_regex: '.'
+            skip_regex: '^(Test[A-H]|TestDesignSpec)'
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - *install_cjk_fonts
-      # Linux Testers register app fonts in shared process state. Give the
-      # expanded matrix its own process and time budget.
-      - name: Test full matrix with race detector
+      - name: Test Desktop UI with race detector
+        run: go test -race -timeout 15m -count=1 -skip '${{ matrix.skip_regex }}' -run '${{ matrix.test_regex }}' ./app/desktop/internal/desktopui
+
+  desktop_designspec_shard:
+    name: Desktop design specification (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: laws-light
+            test_regex: '^TestDesignSpecLaws$/./^light$'
+            skip_regex: '^$'
+          - shard: laws-dark
+            test_regex: '^TestDesignSpecLaws$/./^dark$'
+            skip_regex: '^$'
+          - shard: other
+            test_regex: '^TestDesignSpec'
+            skip_regex: '^TestDesignSpecLaws$'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - *install_cjk_fonts
+      # Linux Testers register app fonts in shared process state. Keep each
+      # shard in a separate process instead of running scenes concurrently.
+      - name: Test full matrix shard with race detector
         env:
           UNIC_DESIGNSPEC_FULL: "1"
           UNIC_DESIGNSPEC_SHOT_ON_FAIL: "1"
           UNIC_DESIGNSPEC_SHOT_DIR: ${{ github.workspace }}/.cache/designspec-failures
-        run: go test -race -timeout 15m -count=1 -v -run '^TestDesignSpec' ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/designspec
+        run: go test -race -timeout 15m -count=1 -v -skip '${{ matrix.skip_regex }}' -run '${{ matrix.test_regex }}' ./app/desktop/internal/desktopui
       - name: Upload annotated failure screenshots
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: desktop-designspec-failures
+          name: desktop-designspec-failures-${{ matrix.shard }}
           path: .cache/designspec-failures
           if-no-files-found: ignore
           retention-days: 7
+
+  desktop_designspec:
+    name: Desktop design specification
+    needs: [changes, desktop_designspec_shard]
+    if: always() && needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify every design specification shard
+        env:
+          SHARD_RESULT: ${{ needs.desktop_designspec_shard.result }}
+        run: test "$SHARD_RESULT" = success
+
+  test:
+    name: Test and build
+    needs: [changes, test_core, desktop_ui_race, desktop_designspec_shard]
+    if: always() && needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify race tests, builds, and design specification shards
+        env:
+          CORE_RESULT: ${{ needs.test_core.result }}
+          DESKTOP_UI_RESULT: ${{ needs.desktop_ui_race.result }}
+          DESIGNSPEC_RESULT: ${{ needs.desktop_designspec_shard.result }}
+        run: |
+          test "$CORE_RESULT" = success
+          test "$DESKTOP_UI_RESULT" = success
+          test "$DESIGNSPEC_RESULT" = success
 
   headless:
     name: Production headless E2E

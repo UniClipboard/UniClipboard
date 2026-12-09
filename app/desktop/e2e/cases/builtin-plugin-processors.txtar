@@ -1,8 +1,8 @@
 # Case: Built-in processors saved and applied from Desktop
 # Mode: native
 # Purpose: Verify classification settings and the removal of the text tools listing.
-# Steps: Disable classification, check the inherited failure policy and the pending restart notice, and verify classification before and after restart. Enable classification and repeat the restart.
-# Expected: Classification settings apply after restart. Text tools and their Actions are absent.
+# Steps: Disable classification, check the inherited failure policy and the pending restart notice, and verify classification before and after restart. Enable classification and repeat the restart. Toggle the optional email rule on and off.
+# Expected: Classification settings apply after restart. Text tools and their Actions are absent. The email rule starts on and saves through the Desktop switch.
 # Forbidden: Premature runtime claims, lost settings, missing restart notice, fixture-only acceptance or old service residue.
 
 start
@@ -64,3 +64,14 @@ restart-clear
 config-equals telemetry.enabled false
 config-equals sync.enabled false
 screenshot processors-policy-restored
+config-equals plugins.instances.builtin.classify.disabled_default_tags null
+ui-reveal switch 邮箱地址
+ui-enabled switch 邮箱地址
+ui-click switch 邮箱地址
+config-equals plugins.instances.builtin.classify.disabled_default_tags '["builtin:email"]'
+restart-required plugins.settings
+ui-enabled switch 邮箱地址
+ui-click switch 邮箱地址
+config-equals plugins.instances.builtin.classify.disabled_default_tags null
+restart-clear
+screenshot processors-optional-rules-restored

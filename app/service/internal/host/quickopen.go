@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/emailaddr"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/internal/quickopen"
@@ -30,9 +31,8 @@ const (
 )
 
 var (
-	quickOpenURLPattern   = regexp.MustCompile(`(?i)https?://[^\s<>"，。；！？、（）【】《》“”‘’]+`)
-	quickOpenAppPattern   = regexp.MustCompile(`(?i)\b(?:vscode|vscode-insiders|cursor|obsidian|notion|figma|linear|slack|discord|tg|zoommtg|raycast|iterm2|warp|zed|weixin)://[^\s<>"，。；！？、（）【】《》“”‘’]+`)
-	quickOpenEmailPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+	quickOpenURLPattern = regexp.MustCompile(`(?i)https?://[^\s<>"，。；！？、（）【】《》“”‘’]+`)
+	quickOpenAppPattern = regexp.MustCompile(`(?i)\b(?:vscode|vscode-insiders|cursor|obsidian|notion|figma|linear|slack|discord|tg|zoommtg|raycast|iterm2|warp|zed|weixin)://[^\s<>"，。；！？、（）【】《》“”‘’]+`)
 )
 
 type cueCandidate struct {
@@ -132,7 +132,7 @@ func (n *Node) executeHostQuickOpen(ctx context.Context, historyID, key string) 
 			}
 			return api.ActionOutput{HostOpen: &api.HostOpenEffect{Target: quickopen.TargetURI, Value: u}}, nil
 		case HostOpenKeyRevealPath:
-			p := strings.Trim(strings.TrimSpace(text), `"'`)
+			p := strings.Trim(strings.TrimSpace(limitQuickOpenText(text)), `"'`)
 			if quickopen.ValidateRevealPath(p) != nil {
 				return api.ActionOutput{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "path does not exist or is invalid"}
 			}
@@ -179,7 +179,8 @@ func (n *Node) readHistoryPlainText(ctx context.Context, historyID string) (stri
 		return "", err
 	}
 	defer func() { _ = content.Close() }()
-	buf, err := io.ReadAll(io.LimitReader(content, quickOpenScanLimit))
+	// One extra byte distinguishes a full-length value from a truncated prefix.
+	buf, err := io.ReadAll(io.LimitReader(content, quickOpenScanLimit+1))
 	if err != nil {
 		return "", &api.Error{Status: 500, Reason: "internal", Message: "failed to read history text"}
 	}
@@ -206,10 +207,7 @@ func extractFirstAppURI(text string) (string, bool) {
 }
 
 func extractFirstEmail(text string) (string, bool) {
-	if text == "" {
-		return "", false
-	}
-	m := quickOpenEmailPattern.FindString(limitQuickOpenText(text))
+	m := emailaddr.First(text[:min(len(text), quickOpenScanLimit)], len(text) <= quickOpenScanLimit)
 	if m == "" || quickopen.ValidateURI("mailto:"+m) != nil {
 		return "", false
 	}

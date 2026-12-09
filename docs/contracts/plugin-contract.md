@@ -565,13 +565,27 @@ Five built-in regular expressions are enabled by default. They match the entire 
 
 The path rule accepts Unix paths starting with `/`, `~/`, `./` or `../`. It also accepts Windows drive-rooted paths, UNC server/share paths, and explicit relative paths such as `..\report.txt`. A pair of double quotes may wrap the path. Components can contain spaces and Unicode characters. The rule rejects scheme-qualified URLs, bare relative paths such as `src/main.go`, and multiline path lists. Both path formats work on every host OS. The rule checks text syntax without resolving the path, checking whether it exists, or opening any file. Matching items keep their text type and also receive `builtin:text`.
 
-List any of these IDs in `disabled_default_tags` to disable their default rules. The list rejects unknown and duplicate IDs. The omitted or empty list enables all five. This setting is independent of custom rules.
+The default email rule adds `builtin:email` for complete email addresses in the first 64 KiB. It recognizes common ASCII mailbox syntax with a dotted domain. A bare domain fragment such as `@163.com` does not qualify. A candidate cut at the 64 KiB boundary does not qualify.
+
+List `builtin:email` or any of the five full-text tag IDs in `disabled_default_tags` to disable their default rules. The list rejects unknown and duplicate IDs. The omitted or empty list enables all six. This setting is independent of custom rules.
+
+The `enabled_optional_tags` list selects additional rules. It defaults to empty and rejects unknown and duplicate IDs. Each selected rule can add its stable tag alongside the basic text tag and any other matching tags.
+
+| Optional match | Stable tag ID |
+|---|---|
+| A complete JSON object or array | `builtin:json` |
+| CSV or TSV with at least two records and at least two consistent columns | `builtin:table_text` |
+| An IPv6 address without a scope zone | `builtin:ipv6` |
+| A valid calendar date in `YYYY-MM-DD` form | `builtin:date` |
+
+The four opt-in rules require the complete plain-text value to fit within 64 KiB. JSON, IPv6 and date rules trim surrounding whitespace. The table rule preserves tabs and empty cells. It parses quoted fields and skips blank lines according to the Go CSV reader. It rejects inconsistent columns and malformed records.
 
 The service accepts up to 16 custom rules under `plugins.instances."builtin.classify".rules`. Each rule requires a nonempty Go regular expression of up to 1024 bytes and a nonblank tag of up to 64 UTF-8 bytes. Invalid rules reject the configuration before it is saved. The service compiles rules at startup. Each matching rule adds its tag to new text, based on the first 64 KiB. Repeated tags collapse to one membership through the Engine. The processor follows the existing per-instance error policy and stops running when the classifier is disabled.
 
 ```toml
 [plugins.instances."builtin.classify"]
-disabled_default_tags = ["builtin:color"]
+disabled_default_tags = ["builtin:email"]
+enabled_optional_tags = ["builtin:json"]
 
 [[plugins.instances."builtin.classify".rules]]
 pattern = '\bUNI-[0-9]+\b'

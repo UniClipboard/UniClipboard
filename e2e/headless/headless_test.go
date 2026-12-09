@@ -296,7 +296,7 @@ on_error = "block_sync"
 		need(t, err)
 		item, err := a.GetHistory(ctx, string(result.HistoryID))
 		need(t, err)
-		if !slices.Contains(item.Tags, "builtin:text") || slices.Contains(item.Tags, "builtin:email") {
+		if !slices.Contains(item.Tags, "builtin:text") || !slices.Contains(item.Tags, "builtin:email") {
 			t.Fatalf("unexpected tags without text tools: %v", item.Tags)
 		}
 		actions, err := a.Actions(ctx)
@@ -324,8 +324,9 @@ on_error = "block_sync"
 		t.Fatalf("unexpected disabled plugin state: %+v", plugins)
 	}
 	probeTextToolsAbsent("example-disabled")
-	checks = append(checks, "legacy config loads; no text tools Actions or email tagging when the example is absent or disabled")
+	checks = append(checks, "legacy config loads; built-in email tagging works while Text Tools Actions are absent")
 
+	cli(0, "config", "set", `plugins.instances."builtin.classify".disabled_default_tags`, `["builtin:email"]`)
 	cli(0, "plugin", "enable", "example.texttools")
 	procs[0].stop()
 	procs[0] = start(t, filepath.Join(bin, "unicd"), nil, append(env, "UNIC_HOME="+homes[0], "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"), filepath.Join(artifacts, "text-tools-enabled.log"))

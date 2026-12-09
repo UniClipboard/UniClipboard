@@ -199,7 +199,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	if c.PluginEnabled(builtinclassify.ID) {
 		onError, _ := c.ProcessorSettings(builtinclassify.ID)
 		settings := c.Plugins.Instances[builtinclassify.ID]
-		classifier, err := builtinclassify.New(settings.Rules, settings.DisabledDefaultTags)
+		classifier, err := builtinclassify.New(settings.Rules, settings.DisabledDefaultTags, settings.EnabledOptionalTags...)
 		if err != nil {
 			return nil, err
 		}

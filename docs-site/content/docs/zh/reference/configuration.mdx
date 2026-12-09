@@ -174,13 +174,16 @@ auto_file_max_bytes = "100MB"  # 有文件超过此大小时跳过整次自动�
 # 内置分类器：给新内容添加 builtin:text/image/files/folder/link 等标签
 [plugins.instances."builtin.classify"]
 enabled = true
-disabled_default_tags = ["builtin:color"]   # 关闭个别默认标签
+disabled_default_tags = ["builtin:email"]   # 关闭默认的邮箱地址规则
+enabled_optional_tags = ["builtin:json"]    # 开启 JSON 标签
 
 [[plugins.instances."builtin.classify".rules]]   # 自定义规则，需重启
 pattern = '\bUNI-[0-9]+\b'
 tag = "Issue"
 
 ```
+
+邮箱地址规则默认开启。`enabled_optional_tags` 默认为 `[]`，可填写 `builtin:json`、`builtin:table_text`、`builtin:ipv6` 和 `builtin:date`。分类设置在服务重启后生效。
 
 智能预览默认启用。可在 `[plugins.instances."builtin.preview".preview]` 中设置以下键。所有布尔键默认都是 `true`。修改后需重启桌面端。
 

@@ -783,6 +783,55 @@
     "ru": "Адреса электронной почты",
     "de": "E-Mail-Adressen"
   },
+  "自动标签": {
+    "en": "Automatic tags",
+    "ja": "自動タグ",
+    "pt-BR": "Etiquetas automáticas",
+    "ru": "Автоматические теги",
+    "de": "Automatische Tags"
+  },
+  "重启服务后为匹配的新记录添加标签。": {
+    "en": "Restart the service to tag new matching items.",
+    "ja": "サービスを再起動すると、一致する新規項目にタグが付きます。",
+    "pt-BR": "Reinicie o serviço para etiquetar novos itens correspondentes.",
+    "ru": "Перезапустите службу, чтобы добавлять теги к новым подходящим записям.",
+    "de": "Starte den Dienst neu, um neue passende Einträge zu markieren."
+  },
+  "示例：%s": {
+    "en": "Example: %s",
+    "ja": "例：%s",
+    "pt-BR": "Exemplo: %s",
+    "ru": "Пример: %s",
+    "de": "Beispiel: %s"
+  },
+  "JSON": {
+    "en": "JSON",
+    "ja": "JSON",
+    "pt-BR": "JSON",
+    "ru": "JSON",
+    "de": "JSON"
+  },
+  "表格文本": {
+    "en": "Tabular text",
+    "ja": "表形式のテキスト",
+    "pt-BR": "Texto tabular",
+    "ru": "Табличный текст",
+    "de": "Tabellentext"
+  },
+  "IPv6 地址": {
+    "en": "IPv6 address",
+    "ja": "IPv6 アドレス",
+    "pt-BR": "Endereço IPv6",
+    "ru": "Адрес IPv6",
+    "de": "IPv6-Adresse"
+  },
+  "日期": {
+    "en": "Date",
+    "ja": "日付",
+    "pt-BR": "Data",
+    "ru": "Дата",
+    "de": "Datum"
+  },
   "默认正则规则": {
     "en": "Default regular expression rules",
     "ja": "既定の正規表現ルール",

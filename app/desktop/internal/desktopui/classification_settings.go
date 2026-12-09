@@ -28,6 +28,38 @@ func (d *viewState) classificationRules(c *ui.Context, k desktopkit.Kit, cfg con
 	}
 	busy := d.live.showBusy()
 	logicBusy := d.live.busy
+	optional := c.Key("optional-classification-rules")
+	k.SettingsGroup(optional, desktopkit.SettingsGroupProps{
+		Title:  d.tr("自动标签"),
+		Footer: d.tr("重启服务后为匹配的新记录添加标签。"),
+	}, func() {
+		for _, rule := range builtinclassify.SelectableRules() {
+			label := d.tagLabel(rule.Tag)
+			overrides := &instance.EnabledOptionalTags
+			if rule.DefaultEnabled {
+				overrides = &instance.DisabledDefaultTags
+			}
+			enabled := slices.Contains(*overrides, rule.Tag) != rule.DefaultEnabled
+			row := optional.Key(rule.Tag)
+			description := fmt.Sprintf(d.tr("示例：%s"), rule.Example)
+			k.SettingsRow(row, desktopkit.SettingsRowProps{Label: label, Description: description}, nil, func() {
+				if !k.Switch(row, &enabled, desktopkit.SwitchProps{Label: label, Disabled: busy}).Changed() || logicBusy {
+					return
+				}
+				tags := slices.Clone(*overrides)
+				if enabled != rule.DefaultEnabled {
+					tags = append(tags, rule.Tag)
+				} else {
+					tags = slices.DeleteFunc(tags, func(id string) bool { return id == rule.Tag })
+				}
+				*overrides = tags
+				cfg.Plugins.Instances[builtinclassify.ID] = instance
+				d.saveLiveConfig(cfg)
+				busy = d.live.showBusy()
+				logicBusy = d.live.busy
+			})
+		}
+	})
 	defaults := c.Key("default-classification-rules")
 	k.SettingsGroup(defaults, desktopkit.SettingsGroupProps{
 		Title:  d.tr("默认正则规则"),
@@ -108,7 +140,7 @@ func (d *viewState) classificationRules(c *ui.Context, k desktopkit.Kit, cfg con
 					} else {
 						rules[form.index] = rule
 					}
-					_, err := builtinclassify.New(rules, instance.DisabledDefaultTags)
+					_, err := builtinclassify.New(rules, instance.DisabledDefaultTags, instance.EnabledOptionalTags...)
 					form.invalid = err != nil
 					if form.invalid {
 						d.toastError(d.tr("请输入有效的 Go 正则表达式和标签。表达式最多 1024 字节，标签最多 64 字节。"), desktopkit.ToastOptions{ID: "classify-invalid"})

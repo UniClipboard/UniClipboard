@@ -174,13 +174,16 @@ auto_file_max_bytes = "100MB"  # Skip the entire automatic send if a file is lar
 # Built-in classifier: adds tags such as builtin:text/image/files/folder/link to new items
 [plugins.instances."builtin.classify"]
 enabled = true
-disabled_default_tags = ["builtin:color"]   # Disable specific default tags
+disabled_default_tags = ["builtin:email"]   # Disable the default email address rule
+enabled_optional_tags = ["builtin:json"]    # Enable JSON tagging
 
 [[plugins.instances."builtin.classify".rules]]   # Custom rules; requires restart
 pattern = '\bUNI-[0-9]+\b'
 tag = "Issue"
 
 ```
+
+The email address rule is enabled by default. `enabled_optional_tags` defaults to `[]` and accepts `builtin:json`, `builtin:table_text`, `builtin:ipv6`, and `builtin:date`. Restart the service to apply classifier changes.
 
 Smart Preview is enabled by default. Configure these keys under `[plugins.instances."builtin.preview".preview]`. All boolean keys default to `true`. Restart Desktop after changes.
 

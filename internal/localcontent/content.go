@@ -34,7 +34,7 @@ func (p PathSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, e
 	if !before.Mode().IsRegular() {
 		return nil, engine.FileMeta{}, sourceFailure(engine.CodeSourceChanged)
 	}
-	f, err := os.Open(p.Path)
+	f, err := openSourceFile(p.Path)
 	if err != nil {
 		return nil, engine.FileMeta{}, err
 	}

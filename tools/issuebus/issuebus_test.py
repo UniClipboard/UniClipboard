@@ -275,7 +275,7 @@ class IssueBusTest(unittest.TestCase):
             "labels": [{"name": "bug"}, {"name": "status:ready-for-test"}],
             "comments": [{"createdAt": "2026-12-08T10:00:00Z", "body": marker}],
         }
-        res = issuebus.evaluate_issue(issue, [], now=self.now)
+        res = issuebus.evaluate_issue(issue, [], now=self.now, get_pr_state=lambda _: "CLOSED")
         self.assertEqual(res["action"], "claim_ready")
         self.assertEqual(res["reason"], "linked_pr_closed_unmerged")
         self.assertEqual(res["closed_pr"], 2900)

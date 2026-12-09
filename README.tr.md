@@ -97,7 +97,7 @@
 
 - **Masaüstü**: [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) sayfasından Windows (`.exe`/`.zip`), macOS (`.dmg`) veya Linux (`.deb`/`.rpm`/`.AppImage`) yükleyicisini indirin.
 - **iOS**: [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) üzerinden herkese açık betaya katılın.
-- **Android**: APK dosyasını [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) üzerinden indirin ve yükleyin (şu anda Google Play için planlanmamaktadır).
+- **Android**: `arm64-v8a` APK dosyasını [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) üzerinden indirin. Android 11 (API 30) veya üzeri ve 64 bit ARM destekli bir Android sistemi gerekir.
 - **Yalnızca CLI**: `npm install -g @uniclipboard/cli` komutunu çalıştırın.
 
 [![Paketleme durumu](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

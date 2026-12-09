@@ -39,3 +39,18 @@ min_contrast_ratio = 3.0
 edge_bleed_enabled = true
 edge_bleed_inset_px = 2
 edge_bleed_rgb_threshold = 42
+
+[sheet_keyboard]
+enabled = true
+# Any bottom sheet hosting text input must expand to full screen while the soft
+# keyboard is visible so focused inputs are never occluded by the keyboard.
+require_fullscreen_on_keyboard = true
+android_sheet_file = "src/components/ui/AppBottomSheet.android.tsx"
+# iOS input sheets must allow the 'large' detent so SwiftUI can expand to full
+# height when the keyboard opens (never lock an input sheet to 'medium' only).
+ios_require_large_detent = true
+# Rendered pixel law for keyboard_open scenes: sheet surface must reach near the
+# top of the viewport (<= max_expanded_top_ratio * height) instead of sitting as
+# a partial bottom sheet behind the keyboard.
+max_expanded_top_ratio = 0.15
+surface_match_rgb_threshold = 24

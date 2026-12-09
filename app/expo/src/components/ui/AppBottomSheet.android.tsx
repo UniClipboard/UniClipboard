@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Dimensions,
+  Keyboard,
   Modal,
   Pressable,
   StyleSheet,
@@ -63,6 +65,8 @@ export function AppBottomSheet({
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [mounted, setMounted] = useState(visible);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const keyboardOpen = keyboardHeight > 0;
 
   // 0 = 完全收起,1 = 完全展开;面板高度首帧布局前按整屏兜底(保证初始在屏外)
   const progress = useSharedValue(0);
@@ -70,10 +74,39 @@ export function AppBottomSheet({
   // 手势下拉的位移(px,>=0),叠加在进出场位移之上
   const dragY = useSharedValue(0);
 
+  const handleDismiss = useCallback(() => {
+    Keyboard.dismiss();
+    onDismiss();
+  }, [onDismiss]);
+
   const unmount = useCallback(() => {
+    setKeyboardHeight(0);
     setMounted(false);
     onDidDismiss?.();
   }, [onDidDismiss]);
+
+  useEffect(() => {
+    if (!mounted) {
+      setKeyboardHeight(0);
+      return;
+    }
+    const showSub = Keyboard.addListener('keyboardDidShow', (event) => {
+      const screenHeight = Dimensions.get('screen').height;
+      const fromScreenY =
+        event.endCoordinates.screenY > 0
+          ? Math.max(0, screenHeight - event.endCoordinates.screenY)
+          : 0;
+      const nextHeight = Math.max(event.endCoordinates.height, fromScreenY);
+      if (nextHeight > 0) setKeyboardHeight(nextHeight);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [mounted]);
 
   useEffect(() => {
     if (visible) {
@@ -120,7 +153,7 @@ export function AppBottomSheet({
         // 把拖拽位移折算回 progress,让退场动画从手指松开处续播,不跳帧
         progress.value = Math.max(0, 1 - dragY.value / h);
         dragY.value = 0;
-        scheduleOnRN(onDismiss);
+        scheduleOnRN(handleDismiss);
       } else {
         dragY.value = withSpring(0, { damping: 30, stiffness: 400 });
       }
@@ -141,7 +174,7 @@ export function AppBottomSheet({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onDismiss}
+      onRequestClose={handleDismiss}
     >
       {/* RN Modal 是独立原生窗口,窗口内需要自己的手势根(拖拽把手、列表左滑) */}
       <GestureHandlerRootView style={StyleSheet.absoluteFill}>
@@ -151,7 +184,7 @@ export function AppBottomSheet({
         />
         <Pressable
           style={StyleSheet.absoluteFill}
-          onPress={onDismiss}
+          onPress={handleDismiss}
           accessibilityRole="button"
           accessibilityLabel={t('action.close', { ns: 'common' })}
         />
@@ -161,8 +194,12 @@ export function AppBottomSheet({
             s.panel,
             {
               backgroundColor: containerColor ?? theme.colors.surfaceLow,
-              paddingBottom: Math.max(insets.bottom, 12),
-              maxHeight: windowHeight * 0.9,
+              top: keyboardOpen ? 0 : undefined,
+              paddingTop: keyboardOpen ? insets.top : 0,
+              paddingBottom: keyboardOpen ? keyboardHeight : Math.max(insets.bottom, 12),
+              maxHeight: keyboardOpen ? windowHeight : windowHeight * 0.9,
+              borderTopLeftRadius: keyboardOpen ? 0 : 28,
+              borderTopRightRadius: keyboardOpen ? 0 : 28,
             },
             panelStyle,
           ]}
@@ -174,12 +211,12 @@ export function AppBottomSheet({
               accessible
               accessibilityRole="button"
               accessibilityLabel={t('action.close', { ns: 'common' })}
-              onAccessibilityTap={onDismiss}
+              onAccessibilityTap={handleDismiss}
             >
               <View style={[s.handle, { backgroundColor: theme.colors.border }]} />
             </View>
           </GestureDetector>
-          <View style={s.content}>{children}</View>
+          <View style={[s.content, keyboardOpen && s.contentExpanded]}>{children}</View>
         </Animated.View>
       </GestureHandlerRootView>
     </Modal>
@@ -202,4 +239,6 @@ const s = StyleSheet.create({
   handle: { width: 32, height: 4, borderRadius: 2 },
   // wrap-content 面板里的内容区:可收缩,避免超出 maxHeight
   content: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' },
+  // 键盘弹出时面板扩至全屏,内容区撑满键盘上方视口供内部 ScrollView 滚动
+  contentExpanded: { flex: 1 },
 });

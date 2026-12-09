@@ -123,6 +123,26 @@ export function validateDesignSpec(laws, scenesDoc) {
   if (!Array.isArray(scenes) || scenes.length === 0) {
     fail("scenes.toml must register at least one scene");
   }
+
+  const sheetKb = laws.sheet_keyboard;
+  if (!sheetKb || sheetKb.enabled !== true) {
+    fail("sheet_keyboard.enabled cannot be disabled");
+  }
+  if (sheetKb.require_fullscreen_on_keyboard !== true) {
+    fail("sheet_keyboard.require_fullscreen_on_keyboard cannot be disabled");
+  }
+  if (typeof sheetKb.android_sheet_file !== "string" || !sheetKb.android_sheet_file.trim()) {
+    fail("sheet_keyboard.android_sheet_file cannot be empty");
+  }
+  if (sheetKb.ios_require_large_detent !== true) {
+    fail("sheet_keyboard.ios_require_large_detent cannot be disabled");
+  }
+  if (typeof sheetKb.max_expanded_top_ratio !== "number" || sheetKb.max_expanded_top_ratio > 0.15 || sheetKb.max_expanded_top_ratio <= 0) {
+    fail("sheet_keyboard.max_expanded_top_ratio must be in (0, 0.15]");
+  }
+  if (typeof sheetKb.surface_match_rgb_threshold !== "number" || sheetKb.surface_match_rgb_threshold > 36 || sheetKb.surface_match_rgb_threshold < 8) {
+    fail("sheet_keyboard.surface_match_rgb_threshold must be in [8, 36]");
+  }
 }
 
 export function loadDesignSpec(expoRoot) {
@@ -146,6 +166,10 @@ export function runAntiTamperSelfTest(laws, scenes) {
     ["lower min_close_button_hit_pt to 40", (l) => { l.ios_typography.min_close_button_hit_pt = 40; }],
     ["lower min_contrast_ratio to 2.0", (l) => { l.pixel.min_contrast_ratio = 2.0; }],
     ["disable pixel gate", (l) => { l.pixel.enabled = false; }],
+    ["disable sheet_keyboard gate", (l) => { l.sheet_keyboard.enabled = false; }],
+    ["disable sheet_keyboard require_fullscreen_on_keyboard", (l) => { l.sheet_keyboard.require_fullscreen_on_keyboard = false; }],
+    ["disable sheet_keyboard ios_require_large_detent", (l) => { l.sheet_keyboard.ios_require_large_detent = false; }],
+    ["loosen sheet_keyboard max_expanded_top_ratio to 0.35", (l) => { l.sheet_keyboard.max_expanded_top_ratio = 0.35; }],
   ];
 
   for (const [label, mutate] of cases) {

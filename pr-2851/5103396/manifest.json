@@ -1,0 +1,206 @@
+{
+  "generatedAt": "2026-12-09T03:55:17Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "新增内置分类器的可选自动标签开关，并补充历史记录内置标签；同时调整复制反馈的计时方式。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/builtin_plugins_test.go",
+    "app/desktop/e2e/cases/builtin-plugin-processors.txtar",
+    "app/desktop/internal/desktopui/classification_settings.go",
+    "app/desktop/internal/desktopui/copy_stability_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go",
+    "app/desktop/internal/desktopui/tag_manager.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "plugins",
+      "reason": "分类器配置新增“自动标签”设置组及可选规则开关、示例说明和重启提示。"
+    },
+    {
+      "surface": "history",
+      "reason": "新增 JSON、表格文本、IPv6 地址和日期内置标签；详情操作栏复制反馈计时逻辑也有调整。"
+    }
+  ],
+  "reviewHints": [
+    "检查插件配置中自动标签的默认选中状态、开关布局、说明文案及保存时其他开关是否保持稳定。",
+    "检查历史记录中的新增标签显示，以及详情操作栏复制后的反馈与超时恢复。"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-light",
+      "title": "分类器自动标签设置（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.328142136,
+      "mp4": "plugins-light.mp4",
+      "gif": "plugins-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前插件市场界面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看内容分类配置页面。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "查看自动标签开关、示例说明及当前可见的默认规则状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "记录页面下方的默认正则规则及生效说明。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于插件页面。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前插件市场界面。",
+          "target": "plugins-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开内置的内容分类插件配置。",
+          "target": "内容分类",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看内容分类配置页面。",
+          "target": "plugins-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看自动标签开关、示例说明及当前可见的默认规则状态。",
+          "target": "plugins-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "向下浏览分类器配置，查看其余默认规则和重启提示。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录页面下方的默认正则规则及生效说明。",
+          "target": "plugins-light-04-step-7.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"PAGE_DOWN\" failed: automation invalid_request: event 0: accelerator: unknown key \"PAGE_DOWN\" in \"PAGE_DOWN\""
+      ]
+    },
+    {
+      "id": "history-light",
+      "title": "历史记录标签与复制反馈（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.263761973,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下历史标签与详情区的初始状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查详情区展示的内置标签及复制入口。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "观察复制反馈出现后的状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "稍作停留后确认复制反馈恢复。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看历史记录列表及当前详情区。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下历史标签与详情区的初始状态。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条带有内置标签的历史记录，查看详情。",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查详情区展示的内置标签及复制入口。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "在详情区触发文本复制反馈。",
+          "target": "文本",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察复制反馈出现后的状态。",
+          "target": "history-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "稍作停留后确认复制反馈恢复。",
+          "target": "history-light-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

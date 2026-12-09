@@ -1235,8 +1235,12 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   readSystemClipboardAndCommit: async (explicit = true, expectedChangeCount, sessionID) => {
     const hint = get().pendingClipboardHint;
     const res = await unicEngineNative.readSystemClipboardAndCommit(explicit, expectedChangeCount, sessionID);
-    if (hint && (expectedChangeCount === undefined || hint.changeCount === expectedChangeCount) &&
-        res.reason !== "read_unavailable" && get().pendingClipboardHint === hint) {
+    const currentHint = get().pendingClipboardHint;
+    const sameVersion = expectedChangeCount === undefined
+      ? currentHint === hint
+      : currentHint?.changeCount === expectedChangeCount;
+    if (currentHint && sameVersion &&
+        (!res.skipped || (currentHint === hint && res.reason !== "read_unavailable"))) {
       set({ pendingClipboardHint: null });
     }
     if (!res.skipped) await get().refreshHistory();

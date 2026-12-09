@@ -414,6 +414,7 @@ public final class UnicEngineModule: Module {
   private var securityScopedSetupURL: URL?
 
   private var clipboardObservation = IOSClipboardObservation()
+  private var clipboardReadAvailable = false
   private var unconfirmedClipboardWrite: IOSClipboard.UnconfirmedWrite?
   private var lastProbedPasteboardMetadata: IOSClipboard.Metadata?
   private var lastObservedPasteboardVersion: IOSClipboard.Version?
@@ -542,19 +543,29 @@ public final class UnicEngineModule: Module {
     self.engineQueue.asyncAfter(deadline: min(deadline, .now() + Self.bgDrainPollSeconds), execute: item)
   }
 
-  private func updateHostCapabilities(_ eng: MobileEngine, foreground: Bool) {
-    let caps: [String: Any] = [
+  private func hostCapabilities(foreground: Bool) -> [String: Any] {
+    let observe = clipboardReadAvailable ? "available" : "permission_required"
+    return [
       "read_formats": ["text/plain", "text/html", "image/png"],
       "write_formats": ["text/plain", "text/html", "image/png"],
       "read_files": true,
       "write_files": true,
-      "observe": foreground ? "permission_required" : "unavailable",
+      "observe": foreground ? observe : "unavailable",
       "apply": foreground ? "available" : "unavailable",
     ]
-    if let data = try? JSONSerialization.data(withJSONObject: caps),
+  }
+
+  private func updateHostCapabilities(_ eng: MobileEngine, foreground: Bool) {
+    if let data = try? JSONSerialization.data(withJSONObject: hostCapabilities(foreground: foreground)),
        let json = String(data: data, encoding: .utf8) {
       try? eng.updateHostCapabilities(json)
     }
+  }
+
+  private func updateClipboardReadAvailability(_ available: Bool, in eng: MobileEngine) {
+    guard clipboardReadAvailable != available else { return }
+    clipboardReadAvailable = available
+    updateHostCapabilities(eng, foreground: isForeground)
   }
 
   private func observeCurrentPasteboardChange(
@@ -589,10 +600,19 @@ public final class UnicEngineModule: Module {
     guard let capture else {
       return stale
     }
-    self.lastProbedPasteboardMetadata = capture.snapshot.metadata
+    let snapshot = capture.snapshot
+    self.lastProbedPasteboardMetadata = snapshot.metadata
+    if version.writeID == nil {
+      if snapshot.content != nil || capture.encodedImage != nil {
+        updateClipboardReadAvailability(true, in: eng)
+      } else if snapshot.hasSupportedType &&
+                  (snapshot.captureFailure == nil || snapshot.captureFailure == "unavailable") {
+        updateClipboardReadAvailability(false, in: eng)
+      }
+    }
     let localOnly = !explicit && (handling == .unconfirmed || self.unconfirmedClipboardWrite?.includes(version) == true)
     return try self.observePasteboardSnapshot(
-      eng, snapshot: capture.snapshot, explicit: explicit, localOnly: localOnly,
+      eng, snapshot: snapshot, explicit: explicit, localOnly: localOnly,
       encodedImage: capture.encodedImage, sendSessionID: sendSessionID
     )
   }
@@ -1248,14 +1268,7 @@ public final class UnicEngineModule: Module {
         "kind": deviceKind,
         "os": "ios",
       ],
-      "host_capabilities": [
-        "read_formats": ["text/plain", "text/html", "image/png"],
-        "write_formats": ["text/plain", "text/html", "image/png"],
-        "read_files": true,
-        "write_files": true,
-        "observe": "permission_required",
-        "apply": "available",
-      ],
+      "host_capabilities": hostCapabilities(foreground: true),
     ]
     if let rawDerp = mobileLaunchOverride("UNIC_TAILCAT_DERP_MAP_URL"),
        let url = URL(string: rawDerp),

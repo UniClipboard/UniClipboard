@@ -111,7 +111,7 @@ func BundledMarketplace() api.PluginMarketplace {
 				Privacy:       "Reads the selected local Maccy store only after you start an import. Imported records do not enter the system clipboard or sync.",
 				ZeroConfig:    true,
 				Repository:    "https://github.com/UniClipboard/unic-plugin-importer",
-				Ref:           "7302a1fb4c8fa1542ed01cf12ff91e2ee015a8c5",
+				Ref:           "6eacca5e6837d8dc1cc055b39a748d8c2e0a31e7",
 				BuildFallback: true,
 				Capabilities:  []string{"history_importer"},
 			},

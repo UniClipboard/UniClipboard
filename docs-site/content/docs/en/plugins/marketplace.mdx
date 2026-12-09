@@ -54,7 +54,7 @@ Both the marketplace and the CLI use the same installer. The installer downloads
 
 1. During installation, the repository branch or tag is pinned to a specific commit, and `spec.toml` is read from that commit.
 2. Lua plugins download the script directly and check its syntax.
-3. Go plugins prefer downloading the prebuilt archive for the current OS and architecture and verifying its SHA-256 checksum. If no matching prebuilt archive exists, installation fails by default; only when you explicitly choose "Build from source" (`--build` on the CLI) will it build using the local Go toolchain. Checksum mismatches or corrupted archives fail immediately and never fall back to source builds.
+3. Go plugins prefer downloading the prebuilt archive for the current OS and architecture and verifying its SHA-256 checksum. Without a matching archive, the CLI requires `--build` to use the local Go toolchain. A marketplace entry with `build_fallback` permits its **Install** action to build from source. Checksum mismatches or corrupted archives fail immediately and never fall back to source builds.
 4. All downloads and builds happen in a temporary directory and are swapped in atomically only after all checks pass; on failure, the existing version and configuration are preserved.
 5. **Newly installed runtime plugins are disabled by default**. History importers run only when you select **Import history**; they have no enable switch or persistent running state. For other plugins, CLI `enable`/`disable`, uninstalling, and rolling back take effect after restarting the `unicd` service.
 
@@ -91,6 +91,8 @@ unic plugin settings save <id> values.json   # Save settings; file format is {"v
 ## Import Maccy History
 
 The official `unic.importer` plugin reads Maccy SwiftData stores matching its verified schema on macOS. Unknown schemas are rejected before import. Compatibility has been checked with synthetic stores, not a live user store. Install it from **Plugins → Import and migration**. Then select **Import history** in its details or open **Settings → Storage & Backup → Import history**. Select the Maccy `Storage.sqlite` file, review the source counts and cleanup impact, choose whether to copy currently available referenced files, and confirm the import. The Desktop app pauses its owned background service during the offline import and resumes it when the flow closes. An independently running service must be stopped first.
+
+The current `0.1.0` catalog commit has no prebuilt release asset. Installation from the marketplace or CLI therefore requires a local Go toolchain.
 
 The importer reads a consistent snapshot. It skips unsupported, missing, oversized, and changed file records with explicit counts. Repeating an import skips records already imported, including records you later deleted from Unic history. Maccy pins become favorites. Imported records are local; the import does not put content on the clipboard or sync it. **Retain imported history** turns off automatic history cleanup; **Keep current policy** may remove old records when the destination reopens. The preview shows this risk before confirmation.
 

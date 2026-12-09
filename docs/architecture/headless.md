@@ -258,7 +258,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `e2e/webinterop` | unic against the real page code under bun |
 | `internal/localcontent` | Local snapshot import and file-reference conversion |
 | `internal/clipboardintegration` | UI-independent observation/application state machine and IPC client |
-| `e2e/headless` | Production-binary, multi-process acceptance and manifest |
+| `e2e/headless` | Production-binary, multi-process acceptance with per-node receive directories and a manifest |
 | `tools/package` | Shared headless binaries and optional desktop archives |
 
 ## Specifications

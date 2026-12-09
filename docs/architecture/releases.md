@@ -392,6 +392,12 @@ The writable staging image is hidden from Finder browsing. The constructor detac
 Only tested construction/lifecycle states count as acceptance; see the [package delivery receipt](../exec/0018-v2-package-channel-receipt.md).
 Linux uses the pinned mygo GTK3 native-view path and a tray indicator library. These recipes do not inherit v1's GTK4/Wails/WebKitGTK dependency set.
 AppImage currently uses host GTK3 libraries; self-contained runtime delivery remains open.
+An adjacent `<AppImage>.unic` directory selects the Unic profile through
+`UNIC_HOME` when the caller supplied neither `UNIC_HOME` nor `UNIC_PROFILE`.
+Desktop roles and the service it starts use the same profile. The launcher
+passes its inherited home and XDG environment to system helpers. With only
+`.unic` active, helpers use the host environment. The upstream `.home` and
+`.config` modes apply their overrides before the launcher runs.
 
 Desktop packages keep `unic-desktop`, `unic` and `unicd` together in a private directory. Linux exposes only `uniclipboard` as the graphical launcher, preserving independently installed CLI commands.
 

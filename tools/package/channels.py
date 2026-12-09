@@ -577,12 +577,33 @@ package() {{
                     ],
                 },
             )
-            put(
-                "flatpak/" + APP_ID + ".metainfo.xml",
-                f'''<?xml version="1.0" encoding="UTF-8"?>
-<component type="desktop-application"><id>{APP_ID}</id><name>{APP_NAME}</name><summary>Cross-device clipboard synchronization</summary><metadata_license>CC0-1.0</metadata_license><project_license>AGPL-3.0-only</project_license><description><p>Synchronize clipboard history between paired devices.</p></description><launchable type="desktop-id">{APP_ID}.desktop</launchable><url type="homepage">https://uniclipboard.app</url><releases><release version="{version}.{build}" date="{getattr(args, "release_date", None) or date.today().isoformat()}"/></releases></component>
-''',
+            template_path = (
+                Path(__file__).resolve().parents[2]
+                / "packaging/linux"
+                / (APP_ID + ".metainfo.xml")
             )
+            release_date = getattr(args, "release_date", None) or date.today().isoformat()
+            release_tag = f"desktop/v{version}-build.{build}"
+            release_block = (
+                "  <releases>\n"
+                f'    <release version="{version}" date="{release_date}">\n'
+                f'      <url type="details">https://github.com/UniClipboard/UniClipboard/releases/tag/{release_tag}</url>\n'
+                "      <description>\n"
+                f"        <p>{APP_NAME} {version} (build {build}) desktop release.</p>\n"
+                "      </description>\n"
+                "    </release>\n"
+                "  </releases>"
+            )
+            metainfo = re.sub(
+                r"  <releases>.*?</releases>",
+                release_block,
+                template_path.read_text(encoding="utf-8"),
+                count=1,
+                flags=re.DOTALL,
+            )
+            if f'version="{version}"' not in metainfo:
+                raise ValueError("Flatpak metainfo template missing <releases> block")
+            put("flatpak/" + APP_ID + ".metainfo.xml", metainfo)
         elif channel == "snap":
             # JSON-form YAML is accepted by YAML parsers. Render per-architecture
             # definitions to keep each download and digest explicit.

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import secrets
 import shlex
@@ -25,6 +26,9 @@ BYTES = 500 * 1024 * 1024
 CHUNK = 1024 * 1024
 TEST_PACKAGE = "app.uniclipboard.shell"
 INSTALLED_BIN_DIR = Path("/Applications/UniClipboard.app/Contents/MacOS")
+PRODUCTION_BUNDLE_ID = "app.uniclipboard.desktop"
+ISOLATED_DESKTOP_NAME = "LAN Verification Mac"
+TAILCAT_FORK_REVISION = "976b30935f50"
 SCENARIOS = (
     ("baseline", "Send the file from Android to the paired test Mac."),
     ("share_return", "Open Android Sharesheet, return to the app, then send the file."),
@@ -143,9 +147,9 @@ def mac_command(unic: Path, env: dict[str, str], *args: str, timeout: int = 120)
     return checked([str(unic), *args], env=env, timeout=timeout)
 
 
-def mac_json(unic: Path, env: dict[str, str], *args: str) -> dict[str, object]:
+def mac_json(unic: Path, env: dict[str, str], *args: str, timeout: int = 120) -> dict[str, object]:
     try:
-        value = json.loads(mac_command(unic, env, *args))
+        value = json.loads(mac_command(unic, env, *args, timeout=timeout))
     except json.JSONDecodeError as exc:
         raise HarnessError("mac_response_invalid", "The Mac command returned invalid JSON.") from exc
     if not isinstance(value, dict):
@@ -185,6 +189,177 @@ def installed_desktop_build(unic: Path, unicd: Path, env: dict[str, str]) -> dic
             or daemon.get("source_sha") != source or daemon.get("version") != cli.get("version")):
         raise HarnessError("installed_build_mismatch", "Installed Desktop binaries do not have one source version.")
     return {"mode": "installed_desktop", "version": str(cli["version"]), "source_sha": source}
+
+
+def isolated_desktop_bundle(raw: str) -> tuple[Path, str, Path, Path, Path]:
+    bundle = Path(raw).expanduser().resolve()
+    production = INSTALLED_BIN_DIR.parent.parent.resolve()
+    if bundle == production or production in bundle.parents:
+        raise HarnessError("mac_binary_is_production", "The isolated Desktop bundle is the production app.")
+    if bundle.suffix != ".app" or not bundle.is_dir():
+        raise HarnessError("desktop_bundle_invalid", "--isolated-desktop-bundle must be a macOS .app directory.")
+    try:
+        with (bundle / "Contents/Info.plist").open("rb") as handle:
+            info = plistlib.load(handle)
+    except (OSError, ValueError, TypeError) as exc:
+        raise HarnessError("desktop_bundle_invalid", "The isolated Desktop Info.plist is invalid.") from exc
+    if not isinstance(info, dict):
+        raise HarnessError("desktop_bundle_invalid", "The isolated Desktop Info.plist has no dictionary root.")
+    bundle_id = info.get("CFBundleIdentifier")
+    services = info.get("NSBonjourServices")
+    if (not isinstance(bundle_id, str) or not bundle_id
+            or bundle_id == PRODUCTION_BUNDLE_ID
+            or info.get("CFBundleExecutable") != "unic-desktop"
+            or info.get("CFBundlePackageType") != "APPL"
+            or not isinstance(services, list) or "_unic._udp" not in services
+            or not isinstance(info.get("NSLocalNetworkUsageDescription"), str)
+            or not info["NSLocalNetworkUsageDescription"].strip()):
+        raise HarnessError("desktop_bundle_invalid", "The isolated Desktop bundle lacks a separate identity or LAN permissions.")
+    bin_dir = bundle / "Contents/MacOS"
+    unic, unicd, desktop = (bin_dir / name for name in ("unic", "unicd", "unic-desktop"))
+    if (bin_dir.resolve() != bin_dir
+            or not all(path.is_file() and not path.is_symlink() and os.access(path, os.X_OK)
+                       and path.resolve().parent == bin_dir for path in (unic, unicd, desktop))):
+        raise HarnessError("mac_binary_missing", "The isolated Desktop bundle needs executable unic, unicd, and unic-desktop.")
+    try:
+        checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(bundle)], timeout=30)
+    except HarnessError as exc:
+        raise HarnessError("desktop_bundle_signature_invalid", "The isolated Desktop bundle signature did not verify.") from exc
+    return bundle, bundle_id, unic, unicd, desktop
+
+
+def isolated_desktop_build(unic: Path, unicd: Path, desktop: Path,
+                           env: dict[str, str], bundle_id: str) -> dict[str, str]:
+    versions = [mac_json(path, env, "--version", "--json") for path in (unic, unicd, desktop)]
+    source = versions[0].get("source_sha")
+    version = versions[0].get("version")
+    if (not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{40}", source)
+            or not isinstance(version, str) or not version
+            or any(item.get("program") != program or item.get("source_sha") != source
+                   or item.get("version") != version
+                   for item, program in zip(versions, ("unic", "unicd", "unic-desktop")))):
+        raise HarnessError("isolated_build_mismatch", "The isolated Desktop programs do not have one source version.")
+    for binary in (unic, unicd, desktop):
+        metadata = checked(["go", "version", "-m", str(binary)], timeout=15)
+        if (f"vcs.revision={source}" not in metadata
+                or not re.search(r"(?m)^\s*=>\s+github\.com/UniClipboard/tailcat\s+\S*-"
+                                 + TAILCAT_FORK_REVISION + r"\s", metadata)):
+            raise HarnessError("isolated_build_mismatch", "The isolated Desktop program lacks the selected Tailcat fork or source revision.")
+    return {"mode": "isolated_desktop_bundle", "bundle_id": bundle_id,
+            "version": version, "source_sha": source, "tailcat_fork_revision": TAILCAT_FORK_REVISION,
+            "desktop_name": ISOLATED_DESKTOP_NAME}
+
+
+def desktop_role_identity(desktop: Path, env: dict[str, str], profile: Path,
+                          role: str) -> dict[str, object]:
+    identity = mac_json(desktop, env, "--role", role, "--command", "probe", timeout=5)
+    pid = identity.get("pid")
+    binary_path = identity.get("binary_path")
+    if (identity.get("role") != role or type(pid) is not int or pid <= 0
+            or not isinstance(binary_path, str) or Path(binary_path).resolve() != desktop.resolve()
+            or identity.get("profile") != str(profile.resolve())):
+        raise HarnessError("desktop_role_mismatch", "The isolated Desktop role has an unexpected profile or executable.")
+    command = checked(["/bin/ps", "-ww", "-p", str(pid), "-o", "command="], timeout=5).strip()
+    prefix = f"{desktop} --role {role}"
+    if command != prefix and not command.startswith(prefix + " "):
+        raise HarnessError("desktop_role_mismatch", "The isolated Desktop role PID has an unexpected command.")
+    return identity
+
+
+def isolated_desktop_status(unic: Path, unicd: Path, desktop: Path,
+                            env: dict[str, str], profile: Path) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    # Check GUI first: a healthy daemon alone does not establish a Desktop receiver.
+    gui = desktop_role_identity(desktop, env, profile, "gui")
+    helper = desktop_role_identity(desktop, env, profile, "helper")
+    status = mac_json(unic, env, "daemon", "status", "--json", timeout=5)
+    instance = status.get("instance")
+    directory = status.get("directory")
+    if (not status.get("running") or not isinstance(instance, dict)
+            or instance.get("mode") != "desktop"
+            or not isinstance(directory, str) or Path(directory).resolve() != profile.resolve()
+            or not isinstance(instance.get("directory"), str)
+            or Path(instance["directory"]).resolve() != profile.resolve()):
+        raise HarnessError("isolated_desktop_mismatch", "The isolated Desktop does not own its test profile.")
+    pid = instance.get("pid")
+    if type(pid) is not int or pid <= 0:
+        raise HarnessError("isolated_desktop_mismatch", "The isolated Desktop daemon PID is invalid.")
+    command = checked(["/bin/ps", "-ww", "-p", str(pid), "-o", "command="], timeout=5).strip()
+    prefix = f"{unicd} --desktop-owned"
+    if command != prefix and not command.startswith(prefix + " "):
+        raise HarnessError("isolated_desktop_mismatch", "The isolated Desktop daemon PID is not the bundle's unicd.")
+    return instance, gui, helper
+
+
+def wait_isolated_desktop(unic: Path, unicd: Path, desktop: Path,
+                          env: dict[str, str], profile: Path) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
+    deadline = time.monotonic() + 45
+    last: HarnessError | None = None
+    while time.monotonic() < deadline:
+        try:
+            instance, gui, helper = isolated_desktop_status(unic, unicd, desktop, env, profile)
+            gui_status = mac_json(desktop, env, "--role", "gui", "--command", "status", timeout=5)
+            if gui_status.get("ready") is True and gui_status.get("visible") is True:
+                return instance, gui, helper
+            last = HarnessError("desktop_gui_not_ready", "The isolated Desktop GUI is not ready.")
+        except HarnessError as exc:
+            last = exc
+        time.sleep(0.2)
+    detail = f" Last check: {last.code}." if last is not None else ""
+    raise HarnessError("isolated_desktop_not_ready", "The isolated Desktop GUI and owned daemon did not become ready." + detail)
+
+
+def stop_isolated_desktop(unic: Path, desktop: Path, env: dict[str, str], profile: Path,
+                          expected_instance_id: str | None, expected_helper_pid: int | None,
+                          expected_gui_pid: int | None) -> dict[str, object]:
+    role_to_quit = None
+    observed_roles: dict[str, int] = {}
+    for role, expected_pid in (("helper", expected_helper_pid), ("gui", expected_gui_pid)):
+        try:
+            identity = desktop_role_identity(desktop, env, profile, role)
+        except HarnessError as exc:
+            if exc.code != "command_failed":
+                raise
+            continue
+        if expected_pid is not None and identity["pid"] != expected_pid:
+            raise HarnessError("test_desktop_changed", "The isolated Desktop role changed before cleanup.")
+        observed_roles[role] = identity["pid"]
+        role_to_quit = role
+        break
+    status = mac_json(unic, env, "daemon", "status", "--json", timeout=5)
+    instance = status.get("instance")
+    if status.get("running"):
+        if (not isinstance(instance, dict) or not isinstance(instance.get("directory"), str)
+                or Path(instance["directory"]).resolve() != profile.resolve()
+                or expected_instance_id is not None and instance.get("id") != expected_instance_id):
+            raise HarnessError("test_desktop_changed", "The isolated Desktop service changed before cleanup.")
+    service_pid = instance.get("pid") if isinstance(instance, dict) else None
+    if role_to_quit is None and expected_helper_pid is None and expected_gui_pid is None:
+        raise HarnessError("test_desktop_cleanup_unconfirmed", "No private Desktop role was verified for cleanup.")
+    if role_to_quit is not None:
+        # The role IPC returns JSON null for a successful quit.
+        mac_command(desktop, env, "--role", role_to_quit, "--command", "quit", timeout=20)
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        status = mac_json(unic, env, "daemon", "status", "--json", timeout=5)
+        live_roles = any(pid_uses_binary(pid, desktop) for pid in
+                         {value for value in (expected_helper_pid, expected_gui_pid,
+                                              *observed_roles.values()) if value is not None})
+        live_service = type(service_pid) is int and pid_uses_binary(service_pid, desktop.parent / "unicd")
+        if not status.get("running") and not live_roles and not live_service:
+            return {"quit_role": role_to_quit, "service_stopped": True}
+        time.sleep(0.2)
+    raise HarnessError("test_desktop_stop_failed", "The isolated Desktop service did not stop after quit.")
+
+
+def pid_uses_binary(pid: int, binary: Path) -> bool:
+    try:
+        result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "command="],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return True  # An uncertain process result cannot establish cleanup.
+    command = result.stdout.strip()
+    return result.returncode == 0 and (command == str(binary) or command.startswith(str(binary) + " "))
 
 
 def history(unic: Path, env: dict[str, str]) -> list[dict[str, object]]:
@@ -356,8 +531,14 @@ def run(args: argparse.Namespace) -> int:
     profile: Path | None = None
     apk_staging: Path | None = None
     daemon_started = False
+    bundle_launch_requested = False
     env: dict[str, str] | None = None
     unic: Path | None = None
+    desktop: Path | None = None
+    bundle: Path | None = None
+    bundle_instance_id: str | None = None
+    bundle_helper_pid: int | None = None
+    bundle_gui_pid: int | None = None
     installed_instance_id: str | None = None
     error: HarnessError | None = None
     current_round: dict[str, object] | None = None
@@ -375,14 +556,21 @@ def run(args: argparse.Namespace) -> int:
             shutil.copyfile(apk, apk_snapshot)
         except OSError as exc:
             raise HarnessError("apk_snapshot_failed", "The test APK could not be copied for verification.") from exc
-        bin_dir = INSTALLED_BIN_DIR if args.installed_desktop else Path(args.bin_dir).expanduser().resolve()
-        unic, unicd = bin_dir / "unic", bin_dir / "unicd"
-        if not all(path.is_file() and os.access(path, os.X_OK) for path in (unic, unicd)):
-            raise HarnessError("mac_binary_missing", "--bin-dir must contain executable unic and unicd.")
-        if not args.installed_desktop and "/Applications/UniClipboard.app/" in str(bin_dir):
-            raise HarnessError("mac_binary_is_production", "Build test Mac binaries outside the production app bundle.")
+        bundle_id = None
+        if args.isolated_desktop_bundle:
+            bundle, bundle_id, unic, unicd, desktop = isolated_desktop_bundle(args.isolated_desktop_bundle)
+        else:
+            bin_dir = INSTALLED_BIN_DIR if args.installed_desktop else Path(args.bin_dir).expanduser().resolve()
+            unic, unicd = bin_dir / "unic", bin_dir / "unicd"
+            if not all(path.is_file() and os.access(path, os.X_OK) for path in (unic, unicd)):
+                raise HarnessError("mac_binary_missing", "--bin-dir must contain executable unic and unicd.")
+            if not args.installed_desktop and "/Applications/UniClipboard.app/" in str(bin_dir):
+                raise HarnessError("mac_binary_is_production", "Build test Mac binaries outside the production app bundle.")
         env = os.environ.copy()
-        for name in ("UNIC_HOME", "UNIC_SOCK", "UNIC_PROFILE", "UC_PROFILE"):
+        for name in ("UNIC_HOME", "UNIC_SOCK", "UNIC_PROFILE", "UC_PROFILE",
+                     "UNIC_DESKTOP_PROFILE_KIND", "UNIC_DESKTOP_E2E_PROFILE",
+                     "UNIC_DESKTOP_E2E_PROCESS_FIXTURE", "UNIC_DESKTOP_E2E_GUEST",
+                     "MYGO_AUTOMATION"):
             env.pop(name, None)
         receipt["build"] = {"harness_sha256": digest_file(Path(__file__).resolve())[0],
                             "mac_unic_sha256": digest_file(unic)[0],
@@ -394,6 +582,11 @@ def run(args: argparse.Namespace) -> int:
             installed_instance_id = instance.get("id")
             if not isinstance(installed_instance_id, str) or not installed_instance_id:
                 raise HarnessError("installed_desktop_mismatch", "The installed Desktop instance ID is missing.")
+        elif bundle is not None and desktop is not None and bundle_id is not None:
+            receipt["build"]["mac_unic_desktop_sha256"] = digest_file(desktop)[0]
+            receipt["build"]["mac_receiver"] = isolated_desktop_build(unic, unicd, desktop, env, bundle_id)
+            receipt["mac_receiver_launch_method"] = (
+                "cli" if args.isolated_desktop_cli_launch else "launch_services")
         else:
             receipt["build"]["mac_receiver"] = {"mode": "isolated_same_source"}
         receipt["device"] = verify_device(args.serial, args.expected_model)
@@ -414,15 +607,50 @@ def run(args: argparse.Namespace) -> int:
             profile = Path(tempfile.mkdtemp(prefix="unic-android-lan-", dir="/private/tmp"))
             env["UNIC_HOME"] = str(profile / "data")
             env["UNIC_SOCK"] = str(profile / "unic.sock")
-            initialized = mac_json(unic, env, "init", "--fresh", "--json")
+            if len(os.fsencode(env["UNIC_SOCK"])) > 103:
+                raise HarnessError("socket_path_too_long", "The isolated Mac socket path exceeds the macOS limit.")
+            init_args = ("init", "--fresh", "--json")
+            if bundle is not None:
+                init_args += ("--name", ISOLATED_DESKTOP_NAME)
+            initialized = mac_json(unic, env, *init_args)
             if Path(initialized.get("directory", "")).resolve() != (profile / "data").resolve():
                 raise HarnessError("profile_mismatch", "Mac init selected a different profile.")
-            started = mac_json(unic, env, "daemon", "start", "--json")
-            instance = started.get("instance", {})
-            if not started.get("started") or Path(instance.get("directory", "")).resolve() != (profile / "data").resolve():
-                raise HarnessError("profile_mismatch", "Mac daemon did not start in the isolated profile.")
-            daemon_started = True
+            # Keep room for all three retained 500 MiB receiver files in this private profile.
+            mac_command(unic, env, "config", "set", "file_cache.max_bytes", '"2GiB"')
+            private_config = mac_json(unic, env, "config", "--json").get("config")
+            cache = private_config.get("file_cache") if isinstance(private_config, dict) else None
+            if not isinstance(cache, dict) or cache.get("max_bytes") != 2 * 1024 * 1024 * 1024:
+                raise HarnessError("file_cache_limit_mismatch", "The isolated Mac file cache limit did not apply.")
+            receipt["mac_receiver_file_cache_bytes"] = cache["max_bytes"]
+            if bundle is not None and desktop is not None:
+                env["UNIC_DESKTOP_PROFILE_KIND"] = "custom"
+                bundle_launch_requested = True
+                if args.isolated_desktop_cli_launch:
+                    checked([str(desktop), "--mode", "normal"], env=env, timeout=20)
+                else:
+                    checked(["/usr/bin/open", "-n", "--env", f"UNIC_HOME={env['UNIC_HOME']}",
+                             "--env", f"UNIC_SOCK={env['UNIC_SOCK']}",
+                             "--env", "UNIC_DESKTOP_PROFILE_KIND=custom", str(bundle),
+                             "--args", "--mode", "normal"], env=env, timeout=20)
+                instance, gui, helper = wait_isolated_desktop(unic, unicd, desktop, env, profile / "data")
+                bundle_instance_id = instance.get("id")
+                if not isinstance(bundle_instance_id, str) or not bundle_instance_id:
+                    raise HarnessError("isolated_desktop_mismatch", "The isolated Desktop instance ID is missing.")
+                bundle_gui_pid, bundle_helper_pid = gui["pid"], helper["pid"]
+                receipt["mac_receiver_runtime"] = {"service_mode": "desktop",
+                                                   "service_pid": instance["pid"],
+                                                   "gui_pid": bundle_gui_pid,
+                                                   "helper_pid": bundle_helper_pid,
+                                                   "bundle_process_paths_verified": True}
+            else:
+                started = mac_json(unic, env, "daemon", "start", "--json")
+                instance = started.get("instance", {})
+                if not started.get("started") or Path(instance.get("directory", "")).resolve() != (profile / "data").resolve():
+                    raise HarnessError("profile_mismatch", "Mac daemon did not start in the isolated profile.")
+                daemon_started = True
             print(f"Isolated Mac profile: {profile}")
+            if bundle is not None:
+                print(f"Independent Desktop receiver: {ISOLATED_DESKTOP_NAME}")
             print("Pair the test app with this Mac profile. Verify fingerprints and approve on both devices.")
             print("In another terminal, use:")
             print(" ".join(f"{name}={shlex.quote(env[name])}" for name in ("UNIC_HOME", "UNIC_SOCK"))
@@ -460,6 +688,11 @@ def run(args: argparse.Namespace) -> int:
                 current = installed_desktop_status(unic, unicd, env)
                 if current.get("id") != installed_instance_id:
                     raise HarnessError("installed_desktop_changed", "Installed Desktop restarted during this run.")
+            if bundle_instance_id is not None and desktop is not None and profile is not None:
+                current, gui, helper = isolated_desktop_status(unic, unicd, desktop, env, profile / "data")
+                if (current.get("id") != bundle_instance_id or gui.get("pid") != bundle_gui_pid
+                        or helper.get("pid") != bundle_helper_pid):
+                    raise HarnessError("isolated_desktop_changed", "The isolated Desktop restarted during this run.")
             round_result: dict[str, object] = {"scenario": scenario, "status": "failed"}
             receipt["rounds"].append(round_result)
             current_round = round_result
@@ -494,6 +727,11 @@ def run(args: argparse.Namespace) -> int:
                 current = installed_desktop_status(unic, unicd, env)
                 if current.get("id") != installed_instance_id:
                     raise HarnessError("installed_desktop_changed", "Installed Desktop restarted during this round.")
+            if bundle_instance_id is not None and desktop is not None and profile is not None:
+                current, gui, helper = isolated_desktop_status(unic, unicd, desktop, env, profile / "data")
+                if (current.get("id") != bundle_instance_id or gui.get("pid") != bundle_gui_pid
+                        or helper.get("pid") != bundle_helper_pid):
+                    raise HarnessError("isolated_desktop_changed", "The isolated Desktop restarted during this round.")
             round_result["receiver"] = {"bytes": receiver_bytes, "sha256": receiver_sha}
             archive = Path(input("Export Android diagnostics now; enter the ZIP path: ").strip().strip("'\"")).expanduser()
             sender, archive_sha = sender_record(archive, start)
@@ -537,13 +775,22 @@ def run(args: argparse.Namespace) -> int:
                 mac_command(unic, env, "daemon", "stop", "--json", timeout=30)
             except HarnessError:
                 error = error or HarnessError("test_daemon_stop_failed", "The isolated Mac daemon did not stop.")
+        if bundle_launch_requested and unic is not None and desktop is not None and env is not None and profile is not None:
+            try:
+                receipt["desktop_cleanup"] = stop_isolated_desktop(
+                    unic, desktop, env, profile / "data", bundle_instance_id,
+                    bundle_helper_pid, bundle_gui_pid)
+            except HarnessError as exc:
+                receipt["desktop_cleanup"] = {"service_stopped": False, "failure_code": exc.code}
+                error = error or exc
         receipt["finished_utc"] = stamp(now())
         if error:
             receipt["status"] = "failed"
             receipt["failure_code"] = error.code
             print(f"FAIL: {error}", file=sys.stderr)
         else:
-            print("PASS: all three 500 MiB rounds were directly connected and byte-identical.")
+            launch = receipt.get("mac_receiver_launch_method", "standalone_or_installed")
+            print(f"PASS: all three 500 MiB rounds were directly connected and byte-identical (launch={launch}).")
         if profile is not None:
             print(f"Isolated Mac profile retained for review: {profile}")
         write_receipt(output, receipt)
@@ -560,6 +807,10 @@ def main() -> int:
     receiver.add_argument("--bin-dir", help="directory containing same-source unic and unicd")
     receiver.add_argument("--installed-desktop", action="store_true",
                           help="use the running Desktop in /Applications/UniClipboard.app")
+    receiver.add_argument("--isolated-desktop-bundle",
+                          help="private signed .app containing same-source unic, unicd, and unic-desktop")
+    parser.add_argument("--isolated-desktop-cli-launch", action="store_true",
+                        help="launch the isolated Desktop main binary directly from this shell")
     parser.add_argument("--output", required=True, help="new receipt directory")
     parser.add_argument("--timeout", type=int, default=600, help="seconds to wait for each Mac history item")
     parser.add_argument("--aapt", help="Android SDK aapt executable")
@@ -567,6 +818,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.timeout < 1 or not args.serial or not args.expected_model:
         parser.error("--timeout, --serial, and --expected-model must be valid")
+    if args.isolated_desktop_cli_launch and not args.isolated_desktop_bundle:
+        parser.error("--isolated-desktop-cli-launch requires --isolated-desktop-bundle")
     try:
         return run(args)
     except HarnessError as exc:

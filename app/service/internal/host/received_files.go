@@ -29,12 +29,7 @@ type receiveDestination struct {
 
 func configureReceiveDestination(inbox, dataDir string) (receiveDestination, error) {
 	if inbox != "" {
-		file, err := receivedFileWriter(inbox, dataDir)
-		if err != nil {
-			return receiveDestination{}, err
-		}
-		return receiveDestination{path: inbox, file: file, directory: receivedDirectoryWriter(inbox, dataDir),
-			lan: func() (engine.LANDirectDestination, error) { return lanDestination(inbox, dataDir) }}, nil
+		return receiveDestinationAt(inbox, dataDir)
 	}
 	downloads, legacy := downloadsFixture()
 	if legacy {
@@ -61,32 +56,11 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 		if path == "" {
 			return receiveDestination{}, errDownloadsUnavailable
 		}
-		base, err := paths.EvalSymlinks(downloads)
-		if err != nil {
-			return receiveDestination{}, errDownloadsUnavailable
+		dest, err := openDefaultReceiveDestination(downloads, dataDir)
+		if err == nil {
+			active = dest
 		}
-		dir := filepath.Join(base, "Unic")
-		if err := checkReceiveDirectory(dir, dataDir); err != nil {
-			return receiveDestination{}, err
-		}
-		root, err := os.OpenRoot(base)
-		if err != nil {
-			return receiveDestination{}, errDownloadsUnavailable
-		}
-		defer func() { _ = root.Close() }()
-		if err := root.Mkdir("Unic", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-			return receiveDestination{}, errDownloadsUnavailable
-		}
-		info, err := root.Lstat("Unic")
-		if err != nil || !info.IsDir() {
-			return receiveDestination{}, errDownloadsUnavailable
-		}
-		file, err := receivedFileWriter(dir, dataDir)
-		if err != nil {
-			return receiveDestination{}, err
-		}
-		active = receiveDestination{path: dir, file: file, directory: receivedDirectoryWriter(dir, dataDir)}
-		return active, nil
+		return dest, err
 	}
 	return receiveDestination{
 		path: path,
@@ -109,9 +83,44 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 			if err != nil {
 				return engine.LANDirectDestination{}, err
 			}
-			return lanDestination(dest.path, dataDir)
+			return dest.lan()
 		},
 	}, nil
+}
+
+func receiveDestinationAt(inbox, dataDir string) (receiveDestination, error) {
+	file, err := receivedFileWriter(inbox, dataDir)
+	if err != nil {
+		return receiveDestination{}, err
+	}
+	return receiveDestination{
+		path: inbox, file: file, directory: receivedDirectoryWriter(inbox, dataDir),
+		lan: func() (engine.LANDirectDestination, error) { return lanDestination(inbox, dataDir) },
+	}, nil
+}
+
+func openDefaultReceiveDestination(downloads, dataDir string) (receiveDestination, error) {
+	base, err := paths.EvalSymlinks(downloads)
+	if err != nil {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	dir := filepath.Join(base, "Unic")
+	if err := checkReceiveDirectory(dir, dataDir); err != nil {
+		return receiveDestination{}, err
+	}
+	root, err := os.OpenRoot(base)
+	if err != nil {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Mkdir("Unic", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	info, err := root.Lstat("Unic")
+	if err != nil || !info.IsDir() {
+		return receiveDestination{}, errDownloadsUnavailable
+	}
+	return receiveDestinationAt(dir, dataDir)
 }
 
 func lanDestination(inbox, dataDir string) (engine.LANDirectDestination, error) {

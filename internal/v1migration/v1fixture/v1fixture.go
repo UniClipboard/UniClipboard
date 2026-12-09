@@ -8,15 +8,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	_ "modernc.org/sqlite"
-)
 
-var testdata = func() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Join(filepath.Dir(file), "..", "testdata")
-}()
+	"github.com/uniclipboard/unic/internal/v1migration/testdata"
+)
 
 // Bytes decodes Rust Vec<u8>, which serializes as an integer array.
 type Bytes []byte
@@ -52,7 +48,7 @@ type Fixture struct {
 }
 
 func Build(root string) (string, string, Fixture, error) {
-	data, err := os.ReadFile(filepath.Join(testdata, "v3.json"))
+	data, err := testdata.Files.ReadFile("v3.json")
 	if err != nil {
 		return "", "", Fixture{}, err
 	}
@@ -79,7 +75,7 @@ func Build(root string) (string, string, Fixture, error) {
 	if err = os.WriteFile(filepath.Join(dir, "blobs", "blob-image"), f.ImageBlob, 0o600); err != nil {
 		return "", "", Fixture{}, err
 	}
-	pixelData, err := os.ReadFile(filepath.Join(testdata, "pixel.png"))
+	pixelData, err := testdata.Files.ReadFile("pixel.png")
 	if err != nil {
 		return "", "", Fixture{}, err
 	}

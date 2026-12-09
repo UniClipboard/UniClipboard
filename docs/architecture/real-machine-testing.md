@@ -42,9 +42,13 @@ runner checks the installed App hashes against the prebuilt input.
 Maestro long-presses the image in the sender's history and taps Send To.
 The two embedded Engines use fresh profiles, local DERP, and a controlled
 Relay fixture. The receiver's stored PNG and the sender's authenticated
-receipt determine delivery. The report records both elapsed times and labels
-the endpoints as iOS simulators. Native operation captures and public
-checksums remain available after the controller removes its private directory.
+receipt determine delivery. The simulator-only Go overlay paces P2P part
+reads after the session selects the framed or legacy reader and before
+payload decoding. Paced cases verify read samples covering the complete PNG
+and an elapsed time consistent with the configured bandwidth. The report
+records both elapsed times and labels the endpoints as iOS simulators. Native
+operation captures and public checksums remain available after the controller
+removes its private directory.
 [iOS lab configuration and replay](../../e2e/real/README.md#ios-simulator-image-send)
 
 ## Directory CLI acceptance

@@ -58,3 +58,11 @@ max_single_line_ink_ratio = 0.72
 contrast_enabled = true
 min_contrast_ratio = 3.0
 contrast_roles = ["button", "popup_button", "tab"]
+
+[hover]
+enabled = true
+layout_shift_tolerance_dip = 0.5
+target_halo_dip = 4.0
+overlay_shadow_halo_dip = 24.0
+require_unhover_restore = true
+max_unhover_diff_pixels = 0

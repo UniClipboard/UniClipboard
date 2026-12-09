@@ -254,6 +254,54 @@ class IssueBusTest(unittest.TestCase):
         already = "> 本消息由 Agent 代理回复\n\n已定位原因。"
         self.assertEqual(issuebus.ensure_ai_notice(already), already)
 
+    def test_pr_opened_stays_skipped_while_pr_is_open(self) -> None:
+        marker = issuebus.format_marker(state="pr_opened", owner="lody:sess-a", host="mac", pr=2900)
+        issue = {
+            "number": 2795,
+            "title": "[Bug] Ready for test",
+            "labels": [{"name": "bug"}, {"name": "status:ready-for-test"}],
+            "comments": [{"createdAt": "2026-12-08T10:00:00Z", "body": marker}],
+        }
+        open_prs = [{"number": 2900, "title": "fix: 2795", "body": "Fixes #2795", "headRefName": "fix/2795"}]
+        res = issuebus.evaluate_issue(issue, open_prs, now=self.now)
+        self.assertEqual(res["action"], "skip")
+        self.assertEqual(res["reason"], "terminal_or_handoff:pr_opened")
+
+    def test_pr_opened_auto_requeues_when_pr_closed_unmerged(self) -> None:
+        marker = issuebus.format_marker(state="pr_opened", owner="lody:sess-a", host="mac", pr=2900)
+        issue = {
+            "number": 2795,
+            "title": "[Bug] Abandoned PR",
+            "labels": [{"name": "bug"}, {"name": "status:ready-for-test"}],
+            "comments": [{"createdAt": "2026-12-08T10:00:00Z", "body": marker}],
+        }
+        res = issuebus.evaluate_issue(issue, [], now=self.now)
+        self.assertEqual(res["action"], "claim_ready")
+        self.assertEqual(res["reason"], "linked_pr_closed_unmerged")
+        self.assertEqual(res["closed_pr"], 2900)
+
+    def test_pr_opened_requeues_on_maintainer_requeue_command(self) -> None:
+        marker = issuebus.format_marker(state="pr_opened", owner="lody:sess-a", host="mac", pr=2900)
+        issue = {
+            "number": 2796,
+            "title": "[Bug] Failed verification",
+            "labels": [{"name": "bug"}, {"name": "status:ready-for-test"}],
+            "comments": [
+                {"createdAt": "2026-12-08T10:00:00Z", "body": marker, "authorAssociation": "OWNER"},
+                {
+                    "createdAt": "2026-12-08T10:40:00Z",
+                    "body": "Still reproduces on Windows.\n/requeue",
+                    "authorAssociation": "OWNER",
+                    "author": {"login": "mark"},
+                },
+            ],
+        }
+        open_prs = [{"number": 2900, "title": "fix: 2796", "body": "Fixes #2796", "headRefName": "fix/2796"}]
+        res = issuebus.evaluate_issue(issue, open_prs, now=self.now)
+        self.assertEqual(res["action"], "claim_ready")
+        self.assertEqual(res["reason"], "requeued_by_command")
+        self.assertEqual(res["resumed_by"], "mark")
+
 
 if __name__ == "__main__":
     unittest.main()

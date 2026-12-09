@@ -40,6 +40,11 @@ node e2e/run.mjs --platform android --device emulator-5554 \
   --app android/app/build/outputs/apk/release/app-release.apk
 ```
 
+Use `--suite account` with a Release shell build bundled with
+`EXPO_PUBLIC_UNIC_RUNTIME=demo`. In English or Simplified Chinese, the flow
+captures the collapsed and expanded Danger Zone, visits both confirmation
+dialogs, cancels deletion, and checks that reopening the page collapses it.
+
 Use `--suite live` with an Engine-enabled Release build to exercise fresh
 Setup, history intake and search, the device page, and diagnostics settings.
 This suite clears the test app data before Setup. The iOS diagnostics flow

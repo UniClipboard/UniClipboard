@@ -19,7 +19,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
   console.log(
-    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|live|migration]",
+    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|live|migration]",
   );
   process.exit(0);
 }
@@ -42,7 +42,7 @@ if (
   );
 const appId = "app.uniclipboard.shell";
 const suite = options.suite ?? "shell";
-if (!["shell", "live", "migration"].includes(suite)) throw new Error("Unknown E2E suite");
+if (!["shell", "account", "live", "migration"].includes(suite)) throw new Error("Unknown E2E suite");
 const output = join(
   root,
   "e2e/results",
@@ -444,6 +444,8 @@ try {
         }
       }
     }
+  } else if (suite === "account") {
+    await runMaestroFlow("account-deletion-disclosure");
   } else {
     const flows = suite === "live" ? ["live-setup", "live-history", "live-devices-settings"] : ["shell", "search", "selection"];
     if (suite === "live" && options.platform === "android") {

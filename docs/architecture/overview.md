@@ -299,6 +299,10 @@ Reduce Motion preference. On phones, opening the add menu hides the floating
 navigation bar. Choosing an add action closes the menu and clears the bar's
 hidden state before a native picker opens.
 
+On iOS and Android, the account page opens with Danger Zone collapsed. Expand
+the row to see the account deletion action and its explanation. Starting
+account deletion requires two confirmations.
+
 On Android, the main navigator owns the new-version dialog and APK download
 state. The daily startup check and the manual check in About open the same
 dialog when a newer version is available. The dialog shows the installed and

@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 import {
+  DisclosureGroup,
   HStack,
   ProgressView,
   Section,
@@ -13,6 +14,7 @@ import {
   foregroundStyle,
   frame,
   monospacedDigit,
+  onDisappear,
   opacity,
   padding,
   tint,
@@ -34,6 +36,7 @@ import { SettingsNavRow, settingsTileColors, statusGreen, statusOrange } from '.
 
 export function AccountPage({ onClose }: { onClose: () => void }) {
   const { t, i18n } = useTranslation();
+  const [dangerZoneExpanded, setDangerZoneExpanded] = useState(false);
   const relayUrl = useEngineStore((s) => s.snapshot?.settings.value.sync.relay?.url?.trim() ?? '');
   const cloud = useCloudStore(
     useShallow((s) => ({
@@ -170,7 +173,10 @@ export function AccountPage({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <IosSheetPage title={t('settings:category.account')}>
+    <IosSheetPage
+      title={t('settings:category.account')}
+      modifiers={[onDisappear(() => setDangerZoneExpanded(false))]}
+    >
       <IosSheetForm>
         <Section
           header={<SwiftUIText>{t('settings:category.account')}</SwiftUIText>}
@@ -328,27 +334,34 @@ export function AccountPage({ onClose }: { onClose: () => void }) {
         </Section>
 
         <Section
-          header={<SwiftUIText>{t('settings:live.cloudDangerZone')}</SwiftUIText>}
           footer={
-            <SwiftUIText>
-              {isReauthRequired
-                ? t('settings:live.cloudDeleteAccountReauthHint')
-                : t('settings:live.cloudDangerZoneFooter')}
-            </SwiftUIText>
+            dangerZoneExpanded ? (
+              <SwiftUIText>
+                {isReauthRequired
+                  ? t('settings:live.cloudDeleteAccountReauthHint')
+                  : t('settings:live.cloudDangerZoneFooter')}
+              </SwiftUIText>
+            ) : undefined
           }
         >
-          <SettingsNavRow
-            testID="cloud-delete-account"
-            title={
-              cloud.deleting
-                ? t('settings:live.cloudDeleteAccountPending')
-                : t('settings:live.cloudDeleteAccount')
-            }
-            destructive
-            showsChevron={false}
-            disabled={cloud.busy || !isSignedIn}
-            onPress={handleDeleteAccount}
-          />
+          <DisclosureGroup
+            label={t('settings:live.cloudDangerZone')}
+            isExpanded={dangerZoneExpanded}
+            onIsExpandedChange={setDangerZoneExpanded}
+          >
+            <SettingsNavRow
+              testID="cloud-delete-account"
+              title={
+                cloud.deleting
+                  ? t('settings:live.cloudDeleteAccountPending')
+                  : t('settings:live.cloudDeleteAccount')
+              }
+              destructive
+              showsChevron={false}
+              disabled={cloud.busy || !isSignedIn}
+              onPress={handleDeleteAccount}
+            />
+          </DisclosureGroup>
         </Section>
       </IosSheetForm>
     </IosSheetPage>

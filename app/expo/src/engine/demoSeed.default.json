@@ -14,14 +14,14 @@
       "max_items": 500,
       "excluded_tags": ["favorite", "pinned"]
     },
-    "file_cache": {
-      "max_bytes": 536870912
-    },
-    "limits": {
-      "max_file_bytes": 104857600,
-      "max_total_bytes": 268435456
+    "storage": {
+      "max_bytes": 4294967296
     },
     "sync": {
+      "cross_network_file_max_bytes": 104857600,
+      "lan_direct": {
+        "enabled": true
+      },
       "enabled": true,
       "automatic": true,
       "on_restore": false,
@@ -42,7 +42,7 @@
         "text": true,
         "images": true,
         "files": true,
-        "auto_file_max_bytes": 10485760
+        "auto_file_max_bytes": 0
       }
     }
   },

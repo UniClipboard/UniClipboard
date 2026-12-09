@@ -1,8 +1,8 @@
 # Case: Bounded history image previews
 # Mode: process
-# Purpose: Exercise thumbnail ownership, original selection, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads.
-# Steps: Submit synthetic PNG and JPEG-file history, prefetch both production views, switch selection and reread stored bytes, repaint the selected preview in software and count concurrent image-body readers.
-# Expected: Neighbor thumbnails are bounded; selected images keep original dimensions; old selections downgrade; original bytes and EXIF orientation remain correct; software repaint preserves the selected preview and its decoded CPU pixels; image-body consumption and response ownership are serial; selected work wins queued neighbors; cancellation and shutdown return slots; thumbnail input streams through bounded reads; malformed streams are rejected.
+# Purpose: Exercise the shared image format policy, thumbnail ownership, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads.
+# Steps: Submit the seven clipboard image formats and matching files, including still and animated WebP and a BMP file. Preview each in the GUI and Quick Panel, compare exported bytes, then verify thumbnail and selected preview transitions and count concurrent image-body readers.
+# Expected: Each format displays in both views with original dimensions; animated previews show their first frame; export preserves exact bytes; neighbor thumbnails are bounded; old selections downgrade; EXIF orientation remains correct; software repaint preserves decoded CPU pixels; response ownership is serial; selected work wins queued neighbors; cancellation and shutdown return slots; malformed or over-limit streams are rejected.
 # Forbidden: Full rasters for every neighbor, changed clipboard payloads, stale selection tiers, skipped assertions or missing receipt.
 
 acceptance desktopui image-previews

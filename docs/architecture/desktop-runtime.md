@@ -364,7 +364,13 @@ four-job bound and cancels one pending neighbor when selection needs that job.
 Text and directory metadata do not take the image slot. Single-file candidates
 also take it because their image MIME/name can be known only after response open.
 
-Neighbor thumbnails use one 64 KiB input buffer over the shared byte limiter.
+One preview policy selects a supported image representation from history and
+detects the encoded format of a single image file from a bounded prefix. It
+handles PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF, and accepts BMP files.
+Animated GIF and WebP show their first frame. A file preview keeps the file
+kind. Copy and export retain all original bytes, including later frames.
+
+Streaming thumbnails use one 64 KiB input buffer over the shared byte limiter.
 This separates codec read sizes from local-socket reads and permits short reads.
 They stream the existing 32 MiB-bounded input through the existing
 image codec and EXIF handling. Only inspected dimension-header bytes are replayed;
@@ -372,8 +378,10 @@ ordinary encoded images are not first copied into a whole-input buffer. The head
 replay buffer uses the same encoded-input budget. Full decoding starts only after
 the existing 16-million-pixel dimension check. A bounded remainder read detects
 trailing input beyond the byte limit. Context checks cover reads and codec/resize
-phase boundaries; a running codec/resize call is not preempted. Selected originals
-retain their encoded reconstruction bytes and full dimensions. For a selected
+phase boundaries; a running codec/resize call is not preempted. Selected streaming
+previews retain full dimensions and encoded reconstruction bytes within
+32 MiB. An offset GIF frame generates a full-size PNG for reconstruction.
+For a selected
 original, a valid local response length up to 32 MiB reserves its encoded buffer
 once, and a fixed 64 KiB copy buffer bounds individual read requests. Unknown or over-limit
 lengths keep the bounded fallback. The actual byte limiter and raster check stay
@@ -381,10 +389,24 @@ authoritative when a hint is inaccurate. Neighbor thumbnails keep their streamin
 path. See the [image implementation receipt](../exec/desktop-image-memory.md) and
 [independent quick-panel receipt](../exec/quick-panel-memory.md).
 
+JPEG, TIFF, and WebP image representations, animated WebP files, and all
+HEIC and HEIF previews stage encoded input in a private temporary file.
+Desktop limits staged image representations to 128 MiB and file previews
+to 32 MiB. The staged decoder
+checks dimensions before decoding. The source limit is 20 million pixels and
+8,192 pixels on either edge. Selected previews have a longest edge of 1,024
+pixels. macOS Image I/O handles staged JPEG and TIFF. The Go decoders handle
+HEVC primary images, still WebP, and the first composited frame of animated
+WebP. PNG, GIF, BMP and single-file JPEG, TIFF and still WebP use the
+streaming limits above. The GIF preview places the first frame at its
+original offset on the logical canvas. Receiver history uses the same local
+preview policy for content from direct connections, DERP and Hybrid Relay.
+
 The GUI history list, grid, detail pane and Quick Look use the same bitmap
 paint callback as the Quick Panel. They schedule CPU-pixel release after
 accelerated painting. Software previews reuse their decoded pixels while the
-view owns them. The original bytes still support texture recovery.
+view owns them. The bitmap keeps the encoded preview or original image for
+texture recovery.
 
 Quick-panel reopening invalidates its cleared row projection even when the
 service reuses an unchanged query/revision. It preserves the service cache and

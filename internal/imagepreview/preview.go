@@ -10,8 +10,16 @@ import (
 	"io"
 	"os"
 
+	"github.com/gen2brain/h265/heic"
+	animatedwebp "github.com/gen2brain/vpx/webp"
 	"golang.org/x/image/draw"
+	"golang.org/x/image/riff"
 	"golang.org/x/image/tiff"
+	"golang.org/x/image/vp8"
+	"golang.org/x/image/vp8l"
+	"golang.org/x/image/webp"
+
+	"github.com/uniclipboard/unic/internal/clip"
 )
 
 const (
@@ -21,9 +29,58 @@ const (
 	MaxEdge        = 1024
 )
 
-// Decode reads a staged TIFF or JPEG from disk and returns a small raster. The
-// Go codecs allocate a full source raster. Keep this in the preview consumer,
-// and call it with serialized decode work and a deadline.
+type ReadMode uint8
+
+const (
+	Unsupported ReadMode = iota
+	Stream
+	Stage
+)
+
+// Mode gives the read strategy for a history representation or a detected
+// single-file format. A nil prefix can be used to check support.
+func Mode(mime string, file bool, prefix []byte) ReadMode {
+	return formatFor(mime, file, prefix).mode
+}
+
+type previewFormat struct {
+	mode   ReadMode
+	config func(io.Reader) (image.Config, error)
+	decode func(io.Reader) (image.Image, error)
+}
+
+func formatFor(mime string, file bool, prefix []byte) previewFormat {
+	fileMode := Stage
+	if file {
+		fileMode = Stream
+	}
+	switch mime {
+	case clip.PNG, clip.GIF, "image/bmp":
+		return previewFormat{mode: Stream}
+	case clip.JPEG:
+		return previewFormat{fileMode, jpeg.DecodeConfig, jpeg.Decode}
+	case clip.TIFF:
+		return previewFormat{fileMode, tiff.DecodeConfig, tiff.Decode}
+	case clip.HEIC, clip.HEIF:
+		return previewFormat{Stage, heic.DecodeConfig, func(r io.Reader) (image.Image, error) {
+			return heic.Decode(r, heic.Options{AutoRotate: true, FrameSizeLimit: MaxPixels, Threads: 1})
+		}}
+	case clip.WebP:
+		// The animation flag is bit 1 of the VP8X feature byte.
+		if len(prefix) >= 21 && string(prefix[12:16]) == "VP8X" && prefix[20]&0x02 != 0 {
+			return previewFormat{Stage, animatedwebp.DecodeConfig, func(r io.Reader) (image.Image, error) {
+				return animatedwebp.Decode(r, animatedwebp.Options{AutoRotate: true, FrameSizeLimit: MaxPixels, Threads: 1})
+			}}
+		}
+		return previewFormat{fileMode, webp.DecodeConfig, webp.Decode}
+	default:
+		return previewFormat{}
+	}
+}
+
+// Decode reads a staged original from disk and returns a small raster and its
+// original display dimensions. The Go codecs may allocate a full source
+// raster. Call Decode with serialized work and a deadline.
 func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*image.RGBA, image.Point, error) {
 	if edge <= 0 || edge > MaxEdge {
 		return nil, image.Point{}, errors.New("invalid image preview edge")
@@ -35,28 +92,30 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxSourceBytes {
 		return nil, image.Point{}, errors.New("invalid image preview source")
 	}
-	decodeConfig, decode := jpeg.DecodeConfig, jpeg.Decode
-	switch mediaType {
-	case "image/tiff":
-		decodeConfig, decode = tiff.DecodeConfig, tiff.Decode
-	case "image/jpeg":
-	default:
-		return nil, image.Point{}, errors.New("unsupported image preview format")
-	}
-	// A TIFF decoder can follow several offsets back to the same encoded data.
-	// Bound aggregate reads while retaining ReaderAt so the source stays on disk.
+	// Container decoders can revisit encoded offsets. Keep the staged source
+	// seekable and cap the total number of bytes read across both passes.
 	reader := &sourceReader{ctx: ctx, reader: source, remaining: 2*info.Size() + 1<<20}
 	section := io.NewSectionReader(reader, 0, info.Size())
-	cfg, err := decodeConfig(section)
+	var prefix [21]byte
+	var header []byte
+	if mediaType == clip.WebP {
+		if _, err := section.ReadAt(prefix[:], 0); err == nil {
+			header = prefix[:]
+		}
+	}
+	format := formatFor(mediaType, false, header)
+	if format.mode != Stage {
+		return nil, image.Point{}, errors.New("unsupported image preview format")
+	}
+	cfg, err := format.config(section)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
-	if cfg.Width <= 0 || cfg.Width > MaxDimension || cfg.Height <= 0 || cfg.Height > MaxDimension ||
-		cfg.Width > MaxPixels/cfg.Height {
+	if !validDimensions(cfg.Width, cfg.Height) {
 		return nil, image.Point{}, errors.New("image dimensions exceed preview limits")
 	}
 	// The 8-bit TIFF modes allocate at most four bytes per source pixel.
-	if mediaType == "image/tiff" {
+	if mediaType == clip.TIFF {
 		switch cfg.ColorModel {
 		case color.RGBA64Model, color.NRGBA64Model, color.Gray16Model:
 			return nil, image.Point{}, errors.New("unsupported TIFF preview color depth")
@@ -65,14 +124,17 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	if _, err := section.Seek(0, io.SeekStart); err != nil {
 		return nil, image.Point{}, err
 	}
-	img, err := decode(section)
+	img, err := format.decode(section)
 	if err != nil {
 		return nil, image.Point{}, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, image.Point{}, err
 	}
-	dimensions := image.Pt(cfg.Width, cfg.Height)
+	dimensions := img.Bounds().Size()
+	if !validDimensions(dimensions.X, dimensions.Y) {
+		return nil, image.Point{}, errors.New("decoded image dimensions exceed preview limits")
+	}
 	size := dimensions
 	if longest := max(size.X, size.Y); longest > edge {
 		size.X = max(1, size.X*edge/longest)
@@ -81,6 +143,38 @@ func Decode(ctx context.Context, source *os.File, mediaType string, edge int) (*
 	preview := image.NewRGBA(image.Rectangle{Max: size})
 	draw.ApproxBiLinear.Scale(preview, preview.Bounds(), img, img.Bounds(), draw.Src, nil)
 	return preview, dimensions, nil
+}
+
+func validDimensions(width, height int) bool {
+	return width > 0 && width <= MaxDimension && height > 0 && height <= MaxDimension && width <= MaxPixels/height
+}
+
+// StillWebPFrameMatches checks the coded frame before a bitmap keeps the
+// original WebP for reconstruction. DecodeConfig can return the VP8X canvas
+// dimensions without inspecting the VP8 or VP8L frame header.
+func StillWebPFrameMatches(r io.Reader, canvas image.Config) bool {
+	form, chunks, err := riff.NewReader(r)
+	if err != nil || string(form[:]) != "WEBP" {
+		return false
+	}
+	for {
+		id, size, payload, err := chunks.Next()
+		if err != nil {
+			return false
+		}
+		switch string(id[:]) {
+		case "VP8 ":
+			decoder := vp8.NewDecoder()
+			decoder.Init(payload, int(size))
+			frame, err := decoder.DecodeFrameHeader()
+			return err == nil && frame.KeyFrame && frame.Width == canvas.Width && frame.Height == canvas.Height
+		case "VP8L":
+			frame, err := vp8l.DecodeConfig(payload)
+			return err == nil && frame.Width == canvas.Width && frame.Height == canvas.Height
+		case "ANIM", "ANMF":
+			return false
+		}
+	}
 }
 
 type sourceReader struct {

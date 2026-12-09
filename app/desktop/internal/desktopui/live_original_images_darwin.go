@@ -105,10 +105,14 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagepreview"
 )
 
 func renderOriginalImagePreview(ctx context.Context, source *os.File, size int64, mediaType string, maxEdge int) ([]byte, image.Point, error) {
+	if mediaType != clip.JPEG && mediaType != clip.TIFF {
+		return renderGoImagePreview(ctx, source, mediaType, maxEdge)
+	}
 	// The native provider only needs the open descriptor. Drop the name before
 	// calling the decoder so an interrupted decode cannot leave the original.
 	unlinkErr := os.Remove(source.Name())
@@ -116,7 +120,7 @@ func renderOriginalImagePreview(ctx context.Context, source *os.File, size int64
 		return nil, image.Point{}, unlinkErr
 	}
 	var width, height C.int
-	data := C.renderImageThumbnail(C.int(source.Fd()), C.off_t(size), C.bool(mediaType == "image/tiff"), C.int(maxEdge),
+	data := C.renderImageThumbnail(C.int(source.Fd()), C.off_t(size), C.bool(mediaType == clip.TIFF), C.int(maxEdge),
 		C.int(imagepreview.MaxDimension), C.int(imagepreview.MaxPixels), &width, &height)
 	runtime.KeepAlive(source)
 	if data == 0 {

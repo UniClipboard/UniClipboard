@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	encodingbinary "encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -25,6 +27,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
 
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -395,13 +399,13 @@ func scenarioImagePreviews(t *testing.T) {
 		}
 		wait("restarted image service", func() bool { _, err := client.Status(ctx); return err == nil })
 	})
-	heifPreviewAcceptance(ctx, t, client, root, private, wait)
+	imageFormatPreviewAcceptance(ctx, t, client, root, private, wait)
 	if !t.Failed() {
-		checks = append(checks, "GUI and Quick Panel preview HEIC and HEIF; Desktop export preserves original bytes")
+		checks = append(checks, "GUI and Quick Panel preview all seven image representations and single-image files, including BMP; animated previews show the first frame; export preserves original bytes")
 	}
 }
 
-func heifPreviewAcceptance(ctx context.Context, t *testing.T, client *api.Client, root, output string, wait func(string, func() bool)) {
+func imageFormatPreviewAcceptance(ctx context.Context, t *testing.T, client *api.Client, root, output string, wait func(string, func() bool)) {
 	t.Helper()
 	desktop := NewDesktop(ctx, client)
 	defer desktop.Close()
@@ -410,76 +414,172 @@ func heifPreviewAcceptance(ctx context.Context, t *testing.T, client *api.Client
 	defer quick.live.d.live.cancel()
 	panel := ui.NewTester(quick.panel, 380, 366)
 
-	for _, fixture := range []struct{ name, mime string }{
-		{"still.heic", clip.HEIC},
-		{"still.heif", clip.HEIF},
-	} {
-		original, err := os.ReadFile(filepath.Join(root, "engine", "testdata", "original-image-v2", fixture.name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		out, err := client.Submit(ctx, api.SubmitInput{
-			RequestID: "preview-" + fixture.name,
-			LocalOnly: true,
-			Snapshot:  clip.Snapshot{Parts: []clip.Part{{Format: fixture.mime, Data: original}}},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		id := string(out.HistoryID)
-		wait(fixture.name+" GUI metadata", func() bool {
-			view.Advance(20 * time.Millisecond)
-			_, ok := desktop.d.live.items[id]
-			return ok
-		})
-		desktop.d.selectEntry(id)
-		wait(fixture.name+" Quick Panel metadata", func() bool {
-			panel.Advance(20 * time.Millisecond)
-			for i, row := range quick.rows {
-				if row.id == id {
-					quick.selected = i
-					return true
-				}
-			}
-			return false
-		})
-		quick.hovered = -1
-		quick.keyboard = true
-		quick.previewID = id
-		quick.pendingPreview = id
-		quick.previewDue = time.Time{}
-		for _, surface := range []struct {
-			name    string
-			current func() *entry
-			advance func()
-		}{
-			{"GUI", desktop.d.current, func() { view.Advance(20 * time.Millisecond) }},
-			{"Quick Panel", quick.live.d.current, func() { panel.Advance(20 * time.Millisecond) }},
-		} {
-			// Stop on an explicit preview failure so the baseline reports
-			// the missing bitmap instead of timing out.
-			wait(fixture.name+" "+surface.name+" preview", func() bool {
-				surface.advance()
-				v := surface.current()
-				return v != nil && v.id == id && (v.picture != nil || v.contentError != "" || v.previewError != "")
-			})
-			v := surface.current()
-			if v.picture == nil {
-				t.Errorf("%s %s has no bitmap: %s%s", fixture.name, surface.name, v.contentError, v.previewError)
-				continue
-			}
-			w, h := ui.ImageSize(v.image)
-			if w != 64 || h != 64 || v.picture.mediaType != fixture.mime {
-				t.Errorf("%s %s returned %gx%g %q, want 64x64 %q", fixture.name, surface.name, w, h, v.picture.mediaType, fixture.mime)
-			}
-		}
+	for _, fixture := range imageFormatPreviewFixtures(t, root) {
 		path := filepath.Join(output, fixture.name)
-		if err := writeExportedHistoryPart(ctx, client, id, 0, path); err != nil {
+		if err := os.WriteFile(path, fixture.data, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		exported, err := os.ReadFile(path)
-		if err != nil || !bytes.Equal(exported, original) {
-			t.Fatalf("%s original export changed: %v", fixture.name, err)
+		if !fixture.fileOnly {
+			snapshot := clip.Snapshot{Parts: []clip.Part{{Format: fixture.mime, Data: fixture.data}}}
+			checkImageFormatPreview(ctx, t, client, desktop, quick, view, panel, wait, path, fixture, snapshot)
 		}
+		snapshot := clip.Snapshot{Files: []clip.File{{Name: fixture.name, Path: path, Size: int64(len(fixture.data))}}}
+		checkImageFormatPreview(ctx, t, client, desktop, quick, view, panel, wait, path, fixture, snapshot)
+	}
+}
+
+type imageFormatFixture struct {
+	name, mime string
+	data       []byte
+	firstRed   bool
+	fileOnly   bool
+	size       image.Point
+}
+
+func imageFormatPreviewFixtures(t *testing.T, root string) []imageFormatFixture {
+	t.Helper()
+	dir := filepath.Join(root, "engine", "testdata", "original-image-v2")
+	var fixtures []imageFormatFixture
+	for _, fixture := range []struct {
+		name, mime string
+		firstRed   bool
+	}{
+		{"source.png", clip.PNG, false},
+		{"animation.gif", clip.GIF, true},
+		{"animation.webp", clip.WebP, true},
+		{"still.heic", clip.HEIC, false},
+		{"still.heif", clip.HEIF, false},
+	} {
+		data, err := os.ReadFile(filepath.Join(dir, fixture.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixtures = append(fixtures, imageFormatFixture{name: fixture.name, mime: fixture.mime, data: data, firstRed: fixture.firstRed})
+	}
+	source, err := png.Decode(bytes.NewReader(fixtures[0].data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fixture := range []struct {
+		name, mime string
+		encode     func(io.Writer, image.Image) error
+	}{
+		{"still.jpg", clip.JPEG, func(w io.Writer, img image.Image) error { return jpeg.Encode(w, img, nil) }},
+		{"still.tiff", clip.TIFF, func(w io.Writer, img image.Image) error { return tiff.Encode(w, img, nil) }},
+		{"still.bmp", "image/bmp", bmp.Encode},
+	} {
+		var encoded bytes.Buffer
+		if err := fixture.encode(&encoded, source); err != nil {
+			t.Fatal(err)
+		}
+		fixtures = append(fixtures, imageFormatFixture{name: fixture.name, mime: fixture.mime, data: encoded.Bytes(), fileOnly: fixture.mime == "image/bmp"})
+	}
+	// The same synthetic gradient, encoded as a still lossy WebP.
+	still, err := base64.StdEncoding.DecodeString("UklGRp4AAABXRUJQVlA4IJIAAAAwBgCdASpAAEAAPm00l0ikIqIhIgmYgA2JZAE6ArzN5/IPxu4acwC//QDp+1KOZWVPach092wtfongAP7xWZpw6//0J3nye3//EY/EY+4pvnvKojdAwTZYvEo/+gJaGj8ZSA79NGRrSRc/PGbnlE04a9o8+uYPyDCV3HzloG7n+Ow52b6e/ubSnudgAKe9fAAAAA==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	large, err := base64.StdEncoding.DecodeString("UklGRigAAABXRUJQVlA4TBwAAAAvr8QPAAdQjMIXqv8BAkmb9c+//RH9T+7//Rcw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	palette := color.Palette{color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255}}
+	first := image.NewPaletted(image.Rect(22, 22, 42, 42), palette)
+	second := image.NewPaletted(image.Rect(0, 0, 64, 64), palette)
+	for i := range second.Pix {
+		second.Pix[i] = 1
+	}
+	var offset bytes.Buffer
+	if err := gif.EncodeAll(&offset, &gif.GIF{
+		Image: []*image.Paletted{first, second}, Delay: []int{20, 20},
+		Config: image.Config{Width: 64, Height: 64, ColorModel: palette},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return append(fixtures,
+		imageFormatFixture{name: "still.webp", mime: clip.WebP, data: still},
+		imageFormatFixture{name: "large.webp", mime: clip.WebP, data: large, fileOnly: true, size: image.Pt(1200, 64)},
+		imageFormatFixture{name: "offset.gif", mime: clip.GIF, data: offset.Bytes(), firstRed: true},
+	)
+}
+
+func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Client, desktop *Desktop, quick *quickPanelState, view, panel *ui.Tester, wait func(string, func() bool), path string, fixture imageFormatFixture, snap clip.Snapshot) {
+	t.Helper()
+	kind := "image"
+	if len(snap.Files) != 0 {
+		kind = "files"
+	}
+	name := kind + "-" + fixture.name
+	out, err := client.Submit(ctx, api.SubmitInput{
+		RequestID: "preview-" + name,
+		LocalOnly: true,
+		Snapshot:  snap,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := string(out.HistoryID)
+	wait(name+" GUI metadata", func() bool {
+		view.Advance(20 * time.Millisecond)
+		item, ok := desktop.d.live.items[id]
+		return ok && item.Kind == kind
+	})
+	desktop.d.selectEntry(id)
+	wait(name+" Quick Panel metadata", func() bool {
+		panel.Advance(20 * time.Millisecond)
+		for i, row := range quick.rows {
+			if row.id == id {
+				quick.selected = i
+				return true
+			}
+		}
+		return false
+	})
+	quick.hovered = -1
+	quick.keyboard = true
+	quick.previewID = id
+	quick.pendingPreview = id
+	quick.previewDue = time.Time{}
+	for _, surface := range []struct {
+		name   string
+		state  *viewState
+		tester *ui.Tester
+	}{
+		{"GUI", desktop.d, view},
+		{"Quick Panel", quick.live.d, panel},
+	} {
+		wait(name+" "+surface.name+" preview", func() bool {
+			surface.tester.Advance(20 * time.Millisecond)
+			v := surface.state.current()
+			_, loaded := surface.state.live.details[id]
+			return v != nil && v.id == id && loaded && surface.state.live.detailReads[id] == nil
+		})
+		v := surface.state.current()
+		if v.picture == nil {
+			t.Errorf("%s %s has no bitmap: %s%s", name, surface.name, v.contentError, v.previewError)
+			continue
+		}
+		size := fixture.size
+		if size == (image.Point{}) {
+			size = image.Pt(64, 64)
+		}
+		if w, h := ui.ImageSize(v.image); w != float32(size.X) || h != float32(size.Y) || v.picture.reduced {
+			t.Errorf("%s %s returned %gx%g (reduced=%t), want %v", name, surface.name, w, h, v.picture.reduced, size)
+		}
+		if fixture.firstRed {
+			bitmap := ui.NewTester(func(c *ui.Context) { ui.Image(c, v.image).Fill() }, 64, 64)
+			pixel := bitmap.Image().RGBAAt(32, 32)
+			if pixel.R < 240 || pixel.B > 15 {
+				t.Errorf("%s %s did not display the red first frame: %v", name, surface.name, pixel)
+			}
+		}
+	}
+	exportPath := filepath.Join(filepath.Dir(path), "export-"+name)
+	if err := writeExportedHistoryPart(ctx, client, id, 0, exportPath); err != nil {
+		t.Fatal(err)
+	}
+	exported, err := os.ReadFile(exportPath)
+	if err != nil || !bytes.Equal(exported, fixture.data) {
+		t.Fatalf("%s original export changed: %v", name, err)
 	}
 }

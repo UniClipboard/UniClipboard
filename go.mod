@@ -13,6 +13,7 @@ require (
 	github.com/egoist/mygo v0.9.2
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/gen2brain/h265 v0.3.2
+	github.com/gen2brain/vpx v0.4.1
 	github.com/godbus/dbus/v5 v5.2.2
 	github.com/jezek/xgb v1.3.1
 	github.com/klauspost/compress v1.19.1

@@ -131,6 +131,11 @@ func run(args []string) int {
 		}
 		return runMigration(rest, os.Stdin, os.Stdout, os.Stderr)
 	}
+	if l.Name == "history import" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		return runHistoryImport(ctx, left, os.Stdin, os.Stdout, os.Stderr)
+	}
 
 	if requiresInitialization(l.Name) {
 		dir, err := paths.CanonicalDir()
@@ -144,9 +149,6 @@ func run(args []string) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if l.Name == "history import" {
-		return runHistoryImport(ctx, left, os.Stdin, os.Stdout, os.Stderr)
-	}
 
 	var c *api.Client
 	if l.Requirement == reqLocal {

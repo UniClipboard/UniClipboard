@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/uniclipboard/unic/internal/climigration"
 	"github.com/uniclipboard/unic/internal/historyimport"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
@@ -63,6 +64,9 @@ func runHistoryImport(ctx context.Context, args []string, in *os.File, out, errO
 	if err != nil {
 		historyImportFailure(jsonErrors, errOut, "target_unavailable", "cannot locate target profile")
 		return 1
+	}
+	if code := historyImportProfileReady(dir, jsonErrors, errOut); code != 0 {
+		return code
 	}
 	session, err := historyimport.Open(ctx, historyimport.Selection{TargetDir: dir, PluginID: *pluginID, SourcePath: *source})
 	if err != nil {
@@ -131,6 +135,11 @@ func runHistoryImport(ctx context.Context, args []string, in *os.File, out, errO
 		return 3
 	}
 	if report.Status != "complete" {
+		if report.Status == "cancelled" {
+			historyImportFailure(jsonErrors, errOut, "cancelled", "history import cancelled")
+		} else {
+			historyImportFailure(jsonErrors, errOut, "import_failed", "history import did not complete")
+		}
 		return 1
 	}
 	return 0
@@ -160,4 +169,23 @@ func historyImportFailure(jsonMode bool, out io.Writer, reason, message string) 
 		return
 	}
 	_, _ = fmt.Fprintln(out, errorLine(message))
+}
+
+func historyImportProfileReady(dir string, jsonMode bool, out io.Writer) int {
+	err := climigration.Required(dir)
+	if err == nil {
+		return 0
+	}
+	if required, ok := errors.AsType[*climigration.RequiredError](err); ok {
+		if jsonMode {
+			_ = json.NewEncoder(out).Encode(map[string]string{
+				"error": required.Error(), "reason": "migration_required", "next_command": "unic init",
+			})
+		} else {
+			_, _ = fmt.Fprintln(out, errorLine(required.Error()))
+		}
+		return exitMigrationRequired
+	}
+	historyImportFailure(jsonMode, out, "target_unavailable", "cannot inspect target profile")
+	return 1
 }

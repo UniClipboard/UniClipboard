@@ -581,9 +581,9 @@ function AndroidPixelCatTile({
   if (pendingCancel) {
     statusText = t("share:send.tapAgainToCancel");
   } else if (phase === "sending") {
-    statusText = t("share:send.sendingPercent", {
-      percent: Math.round(progress * 100),
-    });
+    statusText = progress > 0
+      ? t("share:send.sendingPercent", { percent: Math.round(progress * 100) })
+      : t("share:send.sending");
   } else if (phase === "remote_discarded" && errorCode === "limit_exceeded") {
     statusText = t("share:send.targetState.receiver_size_limit");
   } else if (phase === "failed") {

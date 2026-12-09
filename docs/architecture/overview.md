@@ -444,6 +444,9 @@ cross-network limit. On Android, a seekable Storage Access Framework file with
 a persisted read grant can remain an external history reference. The Engine
 reopens its descriptor and reads chunks by offset. Both mobile hosts publish
 received LAN files in their private inbox and keep references in history.
+Mobile shows a send state while byte counts are unavailable. Once byte counts
+arrive, the progress indicator uses the reported bytes and the total. The
+delivery state still follows the receipt.
 
 Mobile browser sign-in uses Expo Crypto's native random generator for the PKCE
 verifier and OAuth state, and its native SHA-256 digest for the S256 challenge.

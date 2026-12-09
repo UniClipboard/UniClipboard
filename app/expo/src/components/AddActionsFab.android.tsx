@@ -452,9 +452,11 @@ export function AddActionsFab({
               inTransferMode
                 ? summary?.phase === 'remote_discarded' && summary.peers.some((peer) => peer.errorCode === 'limit_exceeded')
                   ? t('share:send.targetState.receiver_size_limit')
-                  : t('share:send.fabProgressLabel', {
-                      percent: Math.round((summary?.progress ?? 0) * 100),
-                    })
+                  : summary && summary.progress > 0
+                    ? t('share:send.fabProgressLabel', {
+                        percent: Math.round(summary.progress * 100),
+                      })
+                    : t(`share:send.targetState.${summary?.phase ?? 'preparing'}`)
                 : localOpen
                   ? t('home:a11y.closeMenu')
                   : t('home:a11y.addContent')
@@ -539,7 +541,7 @@ function TransferPopoverCard({
   const subtitlePhase =
     summary.phase === 'remote_discarded' && summary.peers.length === 1 && summary.peers[0].errorCode === 'limit_exceeded'
       ? t('share:send.targetState.receiver_size_limit')
-      : summary.phase === 'sending'
+      : summary.phase === 'sending' && pct > 0
       ? t('share:send.sendingPercent', { percent: pct })
       : summary.phase === 'failed'
         ? t('share:send.failed')
@@ -595,7 +597,7 @@ function TransferPopoverCard({
                   : colors.accent;
           const statusLabel = peer.phase === 'remote_discarded' && peer.errorCode === 'limit_exceeded'
             ? t('share:send.targetState.receiver_size_limit')
-            : peer.phase === 'sending'
+            : peer.phase === 'sending' && peerPct > 0
               ? `${peerPct}%`
               : t(`share:send.targetState.${peer.phase}`, {
                   defaultValue: t('share:send.sending'),

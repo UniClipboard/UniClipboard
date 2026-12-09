@@ -1,0 +1,162 @@
+name: Harvest AI UI Preview Custom Seeds
+
+on:
+  schedule:
+    # Weekly on Monday at 04:17 UTC
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Validate and preview harvested seeds without pushing a branch or opening a PR
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: ui-preview-harvest-seed
+  cancel-in-progress: false
+
+jobs:
+  harvest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Collect custom seed overlays from merged PRs
+        id: collect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BRANCH="ui-preview-assets"
+          mkdir -p .build/harvest/overlays
+
+          if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            echo "Branch ${BRANCH} does not exist yet; nothing to harvest."
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          WORKTREE="$(mktemp -d)"
+          trap 'git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true' EXIT
+          git fetch origin "$BRANCH" --depth=1
+          git worktree add "$WORKTREE" "origin/$BRANCH"
+
+          MERGED_PRS="$(gh pr list \
+            --state merged \
+            --label "ui-preview:custom-seed" \
+            --limit 50 \
+            --json number,title,url,mergedAt)"
+
+          FOUND=0
+          while IFS=$'\t' read -r pr_num pr_title; do
+            [ -n "$pr_num" ] || continue
+            overlay_file="$(find "$WORKTREE/pr-${pr_num}" -maxdepth 2 -name "seed-overlay.json" -type f 2>/dev/null | sort | tail -n 1 || true)"
+            if [ -z "$overlay_file" ]; then
+              echo "PR #${pr_num} has ui-preview:custom-seed label but no seed-overlay.json in ${BRANCH}; skipping."
+              continue
+            fi
+            node -e '
+              const fs = require("fs");
+              const doc = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+              doc.prNumber = Number(process.argv[2]);
+              doc.prTitle = process.argv[3];
+              fs.writeFileSync(process.argv[4], JSON.stringify(doc, null, 2) + "\n", "utf8");
+            ' "$overlay_file" "$pr_num" "$pr_title" ".build/harvest/overlays/pr-${pr_num}.json"
+            FOUND=$((FOUND + 1))
+          done < <(printf '%s' "$MERGED_PRS" | jq -r '.[] | [.number, .title] | @tsv')
+
+          echo "Collected ${FOUND} custom seed overlay(s)."
+          echo "count=${FOUND}" >> "$GITHUB_OUTPUT"
+
+      - name: Merge harvested overlays into baseline.json
+        id: merge
+        if: steps.collect.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          node tools/uipreview/harvest-seed.mjs \
+            --baseline tools/uipreview/fixtures/baseline.json \
+            --overlays-dir .build/harvest/overlays \
+            --out-summary .build/harvest/pr-body.md \
+            --out-result .build/harvest/result.json \
+            ${{ inputs.dry_run && '--dry-run' || '' }}
+
+          HARVESTED_COUNT="$(jq -r '.harvested | length' .build/harvest/result.json)"
+          echo "harvested=${HARVESTED_COUNT}" >> "$GITHUB_OUTPUT"
+          cat .build/harvest/pr-body.md
+
+      - name: Validate updated baseline seed and desktopdemo fixtures
+        if: steps.merge.outputs.harvested != '' && steps.merge.outputs.harvested != '0'
+        run: |
+          set -euo pipefail
+          node tools/uipreview/seed.mjs --out .build/harvest/seed-check.json --days 30
+          node --test tools/uipreview/seed_overlay_test.mjs
+          go test -race -count=1 ./app/desktop/internal/desktopdemo ./tools/uipreview/cmd/recorder
+
+      - name: Open or update weekly seed harvest PR and relabel source PRs
+        if: >-
+          steps.merge.outputs.harvested != '' &&
+          steps.merge.outputs.harvested != '0' &&
+          inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          HARVEST_BRANCH="chore/uipreview-harvest-seed"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$HARVEST_BRANCH"
+          git add tools/uipreview/fixtures/baseline.json
+          if git diff --cached --quiet; then
+            echo "No baseline.json diff after merge; skipping PR creation."
+            exit 0
+          fi
+
+          HARVESTED_COUNT="$(jq -r '.harvested | length' .build/harvest/result.json)"
+          git commit -m "chore(desktop): harvest ${HARVESTED_COUNT} PR custom seed case(s)"
+          git push origin "HEAD:refs/heads/${HARVEST_BRANCH}" --force-with-lease
+
+          EXISTING_PR="$(gh pr list --state open --head "$HARVEST_BRANCH" --json number --jq '.[0].number // ""')"
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --body-file .build/harvest/pr-body.md
+            echo "Updated existing harvest PR #${EXISTING_PR}"
+          else
+            gh pr create \
+              --base main \
+              --head "$HARVEST_BRANCH" \
+              --title "chore(desktop): harvest PR-specific preview seed cases" \
+              --body-file .build/harvest/pr-body.md
+          fi
+
+          # Ensure harvested label exists before swapping labels on source PRs.
+          gh api "repos/${GITHUB_REPOSITORY}/labels/ui-preview:seed-harvested" >/dev/null 2>&1 || \
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/labels" \
+              -f name="ui-preview:seed-harvested" \
+              -f color="0e8a16" \
+              -f description="Custom AI UI Preview seed overlay has been harvested into baseline.json" >/dev/null
+
+          while IFS= read -r pr_num; do
+            [ -n "$pr_num" ] || continue
+            gh pr edit "$pr_num" --remove-label "ui-preview:custom-seed" --add-label "ui-preview:seed-harvested" || true
+          done < <(jq -r '.harvested[].prNumber // empty' .build/harvest/result.json)

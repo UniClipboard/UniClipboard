@@ -16,6 +16,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: ui-preview-${{ github.event.pull_request.number || github.ref }}
@@ -64,6 +65,7 @@ jobs:
           UI_PREVIEW_LLM_MODEL: ${{ vars.UI_PREVIEW_LLM_MODEL || vars.CODEX_MODEL || '' }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number || '' }}
           GDK_SCALE: '2'
           GDK_DPI_SCALE: '1'
         run: |
@@ -72,9 +74,11 @@ jobs:
             node tools/uipreview/plan.mjs \
               --base "$BASE_SHA" \
               --head "$HEAD_SHA" \
+              --pr-number "$PR_NUMBER" \
               --recorder-bin .build/ui-preview/bin/recorder \
               --demo-bin .build/ui-preview/bin/unic-desktop-demo \
               --seed .build/ui-preview/seed.json \
+              --seed-overlay-out .build/ui-preview/seed-overlay.json \
               --out .build/ui-preview/plan.json
 
             .build/ui-preview/bin/recorder \
@@ -85,6 +89,12 @@ jobs:
           '
           HAS_SCENARIOS="$(node -e 'const m = JSON.parse(require("fs").readFileSync(".build/ui-preview/out/manifest.json","utf8")); console.log((m.scenarios || []).length > 0 ? "true" : "false")')"
           echo "has_scenarios=${HAS_SCENARIOS}" >> "$GITHUB_OUTPUT"
+          if [ -f .build/ui-preview/seed-overlay.json ]; then
+            cp .build/ui-preview/seed-overlay.json .build/ui-preview/out/seed-overlay.json
+            echo "has_custom_seed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_custom_seed=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload preview artifacts
         uses: actions/upload-artifact@v4
@@ -128,6 +138,9 @@ jobs:
           rm -rf "$WORKTREE/pr-${PR_NUM}"
           mkdir -p "$WORKTREE/$REL_DIR"
           cp .build/ui-preview/out/*.png .build/ui-preview/out/*.gif .build/ui-preview/out/*.mp4 .build/ui-preview/out/manifest.json "$WORKTREE/$REL_DIR/"
+          if [ -f .build/ui-preview/out/seed-overlay.json ]; then
+            cp .build/ui-preview/out/seed-overlay.json "$WORKTREE/$REL_DIR/seed-overlay.json"
+          fi
 
           git -C "$WORKTREE" add "pr-${PR_NUM}"
           if ! git -C "$WORKTREE" diff --cached --quiet; then
@@ -149,10 +162,12 @@ jobs:
           ASSET_BASE_URL: ${{ steps.publish_assets.outputs.base_url || '' }}
           ARTIFACT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HAS_CUSTOM_SEED: ${{ steps.record.outputs.has_custom_seed || 'false' }}
         run: |
           set -euo pipefail
           node tools/uipreview/render-comment.mjs \
             --manifest .build/ui-preview/out/manifest.json \
+            --seed-overlay .build/ui-preview/seed-overlay.json \
             --out .build/ui-preview/comment.md \
             --asset-base-url "$ASSET_BASE_URL" \
             --artifact-url "$ARTIFACT_URL" \
@@ -169,4 +184,14 @@ jobs:
             gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
               -F body=@.build/ui-preview/comment.md >/dev/null
             echo "Created new UI preview comment on PR #${PR_NUMBER}"
+          fi
+
+          if [ "$HAS_CUSTOM_SEED" = "true" ] && [ -n "$PR_NUMBER" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/labels/ui-preview:custom-seed" >/dev/null 2>&1 || \
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/labels" \
+                -f name="ui-preview:custom-seed" \
+                -f color="1d76db" \
+                -f description="AI UI Preview injected PR-specific synthetic seed data pending weekly baseline harvest" >/dev/null
+            gh pr edit "$PR_NUMBER" --add-label "ui-preview:custom-seed"
+            echo "Labeled PR #${PR_NUMBER} with ui-preview:custom-seed"
           fi

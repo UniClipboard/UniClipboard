@@ -1,0 +1,41 @@
+# Global mobile design laws (Single Source of Truth).
+# Compiled and validated by app/expo/scripts/designspec/.
+# Hard meta-invariants in spec.mjs forbid loosening bounds beyond legal limits (SPEC_TAMPERED).
+
+version = 1
+
+[matrix]
+platforms = ["ios", "android"]
+themes = ["light", "dark"]
+locales = ["zh-CN", "en"]
+
+[full_matrix]
+platforms = ["ios", "android"]
+themes = ["light", "dark"]
+locales = ["zh-CN", "en", "pt-BR", "ru", "de"]
+
+[ios_typography]
+enabled = true
+# Apple HIG Caption 2 absolute readability floor (11pt).
+min_font_size_pt = 11.0
+# Forbid half-point non-HIG font sizes (e.g. 10.5, 11.5, 12.5, 13.5, 14.5).
+require_integer_pt = true
+# Apple HIG Dynamic Type default (Large) scale:
+# Caption2=11, Caption1=12, Footnote=13, Subheadline=15, Callout=16, Body/Headline=17,
+# Title3=20, Title2=22, Title1=28, LargeTitle=34.
+allowed_sizes_pt = [11, 12, 13, 15, 16, 17, 20, 22, 28, 34]
+min_close_button_hit_pt = 44.0
+scoped_files = [
+  "src/components/ReceiveResultsSheet.ios.tsx",
+  "src/screens/ios/HomeTransferDock.tsx",
+  "src/screens/SendSheet.ios.tsx"
+]
+
+[pixel]
+enabled = true
+non_blank_min_stddev = 10.0
+contrast_enabled = true
+min_contrast_ratio = 3.0
+edge_bleed_enabled = true
+edge_bleed_inset_px = 2
+edge_bleed_rgb_threshold = 42

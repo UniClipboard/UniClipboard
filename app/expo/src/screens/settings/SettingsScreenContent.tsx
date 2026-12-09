@@ -3,10 +3,8 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { useEngineStore } from "@/engine/store";
 import { useTheme } from "@/hooks/useTheme";
 import type { RootStackParamList, SettingsSubSection } from "@/navigation/AppNavigator.types";
-import { useShellSettingGroups, type ShellSettingPage } from "@/shell/settings";
 import { SettingsPage } from "./SettingsPage";
 import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { useLiveSettingGroups, type SettingEdit } from "./liveSettings";
@@ -15,22 +13,13 @@ type Page = SettingsSubSection | "root";
 
 export function SettingsScreenContent({ page, onBack }: { page: Page; onBack?: () => void }) {
   const { t } = useTranslation();
-  const mode = useEngineStore((state) => state.mode);
   const title = page === "root"
     ? t("common:action.settings")
     : page === "clipboard"
       ? t("settings:ios.extensions.clipboardAccess")
       : t(`settings:category.${page}`, { defaultValue: page });
-  if (mode === "unavailable") {
-    return <DemoSettings page={page} title={title} onBack={onBack} />;
-  }
   if (page === "diagnostics") return <DiagnosticsSettings title={title} onBack={onBack} />;
   return <LiveSettings page={page} title={title} onBack={onBack} />;
-}
-
-function DemoSettings({ page, title, onBack }: { page: Page; title: string; onBack?: () => void }) {
-  const groups = useShellSettingGroups(page as ShellSettingPage | "root");
-  return <SettingsPage title={title} groups={groups} onBack={onBack} />;
 }
 
 function LiveSettings({ page, title, onBack }: { page: Page; title: string; onBack?: () => void }) {

@@ -33,7 +33,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - Root `internal/v1migration/` provides old-history migration through the in-process `unic migrate` command. It includes desktop profile discovery and platform credential reads, such as macOS Security.framework. Engine does not import it. There is no separate migration program. CLI and Desktop setup share `Source.Run`, including automatic safe tag and color completion on every migration run.
 - `app/service/` contains the UI-free CLI and service. `app/desktop/` contains `unic-desktop`, reusable native BoardUI controls, application composition and native integration. Shared local protocol, configuration, paths and content conversion live in root `internal/local*` packages.
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
-- `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine` (with an explicit `"unavailable"` shell fallback when the native module is absent in JS-only runs). `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
+- `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine`, with a swappable in-memory demo runtime (`EXPO_PUBLIC_UNIC_RUNTIME=demo`) driving the exact same production UI for UI verification while production bundles strip demo modules at build time. `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
 - CI scopes most workflows by changed paths (see [PR check trigger boundaries](releases.md#pr-check-trigger-boundaries)). `pr-checks.yml` classifies changed files via `tools/ci/pr_changes.py` to gate lint/formatting, parallel Go race tests and builds, production headless E2E, and Desktop E2E smoke shards independently. The original `Test and build` and `Desktop design specification` check names aggregate the race and design-specification shards. `desktop-e2e-nightly.yml` runs the full six-shard Desktop E2E catalogue, timing report, and cross-platform native acceptance on a nightly schedule and on demand; `repo-docs-check.yml` validates repository docs and [architecture review trailers](README.md#verification) on all PRs and main pushes, `docs-check.yml` validates `docs-site/`, `release-checks.yml` validates release metadata/notes/tooling, and `desktop-benchmark.yml` provides scheduled nightly and manual (`workflow_dispatch`) Win/Mac resource benchmarking across four macOS and Windows runners (see [Win/Mac 桌面资源 Benchmark](desktop-benchmark.md)).
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. Native iOS and Android builds and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch.
@@ -72,7 +72,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 | `app/desktop/cmd/`、`app/desktop/internal/` | Go 桌面命令入口与宿主实现 |
 | `app/mac/` | 停止推进的 SwiftUI 实验原型与设置表单样例 |
 | `bindings/` | Nested Go module exposing `gomobile`-compatible Engine & setup/v1 migration bindings (`UnicCore.xcframework` / `unic-engine.aar`) |
-| `app/expo/` | Shared Expo 57 mobile application (`modules/unic-engine` native host, `src/engine/` client, Setup/migration UI, and JS-only shell fallback) |
+| `app/expo/` | Shared Expo 57 mobile application (`modules/unic-engine` native host, `src/engine/` swappable native/demo runtime, Setup/migration & unified production UI) |
 | `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
 | `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
@@ -308,9 +308,15 @@ Android loads `libgojni.so` from `unic-engine.aar` in the private `:sync`
 process. `src/engine/` drives live
 setup/v1 migration (`MigrationSession`), history queries/previews, pairing code
 and ticket approval with mandatory fingerprint review, device sync management,
-actions and streaming file commits. When the native `UnicEngine` module is not
-loaded (JS-only/shell runs), `useEngineStore` explicitly enters `mode: "unavailable"`
-and retains the in-memory `src/shell` presentation with explicit unavailable notices.
+actions and streaming file commits. Demo and production share the same UI
+screens, Zustand stores, and event pipeline by swapping the internal
+`UnicEngineRuntime` (`src/engine/nativeRuntime.ts` vs `src/engine/demoRuntime.ts`).
+Setting `EXPO_PUBLIC_UNIC_RUNTIME=demo` (or running non-production JS-only
+sessions without the native module) binds the in-memory demo runtime and seeded
+fixtures (`EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup`). Production
+release bundles (`UNIC_MOBILE_VARIANT=production`) replace `demoRuntimeLoader`
+with a no-op stub in `metro.config.js` so demo runtime and fixtures are excluded
+from release artifacts, enforced by `app/expo/scripts/verify-shell.mjs`.
 
 Android's `:sync` process owns the Engine, profile setup and migration, sync
 preferences, and the native clipboard controllers. The foreground service and

@@ -1,0 +1,59 @@
+# Registered Mobile DesignSpec Scenes (driven by shared JSON seed in demo runtime).
+
+version = 1
+
+[[scenes]]
+id = "ios:home-transfer-dock"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "home-transfer-dock"
+screenshot = "01-home-transfer-dock.png"
+
+[[scenes]]
+id = "ios:transfer-center:all"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "transfer-tab-all"
+screenshot = "02-transfer-sheet-all.png"
+
+[[scenes]]
+id = "ios:transfer-center:scrolled"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "receive-apply-demo-receipt-1"
+screenshot = "03-transfer-sheet-scrolled.png"
+
+[[scenes]]
+id = "ios:transfer-center:send"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "transfer-tab-send"
+screenshot = "04-transfer-sheet-send.png"
+
+[[scenes]]
+id = "ios:transfer-center:recv"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "transfer-tab-recv"
+screenshot = "05-transfer-sheet-recv.png"
+
+[[scenes]]
+id = "ios:send-sheet:idle"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "send-device-tile-demo-device-mac"
+screenshot = "06-send-sheet-idle.png"
+
+[[scenes]]
+id = "ios:send-sheet:sending"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "send-device-tile-demo-device-mac"
+screenshot = "07-send-sheet-sending.png"
+
+[[scenes]]
+id = "ios:send-sheet:sent"
+platform = "ios"
+seed = "src/engine/demoSeed.default.json"
+anchor = "send-device-tile-demo-device-ipad"
+screenshot = "08-send-sheet-sent.png"

@@ -3,11 +3,11 @@ import { Alert } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTranslation } from "react-i18next";
 import { parseEngineError, unicEngineNative } from "@/engine/nativeModule";
-import type { ShellGroup } from "@/shell/settings";
+import type { SettingsGroup } from "./SettingsPage.types";
 
 export const supportsBackgroundSync = true;
 
-export function useBackgroundSyncGroups(visible: boolean): ShellGroup[] {
+export function useBackgroundSyncGroups(visible: boolean): SettingsGroup[] {
   const { t } = useTranslation();
   const [value, setValue] = useState<boolean | null>(null);
   const busy = useRef(false);

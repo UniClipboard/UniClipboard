@@ -787,8 +787,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   closeBtn: {
-    width: 40,
-    height: 40,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -831,7 +831,7 @@ const styles = StyleSheet.create({
     marginBottom: -4,
   },
   sectionLabel: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '600',
   },
   sectionHint: {
@@ -845,7 +845,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   emptyText: {
-    fontSize: 14,
+    fontSize: 15,
   },
   transferCard: {
     borderRadius: 18,
@@ -893,8 +893,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
   },
   tcMetaText: {
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
     flexShrink: 1,
   },
   routeTag: {
@@ -903,11 +903,11 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   routeTagText: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '700',
   },
   tcPct: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
     flexShrink: 0,
@@ -954,7 +954,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   targetName: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
   },
@@ -964,7 +964,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   targetStateText: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
@@ -974,35 +974,35 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     flex: 1,
-    height: 36,
+    height: 40,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   primaryBtnText: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: '600',
   },
   secondaryBtn: {
     flex: 1,
-    height: 36,
+    height: 40,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryBtnText: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: '600',
   },
   dangerBtn: {
-    height: 36,
+    height: 40,
     paddingHorizontal: 16,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   dangerBtnText: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: '600',
   },
   toggleRow: {
@@ -1031,7 +1031,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   toggleLabel: {
-    fontSize: 14.5,
+    fontSize: 15,
     fontWeight: '500',
     flexShrink: 1,
   },
@@ -1049,7 +1049,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   recentTitle: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: '600',
     flex: 1,
     minWidth: 0,

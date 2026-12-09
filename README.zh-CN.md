@@ -46,6 +46,7 @@
 
 ## 为什么选择 Unic
 
+- **横跨 6 端，全平台覆盖**：完整覆盖 Windows、macOS、Linux、iOS、Android 与 CLI，从桌面、手机到终端与无头服务器，一套工具打通所有常用设备。
 - **单机好用，多机无缝**：单机自带历史搜索、快捷面板、自动分类与链接预览；连上更多设备即可在全平台同步文字、图片、文件与文件夹。
 - **真正原生，不套壳 Electron**：Go 核心 + 原生桌面界面，主窗口关闭即退出，后台服务 `unicd` 可在无界面环境独立运行。
 - **免登录使用**：无需登录即可使用本地历史和已配对设备之间的端到端加密直连同步。剪贴板历史只保存在你的设备上。你可以选择登录 Unic Cloud，启用官方混合中转，让离线设备重新上线后也能收到内容。官方中转通过账号验证防止滥用。接收设备离线时，中转服务会暂存加密内容。
@@ -106,7 +107,7 @@
 
 - **桌面端**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 Windows（`.exe`/`.zip`）、macOS（`.dmg`）或 Linux（`.deb`/`.rpm`/`.AppImage`）安装包。
 - **iOS**：通过 [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) 加入公开 Beta 测试。
-- **Android**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK 安装（暂未计划上架 Google Play）。
+- **Android**：从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 APK。64 位 ARM Android 使用 `arm64-v8a`，32 位 ARM Android 使用 `armeabi-v7a`。要求 Android 11（API 30）或更新版本。
 - **仅命令行**：运行 `npm install -g @uniclipboard/cli`。
 
 [![Packaging status](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)

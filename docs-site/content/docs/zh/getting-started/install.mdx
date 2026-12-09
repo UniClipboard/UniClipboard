@@ -48,12 +48,9 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     首次使用建议查看[移动端使用指南](../core-features/mobile#ios-使用要点)完成「允许粘贴」与 Unic 键盘配置。
   </Tab>
   <Tab value="Android">
-    提供两种安装方式：
+    Android APK 要求 Android 11（API 30）或更新版本。
 
-    Android 应用要求 Android 11（API 30）或更新版本。
-
-    - **Google Play**：在 Google Play 商店搜索安装 **Unic**。
-    - **APK 安装包**：在 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载 `arm64-v8a` APK。GitHub Releases 版本可在应用内 **设置 → 关于** 检查更新，并校验下载的 APK 的 SHA-256 摘要。
+    从 [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) 下载适合系统的 APK。64 位 ARM Android 使用 `arm64-v8a`，32 位 ARM Android 使用 `armeabi-v7a`。在 **设置 → 关于** 检查 `arm64-v8a` 更新。更新 `armeabi-v7a` 时，请在 GitHub Releases 手动下载并安装新版 APK。
 
     后台自动同步与剪贴板读取方式配置见[移动端使用指南](../core-features/mobile#android-使用要点)。
   </Tab>
@@ -78,8 +75,8 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 ## 发布通道：stable 与 alpha
 
-- **stable**：安卓 APK 和直接安装的桌面端只获取明确晋升到正式渠道的构建。npm 对应 `latest` 标签。
-- **alpha**：安卓 APK 和直接安装的桌面端可获取测试渠道与正式渠道中较新的已晋升构建。安装正式版后，应用内更新渠道仍保持 `alpha`。npm 的 `alpha` 标签和 GitHub Releases 的预发布标记仍用于测试版发布。
+- **stable**：`arm64-v8a` 安卓 APK 和直接安装的桌面端只获取明确晋升到正式渠道的构建。npm 对应 `latest` 标签。
+- **alpha**：`arm64-v8a` 安卓 APK 和直接安装的桌面端可获取测试渠道与正式渠道中较新的已晋升构建。安装正式版后，应用内更新渠道仍保持 `alpha`。npm 的 `alpha` 标签和 GitHub Releases 的预发布标记仍用于测试版发布。
 
 通道名不出现在版本号中，版本号形如 `2.0.0-build.N`。同一通道内，v2 桌面端会替换已安装的 v1 并保留用户数据；`alpha` 与 `stable` 共用同一安装身份。
 

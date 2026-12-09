@@ -302,6 +302,56 @@ class IssueBusTest(unittest.TestCase):
         self.assertEqual(res["reason"], "requeued_by_command")
         self.assertEqual(res["resumed_by"], "mark")
 
+    def test_automerge_tier0_allows_docs_i18n_and_tests(self) -> None:
+        res = issuebus.evaluate_automerge(
+            ["LESSONS.md", "app/desktop/internal/i18n/locales.json", "internal/sync/retry_test.go"],
+            changed_lines=85,
+            head_ref="fix/i18n-typo",
+        )
+        self.assertTrue(res["eligible"])
+        self.assertEqual(res["tier"], "tier0")
+
+    def test_automerge_tier1_allows_small_fix_with_regression_test(self) -> None:
+        res = issuebus.evaluate_automerge(
+            ["internal/history/cleanup.go", "internal/history/cleanup_test.go"],
+            changed_lines=42,
+            head_ref="fix/history-cleanup",
+        )
+        self.assertTrue(res["eligible"])
+        self.assertEqual(res["tier"], "tier1")
+
+    def test_automerge_tier1_rejects_missing_test_or_oversized_diff(self) -> None:
+        no_test = issuebus.evaluate_automerge(["internal/history/cleanup.go"], changed_lines=10)
+        self.assertFalse(no_test["eligible"])
+        self.assertIn("tier1_requires_regression_test", no_test["reasons"])
+
+        too_big = issuebus.evaluate_automerge(
+            ["internal/history/cleanup.go", "internal/history/cleanup_test.go"],
+            changed_lines=80,
+        )
+        self.assertFalse(too_big["eligible"])
+        self.assertTrue(any(r.startswith("tier1_too_many_lines") for r in too_big["reasons"]))
+
+    def test_automerge_denylist_blocks_contracts_workflows_security_telemetry_ui_and_release(self) -> None:
+        cases = [
+            (["docs/contracts/sync-contract.md"], 5, "docs/sync"),
+            ([".github/workflows/pr-checks.yml"], 5, "ci/tweak"),
+            (["engine/engine.go", "engine/engine_test.go"], 10, "fix/engine"),
+            (["internal/telemetry/reporter.go", "internal/telemetry/reporter_test.go"], 10, "fix/otel"),
+            (["internal/pairing/approve.go", "internal/pairing/approve_test.go"], 10, "fix/pair"),
+            (["app/desktop/internal/desktopui/settings.go", "app/desktop/internal/desktopui/settings_test.go"], 10, "fix/ui"),
+            (["LESSONS.md"], 5, "release/desktop-v2.0.1"),
+        ]
+        for files, lines, ref in cases:
+            res = issuebus.evaluate_automerge(files, changed_lines=lines, head_ref=ref)
+            self.assertFalse(res["eligible"], f"expected manual for {files} on {ref}")
+            self.assertEqual(res["tier"], "manual")
+
+        fork = issuebus.evaluate_automerge(["LESSONS.md"], changed_lines=5, same_repo=False)
+        self.assertFalse(fork["eligible"])
+        draft = issuebus.evaluate_automerge(["LESSONS.md"], changed_lines=5, is_draft=True)
+        self.assertFalse(draft["eligible"])
+
 
 if __name__ == "__main__":
     unittest.main()

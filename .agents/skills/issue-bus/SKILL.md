@@ -10,7 +10,9 @@ description: 低成本 GitHub Issue 分布式任务总线与超时接管协议�
 > **模型与隔离硬约定**
 > - **认领与修复会话优先使用 `gpt-6.2-sol`（`reasoning_effort: high`）**（在 Lody 中对应 Codex `agentConfigId: f11b498f-8b3e-4d67-8024-95c4d54a6283`，`modelId: "gpt-6.2-sol"`，`reasoningEffort: "high"`）。
 > - 认领或接管后必须在**独立 worktree / 分支**中单会话端到端完成，**禁止**为 L1 任务拆分 `Coordinator → Planner → Implementer → Verifier` 四段会话。
-> - **最高交付到 Draft PR**，绝不自动 Merge 或自动发版；外部验证由 GitHub CI + CodeRabbit 承担。
+> - **自动合并分级（Tier 0 & Tier 1）**：提交前运行 `python3 tools/issuebus/issuebus.py check-automerge --base origin/main`：
+>   - 若返回 `eligible: true`（Tier 0 纯文档/翻译/测试，或 Tier 1 ≤3 文件、≤60 行且含回归单测、未命中安全/契约/遥测/UI/Workflow 黑名单），可创建**非草稿 PR**，交由 `.github/workflows/pr-automerge.yml` 在所有 CI 绿灯且无 CodeRabbit 高危意见后自动 Squash 合并；
+>   - 其余所有改动**最高只创建 Draft PR**，绝不直接手动 `gh pr merge` 或自动发版。
 
 ## 一、结构化状态机与评论协议
 

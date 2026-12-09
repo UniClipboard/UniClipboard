@@ -116,7 +116,7 @@ Android 限制后台应用直接读取剪贴板，请在「设置 → 后台自�
 
 ### 应用内更新
 
-通过 GitHub Releases 安装的 Android APK 版本在「设置 → 关于」内置更新检查器，可拉取 `stable` / `alpha` 通道元数据、在本地校验 APK 的 SHA-256 摘要并调用系统安装器完成升级。
+从 GitHub Releases 安装的 `arm64-v8a` APK 支持在「设置 → 关于」检查更新。更新检查器会读取 `stable` / `alpha` 渠道元数据，校验 APK 的 SHA-256 摘要，并打开系统安装器。更新 `armeabi-v7a` APK 时，请在 GitHub Releases 手动下载并安装新版 APK。
 
 F-Droid 构建使用 6 位配对码，通过 F-Droid 获取更新。此构建保留本地诊断日志导出，并关闭遥测上传。
 

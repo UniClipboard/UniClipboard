@@ -1,10 +1,24 @@
 package desktopkit
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
+
+var singleLineTextReplacer = strings.NewReplacer("\n", " ", "\r", " ")
+
+// SingleLineText flattens line breaks into spaces for single-line UI text,
+// matching Quick Panel's single-line title normalization while trimming
+// leading/trailing whitespace when non-empty content exists.
+func SingleLineText(text string) string {
+	flat := singleLineTextReplacer.Replace(text)
+	if trimmed := strings.TrimSpace(flat); trimmed != "" {
+		return trimmed
+	}
+	return flat
+}
 
 // HighlightTextProps configures Kit.HighlightedText.
 type HighlightTextProps struct {
@@ -33,6 +47,9 @@ func (k Kit) SearchHighlightColors(onDark bool) (bg, fg ui.Color) {
 // HighlightedText draws text with matched search terms highlighted as rounded inline
 // spans via ui.RichText so single-line truncation and multi-line wrapping stay intact.
 func (k Kit) HighlightedText(c *ui.Context, text string, terms []string, p HighlightTextProps) ui.Element {
+	if p.SingleLine {
+		text = SingleLineText(text)
+	}
 	col := p.TextColor
 	if col == (ui.Color{}) {
 		col = k.Color("text-primary")

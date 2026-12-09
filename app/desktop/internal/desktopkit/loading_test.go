@@ -83,3 +83,79 @@ func TestSmoothLoadingAndHighlightComponents(t *testing.T) {
 		_ = tt.Image()
 	})
 }
+
+func TestSingleLineTextAndListLeadingBlankLine(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "leading_newline",
+			in:   "\n邮箱\nuser@example.com\n密码",
+			want: "邮箱 user@example.com 密码",
+		},
+		{
+			name: "leading_spaces_first_line",
+			in:   "   \n邮箱\nuser@example.com",
+			want: "邮箱 user@example.com",
+		},
+		{
+			name: "windows_crlf_leading_spaces",
+			in:   "  \r\n邮箱\r\nuser@example.com",
+			want: "邮箱  user@example.com",
+		},
+		{
+			name: "whitespace_only_preserved",
+			in:   "  \n ",
+			want: "    ",
+		},
+	}
+	for _, tc := range cases {
+		if got := SingleLineText(tc.in); got != tc.want {
+			t.Fatalf("%s: SingleLineText(%q) = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
+	}
+
+	layEach(t, func(t *testing.T, k Kit) {
+		var listSt ListState
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			k.Apply(c)
+			ui.Column(c).Fill().Gap(8).Padding(12).Children(func() {
+				k.GroupedList(c.Key("list"), &listSt, GroupedListProps{
+					Label:  "历史条目",
+					Groups: []ListGroup{{ID: "today", Title: "今天", Count: 2}},
+					Items: []ItemListItem{
+						{
+							ID:      "blank-first-line",
+							Title:   "   \n邮箱\nuser@example.com",
+							CardRow: true,
+							Kind:    KindText,
+						},
+						{
+							ID:        "blank-first-line-highlight",
+							Title:     "\r\n密码\r\nsecret-token",
+							Highlight: []string{"secret"},
+							CardRow:   true,
+							Kind:      KindText,
+						},
+					},
+				}).Height(180)
+				k.HighlightedText(c.Key("multiline"), "line1\nline2", nil, HighlightTextProps{
+					FontSize: 12,
+					MaxLines: 3,
+				})
+			})
+		}, 640, 320, ui.TesterOptions{Dark: k.Dark})
+
+		if !tt.HasText("邮箱 user@example.com") {
+			t.Fatalf("expected flattened single-line title, texts=%v", tt.Texts())
+		}
+		if !tt.HasText("密码  secret-token") {
+			t.Fatalf("expected flattened highlighted title, texts=%v", tt.Texts())
+		}
+		if !tt.HasText("line1\nline2") {
+			t.Fatalf("expected multiline text to keep newlines, texts=%v", tt.Texts())
+		}
+	})
+}

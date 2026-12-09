@@ -22,8 +22,8 @@ description: Scan the unic GitHub Issue Bus, warn about expired claims, and take
 | 状态 (`state`) | 含义 | 默认超时 / 流转 |
 |---|---|---|
 | 无标记 / `released` | 待认领 | 含 `bug` 且未打阻断标签（`status:needs-decision` / `status:blocked`）且无关联开放 PR → `claim_ready` |
-| `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **90 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
-| `warned` | 已发出超时接管倒计时 | 默认宽限期 **30 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
+| `claimed` | 已被 `owner` 认领，软租约生效 | 默认租约 **30 分钟**；若超期且无关联 PR 新活动 → `warn_ready` |
+| `warned` | 已发出超时接管倒计时 | 默认宽限期 **15 分钟**（`takeover_at`）；宽限期内无回复/无 PR 推送 → `takeover_ready` |
 | `pr_opened` | A PR is open. Record its number in `pr` and apply `status:ready-for-test`. | A merged PR goes to `status:verified` and uses `Fixes #` to close the issue. Closing an unmerged PR requeues the issue to `status:triage` (`released`). Maintainers can also requeue it with `/requeue` or `/resume`. |
 | `needs_decision` | 触发 L3 升级门禁（公共契约 / 方案分歧 / 需视觉确认） | 停止自动处理，打 `status:needs-decision` 标签等待人工拍板；维护者拍板后在评论中附 `/resume`（或 `/requeue`），或直接移除 `status:needs-decision` 切回 `status:triage`，由 `.github/workflows/issue-bus-resume.yml` + L0 扫描器自动重新入队（无需敲 CLI） |
 
@@ -37,7 +37,7 @@ python3 tools/issuebus/issuebus.py scan --check-ci --max-in-flight 3
 
 - 若输出 `"action": "noop"`（无待办，或当前 `in_flight` 已达 `max_in_flight` 并发上限）→ **立刻结束本轮**（零额外探索、零代码读取）。
 - 若有可处理项，按以下规则**并发派发**：
-  1. **`warn_ready`**（极快，不占并发槽位）→ 一次性全部执行 `transition --state warned` 发 30 分钟倒计时预警；
+  1. **`warn_ready`**（极快，不占并发槽位）→ 一次性全部执行 `transition --state warned` 发 15 分钟倒计时预警；
   2. **`ci_red`**（`main` CI 红灯且尚无对应 Issue）→ 建单写清首个变红 SHA 与 Run URL，并优先占用 1 个槽位；
   3. **`dispatch_batch`**（已按 `takeover_ready` > `claim_ready` 排序并截断到 `available_slots = max_in_flight - in_flight`）→ 对批次内的每个 Issue **并发调用 `lody_session_create`**，为每个 Issue 起一个独立 worktree 的 L1 单会话（`gpt-6.2-sol` `high`），派发完立刻结束巡检会话，**不阻塞等待子会话完成**。
 

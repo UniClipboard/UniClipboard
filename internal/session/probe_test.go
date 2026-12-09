@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/wire"
@@ -332,30 +333,39 @@ func TestProbeKeepsSessionAwaitingClipAck(t *testing.T) {
 
 // Waiting for the write slot must not consume the pong wait budget.
 func TestProbePongWaitHasIndependentBudget(t *testing.T) {
-	const budget = 400 * time.Millisecond
-	trA := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
-	trB := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
-	bA, _ := newRunningBackend(t, trA, budget)
-	bB, _ := newRunningBackend(t, trB, budget)
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			budget        = 400 * time.Millisecond
+			pingSlotDelay = 250 * time.Millisecond
+			pongSlotDelay = 500 * time.Millisecond
+		)
+		trA := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
+		trB := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
+		bA, _ := newRunningBackend(t, trA, budget)
+		bB, _ := newRunningBackend(t, trB, budget)
 
-	cA, cB := net.Pipe()
-	defer func() { _ = cA.Close(); _ = cB.Close() }()
-	sA := attachTestSession(t, bA, "peer-1", cA, true)
-	sB := attachTestSession(t, bB, "peer-1", cB, false)
+		cA, cB := net.Pipe()
+		defer func() { _ = cA.Close(); _ = cB.Close() }()
+		sA := attachTestSession(t, bA, "peer-1", cA, true)
+		sB := attachTestSession(t, bB, "peer-1", cB, false)
 
-	// A's write slot is busy for 250ms; B cannot answer before ~500ms.
-	if !sA.acquireWrite(context.Background()) || !sB.acquireWrite(context.Background()) {
-		t.Fatal("acquireWrite failed")
-	}
-	time.AfterFunc(250*time.Millisecond, sA.releaseWrite)
-	time.AfterFunc(500*time.Millisecond, sB.releaseWrite)
+		if !sA.acquireWrite(t.Context()) || !sB.acquireWrite(t.Context()) {
+			t.Fatal("acquireWrite failed")
+		}
+		time.AfterFunc(pingSlotDelay, sA.releaseWrite)
+		time.AfterFunc(pongSlotDelay, sB.releaseWrite)
 
-	if _, err := sA.ping(context.Background()); err != nil {
-		t.Fatalf("ping = %v, want success within independent pong budget", err)
-	}
-	if sA.isDone() {
-		t.Fatal("healthy session closed by probe")
-	}
+		rtt, err := sA.ping(t.Context())
+		if err != nil {
+			t.Fatalf("ping = %v, want success within independent pong budget", err)
+		}
+		if want := pongSlotDelay - pingSlotDelay; rtt != want {
+			t.Fatalf("ping RTT = %v, want %v for the matching pong", rtt, want)
+		}
+		if sA.isDone() {
+			t.Fatal("healthy session closed by probe")
+		}
+	})
 }
 
 func TestDisconnectedPeerSettlesFromConnectingToDisconnected(t *testing.T) {

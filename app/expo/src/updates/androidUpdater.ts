@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
+import { applicationId, nativeApplicationVersion, nativeBuildVersion } from 'expo-application';
 
 import { getEngineRuntimeKind, unicEngineNative } from '@/engine/nativeModule';
 
@@ -247,7 +247,7 @@ export async function checkForAndroidUpdate(
 export async function checkForAutomaticAndroidUpdate(
   language: string
 ): Promise<AndroidUpdateCheckResult | null> {
-  if (getEngineRuntimeKind() !== 'native') return null;
+  if (applicationId === 'app.uniclipboard.shell' || getEngineRuntimeKind() !== 'native') return null;
   const settings = await loadAndroidUpdateSettings();
   if (!settings.autoCheckUpdate) return null;
 

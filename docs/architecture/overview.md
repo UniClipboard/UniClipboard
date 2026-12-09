@@ -615,8 +615,10 @@ reader retain the same schema and connection policies.
 
 The default Expo build keeps its isolated shell identity. The production
 variant preserves the previous mobile package identities and resolves each
-platform's version independently from `release/products.toml`. The mobile
-binding owns its observability controller and the profile's upload switch.
+platform's version independently from `release/products.toml`. The Android
+shell skips automatic update checks. Developers can still check for updates
+manually in Settings. The mobile binding owns its observability controller
+and the profile's upload switch.
 See [release construction](releases.md) and [observability](observability.md).
 
 Generated native directories belong under `app/expo/ios` and `app/expo/android`

@@ -172,10 +172,6 @@ export function SettingsScreen() {
     }, [showRootModeRecovery, watchingRoot])
   );
 
-  if (state.mode === 'unavailable') {
-    return <SettingsScreenContent page="root" />;
-  }
-
   const enableRootMode = rootProbeState === 'app' || rootProbeState === 'failed-root';
   const disableRootMode = rootProbeState === 'root' || rootProbeState === 'failed-app';
   const canSwitchRootMode = enableRootMode || disableRootMode;

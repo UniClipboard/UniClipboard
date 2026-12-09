@@ -63,6 +63,8 @@ type qpSatelliteSizeKey struct {
 	entryKind       string
 	entryAge        string
 	entrySrc        string
+	entryAppName    string
+	entryHasAppIcon bool
 	entryTitle      string
 	entryText       string
 	hasImage        bool
@@ -100,6 +102,8 @@ func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 		key.entryKind = e.kind
 		key.entryAge = e.age
 		key.entrySrc = e.source
+		key.entryAppName = e.sourceAppName
+		key.entryHasAppIcon = e.sourceAppIcon != nil
 		key.entryTitle = e.title
 		key.entryText = e.text
 		key.hasImage = p.quickHasImagePreview(*e)
@@ -166,9 +170,16 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 		return width, height
 	}
 
-	title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
 	headerW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteHeaderPadSide)
-	headerH := p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + qpSatelliteHeaderPadTop + qpSatelliteHeaderPadBot
+	var headerH float32
+	if e.sourceAppName != "" {
+		appHeaderText := e.sourceAppName + " · " + p.tr(e.kind) + " · " + e.age + " · " + e.source
+		textH := p.measureTextHeight(max(float32(1), headerW-22), appHeaderText, "", 11.5*textScale, 600, float32(maxHeight))
+		headerH = max(float32(16), textH) + qpSatelliteHeaderPadTop + qpSatelliteHeaderPadBot
+	} else {
+		title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
+		headerH = p.measureTextHeight(headerW, title, "", 11*textScale, 0, float32(maxHeight)) + qpSatelliteHeaderPadTop + qpSatelliteHeaderPadBot
+	}
 
 	bodyW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteBodyPadSide)
 	bodyPad := float32(qpSatelliteBodyPadTop + qpSatelliteBodyPadBot)

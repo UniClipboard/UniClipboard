@@ -19,6 +19,8 @@ import (
 type qpEntry struct {
 	highlights                         []engine.HistorySearchRange
 	id, title, text, kind, source, age string
+	sourceAppName                      string
+	sourceAppIcon                      ui.ImageSource
 	previewError                       string
 	tags                               []string
 	favorite, lost                     bool

@@ -101,3 +101,27 @@ Rules:
 - **Why**: A fixed two-scenario cap and first-match fallback can leave changed pages without recorded visual evidence, even when the planner identifies them.
 - **Evidence**: `5fe2ccb8d` (2026-12-08, PR #2824) — raised the default preview limit from two to six and changed fallback planning to collect every matching affected page after the multi-page demo refactor exposed missing recordings
 - **Seen**: 1× (2026-12-08)
+
+### L-014: Keep platform-only codecs out of shared mobile imports
+- **Rule**: Before adding a dependency to a shared Go package imported by the nested mobile module, check that the module resolves that dependency; keep Desktop-only format dispatch and codec imports in Desktop code.
+- **Why**: A shared package can pull Desktop-only codecs into the mobile module and fail its dependency checksum check.
+- **Evidence**: `ade05bbd02` (2026-12-09, `Review-Source: ci`) — moving HEIC and animated WebP codecs into `internal/imagepreview` broke the nested mobile module until Desktop format dispatch was moved back to `desktopui`.
+- **Seen**: 1× (2026-12-09)
+
+### L-015: Provision file receive destinations in isolated E2E fixtures
+- **Rule**: In headless file-receive E2E fixtures, create an existing receive directory outside the application profile and configure it explicitly for each daemon.
+- **Why**: Isolated user homes and Linux runners may have no system Downloads directory, so file receipt waits can time out.
+- **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox.
+- **Seen**: 1× (2026-12-09)
+
+### L-016: Wait for async results and pin time-dependent UI fixtures
+- **Rule**: Before asserting asynchronously populated UI rows, wait for the relevant result; when a visual fixture spans multiple matrix cells, pin expiring state beyond the run duration.
+- **Why**: Hosted race runs can reach assertions before queries finish or after a short UI deadline expires.
+- **Evidence**: `46a328bb8` (2026-12-09, `Review-Source: ci`) — Quick Panel favorites were asserted before the service query completed; `d3f6d44fd` (2026-12-09, `Review-Source: ci`) — the transfer banner expired during the Desktop DesignSpec matrix.
+- **Seen**: 1× (2026-12-09)
+
+### L-017: Update Desktop E2E selectors when navigation controls change
+- **Rule**: When changing a Desktop navigation control, update affected E2E steps to use its current role and name, and reveal offscreen actions before clicking them.
+- **Why**: A scenario can fail before its behavior assertions when it targets a removed control or an offscreen action.
+- **Evidence**: `c7c3bef04` (2026-12-09, `Review-Source: ci`) — storage cleanup E2E still clicked the removed settings list item and did not reveal the clear-history action.
+- **Seen**: 1× (2026-12-09)

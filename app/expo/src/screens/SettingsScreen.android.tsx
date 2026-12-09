@@ -19,7 +19,11 @@ import { useShallow } from 'zustand/react/shallow';
 
 import { useFloatingNavigationClearance } from '@/components/android/floatingNavigationClearance';
 import { openWebLink } from '@/engine/historyActions';
-import { unicEngineNative } from '@/engine/nativeModule';
+import {
+  isRootModeRecoveryState,
+  unicEngineNative,
+  type RootModeProbeState,
+} from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { BackgroundSyncStatus } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
@@ -109,6 +113,10 @@ export function SettingsScreen() {
     }))
   );
   const [backgroundStatus, setBackgroundStatus] = useState<BackgroundSyncStatus | null>(null);
+  const [rootProbeState, setRootProbeState] = useState<RootModeProbeState | null>(null);
+  const [requestingRootSwitch, setRequestingRootSwitch] = useState(false);
+  const watchingRoot = rootProbeState === 'root' || rootProbeState === 'failed-app';
+  const showRootModeRecovery = useEngineStore((s) => s.showRootModeRecovery);
   const cloud = useCloudStore(
     useShallow((s) => ({
       status: s.status,
@@ -141,6 +149,54 @@ export function SettingsScreen() {
     }, [state.mode])
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const refresh = () => {
+        void unicEngineNative.getRootModeProbeState()
+          .then((next) => {
+            if (!active) return;
+            if (isRootModeRecoveryState(next)) showRootModeRecovery(next);
+            else setRootProbeState(next);
+          })
+          .catch(() => {
+            if (active) setRootProbeState(null);
+          });
+      };
+      refresh();
+      const poll = watchingRoot ? setInterval(refresh, 1_000) : undefined;
+      return () => {
+        active = false;
+        clearInterval(poll);
+      };
+    }, [showRootModeRecovery, watchingRoot])
+  );
+
+  const enableRootMode = rootProbeState === 'app' || rootProbeState === 'failed-root';
+  const disableRootMode = rootProbeState === 'root' || rootProbeState === 'failed-app';
+  const canSwitchRootMode = enableRootMode || disableRootMode;
+  const rootSwitchTitle = enableRootMode
+    ? t('settingsBackground:rootProbe.enable')
+    : t('settingsBackground:rootProbe.disable');
+  const confirmRootSwitch = () => {
+    Alert.alert(
+      rootSwitchTitle,
+      t('settingsBackground:rootProbe.confirm'),
+      [
+        { text: t('common:action.cancel'), style: 'cancel' },
+        {
+          text: t('common:action.confirm'),
+          onPress: () => {
+            setRequestingRootSwitch(true);
+            void unicEngineNative.requestRootModeProbe(enableRootMode)
+              .then(() => showRootModeRecovery('pending'))
+              .catch(() => Alert.alert(t('settingsBackground:rootProbe.requestFailed')))
+              .finally(() => setRequestingRootSwitch(false));
+          },
+        },
+      ],
+    );
+  };
   const settings = state.snapshot?.settings.value;
   const run = (promise: Promise<unknown>) => {
     void promise.catch((error) =>
@@ -222,6 +278,21 @@ export function SettingsScreen() {
           }}
           verticalArrangement={{ spacedBy: 16 }}
         >
+          {rootProbeState ? (
+            <SettingsSectionItem variant="grouped">
+              <SettingsListRow
+                testID={canSwitchRootMode
+                  ? (enableRootMode ? 'root-mode-enable' : 'root-mode-disable')
+                  : 'root-mode-state'}
+                title={canSwitchRootMode ? rootSwitchTitle : t('settingsBackground:rootProbe.title')}
+                description={t(`settingsBackground:rootProbe.state.${rootProbeState}`)}
+                icon={ICONS.background}
+                disabled={!canSwitchRootMode || requestingRootSwitch}
+                onPress={canSwitchRootMode ? confirmRootSwitch : undefined}
+              />
+            </SettingsSectionItem>
+          ) : null}
+
           {/* ── Unic Cloud 账号 ── */}
           <SettingsSectionItem
             variant="grouped"

@@ -13,6 +13,7 @@ import { unicEngineNative } from "@/engine/nativeModule";
 import { useEngineStore } from "@/engine/store";
 import { useTheme } from "@/hooks/useTheme";
 import { MigrationSetupScreen } from "@/screens/setup/MigrationSetupScreen";
+import { RootModeRecoveryScreen } from "@/screens/RootModeRecoveryScreen";
 import { OnboardingScreen } from "@/screens/OnboardingScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { SettingsSubScreen } from "@/screens/settings/SettingsSubScreen";
@@ -91,6 +92,10 @@ export function AppNavigator() {
     );
   }
 
+  if (bootStage === "root-recovery") {
+    return <RootModeRecoveryScreen />;
+  }
+
   if (mode === "live" && bootStage === "setup") {
     return <MigrationSetupScreen />;
   }
@@ -108,11 +113,13 @@ export function AppNavigator() {
   }
 
   const subScreenTitle = (section: SettingsSubSection) =>
-    section === "clipboard"
-      ? t("settings:ios.extensions.clipboardAccess")
-      : section === "keyboard" || section === "share"
-        ? t(`settings:ios.extensions.${section}`)
-        : t(`settings:category.${section}`, { defaultValue: section });
+    section === "backgroundMode"
+      ? t("settingsBackground:mode.screenTitle")
+      : section === "clipboard"
+        ? t("settings:ios.extensions.clipboardAccess")
+        : section === "keyboard" || section === "share"
+          ? t(`settings:ios.extensions.${section}`)
+          : t(`settings:category.${section}`, { defaultValue: section });
 
   const isAndroid = Platform.OS === "android";
 

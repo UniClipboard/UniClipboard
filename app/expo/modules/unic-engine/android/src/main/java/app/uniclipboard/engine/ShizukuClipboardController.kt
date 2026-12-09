@@ -458,6 +458,45 @@ internal class ShizukuClipboardController(
     return ok
   }
 
+  fun writeImageUriSync(
+    contentUri: Uri,
+    mimeType: String,
+    allowWrite: ((String?) -> Boolean)?,
+    onWritten: (String?) -> Unit,
+  ): Boolean {
+    if (!hasPermission()) return false
+    val latch = CountDownLatch(1)
+    var ok = false
+    workerHandler.post {
+      try {
+        val service = ensureConnectedInternal() ?: return@post
+        val expected = if (allowWrite == null || !canReadAutomatically()) null else service.primaryClipVersion
+        if (allowWrite != null && !allowWrite(expected)) return@post
+        val result = service.setPrimaryClipUri(contentUri.toString(), mimeType, expected) ?: return@post
+        if (result == CLIPBOARD_WRITE_CONFLICT) {
+          allowWrite?.invoke(null)
+          return@post
+        }
+        lastWrittenVersion = result.takeIf { it.isNotEmpty() }
+        onWritten(lastWrittenVersion)
+        ok = true
+      } catch (_: DeadObjectException) {
+        synchronized(stateLock) {
+          clipboardService = null
+          serviceConnected = false
+        }
+      } catch (_: Exception) {
+      } finally {
+        latch.countDown()
+      }
+    }
+    try {
+      latch.await(CONNECT_WAIT_SECONDS + 1, TimeUnit.SECONDS)
+    } catch (_: InterruptedException) {
+    }
+    return ok
+  }
+
   fun resolveBackgroundClipboardRestrictionSync(): Boolean {
     if (!hasPermission()) return false
     val latch = CountDownLatch(1)

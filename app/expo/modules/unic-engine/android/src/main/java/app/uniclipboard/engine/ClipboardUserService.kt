@@ -195,6 +195,20 @@ class ClipboardUserService : IClipboardUserService.Stub {
     return verifiedClipboardWriteVersion(current, writeId).orEmpty()
   }
 
+  override fun setPrimaryClipUri(uriString: String, mimeType: String, expectedVersion: String?): String? {
+    val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+    val resolvedMime = mimeType.ifBlank { "image/png" }
+    val clip = ClipData(
+      ClipDescription("Unic", arrayOf(resolvedMime)),
+      ClipData.Item(uri),
+    )
+    val writeId = clip.markClipboardWrite()
+    if (expectedVersion != null && getPrimaryClipVersion() != expectedVersion) return CLIPBOARD_WRITE_CONFLICT
+    if (invokeClipboard("setPrimaryClip", clip) == null) return null
+    val current = invokeClipboard("getPrimaryClip") as? ClipData
+    return verifiedClipboardWriteVersion(current, writeId).orEmpty()
+  }
+
   override fun resolveBackgroundClipboardRestriction(): Boolean {
     val resolver = contentResolver() ?: return false
     return try {

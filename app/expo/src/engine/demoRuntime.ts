@@ -530,6 +530,10 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       return state.smsCodeAutoCapture;
     },
     getBackgroundSyncStatus: async () => clone(state.backgroundSync),
+    getRootModeProbeState: async () => null,
+    requestRootModeProbe: async () => {
+      throw new EngineError({ code: "unsupported", message: "root mode probe unavailable" });
+    },
     updateBackgroundSyncConfig: async (patch) => {
       state.backgroundSync = {
         ...state.backgroundSync,

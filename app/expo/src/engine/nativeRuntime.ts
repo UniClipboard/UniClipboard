@@ -5,6 +5,7 @@ import type {
   DiagnosticArchiveResult,
   DiagnosticLogLevelState,
   RecordExceptionPayload,
+  RootModeProbeState,
   SendLiveActivityPayload,
   SmoothnessSnapshot,
   TelemetryState,
@@ -112,6 +113,8 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   getSmsCodeAutoCaptureEnabled?(): Promise<boolean>;
   setSmsCodeAutoCaptureEnabled?(enabled: boolean): Promise<boolean>;
   getBackgroundSyncStatus?(): Promise<string>;
+  getRootModeProbeState?(): Promise<RootModeProbeState | null>;
+  requestRootModeProbe?(enable: boolean): Promise<void>;
   updateBackgroundSyncConfig?(patchJSON: string): Promise<string>;
   requestIgnoreBatteryOptimizations?(): Promise<boolean>;
   requestOverlayPermission?(): Promise<boolean>;
@@ -304,6 +307,15 @@ export function createNativeEngineRuntime(): UnicEngineRuntime {
           throw new EngineError({ code: "unsupported", message: "background sync status unavailable" });
         }
         return current.getBackgroundSyncStatus();
+      }),
+    getRootModeProbeState: () => mod?.getRootModeProbeState?.() ?? Promise.resolve(null),
+    requestRootModeProbe: (enable: boolean) =>
+      callVoid(() => {
+        const current = requireMod(mod);
+        if (!current.requestRootModeProbe) {
+          throw new EngineError({ code: "unsupported", message: "root mode probe unavailable" });
+        }
+        return current.requestRootModeProbe(enable);
       }),
     updateBackgroundSyncConfig: (patch: BackgroundSyncConfigPatch) =>
       callJSON<BackgroundSyncStatus>(() => {

@@ -1,9 +1,197 @@
 {
+  "rootProbe": {
+    "title": "Modo em segundo plano Unic Magisk",
+    "enable": "Ativar modo Magisk",
+    "disable": "Voltar ao modo comum",
+    "confirm": "Alterar o modo em segundo plano preserva seu perfil local, pareamentos e histórico da área de transferência. O Unic fechará brevemente durante a troca; reabra para verificar o status.",
+    "switchBack": "Voltar ao modo comum",
+    "requestFailed": "Não foi possível solicitar a troca do modo Magisk",
+    "state": {
+      "app": "Modo comum ativo",
+      "root": "Modo Magisk ativo",
+      "pending": "Aguardando o Unic Magisk concluir a troca de modo",
+      "blocked": "Não foi possível confirmar o processo ativo. Volte ao modo comum para recuperar.",
+      "recovering": "O Unic Magisk está reiniciando o motor da área de transferência",
+      "unavailable": "O Unic Magisk não conseguiu iniciar o motor da área de transferência. Tente novamente ou volte ao modo comum (seus dados serão mantidos).",
+      "failed-root": "A última tentativa de ativar o modo Magisk não foi concluída. O modo comum continua ativo.",
+      "failed-app": "A última tentativa de voltar ao modo comum não foi concluída. O modo Magisk continua ativo."
+    }
+  },
+  "mode": {
+    "screenTitle": "Modo em segundo plano",
+    "groupTitle": "Modo em segundo plano",
+    "names": {
+      "ordinary": "Modo comum",
+      "magisk": "Modo Magisk"
+    },
+    "entry": {
+      "title": "Modo em segundo plano",
+      "actionManage": "Gerenciar",
+      "actionFix": "Corrigir",
+      "summary": {
+        "not-detected": "Modo comum",
+        "ready-to-enable": "Comum · Módulo detectado",
+        "failed-enable": "Comum · Falha na troca",
+        "running": "Magisk · Em execução",
+        "missing-shizuku": "Magisk · Precisa do Shizuku",
+        "failed-disable": "Magisk · Falha ao voltar",
+        "pending": "Magisk · Alternando…",
+        "recovering": "Magisk · Recuperando…",
+        "blocked": "Magisk · Requer atenção",
+        "unavailable": "Magisk · Falha ao iniciar"
+      }
+    },
+    "ordinaryActive": {
+      "title": "Modo comum ativo",
+      "desc": "Executa no serviço em segundo plano do Android para todos os tipos de conteúdo ativados. Não requer Root."
+    },
+    "sections": {
+      "magiskOptional": "Opcional: modo Magisk",
+      "setupChecklist": "Pré-requisitos (verificáveis)",
+      "activate": "Ativação",
+      "recovery": "Ações de recuperação",
+      "facts": "Status verificado",
+      "behavior": "Como funciona",
+      "leave": "Voltar ao modo comum"
+    },
+    "magiskOverview": {
+      "title": "O que o Unic Magisk adiciona",
+      "desc": "Para dispositivos que já usam Magisk. Com um módulo Unic Magisk compatível instalado, a sincronização pode continuar após remover o Unic dos apps recentes."
+    },
+    "setup": {
+      "readyBadge": "Pronto",
+      "step1": {
+        "title": "1. Instale um módulo Unic Magisk compatível",
+        "pending": "Nenhum módulo compatível detectado. Instale o pacote Unic Magisk correspondente no Magisk e toque em Verificar novamente.",
+        "done": "Módulo Unic Magisk compatível detectado."
+      },
+      "step2": {
+        "title": "2. Reinicie após instalar",
+        "pending": "Reinicie o dispositivo após instalar ou atualizar o módulo no Magisk para iniciar o serviço independente.",
+        "done": "O serviço Unic Magisk está respondendo."
+      },
+      "step3": {
+        "title": "3. Configure e autorize o Shizuku",
+        "pending": "O modo Magisk exige o Shizuku para leitura e gravação automática da área de transferência.",
+        "done": "Shizuku em execução e autorizado para o Unic.",
+        "action": "Configurar Shizuku"
+      },
+      "activateReadyFooter": "Todos os pré-requisitos foram atendidos. A troca mantém seu perfil local, pareamentos e histórico.",
+      "activateBlockedFooter": "Conclua todas as verificações acima para ativar o modo Magisk."
+    },
+    "magiskStatus": {
+      "not-detected": {
+        "title": "Módulo Unic Magisk não detectado",
+        "desc": "Instale um módulo compatível no Magisk e reinicie primeiro."
+      },
+      "ready-to-enable": {
+        "title": "Unic Magisk pronto",
+        "desc": "Você pode alternar explicitamente para o modo Magisk."
+      },
+      "failed-enable": {
+        "title": "A última ativação do Magisk não foi concluída",
+        "desc": "O modo comum continua ativo e seus pareamentos e histórico estão intactos. Verifique e tente novamente."
+      },
+      "running": {
+        "title": "Modo Magisk · Sincronização ativa",
+        "desc": "Em execução pelo serviço independente do Unic Magisk."
+      },
+      "missing-shizuku": {
+        "title": "Modo Magisk · Autorização do Shizuku necessária",
+        "desc": "O serviço independente está ativo, mas exige o Shizuku para acessar a área de transferência automaticamente."
+      },
+      "failed-disable": {
+        "title": "Ainda não foi possível voltar ao modo comum",
+        "desc": "O modo Magisk continua ativo. Tente voltar ao modo comum novamente."
+      },
+      "pending": {
+        "title": "Alternando modo em segundo plano…",
+        "desc": "Transferindo o bloqueio do perfil local com segurança."
+      },
+      "recovering": {
+        "title": "Motor do Magisk em recuperação…",
+        "desc": "O Unic Magisk está reiniciando o motor da área de transferência. Pareamentos e histórico estão seguros."
+      },
+      "blocked": {
+        "title": "Não foi possível verificar o processo ativo",
+        "desc": "O módulo pode ter sido desativado, removido ou estar indisponível. Volte ao modo comum para restaurar a sincronização."
+      },
+      "unavailable": {
+        "title": "Não foi possível iniciar o motor do Magisk",
+        "desc": "O Unic Magisk não conseguiu iniciar o motor da área de transferência. Tente novamente ou volte ao modo comum."
+      }
+    },
+    "recovery": {
+      "missingShizuku": {
+        "title": "O Shizuku precisa ser configurado ou autorizado",
+        "desc": "Inicie e autorize o Shizuku para retomar a sincronização automática da área de transferência.",
+        "action": "Configurar Shizuku"
+      },
+      "retryMagisk": {
+        "title": "Tentar iniciar o motor do Magisk novamente",
+        "desc": "Solicitar novamente ao Unic Magisk que inicie o serviço independente"
+      }
+    },
+    "facts": {
+      "confirmedMode": "Modo confirmado",
+      "clipboard": "Leitura da área de transferência",
+      "clipboardReady": "Autorizado via Shizuku",
+      "clipboardNeedsShizuku": "Aguardando autorização do Shizuku"
+    },
+    "behavior": {
+      "recentsVsForceStop": {
+        "title": "Remover dos recentes vs. Forçar parada",
+        "desc": "Remover o Unic dos apps recentes permite que a sincronização Magisk continue. Usar Forçar parada no Android suspende a sincronização até você retomá-la."
+      },
+      "singleProfile": {
+        "title": "Perfil local compartilhado",
+        "desc": "O modo comum e o modo Magisk compartilham o mesmo perfil local, pareamentos e histórico da área de transferência."
+      }
+    },
+    "actions": {
+      "recheck": "Verificar novamente",
+      "recheckDesc": "Atualizar o status do módulo Unic Magisk e do processo em segundo plano",
+      "enableMagisk": "Ativar modo Magisk",
+      "enableMagiskDesc": "Alternar explicitamente para o serviço independente do Unic Magisk",
+      "enableNow": "Ativar",
+      "returnOrdinary": "Voltar ao modo comum",
+      "returnOrdinaryDesc": "Parar o serviço Magisk e retomar o serviço em segundo plano do Android",
+      "switchNow": "Voltar"
+    },
+    "returnOrdinaryFooter": "Voltar ao modo comum altera apenas o serviço em segundo plano. Seu perfil local, pareamentos e histórico são mantidos.",
+    "dialog": {
+      "enableMagisk": {
+        "title": "Ativar modo Magisk?",
+        "text": "O Unic transferirá a sincronização em segundo plano para o Unic Magisk mantendo seu perfil local, pareamentos e histórico. O Unic será fechado brevemente durante a troca.",
+        "confirm": "Ativar"
+      },
+      "returnOrdinary": {
+        "title": "Voltar ao modo comum?",
+        "text": "O Unic encerrará o serviço Magisk e voltará ao serviço em segundo plano comum. Seu perfil local, pareamentos e histórico da área de transferência serão totalmente preservados.",
+        "confirm": "Voltar"
+      }
+    },
+    "toast": {
+      "moduleNotDetected": "Nenhum módulo Unic Magisk compatível detectado. Instale-o no Magisk e reinicie primeiro.",
+      "statusRefreshed": "Status do modo em segundo plano atualizado"
+    }
+  },
   "main": {
     "cardTitle": "Sincronização automática em segundo plano",
     "toggle": {
-      "descTempDisabled": "Pausada temporariamente; será retomada após reiniciar o app",
+      "descTempDisabled": "Pausada temporariamente; será retomada após reiniciar o Unic",
       "descNormal": "Permite que as direções de sincronização ativadas sejam executadas em segundo plano e orienta sobre as permissões necessárias"
+    },
+    "liveStatus": {
+      "disabled": "Desativada · Sincroniza apenas com o Unic aberto",
+      "tempDisabled": "Pausada temporariamente · Retoma após reiniciar o Unic",
+      "ordinaryReady": "Modo comum ativo · {{method}} pronto",
+      "ordinaryNeedsAuth": "Modo comum · Permissão da área de transferência necessária",
+      "magiskRunning": "Modo Magisk ativo",
+      "magiskNeedsShizuku": "Modo Magisk limitado · Autorização do Shizuku necessária",
+      "magiskSwitching": "Alternando modo em segundo plano…",
+      "magiskRecovering": "Recuperando motor do Magisk…",
+      "magiskAttention": "Sincronização Magisk pausada · Atenção necessária"
     },
     "footer": "O download e o envio em segundo plano seguem as configurações \"Copiar recebidos automaticamente\" e \"Enviar cópias automaticamente\""
   },
@@ -34,7 +222,8 @@
       "desc": "Envia alterações da área de transferência em segundo plano quando \"Enviar cópias automaticamente\" está ativado"
     },
     "clipboardAccess": {
-      "title": "Leitura em segundo plano",
+      "title": "Método de leitura da área de transferência",
+      "magiskShizukuLabel": "Shizuku (obrigatório no modo Magisk)",
       "method": {
         "overlay-polling": "Consulta",
         "overlay-event": "Eventos ADB",

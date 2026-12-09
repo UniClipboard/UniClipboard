@@ -10,6 +10,7 @@ interface IClipboardUserService {
     @nullable String getPrimaryClipVersion();
     String copyPrimaryClipToFile(in ParcelFileDescriptor destination, String expectedVersion);
     @nullable String setPrimaryClipText(String text, @nullable String expectedVersion);
+    @nullable String setPrimaryClipUri(String uriString, String mimeType, @nullable String expectedVersion);
     boolean resolveBackgroundClipboardRestriction();
     void destroy();
 }

@@ -16,6 +16,7 @@ export type SettingsSubSection =
   | 'clipboard'
   | 'history'
   | 'background'
+  | 'backgroundMode'
   | 'storage'
   | 'privacy'
   | 'diagnostics'

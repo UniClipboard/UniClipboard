@@ -75,7 +75,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 | `bindings/` | Nested Go module exposing `gomobile`-compatible Engine & setup/v1 migration bindings (`UnicCore.xcframework` / `unic-engine.aar`) |
 | `app/expo/` | Shared Expo 57 mobile application (`modules/unic-engine` native host, `src/engine/` swappable native/demo runtime, Setup/migration & unified production UI) |
 | `app/android/`、`app/ios/` | Platform integration guidance; no separate application projects |
-| `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档/知识闭环检查（含 `LESSONS.md` 格式、容量与晋升阈值校验） |
+| `e2e/cli/`、`tools/docscheck/` | CLI 多进程端到端验证与文档检查 |
 | `e2e/real/` | Node-configured real-machine CLI testing over local processes and SSH; see [architecture](real-machine-testing.md) |
 | `tools/bench/` | Win/Mac 桌面资源 Benchmark 工具链（`unic-bench` 与 Parallels VM 编排）；see [architecture](desktop-benchmark.md) |
 
@@ -341,6 +341,43 @@ process.
 Android builds require Android 11 (API 30) or newer. The Expo config plugin
 sets this minimum on every Android prebuild. The support cutoff follows the
 Android OS version's initial release year, starting in 2020.
+
+The isolated Android root history probe is available in debug builds. A
+private `root-history-probe.socket` file selects the root-started Engine for
+the existing history screen. The app-private Binder service checks the UI
+caller and forwards a fixed set of read calls over a local Unix socket. Both
+ends check their peer UID. The app does not start its own Engine in this mode.
+If the daemon cannot be reached or authenticated, a read fails. Reopening the
+UI refreshes history from the daemon.
+
+The debug handoff lab also uses the app-private `root-history-owner` record.
+The app rereads this record before launching the Engine and dispatching Binder
+calls. An `app` record enables the ordinary host. A `root` record permits
+read-only daemon access and serves setup reads without opening the local
+profile. Transitional or invalid records block Engine startup and local
+profile creation. The lab controller stops the previous owner before
+transferring its data. Only the ordinary lab host accepts the private
+`root-history-derp-map` file for a loopback DERP map during headless startup.
+On a provisioned debug installation, Android Settings displays the active
+owner and asks for confirmation before changing Magisk mode. The native
+module publishes a private `root-history-request` file with the fixed target
+`root` or `app`. The Magisk controller consumes the request, stops the app
+for the handoff, and records the result. The user can reopen the app after
+the handoff. The app submits the request with its ordinary Android UID.
+The debug App reads the lab's private mode status before it opens Engine or
+migration screens. During a handoff or daemon recovery it displays the
+recovery screen. It reopens the Engine session in the same Activity when the
+mode becomes available. Lost ownership still blocks the ordinary Engine.
+
+The Magisk worker uses a heartbeat from the Engine worker and its own
+monotonic clock to distinguish a responsive daemon from a stalled process.
+It verifies Android boot and process identity before stopping a daemon, holds
+the handoff operation lock, and uses the committed profile for recovery.
+The restart budget survives reboot. A sustained healthy window resets it.
+When the budget is exhausted, the recovery screen offers retry or a handoff
+from the current Magisk profile back to the ordinary host. The standalone
+host publishes its Android network interfaces and notifies the Engine when
+the interface snapshot changes.
 
 When the foreground service is active, an ordinary Home transition releases
 the stopped Activity's React surface and instance after checking pending

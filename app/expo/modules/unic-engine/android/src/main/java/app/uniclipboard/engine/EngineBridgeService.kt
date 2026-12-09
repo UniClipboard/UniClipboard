@@ -21,6 +21,7 @@ class EngineBridgeService : Service() {
   @Volatile private var client: IEngineUi? = null
   @Volatile private var migrationCancel: CancelToken? = null
   private var clientDeath: IBinder.DeathRecipient? = null
+  private var hostAttached = false
   private var migration: MigrationSession? = null
   private val sendSessions = mutableMapOf<String, CancelToken>()
 
@@ -60,8 +61,11 @@ class EngineBridgeService : Service() {
     binder.linkToDeath(death, 0)
     clientDeath = death
     client = ui
-    if (shareSessionActive) UnicEngineHost.setShareSessionActive(true)
-    UnicEngineHost.attachUi(applicationContext, listener)
+    if (RootHistoryProbe.allowsLocalEngine(applicationContext)) {
+      if (shareSessionActive) UnicEngineHost.setShareSessionActive(true)
+      UnicEngineHost.attachUi(applicationContext, listener)
+      hostAttached = true
+    }
   }
 
   @Synchronized
@@ -73,7 +77,10 @@ class EngineBridgeService : Service() {
     migrationCancel?.cancel()
     sendSessions.values.forEach { it.cancel() }
     sendSessions.clear()
-    UnicEngineHost.detachUi(listener)
+    if (hostAttached) {
+      UnicEngineHost.detachUi(listener)
+      hostAttached = false
+    }
   }
 
   private val bridge = object : IEngineBridge.Stub() {
@@ -95,15 +102,16 @@ class EngineBridgeService : Service() {
         // A submission may still occupy the engine dispatcher when the sheet closes.
         "beginSendSession" -> beginSendSession(ui)
         "cancelSendSession" -> effect { cancelSendSession(ui, args.getString(0)) }
-        "cancelSetupMigration" -> {
+        "cancelSetupMigration" -> RootHistoryProbe.route(applicationContext, method, args) ?: run {
           migrationCancel?.cancel()
           ""
         }
         // These Engine methods snapshot their state before doing network I/O.
-        "getCloudStatus", "getCloudRelayUsage" -> invokeEngine(method, args)
+        "getCloudStatus", "getCloudRelayUsage" ->
+          RootHistoryProbe.route(applicationContext, method, args) ?: invokeEngine(method, args)
         else -> runBlocking(UnicEngineHost.engineDispatcher) {
           checkClient(ui)
-          dispatch(method, args, sendToken(ui, method, args))
+          RootHistoryProbe.route(applicationContext, method, args) ?: dispatch(method, args, sendToken(ui, method, args))
         }
       }
       EngineBridgePayload.create(applicationContext, result)

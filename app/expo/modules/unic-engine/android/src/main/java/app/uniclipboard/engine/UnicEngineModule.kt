@@ -130,8 +130,10 @@ class UnicEngineModule : Module() {
 
   private fun remote(method: String, vararg args: Any?): String = remote(method, bridgeArgs(*args))
 
-  private fun setup(method: String, vararg args: Any?): String =
-    remote(method, dataDirectoryPath(), defaultV1DirectoryPath(), legacyMobileConfigJSON(), *args)
+  private fun setup(method: String, vararg args: Any?): String {
+    if (!RootHistoryProbe.allowsLocalDataDirectory(appContextOrThrow())) return remote(method)
+    return remote(method, dataDirectoryPath(), defaultV1DirectoryPath(), legacyMobileConfigJSON(), *args)
+  }
 
   private fun refreshBackgroundStatus(): String =
     remote("getBackgroundSyncStatus").also(::applyBackgroundStatus)
@@ -209,7 +211,9 @@ class UnicEngineModule : Module() {
 
   private fun dataDirectoryPath(): String {
     val ctx = appContextOrThrow()
-    return resolveDir("UNIC_MOBILE_DATA_DIR", File(ctx.filesDir, "unic-v2"))
+    val fallback = File(ctx.filesDir, "unic-v2")
+    if (!RootHistoryProbe.allowsLocalDataDirectory(ctx)) return fallback.absolutePath
+    return resolveDir("UNIC_MOBILE_DATA_DIR", fallback)
   }
 
   private fun cacheDirectoryPath(): String {
@@ -714,6 +718,20 @@ class UnicEngineModule : Module() {
         throw if (error is CodedException) error else moduleException(error)
       }
     }.runOnQueue(engineScope)
+
+    if (BuildConfig.DEBUG) {
+      AsyncFunction("getRootModeProbeState") { ->
+        RootHistoryProbe.settingsState(appContextOrThrow())
+      }
+
+      AsyncFunction("requestRootModeProbe") { enable: Boolean ->
+        try {
+          RootHistoryProbe.requestSwitch(appContextOrThrow(), enable)
+        } catch (_: Exception) {
+          throw rawCodeException("invalid_state", "cannot request a Magisk mode change")
+        }
+      }
+    }
 
     AsyncFunction("updateBackgroundSyncConfig") { patchJSON: String ->
       try {

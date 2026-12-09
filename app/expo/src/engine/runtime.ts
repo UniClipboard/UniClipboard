@@ -160,6 +160,20 @@ export interface DemoRuntimeSeed {
   seedDocument?: Record<string, unknown>;
 }
 
+export type RootModeRecoveryState = "pending" | "blocked" | "recovering" | "unavailable";
+export type RootModeProbeState =
+  | RootModeRecoveryState
+  | "app"
+  | "root"
+  | "failed-root"
+  | "failed-app";
+
+export function isRootModeRecoveryState(
+  state: RootModeProbeState | null,
+): state is RootModeRecoveryState {
+  return state === "pending" || state === "blocked" || state === "recovering" || state === "unavailable";
+}
+
 export interface UnicEngineRuntime {
   readonly kind: EngineRuntimeKind;
 
@@ -169,6 +183,8 @@ export interface UnicEngineRuntime {
   getSmsCodeAutoCaptureEnabled(): Promise<boolean>;
   setSmsCodeAutoCaptureEnabled(enabled: boolean): Promise<boolean>;
   getBackgroundSyncStatus(): Promise<BackgroundSyncStatus>;
+  getRootModeProbeState(): Promise<RootModeProbeState | null>;
+  requestRootModeProbe(enable: boolean): Promise<void>;
   updateBackgroundSyncConfig(patch: BackgroundSyncConfigPatch): Promise<BackgroundSyncStatus>;
   requestIgnoreBatteryOptimizations(): Promise<boolean>;
   requestOverlayPermission(): Promise<boolean>;

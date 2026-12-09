@@ -15,6 +15,8 @@ export {
   hasNativeUnicEngineModule,
 };
 
+export { isRootModeRecoveryState } from "./runtime";
+
 export type {
   AndroidUpdateCheckResult,
   AndroidUpdateDownloadResult,
@@ -25,6 +27,8 @@ export type {
   DiagnosticLogLevelState,
   EngineRuntimeKind,
   RecordExceptionPayload,
+  RootModeProbeState,
+  RootModeRecoveryState,
   RuntimeSubscription,
   SendLiveActivityPayload,
   SmoothnessBucketMetrics,

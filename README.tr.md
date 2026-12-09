@@ -114,8 +114,6 @@
 | CLI | [![npm](https://img.shields.io/npm/v/%40uniclipboard%2Fcli?style=flat-square&logo=npm&logoColor=white&label=npm&color=CB3837)](https://www.npmjs.com/package/@uniclipboard/cli) | `npm install -g @uniclipboard/cli` |
 | CLI | [![Homebrew Tap](https://img.shields.io/badge/Homebrew%20Tap-CLI-FBB040?style=flat-square&logo=homebrew&logoColor=white)](https://github.com/UniClipboard/homebrew-tap) | `brew install uniclipboard/tap/uniclipboard` |
 
-[![Paketleme durumu](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)
-
 **2. Hemen kullanın**
 
 Her zamanki gibi kopyalayın, ardından Hızlı Paneli açmak, geçmişinizi aramak ve yapıştırmak için herhangi bir uygulamada `⌘ ⌃ V` (Windows / Linux'ta `Ctrl Alt V`) tuşlarına basın.

@@ -570,6 +570,19 @@ def test_mobile_delivery_end_to_end(
         pro_receipt = temp / "promotion.json"
         rejected_candidate = cand_json.with_name("missing-translation.json")
         rejected_candidate.write_text(json.dumps({**candidate, "source_sha": rejected_sha}), encoding="utf-8")
+        armv7_apk = apk.with_name("unic-android-3.0.0-205-armeabi-v7a.apk")
+        make_fake_apk(armv7_apk, abis=("armeabi-v7a",))
+        armv7_candidate = cand_json.with_name("armv7-candidate.json")
+        armv7 = {
+            **candidate,
+            "architecture": "armeabi-v7a",
+            "artifact": {
+                "name": armv7_apk.name,
+                "sha256": hashlib.sha256(armv7_apk.read_bytes()).hexdigest(),
+                "bytes": armv7_apk.stat().st_size,
+            },
+        }
+        github_armv7 = ["--armv7-candidate", str(armv7_candidate)]
         draft_command = [
             sys.executable, str(ROOT / "tools/release/android_release.py"),
             "github", "draft",
@@ -588,6 +601,15 @@ def test_mobile_delivery_end_to_end(
         assert rejected.returncode != 0 and "missing Android changelog" in rejected.stderr, rejected.stderr
         assert not git_refs and not releases and not assets
 
+        armv7_candidate.write_text(json.dumps({**armv7, "source_sha": rejected_sha}), encoding="utf-8")
+        draft_command += github_armv7
+        rejected = subprocess.run(
+            draft_command + ["--candidate", str(cand_json)], capture_output=True, text=True, env=env,
+        )
+        assert rejected.returncode != 0 and "ARMv7 candidate identity" in rejected.stderr, rejected.stderr
+        assert not git_refs and not releases and not assets
+        armv7_candidate.write_text(json.dumps(armv7), encoding="utf-8")
+
         # 1. Stage GitHub draft
         subprocess.run(
             draft_command + ["--candidate", str(cand_json)],
@@ -597,6 +619,7 @@ def test_mobile_delivery_end_to_end(
         assert releases[0]["draft"] is True
         assert releases[0]["prerelease"] is True
         assert releases[0]["name"] == "Unic Android 3.0.0 (build 205)"
+        assert f"| armeabi-v7a | APK | [{armv7_apk.name}]" in releases[0]["body"]
         expected_paths = "release/changelogs/android/v3.0.0-build.205"
         for suffix in (".md", ".zh.md"):
             assert f"/blob/{source_sha}/{expected_paths}{suffix}" in releases[0]["body"]
@@ -644,6 +667,8 @@ def test_mobile_delivery_end_to_end(
         assert len(registrations) == 1
         assert registrations[0]["notes"] == expected_updater_notes
         assert registrations[0]["source"] == source_sha
+        assert [entry["filename"] for entry in registrations[0]["artifacts"]] == [apk.name]
+        assert not any(key.endswith(armv7_apk.name) for key in objects)
 
         # 3. Promote android/alpha and verify public feed read-back
         subprocess.run(
@@ -673,6 +698,7 @@ def test_mobile_delivery_end_to_end(
                 "--candidate", str(cand_json),
                 "--source-root", str(source_root),
                 "--output", str(gh_out),
+                *github_armv7,
                 "--channel", "alpha",
                 "--publication", str(pub_receipt),
                 "--promotion", str(pro_receipt),
@@ -688,6 +714,8 @@ def test_mobile_delivery_end_to_end(
         assert releases[0]["name"] == "Unic Android 3.0.0 (build 205)"
         assert {a["name"] for a in assets.values()} == {
             apk.name,
+            armv7_apk.name,
+            armv7_candidate.name,
             "candidate.json",
             "android-notes.json",
             "release-page.json",
@@ -695,6 +723,7 @@ def test_mobile_delivery_end_to_end(
         }
         checksums = next(a["bytes"].decode() for a in assets.values() if a["name"] == "SHA256SUMS.txt")
         assert f"{release_context['notes_sha256']}  android-notes.json" in checksums.splitlines()
+        assert f"{armv7['artifact']['sha256']}  {armv7_apk.name}" in checksums.splitlines()
         stable_promotion = temp / "stable-promotion.json"
         subprocess.run(
             [
@@ -712,6 +741,7 @@ def test_mobile_delivery_end_to_end(
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "github", "publish", "--candidate", str(cand_json),
                 "--source-root", str(source_root), "--output", str(gh_out),
+                *github_armv7,
                 "--channel", "stable", "--publication", str(pub_receipt),
                 "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
             ],
@@ -724,7 +754,8 @@ def test_mobile_delivery_end_to_end(
         assert "Alpha Android notes. (v3.0.0 build 205)" in stable_body
         assert "## v3.0.0-build.204" not in stable_body
         assert {a["name"] for a in assets.values()} == {
-            apk.name, "candidate.json", "android-notes.json", "release-page.json", "SHA256SUMS.txt",
+            apk.name, armv7_apk.name, armv7_candidate.name, "candidate.json", "android-notes.json",
+            "release-page.json", "SHA256SUMS.txt",
         }
         legacy_stable_body = alpha_body.replace(
             "## Prerelease Warning\n\nThis is an alpha release for testing.\n\n", ""
@@ -735,6 +766,7 @@ def test_mobile_delivery_end_to_end(
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "github", "publish", "--candidate", str(cand_json),
                 "--source-root", str(source_root), "--output", str(gh_out),
+                *github_armv7,
                 "--channel", "stable", "--publication", str(pub_receipt),
                 "--promotion", str(stable_promotion), "--api-base", base, "--fixture",
             ],
@@ -746,6 +778,8 @@ def test_mobile_delivery_end_to_end(
             "fixture_head_sha": rejected_sha,
             "checks": [
                 "missing committed translation rejected before GitHub writes",
+                "ARMv7 candidate source mismatch rejected before GitHub writes",
+                "ARMv7 APK and checksum are available on GitHub only",
                 "GitHub page and links use the candidate commit",
                 "New GitHub drafts and published prereleases use the Unic title",
                 "GitHub retry accepts the legacy title and reuses exact draft attachments",

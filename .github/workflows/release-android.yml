@@ -9,7 +9,7 @@ on:
         options: [alpha, stable]
         default: alpha
       publish:
-        description: Publish APK to GitHub Release, R2, and FlareRelease
+        description: Publish APKs to GitHub Releases and the ARM64 APK to R2 and FlareRelease
         type: boolean
         default: false
       promote:
@@ -122,7 +122,7 @@ jobs:
         env:
           UNIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
           UNIC_POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_KEY }}
-          UNIC_ANDROID_ABI_TARGETS: ${{ inputs.build_aab && 'android/arm64,android/amd64' || 'android/arm64' }}
+          UNIC_ANDROID_ABI_TARGETS: ${{ inputs.build_aab && 'android/arm64,android/arm,android/amd64' || 'android/arm64,android/arm' }}
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" ./bindings/scripts/build-mobile.sh
       - name: Prepare Android project
         working-directory: app/expo
@@ -132,14 +132,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
-      - name: Build Android release APK (and optional AAB)
+      - name: Build Android release APKs (and optional AAB)
         working-directory: app/expo/android
         env:
           BUILD_AAB: ${{ inputs.build_aab }}
         run: |
-          ./gradlew --build-cache :app:assembleRelease -PreactNativeArchitectures=arm64-v8a -PunicAbiFilters=arm64-v8a
+          for abi in arm64-v8a armeabi-v7a; do
+            ./gradlew --build-cache :app:assembleRelease -PreactNativeArchitectures="$abi" -PunicAbiFilters="$abi"
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
+          done
           if [[ "$BUILD_AAB" == true ]]; then
-            ./gradlew --build-cache :app:bundleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+            ./gradlew --build-cache :app:bundleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 -PunicAbiFilters=arm64-v8a,x86_64
           fi
       - name: Sign and verify candidate
         env:
@@ -170,10 +173,6 @@ jobs:
           build=$(printf '%s' "$cfg" | jq -er .android.build_number)
           mkdir -p dist/mobile-android
           build_tools="$ANDROID_HOME/build-tools/36.0.0"
-          unsigned_apk=app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          apk_name="unic-android-${version}-${build}-arm64-v8a.apk"
-          apk_out="dist/mobile-android/${apk_name}"
-          "$build_tools/zipalign" -p -f 4 "$unsigned_apk" "$aligned"
           "$build_tools/apksigner" rotate \
             --out "$lineage" \
             --old-signer \
@@ -191,30 +190,41 @@ jobs:
               --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
               --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
               --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD
-          "$build_tools/apksigner" sign \
-            --v1-signing-enabled false \
-            --v2-signing-enabled true \
-            --v3-signing-enabled true \
-            --rotation-min-sdk-version 28 \
-            --lineage "$lineage" \
-            --ks "$legacy_keystore" \
-            --ks-key-alias androiddebugkey \
-            --ks-pass pass:android \
-            --key-pass pass:android \
-            --next-signer \
-            --ks "$keystore" \
-            --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
-            --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
-            --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD \
-            --out "$apk_out" \
-            "$aligned"
-          "$build_tools/apksigner" verify --verbose --print-certs "$apk_out"
-          python3 -B tools/release/mobile.py record-candidate android "$apk_out" dist/mobile-android/candidate.json \
-            --aapt2 "$build_tools/aapt2" \
-            --apksigner "$build_tools/apksigner" \
-            --architecture arm64-v8a \
-            --require-v3-rotation-from "$legacy_expected_sha256"
-          checksum_files=("$apk_name" candidate.json)
+          checksum_files=()
+          for abi in arm64-v8a armeabi-v7a; do
+            receipt=candidate.json
+            if [[ "$abi" == armeabi-v7a ]]; then
+              receipt=armv7-candidate.json
+            fi
+            apk_name="unic-android-${version}-${build}-${abi}.apk"
+            apk_out="dist/mobile-android/${apk_name}"
+            "$build_tools/zipalign" -p -f 4 "$RUNNER_TEMP/unsigned-$abi.apk" "$aligned"
+            "$build_tools/apksigner" sign \
+              --v1-signing-enabled false \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --rotation-min-sdk-version 28 \
+              --lineage "$lineage" \
+              --ks "$legacy_keystore" \
+              --ks-key-alias androiddebugkey \
+              --ks-pass pass:android \
+              --key-pass pass:android \
+              --next-signer \
+              --ks "$keystore" \
+              --ks-key-alias "$ANDROID_UPLOAD_KEY_ALIAS" \
+              --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
+              --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD \
+              --out "$apk_out" \
+              "$aligned"
+            unzip -Z1 "$apk_out" | grep -Fx "lib/$abi/libgojni.so"
+            "$build_tools/apksigner" verify --verbose --print-certs "$apk_out"
+            python3 -B tools/release/mobile.py record-candidate android "$apk_out" "dist/mobile-android/$receipt" \
+              --aapt2 "$build_tools/aapt2" \
+              --apksigner "$build_tools/apksigner" \
+              --architecture "$abi" \
+              --require-v3-rotation-from "$legacy_expected_sha256"
+            checksum_files+=("$apk_name" "$receipt")
+          done
           if [[ "$BUILD_AAB" == true ]]; then
             aab_name="unic-android-${version}-${build}.aab"
             aab_out="dist/mobile-android/${aab_name}"
@@ -311,6 +321,7 @@ jobs:
           PYNOTES
           python3 -B tools/release/android_release.py github draft \
             --candidate dist/candidate/candidate.json \
+            --armv7-candidate dist/candidate/armv7-candidate.json \
             --output dist/github-page \
             --channel "$CHANNEL" \
             --previous-tag "$PREVIOUS_TAG" \
@@ -362,6 +373,7 @@ jobs:
           fi
           python3 -B tools/release/android_release.py github publish \
             --candidate dist/candidate/candidate.json \
+            --armv7-candidate dist/candidate/armv7-candidate.json \
             --output dist/github-page \
             --channel "$CHANNEL" \
             --previous-tag "$PREVIOUS_TAG" \

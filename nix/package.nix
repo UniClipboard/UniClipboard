@@ -14,7 +14,7 @@
   version ? (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.desktop.version,
   buildNumber ? toString (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.desktop.build_number,
   sourceRev ? "unknown",
-  vendorHash ? "sha256-jzyiMRINaTRpKJM6v+zwMXXzIWlb/LZ0OkDXjgvv7oo=",
+  vendorHash ? "sha256-uhn2k+S7leTdExnnk2fqrRVBSq7ItIE+d4jtEmF8IT0=",
 }:
 
 let

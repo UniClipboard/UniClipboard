@@ -23,9 +23,9 @@ Builds:
       - curl -fsSLO https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-x64.tar.gz
       - echo 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406  node-v22.23.4-linux-x64.tar.gz' | sha256sum -c
       - tar -xzf node-v22.23.4-linux-x64.tar.gz -C /opt/unic-tools
-      - curl -fsSLO https://go.dev/dl/go1.27.3.linux-amd64.tar.gz
-      - echo '65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40  go1.27.3.linux-amd64.tar.gz' | sha256sum -c
-      - tar -xzf go1.27.3.linux-amd64.tar.gz -C /opt/unic-tools
+      - curl -fsSLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+      - echo '7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  go1.27.4.linux-amd64.tar.gz' | sha256sum -c
+      - tar -xzf go1.27.4.linux-amd64.tar.gz -C /opt/unic-tools
       - sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1'
     rm:
       - .agents

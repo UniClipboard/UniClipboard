@@ -53,6 +53,11 @@ npm run android:demo -- --device <device-id>
 # Optional: EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup
 ```
 
+The default history includes PNG, JPEG, TIFF, GIF, WebP, HEIC, HEIF, and BMP
+samples. It includes an offset GIF frame and a wide WebP. Each entry keeps the
+source filename, MIME type, and byte size. The demo uses static previews,
+including PNG first frames for the animated samples.
+
 Build native Go bindings (`UnicCore.xcframework` + `unic-engine.aar`) and run on a device/simulator:
 
 ```sh

@@ -318,6 +318,8 @@ fixtures (`EXPO_PUBLIC_UNIC_DEMO_STAGE=main|onboarding|setup`). Production
 release bundles (`UNIC_MOBILE_VARIANT=production`) replace `demoRuntimeLoader`
 with a no-op stub in `metro.config.js` so demo runtime and fixtures are excluded
 from release artifacts, enforced by `app/expo/scripts/verify-shell.mjs`.
+Demo image history keeps source metadata and supplies prepared preview URIs
+through the same preview interface as the native runtime.
 
 Android's `:sync` process owns the Engine, profile setup and migration, sync
 preferences, and the native clipboard controllers. The foreground service and

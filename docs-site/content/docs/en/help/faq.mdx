@@ -65,6 +65,6 @@ The most common cause is a **TUN-mode VPN or proxy (such as Clash, Mihomo, or v2
 Because Android only allows the active VPN app itself to call `VpnService.protect()`, Unic cannot bypass a third-party VPN from inside the app. Fix it with either option:
 
 1. **Recommended on Android**: Add **Unic** to the VPN app's **per-app bypass / split-tunnel exclude list**.
-2. **Enable Bypass Private Network (exclude private LAN routes)**: In Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), direct-route `*.ipn.dev`, `*.tailscale.com`, and `relay.uniclipboard.app`, and add them to `fake-ip-filter` if Fake-IP is enabled.
+2. **Enable Bypass Private Network (exclude private LAN routes)**: In Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), direct-route `*.ipn.dev`, `*.tailscale.com`, and `relay.uniclipboard.app`, and add them to `fake-ip-filter` if Fake-IP is enabled. Include the regional official Relay hostname if the client uses one.
 
 You can confirm the connection upgraded to **UDP direct** in the desktop [Audit Log](../core-features/audit-log). For full steps (including macOS Local Network privacy), see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).

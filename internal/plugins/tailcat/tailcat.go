@@ -140,6 +140,14 @@ func (p *Plugin) PushRelayProfiles() {
 		p.b.PushRelayProfiles()
 	}
 }
+func (p *Plugin) SetRelayFleetCallbacks(
+	provide func(peerID string, multiOrigin bool) (plugin.RelayProfile, bool),
+	onPeerProfile func(peerID string, profile plugin.RelayProfile, multiOrigin bool),
+) {
+	if p.b != nil {
+		p.b.SetRelayFleetCallbacks(provide, onPeerProfile)
+	}
+}
 func (p *Plugin) WakePeer(peerID string) {
 	if p.b != nil {
 		p.b.WakePeer(peerID)

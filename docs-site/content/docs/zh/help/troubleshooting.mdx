@@ -64,6 +64,7 @@ description: 常见错误的原因与处理方法。
        - '+.tailscale.com'
        - 'relay.uniclipboard.app'
    ```
+   如果客户端使用区域官方中转，将实际使用的主机名也加入直连规则。启用 Fake-IP 时，也把它加入 `fake-ip-filter`。将 `sync.relay.url` 留空，继续使用官方自动选址。
 5. **验证是否已升到直连**：配置完成后重新发送一次，可在桌面端[审计日志](../core-features/audit-log)中查看传输路径是否已从 **DERP 中继** 变为 **UDP 直连**。
 
 ## macOS 15+ 上同一局域网无法直连（本地网络权限）

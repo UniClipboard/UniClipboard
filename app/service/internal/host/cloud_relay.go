@@ -115,6 +115,15 @@ func (c *cloudRelayController) AccessKey(origin string) (string, bool) {
 		return effectiveStaticRelayKey(cfg), true
 	}
 	sess, ok := c.mgr.Current()
+	if ok && c.officialRelayDiscoveryEnabled() {
+		if credential, valid := sess.RelayCredential(normOrigin, c.nowFn()); valid {
+			return credential.Credential, true
+		}
+		if sess.TrustedOrigins != nil && normOrigin == relayclient.DefaultURL {
+			key := effectiveStaticRelayKey(cfg)
+			return key, key != ""
+		}
+	}
 	if ok && sess.HasActiveCredential(c.nowFn()) {
 		expected := officialRelayOrigin(sess)
 		if expected != "" && normOrigin == expected {
@@ -153,6 +162,13 @@ func (c *cloudRelayController) OnUnauthorized(ctx context.Context, origin, rejec
 	if err != nil {
 		return false
 	}
+	if c.officialRelayDiscoveryEnabled() && sess.TrustedOrigins != nil {
+		rotated := c.mgr.HandleFleetRelayUnauthorized(ctx, normOrigin, rejectedKey)
+		if rotated {
+			c.notify()
+		}
+		return rotated
+	}
 	expected := officialRelayOrigin(sess)
 	if sess.DeviceCredential != nil && strings.TrimSpace(sess.DeviceCredential.RelayURL) != "" {
 		if normOrigin != expected {
@@ -175,6 +191,38 @@ func (c *cloudRelayController) OnUnauthorized(ctx context.Context, origin, rejec
 	}
 	c.notify()
 	return true
+}
+
+func (c *cloudRelayController) officialRelayDiscoveryEnabled() bool {
+	if c == nil || c.mgr == nil || c.n == nil || c.n.cfg == nil || strings.TrimSpace(os.Getenv("UNIC_RELAY_URL")) != "" {
+		return false
+	}
+	cfg := c.n.cfg.Current()
+	return cfg.Sync.Enabled && cfg.Sync.Relay.Enabled && strings.TrimSpace(cfg.Sync.Relay.URL) == ""
+}
+
+func (c *cloudRelayController) RelayDirectory(ctx context.Context, refresh bool) (string, []string, bool) {
+	if !c.officialRelayDiscoveryEnabled() {
+		return "", nil, false
+	}
+	return c.mgr.RelayDirectory(ctx, refresh)
+}
+
+func (c *cloudRelayController) EnsureRelayOrigin(ctx context.Context, origin string) bool {
+	if !c.officialRelayDiscoveryEnabled() {
+		return false
+	}
+	allowed, _ := c.mgr.EnsureRelayCredential(ctx, origin, "")
+	if !allowed && origin == relayclient.DefaultURL {
+		_, allowed = c.AccessKey(origin)
+	}
+	return allowed
+}
+
+func (c *cloudRelayController) EnsureDrainingRelayOrigin(ctx context.Context, origin string) {
+	if c.officialRelayDiscoveryEnabled() {
+		_, _ = c.mgr.EnsureDrainingRelayCredential(ctx, origin, "")
+	}
 }
 
 func officialRelayOrigin(sess cloudauth.Session) string {
@@ -267,6 +315,9 @@ func (c *cloudRelayController) shouldHoldEngineOfficialRelay(cfg config.Config) 
 		return false
 	}
 	sess, ok := c.mgr.Current()
+	if ok && sess.TrustedOrigins != nil && sess.EffectiveState() == cloudauth.SessionStateActive && strings.TrimSpace(os.Getenv("UNIC_RELAY_URL")) == "" {
+		return false
+	}
 	return !ok || !sess.HasActiveCredential(c.nowFn())
 }
 
@@ -277,7 +328,7 @@ func (c *cloudRelayController) desiredOfficialEngineURL(cfg config.Config, sess 
 	if envURL := strings.TrimSpace(os.Getenv("UNIC_RELAY_URL")); envURL != "" {
 		return envURL
 	}
-	if c.isOfficialMode(cfg) && ok && sess.HasActiveCredential(now) {
+	if c.isOfficialMode(cfg) && ok && sess.TrustedOrigins == nil && sess.HasActiveCredential(now) {
 		if origin := officialRelayOrigin(sess); origin != "" && origin != relayclient.DefaultURL {
 			return origin
 		}
@@ -293,7 +344,7 @@ func (c *cloudRelayController) applyRelayGuard(cfg config.Config, settings *engi
 	if held {
 		settings.Sync.Relay.Enabled = false
 	} else if c.isOfficialMode(cfg) && strings.TrimSpace(settings.Sync.Relay.URL) == "" {
-		if sess, ok := c.mgr.Current(); ok && sess.HasActiveCredential(c.nowFn()) {
+		if sess, ok := c.mgr.Current(); ok && sess.TrustedOrigins == nil && sess.HasActiveCredential(c.nowFn()) {
 			if origin := officialRelayOrigin(sess); origin != "" && origin != relayclient.DefaultURL {
 				settings.Sync.Relay.URL = origin
 			}
@@ -318,7 +369,7 @@ func (c *cloudRelayController) reconcileSync(ctx context.Context, persistConfig 
 	if err == nil {
 		if !c.isOfficialMode(cfg) {
 			c.setPendingRetryAt(time.Time{})
-			if ok && sess.EffectiveState() == cloudauth.SessionStateActive && sess.DeviceCredential != nil {
+			if ok && sess.EffectiveState() == cloudauth.SessionStateActive && (sess.DeviceCredential != nil || len(sess.RelayCredentials) > 0) {
 				revCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 				_ = c.mgr.ClearDeviceCredential(revCtx)
 				cancel()
@@ -478,7 +529,7 @@ func (c *cloudRelayController) runRotationLoop(ctx context.Context) {
 			if !official {
 				backoff = 0
 				nextRetryAt = time.Time{}
-				if ok && sess.EffectiveState() == cloudauth.SessionStateActive && sess.DeviceCredential != nil {
+				if ok && sess.EffectiveState() == cloudauth.SessionStateActive && (sess.DeviceCredential != nil || len(sess.RelayCredentials) > 0) {
 					revCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 					_ = c.mgr.ClearDeviceCredential(revCtx)
 					cancel()

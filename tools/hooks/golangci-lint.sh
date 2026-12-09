@@ -4,8 +4,8 @@ set -euo pipefail
 # Locate or install the pinned golangci-lint binary from .golangci-lint-version,
 # then exec it with all arguments.
 
-common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-root=$(git rev-parse --show-toplevel)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+common_dir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 pin=$(cat "$root/.golangci-lint-version")
 version=${pin#v}
 

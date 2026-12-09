@@ -262,6 +262,8 @@ func pluginIconForCategory(category string, caps []string) (desktopkit.IconName,
 		return desktopkit.IconEdit, "accent"
 	case "organize":
 		return desktopkit.IconTag, "accent"
+	case "import":
+		return desktopkit.IconFolder, "accent"
 	}
 	if slices.Contains(caps, "action") {
 		return desktopkit.IconSend, "purple"

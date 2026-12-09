@@ -786,8 +786,9 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			r.mu.Unlock()
 		}
 		return nil, r.startMeasured(ctx, mode, startup)
-	case "pause-runtime":
-		// Block every panel entry before stopping integration and saving pending intent.
+	case "pause-runtime", "pause-history-import":
+		// Block panel entry before stopping integration. Only v1 migration
+		// persists pending intent below; history import owns its own session.
 		r.opening.Lock()
 		defer r.opening.Unlock()
 		r.pauseAdmission()
@@ -801,7 +802,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		if err == nil {
 			err = r.pause(true)
 		}
-		if err == nil {
+		if err == nil && command == "pause-runtime" {
 			flow, e := setupflow.Open(r.dir)
 			if e == nil {
 				e = flow.BeginMigration(ctx)

@@ -21,7 +21,7 @@ description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单�
 | `action` | 只在用户手动触发时运行 | 读取一条文本历史，产出**一条新的**文本历史（来源条目不变） |
 | `observer` | 历史提交、更新、删除、过期等事件后 | 只读通知，只拿到历史 ID，不含正文 |
 
-- Lua 不能做同步后端；Lua Action 只接受文本。
+- Lua 不能做同步后端或历史导入插件；Lua Action 只接受文本。
 - 回调串行执行；不能创建后台任务；没有文件、网络、进程、`require` 能力。
 - 标签和过期只保存在本机历史中，不会同步到其他设备。
 
@@ -316,7 +316,7 @@ unic plugin enable yourname.demo
    ```
 
    安装器会把 ref 锁定到具体 commit；升级用 `--replace`，回滚用 `unic plugin rollback <id>`。
-4. 上架市场：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目。必填字段为 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync` 之一）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`、`i18n`。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明；亮点与步骤的翻译数量必须与默认数组相同。目录整体不超过 512 KiB、256 个条目，ID 必须唯一。
+4. 上架市场：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目。必填字段为 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync`、`import` 之一）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`、`platforms`、`i18n`。`platforms` 只接受 `darwin`、`windows`、`linux`，省略表示所有平台。`import` 是市场分类，Lua 插件仍不能声明 `history_importer` 能力。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明；亮点与步骤的翻译数量必须与默认数组相同。目录整体不超过 512 KiB、256 个条目，ID 必须唯一。
 
 ## 常见错误
 

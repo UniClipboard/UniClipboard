@@ -3,11 +3,12 @@ title: Plugin Marketplace
 description: Browse, install, enable, update, and uninstall unic plugins on desktop, along with the corresponding CLI commands.
 ---
 
-unic supports three types of plugins:
+unic supports these plugin types:
 
 - **Processor** (`processor`): Automatically adds tags, sets expiration, or decides whether to sync when content is copied or received. It does not modify the copied content.
 - **Action**: Runs only when you manually click it, transforming a history item into a new text history item (for example, "Uppercase" or "Create temporary share link").
 - **Sync Backend** (`sync_backend`): Syncs content to destinations outside unic devices, such as [External Channels](./external-channels).
+- **History Importer** (`history_importer`): Reads an external history source only after you start an import. The host previews and writes records offline; the plugin cannot write the target history database.
 
 Plugins can be written in Lua (lightweight scripts running in a sandbox) or Go (standalone executables). See [Lua Plugin Development](./develop-lua) and [Go Plugin Development](./develop-go).
 
@@ -20,6 +21,7 @@ Go plugins run as standalone processes on your computer. Process isolation is **
 Open **Plugins** from the left activity rail. The workspace opens in **Plugin Marketplace**.
 
 - Search the marketplace or browse by category. Select a card to see its summary, usage steps, privacy notes, and install action. In a narrow window, select **Back to list** to return from the detail.
+- **Import and migration** lists on-demand importers. A platform label such as **macOS only** disables installation and import where the source is unsupported.
 - Select a plugin directly under **Built-in plugins** or **Third-Party Plugins** in the sidebar to manage it. Installed plugin details show its settings and available lifecycle actions. Plugins such as Wenshushu temporary share omit the settings form when they need no configuration.
 - Select **Check for updates** in the toolbar to refresh the catalog. Use **Update All** when the marketplace shows available updates, or update one plugin in its details.
 - Use **Execution Order** to arrange plugins within a stage. Use **Advanced Settings** for the global error policy and marketplace download source.
@@ -54,7 +56,7 @@ Both the marketplace and the CLI use the same installer. The installer downloads
 2. Lua plugins download the script directly and check its syntax.
 3. Go plugins prefer downloading the prebuilt archive for the current OS and architecture and verifying its SHA-256 checksum. If no matching prebuilt archive exists, installation fails by default; only when you explicitly choose "Build from source" (`--build` on the CLI) will it build using the local Go toolchain. Checksum mismatches or corrupted archives fail immediately and never fall back to source builds.
 4. All downloads and builds happen in a temporary directory and are swapped in atomically only after all checks pass; on failure, the existing version and configuration are preserved.
-5. **Newly installed plugins are disabled by default**. For other plugins, CLI `enable`/`disable`, uninstalling, and rolling back take effect after restarting the `unicd` service.
+5. **Newly installed runtime plugins are disabled by default**. History importers run only when you select **Import history**; they have no enable switch or persistent running state. For other plugins, CLI `enable`/`disable`, uninstalling, and rolling back take effect after restarting the `unicd` service.
 
 For eligible Go plugins (Action-only plugins, history enrichers, plugins combining Actions and enrichment, and external-channel backends), toggling the enable/disable switch in Desktop **starts and stops the plugin live** in the current service process without restarting `unicd`. If required settings are missing, the first valid settings save starts the plugin automatically.
 
@@ -85,6 +87,22 @@ unic plugin settings save <id> values.json   # Save settings; file format is {"v
 ```
 
 `unic plugin list` distinguishes between the version on disk and the version actually running, and indicates whether a restart is required.
+
+## Import Maccy History
+
+The official `unic.importer` plugin reads Maccy SwiftData stores matching its verified schema on macOS. Unknown schemas are rejected before import. Compatibility has been checked with synthetic stores, not a live user store. Install it from **Plugins → Import and migration**. Then select **Import history** in its details or open **Settings → Storage & Backup → Import history**. Select the Maccy `Storage.sqlite` file, review the source counts and cleanup impact, choose whether to copy currently available referenced files, and confirm the import. The Desktop app pauses its owned background service during the offline import and resumes it when the flow closes. An independently running service must be stopped first.
+
+The importer reads a consistent snapshot. It skips unsupported, missing, oversized, and changed file records with explicit counts. Repeating an import skips records already imported, including records you later deleted from Unic history. Maccy pins become favorites. Imported records are local; the import does not put content on the clipboard or sync it. **Retain imported history** turns off automatic history cleanup; **Keep current policy** may remove old records when the destination reopens. The preview shows this risk before confirmation.
+
+The CLI uses the same offline coordinator after `unic init`:
+
+```sh
+unic plugin install https://github.com/UniClipboard/unic-plugin-importer --build
+unic history import --source "$HOME/Library/Application Support/Maccy/Storage.sqlite" --preview
+unic history import --source "$HOME/Library/Application Support/Maccy/Storage.sqlite" --yes
+```
+
+Add `--copy-files` only if you want to copy the current bytes of referenced files. Use `--retention current` to keep the current cleanup policy; the default is `preserve`. A partial import exits with code `3` and can be rerun. See [CLI Reference](../cli/reference).
 
 The install URL only accepts GitHub HTTPS repository URLs (`.git` optional). Do not paste `tree/...` or `blob/...` web URLs; use `--path` for subdirectories. Only public repositories are supported.
 

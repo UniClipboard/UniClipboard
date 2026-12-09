@@ -160,6 +160,12 @@ func (s *Desktop) SetClipboardFallback(unavailable func() bool, copy func(contex
 // SetMigrationOpener delegates exclusive runtime ownership to the Desktop host.
 func (s *Desktop) SetMigrationOpener(open func()) { s.d.live.openMigration = open }
 
+// SetHistoryImportOpener delegates a user-requested, offline history import to
+// the Desktop host. An empty plugin ID asks the host to show available sources.
+func (s *Desktop) SetHistoryImportOpener(open func(pluginID string)) {
+	s.d.live.openHistoryImport = open
+}
+
 // SetRestarter delegates GUI recreation or a restart that includes the
 // tray-owned service. The host reports failures to a still-open GUI.
 func (s *Desktop) SetRestarter(restart func(restartService bool, done func(error))) {
@@ -183,6 +189,7 @@ type liveState struct {
 	wakeDue      time.Time
 
 	openMigration                              func()
+	openHistoryImport                          func(pluginID string)
 	restartApp                                 func(restartService bool, done func(error))
 	restarting                                 bool
 	stopServiceAndQuit                         func(done func(error))

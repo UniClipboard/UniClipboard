@@ -19073,5 +19073,516 @@
     "ja": "設定詳細",
     "pt-BR": "Detalhes",
     "ru": "Настроить"
+  },
+  "按需使用": {
+    "de": "Bei Bedarf",
+    "en": "On demand",
+    "ja": "必要なときに実行",
+    "pt-BR": "Sob demanda",
+    "ru": "По запросу"
+  },
+  "历史导入": {
+    "de": "Verlaufsimport",
+    "en": "History import",
+    "ja": "履歴のインポート",
+    "pt-BR": "Importação do histórico",
+    "ru": "Импорт истории"
+  },
+  "导入与迁移": {
+    "de": "Import und Migration",
+    "en": "Import and migration",
+    "ja": "インポートと移行",
+    "pt-BR": "Importação e migração",
+    "ru": "Импорт и перенос"
+  },
+  "已安装「%s」，可按需导入历史。": {
+    "de": "„%s“ ist installiert. Importieren Sie den Verlauf bei Bedarf.",
+    "en": "Installed “%s”. Import history when needed.",
+    "ja": "「%s」をインストールしました。必要なときに履歴をインポートできます。",
+    "pt-BR": "“%s” foi instalado. Importe o histórico quando quiser.",
+    "ru": "Плагин «%s» установлен. Импортируйте историю при необходимости."
+  },
+  "从其他应用导入本机历史记录。": {
+    "de": "Lokalen Verlauf aus einer anderen App importieren.",
+    "en": "Import local history from another app.",
+    "ja": "ほかのアプリからこのデバイスに履歴をインポートします。",
+    "pt-BR": "Importe o histórico local de outro app.",
+    "ru": "Импортируйте локальную историю из другого приложения."
+  },
+  "仅 macOS": {
+    "de": "Nur macOS",
+    "en": "macOS only",
+    "ja": "macOS のみ",
+    "pt-BR": "Somente macOS",
+    "ru": "Только macOS"
+  },
+  "仅 Windows": {
+    "de": "Nur Windows",
+    "en": "Windows only",
+    "ja": "Windows のみ",
+    "pt-BR": "Somente Windows",
+    "ru": "Только Windows"
+  },
+  "仅 Linux": {
+    "de": "Nur Linux",
+    "en": "Linux only",
+    "ja": "Linux のみ",
+    "pt-BR": "Somente Linux",
+    "ru": "Только Linux"
+  },
+  "此平台不可用": {
+    "de": "Auf dieser Plattform nicht verfügbar",
+    "en": "Unavailable on this platform",
+    "ja": "このプラットフォームでは利用できません",
+    "pt-BR": "Indisponível nesta plataforma",
+    "ru": "Недоступно на этой платформе"
+  },
+  "选择来源": {
+    "de": "Quelle auswählen",
+    "en": "Select source",
+    "ja": "インポート元を選択",
+    "pt-BR": "Selecionar origem",
+    "ru": "Выбрать источник"
+  },
+  "选择已安装的导入插件，然后检查源数据。": {
+    "de": "Wählen Sie ein installiertes Import-Plugin und prüfen Sie die Quelldaten.",
+    "en": "Choose an installed importer, then check its source data.",
+    "ja": "インストール済みのインポートプラグインを選び、元データを確認します。",
+    "pt-BR": "Escolha um plugin de importação instalado e verifique os dados de origem.",
+    "ru": "Выберите установленный плагин импорта и проверьте исходные данные."
+  },
+  "未找到已安装的导入插件。请先从插件市场安装。": {
+    "de": "Kein installiertes Import-Plugin gefunden. Installieren Sie zuerst eines aus dem Plugin-Markt.",
+    "en": "No installed importer found. Install one from the plugin marketplace first.",
+    "ja": "インストール済みのインポートプラグインがありません。先にプラグインマーケットからインストールしてください。",
+    "pt-BR": "Nenhum plugin de importação instalado. Instale um pelo mercado de plugins primeiro.",
+    "ru": "Установленный плагин импорта не найден. Сначала установите его из каталога плагинов."
+  },
+  "已选择": {
+    "de": "Ausgewählt",
+    "en": "Selected",
+    "ja": "選択中",
+    "pt-BR": "Selecionado",
+    "ru": "Выбрано"
+  },
+  "源数据位置": {
+    "de": "Speicherort der Quelldaten",
+    "en": "Source data location",
+    "ja": "元データの場所",
+    "pt-BR": "Local dos dados de origem",
+    "ru": "Расположение исходных данных"
+  },
+  "自动查找来源": {
+    "de": "Quelle automatisch suchen",
+    "en": "Find source automatically",
+    "ja": "インポート元を自動検索",
+    "pt-BR": "Localizar origem automaticamente",
+    "ru": "Найти источник автоматически"
+  },
+  "选择其他位置": {
+    "de": "Anderen Speicherort wählen",
+    "en": "Choose another location",
+    "ja": "別の場所を選択",
+    "pt-BR": "Escolher outro local",
+    "ru": "Выбрать другое расположение"
+  },
+  "查看预览": {
+    "de": "Vorschau anzeigen",
+    "en": "Review preview",
+    "ja": "プレビューを確認",
+    "pt-BR": "Ver prévia",
+    "ru": "Просмотреть предварительные данные"
+  },
+  "预览只读取源数据。确认前不会写入历史。": {
+    "de": "Die Vorschau liest nur die Quelldaten. Vor der Bestätigung wird kein Verlauf geschrieben.",
+    "en": "The preview only reads source data. No history is written before confirmation.",
+    "ja": "プレビューでは元データの読み取りのみを行います。確認するまで履歴は書き込まれません。",
+    "pt-BR": "A prévia apenas lê os dados de origem. Nenhum histórico é gravado antes da confirmação.",
+    "ru": "Предпросмотр только читает исходные данные. До подтверждения история не записывается."
+  },
+  "支持的记录": {
+    "de": "Unterstützte Einträge",
+    "en": "Supported records",
+    "ja": "対応する履歴",
+    "pt-BR": "Registros compatíveis",
+    "ru": "Поддерживаемые записи"
+  },
+  "不支持的记录": {
+    "de": "Nicht unterstützte Einträge",
+    "en": "Unsupported records",
+    "ja": "非対応の履歴",
+    "pt-BR": "Registros incompatíveis",
+    "ru": "Неподдерживаемые записи"
+  },
+  "缺失的记录": {
+    "de": "Fehlende Einträge",
+    "en": "Missing records",
+    "ja": "欠落した履歴",
+    "pt-BR": "Registros ausentes",
+    "ru": "Отсутствующие записи"
+  },
+  "文件引用": {
+    "de": "Dateiverweise",
+    "en": "File references",
+    "ja": "ファイル参照",
+    "pt-BR": "Referências a arquivos",
+    "ru": "Ссылки на файлы"
+  },
+  "预计读取数据": {
+    "de": "Voraussichtlich gelesene Daten",
+    "en": "Estimated data read",
+    "ja": "読み取り予定のデータ量",
+    "pt-BR": "Dados estimados para leitura",
+    "ru": "Ожидаемый объём чтения"
+  },
+  "目标所需容量": {
+    "de": "Benötigter Zielspeicher",
+    "en": "Required destination space",
+    "ja": "保存先に必要な空き容量",
+    "pt-BR": "Espaço necessário no destino",
+    "ru": "Необходимое место в хранилище"
+  },
+  "当前策略可能清理": {
+    "de": "Mögliche Löschung durch aktuelle Regel",
+    "en": "May be removed by current policy",
+    "ja": "現在の保持設定で削除される可能性",
+    "pt-BR": "Possível exclusão pela política atual",
+    "ru": "Может быть удалено текущими правилами"
+  },
+  "%d 条记录": {
+    "de": "%d Einträge",
+    "en": "%d records",
+    "ja": "%d 件",
+    "pt-BR": "%d registros",
+    "ru": "%d записей"
+  },
+  "不支持或缺失的记录会计入跳过数量。": {
+    "de": "Nicht unterstützte oder fehlende Einträge werden als übersprungen gezählt.",
+    "en": "Unsupported or missing records are counted as skipped.",
+    "ja": "非対応または欠落した履歴は、スキップ件数に含まれます。",
+    "pt-BR": "Registros incompatíveis ou ausentes entram na contagem de ignorados.",
+    "ru": "Неподдерживаемые и отсутствующие записи учитываются как пропущенные."
+  },
+  "选择文件处理方式和历史保留策略。": {
+    "de": "Wählen Sie den Umgang mit Dateien und die Aufbewahrungsregel für den Verlauf.",
+    "en": "Choose how to handle files and retain imported history.",
+    "ja": "ファイルの扱いと履歴の保持設定を選択します。",
+    "pt-BR": "Escolha como tratar os arquivos e preservar o histórico importado.",
+    "ru": "Выберите способ обработки файлов и правила хранения истории."
+  },
+  "历史保留策略": {
+    "de": "Aufbewahrungsregel für Verlauf",
+    "en": "History retention policy",
+    "ja": "履歴の保持設定",
+    "pt-BR": "Política de retenção do histórico",
+    "ru": "Правила хранения истории"
+  },
+  "保留导入的历史": {
+    "de": "Importierten Verlauf behalten",
+    "en": "Retain imported history",
+    "ja": "インポートした履歴を保持",
+    "pt-BR": "Preservar o histórico importado",
+    "ru": "Сохранить импортированную историю"
+  },
+  "调整保留策略，避免导入记录在重开后被清理。": {
+    "de": "Die Aufbewahrungsregel anpassen, damit importierte Einträge nach dem Neustart nicht gelöscht werden.",
+    "en": "Adjust retention so imported records are not removed after reopening.",
+    "ja": "再起動後にインポートした履歴が削除されないよう、保持設定を変更します。",
+    "pt-BR": "Ajustar a retenção para evitar que os registros importados sejam removidos ao reabrir.",
+    "ru": "Изменить правила хранения, чтобы импортированные записи не удалялись после повторного открытия."
+  },
+  "沿用当前策略": {
+    "de": "Aktuelle Regel beibehalten",
+    "en": "Keep current policy",
+    "ja": "現在の設定を維持",
+    "pt-BR": "Manter a política atual",
+    "ru": "Оставить текущие правила"
+  },
+  "重开后可能清理 %d 条导入记录。": {
+    "de": "Nach dem Neustart werden möglicherweise %d importierte Einträge gelöscht.",
+    "en": "%d imported records may be removed after reopening.",
+    "ja": "再起動後にインポートした履歴 %d 件が削除される可能性があります。",
+    "pt-BR": "%d registros importados podem ser removidos ao reabrir.",
+    "ru": "После повторного открытия могут быть удалены %d импортированных записей."
+  },
+  "复制文件引用的当前内容": {
+    "de": "Aktuellen Inhalt referenzierter Dateien kopieren",
+    "en": "Copy current contents of referenced files",
+    "ja": "参照ファイルの現在の内容をコピー",
+    "pt-BR": "Copiar o conteúdo atual dos arquivos referenciados",
+    "ru": "Копировать текущее содержимое файлов по ссылкам"
+  },
+  "%d 个文件引用；只复制当前可读取的文件。": {
+    "de": "%d Dateiverweise; nur aktuell lesbare Dateien werden kopiert.",
+    "en": "%d file references; only files readable now will be copied.",
+    "ja": "ファイル参照は %d 件です。現在読み取れるファイルだけをコピーします。",
+    "pt-BR": "%d referências a arquivos; apenas os arquivos legíveis agora serão copiados.",
+    "ru": "%d ссылок на файлы; будут скопированы только доступные сейчас файлы."
+  },
+  "导入期间会暂停剪贴板采集和同步。完成后会恢复。": {
+    "de": "Während des Imports werden Zwischenablage-Erfassung und Synchronisierung pausiert. Danach werden sie fortgesetzt.",
+    "en": "Clipboard capture and sync pause during import and resume afterward.",
+    "ja": "インポート中はクリップボードの取得と同期を一時停止し、完了後に再開します。",
+    "pt-BR": "A captura da área de transferência e a sincronização pausam durante a importação e são retomadas depois.",
+    "ru": "Во время импорта захват буфера обмена и синхронизация приостанавливаются, затем возобновляются."
+  },
+  "已提交的记录会保留。取消后可以重试。": {
+    "de": "Bereits gespeicherte Einträge bleiben erhalten. Nach dem Abbruch können Sie es erneut versuchen.",
+    "en": "Committed records remain available. You can retry after cancelling.",
+    "ja": "保存済みの履歴は残ります。キャンセル後に再試行できます。",
+    "pt-BR": "Os registros já gravados permanecem. Você pode tentar novamente após cancelar.",
+    "ru": "Уже сохранённые записи останутся. После отмены можно повторить импорт."
+  },
+  "正在制作源数据快照…": {
+    "de": "Schnappschuss der Quelldaten wird erstellt …",
+    "en": "Creating source snapshot…",
+    "ja": "元データのスナップショットを作成中…",
+    "pt-BR": "Criando cópia dos dados de origem…",
+    "ru": "Создаётся снимок исходных данных…"
+  },
+  "导入进度": {
+    "de": "Importfortschritt",
+    "en": "Import progress",
+    "ja": "インポートの進行状況",
+    "pt-BR": "Progresso da importação",
+    "ru": "Ход импорта"
+  },
+  "已导入": {
+    "de": "Importiert",
+    "en": "Imported",
+    "ja": "インポート済み",
+    "pt-BR": "Importados",
+    "ru": "Импортировано"
+  },
+  "导入结果": {
+    "de": "Importergebnis",
+    "en": "Import result",
+    "ja": "インポート結果",
+    "pt-BR": "Resultado da importação",
+    "ru": "Результат импорта"
+  },
+  "已保留": {
+    "de": "Beibehalten",
+    "en": "Retained",
+    "ja": "保持済み",
+    "pt-BR": "Preservados",
+    "ru": "Сохранено"
+  },
+  "导入记录已在重开后校验。可以继续使用历史。": {
+    "de": "Die importierten Einträge wurden nach dem erneuten Öffnen geprüft. Der Verlauf ist einsatzbereit.",
+    "en": "Imported records were verified after reopening. History is ready to use.",
+    "ja": "再起動後にインポートした履歴を検証しました。履歴を使用できます。",
+    "pt-BR": "Os registros importados foram verificados após a reabertura. O histórico está pronto para uso.",
+    "ru": "Импортированные записи проверены после повторного открытия. История готова к использованию."
+  },
+  "已提交的记录会保留。重试会跳过已导入的记录。": {
+    "de": "Bereits gespeicherte Einträge bleiben erhalten. Ein erneuter Versuch überspringt importierte Einträge.",
+    "en": "Committed records remain available. Retry skips records already imported.",
+    "ja": "保存済みの履歴は残ります。再試行ではインポート済みの履歴をスキップします。",
+    "pt-BR": "Os registros já gravados permanecem. Uma nova tentativa ignora os registros já importados.",
+    "ru": "Уже сохранённые записи останутся. Повторный импорт пропустит ранее импортированные записи."
+  },
+  "继续": {
+    "de": "Weiter",
+    "en": "Continue",
+    "ja": "続ける",
+    "pt-BR": "Continuar",
+    "ru": "Продолжить"
+  },
+  "开始导入": {
+    "de": "Import starten",
+    "en": "Start import",
+    "ja": "インポートを開始",
+    "pt-BR": "Iniciar importação",
+    "ru": "Начать импорт"
+  },
+  "停止导入": {
+    "de": "Import stoppen",
+    "en": "Stop import",
+    "ja": "インポートを停止",
+    "pt-BR": "Parar importação",
+    "ru": "Остановить импорт"
+  },
+  "重试导入": {
+    "de": "Import erneut versuchen",
+    "en": "Retry import",
+    "ja": "インポートを再試行",
+    "pt-BR": "Tentar importar novamente",
+    "ru": "Повторить импорт"
+  },
+  "尚未选择源数据": {
+    "de": "Noch keine Quelldaten ausgewählt",
+    "en": "No source data selected",
+    "ja": "元データが選択されていません",
+    "pt-BR": "Nenhum dado de origem selecionado",
+    "ru": "Исходные данные не выбраны"
+  },
+  "需要增加的目标容量": {
+    "de": "Zusätzlich benötigter Zielspeicher",
+    "en": "Additional destination capacity needed",
+    "ja": "保存先に追加で必要な容量",
+    "pt-BR": "Capacidade adicional necessária no destino",
+    "ru": "Дополнительное место в хранилище"
+  },
+  "按保留天数可能清理": {
+    "de": "Mögliche Löschung nach Aufbewahrungsdauer",
+    "en": "May be removed by retention age",
+    "ja": "保持日数による削除の可能性",
+    "pt-BR": "Possível exclusão pelo prazo de retenção",
+    "ru": "Возможно удаление по сроку хранения"
+  },
+  "按数量上限可能清理": {
+    "de": "Mögliche Löschung durch Eintragslimit",
+    "en": "May be removed by item limit",
+    "ja": "件数上限による削除の可能性",
+    "pt-BR": "Possível exclusão pelo limite de itens",
+    "ru": "Возможно удаление по лимиту записей"
+  },
+  "关闭自动清理，保留导入记录。": {
+    "de": "Automatische Bereinigung ausschalten, um importierte Einträge zu behalten.",
+    "en": "Turn off automatic cleanup to retain imported records.",
+    "ja": "自動削除をオフにして、インポートした履歴を保持します。",
+    "pt-BR": "Desativar a limpeza automática para preservar os registros importados.",
+    "ru": "Отключить автоматическую очистку, чтобы сохранить импортированные записи."
+  },
+  "重开后仍按当前天数和数量上限清理历史。": {
+    "de": "Nach dem Neustart gilt weiterhin die aktuelle Aufbewahrungsdauer und das Eintragslimit.",
+    "en": "After reopening, the current age and item limits still apply.",
+    "ja": "再起動後も現在の保持日数と件数上限に従って履歴が削除されます。",
+    "pt-BR": "Após reabrir, os limites atuais de prazo e quantidade continuam valendo.",
+    "ru": "После повторного открытия действуют текущие ограничения по сроку и числу записей."
+  },
+  "无法读取已安装插件。请重试。": {
+    "de": "Installierte Plugins konnten nicht gelesen werden. Versuchen Sie es erneut.",
+    "en": "Could not read installed plugins. Try again.",
+    "ja": "インストール済みのプラグインを読み取れませんでした。再試行してください。",
+    "pt-BR": "Não foi possível ler os plugins instalados. Tente novamente.",
+    "ru": "Не удалось прочитать установленные плагины. Повторите попытку."
+  },
+  "插件未安装或此平台不可用。": {
+    "de": "Das Plugin ist nicht installiert oder auf dieser Plattform nicht verfügbar.",
+    "en": "The plugin is not installed or is unavailable on this platform.",
+    "ja": "プラグインがインストールされていないか、このプラットフォームでは利用できません。",
+    "pt-BR": "O plugin não está instalado ou não está disponível nesta plataforma.",
+    "ru": "Плагин не установлен или недоступен на этой платформе."
+  },
+  "选择源数据文件": {
+    "de": "Quelldatei auswählen",
+    "en": "Choose source data file",
+    "ja": "元データのファイルを選択",
+    "pt-BR": "Selecionar arquivo de dados de origem",
+    "ru": "Выбрать файл исходных данных"
+  },
+  "无法打开文件选择窗口。请重试。": {
+    "de": "Dateiauswahl konnte nicht geöffnet werden. Versuchen Sie es erneut.",
+    "en": "Could not open the file picker. Try again.",
+    "ja": "ファイル選択画面を開けませんでした。再試行してください。",
+    "pt-BR": "Não foi possível abrir o seletor de arquivos. Tente novamente.",
+    "ru": "Не удалось открыть окно выбора файла. Повторите попытку."
+  },
+  "无法读取源数据。请检查文件并重试。": {
+    "de": "Quelldaten konnten nicht gelesen werden. Prüfen Sie die Datei und versuchen Sie es erneut.",
+    "en": "Could not read source data. Check the file and try again.",
+    "ja": "元データを読み取れませんでした。ファイルを確認して再試行してください。",
+    "pt-BR": "Não foi possível ler os dados de origem. Verifique o arquivo e tente novamente.",
+    "ru": "Не удалось прочитать исходные данные. Проверьте файл и повторите попытку."
+  },
+  "无法暂停后台服务。请关闭独立服务后重试。": {
+    "de": "Der Hintergrunddienst konnte nicht pausiert werden. Beenden Sie einen separat gestarteten Dienst und versuchen Sie es erneut.",
+    "en": "Could not pause the background service. Stop any independently running service and try again.",
+    "ja": "バックグラウンドサービスを一時停止できませんでした。別に起動しているサービスを停止して再試行してください。",
+    "pt-BR": "Não foi possível pausar o serviço em segundo plano. Pare qualquer serviço iniciado separadamente e tente novamente.",
+    "ru": "Не удалось приостановить фоновую службу. Остановите отдельно запущенную службу и повторите попытку."
+  },
+  "导入预览已变化。请重新检查并确认。": {
+    "de": "Die Importvorschau hat sich geändert. Prüfen und bestätigen Sie sie erneut.",
+    "en": "The import preview changed. Review and confirm it again.",
+    "ja": "インポートのプレビューが変わりました。内容を確認してもう一度確定してください。",
+    "pt-BR": "A prévia da importação mudou. Revise e confirme novamente.",
+    "ru": "Предпросмотр импорта изменился. Проверьте и подтвердите его снова."
+  },
+  "导入未完成。可以重试。": {
+    "de": "Der Import wurde nicht abgeschlossen. Sie können es erneut versuchen.",
+    "en": "The import did not finish. You can retry.",
+    "ja": "インポートが完了しませんでした。再試行できます。",
+    "pt-BR": "A importação não foi concluída. Você pode tentar novamente.",
+    "ru": "Импорт не завершён. Можно повторить попытку."
+  },
+  "正在更新预览…": {
+    "de": "Vorschau wird aktualisiert …",
+    "en": "Updating preview…",
+    "ja": "プレビューを更新中…",
+    "pt-BR": "Atualizando prévia…",
+    "ru": "Обновление предварительных данных…"
+  },
+  "本机历史容量将按需增加 %s。请确保磁盘空间充足。": {
+    "de": "Die Kapazität des lokalen Verlaufs wird bei Bedarf um %s erhöht. Stellen Sie sicher, dass genügend Speicherplatz frei ist.",
+    "en": "Local history capacity will increase by %s as needed. Make sure enough disk space is available.",
+    "ja": "必要に応じてローカル履歴の容量を %s 増やします。十分なディスク空き容量を確保してください。",
+    "pt-BR": "A capacidade do histórico local aumentará em %s conforme necessário. Verifique se há espaço livre suficiente no disco.",
+    "ru": "Ёмкость локальной истории при необходимости увеличится на %s. Убедитесь, что на диске достаточно свободного места."
+  },
+  "重开校验通过": {
+    "de": "Nach erneutem Öffnen geprüft",
+    "en": "Verified after reopen",
+    "ja": "再起動後に検証済み",
+    "pt-BR": "Verificados após reabrir",
+    "ru": "Проверено после повторного открытия"
+  },
+  "按策略清理": {
+    "de": "Durch Regel gelöscht",
+    "en": "Removed by policy",
+    "ja": "保持設定によって削除",
+    "pt-BR": "Removidos pela política",
+    "ru": "Удалено по правилам хранения"
+  },
+  "无法清理导入临时文件。临时文件可能仍留在本机。": {
+    "de": "Temporäre Importdateien konnten nicht entfernt werden. Einige Dateien sind möglicherweise noch auf diesem Gerät vorhanden.",
+    "en": "Could not remove temporary import files. Some files may remain on this device.",
+    "ja": "インポート用の一時ファイルを削除できませんでした。このデバイスにファイルが残っている可能性があります。",
+    "pt-BR": "Não foi possível remover os arquivos temporários da importação. Alguns arquivos podem permanecer neste dispositivo.",
+    "ru": "Не удалось удалить временные файлы импорта. Некоторые файлы могли остаться на этом устройстве."
+  },
+  "重试清理": {
+    "de": "Bereinigung erneut versuchen",
+    "en": "Retry cleanup",
+    "ja": "削除を再試行",
+    "pt-BR": "Tentar limpar novamente",
+    "ru": "Повторить очистку"
+  },
+  "文件引用数量尚未评估。勾选复制文件后，开始导入前会重新预览。": {
+    "de": "Die Anzahl der Dateiverweise wurde noch nicht geprüft. Nach Auswahl von „Dateien kopieren“ wird die Vorschau vor dem Import aktualisiert.",
+    "en": "File references have not been counted yet. If you select Copy Files, the preview will refresh before import.",
+    "ja": "ファイル参照の件数はまだ確認していません。ファイルのコピーを選ぶと、インポート前にプレビューを更新します。",
+    "pt-BR": "As referências a arquivos ainda não foram contadas. Se você selecionar Copiar arquivos, a prévia será atualizada antes da importação.",
+    "ru": "Ссылки на файлы ещё не подсчитаны. Если выбрать копирование файлов, предпросмотр обновится перед импортом."
+  },
+  "本机历史库无法安全关闭。请退出桌面端。": {
+    "de": "Der lokale Verlaufsspeicher konnte nicht sicher geschlossen werden. Beenden Sie die Desktop-App.",
+    "en": "The local history store could not be closed safely. Quit the desktop app.",
+    "ja": "ローカル履歴の保存先を安全に閉じられませんでした。デスクトップアプリを終了してください。",
+    "pt-BR": "Não foi possível fechar o armazenamento do histórico local com segurança. Encerre o aplicativo para computador.",
+    "ru": "Не удалось безопасно закрыть локальное хранилище истории. Завершите работу приложения."
+  },
+  "退出桌面端": {
+    "de": "Desktop-App beenden",
+    "en": "Quit desktop app",
+    "ja": "デスクトップアプリを終了",
+    "pt-BR": "Encerrar aplicativo",
+    "ru": "Выйти из приложения"
+  },
+  "可复制文件": {
+    "de": "Kopierbare Dateien",
+    "en": "Files available to copy",
+    "ja": "コピー可能なファイル",
+    "pt-BR": "Arquivos disponíveis para cópia",
+    "ru": "Доступные для копирования файлы"
+  },
+  "%d 个可复制文件；只复制当前可读取的文件。": {
+    "de": "%d kopierbare Dateien; es werden nur aktuell lesbare Dateien kopiert.",
+    "en": "%d files available to copy; only files readable now will be copied.",
+    "ja": "コピー可能なファイルは %d 件です。現在読み取れるファイルだけをコピーします。",
+    "pt-BR": "%d arquivos disponíveis para cópia; apenas os arquivos legíveis agora serão copiados.",
+    "ru": "%d файлов доступны для копирования; будут скопированы только читаемые сейчас файлы."
   }
 }

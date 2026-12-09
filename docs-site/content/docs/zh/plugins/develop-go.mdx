@@ -11,9 +11,9 @@ description: 用 Go SDK 编写独立进程的 unic 插件：接口签名、清�
 
 ## 架构与约束
 
-- Go 插件是**独立可执行程序**。`unicd` 启动它，通过标准输入/输出上的二进制帧 RPC 通信；不编译进宿主，不使用 Go 动态库，不监听任何端口。
+- Go 插件是**独立可执行程序**。宿主在相应操作中启动它，通过标准输入/输出上的二进制帧 RPC 通信；不编译进宿主，不使用 Go 动态库，不监听任何端口。
 - SDK 包为 `github.com/uniclipboard/unic/plugin`（设置工具在 `github.com/uniclipboard/unic/plugin/settings`），入口是 `plugin.Serve(p)`。
-- 每个启用的插件一个常驻进程，在多次处理之间复用。
+- 已启用的常驻插件在一个进程中复用。历史导入插件只在用户发起导入时启动，导入结束后关闭。
 - 进程隔离**不是**权限沙箱：插件是受信任的本机代码。
 - 能力：
 
@@ -23,6 +23,9 @@ description: 用 Go SDK 编写独立进程的 unic 插件：接口签名、清�
 | `action` | `plugin.Actor` | 只在用户触发时 | 读取来源内容（文本/图片/文件），产出新文本历史或有界宿主意图（`commit_text`、`open_url`、`notify`、`export_file`） |
 | `observer` | `plugin.Observer` | 历史变化事件后 | 只读通知，只含历史 ID |
 | `sync_backend` | `plugin.SyncBackend` | 同步 | 同步后端（含[外部渠道](./external-channels)），接口仍在演进 |
+| `history_importer` | `plugin.Importer` | 用户明确发起离线导入时 | 读取一致的外部来源快照并流式提供有界记录；宿主负责写入目标和校验 |
+
+`history_importer` 是独占的 Go 能力。它不能与其他能力组合，不能由 Lua 插件声明，也不能作为常驻插件启用。宿主调用 `OpenImport`、多次 `NextImport` 和 `CloseImport`。仅元数据的预览不会传输正文。插件获得私有工作目录，但不会获得目标数据库句柄。详见[导入插件协议契约](https://github.com/UniClipboard/UniClipboard/blob/main/docs/contracts/plugin-contract.md#on-demand-history-importer)。
 
 ### 运行规则
 
@@ -44,6 +47,7 @@ const (
 	CapAction      = "action"
 	CapObserver    = "observer"
 	CapSyncBackend = "sync_backend"
+	CapHistoryImporter = "history_importer"
 )
 
 type Spec struct {
@@ -485,7 +489,7 @@ stderr 会被丢弃、错误文本不跨进程，所以排查问题主要依靠�
 2. **构建预编译包**：为每个目标平台 `GOOS=<os> GOARCH=<arch> go build`，打成 `.tar.gz`（包内含 `executable` 指定的文件），计算 SHA-256（`shasum -a 256 <asset>`），上传到 GitHub Release。
 3. **更新清单**：把每个平台的 `[[artifacts]]`（`release`、`asset`、`executable`、`sha256`）写入 `spec.toml` 并提交。清单是从被锁定的 commit 中读取的，所以 Release 对应的 commit 必须包含正确的清单。
 4. **验证安装**：在干净的 `UNIC_HOME` 中执行不带 `--build` 的安装，确认能直接使用预编译包。
-5. **上架市场**：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目：必填 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync`）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`、`i18n`。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明；亮点与步骤的翻译数量必须与默认数组相同。市场条目不会授予源码构建或执行权限，安装仍走完整校验。
+5. **上架市场**：向 [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins) 的 `registry.json` 提交条目：必填 `id`、`name`、`author`、`category`（`share`、`text`、`organize`、`sync`、`import`）、`version`、`summary`、`repository`；可选 `official`、`description`、`highlights`、`how_to`、`privacy`、`zero_config`、`ref`、`path`、`build_fallback`、`capabilities`、`platforms`、`i18n`。`platforms` 只列 `darwin`、`windows`、`linux`，省略表示所有平台。`i18n` 最多包含 16 个语言标签，可分别覆盖名称、作者、简介、详细说明、亮点、步骤和隐私说明；亮点与步骤的翻译数量必须与默认数组相同。市场条目不会授予源码构建或执行权限，安装仍走完整校验。
 
 ## 常见错误
 

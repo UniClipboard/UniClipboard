@@ -21,7 +21,7 @@ Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on
 | `action` | Only when manually triggered by the user | Read a text history item and produce **a new** text history item (the source item is unchanged) |
 | `observer` | After history commit, update, delete, expire, and similar events | Read-only notifications; receives only the history ID, without content |
 
-- Lua cannot implement sync backends; Lua Actions accept text only.
+- Lua cannot implement sync backends or history importers; Lua Actions accept text only.
 - Callbacks run serially; background tasks cannot be created; there is no file, network, process, or `require` access.
 - Tags and expiration are stored in local history only and are not synced to other devices.
 
@@ -316,7 +316,7 @@ unic plugin enable yourname.demo
    ```
 
    The installer pins the ref to a specific commit; use `--replace` to upgrade, and `unic plugin rollback <id>` to roll back.
-4. Submit to the marketplace: open a PR adding an entry to `registry.json` in [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins). Required fields: `id`, `name`, `author`, `category` (one of `share`, `text`, `organize`, `sync`), `version`, `summary`, `repository`; optional: `official`, `description`, `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`, `build_fallback`, `capabilities`, `i18n`. The `i18n` map accepts up to 16 language tags and may override the name, publisher, summary, description, highlights, steps, and privacy note. Translated highlight and step arrays must match the default item counts. The entire registry must be ≤512 KiB and ≤256 entries, with unique IDs.
+4. Submit to the marketplace: open a PR adding an entry to `registry.json` in [UniClipboard/unic-plugins](https://github.com/UniClipboard/unic-plugins). Required fields: `id`, `name`, `author`, `category` (one of `share`, `text`, `organize`, `sync`, `import`), `version`, `summary`, `repository`; optional: `official`, `description`, `highlights`, `how_to`, `privacy`, `zero_config`, `ref`, `path`, `build_fallback`, `capabilities`, `platforms`, `i18n`. `platforms` accepts only `darwin`, `windows`, and `linux`; omission means all platforms. `import` is a marketplace category; Lua plugins still cannot declare the `history_importer` capability. The `i18n` map accepts up to 16 language tags and may override the name, publisher, summary, description, highlights, steps, and privacy note. Translated highlight and step arrays must match the default item counts. The entire registry must be ≤512 KiB and ≤256 entries, with unique IDs.
 
 ## Common Errors
 

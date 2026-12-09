@@ -331,5 +331,33 @@ func (d *viewState) storageLocalDataGroup(c *ui.Context, k desktopkit.Kit) {
 				}
 			})
 		}
+		if l.openHistoryImport != nil {
+			k.SettingsRow(c.Key("history-import"), desktopkit.SettingsRowProps{
+				Label:       d.tr("导入历史"),
+				Description: d.tr("从其他应用导入本机历史记录。"),
+			}, nil, func() {
+				if k.Button(c.Key("open-history-import"), d.tr("导入历史"), desktopkit.ButtonProps{
+					Size:     desktopkit.SizeSmall,
+					Disabled: l.showBusy(),
+				}).Clicked() && !l.busy {
+					d.openHistoryImportFromStorage()
+				}
+			})
+		}
 	})
+}
+
+func (d *viewState) openHistoryImportFromStorage() {
+	for _, item := range d.live.externalPlugins {
+		if !isHistoryImporter(item) {
+			continue
+		}
+		if catalog, ok := d.installedPluginCatalog(item); ok && !marketplaceSupportsCurrentOS(catalog) {
+			continue
+		}
+		d.live.openHistoryImport("")
+		return
+	}
+	d.openPluginSettings("")
+	d.pluginSettings.marketCategory = "import"
 }

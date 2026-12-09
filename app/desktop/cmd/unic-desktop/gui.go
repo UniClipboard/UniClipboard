@@ -139,8 +139,9 @@ func runGUI(settings *config.Manager) error {
 	closeOnly := false
 	forcedQuit := false
 	quitting := false
+	session.historyImportQuitAborted = func() { closeOnly = false }
 	session.closeWindow = func() {
-		closeOnly = true
+		closeOnly = session.historyImport == nil || !session.historyImport.model.ExitOnly
 		mygo.App.Quit()
 	}
 	ready := make(chan struct{})
@@ -190,7 +191,11 @@ func runGUI(settings *config.Manager) error {
 			return nil, nil
 		case "close", "quit":
 			return desktopprocess.ReplyAfter(nil, func() {
-				mygo.RunOnMain(func() { closeOnly = true; forcedQuit = command == "quit"; mygo.App.Quit() })
+				mygo.RunOnMain(func() {
+					closeOnly = session.historyImport == nil || !session.historyImport.model.ExitOnly
+					forcedQuit = command == "quit"
+					mygo.App.Quit()
+				})
 			}), nil
 		case "raise-update-window":
 			return nil, raiseDesktopUpdateWindow(ctx, dir, raw)
@@ -374,14 +379,14 @@ func runGUI(settings *config.Manager) error {
 				return
 			}
 			e.PreventDefault()
-			if session.runtime != nil {
+			if session.runtime != nil && session.historyImport == nil {
 				_ = settings.Reload()
 				if settings.Current().Desktop.Mode == "lightweight" && !session.runtime.screen.RequestLightweightClose() {
 					g.win.Invalidate()
 					return
 				}
 			}
-			closeOnly = true
+			closeOnly = session.historyImport == nil || !session.historyImport.model.ExitOnly
 			mygo.App.Quit()
 		})
 		if flow.Required() {

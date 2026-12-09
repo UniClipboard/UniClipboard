@@ -33,33 +33,36 @@ type desktopRuntime struct {
 // desktopSession serializes setup and ordinary runtime ownership on the view
 // thread. Only the startup/shutdown worker touches a service in transition.
 type desktopSession struct {
-	windowFrame            bool
-	windowControls         func(*ui.Context)
-	leadingWindowControls  func(*ui.Context)
-	hostLeadingW           float32
-	hostTrailingW          float32
-	lastWindowCornerRadius float32
-	g                      *gui
-	ctx                    context.Context
-	settings               *config.Manager
-	flow                   *setupflow.Flow
-	dir                    string
-	startup                *desktopStartupClient
-	setup                  *setupui.Screen
-	runtime                *desktopRuntime
-	starting, closing      bool
-	exportingStartupLogs   bool
-	startupPhase           string
-	startupSlow            bool
-	startupStarted         time.Time
-	preparingShownAt       time.Time
-	exportPulseAt          time.Time
-	preparing              preparingViewState
-	message                string
-	toasts                 desktopkit.ToastStore
-	pendingAction          string
-	closeWindow            func()
-	workers                sync.WaitGroup
+	windowFrame              bool
+	windowControls           func(*ui.Context)
+	leadingWindowControls    func(*ui.Context)
+	hostLeadingW             float32
+	hostTrailingW            float32
+	lastWindowCornerRadius   float32
+	g                        *gui
+	ctx                      context.Context
+	settings                 *config.Manager
+	flow                     *setupflow.Flow
+	dir                      string
+	startup                  *desktopStartupClient
+	setup                    *setupui.Screen
+	historyImport            *historyImportFlow
+	historyImportResuming    bool
+	runtime                  *desktopRuntime
+	starting, closing        bool
+	exportingStartupLogs     bool
+	startupPhase             string
+	startupSlow              bool
+	startupStarted           time.Time
+	preparingShownAt         time.Time
+	exportPulseAt            time.Time
+	preparing                preparingViewState
+	message                  string
+	toasts                   desktopkit.ToastStore
+	pendingAction            string
+	closeWindow              func()
+	historyImportQuitAborted func()
+	workers                  sync.WaitGroup
 }
 
 const (
@@ -157,6 +160,10 @@ func (s *desktopSession) showSetup(migrationOnly bool) {
 }
 func (s *desktopSession) view(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
+	if s.historyImport != nil {
+		s.viewHistoryImport(c)
+		return
+	}
 	if s.setup != nil {
 		s.setup.View(c, s.windowControls)
 		return
@@ -239,8 +246,23 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 		mygo.RunOnMain(func() {
 			s.starting = false
 			s.startupSlow = false
+			resumingImport := s.historyImportResuming
+			s.historyImportResuming = false
 			if s.closing || s.ctx.Err() != nil {
 				finishGUI(context.Canceled)
+				if resumingImport && err != nil {
+					s.starting = true
+					s.workers.Go(func() {
+						quitCtx, quitCancel := context.WithTimeout(context.Background(), 5*time.Second)
+						_ = desktopprocess.Call(quitCtx, s.dir, desktopprocess.Helper, "quit", nil, nil)
+						quitCancel()
+						mygo.RunOnMain(func() {
+							s.starting = false
+							mygo.App.Quit()
+						})
+					})
+					return
+				}
 				mygo.App.Quit()
 				return
 			}
@@ -300,6 +322,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			screen.Prewarm()
 			s.navigate(s.pendingAction)
 			screen.SetMigrationOpener(s.migrate)
+			screen.SetHistoryImportOpener(s.openHistoryImport)
 			screen.SetRestarter(s.restart)
 			screen.SetServiceStopper(s.stopServiceAndQuit)
 			screen.SetDismissedAnnouncements(flow.State().DismissedAnnouncements, s.dismissRemoteAnnouncement)
@@ -604,6 +627,15 @@ func (s *desktopSession) migrate() {
 
 // requestQuit is used by both window close during setup and application quit.
 func (s *desktopSession) requestQuit(e *mygo.QuitEvent) {
+	if s.historyImport != nil {
+		if s.historyImport.model.ExitOnly {
+			return
+		}
+		e.PreventDefault()
+		s.closing = true
+		s.disposeHistoryImport()
+		return
+	}
 	if s.starting {
 		e.PreventDefault()
 		s.closing = true
@@ -616,7 +648,15 @@ func (s *desktopSession) requestQuit(e *mygo.QuitEvent) {
 
 }
 func (s *desktopSession) close() {
+	if f := s.historyImport; f != nil && f.cancel != nil {
+		f.cancel()
+	}
 	s.workers.Wait()
+	if f := s.historyImport; f != nil && !f.model.ExitOnly {
+		if session := f.takeSession(); session != nil {
+			_ = session.Close()
+		}
+	}
 	if r := s.runtime; r != nil {
 		r.screen.Close()
 		r.cancel()

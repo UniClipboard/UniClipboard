@@ -13,6 +13,7 @@ paths:
   - app/desktop/internal/windowchrome
   - app/desktop/e2e
   - app/desktop/internal/desktopui
+  - app/desktop/internal/importui
   - app/desktop/internal/desktopdemo
   - app/desktop/cmd/unic-desktop-demo
   - internal/localapi
@@ -42,10 +43,12 @@ paths:
   - app/service/internal/luascripts/marketplace.go
   - app/service/cmd/unic/cli.go
   - app/service/cmd/unic/history.go
+  - app/service/cmd/unic/history_import.go
   - app/service/cmd/unic/requirements.go
   - app/service/cmd/unic/session.go
   - app/service/cmd/unic/sendwait.go
   - internal/servicelaunch
+  - internal/historyimport/
   - internal/servicelifecycle
   - app/service/cmd/unicd/daemon.go
   - app/service/cmd/unicd/clipboard_desktop.go
@@ -71,6 +74,8 @@ CLI changes and file edits use the same validation and Engine settings.
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. macOS Desktop opts in the sole native clipboard adapter inside unicd. Other platforms host it in the tray. The quick panel runs in a third Desktop OS process with windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
 Fresh profiles show first-install setup and optional v1 migration before normal runtime startup. Completed setup and established v2 profiles open history directly. There is no recurring unlock flow. The marker, source detection and exclusive migration lifecycle are described in the [live desktop composition](overview.md#live-desktop-composition).
 Settings > Storage > Migrate from v1 reopens the migration flow. The GUI requests a serialized tray pause. The tray closes its quick panel and unregisters its shortcut. It retires the tray-owned adapter on platforms that use one. It stops and waits for its owned service, including the in-service adapter on macOS, before permitting offline import. The pause and shared profile initialization receipt form the migration admission barrier before the GUI shows migration. The receipt preserves the selected import and lets either CLI or Desktop resume it. A marker write failure prevents migration. Cancellation or process exit preserves this pending state; reopening Desktop returns to migration with its selected source. Import completion alone does not complete setup. Explicit entry starts the normal runtime again and persists completion after service readiness. An external target owner blocks import before credential access; it is not automatically stopped by migration.
+
+Settings > Storage > Import history opens the same host-owned flow as an installed importer card. The GUI pauses its owned runtime without changing the v1 migration receipt, then uses `internal/historyimport` to preview and import into an offline Engine. The CLI command `unic history import` uses that coordinator and requires an initialized profile and an explicit source path. Both paths reject an independently owned runtime. The flow previews metadata before confirmation, offers a choice to preserve imported history or keep the current cleanup policy, and may copy current referenced files only after an explicit choice. A normal Engine reopen applies the selected cleanup policy and verifies retained content before a complete result. Closing the Desktop flow releases the import session and restarts its owned runtime. An unconfirmed Engine close prevents runtime restart and requires Desktop exit. The installer and plugin catalog expose `history_importer` as an on-demand capability; they do not offer enablement or running state for it.
 General, Sync and Storage controls save through the revision-checked local configuration API.
 The External API page sits directly below Sync in the Sync & Data group.
 It uses the same save API for its enable and read/write switches.

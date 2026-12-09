@@ -71,6 +71,14 @@ The CLI does not currently have a full-text search command; `unic history list` 
 
 You can mark items as favorites in History or the Quick Panel. Favorites use the reserved `favorite` tag, appear together under **Favorites** in the sidebar, and can be searched with `#favorite` in the main window. Favoriting does not change sort order and **does not** prevent automatic cleanup by default; to keep favorites long-term, add `favorite` to the cleanup exclusion tags (see below).
 
+## Import History from Another App
+
+On macOS, install the official `unic.importer` plugin, then open **Settings → Storage & Backup → Import history** or select **Import history** in the plugin details. The first version recognizes Maccy SwiftData stores matching its verified schema; other schemas are rejected before import. The wizard selects a source, shows a preview, asks for file and retention choices, then shows progress and results. See [Plugin Marketplace](../plugins/marketplace).
+
+File references are not copied by default. If you choose to copy them, the plugin reads only files currently accessible; it cannot prove their bytes match the original copy. The default **Retain imported history** choice disables automatic cleanup. **Keep current policy** may remove old records after the history store reopens. The preview shows the number of records affected by the current policy and the required capacity. Imported records stay in local history; the import does not write to the system clipboard or initiate sync. Repeating an import skips processed source records, including those later deleted from local history.
+
+The CLI also supports offline import. Stop `unicd` for the target profile before running `unic history import --source FILE --preview`. See [Command Reference](../cli/reference) for flags and exit codes.
+
 ## Auto-cleanup
 
 | Config Key | Default | Description |

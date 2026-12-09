@@ -73,6 +73,7 @@ python3 tools/issuebus/issuebus.py scan --check-ci --max-in-flight 3
      ```
      若返回 `escalate: true`（触碰 `docs/contracts/`、`docs/decisions/`、改动 >8 文件或改 `go.mod` 漏更 Nix `vendorHash`），按提示补齐或升级人工/L3，**不得硬推**。
    - 遵守 `lefthook` 严格 lint 门禁与 `pre-pr-docs-site-check` 规则。
+   - **移动端 UI 录屏/截图门禁**：只要改动涉及移动端 UI（`app/expo/` 界面或交互），因 GitHub workflow 无法录屏手机端，**建 PR 前必须在本地模拟器/真机完成录屏或截图，建 PR 后立即通过 `gh pr comment <pr-num> --body "..." --attach <视频或截图路径>` 上传展示**（细则见 [pre-pr-mobile-ui-evidence](../../rules/pre-pr-mobile-ui-evidence.md)），并保持 Draft PR 等人工视觉确认。
 
 4. **Open the PR according to Tier eligibility**
    - After verification and escalation checks pass, run `python3 tools/issuebus/issuebus.py check-automerge --base origin/main` on the final diff before opening the PR.

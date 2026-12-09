@@ -55,6 +55,6 @@ description: 编排 unic 仓库的端到端开发闭环（Coordinator 调度 Lod
      - **返工熔断**：围绕同一问题 `Implementer ↔ Verifier` 返工**最多 2 轮**。第 2 轮仍失败，或 `Verifier` 判定 `FAIL（升级 Planner）`（根因在架构或契约冲突），**立即熔断**，回到 `Planner` 重规划或升级给用户。
 
 4. **阶段 4 — 视觉确认与收尾交付（Gate 4）**
-   - **视觉门禁**：涉及 UI 改动且《验收回执》提供关键截图时，Coordinator 使用 `lody_upload`（`kind: "images"`）内联展示给用户；只有用户明确认可才记为视觉验收通过。
+   - **视觉门禁**：涉及 UI 改动且《验收回执》提供关键截图时，Coordinator 使用 `lody_upload`（`kind: "images"`）内联展示给用户；涉及**移动端 UI 改动**时，因 GitHub workflow 无法无头录屏手机端，还必须在建 PR 前本地录制视频/截图并通过 `gh pr comment <pr-num> --attach <文件>` 附在 PR 评论中展示（见 [pre-pr-mobile-ui-evidence](../../rules/pre-pr-mobile-ui-evidence.md)）；只有用户明确认可才记为视觉验收通过。
    - **诚实边界**：向用户汇报时明确区分 `PASS` 与 `NOT_RUN` 项，绝不把构建/单测包装成原生或真机通过。
    - **活文档与 PR 收口**：确保行为改动已同步 `docs/architecture/` 或 `docs/contracts/` 并通过 `go run ./tools/docscheck`（决策完成时调用 [maintain-docs](../maintain-docs/SKILL.md)）；创建 PR（含 Draft）前必须触发 [docs-site-reviewer](../../agents/docs-site-reviewer.md) 扫描 `docs-site/` 对外文档一致性（规则见 [pre-pr-docs-site-check](../../rules/pre-pr-docs-site-check.md)）；命中 `python3 tools/issuebus/issuebus.py check-automerge --base origin/main`（Tier 0/1）的极轻改动可建非草稿 PR 交由 `.github/workflows/pr-automerge.yml` 在全量 CI 绿灯后自动 Squash 合并，其余改动最高只建 **Draft PR**，绝不自动发版。

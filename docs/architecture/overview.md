@@ -549,7 +549,9 @@ The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
 The user can dismiss the sheet during preparation, queueing, transfer, or
-confirmation. Dismissal cancels unfinished work submitted by that opening.
+confirmation. On iOS and Android, the app continues submitted transfers
+after dismissal. Queued transfers start when ready. The user can cancel a
+selected transfer with the device tile's cancel action.
 A late file picker or clipboard result cannot start another send from the
 closed sheet. Saved history and completed deliveries keep their results.
 

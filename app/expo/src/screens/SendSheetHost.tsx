@@ -8,7 +8,6 @@ import { useMessageStore } from "@/stores/messageStore";
 import { useTransferProgressStore } from "@/stores/transferProgressStore";
 import { SendSheet } from "./SendSheet";
 import { loadSendDeviceUsage } from "./sendDeviceUsage";
-import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
 import { useSendSheetStore } from "./sendSheetStore";
 
 const shareURL = applicationId ? `${applicationId.toLowerCase()}://share` : null;
@@ -28,10 +27,7 @@ export function SendSheetHost() {
     }
     closedPresentationRef.current = request.sendSession.presentationID;
     const transferStore = useTransferProgressStore.getState();
-    const shouldHandOff =
-      HANDS_OFF_TRANSFER_ON_CLOSE &&
-      transferStore.hasActiveForSession(request.sendSession);
-    if (shouldHandOff) {
+    if (transferStore.hasActiveForSession(request.sendSession)) {
       transferStore.notifyHandoff();
       useMessageStore.getState().showMessage(i18n.t("share:send.backgroundHandoff"), "info");
     } else {

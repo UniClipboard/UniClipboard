@@ -92,8 +92,9 @@ Android apps and run the live and migration Maestro suites. Native receipts and
 Expo bundle verification artifacts are uploaded separately.
 
 The **Android release** workflow builds separate `arm64-v8a` and `armeabi-v7a`
-production APKs. Both APKs are zipaligned and signed with `apksigner` using APK
-Signature Scheme v3 key rotation from the legacy Expo `debug.keystore` to `ANDROID_UPLOAD_KEYSTORE`
+production APKs when the selected source declares both APK targets. Both APKs
+are zipaligned and signed with `apksigner` using APK Signature Scheme v3 key
+rotation from the legacy Expo `debug.keystore` to `ANDROID_UPLOAD_KEYSTORE`
 with `--rotation-min-sdk-version 28` and rollback disabled on the legacy key.
 The workflow checks each APK's ABI, Go Engine library, identity, and signature
 lineage. It optionally builds a dual-ABI (`arm64-v8a,x86_64`) Google Play AAB
@@ -106,7 +107,7 @@ uploads the `arm64-v8a` APK and `candidate.json` to R2 with create-only conditio
 under `artifacts/android/<version>/build.<build>/`, registers the numbered
 build in FlareRelease, optionally promotes `android/alpha` or `android/stable`
 with public `/v1/android/<channel>.json` read-back, and publishes the GitHub
-Release. The GitHub Release lists both APKs and includes their SHA-256 checksums.
+Release. The GitHub Release lists each APK and includes its SHA-256 checksum.
 Users on 32-bit ARM devices install and update the `armeabi-v7a` APK manually
 from GitHub Releases. Both APKs require Android 11 (API 30) or later.
 An optional `publish_play` flag uploads the signed AAB to Google Play

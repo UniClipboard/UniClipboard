@@ -50,6 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: mobile-android
     timeout-minutes: 45
+    outputs:
+      build_armv7: ${{ steps.apk_targets.outputs.build_armv7 }}
     env:
       EXPO_NO_TELEMETRY: '1'
       UNIC_MOBILE_VARIANT: production
@@ -106,6 +108,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Select APK architectures for the release source
+        id: apk_targets
+        env:
+          BUILD_AAB: ${{ inputs.build_aab }}
+        run: |
+          cfg=$(python3 -B tools/release/mobile.py config)
+          build_armv7=$(jq -er '.android.targets | contains(["android-apk-armv7"]) | tostring' <<< "$cfg")
+          apk_abis=arm64-v8a
+          go_targets=android/arm64
+          if [[ "$build_armv7" == true ]]; then
+            apk_abis+=' armeabi-v7a'
+            go_targets+=,android/arm
+          fi
+          if [[ "$BUILD_AAB" == true ]]; then
+            go_targets+=,android/amd64
+          fi
+          echo "build_armv7=$build_armv7" >> "$GITHUB_OUTPUT"
+          echo "APK_ABIS=$apk_abis" >> "$GITHUB_ENV"
+          echo "UNIC_ANDROID_ABI_TARGETS=$go_targets" >> "$GITHUB_ENV"
       - name: Validate Android changelog for publication
         if: inputs.publish
         run: |
@@ -122,7 +143,6 @@ jobs:
         env:
           UNIC_POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
           UNIC_POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_KEY }}
-          UNIC_ANDROID_ABI_TARGETS: ${{ inputs.build_aab && 'android/arm64,android/arm,android/amd64' || 'android/arm64,android/arm' }}
         run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006" ./bindings/scripts/build-mobile.sh
       - name: Prepare Android project
         working-directory: app/expo
@@ -137,7 +157,8 @@ jobs:
         env:
           BUILD_AAB: ${{ inputs.build_aab }}
         run: |
-          for abi in arm64-v8a armeabi-v7a; do
+          read -ra apk_abis <<< "$APK_ABIS"
+          for abi in "${apk_abis[@]}"; do
             ./gradlew --build-cache :app:assembleRelease -PreactNativeArchitectures="$abi" -PunicAbiFilters="$abi"
             cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/unsigned-$abi.apk"
           done
@@ -191,7 +212,8 @@ jobs:
               --ks-pass env:ANDROID_UPLOAD_STORE_PASSWORD \
               --key-pass env:ANDROID_UPLOAD_KEY_PASSWORD
           checksum_files=()
-          for abi in arm64-v8a armeabi-v7a; do
+          read -ra apk_abis <<< "$APK_ABIS"
+          for abi in "${apk_abis[@]}"; do
             receipt=candidate.json
             if [[ "$abi" == armeabi-v7a ]]; then
               receipt=armv7-candidate.json
@@ -275,6 +297,8 @@ jobs:
     permissions:
       contents: write
     timeout-minutes: 25
+    env:
+      BUILD_ARMV7: ${{ needs.build.outputs.build_armv7 }}
     outputs:
       published_tag: ${{ steps.published_tag.outputs.tag }}
     steps:
@@ -319,13 +343,17 @@ jobs:
               print('::warning::GitHub-generated contributors are unavailable; explicit changelog remains.')
           Path('dist/generated-notes.md').write_text(body, encoding='utf-8')
           PYNOTES
+          args=()
+          if [[ "$BUILD_ARMV7" == true ]]; then
+            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
+          fi
           python3 -B tools/release/android_release.py github draft \
             --candidate dist/candidate/candidate.json \
-            --armv7-candidate dist/candidate/armv7-candidate.json \
             --output dist/github-page \
             --channel "$CHANNEL" \
             --previous-tag "$PREVIOUS_TAG" \
-            --generated-notes dist/generated-notes.md
+            --generated-notes dist/generated-notes.md \
+            "${args[@]}"
       - name: Publish APK to R2 and register with FlareRelease
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_RELEASE_ACCESS_KEY_ID }}
@@ -368,12 +396,14 @@ jobs:
           PREVIOUS_TAG: ${{ inputs.previous_tag }}
         run: |
           args=()
+          if [[ "$BUILD_ARMV7" == true ]]; then
+            args+=(--armv7-candidate dist/candidate/armv7-candidate.json)
+          fi
           if [[ "$PROMOTE" == true ]]; then
             args+=(--promotion dist/promotion.json)
           fi
           python3 -B tools/release/android_release.py github publish \
             --candidate dist/candidate/candidate.json \
-            --armv7-candidate dist/candidate/armv7-candidate.json \
             --output dist/github-page \
             --channel "$CHANNEL" \
             --previous-tag "$PREVIOUS_TAG" \

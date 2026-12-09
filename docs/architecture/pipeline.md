@@ -271,6 +271,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/action.go`, `plugins/examples/texttools` | Action execution and the optional text tools example |
 | `engine/history.go`, `history_types.go`, `history_sync.go`, `restore.go` | History API, source classification, sync summaries and restore sending |
 | `engine/history_cleanup.go`, `file_cache.go`, `history_import.go` | Cleanup eligibility, managed-file ownership and import |
+| `internal/v1migration/testdata/`, `internal/v1migration/v1fixture/` | Embed the synthetic v3 data and reference image used to build legacy profiles for migration tests |
 | `engine/observers.go` | Bounded read-only notification dispatch |
 | `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
 | `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload, missing-chunk continuation, and shared receive assembly |

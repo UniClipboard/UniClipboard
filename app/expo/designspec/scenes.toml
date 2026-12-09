@@ -57,3 +57,11 @@ platform = "ios"
 seed = "src/engine/demoSeed.default.json"
 anchor = "send-device-tile-demo-device-ipad"
 screenshot = "08-send-sheet-sent.png"
+
+[[scenes]]
+id = "android:pairing-code-sheet:keyboard"
+platform = "android"
+seed = "src/engine/demoSeed.default.json"
+anchor = "devices-join-input"
+screenshot = "android-pairing-code-sheet-keyboard.png"
+keyboard_open = true

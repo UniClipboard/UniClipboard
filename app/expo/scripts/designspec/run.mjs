@@ -1,17 +1,24 @@
 import { existsSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluateScreenshotPixels } from "./pixel.mjs";
+import {
+  evaluateKeyboardSheetFullscreenPixels,
+  evaluateScreenshotPixels,
+} from "./pixel.mjs";
+import { evaluateSheetKeyboardLaws } from "./sheet_keyboard.mjs";
 import { loadDesignSpec, runAntiTamperSelfTest } from "./spec.mjs";
 import { evaluateIosTypographyLaws } from "./typography.mjs";
 
 const expoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 function parseArgs(argv) {
-  const args = { screenshotsDir: null };
+  const args = { screenshotsDir: null, platform: null };
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === "--screenshots" && argv[i + 1]) {
       args.screenshotsDir = resolve(argv[i + 1]);
+      i += 1;
+    } else if (argv[i] === "--platform" && argv[i + 1]) {
+      args.platform = argv[i + 1];
       i += 1;
     }
   }
@@ -40,13 +47,17 @@ function main() {
   runAntiTamperSelfTest(laws, scenes);
 
   // 2. Evaluate iOS HIG typography & hit-target laws on scoped surfaces.
-  const violations = evaluateIosTypographyLaws(expoRoot, laws.ios_typography);
+  const violations = [
+    ...evaluateIosTypographyLaws(expoRoot, laws.ios_typography),
+    ...evaluateSheetKeyboardLaws(expoRoot, laws.sheet_keyboard),
+  ];
 
   // 3. Evaluate pixel laws on rendered simulator screenshots if provided.
   let screenshotsChecked = 0;
   if (args.screenshotsDir) {
     for (const scene of scenes) {
       if (!scene.screenshot) continue;
+      if (args.platform && scene.platform !== args.platform) continue;
       const hit = findFileRecursive(args.screenshotsDir, scene.screenshot);
       if (!hit) {
         violations.push({
@@ -59,6 +70,14 @@ function main() {
       const res = evaluateScreenshotPixels(scene.id, hit, laws.pixel);
       screenshotsChecked += 1;
       violations.push(...res.violations);
+      if (scene.keyboard_open) {
+        const kbRes = evaluateKeyboardSheetFullscreenPixels(
+          scene.id,
+          hit,
+          laws.sheet_keyboard,
+        );
+        violations.push(...kbRes.violations);
+      }
     }
   }
 

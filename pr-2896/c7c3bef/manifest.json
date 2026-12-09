@@ -1,0 +1,355 @@
+{
+  "generatedAt": "2026-12-09T15:06:01Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置页将存储配置调整为应用存储上限与接收目录，并更新插件、设备和审计界面的相关展示。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/cmd/unic-desktop/cleanup_gui.go",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/README.md",
+    "app/desktop/e2e/builtin_plugins_test.go",
+    "app/desktop/e2e/builtin_policy_peer_test.go",
+    "app/desktop/e2e/cases/builtin-plugin-policy.txtar",
+    "app/desktop/e2e/cases/storage-cleanup-settings.txtar",
+    "app/desktop/e2e/run.py",
+    "app/desktop/e2e/scenario_test.go",
+    "app/desktop/e2e/system_clipboard_test.go",
+    "app/desktop/internal/desktopdemo/demoapi/settings.go",
+    "app/desktop/internal/desktopdemo/fixtures/data.go",
+    "app/desktop/internal/desktopdemo/live_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_backup_process_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_storage_process_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_status_test.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/relay_settings.go",
+    "app/desktop/internal/desktopui/settings_backup.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go",
+    "app/desktop/internal/desktopui/settings_storage.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置",
+      "reason": "存储设置改为应用存储上限，并涉及接收目录、备份及相关设置文案。"
+    },
+    {
+      "surface": "插件",
+      "reason": "移除了 Tailcat 插件内的自动文件传输阈值控件，传输上限改由全局设置管理。"
+    },
+    {
+      "surface": "设备",
+      "reason": "设备界面及状态呈现有调整；宿主提供离线合成设备数据，可检查页面展示。"
+    },
+    {
+      "surface": "审计",
+      "reason": "审计详情视图有调整，可检查记录列表与详情呈现。"
+    }
+  ],
+  "reviewHints": [
+    "检查存储页中应用存储上限、接收目录与清理规则的层级和状态是否清晰，并确认控件在清理关闭时仍符合预期。",
+    "检查插件页不再出现重复的文件大小阈值控件；设备与审计页面的离线合成状态仅用于呈现检查，不代表真实后台联动。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-storage-light",
+      "title": "存储与备份设置（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.395365116,
+      "mp4": "settings-storage-light.mp4",
+      "gif": "settings-storage-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-storage-light-01-step-4.png",
+          "name": "step-4",
+          "caption": "展示存储上限、接收目录、自动清理规则与备份相关布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先确认当前位于设置页，并找到“存储与备份”入口。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开存储与备份设置。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看存储与备份页面的布局及可见设置项。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "展示存储上限、接收目录、自动清理规则与备份相关布局。",
+          "target": "settings-storage-light-01-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-storage-dark",
+      "title": "存储与备份设置（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.439583878,
+      "mp4": "settings-storage-dark.mp4",
+      "gif": "settings-storage-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-storage-dark-01-step-4.png",
+          "name": "step-4",
+          "caption": "记录深色主题下存储设置页面的整体效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "hover",
+          "caption": "查看存储与备份设置入口的深色主题呈现。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开存储与备份设置页。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查存储配置控件、说明文案与状态信息的层级和可读性。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下存储设置页面的整体效果。",
+          "target": "settings-storage-dark-01-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-light",
+      "title": "插件配置与全局传输上限（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.115294544,
+      "mp4": "plugins-light.mp4",
+      "gif": "plugins-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看插件配置页面，检查是否仍有重复的自动文件传输阈值控件。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "hover",
+          "caption": "定位 Tailcat 同步插件配置入口。",
+          "target": "Tailcat 同步",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开 Tailcat 同步插件配置。",
+          "target": "Tailcat 同步",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看插件配置页面，检查是否仍有重复的自动文件传输阈值控件。",
+          "target": "plugins-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对页面当前显示的 Tailcat 配置项。",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-light",
+      "title": "设备管理状态展示（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.9643947219999998,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "查看设备管理页当前状态卡片。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "观察本机信息、加密状态及各渠道运行状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "检查已配对设备详情的状态呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "观察待审批设备状态列表。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "查看设备管理页当前状态卡片。",
+          "target": "devices-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "检查本机设备详情与同步渠道概览。",
+          "target": "MacBook Pro · 设计评审机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察本机信息、加密状态及各渠道运行状态。",
+          "target": "devices-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换查看已配对设备状态。",
+          "target": "工作电脑",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查已配对设备详情的状态呈现。",
+          "target": "devices-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "查看待审批设备请求状态。",
+          "target": "待批准请求",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察待审批设备状态列表。",
+          "target": "devices-light-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-light",
+      "title": "审计记录与详情呈现（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.528015356,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录列表和详情时间线的初始呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查选中记录的阶段详情与证据边界说明。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录列表保持可见，同时检查另一种详情布局。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看审计记录列表与当前选中记录的详情布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录列表和详情时间线的初始呈现。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条收到的远端内容，查看对应详情。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查选中记录的阶段详情与证据边界说明。",
+          "target": "audit-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换详情视图，查看白名单 JSON 展示。",
+          "target": "白名单 JSON",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录列表保持可见，同时检查另一种详情布局。",
+          "target": "audit-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

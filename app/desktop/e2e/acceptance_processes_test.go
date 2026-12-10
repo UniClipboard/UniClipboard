@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -863,15 +864,16 @@ func scenarioLightweightClose(t *testing.T) {
 		if err == nil && instance.Directory == profile {
 			// The stop response acknowledges the request. The detached daemon
 			// can still write logs until it exits.
-			wait, release, err := observeProcessExit(instance.PID)
-			if err == nil {
+			wait, release, exitErr := observeProcessExit(instance.PID)
+			if exitErr == nil {
 				defer release()
-				err = c.StopService(ctx, instance.ID)
 			}
-			if err == nil {
-				err = wait(ctx)
+			// Request shutdown even if the process cannot be observed.
+			stopErr := c.StopService(ctx, instance.ID)
+			if exitErr == nil && stopErr == nil {
+				exitErr = wait(ctx)
 			}
-			if err != nil {
+			if err := errors.Join(exitErr, stopErr); err != nil {
 				t.Errorf("task-owned daemon cleanup: %v", err)
 				cleanupPassed = false
 			}

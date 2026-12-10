@@ -48,7 +48,7 @@ func TestSyncClipboardExternalProcess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeFile(workspace, []byte(fmt.Sprintf("go 1.27.3\nuse (\n%q\n%q\n)\n", root, pluginDir)))
+	writeFile(workspace, []byte(fmt.Sprintf("go 1.27.4\nuse (\n%q\n%q\n)\n", root, pluginDir)))
 	build := exec.CommandContext(ctx, "go", "build", "-race", "-o", binaryPath, "./cmd/unic-plugin-syncclipboard")
 	build.Dir = pluginDir
 	build.Env = append(os.Environ(), "GOWORK="+workspace)

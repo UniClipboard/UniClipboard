@@ -68,6 +68,13 @@ GitHub runs the same baseline lint, incremental strict lint, and formatting chec
 
 ## Submit a change
 
+Before opening a pull request, fetch the target branch and run
+`git merge-tree --write-tree --name-only origin/main HEAD`. Resolve any reported
+content conflicts in the PR branch. On a queue-protected branch, wait for
+`Merge readiness` and submit the PR to the merge queue. The queue checks the
+combined changes against the current target branch. Update the PR branch when
+GitHub reports a conflict or when the documentation review scope changes.
+
 Run `make docs-check` from a clean checkout of the branch you intend to push
 or use as the pull request head. Fix errors before proceeding. Run this
 preflight before opening a pull request even if the branch is already on

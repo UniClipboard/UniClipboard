@@ -4,11 +4,23 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+
+MERGE_WORKFLOWS = {
+    "docs_site": "docs-check.yml",
+    "mobile": "check-expo.yml",
+    "nix": "check-nix.yml",
+    "nix_vendor": "check-nix-vendor.yml",
+    "linux_metadata": "check-linux-metadata.yml",
+    "release": "release-checks.yml",
+    "packaging": "package-acceptance.yml",
+}
 
 ALL_TRUE = {
     "lint": True,
@@ -215,6 +227,85 @@ def classify_paths(paths: list[str]) -> dict[str, bool]:
     return result
 
 
+def load_yaml(path: Path) -> dict:
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        out = subprocess.check_output(
+            [
+                "ruby",
+                "-ryaml",
+                "-rjson",
+                "-e",
+                "puts JSON.generate(YAML.load_file(ARGV[0], aliases: true))",
+                str(path),
+            ],
+            text=True,
+        )
+        return json.loads(out)
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def glob_to_regex(pattern: str) -> re.Pattern[str]:
+    """Translate a GitHub Actions path filter glob to a regex."""
+    i = 0
+    n = len(pattern)
+    out = ["^"]
+    while i < n:
+        ch = pattern[i]
+        if ch == "*":
+            if i + 1 < n and pattern[i + 1] == "*":
+                if i + 2 < n and pattern[i + 2] == "/":
+                    out.append("(?:.*/)?")
+                    i += 3
+                    continue
+                out.append(".*")
+                i += 2
+                continue
+            out.append("[^/]*")
+            i += 1
+        elif ch == "?":
+            out.append("[^/]")
+            i += 1
+        else:
+            out.append(re.escape(ch))
+            i += 1
+    out.append("$")
+    return re.compile("".join(out))
+
+
+def matches_github_paths(patterns: list[str] | None, files: list[str]) -> bool:
+    """Evaluate GitHub Actions `paths:` matching semantics across changed files."""
+    if not patterns:
+        return True
+    for file_path in files:
+        matched = False
+        for raw in patterns:
+            neg = raw.startswith("!")
+            pat = raw[1:] if neg else raw
+            if glob_to_regex(pat).match(file_path):
+                matched = not neg
+        if matched:
+            return True
+    return False
+
+
+def workflow_on(data: dict) -> dict | None:
+    for key in ("on", True, "true"):
+        if key in data:
+            return data[key]
+    return None
+
+
+def merge_workflows(paths: list[str]) -> dict[str, bool]:
+    result = {}
+    for check, workflow in MERGE_WORKFLOWS.items():
+        data = load_yaml(ROOT / ".github" / "workflows" / workflow)
+        triggers = workflow_on(data)["pull_request"]
+        result[check] = matches_github_paths(triggers["paths"], paths)
+    return result
+
+
 def git_changed_files(base: str, head: str) -> list[str]:
     out = subprocess.check_output(
         ["git", "diff", "--name-only", "--no-renames", "-z", base, head],
@@ -228,16 +319,20 @@ def main() -> int:
     parser.add_argument("--base", help="Base git ref/SHA for git diff")
     parser.add_argument("--head", default="HEAD", help="Head git ref/SHA for git diff")
     parser.add_argument("--all", action="store_true", help="Force all checks enabled")
+    parser.add_argument("--merge-group", action="store_true", help="Select reusable workflows for a queue candidate")
     parser.add_argument("--github-output", help="Path to $GITHUB_OUTPUT")
     parser.add_argument("paths", nargs="*", help="Explicit changed file paths")
     args = parser.parse_args()
 
     extra_cases: list[str] = []
+    changed: list[str] = []
+    all_checks = args.all
     if args.all:
         flags = dict(ALL_TRUE)
     elif args.paths:
-        flags = classify_paths(args.paths)
-        extra_cases = extra_desktop_e2e_cases(args.paths)
+        changed = args.paths
+        flags = classify_paths(changed)
+        extra_cases = extra_desktop_e2e_cases(changed)
     elif args.base:
         try:
             changed = git_changed_files(args.base, args.head)
@@ -247,6 +342,7 @@ def main() -> int:
                 file=sys.stderr,
             )
             flags = dict(ALL_TRUE)
+            all_checks = True
         else:
             print(f"Classified {len(changed)} changed file(s):")
             for item in changed:
@@ -255,6 +351,11 @@ def main() -> int:
             extra_cases = extra_desktop_e2e_cases(changed)
     else:
         parser.error("provide --all, --base, or explicit paths")
+
+    if args.merge_group:
+        flags.update(dict.fromkeys(MERGE_WORKFLOWS, True) if all_checks else merge_workflows(changed))
+    else:
+        flags.update(dict.fromkeys(MERGE_WORKFLOWS, False))
 
     lines = [f"{key}={'true' if value else 'false'}" for key, value in flags.items()]
     lines.append(f"desktop_e2e_extra_cases={','.join(extra_cases)}")

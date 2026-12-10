@@ -3,6 +3,7 @@ name: Nix vendorHash check
 # Builds only the vendored Go modules of both Nix packages (no app build) on
 # Go and Nix changes, so a stale vendorHash fails in the PR that causes it.
 on:
+  workflow_call:
   pull_request:
     paths:
       - '**/*.go'
@@ -26,7 +27,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: check-nix-vendor-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

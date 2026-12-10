@@ -875,7 +875,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 			ToolbarLabel: d.tr("设备管理"),
 			DetailOpen:   &d.deviceDetailOpen,
 			BackLabel:    d.tr("设备"),
-			Sidebar:      func() { d.devicesSidebar(c.Key("devices-side"), k, true, true) },
+			Sidebar:      func() { d.devicesSidebar(c.Key("devices-side"), k, true) },
 			Toolbar: func() {
 				refreshLabel := d.tr("刷新状态")
 				refreshBusy := d.refreshingDevices && d.refreshingDeviceID == ""
@@ -913,7 +913,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 		body: func() {
 			if singlePane && !d.deviceDetailOpen {
 				d.renaming = false
-				d.devicesSidebar(c.Key("devices-roster"), k, d.sidebarHidden, false)
+				d.devicesSidebar(c.Key("devices-roster"), k, false)
 				return
 			}
 			width := logicalW - 36

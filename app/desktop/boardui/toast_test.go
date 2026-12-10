@@ -162,3 +162,42 @@ func TestToasterDarkModeAndPositions(t *testing.T) {
 		}
 	}
 }
+
+func TestToasterResponsiveWidth(t *testing.T) {
+	if err := boardui.LoadFonts(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		winW  int
+		wantW float32
+	}{
+		{name: "wide desktop", winW: 1100, wantW: 440},
+		{name: "narrow window", winW: 420, wantW: 396},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var store boardui.ToastStore
+			store.Info("Notice", boardui.ToastOptions{
+				Description: "A longer notification description to verify generous horizontal breathing room.",
+				Duration:    boardui.ToastPersistent,
+			})
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				k := boardui.Kit{}
+				k.Apply(c)
+				ui.Box(c).Fill().Background(k.Color("background-full"))
+				k.Toaster(c, &store, boardui.ToasterProps{Position: boardui.PositionBottomCenter})
+			}, tc.winW, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			tt.Frame()
+			region, ok := tt.AccessByRole(ui.RoleRegion, "Notifications")
+			if !ok {
+				t.Fatal("missing notifications region")
+			}
+			if region.Bounds.W != tc.wantW {
+				t.Fatalf("winW=%d stack width=%v want %v", tc.winW, region.Bounds.W, tc.wantW)
+			}
+			if region.Bounds.X < 0 || region.Bounds.X+region.Bounds.W > float32(tc.winW) {
+				t.Fatalf("winW=%d stack overflows viewport: %+v", tc.winW, region.Bounds)
+			}
+		})
+	}
+}

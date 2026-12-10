@@ -3,6 +3,9 @@ package desktopui
 import (
 	"context"
 	"errors"
+	"image/png"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -18,7 +21,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("announcement with actionUrl aligns to sidebar grid, opens URL and persists ID", func(t *testing.T) {
+	t.Run("announcement renders in floating bottom overlay with generous width, opens URL and persists ID", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			t.Run(theme, func(t *testing.T) {
 				d := newFixtureDesktop(t, "history", theme)
@@ -49,20 +52,59 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 				})
 				tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
+				if snapDir := os.Getenv("UNIC_ANNOUNCEMENT_SNAP_DIR"); snapDir != "" {
+					_ = os.MkdirAll(snapDir, 0o755)
+					tt.SetScale(2)
+					tt.Frame()
+					if f, err := os.Create(filepath.Join(snapDir, "announcement-"+theme+".png")); err == nil {
+						_ = png.Encode(f, tt.Image())
+						_ = f.Close()
+					}
+					tt.SetScale(1)
+					tt.Frame()
+				}
+
 				card, ok := tt.AccessByRole(ui.RoleRegion, "Unic 2.0 全新发布")
 				if !ok {
-					t.Fatal("announcement card missing from sidebar")
+					t.Fatal("announcement card missing from floating overlay")
 				}
-				allRow, ok := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
-				if !ok {
-					t.Fatal("all items row missing")
+				if card.Bounds.W != 360 {
+					t.Fatalf("announcement width=%v want 360", card.Bounds.W)
 				}
-				if card.Bounds.X != allRow.Bounds.X || card.Bounds.W != allRow.Bounds.W {
-					t.Fatalf("announcement alignment mismatch: card=%+v row=%+v", card.Bounds, allRow.Bounds)
+				centerX := card.Bounds.X + card.Bounds.W/2
+				if centerX < 549 || centerX > 551 {
+					t.Fatalf("announcement not centered horizontally: centerX=%v bounds=%+v", centerX, card.Bounds)
 				}
 				if card.Bounds.Y+card.Bounds.H > 720 {
 					t.Fatalf("announcement overflows viewport: card=%+v", card.Bounds)
 				}
+
+				// When a toast is also active, announcement stacks cleanly above it without overlapping.
+				desktop.ShowErrorToast("测试通知堆叠间距")
+				tt.Frame()
+				cardWithToast, ok := tt.AccessByRole(ui.RoleRegion, "Unic 2.0 全新发布")
+				if !ok {
+					t.Fatal("announcement card missing while toast active")
+				}
+				toastRegion, ok := tt.AccessByRole(ui.RoleRegion, "通知")
+				if !ok {
+					t.Fatal("toast region missing")
+				}
+				if cardWithToast.Bounds.Y+cardWithToast.Bounds.H > toastRegion.Bounds.Y {
+					t.Fatalf("announcement %+v overlaps toast region %+v", cardWithToast.Bounds, toastRegion.Bounds)
+				}
+				if snapDir := os.Getenv("UNIC_ANNOUNCEMENT_SNAP_DIR"); snapDir != "" && theme == "light" {
+					tt.SetScale(2)
+					tt.Frame()
+					if f, err := os.Create(filepath.Join(snapDir, "announcement-with-toast-light.png")); err == nil {
+						_ = png.Encode(f, tt.Image())
+						_ = f.Close()
+					}
+					tt.SetScale(1)
+					tt.Frame()
+				}
+				d.toasts.DismissAll()
+				tt.Frame()
 
 				if err := tt.Click("查看详情"); err != nil {
 					t.Fatalf("click remote CTA: %v", err)

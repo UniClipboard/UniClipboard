@@ -105,10 +105,16 @@ type updatePrefsRequest struct {
 	AutoCheckUpdate    *bool `json:"auto_check_update,omitempty"`
 	AutoDownloadUpdate *bool `json:"auto_download_update,omitempty"`
 }
+type shortcutConflict struct {
+	ActionID string `json:"action_id"`
+	Binding  string `json:"binding"`
+}
+
 type shortcutStatus struct {
-	Requested string `json:"requested"`
-	Effective string `json:"effective"`
-	Error     string `json:"error"`
+	Requested string             `json:"requested"`
+	Effective string             `json:"effective"`
+	Error     string             `json:"error"`
+	Conflicts []shortcutConflict `json:"conflicts,omitempty"`
 }
 
 // trayRuntime owns the service-lifetime pipe and the adapter on hosts where the service does not provide one.
@@ -832,8 +838,9 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			r.mu.Lock()
 			r.state.Shortcut = state
 			r.mu.Unlock()
+			return state, nil
 		}
-		return nil, nil
+		return shortcutStatus{}, nil
 	case "retry-login":
 		select {
 		case <-r.nativeReady:

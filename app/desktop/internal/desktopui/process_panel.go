@@ -368,11 +368,18 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	q.live, q.entries, q.rows = nil, nil, nil
 }
 
-// SetExternalShortcut exposes the tray's registration receipt without owning a
-// second global registration in the GUI process.
-func (s *Desktop) SetExternalShortcut(status func() (string, string), retry func()) {
-	s.d.quickShortcutStatus = status
-	s.d.retryQuickShortcut = retry
+// GlobalShortcutConflict describes one global shortcut binding that failed to
+// register with the operating system.
+type GlobalShortcutConflict struct {
+	ActionID string
+	Binding  string
+}
+
+// SetExternalShortcut exposes the tray's global shortcut conflict receipt
+// without owning a second global registration in the GUI process.
+func (s *Desktop) SetExternalShortcut(conflicts func() []GlobalShortcutConflict, retry func()) {
+	s.d.globalShortcutConflicts = conflicts
+	s.d.retryGlobalShortcuts = retry
 }
 
 // OpenFromPanel navigates the main window to a route requested by the quick

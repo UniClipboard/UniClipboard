@@ -44,11 +44,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	warnTone := desktopkit.StatusWarning
 	critTone := desktopkit.StatusCritical
 	qpWarn := d.shortcuts.status == "denied"
-	if !qpWarn && d.quickShortcutStatus != nil {
-		if _, msg := d.quickShortcutStatus(); msg != "" {
-			qpWarn = true
-		}
-	}
+	shortcutConflict := d.hasGlobalShortcutConflicts()
 	storageWarn := d.storage.message != ""
 	diagActive := d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil)
 	var cloudIndicator *desktopkit.StatusTone
@@ -73,6 +69,10 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 			case "cloud":
 				if cloudIndicator != nil {
 					it.Indicator = cloudIndicator
+				}
+			case "shortcuts":
+				if shortcutConflict {
+					it.Indicator = &critTone
 				}
 			case "quickPanel":
 				if qpWarn {

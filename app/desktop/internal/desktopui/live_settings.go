@@ -335,35 +335,6 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 					changed = true
 				}
 			})
-			if d.quickShortcutStatus != nil {
-				effective, message := d.quickShortcutStatus()
-				desc := d.tr("显示系统全局快捷键实际注册结果。")
-				if message != "" {
-					desc = message
-				}
-				k.SettingsRow(c.Key("shortcut-status"), desktopkit.SettingsRowProps{
-					Label:       d.tr("当前注册状态"),
-					Description: desc,
-				}, nil, func() {
-					if message != "" {
-						pillText := d.tr("注册冲突")
-						if effective != "" {
-							pillText = d.tr("注册冲突 · 仍为 ") + effective
-						}
-						settingsPill(c.Key("conflict-pill"), k, pillText, desktopkit.StatusWarning, true, false)
-						if k.Button(c.Key("retry-shortcut"), d.tr("重试注册快捷键"), desktopkit.ButtonProps{
-							Size:     desktopkit.SizeSmall,
-							Disabled: l.showBusy(),
-						}).Clicked() && !l.busy && d.retryQuickShortcut != nil {
-							d.retryQuickShortcut()
-						}
-					} else if effective != "" {
-						settingsPill(c.Key("active-pill"), k, d.tr("已注册：")+effective, desktopkit.StatusPositive, true, false)
-					} else {
-						settingsPill(c.Key("off-pill"), k, d.tr("已关闭"), desktopkit.StatusNeutral, true, false)
-					}
-				})
-			}
 			k.SettingsRow(c.Key("preview-quick-panel"), desktopkit.SettingsRowProps{
 				Label:       d.tr("预览快捷面板"),
 				Description: d.tr("立即打开快捷面板查看当前外观与键盘交互。"),

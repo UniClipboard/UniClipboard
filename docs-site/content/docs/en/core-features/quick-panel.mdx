@@ -80,7 +80,7 @@ Temporary session shortcuts live in the **Floating Stack (active session only)**
 - **Paste current item** (`stack.paste`): defaults to `⌘⌃⇧V` / `Ctrl+Alt+Shift+V`
 - **Exit Floating Stack** (`stack.exit`): defaults to `Esc`
 
-Settings rejects bindings that conflict or share a prefix within the same scope. If the OS rejects registering a new shortcut, unic keeps the previously active binding, displays the registration result in **Settings > Quick Panel**, and lets you click Retry.
+Settings rejects bindings that conflict or share a prefix within the same scope. System-wide global shortcuts register independently per key combination so a conflict on one shortcut does not prevent other global shortcuts from working; whenever a registration conflict exists, a red-dot indicator appears on the **Shortcuts** entry in the Settings sidebar and on the Activity Rail Settings icon, and **Settings > Shortcuts > Global shortcuts** highlights each conflicting action and key combination alongside a Retry button in the group footer.
 
 ## Wayland compositor shortcuts
 

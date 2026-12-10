@@ -89,3 +89,16 @@ Present a transparent Red vs Green comparison table covering:
 - **Efficiency targets**:
   - Meaningful reduction in `TotInTok` and `RespLines` (typically ≥ 25–40%).
   - Equal or lower `Tools` / `Turns`.
+
+## Suite Lifecycle & Maintenance
+
+Reusable suites live under `.agents/skills/doc-recall-eval/suites/` (starting with `suites/unic-core-v1.md`, 12 questions / 48 assertions).
+
+- **Event-driven updates only** (update a suite when one of these 4 events occurs):
+  1. A contract or architecture PR changes semantics covered by a question's `Source docs` → update the affected Ground-Truth assertions in the same PR.
+  2. A recurring agent mistake lands in `LESSONS.md` or gets promoted to Layer 2 → add a **Group B** regression question (integrate with `knowledge-loop`).
+  3. A living doc grows past 800 lines and is queued for splitting → add 2–4 targeted questions (or a temporary `suite-<topic>.md`) before running Red.
+  4. A feature is deprecated or a decision is archived → remove obsolete questions (never link `docs/decisions/archive/`).
+- **Mid-A/B freeze rule**: Never modify prompts or assertions between Red and Green of the same evaluation run.
+- **Versioned comparability**: Bump the suite version (`v1` → `v2`) whenever questions or assertions change; only compare Red vs Green within the same suite version.
+- **Keep core suites lean**: Cap permanent regression suites at 10–15 questions so a full `flash_lite` run completes in under a minute.

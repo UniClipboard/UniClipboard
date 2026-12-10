@@ -1,7 +1,7 @@
 # Suite: unic-core-v1
 
 - **Version**: `v1` (frozen 2026-12-10)
-- **Verified**: `ec16a8f4f`
+- **Verified**: `2a44b489d`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 12 questions × 4 objective boolean assertions = **48 assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`).

@@ -541,6 +541,8 @@ def _is_tier0_file(path: str) -> bool:
         return True
     if any(path.startswith(prefix) for prefix in TIER0_PREFIXES):
         return True
+    if path.startswith("docs-site/public/images/docs/") and path.lower().endswith(".png"):
+        return True
     return _is_test_file(path)
 
 

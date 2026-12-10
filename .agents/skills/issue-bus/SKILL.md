@@ -77,6 +77,7 @@ python3 tools/issuebus/issuebus.py scan --check-ci --max-in-flight 3
 
 4. **Open the PR according to Tier eligibility**
    - After verification and escalation checks pass, run `python3 tools/issuebus/issuebus.py check-automerge --base origin/main` on the final diff before opening the PR.
+   - PNG screenshots under `docs-site/public/images/docs/` count as Tier 0 documentation assets. The usual file and line limits and denylist still apply.
    - For `eligible: true`, open the PR ready for review. If the fix already has a draft PR, mark it ready for review. The [PR auto-merge workflow](../../../.github/workflows/pr-automerge.yml) handles squash merge after hosted checks and review gates pass.
    - For `eligible: false`, open a draft PR for review. Leave merge execution to a maintainer and publication to the separate release workflow.
    - Include `Fixes #<num>` and the verification results in either PR. Run `transition --issue <num> --state pr_opened --owner "lody:<session-id>" --pr <pr-num> --body "<PR link and verification summary>"` to set `status:ready-for-test`.

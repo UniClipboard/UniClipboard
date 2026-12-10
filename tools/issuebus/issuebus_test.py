@@ -323,6 +323,22 @@ class IssueBusTest(unittest.TestCase):
         self.assertTrue(res["eligible"])
         self.assertEqual(res["tier"], "tier0")
 
+    def test_automerge_tier0_allows_png_documentation_screenshots(self) -> None:
+        pages = [
+            "docs-site/content/docs/en/getting-started/quick-start.mdx",
+            "docs-site/content/docs/zh/getting-started/quick-start.mdx",
+        ]
+        screenshot = "docs-site/public/images/docs/core-features/android-sync-settings.png"
+        res = issuebus.evaluate_automerge([*pages, screenshot], changed_lines=4)
+        self.assertTrue(res["eligible"])
+        self.assertEqual(res["tier"], "tier0")
+
+        for asset in ("docs-site/public/images/docs/embed.js", "docs-site/public/images/banner.png"):
+            with self.subTest(asset=asset):
+                res = issuebus.evaluate_automerge([*pages, asset], changed_lines=4)
+                self.assertFalse(res["eligible"])
+                self.assertEqual(res["tier"], "manual")
+
     def test_automerge_tier1_allows_small_fix_with_regression_test(self) -> None:
         res = issuebus.evaluate_automerge(
             ["internal/history/cleanup.go", "internal/history/cleanup_test.go"],

@@ -214,8 +214,8 @@ type viewState struct {
 
 	language                                                            string
 	preferredLanguages                                                  []string
-	quickShortcutStatus                                                 func() (string, string)
-	retryQuickShortcut                                                  func()
+	globalShortcutConflicts                                             func() []GlobalShortcutConflict
+	retryGlobalShortcuts                                                func()
 	live                                                                *liveState
 	extAPI                                                              externalAPISettingsState
 	tagEditor                                                           tagEditorState

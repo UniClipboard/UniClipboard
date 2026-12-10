@@ -772,9 +772,12 @@ The panel submits bounded interaction measurements to the current profile's
 
 Settings > Shortcuts records one or two key combinations and groups actions by
 where they run. Window navigation, history actions and quick-panel actions read
-the current profile preferences. The tray registers system-wide bindings and
-preserves the previous set if the operating system refuses a replacement.
-Settings > Quick Panel shows the registration result and lets the user retry.
+the current profile preferences. The tray registers each system-wide key
+independently so a conflict on one global shortcut does not block unrelated
+global bindings; any failed global bindings are surfaced per action and per key
+chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
+the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
+Quick Panel no longer displays a shortcut registration status or conflict row.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 

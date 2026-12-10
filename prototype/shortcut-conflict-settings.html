@@ -1,0 +1,1384 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Unic · 全局快捷键冲突提示重设计原型（Issue #2933）</title>
+<!--
+  Interactive HTML prototype for Issue #2933:
+    1. Move global shortcut conflict warnings from "Settings → Quick Panel" to "Settings → Shortcuts".
+    2. Remove the "Registration status / Conflict / Retry" row and logic from "Settings → Quick Panel".
+    3. Show per-action & per-binding conflict status inside "Settings → Shortcuts → Global shortcuts",
+       with a conditional footer bar for "Retry shortcut registration".
+    4. Show a red dot indicator (StatusCritical) on the "Shortcuts" sidebar entry whenever any global
+       shortcut has a registration conflict.
+  Open directly in any browser. Zero external dependencies.
+-->
+<style>
+:root {
+  /* BoardUI v2 Light Surface Hierarchy */
+  --bg-canvas-outer: #e7e7eb;
+  --bg-rail: #efeff2;
+  --bg-sidebar: #f6f6f8;
+  --bg-nav-active: #ffffff;
+  --bg-nav-hover: #ededf0;
+  --bg-workspace: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-subtle: #f7f7f9;
+  --bg-inset: #f2f2f5;
+  --bg-tertiary: #ececef;
+
+  --sep: #ececef;
+  --border-sidebar: #e5e5e8;
+  --card-border: #e4e4e8;
+  --border-btn: #dcdce2;
+  --border-hover: #c5c5cd;
+
+  --text-primary: #111114;
+  --text-secondary: #686870;
+  --text-tertiary: #96969e;
+
+  --accent-50: #f0f6ff;
+  --accent-100: #dbeafe;
+  --accent-200: #bfd8ff;
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+
+  /* Semantic status tokens */
+  --ok-bg: #eaf9d0;
+  --ok-fg: #2f5700;
+  --ok-dot: #5ea500;
+  --warn-bg: #fffbeb;
+  --warn-pill-bg: #fef3c7;
+  --warn-fg: #92400e;
+  --warn-border: #fde68a;
+  --warn-dot: #d97706;
+  --info-bg: #eff6ff;
+  --info-fg: #1d4ed8;
+  --info-border: #bfdbfe;
+  --err-bg: #fff1f2;
+  --err-pill-bg: #ffe4e6;
+  --err-fg: #be123c;
+  --err-border: #fda4af;
+  --err-chip-bg: #fff5f6;
+  --danger: #d92d20;
+
+  --sw-off: #dcdce0;
+  --sw-on-start: #2b7fff;
+  --sw-on-end: #155dfc;
+
+  --shadow-window: 0 24px 64px rgba(0,0,0,.13), 0 0 0 1px rgba(0,0,0,.07);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.03);
+  --shadow-nav: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px rgba(0,0,0,.04);
+  --shadow-pop: 0 12px 32px rgba(0,0,0,.14), 0 0 0 1px rgba(0,0,0,.06);
+}
+
+[data-theme="dark"] {
+  --bg-canvas-outer: #09090b;
+  --bg-rail: #121214;
+  --bg-sidebar: #161618;
+  --bg-nav-active: rgba(255,255,255,.10);
+  --bg-nav-hover: rgba(255,255,255,.05);
+  --bg-workspace: #1d1d20;
+  --bg-card: #242428;
+  --bg-card-subtle: #1f1f23;
+  --bg-inset: #19191c;
+  --bg-tertiary: #2d2d33;
+
+  --sep: rgba(255,255,255,.075);
+  --border-sidebar: rgba(255,255,255,.08);
+  --card-border: rgba(255,255,255,.09);
+  --border-btn: rgba(255,255,255,.14);
+  --border-hover: rgba(255,255,255,.24);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9c9ca6;
+  --text-tertiary: #6e6e78;
+
+  --accent-50: rgba(43,127,255,.14);
+  --accent-100: rgba(43,127,255,.22);
+  --accent-200: rgba(77,160,255,.36);
+  --accent-500: #4da0ff;
+  --accent-600: #3b8eff;
+
+  --ok-bg: rgba(94,165,0,.22);
+  --ok-fg: #a3e635;
+  --ok-dot: #84cc16;
+  --warn-bg: rgba(217,119,6,.14);
+  --warn-pill-bg: rgba(245,158,11,.20);
+  --warn-fg: #fbbf24;
+  --warn-border: rgba(245,158,11,.32);
+  --warn-dot: #f59e0b;
+  --info-bg: rgba(43,127,255,.14);
+  --info-fg: #7cb8ff;
+  --info-border: rgba(77,160,255,.30);
+  --err-bg: rgba(244,63,94,.12);
+  --err-pill-bg: rgba(244,63,94,.20);
+  --err-fg: #fda4af;
+  --err-border: rgba(244,63,94,.42);
+  --err-chip-bg: rgba(244,63,94,.14);
+  --danger: #f87171;
+
+  --sw-off: #3a3a42;
+  --sw-on-start: #3b8eff;
+  --sw-on-end: #2563eb;
+
+  --shadow-window: 0 28px 72px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.09);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.22);
+  --shadow-nav: none;
+  --shadow-pop: 0 16px 40px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.10);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg-canvas-outer);
+  color: var(--text-primary);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background .18s ease, color .18s ease;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { display: block; flex: none; }
+
+/* ---------------- Top Review Toolbar ---------------- */
+.proto-bar {
+  position: sticky; top: 0; z-index: 40;
+  background: color-mix(in srgb, var(--bg-workspace) 92%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-sidebar);
+  padding: 9px 20px;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.proto-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.proto-title {
+  font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 7px;
+  margin-right: 4px;
+}
+.proto-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-50); color: var(--accent-600); border: 1px solid var(--accent-200);
+}
+.proto-grp { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.proto-lbl { font-size: 11.5px; color: var(--text-secondary); margin-right: 3px; }
+.chip {
+  border: 1px solid var(--border-btn);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.chip:hover { border-color: var(--border-hover); background: var(--bg-card-subtle); }
+.chip.on {
+  background: var(--accent-500);
+  border-color: var(--accent-500);
+  color: #fff;
+  font-weight: 500;
+}
+.proto-sp { flex: 1; }
+.proto-hint {
+  font-size: 11.5px; color: var(--text-secondary);
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+}
+.proto-hint b { color: var(--text-primary); font-weight: 600; }
+
+/* ---------------- Stage & Desktop Window ---------------- */
+.stage {
+  display: flex; justify-content: center; align-items: flex-start;
+  padding: 22px 20px 56px;
+}
+.app-window {
+  width: 1080px; height: 700px;
+  max-width: calc(100vw - 40px);
+  background: var(--bg-workspace);
+  border-radius: 14px;
+  box-shadow: var(--shadow-window);
+  display: flex;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ---------------- Activity Rail (far left 52px) ---------------- */
+.rail {
+  width: 52px; flex: none;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border-sidebar);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 12px 0 12px;
+  user-select: none;
+}
+.rail-lights {
+  display: flex; flex-direction: column; gap: 5px; align-items: center;
+  margin-bottom: 14px;
+}
+.rail-logo {
+  width: 28px; height: 28px; border-radius: 8px;
+  background: linear-gradient(135deg, #2b7fff, #155dfc);
+  color: #fff; font-weight: 800; font-size: 13px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(21,93,252,.28);
+  margin-bottom: 14px;
+}
+.rail-btn {
+  width: 36px; height: 36px; border-radius: 9px;
+  border: 0; background: transparent; color: var(--text-secondary);
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+  margin-bottom: 4px;
+  transition: background .12s, color .12s;
+}
+.rail-btn:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+.rail-btn.on {
+  background: var(--bg-nav-active);
+  color: var(--accent-500);
+  box-shadow: var(--shadow-nav);
+}
+.rail-dot {
+  position: absolute; top: 5px; right: 5px;
+  width: 7px; height: 7px; border-radius: 50%;
+  border: 1.5px solid var(--bg-rail);
+}
+.rail-btn.on .rail-dot { border-color: var(--bg-nav-active); }
+.rail-dot.crit { background: var(--danger); }
+.rail-dot.warn { background: var(--warn-dot); }
+.rail-sp { flex: 1; }
+
+/* ---------------- Settings Sidebar ---------------- */
+.sidebar {
+  width: 214px; flex: none;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-sidebar);
+  display: flex; flex-direction: column;
+  user-select: none;
+}
+.sb-top {
+  height: 46px; padding: 0 14px;
+  display: flex; align-items: center; justify-content: space-between;
+  flex: none;
+}
+.sb-top-title { font-size: 14px; font-weight: 700; color: var(--text-primary); }
+.sb-scroll {
+  flex: 1; overflow-y: auto; padding: 2px 10px 12px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.sb-sec-lbl {
+  font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  padding: 10px 10px 4px; letter-spacing: .02em;
+}
+.sb-sec-lbl:first-child { padding-top: 2px; }
+.nav-item {
+  width: 100%; height: 32px; padding: 0 10px;
+  border: 0; background: transparent; border-radius: 8px;
+  display: flex; align-items: center; gap: 9px;
+  font-size: 13px; color: var(--text-primary);
+  text-align: left;
+  transition: background .1s;
+}
+.nav-item:hover { background: var(--bg-nav-hover); }
+.nav-item.on {
+  background: var(--bg-nav-active);
+  box-shadow: var(--shadow-nav);
+  font-weight: 600;
+}
+.nav-item .nav-ic { width: 16px; height: 16px; color: var(--text-secondary); }
+.nav-item.on .nav-ic { color: var(--accent-500); }
+.nav-item .nav-lbl { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-item .nav-dot {
+  width: 7px; height: 7px; border-radius: 50%; flex: none;
+}
+.nav-item .nav-dot.crit { background: var(--danger); }
+.nav-item .nav-dot.warn { background: var(--warn-dot); }
+
+/* ---------------- Main Settings Pane ---------------- */
+.main-pane {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  background: var(--bg-workspace);
+}
+.pane-header {
+  height: 46px; flex: none;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 10px;
+}
+.pane-title {
+  font-size: 15px; font-weight: 700; margin: 0;
+  display: flex; align-items: center; gap: 8px;
+}
+.pane-sp { flex: 1; }
+.pane-scroll {
+  flex: 1; overflow-y: auto;
+  padding: 22px 28px 44px;
+}
+.pane-scroll::-webkit-scrollbar { width: 8px; }
+.pane-scroll::-webkit-scrollbar-thumb { background: var(--bg-tertiary); border-radius: 4px; }
+
+.settings-col {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex; flex-direction: column; gap: 22px;
+}
+
+/* ---------------- BoardUI SettingsGroup & SettingsRow ---------------- */
+.s-group { display: flex; flex-direction: column; }
+.s-group-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 0 4px 8px;
+}
+.s-group-title {
+  font-size: 12px; font-weight: 600; color: var(--text-secondary);
+  margin: 0; display: flex; align-items: center; gap: 7px;
+}
+.s-group-body {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  overflow: visible;
+}
+/* round inner corners cleanly */
+.s-group-body > :first-child { border-top-left-radius: 11px; border-top-right-radius: 11px; }
+.s-group-body > :last-child { border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }
+
+.s-row {
+  min-height: 52px;
+  padding: 11px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  position: relative;
+}
+.s-row + .s-row,
+.s-row + .s-foot-bar,
+.s-strip + .s-row,
+.s-row + .s-strip {
+  border-top: 1px solid var(--sep);
+}
+.s-row.conflict-row {
+  background: color-mix(in srgb, var(--err-bg) 42%, var(--bg-card));
+}
+.s-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.s-row-label {
+  font-size: 13px; font-weight: 500; color: var(--text-primary);
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+}
+.s-row-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.s-row-desc.err { color: var(--err-fg); }
+.s-row-ctl {
+  display: flex; align-items: center; gap: 6px; flex: none;
+  justify-content: flex-end;
+}
+
+.s-foot-bar {
+  padding: 10px 16px;
+  background: var(--bg-card-subtle);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.s-foot-bar.err-bar {
+  background: color-mix(in srgb, var(--err-bg) 60%, var(--bg-card-subtle));
+}
+.s-foot-msg {
+  font-size: 12px; color: var(--text-secondary); flex: 1; min-width: 180px;
+  display: flex; align-items: center; gap: 7px;
+}
+.s-foot-msg.err { color: var(--err-fg); }
+.s-foot-btns { display: flex; align-items: center; gap: 8px; flex: none; margin-left: auto; }
+
+/* ---------------- BoardUI Controls ---------------- */
+.btn {
+  height: 30px; padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-btn);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12.5px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  white-space: nowrap;
+  transition: background .12s, border-color .12s, opacity .12s;
+}
+.btn:hover:not(:disabled) { background: var(--bg-card-subtle); border-color: var(--border-hover); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn.sm { height: 27px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+.btn.primary {
+  background: var(--accent-500); border-color: var(--accent-500); color: #fff;
+}
+.btn.primary:hover:not(:disabled) { background: var(--accent-600); border-color: var(--accent-600); }
+.btn.subtle {
+  border-color: transparent; background: transparent; color: var(--text-secondary);
+}
+.btn.subtle:hover:not(:disabled) { background: var(--bg-nav-hover); color: var(--text-primary); }
+.btn.icon-only { width: 27px; height: 27px; padding: 0; border-radius: 7px; }
+
+/* Shortcut Key Chip Button */
+.kbd-cluster {
+  display: inline-flex; align-items: center; gap: 6px; flex-wrap: nowrap;
+}
+.kbd-chip {
+  height: 27px; padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border-btn);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 5px;
+  white-space: nowrap;
+  transition: border-color .12s, background .12s;
+}
+.kbd-chip:hover { border-color: var(--border-hover); background: var(--bg-card-subtle); }
+.kbd-chip.empty { color: var(--text-secondary); }
+.kbd-chip.add { padding: 0 8px; color: var(--text-secondary); }
+.kbd-chip.conflict {
+  border-color: var(--err-border);
+  background: var(--err-chip-bg);
+  color: var(--err-fg);
+}
+.kbd-chip.conflict:hover {
+  border-color: var(--danger);
+}
+.kbd-chip .chip-dot {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--danger); flex: none;
+}
+
+.select {
+  height: 30px; padding: 0 28px 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-btn);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  cursor: pointer;
+}
+.select:hover:not(:disabled) { border-color: var(--border-hover); }
+
+/* BoardUI Switch */
+.switch {
+  width: 36px; height: 21px; border-radius: 11px; border: 0; padding: 2px;
+  background: var(--sw-off); position: relative; flex: none;
+  transition: background .16s ease;
+}
+.switch::after {
+  content: ""; display: block; width: 17px; height: 17px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.22);
+  transform: translateX(0); transition: transform .16s cubic-bezier(.32,.72,0,1);
+}
+.switch.on { background: linear-gradient(180deg, var(--sw-on-start), var(--sw-on-end)); }
+.switch.on::after { transform: translateX(15px); }
+
+/* Semantic Pills */
+.pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 21px; padding: 0 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; white-space: nowrap;
+  background: var(--bg-tertiary); color: var(--text-secondary);
+}
+.pill .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-tertiary); }
+.pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.pill.ok .dot { background: var(--ok-dot); }
+.pill.warn { background: var(--warn-pill-bg); color: var(--warn-fg); }
+.pill.warn .dot { background: var(--warn-dot); }
+.pill.err { background: var(--err-pill-bg); color: var(--err-fg); }
+.pill.err .dot { background: var(--danger); }
+
+/* Popover for Shortcut Recording & More Menu */
+.pop-anchor { position: relative; display: inline-flex; }
+.popover {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 60;
+  width: 286px;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--bg-workspace);
+  border: 1px solid var(--border-btn);
+  box-shadow: var(--shadow-pop);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.pop-keys {
+  min-height: 32px; padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--accent-500);
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.pop-key-badge {
+  height: 24px; padding: 0 8px; border-radius: 5px;
+  border: 1px solid var(--border-btn); background: var(--bg-card);
+  font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center;
+}
+.pop-presets {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+}
+.pop-preset-btn {
+  font-size: 11px; padding: 2px 7px; border-radius: 5px;
+  border: 1px solid var(--border-btn); background: var(--bg-card-subtle);
+  color: var(--text-secondary);
+}
+.pop-preset-btn:hover { color: var(--text-primary); border-color: var(--border-hover); }
+.pop-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.pop-hint { font-size: 11px; color: var(--text-secondary); }
+.pop-btns { display: flex; gap: 6px; }
+
+.menu-pop {
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 60;
+  min-width: 128px; padding: 4px;
+  border-radius: 9px;
+  background: var(--bg-workspace);
+  border: 1px solid var(--border-btn);
+  box-shadow: var(--shadow-pop);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.menu-item {
+  border: 0; background: transparent; color: var(--text-primary);
+  height: 28px; padding: 0 10px; border-radius: 6px;
+  font-size: 12px; text-align: left;
+  display: flex; align-items: center; gap: 7px;
+}
+.menu-item:hover:not(:disabled) { background: var(--bg-nav-hover); }
+.menu-item:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Diff Callout for Quick Panel removed row */
+.removed-callout {
+  margin: 0 16px 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-hover);
+  background: var(--bg-card-subtle);
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.removed-callout s { opacity: .75; }
+
+/* Toast */
+.toast {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  z-index: 80;
+  padding: 8px 14px; border-radius: 999px;
+  background: var(--text-primary); color: var(--bg-workspace);
+  font-size: 12px; font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0,0,0,.22);
+  display: flex; align-items: center; gap: 7px;
+  opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(-4px); }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinning { animation: spin .75s linear infinite; }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="proto-row">
+    <div class="proto-title">
+      Unic Desktop · 全局快捷键冲突重设计
+      <span class="proto-badge">Issue #2933 原型</span>
+    </div>
+
+    <div class="proto-grp">
+      <span class="proto-lbl">冲突场景:</span>
+      <button class="chip on" data-scenario="issue2933">Issue #2933（悬浮收集冲突）</button>
+      <button class="chip" data-scenario="multi">多项冲突（2 项）</button>
+      <button class="chip" data-scenario="partial">多绑定部分冲突</button>
+      <button class="chip" data-scenario="none">全部正常（无冲突）</button>
+    </div>
+
+    <div class="proto-sp"></div>
+
+    <div class="proto-grp">
+      <span class="proto-lbl">平台:</span>
+      <button class="chip on" data-os="windows">Windows</button>
+      <button class="chip" data-os="darwin">macOS</button>
+    </div>
+
+    <div class="proto-grp">
+      <span class="proto-lbl">主题:</span>
+      <button class="chip on" data-theme-btn="light">浅色</button>
+      <button class="chip" data-theme-btn="dark">深色</button>
+    </div>
+
+    <div class="proto-grp">
+      <button class="chip" id="toggle-diff-btn" title="在快捷面板页显示已移除行的标注">显示移除标注</button>
+    </div>
+  </div>
+  <div class="proto-hint">
+    <span>① 侧栏<b>「快捷键」</b>入口在冲突时显示<b>红点</b></span>
+    <span>② 冲突精确标到具体<b>全局快捷键行 &amp; 组合键芯片</b>，点击芯片可直接重录或清除</span>
+    <span>③ <b>「快捷面板」</b>页已移除「当前注册状态 / 冲突 / 重试」行及逻辑</span>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="app-window" id="app">
+    <!-- Far-left Activity Rail -->
+    <nav class="rail" aria-label="主导航">
+      <div class="rail-logo">U</div>
+      <button class="rail-btn" title="历史记录" onclick="toast('当前原型聚焦「设置」工作区')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+      </button>
+      <button class="rail-btn" title="设备" onclick="toast('当前原型聚焦「设置」工作区')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      </button>
+      <button class="rail-btn" title="插件" onclick="toast('当前原型聚焦「设置」工作区')">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <div class="rail-sp"></div>
+      <button class="rail-btn on" title="设置" id="rail-settings-btn">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="rail-dot crit" id="rail-settings-dot" style="display:none"></span>
+      </button>
+    </nav>
+
+    <!-- Settings Sidebar -->
+    <aside class="sidebar">
+      <div class="sb-top">
+        <span class="sb-top-title">设置</span>
+      </div>
+      <div class="sb-scroll" id="sidebar-nav"></div>
+    </aside>
+
+    <!-- Main Settings Pane -->
+    <main class="main-pane">
+      <header class="pane-header">
+        <h1 class="pane-title" id="pane-title">快捷键</h1>
+        <div class="pane-sp"></div>
+        <div id="pane-header-extra"></div>
+      </header>
+      <div class="pane-scroll">
+        <div class="settings-col" id="pane-body"></div>
+      </div>
+    </main>
+
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+const ICONS = {
+  settings: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  sun: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+  keyboard: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M10 13h.01M14 13h.01M18 13h.01M8 16h8"/></svg>',
+  quickPanel: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9h10M7 13h6"/></svg>',
+  chat: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+  globe: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+  sync: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+  code: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>',
+  folder: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  shield: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  info: '<svg class="nav-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>',
+  more: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/></svg>',
+  retry: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>',
+  alert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+};
+
+const SIDEBAR_SECTIONS = [
+  {
+    title: '常规与体验',
+    items: [
+      { id: 'general', label: '通用', icon: 'settings' },
+      { id: 'appearance', label: '外观', icon: 'sun' },
+      { id: 'shortcuts', label: '快捷键', icon: 'keyboard' },
+      { id: 'quickPanel', label: '快捷面板', icon: 'quickPanel' },
+      { id: 'notifications', label: '通知', icon: 'chat' },
+    ],
+  },
+  {
+    title: '同步与数据',
+    items: [
+      { id: 'cloud', label: '云服务', icon: 'globe' },
+      { id: 'sync', label: '同步', icon: 'sync' },
+      { id: 'external-api', label: '外部接口', icon: 'code' },
+      { id: 'storage', label: '存储与备份', icon: 'folder' },
+    ],
+  },
+  {
+    title: '排错与系统',
+    items: [
+      { id: 'diagnostics', label: '诊断与隐私', icon: 'shield' },
+      { id: 'about', label: '关于', icon: 'info' },
+    ],
+  },
+];
+
+const state = {
+  tab: 'shortcuts',
+  os: 'windows',
+  scenario: 'issue2933',
+  showDiff: false,
+  retrying: false,
+  // active bindings per global action
+  bindings: {},
+  // map of chord -> conflict reason (simulated OS-level occupied hotkeys)
+  occupiedChords: new Set(),
+  // UI states
+  editor: null, // { actionId, index, draft }
+  menuActionId: null,
+  // Quick panel prefs
+  qpDoubleTap: 'control',
+  qpPosition: 'caret',
+  qpInterceptPaste: true,
+};
+
+function defaultGlobalBindings(os) {
+  if (os === 'darwin') {
+    return {
+      'global.toggleQuickPanel': ['⌘ ⌃ V'],
+      'global.showMainWindow': [],
+      'global.showFavoritePanel': [],
+      'global.toggleFloatingStack': ['⌘ ⌃ C'],
+    };
+  }
+  return {
+    'global.toggleQuickPanel': ['Ctrl + `'],
+    'global.showMainWindow': [],
+    'global.showFavoritePanel': [],
+    'global.toggleFloatingStack': ['Ctrl + Alt + C'],
+  };
+}
+
+function applyScenario(scenario) {
+  state.scenario = scenario;
+  state.editor = null;
+  state.menuActionId = null;
+  const base = defaultGlobalBindings(state.os);
+  state.bindings = JSON.parse(JSON.stringify(base));
+  state.occupiedChords = new Set();
+
+  if (scenario === 'issue2933') {
+    // User's toggleQuickPanel works, but Floating Stack default is occupied by another app
+    const stackKey = state.os === 'darwin' ? '⌘ ⌃ C' : 'Ctrl + Alt + C';
+    state.occupiedChords.add(stackKey);
+  } else if (scenario === 'multi') {
+    const qpKey = state.os === 'darwin' ? '⌘ ⌃ V' : 'Ctrl + `';
+    const stackKey = state.os === 'darwin' ? '⌘ ⌃ C' : 'Ctrl + Alt + C';
+    state.occupiedChords.add(qpKey);
+    state.occupiedChords.add(stackKey);
+  } else if (scenario === 'partial') {
+    if (state.os === 'darwin') {
+      state.bindings['global.toggleQuickPanel'] = ['⌘ ⌃ V', '⌥ Space'];
+      state.occupiedChords.add('⌥ Space');
+    } else {
+      state.bindings['global.toggleQuickPanel'] = ['Ctrl + Alt + V', 'Win + V'];
+      state.occupiedChords.add('Win + V');
+    }
+  }
+}
+
+const GLOBAL_ACTIONS = [
+  { id: 'global.toggleQuickPanel', label: '打开快捷面板' },
+  { id: 'global.showMainWindow', label: '打开主窗口' },
+  { id: 'global.showFavoritePanel', label: '打开快捷面板并筛选已收藏' },
+  { id: 'global.toggleFloatingStack', label: '悬浮收集 / 顺序粘贴' },
+];
+
+const OTHER_SCOPES = [
+  {
+    title: '悬浮模式（仅悬浮时临时生效）',
+    items: [
+      { label: '上一张', keys: ['Shift + ←', 'Shift + ↑'] },
+      { label: '下一张', keys: ['Shift + →', 'Shift + ↓'] },
+      { label: '粘贴当前项', keysWin: ['Ctrl + Alt + Shift + V'], keysMac: ['⌘ ⌃ ⇧ V'] },
+      { label: '退出悬浮', keys: ['Esc'] },
+    ],
+  },
+  {
+    title: '主窗口',
+    items: [
+      { label: '切换设置页', keysWin: ['Ctrl + ,'], keysMac: ['⌘ ,'] },
+      { label: '打开全部历史', keysWin: ['Ctrl + 1'], keysMac: ['⌘ 1'] },
+      { label: '管理设备…', keysWin: ['Ctrl + 2'], keysMac: ['⌘ 2'] },
+    ],
+  },
+];
+
+function getGlobalConflicts() {
+  const conflicts = [];
+  for (const act of GLOBAL_ACTIONS) {
+    const keys = state.bindings[act.id] || [];
+    const bad = keys.filter(k => state.occupiedChords.has(k));
+    const ok = keys.filter(k => !state.occupiedChords.has(k));
+    if (bad.length > 0) {
+      conflicts.push({ actionId: act.id, label: act.label, bad, ok });
+    }
+  }
+  return conflicts;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function renderSidebar() {
+  const conflicts = getGlobalConflicts();
+  const hasConflict = conflicts.length > 0;
+
+  // Update Activity Rail Settings dot
+  const railDot = document.getElementById('rail-settings-dot');
+  railDot.style.display = hasConflict ? 'block' : 'none';
+
+  const nav = document.getElementById('sidebar-nav');
+  nav.innerHTML = SIDEBAR_SECTIONS.map(sec => `
+    <div class="sb-sec-lbl">${sec.title}</div>
+    ${sec.items.map(it => {
+      const active = state.tab === it.id ? 'on' : '';
+      let dotHtml = '';
+      if (it.id === 'shortcuts' && hasConflict) {
+        dotHtml = '<span class="nav-dot crit" title="存在全局快捷键冲突"></span>';
+      }
+      return `
+        <button class="nav-item ${active}" data-nav="${it.id}">
+          ${ICONS[it.icon]}
+          <span class="nav-lbl">${it.label}</span>
+          ${dotHtml}
+        </button>
+      `;
+    }).join('')}
+  `).join('');
+
+  nav.querySelectorAll('[data-nav]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-nav');
+      if (id !== 'shortcuts' && id !== 'quickPanel') {
+        toast(`「${btn.textContent.trim()}」页无改动，请查看「快捷键」与「快捷面板」`);
+        return;
+      }
+      state.tab = id;
+      state.editor = null;
+      state.menuActionId = null;
+      render();
+    });
+  });
+}
+
+function renderShortcutsPage() {
+  const conflicts = getGlobalConflicts();
+  const conflictMap = new Map(conflicts.map(c => [c.actionId, c]));
+  const totalBadChords = conflicts.reduce((n, c) => n + c.bad.length, 0);
+
+  document.getElementById('pane-title').textContent = '快捷键';
+  document.getElementById('pane-header-extra').innerHTML = '';
+
+  const groupTrailing = conflicts.length > 0
+    ? `<span class="pill err"><span class="dot"></span>${conflicts.length} 项冲突</span>`
+    : '';
+
+  const globalRowsHtml = GLOBAL_ACTIONS.map(act => {
+    const keys = state.bindings[act.id] || [];
+    const conf = conflictMap.get(act.id);
+    const hasRowConflict = Boolean(conf);
+
+    let descHtml = '';
+    if (hasRowConflict) {
+      const badList = conf.bad.map(k => `「${escapeHtml(k)}」`).join('、');
+      if (conf.ok.length > 0) {
+        const okList = conf.ok.map(k => `「${escapeHtml(k)}」`).join('、');
+        descHtml = `<div class="s-row-desc err">${badList} 已被其他应用占用，未生效（${okList} 正常生效）。</div>`;
+      } else {
+        descHtml = `<div class="s-row-desc err">${badList} 已被其他应用占用，当前未生效。</div>`;
+      }
+    }
+
+    const chipsHtml = keys.length === 0
+      ? renderChipHtml(act.id, -1, '关闭', false, true)
+      : keys.map((k, idx) => renderChipHtml(act.id, idx, k, state.occupiedChords.has(k), false)).join('') +
+        renderChipHtml(act.id, -1, '+', false, false, true);
+
+    const defaults = defaultGlobalBindings(state.os)[act.id] || [];
+    const isDefault = JSON.stringify(keys) === JSON.stringify(defaults);
+
+    const menuOpen = state.menuActionId === act.id;
+    const menuHtml = menuOpen ? `
+      <div class="menu-pop" onclick="event.stopPropagation()">
+        <button class="menu-item" ${isDefault ? 'disabled' : ''} data-menu-op="reset" data-action="${act.id}">恢复默认</button>
+        <button class="menu-item" ${keys.length === 0 ? 'disabled' : ''} data-menu-op="clear" data-action="${act.id}">清除绑定</button>
+      </div>
+    ` : '';
+
+    return `
+      <div class="s-row ${hasRowConflict ? 'conflict-row' : ''}">
+        <div class="s-row-text">
+          <div class="s-row-label">
+            <span>${act.label}</span>
+            ${hasRowConflict ? '<span class="pill err"><span class="dot"></span>冲突</span>' : ''}
+          </div>
+          ${descHtml}
+        </div>
+        <div class="s-row-ctl">
+          <div class="kbd-cluster">${chipsHtml}</div>
+          <div class="pop-anchor">
+            <button class="btn subtle icon-only" title="更多操作" data-menu-btn="${act.id}">${ICONS.more}</button>
+            ${menuHtml}
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const footerBarHtml = conflicts.length > 0 ? `
+    <div class="s-foot-bar err-bar">
+      <div class="s-foot-msg err">
+        ${ICONS.alert}
+        <span>${totalBadChords} 个全局快捷键注册冲突，可点击上方红色组合键修改或清除，或在关闭占用应用后重试。</span>
+      </div>
+      <div class="s-foot-btns">
+        <button class="btn sm" id="retry-global-btn" ${state.retrying ? 'disabled' : ''}>
+          <span class="${state.retrying ? 'spinning' : ''}" style="display:inline-flex">${ICONS.retry}</span>
+          ${state.retrying ? '正在重试…' : '重试注册'}
+        </button>
+      </div>
+    </div>
+  ` : '';
+
+  const otherGroupsHtml = OTHER_SCOPES.map(scope => `
+    <section class="s-group">
+      <div class="s-group-head">
+        <h2 class="s-group-title">${scope.title}</h2>
+      </div>
+      <div class="s-group-body">
+        ${scope.items.map(it => {
+          const ks = it.keys || (state.os === 'darwin' ? it.keysMac : it.keysWin);
+          return `
+            <div class="s-row">
+              <div class="s-row-text"><div class="s-row-label">${it.label}</div></div>
+              <div class="s-row-ctl">
+                <div class="kbd-cluster">
+                  ${ks.map(k => `<button class="kbd-chip" onclick="toast('应用内快捷键无系统级冲突')">${escapeHtml(k)}</button>`).join('')}
+                  <button class="kbd-chip add" onclick="toast('应用内快捷键无系统级冲突')">+</button>
+                </div>
+                <button class="btn subtle icon-only" onclick="toast('更多操作')">${ICONS.more}</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `).join('');
+
+  const body = document.getElementById('pane-body');
+  body.innerHTML = `
+    <section class="s-group">
+      <div class="s-group-head">
+        <h2 class="s-group-title">全局快捷键</h2>
+        <div>${groupTrailing}</div>
+      </div>
+      <div class="s-group-body">
+        ${globalRowsHtml}
+        ${footerBarHtml}
+      </div>
+    </section>
+    ${otherGroupsHtml}
+    <div>
+      <button class="btn" id="reset-all-btn">全部恢复默认</button>
+    </div>
+  `;
+
+  bindShortcutEvents();
+}
+
+function renderChipHtml(actionId, index, label, isConflict, isEmpty, isAdd) {
+  const isEditing = state.editor && state.editor.actionId === actionId && state.editor.index === index;
+  const cls = [
+    'kbd-chip',
+    isConflict ? 'conflict' : '',
+    isEmpty ? 'empty' : '',
+    isAdd ? 'add' : '',
+  ].filter(Boolean).join(' ');
+
+  const presets = state.os === 'darwin'
+    ? ['⌘ ⇧ Space', '⌥ ⌘ V', '⌃ ⌥ K']
+    : ['Ctrl + Alt + Shift + C', 'Ctrl + Shift + V', 'Alt + Shift + Space'];
+
+  const popoverHtml = isEditing ? `
+    <div class="popover" onclick="event.stopPropagation()">
+      <div class="pop-keys">
+        ${state.editor.draft
+          ? `<span class="pop-key-badge">${escapeHtml(state.editor.draft)}</span>`
+          : '<span style="font-size:12px;color:var(--text-secondary)">按下组合键，或点下方示例…</span>'}
+      </div>
+      <div class="pop-presets">
+        ${presets.map(p => `<button class="pop-preset-btn" data-preset="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}
+      </div>
+      <div class="pop-foot">
+        <span class="pop-hint">Enter 确认 · Esc 取消</span>
+        <div class="pop-btns">
+          ${index >= 0 ? `<button class="btn sm" id="pop-remove-btn">移除</button>` : ''}
+          <button class="btn sm primary" id="pop-save-btn" ${state.editor.draft ? '' : 'disabled'}>确认</button>
+        </div>
+      </div>
+    </div>
+  ` : '';
+
+  return `
+    <span class="pop-anchor">
+      <button class="${cls}" data-chip-action="${actionId}" data-chip-index="${index}" title="${isConflict ? '此快捷键与其他应用冲突，点击修改或移除' : '点击录制快捷键'}">
+        ${isConflict ? '<span class="chip-dot"></span>' : ''}
+        <span>${escapeHtml(label)}</span>
+      </button>
+      ${popoverHtml}
+    </span>
+  `;
+}
+
+function bindShortcutEvents() {
+  document.querySelectorAll('[data-chip-action]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const actionId = btn.getAttribute('data-chip-action');
+      const index = Number(btn.getAttribute('data-chip-index'));
+      state.menuActionId = null;
+      state.editor = { actionId, index, draft: '' };
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (!state.editor) return;
+      state.editor.draft = btn.getAttribute('data-preset');
+      render();
+    });
+  });
+
+  const saveBtn = document.getElementById('pop-save-btn');
+  if (saveBtn) {
+    saveBtn.addEventListener('click', saveEditorDraft);
+  }
+  const remBtn = document.getElementById('pop-remove-btn');
+  if (remBtn) {
+    remBtn.addEventListener('click', () => {
+      const { actionId, index } = state.editor;
+      const list = [...(state.bindings[actionId] || [])];
+      list.splice(index, 1);
+      state.bindings[actionId] = list;
+      state.editor = null;
+      toast('已移除快捷键绑定并重新注册');
+      render();
+    });
+  }
+
+  document.querySelectorAll('[data-menu-btn]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const id = btn.getAttribute('data-menu-btn');
+      state.editor = null;
+      state.menuActionId = state.menuActionId === id ? null : id;
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-menu-op]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const op = btn.getAttribute('data-menu-op');
+      const id = btn.getAttribute('data-action');
+      if (op === 'clear') {
+        state.bindings[id] = [];
+        toast('已清除该全局快捷键绑定');
+      } else if (op === 'reset') {
+        state.bindings[id] = [...(defaultGlobalBindings(state.os)[id] || [])];
+        toast('已恢复默认快捷键');
+      }
+      state.menuActionId = null;
+      render();
+    });
+  });
+
+  const retryBtn = document.getElementById('retry-global-btn');
+  if (retryBtn) {
+    retryBtn.addEventListener('click', () => {
+      state.retrying = true;
+      render();
+      setTimeout(() => {
+        state.retrying = false;
+        state.occupiedChords.clear();
+        toast('重试成功：所有全局快捷键已正常注册');
+        render();
+      }, 650);
+    });
+  }
+
+  const resetAll = document.getElementById('reset-all-btn');
+  if (resetAll) {
+    resetAll.addEventListener('click', () => {
+      state.bindings = defaultGlobalBindings(state.os);
+      state.editor = null;
+      toast('已将全部快捷键恢复为默认');
+      render();
+    });
+  }
+}
+
+function saveEditorDraft() {
+  if (!state.editor || !state.editor.draft) return;
+  const { actionId, index, draft } = state.editor;
+  const list = [...(state.bindings[actionId] || [])];
+  if (index >= 0 && index < list.length) {
+    list[index] = draft;
+  } else if (!list.includes(draft)) {
+    list.push(draft);
+  }
+  state.bindings[actionId] = list;
+  state.editor = null;
+  toast(`已保存新快捷键「${draft}」并完成注册`);
+  render();
+}
+
+function renderQuickPanelPage() {
+  document.getElementById('pane-title').textContent = '快捷面板';
+  document.getElementById('pane-header-extra').innerHTML = '';
+
+  const qpKeys = state.bindings['global.toggleQuickPanel'] || [];
+  const qpValue = qpKeys[0] || '';
+  const presets = state.os === 'darwin'
+    ? ['⌘ ⌃ V', 'Ctrl + `', '⌘ ⇧ Space', '']
+    : ['Ctrl + Alt + V', 'Ctrl + `', 'Win + V', 'Ctrl + Shift + Space', ''];
+  const isCustom = qpKeys.length > 1 || (qpValue && !presets.includes(qpValue));
+
+  const removedNoteHtml = state.showDiff ? `
+    <div class="removed-callout">
+      <span><s>原「当前注册状态 / 注册冲突 / 重试注册快捷键」行</s> — 已按新设计移除，统一收敛至「快捷键」设置</span>
+      <button class="btn sm subtle" id="jump-to-shortcuts-btn">查看快捷键页 →</button>
+    </div>
+  ` : '';
+
+  const permGroupHtml = state.os === 'darwin' ? `
+    <section class="s-group">
+      <div class="s-group-head"><h2 class="s-group-title">系统权限</h2></div>
+      <div class="s-group-body">
+        <div class="s-row">
+          <div class="s-row-text">
+            <div class="s-row-label">辅助功能权限（macOS）</div>
+            <div class="s-row-desc">仅显示当前应用的系统授权状态，读取不会弹出授权框。</div>
+          </div>
+          <div class="s-row-ctl">
+            <span class="pill ok"><span class="dot"></span>已授权</span>
+          </div>
+        </div>
+        <div class="s-foot-bar">
+          <div class="s-foot-msg">授权完成后请手动点击刷新，以读取系统最新状态。</div>
+          <div class="s-foot-btns">
+            <button class="btn sm" onclick="toast('已刷新辅助功能权限状态')">刷新权限状态</button>
+            <button class="btn sm" onclick="toast('已请求打开系统设置')">打开系统设置</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  ` : '';
+
+  const body = document.getElementById('pane-body');
+  body.innerHTML = `
+    <section class="s-group">
+      <div class="s-group-head">
+        <h2 class="s-group-title">全局快捷键</h2>
+      </div>
+      <div class="s-group-body">
+        <div class="s-row">
+          <div class="s-row-text">
+            <div class="s-row-label">打开快捷面板</div>
+            <div class="s-row-desc">在常规模式运行时生效。切换后由托盘进程原子替换注册。</div>
+          </div>
+          <div class="s-row-ctl">
+            ${isCustom
+              ? `<button class="btn sm" id="edit-shortcuts-btn">编辑快捷键</button>`
+              : `<select class="select" id="qp-preset-select">
+                  ${presets.map(p => `<option value="${escapeHtml(p)}" ${p === qpValue ? 'selected' : ''}>${p || '关闭'}</option>`).join('')}
+                </select>`
+            }
+          </div>
+        </div>
+
+        <div class="s-row">
+          <div class="s-row-text">
+            <div class="s-row-label">双击修饰键打开快捷面板</div>
+          </div>
+          <div class="s-row-ctl">
+            <select class="select" id="qp-double-tap">
+              <option value="" ${state.qpDoubleTap === '' ? 'selected' : ''}>关闭</option>
+              <option value="alt" ${state.qpDoubleTap === 'alt' ? 'selected' : ''}>Option / Alt</option>
+              <option value="control" ${state.qpDoubleTap === 'control' ? 'selected' : ''}>Ctrl</option>
+              <option value="meta" ${state.qpDoubleTap === 'meta' ? 'selected' : ''}>Command / Win / Super</option>
+            </select>
+          </div>
+        </div>
+
+        ${removedNoteHtml}
+
+        <div class="s-row">
+          <div class="s-row-text">
+            <div class="s-row-label">预览快捷面板</div>
+            <div class="s-row-desc">立即打开快捷面板查看当前外观与键盘交互。</div>
+          </div>
+          <div class="s-row-ctl">
+            <button class="btn sm" onclick="toast('已打开快捷面板预览')">打开快捷面板</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="s-group">
+      <div class="s-group-head"><h2 class="s-group-title">显示位置</h2></div>
+      <div class="s-group-body">
+        <div class="s-row">
+          <div class="s-row-text">
+            <div class="s-row-label">弹出位置</div>
+            <div class="s-row-desc">选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。</div>
+          </div>
+          <div class="s-row-ctl">
+            <select class="select" id="qp-pos">
+              <option value="center" ${state.qpPosition === 'center' ? 'selected' : ''}>屏幕中央</option>
+              <option value="cursor" ${state.qpPosition === 'cursor' ? 'selected' : ''}>跟随鼠标</option>
+              <option value="caret" ${state.qpPosition === 'caret' ? 'selected' : ''}>跟随输入框</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="s-group">
+      <div class="s-group-head"><h2 class="s-group-title">悬浮模式</h2></div>
+      <div class="s-group-body">
+        <div class="s-row">
+          <div class="s-row-text">
+            <div class="s-row-label">临时接管系统粘贴键</div>
+            <div class="s-row-desc">悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。</div>
+          </div>
+          <div class="s-row-ctl">
+            <button class="switch ${state.qpInterceptPaste ? 'on' : ''}" id="qp-intercept-sw" aria-checked="${state.qpInterceptPaste}"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    ${permGroupHtml}
+  `;
+
+  const sel = document.getElementById('qp-preset-select');
+  if (sel) {
+    sel.addEventListener('change', () => {
+      state.bindings['global.toggleQuickPanel'] = sel.value ? [sel.value] : [];
+      toast(sel.value ? `已将快捷面板快捷键设为 ${sel.value}` : '已关闭快捷面板快捷键');
+      render();
+    });
+  }
+  const editBtn = document.getElementById('edit-shortcuts-btn');
+  if (editBtn) {
+    editBtn.addEventListener('click', () => { state.tab = 'shortcuts'; render(); });
+  }
+  const jumpBtn = document.getElementById('jump-to-shortcuts-btn');
+  if (jumpBtn) {
+    jumpBtn.addEventListener('click', () => { state.tab = 'shortcuts'; render(); });
+  }
+  const dt = document.getElementById('qp-double-tap');
+  if (dt) dt.addEventListener('change', () => { state.qpDoubleTap = dt.value; });
+  const pos = document.getElementById('qp-pos');
+  if (pos) pos.addEventListener('change', () => { state.qpPosition = pos.value; });
+  const sw = document.getElementById('qp-intercept-sw');
+  if (sw) sw.addEventListener('click', () => { state.qpInterceptPaste = !state.qpInterceptPaste; render(); });
+}
+
+function render() {
+  renderSidebar();
+  if (state.tab === 'shortcuts') {
+    renderShortcutsPage();
+  } else {
+    renderQuickPanelPage();
+  }
+}
+
+// Keyboard recording support inside popover
+document.addEventListener('keydown', e => {
+  if (!state.editor) return;
+  if (e.key === 'Escape') {
+    state.editor = null;
+    render();
+    return;
+  }
+  if (e.key === 'Enter' && state.editor.draft) {
+    saveEditorDraft();
+    return;
+  }
+  const mods = [];
+  if (e.ctrlKey) mods.push(state.os === 'darwin' ? '⌃' : 'Ctrl');
+  if (e.altKey) mods.push(state.os === 'darwin' ? '⌥' : 'Alt');
+  if (e.shiftKey) mods.push(state.os === 'darwin' ? '⇧' : 'Shift');
+  if (e.metaKey) mods.push(state.os === 'darwin' ? '⌘' : 'Win');
+  const ignore = new Set(['Control', 'Alt', 'Shift', 'Meta']);
+  if (mods.length > 0 && !ignore.has(e.key)) {
+    e.preventDefault();
+    const keyLabel = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    state.editor.draft = state.os === 'darwin'
+      ? `${mods.join(' ')} ${keyLabel}`
+      : `${mods.join(' + ')} + ${keyLabel}`;
+    render();
+  }
+});
+
+// Close popovers on outside click
+document.addEventListener('click', () => {
+  if (state.editor || state.menuActionId) {
+    state.editor = null;
+    state.menuActionId = null;
+    render();
+  }
+});
+
+// Top toolbar controls
+document.querySelectorAll('[data-scenario]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-scenario]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    applyScenario(btn.getAttribute('data-scenario'));
+    render();
+  });
+});
+
+document.querySelectorAll('[data-os]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-os]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    state.os = btn.getAttribute('data-os');
+    applyScenario(state.scenario);
+    render();
+  });
+});
+
+document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('[data-theme-btn]').forEach(b => b.classList.remove('on'));
+    btn.classList.add('on');
+    document.documentElement.setAttribute('data-theme', btn.getAttribute('data-theme-btn'));
+  });
+});
+
+document.getElementById('toggle-diff-btn').addEventListener('click', e => {
+  state.showDiff = !state.showDiff;
+  e.currentTarget.classList.toggle('on', state.showDiff);
+  if (state.showDiff && state.tab !== 'quickPanel') {
+    state.tab = 'quickPanel';
+  }
+  render();
+});
+
+applyScenario('issue2933');
+render();
+</script>
+</body>
+</html>

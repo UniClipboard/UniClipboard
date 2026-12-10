@@ -19,65 +19,161 @@ type globalCommand struct {
 	run           func()
 }
 
+type globalShortcutsResult struct {
+	EffectiveQuickPanel string
+	Conflicts           []shortcutConflict
+}
+
 // The tray owns the OS registrations. All methods run on the main thread.
 type globalShortcuts struct {
 	ctx      context.Context
+	register func(context.Context, string, func()) (func(), error)
 	commands []globalCommand
 	keys     map[string]func()
 	leader   string
 	deadline time.Time
 }
 
-func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers map[string]func()) error {
-	var commands []globalCommand
-	keys := map[string]func(){}
-	if !paused {
-		panelPreset := desktop.QuickPanelShortcutForPlatform()
-		for _, action := range desktopkeys.ActionsForPlatform() {
-			if action.Scope != desktopkeys.Global {
-				continue
-			}
-			values := desktopkeys.Bindings(desktop.Shortcuts, action)
-			if _, ok := desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
-				values = []string{panelPreset}
-			}
-			for _, value := range values {
-				normalized, err := desktopkeys.Normalize(value)
-				if err != nil {
-					return err
-				}
-				first, second, _ := strings.Cut(desktopkeys.Physical(normalized), " ")
-				commands = append(commands, globalCommand{first, second, handlers[action.ID]})
-				keys[first] = nil
-				if second != "" {
-					keys[second] = nil
-				}
-			}
+type plannedGlobalBinding struct {
+	actionID string
+	raw      string
+	first    string
+	second   string
+	parseErr error
+}
+
+func planGlobalBindings(desktop config.Desktop) ([]plannedGlobalBinding, []string) {
+	var planned []plannedGlobalBinding
+	var wantedOrder []string
+	wantedSet := map[string]bool{}
+	addKey := func(k string) {
+		if k == "" || wantedSet[k] {
+			return
 		}
+		wantedSet[k] = true
+		wantedOrder = append(wantedOrder, k)
 	}
-	var added []func()
-	for key := range keys {
-		if unregister := g.keys[key]; unregister != nil {
-			keys[key] = unregister
+
+	panelPreset := desktop.QuickPanelShortcutForPlatform()
+	for _, action := range desktopkeys.ActionsForPlatform() {
+		if action.Scope != desktopkeys.Global {
 			continue
 		}
-		unregister, err := registerGlobalKey(g.ctx, key, func() { g.press(key) })
-		if err != nil {
-			for _, undo := range added {
-				undo()
-			}
-			return err
+		values := desktopkeys.Bindings(desktop.Shortcuts, action)
+		if _, ok := desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
+			values = []string{panelPreset}
 		}
-		keys[key] = unregister
-		added = append(added, unregister)
+		for _, value := range values {
+			normalized, err := desktopkeys.Normalize(value)
+			if err != nil {
+				planned = append(planned, plannedGlobalBinding{actionID: action.ID, raw: value, parseErr: err})
+				continue
+			}
+			first, second, _ := strings.Cut(desktopkeys.Physical(normalized), " ")
+			planned = append(planned, plannedGlobalBinding{
+				actionID: action.ID,
+				raw:      value,
+				first:    first,
+				second:   second,
+			})
+			addKey(first)
+			addKey(second)
+		}
+	}
+	return planned, wantedOrder
+}
+
+func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers map[string]func()) globalShortcutsResult {
+	var planned []plannedGlobalBinding
+	var wantedOrder []string
+	if !paused {
+		planned, wantedOrder = planGlobalBindings(desktop)
+	}
+
+	regFn := g.register
+	if regFn == nil {
+		regFn = registerGlobalKey
+	}
+
+	// Register each key independently so a single conflicting global shortcut
+	// (e.g. another app holding Floating Stack's shortcut) does not roll back
+	// or break unrelated global shortcuts such as Open Quick Panel.
+	nextKeys := make(map[string]func(), len(wantedOrder))
+	failedKeys := map[string]bool{}
+	for _, key := range wantedOrder {
+		if unregister := g.keys[key]; unregister != nil {
+			nextKeys[key] = unregister
+			continue
+		}
+		k := key
+		unregister, err := regFn(g.ctx, k, func() { g.press(k) })
+		if err != nil {
+			failedKeys[k] = true
+			continue
+		}
+		nextKeys[k] = unregister
 	}
 	for key, unregister := range g.keys {
-		if _, keep := keys[key]; !keep {
+		if _, keep := nextKeys[key]; !keep {
 			unregister()
 		}
 	}
-	g.keys, g.commands, g.leader = keys, commands, ""
-	return nil
+
+	var (
+		commands   []globalCommand
+		conflicts  []shortcutConflict
+		panelAlive []string
+	)
+	for _, b := range planned {
+		if b.parseErr != nil || failedKeys[b.first] || (b.second != "" && failedKeys[b.second]) {
+			conflicts = append(conflicts, shortcutConflict{ActionID: b.actionID, Binding: b.raw})
+			continue
+		}
+		commands = append(commands, globalCommand{b.first, b.second, handlers[b.actionID]})
+		if b.actionID == desktopkeys.TogglePanel {
+			panelAlive = append(panelAlive, b.raw)
+		}
+	}
+
+	g.keys, g.commands, g.leader = nextKeys, commands, ""
+	return globalShortcutsResult{
+		EffectiveQuickPanel: strings.Join(panelAlive, " / "),
+		Conflicts:           conflicts,
+	}
+}
+
+func appendWinVConflict(conflicts []shortcutConflict, desktop config.Desktop) []shortcutConflict {
+	panelPreset := desktop.QuickPanelShortcutForPlatform()
+	for _, action := range desktopkeys.ActionsForPlatform() {
+		if action.Scope != desktopkeys.Global {
+			continue
+		}
+		values := desktopkeys.Bindings(desktop.Shortcuts, action)
+		if _, ok := desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
+			values = []string{panelPreset}
+		}
+		for _, value := range values {
+			normalized, err := desktopkeys.Normalize(value)
+			if err != nil {
+				continue
+			}
+			first, second, _ := strings.Cut(desktopkeys.Physical(normalized), " ")
+			if first != "super+v" && second != "super+v" {
+				continue
+			}
+			already := false
+			for _, c := range conflicts {
+				if c.ActionID == action.ID && c.Binding == value {
+					already = true
+					break
+				}
+			}
+			if !already {
+				conflicts = append(conflicts, shortcutConflict{ActionID: action.ID, Binding: value})
+			}
+		}
+	}
+	return conflicts
 }
 
 func registerGlobalKey(ctx context.Context, key string, press func()) (func(), error) {

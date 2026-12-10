@@ -1,0 +1,31 @@
+name: Native queue bot canary
+
+on:
+  pull_request_target:
+    types: [labeled]
+    branches: [ci/merge-queue-canary]
+
+permissions: {}
+
+jobs:
+  enqueue:
+    if: >-
+      github.event.label.name == 'automerge:eligible' &&
+      github.event.pull_request.head.ref == 'ci/queue-independent-canary' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.REPO_BOT_TOKEN }}
+          script: |
+            const { node_id: id, head } = context.payload.pull_request;
+            const result = await github.graphql(`
+              mutation($id: ID!, $head: GitObjectID!) {
+                enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
+                  mergeQueueEntry { id }
+                }
+              }
+            `, { id, head: head.sha });
+            core.info(`Canary queue entry: ${result.enqueuePullRequest.mergeQueueEntry.id}`);

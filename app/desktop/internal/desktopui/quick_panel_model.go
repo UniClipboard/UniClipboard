@@ -695,6 +695,10 @@ func (p *quickPanelState) actions() []qpAction {
 		favorite = "取消收藏"
 	}
 	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
+	sortActionLabel := "排序：切换到入库时间"
+	if p.sortByCreatedAt() {
+		sortActionLabel = "排序：切换到最近使用"
+	}
 	return []qpAction{
 		{"paste", "粘贴到原应用", "⏎", canPaste},
 		{"plain", "纯文本粘贴", "⇧⏎", canPaste && (e.kind == "文本" || e.kind == "富文本")},
@@ -702,6 +706,7 @@ func (p *quickPanelState) actions() []qpAction {
 		{"copy", "复制到剪贴板", p.commandLabel() + "C", available},
 		{"enter_multi", "进入多选模式", "Space", !p.live.d.live.busy},
 		{"favorite", favorite, shortcutHint(overrides, desktopkeys.PanelFavorite), available},
+		{"toggle_sort", sortActionLabel, "", true},
 		{"delete", "删除", p.commandLabel() + "⇧⌫", available},
 		{"main", "打开主窗口", p.commandLabel() + "⇧O", true},
 		{"settings", "设置…", p.commandLabel() + ",", true},
@@ -750,6 +755,10 @@ func (p *quickPanelState) runAction(id string) {
 	case "toggle_stack_mode":
 		p.menu = ""
 		p.toggleStackDisplayMode()
+		return
+	case "toggle_sort":
+		p.menu = ""
+		p.toggleHistorySort()
 		return
 	case "reverse_multi":
 		p.menu = ""
@@ -958,4 +967,29 @@ func (p *quickPanelState) setFavoriteFilter(enabled bool) {
 		p.queryDue = time.Time{}
 		p.suggestOpen, p.suggestFocused = false, false
 	}
+}
+
+func (p *quickPanelState) currentHistorySort() engine.HistorySearchSort {
+	if p.live == nil || p.live.d == nil {
+		return engine.HistorySearchSortRecentUse
+	}
+	return p.live.d.historySortMode()
+}
+
+func (p *quickPanelState) sortByCreatedAt() bool {
+	return p.currentHistorySort() == engine.HistorySearchSortCreatedAt
+}
+
+func (p *quickPanelState) toggleHistorySort() {
+	if p.live == nil || p.live.d == nil {
+		return
+	}
+	next := engine.HistorySearchSortCreatedAt
+	if p.sortByCreatedAt() {
+		next = engine.HistorySearchSortRecentUse
+	}
+	p.live.d.setHistorySortMode(next)
+	p.queryDue = time.Time{}
+	p.applySearch()
+	p.update()
 }

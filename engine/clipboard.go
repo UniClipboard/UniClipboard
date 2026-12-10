@@ -638,6 +638,12 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		return gerr
 	}
 	defer release()
+	var usedHistory HistoryID
+	defer func() {
+		if usedHistory != "" {
+			e.recordHistoryUsed(usedHistory)
+		}
+	}()
 	switch r.Outcome {
 	case ApplyOutcomeApplied, ApplyOutcomeFailed, ApplyOutcomeDeferred:
 	default:
@@ -739,6 +745,7 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		}
 		finish(ApplyApplied)
 		if t.history != "" {
+			usedHistory = t.history
 			e.notifyObservers(plugin.EventPasted, string(t.history)) // used through the host's UI
 		}
 	}

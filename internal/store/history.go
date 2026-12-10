@@ -116,6 +116,13 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 ) WITHOUT ROWID;`), // v2 original-image capability on saved Relay routes (0054)
 	execStep(relayOriginalImagesSchema), // repair profiles that ran step 4 before the capability table was added
 	migrateRelayFleet,
+	func(tx *sql.Tx) error {
+		if err := ensureColumn(tx, "clip_items", "last_used_ms", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS clip_items_last_used ON clip_items (last_used_ms)`)
+		return err
+	},
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -312,6 +319,7 @@ type HistoryItem struct {
 	SourceApplication []byte
 	CreatedMs         int64
 	UpdatedMs         int64
+	LastUsedMs        int64
 	ExpiresMs         int64
 	SyncState         string
 	TotalBytes        int64
@@ -454,7 +462,16 @@ func nonEmpty(s, d string) string {
 }
 
 const orderExpr = `COALESCE((SELECT order_ms FROM clip_item_order WHERE item_seq=clip_items.seq),created_ms)`
-const itemCols = `seq, id, revision, kind, origin_kind, device_id, plugin_id, source_application, created_ms, updated_ms, expires_ms, sync_state, total_bytes, ` + orderExpr + `, NOT sync_allowed`
+const recentUseOrderExpr = `CASE WHEN last_used_ms > 0 THEN MAX(last_used_ms,` + orderExpr + `) ELSE ` + orderExpr + ` END`
+const itemCols = `seq, id, revision, kind, origin_kind, device_id, plugin_id, source_application, created_ms, updated_ms, last_used_ms, expires_ms, sync_state, total_bytes, ` + orderExpr + `, NOT sync_allowed`
+
+// RecentUseOrderMs returns the effective timestamp used when ordering by recent use.
+func (it HistoryItem) RecentUseOrderMs() int64 {
+	if it.LastUsedMs > 0 {
+		return max(it.LastUsedMs, it.OrderMs)
+	}
+	return it.OrderMs
+}
 
 type queryer interface {
 	Query(string, ...any) (*sql.Rows, error)
@@ -464,7 +481,7 @@ type queryer interface {
 func scanItem(sc interface{ Scan(...any) error }) (HistoryItem, error) {
 	var it HistoryItem
 	err := sc.Scan(&it.Seq, &it.ID, &it.Revision, &it.Kind, &it.OriginKind, &it.DeviceID, &it.PluginID, &it.SourceApplication,
-		&it.CreatedMs, &it.UpdatedMs, &it.ExpiresMs, &it.SyncState, &it.TotalBytes, &it.OrderMs, &it.SyncBlocked)
+		&it.CreatedMs, &it.UpdatedMs, &it.LastUsedMs, &it.ExpiresMs, &it.SyncState, &it.TotalBytes, &it.OrderMs, &it.SyncBlocked)
 	return it, err
 }
 
@@ -605,6 +622,47 @@ func anys(vs []string) []any {
 		out[i] = v
 	}
 	return out
+}
+
+// TouchHistoryLastUsed records the most recent local apply timestamp for id and
+// bumps the collection revision without modifying the item's metadata revision.
+// It guarantees monotonic recent-use ordering even when multiple operations
+// occur within the same millisecond or when the wall clock steps backward.
+func (s *Store) TouchHistoryLastUsed(id string, usedMs int64) (bool, uint64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var seq, prev int64
+	if err := tx.QueryRow(`SELECT seq, last_used_ms FROM clip_items WHERE id = ?`, id).Scan(&seq, &prev); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, 0, ErrNotFound
+		}
+		return false, 0, err
+	}
+	var maxOther int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(`+recentUseOrderExpr+`), 0) FROM clip_items WHERE seq <> ?`, seq).Scan(&maxOther); err != nil {
+		return false, 0, err
+	}
+	nextUsed := usedMs
+	if nextUsed <= maxOther {
+		nextUsed = maxOther + 1
+	}
+	if nextUsed <= prev {
+		nextUsed = prev + 1
+	}
+	if _, err := tx.Exec(`UPDATE clip_items SET last_used_ms = ? WHERE seq = ?`, nextUsed, seq); err != nil {
+		return false, 0, err
+	}
+	rev, err := bump(tx)
+	if err != nil {
+		return false, 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, 0, err
+	}
+	return true, rev, nil
 }
 
 // UpdateHistory replaces tags and/or sets the expiry (0 clears) when the

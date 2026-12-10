@@ -46,6 +46,8 @@ type desktopSession struct {
 	dir                    string
 	startup                *desktopStartupClient
 	setup                  *setupui.Screen
+	setupMigrationOnly     bool
+	skipPreparingHold      bool
 	runtime                *desktopRuntime
 	starting, closing      bool
 	exportingStartupLogs   bool
@@ -61,11 +63,6 @@ type desktopSession struct {
 	closeWindow            func()
 	workers                sync.WaitGroup
 }
-
-const (
-	setupWindowWidth  = 780
-	setupWindowHeight = 540
-)
 
 func resolvedDesktopLanguage(configured string) string {
 	return i18n.ResolveLanguage(configured, mygo.App.PreferredLanguages())
@@ -104,6 +101,7 @@ func (s *desktopSession) windowCornerRadius() float32 {
 var setupAccessibilityCheck = setupui.CheckAccessibilityGranted
 
 func (s *desktopSession) showSetup(migrationOnly bool) {
+	s.setupMigrationOnly = migrationOnly
 	s.setup = setupui.New(s.flow, s.currentLanguage(), migrationOnly, func(discardPending bool) {
 		mode := finishSetup
 		if discardPending {
@@ -150,7 +148,7 @@ func (s *desktopSession) showSetup(migrationOnly bool) {
 		s.decorateRoot(c, root, 1, c.Theme().Dark)
 	})
 	s.g.win.SetMinimumSize(600, 480)
-	resizeContentCentered(s.g.win, setupWindowWidth, setupWindowHeight)
+	resizeContentCentered(s.g.win, desktopWindowWidth, desktopWindowHeight)
 	s.g.win.Show()
 	s.g.win.Focus()
 	s.g.win.Invalidate()
@@ -166,6 +164,10 @@ func (s *desktopSession) view(c *ui.Context) {
 		s.preparingShownAt = now
 	}
 	if s.runtime != nil && s.message == "" {
+		if s.skipPreparingHold {
+			s.runtime.screen.View(c)
+			return
+		}
 		if rem := preparingRemaining(s.preparingShownAt, now); rem > 0 {
 			s.runtime.screen.Prewarm()
 			c.After(rem)
@@ -211,6 +213,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 	s.startupSlow = false
 	s.startupStarted = time.Now()
 	s.preparingShownAt = time.Time{}
+	s.skipPreparingHold = false
 	s.toasts.Dismiss("startup-error")
 	var request any = mode
 	if s.startup != nil {
@@ -268,6 +271,8 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 				return
 			}
 			wasSetup := s.setup != nil
+			s.skipPreparingHold = wasSetup && !s.setupMigrationOnly
+			s.setupMigrationOnly = false
 			s.flow = flow
 			s.setup = nil
 			s.startupPhase = "history"

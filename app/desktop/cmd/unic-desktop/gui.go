@@ -350,9 +350,6 @@ func runGUI(settings *config.Manager) error {
 		}
 
 		opts := mygo.WindowOptions{Title: desktopProductName, Width: desktopWindowWidth, Height: desktopWindowHeight, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(view)}
-		if flow.Required() {
-			opts.Width, opts.Height = setupWindowWidth, setupWindowHeight
-		}
 		if runtime.GOOS == "darwin" {
 			mygo.App.Dock.Show()
 		}

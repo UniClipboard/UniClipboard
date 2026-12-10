@@ -60,6 +60,12 @@ func scenarioSetupPages(t *testing.T) {
 					expected = "开始使用"
 				}
 				if expected != "" {
+					if model.Stage == "welcome" {
+						for range 6 {
+							guiClick(t, view, "继续")
+							view.Frame()
+						}
+					}
 					guiClick(t, view, expected)
 					if count != 1 {
 						t.Fatal("action not dispatched")

@@ -1,10 +1,6 @@
 name: PR Auto-Merge (Tier 0 & Tier 1)
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-    branches:
-      - main
   workflow_run:
     workflows:
       - PR checks
@@ -25,14 +21,15 @@ permissions:
   pull-requests: write
   issues: write
   checks: read
+  actions: read
 
 concurrency:
-  group: pr-automerge-${{ github.event.pull_request.number || github.event.workflow_run.head_sha }}
+  group: pr-automerge-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:
   evaluate-and-merge:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -42,7 +39,7 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Evaluate Tier 0 / Tier 1 eligibility
+      - name: Evaluate PR auto-merge eligibility
         id: evaluate
         uses: actions/github-script@v7
         with:
@@ -50,18 +47,13 @@ jobs:
             const { execFileSync } = require("child_process");
             const { owner, repo } = context.repo;
 
-            // Resolve target PR(s) from the triggering event.
-            let prNumbers = [];
-            if (context.payload.pull_request) {
-              prNumbers = [context.payload.pull_request.number];
-            } else if (context.payload.workflow_run) {
-              const run = context.payload.workflow_run;
-              if (run.event !== "pull_request" || run.head_repository?.full_name !== `${owner}/${repo}`) return;
-              const openPrs = await github.paginate(github.rest.pulls.list, {
-                owner, repo, state: "open", base: "main", head: `${owner}:${run.head_branch}`,
-              });
-              prNumbers = openPrs.filter(p => p.head.sha === run.head_sha).map(p => p.number);
-            }
+            const run = context.payload.workflow_run;
+            if (run.event !== "pull_request" || run.head_repository?.full_name !== `${owner}/${repo}`) return;
+
+            const openPrs = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: "open", base: "main", head: `${owner}:${run.head_branch}`,
+            });
+            const prNumbers = openPrs.filter(pr => pr.head.sha === run.head_sha).map(pr => pr.number);
 
             if (prNumbers.length === 0) {
               core.info("No open PR matched this event; skipping.");
@@ -74,9 +66,11 @@ jobs:
             );
             const queueRequired = rules.some(rule => rule.type === "merge_queue");
             const candidates = [];
+            const requestLabel = "automerge:requested";
+            const okConclusions = new Set(["success", "neutral", "skipped"]);
             for (const pull_number of [...new Set(prNumbers)]) {
               const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
-              if (pr.state !== "open" || pr.base.ref !== "main") continue;
+              if (pr.state !== "open" || pr.base.ref !== "main" || pr.head.sha !== run.head_sha) continue;
 
               const sameRepo = pr.head.repo && pr.head.repo.full_name === `${owner}/${repo}`;
               const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -118,29 +112,38 @@ jobs:
               const labels = new Set((pr.labels || []).map((l) => l.name));
               const hasEligibleLabel = labels.has("automerge:eligible");
 
-              if (!verdict.eligible) {
-                core.info(`PR #${pull_number} not eligible (${verdict.reasons.join(", ")}).`);
-                if (hasEligibleLabel) {
-                  try {
-                    await github.rest.issues.removeLabel({
-                      owner,
-                      repo,
-                      issue_number: pull_number,
-                      name: "automerge:eligible",
-                    });
-                  } catch (err) {
-                    if (err.status !== 404) throw err;
-                  }
+              let requested = false;
+              if (!verdict.eligible && queueRequired && sameRepo && !pr.draft && labels.has(requestLabel)) {
+                const events = await github.paginate(github.rest.issues.listEvents, {
+                  owner, repo, issue_number: pull_number, per_page: 100,
+                });
+                const labelEvent = events.findLast(event =>
+                  event.event === "labeled" && event.label?.name === requestLabel
+                );
+                if (labelEvent?.actor && labelEvent.actor.id === pr.user.id) {
+                  const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                    owner, repo, username: pr.user.login,
+                  });
+                  requested = ["admin", "maintain", "write"].includes(data.permission);
                 }
-                continue;
               }
 
-              if (!hasEligibleLabel) {
+              if (!verdict.eligible && hasEligibleLabel) {
+                try {
+                  await github.rest.issues.removeLabel({
+                    owner, repo, issue_number: pull_number, name: "automerge:eligible",
+                  });
+                } catch (err) {
+                  if (err.status !== 404) throw err;
+                }
+              }
+              if (!verdict.eligible && !requested) {
+                core.info(`PR #${pull_number} not eligible (${verdict.reasons.join(", ")}).`);
+                continue;
+              }
+              if (verdict.eligible && !hasEligibleLabel) {
                 await github.rest.issues.addLabels({
-                  owner,
-                  repo,
-                  issue_number: pull_number,
-                  labels: ["automerge:eligible"],
+                  owner, repo, issue_number: pull_number, labels: ["automerge:eligible"],
                 });
               }
 
@@ -160,6 +163,27 @@ jobs:
               const changesRequested = [...latestByUser.values()].some((s) => s === "CHANGES_REQUESTED");
               if (changesRequested) {
                 core.info(`PR #${pull_number} has CHANGES_REQUESTED; skipping auto-merge.`);
+                continue;
+              }
+
+              // A queued workflow may not have reported any jobs yet.
+              const workflowRuns = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+                owner, repo, event: "pull_request", head_sha: pr.head.sha, per_page: 100,
+              });
+              const latestByWorkflow = new Map();
+              for (const check of workflowRuns) {
+                if (check.head_branch !== pr.head.ref ||
+                    (check.pull_requests.length && !check.pull_requests.some(p => p.number === pull_number))) continue;
+                const previous = latestByWorkflow.get(check.workflow_id);
+                if (!previous || check.created_at > previous.created_at ||
+                    (check.created_at === previous.created_at && check.id > previous.id)) {
+                  latestByWorkflow.set(check.workflow_id, check);
+                }
+              }
+              if ([...latestByWorkflow.values()].some(check =>
+                check.status !== "completed" || !okConclusions.has(check.conclusion)
+              )) {
+                core.info(`PR #${pull_number} has pending or failed PR workflows on ${pr.head.sha}.`);
                 continue;
               }
 
@@ -191,7 +215,6 @@ jobs:
                 );
                 continue;
               }
-              const okConclusions = new Set(["success", "neutral", "skipped"]);
               const failed = relevant.filter((cr) => !okConclusions.has(cr.conclusion));
               if (failed.length > 0) {
                 core.info(
@@ -218,7 +241,7 @@ jobs:
               }
 
               if (queueRequired) {
-                candidates.push({ id: pr.node_id, head: pr.head.sha, number: pull_number });
+                candidates.push({ id: pr.node_id, head: pr.head.sha, number: pull_number, requestLabel: requested ? requestLabel : null });
                 continue;
               }
               core.info(`PR #${pull_number} passed ${verdict.tier} gate and all checks; squash-merging.`);
@@ -246,7 +269,7 @@ jobs:
               core.setFailed("REPO_BOT_TOKEN is required to enqueue without suppressing downstream workflows.");
               return;
             }
-            for (const { id, head, number } of JSON.parse(process.env.CANDIDATES)) {
+            for (const { id, head, number, requestLabel } of JSON.parse(process.env.CANDIDATES)) {
               const { node } = await github.graphql(`
                 query($id: ID!) {
                   node(id: $id) {
@@ -255,11 +278,13 @@ jobs:
                       isDraft
                       headRefOid
                       mergeQueueEntry { id }
+                      labels(first: 100) { nodes { name } }
                     }
                   }
                 }
               `, { id });
               if (node?.state !== "OPEN" || node.isDraft || node.headRefOid !== head || node.mergeQueueEntry) continue;
+              if (requestLabel && !node.labels.nodes.some(label => label.name === requestLabel)) continue;
               await github.graphql(`
                 mutation($id: ID!, $head: GitObjectID!) {
                   enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {

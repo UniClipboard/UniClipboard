@@ -1021,15 +1021,14 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Run("expiry-"+group.name, func(t *testing.T) {
 			cloudReturn503.Store(false)
 			now := time.Now()
-			expAt := now.Add(900 * time.Millisecond)
+			seedExpiresAt := now.Add(time.Hour).UnixMilli()
 			tomlCfg := fmt.Sprintf("[telemetry]\nenabled = false\n[sync]\nenabled = true\n[sync.relay]\nenabled = true\n%s", group.tomlExtra)
 
 			ghome := filepath.Join(private, "home-exp-"+group.name)
 			if e := os.MkdirAll(ghome, 0700); e != nil {
 				t.Fatal(e)
 			}
-			// Seed active session bound to TLS origin A BEFORE starting daemon; turn Cloud 503 ON immediately.
-			if e := cloudauth.SaveSession(ghome, cloudauth.Session{
+			session := cloudauth.Session{
 				State:             cloudauth.SessionStateActive,
 				CloudURL:          cloudSrv.URL,
 				AccessToken:       "synth-jwt-token",
@@ -1044,10 +1043,12 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 					Scopes:           []string{"relay"},
 					RelayURL:         officialRelayA.URL,
 					MaxTransferBytes: 25 << 20,
-					ExpiresAtMs:      expAt.UnixMilli(),
-					RotateAfterMs:    now.Add(200 * time.Millisecond).UnixMilli(),
+					ExpiresAtMs:      seedExpiresAt,
+					RotateAfterMs:    now.Add(30 * time.Minute).UnixMilli(),
 				},
-			}); e != nil {
+			}
+			manager := cloudauth.NewManager(ghome, cloudauth.ManagerOptions{})
+			if _, e := manager.SetSession(session); e != nil {
 				t.Fatal(e)
 			}
 			cloudReturn503.Store(true)
@@ -1055,15 +1056,28 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 
 			_, gcli, stopG := startDaemon("home-exp-"+group.name, tomlCfg, append([]string{"UNIC_CLOUD_URL=" + cloudSrv.URL}, group.extraEnv...)...)
 			defer stopG()
+			evidence := map[string]any{
+				"seed_remaining_at_daemon_ready_ms": seedExpiresAt - time.Now().UnixMilli(),
+			}
+			expirySummary[group.name] = evidence
 
 			wait(group.name+" initial request to A with managed_A", func() bool {
 				for _, tr := range snapshotTracesSince(startIdx) {
 					if tr.Target == "A" && tr.CredKind == "managed_A" {
+						evidence["seed_remaining_at_first_request_ms"] = seedExpiresAt - tr.AtMs
 						return true
 					}
 				}
 				return false
 			})
+
+			now = time.Now()
+			expAt := now.Add(900 * time.Millisecond)
+			session.DeviceCredential.ExpiresAtMs = expAt.UnixMilli()
+			session.DeviceCredential.RotateAfterMs = now.Add(200 * time.Millisecond).UnixMilli()
+			if _, e := manager.SetSession(session); e != nil {
+				t.Fatal(e)
+			}
 
 			// Wait until past cred_A expiry + pushSettings reaction, then observe 1.5s outage window at A.
 			if rem := time.Until(expAt.Add(150 * time.Millisecond)); rem > 0 {
@@ -1128,15 +1142,13 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 			if bFirst != "managed_B" {
 				t.Fatalf("%s: expected first recovered request at B to carry managed_B, got %q", group.name, bFirst)
 			}
-			expirySummary[group.name] = map[string]any{
-				"post_expiry_A_control": aCounts["control"],
-				"post_expiry_A_sse":     aCounts["sse"],
-				"post_expiry_A_static":  aCounts["static"],
-				"recovered_B_first":     bFirst,
-				"recovered_B_control":   bCounts["control"],
-				"recovered_B_sse":       bCounts["sse"],
-				"official_url_empty":    stG.Config.Sync.Relay.URL == "",
-			}
+			evidence["post_expiry_A_control"] = aCounts["control"]
+			evidence["post_expiry_A_sse"] = aCounts["sse"]
+			evidence["post_expiry_A_static"] = aCounts["static"]
+			evidence["recovered_B_first"] = bFirst
+			evidence["recovered_B_control"] = bCounts["control"]
+			evidence["recovered_B_sse"] = bCounts["sse"]
+			evidence["official_url_empty"] = stG.Config.Sync.Relay.URL == ""
 		})
 	}
 	checks = append(checks, "expired HTTPS origin A + 503 outage -> recovery to HTTPS origin B verified with 0 control/SSE/static hits at A across none/env/toml groups")

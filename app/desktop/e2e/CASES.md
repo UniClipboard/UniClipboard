@@ -1186,7 +1186,7 @@ acceptance desktopui settings-backup
 
 Settings Cloud Account, Hybrid Relay TLS origin binding, and host fallback projection through real unicd
 
-Steps: Start private unicd processes and TLS Cloud and Relay fixtures. Exercise official sign-in and logout, credential expiry and recovery, host-only custom UNIC_RELAY_URL, host-only fallback keys, legacy config responses, forged TOML projections, and the Cloud busy threshold.
+Steps: Start private unicd processes and TLS Cloud and Relay fixtures. Exercise official sign-in and logout, credential expiry and recovery, host-only custom UNIC_RELAY_URL, host-only fallback keys, legacy config responses, forged TOML projections, and the Cloud busy threshold. Start the short expiry window after the first authenticated request.
 
 Expected: Official relay keeps the saved URL empty and binds managed credentials to their HTTPS origin. Static fallback never reaches an expired advertised origin. Host-only custom relay projects official_mode=false on GET and PUT and suppresses quota requests and indicators. Quota loading keeps the account action in place. Forged projection keys return HTTP 400. Screenshots and receipts contain no secrets.
 

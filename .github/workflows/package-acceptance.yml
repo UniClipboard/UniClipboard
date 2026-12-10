@@ -1,5 +1,6 @@
 name: Package process acceptance
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'tools/package/**'
@@ -37,7 +38,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: package-acceptance-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   github-release:

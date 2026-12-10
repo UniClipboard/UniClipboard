@@ -1,6 +1,7 @@
 name: Linux metadata check
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - packaging/linux/**
@@ -22,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: check-linux-metadata-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

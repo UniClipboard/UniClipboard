@@ -1,13 +1,23 @@
 name: PR Auto-Merge (Tier 0 & Tier 1)
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     branches:
       - main
-  pull_request_review:
-    types: [submitted, dismissed]
-  check_suite:
+  workflow_run:
+    workflows:
+      - PR checks
+      - AI UI Preview
+      - Build CLI
+      - CodeQL
+      - Docs Check
+      - Linux metadata check
+      - Mobile build and acceptance
+      - Nix flake check
+      - Nix vendorHash check
+      - Package process acceptance
+      - Release checks
     types: [completed]
 
 permissions:
@@ -17,11 +27,12 @@ permissions:
   checks: read
 
 concurrency:
-  group: pr-automerge-${{ github.event.pull_request.number || github.event.check_suite.head_sha }}
+  group: pr-automerge-${{ github.event.pull_request.number || github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:
   evaluate-and-merge:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -31,7 +42,8 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Evaluate Tier 0 / Tier 1 eligibility and squash-merge when all checks are green
+      - name: Evaluate Tier 0 / Tier 1 eligibility
+        id: evaluate
         uses: actions/github-script@v7
         with:
           script: |
@@ -42,21 +54,13 @@ jobs:
             let prNumbers = [];
             if (context.payload.pull_request) {
               prNumbers = [context.payload.pull_request.number];
-            } else if (context.payload.check_suite) {
-              const prs = context.payload.check_suite.pull_requests || [];
-              if (prs.length > 0) {
-                prNumbers = prs.map((p) => p.number);
-              } else if (context.payload.check_suite.head_sha) {
-                const { data: openPrs } = await github.rest.pulls.list({
-                  owner,
-                  repo,
-                  state: "open",
-                  per_page: 50,
-                });
-                prNumbers = openPrs
-                  .filter((p) => p.head.sha === context.payload.check_suite.head_sha)
-                  .map((p) => p.number);
-              }
+            } else if (context.payload.workflow_run) {
+              const run = context.payload.workflow_run;
+              if (run.event !== "pull_request" || run.head_repository?.full_name !== `${owner}/${repo}`) return;
+              const openPrs = await github.paginate(github.rest.pulls.list, {
+                owner, repo, state: "open", base: "main", head: `${owner}:${run.head_branch}`,
+              });
+              prNumbers = openPrs.filter(p => p.head.sha === run.head_sha).map(p => p.number);
             }
 
             if (prNumbers.length === 0) {
@@ -64,6 +68,12 @@ jobs:
               return;
             }
 
+            const { data: rules } = await github.request(
+              "GET /repos/{owner}/{repo}/rules/branches/{branch}",
+              { owner, repo, branch: "main" },
+            );
+            const queueRequired = rules.some(rule => rule.type === "merge_queue");
+            const candidates = [];
             for (const pull_number of [...new Set(prNumbers)]) {
               const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
               if (pr.state !== "open" || pr.base.ref !== "main") continue;
@@ -160,6 +170,13 @@ jobs:
                 ref: pr.head.sha,
                 per_page: 100,
               });
+              const readiness = checkRuns.find(cr =>
+                cr.name === "Merge readiness" && cr.app?.slug === "github-actions"
+              );
+              if (readiness?.conclusion !== "success") {
+                core.info(`PR #${pull_number} is waiting for Merge readiness on ${pr.head.sha}.`);
+                continue;
+              }
               const relevant = checkRuns.filter(
                 (cr) => cr.name !== "evaluate-and-merge" && !/coderabbit/i.test(cr.name || "")
               );
@@ -200,6 +217,10 @@ jobs:
                 continue;
               }
 
+              if (queueRequired) {
+                candidates.push({ id: pr.node_id, head: pr.head.sha, number: pull_number });
+                continue;
+              }
               core.info(`PR #${pull_number} passed ${verdict.tier} gate and all checks; squash-merging.`);
               await github.rest.pulls.merge({
                 owner,
@@ -209,3 +230,41 @@ jobs:
                 merge_method: "squash",
               });
             }
+            core.setOutput("candidates", JSON.stringify(candidates));
+
+      - name: Enqueue the checked revisions
+        if: steps.evaluate.outputs.candidates != '' && steps.evaluate.outputs.candidates != '[]'
+        uses: actions/github-script@v7
+        env:
+          CANDIDATES: ${{ steps.evaluate.outputs.candidates }}
+          QUEUE_TOKEN_CONFIGURED: ${{ secrets.REPO_BOT_TOKEN != '' }}
+        with:
+          # A merge-group event initiated by GITHUB_TOKEN may not start Actions.
+          github-token: ${{ secrets.REPO_BOT_TOKEN || github.token }}
+          script: |
+            if (process.env.QUEUE_TOKEN_CONFIGURED !== "true") {
+              core.setFailed("REPO_BOT_TOKEN is required to enqueue without suppressing downstream workflows.");
+              return;
+            }
+            for (const { id, head, number } of JSON.parse(process.env.CANDIDATES)) {
+              const { node } = await github.graphql(`
+                query($id: ID!) {
+                  node(id: $id) {
+                    ... on PullRequest {
+                      state
+                      isDraft
+                      headRefOid
+                      mergeQueueEntry { id }
+                    }
+                  }
+                }
+              `, { id });
+              if (node?.state !== "OPEN" || node.isDraft || node.headRefOid !== head || node.mergeQueueEntry) continue;
+              await github.graphql(`
+                mutation($id: ID!, $head: GitObjectID!) {
+                  enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
+                    mergeQueueEntry { id }
+                  }
+                }
+              `, { id, head });
+              core.info(`PR #${number} enqueued at ${head}.`);

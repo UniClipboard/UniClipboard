@@ -141,7 +141,9 @@ The macOS process regression passed with race-enabled CLI and daemon builds. It 
 
 ### Proposed local diagnostics
 
-Add a bounded local `sync.lan_delivery` debug record. Allowlist direction, content mode (`clipboard` or `file`), control path (`local_tls` or `tailcat_legacy`), phase (`dial`, `send`, `receive` or `receipt_lookup`), result, reason and elapsed time. Record at most one terminal sample per selected dial, delivery or lookup. Record `unreachable` when TLS reports only a generic connection failure. A successful lookup confirms the original delivery. Route the record only to the local log.
+Add a bounded local `sync.lan_delivery` debug record. Allowlist direction, content mode (`clipboard` or `file`), control path (`local_tls` or `tailcat_legacy`), phase, result, reason and elapsed time. Omit the control path when neither path is available. Record the first terminal failure phase as `control_setup`, `offer`, `data_setup`, `body`, `commit` or `receipt`. Use `receipt_lookup` for a separate receipt query. Emit at most one sample per attempted control dial, delivery or receipt lookup. Record `unreachable` when TLS reports only a generic connection failure. A successful lookup confirms the original delivery. Route the record only to the local log.
+
+A Windows-to-iPhone file test reported `transport_error` in the sender audit and had no matching receiver trace. This reason alone leaves the failure phase unknown. Verify that a control setup failure before receive admission and a data setup failure after an accepted offer preserve the same audit reason and produce different local phases.
 
 Ordinary LAN clipboard work emits generic pipeline diagnostics. Its `discarded` send result currently fails the metric allowlist and the trace translates it to `failed/internal`. Explicit large-file sends bypass the ordinary transfer span and metrics. The proposed LAN outcome vocabulary preserves receipt semantics across both modes. Keep Tailcat's `direct` category for the tunnel path.
 

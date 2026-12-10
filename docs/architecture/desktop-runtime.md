@@ -178,6 +178,9 @@ P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
 available, and per-path bytes, chunks, and reception times. Sync target pills
 likewise distinguish UDP direct P2P from DERP or peer-relayed P2P when
 recorded. Older records show that route evidence is unavailable.
+The sync target row shows the route, receipt status, and an optional localized
+reason. The `transport_error` reason describes a transfer failure. History's
+delivery details show the recorded target error when available.
 The management menu exports the selected trace or the current filter results
 in JSONL or CSV, sets the audit retention period, and asks for confirmation
 before clearing.

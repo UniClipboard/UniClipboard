@@ -15196,6 +15196,13 @@
     "ru": "Код причины",
     "de": "Grundcode"
   },
+  "传输错误": {
+    "en": "Transfer error",
+    "ja": "転送エラー",
+    "pt-BR": "Erro de transferência",
+    "ru": "Ошибка передачи",
+    "de": "Übertragungsfehler"
+  },
   "发送尝试": {
     "en": "Send attempt",
     "ja": "送信試行",

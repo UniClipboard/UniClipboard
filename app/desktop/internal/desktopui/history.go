@@ -1816,7 +1816,7 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 
 func (d *viewState) actionDockTransfer(entryID string) desktopkit.ActionDockTransfer {
 	var transfer desktopkit.ActionDockTransfer
-	if d.live.sendCancel == nil {
+	if d.live.sendCancel == nil || d.live.sendRetryItem != "" {
 		return transfer
 	}
 	transfer.Active = true

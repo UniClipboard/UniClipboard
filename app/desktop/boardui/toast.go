@@ -337,6 +337,10 @@ type ToasterProps struct {
 	Label string
 	// CloseLabel is the accessible name of each toast's dismiss button.
 	CloseLabel string
+	// Accessory renders an optional companion floating card (such as a release
+	// announcement) stacked alongside the toast region in the same overlay
+	// viewport so it never overlaps active toasts.
+	Accessory func()
 }
 
 // NotificationProps renders one standalone BoardUI Notification card.
@@ -375,9 +379,16 @@ func (k Kit) Notification(c *ui.Context, p NotificationProps) NotificationResult
 	if closeLabel == "" {
 		closeLabel = "Dismiss notification"
 	}
-	rightPad := float32(44)
+	headerRightPad := float32(26)
 	if p.NonDismissible {
-		rightPad = 16
+		headerRightPad = 0
+	}
+	singleLine := p.Description == "" && len(p.Actions) == 0
+	align := ui.Start
+	closeTop := float32(12)
+	if singleLine {
+		align = ui.Center
+		closeTop = 16
 	}
 	role := ui.RoleStatus
 	if status == StatusError {
@@ -387,10 +398,10 @@ func (k Kit) Notification(c *ui.Context, p NotificationProps) NotificationResult
 	res := NotificationResult{ActionIndex: -1}
 	card := ui.Row(c).
 		FillWidth().
-		AlignItems(ui.Start).
-		Gap(12).
-		Padding(16, rightPad, 16, 16).
-		Radius(16).
+		AlignItems(align).
+		Gap(10).
+		Padding(12, 14).
+		Radius(12).
 		Clip().
 		Background(k.Color("background-primary-default")).
 		Border(1, k.Color("border-button-default")).
@@ -399,18 +410,18 @@ func (k Kit) Notification(c *ui.Context, p NotificationProps) NotificationResult
 
 	badgeBg, badgeFg := k.notificationStatusColors(status)
 	card.Children(func() {
-		// 40x40 circular status icon badge (BoardUI styles.visual).
-		ui.Box(c.Key("visual")).Size(40, 40).Radius(20).Shrink(0).Center().Background(badgeBg).Children(func() {
+		// 28x28 circular status icon badge sized proportionally to desktop toast typography.
+		ui.Box(c.Key("visual")).Size(28, 28).Radius(14).Shrink(0).Center().Background(badgeBg).Children(func() {
 			if p.Loading {
-				ui.Spinner(c.Key("spin")).Size(20, 20).TextColor(badgeFg).AccessHidden(true)
+				ui.Spinner(c.Key("spin")).Size(16, 16).TextColor(badgeFg).AccessHidden(true)
 			} else {
-				ui.Icon(c.Key("ico"), notificationIconSVG(status)).Size(20, 20).TextColor(badgeFg).AccessHidden(true)
+				ui.Icon(c.Key("ico"), notificationIconSVG(status)).Size(16, 16).TextColor(badgeFg).AccessHidden(true)
 			}
 		})
 
 		// Message content column (BoardUI styles.content).
-		ui.Column(c.Key("content")).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Row(c.Key("header")).MinWidth(0).Wrap().AlignItems(ui.Baseline).GapX(8).GapY(2).Children(func() {
+		ui.Column(c.Key("content")).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			ui.Row(c.Key("header")).MinWidth(0).Padding(0, headerRightPad, 0, 0).Wrap().AlignItems(ui.Baseline).GapX(8).GapY(2).Children(func() {
 				if p.TitleImage != nil {
 					ui.Image(c.Key("title-image"), p.TitleImage).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
 				}
@@ -447,10 +458,10 @@ func (k Kit) Notification(c *ui.Context, p NotificationProps) NotificationResult
 			}
 		})
 
-		// Top-right circular CloseButton (BoardUI styles.close: absolute top-3 end-3).
+		// Top-right circular CloseButton aligned with the title line.
 		if !p.NonDismissible {
 			if k.CloseButton(c.Key("close"), CloseButtonProps{Size: "xs", Label: closeLabel}).
-				Absolute().Top(12).Right(12).Clicked() {
+				Absolute().Top(closeTop).Right(12).Clicked() {
 				res.Dismissed = true
 			}
 		}
@@ -555,15 +566,17 @@ func (k Kit) Toaster(c *ui.Context, store *ToastStore, p ToasterProps) {
 	if w > 0 && w < 640 {
 		inset = 12
 	}
-	stackWidth := float32(400)
+	const maxToastWidth = float32(440)
+	stackWidth := maxToastWidth
 	if w > 0 {
-		stackWidth = min(400, max(240, w-24))
+		stackWidth = min(maxToastWidth, max(260, w-2*inset))
 	}
 
 	var dismissIDs []string
 	var pendingActions []func()
 	anyHeld := false
 	reduceMotion := c.Preferences().ReduceMotion
+	isTop := pos == PositionTopStart || pos == PositionTopCenter || pos == PositionTopEnd
 
 	ui.Overlay(c, func() {
 		vp := ui.Column(c.Key("boardui.toaster")).
@@ -587,9 +600,12 @@ func (k Kit) Toaster(c *ui.Context, store *ToastStore, p ToasterProps) {
 		}
 
 		vp.Children(func() {
+			if p.Accessory != nil && !isTop {
+				p.Accessory()
+			}
 			stack := ui.Column(c.Key("stack")).
 				Width(stackWidth).
-				Gap(12).
+				Gap(8).
 				Role(ui.RoleRegion).
 				Label(ariaLabel).
 				PassThrough()
@@ -625,7 +641,7 @@ func (k Kit) Toaster(c *ui.Context, store *ToastStore, p ToasterProps) {
 					})
 					if !reduceMotion {
 						enterY, exitY := float32(12), float32(8)
-						if pos == PositionTopStart || pos == PositionTopCenter || pos == PositionTopEnd {
+						if isTop {
 							enterY, exitY = -12, -8
 						}
 						res.Transition(ui.ElementTransition{
@@ -655,6 +671,9 @@ func (k Kit) Toaster(c *ui.Context, store *ToastStore, p ToasterProps) {
 					}
 				}
 			})
+			if p.Accessory != nil && isTop {
+				p.Accessory()
+			}
 		})
 	})
 

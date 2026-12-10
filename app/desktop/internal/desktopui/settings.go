@@ -137,9 +137,6 @@ func (d *viewState) settingsWorkspace(c *ui.Context, k desktopkit.Kit) workspace
 				k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
 					Label:    d.tr("设置"),
 					Sections: sections,
-					Announcement: func() desktopkit.AnnouncementResult {
-						return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-					},
 				}).Grow(1)
 				if d.settings.Changed() {
 					d.shortcutEditor = shortcutEditor{}

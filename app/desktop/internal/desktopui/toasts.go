@@ -259,5 +259,25 @@ func (d *viewState) toasterOverlay(c *ui.Context, k desktopkit.Kit) {
 		Duration:   desktopkit.DefaultToastDuration,
 		Label:      d.tr("通知"),
 		CloseLabel: d.tr("关闭提示"),
+		Accessory: func() {
+			res := d.floatingAnnouncement(c.Key("floating-announcement"), k)
+			if !res.Present {
+				return
+			}
+			w, _ := c.Size()
+			inset := float32(24)
+			if w > 0 && w < 640 {
+				inset = 12
+			}
+			const maxAnnouncementWidth = float32(360)
+			annWidth := maxAnnouncementWidth
+			if w > 0 {
+				annWidth = min(maxAnnouncementWidth, max(260, w-2*inset))
+			}
+			res.Width(annWidth)
+			if d.toasts.Len() > 0 {
+				res.Margin(0, 0, 8, 0)
+			}
+		},
 	})
 }

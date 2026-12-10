@@ -132,7 +132,8 @@ under `ANDROID_HOME`. The script supports separate `prepare` and `assemble`
 phases so the packager can scan the prepared source tree before compilation.
 Use the Gradle version from the generated wrapper properties when the packager
 removes the wrapper itself.
-The build compiles the Go binding from source and produces an unsigned
+The metadata pins the Linux archive and checksum for the Go version in
+`bindings/go.mod`. The build compiles the Go binding from source and produces an unsigned
 `arm64-v8a` APK at `app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk`.
 
 `EXPO_PUBLIC_UNIC_FDROID=1` selects the F-Droid Android distribution in

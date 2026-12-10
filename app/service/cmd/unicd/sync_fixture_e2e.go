@@ -3,15 +3,22 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"github.com/uniclipboard/unic/app/service/internal/host"
 )
 
 var syncFixtureTransport *e2eTransport
 var syncFixtureDay atomic.Int64
 
-func syncFixtureRoutes(mux *http.ServeMux) {
+func syncFixtureRoutes(mux *http.ServeMux, n *host.Node) {
+	lanDirectFaultFixtureRoutes(mux, n)
+	mux.HandleFunc("GET /test/sync/lan-candidates", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]int{"count": n.Engine().LANDirectCandidatesForE2E()})
+	})
 	mux.HandleFunc("POST /test/sync/{operation}", func(w http.ResponseWriter, r *http.Request) {
 		if syncFixtureTransport == nil {
 			http.Error(w, "missing transport", 500)

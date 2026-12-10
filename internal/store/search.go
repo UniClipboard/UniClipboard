@@ -40,6 +40,7 @@ type SearchFilter struct {
 	Terms, Types, Extensions []string
 	TagAny                   bool
 	Sources                  []SearchSource
+	Sort                     string
 }
 type SearchRead struct {
 	Filter                         SearchFilter
@@ -192,8 +193,19 @@ func (s *Store) SearchUnready(after int64) ([]HistoryItem, error) {
 	return items, nil
 }
 
+func searchOrderExpr(sort string) string {
+	if sort == "recent_use" {
+		return recentUseOrderExpr
+	}
+	return orderExpr
+}
+
 // historyPredicate is shared by metadata listing and explicit search.
 func historyPredicate(q HistoryQuery) ([]string, []any) {
+	return historyPredicateWithOrder(q, orderExpr)
+}
+
+func historyPredicateWithOrder(q HistoryQuery, orderCol string) ([]string, []any) {
 	var where []string
 	var args []any
 	add := func(cond string, a ...any) { where = append(where, cond); args = append(args, a...) }
@@ -201,7 +213,7 @@ func historyPredicate(q HistoryQuery) ([]string, []any) {
 		add(`seq<=?`, q.Upper)
 	}
 	if q.After > 0 {
-		add(`(`+orderExpr+`<? OR (`+orderExpr+`=? AND seq<?))`, q.AfterTime, q.AfterTime, q.After)
+		add(`(`+orderCol+`<? OR (`+orderCol+`=? AND seq<?))`, q.AfterTime, q.AfterTime, q.After)
 	}
 	if q.NowMs > 0 {
 		add(`(expires_ms=0 OR expires_ms>?)`, q.NowMs)
@@ -235,7 +247,7 @@ func searchPredicate(q SearchRead, terms bool) (string, []any) {
 	if f.TagAny {
 		base.Tags = nil
 	}
-	where, args := historyPredicate(HistoryQuery{Filter: base, Upper: q.Upper, After: q.After, AfterTime: q.AfterTime, NowMs: q.NowMs})
+	where, args := historyPredicateWithOrder(HistoryQuery{Filter: base, Upper: q.Upper, After: q.After, AfterTime: q.AfterTime, NowMs: q.NowMs}, searchOrderExpr(f.Sort))
 	add := func(cond string, a ...any) { where = append(where, cond); args = append(args, a...) }
 	if f.TagAny && len(f.Tags) > 0 {
 		add(`EXISTS(SELECT 1 FROM clip_tags WHERE item_seq=clip_items.seq AND tag IN (`+placeholders(len(f.Tags))+`))`, anys(f.Tags)...)
@@ -318,7 +330,7 @@ func (s *Store) SearchHistory(ctx context.Context, q SearchRead) (hits []SearchH
 	}
 	where, args := searchPredicate(q, true)
 	args = append(args, q.Limit)
-	rows, e := tx.QueryContext(ctx, `SELECT `+itemCols+` FROM clip_items WHERE `+where+` ORDER BY `+orderExpr+` DESC,seq DESC LIMIT ?`, args...)
+	rows, e := tx.QueryContext(ctx, `SELECT `+itemCols+` FROM clip_items WHERE `+where+` ORDER BY `+searchOrderExpr(q.Filter.Sort)+` DESC,seq DESC LIMIT ?`, args...)
 	if e != nil {
 		err = e
 		return

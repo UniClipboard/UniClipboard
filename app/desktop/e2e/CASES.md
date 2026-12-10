@@ -33,7 +33,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [gui-approval-reconnect](#gui-approval-reconnect) | view | Legacy GUI fingerprint approval and recovery after service disconnection. |
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
-| [history-delivery-status](#history-delivery-status) | process | Exercise the Desktop operations client and history delivery disclosure with a deterministic local API response. |
+| [history-delivery-status](#history-delivery-status) | process | Exercise Desktop delivery disclosure, LAN Direct failure presentation, and transfer-center retry with deterministic local API data. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
@@ -369,9 +369,9 @@ ui-click button 设置
 ui-click listItem 同步
 ui-value popUpButton 跨网文件同步上限 '100 MiB（默认）'
 config-equals sync.cross_network_file_max_bytes 104857600
-ui-enabled switch 局域网大文件直传
+ui-enabled switch 局域网直传
 config-equals sync.lan_direct.enabled true
-ui-click switch 局域网大文件直传
+ui-click switch 局域网直传
 config-equals sync.lan_direct.enabled false
 ui-enabled switch 自动同步目录
 ui-click switch 自动同步目录
@@ -497,7 +497,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request. Audit Log exports the selected trace as CSV. Cancel preserves the records. Confirmed clear shows the receipt. The receipt and retention survive restart.
+Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send To and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the action dock or other device rows. The transfer inspector cancels only the admitted request. Send To keeps the device picker available during Retry and blocks new sends. Successful Retry shows remote receipt and restores the device options without moving the action dock. Audit Log exports the selected trace as CSV. Cancel preserves the records. Confirmed clear shows the receipt. The receipt and retention survive restart.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -752,11 +752,11 @@ acceptance gui gui-navigation
 
 History delivery status
 
-Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
+Steps: Load a mixed operation, expand delivery details, reconnect a device, check a local sync pause, and collapse the details. Inspect a failed LAN Direct send in the transfer center. Retry a failed transfer from Finished. Supply retry progress, an independent send for the same history item, and a second failure.
 
-Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Receipt uncertainty and explicit failures retain their own messages. The transfer center shows the LAN failure reason, failure count, and Retry. The original card shows retry preparation and progress, and offers Retry again on failure. The independent send has its own card.
 
-Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, a generic failure label alongside a specific LAN failure reason, a duplicate retry card, or native acceptance claims.
 
 ```text
 acceptance desktopui history-delivery-status
@@ -1048,7 +1048,7 @@ Quick panel screenshots
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Six composite PNGs retain source identity, image hashes and view rectangles.
+Expected: Six composite PNGs retain source identity, image hashes and view rectangles. The image-grid screenshots show the loaded preview of the selected image.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -1186,9 +1186,9 @@ acceptance desktopui settings-backup
 
 Settings Cloud Account, Hybrid Relay TLS origin binding, and host fallback projection through real unicd
 
-Steps: Start private unicd processes and TLS Cloud and Relay fixtures. Exercise official sign-in and logout, credential expiry and recovery, host-only custom UNIC_RELAY_URL, host-only fallback keys, legacy config responses, forged TOML projections, and the Cloud busy threshold.
+Steps: Start private unicd processes and TLS Cloud and Relay fixtures. Exercise official sign-in, reauthentication, and logout. Scroll the Sync page to reveal buttons before clicking them. Exercise credential expiry and recovery, host-only custom UNIC_RELAY_URL, host-only fallback keys, legacy config responses, forged TOML projections, and the Cloud busy threshold.
 
-Expected: Official relay keeps the saved URL empty and binds managed credentials to their HTTPS origin. Static fallback never reaches an expired advertised origin. Host-only custom relay projects official_mode=false on GET and PUT and suppresses quota requests and indicators. Quota loading keeps the account action in place. Forged projection keys return HTTP 400. Screenshots and receipts contain no secrets.
+Expected: Official relay keeps the saved URL empty and binds managed credentials to their HTTPS origin. Reauthentication starts a new login and provisions a new active relay credential. Quota loading keeps the account action in place. Static fallback never reaches an expired advertised origin. Host-only custom relay projects official_mode=false on GET and PUT and suppresses quota requests and indicators. Forged projection keys return HTTP 400. Screenshots and receipts contain no secrets.
 
 Forbidden: Native OS window, real Clerk credentials, real cloud tokens, plain-HTTP production exceptions, leaked uc_dc_ strings, or inferring host env from Desktop process.
 
@@ -1324,10 +1324,16 @@ Forbidden: Personal data or credentials, system clipboard access, implicit compl
 
 ```text
 start-setup complete
-ui-wait text '欢迎使用 Unic'
+ui-wait text '一切就绪'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
-ui-wait button '暂不迁移'
-ui-click button '暂不迁移'
+ui-wait button '暂不迁移，直接进入'
+ui-click button '暂不迁移，直接进入'
 history-count 0
 ui-wait button 设置
 ui-click button 设置
@@ -1345,7 +1351,7 @@ ui-wait textField 'v1 口令'
 ui-set textField 'v1 口令' fixture-passphrase
 ui-enabled button '解锁并继续'
 ui-click button '解锁并继续'
-ui-wait text '正在导入记录'
+ui-wait text '正在导入历史'
 ui-click button '停止迁移'
 ui-wait text '迁移已停止'
 service-absent
@@ -1383,12 +1389,19 @@ Forbidden: Personal profiles, system credential access, actual clipboard access,
 
 ```text
 start-setup complete
-ui-wait text '欢迎使用 Unic'
-ui-wait text '让每一次复制更有用'
+ui-wait text '一切就绪'
 observe 2
 screenshot welcome
 service-absent
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
+ui-wait button '迁移旧数据'
+ui-click button '迁移旧数据'
 ui-wait button '开始迁移'
 observe 3
 screenshot confirmation
@@ -1406,9 +1419,9 @@ screenshot wrong-passphrase
 ui-set textField 'v1 口令' fixture-passphrase
 ui-enabled button '解锁并继续'
 ui-click button '解锁并继续'
-ui-wait text '正在导入记录'
+ui-wait text '正在导入历史'
 screenshot importing
-ui-wait text '正在校验导入的内容' 90
+ui-wait text '正在重开校验' 90
 screenshot verifying
 ui-wait text '迁移完成' 90
 observe 3
@@ -1447,10 +1460,18 @@ Forbidden: Complete-success title for partial import, personal credentials, syst
 
 ```text
 start-setup partial
-ui-wait text '欢迎使用 Unic'
+ui-wait text '一切就绪'
 observe 2
 screenshot welcome
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
+ui-wait button '迁移旧数据'
+ui-click button '迁移旧数据'
 ui-wait button '开始迁移'
 observe 2
 screenshot confirmation
@@ -1459,11 +1480,11 @@ ui-wait textField 'v1 口令'
 ui-set textField 'v1 口令' fixture-passphrase
 ui-enabled button '解锁并继续'
 ui-click button '解锁并继续'
-ui-wait text '正在导入记录'
+ui-wait text '正在导入历史'
 screenshot importing
-ui-wait text '正在校验导入的内容' 90
+ui-wait text '正在重开校验' 90
 screenshot verifying
-ui-wait text '部分数据未能导入' 90
+ui-wait text '部分记录未完成' 90
 ui-wait text '失败记录'
 ui-absent button '开始使用'
 observe 4
@@ -2495,11 +2516,19 @@ Forbidden: Personal profiles, real credential access, clipboard changes, an extr
 
 ```text
 start-setup complete
-ui-wait text '欢迎使用 Unic'
+ui-wait text '一切就绪'
 service-absent
 screenshot setup-welcome
 [windows] windows-frame setup-welcome-os custom
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
+ui-wait button '迁移旧数据'
+ui-click button '迁移旧数据'
 ui-wait button '开始迁移'
 screenshot setup-confirmation
 [windows] windows-frame setup-confirmation-os custom

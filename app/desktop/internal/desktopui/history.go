@@ -140,7 +140,7 @@ func (d *viewState) historyWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 		c.OnWindowShortcut(0, ui.KeyEscape, func() {
 			d.inspector, d.detailOpen = false, false
 		})
-	} else if len(items) == 0 && (d.hasActiveSearchOrFilter() || d.isSearchUnavailableState()) && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" && d.confirm == "" && !d.filterOpen && !d.narrowSearchOpen {
+	} else if len(items) == 0 && (d.hasActiveSearchOrFilter() || d.isSearchUnavailableState()) && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" && d.confirm == "" && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen {
 		c.OnWindowShortcut(0, ui.KeyEscape, d.clearAllHistoryFilters)
 	}
 	var detailOpen *bool
@@ -213,6 +213,41 @@ func (d *viewState) historyWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 						})
 					} else {
 						sliderHost.Width(0)
+					}
+					sortMode := d.historySortMode()
+					sortLabel := d.tr("最近使用")
+					if sortMode == engine.HistorySearchSortCreatedAt {
+						sortLabel = d.tr("入库时间")
+					}
+					sortGap := float32(6)
+					if tm.Narrow {
+						sortGap = 4
+					}
+					sortBtn, chosenSort := k.ToolbarIconMenu(c.Key("history-sort"), desktopkit.ToolbarIconMenuProps{
+						Icon:        desktopkit.IconSort,
+						Label:       d.tr("排序方式"),
+						Tooltip:     fmt.Sprintf(d.tr("排序：%s"), sortLabel),
+						Active:      sortMode == engine.HistorySearchSortCreatedAt,
+						ActiveColor: k.Color("accent-500"),
+						Open:        &d.sortMenuOpen,
+						Items: []desktopkit.MenuEntry{
+							{
+								ID:       string(engine.HistorySearchSortRecentUse),
+								Label:    d.tr("最近使用"),
+								Subtitle: d.tr("复制或粘贴后移到最前"),
+								Checked:  sortMode == engine.HistorySearchSortRecentUse,
+							},
+							{
+								ID:       string(engine.HistorySearchSortCreatedAt),
+								Label:    d.tr("入库时间"),
+								Subtitle: d.tr("按首次记录时间倒序"),
+								Checked:  sortMode == engine.HistorySearchSortCreatedAt,
+							},
+						},
+					})
+					sortBtn.Margin(0, sortGap, 0, 0)
+					if chosenSort != "" {
+						d.setHistorySortMode(engine.HistorySearchSort(chosenSort))
 					}
 					r := k.SegmentedControl(c.Key("layout"), desktopkit.SegmentedControlProps{Label: d.tr("显示方式"), Value: &d.layout, Toolbar: true, Items: []desktopkit.SegmentedItem{{Value: "list", Label: d.tr("列表"), Icon: desktopkit.IconList, IconOnly: true}, {Value: "grid", Label: d.tr("网格"), Icon: desktopkit.IconGrid, IconOnly: true}}})
 					if r.Changed {
@@ -691,7 +726,7 @@ func listRowExcerpt(v entry, title string) string {
 func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) {
 	groups := []desktopkit.ListGroup{}
 	for _, v := range items {
-		day := strings.Fields(v.date)[0]
+		day := strings.Fields(d.entryDisplayDate(v))[0]
 		if len(groups) == 0 || groups[len(groups)-1].Title != day {
 			groups = append(groups, desktopkit.ListGroup{ID: day, Title: day})
 		}
@@ -708,7 +743,8 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 		cards := make([]desktopkit.GridItem, 0, len(items))
 		for _, v := range items {
 			entryItem := v
-			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
+			displayDate := d.entryDisplayDate(v)
+			shortTime := strings.TrimPrefix(strings.TrimPrefix(displayDate, "今天 "), "昨天 ")
 			sourceName := d.historySourceName(v)
 			meta := sourceName
 			if v.size != "" && v.kind != desktopkit.KindImage {
@@ -724,7 +760,7 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			card := desktopkit.GridItem{
 				ID:            v.id,
 				Title:         d.entryTitle(v),
-				Subtitle:      sourceName + " · " + d.displayDate(v.date),
+				Subtitle:      sourceName + " · " + d.displayDate(displayDate),
 				Kind:          v.kind,
 				KindLabel:     d.tr(kindName(v.kind)),
 				Text:          entryBodyText(v),
@@ -837,7 +873,7 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			if v.tablePreview != nil {
 				excerpt = d.tablePreviewExcerpt(*v.tablePreview)
 			}
-			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
+			shortTime := strings.TrimPrefix(strings.TrimPrefix(d.entryDisplayDate(v), "今天 "), "昨天 ")
 			sourceName := d.historySourceName(v)
 			sourceIcon := d.syncPluginImage(v.sourceBackendID)
 			meta := sourceName
@@ -1814,7 +1850,7 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 
 func (d *viewState) actionDockTransfer(entryID string) desktopkit.ActionDockTransfer {
 	var transfer desktopkit.ActionDockTransfer
-	if d.live.sendCancel == nil {
+	if d.live.sendCancel == nil || d.live.sendRetryItem != "" {
 		return transfer
 	}
 	transfer.Active = true
@@ -1976,10 +2012,21 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 		if previous.ID != "" {
 			sources = append(sources, previous.ID)
 		}
-		l.retryTargets[l.sendRequest] = historyRetry{
+		retry := historyRetry{
 			targets: slices.Clone(previous.Targets),
 			sources: sources,
 		}
+		for _, op := range l.transferOps {
+			if op.ID == previous.ID {
+				retry.cardID = l.transferCardID(op)
+				retry.cardCreatedAtMs = op.CreatedAtMs
+				if retry.cardCreatedAtMs == 0 {
+					retry.cardCreatedAtMs = op.UpdatedAtMs
+				}
+				break
+			}
+		}
+		l.retryTargets[l.sendRequest] = retry
 	}
 	go func() {
 		defer cancel()
@@ -2038,7 +2085,10 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 			l.nextRefresh = time.Time{}
 			l.markOperationsDirty()
 			if retry, ok := l.retryTargets[engine.RequestID(request)]; ok {
-				if out.OperationID == "" {
+				// The operation feed can report the retry before the result is
+				// available, including when cancellation interrupts the wait.
+				if !retry.seen && out.OperationID == "" &&
+					(out.Phase == engine.SubmissionFailed || out.Phase == engine.SubmissionCommitted) {
 					delete(l.retryTargets, engine.RequestID(request))
 				} else {
 					retry.expiresAt = time.Now().Add(transferRecentBannerWindow)

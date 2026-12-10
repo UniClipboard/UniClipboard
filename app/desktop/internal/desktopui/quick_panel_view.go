@@ -157,6 +157,28 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 			}
 			qpKeycap(c, shortcut, a)
 			ui.Spacer(c)
+			sortByCreated := p.sortByCreatedAt()
+			sortTip := p.tr("排序：最近使用（点击切换为入库时间）")
+			if sortByCreated {
+				sortTip = p.tr("排序：入库时间（点击切换为最近使用）")
+			}
+			sortBtn := ui.ButtonBase(c.Key("sort-toggle")).Label(p.tr("排序方式")).Tooltip(sortTip).KeepFocus().Row().AlignItems(ui.Center).Justify(ui.Center).Padding(3, 5).Radius(5)
+			if sortByCreated {
+				sortBtn.Background(a.primary.Alpha(.14))
+			} else if sortBtn.Hovered() {
+				sortBtn.Background(a.muted)
+			}
+			sortBtn.Children(func() {
+				ink := a.quiet
+				if sortByCreated {
+					ink = a.primary
+				}
+				k.Icon(c.Key("ic"), desktopkit.IconSort, 13.5).TextColor(ink)
+			})
+			sortBtn.OnClick(func() {
+				p.toggleHistorySort()
+				p.input.Focus()
+			})
 			multiLabel := p.tr("多选")
 			if p.inMultiSelect() {
 				multiLabel = p.tr("退出多选")

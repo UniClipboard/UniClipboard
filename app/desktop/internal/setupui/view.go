@@ -22,6 +22,7 @@ type Model struct {
 	DecorateRoot                                                       func(*ui.Context, ui.Element)
 	Stage, Source, Error, Language                                     string
 	Detecting, Found, PendingStart, Entering, MigrationOnly            bool
+	MigrationPromptOpen                                                bool
 	AccessibilityGranted, AccessibilityGuiding, AccessibilityDismissed bool
 	Progress                                                           v1migration.Progress
 	Report                                                             v1migration.Report
@@ -30,8 +31,9 @@ type Model struct {
 type Fields struct{ Passphrase string }
 
 type Actions struct {
-	Begin, Redetect, Pick, Start, Unlock, Stop, Enter func()
-	StartAccessibilityGuide, SkipAccessibility        func()
+	Begin, Redetect, Pick, Start, Unlock, Stop, Enter       func()
+	ConfirmMigration, SkipMigration, DismissMigrationPrompt func()
+	StartAccessibilityGuide, SkipAccessibility              func()
 }
 
 var brandLogoSVG = sync.OnceValue(func() *ui.SVG {
@@ -252,49 +254,6 @@ func statusPill(c *ui.Context, k desktopkit.Kit, p setupColors, tone pillTone, l
 	})
 }
 
-func tagChip(c *ui.Context, k desktopkit.Kit, color desktopkit.TagColor, label string) ui.Element {
-	bg, ink := k.TagTint(color)
-	dot := k.SwatchColor(color)
-	if k.Dark && (color == "" || color == "gray") {
-		bg = ui.RGBA(255, 255, 255, .10)
-		ink = ui.RGB(190, 192, 202)
-		dot = ui.RGB(160, 162, 174)
-	}
-	return ui.Row(c).Height(21).PaddingX(7).Radius(10.5).Gap(4).AlignItems(ui.Center).Shrink(0).Background(bg).Children(func() {
-		ui.Box(c).Size(5, 5).Radius(2.5).Background(dot).Shrink(0).AccessHidden(true)
-		k.Text(c, label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).FontSize(10.8).TextColor(ink).NoWrap()
-	})
-}
-
-type setupNoteTone int
-
-const (
-	noteInfo setupNoteTone = iota
-	noteWarning
-)
-
-func setupNoteCard(c *ui.Context, k desktopkit.Kit, p setupColors, tone setupNoteTone, icon desktopkit.IconName, title, body string) ui.Element {
-	bg, border, fg := p.cardSubtle, p.cardBorder, p.textSub
-	titleCol := k.Color("text-primary")
-	switch tone {
-	case noteWarning:
-		bg, border, fg, titleCol = p.warnBg, p.warnEdge, p.warnBody, p.warnFg
-	case noteInfo:
-		bg, border, fg, titleCol = p.accentSoft, p.accentEdge, p.accentInk, p.accentInk
-	}
-	return ui.Row(c).FillWidth().Padding(11, 13).Radius(10).Gap(9).AlignItems(ui.Start).Background(bg).Border(1, border).Children(func() {
-		k.Icon(c, icon, 15).TextColor(titleCol).Margin(1, 0, 0)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			if title != "" {
-				k.Text(c, title, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).FontSize(12.2).TextColor(titleCol)
-			}
-			if body != "" {
-				k.Text(c, body, desktopkit.TextProps{Role: desktopkit.RoleCaption}).FontSize(11.8).TextColor(fg)
-			}
-		})
-	})
-}
-
 func iconTile(c *ui.Context, k desktopkit.Kit, size, radius float32, bg, fg ui.Color, icon desktopkit.IconName, iconSize float32) ui.Element {
 	return ui.Box(c).Size(size, size).Radius(radius).Background(bg).Center().Shrink(0).Children(func() {
 		k.Icon(c, icon, iconSize).TextColor(fg)
@@ -324,34 +283,6 @@ func actionButton(c *ui.Context, k desktopkit.Kit, key, label string, variant de
 		}
 	}
 	if b.Clicked() && action != nil && !disabled && !busy {
-		action()
-	}
-}
-
-// compactSecondaryButton renders a 28px inline secondary button matching BoardUI
-// card controls (such as "选择其他目录") without overpowering 13px card headings.
-func compactSecondaryButton(c *ui.Context, k desktopkit.Kit, p setupColors, key, label string, disabled bool, action func()) {
-	off := disabled || action == nil
-	b := ui.ButtonBase(c.Key(key)).Label(label).Disabled(off).DimDisabled(false).
-		Height(28).Padding(0, 11).Radius(7).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
-	bg := p.card
-	edge := p.cardBorder
-	ink := k.Color("text-primary")
-	if b.Hovered() && !off {
-		bg = p.cardSubtle
-		edge = k.Color("border-button-hover")
-	}
-	if b.Pressed() && !off {
-		bg = p.inset
-	}
-	if off {
-		ink = p.textMuted
-		b.Opacity(.55)
-	}
-	b.Background(bg).Border(1, edge).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).Children(func() {
-		k.Text(c.Key("t"), label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).FontSize(12).TextColor(ink).SingleLine()
-	})
-	if b.Clicked() && !off {
 		action()
 	}
 }

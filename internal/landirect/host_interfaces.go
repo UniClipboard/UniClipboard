@@ -1,9 +1,6 @@
 package landirect
 
-import (
-	"net/netip"
-	"sync/atomic"
-)
+import "sync/atomic"
 
 // AndroidLANInterface supplies addresses for Wi-Fi and Ethernet links reported
 // by Android's ConnectivityManager. Apps cannot inspect link hardware via netlink.
@@ -19,21 +16,17 @@ func RegisterAndroidLANInterfaces(get func() []AndroidLANInterface) {
 	androidInterfaceGetter.Store(&get)
 }
 
-func androidLANPrefixes(interfaces []AndroidLANInterface) []netip.Prefix {
-	var prefixes []netip.Prefix
-	seen := make(map[netip.Addr]bool)
+func androidLANAddresses(interfaces []AndroidLANInterface) []lanAddress {
+	var candidates []lanAddress
 	for _, iface := range interfaces {
 		if !isLANInterfaceName(iface.Name) {
 			continue
 		}
 		for _, address := range iface.Addresses {
-			prefix, err := netip.ParsePrefix(address)
-			if err != nil || !directLANPeer(prefix, netip.AddrPortFrom(prefix.Addr(), 1)) || seen[prefix.Addr()] {
-				continue
+			if candidate, ok := parseLANAddress(iface.Name, address); ok {
+				candidates = append(candidates, candidate)
 			}
-			seen[prefix.Addr()] = true
-			prefixes = append(prefixes, prefix)
 		}
 	}
-	return prefixes
+	return candidates
 }

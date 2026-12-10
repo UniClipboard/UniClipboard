@@ -3,21 +3,28 @@ package desktopui
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 // An offline outcome can be open by default, painted as critical, or confused
 // with a refusal, a receipt timeout, or an unavailable external service.
+// A failed transfer can repeat the failure label beside a specific reason.
+// A transfer-center retry can leave its card hidden in the finished tab or
+// add a second card when the operation feed reports the new attempt.
 func scenarioHistoryDeliveryStatus(t *testing.T) {
 	ctx := t.Context()
 	unavailable := &engine.Error{Code: engine.CodeUnavailable}
@@ -29,14 +36,40 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 			{TargetKind: engine.TargetGroup, TargetID: "channel", State: engine.TargetSent},
 		},
 	}
+	submissions := make(chan api.SubmitInput, 1)
+	admit := make(chan struct{})
 	client := api.NewClient("unused")
 	client.WrapTransport(func(http.RoundTripper) http.RoundTripper {
 		return historySendTransport(func(r *http.Request) (*http.Response, error) {
-			if r.Method != http.MethodGet || r.URL.Path != "/v1/operations" {
-				t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-				return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+			var payload any
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/submissions":
+				var input api.SubmitInput
+				if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+					return nil, err
+				}
+				select {
+				case submissions <- input:
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+				// Keep admission pending while the view receives the retry operation.
+				select {
+				case <-admit:
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+				payload = engine.SubmissionResult{RequestID: engine.RequestID(input.RequestID), Phase: engine.SubmissionCommitted, OperationID: "retry-attempt", SyncDisposition: engine.SyncQueued}
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/operations":
+				payload = []engine.Operation{op}
+			case r.Method == http.MethodGet && r.URL.Path == "/v1/operations/retry-attempt":
+				payload = engine.Operation{ID: "retry-attempt", Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed}
+			case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/submissions/"):
+				return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+			default:
+				return nil, fmt.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
 			}
-			body, err := json.Marshal([]engine.Operation{op})
+			body, err := json.Marshal(payload)
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body))}, err
 		})
 	})
@@ -107,10 +140,122 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if tt.HasText("重试") || !tt.HasText("明细") {
 		t.Fatalf("details should collapse on request, texts=%v", tt.Texts())
 	}
-	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"native_ui":false}`
+	t.Run("transfer-center-failure-label", func(t *testing.T) {
+		phone.Error = &engine.Error{Code: engine.CodeLANUnreachable}
+		phone.TransportRoute = engine.RouteLANDirect
+		failed := op
+		failed.Outcome = engine.OutcomeFailed
+		failed.Targets = []engine.TargetStatus{phone}
+		failureView := &viewState{language: d.language, devices: d.devices, live: &liveState{}}
+		failureView.live.applyOperations([]engine.Operation{failed})
+		transfer := ui.NewTester(func(c *ui.Context) {
+			k.Apply(c)
+			ui.Row(c).Padding(20).Children(func() {
+				failureView.sidebarTransferCenter(c.Key("transfer"), k, false)
+			})
+		}, 900, 600)
+		transfer.Frame()
+		if err := transfer.Click("传输任务"); err != nil {
+			t.Fatal(err)
+		}
+		transfer.Frame()
+		if _, ok := transfer.AccessByRole(ui.RoleButton, "重试"); !ok ||
+			!transfer.HasText("无法通过局域网连接对端") || !transfer.HasText("1 项存在未送达目标") {
+			t.Fatalf("failed transfer should retain the reason, retry action, and failure count, texts=%v", transfer.Texts())
+		}
+		if transfer.HasText("发送失败") {
+			t.Fatalf("failed transfer should omit duplicate failure labels, texts=%v", transfer.Texts())
+		}
+	})
+	t.Run("transfer-center-retry", func(t *testing.T) { checkTransferCenterRetry(t, d, op, submissions, admit) })
+	if t.Failed() {
+		return
+	}
+	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"transfer_center_no_duplicate_failure_labels":true,"transfer_retry_kept_card_id":true,"failed_retry_returned_to_original_card":true,"independent_send_remained_visible":true,"native_ui":false}`
 	if path := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"); path != "" {
 		if err := os.WriteFile(path, []byte(receipt+"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operation, submissions <-chan api.SubmitInput, admit chan struct{}) {
+	t.Helper()
+	d.entries = []entry{{id: string(original.HistoryID), title: "unic-test.bin"}}
+	kit := desktopkit.Kit{}
+	view := ui.NewTester(func(c *ui.Context) {
+		kit.Apply(c)
+		ui.Row(c).Padding(20).Children(func() { d.sidebarTransferCenter(c.Key("transfer"), kit, false) })
+	}, 650, 600)
+	proof.Capture(t, view)
+	view.Frame()
+	for _, label := range []string{"传输任务", "已结束 1", "重试"} {
+		if err := view.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+	}
+	var input api.SubmitInput
+	select {
+	case input = <-submissions:
+	case <-time.After(5 * time.Second):
+		t.Fatal("transfer center retry did not submit")
+	}
+	if input.RequestID == "" || input.HistoryID != string(original.HistoryID) || !slices.Equal(input.DeviceIDs, []string{"phone"}) {
+		t.Fatalf("transfer center retried a different history item or target: %+v", input)
+	}
+	waiting := d.collectTransferAggregate(true)
+	if len(waiting.items) != 1 || waiting.items[0].ID != string(original.ID) || waiting.activeCount != 1 || d.transferFilter != "all" || !view.HasText("正在准备发送…") {
+		t.Fatalf("preparation did not keep the original card visible after retry from Finished: cards=%+v filter=%s view=%v", waiting.items, d.transferFilter, view.Texts())
+	}
+
+	retry := original
+	retry.ID, retry.RequestID = "retry-attempt", engine.RequestID(input.RequestID)
+	retry.Phase, retry.Outcome = engine.PhaseSending, ""
+	retry.Targets = []engine.TargetStatus{original.Targets[0]}
+	retry.Targets[0].State, retry.Targets[0].Error = engine.TargetSending, nil
+	retry.Targets[0].Progress = &engine.TransferProgress{BytesSent: 42, TotalBytes: 100}
+	independent := retry
+	independent.ID, independent.RequestID = "independent-attempt", "independent-request"
+	independent.Targets = slices.Clone(retry.Targets)
+	independent.Targets[0].Progress = &engine.TransferProgress{BytesSent: 1 << 19, TotalBytes: 1 << 20}
+	d.live.applyOperations([]engine.Operation{retry, independent, original})
+	view.Frame()
+	progress := d.collectTransferAggregate(false)
+	if len(progress.items) != 2 || progress.activeCount != 2 || progress.doneCount != 0 ||
+		!slices.ContainsFunc(progress.items, func(item desktopkit.TransferTaskItem) bool {
+			return item.ID == string(original.ID) && item.StatusText == "42%"
+		}) ||
+		!slices.ContainsFunc(progress.items, func(item desktopkit.TransferTaskItem) bool {
+			return item.ID == string(independent.ID) && item.StatusText == "50%"
+		}) {
+		t.Fatalf("retry progress duplicated, replaced, or merged transfer cards: %+v", progress.items)
+	}
+	if !view.HasText("42%") || !view.HasText("50%") || !view.HasText("WeType") || view.HasText("部分送达") {
+		t.Fatalf("transfer center did not render both active cards and retain the other target: %v", view.Texts())
+	}
+	t.Run("progress", func(t *testing.T) { proof.Capture(t, view) })
+
+	retry.Phase, retry.Outcome = engine.PhaseCompleted, engine.OutcomeFailed
+	retry.Targets = []engine.TargetStatus{original.Targets[0]}
+	d.live.applyOperations([]engine.Operation{retry, independent, original})
+	close(admit)
+	deadline := time.After(5 * time.Second)
+	for d.live.sendCancel != nil {
+		select {
+		case apply := <-d.live.results:
+			apply()
+		case <-deadline:
+			t.Fatal("failed retry did not finish")
+		}
+	}
+	view.Frame()
+	finished := d.collectTransferAggregate(false)
+	if len(finished.items) != 2 || finished.activeCount != 1 || finished.failedCount != 1 ||
+		!slices.ContainsFunc(finished.items, func(item desktopkit.TransferTaskItem) bool { return item.ID == string(original.ID) && item.CanRetry }) {
+		t.Fatalf("failed retry did not restore the retry action on the original card: %+v", finished.items)
+	}
+	if !view.HasText("50%") || !view.HasText("部分送达") || !view.HasText("重试") {
+		t.Fatalf("failed retry did not remain visible beside the independent send: %v", view.Texts())
 	}
 }

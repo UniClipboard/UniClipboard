@@ -1,0 +1,199 @@
+package e2e
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/testboard"
+)
+
+// TestLANDirectClipboardCutover uses the same directory-backed board as
+// board-set and board-wait. The running adapter observes and applies each copy.
+func TestLANDirectClipboardCutover(t *testing.T) {
+	requireLANProcessFixture(t)
+	a, b := newObservabilityRun(t), newObservabilityRun(t)
+	a.artifactName, b.artifactName = "lan-clipboard-sender", "lan-clipboard-receiver"
+	for _, h := range []*observabilityRun{a, b} {
+		cfg := fmt.Sprintf("[telemetry]\nendpoint=%q\n[telemetry.logs]\nenabled=false\n[telemetry.analytics]\nenabled=false\n", h.server.URL)
+		h.startConfig(t, cfg)
+	}
+	t.Cleanup(func() { a.stop(t); b.stop(t) })
+	pairSyncServices(t, a, b)
+	target := lanFixturePeer(t, a).ID
+	cutTailcat(t, a, b)
+
+	a.run(t, "automatic-text-and-image", func(t *testing.T) {
+		text := []byte("new text after Tailcat cutover")
+		setLANBoard(t, a, engine.MimeText, text)
+		waitLANClipboard(t, a, b, engine.MimeText, "text", text, 0, 1, 1)
+		a.cli(t, "config", "set", "sync.files", "false")
+		b.cli(t, "config", "set", "sync.files", "false")
+		image := makePNG()
+		setLANBoard(t, a, engine.MimePNG, image)
+		waitLANClipboard(t, a, b, engine.MimePNG, "image", image, 0, 2, 1)
+		assertTailcatDisconnected(t, a, b)
+		t.Logf("automatic fixtures SHA-256: text=%x png=%x", sha256.Sum256(text), sha256.Sum256(image))
+		t.Log("one receiver commit and one clipboard apply per fixture, no sender echo")
+	})
+	if t.Failed() {
+		return
+	}
+
+	a.run(t, "receive-direction-and-automatic-pause", func(t *testing.T) {
+		setLANFixtureTextDirection(t, b, engine.SyncDirectionSendOnly)
+		denied := []byte("text denied by receiver binding direction")
+		setLANBoard(t, a, engine.MimeText, denied)
+		waitLANLocalHistory(t, a, "text", len(denied))
+		assertLANClipboardAbsent(t, b, engine.MimeText, denied, 2)
+		allowed := []byte("send-only binding permits reverse text")
+		setLANBoard(t, b, engine.MimeText, allowed)
+		waitLANClipboard(t, b, a, engine.MimeText, "text", allowed, 2, 1, 1)
+		setLANFixtureTextDirection(t, b, engine.SyncDirectionBidirectional)
+
+		a.cli(t, "config", "set", "sync.automatic", "false")
+		paused := []byte("automatic pause still records this local text")
+		setLANBoard(t, a, engine.MimeText, paused)
+		waitLANLocalHistory(t, a, "text", len(paused))
+		assertLANClipboardAbsent(t, b, engine.MimeText, paused, 2)
+		explicit := "explicit text while automatic sync is paused"
+		status, exit := lanFixtureSend(t, a, target, explicit)
+		if exit != 0 || status.State != engine.TargetSent || status.TransportRoute != engine.RouteLANDirect || status.ReceiptStage != engine.ReceiptStageRemoteReceived {
+			t.Fatalf("explicit send exit=%d state=%s route=%s receipt=%s", exit, status.State, status.TransportRoute, status.ReceiptStage)
+		}
+		waitLANClipboard(t, a, b, engine.MimeText, "text", []byte(explicit), 1, 3, 2)
+		a.cli(t, "config", "set", "sync.automatic", "true")
+		assertLANClipboardAbsent(t, b, engine.MimeText, paused, 3)
+		assertTailcatDisconnected(t, a, b)
+		t.Log("one-way binding, automatic pause, explicit delivery, and no replay verified")
+	})
+	if t.Failed() {
+		return
+	}
+
+	a.run(t, "disable-and-reintroduce", func(t *testing.T) {
+		a.cli(t, "config", "set", "sync.lan_direct.enabled", "false")
+		a.eventually(t, func() bool { return lanCandidateCount(t, a) == 0 })
+		disabled := []byte("new clipboard content while LAN Direct is disabled")
+		setLANBoard(t, a, engine.MimeText, disabled)
+		waitLANLocalHistory(t, a, "text", len(disabled))
+		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
+		assertTailcatDisconnected(t, a, b)
+		a.cli(t, "config", "set", "sync.lan_direct.enabled", "true")
+
+		for _, h := range []*observabilityRun{a, b} {
+			syncControl(t, h, "dial-normal")
+		}
+		for _, h := range []*observabilityRun{a, b} {
+			if code, _ := h.request(t, "POST", "/v1/devices/refresh", "{}"); code != 200 {
+				t.Fatalf("refresh devices returned %d", code)
+			}
+		}
+		cutTailcat(t, a, b)
+		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
+		restored := []byte("fresh reverse copy uses reintroduced LAN Direct")
+		setLANBoard(t, b, engine.MimeText, restored)
+		waitLANClipboard(t, b, a, engine.MimeText, "text", restored, 3, 2, 2)
+		assertTailcatDisconnected(t, a, b)
+		t.Log("LAN disabled stopped delivery and cleared candidates, fresh introduction restored delivery without replay")
+	})
+}
+
+func setLANFixtureTextDirection(t *testing.T, node *observabilityRun, direction engine.SyncDirection) {
+	t.Helper()
+	binding := lanFixturePeer(t, node).Bindings[0]
+	policy := binding.Policy
+	policy.Text = direction
+	input, err := json.Marshal(api.BindingEdit{Revision: binding.Revision, Policy: &policy})
+	if err != nil {
+		t.Fatal("encode binding policy")
+	}
+	if code, _ := node.request(t, "PATCH", "/v1/bindings/"+binding.ID, string(input)); code != 200 {
+		t.Fatalf("binding policy update returned %d", code)
+	}
+}
+
+func setLANBoard(t *testing.T, h *observabilityRun, format string, data []byte) {
+	t.Helper()
+	board := testboard.Dir(filepath.Join(h.home, "board"))
+	if err := board.Write(clip.Snapshot{Parts: []clip.Part{{Format: format, Data: data}}}); err != nil {
+		t.Fatal("write fixture clipboard")
+	}
+}
+
+func lanBoardMatches(h *observabilityRun, format string, data []byte) bool {
+	board := testboard.Dir(filepath.Join(h.home, "board"))
+	got, err := board.Read()
+	return err == nil && len(got.Parts) == 1 && got.Parts[0].Format == format && bytes.Equal(got.Parts[0].Data, data)
+}
+
+func lanClipboardHistory(t *testing.T, h *observabilityRun) []api.HistoryItem {
+	t.Helper()
+	var page api.HistoryPage
+	if json.Unmarshal(h.get(t, "/v1/history"), &page) != nil || page.NextCursor != "" {
+		t.Fatal("read all fixture history")
+	}
+	return page.Items
+}
+
+func waitLANLocalHistory(t *testing.T, h *observabilityRun, kind string, size int) {
+	t.Helper()
+	h.eventually(t, func() bool {
+		return slices.ContainsFunc(lanClipboardHistory(t, h), func(item api.HistoryItem) bool {
+			return item.Kind == kind && item.Origin == "local_system" && item.TotalBytes == int64(size)
+		})
+	})
+}
+
+func countLANRemoteHistory(t *testing.T, h *observabilityRun) int {
+	t.Helper()
+	count := 0
+	for _, item := range lanClipboardHistory(t, h) {
+		if item.Origin == "remote_device" {
+			count++
+		}
+	}
+	return count
+}
+
+func waitLANClipboard(t *testing.T, sender, receiver *observabilityRun, format, kind string, data []byte, senderCount, receiverCount, applyCount int) {
+	t.Helper()
+	receiver.eventually(t, func() bool { return lanBoardMatches(receiver, format, data) })
+	receiver.eventually(t, func() bool {
+		return receiver.syncMetric("unic.pipeline.operations", map[string]string{"stage": "apply", "result": "succeeded", "content_kind": kind}) >= float64(applyCount)
+	})
+	if got := countLANRemoteHistory(t, receiver); got != receiverCount {
+		t.Fatalf("receiver has %d remote history rows, want %d", got, receiverCount)
+	}
+	if got := countLANRemoteHistory(t, sender); got != senderCount {
+		t.Fatalf("sender has %d remote history rows, want %d", got, senderCount)
+	}
+	if got := receiver.syncMetric("unic.pipeline.operations", map[string]string{"stage": "apply", "result": "succeeded", "content_kind": kind}); got != float64(applyCount) {
+		t.Fatalf("receiver applied %s content %.0f times, want %d", kind, got, applyCount)
+	}
+	sender.eventually(t, func() bool {
+		return slices.ContainsFunc(lanClipboardHistory(t, sender), func(item api.HistoryItem) bool {
+			return item.Kind == kind && item.TotalBytes == int64(len(data)) &&
+				slices.ContainsFunc(item.SyncTargets, func(status api.HistoryTargetSync) bool {
+					return status.TransportRoute == string(engine.RouteLANDirect) && status.ReceiptStage == string(engine.ReceiptStageRemoteReceived)
+				})
+		})
+	})
+}
+
+func assertLANClipboardAbsent(t *testing.T, receiver *observabilityRun, format string, denied []byte, remoteCount int) {
+	t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if countLANRemoteHistory(t, receiver) != remoteCount || lanBoardMatches(receiver, format, denied) {
+			t.Fatal("receiver committed or applied clipboard content that should not arrive")
+		}
+	}
+}

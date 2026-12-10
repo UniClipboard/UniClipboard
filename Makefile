@@ -8,8 +8,12 @@ build:
 # Quick Panel and the unicd generation the tray owns).
 .PHONY: run-desktop run-ios
 run-desktop:
+ifeq ($(OS),Windows_NT)
+	@powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/dev/run-desktop.ps1
+else
 	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop
 	@bash tools/dev/run-desktop.sh
+endif
 
 .PHONY: trigger-cue
 trigger-cue:

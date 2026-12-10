@@ -62,8 +62,27 @@ name: Live Engine history intake and search
       - tapOn:
           id: clipboard-system-settings
       - extendedWaitUntil:
-          visible: "^(Paste from Other Apps|从其他 App 粘贴)$"
+          visible: "^(Settings|设置|Unic|UniClipboard|Paste from Other Apps|从其他 App 粘贴)$"
           timeout: 25000
+      - runFlow:
+          when:
+            visible:
+              id: com.apple.settings.sidebar.collectionView
+          commands:
+            - scrollUntilVisible:
+                element:
+                  text: "^(Apps|App)$"
+                direction: DOWN
+            - tapOn: "^(Apps|App)$"
+            - scrollUntilVisible:
+                element:
+                  text: "^(Unic|UniClipboard)$"
+                direction: DOWN
+            - tapOn: "^(Unic|UniClipboard)$"
+      - scrollUntilVisible:
+          element:
+            text: "^(Paste from Other Apps|从其他 App 粘贴)$"
+          direction: DOWN
       - tapOn: "^(Paste from Other Apps|从其他 App 粘贴)$"
       - tapOn: "^(Allow|允许)$"
       - launchApp

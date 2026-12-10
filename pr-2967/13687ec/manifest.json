@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T10:26:46Z",
+  "generatedAt": "2026-12-10T10:54:22Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "coverage": "supported",
@@ -9,7 +9,8 @@
     "app/desktop/e2e/cases/history-delivery-status.txtar",
     "app/desktop/internal/desktopkit/transfer.go",
     "app/desktop/internal/desktopui/acceptance_delivery_test.go",
-    "app/desktop/internal/desktopui/live_operations.go"
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/settings_cli_test.go"
   ],
   "impactedAreas": [
     {
@@ -30,7 +31,7 @@
       "width": 1180,
       "height": 740,
       "pixelScale": 2,
-      "durationSec": 4.932383248,
+      "durationSec": 5.001150517,
       "mp4": "history-light.mp4",
       "gif": "history-light.gif",
       "screenshots": [
@@ -99,7 +100,7 @@
       "width": 1180,
       "height": 740,
       "pixelScale": 2,
-      "durationSec": 5.04099836,
+      "durationSec": 5.104949329,
       "mp4": "history-dark.mp4",
       "gif": "history-dark.gif",
       "screenshots": [

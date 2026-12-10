@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T10:01:16Z",
+  "generatedAt": "2026-12-10T11:06:33Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "coverage": "supported",
@@ -40,7 +40,7 @@
       "width": 1180,
       "height": 740,
       "pixelScale": 2,
-      "durationSec": 4.815253788,
+      "durationSec": 4.9563119669999995,
       "mp4": "history-light.mp4",
       "gif": "history-light.gif",
       "screenshots": [

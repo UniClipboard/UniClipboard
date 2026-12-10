@@ -1,0 +1,80 @@
+{
+  "generatedAt": "2026-12-10T12:50:37Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 1 个桌面端 UI 文件变更，已编排 1 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/quick_panel_view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "Quick Panel",
+      "reason": "检测到快捷面板视图或交互变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-dark",
+      "title": "快捷面板键盘浏览（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 560,
+      "pixelScale": 2,
+      "durationSec": 2.470385044,
+      "mp4": "quick-panel-dark.mp4",
+      "gif": "quick-panel-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-dark-01-initial.png",
+          "name": "initial",
+          "caption": "快捷面板键盘浏览（深色） · 初始态",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-dark-02-selected.png",
+          "name": "selected",
+          "caption": "键盘切换后的状态",
+          "width": 1640,
+          "height": 838
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 quick-panel 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "快捷面板键盘浏览（深色） · 初始态",
+          "target": "quick-panel-dark-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "键盘向下切换历史条目",
+          "target": "Down",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查选中态高亮",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "键盘切换后的状态",
+          "target": "quick-panel-dark-02-selected.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

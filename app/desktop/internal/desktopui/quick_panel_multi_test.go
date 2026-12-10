@@ -133,9 +133,6 @@ func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 	if p.mergeBusy {
 		t.Fatal("non-text selection started a merge")
 	}
-	if p.pasteFailure == "" {
-		t.Fatal("expected pasteFailure hint when attempting non-text merge")
-	}
 
 	// Esc clears selection, then exits multi-select, then closes panel.
 	p.escape()
@@ -887,8 +884,12 @@ func TestQuickPanelPostHidePasteFailurePreservesMergeQueueOnReopen(t *testing.T)
 	if reopened.mergeCommittedID != "h-merged-post-hide" {
 		t.Fatalf("reopened mergeCommittedID = %q, want h-merged-post-hide", reopened.mergeCommittedID)
 	}
-	if reopened.pasteFailure == "" {
-		t.Fatal("expected reopened panel to show pasteFailure message")
+	reopened.entries = []qpEntry{e1, e2}
+	reopened.rows = []qpEntry{e1, e2}
+	tt := ui.NewTester(reopened.panel, 460, 420)
+	tt.Frame()
+	if alert, ok := tt.AccessByRole(ui.RoleAlert, ""); ok {
+		t.Fatalf("unexpected inline error alert rendered on reopened panel: %+v", alert)
 	}
 
 	// Normal release (no failure) must NOT preserve merge resume state.
@@ -1197,4 +1198,54 @@ func TestStackModeGIFPreviewPlayer(t *testing.T) {
 		d.renderStackModeSelector(c.Key("selector-dark"), k, &mode, false, false)
 	}, 640, 360)
 	ttDark.Frame()
+}
+
+func TestQuickPanelNeverRendersInlineErrorAlert(t *testing.T) {
+	ctx := t.Context()
+
+	pp := NewProcessPanelWithPlatform(ctx, api.NewClient("/nonexistent.sock"), &stubQuickPanelClipboard{}, config.Default, nil, &stubQuickPanelPlatform{})
+
+	// 1. Missing paste target open -> dismiss -> reopen renders no alert.
+	q := pp.newOpenState(false)
+	pp.state = q
+	ctrl := quickpanel.New(quickpanel.Options{
+		Context:   ctx,
+		Clipboard: &stubQuickPanelClipboard{},
+		Platform:  &stubQuickPanelPlatform{},
+		Dispatch:  func(fn func()) { fn() },
+		Visible:   func(v bool) { q.visible = v },
+		Changed:   func() {},
+	})
+	ctrl.Open()
+	q.live.system = ctrl
+	q.visible = false
+	pp.release(q, false)
+
+	reopened := pp.newOpenState(false)
+	ctrl2 := quickpanel.New(quickpanel.Options{
+		Context:   ctx,
+		Clipboard: &stubQuickPanelClipboard{},
+		Platform:  &stubQuickPanelPlatform{target: quickpanel.Target{ID: 1, Name: "Notes"}, ownsForeground: true, checkErr: quickpanel.ErrPermission},
+		Dispatch:  func(fn func()) { fn() },
+		Visible:   func(v bool) { reopened.visible = v },
+		Changed:   func() {},
+	})
+	ctrl2.Open()
+	reopened.live.system = ctrl2
+	reopened.entries = []qpEntry{{id: "h1", title: "Hello", text: "Hello", kind: "文本", source: "本机"}}
+	reopened.rows = slices.Clone(reopened.entries)
+
+	// 2. Even after an explicit visible paste failure (ErrPermission), no RoleAlert is rendered.
+	if err := ctrl2.Start("h1", false, true, false); !errors.Is(err, quickpanel.ErrPermission) {
+		t.Fatalf("Start expected ErrPermission, got %v", err)
+	}
+	if ctrl2.FailureMessage() == "" {
+		t.Fatal("expected controller to record FailureMessage internally")
+	}
+
+	tt := ui.NewTester(reopened.panel, 460, 420)
+	tt.Frame()
+	if alert, ok := tt.AccessByRole(ui.RoleAlert, ""); ok {
+		t.Fatalf("Quick Panel must never render an inline error alert: %+v", alert)
+	}
 }

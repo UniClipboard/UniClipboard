@@ -143,7 +143,6 @@ func (p *quickPanelState) enterMultiSelect() {
 	p.multiMode = true
 	p.listBrowsing = true
 	p.menu = ""
-	p.pasteFailure = ""
 	p.clampGridTopForSelection()
 	p.update()
 }
@@ -153,7 +152,6 @@ func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
 	p.multiMode = true
 	p.listBrowsing = true
 	p.menu = ""
-	p.pasteFailure = ""
 	if p.multiEntries == nil {
 		p.multiEntries = map[string]qpEntry{}
 	}
@@ -177,7 +175,6 @@ func (p *quickPanelState) addMultiEntry(e qpEntry) {
 	}
 	if !slices.Contains(p.multiIDs, e.id) {
 		p.invalidateMerge()
-		p.pasteFailure = ""
 		p.multiIDs = append(p.multiIDs, e.id)
 	}
 	p.multiEntries[e.id] = e
@@ -206,7 +203,6 @@ func (p *quickPanelState) moveMultiSelect(idx, delta int) {
 	}
 	p.invalidateMerge()
 	p.multiIDs[idx], p.multiIDs[next] = p.multiIDs[next], p.multiIDs[idx]
-	p.pasteFailure = ""
 	p.update()
 }
 
@@ -218,7 +214,6 @@ func (p *quickPanelState) reorderMultiSelect(fromID string, toIdx int) {
 	p.invalidateMerge()
 	p.multiIDs = slices.Delete(p.multiIDs, fromIdx, fromIdx+1)
 	p.multiIDs = slices.Insert(p.multiIDs, toIdx, fromID)
-	p.pasteFailure = ""
 	p.update()
 }
 
@@ -230,7 +225,6 @@ func (p *quickPanelState) removeMultiSelect(id string) {
 	if p.multiEntries != nil {
 		delete(p.multiEntries, id)
 	}
-	p.pasteFailure = ""
 	p.update()
 }
 
@@ -240,7 +234,6 @@ func (p *quickPanelState) reverseMultiSelect() {
 	}
 	p.invalidateMerge()
 	slices.Reverse(p.multiIDs)
-	p.pasteFailure = ""
 	p.update()
 }
 
@@ -248,7 +241,6 @@ func (p *quickPanelState) clearMultiSelection() {
 	p.invalidateMerge()
 	p.multiIDs = nil
 	p.multiEntries = nil
-	p.pasteFailure = ""
 	p.update()
 }
 
@@ -258,7 +250,6 @@ func (p *quickPanelState) exitMultiSelect() {
 	p.listBrowsing = false
 	p.multiIDs = nil
 	p.multiEntries = nil
-	p.pasteFailure = ""
 	p.schedulePreview()
 	p.update()
 }
@@ -269,7 +260,6 @@ func (p *quickPanelState) resetMultiSelect() {
 	p.listBrowsing = false
 	p.multiIDs = nil
 	p.multiEntries = nil
-	p.pasteFailure = ""
 }
 
 func (p *quickPanelState) mergeSeparator() qpMergeSeparator {
@@ -287,7 +277,6 @@ func (p *quickPanelState) setMergeSeparator(id string) {
 			if p.mergeSepID != id {
 				p.invalidateMerge()
 				p.mergeSepID = id
-				p.pasteFailure = ""
 				p.update()
 			}
 			return
@@ -303,7 +292,6 @@ func (p *quickPanelState) cycleMergeSeparator() {
 		}
 		p.invalidateMerge()
 		p.mergeSepID = qpMergeSeparators[(i+1)%len(qpMergeSeparators)].id
-		p.pasteFailure = ""
 		p.update()
 		return
 	}
@@ -367,9 +355,8 @@ func (p *quickPanelState) mergeAndApply(paste, keep bool) {
 	if p.mergeBusy || !p.queryDue.IsZero() {
 		return
 	}
-	ok, reason := p.mergeEligibility()
+	ok, _ := p.mergeEligibility()
 	if !ok {
-		p.pasteFailure = reason
 		p.update()
 		return
 	}

@@ -94,6 +94,8 @@ type Controller struct {
 	cancel               context.CancelFunc
 	activeAction         *actionTelemetry
 	onComplete           func(bool)
+	operationFailure     string
+	hiddenFailure        string
 	Busy, CanPaste, Sent bool
 	TargetName, Message  string
 }
@@ -199,14 +201,15 @@ func (c *Controller) invalidate() {
 	c.Sent = false
 }
 func (c *Controller) Open() {
-	previousFailure := c.Message
-	previousSent := c.Sent
+	previousHiddenFailure := c.hiddenFailure
 	c.invalidate()
 	c.target = Target{}
 	c.TargetName = ""
 	c.Message = ""
-	if !previousSent && previousFailure != copiedMessage {
-		c.Message = previousFailure
+	c.operationFailure = previousHiddenFailure
+	c.hiddenFailure = ""
+	if previousHiddenFailure != "" {
+		c.Message = previousHiddenFailure
 	}
 	c.CanPaste = false
 	t, err := c.options.Platform.Capture()
@@ -224,10 +227,13 @@ func (c *Controller) Open() {
 	c.changed()
 }
 func (c *Controller) FailureMessage() string {
-	if c.Sent || c.Message == copiedMessage {
-		return ""
-	}
-	return c.Message
+	return c.operationFailure
+}
+
+// HiddenFailureMessage returns the latest failure message from an operation
+// that failed after the panel hid itself for paste handoff.
+func (c *Controller) HiddenFailureMessage() string {
+	return c.hiddenFailure
 }
 func (c *Controller) Dismiss(restore bool) {
 	c.invalidate()
@@ -302,7 +308,11 @@ func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark 
 		c.visible(false)
 	}
 	if err = c.options.Platform.Activate(c.target); err != nil {
-		c.finish(err, false)
+		if !activateFirst {
+			c.failHidden(err)
+		} else {
+			c.finish(err, false)
+		}
 		return
 	}
 	if activateFirst {
@@ -326,6 +336,8 @@ func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComp
 	}
 	c.Sent = false
 	c.Message = ""
+	c.operationFailure = ""
+	c.hiddenFailure = ""
 	if paste {
 		if err := c.checkPasteTarget(kind); err != nil {
 			return err
@@ -369,6 +381,9 @@ func (c *Controller) checkPasteTarget(kind string) error {
 			err = ErrTarget
 		}
 		c.Message = message(err)
+		if !errors.Is(err, ErrTarget) {
+			c.operationFailure = c.Message
+		}
 		result, reason := actionErrorTelemetry(err)
 		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
 		c.changed()
@@ -376,6 +391,7 @@ func (c *Controller) checkPasteTarget(kind string) error {
 	}
 	if err := c.options.Platform.Check(c.target); err != nil {
 		c.Message = message(err)
+		c.operationFailure = c.Message
 		result, reason := actionErrorTelemetry(err)
 		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
 		c.changed()
@@ -459,9 +475,12 @@ func (c *Controller) await(generation uint64, mark string, deadline time.Time, k
 }
 func (c *Controller) failHidden(err error) {
 	// Do not steal focus back after a user switch. Reopening shows the error.
-	c.finish(err, false)
+	c.finishWithVisibility(err, false, true)
 }
 func (c *Controller) finish(err error, sent bool) {
+	c.finishWithVisibility(err, sent, false)
+}
+func (c *Controller) finishWithVisibility(err error, sent, hidden bool) {
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
@@ -473,10 +492,20 @@ func (c *Controller) finish(err error, sent bool) {
 	c.Sent = sent
 	if err != nil {
 		c.Message = message(err)
+		c.operationFailure = c.Message
+		if hidden {
+			c.hiddenFailure = c.operationFailure
+		} else {
+			c.hiddenFailure = ""
+		}
 	} else if sent {
 		c.Message = "已发送粘贴指令"
+		c.operationFailure = ""
+		c.hiddenFailure = ""
 	} else {
 		c.Message = copiedMessage
+		c.operationFailure = ""
+		c.hiddenFailure = ""
 	}
 	if done != nil {
 		done(err == nil)

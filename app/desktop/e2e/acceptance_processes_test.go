@@ -858,11 +858,21 @@ func scenarioLightweightClose(t *testing.T) {
 			cancel()
 			observer.release()
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		instance, err := c.Service(ctx)
 		if err == nil && instance.Directory == profile {
-			if err = c.StopService(ctx, instance.ID); err != nil {
-				t.Error(err)
+			// The stop response acknowledges the request. The detached daemon
+			// can still write logs until it exits.
+			wait, release, err := observeProcessExit(instance.PID)
+			if err == nil {
+				defer release()
+				err = c.StopService(ctx, instance.ID)
+			}
+			if err == nil {
+				err = wait(ctx)
+			}
+			if err != nil {
+				t.Errorf("task-owned daemon cleanup: %v", err)
 				cleanupPassed = false
 			}
 		}

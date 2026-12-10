@@ -18,6 +18,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -109,6 +110,12 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 		switch {
 		case page == "settings":
 			d.settings.Value = subTab
+			if subTab == "shortcuts" {
+				if d.live.config.Config.Desktop.Shortcuts == nil {
+					d.live.config.Config.Desktop.Shortcuts = map[string][]string{}
+				}
+				d.live.config.Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
+			}
 		case page == "history" && subTab == "tag-editor":
 			d.openTagEditor()
 		case page == "history" && subTab == "send-picker":

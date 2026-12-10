@@ -415,7 +415,16 @@ func (d *viewState) renderShortcutChipButton(c *ui.Context, k desktopkit.Kit, cf
 
 func (d *viewState) renderShortcutChips(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID string, keys []string) bool {
 	changed := false
-	ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+	row := ui.Row(c).Gap(6).AlignItems(ui.Center).Justify(ui.End)
+	if len(keys) > 2 {
+		// Only allow wrapping for multi-binding clusters (3+ shortcuts); 1-2
+		// bindings plus "+" always fit on one line and avoiding Wrap() here
+		// prevents mygo flex float32 rounding from stranding "+" on line 2.
+		row.Wrap().MinWidth(0)
+	} else {
+		row.Shrink(0)
+	}
+	row.Children(func() {
 		if len(keys) == 0 {
 			changed = d.renderShortcutChipButton(c.Key("edit-empty"), k, cfg, actionID, d.tr("关闭"), keys, -1) || changed
 			return

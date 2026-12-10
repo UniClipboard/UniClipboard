@@ -31,12 +31,15 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			},
 		},
 		Geometry: GeometrySpec{
-			ViewportToleranceDIP:  0.5,
-			ContainerToleranceDIP: 0.5,
-			MinGapDIP:             0,
-			OverlapToleranceDIP:   0.5,
-			MinHitWidthDIP:        20,
-			MinHitHeightDIP:       20,
+			ViewportToleranceDIP:           0.5,
+			ContainerToleranceDIP:          0.5,
+			MinGapDIP:                      0,
+			OverlapToleranceDIP:            0.5,
+			MinHitWidthDIP:                 20,
+			MinHitHeightDIP:                20,
+			PrematureWrapEnabled:           true,
+			PrematureWrapMaxLineGapDIP:     16.0,
+			PrematureWrapMinSpareMarginDIP: 16.0,
 		},
 		Pixel: PixelSpec{
 			TextBleedEnabled:       true,
@@ -127,6 +130,20 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 		{
 			name:   "negative_min_gap",
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.MinGapDIP = -4 },
+		},
+		{
+			name:   "disable_premature_wrap",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.PrematureWrapEnabled = false },
+		},
+		{
+			name:   "premature_wrap_line_gap_too_small",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.PrematureWrapMaxLineGapDIP = 2.0 },
+		},
+		{
+			name: "premature_wrap_spare_margin_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Geometry.PrematureWrapMinSpareMarginDIP = 100.0
+			},
 		},
 		{
 			name:   "missing_expanded_locale",
@@ -824,6 +841,105 @@ func TestSelectionMediaContinuityDetection(t *testing.T) {
 		})
 		if !strings.Contains(FormatViolations(vs), "SPEC-STAB-MEDIA-BASELINE") {
 			t.Fatalf("expected SPEC-STAB-MEDIA-BASELINE, got:\n%s", FormatViolations(vs))
+		}
+	})
+}
+
+func TestPrematureWrapDetection(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	spec, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	ctx := EvalContext{
+		Scene:    "settings:shortcuts",
+		Theme:    "light",
+		Locale:   "zh-CN",
+		Viewport: Viewport{Name: "default", Width: 1120, Height: 688},
+		Scale:    1,
+	}
+
+	t.Run("single_line_passes", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "打开快捷面板并筛选已收藏", Bounds: ui.Rect{X: 340, Y: 240, W: 160, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Ctrl+`", Bounds: ui.Rect{X: 915, Y: 233, W: 60, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 981, Y: 233, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 1020, Y: 235, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations for single-line shortcut chips, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("single_chip_plus_wrapped_detected", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "打开快捷面板并筛选已收藏", Bounds: ui.Rect{X: 340, Y: 256, W: 160, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Ctrl+`", Bounds: ui.Rect{X: 915, Y: 232, W: 60, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 915, Y: 270, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 1020, Y: 253, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "SPEC-GEO-PREMATURE-WRAP") || !strings.Contains(formatted, "录制快捷键 +") {
+			t.Fatalf("expected SPEC-GEO-PREMATURE-WRAP for stranded +, got:\n%s", formatted)
+		}
+		if vs[0].Highlight == nil || vs[0].Highlight.Y != 270 {
+			t.Fatalf("expected Highlight on wrapped + button, got %+v", vs[0].Highlight)
+		}
+	})
+
+	t.Run("two_chips_plus_wrapped_detected", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "下一张", Bounds: ui.Rect{X: 340, Y: 512, W: 45, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+right", Bounds: ui.Rect{X: 778, Y: 488, W: 96, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+down", Bounds: ui.Rect{X: 880, Y: 488, W: 95, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 778, Y: 526, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 1020, Y: 509, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "SPEC-GEO-PREMATURE-WRAP") || !strings.Contains(formatted, "录制快捷键 +") {
+			t.Fatalf("expected SPEC-GEO-PREMATURE-WRAP for stranded +, got:\n%s", formatted)
+		}
+	})
+
+	t.Run("legitimate_multi_line_tag_cloud_passes", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "清理时保留标签", Bounds: ui.Rect{X: 340, Y: 515, W: 100, H: 18}},
+		}
+		// 10 wide pills across 2 lines (total single-line width ~900 dip > available row width ~680 dip).
+		for i := range 5 {
+			nodes = append(nodes, ui.AccessInfo{
+				Role:   ui.RoleButton,
+				Name:   "tag-row1",
+				Bounds: ui.Rect{X: 620 + float32(i)*86, Y: 500, W: 80, H: 26},
+			})
+		}
+		for i := range 5 {
+			nodes = append(nodes, ui.AccessInfo{
+				Role:   ui.RoleButton,
+				Name:   "tag-row2",
+				Bounds: ui.Rect{X: 620 + float32(i)*86, Y: 532, W: 80, H: 26},
+			})
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations for legitimate multi-line tag cloud, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("legitimate_narrow_row_wrap_passes", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "Very long localized shortcut label", Bounds: ui.Rect{X: 340, Y: 512, W: 410, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+right", Bounds: ui.Rect{X: 778, Y: 488, W: 96, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+down", Bounds: ui.Rect{X: 880, Y: 488, W: 95, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 778, Y: 526, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 983, Y: 509, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations when row has no spare horizontal room, got:\n%s", FormatViolations(vs))
 		}
 	})
 }

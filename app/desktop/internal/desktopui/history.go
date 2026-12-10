@@ -1976,10 +1976,21 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 		if previous.ID != "" {
 			sources = append(sources, previous.ID)
 		}
-		l.retryTargets[l.sendRequest] = historyRetry{
+		retry := historyRetry{
 			targets: slices.Clone(previous.Targets),
 			sources: sources,
 		}
+		for _, op := range l.transferOps {
+			if op.ID == previous.ID {
+				retry.cardID = l.transferCardID(op)
+				retry.cardCreatedAtMs = op.CreatedAtMs
+				if retry.cardCreatedAtMs == 0 {
+					retry.cardCreatedAtMs = op.UpdatedAtMs
+				}
+				break
+			}
+		}
+		l.retryTargets[l.sendRequest] = retry
 	}
 	go func() {
 		defer cancel()
@@ -2038,7 +2049,10 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 			l.nextRefresh = time.Time{}
 			l.markOperationsDirty()
 			if retry, ok := l.retryTargets[engine.RequestID(request)]; ok {
-				if out.OperationID == "" {
+				// The operation feed can report the retry before the result is
+				// available, including when cancellation interrupts the wait.
+				if !retry.seen && out.OperationID == "" &&
+					(out.Phase == engine.SubmissionFailed || out.Phase == engine.SubmissionCommitted) {
 					delete(l.retryTargets, engine.RequestID(request))
 				} else {
 					retry.expiresAt = time.Now().Add(transferRecentBannerWindow)

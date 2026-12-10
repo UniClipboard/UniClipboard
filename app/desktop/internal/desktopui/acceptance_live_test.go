@@ -810,8 +810,10 @@ func (f historySendTransport) RoundTrip(r *http.Request) (*http.Response, error)
 
 // Failure inventory: retry shifts the window or disables another control; a
 // send toast appears; progress replaces another device row or freezes that
-// row's status; DELETE overtakes admission or targets another request. The operations feed supplies controlled
-// progress. Submission, result, and cancellation use the real unicd process.
+// row's status; the transfer center adds or replaces the original card or
+// groups an independent send with the retry; DELETE overtakes admission or
+// targets another request. The operations feed supplies controlled progress.
+// Submission, result, and cancellation use the real unicd process.
 func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, historyID string) {
 	t.Helper()
 	client := api.NewClient(socket)
@@ -903,7 +905,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	if !ok || retry.Disabled {
 		t.Fatalf("missing enabled Retry button: %+v", retry)
 	}
-	toolbar, toolbarOK := tt.Access("发送到设备")
+	toolbar, toolbarOK := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 	card, cardOK := tt.AccessByRole(ui.RoleList, "送达情况")
 	other, otherOK := tt.Find("验收设备 B")
 	if !toolbarOK || !cardOK || !otherOK {
@@ -911,9 +913,9 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	}
 	checkLayout := func() {
 		t.Helper()
-		afterToolbar, ok := tt.Access("发送到设备")
+		afterToolbar, ok := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 		if !ok || afterToolbar.Bounds != toolbar.Bounds || afterToolbar.Disabled != toolbar.Disabled {
-			t.Fatalf("Retry moved or disabled the toolbar action: before=%+v after=%+v", toolbar, afterToolbar)
+			t.Fatalf("Retry moved or disabled the toolbar: before=%+v after=%+v", toolbar, afterToolbar)
 		}
 		afterCard, ok := tt.AccessByRole(ui.RoleList, "送达情况")
 		if !ok || afterCard.Bounds != card.Bounds {
@@ -947,6 +949,10 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		t.Fatalf("Retry did not spin in place: before=%+v after=%+v", retry, busy)
 	}
 	checkLayout()
+	waiting := d.collectTransferAggregate(true)
+	if len(waiting.items) != 1 || waiting.items[0].ID != string(original.ID) {
+		t.Fatalf("Retry preparation did not reuse the original transfer card: %+v", waiting.items)
+	}
 	retryOp := original
 	retryOp.ID = "retry-progress"
 	retryOp.RequestID = engine.RequestID(requestID)
@@ -963,7 +969,16 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	finishedOriginal.Targets = slices.Clone(original.Targets)
 	finishedOriginal.Targets[1].State = engine.TargetSent
 	finishedOriginal.Targets[1].ReceiptStage = engine.ReceiptStageRemoteReceived
-	progress := []engine.Operation{retryOp, finishedOriginal}
+	finishedOriginal.Targets[1].Progress = &engine.TransferProgress{BytesSent: 100, TotalBytes: 100}
+	independent := finishedOriginal
+	independent.ID = "independent-send"
+	independent.RequestID = "independent-request"
+	independent.Phase = engine.PhaseSending
+	independent.Outcome = ""
+	independent.CreatedAtMs = original.UpdatedAtMs + 1
+	independent.Targets = []engine.TargetStatus{retryOp.Targets[0]}
+	independent.Targets[0].Progress = &engine.TransferProgress{BytesSent: 1 << 19, TotalBytes: 1 << 20}
+	progress := []engine.Operation{retryOp, finishedOriginal, independent}
 	operations.Store(&progress)
 	d.live.applyOperations(progress)
 	tt.Frame()
@@ -981,6 +996,20 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	}
 	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
 	tt.Frame()
+	checkpoint("retry-03-transfer-center")
+	transfers := d.collectTransferAggregate(false)
+	if len(transfers.items) != 2 || transfers.activeCount != 2 || transfers.doneCount != 0 {
+		t.Fatalf("expected one active retry card and one independent card: %+v", transfers)
+	}
+	cardIndex := slices.IndexFunc(transfers.items, func(item desktopkit.TransferTaskItem) bool { return item.ID == string(original.ID) })
+	independentIndex := slices.IndexFunc(transfers.items, func(item desktopkit.TransferTaskItem) bool { return item.ID == string(independent.ID) })
+	if cardIndex < 0 || independentIndex < 0 {
+		t.Fatalf("Retry changed a transfer card ID or hid an independent send: %+v", transfers.items)
+	}
+	transfer := transfers.items[cardIndex]
+	if transfer.StatusText != "42%" || len(transfer.Targets) != 2 || transfer.Targets[0].Progress != 42 || transfer.Targets[1].Status != "对端已接收" {
+		t.Fatalf("Retry did not update progress and preserve the other device on the original transfer card: %+v", transfer.Targets)
+	}
 	if err := tt.Click("取消发送"); err != nil {
 		t.Fatal(err)
 	}
@@ -1007,6 +1036,13 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		}
 		d.live.poll(d)
 		time.Sleep(10 * time.Millisecond)
+	}
+	d.live.applyOperations(progress)
+	transfers = d.collectTransferAggregate(false)
+	if len(transfers.items) != 2 || !slices.ContainsFunc(transfers.items, func(item desktopkit.TransferTaskItem) bool {
+		return item.ID == string(original.ID)
+	}) {
+		t.Fatalf("cancelling before the submit response changed the retry card: %+v", transfers.items)
 	}
 }
 

@@ -32,10 +32,29 @@ type transferSpeedSample struct {
 }
 
 type historyRetry struct {
-	targets   []engine.TargetStatus
-	sources   []engine.OperationID
-	seen      bool
-	expiresAt time.Time
+	targets         []engine.TargetStatus
+	sources         []engine.OperationID
+	cardID          string
+	cardCreatedAtMs int64
+	seen            bool
+	expiresAt       time.Time
+}
+
+func (l *liveState) transferCardID(op engine.Operation) string {
+	if l != nil {
+		if id := l.retryTargets[op.RequestID].cardID; id != "" {
+			return id
+		}
+	}
+	return string(op.ID)
+}
+
+func (l *liveState) isPreparingTransferRetry(op engine.Operation) bool {
+	if l == nil || l.sendCancel == nil || op.RequestID == l.sendRequest {
+		return false
+	}
+	id := l.retryTargets[l.sendRequest].cardID
+	return id != "" && id == l.transferCardID(op)
 }
 
 func (l *liveState) markOperationsDirty() {
@@ -182,13 +201,7 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 	}
 	seenReceives := make(map[string]struct{}, 2)
 	seenRetries := make(map[engine.RequestID]struct{}, len(l.retryTargets))
-	var operationsByID map[engine.OperationID]engine.Operation
-	if len(l.retryTargets) > 0 {
-		operationsByID = make(map[engine.OperationID]engine.Operation, len(ops))
-		for _, op := range ops {
-			operationsByID[op.ID] = op
-		}
-	}
+	operationsByID, retrySources := indexTransferRetrySources(ops, l.retryTargets)
 	hasInFlight := false
 	var nextExpiry time.Time
 
@@ -199,6 +212,7 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 
 		switch op.Kind {
 		case engine.OperationSend:
+			projected := op
 			retry, retried := l.retryTargets[op.RequestID]
 			if retried {
 				seenRetries[op.RequestID] = struct{}{}
@@ -209,13 +223,10 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 					}
 				}
 				l.retryTargets[op.RequestID] = retry
+				projected.Targets = mergeRetryTargets(retry.targets, op.Targets)
 			}
 			if op.HistoryID != "" {
 				if _, exists := byHistory[string(op.HistoryID)]; !exists {
-					projected := op
-					if retried {
-						projected.Targets = mergeRetryTargets(retry.targets, op.Targets)
-					}
 					byHistory[string(op.HistoryID)] = projected
 				}
 			}
@@ -232,12 +243,30 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 					}
 				}
 			}
-			if !isDismissed && shouldTrackSendOp(op, l.sendRequest, now) {
-				if !op.Done() || wasTracked || transferOpHasFailure(op) || now.Sub(time.UnixMilli(op.UpdatedAtMs)) <= transferRecentBannerWindow {
-					if sent, lan := lanSendProgress(op.Targets); lan {
-						l.updateTransferSpeed(id, sent, now, !op.Done())
+			if _, replaced := retrySources[op.ID]; replaced {
+				// Keep an active source eligible if the service evicts its
+				// completed retry while another target is still sending.
+				if op.Done() {
+					if l.dismissedTransfers == nil {
+						l.dismissedTransfers = make(map[string]struct{})
 					}
-					tracked = append(tracked, op)
+					l.dismissedTransfers[id] = struct{}{}
+					delete(l.transferSpeeds, id)
+				}
+				continue
+			}
+			if !isDismissed && (shouldTrackSendOp(op, l.sendRequest, now) || retried && len(op.Targets) > 0) {
+				if retry.cardID != "" {
+					projected.CreatedAtMs = retry.cardCreatedAtMs
+				}
+				if retried && projected.Done() && slices.ContainsFunc(projected.Targets, isSendingTarget) {
+					projected.Phase = engine.PhaseSending
+				}
+				if !projected.Done() || wasTracked || transferOpHasFailure(projected) || now.Sub(time.UnixMilli(op.UpdatedAtMs)) <= transferRecentBannerWindow {
+					if sent, lan := lanSendProgress(projected.Targets); lan {
+						l.updateTransferSpeed(id, sent, now, !projected.Done())
+					}
+					tracked = append(tracked, projected)
 				}
 			}
 		case engine.OperationReceive:
@@ -272,7 +301,7 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 		if ci != cj {
 			return ci > cj
 		}
-		return tracked[i].ID > tracked[j].ID
+		return l.transferCardID(tracked[i]) > l.transferCardID(tracked[j])
 	})
 
 	for req, retry := range l.retryTargets {
@@ -299,6 +328,28 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 	default:
 		l.opsNextRefresh = time.Time{}
 	}
+}
+
+func indexTransferRetrySources(ops []engine.Operation, retries map[engine.RequestID]historyRetry) (map[engine.OperationID]engine.Operation, map[engine.OperationID]struct{}) {
+	if len(retries) == 0 {
+		return nil, nil
+	}
+	index := make(map[engine.OperationID]engine.Operation, len(ops))
+	sources := make(map[engine.OperationID]struct{})
+	for _, op := range ops {
+		index[op.ID] = op
+		if op.Kind != engine.OperationSend || len(op.Targets) == 0 {
+			continue
+		}
+		for _, source := range retries[op.RequestID].sources {
+			sources[source] = struct{}{}
+		}
+	}
+	return index, sources
+}
+
+func isSendingTarget(t engine.TargetStatus) bool {
+	return t.State == engine.TargetQueued || t.State == engine.TargetSending
 }
 
 func mergeRetryTargets(previous, current []engine.TargetStatus) []engine.TargetStatus {
@@ -367,17 +418,20 @@ func (d *viewState) discardReceive(opID string) {
 	}()
 }
 
-func (d *viewState) dismissTransferOp(opID string) {
+func (d *viewState) dismissTransferOp(cardID string) {
 	l := d.live
-	if l == nil || opID == "" {
+	if l == nil || cardID == "" {
 		return
 	}
 	if l.dismissedTransfers == nil {
 		l.dismissedTransfers = map[string]struct{}{}
 	}
-	l.dismissedTransfers[opID] = struct{}{}
 	l.transferOps = slices.DeleteFunc(l.transferOps, func(op engine.Operation) bool {
-		return string(op.ID) == opID
+		if l.transferCardID(op) != cardID || l.isPreparingTransferRetry(op) {
+			return false
+		}
+		l.dismissedTransfers[string(op.ID)] = struct{}{}
+		return true
 	})
 	if len(l.transferOps) == 0 && l.sendCancel == nil {
 		d.transferPopoverOpen = false
@@ -395,7 +449,7 @@ func (d *viewState) clearFinishedTransfers() {
 	}
 	kept := l.transferOps[:0]
 	for _, op := range l.transferOps {
-		if !op.Done() {
+		if !op.Done() || l.isPreparingTransferRetry(op) {
 			kept = append(kept, op)
 			continue
 		}
@@ -798,11 +852,14 @@ func (d *viewState) buildReceiveTaskItem(op engine.Operation) (desktopkit.Transf
 type sendTargetsSummary struct {
 	rows           []desktopkit.TransferTargetRow
 	pctPtr         *float64
+	activeCount    int
 	sentCount      int
 	failedCount    int
 	discardedCount int
 	hasExternal    bool
 	hasLAN         bool
+	activeExternal bool
+	activeLAN      bool
 	hasRetryable   bool
 }
 
@@ -819,24 +876,30 @@ func lanSendProgress(targets []engine.TargetStatus) (sent int64, lan bool) {
 	return sent, lan
 }
 
-func (d *viewState) summarizeSendTargets(op engine.Operation) sendTargetsSummary {
-	id := string(op.ID)
+func (d *viewState) summarizeSendTargets(op engine.Operation, cardID string, preparingRetry bool) sendTargetsSummary {
 	s := sendTargetsSummary{rows: make([]desktopkit.TransferTargetRow, 0, len(op.Targets))}
 	var sentBytes, totalBytes int64
 	for _, t := range op.Targets {
-		s.rows = append(s.rows, d.transferTargetRow(id, t))
+		if preparingRetry && deliveryTargetItemID(string(op.HistoryID), t) == d.live.sendRetryItem {
+			t.State = engine.TargetQueued
+			t.Progress = nil
+		}
+		s.rows = append(s.rows, d.transferTargetRow(cardID, t))
 		_, _, external, retryTarget := d.deliveryTargetMeta(t)
 		s.hasExternal = s.hasExternal || external
 		s.hasLAN = s.hasLAN || t.TransportRoute == engine.RouteLANDirect
 		switch t.State {
 		case engine.TargetQueued, engine.TargetSending:
+			s.activeCount++
+			s.activeExternal = s.activeExternal || external
+			s.activeLAN = s.activeLAN || t.TransportRoute == engine.RouteLANDirect
 			if t.Progress != nil && t.Progress.TotalBytes > 0 {
 				totalBytes += t.Progress.TotalBytes
 				sentBytes += t.Progress.BytesSent
 			}
 		case engine.TargetSent:
 			s.sentCount++
-			if t.Progress != nil && t.Progress.TotalBytes > 0 {
+			if !preparingRetry && cardID == string(op.ID) && t.Progress != nil && t.Progress.TotalBytes > 0 {
 				totalBytes += t.Progress.TotalBytes
 				sentBytes += t.Progress.TotalBytes
 			}
@@ -858,10 +921,13 @@ func (d *viewState) summarizeSendTargets(op engine.Operation) sendTargetsSummary
 func (d *viewState) buildSendTaskItem(op engine.Operation) (desktopkit.TransferTaskItem, *float64) {
 	l := d.live
 	title, kind := d.sendTaskTitleAndKind(op)
-	sum := d.summarizeSendTargets(op)
+	cardID := l.transferCardID(op)
+	preparingRetry := l.isPreparingTransferRetry(op)
+	sum := d.summarizeSendTargets(op, cardID, preparingRetry)
 	isCurrentManualSend := l != nil && l.sendCancel != nil && op.RequestID == l.sendRequest
+	hasLAN := sum.hasLAN
 	item := desktopkit.TransferTaskItem{
-		ID:          string(op.ID),
+		ID:          cardID,
 		Direction:   desktopkit.TransferDirSend,
 		Kind:        kind,
 		Title:       title,
@@ -872,15 +938,25 @@ func (d *viewState) buildSendTaskItem(op engine.Operation) (desktopkit.TransferT
 		RemoveLabel: d.tr("移除记录"),
 	}
 	switch {
+	case preparingRetry:
+		item.State = desktopkit.TransferStateActive
+		item.StatusTone = desktopkit.StatusInfo
+		item.StatusText = d.pendingTransferStatus()
+		item.Subtitle = d.deliverySummary(sum.sentCount, len(op.Targets), sum.hasExternal)
+		item.CanCancel = !l.sendCancelling
 	case !op.Done():
 		item.State = desktopkit.TransferStateActive
 		item.StatusTone = desktopkit.StatusInfo
-		item.Subtitle = fmt.Sprintf(d.tr("正在发送到 %d 台设备"), len(op.Targets))
-		if sum.hasExternal {
+		targetCount, hasExternal := len(op.Targets), sum.hasExternal
+		if cardID != string(op.ID) {
+			targetCount, hasExternal, hasLAN = max(1, sum.activeCount), sum.activeExternal, sum.activeLAN
+		}
+		item.Subtitle = fmt.Sprintf(d.tr("正在发送到 %d 台设备"), targetCount)
+		if hasExternal {
 			item.Subtitle = d.tr("正在传输…")
 		}
 		if l != nil {
-			if sample, ok := l.transferSpeeds[item.ID]; ok && sample.speedBps >= 1024 {
+			if sample, ok := l.transferSpeeds[string(op.ID)]; ok && sample.speedBps >= 1024 {
 				item.Subtitle += " · " + humanBytes(int64(sample.speedBps)) + "/s"
 			}
 		}
@@ -913,19 +989,19 @@ func (d *viewState) buildSendTaskItem(op engine.Operation) (desktopkit.TransferT
 		item.Subtitle = d.deliverySummary(sum.sentCount, len(op.Targets), sum.hasExternal)
 		item.CanRemove = true
 	}
-	if sum.hasLAN {
+	if hasLAN {
 		item.Subtitle = d.tr("局域网直传") + " · " + item.Subtitle
 	}
 	return item, sum.pctPtr
 }
 
-func (d *viewState) retryTransferOp(opID string) {
+func (d *viewState) retryTransferOp(cardID string) {
 	l := d.live
 	if l == nil || l.sendCancel != nil {
 		return
 	}
 	for _, op := range l.transferOps {
-		if string(op.ID) != opID || op.Kind != engine.OperationSend || op.HistoryID == "" {
+		if l.transferCardID(op) != cardID || op.Kind != engine.OperationSend || op.HistoryID == "" {
 			continue
 		}
 		for _, t := range op.Targets {
@@ -936,7 +1012,10 @@ func (d *viewState) retryTransferOp(opID string) {
 			if external || retryTarget == "" {
 				continue
 			}
-			itemID := string(op.ID) + ":" + string(t.BackendID) + ":" + t.TargetID
+			itemID := deliveryTargetItemID(string(op.HistoryID), t)
+			if d.transferFilter == "done" {
+				d.transferFilter = "all"
+			}
 			d.startHistorySend(string(op.HistoryID), retryTarget, itemID, op)
 			return
 		}
@@ -959,13 +1038,10 @@ func (d *viewState) collectTransferAggregate(pendingManual bool) transferAggrega
 	var pctSum float64
 	pctCount := 0
 
-	if pendingManual {
+	if pendingManual && !slices.ContainsFunc(l.transferOps, l.isPreparingTransferRetry) {
 		agg.activeCount++
 		agg.activeSendCount++
-		st := d.tr(historySendStageLabel(l.sendStage))
-		if l.sendCancelling {
-			st = d.tr("正在取消…")
-		}
+		st := d.pendingTransferStatus()
 		agg.items = append(agg.items, desktopkit.TransferTaskItem{
 			ID:          "pending-manual-send",
 			Direction:   desktopkit.TransferDirSend,
@@ -1036,17 +1112,25 @@ func (d *viewState) cancelTransferByID(id string) {
 		return
 	}
 	for _, op := range l.transferOps {
-		if string(op.ID) != id {
+		if l.transferCardID(op) != id {
 			continue
 		}
 		if op.Kind == engine.OperationReceive {
 			d.discardReceive(id)
-		} else if l.sendCancel != nil && !l.sendCancelling {
+		} else if l.sendCancel != nil && !l.sendCancelling &&
+			(op.RequestID == l.sendRequest || l.isPreparingTransferRetry(op)) {
 			l.sendCancelling = true
 			l.sendCancel()
 		}
 		return
 	}
+}
+
+func (d *viewState) pendingTransferStatus() string {
+	if d.live.sendCancelling {
+		return d.tr("正在取消…")
+	}
+	return d.tr(historySendStageLabel(d.live.sendStage))
 }
 
 func (d *viewState) applyTransferActiveSummary(props *desktopkit.TransferCenterProps, agg transferAggregate) {
@@ -1265,13 +1349,17 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 	return name, icon, false, retryTarget
 }
 
+func deliveryTargetItemID(idPrefix string, t engine.TargetStatus) string {
+	return idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID
+}
+
 func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.DeliveryTargetItem {
 	name, icon, external, retryTarget := d.deliveryTargetMeta(t)
 	if t.TransportRoute == engine.RouteLANDirect {
 		name += " · " + d.tr("局域网直传")
 	}
 	item := desktopkit.DeliveryTargetItem{
-		ID:           idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID,
+		ID:           deliveryTargetItemID(idPrefix, t),
 		Label:        name,
 		Icon:         icon,
 		External:     external,

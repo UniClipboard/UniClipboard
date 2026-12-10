@@ -33,7 +33,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [gui-approval-reconnect](#gui-approval-reconnect) | view | Legacy GUI fingerprint approval and recovery after service disconnection. |
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
-| [history-delivery-status](#history-delivery-status) | process | Exercise the Desktop operations client and history delivery disclosure with a deterministic local API response. |
+| [history-delivery-status](#history-delivery-status) | process | Exercise the Desktop operations client, history delivery disclosure, and transfer-center retry with deterministic local API data. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
@@ -752,11 +752,11 @@ acceptance gui gui-navigation
 
 History delivery status
 
-Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
+Steps: Load a mixed operation, expand delivery details, reconnect a device, check a local sync pause, and collapse the card. Open the transfer center and retry the failed transfer from Finished. Supply retry progress, an independent send for the same history item, and a second failure.
 
-Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Receipt uncertainty and explicit failures retain their own messages. The original transfer card shows preparation and progress and offers Retry again on failure. The independent send has its own card.
 
-Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, a duplicate retry card, or native acceptance claims.
 
 ```text
 acceptance desktopui history-delivery-status

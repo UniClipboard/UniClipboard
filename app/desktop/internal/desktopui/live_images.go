@@ -34,6 +34,7 @@ type historyImage struct {
 	reduced       bool
 	firstFrame    time.Time
 	released      bool
+	thumbnail     *historyImage
 }
 
 type bitmapPreview struct {

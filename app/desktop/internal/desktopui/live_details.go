@@ -113,6 +113,29 @@ func (l *liveState) dropDetail(d *viewState, id string) {
 	l.contentSerial++
 }
 
+func (l *liveState) replaceDetailPicture(d *viewState, id string, pic *historyImage) {
+	v, ok := l.details[id]
+	if !ok {
+		return
+	}
+	v.picture = pic
+	if pic != nil {
+		v.image = pic.bitmap
+	} else {
+		v.image = nil
+	}
+	l.details[id] = v
+	if l.retained != nil && l.retained.id == id {
+		copyDetail(l.retained, v)
+	}
+	for i := range d.entries {
+		if d.entries[i].id == id {
+			copyDetail(&d.entries[i], v)
+		}
+	}
+	l.contentSerial++
+}
+
 // releaseSelectedOriginal drops the selected preview tier (edge == 0) and
 // cancels its reads when leaving the History workspace.
 func (l *liveState) releaseSelectedOriginal(d *viewState) {
@@ -162,8 +185,23 @@ func (l *liveState) loadDetail(d *viewState) {
 		}
 	}
 	for id, v := range l.details {
-		if !l.detailWanted(d, id) || (v.picture != nil && !v.picture.matches(wantedEdge(id))) {
+		if !l.detailWanted(d, id) {
 			l.dropDetail(d, id)
+			continue
+		}
+		targetEdge := wantedEdge(id)
+		if v.picture == nil || v.picture.matches(targetEdge) {
+			continue
+		}
+		if !onHistory && v.picture.edge == 0 {
+			l.dropDetail(d, id)
+			continue
+		}
+		// Demote a deselected full-resolution preview directly back to its
+		// cached thumbnail when available, releasing the full-size bitmap
+		// immediately without a blank/shimmer frame or IPC refetch.
+		if targetEdge > 0 && v.picture.edge == 0 && v.picture.thumbnail != nil && v.picture.thumbnail.matches(targetEdge) {
+			l.replaceDetailPicture(d, id, v.picture.thumbnail)
 		}
 	}
 	prevDetailKey := l.detailKey
@@ -235,6 +273,13 @@ func (l *liveState) loadDetail(d *viewState) {
 				current, present := l.items[id]
 				if !read.obsolete && epoch == l.detailEpoch && key == d.liveQueryKey() && present && current.Revision == it.Revision && l.detailWanted(d, id) && (v.picture == nil || v.picture.matches(wantedEdge(id))) {
 					prev, hadPrev := l.details[id]
+					if v.picture != nil && v.picture.edge == 0 && v.picture.thumbnail == nil && hadPrev && prev.picture != nil {
+						if prev.picture.edge > 0 {
+							v.picture.thumbnail = prev.picture
+						} else if prev.picture.thumbnail != nil {
+							v.picture.thumbnail = prev.picture.thumbnail
+						}
+					}
 					l.details[id] = v
 					if l.retained != nil && l.retained.id == id {
 						copyDetail(l.retained, v)

@@ -48,6 +48,9 @@ const (
 	MinLegalCueIconContrastRatio         = 3.0
 	MaxLegalHoverLayoutShiftToleranceDIP = 0.5
 	MaxLegalHoverOverlayHaloDIP          = 32.0
+	MaxLegalMediaChangedPixelRatio       = 0.05
+	MaxLegalMediaRGBThreshold            = 24
+	MinLegalMediaTransitionFrames        = 3
 )
 
 // Viewport defines a target window size in DIPs.
@@ -146,11 +149,26 @@ type HoverInteractionSpec struct {
 	AllowRegions          []string `toml:"allow_regions"`
 }
 
+// SelectionMediaInteractionSpec declares a pixel-level media continuity contract
+// across selection switches so already-loaded image thumbnails never drop to
+// blank or shimmer placeholders during tier upgrades/downgrades.
+type SelectionMediaInteractionSpec struct {
+	ID                      string  `toml:"id"`
+	Scene                   string  `toml:"scene"`
+	Action                  string  `toml:"action"`
+	MaxChangedPixelRatio    float64 `toml:"max_changed_pixel_ratio"`
+	RGBThreshold            int     `toml:"rgb_threshold"`
+	MinTransitionFrames     int     `toml:"min_transition_frames"`
+	RequirePreviousAndNext  bool    `toml:"require_previous_and_next"`
+	RequireNonBlankBaseline bool    `toml:"require_non_blank_baseline"`
+}
+
 // InteractionsFile is the top-level schema for interactions.toml.
 type InteractionsFile struct {
-	Version           int                    `toml:"version"`
-	Interactions      []InteractionSpec      `toml:"interactions"`
-	HoverInteractions []HoverInteractionSpec `toml:"hover_interactions"`
+	Version                    int                             `toml:"version"`
+	Interactions               []InteractionSpec               `toml:"interactions"`
+	HoverInteractions          []HoverInteractionSpec          `toml:"hover_interactions"`
+	SelectionMediaInteractions []SelectionMediaInteractionSpec `toml:"selection_media_interactions"`
 }
 
 // AnchorSpec identifies a required semantic control within a scene.
@@ -274,20 +292,21 @@ type CuesFile struct {
 
 // CompiledSpec is the validated, executable representation of the design spec.
 type CompiledSpec struct {
-	Laws                   LawsFile
-	Interactions           []InteractionSpec
-	HoverInteractions      []HoverInteractionSpec
-	Scenes                 []SceneSpec
-	CueProfile             CueCapsuleProfile
-	CueScenes              []CueSceneSpec
-	CueTransitions         []CueTransitionSpec
-	CueMorphs              []CueMorphSpec
-	LightCueBackdrop       ui.Color
-	DarkCueBackdrop        ui.Color
-	ControlHeightRoles     map[ui.Role]bool
-	TextBleedRoles         map[ui.Role]bool
-	ContrastRoles          map[ui.Role]bool
-	IconSizeContainerRoles map[ui.Role]bool
+	Laws                       LawsFile
+	Interactions               []InteractionSpec
+	HoverInteractions          []HoverInteractionSpec
+	SelectionMediaInteractions []SelectionMediaInteractionSpec
+	Scenes                     []SceneSpec
+	CueProfile                 CueCapsuleProfile
+	CueScenes                  []CueSceneSpec
+	CueTransitions             []CueTransitionSpec
+	CueMorphs                  []CueMorphSpec
+	LightCueBackdrop           ui.Color
+	DarkCueBackdrop            ui.Color
+	ControlHeightRoles         map[ui.Role]bool
+	TextBleedRoles             map[ui.Role]bool
+	ContrastRoles              map[ui.Role]bool
+	IconSizeContainerRoles     map[ui.Role]bool
 }
 
 // LoadDir loads, parses, compiles, and validates all declarative specs in dir.
@@ -346,14 +365,15 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 		return nil, err
 	}
 	compiled := &CompiledSpec{
-		Laws:                   laws,
-		Interactions:           interactions.Interactions,
-		HoverInteractions:      interactions.HoverInteractions,
-		Scenes:                 scenes.Scenes,
-		ControlHeightRoles:     heightRoles,
-		TextBleedRoles:         bleedRoles,
-		ContrastRoles:          contrastRoles,
-		IconSizeContainerRoles: iconContainerRoles,
+		Laws:                       laws,
+		Interactions:               interactions.Interactions,
+		HoverInteractions:          interactions.HoverInteractions,
+		SelectionMediaInteractions: interactions.SelectionMediaInteractions,
+		Scenes:                     scenes.Scenes,
+		ControlHeightRoles:         heightRoles,
+		TextBleedRoles:             bleedRoles,
+		ContrastRoles:              contrastRoles,
+		IconSizeContainerRoles:     iconContainerRoles,
 	}
 	if cues != nil {
 		lightBg, darkBg, err := validateCues(*cues)
@@ -551,7 +571,37 @@ func validateInteractions(f InteractionsFile) error {
 			return fmt.Errorf("SPEC_TAMPERED: interaction %s must enforce zero_bounds_shift and zero_pixel_diff_outside", it.ID)
 		}
 	}
-	return validateHoverInteractions(f.HoverInteractions)
+	if err := validateHoverInteractions(f.HoverInteractions); err != nil {
+		return err
+	}
+	return validateSelectionMediaInteractions(f.SelectionMediaInteractions)
+}
+
+func validateSelectionMediaInteractions(items []SelectionMediaInteractionSpec) error {
+	if len(items) == 0 {
+		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one selection_media_interactions stability contract")
+	}
+	for _, m := range items {
+		if m.ID == "" || m.Scene == "" || m.Action == "" {
+			return fmt.Errorf("SPEC_TAMPERED: selection media interaction missing id/scene/action: %+v", m)
+		}
+		if m.MaxChangedPixelRatio < 0 || m.MaxChangedPixelRatio > MaxLegalMediaChangedPixelRatio {
+			return fmt.Errorf("SPEC_TAMPERED: selection media interaction %s max_changed_pixel_ratio=%.3f outside legal range [0, %.3f]", m.ID, m.MaxChangedPixelRatio, MaxLegalMediaChangedPixelRatio)
+		}
+		if m.RGBThreshold < 1 || m.RGBThreshold > MaxLegalMediaRGBThreshold {
+			return fmt.Errorf("SPEC_TAMPERED: selection media interaction %s rgb_threshold=%d outside legal range [1, %d]", m.ID, m.RGBThreshold, MaxLegalMediaRGBThreshold)
+		}
+		if m.MinTransitionFrames < MinLegalMediaTransitionFrames {
+			return fmt.Errorf("SPEC_TAMPERED: selection media interaction %s min_transition_frames=%d below legal minimum %d", m.ID, m.MinTransitionFrames, MinLegalMediaTransitionFrames)
+		}
+		if !m.RequirePreviousAndNext {
+			return fmt.Errorf("SPEC_TAMPERED: selection media interaction %s must enforce require_previous_and_next", m.ID)
+		}
+		if !m.RequireNonBlankBaseline {
+			return fmt.Errorf("SPEC_TAMPERED: selection media interaction %s must enforce require_non_blank_baseline", m.ID)
+		}
+	}
+	return nil
 }
 
 func validateHoverInteractions(items []HoverInteractionSpec) error {

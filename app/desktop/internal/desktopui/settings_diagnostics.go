@@ -18,10 +18,26 @@ type diagnosticsState struct {
 	levels       observability.LogLevelState
 	telemetry    observability.TelemetryState
 	loaded, busy bool
+	busyKind     string
+	busyAt       time.Time
+	lastNow      time.Time
 	nextRead     time.Time
 	err, notice  string
 	export       func(context.Context) (string, error)
 	openLogs     func(context.Context) error
+}
+
+func (s *diagnosticsState) now() time.Time {
+	if !s.lastNow.IsZero() {
+		return s.lastNow
+	}
+	return time.Now()
+}
+
+func (s *diagnosticsState) clearBusy() {
+	s.busy = false
+	s.busyKind = ""
+	s.busyAt = time.Time{}
 }
 
 // SetDiagnosticsActions binds Desktop-owned native dialogs and file actions.
@@ -33,12 +49,18 @@ func (s *Desktop) SetDiagnosticsActions(export func(context.Context) (string, er
 }
 
 func (d *viewState) refreshDiagnostics() {
+	d.refreshDiagnosticsAt(d.diagnostics.now())
+}
+
+func (d *viewState) refreshDiagnosticsAt(busyAt time.Time) {
 	l := d.live
 	s := &d.diagnostics
 	if l == nil || s.busy {
 		return
 	}
 	s.busy = true
+	s.busyKind = "refresh"
+	s.busyAt = busyAt
 	if !l.enqueue(func(ctx context.Context) func() {
 		levels, err := l.client.LogLevels(ctx)
 		var telemetry observability.TelemetryState
@@ -46,7 +68,7 @@ func (d *viewState) refreshDiagnostics() {
 			telemetry, err = l.client.Telemetry(ctx)
 		}
 		return func() {
-			s.busy = false
+			s.clearBusy()
 			s.nextRead = time.Now().Add(5 * time.Second)
 			if err != nil {
 				s.loaded = false
@@ -60,19 +82,25 @@ func (d *viewState) refreshDiagnostics() {
 			s.err = ""
 		}
 	}) {
-		s.busy = false
+		s.clearBusy()
 		s.err = d.tr("诊断请求未启动，请重试。")
 		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "diagnostics-feedback"})
 	}
 }
 
 func (d *viewState) setDiagnosticsOverride(target string, reset bool) {
+	d.setDiagnosticsOverrideAt(d.diagnostics.now(), target, reset)
+}
+
+func (d *viewState) setDiagnosticsOverrideAt(busyAt time.Time, target string, reset bool) {
 	l := d.live
 	s := &d.diagnostics
 	if l == nil || s.busy || l.busy {
 		return
 	}
 	s.busy = true
+	s.busyKind = "override:" + target
+	s.busyAt = busyAt
 	s.notice = ""
 	if !l.enqueue(func(ctx context.Context) func() {
 		var levels observability.LogLevelState
@@ -83,7 +111,7 @@ func (d *viewState) setDiagnosticsOverride(target string, reset bool) {
 			levels, err = l.client.SetLogLevel(ctx, target, "debug", 900)
 		}
 		return func() {
-			s.busy = false
+			s.clearBusy()
 			if err != nil {
 				s.err = liveErrorMessage(err)
 				s.loaded = false
@@ -93,16 +121,16 @@ func (d *viewState) setDiagnosticsOverride(target string, reset bool) {
 			s.levels = levels
 			s.loaded = true
 			s.err = ""
-			s.nextRead = time.Time{}
+			s.nextRead = time.Now().Add(5 * time.Second)
 		}
 	}) {
-		s.busy = false
+		s.clearBusy()
 		s.err = d.tr("诊断请求未启动，请重试。")
 		d.toastWarning(s.err, desktopkit.ToastOptions{ID: "diagnostics-feedback"})
 	}
 }
 
-func (d *viewState) runDiagnosticsAction(export bool) {
+func (d *viewState) runDiagnosticsActionAt(busyAt time.Time, export bool) {
 	l := d.live
 	s := &d.diagnostics
 	if l == nil || s.busy || l.busy {
@@ -114,6 +142,12 @@ func (d *viewState) runDiagnosticsAction(export bool) {
 		return
 	}
 	s.busy = true
+	if export {
+		s.busyKind = "export"
+	} else {
+		s.busyKind = "open-logs"
+	}
+	s.busyAt = busyAt
 	s.notice = ""
 	s.err = ""
 	exportAction, openAction := s.export, s.openLogs
@@ -134,7 +168,7 @@ func (d *viewState) runDiagnosticsAction(export bool) {
 			err = ctx.Err()
 		}
 		apply := func() {
-			s.busy = false
+			s.clearBusy()
 			if err != nil {
 				s.err = d.tr("诊断操作失败，请重试。")
 				d.toastError(s.err, desktopkit.ToastOptions{ID: "diagnostics-feedback"})
@@ -173,10 +207,15 @@ func formatOverrideRemaining(expiresMs int64) string {
 func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *config.Config, changed *bool) {
 	s := &d.diagnostics
 	l := d.live
+	now := c.Now()
+	s.lastNow = now
 	if !s.busy && time.Now().After(s.nextRead) {
-		d.refreshDiagnostics()
+		d.refreshDiagnosticsAt(time.Time{})
 	}
-	disabled := l.showBusy() || s.busy
+	hostBusy := l.showBusy()
+	refreshBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "refresh")
+	exportBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "export")
+	openLogsBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "open-logs")
 
 	// 1. Unified Telemetry & Privacy group.
 	k.SettingsGroup(c.Key("diagnostic-signals"), desktopkit.SettingsGroupProps{
@@ -194,10 +233,10 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
-				Disabled: disabled,
-				Busy:     s.busy,
+				Disabled: hostBusy,
+				Busy:     refreshBusy,
 			}).Clicked() {
-				d.refreshDiagnostics()
+				d.refreshDiagnosticsAt(now)
 			}
 		},
 	}, func() {
@@ -207,7 +246,7 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 		}, nil, func() {
 			if k.Switch(c, &cfg.Telemetry.Enabled, desktopkit.SwitchProps{
 				Label:    d.tr("发送使用数据与诊断"),
-				Disabled: disabled,
+				Disabled: hostBusy,
 			}).Changed() && !l.busy {
 				*changed = true
 			}
@@ -245,7 +284,7 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 			}, func() {
 				if k.Switch(c, sig.value, desktopkit.SwitchProps{
 					Label:    d.tr(sig.label),
-					Disabled: disabled,
+					Disabled: hostBusy,
 				}).Changed() && !l.busy {
 					*changed = true
 				}
@@ -278,6 +317,7 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 		for _, row := range levelRows {
 			row := row
 			overrideActive := s.loaded && row.state.Expires != nil
+			overrideBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "override:"+row.target)
 			k.SettingsRow(c.Key(row.id), desktopkit.SettingsRowProps{
 				Label:       d.tr(row.label),
 				Description: d.tr(row.desc),
@@ -295,7 +335,7 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 				if k.Select(c.Key("sel"), desktopkit.SelectProps{
 					Label:    d.tr(row.label),
 					Value:    row.value,
-					Disabled: disabled,
+					Disabled: hostBusy,
 					Items:    levelItems,
 				}).Changed && !l.busy {
 					*changed = true
@@ -303,16 +343,16 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 				if overrideActive {
 					if k.Button(c.Key("reset-"+row.target), d.tr("恢复默认"), desktopkit.ButtonProps{
 						Size:     desktopkit.SizeSmall,
-						Disabled: disabled || !s.loaded,
+						Disabled: hostBusy || !s.loaded || overrideBusy,
 					}).Clicked() {
-						d.setDiagnosticsOverride(row.target, true)
+						d.setDiagnosticsOverrideAt(now, row.target, true)
 					}
 				} else {
 					if k.Button(c.Key("debug-"+row.target), d.tr("临时调试 15m"), desktopkit.ButtonProps{
 						Size:     desktopkit.SizeSmall,
-						Disabled: disabled || !s.loaded,
+						Disabled: hostBusy || !s.loaded || overrideBusy,
 					}).Clicked() {
-						d.setDiagnosticsOverride(row.target, false)
+						d.setDiagnosticsOverrideAt(now, row.target, false)
 					}
 				}
 			})
@@ -328,9 +368,10 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 			if k.Button(c.Key("export-diagnostic-logs"), d.tr("导出诊断日志"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconDownload,
-				Disabled: disabled || s.export == nil,
+				Disabled: hostBusy || s.export == nil,
+				Busy:     exportBusy,
 			}).Clicked() {
-				d.runDiagnosticsAction(true)
+				d.runDiagnosticsActionAt(now, true)
 			}
 		})
 		k.SettingsRow(c.Key("open-row"), desktopkit.SettingsRowProps{
@@ -340,9 +381,10 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 			if k.Button(c.Key("open-diagnostic-logs"), d.tr("打开日志目录"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconFolder,
-				Disabled: disabled || s.openLogs == nil,
+				Disabled: hostBusy || s.openLogs == nil,
+				Busy:     openLogsBusy,
 			}).Clicked() {
-				d.runDiagnosticsAction(false)
+				d.runDiagnosticsActionAt(now, false)
 			}
 		})
 	})

@@ -18689,13 +18689,6 @@
     "pt-BR": "Todas as transferências concluídas",
     "ru": "Все передачи завершены"
   },
-  "关闭浮层不影响后台传输": {
-    "de": "Übertragungen laufen im Hintergrund weiter",
-    "en": "Closing keeps transfers running",
-    "ja": "閉じてもバックグラウンド転送は継続します",
-    "pt-BR": "Fechar mantém as transferências em segundo plano",
-    "ru": "Закрытие не останавливает передачу"
-  },
   "剪贴板内容": {
     "de": "Zwischenablage-Eintrag",
     "en": "Clipboard item",

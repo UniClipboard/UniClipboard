@@ -395,9 +395,9 @@ Exit code 4 means committed but not fully completed: `partial`, `failed`, `timeo
 `success`, `superseded` and `none` exit 0. After a timeout under a temporary service the message states that the service is stopping and that referenced files stay in use until the command exits.
 Under a persistent service it names `unic dev submission REQUEST_ID`.
 
-Before a command sends, the client gives paired devices a connection opportunity:
-while any paired device is offline and fewer than 10 s have passed since the service generation started, it polls status every 200 ms.
-The same rule applies to every service, so completion does not depend on who started it. Offline and pending devices cannot hold a command beyond the window.
+By default, the client gives selected paired devices a connection opportunity before a send. It polls status every 200 ms while a selected device is offline and fewer than 10 s have passed since the service generation started. For broadcast, it considers all paired devices. The same rule applies to every service generation.
+
+An explicit `--connect-timeout` uses the peer connection status before dispatch. For named targets it waits for every selected device. For broadcast it waits for at least one connected paired device when paired devices exist. A positive timeout can end the command before submission. Use `--connect-timeout 0` to submit immediately and let Engine evaluate available routes, including a cached LAN Direct candidate after Tailcat disconnects.
 
 ### Session commands
 
@@ -565,8 +565,9 @@ keys. They carry no paths or values. Saves use the canonical keys below.
 
 - `sync.cross_network_file_max_bytes` bounds the combined file bytes in a
   cross-network batch. The default and maximum are 100 MiB. An explicit zero
-  disables this file path. `sync.lan_direct.enabled` stores the LAN Direct
-  preference and defaults to true.
+  disables this file path. `sync.lan_direct.enabled` defaults to true and
+  controls LAN Direct for ordinary clipboard sends and explicit LAN file
+  sends. File sends still require permission to send files.
 - `storage.max_bytes` sets the application-managed budget. It defaults to 4 GiB,
   accepts 1 to 8 GiB and applies without a restart.
 - `storage.inbox` specifies an absolute user-managed receive directory.

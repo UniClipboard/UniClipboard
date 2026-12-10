@@ -210,12 +210,14 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 		name          string
 		transportPath string
 		wantPrefix    string
+		lanFailed     bool
 	}{
 		{name: "udp_direct", transportPath: "direct", wantPrefix: "P2P · UDP 直连"},
 		{name: "derp_relay", transportPath: "derp", wantPrefix: "P2P · DERP 中继"},
 		{name: "peer_relay", transportPath: "peer_relay", wantPrefix: "P2P · 对等中继"},
 		{name: "unknown", transportPath: "unknown", wantPrefix: "P2P · 路径未知"},
 		{name: "legacy_empty", transportPath: "", wantPrefix: "P2P"},
+		{name: "lan_failed", wantPrefix: "局域网直传", lanFailed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
@@ -268,6 +270,19 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 			if tc.transportPath == "" {
 				d.audit.detail.Steps[0].Meta.TransportPath = ""
 			}
+			if tc.lanFailed {
+				for i := range d.audit.detail.Steps {
+					d.audit.detail.Steps[i].Meta.Route = string(engine.RouteLANDirect)
+				}
+				result := &d.audit.detail.Steps[1]
+				result.Status = "failed"
+				result.ReasonCode = "transport_error"
+				target := &d.audit.detail.Attempts[0].Targets[0]
+				target.Status = "failed"
+				target.ReceiptStage = ""
+				target.P2POutcome = ""
+				target.ReasonCode = result.ReasonCode
+			}
 			tt := ui.NewTesterWith(d.view, 1320, 820, ui.TesterOptions{})
 			tt.Frame()
 			if shotDir != "" {
@@ -288,6 +303,9 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 			}
 			if !tt.HasText(tc.wantPrefix) {
 				t.Errorf("sync target pill missing %q", tc.wantPrefix)
+			}
+			if tc.lanFailed && (!tt.HasText("原因") || !tt.HasText("传输错误") || tt.HasText("transport_error")) {
+				t.Error("LAN failure must show a localized transport error as a reason")
 			}
 		})
 	}

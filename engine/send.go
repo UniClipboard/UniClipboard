@@ -162,6 +162,10 @@ func (e *Engine) reportTargetReceipt(id OperationID, k targetKey, st TargetState
 }
 
 func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportRoute) {
+	e.reportTargetRoutePath(id, k, route, "")
+}
+
+func (e *Engine) reportTargetRoutePath(id OperationID, k targetKey, route TransportRoute, path string) {
 	if route == "" {
 		return
 	}
@@ -175,6 +179,16 @@ func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportR
 	changed := false
 	for i := range o.op.Targets {
 		if x := &o.op.Targets[i]; x.BackendID == k.backend && x.TargetKind == k.kind && x.TargetID == k.id {
+			if path != "" {
+				if o.targetPaths == nil {
+					o.targetPaths = make(map[targetKey]string)
+				}
+				o.targetPaths[k] = path
+			} else if route == RouteRelay || route == RouteLANDirect {
+				delete(o.targetPaths, k)
+			} else if route == RouteHybrid {
+				path = o.targetPaths[k]
+			}
 			if x.TransportRoute == route {
 				e.mu.Unlock()
 				return
@@ -189,8 +203,8 @@ func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportR
 	}
 	e.mu.Unlock()
 	if changed {
-		tp := e.auditRecordTargetRoute(traceID, attemptID, k, route)
-		if isKnownTransportPath(tp) {
+		tp := e.auditRecordTargetRoute(traceID, attemptID, k, route, path)
+		if path == "" && isKnownTransportPath(tp) {
 			e.mu.Lock()
 			if o := e.ops.byID[id]; o != nil {
 				if o.targetPaths == nil {

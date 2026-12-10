@@ -13,16 +13,48 @@ import (
 )
 
 const (
-	LANOffer        = "lan_offer"
-	LANAccept       = "lan_accept"
-	LANDialFallback = "lan_dial_fallback"
-	LANComplete     = "lan_complete"
-	LANCancel       = "lan_cancel"
+	LANOffer                = "lan_offer"
+	LANAccept               = "lan_accept"
+	LANDialFallback         = "lan_dial_fallback"
+	LANComplete             = "lan_complete"
+	LANCancel               = "lan_cancel"
+	LANResultQuery          = "lan_result_query"
+	LANEndpointAnnouncement = "lan_endpoint"
+	LANClipResultQueryType  = "lan_clip_result_query"
 
 	LANChunkSize    = 4 << 20
 	MaxLANControl   = 4 << 10
 	MaxLANAddresses = 16
 )
+
+// LANEndpoint advertises a runtime-local LAN control listener and its TLS pin
+// on a session with CapLANEndpoint. These fields are transport secrets.
+type LANEndpoint struct {
+	T           string   `json:"t"`
+	V           int      `json:"v"`
+	Addrs       []string `json:"addrs"`
+	CertFP      string   `json:"cert_fp"`
+	ExpiresAtMS int64    `json:"expires_at_ms"`
+}
+
+func (m LANEndpoint) Valid() bool {
+	return m.T == LANEndpointAnnouncement && m.V == Version && m.ExpiresAtMS > 0 &&
+		validLANAddresses(m.Addrs) && validLANSecret(m.CertFP)
+}
+
+// LANClipResultQuery requests a retained result for one exact clipboard view.
+// A matching authenticated connection can answer with ClipAck.
+type LANClipResultQuery struct {
+	T    string `json:"t"`
+	V    int    `json:"v"`
+	ID   string `json:"id"`
+	Hash string `json:"hash"`
+}
+
+func (m LANClipResultQuery) Valid() bool {
+	return m.T == LANClipResultQueryType && m.V == Version && hexLength(m.ID, 32) && m.ID == strings.ToLower(m.ID) &&
+		hexLength(m.Hash, sha256.Size*2) && m.Hash == strings.ToLower(m.Hash)
+}
 
 // LANControl carries an offer or answer on a negotiated authenticated session.
 // The address list, certificate fingerprint and token must remain on that session.
@@ -69,7 +101,7 @@ func (m LANControl) MarshalJSON() ([]byte, error) {
 
 func IsLANControlType(t string) bool {
 	switch t {
-	case LANOffer, LANAccept, LANDialFallback, LANComplete, LANCancel:
+	case LANOffer, LANAccept, LANDialFallback, LANComplete, LANCancel, LANResultQuery:
 		return true
 	default:
 		return false
@@ -117,7 +149,7 @@ func (m LANControl) Valid() bool {
 		return !answer && m.Reason == "" && m.Status == "" && m.validOffer()
 	case LANAccept:
 		return !offer && m.Status == "" && m.validAnswer()
-	case LANDialFallback:
+	case LANDialFallback, LANResultQuery:
 		return !offer && !answer && m.Reason == "" && m.Status == ""
 	case LANComplete:
 		return !offer && !answer && m.Reason == "" && m.Status == "received"

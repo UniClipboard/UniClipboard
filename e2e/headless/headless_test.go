@@ -204,7 +204,8 @@ on_error = "block_sync"
 			need(t, os.WriteFile(filepath.Join(pluginDir, "main.lua"), []byte(`return {id="test.transient",version="1.0.0",api_version=1,capabilities={"processor"},process=function(ctx) if ctx.item.text=="transient receive" then ctx:set_persist(false) end end}`), 0600))
 			settings = "[telemetry]\nenabled=false\n[plugins]\nlua = [\"test.transient\"]\n"
 		}
-		cfg := fmt.Appendf(nil, "%s\n[storage]\ninbox = %q\n", settings, inbox)
+		// This scenario verifies the P2P stream audit on production daemons.
+		cfg := fmt.Appendf(nil, "%s\n[sync.lan_direct]\nenabled = false\n[storage]\ninbox = %q\n", settings, inbox)
 		need(t, os.WriteFile(filepath.Join(home, "config.toml"), cfg, 0o600))
 		socket := filepath.Join(home, "unic.sock")
 		c := api.NewClient(socket)

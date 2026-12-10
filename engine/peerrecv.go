@@ -37,6 +37,7 @@ type pendingRecv struct {
 	hash      string
 	timer     *time.Timer
 	audit     *AuditReceiveTransfer
+	route     TransportRoute
 }
 
 // rxState holds the grants of one backend; it has its own lock.
@@ -68,10 +69,19 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 	if !b.syncEnabled(peer) {
 		return discard, nil
 	}
+	return b.openReceive(ctx, peer, o.Clip, o.ConnectionID, nil)
+}
+
+func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.Clip, connID string, local *lanLocalConnection) (rpc.ReceiveGrant, error) {
+	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
+	var route TransportRoute
+	if local != nil {
+		route = RouteLANDirect
+	}
 	var total int64
 	var fileCount int
-	parts := make([]receivePart, len(o.Clip.Parts))
-	for i, p := range o.Clip.Parts {
+	parts := make([]receivePart, len(msg.Parts))
+	for i, p := range msg.Parts {
 		total += int64(p.Size)
 		if p.Kind == "file" {
 			fileCount++
@@ -79,7 +89,7 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 		parts[i] = receivePart{file: p.Kind == "file", mime: p.MIME, size: int64(p.Size)}
 	}
 	kind := receivePartsKind(parts)
-	if err := checkClipLimits(o.Clip.Parts, b.e); err != nil {
+	if err := checkClipLimits(msg.Parts, b.e); err != nil {
 		outcome, code := receiveFailureOutcome(err)
 		if outcome == "failed" {
 			outcome = "rejected"
@@ -88,7 +98,7 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 		_, endTrace := b.e.startSpan(context.Background(), TraceSpanSpec{
 			Name:         "unic.sync.receive",
 			Kind:         TraceSpanServer,
-			RemoteParent: o.Clip.TraceParent,
+			RemoteParent: msg.TraceParent,
 			Backend:      backend,
 			ContentKind:  kind,
 		})
@@ -96,31 +106,35 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 		b.e.diagnostic(context.Background(), DiagnosticRecord{Stage: "receive", Result: outcome, Code: code, Backend: backend, ContentKind: kind})
 		b.e.logPipelineFailure(context.Background(), "receive", outcome, backend, kind, code)
 		if code == CodeLimitExceeded {
-			b.e.auditRecordReceiveRejected(peer, b.id, kind, total, fileCount, audit.ReasonSizeLimit)
+			b.e.auditRecordReceiveRejected(peer, b.id, route, kind, total, fileCount, audit.ReasonSizeLimit)
 			discard.Reason = rpc.CodeLimitExceeded
 		}
 		return discard, nil
 	}
 	var evidence *AuditReceiveTransfer
 	if b.e.audit != nil {
-		evidence = &AuditReceiveTransfer{
-			Route: string(RouteP2P), DeliveryMode: string(DeliveryLive),
-			P2P: &AuditReceivePath{
-				Bytes:         total,
-				TransportPath: b.peerTransportPath(peer),
-			},
+		evidence = &AuditReceiveTransfer{Route: string(RouteLANDirect), DeliveryMode: string(DeliveryLive)}
+		if local == nil {
+			evidence.Route = string(RouteP2P)
+			evidence.P2P = &AuditReceivePath{Bytes: total, TransportPath: b.sendSessionPath(peer, connID)}
 		}
 	}
-	adm, ok := b.e.admitReceive(receiveRequest{
+	request := receiveRequest{
 		hedgeView: peerbackend.HedgeView(ctx), hedgeRoute: hedgeReceiveP2P,
 		auditTransfer: evidence,
-		sendSeq:       uint64(o.Clip.SendSeq), sendIntent: o.Clip.SendIntent,
-		sourceApplication: o.Clip.SourceApplication, traceParent: o.Clip.TraceParent, backend: b.id, source: DeviceID(peer), origin: o.Clip.Origin,
-		transfer: o.Clip.WireID, view: o.Clip.Hash, total: total, parts: parts,
-	})
-	if !ok {
+		sendSeq:       uint64(msg.SendSeq), sendIntent: msg.SendIntent,
+		sourceApplication: msg.SourceApplication, traceParent: msg.TraceParent, backend: b.id, source: DeviceID(peer), origin: msg.Origin,
+		transfer: msg.WireID, view: msg.Hash, total: total, parts: parts,
+	}
+	if local != nil {
+		request.ctx = ctx
+		request.lan = &lanReceiveCommit{revision: local.candidate.revision, bindingID: local.candidate.bindingID}
+	}
+	admitted, result := b.e.admitReceiveWithResult(request)
+	if result != receiveAdmitted {
 		return discard, nil
 	}
+	adm := admitted.Admission
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
 		adm.Fail(newErr(CodeInternal, "receive id generation failed"))
@@ -130,12 +144,13 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 	pr := &pendingRecv{
 		adm:       adm,
 		peer:      DeviceID(peer),
-		parts:     o.Clip.Parts,
+		parts:     msg.Parts,
 		total:     total,
 		kind:      string(kind),
 		fileCount: fileCount,
-		hash:      o.Clip.Hash,
+		hash:      msg.Hash,
 		audit:     evidence,
+		route:     route,
 	}
 	pr.timer = time.AfterFunc(rpc.ReceiveOpenTTLMs*time.Millisecond, func() {
 		if b.takeRecv(id) != nil {
@@ -174,11 +189,12 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		defer stop()
 	}
 	opID := b.e.startReceiveOp(ReceiveOperation{
-		BackendID:   b.id,
-		PeerID:      pr.peer,
-		State:       ReceiveReceiving,
-		ContentKind: pr.kind,
-		FileCount:   pr.fileCount,
+		BackendID:      b.id,
+		PeerID:         pr.peer,
+		State:          ReceiveReceiving,
+		ContentKind:    pr.kind,
+		FileCount:      pr.fileCount,
+		TransportRoute: pr.route,
 		Progress: ReceiveProgress{
 			TotalBytes: pr.total,
 			PartCount:  len(pr.parts),
@@ -200,18 +216,13 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		b.e.updateReceiveProgress(opID, received, partIdx)
 	}
 	var readStarted time.Time
-	if pr.audit != nil {
+	if pr.audit != nil && pr.audit.P2P != nil {
 		readStarted = time.Now()
 	}
 	snap, dir, err := b.readClip(readCtx, pr, parts, &discarded, onRead)
-	if pr.audit != nil {
+	if pr.audit != nil && pr.audit.P2P != nil {
 		duration := time.Since(readStarted).Milliseconds()
 		pr.audit.P2P.DurationMs = &duration
-		if !isKnownTransportPath(pr.audit.P2P.TransportPath) {
-			if tp := b.peerTransportPath(string(pr.peer)); tp != "" {
-				pr.audit.P2P.TransportPath = tp
-			}
-		}
 	}
 	if discarded.Load() || errors.Is(err, errReceiveDiscarded) {
 		pr.adm.Fail(errReceiveDiscarded)

@@ -4,9 +4,10 @@ set -euo pipefail
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
 
 check_commit() (
-    local commit=$1 snapshot
+    commit=$1
     snapshot=$(mktemp -d "${TMPDIR:-/tmp}/unic-pre-push.XXXXXX")
-    trap 'git --git-dir="$common_dir" worktree remove --force "$snapshot"' EXIT
+    # Windows cannot remove the worktree while it is this shell's working directory.
+    trap 'cd "$common_dir" && git --git-dir="$common_dir" worktree remove --force "$snapshot"' EXIT
     git -c core.hooksPath=/dev/null worktree add --quiet --detach "$snapshot" "$commit"
 
     while IFS= read -r var; do

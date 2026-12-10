@@ -369,9 +369,9 @@ ui-click button 设置
 ui-click listItem 同步
 ui-value popUpButton 跨网文件同步上限 '100 MiB（默认）'
 config-equals sync.cross_network_file_max_bytes 104857600
-ui-enabled switch 局域网大文件直传
+ui-enabled switch 局域网直传
 config-equals sync.lan_direct.enabled true
-ui-click switch 局域网大文件直传
+ui-click switch 局域网直传
 config-equals sync.lan_direct.enabled false
 ui-enabled switch 自动同步目录
 ui-click switch 自动同步目录

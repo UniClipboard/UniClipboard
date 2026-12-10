@@ -178,6 +178,9 @@ P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
 available, and per-path bytes, chunks, and reception times. Sync target pills
 likewise distinguish UDP direct P2P from DERP or peer-relayed P2P when
 recorded. Older records show that route evidence is unavailable.
+The sync target row shows the route, receipt status, and an optional localized
+reason. The `transport_error` reason describes a transfer failure. History's
+delivery details show the recorded target error when available.
 The management menu exports the selected trace or the current filter results
 in JSONL or CSV, sets the audit retention period, and asks for confirmation
 before clearing.
@@ -544,7 +547,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `desktop.start_in_background` | `false` | Normal login startup only: true omits the GUI, false opens it. Manual activation always opens the GUI; explicit `--background` always omits it after setup. |
 | `desktop.notifications.enabled` | `true` | Master switch for native Desktop system notifications; applies immediately without a restart. In-app badges and prompts remain visible. |
 | `desktop.notifications.device_pairing` | `true` | Send system notifications when a device requests to join or add a sync path; applies immediately without a restart. |
-| `sync.enabled` | `true` | Pause content sends and receives. Keep connections and local history. |
+| `sync.enabled` | `true` | Pause content sends and receives. Keep Tailcat connectivity and local history. Close LAN Direct listeners and connections while paused. |
 | `sync.automatic` | `true` | Send new observed copies. Local history, manual sends, receives, and Actions remain independent. |
 | `sync.on_restore` | `false` | After a successful explicit history restore, dispatch the restored content once. |
 | `sync.directories.automatic` | `false` | Prepare and send directory copies automatically; explicit send remains available. |
@@ -554,7 +557,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.access_key` | Empty | Write-only manual scoped Cloud API key (`uc_ak_...`) or self-hosted `X-Unic-Relay-Key`; hidden in official UI when `url` is empty, cleared on URL change when omitted, and never returned in status or backups. |
 | `sync.relay.max_bytes` | `"25MiB"` | Per-transfer Relay ciphertext limit, up to 100 MiB. |
 | `sync.cross_network_file_max_bytes` | `"100MiB"` | Bound combined file bytes in cross-network sync. Zero disables file batches. |
-| `sync.lan_direct.enabled` | `true` | Persist the LAN Direct preference. |
+| `sync.lan_direct.enabled` | `true` | Allow authorized devices to sync clipboard content and send selected large files over the local network. |
 | `storage.inbox` | Empty | Empty selects the operating system Downloads directory's `Unic` child. Changes take effect after restart. |
 | `storage.max_bytes` | `"4GiB"` | Share a live budget across managed storage, from 1 GiB to 8 GiB. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |
@@ -638,9 +641,9 @@ When the service reports the retry operation, the existing delivery card shows p
 The history detail action dock stays in place during Retry and after completion.
 Send To can open the device picker during Retry. The picker disables device selections until the retry completes.
 The transfer center shows preparation and operation progress. Its popup contains the cancel command.
-The transfer center shows LAN Direct for these sends and receives and derives transfer speed from the current operation's byte counters. Audit shows the LAN data route separately from the paired session.
+The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the selected route for each target.
 Failed send cards show the delivery count and any available retry action in the header. Targets with a specific failure reason show it below the progress bar. When no transfers are active, the footer counts tasks with undelivered targets.
-Its header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
+The transfer center header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership

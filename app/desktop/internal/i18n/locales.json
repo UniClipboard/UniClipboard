@@ -15196,6 +15196,13 @@
     "ru": "Код причины",
     "de": "Grundcode"
   },
+  "传输错误": {
+    "en": "Transfer error",
+    "ja": "転送エラー",
+    "pt-BR": "Erro de transferência",
+    "ru": "Ошибка передачи",
+    "de": "Übertragungsfehler"
+  },
   "发送尝试": {
     "en": "Send attempt",
     "ja": "送信試行",
@@ -19116,19 +19123,12 @@
     "ru": "Другое устройство недоступно в локальной сети",
     "de": "Das andere Gerät ist im lokalen Netzwerk nicht erreichbar"
   },
-  "局域网大文件直传": {
-    "en": "Direct large file transfer on LAN",
-    "ja": "LAN での大容量ファイル直接転送",
-    "pt-BR": "Transferência direta de arquivos grandes na rede local",
-    "ru": "Прямая передача больших файлов по локальной сети",
-    "de": "Große Dateien direkt im LAN übertragen"
-  },
-  "在局域网内向已授权设备手动发送大文件。": {
-    "en": "Manually send large files to authorized devices on the local network.",
-    "ja": "ローカルネットワーク内の許可済みデバイスに大容量ファイルを手動送信します。",
-    "pt-BR": "Envie arquivos grandes manualmente para dispositivos autorizados na rede local.",
-    "ru": "Отправляйте большие файлы вручную на разрешённые устройства в локальной сети.",
-    "de": "Große Dateien manuell an autorisierte Geräte im lokalen Netzwerk senden."
+  "在局域网内与已授权设备同步剪贴板或发送大文件。": {
+    "en": "Sync the clipboard or send large files to authorized devices on the local network.",
+    "ja": "ローカルネットワーク上で、許可済みのデバイスとクリップボードを同期したり、大容量ファイルを送信したりします。",
+    "pt-BR": "Sincronize a área de transferência ou envie arquivos grandes para dispositivos autorizados na rede local.",
+    "ru": "Синхронизируйте буфер обмена или отправляйте большие файлы на разрешённые устройства в локальной сети.",
+    "de": "Zwischenablage mit autorisierten Geräten im lokalen Netzwerk synchronisieren oder große Dateien an diese Geräte senden."
   },
   "应用存储": {
     "en": "App storage",

@@ -128,6 +128,26 @@ func (b *Backend) CheckSendSession(ctx context.Context, peerID, connID string) e
 	return rpc.NewError(rpc.CodeUnavailable)
 }
 
+// SendSessionPath inspects the selected authorized session using current
+// passive evidence. Display snapshots and prior probes cannot classify it.
+func (b *Backend) SendSessionPath(peerID, connID string) string {
+	b.mu.Lock()
+	s := b.authorizedSessionLocked(peerID)
+	generation := b.st.NetworkGeneration
+	b.mu.Unlock()
+	if s == nil || s.connID != connID {
+		return rpc.LinkPathUnknown
+	}
+	path := b.classifyPath(context.Background(), s, false)
+	b.mu.Lock()
+	current := b.authorizedSessionLocked(peerID) == s && b.st.NetworkGeneration == generation
+	b.mu.Unlock()
+	if !current {
+		return rpc.LinkPathUnknown
+	}
+	return path
+}
+
 func (s *session) acquireWrite(ctx context.Context) bool {
 	if s.wlock == nil {
 		return !s.isDone() && ctx.Err() == nil

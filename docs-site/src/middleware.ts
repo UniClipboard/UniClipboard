@@ -6,7 +6,9 @@ import { docsContentRoute } from '@/lib/shared'
 
 const i18nMiddleware = createI18nMiddleware(i18n)
 
-const localeRewrites = i18n.languages.map(lang => {
+// Match explicit locale prefixes before the default locale's catch-all.
+const explicitLocales = i18n.languages.filter(lang => lang !== i18n.defaultLanguage)
+const localeRewrites = [...explicitLocales, i18n.defaultLanguage].map(lang => {
   const prefix = lang === i18n.defaultLanguage ? '' : `/${lang}`
   return {
     suffix: rewritePath(`${prefix}{/*path}.mdx`, `${docsContentRoute}/${lang}{/*path}/content.md`)

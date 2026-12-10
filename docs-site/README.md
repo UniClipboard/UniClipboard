@@ -36,6 +36,12 @@ Read the [Introduction](https://fumadocs.dev/docs/mdx) for further details.
 
 ## Operations
 
+### Local production preview
+
+Run `bun install --frozen-lockfile`, `bun run build`, and `bun run start` from `docs-site/`.
+English pages use unprefixed URLs such as `/getting-started/install`, and Chinese pages use `/zh`.
+The routing middleware preserves the preview server's original host for its internal rewrites, including when started with `bun run start --hostname 127.0.0.1`.
+
 ### Cloudflare Workers 部署
 
 站点使用 OpenNext Cloudflare 适配器运行在 Cloudflare Workers。GitHub Actions 工作流在 `main` 分支收到 `docs-site/**` 变更后构建并部署 Worker，也支持手动运行。仓库需要设置 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 两个 Actions Secrets。本地预览运行 `bun run cf:preview`；本机手动部署运行 `bun run cf:deploy`。
@@ -53,6 +59,10 @@ bun run check:docs
 ```
 
 巡检 `content/docs/{en,zh}/` —— 双语镜像（同名文件必须在两边都存在）、相对链接 `(./...#anchor)` 的目标文件 + 锚点能否解析、是否还残留 MDX 3 不接受的裸 autolink `<https://...>`。CI 与 PR 前手动跑一次。
+
+### Markdown page URLs
+
+Request `/getting-started/install.mdx` for the English installation guide as Markdown or `/zh/getting-started/install.mdx` for the Chinese guide. In a production preview, both responses use `Content-Type: text/markdown`.
 
 ### Sitemap & site URL
 

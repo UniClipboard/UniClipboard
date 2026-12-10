@@ -1,0 +1,11 @@
+appId: app.uniclipboard.e2e.clipboard
+---
+# Keep the fixture alive so Maestro does not wait for XCTest to terminate it.
+- launchApp:
+    appId: app.uniclipboard.e2e.clipboard
+    stopApp: false
+    arguments:
+      clipboardControls: "YES"
+- tapOn:
+    id: ${CLIPBOARD_FIXTURE_ACTION}
+- assertVisible: Clipboard fixture updated

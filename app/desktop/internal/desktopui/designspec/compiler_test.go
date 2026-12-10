@@ -31,12 +31,15 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			},
 		},
 		Geometry: GeometrySpec{
-			ViewportToleranceDIP:  0.5,
-			ContainerToleranceDIP: 0.5,
-			MinGapDIP:             0,
-			OverlapToleranceDIP:   0.5,
-			MinHitWidthDIP:        20,
-			MinHitHeightDIP:       20,
+			ViewportToleranceDIP:           0.5,
+			ContainerToleranceDIP:          0.5,
+			MinGapDIP:                      0,
+			OverlapToleranceDIP:            0.5,
+			MinHitWidthDIP:                 20,
+			MinHitHeightDIP:                20,
+			PrematureWrapEnabled:           true,
+			PrematureWrapMaxLineGapDIP:     16.0,
+			PrematureWrapMinSpareMarginDIP: 16.0,
 		},
 		Pixel: PixelSpec{
 			TextBleedEnabled:       true,
@@ -68,14 +71,19 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 	interactions := InteractionsFile{
 		Version: 1,
 		Interactions: []InteractionSpec{{
-			ID:                   "SPEC-STAB-DEMO",
-			Scene:                "history",
-			Action:               "copy",
-			FastWindowMS:         120,
-			ForbiddenTexts:       []string{"正在处理…"},
-			ZeroBoundsShift:      true,
-			DisabledUnchanged:    true,
-			ZeroPixelDiffOutside: true,
+			ID:                             "SPEC-STAB-DEMO",
+			Scene:                          "history",
+			Action:                         "copy",
+			FastWindowMS:                   120,
+			ForbiddenTexts:                 []string{"正在处理…"},
+			ZeroBoundsShift:                true,
+			DisabledUnchanged:              true,
+			ZeroPixelDiffOutside:           true,
+			SlowWindowZeroBoundsShift:      true,
+			SlowWindowDisabledUnchanged:    true,
+			SlowWindowZeroPixelDiffOutside: true,
+			ResolvedImmediateState:         true,
+			ResolvedZeroPixelDiffOutside:   true,
 		}},
 		HoverInteractions: []HoverInteractionSpec{{
 			ID:                    "SPEC-STAB-HOVER-DEMO",
@@ -129,6 +137,20 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.MinGapDIP = -4 },
 		},
 		{
+			name:   "disable_premature_wrap",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.PrematureWrapEnabled = false },
+		},
+		{
+			name:   "premature_wrap_line_gap_too_small",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.PrematureWrapMaxLineGapDIP = 2.0 },
+		},
+		{
+			name: "premature_wrap_spare_margin_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Geometry.PrematureWrapMinSpareMarginDIP = 100.0
+			},
+		},
+		{
 			name:   "missing_expanded_locale",
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Matrix.Locales = []string{"zh-CN", "en"} },
 		},
@@ -146,6 +168,20 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			name: "disable_zero_pixel_diff",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
 				it.Interactions[0].ZeroPixelDiffOutside = false
+			},
+		},
+		{
+			name: "missing_localized_isolation_contract",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.Interactions[0].SlowWindowDisabledUnchanged = false
+				it.Interactions[0].SlowWindowZeroPixelDiffOutside = false
+				it.Interactions[0].ResolvedZeroPixelDiffOutside = false
+			},
+		},
+		{
+			name: "slow_window_pixel_without_disabled_unchanged",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.Interactions[0].SlowWindowDisabledUnchanged = false
 			},
 		},
 		{
@@ -334,6 +370,100 @@ func TestFastWindowFlickerAttribution(t *testing.T) {
 	formatted := FormatViolations(vs)
 	if !strings.Contains(formatted, "更多动作") || !strings.Contains(formatted, "Disabled") {
 		t.Fatalf("expected flicker attribution naming 更多动作 and Disabled flip, got:\n%s", formatted)
+	}
+}
+
+// TestLocalizedSlowWindowAndResolvedIsolation verifies that localized mutations
+// isolate slow-window (>=120ms) busy/disabled/pixel changes to the triggered
+// control and resolved-frame updates to the affected row, including when two
+// sibling rows share identical button labels.
+func TestLocalizedSlowWindowAndResolvedIsolation(t *testing.T) {
+	before := image.NewRGBA(image.Rect(0, 0, 260, 140))
+	fillRect(before, image.Rect(0, 0, 260, 140), color.RGBA{255, 255, 255, 255})
+
+	// Clean slow-window frame: only row 1's button changes pixels (spinner).
+	cleanSlow := image.NewRGBA(image.Rect(0, 0, 260, 140))
+	copy(cleanSlow.Pix, before.Pix)
+	fillRect(cleanSlow, image.Rect(150, 50, 240, 80), color.RGBA{220, 230, 250, 255})
+
+	// Dirty slow-window frame: unrelated refresh button spins and sibling button disables.
+	dirtySlow := image.NewRGBA(image.Rect(0, 0, 260, 140))
+	copy(dirtySlow.Pix, cleanSlow.Pix)
+	fillRect(dirtySlow, image.Rect(150, 10, 240, 35), color.RGBA{180, 180, 180, 255})
+
+	_, interactions, _ := validBaseSpec()
+	contract := interactions.Interactions[0]
+	ctx := EvalContext{Scene: "settings:diagnostics", Theme: "light", Locale: "zh-CN", Viewport: Viewport{Name: "default", Width: 260, Height: 140}, Scale: 1}
+	targetBounds := ui.Rect{X: 150, Y: 50, W: 90, H: 30}
+	beforeNodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "刷新诊断状态", Bounds: ui.Rect{X: 150, Y: 10, W: 90, H: 25}, Disabled: false},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: targetBounds, Disabled: false},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: ui.Rect{X: 150, Y: 95, W: 90, H: 30}, Disabled: false},
+	}
+
+	// Passing slow-window case: only target button changes, sibling with same name stays enabled.
+	if vs := EvaluateLocalizedSlowWindowStability(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     cleanSlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   beforeNodes,
+		AllowedRects: []ui.Rect{targetBounds},
+		TargetRole:   ui.RoleButton,
+		TargetName:   "临时调试 15m",
+		TargetBounds: targetBounds,
+	}); len(vs) != 0 {
+		t.Fatalf("expected 0 violations for isolated slow-window update, got:\n%s", FormatViolations(vs))
+	}
+
+	// Failing slow-window case: sibling same-named button disables + refresh button repaints.
+	dirtyNodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "刷新诊断状态", Bounds: ui.Rect{X: 150, Y: 10, W: 90, H: 25}, Disabled: true},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: targetBounds, Disabled: false},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: ui.Rect{X: 150, Y: 95, W: 90, H: 30}, Disabled: true},
+	}
+	slowVS := EvaluateLocalizedSlowWindowStability(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     dirtySlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   dirtyNodes,
+		AllowedRects: []ui.Rect{targetBounds},
+		TargetRole:   ui.RoleButton,
+		TargetName:   "临时调试 15m",
+		TargetBounds: targetBounds,
+	})
+	formattedSlow := FormatViolations(slowVS)
+	if !strings.Contains(formattedSlow, "刷新诊断状态") || !strings.Contains(formattedSlow, "临时调试 15m") || !strings.Contains(formattedSlow, "slow-window") {
+		t.Fatalf("expected slow-window isolation violations for refresh button and sibling button, got:\n%s", formattedSlow)
+	}
+
+	// Resolved-frame isolation: repainting outside row 1 (e.g. cascading refresh) must fail.
+	rowRect := ui.Rect{X: 0, Y: 45, W: 260, H: 40}
+	if vs := EvaluateResolvedPixelIsolation(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     cleanSlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   beforeNodes,
+		AllowedRects: []ui.Rect{rowRect},
+	}); len(vs) != 0 {
+		t.Fatalf("expected 0 violations for isolated resolved row update, got:\n%s", FormatViolations(vs))
+	}
+	resVS := EvaluateResolvedPixelIsolation(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     dirtySlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   dirtyNodes,
+		AllowedRects: []ui.Rect{rowRect},
+	})
+	if len(resVS) == 0 || !strings.Contains(FormatViolations(resVS), "resolved frame") {
+		t.Fatalf("expected resolved frame pixel isolation violation, got:\n%s", FormatViolations(resVS))
 	}
 }
 
@@ -824,6 +954,105 @@ func TestSelectionMediaContinuityDetection(t *testing.T) {
 		})
 		if !strings.Contains(FormatViolations(vs), "SPEC-STAB-MEDIA-BASELINE") {
 			t.Fatalf("expected SPEC-STAB-MEDIA-BASELINE, got:\n%s", FormatViolations(vs))
+		}
+	})
+}
+
+func TestPrematureWrapDetection(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	spec, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	ctx := EvalContext{
+		Scene:    "settings:shortcuts",
+		Theme:    "light",
+		Locale:   "zh-CN",
+		Viewport: Viewport{Name: "default", Width: 1120, Height: 688},
+		Scale:    1,
+	}
+
+	t.Run("single_line_passes", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "打开快捷面板并筛选已收藏", Bounds: ui.Rect{X: 340, Y: 240, W: 160, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Ctrl+`", Bounds: ui.Rect{X: 915, Y: 233, W: 60, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 981, Y: 233, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 1020, Y: 235, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations for single-line shortcut chips, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("single_chip_plus_wrapped_detected", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "打开快捷面板并筛选已收藏", Bounds: ui.Rect{X: 340, Y: 256, W: 160, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Ctrl+`", Bounds: ui.Rect{X: 915, Y: 232, W: 60, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 915, Y: 270, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 1020, Y: 253, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "SPEC-GEO-PREMATURE-WRAP") || !strings.Contains(formatted, "录制快捷键 +") {
+			t.Fatalf("expected SPEC-GEO-PREMATURE-WRAP for stranded +, got:\n%s", formatted)
+		}
+		if vs[0].Highlight == nil || vs[0].Highlight.Y != 270 {
+			t.Fatalf("expected Highlight on wrapped + button, got %+v", vs[0].Highlight)
+		}
+	})
+
+	t.Run("two_chips_plus_wrapped_detected", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "下一张", Bounds: ui.Rect{X: 340, Y: 512, W: 45, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+right", Bounds: ui.Rect{X: 778, Y: 488, W: 96, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+down", Bounds: ui.Rect{X: 880, Y: 488, W: 95, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 778, Y: 526, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 1020, Y: 509, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "SPEC-GEO-PREMATURE-WRAP") || !strings.Contains(formatted, "录制快捷键 +") {
+			t.Fatalf("expected SPEC-GEO-PREMATURE-WRAP for stranded +, got:\n%s", formatted)
+		}
+	})
+
+	t.Run("legitimate_multi_line_tag_cloud_passes", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "清理时保留标签", Bounds: ui.Rect{X: 340, Y: 515, W: 100, H: 18}},
+		}
+		// 10 wide pills across 2 lines (total single-line width ~900 dip > available row width ~680 dip).
+		for i := range 5 {
+			nodes = append(nodes, ui.AccessInfo{
+				Role:   ui.RoleButton,
+				Name:   "tag-row1",
+				Bounds: ui.Rect{X: 620 + float32(i)*86, Y: 500, W: 80, H: 26},
+			})
+		}
+		for i := range 5 {
+			nodes = append(nodes, ui.AccessInfo{
+				Role:   ui.RoleButton,
+				Name:   "tag-row2",
+				Bounds: ui.Rect{X: 620 + float32(i)*86, Y: 532, W: 80, H: 26},
+			})
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations for legitimate multi-line tag cloud, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("legitimate_narrow_row_wrap_passes", func(t *testing.T) {
+		nodes := []ui.AccessInfo{
+			{Role: ui.RoleText, Name: "Very long localized shortcut label", Bounds: ui.Rect{X: 340, Y: 512, W: 410, H: 18}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+right", Bounds: ui.Rect{X: 778, Y: 488, W: 96, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 Shift+down", Bounds: ui.Rect{X: 880, Y: 488, W: 95, H: 32}},
+			{Role: ui.RoleButton, Name: "录制快捷键 +", Bounds: ui.Rect{X: 778, Y: 526, W: 31, H: 32}},
+			{Role: ui.RoleMenuButton, Name: "更多操作", Bounds: ui.Rect{X: 983, Y: 509, W: 28, H: 28}},
+		}
+		vs := EvaluateGeometry(spec, ctx, nodes, nil)
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations when row has no spare horizontal room, got:\n%s", FormatViolations(vs))
 		}
 	})
 }

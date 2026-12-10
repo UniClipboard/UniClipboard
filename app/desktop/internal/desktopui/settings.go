@@ -44,11 +44,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	warnTone := desktopkit.StatusWarning
 	critTone := desktopkit.StatusCritical
 	qpWarn := d.shortcuts.status == "denied"
-	if !qpWarn && d.quickShortcutStatus != nil {
-		if _, msg := d.quickShortcutStatus(); msg != "" {
-			qpWarn = true
-		}
-	}
+	shortcutConflict := d.hasGlobalShortcutConflicts()
 	storageWarn := d.storage.message != ""
 	diagActive := d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil)
 	var cloudIndicator *desktopkit.StatusTone
@@ -73,6 +69,10 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 			case "cloud":
 				if cloudIndicator != nil {
 					it.Indicator = cloudIndicator
+				}
+			case "shortcuts":
+				if shortcutConflict {
+					it.Indicator = &critTone
 				}
 			case "quickPanel":
 				if qpWarn {
@@ -137,9 +137,6 @@ func (d *viewState) settingsWorkspace(c *ui.Context, k desktopkit.Kit) workspace
 				k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
 					Label:    d.tr("设置"),
 					Sections: sections,
-					Announcement: func() desktopkit.AnnouncementResult {
-						return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-					},
 				}).Grow(1)
 				if d.settings.Changed() {
 					d.shortcutEditor = shortcutEditor{}

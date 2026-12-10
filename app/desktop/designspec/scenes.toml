@@ -127,6 +127,11 @@ vertical_scroll = true
 min_interactive_controls = 2
 
 [[scenes]]
+id = "settings:diagnostics"
+vertical_scroll = true
+min_interactive_controls = 4
+
+[[scenes]]
 id = "settings:about"
 vertical_scroll = true
 min_interactive_controls = 1

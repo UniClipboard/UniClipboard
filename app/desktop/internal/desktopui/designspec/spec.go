@@ -51,6 +51,8 @@ const (
 	MaxLegalMediaChangedPixelRatio       = 0.05
 	MaxLegalMediaRGBThreshold            = 24
 	MinLegalMediaTransitionFrames        = 3
+	MinLegalPrematureWrapLineGapDIP      = 12.0
+	MaxLegalPrematureWrapSpareMarginDIP  = 24.0
 )
 
 // Viewport defines a target window size in DIPs.
@@ -70,15 +72,18 @@ type MatrixSpec struct {
 
 // GeometrySpec defines global geometric invariants.
 type GeometrySpec struct {
-	ViewportToleranceDIP      float32   `toml:"viewport_tolerance_dip"`
-	ContainerToleranceDIP     float32   `toml:"container_tolerance_dip"`
-	MinGapDIP                 float32   `toml:"min_gap_dip"`
-	OverlapToleranceDIP       float32   `toml:"overlap_tolerance_dip"`
-	MinHitWidthDIP            float32   `toml:"min_hit_width_dip"`
-	MinHitHeightDIP           float32   `toml:"min_hit_height_dip"`
-	ControlHeightRoles        []string  `toml:"control_height_roles"`
-	AllowedControlHeightsDIP  []float32 `toml:"allowed_control_heights_dip"`
-	ControlHeightToleranceDIP float32   `toml:"control_height_tolerance_dip"`
+	ViewportToleranceDIP           float32   `toml:"viewport_tolerance_dip"`
+	ContainerToleranceDIP          float32   `toml:"container_tolerance_dip"`
+	MinGapDIP                      float32   `toml:"min_gap_dip"`
+	OverlapToleranceDIP            float32   `toml:"overlap_tolerance_dip"`
+	MinHitWidthDIP                 float32   `toml:"min_hit_width_dip"`
+	MinHitHeightDIP                float32   `toml:"min_hit_height_dip"`
+	ControlHeightRoles             []string  `toml:"control_height_roles"`
+	AllowedControlHeightsDIP       []float32 `toml:"allowed_control_heights_dip"`
+	ControlHeightToleranceDIP      float32   `toml:"control_height_tolerance_dip"`
+	PrematureWrapEnabled           bool      `toml:"premature_wrap_enabled"`
+	PrematureWrapMaxLineGapDIP     float32   `toml:"premature_wrap_max_line_gap_dip"`
+	PrematureWrapMinSpareMarginDIP float32   `toml:"premature_wrap_min_spare_margin_dip"`
 }
 
 // PixelSpec defines global pixel-probe invariants.
@@ -123,17 +128,20 @@ type LawsFile struct {
 
 // InteractionSpec defines a fast-window / slow-window / resolved stability contract.
 type InteractionSpec struct {
-	ID                        string   `toml:"id"`
-	Scene                     string   `toml:"scene"`
-	Action                    string   `toml:"action"`
-	FastWindowMS              int      `toml:"fast_window_ms"`
-	ForbiddenTexts            []string `toml:"forbidden_texts"`
-	ZeroBoundsShift           bool     `toml:"zero_bounds_shift"`
-	DisabledUnchanged         bool     `toml:"disabled_unchanged"`
-	ZeroPixelDiffOutside      bool     `toml:"zero_pixel_diff_outside"`
-	SlowWindowZeroBoundsShift bool     `toml:"slow_window_zero_bounds_shift"`
-	ResolvedImmediateState    bool     `toml:"resolved_immediate_state"`
-	AllowRegions              []string `toml:"allow_regions"`
+	ID                             string   `toml:"id"`
+	Scene                          string   `toml:"scene"`
+	Action                         string   `toml:"action"`
+	FastWindowMS                   int      `toml:"fast_window_ms"`
+	ForbiddenTexts                 []string `toml:"forbidden_texts"`
+	ZeroBoundsShift                bool     `toml:"zero_bounds_shift"`
+	DisabledUnchanged              bool     `toml:"disabled_unchanged"`
+	ZeroPixelDiffOutside           bool     `toml:"zero_pixel_diff_outside"`
+	SlowWindowZeroBoundsShift      bool     `toml:"slow_window_zero_bounds_shift"`
+	SlowWindowDisabledUnchanged    bool     `toml:"slow_window_disabled_unchanged"`
+	SlowWindowZeroPixelDiffOutside bool     `toml:"slow_window_zero_pixel_diff_outside"`
+	ResolvedImmediateState         bool     `toml:"resolved_immediate_state"`
+	ResolvedZeroPixelDiffOutside   bool     `toml:"resolved_zero_pixel_diff_outside"`
+	AllowRegions                   []string `toml:"allow_regions"`
 }
 
 // HoverInteractionSpec defines a pointer-hover layout-shift and pixel-isolation contract.
@@ -463,6 +471,15 @@ func validateLaws(laws LawsFile) error {
 			return fmt.Errorf("SPEC_TAMPERED: control_height_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ControlHeightToleranceDIP, MaxLegalHeightToleranceDIP)
 		}
 	}
+	if !g.PrematureWrapEnabled {
+		return errors.New("SPEC_TAMPERED: geometry.premature_wrap_enabled must be true")
+	}
+	if g.PrematureWrapMaxLineGapDIP < MinLegalPrematureWrapLineGapDIP {
+		return fmt.Errorf("SPEC_TAMPERED: premature_wrap_max_line_gap_dip=%.2f below legal minimum %.2f", g.PrematureWrapMaxLineGapDIP, MinLegalPrematureWrapLineGapDIP)
+	}
+	if g.PrematureWrapMinSpareMarginDIP < 0 || g.PrematureWrapMinSpareMarginDIP > MaxLegalPrematureWrapSpareMarginDIP {
+		return fmt.Errorf("SPEC_TAMPERED: premature_wrap_min_spare_margin_dip=%.2f outside legal range [0, %.2f]", g.PrematureWrapMinSpareMarginDIP, MaxLegalPrematureWrapSpareMarginDIP)
+	}
 	if laws.Pixel.ContrastEnabled && laws.Pixel.MinContrastRatio < MinLegalContrastRatio {
 		return fmt.Errorf("SPEC_TAMPERED: min_contrast_ratio=%.2f below legal minimum %.2f", laws.Pixel.MinContrastRatio, MinLegalContrastRatio)
 	}
@@ -560,6 +577,7 @@ func validateInteractions(f InteractionsFile) error {
 	if len(f.Interactions) == 0 {
 		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one stability contract")
 	}
+	hasLocalizedIsolation := false
 	for _, it := range f.Interactions {
 		if it.ID == "" || it.Scene == "" || it.Action == "" {
 			return fmt.Errorf("SPEC_TAMPERED: interaction missing id/scene/action: %+v", it)
@@ -570,6 +588,15 @@ func validateInteractions(f InteractionsFile) error {
 		if !it.ZeroBoundsShift || !it.ZeroPixelDiffOutside {
 			return fmt.Errorf("SPEC_TAMPERED: interaction %s must enforce zero_bounds_shift and zero_pixel_diff_outside", it.ID)
 		}
+		if it.SlowWindowZeroPixelDiffOutside && (!it.SlowWindowDisabledUnchanged || !it.SlowWindowZeroBoundsShift) {
+			return fmt.Errorf("SPEC_TAMPERED: interaction %s with slow_window_zero_pixel_diff_outside must also enforce slow_window_disabled_unchanged and slow_window_zero_bounds_shift", it.ID)
+		}
+		if it.SlowWindowDisabledUnchanged && it.SlowWindowZeroPixelDiffOutside && it.ResolvedZeroPixelDiffOutside {
+			hasLocalizedIsolation = true
+		}
+	}
+	if !hasLocalizedIsolation {
+		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one localized isolation contract (slow_window_disabled_unchanged + slow_window_zero_pixel_diff_outside + resolved_zero_pixel_diff_outside)")
 	}
 	if err := validateHoverInteractions(f.HoverInteractions); err != nil {
 		return err

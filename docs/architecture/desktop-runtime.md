@@ -416,6 +416,10 @@ accelerated painting. Software previews reuse their decoded pixels while the
 view owns them. The bitmap keeps the encoded preview or original image for
 texture recovery.
 
+The Quick Panel keeps an available row thumbnail while loading the selected
+image preview. When selection moves, it can restore that thumbnail immediately
+and release the larger preview without fetching the thumbnail again.
+
 Quick-panel reopening invalidates its cleared row projection even when the
 service reuses an unchanged query/revision. It preserves the service cache and
 reconstructs the real result list and satellite instead of an empty panel.
@@ -635,7 +639,8 @@ When a user copies a file that exceeds the cross-network file limit, the file st
 Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
 The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
-The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the actual route for each attempt.
+The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the selected route for each target.
+The transfer center header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
@@ -771,9 +776,12 @@ The panel submits bounded interaction measurements to the current profile's
 
 Settings > Shortcuts records one or two key combinations and groups actions by
 where they run. Window navigation, history actions and quick-panel actions read
-the current profile preferences. The tray registers system-wide bindings and
-preserves the previous set if the operating system refuses a replacement.
-Settings > Quick Panel shows the registration result and lets the user retry.
+the current profile preferences. The tray registers each system-wide key
+independently so a conflict on one global shortcut does not block unrelated
+global bindings; any failed global bindings are surfaced per action and per key
+chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
+the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
+Quick Panel no longer displays a shortcut registration status or conflict row.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 
@@ -799,6 +807,8 @@ macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, a
 ## Desktop acceptance entry
 
 `make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. PR CI (`pr-checks.yml`) runs the curated smoke suite (`SUITE=smoke`) plus any isolated cases modified in the PR across two duration-balanced shards (twenty-minute budget per job). Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
+
+The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
 
 The `desktop_e2e` build tag imports mygo's opt-in automation plugin, assigns a unique application name and normally supplies the existing directory clipboard through the host Board seam. Untagged builds use the original system board and do not import automation. Ordinary native cases execute real desktop view actions against a production service and check directory-clipboard bytes. Those cases do not establish global key delivery, OS focus policy, system clipboard or cross-application paste.
 

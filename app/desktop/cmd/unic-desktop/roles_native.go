@@ -353,12 +353,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 					message = "无法启用双击修饰键。请检查系统权限或会话类型后重试。"
 				}
 				hadWinV := shortcuts.keys["super+v"] != nil
-				if err := shortcuts.apply(desktop, paused, shortcutHandlers); err != nil {
-					message = "快捷键注册失败。原快捷键保持有效。请检查冲突后重试。"
-				} else if paused {
-					effective = ""
-				} else {
-					effective = requested
+				res := shortcuts.apply(desktop, paused, shortcutHandlers)
+				effective = res.EffectiveQuickPanel
+				conflicts := res.Conflicts
+				if !paused {
 					if runtime.GOOS == "windows" && hadWinV && shortcuts.keys["super+v"] != nil &&
 						(retry || (runtimeReady && !winVRuntimeReady)) {
 						phase := "win_v_refresh_startup"
@@ -370,9 +368,13 @@ func runTray(settings *config.Manager) (resultErr error) {
 						finish(err)
 						if err != nil {
 							message = "无法重新注册 Win+V。请重试。"
+							conflicts = appendWinVConflict(conflicts, desktop)
 						}
 					}
 					winVRuntimeReady = winVRuntimeReady || runtimeReady
+				}
+				if message == "" && len(conflicts) > 0 {
+					message = "部分全局快捷键注册冲突。请在快捷键设置中查看并调整。"
 				}
 				if !paused && waylandbinds.IsWaylandSession(runtime.GOOS, windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland, os.Getenv) {
 					if comp := waylandbinds.DetectCompositor(os.Getenv); waylandbinds.SupportsInclude(comp) {
@@ -382,7 +384,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 						}()
 					}
 				}
-				done <- shortcutStatus{Requested: requested, Effective: effective, Error: message}
+				done <- shortcutStatus{Requested: requested, Effective: effective, Error: message, Conflicts: conflicts}
 			})
 			select {
 			case state := <-done:

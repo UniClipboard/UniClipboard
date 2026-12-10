@@ -45,6 +45,9 @@ min_hit_height_dip = 20.0
 control_height_roles = ["popup_button", "text_field", "search"]
 allowed_control_heights_dip = [24.0, 28.0, 30.0, 32.0, 36.0, 38.0]
 control_height_tolerance_dip = 1.0
+premature_wrap_enabled = true
+premature_wrap_max_line_gap_dip = 16.0
+premature_wrap_min_spare_margin_dip = 16.0
 
 [pixel]
 text_bleed_enabled = true

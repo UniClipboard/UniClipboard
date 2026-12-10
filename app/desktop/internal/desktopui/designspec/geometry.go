@@ -45,6 +45,7 @@ func EvaluateGeometry(spec *CompiledSpec, ctx EvalContext, nodes []ui.AccessInfo
 	vs = append(vs, checkHitTargets(geom, ctx, leaves)...)
 	vs = append(vs, checkControlHeights(spec, ctx, leaves)...)
 	vs = append(vs, checkSiblingOverlap(geom, ctx, indexed, overlays, allowVerticalFold)...)
+	vs = append(vs, checkPrematureWrap(geom, ctx, nodes, overlays)...)
 
 	if hasScene {
 		vs = append(vs, checkSceneContract(sc, ctx, nodes, leaves, translate)...)

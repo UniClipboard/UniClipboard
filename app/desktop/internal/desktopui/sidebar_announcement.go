@@ -166,7 +166,7 @@ func (d *viewState) ensureRemoteAnnouncementsLoaded() {
 	}()
 }
 
-func (d *viewState) sidebarAnnouncement(c *ui.Context, k desktopkit.Kit) desktopkit.AnnouncementResult {
+func (d *viewState) floatingAnnouncement(c *ui.Context, k desktopkit.Kit) desktopkit.AnnouncementResult {
 	d.ensureRemoteAnnouncementsLoaded()
 
 	a := &d.announcement
@@ -204,10 +204,11 @@ func (d *viewState) sidebarAnnouncement(c *ui.Context, k desktopkit.Kit) desktop
 			Dismissible: true,
 			CloseLabel:  d.tr("关闭"),
 			IntroDelay:  300 * time.Millisecond,
+			Floating:    true,
 		}
 	} else {
 		closed := false
-		props = desktopkit.AnnouncementProps{Open: &closed}
+		props = desktopkit.AnnouncementProps{Open: &closed, Floating: true}
 	}
 
 	res := k.Announcement(c, props)

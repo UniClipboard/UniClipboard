@@ -977,7 +977,7 @@ ui-click button 接受
 assert-paired
 ui-absent text '核对并批准'
 ui-absent dialog 添加设备
-ui-wait text 本机
+ui-wait button 移除设备
 screenshot paired-device-listed
 observe 2
 ui-wait button 历史
@@ -1278,8 +1278,8 @@ Forbidden: Personal profiles, system clipboard access, telemetry uploads, permis
 
 ```text
 start
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 通用
 screenshot general
 ui-wait listItem 诊断与隐私
@@ -1329,8 +1329,8 @@ ui-click button '开始使用'
 ui-wait button '暂不迁移'
 ui-click button '暂不迁移'
 history-count 0
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 存储与备份
 ui-click listItem 存储与备份
 ui-wait button '从 v1 迁移'
@@ -1469,7 +1469,7 @@ ui-absent button '开始使用'
 observe 4
 screenshot partial
 service-absent
-ui-click button '进入应用'
+ui-click button '不再迁移，进入应用'
 history-count 1504
 ui-wait listItem '~.*fixture text.*'
 observe 3

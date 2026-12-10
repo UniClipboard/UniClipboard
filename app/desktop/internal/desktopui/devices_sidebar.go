@@ -23,7 +23,7 @@ func (d *viewState) selectDeviceDetail(id string) {
 	}
 }
 
-func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, announcement, inSidebar bool) {
+func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, inSidebar bool) {
 	sidebarBg := k.Color("background-secondary-default")
 	root := ui.Column(c).Grow(1).MinHeight(0).Gap(0).
 		Role(ui.RoleNavigation).Label(d.tr("设备管理"))
@@ -44,15 +44,6 @@ func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, announcement
 				d.renderCandidatesSection(c.Key("candidates"), k)
 			}
 		})
-
-		if announcement {
-			slot := ui.Column(c.Key("announcement-slot")).Shrink(0).Padding(0, 12, 0, 0)
-			slot.Children(func() {
-				if res := d.sidebarAnnouncement(c.Key("sidebar-announcement"), k); res.Present {
-					res.Margin(8, 0, 4, 0)
-				}
-			})
-		}
 
 		ui.Box(c.Key("footer-sep")).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(6, 12, 6, 0)
 		ui.Column(c.Key("footer-wrap")).Shrink(0).Padding(0, 12, 4, 0).Children(func() {

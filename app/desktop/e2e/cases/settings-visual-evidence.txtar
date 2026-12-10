@@ -9,8 +9,8 @@
 #   Personal profiles, system clipboard access, telemetry uploads, permission requests, file dialogs, invented pixels or claims of completed update/paste acceptance.
 
 start
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 通用
 screenshot general
 ui-wait listItem 诊断与隐私

@@ -1078,7 +1078,6 @@ func (d *viewState) applyTransferActiveSummary(props *desktopkit.TransferCenterP
 		footerParts = append(footerParts, fmt.Sprintf(d.tr("%d 个发送"), agg.activeSendCount))
 	}
 	props.FooterLeft = strings.Join(footerParts, " · ")
-	props.FooterRight = d.tr("关闭浮层不影响后台传输")
 }
 
 func (d *viewState) formatTransferTooltip(withPct, withoutPct string, count int, pct *float64) string {

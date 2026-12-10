@@ -9,6 +9,8 @@
   cairo,
   gdk-pixbuf,
   libxkbcommon,
+  libpulseaudio,
+  alsa-lib,
   nix-update-script,
   src ? lib.cleanSource ../.,
   version ? (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.desktop.version,
@@ -19,7 +21,7 @@
 
 let
   # Linux Desktop uses purego (dlopen) for GTK3, AppIndicator, Wayland
-  # Quick Panel layer-shell and virtual-keyboard keymap loading. Embed
+  # Quick Panel layer-shell, virtual-keyboard keymaps, and audio output. Embed
   # DT_RUNPATH via Go's internal linker (-r) so the wrapped launcher and
   # direct login-autostart launches resolve these libraries. Disable
   # patchelf shrink-rpath to preserve the dlopen-only entries.
@@ -31,6 +33,8 @@ let
     cairo
     gdk-pixbuf
     libxkbcommon
+    libpulseaudio
+    alsa-lib
   ];
   runtimeLibPath = lib.makeLibraryPath runtimeLibs;
 in

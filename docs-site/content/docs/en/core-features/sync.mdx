@@ -28,6 +28,8 @@ flowchart LR
 - **Send & Receipt**. Sending starts after the local commit succeeds. Unic tries LAN Direct first when both devices support it and the local connection is available. Otherwise, Unic prefers a direct Tailcat P2P session. When Hybrid Relay is enabled, eligible sends can use it if direct P2P is unavailable, fails, or stalls. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
 - **Receive**: The peer checks payload size, type policy, and available storage before accepting the item. It applies the item to its system clipboard when the format is supported and the settings allow it. Received items are never automatically re-forwarded.
 
+When file sync completes, Unic Desktop plays one chime per received batch. Clipboard text and images stay silent. To disable the chime, turn off **Settings → Notifications → System Notifications**.
+
 On macOS and iOS, Unic writes received or restored history content to the system clipboard for pasting on the current device. The iOS keyboard extension follows the same rule. Apple Universal Clipboard excludes these writes. Ordinary copies in other apps can still use Handoff.
 
 ## Cross-Platform Real-Device Demos

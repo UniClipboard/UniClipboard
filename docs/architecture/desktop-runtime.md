@@ -81,6 +81,18 @@ Saved-but-not-applied failures remain visible. Native login status remains a sep
 See the [live binding execution receipt](../exec/desktop-live-data.md) for supported operations and gaps.
 `unic-desktop --version --json` reports build identity before configuration, service ownership or UI initialization. See the [release architecture](releases.md).
 
+## Receive sound
+
+The Desktop Helper plays a bundled three-note electronic chime once when a sync
+receipt containing files is committed. The receipt can come from a device or an
+external sync channel. Helper listens to the live
+service event stream and reads the current **Settings > Notifications >
+System notifications** switch at delivery time. Playback works while Helper
+is active, including after closing the main window in normal mode, and uses
+the system audio output. Text and image representations stay silent. Local
+copies, send events, transfer progress, temporary transfers, and existing
+history do not trigger playback.
+
 ## Action Cue
 
 Helper uses the notification event stream (`cue.updated`, `cue.cleared`, and

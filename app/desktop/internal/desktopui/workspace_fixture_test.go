@@ -155,7 +155,7 @@ func waitFixtureQuick(t *testing.T, p *quickPanelState, ready func() bool) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	t.Fatalf("fixture Quick Panel did not settle: rows=%d visible=%t busy=%t error=%q", len(p.rows), p.visible, p.mergeBusy, p.pasteFailure)
+	t.Fatalf("fixture Quick Panel did not settle: rows=%d visible=%t busy=%t", len(p.rows), p.visible, p.mergeBusy)
 }
 
 func setFixtureLanguage(d *viewState, locale string) {

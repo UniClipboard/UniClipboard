@@ -346,21 +346,6 @@ func qpMergeRequestID() string {
 	return "qp-merge-" + hex.EncodeToString(raw[:])
 }
 
-func qpMergeFailureMessage(err error) string {
-	switch {
-	case errors.Is(err, errMergeTooLarge):
-		return "合并内容超过 16 MiB 上限。"
-	case errors.Is(err, errMergeNoPlainText):
-		return "所选条目缺少纯文本表示，无法合并。"
-	case errors.Is(err, errMergeUnavailable):
-		return "部分已选条目内容不可用，无法合并。"
-	case errors.Is(err, context.DeadlineExceeded):
-		return "合并操作超时，请重试。"
-	default:
-		return "合并粘贴失败，请重试。"
-	}
-}
-
 func resolvePlainTextPart(ctx context.Context, client *api.Client, id string, cached map[string]api.HistoryItem) (int, error) {
 	it, ok := cached[id]
 	if !ok || len(it.Parts) == 0 {
@@ -516,7 +501,6 @@ func (p *quickPanelState) startMergedApply(historyID string, paste, keep bool, g
 		}
 	})
 	if err != nil {
-		p.pasteFailure = q.system.FailureMessage()
 		p.update()
 		return
 	}
@@ -549,7 +533,6 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 	}
 	gen := p.mergeGen
 	if p.mergeCommittedID != "" {
-		p.pasteFailure = ""
 		p.startMergedApply(p.mergeCommittedID, paste, keep, gen)
 		return
 	}
@@ -572,7 +555,6 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 	if p.mergeSince.IsZero() {
 		p.mergeSince = time.Now()
 	}
-	p.pasteFailure = ""
 	p.update()
 
 	go func() {
@@ -595,7 +577,6 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 			p.mergeReqID = nextReqID
 			p.mergeReqUnconfirmed = nextUnconfirmed
 			if mergeErr != nil {
-				p.pasteFailure = qpMergeFailureMessage(mergeErr)
 				p.update()
 				return
 			}

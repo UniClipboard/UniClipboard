@@ -284,8 +284,11 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal("lost payload restored")
 		}
 		tt.Frame()
-		if _, ok := tt.AccessByRole(ui.RoleAlert, p.live.system.FailureMessage()); !ok || p.live.system.FailureMessage() == "" {
-			t.Fatal("missing error for unavailable history content")
+		if p.live.system.FailureMessage() == "" {
+			t.Fatal("missing controller failure for unavailable history content")
+		}
+		if alert, ok := tt.AccessByRole(ui.RoleAlert, ""); ok {
+			t.Fatalf("Quick Panel must not render inline error alert: %+v", alert)
 		}
 		tt.Key(ui.Cmd, ui.KeyK)
 		satellite := ui.NewTesterWith(p.satellite, 380, 400, ui.TesterOptions{Dark: true})

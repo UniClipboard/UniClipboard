@@ -56,7 +56,6 @@ type panelMergeResume struct {
 
 type panelResume struct {
 	query, kind          string
-	pasteFailure         string
 	favoriteOnly         bool
 	chips                []qpFilter
 	windowZoom, textZoom int
@@ -129,7 +128,6 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q.query, q.kind, q.chips = p.resume.query, p.resume.kind, p.resume.chips
 	q.favoriteOnly = p.resume.favoriteOnly
 	q.windowZoom, q.textZoom = p.resume.windowZoom, p.resume.textZoom
-	q.pasteFailure = p.resume.pasteFailure
 	q.onStartStack = p.onStartStack
 	if p.resume.merge != nil {
 		q.multiMode = true
@@ -341,8 +339,7 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	}
 	p.resume = panelResume{query: q.query, kind: q.kind, favoriteOnly: q.favoriteOnly, chips: slices.Clone(q.chips), windowZoom: q.windowZoom, textZoom: q.textZoom}
 	if !q.visible && q.live != nil && q.live.system != nil {
-		p.resume.pasteFailure = q.live.system.FailureMessage()
-		if p.resume.pasteFailure != "" && q.inMultiSelect() && len(q.multiIDs) > 0 && q.mergeCommittedID != "" {
+		if q.live.system.HiddenFailureMessage() != "" && q.inMultiSelect() && len(q.multiIDs) > 0 && q.mergeCommittedID != "" {
 			p.resume.merge = &panelMergeResume{
 				ids:         slices.Clone(q.multiIDs),
 				entries:     maps.Clone(q.multiEntries),

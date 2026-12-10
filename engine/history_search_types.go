@@ -3,6 +3,13 @@ package engine
 // Search is an explicit, bounded content read. Ordinary history DTOs remain metadata-only.
 type HistorySearchType string
 type HistoryTagMatch string
+type HistorySearchSort string
+
+const (
+	HistorySearchSortCreatedAt HistorySearchSort = "created_at"
+	HistorySearchSortRecentUse HistorySearchSort = "recent_use"
+)
+
 type HistorySearchSource struct {
 	Kind     string   `json:"kind"`
 	DeviceID DeviceID `json:"device_id,omitempty"`
@@ -16,6 +23,7 @@ type HistorySearchQuery struct {
 	Extensions      []string              `json:"extensions,omitempty"`
 	CreatedFromMs   int64                 `json:"created_from_ms,omitempty"`
 	CreatedBeforeMs int64                 `json:"created_before_ms,omitempty"`
+	Sort            HistorySearchSort     `json:"sort,omitempty"`
 }
 type HistorySearchRequest struct {
 	Query  HistorySearchQuery `json:"query"`

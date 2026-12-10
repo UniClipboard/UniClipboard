@@ -8,8 +8,45 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
+
+func (d *viewState) historySortMode() engine.HistorySearchSort {
+	if d == nil || d.live == nil {
+		return engine.HistorySearchSortRecentUse
+	}
+	if d.live.config.Config.Desktop.HistorySortOrDefault() == config.HistorySortCreatedAt {
+		return engine.HistorySearchSortCreatedAt
+	}
+	return engine.HistorySearchSortRecentUse
+}
+
+func (d *viewState) setHistorySortMode(mode engine.HistorySearchSort) {
+	if d == nil || d.live == nil {
+		return
+	}
+	next := config.HistorySortRecentUse
+	if mode == engine.HistorySearchSortCreatedAt {
+		next = config.HistorySortCreatedAt
+	}
+	if d.live.config.Config.Desktop.HistorySortOrDefault() == next {
+		return
+	}
+	cfg := d.live.config.Config
+	cfg.Desktop.HistorySort = next
+	d.live.config.Config.Desktop.HistorySort = next
+	if d.live.client != nil {
+		d.saveLiveConfig(cfg)
+	}
+}
+
+func (d *viewState) entryDisplayDate(v entry) string {
+	if d.historySortMode() == engine.HistorySearchSortRecentUse && v.lastUsedAt > 0 {
+		return formatDate(max(v.lastUsedAt, v.createdAt))
+	}
+	return v.date
+}
 
 func searchQueryKey(q engine.HistorySearchQuery) string { b, _ := json.Marshal(q); return string(b) }
 func (d *viewState) historySearchQuery() engine.HistorySearchQuery {
@@ -17,7 +54,7 @@ func (d *viewState) historySearchQuery() engine.HistorySearchQuery {
 		return d.queryOverride()
 	}
 	base := d.liveQuery()
-	q := engine.HistorySearchQuery{Tags: selectedSearchTags(d.tag), TagMatch: "all", CreatedFromMs: base.FromMs, CreatedBeforeMs: base.BeforeMs}
+	q := engine.HistorySearchQuery{Tags: selectedSearchTags(d.tag), TagMatch: "all", CreatedFromMs: base.FromMs, CreatedBeforeMs: base.BeforeMs, Sort: d.historySortMode()}
 	favorite := d.nav.Value == "pinned" || d.search.favorite
 	for _, w := range searchWords(d.query) {
 		if w.dimension == "tag" && w.partial == plugin.TagFavorite {

@@ -36,7 +36,7 @@ ui-absent button '开始使用'
 observe 4
 screenshot partial
 service-absent
-ui-click button '进入应用'
+ui-click button '不再迁移，进入应用'
 history-count 1504
 ui-wait listItem '~.*fixture text.*'
 observe 3

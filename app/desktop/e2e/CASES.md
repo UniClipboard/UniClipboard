@@ -1335,8 +1335,8 @@ ui-click button '开始使用'
 ui-wait button '暂不迁移，直接进入'
 ui-click button '暂不迁移，直接进入'
 history-count 0
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 存储与备份
 ui-click listItem 存储与备份
 ui-wait button '从 v1 迁移'
@@ -1490,7 +1490,7 @@ ui-absent button '开始使用'
 observe 4
 screenshot partial
 service-absent
-ui-click button '进入应用'
+ui-click button '不再迁移，进入应用'
 history-count 1504
 ui-wait listItem '~.*fixture text.*'
 observe 3

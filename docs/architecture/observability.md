@@ -86,6 +86,16 @@ Current workspace implementation and acceptance scope are recorded in the [PostH
 
 ## Current behavior
 
+The built-in Desktop clipboard adapter records `desktop.clipboard_apply` in the
+bounded local logs included in diagnostic exports. Each attempt that enters
+the host write path records its trigger (received content or history), outcome,
+elapsed milliseconds and a fixed failure reason when applicable. The reason
+distinguishes snapshot preparation, pre-write checks, native writes, read-back
+checks, baseline import and Engine confirmation. File read-back distinguishes
+count and path mismatches. Failures use `WARN`. Applied and deferred outcomes
+use `DEBUG`. These records use the local log level and contain no clipboard
+content, paths, identifiers or raw errors. They stay outside the remote log bridge.
+
 The in-process mobile binding instantiates the same controller per Engine with
 `service.name=unic-mobile`.
 It subscribes to categorical Engine diagnostics, product events, the

@@ -446,7 +446,7 @@ func (k Kit) transferHeaderClearButton(c *ui.Context, p TransferCenterProps) {
 		clearLabel = "Clear"
 	}
 	clearDisabled := p.DoneCount == 0 || p.OnClearFinished == nil
-	clearBtn := ui.ButtonBase(c).Height(24).Padding(0, 7).Radius(6).Shrink(0).
+	clearBtn := ui.ButtonBase(c).Size(24, 24).Radius(6).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.Center).Label(clearLabel).AccessDisabled(clearDisabled)
 	clearFg := k.Color("text-secondary")
 	if clearDisabled {
@@ -456,7 +456,7 @@ func (k Kit) transferHeaderClearButton(c *ui.Context, p TransferCenterProps) {
 		clearFg = k.Color("text-primary")
 	}
 	clearBtn.Children(func() {
-		ui.Text(c.Key("lbl"), clearLabel).FontSize(11.5).FontWeight(550).TextColor(clearFg).SingleLine()
+		k.Icon(c.Key("ic"), IconDelete, 14).TextColor(clearFg)
 	})
 	if clearBtn.Clicked() && !clearDisabled {
 		p.OnClearFinished()

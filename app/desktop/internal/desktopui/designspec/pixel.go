@@ -638,6 +638,7 @@ type FastWindowInput struct {
 	AllowedRects []ui.Rect
 	TargetRole   ui.Role
 	TargetName   string
+	TargetBounds ui.Rect
 }
 
 // EvaluateFastWindowStability checks fast-path (<120ms) anti-flicker,
@@ -661,8 +662,9 @@ func EvaluateSlowWindowStability(contract InteractionSpec, ctx EvalContext, befo
 	}
 	var vs []Violation
 	slowMap := indexLeafNodes(slowNodes)
-	for _, before := range visibleLeafControls(beforeNodes) {
-		after, ok := slowMap[nodeKey(before)]
+	for _, entry := range indexedLeafList(beforeNodes) {
+		before := entry.node
+		after, ok := slowMap[entry.key]
 		if !ok {
 			rect := before.Bounds
 			vs = append(vs, Violation{
@@ -690,6 +692,68 @@ func EvaluateSlowWindowStability(contract InteractionSpec, ctx EvalContext, befo
 		}
 	}
 	return vs
+}
+
+// EvaluateLocalizedSlowWindowStability enforces that a localized mutation crossing
+// the >=120ms threshold does not disable, spin, or repaint unrelated controls
+// outside AllowedRects.
+func EvaluateLocalizedSlowWindowStability(in FastWindowInput) []Violation {
+	vs := EvaluateSlowWindowStability(in.Contract, in.Context, in.BeforeNodes, in.AfterNodes)
+	if in.Contract.SlowWindowDisabledUnchanged {
+		afterMap := indexLeafNodes(in.AfterNodes)
+		for _, entry := range indexedLeafList(in.BeforeNodes) {
+			before := entry.node
+			after, ok := afterMap[entry.key]
+			if !ok {
+				continue
+			}
+			if !isTargetNode(before, in) && before.Disabled != after.Disabled {
+				rect := after.Bounds
+				vs = append(vs, Violation{
+					SpecID:  in.Contract.ID,
+					Context: in.Context,
+					Summary: fmt.Sprintf("Unrelated control %s %q flipped Disabled (%v -> %v) during slow-window (>=%dms)",
+						RoleName(before.Role), before.Name, before.Disabled, after.Disabled, in.Contract.FastWindowMS),
+					Hint:      "Scope busy/disabled state to the triggered control; never disable unrelated controls across the page.",
+					Highlight: &rect,
+				})
+			}
+		}
+	}
+	if in.Contract.SlowWindowZeroPixelDiffOutside {
+		vs = append(vs, checkOutsidePixelDiff(
+			in.Contract.ID,
+			in.Context,
+			in.BeforeImg,
+			in.AfterImg,
+			in.BeforeNodes,
+			in.AfterNodes,
+			in.AllowedRects,
+			fmt.Sprintf("slow-window (>=%dms)", in.Contract.FastWindowMS),
+			"Scope busy spinners and disabled styling to the triggered control; unrelated controls must not repaint.",
+		)...)
+	}
+	return vs
+}
+
+// EvaluateResolvedPixelIsolation verifies that once a localized mutation resolves,
+// no pixels outside AllowedRects (the affected row/region) repainted or started a
+// cascading refresh spinner.
+func EvaluateResolvedPixelIsolation(in FastWindowInput) []Violation {
+	if !in.Contract.ResolvedZeroPixelDiffOutside {
+		return nil
+	}
+	return checkOutsidePixelDiff(
+		in.Contract.ID,
+		in.Context,
+		in.BeforeImg,
+		in.AfterImg,
+		in.BeforeNodes,
+		in.AfterNodes,
+		in.AllowedRects,
+		"resolved frame",
+		"Apply localized mutation responses in-place without triggering a whole-page reload or unrelated refresh spinner.",
+	)
 }
 
 // EvaluateResolvedFrame verifies that the first frame after a mutation resolves
@@ -739,9 +803,9 @@ func checkForbiddenTexts(in FastWindowInput) []Violation {
 func checkNodeStability(in FastWindowInput) []Violation {
 	var vs []Violation
 	afterMap := indexLeafNodes(in.AfterNodes)
-	for _, before := range visibleLeafControls(in.BeforeNodes) {
-		key := nodeKey(before)
-		after, ok := afterMap[key]
+	for _, entry := range indexedLeafList(in.BeforeNodes) {
+		before := entry.node
+		after, ok := afterMap[entry.key]
 		if !ok {
 			if in.Contract.ZeroBoundsShift {
 				vs = append(vs, Violation{
@@ -765,44 +829,78 @@ func checkNodeStability(in FastWindowInput) []Violation {
 				Hint: "Keep placeholder geometry fixed during busy/loading states.",
 			})
 		}
-		isTarget := before.Role == in.TargetRole && before.Name == in.TargetName
-		if in.Contract.DisabledUnchanged && !isTarget && before.Disabled != after.Disabled {
+		if in.Contract.DisabledUnchanged && !isTargetNode(before, in) && before.Disabled != after.Disabled {
+			rect := after.Bounds
 			vs = append(vs, Violation{
 				SpecID:  in.Contract.ID,
 				Context: in.Context,
 				Summary: fmt.Sprintf("Unrelated control %s %q flipped Disabled (%v -> %v) during fast-window (<%dms)",
 					RoleName(before.Role), before.Name, before.Disabled, after.Disabled, in.Contract.FastWindowMS),
-				Hint: "Do not bind Disabled/Opacity directly to raw l.busy; use l.showBusy() (>=120ms).",
+				Hint:      "Do not bind Disabled/Opacity directly to raw l.busy; use l.showBusy() (>=120ms).",
+				Highlight: &rect,
 			})
 		}
 	}
 	return vs
 }
 
+func isTargetNode(node ui.AccessInfo, in FastWindowInput) bool {
+	if node.Role != in.TargetRole || node.Name != in.TargetName {
+		return false
+	}
+	if in.TargetBounds.W > 0 && in.TargetBounds.H > 0 {
+		return node.Bounds == in.TargetBounds
+	}
+	return true
+}
+
 func checkOutsidePixelFlicker(in FastWindowInput) []Violation {
-	if in.BeforeImg == nil || in.AfterImg == nil {
+	return checkOutsidePixelDiff(
+		in.Contract.ID,
+		in.Context,
+		in.BeforeImg,
+		in.AfterImg,
+		in.BeforeNodes,
+		in.AfterNodes,
+		in.AllowedRects,
+		fmt.Sprintf("fast-window (<%dms)", in.Contract.FastWindowMS),
+		"Isolate local mutations so unrelated controls do not repaint or flash disabled during <120ms RPCs.",
+	)
+}
+
+func checkOutsidePixelDiff(
+	specID string,
+	ctx EvalContext,
+	beforeImg, afterImg *image.RGBA,
+	beforeNodes, afterNodes []ui.AccessInfo,
+	allowedRects []ui.Rect,
+	phase string,
+	hint string,
+) []Violation {
+	if beforeImg == nil || afterImg == nil {
 		return nil
 	}
-	scale := in.Context.Scale
+	scale := ctx.Scale
 	if scale <= 0 {
 		scale = 1
 	}
-	changed, diffBox := diffPixelsOutside(in.BeforeImg, in.AfterImg, in.AllowedRects, scale)
+	changed, diffBox := diffPixelsOutside(beforeImg, afterImg, allowedRects, scale)
 	if changed == 0 {
 		return nil
 	}
 	details := []string{
 		fmt.Sprintf("diff_bbox={x:%.1f, y:%.1f, w:%.1f, h:%.1f} (%d changed pixels)", diffBox.X, diffBox.Y, diffBox.W, diffBox.H, changed),
 	}
-	if blamed, ok := attributeDiffToControl(diffBox, in.BeforeNodes, in.AfterNodes); ok {
+	if blamed, ok := attributeDiffToControl(diffBox, beforeNodes, afterNodes); ok {
 		details = append(details, blamed)
 	}
 	return []Violation{{
-		SpecID:  in.Contract.ID,
-		Context: in.Context,
-		Summary: fmt.Sprintf("Unexpected pixel flicker outside allowed regions during fast-window (<%dms): %d pixels changed", in.Contract.FastWindowMS, changed),
-		Details: details,
-		Hint:    "Isolate local mutations so unrelated controls do not repaint or flash disabled during <120ms RPCs.",
+		SpecID:    specID,
+		Context:   ctx,
+		Summary:   fmt.Sprintf("Unexpected pixel flicker outside allowed regions during %s: %d pixels changed", phase, changed),
+		Details:   details,
+		Hint:      hint,
+		Highlight: &diffBox,
 	}}
 }
 
@@ -839,24 +937,24 @@ func diffPixelsOutside(before, after *image.RGBA, allowed []ui.Rect, scale float
 
 func attributeDiffToControl(diffBox ui.Rect, beforeNodes, afterNodes []ui.AccessInfo) (string, bool) {
 	afterMap := indexLeafNodes(afterNodes)
-	var best ui.AccessInfo
+	var best keyedLeaf
 	bestArea := float32(0)
-	for _, n := range visibleLeafControls(beforeNodes) {
-		ox, oy := rectIntersection(diffBox, n.Bounds)
+	for _, entry := range indexedLeafList(beforeNodes) {
+		ox, oy := rectIntersection(diffBox, entry.node.Bounds)
 		if ox > 0 && oy > 0 && ox*oy > bestArea {
 			bestArea = ox * oy
-			best = n
+			best = entry
 		}
 	}
 	if bestArea == 0 {
 		return "", false
 	}
-	after, hasAfter := afterMap[nodeKey(best)]
-	if hasAfter && best.Disabled != after.Disabled {
-		return fmt.Sprintf("blamed_control: role=%s name=%q (Disabled: %v -> %v)", RoleName(best.Role), best.Name, best.Disabled, after.Disabled), true
+	after, hasAfter := afterMap[best.key]
+	if hasAfter && best.node.Disabled != after.Disabled {
+		return fmt.Sprintf("blamed_control: role=%s name=%q (Disabled: %v -> %v)", RoleName(best.node.Role), best.node.Name, best.node.Disabled, after.Disabled), true
 	}
 	return fmt.Sprintf("blamed_control: role=%s name=%q bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}",
-		RoleName(best.Role), best.Name, best.Bounds.X, best.Bounds.Y, best.Bounds.W, best.Bounds.H), true
+		RoleName(best.node.Role), best.node.Name, best.node.Bounds.X, best.node.Bounds.Y, best.node.Bounds.W, best.node.Bounds.H), true
 }
 
 func pointInAllowed(x, y float32, allowed []ui.Rect) bool {
@@ -868,13 +966,32 @@ func pointInAllowed(x, y float32, allowed []ui.Rect) bool {
 	return false
 }
 
+type keyedLeaf struct {
+	key  string
+	node ui.AccessInfo
+}
+
+func indexedLeafList(nodes []ui.AccessInfo) []keyedLeaf {
+	visible := visibleLeafControls(nodes)
+	out := make([]keyedLeaf, 0, len(visible))
+	seen := make(map[string]int, len(visible))
+	for _, n := range visible {
+		base := nodeKey(n)
+		idx := seen[base]
+		seen[base] = idx + 1
+		out = append(out, keyedLeaf{
+			key:  fmt.Sprintf("%s#%d", base, idx),
+			node: n,
+		})
+	}
+	return out
+}
+
 func indexLeafNodes(nodes []ui.AccessInfo) map[string]ui.AccessInfo {
-	m := make(map[string]ui.AccessInfo, len(nodes))
-	for _, n := range visibleLeafControls(nodes) {
-		key := nodeKey(n)
-		if _, exists := m[key]; !exists {
-			m[key] = n
-		}
+	list := indexedLeafList(nodes)
+	m := make(map[string]ui.AccessInfo, len(list))
+	for _, entry := range list {
+		m[entry.key] = entry.node
 	}
 	return m
 }

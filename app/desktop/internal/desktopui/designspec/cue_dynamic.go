@@ -35,8 +35,9 @@ func EvaluateCueTransition(in CueTransitionInput) []Violation {
 	var vs []Violation
 	if in.Contract.ZeroBoundsShift {
 		afterMap := indexLeafNodes(in.AfterNodes)
-		for _, before := range visibleLeafControls(in.BeforeNodes) {
-			after, ok := afterMap[nodeKey(before)]
+		for _, entry := range indexedLeafList(in.BeforeNodes) {
+			before := entry.node
+			after, ok := afterMap[entry.key]
 			if !ok {
 				r := before.Bounds
 				vs = append(vs, Violation{

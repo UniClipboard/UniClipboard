@@ -150,7 +150,8 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 		}
 		ui.Row(c).Height(34).Shrink(0).Padding(0, 10, 0, 12).BorderWidth(1, 0, 0, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(7).Children(func() {
 			ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
-			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom))
+			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom)).
+				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			shortcut := "⏎"
 			if p.live.system == nil || !p.live.system.CanPaste {
 				shortcut = p.commandLabel() + "C"

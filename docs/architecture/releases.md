@@ -587,7 +587,7 @@ On branches that require a merge queue, pull requests run repository documentati
 
 `Go race tests and builds` tests every root Go package except `desktopui`, including the design specification package, then builds the CLI, service, and Desktop binaries. Two parallel `Desktop UI race tests` jobs split the remaining non-design-specification tests: one runs names beginning with `TestA` through `TestH`, and the other runs every test not selected by the first job. Three `Desktop design specification` shards run the excluded `TestDesignSpec*` tests with the race detector: the full laws matrix is divided by light and dark theme, and a third shard runs every other design specification test, including cue, interaction, and hover-sweep tests. Each Desktop UI shard has its own process because Linux UI testers share font state. All race test jobs install Noto CJK for pixel assertions. The `Test and build` result job fails if any race test, build, or design specification shard fails. The `Desktop design specification` result job fails if any design specification shard fails. Both result jobs preserve their check names and follow the `test` gate.
 
-Queue candidates record the base and candidate tree in the classification log.
+Queue candidates record the fixed base SHA and the candidate tree SHA in the classification log.
 
 Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
 

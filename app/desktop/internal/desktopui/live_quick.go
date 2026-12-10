@@ -38,7 +38,7 @@ func newLiveQuick(ctx context.Context, client *api.Client, theme string, root fu
 	return p
 }
 func (p *quickPanelState) searchQuery() engine.HistorySearchQuery {
-	q := engine.HistorySearchQuery{TextTerms: queryLiteral(p.literalQuery()), TagMatch: "all"}
+	q := engine.HistorySearchQuery{TextTerms: queryLiteral(p.literalQuery()), TagMatch: "all", Sort: p.live.d.historySortMode()}
 	add := func(dim, value string) {
 		switch dim {
 		case "type":
@@ -148,7 +148,7 @@ drained:
 				text:          text,
 				kind:          kind,
 				source:        d.sourceName(v.source),
-				age:           d.displayDate(v.date),
+				age:           d.displayDate(d.entryDisplayDate(v)),
 				sourceAppName: v.sourceAppName,
 				sourceAppIcon: v.sourceAppIcon,
 				tags:          slices.Clone(v.tags),

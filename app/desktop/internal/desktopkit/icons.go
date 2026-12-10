@@ -18,7 +18,7 @@ var iconGlyph = map[IconName]string{
 	IconPackage: "box", IconPhone: "phone", IconPin: "pin", IconPlugins: "puzzle", IconQuickPanel: "flash", IconRemove: "minus",
 	IconOSAndroid: "osAndroid", IconOSiOS: "osIOS", IconOSLinux: "osLinux", IconOSMacOS: "osMacOS", IconOSWindows: "osWindows",
 	IconRetry: "retry", IconSearch: "search", IconSend: "arrowRight", IconSettings: "gear",
-	IconShield: "shield", IconSidebar: "sidebar", IconSun: "sun", IconTablet: "tablet", IconTag: "tag",
+	IconShield: "shield", IconSidebar: "sidebar", IconSort: "arrowUpDown", IconSun: "sun", IconTablet: "tablet", IconTag: "tag",
 	IconUnknown: "unknown", IconUnlock: "lockOpen", IconUpdate: "arrowUpCircle", IconWarning: "warning",
 }
 

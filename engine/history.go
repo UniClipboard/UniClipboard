@@ -252,7 +252,7 @@ func toHistoryItem(it store.HistoryItem) HistoryItem {
 		ID: HistoryID(it.ID), Revision: it.Revision, Kind: HistoryKind(it.Kind),
 		Origin:            HistoryOrigin{Kind: HistoryOriginKind(it.OriginKind), DeviceID: DeviceID(it.DeviceID), PluginID: PluginID(it.PluginID)},
 		SourceApplication: sourceapp.Decode(it.SourceApplication),
-		CreatedAtMs:       it.CreatedMs, UpdatedAtMs: it.UpdatedMs, ExpiresAtMs: it.ExpiresMs,
+		CreatedAtMs:       it.CreatedMs, UpdatedAtMs: it.UpdatedMs, LastUsedAtMs: it.LastUsedMs, ExpiresAtMs: it.ExpiresMs,
 		Tags: append([]string{}, it.Tags...), TotalBytes: it.TotalBytes, SyncState: HistorySyncState(it.SyncState),
 		Parts:             make([]HistoryPartSummary, len(it.Parts)),
 		BackendSyncStates: []HistoryBackendSyncState{},
@@ -981,6 +981,22 @@ func historyRefs(ids []string) []ObjectRef {
 		refs[i] = ObjectRef{Type: "history", ID: id}
 	}
 	return refs
+}
+
+// recordHistoryUsed persists the recent-use timestamp after a stored history
+// entry is successfully applied to the host clipboard.
+func (e *Engine) recordHistoryUsed(id HistoryID) {
+	if id == "" || e.hist == nil || e.st == nil {
+		return
+	}
+	now := historyNow().UnixMilli()
+	h := e.hist
+	h.mu.Lock()
+	changed, _, err := e.st.TouchHistoryLastUsed(string(id), now)
+	h.mu.Unlock()
+	if err == nil && changed {
+		e.historyChanged(string(id))
+	}
 }
 
 // historyChanged announces changed records after their database commit.

@@ -1,0 +1,317 @@
+{
+  "generatedAt": "2026-12-10T10:05:13Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 10 个桌面端 UI 文件变更，已编排 4 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/boardui/announcement.go",
+    "app/desktop/boardui/toast.go",
+    "app/desktop/boardui/toast_test.go",
+    "app/desktop/internal/desktopkit/announcement.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/settings.go",
+    "app/desktop/internal/desktopui/sidebar_announcement.go",
+    "app/desktop/internal/desktopui/sidebar_announcement_test.go",
+    "app/desktop/internal/desktopui/toasts.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设备管理",
+      "reason": "检测到设备列表、配对或通道界面变更"
+    },
+    {
+      "surface": "设置页",
+      "reason": "检测到设置页面变更"
+    },
+    {
+      "surface": "剪贴板历史主窗口",
+      "reason": "检测到桌面端主界面或通用组件变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史浏览与详情预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 5.082000723,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-initial.png",
+          "name": "initial",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 初始态",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 交互后",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 history 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 初始态",
+          "target": "history-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「筛选条件」",
+          "target": "筛选条件",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最小化」",
+          "target": "最小化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 交互后",
+          "target": "history-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-light",
+      "title": "设备管理与通道状态（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 5.355314165,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-initial.png",
+          "name": "initial",
+          "caption": "设备管理与通道状态（浅色） · 初始态",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "devices-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "设备管理与通道状态（浅色） · 交互后",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 devices 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设备管理与通道状态（浅色） · 初始态",
+          "target": "devices-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「刷新状态」",
+          "target": "刷新状态",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「添加设备」",
+          "target": "添加设备",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设备管理与通道状态（浅色） · 交互后",
+          "target": "devices-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-light",
+      "title": "设置面板浏览与切换（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 4.88197502,
+      "mp4": "settings-light.mp4",
+      "gif": "settings-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-light-01-initial.png",
+          "name": "initial",
+          "caption": "设置面板浏览与切换（浅色） · 初始态",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "settings-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "设置面板浏览与切换（浅色） · 交互后",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 settings 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设置面板浏览与切换（浅色） · 初始态",
+          "target": "settings-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最小化」",
+          "target": "最小化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最大化」",
+          "target": "最大化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设置面板浏览与切换（浅色） · 交互后",
+          "target": "settings-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-dark",
+      "title": "剪贴板历史与侧边栏对比度（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 4.860666107,
+      "mp4": "history-dark.mp4",
+      "gif": "history-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-01-initial.png",
+          "name": "initial",
+          "caption": "剪贴板历史与侧边栏对比度（深色） · 初始态",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-dark-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "剪贴板历史与侧边栏对比度（深色） · 交互后",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 history 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "剪贴板历史与侧边栏对比度（深色） · 初始态",
+          "target": "history-dark-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「筛选条件」",
+          "target": "筛选条件",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最小化」",
+          "target": "最小化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "剪贴板历史与侧边栏对比度（深色） · 交互后",
+          "target": "history-dark-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

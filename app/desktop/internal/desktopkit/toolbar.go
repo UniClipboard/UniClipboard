@@ -114,13 +114,15 @@ func (k Kit) ToolbarQuietButton(c *ui.Context, text string, p ToolbarQuietButton
 
 // ToolbarIconMenuProps configures a quiet 28×28 neutral icon menu trigger in the top toolbar.
 type ToolbarIconMenuProps struct {
-	Items     []MenuEntry
-	ItemsFunc func() []MenuEntry
-	Icon      IconName
-	Label     string
-	Tooltip   string
-	Disabled  bool
-	Open      *bool
+	Items       []MenuEntry
+	ItemsFunc   func() []MenuEntry
+	Icon        IconName
+	Label       string
+	Tooltip     string
+	Active      bool
+	ActiveColor ui.Color
+	Disabled    bool
+	Open        *bool
 }
 
 // ToolbarIconMenu renders a quiet 28×28 neutral toolbar menu trigger backed by MenuBase.
@@ -131,7 +133,7 @@ func (k Kit) ToolbarIconMenu(c *ui.Context, p ToolbarIconMenuProps) (trigger ui.
 		host.Children(func() {
 			trigger, chosen = k.ToolbarIconMenu(c, ToolbarIconMenuProps{
 				Items: p.Items, ItemsFunc: p.ItemsFunc, Icon: p.Icon, Label: p.Label, Tooltip: p.Tooltip,
-				Disabled: p.Disabled, Open: open,
+				Active: p.Active, ActiveColor: p.ActiveColor, Disabled: p.Disabled, Open: open,
 			})
 		})
 		return trigger, chosen
@@ -142,7 +144,8 @@ func (k Kit) ToolbarIconMenu(c *ui.Context, p ToolbarIconMenuProps) (trigger ui.
 	m := ui.MenuBase(c, p.Open)
 	trigger = m.Trigger
 	k.dressQuietButton(c, trigger, "", quietButtonProps{
-		Size: SizeSmall, Icon: p.Icon, Label: p.Label, Tooltip: p.Tooltip, Disabled: p.Disabled,
+		Size: SizeSmall, Icon: p.Icon, Label: p.Label, Tooltip: p.Tooltip,
+		Active: p.Active, ActiveColor: p.ActiveColor, Disabled: p.Disabled,
 	})
 	m.Popup(func(panel ui.Element) {
 		k.popupSurface(panel)

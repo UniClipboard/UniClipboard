@@ -82,9 +82,16 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 				case "images":
 					history.Type("/图片")
 					history.Key(0, ui.KeyTab)
+					history.Advance(310 * time.Millisecond)
+					// The filtered result starts the preview timer.
+					waitFixtureView(t, history, func() bool {
+						row := p.active()
+						return p.kind == "图片" && row != nil && row.kind == "图片" && p.quickImageAvailable(*row)
+					})
+					selectedID := p.active().id
 					history.Advance(510 * time.Millisecond)
-					if p.kind != "图片" || p.previewID == "" {
-						t.Fatal("image preview missing")
+					if p.previewID != selectedID {
+						t.Fatalf("image preview ID = %q, want %q", p.previewID, selectedID)
 					}
 					height = 310
 				}

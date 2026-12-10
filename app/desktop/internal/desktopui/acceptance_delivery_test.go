@@ -107,7 +107,30 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if tt.HasText("重试") || !tt.HasText("明细") {
 		t.Fatalf("details should collapse on request, texts=%v", tt.Texts())
 	}
-	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"native_ui":false}`
+	phone.Error = &engine.Error{Code: engine.CodeLANUnreachable}
+	phone.TransportRoute = engine.RouteLANDirect
+	op.Outcome = engine.OutcomeFailed
+	op.Targets = []engine.TargetStatus{phone}
+	d.live.applyOperations([]engine.Operation{op})
+	transfer := ui.NewTester(func(c *ui.Context) {
+		k.Apply(c)
+		ui.Row(c).Padding(20).Children(func() {
+			d.sidebarTransferCenter(c.Key("transfer"), k, false)
+		})
+	}, 900, 600)
+	transfer.Frame()
+	if err := transfer.Click("传输任务"); err != nil {
+		t.Fatal(err)
+	}
+	transfer.Frame()
+	if _, ok := transfer.AccessByRole(ui.RoleButton, "重试"); !ok ||
+		!transfer.HasText("无法通过局域网连接对端") || !transfer.HasText("1 项存在未送达目标") {
+		t.Fatalf("failed transfer should retain the reason, retry action, and failure count, texts=%v", transfer.Texts())
+	}
+	if transfer.HasText("发送失败") {
+		t.Fatalf("failed transfer should omit duplicate failure labels, texts=%v", transfer.Texts())
+	}
+	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"transfer_center_no_duplicate_failure_labels":true,"native_ui":false}`
 	if path := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"); path != "" {
 		if err := os.WriteFile(path, []byte(receipt+"\n"), 0600); err != nil {
 			t.Fatal(err)

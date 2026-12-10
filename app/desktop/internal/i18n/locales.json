@@ -19221,6 +19221,76 @@
     "ru": "Некоторые глобальные сочетания клавиш конфликтуют. Проверьте и измените их в настройках сочетаний клавиш.",
     "de": "Bei einigen globalen Kurzbefehlen bestehen Registrierungskonflikte. Prüfen und ändern Sie diese in den Kurzbefehl-Einstellungen."
   },
+  "排序方式": {
+    "en": "Sort Order",
+    "ja": "並び替え",
+    "pt-BR": "Ordenação",
+    "ru": "Сортировка",
+    "de": "Sortierung"
+  },
+  "最近使用": {
+    "en": "Recently Used",
+    "ja": "最近使用順",
+    "pt-BR": "Usados recentemente",
+    "ru": "Недавно использованные",
+    "de": "Zuletzt verwendet"
+  },
+  "入库时间": {
+    "en": "Date Added",
+    "ja": "追加日時順",
+    "pt-BR": "Data de adição",
+    "ru": "По дате добавления",
+    "de": "Hinzugefügt am"
+  },
+  "排序：%s": {
+    "en": "Sort: %s",
+    "ja": "並び替え：%s",
+    "pt-BR": "Ordenar: %s",
+    "ru": "Сортировка: %s",
+    "de": "Sortierung: %s"
+  },
+  "复制或粘贴后移到最前": {
+    "en": "Move items to top after copying or pasting",
+    "ja": "コピーやペースト後に先頭へ移動",
+    "pt-BR": "Move para o topo após copiar ou colar",
+    "ru": "Перемещать наверх после копирования или вставки",
+    "de": "Nach dem Kopieren oder Einfügen nach oben verschieben"
+  },
+  "按首次记录时间倒序": {
+    "en": "Newest recorded items first",
+    "ja": "最初に記録された日時の新しい順",
+    "pt-BR": "Itens gravados mais recentes primeiro",
+    "ru": "Сначала недавно добавленные записи",
+    "de": "Neueste Einträge zuerst"
+  },
+  "排序：最近使用（点击切换为入库时间）": {
+    "en": "Sort: Recently Used (click to switch to Date Added)",
+    "ja": "並び替え：最近使用順（クリックで追加日時順に切替）",
+    "pt-BR": "Ordenar: Usados recentemente (clique para mudar para Data de adição)",
+    "ru": "Сортировка: недавно использованные (нажмите для сортировки по дате добавления)",
+    "de": "Sortierung: Zuletzt verwendet (klicken für Hinzugefügt am)"
+  },
+  "排序：入库时间（点击切换为最近使用）": {
+    "en": "Sort: Date Added (click to switch to Recently Used)",
+    "ja": "並び替え：追加日時順（クリックで最近使用順に切替）",
+    "pt-BR": "Ordenar: Data de adição (clique para mudar para Usados recentemente)",
+    "ru": "Сортировка: по дате добавления (нажмите для сортировки по недавнему использованию)",
+    "de": "Sortierung: Hinzugefügt am (klicken für Zuletzt verwendet)"
+  },
+  "排序：切换到入库时间": {
+    "en": "Sort: Switch to Date Added",
+    "ja": "並び替え：追加日時順に切り替え",
+    "pt-BR": "Ordenar: Mudar para Data de adição",
+    "ru": "Сортировка: переключить на дату добавления",
+    "de": "Sortierung: Zu „Hinzugefügt am“ wechseln"
+  },
+  "排序：切换到最近使用": {
+    "en": "Sort: Switch to Recently Used",
+    "ja": "並び替え：最近使用順に切り替え",
+    "pt-BR": "Ordenar: Mudar para Usados recentemente",
+    "ru": "Сортировка: переключить на недавнее использование",
+    "de": "Sortierung: Zu „Zuletzt verwendet“ wechseln"
+  },
   "关闭浮层不影响后台传输": {
     "de": "Übertragungen laufen im Hintergrund weiter",
     "en": "Closing keeps transfers running",

@@ -52,6 +52,9 @@ type AnnouncementProps struct {
 	// IntroDelay opts into the blur/fade/rise/scale-up entrance after the delay.
 	// Zero skips the entrance animation (card appears immediately).
 	IntroDelay time.Duration
+	// Floating styles the card for a top-level overlay (elevated dropdown shadow,
+	// 16px padding, and 16px corner radius matching Notification cards).
+	Floating bool
 }
 
 // AnnouncementResult reports the card element and frame interactions.
@@ -156,10 +159,17 @@ func (k Kit) Announcement(c *ui.Context, p AnnouncementProps) AnnouncementResult
 		return res
 	}
 
-	card := ui.Column(c.Key("card")).FillWidth().AlignItems(ui.Start).Gap(12).Padding(12).
+	padV, padH := float32(12), float32(12)
+	if p.Floating {
+		padH = 14
+	}
+	card := ui.Column(c.Key("card")).FillWidth().AlignItems(ui.Start).Gap(10).Padding(padV, padH).
 		Radius(12).Border(1, k.Color("border-button-default")).
 		Background(k.Color("background-primary-default")).
 		Role(ui.RoleRegion).Label(p.Title)
+	if p.Floating {
+		k.shadows(card, "dropdown")
+	}
 
 	if progress < 0.999 {
 		scale := float32(0.85) + 0.15*progress

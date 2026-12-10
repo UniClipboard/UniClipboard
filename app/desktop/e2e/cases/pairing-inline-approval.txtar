@@ -24,7 +24,7 @@ ui-click button 接受
 assert-paired
 ui-absent text '核对并批准'
 ui-absent dialog 添加设备
-ui-wait text 本机
+ui-wait button 移除设备
 screenshot paired-device-listed
 observe 2
 ui-wait button 历史

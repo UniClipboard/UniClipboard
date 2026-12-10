@@ -635,8 +635,11 @@ When a user copies a file that exceeds the cross-network file limit, the file st
 
 Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
-The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
+The history detail action dock stays in place during Retry and after completion.
+Send To can open the device picker during Retry. The picker disables device selections until the retry completes.
+The transfer center shows preparation and operation progress. Its popup contains the cancel command.
 The transfer center shows LAN Direct for these sends and receives and derives transfer speed from the current operation's byte counters. Audit shows the LAN data route separately from the paired session.
+Failed send cards show the delivery count and any available retry action in the header. Targets with a specific failure reason show it below the progress bar. When no transfers are active, the footer counts tasks with undelivered targets.
 Its header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
 Desktop waits for service admission before requesting cancellation.
 
@@ -804,6 +807,8 @@ macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, a
 ## Desktop acceptance entry
 
 `make desktop-e2e` is the canonical local and CI acceptance entry. Declarative testscript cases live under `app/desktop/e2e/cases`; the generated catalogue is checked during ordinary Go tests. The runner owns source snapshots, binary assembly, private profiles, per-case results and one HTML report. It retains screenshots and continuously sampled window-content recordings for native cases, with source/program/evidence hashes. All 25 former Desktop acceptance entries are migrated into package-local scenario registries. The generated catalogue identifies each case's mode and environment. PR CI (`pr-checks.yml`) runs the curated smoke suite (`SUITE=smoke`) plus any isolated cases modified in the PR across two duration-balanced shards (twenty-minute budget per job). Nightly CI (`desktop-e2e-nightly.yml`, also callable on demand) runs all ordinary isolated cases in six disjoint duration-balanced shards (thirty-minute budget per job) alongside the timing report and cross-platform native acceptance; full acceptance requires all six shards to pass. View cases retain decodable software-rendered checkpoints. The runner verifies Go JSON events and rejects skipped subcases. Registry/catalogue mismatches fail preflight. Original test entries and standalone scripts are removed.
+
+The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
 
 The `desktop_e2e` build tag imports mygo's opt-in automation plugin, assigns a unique application name and normally supplies the existing directory clipboard through the host Board seam. Untagged builds use the original system board and do not import automation. Ordinary native cases execute real desktop view actions against a production service and check directory-clipboard bytes. Those cases do not establish global key delivery, OS focus policy, system clipboard or cross-application paste.
 

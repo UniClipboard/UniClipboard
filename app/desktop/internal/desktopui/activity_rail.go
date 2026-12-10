@@ -406,9 +406,6 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 				k.SidebarNav(c.Key("plugins-nav"), &d.pluginsNav, desktopkit.SidebarNavProps{
 					Label:    d.tr("插件"),
 					Sections: sections,
-					Announcement: func() desktopkit.AnnouncementResult {
-						return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-					},
 				}).Grow(1)
 				if d.pluginsNav.Changed() {
 					p.form = nil

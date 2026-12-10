@@ -74,17 +74,13 @@ struct SendLiveActivityWidget: Widget {
           .padding(.top, 4)
         }
       } compactLeading: {
-        HStack(spacing: 5) {
-          CompactLeadingBadge(state: context.state)
-          if !context.state.route.isEmpty {
-            Text(routeBadgeText(for: context.state.route))
-              .font(.system(size: 10.5, weight: .semibold))
-              .foregroundStyle(.secondary)
-          }
-        }
+        CompactLeadingBadge(state: context.state)
       } compactTrailing: {
         Text(trailingBadgeText(for: context.state))
           .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+          .monospacedDigit()
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
           .foregroundStyle(tint)
           .contentTransition(.numericText())
       } minimal: {
@@ -95,24 +91,59 @@ struct SendLiveActivityWidget: Widget {
   }
 }
 
+private struct ProgressRingBadge: View {
+  let progress: Double
+  let symbolName: String
+  let symbolSize: CGFloat
+  let symbolColor: Color
+  let ringColor: Color
+  let size: CGFloat
+  let lineWidth: CGFloat
+
+  var body: some View {
+    let clamped = clampedProgress(progress)
+    ZStack {
+      Circle()
+        .inset(by: lineWidth / 2)
+        .stroke(ringColor.opacity(0.24), lineWidth: lineWidth)
+      if clamped > 0 {
+        Circle()
+          .inset(by: lineWidth / 2)
+          .trim(from: 0, to: clamped)
+          .stroke(
+            ringColor,
+            style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+          )
+          .rotationEffect(.degrees(-90))
+      }
+      Image(systemName: symbolName)
+        .font(.system(size: symbolSize, weight: .bold))
+        .foregroundStyle(symbolColor)
+    }
+    .frame(width: size, height: size)
+  }
+}
+
 private struct CompactLeadingBadge: View {
   let state: SendActivityAttributes.ContentState
 
   var body: some View {
     let tint = statusColor(for: state)
     if isActivePhase(state.phase) {
-      Gauge(value: clampedProgress(state.progress), in: 0...1) {
-        Image(systemName: directionArrowSymbol(for: state.direction))
-          .font(.system(size: 8.5, weight: .bold))
-      }
-      .gaugeStyle(.accessoryCircularCapacity)
-      .tint(tint)
-      .scaleEffect(0.64)
-      .frame(width: 22, height: 22)
+      ProgressRingBadge(
+        progress: state.progress,
+        symbolName: directionArrowSymbol(for: state.direction),
+        symbolSize: 8.5,
+        symbolColor: .white,
+        ringColor: tint,
+        size: 20,
+        lineWidth: 2.2
+      )
     } else {
       Image(systemName: statusSymbol(for: state))
         .font(.system(size: 14, weight: .semibold))
         .foregroundStyle(tint)
+        .frame(width: 20, height: 20)
     }
   }
 }
@@ -123,19 +154,20 @@ private struct ExpandedLeadingRing: View {
   var body: some View {
     let tint = statusColor(for: state)
     if isActivePhase(state.phase) {
-      Gauge(value: clampedProgress(state.progress), in: 0...1) {
-        Image(systemName: directionArrowSymbol(for: state.direction))
-          .font(.system(size: 11, weight: .bold))
-          .foregroundStyle(tint)
-      }
-      .gaugeStyle(.accessoryCircularCapacity)
-      .tint(tint)
-      .scaleEffect(0.76)
-      .frame(width: 30, height: 30)
+      ProgressRingBadge(
+        progress: state.progress,
+        symbolName: directionArrowSymbol(for: state.direction),
+        symbolSize: 11,
+        symbolColor: tint,
+        ringColor: tint,
+        size: 28,
+        lineWidth: 2.8
+      )
     } else {
       Image(systemName: statusSymbol(for: state))
         .font(.system(size: 20, weight: .semibold))
         .foregroundStyle(tint)
+        .frame(width: 28, height: 28)
     }
   }
 }

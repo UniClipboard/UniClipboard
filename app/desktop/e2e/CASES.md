@@ -497,7 +497,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request. Audit Log exports the selected trace as CSV. Cancel preserves the records. Confirmed clear shows the receipt. The receipt and retention survive restart.
+Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send To and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the action dock or other device rows. The transfer inspector cancels only the admitted request. Send To keeps the device picker available during Retry and blocks new sends. Successful Retry shows remote receipt and restores the device options without moving the action dock. Audit Log exports the selected trace as CSV. Cancel preserves the records. Confirmed clear shows the receipt. The receipt and retention survive restart.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -752,11 +752,11 @@ acceptance gui gui-navigation
 
 History delivery status
 
-Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again. Open the transfer center for a failed LAN Direct send.
 
-Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages. The transfer center shows the LAN failure reason, failure count, and Retry.
 
-Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, generic send failure labels alongside the LAN failure reason in the transfer center, or native acceptance claims.
 
 ```text
 acceptance desktopui history-delivery-status
@@ -977,7 +977,7 @@ ui-click button 接受
 assert-paired
 ui-absent text '核对并批准'
 ui-absent dialog 添加设备
-ui-wait text 本机
+ui-wait button 移除设备
 screenshot paired-device-listed
 observe 2
 ui-wait button 历史
@@ -1048,7 +1048,7 @@ Quick panel screenshots
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Six composite PNGs retain source identity, image hashes and view rectangles.
+Expected: Six composite PNGs retain source identity, image hashes and view rectangles. The image-grid screenshots show the loaded preview of the selected image.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -1186,9 +1186,9 @@ acceptance desktopui settings-backup
 
 Settings Cloud Account, Hybrid Relay TLS origin binding, and host fallback projection through real unicd
 
-Steps: Start private unicd processes and TLS Cloud and Relay fixtures. Exercise official sign-in and logout, credential expiry and recovery, host-only custom UNIC_RELAY_URL, host-only fallback keys, legacy config responses, forged TOML projections, and the Cloud busy threshold.
+Steps: Start private unicd processes and TLS Cloud and Relay fixtures. Exercise official sign-in, reauthentication, and logout. Scroll the Sync page to reveal buttons before clicking them. Exercise credential expiry and recovery, host-only custom UNIC_RELAY_URL, host-only fallback keys, legacy config responses, forged TOML projections, and the Cloud busy threshold.
 
-Expected: Official relay keeps the saved URL empty and binds managed credentials to their HTTPS origin. Static fallback never reaches an expired advertised origin. Host-only custom relay projects official_mode=false on GET and PUT and suppresses quota requests and indicators. Quota loading keeps the account action in place. Forged projection keys return HTTP 400. Screenshots and receipts contain no secrets.
+Expected: Official relay keeps the saved URL empty and binds managed credentials to their HTTPS origin. Reauthentication starts a new login and provisions a new active relay credential. Quota loading keeps the account action in place. Static fallback never reaches an expired advertised origin. Host-only custom relay projects official_mode=false on GET and PUT and suppresses quota requests and indicators. Forged projection keys return HTTP 400. Screenshots and receipts contain no secrets.
 
 Forbidden: Native OS window, real Clerk credentials, real cloud tokens, plain-HTTP production exceptions, leaked uc_dc_ strings, or inferring host env from Desktop process.
 
@@ -1278,8 +1278,8 @@ Forbidden: Personal profiles, system clipboard access, telemetry uploads, permis
 
 ```text
 start
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 通用
 screenshot general
 ui-wait listItem 诊断与隐私

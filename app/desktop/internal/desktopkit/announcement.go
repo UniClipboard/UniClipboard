@@ -19,6 +19,7 @@ type AnnouncementProps struct {
 	Dismissible bool
 	CloseLabel  string
 	IntroDelay  time.Duration
+	Floating    bool
 }
 
 // AnnouncementResult forwards boardui.AnnouncementResult to application callers.
@@ -34,6 +35,7 @@ func (k Kit) Announcement(c *ui.Context, p AnnouncementProps) AnnouncementResult
 		Dismissible: p.Dismissible,
 		CloseLabel:  p.CloseLabel,
 		IntroDelay:  p.IntroDelay,
+		Floating:    p.Floating,
 	}
 	if p.Icon != "" {
 		icon := p.Icon

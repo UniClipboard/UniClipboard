@@ -79,6 +79,7 @@ type HistoryItem struct {
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
 	CreatedAtMs       int64                  `json:"created_at_ms"`
 	UpdatedAtMs       int64                  `json:"updated_at_ms"`
+	LastUsedAtMs      int64                  `json:"last_used_at_ms,omitempty"`
 	ExpiresAtMs       int64                  `json:"expires_at_ms"`
 	Tags              []string               `json:"tags"`
 	Parts             []HistoryPartSummary   `json:"parts"`

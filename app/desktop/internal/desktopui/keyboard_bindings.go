@@ -324,9 +324,52 @@ type shortcutEditor struct {
 	confirm          bool
 }
 
+func (d *viewState) currentGlobalShortcutConflicts() []GlobalShortcutConflict {
+	if d.globalShortcutConflicts == nil {
+		return nil
+	}
+	return d.globalShortcutConflicts()
+}
+
+func (d *viewState) hasGlobalShortcutConflicts() bool {
+	return len(d.currentGlobalShortcutConflicts()) > 0
+}
+
+func shortcutBindingKey(raw string) string {
+	if norm, err := desktopkeys.Normalize(raw); err == nil {
+		return desktopkeys.Physical(norm)
+	}
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
+func globalShortcutConflictIndex(conflicts []GlobalShortcutConflict) (map[string][]string, map[string]map[string]bool) {
+	if len(conflicts) == 0 {
+		return nil, nil
+	}
+	byAction := make(map[string][]string, len(conflicts))
+	keySet := make(map[string]map[string]bool, len(conflicts))
+	for _, c := range conflicts {
+		if c.ActionID == "" || strings.TrimSpace(c.Binding) == "" {
+			continue
+		}
+		if keySet[c.ActionID] == nil {
+			keySet[c.ActionID] = map[string]bool{}
+		}
+		normKey := shortcutBindingKey(c.Binding)
+		if keySet[c.ActionID][normKey] {
+			continue
+		}
+		keySet[c.ActionID][normKey] = true
+		byAction[c.ActionID] = append(byAction[c.ActionID], c.Binding)
+	}
+	return byAction, keySet
+}
+
 func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config) bool {
 	editor := &d.shortcutEditor
 	panelPreset := cfg.Desktop.QuickPanelShortcutForPlatform()
+	conflicts := d.currentGlobalShortcutConflicts()
+	conflictByAction, conflictKeySet := globalShortcutConflictIndex(conflicts)
 	changed := false
 	for _, scope := range []struct{ id, title string }{
 		{desktopkeys.Global, "全局快捷键"},
@@ -335,7 +378,14 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 		{desktopkeys.History, "历史记录"},
 		{desktopkeys.Panel, "快捷面板"},
 	} {
-		k.SettingsGroup(c.Key(scope.id), desktopkit.SettingsGroupProps{Title: d.tr(scope.title)}, func() {
+		groupProps := desktopkit.SettingsGroupProps{Title: d.tr(scope.title)}
+		if scope.id == desktopkeys.Global && len(conflictByAction) > 0 {
+			conflictCount := len(conflictByAction)
+			groupProps.Trailing = func() {
+				settingsPill(c.Key("global-conflict-count"), k, fmt.Sprintf(d.tr("%d 项冲突"), conflictCount), desktopkit.StatusCritical, true, false)
+			}
+		}
+		k.SettingsGroup(c.Key(scope.id), groupProps, func() {
 			for _, action := range desktopkeys.ActionsForPlatform() {
 				if action.Scope != scope.id {
 					continue
@@ -344,8 +394,30 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 				if _, ok := cfg.Desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
 					keys = []string{panelPreset}
 				}
-				k.SettingsRow(c.Key(action.ID), desktopkit.SettingsRowProps{Label: d.tr(action.Label)}, nil, func() {
-					changed = d.renderShortcutChips(c.Key("chips"), k, cfg, action.ID, keys) || changed
+				rowProps := desktopkit.SettingsRowProps{Label: d.tr(action.Label)}
+				var labelExtra func()
+				var actionConflictKeys map[string]bool
+				if scope.id == desktopkeys.Global && len(conflictByAction[action.ID]) > 0 {
+					actionConflicts := conflictByAction[action.ID]
+					actionConflictKeys = conflictKeySet[action.ID]
+					labelExtra = func() {
+						settingsPill(c.Key("conflict-pill"), k, d.tr("注册冲突"), desktopkit.StatusCritical, true, false)
+					}
+					var okKeys []string
+					for _, binding := range keys {
+						if !actionConflictKeys[shortcutBindingKey(binding)] {
+							okKeys = append(okKeys, binding)
+						}
+					}
+					badText := formatShortcutBindings(actionConflicts)
+					if len(okKeys) > 0 {
+						rowProps.Description = fmt.Sprintf(d.tr("%s 已被其他应用占用，当前未生效（%s 正常生效）。"), badText, formatShortcutBindings(okKeys))
+					} else {
+						rowProps.Description = fmt.Sprintf(d.tr("%s 已被其他应用占用，当前未生效。"), badText)
+					}
+				}
+				k.SettingsRow(c.Key(action.ID), rowProps, labelExtra, func() {
+					changed = d.renderShortcutChips(c.Key("chips"), k, cfg, action.ID, keys, actionConflictKeys) || changed
 					_, command := k.ToolbarIconMenu(c.Key("binding-menu"), desktopkit.ToolbarIconMenuProps{
 						Label: d.tr("更多操作"), Icon: desktopkit.IconMore, Disabled: d.live.showBusy(),
 						Items: []desktopkit.MenuEntry{
@@ -365,6 +437,19 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 			}
 			if scope.id == desktopkeys.Global {
 				d.waylandShortcutExportRow(c, k, cfg)
+				if len(conflicts) > 0 {
+					settingsFooterBar(c.Key("global-conflict-footer"), k, fmt.Sprintf(d.tr("%d 个全局快捷键注册冲突，可修改快捷键或在关闭占用应用后重试。"), len(conflicts)), true, func() {
+						if d.retryGlobalShortcuts != nil {
+							if k.Button(c.Key("retry-shortcut"), d.tr("重试注册快捷键"), desktopkit.ButtonProps{
+								Size:     desktopkit.SizeSmall,
+								Icon:     desktopkit.IconRetry,
+								Disabled: d.live.showBusy(),
+							}).Clicked() && !d.live.busy {
+								d.retryGlobalShortcuts()
+							}
+						}
+					})
+				}
 			}
 		})
 	}
@@ -401,9 +486,13 @@ func mergeShortcutBinding(existing []string, index int, value string) []string {
 	return deduped
 }
 
-func (d *viewState) renderShortcutChipButton(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID, label string, keys []string, index int) bool {
+func (d *viewState) renderShortcutChipButton(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID, label string, keys []string, index int, conflict bool) bool {
 	editor := &d.shortcutEditor
-	btn := k.Button(c, label, desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Label: d.tr("录制快捷键") + " " + label, Disabled: d.live.showBusy()})
+	props := desktopkit.ButtonProps{Size: desktopkit.SizeSmall, Label: d.tr("录制快捷键") + " " + label, Disabled: d.live.showBusy()}
+	if conflict {
+		props.Variant = desktopkit.Destructive
+	}
+	btn := k.Button(c, label, props)
 	if btn.Clicked() && !d.live.busy {
 		*editor = shortcutEditor{id: actionID, index: index}
 	}
@@ -413,7 +502,7 @@ func (d *viewState) renderShortcutChipButton(c *ui.Context, k desktopkit.Kit, cf
 	return false
 }
 
-func (d *viewState) renderShortcutChips(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID string, keys []string) bool {
+func (d *viewState) renderShortcutChips(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config, actionID string, keys []string, conflictKeys map[string]bool) bool {
 	changed := false
 	row := ui.Row(c).Gap(6).AlignItems(ui.Center).Justify(ui.End)
 	if len(keys) > 2 {
@@ -426,15 +515,16 @@ func (d *viewState) renderShortcutChips(c *ui.Context, k desktopkit.Kit, cfg *lo
 	}
 	row.Children(func() {
 		if len(keys) == 0 {
-			changed = d.renderShortcutChipButton(c.Key("edit-empty"), k, cfg, actionID, d.tr("关闭"), keys, -1) || changed
+			changed = d.renderShortcutChipButton(c.Key("edit-empty"), k, cfg, actionID, d.tr("关闭"), keys, -1, false) || changed
 			return
 		}
 		for i, binding := range keys {
 			label := formatShortcutBindings([]string{binding})
-			changed = d.renderShortcutChipButton(c.Key(fmt.Sprintf("edit-%d", i)), k, cfg, actionID, label, keys, i) || changed
+			isConflict := conflictKeys[shortcutBindingKey(binding)]
+			changed = d.renderShortcutChipButton(c.Key(fmt.Sprintf("edit-%d", i)), k, cfg, actionID, label, keys, i, isConflict) || changed
 		}
 		if len(keys) < 8 {
-			changed = d.renderShortcutChipButton(c.Key("add-binding"), k, cfg, actionID, "+", keys, -1) || changed
+			changed = d.renderShortcutChipButton(c.Key("add-binding"), k, cfg, actionID, "+", keys, -1, false) || changed
 		}
 	})
 	return changed

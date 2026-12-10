@@ -53,12 +53,15 @@ diagnostic ZIP. Use an ad hoc signed build with App Group entitlements and a
 fresh iPhone 17 Pro simulator on iOS 26.3, where the Unic tile is in the second
 slot. On iOS, the runner builds
 and installs a separate clipboard fixture app on the selected simulator. The
-fixture clears the clipboard before Setup and writes distinct synthetic values
-for the history flow. With Auto-push off, Maestro checks that requesting paste
-permission leaves history empty. It then checks that Home offers a
-read action and adds the next value to history after a tap. With Auto-push on,
-Maestro checks that the final value appears in history on return to the
-foreground. The flow accepts iOS paste prompts when the system presents them.
+fixture clears the clipboard before Setup and migration and writes distinct
+synthetic values for the history flow. Maestro opens the same fixture process
+and taps an action for each write. This avoids an XCTest termination wait when
+switching between the shell and the fixture. With Auto-push off, Maestro checks
+that requesting paste permission leaves history empty. It then checks that
+Home offers a read action and adds the next value to history after a tap. With
+Auto-push on, Maestro checks that the final value appears in history when the
+app returns to the foreground. The flow accepts iOS paste prompts when the
+system presents them.
 To verify denial and retry, use an isolated simulator with the app's Paste from
 Other Apps setting set to Ask. Decline a foreground paste attempt with
 Auto-push on and verify that Home offers the read action for the same value.

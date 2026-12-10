@@ -27,15 +27,25 @@ func (d *viewState) settingsHasWarning() bool {
 	if d.shortcuts.status == "denied" || d.notifications.status == "denied" || d.storage.message != "" {
 		return true
 	}
-	if d.quickShortcutStatus != nil {
-		if _, msg := d.quickShortcutStatus(); msg != "" {
-			return true
-		}
+	if d.hasGlobalShortcutConflicts() {
+		return true
 	}
 	if d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil) {
 		return true
 	}
 	return false
+}
+
+func (d *viewState) settingsIndicatorTone() *desktopkit.StatusTone {
+	if d.hasGlobalShortcutConflicts() {
+		crit := desktopkit.StatusCritical
+		return &crit
+	}
+	if d.settingsHasWarning() {
+		warn := desktopkit.StatusWarning
+		return &warn
+	}
+	return nil
 }
 
 func (d *viewState) switchWorkspace(target string) {
@@ -124,9 +134,8 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 	if tone := d.transferSidebarBadgeTone(); tone != nil {
 		return tone
 	}
-	if d.settingsHasWarning() {
-		warn := desktopkit.StatusWarning
-		return &warn
+	if tone := d.settingsIndicatorTone(); tone != nil {
+		return tone
 	}
 	if d.pluginUpdateCount() > 0 {
 		info := desktopkit.StatusInfo
@@ -185,9 +194,8 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		ShortcutHint: shortcutHint(overrides, desktopkeys.Settings),
 		Active:       d.page == "settings",
 	}
-	if d.settingsHasWarning() {
-		warn := desktopkit.StatusWarning
-		settingsItem.Indicator = &warn
+	if tone := d.settingsIndicatorTone(); tone != nil {
+		settingsItem.Indicator = tone
 	}
 
 	return []desktopkit.ActivityRailItem{historyItem, devicesItem, pluginsItem, auditItem}, []desktopkit.ActivityRailItem{settingsItem}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 
@@ -396,13 +397,31 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 					})
 				},
 			)
-			screen.SetExternalShortcut(func() (string, string) {
+			screen.SetExternalShortcut(func() []desktopui.GlobalShortcutConflict {
 				s.g.mu.Lock()
 				defer s.g.mu.Unlock()
-				return s.g.shortcut.Effective, s.g.shortcut.Error
+				if len(s.g.shortcut.Conflicts) == 0 {
+					return nil
+				}
+				out := make([]desktopui.GlobalShortcutConflict, len(s.g.shortcut.Conflicts))
+				for i, c := range s.g.shortcut.Conflicts {
+					out[i] = desktopui.GlobalShortcutConflict{ActionID: c.ActionID, Binding: c.Binding}
+				}
+				return out
 			}, func() {
 				nativeAsync(func(ctx context.Context) error {
-					return desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "retry-shortcut", nil, nil)
+					var st shortcutStatus
+					if err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "retry-shortcut", nil, &st); err != nil {
+						return err
+					}
+					s.g.mu.Lock()
+					changed := !shortcutStatusEqual(s.g.shortcut, st)
+					s.g.shortcut = st
+					s.g.mu.Unlock()
+					if changed && s.g.win != nil {
+						s.g.win.Invalidate()
+					}
+					return nil
 				})
 			})
 			go s.followHost(ctx)
@@ -446,6 +465,13 @@ func (s *desktopSession) exportStartupDiagnostics(language string) {
 		})
 	}()
 }
+func shortcutStatusEqual(a, b shortcutStatus) bool {
+	return a.Requested == b.Requested &&
+		a.Effective == b.Effective &&
+		a.Error == b.Error &&
+		slices.Equal(a.Conflicts, b.Conflicts)
+}
+
 func (s *desktopSession) followHost(ctx context.Context) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
@@ -466,7 +492,7 @@ func (s *desktopSession) followHost(ctx context.Context) {
 			changed := s.g.loginEnabled != state.LoginEnabled ||
 				s.g.loginError != state.LoginError ||
 				s.g.clipboardUnavailable != state.ClipboardUnavailable ||
-				s.g.shortcut != state.Shortcut ||
+				!shortcutStatusEqual(s.g.shortcut, state.Shortcut) ||
 				s.g.updates != nextUpdates
 			if changed {
 				s.g.loginEnabled = state.LoginEnabled

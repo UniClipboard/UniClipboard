@@ -338,6 +338,8 @@ WinGet declares the schema for each manifest type and validates the complete set
 
 The rolling AUR source package uses the CLI lock checked into the default branch source. A nonpublishing workflow run pins a temporary copy of the recipe to the workflow source commit for reproducible verification. Refresh the checked-in lock with an accepted CLI manifest when shared source changes. Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
 
+The `aur-definitions` preview artifact includes `aur-build/.SRCINFO` and `aur-binary/.SRCINFO` alongside the corresponding package recipes and archives.
+
 If the rolling source lock is stale during a Stable release, the AUR workflow can publish only `uniclipboard-official-bin` with `publish=true`, `publish_binary=true`, and `binary_only=true`. This path still verifies the accepted binary package and current Stable channel. It does not publish or validate the rolling source package.
 
 ### GitCode release mirroring

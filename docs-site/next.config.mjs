@@ -17,6 +17,7 @@ const docRedirects = docPageMoves.flatMap(([from, to]) => [
 /** @type {import('next').NextConfig} */
 const config = {
   reactStrictMode: true,
+  skipProxyUrlNormalize: true,
   async redirects() {
     return docRedirects
   },

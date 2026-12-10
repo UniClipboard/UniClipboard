@@ -637,6 +637,7 @@ Retry shows activity in the button the user presses. It preserves the position o
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
 The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
 The transfer center shows LAN Direct for these sends and receives and derives transfer speed from the current operation's byte counters. Audit shows the LAN data route separately from the paired session.
+Its header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
@@ -772,9 +773,12 @@ The panel submits bounded interaction measurements to the current profile's
 
 Settings > Shortcuts records one or two key combinations and groups actions by
 where they run. Window navigation, history actions and quick-panel actions read
-the current profile preferences. The tray registers system-wide bindings and
-preserves the previous set if the operating system refuses a replacement.
-Settings > Quick Panel shows the registration result and lets the user retry.
+the current profile preferences. The tray registers each system-wide key
+independently so a conflict on one global shortcut does not block unrelated
+global bindings; any failed global bindings are surfaced per action and per key
+chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
+the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
+Quick Panel no longer displays a shortcut registration status or conflict row.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 

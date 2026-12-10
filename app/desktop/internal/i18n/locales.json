@@ -18689,13 +18689,6 @@
     "pt-BR": "Todas as transferências concluídas",
     "ru": "Все передачи завершены"
   },
-  "关闭浮层不影响后台传输": {
-    "de": "Übertragungen laufen im Hintergrund weiter",
-    "en": "Closing keeps transfers running",
-    "ja": "閉じてもバックグラウンド転送は継続します",
-    "pt-BR": "Fechar mantém as transferências em segundo plano",
-    "ru": "Закрытие не останавливает передачу"
-  },
   "剪贴板内容": {
     "de": "Zwischenablage-Eintrag",
     "en": "Clipboard item",
@@ -19192,6 +19185,48 @@
     "pt-BR": "Arquivo grande ignorado na sincronização automática",
     "ru": "Большой файл пропущен при автосинхронизации",
     "de": "Große Datei bei Autosync übersprungen"
+  },
+  "%d 项冲突": {
+    "en": "%d conflicts",
+    "ja": "%d 件の競合",
+    "pt-BR": "%d conflitos",
+    "ru": "Конфликтов: %d",
+    "de": "%d Konflikte"
+  },
+  "%s 已被其他应用占用，当前未生效。": {
+    "en": "%s is already used by another app and is currently inactive.",
+    "ja": "%s は他のアプリで使用されているため現在無効です。",
+    "pt-BR": "%s já está em uso por outro aplicativo e está inativo no momento.",
+    "ru": "%s уже занято другим приложением и сейчас не действует.",
+    "de": "%s wird bereits von einer anderen App belegt und ist derzeit inaktiv."
+  },
+  "%s 已被其他应用占用，当前未生效（%s 正常生效）。": {
+    "en": "%s is already used by another app and is inactive (%s remains active).",
+    "ja": "%s は他のアプリで使用されているため無効です（%s は有効）。",
+    "pt-BR": "%s já está em uso por outro aplicativo e está inativo (%s continua ativo).",
+    "ru": "%s уже занято другим приложением и не действует (%s активно).",
+    "de": "%s wird bereits von einer anderen App belegt und ist inaktiv (%s bleibt aktiv)."
+  },
+  "%d 个全局快捷键注册冲突，可修改快捷键或在关闭占用应用后重试。": {
+    "en": "%d global shortcut conflicts. Change the shortcut or close the conflicting app and retry.",
+    "ja": "%d 件のグローバルショートカットが競合しています。ショートカットを変更するか、競合するアプリを閉じて再試行してください。",
+    "pt-BR": "%d conflitos de atalhos globais. Altere o atalho ou feche o aplicativo em conflito e tente novamente.",
+    "ru": "Конфликт глобальных сочетаний клавиш (%d). Измените сочетание или закройте конфликтующее приложение и повторите попытку.",
+    "de": "%d Konflikte bei globalen Kurzbefehlen. Ändern Sie den Kurzbefehl oder schließen Sie die belegende App und versuchen Sie es erneut."
+  },
+  "部分全局快捷键注册冲突。请在快捷键设置中查看并调整。": {
+    "en": "Some global shortcuts have registration conflicts. Review and adjust them in Shortcuts settings.",
+    "ja": "一部のグローバルショートカットで登録競合が発生しています。ショートカット設定で確認・変更してください。",
+    "pt-BR": "Alguns atalhos globais têm conflitos de registro. Verifique e ajuste nas configurações de Atalhos.",
+    "ru": "Некоторые глобальные сочетания клавиш конфликтуют. Проверьте и измените их в настройках сочетаний клавиш.",
+    "de": "Bei einigen globalen Kurzbefehlen bestehen Registrierungskonflikte. Prüfen und ändern Sie diese in den Kurzbefehl-Einstellungen."
+  },
+  "关闭浮层不影响后台传输": {
+    "de": "Übertragungen laufen im Hintergrund weiter",
+    "en": "Closing keeps transfers running",
+    "ja": "閉じてもバックグラウンド転送は継続します",
+    "pt-BR": "Fechar mantém as transferências em segundo plano",
+    "ru": "Закрытие не останавливает передачу"
   },
   "JSON 美化": {
     "en": "Format JSON",

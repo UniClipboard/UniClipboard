@@ -1,0 +1,120 @@
+{
+  "generatedAt": "2026-12-10T09:19:42Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置中的诊断页面新增临时调试覆盖交互，并强化对慢速与完成状态下局部更新的隔离检查。",
+  "changedFiles": [
+    "app/desktop/designspec/interactions.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/cue_dynamic.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/settings_diagnostics.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 / 诊断",
+      "reason": "新增 settings:diagnostics 场景及临时调试覆盖交互约束；预览宿主支持设置工作区的诊断页面，可检查其可见控件与状态。"
+    }
+  ],
+  "reviewHints": [
+    "检查临时调试覆盖操作是否只影响目标控件，尤其是同名按钮并存时，不应误禁用或改变兄弟控件。",
+    "观察操作进入慢速状态及完成后的画面，确认刷新控件和页面其他区域没有无关像素变化或级联刷新。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-diagnostics-light",
+      "title": "诊断设置中的局部调试覆盖（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.516432149,
+      "mp4": "settings-diagnostics-light.mp4",
+      "gif": "settings-diagnostics-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-diagnostics-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前设置页面，作为导航前状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-diagnostics-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看诊断页面，后续检查临时调试覆盖与刷新控件。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-diagnostics-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录临时调试覆盖启用后的页面状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-diagnostics-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "观察刷新完成后诊断页面各区域的状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于设置页面。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前设置页面，作为导航前状态。",
+          "target": "settings-diagnostics-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开诊断与隐私设置。",
+          "target": "诊断与隐私",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看诊断页面，后续检查临时调试覆盖与刷新控件。",
+          "target": "settings-diagnostics-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "启用本机日志等级的临时调试覆盖，观察操作状态是否局限于诊断日志区域。",
+          "target": "临时调试 15m",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录临时调试覆盖启用后的页面状态。",
+          "target": "settings-diagnostics-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "刷新诊断状态，检查完成后的更新是否局限于目标区域。",
+          "target": "刷新诊断状态",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察刷新完成后诊断页面各区域的状态。",
+          "target": "settings-diagnostics-light-04-step-8.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

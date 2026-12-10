@@ -48,11 +48,19 @@ The PR check validates the page names and tip trailers, then compares the PR
 head and merge preview under each reviewed page and its tracked paths. Update
 the branch and review those paths again if they differ.
 
+Before merging, confirm that the successful `Repository docs lifecycle check`
+used a merge preview of the PR head and the current target branch. If the
+target branch has advanced, update the PR branch, review the affected pages
+against the new tree, and wait for the check on the updated branch.
+
 For a two-parent merge, the main-branch check can use the branch tip's trailers
 when each reviewed page and its tracked paths match the merge commit. For a
 squash merge, copy the trailer block to the end of the squash commit message.
 When rebasing, keep each trailer on the commit that contains the reviewed page
 and source state.
+
+If a merge leaves a page without valid verification, review the page against
+the merged source and record a fresh trailer in a follow-up PR.
 
 `go run ./tools/docscheck` compares tracked paths with the newest commit on
 the first-parent history that records the page's verification. Older pages keep their

@@ -28,7 +28,7 @@ See [headless architecture](../../docs/architecture/headless.md) and the [local 
 
 The `unic init` command initializes a profile for first use (offering an interactive import/fresh choice when v1 data is detected), and `unic migrate` performs offline v1 history import in-process.
 Run `unic migrate --help` for flags, exit codes, and backup notes.
-Business commands require the selected data directory to be initialized once through CLI or Desktop. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. A profile initialized before an optional import remains usable. See the [initialization contract](../../docs/contracts/local-service-contract.md#explicit-cli-migration-initialization).
+Business commands require the selected data directory to be initialized once through CLI or Desktop. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. A profile initialized before an optional import remains usable. See the [initialization contract](../../docs/contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 ## External clipboard API
 
@@ -45,7 +45,7 @@ unic api token show
 Use the token as a Bearer credential at `http://127.0.0.1:17420/ext/v1/`.
 Set `external_api.allow_read` and `external_api.allow_write` independently.
 `unic api token rotate` replaces the credential and disconnects existing
-event streams. See the [external clipboard API contract](../../docs/contracts/local-service-contract.md#external-clipboard-api).
+event streams. See the [external clipboard API contract](../../docs/contracts/external-clipboard-api-contract.md#external-clipboard-api).
 
 ## Login startup
 

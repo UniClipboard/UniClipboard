@@ -212,7 +212,7 @@ service transition lock. Pending imports bind to one source identity; partial,
 cancelled and failed imports cannot grant CLI admission. Credential lookup
 preserves binary bytes and fixed platform guidance. Linux uses the standard
 bounded Secret Service prompt protocol. See the
-[initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization)
+[initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization)
 and [credential boundaries](../contracts/history-contract.md#v1-system-credentials-and-process-resilience).
 
 Legacy mobile SQLite import preserves original creation times and its built-in
@@ -337,7 +337,7 @@ The [search contract](../contracts/history-search-contract.md) defines the publi
 
 ### Asynchronous history enrichment
 
-Eligible Go enrichers run through a bounded Engine queue after history commits. They can add local annotations, tags and derived search documents. The original content and base search readiness are independent of enrichment results. Hosts retrieve annotations and assets through the [local service](../contracts/local-service-contract.md#history-annotations-and-enrichment). See the [history contract](../contracts/history-contract.md#derived-history-annotations-and-assets) for ownership and bounds.
+Eligible Go enrichers run through a bounded Engine queue after history commits. They can add local annotations, tags and derived search documents. The original content and base search readiness are independent of enrichment results. Hosts retrieve annotations and assets through the [local service](../contracts/local-service-plugins-contract.md#history-annotations-and-enrichment). See the [history contract](../contracts/history-contract.md#derived-history-annotations-and-assets) for ownership and bounds.
 
 Smart Preview derives local annotations for verification codes, colors, JSON, QR codes, video metadata, archive top-level entries, CSV/TSV headers and rows, and XLSX sheet names and leading rows. Archive previews index at most 16 displayed top-level names; table previews index sheet names and headers, not data rows. The file providers read local content without network requests and do not change the original history item. The Smart Preview master setting and individual provider switches control new enrichment. The web link provider requires the link tag and its own enabled setting.
 
@@ -457,7 +457,7 @@ Clear advances the generation, removes the old segment registrations and
 writes the receipt in one durable catalogue transaction. Pruning and startup
 remove unregistered audit segment files. Queued and late results keep the
 generation of their operation. Export releases each bounded read before
-writing the batch to the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+writing the batch to the client. See the [local audit API](../contracts/local-audit-contract.md#local-audit-log).
 
 Engine keeps a 1,024-point live performance cache in memory. A tracker starts
 with Engine, samples at five-second intervals, and stops on close. The audit

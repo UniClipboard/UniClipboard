@@ -673,7 +673,7 @@ Cancellation preserves the intent. Desktop can reopen the migration screen
 after restart, and CLI can resume the same import. Successful verification or
 an explicit decision to skip clears the pending intent for both.
 Previously initialized profiles keep their initialization while this optional
-import remains pending. See the [profile initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+import remains pending. See the [profile initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 
 <a id="native-boardui-first-slice"></a>

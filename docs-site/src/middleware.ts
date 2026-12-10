@@ -51,10 +51,9 @@ export default function proxy(request: NextRequest, event: NextFetchEvent) {
 }
 
 export const config = {
-  // Match every request except Next.js internals, API routes, and files
-  // with extensions. API routes (e.g. `/api/search`) must not run through
-  // the i18n middleware — it would try to redirect them under a locale.
+  // Match pages and explicit Markdown suffix requests. API routes
+  // (e.g. `/api/search`) must not run through the i18n middleware.
   // Listing root `/` separately because the negative-lookahead pattern below
   // doesn't reliably match an empty path with path-to-regexp.
-  matcher: ['/', '/((?!_next|api/|favicon.ico|.*\\..*).*)'],
+  matcher: ['/', '/((?!_next|api/|favicon.ico|.*\\..*).*)', '/((?!_next|api/).+\\.mdx)'],
 }

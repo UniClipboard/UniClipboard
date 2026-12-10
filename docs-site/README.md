@@ -60,6 +60,10 @@ bun run check:docs
 
 巡检 `content/docs/{en,zh}/` —— 双语镜像（同名文件必须在两边都存在）、相对链接 `(./...#anchor)` 的目标文件 + 锚点能否解析、是否还残留 MDX 3 不接受的裸 autolink `<https://...>`。CI 与 PR 前手动跑一次。
 
+### Markdown page URLs
+
+Request `/getting-started/install.mdx` for the English installation guide as Markdown or `/zh/getting-started/install.mdx` for the Chinese guide. In a production preview, both responses use `Content-Type: text/markdown`.
+
 ### Sitemap & site URL
 
 `src/app/sitemap.ts` 在构建时枚举所有页面并生成 `/sitemap.xml`，包含 hreflang 替代语言。绝对域名按以下规则解析：

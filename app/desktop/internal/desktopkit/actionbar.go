@@ -156,7 +156,7 @@ type ActionDockProps struct {
 	CloseLabel    string // accessible label for closing picker
 	LastTargetID  string
 	Targets       []ActionDockTarget
-	SendDisabled  bool
+	SendDisabled  bool  // disables submission while keeping the device picker available
 	PickerOpen    *bool // optional caller-owned open state
 
 	// Compact icon actions on the right of the A2 dock.
@@ -545,7 +545,6 @@ func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockStat
 
 				// Picker chevron trigger (carries RoleMenuButton + "发送到…" for full a11y & tests).
 				chev := ui.ButtonBase(c.Key("send-picker")).Role(ui.RoleMenuButton).Label(sendMenuLabel).
-					Disabled(p.SendDisabled || len(p.Targets) == 0).
 					Height(28).Padding(0, 7).Radius(14).Gap(3).
 					Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
@@ -567,7 +566,7 @@ func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockStat
 			} else {
 				// No remote targets yet: single disabled/empty trigger.
 				trig := ui.ButtonBase(c.Key("send-picker")).Role(ui.RoleMenuButton).Label(sendMenuLabel).
-					Disabled(p.SendDisabled || len(p.Targets) == 0).
+					Disabled(len(p.Targets) == 0).
 					Height(28).Padding(0, 10).Radius(14).Gap(6).
 					AlignItems(ui.Center).Shrink(1).MinWidth(0).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)

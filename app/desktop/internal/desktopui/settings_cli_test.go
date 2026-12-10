@@ -269,7 +269,13 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			if !view.HasText("npm install -g @uniclipboard/cli") {
 				t.Fatalf("expected npm fallback command, got %v", view.Texts())
 			}
-			clickButton(d.tr("复制命令"))
+			// The preceding removal toast covers Copy on the narrow layout.
+			if err := view.Click(d.tr("关闭提示")); err != nil {
+				t.Fatalf("dismiss CLI removal toast: %v", err)
+			}
+			if err := view.Click(d.tr("复制命令")); err != nil {
+				t.Fatalf("click fallback copy button: %v", err)
+			}
 			if copied != "npm install -g @uniclipboard/cli" {
 				t.Fatalf("copied fallback command = %q", copied)
 			}

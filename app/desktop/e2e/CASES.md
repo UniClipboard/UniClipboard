@@ -752,11 +752,11 @@ acceptance gui gui-navigation
 
 History delivery status
 
-Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again. Open the transfer center for a failed LAN Direct send.
 
-Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages. The transfer center shows the LAN failure reason, failure count, and Retry.
 
-Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, generic send failure labels alongside the LAN failure reason in the transfer center, or native acceptance claims.
 
 ```text
 acceptance desktopui history-delivery-status

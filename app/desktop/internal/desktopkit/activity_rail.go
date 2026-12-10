@@ -1,6 +1,7 @@
 package desktopkit
 
 import (
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -41,8 +42,7 @@ type ActivityRailProps struct {
 	// (or directly before BottomItems in CompactStrip mode), such as the
 	// sidebar transfer progress trigger.
 	BottomSlot func()
-	// BottomSlotVisible reports whether BottomSlot currently occupies a rail
-	// button slot so layout calculations account for it.
+	// BottomSlotVisible reports whether BottomSlot occupies a button slot in the compact strip.
 	BottomSlotVisible bool
 	// CompactStrip renders a single-row horizontal workspace strip for ultra-narrow
 	// merged drawers (< UltraNarrowWidth).
@@ -64,40 +64,23 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 	if c.Preferences().ReduceMotion {
 		dur = 0
 	}
+	activeTop := slices.IndexFunc(p.TopItems, func(item ActivityRailItem) bool { return item.Active })
 	if p.CompactStrip {
 		strip := ui.Row(c.Key("activity-rail-strip")).Role(ui.RoleNavigation).Label(label).
 			Padding(6, 8).Gap(4).AlignItems(ui.Center).Shrink(0).
 			Background(k.activityRailSurface()).
 			InsetShadow(0, -1, 0, 0, k.Color("separator-border"))
 		total := len(p.TopItems) + len(p.BottomItems)
-		activeIdx := -1
-		for i, it := range p.TopItems {
-			if it.Active {
-				activeIdx = i
-				break
-			}
-		}
-		if activeIdx < 0 {
-			for i, it := range p.BottomItems {
-				if it.Active {
-					activeIdx = len(p.TopItems) + i
-					break
-				}
-			}
-		}
 		stripW := strip.LayoutBounds().W
 		extraSlotW := float32(0)
 		if p.BottomSlot != nil && p.BottomSlotVisible {
 			extraSlotW = 40 + 4
 		}
 		strip.Children(func() {
-			if activeIdx >= 0 && stripW > 0 && total > 0 {
-				innerW := max(0, stripW-16-extraSlotW-float32(max(0, total-1))*4)
+			if activeTop >= 0 && stripW > 0 {
+				innerW := max(0, stripW-16-extraSlotW-float32(total-1)*4)
 				btnW := innerW / float32(total)
-				targetX := 8 + float32(activeIdx)*(btnW+4)
-				if activeIdx >= len(p.TopItems) {
-					targetX += extraSlotW
-				}
+				targetX := 8 + float32(activeTop)*(btnW+4)
 				pill := ui.Box(c.Key("selection")).Absolute().Left(0).Top(6).Width(btnW).Height(40).
 					Radius(8).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
 				if !k.Dark {
@@ -118,7 +101,7 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 				p.BottomSlot()
 			}
 			for _, it := range p.BottomItems {
-				if k.activityRailStripButton(c.Key(it.ID), it, dur, stripW <= 0) {
+				if k.activityRailStripButton(c.Key(it.ID), it, dur, true) {
 					clicked = it.ID
 				}
 			}
@@ -130,13 +113,12 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 		Width(ActivityRailWidth).Shrink(0).MinHeight(0).ZIndex(22).
 		AlignItems(ui.Center).Padding(8, 0, 10, 0).Gap(6).
 		Background(k.activityRailSurface())
-	railH := rail.LayoutBounds().H
-	activeY, hasActiveY := activityRailActiveY(p.TopItems, p.BottomItems, p.BottomSlot != nil && p.BottomSlotVisible, railH)
 	rail.Children(func() {
-		if hasActiveY {
+		if activeTop >= 0 {
 			// Single persistent selection capsule animated via paint-only AnimatePose
-			// so workspace switches do not rebuild the full view.
+			// while the selection stays in the top group.
 			pillX := float32(ActivityRailWidth-44) / 2
+			activeY := 8 + float32(activeTop)*(44+6)
 			pill := ui.Box(c.Key("selection")).Absolute().Left(pillX).Top(0).Size(44, 44).
 				Radius(10).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
 			if !k.Dark {
@@ -152,7 +134,7 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 		top := ui.Column(c.Key("rail-top")).AlignItems(ui.Center).Gap(6).Shrink(0).ZIndex(1)
 		top.Children(func() {
 			for _, it := range p.TopItems {
-				if k.activityRailButton(c.Key(it.ID), it, dur, !hasActiveY) {
+				if k.activityRailButton(c.Key(it.ID), it, dur, false) {
 					clicked = it.ID
 				}
 			}
@@ -165,7 +147,7 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 					p.BottomSlot()
 				}
 				for _, it := range p.BottomItems {
-					if k.activityRailButton(c.Key(it.ID), it, dur, !hasActiveY) {
+					if k.activityRailButton(c.Key(it.ID), it, dur, true) {
 						clicked = it.ID
 					}
 				}
@@ -173,37 +155,6 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 		}
 	})
 	return clicked
-}
-
-func activityRailActiveY(topItems, bottomItems []ActivityRailItem, hasBottomSlot bool, railH float32) (float32, bool) {
-	const (
-		padTop = float32(8)
-		padBot = float32(10)
-		btnH   = float32(44)
-		gap    = float32(6)
-	)
-	for i, it := range topItems {
-		if it.Active {
-			return padTop + float32(i)*(btnH+gap), true
-		}
-	}
-	for i, it := range bottomItems {
-		if it.Active {
-			if railH <= 0 {
-				return 0, false
-			}
-			extra := float32(0)
-			if hasBottomSlot {
-				extra = btnH + gap
-			}
-			botH := extra + float32(len(bottomItems))*btnH + float32(max(0, len(bottomItems)-1))*gap
-			topH := float32(len(topItems))*btnH + float32(max(0, len(topItems)-1))*gap
-			minBotTop := padTop + topH + gap + 8 + gap
-			botTop := max(minBotTop, railH-padBot-botH)
-			return botTop + extra + float32(i)*(btnH+gap), true
-		}
-	}
-	return 0, false
 }
 
 func (k Kit) activityRailSurface() ui.Color {

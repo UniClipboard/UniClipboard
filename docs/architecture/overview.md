@@ -110,9 +110,12 @@ the plugin's own image or glyph.
 
 The main Desktop shell keeps workspace switching in a 58-DIP Activity Rail
 beside a 214-DIP contextual sidebar. Below 540 DIP of zoom-adjusted window
-width, workspace buttons move into the sidebar overlay. The rail shows pending
-device approvals, plugin updates and settings warnings. The quiet 28-DIP
-toolbar button toggles the contextual sidebar. Escape dismisses the active
+width, workspace buttons move into the sidebar overlay. In both layouts, the
+selection indicator animates between History, Devices, Plugins, and Audit Log
+when reduced motion is off. It moves immediately when entering or leaving
+Settings. The rail shows pending device approvals, plugin updates and settings
+warnings. The quiet 28-DIP toolbar button toggles the contextual sidebar.
+Escape dismisses the active
 overlay or detail before workspace navigation. The plugin marketplace uses
 list and detail navigation below 760 DIP. See [online plugin marketplace](desktop-runtime.md#online-plugin-marketplace).
 

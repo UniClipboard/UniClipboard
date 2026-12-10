@@ -51,6 +51,8 @@ const (
 	MaxLegalMediaChangedPixelRatio       = 0.05
 	MaxLegalMediaRGBThreshold            = 24
 	MinLegalMediaTransitionFrames        = 3
+	MinLegalPrematureWrapLineGapDIP      = 12.0
+	MaxLegalPrematureWrapSpareMarginDIP  = 24.0
 )
 
 // Viewport defines a target window size in DIPs.
@@ -70,15 +72,18 @@ type MatrixSpec struct {
 
 // GeometrySpec defines global geometric invariants.
 type GeometrySpec struct {
-	ViewportToleranceDIP      float32   `toml:"viewport_tolerance_dip"`
-	ContainerToleranceDIP     float32   `toml:"container_tolerance_dip"`
-	MinGapDIP                 float32   `toml:"min_gap_dip"`
-	OverlapToleranceDIP       float32   `toml:"overlap_tolerance_dip"`
-	MinHitWidthDIP            float32   `toml:"min_hit_width_dip"`
-	MinHitHeightDIP           float32   `toml:"min_hit_height_dip"`
-	ControlHeightRoles        []string  `toml:"control_height_roles"`
-	AllowedControlHeightsDIP  []float32 `toml:"allowed_control_heights_dip"`
-	ControlHeightToleranceDIP float32   `toml:"control_height_tolerance_dip"`
+	ViewportToleranceDIP           float32   `toml:"viewport_tolerance_dip"`
+	ContainerToleranceDIP          float32   `toml:"container_tolerance_dip"`
+	MinGapDIP                      float32   `toml:"min_gap_dip"`
+	OverlapToleranceDIP            float32   `toml:"overlap_tolerance_dip"`
+	MinHitWidthDIP                 float32   `toml:"min_hit_width_dip"`
+	MinHitHeightDIP                float32   `toml:"min_hit_height_dip"`
+	ControlHeightRoles             []string  `toml:"control_height_roles"`
+	AllowedControlHeightsDIP       []float32 `toml:"allowed_control_heights_dip"`
+	ControlHeightToleranceDIP      float32   `toml:"control_height_tolerance_dip"`
+	PrematureWrapEnabled           bool      `toml:"premature_wrap_enabled"`
+	PrematureWrapMaxLineGapDIP     float32   `toml:"premature_wrap_max_line_gap_dip"`
+	PrematureWrapMinSpareMarginDIP float32   `toml:"premature_wrap_min_spare_margin_dip"`
 }
 
 // PixelSpec defines global pixel-probe invariants.
@@ -462,6 +467,15 @@ func validateLaws(laws LawsFile) error {
 		if g.ControlHeightToleranceDIP < 0 || g.ControlHeightToleranceDIP > MaxLegalHeightToleranceDIP {
 			return fmt.Errorf("SPEC_TAMPERED: control_height_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ControlHeightToleranceDIP, MaxLegalHeightToleranceDIP)
 		}
+	}
+	if !g.PrematureWrapEnabled {
+		return errors.New("SPEC_TAMPERED: geometry.premature_wrap_enabled must be true")
+	}
+	if g.PrematureWrapMaxLineGapDIP < MinLegalPrematureWrapLineGapDIP {
+		return fmt.Errorf("SPEC_TAMPERED: premature_wrap_max_line_gap_dip=%.2f below legal minimum %.2f", g.PrematureWrapMaxLineGapDIP, MinLegalPrematureWrapLineGapDIP)
+	}
+	if g.PrematureWrapMinSpareMarginDIP < 0 || g.PrematureWrapMinSpareMarginDIP > MaxLegalPrematureWrapSpareMarginDIP {
+		return fmt.Errorf("SPEC_TAMPERED: premature_wrap_min_spare_margin_dip=%.2f outside legal range [0, %.2f]", g.PrematureWrapMinSpareMarginDIP, MaxLegalPrematureWrapSpareMarginDIP)
 	}
 	if laws.Pixel.ContrastEnabled && laws.Pixel.MinContrastRatio < MinLegalContrastRatio {
 		return fmt.Errorf("SPEC_TAMPERED: min_contrast_ratio=%.2f below legal minimum %.2f", laws.Pixel.MinContrastRatio, MinLegalContrastRatio)

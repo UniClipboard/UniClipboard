@@ -74,6 +74,18 @@ func (r *Remote) ReadContent(ctx context.Context, l engine.LeaseID, p engine.Par
 	return r.Client.AdapterContent(ctx, r.Session, l, p)
 }
 
+const (
+	defaultRemoteRetryBase = 250 * time.Millisecond
+	defaultRemoteRetryMax  = 5 * time.Second
+	defaultRemotePoll      = 400 * time.Millisecond
+)
+
+var (
+	remoteRetryBase = defaultRemoteRetryBase
+	remoteRetryMax  = defaultRemoteRetryMax
+	remotePoll      = defaultRemotePoll
+)
+
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
 	return runRemote(ctx, c, b, emit, nil, nil, nil, nil)
@@ -85,70 +97,152 @@ func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- st
 	return runRemote(ctx, c, b, nil, ready, importLocal, readResult, logger)
 }
 
-func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport, readResult localReadResult, logger *slog.Logger) error {
-	registration := api.AdapterRegistration{LaunchID: randID()}
-	for ctx.Err() == nil {
-		var session string
-		if err := c.AdapterCall(ctx, "", "register", registration, &session); err != nil {
-			select {
-			case <-ctx.Done():
-				return nil
-			case <-time.After(time.Second):
+func waitRetry(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func waitForBaseline(ctx context.Context, cb *Clipboard) bool {
+	cb.Initialize(ctx)
+	if cb.Ready() {
+		return true
+	}
+	waitCtx, stopWait := context.WithCancel(ctx)
+	defer stopWait()
+	var changes <-chan struct{}
+	if source, ok := cb.board.(interface {
+		ClipboardChanges(context.Context) <-chan struct{}
+	}); ok {
+		changes = source.ClipboardChanges(waitCtx)
+	}
+	poll := cb.poll
+	if poll <= 0 {
+		poll = defaultRemotePoll
+	}
+	ticker := time.NewTicker(poll)
+	defer ticker.Stop()
+	for !cb.Ready() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		case _, ok := <-changes:
+			if !ok {
+				changes = nil
 				continue
 			}
 		}
-		run, stop := context.WithCancel(ctx)
-		r := &Remote{Client: c, Session: session, importLocal: importLocal, readResult: readResult}
-		caps := engine.HostCapabilities{ReadFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, ReadFiles: true, WriteFiles: true, Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable}
-		if importLocal != nil && supportsOriginalImageRead(b) {
-			caps.ReadFormats = append(caps.ReadFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
+		cb.retryInitialize(ctx)
+	}
+	return true
+}
+
+func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport, readResult localReadResult, logger *slog.Logger) error {
+	registration := api.AdapterRegistration{LaunchID: randID()}
+	retryDelay := remoteRetryBase
+	nextBackoff := func() time.Duration {
+		delay := retryDelay
+		retryDelay = min(retryDelay*2, remoteRetryMax)
+		return delay
+	}
+	markReady := func() {
+		if ready != nil {
+			close(ready)
+			ready = nil
 		}
-		if importLocal != nil && supportsOriginalImages(b) {
-			caps.WriteFormats = append(caps.WriteFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
-		}
-		if err := r.call(run, "capabilities", caps, nil); err != nil {
-			stop()
+	}
+	for ctx.Err() == nil {
+		var session string
+		if err := c.AdapterCall(ctx, "", "register", registration, &session); err != nil {
+			if !waitRetry(ctx, nextBackoff()) {
+				return nil
+			}
 			continue
 		}
-		activity := emit
-		if activity == nil {
-			activity = func(ev api.Event) {
-				if ev.Kind == "sent" {
-					_ = r.call(run, "activity", ev, nil)
-				}
-			}
+		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, importLocal, readResult, logger)
+		if healthy {
+			retryDelay = remoteRetryBase
+			continue
 		}
-		cb := New(r, b, 400*time.Millisecond, activity)
-		cb.logger = logger
-		cb.Initialize(run)
-		done := make(chan struct{})
-
-		heart := r.startHeartbeat(run, stop)
-		// Establish the real baseline before accepting commands.
-		var oldReceipts []engine.ReceiptID
-		if cb.Ready() && r.call(run, "ready", nil, &oldReceipts) == nil {
-			// Startup was acknowledged. Future reconnects are not new launches,
-			// including reconnects to a replacement service generation.
-			registration.LaunchID = ""
-			cb.IgnoreReceipts(oldReceipts)
-			if ready != nil {
-				close(ready)
-				ready = nil
-			}
-			go func() { defer close(done); cb.Run(run) }()
-		} else {
-			close(done)
-			stop()
+		if !waitRetry(ctx, nextBackoff()) {
+			return nil
 		}
-		r.runCommands(run, cb)
-		stop()
-		<-done
-		<-heart
-		closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-		_ = r.call(closeCtx, "close", nil, nil)
-		cancel()
 	}
 	return nil
+}
+
+func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), importLocal localImport, readResult localReadResult, logger *slog.Logger) bool {
+	run, stop := context.WithCancel(ctx)
+	r := &Remote{Client: c, Session: session, importLocal: importLocal, readResult: readResult}
+	caps := remoteHostCapabilities(b, importLocal != nil)
+	if err := r.call(run, "capabilities", caps, nil); err != nil {
+		stop()
+		return false
+	}
+	activity := emit
+	if activity == nil {
+		activity = func(ev api.Event) {
+			if ev.Kind == "sent" {
+				_ = r.call(run, "activity", ev, nil)
+			}
+		}
+	}
+	cb := New(r, b, remotePoll, activity)
+	cb.logger = logger
+	done := make(chan struct{})
+
+	heart := r.startHeartbeat(run, stop)
+	// Establish the real baseline before accepting commands.
+	readyOK := false
+	var oldReceipts []engine.ReceiptID
+	if waitForBaseline(run, cb) && r.call(run, "ready", nil, &oldReceipts) == nil {
+		readyOK = true
+		// Startup was acknowledged. Future reconnects are not new launches,
+		// including reconnects to a replacement service generation.
+		registration.LaunchID = ""
+		cb.IgnoreReceipts(oldReceipts)
+		markReady()
+		go func() { defer close(done); cb.Run(run) }()
+	} else {
+		close(done)
+		stop()
+	}
+	startedAt := time.Now()
+	r.runCommands(run, cb)
+	stop()
+	<-done
+	<-heart
+	closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	_ = r.call(closeCtx, "close", nil, nil)
+	cancel()
+	return readyOK && time.Since(startedAt) >= time.Second
+}
+
+func remoteHostCapabilities(b Board, hasLocalImport bool) engine.HostCapabilities {
+	caps := engine.HostCapabilities{
+		ReadFormats:  []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
+		WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
+		ReadFiles:    true,
+		WriteFiles:   true,
+		Observe:      engine.AbilityAvailable,
+		Apply:        engine.AbilityAvailable,
+	}
+	if hasLocalImport && supportsOriginalImageRead(b) {
+		caps.ReadFormats = append(caps.ReadFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
+	}
+	if hasLocalImport && supportsOriginalImages(b) {
+		caps.WriteFormats = append(caps.WriteFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
+	}
+	return caps
 }
 
 func (r *Remote) startHeartbeat(ctx context.Context, stop context.CancelFunc) <-chan struct{} {

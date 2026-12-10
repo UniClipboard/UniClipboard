@@ -591,7 +591,8 @@ func (s *desktopScenario) startNative(migration string) error {
 	if err := os.WriteFile(filepath.Join(s.home, "e2e-owner"), []byte("desktop-e2e"), 0600); err != nil {
 		return err
 	}
-	config := "[history]\nauto_cleanup=false\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nmode='normal'\nlaunch_at_login=false\nstart_in_background=false\nquick_panel_shortcut=''\n"
+	// Native scripts select localized accessibility labels.
+	config := "[history]\nauto_cleanup=false\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage='zh-CN'\nmode='normal'\nlaunch_at_login=false\nstart_in_background=false\nquick_panel_shortcut=''\n"
 	if s.externalBackend {
 		config += "[plugins.instances.\"builtin.tailcat\"]\nenabled=false\n"
 		if err := s.seedExternalPlugin(s.home); err != nil {

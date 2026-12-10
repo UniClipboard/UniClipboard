@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T11:15:24Z",
+  "generatedAt": "2026-12-10T11:46:14Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "coverage": "supported",
@@ -38,7 +38,7 @@
       "width": 1280,
       "height": 780,
       "pixelScale": 2,
-      "durationSec": 4.711601844,
+      "durationSec": 5.140647748,
       "mp4": "audit-light.mp4",
       "gif": "audit-light.gif",
       "screenshots": [
@@ -107,7 +107,7 @@
       "width": 1180,
       "height": 740,
       "pixelScale": 2,
-      "durationSec": 4.475115794000001,
+      "durationSec": 4.677388379,
       "mp4": "settings-light.mp4",
       "gif": "settings-light.gif",
       "screenshots": [

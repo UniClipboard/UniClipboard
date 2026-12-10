@@ -135,17 +135,16 @@ def filter_eligible(specs, suite='all', include_cases=(), include_guests=False):
 
 
 def catalogue(specs):
-    text = '# Desktop E2E cases\n\nGenerated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.\n\n'
-    text += '| Case | Mode | Purpose |\n|---|---|---|\n'
+    text = (
+        '# Desktop E2E cases\n\n'
+        'Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>` '
+        '(disposable-guest cases also require explicit `GUEST=<VM UUID>`).\n'
+        'Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden assertions, and script.\n\n'
+    )
+    text += '| Case | Mode | Env | Purpose |\n|---|---|---|---|\n'
     for s in specs:
-        text += f"| [{s['id']}](#{s['id']}) | {s['mode']} | {s['purpose']} |\n"
-    for s in specs:
-        text += f"\n## {s['id']}\n\n{s['case']}\n"
-        if s['environment'] != 'isolated':
-            text += '\nEnvironment: disposable guest; explicit GUEST=<VM UUID> required.\n'
-        for field in ('steps', 'expected', 'forbidden'):
-            text += f"\n{field.capitalize()}: {s[field]}\n"
-        text += '\n```text\n' + s['script'].split('\n\n', 1)[1].rstrip() + '\n```\n'
+        purpose = s['purpose'].replace('|', r'\|')
+        text += f"| [{s['id']}](cases/{s['id']}.txtar) | {s['mode']} | {s['environment']} | {purpose} |\n"
     return text
 
 

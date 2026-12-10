@@ -158,7 +158,9 @@ English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
 the two Markdown bodies with section-heading markers removed, then runs
 `tools/release/ios_profiles.py testflight-distribute` when
 `IOS_TESTFLIGHT_BETA_GROUPS` is configured. Distribution attaches any configured
-internal Beta groups directly; for external Beta groups, if the current build
+internal Beta groups directly. If the internal group attachment returns HTTP
+422, distribution reads the build's groups again and proceeds only if all
+groups from the request are present. For external Beta groups, if the current build
 is already approved for external testing it attaches the external groups
 without creating a new review submission, if another iOS build
 is already in Beta App Review (`WAITING_FOR_REVIEW` or `IN_REVIEW`) it defers

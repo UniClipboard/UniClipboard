@@ -1,0 +1,198 @@
+package e2e
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/relayserver"
+)
+
+// TestLANDirectMixedRoutes runs four real service processes and the CLI. The
+// Tailcat seam reports direct traffic; the Relay server and storage are local fixtures.
+func TestLANDirectMixedRoutes(t *testing.T) {
+	requireLANProcessFixture(t)
+	t.Setenv("UNIC_RELAY_URL", "")
+	t.Setenv("UNIC_RELAY_ACCESS_KEY", "")
+	relay := relayserver.New(relayserver.Config{KeepaliveInterval: 50 * time.Millisecond})
+	var created, downloads, acks atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/transfers"):
+			created.Add(1)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/_s3/"):
+			downloads.Add(1)
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/ack"):
+			acks.Add(1)
+		}
+		relay.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(relay.Close)
+
+	a, b, c, d := newObservabilityRun(t), newObservabilityRun(t), newObservabilityRun(t), newObservabilityRun(t)
+	a.artifactName, b.artifactName = "lan-route-sender", "lan-route-lan"
+	c.artifactName, d.artifactName = "lan-route-direct", "lan-route-relay"
+	cfg := func(lanEnabled bool) string {
+		return fmt.Sprintf("[telemetry]\nenabled=false\n[sync.lan_direct]\nenabled=%t\n[sync.relay]\nenabled=true\nurl=%q\n", lanEnabled, server.URL)
+	}
+	for i, h := range []*observabilityRun{a, b, c, d} {
+		h.startConfig(t, cfg(i < 2))
+	}
+	t.Cleanup(func() { a.stop(t); b.stop(t); c.stop(t); d.stop(t) })
+	for _, h := range []*observabilityRun{b, c, d} {
+		pairSyncServices(t, a, h)
+	}
+	targetID := func(h *observabilityRun) string {
+		var status api.Status
+		if json.Unmarshal(h.get(t, "/v1/status"), &status) != nil || status.ID == "" {
+			t.Fatal("read fixture node identity")
+		}
+		return status.ID
+	}
+	lanID, directID, relayID := targetID(b), targetID(c), targetID(d)
+	peerReady := func(id string, connected bool, relayReady bool) bool {
+		var status api.Status
+		if json.Unmarshal(a.get(t, "/v1/status"), &status) != nil {
+			t.Fatal("read sender fixture status")
+		}
+		for _, p := range status.Peers {
+			if p.ID == id {
+				return p.Connected == connected && len(p.Bindings) == 1 && (!relayReady || p.Bindings[0].RelayRouteReady)
+			}
+		}
+		return false
+	}
+	a.eventually(t, func() bool {
+		return peerReady(lanID, true, false) && peerReady(directID, true, false) && peerReady(relayID, true, true) &&
+			lanCandidateCount(t, a) == 1 && lanCandidateCount(t, b) == 1
+	})
+	if lanCandidateCount(t, c) != 0 || lanCandidateCount(t, d) != 0 {
+		t.Fatal("LAN-disabled peers introduced candidates")
+	}
+	syncControl(t, a, "path-direct")
+	syncControl(t, c, "path-direct")
+	d.stop(t)
+	a.eventually(t, func() bool { return peerReady(relayID, false, true) })
+
+	payload := strings.Repeat("one operation, three routes\n", 224)
+	op, exit := lanFixtureSendOperation(t, a, []string{lanID, directID, relayID}, payload)
+	if exit != 0 || op.Outcome != engine.OutcomeSuccess || len(op.Targets) != 3 {
+		t.Fatalf("mixed send exit=%d outcome=%s targets=%d", exit, op.Outcome, len(op.Targets))
+	}
+	wantRoutes := map[string]engine.TransportRoute{lanID: engine.RouteLANDirect, directID: engine.RouteP2P, relayID: engine.RouteRelay}
+	wantReceipts := map[string]engine.ReceiptStage{lanID: engine.ReceiptStageRemoteReceived, directID: engine.ReceiptStageRemoteReceived, relayID: engine.ReceiptStageRelayStored}
+	for _, target := range op.Targets {
+		if target.State != engine.TargetSent || target.TransportRoute != wantRoutes[target.TargetID] || target.ReceiptStage != wantReceipts[target.TargetID] {
+			t.Fatalf("unexpected target state=%s route=%s receipt=%s", target.State, target.TransportRoute, target.ReceiptStage)
+		}
+		delete(wantRoutes, target.TargetID)
+	}
+	if len(wantRoutes) != 0 {
+		t.Fatal("expected each selected device exactly once")
+	}
+	if created.Load() != 1 || relay.ActiveTransferCount() != 1 || downloads.Load() != 0 {
+		t.Fatal("Relay must have one stored transfer and no download while its receiver is stopped")
+	}
+	a.eventually(t, func() bool { return hasLANFixtureDirectAudit(t, a, op, directID) })
+	for _, h := range []*observabilityRun{b, c} {
+		h.eventually(t, func() bool { return lanBoardMatches(h, engine.MimeText, []byte(payload)) })
+		if countLANRemoteHistory(t, h) != 1 {
+			t.Fatal("LAN or direct P2P receiver did not commit exactly once")
+		}
+	}
+
+	d.startConfig(t, cfg(false))
+	d.eventually(t, func() bool { return countLANRemoteHistory(t, d) == 1 })
+	a.eventually(t, func() bool { return relay.ActiveTransferCount() == 0 && relay.StoredObjectCount() == 0 })
+	if created.Load() != 1 || downloads.Load() != 1 || acks.Load() != 1 || countLANRemoteHistory(t, d) != 1 || countLANRemoteHistory(t, a) != 0 {
+		t.Fatal("expected one Relay creation, download, acknowledgement and receiver commit with no sender echo")
+	}
+
+	t.Logf("fixture SHA-256: %x", sha256.Sum256([]byte(payload)))
+	t.Log("one operation, three unique targets, lan_direct and direct p2p remote_received, relay_stored until receiver restart")
+	t.Log("three receiver commits, one Relay creation, one download and one acknowledgement, zero pending Relay objects")
+
+	a.run(t, "direct-fallback-from-stale-candidate", func(t *testing.T) {
+		b.cli(t, "config", "set", "sync.lan_direct.enabled", "false")
+		b.eventually(t, func() bool { return lanCandidateCount(t, b) == 0 })
+		if lanCandidateCount(t, a) != 1 || !peerReady(lanID, true, false) {
+			t.Fatal("expected a stale sender candidate and an active Tailcat connection")
+		}
+		fresh := "stale LAN candidate falls back to the connected direct peer"
+		op, exit := lanFixtureSendOperation(t, a, []string{lanID}, fresh)
+		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engine.RouteP2P || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
+			t.Fatal("expected one confirmed direct P2P target after the stale LAN candidate")
+		}
+		a.eventually(t, func() bool { return hasLANFixtureDirectAudit(t, a, op, lanID) })
+		b.eventually(t, func() bool { return lanBoardMatches(b, engine.MimeText, []byte(fresh)) })
+		if countLANRemoteHistory(t, b) != 2 || created.Load() != 1 {
+			t.Fatal("fallback must commit once and leave the Relay untouched")
+		}
+		t.Log("stale LAN candidate fell back to direct P2P and committed once without another Relay transfer")
+	})
+	if t.Failed() {
+		return
+	}
+
+	a.run(t, "derp-fallback-with-and-without-relay", func(t *testing.T) {
+		syncControl(t, a, "path-derp")
+		a.eventually(t, func() bool { return peerReady(directID, true, true) })
+		viaRelay := strings.Repeat("relay preferred over DERP compatibility\n", 160)
+		target, exit := lanFixtureSend(t, a, directID, viaRelay)
+		if exit != 0 || target.TransportRoute != engine.RouteRelay || target.ReceiptStage != engine.ReceiptStageRelayStored {
+			t.Fatal("expected Relay to precede the active DERP compatibility path")
+		}
+		c.eventually(t, func() bool { return countLANRemoteHistory(t, c) == 2 })
+		a.eventually(t, func() bool { return relay.ActiveTransferCount() == 0 && relay.StoredObjectCount() == 0 })
+		if created.Load() != 2 || downloads.Load() != 2 || acks.Load() != 2 {
+			t.Fatal("DERP fallback did not create and consume one additional Relay transfer")
+		}
+
+		a.cli(t, "config", "set", "sync.relay.enabled", "false")
+		legacy := "DERP compatibility path remains available with Relay disabled"
+		op, exit := lanFixtureSendOperation(t, a, []string{directID}, legacy)
+		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engine.RouteP2P || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
+			t.Fatal("expected the existing P2P compatibility path while Relay is disabled")
+		}
+		a.eventually(t, func() bool { return hasLANFixturePathAudit(t, a, op, directID, "derp") })
+		c.eventually(t, func() bool { return lanBoardMatches(c, engine.MimeText, []byte(legacy)) })
+		if countLANRemoteHistory(t, c) != 3 || created.Load() != 2 {
+			t.Fatal("DERP compatibility must commit once and leave the disabled Relay untouched")
+		}
+		t.Log("active DERP selected Relay when eligible and delivered over DERP after Relay was disabled")
+	})
+}
+
+func hasLANFixtureDirectAudit(t *testing.T, sender *observabilityRun, op engine.Operation, directID string) bool {
+	return hasLANFixturePathAudit(t, sender, op, directID, "direct")
+}
+
+func hasLANFixturePathAudit(t *testing.T, sender *observabilityRun, op engine.Operation, targetID, path string) bool {
+	t.Helper()
+	var traces engine.AuditListResult
+	if json.Unmarshal(sender.get(t, "/v1/audit/traces?history_id="+string(op.HistoryID)), &traces) != nil {
+		t.Fatal("read send audit summaries")
+	}
+	for _, trace := range traces.Traces {
+		var detail engine.AuditTraceDetail
+		if json.Unmarshal(sender.get(t, "/v1/audit/traces/"+trace.TraceID), &detail) != nil {
+			t.Fatal("read send audit steps")
+		}
+		for _, step := range detail.Steps {
+			if step.Type == "sync.target_route" && step.Meta != nil && step.Meta.TargetID == targetID &&
+				step.Meta.Route == string(engine.RouteP2P) && step.Meta.TransportPath == path {
+				return true
+			}
+		}
+	}
+	return false
+}

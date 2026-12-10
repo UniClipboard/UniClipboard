@@ -295,7 +295,7 @@ func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard
 				if err := os.MkdirAll(dir, 0o700); err != nil {
 					return err
 				}
-				cfg := fmt.Sprintf("device_name=%q\n[telemetry]\nenabled=false\n[sync.relay]\nenabled=true\nurl=%q\n", name, server.URL)
+				cfg := fmt.Sprintf("device_name=%q\n[telemetry]\nenabled=false\n[sync.lan_direct]\nenabled=false\n[sync.relay]\nenabled=true\nurl=%q\n", name, server.URL)
 				if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfg), 0o600); err != nil {
 					return err
 				}
@@ -313,6 +313,9 @@ relay-route alpha online
 
 # The sender stores two pending transfers while the receiver process is gone.
 node-stop beta TERM
+# Begin with the persisted Relay route after dropping the old Tailcat session.
+node-stop alpha TERM
+node-start alpha
 relay-route alpha offline
 u alpha send --to all --json process-marker-one
 stdout '"receipt_stage":"relay_stored"'

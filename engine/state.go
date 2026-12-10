@@ -332,6 +332,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	}()
 	defer func() {
 		e.syncPeerStates() // after unlocking: publish peer policies
+		e.reconcileLAN(false)
 		if e.relay != nil {
 			e.relay.reconcile()
 		}
@@ -352,7 +353,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		return e.settingsLocked(), nil
 	}
 	toggled := value.Sync.Enabled != e.settings.Value.Sync.Enabled
-	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Files || !value.Sync.Enabled
+	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Enabled
 	storageChanged = value.Storage != e.settings.Value.Storage
 	e.storageLimit.Store(value.Storage.MaxBytes)
 	e.settings = SettingsState{Revision: e.settings.Revision + 1, Value: value}
@@ -363,7 +364,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	}
 	for _, b := range e.peerProcs {
 		if b.lan != nil && (lanDisabled || !e.policyLocked(b.id).Files) {
-			b.lan.stop()
+			b.lan.stop(!lanDisabled)
 		}
 	}
 	if !req.Value.Sync.Enabled && (e.ticket == nil || e.ticket.history == "") {

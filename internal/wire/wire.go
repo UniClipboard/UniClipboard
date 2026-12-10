@@ -48,6 +48,7 @@ const (
 	CapOriginalImagesV2   = "original_images_v2"
 	CapLargeFiles         = "large_files"
 	CapLanDirect          = "lan_direct_v1"
+	CapLANEndpoint        = "lan_endpoint_v1"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"

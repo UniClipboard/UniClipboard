@@ -187,12 +187,15 @@ func TestExplicitSendPriorityAndRelayCatchupE2E(t *testing.T) {
 	})
 	directAutomatic := capture("automatic-p2p-body", strings.Repeat("p2p-body", 8192))
 	waitGate(bodyStarted, "automatic P2P body started")
+	if active := waitTarget(directAutomatic, engine.TargetSending, "automatic send uses P2P"); active.TransportRoute != engine.RouteP2P {
+		t.Fatalf("expected active automatic send over P2P, got %+v", active)
+	}
 
 	const recoveredExplicit = "explicit-recovers-after-p2p-cancel"
 	afterDisconnect := submit(recoveredExplicit)
-	target = waitTarget(afterDisconnect, engine.TargetQueued, "explicit queued on the current P2P session")
-	if target.TransportRoute != engine.RouteP2P {
-		t.Fatalf("expected explicit initially routed over P2P, got %+v", target)
+	target = waitTarget(afterDisconnect, engine.TargetQueued, "explicit queued behind the automatic send")
+	if target.TransportRoute != "" {
+		t.Fatalf("expected route selection to wait for the explicit send slot, got %+v", target)
 	}
 	waitUntil(t, 5*time.Second, "preempted body closes the P2P session", func() bool {
 		devices, _ := sender.ListDevices(ctx)

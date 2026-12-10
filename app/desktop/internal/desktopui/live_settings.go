@@ -171,7 +171,7 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 			toggle("enabled", d.tr("启用同步"), d.tr("控制所有同步后端的发送与接收。"), &cfg.Sync.Enabled, false, false)
 			dim := !cfg.Sync.Enabled
 			toggle("automatic", d.tr("自动同步"), d.tr("复制内容后自动发送给已授权设备。"), &cfg.Sync.Automatic, dim, false)
-			toggle("lan-direct", d.tr("局域网大文件直传"), d.tr("在局域网内向已授权设备手动发送大文件。"), &cfg.Sync.LanDirect.Enabled, dim, false)
+			toggle("lan-direct", d.tr("局域网直传"), d.tr("在局域网内与已授权设备同步剪贴板或发送大文件。"), &cfg.Sync.LanDirect.Enabled, dim, false)
 			toggle("restore", d.tr("使用历史时同步"), d.tr("再次应用本机历史条目后发送一次。"), &cfg.Sync.OnRestore, dim, false)
 			toggle("files", d.tr("同步文件"), d.tr("允许在设备之间发送和接收文件。"), &cfg.Sync.Files, dim, false)
 			toggle("directoryAutomatic", d.tr("自动同步目录"), d.tr("默认关闭。开启后，每次复制目录都会扫描并发送。"), &cfg.Sync.Directories.Automatic, dim, false)

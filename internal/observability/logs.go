@@ -129,10 +129,10 @@ func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
 	case "result":
 		return a, v == "started" || v == "cancelled" || v == "superseded"
 	case "route":
-		return a, v == "p2p" || v == "relay" || v == "hybrid"
+		return a, v == "p2p" || v == "relay" || v == "hybrid" || v == "lan_direct"
 	case "reason":
 		switch v {
-		case "no_session", "session_lost", "idle_probe_timeout", "stream", "small_payload", "chunk_window",
+		case "no_session", "no_direct_session", "session_lost", "idle_probe_timeout", "stream", "small_payload", "chunk_window", "local",
 			"recent_stall", "progress_stall", "verification_timeout", "offer_failed", "offer_timeout", "chunk_failed", "disconnected",
 			"p2p_failed", "relay_failed", "receiver_bytes", "remote_receipt":
 			return a, true

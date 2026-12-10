@@ -540,7 +540,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `desktop.start_in_background` | `false` | Normal login startup only: true omits the GUI, false opens it. Manual activation always opens the GUI; explicit `--background` always omits it after setup. |
 | `desktop.notifications.enabled` | `true` | Master switch for native Desktop system notifications; applies immediately without a restart. In-app badges and prompts remain visible. |
 | `desktop.notifications.device_pairing` | `true` | Send system notifications when a device requests to join or add a sync path; applies immediately without a restart. |
-| `sync.enabled` | `true` | Pause content sends and receives. Keep connections and local history. |
+| `sync.enabled` | `true` | Pause content sends and receives. Keep Tailcat connectivity and local history. Close LAN Direct listeners and connections while paused. |
 | `sync.automatic` | `true` | Send new observed copies. Local history, manual sends, receives, and Actions remain independent. |
 | `sync.on_restore` | `false` | After a successful explicit history restore, dispatch the restored content once. |
 | `sync.directories.automatic` | `false` | Prepare and send directory copies automatically; explicit send remains available. |
@@ -550,7 +550,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.access_key` | Empty | Write-only manual scoped Cloud API key (`uc_ak_...`) or self-hosted `X-Unic-Relay-Key`; hidden in official UI when `url` is empty, cleared on URL change when omitted, and never returned in status or backups. |
 | `sync.relay.max_bytes` | `"25MiB"` | Per-transfer Relay ciphertext limit, up to 100 MiB. |
 | `sync.cross_network_file_max_bytes` | `"100MiB"` | Bound combined file bytes in cross-network sync. Zero disables file batches. |
-| `sync.lan_direct.enabled` | `true` | Persist the LAN Direct preference. |
+| `sync.lan_direct.enabled` | `true` | Allow authorized devices to sync clipboard content and send selected large files over the local network. |
 | `storage.inbox` | Empty | Empty selects the operating system Downloads directory's `Unic` child. Changes take effect after restart. |
 | `storage.max_bytes` | `"4GiB"` | Share a live budget across managed storage, from 1 GiB to 8 GiB. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |
@@ -632,7 +632,7 @@ When a user copies a file that exceeds the cross-network file limit, the file st
 Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
 The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
-The transfer center shows LAN Direct for these sends and receives and derives transfer speed from the current operation's byte counters. Audit shows the LAN data route separately from the paired session.
+The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the actual route for each attempt.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership

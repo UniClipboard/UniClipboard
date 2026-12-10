@@ -60,6 +60,7 @@ func configureDaemon(o *host.Options) error {
 		if e != nil {
 			return e
 		}
+		tr.dialTimeout = os.Getenv("UNIC_E2E_SYNC_DIAL_TIMEOUT") == "1"
 		o.Transport = tr
 		syncFixtureTransport = tr
 		o.Observability.Now = syncFixtureNow
@@ -72,7 +73,7 @@ func daemonTestRoutes(ctx context.Context, mux *http.ServeMux, n *host.Node, soc
 	}
 	if os.Getenv("UNIC_E2E_DIAGNOSTICS") == "1" {
 		testDiagnosticRoutes(mux, n)
-		syncFixtureRoutes(mux)
+		syncFixtureRoutes(mux, n)
 	}
 	if d := os.Getenv("UNIC_MOCK_CLIPBOARD_DIR"); d != "" {
 		directoryTestRoutes(mux, n)

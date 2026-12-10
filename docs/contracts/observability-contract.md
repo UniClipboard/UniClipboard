@@ -223,7 +223,7 @@ The built-in peer-session backend also emits `sync.transfer` at local `DEBUG` le
 Engine emits `sync.peer_send` at local `INFO` level. It uses the bounded local log queue and stays outside the remote OTLP log bridge. Each entry carries the backend category, content kind, and `duration_ms` as a non-negative decimal string.
 
 - `stage=queue` measures time from enqueue and reports `started`, `cancelled`, or `superseded`.
-- `stage=route` measures time from the start of the queue worker. It reports the selected `p2p`, `relay`, or `hybrid` route and a finite decision reason, such as `idle_probe_timeout`, `progress_stall`, or `relay_failed`.
+- `stage=route` measures time from the start of the queue worker. It reports the selected `lan_direct`, `p2p`, `relay`, or `hybrid` route and a finite decision reason, such as `local`, `no_direct_session`, or `progress_stall`.
 - `stage=first_progress` reports once per target when the sender first observes increasing receiver bytes or a verified commit receipt. It measures time from the start of the queue worker. `reason` is `receiver_bytes` or `remote_receipt`. Chunk continuation can observe increasing ciphertext bytes before a complete chunk is verified. The route can be absent when a queried receipt leaves the delivering route unknown.
 
 Queue, route, and receiver progress logs carry categories and timings without device identifiers, addresses, filenames, paths, credentials, or payloads.

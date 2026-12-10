@@ -221,7 +221,25 @@ Directory selection references, preparation, manifests, file-policy grouping, bo
 
 ## LAN Direct control and data
 
-The built-in peer-session backend advertises `lan_direct_v1` when the host installs a LAN Direct handler. Both ends negotiate the capability in wire version 1. Frames travel on the exact currently authorized peer session. A replacement session does not inherit an active transfer. The sender and receiver use the same 32-character lowercase hexadecimal transfer ID for all frames. Control frames use the common wire envelope and a 4 KiB LAN control limit.
+The built-in peer-session backend advertises `lan_direct_v1` when the host installs a LAN Direct handler. With endpoint exchange installed, it also advertises `lan_endpoint_v1`. Both ends must negotiate the corresponding capabilities in wire version 1. A peer that supports only `lan_direct_v1` uses the exact current authorized Tailcat session for file control. A replacement control connection does not inherit an active file transfer.
+
+### Endpoint exchange and authentication
+
+`lan_endpoint` carries `addrs`, `cert_fp` and `expires_at_ms`. The address list contains up to 16 distinct literal private IPv4 or IPv6 ULA endpoints. The pin encodes the SHA-256 digest of the TLS leaf as 32 bytes in unpadded base64url. The expiry is Unix milliseconds. Exchange occurs on the exact authorized Tailcat session after negotiation. The Engine associates the candidate with the device, local binding ID and trust revision.
+
+The local control endpoint uses a runtime key with a 24-hour certificate lifetime. The endpoint listens on at most six eligible LAN addresses. Candidate dialing checks that the remote address lies on an eligible local subnet. The control connection uses TLS 1.3, mutual certificate pinning and the `unic-lan-control/1` ALPN. The dialer requires the selected peer's pin. The listener requires a pin that resolves to one authorized candidate. A fixed `UNICLANCTL1` confirmation follows successful server-side authentication before the dialer sends any transfer frame. Connection setup has a 1.5-second budget. The Engine bounds pending sockets and active control connections.
+
+The listener and candidate cache are runtime state. A usable candidate survives Tailcat disconnect and a change limited to WAN reachability. An applicable LAN address or interface change invalidates the candidates. Restart, suspension and disabling sync or LAN Direct close the listener and its connections. Revoking a binding evicts the affected candidate and closes its connections. A changed or expired endpoint needs a new authenticated exchange. The Engine checks the current binding and revision before accepting LAN work. Addresses and credentials stay out of logs, audit, user-visible errors and public diagnostics.
+
+### Ordinary clipboard on LAN
+
+The authenticated local stream carries one ordinary framed `clip` and its parts. It preserves the wire ID, content view hash, send intent and send sequence. It applies the existing body I/O inactivity bounds. The Engine uses shared send authorization, receive admission and commit rules for clipboard content, including ordinary file policy and destination. The receiver reports the result with `clip_ack` on the same stream. `remote_received` confirms the receive result and does not assert a native clipboard write.
+
+If the sender loses the receipt after send authorization, it can open another authenticated local stream and use `lan_clip_result_query` with the original `id` and `hash`. The receiver checks the retained ordinary deduplication result for that sender, ID and view. It returns `clip_ack` with `received` for a processed receive or `failed` when it cannot establish the result. The lookup cannot trigger another body or clipboard application. An unavailable result leaves delivery unconfirmed.
+
+### File control
+
+The sender selects an authenticated LAN control connection or the legacy authorized Tailcat session before sending a file offer. The sender and receiver use the same 32-character lowercase hexadecimal transfer ID for all frames. File control frames use the common wire envelope and a 4 KiB LAN control limit.
 
 | Frame | Fields and transition |
 |---|---|
@@ -229,7 +247,10 @@ The built-in peer-session backend advertises `lan_direct_v1` when the host insta
 | `lan_accept` | Receiver sends its candidate addresses and certificate fingerprint after admission, or declines with `sync_disabled`, `files_disabled`, `disk_full`, `busy`, `rejected`, or `unsupported`. |
 | `lan_dial_fallback` | Receiver asks the sender to initiate the LAN connection in the other direction. |
 | `lan_complete` | Receiver sends `status: received` after verified publication and history and deduplication commit. A repeated offer for a committed ID can receive the same result. |
+| `lan_result_query` | Sender asks for the retained result of the original ID on an authenticated LAN control connection. The receiver returns `lan_complete` for a retained commit or `lan_accept` with `reason: rejected` when the receive has ended without a retained commit. An active receive can exhaust the query deadline without a reply. |
 | `lan_cancel` | Either end can end the transfer with `user_cancelled`, `source_changed`, `lan_unreachable`, or `disk_full`. |
+
+The receiver checks a retained commit before admitting a repeated offer to the file destination. The result query uses the same deduplication record and does not start another receive. A connection failure after an offer does not trigger a second body on another route. The sender leaves delivery unconfirmed if lookup cannot recover the commit receipt.
 
 The sender waits up to 20 seconds for the offer decision. Offers carry at most 16 literal private IPv4 or IPv6 ULA candidates. The data endpoint filters candidates to eligible local interface subnets and opens at most six listeners. The receiver first attempts four direct TCP connections to the sender. If that fails, the sender connects to the receiver and writes a transfer ID and token binding before reversing the HTTP/2 roles. Establishment has a 1.5-second budget in each direction. Data connections use TLS 1.3 with mutual SHA-256 leaf certificate pinning and HTTP/2 ALPN. The endpoints keep the ephemeral key pairs in memory for one transfer. A certificate allows reconnection for up to 24 hours after issuance. Every HTTP request carries the transfer token as a Bearer credential. Certificate fingerprints and transfer tokens encode 32 bytes as unpadded base64url. The payload uses the negotiated LAN connection set. DERP and Cloud Relay can never carry it. Candidate addresses, fingerprints and tokens stay out of logs, diagnostics, audit and public errors.
 
@@ -245,7 +266,7 @@ Each chunk GET and batch POST carries one `X-Unic-Verified-Bytes` header with th
 
 A chunk or batch error detected after streaming starts can report `source_changed` in the `X-Unic-Error` trailer. A chunk can also report that error in a 409 response before streaming. Batch status `0` marks a file record with bytes and a digest. Status `1` reports a source change before any file bytes for that record.
 
-The sender waits 60 seconds for transfer progress or a receipt. Opening a source file and completing a file body or chunk refresh this timer. The receiver can reconnect once when the pull reports that the data path is unavailable. This reconnect uses the same authenticated session and transfer ID. Persistent checkpoints support a later explicit send. See the [directory content contract](directory-contract.md#lan-direct-preparation-and-receive) for staging, path validation and resume ownership.
+The sender waits 60 seconds for transfer progress or a receipt. Opening a source file and completing a file body or chunk refresh this timer. The receiver can reconnect once when the pull reports that the data path is unavailable. This reconnect uses the same active control connection and transfer ID. Persistent checkpoints support a later explicit send. See the [directory content contract](directory-contract.md#lan-direct-preparation-and-receive) for staging, path validation and resume ownership.
 
 ## Source application metadata
 

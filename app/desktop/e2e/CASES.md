@@ -157,7 +157,7 @@ acceptance startup audit-perf-persistence
 
 Exact audit performance pulses and FIFO
 
-Steps: Launch 12 real nonvisual Cue and Stack role processes in alternation and inspect every start, exit and idle gap. Keep one real Stack PID alive, then issue 350 synthetic register/unregister pairs against its local Audit process API to exceed 1,024 events without waiting for 5-second samples.
+Steps: Launch 12 real nonvisual Cue and Stack role processes in alternation and inspect every start, exit and idle gap. Keep one real Stack PID alive, then issue 350 synthetic register/unregister pairs against its local Audit process API to exceed 1,024 events without waiting for 5-second samples. Freeze elapsed time inside the isolated service during the synthetic burst to force equal millisecond timestamps. Resume the clock before querying the results.
 
 Expected: Each role has six separate nonzero memory pulses with zero CPU and memory between sessions; the final GET keeps exactly the newest 1,024 event positions with nondecreasing real-millisecond timestamps. Same-millisecond Stack start and exit events keep separate zero/nonzero positions; the final timestamp never exceeds generated_ms, and an extra pair advances the FIFO by event position even if its first millisecond is unchanged. Each GET projects absolute milliseconds from its generated_ms, so cross-request identity uses event positions and series values. The live unicd and Stack rows remain current, unicd has a left-window memory baseline, and every total series value equals the sum of returned plugin values.
 

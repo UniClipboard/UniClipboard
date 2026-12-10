@@ -110,6 +110,7 @@ type Engine struct {
 	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by mu
 	syncMu             sync.Mutex                  // orders writes of a record's sync summary
 	recv               []*receipt                  // the received list, oldest first
+	clipboardEcho      []clipboardEchoReceipt      // recent paired peer fingerprints, oldest first
 	recvReserved       int                         // list slots set aside for receives being stored; guarded by mu
 	recvTimer          *time.Timer
 	histTimer          *time.Timer // next expiry sweep; guarded by mu
@@ -570,6 +571,7 @@ func (e *Engine) stopRun(ctx context.Context) error {
 	e.runCancel = nil
 	e.runtimeGeneration.Store(0)
 	e.netUp = false
+	e.clipboardEcho = nil
 	for _, b := range e.peerProcs {
 		if b.lan != nil {
 			b.lan.stop(false)

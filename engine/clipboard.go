@@ -41,6 +41,9 @@ type Observation struct {
 	// LocalOnly retains an ambiguous post-write change under the ordinary
 	// history policy without dispatching it to a sync backend.
 	LocalOnly bool `json:",omitempty"`
+	// UserInitiated skips recent peer content matching for an explicit
+	// clipboard read and retries a baseline kept local by that comparison.
+	UserInitiated bool `json:",omitempty"`
 	// CancelOnContext binds new submission work to the host's cancellation
 	// context. A duplicate observation does not acquire work it did not start.
 	CancelOnContext bool `json:",omitempty"`
@@ -121,11 +124,12 @@ type ApplyResult struct {
 // ---- state ----
 
 type observation struct {
-	epoch          string
-	seq            uint64
-	baseline       string // content key of the clipboard as last seen; "" is empty
-	baselineCopyID string
-	last           *obsRecord
+	epoch            string
+	seq              uint64
+	baseline         string // content key of the clipboard as last seen; "" is empty
+	baselineCopyID   string
+	baselinePeerEcho bool // the recent peer comparison kept this baseline local
+	last             *obsRecord
 }
 
 type obsRecord struct {
@@ -138,6 +142,7 @@ type obsRecord struct {
 	key             string
 	copyID          string
 	localOnly       bool
+	userInitiated   bool
 	finished        bool // guarded by Engine.mu
 }
 
@@ -276,7 +281,7 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 	defer release()
 	if o.Epoch == "" || len(o.Epoch) > 64 || o.Sequence == 0 || len(o.CopyID) > 128 ||
 		(o.Mode != ObserveBaseline && o.Mode != ObserveChange) ||
-		(o.Mode != ObserveChange && (o.AppliedToken != "" || o.LocalOnly)) || (o.LocalOnly && o.AppliedToken != "") {
+		(o.Mode != ObserveChange && (o.AppliedToken != "" || o.LocalOnly || o.UserInitiated)) || (o.LocalOnly && o.AppliedToken != "") {
 		return ObservationResult{}, newErr(CodeInvalidArgument, "invalid observation")
 	}
 	// Only admission is serialized with application; processing/waiting is not.
@@ -317,7 +322,7 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 
 func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*obsRecord, *Error) {
 	params := sha256.Sum256([]byte(string(o.Mode) + "\x00" + string(o.LeaseID) + "\x00" + string(o.AppliedToken) +
-		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly)))
+		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly) + "\x00" + strconv.FormatBool(o.UserInitiated)))
 	ob := &e.obs
 	if record, err := e.checkObservationLocked(o, params); record != nil || err != nil {
 		return record, err
@@ -335,11 +340,14 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 	if pendingDifferent && ob.last.directoryCancel != nil {
 		ob.last.directoryCancel()
 	}
-	record := &obsRecord{seq: o.Sequence, params: params, done: make(chan struct{}), key: key, copyID: o.CopyID, localOnly: o.LocalOnly}
+	record := &obsRecord{seq: o.Sequence, params: params, done: make(chan struct{}), key: key, copyID: o.CopyID, localOnly: o.LocalOnly, userInitiated: o.UserInitiated}
 	finish := func(d Disposition) (*obsRecord, *Error) {
 		record.result = ObservationResult{Disposition: d}
 		record.finished = true
 		e.obs.epoch, e.obs.seq, e.obs.baseline, e.obs.last = o.Epoch, o.Sequence, key, record
+		if d != DispUnchanged {
+			e.obs.baselinePeerEcho = false
+		}
 		if d != DispUnchanged || o.CopyID != "" {
 			e.obs.baselineCopyID = o.CopyID
 		}
@@ -360,7 +368,7 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 	// Another report of the same native snapshot shares in-flight work. The
 	// latest sequence is the one retained for idempotent observation retries.
 	if pending && !pendingDifferent && o.CopyID != "" {
-		if o.LocalOnly != ob.last.localOnly {
+		if o.LocalOnly != ob.last.localOnly || o.UserInitiated != ob.last.userInitiated {
 			return nil, newErr(CodeConflict, "that copy is already being observed under another policy")
 		}
 		ob.seq, ob.last.seq, ob.last.params = o.Sequence, o.Sequence, params
@@ -369,7 +377,8 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 	// A new copy or return from an intervening observation can have the same
 	// bytes as the baseline. A local-only change without identity is retained.
 	newCopy := o.CopyID != "" && o.CopyID != ob.baselineCopyID
-	if key == ob.baseline && !pendingDifferent && !newCopy && (!o.LocalOnly || o.CopyID != "") {
+	userRetriesPeerEcho := o.UserInitiated && ob.baselinePeerEcho
+	if key == ob.baseline && !pendingDifferent && !newCopy && !userRetriesPeerEcho && (!o.LocalOnly || o.CopyID != "") {
 		return finish(DispUnchanged)
 	}
 	if c == nil {
@@ -407,10 +416,11 @@ func (e *Engine) checkObservationLocked(o Observation, params [32]byte) (*obsRec
 
 func (e *Engine) startObservationSubmissionLocked(ctx context.Context, o Observation, c *contentObj, record *obsRecord) (*obsRecord, *Error) {
 	req := SubmitRequest{
-		RequestID: RequestID("obs:" + string(e.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
-		LeaseID:   o.LeaseID,
-		Origin:    OriginClipboard,
-		localOnly: o.LocalOnly,
+		RequestID:     RequestID("obs:" + string(e.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
+		LeaseID:       o.LeaseID,
+		Origin:        OriginClipboard,
+		localOnly:     o.LocalOnly,
+		userInitiated: o.UserInitiated,
 	}
 	lifetime := context.Background()
 	if o.CancelOnContext {
@@ -444,7 +454,7 @@ func (e *Engine) finishObservation(epoch string, record *obsRecord, entry *submi
 		resultCode = legacy.Code
 	}
 	switch {
-	case record.localOnly && entry.err == nil:
+	case entry.localOnly && entry.err == nil:
 		result.Disposition = DispLocalOnly
 	case resultCode == "":
 		result.Disposition, result.OperationID = DispSubmitted, entry.id
@@ -461,6 +471,7 @@ func (e *Engine) finishObservation(epoch string, record *obsRecord, entry *submi
 	record.result, record.err, record.finished = result, failure, true
 	if failure == nil && e.obs.epoch == epoch && e.obs.seq == record.seq && e.obs.last == record && e.life == LifecycleRunning && e.runtime == RuntimeActive {
 		e.obs.baseline, e.obs.baselineCopyID = record.key, record.copyID
+		e.obs.baselinePeerEcho = entry.localOnly && !record.localOnly
 	}
 	close(record.done)
 	e.mu.Unlock()
@@ -736,6 +747,7 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		}
 		if observing {
 			e.obs.seq, e.obs.baseline, e.obs.baselineCopyID, e.obs.last = r.Sequence, key, r.CopyID, nil
+			e.obs.baselinePeerEcho = false
 		}
 		if t.automatic && t.rc != nil && t.rc.PeerID != "" && t.rc.SendSeq > e.lastAutoAppliedSeq[t.rc.PeerID] {
 			if e.lastAutoAppliedSeq == nil {

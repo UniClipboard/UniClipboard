@@ -1468,13 +1468,14 @@ func (m *Engine) RunAction(token *CancelToken, reqJSON string) (string, error) {
 // ---- Clipboard Observe / Apply Anti-Loopback ----
 
 type observeReqDTO struct {
-	Epoch        string             `json:"epoch"`
-	Sequence     json.RawMessage    `json:"sequence"`
-	Mode         engine.ObserveMode `json:"mode"`
-	LeaseID      engine.LeaseID     `json:"lease_id,omitempty"`
-	AppliedToken engine.ApplyToken  `json:"applied_token,omitempty"`
-	CopyID       string             `json:"copy_id,omitempty"`
-	LocalOnly    bool               `json:"local_only,omitempty"`
+	Epoch         string             `json:"epoch"`
+	Sequence      json.RawMessage    `json:"sequence"`
+	Mode          engine.ObserveMode `json:"mode"`
+	LeaseID       engine.LeaseID     `json:"lease_id,omitempty"`
+	AppliedToken  engine.ApplyToken  `json:"applied_token,omitempty"`
+	CopyID        string             `json:"copy_id,omitempty"`
+	LocalOnly     bool               `json:"local_only,omitempty"`
+	UserInitiated bool               `json:"user_initiated,omitempty"`
 }
 
 // ObserveClipboard reports a baseline or change observation from the host clipboard.
@@ -1501,6 +1502,7 @@ func (m *Engine) ObserveClipboardWithToken(token *CancelToken, reqJSON string) (
 		AppliedToken:    dto.AppliedToken,
 		CopyID:          dto.CopyID,
 		LocalOnly:       dto.LocalOnly,
+		UserInitiated:   dto.UserInitiated,
 		CancelOnContext: token != nil,
 	})
 	if err != nil {

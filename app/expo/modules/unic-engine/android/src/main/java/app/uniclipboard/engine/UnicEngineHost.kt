@@ -1204,6 +1204,7 @@ internal object UnicEngineHost {
         .put("sequence", nextSeq.toString())
         .put("mode", "change")
         .put("lease_id", leaseID)
+      if (explicit) obsReq.put("user_initiated", true)
       if (copyID != null) obsReq.put("copy_id", copyID)
       val res = if (sendToken == null) {
         eng.observeClipboard(obsReq.toString())

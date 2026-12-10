@@ -187,10 +187,11 @@ type relayAssemblyOutcome struct {
 }
 
 type relaySendResult struct {
-	state          TargetState
-	receiptStage   ReceiptStage
-	route          TransportRoute
-	possibleCommit bool
+	state               TargetState
+	receiptStage        ReceiptStage
+	route               TransportRoute
+	possibleCommit      bool
+	canUseCompatibility bool
 }
 
 func asmKey(senderID, transferID string) string { return senderID + ":" + transferID }
@@ -2075,7 +2076,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	started := time.Now()
 	e := b.e
 	if plan.rejection != nil {
-		return relaySendResult{}, plan.rejection
+		return relaySendResult{canUseCompatibility: true}, plan.rejection
 	}
 	if err := ctx.Err(); err != nil {
 		return relaySendResult{}, ctxErr(err)
@@ -2093,7 +2094,16 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return relaySendResult{}, rerr
 	}
 	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
-		return relaySendResult{}, newErr(CodeSyncDisabled, "sync is paused")
+		return relaySendResult{canUseCompatibility: syncSettings.Enabled}, newErr(CodeSyncDisabled, "sync is paused")
+	}
+	policy := e.policyOf(b.id)
+	if !plan.view.manual {
+		policy = applyBindingSendPolicy(policy, b.bindingPolicy(plan.peerID))
+	}
+	for _, part := range plan.view.set.parts {
+		if !syncAllowsPart(part, policy) {
+			return relaySendResult{}, newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
+		}
 	}
 	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
 		return relaySendResult{}, lerr
@@ -2104,7 +2114,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	plan.effectiveMax = min(plan.effectiveMax, relayMaxBytes(syncSettings.Relay))
 	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
 	if !ok {
-		return relaySendResult{}, retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))
+		return relaySendResult{canUseCompatibility: true}, retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))
 	}
 	checked := time.Now()
 
@@ -2120,7 +2130,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 	bodyBytes := relayBodySize(plan.clip)
 	if bodyBytes > plan.effectiveMax {
-		return relaySendResult{}, newErr(CodeLimitExceeded, "content exceeds relay size limit")
+		return relaySendResult{canUseCompatibility: true}, newErr(CodeLimitExceeded, "content exceeds relay size limit")
 	}
 	plainTotal := int64(len(hdrBytes)) + bodyBytes
 	chunkSize, totalChunks, err := relaycrypto.ChunkParams(plainTotal)
@@ -2128,7 +2138,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return relaySendResult{}, newErr(CodeLimitExceeded, "content too large for relay chunking")
 	}
 	if plainTotal+int64(totalChunks)*relaycrypto.GCMTagSize > plan.effectiveMax {
-		return relaySendResult{}, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
+		return relaySendResult{canUseCompatibility: true}, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 	bodies, err := e.relayChunkBodies(plan, chunkSize, totalChunks, plainTotal)
 	if err != nil {
@@ -2177,7 +2187,9 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		createResp, err = cli.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, prep)
 	}
 	if err != nil {
-		return relaySendResult{}, err
+		var rejected *relayclient.Error
+		denied := errors.As(err, &rejected) && (rejected.Status == 413 || rejected.Status == 429)
+		return relaySendResult{canUseCompatibility: denied}, err
 	}
 	if totalChunks == 1 && (createResp.UploadMode == "inline" || createResp.UploadMode == "direct") {
 		h.ReportProgress(plan.key, "", TransferProgress{BytesSent: plan.view.set.total, TotalBytes: plan.view.set.total, PartCount: len(plan.view.set.parts)})

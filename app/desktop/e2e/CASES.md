@@ -369,9 +369,9 @@ ui-click button 设置
 ui-click listItem 同步
 ui-value popUpButton 跨网文件同步上限 '100 MiB（默认）'
 config-equals sync.cross_network_file_max_bytes 104857600
-ui-enabled switch 局域网大文件直传
+ui-enabled switch 局域网直传
 config-equals sync.lan_direct.enabled true
-ui-click switch 局域网大文件直传
+ui-click switch 局域网直传
 config-equals sync.lan_direct.enabled false
 ui-enabled switch 自动同步目录
 ui-click switch 自动同步目录
@@ -1324,10 +1324,16 @@ Forbidden: Personal data or credentials, system clipboard access, implicit compl
 
 ```text
 start-setup complete
-ui-wait text '欢迎使用 Unic'
+ui-wait text '一切就绪'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
-ui-wait button '暂不迁移'
-ui-click button '暂不迁移'
+ui-wait button '暂不迁移，直接进入'
+ui-click button '暂不迁移，直接进入'
 history-count 0
 ui-wait button 设置
 ui-click button 设置
@@ -1345,7 +1351,7 @@ ui-wait textField 'v1 口令'
 ui-set textField 'v1 口令' fixture-passphrase
 ui-enabled button '解锁并继续'
 ui-click button '解锁并继续'
-ui-wait text '正在导入记录'
+ui-wait text '正在导入历史'
 ui-click button '停止迁移'
 ui-wait text '迁移已停止'
 service-absent
@@ -1383,12 +1389,19 @@ Forbidden: Personal profiles, system credential access, actual clipboard access,
 
 ```text
 start-setup complete
-ui-wait text '欢迎使用 Unic'
-ui-wait text '让每一次复制更有用'
+ui-wait text '一切就绪'
 observe 2
 screenshot welcome
 service-absent
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
+ui-wait button '迁移旧数据'
+ui-click button '迁移旧数据'
 ui-wait button '开始迁移'
 observe 3
 screenshot confirmation
@@ -1406,9 +1419,9 @@ screenshot wrong-passphrase
 ui-set textField 'v1 口令' fixture-passphrase
 ui-enabled button '解锁并继续'
 ui-click button '解锁并继续'
-ui-wait text '正在导入记录'
+ui-wait text '正在导入历史'
 screenshot importing
-ui-wait text '正在校验导入的内容' 90
+ui-wait text '正在重开校验' 90
 screenshot verifying
 ui-wait text '迁移完成' 90
 observe 3
@@ -1447,10 +1460,18 @@ Forbidden: Complete-success title for partial import, personal credentials, syst
 
 ```text
 start-setup partial
-ui-wait text '欢迎使用 Unic'
+ui-wait text '一切就绪'
 observe 2
 screenshot welcome
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
+ui-wait button '迁移旧数据'
+ui-click button '迁移旧数据'
 ui-wait button '开始迁移'
 observe 2
 screenshot confirmation
@@ -1459,11 +1480,11 @@ ui-wait textField 'v1 口令'
 ui-set textField 'v1 口令' fixture-passphrase
 ui-enabled button '解锁并继续'
 ui-click button '解锁并继续'
-ui-wait text '正在导入记录'
+ui-wait text '正在导入历史'
 screenshot importing
-ui-wait text '正在校验导入的内容' 90
+ui-wait text '正在重开校验' 90
 screenshot verifying
-ui-wait text '部分数据未能导入' 90
+ui-wait text '部分记录未完成' 90
 ui-wait text '失败记录'
 ui-absent button '开始使用'
 observe 4
@@ -2495,11 +2516,19 @@ Forbidden: Personal profiles, real credential access, clipboard changes, an extr
 
 ```text
 start-setup complete
-ui-wait text '欢迎使用 Unic'
+ui-wait text '一切就绪'
 service-absent
 screenshot setup-welcome
 [windows] windows-frame setup-welcome-os custom
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
+ui-wait button '迁移旧数据'
+ui-click button '迁移旧数据'
 ui-wait button '开始迁移'
 screenshot setup-confirmation
 [windows] windows-frame setup-confirmation-os custom

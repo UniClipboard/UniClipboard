@@ -7133,11 +7133,11 @@
     "de": "Plugin-Kategorien"
   },
   "插件市场": {
-    "en": "Plugin Marketplace",
-    "ja": "プラグインマーケットプレイス",
+    "en": "Marketplace",
+    "ja": "マーケット",
     "pt-BR": "Loja de plugins",
-    "ru": "Каталог плагинов",
-    "de": "Plugin-Marktplatz"
+    "ru": "Маркетплейс",
+    "de": "Marktplatz"
   },
   "插件标识": {
     "en": "Plugin ID",
@@ -15196,6 +15196,13 @@
     "ru": "Код причины",
     "de": "Grundcode"
   },
+  "传输错误": {
+    "en": "Transfer error",
+    "ja": "転送エラー",
+    "pt-BR": "Erro de transferência",
+    "ru": "Ошибка передачи",
+    "de": "Übertragungsfehler"
+  },
   "发送尝试": {
     "en": "Send attempt",
     "ja": "送信試行",
@@ -19116,19 +19123,12 @@
     "ru": "Другое устройство недоступно в локальной сети",
     "de": "Das andere Gerät ist im lokalen Netzwerk nicht erreichbar"
   },
-  "局域网大文件直传": {
-    "en": "Direct large file transfer on LAN",
-    "ja": "LAN での大容量ファイル直接転送",
-    "pt-BR": "Transferência direta de arquivos grandes na rede local",
-    "ru": "Прямая передача больших файлов по локальной сети",
-    "de": "Große Dateien direkt im LAN übertragen"
-  },
-  "在局域网内向已授权设备手动发送大文件。": {
-    "en": "Manually send large files to authorized devices on the local network.",
-    "ja": "ローカルネットワーク内の許可済みデバイスに大容量ファイルを手動送信します。",
-    "pt-BR": "Envie arquivos grandes manualmente para dispositivos autorizados na rede local.",
-    "ru": "Отправляйте большие файлы вручную на разрешённые устройства в локальной сети.",
-    "de": "Große Dateien manuell an autorisierte Geräte im lokalen Netzwerk senden."
+  "在局域网内与已授权设备同步剪贴板或发送大文件。": {
+    "en": "Sync the clipboard or send large files to authorized devices on the local network.",
+    "ja": "ローカルネットワーク上で、許可済みのデバイスとクリップボードを同期したり、大容量ファイルを送信したりします。",
+    "pt-BR": "Sincronize a área de transferência ou envie arquivos grandes para dispositivos autorizados na rede local.",
+    "ru": "Синхронизируйте буфер обмена или отправляйте большие файлы на разрешённые устройства в локальной сети.",
+    "de": "Zwischenablage mit autorisierten Geräten im lokalen Netzwerk synchronisieren oder große Dateien an diese Geräte senden."
   },
   "应用存储": {
     "en": "App storage",
@@ -19290,5 +19290,362 @@
     "pt-BR": "Ordenar: Mudar para Usados recentemente",
     "ru": "Сортировка: переключить на недавнее использование",
     "de": "Sortierung: Zu „Zuletzt verwendet“ wechseln"
+  },
+  "关闭浮层不影响后台传输": {
+    "de": "Übertragungen laufen im Hintergrund weiter",
+    "en": "Closing keeps transfers running",
+    "ja": "閉じてもバックグラウンド転送は継続します",
+    "pt-BR": "Fechar mantém as transferências em segundo plano",
+    "ru": "Закрытие не останавливает передачу"
+  },
+  "JSON 美化": {
+    "en": "Format JSON",
+    "ja": "JSON 整形",
+    "pt-BR": "Formatar JSON",
+    "ru": "Форматировать JSON",
+    "de": "JSON formatieren"
+  },
+  "Quick Panel，追求高效": {
+    "en": "Quick Panel, built for speed",
+    "ja": "Quick Panel で高速操作",
+    "pt-BR": "Quick Panel, feito para agilidade",
+    "ru": "Quick Panel — ставка на скорость",
+    "de": "Quick Panel – auf Tempo ausgelegt"
+  },
+  "上一步": {
+    "en": "Back",
+    "ja": "戻る",
+    "pt-BR": "Voltar",
+    "ru": "Назад",
+    "de": "Zurück"
+  },
+  "复制入栈": {
+    "en": "Copy to stack",
+    "ja": "コピーで積む",
+    "pt-BR": "Copiar para a pilha",
+    "ru": "Копировать в стек",
+    "de": "In Stapel kopieren"
+  },
+  "多设备同步，跨网也可用": {
+    "en": "Multi-device sync, across any network",
+    "ja": "複数デバイス同期、ネットワーク越しでも",
+    "pt-BR": "Sincronize entre dispositivos em qualquer rede",
+    "ru": "Синхронизация между устройствами в любой сети",
+    "de": "Geräteübergreifend synchron, in jedem Netz"
+  },
+  "局域网直连": {
+    "en": "LAN direct",
+    "ja": "LAN 直接接続",
+    "pt-BR": "LAN direta",
+    "ru": "Прямой LAN",
+    "de": "LAN direkt"
+  },
+  "已去重 ×2": {
+    "en": "Deduped ×2",
+    "ja": "重複統合 ×2",
+    "pt-BR": "Deduplicado ×2",
+    "ru": "Без дублей ×2",
+    "de": "Dedupliziert ×2"
+  },
+  "悬浮模式，复制堆叠粘贴出栈": {
+    "en": "Floating stack: copy to push, paste to pop",
+    "ja": "フローティングスタック：コピーで積み、貼り付けで取り出す",
+    "pt-BR": "Pilha flutuante: copie para empilhar, cole para retirar",
+    "ru": "Плавающий стек: копирование добавляет, вставка извлекает",
+    "de": "Schwebender Stapel: kopieren stapelt, einfügen entnimmt"
+  },
+  "插件系统，定制剪贴板": {
+    "en": "Plugins to shape your clipboard",
+    "ja": "プラグインでクリップボードを自在に拡張",
+    "pt-BR": "Plugins para personalizar sua área de transferência",
+    "ru": "Плагины для настройки буфера обмена",
+    "de": "Plugins für deine eigene Zwischenablage"
+  },
+  "本地 OCR": {
+    "en": "Local OCR",
+    "ja": "ローカル OCR",
+    "pt-BR": "OCR local",
+    "ru": "Локальный OCR",
+    "de": "Lokales OCR"
+  },
+  "本机复制": {
+    "en": "Copy locally",
+    "ja": "ローカルコピー",
+    "pt-BR": "Cópia local",
+    "ru": "Копирование",
+    "de": "Lokal kopieren"
+  },
+  "检查 v1 数据": {
+    "en": "Checking v1 data",
+    "ja": "v1 データを確認中",
+    "pt-BR": "Verificando dados v1",
+    "ru": "Проверка данных v1",
+    "de": "v1-Daten prüfen"
+  },
+  "横跨 6 端，全平台可用": {
+    "en": "6 platforms, one clipboard",
+    "ja": "6 プラットフォームをシームレスに連携",
+    "pt-BR": "6 plataformas, uma área de transferência",
+    "ru": "6 платформ — единый буфер обмена",
+    "de": "6 Plattformen, eine Zwischenablage"
+  },
+  "直贴": {
+    "en": "Paste",
+    "ja": "直接貼り付け",
+    "pt-BR": "Colar",
+    "ru": "Вставка",
+    "de": "Einfügen"
+  },
+  "秒搜": {
+    "en": "Search",
+    "ja": "即時検索",
+    "pt-BR": "Buscar",
+    "ru": "Поиск",
+    "de": "Suchen"
+  },
+  "粘贴出栈": {
+    "en": "Paste to pop",
+    "ja": "貼り付けで取り出す",
+    "pt-BR": "Colar da pilha",
+    "ru": "Вставить из стека",
+    "de": "Aus Stapel einfügen"
+  },
+  "继续": {
+    "en": "Continue",
+    "ja": "次へ",
+    "pt-BR": "Continuar",
+    "ru": "Далее",
+    "de": "Weiter"
+  },
+  "跨网加密": {
+    "en": "Encrypted relay",
+    "ja": "暗号化リレー",
+    "pt-BR": "Relay criptografado",
+    "ru": "Шифрованный релей",
+    "de": "Verschlüsseltes Relay"
+  },
+  "链接净化": {
+    "en": "Clean URLs",
+    "ja": "リンク浄化",
+    "pt-BR": "Limpar links",
+    "ru": "Очистка ссылок",
+    "de": "Links bereinigen"
+  },
+  "隐私与透明，清清楚楚": {
+    "en": "Private & transparent, down to the byte",
+    "ja": "プライバシーと負荷をすべて可視化",
+    "pt-BR": "Privacidade e transparência nos mínimos detalhes",
+    "ru": "Приватность и прозрачность в деталях",
+    "de": "Privat & transparent bis ins Detail"
+  },
+  "一切就绪": {
+    "en": "All set",
+    "ja": "準備完了",
+    "pt-BR": "Tudo pronto",
+    "ru": "Всё готово",
+    "de": "Alles bereit"
+  },
+  "来源追踪": {
+    "en": "Provenance",
+    "ja": "発生元追跡",
+    "pt-BR": "Origem",
+    "ru": "Источник",
+    "de": "Herkunft"
+  },
+  "去重与同步": {
+    "en": "Dedup & sync",
+    "ja": "重複統合と同期",
+    "pt-BR": "Deduplicação e sync",
+    "ru": "Дедупликация и синхр.",
+    "de": "Dedupl. & Sync"
+  },
+  "内存与 CPU": {
+    "en": "RAM & CPU",
+    "ja": "メモリと CPU",
+    "pt-BR": "RAM e CPU",
+    "ru": "ОЗУ и ЦП",
+    "de": "RAM & CPU"
+  },
+  "去重合并": {
+    "en": "Deduped",
+    "ja": "重複統合",
+    "pt-BR": "Deduplicado",
+    "ru": "Без дублей",
+    "de": "Dedupliziert"
+  },
+  "加密同步": {
+    "en": "Encrypted sync",
+    "ja": "暗号化同期",
+    "pt-BR": "Sync criptografado",
+    "ru": "Шифр. синхр.",
+    "de": "Verschl. Sync"
+  },
+  "已粘贴 ✓": {
+    "en": "Pasted ✓",
+    "ja": "貼り付け済み ✓",
+    "pt-BR": "Colado ✓",
+    "ru": "Вставлено ✓",
+    "de": "Eingefügt ✓"
+  },
+  "仅本机 🔒": {
+    "en": "Local only 🔒",
+    "ja": "ローカル限定 🔒",
+    "pt-BR": "Só local 🔒",
+    "ru": "Только локально 🔒",
+    "de": "Nur lokal 🔒"
+  },
+  "禁止同步": {
+    "en": "Sync blocked",
+    "ja": "同期をブロック",
+    "pt-BR": "Sync bloqueado",
+    "ru": "Синхр. запрещена",
+    "de": "Sync blockiert"
+  },
+  "关窗释放": {
+    "en": "Frees on close",
+    "ja": "閉じて解放",
+    "pt-BR": "Libera ao fechar",
+    "ru": "Освобождается",
+    "de": "Frei bei Ende"
+  },
+  "AI 翻译": {
+    "en": "AI Translate",
+    "ja": "AI 翻訳",
+    "pt-BR": "Tradução IA",
+    "ru": "ИИ-перевод",
+    "de": "KI-Übersetzung"
+  },
+  "你的剪贴板": {
+    "en": "Your Clipboard",
+    "ja": "あなたのクリップボード",
+    "pt-BR": "Sua área de transferência",
+    "ru": "Ваш буфер обмена",
+    "de": "Deine Zwischenablage"
+  },
+  "已装配": {
+    "en": "Equipped",
+    "ja": "装着済み",
+    "pt-BR": "Instalado",
+    "ru": "Подключён",
+    "de": "Aktiv"
+  },
+  "倒序出栈 3→1": {
+    "en": "LIFO 3→1",
+    "ja": "逆順 3→1",
+    "pt-BR": "LIFO 3→1",
+    "ru": "Обратный 3→1",
+    "de": "LIFO 3→1"
+  },
+  "正序出栈 1→3": {
+    "en": "FIFO 1→3",
+    "ja": "正順 1→3",
+    "pt-BR": "FIFO 1→3",
+    "ru": "Прямой 1→3",
+    "de": "FIFO 1→3"
+  },
+  "倒序出栈": {
+    "en": "LIFO pop",
+    "ja": "逆順で貼付",
+    "pt-BR": "Ordem LIFO",
+    "ru": "Обратный порядок",
+    "de": "LIFO-Reihenfolge"
+  },
+  "正序出栈": {
+    "en": "FIFO pop",
+    "ja": "正順で貼付",
+    "pt-BR": "Ordem FIFO",
+    "ru": "Прямой порядок",
+    "de": "FIFO-Reihenfolge"
+  },
+  "复制堆叠": {
+    "en": "Copy to stack",
+    "ja": "コピーで積む",
+    "pt-BR": "Empilhar cópias",
+    "ru": "Копировать в стек",
+    "de": "In Stapel kopieren"
+  },
+  "切换顺序": {
+    "en": "Cycle cards",
+    "ja": "カード切替",
+    "pt-BR": "Alternar ordem",
+    "ru": "Сменить порядок",
+    "de": "Reihenfolge wechseln"
+  },
+  "后缀": {
+    "en": "Ext",
+    "ja": "拡張子",
+    "pt-BR": "Extensão",
+    "ru": "Расширение",
+    "de": "Endung"
+  },
+  "配置": {
+    "en": "config",
+    "ja": "設定",
+    "pt-BR": "config",
+    "ru": "конфиг",
+    "de": "Konfig"
+  },
+  "设计": {
+    "en": "design",
+    "ja": "デザイン",
+    "pt-BR": "design",
+    "ru": "дизайн",
+    "de": "Design"
+  },
+  "不迁移": {
+    "en": "Not migrated",
+    "ja": "移行対象外",
+    "pt-BR": "Não migrado",
+    "ru": "Не переносится",
+    "de": "Nicht migriert"
+  },
+  "将导入": {
+    "en": "Will import",
+    "ja": "インポート対象",
+    "pt-BR": "Será importado",
+    "ru": "Будет импортировано",
+    "de": "Wird importiert"
+  },
+  "已导入": {
+    "en": "Imported",
+    "ja": "インポート済み",
+    "pt-BR": "Importado",
+    "ru": "Импортировано",
+    "de": "Importiert"
+  },
+  "未选择目录": {
+    "en": "No folder selected",
+    "ja": "フォルダー未選択",
+    "pt-BR": "Nenhuma pasta selecionada",
+    "ru": "Папка не выбрана",
+    "de": "Kein Ordner gewählt"
+  },
+  "正在导入历史": {
+    "en": "Importing history",
+    "ja": "履歴をインポート中",
+    "pt-BR": "Importando histórico",
+    "ru": "Импорт истории",
+    "de": "Verlauf wird importiert"
+  },
+  "正在重开校验": {
+    "en": "Verifying database",
+    "ja": "データベースを検証中",
+    "pt-BR": "Verificando banco de dados",
+    "ru": "Проверка базы данных",
+    "de": "Datenbank wird geprüft"
+  },
+  "输入 v1 加密口令": {
+    "en": "Enter v1 passphrase",
+    "ja": "v1 パスフレーズを入力",
+    "pt-BR": "Digite a senha da v1",
+    "ru": "Введите пароль v1",
+    "de": "v1-Passphrase eingeben"
+  },
+  "部分记录未完成": {
+    "en": "Completed with issues",
+    "ja": "一部項目が未完了",
+    "pt-BR": "Concluído com pendências",
+    "ru": "Завершено с ошибками",
+    "de": "Teilweise abgeschlossen"
   }
 }

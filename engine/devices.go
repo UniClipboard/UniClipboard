@@ -597,10 +597,19 @@ func (e *Engine) bindingOp(ctx context.Context, id string, rev int64, step audit
 	}
 	e.auditDeviceChange(generation, step, b.DeviceID, b.ID, b.InstanceID)
 	if !b.SyncEnabled || !fromStoreBindingPolicy(b.Policy).Files.AllowsReceive() {
-		e.stopLANBinding(b.InstanceID, b.DeviceID, b.SyncEnabled)
+		e.stopLANBinding(b.InstanceID, b.DeviceID, b.SyncEnabled, false)
 	}
 	if reconcile {
 		e.reconcile()
+		if b.SyncEnabled {
+			for _, backend := range e.peerProcs {
+				if backend.lan != nil && string(backend.id) == b.InstanceID {
+					if conn, ok := backend.lan.bridge.LANDirectSession(b.DeviceID); ok {
+						backend.lan.announceOn(nil, b.DeviceID, conn)
+					}
+				}
+			}
+		}
 		if !b.SyncEnabled && e.relay != nil {
 			e.relay.revokePeer(b.DeviceID, false)
 		}
@@ -628,7 +637,7 @@ func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
 		return deviceStoreErr(err)
 	}
 	e.auditDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
-	e.stopLANBinding(b.InstanceID, b.DeviceID, false)
+	e.stopLANBinding(b.InstanceID, b.DeviceID, false, true)
 	if e.relay != nil {
 		e.relay.revokePeer(b.DeviceID, true)
 	}
@@ -656,6 +665,11 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 	delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
 	e.mu.Unlock()
 	e.auditDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
+	for _, b := range e.peerProcs {
+		if b.lan != nil {
+			b.lan.stopPeer(req.ID, false, true)
+		}
+	}
 	_ = e.st.DropIntroducer(req.ID) // what a removed device vouched for no longer counts
 	if e.relay != nil {
 		e.relay.revokePeer(req.ID, true)

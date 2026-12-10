@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
@@ -87,13 +88,13 @@ var (
 
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
-	return runRemote(ctx, c, b, emit, nil, nil, nil)
+	return runRemote(ctx, c, b, emit, nil, nil, nil, nil)
 }
 
 // RunRemoteReady closes ready when the initial baseline and session are ready.
 // The built-in adapter imports data-only snapshots through importLocal.
-func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, importLocal localImport, readResult localReadResult) error {
-	return runRemote(ctx, c, b, nil, ready, importLocal, readResult)
+func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, importLocal localImport, readResult localReadResult, logger *slog.Logger) error {
+	return runRemote(ctx, c, b, nil, ready, importLocal, readResult, logger)
 }
 
 func waitRetry(ctx context.Context, delay time.Duration) bool {
@@ -145,7 +146,7 @@ func waitForBaseline(ctx context.Context, cb *Clipboard) bool {
 	return true
 }
 
-func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport, readResult localReadResult) error {
+func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport, readResult localReadResult, logger *slog.Logger) error {
 	registration := api.AdapterRegistration{LaunchID: randID()}
 	retryDelay := remoteRetryBase
 	nextBackoff := func() time.Duration {
@@ -167,7 +168,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			}
 			continue
 		}
-		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, importLocal, readResult)
+		healthy := runRemoteSession(ctx, c, b, session, &registration, emit, markReady, importLocal, readResult, logger)
 		if healthy {
 			retryDelay = remoteRetryBase
 			continue
@@ -179,7 +180,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 	return nil
 }
 
-func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), importLocal localImport, readResult localReadResult) bool {
+func runRemoteSession(ctx context.Context, c *api.Client, b Board, session string, registration *api.AdapterRegistration, emit func(api.Event), markReady func(), importLocal localImport, readResult localReadResult, logger *slog.Logger) bool {
 	run, stop := context.WithCancel(ctx)
 	r := &Remote{Client: c, Session: session, importLocal: importLocal, readResult: readResult}
 	caps := remoteHostCapabilities(b, importLocal != nil)
@@ -196,6 +197,7 @@ func runRemoteSession(ctx context.Context, c *api.Client, b Board, session strin
 		}
 	}
 	cb := New(r, b, remotePoll, activity)
+	cb.logger = logger
 	done := make(chan struct{})
 
 	heart := r.startHeartbeat(run, stop)

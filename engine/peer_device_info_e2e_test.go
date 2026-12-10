@@ -25,6 +25,7 @@ import (
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 type wireFrameRecord struct {
@@ -51,6 +52,8 @@ type deviceInfoTestTransport struct {
 func newDeviceInfoTestTransport(t *testing.T) *deviceInfoTestTransport {
 	return &deviceInfoTestTransport{fakeNet: newFakeNet(t), conns: make(map[net.Conn]struct{})}
 }
+
+func (*deviceInfoTestTransport) Path(net.Conn, bool) string { return rpc.LinkPathDirect }
 
 func (tr *deviceInfoTestTransport) SetBlocked(blocked bool) {
 	tr.blocked.Store(blocked)
@@ -492,9 +495,13 @@ func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, in
 	if wrap != nil {
 		p = wrap(tc)
 	}
+	settings := DefaultSettings()
+	// This fixture observes negotiated Tailcat frames and capabilities.
+	settings.Sync.LanDirect.Enabled = false
 	e, err := New(bg, Options{
 		DataDir:         dir,
 		LocalDeviceInfo: info,
+		Settings:        settings,
 		Plugins:         []PluginInstance{{Plugin: p, Builtin: true}},
 	})
 	if err != nil {
@@ -507,6 +514,7 @@ func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, in
 func newDeviceInfoRelayNode(t *testing.T, dir string, tr *deviceInfoTestTransport, info DeviceInfo, relayURL string) node {
 	t.Helper()
 	settings := DefaultSettings()
+	settings.Sync.LanDirect.Enabled = false
 	settings.Sync.Relay = RelaySyncSettings{Enabled: true, URL: relayURL, MaxBytes: 2 << 20}
 	e, err := New(bg, Options{
 		DataDir: dir, LocalDeviceInfo: info, Settings: settings,

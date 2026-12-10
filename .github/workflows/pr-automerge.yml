@@ -39,7 +39,7 @@ jobs:
           ref: main
           persist-credentials: false
 
-      - name: Evaluate PR auto-merge eligibility
+      - name: Evaluate Tier 0 / Tier 1 eligibility
         id: evaluate
         uses: actions/github-script@v7
         with:
@@ -66,7 +66,6 @@ jobs:
             );
             const queueRequired = rules.some(rule => rule.type === "merge_queue");
             const candidates = [];
-            const requestLabel = "automerge:requested";
             const okConclusions = new Set(["success", "neutral", "skipped"]);
             for (const pull_number of [...new Set(prNumbers)]) {
               const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number });
@@ -112,36 +111,20 @@ jobs:
               const labels = new Set((pr.labels || []).map((l) => l.name));
               const hasEligibleLabel = labels.has("automerge:eligible");
 
-              let requested = false;
-              if (!verdict.eligible && queueRequired && sameRepo && !pr.draft && labels.has(requestLabel)) {
-                const events = await github.paginate(github.rest.issues.listEvents, {
-                  owner, repo, issue_number: pull_number, per_page: 100,
-                });
-                const labelEvent = events.findLast(event =>
-                  event.event === "labeled" && event.label?.name === requestLabel
-                );
-                if (labelEvent?.actor && labelEvent.actor.id === pr.user.id) {
-                  const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
-                    owner, repo, username: pr.user.login,
-                  });
-                  requested = ["admin", "maintain", "write"].includes(data.permission);
-                }
-              }
-
-              if (!verdict.eligible && hasEligibleLabel) {
-                try {
-                  await github.rest.issues.removeLabel({
-                    owner, repo, issue_number: pull_number, name: "automerge:eligible",
-                  });
-                } catch (err) {
-                  if (err.status !== 404) throw err;
-                }
-              }
-              if (!verdict.eligible && !requested) {
+              if (!verdict.eligible) {
                 core.info(`PR #${pull_number} not eligible (${verdict.reasons.join(", ")}).`);
+                if (hasEligibleLabel) {
+                  try {
+                    await github.rest.issues.removeLabel({
+                      owner, repo, issue_number: pull_number, name: "automerge:eligible",
+                    });
+                  } catch (err) {
+                    if (err.status !== 404) throw err;
+                  }
+                }
                 continue;
               }
-              if (verdict.eligible && !hasEligibleLabel) {
+              if (!hasEligibleLabel) {
                 await github.rest.issues.addLabels({
                   owner, repo, issue_number: pull_number, labels: ["automerge:eligible"],
                 });
@@ -241,7 +224,7 @@ jobs:
               }
 
               if (queueRequired) {
-                candidates.push({ id: pr.node_id, head: pr.head.sha, number: pull_number, requestLabel: requested ? requestLabel : null });
+                candidates.push({ id: pr.node_id, head: pr.head.sha, number: pull_number });
                 continue;
               }
               core.info(`PR #${pull_number} passed ${verdict.tier} gate and all checks; squash-merging.`);
@@ -269,7 +252,7 @@ jobs:
               core.setFailed("REPO_BOT_TOKEN is required to enqueue without suppressing downstream workflows.");
               return;
             }
-            for (const { id, head, number, requestLabel } of JSON.parse(process.env.CANDIDATES)) {
+            for (const { id, head, number } of JSON.parse(process.env.CANDIDATES)) {
               const { node } = await github.graphql(`
                 query($id: ID!) {
                   node(id: $id) {
@@ -278,13 +261,11 @@ jobs:
                       isDraft
                       headRefOid
                       mergeQueueEntry { id }
-                      labels(first: 100) { nodes { name } }
                     }
                   }
                 }
               `, { id });
               if (node?.state !== "OPEN" || node.isDraft || node.headRefOid !== head || node.mergeQueueEntry) continue;
-              if (requestLabel && !node.labels.nodes.some(label => label.name === requestLabel)) continue;
               await github.graphql(`
                 mutation($id: ID!, $head: GitObjectID!) {
                   enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {

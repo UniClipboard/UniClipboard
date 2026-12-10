@@ -1,6 +1,7 @@
 package desktopkit
 
 import (
+	"image/color"
 	"testing"
 	"time"
 
@@ -8,59 +9,74 @@ import (
 )
 
 func TestActivityRailMatchedTransitionAndSwitch(t *testing.T) {
-	active := "history"
-	k := Kit{Dark: true}
-	view := func(c *ui.Context) {
-		k.Apply(c)
-		ui.Row(c).Fill().Children(func() {
-			if clicked := k.ActivityRail(c, ActivityRailProps{
-				Label: "工作区",
-				TopItems: []ActivityRailItem{
-					{ID: "history", Label: "历史", Icon: IconHistory, Active: active == "history"},
-					{ID: "devices", Label: "设备", Icon: IconDevices, Badge: "2", BadgeTone: StatusCritical, Active: active == "devices"},
-					{ID: "plugins", Label: "插件", Icon: IconPlugins, Active: active == "plugins"},
-				},
-				BottomItems: []ActivityRailItem{
-					{ID: "settings", Label: "设置", Icon: IconGear, Active: active == "settings"},
-				},
-			}); clicked != "" {
-				active = clicked
+	for _, layout := range []struct {
+		name    string
+		compact bool
+	}{{"docked", false}, {"compact", true}} {
+		t.Run(layout.name, func(t *testing.T) {
+			active := "History"
+			kit := Kit{Dark: true}
+			view := func(c *ui.Context) {
+				kit.Apply(c)
+				var root ui.Element
+				if layout.compact {
+					root = ui.Column(c).Fill()
+				} else {
+					root = ui.Row(c).Fill()
+				}
+				root.Children(func() {
+					kit.ActivityRail(c, ActivityRailProps{
+						TopItems: []ActivityRailItem{
+							{ID: "history", Label: "History", Icon: IconHistory, Active: active == "History"},
+							{ID: "devices", Label: "Devices", Icon: IconDevices, Active: active == "Devices"},
+							{ID: "plugins", Label: "Plugins", Icon: IconPlugins, Active: active == "Plugins"},
+							{ID: "audit", Label: "Audit Log", Icon: IconShield, Active: active == "Audit Log"},
+						},
+						BottomItems:  []ActivityRailItem{{ID: "settings", Label: "Settings", Icon: IconGear, Active: active == "Settings"}},
+						CompactStrip: layout.compact,
+					})
+				})
+			}
+			tester := ui.NewTesterWith(view, 320, 480, ui.TesterOptions{Dark: true})
+			tester.Frame()
+			pixel := func(label string) color.RGBA {
+				t.Helper()
+				button, ok := tester.AccessByRole(ui.RoleButton, label)
+				if !ok {
+					t.Fatalf("missing %s button", label)
+				}
+				bounds := button.Bounds
+				return tester.Image().RGBAAt(int(bounds.X)+9, int(bounds.Y+bounds.H/2))
+			}
+			selected, idle := pixel("History"), pixel("Devices")
+			if selected == idle {
+				t.Fatal("initial selection is missing")
+			}
+			active = "Devices"
+			tester.Frame()
+			if pixel("Devices") != idle {
+				t.Fatal("top selection should start at its previous position")
+			}
+			tester.Advance(220 * time.Millisecond)
+			if pixel("Devices") != selected {
+				t.Fatal("top selection did not reach Devices")
+			}
+			for _, workspace := range []string{"Devices", "History", "Plugins", "Audit Log"} {
+				active = workspace
+				tester.Frame()
+				tester.Advance(220 * time.Millisecond)
+				active = "Settings"
+				tester.Frame()
+				if pixel("Settings") != selected || pixel(workspace) != idle {
+					t.Fatalf("Settings selection should appear immediately from %s", workspace)
+				}
+				active = workspace
+				tester.Frame()
+				if pixel(workspace) != selected || pixel("Settings") != idle {
+					t.Fatalf("%s selection should appear immediately from Settings", workspace)
+				}
 			}
 		})
-	}
-
-	tt := ui.NewTesterWith(view, 320, 480, ui.TesterOptions{Dark: true})
-	histBtn, ok := tt.AccessByRole(ui.RoleButton, "历史")
-	if !ok || !histBtn.Checked {
-		t.Fatalf("expected 历史 selected initially: ok=%v btn=%+v", ok, histBtn)
-	}
-
-	// Click bottom Settings item and step through the 220ms matched transition.
-	setBtn, ok := tt.AccessByRole(ui.RoleButton, "设置")
-	if !ok {
-		t.Fatal("设置 button missing")
-	}
-	tt.ClickAt(setBtn.Bounds.X+setBtn.Bounds.W/2, setBtn.Bounds.Y+setBtn.Bounds.H/2)
-	tt.Advance(80 * time.Millisecond)
-	if active != "settings" {
-		t.Fatalf("expected active=settings, got %q", active)
-	}
-	midFrame := tt.Image()
-	tt.Advance(220 * time.Millisecond)
-	endFrame := tt.Image()
-
-	// Verify animation progressed between mid-flight (80ms) and settled (300ms).
-	changed := 0
-	b := endFrame.Bounds()
-	for y := b.Min.Y; y < b.Max.Y; y += 4 {
-		for x := 0; x < ActivityRailWidth; x += 2 {
-			if midFrame.RGBAAt(x, y) != endFrame.RGBAAt(x, y) {
-				changed++
-			}
-		}
-	}
-	if changed == 0 {
-		t.Fatal("expected ActivityRail matched transition to animate pixels between 80ms and settled frame")
 	}
 }
 
@@ -89,13 +105,13 @@ func TestActivityRailSwitchDoesNotRebuildViewDuringSlide(t *testing.T) {
 	}
 
 	tt := ui.NewTesterWith(view, 320, 480, ui.TesterOptions{})
-	setBtn, ok := tt.AccessByRole(ui.RoleButton, "设置")
+	deviceBtn, ok := tt.AccessByRole(ui.RoleButton, "设备")
 	if !ok {
-		t.Fatal("设置 button missing")
+		t.Fatal("设备 button missing")
 	}
-	tt.ClickAt(setBtn.Bounds.X+setBtn.Bounds.W/2, setBtn.Bounds.Y+setBtn.Bounds.H/2)
-	if active != "settings" {
-		t.Fatalf("expected active=settings, got %q", active)
+	tt.ClickAt(deviceBtn.Bounds.X+deviceBtn.Bounds.W/2, deviceBtn.Bounds.Y+deviceBtn.Bounds.H/2)
+	if active != "devices" {
+		t.Fatalf("expected active=devices, got %q", active)
 	}
 	buildsAfterClick := builds
 	tt.Advance(400 * time.Millisecond)

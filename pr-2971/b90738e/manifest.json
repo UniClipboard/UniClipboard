@@ -1,0 +1,172 @@
+{
+  "generatedAt": "2026-12-10T10:34:37Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 5 个桌面端 UI 文件变更，已编排 2 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/builtin-plugin-policy.txtar",
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/settings_backup.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "审计日志工作区",
+      "reason": "检测到 audit 视图或详情组件变更"
+    },
+    {
+      "surface": "设置页",
+      "reason": "检测到设置页面变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-light",
+      "title": "审计日志与传输路径详情（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.451589799,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-initial.png",
+          "name": "initial",
+          "caption": "审计日志与传输路径详情（浅色） · 初始态",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "审计日志与传输路径详情（浅色） · 交互后",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 audit 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "审计日志与传输路径详情（浅色） · 初始态",
+          "target": "audit-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「刷新」",
+          "target": "刷新",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最小化」",
+          "target": "最小化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "审计日志与传输路径详情（浅色） · 交互后",
+          "target": "audit-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-light",
+      "title": "设置面板浏览与切换（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 5.328724435,
+      "mp4": "settings-light.mp4",
+      "gif": "settings-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-light-01-initial.png",
+          "name": "initial",
+          "caption": "设置面板浏览与切换（浅色） · 初始态",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "settings-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "设置面板浏览与切换（浅色） · 交互后",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 settings 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设置面板浏览与切换（浅色） · 初始态",
+          "target": "settings-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最小化」",
+          "target": "最小化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最大化」",
+          "target": "最大化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设置面板浏览与切换（浅色） · 交互后",
+          "target": "settings-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

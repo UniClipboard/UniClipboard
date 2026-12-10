@@ -111,6 +111,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: aur-definitions
+          include-hidden-files: true
           path: |
             dist/channel/release-manifest.json
             dist/channel/channels.json

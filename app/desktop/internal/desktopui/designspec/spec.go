@@ -128,17 +128,20 @@ type LawsFile struct {
 
 // InteractionSpec defines a fast-window / slow-window / resolved stability contract.
 type InteractionSpec struct {
-	ID                        string   `toml:"id"`
-	Scene                     string   `toml:"scene"`
-	Action                    string   `toml:"action"`
-	FastWindowMS              int      `toml:"fast_window_ms"`
-	ForbiddenTexts            []string `toml:"forbidden_texts"`
-	ZeroBoundsShift           bool     `toml:"zero_bounds_shift"`
-	DisabledUnchanged         bool     `toml:"disabled_unchanged"`
-	ZeroPixelDiffOutside      bool     `toml:"zero_pixel_diff_outside"`
-	SlowWindowZeroBoundsShift bool     `toml:"slow_window_zero_bounds_shift"`
-	ResolvedImmediateState    bool     `toml:"resolved_immediate_state"`
-	AllowRegions              []string `toml:"allow_regions"`
+	ID                             string   `toml:"id"`
+	Scene                          string   `toml:"scene"`
+	Action                         string   `toml:"action"`
+	FastWindowMS                   int      `toml:"fast_window_ms"`
+	ForbiddenTexts                 []string `toml:"forbidden_texts"`
+	ZeroBoundsShift                bool     `toml:"zero_bounds_shift"`
+	DisabledUnchanged              bool     `toml:"disabled_unchanged"`
+	ZeroPixelDiffOutside           bool     `toml:"zero_pixel_diff_outside"`
+	SlowWindowZeroBoundsShift      bool     `toml:"slow_window_zero_bounds_shift"`
+	SlowWindowDisabledUnchanged    bool     `toml:"slow_window_disabled_unchanged"`
+	SlowWindowZeroPixelDiffOutside bool     `toml:"slow_window_zero_pixel_diff_outside"`
+	ResolvedImmediateState         bool     `toml:"resolved_immediate_state"`
+	ResolvedZeroPixelDiffOutside   bool     `toml:"resolved_zero_pixel_diff_outside"`
+	AllowRegions                   []string `toml:"allow_regions"`
 }
 
 // HoverInteractionSpec defines a pointer-hover layout-shift and pixel-isolation contract.
@@ -574,6 +577,7 @@ func validateInteractions(f InteractionsFile) error {
 	if len(f.Interactions) == 0 {
 		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one stability contract")
 	}
+	hasLocalizedIsolation := false
 	for _, it := range f.Interactions {
 		if it.ID == "" || it.Scene == "" || it.Action == "" {
 			return fmt.Errorf("SPEC_TAMPERED: interaction missing id/scene/action: %+v", it)
@@ -584,6 +588,15 @@ func validateInteractions(f InteractionsFile) error {
 		if !it.ZeroBoundsShift || !it.ZeroPixelDiffOutside {
 			return fmt.Errorf("SPEC_TAMPERED: interaction %s must enforce zero_bounds_shift and zero_pixel_diff_outside", it.ID)
 		}
+		if it.SlowWindowZeroPixelDiffOutside && (!it.SlowWindowDisabledUnchanged || !it.SlowWindowZeroBoundsShift) {
+			return fmt.Errorf("SPEC_TAMPERED: interaction %s with slow_window_zero_pixel_diff_outside must also enforce slow_window_disabled_unchanged and slow_window_zero_bounds_shift", it.ID)
+		}
+		if it.SlowWindowDisabledUnchanged && it.SlowWindowZeroPixelDiffOutside && it.ResolvedZeroPixelDiffOutside {
+			hasLocalizedIsolation = true
+		}
+	}
+	if !hasLocalizedIsolation {
+		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one localized isolation contract (slow_window_disabled_unchanged + slow_window_zero_pixel_diff_outside + resolved_zero_pixel_diff_outside)")
 	}
 	if err := validateHoverInteractions(f.HoverInteractions); err != nil {
 		return err

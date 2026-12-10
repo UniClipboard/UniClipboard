@@ -71,14 +71,19 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 	interactions := InteractionsFile{
 		Version: 1,
 		Interactions: []InteractionSpec{{
-			ID:                   "SPEC-STAB-DEMO",
-			Scene:                "history",
-			Action:               "copy",
-			FastWindowMS:         120,
-			ForbiddenTexts:       []string{"正在处理…"},
-			ZeroBoundsShift:      true,
-			DisabledUnchanged:    true,
-			ZeroPixelDiffOutside: true,
+			ID:                             "SPEC-STAB-DEMO",
+			Scene:                          "history",
+			Action:                         "copy",
+			FastWindowMS:                   120,
+			ForbiddenTexts:                 []string{"正在处理…"},
+			ZeroBoundsShift:                true,
+			DisabledUnchanged:              true,
+			ZeroPixelDiffOutside:           true,
+			SlowWindowZeroBoundsShift:      true,
+			SlowWindowDisabledUnchanged:    true,
+			SlowWindowZeroPixelDiffOutside: true,
+			ResolvedImmediateState:         true,
+			ResolvedZeroPixelDiffOutside:   true,
 		}},
 		HoverInteractions: []HoverInteractionSpec{{
 			ID:                    "SPEC-STAB-HOVER-DEMO",
@@ -163,6 +168,20 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			name: "disable_zero_pixel_diff",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
 				it.Interactions[0].ZeroPixelDiffOutside = false
+			},
+		},
+		{
+			name: "missing_localized_isolation_contract",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.Interactions[0].SlowWindowDisabledUnchanged = false
+				it.Interactions[0].SlowWindowZeroPixelDiffOutside = false
+				it.Interactions[0].ResolvedZeroPixelDiffOutside = false
+			},
+		},
+		{
+			name: "slow_window_pixel_without_disabled_unchanged",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.Interactions[0].SlowWindowDisabledUnchanged = false
 			},
 		},
 		{
@@ -351,6 +370,100 @@ func TestFastWindowFlickerAttribution(t *testing.T) {
 	formatted := FormatViolations(vs)
 	if !strings.Contains(formatted, "更多动作") || !strings.Contains(formatted, "Disabled") {
 		t.Fatalf("expected flicker attribution naming 更多动作 and Disabled flip, got:\n%s", formatted)
+	}
+}
+
+// TestLocalizedSlowWindowAndResolvedIsolation verifies that localized mutations
+// isolate slow-window (>=120ms) busy/disabled/pixel changes to the triggered
+// control and resolved-frame updates to the affected row, including when two
+// sibling rows share identical button labels.
+func TestLocalizedSlowWindowAndResolvedIsolation(t *testing.T) {
+	before := image.NewRGBA(image.Rect(0, 0, 260, 140))
+	fillRect(before, image.Rect(0, 0, 260, 140), color.RGBA{255, 255, 255, 255})
+
+	// Clean slow-window frame: only row 1's button changes pixels (spinner).
+	cleanSlow := image.NewRGBA(image.Rect(0, 0, 260, 140))
+	copy(cleanSlow.Pix, before.Pix)
+	fillRect(cleanSlow, image.Rect(150, 50, 240, 80), color.RGBA{220, 230, 250, 255})
+
+	// Dirty slow-window frame: unrelated refresh button spins and sibling button disables.
+	dirtySlow := image.NewRGBA(image.Rect(0, 0, 260, 140))
+	copy(dirtySlow.Pix, cleanSlow.Pix)
+	fillRect(dirtySlow, image.Rect(150, 10, 240, 35), color.RGBA{180, 180, 180, 255})
+
+	_, interactions, _ := validBaseSpec()
+	contract := interactions.Interactions[0]
+	ctx := EvalContext{Scene: "settings:diagnostics", Theme: "light", Locale: "zh-CN", Viewport: Viewport{Name: "default", Width: 260, Height: 140}, Scale: 1}
+	targetBounds := ui.Rect{X: 150, Y: 50, W: 90, H: 30}
+	beforeNodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "刷新诊断状态", Bounds: ui.Rect{X: 150, Y: 10, W: 90, H: 25}, Disabled: false},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: targetBounds, Disabled: false},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: ui.Rect{X: 150, Y: 95, W: 90, H: 30}, Disabled: false},
+	}
+
+	// Passing slow-window case: only target button changes, sibling with same name stays enabled.
+	if vs := EvaluateLocalizedSlowWindowStability(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     cleanSlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   beforeNodes,
+		AllowedRects: []ui.Rect{targetBounds},
+		TargetRole:   ui.RoleButton,
+		TargetName:   "临时调试 15m",
+		TargetBounds: targetBounds,
+	}); len(vs) != 0 {
+		t.Fatalf("expected 0 violations for isolated slow-window update, got:\n%s", FormatViolations(vs))
+	}
+
+	// Failing slow-window case: sibling same-named button disables + refresh button repaints.
+	dirtyNodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "刷新诊断状态", Bounds: ui.Rect{X: 150, Y: 10, W: 90, H: 25}, Disabled: true},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: targetBounds, Disabled: false},
+		{Role: ui.RoleButton, Name: "临时调试 15m", Bounds: ui.Rect{X: 150, Y: 95, W: 90, H: 30}, Disabled: true},
+	}
+	slowVS := EvaluateLocalizedSlowWindowStability(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     dirtySlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   dirtyNodes,
+		AllowedRects: []ui.Rect{targetBounds},
+		TargetRole:   ui.RoleButton,
+		TargetName:   "临时调试 15m",
+		TargetBounds: targetBounds,
+	})
+	formattedSlow := FormatViolations(slowVS)
+	if !strings.Contains(formattedSlow, "刷新诊断状态") || !strings.Contains(formattedSlow, "临时调试 15m") || !strings.Contains(formattedSlow, "slow-window") {
+		t.Fatalf("expected slow-window isolation violations for refresh button and sibling button, got:\n%s", formattedSlow)
+	}
+
+	// Resolved-frame isolation: repainting outside row 1 (e.g. cascading refresh) must fail.
+	rowRect := ui.Rect{X: 0, Y: 45, W: 260, H: 40}
+	if vs := EvaluateResolvedPixelIsolation(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     cleanSlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   beforeNodes,
+		AllowedRects: []ui.Rect{rowRect},
+	}); len(vs) != 0 {
+		t.Fatalf("expected 0 violations for isolated resolved row update, got:\n%s", FormatViolations(vs))
+	}
+	resVS := EvaluateResolvedPixelIsolation(FastWindowInput{
+		Contract:     contract,
+		Context:      ctx,
+		BeforeImg:    before,
+		AfterImg:     dirtySlow,
+		BeforeNodes:  beforeNodes,
+		AfterNodes:   dirtyNodes,
+		AllowedRects: []ui.Rect{rowRect},
+	})
+	if len(resVS) == 0 || !strings.Contains(FormatViolations(resVS), "resolved frame") {
+		t.Fatalf("expected resolved frame pixel isolation violation, got:\n%s", FormatViolations(resVS))
 	}
 }
 

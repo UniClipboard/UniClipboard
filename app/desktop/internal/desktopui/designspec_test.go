@@ -3,9 +3,12 @@ package desktopui
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +23,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -115,6 +119,9 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 					d.live.config.Config.Desktop.Shortcuts = map[string][]string{}
 				}
 				d.live.config.Config.Desktop.Shortcuts[desktopkeys.ShowFavorites] = []string{"ctrl+backquote"}
+			}
+			if subTab == "diagnostics" {
+				seedFixtureDiagnostics(d)
 			}
 		case page == "history" && subTab == "tag-editor":
 			d.openTagEditor()
@@ -300,6 +307,8 @@ func TestDesignSpecInteractions(t *testing.T) {
 					live.busySince = time.Now().Add(30 * time.Second)
 					_ = d
 				})
+			case "settings_diagnostics_override":
+				runDiagnosticsOverrideInteractionSpec(t, contract)
 			default:
 				t.Fatalf("unhandled interaction action %q in %s", contract.Action, contract.ID)
 			}
@@ -702,5 +711,227 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 				t.Fatalf("interaction stability violations:\n%s", designspec.FormatViolations(vs))
 			}
 		})
+	}
+}
+
+func seedFixtureDiagnostics(d *viewState) {
+	if d.live != nil {
+		d.live.config.Config.Telemetry.Enabled = true
+		d.live.config.Config.Telemetry.Logs.Enabled = true
+		d.live.config.Config.Telemetry.Metrics.Enabled = true
+		d.live.config.Config.Telemetry.Traces.Enabled = true
+		d.live.config.Config.Telemetry.Analytics.Enabled = true
+		d.live.config.Config.Logging.Level = "info"
+		d.live.config.Config.Telemetry.Logs.Level = "warn"
+	}
+	d.diagnostics.loaded = true
+	d.diagnostics.nextRead = time.Now().Add(time.Hour)
+	d.diagnostics.err = ""
+	d.diagnostics.notice = ""
+	d.diagnostics.levels = observability.LogLevelState{
+		Local:  observability.LevelState{Effective: "info"},
+		Remote: observability.LevelState{Effective: "warn"},
+	}
+	d.diagnostics.telemetry = observability.TelemetryState{
+		Effective: true,
+		Logs:      observability.SignalState{State: "degraded", Dropped: 0},
+		Metrics:   observability.SignalState{State: "degraded", Dropped: 0},
+		Traces:    observability.SignalState{State: "degraded", Dropped: 0},
+		Analytics: observability.AnalyticsState{SignalState: observability.SignalState{State: "degraded", Dropped: 0}},
+	}
+	d.diagnostics.export = func(context.Context) (string, error) { return "/tmp/unic-diag.zip", nil }
+	d.diagnostics.openLogs = func(context.Context) error { return nil }
+}
+
+func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.InteractionSpec) {
+	t.Helper()
+	scales := []float32{1}
+	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" {
+		scales = []float32{1, 2}
+	}
+	for _, theme := range []string{"light", "dark"} {
+		for _, scale := range scales {
+			name := fmt.Sprintf("%s/%.0fx", theme, scale)
+			t.Run(name, func(t *testing.T) {
+				dir, err := os.MkdirTemp("/tmp", "unic-diag-spec-")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.RemoveAll(dir) })
+				sock := filepath.Join(dir, "s.sock")
+				ln, err := net.Listen("unix", sock)
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = ln.Close() })
+
+				expMs := time.Now().Add(15 * time.Minute).UnixMilli()
+				updatedLevels := observability.LogLevelState{
+					Local:  observability.LevelState{Effective: "debug", Expires: &expMs},
+					Remote: observability.LevelState{Effective: "warn"},
+				}
+				mux := http.NewServeMux()
+				mux.HandleFunc("PUT /v1/diagnostics/log-level", func(w http.ResponseWriter, r *http.Request) {
+					_ = json.NewEncoder(w).Encode(updatedLevels)
+				})
+				mux.HandleFunc("GET /v1/diagnostics/log-level", func(w http.ResponseWriter, r *http.Request) {
+					_ = json.NewEncoder(w).Encode(updatedLevels)
+				})
+				mux.HandleFunc("GET /v1/diagnostics/telemetry", func(w http.ResponseWriter, r *http.Request) {
+					_ = json.NewEncoder(w).Encode(observability.TelemetryState{
+						Effective: true,
+						Logs:      observability.SignalState{State: "degraded", Dropped: 0},
+						Metrics:   observability.SignalState{State: "degraded", Dropped: 0},
+						Traces:    observability.SignalState{State: "degraded", Dropped: 0},
+						Analytics: observability.AnalyticsState{SignalState: observability.SignalState{State: "degraded", Dropped: 0}},
+					})
+				})
+				srv := &http.Server{Handler: mux}
+				go func() { _ = srv.Serve(ln) }()
+				t.Cleanup(func() { _ = srv.Close() })
+
+				d := newFixtureDesktop(t, "settings", theme)
+				d.settings.Value = "diagnostics"
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				live := newMockLiveState(ctx, cancel, d)
+				live.client = api.NewClient(sock)
+				live.config = d.live.config
+				d.live = live
+				defer live.stopWake()
+				seedFixtureDiagnostics(d)
+
+				vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
+				tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, ui.TesterOptions{
+					Dark:        theme == "dark",
+					Preferences: ui.Preferences{ReduceMotion: true},
+				})
+				if scale != 1 {
+					tt.SetScale(scale)
+				}
+				tt.Move(1, 1)
+				beforeImg := settleIdleFrame(tt)
+				beforeNodes := tt.AccessAll()
+
+				// Locate the local log-level row's "临时调试 15m" button (topmost match).
+				var targetBtn ui.AccessInfo
+				found := false
+				for _, n := range beforeNodes {
+					if n.Role == ui.RoleButton && n.Name == d.tr("临时调试 15m") && !n.Offscreen {
+						if !found || n.Bounds.Y < targetBtn.Bounds.Y {
+							targetBtn = n
+							found = true
+						}
+					}
+				}
+				if !found {
+					t.Fatalf("could not find visible %q button in settings:diagnostics", d.tr("临时调试 15m"))
+				}
+				// The local log-level row spans horizontally across the right-hand settings content pane.
+				rowRect := ui.Rect{
+					X: 270,
+					Y: targetBtn.Bounds.Y - 26,
+					W: float32(vp.Width) - 270,
+					H: targetBtn.Bounds.H + 52,
+				}
+				// Active debug overrides also intentionally light up status dots on the
+				// "设置" rail button and "诊断与隐私" nav item; allow only those exact controls
+				// on the resolved frame while enforcing strict 0-pixel-diff everywhere else.
+				resolvedAllowed := []ui.Rect{rowRect}
+				for _, n := range beforeNodes {
+					if (n.Role == ui.RoleButton && n.Name == d.tr("设置")) ||
+						(n.Role == ui.RoleListItem && n.Name == d.tr("诊断与隐私")) {
+						resolvedAllowed = append(resolvedAllowed, n.Bounds)
+					}
+				}
+
+				evalCtx := designspec.EvalContext{
+					Scene:    contract.Scene,
+					Theme:    theme,
+					Locale:   d.currentLanguage(),
+					Viewport: vp,
+					Scale:    scale,
+				}
+
+				// Trigger the localized log-level override mutation.
+				d.setDiagnosticsOverride("local", false)
+
+				// 1. Fast-window (<120ms): zero flicker, zero unrelated Disabled flips, zero spinner.
+				tt.Frame()
+				fastImg := cloneRGBA(tt.Image())
+				fastNodes := tt.AccessAll()
+				vs := designspec.EvaluateFastWindowStability(designspec.FastWindowInput{
+					Contract:     contract,
+					Context:      evalCtx,
+					BeforeImg:    beforeImg,
+					AfterImg:     fastImg,
+					BeforeNodes:  beforeNodes,
+					AfterNodes:   fastNodes,
+					AfterTexts:   tt.Texts(),
+					AllowedRects: []ui.Rect{targetBtn.Bounds},
+					TargetRole:   targetBtn.Role,
+					TargetName:   targetBtn.Name,
+					TargetBounds: targetBtn.Bounds,
+				})
+
+				// 2. Slow-window (>=120ms): only the clicked button may show busy/spinner;
+				// unrelated switches, refresh button, other log row, and file buttons must stay untouched.
+				tt.Advance(250 * time.Millisecond)
+				tt.Frame()
+				slowImg := cloneRGBA(tt.Image())
+				slowNodes := tt.AccessAll()
+				// Allow only targetBtn's own elevation shadow halo (4 DIP) in slow-window;
+				// the adjacent Select dropdown sits 8 DIP to the left and stays strictly outside.
+				targetAllowed := ui.Rect{
+					X: targetBtn.Bounds.X - 4,
+					Y: targetBtn.Bounds.Y - 4,
+					W: targetBtn.Bounds.W + 8,
+					H: targetBtn.Bounds.H + 8,
+				}
+				vs = append(vs, designspec.EvaluateLocalizedSlowWindowStability(designspec.FastWindowInput{
+					Contract:     contract,
+					Context:      evalCtx,
+					BeforeImg:    beforeImg,
+					AfterImg:     slowImg,
+					BeforeNodes:  beforeNodes,
+					AfterNodes:   slowNodes,
+					AfterTexts:   tt.Texts(),
+					AllowedRects: []ui.Rect{targetAllowed},
+					TargetRole:   targetBtn.Role,
+					TargetName:   targetBtn.Name,
+					TargetBounds: targetBtn.Bounds,
+				})...)
+
+				// 3. Resolved frame: execute the real queued worker job + apply callback,
+				// then render two frames to also catch any cascading refreshDiagnostics().
+				select {
+				case job := <-live.jobs:
+					if apply := job(ctx); apply != nil {
+						apply()
+					}
+				default:
+					t.Fatal("expected setDiagnosticsOverride to enqueue a worker job")
+				}
+				tt.Frame()
+				tt.Frame()
+				resolvedImg := cloneRGBA(tt.Image())
+				resolvedNodes := tt.AccessAll()
+				_, hasResetBtn := tt.AccessByRole(ui.RoleButton, d.tr("恢复默认"))
+				vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), hasResetBtn, "local debug override applied")...)
+				vs = append(vs, designspec.EvaluateResolvedPixelIsolation(designspec.FastWindowInput{
+					Contract:     contract,
+					Context:      evalCtx,
+					BeforeImg:    beforeImg,
+					AfterImg:     resolvedImg,
+					BeforeNodes:  beforeNodes,
+					AfterNodes:   resolvedNodes,
+					AllowedRects: resolvedAllowed,
+				})...)
+
+				if len(vs) > 0 {
+					t.Fatalf("diagnostics localized override stability violations:\n%s", designspec.FormatViolations(vs))
+				}
+			})
+		}
 	}
 }

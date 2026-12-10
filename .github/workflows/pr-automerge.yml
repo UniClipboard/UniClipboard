@@ -268,3 +268,4 @@ jobs:
                 }
               `, { id, head });
               core.info(`PR #${number} enqueued at ${head}.`);
+            }

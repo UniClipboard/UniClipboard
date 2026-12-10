@@ -563,7 +563,7 @@ history. `ClearAudit` removes both kinds from the current audit generation;
 `SetAuditRetention` prunes both kinds by the selected retention period. Neither
 operation changes history content, sync, or the system clipboard.
 See the [pipeline architecture](../architecture/pipeline.md#local-audit-log)
-and [local service contract](local-service-contract.md#local-audit-log).
+and [local service contract](local-audit-contract.md#local-audit-log).
 
 `GetAuditPluginPerf` returns a local snapshot of process and plugin activity.
 The tracker keeps up to 1,024 global timestamps and 1,024 samples per record

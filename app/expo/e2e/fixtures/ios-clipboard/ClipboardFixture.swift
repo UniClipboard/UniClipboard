@@ -25,7 +25,9 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
     input.autocorrectionType = .no
     input.isHidden = !UserDefaults.standard.bool(forKey: "keyboardInput")
     input.widthAnchor.constraint(equalToConstant: 280).isActive = true
-    let content = UIStackView(arrangedSubviews: [status, input, share])
+    let clipboardControls = UserDefaults.standard.bool(forKey: "clipboardControls")
+    let clipboardButtons = clipboardControls ? makeClipboardButtons() : []
+    let content = UIStackView(arrangedSubviews: [status, input, share] + clipboardButtons)
     content.axis = .vertical
     content.alignment = .center
     content.spacing = 16
@@ -42,7 +44,8 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneDidBecomeActive(_ scene: UIScene) {
-    if UserDefaults.standard.string(forKey: "shareText") != nil {
+    if UserDefaults.standard.bool(forKey: "clipboardControls") ||
+       UserDefaults.standard.string(forKey: "shareText") != nil {
       status.text = "Clipboard fixture ready"
       return
     }
@@ -65,6 +68,27 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
     if !didFocusInput && !input.isHidden {
       didFocusInput = true
       input.becomeFirstResponder()
+    }
+  }
+
+  private func makeClipboardButtons() -> [UIButton] {
+    let actions: [(id: String, title: String, text: String?)] = [
+      ("clipboard-fixture-clear", "Clear clipboard", nil),
+      ("clipboard-fixture-permission", "Copy permission sample", "Unic Mobile Permission E2E"),
+      ("clipboard-fixture-confirmed", "Copy manual read sample", "Unic Mobile Confirmed E2E"),
+      ("clipboard-fixture-automatic", "Copy automatic read sample", "Unic Mobile E2E"),
+    ]
+    return actions.map { action in
+      let button = UIButton(type: .system, primaryAction: UIAction(title: action.title) { [weak self] _ in
+        if let text = action.text {
+          UIPasteboard.general.string = text
+        } else {
+          UIPasteboard.general.items = []
+        }
+        self?.status.text = "Clipboard fixture updated"
+      })
+      button.accessibilityIdentifier = action.id
+      return button
     }
   }
 

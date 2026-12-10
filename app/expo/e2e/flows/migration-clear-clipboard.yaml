@@ -1,5 +1,7 @@
 appId: app.uniclipboard.e2e.clipboard
 name: Clear the iOS clipboard before migration
 ---
-- launchApp
-- assertVisible: Clipboard fixture ready
+- runFlow:
+    file: ios-clipboard-fixture.yaml
+    env:
+      CLIPBOARD_FIXTURE_ACTION: clipboard-fixture-clear

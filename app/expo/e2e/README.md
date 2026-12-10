@@ -54,8 +54,9 @@ fresh iPhone 17 Pro simulator on iOS 26.3, where the Unic tile is in the second
 slot. On iOS, the runner builds
 and installs a separate clipboard fixture app on the selected simulator. The
 fixture clears the clipboard before Setup and writes distinct synthetic values
-for the history flow. With Auto-push off, Maestro checks that requesting paste
-permission leaves history empty. It then checks that Home offers a
+for the history flow. With Auto-push off, Maestro requests paste access and
+selects Allow under Paste from Other Apps in iOS Settings. It checks that
+requesting and granting access leaves history empty. Then it checks that Home offers a
 read action and adds the next value to history after a tap. With Auto-push on,
 Maestro checks that the final value appears in history on return to the
 foreground. The flow accepts iOS paste prompts when the system presents them.

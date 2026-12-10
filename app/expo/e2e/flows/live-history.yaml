@@ -55,6 +55,17 @@ name: Live Engine history intake and search
           text: "^(Allow Paste|允许粘贴)$"
           optional: true
       - assertVisible: "Show it again|再弹一次"
+      - scrollUntilVisible:
+          element:
+            id: clipboard-system-settings
+          direction: DOWN
+      - tapOn:
+          id: clipboard-system-settings
+      - extendedWaitUntil:
+          visible: "^(Paste from Other Apps|从其他 App 粘贴)$"
+          timeout: 25000
+      - tapOn: "^(Paste from Other Apps|从其他 App 粘贴)$"
+      - tapOn: "^(Allow|允许)$"
       - launchApp
       - extendedWaitUntil:
           visible:

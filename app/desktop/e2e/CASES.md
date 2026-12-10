@@ -1048,7 +1048,7 @@ Quick panel screenshots
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Six composite PNGs retain source identity, image hashes and view rectangles.
+Expected: Six composite PNGs retain source identity, image hashes and view rectangles. The image-grid screenshots show the loaded preview of the selected image.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 

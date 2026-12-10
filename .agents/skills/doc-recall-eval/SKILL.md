@@ -94,6 +94,12 @@ Present a transparent Red vs Green comparison table covering:
 
 Reusable suites live under `.agents/skills/doc-recall-eval/suites/` (starting with `suites/unic-core-v1.md`, 12 questions / 48 assertions).
 
+Run the staleness & long-doc check at any time (also invoked by `maintain-docs` audit and `knowledge-loop` nightly verification):
+
+```bash
+python3 .agents/skills/doc-recall-eval/scripts/check_suite_staleness.py
+```
+
 - **Event-driven updates only** (update a suite when one of these 4 events occurs):
   1. A contract or architecture PR changes semantics covered by a question's `Source docs` → update the affected Ground-Truth assertions in the same PR.
   2. A recurring agent mistake lands in `LESSONS.md` or gets promoted to Layer 2 → add a **Group B** regression question (integrate with `knowledge-loop`).

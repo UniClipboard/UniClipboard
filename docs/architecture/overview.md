@@ -40,6 +40,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. Native iOS and Android builds and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch.
   The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on, and the flow requires it to be off before testing manual clipboard intake.
   The iOS migration suite starts the standalone clipboard fixture with no input and waits for it to clear the simulator pasteboard before launching the migration app. This prevents contents from the live suite from triggering a paste prompt during history verification.
+  The iOS live suite explicitly grants Paste from Other Apps in the disposable simulator's Settings before verifying manual and automatic clipboard history intake.
 - The [Issue Bus scanner](../../tools/issuebus/issuebus.py) uses the open PR list to detect active work.
   If the list has no open PR for a testing handoff, the scanner checks the PR named in the handoff.
   Only a confirmed closed, unmerged PR triggers automatic requeue.

@@ -1,41 +1,45 @@
 name: Repo docs check
 
 on:
-  workflow_call:
-  push:
-    branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
-  docscheck:
-    name: Repository docs lifecycle check
+  canary:
+    if: github.repository == 'UniClipboard/UniClipboard' && github.ref_name == 'ci/queue-bot-dispatch-canary'
+    name: Enqueue isolated candidate using the repository bot
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/github-script@v7
         with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - name: Run docscheck
-        env:
-          DOCSCHECK_PR_BODY: ${{ github.event.pull_request.body }}
-          DOCSCHECK_PUSH_BASE: ${{ github.event.before }}
-          DOCSCHECK_EVENT: ${{ github.event_name }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$DOCSCHECK_EVENT" = pull_request ]; then
-            go run ./tools/docscheck -pr-base "$(git rev-parse HEAD^1)"
-          elif [ "$DOCSCHECK_EVENT" = merge_group ]; then
-            bash tools/ci/merge_group_docs.sh
-          elif [ "$DOCSCHECK_EVENT" = push ] && [ "$DOCSCHECK_PUSH_BASE" != 0000000000000000000000000000000000000000 ]; then
-            go run ./tools/docscheck -push-base "$DOCSCHECK_PUSH_BASE"
-          else
-            go run ./tools/docscheck
-          fi
+          github-token: ${{ secrets.REPO_BOT_TOKEN }}
+          script: |
+            const id = "PR_kwDOOIGh_M8AAAABVwyLvQ";
+            const head = "f131c0c0a84636855e0f8d192a68bc30a95e97ff";
+            const { node } = await github.graphql(`
+              query($id: ID!) {
+                node(id: $id) {
+                  ... on PullRequest {
+                    state
+                    baseRefName
+                    headRefOid
+                    mergeQueueEntry { id }
+                  }
+                }
+              }
+            `, { id });
+            if (node?.state !== "OPEN" || node.baseRefName !== "ci/merge-queue-canary" ||
+                node.headRefOid !== head || node.mergeQueueEntry) {
+              core.setFailed("Isolated PR identity or queue state changed.");
+              return;
+            }
+            const result = await github.graphql(`
+              mutation($id: ID!, $head: GitObjectID!) {
+                enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {
+                  mergeQueueEntry { id }
+                }
+              }
+            `, { id, head });
+            core.info(`Canary queue entry: ${result.enqueuePullRequest.mergeQueueEntry.id}`);

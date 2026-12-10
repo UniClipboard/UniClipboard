@@ -22,6 +22,7 @@ import (
 
 // An offline outcome can be open by default, painted as critical, or confused
 // with a refusal, a receipt timeout, or an unavailable external service.
+// A failed transfer can repeat the failure label beside a specific reason.
 // A transfer-center retry can leave its card hidden in the finished tab or
 // add a second card when the operation feed reports the new attempt.
 func scenarioHistoryDeliveryStatus(t *testing.T) {
@@ -139,11 +140,38 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if tt.HasText("重试") || !tt.HasText("明细") {
 		t.Fatalf("details should collapse on request, texts=%v", tt.Texts())
 	}
+	t.Run("transfer-center-failure-label", func(t *testing.T) {
+		phone.Error = &engine.Error{Code: engine.CodeLANUnreachable}
+		phone.TransportRoute = engine.RouteLANDirect
+		failed := op
+		failed.Outcome = engine.OutcomeFailed
+		failed.Targets = []engine.TargetStatus{phone}
+		failureView := &viewState{language: d.language, devices: d.devices, live: &liveState{}}
+		failureView.live.applyOperations([]engine.Operation{failed})
+		transfer := ui.NewTester(func(c *ui.Context) {
+			k.Apply(c)
+			ui.Row(c).Padding(20).Children(func() {
+				failureView.sidebarTransferCenter(c.Key("transfer"), k, false)
+			})
+		}, 900, 600)
+		transfer.Frame()
+		if err := transfer.Click("传输任务"); err != nil {
+			t.Fatal(err)
+		}
+		transfer.Frame()
+		if _, ok := transfer.AccessByRole(ui.RoleButton, "重试"); !ok ||
+			!transfer.HasText("无法通过局域网连接对端") || !transfer.HasText("1 项存在未送达目标") {
+			t.Fatalf("failed transfer should retain the reason, retry action, and failure count, texts=%v", transfer.Texts())
+		}
+		if transfer.HasText("发送失败") {
+			t.Fatalf("failed transfer should omit duplicate failure labels, texts=%v", transfer.Texts())
+		}
+	})
 	t.Run("transfer-center-retry", func(t *testing.T) { checkTransferCenterRetry(t, d, op, submissions, admit) })
 	if t.Failed() {
 		return
 	}
-	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"transfer_retry_kept_card_id":true,"failed_retry_returned_to_original_card":true,"independent_send_remained_visible":true,"native_ui":false}`
+	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"transfer_center_no_duplicate_failure_labels":true,"transfer_retry_kept_card_id":true,"failed_retry_returned_to_original_card":true,"independent_send_remained_visible":true,"native_ui":false}`
 	if path := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"); path != "" {
 		if err := os.WriteFile(path, []byte(receipt+"\n"), 0600); err != nil {
 			t.Fatal(err)

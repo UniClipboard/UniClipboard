@@ -758,6 +758,9 @@ func (d *viewState) transferTargetRow(idPrefix string, t engine.TargetStatus) de
 		row.Progress = 100
 	case engine.TargetFailed:
 		row.Tone, row.Status, row.Reason = d.failedTargetPresentation(t, external)
+		if row.Reason != "" && row.Status == d.tr("发送失败") {
+			row.Status = ""
+		}
 		if t.Progress != nil && t.Progress.TotalBytes > 0 {
 			row.Progress = math.Max(12, math.Min(100, float64(t.Progress.BytesSent)*100/float64(t.Progress.TotalBytes)))
 		} else {
@@ -976,8 +979,6 @@ func (d *viewState) buildSendTaskItem(op engine.Operation) (desktopkit.TransferT
 		} else if sum.discardedCount > 0 && sum.failedCount == 0 {
 			item.StatusTone = desktopkit.StatusWarning
 			item.StatusText = d.tr("对端未接纳")
-		} else {
-			item.StatusText = d.tr("发送失败")
 		}
 		item.Subtitle = d.deliverySummary(sum.sentCount, len(op.Targets), sum.hasExternal)
 		item.CanRetry = sum.hasRetryable && (l == nil || l.sendCancel == nil)

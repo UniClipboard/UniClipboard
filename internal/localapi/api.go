@@ -199,6 +199,7 @@ type HistoryItem struct {
 	PluginID          string                 `json:"plugin_id,omitempty"` // backend for origin "external", plugin for "action"
 	CreatedAt         int64                  `json:"created_at_ms"`
 	UpdatedAt         int64                  `json:"updated_at_ms"`
+	LastUsedAt        int64                  `json:"last_used_at_ms,omitempty"`
 	ExpiresAt         int64                  `json:"expires_at_ms"` // 0: never
 	Tags              []string               `json:"tags"`
 	Parts             []HistoryPart          `json:"parts"`

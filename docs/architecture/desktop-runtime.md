@@ -641,6 +641,7 @@ The transfer center shows preparation and send progress on the original task car
 The card preserves the delivery status of other targets. A separate Send To action has its own card.
 The transfer center popup contains the cancel command.
 The transfer center shows LAN Direct for these sends and receives and derives transfer speed from the current operation's byte counters. Audit shows the LAN data route separately from the paired session.
+Failed send cards show the delivery count and any available retry action in the header. Targets with a specific failure reason show it below the progress bar. When no transfers are active, the footer counts tasks with undelivered targets.
 Its header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
 Desktop waits for service admission before requesting cancellation.
 

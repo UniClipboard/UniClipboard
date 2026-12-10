@@ -638,7 +638,9 @@ When a user copies a file that exceeds the cross-network file limit, the file st
 
 Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
-The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
+The history detail action dock stays in place during Retry and after completion.
+Send To can open the device picker during Retry. The picker disables device selections until the retry completes.
+The transfer center shows preparation and operation progress. Its popup contains the cancel command.
 The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the selected route for each target.
 The transfer center header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
 Desktop waits for service admission before requesting cancellation.

@@ -80,13 +80,14 @@ const (
 // Service coordinates desktop notification policy, deduplication, delivery,
 // and click-to-navigate routing.
 type Service struct {
-	deliverer  Deliverer
-	configFn   func() config.Desktop
-	onNavigate func(route string)
-	onError    func(error)
-	onEvent    func(api.Event)
-	cooldown   time.Duration
-	now        func() time.Time
+	deliverer        Deliverer
+	configFn         func() config.Desktop
+	onNavigate       func(route string)
+	onError          func(error)
+	onEvent          func(api.Event)
+	playReceiveSound func()
+	cooldown         time.Duration
+	now              func() time.Time
 
 	mu       sync.Mutex
 	routes   map[string]string
@@ -95,12 +96,13 @@ type Service struct {
 
 // Options configures a notification Service.
 type Options struct {
-	Deliverer  Deliverer
-	Config     func() config.Desktop
-	OnNavigate func(route string)
-	OnError    func(error)
-	OnEvent    func(api.Event)
-	Cooldown   time.Duration
+	Deliverer        Deliverer
+	Config           func() config.Desktop
+	OnNavigate       func(route string)
+	OnError          func(error)
+	OnEvent          func(api.Event)
+	PlayReceiveSound func()
+	Cooldown         time.Duration
 }
 
 // New creates a Desktop notification Service.
@@ -118,15 +120,16 @@ func New(opts Options) *Service {
 		cooldown = defaultCooldown
 	}
 	return &Service{
-		deliverer:  deliverer,
-		configFn:   cfgFn,
-		onNavigate: opts.OnNavigate,
-		onError:    opts.OnError,
-		onEvent:    opts.OnEvent,
-		cooldown:   cooldown,
-		now:        time.Now,
-		routes:     make(map[string]string),
-		lastSent:   make(map[string]time.Time),
+		deliverer:        deliverer,
+		configFn:         cfgFn,
+		onNavigate:       opts.OnNavigate,
+		onError:          opts.OnError,
+		onEvent:          opts.OnEvent,
+		playReceiveSound: opts.PlayReceiveSound,
+		cooldown:         cooldown,
+		now:              time.Now,
+		routes:           make(map[string]string),
+		lastSent:         make(map[string]time.Time),
 	}
 }
 
@@ -318,6 +321,12 @@ func (s *Service) Watch(ctx context.Context, client *api.Client, onPending func(
 				}
 				msg := BuildPendingMessage(s.configFn().Language, deviceID, ev.Peer, ev.Info)
 				_, _ = s.Notify(ctx, msg)
+			case "received":
+				// The service labels file receipts "N files" and includes the sync source.
+				if strings.HasSuffix(ev.Info, " files") && ev.Peer != "" && s.playReceiveSound != nil &&
+					s.configFn().Notifications.EnabledOrDefault() {
+					s.playReceiveSound()
+				}
 			case "peers", "peer-up", "peer-down":
 				syncPending()
 			}

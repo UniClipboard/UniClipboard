@@ -798,6 +798,17 @@ func (c *Clipboard) Initialize(ctx context.Context) {
 	}
 	c.tickLocked(ctx)
 }
+func (c *Clipboard) retryInitialize(ctx context.Context) {
+	c.mu.Lock()
+	initialized := c.initialized
+	c.mu.Unlock()
+	if !initialized {
+		c.Initialize(ctx)
+		return
+	}
+	c.tick(ctx)
+}
+
 func (c *Clipboard) Ready() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.epoch != "" }
 
 func matchesWrittenSnapshot(want, back clip.Snapshot, copyID string) bool {

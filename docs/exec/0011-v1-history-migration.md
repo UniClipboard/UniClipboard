@@ -118,7 +118,7 @@ No-source and import preflight reject source/target overlap before any target
 write. Portable, development and `UNIC_HOME` paths use one resolver. Lock waits
 and stdin/terminal passphrase input can be cancelled; private PTY acceptance
 verifies restored echo after SIGINT. See the
-[exact contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+[exact contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 Three platform credential readers now retain fixed actionable errors. Linux
 implements the standard Prompt/Completed/Dismiss handshake with bounded,

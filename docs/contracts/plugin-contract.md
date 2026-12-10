@@ -391,7 +391,7 @@ should use the same PNG in the registry and in the plugin package.
 Marketplace installation reuses the installer below. Catalog recommendations,
 including `build_fallback`, do not grant execution or source-build permission.
 The caller supplies the installation options explicitly. The
-[local service contract](local-service-contract.md#marketplace-and-installation-lifecycle)
+[local service contract](local-service-plugins-contract.md#marketplace-and-installation-lifecycle)
 defines the Desktop lifecycle routes and activation state.
 
 Plugin commands:
@@ -521,7 +521,7 @@ finish with a failed status. A failed update restores the previous pin and
 restarts the previous process. A backend keeps its channel authorization when
 its effective configuration is unchanged. A changed configuration follows the
 existing instance authorization rules. See the [local service
-contract](local-service-contract.md#marketplace-and-installation-lifecycle).
+contract](local-service-plugins-contract.md#marketplace-and-installation-lifecycle).
 
 list 显示 installed/ready、source、configured_enabled、running_version、restart_required，区分磁盘与实际运行状态。Disable and uninstall take effect after restart. The service closes the process, and startup prunes version directories that the current lock and running service no longer reference. Uninstall preserves history and settings.内置 builtin.tailcat 随宿主编译和升级，不经外部安装器安装/卸载，不允许第三方覆盖保留 ID；可禁用，其关联记录保留，全部后端禁用后进入本机模式。
 

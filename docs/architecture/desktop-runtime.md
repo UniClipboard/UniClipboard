@@ -76,7 +76,7 @@ The External API page sits directly below Sync in the Sync & Data group.
 It uses the same save API for its enable and read/write switches.
 The page displays the configured loopback endpoint and the CLI token
 command when enabled. The listener is disabled by default and is owned by
-`unicd`. See the [external clipboard API contract](../contracts/local-service-contract.md#external-clipboard-api).
+`unicd`. See the [external clipboard API contract](../contracts/external-clipboard-api-contract.md#external-clipboard-api).
 Saved-but-not-applied failures remain visible. Native login status remains a separate launcher-owned receipt.
 See the [live binding execution receipt](../exec/desktop-live-data.md) for supported operations and gaps.
 `unic-desktop --version --json` reports build identity before configuration, service ownership or UI initialization. See the [release architecture](releases.md).
@@ -198,7 +198,7 @@ in JSONL or CSV, sets the audit retention period, and asks for confirmation
 before clearing.
 Desktop owns the save dialog and publishes the destination file after the
 service confirms a complete stream. Clearing invalidates the current view and
-reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+reloads the service snapshot. See the [local audit API](../contracts/local-audit-contract.md#local-audit-log).
 
 The **Performance** view reads live and retained samples from `unicd`.
 Its summary, background, trend, and ranking sections share an 18-unit horizontal
@@ -246,7 +246,7 @@ The period includes timestamps and a sample count; it remains available after
 GUI returns or `unicd` restarts. `chart_gaps` marks unobserved service downtime.
 The trend view breaks the line there. It does not draw a measured zero or
 extend an earlier resource value through the gap.
-See the [performance API](../contracts/local-service-contract.md#local-audit-performance).
+See the [performance API](../contracts/local-audit-contract.md#local-audit-performance).
 
 ## Main-window decoration
 
@@ -479,7 +479,7 @@ guard concurrency via `busy`.
 
 The Cloud and Sync pages show official monthly relay usage for a signed-in
 account. The service projects its effective relay mode through the
-[local configuration API](../contracts/local-service-contract.md#hybrid-relay-host-status-projection).
+[local configuration API](../contracts/local-service-config-contract.md#hybrid-relay-host-status-projection).
 A saved custom URL or a service-host environment override to a custom relay
 suppresses quota requests and quota indicators, including the Cloud sidebar
 indicator. The sidebar still reports sign-in recovery. Desktop discards
@@ -865,7 +865,7 @@ the service transition lock. A partial or cancelled Desktop import remains
 pending for CLI initialization, including custom sources outside default
 discovery. Only a verified complete import publishes completion. Desktop
 welcome/skip and history navigation do not publish CLI completion. See the
-[initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+[initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 ## External sync instances
 

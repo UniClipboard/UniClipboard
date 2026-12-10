@@ -1,0 +1,42 @@
+name: Published Desktop build 6 Windows x64 installer lifecycle
+on:
+  push:
+    branches: [ci/desktop-2-4-build-6-windows-lifecycle]
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Download and verify both published installers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for build in 5 6; do
+            gh release download "desktop/v2.4.0-build.$build" \
+              --repo UniClipboard/UniClipboard --dir installers \
+              --pattern "uniclipboard-2.4.0-build.$build-windows-amd64-setup.exe"
+          done
+          cd installers
+          sha256sum -c <<'HASHES'
+          580e18cda5b6f683686d4922858702a5a078f731ee952fd55a26f957d7559ede  uniclipboard-2.4.0-build.5-windows-amd64-setup.exe
+          bcaee209a8df5607f1109d0b68445d01f67319eadfe0c7128b363880b0549a57  uniclipboard-2.4.0-build.6-windows-amd64-setup.exe
+          HASHES
+      - name: Verify installation, upgrade, and removal of the exact published package
+        shell: pwsh
+        run: |
+          ./e2e/packaging/windows-lifecycle.ps1 `
+            -Installer installers/uniclipboard-2.4.0-build.5-windows-amd64-setup.exe `
+            -Newer installers/uniclipboard-2.4.0-build.6-windows-amd64-setup.exe `
+            -Receipt lifecycle-receipt -Target windows-amd64 -Version 2.4.0 -BuildNumber 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-x64-build-6-lifecycle
+          path: lifecycle-receipt/
+          if-no-files-found: warn

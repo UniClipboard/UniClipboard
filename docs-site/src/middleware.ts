@@ -16,13 +16,14 @@ const localeRewrites = i18n.languages.map(lang => {
 })
 
 export default function proxy(request: NextRequest, event: NextFetchEvent) {
+  request.nextUrl.host = new URL(request.url).host
   const pathname = request.nextUrl.pathname
 
   // Root `/` — rewrite to default-locale home, no trailing slash.
   // (fumadocs' default-locale middleware would rewrite `/` -> `/en/`,
   //  which Next.js 308-redirects to `/en`, then back to `/` -> 404 loop.)
   if (pathname === '/') {
-    const url = request.nextUrl.clone()
+    const url = new URL(request.nextUrl)
     url.pathname = `/${i18n.defaultLanguage}`
     return NextResponse.rewrite(url)
   }

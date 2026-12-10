@@ -568,7 +568,7 @@ Path filters keep unrelated changes out of cross-platform builds and analysis. T
 
 | Workflow | File | Trigger scope |
 |---|---|---|
-| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go tests and builds, production headless E2E, and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` retain path filters. Manual dispatch runs all core jobs. Full Desktop E2E and native acceptance also run nightly. |
+| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go tests and builds, production headless E2E, the macOS unicd memory gate, and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` retain path filters. Manual dispatch runs all core jobs. Full Desktop E2E and native acceptance also run nightly. |
 | CodeQL | `.github/workflows/codeql.yml` | PRs targeting `main` and pushes to `main` with at least one changed path outside `release/**`. Weekly and manual runs scan regardless of changed paths. |
 | Build CLI | `.github/workflows/build-cli.yml` | Headless CLI/service/core Go code, `e2e/headless/**` and CLI release/packaging scripts. `workflow_dispatch` and `workflow_call` stay unfiltered. |
 | Package process acceptance | `.github/workflows/package-acceptance.yml` | Desktop packaging, installers, updaters, app icons/license assets, Desktop release-note template and Desktop packaging/release workflows (excluding `release/**` and mobile/prepare-release scripts). |
@@ -581,7 +581,7 @@ Path filters keep unrelated changes out of cross-platform builds and analysis. T
 
 For a pull request, classification and strict Lint use the first parent of the checked-out merge preview. A merge group uses the event’s `base_sha` and `head_sha`. The queue runs the same root integration jobs and uses the existing path filters to select the reusable docs-site, Mobile, Nix, Linux metadata, release tooling, and package acceptance workflows. The result job requires every selected job to succeed.
 
-On branches that require a merge queue, pull requests run repository documentation checks, scoped Lint, and a short CLI build and SQLite schema guard for Go changes. The heavy root tests run on the merge group. Standalone PR workflows still report feedback. CodeQL and the CLI native package matrix remain standalone PR and release checks. The queue runs the production headless acceptance workflow and the affected package-process checks.
+On branches that require a merge queue, pull requests run repository documentation checks, scoped Lint, and a short CLI build and SQLite schema guard for Go changes. The [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate) runs for relevant changes on both the PR preview and the merge candidate. The heavy root tests run on the merge group. Standalone PR workflows still report feedback. CodeQL and the CLI native package matrix remain standalone PR and release checks. The queue runs the production headless acceptance workflow and the affected package-process checks.
 
 `tools/ci/pr_changes_test.py` verifies the job classifier and the independent PR workflow filters. For deployment, require the Actions check named `Merge readiness` and use squash with `ALLGREEN`. Confirm the queue runs both the candidate tests and [review-trailer validation](README.md#verification). If the queue must be disabled, keep the required check and pause automated merging during recovery.
 

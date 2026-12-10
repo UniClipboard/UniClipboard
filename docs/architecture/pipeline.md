@@ -404,6 +404,11 @@ starts a new segment on a new UTC day or when the latest file needs rotation.
 Each segment contains complete trace records and their evidence. Late steps
 return to the segment that owns the trace. The read path merges segment
 results using the public sort keys and cursor.
+On macOS, each audit catalogue and segment connection sets SQLite's
+`cache_size` to zero. This limits retention of unused database pages across
+segments after historical queries. Active pages and uncommitted writes still
+use memory. The [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate)
+measures the daemon after repeated reads of retained performance samples.
 Write admission reserves capacity for main pages, WAL frames and checkpoint
 growth. If the journal cannot be reused safely, audit collection reports a
 capacity gap and retries on future activity. The primary clipboard path

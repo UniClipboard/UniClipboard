@@ -11,6 +11,7 @@ paths:
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
+  - tools/ci/pr_changes.py
 ---
 # Win/Mac 桌面资源 Benchmark
 
@@ -90,6 +91,22 @@ latency, and audit storage. Run it separately from the Desktop scenarios.
 
 See the [Audit Log benchmark receipt](../exec/0047-audit-resource-benchmark.md)
 for commands, results, and measurement limits.
+
+### macOS unicd memory gate
+
+Run `make bench-unicd-memory-gate` on macOS. The gate builds production `unic`
+and `unicd` and starts the daemon on an isolated profile containing 12 audit
+segments and 60,000 retained performance samples. It checks that each of three
+seven-day Audit Log queries reads a known sample from every segment. After 30
+quiet seconds, it samples the daemon's physical footprint five times, one
+second apart. Every settled sample must be at or below 50,000,000 bytes.
+The receipt records startup and query footprints and lifetime peaks separately.
+
+The `unicd memory gate (macOS ARM64)` PR and merge-queue job runs for changes
+that select production headless E2E or touch the benchmark tools. Its result
+feeds `Merge readiness`. The job uploads `report.json` and `SHA256SUMS` on
+success or budget failure. The run measures audit history reads in an
+unpaired daemon, with synthetic data and no Desktop or system clipboard.
 
 ## 不变量
 

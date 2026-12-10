@@ -1,0 +1,135 @@
+{
+  "generatedAt": "2026-12-10T03:13:17Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "Quick Panel 图片选择切换时保留已加载缩略图，避免前后选中项在媒体加载升级或降级过程中闪烁为空白。",
+  "changedFiles": [
+    "app/desktop/designspec/interactions.toml",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/selection_media.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_selection_media_test.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/live_details.go",
+    "app/desktop/internal/desktopui/live_images.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel",
+      "reason": "新增针对图片网格切换与列表缩略图切换的连续性检查，且 Quick Panel 的图片展示路径有小幅调整；宿主支持快捷剪贴板浮窗，可观察切换时缩略图是否保持稳定。"
+    }
+  ],
+  "reviewHints": [
+    "在图片网格中切换选中项，检查原选中项与新选中项的缩略图在切换、加载中及稳定后均不出现空白或 shimmer 闪烁。",
+    "切换列表视图中的图片条目，检查行首缩略图在选择状态改变时保持连续；同时确认紧凑搜索和键盘上下切换不造成缩略图跳变。"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-light",
+      "title": "快捷剪贴板图片缩略图切换连续性",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 760,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 3.959691318,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录切换前的缩略图显示情况。",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录切换后的缩略图显示情况。",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "检查切换后的缩略图显示，确认没有空白或占位闪烁",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-04-step-10.png",
+          "name": "step-10",
+          "caption": "记录返回切换后的缩略图状态",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看快捷面板当前条目与选中状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换前的缩略图显示情况。",
+          "target": "quick-panel-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中已有图片条目，观察其缩略图。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换选中项，留意图片缩略图是否保持显示。",
+          "target": "历史：github.com/UniClipboard/UniClipboard",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回图片条目，检查缩略图是否出现空白或占位闪烁。",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换后的缩略图显示情况。",
+          "target": "quick-panel-light-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "切换到相邻历史条目，观察图片缩略图是否保持加载内容",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查切换后的缩略图显示，确认没有空白或占位闪烁",
+          "target": "quick-panel-light-03-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "切回相邻条目，观察缩略图连续性",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录返回切换后的缩略图状态",
+          "target": "quick-panel-light-04-step-10.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowUp\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowUp\" in \"ArrowUp\""
+      ]
+    }
+  ]
+}

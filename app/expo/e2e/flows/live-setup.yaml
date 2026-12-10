@@ -5,9 +5,10 @@ name: Live Engine first install
     when:
       platform: iOS
     commands:
-      - launchApp:
-          appId: app.uniclipboard.e2e.clipboard
-      - assertVisible: Clipboard fixture ready
+      - runFlow:
+          file: ios-clipboard-fixture.yaml
+          env:
+            CLIPBOARD_FIXTURE_ACTION: clipboard-fixture-clear
       - launchApp:
           clearState: true
 - extendedWaitUntil:

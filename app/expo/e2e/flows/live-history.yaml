@@ -28,11 +28,10 @@ name: Live Engine history intake and search
                 id: settings-auto-push
                 checked: false
       - tapOn: "^(Clipboard|剪贴板)$"
-      - launchApp:
-          appId: app.uniclipboard.e2e.clipboard
-          arguments:
-            clipboardText: Unic Mobile Permission E2E
-      - assertVisible: Clipboard fixture ready
+      - runFlow:
+          file: ios-clipboard-fixture.yaml
+          env:
+            CLIPBOARD_FIXTURE_ACTION: clipboard-fixture-permission
       - launchApp:
           stopApp: false
       - extendedWaitUntil:
@@ -61,11 +60,10 @@ name: Live Engine history intake and search
             id: home-read-detected-clipboard
           timeout: 25000
       - assertNotVisible: ".*Unic Mobile Permission E2E.*"
-      - launchApp:
-          appId: app.uniclipboard.e2e.clipboard
-          arguments:
-            clipboardText: Unic Mobile Confirmed E2E
-      - assertVisible: Clipboard fixture ready
+      - runFlow:
+          file: ios-clipboard-fixture.yaml
+          env:
+            CLIPBOARD_FIXTURE_ACTION: clipboard-fixture-confirmed
       - launchApp:
           stopApp: false
       - extendedWaitUntil:
@@ -93,11 +91,10 @@ name: Live Engine history intake and search
           id: settings-auto-push
           checked: true
       - tapOn: "^(Clipboard|剪贴板)$"
-      - launchApp:
-          appId: app.uniclipboard.e2e.clipboard
-          arguments:
-            clipboardText: Unic Mobile E2E
-      - assertVisible: Clipboard fixture ready
+      - runFlow:
+          file: ios-clipboard-fixture.yaml
+          env:
+            CLIPBOARD_FIXTURE_ACTION: clipboard-fixture-automatic
       - launchApp:
           stopApp: false
       - extendedWaitUntil:

@@ -87,6 +87,16 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			RequireHoverOverlay:   true,
 			OverlayRole:           "tooltip",
 		}},
+		SelectionMediaInteractions: []SelectionMediaInteractionSpec{{
+			ID:                      "SPEC-STAB-MEDIA-DEMO",
+			Scene:                   "quick-panel:image-grid",
+			Action:                  "quick_panel_image_grid_switch",
+			MaxChangedPixelRatio:    0.02,
+			RGBThreshold:            18,
+			MinTransitionFrames:     3,
+			RequirePreviousAndNext:  true,
+			RequireNonBlankBaseline: true,
+		}},
 	}
 	scenes := ScenesFile{
 		Version: 1,
@@ -208,6 +218,40 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			name: "hover_interaction_invalid_overlay_role",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
 				it.HoverInteractions[0].OverlayRole = "button"
+			},
+		},
+		{
+			name:   "selection_media_interactions_deleted",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) { it.SelectionMediaInteractions = nil },
+		},
+		{
+			name: "selection_media_ratio_too_high",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.SelectionMediaInteractions[0].MaxChangedPixelRatio = 0.25
+			},
+		},
+		{
+			name: "selection_media_rgb_threshold_too_high",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.SelectionMediaInteractions[0].RGBThreshold = 40
+			},
+		},
+		{
+			name: "selection_media_min_frames_too_low",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.SelectionMediaInteractions[0].MinTransitionFrames = 1
+			},
+		},
+		{
+			name: "selection_media_disable_prev_next",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.SelectionMediaInteractions[0].RequirePreviousAndNext = false
+			},
+		},
+		{
+			name: "selection_media_disable_non_blank_baseline",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.SelectionMediaInteractions[0].RequireNonBlankBaseline = false
 			},
 		},
 	}
@@ -682,6 +726,104 @@ func TestHoverLayoutShiftAndPixelDriftDetection(t *testing.T) {
 		formatted := FormatViolations(vs)
 		if !strings.Contains(formatted, "did not restore idle pixels") {
 			t.Fatalf("expected unhover pixel restore violation, got:\n%s", formatted)
+		}
+	})
+}
+
+func TestSelectionMediaContinuityDetection(t *testing.T) {
+	_, interactions, _ := validBaseSpec()
+	contract := interactions.SelectionMediaInteractions[0]
+	ctx := EvalContext{
+		Scene:    "quick-panel:image-grid",
+		Theme:    "light",
+		Locale:   "zh-CN",
+		Viewport: Viewport{Name: "default", Width: 300, Height: 120},
+		Scale:    2,
+	}
+	surface := color.RGBA{255, 255, 255, 255}
+	shimmer := color.RGBA{229, 231, 235, 255}
+	red := color.RGBA{220, 48, 48, 255}
+	blue := color.RGBA{36, 108, 230, 255}
+
+	makeFrame := func(leftColor, rightColor color.RGBA) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 600, 240)) // 2x physical pixels
+		fillRect(img, img.Bounds(), surface)
+		fillRect(img, image.Rect(20, 20, 260, 200), leftColor)
+		fillRect(img, image.Rect(300, 20, 540, 200), rightColor)
+		return img
+	}
+
+	targets := []SelectionMediaTarget{
+		{
+			Role:        "previous_selected",
+			Label:       "图片：Red",
+			ControlRect: ui.Rect{X: 10, Y: 10, W: 120, H: 90},
+			SampleRect:  ui.Rect{X: 30, Y: 25, W: 80, H: 55},
+		},
+		{
+			Role:        "new_selected",
+			Label:       "图片：Blue",
+			ControlRect: ui.Rect{X: 150, Y: 10, W: 120, H: 90},
+			SampleRect:  ui.Rect{X: 170, Y: 25, W: 80, H: 55},
+		},
+	}
+	before := makeFrame(red, blue)
+
+	t.Run("continuous_thumbnails_pass", func(t *testing.T) {
+		vs := EvaluateSelectionMediaContinuity(SelectionMediaInput{
+			Contract:   contract,
+			Context:    ctx,
+			BeforeImg:  before,
+			SurfaceRGB: surface,
+			Targets:    targets,
+			Frames: []SelectionMediaFrame{
+				{Name: "switch-immediate", Img: makeFrame(red, blue)},
+				{Name: "switch-inflight", Img: makeFrame(red, blue)},
+				{Name: "switch-settled", Img: makeFrame(red, blue)},
+			},
+		})
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations for continuous thumbnails, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("shimmer_flicker_detected_for_both_items", func(t *testing.T) {
+		vs := EvaluateSelectionMediaContinuity(SelectionMediaInput{
+			Contract:   contract,
+			Context:    ctx,
+			BeforeImg:  before,
+			SurfaceRGB: surface,
+			Targets:    targets,
+			Frames: []SelectionMediaFrame{
+				{Name: "switch-immediate", Img: makeFrame(shimmer, shimmer)},
+				{Name: "switch-inflight", Img: makeFrame(red, shimmer)},
+				{Name: "switch-settled", Img: makeFrame(red, blue)},
+			},
+		})
+		formatted := FormatViolations(vs)
+		for _, want := range []string{"SPEC-STAB-MEDIA-FLICKER", "previous_selected", "new_selected", "switch-immediate"} {
+			if !strings.Contains(formatted, want) {
+				t.Fatalf("expected %q in violations, got:\n%s", want, formatted)
+			}
+		}
+	})
+
+	t.Run("blank_baseline_rejected", func(t *testing.T) {
+		blank := makeFrame(surface, blue)
+		vs := EvaluateSelectionMediaContinuity(SelectionMediaInput{
+			Contract:   contract,
+			Context:    ctx,
+			BeforeImg:  blank,
+			SurfaceRGB: surface,
+			Targets:    targets,
+			Frames: []SelectionMediaFrame{
+				{Name: "f1", Img: blank},
+				{Name: "f2", Img: blank},
+				{Name: "f3", Img: blank},
+			},
+		})
+		if !strings.Contains(FormatViolations(vs), "SPEC-STAB-MEDIA-BASELINE") {
+			t.Fatalf("expected SPEC-STAB-MEDIA-BASELINE, got:\n%s", FormatViolations(vs))
 		}
 	})
 }

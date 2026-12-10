@@ -145,7 +145,7 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 				}
 			})
 		})
-		if p.queryDue.IsZero() {
+		if p.queryDue.IsZero() && (p.kind == "图片" || len(p.rows) == 0 || viewport.H > 0) {
 			p.live.d.live.prefetchDetails(p.live.d, p.live.d.entries, first, last)
 		}
 		if p.live.system != nil {

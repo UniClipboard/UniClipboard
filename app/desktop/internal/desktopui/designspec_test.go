@@ -309,6 +309,19 @@ func TestDesignSpecInteractions(t *testing.T) {
 			}
 		})
 	}
+
+	for _, mediaContract := range spec.SelectionMediaInteractions {
+		t.Run(mediaContract.ID, func(t *testing.T) {
+			switch mediaContract.Action {
+			case "quick_panel_image_grid_switch":
+				runQuickPanelSelectionMediaSpec(t, spec, mediaContract, true)
+			case "quick_panel_list_thumb_switch":
+				runQuickPanelSelectionMediaSpec(t, spec, mediaContract, false)
+			default:
+				t.Fatalf("unhandled selection media interaction action %q in %s", mediaContract.Action, mediaContract.ID)
+			}
+		})
+	}
 }
 
 func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, contract designspec.HoverInteractionSpec) {

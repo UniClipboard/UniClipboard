@@ -53,3 +53,23 @@ require_unhover_restore = true
 require_hover_overlay = true
 overlay_role = "tooltip"
 allow_regions = ["target", "overlay"]
+
+[[selection_media_interactions]]
+id = "SPEC-STAB-QP-IMAGE-GRID-SWITCH"
+scene = "quick-panel:image-grid"
+action = "quick_panel_image_grid_switch"
+max_changed_pixel_ratio = 0.02
+rgb_threshold = 18
+min_transition_frames = 3
+require_previous_and_next = true
+require_non_blank_baseline = true
+
+[[selection_media_interactions]]
+id = "SPEC-STAB-QP-LIST-THUMB-SWITCH"
+scene = "quick-panel"
+action = "quick_panel_list_thumb_switch"
+max_changed_pixel_ratio = 0.02
+rgb_threshold = 18
+min_transition_frames = 3
+require_previous_and_next = true
+require_non_blank_baseline = true

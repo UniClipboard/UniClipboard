@@ -14,7 +14,7 @@
 | **设计决策台账** | [docs/decisions/README.md](docs/decisions/README.md) | `proposed/` 进行中决策索引与文档落地/归档生命周期 |
 | **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](docs/guidelines/expo-development.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
-| **开发闭环与文档维护** | [dev-loop](.agents/skills/dev-loop/SKILL.md) · [issue-bus](.agents/skills/issue-bus/SKILL.md) · [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) · [ui-gate](.agents/skills/ui-gate/SKILL.md) | L1/L2/L3 分级闭环、低 Token Issue 总线与超时接管、决策落地归档、每夜复盘知识闭环与像素级 UI Gate 反例沉淀 |
+| **开发闭环与文档维护** | [dev-loop](.agents/skills/dev-loop/SKILL.md) · [issue-bus](.agents/skills/issue-bus/SKILL.md) · [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [doc-recall-eval](.agents/skills/doc-recall-eval/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) · [ui-gate](.agents/skills/ui-gate/SKILL.md) | L1/L2/L3 分级闭环、低 Token Issue 总线与超时接管、决策落地归档、文档拆分红/绿召回评估、每夜复盘知识闭环与像素级 UI Gate 反例沉淀 |
 
 ## 常用命令
 

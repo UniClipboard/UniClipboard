@@ -567,7 +567,7 @@ Git attributes require LF checkout bytes for release TOML metadata on every plat
 
 ### PR check trigger boundaries
 
-Path filters keep unrelated changes out of cross-platform builds and analysis. The PR checks workflow starts for every pull request so GitHub can always receive `Merge readiness`. Changes limited to `release/**` run release checks and the repository documentation check without root Go or Desktop tests.
+Path filters keep unrelated changes out of cross-platform builds and analysis. The PR checks workflow runs the repository documentation check on every pull request. Changes limited to `release/**` also run the release checks and skip root Go and Desktop tests.
 
 | Workflow | File | Trigger scope |
 |---|---|---|
@@ -582,7 +582,7 @@ Path filters keep unrelated changes out of cross-platform builds and analysis. T
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | Called by PR checks for pull requests and merge groups. Also runs after pushes to `main`. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
 | Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
-For a pull request, classification and strict Lint use the first parent of the checked-out merge preview. The `main` ruleset requires the Actions check named `Merge readiness`. This check requires the repository documentation check and every selected job in the PR checks workflow to succeed. Standalone workflows use their own path filters.
+For a pull request, classification and strict Lint use the first parent of the checked-out merge preview. GitHub reports the result of each selected CI job. Standalone workflows use their own path filters.
 
 The workflow also supports GitHub's `merge_group` event. When a branch ruleset requires a queue, its PR workflow runs quick checks and the merge group runs the affected integration and reusable workflows. The repository has no active merge queue rules.
 

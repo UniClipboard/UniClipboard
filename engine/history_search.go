@@ -175,7 +175,9 @@ func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (H
 		}
 		read.Upper, read.After, read.AfterTime = cp.Upper, cp.After, cp.AfterTime
 	}
+	e.publishMu.RLock()
 	hits, rev, newest, complete, serr := e.st.SearchHistory(ctx, read)
+	e.publishMu.RUnlock()
 	if serr != nil {
 		return HistorySearchPage{}, searchError(ctx, serr)
 	}
@@ -237,7 +239,9 @@ func (e *Engine) CountHistorySearches(ctx context.Context, req HistorySearchCoun
 		filters = append(filters, q.toStoreSearch())
 	}
 	now := historyNow().UnixMilli()
+	e.publishMu.RLock()
 	counts, rev, serr := e.st.CountHistorySearches(ctx, filters, now)
+	e.publishMu.RUnlock()
 	if serr != nil {
 		return HistorySearchCounts{}, searchError(ctx, serr)
 	}
@@ -277,7 +281,9 @@ func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req HistorySea
 		after = cp.SearchAfter
 	}
 	now := historyNow().UnixMilli()
+	e.publishMu.RLock()
 	vs, rev, serr := e.st.SearchCandidates(ctx, req.Field, prefix, after, plugin.TagFavorite, limit+1, now)
+	e.publishMu.RUnlock()
 	if serr != nil {
 		return HistorySearchCandidatesPage{}, searchError(ctx, serr)
 	}

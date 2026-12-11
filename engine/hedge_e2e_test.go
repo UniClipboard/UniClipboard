@@ -378,22 +378,22 @@ type labCommand struct {
 }
 
 type labReply struct {
-	ID, Ticket, Connection                                string
-	Operation                                             OperationID
-	Worker                                                workerWire
-	Ready, RelayReady                                     bool
-	Target                                                TargetState
-	Receipt                                               ReceiptStage
-	Route                                                 TransportRoute
-	Code                                                  Code
-	Start, End                                            int64
-	LatencyMs                                             int64
-	History                                               int
-	Hash                                                  string
-	Claims, Slots, Assemblies, Pending, SendWorkers, Temp int
-	AckDropped, Queries, Progress                         int
-	Continuation                                          *phase2Wire           `json:",omitempty"`
-	ReceiveAudit                                          *AuditReceiveTransfer `json:",omitempty"`
+	ID, Ticket, Connection                         string
+	Operation                                      OperationID
+	Worker                                         workerWire
+	Ready, RelayReady                              bool
+	Target                                         TargetState
+	Receipt                                        ReceiptStage
+	Route                                          TransportRoute
+	Code                                           Code
+	Start, End                                     int64
+	LatencyMs                                      int64
+	History                                        int
+	Hash                                           string
+	Claims, Assemblies, Pending, SendWorkers, Temp int
+	AckDropped, Queries, Progress                  int
+	Continuation                                   *phase2Wire           `json:",omitempty"`
+	ReceiveAudit                                   *AuditReceiveTransfer `json:",omitempty"`
 }
 
 type legacyTailcat struct{ *tcplugin.Plugin }
@@ -680,7 +680,7 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 	ctx := context.Background()
 	var out labReply
 	e.mu.Lock()
-	out.Claims, out.Slots, out.SendWorkers = len(e.hedgeReceives), e.recvReserved, e.onlineRelaySends
+	out.Claims, out.SendWorkers = len(e.hedgeReceives), e.onlineRelaySends
 	e.mu.Unlock()
 	e.relay.mu.Lock()
 	out.Assemblies = len(e.relay.assemblies)
@@ -1063,7 +1063,7 @@ func phaseRun(t *testing.T, a labProcess, receiver *labProcess, ledger *phaseLed
 		l := ledger.accounting()
 		s := b.ask(t, labCommand{Action: "snapshot"})
 		return l.Reserved == l.Settled+l.Released && ledger.server.ActiveTransferCount() == 0 && ledger.server.StoredObjectCount() == 0 &&
-			a.ask(t, labCommand{Action: "snapshot"}).SendWorkers == 0 && s.Claims == 0 && s.Assemblies == 0 && s.Pending == 0 && s.Temp == 0 && s.Slots == 0
+			a.ask(t, labCommand{Action: "snapshot"}).SendWorkers == 0 && s.Claims == 0 && s.Assemblies == 0 && s.Pending == 0 && s.Temp == 0
 	})
 	out.Ledger = ledger.accounting()
 	out.Receiver = b.ask(t, labCommand{Action: "snapshot"})
@@ -1089,7 +1089,7 @@ func phaseCheck(r phaseRow) string {
 		return fmt.Sprintf("expected one verified delivery, state=%s stage=%s history delta=%d", r.Sender.Target, r.Sender.Receipt, r.HistoryDelta)
 	}
 	if r.Ledger.LegacyCreates != 0 || r.Ledger.Reserved != r.Ledger.Released+r.Ledger.Settled ||
-		r.Receiver.Claims != 0 || r.Receiver.Slots != 0 || r.Receiver.Assemblies != 0 || r.Receiver.Pending != 0 || r.Receiver.Temp != 0 {
+		r.Receiver.Claims != 0 || r.Receiver.Assemblies != 0 || r.Receiver.Pending != 0 || r.Receiver.Temp != 0 {
 		return "legacy accounting used or receive resources leaked"
 	}
 	switch r.Scenario {

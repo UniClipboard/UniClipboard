@@ -195,7 +195,7 @@ func (e *Engine) reportTargetRoutePath(id OperationID, k targetKey, route Transp
 			}
 			x.TransportRoute = route
 			o.op.UpdatedAtMs = time.Now().UnixMilli()
-			e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(id)}}, EventOperations)
+			e.operationChangedLocked(o)
 			traceID, attemptID = o.traceID, o.attemptID
 			changed = true
 			break
@@ -255,7 +255,7 @@ func (e *Engine) reportTargetProgress(id OperationID, k targetKey, stage Receipt
 	traceID, attemptID, route := o.traceID, o.attemptID, t.TransportRoute
 	if stageChanged || o.lastProgressEvent.IsZero() || now.Sub(o.lastProgressEvent) >= opProgressEventInterval {
 		o.lastProgressEvent = now
-		e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(o.op.ID)}}, EventOperations)
+		e.operationChangedLocked(o)
 	}
 	e.mu.Unlock()
 	if stageChanged {

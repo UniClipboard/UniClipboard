@@ -87,18 +87,21 @@ func (s *catchupState) forget(peer DeviceID) {
 
 // A receive claim covers the shared source version across wire attempts. The
 // transport still authenticates and acknowledges its own envelope.
-func (s *catchupState) claimReceive(st *store.Store, key catchupReceiveKey, candidateID, view string, now time.Time) receiveResult {
+func (s *catchupState) claimReceive(st *store.Store, key catchupReceiveKey, candidateID, view string, now time.Time, ttl time.Duration) receiveResult {
 	if candidateID != "" && s.request(key.peer, key.sequence, now).candidateID != candidateID {
 		return receiveSuperseded
 	}
 	if _, busy := s.inFlight[key]; busy {
 		return receiveInFlight
 	}
-	seen, err := st.PeerReceivedSequence(string(key.peer), key.sequence, view)
+	seen, historyCommitted, err := st.LookupPeerDelivery(string(key.peer), key.sequence, view, now.Add(-ttl).UnixMilli())
 	if err != nil {
 		return receiveRejected
 	}
 	if seen {
+		if !historyCommitted {
+			return receiveAlreadyProcessed
+		}
 		return receiveLogicalDuplicate
 	}
 	if candidateID != "" {

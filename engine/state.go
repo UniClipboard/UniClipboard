@@ -230,12 +230,7 @@ func (e *Engine) stateLocked() (State, *Error) {
 		PairingCode:  e.code.state(now),
 		Operations:   e.ops.list(),
 		Received:     e.receivedLocked(now),
-	}
-	if t := e.ticket; t != nil {
-		st.ActiveApply = &ActiveApply{Kind: ApplyKindReceived, ReceiptID: t.receipt, ContentID: t.content}
-		if t.history != "" {
-			st.ActiveApply.Kind, st.ActiveApply.HistoryID = ApplyKindHistory, t.history
-		}
+		ActiveApply:  e.application.snapshot(),
 	}
 	return st.clone(), nil
 }
@@ -368,8 +363,8 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 			b.lan.stop(!lanDisabled)
 		}
 	}
-	if !req.Value.Sync.Enabled && (e.ticket == nil || e.ticket.history == "") {
-		e.killTicketLocked() // a stored record is local: pausing sync does not void its application
+	if !value.Sync.Enabled {
+		e.killReceivedTicketLocked()
 	}
 	e.commitLocked(EventSettings, EventCapabilities)
 	return e.settingsLocked(), nil

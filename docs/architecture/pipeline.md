@@ -268,6 +268,7 @@ import, and it does not change clean-install or Desktop policy.
 - A request ID commits at most once. Reserved `obs:` and `recv:` prefixes belong to Engine. Cached failures remain idempotent; changed parameters return conflict.
 - Network dispatch follows successful commit. Send failure never rolls back history or reruns processing.
 - One peer dispatch uses one sequence across its LAN, P2P, Relay, hedge and handoff routes. Only a successful automatic clipboard write advances the receiver's per-peer high-water mark.
+- Received and history applications share one ticket owner and issuance path. Invalidation releases the received-item pin. The slot stays occupied until the host reports the outcome.
 - Disabled sync, no backend or no target does not prevent local persistence when the processor permits it.
 - Stop/suspend and commit are ordered by `commitGate`; a completed lifecycle barrier prevents late commit.
 - Committed content is immutable. Tags and expiry remain editable. Delete/expiry hides records immediately while existing leases and operations remain valid.
@@ -282,6 +283,7 @@ import, and it does not change clean-install or Desktop policy.
 ## Sync settings and file ownership
 
 `sync.automatic=false` suppresses clipboard-origin dispatch after local commit.
+Engine owns its history cleanup tag list from initialization. Runtime changes to that policy pass through the settings revision check.
 `sync.files` restricts file policy in both directions.
 `sync.cross_network_file_max_bytes` bounds combined file bytes for peer-session and Relay paths. It defaults to 100 MiB, which is also the hard limit. Zero disables file batches on those paths. Automatic copies above the limit retain local history and record `large_file_auto_sync_blocked` before dispatch to any backend when the applicable sync policy permits an attempt.
 History preserves processor sync prohibition for later restore sends.
@@ -332,7 +334,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
 | `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
 | `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `engine/reconnect_catchup_state.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, pending requests, receive deduplication and clipboard checkpoint |
-| `engine/clipboard.go`, `product_events.go` | Observation/apply protocol and finite product events |
+| `engine/clipboard.go`, `product_events.go` | Observation, shared apply ticket ownership and issuance, and finite product events |
 | `engine/clipboard_echo.go` | Bounded receipt fingerprints and automatic clipboard echo comparison |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |
 | `bindings/mobile/capture.go`, `app/expo/modules/unic-engine/`, `app/expo/targets/keyboard/`, `app/expo/ios-intents/` | Shared mobile decision, bounded representation import and native capture routes |

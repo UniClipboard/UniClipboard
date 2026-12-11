@@ -123,6 +123,34 @@ type ApplyResult struct {
 
 // ---- state ----
 
+// clipboardApplication owns the single application slot and the most recent
+// completion. Engine.mu protects both. When both clipboard locks are needed,
+// observation and application take Engine.obsMu before Engine.mu.
+type clipboardApplication struct {
+	active    *applyTicket
+	completed applyDone
+}
+
+func (a *clipboardApplication) snapshot() *ActiveApply {
+	t := a.active
+	if t == nil {
+		return nil
+	}
+	if t.history != "" {
+		return &ActiveApply{Kind: ApplyKindHistory, HistoryID: t.history, ContentID: t.content}
+	}
+	return &ActiveApply{Kind: ApplyKindReceived, ReceiptID: t.receipt, ContentID: t.content}
+}
+
+func (a *clipboardApplication) claimRestore(token ApplyToken) HistoryID {
+	done := &a.completed
+	if done.token != token || done.history == "" || done.resent {
+		return ""
+	}
+	done.resent = true
+	return done.history
+}
+
 type observation struct {
 	epoch            string
 	seq              uint64
@@ -363,7 +391,7 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 		return finish(DispBaseline)
 	}
 	if o.AppliedToken != "" {
-		t := e.ticket
+		t := e.application.active
 		if t == nil || t.token != o.AppliedToken || t.dead {
 			return nil, newErr(CodeConflict, "that apply token is not current")
 		}
@@ -386,8 +414,8 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 		return finish(DispUnchanged)
 	}
 	if c == nil {
-		if e.ticket != nil {
-			e.ticket.dirty = true
+		if t := e.application.active; t != nil {
+			t.dirty = true
 		}
 		return finish(DispEmpty)
 	}
@@ -438,8 +466,8 @@ func (e *Engine) startObservationSubmissionLocked(ctx context.Context, o Observa
 	if !o.LocalOnly && directoryReference(c) && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic {
 		record.directoryCancel = entry.cancel
 	}
-	if e.ticket != nil {
-		e.ticket.dirty = true
+	if t := e.application.active; t != nil {
+		t.dirty = true
 	}
 	e.obs.epoch, e.obs.seq, e.obs.last = o.Epoch, o.Sequence, record
 	e.opWG.Add(1) // admission and Stop share e.mu, including this watcher
@@ -498,7 +526,7 @@ func waitObservation(ctx context.Context, record *obsRecord) (ObservationResult,
 // killTicketLocked marks the application in progress as void and frees its
 // receipt. The host still has to report an outcome to free the slot. e.mu held.
 func (e *Engine) killTicketLocked() {
-	t := e.ticket
+	t := e.application.active
 	if t == nil || t.dead {
 		return
 	}
@@ -510,6 +538,62 @@ func (e *Engine) killTicketLocked() {
 	}
 	e.commitLocked(EventApply, EventReceived)
 	e.rescheduleRecvLocked()
+}
+
+// killReceivedTicketLocked invalidates a received application when sync is
+// paused. A historical application can continue with its local content.
+func (e *Engine) killReceivedTicketLocked() {
+	if t := e.application.active; t != nil && t.history == "" {
+		e.killTicketLocked()
+	}
+}
+
+func (e *Engine) checkApplyHostLocked(suspendedMessage string) *Error {
+	switch {
+	case e.life != LifecycleRunning:
+		return newErr(CodeInvalidState, "the engine is not running")
+	case e.runtime == RuntimeSuspended:
+		return newErr(CodeSuspended, suspendedMessage)
+	}
+	switch e.host.Apply {
+	case AbilityAvailable:
+		return nil
+	case AbilityPermissionRequired:
+		return newErr(CodePermissionDenied, "the system denies writing the clipboard")
+	case AbilityUnavailable:
+		return retryable(newErr(CodeUnavailable, "the host cannot write the clipboard now"))
+	default:
+		return newErr(CodeUnsupported, "the host cannot write the clipboard")
+	}
+}
+
+func (e *Engine) checkApplySlotLocked(expectedEpoch string, expectedSequence uint64) *Error {
+	if e.application.active != nil {
+		return newErr(CodeInUse, "another application is under way")
+	}
+	if expectedEpoch != e.obs.epoch || (expectedEpoch != "" && expectedSequence != e.obs.seq) {
+		return newErr(CodeConflict, "the clipboard changed since the last observation")
+	}
+	return nil
+}
+
+// issueApplyTicketLocked occupies the shared slot and publishes its change.
+// The caller has checked the slot and holds both clipboard locks.
+func (e *Engine) issueApplyTicketLocked(c *contentObj, t *applyTicket) ApplyTicket {
+	t.started = time.Now()
+	t.kind = diagnosticKind(c)
+	t.token = ApplyToken(e.newID())
+	t.content = c.id
+	t.lease = e.newLease(c)
+	e.auditBeginApply(t, c)
+	e.application.active = t
+	if t.rc != nil {
+		t.rc.locked, t.rc.ApplyState = true, ApplyApplying
+		e.commitLocked(EventApply, EventReceived)
+	} else {
+		e.commitLocked(EventApply)
+	}
+	return ApplyTicket{Token: t.token, ContentID: t.content, LeaseID: t.lease}
 }
 
 // BeginApply starts putting received content on the host's clipboard. It
@@ -529,37 +613,17 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		e.mu.Unlock()
 		e.obsMu.Unlock()
 	}
-	if e.life != LifecycleRunning {
+	if err := e.checkApplyHostLocked("the host suspended networking"); err != nil {
 		unlock()
-		return ApplyTicket{}, newErr(CodeInvalidState, "the engine is not running")
-	}
-	if e.runtime == RuntimeSuspended {
-		unlock()
-		return ApplyTicket{}, newErr(CodeSuspended, "the host suspended networking")
-	}
-	switch e.host.Apply {
-	case AbilityAvailable:
-	case AbilityPermissionRequired:
-		unlock()
-		return ApplyTicket{}, newErr(CodePermissionDenied, "the system denies writing the clipboard")
-	case AbilityUnavailable:
-		unlock()
-		return ApplyTicket{}, retryable(newErr(CodeUnavailable, "the host cannot write the clipboard now"))
-	default:
-		unlock()
-		return ApplyTicket{}, newErr(CodeUnsupported, "the host cannot write the clipboard")
+		return ApplyTicket{}, err
 	}
 	if !e.settings.Value.Sync.Enabled {
 		unlock()
 		return ApplyTicket{}, newErr(CodeSyncDisabled, "sync is paused")
 	}
-	if e.ticket != nil {
+	if err := e.checkApplySlotLocked(req.ExpectedEpoch, req.ExpectedSequence); err != nil {
 		unlock()
-		return ApplyTicket{}, newErr(CodeInUse, "another application is under way")
-	}
-	if req.ExpectedEpoch != e.obs.epoch || (req.ExpectedEpoch != "" && req.ExpectedSequence != e.obs.seq) {
-		unlock()
-		return ApplyTicket{}, newErr(CodeConflict, "the clipboard changed since the last observation")
+		return ApplyTicket{}, err
 	}
 	var rc *receipt
 	for _, r := range e.recv {
@@ -583,21 +647,15 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		unlock()
 		return ApplyTicket{}, newErr(CodeUnsupported, "nothing in this content can be applied here")
 	}
-	kind := diagnosticKind(rc.c)
 	parentTrace := rc.traceCtx
-	t := &applyTicket{started: time.Now(), kind: kind, token: ApplyToken(e.newID()), receipt: rc.ReceiptID, content: rc.c.id, rc: rc, automatic: req.Automatic}
-	t.lease = e.newLease(rc.c)
-	e.auditBeginApply(t, rc.c)
-	rc.locked, rc.ApplyState = true, ApplyApplying
-	e.ticket = t
-	e.commitLocked(EventApply, EventReceived)
-	out := ApplyTicket{Token: t.token, ContentID: t.content, LeaseID: t.lease}
+	t := &applyTicket{receipt: rc.ReceiptID, rc: rc, automatic: req.Automatic}
+	out := e.issueApplyTicketLocked(rc.c, t)
 	unlock()
 	if parentTrace == nil {
 		parentTrace = context.Background()
 	}
-	_, endTrace := e.startSpan(parentTrace, TraceSpanSpec{Name: "unic.apply", ContentKind: kind})
-	e.attachApplyTrace(t, kind, endTrace)
+	_, endTrace := e.startSpan(parentTrace, TraceSpanSpec{Name: "unic.apply", ContentKind: t.kind})
+	e.attachApplyTrace(t, t.kind, endTrace)
 	return out, nil
 }
 
@@ -677,10 +735,10 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		strconv.FormatUint(r.Sequence, 10) + "\x00" + r.ErrorCode + "\x00" + r.CopyID))
 
 	e.mu.Lock()
-	t := e.ticket
+	t := e.application.active
 	if t == nil || t.token != r.Token {
 		defer e.mu.Unlock()
-		if e.lastApply.token == r.Token && e.lastApply.params == params {
+		if e.application.completed.token == r.Token && e.application.completed.params == params {
 			return nil
 		}
 		return newErr(CodeConflict, "that apply token is not current")
@@ -732,10 +790,10 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		if t.rc != nil && !t.dead {
 			t.rc.locked, t.rc.ApplyState = false, state
 		}
-		e.ticket = nil
-		e.lastApply = applyDone{token: t.token, params: params}
+		e.application.active = nil
+		e.application.completed = applyDone{token: t.token, params: params}
 		if state == ApplyApplied {
-			e.lastApply.history = t.history
+			e.application.completed.history = t.history
 		}
 		e.commitLocked(EventApply, EventReceived)
 		e.rescheduleRecvLocked()

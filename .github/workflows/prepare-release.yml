@@ -2,6 +2,17 @@ name: Prepare Release
 run-name: prepare-release-${{ inputs.platform }}-${{ inputs.channel }}-${{ inputs.version || 'next' }}
 
 on:
+  workflow_call:
+    inputs:
+      platform:
+        required: true
+        type: string
+      channel:
+        required: true
+        type: string
+      daily_alpha:
+        required: true
+        type: boolean
   workflow_dispatch:
     inputs:
       platform:
@@ -40,11 +51,14 @@ concurrency:
 
 env:
   BASE_BRANCH: ${{ inputs.base_branch || 'main' }}
+  VERSION_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-version-{0}', inputs.platform) || 'prepare-release-version' }}
+  FINALIZED_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-finalized-{0}', inputs.platform) || 'prepare-release-finalized' }}
 
 jobs:
   prepare:
     name: Prepare release plan and metadata
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -90,15 +104,28 @@ jobs:
           PLATFORM: ${{ inputs.platform }}
           CHANNEL: ${{ inputs.channel }}
           EXACT_VERSION: ${{ inputs.version }}
+          DAILY_ALPHA: ${{ inputs.daily_alpha }}
         run: |
+          args=()
+          if [ "$DAILY_ALPHA" = true ]; then
+            args+=(--daily-alpha)
+          fi
           python3 tools/release/prepare_release.py plan \
             --platform "$PLATFORM" \
             --channel "$CHANNEL" \
             --version "$EXACT_VERSION" \
             --repo "$GITHUB_REPOSITORY" \
-            --github-output "$GITHUB_OUTPUT"
+            --github-output "$GITHUB_OUTPUT" "${args[@]}"
+
+      - name: Report skipped daily release
+        if: steps.plan.outputs.skip_reason != ''
+        env:
+          PLATFORM: ${{ inputs.platform }}
+          REASON: ${{ steps.plan.outputs.skip_reason }}
+        run: printf '### %s Alpha skipped\n\n%s\n' "$PLATFORM" "$REASON" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check release branch does not exist
+        if: steps.plan.outputs.platform != ''
         env:
           BRANCH: ${{ steps.plan.outputs.branch }}
         run: |
@@ -108,11 +135,13 @@ jobs:
           fi
 
       - name: Create release branch
+        if: steps.plan.outputs.platform != ''
         env:
           BRANCH: ${{ steps.plan.outputs.branch }}
         run: git checkout -b "$BRANCH"
 
       - name: Update product metadata
+        if: steps.plan.outputs.platform != ''
         env:
           PLATFORM: ${{ steps.plan.outputs.platform }}
           CHANNEL: ${{ steps.plan.outputs.channel }}
@@ -126,6 +155,7 @@ jobs:
             --build-number "$BUILD_NUMBER"
 
       - name: Generate changelog skeleton
+        if: steps.plan.outputs.platform != ''
         env:
           PLATFORM: ${{ steps.plan.outputs.platform }}
           VERSION: ${{ steps.plan.outputs.version }}
@@ -139,6 +169,7 @@ jobs:
             --date "$RELEASE_DATE"
 
       - name: Commit release metadata
+        if: steps.plan.outputs.platform != ''
         env:
           PLATFORM: ${{ steps.plan.outputs.platform }}
           CHANNEL: ${{ steps.plan.outputs.channel }}
@@ -150,14 +181,16 @@ jobs:
           git commit -m "chore(release): prepare ${PLATFORM} ${CHANNEL} ${IDENTITY}"
 
       - name: Save release checkpoint
+        if: steps.plan.outputs.platform != ''
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
         run: git bundle create "$RUNNER_TEMP/release.bundle" HEAD "^$BASE_SHA"
 
       - name: Upload release checkpoint
+        if: steps.plan.outputs.platform != ''
         uses: actions/upload-artifact@v4
         with:
-          name: prepare-release-version
+          name: ${{ env.VERSION_CHECKPOINT }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 14
@@ -166,6 +199,7 @@ jobs:
   changelog:
     name: Generate changelog with Codex
     needs: prepare
+    if: needs.prepare.outputs.platform != ''
     # Ubuntu 24.04 is required for codex-action drop-sudo socket ACL compatibility.
     runs-on: ubuntu-24.04
     permissions:
@@ -191,7 +225,7 @@ jobs:
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: prepare-release-version
+          name: ${{ env.VERSION_CHECKPOINT }}
           path: ${{ runner.temp }}/release-checkpoint
 
       - name: Restore release branch
@@ -300,7 +334,7 @@ jobs:
       - name: Upload release checkpoint
         uses: actions/upload-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 14
@@ -336,7 +370,7 @@ jobs:
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release-checkpoint
 
       - name: Restore release branch
@@ -428,7 +462,7 @@ jobs:
       - name: Upload release checkpoint
         uses: actions/upload-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 14
@@ -441,6 +475,7 @@ jobs:
     # skip this job, because a skipped dependency does not satisfy need.
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.changelog.result == 'success' && (needs.ios_changelog.result == 'success' || needs.ios_changelog.result == 'skipped') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     permissions:
       contents: write
       pull-requests: write
@@ -466,7 +501,7 @@ jobs:
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release-checkpoint
 
       - name: Restore release branch
@@ -580,7 +615,21 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "PR_URL=$PR_URL" >> "$GITHUB_ENV"
 
+      - name: Merge the checked daily Alpha PR
+        if: inputs.daily_alpha
+        env:
+          GH_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
+        run: |
+          python3 tools/release/prepare_release.py merge-daily-alpha \
+            --repo "$GITHUB_REPOSITORY" \
+            --pr "$PR_URL" \
+            --branch "$BRANCH" \
+            --head "$(git rev-parse HEAD)" \
+            --base "$BASE_BRANCH"
+
       - name: Summary
+        env:
+          DAILY_ALPHA: ${{ inputs.daily_alpha }}
         run: |
           {
             echo "## Release Preparation Complete"
@@ -591,7 +640,11 @@ jobs:
             echo "- **Branch:** \`${BRANCH}\`"
             echo "- **PR:** ${PR_URL}"
             echo ""
-            echo "### Next Steps"
-            echo "1. Review the PR diff and generated bilingual changelog"
-            echo "2. Merge the PR to automatically trigger the build and release workflow"
+            if [ "$DAILY_ALPHA" = true ]; then
+              echo "The checked PR was submitted for merge. Release on PR Merge handles delivery."
+            else
+              echo "### Next Steps"
+              echo "1. Review the PR diff and generated bilingual changelog"
+              echo "2. Merge the PR to automatically trigger the build and release workflow"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

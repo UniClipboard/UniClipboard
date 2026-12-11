@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import tomllib
 
 sys.dont_write_bytecode = True
@@ -21,6 +22,17 @@ NPM = "https://registry.npmjs.org"
 PLATFORMS = ("desktop", "cli", "mobile", "android", "ios")
 CHANGELOG_PLATFORMS = ("desktop", "cli", "android", "ios")
 CHANNELS = ("alpha", "stable")
+DAILY_ALPHA_WORKFLOWS = {
+    "desktop": "release-cli.yml",
+    "android": "release-android.yml",
+    "ios": "release-ios.yml",
+}
+DESKTOP_INTERNAL = {
+    "benchstartup", "climigration", "clipboardintegration",
+    "desktopupdate", "localapi", "logarchive", "nativeboard", "pairnotice",
+    "quickopen", "serviceautostart", "servicelaunch", "waylandwire", "webtransfer",
+}
+MOBILE_PLATFORMS = {"android", "ios"}
 BUILD_RE = r"[1-9][0-9]{0,8}"
 BRANCH_RE = re.compile(
     rf"release/(?P<platform>{'|'.join(PLATFORMS)})-"
@@ -88,11 +100,12 @@ def list_local_tags(cwd=ROOT):
     return [line.strip() for line in output.splitlines() if line.strip()]
 
 
+def github_pages(endpoint):
+    return json.loads(cli_release.run(["gh", "api", "--paginate", "--slurp", endpoint]))
+
+
 def fetch_github_releases(repo):
-    output = cli_release.run(
-        ["gh", "api", "--paginate", "--slurp", f"/repos/{repo}/releases?per_page=100"]
-    )
-    return [entry for page in json.loads(output) for entry in page]
+    return [entry for page in github_pages(f"/repos/{repo}/releases?per_page=100") for entry in page]
 
 
 def fetch_github_tags(repo, prefix):
@@ -125,7 +138,7 @@ def fetch_npm_cli_builds(metadata_path, version):
     return builds
 
 
-def load_inventory(args, platform, version, metadata_path):
+def load_inventory(args, platform, version, metadata_path, releases=None):
     if args.offline_inventory:
         data = json.loads(Path(args.offline_inventory).read_text(encoding="utf-8"))
         return (
@@ -135,10 +148,10 @@ def load_inventory(args, platform, version, metadata_path):
         )
 
     tags = list_local_tags(cwd=args.repo_root)
-    releases = []
     npm_cli_builds = []
     if not args.local_only:
-        releases = fetch_github_releases(args.repo)
+        if releases is None:
+            releases = fetch_github_releases(args.repo)
         prefixes = {
             "desktop": [f"desktop/v{version}-build.", "joint-release/"],
             "cli": [f"cli/v{version}-build.", "joint-release/alpha/"],
@@ -152,7 +165,7 @@ def load_inventory(args, platform, version, metadata_path):
         tags = sorted(tag_set)
         if platform == "cli":
             npm_cli_builds = fetch_npm_cli_builds(metadata_path, version)
-    return tags, releases, npm_cli_builds
+    return tags, releases or [], npm_cli_builds
 
 
 def reservation_builds(tags, version, product):
@@ -361,20 +374,152 @@ def write_github_output(path, values):
                 stream.write(f"{key}={text}\n")
 
 
+def release_platforms(path):
+    parts = path.split("/")
+    name = parts[-1]
+    if (
+        name.endswith((".md", "_test.go"))
+        or ".test." in name or ".spec." in name
+        or {"e2e", "designspec", "__tests__", "testdata"}.intersection(parts)
+    ):
+        return set()
+    if path.startswith(("app/desktop/", "app/service/", "packaging/", "tools/package/")):
+        return {"desktop"}
+    if parts[0] == "internal" and len(parts) > 2:
+        # Most internal packages are shared Engine inputs. Host packages,
+        # server-only packages, and test support have narrower scopes.
+        package = parts[1]
+        if package in {"relayserver", "testboard", "texttoolsfixture"}:
+            return set()
+        if package in DESKTOP_INTERNAL:
+            return {"desktop"}
+        if package == "mobilemigration":
+            return MOBILE_PLATFORMS
+    if path in {"go.mod", "go.sum"} or path.startswith(("engine/", "internal/", "plugin/", "sourceapp/")):
+        return DAILY_ALPHA_WORKFLOWS.keys()
+    if path.startswith(("app/ios/", "app/android/")):
+        return {parts[1]}
+    if path.startswith("bindings/"):
+        if name == "network_android_route_other.go" or name.endswith(("_ios.go", "_darwin.go")):
+            return {"ios"}
+        if name.endswith("_android.go") or "_android_" in name:
+            return {"android"}
+        return MOBILE_PLATFORMS
+    if not path.startswith("app/expo/"):
+        return set()
+    if {"android", "android-splash"}.intersection(parts) or ".android." in name:
+        return {"android"}
+    if {"ios", "ios-shims", "ios-intents", "targets"}.intersection(parts) or ".ios." in name:
+        return {"ios"}
+    if path.startswith("app/expo/plugins/") and "Android" in name:
+        return {"android"}
+    if path.startswith("app/expo/plugins/") and (
+        name.startswith("withXcode") or name in {"withAppIntents.js", "withKeyboardUnicCore.js"}
+    ):
+        return {"ios"}
+    if name in {"iosDesignTokens.ts", "settingsIos.json", "patch-apple-targets.cjs"}:
+        return {"ios"}
+    if name in {"androidUpdater.ts", "build-fdroid-android.sh", "prepare-fdroid-expo.cjs"}:
+        return {"android"}
+    return MOBILE_PLATFORMS
+
+
+def latest_published_release(platform, releases):
+    candidates = []
+    for release in releases:
+        tag = release["tag_name"]
+        identity = product_tag_match(tag, platform)
+        if identity and not release["draft"] and release["published_at"]:
+            version, build = identity
+            candidates.append((semver_tuple(version), build, tag, release["prerelease"]))
+    if not candidates:
+        raise ValueError(f"no published numbered {platform} release")
+    return max(candidates)
+
+
+def daily_alpha_blocker(repo, platform):
+    prefixes = [f"release/{platform}-"]
+    if platform in MOBILE_PLATFORMS:
+        prefixes.append("release/mobile-")
+    for page in github_pages(f"/repos/{repo}/pulls?state=open&base=main&per_page=100"):
+        for pr in page:
+            head = pr["head"]
+            if (head.get("repo") or {}).get("full_name") == repo and head["ref"].startswith(tuple(prefixes)):
+                return f"Release PR #{pr['number']} is open."
+
+    for workflow in ("release-on-merge.yml", DAILY_ALPHA_WORKFLOWS[platform]):
+        command = ["gh", "run", "list", "--repo", repo, "--workflow", workflow,
+                   "--limit", "25", "--json", "status,headBranch"]
+        if workflow != "release-on-merge.yml":
+            command += ["--branch", "main"]
+        for run in json.loads(cli_release.run(command)):
+            matches = (run["headBranch"].startswith(tuple(prefixes)) if workflow == "release-on-merge.yml"
+                       else run["headBranch"] == "main")
+            if matches and run["status"] != "completed":
+                return f"A run of {workflow} is active."
+    return ""
+
+
+def daily_alpha_version(args, current_version, releases):
+    version, build, tag, prerelease = latest_published_release(args.platform, releases)
+    ref = f"refs/tags/{tag}"
+    if not args.offline_inventory and not run_git(["tag", "--list", tag], cwd=args.repo_root):
+        # Publication can complete between checkout and the Releases API read.
+        run_git(["fetch", "--no-tags", "origin", f"{ref}:{ref}"], cwd=args.repo_root)
+    base = run_git(["rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=args.repo_root)
+    run_git(["merge-base", "--is-ancestor", base, "HEAD"], cwd=args.repo_root)
+    changed = run_git(["diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--"], cwd=args.repo_root)
+    if not any(args.platform in release_platforms(path) for path in changed.split("\0")):
+        return None, f"No release inputs changed since {tag}."
+
+    major, minor, patch = version
+    target = version if prerelease else (major, minor + 1, 0)
+    if semver_tuple(current_version) > target:
+        return None, f"A newer version ({current_version}) is already prepared."
+    return (".".join(map(str, target)), tag, f"{major}.{minor}.{patch}-build.{build}"), ""
+
+
 def cmd_plan(args):
     metadata_path = Path(args.metadata)
+    product = "android" if args.platform == "mobile" else args.platform
+    record = cli_release.metadata(metadata_path, product)
+    requested_version = parse_version(args.version) if args.version else record["version"]
+    releases = None
+    daily = None
+    if args.daily_alpha:
+        if args.platform not in DAILY_ALPHA_WORKFLOWS or args.channel != "alpha" or args.version or args.local_only:
+            raise ValueError("daily Alpha requires desktop, ios or android, channel alpha, and no version override")
+        if args.offline_inventory:
+            releases = json.loads(Path(args.offline_inventory).read_text(encoding="utf-8"))["releases"]
+        else:
+            releases = fetch_github_releases(args.repo)
+        daily, reason = daily_alpha_version(args, record["version"], releases)
+        if daily and not args.offline_inventory:
+            reason = daily_alpha_blocker(args.repo, args.platform)
+        if reason:
+            skipped = {"skip_reason": reason}
+            if args.github_output:
+                write_github_output(args.github_output, skipped)
+            print(json.dumps(skipped))
+            return
+        requested_version = daily[0]
+
     tags, releases, npm_cli_builds = load_inventory(
-        args, args.platform, parse_version(args.version) if args.version else cli_release.metadata(metadata_path, "android" if args.platform == "mobile" else args.platform)["version"], metadata_path
+        args, args.platform, requested_version, metadata_path, releases,
     )
     version, build_number, needs_acceptance = resolve_version_and_build(
         args.platform,
         args.channel,
-        args.version,
+        requested_version,
         metadata_path,
         tags,
         releases,
         npm_cli_builds,
     )
+    if daily and args.platform == "desktop" and record["version"] == version:
+        build_number = max(build_number, record["build_number"] + 1)
+        if build_number > 65535:
+            raise ValueError("desktop build number exceeds Windows limit 65535")
     identity = f"v{version}-build.{build_number}"
     branch = f"release/{args.platform}-{args.channel}-{identity}"
     products = changelog_products(args.platform)
@@ -394,10 +539,13 @@ def cmd_plan(args):
         "needs_acceptance": "true" if needs_acceptance else "false",
     }
     for index, product in enumerate(products):
-        prev_tag, prev_version = select_previous_tag(
-            product, args.channel, version, build_number, tags, releases,
-            args.repo_root, metadata_path,
-        )
+        if daily:
+            _, prev_tag, prev_version = daily
+        else:
+            prev_tag, prev_version = select_previous_tag(
+                product, args.channel, version, build_number, tags, releases,
+                args.repo_root, metadata_path,
+            )
         prefix = "ios_" if index else ""
         plan[prefix + "previous_tag"] = prev_tag
         plan[prefix + "previous_version"] = prev_version
@@ -408,6 +556,49 @@ def cmd_plan(args):
     if args.github_output:
         write_github_output(args.github_output, plan)
     print(json.dumps(plan, indent=2, sort_keys=True))
+
+
+def cmd_merge_daily_alpha(args):
+    branch = BRANCH_RE.fullmatch(args.branch)
+    if not branch or branch["channel"] != "alpha" or branch["platform"] not in DAILY_ALPHA_WORKFLOWS:
+        raise ValueError("expected a Desktop, iOS, or Android Alpha release branch")
+
+    required = {".github/workflows/pr-checks.yml", ".github/workflows/release-checks.yml"}
+    endpoint = f"/repos/{args.repo}/actions/runs?event=pull_request&head_sha={args.head}&per_page=100"
+    deadline = time.monotonic() + 25 * 60
+    while time.monotonic() < deadline:
+        latest = {}
+        for page in github_pages(endpoint):
+            for run in page["workflow_runs"]:
+                if run["head_branch"] != args.branch or run["head_sha"] != args.head:
+                    continue
+                previous = latest.get(run["path"])
+                if previous is None or run["id"] > previous["id"]:
+                    latest[run["path"]] = run
+        for path, run in latest.items():
+            allowed = {"success"} if path in required else {"success", "neutral", "skipped"}
+            if run["status"] == "completed" and run["conclusion"] not in allowed:
+                raise ValueError(f"PR workflow {path} concluded {run['conclusion']}: {run['html_url']}")
+        if required <= latest.keys() and all(run["status"] == "completed" for run in latest.values()):
+            break
+        time.sleep(15)
+    else:
+        raise TimeoutError(f"Timed out waiting for PR workflows on {args.head}")
+
+    pr = json.loads(cli_release.run([
+        "gh", "pr", "view", args.pr, "--repo", args.repo, "--json",
+        "headRefOid,headRefName,baseRefName,state,isDraft,isCrossRepository,reviewDecision",
+    ]))
+    if (
+        (pr["headRefOid"], pr["headRefName"], pr["baseRefName"], pr["state"])
+        != (args.head, args.branch, args.base, "OPEN")
+        or pr["isDraft"] or pr["isCrossRepository"] or pr["reviewDecision"] == "CHANGES_REQUESTED"
+    ):
+        raise ValueError(f"PR cannot be merged at the checked head {args.head}: {args.pr}")
+    cli_release.run([
+        "gh", "pr", "merge", args.pr, "--repo", args.repo,
+        "--auto", "--squash", "--match-head-commit", args.head,
+    ])
 
 
 def update_toml_section(text, product, version, build_number):
@@ -768,9 +959,17 @@ def main():
     p.add_argument("--repo", default=REPO)
     p.add_argument("--repo-root", default=str(ROOT))
     p.add_argument("--local-only", action="store_true")
+    p.add_argument("--daily-alpha", action="store_true")
     p.add_argument("--offline-inventory", default="")
     p.add_argument("--github-output", default="")
     p.add_argument("--json-output", default="")
+
+    p = sub.add_parser("merge-daily-alpha")
+    p.add_argument("--repo", required=True)
+    p.add_argument("--pr", required=True)
+    p.add_argument("--branch", required=True)
+    p.add_argument("--head", required=True)
+    p.add_argument("--base", required=True)
 
     p = sub.add_parser("bump")
     p.add_argument("--platform", choices=PLATFORMS, required=True)
@@ -820,6 +1019,7 @@ def main():
     args = parser.parse_args()
     handlers = {
         "plan": cmd_plan,
+        "merge-daily-alpha": cmd_merge_daily_alpha,
         "bump": cmd_bump,
         "init-changelog": cmd_init_changelog,
         "validate-changelog": cmd_validate_changelog,

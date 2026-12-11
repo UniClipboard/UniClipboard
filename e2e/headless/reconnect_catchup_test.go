@@ -47,7 +47,7 @@ func TestProductionReconnectCatchup(t *testing.T) {
 	pairExternalNodes(t, a, b)
 	boardB, adapterB := startCatchupBoard(t, b, "sender", "")
 	stopCatchupDaemon(t, a)
-	waitCatchupConnected(t, b, false)
+	waitCatchupOffline(t, b)
 
 	const earlier = "synthetic-earlier-copy"
 	const latest = "synthetic-latest-copy"
@@ -89,7 +89,7 @@ func TestProductionReconnectCatchup(t *testing.T) {
 	}
 	checks = append(checks, "recipient preserved its local clipboard and recorded the manual-only disposition without revealing clipboard text")
 	stopCatchupDaemon(t, b)
-	waitCatchupConnected(t, a, false)
+	waitCatchupOffline(t, a)
 	b.start(t)
 	waitCatchupConnected(t, a, true)
 	until(t, "next reconnect observes already-received candidate", func() bool {
@@ -104,7 +104,7 @@ func TestProductionReconnectCatchup(t *testing.T) {
 	// An eligible candidate cannot cross a current send prohibition. Deleting
 	// it after removing the prohibition cannot revive the older history item.
 	stopCatchupDaemon(t, a)
-	waitCatchupConnected(t, b, false)
+	waitCatchupOffline(t, b)
 	secondBoard, secondAdapter := startCatchupBoard(t, b, "sender-second", "")
 	defer secondAdapter.stop()
 	const unavailable = "synthetic-candidate-to-delete"
@@ -188,6 +188,15 @@ func stopCatchupDaemon(t *testing.T, node *externalNode) {
 	case <-time.After(12 * time.Second):
 		t.Fatal("daemon did not finish its graceful shutdown")
 	}
+}
+
+func waitCatchupOffline(t *testing.T, node *externalNode) {
+	t.Helper()
+	// Tailcat's TCP stack exits with the stopped daemon, so the surviving
+	// daemon may never see a TCP close. Probe to retire any stale session.
+	_, err := node.local.RefreshDevices(node.fixture.ctx, "")
+	need(t, err)
+	waitCatchupConnected(t, node, false)
 }
 
 func waitCatchupConnected(t *testing.T, node *externalNode, connected bool) {

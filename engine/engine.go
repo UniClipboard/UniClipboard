@@ -108,10 +108,13 @@ type Engine struct {
 	hedgeReceives      map[hedgeIdentity]*hedgeReceive
 	onlineRelaySends   int                         // guarded by mu
 	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by mu
-	syncMu             sync.Mutex                  // orders writes of a record's sync summary
-	recv               []*receipt                  // the received list, oldest first
-	clipboardEcho      []clipboardEchoReceipt      // recent paired peer fingerprints, oldest first
-	recvReserved       int                         // list slots set aside for receives being stored; guarded by mu
+	catchupInFlight    map[catchupReceiveKey]struct{}
+	catchupPending     map[DeviceID]catchupPending
+	receiveGeneration  uint64                 // advances when another receipt can take precedence over a catch-up
+	syncMu             sync.Mutex             // orders writes of a record's sync summary
+	recv               []*receipt             // the received list, oldest first
+	clipboardEcho      []clipboardEchoReceipt // recent paired peer fingerprints, oldest first
+	recvReserved       int                    // list slots set aside for receives being stored; guarded by mu
 	recvTimer          *time.Timer
 	histTimer          *time.Timer // next expiry sweep; guarded by mu
 	obsMu              sync.Mutex  // serializes observation and application
@@ -807,7 +810,7 @@ func asErrorOrNil(err error) error {
 // NotifyNetworkChanged tells the engine the host's network changed. It
 // triggers a fresh look (resetting backoff for disconnected peers and running
 // bounded liveness/warmup probes on live peer sessions): it does not mean the
-// network works, and it never resends old content.
+// network works. A subsequent authenticated session can query for catch-up.
 func (e *Engine) NotifyNetworkChanged(ctx context.Context) error {
 	release, gerr := e.enter(ctx)
 	if gerr != nil {

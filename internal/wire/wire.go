@@ -44,6 +44,7 @@ const (
 	CapRelayChunkAck      = "relay_chunk_ack"
 	CapRelayChunkProgress = "relay_chunk_progress"
 	CapDeviceInfo         = "device_info"
+	CapClipboardCatchup   = "clipboard_catchup_v1"
 	CapOriginalImages     = "original_images"
 	CapOriginalImagesV2   = "original_images_v2"
 	CapLargeFiles         = "large_files"
@@ -196,18 +197,19 @@ func (p PartMeta) BodySize() int64 {
 
 // Clip announces a clipboard change made on Origin.
 type Clip struct {
-	SendSeq           uint64                 `json:"send_seq,omitempty"`
-	SendIntent        string                 `json:"send_intent,omitempty"`
-	Hedged            bool                   `json:"hedged,omitempty"`
-	Framed            bool                   `json:"framed,omitempty"`
-	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
-	TraceParent       string                 `json:"traceparent,omitempty"`
-	T                 string                 `json:"t"` // "clip"
-	ID                string                 `json:"id"`
-	Origin            string                 `json:"origin"`
-	TS                int64                  `json:"ts"` // unix milliseconds on the origin
-	Hash              string                 `json:"hash"`
-	Parts             []PartMeta             `json:"parts"`
+	SendSeq            uint64                 `json:"send_seq,omitempty"`
+	SendIntent         string                 `json:"send_intent,omitempty"`
+	ReconnectCandidate string                 `json:"reconnect_candidate,omitempty"`
+	Hedged             bool                   `json:"hedged,omitempty"`
+	Framed             bool                   `json:"framed,omitempty"`
+	SourceApplication  *sourceapp.Application `json:"source_application,omitempty"`
+	TraceParent        string                 `json:"traceparent,omitempty"`
+	T                  string                 `json:"t"` // "clip"
+	ID                 string                 `json:"id"`
+	Origin             string                 `json:"origin"`
+	TS                 int64                  `json:"ts"` // unix milliseconds on the origin
+	Hash               string                 `json:"hash"`
+	Parts              []PartMeta             `json:"parts"`
 }
 
 const (
@@ -385,6 +387,9 @@ func (c *Conn) SendRelayChunk(transferID string, index int, ct []byte) error {
 func (m *Clip) Validate() error {
 	if m.SendIntent != "" && m.SendIntent != SendIntentAutomatic && m.SendIntent != SendIntentExplicit {
 		return errors.New("wire: invalid send intent")
+	}
+	if m.ReconnectCandidate != "" && (m.SendSeq == 0 || m.SendIntent != SendIntentAutomatic || !validCatchupCandidateID(m.ReconnectCandidate)) {
+		return errors.New("wire: invalid reconnect catch-up header")
 	}
 	if m.SourceApplication.Validate() != nil {
 		return errors.New("wire: invalid source application metadata")

@@ -567,6 +567,10 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		unlock()
 		return ApplyTicket{}, newErr(CodeNotFound, "no such received content (it may have expired)")
 	}
+	if req.Automatic && e.catchupManualOnlyLocked(rc) {
+		unlock()
+		return ApplyTicket{}, newErr(CodeConflict, "reconnect catch-up cannot replace the current clipboard")
+	}
 	if req.Automatic && e.autoApplySupersededLocked(rc, time.Now()) {
 		unlock()
 		return ApplyTicket{}, newErr(CodeConflict, "a newer send from this device takes precedence")

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -93,6 +94,9 @@ type processedContent struct {
 	auditRecs               []auditProcessorRecord
 	crossNetworkFileBlocked bool
 	directoryPreparationErr *Error
+	catchupCandidate        store.CatchupCandidate
+	sendSequence            uint64
+	reconnectCatchup        catchupSend
 }
 
 type processingContext struct {

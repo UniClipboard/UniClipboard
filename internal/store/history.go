@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -123,6 +124,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 		_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS clip_items_last_used ON clip_items (last_used_ms)`)
 		return err
 	},
+	migrateReconnectCatchup,
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -329,6 +331,8 @@ type HistoryItem struct {
 	SyncTargets       []TargetSync
 	ImportSource      string // offline import only; not part of public metadata
 	ImportRecord      string
+	CatchupCandidate  CatchupCandidate // optional, written only as part of this item's commit
+	CatchupInstance   string
 }
 
 // HistoryFilter: fields AND together; Kinds/OriginKinds match any of their
@@ -432,6 +436,11 @@ created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed) VALUE
 	}
 	if d != nil {
 		if err := putDedup(tx, *d, true); err != nil {
+			return 0, 0, err
+		}
+	}
+	if it.CatchupCandidate.Sequence != 0 {
+		if err := putCatchupCandidate(tx, seq, it.CatchupCandidate, it.CatchupInstance); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -984,16 +993,22 @@ type DedupKey struct{ Source, Transfer, View string }
 type Dedup struct {
 	Key            DedupKey
 	RelaySignature string // verified signed envelope, empty for other receipts
+	SendSeq        uint64 // set only for a verified, sequenced built-in peer receipt
+	SendView       string // authenticated payload view before route-specific decoration
 	NowMs          int64
 	TTLMs          int64
 	Max            int
 }
 
 func putDedup(tx *sql.Tx, d Dedup, historyCommitted bool) error {
-	if _, err := tx.Exec(`INSERT INTO sync_dedup (source, transfer_id, view_hash, created_ms, history_committed, relay_signature) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT(source, transfer_id, view_hash) DO UPDATE SET created_ms = excluded.created_ms, history_committed = excluded.history_committed, relay_signature = excluded.relay_signature
+	var seq []byte
+	if d.SendSeq != 0 {
+		seq = binary.BigEndian.AppendUint64(nil, d.SendSeq)
+	}
+	if _, err := tx.Exec(`INSERT INTO sync_dedup (source, transfer_id, view_hash, created_ms, history_committed, relay_signature, send_seq, send_view) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, transfer_id, view_hash) DO UPDATE SET created_ms = excluded.created_ms, history_committed = excluded.history_committed, relay_signature = excluded.relay_signature, send_seq = excluded.send_seq, send_view = excluded.send_view
 WHERE sync_dedup.created_ms <= ? OR (sync_dedup.history_committed = 0 AND excluded.history_committed = 1)`,
-		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs, historyCommitted, d.RelaySignature, d.NowMs-d.TTLMs); err != nil {
+		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs, historyCommitted, d.RelaySignature, seq, d.SendView, d.NowMs-d.TTLMs); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sync_dedup WHERE created_ms <= ?`, d.NowMs-d.TTLMs); err != nil {

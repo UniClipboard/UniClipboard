@@ -636,6 +636,11 @@ func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
 	if err := e.st.RemoveBinding(req.ID, req.ExpectedRevision); err != nil {
 		return deviceStoreErr(err)
 	}
+	if b.InstanceID == string(BackendTailcat) {
+		e.mu.Lock()
+		delete(e.catchupPending, DeviceID(b.DeviceID))
+		e.mu.Unlock()
+	}
 	e.auditDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
 	e.stopLANBinding(b.InstanceID, b.DeviceID, false, true)
 	if e.relay != nil {
@@ -663,6 +668,7 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 	}
 	e.mu.Lock()
 	delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
+	delete(e.catchupPending, DeviceID(req.ID))
 	e.mu.Unlock()
 	e.auditDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
 	for _, b := range e.peerProcs {

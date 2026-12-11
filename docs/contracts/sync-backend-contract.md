@@ -90,6 +90,42 @@ The complete JSON payload is at most 128 bytes and carries no target ID or addre
 
 Engine derives the receiver-side device ID from the authenticated session. It checks the current session grant, the device trust and the binding authorization at commit. A peer frame cannot select or update another identity. This extension uses the built-in in-process path. It requires no new external plugin RPC, identity proof version, or pairing ticket version. Backends without this extension supply no report.
 
+### Clipboard catch-up on reconnect
+
+Built-in Tailcat peers negotiate the optional wire v1 capability
+`clipboard_catchup_v1` in `Hello.Caps`. Each peer can query once after
+publication of a new authenticated session for a previously connected binding.
+First pairing, liveness probes, and route changes within an established session
+do not trigger a query. Peers without the capability use ordinary sync.
+
+The control exchange has a five-second budget from session startup. Each peer
+can send at most one query, one offer, and one request. The complete JSON of
+each control frame is at most 128 bytes.
+
+| Type tag | Fields |
+|---|---|
+| `clipboard_catchup_query` | `t` |
+| `clipboard_catchup_offer` | `t` and, when a candidate is available, `id` and `sequence` |
+| `clipboard_catchup_request` | `t`, `id`, and `sequence` equal to the offer on this session |
+
+`id` is an opaque 32-character lowercase hex candidate ID. `sequence` is
+a nonzero unsigned 64-bit JSON number. The authenticated session determines the
+device. Ignore duplicate, oversize, and invalid frames with a recognized
+catch-up type tag. General session framing rules govern other frames.
+Cancel the exchange when the session ends or is replaced. The exchange
+uses the built-in backend and runs independently of ordinary transfers.
+
+The Engine selects the latest retained eligible text candidate for the
+authenticated binding and rechecks it before sending. The offer contains
+metadata only. The payload uses the existing target queue and authorized route
+selection. It carries the original durable `send_seq` and automatic intent,
+the `reconnect_candidate` value from the offer, and a separately generated wire
+transfer ID. The receive path matches the candidate ID and sequence to the
+current request for the authenticated sender. The independent transfer ID
+preserves the binding between a Relay envelope and its receipt. Existing
+transport results and commit receipts retain their meanings. See the
+[pipeline contract](pipeline-contract.md#clipboard-catch-up-on-reconnect).
+
 ## 4. 单目标发送与最后授权
 
 Engine commit 后为每个目标创建独立 backend.send：backend_id、mode（automatic/explicit）、dispatch_id、operation_id、peer_id、connection_id、session_token、content_handle 和 clip 元数据。content_handle 是 Engine 签发的只读短期 token，绑定该根调用/目标与最终发送视图，不是 ContentID、租约或文件路径；不能保留给下次 Send。
@@ -195,7 +231,11 @@ provider code and group context out of public status and error text.
 
 - 普通插件越权、旧 binding/token/connection、伪造 outgoing、缺失 attempt、配对码仅发现和介绍不授信。
 - 状态大于控制帧的流式传输、旧 revision、同修订不同内容、坏快照保留旧状态、撤销等待屏障与卡死后端回收。
-- 同时连接替换、延迟 disconnected 不影响新连接、断网重连不重发、sync.enabled=false 取消全部内容工作但可保留控制连接/配对。
+- Session replacement ignores late disconnect reports. Reconnect does not
+  replay completed or interrupted transfer jobs. The negotiated catch-up
+  exchange can independently request one eligible text candidate.
+  `sync.enabled=false` cancels content work and can retain control
+  connections and pairing.
 - 多目标长连接复用、授权前无 wire 字节、源文件变化/限额变化、传输中断丢连接、成功不冒充远端应用。
 - receive_open 拒绝后 drain 保持连接，硬上限/溢出关闭，预留过期/重复消费，超过 32 个 part 的顺序流回收。
 - 交付前撤销/挂起/过滤、hash 校验后处理、persist=false、历史失败不建立 Received、半成品和配额全部回收。

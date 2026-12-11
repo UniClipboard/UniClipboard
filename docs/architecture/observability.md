@@ -21,6 +21,7 @@ paths:
   - engine/relay.go
   - engine/transfer.go
   - engine/receive.go
+  - engine/catchup_audit.go
   - engine/clipboard.go
   - internal/observability
   - internal/relayclient
@@ -95,6 +96,13 @@ checks, baseline import and Engine confirmation. File read-back distinguishes
 count and path mismatches. Failures use `WARN`. Applied and deferred outcomes
 use `DEBUG`. These records use the local log level and contain no clipboard
 content, paths, identifiers or raw errors. They stay outside the remote log bridge.
+
+Reconnect catch-up records a fixed query outcome and elapsed time at local
+`DEBUG` level. The local audit identifies the catch-up trigger on the existing
+send and receive steps. The receiver can link its commit evidence to the
+request and record why the system clipboard kept its current content.
+The query summary stays outside the remote log bridge.
+[Local audit contract](../contracts/local-audit-contract.md#reconnect-catch-up-evidence)
 
 The in-process mobile binding instantiates the same controller per Engine with
 `service.name=unic-mobile`.

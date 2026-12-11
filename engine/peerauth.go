@@ -77,6 +77,9 @@ type session struct {
 
 	localRuntimeGeneration uint64
 	peerRuntimeGeneration  uint64
+	reconnect              bool
+	catchupClipboard       catchupClipboard
+	connectedClipboard     catchupClipboard
 }
 
 const endedMemory = 2 * time.Minute
@@ -440,6 +443,7 @@ func (b *peerProcBackend) dialer(s *session) string {
 func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 	b.e.mu.Lock() // before am: state queries take Engine.mu and then am
 	gen := b.e.netGen
+	clipboard := b.e.catchupClipboardLocked()
 	b.e.mu.Unlock()
 	b.am.Lock()
 	b.sweepLocked(time.Now())
@@ -472,6 +476,12 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 		}
 		changed = s.connected
 		s.connected = false
+		if changed && b.id == BackendTailcat {
+			if b.catchupDisconnected == nil {
+				b.catchupDisconnected = make(map[string]catchupClipboard)
+			}
+			b.catchupDisconnected[s.peerID] = s.connectedClipboard
+		}
 	} else {
 		// A token that ended can never connect again; a new connection must
 		// pass check_peer first. Revoked authority or a newer network
@@ -504,6 +514,15 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 			o.connected, o.ended = false, time.Now() // replaced; its reports no longer matter
 		}
 		s.seq, s.state, changed, s.connected = seq, r.State, !s.connected, true
+		if changed && b.id == BackendTailcat {
+			if binding, err := b.e.st.InstanceBinding(s.peerID, string(b.id)); err == nil {
+				s.reconnect = binding.LastActiveMs != 0
+			}
+			// A competing connection can replace this session during the
+			// lookup. Keep the same pre-disconnect evidence for both.
+			s.catchupClipboard = b.catchupDisconnected[s.peerID]
+			s.connectedClipboard = clipboard
+		}
 		if s.peerRuntimeGeneration > b.peerRuntimeGenerations[s.peerID] {
 			if b.peerRuntimeGenerations == nil {
 				b.peerRuntimeGenerations = make(map[string]uint64)
@@ -554,6 +573,11 @@ func (b *peerProcBackend) pruneSessions(st rpc.SyncState) {
 	}
 	var gone []string
 	b.am.Lock()
+	for id := range b.catchupDisconnected {
+		if _, ok := live[id]; !ok {
+			delete(b.catchupDisconnected, id)
+		}
+	}
 	for id := range b.peerRuntimeGenerations {
 		if _, ok := live[id]; !ok {
 			delete(b.peerRuntimeGenerations, id)

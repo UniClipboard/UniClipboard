@@ -233,7 +233,10 @@ configuration, credentials, databases or history. See section 12 of the
 - Before the bundled macOS service first opens the native clipboard, it requests the background-only activation policy on the main OS thread. The daemon keeps its Go service loop. If macOS declines the policy, the clipboard adapter continues through ordinary admission and error handling.
 - macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-contract.md#82-应用流程).
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
-- Reconnect establishes a baseline and does not apply disconnected backlog.
+- Reconnecting the local desktop adapter establishes a fresh clipboard
+  baseline. On a separate paired-device reconnect, the Engine can commit a
+  [catch-up receipt](../contracts/engine-contract.md#clipboard-catch-up-on-reconnect)
+  to history. The fresh local baseline makes that receipt available for manual use.
 - A lost write result is uncertain and is never automatically retried.
 - Snapshot uploads, session leases and pending commands have fixed limits.
 - A service restart invalidates leases and sessions. A prior system clipboard file lease does not survive restart.

@@ -149,3 +149,9 @@ Rules:
 - **Why**: Readers need to distinguish the source version, local checkpoint, and audit correlation from the declaration.
 - **Evidence**: `41a9fd769` (2026-12-11, `Review-Source: human`) — the catch-up request used generic fields that hid which device owned the sequence and which event owned the trace.
 - **Seen**: 1× (2026-12-11)
+
+### L-022: Give shared state transitions one owner
+- **Rule**: When multiple entry points advance the same state machine, route their shared checks and writes through one private owner and document the lock or transaction that orders the transition.
+- **Why**: Separate entry points can drift on admission, cancellation, or publication even when they share a mutex.
+- **Evidence**: `70204adf0` (2026-12-11) — the macOS source audit counted 81 fields and 373 methods across 60 files for `Engine`. `BeginApply` and `BeginApplyHistory` each checked and assigned the same application slot. `41a9fd769` (2026-12-11, `Review-Source: human`) — reconnect catch-up state was given an owner after its state leaked into callers.
+- **Seen**: 1× (2026-12-11)

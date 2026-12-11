@@ -571,7 +571,7 @@ Path filters keep unrelated changes out of cross-platform builds and analysis. T
 
 | Workflow | File | Trigger scope |
 |---|---|---|
-| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go tests and builds, production headless E2E, and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` retain path filters. Manual dispatch runs all core jobs. Full Desktop E2E and native acceptance also run nightly. |
+| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go tests and builds, production headless E2E, the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` retain path filters. Manual dispatch runs all core jobs. Full Desktop E2E and native acceptance also run nightly. |
 | CodeQL | `.github/workflows/codeql.yml` | PRs targeting `main` and pushes to `main` with at least one changed path outside `release/**`. Weekly and manual runs scan regardless of changed paths. |
 | Build CLI | `.github/workflows/build-cli.yml` | Headless CLI/service/core Go code, `e2e/headless/**` and CLI release/packaging scripts. `workflow_dispatch` and `workflow_call` stay unfiltered. |
 | Package process acceptance | `.github/workflows/package-acceptance.yml` | Desktop packaging, installers, updaters, app icons/license assets, Desktop release-note template and Desktop packaging/release workflows (excluding `release/**` and mobile/prepare-release scripts). |

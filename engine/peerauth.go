@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
@@ -152,22 +151,20 @@ func tokenEqual(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a),
 
 // IdentityHello starts the handshake of one connection.
 func (b *peerProcBackend) IdentityHello(_ context.Context, r rpc.IdentityHello) (rpc.IdentityHelloResult, error) {
-	return b.authority.identityHello(r, 0, b.e.ident)
+	return b.authority.identityHello(r, 0, b.authorityHost.identity)
 }
 
 // IdentityHelloWithRuntime is the in-process handshake extension. The RPC
 // entry point above keeps identity v1 and its DTOs.
 func (b *peerProcBackend) IdentityHelloWithRuntime(_ context.Context, r rpc.IdentityHello) (rpc.IdentityHelloResult, error) {
 	if !b.supportsRuntimeGeneration {
-		return b.authority.identityHello(r, 0, b.e.ident)
+		return b.authority.identityHello(r, 0, b.authorityHost.identity)
 	}
-	b.e.mu.Lock()
-	up, generation := b.e.lifecycle.netUp, b.e.lifecycle.runtimeGeneration.Load()
-	b.e.mu.Unlock()
-	if !up {
+	runtime := b.authorityHost.runtime()
+	if !runtime.listening {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeUnavailable)
 	}
-	return b.authority.identityHello(r, generation, b.e.ident)
+	return b.authority.identityHello(r, runtime.localGeneration, b.authorityHost.identity)
 }
 
 func (auth *peerAuthorityState) identityHello(r rpc.IdentityHello, generation uint64, ident *identity.Identity) (rpc.IdentityHelloResult, error) {
@@ -234,7 +231,7 @@ func (auth *peerAuthorityState) handshakeLocked(conn string, now time.Time) (*ha
 
 // IdentityProve takes the peer's Hello and signs this connection's transcript.
 func (b *peerProcBackend) IdentityProve(_ context.Context, r rpc.IdentityProve) (rpc.IdentityProveResult, error) {
-	return b.authority.identityProve(r, b.e.ident)
+	return b.authority.identityProve(r, b.authorityHost.identity)
 }
 
 func (auth *peerAuthorityState) identityProve(r rpc.IdentityProve, ident *identity.Identity) (rpc.IdentityProveResult, error) {
@@ -333,7 +330,6 @@ func (b *peerProcBackend) CheckPeerWithRuntime(_ context.Context, r rpc.CheckPee
 }
 
 func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.PeerDecision, error) {
-	e := b.e
 	proof, e1 := b64.DecodeString(r.PeerProof)
 	var pair []byte
 	var e2 error
@@ -362,21 +358,19 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeBadProof)
 	}
 	id := identity.DeviceID(h.peer.PK)
-	if b.authority.olderGeneration(id, peerGeneration) || (h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.lifecycle.runtimeGeneration.Load()) {
+	if b.authority.olderGeneration(id, peerGeneration) || (h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != b.authorityHost.localGeneration()) {
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidState)
 	}
 	ticket := false
 	if pair != nil {
 		// Only the initiator proves a ticket, and only a live local one counts.
-		if h.dir != "incoming" || len(pair) != rpc.PairProofBytes || !e.pairUsedBy(b.id, h.t, pair) {
+		if h.dir != "incoming" || len(pair) != rpc.PairProofBytes || !b.authorityHost.consumePairProof(h.t, pair) {
 			return rpc.PeerDecision{}, rpcErr(rpc.CodeBadPairProof)
 		}
 		ticket = true
 	}
-	prev, perr := e.st.Device(id)
-	wasRevoked := perr == nil && prev.Trust == store.TrustRevoked
 	v := peerbackend.Verified{PublicKey: h.peer.PK, Name: r.Hello.Name, Addr: r.Hello.Address, Context: []byte{}, Ticket: ticket}
-	d, bd, rerr := e.recordPeer(string(b.id), v)
+	d, bd, rerr := b.authorityHost.enroll(id, v)
 	switch {
 	case errors.Is(rerr, errTooManyPending):
 		return rpc.PeerDecision{PeerID: id, Decision: "reject"}, nil
@@ -385,21 +379,17 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 	case rerr != nil:
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeInternal)
 	}
-	if wasRevoked {
-		e.refreshPeerStates() // never wait for ApplyState from its backend callback
-	}
 	rev := uint64(d.Revision + bd.AuthRevision)
 	if d.Trust != store.TrustTrusted || bd.State != store.BindingAuthorized {
 		return rpc.PeerDecision{PeerID: id, Decision: "pending", TrustRevision: rpc.U64(rev)}, nil
 	}
 	tok := randHex(32)
-	e.mu.Lock() // never take Engine.mu while holding authority.mu: state queries do the reverse
-	gen := e.lifecycle.netGen
-	e.mu.Unlock()
+	// Read the network generation before entering the authority lock.
+	gen := b.authorityHost.runtime().networkGeneration
 	if err := b.authority.grantSession(session{
 		conn: h.conn, peerID: id, bindingID: bd.ID, bindingAuthRev: bd.AuthRevision, token: tok, outgoing: h.dir == "outgoing",
 		trustRev: rev, gen: gen, localRuntimeGeneration: h.localRuntimeGeneration, peerRuntimeGeneration: peerGeneration,
-	}, e.lifecycle.runtimeGeneration.Load); err != nil {
+	}, b.authorityHost.localGeneration); err != nil {
 		return rpc.PeerDecision{}, err
 	}
 	if generation != nil {
@@ -497,11 +487,11 @@ func (b *peerProcBackend) trustRevision(peerID string) (uint64, bool) {
 }
 
 func (b *peerProcBackend) trustedBinding(peerID string) (store.Binding, uint64, bool) {
-	d, err := b.e.st.Device(peerID)
+	d, err := b.authorityHost.device(peerID)
 	if err != nil || d.Trust != store.TrustTrusted {
 		return store.Binding{}, 0, false
 	}
-	bd, err := b.e.st.InstanceBinding(peerID, string(b.id))
+	bd, err := b.instanceBinding(peerID)
 	if err != nil || bd.State != store.BindingAuthorized {
 		return store.Binding{}, 0, false
 	}
@@ -510,13 +500,13 @@ func (b *peerProcBackend) trustedBinding(peerID string) (store.Binding, uint64, 
 
 // syncEnabled reports whether the user has not paused sync on this path.
 func (b *peerProcBackend) syncEnabled(peerID string) bool {
-	bd, err := b.e.st.InstanceBinding(peerID, string(b.id))
+	bd, err := b.instanceBinding(peerID)
 	return err == nil && bd.SyncEnabled
 }
 
 // bindingPolicy returns the per-type sync policy for this peer on this backend.
 func (b *peerProcBackend) bindingPolicy(peerID string) BindingSyncPolicy {
-	bd, err := b.e.st.InstanceBinding(peerID, string(b.id))
+	bd, err := b.instanceBinding(peerID)
 	if err != nil {
 		return DefaultBindingSyncPolicy()
 	}
@@ -534,12 +524,12 @@ func (s session) dialer(self string) string {
 
 type peerSessionRuntime struct {
 	network    uint64
-	generation *atomic.Uint64
+	generation func() uint64
 }
 
 func (auth *peerAuthorityState) currentRuntimeLocked(s *session, runtime peerSessionRuntime) bool {
 	return runtime.network == s.gen &&
-		(s.localRuntimeGeneration == 0 || s.localRuntimeGeneration == runtime.generation.Load()) &&
+		(s.localRuntimeGeneration == 0 || s.localRuntimeGeneration == runtime.generation()) &&
 		identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, auth.peerRuntimeGenerations[s.peerID]) >= 0
 }
 
@@ -547,28 +537,20 @@ func (auth *peerAuthorityState) currentRuntimeLocked(s *session, runtime peerSes
 // issued for exactly this connection; a stale sequence is ignored, a repeated
 // one is idempotent, and a different report for the same sequence conflicts.
 func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
-	e := b.e
-	e.mu.Lock() // before authority.mu: state queries take the locks in this order
-	runtime := peerSessionRuntime{network: e.lifecycle.netGen, generation: &e.lifecycle.runtimeGeneration}
-	clipboard := e.catchup.checkpoint(e.clipboard.version())
-	e.mu.Unlock()
+	local := b.authorityHost.runtime()
+	runtime := peerSessionRuntime{network: local.networkGeneration, generation: b.authorityHost.localGeneration}
 	var reconnect func(string) bool
 	if b.id == BackendTailcat {
 		reconnect = func(peer string) bool {
-			binding, err := e.st.InstanceBinding(peer, string(b.id))
+			binding, err := b.instanceBinding(peer)
 			return err == nil && binding.LastActiveMs != 0
 		}
 	}
-	peer, err := b.authority.applyEvent(r, runtime, e.ident.DeviceID(), clipboard, b.trustRevision, reconnect)
+	peer, err := b.authority.applyEvent(r, runtime, b.authorityHost.selfID, local.clipboard, b.trustRevision, reconnect)
 	if peer == "" || err != nil {
 		return err
 	}
-	if r.State == "connected" {
-		if bd, err := e.st.InstanceBinding(peer, string(b.id)); err == nil {
-			_ = e.st.ReportBinding(bd.ID, time.Now().UnixMilli(), "")
-		}
-	}
-	e.deviceChanged(peer)
+	b.authorityHost.connectionChanged(peer, r.State == "connected")
 	return nil
 }
 
@@ -689,7 +671,7 @@ func (auth *peerAuthorityState) connected(peerID string) bool {
 // confirmState updates session authority inside the publication barrier.
 func (b *peerProcBackend) confirmState(st rpc.SyncState) {
 	for _, id := range b.authority.confirmState(st) {
-		b.e.deviceChanged(id)
+		b.authorityHost.connectionChanged(id, false)
 	}
 }
 
@@ -731,7 +713,7 @@ func (auth *peerAuthorityState) confirmState(st rpc.SyncState) []string {
 // restarted process starts with none, and must pass check_peer again.
 func (b *peerProcBackend) ProcessEnded() {
 	for _, id := range b.authority.endProcessSessions() {
-		b.e.deviceChanged(id)
+		b.authorityHost.connectionChanged(id, false)
 	}
 }
 
@@ -753,15 +735,21 @@ func (auth *peerAuthorityState) endProcessSessions() []string {
 	return gone
 }
 
-func (e *Engine) provideLocalDeviceInfo() plugin.DeviceInfo {
-	return plugin.DeviceInfo{
-		Kind: string(e.localDeviceInfo.Kind),
-		OS:   string(e.localDeviceInfo.OS),
-	}
+// localDeviceProfile is the immutable metadata announced by this instance.
+type localDeviceProfile struct {
+	defaultName string
+	info        DeviceInfo
+}
+
+func (p localDeviceProfile) pluginInfo() plugin.DeviceInfo {
+	return plugin.DeviceInfo{Kind: string(p.info.Kind), OS: string(p.info.OS)}
 }
 
 func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw plugin.DeviceInfo) {
-	e := b.e
+	b.authorityHost.reportDeviceInfo(connID, sessionToken, raw)
+}
+
+func (e *Engine) acceptPeerDeviceInfo(authority *peerAuthorityState, connID, sessionToken string, raw plugin.DeviceInfo) {
 	release, gerr := e.historyGate(context.Background(), true, false)
 	if gerr != nil {
 		return
@@ -776,8 +764,8 @@ func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw 
 		return
 	}
 
-	runtime := peerSessionRuntime{network: e.lifecycle.netGen, generation: &e.lifecycle.runtimeGeneration}
-	peer := b.authority.writeDeviceInfo(e.st, connID, sessionToken, runtime, normalized)
+	runtime := peerSessionRuntime{network: e.lifecycle.netGen, generation: e.lifecycle.runtimeGeneration.Load}
+	peer := authority.writeDeviceInfo(e.st.SetDeviceInfo, connID, sessionToken, runtime, normalized)
 	if peer != "" {
 		e.commitObjsLocked([]ObjectRef{{Type: "device", ID: peer}}, EventDevices)
 	}
@@ -785,7 +773,7 @@ func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw 
 
 // writeDeviceInfo holds the grant across the durable write so replacement and
 // revocation cannot race with a report from the retired connection.
-func (auth *peerAuthorityState) writeDeviceInfo(st *store.Store, conn, token string, runtime peerSessionRuntime, info DeviceInfo) string {
+func (auth *peerAuthorityState) writeDeviceInfo(write func(string, string, uint64, string, string) (bool, error), conn, token string, runtime peerSessionRuntime, info DeviceInfo) string {
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
 	auth.sweepLocked(time.Now())
@@ -793,7 +781,7 @@ func (auth *peerAuthorityState) writeDeviceInfo(st *store.Store, conn, token str
 	if err != nil || !s.active() || !auth.currentRuntimeLocked(s, runtime) {
 		return ""
 	}
-	changed, err := st.SetDeviceInfo(s.peerID, s.bindingID, s.trustRev, string(info.Kind), string(info.OS))
+	changed, err := write(s.peerID, s.bindingID, s.trustRev, string(info.Kind), string(info.OS))
 	if err != nil || !changed {
 		return ""
 	}

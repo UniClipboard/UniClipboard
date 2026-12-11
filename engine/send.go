@@ -140,7 +140,7 @@ func (e *Engine) registerSendTargets(d *sendDispatch, keys []targetKey) *Error {
 		o.traceID = d.traceID
 		o.attemptID = d.attemptID
 		if d.req.history != "" {
-			o.op.HistoryID = d.req.history
+			o.setHistory(d.req.history)
 		}
 		if entry := e.submissions.get(d.req.requestID); entry != nil {
 			o.cancel = entry.cancel

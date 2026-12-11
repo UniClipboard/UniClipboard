@@ -428,7 +428,7 @@ func (e *Engine) finalize() {
 		s.finish()
 	}
 	if e.perf != nil {
-		e.perf.stop(e)
+		e.perf.stop()
 	}
 	e.pluginRegistry.close(context.Background())
 	e.cs.close()

@@ -218,7 +218,7 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 // was held by peer authentication. Enqueue and worker cleanup must not need it.
 func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
 	e := &Engine{lifecycle: lifecycleState{life: LifecycleRunning}}
-	b := &peerProcBackend{e: e}
+	b := &peerProcBackend{sendHost: e.peerSendHooks("")}
 	done := make(chan bool, 1)
 	ran := make(chan struct{})
 	b.authority.mu.Lock()

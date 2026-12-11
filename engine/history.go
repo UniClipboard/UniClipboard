@@ -692,9 +692,7 @@ func (e *Engine) loadHistoryContentFor(id HistoryID, send bool) (*contentObj, *E
 			}
 		}
 	}
-	e.cs.mu.Lock()
-	e.cs.contents[c.id] = c
-	e.cs.mu.Unlock()
+	e.cs.register(c)
 	return c, nil
 }
 
@@ -713,7 +711,7 @@ func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj,
 	if send && it.SyncBlocked {
 		return nil, nil, newErr(CodeSyncDisabled, "history synchronization is prohibited")
 	}
-	c := &contentObj{source: sourceapp.Decode(it.SourceApplication), id: ContentID(e.newID()), total: it.TotalBytes, refs: 1, hist: h.blob}
+	c := &contentObj{source: sourceapp.Decode(it.SourceApplication), id: ContentID(e.newID()), total: it.TotalBytes, hist: h.blob}
 	var refs []unresolvedHistoryFile
 	for index, sp := range it.Parts {
 		p := &partRec{desc: PartDescriptor{ID: PartID("p" + strconv.Itoa(index+1)), Kind: PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
@@ -800,7 +798,7 @@ func (e *Engine) retainHistoryContent(ctx context.Context, id HistoryID, send bo
 	cs := e.cs
 	cs.mu.Lock()
 	lease := LeaseID(e.newID())
-	cs.leases[lease] = &leaseRec{c: c} // the lease takes over the loading reference
+	cs.adoptLeaseLocked(c, lease) // the lease takes over the loading reference
 	out := ContentHandle{Content: cs.descriptor(c), LeaseID: lease}
 	cs.mu.Unlock()
 	return out, nil

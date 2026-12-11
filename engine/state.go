@@ -205,7 +205,7 @@ func (e *Engine) selfNameLocked() string {
 	if n := strings.TrimSpace(e.settings.value.DeviceName); n != "" {
 		return n
 	}
-	return e.defName
+	return e.localProfile.defaultName
 }
 
 // stateLocked assembles the snapshot. e.mu must be held, which makes the

@@ -127,25 +127,27 @@ func (l *lanCoordinator) startControlLocked() {
 	ctx, cancel := context.WithCancel(context.Background())
 	rt := &lanControlRuntime{endpoint: endpoint, ctx: ctx, cancel: cancel, wake: make(chan struct{}, 1), pending: make(map[string]string), received: make(map[string]lanIntroduction)}
 	l.local = rt
-	rt.timer = time.AfterFunc(time.Until(endpoint.Expires()), func() {
-		l.b.e.reconcileLAN(false)
-	})
+	rt.timer = time.AfterFunc(time.Until(endpoint.Expires()), l.host.reconcileControl)
 	endpoint.Serve(func(pin string) bool {
 		_, _, ok := l.candidateForPin(rt, pin)
 		return ok
 	}, func(raw net.Conn, pin string) {
 		peer, candidate, ok := l.candidateForPin(rt, pin)
-		if !ok || !l.b.e.startPeerWork() {
+		if !ok {
 			return
 		}
-		defer l.b.e.lifecycle.opWG.Done()
+		release := l.host.admitWork()
+		if release == nil {
+			return
+		}
+		defer release()
 		conn := l.attachLocal(rt, peer, candidate, raw, true)
 		if conn == nil {
 			return
 		}
 		l.readLocal(conn, true)
 	})
-	l.b.e.lifecycle.opWG.Go(func() {
+	l.host.spawnChild(func() {
 		for {
 			select {
 			case <-rt.ctx.Done():
@@ -157,7 +159,7 @@ func (l *lanCoordinator) startControlLocked() {
 	})
 	// Existing Tailcat connections can survive a settings change or key
 	// rotation. Send the replacement announcement on the same connection.
-	l.b.e.lifecycle.opWG.Go(func() {
+	l.host.spawnChild(func() {
 		for _, s := range l.b.liveTargets() {
 			l.announceOn(rt, s.peerID, s.conn)
 		}
@@ -243,7 +245,7 @@ func (l *lanCoordinator) storeEndpoint(rt *lanControlRuntime, peer string, intro
 	l.mu.Lock()
 	old := l.candidates[peer]
 	newer, pending := rt.received[peer]
-	changed := l.local == rt && (!pending || newer.session == intro.session) && l.candidateAuthorized(peer, candidate) &&
+	changed := l.local == rt && (!pending || newer.session == intro.session) && l.b.lanCandidateAuthorized(peer, candidate) &&
 		(!old.sameCredential(candidate) || old.ExpiresAtMS != candidate.ExpiresAtMS || !slices.Equal(old.Addrs, candidate.Addrs))
 	if changed {
 		l.candidates[peer] = candidate
@@ -261,8 +263,8 @@ func (l *lanCoordinator) storeEndpoint(rt *lanControlRuntime, peer string, intro
 	}
 }
 
-func (l *lanCoordinator) candidateAuthorized(peer string, candidate lanCandidate) bool {
-	binding, rev, ok := l.b.trustedBinding(peer)
+func (b *peerProcBackend) lanCandidateAuthorized(peer string, candidate lanCandidate) bool {
+	binding, rev, ok := b.trustedBinding(peer)
 	return ok && binding.SyncEnabled && binding.ID == candidate.bindingID && rev == candidate.revision && candidate.ExpiresAtMS > time.Now().UnixMilli()
 }
 
@@ -288,7 +290,7 @@ func (l *lanCoordinator) candidateForPin(rt *lanControlRuntime, pin string) (str
 		}
 	}
 	l.mu.Unlock()
-	return peer, candidate, peer != "" && l.candidateAuthorized(peer, candidate)
+	return peer, candidate, peer != "" && l.b.lanCandidateAuthorized(peer, candidate)
 }
 
 func (l *lanCoordinator) attachLocal(rt *lanControlRuntime, peer string, candidate lanCandidate, raw net.Conn, incoming bool) *lanLocalConnection {
@@ -323,7 +325,7 @@ func (l *lanCoordinator) dialLocal(ctx context.Context, peer string) *lanLocalCo
 	l.mu.Lock()
 	rt, candidate := l.local, l.candidates[peer]
 	l.mu.Unlock()
-	if rt == nil || candidate.CertFP == "" || !l.candidateAuthorized(peer, candidate) {
+	if rt == nil || candidate.CertFP == "" || !l.b.lanCandidateAuthorized(peer, candidate) {
 		return nil
 	}
 	raw, err := rt.endpoint.Dial(ctx, candidate.Addrs, candidate.CertFP)
@@ -341,7 +343,7 @@ func (l *lanCoordinator) readLocal(c *lanLocalConnection, incoming bool) {
 	first := incoming
 	for {
 		kind, raw, err := c.wire.ReadRaw()
-		if err != nil || c.ctx.Err() != nil || !l.candidateAuthorized(c.peer, c.candidate) {
+		if err != nil || c.ctx.Err() != nil || !l.b.lanCandidateAuthorized(c.peer, c.candidate) {
 			return
 		}
 		_ = c.raw.SetReadDeadline(time.Time{})

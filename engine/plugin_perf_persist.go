@@ -9,24 +9,14 @@ import (
 
 // flushPendingPerf copies tracker state while locked, then submits it to the
 // existing audit writer without holding the tracker lock.
-func (e *Engine) flushPendingPerf() {
-	if e == nil || e.perf == nil {
-		return
-	}
-	t := e.perf
+func (t *pluginPerfTracker) flushPendingPerf() {
 	t.persistMu.Lock()
 	defer t.persistMu.Unlock()
 	t.mu.Lock()
 	samples, sessions := t.pendingPerfWritesLocked()
 	t.mu.Unlock()
-	if e.audit == nil {
-		return
-	}
-	for _, sample := range samples {
-		e.audit.RecordPerfSample(sample)
-	}
-	for _, session := range sessions {
-		e.audit.RecordPerfSession(session)
+	if t.writePerf != nil {
+		t.writePerf(samples, sessions)
 	}
 }
 

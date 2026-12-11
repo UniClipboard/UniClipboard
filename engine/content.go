@@ -203,6 +203,35 @@ func (cs *contentStore) releaseStored(n int64) {
 	cs.mu.Unlock()
 }
 
+// registerLocked publishes freshly built content and assigns its first reference
+// to the caller. The caller has already reserved any owned bytes.
+func (cs *contentStore) registerLocked(c *contentObj) {
+	c.refs = 1
+	cs.contents[c.id] = c
+}
+
+func (cs *contentStore) register(c *contentObj) {
+	cs.mu.Lock()
+	cs.registerLocked(c)
+	cs.mu.Unlock()
+}
+
+// adoptLeaseLocked gives an existing reference to a lease.
+func (cs *contentStore) adoptLeaseLocked(c *contentObj, lease LeaseID) {
+	cs.leases[lease] = &leaseRec{c: c}
+}
+
+func (cs *contentStore) retainLeaseLocked(c *contentObj, lease LeaseID) {
+	cs.retainLocked(c)
+	cs.adoptLeaseLocked(c, lease)
+}
+
+func (cs *contentStore) retainLease(c *contentObj, lease LeaseID) {
+	cs.mu.Lock()
+	cs.retainLeaseLocked(c, lease)
+	cs.mu.Unlock()
+}
+
 func (cs *contentStore) retainLocked(c *contentObj) {
 	c.refs++
 }
@@ -416,7 +445,7 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 		}
 	}
 
-	c := &contentObj{copyID: in.ObservationKey, source: in.SourceApplication.Clone(), id: ContentID(e.newID()), total: total, owned: owned, refs: 1}
+	c := &contentObj{copyID: in.ObservationKey, source: in.SourceApplication.Clone(), id: ContentID(e.newID()), total: total, owned: owned}
 	c.fileImagePNG = bytes.Clone(fileImagePNG)
 	ok := false
 	defer func() {
@@ -509,8 +538,8 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 
 	cs.mu.Lock()
 	lease := LeaseID(e.newID())
-	cs.contents[c.id] = c
-	cs.leases[lease] = &leaseRec{c: c}
+	cs.registerLocked(c)
+	cs.adoptLeaseLocked(c, lease)
 	h := ContentHandle{Content: cs.descriptor(c), LeaseID: lease}
 	cs.mu.Unlock()
 	ok = true
@@ -575,9 +604,8 @@ func (e *Engine) RetainContent(ctx context.Context, id ContentID) (ContentHandle
 		}
 		return ContentHandle{}, newErr(CodeNotFound, "no such content")
 	}
-	cs.retainLocked(c)
 	lease := LeaseID(e.newID())
-	cs.leases[lease] = &leaseRec{c: c}
+	cs.retainLeaseLocked(c, lease)
 	return ContentHandle{Content: cs.descriptor(c), LeaseID: lease}, nil
 }
 
@@ -593,11 +621,21 @@ func (e *Engine) ReleaseContent(ctx context.Context, lease LeaseID) error {
 	return e.releaseContent(lease)
 }
 
+func (cs *contentStore) releaseLeaseLocked(lease LeaseID) (dir string, released bool) {
+	l := cs.leases[lease]
+	if l == nil {
+		return "", false
+	}
+	delete(cs.leases, lease)
+	cs.gone.add(string(lease))
+	return cs.unrefLocked(l.c), true
+}
+
 func (e *Engine) releaseContent(lease LeaseID) error {
 	cs := e.cs
 	cs.mu.Lock()
-	l := cs.leases[lease]
-	if l == nil {
+	dir, released := cs.releaseLeaseLocked(lease)
+	if !released {
 		defer cs.mu.Unlock()
 		switch {
 		case e.foreign(string(lease)):
@@ -607,9 +645,6 @@ func (e *Engine) releaseContent(lease LeaseID) error {
 		}
 		return newErr(CodeNotFound, "no such lease")
 	}
-	delete(cs.leases, lease)
-	cs.gone.add(string(lease))
-	dir := cs.unrefLocked(l.c)
 	cs.mu.Unlock()
 	if dir != "" {
 		_ = os.RemoveAll(dir)

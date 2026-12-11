@@ -10,10 +10,25 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/wire"
 )
+
+type relayPayloadContent interface {
+	relayContentRefs
+	tryReserve(int64) bool
+	releaseStored(int64)
+}
+
+// relayPayloadBuilder stages and signs transfer bodies using the existing
+// content quota and device identity.
+type relayPayloadBuilder struct {
+	dir     string
+	content relayPayloadContent
+	signer  *identity.Identity
+}
 
 func hasTIFF(set sendSet) bool {
 	return slices.ContainsFunc(set.parts, func(p *partRec) bool {
@@ -29,11 +44,11 @@ func relayBodySize(message wire.Clip) int64 {
 	return size
 }
 
-func (e *Engine) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, func(), error) {
+func (payload relayPayloadBuilder) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, func(), error) {
 	if !hasTIFF(plan.view.set) {
 		return plan, func() {}, nil
 	}
-	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
+	if err := os.MkdirAll(payload.dir, 0o700); err != nil {
 		return plan, nil, newErr(CodeUnavailable, "cannot stage relay images")
 	}
 	plan.clip.Parts = slices.Clone(plan.clip.Parts)
@@ -52,7 +67,7 @@ func (e *Engine) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan
 			cleanup()
 			return plan, nil, err
 		}
-		packed, size, packErr := wire.PackTIFF(ctx, e.recvDir(), reader, p.desc.Size)
+		packed, size, packErr := wire.PackTIFF(ctx, payload.dir, reader, p.desc.Size)
 		_ = reader.Close()
 		if packErr != nil {
 			cleanup()
@@ -77,22 +92,22 @@ type relayBodies struct {
 	release func()
 }
 
-func (e *Engine) relayChunkBodies(plan relayPlan, chunkSize, count int, plainTotal int64) (relayBodies, error) {
+func (payload relayPayloadBuilder) relayChunkBodies(plan relayPlan, chunkSize, count int, plainTotal int64) (relayBodies, error) {
 	if !containsOriginalImage(plan.view.set) {
 		return relayBodies{memory: make([][]byte, count)}, nil
 	}
 	total := plainTotal + int64(count)*relaycrypto.GCMTagSize
-	if !e.cs.tryReserve(total) {
+	if !payload.content.tryReserve(total) {
 		return relayBodies{}, newErr(CodeResourceExhausted, "not enough storage to stage relay image")
 	}
 	release := func() {
-		e.cs.releaseStored(total)
+		payload.content.releaseStored(total)
 	}
-	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
+	if err := os.MkdirAll(payload.dir, 0o700); err != nil {
 		release()
 		return relayBodies{}, newErr(CodeUnavailable, "cannot stage relay image")
 	}
-	file, err := os.CreateTemp(e.recvDir(), "outgoing-relay-image-")
+	file, err := os.CreateTemp(payload.dir, "outgoing-relay-image-")
 	if err != nil {
 		release()
 		return relayBodies{}, newErr(CodeUnavailable, "cannot stage relay image")
@@ -138,7 +153,6 @@ func (b relayBodies) read(index int) ([]byte, error) {
 }
 
 func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64, bool, error) {
-	e := b.e
 	if plan.rejection != nil {
 		return 0, true, plan.rejection
 	}
@@ -146,53 +160,37 @@ func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (i
 		return 0, false, ctxErr(err)
 	}
 	// Re-verify authorization, sync switches and limits before opening parts.
-	allowed, err := e.allowedPeerOn(string(b.id), plan.peerID)
-	if err != nil || !allowed || !b.syncEnabled(plan.peerID) {
+	if _, allowed := b.trustRevision(plan.peerID); !allowed || !b.syncEnabled(plan.peerID) {
 		return 0, false, newErr(CodePermissionDenied, "peer is no longer authorized")
 	}
-	e.mu.Lock()
-	rerr := e.needRunningLocked()
-	syncSettings, lim := e.settings.value.Sync, e.settings.value.Limits
-	e.mu.Unlock()
-	if rerr != nil {
-		return 0, false, rerr
+	runtime := b.sendHost.policy()
+	if runtime.running != nil {
+		return 0, false, runtime.running
 	}
-	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
-		return 0, syncSettings.Enabled, newErr(CodeSyncDisabled, "sync is paused")
+	if !runtime.syncEnabled || !runtime.relayEnabled {
+		return 0, runtime.syncEnabled, newErr(CodeSyncDisabled, "sync is paused")
 	}
 	if err := b.authorizeCatchupSend(ctx, plan.peerID, plan.view); err != nil {
 		return 0, false, err
 	}
-	policy := e.policyOf(b.id)
-	if !plan.view.manual {
-		policy = applyBindingSendPolicy(policy, b.bindingPolicy(plan.peerID))
+	if err := b.checkPeerSendParts(plan.peerID, plan.view, runtime, "local sync policy did not allow this transfer"); err != nil {
+		return 0, false, err
 	}
-	for _, part := range plan.view.set.parts {
-		if !syncAllowsPart(part, policy) {
-			return 0, false, newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
-		}
-	}
-	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
-		return 0, false, lerr
-	}
-	if crossNetworkFilesTooLarge(plan.view.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
-		return 0, false, crossNetworkFileLimitError()
-	}
-	return min(plan.effectiveMax, relayMaxBytes(syncSettings.Relay)), false, nil
+	return min(plan.effectiveMax, runtime.relayMax), false, nil
 }
 
 // sealRelayPayload opens the committed view before sending any wire bytes and
 // produces the signed manifest for the chosen chunk layout.
-func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {
-	params, timing, err := e.prepareRelayPayload(ctx, origin, plan, hdrBytes, chunkSize, totalChunks, false, saveChunk)
+func (payload relayPayloadBuilder) sealRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {
+	params, timing, err := payload.prepareRelayPayload(ctx, origin, plan, hdrBytes, chunkSize, totalChunks, false, saveChunk)
 	if err != nil {
 		return relaycrypto.Envelope{}, nil, err
 	}
-	env, err := relaycrypto.SealEnvelope(e.ident, params)
+	env, err := relaycrypto.SealEnvelope(payload.signer, params)
 	return env, timing, err
 }
 
-func (e *Engine) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
+func (payload relayPayloadBuilder) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
 	checked := time.Now()
 	// Open all parts upfront so source_changed is detected before upload starts.
 	hs := make([]io.ReadCloser, len(plan.view.set.parts))
@@ -232,9 +230,9 @@ func (e *Engine) prepareRelayPayload(ctx context.Context, origin string, plan re
 	var cc *relaycrypto.ChunkCipher
 	var err error
 	if shared {
-		cc, err = relaycrypto.NewSharedChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), origin, totalChunks)
+		cc, err = relaycrypto.NewSharedChunkCipher(cek, plan.clip.ID, payload.signer.DeviceID(), origin, totalChunks)
 	} else {
-		cc, err = relaycrypto.NewChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), plan.peerID, totalChunks)
+		cc, err = relaycrypto.NewChunkCipher(cek, plan.clip.ID, payload.signer.DeviceID(), plan.peerID, totalChunks)
 	}
 	if err != nil {
 		return relaycrypto.SealEnvelopeInput{}, nil, err

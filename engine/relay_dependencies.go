@@ -56,15 +56,14 @@ type relayReceiveHooks struct {
 	auditGen      func() int64
 	checkLimits   func([]rpc.ClipPart) error
 	admit         func(receiveRequest) (receiveAdmission, receiveResult)
-	startOp       func(ReceiveOperation, func()) OperationID
-	finishOp      func(OperationID, ReceiveState, error)
-	guardDiscard  func(OperationID, func() bool)
+	operations    receiveOperationHooks
 	discardHedge  func(hedgeIdentity, PluginID)
 	recordDiscard func(PluginID, string, string, string)
 	observer      relayAssemblyObserver
 }
 
 func (e *Engine) initRelay(auth RelayAuthProvider, override *relayclient.Client, configure func(*relayclient.Config)) {
+	operations := e.receiveOperationHooks()
 	e.relay = &relayCoordinator{
 		store: e.st, ident: e.ident, log: e.log, content: e.cs, dedupTTL: e.res.SyncDedupTTL,
 		runtime: e.relayRuntime,
@@ -78,12 +77,11 @@ func (e *Engine) initRelay(auth RelayAuthProvider, override *relayclient.Client,
 		inbound: relayReceiveHooks{
 			dir: e.recvDir(), auditGen: e.auditGeneration,
 			checkLimits: e.checkClipLimits, admit: e.admitReceiveWithResult,
-			startOp: e.startReceiveOp, finishOp: e.finishReceiveOp,
-			guardDiscard: e.receiveDiscardGuard, discardHedge: e.discardHedge,
+			operations: operations, discardHedge: e.discardHedge,
 			recordDiscard: e.recordRelayDiscard,
 			observer: relayAssemblyObserver{
 				peerTransportPath: e.peerTransportPath,
-				updateProgress:    e.updateReceiveProgress,
+				updateProgress:    operations.progress,
 			},
 		},
 		auth: auth, clientOverride: override, configureClient: configure,

@@ -371,16 +371,6 @@ func (e *Engine) lookupContent(lease LeaseID, retain bool) (*contentObj, *Error)
 	return l.c, nil
 }
 
-// newLease gives the caller a lease on c, which must be alive.
-func (e *Engine) newLease(c *contentObj) LeaseID {
-	e.cs.mu.Lock()
-	defer e.cs.mu.Unlock()
-	e.cs.retainLocked(c)
-	l := LeaseID(e.newID())
-	e.cs.leases[l] = &leaseRec{c: c}
-	return l
-}
-
 // ---- observation ----
 
 // ObserveClipboard tells the engine what the host's clipboard holds. See
@@ -662,7 +652,8 @@ func (e *Engine) issueApplyTicketLocked(c *contentObj, t *applyTicket) ApplyTick
 	t.kind = diagnosticKind(c)
 	t.token = ApplyToken(e.newID())
 	t.content = c.id
-	t.lease = e.newLease(c)
+	t.lease = LeaseID(e.newID())
+	e.cs.retainLease(c, t.lease)
 	e.auditBeginApply(t, c)
 	e.clipboard.application.start(t)
 	if t.rc != nil {

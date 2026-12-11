@@ -1309,7 +1309,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	r.mu.Unlock()
 
 	estPlain := max(env.TotalCiphertextBytes-int64(env.TotalChunks)*relaycrypto.GCMTagSize, 0)
-	opID := r.inbound.startOp(ReceiveOperation{
+	opID := r.inbound.operations.start(ReceiveOperation{
 		BackendID:   backendID,
 		PeerID:      DeviceID(env.SenderID),
 		State:       ReceiveReceiving,
@@ -1334,7 +1334,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	asm.mu.Lock()
 	asm.opID = opID
 	asm.mu.Unlock()
-	r.inbound.guardDiscard(opID, asm.markDiscard)
+	r.inbound.operations.guardDiscard(opID, asm.markDiscard)
 
 	go func() {
 		defer r.wg.Done()
@@ -1503,7 +1503,7 @@ func (r *relayCoordinator) runAssembly(
 					}
 					asm.mu.Unlock()
 					if yield {
-						r.inbound.finishOp(asm.opID, ReceiveFailed, newErr(CodeUnavailable, "waiting for relay upload"))
+						r.inbound.operations.finish(asm.opID, ReceiveFailed, newErr(CodeUnavailable, "waiting for relay upload"))
 						return relayAssemblyYielded
 					}
 					continue
@@ -1587,7 +1587,7 @@ func (r *relayCoordinator) runAssembly(
 	var plainReader io.Reader
 	if sf != nil {
 		if _, serr := sf.Seek(0, io.SeekStart); serr != nil {
-			r.inbound.finishOp(asm.opID, ReceiveFailed, serr)
+			r.inbound.operations.finish(asm.opID, ReceiveFailed, serr)
 			if p2pUsed {
 				r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 			}
@@ -1600,7 +1600,7 @@ func (r *relayCoordinator) runAssembly(
 
 	clipMsg, herr := relaycrypto.ReadPlaintextHeader(plainReader)
 	if herr != nil || clipMsg.ID != env.TransferID || clipMsg.Origin != env.SenderID {
-		r.inbound.finishOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "malformed relay clip header"))
+		r.inbound.operations.finish(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "malformed relay clip header"))
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
@@ -1632,7 +1632,7 @@ func (r *relayCoordinator) runAssembly(
 	var hedgeView string
 	if clipMsg.Hedged {
 		if !clipMsg.HedgeEligible() || env.TotalChunks != 1 {
-			r.inbound.finishOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "invalid hedged delivery"))
+			r.inbound.operations.finish(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "invalid hedged delivery"))
 			return relayAssemblyRejected
 		}
 		hedgeView = clipMsg.HedgeView()
@@ -1663,14 +1663,14 @@ func (r *relayCoordinator) runAssembly(
 		return r.discardRelayAssembly(asm)
 	case receiveAlreadyCommittedHistory:
 		r.recordAssemblyOutcome(env, relayAssemblyCommitted)
-		r.inbound.finishOp(asm.opID, ReceiveCommitted, nil)
+		r.inbound.operations.finish(asm.opID, ReceiveCommitted, nil)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 		}
 		return relayAssemblyCommitted
 	case receiveAlreadyProcessed:
 		r.recordAssemblyOutcome(env, relayAssemblyRetained)
-		r.inbound.finishOp(asm.opID, ReceiveDiscarded, nil)
+		r.inbound.operations.finish(asm.opID, ReceiveDiscarded, nil)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 		}
@@ -1679,7 +1679,7 @@ func (r *relayCoordinator) runAssembly(
 		return r.handleAssemblyAbort(asm, newErr(CodeUnavailable, "relay receive admission did not complete"))
 	}
 
-	r.inbound.guardDiscard(asm.opID, adm.MarkDiscard)
+	r.inbound.operations.guardDiscard(asm.opID, adm.MarkDiscard)
 	body := &receiveBodyReader{r: ctxReader{ctx, plainReader}, discarded: &asm.discarded}
 	snap, dir, rerr := wire.ReadClipBody(body, &clipMsg, r.inbound.dir)
 	if asm.discarded.Load() || errors.Is(rerr, errReceiveDiscarded) {
@@ -1701,7 +1701,7 @@ func (r *relayCoordinator) runAssembly(
 		if dir != "" {
 			_ = os.RemoveAll(dir)
 		}
-		r.inbound.finishOp(asm.opID, ReceiveFailed, rerr)
+		r.inbound.operations.finish(asm.opID, ReceiveFailed, rerr)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
@@ -1730,7 +1730,7 @@ func (r *relayCoordinator) runAssembly(
 		result = relayAssemblyCommitted
 	}
 	r.recordAssemblyOutcome(env, result)
-	r.inbound.finishOp(asm.opID, ReceiveCommitted, nil)
+	r.inbound.operations.finish(asm.opID, ReceiveCommitted, nil)
 	if p2pUsed {
 		r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 	}
@@ -1740,7 +1740,7 @@ func (r *relayCoordinator) runAssembly(
 func (r *relayCoordinator) discardRelayAssembly(asm *relayAssembly) relayAssemblyResult {
 	asm.discarded.Store(true)
 	r.recordAssemblyOutcome(asm.ve.Envelope, relayAssemblyDiscarded)
-	r.inbound.finishOp(asm.opID, ReceiveDiscarded, nil)
+	r.inbound.operations.finish(asm.opID, ReceiveDiscarded, nil)
 	asm.mu.Lock()
 	usedP2P := asm.p2pUsed
 	asm.mu.Unlock()
@@ -1757,7 +1757,7 @@ func (r *relayCoordinator) handleAssemblyAbort(asm *relayAssembly, err error) re
 	asm.mu.Lock()
 	usedP2P := asm.p2pUsed
 	asm.mu.Unlock()
-	r.inbound.finishOp(asm.opID, ReceiveFailed, err)
+	r.inbound.operations.finish(asm.opID, ReceiveFailed, err)
 	if usedP2P {
 		r.sendClipAck(asm.backendID, asm.senderID, asm.transferID, wire.ClipAckFailed)
 	}
@@ -1817,16 +1817,16 @@ type relayPlan struct {
 // planRelayFallbacks finds authorized, sync-enabled offline peers of backend b
 // that have a compatible relay route and fit within the relay size cap.
 func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]bool) ([]relayPlan, *Error) {
-	e := b.e
-	if e.relay == nil {
+	relay := b.relaySend
+	if relay.outbound == nil {
 		return nil, nil
 	}
-	cli, _, localMaxBytes, ok := e.relay.snapshotClient()
+	cli, _, localMaxBytes, ok := relay.outbound.snapshotClient()
 	if !ok {
 		return nil, nil
 	}
-	_, trusted, official := e.relay.directory(context.Background(), false)
-	ds, err := e.st.Devices()
+	_, trusted, official := relay.outbound.directory(context.Background(), false)
+	ds, err := relay.routes.Devices()
 	if err != nil {
 		return nil, nil
 	}
@@ -1840,11 +1840,11 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 		if len(v.devices) > 0 && !slices.Contains(v.devices, DeviceID(d.ID)) {
 			continue
 		}
-		bd, berr := e.st.InstanceBinding(d.ID, string(b.id))
+		bd, berr := b.instanceBinding(d.ID)
 		if berr != nil || bd.State != store.BindingAuthorized || !bd.SyncEnabled {
 			continue
 		}
-		route, rerr := e.st.RelayRoute(d.ID)
+		route, rerr := relay.routes.RelayRoute(d.ID)
 		if rerr != nil || !relayRouteCanRefresh(cli, route, trusted, official) {
 			continue
 		}
@@ -1902,7 +1902,7 @@ func (b *peerProcBackend) wireClipOf(v backendView) wire.Clip {
 		SourceApplication:  v.set.c.source.Clone(),
 		T:                  "clip",
 		ID:                 v.id,
-		Origin:             b.e.ident.DeviceID(),
+		Origin:             b.authorityHost.selfID,
 		TS:                 max(v.tsMs, 0),
 		Hash:               v.set.hash,
 		ReconnectCandidate: v.reconnectCatchup.id,
@@ -1951,20 +1951,20 @@ func isTextOnlySendSet(set sendSet) bool {
 
 func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h backendHost, queued time.Time) (relaySendResult, error) {
 	started := time.Now()
-	e := b.e
+	relay := b.relaySend
 	limit, canUseCompatibility, err := b.checkRelaySend(ctx, plan)
 	if err != nil {
 		return relaySendResult{canUseCompatibility: canUseCompatibility}, err
 	}
 	plan.effectiveMax = limit
-	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
+	cli, _, ok := relay.outbound.outboundClient(ctx, plan.route, true)
 	if !ok {
 		return relaySendResult{canUseCompatibility: true}, retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))
 	}
 	checked := time.Now()
 
 	var cleanupPacked func()
-	plan, cleanupPacked, err = e.packRelayImages(ctx, plan)
+	plan, cleanupPacked, err = relay.payload.packRelayImages(ctx, plan)
 	if err != nil {
 		return relaySendResult{}, err
 	}
@@ -1985,12 +1985,12 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	if plainTotal+int64(totalChunks)*relaycrypto.GCMTagSize > plan.effectiveMax {
 		return relaySendResult{canUseCompatibility: true}, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
-	bodies, err := e.relayChunkBodies(plan, chunkSize, totalChunks, plainTotal)
+	bodies, err := relay.payload.relayChunkBodies(plan, chunkSize, totalChunks, plainTotal)
 	if err != nil {
 		return relaySendResult{}, err
 	}
 	defer bodies.close()
-	env, prep, err := e.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.write)
+	env, prep, err := relay.payload.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.write)
 	if err != nil {
 		return relaySendResult{}, err
 	}
@@ -2009,7 +2009,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	var createResp relayclient.CreateTransferResponse
 	// A queued or hedged send may have prepared its envelope before the
 	// receiver withdrew the route over P2P.
-	if _, ok := e.relay.currentPeerRoute(plan.route); !ok {
+	if _, ok := relay.outbound.currentPeerRoute(plan.route); !ok {
 		return relaySendResult{canUseCompatibility: true}, retryable(newErr(CodeUnavailable, "relay route is unavailable"))
 	}
 	if plan.clip.Hedged {
@@ -2192,7 +2192,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		}
 	}
 
-	wakeCh, unwake := e.relay.watchPeerUp(plan.peerID)
+	wakeCh, unwake := relay.outbound.watchPeerUp(plan.peerID)
 	defer unwake()
 
 	envJSON, err := json.Marshal(env)

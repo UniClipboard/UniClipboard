@@ -42,14 +42,13 @@ type Engine struct {
 	cue              cueHooks
 	noPersistDefault bool // pipeline test seam
 
-	lock            *dirLock
-	ident           *identity.Identity // unified device identity
-	st              *store.Store
-	audit           *audit.Recorder
-	perf            *pluginPerfTracker
-	pluginRegistry  pluginRegistry
-	defName         string
-	localDeviceInfo DeviceInfo
+	lock           *dirLock
+	ident          *identity.Identity // unified device identity
+	st             *store.Store
+	audit          *audit.Recorder
+	perf           *pluginPerfTracker
+	pluginRegistry pluginRegistry
+	localProfile   localDeviceProfile
 
 	mu          sync.Mutex // orders instance state and publication
 	lifecycle   lifecycleState
@@ -212,14 +211,14 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		observability:    observabilityHooks{diagnostics: opts.Diagnostics, productEvents: opts.ProductEvents, tracer: opts.Tracer},
 		cue:              cueHooks{enabled: opts.CueEnabled, onMatch: opts.OnCueMatch},
 		noPersistDefault: opts.noPersistDefault,
-		lock:             lock, st: st, ident: ident, defName: defName,
-		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
-		lifecycle:       newLifecycleState(),
-		pairing:         newPairingState(opts.rendezvous),
-		settings:        settingsState{revision: 1, value: settings},
-		clipboard:       clipboardState{host: host},
-		ops:             newOpTable(),
-		pluginRegistry:  newPluginRegistry(opts.extraBackends, opts.PluginNotify),
+		lock:             lock, st: st, ident: ident,
+		localProfile:   localDeviceProfile{defaultName: defName, info: NormalizeDeviceInfo(opts.LocalDeviceInfo)},
+		lifecycle:      newLifecycleState(),
+		pairing:        newPairingState(opts.rendezvous),
+		settings:       settingsState{revision: 1, value: settings},
+		clipboard:      clipboardState{host: host},
+		ops:            newOpTable(),
+		pluginRegistry: newPluginRegistry(opts.extraBackends, opts.PluginNotify),
 		cs: newContentStore(opts.InboxDir, &hist.bytes, res.MaxStoredBytes, storedFloor, settings.Storage.MaxBytes, receivedFileHooks{
 			file: opts.StoreReceivedFile, directory: opts.StoreReceivedDirectory,
 			lan: newLANFileStorage(opts.DataDir, opts.LANDirectDestination),
@@ -237,7 +236,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 			e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
 		}
 	}
-	e.perf = newPluginPerfTracker()
+	e.perf = e.newPluginPerfTracker()
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, opts.Plugins); perr != nil {
 		endPlugins(perr)
@@ -245,7 +244,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return nil, perr
 	}
 	endPlugins(nil)
-	e.perf.start(e)
+	e.perf.start(string(e.instance), e.auditGeneration())
 	cacheDir := opts.CacheDir
 	if cacheDir == "" {
 		cacheDir = filepath.Join(opts.DataDir, "inbox", "file-cache")

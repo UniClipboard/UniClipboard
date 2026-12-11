@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -522,5 +523,40 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 				t.Fatalf("committed submission did not release dispatch: %+v, %v", res, err)
 			}
 		})
+	}
+}
+
+func TestSubmissionRetryPreservesHistoryAfterSendFailure(t *testing.T) {
+	var starts atomic.Int32
+	backend := publicationBackend{probe: func(h backendHost) (bool, *Error) {
+		target := targetKey{backend: "example.publication", kind: TargetRepository, id: "repository"}
+		if err := h.Register([]targetKey{target}); err != nil {
+			return false, err
+		}
+		starts.Add(1)
+		h.Report(target, TargetFailed, newErr(CodeUnavailable, "test delivery failure"))
+		return true, nil
+	}}
+	n := newContentNode(t, func(o *Options) {
+		o.extraBackends = []syncBackend{backend}
+	})
+	start(t, n)
+	content := importText(t, n.e, "committed before send failure")
+	req := CommitRequest{RequestID: "retry-after-delivery-failure", LeaseID: content.LeaseID, BackendIDs: []PluginID{backend.ID()}}
+	first, err := n.e.CommitContent(bg, req)
+	if err != nil || first.HistoryID == "" || first.OperationID == "" {
+		t.Fatalf("commit did not return a history item and send operation: %+v %v", first, err)
+	}
+	failed := waitOp(t, n.e, first.OperationID, PhaseCompleted)
+	if failed.Outcome != OutcomeFailed || len(failed.Targets) != 1 || failed.Targets[0].State != TargetFailed {
+		t.Fatalf("expected a separate failed send: %+v", failed)
+	}
+
+	retry, err := n.e.CommitContent(bg, req)
+	if err != nil || retry.HistoryID != first.HistoryID || retry.OperationID != first.OperationID {
+		t.Fatalf("retry did not return the original result: %+v %v", retry, err)
+	}
+	if starts.Load() != 1 || historyCount(t, n.e) != 1 {
+		t.Fatal("retry repeated the commit or dispatch")
 	}
 }

@@ -346,7 +346,7 @@ func receivePartsKind(parts []receivePart) DiagnosticContentKind {
 // receiveContent keeps parts admitted by the backend policy and takes
 // ownership of the files staged by the trusted peer transport.
 func (e *Engine) receiveContent(ctx context.Context, t receiveTicket, snap clip.Snapshot, dir string, sy BackendSyncPolicy) (*contentObj, *Error) {
-	c := &contentObj{source: t.sourceApplication.Clone(), id: ContentID(e.newID()), dir: dir, refs: 1}
+	c := &contentObj{source: t.sourceApplication.Clone(), id: ContentID(e.newID()), dir: dir}
 	next := func() PartID { return PartID("p" + strconv.Itoa(len(c.parts)+1)) }
 	for _, part := range snap.Parts {
 		p := &partRec{data: part.Data, desc: PartDescriptor{ID: next(), Kind: PartRepresentation, MIME: part.Format, Size: int64(len(part.Data))}}
@@ -810,9 +810,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		return
 	}
 	giveBack(reserved - c.owned)
-	e.cs.mu.Lock()
-	e.cs.contents[c.id] = c
-	e.cs.mu.Unlock()
+	e.cs.register(c)
 	clipboardEcho := e.clipboardEchoFromPeer(workCtx, c, peer, t.ephemeral)
 	origin := pipelineOrigin{kind: "remote_device", deviceID: peer}
 	if t.channel != "" {

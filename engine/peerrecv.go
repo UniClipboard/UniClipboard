@@ -45,6 +45,24 @@ type peerReceiveGrants struct {
 	m  map[string]*pendingRecv
 }
 
+// peerReceiveHost grants access to shared admission and reporting. Wire grant
+// IDs and staged bodies remain local to the peer adapter.
+type peerReceiveHost struct {
+	rejectLimits func(receiveRequest, []rpc.ClipPart, DiagnosticContentKind, int) (string, bool)
+	admit        func(receiveRequest) (receiveAdmission, receiveResult)
+	auditEnabled bool
+	operations   receiveOperationHooks
+}
+
+func (e *Engine) newPeerReceiveHost() peerReceiveHost {
+	return peerReceiveHost{
+		rejectLimits: e.rejectPeerClipLimits,
+		admit:        e.admitReceiveWithResult,
+		auditEnabled: e.audit != nil,
+		operations:   e.receiveOperationHooks(),
+	}
+}
+
 // OpenReceive decides on the clip header alone (sync-backend-contract §5).
 func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error) {
 	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
@@ -78,41 +96,10 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 		parts[i] = receivePart{file: p.Kind == "file", mime: p.MIME, size: int64(p.Size)}
 	}
 	kind := receivePartsKind(parts)
-	if err := b.e.checkClipLimits(msg.Parts); err != nil {
-		outcome, code := receiveFailureOutcome(err)
-		if outcome == "failed" {
-			outcome = "rejected"
-		}
-		backend := diagnosticBackend(b.id)
-		_, endTrace := b.e.startSpan(context.Background(), TraceSpanSpec{
-			Name:         "unic.sync.receive",
-			Kind:         TraceSpanServer,
-			RemoteParent: msg.TraceParent,
-			Backend:      backend,
-			ContentKind:  kind,
-		})
-		endTrace(TraceSpanFinish{Result: outcome, Code: code, Backend: backend, ContentKind: kind})
-		b.e.diagnostic(context.Background(), DiagnosticRecord{Stage: "receive", Result: outcome, Code: code, Backend: backend, ContentKind: kind})
-		b.e.logPipelineFailure(context.Background(), "receive", outcome, backend, kind, code)
-		if code == CodeLimitExceeded {
-			b.e.auditRecordReceiveRejected(peer, b.id, route, kind, total, fileCount, audit.ReasonSizeLimit)
-			discard.Reason = rpc.CodeLimitExceeded
-		}
-		return discard, nil
-	}
-	var evidence *AuditReceiveTransfer
-	if b.e.audit != nil {
-		evidence = &AuditReceiveTransfer{Route: string(RouteLANDirect), DeliveryMode: string(DeliveryLive)}
-		if local == nil {
-			evidence.Route = string(RouteP2P)
-			evidence.P2P = &AuditReceivePath{Bytes: total, TransportPath: b.sendSessionPath(peer, connID)}
-		}
-	}
 	request := receiveRequest{
 		hedgeView: peerbackend.HedgeView(ctx), hedgeRoute: hedgeReceiveP2P,
-		auditTransfer: evidence,
-		catchupID:     msg.ReconnectCandidate,
-		sendSeq:       uint64(msg.SendSeq), sendIntent: msg.SendIntent,
+		catchupID: msg.ReconnectCandidate,
+		sendSeq:   uint64(msg.SendSeq), sendIntent: msg.SendIntent,
 		sourceApplication: msg.SourceApplication, traceParent: msg.TraceParent, backend: b.id, source: DeviceID(peer), origin: msg.Origin,
 		transfer: msg.WireID, view: msg.Hash, total: total, parts: parts,
 	}
@@ -120,7 +107,18 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 		request.ctx = ctx
 		request.lan = &lanReceiveCommit{revision: local.candidate.revision, bindingID: local.candidate.bindingID}
 	}
-	admitted, result := b.e.admitReceiveWithResult(request)
+	if reason, rejected := b.receiveHost.rejectLimits(request, msg.Parts, kind, fileCount); rejected {
+		discard.Reason = reason
+		return discard, nil
+	}
+	if b.receiveHost.auditEnabled {
+		request.auditTransfer = &AuditReceiveTransfer{Route: string(RouteLANDirect), DeliveryMode: string(DeliveryLive)}
+		if local == nil {
+			request.auditTransfer.Route = string(RouteP2P)
+			request.auditTransfer.P2P = &AuditReceivePath{Bytes: total, TransportPath: b.sendSessionPath(peer, connID)}
+		}
+	}
+	admitted, result := b.receiveHost.admit(request)
 	if result != receiveAdmitted {
 		return discard, nil
 	}
@@ -139,7 +137,7 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 		kind:      string(kind),
 		fileCount: fileCount,
 		hash:      msg.Hash,
-		audit:     evidence,
+		audit:     request.auditTransfer,
 		route:     route,
 	}
 	pr.timer = time.AfterFunc(rpc.ReceiveOpenTTLMs*time.Millisecond, func() {
@@ -149,6 +147,38 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 	})
 	b.receives.put(id, pr)
 	return rpc.ReceiveGrant{Decision: rpc.DecisionAccept, ReceiveID: &id}, nil
+}
+
+func (e *Engine) rejectPeerClipLimits(req receiveRequest, parts []rpc.ClipPart, kind DiagnosticContentKind, files int) (string, bool) {
+	err := e.checkClipLimits(parts)
+	if err == nil {
+		return "", false
+	}
+	ctx := context.Background()
+	outcome, code := receiveFailureOutcome(err)
+	if outcome == "failed" {
+		outcome = "rejected"
+	}
+	backend := diagnosticBackend(req.backend)
+	_, endTrace := e.startSpan(ctx, TraceSpanSpec{
+		Name:         "unic.sync.receive",
+		Kind:         TraceSpanServer,
+		RemoteParent: req.traceParent,
+		Backend:      backend,
+		ContentKind:  kind,
+	})
+	endTrace(TraceSpanFinish{Result: outcome, Code: code, Backend: backend, ContentKind: kind})
+	e.diagnostic(ctx, DiagnosticRecord{Stage: "receive", Result: outcome, Code: code, Backend: backend, ContentKind: kind})
+	e.logPipelineFailure(ctx, "receive", outcome, backend, kind, code)
+	if code != CodeLimitExceeded {
+		return "", true
+	}
+	var route TransportRoute
+	if req.lan != nil {
+		route = RouteLANDirect
+	}
+	e.auditRecordReceiveRejected(string(req.source), req.backend, route, kind, req.total, files, audit.ReasonSizeLimit)
+	return rpc.CodeLimitExceeded, true
 }
 
 func (g *peerReceiveGrants) put(id string, pr *pendingRecv) {
@@ -182,7 +212,8 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		stop := context.AfterFunc(pr.adm.SharedContext, cancelRead)
 		defer stop()
 	}
-	opID := b.e.startReceiveOp(ReceiveOperation{
+	ops := b.receiveHost.operations
+	opID := ops.start(ReceiveOperation{
 		BackendID:      b.id,
 		PeerID:         pr.peer,
 		State:          ReceiveReceiving,
@@ -200,14 +231,14 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 			pr.adm.Discard()
 		}
 	})
-	b.e.receiveDiscardGuard(opID, pr.adm.MarkDiscard)
+	ops.guardDiscard(opID, pr.adm.MarkDiscard)
 	var received int64
 	onRead := func(delta int64, partIdx int) {
 		if delta <= 0 {
 			return
 		}
 		received += delta
-		b.e.updateReceiveProgress(opID, received, partIdx)
+		ops.progress(opID, received, partIdx)
 	}
 	var readStarted time.Time
 	if pr.audit != nil && pr.audit.P2P != nil {
@@ -223,7 +254,7 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		if dir != "" {
 			_ = os.RemoveAll(dir)
 		}
-		b.e.finishReceiveOp(opID, ReceiveDiscarded, nil)
+		ops.finish(opID, ReceiveDiscarded, nil)
 		return rpc.OutcomeDiscard, nil
 	}
 	if err == nil && snap.Hash() != pr.hash {
@@ -237,7 +268,7 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		if dir != "" {
 			_ = os.RemoveAll(dir)
 		}
-		b.e.finishReceiveOp(opID, ReceiveFailed, err)
+		ops.finish(opID, ReceiveFailed, err)
 		return "", err
 	}
 	if discarded.Load() {
@@ -245,24 +276,24 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		if dir != "" {
 			_ = os.RemoveAll(dir)
 		}
-		b.e.finishReceiveOp(opID, ReceiveDiscarded, nil)
+		ops.finish(opID, ReceiveDiscarded, nil)
 		return rpc.OutcomeDiscard, nil
 	}
 	if pr.adm.Complete != nil {
 		switch pr.adm.Complete(snap, dir) {
 		case "discarded":
-			b.e.finishReceiveOp(opID, ReceiveDiscarded, nil)
+			ops.finish(opID, ReceiveDiscarded, nil)
 			return rpc.OutcomeDiscard, nil
 		case "committed":
 		default:
 			err := rpcErr(rpc.CodeUnavailable)
-			b.e.finishReceiveOp(opID, ReceiveFailed, err)
+			ops.finish(opID, ReceiveFailed, err)
 			return "", err
 		}
 	} else {
 		pr.adm.Done(snap, dir, true)
 	}
-	b.e.finishReceiveOp(opID, ReceiveCommitted, nil)
+	ops.finish(opID, ReceiveCommitted, nil)
 	return rpc.OutcomeCommit, nil
 }
 

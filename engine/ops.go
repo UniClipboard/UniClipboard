@@ -21,9 +21,9 @@ type opEntry struct {
 	hash               [sha256.Size]byte
 	content            *contentObj // a send holds its content until every target is final
 	open               bool        // backends may still register targets; guarded by Engine.mu
-	// history links a send to the record it belongs to, so that the record's
-	// sync summary follows the operation. results are the commit decisions.
-	history           HistoryID
+	// A published HistoryID can precede the summary inputs. A completed
+	// operation writes a final summary only after those inputs are linked.
+	summaryLinked     bool
 	results           []BackendSubmissionResult
 	manual            bool
 	productRecorded   bool
@@ -34,6 +34,13 @@ type opEntry struct {
 	attemptID         string
 	lastProgressEvent time.Time
 	targetPaths       map[targetKey]string
+}
+
+// setHistory records the operation's history association under Engine.mu.
+func (o *opEntry) setHistory(id HistoryID) bool {
+	changed := o.op.HistoryID != id
+	o.op.HistoryID = id
+	return changed
 }
 
 // opTable owns the retained operation and request indexes, including operations
@@ -89,7 +96,7 @@ func (t *opTable) resolveReservation(id RequestID, history HistoryID, committed 
 		t.drop(o)
 		return nil
 	}
-	o.op.HistoryID = history
+	o.setHistory(history)
 	o.unpublished = false
 	return o
 }
@@ -172,6 +179,24 @@ func (e *Engine) updateOp(id OperationID, f func(*Operation)) {
 	f(&o.op)
 	o.op.UpdatedAtMs = time.Now().UnixMilli()
 	e.operationChangedLocked(o)
+}
+
+// receiveOperationHooks lets a transport report an admitted receive without
+// reading operation state or controlling its publication.
+type receiveOperationHooks struct {
+	start        func(ReceiveOperation, func()) OperationID
+	guardDiscard func(OperationID, func() bool)
+	progress     func(OperationID, int64, int)
+	finish       func(OperationID, ReceiveState, error)
+}
+
+func (e *Engine) receiveOperationHooks() receiveOperationHooks {
+	return receiveOperationHooks{
+		start:        e.startReceiveOp,
+		guardDiscard: e.receiveDiscardGuard,
+		progress:     e.updateReceiveProgress,
+		finish:       e.finishReceiveOp,
+	}
 }
 
 // startReceiveOp registers an in-memory receive operation for an admitted peer

@@ -44,6 +44,10 @@ func (p *eventPublication) register(s *Subscription) {
 	p.subscribers[s] = struct{}{}
 }
 
+func (p *eventPublication) unregister(s *Subscription) {
+	delete(p.subscribers, s)
+}
+
 func (p *eventPublication) detachAll() []*Subscription {
 	subs := make([]*Subscription, 0, len(p.subscribers))
 	for s := range p.subscribers {
@@ -185,6 +189,6 @@ func (s *Subscription) finish() {
 
 func (e *Engine) unsubscribe(s *Subscription) {
 	e.mu.Lock()
-	delete(e.events.subscribers, s)
+	e.events.unregister(s)
 	e.mu.Unlock()
 }

@@ -304,8 +304,9 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.e.DismissReceived(bg, r.ReceiptID); err != nil {
-		t.Fatal(err)
+	before := b.e.cs.cachedBytes()
+	if before != int64(len("bytes")) {
+		t.Fatalf("received file accounting = %d", before)
 	}
 	item, err := b.e.GetItem(bg, r.HistoryID)
 	if err != nil {
@@ -314,8 +315,17 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	if err := b.e.DeleteItem(bg, DeleteItemRequest{ID: item.ID, ExpectedRevision: item.Revision}); err != nil {
 		t.Fatal(err)
 	}
+	if rows := received(b.e); len(rows) != 1 || rows[0].ReceiptID != r.ReceiptID {
+		t.Fatal("deleting history removed the independent receipt")
+	}
+	if err := b.e.DismissReceived(bg, r.ReceiptID); err != nil {
+		t.Fatal(err)
+	}
 	if got, err := os.ReadFile(path); err != nil || string(got) != "bytes" {
 		t.Fatalf("active lease lost its file: %v", err)
+	}
+	if got := b.e.cs.cachedBytes(); got != before {
+		t.Fatalf("leased file accounting = %d, want %d", got, before)
 	}
 	if err := b.e.ReleaseContent(bg, lease.LeaseID); err != nil {
 		t.Fatal(err)

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 	"github.com/uniclipboard/unic/internal/rendezvous/rvtest"
@@ -218,8 +219,7 @@ func TestDataDirIsExclusiveAndFreedByClose(t *testing.T) {
 }
 
 func TestCloseTimeoutKeepsDrainingAdmittedCalls(t *testing.T) {
-	n := newNode(t, nil)
-	start(t, n)
+	n := dedupNode(t, nil)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	end, admitErr := n.e.enter(ctx)
@@ -229,11 +229,24 @@ func TestCloseTimeoutKeepsDrainingAdmittedCalls(t *testing.T) {
 	release := sync.OnceFunc(end)
 	defer release()
 
+	const text = "late receive"
+	incoming, admitted := n.e.admitReceive(clipReq("test.a", "late", "view", text))
+	if !admitted {
+		t.Fatal("receive was not admitted before Stop")
+	}
+	n.e.beginStop()
+	snapshot := clip.Snapshot{Parts: []clip.Part{{Format: MimeText, Data: []byte(text)}}}
+	if got := incoming.Complete(snapshot, ""); got == "committed" {
+		t.Fatal("an admitted receive published after Stop took effect")
+	}
 	if err := n.e.Stop(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.e.ListDevices(ctx); err != nil {
-		t.Fatalf("query after Stop: %v", err)
+	if got := historyCount(t, n.e); got != 0 {
+		t.Fatalf("query after Stop found %d late history items", got)
+	}
+	if got := receivedCount(t, n.e); got != 0 {
+		t.Fatalf("query after Stop found %d late receipts", got)
 	}
 
 	expired, endWait := context.WithDeadline(ctx, time.Now())

@@ -188,7 +188,16 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 			started = append(started, in.Plugin)
 			var pp *peerProcBackend
 			if isPeer {
-				pp = &peerProcBackend{e: e, id: PluginID(id), implementation: spec.ID, pb: peerAware, bindingID: randHex(32)}
+				pp = &peerProcBackend{
+					id:             PluginID(id),
+					implementation: spec.ID,
+					pb:             peerAware,
+					bindingID:      randHex(32),
+					receiveHost:    e.newPeerReceiveHost(),
+					sendHost:       e.peerSendHooks(PluginID(id)),
+					relaySend:      e.peerRelayHooks(PluginID(id)),
+				}
+				e.bindPeerAuthority(pp)
 				if generations, ok := in.Plugin.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && in.Builtin {
 					pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()
 				}
@@ -245,16 +254,17 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 					bridge.SetHedgeHandler(pp.handleHedgeControl)
 				}
 				if db, ok := in.Plugin.(plugin.PeerDeviceInfoBridge); ok && in.Builtin {
-					db.SetDeviceInfoCallbacks(e.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
+					db.SetDeviceInfoCallbacks(e.localProfile.pluginInfo, pp.reportPeerDeviceInfo)
 				}
 				if cb, ok := in.Plugin.(plugin.PeerCatchupBridge); ok && in.Builtin && pp.id == BackendTailcat {
+					e.bindPeerCatchup(pp)
 					cb.SetPeerCatchupCallbacks(plugin.PeerCatchupCallbacks{
 						CanQuery: pp.canQueryCatchup, Offer: pp.offerCatchup, Request: pp.requestCatchup,
 						Resend: pp.resendCatchup, Report: e.reportCatchupLookup,
 					})
 				}
 				if bridge, ok := in.Plugin.(lanPeerBridge); ok && in.Builtin {
-					pp.lan = newLANCoordinator(pp, bridge, e.cs.receivedFiles.lan)
+					pp.lan = newLANCoordinator(pp, bridge, e.lanHost(pp), e.cs.receivedFiles.lan)
 				}
 				if berr := peerAware.Bind(ctx, pp.bindMsg()); berr != nil {
 					return invalidPlugin(spec.ID, "Bind failed")

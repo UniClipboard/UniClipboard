@@ -95,8 +95,11 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 		return relaySendResult{}, false, nil
 	}
 	started := time.Now()
-	e := b.e
-	bridge := e.relayHandoffBridge(b.id)
+	relay := b.relaySend
+	if relay.outbound == nil {
+		return relaySendResult{}, false, nil
+	}
+	bridge := relay.handoffBridge()
 	if bridge == nil {
 		return relaySendResult{}, false, nil
 	}
@@ -108,15 +111,15 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 	if clip.HedgeEligible() {
 		return relaySendResult{}, false, nil
 	}
-	device, err := e.st.Device(initial.peerID)
+	device, err := relay.routes.Device(initial.peerID)
 	if err != nil {
 		return relaySendResult{}, false, nil
 	}
-	route, err := e.st.RelayRoute(initial.peerID)
+	route, err := relay.routes.RelayRoute(initial.peerID)
 	if err != nil {
 		return relaySendResult{}, false, nil
 	}
-	client, limit, ok := e.relay.outboundClient(parent, route, false)
+	client, limit, ok := relay.outbound.outboundClient(parent, route, false)
 	if !ok || view.set.total >= limit {
 		return relaySendResult{}, false, nil
 	}
@@ -135,15 +138,15 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 		chunks = int((plainTotal + int64(chunkSize) - 1) / int64(chunkSize))
 	}
 	ciphertextBytes := plainTotal + int64(chunks)*relaycrypto.GCMTagSize
-	if err != nil || ciphertextBytes > limit || !e.relay.acquireOnlineSend(view.set.c) {
+	if err != nil || ciphertextBytes > limit || !relay.outbound.acquireOnlineSend(view.set.c) {
 		return relaySendResult{}, false, nil
 	}
-	defer e.relay.releaseOnlineSend(view.set.c)
-	if !e.cs.tryReserve(ciphertextBytes) {
+	defer relay.outbound.releaseOnlineSend(view.set.c)
+	if !relay.payload.content.tryReserve(ciphertextBytes) {
 		return relaySendResult{}, false, nil
 	}
 	defer func() {
-		e.cs.releaseStored(ciphertextBytes)
+		relay.payload.content.releaseStored(ciphertextBytes)
 	}()
 
 	ctx, stop := context.WithTimeout(parent, relaycrypto.DefaultTTL)
@@ -166,10 +169,10 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 	checked := time.Now()
 	// The manifest needs every ciphertext hash up front. Keep memory bounded
 	// by spooling the sealed chunks in the Engine-owned staging directory.
-	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
+	if err := os.MkdirAll(relay.payload.dir, 0o700); err != nil {
 		return relaySendResult{}, false, nil
 	}
-	spool, err := os.CreateTemp(e.recvDir(), "outgoing-relay-*")
+	spool, err := os.CreateTemp(relay.payload.dir, "outgoing-relay-*")
 	if err != nil {
 		return relaySendResult{}, false, nil
 	}
@@ -178,7 +181,7 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 		_ = os.Remove(spool.Name())
 	}()
 	var spoolErr error
-	env, prep, err := e.sealRelayPayload(ctx, client.Origin(), plan, header, chunkSize, chunks, func(_ int, ciphertext []byte) error {
+	env, prep, err := relay.payload.sealRelayPayload(ctx, client.Origin(), plan, header, chunkSize, chunks, func(_ int, ciphertext []byte) error {
 		_, spoolErr = spool.Write(ciphertext)
 		return spoolErr
 	})
@@ -194,7 +197,7 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 		return relaySendResult{}, true, err
 	}
 	empty, _ := relaycrypto.NewBitmap(chunks)
-	wake, unwake := e.relay.watchPeerUp(initial.peerID)
+	wake, unwake := relay.outbound.watchPeerUp(initial.peerID)
 	defer unwake()
 	s := relayContinuation{
 		backend: b, bridge: bridge, initial: initial, plan: plan, client: client, host: h,
@@ -252,31 +255,15 @@ func (b *peerProcBackend) continuationPolicy(p relayPlan, initial session) error
 	if !trusted || rev != initial.trustRev || !b.syncEnabled(p.peerID) {
 		return newErr(CodePermissionDenied, "peer binding no longer allows this transfer")
 	}
-	e := b.e
-	e.mu.Lock()
-	running := e.needRunningLocked()
-	syncSettings, limits := e.settings.value.Sync, e.settings.value.Limits
-	e.mu.Unlock()
-	if running != nil {
-		return running
+	runtime := b.sendHost.policy()
+	if runtime.running != nil {
+		return runtime.running
 	}
-	if !syncSettings.Enabled || p.view.reconnectCatchup.id != "" && !syncSettings.Automatic {
+	if !runtime.syncEnabled || p.view.reconnectCatchup.id != "" && !runtime.automatic {
 		return newErr(CodeSyncDisabled, "sync was turned off during transfer")
 	}
-	policy := e.policyOf(b.id)
-	if !p.view.manual {
-		policy = applyBindingSendPolicy(policy, b.bindingPolicy(p.peerID))
-	}
-	for _, part := range p.view.set.parts {
-		if !syncAllowsPart(part, policy) {
-			return newErr(CodeSyncDisabled, "local sync policy no longer allows this transfer")
-		}
-	}
-	if err := checkLimits(p.view.set, limits); err != nil {
+	if err := b.checkPeerSendParts(p.peerID, p.view, runtime, "local sync policy no longer allows this transfer"); err != nil {
 		return err
-	}
-	if crossNetworkFilesTooLarge(p.view.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
-		return crossNetworkFileLimitError()
 	}
 	return nil
 }
@@ -347,7 +334,7 @@ func (s *relayContinuation) sendP2P(ctx context.Context, prep *relayclient.Creat
 	stats := continuationP2PStats{switchReason: "none"}
 	defer func() {
 		s.switchReason = stats.switchReason
-		logger := s.backend.e.log
+		logger := s.backend.sendHost.telemetry.logger
 		if logger == nil || !logger.Enabled(ctx, slog.LevelDebug) {
 			return
 		}
@@ -844,15 +831,7 @@ func (s *relayContinuation) stopRelay(afterReceipt bool) {
 		defer stop()
 		_ = client.DeleteTransferAsSender(ctx, route.MailboxID, route.DeliveryToken, transferID)
 	}
-	e := s.backend.e
-	e.mu.Lock()
-	runCtx := e.lifecycle.runCtx
-	e.mu.Unlock()
-	if afterReceipt && runCtx != nil && e.startPeerWork() {
-		go func() {
-			defer e.lifecycle.opWG.Done()
-			cleanup(runCtx)
-		}()
+	if afterReceipt && s.backend.sendHost.work.cleanup(cleanup) {
 		return
 	}
 	cleanup(context.Background())
@@ -989,13 +968,13 @@ func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient
 		if !chunksStarted.IsZero() {
 			attrs = append(attrs, slog.String("chunks_duration_us", strconv.FormatInt(time.Since(chunksStarted).Microseconds(), 10)))
 		}
-		relayclient.LogSendStep(ctx, s.backend.e.log, "relay_upload", "", res.err, attrs...)
+		relayclient.LogSendStep(ctx, s.backend.sendHost.telemetry.logger, "relay_upload", "", res.err, attrs...)
 	}()
 	if err := s.relayPolicy(); err != nil {
 		return relayContinuationUpload{err: err}
 	}
 	plan := s.plan
-	relay := s.backend.e.relay
+	relay := s.backend.relaySend.outbound
 	if _, _, official := relay.directory(ctx, false); official {
 		client, _, ok := relay.outboundClient(ctx, plan.route, true)
 		if !ok || client != s.client {
@@ -1158,7 +1137,7 @@ func (s *relayContinuation) relayPolicy() error {
 	if err := s.backend.continuationPolicy(s.plan, s.initial); err != nil {
 		return err
 	}
-	relay := s.backend.e.relay
+	relay := s.backend.relaySend.outbound
 	maxBytes, active := relay.clientLimits(s.client)
 	if !active {
 		return newErr(CodeUnavailable, "relay route is unavailable")

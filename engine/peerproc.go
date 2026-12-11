@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -21,21 +20,25 @@ import (
 // A push returns only once the backend confirmed the state or its process was
 // reclaimed, so callers that revoke something may rely on it as the barrier.
 type peerProcBackend struct {
-	e              *Engine
 	implementation string
 	id             PluginID
 	pb             plugin.PeerBackend
 	bindingID      string
 	lan            *lanCoordinator
+	receiveHost    peerReceiveHost
+	sendHost       peerSendHost
+	relaySend      peerRelaySender
 
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
 	checkSendSession          func(context.Context, string, string) error
 
-	publisher peerStatePublisher
-	authority peerAuthorityState
-	sends     peerSendQueues
-	receives  peerReceiveGrants
+	publisher     peerStatePublisher
+	authority     peerAuthorityState
+	authorityHost peerAuthorityHost
+	catchupHost   *peerCatchupHost
+	sends         peerSendQueues
+	receives      peerReceiveGrants
 
 	hedgeMu    sync.Mutex
 	hedgeSends map[hedgeIdentity]*hedgeSend
@@ -114,7 +117,7 @@ func clipName(s string, n int) string {
 
 // bindMsg is the one-time configuration of this backend session.
 func (b *peerProcBackend) bindMsg() rpc.Bind {
-	return rpc.Bind{BindingID: b.bindingID, SelfID: b.e.ident.DeviceID(), SelfName: clipName(b.e.selfName(), maxStateName),
+	return rpc.Bind{BindingID: b.bindingID, SelfID: b.authorityHost.selfID, SelfName: clipName(b.authorityHost.selfName(), maxStateName),
 		WireVersion: rpc.WireVersion, BackendID: string(b.id), TransportKind: string(TransportPeerSessions)}
 }
 
@@ -122,33 +125,30 @@ func (b *peerProcBackend) bindMsg() rpc.Bind {
 func (e *Engine) selfName() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if n := strings.TrimSpace(e.settings.value.DeviceName); n != "" {
-		return n
-	}
-	return e.defName
+	return e.selfNameLocked()
 }
 
 // snapshot builds the state from the device store and the current settings.
 // Revision is left zero.
 func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
-	e := b.e
+	return b.authorityHost.stateSnapshot()
+}
+
+func (e *Engine) peerStateSnapshot(backend PluginID, bindingID string) (rpc.SyncState, error) {
 	e.mu.Lock()
 	set := e.settings.value.clone()
 	up := e.lifecycle.netUp
 	gen := e.lifecycle.netGen
-	name := strings.TrimSpace(set.DeviceName)
-	if name == "" {
-		name = e.defName
-	}
+	name := e.selfNameLocked()
 	e.mu.Unlock()
 
-	pol, ok := set.BackendPolicies[b.id]
+	pol, ok := set.BackendPolicies[backend]
 	if !ok {
 		pol = DefaultBackendPolicy()
 	}
 	pol.Files = pol.Files && set.Sync.Files
 	st := rpc.SyncState{
-		BackendID: string(b.id), BindingID: b.bindingID, Runtime: "active", DeviceName: clipName(name, maxStateName),
+		BackendID: string(backend), BindingID: bindingID, Runtime: "active", DeviceName: clipName(name, maxStateName),
 		SyncEnabled:       set.Sync.Enabled,
 		Introduce:         set.Sync.Introductions,
 		Policy:            rpc.BackendPolicy{Text: pol.Text, Images: pol.Images, Files: pol.Files, AutoFileMaxBytes: rpc.U64(max(pol.AutoFileMaxBytes, 0))},
@@ -166,7 +166,7 @@ func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 	for _, d := range ds {
 		switch d.Trust {
 		case store.TrustTrusted:
-			bd, berr := e.st.InstanceBinding(d.ID, string(b.id))
+			bd, berr := e.st.InstanceBinding(d.ID, string(backend))
 			if berr != nil || bd.State != store.BindingAuthorized || len(bd.Endpoint) == 0 || len(bd.Endpoint) > rpc.MaxPeerAddress {
 				continue
 			}

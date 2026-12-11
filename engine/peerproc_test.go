@@ -330,8 +330,8 @@ func allowConn(t *testing.T, fa, fb *fakePeer, conn string, outgoing bool) strin
 }
 
 func TestPeerConnectionEvents(t *testing.T) {
-	na, _, fa, fb := allowedPair(t)
-	idB := fb.auth.(*peerProcBackend).e.ident.DeviceID()
+	na, nb, fa, fb := allowedPair(t)
+	idB := nb.e.ident.DeviceID()
 	pa := na.e.pluginRegistry.peerBackends[0]
 	ev := func(conn, tok string, seq uint64, state string) error {
 		return fa.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok, Sequence: rpc.U64(seq), State: state, RemoteAccepted: state == "connected"})

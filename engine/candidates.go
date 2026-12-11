@@ -71,7 +71,10 @@ func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
 	if rev, ok := b.trustRevision(peer); !ok || rev != want {
 		return rpcErr(rpc.CodePermission)
 	}
-	e := b.e
+	return b.authorityHost.introduce(peer, r.Candidates)
+}
+
+func (e *Engine) recordPeerIntroductions(backend PluginID, peer string, offered []rpc.Candidate) error {
 	e.mu.Lock()
 	on := e.settings.value.Sync.Introductions
 	e.mu.Unlock()
@@ -80,7 +83,7 @@ func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
 	}
 	self := e.ident.DeviceID()
 	var cs []store.Candidate
-	for _, c := range r.Candidates {
+	for _, c := range offered {
 		if !deviceIDRe.MatchString(c.ID) || c.ID == self || c.ID == peer || c.Address == "" {
 			continue
 		}
@@ -90,7 +93,7 @@ func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
 		}
 		cs = append(cs, store.Candidate{DeviceID: c.ID, Name: name, Address: []byte(c.Address)})
 	}
-	if err := e.st.ReplaceVouches(peer, string(b.id), cs, time.Now().UnixMilli(), candTTL.Milliseconds()); err != nil {
+	if err := e.st.ReplaceVouches(peer, string(backend), cs, time.Now().UnixMilli(), candTTL.Milliseconds()); err != nil {
 		return rpcErr(rpc.CodeInternal)
 	}
 	e.candidatesChanged(peer)

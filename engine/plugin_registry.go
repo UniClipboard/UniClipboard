@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"sync"
@@ -41,6 +42,16 @@ func newPluginRegistry(extraBackends []syncBackend, notify func(PluginID, string
 
 func (r *pluginRegistry) host(id PluginID) *pluginHost {
 	return &pluginHost{id: id, notify: r.notifyHost}
+}
+
+func (e *Engine) publishedPluginInstances() map[PluginID]plugin.Plugin {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.pluginRegistry.snapshotInstances()
+}
+
+func (r *pluginRegistry) snapshotInstances() map[PluginID]plugin.Plugin {
+	return maps.Clone(r.instances)
 }
 
 func (r *pluginRegistry) rememberInstance(id PluginID, p plugin.Plugin) {

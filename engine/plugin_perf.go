@@ -190,6 +190,9 @@ type pluginPerfRecord struct {
 }
 
 type pluginPerfTracker struct {
+	snapshotInstances func() map[PluginID]plugin.Plugin
+	writePerf         func([]audit.PerfSample, []audit.PerfSession)
+
 	persistMu       sync.Mutex
 	mu              sync.Mutex
 	runID           string
@@ -225,27 +228,39 @@ type pluginPerfTracker struct {
 	wg       sync.WaitGroup
 }
 
-func newPluginPerfTracker() *pluginPerfTracker {
-	return &pluginPerfTracker{
-		records:   make(map[string]*pluginPerfRecord),
-		hostProcs: make(map[string]int),
-		execs:     make(map[string]*pluginExecCounter),
-		probePID:  procmetrics.ReadPIDPerformanceSnapshot,
-		useBoot:   true,
-		stopCh:    make(chan struct{}),
+func (e *Engine) newPluginPerfTracker() *pluginPerfTracker {
+	t := &pluginPerfTracker{
+		snapshotInstances: e.publishedPluginInstances,
+		records:           make(map[string]*pluginPerfRecord),
+		hostProcs:         make(map[string]int),
+		execs:             make(map[string]*pluginExecCounter),
+		probePID:          procmetrics.ReadPIDPerformanceSnapshot,
+		useBoot:           true,
+		stopCh:            make(chan struct{}),
 	}
+	if recorder := e.audit; recorder != nil {
+		t.writePerf = func(samples []audit.PerfSample, sessions []audit.PerfSession) {
+			for _, sample := range samples {
+				recorder.RecordPerfSample(sample)
+			}
+			for _, session := range sessions {
+				recorder.RecordPerfSession(session)
+			}
+		}
+	}
+	return t
 }
 
-func (t *pluginPerfTracker) start(e *Engine) {
+func (t *pluginPerfTracker) start(runID string, generation int64) {
 	if t == nil {
 		return
 	}
 	t.mu.Lock()
-	t.runID = string(e.instance)
+	t.runID = runID
 	t.runStartAt = time.Now()
-	t.auditGen = e.auditGeneration()
+	t.auditGen = generation
 	t.mu.Unlock()
-	t.sample(e, time.Now())
+	t.sampleAt(time.Now(), true)
 	t.wg.Go(func() {
 		ticker := time.NewTicker(pluginPerfSampleInterval)
 		defer ticker.Stop()
@@ -254,13 +269,13 @@ func (t *pluginPerfTracker) start(e *Engine) {
 			case <-t.stopCh:
 				return
 			case now := <-ticker.C:
-				t.sample(e, now)
+				t.sampleAt(now, true)
 			}
 		}
 	})
 }
 
-func (t *pluginPerfTracker) stop(e *Engine) {
+func (t *pluginPerfTracker) stop() {
 	if t == nil {
 		return
 	}
@@ -280,7 +295,7 @@ func (t *pluginPerfTracker) stop(e *Engine) {
 		t.finishBackgroundWithStatusLocked(perfClockStamp(), "interrupted")
 	}
 	t.mu.Unlock()
-	e.flushPendingPerf()
+	t.flushPendingPerf()
 }
 
 func (t *pluginPerfTracker) execCounter(id string) *pluginExecCounter {
@@ -363,8 +378,11 @@ func (e *Engine) RegisterHostProcess(role string, pid int) bool {
 	if pid <= 0 {
 		return e.UnregisterHostProcess(role, 0)
 	}
-	t := e.perf
-	defer e.flushPendingPerf()
+	return e.perf.registerHostProcess(id, pid)
+}
+
+func (t *pluginPerfTracker) registerHostProcess(id string, pid int) bool {
+	defer t.flushPendingPerf()
 	t.mu.Lock()
 	if t.hostProcs[id] == pid {
 		t.mu.Unlock()
@@ -406,8 +424,11 @@ func (e *Engine) UnregisterHostProcess(role string, expectedPID int) bool {
 	if !ok || id == "system.unicd" || expectedPID < 0 {
 		return false
 	}
-	t := e.perf
-	defer e.flushPendingPerf()
+	return e.perf.unregisterHostProcess(id, expectedPID)
+}
+
+func (t *pluginPerfTracker) unregisterHostProcess(id string, expectedPID int) bool {
+	defer t.flushPendingPerf()
 	t.mu.Lock()
 	pid := t.hostProcs[id]
 	if pid <= 0 || (expectedPID > 0 && expectedPID != pid) {
@@ -429,18 +450,13 @@ func (e *Engine) UnregisterHostProcess(role string, expectedPID int) bool {
 	return true
 }
 
-func (e *Engine) snapshotPluginDescs() []pluginSnapshotDesc {
-	e.mu.Lock()
-	instances := make(map[PluginID]plugin.Plugin, len(e.pluginRegistry.instances))
-	maps.Copy(instances, e.pluginRegistry.instances)
-	e.mu.Unlock()
-
-	var hostProcs map[string]int
-	if e.perf != nil {
-		e.perf.mu.Lock()
-		hostProcs = maps.Clone(e.perf.hostProcs)
-		e.perf.mu.Unlock()
-	}
+// snapshotPluginDescs copies the current published plugins and host PIDs
+// before probing either kind of process outside the state locks.
+func (t *pluginPerfTracker) snapshotPluginDescs() []pluginSnapshotDesc {
+	instances := t.snapshotInstances()
+	t.mu.Lock()
+	hostProcs := maps.Clone(t.hostProcs)
+	t.mu.Unlock()
 
 	out := make([]pluginSnapshotDesc, 0, len(instances)+len(hostProcs)+1)
 	if selfPID := os.Getpid(); selfPID > 0 {
@@ -494,15 +510,8 @@ func (e *Engine) snapshotPluginDescs() []pluginSnapshotDesc {
 	return out
 }
 
-func (t *pluginPerfTracker) sample(e *Engine, now time.Time) {
-	t.sampleAt(e, now, true)
-}
-
-func (t *pluginPerfTracker) sampleAt(e *Engine, now time.Time, backgroundTick bool) {
-	if t == nil || e == nil {
-		return
-	}
-	descs := e.snapshotPluginDescs()
+func (t *pluginPerfTracker) sampleAt(now time.Time, backgroundTick bool) {
+	descs := t.snapshotPluginDescs()
 	t.mu.Lock()
 	pendingGUI := t.pendingGUIPID
 	t.mu.Unlock()
@@ -551,7 +560,7 @@ func (t *pluginPerfTracker) sampleAt(e *Engine, now time.Time, backgroundTick bo
 		t.recordBackgroundSampleLocked(stamp)
 	}
 	t.mu.Unlock()
-	e.flushPendingPerf()
+	t.flushPendingPerf()
 }
 
 func (t *pluginPerfTracker) recordPluginSampleLocked(d pluginSnapshotDesc, rd pidReading, now time.Time, stamp perfTimestamp) {
@@ -941,7 +950,7 @@ func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery)
 	rtFilter := normalizePerfRuntime(q.Runtime)
 
 	if e.perf != nil {
-		e.perf.sampleIfStale(e)
+		e.perf.sampleIfStale()
 	}
 
 	res := AuditPluginPerfResult{
@@ -977,12 +986,12 @@ func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery)
 	return res, nil
 }
 
-func (t *pluginPerfTracker) sampleIfStale(e *Engine) {
+func (t *pluginPerfTracker) sampleIfStale() {
 	t.mu.Lock()
 	stale := t.lastSampleAt.IsZero() || time.Since(t.lastSampleAt) >= 2*time.Second
 	t.mu.Unlock()
 	if stale {
-		t.sampleAt(e, time.Now(), false)
+		t.sampleAt(time.Now(), false)
 	}
 }
 

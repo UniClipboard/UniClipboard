@@ -71,13 +71,13 @@ type peerSendQueues struct {
 }
 
 func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) bool {
-	return b.sends.enqueue(ctx, peer, j, b.e.startPeerWork, &b.e.lifecycle.opWG)
+	return b.sends.enqueue(ctx, peer, j, b.sendHost.work)
 }
 
 // enqueue runs j immediately or parks it behind the active send. An explicit
 // send takes priority over a parked automatic send and cancels an active one.
 func (s *peerSendQueues) enqueue(
-	ctx context.Context, peer string, j *peerJob, startWork func() bool, work *sync.WaitGroup,
+	ctx context.Context, peer string, j *peerJob, work peerSendWork,
 ) bool {
 	s.mu.Lock()
 	if err := j.submissionError(); err != nil {
@@ -109,7 +109,7 @@ func (s *peerSendQueues) enqueue(
 	}
 	// Worker admission takes Engine.mu. The authority lock must remain
 	// independent because device-info updates acquire it after Engine.mu.
-	if !startWork() {
+	if !work.admit(1) {
 		s.mu.Unlock()
 		return false
 	}
@@ -118,14 +118,14 @@ func (s *peerSendQueues) enqueue(
 	return true
 }
 
-func (s *peerSendQueues) startLocked(peer string, j *peerJob, work *sync.WaitGroup) {
+func (s *peerSendQueues) startLocked(peer string, j *peerJob, work peerSendWork) {
 	if s.byPeer == nil {
 		s.byPeer = make(map[string]*peerQueue)
 	}
 	ctx, cancel := context.WithCancelCause(j.ctx)
 	q := &peerQueue{active: j, cancel: cancel}
 	s.byPeer[peer] = q
-	go s.run(ctx, cancel, peer, q, j, work)
+	go s.run(ctx, cancel, peer, q, j, work.finish)
 }
 
 func keepPendingPeerJob(pending, incoming *peerJob) bool {
@@ -134,9 +134,9 @@ func keepPendingPeerJob(pending, incoming *peerJob) bool {
 }
 
 func (s *peerSendQueues) run(
-	ctx context.Context, cancel context.CancelCauseFunc, peer string, q *peerQueue, j *peerJob, work *sync.WaitGroup,
+	ctx context.Context, cancel context.CancelCauseFunc, peer string, q *peerQueue, j *peerJob, finish func(),
 ) {
-	defer work.Done()
+	defer finish()
 	for j != nil {
 		j.run(ctx)
 		cancel(nil)
@@ -153,15 +153,11 @@ func (s *peerSendQueues) run(
 	}
 }
 
-func (s *peerSendQueues) watchPendingLocked(q *peerQueue, j *peerJob, work *sync.WaitGroup) {
+func (s *peerSendQueues) watchPendingLocked(q *peerQueue, j *peerJob, work peerSendWork) {
 	if j.submission == nil {
 		return
 	}
-	// The active peer worker already holds a count. Keep cancellation
-	// reporting alive independently if that worker exits first.
-	work.Add(1)
-	unlink := context.AfterFunc(j.submission, func() {
-		defer work.Done()
+	j.unwatch = work.watch(j.submission, func() {
 		s.mu.Lock()
 		waiting := q.pending == j
 		if waiting {
@@ -172,11 +168,6 @@ func (s *peerSendQueues) watchPendingLocked(q *peerQueue, j *peerJob, work *sync
 			j.cancelled(j.submission.Err())
 		}
 	})
-	j.unwatch = func() {
-		if unlink() {
-			work.Done()
-		}
-	}
 }
 
 func (j *peerJob) submissionError() error {
@@ -243,7 +234,7 @@ func rpcFromErr(err error) error {
 }
 
 func (b *peerProcBackend) clipOf(v backendView) rpc.Clip {
-	c := rpc.Clip{SourceApplication: v.set.c.source.Clone(), WireID: v.id, Origin: b.e.ident.DeviceID(), AtMs: rpc.U64(max(v.tsMs, 0)), Hash: v.set.hash}
+	c := rpc.Clip{SourceApplication: v.set.c.source.Clone(), WireID: v.id, Origin: b.authorityHost.selfID, AtMs: rpc.U64(max(v.tsMs, 0)), Hash: v.set.hash}
 	if b.supportsSendSequence && v.sendSeq != 0 {
 		c.SendSeq, c.SendIntent = rpc.U64(v.sendSeq), v.sendIntent()
 		c.ReconnectCandidate = v.reconnectCatchup.id
@@ -270,21 +261,18 @@ type plannedPeerSend struct {
 
 // Submit queues the view for every connected peer without waiting for the network.
 func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHost) (bool, *Error) {
-	e := b.e
+	host := &b.sendHost
 	disp, ok := b.pb.(plugin.PeerDispatcher)
 	if !ok {
 		return false, newErr(CodeUnsupported, "the backend cannot send")
 	}
-	e.mu.Lock()
-	rerr := e.needRunningLocked()
-	paused := !e.settings.value.Sync.Enabled
-	e.mu.Unlock()
+	runtime := host.policy()
 	switch {
 	case ctx.Err() != nil:
 		return false, ctxErr(ctx.Err())
-	case rerr != nil:
-		return false, rerr
-	case paused:
+	case runtime.running != nil:
+		return false, runtime.running
+	case !runtime.syncEnabled:
 		return false, newErr(CodeSyncDisabled, "sync is paused")
 	}
 	targets := b.liveTargets()
@@ -306,7 +294,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 			if liveSet[peer] || len(v.devices) != 0 && !slices.Contains(v.devices, DeviceID(peer)) || !b.lan.clipCandidate(peer) {
 				continue
 			}
-			binding, err := e.st.InstanceBinding(peer, string(b.id))
+			binding, err := b.instanceBinding(peer)
 			if err != nil {
 				continue
 			}
@@ -347,7 +335,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		})
 	}
 	for _, plan := range relayPlans {
-		binding, err := e.st.InstanceBinding(plan.peerID, string(b.id))
+		binding, err := b.instanceBinding(plan.peerID)
 		if err != nil {
 			continue
 		}
@@ -372,23 +360,21 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 	if rerr := h.Register(keys); rerr != nil {
 		return false, rerr
 	}
-	e.mu.Lock()
-	rc := e.lifecycle.sendCtx
-	e.mu.Unlock()
+	rc := host.sendContext()
 	sends := make([]scheduledPeerSend, 0, len(planned))
 	for _, pt := range planned {
 		k, pv, payload := pt.key, pt.view, pt.clip
 		queued := time.Now()
 		kind := diagnosticKind(pv.set.c)
 		backend := diagnosticBackend(b.id)
-		sendLog := peerSendLog{logger: e.log, backend: backend, kind: kind}
+		sendLog := peerSendLog{logger: host.telemetry.logger, backend: backend, kind: kind}
 		emitQueue := func(result DiagnosticResult) {
 			code := Code("")
 			if result == "cancelled" {
 				code = CodeCancelled
 			}
 			wait := time.Since(queued)
-			e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: backend, ContentKind: kind, Duration: wait})
+			host.telemetry.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: backend, ContentKind: kind, Duration: wait})
 			sendLog.queue(context.Background(), result, wait)
 		}
 		var job *peerJob
@@ -419,7 +405,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				emitQueue("started")
 				h.Report(k, TargetSending, nil)
 				h.ReportProgress(k, "", TransferProgress{BytesSent: 0, TotalBytes: pv.set.total, PartCount: len(pv.set.parts)})
-				sendSpanCtx, endSend := e.startSpan(e.inheritTrace(ctx, pv.traceCtx), TraceSpanSpec{
+				sendSpanCtx, endSend := host.telemetry.startSpan(ctx, pv.traceCtx, TraceSpanSpec{
 					Name:        "unic.sync.send",
 					Kind:        TraceSpanClient,
 					Backend:     backend,
@@ -444,7 +430,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 						return
 					}
 				}
-				payload.TraceParent = e.traceParent(sendSpanCtx)
+				payload.TraceParent = host.telemetry.traceParent(sendSpanCtx)
 				s, outcome, code, completed := b.startRoutedSend(ctx, pt, payload, h, queued, &sendLog)
 				if completed {
 					sendOutcome, sendCode = outcome, code
@@ -519,13 +505,10 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					case ctx.Err() != nil:
 						outcome, code = "cancelled", CodeCancelled
 					default:
-						e.mu.Lock()
-						fe := e.sendFailure(err)
-						e.mu.Unlock()
-						outcome, code = diagnosticOutcome(fe)
+						outcome, code = host.classifyFailure(err)
 					}
 					sendOutcome, sendCode = outcome, code
-					e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: backend, ContentKind: kind, Code: code, Duration: time.Since(started)})
+					host.telemetry.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: backend, ContentKind: kind, Code: code, Duration: time.Since(started)})
 					unsent := !src.authorized()
 					next, ok := b.survivor(cur)
 					// A session that lost the duplicate-connection election can end
@@ -534,7 +517,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					// instead of surfacing a spurious failure.
 					resumable := !unsent && ok && err != nil && ctx.Err() == nil && attempt < 2 && recoverablePeerSendError(err)
 					if outcome == "failed" && !resumable {
-						e.logPipelineFailure(ctx, "send", outcome, backend, kind, code)
+						host.telemetry.logFailure(ctx, "send", outcome, backend, kind, code)
 					}
 					src.close()
 					if err == nil {
@@ -605,7 +588,7 @@ func (b *peerProcBackend) startRoutedSend(ctx context.Context, pt plannedPeerSen
 	if b.lan == nil && s.conn != "" {
 		return s, "", "", false
 	}
-	binding, err := b.e.st.InstanceBinding(k.id, string(b.id))
+	binding, err := b.instanceBinding(k.id)
 	if err != nil || binding.ID != s.bindingID || binding.AuthRevision != s.bindingAuthRev || binding.State != store.BindingAuthorized {
 		outcome, code := reportPeerSendStartFailure(ctx, h, k, newErr(CodePermissionDenied, "peer binding no longer allows this transfer"))
 		return s, outcome, code, true
@@ -620,7 +603,7 @@ func (b *peerProcBackend) startRoutedSend(ctx context.Context, pt plannedPeerSen
 			log.route(ctx, RouteLANDirect, "local")
 			started := time.Now()
 			outcome, code := b.lan.sendClip(ctx, conn, pt.view, k, payload, h)
-			b.e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: log.backend, ContentKind: log.kind, Code: code, Duration: time.Since(started)})
+			b.sendHost.telemetry.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: log.backend, ContentKind: log.kind, Code: code, Duration: time.Since(started)})
 			return s, outcome, code, true
 		}
 	}
@@ -682,15 +665,13 @@ func (b *peerProcBackend) runOnlineFallbacks(ctx context.Context, disp plugin.Pe
 			outcome, code = "cancelled", CodeCancelled
 			h.ReportReceipt(k, TargetFailed, res.receiptStage, err)
 		default:
-			b.e.mu.Lock()
-			outcome, code = diagnosticOutcome(b.e.sendFailure(err))
-			b.e.mu.Unlock()
+			outcome, code = b.sendHost.classifyFailure(err)
 			h.ReportReceipt(k, TargetFailed, res.receiptStage, err)
 		}
 	}
-	b.e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: log.backend, ContentKind: log.kind, Code: code, Duration: time.Since(started)})
+	b.sendHost.telemetry.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: log.backend, ContentKind: log.kind, Code: code, Duration: time.Since(started)})
 	if outcome == "failed" {
-		b.e.logPipelineFailure(ctx, "send", outcome, log.backend, log.kind, code)
+		b.sendHost.telemetry.logFailure(ctx, "send", outcome, log.backend, log.kind, code)
 	}
 	return outcome, code, true
 }
@@ -774,7 +755,7 @@ func (b *peerProcBackend) runRelaySend(ctx context.Context, plan relayPlan, h ba
 }
 
 func (b *peerProcBackend) reportRelaySend(ctx context.Context, plan relayPlan, h backendHost, sendLog *peerSendLog, res relaySendResult, err error, started time.Time) (DiagnosticResult, Code) {
-	e := b.e
+	host := &b.sendHost
 	var outcome DiagnosticResult
 	var code Code
 	switch {
@@ -785,15 +766,12 @@ func (b *peerProcBackend) reportRelaySend(ctx context.Context, plan relayPlan, h
 	case ctx.Err() != nil:
 		outcome, code = "cancelled", CodeCancelled
 	default:
-		e.mu.Lock()
-		fe := e.sendFailure(err)
-		e.mu.Unlock()
-		outcome, code = diagnosticOutcome(fe)
+		outcome, code = host.classifyFailure(err)
 	}
 	kind, backend := diagnosticKind(plan.view.set.c), diagnosticBackend(b.id)
-	e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: backend, ContentKind: kind, Code: code, Duration: time.Since(started)})
+	host.telemetry.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: backend, ContentKind: kind, Code: code, Duration: time.Since(started)})
 	if outcome == "failed" {
-		e.logPipelineFailure(ctx, "send", outcome, backend, kind, code)
+		host.telemetry.logFailure(ctx, "send", outcome, backend, kind, code)
 	}
 	switch {
 	case err == nil:
@@ -818,6 +796,27 @@ func (b *peerProcBackend) reportRelaySend(ctx context.Context, plan relayPlan, h
 		h.Report(plan.key, TargetFailed, err)
 	}
 	return outcome, code
+}
+
+// checkPeerSendParts applies the same final content policy and limits on each
+// transport. Callers first check the route's current authorization and switches.
+func (b *peerProcBackend) checkPeerSendParts(peer string, view backendView, runtime peerSendPolicy, disabledMessage string) *Error {
+	policy := b.sendHost.backendPolicy()
+	if !view.manual {
+		policy = applyBindingSendPolicy(policy, b.bindingPolicy(peer))
+	}
+	for _, part := range view.set.parts {
+		if !syncAllowsPart(part, policy) {
+			return newErr(CodeSyncDisabled, disabledMessage)
+		}
+	}
+	if err := checkLimits(view.set, runtime.limits); err != nil {
+		return err
+	}
+	if crossNetworkFilesTooLarge(view.set.parts, runtime.fileMax) {
+		return crossNetworkFileLimitError()
+	}
+	return nil
 }
 
 // sendOver dispatches the clip over one session.
@@ -854,14 +853,14 @@ func (b *peerProcBackend) awaitSurvivor(ctx context.Context, old session) (sessi
 	if _, canReconnect := b.pb.(plugin.PeerRelayBridge); !canReconnect {
 		return session{}, false
 	}
-	wake, unwatch := b.e.relay.watchPeerUp(old.peerID)
+	wake, unwatch := b.relaySend.outbound.watchPeerUp(old.peerID)
 	defer unwatch()
 	b.wakePeer(old.peerID)
 	const reconnectGrace = 5 * time.Second
 	timer := time.NewTimer(reconnectGrace)
 	defer timer.Stop()
 	for {
-		binding, err := b.e.st.InstanceBinding(old.peerID, string(b.id))
+		binding, err := b.instanceBinding(old.peerID)
 		if err != nil || binding.ID != old.bindingID || binding.AuthRevision != old.bindingAuthRev ||
 			binding.State != store.BindingAuthorized || !binding.SyncEnabled {
 			return session{}, false
@@ -921,14 +920,14 @@ func (s *peerSendSource) close() {
 // still be the one the send was addressed to and the peer still approved, and
 // the global switches, policy and limits must still allow every part.
 func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.SendGrant, error) {
-	b, e := s.b, s.b.e
+	b := s.b
 	if subtle.ConstantTimeCompare([]byte(a.ConnectionID), []byte(s.conn)) != 1 || subtle.ConstantTimeCompare([]byte(a.SessionToken), []byte(s.token)) != 1 {
 		return rpc.SendGrant{}, rpc.NewError(rpc.CodePermission)
 	}
 	peer, rev, stateRev, live := b.authority.sendAuthorization(s.conn)
 	if s.local != nil {
 		peer, rev, live = s.local.peer, s.local.candidate.revision, s.local.ctx.Err() == nil
-		if !b.lan.candidateAuthorized(peer, s.local.candidate) {
+		if !b.lanCandidateAuthorized(peer, s.local.candidate) {
 			return rpc.SendGrant{}, rpc.NewError(rpc.CodePermission)
 		}
 	}
@@ -938,33 +937,18 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	if !b.syncEnabled(peer) {
 		return rpc.SendGrant{}, rpc.NewError("sync_disabled")
 	}
-	e.mu.Lock()
-	rerr := e.needRunningLocked()
-	syncSettings, lim := e.settings.value.Sync, e.settings.value.Limits
-	e.mu.Unlock()
-	if rerr != nil {
-		return rpc.SendGrant{}, rpcFromErr(rerr)
+	runtime := b.sendHost.policy()
+	if runtime.running != nil {
+		return rpc.SendGrant{}, rpcFromErr(runtime.running)
 	}
-	if !syncSettings.Enabled || s.local != nil && !syncSettings.LanDirect.Enabled {
+	if !runtime.syncEnabled || s.local != nil && !runtime.lanEnabled {
 		return rpc.SendGrant{}, rpc.NewError("sync_disabled")
 	}
 	if err := b.authorizeCatchupSend(ctx, peer, s.v); err != nil {
 		return rpc.SendGrant{}, rpcFromErr(err)
 	}
-	sy := e.policyOf(b.id)
-	if !s.v.manual {
-		sy = applyBindingSendPolicy(sy, b.bindingPolicy(peer))
-	}
-	for _, p := range s.v.set.parts {
-		if !syncAllowsPart(p, sy) {
-			return rpc.SendGrant{}, rpc.NewError("sync_disabled")
-		}
-	}
-	if lerr := checkLimits(s.v.set, lim); lerr != nil {
-		return rpc.SendGrant{}, rpcFromErr(lerr)
-	}
-	if crossNetworkFilesTooLarge(s.v.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
-		return rpc.SendGrant{}, rpcFromErr(crossNetworkFileLimitError())
+	if err := b.checkPeerSendParts(peer, s.v, runtime, "local sync policy did not allow this transfer"); err != nil {
+		return rpc.SendGrant{}, rpcFromErr(err)
 	}
 	// Every referenced file is opened now, so a change cannot be found out
 	// after the header went out.

@@ -65,7 +65,7 @@ func TestIntroduceMakesCandidatesOnly(t *testing.T) {
 }
 
 func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
-	na, nb, nc, fa, _, _, conn, tok := candidateSetup(t)
+	na, _, nc, fa, _, _, conn, tok := candidateSetup(t)
 	idA := nc.e.ident.DeviceID()
 	if err := fa.auth.Introduce(bg, rpc.Introduce{ConnectionID: conn, SessionToken: tok, Candidates: []rpc.Candidate{{ID: idA, Name: "A", Address: "fake://a"}}}); err != nil {
 		t.Fatal(err)
@@ -99,7 +99,15 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 		cs, _ := na.e.ListCandidates(bg)
 		return len(cs) == 0
 	})
-	_ = nb
+	const backend = "test.peer"
+	local, err := na.e.GetDevice(bg, idA)
+	if err != nil || local.Trust != DeviceTrustPending || len(local.Bindings) != 1 || local.Bindings[0].State != BindingPending {
+		t.Fatalf("retry must leave the new device and binding pending: %+v %v", local, err)
+	}
+	approvePendingDevice(t, na.e, DeviceID(idA))
+	if allowed, err := na.e.allowedPeerOn(backend, idA); err != nil || !allowed {
+		t.Fatalf("explicit approval did not authorize the candidate's binding: %v", err)
+	}
 }
 
 func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {

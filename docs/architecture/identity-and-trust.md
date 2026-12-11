@@ -1,6 +1,7 @@
 ---
 paths:
   - engine/peerauth.go
+  - engine/peer_authority_host.go
   - engine/peersend.go
   - engine/relay_state.go
   - engine/reconnect_catchup.go
@@ -92,6 +93,7 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 |---|---|
 | `internal/identity` | 密钥文件、DeviceID、指纹、Hello/转录/Proof、PairProof；向量见 identity-v1.json |
 | `engine/peerauth.go` | Handshakes, connection attempts, session grants, and session pruning |
+| `engine/peer_authority_host.go` | Instance-scoped access to durable trust, identity, and network state |
 | `engine/pairing.go` | 票据、配对码、`JoinByCode/JoinByTicket`、`dialPeer`、配对操作 |
 | `engine/tailcat_host.go` | `recordPeer`（pending 入库）、`allowedPeerOn` |
 | `engine/devices.go` | 设备/关联 API：Trust、Authorize、SetSync、Remove、Unpair |
@@ -143,16 +145,23 @@ offer uses the same local withdrawal transition. When a code announcement
 is active, the Engine publishes its withdrawal before asking the rendezvous
 service to consume the code.
 
-Candidate onboarding owns explicit pairing requests and their in-memory
-backoff. When a requested candidate is due, it asks pairing to dial. New
-devices and bindings still require approval after the handshake. Device
-approval writes trust and binding authorization.
+`PairCandidate` stores the user's pairing request and starts an immediate
+dial. During a later sweep, `candidateRetries.claim` checks the next retry
+time and advances the in-memory backoff under `Engine.mu`. The retry worker
+only dials after a claim succeeds. A successful handshake with a new device creates a pending device and
+binding through `recordPeer`. `ApproveDevice` compares
+the fingerprint and passes the device revision and complete pending binding
+revision set to the store. The store checks those revisions in the
+transaction that grants trust and authorizes the reviewed paths.
 
 ## Transport state ownership
 
 The peer authority owns one-shot handshakes, session tokens, connection
-transitions, and authorization snapshots. Its connection transition checks the
-report sequence under the authority lock. The peer-state publisher records the
+transitions, and authorization snapshots. The peer-session adapter receives
+instance-scoped trust operations and an Engine-owned network snapshot. The
+Engine coordinates durable enrollment, introduction storage, and device
+metadata writes. The authority checks the connection report sequence under
+its own lock. The peer-state publisher records the
 last confirmed backend snapshot. After the backend acknowledges a new revision,
 the authority advances the revision used by send grants and prunes invalid
 sessions in one transition. Send queues own active and pending jobs and shared
@@ -197,7 +206,10 @@ Engine allocates a durable runtime generation before starting built-in peer sess
 
 The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).
 
-A compatible session can start the [clipboard catch-up exchange](../contracts/sync-backend-contract.md#clipboard-catch-up-on-reconnect) after the binding has recorded a previous authenticated session. Engine binds a response to the authorized request and checks that both the session and the original candidate authorization remain current before sending.
+A compatible session can start the [clipboard catch-up exchange](../contracts/sync-backend-contract.md#clipboard-catch-up-on-reconnect) after the binding has recorded a previous authenticated session. The adapter
+checks the current session grant and hands the typed request to the Engine
+catch-up capability. Engine binds a response to the authorized request and
+rechecks the session and candidate before sending.
 
 The selected authenticated session owns Relay profile announcements and withdrawals for its peer. A withdrawal removes that peer's cached Relay route and any pending profile update. The existing device binding continues to authorize P2P delivery. See the [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile).
 

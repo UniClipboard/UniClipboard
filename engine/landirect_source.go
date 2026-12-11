@@ -89,7 +89,7 @@ func inspectLANFile(ctx context.Context, open lanSourceFile, entry *landirect.En
 	return nil
 }
 
-func (e *Engine) lanPartOpener(part *partRec) lanSourceFile {
+func lanPartOpener(part *partRec) lanSourceFile {
 	return func(ctx context.Context) (io.ReadCloser, error) {
 		f, err := openPart(ctx, part)
 		if err != nil {
@@ -160,14 +160,14 @@ func (c *lanCatalog) addDirectory(ctx context.Context, root string, source Direc
 	return nil
 }
 
-func (e *Engine) planLANFiles(ctx context.Context, content *contentObj) (lanCatalog, *Error) {
+func planLANFiles(ctx context.Context, content *contentObj) (lanCatalog, *Error) {
 	c := lanCatalog{openers: make(map[uint32]lanSourceFile), used: make(map[string]struct{})}
 	manifest, err := directoryManifest(content)
 	if err != nil {
 		return lanCatalog{}, err
 	}
 	if manifest != nil {
-		if err := c.addSnapshot(ctx, e, content, manifest); err != nil {
+		if err := c.addSnapshot(ctx, content, manifest); err != nil {
 			return lanCatalog{}, err
 		}
 		return c, nil
@@ -185,14 +185,14 @@ func (e *Engine) planLANFiles(ctx context.Context, content *contentObj) (lanCata
 			if err := c.addDirectory(ctx, root, source); err != nil {
 				return lanCatalog{}, err
 			}
-		} else if err := c.add(ctx, root, part.desc.Size, false, e.lanPartOpener(part)); err != nil {
+		} else if err := c.add(ctx, root, part.desc.Size, false, lanPartOpener(part)); err != nil {
 			return lanCatalog{}, err
 		}
 	}
 	return c, nil
 }
 
-func (c *lanCatalog) addSnapshot(ctx context.Context, e *Engine, content *contentObj, manifest *directory.Manifest) *Error {
+func (c *lanCatalog) addSnapshot(ctx context.Context, content *contentObj, manifest *directory.Manifest) *Error {
 	var files []*partRec
 	for _, part := range content.parts {
 		if part.desc.Kind == PartFile {
@@ -206,7 +206,7 @@ func (c *lanCatalog) addSnapshot(ctx context.Context, e *Engine, content *conten
 	for _, entry := range manifest.Entries {
 		var open lanSourceFile
 		if !entry.Directory {
-			open = e.lanPartOpener(files[entry.File])
+			open = lanPartOpener(files[entry.File])
 		}
 		if err := c.add(ctx, path.Join(names[entry.Root], entry.Path), entry.Size, entry.Directory, open); err != nil {
 			return err

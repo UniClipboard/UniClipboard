@@ -16,7 +16,6 @@ import (
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 const (
@@ -41,6 +40,7 @@ type lanKey struct {
 }
 
 type lanWork struct {
+	release func()
 	inbound bool
 	cancel  context.CancelFunc
 	frames  chan wire.LANControl
@@ -49,6 +49,7 @@ type lanWork struct {
 
 type lanCoordinator struct {
 	b                *peerProcBackend
+	host             lanHost
 	files            *lanFileStorage
 	bridge           lanPeerBridge
 	endpoints        lanEndpointBridge
@@ -90,8 +91,8 @@ func (e *Engine) stopLANBinding(backend, peer string, inboundOnly, revoked bool)
 	}
 }
 
-func newLANCoordinator(b *peerProcBackend, bridge lanPeerBridge, files *lanFileStorage) *lanCoordinator {
-	l := &lanCoordinator{b: b, bridge: bridge, files: files, active: make(map[lanKey]*lanWork), reject: make(chan struct{}, 1), outgoing: make(chan struct{}, lanMaxOutgoing)}
+func newLANCoordinator(b *peerProcBackend, bridge lanPeerBridge, host lanHost, files *lanFileStorage) *lanCoordinator {
+	l := &lanCoordinator{b: b, bridge: bridge, host: host, files: files, active: make(map[lanKey]*lanWork), reject: make(chan struct{}, 1), outgoing: make(chan struct{}, lanMaxOutgoing)}
 	bridge.SetLANDirectHandler(l.handle)
 	if endpoints, ok := bridge.(lanEndpointBridge); ok {
 		l.endpoints = endpoints
@@ -114,7 +115,7 @@ func (e *Engine) dispatchLAN(ctx context.Context, dispatch *sendDispatch, backen
 			continue
 		}
 		res := BackendSubmissionResult{BackendID: b.id, Disposition: BackendFailed}
-		catalog, err := e.planLANFiles(ctx, dispatch.c)
+		catalog, err := planLANFiles(ctx, dispatch.c)
 		if err != nil {
 			res.Error = err
 			return "", SyncFailed, []BackendSubmissionResult{res}, err, nil
@@ -137,37 +138,16 @@ func (e *Engine) dispatchLAN(ctx context.Context, dispatch *sendDispatch, backen
 	return "", SyncFailed, nil, newErr(CodeUnsupported, "no LAN Direct backend is available"), nil
 }
 
-func (l *lanCoordinator) policy(peer string, inbound bool) string {
-	e := l.b.e
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return l.policyLocked(peer, inbound)
-}
-
-func (l *lanCoordinator) policyLocked(peer string, inbound bool) string {
-	b, e := l.b, l.b.e
-	settings := e.settings.value.Sync
-	running, backendFiles := e.lifecycle.life == LifecycleRunning && e.lifecycle.netUp, e.policyLocked(b.id).Files
-	switch {
-	case !running || !settings.Enabled || !settings.LanDirect.Enabled || !b.syncEnabled(peer):
-		return "sync_disabled"
-	case !settings.Files || !backendFiles || (inbound && !b.bindingPolicy(peer).Files.AllowsReceive()):
-		return "files_disabled"
-	default:
-		return ""
-	}
-}
-
 func (l *lanCoordinator) ready(key lanKey, inbound bool) string {
 	if reason := l.controlReady(key); reason != "" {
 		return reason
 	}
-	return l.policy(key.peer, inbound)
+	return l.host.filePolicy(key.peer, inbound)
 }
 
 func (l *lanCoordinator) controlReady(key lanKey) string {
 	if c := key.local; c != nil {
-		if c.ctx.Err() != nil || !l.candidateAuthorized(key.peer, c.candidate) {
+		if c.ctx.Err() != nil || !l.b.lanCandidateAuthorized(key.peer, c.candidate) {
 			return "lan_unreachable"
 		}
 		return ""
@@ -184,19 +164,17 @@ func (l *lanCoordinator) controlReady(key lanKey) string {
 }
 
 func (l *lanCoordinator) begin(lifetime context.Context, key lanKey, inbound bool) (context.Context, *lanWork) {
-	e := l.b.e
-	if !e.startPeerWork() {
+	release := l.host.admitWork()
+	if release == nil {
 		return nil, nil
 	}
-	e.mu.Lock()
-	runtime := e.lifecycle.sendCtx
-	e.mu.Unlock()
+	runtime := l.host.sendContext()
 	if runtime == nil {
-		e.lifecycle.opWG.Done()
+		release()
 		return nil, nil
 	}
 	ctx, cancel := submissionContext(runtime, lifetime)
-	w := &lanWork{inbound: inbound, cancel: cancel, frames: make(chan wire.LANControl, 5), done: make(chan struct{})}
+	w := &lanWork{release: release, inbound: inbound, cancel: cancel, frames: make(chan wire.LANControl, 5), done: make(chan struct{})}
 	l.mu.Lock()
 	allowed := l.active[key] == nil && len(l.active) <= lanMaxOutgoing
 	var count int
@@ -212,7 +190,7 @@ func (l *lanCoordinator) begin(lifetime context.Context, key lanKey, inbound boo
 	l.mu.Unlock()
 	if !allowed {
 		cancel()
-		e.lifecycle.opWG.Done()
+		release()
 		return nil, nil
 	}
 	if key.local != nil || key.session != "" {
@@ -239,7 +217,7 @@ func (l *lanCoordinator) finish(key lanKey, w *lanWork) {
 	delete(l.active, key)
 	close(w.done)
 	l.mu.Unlock()
-	l.b.e.lifecycle.opWG.Done()
+	w.release()
 }
 
 func (l *lanCoordinator) stop(filesOnly bool) {
@@ -331,7 +309,8 @@ func (l *lanCoordinator) rejectOffer(key lanKey) {
 		}
 		return
 	}
-	if !l.b.e.startPeerWork() {
+	release := l.host.admitWork()
+	if release == nil {
 		<-l.reject
 		if key.local != nil {
 			key.local.close()
@@ -339,7 +318,7 @@ func (l *lanCoordinator) rejectOffer(key lanKey) {
 		return
 	}
 	go func() {
-		defer l.b.e.lifecycle.opWG.Done()
+		defer release()
 		defer func() { <-l.reject }()
 		if key.local != nil {
 			defer key.local.close()
@@ -382,7 +361,7 @@ func (l *lanCoordinator) submit(lifetime context.Context, devices []DeviceID, ca
 	}
 	for _, target := range selection {
 		h.ReportRoute(target, RouteLANDirect)
-		if reason := l.policy(target.id, false); reason != "" {
+		if reason := l.host.filePolicy(target.id, false); reason != "" {
 			h.Report(target, TargetFailed, lanReason(reason))
 			continue
 		}
@@ -392,22 +371,23 @@ func (l *lanCoordinator) submit(lifetime context.Context, devices []DeviceID, ca
 			h.Report(target, TargetFailed, lanReason("busy"))
 			continue
 		}
-		if !l.b.e.startPeerWork() {
+		release := l.host.admitWork()
+		if release == nil {
 			<-l.outgoing
 			h.Report(target, TargetFailed, lanReason("sync_disabled"))
 			continue
 		}
-		go l.runFileSend(lifetime, target, catalog, h)
+		go func() {
+			defer release()
+			l.runFileSend(lifetime, target, catalog, h)
+		}()
 	}
 	return nil
 }
 
 func (l *lanCoordinator) runFileSend(lifetime context.Context, target targetKey, catalog lanCatalog, h backendHost) {
-	defer l.b.e.lifecycle.opWG.Done()
 	defer func() { <-l.outgoing }()
-	l.b.e.mu.Lock()
-	runtime := l.b.e.lifecycle.sendCtx
-	l.b.e.mu.Unlock()
+	runtime := l.host.sendContext()
 	if runtime == nil {
 		h.Report(target, TargetFailed, lanReason("sync_disabled"))
 		return
@@ -435,7 +415,7 @@ func (l *lanCoordinator) runFileSend(lifetime context.Context, target targetKey,
 	}
 	defer l.finish(key, w)
 	if key.local != nil {
-		l.b.e.lifecycle.opWG.Go(func() { l.readLocal(key.local, false) })
+		l.host.spawnChild(func() { l.readLocal(key.local, false) })
 	}
 	h.Report(target, TargetSending, nil)
 	progress := func(bytes int64) {
@@ -672,12 +652,11 @@ func (l *lanCoordinator) serveLAN(ctx context.Context, key lanKey, frames <-chan
 }
 
 func (l *lanCoordinator) receiveLAN(ctx context.Context, key lanKey, offer wire.LANControl, cancel func()) {
-	e := l.b.e
 	ticket := receiveTicket{
-		auditGen: e.auditGeneration(), started: time.Now(), source: DeviceID(key.peer), backend: l.b.id,
+		auditGen: l.host.auditGeneration(), started: time.Now(), source: DeviceID(key.peer), backend: l.b.id,
 	}
-	dedup := l.fileDedup(key)
-	if _, committed, err := e.st.LookupDedup(dedup.Key, dedup.NowMs, dedup.TTLMs); err != nil || committed {
+	dedup, committed, err := l.host.fileReceipt(key.peer, key.transfer)
+	if err != nil || committed {
 		if committed && l.controlReady(key) == "" {
 			_ = l.control(ctx, key, wire.LANControl{T: wire.LANComplete, Status: "received"})
 		} else {
@@ -705,16 +684,16 @@ func (l *lanCoordinator) receiveLAN(ctx context.Context, key lanKey, offer wire.
 	if offer.IsDir {
 		kind = "directory"
 	}
-	op := e.startReceiveOp(ReceiveOperation{BackendID: l.b.id, PeerID: DeviceID(key.peer), State: ReceiveReceiving,
+	op := l.host.ops.start(ReceiveOperation{BackendID: l.b.id, PeerID: DeviceID(key.peer), State: ReceiveReceiving,
 		ContentKind: kind, FileCount: offer.FileCount, TransportRoute: RouteLANDirect,
 		Progress: ReceiveProgress{TotalBytes: offer.TotalBytes, PartCount: offer.FileCount}}, cancel)
 	failure := l.pullLAN(ctx, key, offer, ep, host, dest, dedup, op, ticket)
 	if failure == "" {
-		e.finishReceiveOp(op, ReceiveCommitted, nil)
+		l.host.ops.finish(op, ReceiveCommitted, nil)
 		_ = l.control(ctx, key, wire.LANControl{T: wire.LANComplete, Status: "received"})
 		return
 	}
-	e.finishReceiveOp(op, ReceiveFailed, lanReason(failure))
+	l.host.ops.finish(op, ReceiveFailed, lanReason(failure))
 	_ = l.control(context.WithoutCancel(ctx), key, wire.LANControl{T: wire.LANCancel, Reason: failure})
 }
 
@@ -728,20 +707,14 @@ func (l *lanCoordinator) auditFilePolicyRejection(key lanKey, offer wire.LANCont
 	default:
 		return
 	}
-	if l.b.e.audit == nil || l.controlReady(key) != "" {
+	if l.host.auditRejection == nil || l.controlReady(key) != "" {
 		return
 	}
 	kind := DiagnosticContentKind("files")
 	if offer.IsDir {
 		kind = "directory"
 	}
-	l.b.e.auditRecordReceiveRejected(key.peer, l.b.id, RouteLANDirect, kind, offer.TotalBytes, offer.FileCount, category)
-}
-
-func (l *lanCoordinator) fileDedup(key lanKey) store.Dedup {
-	e := l.b.e
-	return store.Dedup{Key: store.DedupKey{Source: key.peer, Transfer: key.transfer, View: "lan_direct"},
-		NowMs: time.Now().UnixMilli(), TTLMs: e.res.SyncDedupTTL.Milliseconds(), Max: e.res.MaxSyncDedupEntries}
+	l.host.auditRejection(key.peer, kind, offer.TotalBytes, offer.FileCount, category)
 }
 
 func (l *lanCoordinator) fileCommitted(key lanKey) bool {
@@ -752,8 +725,7 @@ func (l *lanCoordinator) fileCommitted(key lanKey) bool {
 			return false
 		}
 	}
-	d := l.fileDedup(key)
-	_, committed, err := l.b.e.st.LookupDedup(d.Key, d.NowMs, d.TTLMs)
+	_, committed, err := l.host.fileReceipt(key.peer, key.transfer)
 	return err == nil && committed
 }
 
@@ -872,7 +844,7 @@ func (l *lanCoordinator) pullLAN(ctx context.Context, key lanKey, offer wire.LAN
 			break
 		}
 		roots, err = landirect.Pull(ctx, client, key.transfer, offer.SessionToken, dest, func(bytes int64) {
-			l.b.e.updateReceiveProgress(op, bytes, 0)
+			l.host.ops.progress(op, bytes, 0)
 		})
 		_ = client.Close()
 		if ctx.Err() != nil || !errors.Is(err, landirect.ErrUnavailable) {
@@ -896,7 +868,6 @@ func (l *lanCoordinator) pullLAN(ctx context.Context, key lanKey, offer wire.LAN
 }
 
 func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDirectDestination, roots []landirect.ReceivedRoot, dedup store.Dedup, ticket receiveTicket) *Error {
-	e := l.b.e
 	if l.ready(key, true) != "" {
 		return newErr(CodePermissionDenied, "LAN Direct receive is no longer authorized")
 	}
@@ -917,59 +888,5 @@ func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDire
 		}
 		input.Files = append(input.Files, f)
 	}
-	handle, err := e.importContent(ctx, input)
-	if err != nil {
-		return asError(err)
-	}
-	e.cs.mu.Lock()
-	c := e.cs.contents[handle.Content.ID]
-	e.cs.retainLocked(c)
-	e.cs.mu.Unlock()
-	defer func() { _ = e.ReleaseContent(context.Background(), handle.LeaseID) }()
-	processed, failure := e.processContent(ctx, pipelineReceived, c, pipelineOrigin{kind: "remote_device", deviceID: DeviceID(key.peer)})
-	if failure != nil {
-		return failure
-	}
-	defer e.cs.unref(processed.c)
-	if !processed.policy.Persist {
-		return newErr(CodePermissionDenied, "LAN Direct receive was not admitted to local history")
-	}
-	prepared, failure := e.prepareHistory(ctx, processed)
-	if failure != nil {
-		return failure
-	}
-	defer prepared.discard(e.hist.dir)
-	e.commitGate.RLock()
-	if ctx.Err() != nil || l.controlReady(key) != "" {
-		e.commitGate.RUnlock()
-		return newErr(CodePermissionDenied, "LAN Direct receive is no longer authorized")
-	}
-	e.publishMu.Lock()
-	e.hist.mu.Lock()
-	e.mu.Lock()
-	var evictions []historyEviction
-	id := HistoryID(prepared.item.ID)
-	if l.policyLocked(key.peer, true) != "" ||
-		(key.local != nil && !l.candidateAuthorized(key.peer, key.local.candidate)) {
-		failure = newErr(CodePermissionDenied, "LAN Direct receive is no longer authorized")
-	} else {
-		evictions, failure = e.commitPreparedHistoryLocked(ctx, processed, prepared, &dedup, false)
-		if failure == nil {
-			e.publishHistoryLocked(id, evictions)
-		}
-	}
-	e.mu.Unlock()
-	e.hist.mu.Unlock()
-	e.publishMu.Unlock()
-	e.commitGate.RUnlock()
-	if failure != nil {
-		return failure
-	}
-	generation := ticket.auditGen
-	e.recordHistoryEvictions(generation, evictions)
-	ticket.auditTransfer = &AuditReceiveTransfer{Route: string(RouteLANDirect), DeliveryMode: string(DeliveryLive)}
-	e.auditRecordReceive(ticket, processed.c, processed.auditRecs, processed.policy, id, nil)
-	e.enqueueCommitEnrichment(generation, string(id), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
-	e.notifyObservers(plugin.EventCommitted, string(id))
-	return nil
+	return l.host.commitFiles(ctx, key, input, dedup, ticket, l.controlReady)
 }

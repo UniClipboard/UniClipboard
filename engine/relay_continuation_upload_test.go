@@ -196,9 +196,11 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 	e.relay.mu.Unlock()
 
 	b := &peerProcBackend{
-		id: instanceID,
-		e:  e,
+		id:        instanceID,
+		sendHost:  e.peerSendHooks(instanceID),
+		relaySend: e.peerRelayHooks(instanceID),
 	}
+	e.bindPeerAuthority(b)
 	trustRev, ok := b.trustRevision(peerID)
 	if !ok {
 		t.Fatal("expected trusted peer")

@@ -47,9 +47,7 @@ func (b *peerProcBackend) hedgeAuthorized(s session) bool {
 	current := b.authority.session(s.conn)
 	active := current.active() && current.peerID == s.peerID && current.trustRev == s.trustRev
 	rev, trusted := b.trustRevision(s.peerID)
-	b.e.mu.Lock()
-	enabled := b.e.lifecycle.life == LifecycleRunning && b.e.lifecycle.runtime == RuntimeActive && b.e.settings.value.Sync.Enabled
-	b.e.mu.Unlock()
+	enabled := b.sendHost.trafficEnabled()
 	return enabled && active && trusted && rev == s.trustRev
 }
 
@@ -61,7 +59,7 @@ func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeCo
 	id := hedgeIdentity{peer, msg.ID}
 	if msg.State == "query" {
 		bridge := b.pb.(hedgeBridge)
-		msg.State = b.e.hedgeResult(id, msg.View)
+		msg.State = b.sendHost.hedgeResult(id, msg.View)
 		if b.hedgeAuthorized(s) {
 			bridge.SendHedgeControl(peer, conn, msg)
 		}
@@ -95,17 +93,17 @@ type hedgeP2PResult struct {
 
 func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispatcher, h backendHost, initial session,
 	v backendView, clip rpc.Clip, k targetKey, queued time.Time, sendLog *peerSendLog) (DiagnosticResult, Code, bool) {
-	e := b.e
+	relay := b.relaySend.outbound
 	bridge, ok := b.pb.(hedgeBridge)
 	m := b.wireClipOf(v)
 	if !ok || !m.HedgeEligible() || !b.hedgeAuthorized(initial) {
 		return "", "", false
 	}
 	plan, eligible := b.relayPlanForPeer(v, initial.peerID)
-	if !eligible || plan.view.set.hash != v.set.hash || !e.relay.acquireOnlineSend(v.set.c) {
+	if !eligible || plan.view.set.hash != v.set.hash || !relay.acquireOnlineSend(v.set.c) {
 		return "", "", false
 	}
-	defer e.relay.releaseOnlineSend(v.set.c)
+	defer relay.releaseOnlineSend(v.set.c)
 	plan.clip.Hedged = true
 	view := plan.clip.HedgeView()
 	id := hedgeIdentity{initial.peerID, clip.WireID}
@@ -185,10 +183,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 		if state == TargetDiscarded {
 			return "discarded", "", true
 		}
-		e.mu.Lock()
-		fe := e.sendFailure(err)
-		e.mu.Unlock()
-		result, code := diagnosticOutcome(fe)
+		result, code := b.sendHost.classifyFailure(err)
 		return result, code, true
 	}
 	lead := time.NewTimer(hedgeSilence)
@@ -332,9 +327,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 
 func (b *peerProcBackend) peerDeliveryAuthorized(s session) bool {
 	rev, ok := b.trustRevision(s.peerID)
-	b.e.mu.Lock()
-	enabled := b.e.lifecycle.life == LifecycleRunning && b.e.lifecycle.runtime == RuntimeActive && b.e.settings.value.Sync.Enabled
-	b.e.mu.Unlock()
+	enabled := b.sendHost.trafficEnabled()
 	return enabled && ok && rev == s.trustRev && b.syncEnabled(s.peerID)
 }
 

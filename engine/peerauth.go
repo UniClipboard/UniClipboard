@@ -443,7 +443,7 @@ func (b *peerProcBackend) dialer(s *session) string {
 func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 	b.e.mu.Lock() // before am: state queries take Engine.mu and then am
 	gen := b.e.netGen
-	clipboard := b.e.catchupClipboardLocked()
+	clipboard := b.e.catchup.checkpoint(b.e.obs.epoch, b.e.obs.seq)
 	b.e.mu.Unlock()
 	b.am.Lock()
 	b.sweepLocked(time.Now())

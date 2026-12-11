@@ -638,7 +638,7 @@ func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
 	}
 	if b.InstanceID == string(BackendTailcat) {
 		e.mu.Lock()
-		delete(e.catchupPending, DeviceID(b.DeviceID))
+		e.catchup.forget(DeviceID(b.DeviceID))
 		e.mu.Unlock()
 	}
 	e.auditDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
@@ -668,7 +668,7 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 	}
 	e.mu.Lock()
 	delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
-	delete(e.catchupPending, DeviceID(req.ID))
+	e.catchup.forget(DeviceID(req.ID))
 	e.mu.Unlock()
 	e.auditDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
 	for _, b := range e.peerProcs {

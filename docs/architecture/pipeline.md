@@ -56,6 +56,7 @@ paths:
   - engine/receive.go
   - engine/catchup_candidate.go
   - engine/reconnect_catchup.go
+  - engine/reconnect_catchup_state.go
   - internal/store/reconnect_catchup.go
   - engine/ops.go
   - engine/clipboard.go
@@ -164,7 +165,11 @@ defines the size and format bounds.
   source version can request that item. The sender uses its regular target
   queue and route selection. The receiver deduplicates the item with
   ordinary delivery and requires an unchanged local clipboard checkpoint
-  for automatic writing. [Catch-up contract](../contracts/pipeline-contract.md#clipboard-catch-up-on-reconnect)
+  for automatic writing. The catch-up state owns pending requests, receive
+  claims, and the order of competing receives. The Engine serializes their
+  updates with receipt and clipboard changes. Receipt queries inspect
+  automatic-apply eligibility without recording audit steps.
+  [Catch-up contract](../contracts/pipeline-contract.md#clipboard-catch-up-on-reconnect)
 - **Original clipboard images**. A host may import a selected encoded image from a private staged file when its route declares that MIME. Engine handles JPEG, TIFF, WebP, GIF, HEIC, and HEIF as image representations backed by private blobs. The built-in authenticated peer transport negotiates `original_images` for JPEG/TIFF and `original_images_v2` for the four new formats. Direct and Relay sends may compress TIFF and otherwise preserve original bytes. Receivers restore and verify the original bytes before the history commit. Relay routes remember both capabilities for offline delivery. The native macOS Board selects, stages, writes, and reads back the four v2 formats under their exact MIME values; an isolated named-pasteboard fixture verifies byte equality and copy ID. UI previews live outside the transfer and history content. Other native capture claims remain limited to each host's verified route and declared MIME set. [Original-image framing](../contracts/sync-backend-contract.md#original-image-parts)
 - **Small online Relay recovery**. When both peers negotiate the capability and Relay is enabled, the Engine starts P2P for a bounded single text or PNG representation. Recoverable failure or a bounded wait can start one presigned Relay reservation. A consumed byte offset on the current authenticated session can defer a PNG hedge. Only a receive commit confirms delivery. Verified completion cancels the other route and requests cleanup for its Relay reservation. A storage-only outcome stays distinct. This path applies only to its negotiated small representations. [Small online delivery contract](../contracts/hybrid-relay-contract.md#44-small-online-deliveries-with-releasable-relay-quota)
 - **Online chunk continuation**. Eligible deliveries start in a shared P2P receive assembly. Engine stages one encrypted manifest and keeps up to two unconfirmed P2P chunks in flight. Authenticated in-flight byte progress keeps the path active. A separate deadline still requires verified chunks. A stall can start one Relay attempt while the P2P window continues. Relay starts outside that window and checks the receiver's verified bitmap before uploading. The receiver deduplicates both paths and publishes one result. A Relay failure leaves P2P able to continue on its existing session. A matching pong, authenticated progress, or session replacement clears the cooldown. Verified chunks survive session replacement and the committed receipt remains bound to the signed envelope. [Continuation contract](../contracts/hybrid-relay-contract.md#54-p2p-to-relay-continuation)
@@ -309,7 +314,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/content.go`, `engine/original_image.go` | Content leases, import and private original-image storage |
 | `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
 | `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
-| `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, receive deduplication and clipboard checkpoint |
+| `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `engine/reconnect_catchup_state.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, pending requests, receive deduplication and clipboard checkpoint |
 | `engine/clipboard.go`, `product_events.go` | Observation/apply protocol and finite product events |
 | `engine/clipboard_echo.go` | Bounded receipt fingerprints and automatic clipboard echo comparison |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |

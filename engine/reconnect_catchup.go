@@ -12,46 +12,9 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// The checkpoint uses local clipboard observations and receive order only.
-type catchupClipboard struct {
-	epoch             string
-	sequence          uint64
-	receiveGeneration uint64
-}
-
-type catchupPending struct {
-	id        string
-	sequence  uint64
-	clipboard catchupClipboard
-	traceID   string
-	expires   time.Time
-}
-
 type catchupSend struct {
 	id         string
 	connection string
-}
-
-type catchupReceiveKey struct {
-	peer     DeviceID
-	sequence uint64
-}
-
-func (e *Engine) catchupClipboardLocked() catchupClipboard {
-	return catchupClipboard{e.obs.epoch, e.obs.seq, e.receiveGeneration}
-}
-
-func (e *Engine) catchupApplyReasonLocked(checkpoint catchupClipboard) string {
-	if checkpoint.epoch == "" || checkpoint.epoch != e.obs.epoch {
-		return "clipboard_baseline_unavailable"
-	}
-	if checkpoint.sequence != e.obs.seq {
-		return "local_clipboard_changed"
-	}
-	if checkpoint.receiveGeneration != e.receiveGeneration {
-		return "superseded"
-	}
-	return ""
 }
 
 func (b *peerProcBackend) catchupSession(peer, conn, token string) (session, bool) {
@@ -137,23 +100,11 @@ func (b *peerProcBackend) requestCatchup(ctx context.Context, peer, conn, token 
 		return "superseded"
 	}
 	now := time.Now()
-	if e.catchupPending == nil {
-		e.catchupPending = make(map[DeviceID]catchupPending)
-	}
-	for id, old := range e.catchupPending {
-		if !now.Before(old.expires) {
-			delete(e.catchupPending, id)
-		}
-	}
 	device := DeviceID(peer)
-	clipboard := s.catchupClipboard
-	if previous := e.catchupRequestLocked(device, c.Sequence); previous.id == c.ID {
-		clipboard = previous.clipboard
-	}
-	e.catchupPending[device] = catchupPending{
-		id: c.ID, sequence: c.Sequence, clipboard: clipboard, traceID: e.auditCatchupDecision(device, "requested"),
+	e.catchup.remember(device, catchupPending{
+		id: c.ID, sequence: c.Sequence, clipboard: s.catchupClipboard, traceID: e.auditCatchupDecision(device, "requested"),
 		expires: now.Add(e.res.ReceivedTTL),
-	}
+	}, now)
 	return "requested"
 }
 
@@ -278,59 +229,45 @@ func (e *Engine) claimCatchupReceive(req receiveRequest, sequencedText bool) (fu
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if req.catchupID != "" && e.catchupRequestLocked(req.source, req.sendSeq).id != req.catchupID {
-		return nil, receiveSuperseded
-	}
 	key := catchupReceiveKey{peer: req.source, sequence: req.sendSeq}
-	if _, busy := e.catchupInFlight[key]; busy {
-		return nil, receiveInFlight
+	if result := e.catchup.claimReceive(e.st, key, req.catchupID, req.view, time.Now()); result != receiveAdmitted {
+		return nil, result
 	}
-	seen, err := e.st.PeerReceivedSequence(string(req.source), req.sendSeq, req.view)
-	if err != nil {
-		return nil, receiveRejected
-	}
-	if seen {
-		// The existing receipt applies to another wire transfer. Discard
-		// this body without claiming a commit for its different envelope.
-		return nil, receiveLogicalDuplicate
-	}
-	if req.catchupID != "" {
-		seq, seqErr := e.st.PeerReceiveSequence(string(req.source))
-		if seqErr != nil {
-			return nil, receiveRejected
-		}
-		if seq >= req.sendSeq {
-			return nil, receiveSuperseded
-		}
-	}
-	if e.catchupInFlight == nil {
-		e.catchupInFlight = make(map[catchupReceiveKey]struct{})
-	}
-	e.catchupInFlight[key] = struct{}{}
 	return func() {
 		e.mu.Lock()
-		delete(e.catchupInFlight, key)
+		e.catchup.releaseReceive(key)
 		e.mu.Unlock()
 	}, receiveAdmitted
 }
 
-func (e *Engine) catchupRequestLocked(peer DeviceID, seq uint64) catchupPending {
-	request := e.catchupPending[peer]
-	if request.sequence == seq && time.Now().Before(request.expires) {
-		return request
+// Listing receipts can inspect this decision without recording or changing it.
+func (e *Engine) catchupApplyReasonLocked(r *receipt) string {
+	if !r.catchup || r.catchupManualReason != "" {
+		return r.catchupManualReason
 	}
-	return catchupPending{}
+	current := e.catchup.checkpoint(e.obs.epoch, e.obs.seq)
+	return r.catchupClipboard.deferReason(current)
 }
 
-func (e *Engine) catchupManualOnlyLocked(r *receipt) bool {
-	if !r.catchup {
+func (e *Engine) deferCatchupApplicationLocked(r *receipt) bool {
+	if r.catchupManualReason != "" {
+		return true
+	}
+	reason := e.catchupApplyReasonLocked(r)
+	if reason == "" {
 		return false
 	}
-	if r.catchupManualReason == "" {
-		if reason := e.catchupApplyReasonLocked(r.catchupClipboard); reason != "" {
-			r.catchupManualReason = reason
-			e.auditCatchupApplyDeferred(r.auditTraceID, reason)
+	r.catchupManualReason = reason
+	e.auditCatchupApplyDeferred(r.auditTraceID, reason)
+	return true
+}
+
+// A later clipboard change or receive can make an available receipt manual-only.
+func (e *Engine) deferCatchupApplicationsLocked() {
+	now := time.Now()
+	for _, r := range e.recv {
+		if r.catchup && !r.locked && r.ApplyState == ApplyAvailable && now.Before(r.expires) {
+			e.deferCatchupApplicationLocked(r)
 		}
 	}
-	return r.catchupManualReason != ""
 }

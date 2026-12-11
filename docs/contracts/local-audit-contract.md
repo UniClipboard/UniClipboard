@@ -65,7 +65,10 @@ receive step and the sender's existing send attempt independently of route.
 Duplicate delivery can record `receive.dedup` on the request trace. A policy
 decision to keep the local clipboard records `use.apply_deferred` with a
 fixed reason, such as `local_clipboard_changed`,
-`clipboard_baseline_unavailable`, or `superseded`.
+`clipboard_baseline_unavailable`, or `superseded`. The Engine records a
+catch-up deferral when the receipt is published, an eligible receipt becomes
+manual-only, or an automatic apply request hits the guard. Reading the
+receipt list does not write audit records.
 
 The send, receive commit, and clipboard application steps retain their
 existing meanings. The request does not confirm that a peer accepted, sent,

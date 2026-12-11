@@ -108,13 +108,11 @@ type Engine struct {
 	hedgeReceives      map[hedgeIdentity]*hedgeReceive
 	onlineRelaySends   int                         // guarded by mu
 	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by mu
-	catchupInFlight    map[catchupReceiveKey]struct{}
-	catchupPending     map[DeviceID]catchupPending
-	receiveGeneration  uint64                 // advances when another receipt can take precedence over a catch-up
-	syncMu             sync.Mutex             // orders writes of a record's sync summary
-	recv               []*receipt             // the received list, oldest first
-	clipboardEcho      []clipboardEchoReceipt // recent paired peer fingerprints, oldest first
-	recvReserved       int                    // list slots set aside for receives being stored; guarded by mu
+	catchup            catchupState                // guarded by mu
+	syncMu             sync.Mutex                  // orders writes of a record's sync summary
+	recv               []*receipt                  // the received list, oldest first
+	clipboardEcho      []clipboardEchoReceipt      // recent paired peer fingerprints, oldest first
+	recvReserved       int                         // list slots set aside for receives being stored; guarded by mu
 	recvTimer          *time.Timer
 	histTimer          *time.Timer // next expiry sweep; guarded by mu
 	obsMu              sync.Mutex  // serializes observation and application
@@ -782,6 +780,7 @@ func (e *Engine) SetRuntimeState(ctx context.Context, state RuntimeState) error 
 	if state == RuntimeSuspended {
 		e.killTicketLocked()
 		e.obs = observation{} // content copied while suspended is not sent on resume
+		e.deferCatchupApplicationsLocked()
 	}
 	e.commitLocked(EventRuntime, EventCapabilities)
 	running := e.life == LifecycleRunning

@@ -439,7 +439,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 			outcome, code = "duplicate", ""
 			if logicalResult == receiveLogicalDuplicate || req.catchupID != "" && logicalResult == receiveInFlight {
 				e.mu.Lock()
-				e.auditCatchupReceiveDedup(e.catchupRequestLocked(req.source, req.sendSeq).traceID)
+				e.auditCatchupReceiveDedup(e.catchup.request(req.source, req.sendSeq, time.Now()).traceID)
 				e.mu.Unlock()
 			}
 		}
@@ -843,16 +843,17 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", commitFailure)
 		return
 	}
-	request := e.catchupRequestLocked(peer, t.sendSeq)
+	request := e.catchup.request(peer, t.sendSeq, time.Now())
 	if t.catchup || t.catchupText && request.id != "" {
 		t.catchup = true
 		t.catchupTraceID = request.traceID
 		rc.catchup, rc.catchupClipboard = true, request.clipboard
 	} else {
-		e.receiveGeneration++
+		e.catchup.advanceReceive()
+		e.deferCatchupApplicationsLocked()
 	}
 	rc.auditTraceID = e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, hid, nil)
-	e.catchupManualOnlyLocked(rc)
+	e.deferCatchupApplicationLocked(rc)
 	e.cs.mu.Lock()
 	c.refs++ // Received has its own reference before processing ends
 	e.cs.mu.Unlock()
@@ -996,7 +997,7 @@ func (e *Engine) receivedLocked(now time.Time) []ReceivedContent {
 	for i := len(e.recv) - 1; i >= 0; i-- {
 		if r := e.recv[i]; r.locked || now.Before(r.expires) { // being applied keeps an entry listed
 			item := r.ReceivedContent
-			item.AutoApplySuperseded = e.catchupManualOnlyLocked(r) || e.autoApplySupersededLocked(r, now)
+			item.AutoApplySuperseded = e.catchupApplyReasonLocked(r) != "" || e.autoApplySupersededLocked(r, now)
 			out = append(out, item)
 		}
 	}

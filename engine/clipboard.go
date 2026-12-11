@@ -288,7 +288,11 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 	e.obsMu.Lock()
 	e.mu.Lock()
 	previous := e.obs.last
+	previousEpoch, previousSequence := e.obs.epoch, e.obs.seq
 	record, err := e.admitObservationLocked(ctx, o)
+	if previousEpoch != e.obs.epoch || previousSequence != e.obs.seq {
+		e.deferCatchupApplicationsLocked()
+	}
 	fresh := record != nil && record != previous
 	observationResult := DiagnosticResult("accepted")
 	if record != nil && record.finished {
@@ -567,7 +571,7 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		unlock()
 		return ApplyTicket{}, newErr(CodeNotFound, "no such received content (it may have expired)")
 	}
-	if req.Automatic && e.catchupManualOnlyLocked(rc) {
+	if req.Automatic && e.deferCatchupApplicationLocked(rc) {
 		unlock()
 		return ApplyTicket{}, newErr(CodeConflict, "reconnect catch-up cannot replace the current clipboard")
 	}
@@ -760,6 +764,9 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 			e.lastAutoAppliedSeq[t.rc.PeerID] = t.rc.SendSeq
 		}
 		finish(ApplyApplied)
+		if observing {
+			e.deferCatchupApplicationsLocked()
+		}
 		if t.history != "" {
 			usedHistory = t.history
 			e.notifyObservers(plugin.EventPasted, string(t.history)) // used through the host's UI

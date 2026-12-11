@@ -2,6 +2,7 @@
 """Real signed HTTP downloads and mygo installation in disposable directories."""
 
 import argparse
+from contextlib import contextmanager
 import copy
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,6 +62,22 @@ def build_fixture(output, package, *flags):
     print(f"Built {package} in {time.monotonic() - started:.1f}s", flush=True)
 
 
+@contextmanager
+def fixture_directory():
+    temporary = tempfile.TemporaryDirectory(prefix="unic-update-e2e-")
+    try:
+        yield Path(temporary.name).resolve()
+    finally:
+        for attempt in range(10):
+            try:
+                temporary.cleanup()
+                break
+            except PermissionError as error:
+                if getattr(error, "winerror", None) != 32 or attempt == 9:
+                    raise
+                time.sleep(0.5)
+
+
 prebuilt = json.loads((a.prebuilt / "input.json").read_text()) if a.prebuilt else None
 report["source_sha"] = (
     prebuilt["source_sha"] if prebuilt else run(["git", "rev-parse", "HEAD"]).strip()
@@ -92,8 +109,7 @@ if prebuilt:
             raise ValueError("prebuilt updater fixture binary mismatch")
     report["prebuilt_fixture"] = prebuilt
 try:
-    with tempfile.TemporaryDirectory(prefix="unic-update-e2e-") as temporary:
-        temp = Path(temporary)
+    with fixture_directory() as temp:
         signer = temp / ("sign.exe" if os.name == "nt" else "sign")
         if prebuilt:
             shutil.copyfile(a.prebuilt / signer.name, signer)
@@ -123,7 +139,7 @@ try:
         bundle = (
             temp / "Installed.app"
             if target.startswith("darwin")
-            else temp / "installed"
+            else temp / "Installed with spaces"
         )
         payload = bundle / "Contents/MacOS" if target.startswith("darwin") else bundle
         payload.mkdir(parents=True)
@@ -135,15 +151,32 @@ try:
             shutil.copyfile(a.prebuilt / probe.name, probe)
         else:
             build_fixture(probe, "./app/desktop/e2e/updateprobe", "-ldflags", linker)
+        owner_env = dict(os.environ)
+        for variable in ("UNIC_HOME", "UNIC_SOCK", "UNIC_PROFILE"):
+            owner_env.pop(variable, None)
+        owner_command = [probe, "-owner"]
+        portable = payload / "portable.dat"
+        portable.write_bytes(b"")
         for marker, content, expected in [
             ("update-owner", "winget", "winget"),
+            ("update-owner", "chocolatey", "chocolatey"),
             ("install.json", "{}", "Scoop"),
-            ("portable.dat", "", "portable archive"),
         ]:
             (payload / marker).write_text(content)
-            assert run([probe, "-owner"]).strip() == expected
+            assert json.loads(run(owner_command, env=owner_env)) == {
+                "owner": expected, "self_managed": False,
+            }
             (payload / marker).unlink()
-            report["checks"].append(expected + " update ownership preserved")
+            report["checks"].append(expected + " ownership takes precedence over portable mode")
+        windows_portable = target.startswith("windows-")
+        owner = json.loads(run(owner_command, env=owner_env))
+        assert owner["owner"] == "portable archive"
+        assert owner["self_managed"] == windows_portable
+        if windows_portable:
+            assert Path(owner["profile_dir"]) == payload / "data"
+            (payload / "README.txt").write_text("portable instructions")
+        else:
+            portable.unlink()
         # User data is outside a macOS bundle; portable data is an unowned app-directory entry.
         user = temp / "profile" if target.startswith("darwin") else payload / "data"
         user.mkdir()
@@ -413,6 +446,11 @@ try:
         assert (payload / "updated.txt").read_text() == "accepted-build-2"
         assert not (payload / "obsolete.txt").exists()
         assert (user / "preserve.txt").read_text() == "synthetic-user-data"
+        if windows_portable:
+            assert portable.read_bytes() == b""
+            assert (payload / "README.txt").read_text() == "portable instructions"
+            assert json.loads(run(owner_command, env=owner_env)) == owner
+            report["checks"].append("updated Windows executable resolves the same portable profile")
         report["checks"].extend(
             [
                 "mygo installed numbered build",

@@ -8,6 +8,8 @@ github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
 github.com/UniClipboard/tailcat v0.7.0-unic.2 h1:39tNXjf3XrDImVDhTj7+bVlHFGGeXqyNKnzoSouGr9c=
 github.com/UniClipboard/tailcat v0.7.0-unic.2/go.mod h1:QBULTwLeE2gMtjdyZLEPS9ZNeFneGotyG5fSbd2kxtg=
+github.com/UniClipboard/tailscale v0.0.0-20261211135247-d99caf56450c h1:piymH/OPOeqKUheLxvJI3QBAsLavGjL+TFF0S+7RLGk=
+github.com/UniClipboard/tailscale v0.0.0-20261211135247-d99caf56450c/go.mod h1:Q8yap+l6NUZl0Y3x46rO+S3q7wd3CkD8fIBm3auLJNI=
 github.com/akutz/memconn v0.1.0 h1:NawI0TORU4hcOMsMr11g7vwlCdkYeLKXBcxWu2W/P8A=
 github.com/akutz/memconn v0.1.0/go.mod h1:Jo8rI7m0NieZyLI5e2CDlRdRqRRB4S7Xp77ukDjH+Fw=
 github.com/alexbrainman/sspi v0.0.0-20250919150558-7d374ff0d59e h1:4dAU9FXIyQktpoUAgOJK3OTFc/xug0PCXYCqU0FgDKI=
@@ -363,5 +365,3 @@ modernc.org/token v1.1.0 h1:Xl7Ap9dKaEs5kLoOQeQmPWevfnk/DM5qcLcYlA8ys6Y=
 modernc.org/token v1.1.0/go.mod h1:UGzOrNV1mAFSEB63lOFHIpNRUVMvYTc6yu1SMY/XTDM=
 software.sslmate.com/src/go-pkcs12 v0.7.3 h1:JBQD3FDqYjTeyDAeZQklj2ar88ykBLtALloPJHyAauU=
 software.sslmate.com/src/go-pkcs12 v0.7.3/go.mod h1:Qiz0EyvDRJjjxGyUQa2cCNZn/wMyzrRJ/qcDXOQazLI=
-tailscale.com v1.105.0-pre.0.20261122001623-1a4f4eb6ce08 h1:JwU3usti3YS8pxHBtGok00MgnNwQAvC4qTAIcEEfUEA=
-tailscale.com v1.105.0-pre.0.20261122001623-1a4f4eb6ce08/go.mod h1:Q8yap+l6NUZl0Y3x46rO+S3q7wd3CkD8fIBm3auLJNI=

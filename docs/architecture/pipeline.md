@@ -54,6 +54,7 @@ paths:
   - engine/receive.go
   - engine/ops.go
   - engine/clipboard.go
+  - engine/clipboard_echo.go
   - engine/content.go
   - engine/original_image.go
   - engine/action.go
@@ -106,6 +107,7 @@ The stage chain is Capture/Receive → Processing → Commit → Sync → Use �
 
 - **Entry points**: `ObserveClipboard` uses origin `local_system` and a reserved observation request key. Baseline, echo, unchanged and empty observations do not enter processing. `CommitAutomaticText` uses the same pipeline origin for opt-in host text capture outside the clipboard. It applies automatic sync policy and leaves clipboard observation state independent. Explicit `CommitContent`/`SubmitContent` and `RunAction` use origins `explicit` and `action`. These entries share `startSubmissionLocked` and `runSubmission`. Remote receipt uses `delivered` without a submission record.
 - **Clipboard observation**. An adapter can link the read-back baseline to a native copy ID. A distinct native copy ID allows a new observation even if the content matches. A readable snapshot whose origin is uncertain after an application attempt can enter local history without dispatch. A new observation epoch establishes a baseline before it admits changes.
+- **Clipboard echo comparison**. After an authenticated paired-device receipt commits, the Engine retains a bounded fingerprint window. Automatic clipboard capture on every platform checks the window before dispatch and can wait briefly for an overlapping receive. A matched capture follows local history policy without dispatch. The same path handles receipts whose clipboard application was deferred. See the [clipboard contract](../contracts/engine-contract.md#8-剪贴板观察应用与防回环).
 - **Local file references**. On Windows, reading a referenced regular file allows concurrent rename and deletion. An open reader can finish reading the file it already opened. A later read still resolves and validates the source at its recorded path.
 - **Encoded image capture**. The shared `internal/imagecapture` decision selects one advertised image representation from all reported offers. macOS uses `NSPasteboardItem.types` order; hosts without verified owner order sort canonical MIME values. The Engine image set is PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF. A selected unsupported format, invalid container, or over-limit representation ends the attempt without PNG or file fallback. A bitmap-derived PNG is available only when no encoded image is advertised. Mobile hosts call the same decision through `bindings/mobile`; Android imports a bounded URI stream as an image representation. iOS preserves the selected `UIPasteboard` bytes through representation import, subject to its route-specific limit. Native acceptance is route-specific; see the [step 2 receipt](../exec/archive/issue-2738/0053-step2-capture-decision.md), [iOS native receipt](../exec/archive/issue-2738/0053-step7-ios-native.md), and [original-image contract](../contracts/original-image-contract.md).
 - **Original image representations**. Engine streams JPEG, TIFF, WebP, GIF, HEIC, and HEIF into private storage and records a SHA-256 digest. The clipboard identity includes the MIME, size, and digest. History keeps the original representation in a blob that the content lease can open directly. The Images policy applies to these representations. An automatic clipboard write needs host support for its MIME type. Paired built-in transport sends JPEG/TIFF with `original_images` and the four new formats with `original_images_v2`; offline Relay routes persist the same capability boundary. Legacy plugin format and part lists omit them, and the built-in image export action can read them.
@@ -295,6 +297,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
 | `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
 | `engine/clipboard.go`, `product_events.go` | Observation/apply protocol and finite product events |
+| `engine/clipboard_echo.go` | Bounded receipt fingerprints and automatic clipboard echo comparison |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |
 | `bindings/mobile/capture.go`, `app/expo/modules/unic-engine/`, `app/expo/targets/keyboard/`, `app/expo/ios-intents/` | Shared mobile decision, bounded representation import and native capture routes |
 | `engine/action.go`, `plugins/examples/texttools` | Action execution and the optional text tools example |

@@ -130,6 +130,7 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 			}
 			return receipt.ReceiptID != ""
 		})
+		receiptSeen := time.Now()
 		var ticket engine.ApplyTicket
 		call("apply", engine.ApplyRequest{ReceiptID: receipt.ReceiptID, ExpectedEpoch: epoch, ExpectedSequence: 4}, &ticket)
 		lease := importText(incoming)
@@ -163,6 +164,8 @@ func TestClipboardObservationProcessesE2E(t *testing.T) {
 			ts.Fatalf("expected two send operations before the next genuine copy, got %d", sends)
 		}
 
+		// The same intentional copy is eligible again after the receipt window.
+		time.Sleep(time.Until(receiptSeen.Add(3100 * time.Millisecond)))
 		copy.Sequence, copy.CopyID, copy.LocalOnly = 9, "after-conflict", false
 		observe(copy, engine.DispSubmitted)
 		peerHistory(4)

@@ -453,6 +453,10 @@ binding also manages Unic Cloud PKCE session exchange,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
 runtime shared with headless background services and the iOS Keyboard Extension.
+The mobile binding reports the stored Relay setting separately from the
+effective setting. The Engine uses the stored setting to distinguish profile
+withdrawal from a temporary credential hold. See the
+[clipboard pipeline](pipeline.md#current-behavior).
 
 The existing mobile Send To sheet selects paired devices for explicit file
 sends. The Engine selects LAN Direct for an eligible file batch over the

@@ -5,6 +5,8 @@ description: How zero-wait zero-knowledge E2EE temporary relay works alongside L
 
 Unic tries [LAN Direct](./sync) first for clipboard sync when an authenticated local connection is available. Otherwise, it prefers a direct P2P session. When **Hybrid Relay (Hyper Relay)** is enabled, eligible sends can start immediately through Relay if a peer is offline or a direct P2P path is unavailable. An eligible online send can continue through Relay if its P2P connection fails or the receiver stops making progress.
 
+When both devices support Relay profile withdrawal, a device that signs out of Unic Cloud and loses Relay access tells its paired peers to stop sending to its Relay mailbox. A live P2P session can still deliver clipboard content, including over Tailcat DERP.
+
 <Callout>
 Hybrid Relay stages end-to-end encrypted content for a short time. The default expiry is 10 minutes. Confirmation removes that device’s mailbox entry. Relay cleans up a shared payload after the last device’s entry is released or the transfer expires. Only the paired devices can decrypt the content, file names, MIME types, and source app names.
 </Callout>

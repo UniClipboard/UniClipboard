@@ -226,6 +226,11 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 					if fleet, ok := in.Plugin.(plugin.PeerRelayFleetBridge); ok {
 						fleet.SetRelayFleetCallbacks(e.relay.provideFleetRelayProfile, e.relay.onFleetRelayProfile)
 					}
+					if bridge, ok := in.Plugin.(interface {
+						SetRelayWithdrawalCallbacks(disabled func() bool, withdraw func(string))
+					}); ok && in.Builtin {
+						bridge.SetRelayWithdrawalCallbacks(e.relay.profileDisabled, e.relay.withdrawPeerProfile)
+					}
 				}
 				if hb, ok := in.Plugin.(plugin.PeerRelayHandoffBridge); ok && e.relay != nil {
 					hb.SetRelayHandoffCallbacks(

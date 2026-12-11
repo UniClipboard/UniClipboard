@@ -47,8 +47,8 @@ func TestRelaySharedCapabilityFollowsProfileRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true)
-	if err := s.DeleteRelayRoute(profile.DeviceID); err != nil {
-		t.Fatal(err)
+	if deleted, err := s.DeleteRelayRoute(profile.DeviceID); err != nil || !deleted {
+		t.Fatalf("route deleted = %t, error %v", deleted, err)
 	}
 	if value, err := s.Meta(relaySharedKeyPrefix + profile.DeviceID); err != nil || value != nil {
 		t.Fatalf("route deletion retained a capability: err %v", err)

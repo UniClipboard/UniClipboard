@@ -159,6 +159,8 @@ Engine allocates a durable runtime generation before starting built-in peer sess
 
 The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).
 
+The selected authenticated session owns Relay profile announcements and withdrawals for its peer. A withdrawal removes that peer's cached Relay route and any pending profile update. The existing device binding continues to authorize P2P delivery. See the [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile).
+
 ## External backend host workflow
 
 The host explicitly assembles enabled backends. Setting `plugins.instances."builtin.tailcat".enabled=false` takes effect after service restart and leaves local history and Actions available. It does not select another backend implicitly.

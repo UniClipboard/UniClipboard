@@ -39,6 +39,7 @@ const (
 
 	CapClipAck            = "clip_ack"
 	CapRelayProfile       = "relay_profile"
+	RelayProfileWithdraw  = "relay_profile_withdraw" // capability and control frame type
 	CapRelayMultiOrigin   = "relay_multi_origin"
 	CapRelayShared        = "relay_shared_v1"
 	CapRelayHandoff       = "relay_handoff"
@@ -134,6 +135,12 @@ type RelayProfile struct {
 	MaxBytes      int64  `json:"max_bytes,omitempty"`
 	Epoch         uint64 `json:"epoch"`
 	Signature     string `json:"signature,omitempty"`
+}
+
+// RelayWithdrawal clears the authenticated sender's previously advertised route.
+type RelayWithdrawal struct {
+	T string `json:"t"`
+	V int    `json:"v"`
 }
 
 // RelayHandoffOffer proposes settling an in-flight multi-chunk relay transfer

@@ -997,6 +997,9 @@ func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient
 			return relayContinuationUpload{err: retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))}
 		}
 	}
+	if _, ok := relay.currentPeerRoute(plan.route); !ok {
+		return relayContinuationUpload{err: retryable(newErr(CodeUnavailable, "relay route is unavailable"))}
+	}
 	out, err := s.client.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, s.env, prep)
 	if err != nil {
 		var failure *relayclient.Error
@@ -1156,9 +1159,7 @@ func (s *relayContinuation) relayPolicy() error {
 		return newErr(CodeUnavailable, "relay route is unavailable")
 	}
 	if _, _, official := relay.directory(context.Background(), false); !official {
-		route, err := s.backend.e.st.RelayRoute(s.plan.peerID)
-		if err != nil || route.RelayOrigin != s.plan.route.RelayOrigin || route.MailboxID != s.plan.route.MailboxID ||
-			route.DeliveryToken != s.plan.route.DeliveryToken || route.Epoch != s.plan.route.Epoch {
+		if _, ok := relay.currentPeerRoute(s.plan.route); !ok {
 			return newErr(CodeUnavailable, "relay route changed during transfer")
 		}
 	}

@@ -127,9 +127,8 @@ func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline
 	if err != nil || binding.ID != target.s.bindingID || binding.AuthRevision != target.s.bindingAuthRev {
 		return 0, newErr(CodePermissionDenied, "peer no longer authorizes delivery")
 	}
-	route, err := b.e.st.RelayRoute(target.key.id)
-	if err != nil || !route.Shared || route.RelayOrigin != target.relay.route.RelayOrigin ||
-		route.MailboxID != target.relay.route.MailboxID || route.DeliveryToken != target.relay.route.DeliveryToken {
+	route, ok := b.e.relay.currentPeerRoute(target.relay.route)
+	if !ok || !route.Shared {
 		return 0, newErr(CodeUnavailable, "peer relay route changed")
 	}
 	if requireOffline && (b.currentSendSession(target.s).conn != "" ||
@@ -250,6 +249,11 @@ func (batch *relaySharedBatch) run() {
 		deliveries = append(deliveries, relayclient.SharedDelivery{
 			MailboxID: target.route.MailboxID, DeliveryToken: target.route.DeliveryToken, Envelope: envelope,
 		})
+	}
+	// Give each queue its ordinary route selection if a member withdrew or
+	// reconnected while the group envelopes were being prepared.
+	if len(batch.activeMembers(members, encryptedSize)) != len(members) {
+		return
 	}
 	if err := batch.upload(ctx, cli, deliveries, members, bodies, encryptedSize); err != nil {
 		batch.fail(members, err)

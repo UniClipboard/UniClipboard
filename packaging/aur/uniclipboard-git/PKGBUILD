@@ -6,7 +6,7 @@ pkgdesc='Cross-device clipboard synchronization'
 arch=('x86_64' 'aarch64')
 url='https://uniclipboard.app'
 license=('AGPL-3.0-only')
-depends=('gtk3' 'libappindicator-gtk3' 'libpulse')
+depends=('gtk4>=1:4.14' 'gtk4-layer-shell' 'libxext' 'libpulse')
 makedepends=('git' 'go' 'python')
 provides=('uniclipboard')
 conflicts=('uniclipboard' 'uniclipboard-bin' 'uniclipboard-official-bin')

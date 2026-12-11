@@ -14,7 +14,7 @@ python3 tools/package/desktop.py package --stage dist/desktop-stage \
 
 `-development` allows dirty source for a local candidate and marks it as such. It cannot establish a release. Existing output directories are rejected. Staging and packaging detect input tampering.
 
-Supported construction entrypoints: DEB, RPM, pacman binary package, Windows NSIS setup EXE, portable ZIP, macOS DMG/app archive, and Linux AppImage/update archive. Tools and platforms are required per format. Format construction is separate from signing, installation, sandbox capability and public publication acceptance. AppImage currently requires the host GTK3 runtime; self-contained runtime acceptance is pending.
+Supported construction entrypoints: DEB, RPM, pacman binary package, Windows NSIS setup EXE, portable ZIP, macOS DMG/app archive, and Linux AppImage/update archive. Tools and platforms are required per format. Format construction is separate from signing, installation, sandbox capability and public publication acceptance. AppImage requires GTK 4.14 or later from the host. Self-contained runtime acceptance is pending.
 
 macOS DMG construction (`tools/package/macos_dmg.py`) builds a `ULFO` (LZFSE) disk image without GUI/AppleScript dependencies. It copies `UniClipboard.app` with `ditto`, adds an `Applications` symlink, applies the multi-resolution text-free BoardUI background (`packaging/macos/dmg-background.tiff`, regenerated on macOS via `python3 tools/package/macos-dmg-assets.py`) and volume icon (`app/desktop/internal/appicons/icon.icns`), and writes a deterministic `.DS_Store` layout with both HFS+ Alias and CoreFoundation bookmark records. Signed stages also sign the DMG container with `codesign`, and `--notarize-container` notarizes and staples the final DMG.
 

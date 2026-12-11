@@ -6,7 +6,7 @@ description: How zero-wait zero-knowledge E2EE temporary relay works alongside L
 Unic tries [LAN Direct](./sync) first for clipboard sync when an authenticated local connection is available. Otherwise, it prefers a direct P2P session. When **Hybrid Relay (Hyper Relay)** is enabled, eligible sends can start immediately through Relay if a peer is offline or a direct P2P path is unavailable. An eligible online send can continue through Relay if its P2P connection fails or the receiver stops making progress.
 
 <Callout>
-Hybrid Relay is only for short-lived, end-to-end encrypted temporary staging (10-minute default TTL, deleted immediately after delivery confirmation). It is **not** a cloud clipboard history store. Neither the relay server nor object storage can read your plaintext, file names, MIME types, or source app names.
+Hybrid Relay stages end-to-end encrypted content for a short time. The default expiry is 10 minutes. Confirmation removes that device’s mailbox entry. Relay cleans up a shared payload after the last device’s entry is released or the transfer expires. Only the paired devices can decrypt the content, file names, MIME types, and source app names.
 </Callout>
 
 ## Two Separate Relay Programs
@@ -16,7 +16,7 @@ The unic ecosystem has **two orthogonal, independently deployed** relay programs
 | Dimension | Tailcat P2P / DERP Relay | Hyper Hybrid Relay (`UniClipboard/relay`) |
 |---|---|---|
 | **Layer** | Transport / tunnel layer: assists `builtin.tailcat` with NAT traversal and real-time WireGuard packet forwarding | Application / chunk layer: zero-wait E2EE temporary chunk control plane + live mailbox notifications (WebSocket or SSE, depending on backend) |
-| **Stores payloads?** | No — live online byte forwarding only; both peers must be online to complete the tunnel handshake | Yes — ciphertext chunks are staged in object storage via presigned URLs (10 min default TTL) and deleted on ACK |
+| **Stores payloads?** | No — live online byte forwarding only; both peers must be online to complete the tunnel handshake | Yes — ciphertext chunks are staged in object storage via presigned URLs. Confirmation releases each mailbox entry, with payload cleanup after the last release or expiry (10 min default). |
 | **Ciphertext data path** | Encrypted tunnel traffic transits the DERP node | **Direct-to-S3 primary**: multi-chunk payloads go directly between devices and S3/R2/COS/OSS/MinIO; eligible single-chunk ciphertext (`<= 2 MiB`) may use 1-RTT edge streaming into object storage |
 | **Self-hosting boundary** | Owned by `builtin.tailcat`; completely decoupled from Hybrid Relay | Standalone HTTP service (Go container or Cloudflare Workers); can be self-hosted independently of or alongside DERP |
 
@@ -32,7 +32,7 @@ flowchart LR
   S -->|4. Commit & verify| R
   R -->|5. Live mailbox notification| D["Receiver Device"]
   D -->|6. Fetch presigned GET URL & decrypt| O
-  D -->|7. ACK & delete immediately| R
+  D -->|7. Acknowledge mailbox entry| R
 ```
 
 - **Healthy direct P2P** sends make zero Hybrid Relay requests for that transfer.
@@ -45,7 +45,7 @@ flowchart LR
 - **Bidirectional mid-transfer chunked continuation (Relay ↔ P2P)**:
   - **Relay → P2P**: Per-device offline Relay transfers larger than 2 MiB are split into 1 MiB independently encrypted chunks. If P2P comes online mid-upload, both devices reconcile received chunks via bitmaps, stream only the remaining chunks over P2P into the same assembly buffer, and clean up cloud chunks once committed.
   - **P2P → Relay** uses adaptive encrypted chunks (256 KiB for multi-chunk payloads up to 2 MiB, 1 MiB above 2 MiB). A P2P failure, three seconds without receiver progress, or 30 seconds without a newly verified chunk can start a Relay attempt. Relay uploads missing chunks. The receiver combines chunks from both routes into one history entry. If Relay fails, P2P can continue. Relay admission accounts for the full ciphertext size.
-- **Zero-knowledge E2EE**: Reuses existing paired Ed25519 device keys (mapped to X25519) with a fresh per-transfer AES-256-GCM content key (CEK). Existing devices can use the same pairing. Unpairing a device or pausing sync immediately cancels in-flight relay transfers and revokes that peer's delivery token.
+- **Zero-knowledge E2EE**: Reuses existing paired Ed25519 device keys (mapped to X25519) with a fresh per-transfer AES-256-GCM content key (CEK). Existing devices can use the same pairing. Unpairing a device or pausing sync stops in-flight Relay sends on the local device. Relay handles mailbox withdrawal separately. Other recipients can still claim their own mailbox entries.
 
 ## Client Setup & Unic Cloud Sign-In
 
@@ -114,7 +114,7 @@ The two self-hosted backends use different protocols for live notifications:
 - **Docker Compose / Go container**: The [standalone Go server](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/internal/hyper/server.go#L1129-L1134) described here serves SSE. Forwarding WebSocket upgrade headers does not make an SSE upstream WebSocket-capable. WebSocket-only clients, such as [Desktop Alpha 2.2.0 build 6](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.2.0-build.6/internal/relayclient/client.go#L1549-L1594), cannot receive live mailbox notifications from this container.
 - **Cloudflare Workers + Durable Objects**: The [Worker implementation](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/deploy/cloudflare/src/index.ts#L445-L449) accepts WebSocket only and returns `426 Upgrade Required` to older SSE clients. Keep the relay URL as `https://relay.example.com`; WebSocket clients subscribe over `wss://`. If you put a reverse proxy in front of a WebSocket-capable upstream, forward the [WebSocket upgrade headers in Nginx](https://nginx.org/en/docs/http/websocket.html) or use [Caddy's automatic upgrades](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
 
-These are examples verified against release tags, not minimum supported versions. Check the builds installed on each device before switching backends. `/healthz` checks service health only; use a matching client to verify a live relayed receive through the public endpoint. Startup mailbox listing is a separate HTTP request, and direct P2P is unaffected by the notification protocol.
+These are examples verified against release tags, not minimum supported versions. Check the builds installed on each device before switching backends. `/healthz` reports service health and can advertise shared uploads. To verify live notifications, complete a relayed receive through the public endpoint with a matching client. Startup mailbox listing is a separate HTTP request, and direct P2P is unaffected by the notification protocol.
 
 | Platform | Stable example: SSE | Alpha example: WebSocket |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ Hyper Relay works with any S3-compatible object storage supporting standard AWS 
 | **Local MinIO** | `http://minio:9000` (with `S3_PUBLIC_ENDPOINT`) | `us-east-1` | `true` |
 
 <Callout type="warn">
-**Configure a 1-day bucket expiration lifecycle rule**: In your storage provider console, add a lifecycle rule on prefix `mailboxes/` to expire objects after **1 day**. Normal ACKs, cancellations, and TTL sweeps call `DeleteObject` immediately, while the 1-day rule guarantees orphaned chunks from interrupted uploads never accumulate.
+**Configure a 1-day bucket expiration lifecycle rule.** In your storage provider console, add a lifecycle rule on prefix `mailboxes/` to expire objects after **1 day**. Relay schedules cleanup after the last mailbox entry is released or the transfer expires. The bucket lifecycle rule also clears objects orphaned by interrupted uploads.
 </Callout>
 
 ## Option 1: Docker Compose (VPS / Cloud VM / NAS)

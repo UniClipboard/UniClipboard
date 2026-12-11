@@ -163,7 +163,13 @@ jobs:
                   latestByWorkflow.set(check.workflow_id, check);
                 }
               }
-              if ([...latestByWorkflow.values()].some(check =>
+              const latestRuns = [...latestByWorkflow.values()];
+              const prChecks = latestRuns.find(check => check.path === ".github/workflows/pr-checks.yml");
+              if (prChecks?.status !== "completed" || prChecks.conclusion !== "success") {
+                core.info(`PR #${pull_number} is waiting for passing PR checks on ${pr.head.sha}.`);
+                continue;
+              }
+              if (latestRuns.some(check =>
                 check.status !== "completed" || !okConclusions.has(check.conclusion)
               )) {
                 core.info(`PR #${pull_number} has pending or failed PR workflows on ${pr.head.sha}.`);
@@ -177,13 +183,6 @@ jobs:
                 ref: pr.head.sha,
                 per_page: 100,
               });
-              const readiness = checkRuns.find(cr =>
-                cr.name === "Merge readiness" && cr.app?.slug === "github-actions"
-              );
-              if (readiness?.conclusion !== "success") {
-                core.info(`PR #${pull_number} is waiting for Merge readiness on ${pr.head.sha}.`);
-                continue;
-              }
               const relevant = checkRuns.filter(
                 (cr) => cr.name !== "evaluate-and-merge" && !/coderabbit/i.test(cr.name || "")
               );

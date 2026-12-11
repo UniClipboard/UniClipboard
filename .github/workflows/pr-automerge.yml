@@ -17,7 +17,7 @@ on:
     types: [completed]
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
   issues: write
   checks: read
@@ -222,35 +222,28 @@ jobs:
                 continue;
               }
 
-              if (queueRequired) {
-                candidates.push({ id: pr.node_id, head: pr.head.sha, number: pull_number });
-                continue;
-              }
-              core.info(`PR #${pull_number} passed ${verdict.tier} gate and all checks; squash-merging.`);
-              await github.rest.pulls.merge({
-                owner,
-                repo,
-                pull_number,
-                sha: pr.head.sha,
-                merge_method: "squash",
-              });
+              core.info(`PR #${pull_number} passed the ${verdict.tier} gate and all checks.`);
+              candidates.push({ id: pr.node_id, head: pr.head.sha, number: pull_number });
             }
             core.setOutput("candidates", JSON.stringify(candidates));
+            core.setOutput("queue-required", String(queueRequired));
 
-      - name: Enqueue the checked revisions
+      - name: Merge or enqueue the checked revisions
         if: steps.evaluate.outputs.candidates != '' && steps.evaluate.outputs.candidates != '[]'
         uses: actions/github-script@v7
         env:
           CANDIDATES: ${{ steps.evaluate.outputs.candidates }}
-          QUEUE_TOKEN_CONFIGURED: ${{ secrets.REPO_BOT_TOKEN != '' }}
+          QUEUE_REQUIRED: ${{ steps.evaluate.outputs.queue-required }}
+          BOT_TOKEN_CONFIGURED: ${{ secrets.REPO_BOT_TOKEN != '' }}
         with:
-          # A merge-group event initiated by GITHUB_TOKEN may not start Actions.
+          # Use the bot token so GitHub starts merge_group, push and pull_request.closed workflows.
           github-token: ${{ secrets.REPO_BOT_TOKEN || github.token }}
           script: |
-            if (process.env.QUEUE_TOKEN_CONFIGURED !== "true") {
-              core.setFailed("REPO_BOT_TOKEN is required to enqueue without suppressing downstream workflows.");
+            if (process.env.BOT_TOKEN_CONFIGURED !== "true") {
+              core.setFailed("REPO_BOT_TOKEN is required to merge or enqueue without suppressing downstream workflows.");
               return;
             }
+            const { owner, repo } = context.repo;
             for (const { id, head, number } of JSON.parse(process.env.CANDIDATES)) {
               const { node } = await github.graphql(`
                 query($id: ID!) {
@@ -258,13 +251,32 @@ jobs:
                     ... on PullRequest {
                       state
                       isDraft
+                      baseRefName
                       headRefOid
                       mergeQueueEntry { id }
                     }
                   }
                 }
               `, { id });
-              if (node?.state !== "OPEN" || node.isDraft || node.headRefOid !== head || node.mergeQueueEntry) continue;
+              if (node?.state !== "OPEN" || node.isDraft || node.baseRefName !== "main" ||
+                  node.headRefOid !== head || node.mergeQueueEntry) continue;
+
+              if (process.env.QUEUE_REQUIRED !== "true") {
+                const { data } = await github.rest.pulls.merge({
+                  owner,
+                  repo,
+                  pull_number: number,
+                  sha: head,
+                  merge_method: "squash",
+                });
+                if (!data.merged) {
+                  core.setFailed(`PR #${number} was not merged: ${data.message}`);
+                  continue;
+                }
+                core.info(`PR #${number} squash-merged at ${data.sha}.`);
+                continue;
+              }
+
               await github.graphql(`
                 mutation($id: ID!, $head: GitObjectID!) {
                   enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head}) {

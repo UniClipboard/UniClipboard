@@ -151,6 +151,9 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 	ctx, stop := context.WithTimeout(parent, relaycrypto.DefaultTTL)
 	defer stop()
 	plan := relayPlan{peerID: initial.peerID, peerPK: device.PublicKey, route: route, effectiveMax: limit, key: k, view: view, clip: clip}
+	if err := b.authorizeCatchupSend(ctx, initial.peerID, view); err != nil {
+		return relaySendResult{}, true, err
+	}
 	if err := b.continuationPolicy(plan, initial); err != nil {
 		return relaySendResult{}, true, err
 	}
@@ -259,7 +262,7 @@ func (b *peerProcBackend) continuationPolicy(p relayPlan, initial session) error
 	if running != nil {
 		return running
 	}
-	if !syncSettings.Enabled {
+	if !syncSettings.Enabled || p.view.reconnectCatchup.id != "" && !syncSettings.Automatic {
 		return newErr(CodeSyncDisabled, "sync was turned off during transfer")
 	}
 	policy := e.policyOf(b.id)
@@ -389,6 +392,10 @@ func (s *relayContinuation) sendP2P(ctx context.Context, prep *relayclient.Creat
 	if !ok || s.sessionEnd != done {
 		stats.switchReason = "disconnected"
 		return relaySendResult{}, newErr(CodeUnavailable, "peer session changed before handoff")
+	}
+	if err := s.backend.authorizeCatchupSend(ctx, s.plan.peerID, s.plan.view); err != nil {
+		stats.switchReason = "policy"
+		return relaySendResult{state: TargetFailed}, err
 	}
 	offerStarted := time.Now()
 	offerCtx, stop := context.WithTimeout(ctx, p2pChunkStallTimeout)
@@ -996,6 +1003,9 @@ func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient
 		if !ok || client != s.client {
 			return relayContinuationUpload{err: retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))}
 		}
+	}
+	if err := s.backend.authorizeCatchupSend(ctx, plan.peerID, plan.view); err != nil {
+		return relayContinuationUpload{err: err}
 	}
 	if _, ok := relay.currentPeerRoute(plan.route); !ok {
 		return relayContinuationUpload{err: retryable(newErr(CodeUnavailable, "relay route is unavailable"))}

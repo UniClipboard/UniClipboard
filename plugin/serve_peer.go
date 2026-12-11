@@ -133,6 +133,30 @@ type PeerDeviceInfoBridge interface {
 	)
 }
 
+// PeerCatchupCandidate identifies one local clipboard item and its source version.
+type PeerCatchupCandidate struct {
+	ID       string
+	Sequence uint64
+}
+
+// PeerCatchupCallbacks let Engine authorize a reconnect lookup and its resend.
+// Request returns "requested" when the candidate should be fetched. Report
+// receives one finite result and the local peer ID per lookup. The result
+// contains no content identifiers.
+type PeerCatchupCallbacks struct {
+	CanQuery func(peerID, connectionID, sessionToken string) bool
+	Offer    func(ctx context.Context, peerID, connectionID, sessionToken string) (PeerCatchupCandidate, string)
+	Request  func(ctx context.Context, peerID, connectionID, sessionToken string, candidate PeerCatchupCandidate) string
+	Resend   func(ctx context.Context, peerID, connectionID, sessionToken string, candidate PeerCatchupCandidate) string
+	Report   func(peerID, result string, elapsed time.Duration)
+}
+
+// PeerCatchupBridge is an in-process capability of the built-in peer backend.
+// Catch-up control messages do not add plugin RPC methods.
+type PeerCatchupBridge interface {
+	SetPeerCatchupCallbacks(PeerCatchupCallbacks)
+}
+
 type peerState struct {
 	bound bool
 	bind  rpc.Bind

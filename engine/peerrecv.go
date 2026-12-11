@@ -122,6 +122,7 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 	request := receiveRequest{
 		hedgeView: peerbackend.HedgeView(ctx), hedgeRoute: hedgeReceiveP2P,
 		auditTransfer: evidence,
+		catchupID:     msg.ReconnectCandidate,
 		sendSeq:       uint64(msg.SendSeq), sendIntent: msg.SendIntent,
 		sourceApplication: msg.SourceApplication, traceParent: msg.TraceParent, backend: b.id, source: DeviceID(peer), origin: msg.Origin,
 		transfer: msg.WireID, view: msg.Hash, total: total, parts: parts,

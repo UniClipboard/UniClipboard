@@ -22,6 +22,7 @@ paths:
   - internal/session/
   - internal/tcnet/
   - internal/wire/wire.go
+  - internal/wire/catchup.go
   - internal/wire/landirect.go
   - internal/wire/original_image.go
   - plugin/rpc/
@@ -56,6 +57,10 @@ paths:
   - engine/backend.go
   - engine/image_file_sync.go
   - engine/receive.go
+  - engine/catchup_candidate.go
+  - engine/reconnect_catchup.go
+  - engine/reconnect_catchup_state.go
+  - internal/store/reconnect_catchup.go
   - engine/ops.go
   - engine/clipboard.go
   - engine/clipboard_echo.go
@@ -156,6 +161,18 @@ defines the size and format bounds.
 - **Half-open session recovery**. A returning device with a [newer authenticated runtime generation](../contracts/identity-protocol.md#authenticated-runtime-generation) can replace its old session immediately. For equal or unavailable generations, if the new connection would lose the session election, the backend probes the preferred session outside the publication lock. It runs at most one election probe at a time for that session. A responsive session or a transfer with recent I/O progress keeps its priority. If the old session closes, the backend waits for its Engine disconnect event and reruns the election.
 - **Send-time liveness and resume**. A queued send probes an idle built-in session before sending the payload. The probe uses one budget for the write slot, ping, and pong. Recent transfer activity protects the session. An idle timeout closes the selected session, wakes the dialer, and lets Engine start an eligible Relay send. Background and manual probes retain separate write and response budgets. An authorized send that encounters a replacement can retry over the surviving session up to two extra times after a recoverable `unavailable`, `timeout`, `not_found`, or `conflict` error. The receiver deduplicates by wire ID. A mobile network-path monitor coalesces bursts of path changes with a 1.5 s quiet period and at least 8 s between notifications. It ignores virtual interfaces. [Liveness contract](../contracts/sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection)
 - **Tailcat reconnect**. Concurrent dials and open connections to the same address share one Tailcat client. The transport derives a distinct node key for each target address from the saved client key. Independent clients can receive packets through the same DERP relay without competing for a node key. When the last user releases a client, the transport closes it. A later dial creates a new client with the same target-specific key, which prevents repeated registrations from adding duplicate peers to the listener. The listener uses its saved identity, and the Engine authenticates the peer through the existing device binding.
+- **Clipboard catch-up on reconnect**. A compatible authenticated Tailcat
+  session can query the peer once after reconnect. The Engine offers one
+  retained automatic plain-text clipboard item and checks the device's
+  original and current authorization. A receiver that needs the newer
+  source version can request that item. The sender uses its regular target
+  queue and route selection. The receiver deduplicates the item with
+  ordinary delivery and requires an unchanged local clipboard checkpoint
+  for automatic writing. The catch-up state owns pending requests, receive
+  claims, and the order of competing receives. The Engine serializes their
+  updates with receipt and clipboard changes. Receipt queries inspect
+  automatic-apply eligibility without recording audit steps.
+  [Catch-up contract](../contracts/pipeline-contract.md#clipboard-catch-up-on-reconnect)
 - **Original clipboard images**. A host may import a selected encoded image from a private staged file when its route declares that MIME. Engine handles JPEG, TIFF, WebP, GIF, HEIC, and HEIF as image representations backed by private blobs. The built-in authenticated peer transport negotiates `original_images` for JPEG/TIFF and `original_images_v2` for the four new formats. Direct and Relay sends may compress TIFF and otherwise preserve original bytes. Receivers restore and verify the original bytes before the history commit. Relay routes remember both capabilities for offline delivery. The native macOS Board selects, stages, writes, and reads back the four v2 formats under their exact MIME values; an isolated named-pasteboard fixture verifies byte equality and copy ID. UI previews live outside the transfer and history content. Other native capture claims remain limited to each host's verified route and declared MIME set. [Original-image framing](../contracts/sync-backend-contract.md#original-image-parts)
 - **Small online Relay recovery**. When both peers negotiate the capability and Relay is enabled, the Engine starts P2P for a bounded single text or PNG representation. Recoverable failure or a bounded wait can start one presigned Relay reservation. A consumed byte offset on the current authenticated session can defer a PNG hedge. Only a receive commit confirms delivery. Verified completion cancels the other route and requests cleanup for its Relay reservation. A storage-only outcome stays distinct. This path applies only to its negotiated small representations. [Small online delivery contract](../contracts/hybrid-relay-contract.md#44-small-online-deliveries-with-releasable-relay-quota)
 - **Online chunk continuation**. Eligible deliveries start in a shared P2P receive assembly. Engine stages one encrypted manifest and keeps up to two unconfirmed P2P chunks in flight. Authenticated in-flight byte progress keeps the path active. A separate deadline still requires verified chunks. A stall can start one Relay attempt while the P2P window continues. Relay starts outside that window and checks the receiver's verified bitmap before uploading. The receiver deduplicates both paths and publishes one result. A Relay failure leaves P2P able to continue on its existing session. A matching pong, authenticated progress, or session replacement clears the cooldown. Verified chunks survive session replacement and the committed receipt remains bound to the signed envelope. [Continuation contract](../contracts/hybrid-relay-contract.md#54-p2p-to-relay-continuation)
@@ -269,7 +286,7 @@ An explicit send to selected devices can route oversized files and directories t
 
 The Engine closes local listeners and connections when the runtime stops or suspends, global sync pauses, or the LAN Direct preference turns off. It evicts the relevant candidates when a network notification reports a change to the eligible local LAN interfaces or addresses, or when a device binding loses authorization. WAN connectivity changes alone preserve the candidates. Control addresses and credentials stay within the transport.
 
-Ordinary clipboard sync uses the same target queue, wire format and receive pipeline over a local control connection. The Engine can queue an eligible known LAN candidate even while Tailcat is disconnected. Selection occurs when each target job starts. The job first dials the LAN candidate, then prefers a confirmed P2P direct connection, eligible Relay and the remaining Tailcat compatibility path. A connection change does not replay an old clipboard event. See the [route contract](../contracts/hybrid-relay-contract.md#41-逐目标路由判定).
+Ordinary clipboard sync uses the same target queue, wire format and receive pipeline over a local control connection. The Engine can queue an eligible known LAN candidate even while Tailcat is disconnected. Selection occurs when each target job starts. The job first dials the LAN candidate, then prefers a confirmed P2P direct connection, eligible Relay and the remaining Tailcat compatibility path. The negotiated catch-up exchange enters this same routing pipeline as a new automatic target job. See the [route contract](../contracts/hybrid-relay-contract.md#41-逐目标路由判定).
 
 File policy applies at both ends. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. File bodies on this route stay on the LAN.
 
@@ -302,6 +319,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/content.go`, `engine/original_image.go` | Content leases, import and private original-image storage |
 | `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
 | `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
+| `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `engine/reconnect_catchup_state.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, pending requests, receive deduplication and clipboard checkpoint |
 | `engine/clipboard.go`, `product_events.go` | Observation/apply protocol and finite product events |
 | `engine/clipboard_echo.go` | Bounded receipt fingerprints and automatic clipboard echo comparison |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |

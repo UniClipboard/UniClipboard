@@ -49,6 +49,8 @@ type peerJob struct {
 	ctx        context.Context
 	submission context.Context
 	manual     bool
+	catchup    bool
+	sequence   uint64
 	unwatch    func()
 	run        func(context.Context)
 	supersede  func()
@@ -83,7 +85,7 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 	j.ctx = ctx
 	if q.active != nil {
 		old := q.pending
-		if !j.manual && old != nil && old.manual && old.submissionError() == nil {
+		if (j.catchup && q.active.sequence == j.sequence) || keepPendingPeerJob(old, j) {
 			b.queueMu.Unlock()
 			j.supersede()
 			return true
@@ -113,6 +115,11 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 	b.queueMu.Unlock()
 	go b.runPeerQueue(ctx, cancel, peer, q, j)
 	return true
+}
+
+func keepPendingPeerJob(pending, incoming *peerJob) bool {
+	return pending != nil && pending.submissionError() == nil &&
+		(incoming.catchup || !incoming.manual && pending.manual)
 }
 
 func (b *peerProcBackend) runPeerQueue(ctx context.Context, cancel context.CancelCauseFunc, peer string, q *peerQueue, j *peerJob) {
@@ -233,6 +240,7 @@ func (b *peerProcBackend) clipOf(v backendView) rpc.Clip {
 	c := rpc.Clip{SourceApplication: v.set.c.source.Clone(), WireID: v.id, Origin: b.e.ident.DeviceID(), AtMs: rpc.U64(max(v.tsMs, 0)), Hash: v.set.hash}
 	if b.supportsSendSequence && v.sendSeq != 0 {
 		c.SendSeq, c.SendIntent = rpc.U64(v.sendSeq), v.sendIntent()
+		c.ReconnectCandidate = v.reconnectCatchup.id
 	}
 	for i, p := range v.set.parts {
 		cp := rpc.ClipPart{Index: i, Size: rpc.U64(p.desc.Size)}
@@ -381,6 +389,8 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		job = &peerJob{
 			submission: ctxSubmission,
 			manual:     pv.manual,
+			catchup:    pv.reconnectCatchup.id != "",
+			sequence:   pv.sendSeq,
 			supersede:  func() { h.Report(k, TargetSuperseded, nil); emitQueue("superseded") },
 			cancelled:  func(err error) { h.Report(k, TargetFailed, err); emitQueue("cancelled") },
 			run: func(sendCtx context.Context) {
@@ -582,6 +592,10 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 // only when there is still work for the existing peer send path.
 func (b *peerProcBackend) startRoutedSend(ctx context.Context, pt plannedPeerSend, payload rpc.Clip, h backendHost, queued time.Time, log *peerSendLog) (session, DiagnosticResult, Code, bool) {
 	s, k := pt.s, pt.key
+	if err := b.authorizeCatchupSend(ctx, k.id, pt.view); err != nil {
+		outcome, code := reportPeerSendStartFailure(ctx, h, k, err)
+		return s, outcome, code, true
+	}
 	if b.lan == nil && s.conn != "" {
 		return s, "", "", false
 	}
@@ -936,6 +950,9 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	}
 	if !syncSettings.Enabled || s.local != nil && !syncSettings.LanDirect.Enabled {
 		return rpc.SendGrant{}, rpc.NewError("sync_disabled")
+	}
+	if err := b.authorizeCatchupSend(ctx, peer, s.v); err != nil {
+		return rpc.SendGrant{}, rpcFromErr(err)
 	}
 	sy := e.policyOf(b.id)
 	if !s.v.manual {

@@ -162,6 +162,9 @@ func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (i
 	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
 		return 0, syncSettings.Enabled, newErr(CodeSyncDisabled, "sync is paused")
 	}
+	if err := b.authorizeCatchupSend(ctx, plan.peerID, plan.view); err != nil {
+		return 0, false, err
+	}
 	policy := e.policyOf(b.id)
 	if !plan.view.manual {
 		policy = applyBindingSendPolicy(policy, b.bindingPolicy(plan.peerID))

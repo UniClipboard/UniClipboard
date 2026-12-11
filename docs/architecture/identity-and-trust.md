@@ -1,6 +1,7 @@
 ---
 paths:
   - engine/peerauth.go
+  - engine/reconnect_catchup.go
   - engine/relay.go
   - engine/relay_fleet.go
   - engine/pairing.go
@@ -43,6 +44,8 @@ paths:
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
   - app/expo/src/screens/ios/devices/IosFingerprintSection.tsx
   - internal/session/engine.go
+  - internal/session/catchup.go
+  - internal/store/reconnect_catchup.go
   - internal/session/probe.go
   - internal/wire/wire.go
   - internal/plugins/tailcat
@@ -158,6 +161,8 @@ The cat can help spot differences when both clients use the same presentation. C
 Engine allocates a durable runtime generation before starting built-in peer sessions. A new Engine instance or an Engine resume advances it. An interface change within an active runtime preserves it.
 
 The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).
+
+A compatible session can start the [clipboard catch-up exchange](../contracts/sync-backend-contract.md#clipboard-catch-up-on-reconnect) after the binding has recorded a previous authenticated session. Engine binds a response to the authorized request and checks that both the session and the original candidate authorization remain current before sending.
 
 The selected authenticated session owns Relay profile announcements and withdrawals for its peer. A withdrawal removes that peer's cached Relay route and any pending profile update. The existing device binding continues to authorize P2P delivery. See the [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile).
 

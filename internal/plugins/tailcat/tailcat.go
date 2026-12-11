@@ -239,6 +239,13 @@ func (p *Plugin) SetDeviceInfoCallbacks(
 		p.b.SetDeviceInfoCallbacks(provide, onPeerDeviceInfo)
 	}
 }
+
+func (p *Plugin) SetPeerCatchupCallbacks(callbacks plugin.PeerCatchupCallbacks) {
+	if p.b != nil {
+		p.b.SetPeerCatchupCallbacks(callbacks)
+	}
+}
+
 func (p *Plugin) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 	if p.b == nil {
 		return nil

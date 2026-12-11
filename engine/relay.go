@@ -1751,6 +1751,7 @@ func (r *relayCoordinator) runAssembly(
 		hedgeRoute:        hedgeReceiveRelay,
 		relay:             &asm.relayReceiveCommit,
 		deliveryMode:      asm.deliveryMode,
+		catchupID:         clipMsg.ReconnectCandidate,
 		auditTransfer:     auditTransfer,
 		sendSeq:           clipMsg.SendSeq,
 		sendIntent:        clipMsg.SendIntent,
@@ -1766,7 +1767,7 @@ func (r *relayCoordinator) runAssembly(
 	})
 	switch admission {
 	case receiveAdmitted:
-	case receiveExplicitlyDiscarded, receiveConflictingView:
+	case receiveExplicitlyDiscarded, receiveConflictingView, receiveSuperseded, receiveLogicalDuplicate:
 		return r.discardRelayAssembly(asm)
 	case receiveAlreadyCommittedHistory:
 		r.recordAssemblyOutcome(env, relayAssemblyCommitted)
@@ -2006,12 +2007,13 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 
 func (b *peerProcBackend) wireClipOf(v backendView) wire.Clip {
 	c := wire.Clip{
-		SourceApplication: v.set.c.source.Clone(),
-		T:                 "clip",
-		ID:                v.id,
-		Origin:            b.e.ident.DeviceID(),
-		TS:                max(v.tsMs, 0),
-		Hash:              v.set.hash,
+		SourceApplication:  v.set.c.source.Clone(),
+		T:                  "clip",
+		ID:                 v.id,
+		Origin:             b.e.ident.DeviceID(),
+		TS:                 max(v.tsMs, 0),
+		Hash:               v.set.hash,
+		ReconnectCandidate: v.reconnectCatchup.id,
 	}
 	if v.sendSeq != 0 {
 		c.SendSeq, c.SendIntent = v.sendSeq, v.sendIntent()
@@ -2109,6 +2111,9 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return bridge.SendRelayChunk(ctx, plan.peerID, plan.clip.ID, index, chunk)
 	}
 	prep.Queue, prep.Checks = started.Sub(queued), checked.Sub(started)
+	if err := b.authorizeCatchupSend(ctx, plan.peerID, plan.view); err != nil {
+		return relaySendResult{}, err
+	}
 	var createResp relayclient.CreateTransferResponse
 	// A queued or hedged send may have prepared its envelope before the
 	// receiver withdrew the route over P2P.

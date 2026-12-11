@@ -127,6 +127,7 @@ type Backend struct {
 	onHandoffPeerDown func(peerID string)
 	deviceInfoProvide func() plugin.DeviceInfo
 	onPeerDeviceInfo  func(connID, sessionToken string, info plugin.DeviceInfo)
+	peerCatchup       plugin.PeerCatchupCallbacks
 	gen               uint64
 }
 
@@ -834,6 +835,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	hasRelayWithdraw := b.relayDisabled != nil && b.onRelayWithdraw != nil
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
+	catchup := b.peerCatchup
 	hasLAN := b.lanHandler != nil
 	hasLANEndpoint := hasLAN && b.lanEndpointHandler != nil && b.lanEndpointReady != nil
 	b.mu.Unlock()
@@ -854,6 +856,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	if hasDeviceInfo {
 		localCaps = append(localCaps, wire.CapDeviceInfo)
+	}
+	if catchupAvailable(catchup) {
+		localCaps = append(localCaps, wire.CapClipboardCatchup)
 	}
 	if hasHedge {
 		localCaps = append(localCaps, wire.CapRelayHedge)
@@ -953,6 +958,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
 			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
+			catchup:             newCatchupSession(catchup, slices.Contains(h.Caps, wire.CapClipboardCatchup)),
 			originalImagesCap:   slices.Contains(h.Caps, wire.CapOriginalImages),
 			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
 			largeFilesCap:       slices.Contains(h.Caps, wire.CapLargeFiles),
@@ -1101,6 +1107,7 @@ type session struct {
 	chunkAckWaiters     map[string]chan plugin.RelayChunkAck
 	chunkAckQueue       chan wire.RelayChunkAck
 	deviceInfoCap       bool
+	catchup             *catchupSession
 	originalImagesCap   bool
 	originalImagesV2Cap bool
 	largeFilesCap       bool
@@ -1276,8 +1283,10 @@ func (b *Backend) serve(s *session) {
 	}()
 	ackDone := make(chan struct{})
 	go func() { defer close(ackDone); s.ackLoop() }()
+	endCatchup := s.startCatchup()
 	err := b.recvLoop(s)
 	s.closeWith(reason(err))
+	endCatchup()
 	<-introDone
 	<-ackDone
 	s.pongWG.Wait()
@@ -1954,10 +1963,11 @@ func (s *session) handleDeviceInfo(raw []byte) {
 	}
 }
 
-// hasDeviceInfoTag recognizes an optional report even if its remaining JSON
-// is malformed. The caller has already read the full length-delimited frame.
-func hasDeviceInfoTag(raw []byte) bool {
-	decoder := json.NewDecoder(bytes.NewReader(raw[:min(len(raw), wire.MaxDeviceInfoControl)]))
+// hasOptionalControlTag recognizes a bounded optional control even if the
+// remaining JSON is malformed. The caller has read the full frame.
+func hasOptionalControlTag(raw []byte) bool {
+	limit := max(wire.MaxDeviceInfoControl, wire.MaxClipboardCatchupControl)
+	decoder := json.NewDecoder(bytes.NewReader(raw[:min(len(raw), limit)]))
 	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
 		return false
 	}
@@ -1968,7 +1978,7 @@ func hasDeviceInfoTag(raw []byte) bool {
 		}
 		if key == "t" {
 			var typ string
-			return decoder.Decode(&typ) == nil && typ == wire.CapDeviceInfo
+			return decoder.Decode(&typ) == nil && (typ == wire.CapDeviceInfo || wire.IsClipboardCatchup(typ))
 		}
 		var field json.RawMessage
 		if decoder.Decode(&field) != nil {
@@ -2070,6 +2080,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	}
 	if sess.connID != m.ConnectionID || subtle.ConstantTimeCompare([]byte(sess.token), []byte(m.SessionToken)) != 1 {
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeConflict)
+	}
+	if m.Clip.ReconnectCandidate != "" && (sess.catchup == nil || !sess.catchup.negotiated) {
+		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnsupported)
 	}
 	for _, part := range m.Clip.Parts {
 		if part.Kind == "file" && part.Size > wire.LegacyMaxFileBytes && !sess.largeFilesCap {
@@ -2289,7 +2302,7 @@ func (b *Backend) recvLoop(s *session) error {
 	for {
 		typ, raw, err := s.w.ReadRaw()
 		if err != nil {
-			if len(raw) != 0 && hasDeviceInfoTag(raw) {
+			if len(raw) != 0 && hasOptionalControlTag(raw) {
 				continue
 			}
 			return err
@@ -2305,6 +2318,10 @@ func (b *Backend) recvLoop(s *session) error {
 		}
 		if typ == wire.HedgeControlType {
 			s.handleHedge(raw)
+			continue
+		}
+		if wire.IsClipboardCatchup(typ) {
+			s.handleCatchup(raw)
 			continue
 		}
 		if wire.IsLANControlType(typ) {
@@ -2414,6 +2431,9 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		}
 		s.enqueueAck(wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckDiscarded, Reason: reason})
 		return nil
+	}
+	if m.ReconnectCandidate != "" && (s.catchup == nil || !s.catchup.negotiated) {
+		return discardAndAck("")
 	}
 	rcv := b.receiver()
 	if rcv == nil {

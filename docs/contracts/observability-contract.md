@@ -218,6 +218,21 @@ Liveness probes use `probe_ping_send`, `probe_ping_receive`, `probe_pong_send`, 
 The incoming `probe_pong_wait` phase reports a wait that ended without a matching pong. Its duration starts at the start of the ping write. A failed wait with reason `timeout` precedes session closure. A superseded ping send or pong wait with reason `timeout` indicates that recent traffic kept the session open despite the expired probe budget. A superseded pong send indicates that another reply was already queued.
 The event includes no identifiers, endpoints, keys, tickets, or raw errors.
 
+The built-in peer-session backend emits at most one `sync.reconnect_catchup`
+summary at local `DEBUG` level per eligible session. The bounded local log
+queue retains the event independently of telemetry. The remote log bridge
+excludes it. The event carries only `result` and `duration_ms` in addition
+to the log envelope. The duration is a non-negative decimal string, as in
+the other structured pipeline logs. `result` is a fixed outcome
+such as `requested`, `unsupported`, `no_candidate`, `already_received`,
+`superseded`, `sync_disabled`, `policy_blocked`, `permission_denied`,
+`timeout`, `session_ended`, `write_failed`, or `failed`. A requested result
+means the session sent the control request. The
+[local audit trace](local-audit-contract.md#reconnect-catch-up-evidence)
+reports subsequent receive and application evidence. The summary excludes
+candidate IDs, device IDs, addresses, source sequences, hashes, clipboard
+contents, and raw errors.
+
 The built-in peer-session backend also emits `sync.transfer` at local `DEBUG` level for each completed or failed P2P clip transfer. It uses the bounded local log queue even when telemetry is disabled and is excluded from the remote OTLP log bridge. Each entry includes `direction` (`outgoing` or `incoming`), `content_kind` (`text`, `image`, `files`, `mixed`, or `unknown`), `result` (`succeeded`, `failed`, or `cancelled`), `path` (`direct`, `derp`, `peer_relay`, or `unknown`), non-negative integer `declared_bytes`, `transferred_bytes`, `total_ms`, and `body_ms`. Outgoing entries also include `write_slot_ms` (session write-lock wait), `ack_ms` (wait for remote `clip_ack`), and optional `receipt_stage` (`remote_received`, `remote_discarded`, or `local_written`). Failed or cancelled entries include the finite `reason` category from [`internal/syncdiag`](../../internal/syncdiag/record.go). The event includes no identifiers, filenames, endpoints, content, or raw errors.
 
 Engine emits `sync.peer_send` at local `INFO` level. It uses the bounded local log queue and stays outside the remote OTLP log bridge. Each entry carries the backend category, content kind, and `duration_ms` as a non-negative decimal string.

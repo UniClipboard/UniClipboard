@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+import hashlib
 import io
 import json
 import os
@@ -12,12 +13,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
-
-import gitcode_mirror as github
 
 
 REPO = "UniClipboard/UniClipboard"
@@ -30,22 +29,150 @@ TEMPLATE_PATH = f"release/fdroid/{PACKAGE_ID}.yml"
 BRANCH_PREFIX = "uniclipboard-android-"
 NEW_APP_TITLE = "New app: UniClipboard"
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
+ANDROID_TAG_PATTERN = re.compile(r"android/v(\d+\.\d+\.\d+)-build\.([1-9][0-9]{0,8})")
+APK_NAME_PATTERN = re.compile(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,123}\.apk")
+SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = build_opener(_NoRedirect)
+
+
+def _redact(text: str, secrets: list[str | None]) -> str:
+    output = re.sub(r"access_token=[^&\s\"']+", "access_token=***", str(text))
+    for secret in secrets:
+        if secret:
+            output = output.replace(secret, "***")
+    return output
+
+
+def _github_request(
+    url: str,
+    token: str,
+    *,
+    accept: str = "application/vnd.github+json",
+) -> bytes:
+    max_bytes = 8 << 20
+    headers = {
+        "Accept": accept,
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "UniClipboard-Release",
+    }
+    req = Request(url, headers=headers, method="GET")
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=60.0) as response:
+            data = response.read(max_bytes + 1)
+    except HTTPError as error:
+        body = error.read(4096).decode("utf-8", errors="replace")
+        raise ValueError(f"GitHub API {url} returned HTTP {error.code}: {body[:300]}") from error
+    except URLError as error:
+        raise ValueError(f"GitHub API {url} failed: {error.reason}") from error
+    if len(data) > max_bytes:
+        raise ValueError(f"GitHub API response from {url} exceeded size limit")
+    return data
+
+
+def _download_candidate(project: str, assets_by_name: dict[str, dict], token: str) -> dict:
+    asset_name = "candidate.json"
+    asset = assets_by_name.get(asset_name)
+    if not asset:
+        raise ValueError(f"GitHub Release is missing required metadata asset {asset_name!r}")
+    asset_id = asset.get("id")
+    if type(asset_id) is not int or asset_id <= 0:
+        raise ValueError(f"invalid GitHub asset id for {asset_name!r}")
+    url = f"{project}/releases/assets/{asset_id}"
+    # GitHub asset downloads redirect to a signed object-storage URL; follow redirects
+    # without sending Authorization to the redirected host.
+    request = Request(url, headers={
+        "Accept": "application/octet-stream",
+        "User-Agent": "UniClipboard-Release",
+    })
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    request.add_unredirected_header("X-GitHub-Api-Version", "2022-11-28")
+    try:
+        with urlopen(request, timeout=60.0) as response:
+            raw = response.read((4 << 20) + 1)
+    except HTTPError as error:
+        body = error.read(4096).decode("utf-8", errors="replace")
+        raise ValueError(
+            f"downloading GitHub asset {asset_name!r} returned HTTP {error.code}: {body[:300]}"
+        ) from error
+    except URLError as error:
+        raise ValueError(f"downloading GitHub asset {asset_name!r} failed: {error.reason}") from error
+    if len(raw) > (4 << 20):
+        raise ValueError(f"GitHub metadata asset {asset_name!r} exceeds size limit")
+    digest = asset.get("digest")
+    if digest:
+        actual = "sha256:" + hashlib.sha256(raw).hexdigest()
+        if digest != actual:
+            raise ValueError(
+                f"GitHub metadata asset {asset_name!r} digest mismatch (expected {digest}, got {actual})"
+            )
+    if asset.get("size") is not None and len(raw) != asset["size"]:
+        raise ValueError(f"GitHub metadata asset {asset_name!r} size mismatch")
+    try:
+        parsed = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"invalid JSON in {asset_name!r}: {error}") from error
+    if not isinstance(parsed, dict):
+        raise ValueError(f"expected JSON object in {asset_name!r}")
+    return parsed
+
+
+def _check_android_candidate(candidate, assets, version, build):
+    if (
+        candidate.get("schema") != 1
+        or candidate.get("platform") != "android"
+        or candidate.get("format") != "apk"
+        or candidate.get("version") != version
+        or candidate.get("build_number") != build
+    ):
+        raise ValueError("Android candidate.json identity does not match the release tag")
+    if candidate.get("source_clean") is not True:
+        raise ValueError("F-Droid requires a clean Android build")
+    artifact = candidate.get("artifact")
+    if not isinstance(artifact, dict):
+        raise ValueError("Android candidate.json is missing artifact metadata")
+    filename, size, sha256 = artifact.get("name"), artifact.get("bytes"), artifact.get("sha256")
+    if not isinstance(filename, str) or not APK_NAME_PATTERN.fullmatch(filename) or ".." in filename:
+        raise ValueError(f"invalid Android APK filename: {filename!r}")
+    if not isinstance(sha256, str) or not SHA256_PATTERN.fullmatch(sha256):
+        raise ValueError(f"{filename} sha256 must be 64 lowercase hex characters")
+    if type(size) is not int or size <= 0:
+        raise ValueError(f"{filename} size must be a positive integer")
+    asset = assets.get(filename)
+    if not asset:
+        raise ValueError(f"published GitHub Release is missing artifact {filename!r}")
+    if asset.get("size") != size:
+        raise ValueError(
+            f"GitHub Release asset {filename!r} size {asset.get('size')} differs from manifest size {size}"
+        )
+    digest = asset.get("digest")
+    if digest and digest != f"sha256:{sha256}":
+        raise ValueError(
+            f"GitHub Release asset {filename!r} digest {digest} differs from manifest sha256:{sha256}"
+        )
 
 
 def published_source(tag, token):
-    product, version, build = github.parse_release_tag(tag)
-    if product != "android":
+    match = ANDROID_TAG_PATTERN.fullmatch(tag)
+    if not match:
         raise ValueError("F-Droid requires an Android release tag")
+    version, build_string = match.groups()
+    build = int(build_string)
     project = f"{GITHUB_API}/repos/{REPO}"
     tag_path = quote(tag, safe="")
-    release = json.loads(github._github_request(f"{project}/releases/tags/{tag_path}", token))
+    release = json.loads(_github_request(f"{project}/releases/tags/{tag_path}", token))
     if release.get("tag_name") != tag or release.get("draft") is not False or release.get("prerelease") is not False:
         raise ValueError("F-Droid requires a published Android stable release")
     assets = {asset["name"]: asset for asset in release["assets"]}
-    candidate = github._download_release_asset_json(
-        GITHUB_API, REPO, assets, "candidate.json", token
-    )
-    github._extract_android_artifacts(candidate, assets, version, build, "https://release.uniclipboard.app")
+    candidate = _download_candidate(project, assets, token)
+    _check_android_candidate(candidate, assets, version, build)
     source_sha = candidate.get("source_sha", "")
     if (
         candidate.get("application_id") != PACKAGE_ID
@@ -54,12 +181,12 @@ def published_source(tag, token):
     ):
         raise ValueError("invalid F-Droid release candidate source or package")
 
-    ref = json.loads(github._github_request(f"{project}/git/ref/tags/{tag_path}", token))
+    ref = json.loads(_github_request(f"{project}/git/ref/tags/{tag_path}", token))
     tagged = ref.get("object") or {}
     if ref.get("ref") != f"refs/tags/{tag}" or tagged.get("type") != "commit" or tagged.get("sha") != source_sha:
         raise ValueError("published tag and candidate point to different source commits")
     template_url = f"{project}/contents/{TEMPLATE_PATH}?ref={source_sha}"
-    template = github._github_request(
+    template = _github_request(
         template_url, token, accept="application/vnd.github.raw+json"
     ).decode("utf-8")
     return version, build, source_sha, template
@@ -276,8 +403,8 @@ def main():
             raise ValueError("configure FDROID_GITLAB_FORK_ID and FDROID_GITLAB_TOKEN in the fdroid environment")
         identity = published_source(args.tag, github_token)
         message = submit(gitlab_token, int(fork), args.tag, *identity)
-    except (ValueError, KeyError, TypeError, github.MirrorError) as error:
-        print(f"F-Droid submission failed: {github.redact(str(error), [gitlab_token, github_token])}", file=sys.stderr)
+    except (ValueError, KeyError, TypeError) as error:
+        print(f"F-Droid submission failed: {_redact(str(error), [gitlab_token, github_token])}", file=sys.stderr)
         return 1
     print(message)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):

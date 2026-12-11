@@ -64,7 +64,6 @@ paths:
   - .github/workflows/release-ios.yml
   - .github/workflows/prepare-ios-appstore-notes.yml
   - .github/workflows/submit-ios-appstore.yml
-  - .github/workflows/mirror-gitcode.yml
   - .github/workflows/prepare-release.yml
   - .github/workflows/daily-alpha.yml
   - .github/workflows/release-on-merge.yml
@@ -352,7 +351,7 @@ The same Actions run displays the two results. Re-run failed jobs to reuse each 
 
 ### Package-manager distribution
 
-After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. Each dispatch checks its own product's publication result, including when the release reuses existing builds. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
+After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. Each dispatch checks its own product's publication result, including when the release reuses existing builds. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
 
 Package preparation paginates the job list for each attempt through the requested attempt. It requires the latest matching job to succeed and uses the original attempt's receipt when GitHub copies that job into a rerun. A jobs API error stops preparation.
 
@@ -373,14 +372,6 @@ The rolling AUR source package uses the CLI lock checked into the default branch
 The `aur-definitions` preview artifact includes `aur-build/.SRCINFO` and `aur-binary/.SRCINFO` alongside the corresponding package recipes and archives.
 
 If the rolling source lock is stale during a Stable release, the AUR workflow can publish only `uniclipboard-official-bin` with `publish=true`, `publish_binary=true`, and `binary_only=true`. This path still verifies the accepted binary package and current Stable channel. It does not publish or validate the rolling source package.
-
-### GitCode release mirroring
-
-GitHub Releases and R2 remain authoritative. `.github/workflows/mirror-gitcode.yml` mirrors the FlareRelease-registered artifacts of a published Desktop (`desktop/v<version>-build.<build>`, six updater archives) or Android (`android/v<version>-build.<build>`, production APK) release to GitCode and registers each verified copy with FlareRelease (`PUT /api/mirrors`) so mainland China downloads can redirect to it.
-
-`tools/release/gitcode_mirror.py prepare` validates that the GitHub Release is published (not draft), verifies the immutable `release-manifest.json` (Desktop) or `candidate.json` (Android) metadata asset and cross-checks artifact sizes and SHA-256 digests against the GitHub Release assets without downloading the installers onto the runner. Because `mkdir700/gitcode-release-mirror` (pinned at `5055ef17b7302e27ca53cbe5f6e44722f7e55f6b`, `v1.0.0`) forbids `/` in GitCode tags, the workflow maps `desktop/v<ver>-build.<n>` and `android/v<ver>-build.<n>` to `desktop-v<ver>-build.<n>` and `android-v<ver>-build.<n>`.
-
-The Action runs inside the main-only `mirror` environment over SSH to the Shanghai relay host, which fetches each artifact from R2 (`https://release.uniclipboard.app/artifacts/<product>/<ver>/build.<n>/<file>`), verifies its SHA-256, uploads or reuses identical GitCode assets without overwriting, and reads them back anonymously. `tools/release/gitcode_mirror.py register` then runs on the GitHub runner so FlareRelease Access credentials never leave GitHub, sending `product`, `version`, `buildNumber`, `filename`, `provider: "gitcode"`, `downloadUrl`, `size`, `sha256` and `source` only for receipt entries with status `mirrored` or `reused`, exact digest/size match, and a plain HTTPS GitCode/AtomGit URL. Joint Desktop releases dispatch `mirror-gitcode.yml` on the default branch from `dispatch-package-releases.yml`; standalone `release-desktop.yml` and `release-android.yml` publications dispatch it on the default branch after GitHub Release publication; human-published releases re-dispatch via `redispatch-from-release`. Live end-to-end mirroring for numbered builds requires FlareRelease's `PUT /api/mirrors` endpoint to accept `buildNumber` and the Shanghai host allow-list (`/etc/gitcode-release-mirror/config.json`) to admit `.update.tar.gz` (and `.apk` for Android). See the [delivery runbook](../exec/0018-desktop-release-runbook.md#gitcode-release-mirroring).
 
 `go run ./tools/package -product cli` builds `unic` and `unicd` for the current target. The versioned archive contains those programs and the `uniclip` alias. Unix archives preserve the relative symlink. Windows archives provide `uniclip.cmd`. Development packaging through `make package-headless` and `make package-desktop` remains available and unsigned.
 
@@ -610,7 +601,7 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | Called by PR checks for pull requests and merge groups. Also runs after pushes to `main`. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `daily-alpha` / `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `daily_alpha.py`, `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `daily-alpha` / `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,fdroid_submit,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `daily_alpha.py`, `prepare_release_test.py`, `mobile_delivery_test.py`, `fdroid_submission.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, and `ios_flarerelease_test.py`. |
 
 A portable CLI or service change runs production headless E2E through PR checks. A platform-specific change also builds and smoke-tests the CLI and service on both architectures of the selected platform. The classifier checks old and new source constraints for deletions and changes. Go dependency files, unclear platform constraints, and CLI build, packaging, or release tooling select a complete package set, including the release and joint acceptance suites. PR checks upload that package set as `cli-npm-pr-validation`. Use a standalone Build CLI run for a `cli-npm-candidate` artifact that the Desktop lock tool can acquire. PR checks cancel superseded runs and their called workflows.
 
@@ -668,10 +659,8 @@ CLI assembly, publication and promotion share the pinned npm download cache. Des
 | `internal/localpaths` | Shared v1 source location without directory creation. |
 | `tools/package` | Go CLI builds/aliases, exact Desktop staging, native formats, channel definitions and repository construction. |
 | `tools/release/release.py` | Assembly, native smoke, npm publish/promote and durable build records. |
-| `tools/release/gitcode_mirror.py` | Published release validation, R2 mirror source assembly and FlareRelease `PUT /api/mirrors` registration for Desktop and Android. |
 | `.github/workflows/build-cli.yml` | Native CLI target construction and acceptance. |
 | `.github/workflows/release-cli.yml` | Candidate recovery, reusable build and npm publication. |
-| `.github/workflows/mirror-gitcode.yml` | Main-only SSH relay mirror to GitCode and FlareRelease mirror registration for Desktop and Android. |
 | `.github/workflows/promote.yml` | Exact npm build promotion. |
 | `e2e/release` | Real Go/npm processes, disposable registry and GitHub command fixture. |
 
@@ -696,7 +685,7 @@ python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
 
 ## Gaps
 
-Stable advancement requires the exact Desktop acceptance and publication receipts described above. Each distribution format has its own availability and acceptance evidence. Native sandbox GUI, package refresh and real-OS clipboard, file and network acceptance remain separate checks. GitCode mirror workflow, tooling and offline process tests are implemented; live end-to-end mirroring for numbered builds still requires FlareRelease `PUT /api/mirrors` `buildNumber` support and Shanghai relay host allow-list updates for `.update.tar.gz` and `.apk`.
+Stable advancement requires the exact Desktop acceptance and publication receipts described above. Each distribution format has its own availability and acceptance evidence. Native sandbox GUI, package refresh and real-OS clipboard, file and network acceptance remain separate checks.
 
 Mobile candidate builds, simulator runs, production signing, Store upload and rollout each have their own acceptance gate. The [mobile release preparation receipt](../exec/0031-mobile-m5-receipt.md) records candidate builds and simulator observations. The [iPhone receipt](../exec/0031-mobile-m2-receipt.md#ios-physical-device-acceptance) records the physical-device scenarios tested so far.
 

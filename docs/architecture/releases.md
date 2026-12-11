@@ -158,7 +158,9 @@ English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
 the two Markdown bodies with section-heading markers removed, then runs
 `tools/release/ios_profiles.py testflight-distribute` when
 `IOS_TESTFLIGHT_BETA_GROUPS` is configured. Distribution attaches any configured
-internal Beta groups directly; for external Beta groups, if the current build
+internal Beta groups directly. If the internal group attachment returns HTTP
+422, distribution reads the build's groups again and proceeds only if all
+groups from the request are present. For external Beta groups, if the current build
 is already approved for external testing it attaches the external groups
 without creating a new review submission, if another iOS build
 is already in Beta App Review (`WAITING_FOR_REVIEW` or `IN_REVIEW`) it defers
@@ -394,7 +396,8 @@ If `hdiutil create` reports `Resource busy`, the packager retries up to twice wi
 The writable staging image is hidden from Finder browsing. The constructor detaches it by the device identifier returned at attachment and reports the native error if detachment fails.
 Only tested construction/lifecycle states count as acceptance; see the [package delivery receipt](../exec/0018-v2-package-channel-receipt.md).
 Linux uses the pinned mygo GTK3 native-view path and a tray indicator library. These recipes do not inherit v1's GTK4/Wails/WebKitGTK dependency set.
-AppImage currently uses host GTK3 libraries; self-contained runtime delivery remains open.
+The receive chime uses mygo audio output. Native package recipes supply the PulseAudio client library. Nix recipes also include the ALSA fallback. Flatpak exposes the PulseAudio socket, and Snap requests its audio playback interface.
+AppImage uses the host GTK3 and audio libraries; self-contained runtime delivery remains open.
 An adjacent `<AppImage>.unic` directory selects the Unic profile through
 `UNIC_HOME` when the caller supplied neither `UNIC_HOME` nor `UNIC_PROFILE`.
 Desktop roles and the service it starts use the same profile. The launcher
@@ -568,7 +571,7 @@ Path filters keep unrelated changes out of cross-platform builds and analysis. T
 
 | Workflow | File | Trigger scope |
 |---|---|---|
-| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go tests and builds, production headless E2E, the macOS unicd memory gate, and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` retain path filters. Manual dispatch runs all core jobs. Full Desktop E2E and native acceptance also run nightly. |
+| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go tests and builds, production headless E2E, the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` retain path filters. Manual dispatch runs all core jobs. Full Desktop E2E and native acceptance also run nightly. |
 | CodeQL | `.github/workflows/codeql.yml` | PRs targeting `main` and pushes to `main` with at least one changed path outside `release/**`. Weekly and manual runs scan regardless of changed paths. |
 | Build CLI | `.github/workflows/build-cli.yml` | Headless CLI/service/core Go code, `e2e/headless/**` and CLI release/packaging scripts. `workflow_dispatch` and `workflow_call` stay unfiltered. |
 | Package process acceptance | `.github/workflows/package-acceptance.yml` | Desktop packaging, installers, updaters, app icons/license assets, Desktop release-note template and Desktop packaging/release workflows (excluding `release/**` and mobile/prepare-release scripts). |
@@ -579,11 +582,11 @@ Path filters keep unrelated changes out of cross-platform builds and analysis. T
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | Called by PR checks for pull requests and merge groups. Also runs after pushes to `main`. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
 | Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
-For a pull request, classification and strict Lint use the first parent of the checked-out merge preview. A merge group uses the event’s `base_sha` and `head_sha`. The queue runs the same root integration jobs and uses the existing path filters to select the reusable docs-site, Mobile, Nix, Linux metadata, release tooling, and package acceptance workflows. The result job requires every selected job to succeed.
+For a pull request, classification and strict Lint use the first parent of the checked-out merge preview. The `main` ruleset requires the Actions check named `Merge readiness`. This check requires the repository documentation check and every selected job in the PR checks workflow to succeed. Standalone workflows use their own path filters.
 
-On branches that require a merge queue, pull requests run repository documentation checks, scoped Lint, and a short CLI build and SQLite schema guard for Go changes. The [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate) runs for relevant changes on both the PR preview and the merge candidate. The heavy root tests run on the merge group. Standalone PR workflows still report feedback. CodeQL and the CLI native package matrix remain standalone PR and release checks. The queue runs the production headless acceptance workflow and the affected package-process checks.
+The workflow also supports GitHub's `merge_group` event. When a branch ruleset requires a queue, its PR workflow runs quick checks and the merge group runs the affected integration and reusable workflows. The repository has no active merge queue rules.
 
-`tools/ci/pr_changes_test.py` verifies the job classifier and the independent PR workflow filters. For deployment, require the Actions check named `Merge readiness` and use squash with `ALLGREEN`. Confirm the queue runs both the candidate tests and [review-trailer validation](README.md#verification). If the queue must be disabled, keep the required check and pause automated merging during recovery.
+`tools/ci/pr_changes_test.py` verifies the job classifier and the independent PR workflow filters.
 
 `Go race tests and builds` tests every root Go package except `desktopui`, including the design specification package, then builds the CLI, service, and Desktop binaries. Two parallel `Desktop UI race tests` jobs split the remaining non-design-specification tests: one runs names beginning with `TestA` through `TestH`, and the other runs every test not selected by the first job. Three `Desktop design specification` shards run the excluded `TestDesignSpec*` tests with the race detector: the full laws matrix is divided by light and dark theme, and a third shard runs every other design specification test, including cue, interaction, and hover-sweep tests. Each Desktop UI shard has its own process because Linux UI testers share font state. All race test jobs install Noto CJK for pixel assertions. The `Test and build` result job fails if any race test, build, or design specification shard fails. The `Desktop design specification` result job fails if any design specification shard fails. Both result jobs preserve their check names and follow the `test` gate.
 

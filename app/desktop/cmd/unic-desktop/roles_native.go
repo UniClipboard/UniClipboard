@@ -248,6 +248,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 			cueCoord.Observe(ev)
 			stackCoord.Observe(ev)
 		},
+		PlayReceiveSound: notifications.PlayReceiveChime,
 	})
 	r.testNotification = notifier.SendTest
 	mygo.App.OnNotificationClick(notifier.HandleClick)

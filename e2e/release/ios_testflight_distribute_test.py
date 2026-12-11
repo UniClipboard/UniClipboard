@@ -158,6 +158,10 @@ class TestFlightDistributeE2ETest(unittest.TestCase):
                 if self.path == "/v1/builds/ios-build/relationships/betaGroups":
                     gids = [item["id"] for item in body["data"]]
                     state["groups_posted"].append(gids)
+                    attached_on_422 = state.pop("attached_on_422", None)
+                    if attached_on_422 is not None:
+                        state["attached_groups"].update(attached_on_422)
+                        return self.respond(422, {"errors": [{"status": "422"}]})
                     state["attached_groups"].update(gids)
                     return self.respond(204)
                 if self.path == "/v1/betaAppReviewSubmissions":
@@ -289,6 +293,28 @@ class TestFlightDistributeE2ETest(unittest.TestCase):
         self.assertEqual(receipt["status"], "deferred_active_review")
         self.assertEqual(receipt["review_status"], "blocked_by_active_review")
         self.assertEqual(receipt["blocking_review_build"]["id"], "raced-build")
+
+    def test_422_with_internal_group_present_continues_distribution(self):
+        # The group becomes visible after the initial read and the attach returns 422.
+        self.state["attached_on_422"] = ["grp-internal"]
+        receipt = self.run_cli("Internal Team, Public Beta, Public Beta 2")
+        self.assertEqual(receipt["status"], "waiting_for_review")
+        self.assertEqual(receipt["review_status"], "submitted")
+        self.assertEqual(
+            receipt["attached_beta_group_ids"],
+            ["grp-external", "grp-external-2", "grp-internal"],
+        )
+        self.assertEqual(
+            receipt["newly_attached_beta_group_ids"], ["grp-external", "grp-external-2"]
+        )
+        self.assertEqual(self.state["groups_posted"], [["grp-internal"], ["grp-external", "grp-external-2"]])
+        self.assertEqual(self.state["submissions_posted"], ["ios-build"])
+
+    def test_422_with_internal_group_missing_fails_before_external_distribution(self):
+        self.state["attached_on_422"] = []
+        self.run_cli("Internal Team, Public Beta", expect_error="HTTP Error 422")
+        self.assertEqual(self.state["groups_posted"], [["grp-internal"]])
+        self.assertEqual(self.state["submissions_posted"], [])
 
     def test_internal_group_only_skips_review(self):
         receipt = self.run_cli("Internal Team")

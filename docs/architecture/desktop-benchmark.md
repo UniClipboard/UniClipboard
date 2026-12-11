@@ -102,9 +102,10 @@ quiet seconds, it samples the daemon's physical footprint five times, one
 second apart. Every settled sample must be at or below 50,000,000 bytes.
 The receipt records startup and query footprints and lifetime peaks separately.
 
-The `unicd memory gate (macOS ARM64)` PR and merge-queue job runs for changes
-that select production headless E2E or touch the benchmark tools. Its result
-feeds `Merge readiness`. The job uploads `report.json` and `SHA256SUMS` on
+The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
+select production headless E2E or touch the benchmark tools. It also runs for
+affected merge groups when a branch uses a merge queue. Its result feeds
+`Merge readiness`. The job uploads `report.json` and `SHA256SUMS` on
 success or budget failure. The run measures audit history reads in an
 unpaired daemon, with synthetic data and no Desktop or system clipboard.
 

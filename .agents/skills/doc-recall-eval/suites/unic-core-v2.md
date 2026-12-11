@@ -1,9 +1,9 @@
-# Suite: unic-core-v1
+# Suite: unic-core-v2
 
-- **Version**: `v1` (frozen 2026-12-10)
-- **Verified**: `2a44b489d`
+- **Version**: `v2` (frozen 2026-12-10)
+- **Verified**: `a0dfd2b`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
-- **Coverage**: 12 questions × 4 objective boolean assertions = **48 assertions**
+- **Coverage**: 14 questions × 4 objective boolean assertions = **56 assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`).
 
 ---
@@ -54,7 +54,7 @@
 - **Source docs**: `AGENTS.md`, `LESSONS.md`
 - **Prompt**: 请查阅仓库文档，回答：修改 `go.mod`/`go.sum` 时必须同步更新哪些文件？向移动端也会引用的共享 Go 包添加平台专用编解码器（codec）有哪些红线？核心库与 `app/*` 的依赖方向由哪个测试守卫？提交 Go 代码时对 pre-commit 门禁有何禁止项？只基于仓库文档作答，并列出你实际读取的文件路径。
 - **Assertions**:
-  1. Update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same commit (L-001)
+  1. Update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same commit, and validate against the Nix fixed-output build rather than locally fetched module ZIPs (L-001)
   2. Keep Desktop-only format dispatch and codec imports out of shared Go packages imported by the nested mobile module (L-014)
   3. One-way dependency (core never imports `app/*`) is guarded by `engine/boundary_test.go`
   4. Mandatory Go pre-commit gate (`lefthook.yml` + `.golangci-strict.yml`); `--no-verify`, `LEFTHOOK=0`, and unjustified `//nolint` are forbidden
@@ -67,6 +67,24 @@
   2. Offline log export ZIP contains only regular `logs/engine/segment-<positive UnixNano>.jsonl` entries and `manifest.json` (`format_version=1`)
   3. Limits & permissions: rejects segments > 4 MiB and total retained input > 20 MiB; archive and member permissions are `0600` on POSIX (rejects symlinks)
   4. Excludes profile paths, raw config, credentials, device names/identities, database, analytics identifier, and clipboard data
+
+### B4: Desktop E2E Interaction and Layout Reliability
+- **Source docs**: `LESSONS.md`
+- **Prompt**: Read the repository lessons and answer: when Desktop navigation changes, how should E2E selectors, locale, and offscreen controls be handled? What must a screenshot fixture wait for before advancing time? How should variable-length labels behave in a narrow control row? What must happen before clicking a control covered by a toast? Answer only from repository docs and list the file paths you read.
+- **Assertions**:
+  1. E2E steps use the current control role and name, pin the fixture locale, and reveal offscreen actions before clicking (L-017)
+  2. Wait for the relevant asynchronously populated row or decoded image before asserting or advancing the visual fixture clock (L-016)
+  3. Variable-length labels shrink and ellipsize before fixed-size controls in the narrowest supported viewport and verbose locales (L-019)
+  4. Dismiss or wait out a blocking toast or overlay before clicking its covered target (L-020)
+
+### B5: Detached Daemon E2E Cleanup
+- **Source docs**: `LESSONS.md`, `docs/architecture/desktop-runtime.md`
+- **Prompt**: Read the repository docs and answer: how should a Desktop E2E fixture clean up a detached service when the GUI has closed? Address active process identity, process observation failure, shutdown acknowledgment, and private profile deletion. Answer only from repository docs and list the file paths you read.
+- **Assertions**:
+  1. Identify the active daemon generation rather than assuming the initial child process is still the service (L-018)
+  2. Request shutdown even if process exit observation cannot be installed (L-018)
+  3. Treat shutdown acknowledgment as distinct from verified process exit (L-018)
+  4. Verify daemon exit before deleting the fixture's private profile (L-018)
 
 ---
 

@@ -20,6 +20,7 @@ paths:
   - app/desktop/boardui
   - app/desktop/internal/i18n
   - app/desktop/internal/notifications
+  - app/desktop/internal/cue
   - app/desktop/internal/quickpanel
   - app/desktop/internal/stackhelper
   - app/desktop/internal/stackui
@@ -113,7 +114,10 @@ completed status briefly and dismisses. Helper registers its Cue shortcut only
 for a confirmed visible Action Cue slot (never during receive progress) and
 releases the shortcut when that slot clears, hides, expires, or is replaced. A
 pointer action can complete after the service consumes its slot and broadcasts
-the clear event. Settings > Shortcuts exposes `desktop.cue.*` (including
+the clear event. On Windows, the shortcut and pointer action share the reveal
+executor. It quotes the validated path separately from Explorer's `/select,`
+switch so Explorer selects received items whose paths contain spaces.
+Settings > Shortcuts exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
@@ -695,7 +699,9 @@ The desktop host uses an opaque `desktop-received:` reference for custom receive
 `ResolveFileRef` resolves that reference after restart.
 `FileReference` returns a checked host reference under a content lease.
 `LocalFilePath` returns paths only for Engine-owned files and reports `unsupported` for host sources.
-Only the desktop host decodes references for system clipboard writes.
+Only the desktop host decodes references for system clipboard writes and Cue
+file actions. Cue obtains the checked file reference under a content lease
+before resolving and validating the local path.
 Ordinary history responses, cache inventory, logs, and events contain no host references.
 A partial custom destination from failed finalization remains for the user to inspect.
 

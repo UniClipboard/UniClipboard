@@ -595,7 +595,10 @@ func connIOError(ctx context.Context, deadline time.Time, err error) error {
 	// The connection deadline and the context deadline are equal. The timer
 	// goroutine that records context.DeadlineExceeded can lose the race against
 	// a read that observes the same deadline, so compare the clock as well.
-	if !time.Now().Before(deadline) {
+	// Apply the deadline mapping only to errors the deadline or the stalled
+	// connection close caused (net.ErrClosed and read timeouts). Live peer
+	// closes such as io.EOF must still reach Probe unchanged.
+	if (!isPeerClosed(err) || errors.Is(err, net.ErrClosed)) && !time.Now().Before(deadline) {
 		return context.DeadlineExceeded
 	}
 	return err

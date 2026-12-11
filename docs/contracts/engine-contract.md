@@ -196,7 +196,7 @@ DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Op
 
 `RefreshConnections(ctx, deviceID)` 由用户显式触发，对目标设备（`deviceID` 为空表示全部已信任设备）执行有界连接检测：对已连会话测量应用层往返延迟与传输路径分类（`direct` / `derp` / `peer_relay` / `unknown`，不含原始端点或地址），对离线设备立即重置退避重拨，更新 `DeviceBinding` 的 `Connection` / `ConnectionPath` / `LatencyMs` / `LastCheckedMs` 并发布 `EventDevices`。该操作按需执行，不引入后台周期性主动探测。
 
-`RefreshRelay(ctx)` requests a mailbox query on the active Relay receiver. It wakes the SSE reconnect loop if it is in backoff and keeps any established stream open. The call returns without waiting for network I/O or receive completion. A receiver that is disabled, suspended, or otherwise inactive queues no network work. Standard Engine errors apply to a canceled context or a closing or closed Engine. The normal receive pipeline publishes events for subsequent content commits. See the [Relay receive contract](hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
+`RefreshRelay(ctx)` requests a mailbox query on the active Relay receiver. The query can claim all eligible, complete, unexpired transfers, including older transfers skipped by automatic catch-up. It wakes the event-stream reconnect loop if it is in backoff and keeps any established stream open. The call returns without waiting for network I/O or receive completion. A receiver that is disabled, suspended, or otherwise inactive queues no network work. Standard Engine errors apply to a canceled context or a closing or closed Engine. The normal receive pipeline publishes events for subsequent content commits. See the [Relay receive contract](hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
 
 ### 3.3 能力模型
 

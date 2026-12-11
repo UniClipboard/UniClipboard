@@ -120,7 +120,7 @@ The F-Droid build uses 6-digit pairing codes and leaves app updates to F-Droid. 
 
 ## Background Suspension & Offline Delivery
 
-Mobile operating systems (especially iOS) suspend apps shortly after they move to the background, pausing active P2P connections. To send content from a computer to an offline or backgrounded phone with zero wait (picked up automatically when you open the app or the iOS keyboard), enable [Hybrid Relay](./hybrid-relay).
+Mobile operating systems (especially iOS) suspend apps shortly after they move to the background, pausing active P2P connections. Enable [Hybrid Relay](./hybrid-relay) to stage transfers immediately when the receiving phone is offline or suspended. When the phone reconnects to Relay, it automatically pulls only the newest complete, unexpired transfer. Pull to refresh on the home screen to fetch older transfers before they expire.
 
 ## Related Pages
 

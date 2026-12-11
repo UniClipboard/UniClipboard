@@ -265,6 +265,28 @@ export function formatBytesPair(transferred: number, total: number): string {
   return `${formatFileSize(Math.min(transferred, total))} / ${formatFileSize(total)}`;
 }
 
+export function formatTransferEta(
+  etaSeconds: number | null,
+  t: (key: string, opts?: Record<string, unknown>) => string,
+): string {
+  if (etaSeconds == null || !Number.isFinite(etaSeconds) || etaSeconds < 0) return "";
+  const totalSeconds = Math.max(1, Math.round(etaSeconds));
+  if (totalSeconds < 60) {
+    return t("history:transfer.etaSeconds", { seconds: totalSeconds });
+  }
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (totalMinutes < 60) {
+    if (seconds === 0) {
+      return t("history:transfer.etaMinutes", { minutes: totalMinutes });
+    }
+    return t("history:transfer.etaMinutesSeconds", { minutes: totalMinutes, seconds });
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return t("history:transfer.etaHoursMinutes", { hours, minutes });
+}
+
 interface EngineOperationsState {
   transfers: EngineTransferItem[];
   dismissedIds: Record<string, true>;

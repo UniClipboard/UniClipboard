@@ -32,6 +32,9 @@ func newDemoHost(ctx context.Context, opt demoOptions) (*demoHost, error) {
 		quickMode = opt.quickState
 	}
 	server := demoapi.New(data, quickMode)
+	if quickMode == "" {
+		server.SeedDemoTransfers()
+	}
 	return &demoHost{
 		ctx: ctx, client: api.NewClientWithHandler(server), server: server,
 		layout: data.Layout, selected: data.Selected,

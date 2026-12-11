@@ -186,7 +186,10 @@ func (s *Server) discardOperation(w http.ResponseWriter, r *http.Request) {
 	fail(w, http.StatusNotFound, "demo receive operation not found")
 }
 
-func (s *Server) seedOperations() {
+// SeedDemoTransfers populates synthetic transfer operations covering active
+// sends/receives, partial failures, skipped targets, and completed deliveries
+// for interactive UI demo previews.
+func (s *Server) SeedDemoTransfers() {
 	now := time.Now()
 	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
 

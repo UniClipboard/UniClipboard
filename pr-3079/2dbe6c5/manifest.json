@@ -1,0 +1,342 @@
+{
+  "generatedAt": "2026-12-11T18:12:22Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置 \u003e 存储与备份新增“接收文件保存目录”选择/恢复默认操作，并给 SettingsRow 增加 KeepControlsInline 以让行内容器不换行、不收缩。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/cmd/unic-desktop/session_gui.go",
+    "app/desktop/cmd/unic-desktop/storage_actions.go",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/settings-storage.txtar",
+    "app/desktop/internal/desktopkit/settings.go",
+    "app/desktop/internal/desktopui/acceptance_settings_storage_process_test.go",
+    "app/desktop/internal/desktopui/settings_storage.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 · 存储与备份",
+      "reason": "接收目录行新增路径展示、选择文件夹与“使用默认文件夹”操作，并在保存后提示需要重启同步服务。"
+    },
+    {
+      "surface": "desktopkit SettingsRow（通用设置行组件）",
+      "reason": "新增 KeepControlsInline 参数，控制行改为不换行并让控制区 NoShrink，影响所有使用该组件的设置行的排版与窄宽表现。"
+    },
+    {
+      "surface": "i18n 文案（locales.json）",
+      "reason": "新增接收目录选择/取消/失败/重启提示等文案，长度变化可能影响行内控制区宽度与换行。"
+    }
+  ],
+  "reviewHints": [
+    "重点观察存储与备份中接收目录行：路径文本与“选择文件夹/使用默认文件夹”按钮是否保持同行、按钮不被压缩变形（KeepControlsInline 生效）。",
+    "在窄窗口（约 960px）下确认控制区仍不换行且不与标签文字重叠，必要时路径应有截断而非撑破布局。",
+    "分别检查浅色/深色下的按钮层级、次要操作（使用默认文件夹）与主操作（选择文件夹）的视觉权重及对比度。",
+    "原生文件夹选择对话框、重启提示 toast 依赖真实宿主与后台服务，demo 只能静态呈现行布局，请在真机核对选择/取消/失败三种反馈文案与“需重启生效”状态。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-storage-light",
+      "title": "设置 · 存储与备份接收目录行（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 900,
+      "pixelScale": 2,
+      "durationSec": 6.296572906,
+      "mp4": "settings-storage-light.mp4",
+      "gif": "settings-storage-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-storage-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "当前为设置 · 通用页，左侧可见「同步与数据」分组下的「存储与备份」入口。",
+          "width": 2560,
+          "height": 1800
+        },
+        {
+          "file": "settings-storage-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录「存储与备份」页初始状态，准备检查接收目录行。",
+          "width": 2560,
+          "height": 1800
+        },
+        {
+          "file": "settings-storage-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图确认接收目录行的当前路径描述与右侧按钮位于同一行、间距清晰",
+          "width": 2560,
+          "height": 1800
+        },
+        {
+          "file": "settings-storage-light-04-step-9.png",
+          "name": "step-9",
+          "caption": "截图记录接收目录行按钮同行布局与“使用默认目录”次按钮的层级差异",
+          "width": 2560,
+          "height": 1800
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "当前为设置 · 通用页，左侧可见「同步与数据」分组下的「存储与备份」入口。",
+          "target": "settings-storage-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停「存储与备份」设置项，确认入口位置与高亮反馈。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击进入「存储与备份」设置页，加载接收文件保存目录等行内容。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录「存储与备份」页初始状态，准备检查接收目录行。",
+          "target": "settings-storage-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "等待新页面无障碍树刷新，以便定位接收目录行及其「选择文件夹 / 使用默认文件夹」按钮。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停“接收文件保存目录”行标题，查看该行整体高亮与层级表现",
+          "target": "接收文件保存目录",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认接收目录行的当前路径描述与右侧按钮位于同一行、间距清晰",
+          "target": "settings-storage-light-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停“选择文件夹…”按钮，检查主操作按钮的可点击态与对齐位置",
+          "target": "选择文件夹…",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录接收目录行按钮同行布局与“使用默认目录”次按钮的层级差异",
+          "target": "settings-storage-light-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察存储与备份区结构稳定，确认接收目录行无换行或控件收缩",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-storage-dark",
+      "title": "设置 · 存储与备份接收目录行（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 900,
+      "pixelScale": 2,
+      "durationSec": 6.308747227,
+      "mp4": "settings-storage-dark.mp4",
+      "gif": "settings-storage-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-storage-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "深色主题下设置页初始状态，先确认整体布局与行样式",
+          "width": 2560,
+          "height": 1800
+        },
+        {
+          "file": "settings-storage-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取切换后的存储与备份页，准备复核接收目录行",
+          "width": 2560,
+          "height": 1800
+        },
+        {
+          "file": "settings-storage-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "截取「接收文件保存目录」行悬停态，复核主操作按钮的深色对比度与行内分隔",
+          "width": 2560,
+          "height": 1800
+        },
+        {
+          "file": "settings-storage-dark-04-step-9.png",
+          "name": "step-9",
+          "caption": "截取次要操作悬停态，对比主/次按钮视觉层级与右侧对齐是否一致",
+          "width": 2560,
+          "height": 1800
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "深色主题下设置页初始状态，先确认整体布局与行样式",
+          "target": "settings-storage-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧边栏「存储与备份」分组项，定位改动所在的设置分类",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击进入「存储与备份」页，查看接收目录行",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取切换后的存储与备份页，准备复核接收目录行",
+          "target": "settings-storage-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "等待右侧内容刷新，以定位接收文件保存目录行及其按钮",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停接收目录行的主操作「选择文件夹…」，观察深色主题下按钮描边与文字对比度",
+          "target": "选择文件夹…",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取「接收文件保存目录」行悬停态，复核主操作按钮的深色对比度与行内分隔",
+          "target": "settings-storage-dark-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次要操作「使用默认目录」，检查其在深色下的视觉权重是否弱于主操作",
+          "target": "使用默认目录",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取次要操作悬停态，对比主/次按钮视觉层级与右侧对齐是否一致",
+          "target": "settings-storage-dark-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "读取最新无障碍树，确认接收目录行两个按钮与说明文案的节点结构未挤占换行",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-storage-narrow-light",
+      "title": "设置 · 存储与备份窄窗口布局（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 960,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 5.305715206,
+      "mp4": "settings-storage-narrow-light.mp4",
+      "gif": "settings-storage-narrow-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-storage-narrow-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "记录设置页窄窗口下的初始布局（浅色主题）",
+          "width": 1920,
+          "height": 1640
+        },
+        {
+          "file": "settings-storage-narrow-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看窄窗下「接收文件保存目录」行是否不换行、路径文本正确截断",
+          "width": 1920,
+          "height": 1640
+        },
+        {
+          "file": "settings-storage-narrow-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "截图记录窄窗口下该行布局：路径文本截断、控制区与标签描述不重叠",
+          "width": 1920,
+          "height": 1640
+        },
+        {
+          "file": "settings-storage-narrow-light-04-step-9.png",
+          "name": "step-9",
+          "caption": "再次截图，验证恢复默认目录后路径文本正确截断、控制区单行不换行不收缩",
+          "width": 1920,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "记录设置页窄窗口下的初始布局（浅色主题）",
+          "target": "settings-storage-narrow-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧栏「存储与备份」入口，确认导航项可交互",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击进入「存储与备份」页，加载新增的接收文件保存目录行",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看窄窗下「接收文件保存目录」行是否不换行、路径文本正确截断",
+          "target": "settings-storage-narrow-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停“接收文件保存目录”行，检查窄宽下标签与描述是否分行不重叠",
+          "target": "接收文件保存目录",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录窄窗口下该行布局：路径文本截断、控制区与标签描述不重叠",
+          "target": "settings-storage-narrow-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停行内控制区的“使用默认目录”按钮，确认 KeepControlsInline 下按钮保持单行不收缩",
+          "target": "使用默认目录",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“使用默认目录”，恢复默认保存目录并观察行内容器是否仍不换行",
+          "target": "使用默认目录",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次截图，验证恢复默认目录后路径文本正确截断、控制区单行不换行不收缩",
+          "target": "settings-storage-narrow-light-04-step-9.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

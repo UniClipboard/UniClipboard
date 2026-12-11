@@ -286,6 +286,8 @@ the allocation. An open release PR or an active delivery for a product defers
 that product's daily release.
 
 Daily Alpha uses the same release PR and merge dispatch as manual preparation.
+Each product in the daily matrix uses its own initial and finalized checkpoint
+artifact names.
 The repository bot requests a merge at the exact prepared head after **PR
 checks** and **Release checks** pass. Failed checks or a changed head stop the
 automatic merge. GitHub's branch rules still apply. Desktop follows its joint

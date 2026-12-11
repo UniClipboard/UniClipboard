@@ -51,6 +51,8 @@ concurrency:
 
 env:
   BASE_BRANCH: ${{ inputs.base_branch || 'main' }}
+  VERSION_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-version-{0}', inputs.platform) || 'prepare-release-version' }}
+  FINALIZED_CHECKPOINT: ${{ inputs.daily_alpha && format('prepare-release-finalized-{0}', inputs.platform) || 'prepare-release-finalized' }}
 
 jobs:
   prepare:
@@ -188,7 +190,7 @@ jobs:
         if: steps.plan.outputs.platform != ''
         uses: actions/upload-artifact@v4
         with:
-          name: prepare-release-version
+          name: ${{ env.VERSION_CHECKPOINT }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 14
@@ -223,7 +225,7 @@ jobs:
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: prepare-release-version
+          name: ${{ env.VERSION_CHECKPOINT }}
           path: ${{ runner.temp }}/release-checkpoint
 
       - name: Restore release branch
@@ -332,7 +334,7 @@ jobs:
       - name: Upload release checkpoint
         uses: actions/upload-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 14
@@ -368,7 +370,7 @@ jobs:
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release-checkpoint
 
       - name: Restore release branch
@@ -460,7 +462,7 @@ jobs:
       - name: Upload release checkpoint
         uses: actions/upload-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release.bundle
           if-no-files-found: error
           retention-days: 14
@@ -499,7 +501,7 @@ jobs:
       - name: Download release checkpoint
         uses: actions/download-artifact@v4
         with:
-          name: prepare-release-finalized
+          name: ${{ env.FINALIZED_CHECKPOINT }}
           path: ${{ runner.temp }}/release-checkpoint
 
       - name: Restore release branch

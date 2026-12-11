@@ -25,6 +25,7 @@ import { PixelCatSvg } from '@/screens/pairing/FingerprintCatSvg';
 import { catFeaturesOf, localAvatarCatFeatures } from '@/screens/pairing/fingerprintCat';
 import {
   formatBytesPair,
+  formatTransferEta,
   formatTransferSpeed,
   useEngineOperationsStore,
   type EngineTransferItem,
@@ -404,10 +405,7 @@ export function ReceiveResultsSheet({
               const badge = routeBadge(item.route);
               const bytesText = formatBytesPair(item.bytesTransferred, item.totalBytes);
               const speedText = formatTransferSpeed(item.speedBps);
-              const etaText =
-                item.etaSeconds != null
-                  ? t('history:transfer.etaSeconds', { seconds: item.etaSeconds })
-                  : '';
+              const etaText = formatTransferEta(item.etaSeconds, t);
               const rightMetric = isFailed
                 ? item.errorMessage || t('history:transfer.failed')
                 : [speedText, etaText].filter(Boolean).join(' · ') || `${pct}%`;

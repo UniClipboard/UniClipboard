@@ -8,6 +8,8 @@ name: Release checks
       - 'tools/release/prepare_release.py'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
+      - 'tools/release/desktop_release.py'
+      - 'tools/release/github_desktop.py'
       - 'tools/release/android_release.py'
       - 'tools/release/fdroid_submit.py'
       - 'tools/release/ios_profiles.py'
@@ -18,6 +20,7 @@ name: Release checks
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/daily_alpha.py'
+      - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
@@ -28,6 +31,7 @@ name: Release checks
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
+      - '.github/workflows/release-desktop.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
@@ -44,6 +48,8 @@ name: Release checks
       - 'tools/release/prepare_release.py'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
+      - 'tools/release/desktop_release.py'
+      - 'tools/release/github_desktop.py'
       - 'tools/release/android_release.py'
       - 'tools/release/fdroid_submit.py'
       - 'tools/release/ios_profiles.py'
@@ -54,6 +60,7 @@ name: Release checks
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/daily_alpha.py'
+      - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
@@ -64,6 +71,7 @@ name: Release checks
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
+      - '.github/workflows/release-desktop.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
@@ -104,6 +112,8 @@ jobs:
         run: python3 -m unittest e2e/release/prepare_release_test.py
       - name: Replay daily Alpha release decisions and merge gate
         run: python3 e2e/release/daily_alpha.py --receipt "$RUNNER_TEMP/daily-alpha-e2e.json"
+      - name: Test stable promotion changelog generation and verification
+        run: python3 -m unittest e2e/release/stable_promotion_changelog_test.py
       - name: Test mobile delivery tooling
         run: |
           python3 -m pip install -r tools/release/requirements.txt

@@ -655,7 +655,20 @@ def publish(args):
             raise ValueError("publication receipt read-back failed")
 
 
-def verify_channel_feed(feed, m):
+def stable_promotion_changelog(m, source_root):
+    # Delayed import prevents a circular import with github_desktop.py.
+    sys.path.insert(0, str(ROOT / "tools/release"))
+    import github_desktop  # noqa: E402 - repository tool path
+
+    github_desktop.require_verified_source_root(source_root, m["source_sha"])
+    vc = github_desktop.version_changelog(m, source_root, "desktop")
+    changelog = {"en": vc["en"], "zh": vc["zh"]}
+    if not all(isinstance(v, str) and v.strip() for v in changelog.values()):
+        raise ValueError("stable promotion changelog requires nonempty en and zh text")
+    return changelog
+
+
+def verify_channel_feed(feed, m, expected_changelog=None):
     if (feed.get("product"), feed.get("version"), feed.get("buildNumber")) != (
         "desktop",
         m["version"],
@@ -669,6 +682,11 @@ def verify_channel_feed(feed, m):
         if a.get("updater")
     } != expected:
         raise ValueError("public updater set differs from accepted build")
+    if expected_changelog is not None:
+        if feed.get("changelog") != expected_changelog:
+            raise ValueError("public stable channel changelog differs from expected version changelog")
+        if not isinstance(feed.get("notes"), str) or not feed["notes"].strip():
+            raise ValueError("public stable channel build notes must remain present")
 
 
 def promote(args):
@@ -683,6 +701,11 @@ def promote(args):
     if args.channel == "stable":
         verify_stable_acceptance(manifest, m, args.acceptance)
         verify_cli_lock(m, args.cli_manifest)
+    expected_changelog = (
+        stable_promotion_changelog(m, args.source_root)
+        if args.channel == "stable" and args.source_root is not None
+        else None
+    )
     admin, public = (
         safe_base(args.admin, args.fixture),
         safe_base(args.public, args.fixture),
@@ -706,20 +729,23 @@ def promote(args):
         if revision is None:
             revision = state["internalRevision"]
     result = {"data": state}
-    if not selected:
+    if not selected or expected_changelog is not None:
         if state["internalRevision"] != revision:
             raise ValueError("channel revision changed before promotion")
+        payload = {
+            "releaseId": release_id,
+            "expectedRevisions": {channel_id: revision},
+        }
+        if expected_changelog is not None:
+            payload["changelog"] = expected_changelog
         result = request(
             admin,
             path + "/promote",
-            {
-                "releaseId": release_id,
-                "expectedRevisions": {channel_id: revision},
-            },
+            payload,
             access=True,
         )
     feed = request(public, "/v1/desktop/" + args.channel + ".json")
-    verify_channel_feed(feed, m)
+    verify_channel_feed(feed, m, expected_changelog=expected_changelog)
     save(
         args.receipt,
         {
@@ -774,6 +800,7 @@ def main():
             s.add_argument("--channel", choices=["alpha", "stable"], required=True)
             s.add_argument("--expected-revision", required=True)
             s.add_argument("--forward-only", action="store_true")
+            s.add_argument("--source-root", type=Path, default=None)
     args = p.parse_args()
     if args.command == "promote":
         if args.expected_revision.isdecimal():

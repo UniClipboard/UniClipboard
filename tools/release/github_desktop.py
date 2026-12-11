@@ -172,6 +172,28 @@ def has_git_commit(source_root, source_sha):
     return probe.returncode == 0
 
 
+def require_verified_source_root(source_root, source_sha):
+    """Require source_root to contain source_sha in Git or an explicit matching .source-commit marker."""
+    root = Path(source_root)
+    if not root.is_dir():
+        raise ValueError(f"candidate source directory does not exist: {source_root}")
+    if (root / ".git").exists():
+        if not has_git_commit(root, source_sha):
+            raise ValueError(
+                f"source commit {source_sha} is not available in Git checkout {source_root}"
+            )
+        return
+    marker = root / ".source-commit"
+    if not marker.is_file():
+        raise ValueError(
+            f"exported source directory {source_root} requires .source-commit matching {source_sha}"
+        )
+    if not _is_exported_source_dir(root, source_sha):
+        raise ValueError(
+            f"source commit {source_sha} is not available in Git checkout {source_root}"
+        )
+
+
 def _source_mode(source_root, source_sha):
     source_root = Path(source_root)
     if not source_root.exists():

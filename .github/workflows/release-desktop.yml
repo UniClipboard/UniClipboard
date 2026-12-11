@@ -345,7 +345,7 @@ jobs:
             else
               printf '%s\n' "$STABLE_ACCEPTANCE" > dist/stable-acceptance.json
             fi
-            args+=(--acceptance dist/stable-acceptance.json --cli-manifest dist/cli-input/release-manifest.json)
+            args+=(--acceptance dist/stable-acceptance.json --cli-manifest dist/cli-input/release-manifest.json --source-root "$DESKTOP_SOURCE_ROOT")
           fi
           python3 "$RELEASE_TOOLS/release/desktop_release.py" promote --manifest dist/catalogue/release-manifest.json --publication dist/publication.json --admin "$RELEASE_ADMIN" --channel "$CHANNEL" --expected-revision "$EXPECTED_REVISION" --receipt dist/promotion.json "${args[@]}"
       - name: Publish alpha page only after origin availability

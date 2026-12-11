@@ -498,7 +498,9 @@ def test_mobile_delivery_end_to_end(
                     "version": reg["version"],
                     "buildNumber": reg["buildNumber"],
                     "channel": channel_id.split("/")[1],
+                    "notes": reg["notes"],
                     "artifacts": reg["artifacts"],
+                    **({"changelog": payload["changelog"]} if "changelog" in payload else {}),
                 }
                 return self.send_json(200, {"data": {"id": channel_id, "internalRevision": st["internalRevision"]}})
             if path == "/repos/UniClipboard/UniClipboard/git/refs":
@@ -736,6 +738,22 @@ def test_mobile_delivery_end_to_end(
             ],
             check=True, env=env,
         )
+        assert "changelog" not in channels["android/stable"]["release"]
+        subprocess.run(
+            [
+                sys.executable, str(ROOT / "tools/release/android_release.py"),
+                "promote", "--candidate", str(cand_json),
+                "--publication", str(pub_receipt),
+                "--admin", base, "--public", base,
+                "--channel", "stable", "--expected-revision", "auto",
+                "--forward-only", "--source-root", str(source_root),
+                "--receipt", str(stable_promotion), "--fixture",
+            ],
+            check=True, env=env,
+        )
+        assert "Earlier Android feature. (#1204, v3.0.0 build 204)" in channels["android/stable"]["release"]["changelog"]["en"]
+        assert "Alpha Android notes. (v3.0.0 build 205)" in channels["android/stable"]["release"]["changelog"]["en"]
+        assert channels["android/stable"]["release"]["notes"] == expected_updater_notes
         subprocess.run(
             [
                 sys.executable, str(ROOT / "tools/release/android_release.py"),

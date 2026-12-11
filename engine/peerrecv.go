@@ -89,7 +89,7 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 		parts[i] = receivePart{file: p.Kind == "file", mime: p.MIME, size: int64(p.Size)}
 	}
 	kind := receivePartsKind(parts)
-	if err := checkClipLimits(msg.Parts, b.e); err != nil {
+	if err := b.e.checkClipLimits(msg.Parts); err != nil {
 		outcome, code := receiveFailureOutcome(err)
 		if outcome == "failed" {
 			outcome = "rejected"
@@ -414,34 +414,15 @@ func writeBody(path string, r io.Reader, n int64) error {
 
 // checkClipLimits rejects a clip over the protocol caps or the configured
 // limits, judged on the header alone.
-func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
+func (e *Engine) checkClipLimits(parts []rpc.ClipPart) error {
 	e.mu.Lock()
 	lim := e.settings.value.Limits
 	fileMax := e.settings.value.Sync.CrossNetworkFileMaxBytes
 	e.mu.Unlock()
+	if err := checkClipDirectoryParts(parts, fileMax); err != nil {
+		return err
+	}
 	var total, fileBytes int64
-	manifestCount := 0
-	for i, p := range parts {
-		if p.MIME == directory.MIME {
-			manifestCount++
-			if i != 0 || p.Kind != "representation" {
-				return rpcErr(rpc.CodeInvalidArgument)
-			}
-		}
-	}
-	if manifestCount > 1 {
-		return rpcErr(rpc.CodeInvalidArgument)
-	}
-	if manifestCount == 1 {
-		if fileMax == 0 {
-			return rpcErr(rpc.CodeLimitExceeded)
-		}
-		for _, p := range parts[1:] {
-			if p.Kind != "file" {
-				return rpcErr(rpc.CodeInvalidArgument)
-			}
-		}
-	}
 	for _, p := range parts {
 		n := int64(p.Size)
 		if p.MIME == directory.ReferenceMIME || (p.MIME == directory.MIME && (n <= 0 || n > directory.MaxManifest)) {
@@ -469,6 +450,26 @@ func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 			return rpcErr(rpc.CodeLimitExceeded)
 		}
 		total += n
+	}
+	return nil
+}
+
+func checkClipDirectoryParts(parts []rpc.ClipPart, fileMax int64) error {
+	for i, p := range parts {
+		if p.MIME == directory.MIME && (i != 0 || p.Kind != "representation") {
+			return rpcErr(rpc.CodeInvalidArgument)
+		}
+	}
+	if len(parts) == 0 || parts[0].MIME != directory.MIME {
+		return nil
+	}
+	if fileMax == 0 {
+		return rpcErr(rpc.CodeLimitExceeded)
+	}
+	for _, p := range parts[1:] {
+		if p.Kind != "file" {
+			return rpcErr(rpc.CodeInvalidArgument)
+		}
 	}
 	return nil
 }

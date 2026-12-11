@@ -262,7 +262,7 @@ func (e *Engine) dedupRecord(k store.DedupKey) store.Dedup {
 
 // claimOrdinary orders persistent dedup and both wire claim types under Engine.mu.
 func (s *receiveState) claimOrdinary(st *store.Store, key store.DedupKey, id hedgeIdentity, ttl time.Duration) (receiveResult, error) {
-	if _, inflight := s.ordinary[key]; inflight || s.hedged[id] != nil {
+	if s.ordinaryInFlight(key) || s.hedge(id) != nil {
 		return receiveInFlight, nil
 	}
 	seen, historyCommitted, conflictingHedge, err := st.LookupOrdinaryReceiveDedup(key, time.Now().UnixMilli(), ttl.Milliseconds())
@@ -279,6 +279,11 @@ func (s *receiveState) claimOrdinary(st *store.Store, key store.DedupKey, id hed
 	}
 	s.ordinary[key] = struct{}{}
 	return receiveAdmitted, nil
+}
+
+func (s *receiveState) ordinaryInFlight(key store.DedupKey) bool {
+	_, ok := s.ordinary[key]
+	return ok
 }
 
 func (s *receiveState) releaseOrdinary(key store.DedupKey) {
@@ -584,7 +589,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 	}
 	cacheBytes := int64(0)
 	if e.cs.receivedFiles.file == nil && fileBytes > 0 {
-		fits := e.reserveCachedFiles(fileBytes)
+		fits := e.cs.reserveCachedFiles(fileBytes)
 		if !fits {
 			outcome, code = "rejected", CodeResourceExhausted
 			release()
@@ -597,7 +602,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 	if !e.reserveStored(reservation, true) {
 		outcome, code = "rejected", CodeResourceExhausted
 		if cacheBytes > 0 {
-			e.cache.cancel(cacheBytes)
+			e.cs.cache.cancel(cacheBytes)
 		}
 		release()
 		e.commit(EventResourceWarning)
@@ -698,13 +703,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 	admission.MarkDiscard = commit.markDiscard
 	if shared != nil {
 		admission.SharedContext = shared.ctx
-		admission.MarkDiscard = func() bool {
-			if shared.committed.Load() {
-				return false
-			}
-			shared.discarded.Store(true)
-			return true
-		}
+		admission.MarkDiscard = shared.markDiscard
 		admission.Discard = func() { e.discardHedgeClaim(id, shared, req.backend) }
 	}
 	return admission, receiveAdmitted
@@ -759,7 +758,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	peer, reserved := t.peer(), t.reserved
 	cacheRemaining := t.cacheReserved
 	if t.cacheReserved > 0 {
-		defer func() { e.cache.cancel(cacheRemaining) }()
+		defer func() { e.cs.cache.cancel(cacheRemaining) }()
 	}
 	giveBack := func(n int64) {
 		e.cs.releaseStored(n)
@@ -952,7 +951,7 @@ func (e *Engine) publishReceived(t receiveTicket, processed *processedContent, p
 	}
 	e.clipboard.rememberEcho(clipboardEcho, time.Now())
 	if t.hedge != nil {
-		t.hedge.committed.Store(true)
+		t.hedge.markCommitted()
 	}
 	if t.relay != nil {
 		t.relay.committed = true

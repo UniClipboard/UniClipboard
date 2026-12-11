@@ -99,7 +99,7 @@ func TestReceiveBetweenEngines(t *testing.T) {
 		t.Fatalf("file = %+v", file)
 	}
 	path, err := b.e.LocalFilePath(bg, lease.LeaseID, file.ID)
-	if err != nil || !strings.HasPrefix(path, b.e.cache.dir+string(filepath.Separator)) {
+	if err != nil || !strings.HasPrefix(path, b.e.cs.cache.dir+string(filepath.Separator)) {
 		t.Fatalf("LocalFilePath = %q, %v", path, err)
 	}
 	if got, _ := os.ReadFile(path); string(got) != "file body" {
@@ -265,12 +265,12 @@ func TestReceiverHonoursItsOwnSettings(t *testing.T) {
 	id, _ := submit(a.e, h)
 	waitSend(t, a.e, id)
 	r := waitReceived(t, b.e, 1)[0]
-	if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != PartFile || stored(b.e) != 0 || b.e.cache.bytes.Load() != 4 {
+	if len(r.Content.Parts) != 1 || r.Content.Parts[0].Kind != PartFile || stored(b.e) != 0 || b.e.cs.cachedBytes() != 4 {
 		t.Fatalf("received = %+v stored=%d", r.Content.Parts, stored(b.e))
 	}
 	sendText(t, a, b, "only text")
 	time.Sleep(200 * time.Millisecond)
-	if len(received(b.e)) != 1 || stored(b.e) != 0 || b.e.cache.bytes.Load() != 4 {
+	if len(received(b.e)) != 1 || stored(b.e) != 0 || b.e.cs.cachedBytes() != 4 {
 		t.Fatalf("filtered-out clip was kept or leaked quota: stored=%d", stored(b.e))
 	}
 
@@ -322,7 +322,7 @@ func TestReceivedFilesAreRemovedWithTheirContent(t *testing.T) {
 	}
 	eventually(t, "files removed after the last owner releases them", func() bool {
 		_, err := os.Stat(path)
-		return os.IsNotExist(err) && b.e.cache.bytes.Load() == 0
+		return os.IsNotExist(err) && b.e.cs.cachedBytes() == 0
 	})
 }
 

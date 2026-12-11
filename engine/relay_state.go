@@ -184,21 +184,21 @@ func (s *relayReceiveState) deferScan(trigger string) {
 const maxOnlineRelaySends = 4
 
 // acquireOnlineSend admits one online hedge or continuation and keeps its
-// content alive until releaseOnlineSend. Engine.mu orders the slot and reference.
+// content alive until releaseOnlineSend. The coordinator owns the slot.
 func (r *relayCoordinator) acquireOnlineSend(c *contentObj) bool {
-	r.e.mu.Lock()
-	defer r.e.mu.Unlock()
+	r.onlineMu.Lock()
+	defer r.onlineMu.Unlock()
 	if r.onlineSends >= maxOnlineRelaySends {
 		return false
 	}
 	r.onlineSends++
-	r.e.cs.retain(c)
+	r.content.retain(c)
 	return true
 }
 
 func (r *relayCoordinator) releaseOnlineSend(c *contentObj) {
-	r.e.cs.unref(c)
-	r.e.mu.Lock()
+	r.content.unref(c)
+	r.onlineMu.Lock()
 	r.onlineSends--
-	r.e.mu.Unlock()
+	r.onlineMu.Unlock()
 }

@@ -315,9 +315,7 @@ func (e *Engine) stopRun(ctx context.Context) error {
 	if e.relay != nil {
 		e.relay.stop()
 	}
-	if e.enrich != nil {
-		e.enrich.stop()
-	}
+	e.enrich.stop()
 	if done != nil {
 		select {
 		case <-done:
@@ -423,7 +421,7 @@ func (e *Engine) finalize() {
 	e.mu.Lock()
 	subs := e.events.detachAll()
 	e.lifecycle.markClosed()
-	e.receives.clear() // their content goes with dropContent
+	e.receives.clear() // the content store cleans up their content
 	e.hist.stopSweep()
 	e.mu.Unlock()
 	for _, s := range subs {
@@ -433,10 +431,7 @@ func (e *Engine) finalize() {
 		e.perf.stop(e)
 	}
 	e.pluginRegistry.close(context.Background())
-	e.dropContent()
-	if e.cache != nil {
-		_ = e.cache.root.Close()
-	}
+	e.cs.close()
 	_ = os.RemoveAll(e.recvDir())
 	storageErr := errors.Join(e.audit.Close(), e.st.Close())
 	lockErr := errors.Join(e.pluginRegistry.releaseDirectories(), e.lock.release())

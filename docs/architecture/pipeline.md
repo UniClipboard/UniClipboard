@@ -43,6 +43,7 @@ paths:
   - engine/hedge_receive.go
   - internal/wire/hedge.go
   - engine/relay.go
+  - engine/relay_dependencies.go
   - engine/relay_state.go
   - engine/relay_shared.go
   - internal/relayclient/shared.go
@@ -272,10 +273,11 @@ import, and it does not change clean-install or Desktop policy.
 - The SDK entry points translate input into a private submission command. The submission registry owns request matching, retained results, and capacity and expiry of those results. Dispatch prepares targets, rechecks live sync settings before publication, and releases sends after publishing the result and any Operation reference. For public request IDs, callers can read this result through `GetSubmission`.
 - The operation table owns the retained operation and request indexes, shared capacity and expiry. Prepared sends reserve a hidden operation. The Engine resolves that reservation after publishing submission and history state under `Engine.mu`. A full operation table can omit receive progress without blocking delivery.
 - The clipboard component owns the observation version, active ticket, last completion, peer echo window, and per-peer automatic apply sequence. Observation and application acquire the clipboard admission lock before `Engine.mu`. Received and history applications share ticket issuance and completion. The receipt owns its application state and pin.
-- P2P, LAN Direct, Relay, and channel adapters use shared receive admission. The receive component owns in-flight deduplication claims, receipt slots, and receipt expiry. Publication takes `commitGate`, `publishMu`, the history writer lock when needed, then `Engine.mu`. It rechecks authorization and policy, selects a slot, writes durable success, and publishes the receipt before releasing readers. `publishReceived` owns this sequence after content preparation and host storage callbacks finish.
-- The content store owns reservations, content references, and the shared budget calculation over transient bytes, the history ledger, and cached files. History plans durable record eviction using that budget and its cleanup policy. A history record, a receipt, and a lease can release their references independently.
+- P2P, LAN Direct, Relay, and channel adapters use shared receive admission. The receive component owns ordinary and hedged transfer claims, receipt slots, and expiry. It retains a discarded hedge claim until both routes and the durable discard attempt finish. Engine coordinates the durable record and transport notices. Publication takes `commitGate`, `publishMu`, the history writer lock when needed, then `Engine.mu`. It rechecks authorization and policy, selects a slot, writes durable success, and publishes the receipt before releasing readers. `publishReceived` owns this sequence after content preparation and host storage callbacks finish.
+- The content store owns reservations, content references, and the managed file cache from open through shutdown. It calculates the shared budget over transient bytes, the history ledger, and cached files. The cache tracks pending-file reservations, committed bytes, and clipboard pins. History selects eligible records for eviction. A history record, a receipt, and a lease can release their references independently.
 - The plugin registry owns the running instances, capability indexes, and per-instance directory locks. The activation lock serializes live start, replacement, and removal. Engine publishes successful changes with the matching settings and events under its state lock.
-- The Relay coordinator bounds concurrent online hedge and continuation sends. Each admitted send holds a content reference. Cleanup drops that reference before releasing the slot.
+- The Relay coordinator owns the online send slots shared by hedge and continuation. Each admitted send holds a content reference. Cleanup drops that reference before releasing the slot. Slot accounting has its own lock. Relay reads the projected runtime settings and enters shared receive and peer authorization through callbacks.
+- The enrichment scheduler owns its queues and workers. It starts a worker when the first eligible task arrives in a run and drains workers when that run stops. Engine executes the task with the appropriate history, lease, plugin, and publication operations.
 
 ## Invariants
 

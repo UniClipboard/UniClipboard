@@ -69,13 +69,12 @@ type Engine struct {
 	publishMu  sync.RWMutex
 
 	cs        *contentStore
-	cache     *fileCache
 	hist      *history
 	receives  receiveState
 	catchup   catchupState // guarded by mu
 	clipboard clipboardState
 
-	enrich      *enrichmentScheduler
+	enrich      enrichmentScheduler
 	relay       *relayCoordinator
 	submissions submissionRegistry
 }
@@ -238,8 +237,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		}),
 		hist: hist,
 	}
-	e.relay = newRelayCoordinator(e, opts.RelayAuth, opts.relayClient, opts.configureRelayClient)
-	e.enrich = newEnrichmentScheduler(e)
+	e.initRelay(opts.RelayAuth, opts.relayClient, opts.configureRelayClient)
 	if !opts.MigrationMode {
 		if rec, aerr := openEngineAudit(opts.DataDir, opts.Audit, func() { e.commit(EventAudit) }); aerr != nil {
 			if e.log != nil {
@@ -264,24 +262,20 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		cacheDir = filepath.Join(opts.DataDir, "inbox", "file-cache")
 	}
 	endCache := startuptrace.Phase(ctx, "cache_open")
-	cache, cacheErr := openFileCache(cacheDir, st)
+	cacheErr := e.cs.openCache(cacheDir, st)
 	endCache(cacheErr)
 	if cacheErr != nil {
 		_ = e.Close(context.WithoutCancel(ctx))
 		return nil, newErr(CodeUnavailable, "cannot open default file cache")
 	}
-	e.cache, e.cs.cache = cache, cache
 	e.sweepLAN()
 	if opts.DeferFileCleanup || opts.MigrationMode {
-		cache.deferStartup = true
-		for id := range cache.files {
-			cache.startupHeld[id] = true
-		}
+		e.cs.cache.deferCleanup()
 	} else {
 		endCleanup := startuptrace.Phase(ctx, "startup_cleanup")
 		e.cleanupHistory()
 		e.reserveStored(0, false)
-		e.reapCachedFiles()
+		e.cs.reapCachedFiles()
 		endCleanup(nil)
 	}
 	e.logf(slog.LevelInfo, "engine created")

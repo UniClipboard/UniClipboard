@@ -109,7 +109,7 @@ func (e *Engine) planCacheReclamation(seq int64, excluded []string, selected map
 		return 0, false, err
 	}
 	for id, total := range refs {
-		bytes := e.cache.reclaimableSize(id)
+		bytes := e.cs.cache.reclaimableSize(id)
 		if bytes == 0 {
 			continue
 		}
@@ -185,7 +185,7 @@ func (e *Engine) cleanupHistoryLocked(keep int64, auditGen int64) (ids []string)
 	e.auditHistoryCleanup(auditGen, expired, audit.ReasonHistoryRetention)
 	e.auditHistoryCleanup(auditGen, overLimit, audit.ReasonHistoryCountLimit)
 	h.refresh(e.st)
-	e.reapCachedFiles()
+	e.cs.reapCachedFiles()
 	return ids
 }
 
@@ -202,17 +202,10 @@ func (e *Engine) cleanupHistory() {
 	}
 }
 
-// reserveCachedFiles prepares the cache ledger for a pending receive. The
-// shared storage reservation counts these bytes with the other received parts.
-func (e *Engine) reserveCachedFiles(n int64) bool {
-	e.reapCachedFiles()
-	return e.cache.reserve(n)
-}
-
 // oldestReclaimableCacheHistory finds an older eligible item that can free
 // private cache bytes. The caller holds hist.mu while selecting and deleting.
 func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string {
-	if e.cache == nil || e.cs.cachedBytes() == 0 {
+	if e.cs.cachedBytes() == 0 {
 		return before.ID
 	}
 	excluded := e.hist.cleanup.ExcludedTags
@@ -230,16 +223,10 @@ func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string 
 			continue
 		}
 		for _, p := range item.Parts {
-			if id, ok := strings.CutPrefix(p.Ref, "cache:"); ok && e.cache.reclaimable(id, excluded) {
+			if id, ok := strings.CutPrefix(p.Ref, "cache:"); ok && e.cs.cache.reclaimable(id, excluded) {
 				return candidate.ID
 			}
 		}
 	}
 	return before.ID
-}
-
-func (e *Engine) reapCachedFiles() {
-	if e.cache != nil {
-		e.cache.reap()
-	}
 }

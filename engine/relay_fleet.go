@@ -95,7 +95,7 @@ func (r *relayCoordinator) outboundClient(ctx context.Context, route store.Relay
 }
 
 func (r *relayCoordinator) makeClient(origin, accessKey string) (*relayclient.Client, error) {
-	cfg := relayclient.Config{BaseURL: origin, Logger: r.e.log, AccessKey: accessKey}
+	cfg := relayclient.Config{BaseURL: origin, Logger: r.log, AccessKey: accessKey}
 	if auth := r.auth; auth != nil {
 		cfg.AccessKey = ""
 		cfg.AccessKeyProvider = func() (string, bool) { return auth.AccessKey(origin) }
@@ -138,7 +138,7 @@ func (r *relayCoordinator) startMailboxLocked(cli *relayclient.Client, id string
 }
 
 func (r *relayCoordinator) ensureMailbox(cli *relayclient.Client) *relayMailbox {
-	id, err := relaycrypto.DeriveMailboxID(cli.Origin(), r.e.ident.Public())
+	id, err := relaycrypto.DeriveMailboxID(cli.Origin(), r.ident.Public())
 	if err != nil {
 		return nil
 	}
@@ -197,7 +197,7 @@ func (r *relayCoordinator) runRelayFleet(ctx context.Context) {
 		}
 		if preferred != previousOrigin || !slices.Equal(trusted, previousTrusted) {
 			previousOrigin, previousTrusted = preferred, trusted
-			r.pushProfiles()
+			r.peers.pushProfiles()
 		}
 		select {
 		case <-ctx.Done():
@@ -208,7 +208,7 @@ func (r *relayCoordinator) runRelayFleet(ctx context.Context) {
 }
 
 func (r *relayCoordinator) reconcileFleetMailboxes(ctx context.Context, preferred string, trusted []string) {
-	mailboxes, err := r.e.st.OfficialRelayMailboxes()
+	mailboxes, err := r.store.OfficialRelayMailboxes()
 	if err != nil {
 		return
 	}
@@ -224,10 +224,10 @@ func (r *relayCoordinator) reconcileFleetMailbox(ctx context.Context, origin str
 	allowed := relayclient.ValidateOfficialPeerOrigin(origin, trusted) == nil
 	switch {
 	case allowed && deadline != 0:
-		_ = r.e.st.RememberOfficialRelayMailbox(origin)
+		_ = r.store.RememberOfficialRelayMailbox(origin)
 	case !allowed && trusted != nil && deadline == 0:
 		var err error
-		deadline, err = r.e.st.RelayMailboxDrain(origin, time.Now().Add(relaycrypto.MaxTTL).UnixMilli())
+		deadline, err = r.store.RelayMailboxDrain(origin, time.Now().Add(relaycrypto.MaxTTL).UnixMilli())
 		if err != nil {
 			return
 		}
@@ -266,12 +266,12 @@ func (r *relayCoordinator) mailboxForEnvelope(env relaycrypto.Envelope) *relayMa
 	if len(mailboxes) == 1 {
 		return mailboxes[0]
 	}
-	device, err := r.e.st.Device(env.SenderID)
+	device, err := r.store.Device(env.SenderID)
 	if err != nil || device.Trust != store.TrustTrusted {
 		return nil
 	}
 	for _, mb := range mailboxes {
-		if _, err := relaycrypto.VerifyEnvelope(mb.client.Origin(), env, r.e.ident.DeviceID(), device.PublicKey, time.Now()); err == nil {
+		if _, err := relaycrypto.VerifyEnvelope(mb.client.Origin(), env, r.ident.DeviceID(), device.PublicKey, time.Now()); err == nil {
 			return mb
 		}
 	}
@@ -321,23 +321,23 @@ func (r *relayCoordinator) provideFleetRelayProfile(peerID string, multiOrigin b
 		mailboxID = mb.id
 	}
 	profile, ok := r.registerRelayProfile(ctx, peerID, cli, mailboxID, limit)
-	if ok && official && r.e.st.RememberOfficialRelayMailbox(cli.Origin()) != nil {
+	if ok && official && r.store.RememberOfficialRelayMailbox(cli.Origin()) != nil {
 		return plugin.RelayProfile{}, false
 	}
 	if ok && multiOrigin {
-		profile.Signature = base64.RawURLEncoding.EncodeToString(r.e.ident.SignRelayProfile(relayProfilePayload(peerID, profile)))
+		profile.Signature = base64.RawURLEncoding.EncodeToString(r.ident.SignRelayProfile(relayProfilePayload(peerID, profile)))
 	}
 	return profile, ok
 }
 
 func (r *relayCoordinator) onFleetRelayProfile(peerID string, prof plugin.RelayProfile, multiOrigin bool) {
-	d, err := r.e.st.Device(peerID)
+	d, err := r.store.Device(peerID)
 	if err != nil || d.Trust != store.TrustTrusted {
 		return
 	}
 	if multiOrigin {
 		signature, err := base64.RawURLEncoding.DecodeString(prof.Signature)
-		if err != nil || !identity.VerifyRelayProfile(d.PublicKey, relayProfilePayload(r.e.ident.DeviceID(), prof), signature) {
+		if err != nil || !identity.VerifyRelayProfile(d.PublicKey, relayProfilePayload(r.ident.DeviceID(), prof), signature) {
 			return
 		}
 	}
@@ -363,11 +363,11 @@ func (r *relayCoordinator) applyPendingRelayProfiles(trusted []string) {
 	}
 	r.control.profileMu.Unlock()
 	for _, id := range changed {
-		r.e.deviceChanged(id)
+		r.peers.deviceChanged(id)
 	}
 }
 
 func (r *relayCoordinator) savePeerRelayRoute(route store.RelayRoute) bool {
-	device, err := r.e.st.Device(route.DeviceID)
-	return err == nil && device.Trust == store.TrustTrusted && r.e.st.UpsertRelayRoute(route) == nil
+	device, err := r.store.Device(route.DeviceID)
+	return err == nil && device.Trust == store.TrustTrusted && r.store.UpsertRelayRoute(route) == nil
 }

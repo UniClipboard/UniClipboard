@@ -2,7 +2,7 @@ package engine
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -33,50 +33,73 @@ type fileCache struct {
 	deferStartup bool
 }
 
-func openFileCache(directory string, st *store.Store) (*fileCache, error) {
+func (cs *contentStore) openCache(directory string, st *store.Store) error {
 	dir, err := filepath.Abs(directory)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if info, err := os.Lstat(dir); err == nil && info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("default cache must not use symlinks")
+		return errors.New("default cache must not use symlinks")
 	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
-		return nil, err
+		return err
 	}
 	resolved, err := paths.EvalSymlinks(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil || resolved != abs {
-		return nil, fmt.Errorf("default cache must not use symlinks")
+		return errors.New("default cache must not use symlinks")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	info, err := os.Stat(dir)
 	if err != nil {
 		_ = root.Close()
-		return nil, err
+		return err
 	}
 	c := &fileCache{root: root, dir: dir, identity: info, st: st, files: map[string]store.CachedFile{}, held: map[string]int{}, startupHeld: map[string]bool{}}
 	rows, err := st.CachedFiles()
 	if err != nil {
 		_ = root.Close()
-		return nil, err
+		return err
 	}
 	for _, f := range rows {
 		if len(f.ID) != 32 || strings.Trim(f.ID, "0123456789abcdef") != "" || f.Name != wire.SafeName(f.Name) {
 			_ = root.Close()
-			return nil, fmt.Errorf("invalid cache identity")
+			return errors.New("invalid cache identity")
 		}
 		c.files[f.ID] = f
 		c.bytes.Add(f.Size)
 	}
-	return c, nil
+	cs.cache = c
+	return nil
 }
+
+// reserveCachedFiles tracks pending received bytes separately from committed cache bytes.
+func (cs *contentStore) reserveCachedFiles(n int64) bool {
+	cs.reapCachedFiles()
+	return cs.cache.reserve(n)
+}
+
+func (cs *contentStore) reapCachedFiles() {
+	if cs.cache != nil {
+		cs.cache.reap()
+	}
+}
+
+func (c *fileCache) deferCleanup() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deferStartup = true
+	for id := range c.files {
+		c.startupHeld[id] = true
+	}
+}
+
 func (c *fileCache) path(f store.CachedFile) string { return filepath.Join(c.dir, f.ID, f.Name) }
 func (c *fileCache) safe() bool {
 	info, err := os.Lstat(c.dir)
@@ -175,7 +198,7 @@ func (c *fileCache) promote(source, name string, size int64) (string, string, er
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.safe() {
-		return "", "", fmt.Errorf("default cache identity changed")
+		return "", "", errors.New("default cache identity changed")
 	}
 	id := randHex(16)
 	name = wire.SafeName(name)
@@ -217,7 +240,7 @@ func (c *fileCache) promote(source, name string, size int64) (string, string, er
 	}
 	for _, path := range []string{id, "."} {
 		if !c.safe() {
-			return fail(fmt.Errorf("default cache identity changed"))
+			return fail(errors.New("default cache identity changed"))
 		}
 		if err := syncImportDirectory(filepath.Join(c.dir, path)); err != nil {
 			return fail(err)
@@ -249,7 +272,7 @@ func (e *Engine) finalizeReceivedFiles(ctx context.Context, c *contentObj) *Erro
 		}
 		size := p.desc.Size
 		if e.cs.receivedFiles.file == nil {
-			id, path, err := e.cache.promote(p.path, p.desc.Name, size)
+			id, path, err := e.cs.cache.promote(p.path, p.desc.Name, size)
 			p.cache = id
 			if err != nil {
 				return newErr(CodeUnavailable, "cannot retain received file")
@@ -328,7 +351,10 @@ func (e *Engine) GetFileCacheState(ctx context.Context) (FileCacheState, error) 
 		return FileCacheState{}, err
 	}
 	defer release()
-	c := e.cache
+	return e.cs.cache.snapshot(), nil
+}
+
+func (c *fileCache) snapshot() FileCacheState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := FileCacheState{Scope: "default_directory_only", StoredBytes: c.bytes.Load(), ReservedBytes: c.reserved, Files: []CacheFileState{}}
@@ -336,7 +362,7 @@ func (e *Engine) GetFileCacheState(ctx context.Context) (FileCacheState, error) 
 		out.Files = append(out.Files, CacheFileState{ID: id, Size: f.Size, CompletedMs: f.CompletedMs, Available: f.Available, Held: c.held[id] > 0 || c.startupHeld[id]})
 	}
 	sort.Slice(out.Files, func(i, j int) bool { return out.Files[i].ID < out.Files[j].ID })
-	return out, nil
+	return out
 }
 
 // ReconcileClipboardFiles pins only default-cache paths currently on the clipboard.
@@ -347,14 +373,24 @@ func (e *Engine) ReconcileClipboardFiles(ctx context.Context, paths []string) er
 		return err
 	}
 	defer release()
-	c := e.cache
+	c := e.cs.cache
 	if c == nil {
 		return nil
 	}
+	if c.reconcileClipboard(paths) {
+		e.cleanupHistory()
+		e.reserveStored(0, false)
+	}
+	e.cs.reapCachedFiles()
+	return nil
+}
+
+func (c *fileCache) reconcileClipboard(clipboardPaths []string) bool {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	clear(c.startupHeld)
 	for id, f := range c.files {
-		for _, p := range paths {
+		for _, p := range clipboardPaths {
 			if p == c.path(f) {
 				c.startupHeld[id] = true
 			}
@@ -362,13 +398,7 @@ func (e *Engine) ReconcileClipboardFiles(ctx context.Context, paths []string) er
 	}
 	startup := c.deferStartup
 	c.deferStartup = false
-	c.mu.Unlock()
-	if startup {
-		e.cleanupHistory()
-		e.reserveStored(0, false)
-	}
-	e.reapCachedFiles()
-	return nil
+	return startup
 }
 
 func (c *fileCache) pinPath(path string) (string, bool) {

@@ -318,12 +318,12 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	changed := false
 	storageChanged := false
 	defer func() {
-		if changed && e.cache != nil {
+		if changed && e.cs.cache != nil {
 			e.cleanupHistory()
 			if storageChanged {
 				e.reserveStored(0, false)
 			}
-			e.reapCachedFiles()
+			e.cs.reapCachedFiles()
 		}
 	}()
 	defer func() {

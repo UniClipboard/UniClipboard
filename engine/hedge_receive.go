@@ -43,67 +43,136 @@ func (e *Engine) hasRecentDedup(k store.DedupKey) (bool, error) {
 	return e.st.HasDedup(k, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
 }
 
+// markDiscard orders user discard against publication under Engine.mu.
+func (d *hedgeReceive) markDiscard() bool {
+	if d.committed.Load() {
+		return false
+	}
+	d.discarded.Store(true)
+	return true
+}
+
+// beginDiscard cancels the routes while a durable discard is being recorded.
+func (d *hedgeReceive) beginDiscard() bool {
+	if d.discardRecorded || !d.markDiscard() {
+		return false
+	}
+	d.cancel()
+	return true
+}
+
+func (d *hedgeReceive) markCommitted() {
+	d.committed.Store(true)
+}
+
+func (s *receiveState) hedge(id hedgeIdentity) *hedgeReceive {
+	return s.hedged[id]
+}
+
+func (s *receiveState) hedgeCount() int {
+	return len(s.hedged)
+}
+
+// claimHedge joins an existing claim or checks for a durable outcome before
+// opening one. The caller holds Engine.mu through both checks.
+func (s *receiveState) claimHedge(id hedgeIdentity, view string, route uint8, open func() (*hedgeReceive, receiveResult)) (*hedgeReceive, receiveResult) {
+	d := s.hedge(id)
+	if d == nil {
+		if s.hedgeCount() >= maxHedgeReceives {
+			return nil, receiveRejected
+		}
+		for k := range s.ordinary {
+			if k.Source == id.sender && k.Transfer == id.transfer {
+				return nil, receiveRejected
+			}
+		}
+		var result receiveResult
+		d, result = open()
+		if result != receiveAdmitted {
+			return nil, result
+		}
+		if s.hedged == nil {
+			s.hedged = make(map[hedgeIdentity]*hedgeReceive)
+		}
+		s.hedged[id] = d
+	}
+	if d.view != view {
+		return nil, receiveConflictingView
+	}
+	if d.discarded.Load() {
+		return nil, receiveExplicitlyDiscarded
+	}
+	if d.routes&route != 0 {
+		return nil, receiveInFlight
+	}
+	d.routes |= route
+	return d, receiveAdmitted
+}
+
+func (s *receiveState) releaseHedge(id hedgeIdentity, d *hedgeReceive, route uint8) {
+	d.routes &^= route
+	if s.removeFinishedHedge(id, d) {
+		d.cancel()
+	}
+}
+
+func (s *receiveState) finishHedgeDiscard(id hedgeIdentity, d *hedgeReceive) {
+	d.discardRecorded = true
+	s.removeFinishedHedge(id, d)
+}
+
+func (s *receiveState) removeFinishedHedge(id hedgeIdentity, d *hedgeReceive) bool {
+	if d.routes != 0 || (d.discarded.Load() && !d.discardRecorded) || s.hedge(id) != d {
+		return false
+	}
+	delete(s.hedged, id)
+	return true
+}
+
+func (e *Engine) openHedge(id hedgeIdentity, view string) (*hedgeReceive, receiveResult) {
+	commit, discard := hedgeCommitKey(id, view), hedgeDiscardKey(id, view)
+	conflict, err := e.st.HasOtherDedupView(commit, discard.View, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
+	if err != nil {
+		return nil, receiveRejected
+	}
+	if conflict {
+		return nil, receiveConflictingView
+	}
+	seen, commitErr := e.hasRecentDedup(commit)
+	cancelled, discardErr := e.hasRecentDedup(discard)
+	if commitErr != nil || discardErr != nil {
+		return nil, receiveRejected
+	}
+	if cancelled {
+		return nil, receiveExplicitlyDiscarded
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	d := &hedgeReceive{view: view, ctx: ctx, cancel: cancel, auditGen: e.auditGeneration()}
+	if seen {
+		d.markCommitted()
+	}
+	return d, receiveAdmitted
+}
+
 func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeReceive, func(), receiveResult) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	d := e.receives.hedged[id]
-	if d == nil {
-		if len(e.receives.hedged) >= maxHedgeReceives {
-			return nil, nil, receiveRejected
-		}
-		for k := range e.receives.ordinary {
-			if k.Source == id.sender && k.Transfer == id.transfer {
-				return nil, nil, receiveRejected
-			}
-		}
-		commit, discard := hedgeCommitKey(id, view), hedgeDiscardKey(id, view)
-		conflict, err := e.st.HasOtherDedupView(commit, discard.View, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
-		if err != nil {
-			return nil, nil, receiveRejected
-		}
-		if conflict {
-			return nil, nil, receiveConflictingView
-		}
-		seen, commitErr := e.hasRecentDedup(commit)
-		cancelled, discardErr := e.hasRecentDedup(discard)
-		if commitErr != nil || discardErr != nil {
-			return nil, nil, receiveRejected
-		}
-		if cancelled {
-			return nil, nil, receiveExplicitlyDiscarded
-		}
-		ctx, cancel := context.WithCancel(context.Background())
-		d = &hedgeReceive{view: view, ctx: ctx, cancel: cancel, auditGen: e.auditGeneration()}
-		d.committed.Store(seen)
-		if e.receives.hedged == nil {
-			e.receives.hedged = make(map[hedgeIdentity]*hedgeReceive)
-		}
-		e.receives.hedged[id] = d
+	d, result := e.receives.claimHedge(id, view, route, func() (*hedgeReceive, receiveResult) {
+		return e.openHedge(id, view)
+	})
+	if result != receiveAdmitted {
+		return nil, nil, result
 	}
-	if d.view != view {
-		return nil, nil, receiveConflictingView
-	}
-	if d.discarded.Load() {
-		return nil, nil, receiveExplicitlyDiscarded
-	}
-	if d.routes&route != 0 {
-		return nil, nil, receiveInFlight
-	}
-	d.routes |= route
 	return d, func() {
 		e.mu.Lock()
-		defer e.mu.Unlock()
-		d.routes &^= route
-		if d.routes == 0 && (!d.discarded.Load() || d.discardRecorded) {
-			delete(e.receives.hedged, id)
-			d.cancel()
-		}
+		e.receives.releaseHedge(id, d, route)
+		e.mu.Unlock()
 	}, receiveAdmitted
 }
 
 func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 	e.mu.Lock()
-	d := e.receives.hedged[id]
+	d := e.receives.hedge(id)
 	if d != nil {
 		e.mu.Unlock()
 		if d.view != view {
@@ -116,7 +185,7 @@ func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 		e.mu.Lock()
 	}
 	defer e.mu.Unlock()
-	if current := e.receives.hedged[id]; current != nil {
+	if current := e.receives.hedge(id); current != nil {
 		if current != d {
 			return "pending"
 		}
@@ -130,7 +199,7 @@ func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 	if ok, err := e.hasRecentDedup(hedgeDiscardKey(id, view)); err == nil && ok {
 		return "discarded"
 	}
-	if e.receives.hedged[id] != nil {
+	if e.receives.hedge(id) != nil {
 		return "pending"
 	}
 	return "unknown"
@@ -138,7 +207,7 @@ func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 
 func (e *Engine) discardHedge(id hedgeIdentity, backend PluginID) {
 	e.mu.Lock()
-	d := e.receives.hedged[id]
+	d := e.receives.hedge(id)
 	e.mu.Unlock()
 	if d != nil {
 		e.discardHedgeClaim(id, d, backend)
@@ -147,21 +216,16 @@ func (e *Engine) discardHedge(id hedgeIdentity, backend PluginID) {
 
 func (e *Engine) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend PluginID) {
 	e.mu.Lock()
-	if d.committed.Load() || d.discardRecorded {
+	if !d.beginDiscard() {
 		e.mu.Unlock()
 		return
 	}
-	d.discarded.Store(true)
-	d.cancel()
 	e.mu.Unlock()
 	d.claim.Lock()
 	defer d.claim.Unlock()
 	defer func() {
 		e.mu.Lock()
-		d.discardRecorded = true
-		if d.routes == 0 && e.receives.hedged[id] == d {
-			delete(e.receives.hedged, id)
-		}
+		e.receives.finishHedgeDiscard(id, d)
 		e.mu.Unlock()
 	}()
 	if seen, err := e.hasRecentDedup(hedgeCommitKey(id, d.view)); err != nil || seen {

@@ -96,7 +96,7 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 	}
 	started := time.Now()
 	e := b.e
-	bridge := e.relay.handoffBridge(b.id)
+	bridge := e.relayHandoffBridge(b.id)
 	if bridge == nil {
 		return relaySendResult{}, false, nil
 	}

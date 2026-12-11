@@ -207,7 +207,7 @@ func (e *Engine) evictStoredHistory(includeCache bool) bool {
 	if err == nil {
 		h.dropUnreferenced(e.st, blobs)
 		h.refresh(e.st)
-		e.reapCachedFiles()
+		e.cs.reapCachedFiles()
 	}
 	h.mu.Unlock()
 	if err != nil {
@@ -490,7 +490,7 @@ func (e *Engine) commitPreparedHistoryLocked(ctx context.Context, pc *processedC
 		c.hist = h.blob
 	}
 	h.refresh(e.st)
-	e.reapCachedFiles()
+	e.cs.reapCachedFiles()
 	pc.policy.Tags = prepared.item.Tags
 	return evictions, nil
 }
@@ -720,9 +720,9 @@ func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj,
 		switch {
 		case sp.Kind == "file" && strings.HasPrefix(sp.Ref, "cache:"):
 			id := strings.TrimPrefix(sp.Ref, "cache:")
-			path, ok := e.cache.hold(id)
+			path, ok := e.cs.cache.hold(id)
 			if !ok {
-				e.cache.release(c.cached)
+				e.cs.cache.release(c.cached)
 				return nil, nil, newErr(CodeResourceExpired, "cached file content is unavailable")
 			}
 			p.desc.Kind, p.desc.Name, p.cache, p.path = PartFile, sp.Name, id, path
@@ -739,7 +739,7 @@ func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj,
 		case sp.Blob != "":
 			p.path = filepath.Join(h.dir, sp.Blob, "data")
 			if err := validateHistoryRepresentation(p, sp); err != nil {
-				e.cache.release(c.cached)
+				e.cs.cache.release(c.cached)
 				return nil, nil, err
 			}
 			c.blobs = append(c.blobs, sp.Blob)
@@ -748,7 +748,7 @@ func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj,
 		}
 		if sp.MIME == directory.MIME && sp.Ref != "" {
 			if json.Unmarshal([]byte(sp.Ref), &p.treeRoots) != nil {
-				e.cache.release(c.cached)
+				e.cs.cache.release(c.cached)
 				return nil, nil, newErr(CodeInvalidArgument, "invalid stored directory roots")
 			}
 		}
@@ -929,7 +929,7 @@ func (e *Engine) sweepTick() {
 	defer e.lifecycle.opWG.Done()
 	ids := e.hist.sweep(e.st)
 	e.auditExpiredHistory(auditGen, ids)
-	e.reapCachedFiles()
+	e.cs.reapCachedFiles()
 	e.cleanupHistory()
 	e.sweepLAN()
 	e.mu.Lock()
@@ -1043,7 +1043,7 @@ func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
 	if err == nil {
 		h.dropUnreferenced(e.st, blobs)
 		h.refresh(e.st)
-		e.reapCachedFiles()
+		e.cs.reapCachedFiles()
 	}
 	h.mu.Unlock()
 	if err != nil {
@@ -1060,7 +1060,7 @@ func (e *Engine) historyItem(it store.HistoryItem) HistoryItem {
 	for i, p := range it.Parts {
 		out.Parts[i].Available = true
 		if strings.HasPrefix(p.Ref, "cache:") {
-			out.Parts[i].Available = e.cache != nil && e.cache.available(strings.TrimPrefix(p.Ref, "cache:"))
+			out.Parts[i].Available = e.cs.cache != nil && e.cs.cache.available(strings.TrimPrefix(p.Ref, "cache:"))
 		}
 	}
 	return out

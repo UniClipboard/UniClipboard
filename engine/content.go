@@ -135,7 +135,7 @@ type receivedFileHooks struct {
 type contentStore struct {
 	inboxDir      string
 	receivedFiles receivedFileHooks
-	cache         *fileCache
+	cache         *fileCache // set during construction and kept through shutdown
 	mu            sync.Mutex
 	contents      map[ContentID]*contentObj
 	leases        map[LeaseID]*leaseRec
@@ -421,7 +421,7 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 	defer func() {
 		if !ok {
 			if len(c.cached) > 0 {
-				e.cache.release(c.cached)
+				cs.cache.release(c.cached)
 			}
 			cs.releaseStored(owned)
 			if c.dir != "" {
@@ -483,8 +483,8 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 				return ContentHandle{}, newErr(CodeInvalidArgument, "a file's size differs from the declared size")
 			}
 			p.src, p.meta, p.desc.Referenced = f.Source, meta, true
-			if source, ok := f.Source.(PersistentFileSource); ok && e.cache != nil {
-				if id, found := e.cache.pinPath(source.PersistentRef()); found {
+			if source, ok := f.Source.(PersistentFileSource); ok && cs.cache != nil {
+				if id, found := cs.cache.pinPath(source.PersistentRef()); found {
 					p.cache = id
 					c.cached = append(c.cached, id)
 				}
@@ -636,7 +636,7 @@ func (e *Engine) leasedLocked(lease LeaseID, part PartID) (*contentObj, *partRec
 
 // ContentReader streams the bytes of one part. Close it.
 type ContentReader struct {
-	e    *Engine
+	cs   *contentStore
 	c    *contentObj
 	mu   sync.Mutex
 	rc   io.ReadCloser
@@ -689,10 +689,10 @@ func (r *ContentReader) Close() error {
 	r.done = true
 	r.mu.Unlock()
 	err := r.rc.Close()
-	r.e.cs.mu.Lock()
-	delete(r.e.cs.readers, r)
-	dir := r.e.cs.unrefLocked(r.c)
-	r.e.cs.mu.Unlock()
+	r.cs.mu.Lock()
+	delete(r.cs.readers, r)
+	dir := r.cs.unrefLocked(r.c)
+	r.cs.mu.Unlock()
 	if dir != "" {
 		_ = os.RemoveAll(dir)
 	}
@@ -731,7 +731,7 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 		cs.unref(c)
 		return nil, oerr
 	}
-	r := &ContentReader{e: e, c: c, rc: rc}
+	r := &ContentReader{cs: cs, c: c, rc: rc}
 	cs.mu.Lock()
 	cs.readers[r] = struct{}{}
 	cs.mu.Unlock()
@@ -824,25 +824,27 @@ func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) 
 	return source.PersistentRef(), nil
 }
 
-// dropContent ends every read and deletes everything the engine stores. Leases
-// do not survive Close.
-func (e *Engine) dropContent() {
-	e.cs.mu.Lock()
-	rs := make([]*ContentReader, 0, len(e.cs.readers))
-	for r := range e.cs.readers {
+// close ends active reads, removes transient payloads, and closes the file cache.
+func (cs *contentStore) close() {
+	cs.mu.Lock()
+	rs := make([]*ContentReader, 0, len(cs.readers))
+	for r := range cs.readers {
 		rs = append(rs, r)
 	}
 	var dirs []string
-	for _, c := range e.cs.contents {
+	for _, c := range cs.contents {
 		if c.dir != "" {
 			dirs = append(dirs, c.dir)
 		}
 	}
-	e.cs.mu.Unlock()
+	cs.mu.Unlock()
 	for _, r := range rs {
 		r.abort()
 	}
 	for _, d := range dirs {
 		_ = os.RemoveAll(d)
+	}
+	if cs.cache != nil {
+		_ = cs.cache.root.Close()
 	}
 }

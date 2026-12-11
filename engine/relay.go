@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/store"
@@ -45,13 +46,21 @@ var handoffProbeTimeout = 3 * time.Second
 // relayCoordinator coordinates mailbox and receive lifecycles, including
 // transfers shared by HTTP and P2P handoff.
 type relayCoordinator struct {
-	e *Engine
+	store    relayStore
+	ident    *identity.Identity
+	log      *slog.Logger
+	content  relayContentRefs
+	dedupTTL time.Duration
+	runtime  func() relayRuntime
+	peers    relayPeerHooks
+	inbound  relayReceiveHooks
 
 	auth            RelayAuthProvider
 	clientOverride  *relayclient.Client
 	configureClient func(*relayclient.Config)
 
-	onlineSends int // guarded by Engine.mu
+	onlineMu    sync.Mutex
+	onlineSends int
 
 	// Admission checks the current mailbox and claims an assembly slot
 	// under the same lock, before stop can cancel and wait for the workers.
@@ -63,9 +72,9 @@ type relayCoordinator struct {
 }
 
 // relayAssemblyObserver reports progress and records P2P path evidence.
-type relayAssemblyObserver interface {
-	peerTransportPath(backendID PluginID, peerID string) string
-	updateReceiveProgress(id OperationID, bytesReceived int64, partIndex int)
+type relayAssemblyObserver struct {
+	peerTransportPath func(backendID PluginID, peerID string) string
+	updateProgress    func(id OperationID, bytesReceived int64, partIndex int)
 }
 
 type relayAssembly struct {
@@ -189,21 +198,6 @@ type relaySendResult struct {
 
 func asmKey(senderID, transferID string) string { return senderID + ":" + transferID }
 
-func newRelayCoordinator(e *Engine, auth RelayAuthProvider, override *relayclient.Client, configure func(*relayclient.Config)) *relayCoordinator {
-	return &relayCoordinator{
-		e: e, auth: auth, clientOverride: override, configureClient: configure,
-		control: relayMailboxControl{
-			registered: map[string]bool{},
-			fleetWake:  make(chan struct{}, 1),
-		},
-		receives: relayReceiveState{
-			assemblies: map[string]*relayAssembly{},
-			completed:  map[string]relayAssemblyOutcome{},
-		},
-		peerUpWake: map[string]map[chan struct{}]struct{}{},
-	}
-}
-
 // NotifyRelayAuthChanged wakes the relay SSE/catch-up backoff loop immediately
 // after host-managed relay credentials appear or change outside config.toml.
 func (e *Engine) NotifyRelayAuthChanged() {
@@ -261,14 +255,11 @@ func (e *Engine) RefreshRelay(ctx context.Context) error {
 }
 
 func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey string, maxBytes int64, fleet bool) {
-	r.e.mu.Lock()
-	up := r.e.lifecycle.netUp && r.e.lifecycle.life != LifecycleStopping && r.e.lifecycle.life != LifecycleStopped && r.e.lifecycle.life != LifecycleClosed
-	s := r.e.settings.value
-	r.e.mu.Unlock()
-	if !up || !s.Sync.Enabled || !s.Sync.Relay.Enabled {
+	runtime := r.runtime()
+	if !runtime.networkUp || !runtime.syncEnabled || !runtime.settings.Enabled {
 		return false, "", "", 0, false
 	}
-	u := strings.TrimSpace(s.Sync.Relay.URL)
+	u := strings.TrimSpace(runtime.settings.URL)
 	fleet = u == "" && r.fleetAuth() != nil
 	if u == "" && r.clientOverride != nil {
 		u = r.clientOverride.Origin()
@@ -276,7 +267,7 @@ func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey st
 	if u == "" {
 		u = relayclient.DefaultURL
 	}
-	return true, u, s.Sync.Relay.AccessKey, relayMaxBytes(s.Sync.Relay), fleet
+	return true, u, runtime.settings.AccessKey, relayMaxBytes(runtime.settings), fleet
 }
 
 func (r *relayCoordinator) profileDisabled() bool {
@@ -285,14 +276,12 @@ func (r *relayCoordinator) profileDisabled() bool {
 	if auth, ok := r.auth.(interface{ RelayConfiguredEnabled() bool }); ok {
 		return !auth.RelayConfiguredEnabled()
 	}
-	r.e.mu.Lock()
-	defer r.e.mu.Unlock()
-	return !r.e.settings.value.Sync.Relay.Enabled
+	return !r.runtime().settings.Enabled
 }
 
 func (r *relayCoordinator) pushDisabledProfile() {
 	if r.profileDisabled() {
-		r.pushProfiles()
+		r.peers.pushProfiles()
 	}
 }
 
@@ -349,7 +338,7 @@ func (r *relayCoordinator) reconcile() {
 		}
 	}
 	origin := cli.Origin()
-	mailboxID, err := relaycrypto.DeriveMailboxID(origin, r.e.ident.Public())
+	mailboxID, err := relaycrypto.DeriveMailboxID(origin, r.ident.Public())
 	if err != nil {
 		r.stop()
 		return
@@ -360,7 +349,7 @@ func (r *relayCoordinator) reconcile() {
 		changedMax := r.control.updateLimit(maxBytes)
 		r.mu.Unlock()
 		if changedMax {
-			r.pushProfiles()
+			r.peers.pushProfiles()
 		}
 		return
 	}
@@ -376,9 +365,7 @@ func (r *relayCoordinator) reconcile() {
 	}
 	r.wg.Wait()
 
-	r.e.mu.Lock()
-	baseCtx := r.e.lifecycle.runCtx
-	r.e.mu.Unlock()
+	baseCtx := r.runtime().runCtx
 	if baseCtx == nil {
 		return
 	}
@@ -393,7 +380,7 @@ func (r *relayCoordinator) reconcile() {
 		r.wg.Go(func() { r.runMailboxScan(ctx) })
 	}
 	r.mu.Unlock()
-	r.pushProfiles()
+	r.peers.pushProfiles()
 }
 
 // stop cancels the SSE subscription and all active inbound relay assemblies and waits.
@@ -412,10 +399,10 @@ func (r *relayCoordinator) stop() {
 	r.wg.Wait()
 }
 
-func (r *relayCoordinator) pushProfiles() {
-	r.e.mu.Lock()
-	procs := append([]*peerProcBackend(nil), r.e.pluginRegistry.peerBackends...)
-	r.e.mu.Unlock()
+func (e *Engine) pushRelayProfiles() {
+	e.mu.Lock()
+	procs := append([]*peerProcBackend(nil), e.pluginRegistry.peerBackends...)
+	e.mu.Unlock()
 	for _, pp := range procs {
 		if bridge, ok := pp.pb.(plugin.PeerRelayBridge); ok {
 			bridge.PushRelayProfiles()
@@ -430,12 +417,12 @@ func (r *relayCoordinator) provideRelayProfile(peerID string) (plugin.RelayProfi
 }
 
 func (r *relayCoordinator) registerRelayProfile(ctx context.Context, peerID string, cli *relayclient.Client, mailboxID string, maxBytes int64) (plugin.RelayProfile, bool) {
-	d, err := r.e.st.Device(peerID)
+	d, err := r.store.Device(peerID)
 	if err != nil || d.Trust != store.TrustTrusted {
 		return plugin.RelayProfile{}, false
 	}
 	origin := cli.Origin()
-	tok, err := r.e.st.RelayToken(peerID, origin)
+	tok, err := r.store.RelayToken(peerID, origin)
 	if errors.Is(err, store.ErrRelayTokenNotFound) {
 		rawTok, gerr := relaycrypto.NewDeliveryToken()
 		if gerr != nil {
@@ -449,10 +436,10 @@ func (r *relayCoordinator) registerRelayProfile(ctx context.Context, peerID stri
 			Epoch:         1,
 			CreatedMs:     time.Now().UnixMilli(),
 		}
-		if uerr := r.e.st.UpsertRelayToken(tok); uerr != nil {
+		if uerr := r.store.UpsertRelayToken(tok); uerr != nil {
 			return plugin.RelayProfile{}, false
 		}
-		tok, err = r.e.st.RelayToken(peerID, origin)
+		tok, err = r.store.RelayToken(peerID, origin)
 	}
 	if err != nil || tok.DeliveryToken == "" {
 		return plugin.RelayProfile{}, false
@@ -463,8 +450,10 @@ func (r *relayCoordinator) registerRelayProfile(ctx context.Context, peerID stri
 	already := r.control.registered[regKey]
 	r.mu.Unlock()
 	if !already {
-		if err := cli.RegisterSender(ctx, r.e.ident, mailboxID, tok.TokenHash, maxBytes); err != nil {
-			r.e.logf(slog.LevelWarn, "relay sender registration failed")
+		if err := cli.RegisterSender(ctx, r.ident, mailboxID, tok.TokenHash, maxBytes); err != nil {
+			if r.log != nil {
+				r.log.Warn("pipeline.failed")
+			}
 			return plugin.RelayProfile{}, false
 		}
 		r.noteRegistered(cli, origin, regKey)
@@ -517,7 +506,9 @@ func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof
 		return
 	}
 	if !relayRouteAllowed(cli, route, trusted, official) {
-		r.e.logf(slog.LevelWarn, "relay peer profile origin mismatch")
+		if r.log != nil {
+			r.log.Warn("pipeline.failed")
+		}
 		return
 	}
 	r.control.profileMu.Lock()
@@ -530,7 +521,7 @@ func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof
 	saved := current && r.savePeerRelayRoute(route)
 	r.control.profileMu.Unlock()
 	if saved {
-		r.e.deviceChanged(peerID)
+		r.peers.deviceChanged(peerID)
 	}
 }
 
@@ -546,7 +537,7 @@ func (r *relayCoordinator) queuePeerRelayRoute(cli *relayclient.Client, route st
 
 func (r *relayCoordinator) withdrawPeerProfile(peerID string) {
 	if r.deletePeerRelayRoute(peerID) {
-		r.e.deviceChanged(peerID)
+		r.peers.deviceChanged(peerID)
 	}
 }
 
@@ -556,7 +547,7 @@ func (r *relayCoordinator) deletePeerRelayRoute(peerID string) bool {
 	r.mu.Lock()
 	delete(r.control.pendingProfiles, peerID)
 	r.mu.Unlock()
-	deleted, err := r.e.st.DeleteRelayRoute(peerID)
+	deleted, err := r.store.DeleteRelayRoute(peerID)
 	return err == nil && deleted
 }
 
@@ -567,7 +558,7 @@ func (r *relayCoordinator) routeReady(peerID string) bool {
 	if !ok {
 		return false
 	}
-	route, err := r.e.st.RelayRoute(peerID)
+	route, err := r.store.RelayRoute(peerID)
 	if err != nil {
 		return false
 	}
@@ -576,7 +567,7 @@ func (r *relayCoordinator) routeReady(peerID string) bool {
 }
 
 func (r *relayCoordinator) currentPeerRoute(planned store.RelayRoute) (store.RelayRoute, bool) {
-	current, err := r.e.st.RelayRoute(planned.DeviceID)
+	current, err := r.store.RelayRoute(planned.DeviceID)
 	return current, err == nil && current.RelayOrigin == planned.RelayOrigin && current.MailboxID == planned.MailboxID &&
 		current.DeliveryToken == planned.DeliveryToken && current.Epoch == planned.Epoch
 }
@@ -594,7 +585,7 @@ func (r *relayCoordinator) revokePeer(deviceID string, dropToken bool) {
 		return
 	}
 	r.deletePeerRelayRoute(deviceID)
-	tokens, err := r.e.st.DeleteRelayTokens(deviceID)
+	tokens, err := r.store.DeleteRelayTokens(deviceID)
 	if err != nil {
 		return
 	}
@@ -606,7 +597,7 @@ func (r *relayCoordinator) revokePeer(deviceID string, dropToken bool) {
 		delete(r.control.registered, tok.RelayOrigin+":"+tok.TokenHash)
 		r.mu.Unlock()
 		if mb != nil {
-			_ = mb.client.RevokeSender(revCtx, r.e.ident, mb.id, tok.TokenHash)
+			_ = mb.client.RevokeSender(revCtx, r.ident, mb.id, tok.TokenHash)
 		}
 	}
 }
@@ -629,7 +620,7 @@ func (r *relayCoordinator) runLoop(mb *relayMailbox) {
 		// SubscribeEvents logs the outcome before the reconnect loop continues.
 		// A mailbox listing recovers disconnect gaps. Replay frames would
 		// be indistinguishable from live announcements and bypass catch-up.
-		_ = cli.SubscribeEventsWithReady(ctx, r.e.ident, mailboxID, "", func() {
+		_ = cli.SubscribeEventsWithReady(ctx, r.ident, mailboxID, "", func() {
 			r.requestMailboxScan("reconnect")
 		}, func(ev relayclient.SSEEvent) error {
 			r.handleSSEEvent(ctx, cli, mailboxID, origin, ev)
@@ -681,7 +672,7 @@ func (r *relayCoordinator) noteRegistered(cli *relayclient.Client, origin, key s
 }
 
 func (r *relayCoordinator) ensureRegisteredTokens(ctx context.Context, cli *relayclient.Client, mailboxID, origin string) {
-	toks, err := r.e.st.RelayTokens()
+	toks, err := r.store.RelayTokens()
 	if err != nil {
 		return
 	}
@@ -693,12 +684,12 @@ func (r *relayCoordinator) ensureRegisteredTokens(ctx context.Context, cli *rela
 		if tok.RelayOrigin != origin {
 			continue
 		}
-		d, derr := r.e.st.Device(tok.DeviceID)
+		d, derr := r.store.Device(tok.DeviceID)
 		if derr != nil || d.Trust != store.TrustTrusted {
 			continue
 		}
 		regCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		rerr := cli.RegisterSender(regCtx, r.e.ident, mailboxID, tok.TokenHash, maxBytes)
+		rerr := cli.RegisterSender(regCtx, r.ident, mailboxID, tok.TokenHash, maxBytes)
 		cancel()
 		if rerr == nil {
 			r.noteRegistered(cli, origin, origin+":"+tok.TokenHash)
@@ -710,10 +701,10 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 	switch ev.Event {
 	case "transfer_single_ready", "transfer_announced":
 		if ev.Envelope == nil {
-			relayclient.LogReceiveStep(ctx, r.e.log, ev.Event, "ignored", nil, slog.String("relay_code", "invalid_response"))
+			relayclient.LogReceiveStep(ctx, r.log, ev.Event, "ignored", nil, slog.String("relay_code", "invalid_response"))
 			return
 		}
-		relayclient.LogReceiveStep(ctx, r.e.log, ev.Event, "succeeded", nil)
+		relayclient.LogReceiveStep(ctx, r.log, ev.Event, "succeeded", nil)
 		bm, err := relaycrypto.DecodeBitmap(ev.AvailableBitmap, ev.Envelope.TotalChunks)
 		if err != nil {
 			bm, _ = relaycrypto.NewBitmap(ev.Envelope.TotalChunks)
@@ -721,7 +712,7 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		r.admitAssembly(ctx, cli, mailboxID, origin, *ev.Envelope, bm, ev.InlineChunk, DeliveryLive)
 	case "chunk_ready":
 		if ev.TransferID == "" {
-			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
+			relayclient.LogReceiveStep(ctx, r.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
 			return
 		}
 		r.mu.Lock()
@@ -735,16 +726,16 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		if asm == nil {
 			r.mu.Unlock()
 			// Announced before we connected; poll to pick up envelope.
-			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "catch_up", nil)
+			relayclient.LogReceiveStep(ctx, r.log, "chunk_ready", "catch_up", nil)
 			r.requestMailboxScan("reconnect")
 			return
 		}
 		asm.mu.Lock()
 		r.mu.Unlock()
 		if ev.ChunkIndex == nil {
-			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
+			relayclient.LogReceiveStep(ctx, r.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
 		} else if *ev.ChunkIndex == 0 {
-			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "succeeded", nil)
+			relayclient.LogReceiveStep(ctx, r.log, "chunk_ready", "succeeded", nil)
 		}
 		if ev.ChunkIndex != nil && *ev.ChunkIndex >= 0 && *ev.ChunkIndex < asm.ve.Envelope.TotalChunks {
 			index := *ev.ChunkIndex
@@ -777,10 +768,10 @@ func (a *relayAssembly) mergeRelayAvailability(bitmap []byte) {
 	}
 }
 
-func (r *relayCoordinator) handoffBridge(backendID PluginID) plugin.PeerRelayHandoffBridge {
-	r.e.mu.Lock()
-	procs := append([]*peerProcBackend(nil), r.e.pluginRegistry.peerBackends...)
-	r.e.mu.Unlock()
+func (e *Engine) relayHandoffBridge(backendID PluginID) plugin.PeerRelayHandoffBridge {
+	e.mu.Lock()
+	procs := append([]*peerProcBackend(nil), e.pluginRegistry.peerBackends...)
+	e.mu.Unlock()
 	for _, pp := range procs {
 		if backendID != "" && pp.id != backendID {
 			continue
@@ -793,7 +784,7 @@ func (r *relayCoordinator) handoffBridge(backendID PluginID) plugin.PeerRelayHan
 }
 
 func (r *relayCoordinator) sendClipAck(backendID PluginID, peerID, transferID, status string) {
-	if hb := r.handoffBridge(backendID); hb != nil {
+	if hb := r.peers.handoffBridge(backendID); hb != nil {
 		hb.SendRelayClipAck(peerID, transferID, status)
 	}
 }
@@ -854,7 +845,7 @@ func (r *relayCoordinator) recordAssemblyOutcome(env relaycrypto.Envelope, resul
 // loadAssemblyOutcome is also used as a mailbox scan hint. The caller must
 // verify the envelope and current authorization before using it as a result.
 func (r *relayCoordinator) loadAssemblyOutcome(env relaycrypto.Envelope, now time.Time) (relayAssemblyOutcome, error) {
-	receipt, err := r.e.st.LookupRelayReceipt(env.SenderID, env.TransferID, env.Sig, now.UnixMilli(), r.e.res.SyncDedupTTL.Milliseconds())
+	receipt, err := r.store.LookupRelayReceipt(env.SenderID, env.TransferID, env.Sig, now.UnixMilli(), r.dedupTTL.Milliseconds())
 	outcome := relayAssemblyOutcome{signature: env.Sig, expiresMs: env.ExpiresMs}
 	switch receipt {
 	case store.RelayReceiptHistory:
@@ -899,7 +890,7 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 		for i := 0; i < env.TotalChunks; i++ {
 			relaycrypto.SetBit(allOnes, i)
 		}
-		if bid, allowed := r.e.authorizedPeerBackend(peerID); allowed {
+		if bid, allowed := r.peers.authorizedBackend(peerID); allowed {
 			r.sendClipAck(bid, peerID, env.TransferID, wire.ClipAckReceived)
 		}
 		return plugin.RelayHandoffAck{
@@ -1088,21 +1079,21 @@ func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte, viaP2P bool, re
 	haveCopy = append([]byte(nil), a.have...)
 	a.mu.Unlock()
 
-	a.observer.updateReceiveProgress(opID, plainBytes, idx)
+	a.observer.updateProgress(opID, plainBytes, idx)
 	a.wake()
 	return true, done, haveCopy, nil
 }
 
 func (r *relayCoordinator) verifyReceiveEnvelope(origin string, env relaycrypto.Envelope, now time.Time) (relaycrypto.VerifiedEnvelope, PluginID, string) {
-	d, err := r.e.st.Device(env.SenderID)
+	d, err := r.store.Device(env.SenderID)
 	if err != nil || d.Trust != store.TrustTrusted {
 		return relaycrypto.VerifiedEnvelope{}, "", "permission_denied"
 	}
-	backendID, allowed := r.e.authorizedPeerBackend(env.SenderID)
+	backendID, allowed := r.peers.authorizedBackend(env.SenderID)
 	if !allowed {
 		return relaycrypto.VerifiedEnvelope{}, "", "policy"
 	}
-	ve, err := relaycrypto.VerifyEnvelope(origin, env, r.e.ident.DeviceID(), d.PublicKey, now)
+	ve, err := relaycrypto.VerifyEnvelope(origin, env, r.ident.DeviceID(), d.PublicKey, now)
 	if err != nil {
 		return relaycrypto.VerifiedEnvelope{}, "", "invalid_argument"
 	}
@@ -1111,14 +1102,12 @@ func (r *relayCoordinator) verifyReceiveEnvelope(origin string, env relaycrypto.
 	if lastCiphertextBytes <= relaycrypto.GCMTagSize || lastCiphertextBytes > stride {
 		return relaycrypto.VerifiedEnvelope{}, "", "invalid_argument"
 	}
-	r.e.mu.Lock()
-	settings := r.e.settings.value.Sync
-	r.e.mu.Unlock()
-	if !settings.Enabled || !settings.Relay.Enabled {
+	runtime := r.runtime()
+	if !runtime.syncEnabled || !runtime.settings.Enabled {
 		return relaycrypto.VerifiedEnvelope{}, "", "policy"
 	}
 	// Ciphertext includes GCM tag per chunk; reject oversized envelopes up front.
-	if env.TotalCiphertextBytes > relayMaxBytes(settings.Relay) {
+	if env.TotalCiphertextBytes > relayMaxBytes(runtime.settings) {
 		return relaycrypto.VerifiedEnvelope{}, "", "limit_exceeded"
 	}
 	return ve, backendID, ""
@@ -1128,11 +1117,11 @@ func (r *relayCoordinator) admitAssembly(parentCtx context.Context, cli *relaycl
 	_, _, reason := r.admitOrGetAssembly(parentCtx, cli, mailboxID, origin, env, initialBM, false, inlineCT, deliveryMode)
 	switch reason {
 	case "duplicate":
-		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "duplicate", nil)
+		relayclient.LogReceiveStep(parentCtx, r.log, "assembly_admit", "duplicate", nil)
 	case "":
-		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "accepted", nil)
+		relayclient.LogReceiveStep(parentCtx, r.log, "assembly_admit", "accepted", nil)
 	default:
-		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "rejected", nil, slog.String("relay_code", reason))
+		relayclient.LogReceiveStep(parentCtx, r.log, "assembly_admit", "rejected", nil, slog.String("relay_code", reason))
 	}
 	return reason
 }
@@ -1155,7 +1144,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 		return nil, false, reason
 	}
 	relayAnnounced := !fromP2P || relaycrypto.CountBits(initialBM, env.TotalChunks) != 0
-	cek, err := relaycrypto.OpenCEK(r.e.ident, origin, ve)
+	cek, err := relaycrypto.OpenCEK(r.ident, origin, ve)
 	if err != nil {
 		return nil, false, "invalid_argument"
 	}
@@ -1259,11 +1248,11 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	var stageFile *os.File
 	var stagePath string
 	if env.TotalChunks > 1 {
-		if err := os.MkdirAll(r.e.recvDir(), 0o700); err != nil {
+		if err := os.MkdirAll(r.inbound.dir, 0o700); err != nil {
 			r.mu.Unlock()
 			return nil, false, "unavailable"
 		}
-		f, ferr := os.CreateTemp(r.e.recvDir(), "relay-*")
+		f, ferr := os.CreateTemp(r.inbound.dir, "relay-*")
 		if ferr != nil {
 			r.mu.Unlock()
 			return nil, false, "unavailable"
@@ -1296,7 +1285,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 
 	asm = &relayAssembly{
 		origin:         origin,
-		observer:       r.e,
+		observer:       r.inbound.observer,
 		transferID:     env.TransferID,
 		senderID:       env.SenderID,
 		backendID:      backendID,
@@ -1314,13 +1303,13 @@ func (r *relayCoordinator) admitOrGetAssembly(
 		relayAnnounced: relayAnnounced,
 		chunkWake:      make(chan struct{}, 1),
 	}
-	asm.relayReceiveCommit = relayReceiveCommit{signature: env.Sig, auditGen: r.e.auditGeneration()}
+	asm.relayReceiveCommit = relayReceiveCommit{signature: env.Sig, auditGen: r.inbound.auditGen()}
 	r.receives.attachAssembly(key, asm)
 	r.wg.Add(1)
 	r.mu.Unlock()
 
 	estPlain := max(env.TotalCiphertextBytes-int64(env.TotalChunks)*relaycrypto.GCMTagSize, 0)
-	opID := r.e.startReceiveOp(ReceiveOperation{
+	opID := r.inbound.startOp(ReceiveOperation{
 		BackendID:   backendID,
 		PeerID:      DeviceID(env.SenderID),
 		State:       ReceiveReceiving,
@@ -1332,17 +1321,12 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	}, func() {
 		asm.discarded.Store(true)
 		r.recordAssemblyOutcome(env, relayAssemblyDiscarded)
-		r.e.discardHedge(hedgeIdentity{asm.senderID, asm.transferID}, asm.backendID)
+		r.inbound.discardHedge(hedgeIdentity{asm.senderID, asm.transferID}, asm.backendID)
 		asm.mu.Lock()
 		usedP2P := asm.p2pUsed
 		asm.mu.Unlock()
 		if usedP2P {
-			key := store.RelayDiscardKey(env.SenderID, env.TransferID, env.Sig)
-			dedup := r.e.dedupRecord(key)
-			dedup.RelaySignature = env.Sig
-			if err := r.e.st.PutDedup(dedup); err != nil {
-				r.e.logPipelineFailure(context.Background(), "receive", "failed", diagnosticBackend(backendID), "unknown", CodeInternal)
-			}
+			r.inbound.recordDiscard(backendID, env.SenderID, env.TransferID, env.Sig)
 			r.sendClipAck(backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
 		}
 		asmCancel()
@@ -1350,7 +1334,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	asm.mu.Lock()
 	asm.opID = opID
 	asm.mu.Unlock()
-	r.e.receiveDiscardGuard(opID, asm.markDiscard)
+	r.inbound.guardDiscard(opID, asm.markDiscard)
 
 	go func() {
 		defer r.wg.Done()
@@ -1442,7 +1426,7 @@ func (r *relayCoordinator) runAssembly(
 		}
 		if len(inlineCT) > 0 {
 			werr := asm.writeRelayChunk(0, inlineCT, unknownReceiveDuration)
-			relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", werr)
+			relayclient.LogReceiveStep(ctx, r.log, "download_inline", "", werr)
 			if werr != nil && (asm.discarded.Load() || ctx.Err() != nil || errors.Is(werr, errReceiveDiscarded)) {
 				return r.handleAssemblyAbort(asm, werr)
 			}
@@ -1450,7 +1434,7 @@ func (r *relayCoordinator) runAssembly(
 		}
 		if nextHTTP >= 0 {
 			if firstDownload {
-				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "started", nil)
+				relayclient.LogReceiveStep(ctx, r.log, "download_chunk", "started", nil)
 			}
 			var ct []byte
 			var derr error
@@ -1461,16 +1445,16 @@ func (r *relayCoordinator) runAssembly(
 				if derr == nil {
 					derr = asm.writeRelayChunk(nextHTTP, ct, time.Since(started))
 				}
-				relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", derr)
+				relayclient.LogReceiveStep(ctx, r.log, "download_inline", "", derr)
 			}
 			wroteInline := grant != nil && derr == nil
 			if grant == nil || !wroteInline && downloadCtx.Err() == nil && !asm.discarded.Load() {
 				started := time.Now()
-				ct, derr = cli.DownloadChunk(downloadCtx, r.e.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
+				ct, derr = cli.DownloadChunk(downloadCtx, r.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
 				duration = time.Since(started)
 			}
 			if firstDownload || derr != nil {
-				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "", derr)
+				relayclient.LogReceiveStep(ctx, r.log, "download_chunk", "", derr)
 				firstDownload = false
 			}
 			asm.mu.Lock()
@@ -1519,7 +1503,7 @@ func (r *relayCoordinator) runAssembly(
 					}
 					asm.mu.Unlock()
 					if yield {
-						r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeUnavailable, "waiting for relay upload"))
+						r.inbound.finishOp(asm.opID, ReceiveFailed, newErr(CodeUnavailable, "waiting for relay upload"))
 						return relayAssemblyYielded
 					}
 					continue
@@ -1553,7 +1537,7 @@ func (r *relayCoordinator) runAssembly(
 				continue
 			}
 			listCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			sums, err := cli.ListTransfers(listCtx, r.e.ident, mailboxID)
+			sums, err := cli.ListTransfers(listCtx, r.ident, mailboxID)
 			cancel()
 			if err == nil {
 				found := false
@@ -1580,11 +1564,7 @@ func (r *relayCoordinator) runAssembly(
 		return r.handleAssemblyAbort(asm, errReceiveDiscarded)
 	}
 
-	r.e.mu.Lock()
-	startDone := r.e.lifecycle.startDone
-	starting := r.e.lifecycle.life == LifecycleStarting
-	r.e.mu.Unlock()
-	if starting {
+	if startDone := r.runtime().startDone; startDone != nil {
 		select {
 		case <-startDone:
 		case <-ctx.Done():
@@ -1607,7 +1587,7 @@ func (r *relayCoordinator) runAssembly(
 	var plainReader io.Reader
 	if sf != nil {
 		if _, serr := sf.Seek(0, io.SeekStart); serr != nil {
-			r.e.finishReceiveOp(asm.opID, ReceiveFailed, serr)
+			r.inbound.finishOp(asm.opID, ReceiveFailed, serr)
 			if p2pUsed {
 				r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 			}
@@ -1620,7 +1600,7 @@ func (r *relayCoordinator) runAssembly(
 
 	clipMsg, herr := relaycrypto.ReadPlaintextHeader(plainReader)
 	if herr != nil || clipMsg.ID != env.TransferID || clipMsg.Origin != env.SenderID {
-		r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "malformed relay clip header"))
+		r.inbound.finishOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "malformed relay clip header"))
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
@@ -1642,22 +1622,22 @@ func (r *relayCoordinator) runAssembly(
 		rpcParts[i] = cp
 		recvParts[i] = receivePart{file: p.Kind == "file", mime: cp.MIME, size: p.Size}
 	}
-	if err := checkClipLimits(rpcParts, r.e); err != nil {
+	if err := r.inbound.checkLimits(rpcParts); err != nil {
 		return r.discardRelayAssembly(asm)
 	}
 	// Re-check peer authorization immediately before admission.
-	if _, ok := r.e.authorizedPeerBackend(env.SenderID); !ok {
+	if _, ok := r.peers.authorizedBackend(env.SenderID); !ok {
 		return r.discardRelayAssembly(asm)
 	}
 	var hedgeView string
 	if clipMsg.Hedged {
 		if !clipMsg.HedgeEligible() || env.TotalChunks != 1 {
-			r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "invalid hedged delivery"))
+			r.inbound.finishOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "invalid hedged delivery"))
 			return relayAssemblyRejected
 		}
 		hedgeView = clipMsg.HedgeView()
 	}
-	adm, admission := r.e.admitReceiveWithResult(receiveRequest{
+	adm, admission := r.inbound.admit(receiveRequest{
 		ctx:               ctx,
 		hedgeView:         hedgeView,
 		hedgeRoute:        hedgeReceiveRelay,
@@ -1683,14 +1663,14 @@ func (r *relayCoordinator) runAssembly(
 		return r.discardRelayAssembly(asm)
 	case receiveAlreadyCommittedHistory:
 		r.recordAssemblyOutcome(env, relayAssemblyCommitted)
-		r.e.finishReceiveOp(asm.opID, ReceiveCommitted, nil)
+		r.inbound.finishOp(asm.opID, ReceiveCommitted, nil)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 		}
 		return relayAssemblyCommitted
 	case receiveAlreadyProcessed:
 		r.recordAssemblyOutcome(env, relayAssemblyRetained)
-		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
+		r.inbound.finishOp(asm.opID, ReceiveDiscarded, nil)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 		}
@@ -1699,9 +1679,9 @@ func (r *relayCoordinator) runAssembly(
 		return r.handleAssemblyAbort(asm, newErr(CodeUnavailable, "relay receive admission did not complete"))
 	}
 
-	r.e.receiveDiscardGuard(asm.opID, adm.MarkDiscard)
+	r.inbound.guardDiscard(asm.opID, adm.MarkDiscard)
 	body := &receiveBodyReader{r: ctxReader{ctx, plainReader}, discarded: &asm.discarded}
-	snap, dir, rerr := wire.ReadClipBody(body, &clipMsg, r.e.recvDir())
+	snap, dir, rerr := wire.ReadClipBody(body, &clipMsg, r.inbound.dir)
 	if asm.discarded.Load() || errors.Is(rerr, errReceiveDiscarded) {
 		if adm.Discard != nil {
 			adm.Discard()
@@ -1721,7 +1701,7 @@ func (r *relayCoordinator) runAssembly(
 		if dir != "" {
 			_ = os.RemoveAll(dir)
 		}
-		r.e.finishReceiveOp(asm.opID, ReceiveFailed, rerr)
+		r.inbound.finishOp(asm.opID, ReceiveFailed, rerr)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
@@ -1737,7 +1717,7 @@ func (r *relayCoordinator) runAssembly(
 		return r.discardRelayAssembly(asm)
 	case receiveCommittedHistory, receiveCommittedTemporary, receiveAlreadyCommittedHistory, receiveAlreadyProcessed:
 		if hedgeView != "" {
-			r.e.sendHedgeNotice(asm.backendID, hedgeIdentity{env.SenderID, env.TransferID}, hedgeView, "committed")
+			r.peers.sendHedgeNotice(asm.backendID, hedgeIdentity{env.SenderID, env.TransferID}, hedgeView, "committed")
 		}
 	default:
 		if asm.discarded.Load() {
@@ -1750,7 +1730,7 @@ func (r *relayCoordinator) runAssembly(
 		result = relayAssemblyCommitted
 	}
 	r.recordAssemblyOutcome(env, result)
-	r.e.finishReceiveOp(asm.opID, ReceiveCommitted, nil)
+	r.inbound.finishOp(asm.opID, ReceiveCommitted, nil)
 	if p2pUsed {
 		r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 	}
@@ -1760,7 +1740,7 @@ func (r *relayCoordinator) runAssembly(
 func (r *relayCoordinator) discardRelayAssembly(asm *relayAssembly) relayAssemblyResult {
 	asm.discarded.Store(true)
 	r.recordAssemblyOutcome(asm.ve.Envelope, relayAssemblyDiscarded)
-	r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
+	r.inbound.finishOp(asm.opID, ReceiveDiscarded, nil)
 	asm.mu.Lock()
 	usedP2P := asm.p2pUsed
 	asm.mu.Unlock()
@@ -1777,7 +1757,7 @@ func (r *relayCoordinator) handleAssemblyAbort(asm *relayAssembly, err error) re
 	asm.mu.Lock()
 	usedP2P := asm.p2pUsed
 	asm.mu.Unlock()
-	r.e.finishReceiveOp(asm.opID, ReceiveFailed, err)
+	r.inbound.finishOp(asm.opID, ReceiveFailed, err)
 	if usedP2P {
 		r.sendClipAck(asm.backendID, asm.senderID, asm.transferID, wire.ClipAckFailed)
 	}
@@ -1796,13 +1776,13 @@ func (r *relayCoordinator) cleanRelayAssembly(cli *relayclient.Client, mailboxID
 func (r *relayCoordinator) bestEffortAck(cli *relayclient.Client, mailboxID, transferID string) {
 	c, cancel := context.WithTimeout(context.Background(), relayCleanupTimeout)
 	defer cancel()
-	_ = cli.AckTransfer(c, r.e.ident, mailboxID, transferID)
+	_ = cli.AckTransfer(c, r.ident, mailboxID, transferID)
 }
 
 func (r *relayCoordinator) bestEffortDeleteOwner(cli *relayclient.Client, mailboxID, transferID string) {
 	c, cancel := context.WithTimeout(context.Background(), relayCleanupTimeout)
 	defer cancel()
-	_ = cli.DeleteTransferAsOwner(c, r.e.ident, mailboxID, transferID)
+	_ = cli.DeleteTransferAsOwner(c, r.ident, mailboxID, transferID)
 }
 
 // authorizedPeerBackend returns the authorized peer backend ID for trusted senderID.

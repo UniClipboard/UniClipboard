@@ -84,13 +84,13 @@ func (r *relayCoordinator) listMailbox(mb *relayMailbox, trigger string) ([]rela
 	ctx, cancel := context.WithTimeout(mb.ctx, 10*time.Second)
 	defer cancel()
 	triggerAttr := slog.String("relay_trigger", trigger)
-	relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "started", nil, triggerAttr)
-	summaries, err := mb.client.ListTransfers(ctx, r.e.ident, mb.id)
+	relayclient.LogReceiveStep(ctx, r.log, "mailbox_poll", "started", nil, triggerAttr)
+	summaries, err := mb.client.ListTransfers(ctx, r.ident, mb.id)
 	if err != nil {
-		relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "", err, triggerAttr)
+		relayclient.LogReceiveStep(ctx, r.log, "mailbox_poll", "", err, triggerAttr)
 		return nil, err
 	}
-	relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "succeeded", nil,
+	relayclient.LogReceiveStep(ctx, r.log, "mailbox_poll", "succeeded", nil,
 		triggerAttr, slog.String("transfer_count", strconv.Itoa(len(summaries))))
 	return summaries, nil
 }
@@ -199,7 +199,7 @@ func (r *relayCoordinator) pendingTransfer(mb *relayMailbox, sum relayclient.Tra
 		return relayPendingTransfer{}, false
 	}
 	if ready {
-		if _, err := relaycrypto.OpenCEK(r.e.ident, origin, verified); err != nil {
+		if _, err := relaycrypto.OpenCEK(r.ident, origin, verified); err != nil {
 			return relayPendingTransfer{}, false
 		}
 	}
@@ -248,7 +248,7 @@ func (r *relayCoordinator) continueManualScan() {
 // Keep the choice after the selected item disappears from the listing. Exact
 // envelope signatures prevent old choices from affecting a different send.
 func (r *relayCoordinator) selectCatchUp(ctx context.Context, pending []relayPendingTransfer, now time.Time) (*relayPendingTransfer, error) {
-	data, err := r.e.st.Meta(relaySkippedBacklogKey)
+	data, err := r.store.Meta(relaySkippedBacklogKey)
 	if err != nil {
 		return nil, err
 	}
@@ -291,5 +291,5 @@ func (r *relayCoordinator) rememberOlderBacklog(ctx context.Context, older []rel
 	if err != nil {
 		return err
 	}
-	return r.e.st.SetMetaDurable(ctx, relaySkippedBacklogKey, data)
+	return r.store.SetMetaDurable(ctx, relaySkippedBacklogKey, data)
 }

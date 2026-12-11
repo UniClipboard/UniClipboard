@@ -299,6 +299,45 @@ func TestResolveFileRefUsesNoHistoryLock(t *testing.T) {
 	}
 }
 
+func TestEnrichmentWorkerStartsOnFirstTask(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var scheduler enrichmentScheduler
+	scheduler.start(ctx)
+	t.Cleanup(scheduler.stop)
+	if scheduler.notify != nil || scheduler.queued != nil {
+		t.Fatal("starting without work allocated the worker queue")
+	}
+
+	task := enrichTask{historyID: "history", pluginID: "preview"}
+	started := make(chan enrichTask, 1)
+	stopped := make(chan struct{})
+	scheduler.enqueue(task, false, func(ctx context.Context, task enrichTask) {
+		started <- task
+		<-ctx.Done()
+		close(stopped)
+	})
+	select {
+	case got := <-started:
+		if got != task {
+			t.Fatalf("enrichment task = %+v, want %+v", got, task)
+		}
+	case <-ctx.Done():
+		t.Fatal("the first task did not start the enrichment worker")
+	}
+
+	scheduler.stop()
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("stop returned before the enrichment worker stopped")
+	}
+	if scheduler.notify != nil || scheduler.queued != nil {
+		t.Fatal("stopping retained the worker queue")
+	}
+}
+
 func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	e, err := New(bg, Options{DataDir: t.TempDir()})
 	if err != nil {

@@ -159,6 +159,9 @@ A transport job still checks current authorization before sending.
 Relay mailbox control owns client configuration and subscriptions. Relay receive
 state tracks the single active assembly slot and scan scheduling. The coordinator
 uses a shared lock to order mailbox validation, assembly admission, and shutdown.
+It reads device records and asks the Engine to check current peer authorization.
+Relay storage access covers mailbox records, routes, receipt lookup, and backlog
+metadata. Device trust and session grants remain with their owners.
 
 ## Backend callback state refresh
 

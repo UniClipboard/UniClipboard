@@ -756,7 +756,7 @@ See the [execution receipt](../exec/0016-sync-and-file-settings.md) for exact ve
 
 ## Gaps
 
-The Settings tab does not expose every configuration key. For example, `rendezvous_url` is available only through the CLI and TOML.
+The Settings tab does not expose every configuration key. For example, set `rendezvous_url` through the CLI or TOML. When it is empty, the service uses `UNIC_RENDEZVOUS_URL`.
 Native clipboard and folder-picker interaction acceptance remains with the user.
 Crash injection at every filesystem/database instruction and forced disk-full/unlink-failure acceptance are not complete.
 Unknown retained-cache entries are not deleted through filename scans; only the ledger grants retained-payload deletion authority.

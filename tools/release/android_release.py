@@ -16,8 +16,9 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
 sys.dont_write_bytecode = True
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/release"))
+TOOLS_ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("UNIC_RELEASE_SOURCE_ROOT", TOOLS_ROOT)).resolve()
+sys.path.insert(0, str(TOOLS_ROOT / "tools/release"))
 import desktop_release as desktop  # noqa: E402
 import github_desktop as gh_desktop  # noqa: E402
 import prepare_release  # noqa: E402
@@ -247,7 +248,16 @@ def publish_r2(args):
             raise ValueError("Android publication receipt read-back failed")
 
 
-def verify_android_channel_feed(feed, candidate):
+def stable_promotion_changelog(candidate, source_root):
+    gh_desktop.require_verified_source_root(source_root, candidate["source_sha"])
+    vc = gh_desktop.version_changelog(candidate, source_root, "android")
+    changelog = {"en": vc["en"], "zh": vc["zh"]}
+    if not all(isinstance(v, str) and v.strip() for v in changelog.values()):
+        raise ValueError("Android stable promotion changelog requires nonempty en and zh text")
+    return changelog
+
+
+def verify_android_channel_feed(feed, candidate, expected_changelog=None):
     if (feed.get("product"), feed.get("version"), str(feed.get("buildNumber"))) != (
         "android",
         candidate["version"],
@@ -261,6 +271,15 @@ def verify_android_channel_feed(feed, candidate):
     }
     if expected not in observed:
         raise ValueError("public Android channel feed does not match accepted APK")
+    if expected_changelog is not None:
+        if feed.get("changelog") != expected_changelog:
+            raise ValueError("public Android stable channel changelog differs from expected version changelog")
+        notes = feed.get("notes")
+        if not isinstance(notes, dict) or not all(
+            isinstance(notes.get(lang), str) and notes[lang].strip()
+            for lang in ("en", "zh")
+        ):
+            raise ValueError("public Android stable channel build notes must remain present")
 
 
 def promote(args):
@@ -273,6 +292,11 @@ def promote(args):
         or bool(receipt.get("fixture")) != args.fixture
     ):
         raise ValueError("matching Android publication read-back receipt is required")
+    expected_changelog = (
+        stable_promotion_changelog(c, args.source_root)
+        if args.channel == "stable" and args.source_root is not None
+        else None
+    )
     admin = desktop.safe_base(args.admin, args.fixture)
     public = desktop.safe_base(args.public, args.fixture)
     check_android_contract(admin, public)
@@ -294,20 +318,23 @@ def promote(args):
         if revision is None:
             revision = state["internalRevision"]
     result = {"data": state}
-    if not selected:
+    if not selected or expected_changelog is not None:
         if state["internalRevision"] != revision:
             raise ValueError("Android channel revision changed before promotion")
+        payload = {
+            "releaseId": release_id,
+            "expectedRevisions": {channel_id: revision},
+        }
+        if expected_changelog is not None:
+            payload["changelog"] = expected_changelog
         result = desktop.request(
             admin,
             path + "/promote",
-            {
-                "releaseId": release_id,
-                "expectedRevisions": {channel_id: revision},
-            },
+            payload,
             access=True,
         )
     feed = desktop.request(public, "/v1/android/" + args.channel + ".json")
-    verify_android_channel_feed(feed, c)
+    verify_android_channel_feed(feed, c, expected_changelog=expected_changelog)
     desktop.save(
         args.receipt,
         {
@@ -654,6 +681,7 @@ def main():
     pro.add_argument("--channel", choices=["alpha", "stable"], required=True)
     pro.add_argument("--expected-revision", required=True)
     pro.add_argument("--forward-only", action="store_true")
+    pro.add_argument("--source-root", type=Path, default=None, help="Git checkout containing the candidate source commit")
     pro.add_argument("--receipt", required=True)
     pro.add_argument("--fixture", action="store_true")
 

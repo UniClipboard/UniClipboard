@@ -172,6 +172,28 @@ def has_git_commit(source_root, source_sha):
     return probe.returncode == 0
 
 
+def require_verified_source_root(source_root, source_sha):
+    """Require source_root to contain source_sha in Git or an explicit matching .source-commit marker."""
+    root = Path(source_root)
+    if not root.is_dir():
+        raise ValueError(f"candidate source directory does not exist: {source_root}")
+    if (root / ".git").exists():
+        if not has_git_commit(root, source_sha):
+            raise ValueError(
+                f"source commit {source_sha} is not available in Git checkout {source_root}"
+            )
+        return
+    marker = root / ".source-commit"
+    if not marker.is_file():
+        raise ValueError(
+            f"exported source directory {source_root} requires .source-commit matching {source_sha}"
+        )
+    if not _is_exported_source_dir(root, source_sha):
+        raise ValueError(
+            f"source commit {source_sha} is not available in Git checkout {source_root}"
+        )
+
+
 def _source_mode(source_root, source_sha):
     source_root = Path(source_root)
     if not source_root.exists():
@@ -203,8 +225,14 @@ def read_source_file(source_root, source_sha, relpath, use_git=None):
     return candidate.read_text(encoding="utf-8")
 
 
-def source_changelog_paths(source_root, source_sha, platform, version, max_build):
-    """List the committed changelogs for one product version through a build."""
+def _semver_tuple(version):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version or ""):
+        raise ValueError(f"invalid semantic version {version!r}")
+    return tuple(int(part) for part in version.split("."))
+
+
+def source_changelog_paths(source_root, source_sha, platform, version, max_build, after_version_build=None):
+    """List the committed changelogs for one product version (or range after_version_build) through a build."""
     source_root = Path(source_root)
     use_git = _source_mode(source_root, source_sha)
     products = (platform, "mobile") if platform in ("android", "ios") else (platform,)
@@ -221,38 +249,106 @@ def source_changelog_paths(source_root, source_sha, platform, version, max_build
             for directory in directories
             for path in (source_root / directory).glob("*.md")
         ]
+    if after_version_build is None:
+        patterns = {
+            product: re.compile(rf"^release/changelogs/{product}/v{re.escape(version)}-build\.([1-9][0-9]{{0,8}})(\.zh)?\.md$")
+            for product in products
+        }
+        by_build = {}
+        for name in names:
+            for product, pattern in patterns.items():
+                match = pattern.fullmatch(name)
+                if match is None:
+                    continue
+                build = int(match[1])
+                if build > max_build:
+                    continue
+                language = "zh" if match[2] else "en"
+                by_build.setdefault(build, {}).setdefault(product, {})[language] = name
+                break
+        selected = []
+        for build, variants in sorted(by_build.items(), reverse=True):
+            product = platform if platform in variants else "mobile"
+            pair = variants[product]
+            if set(pair) != {"en", "zh"}:
+                raise ValueError(f"incomplete bilingual {product} changelog for v{version}-build.{build}")
+            selected.append((build, product, pair))
+        return selected
+
+    prev_version, prev_build = after_version_build
+    if type(prev_build) is not int or prev_build < 0:
+        raise ValueError(f"invalid baseline build number {prev_build!r}")
+    lower_bound = (_semver_tuple(prev_version), prev_build)
+    upper_bound = (_semver_tuple(version), max_build)
+    if lower_bound >= upper_bound:
+        raise ValueError(
+            f"baseline {prev_version}-build.{prev_build} is not older than target {version}-build.{max_build}"
+        )
     patterns = {
-        product: re.compile(rf"^release/changelogs/{product}/v{re.escape(version)}-build\.([1-9][0-9]{{0,8}})(\.zh)?\.md$")
+        product: re.compile(
+            rf"^release/changelogs/{product}/v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))-build\.([1-9][0-9]{{0,8}})(\.zh)?\.md$"
+        )
         for product in products
     }
-    by_build = {}
+    by_key = {}
     for name in names:
         for product, pattern in patterns.items():
             match = pattern.fullmatch(name)
             if match is None:
                 continue
-            build = int(match[1])
-            if build > max_build:
+            item_ver = match[1]
+            item_build = int(match[2])
+            key = (_semver_tuple(item_ver), item_build)
+            if not (lower_bound < key <= upper_bound):
                 continue
-            language = "zh" if match[2] else "en"
-            by_build.setdefault(build, {}).setdefault(product, {})[language] = name
+            language = "zh" if match[3] else "en"
+            by_key.setdefault((item_ver, item_build), {}).setdefault(product, {})[language] = name
             break
+    if platform == "ios":
+        if not use_git:
+            raise ValueError("cross-version iOS changelog aggregation requires a Git checkout")
+        import ios_appstore_changelog  # noqa: E402
+
+        prev_tag = None if after_version_build == ("0.0.0", 0) else f"ios/v{prev_version}-build.{prev_build}"
+        discovered = ios_appstore_changelog.discover_ios_builds_in_range(
+            source_root,
+            source_sha,
+            version,
+            after_version_build,
+            max_build=max_build,
+            prev_tag=prev_tag,
+            read_working_tree=False,
+        )
+    else:
+        discovered = set(by_key)
     selected = []
-    for build, variants in sorted(by_build.items(), reverse=True):
+    for item_ver, item_build in sorted(
+        discovered, key=lambda pair: (_semver_tuple(pair[0]), pair[1]), reverse=True
+    ):
+        variants = by_key.get((item_ver, item_build))
+        if not variants:
+            raise ValueError(f"missing bilingual {platform} changelog for v{item_ver}-build.{item_build}")
         product = platform if platform in variants else "mobile"
         pair = variants[product]
         if set(pair) != {"en", "zh"}:
-            raise ValueError(f"incomplete bilingual {product} changelog for v{version}-build.{build}")
-        selected.append((build, product, pair))
+            raise ValueError(f"incomplete bilingual {product} changelog for v{item_ver}-build.{item_build}")
+        selected.append((item_ver, item_build, product, pair))
     return selected
 
 
-def version_changelog(m, source_root, platform):
-    """Group all build notes of a marketing version into bilingual release text."""
+def version_changelog(m, source_root, platform, after_version_build=None):
+    """Group all build notes of a marketing version (or cross-version range) into bilingual release text."""
     source_sha, version, max_build = m["source_sha"], m["version"], m["build_number"]
-    selected = source_changelog_paths(source_root, source_sha, platform, version, max_build)
-    if not selected:
+    raw_selected = source_changelog_paths(
+        source_root, source_sha, platform, version, max_build, after_version_build=after_version_build
+    )
+    if not raw_selected:
         raise ValueError(f"missing {platform} changelogs for v{version} at source commit {source_sha}")
+    selected = (
+        [(version, build, product, pair) for build, product, pair in raw_selected]
+        if after_version_build is None
+        else raw_selected
+    )
     headings = {
         "en": {"features": "Features", "fixes": "Fixes", "breaking": "Breaking Changes", "other": "Other Changes"},
         "zh": {"features": "新功能", "fixes": "修复", "breaking": "破坏性变更", "other": "其他变更"},
@@ -264,15 +360,17 @@ def version_changelog(m, source_root, platform):
     }
     grouped = {language: {category: [] for category in headings[language]} for language in headings}
     paths = {language: [] for language in headings}
-    for build, product, pair in selected:
+    versioned_paths = {language: [] for language in headings}
+    for item_ver, build, product, pair in selected:
         for language in ("en", "zh"):
             path = pair[language]
             raw = read_source_file(source_root, source_sha, path)
             if raw is None:
                 raise ValueError(f"missing {product} changelog {path} at source commit {source_sha}")
-            body = prepare_release.changelog_body(raw, path, version, build, product)
+            body = prepare_release.changelog_body(raw, path, item_ver, build, product)
             prepare_release.validate_note_size(product, body, path)
             paths[language].append((build, path))
+            versioned_paths[language].append((item_ver, build, path))
             section = "other"
             for line in body.splitlines():
                 stripped = line.strip()
@@ -282,16 +380,16 @@ def version_changelog(m, source_root, platform):
                 if not (stripped.startswith("- ") or stripped.startswith("* ")):
                     if stripped:
                         grouped[language][section].append(
-                            f"- {stripped} (v{version} build {build})"
+                            f"- {stripped} (v{item_ver} build {build})"
                         )
                     continue
                 item = stripped[2:].strip()
                 pr = re.search(r"\s*[（(](#\d+)[）)]\s*$", item)
                 if pr:
                     item = item[:pr.start()].rstrip()
-                    source = f"{pr[1]}, v{version} build {build}"
+                    source = f"{pr[1]}, v{item_ver} build {build}"
                 else:
-                    source = f"v{version} build {build}"
+                    source = f"v{item_ver} build {build}"
                 grouped[language][section].append(f"- {item} ({source})")
     text = {}
     for language in ("en", "zh"):
@@ -300,7 +398,7 @@ def version_changelog(m, source_root, platform):
             if grouped[language][category]:
                 sections.append(f"### {headings[language][category]}\n\n" + "\n".join(grouped[language][category]))
         text[language] = "\n\n".join(sections)
-    return {"en": text["en"], "zh": text["zh"], "paths": paths}
+    return {"en": text["en"], "zh": text["zh"], "paths": paths, "versioned_paths": versioned_paths}
 
 
 def resolve_changelog(m, source_root):

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/directory"
@@ -66,16 +67,17 @@ type targetKey struct {
 // filtered by that backend's policy. id and tsMs are shared by all backends
 // of a commit (the transfer identity of 0007 §6).
 type backendView struct {
-	workContext   context.Context // owned submission lifetime; nil for short-lived callers
-	traceCtx      context.Context // local trace parent from unic.commit; detached from cancellation
-	set           sendSet
-	id            string
-	tsMs          int64
-	sendSeq       uint64     // one durable sequence shared by every route of this dispatch
-	devices       []DeviceID // non-empty: only these devices receive it
-	manual        bool       // explicit send: bypasses per-binding automatic direction/type policy
-	backendPolicy BackendSyncPolicy
-	filtered      *bool // set when connected peers were skipped only by per-binding policy
+	workContext      context.Context // owned submission lifetime; nil for short-lived callers
+	traceCtx         context.Context // local trace parent from unic.commit; detached from cancellation
+	set              sendSet
+	id               string
+	tsMs             int64
+	sendSeq          uint64      // one durable sequence shared by every route of this dispatch
+	reconnectCatchup catchupSend // automatic, requested by the target's authenticated session
+	devices          []DeviceID  // non-empty: only these devices receive it
+	manual           bool        // explicit send: bypasses per-binding automatic direction/type policy
+	backendPolicy    BackendSyncPolicy
+	filtered         *bool // set when connected peers were skipped only by per-binding policy
 }
 
 func (v backendView) sendIntent() string {
@@ -113,13 +115,14 @@ type syncBackend interface {
 // dispatchHost is the backendHost of one commit. All backends of the commit
 // share it, so their targets end up in one operation.
 type dispatchHost struct {
-	e         *Engine
-	req       SubmitRequest
-	hash      [sha256.Size]byte
-	c         *contentObj
-	traceID   string
-	attemptID string
-	op        *opEntry // set by the first Register; guarded by e.mu
+	e            *Engine
+	req          SubmitRequest
+	hash         [sha256.Size]byte
+	c            *contentObj
+	traceID      string
+	attemptID    string
+	op           *opEntry    // set by the first Register; guarded by e.mu
+	pendingAudit []targetKey // guarded by e.mu until publication
 }
 
 func (h *dispatchHost) Register(keys []targetKey) *Error {
@@ -151,11 +154,20 @@ func (h *dispatchHost) Register(keys []targetKey) *Error {
 		}
 		h.op.op.Targets = append(h.op.op.Targets, ts)
 	}
-	opID := h.op.op.ID
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(opID)}}, EventOperations)
+	unpublished := h.op.unpublished
+	if unpublished {
+		h.pendingAudit = append(h.pendingAudit, keys...)
+	}
+	e.operationChangedLocked(h.op)
 	e.mu.Unlock()
-	e.auditRecordOpRegistered(h.traceID, h.attemptID, h.req, opID, keys)
+	if !unpublished {
+		h.recordRegistration(keys)
+	}
 	return nil
+}
+
+func (h *dispatchHost) recordRegistration(keys []targetKey) {
+	h.e.auditRecordOpRegistered(h.traceID, h.attemptID, h.req, h.op.op.ID, keys)
 }
 
 func (h *dispatchHost) Report(k targetKey, st TargetState, cause error) {
@@ -220,8 +232,111 @@ func (e *Engine) refreshOpLocked(o *opEntry) (done *contentObj) {
 	if o.op.Phase == PhaseCompleted && o.content != nil {
 		done, o.content = o.content, nil
 	}
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(o.op.ID)}}, EventOperations)
+	e.operationChangedLocked(o)
 	return done
+}
+
+// submissionDispatch lets a backend determine its targets during preparation.
+// Register parks the backend outside Engine locks until the commit is published.
+// The backend contract requires registration before any target starts work.
+type submissionDispatch struct {
+	published chan struct{}
+	failure   *Error // written before published is closed
+	workers   sync.WaitGroup
+	host      *dispatchHost
+	settings  Settings
+	targets   []targetKey
+}
+
+type backendReadiness struct {
+	queued bool
+	err    *Error
+}
+
+type backendRegistration struct {
+	backendHost
+	dispatch   *submissionDispatch
+	ready      chan backendReadiness
+	mu         sync.Mutex
+	registered []targetKey
+	returned   bool
+}
+
+func (r *backendRegistration) Register(keys []targetKey) *Error {
+	r.mu.Lock()
+	if r.returned {
+		r.mu.Unlock()
+		return newErr(CodeInvalidState, "backend registration has ended")
+	}
+	select {
+	case <-r.dispatch.published:
+		if r.dispatch.failure != nil {
+			r.mu.Unlock()
+			return cloneError(r.dispatch.failure)
+		}
+	default:
+	}
+	if err := r.backendHost.Register(keys); err != nil {
+		r.mu.Unlock()
+		return err
+	}
+	first := len(r.registered) == 0
+	r.registered = append(r.registered, keys...)
+	if first {
+		r.ready <- backendReadiness{queued: true}
+	}
+	r.mu.Unlock()
+	<-r.dispatch.published
+	return cloneError(r.dispatch.failure)
+}
+
+func (d *submissionDispatch) offer(h *dispatchHost, submit func(backendHost) (bool, *Error)) (bool, *Error) {
+	if d == nil {
+		return submit(h)
+	}
+	d.host = h
+	r := &backendRegistration{backendHost: h, dispatch: d, ready: make(chan backendReadiness, 1)}
+	d.workers.Go(func() {
+		queued, submitErr := submit(r)
+		r.mu.Lock()
+		r.returned = true
+		keys := r.registered
+		r.mu.Unlock()
+		if len(keys) == 0 {
+			if queued && submitErr == nil {
+				submitErr = newErr(CodeInternal, "a backend queued work without registering its targets")
+			}
+			r.ready <- backendReadiness{err: submitErr}
+			return
+		}
+		<-d.published
+		if d.failure == nil && (!queued || submitErr != nil) {
+			if submitErr == nil {
+				submitErr = newErr(CodeUnavailable, "a backend did not start its registered work")
+			}
+			for _, key := range keys {
+				h.Report(key, TargetFailed, submitErr)
+			}
+		}
+	})
+	result := <-r.ready
+	return result.queued, result.err
+}
+
+func (d *submissionDispatch) finish(failure *Error) {
+	if failure == nil && len(d.targets) > 0 {
+		d.host.recordRegistration(d.targets)
+	}
+	d.failure = failure
+	close(d.published)
+	d.workers.Wait()
+	if h := d.host; h != nil {
+		if h.op == nil || failure != nil {
+			h.e.cs.unref(h.c)
+		} else {
+			h.finish()
+		}
+	}
 }
 
 func (e *Engine) selectBackends(ids []PluginID) []syncBackend {
@@ -270,7 +385,11 @@ func fileTooLarge(set sendSet, max int64) bool {
 // cancelled). Otherwise the per-backend results and the aggregate follow
 // 0007 §4: any queued backend makes the commit queued; else the first of
 // disabled, not requested, no backend, failed, no targets, policy filtered.
-func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string) (id OperationID, disp SyncDisposition, results []BackendSubmissionResult, syncErr, commitFail *Error) {
+func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
+	return e.prepareDispatch(ctx, req, hash, processed, traceID, attemptID, nil)
+}
+
+func (e *Engine) prepareDispatch(ctx context.Context, req SubmitRequest, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string, preparation *submissionDispatch) (id OperationID, disp SyncDisposition, results []BackendSubmissionResult, syncErr, commitFail *Error) {
 	e.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		e.mu.Unlock()
@@ -280,7 +399,12 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 		e.mu.Unlock()
 		return "", "", nil, nil, err
 	}
-	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
+	settings := e.settings.Value
+	syncSettings := settings.Sync
+	if preparation != nil {
+		settings = settings.clone()
+		preparation.settings = settings
+	}
 	var workContext context.Context
 	if entry := e.submissions[req.RequestID]; entry != nil && entry.cancel != nil {
 		workContext = ctx
@@ -291,50 +415,57 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 		return "", SyncNotRequested, nil, nil, nil
 	}
 	backends := e.selectBackends(req.BackendIDs)
-	all := func(d BackendDisposition) []BackendSubmissionResult {
-		out := make([]BackendSubmissionResult, len(backends))
-		for i, b := range backends {
-			out[i] = BackendSubmissionResult{BackendID: b.ID(), Disposition: d}
-		}
-		return out
-	}
+
 	switch {
 	case !syncSettings.Enabled:
-		return "", SyncDisabled, all(BackendDisabled), nil, nil
+		return "", SyncDisabled, initialBackendResults(backends, BackendDisabled), nil, nil
 	case (req.Origin == OriginClipboard || req.Origin == originAutomatic) && !syncSettings.Automatic:
-		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
+		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
 	case !processed.policy.Sync:
-		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
+		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
 	case wantsLAN(req, syncSettings) && (processed.directoryPreparationErr != nil || len(processed.c.parts) > wire.MaxParts || crossNetworkFilesTooLarge(processed.c.parts, syncSettings.CrossNetworkFileMaxBytes)):
 		h := &dispatchHost{e: e, req: req, hash: hash, c: processed.c, traceID: traceID, attemptID: attemptID}
-		return e.dispatchLAN(ctx, h, backends, backendView{workContext: workContext})
+		return e.dispatchLAN(ctx, h, backends, backendView{workContext: workContext}, preparation)
 	case directoryReference(processed.c) && !processed.crossNetworkFileBlocked && processed.directoryPreparationErr == nil:
-		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
+		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
 	case req.Origin != OriginExplicit && (processed.crossNetworkFileBlocked || crossNetworkFilesTooLarge(processed.c.parts, syncSettings.CrossNetworkFileMaxBytes)):
 		processed.crossNetworkFileBlocked = true
-		return "", SyncPolicyFilter, all(BackendAutoFileTooLarge), nil, nil
+		return "", SyncPolicyFilter, initialBackendResults(backends, BackendAutoFileTooLarge), nil, nil
 	case processed.directoryPreparationErr != nil:
-		results := all(BackendFailed)
+		results := initialBackendResults(backends, BackendFailed)
 		for i := range results {
 			results[i].Error = cloneError(processed.directoryPreparationErr)
 		}
 		return "", SyncFailed, results, cloneError(processed.directoryPreparationErr), nil
 	case len(processed.c.parts) > wire.MaxParts:
-		return "", SyncPolicyFilter, all(BackendPolicyFiltered), nil, nil
+		return "", SyncPolicyFilter, initialBackendResults(backends, BackendPolicyFiltered), nil, nil
 	case len(backends) == 0:
 		return "", SyncNoBackend, nil, nil, nil
 	}
 
-	var sendSeq uint64
+	return e.offerProcessed(ctx, workContext, &dispatchHost{e: e, req: req, hash: hash, c: processed.c, traceID: traceID, attemptID: attemptID},
+		processed, backends, settings, preparation)
+}
+
+func initialBackendResults(backends []syncBackend, disposition BackendDisposition) []BackendSubmissionResult {
+	results := make([]BackendSubmissionResult, len(backends))
+	for i, backend := range backends {
+		results[i] = BackendSubmissionResult{BackendID: backend.ID(), Disposition: disposition}
+	}
+	return results
+}
+
+func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatchHost, processed *processedContent, backends []syncBackend, settings Settings, preparation *submissionDispatch) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
+	sendSeq := processed.sendSequence
 	for _, b := range backends {
-		if b.Kind() != TransportPeerSessions {
+		if sendSeq != 0 || b.Kind() != TransportPeerSessions {
 			continue
 		}
 		var err error
 		sendSeq, err = e.st.NextSendSequence(ctx)
 		if err != nil {
 			failure := historyStoreErr(err)
-			results := all(BackendFailed)
+			results := initialBackendResults(backends, BackendFailed)
 			for i := range results {
 				results[i].Error = failure
 			}
@@ -343,81 +474,93 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 		break
 	}
 
-	c := processed.c
-	cs := e.cs
+	c, cs := host.c, e.cs
 	cs.mu.Lock()
 	c.refs++ // dispatch owns a reference until an operation takes it over
 	cs.mu.Unlock()
-	host := &dispatchHost{e: e, req: req, hash: hash, c: c, traceID: traceID, attemptID: attemptID}
-	transfer, tsMs := wire.NewID(), time.Now().UnixMilli()
-	dispatchTrace := e.inheritTrace(context.Background(), ctx)
-	manual := req.Origin == OriginExplicit
-	files := hasFiles(c)
-
-	for _, b := range backends {
-		res := BackendSubmissionResult{BackendID: b.ID()}
-		pol := e.policyOf(b.ID())
-		var set sendSet
-		var viewErr *Error
-		if backend, ok := b.(*pluginBackend); files && ok && backend.spec.ExternalChannels {
-			if backend.imageFilesAsImages && pol.Images && len(req.DeviceIDs) == 0 {
-				if len(backend.enabledChannels()) == 0 {
-					res.Disposition = BackendNoTargets
-					results = append(results, res)
-					continue
-				}
-				set, viewErr = e.imageFileSendSet(ctx, c)
-			}
-		} else if !files || pol.Files {
-			set = buildBackendSendSet(c, pol, b.ID() == BackendTailcat)
-		}
-		switch {
-		case viewErr != nil:
-			res.Disposition, res.Error = BackendFailed, viewErr
-		case len(set.parts) == 0:
-			res.Disposition = BackendPolicyFiltered
-		case !manual && fileTooLarge(set, pol.AutoFileMaxBytes):
-			res.Disposition = BackendAutoFileTooLarge
-		case b.Kind() == TransportPeerSessions && crossNetworkFilesTooLarge(set.parts, syncSettings.CrossNetworkFileMaxBytes):
-			res.Disposition, res.Error = BackendFailed, crossNetworkFileLimitError()
-		default:
-			if lerr := checkLimits(set, lim); lerr != nil {
-				res.Disposition, res.Error = BackendFailed, lerr
-				break
-			}
-			var filtered bool
-			queued, err := b.Submit(ctx, backendView{
-				workContext:   workContext,
-				traceCtx:      dispatchTrace,
-				set:           set,
-				id:            transfer,
-				tsMs:          tsMs,
-				sendSeq:       sendSeq,
-				devices:       req.DeviceIDs,
-				manual:        manual,
-				backendPolicy: pol,
-				filtered:      &filtered,
-			}, host)
-			switch {
-			case queued:
-				res.Disposition = BackendQueued
-			case err != nil && err.Code == CodeSyncDisabled:
-				res.Disposition = BackendDisabled
-			case err != nil:
-				res.Disposition, res.Error = BackendFailed, err
-			case filtered:
-				res.Disposition = BackendPolicyFiltered
-			default:
-				res.Disposition = BackendNoTargets
-			}
-		}
-		results = append(results, res)
+	view := backendView{
+		workContext:      workContext,
+		traceCtx:         e.inheritTrace(context.Background(), ctx),
+		id:               wire.NewID(),
+		tsMs:             time.Now().UnixMilli(),
+		sendSeq:          sendSeq,
+		reconnectCatchup: processed.reconnectCatchup,
+		devices:          host.req.DeviceIDs,
+		manual:           host.req.Origin == OriginExplicit,
 	}
-	host.finish()
-	if host.op == nil {
+	results := make([]BackendSubmissionResult, 0, len(backends))
+	for _, b := range backends {
+		view.backendPolicy = settings.backendPolicy(b.ID())
+		if preparation == nil {
+			view.backendPolicy = e.policyOf(b.ID())
+		}
+		results = append(results, e.offerBackend(ctx, host, b, view, settings, preparation))
+	}
+	if preparation == nil {
+		host.finish()
+	}
+	if host.op == nil && (preparation == nil || preparation.host == nil) {
 		cs.unref(c) // nothing took the reference over
 	}
 	return e.aggregate(host, results)
+}
+
+func (e *Engine) offerBackend(ctx context.Context, host *dispatchHost, backend syncBackend, view backendView, settings Settings, preparation *submissionDispatch) BackendSubmissionResult {
+	result := BackendSubmissionResult{BackendID: backend.ID()}
+	set, skipped, err := e.prepareBackendSet(ctx, host.c, backend, view)
+	switch {
+	case err != nil:
+		result.Disposition, result.Error = BackendFailed, err
+	case skipped != "":
+		result.Disposition = skipped
+	case len(set.parts) == 0:
+		result.Disposition = BackendPolicyFiltered
+	case !view.manual && fileTooLarge(set, view.backendPolicy.AutoFileMaxBytes):
+		result.Disposition = BackendAutoFileTooLarge
+	case backend.Kind() == TransportPeerSessions && crossNetworkFilesTooLarge(set.parts, settings.Sync.CrossNetworkFileMaxBytes):
+		result.Disposition, result.Error = BackendFailed, crossNetworkFileLimitError()
+	default:
+		if err := checkLimits(set, settings.Limits); err != nil {
+			result.Disposition, result.Error = BackendFailed, err
+			return result
+		}
+		var filtered bool
+		view.set, view.filtered = set, &filtered
+		queued, err := preparation.offer(host, func(h backendHost) (bool, *Error) {
+			return backend.Submit(ctx, view, h)
+		})
+		switch {
+		case queued:
+			result.Disposition = BackendQueued
+		case err != nil && err.Code == CodeSyncDisabled:
+			result.Disposition = BackendDisabled
+		case err != nil:
+			result.Disposition, result.Error = BackendFailed, err
+		case filtered:
+			result.Disposition = BackendPolicyFiltered
+		default:
+			result.Disposition = BackendNoTargets
+		}
+	}
+	return result
+}
+
+func (e *Engine) prepareBackendSet(ctx context.Context, c *contentObj, backend syncBackend, view backendView) (sendSet, BackendDisposition, *Error) {
+	files, policy := hasFiles(c), view.backendPolicy
+	if b, ok := backend.(*pluginBackend); files && ok && b.spec.ExternalChannels {
+		if !b.imageFilesAsImages || !policy.Images || len(view.devices) != 0 {
+			return sendSet{}, BackendPolicyFiltered, nil
+		}
+		if len(b.enabledChannels()) == 0 {
+			return sendSet{}, BackendNoTargets, nil
+		}
+		set, err := e.imageFileSendSet(ctx, c)
+		return set, "", err
+	}
+	if files && !policy.Files {
+		return sendSet{}, BackendPolicyFiltered, nil
+	}
+	return buildBackendSendSet(c, policy, backend.ID() == BackendTailcat), "", nil
 }
 
 func (e *Engine) aggregate(h *dispatchHost, results []BackendSubmissionResult) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {

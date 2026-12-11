@@ -230,10 +230,14 @@ configuration, credentials, databases or history. See section 12 of the
 - A CLI command stops only a temporary generation whose last lease it released. It never stops a standalone or desktop-owned service.
 - The launcher never unlinks a socket or kills a process it did not create and verify.
 - Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
+- The daemon's Wayland adapter polls a persistent data-control connection for regular selection events. It skips payload reads for an unchanged selection and checks the generation before and after capture. This keeps an owner that encodes different bytes on each request from creating repeated history entries for one copy.
 - Before the bundled macOS service first opens the native clipboard, it requests the background-only activation policy on the main OS thread. The daemon keeps its Go service loop. If macOS declines the policy, the clipboard adapter continues through ordinary admission and error handling.
 - macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-contract.md#82-应用流程).
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
-- Reconnect establishes a baseline and does not apply disconnected backlog.
+- Reconnecting the local desktop adapter establishes a fresh clipboard
+  baseline. On a separate paired-device reconnect, the Engine can commit a
+  [catch-up receipt](../contracts/engine-contract.md#clipboard-catch-up-on-reconnect)
+  to history. The fresh local baseline makes that receipt available for manual use.
 - A lost write result is uncertain and is never automatically retried.
 - Snapshot uploads, session leases and pending commands have fixed limits.
 - A service restart invalidates leases and sessions. A prior system clipboard file lease does not survive restart.

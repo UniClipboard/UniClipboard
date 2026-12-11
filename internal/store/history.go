@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -123,6 +125,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 		_, err := tx.Exec(`CREATE INDEX IF NOT EXISTS clip_items_last_used ON clip_items (last_used_ms)`)
 		return err
 	},
+	migrateReconnectCatchup,
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -329,6 +332,8 @@ type HistoryItem struct {
 	SyncTargets       []TargetSync
 	ImportSource      string // offline import only; not part of public metadata
 	ImportRecord      string
+	CatchupCandidate  CatchupCandidate // optional, written only as part of this item's commit
+	CatchupInstance   string
 }
 
 // HistoryFilter: fields AND together; Kinds/OriginKinds match any of their
@@ -375,83 +380,109 @@ func (s *Store) InsertHistory(it HistoryItem) (seq int64, rev uint64, err error)
 // InsertHistoryDedup stores a new item and, in the same transaction, the
 // dedup record of the transfer it came from.
 func (s *Store) InsertHistoryDedup(it HistoryItem, d *Dedup) (seq int64, rev uint64, err error) {
-	tx, err := s.db.Begin()
+	seq, rev, _, err = s.CommitHistory(context.Background(), it, d, nil)
+	return
+}
+
+// CommitHistory installs an item, its receive evidence and selected evictions atomically.
+func (s *Store) CommitHistory(ctx context.Context, it HistoryItem, d *Dedup, evictions []int64) (seq int64, rev uint64, blobs []string, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	seq, err = insertHistory(tx, it, d)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	blobs, err = deleteSeqs(tx, evictions)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	if rev, err = bump(tx); err != nil {
+		return 0, 0, nil, err
+	}
+	return seq, rev, blobs, tx.Commit()
+}
+
+func insertHistory(tx *sql.Tx, it HistoryItem, d *Dedup) (seq int64, err error) {
 	r, err := tx.Exec(`INSERT INTO clip_items (id, revision, kind, origin_kind, device_id, plugin_id, source_application,
 created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		it.ID, it.Kind, it.OriginKind, it.DeviceID, it.PluginID, it.SourceApplication,
 		it.CreatedMs, max(it.CreatedMs, it.UpdatedMs), it.ExpiresMs, nonEmpty(it.SyncState, "not_requested"), it.TotalBytes, !it.SyncBlocked)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	if seq, err = r.LastInsertId(); err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	orderMs := it.CreatedMs
 	if it.ImportSource == "" {
 		// Normal commits remain monotonic even when the wall clock goes back.
 		var last int64
 		if err := tx.QueryRow(`SELECT COALESCE(MAX(`+orderExpr+`), 0) FROM clip_items WHERE seq <> ?`, seq).Scan(&last); err != nil {
-			return 0, 0, err
+			return 0, err
 		}
 		orderMs = max(orderMs, last)
 	}
 	if _, err := tx.Exec(`INSERT INTO clip_item_order(item_seq,order_ms) VALUES(?,?)`, seq, orderMs); err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 	for i, p := range it.Parts {
 		if _, err := tx.Exec(`INSERT INTO clip_item_parts (item_seq, ord, kind, mime, name, size, inline, blob, ref, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			seq, i, p.Kind, p.MIME, p.Name, p.Size, p.Inline, p.Blob, p.Ref, p.Version); err != nil {
-			return 0, 0, err
+			return 0, err
 		}
 	}
 	for _, t := range it.Tags {
 		if _, err := tx.Exec(`INSERT INTO clip_tags (item_seq, tag) VALUES (?, ?)`, seq, t); err != nil {
-			return 0, 0, err
+			return 0, err
 		}
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO history_labels(name) VALUES(?)`, t); err != nil {
-			return 0, 0, err
+			return 0, err
 		}
 	}
 	if err := insertSearch(tx, seq, it.SearchDocs, it.SearchReady, it.SearchBudget); err != nil {
-		return 0, 0, err
+		return 0, err
 	}
 
 	for b, st := range it.BackendStates {
 		if err := insertBackendSync(tx, seq, b, st); err != nil {
-			return 0, 0, err
+			return 0, err
 		}
 	}
 	for _, t := range it.SyncTargets {
 		if err := upsertTargetSync(tx, seq, t); err != nil {
-			return 0, 0, err
+			return 0, err
 		}
 	}
 	if d != nil {
 		if err := putDedup(tx, *d, true); err != nil {
-			return 0, 0, err
+			return 0, err
+		}
+	}
+	if it.CatchupCandidate.Sequence != 0 {
+		if err := putCatchupCandidate(tx, seq, it.CatchupCandidate, it.CatchupInstance); err != nil {
+			return 0, err
 		}
 	}
 	if it.ImportSource != "" {
-		if _, err := tx.Exec(`INSERT INTO history_imports(source,record_id,history_id) VALUES(?,?,?)`,
-			it.ImportSource, it.ImportRecord, it.ID); err != nil {
-			return 0, 0, err
-		}
-		// Persistent floors leave room for normal capture after a large import.
-		if _, err := tx.Exec(`INSERT INTO history_import_limits(id,max_items,max_bytes,max_stored_bytes)
+		return seq, recordHistoryImport(tx, it)
+	}
+	return seq, nil
+}
+
+func recordHistoryImport(tx *sql.Tx, it HistoryItem) error {
+	if _, err := tx.Exec(`INSERT INTO history_imports(source,record_id,history_id) VALUES(?,?,?)`,
+		it.ImportSource, it.ImportRecord, it.ID); err != nil {
+		return err
+	}
+	// Persistent floors leave room for normal capture after a large import.
+	_, err := tx.Exec(`INSERT INTO history_import_limits(id,max_items,max_bytes,max_stored_bytes)
 SELECT 1,COUNT(*)+1000,COALESCE(SUM(total_bytes),0)+1073741824,COALESCE(SUM(total_bytes),0)+8589934592 FROM clip_items WHERE 1
 ON CONFLICT(id) DO UPDATE SET max_items=MAX(max_items,excluded.max_items),
- max_bytes=MAX(max_bytes,excluded.max_bytes), max_stored_bytes=MAX(max_stored_bytes,excluded.max_stored_bytes)`); err != nil {
-			return 0, 0, err
-		}
-	}
-	if rev, err = bump(tx); err != nil {
-		return 0, 0, err
-	}
-	return seq, rev, tx.Commit()
+ max_bytes=MAX(max_bytes,excluded.max_bytes), max_stored_bytes=MAX(max_stored_bytes,excluded.max_stored_bytes)`)
+	return err
 }
 
 func nonEmpty(s, d string) string {
@@ -766,17 +797,6 @@ func (s *Store) SetSyncState(id, state string, backends map[string]BackendSync, 
 // DeleteHistory removes one item (expected 0 skips the revision check, for
 // expiry and eviction) and returns the blobs it referenced.
 func (s *Store) DeleteHistory(id string, expected uint64) (blobs []string, rev uint64, err error) {
-	return s.deleteHistory(id, expected, nil)
-}
-
-// RollbackHistoryDedup removes a rejected receive without leaving evidence of
-// a history commit. It also clears that evidence if the history was removed
-// concurrently by its owner.
-func (s *Store) RollbackHistoryDedup(id string, key DedupKey) (blobs []string, rev uint64, err error) {
-	return s.deleteHistory(id, 0, &key)
-}
-
-func (s *Store) deleteHistory(id string, expected uint64, dedup *DedupKey) (blobs []string, rev uint64, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, 0, err
@@ -785,12 +805,6 @@ func (s *Store) deleteHistory(id string, expected uint64, dedup *DedupKey) (blob
 	var seq int64
 	var cur uint64
 	if err := tx.QueryRow(`SELECT seq, revision FROM clip_items WHERE id = ?`, id).Scan(&seq, &cur); errors.Is(err, sql.ErrNoRows) {
-		if dedup != nil {
-			if _, err = tx.Exec(deleteDedupSQL, dedup.Source, dedup.Transfer, dedup.View); err != nil {
-				return nil, 0, err
-			}
-			return nil, 0, tx.Commit()
-		}
 		return nil, 0, ErrNotFound
 	} else if err != nil {
 		return nil, 0, err
@@ -800,11 +814,6 @@ func (s *Store) deleteHistory(id string, expected uint64, dedup *DedupKey) (blob
 	}
 	if blobs, err = deleteSeqs(tx, []int64{seq}); err != nil {
 		return nil, 0, err
-	}
-	if dedup != nil {
-		if _, err = tx.Exec(deleteDedupSQL, dedup.Source, dedup.Transfer, dedup.View); err != nil {
-			return nil, 0, err
-		}
 	}
 	if rev, err = bump(tx); err != nil {
 		return nil, 0, err
@@ -885,6 +894,40 @@ func (s *Store) HistoryTotals() (items int, bytes int64, err error) {
 	}
 	err = s.db.QueryRow(`SELECT (SELECT COALESCE(SUM(size),0) FROM clip_item_parts WHERE kind <> 'file' OR ref = '') + (SELECT COALESCE(SUM(length(source_application)),0) FROM clip_items) + (SELECT COALESCE(SUM(byte_size),0) FROM history_annotations) + (SELECT COALESCE(SUM(byte_size),0) FROM history_annotation_assets)`).Scan(&bytes)
 	return
+}
+
+// HistoryOwnedBytes is the history budget reclaimed by deleting one item.
+func (s *Store) HistoryOwnedBytes(seq int64) (int64, error) {
+	var size int64
+	err := s.db.QueryRow(`SELECT COALESCE(length(source_application),0)
+	+ (SELECT COALESCE(SUM(size),0) FROM clip_item_parts WHERE item_seq=? AND (kind <> 'file' OR ref=''))
+	+ (SELECT COALESCE(SUM(byte_size),0) FROM history_annotations WHERE item_seq=?)
+	+ (SELECT COALESCE(SUM(a.byte_size),0) FROM history_annotation_assets a JOIN history_annotations h ON h.id=a.annotation_id WHERE h.item_seq=?)
+	FROM clip_items WHERE seq=?`, seq, seq, seq, seq).Scan(&size)
+	return size, err
+}
+
+// CacheReferences lists the cache files used by an item and how many items
+// refer to each file. Deleting a subset of those items does not reclaim it.
+func (s *Store) CacheReferences(seq int64) (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT f.id, COUNT(DISTINCT p.item_seq)
+FROM file_cache f JOIN clip_item_parts p ON p.ref='cache:' || f.id
+WHERE p.ref IN (SELECT ref FROM clip_item_parts WHERE item_seq=? AND ref LIKE 'cache:%')
+GROUP BY f.id`, seq)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	refs := make(map[string]int)
+	for rows.Next() {
+		var id string
+		var count int
+		if err := rows.Scan(&id, &count); err != nil {
+			return nil, err
+		}
+		refs[id] = count
+	}
+	return refs, rows.Err()
 }
 
 // BlobInUse reports whether any item or annotation asset still references the blob.
@@ -984,16 +1027,25 @@ type DedupKey struct{ Source, Transfer, View string }
 type Dedup struct {
 	Key            DedupKey
 	RelaySignature string // verified signed envelope, empty for other receipts
+	SendSeq        uint64 // set only for a verified, sequenced built-in peer receipt
+	SendView       string // authenticated payload view before route-specific decoration
 	NowMs          int64
 	TTLMs          int64
 	Max            int
 }
 
 func putDedup(tx *sql.Tx, d Dedup, historyCommitted bool) error {
-	if _, err := tx.Exec(`INSERT INTO sync_dedup (source, transfer_id, view_hash, created_ms, history_committed, relay_signature) VALUES (?, ?, ?, ?, ?, ?)
-ON CONFLICT(source, transfer_id, view_hash) DO UPDATE SET created_ms = excluded.created_ms, history_committed = excluded.history_committed, relay_signature = excluded.relay_signature
+	var seq []byte
+	if d.SendSeq != 0 {
+		seq = binary.BigEndian.AppendUint64(nil, d.SendSeq)
+		if err := confirmPeerReceiveSequence(tx, d.Key.Source, seq); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`INSERT INTO sync_dedup (source, transfer_id, view_hash, created_ms, history_committed, relay_signature, send_seq, send_view) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, transfer_id, view_hash) DO UPDATE SET created_ms = excluded.created_ms, history_committed = excluded.history_committed, relay_signature = excluded.relay_signature, send_seq = excluded.send_seq, send_view = excluded.send_view
 WHERE sync_dedup.created_ms <= ? OR (sync_dedup.history_committed = 0 AND excluded.history_committed = 1)`,
-		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs, historyCommitted, d.RelaySignature, d.NowMs-d.TTLMs); err != nil {
+		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs, historyCommitted, d.RelaySignature, seq, d.SendView, d.NowMs-d.TTLMs); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sync_dedup WHERE created_ms <= ?`, d.NowMs-d.TTLMs); err != nil {
@@ -1007,7 +1059,12 @@ SELECT source, transfer_id, view_hash FROM sync_dedup ORDER BY created_ms DESC, 
 
 // PutDedup records a successful receive that left no history record.
 func (s *Store) PutDedup(d Dedup) error {
-	tx, err := s.db.Begin()
+	return s.CommitReceive(context.Background(), d)
+}
+
+// CommitReceive records a successful temporary receipt and its source sequence.
+func (s *Store) CommitReceive(ctx context.Context, d Dedup) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

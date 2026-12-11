@@ -508,8 +508,12 @@ func scenarioDesktopLiveData(t *testing.T) {
 			if w != 3 || h != 2 {
 				t.Fatalf("preview uses wrong pixels: %v x %v", w, h)
 			}
+			lastUsedAt := d.live.items[previewID].LastUsedAt
 			d.useEntry()
-			spin("image file restore", func() bool { return !d.live.busy })
+			// Restore advances the history revision. Settle that change before probing unchanged history.
+			spin("image file restore reconciled", func() bool {
+				return !d.live.busy && !d.live.loading && d.live.items[previewID].LastUsedAt > lastUsedAt
+			})
 			wait("file clipboard semantics", func() bool {
 				s, err := board.Read()
 				if err != nil || len(s.Files) != 1 || s.Files[0].Name != sample.name {
@@ -521,10 +525,14 @@ func scenarioDesktopLiveData(t *testing.T) {
 			d.live.nextRefresh = time.Time{}
 			serial := d.live.appliedSerial
 			spin("preview revision probe", func() bool { return !d.live.nextRefresh.IsZero() && !d.live.loading })
+			if d.live.readError != "" {
+				t.Fatalf("preview revision probe failed: %s", d.live.readError)
+			}
 			if d.live.appliedSerial != serial {
 				t.Fatal("unchanged preview probe reloaded history")
 			}
-			if d.current().image == nil || d.current().kind != desktopkit.KindFile {
+			currentPreview := d.current()
+			if currentPreview == nil || currentPreview.id != previewID || currentPreview.image == nil || currentPreview.kind != desktopkit.KindFile {
 				t.Fatal("reconciliation discarded file image or changed file kind")
 			}
 		}
@@ -558,6 +566,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	spin("multi-file cleanup", func() bool { _, ok := d.live.items[multiID]; return !ok })
 	checks = append(checks, "single PNG/JPEG files decode real pixels and survive reconciliation; restore preserves exact file bytes; corrupt/non-image/oversized/multiple files retain file lists")
+	checks = append(checks, "unchanged PNG/JPEG preview probes do not reload history after restore updates recent use")
 	d.kind = "图片"
 	spin("server filter", func() bool { return !d.live.loading && len(d.entries) == 1 && d.entries[0].id == imageID })
 	d.kind = ""

@@ -338,7 +338,9 @@ func (e *Engine) channelOp(ctx context.Context, id string, rev int64, step audit
 		return Channel{}, newErr(CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	generation := e.auditGeneration()
+	e.mu.Lock()
 	c, err := do()
+	e.mu.Unlock()
 	if err != nil {
 		return Channel{}, channelStoreErr(err)
 	}
@@ -401,7 +403,9 @@ func (e *Engine) RemoveChannel(ctx context.Context, req RemoveChannelRequest) er
 	generation := e.auditGeneration()
 	if b := e.channelBackend(PluginID(c.InstanceID)); b != nil && b.spec.RemoteRevocation {
 		if c.Enabled {
+			e.mu.Lock()
 			nc, err := e.st.SetChannelEnabled(c.ID, c.Revision, false) // stop sending before leaving
+			e.mu.Unlock()
 			if err != nil {
 				return channelStoreErr(err)
 			}
@@ -417,7 +421,10 @@ func (e *Engine) RemoveChannel(ctx context.Context, req RemoveChannelRequest) er
 			}
 		}
 	}
-	if err := e.st.RemoveChannel(c.ID, c.Revision); err != nil {
+	e.mu.Lock()
+	err = e.st.RemoveChannel(c.ID, c.Revision)
+	e.mu.Unlock()
+	if err != nil {
 		return channelStoreErr(err)
 	}
 	e.auditChannelChange(generation, audit.StepChannelRemoved, c.ID, c.InstanceID)

@@ -36,7 +36,6 @@ report = {
         "native Windows/Linux hosts",
         "GUI",
         "Store",
-        "GitCode",
         "real GitHub release APIs (command fixture only)",
     ],
 }

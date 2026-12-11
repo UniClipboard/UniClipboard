@@ -154,6 +154,11 @@ func (p *Plugin) SetRelayFleetCallbacks(
 		p.b.SetRelayFleetCallbacks(provide, onPeerProfile)
 	}
 }
+func (p *Plugin) SetRelayWithdrawalCallbacks(disabled func() bool, withdraw func(string)) {
+	if p.b != nil {
+		p.b.SetRelayWithdrawalCallbacks(disabled, withdraw)
+	}
+}
 func (p *Plugin) WakePeer(peerID string) {
 	if p.b != nil {
 		p.b.WakePeer(peerID)
@@ -234,6 +239,13 @@ func (p *Plugin) SetDeviceInfoCallbacks(
 		p.b.SetDeviceInfoCallbacks(provide, onPeerDeviceInfo)
 	}
 }
+
+func (p *Plugin) SetPeerCatchupCallbacks(callbacks plugin.PeerCatchupCallbacks) {
+	if p.b != nil {
+		p.b.SetPeerCatchupCallbacks(callbacks)
+	}
+}
+
 func (p *Plugin) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 	if p.b == nil {
 		return nil

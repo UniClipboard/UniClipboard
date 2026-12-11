@@ -398,9 +398,23 @@ func (c *fileCache) pinPath(path string) (string, bool) {
 func (c *fileCache) reclaimable(id string, excluded []string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.files[id]; !ok || !c.safe() || c.held[id] > 0 || c.startupHeld[id] {
+	if c.reclaimableSizeLocked(id) == 0 {
 		return false
 	}
 	protected, err := c.st.CachedFileProtected(id, excluded)
 	return err == nil && !protected
+}
+
+// reclaimableSize checks runtime pins. Callers account for persistent references.
+func (c *fileCache) reclaimableSize(id string) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reclaimableSizeLocked(id)
+}
+
+func (c *fileCache) reclaimableSizeLocked(id string) int64 {
+	if !c.safe() || c.held[id] > 0 || c.startupHeld[id] {
+		return 0
+	}
+	return c.files[id].Size
 }

@@ -37,6 +37,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine`, with a swappable in-memory demo runtime (`EXPO_PUBLIC_UNIC_RUNTIME=demo`) driving the exact same production UI for UI verification while production bundles strip demo modules at build time. `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
 - [PR checks](releases.md#pr-check-trigger-boundaries) runs the affected integration checks on the merge preview of each pull request to `main`. For relevant changes, it includes the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate). Full Desktop E2E and native acceptance also run nightly and on demand.
+  The repository docs check verifies the page and its tracked paths against the merge preview used by that run. When `main` changes those paths, update the PR branch and let the check run again before merging. See the [architecture verification procedure](README.md#verification).
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. Native iOS and Android builds and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch.
   The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on, and the flow requires it to be off before testing manual clipboard intake.
   The iOS live and migration suites open the standalone clipboard fixture without stopping it. They tap its controls to write synthetic text or clear the simulator pasteboard and wait for confirmation. The migration suite clears the pasteboard before launching the migration app.
@@ -46,7 +47,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
   The scanner leaves merged PRs and unavailable PR states in the handoff state.
   Maintainers can still requeue through the existing commands or status label.
 - The [Issue Bus lifecycle workflow](../../.github/workflows/issue-bus-resume.yml) reads GitHub's closing issue links for PRs merged into the default branch. For eligible issues, it removes `status:ready-for-test`, `status:in-progress`, and `status:triage`, adds `status:verified`, and explicitly closes the open issue. It skips issues marked `status:blocked`, `status:needs-decision`, `wontfix`, or `duplicate`. A retry can close an issue whose label changed before the close request completed. When a PR closes without merging, the workflow requeues a ready-for-test issue if no other open PR links to it.
-- The [PR auto-merge workflow](../../.github/workflows/pr-automerge.yml) evaluates Tier 0/1 eligibility from the Issue Bus when PR checks finish. It squash-merges eligible PRs into `main` after the PR checks workflow and other applicable CI pass on the current head, with no active human request for changes. The [daily Alpha release workflow](releases.md#prepare-release-and-automatic-merge-dispatch) requests merge for its checked release PRs. Maintainers merge other PRs through GitHub.
+- The [PR auto-merge workflow](../../.github/workflows/pr-automerge.yml) evaluates Tier 0/1 eligibility from the Issue Bus when PR checks finish. After the PR checks workflow and other applicable CI pass on the current head, with no active human request for changes, it squash-merges eligible PRs into `main` or enqueues them when branch rules require a merge queue. Both paths require `REPO_BOT_TOKEN` so GitHub can start merge-group checks, the post-push repository docs check, and Issue Bus lifecycle sync. If the credential is missing, the workflow fails before merging or enqueuing. The [daily Alpha release workflow](releases.md#prepare-release-and-automatic-merge-dispatch) requests merge for its checked release PRs. Maintainers merge other PRs through GitHub.
 - Desktop integration CI runs the curated smoke suite (`SUITE=smoke`) plus any isolated `cases/*.txtar` modified in the PR across two duration-balanced shards (twenty-minute limit per job). Full six-shard isolated Desktop E2E (thirty-minute limit per job), full Desktop DesignSpec, and six-target Win/macOS/Linux native acceptance run nightly in `desktop-e2e-nightly.yml`. Both Ubuntu workflows share a five-minute package bootstrap step that tries the Azure Ubuntu archive first, falls back to the official Ubuntu archive if the download fails, and installs from the downloaded packages without further network requests. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
   The `settings-cloud-relay` case starts its short credential expiry window after the first authenticated relay request, so daemon startup cannot consume that window.
 
@@ -188,8 +189,10 @@ The translation package depends only on the standard library. Production UI, tra
 Run `make desktop-e2e CASE=i18n` for six-language, light/dark software-view acceptance of the shared BoardUI composition. OS host selection is separate from presentation and does not create alternative skins. The `data-binding` case verifies persistence with a real isolated service and a newly created desktop binding. See the [i18n receipt](../exec/desktop-i18n.md). Native tray, notification delivery, OS focus and platform visual acceptance require separate native evidence.
 The service lifecycle, exclusive clipboard adapter, tray and normal/lightweight modes remain defined by the [headless architecture](headless.md).
 Global literal text/file-name search, rich-text classification, extension/source/tag/time filters, paged candidates and exact prospective counts use the Engine-owned [search interface](../contracts/history-search-contract.md).
-The main editor keeps word/all-tag semantics; the quick panel keeps phrase/any-tag semantics. Both reject obsolete read generations and use separately cancellable search/count/content reads.
-The GUI, tray menu and global shortcut request the same independent real-data quick-panel process. Copy/delete call the existing service. OS paste follows the [quick-panel system contract](../contracts/desktop-quick-panel-contract.md) and requires separate native acceptance. Semantic classifiers, favorites, global tag rename/merge/deletion and standalone empty-tag creation, richer device policies/status and direct history sending remain gaps.
+The main editor searches for individual words, and the Quick Panel searches for a literal phrase. Both require every selected tag. Both reject obsolete read generations and use separately cancellable search/count/content reads.
+The main window's Favorites scope and the Quick Panel's Favorites toggle both combine with the active search filters. See the [Desktop search contract](../contracts/history-search-contract.md#desktop).
+In Desktop History, Send To sends the selected history item to a paired device and updates delivery status on the original item. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history).
+The GUI, tray menu and global shortcut request the same independent real-data quick-panel process. Copy/delete call the existing service. OS paste follows the [quick-panel system contract](../contracts/desktop-quick-panel-contract.md) and requires separate native acceptance. Semantic classifiers, global tag rename/merge/deletion and standalone empty-tag creation, and richer device policies/status remain gaps.
 The normal UI never falls back to fixture data or simulated effects.
 See the [execution receipt](../exec/desktop-live-data.md) for nonvisual process acceptance and native limits.
 
@@ -451,6 +454,10 @@ binding also manages Unic Cloud PKCE session exchange,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
 runtime shared with headless background services and the iOS Keyboard Extension.
+The mobile binding reports the stored Relay setting separately from the
+effective setting. The Engine uses the stored setting to distinguish profile
+withdrawal from a temporary credential hold. See the
+[clipboard pipeline](pipeline.md#current-behavior).
 
 The existing mobile Send To sheet selects paired devices for explicit file
 sends. The Engine selects LAN Direct for an eligible file batch over the
@@ -544,6 +551,8 @@ The device screen reads pairing operations on Engine operation events,
 resync, and foreground reconciliation. Both peers compare the shared
 fingerprint before approval. The local device row displays the Engine
 device ID. The ticket view clears on close, expiry and backgrounding.
+On Android, the pairing sheet opens full screen and gives the code and ticket
+entry form a scrollable viewport with the keyboard open or dismissed.
 History tags use revision-checked updates and Engine tag queries.
 
 Android SAF copies the selected v1 backup to private cache before passing
@@ -565,9 +574,12 @@ If iOS declines the handoff, the staged items remain available when the user
 opens the app.
 The main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
-send sheet as the history action. Dismissing the sheet keeps the history
-record. Both entry points require an explicit device selection, and sending
-reuses the stored record. The sheet reads transfer status from the Engine.
+send sheet as the history action. The first saved item in an incoming batch
+advances an open send sheet to the shared item without a manual dismissal.
+The host waits for a visible sheet to finish dismissing before it presents the
+shared item. Other items in the batch remain queued. Dismissing the sheet keeps
+the history record. Both entry points require an explicit device selection and
+reuse the stored record when sending. The sheet reads transfer status from the Engine.
 When local dispatch rejects the send for exceeding a size limit, the sheet
 directs the user to Settings → Storage to adjust the single-file or total
 content limit.

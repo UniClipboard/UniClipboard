@@ -226,6 +226,11 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 					if fleet, ok := in.Plugin.(plugin.PeerRelayFleetBridge); ok {
 						fleet.SetRelayFleetCallbacks(e.relay.provideFleetRelayProfile, e.relay.onFleetRelayProfile)
 					}
+					if bridge, ok := in.Plugin.(interface {
+						SetRelayWithdrawalCallbacks(disabled func() bool, withdraw func(string))
+					}); ok && in.Builtin {
+						bridge.SetRelayWithdrawalCallbacks(e.relay.profileDisabled, e.relay.withdrawPeerProfile)
+					}
 				}
 				if hb, ok := in.Plugin.(plugin.PeerRelayHandoffBridge); ok && e.relay != nil {
 					hb.SetRelayHandoffCallbacks(
@@ -247,6 +252,12 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				}
 				if db, ok := in.Plugin.(plugin.PeerDeviceInfoBridge); ok && in.Builtin {
 					db.SetDeviceInfoCallbacks(e.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
+				}
+				if cb, ok := in.Plugin.(plugin.PeerCatchupBridge); ok && in.Builtin && pp.id == BackendTailcat {
+					cb.SetPeerCatchupCallbacks(plugin.PeerCatchupCallbacks{
+						CanQuery: pp.canQueryCatchup, Offer: pp.offerCatchup, Request: pp.requestCatchup,
+						Resend: pp.resendCatchup, Report: e.reportCatchupLookup,
+					})
 				}
 				if bridge, ok := in.Plugin.(lanPeerBridge); ok && in.Builtin {
 					pp.lan = newLANCoordinator(pp, bridge)

@@ -97,18 +97,7 @@ func ExecuteOpenEffect(target, value string) error {
 			cmd = exec.Command("xdg-open", value)
 		}
 	case quickopen.TargetReveal:
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("open", "-R", value)
-		case "windows":
-			cmd = exec.Command("explorer.exe", "/select,"+value)
-		default:
-			dir := value
-			if err := quickopen.ValidateFilePath(value); err == nil {
-				dir = filepath.Dir(value)
-			}
-			cmd = exec.Command("xdg-open", dir)
-		}
+		cmd = revealCommand(value)
 	}
 	if err := cmd.Start(); err != nil {
 		return err

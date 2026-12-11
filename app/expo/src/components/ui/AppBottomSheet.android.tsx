@@ -222,7 +222,7 @@ export function AppBottomSheet({
               </View>
             </GestureDetector>
           ) : null}
-          <View style={[s.content, expanded && s.contentExpanded]}>{children}</View>
+          <View style={expanded ? s.contentExpanded : s.content}>{children}</View>
         </Animated.View>
       </GestureHandlerRootView>
     </Modal>
@@ -245,6 +245,6 @@ const s = StyleSheet.create({
   handle: { width: 32, height: 4, borderRadius: 2 },
   // wrap-content 面板里的内容区:可收缩,避免超出 maxHeight
   content: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' },
-  // 键盘弹出时面板扩至全屏,内容区撑满键盘上方视口供内部 ScrollView 滚动
+  // Keep this separate from content so flexGrow: 0 cannot collapse the viewport.
   contentExpanded: { flex: 1 },
 });

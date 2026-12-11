@@ -345,7 +345,7 @@ jobs:
             else
               printf '%s\n' "$STABLE_ACCEPTANCE" > dist/stable-acceptance.json
             fi
-            args+=(--acceptance dist/stable-acceptance.json --cli-manifest dist/cli-input/release-manifest.json)
+            args+=(--acceptance dist/stable-acceptance.json --cli-manifest dist/cli-input/release-manifest.json --source-root "$DESKTOP_SOURCE_ROOT")
           fi
           python3 "$RELEASE_TOOLS/release/desktop_release.py" promote --manifest dist/catalogue/release-manifest.json --publication dist/publication.json --admin "$RELEASE_ADMIN" --channel "$CHANNEL" --expected-revision "$EXPECTED_REVISION" --receipt dist/promotion.json "${args[@]}"
       - name: Publish alpha page only after origin availability
@@ -424,20 +424,3 @@ jobs:
         if: failure()
         run: |
           echo 'Stable documentation dispatch failed. Rerun this job to check for an existing deployment and retry dispatch.' >> "$GITHUB_STEP_SUMMARY"
-  dispatch-gitcode-mirror:
-    needs: deliver
-    if: ${{ success() && !inputs.joint && needs.deliver.outputs.published_tag != '' && github.repository == 'UniClipboard/UniClipboard' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - name: Dispatch GitCode mirror from default branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          TAG_NAME: ${{ needs.deliver.outputs.published_tag }}
-        run: |
-          gh workflow run mirror-gitcode.yml --repo "$GITHUB_REPOSITORY" \
-            --ref "$DEFAULT_BRANCH" -f tag_name="$TAG_NAME"
-          echo "Dispatched mirror-gitcode.yml for $TAG_NAME from $DEFAULT_BRANCH." >> "$GITHUB_STEP_SUMMARY"

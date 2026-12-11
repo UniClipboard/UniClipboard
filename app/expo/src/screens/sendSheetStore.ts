@@ -3,18 +3,26 @@ import type { ClipboardItem } from "@/types/clipboard";
 import { SendSession } from "./sendSession";
 
 type SendSheetRequest = { item: ClipboardItem; draftText?: never } | { item?: never; draftText: string };
+export type SendSheetEntry = SendSheetRequest & { sendSession: SendSession };
 
 export const useSendSheetStore = create<{
-  queue: (SendSheetRequest & { sendSession: SendSession })[];
-  open: (request: SendSheetRequest) => void;
+  queue: SendSheetEntry[];
+  open: (request: SendSheetRequest, position?: "next" | "end") => void;
   finish: () => void;
 }>((set) => ({
   queue: [],
-  open: (request) => set((state) => {
-    const alreadyQueued = state.queue.some((entry) => request.item
+  open: (request, position = "end") => set((state) => {
+    const existing = state.queue.find((entry) => request.item
       ? entry.item?.profileHash === request.item.profileHash
       : entry.draftText === request.draftText);
-    return alreadyQueued ? state : { queue: [...state.queue, { ...request, sendSession: new SendSession() }] };
+    if (existing && (position === "end" || existing === state.queue[0])) return state;
+
+    const entry = existing ?? { ...request, sendSession: new SendSession() };
+    const [current, ...waiting] = state.queue;
+    if (position === "next" && current) {
+      return { queue: [current, entry, ...waiting.filter((queued) => queued !== entry)] };
+    }
+    return { queue: [...state.queue, entry] };
   }),
   finish: () => set(({ queue }) => ({ queue: queue.slice(1) })),
 }));

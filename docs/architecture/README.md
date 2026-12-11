@@ -53,6 +53,11 @@ a merge preview of the PR head and the current target branch. If the target
 branch has advanced, verify the affected pages against the new tree and wait
 for the updated check.
 
+The repository docs check also runs on merge queue candidates. To enforce this
+check at merge time, require a merge queue and the repository docs status check
+in the target branch rules. Without an enforced rule, a passing PR check can
+describe an older target tree, and the docs check can fail after the merge.
+
 For a two-parent merge, the main-branch check can use the branch tip's trailers
 when each reviewed page and its tracked paths match the merge commit. For a
 squash merge, copy the trailer block to the end of the squash commit message.

@@ -313,6 +313,8 @@ func normalizeTags(tags []string) ([]string, *Error) {
 
 func historyStoreErr(err error) *Error {
 	switch {
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return ctxErr(err)
 	case errors.Is(err, store.ErrNotFound):
 		return newErr(CodeNotFound, "no such history item")
 	case errors.Is(err, store.ErrConflict):
@@ -361,50 +363,43 @@ func persistentRef(p *partRec) string {
 	return ""
 }
 
-// persistHistory commits a processed item to the history and returns its ID.
-// Blobs are written first and the record second, so a failure leaves earlier
-// history intact; eviction happens only after the new record exists.
-func (e *Engine) persistHistory(ctx context.Context, pc *processedContent, dedup *store.Dedup, auditGen int64) (HistoryID, *Error) {
-	return e.persistHistoryMode(ctx, pc, dedup, false, auditGen)
+// preparedHistory owns new blob files until a successful database commit.
+type preparedHistory struct {
+	item    store.HistoryItem
+	stored  int64
+	written []string
 }
 
-// persistHistoryAndDetachBlobs persists a freshly received, unpublished content
-// object and switches its blob-backed representation parts from in-memory slices
-// to the persisted history blobs so the received list does not pin large images
-// in the heap.
-func (e *Engine) persistHistoryAndDetachBlobs(ctx context.Context, pc *processedContent, dedup *store.Dedup, auditGen int64) (HistoryID, *Error) {
-	return e.persistHistoryMode(ctx, pc, dedup, true, auditGen)
+func (p *preparedHistory) discard(dir string) {
+	if p == nil {
+		return
+	}
+	for _, name := range p.written {
+		_ = os.RemoveAll(filepath.Join(dir, name))
+	}
 }
 
-func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, dedup *store.Dedup, detachRepBlobs bool, auditGen int64) (HistoryID, *Error) {
+func (e *Engine) prepareHistory(ctx context.Context, pc *processedContent) (result *preparedHistory, failure *Error) {
 	h := e.hist
 	c := pc.c
 	metadata := c.source.Encode()
-	stored := int64(len(metadata)) // referenced files are free; metadata is owned
-	for _, p := range c.parts {
-		if p.desc.Kind != PartFile || persistentRef(p) == "" {
-			stored += p.desc.Size
+	stored := int64(len(metadata))
+	refs := make([]string, len(c.parts))
+	for index, part := range c.parts {
+		if part.desc.Kind == PartFile {
+			refs[index] = persistentRef(part)
+		}
+		if refs[index] == "" {
+			stored += part.desc.Size
 		}
 	}
 	if stored > h.opts.MaxBytes {
-		return "", newErr(CodeResourceExhausted, "the item is larger than the history allows")
-	}
-	// The record shares the storage budget with live content; the source being
-	// committed is replaced by it, so it is not counted twice.
-	for {
-		e.cs.mu.Lock()
-		used := e.cs.stored - c.owned + h.bytes.Load() + e.cachedBytes()
-		e.cs.mu.Unlock()
-		historyFits := h.bytes.Load()+stored <= h.opts.MaxBytes
-		if used+stored <= e.managedStorageLimit() && historyFits {
-			break
-		}
-		if !e.evictStoredHistory(historyFits) {
-			return "", retryable(newErr(CodeResourceExhausted, "not enough storage for this history item"))
-		}
+		return nil, newErr(CodeResourceExhausted, "the item is larger than the history allows")
 	}
 	now := historyNow()
 	it := store.HistoryItem{
+		CatchupCandidate:  pc.catchupCandidate,
+		CatchupInstance:   string(BackendTailcat),
 		SourceApplication: metadata,
 		SyncBlocked:       !pc.policy.Sync,
 		ID:                randHex(16), Kind: string(historyKindOf(pc.item.Type)), OriginKind: pc.item.Origin.kind,
@@ -417,41 +412,40 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 	}
 	tags, terr := normalizeTags(pc.policy.Tags)
 	if terr != nil {
-		return "", terr
+		return nil, terr
 	}
 	it.Tags = tags
-	var written []string
-	fail := func(err *Error) (HistoryID, *Error) {
-		for _, b := range written {
-			_ = os.RemoveAll(filepath.Join(h.dir, b))
+	prepared := &preparedHistory{stored: stored}
+	defer func() {
+		if result == nil {
+			prepared.discard(h.dir)
 		}
-		return "", err
-	}
-	for _, p := range c.parts {
+	}()
+	for index, p := range c.parts {
 		sp := store.HistoryPart{Kind: "rep", MIME: p.desc.MIME, Size: p.desc.Size}
 		if p.desc.Kind == PartRepresentation && clip.IsOriginalImage(p.desc.MIME) {
 			sp.Version = p.sha256
 		}
 		switch {
-		case p.desc.Kind == PartFile && persistentRef(p) != "":
+		case p.desc.Kind == PartFile && refs[index] != "":
 			// The host keeps this file: remember where, copy nothing.
 			sp.Kind, sp.Name, sp.MIME = "file", p.desc.Name, p.desc.MIME
-			sp.Ref, sp.Version = persistentRef(p), p.meta.Version
+			sp.Ref, sp.Version = refs[index], p.meta.Version
 		case p.desc.Kind == PartFile:
 			sp.Kind, sp.Name, sp.MIME = "file", p.desc.Name, p.desc.MIME
 			b, err := e.writeBlob(ctx, p, p.desc.Name)
 			if err != nil {
-				return fail(err)
+				return nil, err
 			}
-			written, sp.Blob = append(written, b), b
+			prepared.written, sp.Blob = append(prepared.written, b), b
 		case p.desc.Size <= historyInlineMax && p.data != nil:
 			sp.Inline = slices.Clone(p.data)
 		default:
 			b, err := e.writeBlob(ctx, p, "data")
 			if err != nil {
-				return fail(err)
+				return nil, err
 			}
-			written, sp.Blob = append(written, b), b
+			prepared.written, sp.Blob = append(prepared.written, b), b
 		}
 		it.Parts = append(it.Parts, sp)
 	}
@@ -463,57 +457,56 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 	}
 	prepareSearch(&it, h.dir, min(h.opts.MaxBytes, e.managedStorageLimit(), 2<<30))
 	if err := ctx.Err(); err != nil {
-		return fail(ctxErr(err))
+		return nil, ctxErr(err)
 	}
-	h.mu.Lock()
+	prepared.item = it
+	return prepared, nil
+}
+
+// commitPreparedHistoryLocked owns only the storage and reference changes.
+// Its caller holds hist.mu and publishes the matching Engine state.
+func (e *Engine) commitPreparedHistoryLocked(ctx context.Context, pc *processedContent, prepared *preparedHistory, dedup *store.Dedup, detachRepBlobs bool) ([]historyEviction, *Error) {
+	h, c := e.hist, pc.c
+	if err := ctx.Err(); err != nil {
+		return nil, ctxErr(err)
+	}
 	e.cs.mu.Lock()
 	used := e.cs.stored - c.owned + h.bytes.Load() + e.cachedBytes()
 	e.cs.mu.Unlock()
-	if used+stored > e.managedStorageLimit() || h.bytes.Load()+stored > h.opts.MaxBytes {
-		h.mu.Unlock()
-		return fail(newErr(CodeResourceExhausted, "history storage budget exhausted"))
+	historyNeeded := h.bytes.Load() + prepared.stored - h.opts.MaxBytes
+	sharedNeeded := used + prepared.stored - e.managedStorageLimit()
+	evictions, failure := e.planHistoryEvictionsLocked(prepared.item, historyNeeded, sharedNeeded)
+	if failure != nil {
+		return nil, failure
 	}
-	seq, _, err := e.st.InsertHistoryDedup(it, dedup)
+	seqs := make([]int64, 0, len(evictions))
+	for _, eviction := range evictions {
+		seqs = append(seqs, eviction.seq)
+	}
+	_, _, blobs, err := e.st.CommitHistory(ctx, prepared.item, dedup, seqs)
 	if err != nil {
-		h.mu.Unlock()
-		return fail(historyStoreErr(err))
+		return nil, historyStoreErr(err)
 	}
-	var heldRepBlobs []string
+	h.dropUnreferenced(e.st, blobs)
+	prepared.written = nil
 	if detachRepBlobs {
-		for i, sp := range it.Parts {
-			if sp.Kind == "rep" && sp.Blob != "" && i < len(c.parts) {
-				heldRepBlobs = append(heldRepBlobs, sp.Blob)
+		var held []string
+		for index, part := range prepared.item.Parts {
+			if part.Kind != "rep" || part.Blob == "" {
+				continue
 			}
+			c.parts[index].path = filepath.Join(h.dir, part.Blob, "data")
+			c.parts[index].data = nil
+			held = append(held, part.Blob)
 		}
-		if len(heldRepBlobs) > 0 {
-			h.blob.hold(heldRepBlobs)
-		}
-	}
-	h.refresh(e.st)
-	evicted := e.evictHistoryLocked(seq, auditGen)
-	h.refresh(e.st)
-	e.reapCachedFiles()
-	h.mu.Unlock()
-	if len(heldRepBlobs) > 0 {
-		for i, sp := range it.Parts {
-			if sp.Kind == "rep" && sp.Blob != "" && i < len(c.parts) {
-				c.parts[i].path = filepath.Join(h.dir, sp.Blob, "data")
-				c.parts[i].data = nil
-			}
-		}
-		c.blobs = append(c.blobs, heldRepBlobs...)
+		h.blob.hold(held)
+		c.blobs = append(c.blobs, held...)
 		c.hist = h.blob
 	}
-	e.historyChanged(append([]string{it.ID}, evicted...)...)
-	e.notifyObservers(plugin.EventDeleted, evicted...)
-	pc.policy.Tags = it.Tags // reuse the committed tags at publication
-	return HistoryID(it.ID), nil
-}
-
-// evictHistoryLocked drops the oldest records (never keep) until the limits
-// hold. Failures are retried at the next commit. h.mu held.
-func (e *Engine) evictHistoryLocked(keep int64, auditGen int64) []string {
-	return e.cleanupHistoryLocked(keep, auditGen)
+	h.refresh(e.st)
+	e.reapCachedFiles()
+	pc.policy.Tags = prepared.item.Tags
+	return evictions, nil
 }
 
 // dropUnreferenced removes blobs no record shares any more.
@@ -553,7 +546,9 @@ func (e *Engine) GetItem(ctx context.Context, id HistoryID) (HistoryItem, error)
 		return HistoryItem{}, gerr
 	}
 	defer release()
+	e.publishMu.RLock()
 	it, err := e.st.GetHistory(string(id), historyNow().UnixMilli(), false)
+	e.publishMu.RUnlock()
 	if err != nil {
 		return HistoryItem{}, historyStoreErr(err)
 	}
@@ -668,7 +663,9 @@ func (e *Engine) ListHistory(ctx context.Context, req ListHistoryRequest) (Histo
 		q.Upper, q.After = cp.Upper, cp.After
 		q.AfterTime = cp.AfterTime
 	}
+	e.publishMu.RLock()
 	items, rev, newest, err := e.st.ListHistory(q)
+	e.publishMu.RUnlock()
 	if err != nil {
 		return HistoryPage{}, historyStoreErr(err)
 	}
@@ -694,62 +691,71 @@ func (e *Engine) loadHistoryContent(id HistoryID) (*contentObj, *Error) {
 
 func (e *Engine) loadHistoryContentFor(id HistoryID, send bool) (*contentObj, *Error) {
 	h := e.hist
+	e.publishMu.RLock()
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	c, refs, err := e.retainHistoryPartsLocked(id, send)
+	h.mu.Unlock()
+	e.publishMu.RUnlock()
+	if err != nil {
+		return nil, err
+	}
+	for _, ref := range refs {
+		if e.opts.ResolveFileRef != nil {
+			if source := e.opts.ResolveFileRef(ref.key); source != nil {
+				ref.part.src = source
+			}
+		}
+	}
+	e.cs.mu.Lock()
+	e.cs.contents[c.id] = c
+	e.cs.mu.Unlock()
+	return c, nil
+}
+
+type unresolvedHistoryFile struct {
+	part *partRec
+	key  string
+}
+
+// retainHistoryPartsLocked pins storage before the caller resolves host references.
+func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj, []unresolvedHistoryFile, *Error) {
+	h := e.hist
 	it, err := e.st.GetHistory(string(id), historyNow().UnixMilli(), true)
 	if err != nil {
-		return nil, historyStoreErr(err)
+		return nil, nil, historyStoreErr(err)
 	}
 	if send && it.SyncBlocked {
-		return nil, newErr(CodeSyncDisabled, "history synchronization is prohibited")
+		return nil, nil, newErr(CodeSyncDisabled, "history synchronization is prohibited")
 	}
 	c := &contentObj{source: sourceapp.Decode(it.SourceApplication), id: ContentID(e.newID()), total: it.TotalBytes, refs: 1, hist: h.blob}
-	n := 0
-	for _, sp := range it.Parts {
-		n++
-		p := &partRec{desc: PartDescriptor{ID: PartID("p" + strconv.Itoa(n)), Kind: PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
+	var refs []unresolvedHistoryFile
+	for index, sp := range it.Parts {
+		p := &partRec{desc: PartDescriptor{ID: PartID("p" + strconv.Itoa(index+1)), Kind: PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
 		switch {
 		case sp.Kind == "file" && strings.HasPrefix(sp.Ref, "cache:"):
 			id := strings.TrimPrefix(sp.Ref, "cache:")
 			path, ok := e.cache.hold(id)
 			if !ok {
 				e.cache.release(c.cached)
-				return nil, newErr(CodeResourceExpired, "cached file content is unavailable")
+				return nil, nil, newErr(CodeResourceExpired, "cached file content is unavailable")
 			}
 			p.desc.Kind, p.desc.Name, p.cache, p.path = PartFile, sp.Name, id, path
 			c.cached = append(c.cached, id)
 		case sp.Kind == "file" && sp.Ref != "":
 			p.desc.Kind, p.desc.Name, p.desc.Referenced = PartFile, sp.Name, true
 			p.meta = FileMeta{Size: sp.Size, Version: sp.Version}
-			if e.opts.ResolveFileRef != nil {
-				p.src = e.opts.ResolveFileRef(sp.Ref)
-			}
-			if p.src == nil {
-				p.src = missingSource{}
-			}
+			p.src = missingSource{}
+			refs = append(refs, unresolvedHistoryFile{part: p, key: sp.Ref})
 		case sp.Kind == "file":
 			p.desc.Kind, p.desc.Name = PartFile, sp.Name
 			p.path = filepath.Join(h.dir, sp.Blob, sp.Name)
 			c.blobs = append(c.blobs, sp.Blob)
 		case sp.Blob != "":
-			path := filepath.Join(h.dir, sp.Blob, "data")
-			st, serr := os.Stat(path)
-			if serr != nil {
+			p.path = filepath.Join(h.dir, sp.Blob, "data")
+			if err := validateHistoryRepresentation(p, sp); err != nil {
 				e.cache.release(c.cached)
-				return nil, newErr(CodeResourceExpired, "the stored content is gone")
+				return nil, nil, err
 			}
-			if st.Size() < sp.Size {
-				e.cache.release(c.cached)
-				return nil, newErr(CodeResourceExpired, "the stored content is damaged")
-			}
-			if clip.IsOriginalImage(sp.MIME) {
-				if st.Size() != sp.Size || !validOriginalImageDigest(sp.Version) {
-					e.cache.release(c.cached)
-					return nil, newErr(CodeResourceExpired, "the stored image is damaged")
-				}
-				p.sha256 = sp.Version
-			}
-			p.path = path
 			c.blobs = append(c.blobs, sp.Blob)
 		default:
 			p.data = sp.Inline
@@ -757,16 +763,30 @@ func (e *Engine) loadHistoryContentFor(id HistoryID, send bool) (*contentObj, *E
 		if sp.MIME == directory.MIME && sp.Ref != "" {
 			if json.Unmarshal([]byte(sp.Ref), &p.treeRoots) != nil {
 				e.cache.release(c.cached)
-				return nil, newErr(CodeInvalidArgument, "invalid stored directory roots")
+				return nil, nil, newErr(CodeInvalidArgument, "invalid stored directory roots")
 			}
 		}
 		c.parts = append(c.parts, p)
 	}
 	h.blob.hold(c.blobs)
-	e.cs.mu.Lock()
-	e.cs.contents[c.id] = c
-	e.cs.mu.Unlock()
-	return c, nil
+	return c, refs, nil
+}
+
+func validateHistoryRepresentation(p *partRec, stored store.HistoryPart) *Error {
+	info, err := os.Stat(p.path)
+	if err != nil {
+		return newErr(CodeResourceExpired, "the stored content is gone")
+	}
+	if info.Size() < stored.Size {
+		return newErr(CodeResourceExpired, "the stored content is damaged")
+	}
+	if clip.IsOriginalImage(stored.MIME) {
+		if info.Size() != stored.Size || !validOriginalImageDigest(stored.Version) {
+			return newErr(CodeResourceExpired, "the stored image is damaged")
+		}
+		p.sha256 = stored.Version
+	}
+	return nil
 }
 
 // RetainHistoryContent opens a record's content for reading and returns a
@@ -901,23 +921,6 @@ func readBlob(path string, size int64) ([]byte, *Error) {
 	return buf, nil
 }
 
-// rollbackReceivedHistory takes back the history and its dedup record together.
-// Blobs go once nothing shares or reads them.
-func (e *Engine) rollbackReceivedHistory(id HistoryID, key store.DedupKey) {
-	h := e.hist
-	h.mu.Lock()
-	blobs, rev, err := e.st.RollbackHistoryDedup(string(id), key)
-	if err == nil && rev != 0 {
-		h.dropUnreferenced(e.st, blobs)
-		h.refresh(e.st)
-		e.reapCachedFiles()
-	}
-	h.mu.Unlock()
-	if err == nil && rev != 0 {
-		e.historyChanged(string(id))
-	}
-}
-
 // missingSource stands in for a referenced file that cannot be resolved.
 type missingSource struct{}
 
@@ -1004,6 +1007,15 @@ func (e *Engine) historyChanged(ids ...string) {
 	e.mu.Lock()
 	e.commitObjsLocked(historyRefs(ids), EventHistory)
 	e.mu.Unlock()
+}
+
+func (e *Engine) publishHistoryLocked(id HistoryID, evictions []historyEviction) {
+	ids := make([]string, 1, 1+len(evictions))
+	ids[0] = string(id)
+	for _, eviction := range evictions {
+		ids = append(ids, eviction.id)
+	}
+	e.commitObjsLocked(historyRefs(ids), EventHistory)
 }
 
 // UpdateItem changes tags and/or expiry of a record when ExpectedRevision

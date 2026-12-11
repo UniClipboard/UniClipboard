@@ -112,6 +112,7 @@ try:
         objects, registrations, writes = {}, [], []
         revision = 0
         channel_build = None
+        channel_changelogs = {}
         contract = "product-version-build-v1"
         inject = None
         github_prefix = "/repos/UniClipboard/UniClipboard"
@@ -198,13 +199,18 @@ try:
                     )
                 if path in ("/v1/desktop/alpha.json", "/v1/desktop/stable.json"):
                     m = registrations[-1]
-                    return self.send(
-                        200,
-                        {
+                    payload = {
+                        **{
                             k: m[k]
                             for k in ["product", "version", "buildNumber", "artifacts"]
                         },
-                    )
+                        "notes": m.get("notes", {}).get("en", "")
+                        + "\n\n<!-- zh -->\n\n"
+                        + m.get("notes", {}).get("zh", ""),
+                    }
+                    if path == "/v1/desktop/stable.json" and "desktop/stable" in channel_changelogs:
+                        payload["changelog"] = channel_changelogs["desktop/stable"]
+                    return self.send(200, payload)
                 key = object_key(path)
                 if key not in objects:
                     return self.send(
@@ -299,6 +305,9 @@ try:
                     )
                     if data["expectedRevisions"][channel] != revision:
                         return self.send(409, {})
+                    if "changelog" in data:
+                        assert channel == "desktop/stable"
+                        channel_changelogs[channel] = data["changelog"]
                     revision += 1
                     return self.send(200, {"data": {"internalRevision": revision}})
                 return self.send(404, {})
@@ -633,6 +642,43 @@ try:
         assert objects == objects_after_upload and len(registrations) == 1
         report["checks"].append(
             "failed origin blocks a finished draft until both delivery proofs pass on retry"
+        )
+        channel_build = "1"
+        updated_digest = release.package.sha(manifest)
+        for entry in acceptance.values():
+            entry["manifest_sha256"] = updated_digest
+        release.save(acceptance_path, acceptance)
+        run(
+            [
+                "promote",
+                "--manifest",
+                manifest,
+                "--publication",
+                publication,
+                "--acceptance",
+                acceptance_path,
+                "--cli-manifest",
+                cli_path,
+                "--fixture",
+                "--admin",
+                base,
+                "--public",
+                base,
+                "--channel",
+                "stable",
+                "--expected-revision",
+                "auto",
+                "--forward-only",
+                "--source-root",
+                source,
+                "--receipt",
+                temp / "stable-changelog-promotion.json",
+            ]
+        )
+        assert "Parallel release fixture." in channel_changelogs["desktop/stable"]["en"]
+        assert "并行发布夹具。" in channel_changelogs["desktop/stable"]["zh"]
+        report["checks"].append(
+            "desktop stable promote sends and reads back aggregated version_changelog"
         )
 
         server.shutdown()

@@ -1126,6 +1126,10 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 	}
 	ct, sz, cnt := auditContentSummary(c)
 	appID, appPlatform := auditSourceApp(t.sourceApplication)
+	var trigger, parentTraceID string
+	if t.catchup {
+		trigger, parentTraceID = audit.TriggerReconnectCatchup, t.catchupTraceID
+	}
 	id := audit.NewID("trc_")
 	traceID := e.audit.TraceRef(t.auditGen, id)
 	e.audit.UpsertTrace(audit.TraceSummary{
@@ -1135,6 +1139,7 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		Origin:            origin,
 		EntryType:         entryType,
 		HistoryID:         string(historyID),
+		ParentTraceID:     parentTraceID,
 		SourceAppID:       appID,
 		SourceAppPlatform: appPlatform,
 		ContentType:       ct,
@@ -1169,6 +1174,7 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 			SizeBytes:       &sz,
 			ItemCount:       &cnt,
 			ReceiveTransfer: t.auditTransfer,
+			Trigger:         trigger,
 		},
 	})
 	reason := e.auditRecordProcessing(traceID, procRecs, policy)
@@ -1219,6 +1225,8 @@ func (e *Engine) auditRecordEnrichment(generation int64, historyID HistoryID, pl
 
 func auditTriggerForRequest(req SubmitRequest) string {
 	switch {
+	case req.reconnectCatchup:
+		return audit.TriggerReconnectCatchup
 	case req.restored:
 		return "restore"
 	case req.history != "":

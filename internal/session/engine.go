@@ -119,12 +119,15 @@ type Backend struct {
 	relayFleetProvide func(peerID string, multiOrigin bool) (plugin.RelayProfile, bool)
 	onRelayFleetPeer  func(peerID string, profile plugin.RelayProfile, multiOrigin bool)
 	onRelayPeer       func(peerID string, p plugin.RelayProfile)
+	relayDisabled     func() bool
+	onRelayWithdraw   func(peerID string)
 	onHandoffOffer    func(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
 	onHandoffChunk    func(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	onHandoffPeerUp   func(peerID string, handoffCap, clipAckCap bool)
 	onHandoffPeerDown func(peerID string)
 	deviceInfoProvide func() plugin.DeviceInfo
 	onPeerDeviceInfo  func(connID, sessionToken string, info plugin.DeviceInfo)
+	peerCatchup       plugin.PeerCatchupCallbacks
 	gen               uint64
 }
 
@@ -185,6 +188,13 @@ func (b *Backend) SetRelayFleetCallbacks(
 	b.mu.Lock()
 	b.relayFleetProvide = provide
 	b.onRelayFleetPeer = onPeerProfile
+	b.mu.Unlock()
+}
+
+func (b *Backend) SetRelayWithdrawalCallbacks(disabled func() bool, withdraw func(string)) {
+	b.mu.Lock()
+	b.relayDisabled = disabled
+	b.onRelayWithdraw = withdraw
 	b.mu.Unlock()
 }
 
@@ -822,15 +832,20 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	hasHedge := b.hedgeHandler != nil && !b.cfg.DisableClipAck
 	hasRelay := b.relayProvide != nil || b.onRelayPeer != nil
 	hasRelayFleet := b.relayFleetProvide != nil && b.onRelayFleetPeer != nil
+	hasRelayWithdraw := b.relayDisabled != nil && b.onRelayWithdraw != nil
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
+	catchup := b.peerCatchup
 	hasLAN := b.lanHandler != nil
 	hasLANEndpoint := hasLAN && b.lanEndpointHandler != nil && b.lanEndpointReady != nil
 	b.mu.Unlock()
 	if hasRelay {
-		localCaps = append(localCaps, wire.CapRelayProfile)
+		localCaps = append(localCaps, wire.CapRelayProfile, wire.CapRelayShared)
 		if hasRelayFleet {
 			localCaps = append(localCaps, wire.CapRelayMultiOrigin)
+		}
+		if hasRelayWithdraw {
+			localCaps = append(localCaps, wire.RelayProfileWithdraw)
 		}
 	}
 	if hasHandoff {
@@ -841,6 +856,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	if hasDeviceInfo {
 		localCaps = append(localCaps, wire.CapDeviceInfo)
+	}
+	if catchupAvailable(catchup) {
+		localCaps = append(localCaps, wire.CapClipboardCatchup)
 	}
 	if hasHedge {
 		localCaps = append(localCaps, wire.CapRelayHedge)
@@ -934,10 +952,13 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			hedgeCap:        hasHedge && clipAckCap && slices.Contains(h.Caps, wire.CapRelayHedge),
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayMultiOrigin: relayProfileCap && hasRelayFleet && slices.Contains(h.Caps, wire.CapRelayMultiOrigin),
+			relayShared:      relayProfileCap && slices.Contains(h.Caps, wire.CapRelayShared),
+			relayWithdrawCap: relayProfileCap && hasRelayWithdraw && slices.Contains(h.Caps, wire.RelayProfileWithdraw),
 			relayHandoffCap:  relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
 			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
+			catchup:             newCatchupSession(catchup, slices.Contains(h.Caps, wire.CapClipboardCatchup)),
 			originalImagesCap:   slices.Contains(h.Caps, wire.CapOriginalImages),
 			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
 			largeFilesCap:       slices.Contains(h.Caps, wire.CapLargeFiles),
@@ -1070,7 +1091,10 @@ type session struct {
 	hedgeCap            bool
 	lastHedgeQuery      time.Time // read loop only
 	relayProfileCap     bool
+	relayWithdrawCap    bool
+	relayWithdrawn      bool // owned by the control writer
 	relayMultiOrigin    bool
+	relayShared         bool
 	relayWake           chan struct{}
 	relayHandoffCap     bool
 	handoffMu           sync.Mutex
@@ -1083,6 +1107,7 @@ type session struct {
 	chunkAckWaiters     map[string]chan plugin.RelayChunkAck
 	chunkAckQueue       chan wire.RelayChunkAck
 	deviceInfoCap       bool
+	catchup             *catchupSession
 	originalImagesCap   bool
 	originalImagesV2Cap bool
 	largeFilesCap       bool
@@ -1258,8 +1283,10 @@ func (b *Backend) serve(s *session) {
 	}()
 	ackDone := make(chan struct{})
 	go func() { defer close(ackDone); s.ackLoop() }()
+	endCatchup := s.startCatchup()
 	err := b.recvLoop(s)
 	s.closeWith(reason(err))
+	endCatchup()
 	<-introDone
 	<-ackDone
 	s.pongWG.Wait()
@@ -1499,9 +1526,18 @@ func (s *session) sendRelayProfile() error {
 	s.b.mu.Lock()
 	provide := s.b.relayProvide
 	provideFleet := s.b.relayFleetProvide
+	disabled := s.b.relayDisabled
 	s.b.mu.Unlock()
 	if !s.relayProfileCap {
 		return nil
+	}
+	if disabled != nil && disabled() {
+		if !s.relayWithdrawCap || s.relayWithdrawn {
+			return nil
+		}
+		written, err := s.writeRelayControl(wire.RelayWithdrawal{T: wire.RelayProfileWithdraw, V: 1})
+		s.relayWithdrawn = written
+		return err
 	}
 	var prof plugin.RelayProfile
 	var ok bool
@@ -1514,13 +1550,7 @@ func (s *session) sendRelayProfile() error {
 	if !ok || prof.RelayOrigin == "" || prof.MailboxID == "" || prof.DeliveryToken == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(s.r.ctx, eventTimeout)
-	defer cancel()
-	if !s.acquireWrite(ctx) {
-		return nil
-	}
-	_ = s.conn.SetWriteDeadline(time.Now().Add(eventTimeout))
-	err := s.w.WriteJSON(wire.RelayProfile{
+	written, err := s.writeRelayControl(wire.RelayProfile{
 		T:             "relay_profile",
 		V:             1,
 		RelayOrigin:   prof.RelayOrigin,
@@ -1530,13 +1560,44 @@ func (s *session) sendRelayProfile() error {
 		Epoch:         prof.Epoch,
 		Signature:     prof.Signature,
 	})
+	if written {
+		s.relayWithdrawn = false
+	}
+	return err
+}
+
+func (s *session) writeRelayControl(message any) (bool, error) {
+	ctx, cancel := context.WithTimeout(s.r.ctx, eventTimeout)
+	defer cancel()
+	if !s.acquireWrite(ctx) {
+		if !s.isDone() && s.r.ctx.Err() == nil {
+			s.wakeRelayProfile()
+		}
+		return false, nil
+	}
+	_ = s.conn.SetWriteDeadline(time.Now().Add(eventTimeout))
+	err := s.w.WriteJSON(message)
 	_ = s.conn.SetWriteDeadline(time.Time{})
 	s.releaseWrite()
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.markTx()
-	return nil
+	return true, nil
+}
+
+// Order route changes with publication so a replaced session cannot restore
+// a profile or withdraw one published by its successor.
+func (s *session) onCurrentRelaySession(fn func()) {
+	b := s.b
+	b.publication.RLock()
+	defer b.publication.RUnlock()
+	b.mu.Lock()
+	current := b.authorizedSessionLocked(s.peerID) == s
+	b.mu.Unlock()
+	if current {
+		fn()
+	}
 }
 
 func (s *session) handleRelayProfile(raw []byte) {
@@ -1566,11 +1627,30 @@ func (s *session) handleRelayProfile(raw []byte) {
 		Signature:        msg.Signature,
 		OriginalImages:   s.originalImagesCap,
 		OriginalImagesV2: s.originalImagesV2Cap,
+		Shared:           s.relayShared,
 	}
-	if fleetCB != nil {
-		fleetCB(s.peerID, profile, s.relayMultiOrigin)
-	} else if cb != nil {
-		cb(s.peerID, profile)
+	s.onCurrentRelaySession(func() {
+		if fleetCB != nil {
+			fleetCB(s.peerID, profile, s.relayMultiOrigin)
+		} else if cb != nil {
+			cb(s.peerID, profile)
+		}
+	})
+}
+
+func (s *session) handleRelayWithdrawal(raw []byte) {
+	if !s.relayWithdrawCap || len(raw) > 128 {
+		return
+	}
+	var msg wire.RelayWithdrawal
+	if err := json.Unmarshal(raw, &msg); err != nil || msg.V != 1 {
+		return
+	}
+	s.b.mu.Lock()
+	withdraw := s.b.onRelayWithdraw
+	s.b.mu.Unlock()
+	if withdraw != nil {
+		s.onCurrentRelaySession(func() { withdraw(s.peerID) })
 	}
 }
 
@@ -1883,10 +1963,11 @@ func (s *session) handleDeviceInfo(raw []byte) {
 	}
 }
 
-// hasDeviceInfoTag recognizes an optional report even if its remaining JSON
-// is malformed. The caller has already read the full length-delimited frame.
-func hasDeviceInfoTag(raw []byte) bool {
-	decoder := json.NewDecoder(bytes.NewReader(raw[:min(len(raw), wire.MaxDeviceInfoControl)]))
+// hasOptionalControlTag recognizes a bounded optional control even if the
+// remaining JSON is malformed. The caller has read the full frame.
+func hasOptionalControlTag(raw []byte) bool {
+	limit := max(wire.MaxDeviceInfoControl, wire.MaxClipboardCatchupControl)
+	decoder := json.NewDecoder(bytes.NewReader(raw[:min(len(raw), limit)]))
 	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
 		return false
 	}
@@ -1897,7 +1978,7 @@ func hasDeviceInfoTag(raw []byte) bool {
 		}
 		if key == "t" {
 			var typ string
-			return decoder.Decode(&typ) == nil && typ == wire.CapDeviceInfo
+			return decoder.Decode(&typ) == nil && (typ == wire.CapDeviceInfo || wire.IsClipboardCatchup(typ))
 		}
 		var field json.RawMessage
 		if decoder.Decode(&field) != nil {
@@ -1999,6 +2080,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	}
 	if sess.connID != m.ConnectionID || subtle.ConstantTimeCompare([]byte(sess.token), []byte(m.SessionToken)) != 1 {
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeConflict)
+	}
+	if m.Clip.ReconnectCandidate != "" && (sess.catchup == nil || !sess.catchup.negotiated) {
+		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnsupported)
 	}
 	for _, part := range m.Clip.Parts {
 		if part.Kind == "file" && part.Size > wire.LegacyMaxFileBytes && !sess.largeFilesCap {
@@ -2218,7 +2302,7 @@ func (b *Backend) recvLoop(s *session) error {
 	for {
 		typ, raw, err := s.w.ReadRaw()
 		if err != nil {
-			if len(raw) != 0 && hasDeviceInfoTag(raw) {
+			if len(raw) != 0 && hasOptionalControlTag(raw) {
 				continue
 			}
 			return err
@@ -2236,6 +2320,10 @@ func (b *Backend) recvLoop(s *session) error {
 			s.handleHedge(raw)
 			continue
 		}
+		if wire.IsClipboardCatchup(typ) {
+			s.handleCatchup(raw)
+			continue
+		}
 		if wire.IsLANControlType(typ) {
 			s.handleLANDirectControl(raw)
 			continue
@@ -2250,6 +2338,10 @@ func (b *Backend) recvLoop(s *session) error {
 		}
 		if typ == "relay_profile" {
 			s.handleRelayProfile(raw)
+			continue
+		}
+		if typ == wire.RelayProfileWithdraw {
+			s.handleRelayWithdrawal(raw)
 			continue
 		}
 		if typ == "relay_handoff_offer" {
@@ -2339,6 +2431,9 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		}
 		s.enqueueAck(wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckDiscarded, Reason: reason})
 		return nil
+	}
+	if m.ReconnectCandidate != "" && (s.catchup == nil || !s.catchup.negotiated) {
+		return discardAndAck("")
 	}
 	rcv := b.receiver()
 	if rcv == nil {

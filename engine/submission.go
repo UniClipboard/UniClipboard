@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -189,6 +190,7 @@ func (e *Engine) startSubmissionLocked(lifetime context.Context, req SubmitReque
 		e.submissions = make(map[RequestID]*submissionEntry)
 	}
 	e.submissions[req.RequestID] = entry
+	e.submissionChangedLocked(req.RequestID)
 	workCtx, cancel := submissionContext(e.runCtx, lifetime)
 	entry.cancel = cancel
 	e.opWG.Add(1)
@@ -280,21 +282,31 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	}
 	// Host-intent actions (e.g. open_url) do not commit a new history item or sync.
 	if req.action != nil && actionEffect != nil && failure == nil {
-		actionEvidence.finish(e, req.action, "", nil)
-		outcome, code := diagnosticOutcome(nil)
-		if rootEnd != nil {
-			rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
-		}
 		e.mu.Lock()
-		entry.item = ""
-		entry.stage = "complete"
-		entry.effect = actionEffect
-		entry.finished = time.Now()
-		close(entry.done)
+		if err := ctx.Err(); err != nil {
+			failure = ctxErr(err)
+		} else {
+			failure = e.needRunningLocked()
+		}
+		if failure == nil {
+			entry.item = ""
+			entry.stage = "complete"
+			entry.effect = actionEffect
+			entry.finished = time.Now()
+			e.submissionChangedLocked(req.RequestID)
+		}
 		e.mu.Unlock()
-		e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
-		e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: commitKind, Code: code, Duration: time.Since(entry.started)})
-		return
+		if failure == nil {
+			actionEvidence.finish(e, req.action, "", nil)
+			outcome, code := diagnosticOutcome(nil)
+			if rootEnd != nil {
+				rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
+			}
+			close(entry.done)
+			e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ActionCategory: actionCategory})
+			e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: commitKind, Code: code, Duration: time.Since(entry.started)})
+			return
+		}
 	}
 	var commitEnd func(TraceSpanFinish)
 	if failure == nil {
@@ -356,81 +368,71 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 			guardReason = e.auditRecordProcessing(traceID, processed.auditRecs, processed.policy)
 		}
 	}
+	var prepared *preparedHistory
+	if failure == nil {
+		defer e.cs.unref(processed.c)
+		if processed.policy.Persist {
+			e.prepareCatchupCandidate(ctx, req, processed)
+			prepared, failure = e.prepareHistory(ctx, processed)
+		}
+	}
 	var id OperationID
 	var disp SyncDisposition
 	var results []BackendSubmissionResult
 	var syncErr *Error
+	var evictions []historyEviction
 	historyID := req.history
-	gateHeld := false
+	dispatch := &submissionDispatch{published: make(chan struct{})}
 	var committedActionTrace string
 	if failure == nil {
-		e.commitGate.RLock()
-		gateHeld = true
-		if err := ctx.Err(); err != nil {
-			failure = ctxErr(err) // stopped or suspended after processing: no late commit
-			e.cs.unref(processed.c)
-		}
+		id, disp, results, syncErr, failure = e.prepareDispatch(ctx, req, entry.hash, processed, traceID, attemptID, dispatch)
 	}
-	if failure == nil {
-		if processed.policy.Persist {
-			// A record that cannot be stored means the commit failed: nothing is sent.
-			historyID, failure = e.persistHistory(ctx, processed, nil, entry.auditGen)
-		}
-		if req.history == "" {
-			e.auditRecordCommit(traceID, historyID, processed.policy.Persist, failure, guardReason)
-		}
-		if failure == nil && processed.policy.Persist {
-			e.enqueueCommitEnrichment(entry.auditGen, string(historyID), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
-			if !req.suppressCue {
-				e.publishCue(historyID, processed)
-			}
-		}
-		if req.action != nil && failure == nil && historyID != "" && traceID != "" {
-			committedActionTrace = traceID
-			e.audit.UpdateTrace(traceID, func(update *audit.TraceUpdate) {
-				update.ParentTraceID = actionEvidence.sourceTrace
-			})
-		}
-		if failure == nil {
-			id, disp, results, syncErr, failure = e.dispatchProcessed(ctx, req, entry.hash, processed, traceID, attemptID)
-			if failure != nil && processed.policy.Persist {
-				// History already committed. Cancellation can still prevent
-				// dispatch, but cannot turn this into a failed local commit.
-				disp, syncErr, failure = SyncFailed, failure, nil
-			}
-			if failure == nil && id == "" && (processed.policy.Persist || req.history != "") {
-				if disp == SyncPolicyFilter && processed.crossNetworkFileBlocked {
-					guardReason = audit.ReasonLargeFileAutoSyncBlocked
-				}
-				e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, guardReason)
-			}
-		}
-		e.cs.unref(processed.c)
-	}
-	if req.action != nil {
-		actionFailure := failure
-		if historyID != "" {
-			// History commit establishes the local Action result independently of sync.
-			actionFailure = nil
-		}
-		actionEvidence.finish(e, req.action, committedActionTrace, actionFailure)
-	}
-	if historyID != "" && failure == nil {
-		e.linkHistory(historyID, id, results)
-		if req.history == "" {
-			e.notifyObservers(plugin.EventCommitted, string(historyID))
-		}
-	}
-	outcome, code := diagnosticOutcome(failure)
-	// End commit/action/observe spans before publishing entry.done so child timing
-	// stays strictly contained inside caller submission spans.
-	if commitEnd != nil {
-		commitEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind})
-	}
-	if rootEnd != nil {
-		rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
+	e.commitGate.RLock()
+	if prepared != nil {
+		e.publishMu.Lock()
+		e.hist.mu.Lock()
 	}
 	e.mu.Lock()
+	if failure == nil {
+		if err := ctx.Err(); err != nil {
+			failure = ctxErr(err)
+		} else {
+			failure = e.needRunningLocked()
+		}
+	}
+	if failure == nil && prepared != nil {
+		evictions, failure = e.commitPreparedHistoryLocked(ctx, processed, prepared, nil, false)
+		if failure == nil {
+			historyID = HistoryID(prepared.item.ID)
+		}
+	}
+	dispatchFailure := failure
+	if failure == nil && id != "" {
+		current := e.settings.Value
+		switch {
+		case !current.Sync.Enabled:
+			dispatchFailure = newErr(CodeSyncDisabled, "sync is paused")
+			disp = SyncDisabled
+			for i := range results {
+				results[i].Disposition, results[i].Error = BackendDisabled, nil
+			}
+		case current.Sync != dispatch.settings.Sync || current.Limits != dispatch.settings.Limits ||
+			!maps.Equal(current.BackendPolicies, dispatch.settings.BackendPolicies):
+			dispatchFailure = retryable(newErr(CodeConflict, "sync policy changed during preparation"))
+			disp, syncErr = SyncFailed, dispatchFailure
+			for i := range results {
+				if results[i].Disposition == BackendQueued {
+					results[i].Disposition, results[i].Error = BackendFailed, cloneError(dispatchFailure)
+				}
+			}
+		}
+		if dispatchFailure != nil {
+			id = ""
+		}
+	}
+	if failure != nil {
+		id, disp, results, syncErr = "", "", nil, nil
+	}
 	if id != "" {
 		entry.stage = "sending"
 	} else if failure != nil {
@@ -440,11 +442,74 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	}
 	entry.history, entry.localOnly = historyID, req.localOnly
 	entry.id, entry.disp, entry.results, entry.syncErr, entry.err, entry.finished = id, disp, results, syncErr, cloneError(failure), time.Now()
-	close(entry.done)
-	e.mu.Unlock()
-	if gateHeld {
-		e.commitGate.RUnlock()
+	if historyID != "" && prepared != nil && failure == nil {
+		e.publishHistoryLocked(historyID, evictions)
 	}
+	if op := e.ops.reqs[req.RequestID]; op != nil && op.unpublished {
+		if dispatchFailure != nil {
+			e.ops.drop(op)
+		} else {
+			op.op.HistoryID = historyID
+			dispatch.targets = dispatch.host.pendingAudit
+			dispatch.host.pendingAudit = nil
+			op.unpublished = false
+			e.operationChangedLocked(op)
+		}
+	}
+	e.submissionChangedLocked(req.RequestID)
+	e.mu.Unlock()
+	if prepared != nil {
+		e.hist.mu.Unlock()
+		e.publishMu.Unlock()
+	}
+	e.commitGate.RUnlock()
+	prepared.discard(e.hist.dir)
+	if processed != nil {
+		if req.history == "" {
+			e.auditRecordCommit(traceID, historyID, processed.policy.Persist, failure, guardReason)
+		}
+		if req.action != nil && failure == nil && historyID != "" && traceID != "" {
+			committedActionTrace = traceID
+			e.audit.UpdateTrace(traceID, func(update *audit.TraceUpdate) {
+				update.ParentTraceID = actionEvidence.sourceTrace
+			})
+		}
+		if failure == nil && id == "" && (processed.policy.Persist || req.history != "") {
+			if disp == SyncPolicyFilter && processed.crossNetworkFileBlocked {
+				guardReason = audit.ReasonLargeFileAutoSyncBlocked
+			}
+			e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, guardReason)
+		}
+	}
+	if req.action != nil {
+		actionFailure := failure
+		if historyID != "" {
+			// History commit establishes the local Action result independently of sync.
+			actionFailure = nil
+		}
+		actionEvidence.finish(e, req.action, committedActionTrace, actionFailure)
+	}
+	outcome, code := diagnosticOutcome(failure)
+	dispatch.finish(dispatchFailure)
+	if historyID != "" && failure == nil {
+		e.linkHistory(historyID, id, results)
+		if prepared != nil {
+			e.recordHistoryEvictions(entry.auditGen, evictions)
+			e.enqueueCommitEnrichment(entry.auditGen, string(historyID), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
+			e.notifyObservers(plugin.EventCommitted, string(historyID))
+			if !req.suppressCue {
+				e.publishCue(historyID, processed)
+			}
+		}
+	}
+	// The caller's wait includes Cue and trace completion.
+	if commitEnd != nil {
+		commitEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind})
+	}
+	if rootEnd != nil {
+		rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
+	}
+	close(entry.done)
 	if req.action != nil {
 		e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
 	} else if req.Origin == OriginExplicit && id == "" {

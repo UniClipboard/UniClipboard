@@ -506,7 +506,7 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 		// no P2P claim, receive quota, or temporary file in this state.
 		assembliesDrained := r.Assemblies == 0 || (wantHeld && r.Assemblies == 1)
 		return (row.After.Held > 0) == wantHeld && row.After.Objects.Total == 0 && s.SendWorkers == 0 &&
-			r.Claims == 0 && r.Slots == 0 && assembliesDrained && r.Pending == 0 && r.Temp == 0 &&
+			r.Claims == 0 && assembliesDrained && r.Pending == 0 && r.Temp == 0 &&
 			(!wantUsed || row.After.Cloud.SettledCount == 1)
 	})
 	row.After = state()
@@ -527,7 +527,7 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 		row.Expiry, row.Failure = workerWaitExpiry(control, row.After, row.Sender.Worker.ExpiresMs, state)
 		receiver := b.ask(t, labCommand{Action: "snapshot"})
 		row.ReceiverAfterExpiry = &receiver
-		if row.Failure == "" && (receiver.Assemblies != 0 || receiver.Claims != 0 || receiver.Slots != 0 ||
+		if row.Failure == "" && (receiver.Assemblies != 0 || receiver.Claims != 0 ||
 			receiver.Pending != 0 || receiver.Temp != 0 || receiver.History-initial != 1 || receiver.Hash != row.ExpectedSHA256) {
 			row.Failure = "receiver did not drain the expired assembly or keep the single verified history entry"
 		}

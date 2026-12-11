@@ -92,7 +92,7 @@ func wantsLAN(req SubmitRequest, settings SyncSettings) bool {
 	return req.Origin == OriginExplicit && !req.restored && req.action == nil && len(req.DeviceIDs) > 0 && settings.LanDirect.Enabled
 }
 
-func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []syncBackend, view backendView) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
+func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []syncBackend, view backendView, preparation *submissionDispatch) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
 	for _, backend := range backends {
 		b, ok := backend.(*peerProcBackend)
 		if !ok || b.lan == nil {
@@ -107,14 +107,20 @@ func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []sy
 		e.cs.mu.Lock()
 		h.c.refs++ // transfers and their readers own this reference until final receipt
 		e.cs.mu.Unlock()
-		if err := b.lan.submit(view.workContext, h.req.DeviceIDs, catalog, h); err != nil {
-			res.Error = err
-		} else {
+		queued, err := preparation.offer(h, func(host backendHost) (bool, *Error) {
+			err := b.lan.submit(view.workContext, h.req.DeviceIDs, catalog, host)
+			return err == nil, err
+		})
+		if queued {
 			res.Disposition = BackendQueued
+		} else {
+			res.Error = err
 		}
-		h.finish()
-		if h.op == nil {
-			e.cs.unref(h.c)
+		if preparation == nil {
+			h.finish()
+			if h.op == nil {
+				e.cs.unref(h.c)
+			}
 		}
 		return e.aggregate(h, []BackendSubmissionResult{res})
 	}
@@ -122,11 +128,16 @@ func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []sy
 }
 
 func (l *lanCoordinator) policy(peer string, inbound bool) string {
-	b, e := l.b, l.b.e
+	e := l.b.e
 	e.mu.Lock()
+	defer e.mu.Unlock()
+	return l.policyLocked(peer, inbound)
+}
+
+func (l *lanCoordinator) policyLocked(peer string, inbound bool) string {
+	b, e := l.b, l.b.e
 	settings := e.settings.Value.Sync
 	running, backendFiles := e.life == LifecycleRunning && e.netUp, e.policyLocked(b.id).Files
-	e.mu.Unlock()
 	switch {
 	case !running || !settings.Enabled || !settings.LanDirect.Enabled || !b.syncEnabled(peer):
 		return "sync_disabled"
@@ -902,20 +913,42 @@ func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDire
 		return failure
 	}
 	defer e.cs.unref(processed.c)
-	e.commitGate.RLock()
-	defer e.commitGate.RUnlock()
-	if ctx.Err() != nil || l.ready(key, true) != "" || !processed.policy.Persist {
+	if !processed.policy.Persist {
 		return newErr(CodePermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
+	prepared, failure := e.prepareHistory(ctx, processed)
+	if failure != nil {
+		return failure
+	}
+	defer prepared.discard(e.hist.dir)
+	e.commitGate.RLock()
+	if ctx.Err() != nil || l.controlReady(key) != "" {
+		e.commitGate.RUnlock()
+		return newErr(CodePermissionDenied, "LAN Direct receive is no longer authorized")
+	}
+	e.publishMu.Lock()
+	e.hist.mu.Lock()
+	e.mu.Lock()
+	var evictions []historyEviction
+	id := HistoryID(prepared.item.ID)
+	if l.policyLocked(key.peer, true) != "" ||
+		(key.local != nil && !l.candidateAuthorized(key.peer, key.local.candidate)) {
+		failure = newErr(CodePermissionDenied, "LAN Direct receive is no longer authorized")
+	} else {
+		evictions, failure = e.commitPreparedHistoryLocked(ctx, processed, prepared, &dedup, false)
+		if failure == nil {
+			e.publishHistoryLocked(id, evictions)
+		}
+	}
+	e.mu.Unlock()
+	e.hist.mu.Unlock()
+	e.publishMu.Unlock()
+	e.commitGate.RUnlock()
+	if failure != nil {
+		return failure
+	}
 	generation := ticket.auditGen
-	id, persistErr := e.persistHistory(ctx, processed, &dedup, generation)
-	if persistErr != nil {
-		return persistErr
-	}
-	if ctx.Err() != nil || l.ready(key, true) != "" {
-		e.rollbackReceivedHistory(id, dedup.Key)
-		return newErr(CodePermissionDenied, "LAN Direct receive authorization changed")
-	}
+	e.recordHistoryEvictions(generation, evictions)
 	ticket.auditTransfer = &AuditReceiveTransfer{Route: string(RouteLANDirect), DeliveryMode: string(DeliveryLive)}
 	e.auditRecordReceive(ticket, processed.c, processed.auditRecs, processed.policy, id, nil)
 	e.enqueueCommitEnrichment(generation, string(id), string(historyKindOf(processed.item.Type)), processed.policy.Tags)

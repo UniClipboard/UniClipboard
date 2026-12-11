@@ -289,7 +289,9 @@ func searchPredicate(q SearchRead, terms bool) (string, []any) {
 			predicate := `item_seq=clip_items.seq AND instr(folded,?)>0`
 			a := []any{term}
 			if utf8.RuneCountInString(term) >= 3 {
-				predicate += ` AND id IN (SELECT rowid FROM history_search_fts WHERE history_search_fts MATCH ?)`
+				// Use the integer row IDs for membership only. This lets SQLite look up
+				// documents by item_seq without probing once per FTS hit per item.
+				predicate += ` AND +id IN (SELECT rowid FROM history_search_fts WHERE history_search_fts MATCH ?)`
 				a = append(a, `"`+strings.ReplaceAll(term, `"`, `""`)+`"`)
 			}
 			add(`EXISTS(SELECT 1 FROM history_search_docs WHERE `+predicate+`)`, a...)

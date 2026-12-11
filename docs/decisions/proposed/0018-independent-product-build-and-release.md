@@ -310,7 +310,7 @@ If stable uses the same R2 object as alpha, promotion reuses that immutable obje
 If a destination requires a separate upload, promotion downloads and verifies the original bytes before uploading them unchanged.
 Finalize that destination mapping before implementing promotion; do not assume two channels require two physical R2 copies.
 Release receipts distinguish npm publication/dist-tags, R2 upload, FlareRelease Ready registration and public channel availability as applicable.
-GitCode mirroring and source-repository synchronization are outside the current implementation scope. Preserve existing mirror behavior without extending or activating it.
+The maintainer retired GitCode release mirroring for Desktop and Android. Source-repository synchronization is outside this decision's scope. [Issue #2837](https://github.com/UniClipboard/UniClipboard/issues/2837#issuecomment-7614202829)
 
 GitHub release records use product/build tags in this monorepo. Android, iOS, Desktop and CLI each own separate notes, assets and availability.
 A single GitHub Releases index can contain those independent records. No combined mobile/desktop version is required.

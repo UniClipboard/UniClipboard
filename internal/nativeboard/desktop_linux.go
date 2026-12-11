@@ -76,6 +76,21 @@ func waylandClipboardAvailable() bool {
 	return globals["ext_data_control_manager_v1"].Version >= 1 || globals["zwlr_data_control_manager_v1"].Version >= 2
 }
 
-// X11 owners can publish new content from the same window, and the Wayland
-// backend does not expose a selection serial. Use the full observation there.
-func (*Board) ClipboardGeneration() string { return "" }
+// TrackClipboardSelections binds polling to Wayland selection events for the
+// lifetime of the daemon adapter. X11 continues to compare full snapshots.
+func (b *Board) TrackClipboardSelections() func() {
+	if b.read != nil {
+		return func() {}
+	}
+	selection := waylandwire.NewSelection(waylandwire.SocketPath())
+	b.generation = selection.Generation
+	return selection.Close
+}
+
+func (b *Board) ClipboardGeneration() string {
+	if b.generation == nil {
+		return ""
+	}
+	generation, _ := b.generation()
+	return generation
+}

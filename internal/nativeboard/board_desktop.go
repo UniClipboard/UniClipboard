@@ -22,6 +22,7 @@ const maxRepresentation = 64 << 20
 type Board struct {
 	read              func() (clip.Snapshot, error)
 	write             func(clip.Snapshot) error
+	generation        func() (string, error)
 	verifiedImageRead bool
 }
 
@@ -35,6 +36,9 @@ func (b *Board) Read() (clip.Snapshot, error) {
 	defer cancel()
 	revision, app := ClipboardSource()
 	generation := b.ClipboardGeneration()
+	if b.generation != nil && generation == "" {
+		return clip.Snapshot{}, errors.New("clipboard selection unavailable")
+	}
 	out := clip.Snapshot{CopyID: generation, SourceApplication: app}
 	paths, err := clipboard.ReadFiles(ctx)
 	if err != nil && !errors.Is(err, clipboard.ErrNoData) {

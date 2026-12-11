@@ -8,9 +8,10 @@ name: Release checks
       - 'tools/release/prepare_release.py'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
+      - 'tools/release/desktop_release.py'
+      - 'tools/release/github_desktop.py'
       - 'tools/release/android_release.py'
       - 'tools/release/fdroid_submit.py'
-      - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
       - 'tools/release/ios_appstore_changelog.py'
       - 'tools/release/ios_appstore_submit.py'
@@ -19,6 +20,7 @@ name: Release checks
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/daily_alpha.py'
+      - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
@@ -26,16 +28,17 @@ name: Release checks
       - 'e2e/release/ios_appstore_changelog_test.py'
       - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
-      - 'e2e/release/gitcode_mirror_test.py'
+      - 'e2e/release/ios_stable_promotion_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
+      - '.github/workflows/release-desktop.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
+      - '.github/workflows/promote-ios-stable.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
-      - '.github/workflows/mirror-gitcode.yml'
       - '.github/workflows/release-checks.yml'
       - '.github/prompts/prepare-release-changelog.codex.md'
       - '.github/prompts/ios-appstore-changelog.codex.md'
@@ -47,9 +50,10 @@ name: Release checks
       - 'tools/release/prepare_release.py'
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
+      - 'tools/release/desktop_release.py'
+      - 'tools/release/github_desktop.py'
       - 'tools/release/android_release.py'
       - 'tools/release/fdroid_submit.py'
-      - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
       - 'tools/release/ios_appstore_changelog.py'
       - 'tools/release/ios_appstore_submit.py'
@@ -58,6 +62,7 @@ name: Release checks
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/daily_alpha.py'
+      - 'e2e/release/stable_promotion_changelog_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
@@ -65,16 +70,17 @@ name: Release checks
       - 'e2e/release/ios_appstore_changelog_test.py'
       - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
-      - 'e2e/release/gitcode_mirror_test.py'
+      - 'e2e/release/ios_stable_promotion_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
+      - '.github/workflows/release-desktop.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
+      - '.github/workflows/promote-ios-stable.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
-      - '.github/workflows/mirror-gitcode.yml'
       - '.github/workflows/release-checks.yml'
       - '.github/prompts/prepare-release-changelog.codex.md'
       - '.github/prompts/ios-appstore-changelog.codex.md'
@@ -96,6 +102,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -110,6 +117,8 @@ jobs:
         run: python3 -m unittest e2e/release/prepare_release_test.py
       - name: Replay daily Alpha release decisions and merge gate
         run: python3 e2e/release/daily_alpha.py --receipt "$RUNNER_TEMP/daily-alpha-e2e.json"
+      - name: Test stable promotion changelog generation and verification
+        run: python3 -m unittest e2e/release/stable_promotion_changelog_test.py
       - name: Test mobile delivery tooling
         run: |
           python3 -m pip install -r tools/release/requirements.txt
@@ -128,6 +137,8 @@ jobs:
         run: python3 -m unittest e2e/release/ios_appstore_submit_test.py
       - name: Test iOS FlareRelease registration
         run: python3 -m unittest e2e/release/ios_flarerelease_test.py
+      - name: Test iOS stable promotion and cross-version changelogs
+        run: python3 -m unittest e2e/release/ios_stable_promotion_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -138,5 +149,3 @@ jobs:
             ${{ runner.temp }}/fdroid-submission-e2e.json
             ${{ runner.temp }}/ios-testflight-notes-e2e*.json
           if-no-files-found: ignore
-      - name: Test GitCode mirror tooling
-        run: python3 -m unittest e2e/release/gitcode_mirror_test.py

@@ -30,6 +30,7 @@ SUBMITTED_VERSION_STATES = {
     "PENDING_DEVELOPER_RELEASE",
     "PENDING_APPLE_RELEASE",
     "PROCESSING_FOR_APP_STORE",
+    "PROCESSING_FOR_DISTRIBUTION",
 }
 LIVE_VERSION_STATES = {
     "READY_FOR_SALE",
@@ -201,7 +202,11 @@ def submit_appstore_release(
         ver_obj = versions[0]
         version_id = ver_obj["id"]
         ver_attrs = ver_obj.get("attributes") or {}
-        app_store_state = ver_attrs.get("appStoreState") or ver_attrs.get("appVersionState", "")
+        app_store_state = (
+            ios_appstore_changelog._resolve_asc_row_state(ver_attrs, version)
+            if (ver_attrs.get("appVersionState") or ver_attrs.get("appStoreState"))
+            else ""
+        )
         if app_store_state in SUBMITTED_VERSION_STATES or app_store_state in LIVE_VERSION_STATES:
             attached = version_attached_build_id(api_base, version_id, token)
             if attached != build_id:
@@ -262,7 +267,12 @@ def submit_appstore_release(
         )
         ver_obj = created["data"]
         version_id = ver_obj["id"]
-        app_store_state = (ver_obj.get("attributes") or {}).get("appStoreState", "PREPARE_FOR_SUBMISSION")
+        created_attrs = ver_obj.get("attributes") or {}
+        app_store_state = (
+            created_attrs.get("appVersionState")
+            or created_attrs.get("appStoreState")
+            or "PREPARE_FOR_SUBMISSION"
+        )
         created_version = True
 
     # Attach build if not already linked, then read back to verify.

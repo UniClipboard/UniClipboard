@@ -329,15 +329,16 @@ const (
 // SubmitRequest asks the engine to send leased content to the devices that are
 // connected right now.
 type SubmitRequest struct {
-	restored      bool
-	localOnly     bool
-	userInitiated bool
-	suppressCue   bool
-	automaticHash [32]byte
-	history       HistoryID // set by SendHistory only
-	RequestID     RequestID
-	LeaseID       LeaseID
-	Origin        Origin
+	restored         bool
+	reconnectCatchup bool
+	localOnly        bool
+	userInitiated    bool
+	suppressCue      bool
+	automaticHash    [32]byte
+	history          HistoryID // set by SendHistory only
+	RequestID        RequestID
+	LeaseID          LeaseID
+	Origin           Origin
 	// BackendIDs, if non-empty, limits the send to those backends (sorted,
 	// validated by CommitContent).
 	BackendIDs []PluginID
@@ -549,6 +550,7 @@ const (
 	EventCapabilities EventKind = "capabilities"
 	EventPairingCode  EventKind = "pairing_code"
 	EventOperations   EventKind = "operations"
+	EventSubmissions  EventKind = "submissions" // Objects: type "submission", ID = RequestID
 	EventReceived     EventKind = "received"
 	EventApply        EventKind = "apply"
 	EventHistory      EventKind = "history" // Objects: type "history", ID = HistoryID

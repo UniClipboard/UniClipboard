@@ -47,7 +47,8 @@ var handoffProbeTimeout = 3 * time.Second
 // (shared across HTTP and Phase 2 P2P handoff), and outbound zero-wait relay
 // uploads with Level 3 P2P handoff settlement and reverse fallback (0036).
 type relayCoordinator struct {
-	e *Engine
+	e         *Engine
+	profileMu sync.Mutex // orders profile persistence, pending promotion, and withdrawal
 
 	mu           sync.Mutex
 	active       bool
@@ -224,6 +225,7 @@ func (e *Engine) NotifyRelayAuthChanged() {
 	}
 	r.mu.Unlock()
 	r.wakeFleet()
+	r.pushDisabledProfile()
 }
 
 // RefreshRelay requests a mailbox scan and skips any active SSE reconnect
@@ -282,6 +284,23 @@ func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey st
 	return true, u, s.Sync.Relay.AccessKey, relayMaxBytes(s.Sync.Relay), fleet
 }
 
+func (r *relayCoordinator) profileDisabled() bool {
+	// A host can hold effective Relay off during temporary credential loss
+	// while keeping it configured for offline delivery.
+	if auth, ok := r.e.opts.RelayAuth.(interface{ RelayConfiguredEnabled() bool }); ok {
+		return !auth.RelayConfiguredEnabled()
+	}
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	return !r.e.settings.Value.Sync.Relay.Enabled
+}
+
+func (r *relayCoordinator) pushDisabledProfile() {
+	if r.profileDisabled() {
+		r.pushProfiles()
+	}
+}
+
 func relayMaxBytes(s RelaySyncSettings) int64 {
 	if s.MaxBytes == 0 {
 		return wire.DefaultRelayMaxBytes
@@ -304,6 +323,7 @@ func (r *relayCoordinator) reconcile() {
 	enabled, rawURL, accessKey, maxBytes, fleet := r.effectiveConfig()
 	if !enabled {
 		r.stop()
+		r.pushDisabledProfile()
 		return
 	}
 	var cli *relayclient.Client
@@ -530,13 +550,10 @@ func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof
 		MultiOrigin:      multiOrigin,
 		OriginalImages:   prof.OriginalImages,
 		OriginalImagesV2: prof.OriginalImagesV2,
+		Shared:           prof.Shared,
 	}
 	if official && trusted == nil && relayRouteCanRefresh(cli, route, trusted, true) {
-		r.mu.Lock()
-		if r.active && r.client == cli {
-			r.pendingProfiles[peerID] = route
-		}
-		r.mu.Unlock()
+		r.queuePeerRelayRoute(cli, route)
 		r.wakeFleet()
 		return
 	}
@@ -544,7 +561,44 @@ func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof
 		r.e.logf(slog.LevelWarn, "relay peer profile origin mismatch")
 		return
 	}
-	r.savePeerRelayRoute(route)
+	r.profileMu.Lock()
+	r.mu.Lock()
+	current := r.active && r.client == cli
+	if current {
+		delete(r.pendingProfiles, peerID)
+	}
+	r.mu.Unlock()
+	saved := current && r.savePeerRelayRoute(route)
+	r.profileMu.Unlock()
+	if saved {
+		r.e.deviceChanged(peerID)
+	}
+}
+
+func (r *relayCoordinator) queuePeerRelayRoute(cli *relayclient.Client, route store.RelayRoute) {
+	r.profileMu.Lock()
+	defer r.profileMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.active && r.client == cli {
+		r.pendingProfiles[route.DeviceID] = route
+	}
+}
+
+func (r *relayCoordinator) withdrawPeerProfile(peerID string) {
+	if r.deletePeerRelayRoute(peerID) {
+		r.e.deviceChanged(peerID)
+	}
+}
+
+func (r *relayCoordinator) deletePeerRelayRoute(peerID string) bool {
+	r.profileMu.Lock()
+	defer r.profileMu.Unlock()
+	r.mu.Lock()
+	delete(r.pendingProfiles, peerID)
+	r.mu.Unlock()
+	deleted, err := r.e.st.DeleteRelayRoute(peerID)
+	return err == nil && deleted
 }
 
 // routeReady reports whether peerID has a valid stored relay route compatible
@@ -560,6 +614,12 @@ func (r *relayCoordinator) routeReady(peerID string) bool {
 	}
 	_, trusted, official := r.directory(context.Background(), false)
 	return relayRouteAllowed(cli, route, trusted, official)
+}
+
+func (r *relayCoordinator) currentPeerRoute(planned store.RelayRoute) (store.RelayRoute, bool) {
+	current, err := r.e.st.RelayRoute(planned.DeviceID)
+	return current, err == nil && current.RelayOrigin == planned.RelayOrigin && current.MailboxID == planned.MailboxID &&
+		current.DeliveryToken == planned.DeliveryToken && current.Epoch == planned.Epoch
 }
 
 // revokePeer cancels active inbound downloads from peerID, removes stored route
@@ -579,7 +639,7 @@ func (r *relayCoordinator) revokePeer(deviceID string, dropToken bool) {
 	if !dropToken {
 		return
 	}
-	_ = r.e.st.DeleteRelayRoute(deviceID)
+	r.deletePeerRelayRoute(deviceID)
 	tokens, err := r.e.st.DeleteRelayTokens(deviceID)
 	if err != nil {
 		return
@@ -1154,7 +1214,15 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	if err != nil {
 		return nil, false, "invalid_argument"
 	}
-	cc, err := relaycrypto.NewChunkCipher(cek, env.TransferID, env.SenderID, env.RecipientID, env.TotalChunks)
+	var cc *relaycrypto.ChunkCipher
+	if env.V == relaycrypto.SharedVersion {
+		if fromP2P {
+			return nil, false, "invalid_argument"
+		}
+		cc, err = relaycrypto.NewSharedChunkCipher(cek, env.TransferID, env.SenderID, origin, env.TotalChunks)
+	} else {
+		cc, err = relaycrypto.NewChunkCipher(cek, env.TransferID, env.SenderID, env.RecipientID, env.TotalChunks)
+	}
 	if err != nil {
 		return nil, false, "invalid_argument"
 	}
@@ -1683,6 +1751,7 @@ func (r *relayCoordinator) runAssembly(
 		hedgeRoute:        hedgeReceiveRelay,
 		relay:             &asm.relayReceiveCommit,
 		deliveryMode:      asm.deliveryMode,
+		catchupID:         clipMsg.ReconnectCandidate,
 		auditTransfer:     auditTransfer,
 		sendSeq:           clipMsg.SendSeq,
 		sendIntent:        clipMsg.SendIntent,
@@ -1698,7 +1767,7 @@ func (r *relayCoordinator) runAssembly(
 	})
 	switch admission {
 	case receiveAdmitted:
-	case receiveExplicitlyDiscarded, receiveConflictingView:
+	case receiveExplicitlyDiscarded, receiveConflictingView, receiveSuperseded, receiveLogicalDuplicate:
 		return r.discardRelayAssembly(asm)
 	case receiveAlreadyCommittedHistory:
 		r.recordAssemblyOutcome(env, relayAssemblyCommitted)
@@ -1938,12 +2007,13 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 
 func (b *peerProcBackend) wireClipOf(v backendView) wire.Clip {
 	c := wire.Clip{
-		SourceApplication: v.set.c.source.Clone(),
-		T:                 "clip",
-		ID:                v.id,
-		Origin:            b.e.ident.DeviceID(),
-		TS:                max(v.tsMs, 0),
-		Hash:              v.set.hash,
+		SourceApplication:  v.set.c.source.Clone(),
+		T:                  "clip",
+		ID:                 v.id,
+		Origin:             b.e.ident.DeviceID(),
+		TS:                 max(v.tsMs, 0),
+		Hash:               v.set.hash,
+		ReconnectCandidate: v.reconnectCatchup.id,
 	}
 	if v.sendSeq != 0 {
 		c.SendSeq, c.SendIntent = v.sendSeq, v.sendIntent()
@@ -1990,43 +2060,11 @@ func isTextOnlySendSet(set sendSet) bool {
 func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h backendHost, queued time.Time) (relaySendResult, error) {
 	started := time.Now()
 	e := b.e
-	if plan.rejection != nil {
-		return relaySendResult{canUseCompatibility: true}, plan.rejection
+	limit, canUseCompatibility, err := b.checkRelaySend(ctx, plan)
+	if err != nil {
+		return relaySendResult{canUseCompatibility: canUseCompatibility}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return relaySendResult{}, ctxErr(err)
-	}
-	// Re-verify authorization, sync switches and limits before opening parts.
-	allowed, err := e.allowedPeerOn(string(b.id), plan.peerID)
-	if err != nil || !allowed || !b.syncEnabled(plan.peerID) {
-		return relaySendResult{}, newErr(CodePermissionDenied, "peer is no longer authorized")
-	}
-	e.mu.Lock()
-	rerr := e.needRunningLocked()
-	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
-	e.mu.Unlock()
-	if rerr != nil {
-		return relaySendResult{}, rerr
-	}
-	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
-		return relaySendResult{canUseCompatibility: syncSettings.Enabled}, newErr(CodeSyncDisabled, "sync is paused")
-	}
-	policy := e.policyOf(b.id)
-	if !plan.view.manual {
-		policy = applyBindingSendPolicy(policy, b.bindingPolicy(plan.peerID))
-	}
-	for _, part := range plan.view.set.parts {
-		if !syncAllowsPart(part, policy) {
-			return relaySendResult{}, newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
-		}
-	}
-	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
-		return relaySendResult{}, lerr
-	}
-	if crossNetworkFilesTooLarge(plan.view.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
-		return relaySendResult{}, crossNetworkFileLimitError()
-	}
-	plan.effectiveMax = min(plan.effectiveMax, relayMaxBytes(syncSettings.Relay))
+	plan.effectiveMax = limit
 	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
 	if !ok {
 		return relaySendResult{canUseCompatibility: true}, retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))
@@ -2073,7 +2111,15 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return bridge.SendRelayChunk(ctx, plan.peerID, plan.clip.ID, index, chunk)
 	}
 	prep.Queue, prep.Checks = started.Sub(queued), checked.Sub(started)
+	if err := b.authorizeCatchupSend(ctx, plan.peerID, plan.view); err != nil {
+		return relaySendResult{}, err
+	}
 	var createResp relayclient.CreateTransferResponse
+	// A queued or hedged send may have prepared its envelope before the
+	// receiver withdrew the route over P2P.
+	if _, ok := e.relay.currentPeerRoute(plan.route); !ok {
+		return relaySendResult{canUseCompatibility: true}, retryable(newErr(CodeUnavailable, "relay route is unavailable"))
+	}
 	if plan.clip.Hedged {
 		if totalChunks != 1 || plan.reservationCleanup == nil {
 			return relaySendResult{}, newErr(CodeInvalidState, "invalid reserved Relay plan")

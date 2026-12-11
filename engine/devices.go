@@ -591,7 +591,9 @@ func (e *Engine) bindingOp(ctx context.Context, id string, rev int64, step audit
 		return DeviceBinding{}, newErr(CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	generation := e.auditGeneration()
+	e.mu.Lock()
 	b, err := do()
+	e.mu.Unlock()
 	if err != nil {
 		return DeviceBinding{}, deviceStoreErr(err)
 	}
@@ -633,7 +635,13 @@ func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
 		return deviceStoreErr(err)
 	}
 	generation := e.auditGeneration()
-	if err := e.st.RemoveBinding(req.ID, req.ExpectedRevision); err != nil {
+	e.mu.Lock()
+	err = e.st.RemoveBinding(req.ID, req.ExpectedRevision)
+	if err == nil && b.InstanceID == string(BackendTailcat) {
+		e.catchup.forget(DeviceID(b.DeviceID))
+	}
+	e.mu.Unlock()
+	if err != nil {
 		return deviceStoreErr(err)
 	}
 	e.auditDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
@@ -658,12 +666,16 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 		return newErr(CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	generation := e.auditGeneration()
-	if err := e.st.RevokeDevice(req.ID, req.ExpectedRevision); err != nil {
+	e.mu.Lock()
+	err := e.st.RevokeDevice(req.ID, req.ExpectedRevision)
+	if err == nil {
+		delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
+		e.catchup.forget(DeviceID(req.ID))
+	}
+	e.mu.Unlock()
+	if err != nil {
 		return deviceStoreErr(err)
 	}
-	e.mu.Lock()
-	delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
-	e.mu.Unlock()
 	e.auditDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
 	for _, b := range e.peerProcs {
 		if b.lan != nil {

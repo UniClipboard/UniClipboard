@@ -26,4 +26,4 @@ Failure inventory recorded before implementation:
 - Workflow/registry authorization is assumed from package existence.
 
 Acceptance uses the real Go packager, production CLI/service, npm pack/install and a disposable HTTP npm registry fixture. It emits a sanitized replayable source/command/assertion manifest.
-No unit tests are added. GUI, production npm/OIDC, signing, Store and GitCode operations remain separate.
+No unit tests are added. GUI, production npm/OIDC, signing and Store operations remain separate.

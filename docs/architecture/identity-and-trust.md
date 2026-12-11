@@ -1,6 +1,7 @@
 ---
 paths:
   - engine/peerauth.go
+  - engine/reconnect_catchup.go
   - engine/relay.go
   - engine/relay_fleet.go
   - engine/pairing.go
@@ -43,6 +44,8 @@ paths:
   - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
   - app/expo/src/screens/ios/devices/IosFingerprintSection.tsx
   - internal/session/engine.go
+  - internal/session/catchup.go
+  - internal/store/reconnect_catchup.go
   - internal/session/probe.go
   - internal/wire/wire.go
   - internal/plugins/tailcat
@@ -73,6 +76,7 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 - 授权必须双方各自批准：本机 Engine 只在本机一侧批准（设备 `trusted` ∧ 关联 `authorized`）后才发放会话；对端是否批准由对端 Engine 决定，后端经 verdict 互换转告（`internal/session/engine.go`），本机 Engine 不独立验证（`remote_accepted` 仅作字段校验），`AwaitingRemoteApproval` 来自后端 `Connect` 结果。
 - **Fingerprint approval**: `TrustDevice` and `ApproveDevice` compare `ExpectedFingerprint` to the locally computed value. An HTTP approval carries `fingerprint`, `revision` and `bindings:[{id,revision}]`. Missing data, invalid JSON and stale revisions fail approval. GUI approval and interactive CLI approval submit the exact snapshot reviewed by the user. The manual `unic device approve <id> '<verified fingerprint>'` command requires the user-supplied fingerprint and reads the pending revisions from the service.
 - `AuthorizeBinding` 要求设备已 `trusted`；`trusted` 设备被 `UnpairDevice` 后不可经发现复活，只能作为新 `pending` 重来。
+- The receive transaction rechecks device trust, binding authorization, the sync switch, and receive policy before publishing history and the receipt. Device revocation, binding pauses, and binding policy updates use the same state lock as receive commit. A revocation that commits first prevents a successful receipt.
 - 身份只由 Engine 验证：后端报告的“已验证”不被采信；私钥不出 Engine，后端没有任意载荷签名接口；插件只能得到 Engine 在握手中产生的 Hello/Proof 字节。
 - 配对/介绍产生的新拨号只能由 Engine 创建 attempt（固定地址、期望 DeviceID、token，一次连接即作废，最多 16 个并发）；对已授权设备的常规重连由后端按下发的 peers 自行拨号，无 attempt，但除非 `CheckPeer` 返回 allow 否则没有会话。握手拒绝自己的公钥，PairProof 错误则整个握手失败。
 - 票据 token 与地址（`attempt.address`、`bd.Endpoint`、票据文本、候选地址）是秘密：不进设备列表 DTO、状态、事件、错误信息（错误经 `mapNetErr` 脱敏为稳定码）。`Node.Status` / `GET /v1/status` 不签发或返回票据。桌面通过显式 `POST /v1/pairing-ticket`（`Cache-Control: no-store`）、`unic device addr` 或 GUI「生成票据」导出，最长 300 秒有效且一次性。
@@ -158,6 +162,10 @@ The cat can help spot differences when both clients use the same presentation. C
 Engine allocates a durable runtime generation before starting built-in peer sessions. A new Engine instance or an Engine resume advances it. An interface change within an active runtime preserves it.
 
 The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).
+
+A compatible session can start the [clipboard catch-up exchange](../contracts/sync-backend-contract.md#clipboard-catch-up-on-reconnect) after the binding has recorded a previous authenticated session. Engine binds a response to the authorized request and checks that both the session and the original candidate authorization remain current before sending.
+
+The selected authenticated session owns Relay profile announcements and withdrawals for its peer. A withdrawal removes that peer's cached Relay route and any pending profile update. The existing device binding continues to authorize P2P delivery. See the [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile).
 
 ## External backend host workflow
 

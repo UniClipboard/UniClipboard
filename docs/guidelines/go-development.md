@@ -8,6 +8,11 @@
 - **未发版变更不做兼容与迁移**：尚未正式发版或仅存在于当前分支/PR 内的结构、schema、API 或布局调整，禁止保留双读/双写、过渡 fallback 或升级脚本，直接推倒重写为目标实现（见 [no-migration-for-unreleased-changes](../../.agents/rules/no-migration-for-unreleased-changes.md)）。
 - **禁止为“以防万一”保留占位导入或虚拟变量**：例如为满足未使用检查写的 `var _ atomic.Int64` 应直接删除。
 
+### Name fields by their role in shared state
+
+- For a struct whose state survives a call or crosses a lifecycle stage, field names must identify the entity an ID belongs to, the source or ordering domain of a sequence, the state a checkpoint captures, the event a trace records, and the event or deadline a timestamp represents. Reject names such as `id`, `sequence`, and `traceID` when the declaration leaves those roles ambiguous. Use names such as `candidateID`, `sourceSequence`, `clipboardCheckpoint`, `requestTraceID`, and `expiresAt`.
+- Put ownership and cardinality in the type comment or owning declaration. During review, read the declaration first. Require enough context to explain each field without tracing its call sites.
+
 ## 2. 消除冗余抽象与重复逻辑
 
 - **用结构体嵌入代替镜像拷贝**：当内部封装只需在公开 DTO 上增加 1–2 个上下文键（如 `TraceID`、`AttemptID`）时，直接嵌入原结构体，不要镜像复制十几个字段再逐字段手写拷贝。
@@ -47,6 +52,7 @@
     TMPDIR=/private/tmp go test -race -count=1 ./engine ./app/desktop/internal/desktopui/...
     ```
 - **高负载下的时间敏感测试**：全量 `-race` 并发跑时，个别依赖真实超时窗口的集成测试可能因 CPU 抖动偶发超时；先定向复跑单测确认是否稳定通过，再判断是否为真实回归。
+- **Wait for observable Desktop E2E state**: Before asserting asynchronously populated rows, decoded images, or unchanged history revisions, or advancing a visual fixture clock, wait for the specific result and any resulting UI reconciliation. An idle worker alone does not prove that the UI has applied the new revision. Use bounded polling of observable state, and keep expiring visual fixture state valid beyond the full matrix run.
 
 ## 7. 自动化门禁与提交纪律
 

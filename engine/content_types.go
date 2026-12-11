@@ -45,6 +45,12 @@ type ContentDescriptor struct {
 	TotalSize         int64              `json:"total_size"`
 }
 
+func (d ContentDescriptor) clone() ContentDescriptor {
+	d.SourceApplication = d.SourceApplication.Clone()
+	d.Parts = append([]PartDescriptor{}, d.Parts...)
+	return d
+}
+
 // ContentHandle is what an import returns: the content and the caller's lease
 // on it. Release the lease when done.
 type ContentHandle struct {

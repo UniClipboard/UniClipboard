@@ -192,9 +192,7 @@ go test -race ./...
 
 开始之前，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [架构文档](docs/architecture/README.md)。编写插件请参考 [插件开发指南](plugins/README.md)。
 
-## 许可证
-
-[AGPL-3.0](LICENSE)
+## Star 趋势
 
 <a href="https://star-history.com/#UniClipboard/UniClipboard&Date">
   <picture>
@@ -203,3 +201,7 @@ go test -race ./...
     <img alt="GitHub 星标趋势图" src="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
   </picture>
 </a>
+
+## 许可证
+
+[AGPL-3.0](LICENSE)

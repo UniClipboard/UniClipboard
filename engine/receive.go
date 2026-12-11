@@ -672,6 +672,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.cs.mu.Lock()
 	e.cs.contents[c.id] = c
 	e.cs.mu.Unlock()
+	clipboardEcho := e.clipboardEchoFromPeer(workCtx, c, peer, t.ephemeral)
 	origin := pipelineOrigin{kind: "remote_device", deviceID: peer}
 	if t.channel != "" {
 		origin = pipelineOrigin{kind: "external", pluginID: string(t.backend)}
@@ -802,6 +803,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.recvReserved--
 	slot = false
 	e.recv = append(e.recv, rc)
+	e.rememberClipboardEchoLocked(clipboardEcho, time.Now())
 	if t.hedge != nil {
 		t.hedge.committed.Store(true)
 	}

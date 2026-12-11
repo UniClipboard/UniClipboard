@@ -29,6 +29,7 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - Check both devices' `sync.cross_network_file_max_bytes` setting. On mobile, find it under **Settings → Storage → Cross-network file limit**. The default is 100 MiB per batch.
 - To send a larger batch, select a paired device on the same LAN. Check that both devices support LAN Direct and can reach each other. See [Clipboard Sync](../core-features/sync).
 - Folders are not auto-synced by default; send them manually.
+- If you just received the same content, Unic may keep the copy in local history and skip automatic sending. Use **Send to** from history. See [Clipboard Sync](../core-features/sync).
 - If using plugins, check whether any has `on_error = "block_sync"`.
 
 ## An original image does not arrive or preview

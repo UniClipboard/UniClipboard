@@ -409,6 +409,9 @@ The iOS main app and Keyboard Extension use local-only pasteboard writes for
 received content and history application. They relate a successful write to its
 native snapshot and share the observation state through the App Group. See the
 [clipboard observation and application contract](../contracts/engine-contract.md#8-剪贴板观察应用与防回环).
+The shared Engine compares automatic captures with recent authenticated
+paired-device receipts, including when a host deferred the clipboard write. See the
+[clipboard pipeline](pipeline.md#current-behavior).
 
 The iOS Keyboard Extension observes captures through the Engine and keeps a
 bounded send queue while it is open. A capture retained as local only stays out
@@ -605,7 +608,8 @@ advertised image MIME values and streams the selected URI under its format
 limit into an image representation. A single clipboard URI with a Provider
 `image/*` MIME also enters that path when the clip advertises only
 `text/uri-list`; explicit picker and camera files retain File kind. Android
-submits manual uploads through its clipboard observation pipeline. When iOS receives only pixels,
+submits manual uploads through its clipboard observation pipeline and
+bypasses the recent peer fingerprint comparison for those reads. When iOS receives only pixels,
 it renders a standard-range PNG with a longest edge of at most 3072 pixels
 and checks the resulting size against the Engine representation limit.
 

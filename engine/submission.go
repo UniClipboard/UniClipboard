@@ -29,6 +29,8 @@ type submissionEntry struct {
 	effect   *ActionEffect // non-nil only for host-intent actions (e.g. open_url)
 	err      *Error        // terminal failure before commit
 	finished time.Time     // zero while processing; guarded by Engine.mu
+
+	localOnly bool // final capture policy, published with done
 }
 
 // legacyErr maps the committed result back to the old SubmitContent contract:
@@ -127,6 +129,9 @@ func submissionHash(req SubmitRequest) [32]byte {
 		key = "submit\x00" + string(req.LeaseID) + "\x00" + string(req.Origin) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
 		if req.localOnly {
 			key += "\x00local"
+		}
+		if req.userInitiated {
+			key += "\x00user-initiated"
 		}
 		if req.suppressCue {
 			key += "\x00nocue"
@@ -301,6 +306,9 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	if c != nil {
 		commitKind = diagnosticKind(c)
 	}
+	if failure == nil && req.Origin == OriginClipboard && !req.localOnly && !req.userInitiated {
+		req.localOnly = e.suppressClipboardEcho(ctx, c, entry.started)
+	}
 	var traceID, attemptID string
 	if failure == nil {
 		traceID, attemptID = e.auditStartSubmission(entry.auditGen, req, c)
@@ -430,7 +438,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	} else {
 		entry.stage = "complete"
 	}
-	entry.history = historyID
+	entry.history, entry.localOnly = historyID, req.localOnly
 	entry.id, entry.disp, entry.results, entry.syncErr, entry.err, entry.finished = id, disp, results, syncErr, cloneError(failure), time.Now()
 	close(entry.done)
 	e.mu.Unlock()

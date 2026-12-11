@@ -162,12 +162,15 @@ type store struct {
 
 func openStore(path string, maxSteps, maxMetaByte int) (*store, error) {
 	cacheOptions := ""
+	writeOptions := sqldb.WriteOptions
 	if runtime.GOOS == "darwin" {
 		// Each retained segment has its own connections. Avoid retaining
 		// unused SQLite pages in all of them after a wide history scan.
 		cacheOptions = "&_pragma=cache_size(0)"
+		// A historical writer opens a fresh connection for a late update.
+		writeOptions += "&_pragma=synchronous(FULL)"
 	}
-	wdb, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.WriteOptions+cacheOptions)
+	wdb, err := sql.Open(sqldb.Driver, "file:"+path+writeOptions+cacheOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -200,6 +203,11 @@ func openStore(path string, maxSteps, maxMetaByte int) (*store, error) {
 	rdb.SetMaxOpenConns(4)
 	s.readDB = rdb
 	return s, nil
+}
+
+func (s *store) releaseIdleConnections() {
+	s.readDB.SetMaxIdleConns(0)
+	s.writeDB.SetMaxIdleConns(0)
 }
 
 func (s *store) Close() error {

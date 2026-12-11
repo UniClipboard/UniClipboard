@@ -166,6 +166,7 @@ func (h *perfHistoryBuild) acceptSample(sample audit.PerfSample) error {
 		h.addFrame(perfHistoryFrame{atMs: min(frame.atMs, h.previous.atMs+1), gap: true})
 	}
 	h.hasPrevious, h.previous = true, frame
+	h.previous.entries = nil
 	h.addFrame(frame)
 	h.recordSample(sample)
 	return nil
@@ -181,6 +182,7 @@ func (h *perfHistoryBuild) addFrame(frame perfHistoryFrame) {
 		h.addBucket(frame)
 		return
 	}
+	frame.entries = slices.Clone(frame.entries)
 	h.raw = append(h.raw, frame)
 	if len(h.raw) <= pluginPerfMaxSamples {
 		return

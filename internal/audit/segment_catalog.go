@@ -130,7 +130,7 @@ func (s *segmentedStore) prepareCatalogLayout(profileDir, catalogPath string) er
 }
 
 func (s *segmentedStore) openActiveSegments(active []*auditSegment) error {
-	for _, entry := range active {
+	for i, entry := range active {
 		path := s.segmentPath(entry.id)
 		if err := auditRegularFiles(path); err != nil {
 			return err
@@ -146,6 +146,9 @@ func (s *segmentedStore) openActiveSegments(active []*auditSegment) error {
 		s.segments = append(s.segments, entry)
 		if generation, _, err := entry.settings(DefaultRetention); err != nil || generation != s.generation {
 			return errors.Join(errors.New("audit segment generation does not match its registration"), err)
+		}
+		if runtime.GOOS == "darwin" && i < len(active)-1 {
+			entry.releaseIdleConnections()
 		}
 	}
 	return nil
@@ -217,6 +220,9 @@ func (s *segmentedStore) createSegment(now time.Time) (_ *auditSegment, err erro
 	publishAttempted = true
 	if _, err := s.catalog.writeDB.Exec(`INSERT INTO audit_segments (id, generation, created_ms) VALUES (?, ?, ?)`, entry.id, s.generation, entry.createdMs); err != nil {
 		return nil, err
+	}
+	if runtime.GOOS == "darwin" && len(s.segments) > 0 {
+		s.segments[len(s.segments)-1].releaseIdleConnections()
 	}
 	s.segments = append(s.segments, entry)
 	return entry, nil

@@ -214,7 +214,7 @@ func runGUI(settings *config.Manager) error {
 			notifyGUIClosed(dir)
 		}
 	}()
-	if _, err = launchDesktopRole(context.Background(), dir, socket, desktopprocess.Helper, "--background"); err != nil {
+	if _, err = launchDesktopRole(ctx, dir, socket, desktopprocess.Helper, "--background"); err != nil {
 		return err
 	}
 	reporter := startRoleResourceReporter(ctx, "gui", socket, settings, "foreground")

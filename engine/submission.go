@@ -373,6 +373,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	}
 	if failure == nil {
 		if processed.policy.Persist {
+			e.prepareCatchupCandidate(ctx, req, processed)
 			// A record that cannot be stored means the commit failed: nothing is sent.
 			historyID, failure = e.persistHistory(ctx, processed, nil, entry.auditGen)
 		}

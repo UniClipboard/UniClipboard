@@ -192,7 +192,7 @@ DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Op
 
 `RuntimeState` 为 `active` 或 `suspended`，默认 active。suspended 禁止新网络操作并关闭现有监听和会话；active 后重新建立监听与重连。`Sync.Enabled=false` 仍保留连接，新的提交返回 `sync_disabled`，新接收读完丢弃。已开始传输不因同步开关变化回滚，应用前还须重新检查开关。
 
-`NotifyNetworkChanged` 触发网络重新评估：重置离线设备的重连退避，并对已连接会话异步发起有界应用层探活预热（若旧会话已半开僵死则在探活超时内立即关闭并重连）；它不意味着网络一定可用，也不生成新身份或自动重发旧剪贴板。
+`NotifyNetworkChanged` requests network re-evaluation. It resets reconnect backoff for offline devices and schedules a bounded application-layer liveness probe for connected sessions. A failed probe can close a half-open session. The existing identity remains in use. A subsequent authenticated session can independently start the negotiated catch-up exchange.
 
 `RefreshConnections(ctx, deviceID)` 由用户显式触发，对目标设备（`deviceID` 为空表示全部已信任设备）执行有界连接检测：对已连会话测量应用层往返延迟与传输路径分类（`direct` / `derp` / `peer_relay` / `unknown`，不含原始端点或地址），对离线设备立即重置退避重拨，更新 `DeviceBinding` 的 `Connection` / `ConnectionPath` / `LatencyMs` / `LastCheckedMs` 并发布 `EventDevices`。该操作按需执行，不引入后台周期性主动探测。
 
@@ -271,16 +271,43 @@ Paired device queries include the optional `Device.Info` field (`device_info` in
 
 `SubmitRequest{RequestID, LeaseID, Origin}`：Origin 为 `explicit` 或 `clipboard`。clipboard 提交由 ObserveClipboard 产生，外部调用 SubmitContent 只接受 explicit，避免绕过观察顺序。当前目标是提交瞬间已配对且 connected 的设备，不含随后上线设备。
 
-- 无在线目标报 `no_targets`，不创建排队任务，不做离线补发。
+- A submission with no eligible targets returns `no_targets` without a send
+  operation. A retained automatic text item can remain eligible for a later
+  [reconnect catch-up request](#clipboard-catch-up-on-reconnect).
 - 提交点为创建 operation 并持有内部内容引用；返回后调用者可释放 LeaseID。显式提交即使内容相同也可发送一次。
 - `Operation` 含 ID、RequestID、Kind、可选 HistoryID（关联持久历史条目）、CreatedAtMs、UpdatedAtMs、Phase、Targets、Outcome、Error。发送 Targets 中每项有 BackendID、TargetKind、TargetID、PeerID、State、可选 ReceiptStage（`local_written`/`remote_received`/`remote_discarded`）、可选内存态 Progress（`BytesSent`/`TotalBytes`/`PartIndex`/`PartCount`，不写 SQLite 且不含文件名/路径）与结构化错误；State 为 `queued`/`sending`/`sent`/`discarded`/`failed`/`superseded`。运行中总 Phase 为 queued/sending，全部目标终止后为 completed；Outcome 为 success/partial/failed/superseded，只有全部 sent 才为 success，全部 superseded 才为 superseded，sent 和其他终态（含 discarded）混合为 partial，其余为 failed。
 - Each peer-session backend keeps one active and one waiting send per device. A newer send replaces the waiting send when its priority is equal or higher. Explicit sends have higher priority. An automatic send submitted behind a waiting explicit send completes that target as `superseded`. A new explicit send requests cancellation of an active automatic send to the same device. Cancellation closes the target as `superseded` when it wins. A verified sent or discarded result that wins keeps its receipt. Cancellation leaves other targets and the local history record independent.
 - Cancelling a submission removes its pending peer targets and signals its active peer transfers. An unfinished target that cancellation stops ends as `failed` with code `cancelled`. Terminal targets retain their receipts.
-- `ReceiptStage=remote_received` 表示对端 Engine 已完整接收、校验并提交；`ReceiptStage=local_written` 表示仅完成本地传输层写出（例如旧版对端不支持回执，或写完后等待回执失败/超时时的不确定远端结果）。两者均不能显示为“对方已复制”或“已粘贴”。连接中断或等待回执超时的发送失败，重连不自动重发。纯进度更新对 `EventOperations` 按 200 ms 合并节流，离散状态切换与终态立即发布。
+- `ReceiptStage=remote_received` confirms the remote Engine validated and
+  committed the content. `ReceiptStage=local_written` confirms a local
+  transport write. The host reports clipboard application separately.
+  Interrupted operations retain their original result when the session
+  reconnects. Progress updates coalesce at 200 ms through `EventOperations`.
+  State transitions and terminal results publish immediately.
 - A receiver size-limit rejection keeps the target state `discarded` and receipt stage `remote_discarded`, with target `Error.Code=limit_exceeded`. The operation outcome remains `failed` when no target succeeds. Generic discards from older peers have no target error. Android send surfaces show the structured reason when present and use an accurate generic fallback otherwise.
 - 入站 `peer_sessions` 传输同样由内存态 `Operation`（`Kind=receive`、`Phase=receiving` → `completed`）跟踪：`Operation.Receive` 携带 `BackendID`、`PeerID`、`State`（`receiving`/`committed`/`discarded`/`failed`）、`ContentKind`、`FileCount` 与 `ReceiveProgress`（`BytesReceived`/`TotalBytes`/`PartIndex`/`PartCount`，不写 SQLite 且不含文件名/路径/正文）。调用 `DiscardReceive(ctx, id)` 可中止在途接收：立即停止写盘、清理未发布暂存与预留、将操作转为 `discarded` 并向后端返回 `outcome=discarded`（未知 ID 返回 `not_found`，非接收操作返回 `invalid_argument`，已提交完成返回 `conflict`，已放弃幂等成功）。
 - Submit、Join、Pair 的 RequestID 必填，实例内幂等：保留期内相同类型和语义参数返回相同 OperationID，不重复执行；参数不同报 conflict。重复识别先于租约有效性验证；内部仅保留敏感参数的不可逆校验值，不存储到公共 DTO。超出保留期后调用者须用新 RequestID，不承诺去重。
 - 其他方法除明确声明幂等外，不提供隐式重试；context 超时不能被解释为“操作一定未提交”。
+
+#### Clipboard catch-up on reconnect
+
+The built-in peer backend can negotiate a metadata query after authenticated
+reconnection. A request can start a new automatic, single-target send for
+the peer's latest retained eligible text. The send reuses the original local
+history item and source sequence. Transfer completion follows the ordinary
+receipt contract. Reconnection preserves the existing operation outcome
+and provides no offline delivery guarantee.
+
+The receive and history result is independent of clipboard application.
+Automatic application requires a known clipboard observation checkpoint
+from the interrupted session, an unchanged observation epoch and sequence,
+and no intervening competing content. The host still checks the system
+clipboard before writing. If observation evidence is unavailable or the
+clipboard has changed, the receipt stays available for manual use under
+the normal retention policy. `AutoApplySuperseded` also excludes these
+receipts from automatic selection. See the
+[backend exchange](sync-backend-contract.md#clipboard-catch-up-on-reconnect)
+and [local audit](local-audit-contract.md#reconnect-catch-up-evidence).
 
 ### 6.3 Device selection and temporary transfer
 

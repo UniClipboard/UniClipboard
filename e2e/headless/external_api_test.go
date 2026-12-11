@@ -105,7 +105,7 @@ func TestProductionExternalAPI(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(source, current) {
 			t.Error("source changed during external API acceptance")
 		}
-		writeExternalEvidence(t, identities, checks)
+		writeHeadlessEvidence(t, "external-api", identities, checks)
 	})
 
 	a := fixture.node(t)
@@ -190,13 +190,13 @@ func newExternalFixture(ctx context.Context, t *testing.T) (*externalFixture, ma
 	return r, identities, sourceDir, source
 }
 
-func writeExternalEvidence(t *testing.T, identities map[string]string, checks []string) {
+func writeHeadlessEvidence(t *testing.T, scenario string, identities map[string]string, checks []string) string {
 	t.Helper()
 	artifacts := os.Getenv("UNIC_HEADLESS_ARTIFACTS")
 	if artifacts == "" {
 		artifacts = t.TempDir()
 	}
-	artifacts = filepath.Join(artifacts, "external-api")
+	artifacts = filepath.Join(artifacts, scenario)
 	need(t, os.MkdirAll(artifacts, 0o700))
 	status := "passed"
 	if t.Failed() {
@@ -210,6 +210,7 @@ func writeExternalEvidence(t *testing.T, identities map[string]string, checks []
 	need(t, err)
 	need(t, os.WriteFile(filepath.Join(artifacts, "manifest.json"), data, 0o600))
 	need(t, os.WriteFile(filepath.Join(artifacts, "SHA256SUMS"), fmt.Appendf(nil, "%x  manifest.json\n", sha256.Sum256(data)), 0o600))
+	return artifacts
 }
 
 func (r *externalFixture) node(t *testing.T) *externalNode {

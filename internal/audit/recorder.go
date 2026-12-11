@@ -631,7 +631,7 @@ func (r *Recorder) UpsertAttempt(traceID string, a AttemptRecord) {
 	a.AttemptID = SanitizeToken(a.AttemptID, MaxIDBytes)
 	a.RequestID = ""
 	a.OperationID = SanitizeToken(a.OperationID, MaxIDBytes)
-	a.Trigger = sanitizeEnum(a.Trigger, "auto", "explicit", "retry", "restore", "history_send")
+	a.Trigger = normalizeTrigger(a.Trigger)
 	a.Disposition = SanitizeToken(a.Disposition, 32)
 	a.ReasonCode = NormalizeReason(a.ReasonCode)
 	r.enqueue(writeOp{

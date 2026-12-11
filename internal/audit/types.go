@@ -145,6 +145,7 @@ const (
 	StepSyncTargetRoute   StepType = "sync.target_route"
 	StepSyncTargetResult  StepType = "sync.target_result"
 	StepSyncAttemptFinish StepType = "sync.attempt_finished"
+	StepReconnectCatchup  StepType = "sync.reconnect_catchup"
 	StepUseApplied        StepType = "use.applied"
 	StepUseActionInvoked  StepType = "use.action_invoked"
 	StepUseActionFinished StepType = "use.action_finished"
@@ -194,6 +195,7 @@ const (
 	ReasonStepLimit             = "step_limit"
 	ReasonQueueOverflow         = "queue_overflow"
 	ReasonWriteError            = "write_error"
+	ReasonCatchupWriteFailed    = "write_failed"
 	ReasonMetadataLimit         = "metadata_limit"
 	ReasonDiskCap               = "disk_cap"
 	ReasonServiceRestart        = "service_restart"
@@ -203,6 +205,10 @@ const (
 	ReasonHistoryFileCacheLimit = "history_file_cache_limit"
 	ReasonClipboardConflict     = "clipboard_conflict"
 	ReasonClipboardPermission   = "clipboard_permission"
+	ReasonClipboardBaseline     = "clipboard_baseline_unavailable"
+	ReasonLocalClipboardChanged = "local_clipboard_changed"
+	ReasonSuperseded            = "superseded"
+	ReasonCandidateUnavailable  = "candidate_unavailable"
 	ReasonDetailLimit           = "detail_limit"
 	ReasonTargetIDUnavailable   = "target_identity_unavailable"
 	ReasonUnknown               = "unknown"
@@ -248,6 +254,7 @@ var allowedReasons = map[string]struct{}{
 	ReasonStepLimit:             {},
 	ReasonQueueOverflow:         {},
 	ReasonWriteError:            {},
+	ReasonCatchupWriteFailed:    {},
 	ReasonMetadataLimit:         {},
 	ReasonDiskCap:               {},
 	ReasonServiceRestart:        {},
@@ -257,11 +264,27 @@ var allowedReasons = map[string]struct{}{
 	ReasonHistoryFileCacheLimit: {},
 	ReasonClipboardConflict:     {},
 	ReasonClipboardPermission:   {},
+	ReasonClipboardBaseline:     {},
+	ReasonLocalClipboardChanged: {},
+	ReasonSuperseded:            {},
+	ReasonCandidateUnavailable:  {},
 	ReasonDetailLimit:           {},
 	ReasonTargetIDUnavailable:   {},
 	ReasonUnknown:               {},
 
 	ReasonLargeFileAutoSyncBlocked: {},
+}
+
+const TriggerReconnectCatchup = "reconnect_catchup"
+
+func normalizeTrigger(trigger string) string {
+	return sanitizeEnum(trigger, "auto", "explicit", "retry", "restore", "history_send", TriggerReconnectCatchup)
+}
+
+// ReconnectCatchupResult accepts only finite outcomes safe for local evidence.
+func ReconnectCatchupResult(result string) string {
+	return sanitizeEnum(result, "requested", "accepted", "unsupported", "no_candidate", "already_received", "superseded",
+		"sync_disabled", "policy_blocked", "permission_denied", "candidate_unavailable", "duplicate", "timeout", "session_ended", "write_failed", "failed")
 }
 
 // NormalizeReason maps any string to an allowlisted reason code. Unknown inputs
@@ -420,7 +443,7 @@ type StepMeta struct {
 	RouteOutcome     string           `json:"route_outcome,omitempty"`
 	ReceiptStage     string           `json:"receipt_stage,omitempty"`
 	Disposition      string           `json:"disposition,omitempty"`
-	Trigger          string           `json:"trigger,omitempty"` // auto | explicit | retry | restore | history_send
+	Trigger          string           `json:"trigger,omitempty"`
 	Replayed         *bool            `json:"replayed,omitempty"`
 	ActionKey        string           `json:"action_key,omitempty"`
 	ExternalEffect   string           `json:"external_effect,omitempty"` // none | confirmed | unknown
@@ -462,7 +485,7 @@ func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
 		RouteOutcome:     SanitizeToken(m.RouteOutcome, 32),
 		ReceiptStage:     SanitizeToken(m.ReceiptStage, 32),
 		Disposition:      SanitizeToken(m.Disposition, 32),
-		Trigger:          sanitizeEnum(m.Trigger, "auto", "explicit", "retry", "restore", "history_send"),
+		Trigger:          normalizeTrigger(m.Trigger),
 		Replayed:         m.Replayed,
 		ActionKey:        safeActionKey(m.ActionKey),
 		ExternalEffect:   sanitizeEnum(m.ExternalEffect, "none", "confirmed", "unknown"),

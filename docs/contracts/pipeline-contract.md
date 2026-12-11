@@ -221,6 +221,38 @@ End 不是整个 Item 的单一终态：历史删除、Received 移除、目标�
 
 进程重启保留有效历史与成功去重记录；清理未发布孤儿和半成品，不恢复 submission/Received/Operation/票据，不自动重放发送或处理器。persist=false 接收可能只剩成功去重记录而无可恢复内容，这是有界去重语义，不能据此承诺可靠离线投递。持久提交后、事件前崩溃通过历史查询恢复，不能依赖通知补做 commit。
 
+#### Clipboard catch-up on reconnect
+
+The built-in peer backend tracks one local clipboard candidate containing
+exactly one automatic `text/plain` representation. The local pipeline must
+allow automatic sync and persistence. Engine allocates the source sequence
+before target admission. The history transaction stores the candidate ID,
+sequence, and the bindings authorized for automatic text at that point.
+Candidate selection requires a surviving history item and current global,
+backend, and binding authorization. A newer candidate supersedes the prior
+one. An expired or removed candidate yields an empty offer. Engine keeps the
+candidate metadata through restart under the ordinary history retention
+rules. Received, local-only, and explicit content remains outside candidate
+selection.
+
+The receiver compares the offered sequence with the newest successful
+sequence from the authenticated sender. A catch-up body must match the
+requested candidate and sequence. Ordinary delivery attempts use their wire
+transfer ID and authenticated content-view identity. The logical receive
+claim also serializes eligible automatic text by source and sequence across
+different wire transfer IDs. An overlapping normal transfer and catch-up
+attempt therefore publish one receive. A separate catch-up dispatch uses
+a new transfer ID while preserving the logical source sequence and the
+standard receipt contract. A later source sequence can supersede a pending
+catch-up.
+
+The catch-up receive uses the ordinary receive, processing, and history
+commit path. An automatic write requires the local observation checkpoint
+and the existing host clipboard checks. Missing or changed evidence keeps
+the receipt available for manual application. See the
+[Engine contract](engine-contract.md#clipboard-catch-up-on-reconnect) and
+[backend exchange](sync-backend-contract.md#clipboard-catch-up-on-reconnect).
+
 ## 8. 待实现的验收用例
 
 - 相同请求并发/跨门面/释放原租约后重试，只执行一次 processor、commit 与派发；不同参数冲突。

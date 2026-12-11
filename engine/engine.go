@@ -108,6 +108,7 @@ type Engine struct {
 	hedgeReceives      map[hedgeIdentity]*hedgeReceive
 	onlineRelaySends   int                         // guarded by mu
 	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by mu
+	catchup            catchupState                // guarded by mu
 	syncMu             sync.Mutex                  // orders writes of a record's sync summary
 	recv               []*receipt                  // the received list, oldest first
 	clipboardEcho      []clipboardEchoReceipt      // recent paired peer fingerprints, oldest first
@@ -779,6 +780,7 @@ func (e *Engine) SetRuntimeState(ctx context.Context, state RuntimeState) error 
 	if state == RuntimeSuspended {
 		e.killTicketLocked()
 		e.obs = observation{} // content copied while suspended is not sent on resume
+		e.deferCatchupApplicationsLocked()
 	}
 	e.commitLocked(EventRuntime, EventCapabilities)
 	running := e.life == LifecycleRunning
@@ -807,7 +809,7 @@ func asErrorOrNil(err error) error {
 // NotifyNetworkChanged tells the engine the host's network changed. It
 // triggers a fresh look (resetting backoff for disconnected peers and running
 // bounded liveness/warmup probes on live peer sessions): it does not mean the
-// network works, and it never resends old content.
+// network works. A subsequent authenticated session can query for catch-up.
 func (e *Engine) NotifyNetworkChanged(ctx context.Context) error {
 	release, gerr := e.enter(ctx)
 	if gerr != nil {

@@ -34,6 +34,12 @@ On macOS and iOS, Unic writes received or restored history content to the system
 
 On all platforms, Unic compares automatic clipboard captures with content recently received from paired devices. A match follows the local history rules and skips automatic sending. If you copy the same content again just after receiving it, it may stay on this device. To send it again, use **Send to** from history.
 
+## Catch up after reconnecting
+
+When two already paired devices reconnect and both support this feature, Unic can recover the latest plain-text item in the sender's history that is eligible for automatic sync. This works with Hybrid Relay turned off. Your existing sync settings still apply.
+
+If you copied something new on the receiving device, or Unic cannot confirm that its clipboard stayed unchanged, Unic keeps the receiving device's clipboard. Your existing history rules determine whether the recovered text is saved. You can copy saved text manually from **History**.
+
 ## Cross-Platform Real-Device Demos
 
 Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Linux (Wayland) VM**, **macOS**, **iOS**, and **Android**:

@@ -28,13 +28,16 @@ func (e *Engine) recvDir() string { return filepath.Join(e.opts.InboxDir, recvDi
 // receipt is an entry of the received list; it holds a reference on its content.
 type receipt struct {
 	ReceivedContent
-	c            *contentObj
-	backend      PluginID        // the backend it came through; its policy decides what can be applied
-	traceCtx     context.Context // optional local trace parent from unic.sync.receive
-	expires      time.Time
-	locked       bool // being applied: must not be evicted (set by the apply flow)
-	auditGen     int64
-	auditTraceID string
+	c                   *contentObj
+	backend             PluginID        // the backend it came through; its policy decides what can be applied
+	traceCtx            context.Context // optional local trace parent from unic.sync.receive
+	expires             time.Time
+	locked              bool // being applied: must not be evicted (set by the apply flow)
+	auditGen            int64
+	auditTraceID        string
+	catchup             bool
+	catchupClipboard    catchupClipboard
+	catchupManualReason string
 }
 
 // receiveRequest is what a backend tells Engine about an incoming clip before
@@ -47,6 +50,7 @@ type receiveRequest struct {
 	hedgeRoute        uint8
 	relay             *relayReceiveCommit
 	deliveryMode      DeliveryMode
+	catchupID         string
 	auditTransfer     *AuditReceiveTransfer
 	sendSeq           uint64
 	sendIntent        string
@@ -108,6 +112,8 @@ const (
 	receiveCommittedHistory
 	receiveExplicitlyDiscarded
 	receiveConflictingView
+	receiveSuperseded
+	receiveLogicalDuplicate
 )
 
 type receiveAdmission struct {
@@ -131,6 +137,10 @@ type receiveTicket struct {
 	source            DeviceID
 	channel           string
 	deliveryMode      DeliveryMode
+	catchup           bool
+	catchupText       bool
+	sendView          string
+	catchupTraceID    string
 	sendSeq           uint64
 	sendIntent        string
 	ephemeral         bool
@@ -421,6 +431,27 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 			e.mu.Unlock()
 		}
 	}
+	sequencedText := req.catchupVersionedText()
+	logicalRelease, logicalResult := e.claimCatchupReceive(req, sequencedText)
+	if logicalResult != receiveAdmitted {
+		release()
+		if logicalResult != receiveRejected {
+			outcome, code = "duplicate", ""
+			if logicalResult == receiveLogicalDuplicate || req.catchupID != "" && logicalResult == receiveInFlight {
+				e.mu.Lock()
+				e.auditCatchupReceiveDedup(e.catchup.request(req.source, req.sendSeq, time.Now()).requestTraceID)
+				e.mu.Unlock()
+			}
+		}
+		return receiveAdmission{}, logicalResult
+	}
+	if logicalRelease != nil {
+		wireRelease := release
+		release = func() {
+			wireRelease()
+			logicalRelease()
+		}
+	}
 	var fileBytes int64
 	var hasFileParts bool
 	for _, p := range req.parts {
@@ -472,6 +503,9 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		source:            req.source,
 		channel:           req.channel,
 		deliveryMode:      req.deliveryMode,
+		catchup:           req.catchupID != "",
+		catchupText:       sequencedText,
+		sendView:          req.view,
 		sendSeq:           req.sendSeq,
 		sendIntent:        req.sendIntent,
 		ephemeral:         req.ephemeral,
@@ -754,6 +788,10 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 
 	var hid HistoryID
 	dedup := e.dedupRecord(t.key)
+	if t.backend == BackendTailcat && t.channel == "" && !t.ephemeral {
+		dedup.SendSeq = t.sendSeq
+		dedup.SendView = t.sendView
+	}
 	if t.relay != nil && t.hedge == nil {
 		dedup.RelaySignature = t.relay.signature
 	}
@@ -782,8 +820,17 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	// written, in which case the record and the dedup entry are taken back.
 	e.mu.Lock()
 	trusted, trustErr := allowed()
-	if !live() || trustErr != nil || !trusted {
-		outcome, code = "rejected", CodePermissionDenied
+	var commitFailure *Error
+	switch {
+	case !live() || trustErr != nil || !trusted:
+		commitFailure = newErr(CodePermissionDenied, "receive authorization changed")
+	case dedup.SendSeq != 0:
+		if err := e.st.ConfirmPeerReceiveSequence(string(peer), dedup.SendSeq); err != nil {
+			commitFailure = historyStoreErr(err)
+		}
+	}
+	if commitFailure != nil {
+		outcome, code = diagnosticOutcome(commitFailure)
 		if t.lan != nil && t.lan.discarded {
 			result = receiveExplicitlyDiscarded
 		}
@@ -793,10 +840,20 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		} else {
 			_ = e.st.DeleteDedup(t.key)
 		}
-		e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", newErr(CodePermissionDenied, "receive authorization changed"))
+		e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", commitFailure)
 		return
 	}
+	request := e.catchup.request(peer, t.sendSeq, time.Now())
+	if t.catchup || t.catchupText && request.candidateID != "" {
+		t.catchup = true
+		t.catchupTraceID = request.requestTraceID
+		rc.catchup, rc.catchupClipboard = true, request.clipboardCheckpoint
+	} else {
+		e.catchup.advanceReceive()
+		e.deferCatchupApplicationsLocked()
+	}
 	rc.auditTraceID = e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, hid, nil)
+	e.deferCatchupApplicationLocked(rc)
 	e.cs.mu.Lock()
 	c.refs++ // Received has its own reference before processing ends
 	e.cs.mu.Unlock()
@@ -940,7 +997,7 @@ func (e *Engine) receivedLocked(now time.Time) []ReceivedContent {
 	for i := len(e.recv) - 1; i >= 0; i-- {
 		if r := e.recv[i]; r.locked || now.Before(r.expires) { // being applied keeps an entry listed
 			item := r.ReceivedContent
-			item.AutoApplySuperseded = e.autoApplySupersededLocked(r, now)
+			item.AutoApplySuperseded = e.catchupApplyReasonLocked(r) != "" || e.autoApplySupersededLocked(r, now)
 			out = append(out, item)
 		}
 	}

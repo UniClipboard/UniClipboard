@@ -425,13 +425,18 @@ macOS DMG construction (`tools/package/macos_dmg.py`) emits a `ULFO` (LZFSE) dis
 If `hdiutil create` reports `Resource busy`, the packager retries up to twice with a fresh temporary image path. Other creation errors fail immediately.
 The writable staging image is hidden from Finder browsing. The constructor detaches it by the device identifier returned at attachment and reports the native error if detachment fails.
 Only tested construction/lifecycle states count as acceptance; see the [package delivery receipt](../exec/0018-v2-package-channel-receipt.md).
-Linux package recipes still declare GTK3, the tray indicator library and
-GTK3 layer shell. With mygo 1.0, the Desktop executable requires GTK 4.14 or
-later. The package dependencies and runtime wrappers still need updating
-and native acceptance on Linux.
-The receive chime uses mygo audio output. Native package recipes supply the PulseAudio client library. Nix recipes also include the ALSA fallback. Flatpak exposes the PulseAudio socket, and Snap requests its audio playback interface.
-AppImage uses the host GTK and audio libraries. A self-contained runtime
-is pending.
+Native Linux packages require GTK 4.14 or later. On Ubuntu the DEB baseline
+is 24.04 LTS. The GTK4 layer-shell library provides the Quick Panel layer
+surface on compositors that support it. Ubuntu 24.04 and GNOME can use the
+ordinary window path. The receive chime uses mygo audio output.
+
+The strict Snap uses `core24` and the GNOME content snap for GTK4 and
+graphics. It registers its Desktop entry and keeps the profile in
+`$SNAP_USER_COMMON/unic`. Ubuntu 20.04 compatibility requires native Snap
+acceptance with the installed base and content snaps. The existing sandbox
+CI runs on Ubuntu 24.04 and covers package and service lifecycle.
+Flatpak uses its declared GNOME runtime. AppImage uses the host's GTK 4.14
+or later and host audio libraries.
 An adjacent `<AppImage>.unic` directory selects the Unic profile through
 `UNIC_HOME` when the caller supplied neither `UNIC_HOME` nor `UNIC_PROFILE`.
 Desktop roles and the service it starts use the same profile. The launcher
@@ -462,7 +467,7 @@ The [product manifest](../../release/products.toml) pins the CLI version, build 
 `build-desktop.yml` verifies the exact CLI lock against the selected source before it starts the six native build jobs. A target failure cancels queued and running targets. The workflow requires all six targets to succeed. Explicit distribution mode imports an ephemeral Apple keychain, signs the Desktop payload, submits a copied bundle to Apple notarization and staples the accepted ticket before final archive hashing, and signs, notarizes and staples the `ULFO` DMG container (`--notarize-container`). Credentials stay in the ephemeral keychain. Cleanup runs after failure as well as success.
 Native package smoke keeps version inspection state-free, then explicitly initializes its isolated CLI profile with `unic migrate --initialize-empty --json` before shared-configuration IPC. Discovery HOME, XDG and Windows profile paths remain private. Portable and explicit data directories initialize independently; there is no gate bypass or direct receipt write. Disposable DEB lifecycle acceptance initializes before its first business command and verifies that the receipt survives upgrade and removal.
 
-The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 3/indicator runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in two shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
+The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 4.14 runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in two shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
 
 `package-acceptance.yml` runs six-target nonvisual package and signed-update process acceptance, plus disposable-container DEB lifecycle checks. Exact observed results are recorded in the package receipt. These build workflows do not publish.
 
@@ -534,9 +539,16 @@ The CLI and Desktop controllers search the paginated GitHub release list by exac
 
 `e2e/packaging/github_release.py` drives the real GitHub CLI and release subprocess against disposable loopback HTTP endpoints. Its report and checksums establish process/transport behavior only. It does not create a real draft or public GitHub Release.
 
-`sandbox-acceptance.yml` runs actual Nix, Flatpak and strict Snap construction/execution on both Linux architectures. The harness overrides source acquisition with the exact verified pre-publication DEB; generated runtime/build steps remain unchanged. Missing runtimes, namespace failures or confinement failures fail the job. The prebuilt Nix package sets only the Desktop ELF interpreter and supplies GTK libraries, including `gtk-layer-shell` for the Wayland Quick Panel, through the launcher wrapper; it does not add RUNPATH to the prebuilt Go binary. The source-built flake puts these libraries in both the launcher environment and the private Desktop binary's RUNPATH, so direct autostart launches can resolve them. The Nix build checks guard both supported launcher paths; these checks do not exercise a live compositor. The locked private CLI pair remains unchanged. The process harness verifies real private CLI/service IPC and bounded shutdown inside each environment. These nonvisual process checks do not establish clipboard, file/network, refresh or sandbox GUI acceptance.
+`sandbox-acceptance.yml` runs actual Nix, Flatpak and strict Snap construction/execution on both Linux architectures. The harness overrides source acquisition with the exact verified pre-publication DEB; generated runtime/build steps remain unchanged. Missing runtimes, namespace failures or confinement failures fail the job. The prebuilt Nix package sets only the Desktop ELF interpreter and supplies GTK libraries, including `gtk4-layer-shell` for the Wayland Quick Panel, through the launcher wrapper; it does not add RUNPATH to the prebuilt Go binary. The source-built flake puts these libraries in both the launcher environment and the private Desktop binary's RUNPATH, so direct autostart launches can resolve them. The Nix build checks guard both supported launcher paths; these checks do not exercise a live compositor. The locked private CLI pair remains unchanged. The process harness verifies real private CLI/service IPC and bounded shutdown inside each environment. These nonvisual process checks do not establish clipboard, file/network, refresh or sandbox GUI acceptance.
 
 ## Desktop alpha and stable upgrade from 1.6.2 and 1.6.2-alpha.2
+
+Keep the existing compatible legacy offer in place when promoting the first
+GTK4 build. The legacy Linux offer selects by platform and architecture and
+cannot filter hosts by GTK version. Offer the Snap separately on Ubuntu 20.04
+after native acceptance. Stage a new legacy offer only after the Linux package
+is compatible with the old hosts or the legacy offer can enforce its runtime
+requirements.
 
 FlareRelease can offer the selected 2.x `alpha` or `stable` build to Desktop
 `1.6.2` and `1.6.2-alpha.2` when the old client requests `/alpha.json` or

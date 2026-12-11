@@ -1,10 +1,10 @@
 {
   lib,
   buildGoModule,
-  wrapGAppsHook3,
-  gtk3,
-  gtk-layer-shell,
-  libayatana-appindicator,
+  wrapGAppsHook4,
+  gtk4,
+  gtk4-layer-shell,
+  libxext,
   glib,
   cairo,
   gdk-pixbuf,
@@ -20,15 +20,15 @@
 }:
 
 let
-  # Linux Desktop uses purego (dlopen) for GTK3, AppIndicator, Wayland
+  # Linux Desktop uses purego (dlopen) for GTK4, X11 shape, Wayland
   # Quick Panel layer-shell, virtual-keyboard keymaps, and audio output. Embed
   # DT_RUNPATH via Go's internal linker (-r) so the wrapped launcher and
   # direct login-autostart launches resolve these libraries. Disable
   # patchelf shrink-rpath to preserve the dlopen-only entries.
   runtimeLibs = [
-    gtk3
-    gtk-layer-shell
-    libayatana-appindicator
+    gtk4
+    gtk4-layer-shell
+    libxext
     glib
     cairo
     gdk-pixbuf
@@ -73,7 +73,7 @@ buildGoModule {
   doCheck = false;
 
   nativeBuildInputs = [
-    wrapGAppsHook3
+    wrapGAppsHook4
   ];
 
   buildInputs = runtimeLibs;

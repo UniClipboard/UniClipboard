@@ -309,16 +309,13 @@ func decorateLinuxWindowRoot(win *mygo.Window, root ui.Element, scale float32, d
 
 	c.Root().Style(style.Dynamic(func() style.Attr {
 		f := frame.Get()
-		if f.transparent && !f.boxClip {
+		if f.transparent {
 			return style.Background(style.Transparent)
 		}
 		return style.Attr{}
 	}))
 	root.Style(style.Dynamic(func() style.Attr {
 		f := frame.Get()
-		if f.boxClip {
-			return style.Of(style.Overflow(style.Clip), style.Radius(0))
-		}
 		return style.Of(style.Overflow(style.Clip), frameRadius(f.radii, f.scale))
 	}))
 	root.DrawOver(func(p *ui.Painter, r ui.Rect) { frame.Peek().paintBorder(p, r) })
@@ -332,7 +329,6 @@ func syncLinuxRootFrame(win *mygo.Window, scale float32, dark, floating bool) ro
 		transparent = false
 		caps.SupportsRoundedSurface = LinuxXShapeSupported()
 	}
-	useBoxClip := transparent && !LinuxWindowUsesGL(win)
 	var radii [4]float32
 	var tiled bool
 	if caps.SupportsRoundedSurface {
@@ -341,7 +337,6 @@ func syncLinuxRootFrame(win *mygo.Window, scale float32, dark, floating bool) ro
 		tiled = edges.Any()
 	}
 	SyncLinuxWindowRadii(win, false, radii, tiled)
-	boxClipActive := SyncLinuxWindowBoxClip(win, useBoxClip, radii)
 	SyncLinuxWindowShape(win, false, radii)
 	return rootFrame{
 		scale:       validFrameScale(scale),
@@ -349,7 +344,6 @@ func syncLinuxRootFrame(win *mygo.Window, scale float32, dark, floating bool) ro
 		drawBorder:  caps.WindowBorder,
 		transparent: transparent,
 		dark:        dark,
-		boxClip:     boxClipActive,
 	}
 }
 
@@ -413,9 +407,9 @@ func ApplyRootFrame(root ui.Element, scale float32, radii [4]float32, drawBorder
 }
 
 type rootFrame struct {
-	scale                                  float32
-	radii                                  [4]float32
-	drawBorder, transparent, dark, boxClip bool
+	scale                         float32
+	radii                         [4]float32
+	drawBorder, transparent, dark bool
 }
 
 func validFrameScale(scale float32) float32 {

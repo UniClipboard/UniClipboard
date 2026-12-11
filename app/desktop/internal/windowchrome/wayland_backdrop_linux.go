@@ -10,9 +10,6 @@ import (
 )
 
 const (
-	gtkWindowToplevel        int32 = 0
-	gdkButtonPressMask       int32 = 1 << 8
-	cairoOperatorClear       int32 = 0
 	layerShellLayerTop       int32 = 2 // Strictly below OVERLAY (3) where Quick Panel & its xdg_popups live.
 	layerShellEdgeLeft       int32 = 0
 	layerShellEdgeRight      int32 = 1
@@ -26,47 +23,42 @@ var (
 	backdropOnce sync.Once
 	backdropOK   bool
 
-	bdGtkWindowNew             func(kind int32) uintptr
-	bdGtkWidgetShow            func(w uintptr)
-	bdGtkWidgetHide            func(w uintptr)
-	bdGtkWidgetDestroy         func(w uintptr)
-	bdGtkWidgetGetMapped       func(w uintptr) bool
-	bdGtkWidgetGetScreen       func(w uintptr) uintptr
-	bdGtkWidgetSetVisual       func(w, visual uintptr)
-	bdGtkWidgetSetAppPaintable func(w uintptr, v bool)
-	bdGtkWidgetAddEvents       func(w uintptr, events int32)
-	bdGdkScreenGetRGBAVisual   func(screen uintptr) uintptr
-	bdGdkDisplayGetNMonitors   func(display uintptr) int32
-	bdGdkDisplayGetMonitor     func(display uintptr, num int32) uintptr
-	bdGSignalDisconnect        func(inst uintptr, id uint64)
-	bdCairoSetOperator         func(cr uintptr, op int32)
-	bdCairoPaint               func(cr uintptr)
+	bdGtkWidgetShow          func(w uintptr)
+	bdGtkWidgetHide          func(w uintptr)
+	bdGtkWidgetGetMapped     func(w uintptr) bool
+	bdGtkWidgetSetOpacity    func(w uintptr, opacity float64)
+	bdGtkWidgetAddController func(w, controller uintptr)
+	bdGtkGestureClickNew     func() uintptr
+	bdGtkGestureSetButton    func(gesture uintptr, button uint32)
+	bdGdkDisplayGetMonitors  func(display uintptr) uintptr
+	bdGListModelGetNItems    func(list uintptr) uint32
+	bdGListModelGetItem      func(list uintptr, index uint32) uintptr
+	bdGObjectUnref           func(obj uintptr)
+	bdGSignalDisconnect      func(inst uintptr, id uint64)
 
-	bdLayerIsSupported              func() bool
-	bdLayerIsLayerWindow            func(w uintptr) bool
-	bdLayerInitForWindow            func(w uintptr)
-	bdLayerSetNamespace             func(w uintptr, ns *byte)
-	bdLayerSetLayer                 func(w uintptr, layer int32)
-	bdLayerSetAnchor                func(w uintptr, edge int32, anchor bool)
-	bdLayerSetExclusiveZone         func(w uintptr, zone int32)
-	bdLayerSetMonitor               func(w, monitor uintptr)
-	bdLayerSetKeyboardMode          func(w uintptr, mode int32)
-	bdLayerSetKeyboardInteractivity func(w uintptr, v bool)
+	bdLayerIsSupported      func() bool
+	bdLayerIsLayerWindow    func(w uintptr) bool
+	bdLayerInitForWindow    func(w uintptr)
+	bdLayerSetNamespace     func(w uintptr, ns *byte)
+	bdLayerSetLayer         func(w uintptr, layer int32)
+	bdLayerSetAnchor        func(w uintptr, edge int32, anchor bool)
+	bdLayerSetExclusiveZone func(w uintptr, zone int32)
+	bdLayerSetMonitor       func(w, monitor uintptr)
+	bdLayerSetKeyboardMode  func(w uintptr, mode int32)
 
-	cbBackdropDraw        uintptr
 	cbBackdropButtonPress uintptr
 	cbBackdropPanelMap    uintptr
 	cbBackdropPanelHide   uintptr
 	cbBackdropPanelDest   uintptr
 )
 
-type backdropSym struct {
+type gtkSymbol struct {
 	lib  uintptr
 	fn   any
 	name string
 }
 
-func bindBackdropSyms(syms []backdropSym) bool {
+func bindGTKSymbols(syms []gtkSymbol) bool {
 	for _, s := range syms {
 		sym, err := purego.Dlsym(s.lib, s.name)
 		if err != nil || sym == 0 {
@@ -78,18 +70,10 @@ func bindBackdropSyms(syms []backdropSym) bool {
 }
 
 func initWaylandBackdropCallbacks() {
-	cbBackdropDraw = purego.NewCallback(func(_, cr, _ uintptr) bool {
-		if cr != 0 {
-			bdCairoSetOperator(cr, cairoOperatorClear)
-			bdCairoPaint(cr)
-		}
-		return true
-	})
-	cbBackdropButtonPress = purego.NewCallback(func(_, _, data uintptr) bool {
+	cbBackdropButtonPress = purego.NewCallback(func(_ uintptr, _ int32, _, _ float64, data uintptr) {
 		if ctrl := lookupWaylandBackdrop(data); ctrl != nil {
 			ctrl.handleOutsideClick()
 		}
-		return true
 	})
 	cbBackdropPanelMap = purego.NewCallback(func(_, data uintptr) {
 		if ctrl := lookupWaylandBackdrop(data); ctrl != nil {
@@ -110,10 +94,10 @@ func initWaylandBackdropCallbacks() {
 
 func loadWaylandBackdrop() bool {
 	backdropOnce.Do(func() {
-		if !loadGTK() || gSignalConnectData == nil || gdkDisplayGetDefault == nil || gtkWindowSetDecorated == nil {
+		if !loadGTK() {
 			return
 		}
-		libs := []string{"libgtk-3.so.0", "libgdk-3.so.0", "libgobject-2.0.so.0", "libcairo.so.2", "libgtk-layer-shell.so.0"}
+		libs := []string{"libgtk-4.so.1", "libgobject-2.0.so.0", "libgio-2.0.so.0", "libgtk4-layer-shell.so.0"}
 		handles := make([]uintptr, len(libs))
 		for i, name := range libs {
 			h, err := purego.Dlopen(name, purego.RTLD_LAZY|purego.RTLD_GLOBAL)
@@ -122,23 +106,20 @@ func loadWaylandBackdrop() bool {
 			}
 			handles[i] = h
 		}
-		libGTK, libGDK, libGObj, libCairo, libLayer := handles[0], handles[1], handles[2], handles[3], handles[4]
-		ok := bindBackdropSyms([]backdropSym{
-			{libGTK, &bdGtkWindowNew, "gtk_window_new"},
+		libGTK, libGObj, libGIO, libLayer := handles[0], handles[1], handles[2], handles[3]
+		ok := bindGTKSymbols([]gtkSymbol{
 			{libGTK, &bdGtkWidgetShow, "gtk_widget_show"},
 			{libGTK, &bdGtkWidgetHide, "gtk_widget_hide"},
-			{libGTK, &bdGtkWidgetDestroy, "gtk_widget_destroy"},
 			{libGTK, &bdGtkWidgetGetMapped, "gtk_widget_get_mapped"},
-			{libGTK, &bdGtkWidgetGetScreen, "gtk_widget_get_screen"},
-			{libGTK, &bdGtkWidgetSetVisual, "gtk_widget_set_visual"},
-			{libGTK, &bdGtkWidgetSetAppPaintable, "gtk_widget_set_app_paintable"},
-			{libGTK, &bdGtkWidgetAddEvents, "gtk_widget_add_events"},
-			{libGDK, &bdGdkScreenGetRGBAVisual, "gdk_screen_get_rgba_visual"},
-			{libGDK, &bdGdkDisplayGetNMonitors, "gdk_display_get_n_monitors"},
-			{libGDK, &bdGdkDisplayGetMonitor, "gdk_display_get_monitor"},
+			{libGTK, &bdGtkWidgetSetOpacity, "gtk_widget_set_opacity"},
+			{libGTK, &bdGtkWidgetAddController, "gtk_widget_add_controller"},
+			{libGTK, &bdGtkGestureClickNew, "gtk_gesture_click_new"},
+			{libGTK, &bdGtkGestureSetButton, "gtk_gesture_single_set_button"},
+			{libGTK, &bdGdkDisplayGetMonitors, "gdk_display_get_monitors"},
+			{libGIO, &bdGListModelGetNItems, "g_list_model_get_n_items"},
+			{libGIO, &bdGListModelGetItem, "g_list_model_get_item"},
+			{libGObj, &bdGObjectUnref, "g_object_unref"},
 			{libGObj, &bdGSignalDisconnect, "g_signal_handler_disconnect"},
-			{libCairo, &bdCairoSetOperator, "cairo_set_operator"},
-			{libCairo, &bdCairoPaint, "cairo_paint"},
 			{libLayer, &bdLayerIsSupported, "gtk_layer_is_supported"},
 			{libLayer, &bdLayerIsLayerWindow, "gtk_layer_is_layer_window"},
 			{libLayer, &bdLayerInitForWindow, "gtk_layer_init_for_window"},
@@ -147,16 +128,9 @@ func loadWaylandBackdrop() bool {
 			{libLayer, &bdLayerSetAnchor, "gtk_layer_set_anchor"},
 			{libLayer, &bdLayerSetExclusiveZone, "gtk_layer_set_exclusive_zone"},
 			{libLayer, &bdLayerSetMonitor, "gtk_layer_set_monitor"},
+			{libLayer, &bdLayerSetKeyboardMode, "gtk_layer_set_keyboard_mode"},
 		})
-		if !ok {
-			return
-		}
-		if !bindBackdropSyms([]backdropSym{{libLayer, &bdLayerSetKeyboardMode, "gtk_layer_set_keyboard_mode"}}) {
-			if !bindBackdropSyms([]backdropSym{{libLayer, &bdLayerSetKeyboardInteractivity, "gtk_layer_set_keyboard_interactivity"}}) {
-				return
-			}
-		}
-		if !bdLayerIsSupported() {
+		if !ok || !bdLayerIsSupported() {
 			return
 		}
 		initWaylandBackdropCallbacks()
@@ -189,28 +163,30 @@ func AttachWaylandLayerDismissBackdrop(win *mygo.Window, onOutsideClick func()) 
 			if disp == 0 {
 				return []uintptr{0}
 			}
-			n := bdGdkDisplayGetNMonitors(disp)
-			if n <= 0 {
+			monitors := bdGdkDisplayGetMonitors(disp)
+			if monitors == 0 {
+				return []uintptr{0}
+			}
+			n := bdGListModelGetNItems(monitors)
+			if n == 0 {
 				return []uintptr{0}
 			}
 			out := make([]uintptr, 0, n)
 			for i := range n {
-				out = append(out, bdGdkDisplayGetMonitor(disp, i))
+				out = append(out, bdGListModelGetItem(monitors, i))
 			}
 			return out
 		},
 		create: func(monitor uintptr) uintptr {
-			bg := bdGtkWindowNew(gtkWindowToplevel)
+			if monitor != 0 {
+				defer bdGObjectUnref(monitor)
+			}
+			bg := gtkWindowNew()
 			if bg == 0 {
 				return 0
 			}
 			gtkWindowSetDecorated(bg, false)
-			bdGtkWidgetSetAppPaintable(bg, true)
-			if scr := bdGtkWidgetGetScreen(bg); scr != 0 {
-				if vis := bdGdkScreenGetRGBAVisual(scr); vis != 0 {
-					bdGtkWidgetSetVisual(bg, vis)
-				}
-			}
+			bdGtkWidgetSetOpacity(bg, 0)
 			bdLayerInitForWindow(bg)
 			bdLayerSetNamespace(bg, cs("unic-quick-panel-backdrop"))
 			bdLayerSetLayer(bg, layerShellLayerTop)
@@ -222,14 +198,11 @@ func AttachWaylandLayerDismissBackdrop(win *mygo.Window, onOutsideClick func()) 
 			bdLayerSetAnchor(bg, layerShellEdgeRight, true)
 			bdLayerSetAnchor(bg, layerShellEdgeTop, true)
 			bdLayerSetAnchor(bg, layerShellEdgeBottom, true)
-			if bdLayerSetKeyboardMode != nil {
-				bdLayerSetKeyboardMode(bg, layerShellKeyboardNone)
-			} else if bdLayerSetKeyboardInteractivity != nil {
-				bdLayerSetKeyboardInteractivity(bg, false)
-			}
-			bdGtkWidgetAddEvents(bg, gdkButtonPressMask)
-			gSignalConnectData(bg, cs("draw"), cbBackdropDraw, 0, 0, 0)
-			gSignalConnectData(bg, cs("button-press-event"), cbBackdropButtonPress, id, 0, 0)
+			bdLayerSetKeyboardMode(bg, layerShellKeyboardNone)
+			gesture := bdGtkGestureClickNew()
+			bdGtkGestureSetButton(gesture, 0)
+			gSignalConnectData(gesture, cs("pressed"), cbBackdropButtonPress, id, 0, 0)
+			bdGtkWidgetAddController(bg, gesture)
 			return bg
 		},
 		show: func(bg uintptr) {
@@ -239,7 +212,7 @@ func AttachWaylandLayerDismissBackdrop(win *mygo.Window, onOutsideClick func()) 
 			bdGtkWidgetHide(bg)
 		},
 		destroy: func(bg uintptr) {
-			bdGtkWidgetDestroy(bg)
+			gtkWindowDestroy(bg)
 		},
 		disconnect: func(panel uintptr, handlerIDs []uint64) {
 			for _, hid := range handlerIDs {

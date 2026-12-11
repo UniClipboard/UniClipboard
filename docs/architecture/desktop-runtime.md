@@ -80,8 +80,8 @@ updates keep history selection and scroll position in the collection model.
 Only a measured viewport advances the thumbnail and paging windows.
 Startup, recovery, and delayed loading indicators use deadlines.
 The upgrade to mygo 1.0 changes the Linux backend to GTK 4.14 or later.
-Unic's GTK3 window chrome and Wayland backdrop still need a port and native
-X11 and Wayland acceptance, as do the Linux release packages.
+Window chrome and the Wayland dismissal backdrop use GTK4. X11 and Wayland
+require separate native acceptance.
 
 Fresh profiles show first-install setup and optional v1 migration before normal runtime startup. Completed setup and established v2 profiles open history directly. There is no recurring unlock flow. The marker, source detection and exclusive migration lifecycle are described in the [live desktop composition](overview.md#live-desktop-composition).
 Settings > Storage > Migrate from v1 reopens the migration flow. The GUI requests a serialized tray pause. The tray closes its quick panel and unregisters its shortcut. It retires the tray-owned adapter on platforms that use one. It stops and waits for its owned service, including the in-service adapter on macOS, before permitting offline import. The pause and shared profile initialization receipt form the migration admission barrier before the GUI shows migration. The receipt preserves the selected import and lets either CLI or Desktop resume it. A marker write failure prevents migration. Cancellation or process exit preserves this pending state; reopening Desktop returns to migration with its selected source. Import completion alone does not complete setup. Explicit entry starts the normal runtime again and persists completion after service readiness. An external target owner blocks import before credential access; it is not automatically stopped by migration.
@@ -304,22 +304,11 @@ Appearance` labels this switch `"使用系统原生边框"`). `windowchrome` pro
 `SessionCaps` (`DisplayServer`, `DecorationMode`, `StartButtons`, `EndButtons`,
 rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
 - Ordinary floating main windows clip root content (`ScaledUiRoot`, Setup, and
-  startup/fallback views) to 12-DIP rounded corners with theme-coordinated frame
-  treatment (Wayland keeps GTK CSD drop shadows and resize borders with
-  RGBA-enabled `GtkGLArea` and CSS `window.unic-csd`; composited X11 attaches an
-  unshown empty `GtkWindow` titlebar before realization so GTK3 provides native
-  CSD drop shadows, `_GTK_FRAME_EXTENTS`, input shaping, and resize margins over
-  an ARGB transparent surface with a 1-DIP hairline rim). On the CPU/Cairo
-  software rendering path (`GtkDrawingArea`, or a `GtkGLArea` that fell back
-  after a GL error), `windowchrome` installs a `GtkWidget::draw` emission hook
-  that clips the rendering area's Cairo context with per-corner rounded-rectangle
-  paths before `mygo`'s `draw` handler paints while keeping the mygo UI
-  root opaque so `CAIRO_OPERATOR_SOURCE` never erases GTK CSD corner shadows
-  or produces double-antialiased dark halos; error-free `GtkGLArea` paths keep
-  RGBA transparency and UI root corner clipping. When maximized,
-  full-screen, or edge-tiled (`GDK_WINDOW_STATE_{TOP,RIGHT,BOTTOM,LEFT}_TILED`
-  or tiled resizability edges), every screen-contact corner straightens to `0`
-  radius and CSD shadow margins drop cleanly.
+  startup/fallback views) to 12-DIP rounded corners through the MyGo renderer.
+  GTK4 CSS tracks straight and tiled edges. Composited X11 uses an empty
+  native title bar to retain the GTK decoration margins. Opaque X11 uses
+  the XShape bounding region when available. GTK4 reports maximized,
+  full-screen and tiled edges through `GdkToplevelState`.
 - Quick Panel and its flyout share the Linux surface setup, root clipping, and
   XShape fallback. mygo provides the GTK popup surface and keeps it anchored
   to the panel. Keyboard focus stays in the panel. On Wayland, the compositor's
@@ -329,15 +318,15 @@ rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
   `mygo.Theme.WindowButtons()` (`Start` before toolbar heading/sidebar controls,
   `End` after trailing toolbar actions, updated live on `mygo.Theme.OnUpdated`).
 - **Capability fallback matrix** (design targets vs runtime probes; real-DE visual acceptance remains gated per environment):
-  - GNOME X11 / XFCE / Openbox (composited X11): live `gdk_display_get_default` X11 detection + `gdk_screen_is_composited` enables `Transparent = true` ARGB rendering, GTK CSD `decoration` shadows/`_GTK_FRAME_EXTENTS` (with an unshown zero-height titlebar widget so no second title bar appears), `ApplyRootFrame` 12-DIP rounded corners (skipping `XShape` masks on RGBA composited screens), inner + CSD edge resize, and GTK button layout via `mygo.Theme.WindowButtons()` (`appmenu:close` -> right-side close button only, or user's configured layout).
-  - GNOME Wayland (`xdg-decoration` absent): Wayland GTK CSD shadows/resize edges + RGBA `GtkGLArea` + `Theme.WindowButtons()`.
-  - KDE Plasma / KWin (`gdk_wayland_display_prefers_ssd` + empty `WindowButtons`): `ResolveSessionCapsWithProbe` detects both `CompositorPrefersSSD` and empty `mygo.Theme.WindowButtons()`, resolving `DecorationCompositorSSD` and omitting duplicate toolbar caption controls and CSD corner rounding.
+  - GNOME X11 / XFCE / Openbox (composited X11): live `gdk_display_get_default` X11 detection + `gdk_display_is_composited` enables `Transparent = true` ARGB rendering, GTK CSD shadows/`_GTK_FRAME_EXTENTS` (with an unshown zero-height titlebar widget so no second title bar appears), `ApplyRootFrame` 12-DIP rounded corners (skipping `XShape` masks on RGBA composited screens), inner + CSD edge resize, and GTK button layout via `mygo.Theme.WindowButtons()` (`appmenu:close` -> right-side close button only, or user's configured layout).
+  - GNOME Wayland (`xdg-decoration` absent): Wayland GTK CSD shadows/resize edges + alpha-enabled GTK4 surfaces + `Theme.WindowButtons()`.
+  - KDE Plasma / KWin (GTK decoration probe + empty `WindowButtons`): `ResolveSessionCapsWithProbe` detects both `CompositorPrefersSSD` and empty `mygo.Theme.WindowButtons()`, resolving `DecorationCompositorSSD` and omitting duplicate toolbar caption controls and CSD corner rounding.
   - Tiling / buttonless compositors (Sway, Hyprland, Niri, i3, or GNOME with empty `gtk-decoration-layout`): when `WindowButtons` is empty without compositor SSD preference, `ResolveSessionCapsWithProbe` resolves `DecorationTilingMinimal` rather than assuming a compositor-drawn title bar, omits caption buttons, and straightens screen-contact edges.
   - Non-composited X11 (`!gdk_screen_is_composited`) or non-RGBA X11 visual fallback: `windowchrome.Configure` keeps `Transparent = false` (opaque visual, no transparent root clear), retains a 1-DIP hairline border, and applies direct X11 XShape (`XShapeCombineRectangles`/`XShapeCombineMask`) rounded corners when available or crisp `0`-radius corners when `XShape` is absent.
 - **DE / Compositor extension checklist** for adding new Linux environments:
   1. Verify display server & decoration mode detection in `app/desktop/internal/windowchrome/session.go` (`SessionCaps`).
   2. Verify `gtk-decoration-layout` / `mygo.Theme.WindowButtons()` mapping for Start/End button slots and RTL/LTR sidebar placement.
-  3. Verify `GDK_WINDOW_STATE_*_TILED` / workarea snapping flags for edge-straightening in `ResolveCornerRadii` / `LinuxWindowEdges`.
+  3. Verify `GDK_TOPLEVEL_STATE_*_TILED` / workarea snapping flags for edge-straightening in `ResolveCornerRadii` / `LinuxWindowEdges`.
 
 With the preference on (`desktop.system_window_frame = true`), Windows, Linux
 and macOS use the single normal native/WM title bar with matching theme styling,

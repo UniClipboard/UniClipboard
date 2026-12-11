@@ -36,9 +36,3 @@ func LinuxWindowHasRGBA(*mygo.Window) bool { return false }
 
 // SyncLinuxWindowRadii updates GTK CSS classes for rounded, tiled, and flat window states.
 func SyncLinuxWindowRadii(*mygo.Window, bool, [4]float32, bool) {}
-
-// LinuxWindowUsesGL reports whether the window renders via an error-free GtkGLArea.
-func LinuxWindowUsesGL(*mygo.Window) bool { return false }
-
-// SyncLinuxWindowBoxClip updates the content GtkBox Cairo rounded-corner clip state.
-func SyncLinuxWindowBoxClip(*mygo.Window, bool, [4]float32) bool { return false }

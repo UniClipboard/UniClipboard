@@ -1,0 +1,251 @@
+name: Promote iOS Stable Release
+run-name: promote-ios-stable-${{ inputs.version }}-build-${{ inputs.build_number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target iOS marketing version (e.g. 3.5.0)'
+        required: true
+        type: string
+      build_number:
+        description: 'Target iOS build number (e.g. 238)'
+        required: true
+        type: string
+      expected_revision:
+        description: 'Optional expected ios/stable FlareRelease channel revision'
+        required: false
+        type: string
+        default: ''
+      forward_only:
+        description: 'Reject channel downgrades (recommended)'
+        required: false
+        type: boolean
+        default: true
+      allow_initial_release:
+        description: 'Allow empty App Store baseline only for the initial App Store release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-stable-promote
+  cancel-in-progress: false
+
+jobs:
+  verify-appstore-live:
+    name: Verify App Store live release
+    runs-on: ubuntu-24.04
+    environment: mobile-ios
+    timeout-minutes: 15
+    env:
+      UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
+    outputs:
+      source_sha: ${{ steps.identity.outputs.source_sha }}
+      version: ${{ steps.identity.outputs.version }}
+      build_number: ${{ steps.identity.outputs.build_number }}
+      verify_run_attempt: ${{ steps.live.outputs.verify_run_attempt }}
+      live_receipt_sha256: ${{ steps.live.outputs.live_receipt_sha256 }}
+    steps:
+      - name: Checkout trusted release tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: tools
+          persist-credentials: false
+
+      - name: Checkout target iOS release tag
+        uses: actions/checkout@v6
+        with:
+          ref: refs/tags/ios/v${{ inputs.version }}-build.${{ inputs.build_number }}
+          path: candidate-source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Record tagged source commit
+        id: identity
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+          TARGET_BUILD: ${{ inputs.build_number }}
+        run: |
+          source_sha=$(git -C candidate-source rev-parse HEAD)
+          tag="ios/v${TARGET_VERSION#v}-build.${TARGET_BUILD}"
+          tag_sha=$(git -C candidate-source rev-parse --verify "refs/tags/${tag}^{commit}")
+          if [[ "$source_sha" != "$tag_sha" ]]; then
+            echo "error: candidate-source HEAD ($source_sha) disagrees with $tag ($tag_sha)" >&2
+            exit 1
+          fi
+          {
+            echo "source_sha=$source_sha"
+            echo "version=${TARGET_VERSION#v}"
+            echo "build_number=${TARGET_BUILD}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify target build is live on App Store Connect
+        id: live
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          TARGET_VERSION: ${{ inputs.version }}
+          TARGET_BUILD: ${{ inputs.build_number }}
+          ALLOW_INITIAL: ${{ inputs.allow_initial_release }}
+          VERIFY_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
+          args=(
+            --version "$TARGET_VERSION"
+            --build-number "$TARGET_BUILD"
+            --source-root "${{ github.workspace }}/candidate-source"
+            --key-id "$ASC_KEY_ID"
+            --issuer-id "$ASC_ISSUER_ID"
+            --key-path "$key"
+            --receipt "$RUNNER_TEMP/ios-appstore-live.json"
+          )
+          if [[ "$ALLOW_INITIAL" == true ]]; then
+            args+=(--allow-initial-release)
+          fi
+          python3 -B tools/release/ios_release.py verify-appstore-live "${args[@]}"
+          receipt_sha=$(python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$RUNNER_TEMP/ios-appstore-live.json")
+          {
+            echo "verify_run_attempt=$VERIFY_RUN_ATTEMPT"
+            echo "live_receipt_sha256=$receipt_sha"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload App Store live receipt
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-appstore-live-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-appstore-live.json
+          if-no-files-found: warn
+          overwrite: true
+
+  promote:
+    name: Promote FlareRelease ios/stable and GitHub Release
+    needs: verify-appstore-live
+    runs-on: ubuntu-24.04
+    environment: Production
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    env:
+      UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}/candidate-source
+    steps:
+      - name: Checkout trusted release tooling
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: tools
+          persist-credentials: false
+
+      - name: Checkout verified release source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.verify-appstore-live.outputs.source_sha }}
+          path: candidate-source
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify candidate tag points to verified source commit
+        env:
+          TARGET_VERSION: ${{ needs.verify-appstore-live.outputs.version }}
+          TARGET_BUILD: ${{ needs.verify-appstore-live.outputs.build_number }}
+          SOURCE_SHA: ${{ needs.verify-appstore-live.outputs.source_sha }}
+        run: |
+          tag="ios/v${TARGET_VERSION}-build.${TARGET_BUILD}"
+          tag_sha=$(git -C candidate-source rev-parse --verify "refs/tags/${tag}^{commit}")
+          head_sha=$(git -C candidate-source rev-parse HEAD)
+          if [[ "$head_sha" != "$SOURCE_SHA" || "$tag_sha" != "$SOURCE_SHA" ]]; then
+            echo "error: verified source $SOURCE_SHA disagrees with candidate-source ($head_sha / $tag_sha)" >&2
+            exit 1
+          fi
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Download App Store live receipt
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-appstore-live-${{ github.run_id }}-attempt-${{ needs.verify-appstore-live.outputs.verify_run_attempt }}
+          path: ${{ runner.temp }}/live
+
+      - name: Promote iOS build to FlareRelease ios/stable
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
+          RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL || 'https://release-admin.uniclipboard.app' }}
+          RELEASE_PUBLIC: ${{ vars.FLARE_RELEASE_PUBLIC_URL || 'https://release.uniclipboard.app' }}
+          EXPECTED_REVISION: ${{ inputs.expected_revision }}
+          FORWARD_ONLY: ${{ inputs.forward_only }}
+          TARGET_VERSION: ${{ needs.verify-appstore-live.outputs.version }}
+          TARGET_BUILD: ${{ needs.verify-appstore-live.outputs.build_number }}
+          EXPECTED_SOURCE_SHA: ${{ needs.verify-appstore-live.outputs.source_sha }}
+          VERIFY_RUN_ATTEMPT: ${{ needs.verify-appstore-live.outputs.verify_run_attempt }}
+          LIVE_RECEIPT_SHA256: ${{ needs.verify-appstore-live.outputs.live_receipt_sha256 }}
+        run: |
+          mkdir -p dist
+          if [[ -n "${LIVE_RECEIPT_SHA256:-}" ]]; then
+            actual_sha=$(python3 -c 'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$RUNNER_TEMP/live/ios-appstore-live.json")
+            if [[ "$actual_sha" != "$LIVE_RECEIPT_SHA256" ]]; then
+              echo "error: downloaded App Store live receipt SHA-256 ($actual_sha) disagrees with producer output ($LIVE_RECEIPT_SHA256)" >&2
+              exit 1
+            fi
+          fi
+          args=(
+            --live-receipt "$RUNNER_TEMP/live/ios-appstore-live.json"
+            --version "$TARGET_VERSION"
+            --build-number "$TARGET_BUILD"
+            --source-root "${{ github.workspace }}/candidate-source"
+            --admin "$RELEASE_ADMIN"
+            --public "$RELEASE_PUBLIC"
+            --receipt dist/ios-promote-receipt.json
+          )
+          if [[ -n "${EXPECTED_SOURCE_SHA:-}" ]]; then
+            args+=(--expected-source-sha "$EXPECTED_SOURCE_SHA")
+          fi
+          if [[ -n "${VERIFY_RUN_ATTEMPT:-}" ]]; then
+            args+=(--expected-live-attempt "$VERIFY_RUN_ATTEMPT")
+          fi
+          if [[ "$FORWARD_ONLY" == true ]]; then
+            args+=(--forward-only)
+          fi
+          if [[ -n "$EXPECTED_REVISION" ]]; then
+            args+=(--expected-revision "$EXPECTED_REVISION")
+          fi
+          python3 -B tools/release/ios_release.py promote "${args[@]}"
+
+      - name: Upgrade GitHub Release to Stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          python3 -B tools/release/ios_release.py github \
+            --promote-receipt dist/ios-promote-receipt.json \
+            --source-root "${{ github.workspace }}/candidate-source" \
+            --channel stable \
+            --receipt dist/ios-github-receipt.json
+
+      - name: Upload iOS promotion receipts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-stable-promotion-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: |
+            dist/ios-promote-receipt.json
+            dist/ios-github-receipt.json
+          if-no-files-found: warn

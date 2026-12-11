@@ -6,7 +6,6 @@ Each standalone product owns `version` and a positive `build_number` in `release
 A build identity is `(product, version, build_number)`. Channels are alpha and stable.
 CLI packages belong to npm. Desktop and Android file delivery uses R2 and FlareRelease.
 iOS build delivery uses TestFlight and GitHub Releases.
-GitCode is outside this implementation.
 
 For Android and direct-install Desktop update checks, the public `stable` feed
 returns only the explicitly promoted Stable build. The public `alpha` feed
@@ -37,7 +36,7 @@ Joint Stable pins the highest accepted Desktop Alpha build for the requested ver
 
 ### Package-manager publication
 
-After verified Desktop promotion on the repository default branch, dispatch Desktop package channels and GitCode. Bind each dispatch and manual retry to the canonical release run and attempt. Resolve the successful Desktop job and the attempt in which it produced its receipt. Require the published Desktop tag to match the catalogue source commit. Require GitHub's asset digest and download bytes to match the catalogue for each selected package.
+After verified Desktop promotion on the repository default branch, dispatch Desktop package channels. Bind each dispatch and manual retry to the canonical release run and attempt. Resolve the successful Desktop job and the attempt in which it produced its receipt. Require the published Desktop tag to match the catalogue source commit. Require GitHub's asset digest and download bytes to match the catalogue for each selected package.
 
 The Homebrew Tap Cask follows Desktop promotion. The Homebrew Tap Formula follows the joint run's CLI publication job and its receipt. It verifies the released CLI build tag and the exact manifest and two macOS archive hashes. Before updating the Formula for Stable, verify that npm still selects that build. The Cask and Formula update separate files in the Tap.
 

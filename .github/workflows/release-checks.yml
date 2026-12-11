@@ -10,7 +10,6 @@ name: Release checks
       - 'tools/release/mobile.py'
       - 'tools/release/android_release.py'
       - 'tools/release/fdroid_submit.py'
-      - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
       - 'tools/release/ios_appstore_changelog.py'
       - 'tools/release/ios_appstore_submit.py'
@@ -26,7 +25,6 @@ name: Release checks
       - 'e2e/release/ios_appstore_changelog_test.py'
       - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
-      - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -35,7 +33,6 @@ name: Release checks
       - '.github/workflows/release-ios.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
-      - '.github/workflows/mirror-gitcode.yml'
       - '.github/workflows/release-checks.yml'
       - '.github/prompts/prepare-release-changelog.codex.md'
       - '.github/prompts/ios-appstore-changelog.codex.md'
@@ -49,7 +46,6 @@ name: Release checks
       - 'tools/release/mobile.py'
       - 'tools/release/android_release.py'
       - 'tools/release/fdroid_submit.py'
-      - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
       - 'tools/release/ios_appstore_changelog.py'
       - 'tools/release/ios_appstore_submit.py'
@@ -65,7 +61,6 @@ name: Release checks
       - 'e2e/release/ios_appstore_changelog_test.py'
       - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
-      - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -74,7 +69,6 @@ name: Release checks
       - '.github/workflows/release-ios.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
-      - '.github/workflows/mirror-gitcode.yml'
       - '.github/workflows/release-checks.yml'
       - '.github/prompts/prepare-release-changelog.codex.md'
       - '.github/prompts/ios-appstore-changelog.codex.md'
@@ -138,5 +132,3 @@ jobs:
             ${{ runner.temp }}/fdroid-submission-e2e.json
             ${{ runner.temp }}/ios-testflight-notes-e2e*.json
           if-no-files-found: ignore
-      - name: Test GitCode mirror tooling
-        run: python3 -m unittest e2e/release/gitcode_mirror_test.py

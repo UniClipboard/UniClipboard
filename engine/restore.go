@@ -49,6 +49,9 @@ func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, leas
 	}
 	defer e.cs.unref(c)
 	req := SubmitRequest{RequestID: RequestID("restore-" + string(token)), Origin: OriginExplicit, restored: true, history: done.history}
+	if it.OriginKind == string(OriginKindRemoteDevice) && it.DeviceID != "" {
+		req.excludeOriginDevice = DeviceID(it.DeviceID)
+	}
 	traceID, attemptID := e.auditStartSubmission(auditGen, req, c)
 	pc := &processedContent{c: c, policy: pipelinePolicy{Sync: !it.SyncBlocked}}
 	id, disp, results, syncErr, fail := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.RequestID)), pc, traceID, attemptID)

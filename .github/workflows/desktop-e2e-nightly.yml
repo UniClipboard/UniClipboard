@@ -33,6 +33,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  desktop-designspec:
+    if: ${{ github.event_name != 'schedule' || github.repository == 'UniClipboard/UniClipboard' }}
+    uses: ./.github/workflows/desktop-designspec.yml
+    with:
+      source_sha: ${{ inputs.source_sha || github.sha }}
+      full: true
+
   desktop-e2e:
     name: Desktop E2E full (${{ matrix.shard }})
     if: ${{ github.event_name != 'schedule' || github.repository == 'UniClipboard/UniClipboard' }}

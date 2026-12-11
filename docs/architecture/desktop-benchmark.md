@@ -111,8 +111,8 @@ and lifetime peaks.
 
 The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
 select production headless E2E or touch the benchmark tools. It also runs for
-affected merge groups when a branch uses a merge queue. Its result feeds
-`Merge readiness`. The job uploads `report.json` and `SHA256SUMS` on
+affected merge groups when a branch uses a merge queue. GitHub reports its
+result in PR checks. The job uploads `report.json` and `SHA256SUMS` on
 success or budget failure. The paired scenario stores its own report and
 checksum manifest alongside the audit receipt. Both use synthetic data and
 run without Desktop. The paired scenario checks the clipboard sequence when

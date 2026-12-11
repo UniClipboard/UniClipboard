@@ -11,18 +11,17 @@ func scenarioCompositionTransfer(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		half := 50.0
 		open := ui.NewSignal(false)
-		filter := ui.NewSignal("all")
 		cancelledID := ""
 		retriedID := ""
+		retriedTarget := ""
 		cleared := 0
 
 		props := func() TransferCenterProps {
 			return TransferCenterProps{
 				Visible:            true,
 				Open:               open,
-				Filter:             filter,
 				TriggerLabel:       "Transfers",
-				Title:              "Transfer Tasks",
+				Title:              "Transfer Activity",
 				CountLabel:         "Active 1",
 				ActiveCount:        1,
 				TotalCount:         2,
@@ -33,13 +32,10 @@ func scenarioCompositionTransfer(t *testing.T) {
 				Progress:           &half,
 				Badge:              "2",
 				BadgeTone:          StatusInfo,
-				ClearFinishedLabel: "Clear finished",
+				ClearFinishedLabel: "Clear",
 				CloseLabel:         "Close",
-				TabAllLabel:        "All",
-				TabActiveLabel:     "Active",
-				TabDoneLabel:       "Done",
-				FooterLeft:         "1 receiving · 1 sending",
-				FooterRight:        "Closing keeps transfers running",
+				SectionActiveLabel: "Active",
+				SectionRecentLabel: "Recent",
 				Tasks: []TransferTaskItem{
 					{
 						ID:          "rx-1",
@@ -57,25 +53,29 @@ func scenarioCompositionTransfer(t *testing.T) {
 						CancelLabel: "Discard receive",
 					},
 					{
-						ID:         "tx-1",
-						Direction:  TransferDirSend,
-						Kind:       TransferKindFile,
-						State:      TransferStateFailed,
-						Title:      "release.dmg",
-						StatusText: "Failed",
-						StatusTone: StatusCritical,
-						Subtitle:   "Delivered 0/1",
+						ID:                   "tx-1",
+						Direction:            TransferDirSend,
+						Kind:                 TransferKindFile,
+						State:                TransferStateFailed,
+						Title:                "release.dmg",
+						TimeText:             "2m ago",
+						SummaryPrefix:        "1/2 delivered · ",
+						SummaryHighlight:     "Workstation No response",
+						SummaryHighlightTone: StatusWarning,
 						Targets: []TransferTargetRow{
-							{ID: "t1", Name: "Workstation", Status: "Failed", Tone: StatusCritical, Progress: 30, Reason: "Connection timed out"},
+							{ID: "t0", Name: "MacBook Air", Status: "Received", Tone: StatusPositive, Muted: true},
+							{ID: "t1", Name: "Workstation", Status: "No response", Tone: StatusWarning, RetryTarget: "dev-ws", RetryLabel: "Resend target"},
 						},
 						CanRetry:    true,
-						RetryLabel:  "Retry",
+						RetryLabel:  "Resend",
 						CanRemove:   true,
 						RemoveLabel: "Remove",
+						ExpandLabel: "Toggle details",
 					},
 				},
 				OnCancelTask:    func(id string) { cancelledID = id },
 				OnRetryTask:     func(id string) { retriedID = id },
+				OnRetryTarget:   func(id, target string) { retriedTarget = id + ":" + target },
 				OnClearFinished: func() { cleared++ },
 			}
 		}
@@ -96,18 +96,33 @@ func scenarioCompositionTransfer(t *testing.T) {
 			t.Fatalf("click transfer trigger: %v", err)
 		}
 		tt.Frame()
-		for _, s := range []string{"Transfer Tasks", "Design Assets", "5 MB / 10 MB", "release.dmg", "Connection timed out"} {
+		for _, s := range []string{"Transfer Activity", "Active", "Recent", "Design Assets", "5 MB / 10 MB · 4.2 MB/s", "release.dmg", "Workstation No response"} {
 			if !tt.HasText(s) {
 				t.Fatalf("popover missing %q: %v", s, tt.Texts())
 			}
 		}
+		// Per-device breakdown is collapsed by default.
+		if tt.HasText("MacBook Air") {
+			t.Fatalf("device breakdown should be collapsed by default: %v", tt.Texts())
+		}
+		// Clicking expand reveals per-device breakdown and per-device retry.
+		if err := tt.Click("Toggle details"); err != nil {
+			t.Fatalf("expand click: %v", err)
+		}
+		tt.Frame()
+		if !tt.HasText("MacBook Air") || !tt.HasText("Received") {
+			t.Fatalf("expanded breakdown missing device rows: %v", tt.Texts())
+		}
+		if err := tt.Click("Resend target"); err != nil || retriedTarget != "tx-1:dev-ws" {
+			t.Fatalf("per-target retry click: err=%v target=%q", err, retriedTarget)
+		}
 		if err := tt.Click("Discard receive"); err != nil || cancelledID != "rx-1" {
 			t.Fatalf("cancel click: err=%v id=%q", err, cancelledID)
 		}
-		if err := tt.Click("Retry"); err != nil || retriedID != "tx-1" {
+		if err := tt.Click("Resend"); err != nil || retriedID != "tx-1" {
 			t.Fatalf("retry click: err=%v id=%q", err, retriedID)
 		}
-		if err := tt.Click("Clear finished"); err != nil || cleared != 1 {
+		if err := tt.Click("Clear"); err != nil || cleared != 1 {
 			t.Fatalf("clear finished click: err=%v cleared=%d", err, cleared)
 		}
 		tt.Key(0, ui.KeyEscape)

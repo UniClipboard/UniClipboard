@@ -23,7 +23,7 @@ func TestTransferTargetRowStatesAndReceipts(t *testing.T) {
 		},
 	}
 
-	sending := d.transferTargetRow("op1", engine.TargetStatus{
+	sending := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
 		BackendID: engine.BackendTailcat,
 		TargetID:  "dev-mac",
 		State:     engine.TargetSending,
@@ -32,32 +32,32 @@ func TestTransferTargetRowStatesAndReceipts(t *testing.T) {
 	if sending.Name != "MacBook Pro" || sending.Tone != desktopkit.StatusInfo || sending.Progress != 50 {
 		t.Fatalf("sending row = %+v", sending)
 	}
-	if !strings.Contains(sending.Status, "50%") || !strings.Contains(sending.Status, "50.0 MB") || !strings.Contains(sending.Status, "100.0 MB") {
+	if !strings.Contains(sending.Status, "50%") {
 		t.Fatalf("sending status = %q", sending.Status)
 	}
 
-	awaiting := d.transferTargetRow("op1", engine.TargetStatus{
+	awaiting := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-mac",
 		State:        engine.TargetSending,
 		ReceiptStage: engine.ReceiptStageLocalWritten,
 		Progress:     &engine.TransferProgress{BytesSent: 100 * 1024 * 1024, TotalBytes: 100 * 1024 * 1024},
 	})
-	if awaiting.Tone != desktopkit.StatusInfo || awaiting.Status != "等待对端确认…" {
+	if awaiting.Tone != desktopkit.StatusInfo || awaiting.Status != "等待确认…" {
 		t.Fatalf("awaiting row = %+v", awaiting)
 	}
 
-	received := d.transferTargetRow("op1", engine.TargetStatus{
+	received := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-mac",
 		State:        engine.TargetSent,
 		ReceiptStage: engine.ReceiptStageRemoteReceived,
 	})
-	if received.Tone != desktopkit.StatusPositive || received.Status != "对端已接收" || !received.Muted {
+	if received.Tone != desktopkit.StatusPositive || received.Status != "已接收" || !received.Muted {
 		t.Fatalf("received row = %+v", received)
 	}
 
-	relayStored := d.transferTargetRow("op1", engine.TargetStatus{
+	relayStored := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
 		BackendID:      engine.BackendTailcat,
 		TargetID:       "dev-mac",
 		State:          engine.TargetSent,
@@ -68,24 +68,24 @@ func TestTransferTargetRowStatesAndReceipts(t *testing.T) {
 		t.Fatalf("relay stored row = %+v", relayStored)
 	}
 
-	discarded := d.transferTargetRow("op1", engine.TargetStatus{
+	discarded := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-win",
 		State:        engine.TargetDiscarded,
 		ReceiptStage: engine.ReceiptStageRemoteDiscarded,
 	})
-	if discarded.Name != "Workstation" || discarded.Tone != desktopkit.StatusWarning || discarded.Status != "对端未接纳" {
+	if discarded.Name != "Workstation" || discarded.Tone != desktopkit.StatusWarning || discarded.Status != "对端未接纳" || discarded.RetryTarget != "dev-win" {
 		t.Fatalf("discarded row = %+v", discarded)
 	}
 
-	unconfirmed := d.transferTargetRow("op1", engine.TargetStatus{
+	unconfirmed := d.transferTargetRow("op1", "hist-1", engine.TargetStatus{
 		BackendID:    engine.BackendTailcat,
 		TargetID:     "dev-win",
 		State:        engine.TargetFailed,
 		ReceiptStage: engine.ReceiptStageLocalWritten,
 		Error:        &engine.Error{Code: engine.CodeTimeout},
 	})
-	if unconfirmed.Tone != desktopkit.StatusCritical || unconfirmed.Status != "未收到对端确认" || unconfirmed.Reason == "" {
+	if unconfirmed.Tone != desktopkit.StatusWarning || unconfirmed.Status != "暂未响应" || unconfirmed.RetryTarget != "dev-win" {
 		t.Fatalf("unconfirmed row = %+v", unconfirmed)
 	}
 }
@@ -323,7 +323,7 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 	}})
 	d.publishView()
 	tester.Frame()
-	if !tester.HasText("已接收") {
+	if !tester.HasText("已保存到历史") {
 		t.Fatalf("expected in-place completion status in popover, texts=%v", tester.Texts())
 	}
 	if _, discarded := d.live.discardedReceives["op-rx-file"]; discarded {

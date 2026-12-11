@@ -1,0 +1,1944 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>传输面板轻量化 UX & 动效原型 — Unic Desktop</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Motion Speed Multiplier (1 = normal, 2.8 = slow-mo inspector) */
+    --m-scale: 1;
+    --ease-spring: cubic-bezier(0.22, 1.12, 0.36, 1);
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+
+    /* Workbench Stage */
+    --stage-bg: #eceef3;
+    --stage-dot: rgba(15, 23, 42, 0.05);
+    --bar-bg: rgba(255, 255, 255, 0.9);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f2f3f6;
+    --bar-pill-hover: #e6e8ee;
+
+    /* BoardUI v2 Light Tokens */
+    --bg-window: #ffffff;
+    --bg-rail: #efeff2;
+    --bg-sidebar: #f7f7f7;
+    --bg-workspace: #ffffff;
+    --bg-popover: rgba(255, 255, 255, 0.96);
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f6f6f8;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: #e5e5ea;
+    --bg-item-hover: #f4f4f6;
+    --bg-input: #f5f5f7;
+    --bg-tooltip: #18181b;
+    --text-tooltip: #fafafa;
+    --bg-track: #e8e8ec;
+
+    --border-sep: #ebebee;
+    --border-strong: #d8d8de;
+    --border-btn: #e2e2e6;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #71717a;
+    --text-tertiary: #a1a1aa;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #71717a;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+
+    --recv-fg: #0084a8;
+    --recv-bg: #e0f7fc;
+    --recv-ring: #06b6d4;
+
+    /* Calm semantic tones */
+    --calm-ok-dot: #5ea500;
+    --calm-ok-text: #4d7c0f;
+    --calm-ok-bg: #ecfcca;
+    --calm-amber-dot: #d97706;
+    --calm-amber-text: #b45309;
+    --calm-amber-bg: #fef3c7;
+    --calm-neutral-dot: #a1a1aa;
+
+    /* Legacy alarmist tones */
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+    --warn-fg: #c27803;
+    --danger-fg: #e7000b;
+    --danger-bg: #ffe4e6;
+    --danger-border: rgba(251, 44, 54, 0.34);
+
+    --shadow-win: 0 26px 64px -16px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-popover: 0 22px 52px -12px rgba(15, 23, 42, 0.18), 0 6px 18px -4px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.06);
+
+    --rail-w: 58px;
+    --ctx-w: 204px;
+    --chrome-h: 44px;
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.035);
+    --bar-bg: rgba(22, 23, 27, 0.9);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    --bg-window: #121212;
+    --bg-rail: #101012;
+    --bg-sidebar: #171717;
+    --bg-workspace: #121212;
+    --bg-popover: rgba(29, 29, 32, 0.96);
+    --bg-card: #1c1c1f;
+    --bg-card-subtle: #232327;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.065);
+    --bg-item-hover: rgba(255, 255, 255, 0.05);
+    --bg-input: #1e1e22;
+    --bg-tooltip: #27272a;
+    --text-tooltip: #fafafa;
+    --bg-track: #2e2e34;
+
+    --border-sep: #26262a;
+    --border-strong: #3a3a40;
+    --border-btn: #35353c;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa4;
+    --text-tertiary: #666670;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a94;
+
+    --accent-50: rgba(22, 37, 86, 0.72);
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #60a5fa;
+
+    --recv-fg: #22d3ee;
+    --recv-bg: rgba(5, 52, 68, 0.72);
+    --recv-ring: #22d3ee;
+
+    --calm-ok-dot: #84cc16;
+    --calm-ok-text: #a3e635;
+    --calm-ok-bg: rgba(60, 98, 0, 0.45);
+    --calm-amber-dot: #f59e0b;
+    --calm-amber-text: #fbbf24;
+    --calm-amber-bg: rgba(180, 83, 9, 0.22);
+    --calm-neutral-dot: #71717a;
+
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.45);
+    --warn-fg: #f0b100;
+    --danger-fg: #ff6467;
+    --danger-bg: rgba(163, 0, 54, 0.45);
+    --danger-border: rgba(255, 100, 103, 0.36);
+
+    --shadow-win: 0 28px 72px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-nav: none;
+    --shadow-popover: 0 24px 58px -10px rgba(0, 0, 0, 0.7), 0 6px 18px -2px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 20px 20px;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Top Workbench Control Bar ── */
+  .workbench-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 18px;
+    background: var(--bar-bg);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--bar-border);
+  }
+  .wb-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .wb-brand {
+    font-size: 13px; font-weight: 650; color: var(--bar-text); letter-spacing: -0.01em;
+    display: flex; align-items: center; gap: 7px; margin-right: 4px;
+  }
+  .wb-brand-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--accent-500); }
+
+  .seg {
+    display: inline-flex; align-items: center; background: var(--bar-pill);
+    padding: 2.5px; border-radius: 9px; gap: 2px;
+  }
+  .seg-btn {
+    border: none; background: transparent; color: var(--bar-muted);
+    font-family: inherit; font-size: 12px; font-weight: 550;
+    padding: 5px 11px; border-radius: 7px; cursor: pointer;
+    transition: background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    white-space: nowrap;
+  }
+  .seg-btn:hover { color: var(--bar-text); }
+  .seg-btn.active {
+    background: var(--bg-window); color: var(--bar-text);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  }
+  .seg-btn.active.mode-legacy { color: var(--danger-fg); }
+
+  .wb-pill {
+    border: 1px solid transparent; background: var(--bar-pill); color: var(--bar-muted);
+    font-family: inherit; font-size: 12px; font-weight: 500;
+    padding: 5px 10px; border-radius: 8px; cursor: pointer;
+    transition: all 140ms ease; white-space: nowrap;
+  }
+  .wb-pill:hover { background: var(--bar-pill-hover); color: var(--bar-text); }
+  .wb-pill.active {
+    background: var(--accent-50); color: var(--accent-600);
+    border-color: rgba(43, 127, 255, 0.24); font-weight: 600;
+  }
+  [data-theme="dark"] .wb-pill.active { color: var(--accent-400); border-color: rgba(51, 146, 255, 0.35); }
+
+  .wb-action {
+    border: 1px solid var(--border-btn); background: var(--bg-window); color: var(--bar-text);
+    font-family: inherit; font-size: 12px; font-weight: 500;
+    padding: 5px 10px; border-radius: 8px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: background 130ms ease, transform 90ms ease, border-color 130ms ease;
+  }
+  .wb-action:hover { background: var(--bar-pill); }
+  .wb-action:active { transform: scale(0.96); }
+  .wb-action.slow-on {
+    background: var(--calm-amber-bg);
+    color: var(--calm-amber-text);
+    border-color: rgba(217, 119, 6, 0.32);
+    font-weight: 600;
+  }
+
+  /* ── Stage & Desktop Window ── */
+  .stage {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    padding: 20px 20px 28px; gap: 14px;
+  }
+
+  .mode-banner {
+    width: 100%; max-width: 960px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 14px; border-radius: 10px;
+    background: var(--bar-bg); border: 1px solid var(--bar-border);
+    font-size: 12.5px; color: var(--bar-muted);
+  }
+  .mode-banner strong { color: var(--bar-text); font-weight: 600; }
+  .mode-tag {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; margin-right: 6px;
+  }
+  .mode-tag.calm { background: var(--accent-50); color: var(--accent-600); }
+  [data-theme="dark"] .mode-tag.calm { color: var(--accent-400); }
+  .mode-tag.legacy { background: var(--danger-bg); color: var(--danger-fg); }
+
+  .desktop-window {
+    position: relative; width: 100%; max-width: 960px; height: 600px;
+    background: var(--bg-window); border-radius: 14px; box-shadow: var(--shadow-win);
+    display: flex; overflow: hidden; user-select: none;
+  }
+
+  /* ── Activity Rail ── */
+  .activity-rail {
+    width: var(--rail-w); flex-shrink: 0; background: var(--bg-rail);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 14px 0 12px; position: relative; z-index: 10;
+  }
+  .traffic-lights { display: flex; gap: 6px; margin-bottom: 18px; }
+  .tl { width: 10px; height: 10px; border-radius: 99px; }
+  .tl.r { background: #ff5f57; } .tl.y { background: #febc2e; } .tl.g { background: #28c840; }
+
+  .rail-stack { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+  .rail-spacer { flex: 1; }
+
+  .rail-btn {
+    position: relative; width: 42px; height: 42px;
+    border: 1px solid transparent; border-radius: 10px;
+    background: transparent; color: var(--icon-secondary);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease,
+                transform calc(160ms * var(--m-scale)) var(--ease-spring),
+                box-shadow 180ms ease;
+  }
+  .rail-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .rail-btn:active { transform: scale(0.91); }
+  .rail-btn.selected {
+    background: var(--bg-nav-selected); color: var(--icon-primary);
+    border-color: var(--border-sep); box-shadow: var(--shadow-nav);
+  }
+  [data-theme="dark"] .rail-btn.selected { border-color: rgba(255,255,255,0.08); }
+
+  .rail-tooltip {
+    position: absolute; left: calc(100% + 10px); top: 50%;
+    transform: translateY(-50%) translateX(-5px) scale(0.97);
+    background: var(--bg-tooltip); color: var(--text-tooltip);
+    font-size: 11.5px; font-weight: 500; padding: 5px 9px; border-radius: 7px;
+    white-space: nowrap; pointer-events: none; opacity: 0;
+    transition: opacity calc(140ms * var(--m-scale)) ease,
+                transform calc(180ms * var(--m-scale)) var(--ease-out-quint);
+    box-shadow: 0 6px 18px rgba(0,0,0,0.2); z-index: 30;
+  }
+  .rail-btn:hover .rail-tooltip { opacity: 1; transform: translateY(-50%) translateX(0) scale(1); }
+  .rail-btn.popover-open .rail-tooltip { opacity: 0 !important; }
+
+  /* ── Sidebar Trigger Micro-Animations ── */
+  .trigger-ambient {
+    position: absolute; inset: 7px; border-radius: 99px; pointer-events: none;
+    opacity: 0; transition: opacity calc(300ms * var(--m-scale)) ease;
+  }
+  .trigger-ambient.on {
+    opacity: 1;
+    animation: ambientBreathe calc(2.2s * var(--m-scale)) ease-in-out infinite;
+  }
+  @keyframes ambientBreathe {
+    0%, 100% { transform: scale(0.92); opacity: 0.14; }
+    50% { transform: scale(1.16); opacity: 0.28; }
+  }
+
+  /* Calm 6.5px amber dot with spring pop & gentle read-receipt dissolution */
+  .trigger-dot-calm {
+    position: absolute; top: 7px; right: 7px;
+    width: 6.5px; height: 6.5px; border-radius: 99px;
+    background: var(--calm-amber-dot);
+    box-shadow: 0 0 0 2px var(--bg-rail);
+    transform: scale(1); opacity: 1;
+    transition: transform calc(260ms * var(--m-scale)) var(--ease-spring),
+                opacity calc(200ms * var(--m-scale)) ease,
+                box-shadow 140ms ease;
+    pointer-events: none;
+  }
+  .rail-btn.selected .trigger-dot-calm { box-shadow: 0 0 0 2px var(--bg-nav-selected); }
+  .trigger-dot-calm.pop-in {
+    animation: dotSpringIn calc(380ms * var(--m-scale)) var(--ease-spring) both;
+  }
+  .trigger-dot-calm.acknowledged {
+    transform: scale(0);
+    opacity: 0;
+  }
+  @keyframes dotSpringIn {
+    0% { transform: scale(0); opacity: 0; }
+    60% { transform: scale(1.32); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* Soft ripple ring when amber dot is acknowledged */
+  .ack-ripple {
+    position: absolute; top: 7px; right: 7px;
+    width: 6.5px; height: 6.5px; border-radius: 99px;
+    border: 1.5px solid var(--calm-amber-dot);
+    pointer-events: none;
+    animation: ackRipple calc(420ms * var(--m-scale)) var(--ease-out-expo) forwards;
+  }
+  @keyframes ackRipple {
+    0% { transform: scale(1); opacity: 0.7; }
+    100% { transform: scale(3.2); opacity: 0; }
+  }
+
+  /* Completion ring pulse + checkmark draw */
+  .check-draw {
+    stroke-dasharray: 16;
+    stroke-dashoffset: 16;
+    animation: checkStroke calc(380ms * var(--m-scale)) var(--ease-out-expo) calc(80ms * var(--m-scale)) forwards;
+  }
+  @keyframes checkStroke { to { stroke-dashoffset: 0; } }
+
+  .ring-pulse {
+    transform-origin: 12px 12px;
+    animation: ringBloom calc(520ms * var(--m-scale)) var(--ease-out-expo) forwards;
+  }
+  @keyframes ringBloom {
+    0% { transform: scale(0.92); opacity: 0.9; }
+    45% { transform: scale(1.08); opacity: 0.55; }
+    100% { transform: scale(1); opacity: 0.3; }
+  }
+
+  /* Conveyor arrows inside active ring */
+  @keyframes flowUp {
+    0% { transform: translateY(2.2px); opacity: 0; }
+    30%, 70% { opacity: 1; }
+    100% { transform: translateY(-2.4px); opacity: 0; }
+  }
+  @keyframes flowDown {
+    0% { transform: translateY(-2.2px); opacity: 0; }
+    30%, 70% { opacity: 1; }
+    100% { transform: translateY(2.4px); opacity: 0; }
+  }
+  .anim-flow-up { animation: flowUp calc(1.35s * var(--m-scale)) var(--ease-in-out) infinite; }
+  .anim-flow-down { animation: flowDown calc(1.35s * var(--m-scale)) var(--ease-in-out) infinite; }
+
+  .trigger-pill-calm {
+    position: absolute; top: 3px; right: 2px;
+    min-width: 14px; height: 14px; padding: 0 3.5px; border-radius: 99px;
+    font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums;
+    color: #fff; background: var(--accent-500);
+    display: flex; align-items: center; justify-content: center;
+    animation: dotSpringIn calc(300ms * var(--m-scale)) var(--ease-spring) both;
+  }
+
+  .trigger-badge-legacy {
+    position: absolute; top: 2px; right: 2px;
+    min-width: 15px; height: 15px; padding: 0 4px; border-radius: 99px;
+    font-size: 9.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+    color: #fff; display: flex; align-items: center; justify-content: center;
+  }
+  .trigger-badge-legacy.crit { background: var(--danger-fg); }
+  .trigger-badge-legacy.info { background: var(--accent-500); }
+  .trigger-badge-legacy.recv { background: var(--recv-ring); }
+
+  /* ── Contextual Sidebar & Workspace Backdrop ── */
+  .ctx-sidebar {
+    width: var(--ctx-w); flex-shrink: 0; background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep); padding: 14px 10px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .ctx-title { font-size: 13px; font-weight: 650; padding: 2px 8px; }
+  .ctx-list { display: flex; flex-direction: column; gap: 2px; }
+  .ctx-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 9px; border-radius: 8px; font-size: 12.5px; color: var(--text-secondary);
+  }
+  .ctx-item.active {
+    background: var(--bg-nav-selected); color: var(--text-primary);
+    font-weight: 550; box-shadow: var(--shadow-nav);
+  }
+  .ctx-count { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-tertiary); }
+  .ctx-section-lbl { font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); padding: 4px 9px 2px; }
+  .dev-mini { display: flex; align-items: center; gap: 7px; padding: 5px 9px; font-size: 12px; color: var(--text-secondary); }
+  .dev-dot { width: 6px; height: 6px; border-radius: 99px; flex-shrink: 0; }
+  .dev-dot.on { background: #22c55e; } .dev-dot.off { background: var(--text-tertiary); opacity: 0.55; }
+
+  .workspace { flex: 1; background: var(--bg-workspace); display: flex; flex-direction: column; min-width: 0; }
+  .ws-header {
+    height: var(--chrome-h); border-bottom: 1px solid var(--border-sep);
+    padding: 0 18px; display: flex; align-items: center; gap: 10px;
+  }
+  .ws-search {
+    flex: 1; max-width: 300px; height: 28px; border-radius: 8px;
+    background: var(--bg-input); padding: 0 10px;
+    display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-tertiary);
+  }
+  .ws-grid {
+    flex: 1; padding: 16px 18px;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px; align-content: start; overflow: hidden;
+  }
+  .clip-card {
+    border: 1px solid var(--border-sep); border-radius: 10px; padding: 12px;
+    background: var(--bg-card); display: flex; flex-direction: column; gap: 6px;
+  }
+  .clip-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-tertiary); }
+  .clip-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .clip-body { font-size: 11.5px; line-height: 1.48; color: var(--text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .clip-meta { margin-top: 2px; font-size: 10.5px; color: var(--text-tertiary); }
+
+  /* ═══════════════════════════════════════════════════════════
+     POPOVER SHELL + SPRING ENTRANCE / EXIT
+     ═══════════════════════════════════════════════════════════ */
+  .popover-anchor {
+    position: absolute;
+    left: calc(var(--rail-w) + 10px);
+    bottom: 52px;
+    z-index: 25;
+    transform-origin: 0% 100%;
+    will-change: transform, opacity;
+    transition:
+      transform calc(300ms * var(--m-scale)) var(--ease-spring),
+      opacity calc(180ms * var(--m-scale)) ease;
+  }
+  .popover-anchor.closed {
+    opacity: 0;
+    transform: translate3d(-8px, 10px, 0) scale(0.93);
+    pointer-events: none;
+    transition:
+      transform calc(150ms * var(--m-scale)) cubic-bezier(0.4, 0, 1, 1),
+      opacity calc(120ms * var(--m-scale)) ease;
+  }
+
+  .popover {
+    width: 360px;
+    max-height: 472px;
+    background: var(--bg-popover);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--border-sep);
+    border-radius: 14px;
+    box-shadow: var(--shadow-popover);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .popover.legacy-size { width: 382px; height: 446px; backdrop-filter: none; }
+
+  /* ── NEW UX: HEADER ── */
+  .calm-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 12px 10px 15px; border-bottom: 1px solid var(--border-sep); flex-shrink: 0;
+  }
+  .calm-hdr-left { display: flex; align-items: center; gap: 8px; }
+  .calm-title { font-size: 13px; font-weight: 650; letter-spacing: -0.01em; }
+  .calm-active-chip {
+    font-size: 11px; font-weight: 560; font-variant-numeric: tabular-nums;
+    padding: 1.5px 7.5px; border-radius: 99px;
+    background: var(--accent-50); color: var(--accent-600);
+    transition: opacity calc(200ms * var(--m-scale)) ease, transform calc(240ms * var(--m-scale)) var(--ease-spring);
+  }
+  [data-theme="dark"] .calm-active-chip { color: var(--accent-400); }
+  .calm-active-chip.hidden { opacity: 0; transform: scale(0.84); pointer-events: none; }
+
+  .calm-hdr-actions { display: flex; align-items: center; gap: 4px; }
+  .calm-text-btn {
+    border: none; background: transparent; font-family: inherit;
+    font-size: 11.5px; font-weight: 500; color: var(--text-secondary);
+    padding: 4px 8px; border-radius: 6px; cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, transform 90ms ease, opacity 150ms ease;
+  }
+  .calm-text-btn:hover:not(:disabled) { background: var(--bg-item-hover); color: var(--text-primary); }
+  .calm-text-btn:active:not(:disabled) { transform: scale(0.95); }
+  .calm-text-btn:disabled { color: var(--text-tertiary); opacity: 0.4; cursor: default; }
+
+  .icon-btn {
+    width: 24px; height: 24px; border: none; border-radius: 6px;
+    background: transparent; color: var(--icon-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+    transition: background 120ms ease, color 120ms ease, transform 100ms var(--ease-spring);
+  }
+  .icon-btn:hover { background: var(--bg-item-hover); color: var(--icon-primary); }
+  .icon-btn:active { transform: scale(0.88); }
+  .icon-btn.danger:hover { background: var(--danger-bg); color: var(--danger-fg); }
+
+  /* ── NEW UX: BODY & SECTIONS ── */
+  .calm-body {
+    flex: 1; overflow-y: auto; overflow-x: hidden;
+    padding: 8px 8px 10px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .calm-section-label {
+    font-size: 10.5px; font-weight: 600; color: var(--text-tertiary);
+    padding: 6px 8px 3px; letter-spacing: 0.02em;
+    transition: opacity calc(180ms * var(--m-scale)) ease;
+  }
+
+  /* Row entrance stagger & smooth exit collapse wrapper */
+  .row-motion-shell {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows calc(240ms * var(--m-scale)) var(--ease-out-quint),
+      opacity calc(180ms * var(--m-scale)) ease,
+      transform calc(240ms * var(--m-scale)) var(--ease-out-quint),
+      margin calc(240ms * var(--m-scale)) var(--ease-out-quint);
+    margin-bottom: 3px;
+  }
+  .row-motion-shell > .row-motion-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+  .row-motion-shell.entering {
+    animation: rowEnter calc(280ms * var(--m-scale)) var(--ease-out-quint) both;
+    animation-delay: calc(var(--stagger, 0) * 26ms * var(--m-scale));
+  }
+  @keyframes rowEnter {
+    from { opacity: 0; transform: translate3d(0, 7px, 0) scale(0.985); }
+    to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  }
+  .row-motion-shell.exiting {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transform: translate3d(14px, 0, 0) scale(0.97);
+    margin-bottom: 0;
+    pointer-events: none;
+  }
+
+  /* ── ACTIVE CARD + LIQUID PROGRESS BAR ── */
+  .calm-active-card {
+    background: var(--bg-card-subtle);
+    border: 1px solid var(--border-sep);
+    border-radius: 10px;
+    padding: 10px 11px;
+    display: flex; flex-direction: column; gap: 8px;
+    transition: background calc(260ms * var(--m-scale)) ease,
+                border-color calc(260ms * var(--m-scale)) ease;
+  }
+  .calm-active-card.finishing {
+    border-color: rgba(94, 165, 0, 0.28);
+  }
+
+  .calm-row-top { display: flex; align-items: center; gap: 9px; }
+
+  .calm-icon-box {
+    position: relative; width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--bg-card-subtle); color: var(--icon-secondary);
+    transition: background calc(240ms * var(--m-scale)) ease, color calc(240ms * var(--m-scale)) ease;
+  }
+  .calm-icon-box.send { background: var(--accent-50); color: var(--accent-600); }
+  [data-theme="dark"] .calm-icon-box.send { color: var(--accent-400); }
+  .calm-icon-box.recv { background: var(--recv-bg); color: var(--recv-fg); }
+  .calm-icon-box.finishing { background: var(--calm-ok-bg); color: var(--calm-ok-dot); }
+  .calm-icon-box.recent { width: 28px; height: 28px; border-radius: 7px; background: var(--bg-card-subtle); color: var(--icon-secondary); }
+
+  .calm-dir-badge {
+    position: absolute; right: -3px; bottom: -3px;
+    width: 13px; height: 13px; border-radius: 99px;
+    background: var(--bg-popover); border: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .calm-status-dot {
+    position: absolute; right: -2px; bottom: -2px;
+    width: 8px; height: 8px; border-radius: 99px;
+    border: 1.5px solid var(--bg-popover);
+    transition: transform calc(240ms * var(--m-scale)) var(--ease-spring), background 200ms ease;
+  }
+  .calm-status-dot.amber { background: var(--calm-amber-dot); }
+  .calm-status-dot.ok { background: var(--calm-ok-dot); }
+
+  .calm-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .calm-line1 { display: flex; align-items: baseline; gap: 6px; }
+  .calm-name {
+    font-size: 12.5px; font-weight: 560; color: var(--text-primary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .calm-time { font-size: 10.5px; color: var(--text-tertiary); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .calm-pct {
+    margin-left: auto; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    color: var(--accent-600); flex-shrink: 0;
+    transition: color calc(220ms * var(--m-scale)) ease;
+  }
+  [data-theme="dark"] .calm-pct { color: var(--accent-400); }
+  .calm-pct.recv { color: var(--recv-fg); }
+  .calm-pct.ok { color: var(--calm-ok-text); }
+
+  .calm-sub {
+    font-size: 11px; color: var(--text-secondary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .calm-sub .amber-note { color: var(--calm-amber-text); font-weight: 500; }
+  .calm-sub .muted-note { color: var(--text-tertiary); }
+
+  /* 60fps Liquid Progress Track + Specular Shimmer */
+  .prog-track {
+    position: relative;
+    height: 3.5px; border-radius: 99px;
+    background: var(--bg-track); overflow: hidden;
+  }
+  .prog-fill {
+    position: relative;
+    height: 100%; border-radius: 99px;
+    will-change: width;
+    overflow: hidden;
+    transition: background calc(260ms * var(--m-scale)) ease;
+  }
+  .prog-fill.send { background: var(--accent-500); }
+  .prog-fill.recv { background: var(--recv-ring); }
+  .prog-fill.ok   { background: var(--calm-ok-dot); }
+
+  .prog-fill.shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.52) 50%, transparent 100%);
+    transform: translateX(-100%);
+    animation: barShimmer calc(1.55s * var(--m-scale)) var(--ease-in-out) infinite;
+  }
+  @keyframes barShimmer {
+    0%   { transform: translateX(-110%); }
+    100% { transform: translateX(210%); }
+  }
+
+  .active-target-chips { display: flex; flex-wrap: wrap; gap: 5px; padding-left: 39px; }
+  .target-chip {
+    display: inline-flex; align-items: center; gap: 4.5px;
+    font-size: 10.5px; color: var(--text-secondary);
+    background: var(--bg-popover); border: 1px solid var(--border-sep);
+    padding: 2px 7px; border-radius: 6px; font-variant-numeric: tabular-nums;
+    transition: border-color 200ms ease, color 200ms ease;
+  }
+  .tc-dot { width: 5px; height: 5px; border-radius: 99px; transition: background 220ms ease; }
+  .tc-dot.active { background: var(--accent-500); box-shadow: 0 0 0 2px rgba(43,127,255,0.2); }
+  .tc-dot.ok { background: var(--calm-ok-dot); }
+  .tc-dot.wait { background: var(--calm-neutral-dot); }
+
+  /* ── RECENT FLAT ROW + SILKY PROGRESSIVE DISCLOSURE ── */
+  .calm-recent-wrap {
+    border-radius: 9px;
+    transition: background 140ms ease;
+  }
+  .calm-recent-wrap:hover { background: var(--bg-item-hover); }
+  .calm-recent-wrap.expanded { background: var(--bg-card-subtle); }
+
+  .calm-recent-row {
+    display: flex; align-items: center; gap: 9px;
+    padding: 7px 8px; cursor: pointer;
+  }
+
+  /* Fixed action slot = 0px hover layout shift */
+  .calm-row-actions {
+    display: flex; align-items: center; justify-content: flex-end; gap: 3px; flex-shrink: 0;
+  }
+  .calm-resend-btn {
+    border: 1px solid var(--border-btn); background: var(--bg-popover); color: var(--text-primary);
+    font-family: inherit; font-size: 11px; font-weight: 520;
+    height: 22px; padding: 0 8.5px; border-radius: 6px; cursor: pointer;
+    transition: background 130ms ease, border-color 130ms ease, color 130ms ease,
+                transform calc(130ms * var(--m-scale)) var(--ease-spring);
+    white-space: nowrap;
+  }
+  .calm-resend-btn:hover {
+    border-color: var(--accent-500); color: var(--accent-600); background: var(--accent-50);
+  }
+  [data-theme="dark"] .calm-resend-btn:hover { color: var(--accent-400); }
+  .calm-resend-btn:active { transform: scale(0.92); }
+
+  .calm-hover-dismiss {
+    opacity: 0;
+    transform: scale(0.86);
+    transition: opacity calc(140ms * var(--m-scale)) ease,
+                transform calc(180ms * var(--m-scale)) var(--ease-spring);
+  }
+  .calm-recent-wrap:hover .calm-hover-dismiss,
+  .calm-recent-wrap.expanded .calm-hover-dismiss {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .calm-chevron {
+    width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
+    color: var(--text-tertiary);
+    transition: transform calc(240ms * var(--m-scale)) var(--ease-spring), color 130ms ease;
+  }
+  .calm-recent-wrap.expanded .calm-chevron {
+    transform: rotate(90deg);
+    color: var(--text-secondary);
+  }
+
+  /* Silky grid-template-rows accordion for device breakdown */
+  .calm-details-accordion {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows calc(270ms * var(--m-scale)) var(--ease-out-quint),
+      opacity calc(200ms * var(--m-scale)) ease;
+  }
+  .calm-recent-wrap.expanded .calm-details-accordion {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .calm-details-inner {
+    overflow: hidden;
+    min-height: 0;
+  }
+  .calm-details {
+    padding: 2px 10px 9px 45px;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .calm-dev-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; font-size: 11px; min-height: 20px;
+    opacity: 0; transform: translateY(-4px);
+    transition:
+      opacity calc(200ms * var(--m-scale)) ease,
+      transform calc(240ms * var(--m-scale)) var(--ease-out-quint);
+    transition-delay: calc(var(--dev-i, 0) * 32ms * var(--m-scale));
+  }
+  .calm-recent-wrap.expanded .calm-dev-row {
+    opacity: 1; transform: translateY(0);
+  }
+
+  .calm-dev-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .calm-dev-dot { width: 5.5px; height: 5.5px; border-radius: 99px; flex-shrink: 0; }
+  .calm-dev-dot.ok { background: var(--calm-ok-dot); }
+  .calm-dev-dot.amber { background: var(--calm-amber-dot); }
+  .calm-dev-dot.neutral { background: var(--calm-neutral-dot); }
+  .calm-dev-name { color: var(--text-primary); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .calm-dev-name.muted { color: var(--text-secondary); font-weight: 400; }
+  .calm-dev-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
+  .calm-dev-status { color: var(--text-tertiary); font-size: 10.5px; }
+  .calm-dev-status.ok { color: var(--calm-ok-text); }
+  .calm-dev-status.amber { color: var(--calm-amber-text); }
+
+  .calm-mini-retry {
+    border: none; background: transparent; color: var(--accent-600);
+    font-family: inherit; font-size: 10.5px; font-weight: 560;
+    cursor: pointer; padding: 1.5px 5px; border-radius: 4px;
+    transition: background 120ms ease, transform 90ms ease;
+  }
+  [data-theme="dark"] .calm-mini-retry { color: var(--accent-400); }
+  .calm-mini-retry:hover { background: var(--accent-50); }
+  .calm-mini-retry:active { transform: scale(0.92); }
+
+  /* Calm footer whisper with smooth reveal */
+  .calm-footer-wrap {
+    display: grid; grid-template-rows: 1fr;
+    transition: grid-template-rows calc(240ms * var(--m-scale)) var(--ease-out-quint),
+                opacity calc(180ms * var(--m-scale)) ease;
+  }
+  .calm-footer-wrap.hidden { grid-template-rows: 0fr; opacity: 0; }
+  .calm-footer-inner { overflow: hidden; min-height: 0; }
+  .calm-footer {
+    padding: 8px 14px; border-top: 1px solid var(--border-sep);
+    background: var(--bg-card-subtle);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--text-tertiary);
+  }
+
+  .empty-state {
+    padding: 40px 20px; text-align: center; font-size: 12px; color: var(--text-tertiary);
+    animation: rowEnter calc(260ms * var(--m-scale)) var(--ease-out-quint) both;
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     LEGACY UX (for direct side-by-side comparison)
+     ═══════════════════════════════════════════════════════════ */
+  .leg-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 14px 10px; border-bottom: 1px solid var(--border-sep); flex-shrink: 0;
+  }
+  .leg-hdr-left { display: flex; align-items: center; gap: 7px; }
+  .leg-title { font-size: 13.5px; font-weight: 650; }
+  .leg-pill {
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+    padding: 2px 7px; border-radius: 99px; background: var(--bg-card-subtle); color: var(--text-secondary);
+  }
+  .leg-pill.active { background: var(--accent-50); color: var(--accent-600); }
+  .leg-tabs {
+    height: 36px; padding: 0 12px; display: flex; align-items: center; gap: 4px;
+    border-bottom: 1px solid var(--border-sep); flex-shrink: 0;
+  }
+  .leg-tab {
+    border: none; height: 24px; padding: 0 9px; border-radius: 7px;
+    background: transparent; color: var(--text-secondary);
+    font-family: inherit; font-size: 11.5px; font-weight: 550;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  }
+  .leg-tab.active { background: var(--bg-card-subtle); color: var(--text-primary); font-weight: 650; }
+  .leg-tab span { font-size: 10.5px; font-weight: 500; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+  .leg-body { flex: 1; overflow-y: auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 7px; }
+  .leg-card {
+    padding: 10px 11px; border-radius: 10px; border: 1px solid var(--border-sep);
+    background: var(--bg-card); display: flex; flex-direction: column; gap: 8px;
+  }
+  .leg-card.active { background: var(--bg-card-subtle); }
+  .leg-card.failed { border-color: var(--danger-border); }
+  .leg-icon {
+    position: relative; width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .leg-icon.send { background: var(--accent-50); color: var(--accent-600); }
+  .leg-icon.recv { background: var(--recv-bg); color: var(--recv-fg); }
+  .leg-icon.done { background: var(--ok-bg); color: var(--ok-fg); }
+  .leg-icon.failed { background: var(--danger-bg); color: var(--danger-fg); }
+  .leg-status-txt { font-size: 11px; font-weight: 600; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+  .leg-status-txt.info { color: var(--accent-600); }
+  .leg-status-txt.recv { color: var(--recv-fg); }
+  .leg-status-txt.ok { color: var(--ok-fg); }
+  .leg-status-txt.crit { color: var(--danger-fg); }
+  .leg-targets {
+    margin-left: 39px; padding-top: 6px; border-top: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .leg-trow { display: flex; flex-direction: column; gap: 3px; }
+  .leg-trow-head { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }
+  .leg-tdot { width: 6px; height: 6px; border-radius: 99px; flex-shrink: 0; }
+  .leg-tbar { margin-left: 12px; height: 3px; border-radius: 99px; background: var(--bg-track); overflow: hidden; }
+  .leg-tbar-fill { height: 100%; border-radius: 99px; }
+  .leg-treason { margin-left: 12px; font-size: 10.5px; color: var(--danger-fg); }
+  .leg-footer {
+    height: 38px; padding: 0 14px; border-top: 1px solid var(--border-sep);
+    background: var(--bg-card-subtle); display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; flex-shrink: 0;
+  }
+  .leg-footer-left.crit { color: var(--danger-fg); font-weight: 600; }
+  .leg-footer-left.ok { color: var(--ok-fg); font-weight: 600; }
+  .leg-footer-right { color: var(--text-secondary); }
+  .leg-autohide-pill { padding: 2px 7px; border-radius: 99px; background: var(--ok-bg); color: var(--ok-fg); font-size: 10.5px; font-weight: 600; }
+
+  /* ── Bottom Motion Spec Cards ── */
+  .diff-strip {
+    width: 100%; max-width: 960px;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;
+  }
+  .diff-card {
+    background: var(--bar-bg); border: 1px solid var(--bar-border);
+    border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .diff-card-title { font-size: 11.5px; font-weight: 650; color: var(--bar-text); }
+  .diff-card-body { font-size: 11px; line-height: 1.48; color: var(--bar-muted); }
+
+  @media (max-width: 780px) {
+    .ctx-sidebar { display: none; }
+    .diff-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+
+  <header class="workbench-bar">
+    <div class="wb-group">
+      <div class="wb-brand">
+        <span class="wb-brand-dot"></span>
+        Unic 传输面板 UX &amp; 动效原型
+      </div>
+      <div class="seg" role="tablist">
+        <button class="seg-btn active" id="btnModeCalm" onclick="setMode('calm')">✨ 新方案 · 轻传输动态</button>
+        <button class="seg-btn" id="btnModeLegacy" onclick="setMode('legacy')">对比 · 现状高压红警</button>
+      </div>
+    </div>
+
+    <div class="wb-group" id="scenarioBar">
+      <button class="wb-pill active" data-sc="mixed" onclick="loadScenario('mixed')">1. 混合日常</button>
+      <button class="wb-pill" data-sc="undelivered" onclick="loadScenario('undelivered')">2. 仅未送达</button>
+      <button class="wb-pill" data-sc="expected" onclick="loadScenario('expected')">3. 离线 / 被替代</button>
+      <button class="wb-pill" data-sc="active" onclick="loadScenario('active')">4. 双向传输中</button>
+      <button class="wb-pill" data-sc="done" onclick="loadScenario('done')">5. 全部完成</button>
+    </div>
+
+    <div class="wb-group">
+      <button class="wb-action" onclick="simulateTimeout()">＋ 模拟超时</button>
+      <button class="wb-action" id="btnSlowMo" onclick="toggleSlowMo()" title="放慢 2.8 倍观察弹簧曲线、FLIP 滑移与微动效">⏱ 1× 正常</button>
+      <button class="wb-action" id="btnTheme" onclick="toggleTheme()">☾ 暗色</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div class="mode-banner" id="modeBanner"></div>
+
+    <div class="desktop-window">
+      <aside class="activity-rail">
+        <div class="traffic-lights">
+          <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
+        </div>
+
+        <div class="rail-stack">
+          <button class="rail-btn selected" title="剪贴板历史">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+          </button>
+          <button class="rail-btn" title="设备管理">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+          </button>
+          <button class="rail-btn" title="插件">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/></svg>
+          </button>
+          <button class="rail-btn" title="审计日志">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          </button>
+        </div>
+
+        <div class="rail-spacer"></div>
+
+        <div class="rail-stack">
+          <button class="rail-btn" id="transferTrigger" onclick="togglePopover()" aria-label="传输动态"></button>
+          <button class="rail-btn" title="设置">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </aside>
+
+      <aside class="ctx-sidebar">
+        <div class="ctx-title">剪贴板历史</div>
+        <div class="ctx-list">
+          <div class="ctx-item active"><span>全部项目</span><span class="ctx-count">142</span></div>
+          <div class="ctx-item"><span>收藏</span><span class="ctx-count">18</span></div>
+          <div class="ctx-item"><span>图片</span><span class="ctx-count">34</span></div>
+          <div class="ctx-item"><span>文件与目录</span><span class="ctx-count">19</span></div>
+        </div>
+        <div class="ctx-section-lbl">已连接设备</div>
+        <div class="ctx-list">
+          <div class="dev-mini"><span class="dev-dot on"></span>MacBook Air</div>
+          <div class="dev-mini"><span class="dev-dot on"></span>iPhone 16 Pro</div>
+          <div class="dev-mini"><span class="dev-dot off"></span>iPad Pro · 休眠</div>
+          <div class="dev-mini"><span class="dev-dot off"></span>Windows 台式机 · 离线</div>
+        </div>
+      </aside>
+
+      <section class="workspace" onclick="handleWorkspaceClick(event)">
+        <div class="ws-header">
+          <div class="ws-search">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <span>搜索剪贴板历史…</span>
+          </div>
+        </div>
+        <div class="ws-grid">
+          <div class="clip-card">
+            <div class="clip-head"><span>文件夹 · 184 MB</span><span>刚刚</span></div>
+            <div class="clip-title">Q4_产品发布会素材包</div>
+            <div class="clip-body">包含 24 个 Keynote、SVG 与高分导图文件</div>
+            <div class="clip-meta">本机 MacBook Pro · 正在同步</div>
+          </div>
+          <div class="clip-card">
+            <div class="clip-head"><span>文件 · 12.4 MB</span><span>2 分钟前</span></div>
+            <div class="clip-title">设计评审_v3.fig</div>
+            <div class="clip-body">Figma 本地导出副本 · 已送达 2/3 台设备</div>
+            <div class="clip-meta">本机 MacBook Pro</div>
+          </div>
+          <div class="clip-card">
+            <div class="clip-head"><span>图片 · 3.8 MB</span><span>5 分钟前</span></div>
+            <div class="clip-title">截屏 2026-12-12 00.38.png</div>
+            <div class="clip-body">2880 × 1800 PNG · 已同步至在线设备</div>
+            <div class="clip-meta">来自 iPhone 16 Pro</div>
+          </div>
+          <div class="clip-card">
+            <div class="clip-head"><span>文本 · 186 字符</span><span>8 分钟前</span></div>
+            <div class="clip-title">git rebase -i origin/main</div>
+            <div class="clip-body">TMPDIR=/private/tmp go test -race ./app/desktop/...</div>
+            <div class="clip-meta">本机 MacBook Pro</div>
+          </div>
+        </div>
+      </section>
+
+      <div class="popover-anchor" id="popoverAnchor"></div>
+    </div>
+
+    <div class="diff-strip">
+      <div class="diff-card">
+        <div class="diff-card-title">1. 60fps 丝滑进度 + 液态高光</div>
+        <div class="diff-card-body">rAF 连续插值驱动侧边栏圆环与液态进度条（非跳帧），完成瞬间柔和变绿 + 对勾描边，再 FLIP 滑落进「最近」。</div>
+      </div>
+      <div class="diff-card">
+        <div class="diff-card-title">2. 锚点弹簧入场 + 瀑布流展开</div>
+        <div class="diff-card-body">浮层从触发按钮左下角弹簧弹出；设备明细用 Grid-Rows 丝滑撑开并逐行错峰淡入，绝无生硬闪烁或跳高。</div>
+      </div>
+      <div class="diff-card">
+        <div class="diff-card-title">3. FLIP 重发晋升 &amp; 顺滑移除</div>
+        <div class="diff-card-body">点「重发」时卡片从「最近」物理滑移升入「进行中」；移除/清空时行高与透明度联动收折，兄弟行平滑上补。</div>
+      </div>
+      <div class="diff-card">
+        <div class="diff-card-title">4. 琥珀微点「已读消散」涟漪</div>
+        <div class="diff-card-body">新超时温和弹簧冒出 6.5px 琥珀点；点开面板瞬间触发柔波涟漪消散，把“释压感”做到微交互里（可点 ⏱ 慢放细看）。</div>
+      </div>
+    </div>
+  </main>
+
+<script>
+// ─────────────────────────────────────────────────────────────────
+// State
+// ─────────────────────────────────────────────────────────────────
+let mode = 'calm';
+let scenario = 'mixed';
+let popoverOpen = true;
+let legacyFilter = 'all';
+let dotAcknowledged = false;
+let justPoppedDot = false;
+let justAckedDot = false;
+let slowMo = false;
+let expandedIds = new Set();
+let tasks = [];
+let rafId = null;
+let lastFrameTs = 0;
+
+function mScale() { return slowMo ? 2.8 : 1; }
+function clone(v) { return JSON.parse(JSON.stringify(v)); }
+
+const SCENARIOS = {
+  mixed: [
+    {
+      id: 't-active-send', dir: 'send', kind: 'folder', state: 'active',
+      title: 'Q4_产品发布会素材包', time: '刚刚',
+      pct: 42, speed: '18.4 MB/s', lan: true, bytes: '77 MB / 184 MB',
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'iphone', name: 'iPhone 16 Pro', state: 'sending', status: '42%', pct: 42 },
+      ]
+    },
+    {
+      id: 't-partial', dir: 'send', kind: 'file', state: 'undelivered',
+      title: '设计评审_v3.fig', time: '2 分钟前', lan: false,
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'iphone', name: 'iPhone 16 Pro', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'ipad', name: 'iPad Pro', state: 'failed', reason: '暂未响应', legacyReason: '连接超时', pct: 12, retryable: true },
+      ]
+    },
+    {
+      id: 't-offline', dir: 'send', kind: 'image', state: 'skipped',
+      title: '截屏 2026-12-12 00.38.png', time: '5 分钟前',
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'win', name: 'Windows 台式机', state: 'offline', reason: '离线', pct: 100 },
+      ]
+    },
+    {
+      id: 't-done', dir: 'recv', kind: 'file', state: 'done',
+      title: '来自 iPhone 16 Pro 的照片', peer: 'iPhone 16 Pro', time: '8 分钟前',
+      bytes: '4.2 MB', pct: 100,
+    }
+  ],
+  undelivered: [
+    {
+      id: 'u-1', dir: 'send', kind: 'file', state: 'undelivered',
+      title: '设计评审_v3.fig', time: '1 分钟前',
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'ipad', name: 'iPad Pro', state: 'failed', reason: '暂未响应', legacyReason: '本地已写出，但未收到对端确认', pct: 94, retryable: true },
+      ]
+    },
+    {
+      id: 'u-2', dir: 'recv', kind: 'file', state: 'undelivered',
+      title: '来自 iPhone 16 Pro 的文件', peer: 'iPhone 16 Pro', time: '4 分钟前',
+      reason: '传输中断', legacyReason: '无法通过局域网连接对端', pct: 38, retryable: false,
+    },
+    {
+      id: 'u-3', dir: 'send', kind: 'text', state: 'done',
+      title: '部署命令片段', time: '9 分钟前',
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'iphone', name: 'iPhone 16 Pro', state: 'sent', status: '已接收', pct: 100 },
+      ]
+    }
+  ],
+  expected: [
+    {
+      id: 'e-1', dir: 'send', kind: 'image', state: 'skipped',
+      title: '原型对比截图.png', time: '刚刚',
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'win', name: 'Windows 台式机', state: 'offline', reason: '离线', pct: 100 },
+      ]
+    },
+    {
+      id: 'e-2', dir: 'send', kind: 'text', state: 'skipped',
+      title: 'API Token 调试脚本', time: '2 分钟前',
+      targets: [{ id: 'ipad', name: 'iPad Pro', state: 'paused', reason: '已暂停同步', pct: 100 }]
+    },
+    {
+      id: 'e-3', dir: 'send', kind: 'text', state: 'skipped',
+      title: '旧的剪贴板草稿', time: '4 分钟前',
+      targets: [{ id: 'iphone', name: 'iPhone 16 Pro', state: 'superseded', reason: '已被新内容替代', pct: 100 }]
+    }
+  ],
+  active: [
+    {
+      id: 'a-1', dir: 'send', kind: 'folder', state: 'active',
+      title: 'Q4_产品发布会素材包', time: '刚刚',
+      pct: 28, speed: '24.6 MB/s', lan: true, bytes: '52 MB / 184 MB',
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sending', status: '28%', pct: 28 },
+        { id: 'iphone', name: 'iPhone 16 Pro', state: 'queued', status: '排队中', pct: 8 },
+      ]
+    },
+    {
+      id: 'a-2', dir: 'recv', kind: 'image', state: 'active',
+      title: '来自 iPhone 16 Pro 的 6 张原图', peer: 'iPhone 16 Pro', time: '刚刚',
+      pct: 58, speed: '14.2 MB/s', lan: true, bytes: '24.3 MB / 42.0 MB',
+    }
+  ],
+  done: [
+    {
+      id: 'd-1', dir: 'send', kind: 'file', state: 'done',
+      title: '架构评审纪要.md', time: '刚刚',
+      targets: [
+        { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+        { id: 'iphone', name: 'iPhone 16 Pro', state: 'sent', status: '已接收', pct: 100 },
+      ]
+    },
+    {
+      id: 'd-2', dir: 'recv', kind: 'image', state: 'done',
+      title: '来自 iPhone 16 Pro 的图片', peer: 'iPhone 16 Pro', time: '3 分钟前',
+      bytes: '2.4 MB', pct: 100,
+    }
+  ]
+};
+
+// ─────────────────────────────────────────────────────────────────
+// Icons
+// ─────────────────────────────────────────────────────────────────
+function kindIconSvg(kind, size = 14) {
+  const s = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"`;
+  if (kind === 'folder') return `<svg ${s}><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>`;
+  if (kind === 'image') return `<svg ${s}><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`;
+  if (kind === 'text') return `<svg ${s}><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>`;
+  return `<svg ${s}><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+}
+const SVG_X = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`;
+const SVG_TRASH = `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+const SVG_CHEVRON = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+const SVG_CHECK_ANIM = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path class="check-draw" d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
+
+function dirArrowSvg(dir, color) {
+  if (dir === 'recv') return `<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v8"/><path d="m3 7 3 3 3-3"/></svg>`;
+  return `<svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 10V2"/><path d="m3 5 3-3 3 3"/></svg>`;
+}
+
+function getStats() {
+  const active = tasks.filter(t => t.state === 'active' || t.state === 'finishing');
+  const activeSend = active.filter(t => t.dir === 'send').length;
+  const activeRecv = active.filter(t => t.dir === 'recv').length;
+  const undelivered = tasks.filter(t => t.state === 'undelivered');
+  const recent = tasks.filter(t => t.state !== 'active' && t.state !== 'finishing');
+  const avgPct = active.length ? active.reduce((s, t) => s + (t.pct || 0), 0) / active.length : 0;
+  return { active, activeSend, activeRecv, undelivered, recent, avgPct };
+}
+
+// ─────────────────────────────────────────────────────────────────
+// FLIP Helper: smooth physical glide when items reorder/promote
+// ─────────────────────────────────────────────────────────────────
+function capturePositions() {
+  const map = new Map();
+  document.querySelectorAll('[data-task-id]').forEach(el => {
+    map.set(el.dataset.taskId, el.getBoundingClientRect());
+  });
+  return map;
+}
+
+function playFLIP(beforeMap, promotedId = null) {
+  const dur = Math.round(340 * mScale());
+  document.querySelectorAll('[data-task-id]').forEach(el => {
+    const id = el.dataset.taskId;
+    const prev = beforeMap.get(id);
+    if (!prev) return;
+    const next = el.getBoundingClientRect();
+    const dy = prev.top - next.top;
+    if (Math.abs(dy) < 1) return;
+    const isPromoted = id === promotedId;
+    el.animate([
+      { transform: `translate3d(0, ${dy}px, 0) scale(${isPromoted ? 0.98 : 1})`, opacity: isPromoted ? 0.85 : 1 },
+      { transform: 'translate3d(0, 0, 0) scale(1)', opacity: 1 }
+    ], {
+      duration: dur,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+    });
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Sidebar Trigger: structural render + 60fps surgical arc update
+// ─────────────────────────────────────────────────────────────────
+let lastTriggerKey = '';
+
+function renderTrigger(force = false) {
+  const el = document.getElementById('transferTrigger');
+  const st = getStats();
+  el.classList.toggle('selected', popoverOpen);
+  el.classList.toggle('popover-open', popoverOpen);
+
+  const key = [
+    mode, tasks.length === 0 ? 'empty' : 'nonempty',
+    st.active.length > 0 ? (st.activeSend > 0 && st.activeRecv > 0 ? 'both' : st.activeRecv > 0 ? 'recv' : 'send') : 'idle',
+    st.active.length,
+    st.undelivered.length,
+    tasks.length > 0 && tasks.every(t => t.state === 'done') ? 'alldone' : 'mixed',
+    dotAcknowledged ? 'ack' : 'unack'
+  ].join('|');
+
+  if (!force && key === lastTriggerKey) {
+    updateTriggerProgressArc();
+    return;
+  }
+  lastTriggerKey = key;
+
+  if (tasks.length === 0) {
+    el.innerHTML = `
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="opacity:0.42">
+        <path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/>
+        <path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>
+      </svg>
+      <span class="rail-tooltip">暂无近期传输</span>`;
+    return;
+  }
+
+  if (mode === 'calm') {
+    let svg = '', extra = '', tooltip = '传输动态';
+    if (st.active.length > 0) {
+      const isBoth = st.activeSend > 0 && st.activeRecv > 0;
+      const isRecv = st.activeRecv > 0 && st.activeSend === 0;
+      const col = isRecv ? 'var(--recv-ring)' : 'var(--accent-500)';
+      const r = 8.5, circ = 2 * Math.PI * r;
+      const offset = circ * (1 - Math.max(6, st.avgPct) / 100);
+      const centerGlyph = isBoth
+        ? `<g class="anim-flow-up"><path d="M9.6 15V9.2M7.6 11.1 9.6 9.2l2 1.9" stroke="var(--accent-500)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>
+           <g class="anim-flow-down"><path d="M14.4 9v5.8M12.4 12.9l2 1.9 2-1.9" stroke="var(--recv-fg)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></g>`
+        : isRecv
+          ? `<g class="anim-flow-down"><path d="M12 8.5v7M9.3 12.8 12 15.5l2.7-2.7" stroke="${col}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>`
+          : `<g class="anim-flow-up"><path d="M12 15.5v-7M9.3 11.2 12 8.5l2.7 2.7" stroke="${col}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+
+      extra = `<span class="trigger-ambient on" style="background:${col}"></span>`;
+      svg = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+        <circle cx="12" cy="12" r="${r}" stroke="${col}" stroke-opacity="0.18" stroke-width="1.8"/>
+        <circle id="triggerArc" cx="12" cy="12" r="${r}" stroke="${col}" stroke-width="1.85" stroke-linecap="round"
+          stroke-dasharray="${circ}" stroke-dashoffset="${offset}" transform="rotate(-90 12 12)"/>
+        ${centerGlyph}
+      </svg>`;
+      if (st.active.length > 1) extra += `<span class="trigger-pill-calm">${st.active.length}</span>`;
+      tooltip = `正在传输 · ${st.active.length} 项 (${Math.round(st.avgPct)}%)`;
+    } else if (st.undelivered.length > 0) {
+      svg = `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/>
+        <path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>
+      </svg>`;
+      const dotCls = dotAcknowledged ? 'acknowledged' : (justPoppedDot ? 'pop-in' : '');
+      extra = `<span class="trigger-dot-calm ${dotCls}"></span>`;
+      if (justAckedDot) extra += `<span class="ack-ripple"></span>`;
+      justPoppedDot = false;
+      justAckedDot = false;
+      tooltip = `传输动态 · ${st.undelivered.length} 项未送达`;
+    } else {
+      const allDone = tasks.every(t => t.state === 'done');
+      svg = allDone
+        ? `<svg width="21" height="21" viewBox="0 0 24 24" fill="none">
+            <circle class="ring-pulse" cx="12" cy="12" r="8.5" stroke="var(--calm-ok-dot)" stroke-width="1.7"/>
+            <path class="check-draw" d="m8.6 12.2 2.2 2.2 4.6-4.7" stroke="var(--calm-ok-dot)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>`
+        : `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/>
+            <path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>
+          </svg>`;
+      tooltip = allDone ? '最近传输已完成' : '传输动态';
+    }
+    el.innerHTML = `${extra}${svg}<span class="rail-tooltip" id="triggerTip">${tooltip}</span>`;
+    return;
+  }
+
+  // Legacy Trigger
+  let svg = '', badge = '', tooltip = '传输任务';
+  if (st.active.length > 0) {
+    const isRecv = st.activeRecv > 0 && st.activeSend === 0;
+    const col = isRecv ? 'var(--recv-ring)' : 'var(--accent-500)';
+    const r = 8.5, circ = 2 * Math.PI * r, offset = circ * (1 - Math.max(8, st.avgPct) / 100);
+    svg = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="${r}" stroke="${col}" stroke-opacity="0.2" stroke-width="1.9"/>
+      <circle id="triggerArc" cx="12" cy="12" r="${r}" stroke="${col}" stroke-width="1.9" stroke-linecap="round"
+        stroke-dasharray="${circ}" stroke-dashoffset="${offset}" transform="rotate(-90 12 12)"/>
+      <path d="M12 15.2V8.8M9.4 11.4 12 8.8l2.6 2.6" stroke="${col}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+    if (st.active.length > 1) badge = `<span class="trigger-badge-legacy ${isRecv ? 'recv' : 'info'}">${st.active.length}</span>`;
+    tooltip = `正在传输 · ${st.active.length} 项 (${Math.round(st.avgPct)}%)`;
+  } else if (st.undelivered.length > 0) {
+    svg = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="8.5" stroke="var(--danger-fg)" stroke-width="1.9"/>
+      <path d="M12 8.5v4.2" stroke="var(--danger-fg)" stroke-width="1.9" stroke-linecap="round"/>
+      <circle cx="12" cy="15.3" r="1.05" fill="var(--danger-fg)"/>
+    </svg>`;
+    badge = `<span class="trigger-badge-legacy crit">${st.undelivered.length}</span>`;
+    tooltip = `${st.undelivered.length} 项传输未送达，点击查看`;
+  } else {
+    svg = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="8.5" stroke="var(--ok-fg)" stroke-width="1.9"/>
+      <path d="m8.8 12.2 2.1 2.1 4.4-4.5" stroke="var(--ok-fg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+    tooltip = '传输已完成（8s 后自动收起）';
+  }
+  el.innerHTML = `${svg}${badge}<span class="rail-tooltip" id="triggerTip">${tooltip}</span>`;
+}
+
+function updateTriggerProgressArc() {
+  const arc = document.getElementById('triggerArc');
+  if (!arc) return;
+  const st = getStats();
+  const r = 8.5, circ = 2 * Math.PI * r;
+  arc.setAttribute('stroke-dashoffset', String(circ * (1 - Math.max(6, st.avgPct) / 100)));
+  const tip = document.getElementById('triggerTip');
+  if (tip && st.active.length > 0) tip.textContent = `正在传输 · ${st.active.length} 项 (${Math.round(st.avgPct)}%)`;
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Popover Rendering (Persistent DOM during progress, FLIP on structure change)
+// ─────────────────────────────────────────────────────────────────
+function calmSummaryHtml(t) {
+  if (t.dir === 'recv') {
+    if (t.state === 'done') return `${t.bytes || ''} · 已保存到历史`.replace(/^ · /, '');
+    if (t.state === 'undelivered') return `来自 ${t.peer} · <span class="amber-note">${t.reason || '传输中断'}</span>`;
+  }
+  const targets = t.targets || [];
+  const sent = targets.filter(x => x.state === 'sent').length;
+  const failed = targets.filter(x => x.state === 'failed');
+  const skipped = targets.filter(x => ['offline', 'paused', 'superseded'].includes(x.state));
+
+  if (failed.length > 0) {
+    const first = failed[0];
+    const prefix = sent > 0 ? `${sent}/${targets.length} 台已送达 · ` : '';
+    const extra = failed.length > 1 ? ` 等 ${failed.length} 台` : '';
+    return `${prefix}<span class="amber-note">${first.name}${extra} ${first.reason}</span>`;
+  }
+  if (skipped.length > 0) {
+    const first = skipped[0];
+    if (sent > 0) return `已送达 ${sent} 台 · <span class="muted-note">${first.name} ${first.reason}</span>`;
+    return `<span class="muted-note">${first.name} ${first.reason}</span>`;
+  }
+  return `已送达 ${targets.length} 台设备`;
+}
+
+function renderCalmPopover(animateEnter = false) {
+  const st = getStats();
+  const hasRecent = st.recent.length > 0;
+  let idx = 0;
+
+  let bodyHtml = '';
+  if (tasks.length === 0) {
+    bodyHtml = `<div class="empty-state">最近没有传输动态</div>`;
+  } else {
+    if (st.active.length > 0) {
+      bodyHtml += `<div class="calm-section-label">进行中</div>`;
+      for (const t of st.active) {
+        const isRecv = t.dir === 'recv';
+        const isFinishing = t.state === 'finishing';
+        const dirCol = isRecv ? 'var(--recv-fg)' : 'var(--accent-500)';
+        const subParts = [];
+        subParts.push(isRecv ? `来自 ${t.peer}` : `发送到 ${(t.targets || []).length} 台设备`);
+        if (t.speed && !isFinishing) subParts.push(t.speed);
+        if (t.lan) subParts.push('局域网直传');
+
+        let chipsHtml = '';
+        if (!isRecv && t.targets && t.targets.length > 0) {
+          chipsHtml = `<div class="active-target-chips">` + t.targets.map(tg => {
+            const dotCls = tg.state === 'sent' ? 'ok' : tg.state === 'sending' ? 'active' : 'wait';
+            const stTxt = tg.state === 'sent' ? '已接收' : tg.state === 'sending' ? `${Math.round(tg.pct)}%` : '排队中';
+            return `<span class="target-chip" data-chip="${t.id}:${tg.id}"><span class="tc-dot ${dotCls}"></span><span class="tc-label">${tg.name} · ${stTxt}</span></span>`;
+          }).join('') + `</div>`;
+        }
+
+        const enterCls = animateEnter ? 'entering' : '';
+        const stagger = Math.min(idx++, 5);
+
+        bodyHtml += `
+          <div class="row-motion-shell ${enterCls}" style="--stagger:${stagger}" data-task-id="${t.id}">
+            <div class="row-motion-inner">
+              <div class="calm-active-card ${isFinishing ? 'finishing' : ''}">
+                <div class="calm-row-top">
+                  <div class="calm-icon-box ${isFinishing ? 'finishing' : (isRecv ? 'recv' : 'send')}">
+                    ${isFinishing ? SVG_CHECK_ANIM : kindIconSvg(t.kind, 15)}
+                    ${isFinishing ? '' : `<span class="calm-dir-badge">${dirArrowSvg(t.dir, dirCol)}</span>`}
+                  </div>
+                  <div class="calm-main">
+                    <div class="calm-line1">
+                      <span class="calm-name">${t.title}</span>
+                      <span class="calm-pct ${isFinishing ? 'ok' : (isRecv ? 'recv' : '')}" data-pct="${t.id}">${isFinishing ? '已完成' : Math.round(t.pct) + '%'}</span>
+                    </div>
+                    <div class="calm-sub">${isFinishing ? '已同步至目标设备' : subParts.join(' · ')}</div>
+                  </div>
+                  ${isFinishing ? '' : `<button class="icon-btn" title="取消传输" onclick="cancelTask('${t.id}')">${SVG_X}</button>`}
+                </div>
+                <div style="padding-left:39px">
+                  <div class="prog-track">
+                    <div class="prog-fill ${isFinishing ? 'ok' : (isRecv ? 'recv shimmer' : 'send shimmer')}" data-bar="${t.id}" style="width:${t.pct}%"></div>
+                  </div>
+                </div>
+                ${chipsHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    if (st.recent.length > 0) {
+      if (st.active.length > 0) bodyHtml += `<div class="calm-section-label">最近</div>`;
+      for (const t of st.recent) {
+        const isExpanded = expandedIds.has(t.id);
+        const hasTargets = t.dir === 'send' && t.targets && t.targets.length > 0;
+        const canResend = t.state === 'undelivered' && (t.dir === 'send' && (t.targets || []).some(x => x.retryable));
+        const dotHtml = t.state === 'undelivered'
+          ? `<span class="calm-status-dot amber"></span>`
+          : t.state === 'done' ? `<span class="calm-status-dot ok"></span>` : '';
+
+        let detailHtml = '';
+        if (hasTargets) {
+          detailHtml = `
+            <div class="calm-details-accordion">
+              <div class="calm-details-inner">
+                <div class="calm-details">
+                  ${t.targets.map((tg, di) => {
+                    const dCls = tg.state === 'sent' ? 'ok' : tg.state === 'failed' ? 'amber' : 'neutral';
+                    const sCls = tg.state === 'sent' ? 'ok' : tg.state === 'failed' ? 'amber' : '';
+                    const sTxt = tg.state === 'sent' ? '已接收' : (tg.reason || tg.status);
+                    const nameCls = tg.state === 'sent' || dCls === 'neutral' ? 'muted' : '';
+                    const retryLink = tg.retryable
+                      ? `<button class="calm-mini-retry" onclick="event.stopPropagation(); resendTask('${t.id}', '${tg.id}')">重发</button>`
+                      : '';
+                    return `
+                      <div class="calm-dev-row" style="--dev-i:${di}">
+                        <div class="calm-dev-left">
+                          <span class="calm-dev-dot ${dCls}"></span>
+                          <span class="calm-dev-name ${nameCls}">${tg.name}</span>
+                        </div>
+                        <div class="calm-dev-right">
+                          <span class="calm-dev-status ${sCls}">${sTxt}</span>
+                          ${retryLink}
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>
+              </div>
+            </div>`;
+        }
+
+        const enterCls = animateEnter ? 'entering' : '';
+        const stagger = Math.min(idx++, 5);
+
+        bodyHtml += `
+          <div class="row-motion-shell ${enterCls}" style="--stagger:${stagger}" data-task-id="${t.id}">
+            <div class="row-motion-inner">
+              <div class="calm-recent-wrap ${isExpanded ? 'expanded' : ''}" data-wrap-id="${t.id}">
+                <div class="calm-recent-row" onclick="${hasTargets ? `toggleExpand('${t.id}')` : ''}">
+                  <div class="calm-icon-box recent">
+                    ${kindIconSvg(t.kind, 14)}
+                    ${dotHtml}
+                  </div>
+                  <div class="calm-main">
+                    <div class="calm-line1">
+                      <span class="calm-name">${t.title}</span>
+                      <span class="calm-time">${t.time}</span>
+                    </div>
+                    <div class="calm-sub">${calmSummaryHtml(t)}</div>
+                  </div>
+                  <div class="calm-row-actions">
+                    ${canResend ? `<button class="calm-resend-btn" onclick="event.stopPropagation(); resendTask('${t.id}')">重发</button>` : ''}
+                    ${hasTargets ? `<span class="calm-chevron" title="展开设备详情">${SVG_CHEVRON}</span>` : ''}
+                    <button class="icon-btn calm-hover-dismiss" title="移除" onclick="event.stopPropagation(); removeTask('${t.id}')">${SVG_X}</button>
+                  </div>
+                </div>
+                ${detailHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    }
+  }
+
+  const showFooter = st.active.length > 1 || (st.undelivered.length > 0 && st.active.length === 0);
+  const footerContent = st.active.length > 1
+    ? `<span>${st.active.length} 项正在传输</span><button class="calm-text-btn" onclick="cancelAllActive()">全部取消</button>`
+    : `<span>未送达记录稍后会自动淡出，也可随时在历史中重发</span>`;
+
+  return `
+    <div class="popover">
+      <div class="calm-hdr">
+        <div class="calm-hdr-left">
+          <span class="calm-title">传输动态</span>
+          <span class="calm-active-chip ${st.active.length > 0 ? '' : 'hidden'}">进行中 ${st.active.length}</span>
+        </div>
+        <div class="calm-hdr-actions">
+          <button class="calm-text-btn" ${hasRecent ? '' : 'disabled'} onclick="clearRecent()">清空</button>
+          <button class="icon-btn" title="关闭" onclick="togglePopover()">${SVG_X}</button>
+        </div>
+      </div>
+      <div class="calm-body">${bodyHtml}</div>
+      <div class="calm-footer-wrap ${showFooter ? '' : 'hidden'}">
+        <div class="calm-footer-inner">
+          <div class="calm-footer">${footerContent}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderLegacyPopover() {
+  const st = getStats();
+  const filtered = tasks.filter(t => {
+    if (legacyFilter === 'active') return t.state === 'active' || t.state === 'finishing';
+    if (legacyFilter === 'done') return t.state !== 'active' && t.state !== 'finishing';
+    return true;
+  });
+
+  const countLabel = st.active.length > 0 ? `进行中 ${st.active.length}` : `${tasks.length} 项`;
+  let bodyHtml = '';
+  if (filtered.length === 0) {
+    bodyHtml = `<div class="empty-state">暂无传输任务</div>`;
+  } else {
+    for (const t of filtered) {
+      const isActive = t.state === 'active' || t.state === 'finishing';
+      const isFailed = t.state === 'undelivered';
+      const isRecv = t.dir === 'recv';
+      const iconCls = isActive ? (isRecv ? 'recv' : 'send') : isFailed ? 'failed' : 'done';
+      const cardCls = isActive ? 'active' : isFailed ? 'failed' : '';
+      const stTxt = isActive ? `${Math.round(t.pct)}%` : isFailed ? (isRecv ? '接收失败' : '部分送达') : (isRecv ? '已接收' : '已送达');
+      const stCls = isActive ? (isRecv ? 'recv' : 'info') : isFailed ? 'crit' : 'ok';
+      const sub = isActive
+        ? (isRecv ? `局域网直传 · 来自 ${t.peer}` : `局域网直传 · 正在发送到 ${(t.targets||[]).length} 台设备 · ${t.speed || ''}`)
+        : (isRecv ? `来自 ${t.peer}` : `已送达 ${(t.targets||[]).filter(x=>x.state==='sent').length}/${(t.targets||[]).length} 台设备`);
+
+      let innerBlock = '';
+      if (isRecv) {
+        const barCol = isFailed ? 'var(--danger-fg)' : isActive ? 'var(--recv-ring)' : 'var(--ok-fg)';
+        const metaL = isFailed ? (t.legacyReason || '接收中断') : isActive ? (t.bytes || '正在接收…') : `${t.bytes || ''} · 已保存到历史`;
+        const metaR = isActive ? (t.speed || '') : isFailed ? '' : '刚刚';
+        innerBlock = `
+          <div style="padding-left:39px;display:flex;flex-direction:column;gap:4px">
+            <div class="prog-track"><div class="prog-fill" data-bar="${t.id}" style="width:${t.pct || 100}%;background:${barCol};opacity:0.8"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;color:${isFailed ? 'var(--danger-fg)' : 'var(--text-tertiary)'}">
+              <span>${metaL}</span><span>${metaR}</span>
+            </div>
+          </div>`;
+      } else if (t.targets && t.targets.length > 0) {
+        innerBlock = `<div class="leg-targets">` + t.targets.map(tg => {
+          let dotC = 'var(--text-tertiary)', barC = 'var(--accent-500)', stC = 'var(--text-secondary)', label = tg.status || tg.reason || '', reason = '';
+          if (tg.state === 'sent') { dotC = 'var(--ok-fg)'; barC = 'var(--ok-fg)'; stC = 'var(--ok-fg)'; label = '对端已接收'; }
+          else if (tg.state === 'sending') { dotC = 'var(--accent-500)'; barC = 'var(--accent-500)'; }
+          else if (tg.state === 'failed') { dotC = 'var(--danger-fg)'; barC = 'var(--danger-fg)'; stC = 'var(--danger-fg)'; label = ''; reason = tg.legacyReason || tg.reason; }
+          else if (tg.state === 'offline') { label = '离线'; barC = 'var(--text-tertiary)'; }
+          else if (tg.state === 'paused') { label = '本机暂停同步，未发送'; barC = 'var(--text-tertiary)'; }
+          else if (tg.state === 'superseded') { label = '已被新内容替代'; barC = 'var(--text-tertiary)'; }
+          return `
+            <div class="leg-trow">
+              <div class="leg-trow-head">
+                <span class="leg-tdot" style="background:${dotC}"></span>
+                <span style="flex:1;color:${tg.state==='sent'?'var(--text-secondary)':'var(--text-primary)'}">${tg.name}</span>
+                <span style="font-size:11px;color:${stC};font-variant-numeric:tabular-nums" data-leg-st="${t.id}:${tg.id}">${label}</span>
+              </div>
+              <div class="leg-tbar"><div class="leg-tbar-fill" data-leg-bar="${t.id}:${tg.id}" style="width:${tg.pct || 100}%;background:${barC};opacity:0.75"></div></div>
+              ${reason ? `<div class="leg-treason">${reason}</div>` : ''}
+            </div>`;
+        }).join('') + `</div>`;
+      }
+
+      const canRetry = isFailed && !isRecv && (t.targets||[]).some(x => x.retryable);
+      bodyHtml += `
+        <div class="leg-card ${cardCls}">
+          <div class="calm-row-top" style="align-items:flex-start">
+            <div class="leg-icon ${iconCls}">
+              ${kindIconSvg(t.kind, 15)}
+              <span class="calm-dir-badge">${dirArrowSvg(t.dir, isRecv ? 'var(--recv-fg)' : 'var(--accent-600)')}</span>
+            </div>
+            <div class="calm-main">
+              <div class="calm-line1">
+                <span class="calm-name" style="font-weight:600">${t.title}</span>
+                <span class="leg-status-txt ${stCls}" data-pct="${t.id}">${stTxt}</span>
+              </div>
+              <div class="calm-sub">${sub}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px">
+              ${isActive ? `<button class="icon-btn danger" onclick="cancelTask('${t.id}')">${SVG_X}</button>` : ''}
+              ${canRetry ? `<button class="calm-resend-btn" onclick="resendTask('${t.id}')">重试</button>` : ''}
+              ${!isActive ? `<button class="icon-btn" onclick="removeTask('${t.id}')">${SVG_X}</button>` : ''}
+            </div>
+          </div>
+          ${innerBlock}
+        </div>`;
+    }
+  }
+
+  let fLeft = '全部传输已完成', fLeftCls = 'ok', fRight = `<span class="leg-autohide-pill">浮层打开中 · 暂停自动收起</span>`;
+  if (st.active.length > 0) { fLeft = `${st.active.length} 个进行中`; fLeftCls = ''; fRight = ''; }
+  else if (st.undelivered.length > 0) { fLeft = `${st.undelivered.length} 项存在未送达目标`; fLeftCls = 'crit'; fRight = `<span class="leg-footer-right">异常任务不会自动收起</span>`; }
+
+  return `
+    <div class="popover legacy-size">
+      <div class="leg-hdr">
+        <div class="leg-hdr-left"><span class="leg-title">传输任务</span><span class="leg-pill ${st.active.length ? 'active' : ''}">${countLabel}</span></div>
+        <div style="display:flex;align-items:center;gap:4px">
+          <button class="icon-btn" title="清除已完成" onclick="clearRecent()">${SVG_TRASH}</button>
+          <button class="icon-btn" title="关闭" onclick="togglePopover()">${SVG_X}</button>
+        </div>
+      </div>
+      <div class="leg-tabs">
+        <button class="leg-tab ${legacyFilter==='all'?'active':''}" onclick="setLegacyFilter('all')">全部 <span>${tasks.length}</span></button>
+        <button class="leg-tab ${legacyFilter==='active'?'active':''}" onclick="setLegacyFilter('active')">进行中 <span>${st.active.length}</span></button>
+        <button class="leg-tab ${legacyFilter==='done'?'active':''}" onclick="setLegacyFilter('done')">已结束 <span>${st.recent.length}</span></button>
+      </div>
+      <div class="leg-body">${bodyHtml}</div>
+      <div class="leg-footer"><span class="leg-footer-left ${fLeftCls}">${fLeft}</span>${fRight}</div>
+    </div>
+  `;
+}
+
+function renderFull({ animateEnter = false, flipBefore = null, promotedId = null, forceTrigger = false } = {}) {
+  renderTrigger(forceTrigger);
+
+  const anchor = document.getElementById('popoverAnchor');
+  anchor.classList.toggle('closed', !popoverOpen);
+  anchor.innerHTML = mode === 'calm' ? renderCalmPopover(animateEnter) : renderLegacyPopover();
+
+  if (flipBefore && mode === 'calm') {
+    playFLIP(flipBefore, promotedId);
+  }
+
+  const banner = document.getElementById('modeBanner');
+  if (mode === 'calm') {
+    banner.innerHTML = `
+      <div><span class="mode-tag calm">新方案 · 高质动效</span><strong>丝滑编排</strong>：rAF 60fps 液态进度条、完成对勾描边 + FLIP 自动沉降、Grid-Rows 瀑布展开设备明细、琥珀微点已读涟漪消散。</div>
+      <div style="flex-shrink:0;font-size:11.5px">点右上角 <strong>⏱ 1×</strong> 可切慢放细看曲线</div>`;
+  } else {
+    banner.innerHTML = `
+      <div><span class="mode-tag legacy">现状 · 高压红警</span><strong>对比参照</strong>：侧边栏红警感叹号常驻、红框红条红底栏、无渐进披露与状态过渡。</div>
+      <div style="flex-shrink:0;font-size:11.5px">切回 <strong>✨ 新方案</strong> 体验动效与心智差异</div>`;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// 60fps Surgical Progress Loop (ZERO innerHTML rebuild per frame!)
+// ─────────────────────────────────────────────────────────────────
+function tickFrame(ts) {
+  if (!lastFrameTs) lastFrameTs = ts;
+  const dt = Math.min(0.05, (ts - lastFrameTs) / 1000) / mScale();
+  lastFrameTs = ts;
+
+  let anyActive = false;
+  let needsStructuralTransition = false;
+
+  for (const t of tasks) {
+    if (t.state !== 'active') continue;
+    anyActive = true;
+    t.pct = Math.min(100, (t.pct || 0) + 11.5 * dt);
+
+    // Surgical DOM updates (no layout thrashing or DOM teardown!)
+    const bar = document.querySelector(`[data-bar="${t.id}"]`);
+    if (bar) bar.style.width = `${t.pct.toFixed(2)}%`;
+    const pctEl = document.querySelector(`[data-pct="${t.id}"]`);
+    if (pctEl) pctEl.textContent = `${Math.round(t.pct)}%`;
+
+    if (t.targets) {
+      for (const tg of t.targets) {
+        if (tg.state === 'sending') {
+          tg.pct = Math.min(100, (tg.pct || 0) + 13.5 * dt);
+          const chip = document.querySelector(`[data-chip="${t.id}:${tg.id}"] .tc-label`);
+          if (tg.pct >= 100) {
+            tg.state = 'sent'; tg.status = '已接收';
+            const dot = document.querySelector(`[data-chip="${t.id}:${tg.id}"] .tc-dot`);
+            if (dot) dot.className = 'tc-dot ok';
+            if (chip) chip.textContent = `${tg.name} · 已接收`;
+          } else {
+            tg.status = `${Math.round(tg.pct)}%`;
+            if (chip) chip.textContent = `${tg.name} · ${Math.round(tg.pct)}%`;
+          }
+          const legBar = document.querySelector(`[data-leg-bar="${t.id}:${tg.id}"]`);
+          if (legBar) legBar.style.width = `${tg.pct.toFixed(1)}%`;
+          const legSt = document.querySelector(`[data-leg-st="${t.id}:${tg.id}"]`);
+          if (legSt) legSt.textContent = tg.status;
+        } else if (tg.state === 'queued' && t.pct > 55) {
+          tg.state = 'sending'; tg.pct = 12;
+          const dot = document.querySelector(`[data-chip="${t.id}:${tg.id}"] .tc-dot`);
+          if (dot) dot.className = 'tc-dot active';
+        }
+      }
+    }
+
+    if (t.pct >= 100) {
+      // Phase 1 of completion choreography: morph card to "finishing" (sage check draw)
+      t.state = 'finishing';
+      t.pct = 100;
+      if (t.targets) t.targets.forEach(tg => { tg.state = 'sent'; tg.pct = 100; tg.status = '已接收'; });
+      needsStructuralTransition = true;
+
+      // Phase 2: after check stroke finishes, FLIP-glide into "Recent" section!
+      const finishedId = t.id;
+      setTimeout(() => {
+        const cur = tasks.find(x => x.id === finishedId);
+        if (!cur || cur.state !== 'finishing') return;
+        const before = capturePositions();
+        cur.state = 'done';
+        cur.time = '刚刚';
+        renderFull({ flipBefore: before, forceTrigger: true });
+      }, Math.round(620 * mScale()));
+    }
+  }
+
+  if (needsStructuralTransition) {
+    renderFull({ forceTrigger: true });
+  } else if (anyActive) {
+    updateTriggerProgressArc();
+  }
+
+  rafId = requestAnimationFrame(tickFrame);
+}
+
+// ─────────────────────────────────────────────────────────────────
+// Interactions
+// ─────────────────────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.getElementById('btnModeCalm').classList.toggle('active', m === 'calm');
+  const legBtn = document.getElementById('btnModeLegacy');
+  legBtn.classList.toggle('active', m === 'legacy');
+  legBtn.classList.toggle('mode-legacy', m === 'legacy');
+  renderFull({ animateEnter: true, forceTrigger: true });
+}
+
+function loadScenario(sc) {
+  scenario = sc;
+  tasks = clone(SCENARIOS[sc]);
+  dotAcknowledged = false;
+  justPoppedDot = sc === 'undelivered';
+  expandedIds.clear();
+  legacyFilter = 'all';
+  popoverOpen = true;
+  document.querySelectorAll('#scenarioBar .wb-pill').forEach(b => {
+    b.classList.toggle('active', b.dataset.sc === sc);
+  });
+  renderFull({ animateEnter: true, forceTrigger: true });
+}
+
+function togglePopover() {
+  const wasOpen = popoverOpen;
+  popoverOpen = !popoverOpen;
+  const st = getStats();
+  if (popoverOpen && !dotAcknowledged && st.undelivered.length > 0 && st.active.length === 0) {
+    dotAcknowledged = true;
+    justAckedDot = true;
+  }
+  const anchor = document.getElementById('popoverAnchor');
+  anchor.classList.toggle('closed', !popoverOpen);
+  renderTrigger(true);
+  if (popoverOpen && !wasOpen && mode === 'calm') {
+    // Re-trigger staggered row entrance cleanly
+    anchor.innerHTML = renderCalmPopover(true);
+  }
+}
+
+function handleWorkspaceClick(e) {
+  if (popoverOpen && !e.target.closest('#popoverAnchor') && !e.target.closest('#transferTrigger')) {
+    popoverOpen = false;
+    document.getElementById('popoverAnchor').classList.add('closed');
+    renderTrigger(true);
+  }
+}
+
+// Surgical expand/collapse — NO innerHTML rebuild, pure silky CSS Grid-Rows!
+function toggleExpand(id) {
+  const wrap = document.querySelector(`[data-wrap-id="${id}"]`);
+  if (expandedIds.has(id)) {
+    expandedIds.delete(id);
+    if (wrap) wrap.classList.remove('expanded');
+  } else {
+    expandedIds.add(id);
+    if (wrap) wrap.classList.add('expanded');
+  }
+}
+
+function setLegacyFilter(f) {
+  legacyFilter = f;
+  renderFull();
+}
+
+// Smooth slide-right + height collapse exit before removing from state
+function animateRemove(ids, onDone) {
+  if (mode !== 'calm') { onDone(); return; }
+  const shells = ids.map(id => document.querySelector(`[data-task-id="${id}"]`)).filter(Boolean);
+  if (shells.length === 0) { onDone(); return; }
+  shells.forEach((sh, i) => {
+    setTimeout(() => sh.classList.add('exiting'), Math.round(i * 28 * mScale()));
+  });
+  const totalWait = Math.round((240 + shells.length * 28) * mScale());
+  setTimeout(onDone, totalWait);
+}
+
+function cancelTask(id) {
+  animateRemove([id], () => {
+    tasks = tasks.filter(t => t.id !== id);
+    renderFull({ forceTrigger: true });
+  });
+}
+
+function cancelAllActive() {
+  const ids = tasks.filter(t => t.state === 'active' || t.state === 'finishing').map(t => t.id);
+  animateRemove(ids, () => {
+    tasks = tasks.filter(t => t.state !== 'active' && t.state !== 'finishing');
+    renderFull({ forceTrigger: true });
+  });
+}
+
+function removeTask(id) {
+  animateRemove([id], () => {
+    tasks = tasks.filter(t => t.id !== id);
+    expandedIds.delete(id);
+    renderFull({ forceTrigger: true });
+  });
+}
+
+function clearRecent() {
+  const ids = tasks.filter(t => t.state !== 'active' && t.state !== 'finishing').map(t => t.id);
+  animateRemove(ids, () => {
+    tasks = tasks.filter(t => t.state === 'active' || t.state === 'finishing');
+    expandedIds.clear();
+    renderFull({ forceTrigger: true });
+  });
+}
+
+// FLIP-promoted Resend: item glides physically from "Recent" up into "Active"!
+function resendTask(id, targetId) {
+  const t = tasks.find(x => x.id === id);
+  if (!t) return;
+  const before = capturePositions();
+  t.state = 'active';
+  t.pct = 10;
+  t.speed = '11.2 MB/s';
+  t.time = '刚刚';
+  if (t.targets) {
+    t.targets.forEach(tg => {
+      if (tg.state === 'failed' && (!targetId || tg.id === targetId)) {
+        tg.state = 'sending';
+        tg.pct = 14;
+        tg.status = '14%';
+        tg.retryable = false;
+      }
+    });
+  }
+  expandedIds.delete(id);
+  renderFull({ flipBefore: before, promotedId: id, forceTrigger: true });
+}
+
+function simulateTimeout() {
+  const before = capturePositions();
+  const uid = 'sim-' + Date.now();
+  tasks.unshift({
+    id: uid, dir: 'send', kind: 'image', state: 'undelivered',
+    title: '白板草图_' + String(Math.floor(Math.random() * 90 + 10)) + '.png',
+    time: '刚刚',
+    targets: [
+      { id: 'mbair', name: 'MacBook Air', state: 'sent', status: '已接收', pct: 100 },
+      { id: 'ipad', name: 'iPad Pro', state: 'failed', reason: '暂未响应', legacyReason: '连接超时', pct: 12, retryable: true },
+    ]
+  });
+  dotAcknowledged = false;
+  justPoppedDot = true;
+  renderFull({ flipBefore: before, forceTrigger: true });
+  // Gently highlight newly arrived row
+  const newEl = document.querySelector(`[data-task-id="${uid}"]`);
+  if (newEl && mode === 'calm') {
+    newEl.classList.add('entering');
+  }
+}
+
+function toggleSlowMo() {
+  slowMo = !slowMo;
+  document.documentElement.style.setProperty('--m-scale', slowMo ? '2.8' : '1');
+  const btn = document.getElementById('btnSlowMo');
+  btn.classList.toggle('slow-on', slowMo);
+  btn.textContent = slowMo ? '⏱ 0.35× 慢放中' : '⏱ 1× 正常';
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const dark = root.getAttribute('data-theme') === 'dark';
+  root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  document.getElementById('btnTheme').textContent = dark ? '☾ 暗色' : '☀ 亮色';
+}
+
+// Boot
+loadScenario('mixed');
+rafId = requestAnimationFrame(tickFrame);
+</script>
+</body>
+</html>

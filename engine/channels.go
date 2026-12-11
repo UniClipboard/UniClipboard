@@ -102,12 +102,7 @@ func channelStoreErr(err error) *Error {
 func (e *Engine) channelBackend(id PluginID) *pluginBackend {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, b := range e.syncBackends {
-		if pb, ok := b.(*pluginBackend); ok && pb.id == id && pb.spec.ExternalChannels {
-			return pb
-		}
-	}
-	return nil
+	return e.pluginRegistry.channelBackend(id)
 }
 
 func (e *Engine) toChannel(c store.Channel) Channel {
@@ -190,8 +185,8 @@ func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Chann
 		}
 		return Channel{}, newErr(CodeUnavailable, "channel pairing could not complete")
 	}
-	e.pluginStartMu.Lock()
-	defer e.pluginStartMu.Unlock()
+	e.pluginRegistry.activation.Lock()
+	defer e.pluginRegistry.activation.Unlock()
 	if b.preparing.Load() {
 		return Channel{}, newErr(CodeUnavailable, "the backend changed during pairing")
 	}
@@ -208,7 +203,7 @@ func (b *pluginBackend) ResolveChannel(ctx context.Context, remote []byte) (stri
 	}
 	defer release()
 	b.e.mu.Lock()
-	enabled := b.e.life == LifecycleRunning && b.e.runtime == RuntimeActive && b.e.settings.Value.Sync.Enabled
+	enabled := b.e.lifecycle.life == LifecycleRunning && b.e.lifecycle.runtime == RuntimeActive && b.e.settings.value.Sync.Enabled
 	b.e.mu.Unlock()
 	if !enabled {
 		return "", nil
@@ -461,7 +456,7 @@ func (b *pluginBackend) AuthorizeChannel(ctx context.Context, channelID, mime st
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	policy := e.policyLocked(b.id)
-	return e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled &&
+	return e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.settings.value.Sync.Enabled &&
 		(mime == "" || allowsAny([]receivePart{{mime: mime}}, policy)), nil
 }
 

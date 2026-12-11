@@ -43,6 +43,7 @@ paths:
   - engine/hedge_receive.go
   - internal/wire/hedge.go
   - engine/relay.go
+  - engine/relay_state.go
   - engine/relay_shared.go
   - internal/relayclient/shared.go
   - internal/relaycrypto/crypto.go
@@ -54,7 +55,10 @@ paths:
   - engine/pluginbackend.go
   - engine/product_events.go
   - engine/transfer.go
+  - engine/engine.go
+  - engine/lifecycle.go
   - engine/submission.go
+  - engine/submission_registry.go
   - engine/backend.go
   - engine/image_file_sync.go
   - engine/receive.go
@@ -86,6 +90,7 @@ paths:
   - app/expo/targets/keyboard/
   - app/expo/ios-intents/
   - engine/plugins.go
+  - engine/plugin_registry.go
   - engine/observers.go
   - engine/audit.go
   - engine/audit_evidence.go
@@ -262,6 +267,14 @@ later enabled. An explicit destination policy is left unchanged. This prevents
 first-open eviction; it does not restore entries already removed from a previous
 import, and it does not change clean-install or Desktop policy.
 
+## Engine state ownership
+
+- The SDK entry points translate input into a private submission command. The submission registry owns request matching, retained results, and capacity and expiry of those results. Dispatch prepares targets, rechecks live sync settings before publication, and releases sends after publishing the result and any Operation reference. For public request IDs, callers can read this result through `GetSubmission`.
+- The clipboard component owns the observation version, active ticket, last completion, peer echo window, and per-peer automatic apply sequence. Observation and application acquire the clipboard admission lock before `Engine.mu`. Received and history applications share ticket issuance and completion. The receipt owns its application state and pin.
+- P2P, LAN Direct, Relay, and channel adapters use shared receive admission. The receive component owns in-flight deduplication claims, receipt slots, and receipt expiry. Publication takes `commitGate`, `publishMu`, the history writer lock when needed, then `Engine.mu`. It rechecks authorization and policy, selects a slot, writes durable success, and publishes the receipt before releasing readers.
+- The content store owns reservations, content references, and the shared budget calculation over transient bytes, the history ledger, and cached files. History plans durable record eviction using that budget and its cleanup policy. A history record, a receipt, and a lease can release their references independently.
+- The plugin registry owns the running instances, capability indexes, and per-instance directory locks. The activation lock serializes live start, replacement, and removal. Engine publishes successful changes with the matching settings and events under its state lock.
+
 ## Invariants
 
 - Processors and observers cannot change content. User-triggered Actions create new content.
@@ -328,9 +341,10 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 
 | Path | Responsibility |
 |---|---|
-| `engine/plugins.go`, `pipeline.go` | Processor/Action registration, staged policy, gate, timeout and rollback |
-| `engine/submission.go`, `types.go` | Submission API, device selection, idempotency and results |
-| `engine/content.go`, `engine/original_image.go` | Content leases, import and private original-image storage |
+| `engine/engine.go`, `lifecycle.go` | Call admission, lifecycle transitions, run and send cancellation, and shutdown |
+| `engine/plugin_registry.go`, `plugins.go`, `pipeline.go` | Plugin activation and capability indexes, staged processor policy, gate, timeout and rollback |
+| `engine/submission.go`, `submission_registry.go`, `types.go` | SDK input, private command, device selection, request matching and retained results |
+| `engine/content.go`, `engine/original_image.go` | Content leases, shared byte accounting, import and private original-image storage |
 | `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
 | `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
 | `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `engine/reconnect_catchup_state.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, pending requests, receive deduplication and clipboard checkpoint |
@@ -344,9 +358,9 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `internal/v1migration/testdata/`, `internal/v1migration/v1fixture/` | Embed the synthetic v3 data and reference image used to build legacy profiles for migration tests |
 | `engine/observers.go` | Bounded read-only notification dispatch |
 | `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
-| `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload, missing-chunk continuation, and shared receive assembly |
+| `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload and missing-chunk continuation |
 | `engine/relay_shared.go`, `internal/relayclient/shared.go` | Group dispatch admission, shared upload, and per-device Relay storage outcomes |
-| `engine/relay_catchup.go` | Mailbox queries, latest-only automatic catch-up, and manual refresh |
+| `engine/relay.go`, `relay_state.go`, `relay_catchup.go` | Mailbox client configuration, receive assembly, scans and manual refresh |
 | `engine/landirect_control.go`, `internal/session/landirect.go`, `internal/landirect/control.go` | LAN endpoint exchange, runtime candidates and authenticated control connections |
 | `engine/landirect_clip.go`, `internal/session/lan_clip.go`, `engine/peerrecv.go` | Ordinary clipboard framing, shared receive admission and LAN result lookup |
 | `engine/landirect.go`, `engine/landirect_source.go`, `internal/landirect/`, `internal/wire/landirect.go` | File offer, receipt recovery, transfer progress, verified pull and resume |

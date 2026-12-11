@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"slices"
 
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
@@ -26,8 +25,8 @@ type externalReplacement struct {
 // class. The previous executables are restarted if preparation or commit fails.
 // The caller's installation transaction owns rollback of its persisted pin.
 func (e *Engine) ReplaceExternalPlugins(ctx context.Context, instances []PluginInstance, commit func() error) (failure error) {
-	e.pluginStartMu.Lock()
-	defer e.pluginStartMu.Unlock()
+	e.pluginRegistry.activation.Lock()
+	defer e.pluginRegistry.activation.Unlock()
 	release, gateErr := e.enter(ctx)
 	if gateErr != nil {
 		return gateErr
@@ -37,7 +36,7 @@ func (e *Engine) ReplaceExternalPlugins(ctx context.Context, instances []PluginI
 		return newErr(CodeInvalidArgument, "plugin replacements and an installation commit are required")
 	}
 	e.mu.Lock()
-	ready := e.life == LifecycleRunning && !e.stopReq && !e.closing
+	ready := e.lifecycle.life == LifecycleRunning && !e.lifecycle.stopReq && !e.lifecycle.closing
 	e.mu.Unlock()
 	if !ready {
 		return newErr(CodeInvalidState, "the engine is not running")
@@ -57,7 +56,7 @@ func (e *Engine) ReplaceExternalPlugins(ctx context.Context, instances []PluginI
 		}
 		seen[id] = true
 		e.mu.Lock()
-		old := e.pluginInstances[id]
+		old := e.pluginRegistry.instances[id]
 		e.mu.Unlock()
 		source, ok := old.(interface {
 			ReplacementSource() (pluginproc.Spec, pluginproc.Options, plugin.Config)
@@ -153,22 +152,7 @@ func (e *Engine) publishExternalReplacements(changes []externalReplacement) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, change := range changes {
-		e.plugins[slices.Index(e.plugins, change.old)] = change.next
-		e.pluginInstances[change.id] = change.next
-		if change.nextBackend != nil {
-			e.syncBackends[slices.Index(e.syncBackends, syncBackend(change.oldBackend))] = change.nextBackend
-			change.nextBackend.preparing.Store(false)
-		} else {
-			// Cue matching can still read the previous action list outside mu.
-			e.actions = slices.DeleteFunc(slices.Clone(e.actions), func(a *pipelineAction) bool { return a.plugin.id == change.id })
-			if a, ok := change.next.(plugin.Actor); ok {
-				e.registerActions(change.next.Spec(), a)
-			}
-			e.enrichers = slices.DeleteFunc(e.enrichers, func(pe *pipelineEnricher) bool { return pe.id == change.id })
-			if enr, ok := change.next.(plugin.Enricher); ok {
-				e.registerEnricher(change.next.Spec(), enr)
-			}
-		}
+		e.pluginRegistry.replaceStarted(change, e.perf)
 	}
 	if len(changes) > 0 {
 		e.commitLocked(EventCapabilities, EventDevices)

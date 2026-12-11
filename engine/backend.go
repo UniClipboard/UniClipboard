@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -116,7 +117,7 @@ type syncBackend interface {
 // share it, so their targets end up in one operation.
 type dispatchHost struct {
 	e            *Engine
-	req          SubmitRequest
+	req          submissionCommand
 	hash         [sha256.Size]byte
 	c            *contentObj
 	traceID      string
@@ -129,19 +130,19 @@ func (h *dispatchHost) Register(keys []targetKey) *Error {
 	e := h.e
 	e.mu.Lock()
 	if h.op == nil {
-		o, _, err := e.newOpLocked(OperationSend, h.req.RequestID, h.hash, PhaseQueued)
+		o, _, err := e.newOpLocked(OperationSend, h.req.requestID, h.hash, PhaseQueued)
 		if err != nil {
 			e.mu.Unlock()
 			return err
 		}
-		o.manual = h.req.Origin == OriginExplicit && h.req.action == nil && !h.req.restored
+		o.manual = h.req.origin == OriginExplicit && h.req.action == nil && !h.req.restored
 		o.kind = diagnosticKind(h.c)
 		o.traceID = h.traceID
 		o.attemptID = h.attemptID
 		if h.req.history != "" {
 			o.op.HistoryID = h.req.history
 		}
-		if entry := e.submissions[h.req.RequestID]; entry != nil {
+		if entry := e.submissions.get(h.req.requestID); entry != nil {
 			o.cancel = entry.cancel
 		}
 		o.content, o.open = h.c, true // the operation takes over the dispatch reference
@@ -323,6 +324,45 @@ func (d *submissionDispatch) offer(h *dispatchHost, submit func(backendHost) (bo
 	return result.queued, result.err
 }
 
+// validatePolicy rechecks the prepared send against the live settings at commit.
+func (d *submissionDispatch) validatePolicy(current Settings, disp SyncDisposition, results []BackendSubmissionResult, syncErr *Error) (SyncDisposition, *Error, *Error) {
+	switch {
+	case !current.Sync.Enabled:
+		for i := range results {
+			results[i].Disposition, results[i].Error = BackendDisabled, nil
+		}
+		return SyncDisabled, syncErr, newErr(CodeSyncDisabled, "sync is paused")
+	case current.Sync != d.settings.Sync || current.Limits != d.settings.Limits ||
+		!maps.Equal(current.BackendPolicies, d.settings.BackendPolicies):
+		failure := retryable(newErr(CodeConflict, "sync policy changed during preparation"))
+		for i := range results {
+			if results[i].Disposition == BackendQueued {
+				results[i].Disposition, results[i].Error = BackendFailed, cloneError(failure)
+			}
+		}
+		return SyncFailed, failure, failure
+	}
+	return disp, syncErr, nil
+}
+
+// publishLocked resolves the operation reserved by registering targets during
+// preparation. The caller holds Engine.mu and publishes history first.
+func (d *submissionDispatch) publishLocked(e *Engine, id RequestID, history HistoryID, failure *Error) {
+	op := e.ops.reqs[id]
+	if op == nil || !op.unpublished {
+		return
+	}
+	if failure != nil {
+		e.ops.drop(op)
+		return
+	}
+	op.op.HistoryID = history
+	d.targets = d.host.pendingAudit
+	d.host.pendingAudit = nil
+	op.unpublished = false
+	e.operationChangedLocked(op)
+}
+
 func (d *submissionDispatch) finish(failure *Error) {
 	if failure == nil && len(d.targets) > 0 {
 		d.host.recordRegistration(d.targets)
@@ -342,7 +382,7 @@ func (d *submissionDispatch) finish(failure *Error) {
 func (e *Engine) selectBackends(ids []PluginID) []syncBackend {
 	e.mu.Lock()
 	var out []syncBackend
-	for _, b := range e.syncBackends {
+	for _, b := range e.pluginRegistry.syncBackends {
 		if len(ids) == 0 || containsID(ids, b.ID()) {
 			out = append(out, b)
 		}
@@ -385,11 +425,11 @@ func fileTooLarge(set sendSet, max int64) bool {
 // cancelled). Otherwise the per-backend results and the aggregate follow
 // 0007 §4: any queued backend makes the commit queued; else the first of
 // disabled, not requested, no backend, failed, no targets, policy filtered.
-func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
+func (e *Engine) dispatchProcessed(ctx context.Context, req submissionCommand, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
 	return e.prepareDispatch(ctx, req, hash, processed, traceID, attemptID, nil)
 }
 
-func (e *Engine) prepareDispatch(ctx context.Context, req SubmitRequest, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string, preparation *submissionDispatch) (id OperationID, disp SyncDisposition, results []BackendSubmissionResult, syncErr, commitFail *Error) {
+func (e *Engine) prepareDispatch(ctx context.Context, req submissionCommand, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string, preparation *submissionDispatch) (id OperationID, disp SyncDisposition, results []BackendSubmissionResult, syncErr, commitFail *Error) {
 	e.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		e.mu.Unlock()
@@ -399,14 +439,14 @@ func (e *Engine) prepareDispatch(ctx context.Context, req SubmitRequest, hash [s
 		e.mu.Unlock()
 		return "", "", nil, nil, err
 	}
-	settings := e.settings.Value
+	settings := e.settings.value
 	syncSettings := settings.Sync
 	if preparation != nil {
 		settings = settings.clone()
 		preparation.settings = settings
 	}
 	var workContext context.Context
-	if entry := e.submissions[req.RequestID]; entry != nil && entry.cancel != nil {
+	if entry := e.submissions.get(req.requestID); entry != nil && entry.cancel != nil {
 		workContext = ctx
 	}
 	e.mu.Unlock()
@@ -414,12 +454,12 @@ func (e *Engine) prepareDispatch(ctx context.Context, req SubmitRequest, hash [s
 	if req.localOnly {
 		return "", SyncNotRequested, nil, nil, nil
 	}
-	backends := e.selectBackends(req.BackendIDs)
+	backends := e.selectBackends(req.backendIDs)
 
 	switch {
 	case !syncSettings.Enabled:
 		return "", SyncDisabled, initialBackendResults(backends, BackendDisabled), nil, nil
-	case (req.Origin == OriginClipboard || req.Origin == originAutomatic) && !syncSettings.Automatic:
+	case (req.origin == OriginClipboard || req.origin == originAutomatic) && !syncSettings.Automatic:
 		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
 	case !processed.policy.Sync:
 		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
@@ -428,7 +468,7 @@ func (e *Engine) prepareDispatch(ctx context.Context, req SubmitRequest, hash [s
 		return e.dispatchLAN(ctx, h, backends, backendView{workContext: workContext}, preparation)
 	case directoryReference(processed.c) && !processed.crossNetworkFileBlocked && processed.directoryPreparationErr == nil:
 		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
-	case req.Origin != OriginExplicit && (processed.crossNetworkFileBlocked || crossNetworkFilesTooLarge(processed.c.parts, syncSettings.CrossNetworkFileMaxBytes)):
+	case req.origin != OriginExplicit && (processed.crossNetworkFileBlocked || crossNetworkFilesTooLarge(processed.c.parts, syncSettings.CrossNetworkFileMaxBytes)):
 		processed.crossNetworkFileBlocked = true
 		return "", SyncPolicyFilter, initialBackendResults(backends, BackendAutoFileTooLarge), nil, nil
 	case processed.directoryPreparationErr != nil:
@@ -475,9 +515,7 @@ func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatch
 	}
 
 	c, cs := host.c, e.cs
-	cs.mu.Lock()
-	c.refs++ // dispatch owns a reference until an operation takes it over
-	cs.mu.Unlock()
+	cs.retain(c) // dispatch owns a reference until an operation takes it over
 	view := backendView{
 		workContext:      workContext,
 		traceCtx:         e.inheritTrace(context.Background(), ctx),
@@ -485,8 +523,8 @@ func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatch
 		tsMs:             time.Now().UnixMilli(),
 		sendSeq:          sendSeq,
 		reconnectCatchup: processed.reconnectCatchup,
-		devices:          host.req.DeviceIDs,
-		manual:           host.req.Origin == OriginExplicit,
+		devices:          host.req.deviceIDs,
+		manual:           host.req.origin == OriginExplicit,
 	}
 	results := make([]BackendSubmissionResult, 0, len(backends))
 	for _, b := range backends {

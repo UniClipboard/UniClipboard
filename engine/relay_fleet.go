@@ -41,7 +41,7 @@ func (r *relayCoordinator) fleetAuth() OfficialRelayAuthProvider {
 
 func (r *relayCoordinator) directory(ctx context.Context, refresh bool) (string, []string, bool) {
 	r.mu.Lock()
-	enabled := r.active && r.fleetEnabled
+	enabled := r.control.active && r.control.fleetEnabled
 	r.mu.Unlock()
 	if !enabled {
 		return "", nil, false
@@ -110,28 +110,28 @@ func (r *relayCoordinator) makeClient(origin, accessKey string) (*relayclient.Cl
 func (r *relayCoordinator) clientForOrigin(origin string) *relayclient.Client {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.active {
+	if !r.control.active {
 		return nil
 	}
-	if cli := r.clients[origin]; cli != nil {
+	if cli := r.control.clients[origin]; cli != nil {
 		return cli
 	}
 	cli, err := r.makeClient(origin, "")
 	if err != nil {
 		return nil
 	}
-	r.clients[origin] = cli
+	r.control.clients[origin] = cli
 	return cli
 }
 
 func (r *relayCoordinator) startMailboxLocked(cli *relayclient.Client, id string) *relayMailbox {
-	ctx, cancel := context.WithCancel(r.runCtx)
+	ctx, cancel := context.WithCancel(r.control.runCtx)
 	mb := &relayMailbox{
 		client: cli, id: id, ctx: ctx, cancel: cancel,
 		initialScan: make(chan struct{}), authWake: make(chan struct{}, 1),
 		deferredLive: make(map[string]int64),
 	}
-	r.mailboxes[cli.Origin()] = mb
+	r.control.mailboxes[cli.Origin()] = mb
 	r.requestMailboxScanLocked("startup")
 	r.wg.Go(func() { r.runLoop(mb) })
 	return mb
@@ -144,10 +144,10 @@ func (r *relayCoordinator) ensureMailbox(cli *relayclient.Client) *relayMailbox 
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.active || r.clients[cli.Origin()] != cli {
+	if !r.control.active || r.control.clients[cli.Origin()] != cli {
 		return nil
 	}
-	if mb := r.mailboxes[cli.Origin()]; mb != nil {
+	if mb := r.control.mailboxes[cli.Origin()]; mb != nil {
 		return mb
 	}
 	return r.startMailboxLocked(cli, id)
@@ -155,14 +155,14 @@ func (r *relayCoordinator) ensureMailbox(cli *relayclient.Client) *relayMailbox 
 
 func (r *relayCoordinator) wakeFleet() {
 	select {
-	case r.fleetWake <- struct{}{}:
+	case r.control.fleetWake <- struct{}{}:
 	default:
 	}
 }
 
 func (r *relayCoordinator) preferredRelayOrigin(recommended string, trusted []string) string {
 	r.mu.Lock()
-	unhealthy := time.Now().Before(r.unhealthy[recommended])
+	unhealthy := time.Now().Before(r.control.unhealthy[recommended])
 	r.mu.Unlock()
 	if !unhealthy && relayclient.ValidateOfficialPeerOrigin(recommended, trusted) == nil {
 		return recommended
@@ -202,7 +202,7 @@ func (r *relayCoordinator) runRelayFleet(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
-		case <-r.fleetWake:
+		case <-r.control.fleetWake:
 		}
 	}
 }
@@ -234,12 +234,12 @@ func (r *relayCoordinator) reconcileFleetMailbox(ctx context.Context, origin str
 	}
 	if !allowed && deadline != 0 && time.Now().UnixMilli() >= deadline {
 		r.mu.Lock()
-		if mb := r.mailboxes[origin]; mb != nil && mb.client != r.client {
-			delete(r.mailboxes, origin)
+		if mb := r.control.mailboxes[origin]; mb != nil && mb.client != r.control.client {
+			delete(r.control.mailboxes, origin)
 			mb.cancel()
 		}
-		if r.origin != origin {
-			delete(r.clients, origin)
+		if r.control.origin != origin {
+			delete(r.control.clients, origin)
 		}
 		r.mu.Unlock()
 		return
@@ -258,8 +258,8 @@ func (r *relayCoordinator) reconcileFleetMailbox(ctx context.Context, origin str
 
 func (r *relayCoordinator) mailboxForEnvelope(env relaycrypto.Envelope) *relayMailbox {
 	r.mu.Lock()
-	mailboxes := make([]*relayMailbox, 0, len(r.mailboxes))
-	for _, mb := range r.mailboxes {
+	mailboxes := make([]*relayMailbox, 0, len(r.control.mailboxes))
+	for _, mb := range r.control.mailboxes {
 		mailboxes = append(mailboxes, mb)
 	}
 	r.mu.Unlock()
@@ -294,7 +294,7 @@ func (r *relayCoordinator) provideFleetRelayProfile(peerID string, multiOrigin b
 		return plugin.RelayProfile{}, false
 	}
 	r.mu.Lock()
-	mb := r.mailboxes[cli.Origin()]
+	mb := r.control.mailboxes[cli.Origin()]
 	r.mu.Unlock()
 	if mb == nil {
 		return plugin.RelayProfile{}, false
@@ -345,15 +345,15 @@ func (r *relayCoordinator) onFleetRelayProfile(peerID string, prof plugin.RelayP
 }
 
 func (r *relayCoordinator) applyPendingRelayProfiles(trusted []string) {
-	r.profileMu.Lock()
+	r.control.profileMu.Lock()
 	cli, _, _, active := r.snapshotClient()
 	if !active {
-		r.profileMu.Unlock()
+		r.control.profileMu.Unlock()
 		return
 	}
 	r.mu.Lock()
-	pending := r.pendingProfiles
-	r.pendingProfiles = make(map[string]store.RelayRoute)
+	pending := r.control.pendingProfiles
+	r.control.pendingProfiles = make(map[string]store.RelayRoute)
 	r.mu.Unlock()
 	var changed []string
 	for _, route := range pending {
@@ -361,7 +361,7 @@ func (r *relayCoordinator) applyPendingRelayProfiles(trusted []string) {
 			changed = append(changed, route.DeviceID)
 		}
 	}
-	r.profileMu.Unlock()
+	r.control.profileMu.Unlock()
 	for _, id := range changed {
 		r.e.deviceChanged(id)
 	}

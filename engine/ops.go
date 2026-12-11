@@ -85,8 +85,8 @@ func (t *opTable) list() []Operation {
 func (e *Engine) newOpLocked(kind OperationKind, req RequestID, hash [sha256.Size]byte, phase Phase) (o *opEntry, existing bool, err *Error) {
 	now := time.Now()
 	e.ops.prune(now, e.res.OperationTTL)
-	e.pruneSubmissionsLocked(now)
-	if submission := e.submissions[req]; submission != nil && (kind != OperationSend || submission.hash != hash) {
+	e.submissions.prune(now, e.res.SubmissionTTL)
+	if submission := e.submissions.get(req); submission != nil && (kind != OperationSend || submission.hash != hash) {
 		return nil, false, newErr(CodeConflict, "this RequestID was used for a different request")
 	}
 	if old := e.ops.reqs[req]; old != nil {
@@ -109,7 +109,7 @@ func (e *Engine) newOpLocked(kind OperationKind, req RequestID, hash [sha256.Siz
 		e.ops.drop(oldest)
 	}
 	ms := now.UnixMilli()
-	o = &opEntry{hash: hash, unpublished: kind == OperationSend && e.submissions[req] != nil, op: Operation{ID: OperationID(e.newID()), RequestID: req, Kind: kind,
+	o = &opEntry{hash: hash, unpublished: kind == OperationSend && e.submissions.get(req) != nil, op: Operation{ID: OperationID(e.newID()), RequestID: req, Kind: kind,
 		CreatedAtMs: ms, UpdatedAtMs: ms, Phase: phase}}
 	e.ops.byID[o.op.ID] = o
 	e.ops.reqs[req] = o

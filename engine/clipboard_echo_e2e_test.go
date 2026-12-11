@@ -205,7 +205,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 		eventually(t, "clipboard observation is admitted", func() bool {
 			phone.e.mu.Lock()
 			defer phone.e.mu.Unlock()
-			return phone.e.obs.seq == observation.Sequence
+			return phone.e.clipboard.observation.seq == observation.Sequence
 		})
 		send(t, mac, phone, remoteLease, phoneID)
 		got := <-done

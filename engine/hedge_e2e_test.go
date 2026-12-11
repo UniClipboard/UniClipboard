@@ -483,7 +483,7 @@ func TestPhase1EngineNode(t *testing.T) {
 				answer.Ready = bd.State == "authorized" && bd.Connection == Connected
 				answer.RelayReady = bd.RelayRouteReady
 			}
-			for _, b := range e.peerProcs {
+			for _, b := range e.pluginRegistry.peerBackends {
 				for _, s := range b.liveTargets() {
 					if s.peerID == cmd.Peer {
 						answer.Connection = s.conn
@@ -550,11 +550,11 @@ func TestPhase1EngineNode(t *testing.T) {
 				}
 			}
 		case "wake":
-			for _, b := range e.peerProcs {
+			for _, b := range e.pluginRegistry.peerBackends {
 				b.wakePeer(cmd.Peer)
 			}
 		case "probe_peer":
-			for _, b := range e.peerProcs {
+			for _, b := range e.pluginRegistry.peerBackends {
 				statuses, _, err := b.probePeers(ctx, []string{cmd.Peer})
 				labMust(t, err)
 				if len(statuses) == 1 {
@@ -680,15 +680,15 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 	ctx := context.Background()
 	var out labReply
 	e.mu.Lock()
-	out.Claims, out.SendWorkers = len(e.hedgeReceives), e.onlineRelaySends
+	out.Claims, out.SendWorkers = len(e.receives.hedged), e.onlineRelaySends
 	e.mu.Unlock()
 	e.relay.mu.Lock()
-	out.Assemblies = len(e.relay.assemblies)
+	out.Assemblies = len(e.relay.receives.assemblies)
 	e.relay.mu.Unlock()
-	for _, b := range e.peerProcs {
-		b.rx.mu.Lock()
-		out.Pending += len(b.rx.m)
-		b.rx.mu.Unlock()
+	for _, b := range e.pluginRegistry.peerBackends {
+		b.receives.mu.Lock()
+		out.Pending += len(b.receives.m)
+		b.receives.mu.Unlock()
 	}
 	nodes, _ := os.ReadDir(e.recvDir())
 	out.Temp = len(nodes)

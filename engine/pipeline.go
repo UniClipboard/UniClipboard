@@ -250,7 +250,7 @@ func (e *Engine) processContent(ctx context.Context, event pipelineEvent, c *con
 			e.cs.unref(w.c)
 		}
 	}()
-	for _, p := range e.processors {
+	for _, p := range e.pluginRegistry.processors {
 		if !slices.Contains(p.events, event) {
 			continue
 		}

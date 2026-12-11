@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unicode/utf8"
 
@@ -133,10 +134,73 @@ type contentStore struct {
 	gone     tomb
 	stored   int64
 	readers  map[*ContentReader]struct{}
+
+	historyBytes *atomic.Int64
+	limit        atomic.Int64
+	ceiling      int64
+	importFloor  int64
 }
 
-func newContentStore() *contentStore {
-	return &contentStore{contents: map[ContentID]*contentObj{}, leases: map[LeaseID]*leaseRec{}, readers: map[*ContentReader]struct{}{}}
+func newContentStore(historyBytes *atomic.Int64, ceiling, floor, limit int64) *contentStore {
+	cs := &contentStore{
+		contents: map[ContentID]*contentObj{}, leases: map[LeaseID]*leaseRec{}, readers: map[*ContentReader]struct{}{},
+		historyBytes: historyBytes, ceiling: ceiling, importFloor: floor,
+	}
+	cs.limit.Store(limit)
+	return cs
+}
+
+func (cs *contentStore) storageLimit() int64 {
+	return max(min(cs.limit.Load(), cs.ceiling), cs.importFloor)
+}
+
+func (cs *contentStore) cachedBytes() int64 {
+	if cs.cache == nil {
+		return 0
+	}
+	return cs.cache.bytes.Load()
+}
+
+func (cs *contentStore) availableLocked() int64 {
+	return cs.storageLimit() - cs.stored - cs.historyBytes.Load() - cs.cachedBytes()
+}
+
+// storageNeeded calculates the additional bytes a write needs. A history
+// commit can credit the staged content it is about to replace.
+func (cs *contentStore) storageNeeded(n int64, staged *contentObj) int64 {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	available := cs.availableLocked()
+	if staged != nil {
+		available += staged.owned
+	}
+	return n - available
+}
+
+func (cs *contentStore) tryReserve(n int64) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if n > cs.availableLocked() {
+		return false
+	}
+	cs.stored += n
+	return true
+}
+
+func (cs *contentStore) releaseStored(n int64) {
+	cs.mu.Lock()
+	cs.stored -= n
+	cs.mu.Unlock()
+}
+
+func (cs *contentStore) retainLocked(c *contentObj) {
+	c.refs++
+}
+
+func (cs *contentStore) retain(c *contentObj) {
+	cs.mu.Lock()
+	cs.retainLocked(c)
+	cs.mu.Unlock()
 }
 
 // unrefLocked drops one reference; at zero the content is forgotten and its
@@ -269,7 +333,7 @@ func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHan
 
 func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHandle, error) {
 	e.mu.Lock()
-	lim := e.settings.Value.Limits
+	lim := e.settings.value.Limits
 	e.mu.Unlock()
 
 	if in.SourceApplication.Validate() != nil {
@@ -334,13 +398,10 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 		if _, isDirectory := in.Files[0].Source.(DirectorySource); !isDirectory {
 			if _, err := png.DecodeConfig(bytes.NewReader(in.FileImagePNG)); err == nil {
 				size := int64(len(in.FileImagePNG))
-				cs.mu.Lock()
-				if cs.stored+e.hist.bytes.Load()+e.cachedBytes()+size <= e.managedStorageLimit() {
-					cs.stored += size
+				if cs.tryReserve(size) {
 					owned += size
 					fileImagePNG = in.FileImagePNG
 				}
-				cs.mu.Unlock()
 			}
 		}
 	}
@@ -353,9 +414,7 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 			if len(c.cached) > 0 {
 				e.cache.release(c.cached)
 			}
-			cs.mu.Lock()
-			cs.stored -= owned
-			cs.mu.Unlock()
+			cs.releaseStored(owned)
 			if c.dir != "" {
 				_ = os.RemoveAll(c.dir)
 			}
@@ -506,7 +565,7 @@ func (e *Engine) RetainContent(ctx context.Context, id ContentID) (ContentHandle
 		}
 		return ContentHandle{}, newErr(CodeNotFound, "no such content")
 	}
-	c.refs++
+	cs.retainLocked(c)
 	lease := LeaseID(e.newID())
 	cs.leases[lease] = &leaseRec{c: c}
 	return ContentHandle{Content: cs.descriptor(c), LeaseID: lease}, nil
@@ -655,7 +714,7 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 		cs.mu.Unlock()
 		return nil, perr
 	}
-	c.refs++
+	cs.retainLocked(c)
 	cs.mu.Unlock()
 
 	rc, oerr := e.openPart(ctx, p)
@@ -745,7 +804,7 @@ func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) 
 		e.cs.mu.Unlock()
 		return "", newErr(CodeUnsupported, "this file has no host reference")
 	}
-	c.refs++
+	e.cs.retainLocked(c)
 	e.cs.mu.Unlock()
 	defer e.cs.unref(c)
 	reader, oerr := e.openPart(ctx, p)

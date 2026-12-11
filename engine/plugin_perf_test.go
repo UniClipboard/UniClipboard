@@ -36,10 +36,10 @@ func (f fakeBuiltinPlugin) Close(context.Context) error                         
 
 func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 	e := &Engine{
-		pluginInstances: map[PluginID]plugin.Plugin{
+		pluginRegistry: pluginRegistry{instances: map[PluginID]plugin.Plugin{
 			"ext.ocr":         fakeProcPlugin{id: "ext.ocr", pid: 4242},
 			"builtin.preview": fakeBuiltinPlugin{id: "builtin.preview"},
-		},
+		}},
 		perf: newPluginPerfTracker(),
 	}
 

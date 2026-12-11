@@ -29,7 +29,7 @@ func pipelineInput(t *testing.T, e *Engine, text string) *contentObj {
 func TestPipelineAtomicPatchesAndOwnership(t *testing.T) {
 	n := newContentNode(t, nil)
 	var ended *processingContext
-	n.e.processors = []*pipelineProcessor{
+	n.e.pluginRegistry.processors = []*pipelineProcessor{
 		newPipelineProcessor("example.first", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
 			ended = c
 			if err := c.AddTag("keep"); err != nil {
@@ -82,7 +82,7 @@ func TestPipelineAtomicPatchesAndOwnership(t *testing.T) {
 
 func TestPipelineIgnoredMethodFailureRollsBackPatch(t *testing.T) {
 	n := newContentNode(t, nil)
-	n.e.processors = []*pipelineProcessor{
+	n.e.pluginRegistry.processors = []*pipelineProcessor{
 		newPipelineProcessor("example.invalid", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
 			if err := c.SetPersist(false); err != nil {
 				return err
@@ -103,7 +103,7 @@ func TestPipelineIgnoredMethodFailureRollsBackPatch(t *testing.T) {
 
 func TestPipelineCannotChangeContent(t *testing.T) {
 	n := newContentNode(t, nil)
-	n.e.processors = []*pipelineProcessor{
+	n.e.pluginRegistry.processors = []*pipelineProcessor{
 		newPipelineProcessor("example.tagger", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
 			if !strings.Contains(c.Item().Text, "@") {
 				return nil
@@ -135,11 +135,11 @@ func TestPipelineCannotChangeContent(t *testing.T) {
 func TestPipelineIngressesProcessBeforeDispatch(t *testing.T) {
 	a, b := newContentNode(t, withHost), newContentNode(t, nil)
 	var captured, receivedCalls atomic.Int32
-	a.e.processors = []*pipelineProcessor{newPipelineProcessor("example.capture", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
+	a.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.capture", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
 		captured.Add(1)
 		return c.AddTag("captured")
 	})}
-	b.e.processors = []*pipelineProcessor{newPipelineProcessor("example.receive", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
+	b.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.receive", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
 		receivedCalls.Add(1)
 		if c.Item().Origin.kind != "remote_device" || c.Item().Origin.deviceID != DeviceID(a.e.ident.DeviceID()) {
 			t.Error("unauthenticated receive origin")
@@ -177,7 +177,7 @@ func TestPipelineIngressesProcessBeforeDispatch(t *testing.T) {
 func TestPipelineProcessesLocalChangesWithSyncDisabled(t *testing.T) {
 	n := newContentNode(t, withHost)
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.local", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.local", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
 		calls.Add(1)
 		return c.AddTag("local")
 	})}
@@ -201,7 +201,7 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 	n := newContentNode(t, nil)
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.once", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, c *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.once", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, c *processingContext) error {
 		if calls.Add(1) == 1 {
 			close(entered)
 		}
@@ -270,7 +270,7 @@ func TestPipelineCoalescesConcurrentSubmissions(t *testing.T) {
 func TestPipelineSuspendDiscardsLatePatch(t *testing.T) {
 	n := newContentNode(t, nil)
 	entered := make(chan struct{})
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.late", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, c *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.late", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, c *processingContext) error {
 		close(entered)
 		<-ctx.Done()
 		return c.AddTag("late")
@@ -302,7 +302,7 @@ func TestPipelineFaultsDiscardWholePatch(t *testing.T) {
 				o.Settings.Limits = Limits{MaxFileBytes: 64, MaxTotalBytes: 64}
 				o.Resources.MaxStoredBytes = 64
 			})
-			n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.fault", []pipelineEvent{pipelineCaptured}, true, func(ctx context.Context, c *processingContext) error {
+			n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.fault", []pipelineEvent{pipelineCaptured}, true, func(ctx context.Context, c *processingContext) error {
 				if err := c.SetPersist(false); err != nil {
 					return err
 				}
@@ -334,7 +334,7 @@ func TestPipelineReceiveRechecksAdmissionAfterProcessing(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			a, b := newContentNode(t, nil), newContentNode(t, nil)
 			entered, proceed, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
-			b.e.processors = []*pipelineProcessor{newPipelineProcessor("example.receive", []pipelineEvent{pipelineReceived}, false, func(ctx context.Context, c *processingContext) error {
+			b.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.receive", []pipelineEvent{pipelineReceived}, false, func(ctx context.Context, c *processingContext) error {
 				close(entered)
 				defer close(finished)
 				select {
@@ -389,14 +389,14 @@ func TestPipelineSetSyncOverridesButBlockSyncDoesNot(t *testing.T) {
 			return nil
 		})
 	}
-	n.e.processors = []*pipelineProcessor{setSync("example.off", false, false, false), setSync("example.on", true, false, false)}
+	n.e.pluginRegistry.processors = []*pipelineProcessor{setSync("example.off", false, false, false), setSync("example.on", true, false, false)}
 	out, err := n.e.processContent(bg, pipelineCaptured, pipelineInput(t, n.e, "a"), pipelineOrigin{kind: "explicit"})
 	if err != nil || !out.policy.Sync {
 		t.Fatalf("a later SetSync(true) must win: %+v %v", out, err)
 	}
 	n.e.cs.unref(out.c)
 
-	n.e.processors = []*pipelineProcessor{setSync("example.lock", false, true, true), setSync("example.on", true, false, false)}
+	n.e.pluginRegistry.processors = []*pipelineProcessor{setSync("example.lock", false, true, true), setSync("example.on", true, false, false)}
 	out, err = n.e.processContent(bg, pipelineCaptured, pipelineInput(t, n.e, "b"), pipelineOrigin{kind: "explicit"})
 	if err != nil || out.policy.Sync {
 		t.Fatalf("block_sync must not be lifted by a later processor: %+v %v", out, err)

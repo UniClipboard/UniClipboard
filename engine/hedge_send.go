@@ -45,25 +45,25 @@ func (b *peerProcBackend) hedgeAuthorized(s session) bool {
 	if !ok || !bridge.HedgeAvailable(s.peerID, s.conn) || !b.syncEnabled(s.peerID) {
 		return false
 	}
-	b.am.Lock()
-	current := b.sess[s.conn]
+	b.authority.mu.Lock()
+	current := b.authority.sessions[s.conn]
 	active := current != nil && current.connected && current.ended.IsZero() && current.peerID == s.peerID && current.trustRev == s.trustRev
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 	rev, trusted := b.trustRevision(s.peerID)
 	b.e.mu.Lock()
-	enabled := b.e.life == LifecycleRunning && b.e.runtime == RuntimeActive && b.e.settings.Value.Sync.Enabled
+	enabled := b.e.lifecycle.life == LifecycleRunning && b.e.lifecycle.runtime == RuntimeActive && b.e.settings.value.Sync.Enabled
 	b.e.mu.Unlock()
 	return enabled && active && trusted && rev == s.trustRev
 }
 
 func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeControl) {
-	b.am.Lock()
-	cur := b.sess[conn]
+	b.authority.mu.Lock()
+	cur := b.authority.sessions[conn]
 	var s session
 	if cur != nil {
 		s = *cur
 	}
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 	if s.peerID != peer || !b.hedgeAuthorized(s) {
 		return
 	}
@@ -104,9 +104,7 @@ func (e *Engine) startOnlineRelaySend(c *contentObj) bool {
 		return false
 	}
 	e.onlineRelaySends++
-	e.cs.mu.Lock()
-	c.refs++
-	e.cs.mu.Unlock()
+	e.cs.retain(c)
 	return true
 }
 
@@ -362,7 +360,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 func (b *peerProcBackend) peerDeliveryAuthorized(s session) bool {
 	rev, ok := b.trustRevision(s.peerID)
 	b.e.mu.Lock()
-	enabled := b.e.life == LifecycleRunning && b.e.runtime == RuntimeActive && b.e.settings.Value.Sync.Enabled
+	enabled := b.e.lifecycle.life == LifecycleRunning && b.e.lifecycle.runtime == RuntimeActive && b.e.settings.value.Sync.Enabled
 	b.e.mu.Unlock()
 	return enabled && ok && rev == s.trustRev && b.syncEnabled(s.peerID)
 }

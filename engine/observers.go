@@ -93,11 +93,15 @@ func (o *pipelineObserver) close() {
 // notifyObservers queues one event per ID for every subscribed observer.
 // It never blocks and takes no engine lock.
 func (e *Engine) notifyObservers(kind string, ids ...string) {
-	if len(e.observers) == 0 {
+	e.pluginRegistry.notifyObservers(kind, ids...)
+}
+
+func (r *pluginRegistry) notifyObservers(kind string, ids ...string) {
+	if len(r.observers) == 0 {
 		return
 	}
 	at := time.Now().UnixMilli()
-	for _, o := range e.observers {
+	for _, o := range r.observers {
 		if !slices.Contains(o.events, kind) {
 			continue
 		}
@@ -110,9 +114,9 @@ func (e *Engine) notifyObservers(kind string, ids ...string) {
 	}
 }
 
-func (e *Engine) stopObservers() {
-	for _, o := range e.observers {
+func (r *pluginRegistry) stopObservers() {
+	for _, o := range r.observers {
 		o.close()
 	}
-	e.observers = nil
+	r.observers = nil
 }

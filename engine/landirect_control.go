@@ -96,12 +96,12 @@ func (c *lanLocalConnection) writeFrame(ctx context.Context, frame any) error {
 func (e *Engine) reconcileLAN(networkChanged bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		l := b.lan
 		if l == nil || l.endpoints == nil {
 			continue
 		}
-		enabled := e.life == LifecycleRunning && e.netUp && e.settings.Value.Sync.Enabled && e.settings.Value.Sync.LanDirect.Enabled
+		enabled := e.lifecycle.life == LifecycleRunning && e.lifecycle.netUp && e.settings.value.Sync.Enabled && e.settings.value.Sync.LanDirect.Enabled
 		l.mu.Lock()
 		rt := l.local
 		if rt != nil {
@@ -138,14 +138,14 @@ func (l *lanCoordinator) startControlLocked() {
 		if !ok || !l.b.e.startPeerWork() {
 			return
 		}
-		defer l.b.e.opWG.Done()
+		defer l.b.e.lifecycle.opWG.Done()
 		conn := l.attachLocal(rt, peer, candidate, raw, true)
 		if conn == nil {
 			return
 		}
 		l.readLocal(conn, true)
 	})
-	l.b.e.opWG.Go(func() {
+	l.b.e.lifecycle.opWG.Go(func() {
 		for {
 			select {
 			case <-rt.ctx.Done():
@@ -157,7 +157,7 @@ func (l *lanCoordinator) startControlLocked() {
 	})
 	// Existing Tailcat connections can survive a settings change or key
 	// rotation. Send the replacement announcement on the same connection.
-	l.b.e.opWG.Go(func() {
+	l.b.e.lifecycle.opWG.Go(func() {
 		for _, s := range l.b.liveTargets() {
 			l.announceOn(rt, s.peerID, s.conn)
 		}
@@ -218,13 +218,13 @@ func (l *lanCoordinator) receiveEndpoint(peer, session string, revision uint64, 
 	if frame.ExpiresAtMS <= now.UnixMilli() || frame.ExpiresAtMS > now.Add(lanControlLifetime+lanClockSkew).UnixMilli() {
 		return
 	}
-	l.b.am.Lock()
-	s := l.b.sess[session]
+	l.b.authority.mu.Lock()
+	s := l.b.authority.sessions[session]
 	var bindingID string
 	if s != nil && s.peerID == peer && s.trustRev == revision {
 		bindingID = s.bindingID
 	}
-	l.b.am.Unlock()
+	l.b.authority.mu.Unlock()
 	if bindingID == "" {
 		return
 	}

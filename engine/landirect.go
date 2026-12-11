@@ -68,7 +68,7 @@ func (e *Engine) sweepLAN() {
 }
 
 func (e *Engine) stopLANBinding(backend, peer string, inboundOnly, revoked bool) {
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		if b.lan != nil && string(b.id) == backend {
 			b.lan.stopPeer(peer, inboundOnly, revoked)
 		}
@@ -88,8 +88,8 @@ func newLANCoordinator(b *peerProcBackend, bridge lanPeerBridge) *lanCoordinator
 	return l
 }
 
-func wantsLAN(req SubmitRequest, settings SyncSettings) bool {
-	return req.Origin == OriginExplicit && !req.restored && req.action == nil && len(req.DeviceIDs) > 0 && settings.LanDirect.Enabled
+func wantsLAN(req submissionCommand, settings SyncSettings) bool {
+	return req.origin == OriginExplicit && !req.restored && req.action == nil && len(req.deviceIDs) > 0 && settings.LanDirect.Enabled
 }
 
 func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []syncBackend, view backendView, preparation *submissionDispatch) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
@@ -104,11 +104,9 @@ func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []sy
 			res.Error = err
 			return "", SyncFailed, []BackendSubmissionResult{res}, err, nil
 		}
-		e.cs.mu.Lock()
-		h.c.refs++ // transfers and their readers own this reference until final receipt
-		e.cs.mu.Unlock()
+		e.cs.retain(h.c) // transfers and their readers own this reference until final receipt
 		queued, err := preparation.offer(h, func(host backendHost) (bool, *Error) {
-			err := b.lan.submit(view.workContext, h.req.DeviceIDs, catalog, host)
+			err := b.lan.submit(view.workContext, h.req.deviceIDs, catalog, host)
 			return err == nil, err
 		})
 		if queued {
@@ -136,8 +134,8 @@ func (l *lanCoordinator) policy(peer string, inbound bool) string {
 
 func (l *lanCoordinator) policyLocked(peer string, inbound bool) string {
 	b, e := l.b, l.b.e
-	settings := e.settings.Value.Sync
-	running, backendFiles := e.life == LifecycleRunning && e.netUp, e.policyLocked(b.id).Files
+	settings := e.settings.value.Sync
+	running, backendFiles := e.lifecycle.life == LifecycleRunning && e.lifecycle.netUp, e.policyLocked(b.id).Files
 	switch {
 	case !running || !settings.Enabled || !settings.LanDirect.Enabled || !b.syncEnabled(peer):
 		return "sync_disabled"
@@ -179,10 +177,10 @@ func (l *lanCoordinator) begin(lifetime context.Context, key lanKey, inbound boo
 		return nil, nil
 	}
 	e.mu.Lock()
-	runtime := e.sendCtx
+	runtime := e.lifecycle.sendCtx
 	e.mu.Unlock()
 	if runtime == nil {
-		e.opWG.Done()
+		e.lifecycle.opWG.Done()
 		return nil, nil
 	}
 	ctx, cancel := submissionContext(runtime, lifetime)
@@ -202,7 +200,7 @@ func (l *lanCoordinator) begin(lifetime context.Context, key lanKey, inbound boo
 	l.mu.Unlock()
 	if !allowed {
 		cancel()
-		e.opWG.Done()
+		e.lifecycle.opWG.Done()
 		return nil, nil
 	}
 	if key.local != nil || key.session != "" {
@@ -229,7 +227,7 @@ func (l *lanCoordinator) finish(key lanKey, w *lanWork) {
 	delete(l.active, key)
 	close(w.done)
 	l.mu.Unlock()
-	l.b.e.opWG.Done()
+	l.b.e.lifecycle.opWG.Done()
 }
 
 func (l *lanCoordinator) stop(filesOnly bool) {
@@ -329,7 +327,7 @@ func (l *lanCoordinator) rejectOffer(key lanKey) {
 		return
 	}
 	go func() {
-		defer l.b.e.opWG.Done()
+		defer l.b.e.lifecycle.opWG.Done()
 		defer func() { <-l.reject }()
 		if key.local != nil {
 			defer key.local.close()
@@ -393,10 +391,10 @@ func (l *lanCoordinator) submit(lifetime context.Context, devices []DeviceID, ca
 }
 
 func (l *lanCoordinator) runFileSend(lifetime context.Context, target targetKey, catalog lanCatalog, h backendHost) {
-	defer l.b.e.opWG.Done()
+	defer l.b.e.lifecycle.opWG.Done()
 	defer func() { <-l.outgoing }()
 	l.b.e.mu.Lock()
-	runtime := l.b.e.sendCtx
+	runtime := l.b.e.lifecycle.sendCtx
 	l.b.e.mu.Unlock()
 	if runtime == nil {
 		h.Report(target, TargetFailed, lanReason("sync_disabled"))
@@ -425,7 +423,7 @@ func (l *lanCoordinator) runFileSend(lifetime context.Context, target targetKey,
 	}
 	defer l.finish(key, w)
 	if key.local != nil {
-		l.b.e.opWG.Go(func() { l.readLocal(key.local, false) })
+		l.b.e.lifecycle.opWG.Go(func() { l.readLocal(key.local, false) })
 	}
 	h.Report(target, TargetSending, nil)
 	progress := func(bytes int64) {
@@ -905,7 +903,7 @@ func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDire
 	}
 	e.cs.mu.Lock()
 	c := e.cs.contents[handle.Content.ID]
-	c.refs++
+	e.cs.retainLocked(c)
 	e.cs.mu.Unlock()
 	defer func() { _ = e.ReleaseContent(context.Background(), handle.LeaseID) }()
 	processed, failure := e.processContent(ctx, pipelineReceived, c, pipelineOrigin{kind: "remote_device", deviceID: DeviceID(key.peer)})

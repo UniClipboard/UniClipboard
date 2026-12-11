@@ -11,15 +11,15 @@ import (
 
 // prepareCatchupCandidate reserves the original sequence before history commits
 // and before a dispatch can discover that all targets are offline.
-func (e *Engine) prepareCatchupCandidate(ctx context.Context, req SubmitRequest, pc *processedContent) {
-	if req.Origin != OriginClipboard || req.localOnly || req.history != "" || len(req.DeviceIDs) != 0 || len(req.BackendIDs) != 0 ||
+func (e *Engine) prepareCatchupCandidate(ctx context.Context, req submissionCommand, pc *processedContent) {
+	if req.origin != OriginClipboard || req.localOnly || req.history != "" || len(req.deviceIDs) != 0 || len(req.backendIDs) != 0 ||
 		!pc.policy.Persist || !pc.policy.Sync || !catchupText(pc.c) {
 		return
 	}
 	e.mu.Lock()
-	s := e.settings.Value
+	s := e.settings.value
 	enabled := e.needRunningLocked() == nil && s.Sync.Enabled && s.Sync.Automatic && e.policyLocked(BackendTailcat).Text && pc.c.total <= s.Limits.MaxTotalBytes &&
-		slices.ContainsFunc(e.peerProcs, func(b *peerProcBackend) bool { return b.id == BackendTailcat })
+		slices.ContainsFunc(e.pluginRegistry.peerBackends, func(b *peerProcBackend) bool { return b.id == BackendTailcat })
 	e.mu.Unlock()
 	if !enabled {
 		return

@@ -64,37 +64,41 @@ type peerQueue struct {
 	pending *peerJob
 }
 
-// enqueue runs j now or parks it behind the send in flight. A parked explicit
-// send takes priority over a new automatic send. A new explicit send cancels
-// the active automatic send and runs when that send has finished.
+// peerSendQueues owns the active and pending sends for one backend.
+type peerSendQueues struct {
+	mu     sync.Mutex
+	byPeer map[string]*peerQueue
+}
+
 func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) bool {
-	b.queueMu.Lock()
+	return b.sends.enqueue(ctx, peer, j, b.e.startPeerWork, &b.e.lifecycle.opWG)
+}
+
+// enqueue runs j immediately or parks it behind the active send. An explicit
+// send takes priority over a parked automatic send and cancels an active one.
+func (s *peerSendQueues) enqueue(
+	ctx context.Context, peer string, j *peerJob, startWork func() bool, work *sync.WaitGroup,
+) bool {
+	s.mu.Lock()
 	if err := j.submissionError(); err != nil {
-		b.queueMu.Unlock()
+		s.mu.Unlock()
 		j.cancelled(err)
 		return true
 	}
-	if b.q == nil {
-		b.q = map[string]*peerQueue{}
-	}
-	q := b.q[peer]
-	if q == nil {
-		q = &peerQueue{}
-		b.q[peer] = q
-	}
 	j.ctx = ctx
-	if q.active != nil {
+	q := s.byPeer[peer]
+	if q != nil {
 		old := q.pending
 		if (j.catchup && q.active.sequence == j.sequence) || keepPendingPeerJob(old, j) {
-			b.queueMu.Unlock()
+			s.mu.Unlock()
 			j.supersede()
 			return true
 		}
 		q.pending = j
-		b.watchPendingLocked(q, j)
+		s.watchPendingLocked(q, j, work)
 		cancelActive := j.manual && !q.active.manual
 		cancel := q.cancel
-		b.queueMu.Unlock()
+		s.mu.Unlock()
 		if cancelActive {
 			cancel(errPeerSendSuperseded)
 		}
@@ -103,18 +107,25 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 		}
 		return true
 	}
-	// Worker admission takes Engine.mu. Keep it independent of the session
-	// lock: device-info updates already acquire Engine.mu before that lock.
-	if !b.e.startPeerWork() {
-		delete(b.q, peer)
-		b.queueMu.Unlock()
+	// Worker admission takes Engine.mu. The authority lock must remain
+	// independent because device-info updates acquire it after Engine.mu.
+	if !startWork() {
+		s.mu.Unlock()
 		return false
 	}
-	ctx, cancel := context.WithCancelCause(j.ctx)
-	q.active, q.cancel = j, cancel
-	b.queueMu.Unlock()
-	go b.runPeerQueue(ctx, cancel, peer, q, j)
+	s.startLocked(peer, j, work)
+	s.mu.Unlock()
 	return true
+}
+
+func (s *peerSendQueues) startLocked(peer string, j *peerJob, work *sync.WaitGroup) {
+	if s.byPeer == nil {
+		s.byPeer = make(map[string]*peerQueue)
+	}
+	ctx, cancel := context.WithCancelCause(j.ctx)
+	q := &peerQueue{active: j, cancel: cancel}
+	s.byPeer[peer] = q
+	go s.run(ctx, cancel, peer, q, j, work)
 }
 
 func keepPendingPeerJob(pending, incoming *peerJob) bool {
@@ -122,46 +133,48 @@ func keepPendingPeerJob(pending, incoming *peerJob) bool {
 		(incoming.catchup || !incoming.manual && pending.manual)
 }
 
-func (b *peerProcBackend) runPeerQueue(ctx context.Context, cancel context.CancelCauseFunc, peer string, q *peerQueue, j *peerJob) {
-	defer b.e.opWG.Done()
+func (s *peerSendQueues) run(
+	ctx context.Context, cancel context.CancelCauseFunc, peer string, q *peerQueue, j *peerJob, work *sync.WaitGroup,
+) {
+	defer work.Done()
 	for j != nil {
 		j.run(ctx)
 		cancel(nil)
-		b.queueMu.Lock()
+		s.mu.Lock()
 		j, q.pending = q.pending, nil
 		if j == nil {
-			delete(b.q, peer)
+			delete(s.byPeer, peer)
 		} else {
 			j.stopWatching()
 			ctx, cancel = context.WithCancelCause(j.ctx)
 			q.active, q.cancel = j, cancel
 		}
-		b.queueMu.Unlock()
+		s.mu.Unlock()
 	}
 }
 
-func (b *peerProcBackend) watchPendingLocked(q *peerQueue, j *peerJob) {
+func (s *peerSendQueues) watchPendingLocked(q *peerQueue, j *peerJob, work *sync.WaitGroup) {
 	if j.submission == nil {
 		return
 	}
 	// The active peer worker already holds a count. Keep cancellation
 	// reporting alive independently if that worker exits first.
-	b.e.opWG.Add(1)
+	work.Add(1)
 	unlink := context.AfterFunc(j.submission, func() {
-		defer b.e.opWG.Done()
-		b.queueMu.Lock()
+		defer work.Done()
+		s.mu.Lock()
 		waiting := q.pending == j
 		if waiting {
 			q.pending = nil
 		}
-		b.queueMu.Unlock()
+		s.mu.Unlock()
 		if waiting {
 			j.cancelled(j.submission.Err())
 		}
 	})
 	j.unwatch = func() {
 		if unlink() {
-			b.e.opWG.Done()
+			work.Done()
 		}
 	}
 }
@@ -196,23 +209,23 @@ func (e *Engine) startPeerWork() bool {
 func (e *Engine) startPeerWorkers(count int) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.life != LifecycleRunning {
+	if e.lifecycle.life != LifecycleRunning {
 		return false
 	}
-	e.opWG.Add(count)
+	e.lifecycle.opWG.Add(count)
 	return true
 }
 
 // liveTargets are the sessions that may be sent to right now, one per peer.
 func (b *peerProcBackend) liveTargets() []session {
-	b.am.Lock()
+	b.authority.mu.Lock()
 	var cand []session
-	for _, s := range b.sess {
+	for _, s := range b.authority.sessions {
 		if s.connected && s.ended.IsZero() {
 			cand = append(cand, *s)
 		}
 	}
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 	var out []session
 	seen := map[string]bool{}
 	sort.Slice(cand, func(i, j int) bool { return cand[i].conn < cand[j].conn })
@@ -271,7 +284,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 	}
 	e.mu.Lock()
 	rerr := e.needRunningLocked()
-	paused := !e.settings.Value.Sync.Enabled
+	paused := !e.settings.value.Sync.Enabled
 	e.mu.Unlock()
 	switch {
 	case ctx.Err() != nil:
@@ -367,7 +380,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		return false, rerr
 	}
 	e.mu.Lock()
-	rc := e.sendCtx
+	rc := e.lifecycle.sendCtx
 	e.mu.Unlock()
 	sends := make([]scheduledPeerSend, 0, len(planned))
 	for _, pt := range planned {
@@ -919,16 +932,7 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	if subtle.ConstantTimeCompare([]byte(a.ConnectionID), []byte(s.conn)) != 1 || subtle.ConstantTimeCompare([]byte(a.SessionToken), []byte(s.token)) != 1 {
 		return rpc.SendGrant{}, rpc.NewError(rpc.CodePermission)
 	}
-	b.am.Lock()
-	cur := b.sess[s.conn]
-	live := cur != nil && cur.connected && cur.ended.IsZero()
-	var peer string
-	var rev uint64
-	if live {
-		peer, rev = cur.peerID, cur.trustRev
-	}
-	stateRev := b.stateRev
-	b.am.Unlock()
+	peer, rev, stateRev, live := b.authority.sendAuthorization(s.conn)
 	if s.local != nil {
 		peer, rev, live = s.local.peer, s.local.candidate.revision, s.local.ctx.Err() == nil
 		if !b.lan.candidateAuthorized(peer, s.local.candidate) {
@@ -943,7 +947,7 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	}
 	e.mu.Lock()
 	rerr := e.needRunningLocked()
-	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
+	syncSettings, lim := e.settings.value.Sync, e.settings.value.Limits
 	e.mu.Unlock()
 	if rerr != nil {
 		return rpc.SendGrant{}, rpcFromErr(rerr)

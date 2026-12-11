@@ -99,8 +99,8 @@ func (e *Engine) recordSync(id HistoryID, results []BackendSubmissionResult, tar
 	nowMs := historyNow().UnixMilli()
 	storeTargets := toStoreTargetSyncs(targets, nowMs)
 
-	e.syncMu.Lock() // the later writer must also hold the newer picture
-	defer e.syncMu.Unlock()
+	e.hist.syncMu.Lock() // the later writer must also hold the newer picture
+	defer e.hist.syncMu.Unlock()
 	e.hist.mu.Lock()
 	mergedTargets := targets
 	mergedResults := results

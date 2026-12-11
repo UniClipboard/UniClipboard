@@ -165,12 +165,12 @@ func (e *Engine) capsLocked() Capabilities {
 		ReadFiles: h.ReadFiles, WriteFiles: h.WriteFiles, Observe: h.Observe, Apply: h.Apply,
 	}
 	var why []string
-	sy := e.settings.Value.Sync
+	sy := e.settings.value.Sync
 	blocked := false
-	if e.life != LifecycleRunning {
+	if e.lifecycle.life != LifecycleRunning {
 		why, blocked = append(why, "not_running"), true
 	}
-	if e.runtime == RuntimeSuspended {
+	if e.lifecycle.runtime == RuntimeSuspended {
 		why, blocked = append(why, "suspended"), true
 	}
 	if !sy.Enabled {
@@ -202,7 +202,7 @@ func (e *Engine) capsLocked() Capabilities {
 }
 
 func (e *Engine) selfNameLocked() string {
-	if n := strings.TrimSpace(e.settings.Value.DeviceName); n != "" {
+	if n := strings.TrimSpace(e.settings.value.DeviceName); n != "" {
 		return n
 	}
 	return e.defName
@@ -222,7 +222,7 @@ func (e *Engine) stateLocked() (State, *Error) {
 		return State{}, retryable(newErr(CodeUnavailable, "the history database failed"))
 	}
 	st := State{HistoryRevision: hrev,
-		InstanceID: e.instance, Revision: e.rev, Lifecycle: e.life, Runtime: e.runtime,
+		InstanceID: e.instance, Revision: e.events.revision, Lifecycle: e.lifecycle.life, Runtime: e.lifecycle.runtime,
 		Self:         Self{ID: DeviceID(e.ident.DeviceID()), Name: e.selfNameLocked()},
 		Settings:     e.settingsLocked(),
 		Capabilities: e.capsLocked(),
@@ -230,7 +230,7 @@ func (e *Engine) stateLocked() (State, *Error) {
 		PairingCode:  e.code.state(now),
 		Operations:   e.ops.list(),
 		Received:     e.receivedLocked(now),
-		ActiveApply:  e.application.snapshot(),
+		ActiveApply:  e.clipboard.application.snapshot(),
 	}
 	return st.clone(), nil
 }
@@ -337,7 +337,7 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	defer e.hist.mu.Unlock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if req.ExpectedRevision != e.settings.Revision {
+	if req.ExpectedRevision != e.settings.revision {
 		return SettingsState{}, newErr(CodeConflict, "the settings changed; read them again")
 	}
 	value, perr := normalizePolicies(req.Value, e.backendIDs())
@@ -345,20 +345,20 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		return SettingsState{}, perr
 	}
 	value.Sync.Relay.HasAccessKey = false // output-only: never affects equality or stored state
-	if reflect.DeepEqual(value, e.settings.Value) {
+	if reflect.DeepEqual(value, e.settings.value) {
 		return e.settingsLocked(), nil
 	}
-	toggled := value.Sync.Enabled != e.settings.Value.Sync.Enabled
+	toggled := value.Sync.Enabled != e.settings.value.Sync.Enabled
 	lanDisabled := !value.Sync.LanDirect.Enabled || !value.Sync.Enabled
-	storageChanged = value.Storage != e.settings.Value.Storage
-	e.storageLimit.Store(value.Storage.MaxBytes)
-	e.settings = SettingsState{Revision: e.settings.Revision + 1, Value: value}
+	storageChanged = value.Storage != e.settings.value.Storage
+	e.cs.limit.Store(value.Storage.MaxBytes)
+	e.settings.replace(value)
 	e.hist.cleanup = value.History
 	changed = true
 	if toggled {
 		e.resetSendCtxLocked() // turning sync off cancels transfers in flight
 	}
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		if b.lan != nil && (lanDisabled || !e.policyLocked(b.id).Files) {
 			b.lan.stop(!lanDisabled)
 		}
@@ -370,17 +370,42 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	return e.settingsLocked(), nil
 }
 
+// settingsState owns the current settings and their revision under Engine.mu.
+type settingsState struct {
+	revision uint64
+	value    Settings
+}
+
+func (s *settingsState) replace(value Settings) {
+	s.value = value
+	s.revision++
+}
+
+func (s *settingsState) addBackend(id PluginID, policy BackendSyncPolicy) {
+	s.value.BackendPolicies[id] = policy
+	s.revision++
+}
+
+func (s *settingsState) removeBackend(id PluginID) {
+	delete(s.value.BackendPolicies, id)
+	s.revision++
+}
+
+func (s *settingsState) snapshot() SettingsState {
+	value := s.value.clone()
+	value.Sync.Relay.HasAccessKey = value.Sync.Relay.AccessKey != ""
+	value.Sync.Relay.AccessKey = ""
+	return SettingsState{Revision: s.revision, Value: value}
+}
+
 // settingsLocked returns a secret-free copy that shares nothing with the live settings.
 func (e *Engine) settingsLocked() SettingsState {
-	v := e.settings.Value.clone()
-	v.Sync.Relay.HasAccessKey = v.Sync.Relay.AccessKey != ""
-	v.Sync.Relay.AccessKey = ""
-	return SettingsState{Revision: e.settings.Revision, Value: v}
+	return e.settings.snapshot()
 }
 
 func (e *Engine) backendIDs() []PluginID {
-	ids := make([]PluginID, len(e.syncBackends))
-	for i, b := range e.syncBackends {
+	ids := make([]PluginID, len(e.pluginRegistry.syncBackends))
+	for i, b := range e.pluginRegistry.syncBackends {
 		ids[i] = b.ID()
 	}
 	return ids
@@ -405,7 +430,7 @@ func normalizePolicies(s Settings, ids []PluginID) (Settings, *Error) {
 
 // policyLocked is the effective policy of a backend. e.mu held.
 func (e *Engine) policyLocked(id PluginID) BackendSyncPolicy {
-	return e.settings.Value.backendPolicy(id)
+	return e.settings.value.backendPolicy(id)
 }
 
 func (s Settings) backendPolicy(id PluginID) BackendSyncPolicy {
@@ -427,10 +452,10 @@ func (e *Engine) policyOf(id PluginID) BackendSyncPolicy {
 // With no backend nothing is restricted: capture and history do not depend on
 // sync policy. kind is "text", "images" or "files". e.mu held.
 func (e *Engine) typeAllowedLocked(kind string) bool {
-	if len(e.syncBackends) == 0 {
+	if len(e.pluginRegistry.syncBackends) == 0 {
 		return true
 	}
-	for _, b := range e.syncBackends {
+	for _, b := range e.pluginRegistry.syncBackends {
 		p := e.policyLocked(b.ID())
 		if kind == "text" && p.Text || kind == "images" && p.Images || kind == "files" && p.Files {
 			return true

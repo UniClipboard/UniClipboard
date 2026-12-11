@@ -169,6 +169,17 @@ func TestSubmitValidationAndIdempotency(t *testing.T) {
 	if again, err := n.e.SubmitContent(bg, req); err != nil || again != id {
 		t.Fatalf("repeat = %v, %v", again, err)
 	}
+	// The legacy facade includes an explicit empty selection in the fingerprint.
+	emptyBackends := req
+	emptyBackends.BackendIDs = []PluginID{}
+	if _, err := n.e.SubmitContent(bg, emptyBackends); code(err) != CodeConflict {
+		t.Fatalf("explicitly empty backend selection changed the retry result to %v", err)
+	}
+	emptyDevices := req
+	emptyDevices.DeviceIDs = []DeviceID{}
+	if _, err := n.e.SubmitContent(bg, emptyDevices); code(err) != CodeConflict {
+		t.Fatalf("explicitly empty device selection changed the retry result to %v", err)
+	}
 	h2 := importText(t, n.e, "other")
 	if _, err := n.e.SubmitContent(bg, SubmitRequest{RequestID: "same", LeaseID: h2.LeaseID, Origin: OriginExplicit}); code(err) != CodeConflict {
 		t.Fatalf("reused RequestID: %v", err)

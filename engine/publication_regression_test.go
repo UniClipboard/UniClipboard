@@ -317,7 +317,7 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	eventually(t, "Start opened a run context", func() bool {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		return e.life == LifecycleStarting && e.runCtx != nil
+		return e.lifecycle.life == LifecycleStarting && e.lifecycle.runCtx != nil
 	})
 	suspended := make(chan error, 1)
 	go func() { suspended <- e.SetRuntimeState(bg, RuntimeSuspended) }()
@@ -336,7 +336,7 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.mu.Lock()
-	runErr, runtime, netUp := e.runCtx.Err(), e.runtime, e.netUp
+	runErr, runtime, netUp := e.lifecycle.runCtx.Err(), e.lifecycle.runtime, e.lifecycle.netUp
 	e.mu.Unlock()
 	if runtime != RuntimeSuspended || netUp || runErr == nil {
 		t.Fatalf("runtime=%s netUp=%t run context error=%v", runtime, netUp, runErr)
@@ -351,12 +351,12 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 	defer func() { _ = e.Close(bg) }()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.recv = []*receipt{{locked: true, expires: time.Now().Add(-time.Second)}}
+	e.receives.items = []*receipt{{locked: true, expires: time.Now().Add(-time.Second)}}
 	e.rescheduleRecvLocked()
-	if e.recvTimer != nil {
-		e.recvTimer.Stop()
-		e.recvTimer = nil
-		e.recv = nil
+	if e.receives.timer != nil {
+		e.receives.timer.Stop()
+		e.receives.timer = nil
+		e.receives.items = nil
 		t.Error("the expired locked receipt schedules an immediate expiry callback again")
 	}
 }

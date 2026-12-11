@@ -371,13 +371,6 @@ func (e *Engine) ReconcileClipboardFiles(ctx context.Context, paths []string) er
 	return nil
 }
 
-func (e *Engine) cachedBytes() int64 {
-	if e.cache == nil {
-		return 0
-	}
-	return e.cache.bytes.Load()
-}
-
 func (c *fileCache) pinPath(path string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

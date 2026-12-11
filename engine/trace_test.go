@@ -164,7 +164,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 		o.Tracer = trB
 		o.HostCapabilities = HostCapabilities{Observe: AbilityAvailable, Apply: AbilityAvailable, WriteFormats: []string{MimeText}}
 	})
-	nodeA.e.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), nil)}
+	nodeA.e.pluginRegistry.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), nil)}
 	start(t, nodeA)
 	start(t, nodeB)
 	pairTwo(t, nodeA, nodeB)

@@ -66,18 +66,18 @@ func (e *Engine) clipboardEchoFromPeer(ctx context.Context, c *contentObj, peer 
 	return clipboardEchoReceipt{peer: peer, revision: d.Revision, kind: kind, files: clipboardEchoFileMetadata(kind, parts), keys: keys}
 }
 
-func (e *Engine) rememberClipboardEchoLocked(receipt clipboardEchoReceipt, now time.Time) {
+func (s *clipboardState) rememberEcho(receipt clipboardEchoReceipt, now time.Time) {
 	if len(receipt.keys) == 0 {
 		return
 	}
-	e.clipboardEcho = slices.DeleteFunc(e.clipboardEcho, func(previous clipboardEchoReceipt) bool {
+	s.echoReceipts = slices.DeleteFunc(s.echoReceipts, func(previous clipboardEchoReceipt) bool {
 		return now.Sub(previous.at) > clipboardEchoWindow
 	})
-	if len(e.clipboardEcho) == clipboardEchoReceiptLimit {
-		e.clipboardEcho = slices.Delete(e.clipboardEcho, 0, 1)
+	if len(s.echoReceipts) == clipboardEchoReceiptLimit {
+		s.echoReceipts = slices.Delete(s.echoReceipts, 0, 1)
 	}
 	receipt.at = now
-	e.clipboardEcho = append(e.clipboardEcho, receipt)
+	s.echoReceipts = append(s.echoReceipts, receipt)
 }
 
 func (e *Engine) suppressClipboardEcho(ctx context.Context, c *contentObj, observedAt time.Time) bool {
@@ -89,7 +89,7 @@ func (e *Engine) suppressClipboardEcho(ctx context.Context, c *contentObj, obser
 		return false
 	}
 	e.mu.Lock()
-	syncOn := e.settings.Value.Sync.Enabled && e.settings.Value.Sync.Automatic
+	syncOn := e.settings.value.Sync.Enabled && e.settings.value.Sync.Automatic
 	e.mu.Unlock()
 	if !syncOn {
 		return false
@@ -129,7 +129,7 @@ func (e *Engine) suppressClipboardEcho(ctx context.Context, c *contentObj, obser
 
 func (e *Engine) hasMatchingClipboardEcho(ctx context.Context, kind DiagnosticContentKind, files clipboardEchoDigest, textSize int64, observedAt time.Time, fingerprints func() []clipboardEchoFingerprint) bool {
 	e.mu.Lock()
-	recent := slices.Clone(e.clipboardEcho)
+	recent := slices.Clone(e.clipboard.echoReceipts)
 	e.mu.Unlock()
 	for _, receipt := range recent {
 		if receipt.kind != kind || receipt.files != files ||

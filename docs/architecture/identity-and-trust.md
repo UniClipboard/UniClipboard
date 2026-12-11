@@ -1,6 +1,8 @@
 ---
 paths:
   - engine/peerauth.go
+  - engine/peersend.go
+  - engine/relay_state.go
   - engine/reconnect_catchup.go
   - engine/relay.go
   - engine/relay_fleet.go
@@ -89,12 +91,12 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 | 路径 | 职责 |
 |---|---|
 | `internal/identity` | 密钥文件、DeviceID、指纹、Hello/转录/Proof、PairProof；向量见 identity-v1.json |
-| `engine/peerauth.go` | 握手状态机、attempt、会话与 `PeerEvent` 校验、`pruneSessions` |
+| `engine/peerauth.go` | Handshakes, connection attempts, session grants, and session pruning |
 | `engine/pairing.go` | 票据、配对码、`JoinByCode/JoinByTicket`、`dialPeer`、配对操作 |
 | `engine/tailcat_host.go` | `recordPeer`（pending 入库）、`allowedPeerOn` |
 | `engine/devices.go` | 设备/关联 API：Trust、Authorize、SetSync、Remove、Unpair |
 | `engine/candidates.go` | 介绍：`Introduce`、候选列表、配对/忽略、重试 |
-| `engine/peerproc.go` | 向后端实例下发 peers（仅已授权）与 `Introduce` 开关 |
+| `engine/peerproc.go`, `peersend.go` | Confirmed backend state publication and per-peer send queues |
 | `internal/store/devices.go`, `candidates.go` | 设备/关联/候选表与 CAS、墓碑、上限 |
 | `internal/rendezvous` | 配对码服务客户端、票据编码 |
 | `internal/session/engine.go` | tailcat 会话层：握手搬运、介绍收发（`introduceLoop`） |
@@ -130,6 +132,18 @@ The event contains no device identity, fingerprint, binding context or pairing m
 - 对象存储路径（仓库成员身份、`object_store` 票据兑现、成员排除）未实现；`object_store` 票据当前只被解析，不能使用。
 - 密钥轮换、备份恢复、多设备共享身份未定义。
 - 待批准设备数达上限时新握手直接被拒绝（`reject`），尚无面向用户的清理提示。
+
+## Transport state ownership
+
+The peer authority owns one-shot handshakes, session grants, and authorization
+snapshots. Each peer-session backend's publisher tracks its last confirmed state and holds
+the publication barrier through confirmation and session pruning. The send
+queues own active and pending jobs and shared starts under a dedicated lock.
+A transport job still checks current authorization before sending.
+
+Relay mailbox control owns client configuration and subscriptions. Relay receive
+state tracks the single active assembly slot and scan scheduling. The coordinator
+uses a shared lock to order mailbox validation, assembly admission, and shutdown.
 
 ## Backend callback state refresh
 

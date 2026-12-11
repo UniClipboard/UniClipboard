@@ -150,9 +150,9 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.relay.mu.Lock()
-	e.relay.active = true
-	e.relay.client = cli
-	e.relay.maxBytes = 1 << 20
+	e.relay.control.active = true
+	e.relay.control.client = cli
+	e.relay.control.maxBytes = 1 << 20
 	e.relay.mu.Unlock()
 
 	b := &peerProcBackend{

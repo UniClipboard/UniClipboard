@@ -17,7 +17,6 @@ import (
 
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/pluginproc"
-	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -91,18 +90,13 @@ func invalidPlugin(id, why string) *Error {
 // processor and actions. On failure everything already started is closed.
 func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *Error) {
 	seen := map[string]bool{}
-	e.pluginInstances = make(map[PluginID]plugin.Plugin)
 	backends, unsupported := 0, false
 	var pending []syncBackend // installed only when the whole list loads
 	var peers []*peerProcBackend
 	var started []plugin.Plugin
 	defer func() {
 		if err != nil {
-			for _, p := range slices.Backward(started) {
-				_ = p.Close(context.WithoutCancel(ctx))
-			}
-			e.stopObservers()
-			e.processors, e.actions, e.enrichers = nil, nil, nil
+			e.pluginRegistry.rollbackStartup(context.WithoutCancel(ctx), started)
 		}
 	}()
 	for _, in := range list {
@@ -117,7 +111,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				if dir != "" {
 					return invalidPlugin(pp.Spec.ID, "the engine owns a backend's directory")
 				}
-				if dir, err = e.backendDir(id); err != nil {
+				if dir, err = e.pluginRegistry.openStartupDirectory(e.opts.DataDir, PluginID(id)); err != nil {
 					return err
 				}
 			}
@@ -149,7 +143,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 		if in.Disabled {
 			continue
 		}
-		e.pluginInstances[PluginID(id)] = in.Plugin
+		e.pluginRegistry.rememberInstance(PluginID(id), in.Plugin)
 		if slices.Contains(spec.Capabilities, plugin.CapSyncBackend) {
 			if err := e.bindBackendInstance(id, spec.ID, in.Config); err != nil {
 				return err
@@ -167,11 +161,11 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 			if _, leaves := in.Plugin.(plugin.ChannelLeaver); spec.RemoteRevocation && !leaves {
 				return invalidPlugin(spec.ID, "remote revocation needs LeaveChannel")
 			}
-			if slices.ContainsFunc(e.syncBackends, func(b syncBackend) bool { return string(b.ID()) == id }) {
+			if e.pluginRegistry.hasBackend(PluginID(id)) {
 				return invalidPlugin(spec.ID, "a sync backend with this ID already exists")
 			}
 			if in.Process == nil { // process backends took theirs above
-				dir, derr := e.backendDir(id)
+				dir, derr := e.pluginRegistry.openStartupDirectory(e.opts.DataDir, PluginID(id))
 				if derr != nil {
 					return derr
 				}
@@ -288,39 +282,13 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 		if serr := in.Plugin.Start(ctx); serr != nil {
 			return invalidPlugin(spec.ID, "Start failed")
 		}
-		e.registerPlugin(in, spec)
+		e.pluginRegistry.registerCapabilities(in, spec, e.perf)
 	}
 	if unsupported {
 		return newErr(CodeUnsupported, "sync backend plugins are not supported yet")
 	}
-	slices.SortStableFunc(e.processors, func(a, b *pipelineProcessor) int {
-		return processorStageRank(a.stage) - processorStageRank(b.stage)
-	})
-	e.plugins = started
-	e.syncBackends = append(e.syncBackends, pending...)
-	e.peerProcs = append(e.peerProcs, peers...)
+	e.pluginRegistry.finishStartup(started, pending, peers)
 	return nil
-}
-
-// backendDir prepares the private directory of a sync backend instance and
-// holds its runtime.lock until the engine closes. A second engine on the same
-// data directory, or a second instance with the same ID, gets CodeInUse.
-func (e *Engine) backendDir(id string) (string, *Error) {
-	if len(id) > 128 || !pluginIDRe.MatchString(id) {
-		return "", invalidPlugin(id, "invalid ID")
-	}
-	dir, lock, err := openInstanceDir(e.opts.DataDir, id)
-	if err != nil {
-		if errors.Is(err, errLocked) {
-			return "", newErr(CodeInUse, "the backend instance is used by another process")
-		}
-		return "", newErr(CodeUnavailable, "cannot prepare the backend directory")
-	}
-	if e.instLocks == nil {
-		e.instLocks = make(map[PluginID]*dirLock)
-	}
-	e.instLocks[PluginID(id)] = lock
-	return dir, nil
 }
 
 func validateSpec(s plugin.Spec, in PluginInstance) *Error {
@@ -536,39 +504,6 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 	return nil
 }
 
-func (e *Engine) registerPlugin(in PluginInstance, spec plugin.Spec) {
-	if p, ok := in.Plugin.(plugin.Processor); ok {
-		events := []pipelineEvent{pipelineCaptured, pipelineReceived}
-		if len(in.Events) != 0 {
-			events = nil
-			for _, ev := range in.Events {
-				if ev == plugin.EventCaptured || ev == plugin.EventReceived {
-					events = append(events, pipelineEvent(ev))
-				}
-			}
-		}
-		e.processors = append(e.processors, newStagedPipelineProcessor(spec.ID, spec.ProcessorStage, events, in.OnError == "block_sync", func(ctx context.Context, c *processingContext) error {
-			started := time.Now()
-			err := p.Process(ctx, processView{c})
-			e.perf.recordExec(spec.ID, time.Since(started))
-			return err
-		}))
-	}
-	if o, ok := in.Plugin.(plugin.Observer); ok {
-		events := observerEvents
-		if len(in.Events) != 0 {
-			events = slices.DeleteFunc(slices.Clone(in.Events), func(ev string) bool { return !slices.Contains(observerEvents, ev) })
-		}
-		e.observers = append(e.observers, newPipelineObserver(spec.ID, events, o.OnEvent))
-	}
-	if a, ok := in.Plugin.(plugin.Actor); ok {
-		e.registerActions(spec, a)
-	}
-	if enr, ok := in.Plugin.(plugin.Enricher); ok {
-		e.registerEnricher(spec, enr)
-	}
-}
-
 func validateEnricherSpec(id string, es plugin.EnricherSpec) *Error {
 	if es.TimeoutMS < 0 || es.TimeoutMS > rpc.MaxEnrichTimeoutMs {
 		return invalidPlugin(id, "enricher timeout is outside 0..120000ms")
@@ -614,10 +549,6 @@ func validateEnricherSpec(id string, es plugin.EnricherSpec) *Error {
 		seenAnn[a] = true
 	}
 	return nil
-}
-
-func (e *Engine) registerEnricher(spec plugin.Spec, enr plugin.Enricher) {
-	e.enrichers = append(e.enrichers, newPipelineEnricher(spec, enr))
 }
 
 func validateActionCueSpec(id string, accepts []string, cs plugin.ActionCueSpec) *Error {
@@ -707,44 +638,6 @@ func cloneActionCueSpec(cs *plugin.ActionCueSpec) *plugin.ActionCueSpec {
 	return out
 }
 
-func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
-	ap := newActionPlugin(PluginID(spec.ID))
-	_, originalImages := a.(*builtinexport.Plugin)
-	pluginOrder := len(e.actions)
-	for _, as := range spec.Actions {
-		effect := plugin.EffectiveActionEffect(as.Effect)
-		postActions := slices.Clone(as.PostActions)
-		if (effect == plugin.ActionEffectOpenURL || effect == plugin.ActionEffectNotify || effect == plugin.ActionEffectExportFile) && len(postActions) == 0 {
-			postActions = []string{plugin.ActionPostNone}
-		}
-		var cueRegex *regexp.Regexp
-		if as.Cue != nil && as.Cue.Match != nil && as.Cue.Match.Regex != "" {
-			cueRegex = regexp.MustCompile(as.Cue.Match.Regex)
-		}
-		e.actions = append(e.actions, &pipelineAction{
-			plugin:         ap,
-			pluginOrder:    pluginOrder,
-			originalImages: originalImages,
-			id:             as.ID,
-			title:          as.Title,
-			icon:           as.Icon,
-			accepts:        slices.Clone(as.Accepts),
-			effect:         effect,
-			placements:     slices.Clone(as.Placements),
-			postActions:    postActions,
-			cue:            cloneActionCueSpec(as.Cue),
-			cueRegex:       cueRegex,
-			timeout:        time.Duration(as.TimeoutMS) * time.Millisecond,
-			run: func(ctx context.Context, c *actionContext) error {
-				started := time.Now()
-				err := a.Run(ctx, actionView{c: c, id: as.ID, originalImages: originalImages})
-				e.perf.recordExec(spec.ID, time.Since(started))
-				return err
-			},
-		})
-	}
-}
-
 func (e *Engine) bindBackendInstance(id, implementation string, cfg plugin.Config) *Error {
 	binding, err := backendInstanceBinding(id, implementation, cfg)
 	if err != nil {
@@ -772,27 +665,19 @@ func (e *Engine) bindBackendInstances(bindings []store.BackendInstance) *Error {
 	return nil
 }
 
-func (e *Engine) closePlugins(ctx context.Context) {
-	e.stopObservers()
-	for _, p := range slices.Backward(e.plugins) {
-		_ = p.Close(ctx)
-	}
-	e.plugins = nil
-}
-
 // RestartPlugin starts a process plugin again after it gave up (state
 // "unavailable") following repeated crashes. In-process plugins and plugins
 // that are running are not restartable.
 func (e *Engine) RestartPlugin(ctx context.Context, id PluginID) error {
-	e.pluginStartMu.Lock()
-	defer e.pluginStartMu.Unlock()
+	e.pluginRegistry.activation.Lock()
+	defer e.pluginRegistry.activation.Unlock()
 	release, gerr := e.enter(ctx)
 	if gerr != nil {
 		return gerr
 	}
 	defer release()
 	e.mu.Lock()
-	p, exists := e.pluginInstances[id]
+	p, exists := e.pluginRegistry.instances[id]
 	e.mu.Unlock()
 	if !exists {
 		return newErr(CodeNotFound, "no such plugin")

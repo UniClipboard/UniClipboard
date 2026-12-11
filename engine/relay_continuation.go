@@ -139,13 +139,11 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 		return relaySendResult{}, false, nil
 	}
 	defer e.finishOnlineRelaySend(view.set.c)
-	if !e.tryReserveStored(ciphertextBytes) {
+	if !e.cs.tryReserve(ciphertextBytes) {
 		return relaySendResult{}, false, nil
 	}
 	defer func() {
-		e.cs.mu.Lock()
-		e.cs.stored -= ciphertextBytes
-		e.cs.mu.Unlock()
+		e.cs.releaseStored(ciphertextBytes)
 	}()
 
 	ctx, stop := context.WithTimeout(parent, relaycrypto.DefaultTTL)
@@ -257,7 +255,7 @@ func (b *peerProcBackend) continuationPolicy(p relayPlan, initial session) error
 	e := b.e
 	e.mu.Lock()
 	running := e.needRunningLocked()
-	syncSettings, limits := e.settings.Value.Sync, e.settings.Value.Limits
+	syncSettings, limits := e.settings.value.Sync, e.settings.value.Limits
 	e.mu.Unlock()
 	if running != nil {
 		return running
@@ -848,11 +846,11 @@ func (s *relayContinuation) stopRelay(afterReceipt bool) {
 	}
 	e := s.backend.e
 	e.mu.Lock()
-	runCtx := e.runCtx
+	runCtx := e.lifecycle.runCtx
 	e.mu.Unlock()
 	if afterReceipt && runCtx != nil && e.startPeerWork() {
 		go func() {
-			defer e.opWG.Done()
+			defer e.lifecycle.opWG.Done()
 			cleanup(runCtx)
 		}()
 		return
@@ -1161,10 +1159,7 @@ func (s *relayContinuation) relayPolicy() error {
 		return err
 	}
 	relay := s.backend.e.relay
-	relay.mu.Lock()
-	active := relay.active && (relay.client == s.client || relay.clients[s.client.Origin()] == s.client)
-	maxBytes := relay.maxBytes
-	relay.mu.Unlock()
+	maxBytes, active := relay.clientLimits(s.client)
 	if !active {
 		return newErr(CodeUnavailable, "relay route is unavailable")
 	}

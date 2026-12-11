@@ -123,7 +123,7 @@ var errDirectoryCrossNetworkLimit = crossNetworkFileLimitError()
 // reference. All payload bytes are reserved and copied by ImportContent.
 func (e *Engine) prepareDirectory(ctx context.Context, c *contentObj, entry *submissionEntry) (*contentObj, *Error) {
 	e.mu.Lock()
-	settings := e.settings.Value.clone()
+	settings := e.settings.value.clone()
 	e.mu.Unlock()
 	if !settings.Sync.Enabled || !settings.Sync.Files {
 		return nil, newErr(CodeSyncDisabled, "directory send is disabled")
@@ -269,7 +269,7 @@ func (e *Engine) prepareDirectory(ctx context.Context, c *contentObj, entry *sub
 	rec := e.cs.leases[h.LeaseID]
 	prepared := rec.c
 	prepared.parts[0].data = data
-	prepared.refs++
+	e.cs.retainLocked(prepared)
 	e.cs.mu.Unlock()
 	_ = e.ReleaseContent(context.Background(), h.LeaseID)
 	success = true
@@ -292,7 +292,7 @@ func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, e
 		return nil, newErr(CodeResourceExpired, "directory lease expired")
 	}
 	c := l.c
-	c.refs++
+	e.cs.retainLocked(c)
 	e.cs.mu.Unlock()
 	defer e.cs.unref(c)
 	c.treeMu.Lock()
@@ -327,9 +327,7 @@ func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, e
 	defer func() {
 		if !ok {
 			if extra > 0 {
-				e.cs.mu.Lock()
-				e.cs.stored -= extra
-				e.cs.mu.Unlock()
+				e.cs.releaseStored(extra)
 			}
 			_ = os.RemoveAll(view)
 		}

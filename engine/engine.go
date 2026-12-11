@@ -40,8 +40,6 @@ type Engine struct {
 	instance       InstanceID
 	opts           Options
 	res            ResourcePolicy
-	storageLimit   atomic.Int64
-	storageFloor   int64 // imported history capacity, preserved across startup
 	log            *slog.Logger
 
 	lock              *dirLock
@@ -49,85 +47,41 @@ type Engine struct {
 	st                *store.Store
 	audit             *audit.Recorder
 	perf              *pluginPerfTracker
+	pluginRegistry    pluginRegistry
 	auditLastNotifyMs atomic.Int64
-	instLocks         map[PluginID]*dirLock // runtime.lock of each backend instance
 	defName           string
 	localDeviceInfo   DeviceInfo
 
-	use           sync.WaitGroup // calls are admitted under mu before Close starts draining
-	ctl           chan struct{}  // serializes startup and runtime transitions
-	pluginStartMu sync.Mutex     // serializes runtime plugin activation
-
-	// Published under mu, read by the session authority without taking mu
-	// while it holds its own lock. Zero means inactive or v1 fallback.
-	runtimeGeneration atomic.Uint64
-
-	mu                  sync.Mutex // guards everything below
-	life                Lifecycle
-	closing             bool
-	closeBegun          bool
-	stopReq             bool
-	runtime             RuntimeState
-	netGen              uint64 // bumped by NotifyNetworkChanged; guarded by mu
-	netUp               bool   // the engine runs and the host allows the network; backends see "active" only then
-	peerProcs           []*peerProcBackend
+	mu                  sync.Mutex // orders instance state and publication
+	lifecycle           lifecycleState
 	peerStateDirty      bool                 // callback-triggered state refresh is pending; guarded by mu
 	peerStateRefreshing bool                 // at most one refresh worker; guarded by mu
 	candRetry           map[string]*candWait // retry timing of requested candidates; guarded by mu
-	rev                 uint64
-	settings            SettingsState
+	events              eventPublication
+	settings            settingsState
 	host                HostCapabilities
-	subs                map[*Subscription]struct{}
 	ops                 opTable
 	code                codeTimer
 	tix                 *liveTicket // the pairing ticket on offer
 	rvDefault           *rendezvous.Client
 	rvCache             *rendezvous.Client
 
-	startCancel context.CancelFunc
-	startDone   chan struct{} // closed when Start has fully returned
-	runCtx      context.Context
-	runCancel   context.CancelFunc
-	runDone     chan struct{}
-	sendCtx     context.Context // bounds transfers; cancelled while sync.enabled is off
-	sendCancel  context.CancelFunc
-	opWG        sync.WaitGroup
 	// Lock order for publication: commitGate (shared), publishMu (history
 	// readers), hist.mu (storage writers), then mu (instance state).
 	commitGate sync.RWMutex
 	publishMu  sync.RWMutex
 
-	stopped      chan struct{} // closed when teardown is complete
-	closedCh     chan struct{} // publishes closeFailure when finalization finishes
-	closeFailure string        // written once before closedCh is closed
+	cs               *contentStore
+	cache            *fileCache
+	hist             *history
+	onlineRelaySends int // guarded by mu
+	receives         receiveState
+	catchup          catchupState // guarded by mu
+	clipboard        clipboardState
 
-	cs                 *contentStore
-	cache              *fileCache
-	hist               *history
-	syncBackends       []syncBackend
-	hedgeReceives      map[hedgeIdentity]*hedgeReceive
-	onlineRelaySends   int                         // guarded by mu
-	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by mu
-	catchup            catchupState                // guarded by mu
-	syncMu             sync.Mutex                  // orders writes of a record's sync summary
-	recv               []*receipt                  // the received list, oldest first
-	clipboardEcho      []clipboardEchoReceipt      // recent paired peer fingerprints, oldest first
-	recvTimer          *time.Timer
-	histTimer          *time.Timer // next expiry sweep; guarded by mu
-	obsMu              sync.Mutex  // serializes observation and application
-	obs                observation
-	application        clipboardApplication
-	lastAutoAppliedSeq map[DeviceID]uint64 // per-peer successful automatic application, guarded by mu
-
-	processors      []*pipelineProcessor // private adapters, fixed before Start
-	actions         []*pipelineAction    // header guarded by mu; published elements are immutable
-	enrichers       []*pipelineEnricher
-	enrich          *enrichmentScheduler
-	relay           *relayCoordinator
-	observers       []*pipelineObserver // likewise
-	pluginInstances map[PluginID]plugin.Plugin
-	plugins         []plugin.Plugin // closed with the engine
-	submissions     map[RequestID]*submissionEntry
+	enrich      *enrichmentScheduler
+	relay       *relayCoordinator
+	submissions submissionRegistry
 }
 
 // New validates opts, takes the data directory, opens the database and the
@@ -273,22 +227,17 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return nil, closeAll(newErr(CodeUnavailable, "cannot read the device identity"))
 	}
 	e := &Engine{
-		instance: InstanceID(randHex(8)), opts: opts, res: res, storageFloor: storedFloor, log: opts.Logger,
+		instance: InstanceID(randHex(8)), opts: opts, res: res, log: opts.Logger,
 		lock: lock, st: st, ident: ident, defName: defName,
 		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
-		ctl:             make(chan struct{}, 1),
-		life:            LifecycleCreated,
-		runtime:         RuntimeActive,
-		settings:        SettingsState{Revision: 1, Value: opts.Settings},
+		lifecycle:       newLifecycleState(),
+		settings:        settingsState{revision: 1, value: opts.Settings},
 		host:            host,
-		subs:            map[*Subscription]struct{}{},
 		ops:             newOpTable(),
-		stopped:         make(chan struct{}), closedCh: make(chan struct{}),
-		cs:            newContentStore(),
-		dedupInflight: map[store.DedupKey]struct{}{},
-		hist:          hist,
+		pluginRegistry:  newPluginRegistry(opts.extraBackends),
+		cs:              newContentStore(&hist.bytes, res.MaxStoredBytes, storedFloor, opts.Settings.Storage.MaxBytes),
+		hist:            hist,
 	}
-	e.storageLimit.Store(opts.Settings.Storage.MaxBytes)
 	e.relay = newRelayCoordinator(e)
 	e.enrich = newEnrichmentScheduler(e)
 	if !opts.MigrationMode {
@@ -306,7 +255,6 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		rv = rendezvous.NewWithURL("") // the production service; settings.RendezvousURL overrides it, the environment does not
 	}
 	e.rvDefault = rv
-	e.syncBackends = append(e.syncBackends, opts.extraBackends...)
 	e.perf = newPluginPerfTracker()
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, opts.Plugins); perr != nil {
@@ -399,11 +347,7 @@ func (e *Engine) enter(ctx context.Context) (func(), *Error) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.closing {
-		return nil, errClosed
-	}
-	e.use.Add(1)
-	return e.use.Done, nil
+	return e.lifecycle.admit()
 }
 
 // needNetwork reports why network work cannot happen now. e.mu must be held.
@@ -411,7 +355,7 @@ func (e *Engine) needNetworkLocked() *Error {
 	if err := e.needRunningLocked(); err != nil {
 		return err
 	}
-	if len(e.peerProcs) == 0 {
+	if len(e.pluginRegistry.peerBackends) == 0 {
 		return newErr(CodeUnsupported, "no peer-to-peer backend is installed")
 	}
 	return nil
@@ -420,10 +364,10 @@ func (e *Engine) needNetworkLocked() *Error {
 // needRunningLocked is needNetworkLocked without the backend requirement: the
 // content paths use it, because a local-only engine still commits clips.
 func (e *Engine) needRunningLocked() *Error {
-	if e.life != LifecycleRunning {
+	if e.lifecycle.life != LifecycleRunning {
 		return newErr(CodeInvalidState, "the engine is not running")
 	}
-	if e.runtime == RuntimeSuspended {
+	if e.lifecycle.runtime == RuntimeSuspended {
 		return newErr(CodeSuspended, "the host suspended networking")
 	}
 	return nil
@@ -443,22 +387,22 @@ func (e *Engine) Start(ctx context.Context) error {
 		return newErr(CodeInvalidState, "an offline migration session cannot start")
 	}
 	select {
-	case e.ctl <- struct{}{}:
+	case e.lifecycle.ctl <- struct{}{}:
 	case <-ctx.Done():
 		return ctxErr(ctx.Err())
 	}
 
 	e.mu.Lock()
-	if e.life != LifecycleCreated {
+	if e.lifecycle.life != LifecycleCreated {
 		e.mu.Unlock()
-		<-e.ctl
+		<-e.lifecycle.ctl
 		return newErr(CodeInvalidState, "the engine was already started")
 	}
 	sctx, scancel := context.WithCancel(ctx)
 	startDone := make(chan struct{})
-	e.life, e.startCancel, e.startDone = LifecycleStarting, scancel, startDone
+	e.lifecycle.life, e.lifecycle.startCancel, e.lifecycle.startDone = LifecycleStarting, scancel, startDone
 	e.commitLocked(EventLifecycle)
-	active := e.runtime == RuntimeActive
+	active := e.lifecycle.runtime == RuntimeActive
 	e.mu.Unlock()
 	defer scancel()
 
@@ -468,17 +412,17 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	if err == nil {
 		e.mu.Lock()
-		if e.stopReq {
+		if e.lifecycle.stopReq {
 			err = newErr(CodeCancelled, "the engine was stopped while starting")
 		} else {
-			e.life = LifecycleRunning
+			e.lifecycle.life = LifecycleRunning
 			e.commitLocked(EventLifecycle)
-			e.scheduleHistorySweepLocked()
+			e.hist.armSweep(e.sweepTick)
 		}
 		e.mu.Unlock()
 	}
 	close(startDone) // teardown may now proceed
-	<-e.ctl
+	<-e.lifecycle.ctl
 	if err != nil {
 		e.beginStop()
 		e.logf(slog.LevelWarn, "start failed", "code", string(asError(err).Code))
@@ -488,7 +432,7 @@ func (e *Engine) Start(ctx context.Context) error {
 			waitCtx, c := context.WithTimeout(ctx, 10*time.Second)
 			defer c()
 			select {
-			case <-e.stopped:
+			case <-e.lifecycle.stopped:
 			case <-waitCtx.Done():
 			}
 		}
@@ -503,7 +447,7 @@ func (e *Engine) Start(ctx context.Context) error {
 // startRun opens the run context and lets the backends bring the network up.
 func (e *Engine) startRun(ctx context.Context) error {
 	e.mu.Lock()
-	prev := e.runDone
+	prev := e.lifecycle.runDone
 	e.mu.Unlock()
 	if prev != nil {
 		select {
@@ -513,22 +457,16 @@ func (e *Engine) startRun(ctx context.Context) error {
 		}
 	}
 	e.mu.Lock()
-	if e.stopReq || e.runtime != RuntimeActive {
+	if e.lifecycle.stopReq || e.lifecycle.runtime != RuntimeActive {
 		e.mu.Unlock()
 		return newErr(CodeInvalidState, "the engine cannot run now")
 	}
 	var generation uint64
 	var generationErr error
-	if slices.ContainsFunc(e.peerProcs, func(b *peerProcBackend) bool { return b.supportsRuntimeGeneration }) {
+	if slices.ContainsFunc(e.pluginRegistry.peerBackends, func(b *peerProcBackend) bool { return b.supportsRuntimeGeneration }) {
 		generation, generationErr = advancePeerRuntimeGeneration(ctx, e.st)
 	}
-	rctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	e.runCtx, e.runCancel, e.runDone = rctx, cancel, done
-	e.resetSendCtxLocked()
-	e.runtimeGeneration.Store(generation)
-	e.netUp = true
-	runCtx := e.runCtx
+	runCtx, done := e.lifecycle.startRun(generation, e.settings.value.Sync.Enabled)
 	e.mu.Unlock()
 	if generationErr != nil {
 		e.logf(slog.LevelWarn, "peer runtime generation unavailable")
@@ -572,12 +510,9 @@ func advancePeerRuntimeGeneration(ctx context.Context, st *store.Store) (uint64,
 // stopRun stops the session layer and waits for it.
 func (e *Engine) stopRun(ctx context.Context) error {
 	e.mu.Lock()
-	cancel, done := e.runCancel, e.runDone
-	e.runCancel = nil
-	e.runtimeGeneration.Store(0)
-	e.netUp = false
-	e.clipboardEcho = nil
-	for _, b := range e.peerProcs {
+	cancel, done := e.lifecycle.stopRun()
+	e.clipboard.clearEchoReceipts()
+	for _, b := range e.pluginRegistry.peerBackends {
 		if b.lan != nil {
 			b.lan.stop(false)
 		}
@@ -610,15 +545,15 @@ func (e *Engine) beginStop() {
 	defer e.emitCancelledApply(context.Background())
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	switch e.life {
+	switch e.lifecycle.life {
 	case LifecycleCreated:
-		e.life = LifecycleStopped
-		e.stopReq = true
+		e.lifecycle.life = LifecycleStopped
+		e.lifecycle.stopReq = true
 		e.commitLocked(EventLifecycle)
-		close(e.stopped)
+		close(e.lifecycle.stopped)
 	case LifecycleStarting, LifecycleRunning:
-		e.life = LifecycleStopping
-		e.stopReq = true
+		e.lifecycle.life = LifecycleStopping
+		e.lifecycle.stopReq = true
 		e.killTicketLocked()
 		e.commitLocked(EventLifecycle)
 		go e.teardown()
@@ -627,32 +562,28 @@ func (e *Engine) beginStop() {
 
 func (e *Engine) teardown() {
 	e.mu.Lock()
-	if e.startCancel != nil {
-		e.startCancel()
+	if e.lifecycle.startCancel != nil {
+		e.lifecycle.startCancel()
 	}
-	startDone := e.startDone
+	startDone := e.lifecycle.startDone
 	e.mu.Unlock()
 	if startDone != nil {
 		<-startDone // Start may be inside the transport
 	}
-	e.ctl <- struct{}{}
+	e.lifecycle.ctl <- struct{}{}
 	_ = e.stopRun(context.Background())
-	<-e.ctl
-	e.opWG.Wait()
+	<-e.lifecycle.ctl
+	e.lifecycle.opWG.Wait()
 	e.mu.Lock()
 	e.code.stop()
-	if e.recvTimer != nil {
-		e.recvTimer.Stop()
-	}
-	if e.histTimer != nil {
-		e.histTimer.Stop()
-	}
+	e.receives.stopExpiry()
+	e.hist.stopSweep()
 	e.mu.Unlock()
 	e.syncPeerStates() // backends drop their sessions; the plugins close with the engine
 	e.mu.Lock()
-	e.life = LifecycleStopped
+	e.lifecycle.life = LifecycleStopped
 	e.commitLocked(EventLifecycle)
-	close(e.stopped)
+	close(e.lifecycle.stopped)
 	e.mu.Unlock()
 	e.logf(slog.LevelInfo, "engine stopped")
 }
@@ -667,7 +598,7 @@ func (e *Engine) Stop(ctx context.Context) error {
 	}
 	e.beginStop()
 	select {
-	case <-e.stopped:
+	case <-e.lifecycle.stopped:
 		return nil
 	case <-ctx.Done():
 		return ctxErr(ctx.Err())
@@ -683,18 +614,16 @@ func (e *Engine) Close(ctx context.Context) error {
 		return newErr(CodeInvalidArgument, "nil context")
 	}
 	e.mu.Lock()
-	e.closing = true
-	first := !e.closeBegun
-	e.closeBegun = true
+	first := e.lifecycle.beginClose()
 	e.mu.Unlock()
 	if first {
 		e.beginStop()
 		go e.finalize()
 	}
 	select {
-	case <-e.closedCh:
-		if e.closeFailure != "" {
-			return newErr(CodeUnavailable, e.closeFailure)
+	case <-e.lifecycle.closedCh:
+		if e.lifecycle.closeFailure != "" {
+			return newErr(CodeUnavailable, e.lifecycle.closeFailure)
 		}
 		return nil
 	case <-ctx.Done():
@@ -703,25 +632,16 @@ func (e *Engine) Close(ctx context.Context) error {
 }
 
 func (e *Engine) finalize() {
-	<-e.stopped
+	<-e.lifecycle.stopped
 	e.notifyObservers(plugin.EventAppShutdown, "") // delivered while observers are drained below
-	e.use.Wait()                                   // calls may still need pluginStartMu to finish
-	e.pluginStartMu.Lock()
-	defer e.pluginStartMu.Unlock()
+	e.lifecycle.use.Wait()                         // calls may still need the plugin activation lock to finish
+	e.pluginRegistry.activation.Lock()
+	defer e.pluginRegistry.activation.Unlock()
 	e.mu.Lock()
-	subs := make([]*Subscription, 0, len(e.subs))
-	for s := range e.subs {
-		subs = append(subs, s)
-	}
-	e.subs = map[*Subscription]struct{}{}
-	e.life = LifecycleClosed
-	e.recv = nil // their content goes with dropContent
-	if e.recvTimer != nil {
-		e.recvTimer.Stop()
-	}
-	if e.histTimer != nil {
-		e.histTimer.Stop()
-	}
+	subs := e.events.detachAll()
+	e.lifecycle.life = LifecycleClosed
+	e.receives.clear() // their content goes with dropContent
+	e.hist.stopSweep()
 	e.mu.Unlock()
 	for _, s := range subs {
 		s.finish()
@@ -729,29 +649,25 @@ func (e *Engine) finalize() {
 	if e.perf != nil {
 		e.perf.stop(e)
 	}
-	e.closePlugins(context.Background())
+	e.pluginRegistry.close(context.Background())
 	e.dropContent()
 	if e.cache != nil {
 		_ = e.cache.root.Close()
 	}
 	_ = os.RemoveAll(e.recvDir())
 	storageErr := errors.Join(e.audit.Close(), e.st.Close())
-	var lockErr error
-	for _, l := range e.instLocks {
-		lockErr = errors.Join(lockErr, l.release())
-	}
-	lockErr = errors.Join(lockErr, e.lock.release())
+	lockErr := errors.Join(e.pluginRegistry.releaseDirectories(), e.lock.release())
 	switch {
 	case storageErr != nil && lockErr != nil:
-		e.closeFailure = "cannot confirm engine storage closure and lock release"
+		e.lifecycle.closeFailure = "cannot confirm engine storage closure and lock release"
 	case storageErr != nil:
-		e.closeFailure = "cannot confirm engine storage closure"
+		e.lifecycle.closeFailure = "cannot confirm engine storage closure"
 	case lockErr != nil:
-		e.closeFailure = "cannot confirm engine lock release"
+		e.lifecycle.closeFailure = "cannot confirm engine lock release"
 	default:
 		e.logf(slog.LevelInfo, "engine closed")
 	}
-	close(e.closedCh)
+	close(e.lifecycle.closedCh)
 }
 
 // SetRuntimeState tells the engine whether the host lets it use the network.
@@ -769,24 +685,24 @@ func (e *Engine) SetRuntimeState(ctx context.Context, state RuntimeState) error 
 		return newErr(CodeInvalidArgument, "unknown runtime state")
 	}
 	select {
-	case e.ctl <- struct{}{}:
-		defer func() { <-e.ctl }()
+	case e.lifecycle.ctl <- struct{}{}:
+		defer func() { <-e.lifecycle.ctl }()
 	case <-ctx.Done():
 		return ctxErr(ctx.Err())
 	}
 	e.mu.Lock()
-	if e.runtime == state {
+	if e.lifecycle.runtime == state {
 		e.mu.Unlock()
 		return nil
 	}
-	e.runtime = state
+	e.lifecycle.runtime = state
 	if state == RuntimeSuspended {
 		e.killTicketLocked()
-		e.obs = observation{} // content copied while suspended is not sent on resume
+		e.clipboard.resetObservation() // content copied while suspended is not sent on resume
 		e.deferCatchupApplicationsLocked()
 	}
 	e.commitLocked(EventRuntime, EventCapabilities)
-	running := e.life == LifecycleRunning
+	running := e.lifecycle.life == LifecycleRunning
 	e.mu.Unlock()
 	if !running {
 		e.syncPeerStates() // Start applies the rest
@@ -826,7 +742,7 @@ func (e *Engine) NotifyNetworkChanged(ctx context.Context) error {
 		return err
 	}
 	e.mu.Lock()
-	e.netGen++
+	e.lifecycle.netGen++
 	e.mu.Unlock()
 	e.reconcileLAN(true)
 	e.syncPeerStates()
@@ -866,7 +782,7 @@ func (e *Engine) RefreshConnections(ctx context.Context, deviceID string) ([]Dev
 	defer cancel()
 	needNetGen := false
 	var wg sync.WaitGroup
-	for _, pb := range e.peerProcs {
+	for _, pb := range e.pluginRegistry.peerBackends {
 		pb := pb
 		wg.Add(1)
 		go func() {
@@ -882,7 +798,7 @@ func (e *Engine) RefreshConnections(ctx context.Context, deviceID string) ([]Dev
 	wg.Wait()
 	if needNetGen {
 		e.mu.Lock()
-		e.netGen++
+		e.lifecycle.netGen++
 		e.mu.Unlock()
 		e.syncPeerStates()
 	}
@@ -933,14 +849,5 @@ func openDeviceIdentity(dataDir string, st *store.Store) (*identity.Identity, er
 // context: live while sync is enabled, already cancelled while it is not, so
 // work still queued behind a cancelled transfer fails fast. e.mu held.
 func (e *Engine) resetSendCtxLocked() {
-	if e.sendCancel != nil {
-		e.sendCancel()
-	}
-	if e.runCtx == nil {
-		return
-	}
-	e.sendCtx, e.sendCancel = context.WithCancel(e.runCtx)
-	if !e.settings.Value.Sync.Enabled {
-		e.sendCancel()
-	}
+	e.lifecycle.resetSendContext(e.settings.value.Sync.Enabled)
 }

@@ -48,7 +48,7 @@ func (c *codeTimer) state(now time.Time) PairingCodeState {
 // suspend or stop does not leave a call waiting on the network.
 func (e *Engine) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	e.mu.Lock()
-	rc := e.runCtx
+	rc := e.lifecycle.runCtx
 	e.mu.Unlock()
 	c, cancel := context.WithCancel(ctx)
 	if rc == nil {
@@ -100,7 +100,7 @@ type liveTicket struct {
 func (e *Engine) rv() *rendezvous.Client {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	u := strings.TrimRight(e.settings.Value.RendezvousURL, "/")
+	u := strings.TrimRight(e.settings.value.RendezvousURL, "/")
 	if u == "" {
 		return e.rvDefault
 	}
@@ -118,15 +118,15 @@ func (e *Engine) consumeCode(code string) {
 	}
 	rv := e.rv()
 	e.mu.Lock()
-	if e.closing {
+	if e.lifecycle.closing {
 		e.mu.Unlock()
 		return
 	}
-	parent := e.runCtx
-	e.opWG.Add(1)
+	parent := e.lifecycle.runCtx
+	e.lifecycle.opWG.Add(1)
 	e.mu.Unlock()
 	go func() {
-		defer e.opWG.Done()
+		defer e.lifecycle.opWG.Done()
 		if parent == nil {
 			parent = context.Background()
 		}
@@ -188,7 +188,7 @@ func (e *Engine) newTicket(ctx context.Context, backend PluginID, purpose string
 // pairingBackend finds a running out-of-process backend that can pair.
 func (e *Engine) pairingBackend(id PluginID) (*peerProcBackend, plugin.PeerPairing) {
 	e.mu.Lock()
-	ps := e.peerProcs
+	ps := e.pluginRegistry.peerBackends
 	e.mu.Unlock()
 	for _, p := range ps {
 		if p.id == id {
@@ -408,11 +408,11 @@ func (e *Engine) joinVia(ctx context.Context, t rendezvous.Ticket, backend Plugi
 // dialPeer makes one explicit attempt to reach expect at addr. tok is the
 // pairing token of a ticket, or nil when the address came from an introduction.
 func (e *Engine) dialPeer(ctx context.Context, pp *peerProcBackend, pair plugin.PeerPairing, addr, expect string, tok []byte) (peerbackend.Standing, bool, error) {
-	aid, err := pp.newAttempt(addr, expect, tok)
+	aid, err := pp.authority.newAttempt(addr, expect, tok)
 	if err != nil {
 		return peerbackend.Standing{}, false, retryable(newErr(CodeUnavailable, "too many pairing attempts at once"))
 	}
-	defer pp.endAttempt(aid)
+	defer pp.authority.endAttempt(aid)
 	res, err := pair.Connect(ctx, rpc.Connect{AttemptID: aid, Address: addr, ExpectedPeerID: expect})
 	if err != nil {
 		var re *rpc.Error
@@ -467,12 +467,12 @@ func (e *Engine) startPairing(req RequestID, param string, phase Phase,
 		e.mu.Unlock()
 		return id, nil
 	}
-	id, rctx := o.op.ID, e.runCtx
-	e.opWG.Add(1)
+	id, rctx := o.op.ID, e.lifecycle.runCtx
+	e.lifecycle.opWG.Add(1)
 	e.mu.Unlock()
 
 	go func() {
-		defer e.opWG.Done()
+		defer e.lifecycle.opWG.Done()
 		ctx, cancel := context.WithTimeout(rctx, pairTimeout)
 		defer cancel()
 		st, awaiting, err := work(ctx, id)
@@ -535,7 +535,7 @@ func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error) {
 // anyConnected: a live session with the device through any backend.
 func (e *Engine) anyConnected(id string) bool {
 	e.mu.Lock()
-	ps := e.peerProcs
+	ps := e.pluginRegistry.peerBackends
 	e.mu.Unlock()
 	for _, p := range ps {
 		if p.connected(id) {

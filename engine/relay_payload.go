@@ -82,13 +82,11 @@ func (e *Engine) relayChunkBodies(plan relayPlan, chunkSize, count int, plainTot
 		return relayBodies{memory: make([][]byte, count)}, nil
 	}
 	total := plainTotal + int64(count)*relaycrypto.GCMTagSize
-	if !e.tryReserveStored(total) {
+	if !e.cs.tryReserve(total) {
 		return relayBodies{}, newErr(CodeResourceExhausted, "not enough storage to stage relay image")
 	}
 	release := func() {
-		e.cs.mu.Lock()
-		e.cs.stored -= total
-		e.cs.mu.Unlock()
+		e.cs.releaseStored(total)
 	}
 	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
 		release()
@@ -154,7 +152,7 @@ func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (i
 	}
 	e.mu.Lock()
 	rerr := e.needRunningLocked()
-	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
+	syncSettings, lim := e.settings.value.Sync, e.settings.value.Limits
 	e.mu.Unlock()
 	if rerr != nil {
 		return 0, false, rerr

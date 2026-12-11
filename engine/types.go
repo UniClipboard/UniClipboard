@@ -1,7 +1,5 @@
 package engine
 
-import "context"
-
 // Identifiers are opaque, case-sensitive strings. Never derive anything from
 // their content.
 type (
@@ -329,25 +327,15 @@ const (
 // SubmitRequest asks the engine to send leased content to the devices that are
 // connected right now.
 type SubmitRequest struct {
-	restored         bool
-	reconnectCatchup bool
-	localOnly        bool
-	userInitiated    bool
-	suppressCue      bool
-	automaticHash    [32]byte
-	history          HistoryID // set by SendHistory only
-	RequestID        RequestID
-	LeaseID          LeaseID
-	Origin           Origin
+	RequestID RequestID
+	LeaseID   LeaseID
+	Origin    Origin
 	// BackendIDs, if non-empty, limits the send to those backends (sorted,
 	// validated by CommitContent).
 	BackendIDs []PluginID
 	// DeviceIDs, if non-empty, limits a peer-session send to those paired
 	// devices (sorted, validated by CommitContent). Other backend kinds send nothing.
 	DeviceIDs []DeviceID
-
-	action   *actionRun      // set by RunAction only
-	traceCtx context.Context // optional local trace parent captured before locking
 }
 
 // TargetState is how far content got towards one device.

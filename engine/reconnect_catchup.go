@@ -18,9 +18,9 @@ type catchupSend struct {
 }
 
 func (b *peerProcBackend) catchupSession(peer, conn, token string) (session, bool) {
-	b.am.Lock()
-	defer b.am.Unlock()
-	s := b.sess[conn]
+	b.authority.mu.Lock()
+	defer b.authority.mu.Unlock()
+	s := b.authority.sessions[conn]
 	if s == nil || !s.connected || !s.reconnect || !s.ended.IsZero() || s.peerID != peer ||
 		subtle.ConstantTimeCompare([]byte(s.token), []byte(token)) != 1 {
 		return session{}, false
@@ -84,7 +84,7 @@ func (b *peerProcBackend) requestCatchup(ctx context.Context, peer, conn, token 
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !binding.SyncEnabled || !e.settings.Value.Sync.Enabled || e.life != LifecycleRunning || e.runtime != RuntimeActive {
+	if !binding.SyncEnabled || !e.settings.value.Sync.Enabled || e.lifecycle.life != LifecycleRunning || e.lifecycle.runtime != RuntimeActive {
 		return "sync_disabled"
 	}
 	if !applyBindingReceivePolicy(e.policyLocked(b.id), fromStoreBindingPolicy(binding.Policy)).Text {
@@ -157,16 +157,16 @@ func (b *peerProcBackend) queueCatchup(ctx context.Context, peer, conn, token st
 		return "candidate_unavailable"
 	}
 	defer e.cs.unref(body)
-	req := SubmitRequest{
-		Origin: OriginClipboard, history: history, reconnectCatchup: true,
-		RequestID: RequestID(wire.NewID()), BackendIDs: []PluginID{b.id}, DeviceIDs: []DeviceID{DeviceID(peer)},
+	req := submissionCommand{
+		origin: OriginClipboard, history: history, reconnectCatchup: true,
+		requestID: RequestID(wire.NewID()), backendIDs: []PluginID{b.id}, deviceIDs: []DeviceID{DeviceID(peer)},
 	}
 	trace, attempt := e.auditStartSubmission(e.auditGeneration(), req, body)
 	pc := &processedContent{
 		c: body, policy: pipelinePolicy{Sync: true}, sendSequence: c.Sequence,
 		reconnectCatchup: catchupSend{id: c.ID, connection: conn},
 	}
-	id, disposition, _, syncErr, commitErr := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.RequestID)), pc, trace, attempt)
+	id, disposition, _, syncErr, commitErr := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.requestID)), pc, trace, attempt)
 	if id != "" {
 		return "accepted"
 	}
@@ -181,10 +181,10 @@ func (b *peerProcBackend) authorizeCatchupSend(ctx context.Context, peer string,
 	if v.reconnectCatchup.id == "" {
 		return nil
 	}
-	b.am.Lock()
-	s := b.sess[v.reconnectCatchup.connection]
+	b.authority.mu.Lock()
+	s := b.authority.sessions[v.reconnectCatchup.connection]
 	current := s != nil && s.peerID == peer && s.connected && s.ended.IsZero()
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 	if !current {
 		return newErr(CodeUnavailable, "catch-up request session ended")
 	}
@@ -206,7 +206,7 @@ func (b *peerProcBackend) catchupSendRestriction(binding store.Binding) string {
 	e := b.e
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.settings.Value.Sync
+	s := e.settings.value.Sync
 	if e.needRunningLocked() != nil || !s.Enabled || !s.Automatic || !binding.SyncEnabled {
 		return "sync_disabled"
 	}
@@ -248,7 +248,7 @@ func (e *Engine) catchupApplyReasonLocked(r *receipt) string {
 	if !r.catchup || r.catchupManualReason != "" {
 		return r.catchupManualReason
 	}
-	current := e.catchup.checkpoint(e.obs.epoch, e.obs.seq)
+	current := e.catchup.checkpoint(e.clipboard.version())
 	return r.catchupClipboard.deferReason(current)
 }
 
@@ -268,7 +268,7 @@ func (e *Engine) deferCatchupApplicationLocked(r *receipt) bool {
 // A later clipboard change or receive can make an available receipt manual-only.
 func (e *Engine) deferCatchupApplicationsLocked() {
 	now := time.Now()
-	for _, r := range e.recv {
+	for _, r := range e.receives.items {
 		if r.catchup && !r.locked && r.ApplyState == ApplyAvailable && now.Before(r.expires) {
 			e.deferCatchupApplicationLocked(r)
 		}

@@ -56,7 +56,7 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 			idB: {PeerID: idB, State: rpc.LinkStateConnecting},
 		},
 	}
-	na.e.peerProcs[0].pb = insp
+	na.e.pluginRegistry.peerBackends[0].pb = insp
 
 	// Before any connected session, inspector's connecting state should project to Connecting.
 	ds, err := na.e.ListDevices(bg)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,90 @@ const recvDirName = "unic-recv"
 
 func (e *Engine) recvDir() string { return filepath.Join(e.opts.InboxDir, recvDirName) }
 
+// receiveState owns the received list, its expiry timer, and in-flight wire
+// claims. Engine.mu orders their changes with the receive commit and apply.
+type receiveState struct {
+	items    []*receipt // oldest first
+	timer    *time.Timer
+	ordinary map[store.DedupKey]struct{}
+	hedged   map[hedgeIdentity]*hedgeReceive
+}
+
+func (s *receiveState) find(id ReceiptID) (int, *receipt) {
+	for i, r := range s.items {
+		if r.ReceiptID == id {
+			return i, r
+		}
+	}
+	return -1, nil
+}
+
+func (s *receiveState) remove(index int) *receipt {
+	r := s.items[index]
+	s.items = append(s.items[:index:index], s.items[index+1:]...)
+	return r
+}
+
+func (s *receiveState) publish(r *receipt, victimIndex int) *receipt {
+	var victim *receipt
+	if victimIndex >= 0 {
+		victim = s.remove(victimIndex)
+	}
+	s.items = append(s.items, r)
+	return victim
+}
+
+func (s *receiveState) availableSlot(maxItems int) (int, bool) {
+	if len(s.items) < maxItems {
+		return -1, true
+	}
+	for index, item := range s.items {
+		if !item.locked {
+			return index, true
+		}
+	}
+	return -1, false
+}
+
+func (s *receiveState) stopExpiry() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+}
+
+func (s *receiveState) clear() {
+	s.items = nil
+	s.stopExpiry()
+}
+
+func (s *receiveState) scheduleExpiry(expire func()) {
+	s.stopExpiry()
+	var next time.Time
+	for _, r := range s.items {
+		if !r.locked && (next.IsZero() || r.expires.Before(next)) {
+			next = r.expires
+		}
+	}
+	if !next.IsZero() {
+		s.timer = time.AfterFunc(time.Until(next), expire)
+	}
+}
+
+func (s *receiveState) expire(now time.Time) []*receipt {
+	var gone []*receipt
+	keep := s.items[:0:0]
+	for _, r := range s.items {
+		if !r.locked && !now.Before(r.expires) {
+			gone = append(gone, r)
+		} else {
+			keep = append(keep, r)
+		}
+	}
+	s.items = keep
+	return gone
+}
+
 // receipt is an entry of the received list; it holds a reference on its content.
 type receipt struct {
 	ReceivedContent
@@ -38,6 +123,11 @@ type receipt struct {
 	catchup             bool
 	catchupClipboard    catchupClipboard
 	catchupManualReason string
+}
+
+func (r *receipt) setApplication(state ApplyState) {
+	r.ApplyState = state
+	r.locked = state == ApplyApplying
 }
 
 // receiveRequest is what a backend tells Engine about an incoming clip before
@@ -170,7 +260,46 @@ func (e *Engine) dedupRecord(k store.DedupKey) store.Dedup {
 	return store.Dedup{Key: k, NowMs: time.Now().UnixMilli(), TTLMs: e.res.SyncDedupTTL.Milliseconds(), Max: e.res.MaxSyncDedupEntries}
 }
 
-// allowsAny reports whether the policy lets at least one of the parts through.
+// claimOrdinary orders persistent dedup and both wire claim types under Engine.mu.
+func (s *receiveState) claimOrdinary(st *store.Store, key store.DedupKey, id hedgeIdentity, ttl time.Duration) (receiveResult, error) {
+	if _, inflight := s.ordinary[key]; inflight || s.hedged[id] != nil {
+		return receiveInFlight, nil
+	}
+	seen, historyCommitted, conflictingHedge, err := st.LookupOrdinaryReceiveDedup(key, time.Now().UnixMilli(), ttl.Milliseconds())
+	switch {
+	case err != nil || conflictingHedge:
+		return receiveRejected, err
+	case seen && historyCommitted:
+		return receiveAlreadyCommittedHistory, nil
+	case seen:
+		return receiveAlreadyProcessed, nil
+	}
+	if s.ordinary == nil {
+		s.ordinary = make(map[store.DedupKey]struct{})
+	}
+	s.ordinary[key] = struct{}{}
+	return receiveAdmitted, nil
+}
+
+func (s *receiveState) releaseOrdinary(key store.DedupKey) {
+	delete(s.ordinary, key)
+}
+
+func (e *Engine) claimOrdinaryReceive(key store.DedupKey, id hedgeIdentity) (func(), int64, receiveResult, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	claimed, err := e.receives.claimOrdinary(e.st, key, id, e.res.SyncDedupTTL)
+	if claimed != receiveAdmitted {
+		return nil, 0, claimed, err
+	}
+	release := func() {
+		e.mu.Lock()
+		e.receives.releaseOrdinary(key)
+		e.mu.Unlock()
+	}
+	return release, e.auditGeneration(), receiveAdmitted, nil
+}
+
 func allowsAny(parts []receivePart, pol BackendSyncPolicy) bool {
 	for _, p := range parts {
 		if receiveAllowsPart(p.file, p.mime, pol) {
@@ -382,8 +511,8 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		}
 	}
 	e.mu.Lock()
-	ok := e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled
-	runCtx := e.runCtx
+	ok := e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.settings.value.Sync.Enabled
+	runCtx := e.lifecycle.runCtx
 	backendPol := e.policyLocked(req.backend)
 	e.mu.Unlock()
 	pol := backendPol
@@ -411,36 +540,16 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		key = hedgeCommitKey(id, req.hedgeView)
 		auditGen = shared.auditGen
 	} else {
-		e.mu.Lock()
-		_, inflight := e.dedupInflight[key]
-		if inflight || e.hedgeReceives[id] != nil {
-			e.mu.Unlock()
-			outcome, code = "duplicate", ""
-			return receiveAdmission{}, receiveInFlight
+		var claimed receiveResult
+		var err error
+		release, auditGen, claimed, err = e.claimOrdinaryReceive(key, id)
+		if err != nil {
+			outcome, code = "failed", CodeInternal
+			return receiveAdmission{}, receiveRejected
 		}
-		seen, historyCommitted, conflictingHedge, err := e.st.LookupOrdinaryReceiveDedup(key, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
-		if err != nil || seen || conflictingHedge {
-			e.mu.Unlock()
-			if err != nil {
-				outcome, code = "failed", CodeInternal
-				return receiveAdmission{}, receiveRejected
-			}
+		if claimed != receiveAdmitted {
 			outcome, code = "duplicate", ""
-			if conflictingHedge {
-				return receiveAdmission{}, receiveRejected
-			}
-			if historyCommitted {
-				return receiveAdmission{}, receiveAlreadyCommittedHistory
-			}
-			return receiveAdmission{}, receiveAlreadyProcessed
-		}
-		e.dedupInflight[key] = struct{}{}
-		auditGen = e.auditGeneration()
-		e.mu.Unlock()
-		release = func() {
-			e.mu.Lock()
-			delete(e.dedupInflight, key)
-			e.mu.Unlock()
+			return receiveAdmission{}, claimed
 		}
 	}
 	sequencedText := req.catchupVersionedText()
@@ -607,7 +716,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 func (e *Engine) evictOldest(needSpace bool) bool {
 	e.mu.Lock()
 	var victim *receipt
-	for i, rc := range e.recv {
+	for i, rc := range e.receives.items {
 		if needSpace {
 			e.cs.mu.Lock()
 			shared := rc.c.refs > 1
@@ -617,8 +726,7 @@ func (e *Engine) evictOldest(needSpace bool) bool {
 			}
 		}
 		if !rc.locked {
-			victim = rc
-			e.recv = append(e.recv[:i:i], e.recv[i+1:]...)
+			victim = e.receives.remove(i)
 			break
 		}
 	}
@@ -657,15 +765,13 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		peer = "" // a channel is not a device
 	}
 	giveBack := func(n int64) {
-		e.cs.mu.Lock()
-		e.cs.stored -= n
-		e.cs.mu.Unlock()
+		e.cs.releaseStored(n)
 	}
 	e.mu.Lock()
-	enabled := e.settings.Value.Sync.Enabled
+	enabled := e.settings.value.Sync.Enabled
 	sy := t.admittedPolicy
 	workCtx := t.workCtx
-	running := e.life == LifecycleRunning && e.runtime == RuntimeActive && e.runCtx == t.runCtx && workCtx.Err() == nil
+	running := e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.lifecycle.runCtx == t.runCtx && workCtx.Err() == nil
 	e.mu.Unlock()
 	if !ok || !running || !enabled {
 		if !running {
@@ -746,8 +852,8 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	// A list slot is reserved before anything is stored, so that a full list
 	// cannot be discovered after the history record and dedup entry exist.
 	live := func() bool {
-		return e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled &&
-			e.runCtx == t.runCtx && e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil &&
+		return e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.settings.value.Sync.Enabled &&
+			e.lifecycle.runCtx == t.runCtx && e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil &&
 			(t.hedge == nil || !t.hedge.discarded.Load()) && (t.relay == nil || !t.relay.discarded.Load()) && !t.commit.discarded
 	}
 	allowed := func() (bool, error) {
@@ -850,24 +956,19 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	}
 	rc.auditTraceID = e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, hid, nil)
 	e.deferCatchupApplicationLocked(rc)
-	e.cs.mu.Lock()
-	c.refs++ // Received has its own reference before processing ends
-	e.cs.mu.Unlock()
+	e.cs.retain(c) // Received has its own reference before processing ends
 	refs := []ObjectRef{{Type: "received", ID: string(rc.ReceiptID)}}
-	var victim *receipt
-	if victimIndex >= 0 {
-		victim = e.recv[victimIndex]
-		e.recv = append(e.recv[:victimIndex:victimIndex], e.recv[victimIndex+1:]...)
+	rc.AutoApply = autoApply
+	victim := e.receives.publish(rc, victimIndex)
+	if victim != nil {
 		refs = append(refs, ObjectRef{Type: "received", ID: string(victim.ReceiptID)})
 	}
-	rc.AutoApply = autoApply
-	e.recv = append(e.recv, rc)
 	var stagingDir string
 	if hid != "" {
 		stagingDir, c.dir = c.dir, ""
 		e.publishHistoryLocked(hid, evictions)
 	}
-	e.rememberClipboardEchoLocked(clipboardEcho, time.Now())
+	e.clipboard.rememberEcho(clipboardEcho, time.Now())
 	if t.hedge != nil {
 		t.hedge.committed.Store(true)
 	}
@@ -912,7 +1013,7 @@ func (e *Engine) lanReceiveAuthorized(t receiveTicket) (bool, error) {
 		return false, err
 	}
 	policy := applyBindingReceivePolicy(e.policyLocked(t.backend), fromStoreBindingPolicy(b.Policy))
-	return uint64(d.Revision+b.AuthRevision) == t.lan.revision && policy == t.admittedPolicy && e.settings.Value.Sync.LanDirect.Enabled, nil
+	return uint64(d.Revision+b.AuthRevision) == t.lan.revision && policy == t.admittedPolicy && e.settings.value.Sync.LanDirect.Enabled, nil
 }
 
 // selectRecvSlotLocked returns the oldest replaceable receipt's index or -1
@@ -925,13 +1026,8 @@ func (e *Engine) selectRecvSlotLocked(live func() bool, allowed func() (bool, er
 	if err != nil || !trusted {
 		return -1, newErr(CodePermissionDenied, "receive authorization changed")
 	}
-	if len(e.recv) < e.res.MaxReceived {
-		return -1, nil
-	}
-	for index, item := range e.recv {
-		if !item.locked {
-			return index, nil
-		}
+	if index, ok := e.receives.availableSlot(e.res.MaxReceived); ok {
+		return index, nil
 	}
 	e.commitLocked(EventResourceWarning)
 	return -1, newErr(CodeResourceExhausted, "all received items are in use")
@@ -939,34 +1035,13 @@ func (e *Engine) selectRecvSlotLocked(live func() bool, allowed func() (bool, er
 
 // rescheduleRecvLocked arms the timer for the next expiry. e.mu must be held.
 func (e *Engine) rescheduleRecvLocked() {
-	if e.recvTimer != nil {
-		e.recvTimer.Stop()
-		e.recvTimer = nil
-	}
-	var next time.Time
-	for _, r := range e.recv {
-		if !r.locked && (next.IsZero() || r.expires.Before(next)) {
-			next = r.expires
-		}
-	}
-	if !next.IsZero() {
-		e.recvTimer = time.AfterFunc(time.Until(next), e.expireReceived)
-	}
+	e.receives.scheduleExpiry(e.expireReceived)
 }
 
 func (e *Engine) expireReceived() {
 	now := time.Now()
 	e.mu.Lock()
-	var gone []*receipt
-	keep := e.recv[:0:0]
-	for _, r := range e.recv {
-		if !r.locked && !now.Before(r.expires) {
-			gone = append(gone, r)
-		} else {
-			keep = append(keep, r)
-		}
-	}
-	e.recv = keep
+	gone := e.receives.expire(now)
 	if len(gone) > 0 {
 		var refs []ObjectRef
 		for _, r := range gone {
@@ -988,10 +1063,10 @@ func (e *Engine) autoApplySupersededLocked(r *receipt, now time.Time) bool {
 	if r.PeerID == "" || r.SendSeq == 0 {
 		return false
 	}
-	if r.SendSeq < e.lastAutoAppliedSeq[r.PeerID] {
+	if r.SendSeq < e.clipboard.lastAutoAppliedSeq[r.PeerID] {
 		return true
 	}
-	for _, newer := range e.recv {
+	for _, newer := range e.receives.items {
 		if newer.PeerID == r.PeerID && newer.SendSeq > r.SendSeq &&
 			newer.ApplyState == ApplyAvailable && now.Before(newer.expires) &&
 			e.appliable(newer.c, e.policyLocked(newer.backend)) {
@@ -1003,9 +1078,9 @@ func (e *Engine) autoApplySupersededLocked(r *receipt, now time.Time) bool {
 
 // receivedLocked lists the entries that have not expired, newest first.
 func (e *Engine) receivedLocked(now time.Time) []ReceivedContent {
-	out := make([]ReceivedContent, 0, len(e.recv))
-	for i := len(e.recv) - 1; i >= 0; i-- {
-		if r := e.recv[i]; r.locked || now.Before(r.expires) { // being applied keeps an entry listed
+	out := make([]ReceivedContent, 0, len(e.receives.items))
+	for _, r := range slices.Backward(e.receives.items) {
+		if r.locked || now.Before(r.expires) { // being applied keeps an entry listed
 			item := r.ReceivedContent
 			item.AutoApplySuperseded = e.catchupApplyReasonLocked(r) != "" || e.autoApplySupersededLocked(r, now)
 			out = append(out, item)
@@ -1039,19 +1114,13 @@ func (e *Engine) DismissReceived(ctx context.Context, id ReceiptID) error {
 	}
 	defer release()
 	e.mu.Lock()
-	var gone *receipt
-	for i, r := range e.recv {
-		if r.ReceiptID == id {
-			if r.locked {
-				e.mu.Unlock()
-				return newErr(CodeInUse, "the received item is in use")
-			}
-			gone = r
-			e.recv = append(e.recv[:i:i], e.recv[i+1:]...)
-			break
-		}
-	}
+	index, gone := e.receives.find(id)
 	if gone != nil {
+		if gone.locked {
+			e.mu.Unlock()
+			return newErr(CodeInUse, "the received item is in use")
+		}
+		e.receives.remove(index)
 		e.commitObjsLocked([]ObjectRef{{Type: "received", ID: string(id)}}, EventReceived)
 		e.rescheduleRecvLocked()
 	}

@@ -106,7 +106,7 @@ func TestConcurrentArrivalsAndFailedFirstCopy(t *testing.T) {
 func TestPersistFalseStillRemembersTheTransfer(t *testing.T) {
 	n := newContentNode(t, nil)
 	allowPeer(n.e, string(sender))
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("nop", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("nop", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
 		return c.SetPersist(false)
 	})}
 	start(t, n)

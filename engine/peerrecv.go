@@ -40,8 +40,8 @@ type pendingRecv struct {
 	route     TransportRoute
 }
 
-// rxState holds the grants of one backend; it has its own lock.
-type rxState struct {
+// peerReceiveGrants owns the admitted bodies awaiting a one-time claim.
+type peerReceiveGrants struct {
 	mu sync.Mutex
 	m  map[string]*pendingRecv
 }
@@ -49,20 +49,20 @@ type rxState struct {
 // OpenReceive decides on the clip header alone (sync-backend-contract §5).
 func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error) {
 	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
-	b.am.Lock()
-	b.sweepLocked(time.Now())
-	s := b.sess[o.ConnectionID]
+	b.authority.mu.Lock()
+	b.authority.sweepLocked(time.Now())
+	s := b.authority.sessions[o.ConnectionID]
 	if s == nil {
-		b.am.Unlock()
+		b.authority.mu.Unlock()
 		return discard, rpcErr(rpc.CodeNotFound)
 	}
 	if subtle.ConstantTimeCompare([]byte(s.token), []byte(o.SessionToken)) != 1 {
-		b.am.Unlock()
+		b.authority.mu.Unlock()
 		return discard, rpcErr(rpc.CodePermission)
 	}
 	peer, live := s.peerID, s.ended.IsZero()
 	rev := s.trustRev
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 	if cur, ok := b.trustRevision(peer); !live || !ok || cur != rev {
 		return discard, nil
 	}
@@ -154,30 +154,34 @@ func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.
 		route:     route,
 	}
 	pr.timer = time.AfterFunc(rpc.ReceiveOpenTTLMs*time.Millisecond, func() {
-		if b.takeRecv(id) != nil {
+		if b.receives.take(id) != nil {
 			adm.Fail(newErr(CodeTimeout, "receive grant expired"))
 		}
 	})
-	b.rx.mu.Lock()
-	if b.rx.m == nil {
-		b.rx.m = map[string]*pendingRecv{}
-	}
-	b.rx.m[id] = pr
-	b.rx.mu.Unlock()
+	b.receives.put(id, pr)
 	return rpc.ReceiveGrant{Decision: rpc.DecisionAccept, ReceiveID: &id}, nil
 }
 
-func (b *peerProcBackend) takeRecv(id string) *pendingRecv {
-	b.rx.mu.Lock()
-	defer b.rx.mu.Unlock()
-	pr := b.rx.m[id]
-	delete(b.rx.m, id)
+func (g *peerReceiveGrants) put(id string, pr *pendingRecv) {
+	g.mu.Lock()
+	if g.m == nil {
+		g.m = map[string]*pendingRecv{}
+	}
+	g.m[id] = pr
+	g.mu.Unlock()
+}
+
+func (g *peerReceiveGrants) take(id string) *pendingRecv {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	pr := g.m[id]
+	delete(g.m, id)
 	return pr
 }
 
 // Receive reads every part of an admitted clip and hands it to the pipeline.
 func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts plugin.ReceiveParts) (string, error) {
-	pr := b.takeRecv(receiveID)
+	pr := b.receives.take(receiveID)
 	if pr == nil {
 		return "", rpcErr(rpc.CodeNotFound)
 	}
@@ -412,8 +416,8 @@ func writeBody(path string, r io.Reader, n int64) error {
 // limits, judged on the header alone.
 func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 	e.mu.Lock()
-	lim := e.settings.Value.Limits
-	fileMax := e.settings.Value.Sync.CrossNetworkFileMaxBytes
+	lim := e.settings.value.Limits
+	fileMax := e.settings.value.Sync.CrossNetworkFileMaxBytes
 	e.mu.Unlock()
 	var total, fileBytes int64
 	manifestCount := 0

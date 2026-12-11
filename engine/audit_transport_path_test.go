@@ -37,10 +37,10 @@ func TestAuditTransportPathRecording(t *testing.T) {
 	}
 	e := &Engine{
 		audit: rec,
-		peerProcs: []*peerProcBackend{
+		pluginRegistry: pluginRegistry{peerBackends: []*peerProcBackend{
 			{id: "builtin.tailcat", pb: insp},
 			{id: "ext.noinspect", pb: nil},
-		},
+		}},
 	}
 
 	tests := []struct {

@@ -46,12 +46,12 @@ func (e *Engine) hasRecentDedup(k store.DedupKey) (bool, error) {
 func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeReceive, func(), receiveResult) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	d := e.hedgeReceives[id]
+	d := e.receives.hedged[id]
 	if d == nil {
-		if len(e.hedgeReceives) >= maxHedgeReceives {
+		if len(e.receives.hedged) >= maxHedgeReceives {
 			return nil, nil, receiveRejected
 		}
-		for k := range e.dedupInflight {
+		for k := range e.receives.ordinary {
 			if k.Source == id.sender && k.Transfer == id.transfer {
 				return nil, nil, receiveRejected
 			}
@@ -75,10 +75,10 @@ func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeR
 		ctx, cancel := context.WithCancel(context.Background())
 		d = &hedgeReceive{view: view, ctx: ctx, cancel: cancel, auditGen: e.auditGeneration()}
 		d.committed.Store(seen)
-		if e.hedgeReceives == nil {
-			e.hedgeReceives = make(map[hedgeIdentity]*hedgeReceive)
+		if e.receives.hedged == nil {
+			e.receives.hedged = make(map[hedgeIdentity]*hedgeReceive)
 		}
-		e.hedgeReceives[id] = d
+		e.receives.hedged[id] = d
 	}
 	if d.view != view {
 		return nil, nil, receiveConflictingView
@@ -95,7 +95,7 @@ func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeR
 		defer e.mu.Unlock()
 		d.routes &^= route
 		if d.routes == 0 && (!d.discarded.Load() || d.discardRecorded) {
-			delete(e.hedgeReceives, id)
+			delete(e.receives.hedged, id)
 			d.cancel()
 		}
 	}, receiveAdmitted
@@ -103,7 +103,7 @@ func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeR
 
 func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 	e.mu.Lock()
-	d := e.hedgeReceives[id]
+	d := e.receives.hedged[id]
 	if d != nil {
 		e.mu.Unlock()
 		if d.view != view {
@@ -116,7 +116,7 @@ func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 		e.mu.Lock()
 	}
 	defer e.mu.Unlock()
-	if current := e.hedgeReceives[id]; current != nil {
+	if current := e.receives.hedged[id]; current != nil {
 		if current != d {
 			return "pending"
 		}
@@ -130,7 +130,7 @@ func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 	if ok, err := e.hasRecentDedup(hedgeDiscardKey(id, view)); err == nil && ok {
 		return "discarded"
 	}
-	if e.hedgeReceives[id] != nil {
+	if e.receives.hedged[id] != nil {
 		return "pending"
 	}
 	return "unknown"
@@ -138,7 +138,7 @@ func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {
 
 func (e *Engine) discardHedge(id hedgeIdentity, backend PluginID) {
 	e.mu.Lock()
-	d := e.hedgeReceives[id]
+	d := e.receives.hedged[id]
 	e.mu.Unlock()
 	if d != nil {
 		e.discardHedgeClaim(id, d, backend)
@@ -159,8 +159,8 @@ func (e *Engine) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend Pl
 	defer func() {
 		e.mu.Lock()
 		d.discardRecorded = true
-		if d.routes == 0 && e.hedgeReceives[id] == d {
-			delete(e.hedgeReceives, id)
+		if d.routes == 0 && e.receives.hedged[id] == d {
+			delete(e.receives.hedged, id)
 		}
 		e.mu.Unlock()
 	}()
@@ -175,7 +175,7 @@ func (e *Engine) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend Pl
 
 func (e *Engine) sendHedgeNotice(backend PluginID, id hedgeIdentity, view, state string) {
 	e.mu.Lock()
-	backends := append([]*peerProcBackend(nil), e.peerProcs...)
+	backends := append([]*peerProcBackend(nil), e.pluginRegistry.peerBackends...)
 	e.mu.Unlock()
 	for _, b := range backends {
 		if b.id != backend {

@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
@@ -82,51 +83,70 @@ type session struct {
 	connectedClipboard     catchupClipboard
 }
 
+// peerAuthorityState holds this backend's handshake and session authority.
+// When both are needed, Engine.mu precedes this lock.
+type peerAuthorityState struct {
+	mu                     sync.Mutex
+	handshakes             map[string]*handshake
+	attempts               map[string]*attempt
+	nonces                 map[string]time.Time
+	sessions               map[string]*session
+	confirmedStateRevision uint64 // copied on confirmation for send grants
+	peerRuntimeGenerations map[string]uint64
+	catchupDisconnected    map[string]catchupClipboard
+}
+
+func (auth *peerAuthorityState) confirmState(revision uint64) {
+	auth.mu.Lock()
+	auth.confirmedStateRevision = revision
+	auth.mu.Unlock()
+}
+
 const endedMemory = 2 * time.Minute
 
 // newAttempt registers an explicit attempt and returns its ID.
-func (b *peerProcBackend) newAttempt(address, expected string, tok []byte) (string, error) {
-	b.am.Lock()
-	defer b.am.Unlock()
+func (auth *peerAuthorityState) newAttempt(address, expected string, tok []byte) (string, error) {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
 	now := time.Now()
-	b.sweepLocked(now)
-	if len(b.att) >= maxAttempts {
+	auth.sweepLocked(now)
+	if len(auth.attempts) >= maxAttempts {
 		return "", rpc.NewError(rpc.CodeExhausted)
 	}
 	a := &attempt{id: randHex(32), address: address, expected: expected, tok: bytes.Clone(tok), expires: now.Add(attemptTTL)}
-	if b.att == nil {
-		b.att = map[string]*attempt{}
+	if auth.attempts == nil {
+		auth.attempts = map[string]*attempt{}
 	}
-	b.att[a.id] = a
+	auth.attempts[a.id] = a
 	return a.id, nil
 }
 
 // endAttempt ends the attempt; it can grant nothing afterwards.
-func (b *peerProcBackend) endAttempt(id string) {
-	b.am.Lock()
-	delete(b.att, id)
-	b.am.Unlock()
+func (auth *peerAuthorityState) endAttempt(id string) {
+	auth.mu.Lock()
+	delete(auth.attempts, id)
+	auth.mu.Unlock()
 }
 
-func (b *peerProcBackend) sweepLocked(now time.Time) {
-	for k, h := range b.hs {
+func (auth *peerAuthorityState) sweepLocked(now time.Time) {
+	for k, h := range auth.handshakes {
 		if now.Sub(h.started) > handshakeTTL {
-			delete(b.hs, k)
+			delete(auth.handshakes, k)
 		}
 	}
-	for k, a := range b.att {
+	for k, a := range auth.attempts {
 		if now.After(a.expires) {
-			delete(b.att, k)
+			delete(auth.attempts, k)
 		}
 	}
-	for k, s := range b.sess {
+	for k, s := range auth.sessions {
 		if !s.ended.IsZero() && now.Sub(s.ended) > endedMemory {
-			delete(b.sess, k)
+			delete(auth.sessions, k)
 		}
 	}
-	for k, at := range b.nonces {
+	for k, at := range auth.nonces {
 		if now.Sub(at) > nonceMemory {
-			delete(b.nonces, k)
+			delete(auth.nonces, k)
 		}
 	}
 }
@@ -135,42 +155,42 @@ func rpcErr(code string) error { return rpc.NewError(code) }
 
 // IdentityHello starts the handshake of one connection.
 func (b *peerProcBackend) IdentityHello(_ context.Context, r rpc.IdentityHello) (rpc.IdentityHelloResult, error) {
-	return b.identityHello(r, 0)
+	return b.authority.identityHello(r, 0, b.e.ident)
 }
 
 // IdentityHelloWithRuntime is the in-process handshake extension. The RPC
 // entry point above keeps identity v1 and its DTOs.
 func (b *peerProcBackend) IdentityHelloWithRuntime(_ context.Context, r rpc.IdentityHello) (rpc.IdentityHelloResult, error) {
 	if !b.supportsRuntimeGeneration {
-		return b.identityHello(r, 0)
+		return b.authority.identityHello(r, 0, b.e.ident)
 	}
 	b.e.mu.Lock()
-	up, generation := b.e.netUp, b.e.runtimeGeneration.Load()
+	up, generation := b.e.lifecycle.netUp, b.e.lifecycle.runtimeGeneration.Load()
 	b.e.mu.Unlock()
 	if !up {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeUnavailable)
 	}
-	return b.identityHello(r, generation)
+	return b.authority.identityHello(r, generation, b.e.ident)
 }
 
-func (b *peerProcBackend) identityHello(r rpc.IdentityHello, generation uint64) (rpc.IdentityHelloResult, error) {
+func (auth *peerAuthorityState) identityHello(r rpc.IdentityHello, generation uint64, ident *identity.Identity) (rpc.IdentityHelloResult, error) {
 	binding, derr := b64.DecodeString(r.ContextBinding)
 	if derr != nil {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeInvalidArgument)
 	}
-	b.am.Lock()
-	defer b.am.Unlock()
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
 	now := time.Now()
-	b.sweepLocked(now)
-	if b.hs[r.ConnectionID] != nil || b.sess[r.ConnectionID] != nil {
+	auth.sweepLocked(now)
+	if auth.handshakes[r.ConnectionID] != nil || auth.sessions[r.ConnectionID] != nil {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeConflict)
 	}
-	if len(b.hs) >= maxHandshakes {
+	if len(auth.handshakes) >= maxHandshakes {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeExhausted)
 	}
 	var att *attempt
 	if r.AttemptID != nil {
-		att = b.att[*r.AttemptID]
+		att = auth.attempts[*r.AttemptID]
 		switch {
 		case att == nil:
 			return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeNotFound)
@@ -181,15 +201,15 @@ func (b *peerProcBackend) identityHello(r rpc.IdentityHello, generation uint64) 
 		}
 		att.conn = r.ConnectionID
 	}
-	hello, err := identity.NewRuntimeHello(b.e.ident.Public(), generation)
+	hello, err := identity.NewRuntimeHello(ident.Public(), generation)
 	if err != nil {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeInternal)
 	}
 	enc := hello.Encode()
-	if b.hs == nil {
-		b.hs = map[string]*handshake{}
+	if auth.handshakes == nil {
+		auth.handshakes = map[string]*handshake{}
 	}
-	b.hs[r.ConnectionID] = &handshake{
+	auth.handshakes[r.ConnectionID] = &handshake{
 		conn: r.ConnectionID, dir: r.Direction, attempt: att,
 		binding: binding, mine: hello, mineEnc: enc, started: now,
 		localRuntimeGeneration: generation,
@@ -198,17 +218,17 @@ func (b *peerProcBackend) identityHello(r rpc.IdentityHello, generation uint64) 
 }
 
 // fail drops the handshake and frees its attempt.
-func (b *peerProcBackend) failLocked(h *handshake, code string) error {
-	delete(b.hs, h.conn)
+func (auth *peerAuthorityState) failLocked(h *handshake, code string) error {
+	delete(auth.handshakes, h.conn)
 	if h.attempt != nil {
-		delete(b.att, h.attempt.id) // an attempt serves one connection
+		delete(auth.attempts, h.attempt.id) // an attempt serves one connection
 	}
 	return rpcErr(code)
 }
 
-func (b *peerProcBackend) live(conn string, now time.Time) (*handshake, error) {
-	b.sweepLocked(now)
-	h := b.hs[conn]
+func (auth *peerAuthorityState) live(conn string, now time.Time) (*handshake, error) {
+	auth.sweepLocked(now)
+	h := auth.handshakes[conn]
 	if h == nil {
 		return nil, rpcErr(rpc.CodeNotFound)
 	}
@@ -217,14 +237,18 @@ func (b *peerProcBackend) live(conn string, now time.Time) (*handshake, error) {
 
 // IdentityProve takes the peer's Hello and signs this connection's transcript.
 func (b *peerProcBackend) IdentityProve(_ context.Context, r rpc.IdentityProve) (rpc.IdentityProveResult, error) {
+	return b.authority.identityProve(r, b.e.ident)
+}
+
+func (auth *peerAuthorityState) identityProve(r rpc.IdentityProve, ident *identity.Identity) (rpc.IdentityProveResult, error) {
 	raw, derr := b64.DecodeString(r.PeerHello)
 	if derr != nil {
 		return rpc.IdentityProveResult{}, rpcErr(rpc.CodeInvalidArgument)
 	}
-	b.am.Lock()
-	defer b.am.Unlock()
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
 	now := time.Now()
-	h, err := b.live(r.ConnectionID, now)
+	h, err := auth.live(r.ConnectionID, now)
 	if err != nil {
 		return rpc.IdentityProveResult{}, err
 	}
@@ -233,24 +257,24 @@ func (b *peerProcBackend) IdentityProve(_ context.Context, r rpc.IdentityProve) 
 	}
 	peer, perr := identity.ParseHello(raw)
 	if perr != nil {
-		return rpc.IdentityProveResult{}, b.failLocked(h, rpc.CodeInvalidArgument)
+		return rpc.IdentityProveResult{}, auth.failLocked(h, rpc.CodeInvalidArgument)
 	}
 	version, verr := identity.SelectVersion(h.mine, peer)
 	if verr != nil {
-		return rpc.IdentityProveResult{}, b.failLocked(h, "protocol_mismatch")
+		return rpc.IdentityProveResult{}, auth.failLocked(h, "protocol_mismatch")
 	}
-	if bytes.Equal(peer.PK, b.e.ident.Public()) {
-		return rpc.IdentityProveResult{}, b.failLocked(h, "identity_mismatch")
+	if bytes.Equal(peer.PK, ident.Public()) {
+		return rpc.IdentityProveResult{}, auth.failLocked(h, "identity_mismatch")
 	}
 	key := string(peer.Nonce)
-	if _, seen := b.nonces[key]; seen || bytes.Equal(peer.Nonce, h.mine.Nonce) {
-		return rpc.IdentityProveResult{}, b.failLocked(h, rpc.CodeReplay)
+	if _, seen := auth.nonces[key]; seen || bytes.Equal(peer.Nonce, h.mine.Nonce) {
+		return rpc.IdentityProveResult{}, auth.failLocked(h, rpc.CodeReplay)
 	}
 	if h.attempt != nil && h.attempt.expected != "" && identity.DeviceID(peer.PK) != h.attempt.expected {
-		return rpc.IdentityProveResult{}, b.failLocked(h, "identity_mismatch")
+		return rpc.IdentityProveResult{}, auth.failLocked(h, "identity_mismatch")
 	}
-	if len(b.nonces) >= maxNonceMemory {
-		return rpc.IdentityProveResult{}, b.failLocked(h, rpc.CodeExhausted)
+	if len(auth.nonces) >= maxNonceMemory {
+		return rpc.IdentityProveResult{}, auth.failLocked(h, rpc.CodeExhausted)
 	}
 	helloI, helloR, role := h.mineEnc, raw, identity.RoleInitiator
 	if h.dir == "incoming" {
@@ -258,19 +282,36 @@ func (b *peerProcBackend) IdentityProve(_ context.Context, r rpc.IdentityProve) 
 	}
 	t, terr := identity.Transcript(identity.KindPeerSessions, h.binding, helloI, helloR)
 	if terr != nil {
-		return rpc.IdentityProveResult{}, b.failLocked(h, rpc.CodeInvalidArgument)
+		return rpc.IdentityProveResult{}, auth.failLocked(h, rpc.CodeInvalidArgument)
 	}
-	if b.nonces == nil {
-		b.nonces = map[string]time.Time{}
+	if auth.nonces == nil {
+		auth.nonces = map[string]time.Time{}
 	}
-	b.nonces[key] = now
+	auth.nonces[key] = now
 	h.peer, h.version, h.t, h.proved = peer, version, t, true
-	out := rpc.IdentityProveResult{Proof: b64.EncodeToString(b.e.ident.Prove(role, t))}
+	out := rpc.IdentityProveResult{Proof: b64.EncodeToString(ident.Prove(role, t))}
 	if h.dir == "outgoing" && h.attempt != nil && len(h.attempt.tok) > 0 {
 		pp := b64.EncodeToString(identity.PairProof(h.attempt.tok, t))
 		out.PairProof = &pp
 	}
 	return out, nil
+}
+
+func (auth *peerAuthorityState) takeProvedHandshake(conn string) (*handshake, error) {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	h, err := auth.live(conn, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	if !h.proved {
+		return nil, rpcErr(rpc.CodeInvalidState)
+	}
+	delete(auth.handshakes, h.conn)
+	if h.attempt != nil {
+		delete(auth.attempts, h.attempt.id)
+	}
+	return h, nil
 }
 
 func sameAttempt(a *attempt, id *string) bool {
@@ -305,21 +346,10 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 	if e1 != nil || e2 != nil {
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidArgument)
 	}
-	b.am.Lock()
-	h, err := b.live(r.ConnectionID, time.Now())
+	h, err := b.authority.takeProvedHandshake(r.ConnectionID)
 	if err != nil {
-		b.am.Unlock()
 		return rpc.PeerDecision{}, err
 	}
-	if !h.proved {
-		b.am.Unlock()
-		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidState)
-	}
-	delete(b.hs, h.conn) // single use
-	if h.attempt != nil {
-		delete(b.att, h.attempt.id)
-	}
-	b.am.Unlock()
 	if r.Direction != h.dir || !sameAttempt(h.attempt, r.AttemptID) {
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeBindingMismatch)
 	}
@@ -335,10 +365,10 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeBadProof)
 	}
 	id := identity.DeviceID(h.peer.PK)
-	b.am.Lock()
-	olderGeneration := identity.CompareRuntimeGeneration(peerGeneration, b.peerRuntimeGenerations[id]) < 0
-	b.am.Unlock()
-	if olderGeneration || (h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.runtimeGeneration.Load()) {
+	b.authority.mu.Lock()
+	olderGeneration := identity.CompareRuntimeGeneration(peerGeneration, b.authority.peerRuntimeGenerations[id]) < 0
+	b.authority.mu.Unlock()
+	if olderGeneration || (h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.lifecycle.runtimeGeneration.Load()) {
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidState)
 	}
 	ticket := false
@@ -369,29 +399,46 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 		return rpc.PeerDecision{PeerID: id, Decision: "pending", TrustRevision: rpc.U64(rev)}, nil
 	}
 	tok := randHex(32)
-	e.mu.Lock() // never take Engine.mu while holding am: state queries do the reverse
-	gen := e.netGen
+	e.mu.Lock() // never take Engine.mu while holding authority.mu: state queries do the reverse
+	gen := e.lifecycle.netGen
 	e.mu.Unlock()
-	b.am.Lock()
-	defer b.am.Unlock()
-	if identity.CompareRuntimeGeneration(peerGeneration, b.peerRuntimeGenerations[id]) < 0 ||
-		(h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.runtimeGeneration.Load()) {
-		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidState)
-	}
-	if len(b.sess) >= maxSessions {
-		return rpc.PeerDecision{}, rpcErr(rpc.CodeExhausted)
-	}
-	if b.sess == nil {
-		b.sess = map[string]*session{}
-	}
-	b.sess[h.conn] = &session{
+	if err := b.authority.grantSession(session{
 		conn: h.conn, peerID: id, bindingID: bd.ID, bindingAuthRev: bd.AuthRevision, token: tok, outgoing: h.dir == "outgoing",
 		trustRev: rev, gen: gen, localRuntimeGeneration: h.localRuntimeGeneration, peerRuntimeGeneration: peerGeneration,
+	}, e.lifecycle.runtimeGeneration.Load); err != nil {
+		return rpc.PeerDecision{}, err
 	}
 	if generation != nil {
 		*generation = peerGeneration
 	}
 	return rpc.PeerDecision{PeerID: id, Decision: "allow", SessionToken: &tok, TrustRevision: rpc.U64(rev)}, nil
+}
+
+func (auth *peerAuthorityState) grantSession(s session, localGeneration func() uint64) error {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	if identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, auth.peerRuntimeGenerations[s.peerID]) < 0 ||
+		(s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != localGeneration()) {
+		return rpcErr(rpc.CodeInvalidState)
+	}
+	if len(auth.sessions) >= maxSessions {
+		return rpcErr(rpc.CodeExhausted)
+	}
+	if auth.sessions == nil {
+		auth.sessions = map[string]*session{}
+	}
+	auth.sessions[s.conn] = &s
+	return nil
+}
+
+func (auth *peerAuthorityState) sendAuthorization(conn string) (peer string, trustRevision, stateRevision uint64, live bool) {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	cur := auth.sessions[conn]
+	if cur == nil || !cur.connected || !cur.ended.IsZero() {
+		return "", 0, auth.confirmedStateRevision, false
+	}
+	return cur.peerID, cur.trustRev, auth.confirmedStateRevision, true
 }
 
 // trustRevision is the revision the snapshot reports for a peer, and ok only
@@ -441,28 +488,28 @@ func (b *peerProcBackend) dialer(s *session) string {
 // issued for exactly this connection; a stale sequence is ignored, a repeated
 // one is idempotent, and a different report for the same sequence conflicts.
 func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
-	b.e.mu.Lock() // before am: state queries take Engine.mu and then am
-	gen := b.e.netGen
-	clipboard := b.e.catchup.checkpoint(b.e.obs.epoch, b.e.obs.seq)
+	b.e.mu.Lock() // before authority.mu: state queries take the locks in this order
+	gen := b.e.lifecycle.netGen
+	clipboard := b.e.catchup.checkpoint(b.e.clipboard.version())
 	b.e.mu.Unlock()
-	b.am.Lock()
-	b.sweepLocked(time.Now())
-	s := b.sess[r.ConnectionID]
+	b.authority.mu.Lock()
+	b.authority.sweepLocked(time.Now())
+	s := b.authority.sessions[r.ConnectionID]
 	if s == nil {
-		b.am.Unlock()
+		b.authority.mu.Unlock()
 		return rpcErr(rpc.CodeNotFound)
 	}
 	if subtle.ConstantTimeCompare([]byte(s.token), []byte(r.SessionToken)) != 1 {
-		b.am.Unlock()
+		b.authority.mu.Unlock()
 		return rpcErr(rpc.CodePermission)
 	}
 	seq := uint64(r.Sequence)
 	switch {
 	case seq < s.seq:
-		b.am.Unlock()
+		b.authority.mu.Unlock()
 		return nil
 	case seq == s.seq:
-		b.am.Unlock()
+		b.authority.mu.Unlock()
 		if r.State != s.state {
 			return rpcErr(rpc.CodeConflict)
 		}
@@ -477,10 +524,10 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 		changed = s.connected
 		s.connected = false
 		if changed && b.id == BackendTailcat {
-			if b.catchupDisconnected == nil {
-				b.catchupDisconnected = make(map[string]catchupClipboard)
+			if b.authority.catchupDisconnected == nil {
+				b.authority.catchupDisconnected = make(map[string]catchupClipboard)
 			}
-			b.catchupDisconnected[s.peerID] = s.connectedClipboard
+			b.authority.catchupDisconnected[s.peerID] = s.connectedClipboard
 		}
 	} else {
 		// A token that ended can never connect again; a new connection must
@@ -489,26 +536,26 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 		rev, ok := b.trustRevision(s.peerID)
 		switch {
 		case !s.ended.IsZero():
-			b.am.Unlock()
+			b.authority.mu.Unlock()
 			return rpcErr(rpc.CodeInvalidState)
 		case !ok || rev != s.trustRev:
 			s.ended = time.Now()
-			b.am.Unlock()
+			b.authority.mu.Unlock()
 			return rpcErr(rpc.CodePermission)
-		case gen != s.gen, s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != b.e.runtimeGeneration.Load(),
-			identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.peerRuntimeGenerations[s.peerID]) < 0:
+		case gen != s.gen, s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != b.e.lifecycle.runtimeGeneration.Load(),
+			identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.authority.peerRuntimeGenerations[s.peerID]) < 0:
 			s.ended = time.Now()
-			b.am.Unlock()
+			b.authority.mu.Unlock()
 			return rpcErr(rpc.CodeInvalidState)
 		}
-		for _, o := range b.sess {
+		for _, o := range b.authority.sessions {
 			if o == s || o.peerID != s.peerID || !o.connected {
 				continue
 			}
 			order := identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, o.peerRuntimeGeneration)
 			if order < 0 || (order == 0 && b.dialer(o) <= b.dialer(s)) {
 				s.ended = time.Now()
-				b.am.Unlock()
+				b.authority.mu.Unlock()
 				return rpcErr(rpc.CodeConflict) // the other connection wins
 			}
 			o.connected, o.ended = false, time.Now() // replaced; its reports no longer matter
@@ -520,27 +567,13 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 			}
 			// A competing connection can replace this session during the
 			// lookup. Keep the same pre-disconnect evidence for both.
-			s.catchupClipboard = b.catchupDisconnected[s.peerID]
+			s.catchupClipboard = b.authority.catchupDisconnected[s.peerID]
 			s.connectedClipboard = clipboard
 		}
-		if s.peerRuntimeGeneration > b.peerRuntimeGenerations[s.peerID] {
-			if b.peerRuntimeGenerations == nil {
-				b.peerRuntimeGenerations = make(map[string]uint64)
-			}
-			b.peerRuntimeGenerations[s.peerID] = s.peerRuntimeGeneration
-			// Handshakes that already received an old token must not admit
-			// work after the new generation has been published.
-			now := time.Now()
-			for _, old := range b.sess {
-				if old.peerID == s.peerID && old.ended.IsZero() &&
-					identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, old.peerRuntimeGeneration) > 0 {
-					old.ended = now
-				}
-			}
-		}
+		b.authority.publishGenerationLocked(s)
 	}
 	peer := s.peerID
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 	if changed {
 		if r.State == "connected" {
 			if bd, err := b.e.st.InstanceBinding(peer, string(b.id)); err == nil {
@@ -552,11 +585,29 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 	return nil
 }
 
+func (auth *peerAuthorityState) publishGenerationLocked(s *session) {
+	if s.peerRuntimeGeneration <= auth.peerRuntimeGenerations[s.peerID] {
+		return
+	}
+	if auth.peerRuntimeGenerations == nil {
+		auth.peerRuntimeGenerations = make(map[string]uint64)
+	}
+	auth.peerRuntimeGenerations[s.peerID] = s.peerRuntimeGeneration
+	// Older tokens must stop admitting work once the new generation is live.
+	now := time.Now()
+	for _, old := range auth.sessions {
+		if old.peerID == s.peerID && old.ended.IsZero() &&
+			identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, old.peerRuntimeGeneration) > 0 {
+			old.ended = now
+		}
+	}
+}
+
 // connected reports whether a live connection to the device is up.
 func (b *peerProcBackend) connected(peerID string) bool {
-	b.am.Lock()
-	defer b.am.Unlock()
-	for _, s := range b.sess {
+	b.authority.mu.Lock()
+	defer b.authority.mu.Unlock()
+	for _, s := range b.authority.sessions {
 		if s.peerID == peerID && s.connected {
 			return true
 		}
@@ -567,23 +618,29 @@ func (b *peerProcBackend) connected(peerID string) bool {
 // pruneSessions ends sessions of peers that no longer hold the authority the
 // session was granted under. It runs inside the state barrier.
 func (b *peerProcBackend) pruneSessions(st rpc.SyncState) {
+	for _, id := range b.authority.pruneSessions(st) {
+		b.e.deviceChanged(id)
+	}
+}
+
+func (auth *peerAuthorityState) pruneSessions(st rpc.SyncState) []string {
 	live := make(map[string]uint64, len(st.Peers))
 	for _, p := range st.Peers {
 		live[p.ID] = uint64(p.TrustRevision)
 	}
 	var gone []string
-	b.am.Lock()
-	for id := range b.catchupDisconnected {
+	auth.mu.Lock()
+	for id := range auth.catchupDisconnected {
 		if _, ok := live[id]; !ok {
-			delete(b.catchupDisconnected, id)
+			delete(auth.catchupDisconnected, id)
 		}
 	}
-	for id := range b.peerRuntimeGenerations {
+	for id := range auth.peerRuntimeGenerations {
 		if _, ok := live[id]; !ok {
-			delete(b.peerRuntimeGenerations, id)
+			delete(auth.peerRuntimeGenerations, id)
 		}
 	}
-	for _, s := range b.sess {
+	for _, s := range auth.sessions {
 		if rev, ok := live[s.peerID]; (!ok || rev != s.trustRev) && s.ended.IsZero() {
 			s.ended = time.Now()
 			if s.connected {
@@ -592,20 +649,24 @@ func (b *peerProcBackend) pruneSessions(st rpc.SyncState) {
 			}
 		}
 	}
-	b.am.Unlock()
-	for _, id := range gone {
-		b.e.deviceChanged(id)
-	}
+	auth.mu.Unlock()
+	return gone
 }
 
 // ProcessEnded ends every session and pending handshake: the backend process
 // that held the connections is gone and can no longer report them. The
 // restarted process starts with none, and must pass check_peer again.
 func (b *peerProcBackend) ProcessEnded() {
+	for _, id := range b.authority.endProcessSessions() {
+		b.e.deviceChanged(id)
+	}
+}
+
+func (auth *peerAuthorityState) endProcessSessions() []string {
 	var gone []string
-	b.am.Lock()
+	auth.mu.Lock()
 	now := time.Now()
-	for _, s := range b.sess {
+	for _, s := range auth.sessions {
 		if s.ended.IsZero() {
 			s.ended = now
 		}
@@ -614,11 +675,9 @@ func (b *peerProcBackend) ProcessEnded() {
 			gone = append(gone, s.peerID)
 		}
 	}
-	clear(b.hs)
-	b.am.Unlock()
-	for _, id := range gone {
-		b.e.deviceChanged(id)
-	}
+	clear(auth.handshakes)
+	auth.mu.Unlock()
+	return gone
 }
 
 func (e *Engine) provideLocalDeviceInfo() plugin.DeviceInfo {
@@ -640,24 +699,24 @@ func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw 
 	// Order the grant check and write with network changes and session replacement.
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !e.netUp {
+	if !e.lifecycle.netUp {
 		return
 	}
 
-	b.am.Lock()
-	b.sweepLocked(time.Now())
-	s := b.sess[connID]
+	b.authority.mu.Lock()
+	b.authority.sweepLocked(time.Now())
+	s := b.authority.sessions[connID]
 	if s == nil || !tokenEqual(s.token, sessionToken) ||
 		!s.connected || !s.ended.IsZero() ||
-		e.netGen != s.gen ||
-		(s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != e.runtimeGeneration.Load()) ||
-		identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.peerRuntimeGenerations[s.peerID]) < 0 {
-		b.am.Unlock()
+		e.lifecycle.netGen != s.gen ||
+		(s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != e.lifecycle.runtimeGeneration.Load()) ||
+		identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.authority.peerRuntimeGenerations[s.peerID]) < 0 {
+		b.authority.mu.Unlock()
 		return
 	}
 	peerID := s.peerID
 	changed, err := e.st.SetDeviceInfo(peerID, s.bindingID, s.trustRev, string(normalized.Kind), string(normalized.OS))
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 
 	if err == nil && changed {
 		e.commitObjsLocked([]ObjectRef{{Type: "device", ID: peerID}}, EventDevices)

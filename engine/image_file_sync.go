@@ -34,13 +34,13 @@ func (e *Engine) WantsClipboardFileImage(ctx context.Context) (bool, error) {
 
 func (e *Engine) wantsClipboardFileImage() bool {
 	e.mu.Lock()
-	if e.life != LifecycleRunning || e.runtime != RuntimeActive || e.stopReq ||
-		!e.settings.Value.Sync.Enabled || !e.settings.Value.Sync.Automatic {
+	if e.lifecycle.life != LifecycleRunning || e.lifecycle.runtime != RuntimeActive || e.lifecycle.stopReq ||
+		!e.settings.value.Sync.Enabled || !e.settings.value.Sync.Automatic {
 		e.mu.Unlock()
 		return false
 	}
 	var eligible []*pluginBackend
-	for _, b := range e.syncBackends {
+	for _, b := range e.pluginRegistry.syncBackends {
 		if p, ok := b.(*pluginBackend); ok && p.imageFilesAsImages &&
 			!p.preparing.Load() && e.policyLocked(p.id).Images {
 			eligible = append(eligible, p)

@@ -112,7 +112,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 	net.SetBlocked(true)
 	for _, id := range ids {
 		labUntil(t, 10*time.Second, "no live peer session", func() bool {
-			return !sharedTestPeerOnline(sender.peerProcs[0], id)
+			return !sharedTestPeerOnline(sender.pluginRegistry.peerBackends[0], id)
 		})
 	}
 
@@ -162,7 +162,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 				return receivedSharedFile(ctx, receiver, name, want)
 			})
 			receiver.relay.mu.Lock()
-			mailbox := receiver.relay.mailboxes[workerOrigin]
+			mailbox := receiver.relay.control.mailboxes[workerOrigin]
 			receiver.relay.mu.Unlock()
 			if mailbox == nil {
 				t.Fatal("receiver Relay mailbox missing")

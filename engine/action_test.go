@@ -41,7 +41,7 @@ func historyText(t *testing.T, e *Engine, id HistoryID) string {
 func TestActionCommitsANewItemAndLeavesTheSource(t *testing.T) {
 	n := newContentNode(t, nil)
 	pl := newActionPlugin("example.text")
-	n.e.actions = []*pipelineAction{upperAction(pl, nil)}
+	n.e.pluginRegistry.actions = []*pipelineAction{upperAction(pl, nil)}
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
 	r, err := n.e.RunAction(bg, RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
@@ -65,10 +65,10 @@ func TestActionCommitsANewItemAndLeavesTheSource(t *testing.T) {
 
 func TestActionResultIsAnnotatedAndAlwaysPersisted(t *testing.T) {
 	n := newContentNode(t, nil)
-	n.e.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), nil)}
+	n.e.pluginRegistry.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), nil)}
 	start(t, n)
 	src := commitText(t, n.e, "src", "mail me@example.com")
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("example.tag", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("example.tag", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
 		if err := c.AddTag("seen"); err != nil {
 			return err
 		}
@@ -87,7 +87,7 @@ func TestActionResultIsAnnotatedAndAlwaysPersisted(t *testing.T) {
 func TestActionRetriesNeverRunTwice(t *testing.T) {
 	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), &calls)}
+	n.e.pluginRegistry.actions = []*pipelineAction{upperAction(newActionPlugin("example.text"), &calls)}
 	start(t, n)
 	src := commitText(t, n.e, "src", "hello")
 	req := RunActionRequest{RequestID: "once", Key: "example.text/upper", HistoryID: src.HistoryID}
@@ -120,7 +120,7 @@ func TestActionFailuresLeaveNothingBehind(t *testing.T) {
 	mk := func(id string, f func(context.Context, *actionContext) error) *pipelineAction {
 		return &pipelineAction{plugin: pl, id: id, title: id, accepts: []string{"text"}, run: f}
 	}
-	n.e.actions = []*pipelineAction{
+	n.e.pluginRegistry.actions = []*pipelineAction{
 		mk("error", func(context.Context, *actionContext) error { return errors.New("private body") }),
 		mk("panic", func(context.Context, *actionContext) error { panic("private body") }),
 		mk("none", func(context.Context, *actionContext) error { return nil }),
@@ -154,7 +154,7 @@ func TestActionFailuresLeaveNothingBehind(t *testing.T) {
 func TestActionRejectsBadTargets(t *testing.T) {
 	n := newContentNode(t, nil)
 	pl := newActionPlugin("example.text")
-	n.e.actions = []*pipelineAction{
+	n.e.pluginRegistry.actions = []*pipelineAction{
 		upperAction(pl, nil),
 		{plugin: pl, id: "files", title: "Files only", accepts: []string{"files"}, run: func(context.Context, *actionContext) error { return nil }},
 	}
@@ -186,7 +186,7 @@ func TestStopCancelsARunningActionAndLeavesNothing(t *testing.T) {
 	n := newContentNode(t, nil)
 	pl := newActionPlugin("example.slow")
 	started := make(chan struct{})
-	n.e.actions = []*pipelineAction{{plugin: pl, id: "hang", title: "hang", accepts: []string{"text"},
+	n.e.pluginRegistry.actions = []*pipelineAction{{plugin: pl, id: "hang", title: "hang", accepts: []string{"text"},
 		run: func(ctx context.Context, c *actionContext) error {
 			close(started)
 			<-ctx.Done()

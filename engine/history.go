@@ -85,6 +85,8 @@ func (b *blobTracker) drop(names []string) {
 }
 
 type history struct {
+	sweepTimer *time.Timer // guarded by Engine.mu
+	syncMu     sync.Mutex  // orders writes of record sync summaries
 	// bytes is what history itself stores. It shares ResourcePolicy.MaxStoredBytes
 	// with live content: shared content counts once, referenced files not at all.
 	bytes   atomic.Int64
@@ -162,11 +164,11 @@ var historyNow = time.Now
 // by dropping what can be dropped: received entries nobody is applying (if
 // asked to) and then the oldest history items that store bytes of their own.
 func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
-	if n > e.managedStorageLimit() {
+	if n > e.cs.storageLimit() {
 		return false
 	}
 	for {
-		if e.tryReserveStored(n) {
+		if e.cs.tryReserve(n) {
 			return true
 		}
 		if evictReceived && e.evictOldest(true) {
@@ -176,20 +178,6 @@ func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
 			return false
 		}
 	}
-}
-
-func (e *Engine) managedStorageLimit() int64 {
-	return max(min(e.storageLimit.Load(), e.res.MaxStoredBytes), e.storageFloor)
-}
-
-func (e *Engine) tryReserveStored(n int64) bool {
-	e.cs.mu.Lock()
-	defer e.cs.mu.Unlock()
-	if e.cs.stored+e.hist.bytes.Load()+e.cachedBytes()+n > e.managedStorageLimit() {
-		return false
-	}
-	e.cs.stored += n
-	return true
 }
 
 // evictStoredHistory removes the oldest eligible record that frees storage.
@@ -455,7 +443,7 @@ func (e *Engine) prepareHistory(ctx context.Context, pc *processedContent) (resu
 			it.Parts[i].Ref = string(refs)
 		}
 	}
-	prepareSearch(&it, h.dir, min(h.opts.MaxBytes, e.managedStorageLimit(), 2<<30))
+	prepareSearch(&it, h.dir, min(h.opts.MaxBytes, e.cs.storageLimit(), 2<<30))
 	if err := ctx.Err(); err != nil {
 		return nil, ctxErr(err)
 	}
@@ -470,11 +458,8 @@ func (e *Engine) commitPreparedHistoryLocked(ctx context.Context, pc *processedC
 	if err := ctx.Err(); err != nil {
 		return nil, ctxErr(err)
 	}
-	e.cs.mu.Lock()
-	used := e.cs.stored - c.owned + h.bytes.Load() + e.cachedBytes()
-	e.cs.mu.Unlock()
+	sharedNeeded := e.cs.storageNeeded(prepared.stored, c)
 	historyNeeded := h.bytes.Load() + prepared.stored - h.opts.MaxBytes
-	sharedNeeded := used + prepared.stored - e.managedStorageLimit()
 	evictions, failure := e.planHistoryEvictionsLocked(prepared.item, historyNeeded, sharedNeeded)
 	if failure != nil {
 		return nil, failure
@@ -529,7 +514,7 @@ func (e *Engine) historyGate(ctx context.Context, mutate, content bool) (func(),
 		return nil, gerr
 	}
 	e.mu.Lock()
-	life := e.life
+	life := e.lifecycle.life
 	e.mu.Unlock()
 	switch {
 	case mutate && life != LifecycleCreated && life != LifecycleRunning,
@@ -855,11 +840,11 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 	if sourceErr != nil {
 		return ApplyTicket{}, historyStoreErr(sourceErr)
 	}
-	e.obsMu.Lock()
+	e.clipboard.admissionMu.Lock()
 	e.mu.Lock()
 	unlock := func() {
 		e.mu.Unlock()
-		e.obsMu.Unlock()
+		e.clipboard.admissionMu.Unlock()
 	}
 	if err := e.checkApplyHostLocked("the host suspended the engine"); err != nil {
 		unlock()
@@ -918,24 +903,29 @@ func (h *history) sweep(st *store.Store) []string {
 
 var historySweepEvery = 30 * time.Second // var so tests can shorten it
 
-// scheduleHistorySweepLocked arms the next expiry scan. e.mu held.
-func (e *Engine) scheduleHistorySweepLocked() {
-	if e.histTimer != nil {
-		e.histTimer.Stop()
+// armSweep and stopSweep run under Engine.mu.
+func (h *history) armSweep(tick func()) {
+	h.stopSweep()
+	h.sweepTimer = time.AfterFunc(historySweepEvery, tick)
+}
+
+func (h *history) stopSweep() {
+	if h.sweepTimer != nil {
+		h.sweepTimer.Stop()
+		h.sweepTimer = nil
 	}
-	e.histTimer = time.AfterFunc(historySweepEvery, e.sweepTick)
 }
 
 func (e *Engine) sweepTick() {
 	e.mu.Lock()
-	if e.life != LifecycleRunning {
+	if e.lifecycle.life != LifecycleRunning {
 		e.mu.Unlock()
 		return
 	}
-	e.opWG.Add(1) // admitted together with Stop, which waits for it
+	e.lifecycle.opWG.Add(1) // admitted together with Stop, which waits for it
 	auditGen := e.auditGeneration()
 	e.mu.Unlock()
-	defer e.opWG.Done()
+	defer e.lifecycle.opWG.Done()
 	ids := e.hist.sweep(e.st)
 	e.auditExpiredHistory(auditGen, ids)
 	e.reapCachedFiles()
@@ -945,8 +935,8 @@ func (e *Engine) sweepTick() {
 	if len(ids) > 0 {
 		e.commitObjsLocked(historyRefs(ids), EventHistory)
 	}
-	if e.life == LifecycleRunning {
-		e.scheduleHistorySweepLocked()
+	if e.lifecycle.life == LifecycleRunning {
+		e.hist.armSweep(e.sweepTick)
 	}
 	e.mu.Unlock()
 	e.notifyObservers(plugin.EventExpired, ids...)

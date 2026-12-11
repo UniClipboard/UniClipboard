@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
-	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -12,56 +11,23 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// The private result cache precedes the public CommitContent API/durable sink.
-// It owns metadata only; neither completed entries nor waiters retain content.
-type submissionEntry struct {
-	stage    string
-	cancel   context.CancelFunc
-	started  time.Time
-	auditGen int64
-	hash     [sha256.Size]byte
-	done     chan struct{}
-	item     ItemID
-	history  HistoryID
-	id       OperationID
-	disp     SyncDisposition // set at commit; empty while processing or failed
-	results  []BackendSubmissionResult
-	syncErr  *Error        // only disp == SyncFailed
-	effect   *ActionEffect // non-nil only for host-intent actions (e.g. open_url)
-	err      *Error        // terminal failure before commit
-	finished time.Time     // zero while processing; guarded by Engine.mu
-
-	localOnly bool // final capture policy, published with done
-}
-
-// legacyErr maps the committed result back to the old SubmitContent contract:
-// a commit that happened but sent nothing is still reported as an error there.
-func (s *submissionEntry) legacyErr() *Error {
-	switch {
-	case s.err != nil:
-		return cloneError(s.err)
-	case s.disp == SyncQueued || s.disp == "":
-		return nil
-	case s.disp == SyncNoTargets:
-		return newErr(CodeNoTargets, "no paired device is connected")
-	case s.disp == SyncFailed:
-		return cloneError(s.syncErr)
-	}
-	return newErr(CodeSyncDisabled, "sync is disabled for this content")
-}
-
-// result is a content-free snapshot. e.mu must be held unless entry.done is closed.
-func (s *submissionEntry) result(id RequestID) SubmissionResult {
-	r := SubmissionResult{Stage: s.stage, RequestID: id, Phase: SubmissionProcessing, ItemID: s.item}
-	switch {
-	case s.finished.IsZero():
-	case s.err != nil:
-		r.Phase, r.Error = SubmissionFailed, cloneError(s.err)
-	default:
-		r.Phase, r.HistoryID, r.SyncDisposition, r.OperationID, r.SyncError = SubmissionCommitted, s.history, s.disp, s.id, cloneError(s.syncErr)
-		r.BackendResults = cloneResults(s.results)
-	}
-	return r
+// submissionCommand is the private input shared by direct sends, clipboard
+// observations, automatic captures, history sends, and actions.
+type submissionCommand struct {
+	requestID        RequestID
+	leaseID          LeaseID
+	origin           Origin
+	backendIDs       []PluginID
+	deviceIDs        []DeviceID
+	restored         bool
+	reconnectCatchup bool
+	localOnly        bool
+	userInitiated    bool
+	suppressCue      bool
+	automaticHash    [sha256.Size]byte
+	history          HistoryID
+	action           *actionRun
+	traceCtx         context.Context
 }
 
 func deviceKey(ids []DeviceID) string {
@@ -106,28 +72,17 @@ func cloneError(err *Error) *Error {
 	return &copy
 }
 
-func (e *Engine) pruneSubmissionsLocked(now time.Time) {
-	for id, entry := range e.submissions {
-		if !entry.finished.IsZero() && now.Sub(entry.finished) >= e.res.SubmissionTTL {
-			if entry.cancel != nil {
-				entry.cancel()
-			}
-			delete(e.submissions, id)
-		}
-	}
-}
-
-func submissionHash(req SubmitRequest) [32]byte {
+func submissionHash(req submissionCommand) [32]byte {
 	var key string
 	switch {
-	case req.Origin == originAutomatic:
+	case req.origin == originAutomatic:
 		return req.automaticHash
 	case req.history != "":
-		key = "history\x00" + string(req.history) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
+		key = "history\x00" + string(req.history) + backendKey(req.backendIDs) + deviceKey(req.deviceIDs)
 	case req.action != nil:
 		key = "action\x00" + req.action.act.key() + "\x00" + string(req.action.source)
 	default:
-		key = "submit\x00" + string(req.LeaseID) + "\x00" + string(req.Origin) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
+		key = "submit\x00" + string(req.leaseID) + "\x00" + string(req.origin) + backendKey(req.backendIDs) + deviceKey(req.deviceIDs)
 		if req.localOnly {
 			key += "\x00local"
 		}
@@ -144,14 +99,14 @@ func submissionHash(req SubmitRequest) [32]byte {
 // startSubmissionLocked takes an independent reference before launching work.
 // e.mu guards admission against Stop and WaitGroup.Wait. Callers never wait for
 // callbacks while holding this lock (or the observation/application mutex).
-func (e *Engine) startSubmissionLocked(lifetime context.Context, req SubmitRequest) (*submissionEntry, *Error) {
-	if req.RequestID == "" {
+func (e *Engine) startSubmissionLocked(lifetime context.Context, req submissionCommand) (*submissionEntry, *Error) {
+	if req.requestID == "" {
 		return nil, newErr(CodeInvalidArgument, "RequestID is required")
 	}
 	hash := submissionHash(req)
 	now := time.Now()
-	if old, err := e.findSubmissionLocked(req.RequestID, req.history, hash, now); old != nil || err != nil {
-		if old != nil && old.cancel != nil && lifetime.Done() != nil && req.Origin != OriginClipboard {
+	if old, err := e.findSubmissionLocked(req.requestID, req.history, hash, now); old != nil || err != nil {
+		if old != nil && old.cancel != nil && lifetime.Done() != nil && req.origin != OriginClipboard {
 			context.AfterFunc(lifetime, old.cancel)
 		}
 		return old, err
@@ -166,53 +121,33 @@ func (e *Engine) startSubmissionLocked(lifetime context.Context, req SubmitReque
 	var c *contentObj // actions and history sends load content inside the submission
 	if req.action == nil && req.history == "" {
 		e.cs.mu.Lock()
-		l := e.cs.leases[req.LeaseID]
+		l := e.cs.leases[req.leaseID]
 		if l == nil {
-			gone := e.cs.gone.has(string(req.LeaseID))
+			gone := e.cs.gone.has(string(req.leaseID))
 			e.cs.mu.Unlock()
-			if e.foreign(string(req.LeaseID)) || gone {
+			if e.foreign(string(req.leaseID)) || gone {
 				return nil, newErr(CodeResourceExpired, "the lease is no longer valid")
 			}
 			return nil, newErr(CodeNotFound, "no such lease")
 		}
 		c = l.c
-		c.refs++
+		e.cs.retainLocked(c)
 		e.cs.mu.Unlock()
 	}
-	if !e.makeSubmissionRoomLocked() {
+	if !e.submissions.makeRoom(e.res.MaxSubmissions) {
 		if c != nil {
 			e.cs.unref(c)
 		}
 		return nil, newErr(CodeResourceExhausted, "too many submissions in progress")
 	}
 	entry := &submissionEntry{started: now, auditGen: e.auditGeneration(), hash: hash, item: ItemID(e.newID()), done: make(chan struct{})}
-	if e.submissions == nil {
-		e.submissions = make(map[RequestID]*submissionEntry)
-	}
-	e.submissions[req.RequestID] = entry
-	e.submissionChangedLocked(req.RequestID)
-	workCtx, cancel := submissionContext(e.runCtx, lifetime)
+	e.submissions.add(req.requestID, entry)
+	e.submissionChangedLocked(req.requestID)
+	workCtx, cancel := submissionContext(e.lifecycle.runCtx, lifetime)
 	entry.cancel = cancel
-	e.opWG.Add(1)
+	e.lifecycle.opWG.Add(1)
 	go e.runSubmission(workCtx, req, entry, c)
 	return entry, nil
-}
-
-func (e *Engine) makeSubmissionRoomLocked() bool {
-	if len(e.submissions) < e.res.MaxSubmissions {
-		return true
-	}
-	var oldest RequestID
-	for id, entry := range e.submissions {
-		if !entry.finished.IsZero() && (oldest == "" || entry.finished.Before(e.submissions[oldest].finished)) {
-			oldest = id
-		}
-	}
-	if oldest == "" {
-		return false
-	}
-	delete(e.submissions, oldest)
-	return true
 }
 
 func submissionContext(engineCtx, lifetime context.Context) (context.Context, context.CancelFunc) {
@@ -231,12 +166,9 @@ func submissionContext(engineCtx, lifetime context.Context) (context.Context, co
 }
 
 func (e *Engine) findSubmissionLocked(id RequestID, history HistoryID, hash [sha256.Size]byte, now time.Time) (*submissionEntry, *Error) {
-	e.pruneSubmissionsLocked(now)
-	if old := e.submissions[id]; old != nil {
-		if old.hash != hash {
-			return nil, newErr(CodeConflict, "this RequestID was used for a different request")
-		}
-		return old, nil
+	e.submissions.prune(now, e.res.SubmissionTTL)
+	if old, err := e.submissions.find(id, hash); old != nil || err != nil {
+		return old, err
 	}
 	e.ops.prune(now, e.res.OperationTTL)
 	if old := e.ops.reqs[id]; old != nil {
@@ -250,286 +182,300 @@ func (e *Engine) findSubmissionLocked(id RequestID, history HistoryID, hash [sha
 	return nil, nil
 }
 
-func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *submissionEntry, c *contentObj) {
-	defer e.opWG.Done()
+func (e *Engine) runSubmission(ctx context.Context, req submissionCommand, entry *submissionEntry, c *contentObj) {
+	defer e.lifecycle.opWG.Done()
 	defer func() {
 		if entry.id == "" && entry.cancel != nil {
 			entry.cancel()
 		}
 	}()
+	run := submissionRun{
+		req: req, entry: entry, kind: diagnosticKind(c), historyID: req.history,
+		actionEvidence: actionAudit{generation: entry.auditGen, started: entry.started},
+	}
 	ctx = e.inheritTrace(ctx, req.traceCtx)
-	commitKind := diagnosticKind(c)
+	ctx, origin, c, effect := run.start(ctx, e, c)
+	if effect != nil && run.failure == nil && run.publishEffect(ctx, e, effect) {
+		return
+	}
+	ctx, c = run.load(ctx, e, c)
+	processed := run.process(ctx, e, c, origin)
+	var prepared *preparedHistory
+	if run.failure == nil {
+		defer e.cs.unref(processed.c)
+		if processed.policy.Persist {
+			e.prepareCatchupCandidate(ctx, run.req, processed)
+			prepared, run.failure = e.prepareHistory(ctx, processed)
+		}
+	}
+	dispatch := &submissionDispatch{published: make(chan struct{})}
+	if run.failure == nil {
+		run.id, run.disp, run.results, run.syncErr, run.failure = e.prepareDispatch(
+			ctx, run.req, entry.hash, processed, run.traceID, run.attemptID, dispatch,
+		)
+	}
+	dispatchFailure, evictions := run.publish(ctx, e, processed, prepared, dispatch)
+	prepared.discard(e.hist.dir)
+	run.auditResult(e, processed)
+	dispatch.finish(dispatchFailure)
+	run.afterCommit(e, processed, prepared, evictions)
+	run.report(ctx, e)
+}
+
+// submissionRun holds the inputs and intermediate results of one admitted job.
+// The registry's entry exposes the result to callers only at publication.
+type submissionRun struct {
+	req     submissionCommand
+	entry   *submissionEntry
+	failure *Error
+
+	kind           DiagnosticContentKind
+	rootEnd        func(TraceSpanFinish)
+	commitEnd      func(TraceSpanFinish)
+	actionCategory string
+	actionEvidence actionAudit
+	traceID        string
+	attemptID      string
+	guardReason    string
+
+	historyID HistoryID
+	id        OperationID
+	disp      SyncDisposition
+	results   []BackendSubmissionResult
+	syncErr   *Error
+}
+
+func (r *submissionRun) start(ctx context.Context, e *Engine, c *contentObj) (context.Context, pipelineOrigin, *contentObj, *ActionEffect) {
+	req := r.req
 	origin := pipelineOrigin{kind: "explicit"}
-	if req.Origin == OriginClipboard || req.Origin == originAutomatic {
+	if req.origin == OriginClipboard || req.origin == originAutomatic {
 		origin.kind = "local_system"
 	}
-	var rootEnd func(TraceSpanFinish)
-	var actionCategory string
-	actionEvidence := actionAudit{generation: entry.auditGen, started: entry.started}
-	var actionEffect *ActionEffect
-	var failure *Error
 	switch {
 	case req.action != nil:
-		actionCategory = "external"
+		r.actionCategory = "external"
 		if req.action.act.hostOwned || strings.HasPrefix(string(req.action.act.plugin.id), "builtin.") {
-			actionCategory = "builtin"
+			r.actionCategory = "builtin"
 		}
-		ctx, rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.action"})
+		ctx, r.rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.action"})
 		origin = pipelineOrigin{kind: "action", pluginID: string(req.action.act.plugin.id)}
-		c, actionEffect, failure = req.action.produce(ctx, e, &actionEvidence)
-	case req.Origin == OriginClipboard:
-		ctx, rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.observe", ContentKind: commitKind})
+		var effect *ActionEffect
+		c, effect, r.failure = req.action.produce(ctx, e, &r.actionEvidence)
+		return ctx, origin, c, effect
+	case req.origin == OriginClipboard:
+		ctx, r.rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.observe", ContentKind: r.kind})
 	}
-	// Host-intent actions (e.g. open_url) do not commit a new history item or sync.
-	if req.action != nil && actionEffect != nil && failure == nil {
-		e.mu.Lock()
-		if err := ctx.Err(); err != nil {
-			failure = ctxErr(err)
-		} else {
-			failure = e.needRunningLocked()
-		}
-		if failure == nil {
-			entry.item = ""
-			entry.stage = "complete"
-			entry.effect = actionEffect
-			entry.finished = time.Now()
-			e.submissionChangedLocked(req.RequestID)
-		}
-		e.mu.Unlock()
-		if failure == nil {
-			actionEvidence.finish(e, req.action, "", nil)
-			outcome, code := diagnosticOutcome(nil)
-			if rootEnd != nil {
-				rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
-			}
-			close(entry.done)
-			e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ActionCategory: actionCategory})
-			e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: commitKind, Code: code, Duration: time.Since(entry.started)})
-			return
-		}
+	return ctx, origin, c, nil
+}
+
+// publishEffect completes a host-intent action without starting a history or send commit.
+func (r *submissionRun) publishEffect(ctx context.Context, e *Engine, effect *ActionEffect) bool {
+	e.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		r.failure = ctxErr(err)
+	} else {
+		r.failure = e.needRunningLocked()
 	}
-	var commitEnd func(TraceSpanFinish)
-	if failure == nil {
-		ctx, commitEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.commit", ContentKind: commitKind})
+	if r.failure == nil {
+		r.entry.completeEffect(effect)
+		e.submissionChangedLocked(r.req.requestID)
 	}
-	if failure == nil && req.history != "" {
-		c, failure = e.loadHistoryContentFor(req.history, true)
+	e.mu.Unlock()
+	if r.failure != nil {
+		return false
+	}
+	r.actionEvidence.finish(e, r.req.action, "", nil)
+	outcome, code := diagnosticOutcome(nil)
+	if r.rootEnd != nil {
+		r.rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: r.kind, ActionCategory: r.actionCategory})
+	}
+	close(r.entry.done)
+	e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ActionCategory: r.actionCategory})
+	e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: r.kind, Code: code, Duration: time.Since(r.entry.started)})
+	return true
+}
+
+func (r *submissionRun) load(ctx context.Context, e *Engine, c *contentObj) (context.Context, *contentObj) {
+	if r.failure == nil {
+		ctx, r.commitEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.commit", ContentKind: r.kind})
+		if r.req.history != "" {
+			c, r.failure = e.loadHistoryContentFor(r.req.history, true)
+		}
 	}
 	if c != nil {
-		commitKind = diagnosticKind(c)
+		r.kind = diagnosticKind(c)
 	}
-	if failure == nil && req.Origin == OriginClipboard && !req.localOnly && !req.userInitiated {
-		req.localOnly = e.suppressClipboardEcho(ctx, c, entry.started)
+	if r.failure == nil {
+		if r.req.origin == OriginClipboard && !r.req.localOnly && !r.req.userInitiated {
+			r.req.localOnly = e.suppressClipboardEcho(ctx, c, r.entry.started)
+		}
+		r.traceID, r.attemptID = e.auditStartSubmission(r.entry.auditGen, r.req, c)
 	}
-	var traceID, attemptID string
-	if failure == nil {
-		traceID, attemptID = e.auditStartSubmission(entry.auditGen, req, c)
-	}
+	return ctx, c
+}
+
+func (r *submissionRun) process(ctx context.Context, e *Engine, c *contentObj, origin pipelineOrigin) *processedContent {
 	var directoryOverLimit bool
 	var directoryPreparationErr *Error
-	if failure == nil && directoryReference(c) {
+	if r.failure == nil && directoryReference(c) {
 		e.mu.Lock()
-		sy := e.settings.Value.Sync
+		sy := e.settings.value.Sync
 		e.mu.Unlock()
-		if req.Origin == OriginExplicit || (!req.localOnly && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic) {
-			prepared, err := e.prepareDirectory(ctx, c, entry)
+		if r.req.origin == OriginExplicit || (!r.req.localOnly && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic) {
+			prepared, err := e.prepareDirectory(ctx, c, r.entry)
 			switch {
-			case err != nil && wantsLAN(req, sy) && err.Code == CodeLimitExceeded:
+			case err != nil && wantsLAN(r.req, sy) && err.Code == CodeLimitExceeded:
 				directoryPreparationErr = err
-			case err != nil && req.Origin != OriginExplicit && ctx.Err() == nil:
+			case err != nil && r.req.origin != OriginExplicit && ctx.Err() == nil:
 				// Automatic preparation is independent of the local reference.
 				// A rejected transfer still commits that reference to history.
 				directoryOverLimit = err == errDirectoryCrossNetworkLimit
 				directoryPreparationErr = err
 			default:
 				e.cs.unref(c)
-				c = prepared
-				failure = cloneError(err)
+				c, r.failure = prepared, cloneError(err)
 			}
 		}
 	}
-	e.setSubmissionStage(entry, "processing")
-	var processed *processedContent
-	var guardReason string
-	if failure == nil {
-		if req.history != "" {
-			processed = &processedContent{c: c, policy: pipelinePolicy{Sync: true}}
-		} else {
-			processed, failure = e.processContent(ctx, pipelineCaptured, c, origin)
-		}
-		if failure == nil && req.action != nil {
-			processed.policy.Persist = true // the host applies the result through its history item
-		}
-		if failure == nil {
-			processed.crossNetworkFileBlocked = directoryOverLimit
-			processed.directoryPreparationErr = directoryPreparationErr
-		}
-		if failure == nil && req.history == "" {
-			guardReason = e.auditRecordProcessing(traceID, processed.auditRecs, processed.policy)
-		}
+	e.setSubmissionStage(r.entry, "processing")
+	if r.failure != nil {
+		return nil
 	}
-	var prepared *preparedHistory
-	if failure == nil {
-		defer e.cs.unref(processed.c)
-		if processed.policy.Persist {
-			e.prepareCatchupCandidate(ctx, req, processed)
-			prepared, failure = e.prepareHistory(ctx, processed)
-		}
+	if r.req.history != "" {
+		return &processedContent{c: c, policy: pipelinePolicy{Sync: true}, crossNetworkFileBlocked: directoryOverLimit, directoryPreparationErr: directoryPreparationErr}
 	}
-	var id OperationID
-	var disp SyncDisposition
-	var results []BackendSubmissionResult
-	var syncErr *Error
-	var evictions []historyEviction
-	historyID := req.history
-	dispatch := &submissionDispatch{published: make(chan struct{})}
-	var committedActionTrace string
-	if failure == nil {
-		id, disp, results, syncErr, failure = e.prepareDispatch(ctx, req, entry.hash, processed, traceID, attemptID, dispatch)
+	processed, failure := e.processContent(ctx, pipelineCaptured, c, origin)
+	r.failure = failure
+	if failure != nil {
+		return processed
 	}
+	if r.req.action != nil {
+		processed.policy.Persist = true // the host applies the result through its history item
+	}
+	processed.crossNetworkFileBlocked = directoryOverLimit
+	processed.directoryPreparationErr = directoryPreparationErr
+	r.guardReason = e.auditRecordProcessing(r.traceID, processed.auditRecs, processed.policy)
+	return processed
+}
+
+func (r *submissionRun) publish(ctx context.Context, e *Engine, processed *processedContent, prepared *preparedHistory, dispatch *submissionDispatch) (*Error, []historyEviction) {
 	e.commitGate.RLock()
+	defer e.commitGate.RUnlock()
 	if prepared != nil {
 		e.publishMu.Lock()
+		defer e.publishMu.Unlock()
 		e.hist.mu.Lock()
+		defer e.hist.mu.Unlock()
 	}
 	e.mu.Lock()
-	if failure == nil {
+	defer e.mu.Unlock()
+	if r.failure == nil {
 		if err := ctx.Err(); err != nil {
-			failure = ctxErr(err)
+			r.failure = ctxErr(err)
 		} else {
-			failure = e.needRunningLocked()
+			r.failure = e.needRunningLocked()
 		}
 	}
-	if failure == nil && prepared != nil {
-		evictions, failure = e.commitPreparedHistoryLocked(ctx, processed, prepared, nil, false)
-		if failure == nil {
-			historyID = HistoryID(prepared.item.ID)
+	var evictions []historyEviction
+	if r.failure == nil && prepared != nil {
+		evictions, r.failure = e.commitPreparedHistoryLocked(ctx, processed, prepared, nil, false)
+		if r.failure == nil {
+			r.historyID = HistoryID(prepared.item.ID)
 		}
 	}
-	dispatchFailure := failure
-	if failure == nil && id != "" {
-		current := e.settings.Value
-		switch {
-		case !current.Sync.Enabled:
-			dispatchFailure = newErr(CodeSyncDisabled, "sync is paused")
-			disp = SyncDisabled
-			for i := range results {
-				results[i].Disposition, results[i].Error = BackendDisabled, nil
-			}
-		case current.Sync != dispatch.settings.Sync || current.Limits != dispatch.settings.Limits ||
-			!maps.Equal(current.BackendPolicies, dispatch.settings.BackendPolicies):
-			dispatchFailure = retryable(newErr(CodeConflict, "sync policy changed during preparation"))
-			disp, syncErr = SyncFailed, dispatchFailure
-			for i := range results {
-				if results[i].Disposition == BackendQueued {
-					results[i].Disposition, results[i].Error = BackendFailed, cloneError(dispatchFailure)
-				}
-			}
-		}
+	dispatchFailure := r.failure
+	if r.failure != nil {
+		r.id, r.disp, r.results, r.syncErr = "", "", nil, nil
+	} else if r.id != "" {
+		r.disp, r.syncErr, dispatchFailure = dispatch.validatePolicy(e.settings.value, r.disp, r.results, r.syncErr)
 		if dispatchFailure != nil {
-			id = ""
+			r.id = ""
 		}
 	}
-	if failure != nil {
-		id, disp, results, syncErr = "", "", nil, nil
+	r.entry.complete(r.historyID, r.req.localOnly, r.id, r.disp, r.results, r.syncErr, r.failure)
+	if r.historyID != "" && prepared != nil && r.failure == nil {
+		e.publishHistoryLocked(r.historyID, evictions)
 	}
-	if id != "" {
-		entry.stage = "sending"
-	} else if failure != nil {
-		entry.stage = "failed"
-	} else {
-		entry.stage = "complete"
-	}
-	entry.history, entry.localOnly = historyID, req.localOnly
-	entry.id, entry.disp, entry.results, entry.syncErr, entry.err, entry.finished = id, disp, results, syncErr, cloneError(failure), time.Now()
-	if historyID != "" && prepared != nil && failure == nil {
-		e.publishHistoryLocked(historyID, evictions)
-	}
-	if op := e.ops.reqs[req.RequestID]; op != nil && op.unpublished {
-		if dispatchFailure != nil {
-			e.ops.drop(op)
-		} else {
-			op.op.HistoryID = historyID
-			dispatch.targets = dispatch.host.pendingAudit
-			dispatch.host.pendingAudit = nil
-			op.unpublished = false
-			e.operationChangedLocked(op)
-		}
-	}
-	e.submissionChangedLocked(req.RequestID)
-	e.mu.Unlock()
-	if prepared != nil {
-		e.hist.mu.Unlock()
-		e.publishMu.Unlock()
-	}
-	e.commitGate.RUnlock()
-	prepared.discard(e.hist.dir)
+	dispatch.publishLocked(e, r.req.requestID, r.historyID, dispatchFailure)
+	e.submissionChangedLocked(r.req.requestID)
+	return dispatchFailure, evictions
+}
+
+func (r *submissionRun) auditResult(e *Engine, processed *processedContent) {
+	var committedActionTrace string
 	if processed != nil {
-		if req.history == "" {
-			e.auditRecordCommit(traceID, historyID, processed.policy.Persist, failure, guardReason)
+		if r.req.history == "" {
+			e.auditRecordCommit(r.traceID, r.historyID, processed.policy.Persist, r.failure, r.guardReason)
 		}
-		if req.action != nil && failure == nil && historyID != "" && traceID != "" {
-			committedActionTrace = traceID
-			e.audit.UpdateTrace(traceID, func(update *audit.TraceUpdate) {
-				update.ParentTraceID = actionEvidence.sourceTrace
+		if r.req.action != nil && r.failure == nil && r.historyID != "" && r.traceID != "" {
+			committedActionTrace = r.traceID
+			e.audit.UpdateTrace(r.traceID, func(update *audit.TraceUpdate) {
+				update.ParentTraceID = r.actionEvidence.sourceTrace
 			})
 		}
-		if failure == nil && id == "" && (processed.policy.Persist || req.history != "") {
-			if disp == SyncPolicyFilter && processed.crossNetworkFileBlocked {
-				guardReason = audit.ReasonLargeFileAutoSyncBlocked
+		if r.failure == nil && r.id == "" && (processed.policy.Persist || r.req.history != "") {
+			if r.disp == SyncPolicyFilter && processed.crossNetworkFileBlocked {
+				r.guardReason = audit.ReasonLargeFileAutoSyncBlocked
 			}
-			e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, guardReason)
+			e.auditRecordSyncSkipped(r.traceID, r.attemptID, r.req, r.disp, r.syncErr, r.guardReason)
 		}
 	}
-	if req.action != nil {
-		actionFailure := failure
-		if historyID != "" {
+	if r.req.action != nil {
+		actionFailure := r.failure
+		if r.historyID != "" {
 			// History commit establishes the local Action result independently of sync.
 			actionFailure = nil
 		}
-		actionEvidence.finish(e, req.action, committedActionTrace, actionFailure)
+		r.actionEvidence.finish(e, r.req.action, committedActionTrace, actionFailure)
 	}
-	outcome, code := diagnosticOutcome(failure)
-	dispatch.finish(dispatchFailure)
-	if historyID != "" && failure == nil {
-		e.linkHistory(historyID, id, results)
-		if prepared != nil {
-			e.recordHistoryEvictions(entry.auditGen, evictions)
-			e.enqueueCommitEnrichment(entry.auditGen, string(historyID), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
-			e.notifyObservers(plugin.EventCommitted, string(historyID))
-			if !req.suppressCue {
-				e.publishCue(historyID, processed)
-			}
+}
+
+func (r *submissionRun) afterCommit(e *Engine, processed *processedContent, prepared *preparedHistory, evictions []historyEviction) {
+	if r.historyID == "" || r.failure != nil {
+		return
+	}
+	e.linkHistory(r.historyID, r.id, r.results)
+	if prepared != nil {
+		e.recordHistoryEvictions(r.entry.auditGen, evictions)
+		e.enqueueCommitEnrichment(r.entry.auditGen, string(r.historyID), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
+		e.notifyObservers(plugin.EventCommitted, string(r.historyID))
+		if !r.req.suppressCue {
+			e.publishCue(r.historyID, processed)
 		}
 	}
+}
+
+func (r *submissionRun) report(ctx context.Context, e *Engine) {
+	outcome, code := diagnosticOutcome(r.failure)
 	// The caller's wait includes Cue and trace completion.
-	if commitEnd != nil {
-		commitEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind})
+	if r.commitEnd != nil {
+		r.commitEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: r.kind})
 	}
-	if rootEnd != nil {
-		rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
+	if r.rootEnd != nil {
+		r.rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: r.kind, ActionCategory: r.actionCategory})
 	}
-	close(entry.done)
-	if req.action != nil {
-		e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
-	} else if req.Origin == OriginExplicit && id == "" {
+	close(r.entry.done)
+	switch {
+	case r.req.action != nil:
+		e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ContentKind: r.kind, ActionCategory: r.actionCategory})
+	case r.req.origin == OriginExplicit && r.id == "":
 		result := string(outcome)
-		if failure == nil {
+		if r.failure == nil {
 			result = "skipped"
-			if disp == SyncFailed {
+			if r.disp == SyncFailed {
 				result = "failed"
-				if syncErr != nil {
-					code = syncErr.Code
+				if r.syncErr != nil {
+					code = r.syncErr.Code
 				}
 			}
 		}
-		e.productEvent(ctx, ProductEvent{Name: "manual_send_completed", Result: result, Code: code, ContentKind: commitKind})
-	} else if req.Origin == OriginClipboard && failure == nil {
+		e.productEvent(ctx, ProductEvent{Name: "manual_send_completed", Result: result, Code: code, ContentKind: r.kind})
+	case r.req.origin == OriginClipboard && r.failure == nil:
 		e.productEvent(ctx, ProductEvent{Name: "daily_active"})
 	}
-	e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: commitKind, Code: code, Duration: time.Since(entry.started)})
+	e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: r.kind, Code: code, Duration: time.Since(r.entry.started)})
 	if e.log != nil {
-		if failure == nil {
+		if r.failure == nil {
 			e.log.DebugContext(ctx, "pipeline.completed", "stage", "commit", "result", "succeeded")
 		} else {
 			e.log.WarnContext(ctx, "pipeline.failed", "stage", "commit", "code", string(code))
@@ -549,7 +495,7 @@ func waitSubmission(ctx context.Context, entry *submissionEntry) (OperationID, e
 	}
 }
 
-func (e *Engine) submit(ctx context.Context, req SubmitRequest) (OperationID, error) {
+func (e *Engine) submit(ctx context.Context, req submissionCommand) (OperationID, error) {
 	req.traceCtx = e.inheritTrace(context.Background(), ctx)
 	e.mu.Lock()
 	entry, err := e.startSubmissionLocked(context.Background(), req)
@@ -587,7 +533,7 @@ func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (Submissi
 	if derr != nil {
 		return SubmissionResult{}, derr
 	}
-	return e.commitSubmission(ctx, SubmitRequest{RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs, localOnly: req.LocalOnly, suppressCue: req.SuppressCue}, req.CancelOnContext)
+	return e.commitSubmission(ctx, submissionCommand{requestID: req.RequestID, leaseID: req.LeaseID, origin: OriginExplicit, backendIDs: ids, deviceIDs: devs, localOnly: req.LocalOnly, suppressCue: req.SuppressCue}, req.CancelOnContext)
 }
 
 // CommitAutomaticText processes a host capture without changing clipboard state.
@@ -618,8 +564,8 @@ func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextReque
 		return SubmissionResult{}, importErr
 	}
 	defer func() { _ = e.releaseContent(handle.LeaseID) }()
-	return e.commitSubmission(ctx, SubmitRequest{
-		RequestID: req.RequestID, LeaseID: handle.LeaseID, Origin: originAutomatic, automaticHash: hash,
+	return e.commitSubmission(ctx, submissionCommand{
+		requestID: req.RequestID, leaseID: handle.LeaseID, origin: originAutomatic, automaticHash: hash,
 	}, false)
 }
 
@@ -642,10 +588,10 @@ func (e *Engine) SendHistory(ctx context.Context, req SendHistoryRequest) (Submi
 	if err != nil {
 		return SubmissionResult{}, err
 	}
-	return e.commitSubmission(ctx, SubmitRequest{RequestID: req.RequestID, history: req.HistoryID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs}, req.CancelOnContext)
+	return e.commitSubmission(ctx, submissionCommand{requestID: req.RequestID, history: req.HistoryID, origin: OriginExplicit, backendIDs: ids, deviceIDs: devs}, req.CancelOnContext)
 }
 
-func (e *Engine) commitSubmission(ctx context.Context, req SubmitRequest, cancelOnContext bool) (SubmissionResult, error) {
+func (e *Engine) commitSubmission(ctx context.Context, req submissionCommand, cancelOnContext bool) (SubmissionResult, error) {
 	req.traceCtx = e.inheritTrace(context.Background(), ctx)
 	lifetime := context.Background()
 	if cancelOnContext {
@@ -657,7 +603,7 @@ func (e *Engine) commitSubmission(ctx context.Context, req SubmitRequest, cancel
 	if err != nil {
 		return SubmissionResult{}, err
 	}
-	return waitSubmissionResult(ctx, req.RequestID, entry)
+	return waitSubmissionResult(ctx, req.requestID, entry)
 }
 
 func waitSubmissionResult(ctx context.Context, id RequestID, entry *submissionEntry) (SubmissionResult, error) {
@@ -684,11 +630,11 @@ func (e *Engine) GetSubmission(ctx context.Context, id RequestID) (SubmissionRes
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.closing {
+	if e.lifecycle.closing {
 		return SubmissionResult{}, errClosed
 	}
-	e.pruneSubmissionsLocked(time.Now())
-	entry := e.submissions[id]
+	e.submissions.prune(time.Now(), e.res.SubmissionTTL)
+	entry := e.submissions.get(id)
 	if entry == nil {
 		return SubmissionResult{}, newErr(CodeNotFound, "no such submission (it may have expired)")
 	}
@@ -741,7 +687,7 @@ func (e *Engine) normalizeBackendIDs(ids []PluginID) ([]PluginID, *Error) {
 			return nil, newErr(CodeInvalidArgument, "BackendIDs has a repeated ID")
 		}
 		known := false
-		for _, b := range e.syncBackends {
+		for _, b := range e.pluginRegistry.syncBackends {
 			known = known || b.ID() == id
 		}
 		if !known {
@@ -762,7 +708,7 @@ func (e *Engine) CancelSubmission(ctx context.Context, id RequestID) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	entry := e.submissions[id]
+	entry := e.submissions.get(id)
 	if entry == nil {
 		return newErr(CodeNotFound, "submission not found")
 	}

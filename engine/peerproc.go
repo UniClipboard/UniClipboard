@@ -21,8 +21,6 @@ import (
 // A push returns only once the backend confirmed the state or its process was
 // reclaimed, so callers that revoke something may rely on it as the barrier.
 type peerProcBackend struct {
-	hedgeMu        sync.Mutex
-	hedgeSends     map[hedgeIdentity]*hedgeSend
 	e              *Engine
 	implementation string
 	id             PluginID
@@ -34,28 +32,23 @@ type peerProcBackend struct {
 	supportsSendSequence      bool
 	checkSendSession          func(context.Context, string, string) error
 
-	pm   sync.Mutex // serializes pushes and guards the rest
-	rev  uint64
-	last rpc.SyncState // the last state the backend confirmed (Revision zeroed)
-	have bool
+	publisher peerStatePublisher
+	authority peerAuthorityState
+	sends     peerSendQueues
+	receives  peerReceiveGrants
 
-	am       sync.Mutex // handshakes, attempts, nonces and sessions
-	hs       map[string]*handshake
-	att      map[string]*attempt
-	nonces   map[string]time.Time
-	sess     map[string]*session
-	rx       rxState
-	stateRev uint64 // the revision the backend confirmed last
+	hedgeMu    sync.Mutex
+	hedgeSends map[hedgeIdentity]*hedgeSend
+	p2pSlowMu  sync.Mutex
+	p2pSlow    map[string]p2pSlowEntry
+}
 
-	// Highest generation successfully published for an authorized peer.
-	peerRuntimeGenerations map[string]uint64           // guarded by am
-	catchupDisconnected    map[string]catchupClipboard // guarded by am
-
-	queueMu sync.Mutex // guards q; never held with am
-	q       map[string]*peerQueue
-
-	p2pSlowMu sync.Mutex
-	p2pSlow   map[string]p2pSlowEntry
+// peerStatePublisher serializes publication through the revocation barrier.
+type peerStatePublisher struct {
+	mu       sync.Mutex
+	revision uint64
+	last     rpc.SyncState // last confirmed snapshot, with Revision zeroed
+	haveLast bool
 }
 
 type p2pSlowEntry struct {
@@ -129,7 +122,7 @@ func (b *peerProcBackend) bindMsg() rpc.Bind {
 func (e *Engine) selfName() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if n := strings.TrimSpace(e.settings.Value.DeviceName); n != "" {
+	if n := strings.TrimSpace(e.settings.value.DeviceName); n != "" {
 		return n
 	}
 	return e.defName
@@ -140,9 +133,9 @@ func (e *Engine) selfName() string {
 func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 	e := b.e
 	e.mu.Lock()
-	set := e.settings.Value.clone()
-	up := e.netUp
-	gen := e.netGen
+	set := e.settings.value.clone()
+	up := e.lifecycle.netUp
+	gen := e.lifecycle.netGen
 	name := strings.TrimSpace(set.DeviceName)
 	if name == "" {
 		name = e.defName
@@ -198,26 +191,34 @@ func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 
 // push delivers the current state if it differs from the confirmed one.
 func (b *peerProcBackend) push(ctx context.Context) error {
-	b.pm.Lock()
-	defer b.pm.Unlock()
-	st, err := b.snapshot()
+	return b.publisher.publish(ctx, b.snapshot, b.pb.ApplyState, b.authority.confirmState, b.pruneSessions)
+}
+
+func (p *peerStatePublisher) publish(
+	ctx context.Context,
+	snapshot func() (rpc.SyncState, error),
+	apply func(context.Context, rpc.SyncState) error,
+	confirm func(uint64),
+	prune func(rpc.SyncState),
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, err := snapshot()
 	if err != nil {
 		return err
 	}
-	if b.have && st.Equal(b.last) {
+	if p.haveLast && st.Equal(p.last) {
 		return nil
 	}
 	next := st
-	next.Revision = rpc.U64(b.rev + 1)
-	if err := b.pb.ApplyState(ctx, next); err != nil {
+	next.Revision = rpc.U64(p.revision + 1)
+	if err := apply(ctx, next); err != nil {
 		return err
 	}
-	b.rev++
-	b.am.Lock()
-	b.stateRev = b.rev
-	b.am.Unlock()
-	b.last, b.have = st, true
-	b.pruneSessions(st)
+	p.revision++
+	confirm(p.revision)
+	p.last, p.haveLast = st, true
+	prune(st)
 	return nil
 }
 
@@ -228,7 +229,7 @@ const pushTimeout = 30 * time.Second
 // next change retries it, and a revocation is still safe because the proxy
 // reclaims a process that does not confirm a state that takes authority away.
 func (e *Engine) syncPeerStates() {
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
 		if err := b.push(ctx); err != nil {
 			e.logf(slog.LevelWarn, "peer backend state not applied", "backend", string(b.id), "code", string(asError(err).Code))
@@ -243,7 +244,7 @@ func (e *Engine) syncPeerStates() {
 func (e *Engine) refreshPeerStates() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.stopReq || e.closing {
+	if e.lifecycle.stopReq || e.lifecycle.closing {
 		return
 	}
 	e.peerStateDirty = true
@@ -251,12 +252,12 @@ func (e *Engine) refreshPeerStates() {
 		return
 	}
 	e.peerStateRefreshing = true
-	e.opWG.Add(1)
+	e.lifecycle.opWG.Add(1)
 	go func() {
-		defer e.opWG.Done()
+		defer e.lifecycle.opWG.Done()
 		for {
 			e.mu.Lock()
-			if e.stopReq || !e.peerStateDirty {
+			if e.lifecycle.stopReq || !e.peerStateDirty {
 				e.peerStateDirty, e.peerStateRefreshing = false, false
 				e.mu.Unlock()
 				return

@@ -272,12 +272,12 @@ func (s *enrichmentScheduler) loop() {
 
 func (e *Engine) enqueueCommitEnrichment(generation int64, historyID, kind string, tags []string) {
 	e.mu.Lock()
-	if len(e.enrichers) == 0 {
+	if len(e.pluginRegistry.enrichers) == 0 {
 		e.mu.Unlock()
 		return
 	}
 	var tasks []enrichTask
-	for _, pe := range e.enrichers {
+	for _, pe := range e.pluginRegistry.enrichers {
 		if pe.matches(kind, tags, plugin.EnrichTriggerOnCommit) {
 			tasks = append(tasks, enrichTask{
 				historyID: historyID,
@@ -296,12 +296,7 @@ func (e *Engine) enqueueCommitEnrichment(generation int64, historyID, kind strin
 func (e *Engine) findEnricher(id PluginID) *pipelineEnricher {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, pe := range e.enrichers {
-		if pe.id == id {
-			return pe
-		}
-	}
-	return nil
+	return e.pluginRegistry.findEnricher(id)
 }
 
 func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
@@ -565,17 +560,14 @@ func (e *Engine) persistEnrichmentResult(historyID string, pe *pipelineEnricher,
 
 	// Reserve budget for annotation payloads and assets without evicting the target item.
 	if totalBytes > 0 {
-		e.cs.mu.Lock()
-		over := e.cs.stored+h.bytes.Load()+e.cachedBytes()+totalBytes > e.managedStorageLimit() ||
-			h.bytes.Load()+totalBytes > h.opts.MaxBytes
-		e.cs.mu.Unlock()
+		over := e.cs.storageNeeded(totalBytes, nil) > 0 || h.bytes.Load()+totalBytes > h.opts.MaxBytes
 		if over {
 			cleanupWritten()
 			return
 		}
 	}
 
-	searchBudget := min(h.opts.MaxBytes, e.managedStorageLimit(), 2<<30) / 2
+	searchBudget := min(h.opts.MaxBytes, e.cs.storageLimit(), 2<<30) / 2
 	h.mu.Lock()
 	_, _, oldBlobs, changed, err := e.st.SaveEnrichment(store.SaveEnrichmentInput{
 		ItemID:        historyID,
@@ -868,8 +860,8 @@ func (e *Engine) GetHistoryAnnotations(ctx context.Context, id HistoryID) ([]His
 		return nil, historyStoreErr(err)
 	}
 	e.mu.Lock()
-	order := make(map[PluginID]int, len(e.enrichers))
-	for i, pe := range e.enrichers {
+	order := make(map[PluginID]int, len(e.pluginRegistry.enrichers))
+	for i, pe := range e.pluginRegistry.enrichers {
 		order[pe.id] = i
 	}
 	e.mu.Unlock()
@@ -971,7 +963,7 @@ func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) er
 		e.mu.Unlock()
 		return err
 	}
-	enrichers := slices.Clone(e.enrichers)
+	enrichers := slices.Clone(e.pluginRegistry.enrichers)
 	e.mu.Unlock()
 
 	e.publishMu.RLock()

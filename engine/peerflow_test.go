@@ -217,17 +217,17 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 // Holding the session lock models the side of the original lock cycle that
 // was held by peer authentication. Enqueue and worker cleanup must not need it.
 func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
-	e := &Engine{life: LifecycleRunning}
+	e := &Engine{lifecycle: lifecycleState{life: LifecycleRunning}}
 	b := &peerProcBackend{e: e}
 	done := make(chan bool, 1)
 	ran := make(chan struct{})
-	b.am.Lock()
+	b.authority.mu.Lock()
 	go func() {
 		if !b.enqueue(t.Context(), "peer", &peerJob{run: func(context.Context) { close(ran) }}) {
 			done <- false
 			return
 		}
-		e.opWG.Wait()
+		e.lifecycle.opWG.Wait()
 		done <- true
 	}()
 
@@ -239,7 +239,7 @@ func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
 		completed = true
 	case <-timer.C:
 	}
-	b.am.Unlock()
+	b.authority.mu.Unlock()
 	if !completed {
 		t.Fatal("peer send queue did not drain while the session lock was held")
 	}
@@ -253,12 +253,12 @@ func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
 	}
 
 	e.mu.Lock()
-	e.life = LifecycleStopping
+	e.lifecycle.life = LifecycleStopping
 	e.mu.Unlock()
 	if b.enqueue(t.Context(), "peer", &peerJob{run: func(context.Context) {
 		t.Error("stopping engine ran a new peer send")
 	}}) {
-		e.opWG.Wait()
+		e.lifecycle.opWG.Wait()
 		t.Fatal("stopping engine admitted a new peer send")
 	}
 }

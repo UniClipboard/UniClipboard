@@ -114,7 +114,7 @@ func (l *lanCoordinator) replyClipResult(c *lanLocalConnection, raw []byte) {
 	e := l.b.e
 	key := store.DedupKey{Source: c.peer, Transfer: query.ID, View: query.Hash}
 	e.mu.Lock()
-	_, pending := e.dedupInflight[key]
+	_, pending := e.receives.ordinary[key]
 	var seen bool
 	if !pending {
 		var err error

@@ -440,7 +440,7 @@ func auditContentSummary(c *contentObj) (contentType string, sizeBytes int64, it
 	return contentType, total, itemCount
 }
 
-func (e *Engine) auditStartSubmission(generation int64, req SubmitRequest, c *contentObj) (traceID, attemptID string) {
+func (e *Engine) auditStartSubmission(generation int64, req submissionCommand, c *contentObj) (traceID, attemptID string) {
 	if generation == 0 || generation != e.auditGeneration() {
 		return "", ""
 	}
@@ -458,10 +458,10 @@ func (e *Engine) auditStartSubmission(generation int64, req SubmitRequest, c *co
 	case req.action != nil:
 		origin = "action"
 		entryType = "action"
-	case req.Origin == OriginClipboard:
+	case req.origin == OriginClipboard:
 		origin = "local_system"
 		entryType = "observe"
-	case req.Origin == originAutomatic:
+	case req.origin == originAutomatic:
 		origin = "local_system"
 		entryType = "automatic_text"
 	}
@@ -654,7 +654,7 @@ func (e *Engine) auditRecordCommit(traceID string, historyID HistoryID, persist 
 	}
 }
 
-func (e *Engine) auditRecordSyncSkipped(traceID, attemptID string, req SubmitRequest, disp SyncDisposition, syncErr *Error, reason string) {
+func (e *Engine) auditRecordSyncSkipped(traceID, attemptID string, req submissionCommand, disp SyncDisposition, syncErr *Error, reason string) {
 	if e.audit == nil || traceID == "" {
 		return
 	}
@@ -734,7 +734,7 @@ func (e *Engine) auditRecordSyncSkipped(traceID, attemptID string, req SubmitReq
 	})
 }
 
-func (e *Engine) auditRecordOpRegistered(traceID, attemptID string, req SubmitRequest, opID OperationID, targets []targetKey) {
+func (e *Engine) auditRecordOpRegistered(traceID, attemptID string, req submissionCommand, opID OperationID, targets []targetKey) {
 	if e.audit == nil || traceID == "" || attemptID == "" {
 		return
 	}
@@ -800,11 +800,11 @@ func isKnownTransportPath(path string) bool {
 }
 
 func (e *Engine) peerTransportPath(backendID PluginID, peerID string) string {
-	if peerID == "" || len(e.peerProcs) == 0 {
+	if peerID == "" || len(e.pluginRegistry.peerBackends) == 0 {
 		return ""
 	}
 	var fallback string
-	for _, pb := range e.peerProcs {
+	for _, pb := range e.pluginRegistry.peerBackends {
 		if backendID != "" && pb.id != backendID {
 			continue
 		}
@@ -1223,7 +1223,7 @@ func (e *Engine) auditRecordEnrichment(generation int64, historyID HistoryID, pl
 	e.audit.AppendStep(traceID, st)
 }
 
-func auditTriggerForRequest(req SubmitRequest) string {
+func auditTriggerForRequest(req submissionCommand) string {
 	switch {
 	case req.reconnectCatchup:
 		return audit.TriggerReconnectCatchup
@@ -1231,7 +1231,7 @@ func auditTriggerForRequest(req SubmitRequest) string {
 		return "restore"
 	case req.history != "":
 		return "history_send"
-	case req.Origin == OriginExplicit:
+	case req.origin == OriginExplicit:
 		return "explicit"
 	default:
 		return "auto"

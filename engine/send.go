@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -83,7 +84,13 @@ func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (Operatio
 	if !validExternalSubmissionID(req.RequestID) {
 		return "", newErr(CodeInvalidArgument, "invalid submission RequestID")
 	}
-	return e.submit(ctx, req)
+	return e.submit(ctx, submissionCommand{
+		requestID:  req.RequestID,
+		leaseID:    req.LeaseID,
+		origin:     req.Origin,
+		backendIDs: slices.Clone(req.BackendIDs),
+		deviceIDs:  slices.Clone(req.DeviceIDs),
+	})
 }
 
 func checkLimits(set sendSet, lim Limits) *Error {
@@ -271,20 +278,20 @@ func (e *Engine) sendFailure(cause error) *Error {
 		return ee
 	case isRPCCode(cause, string(CodeSyncDisabled)):
 		return newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
-	case !e.settings.Value.Sync.Enabled:
+	case !e.settings.value.Sync.Enabled:
 		return newErr(CodeSyncDisabled, "sync was turned off during the transfer")
 	case isRPCCode(cause, string(CodeSourceChanged)):
 		return newErr(CodeSourceChanged, "the content changed after it was added")
 	case isRPCCode(cause, string(CodeResourceExpired)):
 		return newErr(CodeResourceExpired, "the content is no longer available")
-	case e.runtime == RuntimeSuspended:
+	case e.lifecycle.runtime == RuntimeSuspended:
 		return newErr(CodeSuspended, "the host suspended networking during the transfer")
 	case isRPCCode(cause, string(CodeTimeout)), errors.Is(cause, context.DeadlineExceeded):
 		return retryable(newErr(CodeTimeout, "the transfer timed out"))
 	case isRPCCode(cause, string(CodeCancelled)), errors.Is(cause, context.Canceled):
 		return newErr(CodeCancelled, "the transfer was cancelled")
 	case errors.Is(cause, peerbackend.ErrSessionClosed):
-		if e.runtime == RuntimeSuspended {
+		if e.lifecycle.runtime == RuntimeSuspended {
 			return newErr(CodeSuspended, "the host suspended networking during the transfer")
 		}
 		return retryable(newErr(CodeUnavailable, "the connection ended before the content was sent"))

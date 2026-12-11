@@ -63,7 +63,7 @@ func (e *Engine) planHistoryEvictionsLocked(item store.HistoryItem, historyNeede
 				return nil, historyStoreErr(err)
 			}
 		}
-		if sharedNeeded > 0 && e.cachedBytes() > 0 && (historyNeeded <= 0 || owned > 0 || reason != audit.ReasonHistoryStorageLimit) {
+		if sharedNeeded > 0 && e.cs.cachedBytes() > 0 && (historyNeeded <= 0 || owned > 0 || reason != audit.ReasonHistoryStorageLimit) {
 			cacheBytes, cacheRefs, err = e.planCacheReclamation(candidate.Seq, policy.ExcludedTags, selectedCacheRefs)
 			if err != nil {
 				return nil, historyStoreErr(err)
@@ -212,7 +212,7 @@ func (e *Engine) reserveCachedFiles(n int64) bool {
 // oldestReclaimableCacheHistory finds an older eligible item that can free
 // private cache bytes. The caller holds hist.mu while selecting and deleting.
 func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string {
-	if e.cache == nil || e.cachedBytes() == 0 {
+	if e.cache == nil || e.cs.cachedBytes() == 0 {
 		return before.ID
 	}
 	excluded := e.hist.cleanup.ExcludedTags

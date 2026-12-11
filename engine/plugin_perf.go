@@ -431,8 +431,8 @@ func (e *Engine) UnregisterHostProcess(role string, expectedPID int) bool {
 
 func (e *Engine) snapshotPluginDescs() []pluginSnapshotDesc {
 	e.mu.Lock()
-	instances := make(map[PluginID]plugin.Plugin, len(e.pluginInstances))
-	maps.Copy(instances, e.pluginInstances)
+	instances := make(map[PluginID]plugin.Plugin, len(e.pluginRegistry.instances))
+	maps.Copy(instances, e.pluginRegistry.instances)
 	e.mu.Unlock()
 
 	var hostProcs map[string]int

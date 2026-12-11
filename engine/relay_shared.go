@@ -45,15 +45,18 @@ type relaySharedBatch struct {
 // Admit only queues that are ready together. Waiting for a busy peer while
 // holding the other peers' queues could deadlock two overlapping dispatches.
 func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h backendHost, sends []scheduledPeerSend) {
-	if b.id != BackendTailcat {
-		return
+	if b.id == BackendTailcat {
+		b.sends.enqueueSharedRelay(ctx, b, h, sends)
 	}
+}
+
+func (s *peerSendQueues) enqueueSharedRelay(ctx context.Context, b *peerProcBackend, h backendHost, sends []scheduledPeerSend) {
 	var groups [][]scheduledPeerSend
-	b.queueMu.Lock()
+	s.mu.Lock()
 	for _, send := range sends {
 		route := send.target.relay.route
 		if !route.Shared || send.target.relay.rejection != nil ||
-			b.q[send.target.key.id] != nil || send.job.submissionError() != nil {
+			s.byPeer[send.target.key.id] != nil || send.job.submissionError() != nil {
 			continue
 		}
 		index := slices.IndexFunc(groups, func(group []scheduledPeerSend) bool {
@@ -81,22 +84,13 @@ func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h backendHost,
 		}
 		// Individual jobs can report cancellation before the batch stops
 		// preparing its body. Keep the shared view alive independently.
-		b.e.cs.mu.Lock()
-		batch.content.refs++
-		b.e.cs.mu.Unlock()
-		if b.q == nil {
-			b.q = make(map[string]*peerQueue)
-		}
+		b.e.cs.retain(batch.content)
 		for _, send := range group {
-			id := send.target.key.id
 			send.job.ctx, send.job.shared = ctx, batch
-			active, cancel := context.WithCancelCause(ctx)
-			queue := &peerQueue{active: send.job, cancel: cancel}
-			b.q[id] = queue
-			go b.runPeerQueue(active, cancel, id, queue, send.job)
+			s.startLocked(send.target.key.id, send.job, &b.e.lifecycle.opWG)
 		}
 	}
-	b.queueMu.Unlock()
+	s.mu.Unlock()
 }
 
 func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSend) relaySharedResult {
@@ -106,7 +100,7 @@ func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSen
 	batch.mu.Unlock()
 	if ready {
 		go func() {
-			defer batch.backend.e.opWG.Done()
+			defer batch.backend.e.lifecycle.opWG.Done()
 			defer close(batch.done)
 			defer batch.backend.e.cs.unref(batch.content)
 			batch.run()

@@ -82,7 +82,6 @@ type Node struct {
 	submissions   submissionState
 	transfers     transferState
 	cue           cueState
-	heapActivity  chan struct{}
 	runCtx        context.Context
 	logf          func(string, ...any)
 	customReceive bool
@@ -90,6 +89,9 @@ type Node struct {
 	customNet     bool
 	wake          wakeState
 	serviceInfo   func() servicelifecycle.Instance
+
+	heapActivity   chan struct{}
+	heapAuditReads atomic.Int32
 
 	externalMu      sync.Mutex
 	externalClosed  bool

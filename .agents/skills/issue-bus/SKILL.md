@@ -45,6 +45,12 @@ python3 tools/issuebus/issuebus.py scan --check-ci --max-in-flight 3
 
 > 若当前会话不是 `gpt-6.2-sol`（`high`）且需要委派独立修复会话，调用 `lody_session_create` 显式指定 `agentConfigId: "f11b498f-8b3e-4d67-8024-95c4d54a6283"`、`modelId: "gpt-6.2-sol"`、`reasoningEffort: "high"`，并在独立 worktree/分支中运行。
 
+0. **Enable CI auto-delivery in the execution session**
+   - Before editing, call `lody_automation` with `configure` in the current Lody execution session. Set `autoDeliver.fixCi: true` and `autoDeliver.merge: false`. Then call `settings` and confirm both values.
+   - Link the PR to this execution session. If it is not linked yet, use `lody_session_manage` with `pr_link` before ending the task.
+   - When a GitHub check fails, Lody will resume this session. Continue in the same worktree and update the same PR.
+   - If configuration or PR linking fails, report that CI auto-delivery is not enabled and state the reason. Do not claim that CI failures will resume automatically.
+
 1. **发认领/接管评论 + 同步状态标签 + 15 秒乐观锁防脑裂**
    - 使用 `transition` 一步完成“发带尾注评论 + 互斥切换 `status:*` 标签”（自动移出 `status:triage` 并加上 `status:in-progress`）：
      ```sh
@@ -81,7 +87,7 @@ python3 tools/issuebus/issuebus.py scan --check-ci --max-in-flight 3
    - For `eligible: true`, open the PR ready for review. If the fix already has a draft PR, mark it ready for review. The [PR auto-merge workflow](../../../.github/workflows/pr-automerge.yml) handles squash merge after hosted checks and review gates pass.
    - For `eligible: false`, open a draft PR for review. Leave merge execution to a maintainer and publication to the separate release workflow.
    - Include `Fixes #<num>` and the verification results in either PR. Run `transition --issue <num> --state pr_opened --owner "lody:<session-id>" --pr <pr-num> --body "<PR link and verification summary>"` to set `status:ready-for-test`.
-   - 后续若 CI 变红或 CodeRabbit 给出有效评审意见，优先用 `lody_session_chat` 唤醒**同一个原会话**（复用 Prompt Cache）修复，不重开四角色闭环。
+   - Keep the PR linked to the execution session after opening it. `autoDeliver.fixCi` resumes the same session when CI fails. For valid CodeRabbit feedback, use `lody_session_chat` to resume the same session. Continue in the original worktree and update the same PR.
 
 ## 四、Issue 公开回复写作硬约束（直白、抓重点、禁止车轱辘话）
 

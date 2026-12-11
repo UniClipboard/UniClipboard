@@ -113,11 +113,9 @@ func startLiveSampler(ctx context.Context, phase string, rolePIDs map[string]int
 		idx := 0
 		take := func() {
 			elapsed := time.Since(start).Seconds()
-			gs, err := sampler.SampleGroup(idx, phase, elapsed, rolePIDs, expectedRoles)
+			// Keep missing-role evidence so a truncated window cannot pass.
+			gs, _ := sampler.SampleGroup(idx, phase, elapsed, rolePIDs, expectedRoles)
 			idx++
-			if err != nil {
-				return
-			}
 			mu.Lock()
 			samples = append(samples, gs)
 			mu.Unlock()

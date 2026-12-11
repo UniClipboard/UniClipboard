@@ -31,6 +31,15 @@ paths:
 ---
 # Headless service and desktop integration
 
+On macOS, the service schedules idle Go heap reclamation after transfer or
+audit query activity. It waits for 20 quiet seconds and checks the process
+physical footprint. It starts reclamation at 28,000,000 bytes and waits 25
+seconds before handling a new request to reclaim. After collecting, it can
+retry once five seconds later if the footprint is still at least 30,000,000
+bytes. The service checks for active sends and receives, pending submissions,
+and performance history reads before reclaiming. It uses a Go GC percentage
+of 15 unless the environment supplies `GOGC`.
+
 All programs expose `--version --json` before configuration and host initialization. Versioned CLI packaging and npm channels follow the [release architecture](releases.md).
 
 ## Current implementation

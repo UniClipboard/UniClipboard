@@ -407,10 +407,17 @@ starts a new segment on a new UTC day or when the latest file needs rotation.
 Each segment contains complete trace records and their evidence. Late steps
 return to the segment that owns the trace. The read path merges segment
 results using the public sort keys and cursor.
+The audit queue allocates event payloads when operations enter the queue.
+Performance history aggregation decodes one row at a time within each cursor
+page. It copies entries for chart frames that it keeps after visiting a row.
 On macOS, each audit catalogue and segment connection sets SQLite's
 `cache_size` to zero. This limits retention of unused database pages across
 segments after historical queries. Active pages and uncommitted writes still
-use memory. The [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate)
+use memory. Startup validates and recovers each segment. The catalogue and
+newest segment keep their writer connections. Older segments open connections
+on demand and release them when idle. Reopened writers use full synchronous
+durability for late updates.
+The [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate)
 measures the daemon after repeated reads of retained performance samples.
 Write admission reserves capacity for main pages, WAL frames and checkpoint
 growth. If the journal cannot be reused safely, audit collection reports a

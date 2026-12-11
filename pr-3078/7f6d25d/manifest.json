@@ -1,0 +1,413 @@
+{
+  "generatedAt": "2026-12-11T18:33:35Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "侧边栏「传输活动」浮窗被重做为分区式（进行中 / 最近）活动列表：新增按设备/通道的逐行状态与单目标重试、部分失败琥珀提示、预期跳过中性灰、全部送达绿色摘要、可展开设备明细、动态高度与深浅主题色阶，并由 demo 注入 7 条合成传输操作以便交互预览。",
+  "changedFiles": [
+    "app/desktop/internal/desktopdemo/demoapi/operations.go",
+    "app/desktop/internal/desktopdemo/host.go",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopkit/transfer_test.go",
+    "app/desktop/internal/desktopui/acceptance_delivery_test.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_operations_test.go",
+    "app/desktop/internal/desktopui/quick_panel_satellite_test.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "历史工作区 · 侧边栏传输活动触发件与浮窗（TransferCenter / transfer.go）",
+      "reason": "浮窗宽度由固定 382×432 改为 360 + 最大高度 472 自适应，Tab 过滤改为「进行中 / 最近」分区，移除 AutoHidePill/FooterRight，新增 FooterHint 与「全部取消」动态底部。"
+    },
+    {
+      "surface": "传输任务卡片与设备/通道行（TransferTaskItem / TransferTargetRow）",
+      "reason": "新增 TimeText、SummaryPrefix/SummaryHighlight(Tone)、ExpandLabel、RetryTarget/RetryLabel，新增 Skipped 状态与逐目标重试回调 OnRetryTarget。"
+    },
+    {
+      "surface": "状态色板（transferAmberDot/AmberText/OkDot/OkText）",
+      "reason": "新增琥珀与绿色语义色（浅/深两套取值），需要验证深浅主题下圆点与文字对比度、以及「预期跳过」不应出现告警色。"
+    },
+    {
+      "surface": "demo 合成数据与操作接口（demoapi/operations.go、host.go）",
+      "reason": "主窗口模式（非 quick）会注入 7 条发送/接收操作；discard 接口由固定 404 改为真实删除并可触发变更通知，取消/移除交互因此可被预览。"
+    },
+    {
+      "surface": "文案（i18n locales.json）",
+      "reason": "新增分区标题、部分失败摘要、跳过原因、逐目标重试等 133 行文案，需检查中英长度是否撑破窄卡片。"
+    }
+  ],
+  "reviewHints": [
+    "琥珀告警色只应出现在「非预期失败」（超时、设备不可用）；离线与同步暂停、被新复制取代等「预期跳过」必须是纯中性灰、零告警圆点。",
+    "浮窗改为自适应高度后，检查「进行中」区多条任务 + 展开设备明细时是否出现内容裁剪、滚动条或超出最大高度 472 的溢出。",
+    "验证「全部取消」底部仅在双向并发（发送 + 接收同时进行）时出现，单任务时底部 Hint 与按钮的层级与间距是否稳定。",
+    "部分失败卡片的单行摘要（送达 1 / 失败 2）与展开后的逐设备明细文案、逐目标「重试」按钮在窄宽度下是否换行合理、点击区域足够。",
+    "浅深主题下琥珀/绿色圆点与文字对比度（尤其深色下 #F59E0B 圆点 + #FBBF24 文字），以及浮窗 14px 圆角与背景/边框在新尺寸下的观感。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light-transfer-active",
+      "title": "传输活动浮窗 · 进行中分区（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 12.898946068,
+      "mp4": "history-light-transfer-active.mp4",
+      "gif": "history-light-transfer-active.gif",
+      "screenshots": [
+        {
+          "file": "history-light-transfer-active-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录基线画面：左侧工作区侧栏 + 历史列表",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-active-02-step-5.png",
+          "name": "step-5",
+          "caption": "捕获浮窗打开后的画面，作为下一轮抓取卫星窗节点前的记录",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-active-03-step-7.png",
+          "name": "step-7",
+          "caption": "截取浮窗「进行中」分区：多设备发送行（184MB / 3 分片、设备 chip、进度条）",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-active-04-step-8.png",
+          "name": "step-8",
+          "caption": "继续截取并发接收任务与浮窗底部「全部取消」，核对动态高度与浅色主题色阶",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前处于历史页浅色主题，三栏布局已就绪",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录基线画面：左侧工作区侧栏 + 历史列表",
+          "target": "history-light-transfer-active-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧边栏底部的传输触发件，观察其高亮与提示",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击传输触发件，打开「传输活动」浮窗",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "捕获浮窗打开后的画面，作为下一轮抓取卫星窗节点前的记录",
+          "target": "history-light-transfer-active-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "复查无障碍树，确认侧边栏传输浮窗的分区节点（进行中 / 最近）是否已挂载",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取浮窗「进行中」分区：多设备发送行（184MB / 3 分片、设备 chip、进度条）",
+          "target": "history-light-transfer-active-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "继续截取并发接收任务与浮窗底部「全部取消」，核对动态高度与浅色主题色阶",
+          "target": "history-light-transfer-active-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "再读一次窗口树，记录浮窗结构用于后续深色主题对照",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-light-transfer-recent",
+      "title": "传输活动浮窗 · 最近分区四种结局（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 12.869908767,
+      "mp4": "history-light-transfer-recent.mp4",
+      "gif": "history-light-transfer-recent.gif",
+      "screenshots": [
+        {
+          "file": "history-light-transfer-recent-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录打开传输活动浮窗前的基线画面（侧栏底部传输入口位置）",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-recent-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取浮窗刚弹出时的整屏状态，便于后续定位「进行中 / 最近」两个分区",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-recent-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录「最近」分区四种结局：部分失败（琥珀点 + 单行摘要）、接收中断、预期跳过（中性灰无告警点）、全部送达（绿色点 + 简洁摘要）的视觉分层与文案换行",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于「历史」工作区、浅色主题，且基线界面无遮挡",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录打开传输活动浮窗前的基线画面（侧栏底部传输入口位置）",
+          "target": "history-light-transfer-recent-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击侧栏底部的「传输任务」入口，唤起「传输活动」浮窗",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取浮窗刚弹出时的整屏状态，便于后续定位「进行中 / 最近」两个分区",
+          "target": "history-light-transfer-recent-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察侧栏「传输任务」入口与主窗口分层结构（浅色主题），确认浮窗挂载位置",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击侧栏「传输任务」按钮，聚焦并展开传输活动浮窗的「最近」分区",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "在浮窗列表内向下翻页，滚动到「最近」分区，逐条进入四种结局条目视野",
+          "target": "PageDown",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录「最近」分区四种结局：部分失败（琥珀点 + 单行摘要）、接收中断、预期跳过（中性灰无告警点）、全部送达（绿色点 + 简洁摘要）的视觉分层与文案换行",
+          "target": "history-light-transfer-recent-03-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "复核部分失败条目的设备明细展开区与逐目标重试按钮位置，确认色阶与换行细节",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-dark-transfer-recent",
+      "title": "传输活动浮窗 · 最近分区（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 10.773279865,
+      "mp4": "history-dark-transfer-recent.mp4",
+      "gif": "history-dark-transfer-recent.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-transfer-recent-01-step-2.png",
+          "name": "step-2",
+          "caption": "采集深色主题基线：记录侧边栏工作区按钮与整体色阶",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-transfer-recent-02-step-4.png",
+          "name": "step-4",
+          "caption": "浮窗展开后立即截图，等待抓取新无障碍树以进入分区列表",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-transfer-recent-03-step-6.png",
+          "name": "step-6",
+          "caption": "截取浮窗「最近」分区整体：观察琥珀/绿色状态圆点与文字在深色下的对比度，以及浮窗背景与分隔边框",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-transfer-recent-04-step-8.png",
+          "name": "step-8",
+          "caption": "复查窄宽度下「预期跳过」中性灰行的可辨识度与分区间距观感",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前处于历史页深色主题，为传输活动浮窗做基线对照",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "采集深色主题基线：记录侧边栏工作区按钮与整体色阶",
+          "target": "history-dark-transfer-recent-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击侧边栏「传输任务」唤起传输活动浮窗",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "浮窗展开后立即截图，等待抓取新无障碍树以进入分区列表",
+          "target": "history-dark-transfer-recent-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧栏「传输任务」按钮，唤起传输活动浮窗并保持展开状态",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取浮窗「最近」分区整体：观察琥珀/绿色状态圆点与文字在深色下的对比度，以及浮窗背景与分隔边框",
+          "target": "history-dark-transfer-recent-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "读取浮窗内当前可见的列表行与状态文案，确认部分失败/预期跳过/全部送达三类摘要是否齐全",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复查窄宽度下「预期跳过」中性灰行的可辨识度与分区间距观感",
+          "target": "history-dark-transfer-recent-04-step-8.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-light-transfer-cancel",
+      "title": "传输任务取消与移除反馈（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 11.106114035000001,
+      "mp4": "history-light-transfer-cancel.mp4",
+      "gif": "history-light-transfer-cancel.gif",
+      "screenshots": [
+        {
+          "file": "history-light-transfer-cancel-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录初始状态：左侧导航栏「传输任务」入口与历史列表整体画面，作为取消/移除前后的对照基准。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-cancel-02-step-4.png",
+          "name": "step-4",
+          "caption": "捕获「传输活动」浮窗展开瞬间，等待后续抓取其中的进行中 / 最近分区与逐行状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-cancel-03-step-6.png",
+          "name": "step-6",
+          "caption": "截取浮窗分区状态：进行中与最近两段活动列表、逐行设备/通道状态及角标计数基线",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-transfer-cancel-04-step-8.png",
+          "name": "step-8",
+          "caption": "再次截图核对浮窗无残留旧内容，触发件角标与计数已同步更新",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前处于历史页浅色主题，右侧历史列表与左侧资料库正常呈现。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录初始状态：左侧导航栏「传输任务」入口与历史列表整体画面，作为取消/移除前后的对照基准。",
+          "target": "history-light-transfer-cancel-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击侧边栏底部「传输任务」按钮，打开重做后的「传输活动」浮窗。",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "捕获「传输活动」浮窗展开瞬间，等待后续抓取其中的进行中 / 最近分区与逐行状态。",
+          "target": "history-light-transfer-cancel-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧边栏「传输任务」触发件，让传输活动浮窗保持展开，并留意触发件角标/计数",
+          "target": "传输任务",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取浮窗分区状态：进行中与最近两段活动列表、逐行设备/通道状态及角标计数基线",
+          "target": "history-light-transfer-cancel-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "重新读取最新无障碍树，确认取消进行中任务与移除已完成后卡片消失、列表重排与空状态文案",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次截图核对浮窗无残留旧内容，触发件角标与计数已同步更新",
+          "target": "history-light-transfer-cancel-04-step-8.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

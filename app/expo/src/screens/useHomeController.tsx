@@ -603,6 +603,7 @@ export function useHomeController(
     detailPageItem,
     openDetailPage,
     closeDetailPage,
+    openSendTo,
     openSendToText,
   };
 }

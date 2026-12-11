@@ -21,6 +21,7 @@ import {
   Image as ImageIcon,
   Layers,
   Link,
+  Pin,
   Trash2,
   Type,
   type LucideIcon,
@@ -31,7 +32,9 @@ import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { useDoubleTap } from '@/hooks/useDoubleTap';
 import { useTheme } from '@/hooks/useTheme';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
-import { hexToRgba, iosColors, iosKindTints } from '@/theme/iosDesignTokens';
+import { hexToRgba, iosAccentColor, iosColors, iosKindTints, iosOnAccentColor } from '@/theme/iosDesignTokens';
+import { useEngineStore } from '@/engine/store';
+import { useEngineOperationsStore } from '@/stores/engineOperationsStore';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import {
@@ -123,8 +126,36 @@ export const HistoryListRow = React.memo(function HistoryListRow({
   const { theme } = useTheme();
   const { colors } = theme;
   const { t } = useTranslation('home');
+  const { t: tHistory } = useTranslation('history');
   const rowRef = useRef<View>(null);
   const { justCopied, copy } = useCopyFeedback(item, onCopy, rowKey);
+  const autoApplyReceived = useEngineStore((s) => s.autoApplyReceived);
+  const pendingReceipt = useEngineStore((s) =>
+    !s.autoApplyReceived
+      ? s.received.find((r) => r.apply_state !== 'applied' && r.history_id === item.profileHash)
+      : undefined
+  );
+  const isAutoCopiedRow = useEngineStore(
+    (s) =>
+      s.autoApplyReceived &&
+      s.lastAutoAppliedReceipt?.receipt.history_id === item.profileHash &&
+      Date.now() - s.lastAutoAppliedReceipt.appliedAtMs < 3500
+  );
+  const activeSendProgress = useEngineOperationsStore((s) => {
+    const match = s.transfers.find(
+      (tr) => tr.direction === 'send' && tr.phase === 'active' && tr.historyId === item.profileHash
+    );
+    return match ? match.progress : null;
+  });
+  const isSendingRow = activeSendProgress !== null;
+  const sendPercent = activeSendProgress !== null ? Math.round(activeSendProgress * 100) : 0;
+  const sendBlue = theme.isDark ? '#0A84FF' : '#007AFF';
+  const greenText = theme.isDark ? '#30D158' : '#1F8A3C';
+  const greenBg = theme.isDark ? 'rgba(48, 209, 88, 0.18)' : 'rgba(52, 199, 89, 0.14)';
+  const handleApplyPending = () => {
+    if (!pendingReceipt) return;
+    void useEngineStore.getState().applyReceivedToClipboard(pendingReceipt.receipt_id);
+  };
   const displayKind = getHistoryPresentationKind(item);
   const kindLabel = getDisplayKindLabel(displayKind);
   const content = useRowContent(item, displayKind, kindLabel);
@@ -260,6 +291,19 @@ export const HistoryListRow = React.memo(function HistoryListRow({
               },
             ]}
           >
+            {isSendingRow && !isSelectMode ? (
+              <View style={styles.sendingBgWrap} pointerEvents="none">
+                <View
+                  style={[
+                    styles.sendingBgFill,
+                    {
+                      width: `${Math.max(6, sendPercent)}%`,
+                      backgroundColor: hexToRgba(sendBlue, theme.isDark ? 0.16 : 0.10),
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
             {showSeparator ? (
               <View
                 style={[
@@ -278,7 +322,10 @@ export const HistoryListRow = React.memo(function HistoryListRow({
                 {justCopied ? (
                   copiedLabel
                 ) : (
-                  <Text style={[styles.compactTime, { color: colors.textSecondary }]}>{time}</Text>
+                  <View style={styles.metaRow}>
+                    {item.pinned ? <Pin size={12} strokeWidth={2.3} color="#FF9500" /> : null}
+                    <Text style={[styles.compactTime, { color: colors.textSecondary }]}>{time}</Text>
+                  </View>
                 )}
               </>
             ) : (
@@ -302,12 +349,45 @@ export const HistoryListRow = React.memo(function HistoryListRow({
                   {justCopied ? (
                     copiedLabel
                   ) : (
-                    <Text style={[styles.meta, { color: colors.textSecondary }]} numberOfLines={1}>
-                      {`${device} · ${time}`}
-                    </Text>
+                    <View style={styles.metaRow}>
+                      {item.pinned ? <Pin size={12} strokeWidth={2.3} color="#FF9500" /> : null}
+                      <Text style={[styles.meta, { color: colors.textSecondary }]} numberOfLines={1}>
+                        {`${device} · ${time}`}
+                      </Text>
+                    </View>
                   )}
                 </View>
-                {displayKind === 'image' ? <RowThumbnail item={item} /> : null}
+                {isSendingRow && !isSelectMode ? (
+                  <View
+                    testID={`history-card-sending-${item.profileHash}`}
+                    style={[styles.statusPill, { backgroundColor: hexToRgba(sendBlue, 0.14) }]}
+                  >
+                    <Text style={[styles.statusPillText, { color: sendBlue }]}>{sendPercent}%</Text>
+                  </View>
+                ) : !isSelectMode && !autoApplyReceived && pendingReceipt ? (
+                  <Pressable
+                    testID="history-card-copy-cta"
+                    accessibilityRole="button"
+                    accessibilityLabel={tHistory('transfer.copyAction')}
+                    onPress={handleApplyPending}
+                    style={[styles.inlineCopyBtn, { backgroundColor: iosAccentColor }]}
+                  >
+                    <Text style={[styles.inlineCopyText, { color: iosOnAccentColor }]}>
+                      {tHistory('transfer.copyAction')}
+                    </Text>
+                  </Pressable>
+                ) : !isSelectMode && isAutoCopiedRow ? (
+                  <View
+                    testID="history-card-auto-copied"
+                    style={[styles.statusPill, { backgroundColor: greenBg }]}
+                  >
+                    <Text style={[styles.statusPillText, { color: greenText }]}>
+                      ✓ {tHistory('transfer.autoCopiedBadge')}
+                    </Text>
+                  </View>
+                ) : displayKind === 'image' ? (
+                  <RowThumbnail item={item} />
+                ) : null}
               </>
             )}
           </Pressable>
@@ -566,5 +646,46 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   deleteSlot: { flexDirection: 'row' },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   actionLabel: { fontSize: 13, fontWeight: '600', color: '#FFFFFF' },
+  sendingBgWrap: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  sendingBgFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 99,
+    flexShrink: 0,
+  },
+  statusPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  },
+  inlineCopyBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 99,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  inlineCopyText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
 });

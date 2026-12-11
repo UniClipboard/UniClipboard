@@ -137,7 +137,19 @@
     "all": "Alle Tags"
   },
   "transfer": {
-    "routeLanDirect": "LAN-Direktübertragung"
+    "routeLanDirect": "LAN-Direktübertragung",
+    "inFlightTitle": "Übertragungen",
+    "emptyInFlight": "Keine aktiven Übertragungen",
+    "autoCopiedBadge": "Automatisch kopiert",
+    "autoCopiedPill": "Automatisch kopiert · {{device}}",
+    "copiedToClipboard": "In Zwischenablage kopiert",
+    "autoSentPill": "Gelesen & gesendet",
+    "savedLocalTitle": "Im Verlauf gespeichert",
+    "savedLocalSub": "Automatisches Senden ist aus",
+    "quickSendAction": "Senden",
+    "readAndSendAction": "Lesen & Senden",
+    "clipboardReadAndSendSub": "Tippen zum Lesen und Synchronisieren",
+    "clipboardReadLocalSub": "Tippen zum lokalen Speichern"
   },
   "receiveQueue": {
     "title": "Empfangene Inhalte",

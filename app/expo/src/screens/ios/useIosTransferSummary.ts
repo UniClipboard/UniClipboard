@@ -11,9 +11,12 @@ import {
   formatTransferSpeed,
   shouldDisplayTransfer,
   useEngineOperationsStore,
+  type EngineTransferItem,
 } from '@/stores/engineOperationsStore';
+import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import type { HomeTransferDockMode } from './HomeTransferDock';
+import type { TransferFeedbackModel } from './HomeTransferFeedbackPill';
 
 export interface IosTransferDockModel {
   mode: HomeTransferDockMode;
@@ -28,8 +31,11 @@ export interface IosTransferDockModel {
 
 export interface IosTransferSummaryResult {
   dock: IosTransferDockModel | null;
-  hasAnyTransferOrReceive: boolean;
+  feedbackPill: TransferFeedbackModel | null;
+  receivingTransfers: EngineTransferItem[];
+  hasInFlightTransfers: boolean;
   totalBadgeCount: number;
+  notifyLocalRead: (autoSend: boolean, item?: ClipboardItem) => void;
 }
 
 function routeShortLabel(route: string, lanDirectLabel: string): string {
@@ -55,22 +61,80 @@ function describeReceived(
   return t('history:receiveQueue.clipboardContent');
 }
 
+interface EphemeralBanner {
+  kind: 'auto_copied' | 'auto_sent' | 'saved_local' | 'copied_done';
+  title: string;
+  subtitle?: string;
+  item?: ClipboardItem;
+}
+
 /**
- * 汇总 iOS 首页底部传输浮窗、网格接收占位卡与灵动岛 / 锁屏 Live Activity 状态。
+ * 汇总 iOS 首页的就地接收占位卡、底部极简传输胶囊、收发反馈胶囊与灵动岛 Live Activity。
+ *
+ * 规则：
+ * 1. 单条接收且用户停在首页顶部（!scrolledDown）时，占位卡已在 #1 位展示进度，
+ *    底部不重复弹进度 Dock；滚离顶部、发送中、多任务并发或失败时才浮出底部 Dock。
+ * 2. 打开「收到自动复制」时，仅弹纯提示胶囊（无复制按钮，2.6s 自动消失）；
+ *    关闭「收到自动复制」时，才显示「复制」按钮。
+ * 3. 打开「复制自动发送」时，读取后弹纯提示；关闭时弹「已存入本机历史」+ 可选「发送」按钮。
  */
-export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult {
+export function useIosTransferSummary(
+  isDark: boolean,
+  options?: {
+    scrolledDown?: boolean;
+    hasInlinePlaceholder?: boolean;
+    onQuickSendItem?: (item: ClipboardItem) => void;
+  },
+): IosTransferSummaryResult {
+  const scrolledDown = options?.scrolledDown ?? false;
+  const hasInlinePlaceholder = options?.hasInlinePlaceholder ?? true;
+  const onQuickSendItem = options?.onQuickSendItem;
+
   const { t } = useTranslation();
   const mode = useEngineStore((s) => s.mode);
   const devices = useEngineStore((s) => s.devices);
   const received = useEngineStore((s) => s.received);
+  const autoApplyReceived = useEngineStore((s) => s.autoApplyReceived);
+  const lastAutoAppliedReceipt = useEngineStore((s) => s.lastAutoAppliedReceipt);
   const transfers = useEngineOperationsStore((s) => s.transfers);
+
   const [copyingId, setCopyingId] = useState<string | null>(null);
+  const [dismissedReceiptIds, setDismissedReceiptIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [ephemeralBanner, setEphemeralBanner] = useState<EphemeralBanner | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastHandledAutoApplyRef = useRef<string | null>(null);
   const lastLiveSig = useRef<string | null>(null);
 
   useEffect(() => {
     if (mode !== 'live') return;
     return acquireOperationsWatcher();
   }, [mode]);
+
+  useEffect(
+    () => () => {
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    },
+    [],
+  );
+
+  const showEphemeralBanner = useCallback((banner: EphemeralBanner, durationMs: number) => {
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    setEphemeralBanner(banner);
+    if (durationMs > 0) {
+      bannerTimerRef.current = setTimeout(() => {
+        setEphemeralBanner(null);
+        bannerTimerRef.current = null;
+      }, durationMs);
+    }
+  }, []);
+
+  const dismissEphemeralBanner = useCallback(() => {
+    if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = null;
+    setEphemeralBanner(null);
+  }, []);
 
   const deviceNames = useMemo(() => buildDeviceNameMap(devices), [devices]);
 
@@ -81,6 +145,27 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
     },
     [deviceNames, t],
   );
+
+  // Trigger pure-info banner when Auto-copy automatically applies an incoming receipt.
+  useEffect(() => {
+    if (!autoApplyReceived || !lastAutoAppliedReceipt) return;
+    const { receipt, appliedAtMs } = lastAutoAppliedReceipt;
+    const sig = `${receipt.receipt_id}:${appliedAtMs}`;
+    if (lastHandledAutoApplyRef.current === sig) return;
+    lastHandledAutoApplyRef.current = sig;
+
+    const sender = receipt.peer_id
+      ? deviceNameOf(receipt.peer_id)
+      : receipt.channel_id || t('history:receiveQueue.remoteDevice');
+    showEphemeralBanner(
+      {
+        kind: 'auto_copied',
+        title: t('history:transfer.autoCopiedPill', { device: sender }),
+        subtitle: describeReceived(receipt, t),
+      },
+      3500,
+    );
+  }, [autoApplyReceived, lastAutoAppliedReceipt, deviceNameOf, showEphemeralBanner, t]);
 
   const visibleActive = useMemo(() => {
     const now = Date.now();
@@ -99,19 +184,76 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
     () => transfers.filter((item) => item.phase === 'failed'),
     [transfers],
   );
-  const pendingReceived = useMemo(
-    () => received.filter((r) => r.apply_state !== 'applied'),
-    [received],
+
+  const receivingTransfers = useMemo(
+    () => [
+      ...activeReceives,
+      ...failedTransfers.filter((item) => item.direction === 'receive'),
+    ],
+    [activeReceives, failedTransfers],
   );
 
-  const handleCopyReceived = useCallback(async (entry: ReceivedContent) => {
-    setCopyingId(entry.receipt_id);
-    try {
-      await useEngineStore.getState().applyReceivedToClipboard(entry.receipt_id);
-    } finally {
-      setCopyingId(null);
-    }
+  const pendingManualReceived = useMemo(
+    () =>
+      autoApplyReceived
+        ? []
+        : received.filter(
+            (r) => r.apply_state !== 'applied' && !dismissedReceiptIds.has(r.receipt_id),
+          ),
+    [autoApplyReceived, received, dismissedReceiptIds],
+  );
+
+  const handleCopyReceived = useCallback(
+    async (entry: ReceivedContent) => {
+      setCopyingId(entry.receipt_id);
+      try {
+        await useEngineStore.getState().applyReceivedToClipboard(entry.receipt_id);
+        showEphemeralBanner(
+          {
+            kind: 'copied_done',
+            title: t('history:transfer.copiedToClipboard'),
+          },
+          1800,
+        );
+      } finally {
+        setCopyingId(null);
+      }
+    },
+    [showEphemeralBanner, t],
+  );
+
+  const handleDismissManualReceipt = useCallback((receiptId: string) => {
+    setDismissedReceiptIds((prev) => {
+      const next = new Set(prev);
+      next.add(receiptId);
+      return next;
+    });
   }, []);
+
+  const notifyLocalRead = useCallback(
+    (autoSend: boolean, item?: ClipboardItem) => {
+      if (autoSend) {
+        showEphemeralBanner(
+          {
+            kind: 'auto_sent',
+            title: t('history:transfer.autoSentPill'),
+          },
+          2400,
+        );
+      } else {
+        showEphemeralBanner(
+          {
+            kind: 'saved_local',
+            title: t('history:transfer.savedLocalTitle'),
+            subtitle: t('history:transfer.savedLocalSub'),
+            item,
+          },
+          4500,
+        );
+      }
+    },
+    [showEphemeralBanner, t],
+  );
 
   const blue = isDark ? '#0A84FF' : '#007AFF';
   const green = isDark ? '#30D158' : '#34C759';
@@ -120,7 +262,16 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
   const dock = useMemo<IosTransferDockModel | null>(() => {
     if (mode !== 'live') return null;
 
-    // 1. Concurrent send + receive
+    // Suppress duplicate bottom dock only when Grid view already displays a single #1 placeholder card at top.
+    const onlySingleVisibleReceive =
+      hasInlinePlaceholder &&
+      activeReceives.length === 1 &&
+      activeSends.length === 0 &&
+      failedTransfers.length === 0 &&
+      !scrolledDown;
+    if (onlySingleVisibleReceive) return null;
+
+    // 1. Concurrent send + receive (or multiple active transfers)
     if (activeSends.length > 0 && activeReceives.length > 0) {
       const sendPct = Math.round(
         (activeSends.reduce((s, i) => s + i.progress, 0) / activeSends.length) * 100,
@@ -139,26 +290,22 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
       };
     }
 
-    // 2. Active receive(s)
+    // 2. Active receive(s) when scrolled down or >1 simultaneous receives
     if (activeReceives.length > 0) {
       const primary = activeReceives[0];
       const pct = Math.round(primary.progress * 100);
       const sender = deviceNameOf(primary.peerId);
       const route = routeShortLabel(primary.route, t('history:transfer.routeLanDirect'));
-      const parts =
-        primary.partCount > 1
-          ? t('history:transfer.filesProgress', {
-              current: Math.min(primary.partIndex + 1, primary.partCount),
-              total: primary.partCount,
-            })
-          : '';
       const bytes = formatBytesPair(primary.bytesTransferred, primary.totalBytes);
       const speed = formatTransferSpeed(primary.speedBps);
-      const sub = [route, parts, bytes, speed].filter(Boolean).join(' · ') || `${pct}%`;
+      const sub = [route, bytes, speed].filter(Boolean).join(' · ') || `${pct}%`;
       return {
         mode: 'receiving',
         progress: primary.progress,
-        title: t('history:transfer.receivingFrom', { device: sender }),
+        title:
+          activeReceives.length > 1
+            ? `${t('history:transfer.bothActive', { count: activeReceives.length })} · ${pct}%`
+            : t('history:transfer.receivingFrom', { device: sender }),
         subtitle: sub,
         dotColor: green,
       };
@@ -199,46 +346,89 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
           primary.direction === 'receive'
             ? t('history:transfer.receiveFailed', { device: peer })
             : t('history:transfer.sendFailed', { device: peer }),
-        subtitle: [primary.errorMessage, bytes].filter(Boolean).join(' · ') || t('history:transfer.failed'),
+        subtitle:
+          [primary.errorMessage, bytes].filter(Boolean).join(' · ') ||
+          t('history:transfer.failed'),
         dotColor: red,
         actionLabel: t('history:transfer.retryAction'),
-      };
-    }
-
-    // 5. Completed receive awaiting manual copy
-    if (pendingReceived.length > 0) {
-      const latest = pendingReceived[0];
-      const sender = latest.peer_id
-        ? deviceNameOf(latest.peer_id)
-        : latest.channel_id || t('history:receiveQueue.remoteDevice');
-      const desc = describeReceived(latest, t);
-      const sizeStr = latest.content?.total_size ? formatFileSize(latest.content.total_size) : '';
-      return {
-        mode: 'received_ready',
-        progress: 1,
-        title: t('history:transfer.receivedReady', { device: sender }),
-        subtitle: [desc, sizeStr].filter(Boolean).join(' · '),
-        dotColor: green,
-        actionLabel: t('history:transfer.copyAction'),
-        actionBusy: copyingId === latest.receipt_id,
-        onActionPress: () => void handleCopyReceived(latest),
       };
     }
 
     return null;
   }, [
     mode,
+    scrolledDown,
+    hasInlinePlaceholder,
     activeSends,
     activeReceives,
     failedTransfers,
-    pendingReceived,
     deviceNameOf,
     t,
     blue,
     green,
     red,
+  ]);
+
+  const feedbackPill = useMemo<TransferFeedbackModel | null>(() => {
+    if (mode !== 'live' || dock != null) return null;
+
+    // Auto-copy OFF: actionable Copy pill for latest unapplied receipt
+    if (!autoApplyReceived && pendingManualReceived.length > 0) {
+      const latest = pendingManualReceived[0];
+      const sender = latest.peer_id
+        ? deviceNameOf(latest.peer_id)
+        : latest.channel_id || t('history:receiveQueue.remoteDevice');
+      const desc = describeReceived(latest, t);
+      const sizeStr = latest.content?.total_size ? formatFileSize(latest.content.total_size) : '';
+      return {
+        kind: 'manual_copy',
+        title: t('history:transfer.receivedReady', { device: sender }),
+        subtitle: [desc, sizeStr].filter(Boolean).join(' · '),
+        actionLabel: t('history:transfer.copyAction'),
+        actionBusy: copyingId === latest.receipt_id,
+        onActionPress: () => void handleCopyReceived(latest),
+        onDismiss: () => handleDismissManualReceipt(latest.receipt_id),
+      };
+    }
+
+    if (!ephemeralBanner) return null;
+
+    if (ephemeralBanner.kind === 'saved_local') {
+      const targetItem = ephemeralBanner.item;
+      return {
+        kind: 'saved_local',
+        title: ephemeralBanner.title,
+        subtitle: ephemeralBanner.subtitle,
+        actionLabel: targetItem && onQuickSendItem ? t('history:transfer.quickSendAction') : undefined,
+        onActionPress:
+          targetItem && onQuickSendItem
+            ? () => {
+                dismissEphemeralBanner();
+                onQuickSendItem(targetItem);
+              }
+            : undefined,
+        onDismiss: dismissEphemeralBanner,
+      };
+    }
+
+    return {
+      kind: ephemeralBanner.kind,
+      title: ephemeralBanner.title,
+      subtitle: ephemeralBanner.subtitle,
+    };
+  }, [
+    mode,
+    dock,
+    autoApplyReceived,
+    pendingManualReceived,
+    ephemeralBanner,
     copyingId,
+    deviceNameOf,
     handleCopyReceived,
+    handleDismissManualReceipt,
+    onQuickSendItem,
+    dismissEphemeralBanner,
+    t,
   ]);
 
   // Sync Dynamic Island & Lock Screen Live Activity for Send, Receive, and Both directions.
@@ -247,7 +437,12 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
     if (activeSends.length === 0 && activeReceives.length === 0) {
       if (lastLiveSig.current && !lastLiveSig.current.startsWith('terminal:')) {
         const latestDone = transfers[0];
-        if (latestDone && (latestDone.phase === 'done' || latestDone.phase === 'relay_stored' || latestDone.phase === 'failed')) {
+        if (
+          latestDone &&
+          (latestDone.phase === 'done' ||
+            latestDone.phase === 'relay_stored' ||
+            latestDone.phase === 'failed')
+        ) {
           const dir = latestDone.direction;
           const peer = deviceNameOf(latestDone.peerId);
           const phase =
@@ -341,12 +536,15 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
     });
   }, [mode, activeSends, activeReceives, transfers, deviceNameOf, t]);
 
-  const totalBadgeCount = visibleActive.length + pendingReceived.length;
-  const hasAnyTransferOrReceive = transfers.length > 0 || received.length > 0;
+  const totalBadgeCount = visibleActive.length + failedTransfers.length;
+  const hasInFlightTransfers = totalBadgeCount > 0;
 
   return {
     dock,
-    hasAnyTransferOrReceive,
+    feedbackPill,
+    receivingTransfers,
+    hasInFlightTransfers,
     totalBadgeCount,
+    notifyLocalRead,
   };
 }

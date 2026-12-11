@@ -17,6 +17,8 @@ export interface HomeCollectionSlot {
   refreshControl?: React.ReactElement<RefreshControlProps>;
   /** 在顶部下拉关闭的过程汇报 */
   pullToDismiss?: PullToDismissHandlers;
+  /** 内容滚动偏移量通知（用于判断是否滚离首屏占位卡） */
+  onScrollOffsetChange?: (y: number) => void;
 }
 
 export type RenderHomeCollection = (slot: HomeCollectionSlot) => React.ReactNode;

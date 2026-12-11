@@ -17,7 +17,7 @@ import Svg, {
   Rect as SvgRect,
   Pattern as SvgPattern,
 } from 'react-native-svg';
-import { Check, Image as ImageIcon } from 'lucide-react-native';
+import { Check, Image as ImageIcon, Pin } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/hooks/useTheme';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
@@ -38,16 +38,53 @@ import { getURLDomain, getURLWithoutScheme, type DisplayKind } from '@/utils/dis
 import { getDomainGradient, getDomainInitial, type DomainGradient } from '@/utils/domainColor';
 import { getFileExtension, getExtensionColor, stripExtension } from '@/utils/fileTypeColor';
 import { formatFileSize } from '@/utils';
+import { useEngineStore } from '@/engine/store';
 import { useEngineOperationsStore } from '@/stores/engineOperationsStore';
+import {
+  extractReceivingTransferId,
+  ReceivingPlaceholderCard,
+} from '@/components/ios/ReceivingPlaceholderCard';
 import type { ClipboardCardProps } from './ClipboardCard.types';
 
-export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
+export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo((props) => {
+  const receivingId = extractReceivingTransferId(props.item.profileHash);
+  const receivingTransfer = useEngineOperationsStore((s) =>
+    receivingId ? s.transfers.find((tr) => tr.id === receivingId) : undefined
+  );
+  if (receivingId) {
+    if (!receivingTransfer) return null;
+    return (
+      <ReceivingPlaceholderCard
+        transfer={receivingTransfer}
+        surfaceColor={props.surfaceColor}
+        onPress={() => props.onPress(props.item)}
+      />
+    );
+  }
+  return <ClipboardCardContent {...props} />;
+});
+
+const ClipboardCardContent: React.FC<ClipboardCardProps> = React.memo(
   ({ item, isLatest, isSelected, isSelectMode, onPress, onDoublePress, onLongPress, surfaceColor }) => {
     const { t } = useTranslation('home');
     const { t: tHistory } = useTranslation('history');
     const { theme } = useTheme();
     const { displayKind, kindLabel, relativeTime } = useClipboardCardViewModel(item);
     const { justCopied, copy } = useCopyFeedback(item, onDoublePress);
+    const autoApplyReceived = useEngineStore((s) => s.autoApplyReceived);
+    const pendingReceipt = useEngineStore((s) =>
+      !s.autoApplyReceived
+        ? s.received.find(
+            (r) => r.apply_state !== 'applied' && r.history_id === item.profileHash
+          )
+        : undefined
+    );
+    const isAutoCopiedCard = useEngineStore(
+      (s) =>
+        s.autoApplyReceived &&
+        s.lastAutoAppliedReceipt?.receipt.history_id === item.profileHash &&
+        Date.now() - s.lastAutoAppliedReceipt.appliedAtMs < 3500
+    );
     const activeSendProgress = useEngineOperationsStore((s) => {
       const match = s.transfers.find(
         (tr) => tr.direction === 'send' && tr.phase === 'active' && tr.historyId === item.profileHash
@@ -57,7 +94,12 @@ export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
     const isSendingCard = activeSendProgress !== null;
     const sendPercent = activeSendProgress !== null ? Math.round(activeSendProgress * 100) : 0;
     const sendBlue = theme.isDark ? '#0A84FF' : '#007AFF';
-    const sendTrack = theme.isDark ? 'rgba(235, 235, 245, 0.14)' : 'rgba(120, 120, 128, 0.16)';
+    const greenText = theme.isDark ? '#30D158' : '#1F8A3C';
+    const greenBg = theme.isDark ? 'rgba(48, 209, 88, 0.18)' : 'rgba(52, 199, 89, 0.14)';
+    const handleApplyPending = () => {
+      if (!pendingReceipt) return;
+      void useEngineStore.getState().applyReceivedToClipboard(pendingReceipt.receipt_id);
+    };
     // 单击看详情、双击复制;多选模式下单击只切换选中,不识别双击,也就没有等待延迟
     const handlePress = useDoubleTap(
       () => onPress(item),
@@ -116,6 +158,19 @@ export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
             },
           ]}
         >
+          {isSendingCard && !isSelectMode && (
+            <View style={styles.sendingBgWrap} pointerEvents="none">
+              <View
+                style={[
+                  styles.sendingBgFill,
+                  {
+                    width: `${Math.max(6, sendPercent)}%`,
+                    backgroundColor: hexToRgba(sendBlue, theme.isDark ? 0.16 : 0.10),
+                  },
+                ]}
+              />
+            </View>
+          )}
           <CardBody
             item={item}
             displayKind={displayKind}
@@ -135,19 +190,34 @@ export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
                     {tHistory('transfer.sendingCardBadge', { percent: sendPercent })}
                   </Text>
                 </View>
+              ) : !isSelectMode && !autoApplyReceived && pendingReceipt ? (
+                <Pressable
+                  testID="history-card-copy-cta"
+                  accessibilityRole="button"
+                  accessibilityLabel={tHistory('transfer.copyAction')}
+                  onPress={handleApplyPending}
+                  style={({ pressed }) => [
+                    styles.inlineCopyBtn,
+                    { backgroundColor: iosAccentColor, opacity: pressed ? 0.72 : 1 },
+                  ]}
+                >
+                  <Text style={[styles.inlineCopyText, { color: iosOnAccentColor }]}>
+                    {tHistory('transfer.copyAction')}
+                  </Text>
+                </Pressable>
+              ) : !isSelectMode && isAutoCopiedCard ? (
+                <View
+                  testID="history-card-auto-copied"
+                  style={[styles.sendingBadge, { backgroundColor: greenBg }]}
+                  accessible={false}
+                >
+                  <Text style={[styles.sendingBadgeText, { color: greenText }]} numberOfLines={1}>
+                    ✓ {tHistory('transfer.autoCopiedBadge')}
+                  </Text>
+                </View>
               ) : undefined
             }
           />
-          {isSendingCard && !isSelectMode && (
-            <View style={[styles.sendingHairlineTrack, { backgroundColor: sendTrack }]}>
-              <View
-                style={[
-                  styles.sendingHairlineFill,
-                  { width: `${Math.max(4, sendPercent)}%`, backgroundColor: sendBlue },
-                ]}
-              />
-            </View>
-          )}
           {justCopied && !isSelectMode && (
             <View
               testID={`history-card-copied-${item.profileHash}`}
@@ -213,23 +283,34 @@ function CardBody(props: CardBodyProps) {
 function HeaderRow({
   kindLabel,
   relativeTime,
+  pinned,
   overlay,
 }: {
   kindLabel: string;
   relativeTime: string;
+  pinned?: boolean;
   overlay?: boolean;
 }) {
   return (
     <View style={styles.headerRow}>
-      <Text
-        style={[
-          styles.kindLabel,
-          { color: overlay ? '#fff' : iosColors!.secondaryLabel },
-          overlay && styles.kindLabelOverlay,
-        ]}
-      >
-        {kindLabel}
-      </Text>
+      <View style={styles.kindRow}>
+        {pinned ? (
+          <Pin
+            size={11}
+            strokeWidth={2.3}
+            color={overlay ? '#FFFFFF' : '#FF9500'}
+          />
+        ) : null}
+        <Text
+          style={[
+            styles.kindLabel,
+            { color: overlay ? '#fff' : iosColors!.secondaryLabel },
+            overlay && styles.kindLabelOverlay,
+          ]}
+        >
+          {kindLabel}
+        </Text>
+      </View>
       <Text
         style={[
           styles.timeLabel,
@@ -355,7 +436,7 @@ function TextCardBody({ item, kindLabel, relativeTime, isLatest, surfaceColor, s
 
   return (
     <View style={styles.standardBody}>
-      <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} />
+      <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} pinned={item.pinned} />
       {isQuote ? (
         <View style={styles.quoteBody}>
           <Text style={[styles.quoteText, { color: iosColors!.label }]} numberOfLines={4}>
@@ -422,7 +503,7 @@ function FileCardBody({
 
   return (
     <View style={styles.standardBody}>
-      <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} />
+      <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} pinned={item.pinned} />
       <View style={styles.paperWrap}>
         <View style={styles.paperStack}>
           {isGroup && (
@@ -477,7 +558,7 @@ function ImageCardBody({ item, kindColor, kindLabel, relativeTime, isLatest, sen
       <GradientScrim direction="down" opacity={0.45} style={styles.topScrim} />
       <GradientScrim direction="up" opacity={0.35} style={styles.bottomScrim} />
       <View style={styles.imageOverlay}>
-        <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} overlay />
+        <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} pinned={item.pinned} overlay />
         <View style={styles.spacer} />
         <BottomRow isLatest={isLatest} overlay sendingPill={sendingPill} />
       </View>
@@ -509,7 +590,7 @@ function URLCardBody({ item, kindLabel, relativeTime, isLatest }: CardBodyProps)
       <GradientScrim direction="down" opacity={0.5} style={styles.topScrim} />
       <URLBottomScrim />
       <View style={styles.urlOverlay}>
-        <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} overlay />
+        <HeaderRow kindLabel={kindLabel} relativeTime={relativeTime} pinned={item.pinned} overlay />
         <View style={styles.spacer} />
         <View style={styles.urlDomainRow}>
           <Favicon url={metadata?.faviconUrl} domain={domain} size={16} />
@@ -707,6 +788,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  kindRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   kindLabel: {
     fontSize: 11,
   },
@@ -888,14 +974,28 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontVariant: ['tabular-nums'],
   },
-  sendingHairlineTrack: {
+  sendingBgWrap: {
     position: 'absolute',
-    left: 0,
+    top: 0,
     right: 0,
     bottom: 0,
-    height: 3,
+    left: 0,
   },
-  sendingHairlineFill: {
-    height: '100%',
+  sendingBgFill: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+  },
+  inlineCopyBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 99,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inlineCopyText: {
+    fontSize: 11,
+    fontWeight: '600',
   },
 });

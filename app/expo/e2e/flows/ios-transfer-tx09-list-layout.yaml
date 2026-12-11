@@ -1,0 +1,37 @@
+appId: app.uniclipboard.shell
+name: "TX-09: List layout uses bottom floating dock (zero list height jump) with completion parity"
+---
+# Env:
+#   FILE_NAME: incoming file name sent from desktop peer
+# Switch Home layout to List via top-right menu
+- tapOn:
+    id: home-menu
+- tapOn: "^(List|列表)$"
+- takeScreenshot: tx09-list-layout-ready
+# List layout uses bottom floating dock instead of in-list placeholder row (zero height jump)
+- extendedWaitUntil:
+    visible:
+      id: home-transfer-dock
+    timeout: 30000
+- assertNotVisible:
+    id: history-receiving-placeholder
+- takeScreenshot: tx09-list-dock-in-progress
+# Wait for completion into real list row; Auto-copy OFF shows Copy CTA
+- extendedWaitUntil:
+    notVisible:
+      id: home-transfer-dock
+    timeout: 90000
+- extendedWaitUntil:
+    visible: ".*${FILE_NAME}.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: home-transfer-feedback-copy
+    timeout: 10000
+- takeScreenshot: tx09-list-completed-copy-cta
+# Restore Grid layout for subsequent flows
+- tapOn:
+    id: home-transfer-feedback-copy
+- tapOn:
+    id: home-menu
+- tapOn: "^(Grid|网格)$"

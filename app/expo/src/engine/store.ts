@@ -80,6 +80,7 @@ interface EngineStoreState {
   devices: EngineDevice[];
   candidates: EngineCandidate[];
   received: ReceivedContent[];
+  lastAutoAppliedReceipt: { receipt: ReceivedContent; appliedAtMs: number } | null;
   autoApplyReceived: boolean;
   shareSessionActive: boolean;
   automaticCapture: boolean;
@@ -130,6 +131,7 @@ interface EngineStoreState {
   refreshFileCache: () => Promise<void>;
   clearPreviews: () => Promise<void>;
   dismissClipboardHint: () => void;
+  clearLastAutoAppliedReceipt: () => void;
 
   readHistoryFullText: (historyID: string) => Promise<string>;
   saveIncomingShare: (id: string) => Promise<ClipboardItem | null | undefined>;
@@ -572,6 +574,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   devices: [],
   candidates: [],
   received: [],
+  lastAutoAppliedReceipt: null,
   autoApplyReceived: false,
   shareSessionActive: false,
   automaticCapture: true,
@@ -1044,7 +1047,11 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
           try {
             await unicEngineNative.applyReceivedToClipboard(candidate.receipt_id, true);
             const updated = await unicEngineNative.listReceived();
-            set({ received: updated });
+            set({
+              received: updated,
+              pendingClipboardHint: null,
+              lastAutoAppliedReceipt: { receipt: candidate, appliedAtMs: Date.now() },
+            });
           } catch {
             // Keep entry in received list so user can apply manually.
           }
@@ -1196,6 +1203,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   },
 
   dismissClipboardHint: () => set({ pendingClipboardHint: null }),
+  clearLastAutoAppliedReceipt: () => set({ lastAutoAppliedReceipt: null }),
 
   readHistoryFullText: async (historyID) => {
     const res = await unicEngineNative.readHistoryFullText(historyID, 2_097_152);

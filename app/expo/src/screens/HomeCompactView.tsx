@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, RefreshControl, StatusBar, type ColorValue } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { iosColors } from '@/theme/iosDesignTokens';
 import { AnimatedCardGrid } from '@/components/AnimatedCardGrid';
@@ -40,6 +41,7 @@ export function HomeCompactView({
   renderCollection,
   showAddActionsFab = true,
   renderOverlays = true,
+  onScrollOffsetChange,
 }: {
   c: HomeController;
   screenWidth: number;
@@ -59,6 +61,8 @@ export function HomeCompactView({
   showAddActionsFab?: boolean;
   /** 渲染首页浮层(详情、长按菜单、提示等);叠放多个布局时由外层统一渲染一份 */
   renderOverlays?: boolean;
+  /** 列表/网格纵向滚动回调 */
+  onScrollOffsetChange?: (y: number) => void;
 }) {
   const { theme, items, selectedIds, isSelectMode } = c;
   const backgroundColor = iosColors?.systemGroupedBackground ?? theme.colors.background;
@@ -125,6 +129,7 @@ export function HomeCompactView({
             header: gridHeader?.node,
             refreshControl,
             pullToDismiss,
+            onScrollOffsetChange,
           })
         ) : (
           <AnimatedCardGrid
@@ -145,6 +150,14 @@ export function HomeCompactView({
             onEndReached={c.loadMoreItems}
             refreshControl={refreshControl}
             pullToDismiss={pullToDismiss}
+            onScrollWorklet={
+              onScrollOffsetChange
+                ? (y) => {
+                    'worklet';
+                    scheduleOnRN(onScrollOffsetChange, y);
+                  }
+                : undefined
+            }
           />
         )}
         {items.length === 0 && c.isInitialHistoryLoadComplete && (

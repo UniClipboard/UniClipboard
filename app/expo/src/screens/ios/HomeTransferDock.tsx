@@ -213,7 +213,7 @@ export function HomeTransferDock({
 
           {showActionButton ? (
             <Pressable
-              testID="home-transfer-dock-action"
+              testID={mode === 'failed' ? 'transfer-retry' : 'home-transfer-dock-action'}
               accessibilityRole="button"
               accessibilityLabel={actionLabel}
               disabled={actionBusy}

@@ -35,6 +35,7 @@ export interface HistoryListProps
   onEndReached?: () => void;
   /** 在顶部下拉关闭的过程汇报 */
   pullToDismiss?: PullToDismissHandlers;
+  onScrollOffsetChange?: (y: number) => void;
 }
 
 /**
@@ -56,6 +57,7 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
       refreshControl,
       onEndReached,
       pullToDismiss,
+      onScrollOffsetChange,
       onPress,
       onCopy,
       onLongPress,
@@ -115,7 +117,27 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
           />
         );
       },
-      [theme.colors.textPrimary, density, selectedIds, isSelectMode, onPress, onCopy, onLongPress, onDelete]
+      [
+        theme.colors.textPrimary,
+        density,
+        selectedIds,
+        isSelectMode,
+        onPress,
+        onCopy,
+        onLongPress,
+        onDelete,
+      ]
+    );
+
+    const listHeader = useMemo(() => (header ? <View>{header}</View> : undefined), [header]);
+
+    const handleScroll = useCallback(
+      (event: { nativeEvent: { contentOffset: { y: number } } }) => {
+        const y = event.nativeEvent.contentOffset.y;
+        pullToDismiss?.onPull(y);
+        onScrollOffsetChange?.(y);
+      },
+      [pullToDismiss, onScrollOffsetChange]
     );
 
     return (
@@ -129,7 +151,7 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
           keyExtractor={rowKey}
           getItemType={rowType}
           extraData={renderItem}
-          ListHeaderComponent={header ? <View>{header}</View> : undefined}
+          ListHeaderComponent={listHeader}
           contentContainerStyle={contentContainerStyle}
           refreshControl={refreshControl}
           onEndReached={onEndReached}
@@ -138,8 +160,8 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
             // 开始滚动时收起已展开的行
             openRow.value = '';
           }}
-          onScroll={pullToDismiss && ((event) => pullToDismiss.onPull(event.nativeEvent.contentOffset.y))}
-          scrollEventThrottle={pullToDismiss ? 16 : undefined}
+          onScroll={pullToDismiss || onScrollOffsetChange ? handleScroll : undefined}
+          scrollEventThrottle={pullToDismiss || onScrollOffsetChange ? 16 : undefined}
           onScrollEndDrag={
             pullToDismiss && ((event) => pullToDismiss.onRelease(event.nativeEvent.contentOffset.y))
           }

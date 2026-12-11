@@ -116,8 +116,7 @@ type Engine struct {
 	histTimer          *time.Timer // next expiry sweep; guarded by mu
 	obsMu              sync.Mutex  // serializes observation and application
 	obs                observation
-	ticket             *applyTicket
-	lastApply          applyDone
+	application        clipboardApplication
 	lastAutoAppliedSeq map[DeviceID]uint64 // per-peer successful automatic application, guarded by mu
 
 	processors      []*pipelineProcessor // private adapters, fixed before Start
@@ -149,6 +148,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if err := opts.Settings.validate(); err != nil {
 		return nil, err
 	}
+	opts.Settings.History.ExcludedTags = slices.Clone(opts.Settings.History.ExcludedTags)
 	if opts.Settings.Storage.MaxBytes == 0 {
 		opts.Settings.Storage.MaxBytes = DefaultStorageMaxBytes
 	}

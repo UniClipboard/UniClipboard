@@ -25,19 +25,18 @@ func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, leas
 	e.commitGate.RLock()
 	defer e.commitGate.RUnlock()
 	e.mu.Lock()
-	done := e.lastApply
-	if done.token != token || done.history == "" || done.resent {
+	historyID := e.application.claimRestore(token)
+	if historyID == "" {
 		e.mu.Unlock()
 		return out, newErr(CodeConflict, "no successful unsent history restore for this token")
 	}
-	e.lastApply.resent = true
 	on := e.settings.Value.Sync.OnRestore
 	auditGen := e.auditGeneration()
 	e.mu.Unlock()
 	if !on {
 		return out, nil
 	}
-	it, serr := e.st.GetHistory(string(done.history), historyNow().UnixMilli(), false)
+	it, serr := e.st.GetHistory(string(historyID), historyNow().UnixMilli(), false)
 	if serr != nil {
 		out.SyncDisposition, out.SyncError = SyncFailed, historyStoreErr(serr)
 		return out, nil
@@ -48,7 +47,7 @@ func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, leas
 		return out, nil
 	}
 	defer e.cs.unref(c)
-	req := SubmitRequest{RequestID: RequestID("restore-" + string(token)), Origin: OriginExplicit, restored: true, history: done.history}
+	req := SubmitRequest{RequestID: RequestID("restore-" + string(token)), Origin: OriginExplicit, restored: true, history: historyID}
 	traceID, attemptID := e.auditStartSubmission(auditGen, req, c)
 	pc := &processedContent{c: c, policy: pipelinePolicy{Sync: !it.SyncBlocked}}
 	id, disp, results, syncErr, fail := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.RequestID)), pc, traceID, attemptID)
@@ -60,7 +59,7 @@ func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, leas
 		if id == "" {
 			e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, "")
 		}
-		e.linkHistory(done.history, id, results)
+		e.linkHistory(historyID, id, results)
 	}
 	return out, nil
 }

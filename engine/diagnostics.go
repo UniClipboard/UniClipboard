@@ -167,7 +167,7 @@ func (e *Engine) emitCancelledApply(ctx context.Context) {
 	e.mu.Lock()
 	var r *DiagnosticRecord
 	var endTrace func(TraceSpanFinish)
-	if t := e.ticket; t != nil && t.dead {
+	if t := e.application.active; t != nil && t.dead {
 		r, endTrace = e.claimApplyDiagnosticLocked(t, "cancelled", CodeCancelled)
 	}
 	e.mu.Unlock()

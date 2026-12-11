@@ -11,6 +11,69 @@ import (
 	"time"
 )
 
+func TestNewOwnsHistoryCleanupTags(t *testing.T) {
+	tags := []string{"keep"}
+	settings := DefaultSettings()
+	settings.History.ExcludedTags = tags
+	e, err := New(bg, Options{DataDir: t.TempDir(), Settings: settings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close(bg) })
+	before := state(t, e)
+
+	tags[0] = "changed"
+
+	after := state(t, e)
+	if got := after.Settings.Value.History.ExcludedTags[0]; got != "keep" {
+		t.Errorf("live settings tag = %q, want keep", got)
+	}
+	if got := e.hist.cleanup.ExcludedTags[0]; got != "keep" {
+		t.Errorf("cleanup policy tag = %q, want keep", got)
+	}
+	if after.Settings.Revision != before.Settings.Revision || after.Revision != before.Revision {
+		t.Fatal("caller slice mutation changed the revision")
+	}
+}
+
+func TestReceivedAndHistoryApplyShareOneTicket(t *testing.T) {
+	a, b, host := appliedPair(t)
+	r := receiveFrom(t, a, b, "received")
+	if r.HistoryID == "" {
+		t.Fatal("received content has no history record")
+	}
+	received := ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: host.epoch, ExpectedSequence: host.seq}
+	history := ApplyHistoryRequest{HistoryID: r.HistoryID, ExpectedEpoch: host.epoch, ExpectedSequence: host.seq}
+
+	ticket, err := b.e.BeginApply(bg, received)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.e.BeginApplyHistory(bg, history); code(err) != CodeInUse {
+		t.Fatalf("history apply while a receipt has the slot: %v", err)
+	}
+	if err := b.e.ReportApplyResult(bg, ApplyResult{Token: ticket.Token, Outcome: ApplyOutcomeDeferred}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.e.ReleaseContent(bg, ticket.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+
+	ticket, err = b.e.BeginApplyHistory(bg, history)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.e.BeginApply(bg, received); code(err) != CodeInUse {
+		t.Fatalf("received apply while history has the slot: %v", err)
+	}
+	if err := b.e.ReportApplyResult(bg, ApplyResult{Token: ticket.Token, Outcome: ApplyOutcomeDeferred}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.e.ReleaseContent(bg, ticket.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSubmissionPublicationAndEvents(t *testing.T) {
 	const id = RequestID("audit-commit")
 	type cueObservation struct {

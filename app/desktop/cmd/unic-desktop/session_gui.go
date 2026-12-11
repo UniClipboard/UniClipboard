@@ -336,7 +336,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 				screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
 			}
 			screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
-			bindStorageActions(screen, s.dir)
+			bindStorageActions(screen, s.g.win, s.dir)
 			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 			bindBackupActions(screen, s.currentLanguage)
 			bindAuditActions(screen, s.g.c, s.currentLanguage)

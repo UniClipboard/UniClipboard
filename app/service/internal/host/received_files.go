@@ -41,10 +41,10 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 	}
 	var path string
 	if resolveErr == nil && filepath.IsAbs(downloads) {
-		path = filepath.Join(downloads, "Unic")
+		path = filepath.Clean(downloads)
 	}
-	// Create the default subdirectory when receiving the first file. An
-	// unavailable download folder must not prevent text sync or a config edit.
+	// Open the default directory on first use so an unavailable Downloads
+	// folder does not prevent text sync or a config edit.
 	var mu sync.Mutex
 	var active receiveDestination
 	open := func() (receiveDestination, error) {
@@ -56,7 +56,11 @@ func configureReceiveDestination(inbox, dataDir string) (receiveDestination, err
 		if path == "" {
 			return receiveDestination{}, errDownloadsUnavailable
 		}
-		dest, err := openDefaultReceiveDestination(downloads, dataDir)
+		resolved, err := paths.EvalSymlinks(path)
+		if err != nil {
+			return receiveDestination{}, errDownloadsUnavailable
+		}
+		dest, err := receiveDestinationAt(resolved, dataDir)
 		if err == nil {
 			active = dest
 		}
@@ -99,36 +103,13 @@ func receiveDestinationAt(inbox, dataDir string) (receiveDestination, error) {
 	}, nil
 }
 
-func openDefaultReceiveDestination(downloads, dataDir string) (receiveDestination, error) {
-	base, err := paths.EvalSymlinks(downloads)
-	if err != nil {
-		return receiveDestination{}, errDownloadsUnavailable
-	}
-	dir := filepath.Join(base, "Unic")
-	if err := checkReceiveDirectory(dir, dataDir); err != nil {
-		return receiveDestination{}, err
-	}
-	root, err := os.OpenRoot(base)
-	if err != nil {
-		return receiveDestination{}, errDownloadsUnavailable
-	}
-	defer func() { _ = root.Close() }()
-	if err := root.Mkdir("Unic", 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return receiveDestination{}, errDownloadsUnavailable
-	}
-	info, err := root.Lstat("Unic")
-	if err != nil || !info.IsDir() {
-		return receiveDestination{}, errDownloadsUnavailable
-	}
-	return receiveDestinationAt(dir, dataDir)
-}
-
 func lanDestination(inbox, dataDir string) (engine.LANDirectDestination, error) {
 	dir, err := paths.EvalSymlinks(inbox)
 	if err != nil {
 		return engine.LANDirectDestination{}, errDownloadsUnavailable
 	}
-	if err := checkReceiveDirectory(dir, dataDir); err != nil {
+	err = paths.CheckReceiveDirectory(dir, dataDir)
+	if err != nil {
 		return engine.LANDirectDestination{}, err
 	}
 	identity, err := os.Stat(dir)
@@ -196,20 +177,9 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 	if directory == "" {
 		return nil, nil
 	}
-	resolved, err := paths.EvalSymlinks(directory)
+	resolved, identity, err := paths.ResolveReceiveDirectory(directory, dataDir)
 	if err != nil {
-		return nil, errors.New("custom receive directory is unavailable")
-	}
-	resolved, err = filepath.Abs(resolved)
-	if err != nil {
-		return nil, errors.New("invalid custom receive directory")
-	}
-	if err := checkReceiveDirectory(resolved, dataDir); err != nil {
 		return nil, err
-	}
-	identity, err := os.Stat(resolved)
-	if err != nil || !identity.IsDir() {
-		return nil, errors.New("custom receive directory is unavailable")
 	}
 	return func(ctx context.Context, file engine.ReceivedFile) (engine.PersistentFileSource, error) {
 		current, err := os.Stat(resolved)
@@ -243,20 +213,6 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 		}
 		return receivedPathSource{pathSource{Path: filepath.Join(resolved, name)}}, nil
 	}, nil
-}
-
-func checkReceiveDirectory(directory, dataDir string) error {
-	internal, err := filepath.Abs(dataDir)
-	if err != nil {
-		return errors.New("application storage directory is unavailable")
-	}
-	if resolved, err := paths.EvalSymlinks(internal); err == nil {
-		internal = resolved
-	}
-	if directory == internal || strings.HasPrefix(directory, internal+string(os.PathSeparator)) || strings.HasPrefix(internal, directory+string(os.PathSeparator)) {
-		return errors.New("receive directory must be outside application storage")
-	}
-	return nil
 }
 
 type contextFileReader struct {

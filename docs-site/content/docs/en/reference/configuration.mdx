@@ -127,7 +127,9 @@ Saving the configuration applies these settings to the running service. Temporar
 | Key | Default | Description |
 |---|---|---|
 | `max_bytes` | `"4GiB"` | Budget for app-managed history and cache data (1–8 GiB). Applies on save. |
-| `inbox` | `""` | Absolute receive directory for Desktop and CLI. Empty selects `Unic` under the system Downloads directory. Requires a service restart. |
+| `inbox` | `""` | Absolute receive directory for Desktop and CLI. Empty selects the system Downloads directory. Requires a service restart. |
+
+In Desktop, go to **Settings → Storage & Backup → Folder for received files**. Select **Choose Folder…** to set a location or **Use Default Folder** to return to Downloads. Restart the sync service to apply the change.
 
 Unic excludes received files in the inbox and references to local source files from the managed storage budget. Automatic cleanup leaves those files on disk. If the default Downloads directory is unavailable, file receipt reports an error.
 

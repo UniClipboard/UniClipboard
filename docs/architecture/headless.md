@@ -141,7 +141,7 @@ The CLI is organized by user intent with grouped top-level help, uniform per-com
 
 The service applies the cross-network file limit to paired-device sends and
 receives. The service saves received files in the active `storage.inbox`, which
-defaults to the system Downloads directory's `Unic` child. History holds an
+defaults to the system Downloads directory. History holds an
 external reference to the completed file. See the [storage configuration
 contract](../contracts/local-service-config-contract.md#cross-network-file-and-storage-configuration).
 

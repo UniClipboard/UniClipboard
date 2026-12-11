@@ -6,7 +6,8 @@
 #   3. Copy an oversized file, a multi-file batch and a directory.
 #   4. Lower the receive limit and reject a smaller sender-accepted file.
 # 期望:
-#   - The default is 104857600 bytes and an exact-size file transfers in full.
+#   - The default is 104857600 bytes and an exact-size file lands directly in Downloads.
+#   - An earlier file under Downloads/Unic stays in place.
 #   - Each oversized copy stays in local history and has a redacted audit reason.
 #   - The old settings map to 100 MiB and 4 GiB with deprecation warnings.
 # 不应:
@@ -15,6 +16,8 @@
 node-start alpha
 node-start beta
 pair alpha beta
+mkdir beta-downloads/Unic
+cp earlier.txt beta-downloads/Unic/earlier.txt
 u alpha config --json
 stdout '"cross_network_file_max_bytes":104857600'
 stdout '"max_bytes":4294967296'
@@ -25,7 +28,9 @@ genfile rand exact.bin 104857600
 board-set alpha files exact.bin
 board-wait beta files exact.bin
 u beta config --json
-stdout '"resolved_inbox":"[^"]*/beta-downloads/Unic"'
+stdout '"resolved_inbox":"[^"]*/beta-downloads"'
+grep '[/\\]beta-downloads[/\\][^/\\]+-exact\.bin$' beta/board/files
+cmp earlier.txt beta-downloads/Unic/earlier.txt
 file-path beta SAVED
 u beta h expire @1 1s
 until beta '^\[\]$' h list --json
@@ -65,3 +70,5 @@ max_file_bytes = "1GiB"
 
 [file_cache]
 max_bytes = "500MB"
+-- earlier.txt --
+Previously downloaded file.

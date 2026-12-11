@@ -957,7 +957,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 [storage]
 # Application-managed storage limit (1 to 8 GiB, default 4 GiB).
 # max_bytes = "4GiB"
-# Absolute path for user-managed files. Empty uses Unic in the system downloads
+# Absolute path for user-managed files. Empty uses the system Downloads
 # directory. These files are outside max_bytes and automatic cleanup.
 # Changing inbox needs a restart of unicd.
 # inbox = ""

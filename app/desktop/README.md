@@ -159,9 +159,10 @@ unic dev cache --json
 ```
 
 Saving `config.toml` also reloads valid settings. Invalid edits keep the last valid values.
-Set `storage.inbox` to an existing absolute directory and restart the daemon to use that location.
+In **Settings > Storage & Backup**, choose an existing folder for received files
+or select **Use Default Folder**. Restart the sync service to apply the change.
 Use `unic config set storage.inbox '"/absolute/path/received"'` to save the directory.
-Use `unic config set storage.inbox '""'` to use the `Unic` subdirectory of your system Downloads directory after restart.
+Use `unic config set storage.inbox '""'` to use your system Downloads directory after restart.
 
 The app storage limit covers application-managed content and caches.
 Files in the receive directory are user-managed. History deletion, lease release, expiry, and restart preserve these files.

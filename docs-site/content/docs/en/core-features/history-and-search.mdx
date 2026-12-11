@@ -89,7 +89,7 @@ unic config set history.excluded_tags '["favorite", "work"]'
 - Cleanup starts from the oldest items and runs at startup, after settings changes, after every commit, and every 30 seconds while running.
 - Policy changes apply immediately to existing history; reading or restoring an item does not reset its age.
 - Excluded items do not count toward `max_items`.
-- Deleting history frees app-managed copies. Original source files and files saved by Desktop and CLI in the receive directory remain on disk. The default receive directory is `Unic` under Downloads. You can set another location with `storage.inbox`.
+- Deleting history frees app-managed copies. Original source files and files saved by Desktop and CLI in the receive directory remain on disk. The default receive directory is the system Downloads directory. You can set another location with `storage.inbox`.
 - Manually set expiration times work independently of auto-cleanup:
 
 ```bash

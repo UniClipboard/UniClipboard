@@ -101,9 +101,8 @@ keys. They carry no paths or values. Saves use the canonical keys below.
 - `storage.max_bytes` sets the application-managed budget. It defaults to 4 GiB,
   accepts 1 to 8 GiB and applies without a restart.
 - `storage.inbox` specifies an absolute user-managed receive directory.
-  An empty value selects `Unic` under the operating system Downloads directory.
-  The service creates the default `Unic` child on first receive. A missing or
-  inaccessible Downloads directory produces a file receive error.
+  An empty value selects the operating system Downloads directory directly.
+  A missing or inaccessible Downloads directory produces a file receive error.
   The local API reports the active destination as `resolved_inbox` when
   available. Path edits require a service restart and appear as `storage.inbox`
   in `restart_required`. Completed files survive deletion or expiry of their

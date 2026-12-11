@@ -1,10 +1,10 @@
 # Case: Storage inventory and directory action
 # Mode: process
-# Purpose: Read the real service cache ledger and clear all history pages through the production service.
+# Purpose: Change the receive folder, read the real service cache ledger, and clear all history pages through the production service.
 # Steps:
-#   Start an isolated service, refresh inventory, preserve unrelated files, restart with a custom destination, clear text/image/file history across pages, and exercise directory callbacks and failed refresh.
+#   Start an isolated service, refresh inventory, select a custom folder through a host callback, restart, reset the folder, restart again, and clear text/image/file history across pages.
 # Expected:
-#   Ledger bytes and reservations match the service, all history is removed, custom files remain untouched, callback errors stay sanitized, and no setting is changed by reading.
+#   The saved folder takes effect after restart, cancellation preserves settings, ledger values match the service, all history is removed, and custom files remain untouched.
 # Forbidden:
 #   Native GUI or file-manager launch, user-file deletion, whole-disk usage claims, stale success after a failed refresh, or missing checksummed evidence.
 

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,7 +26,9 @@ import (
 
 // Failure inventory: ledger inventory confused with disk usage; custom files
 // counted or deleted; failed refresh reported as fresh; duplicate reads queued;
-// native callback failure leaks private paths; reading mutates configuration.
+// native callback failure leaks private paths; reading mutates configuration;
+// canceled or failed selection writes config; a saved or reset destination is
+// lost on restart or takes effect in the current daemon generation.
 // This scenario is specified before its production settings implementation.
 func scenarioSettingsStorageProcess(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -195,7 +198,7 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("initial cache inventory differs from the empty ledger")
 	}
 	state, err := client.Config(ctx)
-	if err != nil || state.Config.Storage.Inbox != "" || state.ResolvedInbox != filepath.Join(downloads, "Unic") {
+	if err != nil || state.Config.Storage.Inbox != "" || state.ResolvedInbox != downloads {
 		t.Fatalf("default downloads directory was not resolved: %v", err)
 	}
 	checks = append(checks, "real-service default downloads resolution, legacy cache ledger read and duplicate refresh coalescing")
@@ -220,11 +223,30 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 		t.Fatal("directory failure missing or leaked private error")
 	}
 	checks = append(checks, "directory host callback and sanitized failure without file-manager launch")
-	stop()
-	configText += "[storage]\ninbox=" + "\"" + filepath.ToSlash(custom) + "\"\n"
-	if err = os.WriteFile(configPath, []byte(configText), 0600); err != nil {
-		t.Fatal(err)
+	d.live.config, d.live.loaded = state, true
+	for _, pickErr := range []error{nil, errors.New("private picker error")} {
+		desktop.SetReceiveDirectoryPicker(func(string, string) (string, error) { return "", pickErr })
+		d.chooseReceiveDirectory()
+		drain(func() bool { return !d.storage.pickingReceiveDirectory && !d.live.busy })
+		current, e := client.Config(ctx)
+		if e != nil || current.Revision != state.Revision {
+			t.Fatalf("canceled or failed selection changed configuration: %v", e)
+		}
 	}
+	var pickerStart string
+	desktop.SetReceiveDirectoryPicker(func(_, start string) (string, error) {
+		pickerStart = start
+		return custom, nil
+	})
+	d.chooseReceiveDirectory()
+	drain(func() bool { return !d.storage.pickingReceiveDirectory && !d.live.busy })
+	if pickerStart != state.ResolvedInbox {
+		t.Fatal("picker did not use the active destination")
+	}
+	if saved := d.live.config; saved.Config.Storage.Inbox != custom || saved.ResolvedInbox != state.ResolvedInbox || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+		t.Fatal("desktop did not publish the saved destination with restart pending")
+	}
+	stop()
 	start()
 	d.refreshStorageUsage()
 	drain(func() bool { return !d.storage.loading })
@@ -238,7 +260,20 @@ func scenarioSettingsStorageProcess(t *testing.T) {
 	if got, e := os.ReadFile(customFile); e != nil || string(got) != "preserve custom bytes" {
 		t.Fatal("custom user file changed")
 	}
-	checks = append(checks, "custom destination correctly excluded after real service restart")
+	checks = append(checks, "directory selection saves the custom destination for the next service generation; cancellation and picker failure do not write")
+	d.live.config = state
+	d.setReceiveDirectory("")
+	drain(func() bool { return !d.live.busy })
+	if saved := d.live.config; saved.Config.Storage.Inbox != "" || saved.ResolvedInbox != custom || !slices.Contains(saved.RestartRequired, "storage.inbox") {
+		t.Fatal("desktop did not save the default destination with restart pending")
+	}
+	stop()
+	start()
+	state, err = client.Config(ctx)
+	if err != nil || state.Config.Storage.Inbox != "" || state.ResolvedInbox != downloads || len(state.RestartRequired) != 0 {
+		t.Fatalf("default destination was not restored after restart: %v", err)
+	}
+	checks = append(checks, "reset restores the default destination after real service restart")
 	// Failure inventory: a visible-page-only clear leaves older records; image
 	// blobs or file references survive record removal; source/custom files are
 	// unlinked; a completed clear reports success before the service is empty.

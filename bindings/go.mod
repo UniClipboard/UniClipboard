@@ -111,3 +111,5 @@ require (
 replace github.com/uniclipboard/unic => ..
 
 replace github.com/tailscale/tailcat => github.com/UniClipboard/tailcat v0.7.0-unic.2
+
+replace tailscale.com => github.com/UniClipboard/tailscale v0.0.0-20261211135247-d99caf56450c

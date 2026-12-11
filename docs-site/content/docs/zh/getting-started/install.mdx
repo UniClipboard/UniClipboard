@@ -31,6 +31,8 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     - **Arch Linux**：下载 pacman 二进制包，或通过 AUR 安装。
     - **通用**：下载 `.AppImage`，赋予可执行权限后直接运行（需系统提供 GTK3 运行时；AppImage 暂不支持应用内自动更新）。
 
+    AppImage 使用系统音频库播放文件接收提示音。
+
     要让 Unic 数据随 AppImage 携带，在旁边新建一个目录，名称为 AppImage 的完整文件名加 `.unic`，例如 `Unic.AppImage.unic`。移动或重命名 AppImage 时，同步调整该目录的位置和名称。显式设置的 `UNIC_HOME` 或 `UNIC_PROFILE` 优先。只启用 `.unic` 目录时，Unic 使用主机的默认浏览器和文件关联。
 
     要从旧的 `.home` 或 `.config` 目录切换，先退出 Unic 并停止使用该配置档案的服务。默认 v2 配置档案通常位于 `<AppImage>.home` 内的 `.config/unic` 或 `<AppImage>.config` 内的 `unic`。将旧配置档案目录中的所有内容（含隐藏文件）复制到新的 `.unic` 目录，让 `config.toml` 直接位于该目录内。重新启动前，将 AppImage 旁所有旧的 `.home` 和 `.config` 目录重命名为备份。

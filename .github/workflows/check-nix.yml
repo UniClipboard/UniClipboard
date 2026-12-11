@@ -1,6 +1,7 @@
 name: Nix flake check
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'flake.nix'
@@ -36,7 +37,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: check-nix-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

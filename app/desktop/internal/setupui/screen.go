@@ -125,13 +125,30 @@ func (s *Screen) begin() {
 		return
 	}
 	if s.model.Found {
-		s.model.Stage = "confirm"
-		if err := s.flow.SelectSource(s.model.Source); err != nil {
-			s.model.Stage, s.model.Error = "invalid", "无法保存引导状态。请检查数据目录权限，然后重试。"
-		}
+		s.model.MigrationPromptOpen = true
 		return
 	}
 	s.enterApp(false)
+}
+
+func (s *Screen) confirmMigration() {
+	if s.model.Entering {
+		return
+	}
+	s.model.MigrationPromptOpen = false
+	s.model.Stage = "confirm"
+	if err := s.flow.SelectSource(s.model.Source); err != nil {
+		s.model.Stage, s.model.Error = "invalid", "无法保存引导状态。请检查数据目录权限，然后重试。"
+	}
+}
+
+func (s *Screen) skipMigration() {
+	s.model.MigrationPromptOpen = false
+	s.enterApp(true)
+}
+
+func (s *Screen) dismissMigrationPrompt() {
+	s.model.MigrationPromptOpen = false
 }
 func (s *Screen) enterApp(discardPending bool) {
 	if s.cancel != nil || s.model.Entering {
@@ -291,7 +308,10 @@ func (s *Screen) View(c *ui.Context, windowControls func(*ui.Context)) {
 	Render(c, model, &s.fields, Actions{
 		Begin: s.begin, Redetect: func() { s.detect("") }, Pick: s.pick,
 		Start: func() { s.start(nil) }, Unlock: func() { s.start([]byte(s.fields.Passphrase)) },
-		Stop: s.stop,
+		Stop:                   s.stop,
+		ConfirmMigration:       s.confirmMigration,
+		SkipMigration:          s.skipMigration,
+		DismissMigrationPrompt: s.dismissMigrationPrompt,
 		Enter: func() {
 			if s.model.Stage == "accessibility" {
 				s.finishEnter(s.pendingDiscard)

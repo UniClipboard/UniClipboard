@@ -18,82 +18,12 @@ import pr_changes  # noqa: E402
 import validate_release  # noqa: E402
 
 
-def load_yaml(path: Path) -> dict:
-    try:
-        import yaml  # type: ignore
-    except ImportError:
-        out = subprocess.check_output(
-            [
-                "ruby",
-                "-ryaml",
-                "-rjson",
-                "-e",
-                "puts JSON.generate(YAML.load_file(ARGV[0], aliases: true))",
-                str(path),
-            ],
-            text=True,
-        )
-        return json.loads(out)
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
-
-
-def glob_to_regex(pattern: str) -> re.Pattern[str]:
-    """Translate a GitHub Actions path filter glob to a regex."""
-    i = 0
-    n = len(pattern)
-    out = ["^"]
-    while i < n:
-        ch = pattern[i]
-        if ch == "*":
-            if i + 1 < n and pattern[i + 1] == "*":
-                if i + 2 < n and pattern[i + 2] == "/":
-                    out.append("(?:.*/)?")
-                    i += 3
-                    continue
-                out.append(".*")
-                i += 2
-                continue
-            out.append("[^/]*")
-            i += 1
-        elif ch == "?":
-            out.append("[^/]")
-            i += 1
-        else:
-            out.append(re.escape(ch))
-            i += 1
-    out.append("$")
-    return re.compile("".join(out))
-
-
-def matches_github_paths(patterns: list[str] | None, files: list[str]) -> bool:
-    """Evaluate GitHub Actions `paths:` matching semantics across changed files."""
-    if not patterns:
-        return True
-    for file_path in files:
-        matched = False
-        for raw in patterns:
-            neg = raw.startswith("!")
-            pat = raw[1:] if neg else raw
-            if glob_to_regex(pat).match(file_path):
-                matched = not neg
-        if matched:
-            return True
-    return False
-
-
-def workflow_on(data: dict) -> dict | None:
-    for key in ("on", True, "true"):
-        if key in data:
-            return data[key]
-    return None
-
-
 def pr_trigger_workflows(files: list[str]) -> set[str]:
     """Return workflow filenames that would trigger on an opened/synchronize PR."""
     triggered = set()
     for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
-        data = load_yaml(wf_path)
-        on_block = workflow_on(data)
+        data = pr_changes.load_yaml(wf_path)
+        on_block = pr_changes.workflow_on(data)
         if not isinstance(on_block, dict) or "pull_request" not in on_block:
             continue
         pr_cfg = on_block["pull_request"] or {}
@@ -101,9 +31,9 @@ def pr_trigger_workflows(files: list[str]) -> set[str]:
         if types and "synchronize" not in types and "opened" not in types:
             continue
         ignored = pr_cfg.get("paths-ignore")
-        if ignored and all(matches_github_paths(ignored, [path]) for path in files):
+        if ignored and all(pr_changes.matches_github_paths(ignored, [path]) for path in files):
             continue
-        if not matches_github_paths(pr_cfg.get("paths"), files):
+        if not pr_changes.matches_github_paths(pr_cfg.get("paths"), files):
             continue
         triggered.add(wf_path.name)
     return triggered
@@ -299,23 +229,18 @@ class PrChangesClassifierTests(unittest.TestCase):
 class WorkflowTriggerMatrixTests(unittest.TestCase):
     def test_all_workflows_are_valid_yaml_and_pr_path_filters_match_policy(self):
         for wf_path in sorted(WORKFLOWS_DIR.glob("*.yml")):
-            data = load_yaml(wf_path)
+            data = pr_changes.load_yaml(wf_path)
             self.assertIsInstance(data, dict, wf_path.name)
-            on_block = workflow_on(data)
+            on_block = pr_changes.workflow_on(data)
             if isinstance(on_block, dict) and "pull_request" in on_block:
                 pr_cfg = on_block["pull_request"] or {}
                 types = pr_cfg.get("types")
                 if types == ["closed"]:
                     continue
-                if wf_path.name == "repo-docs-check.yml":
+                if wf_path.name == "pr-checks.yml":
                     self.assertNotIn("paths", pr_cfg)
                     self.assertNotIn("paths-ignore", pr_cfg)
                     self.assertIn("edited", types or [])
-                    continue
-                if wf_path.name == "pr-automerge.yml":
-                    self.assertNotIn("paths", pr_cfg)
-                    self.assertNotIn("paths-ignore", pr_cfg)
-                    self.assertIn("synchronize", types or [])
                     continue
                 self.assertNotEqual(
                     bool(pr_cfg.get("paths")),
@@ -331,11 +256,11 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"release-checks.yml", "pr-checks.yml"},
         )
         self.assertEqual(
             pr_trigger_workflows([*files, "docs/architecture/releases.md"]),
-            {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2418_prepare_release_and_docs(self):
@@ -345,20 +270,20 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2417_release_ios_workflow(self):
         self.assertEqual(
             pr_trigger_workflows([".github/workflows/release-ios.yml"]),
-            {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2420_expo_config_and_release_ios(self):
         files = [".github/workflows/release-ios.yml", "app/expo/app.config.js"]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "check-expo.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "check-expo.yml", "release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2416_mobile_release_tooling(self):
@@ -378,7 +303,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "check-expo.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "check-expo.yml", "release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2414_prepare_release_workflow(self):
@@ -392,7 +317,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "release-checks.yml", "pr-checks.yml"},
         )
 
     def test_pr_2415_v1_migration_core(self):
@@ -406,7 +331,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-automerge.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml"},
         )
 
     def test_pr_2413_desktop_quickpanel_and_localconfig(self):
@@ -418,7 +343,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-automerge.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml", "repo-docs-check.yml", "ui-preview.yml"},
+            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml", "ui-preview.yml"},
         )
 
     def test_pure_desktop_ui_runs_pr_checks_and_codeql(self):
@@ -428,31 +353,31 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-automerge.yml", "pr-checks.yml", "check-nix-vendor.yml", "repo-docs-check.yml", "ui-preview.yml"},
+            {"codeql.yml", "pr-checks.yml", "check-nix-vendor.yml", "ui-preview.yml"},
         )
 
     def test_pure_repo_docs_runs_repo_docs_check_and_codeql(self):
         self.assertEqual(
             pr_trigger_workflows(["README.md", "docs/architecture/overview.md"]),
-            {"codeql.yml", "pr-automerge.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml"},
         )
 
     def test_pure_docs_site_runs_docs_check_and_codeql(self):
         self.assertEqual(
             pr_trigger_workflows(["docs-site/content/docs/index.mdx"]),
-            {"codeql.yml", "docs-check.yml", "pr-automerge.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "docs-check.yml", "pr-checks.yml"},
         )
 
     def test_pure_packaging_change_runs_package_acceptance_and_codeql(self):
         self.assertEqual(
             pr_trigger_workflows(["packaging/windows/installer.nsi"]),
-            {"codeql.yml", "package-acceptance.yml", "pr-automerge.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "package-acceptance.yml", "pr-checks.yml"},
         )
 
     def test_pure_nix_change_runs_check_nix_and_codeql(self):
         self.assertEqual(
             pr_trigger_workflows(["nix/package.nix"]),
-            {"codeql.yml", "check-nix.yml", "check-nix-vendor.yml", "pr-automerge.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "check-nix.yml", "check-nix-vendor.yml", "pr-checks.yml"},
         )
 
     def test_gitcode_mirror_change_runs_release_checks_and_codeql(self):
@@ -463,24 +388,22 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-automerge.yml", "release-checks.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "release-checks.yml", "pr-checks.yml"},
         )
 
     def test_desktop_only_internal_does_not_trigger_mobile(self):
         self.assertEqual(
             pr_trigger_workflows(["internal/localapi/api.go"]),
-            {"codeql.yml", "pr-automerge.yml", "pr-checks.yml", "build-cli.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-nix-vendor.yml"},
         )
         self.assertEqual(
             pr_trigger_workflows(["internal/desktopupdate/updater.go"]),
             {
                 "codeql.yml",
-                "pr-automerge.yml",
                 "pr-checks.yml",
                 "build-cli.yml",
                 "check-nix-vendor.yml",
                 "package-acceptance.yml",
-                "repo-docs-check.yml",
             },
         )
 

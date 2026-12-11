@@ -387,10 +387,10 @@ if (Test-Path $exe) {
             put("nix/sources.nix", "{\n" + "\n".join(entries) + "\n}\n")
             put(
                 "nix/package.nix",
-                f'''{{ lib, stdenv, fetchurl, dpkg, patchelf, wrapGAppsHook3, gtk3, gtk-layer-shell, libayatana-appindicator, glib, cairo, gdk-pixbuf }}:
+                f'''{{ lib, stdenv, fetchurl, dpkg, patchelf, wrapGAppsHook3, gtk3, gtk-layer-shell, libayatana-appindicator, glib, cairo, gdk-pixbuf, libpulseaudio, alsa-lib }}:
 let
   sources = import ./sources.nix;
-  runtimeLibs = [ gtk3 gtk-layer-shell libayatana-appindicator glib cairo gdk-pixbuf ];
+  runtimeLibs = [ gtk3 gtk-layer-shell libayatana-appindicator glib cairo gdk-pixbuf libpulseaudio alsa-lib ];
 in
 stdenv.mkDerivation {{
   pname = "uniclipboard";
@@ -450,6 +450,7 @@ BuildRequires: cpio
 Requires: gtk3
 Requires: libappindicator-gtk3
 Requires: gtk-layer-shell
+Requires: pulseaudio-libs
 %global __os_install_post %{{nil}}
 %global debug_package %{{nil}}
 %description
@@ -504,7 +505,7 @@ pkgdesc='Cross-device clipboard synchronization'
 arch=('x86_64' 'aarch64')
 url='https://uniclipboard.app'
 license=('AGPL-3.0-only')
-depends=('gtk3' 'libappindicator-gtk3' 'gtk-layer-shell')
+depends=('gtk3' 'libappindicator-gtk3' 'gtk-layer-shell' 'libpulse')
 provides=('uniclipboard')
 conflicts=('uniclipboard' 'uniclipboard-bin' 'uniclipboard-git')
 options=('!strip' '!debug')
@@ -551,6 +552,7 @@ package() {{
                         "--share=ipc",
                         "--socket=wayland",
                         "--socket=fallback-x11",
+                        "--socket=pulseaudio",
                         "--device=dri",
                         "--talk-name=org.kde.StatusNotifierWatcher",
                     ],
@@ -636,6 +638,7 @@ package() {{
                                     "wayland",
                                     "x11",
                                     "opengl",
+                                    "audio-playback",
                                 ],
                             }
                         },
@@ -651,6 +654,7 @@ package() {{
                                     "libgtk-3-0t64",
                                     "libayatana-appindicator3-1",
                                     "libgtk-layer-shell0",
+                                    "libpulse0",
                                 ],
                             }
                         },

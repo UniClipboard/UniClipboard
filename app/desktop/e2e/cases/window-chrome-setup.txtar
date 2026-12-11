@@ -6,11 +6,19 @@
 # Forbidden: Personal profiles, real credential access, clipboard changes, an extra normal-page caption row, or native-frame claims from content captures.
 
 start-setup complete
-ui-wait text '欢迎使用 Unic'
+ui-wait text '一切就绪'
 service-absent
 screenshot setup-welcome
 [windows] windows-frame setup-welcome-os custom
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
+ui-click button '继续'
 ui-click button '开始使用'
+ui-wait button '迁移旧数据'
+ui-click button '迁移旧数据'
 ui-wait button '开始迁移'
 screenshot setup-confirmation
 [windows] windows-frame setup-confirmation-os custom

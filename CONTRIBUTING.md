@@ -63,10 +63,18 @@ The hooks run in Bash and require the Go toolchain:
   - `desktop-i18n` checks staged Desktop UI sources and the translation catalogue for missing keys, missing translations, and changed format arguments. Run `go run ./tools/i18ncheck` to check the working tree. The Go format and lint checks exclude `internal/luavm/`.
 - `commit-msg` rejects subjects that do not follow the Conventional Commits format below.
 - `pre-push` runs `go run ./tools/docscheck`, full-repo `golangci-lint run ./...`, and `golangci-lint fmt --diff` in a detached worktree snapshot for each distinct branch tip being pushed. It caches the pinned linter binary under the shared Git directory when needed and skips tag updates and branch deletions.
+  The lint run disables Go's `-trimpath` flag so its build cache keeps each
+  snapshot's cgo source paths separate.
 
 GitHub runs the same baseline lint, incremental strict lint, and formatting checks when you update a pull request.
 
 ## Submit a change
+
+Before opening a pull request, fetch the target branch and run
+`git merge-tree --write-tree --name-only origin/main HEAD`. Resolve any reported
+content conflicts in the PR branch. Before merging into `main`, wait for
+`Merge readiness` and the applicable PR checks. Update the PR branch when
+GitHub reports a conflict or when the documentation review scope changes.
 
 Run `make docs-check` from a clean checkout of the branch you intend to push
 or use as the pull request head. Fix errors before proceeding. Run this

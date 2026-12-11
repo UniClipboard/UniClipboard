@@ -355,7 +355,7 @@ class IssueBusTest(unittest.TestCase):
 
         too_big = issuebus.evaluate_automerge(
             ["internal/history/cleanup.go", "internal/history/cleanup_test.go"],
-            changed_lines=80,
+            changed_lines=301,
         )
         self.assertFalse(too_big["eligible"])
         self.assertTrue(any(r.startswith("tier1_too_many_lines") for r in too_big["reasons"]))

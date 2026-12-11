@@ -2,31 +2,7 @@ name: PR checks
 
 on:
   pull_request:
-    paths:
-      - 'go.mod'
-      - 'go.sum'
-      - '.golangci.yml'
-      - '.golangci-strict.yml'
-      - '.golangci-lint-version'
-      - 'Makefile'
-      - 'engine/**'
-      - 'internal/**'
-      - 'plugin/**'
-      - 'plugins/**'
-      - 'sourceapp/**'
-      - 'app/service/**'
-      - 'app/desktop/**'
-      - 'e2e/**'
-      - '!e2e/packaging/**'
-      - '!e2e/release/**'
-      - 'tools/docscheck/**'
-      - 'tools/package/*.go'
-      - 'tools/release/update-sign/**'
-      - 'tools/ci/**'
-      - '.github/workflows/pr-checks.yml'
-      - '.github/workflows/desktop-e2e-nightly.yml'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
+    types: [opened, synchronize, reopened, edited, ready_for_review, converted_to_draft]
   push:
     branches: [main]
     paths:
@@ -47,6 +23,7 @@ on:
       - '!e2e/packaging/**'
       - '!e2e/release/**'
       - 'tools/docscheck/**'
+      - 'tools/bench/**'
       - 'tools/package/*.go'
       - 'tools/release/update-sign/**'
       - 'tools/ci/**'
@@ -55,10 +32,12 @@ on:
       - '!**/README*.md'
       - '!**/AGENTS.md'
   merge_group:
+    types: [checks_requested]
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 env:
   DESKTOP_E2E_SMOKE_SHARDS: 2
@@ -73,15 +52,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      docs_site: ${{ steps.classify.outputs.docs_site }}
+      mobile: ${{ steps.classify.outputs.mobile }}
+      nix: ${{ steps.classify.outputs.nix }}
+      nix_vendor: ${{ steps.classify.outputs.nix_vendor }}
+      linux_metadata: ${{ steps.classify.outputs.linux_metadata }}
+      release: ${{ steps.classify.outputs.release }}
+      packaging: ${{ steps.classify.outputs.packaging }}
+      base_sha: ${{ steps.classify.outputs.base_sha }}
+      preflight: ${{ steps.classify.outputs.preflight }}
+      integration: ${{ steps.classify.outputs.integration }}
       lint: ${{ steps.classify.outputs.lint }}
       test: ${{ steps.classify.outputs.test }}
       headless: ${{ steps.classify.outputs.headless }}
+      unicd_memory: ${{ steps.classify.outputs.unicd_memory }}
       desktop_e2e: ${{ steps.classify.outputs.desktop_e2e }}
       desktop_e2e_extra_cases: ${{ steps.classify.outputs.desktop_e2e_extra_cases }}
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Verify PR check trigger rules
         run: python3 -m unittest tools/ci/pr_changes_test.py
@@ -92,18 +82,66 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$EVENT_NAME" == "pull_request" ]] && git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
-            python3 tools/ci/pr_changes.py --base HEAD^1 --head HEAD --github-output "$GITHUB_OUTPUT"
-          elif [[ "$EVENT_NAME" == "push" ]] && [[ -n "$PUSH_BEFORE" ]] && [[ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ]]; then
-            if git fetch --no-tags --depth=1 origin "$PUSH_BEFORE" >/dev/null 2>&1; then
-              python3 tools/ci/pr_changes.py --base "$PUSH_BEFORE" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
-            else
-              python3 tools/ci/pr_changes.py --all --github-output "$GITHUB_OUTPUT"
-            fi
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          base=''
+          classifier_args=()
+          preflight=false
+          integration=true
+          case "$EVENT_NAME" in
+            pull_request)
+              base="$(git rev-parse HEAD^1)"
+              branch="$(jq -nr --arg ref "$PR_BASE_REF" '$ref | @uri')"
+              rules="$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/$branch")"
+              if jq -e 'any(.[]; .type == "merge_queue")' <<< "$rules" >/dev/null; then
+                preflight=true
+                integration=false
+              fi
+              ;;
+            merge_group)
+              test -n "$GROUP_BASE"
+              git merge-base --is-ancestor "$GROUP_BASE" "$HEAD_SHA"
+              base="$GROUP_BASE"
+              classifier_args+=(--merge-group)
+              ;;
+            push)
+              if [[ -n "$PUSH_BEFORE" && "$PUSH_BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+                base="$PUSH_BEFORE"
+              fi
+              ;;
+          esac
+          printf 'Base: %s\nCandidate: %s\nTree: %s\n' "${base:-none}" "$HEAD_SHA" "$(git rev-parse 'HEAD^{tree}')"
+          printf 'base_sha=%s\npreflight=%s\nintegration=%s\n' "$base" "$preflight" "$integration" >> "$GITHUB_OUTPUT"
+          if [[ -n "$base" ]]; then
+            python3 tools/ci/pr_changes.py --base "$base" --head "$HEAD_SHA" "${classifier_args[@]}" --github-output "$GITHUB_OUTPUT"
           else
             python3 tools/ci/pr_changes.py --all --github-output "$GITHUB_OUTPUT"
           fi
+
+  repository_docs:
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    uses: ./.github/workflows/repo-docs-check.yml
+
+  quick_build:
+    name: PR build and schema check
+    needs: changes
+    if: needs.changes.outputs.preflight == 'true' && needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build CLI and service
+        run: go build ./app/service/cmd/unic ./app/service/cmd/unicd
+      - name: Verify released SQLite schema fingerprints
+        run: go test ./internal/store -run '^TestReleasedSchemaSteps$' -count=1
 
   lint:
     name: Lint
@@ -122,15 +160,19 @@ jobs:
         with:
           version-file: .golangci-lint-version
       - name: Strict Go best-practices lint (changed lines)
-        if: github.event_name == 'pull_request'
-        run: golangci-lint run -c .golangci-strict.yml --new-from-rev="origin/${{ github.base_ref }}" ./...
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE_SHA: ${{ needs.changes.outputs.base_sha }}
+        run: |
+          test -n "$BASE_SHA"
+          golangci-lint run -c .golangci-strict.yml --new-from-rev="$BASE_SHA" ./...
       - name: Check formatting
         run: golangci-lint fmt --diff --diff-colored=false
 
   test_core:
     name: Go race tests and builds
     needs: changes
-    if: needs.changes.outputs.test == 'true'
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -161,7 +203,7 @@ jobs:
   desktop_ui_race:
     name: Desktop UI race tests (${{ matrix.shard }})
     needs: changes
-    if: needs.changes.outputs.test == 'true'
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -186,7 +228,7 @@ jobs:
   desktop_designspec_shard:
     name: Desktop design specification (${{ matrix.shard }})
     needs: changes
-    if: needs.changes.outputs.test == 'true'
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -228,7 +270,7 @@ jobs:
   desktop_designspec:
     name: Desktop design specification
     needs: [changes, desktop_designspec_shard]
-    if: always() && needs.changes.outputs.test == 'true'
+    if: always() && needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Verify every design specification shard
@@ -239,7 +281,7 @@ jobs:
   test:
     name: Test and build
     needs: [changes, test_core, desktop_ui_race, desktop_designspec_shard]
-    if: always() && needs.changes.outputs.test == 'true'
+    if: always() && needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Verify race tests, builds, and design specification shards
@@ -255,7 +297,7 @@ jobs:
   headless:
     name: Production headless E2E
     needs: changes
-    if: needs.changes.outputs.headless == 'true'
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.headless == 'true'
     runs-on: ubuntu-latest
     container: golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34
     timeout-minutes: 15
@@ -288,10 +330,32 @@ jobs:
             .cache/relay-upgrade
           include-hidden-files: true
 
+  unicd_memory:
+    name: unicd memory gate (macOS ARM64)
+    needs: changes
+    if: needs.changes.outputs.unicd_memory == 'true'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check settled physical footprint
+        run: make bench-unicd-memory-gate
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unicd-memory-gate
+          path: .build/bench/unicd-memory-gate
+          retention-days: 14
+
   desktop-e2e:
     name: Desktop E2E smoke (${{ matrix.shard }})
     needs: changes
-    if: needs.changes.outputs.desktop_e2e == 'true'
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_e2e == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -318,3 +382,102 @@ jobs:
           include-hidden-files: true
           retention-days: 7
           overwrite: true
+
+
+  docs_site:
+    needs: changes
+    if: needs.changes.outputs.docs_site == 'true'
+    uses: ./.github/workflows/docs-check.yml
+
+  mobile:
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
+    uses: ./.github/workflows/check-expo.yml
+
+  nix:
+    needs: changes
+    if: needs.changes.outputs.nix == 'true'
+    uses: ./.github/workflows/check-nix.yml
+
+  nix_vendor:
+    needs: changes
+    if: needs.changes.outputs.nix_vendor == 'true'
+    uses: ./.github/workflows/check-nix-vendor.yml
+
+  linux_metadata:
+    needs: changes
+    if: needs.changes.outputs.linux_metadata == 'true'
+    uses: ./.github/workflows/check-linux-metadata.yml
+
+  release:
+    needs: changes
+    if: needs.changes.outputs.release == 'true'
+    uses: ./.github/workflows/release-checks.yml
+
+  packaging:
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true'
+    uses: ./.github/workflows/package-acceptance.yml
+
+  merge_ready:
+    name: Merge readiness
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    needs: [changes, repository_docs, lint, quick_build, test, headless, unicd_memory, desktop-e2e, docs_site, mobile, nix, nix_vendor, linux_metadata, release, packaging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify selected checks
+        env:
+          RESULT_CHANGES: ${{ needs.changes.result }}
+          RESULT_DOCS: ${{ needs.repository_docs.result }}
+          REQUIRED_LINT: ${{ needs.changes.outputs.lint }}
+          RESULT_LINT: ${{ needs.lint.result }}
+          REQUIRED_FAST_BUILD: ${{ needs.changes.outputs.preflight == 'true' && needs.changes.outputs.test == 'true' }}
+          RESULT_FAST_BUILD: ${{ needs.quick_build.result }}
+          REQUIRED_TEST: ${{ needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true' }}
+          RESULT_TEST: ${{ needs.test.result }}
+          REQUIRED_HEADLESS: ${{ needs.changes.outputs.integration == 'true' && needs.changes.outputs.headless == 'true' }}
+          RESULT_HEADLESS: ${{ needs.headless.result }}
+          REQUIRED_UNICD_MEMORY: ${{ needs.changes.outputs.unicd_memory }}
+          RESULT_UNICD_MEMORY: ${{ needs.unicd_memory.result }}
+          REQUIRED_DESKTOP_E2E: ${{ needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_e2e == 'true' }}
+          RESULT_DESKTOP_E2E: ${{ needs.desktop-e2e.result }}
+          REQUIRED_DOCS_SITE: ${{ needs.changes.outputs.docs_site }}
+          RESULT_DOCS_SITE: ${{ needs.docs_site.result }}
+          REQUIRED_MOBILE: ${{ needs.changes.outputs.mobile }}
+          RESULT_MOBILE: ${{ needs.mobile.result }}
+          REQUIRED_NIX: ${{ needs.changes.outputs.nix }}
+          RESULT_NIX: ${{ needs.nix.result }}
+          REQUIRED_NIX_VENDOR: ${{ needs.changes.outputs.nix_vendor }}
+          RESULT_NIX_VENDOR: ${{ needs.nix_vendor.result }}
+          REQUIRED_LINUX_METADATA: ${{ needs.changes.outputs.linux_metadata }}
+          RESULT_LINUX_METADATA: ${{ needs.linux_metadata.result }}
+          REQUIRED_RELEASE: ${{ needs.changes.outputs.release }}
+          RESULT_RELEASE: ${{ needs.release.result }}
+          REQUIRED_PACKAGING: ${{ needs.changes.outputs.packaging }}
+          RESULT_PACKAGING: ${{ needs.packaging.result }}
+        run: |
+          verify() {
+            local name="$1" required="$2" result="$3"
+            if [[ "$required" == true && "$result" == success ]] ||
+               [[ "$required" == false && "$result" == skipped ]]; then
+              return 0
+            fi
+            printf '%s: expected success if selected (selected=%s, result=%s)\n' "$name" "$required" "$result" >&2
+            return 1
+          }
+          verify classification true "$RESULT_CHANGES"
+          verify repository-docs true "$RESULT_DOCS"
+          verify lint "$REQUIRED_LINT" "$RESULT_LINT"
+          verify fast-build "$REQUIRED_FAST_BUILD" "$RESULT_FAST_BUILD"
+          verify test-and-build "$REQUIRED_TEST" "$RESULT_TEST"
+          verify headless "$REQUIRED_HEADLESS" "$RESULT_HEADLESS"
+          verify unicd-memory "$REQUIRED_UNICD_MEMORY" "$RESULT_UNICD_MEMORY"
+          verify desktop-e2e "$REQUIRED_DESKTOP_E2E" "$RESULT_DESKTOP_E2E"
+          verify docs-site "$REQUIRED_DOCS_SITE" "$RESULT_DOCS_SITE"
+          verify mobile "$REQUIRED_MOBILE" "$RESULT_MOBILE"
+          verify nix "$REQUIRED_NIX" "$RESULT_NIX"
+          verify nix-vendor "$REQUIRED_NIX_VENDOR" "$RESULT_NIX_VENDOR"
+          verify linux-metadata "$REQUIRED_LINUX_METADATA" "$RESULT_LINUX_METADATA"
+          verify release "$REQUIRED_RELEASE" "$RESULT_RELEASE"
+          verify packaging "$REQUIRED_PACKAGING" "$RESULT_PACKAGING"

@@ -24,11 +24,11 @@ Rules:
 
 ## Active Lessons
 
-### L-001: Update Nix `vendorHash` whenever Go dependencies change
-- **Rule**: Whenever modifying `go.mod` or `go.sum`, update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same commit.
-- **Why**: Bumping or adding Go modules invalidates the vendored dependency hash and breaks the Nix CI check after push.
-- **Evidence**: `7ae3db242` (2026-12-07, `Review-Source: ci`) — Nix `vendorHash` in `nix/package.nix` and `nix/unic.nix` was not updated after bumping `tailcat` to `v0.7.0-unic.2`
-- **Seen**: 1× (2026-12-07)
+### L-001: Validate Nix `vendorHash` against the fixed-output build after Go dependency changes
+- **Rule**: Whenever modifying `go.mod` or `go.sum`, update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same commit and validate it against the Nix fixed-output build; do not derive it solely from locally fetched module ZIPs.
+- **Why**: Dependency changes invalidate the vendored hash, and direct Git fetches can produce ZIP bytes that differ from the Go module proxy even when module checksums match.
+- **Evidence**: `7ae3db242` (2026-12-07, `Review-Source: ci`) — Nix `vendorHash` was not updated after bumping `tailcat`; `a53075539` (2026-12-10, `Review-Source: ci`) — locally fetched module ZIPs produced a hash that differed from the Linux Nix fixed-output build.
+- **Seen**: 2× (2026-12-07, 2026-12-10)
 
 ### L-002: Persist a removal tombstone atomically when auto-registering defaults
 - **Rule**: When startup or live plugin activation auto-registers default resources (such as default channels), persist an explicit removal decision atomically in the same transaction as user deletion so reconciliation never recreates a user-removed item.
@@ -117,11 +117,29 @@ Rules:
 ### L-016: Wait for async results and pin time-dependent UI fixtures
 - **Rule**: Before asserting asynchronously populated UI rows, wait for the relevant result; when a visual fixture spans multiple matrix cells, pin expiring state beyond the run duration.
 - **Why**: Hosted race runs can reach assertions before queries finish or after a short UI deadline expires.
-- **Evidence**: `46a328bb8` (2026-12-09, `Review-Source: ci`) — Quick Panel favorites were asserted before the service query completed; `d3f6d44fd` (2026-12-09, `Review-Source: ci`) — the transfer banner expired during the Desktop DesignSpec matrix.
-- **Seen**: 1× (2026-12-09)
+- **Evidence**: `46a328bb8` (2026-12-09, `Review-Source: ci`) — Quick Panel favorites were asserted before the service query completed; `d3f6d44fd` (2026-12-09, `Review-Source: ci`) — the transfer banner expired during the Desktop DesignSpec matrix; `45ba48c98` (2026-12-10, `Review-Source: ci`) — a screenshot advanced the preview clock before the selected image decoded.
+- **Seen**: 2× (2026-12-09, 2026-12-10)
 
 ### L-017: Update Desktop E2E selectors when navigation controls change
-- **Rule**: When changing a Desktop navigation control, update affected E2E steps to use its current role and name, and reveal offscreen actions before clicking them.
-- **Why**: A scenario can fail before its behavior assertions when it targets a removed control or an offscreen action.
-- **Evidence**: `c7c3bef04` (2026-12-09, `Review-Source: ci`) — storage cleanup E2E still clicked the removed settings list item and did not reveal the clear-history action.
-- **Seen**: 1× (2026-12-09)
+- **Rule**: When changing a Desktop navigation control, update affected E2E steps to use its current role and name, pin the fixture locale, and reveal offscreen actions before clicking them.
+- **Why**: A scenario can fail before its behavior assertions when it targets a removed control, assumes the host locale, or clicks an offscreen action.
+- **Evidence**: `c7c3bef04` (2026-12-09, `Review-Source: ci`) — storage cleanup E2E used a removed settings item and an offscreen action; `6b054f029` (2026-12-10, `Review-Source: ci`) — native acceptance used stale control names and inherited the host locale; `0d24e3a52` (2026-12-10, `Review-Source: ci`) — onboarding E2E used an old button label and Settings role; `222eaf864` (2026-12-10, `Review-Source: ci`) — Cloud Relay acceptance clicked controls below the Sync viewport.
+- **Seen**: 2× (2026-12-09, 2026-12-10)
+
+### L-018: Stop fixture daemons even when process observation fails
+- **Rule**: In E2E fixture cleanup, identify the active daemon generation, request its shutdown even if exit observation cannot be installed, and verify process exit before deleting its profile.
+- **Why**: A shutdown acknowledgment does not mean a detached daemon has released its log files; skipping shutdown after an observer error can leave the process running.
+- **Evidence**: `8b387534f` (2026-12-10) — lightweight Desktop cleanup removed the private profile before the detached daemon exited; `a42803900` (2026-12-10, `Review-Source: verifier`) — observer setup failure skipped the best-effort stop request.
+- **Seen**: 1× (2026-12-10)
+
+### L-019: Let optional labels shrink before fixed controls in narrow Desktop rows
+- **Rule**: In fixed-width Desktop control rows, make variable-length labels shrink and ellipsize before fixed-size actions; verify the narrowest supported viewport and verbose locales.
+- **Why**: A non-shrinking label can push required controls beyond the viewport when another action is added.
+- **Evidence**: `6320fb1ba` (2026-12-10, `Review-Source: ci`) — the Quick Panel paste target label pushed footer actions past the 380-DIP viewport after sorting was added.
+- **Seen**: 1× (2026-12-10)
+
+### L-020: Clear blocking UI overlays before E2E clicks
+- **Rule**: Before an E2E click, dismiss or wait out any toast or overlay covering the target in the tested viewport and locale.
+- **Why**: A visible target can still be unreachable when a prior operation's overlay intercepts its click.
+- **Evidence**: `12ed8de8a` (2026-12-10, `Review-Source: ci`) — a prior CLI toast covered the copy button in the narrow English settings fixture.
+- **Seen**: 1× (2026-12-10)

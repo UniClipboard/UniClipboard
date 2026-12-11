@@ -1,0 +1,1331 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>历史排序切换交互原型（主窗口 + 快捷面板）— Unic</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Workbench Stage */
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.92);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f1f2f5;
+    --bar-pill-hover: #e4e6ec;
+
+    /* BoardUI v2 Light Tokens */
+    --bg-window: #ffffff;
+    --bg-rail: #efefef;
+    --bg-sidebar: #f7f7f7;
+    --bg-workspace: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: #ebebeb;
+    --bg-hover-quiet: #f3f3f6;
+    --bg-press-quiet: #ececf0;
+    --bg-seg-track: #ebebeb;
+    --bg-seg-active: #ffffff;
+    --bg-input: #f7f7f7;
+    --bg-popover: #ffffff;
+    --bg-tooltip: #18181b;
+    --text-tooltip: #fafafa;
+    --bg-muted: #ebebeb;
+
+    --border-sep: #ebebeb;
+    --border-strong: #d4d4d4;
+    --border-btn: #e2e2e6;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #6b6b73;
+    --text-tertiary: #9a9aa2;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+    --accent-soft: rgba(43, 127, 255, 0.12);
+    --accent-soft-strong: rgba(43, 127, 255, 0.14);
+    --accent-border: rgba(43, 127, 255, 0.36);
+
+    --star-active: #c27803;
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+
+    --shadow-win: 0 24px 60px -14px rgba(15, 23, 42, 0.2), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-qp: 0 22px 54px -10px rgba(15, 23, 42, 0.26), 0 0 0 1px rgba(15, 23, 42, 0.1);
+    --shadow-popover: 0 12px 32px -6px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.92);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    --bg-window: #121212;
+    --bg-rail: #101012;
+    --bg-sidebar: #171717;
+    --bg-workspace: #121212;
+    --bg-card: #1c1c1f;
+    --bg-card-subtle: #19191c;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.055);
+    --bg-hover-quiet: rgba(255, 255, 255, 0.06);
+    --bg-press-quiet: rgba(255, 255, 255, 0.10);
+    --bg-seg-track: #101012;
+    --bg-seg-active: #262626;
+    --bg-input: #1c1c1f;
+    --bg-popover: #262626;
+    --bg-tooltip: #27272a;
+    --text-tooltip: #fafafa;
+    --bg-muted: #262626;
+
+    --border-sep: #262626;
+    --border-strong: #3a3a40;
+    --border-btn: #35353a;
+
+    --text-primary: #fafafa;
+    --text-secondary: #a1a1aa;
+    --text-tertiary: #71717a;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a94;
+
+    --accent-soft: rgba(43, 127, 255, 0.18);
+    --accent-soft-strong: rgba(43, 127, 255, 0.22);
+    --accent-border: rgba(43, 127, 255, 0.5);
+
+    --star-active: #facc15;
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.5);
+
+    --shadow-win: 0 28px 68px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-qp: 0 24px 60px -8px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.1);
+    --shadow-popover: 0 16px 40px -6px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(255, 255, 255, 0.1);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    font-family: var(--font-sans);
+    background: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 16px 16px;
+    color: var(--text-primary);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Workbench top bar */
+  .wb-bar {
+    position: sticky; top: 0; z-index: 100;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px;
+    padding: 10px 20px;
+    background: var(--bar-bg);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+    color: var(--bar-text);
+    font-size: 12.5px;
+  }
+  .wb-title { font-weight: 650; letter-spacing: -0.01em; margin-right: 4px; }
+  .wb-sep { width: 1px; height: 16px; background: var(--bar-border); }
+  .wb-group { display: inline-flex; align-items: center; gap: 6px; }
+  .wb-label { color: var(--bar-muted); font-size: 11.5px; }
+  .wb-seg {
+    display: inline-flex; padding: 2px; border-radius: 8px;
+    background: var(--bar-pill); gap: 2px;
+  }
+  .wb-seg button {
+    border: 0; background: transparent; color: var(--bar-muted);
+    font: inherit; font-size: 11.5px; font-weight: 500;
+    padding: 4px 9px; border-radius: 6px; cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .wb-seg button:hover { color: var(--bar-text); }
+  .wb-seg button.active {
+    background: var(--bg-card); color: var(--bar-text);
+    box-shadow: var(--shadow-nav);
+  }
+  .wb-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill);
+    color: var(--bar-text); font: inherit; font-size: 11.5px; font-weight: 500;
+    padding: 5px 10px; border-radius: 7px; cursor: pointer;
+  }
+  .wb-btn:hover { background: var(--bar-pill-hover); }
+  .wb-status {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent-500);
+    font-size: 11.5px; font-weight: 600;
+  }
+  .wb-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-500); }
+
+  /* Hint banner */
+  .wb-hint {
+    max-width: 1460px; margin: 16px auto 0; padding: 0 24px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    font-size: 12px; color: var(--bar-muted);
+  }
+  .wb-hint strong { color: var(--bar-text); font-weight: 600; }
+
+  /* Stage */
+  .stage {
+    max-width: 1480px; margin: 14px auto 48px; padding: 0 24px;
+    display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px;
+  }
+  .pane-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .pane-caption {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: var(--bar-muted); padding: 0 2px;
+  }
+  .pane-caption strong { color: var(--bar-text); font-weight: 600; font-size: 12.5px; }
+  .badge-pill {
+    font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    background: var(--bar-pill); color: var(--bar-muted);
+  }
+
+  /* ===================== MAIN WINDOW ===================== */
+  .main-win {
+    width: 960px; height: 560px;
+    border-radius: 14px;
+    background: var(--bg-rail);
+    box-shadow: var(--shadow-win);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    transition: width .22s cubic-bezier(.22,1,.36,1);
+    position: relative;
+  }
+  .main-win.compact { width: 700px; }
+  .main-win.narrow { width: 440px; }
+
+  /* Unified 52px top bar */
+  .mw-topbar {
+    height: 52px; flex-shrink: 0;
+    padding: 0 14px;
+    display: flex; align-items: center; gap: 8px;
+    background: var(--bg-rail);
+    user-select: none;
+    position: relative;
+  }
+  .traffic { display: flex; gap: 7px; margin-right: 6px; flex-shrink: 0; }
+  .traffic span { width: 12px; height: 12px; border-radius: 50%; }
+  .traffic .r { background: #ff5f57; }
+  .traffic .y { background: #febc2e; }
+  .traffic .g { background: #28c840; }
+
+  .mw-heading {
+    display: flex; align-items: baseline; gap: 6px; min-width: 68px; flex-shrink: 1; overflow: hidden;
+  }
+  .mw-title { font-size: 14px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mw-sub { font-size: 11.5px; color: var(--text-secondary); flex-shrink: 0; }
+
+  .mw-spacer { flex: 1; min-width: 6px; }
+
+  /* Unified Omnibar */
+  .omnibar {
+    width: 360px; max-width: 456px; flex: 0 1 360px;
+    height: 32px; border-radius: 9px;
+    background: var(--bg-window);
+    border: 1px solid var(--border-btn);
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 6px 0 10px;
+    color: var(--text-tertiary); font-size: 12.5px;
+    transition: border-color .12s;
+  }
+  .omnibar:hover { border-color: var(--border-strong); }
+  .omnibar-text { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kbd {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 500;
+    padding: 1.5px 5px; border-radius: 5px;
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep);
+    color: var(--text-tertiary); flex-shrink: 0;
+  }
+  .omni-sep { width: 1px; height: 14px; background: var(--border-sep); flex-shrink: 0; }
+  .omni-filter {
+    width: 24px; height: 24px; border-radius: 6px; border: 0; background: transparent;
+    color: var(--icon-secondary); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0;
+  }
+  .omni-filter:hover { background: var(--bg-hover-quiet); color: var(--icon-primary); }
+
+  .main-win.compact .omnibar { flex: 1 1 200px; width: auto; }
+  .main-win.compact .mw-spacer { display: none; }
+  .main-win.narrow .omnibar { display: none; }
+  .main-win.narrow .mw-spacer.sp-r { display: none; }
+  .narrow-search-btn { display: none; }
+  .main-win.narrow .narrow-search-btn { display: inline-flex; }
+
+  /* Quiet 28x28 toolbar icon button */
+  .tb-icon-btn {
+    width: 28px; height: 28px; border-radius: 7px; border: 0;
+    background: transparent; color: var(--icon-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0; position: relative;
+    transition: background .12s, color .12s, transform .08s;
+  }
+  .tb-icon-btn:hover { background: var(--bg-hover-quiet); color: var(--icon-primary); }
+  .tb-icon-btn:active { background: var(--bg-press-quiet); transform: scale(0.96); }
+  .tb-icon-btn.active {
+    background: var(--accent-soft); color: var(--accent-500);
+  }
+  .tb-icon-btn.highlight-ring {
+    box-shadow: 0 0 0 2px var(--accent-500);
+  }
+
+  /* Toolbar trailing group */
+  .mw-trailing {
+    display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+  }
+  .main-win.narrow .mw-trailing { gap: 4px; }
+
+  /* Grid card size slider */
+  .grid-slider-wrap {
+    display: none; align-items: center; gap: 6px; padding: 0 4px; width: 112px;
+    color: var(--text-tertiary); flex-shrink: 0;
+  }
+  .main-win.is-grid:not(.compact):not(.narrow) .grid-slider-wrap { display: flex; }
+  .grid-slider-wrap input[type="range"] {
+    width: 68px; accent-color: var(--accent-500); cursor: pointer;
+  }
+
+  /* Segmented control (list / grid) */
+  .seg-ctrl {
+    display: inline-flex; align-items: center; padding: 2px; height: 28px;
+    border-radius: 8px; background: var(--bg-seg-track); gap: 2px; flex-shrink: 0;
+  }
+  .seg-ctrl button {
+    width: 26px; height: 24px; border: 0; border-radius: 6px;
+    background: transparent; color: var(--icon-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: background .12s, color .12s;
+  }
+  .seg-ctrl button:hover { color: var(--icon-primary); }
+  .seg-ctrl button.active {
+    background: var(--bg-seg-active); color: var(--icon-primary);
+    box-shadow: var(--shadow-nav);
+  }
+
+  /* Dropdown MenuBase for Main Window Sort */
+  .sort-anchor { position: relative; display: inline-flex; }
+  .menu-popup {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 60;
+    min-width: 204px; padding: 5px;
+    border-radius: 11px;
+    background: var(--bg-popover);
+    box-shadow: var(--shadow-popover);
+    display: none; flex-direction: column; gap: 2px;
+    transform-origin: top right;
+    animation: popIn .12s ease-out;
+  }
+  .menu-popup.open { display: flex; }
+  @keyframes popIn {
+    from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .menu-header {
+    font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+    padding: 5px 8px 4px;
+  }
+  .menu-item {
+    border: 0; background: transparent; width: 100%;
+    text-align: left; font: inherit;
+    padding: 7px 8px; border-radius: 7px;
+    display: flex; align-items: flex-start; gap: 8px;
+    cursor: pointer; color: var(--text-primary);
+  }
+  .menu-item:hover { background: var(--bg-hover-quiet); }
+  .menu-check {
+    width: 15px; height: 15px; margin-top: 1px; flex-shrink: 0;
+    color: var(--accent-500); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .menu-item-body { display: flex; flex-direction: column; gap: 1px; }
+  .menu-item-title { font-size: 12.5px; font-weight: 550; }
+  .menu-item-desc { font-size: 11px; color: var(--text-secondary); }
+
+  /* Main window body */
+  .mw-body {
+    flex: 1; min-height: 0; display: flex;
+  }
+  .mw-rail {
+    width: 52px; flex-shrink: 0; background: var(--bg-rail);
+    display: flex; flex-direction: column; align-items: center; padding: 8px 0; gap: 6px;
+  }
+  .main-win.narrow .mw-rail { display: none; }
+  .rail-item {
+    width: 36px; height: 36px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--icon-secondary);
+  }
+  .rail-item.active {
+    background: var(--bg-nav-selected); color: var(--accent-500);
+    box-shadow: var(--shadow-nav);
+  }
+
+  .mw-workspace {
+    flex: 1; min-width: 0; display: flex;
+    background: var(--bg-workspace);
+    border-top-left-radius: 12px;
+    border-top: 1px solid var(--border-sep);
+    border-left: 1px solid var(--border-sep);
+    overflow: hidden;
+  }
+  .main-win.narrow .mw-workspace { border-top-left-radius: 0; border-left: 0; }
+
+  .mw-sidebar {
+    width: 184px; flex-shrink: 0; background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    padding: 10px 8px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .main-win.compact .mw-sidebar,
+  .main-win.narrow .mw-sidebar { display: none; }
+  .sb-item {
+    height: 30px; padding: 0 9px; border-radius: 7px;
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12.5px; color: var(--text-secondary);
+  }
+  .sb-item.active {
+    background: var(--bg-nav-selected); color: var(--text-primary); font-weight: 550;
+    box-shadow: var(--shadow-nav);
+  }
+  .sb-item .cnt { margin-left: auto; font-size: 11px; color: var(--text-tertiary); }
+  .sb-sec { font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); padding: 10px 9px 4px; }
+  .swatch { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+  /* List + Detail */
+  .mw-list-pane {
+    width: 280px; flex-shrink: 0; border-right: 1px solid var(--border-sep);
+    overflow-y: auto; padding: 8px;
+  }
+  .main-win.narrow .mw-list-pane { width: 100%; border-right: 0; }
+  .main-win.is-grid .mw-list-pane { width: 100%; border-right: 0; padding: 12px; }
+
+  .group-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 8px 4px; font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  }
+  .group-head:first-child { padding-top: 2px; }
+
+  .list-row {
+    padding: 9px 10px; border-radius: 9px; cursor: pointer;
+    display: flex; flex-direction: column; gap: 4px;
+    margin-bottom: 2px; border: 1px solid transparent;
+    transition: background .12s, border-color .12s;
+  }
+  .list-row:hover { background: var(--bg-card-subtle); }
+  .list-row.selected {
+    background: var(--accent-soft); border-color: var(--accent-border);
+  }
+  .list-row.just-moved { animation: flashRow .65s ease-out; }
+  @keyframes flashRow {
+    0% { background: rgba(43, 127, 255, 0.28); }
+    100% { background: var(--accent-soft); }
+  }
+  .row-top { display: flex; align-items: center; gap: 6px; }
+  .row-title {
+    font-size: 12.5px; font-weight: 550; flex: 1; min-width: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .row-meta {
+    font-size: 11px; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .used-tag {
+    font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px;
+    background: var(--ok-bg); color: var(--ok-fg); flex-shrink: 0;
+  }
+
+  /* Grid view */
+  .grid-wrap {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px;
+    margin-bottom: 10px;
+  }
+  .grid-card {
+    padding: 11px; border-radius: 10px; background: var(--bg-card);
+    border: 1px solid var(--border-sep); cursor: pointer;
+    display: flex; flex-direction: column; gap: 6px; min-height: 106px;
+    transition: border-color .12s, background .12s;
+  }
+  .grid-card:hover { border-color: var(--border-strong); }
+  .grid-card.selected { border-color: var(--accent-500); background: var(--accent-soft); }
+  .grid-card-foot {
+    margin-top: auto; display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--text-tertiary);
+  }
+  .mini-copy {
+    border: 1px solid var(--border-btn); background: var(--bg-card);
+    color: var(--text-secondary); font: inherit; font-size: 10.5px; font-weight: 500;
+    padding: 2px 7px; border-radius: 5px; cursor: pointer;
+  }
+  .mini-copy:hover { color: var(--accent-500); border-color: var(--accent-500); }
+
+  /* Detail pane */
+  .mw-detail-pane {
+    flex: 1; min-width: 0; padding: 18px 20px;
+    display: flex; flex-direction: column; gap: 14px;
+    background: var(--bg-workspace);
+  }
+  .main-win.narrow .mw-detail-pane,
+  .main-win.is-grid .mw-detail-pane { display: none; }
+  .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .detail-title { font-size: 15px; font-weight: 650; }
+  .detail-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; }
+  .primary-btn {
+    border: 0; background: var(--accent-500); color: #fff;
+    font: inherit; font-size: 12px; font-weight: 600;
+    padding: 6px 12px; border-radius: 7px; cursor: pointer; flex-shrink: 0;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: background .12s, transform .08s;
+  }
+  .primary-btn:hover { background: var(--accent-600); }
+  .primary-btn:active { transform: scale(0.97); }
+  .detail-card {
+    padding: 14px; border-radius: 10px;
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep);
+    font-family: var(--font-mono); font-size: 12px; line-height: 1.6;
+    white-space: pre-wrap; color: var(--text-primary);
+  }
+  .detail-facts {
+    margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border-sep);
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px;
+    font-size: 11.5px;
+  }
+  .fact-k { color: var(--text-tertiary); }
+  .fact-v { color: var(--text-primary); font-weight: 500; margin-top: 2px; }
+
+  /* ===================== QUICK PANEL (380 x 366) ===================== */
+  .qp-stage { position: relative; }
+  .qp-win {
+    width: 380px; height: 366px;
+    border-radius: 12px;
+    background: var(--bg-window);
+    box-shadow: var(--shadow-qp);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+  .qp-search {
+    height: 48px; flex-shrink: 0;
+    padding: 0 14px; gap: 8px;
+    display: flex; align-items: center;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  .qp-input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+    color: var(--text-primary); font: inherit; font-size: 14.5px;
+  }
+  .qp-input::placeholder { color: var(--text-secondary); font-size: 13px; }
+  .qp-fav-btn {
+    height: 24px; padding: 0 6px; border-radius: 6px; border: 0;
+    background: transparent; color: var(--text-secondary);
+    display: inline-flex; align-items: center; gap: 4px;
+    cursor: pointer; font: inherit; font-size: 12px; flex-shrink: 0;
+  }
+  .qp-fav-btn:hover { background: var(--bg-muted); }
+  .qp-fav-btn.active { background: var(--bg-muted); color: var(--star-active); }
+  .qp-type-btn {
+    border: 0; background: transparent; color: var(--text-secondary);
+    display: inline-flex; align-items: center; gap: 5px;
+    font: inherit; font-size: 12px; cursor: pointer; flex-shrink: 0; padding: 2px 3px;
+  }
+  .qp-keycap {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 4px;
+    background: var(--bg-muted); color: var(--text-secondary);
+    font-family: var(--font-mono); font-size: 10.5px;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+
+  .qp-list {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 6px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .qp-row {
+    padding: 7px 10px; border-radius: 8px; cursor: pointer;
+    display: flex; align-items: center; gap: 9px;
+    transition: background .1s;
+  }
+  .qp-row:hover { background: var(--bg-card-subtle); }
+  .qp-row.active { background: var(--accent-soft); }
+  .qp-row.just-moved { animation: flashRow .65s ease-out; }
+  .qp-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .qp-row-title {
+    font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .qp-row-sub {
+    font-size: 11px; color: var(--text-secondary);
+    display: flex; align-items: center; gap: 5px;
+  }
+  .qp-paste-hint {
+    font-size: 10.5px; color: var(--accent-500); font-weight: 600;
+    opacity: 0; transition: opacity .1s; flex-shrink: 0;
+  }
+  .qp-row:hover .qp-paste-hint, .qp-row.active .qp-paste-hint { opacity: 1; }
+
+  /* Quick Panel 34px Footer */
+  .qp-footer {
+    height: 34px; flex-shrink: 0;
+    padding: 0 10px 0 12px; gap: 7px;
+    border-top: 1px solid var(--border-sep);
+    display: flex; align-items: center;
+    font-size: 12px; color: var(--text-primary);
+    user-select: none;
+  }
+  .qp-target-icon {
+    width: 16px; height: 16px; border-radius: 4px;
+    background: var(--text-primary); color: var(--bg-window);
+    font-size: 9px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .qp-foot-spacer { flex: 1; }
+  .qp-foot-btn {
+    border: 0; background: transparent; color: var(--text-secondary);
+    font: inherit; font-size: 12px;
+    padding: 3px 6px; border-radius: 5px;
+    display: inline-flex; align-items: center; gap: 4px;
+    cursor: pointer; flex-shrink: 0; position: relative;
+    transition: background .12s, color .12s;
+  }
+  .qp-foot-btn:hover { background: var(--bg-muted); color: var(--text-primary); }
+  .qp-foot-btn.active {
+    background: var(--accent-soft-strong); color: var(--accent-500);
+  }
+  .qp-foot-btn.sort-btn {
+    padding: 3px 5px;
+  }
+
+  /* Quick Panel Actions Satellite Menu */
+  .qp-actions-menu {
+    position: absolute; bottom: 40px; right: 10px; z-index: 40;
+    width: 244px; padding: 6px;
+    border-radius: 10px;
+    background: var(--bg-popover);
+    box-shadow: var(--shadow-popover);
+    display: none; flex-direction: column; gap: 2px;
+    animation: popIn .12s ease-out;
+  }
+  .qp-actions-menu.open { display: flex; }
+  .qp-act-row {
+    border: 0; background: transparent; color: var(--text-primary);
+    font: inherit; font-size: 12.5px;
+    padding: 6px 8px; border-radius: 6px;
+    display: flex; align-items: center; justify-content: space-between;
+    cursor: pointer; text-align: left;
+  }
+  .qp-act-row:hover { background: var(--bg-hover-quiet); }
+  .qp-act-row.highlight { color: var(--accent-500); font-weight: 550; }
+  .qp-act-sep { height: 1px; background: var(--border-sep); margin: 3px 4px; }
+
+  /* Floating CSS Tooltip */
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute; bottom: calc(100% + 7px); right: 0;
+    white-space: nowrap; pointer-events: none; z-index: 90;
+    padding: 5px 8px; border-radius: 6px;
+    background: var(--bg-tooltip); color: var(--text-tooltip);
+    font-size: 11px; font-weight: 500;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+  }
+  .mw-topbar [data-tip]:hover::after {
+    bottom: auto; top: calc(100% + 7px);
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(16px);
+    background: var(--bg-tooltip); color: var(--text-tooltip);
+    padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.26);
+    opacity: 0; pointer-events: none; transition: opacity .18s, transform .18s;
+    z-index: 200;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  svg { display: block; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<div class="wb-bar">
+  <span class="wb-title">历史排序切换 · 交互原型</span>
+  <span class="wb-sep"></span>
+
+  <div class="wb-group">
+    <span class="wb-label">主题</span>
+    <div class="wb-seg" id="themeSeg">
+      <button data-val="light" class="active">亮色</button>
+      <button data-val="dark">暗色</button>
+    </div>
+  </div>
+
+  <div class="wb-group">
+    <span class="wb-label">主窗口宽度</span>
+    <div class="wb-seg" id="widthSeg">
+      <button data-val="wide" class="active">常规 960</button>
+      <button data-val="compact">紧凑 700</button>
+      <button data-val="narrow">窄屏 440</button>
+    </div>
+  </div>
+
+  <div class="wb-group">
+    <span class="wb-label">定位标注</span>
+    <button class="wb-btn" id="spotlightBtn">高亮切换按钮</button>
+    <button class="wb-btn" id="resetBtn">重置演示数据</button>
+  </div>
+
+  <div class="wb-status" id="sharedStatus">
+    <span class="wb-dot"></span>
+    <span id="sharedStatusText">共用排序：最近使用</span>
+  </div>
+</div>
+
+<div class="wb-hint">
+  <div>
+    <strong>试试看：</strong>
+    ① 在主窗口顶栏 <strong>[⇅]</strong> 或快捷面板底栏 <strong>[⇅]</strong> / <strong>操作 ⌘K</strong> 切换排序，观察双窗联动；
+    ② 点一条「昨天」入库的条目执行 <strong>复制 / 粘贴</strong>，观察它在两种排序模式下的位置与日期分组变化。
+  </div>
+</div>
+
+<div class="stage">
+  <!-- ================= MAIN WINDOW ================= -->
+  <div class="pane-wrap">
+    <div class="pane-caption">
+      <strong>桌面主窗口（History Workspace）</strong>
+      <span class="badge-pill">顶栏 ToolbarLeading · 28×28 ToolbarIconMenu</span>
+    </div>
+
+    <div class="main-win" id="mainWin">
+      <!-- 52px Unified Top Bar -->
+      <div class="mw-topbar">
+        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <button class="tb-icon-btn" title="切换侧栏" aria-label="切换侧栏">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+        </button>
+
+        <div class="mw-heading">
+          <span class="mw-title">全部项目</span>
+          <span class="mw-sub" id="mwCount">6</span>
+        </div>
+
+        <div class="mw-spacer sp-l"></div>
+
+        <!-- Centered Unified Omnibar -->
+        <div class="omnibar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span class="omnibar-text">搜索或筛选…</span>
+          <span class="kbd">⌘F</span>
+          <span class="omni-sep"></span>
+          <button class="omni-filter" data-tip="筛选条件" aria-label="筛选条件">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M7 12h10M10 18h4"/></svg>
+          </button>
+        </div>
+
+        <div class="mw-spacer sp-r"></div>
+
+        <!-- ToolbarLeading: [Narrow Search] + [Grid Slider] + [Sort Menu] + [List | Grid] -->
+        <div class="mw-trailing">
+          <button class="tb-icon-btn narrow-search-btn" data-tip="搜索历史" aria-label="搜索历史">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+
+          <div class="grid-slider-wrap">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <input type="range" min="0" max="1" step="0.1" value="0.5" aria-label="卡片大小">
+            <span style="width:12px;height:12px;border:1.5px solid currentColor;border-radius:2.5px;display:inline-block;"></span>
+          </div>
+
+          <!-- NEW: Sort Icon Menu Button -->
+          <div class="sort-anchor">
+            <button class="tb-icon-btn" id="mwSortBtn" data-tip="排序：最近使用" aria-label="排序方式" aria-haspopup="menu">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 5l-3 3M8 5l3 3M16 19V5M16 19l-3-3M16 19l3-3"/></svg>
+            </button>
+            <div class="menu-popup" id="mwSortMenu" role="menu">
+              <div class="menu-header">历史排序方式</div>
+              <button class="menu-item" data-sort="recent_use" role="menuitemradio">
+                <span class="menu-check" data-check="recent_use"></span>
+                <span class="menu-item-body">
+                  <span class="menu-item-title">最近使用</span>
+                  <span class="menu-item-desc">复制或粘贴后移到最前</span>
+                </span>
+              </button>
+              <button class="menu-item" data-sort="created_at" role="menuitemradio">
+                <span class="menu-check" data-check="created_at"></span>
+                <span class="menu-item-body">
+                  <span class="menu-item-title">入库时间</span>
+                  <span class="menu-item-desc">按首次记录时间倒序</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Existing Layout Segmented Control -->
+          <div class="seg-ctrl" id="layoutSeg" role="radiogroup" aria-label="显示方式">
+            <button data-layout="list" class="active" data-tip="列表视图" aria-label="列表">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            </button>
+            <button data-layout="grid" data-tip="网格视图" aria-label="网格">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Body -->
+      <div class="mw-body">
+        <div class="mw-rail">
+          <div class="rail-item active">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+          </div>
+          <div class="rail-item">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="15" y="9" width="7" height="11" rx="1.5"/></svg>
+          </div>
+          <div class="rail-item">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68V4a2 2 0 1 1 4 0v.09c.07.68.49 1.27 1.12 1.54.63.27 1.35.14 1.84-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06c-.48.49-.61 1.21-.34 1.84.27.63.86 1.05 1.54 1.12H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </div>
+        </div>
+
+        <div class="mw-workspace">
+          <div class="mw-sidebar">
+            <div class="sb-item active"><span>全部项目</span><span class="cnt">6</span></div>
+            <div class="sb-item"><span>已收藏</span><span class="cnt">2</span></div>
+            <div class="sb-sec">标签</div>
+            <div class="sb-item"><span class="swatch" style="background:#2b7fff"></span><span>工作命令</span><span class="cnt">3</span></div>
+            <div class="sb-item"><span class="swatch" style="background:#5ea500"></span><span>常用片段</span><span class="cnt">2</span></div>
+            <div class="sb-sec">设备</div>
+            <div class="sb-item"><span>MacBook Pro</span></div>
+            <div class="sb-item"><span>iPhone 16 Pro</span></div>
+          </div>
+
+          <div class="mw-list-pane" id="mwListPane"></div>
+          <div class="mw-detail-pane" id="mwDetailPane"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= QUICK PANEL ================= -->
+  <div class="pane-wrap">
+    <div class="pane-caption">
+      <strong>快捷面板（Quick Panel · 380×366）</strong>
+      <span class="badge-pill">底栏一键切换 + 操作菜单 ⌘K</span>
+    </div>
+
+    <div class="qp-stage">
+      <div class="qp-win" id="qpWin">
+        <!-- 48px Search Row (unchanged) -->
+        <div class="qp-search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="qp-input" id="qpInput" placeholder="搜索，或输入 # 标签  / 类型  @ 设备">
+          <button class="qp-fav-btn" id="qpFavBtn" data-tip="仅看已收藏">★</button>
+          <button class="qp-type-btn"><span>全部</span><span class="qp-keycap">⇥</span></button>
+        </div>
+
+        <!-- Scrollable List -->
+        <div class="qp-list" id="qpList"></div>
+
+        <!-- 34px Footer -->
+        <div class="qp-footer">
+          <span class="qp-target-icon">T</span>
+          <span>粘贴到 Terminal</span>
+          <span class="qp-keycap">⏎</span>
+          <span class="qp-foot-spacer"></span>
+
+          <!-- NEW: Sort quick toggle button -->
+          <button class="qp-foot-btn sort-btn" id="qpSortBtn" data-tip="排序：最近使用（点击切换为入库时间）" aria-label="切换排序方式">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5v14M8 5l-3 3M8 5l3 3M16 19V5M16 19l-3-3M16 19l3-3"/></svg>
+          </button>
+
+          <button class="qp-foot-btn" id="qpMultiBtn">多选</button>
+          <button class="qp-foot-btn" id="qpActionsBtn">
+            <span>操作</span>
+            <span class="qp-keycap">⌘K</span>
+          </button>
+        </div>
+
+        <!-- Actions Menu Popup -->
+        <div class="qp-actions-menu" id="qpActionsMenu">
+          <button class="qp-act-row" data-act="paste"><span>粘贴到原应用</span><span class="qp-keycap">⏎</span></button>
+          <button class="qp-act-row" data-act="copy"><span>复制到剪贴板</span><span class="qp-keycap">⌘C</span></button>
+          <div class="qp-act-sep"></div>
+          <button class="qp-act-row highlight" id="qpMenuSortRow" data-act="toggle_sort">
+            <span id="qpMenuSortLabel">排序：切换到入库时间</span>
+          </button>
+          <div class="qp-act-sep"></div>
+          <button class="qp-act-row" data-act="favorite"><span>收藏 / 取消收藏</span><span class="qp-keycap">⌘D</span></button>
+          <button class="qp-act-row" data-act="main"><span>打开主窗口</span><span class="qp-keycap">⌘⇧O</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const CHECK_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+
+const INITIAL_ENTRIES = [
+  {
+    id: 'e1',
+    title: 'go test ./app/desktop/internal/desktopui -run TestHistory',
+    text: 'go test ./app/desktop/internal/desktopui -run TestHistory -count=1',
+    source: 'MacBook Pro',
+    createdDay: '今天',
+    createdTime: '17:42',
+    createdTs: 1000,
+    lastUsedDay: null,
+    lastUsedTime: null,
+    lastUsedTs: 0,
+    fav: false
+  },
+  {
+    id: 'e2',
+    title: 'https://github.com/uniclipboard/unic/pulls',
+    text: 'https://github.com/uniclipboard/unic/pulls?q=is%3Aopen+is%3Apr',
+    source: 'MacBook Pro',
+    createdDay: '今天',
+    createdTime: '16:15',
+    createdTs: 900,
+    lastUsedDay: null,
+    lastUsedTime: null,
+    lastUsedTs: 0,
+    fav: true
+  },
+  {
+    id: 'e3',
+    title: 'UNIC_HOME=/tmp/unicA ./unicd',
+    text: 'UNIC_HOME=/tmp/unicA ./unicd --log-level=debug',
+    source: 'MacBook Pro',
+    createdDay: '昨天',
+    createdTime: '21:18',
+    createdTs: 700,
+    lastUsedDay: '今天',
+    lastUsedTime: '17:50',
+    lastUsedTs: 1100,
+    fav: true
+  },
+  {
+    id: 'e4',
+    title: 'SSH 生产跳板机连接命令',
+    text: 'ssh -J ops@bastion.internal deploy@prod-node-02',
+    source: 'MacBook Pro',
+    createdDay: '昨天',
+    createdTime: '15:04',
+    createdTs: 600,
+    lastUsedDay: null,
+    lastUsedTime: null,
+    lastUsedTs: 0,
+    fav: false
+  },
+  {
+    id: 'e5',
+    title: '会议纪要：历史排序默认按最近使用倒序',
+    text: '1. 双窗口共用一个排序设置，默认按「最近使用」倒序，可切回「入库时间」\n2. 从历史成功复制或粘贴后，原条目移到最前\n3. 未使用过的条目按入库时间参与排序',
+    source: 'iPhone 16 Pro',
+    createdDay: '昨天',
+    createdTime: '11:30',
+    createdTs: 500,
+    lastUsedDay: null,
+    lastUsedTime: null,
+    lastUsedTs: 0,
+    fav: false
+  },
+  {
+    id: 'e6',
+    title: 'rgba(43, 127, 255, 0.14)',
+    text: 'rgba(43, 127, 255, 0.14)',
+    source: 'MacBook Pro',
+    createdDay: '昨天',
+    createdTime: '09:12',
+    createdTs: 400,
+    lastUsedDay: null,
+    lastUsedTime: null,
+    lastUsedTs: 0,
+    fav: false
+  }
+];
+
+let entries = [];
+let sortMode = 'recent_use'; // 'recent_use' | 'created_at'
+let layoutMode = 'list';     // 'list' | 'grid'
+let selectedId = 'e3';
+let qpActiveId = 'e3';
+let qpFavOnly = false;
+let qpQuery = '';
+let lastMovedId = null;
+let useClock = 1200;
+let spotlight = false;
+
+function resetData() {
+  entries = INITIAL_ENTRIES.map(e => ({ ...e }));
+  useClock = 1200;
+  lastMovedId = null;
+  selectedId = sortedEntries()[0]?.id || 'e1';
+  qpActiveId = selectedId;
+  renderAll();
+}
+
+function effectiveDay(e) {
+  if (sortMode === 'recent_use' && e.lastUsedTs > 0) return e.lastUsedDay;
+  return e.createdDay;
+}
+function effectiveTime(e) {
+  if (sortMode === 'recent_use' && e.lastUsedTs > 0) return e.lastUsedTime;
+  return e.createdTime;
+}
+function sortKey(e) {
+  if (sortMode === 'recent_use') return Math.max(e.lastUsedTs, e.createdTs);
+  return e.createdTs;
+}
+function sortedEntries(filterFav = false, q = '') {
+  const kw = q.trim().toLowerCase();
+  return entries
+    .filter(e => (!filterFav || e.fav) && (!kw || e.title.toLowerCase().includes(kw) || e.text.toLowerCase().includes(kw)))
+    .sort((a, b) => sortKey(b) - sortKey(a));
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function setSortMode(mode, fromWhere) {
+  if (sortMode === mode) return;
+  sortMode = mode;
+  lastMovedId = null;
+  renderAll();
+  const label = mode === 'recent_use' ? '最近使用' : '入库时间';
+  showToast(`${fromWhere}已切换为「${label}」，主窗口与快捷面板已同步`);
+}
+
+function useEntry(id, actionLabel) {
+  const item = entries.find(e => e.id === id);
+  if (!item) return;
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  useClock += 10;
+  item.lastUsedTs = useClock;
+  item.lastUsedDay = '今天';
+  item.lastUsedTime = `${hh}:${mm}`;
+  selectedId = id;
+  qpActiveId = id;
+  lastMovedId = id;
+  renderAll();
+  if (sortMode === 'recent_use') {
+    showToast(`已${actionLabel}「${item.title.slice(0, 18)}…」→ 已按最近使用移至最前`);
+  } else {
+    showToast(`已${actionLabel}（当前按入库时间排序，原位置不变）`);
+  }
+  setTimeout(() => { lastMovedId = null; }, 700);
+}
+
+function renderSortControls() {
+  const isDefault = sortMode === 'recent_use';
+  const label = isDefault ? '最近使用' : '入库时间';
+  document.getElementById('sharedStatusText').textContent = `共用排序：${label}`;
+
+  // Main window sort button & menu
+  const mwBtn = document.getElementById('mwSortBtn');
+  mwBtn.classList.toggle('active', !isDefault);
+  mwBtn.classList.toggle('highlight-ring', spotlight);
+  mwBtn.setAttribute('data-tip', `排序：${label}`);
+
+  document.querySelectorAll('#mwSortMenu [data-check]').forEach(el => {
+    el.innerHTML = el.getAttribute('data-check') === sortMode ? CHECK_SVG : '';
+  });
+
+  // Quick panel sort button & action menu
+  const qpBtn = document.getElementById('qpSortBtn');
+  qpBtn.classList.toggle('active', !isDefault);
+  qpBtn.classList.toggle('highlight-ring', spotlight);
+  qpBtn.setAttribute(
+    'data-tip',
+    isDefault ? '排序：最近使用（点击切换为入库时间）' : '排序：入库时间（点击切换为最近使用）'
+  );
+  document.getElementById('qpMenuSortLabel').textContent =
+    isDefault ? '排序：切换到入库时间' : '排序：切换到最近使用';
+}
+
+function renderMainWindow() {
+  const items = sortedEntries();
+  document.getElementById('mwCount').textContent = items.length;
+  if (!items.some(e => e.id === selectedId) && items.length) {
+    selectedId = items[0].id;
+  }
+
+  // Group by effectiveDay
+  const groups = [];
+  for (const e of items) {
+    const day = effectiveDay(e);
+    if (!groups.length || groups[groups.length - 1].day !== day) {
+      groups.push({ day, items: [] });
+    }
+    groups[groups.length - 1].items.push(e);
+  }
+
+  const pane = document.getElementById('mwListPane');
+  pane.innerHTML = '';
+
+  for (const g of groups) {
+    const head = document.createElement('div');
+    head.className = 'group-head';
+    head.innerHTML = `<span>${g.day}</span><span>${g.items.length} 项</span>`;
+    pane.appendChild(head);
+
+    if (layoutMode === 'grid') {
+      const grid = document.createElement('div');
+      grid.className = 'grid-wrap';
+      for (const e of g.items) {
+        const card = document.createElement('div');
+        card.className = 'grid-card' + (e.id === selectedId ? ' selected' : '') + (e.id === lastMovedId ? ' just-moved' : '');
+        const usedBadge = e.lastUsedTs > 0 ? `<span class="used-tag">已用</span>` : '';
+        card.innerHTML = `
+          <div class="row-top">
+            <span class="row-title">${escapeHtml(e.title)}</span>
+            ${usedBadge}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">${escapeHtml(e.text)}</div>
+          <div class="grid-card-foot">
+            <span>${e.source} · ${effectiveTime(e)}</span>
+            <button class="mini-copy" data-copy="${e.id}">复制</button>
+          </div>
+        `;
+        card.addEventListener('click', (ev) => {
+          if (ev.target.closest('[data-copy]')) {
+            ev.stopPropagation();
+            useEntry(e.id, '复制');
+            return;
+          }
+          selectedId = e.id;
+          renderMainWindow();
+        });
+        grid.appendChild(card);
+      }
+      pane.appendChild(grid);
+    } else {
+      for (const e of g.items) {
+        const row = document.createElement('div');
+        row.className = 'list-row' + (e.id === selectedId ? ' selected' : '') + (e.id === lastMovedId ? ' just-moved' : '');
+        const usedBadge = e.lastUsedTs > 0 ? `<span class="used-tag">最近使用</span>` : '';
+        row.innerHTML = `
+          <div class="row-top">
+            <span class="row-title">${escapeHtml(e.title)}</span>
+            ${usedBadge}
+          </div>
+          <div class="row-meta">
+            <span>${e.source}</span>
+            <span>·</span>
+            <span>${effectiveDay(e)} ${effectiveTime(e)}</span>
+          </div>
+        `;
+        row.addEventListener('click', () => {
+          selectedId = e.id;
+          renderMainWindow();
+        });
+        pane.appendChild(row);
+      }
+    }
+  }
+
+  // Detail pane
+  const cur = items.find(e => e.id === selectedId);
+  const detail = document.getElementById('mwDetailPane');
+  if (!cur) { detail.innerHTML = ''; return; }
+  detail.innerHTML = `
+    <div class="detail-head">
+      <div>
+        <div class="detail-title">${escapeHtml(cur.title)}</div>
+        <div class="detail-sub">${cur.source} · 入库于 ${cur.createdDay} ${cur.createdTime}</div>
+      </div>
+      <button class="primary-btn" id="detailCopyBtn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        复制
+      </button>
+    </div>
+    <div class="detail-card">${escapeHtml(cur.text)}</div>
+    <div class="detail-facts">
+      <div>
+        <div class="fact-k">入库时间</div>
+        <div class="fact-v">${cur.createdDay} ${cur.createdTime}</div>
+      </div>
+      <div>
+        <div class="fact-k">最近使用时间（本机持久化）</div>
+        <div class="fact-v">${cur.lastUsedTs > 0 ? `${cur.lastUsedDay} ${cur.lastUsedTime}` : '尚未使用（按入库时间参与排序）'}</div>
+      </div>
+    </div>
+  `;
+  document.getElementById('detailCopyBtn').addEventListener('click', () => useEntry(cur.id, '复制'));
+}
+
+function renderQuickPanel() {
+  const items = sortedEntries(qpFavOnly, qpQuery);
+  if (!items.some(e => e.id === qpActiveId) && items.length) {
+    qpActiveId = items[0].id;
+  }
+  const list = document.getElementById('qpList');
+  list.innerHTML = '';
+  for (const e of items) {
+    const row = document.createElement('div');
+    row.className = 'qp-row' + (e.id === qpActiveId ? ' active' : '') + (e.id === lastMovedId ? ' just-moved' : '');
+    const usedBadge = e.lastUsedTs > 0 ? `<span class="used-tag">已用</span>` : '';
+    row.innerHTML = `
+      <div class="qp-row-main">
+        <div class="qp-row-title">${escapeHtml(e.title)}</div>
+        <div class="qp-row-sub">
+          <span>${e.source}</span>
+          <span>·</span>
+          <span>${effectiveDay(e)} ${effectiveTime(e)}</span>
+          ${usedBadge}
+        </div>
+      </div>
+      <span class="qp-paste-hint">粘贴 ⏎</span>
+    `;
+    row.addEventListener('mouseenter', () => {
+      qpActiveId = e.id;
+      list.querySelectorAll('.qp-row').forEach(r => r.classList.remove('active'));
+      row.classList.add('active');
+    });
+    row.addEventListener('click', () => useEntry(e.id, '粘贴'));
+    list.appendChild(row);
+  }
+}
+
+function renderAll() {
+  renderSortControls();
+  renderMainWindow();
+  renderQuickPanel();
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+/* ================= Events ================= */
+// Theme toggle
+document.getElementById('themeSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  document.documentElement.setAttribute('data-theme', btn.dataset.val);
+  document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('active', b === btn));
+});
+
+// Width toggle
+document.getElementById('widthSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const mw = document.getElementById('mainWin');
+  mw.classList.remove('compact', 'narrow');
+  if (btn.dataset.val !== 'wide') mw.classList.add(btn.dataset.val);
+  document.querySelectorAll('#widthSeg button').forEach(b => b.classList.toggle('active', b === btn));
+});
+
+// Layout toggle (list / grid)
+document.getElementById('layoutSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  layoutMode = btn.dataset.layout;
+  document.getElementById('mainWin').classList.toggle('is-grid', layoutMode === 'grid');
+  document.querySelectorAll('#layoutSeg button').forEach(b => b.classList.toggle('active', b === btn));
+  renderMainWindow();
+});
+
+// Spotlight toggle
+document.getElementById('spotlightBtn').addEventListener('click', (e) => {
+  spotlight = !spotlight;
+  e.currentTarget.textContent = spotlight ? '取消高亮' : '高亮切换按钮';
+  renderSortControls();
+});
+
+// Reset
+document.getElementById('resetBtn').addEventListener('click', () => {
+  resetData();
+  showToast('演示数据已重置');
+});
+
+// Main window sort menu
+const mwSortBtn = document.getElementById('mwSortBtn');
+const mwSortMenu = document.getElementById('mwSortMenu');
+mwSortBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  mwSortMenu.classList.toggle('open');
+  qpActionsMenu.classList.remove('open');
+});
+mwSortMenu.addEventListener('click', (e) => {
+  const item = e.target.closest('[data-sort]');
+  if (!item) return;
+  mwSortMenu.classList.remove('open');
+  setSortMode(item.dataset.sort, '主窗口');
+});
+
+// Quick panel sort toggle (one-click flip)
+document.getElementById('qpSortBtn').addEventListener('click', () => {
+  const next = sortMode === 'recent_use' ? 'created_at' : 'recent_use';
+  setSortMode(next, '快捷面板');
+  document.getElementById('qpInput').focus();
+});
+
+// Quick panel favorites & search
+document.getElementById('qpFavBtn').addEventListener('click', (e) => {
+  qpFavOnly = !qpFavOnly;
+  e.currentTarget.classList.toggle('active', qpFavOnly);
+  renderQuickPanel();
+  document.getElementById('qpInput').focus();
+});
+document.getElementById('qpInput').addEventListener('input', (e) => {
+  qpQuery = e.target.value;
+  renderQuickPanel();
+});
+
+// Quick panel actions menu
+const qpActionsBtn = document.getElementById('qpActionsBtn');
+const qpActionsMenu = document.getElementById('qpActionsMenu');
+qpActionsBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  qpActionsMenu.classList.toggle('open');
+  mwSortMenu.classList.remove('open');
+});
+qpActionsMenu.addEventListener('click', (e) => {
+  const row = e.target.closest('[data-act]');
+  if (!row) return;
+  qpActionsMenu.classList.remove('open');
+  const act = row.dataset.act;
+  if (act === 'toggle_sort') {
+    const next = sortMode === 'recent_use' ? 'created_at' : 'recent_use';
+    setSortMode(next, '快捷面板操作菜单');
+  } else if (act === 'paste' || act === 'copy') {
+    useEntry(qpActiveId, act === 'paste' ? '粘贴' : '复制');
+  } else {
+    showToast(`已触发「${row.textContent.trim()}」`);
+  }
+  document.getElementById('qpInput').focus();
+});
+
+// Close popups on outside click
+document.addEventListener('click', () => {
+  mwSortMenu.classList.remove('open');
+  qpActionsMenu.classList.remove('open');
+});
+
+resetData();
+</script>
+</body>
+</html>

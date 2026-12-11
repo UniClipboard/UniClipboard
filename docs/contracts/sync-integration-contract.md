@@ -145,7 +145,7 @@ No loop-freedom or single-history-entry guarantee is made for multiple gateways,
 The first implementation uses the existing external-channel profile and
 supports bounded text and image representations. The generic local channel
 registration and live authorization method are documented in the
-[local service contract](local-service-contract.md#local-external-channel-registration)
+[local service contract](local-service-plugins-contract.md#local-external-channel-registration)
 and [backend RPC contract](sync-backend-contract.md).
 The remaining requirements below describe the target profile.
 

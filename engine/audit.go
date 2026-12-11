@@ -819,7 +819,7 @@ func (e *Engine) peerTransportPath(backendID PluginID, peerID string) string {
 	return fallback
 }
 
-func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, route TransportRoute) string {
+func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, route TransportRoute, selectedPath ...string) string {
 	if e.audit == nil || traceID == "" || attemptID == "" || route == "" {
 		return ""
 	}
@@ -851,7 +851,12 @@ func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, 
 	}
 	var transportPath string
 	if routeName == "p2p" && k.kind == TargetDevice {
-		transportPath = e.peerTransportPath(k.backend, k.id)
+		if len(selectedPath) != 0 {
+			transportPath = selectedPath[0]
+		}
+		if transportPath == "" {
+			transportPath = e.peerTransportPath(k.backend, k.id)
+		}
 	}
 	e.audit.UpsertTarget(traceID, attemptID, tg)
 	e.audit.AppendStep(traceID, audit.StepRecord{
@@ -982,9 +987,9 @@ func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID Operatio
 	routeName := applyTargetRouteOutcome(&tg, t.TransportRoute, t.TargetKind, t.State, rs)
 	var transportPath string
 	if routeName == "p2p" && k.kind == TargetDevice {
-		transportPath = e.peerTransportPath(k.backend, k.id)
-		if !isKnownTransportPath(transportPath) && isKnownTransportPath(cachedPath) {
-			transportPath = cachedPath
+		transportPath = cachedPath
+		if transportPath == "" {
+			transportPath = e.peerTransportPath(k.backend, k.id)
 		}
 	}
 	e.audit.UpsertTarget(traceID, attemptID, tg)
@@ -1076,7 +1081,7 @@ func (e *Engine) auditRecordOpFinished(traceID, attemptID string, op Operation) 
 
 // auditRecordReceiveRejected records a header-only rejection. No content was
 // admitted, so there is no history ID or received body to attach to the trace.
-func (e *Engine) auditRecordReceiveRejected(peer string, backend PluginID, kind DiagnosticContentKind, size int64, fileCount int, reason string) {
+func (e *Engine) auditRecordReceiveRejected(peer string, backend PluginID, route TransportRoute, kind DiagnosticContentKind, size int64, fileCount int, reason string) {
 	gen := e.auditGeneration()
 	if gen == 0 || e.audit == nil {
 		return
@@ -1100,7 +1105,7 @@ func (e *Engine) auditRecordReceiveRejected(peer string, backend PluginID, kind 
 		Stage: audit.StageCapture, Type: audit.StepReceiveRejected,
 		Status: audit.StepBlocked, AtMs: nowMs, ActorID: peer,
 		ReasonCode: reason,
-		Meta:       &audit.StepMeta{BackendID: string(backend), ContentType: ct, SizeBytes: &size, ItemCount: &fileCount},
+		Meta:       &audit.StepMeta{BackendID: string(backend), Route: string(route), ContentType: ct, SizeBytes: &size, ItemCount: &fileCount},
 	})
 }
 
@@ -1108,7 +1113,8 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 	if t.auditGen == 0 || t.auditGen != e.auditGeneration() {
 		return ""
 	}
-	nowMs := time.Now().UnixMilli()
+	now := time.Now()
+	nowMs := now.UnixMilli()
 	origin := "remote"
 	entryType := "receive"
 	if t.ephemeral {
@@ -1155,7 +1161,7 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		Type:       audit.StepReceiveAdmitted,
 		Status:     audit.StepOK,
 		AtMs:       nowMs,
-		DurationMs: max(0, nowMs-t.started.UnixMilli()),
+		DurationMs: max(0, now.Sub(t.started).Milliseconds()),
 		ActorID:    actor,
 		Meta: &audit.StepMeta{
 			BackendID:       string(t.backend),
@@ -1253,7 +1259,7 @@ func mapEngineCodeToReason(code Code) string {
 		return audit.ReasonCancelled
 	case CodeSourceChanged:
 		return audit.ReasonSourceChanged
-	case CodeUnavailable, CodeSuspended:
+	case CodeUnavailable, CodeSuspended, CodeLANUnreachable:
 		return audit.ReasonTransportError
 	default:
 		return audit.ReasonUnknown

@@ -95,6 +95,12 @@ func normalizeSearch(q HistorySearchQuery) (HistorySearchQuery, *Error) {
 	if q.CreatedFromMs < 0 || q.CreatedBeforeMs < 0 || (q.CreatedFromMs > 0 && q.CreatedBeforeMs > 0 && q.CreatedFromMs >= q.CreatedBeforeMs) {
 		return bad()
 	}
+	if q.Sort == "" {
+		q.Sort = HistorySearchSortCreatedAt
+	}
+	if q.Sort != HistorySearchSortCreatedAt && q.Sort != HistorySearchSortRecentUse {
+		return bad()
+	}
 	return q, nil
 }
 func searchKey(v any) string {
@@ -103,7 +109,15 @@ func searchKey(v any) string {
 	return hex.EncodeToString(s[:])
 }
 func (q HistorySearchQuery) toStoreSearch() store.SearchFilter {
-	f := store.SearchFilter{HistoryFilter: store.HistoryFilter{Tags: q.Tags, FromMs: q.CreatedFromMs, BeforeMs: q.CreatedBeforeMs}, Terms: q.TextTerms, TagAny: q.TagMatch == "any", Extensions: q.Extensions}
+	f := store.SearchFilter{
+		Tags:       q.Tags,
+		FromMs:     q.CreatedFromMs,
+		BeforeMs:   q.CreatedBeforeMs,
+		Terms:      q.TextTerms,
+		TagAny:     q.TagMatch == "any",
+		Extensions: q.Extensions,
+		Sort:       string(q.Sort),
+	}
 	for _, t := range q.Types {
 		f.Types = append(f.Types, string(t))
 	}
@@ -172,7 +186,11 @@ func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (H
 	if len(hits) > limit {
 		hits = hits[:limit]
 		last := hits[limit-1].Item
-		page.NextCursor = e.hist.seal(cursorPayload{Inst: e.instance, Filter: key, Upper: read.Upper, After: last.Seq, AfterTime: last.OrderMs})
+		afterTime := last.OrderMs
+		if q.Sort == HistorySearchSortRecentUse {
+			afterTime = last.RecentUseOrderMs()
+		}
+		page.NextCursor = e.hist.seal(cursorPayload{Inst: e.instance, Filter: key, Upper: read.Upper, After: last.Seq, AfterTime: afterTime})
 	}
 	for _, h := range hits {
 		p := searchPreview(h.Preview, q.TextTerms)

@@ -52,6 +52,7 @@ const (
 	IconSettings     IconName = "settings"
 	IconShield       IconName = "shield"
 	IconSidebar      IconName = "sidebar"
+	IconSort         IconName = "sort"
 	IconSun          IconName = "sun"
 	IconTablet       IconName = "tablet"
 	IconTag          IconName = "tag"

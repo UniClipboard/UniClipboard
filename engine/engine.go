@@ -488,6 +488,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		}
 		return asError(err)
 	}
+	e.reconcileLAN(false)
 	e.notifyObservers(plugin.EventAppStarted, "")
 	e.logf(slog.LevelInfo, "engine started")
 	return nil
@@ -528,6 +529,7 @@ func (e *Engine) startRun(ctx context.Context) error {
 	}
 	e.enrich.start(runCtx)
 	close(done) // the backends own their goroutines; the run context only bounds engine work
+	e.reconcileLAN(false)
 	e.syncPeerStates()
 	e.relay.reconcile()
 	return nil
@@ -568,6 +570,11 @@ func (e *Engine) stopRun(ctx context.Context) error {
 	e.runCancel = nil
 	e.runtimeGeneration.Store(0)
 	e.netUp = false
+	for _, b := range e.peerProcs {
+		if b.lan != nil {
+			b.lan.stop(false)
+		}
+	}
 	e.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -814,6 +821,7 @@ func (e *Engine) NotifyNetworkChanged(ctx context.Context) error {
 	e.mu.Lock()
 	e.netGen++
 	e.mu.Unlock()
+	e.reconcileLAN(true)
 	e.syncPeerStates()
 	return nil
 }

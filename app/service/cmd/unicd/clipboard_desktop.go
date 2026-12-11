@@ -61,7 +61,7 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 			ready = make(chan struct{})
 			go func() {
 				defer close(stopped)
-				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n.ImportAdapterContent, n.CompleteAdapterRead)
+				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n.ImportAdapterContent, n.CompleteAdapterRead, n.Diagnostics().Logger())
 			}()
 		}
 		awaitReady := ready

@@ -73,6 +73,7 @@ const mapping={
   "sun": "RiSunLine",
   "tag": "RiPriceTag3Line",
   "arrowUpCircle": "RiArrowUpCircleLine",
+  "arrowUpDown": "RiArrowUpDownLine",
   "checkCircle": "RiCheckboxCircleLine",
   "warning": "RiErrorWarningLine",
   "xCircle": "RiCloseCircleLine",

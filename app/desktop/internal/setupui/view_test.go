@@ -14,33 +14,137 @@ func TestWelcomeShowcaseScenes(t *testing.T) {
 	begun := 0
 	view := ui.NewTesterWith(func(c *ui.Context) {
 		Render(c, Model{Stage: "welcome", Found: true}, &fields, Actions{Begin: func() { begun++ }})
-	}, 780, 540, ui.TesterOptions{})
+	}, 920, 600, ui.TesterOptions{})
 
-	if _, ok := view.AccessByRole(ui.RoleText, "欢迎使用 Unic"); !ok {
-		t.Fatal("welcome heading missing")
+	if _, ok := view.AccessByRole(ui.RoleText, "一切就绪"); !ok {
+		t.Fatal("welcome ready heading missing")
 	}
-	if _, ok := view.AccessByRole(ui.RoleText, "VS Code · 刚刚复制"); !ok {
-		t.Fatal("default pipeline scene missing")
+	// Users must step through the onboarding pages; "开始使用" is absent on page 0.
+	if _, ok := view.AccessByRole(ui.RoleButton, "开始使用"); ok {
+		t.Fatal("begin button should not be shown on page 0 before finishing onboarding")
 	}
-	if err := view.Click("插件与动作"); err != nil {
-		t.Fatalf("switch to actions scene: %v", err)
+
+	// Step through all 6 core feature pages via "继续".
+	expectedTitles := []string{
+		"多设备同步，跨网也可用",
+		"横跨 6 端，全平台可用",
+		"Quick Panel，追求高效",
+		"悬浮模式，复制堆叠粘贴出栈",
+		"插件系统，定制剪贴板",
+		"隐私与透明，清清楚楚",
 	}
-	view.Frame()
-	if _, ok := view.AccessByRole(ui.RoleText, "临时分享"); !ok {
-		t.Fatal("actions scene temporary share missing")
+	for i, want := range expectedTitles {
+		if err := view.Click("继续"); err != nil {
+			t.Fatalf("advance to page %d: %v", i+1, err)
+		}
+		view.Frame()
+		if _, ok := view.AccessByRole(ui.RoleText, want); !ok {
+			t.Fatalf("page %d heading %q missing", i+1, want)
+		}
+		if i == 1 {
+			if err := view.Click("CLI"); err != nil {
+				t.Fatalf("click CLI satellite on page 2: %v", err)
+			}
+			view.Frame()
+		}
+		if i == 4 {
+			if err := view.Click("本地 OCR"); err != nil {
+				t.Fatalf("click OCR plugin chip on page 5: %v", err)
+			}
+			view.Frame()
+		}
 	}
-	if err := view.Click("跨端直连"); err != nil {
-		t.Fatalf("switch to sync scene: %v", err)
-	}
-	view.Frame()
-	if _, ok := view.AccessByRole(ui.RoleText, "Tailcat 端到端加密 · 免云账号"); !ok {
-		t.Fatal("sync scene tailcat badge missing")
-	}
+
+	// Final page primary CTA dispatches Begin.
 	if err := view.Click("开始使用"); err != nil {
-		t.Fatalf("click begin: %v", err)
+		t.Fatalf("click final begin: %v", err)
 	}
 	if begun != 1 {
-		t.Fatalf("begin action count = %d, want 1", begun)
+		t.Fatalf("final begin action count = %d, want 1", begun)
+	}
+
+	// Step back via "上一步".
+	if err := view.Click("上一步"); err != nil {
+		t.Fatalf("click prev: %v", err)
+	}
+	view.Frame()
+	if _, ok := view.AccessByRole(ui.RoleText, "插件系统，定制剪贴板"); !ok {
+		t.Fatal("did not return to plugins page")
+	}
+}
+
+func TestWelcomeMigrationPromptModal(t *testing.T) {
+	fields := Fields{}
+	confirmed, skipped := 0, 0
+	view := ui.NewTesterWith(func(c *ui.Context) {
+		Render(c, Model{Stage: "welcome", Found: true, Source: "/synthetic/v1", MigrationPromptOpen: true}, &fields, Actions{
+			ConfirmMigration: func() { confirmed++ },
+			SkipMigration:    func() { skipped++ },
+		})
+	}, 920, 600, ui.TesterOptions{})
+
+	if !view.HasText("检测到 Unic v1 数据") {
+		t.Fatalf("v1 migration prompt title missing: %v", view.Texts())
+	}
+	if err := view.Click("迁移旧数据"); err != nil {
+		t.Fatalf("click confirm migration: %v", err)
+	}
+	if confirmed != 1 {
+		t.Fatalf("confirmed = %d, want 1", confirmed)
+	}
+
+	viewSkip := ui.NewTesterWith(func(c *ui.Context) {
+		Render(c, Model{Stage: "welcome", Found: true, Source: "/synthetic/v1", MigrationPromptOpen: true}, &fields, Actions{
+			ConfirmMigration: func() { confirmed++ },
+			SkipMigration:    func() { skipped++ },
+		})
+	}, 920, 600, ui.TesterOptions{})
+
+	if err := viewSkip.Click("暂不迁移，直接进入"); err != nil {
+		t.Fatalf("click skip migration: %v", err)
+	}
+	if skipped != 1 {
+		t.Fatalf("skipped = %d, want 1", skipped)
+	}
+}
+
+func TestScreenBeginPromptsBeforeMigration(t *testing.T) {
+	entered := 0
+	discarded := false
+	s := &Screen{
+		model: Model{Stage: "welcome", Found: true, Source: "/synthetic/v1"},
+		enter: func(discard bool) {
+			entered++
+			discarded = discard
+		},
+	}
+
+	// Found v1 -> opens confirmation modal instead of jumping straight into migration.
+	s.begin()
+	if !s.model.MigrationPromptOpen {
+		t.Fatal("expected MigrationPromptOpen=true when v1 data is found")
+	}
+	if s.model.Stage != "welcome" || entered != 0 {
+		t.Fatalf("stage=%q entered=%d, want welcome and 0", s.model.Stage, entered)
+	}
+
+	// Choosing "skip" closes modal and enters the main app directly.
+	s.skipMigration()
+	if s.model.MigrationPromptOpen {
+		t.Fatal("expected MigrationPromptOpen=false after skipMigration")
+	}
+	if entered != 1 || !discarded {
+		t.Fatalf("entered=%d discarded=%v, want 1 and true", entered, discarded)
+	}
+
+	// When no v1 data is found, begin enters the app directly without prompting.
+	sNoV1 := &Screen{
+		model: Model{Stage: "welcome", Found: false},
+		enter: func(bool) { entered++ },
+	}
+	sNoV1.begin()
+	if sNoV1.model.MigrationPromptOpen || entered != 2 {
+		t.Fatalf("prompt=%v entered=%d, want false and 2", sNoV1.model.MigrationPromptOpen, entered)
 	}
 }
 

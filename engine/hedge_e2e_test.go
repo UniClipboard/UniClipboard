@@ -75,6 +75,10 @@ func (t labNet) Listen(ctx context.Context) (net.Listener, error) {
 	return labListener{l}, nil
 }
 
+// Path selects the direct-P2P branch for the sessions under fault injection.
+// The underlying Tailcat transport still uses the fixture's local DERP server.
+func (labNet) Path(net.Conn, bool) string { return "direct" }
+
 func (t labNet) ProbePath(ctx context.Context, conn net.Conn, outgoing bool) string {
 	if p := phaseActive.Load(); p != nil && p.scenario == "phase2_high_rtt" {
 		p.mu.Lock()
@@ -415,6 +419,7 @@ func TestPhase1EngineNode(t *testing.T) {
 		instance.Plugin = &legacyTailcat{builtin}
 	}
 	settings := DefaultSettings()
+	settings.Sync.LanDirect.Enabled = false
 	var cli *relayclient.Client
 	if !sender || os.Getenv("UNIC_0042_NO_RELAY") == "" {
 		base := http.DefaultTransport.(*http.Transport).Clone()

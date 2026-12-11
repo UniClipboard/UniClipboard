@@ -387,7 +387,7 @@ var portableSettingLabels = map[string]string{
 	"logging.level": "本机日志等级", "telemetry.enabled": "发送使用数据与诊断", "telemetry.logs.enabled": "上传诊断日志", "telemetry.logs.level": "上传日志等级",
 	"telemetry.metrics.enabled": "上传性能指标", "telemetry.traces.enabled": "上传采样追踪", "telemetry.analytics.enabled": "上传匿名使用事件",
 	"sync.enabled": "启用同步", "sync.automatic": "自动同步", "sync.on_restore": "使用历史时同步", "sync.files": "同步文件", "sync.directories.automatic": "自动同步目录",
-	"sync.cross_network_file_max_bytes": "跨网文件同步上限", "sync.lan_direct.enabled": "局域网大文件直传",
+	"sync.cross_network_file_max_bytes": "跨网文件同步上限", "sync.lan_direct.enabled": "局域网直传",
 	"history.auto_cleanup": "自动清理历史", "history.retention_days": "历史保留时间", "history.max_items": "最大历史条目数",
 	"storage.max_bytes": "应用存储上限",
 }

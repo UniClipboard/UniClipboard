@@ -3,7 +3,9 @@ package desktopui
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"image/png"
 	"os"
@@ -14,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -435,6 +438,84 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 
 // Exercise the production audit workspace and local API with an isolated unicd.
 // The export destination stands in for the native save dialog.
+// Audit management needs one trace and a service restart. Its fixture has its
+// own deadline so earlier history, preview, and send work cannot expire it.
+func scenarioAuditManagement(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	defer cancel()
+	private, err := os.MkdirTemp("/tmp", "uaudit-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	checks := []string{}
+	receipt := map[string]any{"native_ui": false, "renderer": "software", "system_clipboard": false}
+	defer func() {
+		if err := os.RemoveAll(private); err != nil {
+			t.Error(err)
+		}
+		writeLiveServiceReceipt(t, receipt, checks)
+	}()
+
+	exe := filepath.Join(private, "unicd")
+	buildLiveDaemon(ctx, t, exe)
+	binary, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(binary)
+	receipt["unicd_sha256"] = hex.EncodeToString(hash[:])
+	home := filepath.Join(private, "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const config = "[telemetry]\nenabled=false\n[sync]\nenabled=false\n[desktop]\nlanguage=\"zh-CN\"\n"
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	client := api.NewClient(filepath.Join(home, "unic.sock"))
+	serviceReady := func() bool {
+		_, err := client.Status(ctx)
+		return err == nil
+	}
+	stop := startLiveDaemon(ctx, t, exe, home)
+	defer stop()
+	waitLiveService(ctx, t, "Audit Log service startup", serviceReady)
+	if _, err := client.Submit(ctx, api.SubmitInput{
+		RequestID: "audit-management",
+		Snapshot:  clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte("Audit Log acceptance")}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	desktop := NewDesktop(ctx, client)
+	defer desktop.Close()
+	spin := func(label string, ready func() bool) {
+		t.Helper()
+		waitLiveService(ctx, t, label, func() bool {
+			desktop.d.live.poll(desktop.d)
+			return ready()
+		})
+	}
+	spin("Audit Log Desktop settings", func() bool {
+		return desktop.d.live.loaded && desktop.d.currentLanguage() == "zh-CN"
+	})
+	auditClearID, auditCSV := checkAuditManagement(t, ctx, desktop, client, spin)
+	exportHash := sha256.Sum256(auditCSV)
+	receipt["audit_export_sha256"] = hex.EncodeToString(exportHash[:])
+	receipt["audit_clear_trace_id"] = auditClearID
+	checks = append(checks, "Audit Log exports the selected trace as CSV; retention updates in place; cancel preserves audit data; confirm clears audit and shows its receipt")
+
+	stop()
+	stopRestarted := startLiveDaemon(ctx, t, exe, home)
+	defer stopRestarted()
+	waitLiveService(ctx, t, "Audit Log service restart", serviceReady)
+	retainedAudit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{TraceID: auditClearID})
+	if err != nil || retainedAudit.Availability.RetentionDays != 7 || len(retainedAudit.Traces) != 1 || retainedAudit.Traces[0].TraceID != auditClearID {
+		t.Fatalf("clear receipt or retention missing after restart: %v", err)
+	}
+	checks = append(checks, "audit retention and clear receipt survive service restart")
+}
+
 func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, client *api.Client, spin func(string, func() bool)) (string, []byte) {
 	t.Helper()
 	d := desktop.d

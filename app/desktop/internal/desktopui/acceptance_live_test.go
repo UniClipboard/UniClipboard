@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ import (
 // opens a native window or accesses the system clipboard. Settings menus use
 // the software tester; history and color projection use the production binding.
 func scenarioDesktopLiveData(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	root, err := filepath.Abs("../../../..")
 	if err != nil {
@@ -79,25 +80,9 @@ func scenarioDesktopLiveData(t *testing.T) {
 		}
 	}
 	receipt["source_sha256"] = sources
-	defer func() {
-		receipt["checks"] = checks
-		receipt["passed"] = !t.Failed()
-		if out := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"); out != "" {
-			b, _ := json.MarshalIndent(receipt, "", "  ")
-			if e := os.MkdirAll(filepath.Dir(out), 0700); e != nil {
-				t.Error(e)
-			}
-			if e := os.WriteFile(out, b, 0600); e != nil {
-				t.Error(e)
-			}
-		}
-	}()
+	defer func() { writeLiveServiceReceipt(t, receipt, checks) }()
 	exe := filepath.Join(private, "unicd")
-	build := exec.CommandContext(ctx, "go", "build", "-race", "-o", exe, "./app/service/cmd/unicd")
-	build.Dir = root
-	if out, e := build.CombinedOutput(); e != nil {
-		t.Fatalf("build: %v\n%s", e, out)
-	}
+	buildLiveDaemon(ctx, t, exe)
 	binary, e := os.ReadFile(exe)
 	if e != nil {
 		t.Fatal(e)
@@ -110,27 +95,8 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if e = os.WriteFile(filepath.Join(home, "config.toml"), []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	env := []string{}
-	for _, v := range os.Environ() {
-		if !strings.HasPrefix(v, "UNIC_") {
-			env = append(env, v)
-		}
-	}
-	var logs bytes.Buffer
-	cmd := exec.CommandContext(ctx, exe)
-	cmd.Env = append(slices.Clone(env), "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
-	cmd.Stdout = &logs
-	cmd.Stderr = &logs
-	if e = cmd.Start(); e != nil {
-		t.Fatal(e)
-	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		if t.Failed() {
-			t.Log(logs.String())
-		}
-	}()
+	stop := startLiveDaemon(ctx, t, exe, home)
+	defer stop()
 	client := api.NewClient(filepath.Join(home, "unic.sock"))
 	sendInputs := make(chan api.SubmitInput, 2)
 	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
@@ -159,14 +125,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	})
 	wait := func(label string, f func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
-		for time.Now().Before(deadline) {
-			if f() {
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		t.Fatalf("timeout: %s", label)
+		waitLiveService(ctx, t, label, f)
 	}
 	wait("service", func() bool { _, e := client.Status(ctx); return e == nil })
 	desktop := NewDesktop(ctx, client)
@@ -634,12 +593,8 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if e = os.WriteFile(filepath.Join(peerHome, "config.toml"), []byte("device_name = \"验收设备\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	peer := exec.CommandContext(ctx, exe)
-	peer.Env = append(slices.Clone(env), "UNIC_HOME="+peerHome, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
-	if e = peer.Start(); e != nil {
-		t.Fatal(e)
-	}
-	defer func() { _ = peer.Process.Kill(); _ = peer.Wait() }()
+	stopPeer := startLiveDaemon(ctx, t, exe, peerHome)
+	defer stopPeer()
 	remote := api.NewClient(filepath.Join(peerHome, "unic.sock"))
 	wait("peer", func() bool { _, e := remote.Status(ctx); return e == nil })
 	var ticket string
@@ -763,25 +718,14 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	d.page, d.pluginSettings = "history", builtinPluginSettings{}
 	checks = append(checks, "processor failure policy dropdown chooses inherit/continue/block through the BoardUI menu and persists each choice")
-	auditClearID, auditCSV := checkAuditManagement(t, ctx, desktop, client, spin)
-	receipt["audit_export_sha256"] = hash(auditCSV)
-	receipt["audit_clear_trace_id"] = auditClearID
-	checks = append(checks, "Audit Log exports the selected trace as CSV; retention updates in place; cancel preserves audit data; confirm clears audit and shows its receipt")
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
+	stop()
 	spin("disconnect", func() bool { return !d.live.connected })
 	checks = append(checks, "service disconnect is visible without setup or unlock")
 	if d.live.foregroundLoading {
 		t.Fatal("background disconnect changed foreground loading")
 	}
-	restarted := exec.CommandContext(ctx, exe)
-	restarted.Env = cmd.Env
-	restarted.Stdout = &logs
-	restarted.Stderr = &logs
-	if err := restarted.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = restarted.Process.Kill(); _ = restarted.Wait() }()
+	stopRestarted := startLiveDaemon(ctx, t, exe, home)
+	defer stopRestarted()
 	defer func() {
 		if t.Failed() {
 			_, statusErr := client.Status(ctx)
@@ -795,11 +739,79 @@ func scenarioDesktopLiveData(t *testing.T) {
 		return d.live.connected && !d.live.loading && d.live.readError == "" && len(d.entries) == 55
 	})
 	checks = append(checks, "real service restart recovers authoritative history without foreground loading")
-	retainedAudit, e := client.ListAuditTraces(ctx, engine.AuditListQuery{TraceID: auditClearID})
-	if e != nil || retainedAudit.Availability.RetentionDays != 7 || len(retainedAudit.Traces) != 1 || retainedAudit.Traces[0].TraceID != auditClearID {
-		t.Fatalf("clear receipt or retention missing after restart: %v", e)
+}
+
+func buildLiveDaemon(ctx context.Context, t *testing.T, exe string) {
+	t.Helper()
+	args := []string{"build"}
+	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
+		args = append(args, "-race")
 	}
-	checks = append(checks, "audit retention and clear receipt survive service restart")
+	build := exec.CommandContext(ctx, "go", append(args, "-o", exe, "./app/service/cmd/unicd")...)
+	build.Dir = "../../../.."
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build unicd: %v\n%s", err, out)
+	}
+}
+
+func startLiveDaemon(ctx context.Context, t *testing.T, exe, home string) func() {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, exe)
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(v, "UNIC_") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
+	cmd.Env = append(cmd.Env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
+	var logs bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &logs, &logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	return sync.OnceFunc(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		if t.Failed() {
+			t.Log(logs.String())
+		}
+	})
+}
+
+func waitLiveService(ctx context.Context, t *testing.T, label string, ready func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if err := ctx.Err(); err != nil {
+			t.Fatalf("%s: fixture deadline: %v", label, err)
+		}
+		if ready() {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("timeout: %s", label)
+}
+
+func writeLiveServiceReceipt(t *testing.T, receipt map[string]any, checks []string) {
+	t.Helper()
+	out := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT")
+	if out == "" {
+		return
+	}
+	receipt["checks"] = checks
+	receipt["passed"] = !t.Failed()
+	b, err := json.MarshalIndent(receipt, "", "  ")
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
+		t.Error(err)
+		return
+	}
+	if err := os.WriteFile(out, b, 0o600); err != nil {
+		t.Error(err)
+	}
 }
 
 type historySendTransport func(*http.Request) (*http.Response, error)

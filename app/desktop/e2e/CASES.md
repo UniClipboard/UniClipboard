@@ -5,6 +5,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 
 | Case | Mode | Env | Purpose |
 |---|---|---|---|
+| [audit-management](cases/audit-management.txtar) | process | isolated | Verify Audit Log export, retention, clear confirmation, and receipt persistence through a real service. |
 | [audit-perf-clock-rollback](cases/audit-perf-clock-rollback.txtar) | process | isolated | Verify monotonic performance lifetimes when an isolated unic_e2e service simulates a 60-second wall-clock rollback without changing the host clock. |
 | [audit-perf-cue-background](cases/audit-perf-cue-background.txtar) | process | isolated | Verify CPU and memory attribution with real service and Desktop role processes while no native window is open. |
 | [audit-perf-persistence](cases/audit-perf-persistence.txtar) | process | isolated | Verify raw performance history and GUI-free sessions persist in the shared audit store. |

@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +19,28 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
 )
+
+func TestSharedPublicationFailureClassifiesRecipient(t *testing.T) {
+	pending := &relayclient.Error{Status: http.StatusServiceUnavailable, Code: "unavailable"}
+	for _, tc := range []struct {
+		reason string
+		err    error
+		want   Code
+	}{
+		{reason: "forbidden", want: CodePermissionDenied},
+		{reason: "payload_too_large", want: CodeLimitExceeded},
+		{reason: "mailbox_full", err: pending, want: CodeResourceExhausted},
+		{reason: "already_exists", want: CodeConflict},
+		{reason: "expired", want: CodeResourceExpired},
+		{reason: "excluded", want: CodeCancelled},
+		{want: CodeUnavailable},
+		{err: pending, want: CodeUnavailable},
+	} {
+		if got := code(sharedPublicationFailure(tc.reason, tc.err)); got != tc.want {
+			t.Errorf("reject reason %q with publication error %v = %s, want %s", tc.reason, tc.err, got, tc.want)
+		}
+	}
+}
 
 func TestRelaySharedWorkerE2E(t *testing.T) {
 	ready := os.Getenv("UNIC_SHARED_RELAY_WORKER_READY")
@@ -37,7 +61,10 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 	t.Cleanup(transport.CloseIdleConnections)
 	relayConfig, err := workerRelayConfig(transport, ready, keyPath)
 	labMust(t, err)
-	faults := &sharedWorkerFaults{base: relayConfig.HTTPClient.Transport}
+	resumeCommit := make(chan struct{})
+	releaseCommit := sync.OnceFunc(func() { close(resumeCommit) })
+	defer releaseCommit()
+	faults := &sharedWorkerFaults{base: relayConfig.HTTPClient.Transport, resumeCommit: resumeCommit}
 	controlHTTP := *relayConfig.HTTPClient
 	controlHTTP.Transport = faults
 	relayConfig.HTTPClient = &controlHTTP
@@ -101,6 +128,10 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 		defer func() { _ = sender.ReleaseContent(ctx, lease.LeaseID) }()
 		res, err := sender.CommitContent(ctx, CommitRequest{RequestID: RequestID(name), LeaseID: lease.LeaseID, DeviceIDs: ids})
 		labMust(t, err)
+		if name == "shared.bin" {
+			verifySharedIntermediateProgress(t, sender, res.OperationID, ids)
+			releaseCommit()
+		}
 		op := waitSend(t, sender, res.OperationID)
 		if len(op.Targets) != len(ids) {
 			t.Fatalf("reported %d targets, want %d", len(op.Targets), len(ids))
@@ -161,12 +192,27 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 	faults.legacyHealth.Store(false)
 	legacy.Shared = true
 	labMust(t, sender.st.UpsertRelayRoute(legacy))
-	verifySharedSendSupersession(t, sender, control, ids[0])
+	verifySharedSendSupersession(t, sender, control, ids)
 }
 
-func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Client, target DeviceID) {
+func verifySharedIntermediateProgress(t *testing.T, sender *Engine, id OperationID, ids []DeviceID) {
+	t.Helper()
+	labUntil(t, 10*time.Second, "partial progress on every shared target", func() bool {
+		op, err := sender.GetOperation(t.Context(), id)
+		if err != nil || len(op.Targets) != len(ids) {
+			return false
+		}
+		return !slices.ContainsFunc(op.Targets, func(target TargetStatus) bool {
+			p := target.Progress
+			return target.State != TargetSending || p == nil || p.BytesSent <= 0 || p.BytesSent >= p.TotalBytes
+		})
+	})
+}
+
+func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Client, ids []DeviceID) {
 	t.Helper()
 	ctx := t.Context()
+	target := ids[0]
 	labMust(t, workerControl(control, http.MethodPost, "/put/arm", nil, nil))
 	released := false
 	defer func() {
@@ -194,8 +240,14 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 	}
 	labMust(t, workerControl(control, http.MethodPost, "/put/release", nil, nil))
 	released = true
-	for _, status := range waitSend(t, sender, auto.OperationID).Targets {
+	statuses := waitSend(t, sender, auto.OperationID).Targets
+	if len(statuses) != len(ids) {
+		t.Fatalf("old operation has %d targets, want %d", len(statuses), len(ids))
+	}
+	found := false
+	for _, status := range statuses {
 		if status.TargetID == string(target) {
+			found = true
 			if status.State != TargetSuperseded {
 				t.Fatalf("replaced target state = %s, want superseded", status.State)
 			}
@@ -203,14 +255,26 @@ func verifySharedSendSupersession(t *testing.T, sender *Engine, control *http.Cl
 			t.Fatal("replacing one peer canceled another peer's shared delivery")
 		}
 	}
+	if !found {
+		t.Fatal("old operation lost the replaced target")
+	}
 }
 
 type sharedWorkerFaults struct {
 	base                                  http.RoundTripper
 	create, commit, publish, legacyHealth atomic.Bool
+	resumeCommit                          <-chan struct{}
 }
 
 func (f *sharedWorkerFaults) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method == http.MethodPost && strings.Contains(req.URL.Path, "/shared-transfers/") &&
+		strings.HasSuffix(req.URL.Path, "/chunks/1/commit") {
+		select {
+		case <-f.resumeCommit:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+	}
 	resp, err := f.base.RoundTrip(req)
 	if err == nil && req.URL.Path == "/healthz" && f.legacyHealth.Load() {
 		resp.Header.Del("X-Unic-Relay-Shared-Version")

@@ -360,19 +360,26 @@ is accepted through the Relay receive path.
   the group. The control calls use the sender's Relay account credential and the
   anchor mailbox's delivery token bound to the admitted batch.
 - `POST .../shared-transfers/{id}/publish` accepts `{exclude: [recipient_id, ...]}`
-  for targets canceled or invalidated since creation. It returns
-  `{delivered: [recipient_id, ...]}` for mailbox entries accepted after
-  all chunks are ready. Relay rechecks each recipient's authorization.
-  The first publication freezes the exclusion set. The sender reports
-  `relay_stored` separately for each accepted mailbox.
+  for targets canceled or invalidated since creation. Relay rechecks each
+  recipient's authorization. The first publication freezes the exclusion set.
+  The response lists confirmed mailbox entries in `delivered` and can include
+  a `rejected` map from recipient ID to reason (`forbidden`, `payload_too_large`,
+  `mailbox_full`, `already_exists`, `expired`, or `excluded`). A
+  `503 shared_publish_pending` response can include outcomes confirmed so far.
+  Relay resumes pending publication until it completes or expires. The sender
+  reports `relay_stored` separately for each confirmed mailbox.
 - On an uncertain outcome, the client can retry the same create, commit,
   or publish request. It does not restart the attempt as ordinary per-device
   delivery. Replay preserves the original quota debit and mailbox outcomes.
+  When publication cannot be confirmed after retrying, the sender preserves
+  any confirmed outcomes and reports the remaining outcomes as unconfirmed.
   An absent feature header leaves the ordinary per-device route available.
 
 Each recipient lists, downloads and acknowledges its own mailbox entry.
 The entry points to the same immutable ciphertext as the rest of the group.
 A recipient's ACK, discard or token revocation removes its own reference.
+Relay retries reference release until it succeeds or expires. An authenticated
+sender DELETE can also prevent a pending receipt for that recipient.
 Relay cleans the stored payload when the last reference is released or the
 transfer expires. Each receiver keeps its existing automatic latest-item
 and manual catch-up behavior. Older clients keep their ordinary path.

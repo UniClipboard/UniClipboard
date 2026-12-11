@@ -569,7 +569,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		}
 		sends = append(sends, scheduledPeerSend{target: pt, job: job})
 	}
-	b.enqueueSharedRelay(rc, sends)
+	b.enqueueSharedRelay(rc, h, sends)
 	for _, send := range sends {
 		if send.job.shared == nil && !b.enqueue(rc, send.target.key.id, send.job) {
 			send.job.cancelled(errClosed)

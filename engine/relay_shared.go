@@ -3,6 +3,7 @@ package engine
 import (
 	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -30,6 +31,7 @@ type relaySharedMember struct {
 
 type relaySharedBatch struct {
 	backend *peerProcBackend
+	host    backendHost
 	ctx     context.Context
 	size    int
 	content *contentObj
@@ -42,7 +44,7 @@ type relaySharedBatch struct {
 
 // Admit only queues that are ready together. Waiting for a busy peer while
 // holding the other peers' queues could deadlock two overlapping dispatches.
-func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, sends []scheduledPeerSend) {
+func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h backendHost, sends []scheduledPeerSend) {
 	if b.id != BackendTailcat {
 		return
 	}
@@ -72,7 +74,7 @@ func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, sends []schedu
 			continue
 		}
 		batch := &relaySharedBatch{
-			backend: b, ctx: ctx, size: len(group),
+			backend: b, host: h, ctx: ctx, size: len(group),
 			content: group[0].target.view.set.c,
 			members: make([]relaySharedMember, 0, len(group)), done: make(chan struct{}),
 			results: make(map[string]relaySharedResult, len(group)),
@@ -118,37 +120,40 @@ func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSen
 	}
 }
 
-func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline bool) (int64, bool) {
+func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline bool) (int64, error) {
 	b := batch.backend
 	target := member.target
 	binding, err := b.e.st.InstanceBinding(target.key.id, string(b.id))
 	if err != nil || binding.ID != target.s.bindingID || binding.AuthRevision != target.s.bindingAuthRev {
-		return 0, false
+		return 0, newErr(CodePermissionDenied, "peer no longer authorizes delivery")
 	}
 	route, err := b.e.st.RelayRoute(target.key.id)
 	if err != nil || !route.Shared || route.RelayOrigin != target.relay.route.RelayOrigin ||
 		route.MailboxID != target.relay.route.MailboxID || route.DeliveryToken != target.relay.route.DeliveryToken {
-		return 0, false
+		return 0, newErr(CodeUnavailable, "peer relay route changed")
 	}
 	if requireOffline && (b.currentSendSession(target.s).conn != "" ||
 		b.lan.canSendClip() && b.lan.clipCandidate(target.key.id)) {
-		return 0, false
+		return 0, newErr(CodeUnavailable, "peer can now receive without relay")
 	}
 	limit, _, err := b.checkRelaySend(member.ctx, target.relay)
+	if err != nil {
+		return 0, err
+	}
 	if containsOriginalImage(target.view.set) && !route.OriginalImages ||
 		containsV2OriginalImage(target.view.set) && !route.OriginalImagesV2 {
-		return 0, false
+		return 0, newErr(CodeUnsupported, "peer no longer supports this relay content")
 	}
 	if route.MaxBytes > 0 {
 		limit = min(limit, route.MaxBytes)
 	}
-	return limit, err == nil
+	return limit, nil
 }
 
 func (batch *relaySharedBatch) activeMembers(members []relaySharedMember, ciphertextSize int64) []relaySharedMember {
 	active := make([]relaySharedMember, 0, len(members))
 	for _, member := range members {
-		if limit, ok := batch.eligible(member, true); ok && ciphertextSize <= limit {
+		if limit, err := batch.eligible(member, true); err == nil && ciphertextSize <= limit {
 			member.limit = limit
 			active = append(active, member)
 		}
@@ -246,28 +251,84 @@ func (batch *relaySharedBatch) run() {
 			MailboxID: target.route.MailboxID, DeliveryToken: target.route.DeliveryToken, Envelope: envelope,
 		})
 	}
-	published, err := batch.upload(ctx, cli, deliveries, members, bodies, encryptedSize)
-	if err != nil {
+	if err := batch.upload(ctx, cli, deliveries, members, bodies, encryptedSize); err != nil {
 		batch.fail(members, err)
 		return
 	}
+	batch.publish(ctx, cli, deliveries[0], members, encryptedSize)
+}
+
+func (batch *relaySharedBatch) publicationError(member relaySharedMember, size int64) error {
+	limit, err := batch.eligible(member, false)
+	if err != nil {
+		return err
+	}
+	if size > limit {
+		return newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
+	}
+	return nil
+}
+
+func (batch *relaySharedBatch) publish(ctx context.Context, cli *relayclient.Client, anchor relayclient.SharedDelivery, members []relaySharedMember, size int64) {
+	excluded := make(map[string]error, len(members))
+	exclude := make([]string, 0, len(members))
+	for _, member := range members {
+		if err := batch.publicationError(member, size); err != nil {
+			id := member.target.key.id
+			exclude = append(exclude, id)
+			excluded[id] = err
+		}
+	}
+	published, err := cli.PublishSharedTransfer(ctx, anchor, exclude)
 	var withdrawn []relaySharedMember
 	for _, member := range members {
-		target := member.target
-		if !slices.Contains(published, target.key.id) {
-			batch.fail([]relaySharedMember{member}, newErr(CodePermissionDenied, "relay did not authorize delivery"))
+		id := member.target.key.id
+		delivered := slices.Contains(published.Delivered, id)
+		reason, rejected := published.Rejected[id]
+		failure := excluded[id]
+		if failure == nil {
+			failure = batch.publicationError(member, size)
+			// A pending publication can finish after the sender's last poll.
+			// Ask Relay to withdraw it for a target that became invalid.
+			if failure != nil && (delivered || !rejected && err != nil) {
+				withdrawn = append(withdrawn, member)
+			}
+		}
+		if failure != nil {
+			batch.results[id] = relaySharedResult{handled: true, err: failure}
 			continue
 		}
-		if limit, ok := batch.eligible(member, false); !ok || encryptedSize > limit {
-			withdrawn = append(withdrawn, member)
-			batch.fail([]relaySharedMember{member}, newErr(CodePermissionDenied, "peer no longer authorizes delivery"))
+		if !delivered {
+			batch.results[id] = relaySharedResult{handled: true, err: sharedPublicationFailure(reason, err)}
 			continue
 		}
-		batch.results[target.key.id] = relaySharedResult{handled: true, send: relaySendResult{
+		batch.results[id] = relaySharedResult{handled: true, send: relaySendResult{
 			state: TargetSent, receiptStage: ReceiptStageRelayStored, route: RouteRelay,
 		}}
 	}
 	removeWithdrawnSharedDeliveries(cli, withdrawn)
+}
+
+func sharedPublicationFailure(reason string, publishErr error) error {
+	switch reason {
+	case "forbidden":
+		return newErr(CodePermissionDenied, "relay delivery authorization ended")
+	case "payload_too_large":
+		return newErr(CodeLimitExceeded, "encrypted payload exceeds the recipient relay limit")
+	case "mailbox_full":
+		return newErr(CodeResourceExhausted, "recipient relay mailbox is full")
+	case "already_exists":
+		return newErr(CodeConflict, "recipient relay mailbox already has this transfer")
+	case "expired":
+		return newErr(CodeResourceExpired, "relay transfer expired during publication")
+	case "excluded":
+		return newErr(CodeCancelled, "relay delivery was excluded")
+	}
+	var reject *relayclient.Error
+	if errors.As(publishErr, &reject) && reject.Status >= 400 && reject.Status < 500 {
+		return newErr(Code(reject.Code), "relay rejected shared publication")
+	}
+	return newErr(CodeUnavailable, "relay did not confirm delivery to this recipient")
 }
 
 func removeWithdrawnSharedDeliveries(cli *relayclient.Client, members []relaySharedMember) {
@@ -282,7 +343,7 @@ func removeWithdrawnSharedDeliveries(cli *relayclient.Client, members []relaySha
 	for _, member := range members {
 		target := member.target.relay
 		deletes.Go(func() {
-			_ = cli.DeleteTransferAsSender(ctx, target.route.MailboxID, target.route.DeliveryToken, target.clip.ID)
+			_ = cli.WithdrawSharedDelivery(ctx, target.route.MailboxID, target.route.DeliveryToken, target.clip.ID)
 		})
 	}
 	deletes.Wait()
@@ -304,35 +365,48 @@ func watchSharedMembers(members []relaySharedMember, cancel context.CancelFunc) 
 	}
 }
 
-func (batch *relaySharedBatch) upload(ctx context.Context, cli *relayclient.Client, deliveries []relayclient.SharedDelivery, members []relaySharedMember, bodies relayBodies, size int64) ([]string, error) {
+func (batch *relaySharedBatch) upload(ctx context.Context, cli *relayclient.Client, deliveries []relayclient.SharedDelivery, members []relaySharedMember, bodies relayBodies, size int64) error {
 	created, err := cli.CreateSharedTransfer(ctx, deliveries)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	anchor := deliveries[0]
 	grants := make(map[int]relayclient.ChunkUploadGrant, len(created.UploadURLs))
 	for _, grant := range created.UploadURLs {
 		grants[grant.Index] = grant
 	}
+	var uploaded int64
 	for i := range anchor.Envelope.TotalChunks {
 		chunk, err := bodies.read(i)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		var supplied *relayclient.ChunkUploadGrant
 		if grant, ok := grants[i]; ok {
 			supplied = &grant
 		}
 		if err := cli.UploadSharedChunk(ctx, anchor, i, chunk, supplied); err != nil {
-			return nil, err
+			return err
+		}
+		uploaded += int64(len(chunk))
+		if uploaded < size {
+			batch.reportUploadProgress(members, uploaded, size)
 		}
 	}
+	return nil
+}
 
-	exclude := make([]string, 0, len(members))
+func (batch *relaySharedBatch) reportUploadProgress(members []relaySharedMember, uploaded, size int64) {
 	for _, member := range members {
-		if limit, ok := batch.eligible(member, false); !ok || size > limit {
-			exclude = append(exclude, member.target.key.id)
+		if member.ctx.Err() != nil {
+			continue
 		}
+		set := member.target.view.set
+		// The relay counts encrypted bytes, while progress represents the
+		// uncompressed view. The final update waits for mailbox publication.
+		sent := int64(float64(uploaded) / float64(size) * float64(set.total))
+		batch.host.ReportProgress(member.target.key, "", TransferProgress{
+			BytesSent: sent, TotalBytes: set.total, PartCount: len(set.parts),
+		})
 	}
-	return cli.PublishSharedTransfer(ctx, anchor, exclude)
 }

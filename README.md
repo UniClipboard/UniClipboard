@@ -24,14 +24,6 @@
   <a href="https://awesomemygo.dev/apps/uniclipboard"><img alt="Listed on Awesome MyGo" src="https://awesomemygo.dev/badge.svg" /></a>
 </p>
 
-<a href="https://star-history.com/#UniClipboard/UniClipboard&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
-  </picture>
-</a>
-
 <p>
   <a href="https://github.com/UniClipboard/UniClipboard/releases"><img alt="Windows" src="https://img.shields.io/badge/Windows-1f2937?style=flat-square&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0iIzM4YmRmOCI+PHBhdGggZD0iTTAgMGg3LjR2Ny40SDB6bTguNiAwSDE2djcuNEg4LjZ6TTAgOC42aDcuNFYxNkgwem04LjYgMEgxNlYxNkg4LjZ6Ii8+PC9zdmc+" /></a>
   <a href="https://github.com/UniClipboard/UniClipboard/releases"><img alt="macOS" src="https://img.shields.io/badge/macOS-1f2937?style=flat-square&logo=apple&logoColor=white" /></a>
@@ -204,3 +196,11 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture docs](docs/archite
 ## License
 
 [AGPL-3.0](LICENSE)
+
+<a href="https://star-history.com/#UniClipboard/UniClipboard&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
+  </picture>
+</a>

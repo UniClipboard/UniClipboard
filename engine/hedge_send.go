@@ -44,10 +44,8 @@ func (b *peerProcBackend) hedgeAuthorized(s session) bool {
 	if !ok || !bridge.HedgeAvailable(s.peerID, s.conn) || !b.syncEnabled(s.peerID) {
 		return false
 	}
-	b.authority.mu.Lock()
-	current := b.authority.sessions[s.conn]
-	active := current != nil && current.connected && current.ended.IsZero() && current.peerID == s.peerID && current.trustRev == s.trustRev
-	b.authority.mu.Unlock()
+	current := b.authority.session(s.conn)
+	active := current.active() && current.peerID == s.peerID && current.trustRev == s.trustRev
 	rev, trusted := b.trustRevision(s.peerID)
 	b.e.mu.Lock()
 	enabled := b.e.lifecycle.life == LifecycleRunning && b.e.lifecycle.runtime == RuntimeActive && b.e.settings.value.Sync.Enabled
@@ -56,13 +54,7 @@ func (b *peerProcBackend) hedgeAuthorized(s session) bool {
 }
 
 func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeControl) {
-	b.authority.mu.Lock()
-	cur := b.authority.sessions[conn]
-	var s session
-	if cur != nil {
-		s = *cur
-	}
-	b.authority.mu.Unlock()
+	s := b.authority.session(conn)
 	if s.peerID != peer || !b.hedgeAuthorized(s) {
 		return
 	}

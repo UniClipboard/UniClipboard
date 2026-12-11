@@ -124,6 +124,89 @@ func crossNetworkFileLimitError() *Error {
 	return newErr(CodeLimitExceeded, "files exceed the cross-network file limit")
 }
 
+// registerSendTargets opens one shared operation on the first registration.
+func (e *Engine) registerSendTargets(d *sendDispatch, keys []targetKey) *Error {
+	e.mu.Lock()
+	o := d.op.Load()
+	if o == nil {
+		var err *Error
+		o, _, err = e.newOpLocked(OperationSend, d.req.requestID, d.hash, PhaseQueued)
+		if err != nil {
+			e.mu.Unlock()
+			return err
+		}
+		o.manual = d.req.origin == OriginExplicit && d.req.action == nil && !d.req.restored
+		o.kind = diagnosticKind(d.c)
+		o.traceID = d.traceID
+		o.attemptID = d.attemptID
+		if d.req.history != "" {
+			o.op.HistoryID = d.req.history
+		}
+		if entry := e.submissions.get(d.req.requestID); entry != nil {
+			o.cancel = entry.cancel
+		}
+		o.content, o.open = d.c, true // the operation takes over the dispatch reference
+		d.op.Store(o)
+	}
+	for _, k := range keys {
+		target := TargetStatus{BackendID: k.backend, TargetKind: k.kind, TargetID: k.id, State: TargetQueued}
+		if k.kind == TargetDevice {
+			target.PeerID = DeviceID(k.id)
+		}
+		o.op.Targets = append(o.op.Targets, target)
+	}
+	unpublished := o.unpublished
+	if unpublished {
+		d.pendingAudit = append(d.pendingAudit, keys...)
+	}
+	e.operationChangedLocked(o)
+	e.mu.Unlock()
+	if !unpublished {
+		e.recordSendRegistration(d, o, keys)
+	}
+	return nil
+}
+
+func (e *Engine) recordSendRegistration(d *sendDispatch, o *opEntry, keys []targetKey) {
+	e.auditRecordOpRegistered(d.traceID, d.attemptID, d.req, o.op.ID, keys)
+}
+
+// finishSendRegistration ends the registration window. From now on an
+// operation whose targets are all final may complete.
+func (e *Engine) finishSendRegistration(o *opEntry) {
+	e.mu.Lock()
+	o.open = false
+	done := e.refreshOpLocked(o)
+	e.mu.Unlock()
+	e.releaseCompletedSend(o.op.ID, done)
+}
+
+// refreshOpLocked recomputes phase and outcome and returns the content to
+// release when the operation just completed. e.mu held.
+func (e *Engine) refreshOpLocked(o *opEntry) (done *contentObj) {
+	ph := phaseOf(o.op.Targets)
+	if o.open && ph == PhaseCompleted {
+		ph = PhaseSending // more targets may still register
+	}
+	o.op.Phase, o.op.Outcome = ph, outcomeOf(o.op.Targets)
+	if o.open {
+		o.op.Outcome = ""
+	}
+	o.op.UpdatedAtMs = time.Now().UnixMilli()
+	if o.op.Phase == PhaseCompleted && o.content != nil {
+		done, o.content = o.content, nil
+	}
+	e.operationChangedLocked(o)
+	return done
+}
+
+func (e *Engine) releaseCompletedSend(id OperationID, content *contentObj) {
+	if content != nil {
+		e.cs.unref(content)
+		e.opFinished(id)
+	}
+}
+
 // reportTargetReceipt records how a send fares towards one target (including
 // its verified receipt stage) and finishes the operation when every target is
 // final and no backend can still register more.
@@ -162,14 +245,7 @@ func (e *Engine) reportTargetReceipt(id OperationID, k targetKey, st TargetState
 	if st.final() {
 		e.auditRecordTargetFinal(traceID, attemptID, id, k, targetSnap, cachedPath)
 	}
-	if done != nil {
-		e.cs.unref(done)
-		e.opFinished(id)
-	}
-}
-
-func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportRoute) {
-	e.reportTargetRoutePath(id, k, route, "")
+	e.releaseCompletedSend(id, done)
 }
 
 func (e *Engine) reportTargetRoutePath(id OperationID, k targetKey, route TransportRoute, path string) {

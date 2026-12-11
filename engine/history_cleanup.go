@@ -19,7 +19,7 @@ type historyEviction struct {
 // planHistoryEvictionsLocked selects records without deleting them. The new
 // item and all planned deletions use the same store transaction.
 func (e *Engine) planHistoryEvictionsLocked(item store.HistoryItem, historyNeeded, sharedNeeded int64) ([]historyEviction, *Error) {
-	policy := e.hist.cleanup
+	policy := e.settings.historyCleanup()
 	budgetExceeded := func() bool { return historyNeeded > 0 || sharedNeeded > 0 }
 	if !policy.AutoCleanup || e.migrationMode {
 		if budgetExceeded() {
@@ -147,7 +147,7 @@ func (e *Engine) recordHistoryEvictions(generation int64, evictions []historyEvi
 // mutex protects tag changes, policy changes, and all record deletions.
 func (e *Engine) cleanupHistoryLocked(keep int64, auditGen int64) (ids []string) {
 	h := e.hist
-	p := h.cleanup
+	p := e.settings.historyCleanup()
 	if !p.AutoCleanup || e.migrationMode {
 		return nil
 	}
@@ -204,11 +204,10 @@ func (e *Engine) cleanupHistory() {
 
 // oldestReclaimableCacheHistory finds an older eligible item that can free
 // private cache bytes. The caller holds hist.mu while selecting and deleting.
-func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string {
+func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem, excluded []string) string {
 	if e.cs.cachedBytes() == 0 {
 		return before.ID
 	}
-	excluded := e.hist.cleanup.ExcludedTags
 	candidates, err := e.st.HistoryCleanupCandidates(excluded, 0, 256, "cache")
 	if err != nil {
 		return before.ID

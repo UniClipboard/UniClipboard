@@ -6,33 +6,78 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestNewOwnsHistoryCleanupTags(t *testing.T) {
-	tags := []string{"keep"}
-	settings := DefaultSettings()
-	settings.History.ExcludedTags = tags
-	e, err := New(bg, Options{DataDir: t.TempDir(), Settings: settings})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = e.Close(bg) })
-	before := state(t, e)
+	tags := []string{"keep", "a", "keep"}
+	n := newContentNode(t, func(o *Options) {
+		o.Settings = DefaultSettings()
+		o.Settings.History.MaxItems = 1
+		o.Settings.History.ExcludedTags = tags
+	})
+	start(t, n)
+	before := state(t, n.e)
 
 	tags[0] = "changed"
+	tags[2] = "changed"
 
-	after := state(t, e)
-	if got := after.Settings.Value.History.ExcludedTags[0]; got != "keep" {
-		t.Errorf("live settings tag = %q, want keep", got)
-	}
-	if got := e.hist.cleanup.ExcludedTags[0]; got != "keep" {
-		t.Errorf("cleanup policy tag = %q, want keep", got)
+	after := state(t, n.e)
+	if got := after.Settings.Value.History.ExcludedTags; !slices.Equal(got, []string{"keep", "a", "keep"}) {
+		t.Errorf("live settings tags = %q, want original order and values", got)
 	}
 	if after.Settings.Revision != before.Settings.Revision || after.Revision != before.Revision {
 		t.Fatal("caller slice mutation changed the revision")
+	}
+
+	protected := commitText(t, n.e, "protected", "tagged item")
+	keep := []string{"keep"}
+	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: protected.HistoryID, ExpectedRevision: 1, Tags: &keep}); err != nil {
+		t.Fatal(err)
+	}
+	commitText(t, n.e, "normal", "untagged item")
+	if _, err := n.e.GetItem(bg, protected.HistoryID); err != nil {
+		t.Fatalf("excluded item was removed: %v", err)
+	}
+}
+
+func TestHistoryCleanupUsesUpdatedSettings(t *testing.T) {
+	n := newContentNode(t, nil)
+	start(t, n)
+	protected := commitText(t, n.e, "protected", "tagged item")
+	old := commitText(t, n.e, "old", "old item")
+	recent := commitText(t, n.e, "recent", "recent item")
+	tags := []string{"keep"}
+	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: protected.HistoryID, ExpectedRevision: 1, Tags: &tags}); err != nil {
+		t.Fatal(err)
+	}
+
+	exclusions := []string{"keep", "a", "keep"}
+	updateSettings(t, n.e, func(s *Settings) {
+		s.History.MaxItems = 1
+		s.History.ExcludedTags = exclusions
+	})
+	exclusions[0] = "changed"
+	exclusions[2] = "changed"
+	if got := state(t, n.e).Settings.Value.History.ExcludedTags; !slices.Equal(got, []string{"a", "keep"}) {
+		t.Fatalf("updated settings tags = %q", got)
+	}
+	if _, err := n.e.GetItem(bg, old.HistoryID); code(err) != CodeNotFound {
+		t.Fatalf("cleanup after settings update: %v", err)
+	}
+	if _, err := n.e.GetItem(bg, recent.HistoryID); err != nil {
+		t.Fatal(err)
+	}
+
+	commitText(t, n.e, "new", "new item")
+	if _, err := n.e.GetItem(bg, recent.HistoryID); code(err) != CodeNotFound {
+		t.Fatalf("cleanup during history commit: %v", err)
+	}
+	if _, err := n.e.GetItem(bg, protected.HistoryID); err != nil {
+		t.Fatalf("excluded item was removed: %v", err)
 	}
 }
 

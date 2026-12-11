@@ -217,6 +217,53 @@ func TestDataDirIsExclusiveAndFreedByClose(t *testing.T) {
 	_ = e2.Close(bg)
 }
 
+func TestCloseTimeoutKeepsDrainingAdmittedCalls(t *testing.T) {
+	n := newNode(t, nil)
+	start(t, n)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	end, admitErr := n.e.enter(ctx)
+	if admitErr != nil {
+		t.Fatal(admitErr)
+	}
+	release := sync.OnceFunc(end)
+	defer release()
+
+	if err := n.e.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.e.ListDevices(ctx); err != nil {
+		t.Fatalf("query after Stop: %v", err)
+	}
+
+	expired, endWait := context.WithDeadline(ctx, time.Now())
+	defer endWait()
+	if err := n.e.Close(expired); code(err) != CodeTimeout {
+		t.Fatalf("Close with an expired deadline: %v", err)
+	}
+	if _, err := n.e.GetState(ctx); code(err) != CodeClosed {
+		t.Fatalf("state query while Close drains: %v", err)
+	}
+	opts, _ := newOpts(t, n.dir)
+	if opened, err := New(ctx, opts); code(err) != CodeInUse {
+		if opened != nil {
+			_ = opened.Close(ctx)
+		}
+		t.Fatalf("opening the locked directory during drain: %v", err)
+	}
+	release()
+	if err := n.e.Close(ctx); err != nil {
+		t.Fatalf("waiting again for Close: %v", err)
+	}
+	reopened, err := New(ctx, opts)
+	if err != nil {
+		t.Fatalf("opening the directory after drain: %v", err)
+	}
+	if err := reopened.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestIdentityPersistsAndInstanceChanges(t *testing.T) {
 	n := newNode(t, nil)
 	s1 := state(t, n.e)

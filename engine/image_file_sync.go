@@ -77,7 +77,7 @@ func (e *Engine) imageFileSendSet(ctx context.Context, c *contentObj) (sendSet, 
 		if file.desc.Size <= 0 || file.desc.Size > maxImageFileBytes {
 			return sendSet{}, nil
 		}
-		r, err := e.openPart(ctx, file)
+		r, err := openPart(ctx, file)
 		if err != nil {
 			return sendSet{}, err
 		}

@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -18,14 +17,11 @@ type catchupSend struct {
 }
 
 func (b *peerProcBackend) catchupSession(peer, conn, token string) (session, bool) {
-	b.authority.mu.Lock()
-	defer b.authority.mu.Unlock()
-	s := b.authority.sessions[conn]
-	if s == nil || !s.connected || !s.reconnect || !s.ended.IsZero() || s.peerID != peer ||
-		subtle.ConstantTimeCompare([]byte(s.token), []byte(token)) != 1 {
+	s := b.authority.session(conn)
+	if !s.active() || !s.reconnect || s.peerID != peer || !tokenEqual(s.token, token) {
 		return session{}, false
 	}
-	return *s, true
+	return s, true
 }
 
 func (b *peerProcBackend) canQueryCatchup(peer, conn, token string) bool {
@@ -181,11 +177,8 @@ func (b *peerProcBackend) authorizeCatchupSend(ctx context.Context, peer string,
 	if v.reconnectCatchup.id == "" {
 		return nil
 	}
-	b.authority.mu.Lock()
-	s := b.authority.sessions[v.reconnectCatchup.connection]
-	current := s != nil && s.peerID == peer && s.connected && s.ended.IsZero()
-	b.authority.mu.Unlock()
-	if !current {
+	s := b.authority.session(v.reconnectCatchup.connection)
+	if !s.active() || s.peerID != peer {
 		return newErr(CodeUnavailable, "catch-up request session ended")
 	}
 	binding, _, ok := b.trustedBinding(peer)

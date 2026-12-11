@@ -19,7 +19,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -41,7 +40,6 @@ type Engine struct {
 	log              *slog.Logger
 	observability    observabilityHooks
 	cue              cueHooks
-	lanDestination   func() (LANDirectDestination, error)
 	noPersistDefault bool // pipeline test seam
 
 	lock            *dirLock
@@ -60,7 +58,6 @@ type Engine struct {
 	candidates  candidateRetries
 	events      eventPublication
 	settings    settingsState
-	host        HostCapabilities
 	ops         opTable
 
 	// Lock order for publication: commitGate (shared), publishMu (history
@@ -91,15 +88,9 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if opts.DataDir == "" {
 		return nil, newErr(CodeInvalidArgument, "DataDir is required")
 	}
-	if reflect.DeepEqual(opts.Settings, Settings{}) {
-		opts.Settings = DefaultSettings()
-	}
-	if err := opts.Settings.validate(); err != nil {
-		return nil, err
-	}
-	opts.Settings.History.ExcludedTags = slices.Clone(opts.Settings.History.ExcludedTags)
-	if opts.Settings.Storage.MaxBytes == 0 {
-		opts.Settings.Storage.MaxBytes = DefaultStorageMaxBytes
+	settings, serr := prepareSettings(opts.Settings, false)
+	if serr != nil {
+		return nil, serr
 	}
 	luaIn, lerr := luaInstances(opts.LuaPlugins)
 	if lerr != nil {
@@ -127,16 +118,15 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 			backendIDs = append(backendIDs, PluginID(in.instanceID()))
 		}
 	}
-	pol, perr := normalizePolicies(opts.Settings, backendIDs)
+	settings, perr := normalizePolicies(settings, backendIDs)
 	if perr != nil {
 		return nil, perr
 	}
-	opts.Settings = pol
 	res, rerr := opts.Resources.withDefaults()
 	if rerr != nil {
 		return nil, rerr
 	}
-	if res.MaxStoredBytes < opts.Settings.Limits.MaxTotalBytes {
+	if res.MaxStoredBytes < settings.Limits.MaxTotalBytes {
 		return nil, newErr(CodeInvalidArgument, "MaxStoredBytes must hold limits.max_total_bytes")
 	}
 	host, herr := normalizeHost(opts.HostCapabilities)
@@ -199,7 +189,6 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		endHistory(err)
 		return nil, closeAll(newErr(CodeUnavailable, "cannot prepare the history"))
 	}
-	hist.cleanup = opts.Settings.History
 	expiredHistory := hist.sweep(st)                   // expired records go before anyone can ask for them
 	_, _ = st.InterruptPending(time.Now().UnixMilli()) // unfinished sends are not resumed
 	endHistory(nil)
@@ -222,18 +211,18 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		instance: InstanceID(randHex(8)), dataDir: opts.DataDir, migrationMode: opts.MigrationMode, res: res, log: opts.Logger,
 		observability:    observabilityHooks{diagnostics: opts.Diagnostics, productEvents: opts.ProductEvents, tracer: opts.Tracer},
 		cue:              cueHooks{enabled: opts.CueEnabled, onMatch: opts.OnCueMatch},
-		lanDestination:   opts.LANDirectDestination,
 		noPersistDefault: opts.noPersistDefault,
 		lock:             lock, st: st, ident: ident, defName: defName,
 		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
 		lifecycle:       newLifecycleState(),
 		pairing:         newPairingState(opts.rendezvous),
-		settings:        settingsState{revision: 1, value: opts.Settings},
-		host:            host,
+		settings:        settingsState{revision: 1, value: settings},
+		clipboard:       clipboardState{host: host},
 		ops:             newOpTable(),
 		pluginRegistry:  newPluginRegistry(opts.extraBackends, opts.PluginNotify),
-		cs: newContentStore(opts.InboxDir, &hist.bytes, res.MaxStoredBytes, storedFloor, opts.Settings.Storage.MaxBytes, receivedFileHooks{
+		cs: newContentStore(opts.InboxDir, &hist.bytes, res.MaxStoredBytes, storedFloor, settings.Storage.MaxBytes, receivedFileHooks{
 			file: opts.StoreReceivedFile, directory: opts.StoreReceivedDirectory,
+			lan: newLANFileStorage(opts.DataDir, opts.LANDirectDestination),
 		}),
 		hist: hist,
 	}

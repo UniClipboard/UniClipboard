@@ -249,7 +249,7 @@ func (e *Engine) clipboardEchoFileFingerprint(ctx context.Context, parts []*part
 	files := make([]clipboardEchoDigest, 0, len(parts))
 	var total int64
 	for _, part := range parts {
-		r, err := e.openPart(ctx, part)
+		r, err := openPart(ctx, part)
 		if err != nil {
 			return clipboardEchoFingerprint{}, false
 		}
@@ -284,7 +284,7 @@ func (e *Engine) clipboardEchoImageFingerprint(ctx context.Context, part *partRe
 	}
 	data := part.data
 	if data == nil {
-		r, err := e.openPart(ctx, part)
+		r, err := openPart(ctx, part)
 		if err != nil {
 			return key
 		}

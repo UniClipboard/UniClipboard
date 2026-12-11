@@ -159,7 +159,7 @@ func without(in []string, drop ...string) []string {
 
 // capsLocked computes what the engine will really do. e.mu must be held.
 func (e *Engine) capsLocked() Capabilities {
-	h := e.host.clone()
+	h := e.clipboard.host.clone()
 	eff := HostCapabilities{
 		ReadFormats: intersect(h.ReadFormats, coreFormats), WriteFormats: intersect(h.WriteFormats, coreFormats),
 		ReadFiles: h.ReadFiles, WriteFiles: h.WriteFiles, Observe: h.Observe, Apply: h.Apply,
@@ -280,7 +280,7 @@ func (e *Engine) UpdateHostCapabilities(ctx context.Context, caps HostCapabiliti
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.host = h
+	e.clipboard.host = h
 	if h.Apply != AbilityAvailable {
 		e.killTicketLocked()
 	}
@@ -299,22 +299,13 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 		return SettingsState{}, gerr
 	}
 	defer release()
-	if verr := req.Value.validate(); verr != nil {
+	value, verr := prepareSettings(req.Value, true)
+	if verr != nil {
 		return SettingsState{}, verr
 	}
-	if req.Value.Storage.MaxBytes == 0 {
-		req.Value.Storage.MaxBytes = DefaultStorageMaxBytes
-	}
-	if req.Value.Limits.MaxTotalBytes > e.res.MaxStoredBytes {
+	if value.Limits.MaxTotalBytes > e.res.MaxStoredBytes {
 		return SettingsState{}, newErr(CodeInvalidArgument, "limits.max_total_bytes exceeds the resource policy")
 	}
-	req.Value.DeviceName = strings.TrimSpace(req.Value.DeviceName)
-	req.Value.RendezvousURL = strings.TrimRight(req.Value.RendezvousURL, "/")
-	tags, tagErr := normalizeTags(req.Value.History.ExcludedTags)
-	if tagErr != nil {
-		return SettingsState{}, tagErr
-	}
-	req.Value.History.ExcludedTags = tags
 	changed := false
 	storageChanged := false
 	defer func() {
@@ -340,11 +331,10 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	if req.ExpectedRevision != e.settings.revision {
 		return SettingsState{}, newErr(CodeConflict, "the settings changed; read them again")
 	}
-	value, perr := normalizePolicies(req.Value, e.backendIDs())
+	value, perr := normalizePolicies(value, e.backendIDs())
 	if perr != nil {
 		return SettingsState{}, perr
 	}
-	value.Sync.Relay.HasAccessKey = false // output-only: never affects equality or stored state
 	if reflect.DeepEqual(value, e.settings.value) {
 		return e.settingsLocked(), nil
 	}
@@ -353,7 +343,6 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 	storageChanged = value.Storage != e.settings.value.Storage
 	e.cs.limit.Store(value.Storage.MaxBytes)
 	e.settings.replace(value)
-	e.hist.cleanup = value.History
 	changed = true
 	if toggled {
 		e.resetSendCtxLocked() // turning sync off cancels transfers in flight
@@ -371,14 +360,22 @@ func (e *Engine) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) 
 }
 
 // settingsState owns the current settings and their revision under Engine.mu.
+// Replacing the entire value also requires hist.mu so cleanup can read the
+// policy while serializing candidate selection with history writes.
 type settingsState struct {
 	revision uint64
 	value    Settings
 }
 
+// replace holds hist.mu followed by Engine.mu.
 func (s *settingsState) replace(value Settings) {
 	s.value = value
 	s.revision++
+}
+
+// historyCleanup reads the current policy with hist.mu or Engine.mu held.
+func (s *settingsState) historyCleanup() HistoryCleanupSettings {
+	return s.value.History
 }
 
 func (s *settingsState) addBackend(id PluginID, policy BackendSyncPolicy) {

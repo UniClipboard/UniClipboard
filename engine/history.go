@@ -93,7 +93,6 @@ type history struct {
 	mu             sync.Mutex // serializes history changes with blob bookkeeping
 	opts           HistoryOptions
 	resolveFileRef func(string) FileSource
-	cleanup        HistoryCleanupSettings
 	dir            string
 	blob           *blobTracker
 	key            []byte // cursor MAC key, persisted so cursors verify across restarts
@@ -186,18 +185,19 @@ func (e *Engine) evictStoredHistory(includeCache bool) bool {
 	generation := e.auditGeneration()
 	h := e.hist
 	h.mu.Lock()
-	if !h.cleanup.AutoCleanup || e.migrationMode {
+	policy := e.settings.historyCleanup()
+	if !policy.AutoCleanup || e.migrationMode {
 		h.mu.Unlock()
 		return false
 	}
-	candidates, err := e.st.HistoryCleanupCandidates(h.cleanup.ExcludedTags, 0, 1, "owned")
+	candidates, err := e.st.HistoryCleanupCandidates(policy.ExcludedTags, 0, 1, "owned")
 	var oldest store.HistoryItem
 	if len(candidates) > 0 {
 		oldest = candidates[0]
 	}
 	id := oldest.ID
 	if err == nil && includeCache {
-		id = e.oldestReclaimableCacheHistory(oldest)
+		id = e.oldestReclaimableCacheHistory(oldest, policy.ExcludedTags)
 	}
 	if err != nil || id == "" {
 		h.mu.Unlock()
@@ -318,7 +318,7 @@ func historyStoreErr(err error) *Error {
 // through openPart, so a referenced file that changed fails as source_changed.
 func (e *Engine) writeBlob(ctx context.Context, p *partRec, fname string) (string, *Error) {
 	h := e.hist
-	rc, oerr := e.openPart(ctx, p)
+	rc, oerr := openPart(ctx, p)
 	if oerr != nil {
 		return "", oerr
 	}
@@ -856,7 +856,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 		return ApplyTicket{}, err
 	}
 	// Local content: the sync type switches do not apply, only what the host can write.
-	if !e.appliable(c, DefaultBackendPolicy()) {
+	if !e.clipboard.appliable(c, DefaultBackendPolicy()) {
 		unlock()
 		return ApplyTicket{}, newErr(CodeUnsupported, "nothing in this content can be applied here")
 	}

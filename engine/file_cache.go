@@ -299,7 +299,7 @@ func (e *Engine) storeReceivedFile(ctx context.Context, p *partRec) (source Pers
 			failure = newErr(CodeUnavailable, "host file storage failed")
 		}
 	}()
-	reader, err := e.openPart(ctx, p)
+	reader, err := openPart(ctx, p)
 	if err != nil {
 		return nil, meta, err
 	}

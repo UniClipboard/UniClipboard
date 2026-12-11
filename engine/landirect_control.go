@@ -218,14 +218,8 @@ func (l *lanCoordinator) receiveEndpoint(peer, session string, revision uint64, 
 	if frame.ExpiresAtMS <= now.UnixMilli() || frame.ExpiresAtMS > now.Add(lanControlLifetime+lanClockSkew).UnixMilli() {
 		return
 	}
-	l.b.authority.mu.Lock()
-	s := l.b.authority.sessions[session]
-	var bindingID string
-	if s != nil && s.peerID == peer && s.trustRev == revision {
-		bindingID = s.bindingID
-	}
-	l.b.authority.mu.Unlock()
-	if bindingID == "" {
+	s := l.b.authority.session(session)
+	if s.peerID != peer || s.trustRev != revision || s.bindingID == "" {
 		return
 	}
 	l.mu.Lock()
@@ -237,7 +231,7 @@ func (l *lanCoordinator) receiveEndpoint(peer, session string, revision uint64, 
 	if current, ok := l.bridge.LANDirectSession(peer); !ok || current != session {
 		return
 	}
-	rt.received[peer] = lanIntroduction{session: session, candidate: lanCandidate{LANEndpoint: frame, revision: revision, bindingID: bindingID}}
+	rt.received[peer] = lanIntroduction{session: session, candidate: lanCandidate{LANEndpoint: frame, revision: revision, bindingID: s.bindingID}}
 	select {
 	case rt.wake <- struct{}{}:
 	default:

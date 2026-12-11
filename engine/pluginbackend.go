@@ -15,17 +15,36 @@ import (
 // backends; what it reports is mapped to stable states, and its error text is
 // dropped because it could carry addresses or tokens.
 type pluginBackend struct {
-	e                  *Engine
 	id                 PluginID
 	kind               TransportKind
 	sb                 plugin.SyncBackend
 	spec               plugin.Spec
 	imageFilesAsImages bool
+	channelHost        *pluginChannelHost
+	startSpan          func(context.Context, TraceSpanSpec) (context.Context, func(TraceSpanFinish))
 	preparing          atomic.Bool // reject channel callbacks until live publication
+}
+
+func (e *Engine) newPluginBackend(id PluginID, sb plugin.SyncBackend, spec plugin.Spec, imageFilesAsImages bool) *pluginBackend {
+	b := &pluginBackend{
+		id: id, kind: TransportKind(spec.TransportKind), sb: sb, spec: spec,
+		imageFilesAsImages: imageFilesAsImages, startSpan: e.observability.startSpan,
+	}
+	if spec.ExternalChannels {
+		b.channelHost = &pluginChannelHost{
+			enabled: e.enabledChannels, resolve: e.resolveChannel,
+			authorize: e.authorizeChannel, receive: e.receiveChannel,
+		}
+	}
+	return b
 }
 
 func (b *pluginBackend) ID() PluginID        { return b.id }
 func (b *pluginBackend) Kind() TransportKind { return b.kind }
+
+func (b *pluginBackend) enabledChannels() []string {
+	return b.channelHost.enabled(b.id)
+}
 
 func (b *pluginBackend) Submit(ctx context.Context, v backendView, h backendHost) (bool, *Error) {
 	if b.preparing.Load() {
@@ -40,7 +59,7 @@ func (b *pluginBackend) Submit(ctx context.Context, v backendView, h backendHost
 		view.Parts = append(view.Parts, plugin.SyncPart{
 			MIME: p.desc.MIME, File: p.desc.Kind == PartFile, Name: p.desc.Name, Size: p.desc.Size,
 			Open: func(ctx context.Context) (io.ReadCloser, error) {
-				rc, err := b.e.openPart(ctx, p)
+				rc, err := openPart(ctx, p)
 				if err != nil {
 					return nil, err
 				}
@@ -136,7 +155,7 @@ func (s pluginSyncHost) Register(targets []string) error {
 		parent = context.Background()
 	}
 	for _, t := range targets {
-		_, end := s.b.e.startSpan(parent, TraceSpanSpec{
+		_, end := s.b.startSpan(parent, TraceSpanSpec{
 			Name:        "unic.sync.send",
 			Kind:        TraceSpanClient,
 			Backend:     backend,

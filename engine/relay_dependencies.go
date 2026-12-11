@@ -24,8 +24,8 @@ type relayStore interface {
 	RememberOfficialRelayMailbox(origin string) error
 	RelayMailboxDrain(origin string, stopAfterMs int64) (int64, error)
 	LookupRelayReceipt(sender, transfer, signature string, nowMs, ttlMs int64) (store.RelayReceipt, error)
-	Meta(key string) ([]byte, error)
-	SetMetaDurable(ctx context.Context, key string, value []byte) error
+	RelaySkippedBacklog() ([]byte, error)
+	SetRelaySkippedBacklog(ctx context.Context, value []byte) error
 }
 
 type relayContentRefs interface {

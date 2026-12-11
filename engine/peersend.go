@@ -218,14 +218,7 @@ func (e *Engine) startPeerWorkers(count int) bool {
 
 // liveTargets are the sessions that may be sent to right now, one per peer.
 func (b *peerProcBackend) liveTargets() []session {
-	b.authority.mu.Lock()
-	var cand []session
-	for _, s := range b.authority.sessions {
-		if s.connected && s.ended.IsZero() {
-			cand = append(cand, *s)
-		}
-	}
-	b.authority.mu.Unlock()
+	cand := b.authority.activeSessions()
 	var out []session
 	seen := map[string]bool{}
 	sort.Slice(cand, func(i, j int) bool { return cand[i].conn < cand[j].conn })
@@ -982,7 +975,7 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 			continue
 		}
 		octx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		rc, oerr := e.openPart(octx, p)
+		rc, oerr := openPart(octx, p)
 		cancel()
 		if oerr != nil {
 			for _, h := range hs {

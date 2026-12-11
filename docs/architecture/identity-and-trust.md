@@ -65,7 +65,7 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 - **设备与关联**：`devices` 一行一台设备（`pending`/`trusted`/`revoked` 墓碑）；`device_bindings` 一行一条“设备×后端实例”路径（`pending`/`authorized` + 独立 `sync_enabled` 总开关 + 按 `text`/`images`/`files` 分方向的自动化同步/接收策略 `policy`，默认全 `bidirectional`）。握手通过（`recordPeer`）只会建立 `pending` 设备与 `pending` 关联；待批准设备上限 64（`tailcat_host.go`，仅限新设备与回流的墓碑；超限 `CheckPeer` 返回 reject，此时配对码/票据已被消耗）。有效权限 = 设备 `trusted` ∧ 关联 `authorized`（`allowedPeerOn`、`trustRevision`）。单路径 `policy` 仅在后端实例策略范围内收紧自动同步发送与接收，用户显式手动发送忽略该自动化策略；修改 `policy` 只递增 `revision`（CAS）不递增 `auth_revision`，不断开既有会话也不取消在途传输，仅影响之后新开始的传输。
 - **Approval**: `TrustDevice` requires the user-checked fingerprint and returns `identity_mismatch` on mismatch. It does not authorize a binding. The service host's `Node.Approve` calls `ApproveDevice` with the fingerprint, device revision and complete pending binding ID/revision set. One SQLite transaction checks that set before trusting the device and authorizing all bindings. Added, removed, revised or changed bindings invalidate the whole approval. An already trusted device still requires a fingerprint check for new bindings.
 - **Signed Relay profile**. Engine signs the origin, mailbox and delivery token for a specific trusted peer when both sessions negotiate multi-origin support. The receiving Engine verifies the profile using the paired device key and checks that the mailbox derives from that key and origin. The [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile) defines the signature.
-- **撤销**：`RemoveBinding` 只撤一条路径；`UnpairDevice` 一个事务内置 `revoked` 并删除全部关联，事务提交后另行丢弃该设备的担保（`DropIntroducer`，非原子，错误被忽略）。桌面 reject 等价于 unpair（留墓碑），被拒设备再拨入会以 `pending` 回来并占用名额。已有会话在 `PeerEvent`/状态屏障（`pruneSessions`）里按信任修订失效。被撤销设备再次出现只回到 `pending`，需重新批准。`store.AddBinding` 在 `remote_context` 变化时会把关联重置为 `pending`，但当前唯一调用路径（`recordPeer`）总是传空上下文，此路径不会触发。
+- **撤销**：`RemoveBinding` 只撤一条路径；`UnpairDevice` 一个事务内置 `revoked` 并删除全部关联，事务提交后另行丢弃该设备的担保（`DropIntroducer`，非原子，错误被忽略）。桌面 reject 等价于 unpair（留墓碑），被拒设备再拨入会以 `pending` 回来并占用名额。已有会话在 `PeerEvent`/状态屏障（`peerAuthorityState.confirmState`）里按信任修订失效。被撤销设备再次出现只回到 `pending`，需重新批准。`store.AddBinding` 在 `remote_context` 变化时会把关联重置为 `pending`，但当前唯一调用路径（`recordPeer`）总是传空上下文，此路径不会触发。
 - **指纹**：`identity.Fingerprint(a, b)`，两端公钥按字节排序，对 `"unic/fingerprint/v1\x00"‖a‖b` 做 SHA-256 取前 16 字节，显示为 8 组 4 位大写十六进制，双方各自计算；比对时忽略空白与大小写。DeviceID 为 `SHA-256("unic/device-id/v1\x00"‖公钥)` 前 16 字节的小写 base32（26 字符）。
 - **Pairing code**: `CreatePairingCode` registers a ticket through rendezvous `/v1/web-pairings` and returns a one-use `NNN-NNN` code valid for at most 300 seconds. `rendezvous_url` selects the endpoint; `app/service/internal/host/node.go` applies `UNIC_RENDEZVOUS_URL` only when the saved setting is empty. Only one ticket is active; a new ticket replaces and consumes the previous code. `JoinByCode` resolves a `unic-pair` ticket containing the issuer public key, backend descriptor and 128-bit token. It connects through the issuing backend instance and requires the expected DeviceID. The token is not sent; PairProof uses `HMAC(token, transcript)`. Successful `pairUsedBy` verification consumes the ticket and records its `ticket` provenance without granting trust. An unsupported backend returns `unsupported` without a tailcat fallback.
 - **Ticket kinds in rendezvous**: the same code service holds `unic-pair` tickets (device pairing) and `uc-web-try` tickets (temporary transfer with the browser page, 0022). `unic recv` refuses a `unic-pair` code with `pairing_code`; `unic device add` refuses a `uc-web-try` code as not a unic pairing code. A temporary transfer peer has no device identity: it is never written to `devices`, has no fingerprint and gains no trust. Its address, token, code and link are secrets and follow the pairing ticket rules.
@@ -150,18 +150,20 @@ approval writes trust and binding authorization.
 
 ## Transport state ownership
 
-The peer authority owns one-shot handshakes, session grants, and authorization
-snapshots. Each peer-session backend's publisher tracks its last confirmed state and holds
-the publication barrier through confirmation and session pruning. The send
-queues own active and pending jobs and shared starts under a dedicated lock.
-A transport job still checks current authorization before sending.
+The peer authority owns one-shot handshakes, session tokens, connection
+transitions, and authorization snapshots. Its connection transition checks the
+report sequence under the authority lock. The peer-state publisher records the
+last confirmed backend snapshot. After the backend acknowledges a new revision,
+the authority advances the revision used by send grants and prunes invalid
+sessions in one transition. Send queues own active and pending jobs and shared
+starts under a dedicated lock. Transport jobs check current authorization
+before sending.
 
 Relay mailbox control owns client configuration and subscriptions. Relay receive
 state tracks the single active assembly slot and scan scheduling. The coordinator
 uses a shared lock to order mailbox validation, assembly admission, and shutdown.
 It reads device records and asks the Engine to check current peer authorization.
-Relay storage access covers mailbox records, routes, receipt lookup, and backlog
-metadata. Device trust and session grants remain with their owners.
+Relay storage access covers mailbox records, routes, receipt lookup, and the fixed skipped-backlog record. Device trust and session grants remain with their owners.
 
 ## Backend callback state refresh
 

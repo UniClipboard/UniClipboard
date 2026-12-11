@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/subtle"
 	"regexp"
 	"sort"
 	"time"
@@ -22,8 +21,6 @@ const (
 	candRetryFirst = time.Minute
 	candRetryMax   = 15 * time.Minute
 )
-
-func tokenEqual(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 var deviceIDRe = regexp.MustCompile(`^[a-z2-7]{26}$`)
 
@@ -63,23 +60,14 @@ func (e *Engine) candidatesChanged(id string) {
 // Introduce records the devices a connected, still approved peer vouches for.
 // Names are never trusted: an invalid one is dropped, the rest kept.
 func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
-	b.authority.mu.Lock()
-	b.authority.sweepLocked(time.Now())
-	s := b.authority.sessions[r.ConnectionID]
-	if s == nil {
-		b.authority.mu.Unlock()
-		return rpcErr(rpc.CodeNotFound)
+	s, err := b.authority.sessionForToken(r.ConnectionID, r.SessionToken)
+	if err != nil {
+		return err
 	}
-	if !tokenEqual(s.token, r.SessionToken) {
-		b.authority.mu.Unlock()
-		return rpcErr(rpc.CodePermission)
-	}
-	if !s.connected || !s.ended.IsZero() {
-		b.authority.mu.Unlock()
+	if !s.active() {
 		return rpcErr(rpc.CodeInvalidState)
 	}
 	peer, want := s.peerID, s.trustRev
-	b.authority.mu.Unlock()
 	if rev, ok := b.trustRevision(peer); !ok || rev != want {
 		return rpcErr(rpc.CodePermission)
 	}

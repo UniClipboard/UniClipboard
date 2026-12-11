@@ -47,7 +47,7 @@ func (e *Engine) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan
 		if p.desc.Kind != PartRepresentation || p.desc.MIME != clip.TIFF {
 			continue
 		}
-		reader, err := e.openPart(ctx, p)
+		reader, err := openPart(ctx, p)
 		if err != nil {
 			cleanup()
 			return plan, nil, err
@@ -214,7 +214,7 @@ func (e *Engine) prepareRelayPayload(ctx context.Context, origin string, plan re
 			continue
 		}
 		octx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		rc, oerr := e.openPart(octx, p)
+		rc, oerr := openPart(octx, p)
 		cancel()
 		if oerr != nil {
 			return relaycrypto.SealEnvelopeInput{}, nil, oerr

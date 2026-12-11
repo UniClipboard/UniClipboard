@@ -218,7 +218,7 @@ func (e *Engine) runSubmission(ctx context.Context, req submissionCommand, entry
 	dispatchFailure, evictions := run.publish(ctx, e, processed, prepared, dispatch)
 	prepared.discard(e.hist.dir)
 	run.auditResult(e, processed)
-	dispatch.finish(dispatchFailure)
+	e.finishPreparedDispatch(dispatch, dispatchFailure)
 	run.afterCommit(e, processed, prepared, evictions)
 	run.report(ctx, e)
 }
@@ -397,7 +397,7 @@ func (r *submissionRun) publish(ctx context.Context, e *Engine, processed *proce
 	if r.historyID != "" && prepared != nil && r.failure == nil {
 		e.publishHistoryLocked(r.historyID, evictions)
 	}
-	dispatch.publishLocked(e, r.req.requestID, r.historyID, dispatchFailure)
+	e.publishDispatchLocked(dispatch, r.req.requestID, r.historyID, dispatchFailure)
 	e.submissionChangedLocked(r.req.requestID)
 	return dispatchFailure, evictions
 }

@@ -6,6 +6,7 @@ import (
 	"maps"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/directory"
@@ -113,62 +114,17 @@ type syncBackend interface {
 
 // ---- dispatch ----
 
-// dispatchHost is the backendHost of one commit. All backends of the commit
-// share it, so their targets end up in one operation.
+// dispatchHost is the report surface handed to transports. The submission and
+// operation state stay behind the bound callbacks.
 type dispatchHost struct {
-	e            *Engine
-	req          submissionCommand
-	hash         [sha256.Size]byte
-	c            *contentObj
-	traceID      string
-	attemptID    string
-	op           *opEntry    // set by the first Register; guarded by e.mu
-	pendingAudit []targetKey // guarded by e.mu until publication
+	register func([]targetKey) *Error
+	receipt  func(targetKey, TargetState, ReceiptStage, error)
+	route    func(targetKey, TransportRoute, string)
+	progress func(targetKey, ReceiptStage, TransferProgress)
 }
 
 func (h *dispatchHost) Register(keys []targetKey) *Error {
-	e := h.e
-	e.mu.Lock()
-	if h.op == nil {
-		o, _, err := e.newOpLocked(OperationSend, h.req.requestID, h.hash, PhaseQueued)
-		if err != nil {
-			e.mu.Unlock()
-			return err
-		}
-		o.manual = h.req.origin == OriginExplicit && h.req.action == nil && !h.req.restored
-		o.kind = diagnosticKind(h.c)
-		o.traceID = h.traceID
-		o.attemptID = h.attemptID
-		if h.req.history != "" {
-			o.op.HistoryID = h.req.history
-		}
-		if entry := e.submissions.get(h.req.requestID); entry != nil {
-			o.cancel = entry.cancel
-		}
-		o.content, o.open = h.c, true // the operation takes over the dispatch reference
-		h.op = o
-	}
-	for _, k := range keys {
-		ts := TargetStatus{BackendID: k.backend, TargetKind: k.kind, TargetID: k.id, State: TargetQueued}
-		if k.kind == TargetDevice {
-			ts.PeerID = DeviceID(k.id)
-		}
-		h.op.op.Targets = append(h.op.op.Targets, ts)
-	}
-	unpublished := h.op.unpublished
-	if unpublished {
-		h.pendingAudit = append(h.pendingAudit, keys...)
-	}
-	e.operationChangedLocked(h.op)
-	e.mu.Unlock()
-	if !unpublished {
-		h.recordRegistration(keys)
-	}
-	return nil
-}
-
-func (h *dispatchHost) recordRegistration(keys []targetKey) {
-	h.e.auditRecordOpRegistered(h.traceID, h.attemptID, h.req, h.op.op.ID, keys)
+	return h.register(keys)
 }
 
 func (h *dispatchHost) Report(k targetKey, st TargetState, cause error) {
@@ -176,65 +132,55 @@ func (h *dispatchHost) Report(k targetKey, st TargetState, cause error) {
 }
 
 func (h *dispatchHost) ReportReceipt(k targetKey, st TargetState, stage ReceiptStage, cause error) {
-	if h.op != nil {
-		h.e.reportTargetReceipt(h.op.op.ID, k, st, stage, cause)
-	}
+	h.receipt(k, st, stage, cause)
 }
 
 func (h *dispatchHost) ReportRoute(k targetKey, route TransportRoute) {
-	if h.op != nil {
-		h.e.reportTargetRoute(h.op.op.ID, k, route)
-	}
+	h.route(k, route, "")
 }
 
 func (h *dispatchHost) reportPeerRoute(k targetKey, path string) {
-	if h.op != nil {
-		h.e.reportTargetRoutePath(h.op.op.ID, k, RouteP2P, path)
-	}
+	h.route(k, RouteP2P, path)
 }
 
 func (h *dispatchHost) ReportProgress(k targetKey, stage ReceiptStage, p TransferProgress) {
-	if h.op != nil {
-		h.e.reportTargetProgress(h.op.op.ID, k, stage, p)
-	}
+	h.progress(k, stage, p)
 }
 
-// finish ends the registration window: from now on an operation whose targets
-// are all final may complete.
-func (h *dispatchHost) finish() {
-	e := h.e
-	e.mu.Lock()
-	o := h.op
-	if o == nil {
-		e.mu.Unlock()
-		return
-	}
-	o.open = false
-	done := e.refreshOpLocked(o)
-	e.mu.Unlock()
-	if done != nil {
-		e.cs.unref(done)
-		e.opFinished(o.op.ID)
-	}
+// sendDispatch holds the content and correlation for the backends of one
+// submission. Engine.mu serializes registration and pending audit writes.
+type sendDispatch struct {
+	host         dispatchHost
+	req          submissionCommand
+	hash         [sha256.Size]byte
+	c            *contentObj
+	traceID      string
+	attemptID    string
+	op           atomic.Pointer[opEntry] // set once on first registration; ID is immutable
+	pendingAudit []targetKey
 }
 
-// refreshOpLocked recomputes phase and outcome and returns the content to
-// release when the operation just completed. e.mu held.
-func (e *Engine) refreshOpLocked(o *opEntry) (done *contentObj) {
-	ph := phaseOf(o.op.Targets)
-	if o.open && ph == PhaseCompleted {
-		ph = PhaseSending // more targets may still register
+func (e *Engine) newSendDispatch(req submissionCommand, hash [sha256.Size]byte, c *contentObj, traceID, attemptID string) *sendDispatch {
+	d := &sendDispatch{req: req, hash: hash, c: c, traceID: traceID, attemptID: attemptID}
+	d.host = dispatchHost{
+		register: func(keys []targetKey) *Error { return e.registerSendTargets(d, keys) },
+		receipt: func(k targetKey, st TargetState, stage ReceiptStage, cause error) {
+			if o := d.op.Load(); o != nil {
+				e.reportTargetReceipt(o.op.ID, k, st, stage, cause)
+			}
+		},
+		route: func(k targetKey, route TransportRoute, path string) {
+			if o := d.op.Load(); o != nil {
+				e.reportTargetRoutePath(o.op.ID, k, route, path)
+			}
+		},
+		progress: func(k targetKey, stage ReceiptStage, progress TransferProgress) {
+			if o := d.op.Load(); o != nil {
+				e.reportTargetProgress(o.op.ID, k, stage, progress)
+			}
+		},
 	}
-	o.op.Phase, o.op.Outcome = ph, outcomeOf(o.op.Targets)
-	if o.open {
-		o.op.Outcome = ""
-	}
-	o.op.UpdatedAtMs = time.Now().UnixMilli()
-	if o.op.Phase == PhaseCompleted && o.content != nil {
-		done, o.content = o.content, nil
-	}
-	e.operationChangedLocked(o)
-	return done
+	return d
 }
 
 // submissionDispatch lets a backend determine its targets during preparation.
@@ -244,7 +190,7 @@ type submissionDispatch struct {
 	published chan struct{}
 	failure   *Error // written before published is closed
 	workers   sync.WaitGroup
-	host      *dispatchHost
+	send      *sendDispatch
 	settings  Settings
 	targets   []targetKey
 }
@@ -291,12 +237,12 @@ func (r *backendRegistration) Register(keys []targetKey) *Error {
 	return cloneError(r.dispatch.failure)
 }
 
-func (d *submissionDispatch) offer(h *dispatchHost, submit func(backendHost) (bool, *Error)) (bool, *Error) {
+func (d *submissionDispatch) offer(send *sendDispatch, submit func(backendHost) (bool, *Error)) (bool, *Error) {
 	if d == nil {
-		return submit(h)
+		return submit(&send.host)
 	}
-	d.host = h
-	r := &backendRegistration{backendHost: h, dispatch: d, ready: make(chan backendReadiness, 1)}
+	d.send = send
+	r := &backendRegistration{backendHost: &send.host, dispatch: d, ready: make(chan backendReadiness, 1)}
 	d.workers.Go(func() {
 		queued, submitErr := submit(r)
 		r.mu.Lock()
@@ -316,7 +262,7 @@ func (d *submissionDispatch) offer(h *dispatchHost, submit func(backendHost) (bo
 				submitErr = newErr(CodeUnavailable, "a backend did not start its registered work")
 			}
 			for _, key := range keys {
-				h.Report(key, TargetFailed, submitErr)
+				send.host.Report(key, TargetFailed, submitErr)
 			}
 		}
 	})
@@ -345,31 +291,37 @@ func (d *submissionDispatch) validatePolicy(current Settings, disp SyncDispositi
 	return disp, syncErr, nil
 }
 
-// publishLocked resolves the operation reserved by registering targets during
+// publishDispatchLocked resolves the operation reserved by registering targets during
 // preparation. The caller holds Engine.mu and publishes history first.
-func (d *submissionDispatch) publishLocked(e *Engine, id RequestID, history HistoryID, failure *Error) {
+func (e *Engine) publishDispatchLocked(d *submissionDispatch, id RequestID, history HistoryID, failure *Error) {
 	op := e.ops.resolveReservation(id, history, failure == nil)
 	if op == nil {
 		return
 	}
-	d.targets = d.host.pendingAudit
-	d.host.pendingAudit = nil
+	d.targets = d.send.pendingAudit
+	d.send.pendingAudit = nil
 	e.operationChangedLocked(op)
 }
 
-func (d *submissionDispatch) finish(failure *Error) {
+func (e *Engine) finishPreparedDispatch(d *submissionDispatch, failure *Error) {
 	if failure == nil && len(d.targets) > 0 {
-		d.host.recordRegistration(d.targets)
+		e.recordSendRegistration(d.send, d.send.op.Load(), d.targets)
 	}
 	d.failure = failure
 	close(d.published)
 	d.workers.Wait()
-	if h := d.host; h != nil {
-		if h.op == nil || failure != nil {
-			h.e.cs.unref(h.c)
-		} else {
-			h.finish()
-		}
+	if d.send != nil {
+		e.finishSendDispatch(d.send, failure == nil)
+	}
+}
+
+// finishSendDispatch settles the dispatch reference after registration. On
+// rollback the unpublished operation is gone and the dispatch releases it.
+func (e *Engine) finishSendDispatch(d *sendDispatch, committed bool) {
+	if o := d.op.Load(); o != nil && committed {
+		e.finishSendRegistration(o)
+	} else {
+		e.cs.unref(d.c)
 	}
 }
 
@@ -458,7 +410,7 @@ func (e *Engine) prepareDispatch(ctx context.Context, req submissionCommand, has
 	case !processed.policy.Sync:
 		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
 	case wantsLAN(req, syncSettings) && (processed.directoryPreparationErr != nil || len(processed.c.parts) > wire.MaxParts || crossNetworkFilesTooLarge(processed.c.parts, syncSettings.CrossNetworkFileMaxBytes)):
-		h := &dispatchHost{e: e, req: req, hash: hash, c: processed.c, traceID: traceID, attemptID: attemptID}
+		h := e.newSendDispatch(req, hash, processed.c, traceID, attemptID)
 		return e.dispatchLAN(ctx, h, backends, backendView{workContext: workContext}, preparation)
 	case directoryReference(processed.c) && !processed.crossNetworkFileBlocked && processed.directoryPreparationErr == nil:
 		return "", SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
@@ -477,7 +429,7 @@ func (e *Engine) prepareDispatch(ctx context.Context, req submissionCommand, has
 		return "", SyncNoBackend, nil, nil, nil
 	}
 
-	return e.offerProcessed(ctx, workContext, &dispatchHost{e: e, req: req, hash: hash, c: processed.c, traceID: traceID, attemptID: attemptID},
+	return e.offerProcessed(ctx, workContext, e.newSendDispatch(req, hash, processed.c, traceID, attemptID),
 		processed, backends, settings, preparation)
 }
 
@@ -489,7 +441,7 @@ func initialBackendResults(backends []syncBackend, disposition BackendDispositio
 	return results
 }
 
-func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatchHost, processed *processedContent, backends []syncBackend, settings Settings, preparation *submissionDispatch) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
+func (e *Engine) offerProcessed(ctx, workContext context.Context, dispatch *sendDispatch, processed *processedContent, backends []syncBackend, settings Settings, preparation *submissionDispatch) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
 	sendSeq := processed.sendSequence
 	for _, b := range backends {
 		if sendSeq != 0 || b.Kind() != TransportPeerSessions {
@@ -508,7 +460,7 @@ func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatch
 		break
 	}
 
-	c, cs := host.c, e.cs
+	c, cs := dispatch.c, e.cs
 	cs.retain(c) // dispatch owns a reference until an operation takes it over
 	view := backendView{
 		workContext:      workContext,
@@ -517,8 +469,8 @@ func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatch
 		tsMs:             time.Now().UnixMilli(),
 		sendSeq:          sendSeq,
 		reconnectCatchup: processed.reconnectCatchup,
-		devices:          host.req.deviceIDs,
-		manual:           host.req.origin == OriginExplicit,
+		devices:          dispatch.req.deviceIDs,
+		manual:           dispatch.req.origin == OriginExplicit,
 	}
 	results := make([]BackendSubmissionResult, 0, len(backends))
 	for _, b := range backends {
@@ -526,20 +478,17 @@ func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatch
 		if preparation == nil {
 			view.backendPolicy = e.policyOf(b.ID())
 		}
-		results = append(results, e.offerBackend(ctx, host, b, view, settings, preparation))
+		results = append(results, e.offerBackend(ctx, dispatch, b, view, settings, preparation))
 	}
-	if preparation == nil {
-		host.finish()
+	if preparation == nil || preparation.send == nil {
+		e.finishSendDispatch(dispatch, true)
 	}
-	if host.op == nil && (preparation == nil || preparation.host == nil) {
-		cs.unref(c) // nothing took the reference over
-	}
-	return e.aggregate(host, results)
+	return aggregateDispatch(dispatch.op.Load(), results)
 }
 
-func (e *Engine) offerBackend(ctx context.Context, host *dispatchHost, backend syncBackend, view backendView, settings Settings, preparation *submissionDispatch) BackendSubmissionResult {
+func (e *Engine) offerBackend(ctx context.Context, dispatch *sendDispatch, backend syncBackend, view backendView, settings Settings, preparation *submissionDispatch) BackendSubmissionResult {
 	result := BackendSubmissionResult{BackendID: backend.ID()}
-	set, skipped, err := e.prepareBackendSet(ctx, host.c, backend, view)
+	set, skipped, err := e.prepareBackendSet(ctx, dispatch.c, backend, view)
 	switch {
 	case err != nil:
 		result.Disposition, result.Error = BackendFailed, err
@@ -558,7 +507,7 @@ func (e *Engine) offerBackend(ctx context.Context, host *dispatchHost, backend s
 		}
 		var filtered bool
 		view.set, view.filtered = set, &filtered
-		queued, err := preparation.offer(host, func(h backendHost) (bool, *Error) {
+		queued, err := preparation.offer(dispatch, func(h backendHost) (bool, *Error) {
 			return backend.Submit(ctx, view, h)
 		})
 		switch {
@@ -595,7 +544,7 @@ func (e *Engine) prepareBackendSet(ctx context.Context, c *contentObj, backend s
 	return buildBackendSendSet(c, policy, backend.ID() == BackendTailcat), "", nil
 }
 
-func (e *Engine) aggregate(h *dispatchHost, results []BackendSubmissionResult) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
+func aggregateDispatch(op *opEntry, results []BackendSubmissionResult) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
 	has := func(d BackendDisposition) bool {
 		for _, r := range results {
 			if r.Disposition == d {
@@ -606,10 +555,7 @@ func (e *Engine) aggregate(h *dispatchHost, results []BackendSubmissionResult) (
 	}
 	switch {
 	case has(BackendQueued):
-		e.mu.Lock()
-		id := h.op.op.ID
-		e.mu.Unlock()
-		return id, SyncQueued, results, nil, nil
+		return op.op.ID, SyncQueued, results, nil, nil
 	case has(BackendFailed):
 		for _, r := range results {
 			if r.Disposition == BackendFailed {

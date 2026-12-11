@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -49,27 +48,17 @@ type peerReceiveGrants struct {
 // OpenReceive decides on the clip header alone (sync-backend-contract §5).
 func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error) {
 	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
-	b.authority.mu.Lock()
-	b.authority.sweepLocked(time.Now())
-	s := b.authority.sessions[o.ConnectionID]
-	if s == nil {
-		b.authority.mu.Unlock()
-		return discard, rpcErr(rpc.CodeNotFound)
+	session, err := b.authority.sessionForToken(o.ConnectionID, o.SessionToken)
+	if err != nil {
+		return discard, err
 	}
-	if subtle.ConstantTimeCompare([]byte(s.token), []byte(o.SessionToken)) != 1 {
-		b.authority.mu.Unlock()
-		return discard, rpcErr(rpc.CodePermission)
-	}
-	peer, live := s.peerID, s.ended.IsZero()
-	rev := s.trustRev
-	b.authority.mu.Unlock()
-	if cur, ok := b.trustRevision(peer); !live || !ok || cur != rev {
+	if cur, ok := b.trustRevision(session.peerID); !session.ended.IsZero() || !ok || cur != session.trustRev {
 		return discard, nil
 	}
-	if !b.syncEnabled(peer) {
+	if !b.syncEnabled(session.peerID) {
 		return discard, nil
 	}
-	return b.openReceive(ctx, peer, o.Clip, o.ConnectionID, nil)
+	return b.openReceive(ctx, session.peerID, o.Clip, o.ConnectionID, nil)
 }
 
 func (b *peerProcBackend) openReceive(ctx context.Context, peer string, msg rpc.Clip, connID string, local *lanLocalConnection) (rpc.ReceiveGrant, error) {

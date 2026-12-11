@@ -181,7 +181,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				}
 				return invalidPlugin(spec.ID, "Init failed")
 			}
-			pb := &pluginBackend{e: e, id: PluginID(id), kind: TransportKind(spec.TransportKind), sb: sb, spec: spec, imageFilesAsImages: in.ImageFilesAsImages}
+			pb := e.newPluginBackend(PluginID(id), sb, spec, in.ImageFilesAsImages)
 			if ra, ok := in.Plugin.(plugin.ReceiverAware); ok && spec.ExternalChannels {
 				ra.SetReceiver(pb)
 			}
@@ -254,7 +254,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 					})
 				}
 				if bridge, ok := in.Plugin.(lanPeerBridge); ok && in.Builtin {
-					pp.lan = newLANCoordinator(pp, bridge)
+					pp.lan = newLANCoordinator(pp, bridge, e.cs.receivedFiles.lan)
 				}
 				if berr := peerAware.Bind(ctx, pp.bindMsg()); berr != nil {
 					return invalidPlugin(spec.ID, "Bind failed")

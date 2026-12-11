@@ -130,6 +130,7 @@ type leaseRec struct {
 type receivedFileHooks struct {
 	file      func(context.Context, ReceivedFile) (PersistentFileSource, error)
 	directory func(context.Context, ReceivedDirectory) (StoredDirectory, error)
+	lan       *lanFileStorage
 }
 
 type contentStore struct {
@@ -726,7 +727,7 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 	cs.retainLocked(c)
 	cs.mu.Unlock()
 
-	rc, oerr := e.openPart(ctx, p)
+	rc, oerr := openPart(ctx, p)
 	if oerr != nil {
 		cs.unref(c)
 		return nil, oerr
@@ -744,7 +745,7 @@ type nopCloserReaderAt struct {
 
 func (nopCloserReaderAt) Close() error { return nil }
 
-func (e *Engine) openPart(ctx context.Context, p *partRec) (io.ReadCloser, *Error) {
+func openPart(ctx context.Context, p *partRec) (io.ReadCloser, *Error) {
 	switch {
 	case p.data != nil:
 		return nopCloserReaderAt{bytes.NewReader(p.data)}, nil
@@ -816,7 +817,7 @@ func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) 
 	e.cs.retainLocked(c)
 	e.cs.mu.Unlock()
 	defer e.cs.unref(c)
-	reader, oerr := e.openPart(ctx, p)
+	reader, oerr := openPart(ctx, p)
 	if oerr != nil {
 		return "", oerr
 	}

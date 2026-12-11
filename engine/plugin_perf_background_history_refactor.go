@@ -51,19 +51,31 @@ func (e *Engine) backgroundPerfInMemory() AuditBackgroundPerfResult {
 	if e.perf == nil {
 		return result
 	}
-	e.perf.mu.Lock()
-	now := perfClockStamp()
-	generated := now.at.UnixMilli()
-	if e.perf.activeBg != nil {
-		result.Summary = e.perf.activeBg.snapshot("active", now, now, generated, e.perf.useBoot)
-	} else {
-		result.Summary = e.perf.lastCompletedBg.snapshot("completed", e.perf.completedBgEnd, now, generated, e.perf.useBoot)
-	}
-	e.perf.mu.Unlock()
+	result.Summary = e.perf.currentBackgroundWindow()
 	if result.Summary != nil {
 		result.Sessions = append(result.Sessions, *result.Summary)
 	}
 	return result
+}
+
+func (t *pluginPerfTracker) currentBackgroundWindow() *AuditBackgroundPerfWindow {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := perfClockStamp()
+	return t.backgroundWindowLocked(now, now.at.UnixMilli())
+}
+
+func (t *pluginPerfTracker) backgroundWindowForHistory(generatedMs int64) *AuditBackgroundPerfWindow {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.backgroundWindowLocked(perfClockStamp(), generatedMs)
+}
+
+func (t *pluginPerfTracker) backgroundWindowLocked(now perfTimestamp, generatedMs int64) *AuditBackgroundPerfWindow {
+	if t.activeBg != nil {
+		return t.activeBg.snapshot("active", now, now, generatedMs, t.useBoot)
+	}
+	return t.lastCompletedBg.snapshot("completed", t.completedBgEnd, now, generatedMs, t.useBoot)
 }
 
 func (s *backgroundHistoryState) addSample(sample audit.PerfSample) error {

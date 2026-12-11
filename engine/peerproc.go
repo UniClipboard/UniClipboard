@@ -191,15 +191,14 @@ func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 
 // push delivers the current state if it differs from the confirmed one.
 func (b *peerProcBackend) push(ctx context.Context) error {
-	return b.publisher.publish(ctx, b.snapshot, b.pb.ApplyState, b.authority.confirmState, b.pruneSessions)
+	return b.publisher.publish(ctx, b.snapshot, b.pb.ApplyState, b.confirmState)
 }
 
 func (p *peerStatePublisher) publish(
 	ctx context.Context,
 	snapshot func() (rpc.SyncState, error),
 	apply func(context.Context, rpc.SyncState) error,
-	confirm func(uint64),
-	prune func(rpc.SyncState),
+	confirm func(rpc.SyncState),
 ) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -216,9 +215,8 @@ func (p *peerStatePublisher) publish(
 		return err
 	}
 	p.revision++
-	confirm(p.revision)
 	p.last, p.haveLast = st, true
-	prune(st)
+	confirm(next)
 	return nil
 }
 

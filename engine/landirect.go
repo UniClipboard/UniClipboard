@@ -49,6 +49,7 @@ type lanWork struct {
 
 type lanCoordinator struct {
 	b                *peerProcBackend
+	files            *lanFileStorage
 	bridge           lanPeerBridge
 	endpoints        lanEndpointBridge
 	clips            lanClipBridge
@@ -61,9 +62,23 @@ type lanCoordinator struct {
 	localConnections map[*lanLocalConnection]struct{}
 }
 
+// lanFileStorage owns the destination callback and the private resume
+// directory shared by the LAN receive path and periodic cleanup.
+type lanFileStorage struct {
+	resolve   func() (LANDirectDestination, error)
+	resumeDir string
+}
+
+func newLANFileStorage(dataDir string, resolve func() (LANDirectDestination, error)) *lanFileStorage {
+	if resolve == nil {
+		return nil
+	}
+	return &lanFileStorage{resolve: resolve, resumeDir: filepath.Join(dataDir, "lan-resume")}
+}
+
 func (e *Engine) sweepLAN() {
-	if e.lanDestination != nil && !e.migrationMode {
-		_ = landirect.Sweep(filepath.Join(e.dataDir, "lan-resume"))
+	if files := e.cs.receivedFiles.lan; files != nil && !e.migrationMode {
+		_ = landirect.Sweep(files.resumeDir)
 	}
 }
 
@@ -75,8 +90,8 @@ func (e *Engine) stopLANBinding(backend, peer string, inboundOnly, revoked bool)
 	}
 }
 
-func newLANCoordinator(b *peerProcBackend, bridge lanPeerBridge) *lanCoordinator {
-	l := &lanCoordinator{b: b, bridge: bridge, active: make(map[lanKey]*lanWork), reject: make(chan struct{}, 1), outgoing: make(chan struct{}, lanMaxOutgoing)}
+func newLANCoordinator(b *peerProcBackend, bridge lanPeerBridge, files *lanFileStorage) *lanCoordinator {
+	l := &lanCoordinator{b: b, bridge: bridge, files: files, active: make(map[lanKey]*lanWork), reject: make(chan struct{}, 1), outgoing: make(chan struct{}, lanMaxOutgoing)}
 	bridge.SetLANDirectHandler(l.handle)
 	if endpoints, ok := bridge.(lanEndpointBridge); ok {
 		l.endpoints = endpoints
@@ -92,21 +107,21 @@ func wantsLAN(req submissionCommand, settings SyncSettings) bool {
 	return req.origin == OriginExplicit && !req.restored && req.action == nil && len(req.deviceIDs) > 0 && settings.LanDirect.Enabled
 }
 
-func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []syncBackend, view backendView, preparation *submissionDispatch) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
+func (e *Engine) dispatchLAN(ctx context.Context, dispatch *sendDispatch, backends []syncBackend, view backendView, preparation *submissionDispatch) (OperationID, SyncDisposition, []BackendSubmissionResult, *Error, *Error) {
 	for _, backend := range backends {
 		b, ok := backend.(*peerProcBackend)
 		if !ok || b.lan == nil {
 			continue
 		}
 		res := BackendSubmissionResult{BackendID: b.id, Disposition: BackendFailed}
-		catalog, err := e.planLANFiles(ctx, h.c)
+		catalog, err := e.planLANFiles(ctx, dispatch.c)
 		if err != nil {
 			res.Error = err
 			return "", SyncFailed, []BackendSubmissionResult{res}, err, nil
 		}
-		e.cs.retain(h.c) // transfers and their readers own this reference until final receipt
-		queued, err := preparation.offer(h, func(host backendHost) (bool, *Error) {
-			err := b.lan.submit(view.workContext, h.req.deviceIDs, catalog, host)
+		e.cs.retain(dispatch.c) // transfers and their readers own this reference until final receipt
+		queued, err := preparation.offer(dispatch, func(host backendHost) (bool, *Error) {
+			err := b.lan.submit(view.workContext, dispatch.req.deviceIDs, catalog, host)
 			return err == nil, err
 		})
 		if queued {
@@ -115,12 +130,9 @@ func (e *Engine) dispatchLAN(ctx context.Context, h *dispatchHost, backends []sy
 			res.Error = err
 		}
 		if preparation == nil {
-			h.finish()
-			if h.op == nil {
-				e.cs.unref(h.c)
-			}
+			e.finishSendDispatch(dispatch, true)
 		}
-		return e.aggregate(h, []BackendSubmissionResult{res})
+		return aggregateDispatch(dispatch.op.Load(), []BackendSubmissionResult{res})
 	}
 	return "", SyncFailed, nil, newErr(CodeUnsupported, "no LAN Direct backend is available"), nil
 }
@@ -796,19 +808,27 @@ func (l *lanCoordinator) lanDestination(key lanKey, offer wire.LANControl) (LAND
 		}
 		return LANDirectDestination{}, landirect.Destination{}, reason
 	}
-	e := l.b.e
-	if e.lanDestination == nil {
+	return l.files.destination(key.peer, offer, func() error {
+		if reason := l.ready(key, true); reason != "" {
+			return lanReason(reason)
+		}
+		return nil
+	})
+}
+
+func (files *lanFileStorage) destination(peer string, offer wire.LANControl, authorize func() error) (LANDirectDestination, landirect.Destination, string) {
+	if files == nil {
 		return LANDirectDestination{}, landirect.Destination{}, "unsupported"
 	}
-	host, err := e.lanDestination()
+	host, err := files.resolve()
 	if err != nil || host.Adopt == nil || !filepath.IsAbs(host.Directory) {
 		return LANDirectDestination{}, landirect.Destination{}, "rejected"
 	}
-	dest := landirect.Destination{PeerID: key.peer, Dir: host.Directory, StateDir: filepath.Join(e.dataDir, "lan-resume"),
+	dest := landirect.Destination{PeerID: peer, Dir: host.Directory, StateDir: files.resumeDir,
 		TotalBytes: offer.TotalBytes, FileCount: offer.FileCount, EntryCount: offer.EntryCount, Identity: host.Identity,
 		BeforePublish: func() error {
-			if reason := l.ready(key, true); reason != "" {
-				return lanReason(reason)
+			if err := authorize(); err != nil {
+				return err
 			}
 			if host.Identity != nil {
 				current, err := os.Stat(host.Directory)

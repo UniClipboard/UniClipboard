@@ -42,8 +42,12 @@ type Tracer interface {
 
 func noopTraceEnd(TraceSpanFinish) {}
 
-func (e *Engine) startSpan(ctx context.Context, spec TraceSpanSpec) (outCtx context.Context, end func(TraceSpanFinish)) {
-	if e.observability.tracer == nil {
+func (e *Engine) startSpan(ctx context.Context, spec TraceSpanSpec) (context.Context, func(TraceSpanFinish)) {
+	return e.observability.startSpan(ctx, spec)
+}
+
+func (o observabilityHooks) startSpan(ctx context.Context, spec TraceSpanSpec) (outCtx context.Context, end func(TraceSpanFinish)) {
+	if o.tracer == nil {
 		return ctx, noopTraceEnd
 	}
 	outCtx, end = ctx, noopTraceEnd
@@ -52,7 +56,7 @@ func (e *Engine) startSpan(ctx context.Context, spec TraceSpanSpec) (outCtx cont
 			outCtx, end = ctx, noopTraceEnd
 		}
 	}()
-	next, finish := e.observability.tracer.StartSpan(ctx, spec)
+	next, finish := o.tracer.StartSpan(ctx, spec)
 	if next != nil {
 		outCtx = next
 	}

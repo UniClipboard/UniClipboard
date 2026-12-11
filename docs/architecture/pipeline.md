@@ -61,6 +61,9 @@ paths:
   - engine/submission.go
   - engine/submission_registry.go
   - engine/backend.go
+  - engine/send.go
+  - engine/state.go
+  - engine/options.go
   - engine/image_file_sync.go
   - engine/receive.go
   - engine/catchup_candidate.go
@@ -97,6 +100,8 @@ paths:
   - engine/audit_evidence.go
   - engine/audit_management.go
   - engine/plugin_perf.go
+  - engine/plugin_perf_history_build.go
+  - engine/plugin_perf_background_history_refactor.go
   - internal/audit/
   - internal/procmetrics/
   - plugin/plugin.go
@@ -270,13 +275,14 @@ import, and it does not change clean-install or Desktop policy.
 
 ## Engine state ownership
 
+- Settings initialization and live replacement share validation and take ownership of their input collections. The settings state owns the active history cleanup policy. History reads it under the same lock that orders settings replacement with cleanup and eviction.
 - The SDK entry points translate input into a private submission command. The submission registry owns request matching, retained results, and capacity and expiry of those results. Dispatch prepares targets, rechecks live sync settings before publication, and releases sends after publishing the result and any Operation reference. For public request IDs, callers can read this result through `GetSubmission`.
-- The operation table owns the retained operation and request indexes, shared capacity and expiry. Prepared sends reserve a hidden operation. The Engine resolves that reservation after publishing submission and history state under `Engine.mu`. A full operation table can omit receive progress without blocking delivery.
-- The clipboard component owns the observation version, active ticket, last completion, peer echo window, and per-peer automatic apply sequence. Observation and application acquire the clipboard admission lock before `Engine.mu`. Received and history applications share ticket issuance and completion. The receipt owns its application state and pin.
+- The operation table owns the retained operation and request indexes, shared capacity and expiry. Prepared sends reserve a hidden operation. The Engine resolves that reservation after publishing submission and history state under `Engine.mu`. All routes register send targets through `registerSendTargets` and use the dispatch host to report results. Registration and target updates release completed sends through the same reference cleanup. A full operation table can omit receive progress without blocking delivery.
+- The clipboard component owns the observation version, active ticket, last completion, peer echo window, and per-peer automatic apply sequence. Observation and application acquire the clipboard admission lock before `Engine.mu`. Received and history applications share ticket issuance and completion. The receipt owns its application state and pin. Clipboard observation and successful host write-back use the same baseline setter. The clipboard state holds the host abilities used for apply admission and capability snapshots.
 - P2P, LAN Direct, Relay, and channel adapters use shared receive admission. The receive component owns ordinary and hedged transfer claims, receipt slots, and expiry. It retains a discarded hedge claim until both routes and the durable discard attempt finish. Engine coordinates the durable record and transport notices. Publication takes `commitGate`, `publishMu`, the history writer lock when needed, then `Engine.mu`. It rechecks authorization and policy, selects a slot, writes durable success, and publishes the receipt before releasing readers. `publishReceived` owns this sequence after content preparation and host storage callbacks finish.
-- The content store owns reservations, content references, and the managed file cache from open through shutdown. It calculates the shared budget over transient bytes, the history ledger, and cached files. The cache tracks pending-file reservations, committed bytes, and clipboard pins. History selects eligible records for eviction. A history record, a receipt, and a lease can release their references independently.
-- The plugin registry owns the running instances, capability indexes, and per-instance directory locks. The activation lock serializes live start, replacement, and removal. Engine publishes successful changes with the matching settings and events under its state lock.
-- The Relay coordinator owns the online send slots shared by hedge and continuation. Each admitted send holds a content reference. Cleanup drops that reference before releasing the slot. Slot accounting has its own lock. Relay reads the projected runtime settings and enters shared receive and peer authorization through callbacks.
+- The content store owns reservations, content references, and the managed file cache from open through shutdown. It calculates the shared budget over transient bytes, the history ledger, and cached files. The cache tracks pending-file reservations, committed bytes, and clipboard pins. History selects eligible records for eviction. A history record, a receipt, and a lease can release their references independently. Received-file storage supplies the LAN destination callback and one resume path for preparation and cleanup.
+- The plugin registry owns the running instances, capability indexes, and per-instance directory locks. The activation lock serializes live start, replacement, and removal. Engine publishes successful changes with the matching settings and events under its state lock. The plugin backend adapter holds the instance binding and receives send tracing and channel operations from the host. Engine keeps channel authorization, receive publication, and diagnostic sanitization.
+- The Relay coordinator owns the online send slots shared by hedge and continuation. Each admitted send holds a content reference. Cleanup drops that reference before releasing the slot. Slot accounting has its own lock. Relay reads the projected runtime settings and enters shared receive and peer authorization through callbacks. Catch-up stores its skipped backlog through a fixed metadata key.
 - The enrichment scheduler owns its queues and workers. It starts a worker when the first eligible task arrives in a run and drains workers when that run stops. Engine executes the task with the appropriate history, lease, plugin, and publication operations.
 
 ## Invariants
@@ -350,6 +356,8 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/submission.go`, `submission_registry.go`, `types.go` | SDK input, private command, device selection, request matching and retained results |
 | `engine/content.go`, `engine/original_image.go` | Content leases, shared byte accounting, import and private original-image storage |
 | `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and delivery |
+| `engine/send.go` | Shared send registration, target receipts and progress, and terminal content release |
+| `engine/options.go`, `engine/state.go` | Settings validation, live revision, and published snapshots |
 | `engine/ops.go` | Shared operation admission, progress, reservation publication and eviction |
 | `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
 | `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `engine/reconnect_catchup_state.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, pending requests, receive deduplication and clipboard checkpoint |
@@ -470,6 +478,8 @@ results using the public sort keys and cursor.
 The audit queue allocates event payloads when operations enter the queue.
 Performance history aggregation decodes one row at a time within each cursor
 page. It copies entries for chart frames that it keeps after visiting a row.
+The builder reads bounded audit queries, an immutable clock snapshot, and
+current process samples that the performance tracker projects under its lock.
 On macOS, each audit catalogue and segment connection sets SQLite's
 `cache_size` to zero. This limits retention of unused database pages across
 segments after historical queries. Active pages and uncommitted writes still

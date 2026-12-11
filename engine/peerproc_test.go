@@ -396,6 +396,34 @@ func TestPeerConnectionEvents(t *testing.T) {
 	}
 }
 
+func TestPeerEventDuplicateWhileDisconnecting(t *testing.T) {
+	for range 64 {
+		var auth peerAuthorityState
+		const conn, token, peer = "connection", "grant", "peer"
+		grant := session{conn: conn, token: token, peerID: peer, connected: true, seq: 1, state: "connected"}
+		if err := auth.grantSession(grant, nil); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		duplicate := make(chan error, 1)
+		go func() {
+			<-start
+			_, err := auth.applyEvent(rpc.PeerEvent{ConnectionID: conn, SessionToken: token, Sequence: 1, State: "connected"},
+				peerSessionRuntime{}, "", catchupClipboard{}, nil, nil)
+			duplicate <- err
+		}()
+		close(start)
+		changed, err := auth.applyEvent(rpc.PeerEvent{ConnectionID: conn, SessionToken: token, Sequence: 2, State: "disconnected"},
+			peerSessionRuntime{}, "", catchupClipboard{}, nil, nil)
+		if dupErr := <-duplicate; dupErr != nil {
+			t.Fatalf("duplicate report: %v", dupErr)
+		}
+		if err != nil || changed != peer || auth.session(conn).active() {
+			t.Fatalf("disconnection changed %q: %v", changed, err)
+		}
+	}
+}
+
 // ---- pairing through a peer_sessions backend ----
 
 func (f *fakePeer) PairingAddress(_ context.Context, purpose string) (string, error) {

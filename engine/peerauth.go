@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
@@ -96,12 +97,6 @@ type peerAuthorityState struct {
 	catchupDisconnected    map[string]catchupClipboard
 }
 
-func (auth *peerAuthorityState) confirmState(revision uint64) {
-	auth.mu.Lock()
-	auth.confirmedStateRevision = revision
-	auth.mu.Unlock()
-}
-
 const endedMemory = 2 * time.Minute
 
 // newAttempt registers an explicit attempt and returns its ID.
@@ -152,6 +147,8 @@ func (auth *peerAuthorityState) sweepLocked(now time.Time) {
 }
 
 func rpcErr(code string) error { return rpc.NewError(code) }
+
+func tokenEqual(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 // IdentityHello starts the handshake of one connection.
 func (b *peerProcBackend) IdentityHello(_ context.Context, r rpc.IdentityHello) (rpc.IdentityHelloResult, error) {
@@ -226,7 +223,7 @@ func (auth *peerAuthorityState) failLocked(h *handshake, code string) error {
 	return rpcErr(code)
 }
 
-func (auth *peerAuthorityState) live(conn string, now time.Time) (*handshake, error) {
+func (auth *peerAuthorityState) handshakeLocked(conn string, now time.Time) (*handshake, error) {
 	auth.sweepLocked(now)
 	h := auth.handshakes[conn]
 	if h == nil {
@@ -248,7 +245,7 @@ func (auth *peerAuthorityState) identityProve(r rpc.IdentityProve, ident *identi
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
 	now := time.Now()
-	h, err := auth.live(r.ConnectionID, now)
+	h, err := auth.handshakeLocked(r.ConnectionID, now)
 	if err != nil {
 		return rpc.IdentityProveResult{}, err
 	}
@@ -300,7 +297,7 @@ func (auth *peerAuthorityState) identityProve(r rpc.IdentityProve, ident *identi
 func (auth *peerAuthorityState) takeProvedHandshake(conn string) (*handshake, error) {
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
-	h, err := auth.live(conn, time.Now())
+	h, err := auth.handshakeLocked(conn, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -365,10 +362,7 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeBadProof)
 	}
 	id := identity.DeviceID(h.peer.PK)
-	b.authority.mu.Lock()
-	olderGeneration := identity.CompareRuntimeGeneration(peerGeneration, b.authority.peerRuntimeGenerations[id]) < 0
-	b.authority.mu.Unlock()
-	if olderGeneration || (h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.lifecycle.runtimeGeneration.Load()) {
+	if b.authority.olderGeneration(id, peerGeneration) || (h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.lifecycle.runtimeGeneration.Load()) {
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidState)
 	}
 	ticket := false
@@ -431,11 +425,65 @@ func (auth *peerAuthorityState) grantSession(s session, localGeneration func() u
 	return nil
 }
 
+func (auth *peerAuthorityState) olderGeneration(peer string, generation uint64) bool {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	return identity.CompareRuntimeGeneration(generation, auth.peerRuntimeGenerations[peer]) < 0
+}
+
+func (s session) active() bool { return s.connected && s.ended.IsZero() }
+
+func (auth *peerAuthorityState) session(conn string) session {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	if s := auth.sessions[conn]; s != nil {
+		return *s
+	}
+	return session{}
+}
+
+// sessionForToken validates the grant but leaves the required connection state
+// to the caller. In particular, receive admission accepts a pre-connect grant.
+func (auth *peerAuthorityState) sessionForToken(conn, token string) (session, error) {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	auth.sweepLocked(time.Now())
+	s, err := auth.sessionForTokenLocked(conn, token)
+	if err != nil {
+		return session{}, err
+	}
+	return *s, nil
+}
+
+func (auth *peerAuthorityState) sessionForTokenLocked(conn, token string) (*session, error) {
+	s := auth.sessions[conn]
+	switch {
+	case s == nil:
+		return nil, rpcErr(rpc.CodeNotFound)
+	case !tokenEqual(s.token, token):
+		return nil, rpcErr(rpc.CodePermission)
+	default:
+		return s, nil
+	}
+}
+
+func (auth *peerAuthorityState) activeSessions() []session {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	var out []session
+	for _, s := range auth.sessions {
+		if s.active() {
+			out = append(out, *s)
+		}
+	}
+	return out
+}
+
 func (auth *peerAuthorityState) sendAuthorization(conn string) (peer string, trustRevision, stateRevision uint64, live bool) {
 	auth.mu.Lock()
 	defer auth.mu.Unlock()
 	cur := auth.sessions[conn]
-	if cur == nil || !cur.connected || !cur.ended.IsZero() {
+	if cur == nil || !cur.active() {
 		return "", 0, auth.confirmedStateRevision, false
 	}
 	return cur.peerID, cur.trustRev, auth.confirmedStateRevision, true
@@ -477,110 +525,130 @@ func (b *peerProcBackend) bindingPolicy(peerID string) BindingSyncPolicy {
 
 // dialer is the device that opened the connection. With equal or unknown
 // generations, the connection dialed by the smaller device ID survives.
-func (b *peerProcBackend) dialer(s *session) string {
+func (s session) dialer(self string) string {
 	if s.outgoing {
-		return b.e.ident.DeviceID()
+		return self
 	}
 	return s.peerID
+}
+
+type peerSessionRuntime struct {
+	network    uint64
+	generation *atomic.Uint64
+}
+
+func (auth *peerAuthorityState) currentRuntimeLocked(s *session, runtime peerSessionRuntime) bool {
+	return runtime.network == s.gen &&
+		(s.localRuntimeGeneration == 0 || s.localRuntimeGeneration == runtime.generation.Load()) &&
+		identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, auth.peerRuntimeGenerations[s.peerID]) >= 0
 }
 
 // PeerEvent applies a connection report. The token must be the one check_peer
 // issued for exactly this connection; a stale sequence is ignored, a repeated
 // one is idempotent, and a different report for the same sequence conflicts.
 func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
-	b.e.mu.Lock() // before authority.mu: state queries take the locks in this order
-	gen := b.e.lifecycle.netGen
-	clipboard := b.e.catchup.checkpoint(b.e.clipboard.version())
-	b.e.mu.Unlock()
-	b.authority.mu.Lock()
-	b.authority.sweepLocked(time.Now())
-	s := b.authority.sessions[r.ConnectionID]
-	if s == nil {
-		b.authority.mu.Unlock()
-		return rpcErr(rpc.CodeNotFound)
+	e := b.e
+	e.mu.Lock() // before authority.mu: state queries take the locks in this order
+	runtime := peerSessionRuntime{network: e.lifecycle.netGen, generation: &e.lifecycle.runtimeGeneration}
+	clipboard := e.catchup.checkpoint(e.clipboard.version())
+	e.mu.Unlock()
+	var reconnect func(string) bool
+	if b.id == BackendTailcat {
+		reconnect = func(peer string) bool {
+			binding, err := e.st.InstanceBinding(peer, string(b.id))
+			return err == nil && binding.LastActiveMs != 0
+		}
 	}
-	if subtle.ConstantTimeCompare([]byte(s.token), []byte(r.SessionToken)) != 1 {
-		b.authority.mu.Unlock()
-		return rpcErr(rpc.CodePermission)
+	peer, err := b.authority.applyEvent(r, runtime, e.ident.DeviceID(), clipboard, b.trustRevision, reconnect)
+	if peer == "" || err != nil {
+		return err
+	}
+	if r.State == "connected" {
+		if bd, err := e.st.InstanceBinding(peer, string(b.id)); err == nil {
+			_ = e.st.ReportBinding(bd.ID, time.Now().UnixMilli(), "")
+		}
+	}
+	e.deviceChanged(peer)
+	return nil
+}
+
+// applyEvent returns the peer whose connection status changed. The optional
+// reconnect lookup enables the Tailcat checkpoint on this backend only.
+func (auth *peerAuthorityState) applyEvent(r rpc.PeerEvent, runtime peerSessionRuntime, self string, clipboard catchupClipboard,
+	trustRevision func(string) (uint64, bool), reconnect func(string) bool) (string, error) {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	auth.sweepLocked(time.Now())
+	s, err := auth.sessionForTokenLocked(r.ConnectionID, r.SessionToken)
+	if err != nil {
+		return "", err
 	}
 	seq := uint64(r.Sequence)
 	switch {
 	case seq < s.seq:
-		b.authority.mu.Unlock()
-		return nil
+		return "", nil
 	case seq == s.seq:
-		b.authority.mu.Unlock()
 		if r.State != s.state {
-			return rpcErr(rpc.CodeConflict)
+			return "", rpcErr(rpc.CodeConflict)
 		}
-		return nil
+		return "", nil
 	}
-	changed := false
+
+	wasConnected := s.connected
 	if r.State == "disconnected" {
-		s.seq, s.state = seq, r.State
 		if s.ended.IsZero() {
 			s.ended = time.Now()
 		}
-		changed = s.connected
 		s.connected = false
-		if changed && b.id == BackendTailcat {
-			if b.authority.catchupDisconnected == nil {
-				b.authority.catchupDisconnected = make(map[string]catchupClipboard)
+		if wasConnected && reconnect != nil {
+			if auth.catchupDisconnected == nil {
+				auth.catchupDisconnected = make(map[string]catchupClipboard)
 			}
-			b.authority.catchupDisconnected[s.peerID] = s.connectedClipboard
+			auth.catchupDisconnected[s.peerID] = s.connectedClipboard
 		}
 	} else {
-		// A token that ended can never connect again; a new connection must
-		// pass check_peer first. Revoked authority or a newer network
-		// generation end it too.
-		rev, ok := b.trustRevision(s.peerID)
+		rev, ok := trustRevision(s.peerID)
 		switch {
 		case !s.ended.IsZero():
-			b.authority.mu.Unlock()
-			return rpcErr(rpc.CodeInvalidState)
+			return "", rpcErr(rpc.CodeInvalidState)
 		case !ok || rev != s.trustRev:
 			s.ended = time.Now()
-			b.authority.mu.Unlock()
-			return rpcErr(rpc.CodePermission)
-		case gen != s.gen, s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != b.e.lifecycle.runtimeGeneration.Load(),
-			identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.authority.peerRuntimeGenerations[s.peerID]) < 0:
+			return "", rpcErr(rpc.CodePermission)
+		case !auth.currentRuntimeLocked(s, runtime):
 			s.ended = time.Now()
-			b.authority.mu.Unlock()
-			return rpcErr(rpc.CodeInvalidState)
+			return "", rpcErr(rpc.CodeInvalidState)
 		}
-		for _, o := range b.authority.sessions {
-			if o == s || o.peerID != s.peerID || !o.connected {
-				continue
-			}
-			order := identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, o.peerRuntimeGeneration)
-			if order < 0 || (order == 0 && b.dialer(o) <= b.dialer(s)) {
-				s.ended = time.Now()
-				b.authority.mu.Unlock()
-				return rpcErr(rpc.CodeConflict) // the other connection wins
-			}
-			o.connected, o.ended = false, time.Now() // replaced; its reports no longer matter
+		if err := auth.resolveConnectionLocked(s, self); err != nil {
+			return "", err
 		}
-		s.seq, s.state, changed, s.connected = seq, r.State, !s.connected, true
-		if changed && b.id == BackendTailcat {
-			if binding, err := b.e.st.InstanceBinding(s.peerID, string(b.id)); err == nil {
-				s.reconnect = binding.LastActiveMs != 0
-			}
-			// A competing connection can replace this session during the
-			// lookup. Keep the same pre-disconnect evidence for both.
-			s.catchupClipboard = b.authority.catchupDisconnected[s.peerID]
+		s.connected = true
+		if !wasConnected && reconnect != nil {
+			s.reconnect = reconnect(s.peerID)
+			// Competing connections use the same pre-disconnect checkpoint.
+			s.catchupClipboard = auth.catchupDisconnected[s.peerID]
 			s.connectedClipboard = clipboard
 		}
-		b.authority.publishGenerationLocked(s)
+		auth.publishGenerationLocked(s)
 	}
-	peer := s.peerID
-	b.authority.mu.Unlock()
-	if changed {
-		if r.State == "connected" {
-			if bd, err := b.e.st.InstanceBinding(peer, string(b.id)); err == nil {
-				_ = b.e.st.ReportBinding(bd.ID, time.Now().UnixMilli(), "")
-			}
+	s.seq, s.state = seq, r.State
+	if wasConnected != s.connected {
+		return s.peerID, nil
+	}
+	return "", nil
+}
+
+// resolveConnectionLocked keeps the session with the winning runtime and dialer.
+func (auth *peerAuthorityState) resolveConnectionLocked(s *session, self string) error {
+	for _, other := range auth.sessions {
+		if other == s || other.peerID != s.peerID || !other.connected {
+			continue
 		}
-		b.e.deviceChanged(peer)
+		order := identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, other.peerRuntimeGeneration)
+		if order < 0 || (order == 0 && other.dialer(self) <= s.dialer(self)) {
+			s.ended = time.Now()
+			return rpcErr(rpc.CodeConflict)
+		}
+		other.connected, other.ended = false, time.Now()
 	}
 	return nil
 }
@@ -603,11 +671,14 @@ func (auth *peerAuthorityState) publishGenerationLocked(s *session) {
 	}
 }
 
-// connected reports whether a live connection to the device is up.
 func (b *peerProcBackend) connected(peerID string) bool {
-	b.authority.mu.Lock()
-	defer b.authority.mu.Unlock()
-	for _, s := range b.authority.sessions {
+	return b.authority.connected(peerID)
+}
+
+func (auth *peerAuthorityState) connected(peerID string) bool {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	for _, s := range auth.sessions {
 		if s.peerID == peerID && s.connected {
 			return true
 		}
@@ -615,21 +686,24 @@ func (b *peerProcBackend) connected(peerID string) bool {
 	return false
 }
 
-// pruneSessions ends sessions of peers that no longer hold the authority the
-// session was granted under. It runs inside the state barrier.
-func (b *peerProcBackend) pruneSessions(st rpc.SyncState) {
-	for _, id := range b.authority.pruneSessions(st) {
+// confirmState updates session authority inside the publication barrier.
+func (b *peerProcBackend) confirmState(st rpc.SyncState) {
+	for _, id := range b.authority.confirmState(st) {
 		b.e.deviceChanged(id)
 	}
 }
 
-func (auth *peerAuthorityState) pruneSessions(st rpc.SyncState) []string {
+// confirmState records the revision and retires invalid grants together, so a
+// send can never read the new revision alongside a grant it removed.
+func (auth *peerAuthorityState) confirmState(st rpc.SyncState) []string {
 	live := make(map[string]uint64, len(st.Peers))
 	for _, p := range st.Peers {
 		live[p.ID] = uint64(p.TrustRevision)
 	}
 	var gone []string
 	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	auth.confirmedStateRevision = uint64(st.Revision)
 	for id := range auth.catchupDisconnected {
 		if _, ok := live[id]; !ok {
 			delete(auth.catchupDisconnected, id)
@@ -649,7 +723,6 @@ func (auth *peerAuthorityState) pruneSessions(st rpc.SyncState) []string {
 			}
 		}
 	}
-	auth.mu.Unlock()
 	return gone
 }
 
@@ -703,22 +776,26 @@ func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw 
 		return
 	}
 
-	b.authority.mu.Lock()
-	b.authority.sweepLocked(time.Now())
-	s := b.authority.sessions[connID]
-	if s == nil || !tokenEqual(s.token, sessionToken) ||
-		!s.connected || !s.ended.IsZero() ||
-		e.lifecycle.netGen != s.gen ||
-		(s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != e.lifecycle.runtimeGeneration.Load()) ||
-		identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.authority.peerRuntimeGenerations[s.peerID]) < 0 {
-		b.authority.mu.Unlock()
-		return
+	runtime := peerSessionRuntime{network: e.lifecycle.netGen, generation: &e.lifecycle.runtimeGeneration}
+	peer := b.authority.writeDeviceInfo(e.st, connID, sessionToken, runtime, normalized)
+	if peer != "" {
+		e.commitObjsLocked([]ObjectRef{{Type: "device", ID: peer}}, EventDevices)
 	}
-	peerID := s.peerID
-	changed, err := e.st.SetDeviceInfo(peerID, s.bindingID, s.trustRev, string(normalized.Kind), string(normalized.OS))
-	b.authority.mu.Unlock()
+}
 
-	if err == nil && changed {
-		e.commitObjsLocked([]ObjectRef{{Type: "device", ID: peerID}}, EventDevices)
+// writeDeviceInfo holds the grant across the durable write so replacement and
+// revocation cannot race with a report from the retired connection.
+func (auth *peerAuthorityState) writeDeviceInfo(st *store.Store, conn, token string, runtime peerSessionRuntime, info DeviceInfo) string {
+	auth.mu.Lock()
+	defer auth.mu.Unlock()
+	auth.sweepLocked(time.Now())
+	s, err := auth.sessionForTokenLocked(conn, token)
+	if err != nil || !s.active() || !auth.currentRuntimeLocked(s, runtime) {
+		return ""
 	}
+	changed, err := st.SetDeviceInfo(s.peerID, s.bindingID, s.trustRev, string(info.Kind), string(info.OS))
+	if err != nil || !changed {
+		return ""
+	}
+	return s.peerID
 }

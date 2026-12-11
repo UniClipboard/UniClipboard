@@ -91,7 +91,7 @@ func inspectLANFile(ctx context.Context, open lanSourceFile, entry *landirect.En
 
 func (e *Engine) lanPartOpener(part *partRec) lanSourceFile {
 	return func(ctx context.Context) (io.ReadCloser, error) {
-		f, err := e.openPart(ctx, part)
+		f, err := openPart(ctx, part)
 		if err != nil {
 			return nil, err
 		}

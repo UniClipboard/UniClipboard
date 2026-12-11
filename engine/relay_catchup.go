@@ -15,8 +15,6 @@ import (
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
-const relaySkippedBacklogKey = "relay.skipped_backlog"
-
 type relayPendingTransfer struct {
 	mailbox *relayMailbox
 	env     relaycrypto.Envelope
@@ -248,7 +246,7 @@ func (r *relayCoordinator) continueManualScan() {
 // Keep the choice after the selected item disappears from the listing. Exact
 // envelope signatures prevent old choices from affecting a different send.
 func (r *relayCoordinator) selectCatchUp(ctx context.Context, pending []relayPendingTransfer, now time.Time) (*relayPendingTransfer, error) {
-	data, err := r.store.Meta(relaySkippedBacklogKey)
+	data, err := r.store.RelaySkippedBacklog()
 	if err != nil {
 		return nil, err
 	}
@@ -291,5 +289,5 @@ func (r *relayCoordinator) rememberOlderBacklog(ctx context.Context, older []rel
 	if err != nil {
 		return err
 	}
-	return r.store.SetMetaDurable(ctx, relaySkippedBacklogKey, data)
+	return r.store.SetRelaySkippedBacklog(ctx, data)
 }

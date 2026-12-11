@@ -194,7 +194,7 @@ func (e *Engine) startExternalProcess(ctx context.Context, id PluginID, p plugin
 	var backend *pluginBackend
 	spec := p.Spec()
 	if spec.ExternalChannels {
-		backend = &pluginBackend{e: e, id: id, kind: TransportKind(spec.TransportKind), sb: p.(plugin.SyncBackend), spec: spec, imageFilesAsImages: imageFilesAsImages}
+		backend = e.newPluginBackend(id, p.(plugin.SyncBackend), spec, imageFilesAsImages)
 		backend.preparing.Store(true)
 		p.(plugin.ReceiverAware).SetReceiver(backend)
 	}

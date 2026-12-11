@@ -1076,7 +1076,7 @@ func (e *Engine) autoApplySupersededLocked(r *receipt, now time.Time) bool {
 	for _, newer := range e.receives.items {
 		if newer.PeerID == r.PeerID && newer.SendSeq > r.SendSeq &&
 			newer.ApplyState == ApplyAvailable && now.Before(newer.expires) &&
-			e.appliable(newer.c, e.policyLocked(newer.backend)) {
+			e.clipboard.appliable(newer.c, e.policyLocked(newer.backend)) {
 			return true
 		}
 	}

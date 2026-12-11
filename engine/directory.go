@@ -390,7 +390,7 @@ func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, e
 				return nil, newErr(CodeResourceExhausted, "not enough directory view storage")
 			}
 			extra += entry.Size
-			r, err := e.openPart(ctx, p)
+			r, err := openPart(ctx, p)
 			if err != nil {
 				return nil, err
 			}
@@ -430,7 +430,7 @@ func (e *Engine) verifyDirectory(ctx context.Context, c *contentObj) *Error {
 			continue
 		}
 		p := files[entry.File]
-		r, err := e.openPart(ctx, p)
+		r, err := openPart(ctx, p)
 		if err != nil {
 			return err
 		}
@@ -467,7 +467,7 @@ func (e *Engine) storeReceivedDirectory(ctx context.Context, c *contentObj, m *d
 		if i < 0 || i >= len(parts) {
 			return nil, newErr(CodeInvalidArgument, "invalid directory member")
 		}
-		r, err := e.openPart(ctx, parts[i])
+		r, err := openPart(ctx, parts[i])
 		if err != nil {
 			return nil, err
 		}

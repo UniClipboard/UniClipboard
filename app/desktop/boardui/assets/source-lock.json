@@ -78,7 +78,7 @@
       "fixture.css": "cf8597f118a08ea0c7e34c7c95eb8a396c3dabf98ebc2d01ca65ed1529067116",
       "capture.mjs": "26a301b1bdb003e09a75c23e74a354722ac3dbb52dc9b399013e33f56c8af696",
       "capture.py": "d7d2775fe62ae12167b2deb6ce56b36be28919c21dc0a8aafdcefaeeac175766",
-      "generate.mjs": "7be8336b9abcaed5b58a7d34b35949de998f31f9e05d2a1f7360b7ab4de023e6"
+      "generate.mjs": "c05e8ab188c3bcc4407a28fe62af32a662a74eb76278b99aea270fda199f0671"
     },
     "sourceScope": "bounded composition; actual official Button/Input/Select; Dialog shell derived from settings-modal"
   },

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -85,7 +86,7 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 		l.key = d.liveQueryKey()
 		l.displayedKey = "old-key"
 		d.live = l
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		wantCount := d.historyCountLabel()
 		// Fast (<120ms) query keeps previous count visible without blanking to "".
 		foundCount := false
@@ -120,7 +121,7 @@ func TestSmoothSearchSubtitleAndColdStartSkeleton(t *testing.T) {
 			l.loadingSince = time.Now().Add(-250 * time.Millisecond)
 			l.key = d.liveQueryKey()
 			d.live = l
-			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 			_ = tt.Image()
 			if tt.HasText("还没有剪贴板历史") || tt.HasText("正在读取历史…") {
 				t.Fatalf("%s: cold start >120ms should render structural skeleton, not empty state or lone spinner text: %v", layout, tt.Texts())
@@ -165,7 +166,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 			},
 		}
 		d.selectEntry("txt-long")
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 		if !tt.HasText(longText) {
 			t.Fatalf("%s: expected loading preview text visible, got %v", theme, tt.Texts())
 		}
@@ -174,6 +175,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 		// 2. Image upgrading from cached thumbnail (edge > 0 -> 0) shows blur-up + HD badge after 120ms.
 		d.live.detailBusy = false
 		d.selectEntry("img-up")
+		d.publishView()
 		tt.Frame()
 		if !tt.HasText("正在加载原图…") {
 			t.Fatalf("%s: expected full-image upgrade badge on cached thumbnail, got %v", theme, tt.Texts())
@@ -183,11 +185,13 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 		// 3. Uncached image (img == nil) renders shimmer placeholder without panic.
 		d.live.detailBusy = true
 		d.selectEntry("img-nil")
+		d.publishView()
 		tt.Frame()
 		_ = tt.Image()
 
 		// 4. Folder detail loading renders structured skeleton rather than plain loading text.
 		d.selectEntry("folder-1")
+		d.publishView()
 		tt.Frame()
 		if tt.HasText("正在读取内容…") {
 			t.Fatalf("%s: folder loading should render structured skeleton instead of plain loading text", theme)
@@ -198,6 +202,7 @@ func TestProgressiveDetailAndHighlightViews(t *testing.T) {
 		d.layout = "grid"
 		d.inspector = true
 		d.selectEntry("txt-long")
+		d.publishView()
 		tt.Frame()
 		_ = tt.Image()
 	}
@@ -228,7 +233,7 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 	}
 	firstTitle := p.rows[0].title
 
-	tt := ui.NewTesterWith(p.panel, 600, 440, ui.TesterOptions{})
+	tt := ui.NewTesterWith(p.panel, 600, 440, ui.TesterOptions{Now: p.now})
 	if tt.HasText("正在搜索…") {
 		t.Fatalf("quick panel must not wipe existing rows with 正在搜索… during 300ms debounce: %v", tt.Texts())
 	}
@@ -238,6 +243,7 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 
 	// Only when rows are empty during pending debounce/load should 正在搜索… appear.
 	p.rows = nil
+	p.update()
 	tt.Frame()
 	if !tt.HasText("正在搜索…") {
 		t.Fatalf("expected 正在搜索… when quick panel has zero rows during pending search, got %v", tt.Texts())
@@ -248,8 +254,8 @@ func TestQuickPanelDebouncePreservesRows(t *testing.T) {
 		title:      "docker compose up",
 		highlights: []engine.HistorySearchRange{{Start: 7, End: 14}}, // old span for "compose"
 	}
-	spans := qpMarkedSpans(entryWithOldSpans, "docker", false, true, ui.RGB(20, 20, 20), ui.RGB(100, 100, 100))
-	if len(spans) != 2 || spans[0].Text != "docker" || spans[0].Background == (ui.Color{}) || spans[1].Text != " compose up" || spans[1].Background != (ui.Color{}) {
+	spans := qpMarkedSpans(entryWithOldSpans, "docker", false, true, s.RGB(20, 20, 20), s.RGB(100, 100, 100))
+	if len(spans) != 2 || spans[0].Text != "docker" || s.Resolve(spans[0].Style).Background() == (s.Color{}) || spans[1].Text != " compose up" || s.Resolve(spans[1].Style).Background() != (s.Color{}) {
 		t.Fatalf("expected coalesced live query 'docker' highlight instead of stale 'compose' span, got %+v", spans)
 	}
 }
@@ -523,7 +529,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.live = l
 		d.entries = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e1")
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(240 * time.Millisecond)
@@ -544,7 +550,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.live = l
 		d.entries = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e2")
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: true})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(320 * time.Millisecond)
@@ -565,13 +571,17 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		d.live = l
 		d.entries = makeEvidenceEntries(fullImg, thumbImg)
 		d.selectEntry("e1")
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+		var now func() time.Time
+		tt := ui.NewTesterWith(func() {
+			now = ui.Current().Now
+			d.view()
+		}, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		// Land the 1050ms hairline sweep squarely across the center of the toolbar.
 		for {
 			tt.Advance(40 * time.Millisecond)
-			phase := float32(tt.Now().UnixNano()%(1050*time.Millisecond).Nanoseconds()) / float32((1050 * time.Millisecond).Nanoseconds())
+			phase := float32(now().UnixNano()%(1050*time.Millisecond).Nanoseconds()) / float32((1050 * time.Millisecond).Nanoseconds())
 			if phase >= 0.42 && phase <= 0.58 {
 				break
 			}
@@ -593,7 +603,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		entries[2].picture = &historyImage{bitmap: thumbImg, edge: 256, width: 1600, height: 1000, released: true}
 		d.entries = entries
 		d.selectEntry("e3")
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(200 * time.Millisecond)
@@ -611,7 +621,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.loadingSince = time.Now().Add(-350 * time.Millisecond)
 		l.key = d.liveQueryKey()
 		d.live = l
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Advance(200 * time.Millisecond)
@@ -638,13 +648,13 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		}
 		p.now = time.Now()
 		p.queryDue = p.now.Add(2 * time.Second)
-		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{})
+		tt := ui.NewTesterWith(p.panel, 600, 420, ui.TesterOptions{Now: p.now})
 		tt.SetScale(2)
 		for {
 			tt.Advance(40 * time.Millisecond)
-			p.now = tt.Now()
-			p.queryDue = p.now.Add(300 * time.Millisecond)
-			phase := float32(tt.Now().UnixNano()%(1050*time.Millisecond).Nanoseconds()) / float32((1050 * time.Millisecond).Nanoseconds())
+			p.queryDue = p.panelNow().Add(300 * time.Millisecond)
+			p.update()
+			phase := float32(p.panelNow().UnixNano()%(1050*time.Millisecond).Nanoseconds()) / float32((1050 * time.Millisecond).Nanoseconds())
 			if phase >= 0.42 && phase <= 0.58 {
 				break
 			}
@@ -668,7 +678,7 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		l.key = d.liveQueryKey()
 		d.live = l
 
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 		record := func(n int) {
@@ -784,18 +794,19 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		// Typing "d" -> "do" -> "doc" -> "dock" -> "docker" across 300ms debounce (rows STAY visible!)
 		for _, q := range []string{"d", "do", "doc", "dock", "docker"} {
 			p.query = q
-			p.now = tt.Now()
-			p.queryDue = p.now.Add(300 * time.Millisecond)
+			p.queryChanged()
 			record(10)
 		}
 		// Slow query completes after hairline sweep
 		l.foregroundLoading = true
 		l.loadingSince = time.Now().Add(-200 * time.Millisecond)
 		p.queryDue = time.Time{}
+		p.update()
 		record(18)
 		l.foregroundLoading = false
 		l.loadingSince = time.Time{}
 		p.rows = []qpEntry{allRows[1], allRows[4]}
+		p.update()
 		record(28)
 	}
 }
@@ -906,7 +917,7 @@ func TestSearchScrollsToTop(t *testing.T) {
 			d := desktop.d
 			d.layout = layout
 
-			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 			spin := func(label string, cond func() bool) {
 				t.Helper()
 				deadline := time.Now().Add(5 * time.Second)
@@ -932,11 +943,12 @@ func TestSearchScrollsToTop(t *testing.T) {
 				d.search.buffer = q
 				d.search.start = len([]rune(q))
 				d.search.end = d.search.start
+				d.applyLive()
 			}
 			setQuery("run")
-			spin("search run", func() bool { return !d.live.loading && d.live.displayedKey == d.liveQueryKey() })
-			tt.Frame()
-			tt.Frame()
+			spin("search run", func() bool {
+				return !d.live.loading && d.live.displayedKey == d.liveQueryKey() && tt.HasText("local-runs top 00")
+			})
 			if d.selected != "run-d2-00" {
 				t.Fatalf("selected = %q, want run-d2-00", d.selected)
 			}
@@ -951,15 +963,17 @@ func TestSearchScrollsToTop(t *testing.T) {
 			// Selection stays on run-d4-20 (sameScope continuity), and the list scrolls back to top.
 			d.selectEntry("run-d4-20")
 			d.list.ScrollTo("run-d4-20")
-			tt.Frame()
-			tt.Frame()
+			spin("scroll away from top", func() bool {
+				first, _ := d.list.VisibleRange()
+				return first > 0
+			})
 			if first, _ := d.list.VisibleRange(); first == 0 {
 				t.Fatalf("expected list to scroll away from top before refine, got first=%d", first)
 			}
 			setQuery("runs")
-			spin("refine runs", func() bool { return !d.live.loading && d.live.displayedKey == d.liveQueryKey() })
-			tt.Frame()
-			tt.Frame()
+			spin("refine runs", func() bool {
+				return !d.live.loading && d.live.displayedKey == d.liveQueryKey() && tt.HasText("local-runs top 00")
+			})
 			if d.selected != "run-d4-20" {
 				t.Fatalf("refine selection continuity: selected = %q, want run-d4-20", d.selected)
 			}

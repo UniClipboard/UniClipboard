@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -15,6 +16,7 @@ type weTypePairing struct {
 	message     string
 	busy        bool
 	optionsOpen bool
+	attempt     *bool
 }
 
 func isWeType(item api.PluginInfo) bool {
@@ -30,63 +32,92 @@ func (d *viewState) channelForPlugin(id string) *externalChannel {
 	return nil
 }
 
-func (d *viewState) weTypePairingContent(c *ui.Context, k desktopkit.Kit, item api.PluginInfo, status string, canPair bool) {
+func (d *viewState) weTypePairingContent(k desktopkit.Kit, item api.PluginInfo, status string, canPair bool) {
 	l := d.live
 	p := &d.pluginSettings.channelPair
-	k.SettingsGroup(c, desktopkit.SettingsGroupProps{Title: d.tr("微信输入法共享空间")}, func() {
-		if ch := d.channelForPlugin(item.ID); ch != nil {
-			label := d.tr("已加入共享空间")
-			if !ch.enabled {
-				label = d.tr("已暂停")
+	type connection struct {
+		present, enabled bool
+		name             string
+	}
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("微信输入法共享空间")}, func() {
+		ui.DynamicOn(func() connection {
+			d.viewRevision().Get()
+			if ch := d.channelForPlugin(item.ID); ch != nil {
+				return connection{true, ch.enabled, ch.name}
 			}
-			k.SettingsRow(c.Key("connected"), desktopkit.SettingsRowProps{Label: label, Description: ch.name}, nil, nil)
-			return
-		}
-		if !canPair {
-			var description string
-			switch {
-			case !item.Configured:
-				description = d.tr("启用插件并重启后，即可输入配对码。")
-			case item.Restart:
-				description = d.tr("重启后即可输入配对码。")
+			return connection{}
+		}, func(channel connection) {
+			if channel.present {
+				label := d.tr("已加入共享空间")
+				if !channel.enabled {
+					label = d.tr("已暂停")
+				}
+				k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: channel.name}, nil, nil).Key("connected")
+				return
 			}
-			k.SettingsRow(c.Key("not-ready"), desktopkit.SettingsRowProps{
-				Label:       status,
-				Description: description,
-			}, nil, nil)
-			return
-		}
-		ui.Column(c.Key("pair-form")).Padding(14, 16).Gap(10).Children(func() {
-			k.Text(c.Key("instructions"), d.tr("在微信输入法的跨设备设置中获取配对码。如有提示，请在微信输入法中确认配对。"), secondary)
-			field := k.CodeField(c.Key("code"), desktopkit.CodeFieldProps{
-				Label: d.tr("6 位配对码"), Length: 6, Value: &p.code, Disabled: p.busy || l.showBusy(),
-			})
-			label := "加入共享空间"
-			if p.busy {
-				label = "正在连接…"
+			if !canPair {
+				var description string
+				switch {
+				case !item.Configured:
+					description = d.tr("启用插件并重启后，即可输入配对码。")
+				case item.Restart:
+					description = d.tr("重启后即可输入配对码。")
+				}
+				k.SettingsRow(desktopkit.SettingsRowProps{Label: status, Description: description}, nil, nil).Key("not-ready")
+				return
 			}
-			readyVisual := !p.busy && !l.showBusy() && len(p.code) == 6
-			ready := !p.busy && !l.busy && len(p.code) == 6
-			button := k.Button(c.Key("join"), d.tr(label), desktopkit.ButtonProps{
-				Variant: desktopkit.Primary, Disabled: !readyVisual, Busy: p.busy,
-			})
-			if ready && (button.Clicked() || field.Submitted) {
+			code := ui.NewSignal(p.code)
+			pairing := func() bool { d.viewRevision().Get(); return p.busy }
+			busy := func() bool { return pairing() || d.pluginBusy() }
+			submit := func() {
+				if p.busy || l.busy || len(code.Peek()) != 6 {
+					return
+				}
+				p.code = code.Peek()
+				code.Set("")
 				d.pairWeType(item.ID, false)
 			}
+			ui.Column().Key("pair-form").Style(s.Padding(14, 16), s.Gap(10)).Children(func() {
+				k.Text(d.tr("在微信输入法的跨设备设置中获取配对码。如有提示，请在微信输入法中确认配对。"), secondary).Key("instructions")
+				field := k.CodeField(desktopkit.CodeFieldProps{
+					Label: d.tr("6 位配对码"), Length: 6, Value: code,
+					OnChange: func() { p.code = code.Peek() }, OnSubmit: submit,
+				})
+				field.Element.Key("code")
+				field.Input.Disabled(busy)
+				ui.DynamicOn(pairing, func(pairing bool) {
+					label := "加入共享空间"
+					if pairing {
+						label = "正在连接…"
+					}
+					k.Button(d.tr(label), desktopkit.ButtonProps{Variant: desktopkit.Primary, Busy: pairing}).Key("join").
+						Disabled(func() bool { return busy() || len(code.Get()) != 6 }).OnClick(submit)
+				})
+			})
 		})
 	})
 }
 
-func (d *viewState) weTypeConnectionOptions(c *ui.Context, k desktopkit.Kit, item api.PluginInfo, canPair bool) {
+func (d *viewState) weTypeConnectionOptions(k desktopkit.Kit, item api.PluginInfo, canPair bool) {
 	l := d.live
 	p := &d.pluginSettings.channelPair
-	k.Disclosure(c, d.tr("连接选项"), &p.optionsOpen, func() {
-		if canPair && d.channelForPlugin(item.ID) == nil {
-			if k.Button(c.Key("resume"), d.tr("恢复已有连接"), desktopkit.ButtonProps{Disabled: p.busy || l.showBusy()}).Clicked() && !l.busy && !p.busy {
-				d.pairWeType(item.ID, true)
-			}
+	open := ui.NewSignal(p.optionsOpen)
+	ui.Watch(open.Get, func(next, _ bool) { p.optionsOpen = next })
+	k.Disclosure(d.tr("连接选项"), open, func() {
+		if canPair {
+			ui.Show(func() bool {
+				d.viewRevision().Get()
+				return d.channelForPlugin(item.ID) == nil
+			}, func() {
+				k.Button(d.tr("恢复已有连接"), desktopkit.ButtonProps{}).Key("resume").
+					Disabled(func() bool { return d.pluginBusy() || p.busy }).OnClick(func() {
+					if !l.busy && !p.busy {
+						d.pairWeType(item.ID, true)
+					}
+				})
+			})
 		}
-		d.createPluginInstance(c.Key("create-instance"), k, item)
+		d.createPluginInstance(k, item)
 	})
 }
 
@@ -103,16 +134,20 @@ func (d *viewState) pairWeType(id string, resume bool) {
 	p.code, p.message = "", ""
 	d.toastDismiss(toastIDWeTypePair)
 	p.busy = true
+	attempt := new(bool)
+	p.attempt = attempt
 	l.startBusy("")
+	defer d.publishView()
+	defer l.scheduleWake(d)
 	if !l.enqueueWithin(func(ctx context.Context) func() {
 		_, err := l.client.PairChannel(ctx, req)
 		return func() {
 			l.stopBusy()
 			l.nextRefresh = time.Time{}
-			if d.pluginSettings.id != id {
+			if d.pluginSettings.id != id || p.attempt != attempt {
 				return
 			}
-			p.busy = false
+			p.busy, p.attempt = false, nil
 			switch api.ReasonOf(err) {
 			case "invalid_argument":
 				p.message = "配对码无效或已过期。"
@@ -130,7 +165,7 @@ func (d *viewState) pairWeType(id string, resume bool) {
 			}
 		}
 	}, 95*time.Second) {
-		p.busy = false
+		p.busy, p.attempt = false, nil
 		l.stopBusy()
 	}
 }

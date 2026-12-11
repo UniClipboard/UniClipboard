@@ -2,15 +2,13 @@ package desktopkit
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionFactList(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.FactList(c, FactListProps{Label: "Image facts", Facts: []Fact{
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.FactList(FactListProps{Label: "Image facts", Facts: []Fact{
 				{ID: "d", Label: "Dimensions", Value: "1920 x 1080", Monospace: true},
 				{ID: "f", Label: "Format", Value: "PNG"},
 			}})

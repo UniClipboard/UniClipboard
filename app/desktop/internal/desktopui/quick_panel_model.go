@@ -50,6 +50,15 @@ type qpAction struct {
 	enabled             bool
 }
 
+type qpPanelMount struct {
+	context     *ui.Context
+	window      *mygo.Window
+	deadline    time.Time
+	cancelTimer func()
+	posted      bool
+	applying    bool
+}
+
 type quickPanelState struct {
 	colors *boardui.ColorTheme
 
@@ -100,17 +109,18 @@ type quickPanelState struct {
 	cursor                                         int
 	previewID, pendingPreview, lastPreviewID       string
 	expanded                                       bool
-	satelliteScroll                                ui.ScrollState
+	satelliteScroll                                *ui.ScrollState
 	queryDue, previewDue                           time.Time
 	now                                            time.Time
-	input                                          ui.Handle
+	input                                          ui.Element
+	panelMount                                     *qpPanelMount
+	viewRevision                                   *ui.Signal[uint64]
+	queryText                                      *ui.Signal[string]
 	anchor, listViewport, searchInputBounds        ui.Rect
 	pointerX, pointerY                             float32
 	pointerKnown                                   bool
 	onUpdate                                       func()
 	onStartStack                                   func([]string)
-	panelInvalidate, satelliteInvalidate           func()
-	suggestInvalidate                              func()
 	measureText                                    func(float32, ...ui.Span) (float32, float32)
 	stableSatellite                                bool
 	satelliteWidth, satelliteHeight                int
@@ -123,19 +133,20 @@ type quickPanelState struct {
 }
 
 func (p *quickPanelState) update() {
-	if p.panelInvalidate != nil {
-		p.panelInvalidate()
-	}
-	if p.satelliteInvalidate != nil {
-		p.satelliteInvalidate()
-	}
-	if p.suggestInvalidate != nil && p.visible && p.suggestOpen && p.menu == "" {
-		p.suggestInvalidate()
+	if p.panelMount != nil {
+		p.postPanelUpdate()
+	} else if p.viewRevision != nil {
+		p.advanceRevision()
 	}
 	if p.onUpdate != nil {
 		p.onUpdate()
 	}
 }
+
+func (p *quickPanelState) advanceRevision() {
+	p.viewRevision.Update(func(revision uint64) uint64 { return revision + 1 })
+}
+
 func (p *quickPanelState) hasActiveFilter() bool {
 	return p.query != "" || p.kind != "" || len(p.chips) > 0 || p.favoriteOnly
 }
@@ -184,11 +195,11 @@ func (p *quickPanelState) queryChanged() {
 	p.hovered = -1
 	p.keyboard = true
 	p.menu = ""
-	p.queryDue = p.now.Add(300 * time.Millisecond)
+	p.queryDue = p.panelNow().Add(300 * time.Millisecond)
 	p.update()
 }
 func (p *quickPanelState) isBlurPending() bool {
-	return !p.blurDue.IsZero() && !p.now.IsZero() && p.now.Before(p.blurDue)
+	return !p.blurDue.IsZero() && p.panelNow().Before(p.blurDue)
 }
 
 func (p *quickPanelState) dismissBlur() {
@@ -205,60 +216,166 @@ func (p *quickPanelState) dismissBlur() {
 	p.update()
 }
 
-func (p *quickPanelState) tick(c *ui.Context) {
-	p.now = c.Now()
-	if !p.blurDue.IsZero() {
-		if p.now.Before(p.blurDue) {
-			c.After(p.blurDue.Sub(p.now))
-		} else {
-			p.blurDue = time.Time{}
-			if p.nativeFocused != nil && !p.nativeFocused() {
-				p.dismissBlur()
-			}
-		}
+func (p *quickPanelState) panelNow() time.Time {
+	if m := p.panelMount; m != nil {
+		return m.context.Now()
+	}
+	if !p.now.IsZero() {
+		return p.now
+	}
+	return time.Now()
+}
+
+func (p *quickPanelState) panelRevision() *ui.Signal[uint64] {
+	if p.viewRevision == nil {
+		p.viewRevision = ui.NewSignal(uint64(0))
+	}
+	return p.viewRevision
+}
+
+func (p *quickPanelState) bindPanel(win *mygo.Window) {
+	m := &qpPanelMount{context: ui.Current(), window: win}
+	p.panelMount = m
+	p.panelRevision()
+	if p.queryText == nil {
+		p.queryText = ui.NewSignal(p.query)
+	}
+	if p.now.IsZero() {
+		p.now = p.panelNow()
+		p.previewDue = time.Time{}
+		p.pendingPreview = ""
+		p.schedulePreview()
 	}
 
-	p.live.d.live.bindWake(c)
-	p.live.poll(p)
+	p.live.d.live.bindWake(func() { p.tickPanel(m) })
+	if win != nil && p.telemetry != nil {
+		ui.OnCleanup(win.OnFocus(p.postPanelUpdate))
+	}
+	ui.OnCleanup(func() {
+		if m.cancelTimer != nil {
+			m.cancelTimer()
+			m.cancelTimer = nil
+		}
+		m.posted = false
+		if p.panelMount == m {
+			p.panelMount = nil
+			p.input = ui.Element{}
+		}
+	})
+	p.postPanelUpdate()
+}
 
-	if p.mergeBusy && !p.mergeSince.IsZero() {
-		showAt := p.mergeSince.Add(foregroundLoadingIndicatorDelay)
-		if p.now.Before(showAt) {
-			c.After(showAt.Sub(p.now))
+// Post local changes so bindings read the complete state of the event,
+// including changes made by callers after update returns.
+func (p *quickPanelState) postPanelUpdate() {
+	m := p.panelMount
+	if m == nil || m.posted || m.applying {
+		return
+	}
+	m.posted = true
+	m.context.Post(func() {
+		if m.posted {
+			p.tickPanel(m)
+		}
+	})
+}
+
+func (p *quickPanelState) refreshPanelDeadline() {
+	m := p.panelMount
+	if m == nil {
+		return
+	}
+	now := p.panelNow()
+	var due time.Time
+	for _, deadline := range [...]time.Time{p.blurDue, p.queryDue, p.previewDue} {
+		if !deadline.IsZero() && (due.IsZero() || deadline.Before(due)) {
+			due = deadline
 		}
 	}
-	if !p.queryDue.IsZero() {
-		if !p.now.Before(p.queryDue) {
-			p.queryDue = time.Time{}
-			p.applySearch()
-			p.update()
-		} else {
-			c.After(p.queryDue.Sub(p.now))
-		}
+	if showAt := p.mergeSince.Add(foregroundLoadingIndicatorDelay); p.mergeBusy && !p.mergeSince.IsZero() && now.Before(showAt) && (due.IsZero() || showAt.Before(due)) {
+		due = showAt
 	}
-	if !p.previewDue.IsZero() {
-		if !p.now.Before(p.previewDue) {
-			prevPreview := p.previewID
-			p.previewDue = time.Time{}
-			p.previewID = p.pendingPreview
-			p.expanded = p.previewID != ""
-			previewChanged := p.previewID != prevPreview
-			if previewChanged && p.menu == "" {
-				if e := p.previewEntry(); e != nil {
-					p.telemetry.onPreviewStart(e.id, e.kind)
-				}
-			}
-			p.update()
-			if previewChanged {
-				c.Invalidate()
-
-				p.live.poll(p)
-			}
-		} else {
-			c.After(p.previewDue.Sub(p.now))
-		}
+	if due.Equal(m.deadline) {
+		return
+	}
+	if m.cancelTimer != nil {
+		m.cancelTimer()
+		m.cancelTimer = nil
+	}
+	m.deadline = due
+	if !due.IsZero() {
+		m.cancelTimer = m.context.After(max(0, due.Sub(now)), func() {
+			m.deadline, m.cancelTimer = time.Time{}, nil
+			p.tickPanel(m)
+		})
 	}
 }
+
+func (p *quickPanelState) tickPanel(m *qpPanelMount) {
+	if p.panelMount != m {
+		return
+	}
+	m.posted = false
+	if p.live == nil {
+		return
+	}
+	m.applying = true
+	defer func() { m.applying = false }()
+	p.now = p.panelNow()
+	if !p.blurDue.IsZero() && !p.now.Before(p.blurDue) {
+		p.blurDue = time.Time{}
+		if p.nativeFocused != nil && !p.nativeFocused() {
+			p.dismissBlur()
+			if p.live == nil {
+				return
+			}
+		}
+	}
+
+	// Poll before clearing a due query so only its new service request can
+	// publish results after the editor's debounce.
+	p.live.poll(p)
+
+	if !p.queryDue.IsZero() && !p.now.Before(p.queryDue) {
+		p.queryDue = time.Time{}
+		p.applySearch()
+		p.live.d.live.scheduleWake(p.live.d)
+	}
+	if !p.previewDue.IsZero() && !p.now.Before(p.previewDue) {
+		prevPreview := p.previewID
+		p.previewDue = time.Time{}
+		p.previewID = p.pendingPreview
+		p.expanded = p.previewID != ""
+		previewChanged := p.previewID != prevPreview
+		if previewChanged && p.menu == "" {
+			if e := p.previewEntry(); e != nil {
+				p.telemetry.onPreviewStart(e.id, e.kind)
+			}
+		}
+		p.update()
+		if previewChanged {
+			p.live.poll(p)
+		}
+	}
+	p.refreshPanelDeadline()
+	p.queryText.Set(p.query)
+	p.advanceRevision()
+	p.recordPanelFrame(m.window)
+}
+
+func (p *quickPanelState) recordPanelFrame(win *mygo.Window) {
+	if !p.visible || p.telemetry == nil {
+		return
+	}
+	focused := false
+	if win != nil {
+		focused = win.IsFocused()
+	} else if p.nativeFocused != nil {
+		focused = p.nativeFocused()
+	}
+	p.telemetry.onFrame(focused, strings.TrimSpace(p.query) != "", p.favoriteOnly || p.kind != "" || len(p.chips) > 0)
+}
+
 func (p *quickPanelState) normalizeFilters() {
 	order := map[string]int{"type": 0, "tag": 1, "source": 2, "time": 3, "extension": 4}
 	slices.SortStableFunc(p.chips, func(a, b qpFilter) int { return order[a.dimension] - order[b.dimension] })
@@ -346,7 +463,7 @@ func (p *quickPanelState) schedulePreview() {
 	if p.expanded {
 		delay = 120 * time.Millisecond
 	}
-	p.previewDue = p.now.Add(delay)
+	p.previewDue = p.panelNow().Add(delay)
 }
 func (p *quickPanelState) selectRow(at int) {
 	if len(p.rows) == 0 {
@@ -867,12 +984,20 @@ func (p *quickPanelState) togglePreviewNow() {
 	}
 }
 
+func (p *quickPanelState) satelliteScrollState() *ui.ScrollState {
+	if p.satelliteScroll == nil {
+		p.satelliteScroll = ui.NewScrollState()
+	}
+	return p.satelliteScroll
+}
+
 func (p *quickPanelState) scrollPreview(delta float32) {
 	if p.menu != "" || p.previewEntry() == nil {
 		return
 	}
-	next := max(float32(0), min(p.satelliteScroll.MaxY, p.satelliteScroll.Y+delta))
-	p.satelliteScroll.ScrollTo(0, next, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
+	scroll := p.satelliteScrollState()
+	next := max(float32(0), min(scroll.MaxY(), scroll.Y()+delta))
+	scroll.ScrollTo(0, next, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
 	p.update()
 }
 

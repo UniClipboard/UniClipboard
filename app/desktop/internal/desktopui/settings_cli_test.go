@@ -92,7 +92,8 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 				},
 			)
 
-			view := ui.NewTesterWith(screen.View, tc.width, 760, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			view := ui.NewTesterWith(screen.View, float32(tc.width), 760, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			defer view.Close()
 			// Initial fast load must not flash unknown status below 120ms.
 			if view.HasText(d.tr("状态未知")) {
 				t.Fatalf("initial pending read flashed unknown status below 120ms: %v", view.Texts())
@@ -124,7 +125,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			clickButton := func(name string) {
 				t.Helper()
 				b := button(name).Bounds
-				view.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				view.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			}
 			regionHash := func(rects ...ui.Rect) [32]byte {
 				img := view.Image()
@@ -165,7 +166,8 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			// 2. Slow install obeys 120ms busy threshold, absorbs repeat clicks, and does not flicker refresh button.
 			clickButton(installName)
 			wait(func() bool { return installCalls.Load() == 1 })
-			view.Advance(119 * time.Millisecond)
+			// ClickAt and Advance each render a 16 ms frame around the elapsed interval.
+			view.Advance((119 - 2*16) * time.Millisecond)
 			if node := button(installName); node.Disabled || node.Busy {
 				t.Fatalf("install button flashed disabled=%v busy=%v below 120ms", node.Disabled, node.Busy)
 			}
@@ -202,7 +204,8 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			// 4. Remove transitions cleanly back to 未安装 and 安装.
 			clickButton(removeName)
 			wait(func() bool { return removeCalls.Load() == 1 })
-			view.Advance(119 * time.Millisecond)
+			// ClickAt and Advance each render a 16 ms frame around the elapsed interval.
+			view.Advance((119 - 2*16) * time.Millisecond)
 			if node := button(removeName); node.Disabled || node.Busy {
 				t.Fatalf("remove button flashed disabled=%v busy=%v below 120ms", node.Disabled, node.Busy)
 			}

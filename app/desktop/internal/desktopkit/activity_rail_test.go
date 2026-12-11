@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,25 +15,28 @@ func TestActivityRailMatchedTransitionAndSwitch(t *testing.T) {
 		compact bool
 	}{{"docked", false}, {"compact", true}} {
 		t.Run(layout.name, func(t *testing.T) {
-			active := "History"
+			active := ui.NewSignal("History")
 			kit := Kit{Dark: true}
-			view := func(c *ui.Context) {
-				kit.Apply(c)
+			view := func() {
+				kit.Apply()
 				var root ui.Element
 				if layout.compact {
-					root = ui.Column(c).Fill()
+					root = ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
 				} else {
-					root = ui.Row(c).Fill()
+					root = ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill))
 				}
 				root.Children(func() {
-					kit.ActivityRail(c, ActivityRailProps{
-						TopItems: []ActivityRailItem{
-							{ID: "history", Label: "History", Icon: IconHistory, Active: active == "History"},
-							{ID: "devices", Label: "Devices", Icon: IconDevices, Active: active == "Devices"},
-							{ID: "plugins", Label: "Plugins", Icon: IconPlugins, Active: active == "Plugins"},
-							{ID: "audit", Label: "Audit Log", Icon: IconShield, Active: active == "Audit Log"},
+					kit.ActivityRail(ActivityRailProps{
+						ReadItems: func() (top, bottom []ActivityRailItem) {
+							return []ActivityRailItem{
+								{ID: "history", Label: "History", Icon: IconHistory, Active: active.Get() == "History"},
+								{ID: "devices", Label: "Devices", Icon: IconDevices, Active: active.Get() == "Devices"},
+								{ID: "plugins", Label: "Plugins", Icon: IconPlugins, Active: active.Get() == "Plugins"},
+								{ID: "audit", Label: "Audit Log", Icon: IconShield, Active: active.Get() == "Audit Log"},
+							}, []ActivityRailItem{
+								{ID: "settings", Label: "Settings", Icon: IconGear, Active: active.Get() == "Settings"},
+							}
 						},
-						BottomItems:  []ActivityRailItem{{ID: "settings", Label: "Settings", Icon: IconGear, Active: active == "Settings"}},
 						CompactStrip: layout.compact,
 					})
 				})
@@ -52,7 +56,7 @@ func TestActivityRailMatchedTransitionAndSwitch(t *testing.T) {
 			if selected == idle {
 				t.Fatal("initial selection is missing")
 			}
-			active = "Devices"
+			active.Set("Devices")
 			tester.Frame()
 			if pixel("Devices") != idle {
 				t.Fatal("top selection should start at its previous position")
@@ -62,15 +66,15 @@ func TestActivityRailMatchedTransitionAndSwitch(t *testing.T) {
 				t.Fatal("top selection did not reach Devices")
 			}
 			for _, workspace := range []string{"Devices", "History", "Plugins", "Audit Log"} {
-				active = workspace
+				active.Set(workspace)
 				tester.Frame()
 				tester.Advance(220 * time.Millisecond)
-				active = "Settings"
+				active.Set("Settings")
 				tester.Frame()
 				if pixel("Settings") != selected || pixel(workspace) != idle {
 					t.Fatalf("Settings selection should appear immediately from %s", workspace)
 				}
-				active = workspace
+				active.Set(workspace)
 				tester.Frame()
 				if pixel(workspace) != selected || pixel("Settings") != idle {
 					t.Fatalf("%s selection should appear immediately from Settings", workspace)
@@ -81,26 +85,26 @@ func TestActivityRailMatchedTransitionAndSwitch(t *testing.T) {
 }
 
 func TestActivityRailSwitchDoesNotRebuildViewDuringSlide(t *testing.T) {
-	active := "history"
+	active := ui.NewSignal("history")
 	builds := 0
 	k := Kit{Dark: false}
-	view := func(c *ui.Context) {
+	view := func() {
 		builds++
-		k.Apply(c)
-		ui.Row(c).Fill().Children(func() {
-			if clicked := k.ActivityRail(c, ActivityRailProps{
+		k.Apply()
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			k.ActivityRail(ActivityRailProps{
 				Label: "工作区",
-				TopItems: []ActivityRailItem{
-					{ID: "history", Label: "历史", Icon: IconHistory, Active: active == "history"},
-					{ID: "devices", Label: "设备", Icon: IconDevices, Active: active == "devices"},
-					{ID: "plugins", Label: "插件", Icon: IconPlugins, Active: active == "plugins"},
+				ReadItems: func() (top, bottom []ActivityRailItem) {
+					return []ActivityRailItem{
+						{ID: "history", Label: "历史", Icon: IconHistory, Active: active.Get() == "history"},
+						{ID: "devices", Label: "设备", Icon: IconDevices, Active: active.Get() == "devices"},
+						{ID: "plugins", Label: "插件", Icon: IconPlugins, Active: active.Get() == "plugins"},
+					}, []ActivityRailItem{
+						{ID: "settings", Label: "设置", Icon: IconGear, Active: active.Get() == "settings"},
+					}
 				},
-				BottomItems: []ActivityRailItem{
-					{ID: "settings", Label: "设置", Icon: IconGear, Active: active == "settings"},
-				},
-			}); clicked != "" {
-				active = clicked
-			}
+				OnSelect: active.Set,
+			})
 		})
 	}
 
@@ -109,9 +113,9 @@ func TestActivityRailSwitchDoesNotRebuildViewDuringSlide(t *testing.T) {
 	if !ok {
 		t.Fatal("设备 button missing")
 	}
-	tt.ClickAt(deviceBtn.Bounds.X+deviceBtn.Bounds.W/2, deviceBtn.Bounds.Y+deviceBtn.Bounds.H/2)
-	if active != "devices" {
-		t.Fatalf("expected active=devices, got %q", active)
+	tt.ClickAt(ui.Point{X: deviceBtn.Bounds.X + deviceBtn.Bounds.W/2, Y: deviceBtn.Bounds.Y + deviceBtn.Bounds.H/2})
+	if active.Peek() != "devices" {
+		t.Fatalf("expected active=devices, got %q", active.Peek())
 	}
 	buildsAfterClick := builds
 	tt.Advance(400 * time.Millisecond)
@@ -133,10 +137,10 @@ func TestActivityRailIconOnlyWithoutIndicatorBar(t *testing.T) {
 
 	for _, compact := range []bool{false, true} {
 		k := Kit{Dark: true}
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Row(c).Fill().Children(func() {
-				k.ActivityRail(c, ActivityRailProps{
+		view := func() {
+			k.Apply()
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				k.ActivityRail(ActivityRailProps{
 					Label:        "工作区",
 					TopItems:     items,
 					BottomItems:  bottom,
@@ -183,7 +187,7 @@ func TestActivityRailIconOnlyWithoutIndicatorBar(t *testing.T) {
 			// Hovering a docked rail button must show its tooltip to the right, not above.
 			setBtn, _ := tt.AccessByRole(ui.RoleButton, "设置")
 			sb := setBtn.Bounds
-			tt.Move(sb.X+sb.W/2, sb.Y+sb.H/2)
+			tt.MoveTo(ui.Point{X: sb.X + sb.W/2, Y: sb.Y + sb.H/2})
 			tt.Advance(2 * time.Second)
 			tipRect, ok := tt.Find("设置 (⌘,)")
 			if !ok {

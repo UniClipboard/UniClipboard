@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,12 +42,12 @@ type Metrics struct{ Height, Radius, PaddingX, PaddingY, IconSize, Gap, BorderWi
 // Shadow is one ordered CSS shadow layer.
 type Shadow struct {
 	X, Y, Blur, Spread float32
-	Color              ui.Color
+	Color              style.Color
 	Inset              bool
 }
 
 // Token returns a source-resolved sRGB color. Unknown tokens are programming errors.
-func Token(dark bool, name string) ui.Color {
+func Token(dark bool, name string) style.Color {
 	name = strings.TrimPrefix(name, "--color-")
 	if c, ok := generatedColors[dark][name]; ok {
 		return c
@@ -80,7 +81,7 @@ func Number(name string) float32 {
 }
 
 // Gradient returns the start/end colors of a two-stop source gradient.
-func Gradient(dark bool, name string) (ui.Color, ui.Color) {
+func Gradient(dark bool, name string) (style.Color, style.Color) {
 	if v, ok := generatedGradients[dark][name]; ok {
 		return v[0], v[1]
 	}

@@ -3,8 +3,8 @@ package cue
 import (
 	"math"
 	"strings"
-	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
@@ -47,97 +47,97 @@ type PillCallbacks struct {
 // Cue pills (Action Cue, Receive Progress, Floating Stack Cue) share a single
 // source of truth.
 type Palette struct {
-	CueBg           ui.Color
-	CueBorder       ui.Color
-	CueHighlight    ui.Color
-	ShadowFar       ui.Color
+	CueBg           style.Color
+	CueBorder       style.Color
+	CueHighlight    style.Color
+	ShadowFar       style.Color
 	ShadowFarY      float32
 	ShadowFarBlur   float32
-	ShadowNear      ui.Color
+	ShadowNear      style.Color
 	ShadowNearY     float32
 	ShadowNearBlur  float32
-	Border          ui.Color
-	BorderStrong    ui.Color
-	TextPrimary     ui.Color
-	TextSecondary   ui.Color
-	SubtleHover     ui.Color
-	Accent500       ui.Color
-	Accent600       ui.Color
-	AccentSoft      ui.Color
-	AccentWashStart ui.Color
-	AccentWashEnd   ui.Color
-	TrackBg         ui.Color
-	OkBg            ui.Color
-	OkFg            ui.Color
-	OkWash          ui.Color
-	ErrBg           ui.Color
-	ErrFg           ui.Color
-	KeycapBg        ui.Color
-	KeycapBorder    ui.Color
+	Border          style.Color
+	BorderStrong    style.Color
+	TextPrimary     style.Color
+	TextSecondary   style.Color
+	SubtleHover     style.Color
+	Accent500       style.Color
+	Accent600       style.Color
+	AccentSoft      style.Color
+	AccentWashStart style.Color
+	AccentWashEnd   style.Color
+	TrackBg         style.Color
+	OkBg            style.Color
+	OkFg            style.Color
+	OkWash          style.Color
+	ErrBg           style.Color
+	ErrFg           style.Color
+	KeycapBg        style.Color
+	KeycapBorder    style.Color
 }
 
 // PaletteFor returns the exact Light/Dark Action Cue design tokens mirroring
 // prototype/cue.html and prototype/cue-receive-progress.html.
 func PaletteFor(dark bool) Palette {
-	keycapBg := ui.RGBA(255, 255, 255, 0.20)
-	keycapBorder := ui.RGBA(255, 255, 255, 0.26)
+	keycapBg := style.RGBA(255, 255, 255, 0.20)
+	keycapBorder := style.RGBA(255, 255, 255, 0.26)
 	if dark {
 		return Palette{
-			CueBg:           ui.RGBA(30, 30, 35, 0.88),
-			CueBorder:       ui.RGBA(255, 255, 255, 0.11),
-			CueHighlight:    ui.RGBA(255, 255, 255, 0.07),
-			ShadowFar:       ui.RGBA(0, 0, 0, 0.60),
+			CueBg:           style.RGBA(30, 30, 35, 0.88),
+			CueBorder:       style.RGBA(255, 255, 255, 0.11),
+			CueHighlight:    style.RGBA(255, 255, 255, 0.07),
+			ShadowFar:       style.RGBA(0, 0, 0, 0.60),
 			ShadowFarY:      16,
 			ShadowFarBlur:   40,
-			ShadowNear:      ui.RGBA(0, 0, 0, 0.36),
+			ShadowNear:      style.RGBA(0, 0, 0, 0.36),
 			ShadowNearY:     2,
 			ShadowNearBlur:  8,
-			Border:          ui.RGBA(255, 255, 255, 0.08),
-			BorderStrong:    ui.RGBA(255, 255, 255, 0.14),
-			TextPrimary:     ui.RGB(244, 244, 246),
-			TextSecondary:   ui.RGB(155, 155, 166),
-			SubtleHover:     ui.RGB(48, 48, 55),
-			Accent500:       ui.RGB(51, 146, 255),
-			Accent600:       ui.RGB(31, 116, 245),
-			AccentSoft:      ui.RGBA(51, 146, 255, 0.16),
-			AccentWashStart: ui.RGBA(51, 146, 255, 0.05),
-			AccentWashEnd:   ui.RGBA(51, 146, 255, 0.14),
-			TrackBg:         ui.RGBA(255, 255, 255, 0.12),
-			OkBg:            ui.RGBA(52, 211, 153, 0.16),
-			OkFg:            ui.RGB(52, 211, 153),
-			OkWash:          ui.RGBA(52, 211, 153, 0.12),
-			ErrBg:           ui.RGBA(248, 113, 113, 0.16),
-			ErrFg:           ui.RGB(248, 113, 113),
+			Border:          style.RGBA(255, 255, 255, 0.08),
+			BorderStrong:    style.RGBA(255, 255, 255, 0.14),
+			TextPrimary:     style.RGB(244, 244, 246),
+			TextSecondary:   style.RGB(155, 155, 166),
+			SubtleHover:     style.RGB(48, 48, 55),
+			Accent500:       style.RGB(51, 146, 255),
+			Accent600:       style.RGB(31, 116, 245),
+			AccentSoft:      style.RGBA(51, 146, 255, 0.16),
+			AccentWashStart: style.RGBA(51, 146, 255, 0.05),
+			AccentWashEnd:   style.RGBA(51, 146, 255, 0.14),
+			TrackBg:         style.RGBA(255, 255, 255, 0.12),
+			OkBg:            style.RGBA(52, 211, 153, 0.16),
+			OkFg:            style.RGB(52, 211, 153),
+			OkWash:          style.RGBA(52, 211, 153, 0.12),
+			ErrBg:           style.RGBA(248, 113, 113, 0.16),
+			ErrFg:           style.RGB(248, 113, 113),
 			KeycapBg:        keycapBg,
 			KeycapBorder:    keycapBorder,
 		}
 	}
 	return Palette{
-		CueBg:           ui.RGBA(255, 255, 255, 0.90),
-		CueBorder:       ui.RGBA(10, 10, 14, 0.10),
-		CueHighlight:    ui.RGBA(255, 255, 255, 0.95),
-		ShadowFar:       ui.RGBA(0, 0, 0, 0.11),
+		CueBg:           style.RGBA(255, 255, 255, 0.90),
+		CueBorder:       style.RGBA(10, 10, 14, 0.10),
+		CueHighlight:    style.RGBA(255, 255, 255, 0.95),
+		ShadowFar:       style.RGBA(0, 0, 0, 0.11),
 		ShadowFarY:      12,
 		ShadowFarBlur:   32,
-		ShadowNear:      ui.RGBA(0, 0, 0, 0.06),
+		ShadowNear:      style.RGBA(0, 0, 0, 0.06),
 		ShadowNearY:     2,
 		ShadowNearBlur:  6,
-		Border:          ui.RGBA(10, 10, 14, 0.08),
-		BorderStrong:    ui.RGBA(10, 10, 14, 0.14),
-		TextPrimary:     ui.RGB(17, 17, 21),
-		TextSecondary:   ui.RGB(98, 98, 110),
-		SubtleHover:     ui.RGB(233, 233, 239),
-		Accent500:       ui.RGB(43, 127, 255),
-		Accent600:       ui.RGB(21, 93, 252),
-		AccentSoft:      ui.RGBA(43, 127, 255, 0.12),
-		AccentWashStart: ui.RGBA(43, 127, 255, 0.04),
-		AccentWashEnd:   ui.RGBA(43, 127, 255, 0.11),
-		TrackBg:         ui.RGBA(10, 10, 14, 0.09),
-		OkBg:            ui.RGBA(22, 163, 74, 0.13),
-		OkFg:            ui.RGB(21, 128, 61),
-		OkWash:          ui.RGBA(22, 163, 74, 0.10),
-		ErrBg:           ui.RGBA(220, 38, 38, 0.12),
-		ErrFg:           ui.RGB(220, 38, 38),
+		Border:          style.RGBA(10, 10, 14, 0.08),
+		BorderStrong:    style.RGBA(10, 10, 14, 0.14),
+		TextPrimary:     style.RGB(17, 17, 21),
+		TextSecondary:   style.RGB(98, 98, 110),
+		SubtleHover:     style.RGB(233, 233, 239),
+		Accent500:       style.RGB(43, 127, 255),
+		Accent600:       style.RGB(21, 93, 252),
+		AccentSoft:      style.RGBA(43, 127, 255, 0.12),
+		AccentWashStart: style.RGBA(43, 127, 255, 0.04),
+		AccentWashEnd:   style.RGBA(43, 127, 255, 0.11),
+		TrackBg:         style.RGBA(10, 10, 14, 0.09),
+		OkBg:            style.RGBA(22, 163, 74, 0.13),
+		OkFg:            style.RGB(21, 128, 61),
+		OkWash:          style.RGBA(22, 163, 74, 0.10),
+		ErrBg:           style.RGBA(220, 38, 38, 0.12),
+		ErrFg:           style.RGB(220, 38, 38),
 		KeycapBg:        keycapBg,
 		KeycapBorder:    keycapBorder,
 	}
@@ -170,9 +170,9 @@ func ColorTokenNames() []string {
 
 // CompositeColorToken resolves a canonical cue.* token over backdrop for the
 // given theme, including multi-layer status washes (cue.bg+ok_wash, cue.bg+err_bg).
-func CompositeColorToken(dark bool, name string, backdrop ui.Color) (ui.Color, bool) {
+func CompositeColorToken(dark bool, name string, backdrop style.Color) (style.Color, bool) {
 	pal := PaletteFor(dark)
-	over := func(fg ui.Color) ui.Color {
+	over := func(fg style.Color) style.Color {
 		if fg.A < 255 {
 			return fg.Over(backdrop)
 		}
@@ -208,425 +208,429 @@ func CompositeColorToken(dark bool, name string, backdrop ui.Color) (ui.Color, b
 	case "cue.err_fg":
 		return over(pal.ErrFg), true
 	default:
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 }
 
-// RenderPill renders the 44 DIP full-radius Floating Pill 1:1 with
-// prototype/cue.html and prototype/cue-receive-progress.html on a transparent
-// shadow-padded window surface. It never renders clipboard text, filenames, or URLs.
-func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
-	// Keep the window root genuinely transparent (c.root.bg = ui.Transparent) so
-	// only the capsule and its soft drop shadow paint over the OS desktop.
-	th := *c.Theme()
-	th.Background = ui.Transparent
-	c.SetTheme(&th)
+// RenderPill renders the shadow-padded Floating Pill for a fixed snapshot.
+func RenderPill(state PillState, cb PillCallbacks) {
+	RenderLivePill(ui.NewSignal(state), cb)
+}
 
-	hasAction := state.Slot != nil && len(state.Slot.Actions) > 0
-	hasRecv := state.Receive != nil
-	if !hasAction && !hasRecv {
-		return
-	}
+// RenderLivePill binds the mounted capsule to Action and Receive snapshots.
+func RenderLivePill(state *ui.Signal[PillState], cb PillCallbacks) {
+	c := ui.Current()
+	th := *c.Theme()
+	th.Background = style.Transparent
+	c.SetTheme(&th)
 	pal := PaletteFor(th.Dark)
 
-	var pillHovered, childHovered bool
-	morphing := hasAction && state.PrevRecv != nil && state.MorphT < 1
-	layoutID := ""
-	if hasAction {
-		layoutID = state.Slot.CueID
+	ui.Row().Key("cue-stage").
+		Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Start), style.Justify(style.Center), style.Padding(ShadowPadTop, ShadowPadX, ShadowPadBottom, ShadowPadX)).
+		Children(func() {
+			ui.Show(func() bool {
+				snap := state.Get()
+				return actionVisible(snap) || snap.Receive != nil
+			}, func() {
+				renderCapsule(state, pal, cb)
+			})
+		})
+}
+
+func actionVisible(state PillState) bool {
+	return state.Slot != nil && len(state.Slot.Actions) > 0
+}
+
+func renderCapsule(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
+	pill := ui.Row().Key("cue-pill").
+		Role(ui.RoleToolbar).
+		Label(func() string { return i18n.Translate(state.Get().Language, "快捷操作") }).
+		Style(style.Height(PillHeight), style.Padding(5, 6, 5, 6), style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.Radius(PillHeight/2),
+			style.Background(pal.CueBg), style.BorderWidth(1), style.BorderColor(pal.CueBorder),
+			style.Shadow(
+				style.BoxShadow{Y: 1, Color: pal.CueHighlight, Inset: true},
+				style.BoxShadow{Y: pal.ShadowFarY, Blur: pal.ShadowFarBlur, Color: pal.ShadowFar},
+				style.BoxShadow{Y: pal.ShadowNearY, Blur: pal.ShadowNearBlur, Color: pal.ShadowNear},
+			),
+			style.Width(func() style.Length {
+				snap := state.Get()
+				if !actionVisible(snap) || !snap.IsMorphing() {
+					return style.Auto
+				}
+				from := float32(estimateReceivePillWidth(snap.Language, snap.PrevRecv))
+				to := float32(estimateActionPillWidth(snap.Slot, snap.Shortcut))
+				return style.Px(from + (to-from)*easeOutMorph(snap.MorphT))
+			}),
+		).
+		OnHover(cb.OnHover)
+
+	type washState struct {
+		receive ReceiveSnapshot
+		alpha   float32
+		time    float64
+	}
+	wash := ui.NewMemo(func() washState {
+		snap := state.Get()
+		recv, alpha := snap.Receive, float32(1)
+		if actionVisible(snap) && snap.IsMorphing() {
+			recv = snap.PrevRecv
+			alpha = 1 - easeOutMorph(clamp01(snap.MorphT/0.78))
+		}
+		if recv == nil {
+			return washState{}
+		}
+		data := washState{receive: *recv, alpha: alpha}
+		if recv.Indeterminate && recv.Phase == ReceivePhaseReceiving {
+			data.time = snap.AnimTime
+		}
+		return data
+	})
+	pill.Draw(func(p *ui.Painter, r ui.Rect) {
+		w := wash.Peek()
+		drawAmbientWash(p, r, &w.receive, w.alpha, w.time, pal)
+	})
+	ui.Watch(wash.Get, func(_, _ washState) { pill.Repaint() })
+
+	if cb.onLayout != nil {
+		c := ui.Current()
+		id := func() string {
+			snap := state.Get()
+			if actionVisible(snap) {
+				return snap.Slot.CueID
+			}
+			return ""
+		}
+		var posted bool
+		var bounds ui.Rect
+		var layoutID string
+		pill.DrawOver(func(*ui.Painter, ui.Rect) {
+			nextBounds, nextID := pill.LayoutBounds(), ui.Untrack(id)
+			if nextBounds.W <= 0 || nextBounds.H <= 0 || (nextBounds == bounds && nextID == layoutID) {
+				return
+			}
+			bounds, layoutID = nextBounds, nextID
+			if posted {
+				return
+			}
+			posted = true
+			c.Post(func() {
+				posted = false
+				cb.onLayout(layoutID, bounds)
+			})
+		})
+		// A new action can occupy the same rectangle as its predecessor.
+		ui.Watch(id, func(_, _ string) { pill.Repaint() })
 	}
 
-	// Transparent stage centers the capsule and leaves room for its dual-layer
-	// drop shadow without clipping.
-	ui.Row(c.Key("cue-stage")).
-		Fill().
-		AlignItems(ui.Start).
-		Justify(ui.Center).
-		Padding(ShadowPadTop, ShadowPadX, ShadowPadBottom, ShadowPadX).
-		Children(func() {
-			pillKey := "cue-pill"
-			if hasAction && !morphing {
-				pillKey = "cue-pill-" + state.Slot.CueID
-			} else if hasRecv {
-				pillKey = "cue-pill-recv-" + state.Receive.OperationID
+	pill.Children(func() {
+		ui.DynamicOn(func() int {
+			snap := state.Get()
+			switch {
+			case actionVisible(snap) && snap.IsMorphing():
+				return 2
+			case actionVisible(snap):
+				return 1
+			default:
+				return 0
 			}
-			pill := ui.Row(c.Key(pillKey)).
-				Role(ui.RoleToolbar).
-				Label(i18n.Translate(state.Language, "快捷操作")).
-				Height(PillHeight).
-				Padding(5, 6, 5, 6).
-				Gap(6).
-				AlignItems(ui.Center).
-				Shrink(0).
-				Radius(PillHeight/2).
-				Background(pal.CueBg).
-				Border(1, pal.CueBorder).
-				InsetShadow(0, 1, 0, 0, pal.CueHighlight).
-				Shadow(0, pal.ShadowFarY, pal.ShadowFarBlur, 0, pal.ShadowFar).
-				Shadow(0, pal.ShadowNearY, pal.ShadowNearBlur, 0, pal.ShadowNear)
-
-			// Smoothly interpolate outer pill width during receive -> action morph.
-			if morphing {
-				ease := easeOutMorph(state.MorphT)
-				fromW := float32(estimateReceivePillWidth(state.Language, state.PrevRecv))
-				toW := float32(estimateActionPillWidth(state.Slot, state.Shortcut))
-				pill.Width(fromW + (toW-fromW)*ease)
-			}
-
-			// Ambient left-to-right progress wash clipped inside the 44px pill.
-			if hasRecv || morphing {
-				washRecv := state.Receive
-				washAlpha := float32(1)
-				if morphing {
-					washRecv = state.PrevRecv
-					washAlpha = 1 - easeOutMorph(clamp01(state.MorphT/0.78))
-				}
-				animTime := state.AnimTime
-				pill.Draw(func(p *ui.Painter, r ui.Rect) {
-					drawAmbientWash(p, r, washRecv, washAlpha, animTime, pal)
-				})
-			}
-
-			pill.Children(func() {
-				switch {
-				case morphing:
-					// Cross-fade + micro vertical slide inside clipped body slot.
-					outT := easeOutMorph(clamp01(state.MorphT / 0.68))
-					inT := easeOutMorph(clamp01((state.MorphT - 0.12) / 0.88))
-					ui.Box(c.Key("cue-morph-body")).
-						Grow(1).
-						Height(32).
-						Clip().
-						Children(func() {
-							if outT < 0.99 {
-								ui.Row(c.Key("cue-morph-out")).
-									Absolute().
-									Height(32).
-									AlignItems(ui.Center).
-									Opacity(1-outT).
-									Translate(0, -6*outT).
-									Scale(1-0.02*outT, 1-0.02*outT).
-									Children(func() {
-										renderReceiveLayer(c, state.Language, state.PrevRecv, state.AnimTime, pal)
-									})
-							}
-							if inT > 0.01 {
-								ui.Row(c.Key("cue-morph-in")).
-									Absolute().
-									Height(32).
-									AlignItems(ui.Center).
-									Opacity(inT).
-									Translate(0, 7*(1-inT)).
-									Scale(0.98+0.02*inT, 0.98+0.02*inT).
-									Children(func() {
-										if renderActionLayer(c, state.Slot, state.Shortcut, pal, cb) {
-											childHovered = true
-										}
-									})
-							}
-						})
-				case hasAction:
-					if renderActionLayer(c, state.Slot, state.Shortcut, pal, cb) {
-						childHovered = true
-					}
-				case hasRecv:
-					renderReceiveLayer(c, state.Language, state.Receive, state.AnimTime, pal)
-				}
-
-				// Persistent 30x30 right close / cancel / countdown ring button.
-				cancelMode := !hasAction && hasRecv && state.Receive.Phase == ReceivePhaseReceiving
-				ringAlpha := float32(0)
-				if hasAction {
-					if morphing {
-						ringAlpha = easeOutMorph(clamp01((state.MorphT - 0.1) / 0.7))
-					} else {
-						ringAlpha = 1
-					}
-				}
-				closeLabel := i18n.Translate(state.Language, "关闭")
-				if cancelMode {
-					closeLabel = i18n.Translate(state.Language, "放弃接收")
-				}
-				dismissBtn := ui.ButtonBase(c.Key("cue-dismiss")).
-					Label(closeLabel).
-					Size(CircularButtonSize, CircularButtonSize).
-					Radius(CircularButtonSize / 2).
-					AlignItems(ui.Center).
-					Justify(ui.Center).
-					Shrink(0).
-					Cursor(ui.CursorPointer)
-				closeInk := pal.TextSecondary
-				if dismissBtn.Hovered() {
-					childHovered = true
-					if cancelMode {
-						dismissBtn.Background(pal.ErrBg)
-						closeInk = pal.ErrFg
-					} else {
-						dismissBtn.Background(pal.SubtleHover)
-						closeInk = pal.TextPrimary
-					}
-				}
-				if dismissBtn.Pressed() {
-					dismissBtn.Scale(0.95, 0.95)
-				}
-				if ringAlpha > 0.01 {
-					progress := state.Progress
-					trackCol := withAlphaMul(pal.Border, ringAlpha)
-					progCol := withAlphaMul(pal.Accent500, ringAlpha)
-					dismissBtn.DrawOver(func(p *ui.Painter, r ui.Rect) {
-						drawCountdownRing(p, r, progress, trackCol, progCol)
-					})
-				}
-				dismissBtn.Children(func() {
-					ui.Icon(c.Key("cue-dismiss-x"), closeIconSVG()).
-						Size(12, 12).
-						TextColor(closeInk).
-						Shrink(0).
-						AccessHidden(true)
-				})
-				if dismissBtn.Clicked() {
-					switch {
-					case cancelMode && cb.OnCancelReceive != nil:
-						cb.OnCancelReceive(state.Receive.OperationID)
-					case hasAction && cb.OnDismiss != nil:
-						cb.OnDismiss(state.Slot.CueID)
-					case !hasAction && cb.OnDismiss != nil:
-						cb.OnDismiss("")
-					}
-				}
-			})
-			pillHovered = pill.Hovered()
-			if cb.onLayout != nil {
-				bounds := pill.LayoutBounds()
-				if bounds.W > 0 && bounds.H > 0 {
-					cb.onLayout(layoutID, bounds)
-				} else {
-					// LayoutBounds reports the previous frame.
-					c.After(time.Millisecond)
-				}
+		}, func(mode int) {
+			switch mode {
+			case 2:
+				renderPillMorph(state, pal, cb)
+			case 1:
+				renderPillActions(state, pal, cb)
+			default:
+				renderPillReceive(state, func(s PillState) *ReceiveSnapshot { return s.Receive }, pal)
 			}
 		})
+		renderPillDismiss(state, pal, cb)
+	})
+}
 
-	if cb.OnHover != nil {
-		cb.OnHover(pillHovered || childHovered)
+func renderPillMorph(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
+	out := func() float32 { return easeOutMorph(clamp01(state.Get().MorphT / 0.68)) }
+	in := func() float32 { return easeOutMorph(clamp01((state.Get().MorphT - 0.12) / 0.88)) }
+	ui.Box().Key("cue-morph-body").
+		Style(style.Grow(1), style.Height(32), style.Overflow(style.Clip)).
+		Children(func() {
+			ui.Show(func() bool { return out() < 0.99 }, func() {
+				ui.Row().Key("cue-morph-out").
+					Style(style.Position(style.Absolute), style.Height(32), style.Align(style.Center),
+						style.Opacity(func() float32 { return 1 - out() }),
+						style.Y(func() float32 { return -6 * out() }),
+						style.Scale(func() float32 { return 1 - 0.02*out() })).
+					Children(func() {
+						renderPillReceive(state, func(s PillState) *ReceiveSnapshot { return s.PrevRecv }, pal)
+					})
+			})
+			ui.Show(func() bool { return in() > 0.01 }, func() {
+				ui.Row().Key("cue-morph-in").
+					Style(style.Position(style.Absolute), style.Height(32), style.Align(style.Center),
+						style.Opacity(in),
+						style.Y(func() float32 { return 7 * (1 - in()) }),
+						style.Scale(func() float32 { return 0.98 + 0.02*in() })).
+					Children(func() { renderPillActions(state, pal, cb) })
+			})
+		})
+}
+
+func renderPillDismiss(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
+	cancel := func() bool {
+		snap := state.Get()
+		return !actionVisible(snap) && snap.Receive != nil && snap.Receive.Phase == ReceivePhaseReceiving
+	}
+	closeHover := ui.NewSignal(false)
+	closeBtn := ui.ButtonBase().Key("cue-dismiss").
+		Label(func() string {
+			snap := state.Get()
+			if cancel() {
+				return i18n.Translate(snap.Language, "放弃接收")
+			}
+			return i18n.Translate(snap.Language, "关闭")
+		}).
+		Style(style.Width(CircularButtonSize), style.Height(CircularButtonSize), style.Radius(CircularButtonSize/2),
+			style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
+			style.Background(func() style.Color {
+				if !closeHover.Get() {
+					return style.Transparent
+				}
+				if cancel() {
+					return pal.ErrBg
+				}
+				return pal.SubtleHover
+			}),
+			style.Pressed(style.Scale(0.95))).
+		OnHover(closeHover.Set).
+		OnClick(func() { dismissPill(state, cb) })
+	type ringState struct {
+		progress float32
+		alpha    float32
+	}
+	ring := ui.NewMemo(func() ringState {
+		snap := state.Get()
+		if !actionVisible(snap) {
+			return ringState{}
+		}
+		alpha := float32(1)
+		if snap.IsMorphing() {
+			alpha = easeOutMorph(clamp01((snap.MorphT - 0.1) / 0.7))
+		}
+		return ringState{progress: snap.Progress, alpha: alpha}
+	})
+	closeBtn.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		data := ring.Peek()
+		if data.alpha > 0.01 {
+			drawCountdownRing(p, r, data.progress, withAlphaMul(pal.Border, data.alpha), withAlphaMul(pal.Accent500, data.alpha))
+		}
+	})
+	ui.Watch(ring.Get, func(_, _ ringState) { closeBtn.Repaint() })
+	closeBtn.Children(func() {
+		ui.Icon(closeIconSVG()).Key("cue-dismiss-x").
+			Style(style.Width(12), style.Height(12), style.NoShrink(true),
+				style.TextColor(func() style.Color {
+					if !closeHover.Get() {
+						return pal.TextSecondary
+					}
+					if cancel() {
+						return pal.ErrFg
+					}
+					return pal.TextPrimary
+				})).
+			AccessHidden(true)
+	})
+}
+
+func dismissPill(state *ui.Signal[PillState], cb PillCallbacks) {
+	snap := state.Peek()
+	switch {
+	case (snap.Receive != nil && snap.Receive.Phase == ReceivePhaseReceiving) && !actionVisible(snap):
+		if cb.OnCancelReceive != nil {
+			cb.OnCancelReceive(snap.Receive.OperationID)
+		} else if cb.OnDismiss != nil {
+			cb.OnDismiss("")
+		}
+	case actionVisible(snap):
+		if cb.OnDismiss != nil {
+			cb.OnDismiss(snap.Slot.CueID)
+		}
+	default:
+		if cb.OnDismiss != nil {
+			cb.OnDismiss("")
+		}
 	}
 }
 
-func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal Palette, cb PillCallbacks) (hovered bool) {
-	primary := slot.Actions[0]
-	white := ui.RGB(255, 255, 255)
+func renderPillActions(state *ui.Signal[PillState], pal Palette, cb PillCallbacks) {
+	type actionContent struct {
+		id       string
+		shortcut string
+		count    int
+		actions  [3]api.CueActionItem
+	}
+	ui.DynamicOn(func() actionContent {
+		snap := state.Get()
+		if !actionVisible(snap) {
+			return actionContent{}
+		}
+		content := actionContent{id: snap.Slot.CueID, shortcut: snap.Shortcut}
+		content.count = copy(content.actions[:], snap.Slot.Actions)
+		return content
+	}, func(content actionContent) {
+		if content.count == 0 {
+			return
+		}
+		trigger := func(key string) {
+			if cb.OnTrigger != nil {
+				cb.OnTrigger(content.id, key)
+			}
+		}
+		renderPrimaryAction(content.actions[0], content.shortcut, pal, trigger)
+		if content.count > 1 {
+			ui.Box().Key("cue-divider").
+				Style(style.Width(1), style.Height(DividerHeight), style.Margin(0, 2, 0, 2), style.NoShrink(true), style.Background(pal.BorderStrong))
+			for _, action := range content.actions[1:content.count] {
+				ui.ButtonBase().Key("cue-sec-"+action.Key).
+					Label(action.Title).
+					Style(style.Height(PrimaryButtonHeight), style.Padding(0, 10, 0, 10), style.Gap(5), style.Radius(PrimaryButtonHeight/2),
+						style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(pal.SubtleHover)), style.Pressed(style.Scale(0.98))).
+					OnClick(func() { trigger(action.Key) }).
+					Children(func() { renderActionLabel(action, pal.TextPrimary, 400) })
+			}
+		}
+	})
+}
 
-	// 1. Primary Accent Pill Button (.btn-primary)
+func renderPrimaryAction(primary api.CueActionItem, shortcut string, pal Palette, trigger func(string)) {
+	white := style.RGB(255, 255, 255)
 	rightPad := float32(12)
 	if shortcut != "" {
 		rightPad = 11
 	}
-	primaryBtn := ui.ButtonBase(c.Key("cue-primary-"+primary.Key)).
+	ui.ButtonBase().Key("cue-primary-"+primary.Key).
 		Label(primary.Title).
-		Height(PrimaryButtonHeight).
-		Padding(0, rightPad, 0, 12).
-		Gap(7).
-		Radius(PrimaryButtonHeight / 2).
-		AlignItems(ui.Center).
-		Justify(ui.Center).
-		Shrink(0).
-		Cursor(ui.CursorPointer)
-	if primaryBtn.Hovered() {
-		hovered = true
-		primaryBtn.Background(pal.Accent600)
-	} else {
-		primaryBtn.Background(pal.Accent500)
-	}
-	if primaryBtn.Pressed() {
-		primaryBtn.Scale(0.98, 0.98)
-	}
-	primaryBtn.Children(func() {
-		ui.Icon(c.Key("ico"), actionIconSVG(primary.Icon)).
-			Size(14, 14).
-			TextColor(white).
-			Shrink(0).
-			AccessHidden(true)
-		ui.Text(c.Key("lbl"), primary.Title).
-			FontSize(12.5).
-			FontWeight(500).
-			TextColor(white).
-			SingleLine()
-		if badge := formatShortcutBadge(shortcut); badge != "" {
-			ui.Row(c.Key("keycap")).
-				Padding(2, 6, 2, 6).
-				Radius(999).
-				Background(pal.KeycapBg).
-				Border(1, pal.KeycapBorder).
-				AlignItems(ui.Center).
-				Justify(ui.Center).
-				Shrink(0).
-				Children(func() {
-					ui.Text(c.Key("keycap-txt"), badge).
-						Font("monospace").
-						FontSize(10.5).
-						FontWeight(500).
-						TextColor(white).
-						SingleLine()
-				})
-		}
-	})
-	if primaryBtn.Clicked() && cb.OnTrigger != nil {
-		cb.OnTrigger(slot.CueID, primary.Key)
-	}
-
-	// 2. Hairline Vertical Divider (.sep) + up to 2 Ghost Secondary Buttons (.btn-sec)
-	if len(slot.Actions) > 1 {
-		ui.Box(c.Key("cue-divider")).
-			Size(1, DividerHeight).
-			Margin(0, 2, 0, 2).
-			Shrink(0).
-			Background(pal.BorderStrong)
-
-		limit := min(len(slot.Actions), 3)
-		for _, act := range slot.Actions[1:limit] {
-			secBtn := ui.ButtonBase(c.Key("cue-sec-"+act.Key)).
-				Label(act.Title).
-				Height(PrimaryButtonHeight).
-				Padding(0, 10, 0, 10).
-				Gap(5).
-				Radius(PrimaryButtonHeight / 2).
-				AlignItems(ui.Center).
-				Justify(ui.Center).
-				Shrink(0).
-				Cursor(ui.CursorPointer)
-			if secBtn.Hovered() {
-				hovered = true
-				secBtn.Background(pal.SubtleHover)
+		Style(style.Height(PrimaryButtonHeight), style.Padding(0, rightPad, 0, 12), style.Gap(7), style.Radius(PrimaryButtonHeight/2),
+			style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
+			style.Background(pal.Accent500), style.Hover(style.Background(pal.Accent600)), style.Pressed(style.Scale(0.98))).
+		OnClick(func() { trigger(primary.Key) }).
+		Children(func() {
+			renderActionLabel(primary, white, 500)
+			if badge := formatShortcutBadge(shortcut); badge != "" {
+				ui.Row().Key("keycap").
+					Style(style.Padding(2, 6, 2, 6), style.Radius(999), style.Background(pal.KeycapBg), style.BorderWidth(1),
+						style.BorderColor(pal.KeycapBorder), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+					Children(func() {
+						ui.Text(badge).Key("keycap-txt").
+							Style(style.Font("monospace"), style.FontSize(10.5), style.FontWeight(500), style.TextColor(white), style.SingleLine(true))
+					})
 			}
-			if secBtn.Pressed() {
-				secBtn.Scale(0.98, 0.98)
-			}
-			secBtn.Children(func() {
-				ui.Icon(c.Key("ico"), actionIconSVG(act.Icon)).
-					Size(14, 14).
-					TextColor(pal.TextPrimary).
-					Shrink(0).
-					AccessHidden(true)
-				ui.Text(c.Key("lbl"), act.Title).
-					FontSize(12.5).
-					FontWeight(400).
-					TextColor(pal.TextPrimary).
-					SingleLine()
-			})
-			if secBtn.Clicked() && cb.OnTrigger != nil {
-				cb.OnTrigger(slot.CueID, act.Key)
-			}
-		}
-	}
-	return hovered
+		})
 }
 
-func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animTime float64, pal Palette) {
-	if recv == nil {
-		return
-	}
-	badgeBg, badgeFg := pal.AccentSoft, pal.Accent500
-	pctFg := pal.Accent500
-	barFg := pal.Accent500
-	switch recv.Phase {
-	case ReceivePhaseCompleted:
-		badgeBg, badgeFg = pal.OkBg, pal.OkFg
-		pctFg = pal.OkFg
-		barFg = pal.OkFg
-	case ReceivePhaseFailed:
-		badgeBg, badgeFg = pal.ErrBg, pal.ErrFg
-		pctFg = pal.ErrFg
-		barFg = pal.ErrFg
-	}
+func renderActionLabel(action api.CueActionItem, ink style.Color, weight int) {
+	ui.Icon(actionIconSVG(action.Icon)).Key("ico").
+		Style(style.Width(14), style.Height(14), style.TextColor(ink), style.NoShrink(true)).
+		AccessHidden(true)
+	ui.Text(action.Title).Key("lbl").
+		Style(style.FontSize(12.5), style.FontWeight(weight), style.TextColor(ink), style.SingleLine(true))
+}
 
-	title := formatReceiveTitle(lang, recv)
-	pctText := formatReceiveBadgeText(lang, recv)
-	bytesText := formatReceiveBytesText(lang, recv)
+func renderPillReceive(state *ui.Signal[PillState], receive func(PillState) *ReceiveSnapshot, pal Palette) {
+	ui.DynamicOn(func() ReceivePhase {
+		if recv := receive(state.Get()); recv != nil {
+			return recv.Phase
+		}
+		return 0
+	}, func(phase ReceivePhase) {
+		badge, ink := pal.AccentSoft, pal.Accent500
+		switch phase {
+		case ReceivePhaseCompleted:
+			badge, ink = pal.OkBg, pal.OkFg
+		case ReceivePhaseFailed:
+			badge, ink = pal.ErrBg, pal.ErrFg
+		}
+		renderReceiveLayer(state, receive, phase, badge, ink, pal)
+	})
+}
 
-	ui.Row(c.Key("cue-recv-layer")).
-		Height(PrimaryButtonHeight).
-		Gap(9).
-		Padding(0, 4, 0, 0).
-		AlignItems(ui.Center).
-		Shrink(0).
+func renderReceiveLayer(state *ui.Signal[PillState], receive func(PillState) *ReceiveSnapshot, phase ReceivePhase, badgeBG, ink style.Color, pal Palette) {
+	snapshot := ui.NewMemo(func() ReceiveSnapshot {
+		if recv := receive(state.Get()); recv != nil {
+			return *recv
+		}
+		return ReceiveSnapshot{}
+	})
+	receiving := phase == ReceivePhaseReceiving
+	ui.Row().Key("cue-recv-layer").
+		Style(style.Height(PrimaryButtonHeight), style.Gap(9), style.Padding(0, 4, 0, 0), style.Align(style.Center), style.NoShrink(true)).
 		Children(func() {
-			// Left 30x30 circular status badge (.recv-badge)
-			badge := ui.Row(c.Key("cue-recv-badge")).
-				Size(CircularButtonSize, CircularButtonSize).
-				Radius(CircularButtonSize / 2).
-				Background(badgeBg).
-				AlignItems(ui.Center).
-				Justify(ui.Center).
-				Shrink(0)
-			if recv.Phase == ReceivePhaseCompleted {
-				badge.Scale(1.04, 1.04)
+			badge := ui.Row().Key("cue-recv-badge").
+				Style(style.Width(CircularButtonSize), style.Height(CircularButtonSize), style.Radius(CircularButtonSize/2),
+					style.Background(badgeBG), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+			if phase == ReceivePhaseCompleted {
+				badge.Style(style.Scale(1.04))
 			}
 			badge.Children(func() {
-				ico := ui.Icon(c.Key("cue-recv-ico"), receiveStatusIconSVG(recv.Phase)).
-					Size(15, 15).
-					TextColor(badgeFg).
-					Shrink(0).
+				icon := ui.Icon(receiveStatusIconSVG(phase)).Key("cue-recv-ico").
+					Style(style.Width(15), style.Height(15), style.TextColor(ink), style.NoShrink(true)).
 					AccessHidden(true)
-				if recv.Phase == ReceivePhaseReceiving {
-					// Subtle downward nudge matching @keyframes arrowNudge (1.35s).
-					wave := float32(0.5 * (1 - math.Cos(2*math.Pi*animTime/1.35)))
-					ico.Translate(0, -1+2.5*wave)
+				if receiving {
+					icon.Style(style.Y(func() float32 {
+						wave := float32(0.5 * (1 - math.Cos(2*math.Pi*state.Get().AnimTime/1.35)))
+						return -1 + 2.5*wave
+					}))
 				}
 			})
-
-			// 2-line compact info stack (.recv-info)
-			ui.Column(c.Key("cue-recv-info")).
-				MinWidth(196).
-				Gap(4).
-				Justify(ui.Center).
-				Shrink(0).
+			language := ui.NewMemo(func() string { return state.Get().Language })
+			ui.Column().Key("cue-recv-info").
+				Style(style.MinWidth(196), style.Gap(4), style.Justify(style.Center), style.NoShrink(true)).
 				Children(func() {
-					// Top row: Title + tabular percentage / status
-					ui.Row(c.Key("cue-recv-top")).
-						FillWidth().
-						Gap(12).
-						AlignItems(ui.Center).
-						Justify(ui.SpaceBetween).
+					ui.Row().Key("cue-recv-top").
+						Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 						Children(func() {
-							ui.Text(c.Key("cue-recv-title"), title).
-								FontSize(12.5).
-								FontWeight(500).
-								TextColor(pal.TextPrimary).
-								SingleLine()
-							ui.Text(c.Key("cue-recv-pct"), pctText).
-								Font("monospace").
-								FontSize(11).
-								FontWeight(600).
-								TextColor(pctFg).
-								SingleLine()
+							ui.Text(func() string {
+								r := snapshot.Get()
+								return formatReceiveTitle(language.Get(), &r)
+							}).Key("cue-recv-title").
+								Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(pal.TextPrimary), style.SingleLine(true))
+							ui.Text(func() string {
+								r := snapshot.Get()
+								return formatReceiveBadgeText(language.Get(), &r)
+							}).Key("cue-recv-pct").
+								Style(style.Font("monospace"), style.FontSize(11), style.FontWeight(600), style.TextColor(ink), style.SingleLine(true))
 						})
 
-					// Bottom row: 3.5px rounded progress track + byte detail
-					ui.Row(c.Key("cue-recv-bottom")).
-						FillWidth().
-						Height(11).
-						Gap(8).
-						AlignItems(ui.Center).
+					ui.Row().Key("cue-recv-bottom").
+						Style(style.Width(style.Fill), style.Height(11), style.Gap(8), style.Align(style.Center)).
 						Children(func() {
-							frac := recv.Fraction
-							indet := recv.Indeterminate && recv.Phase == ReceivePhaseReceiving
-							receiving := recv.Phase == ReceivePhaseReceiving
-							ui.Box(c.Key("cue-recv-track")).
-								MinWidth(96).
-								Grow(1).
-								Height(3.5).
-								Radius(2).
-								Background(pal.TrackBg).
-								Draw(func(p *ui.Painter, r ui.Rect) {
-									drawProgressBar(p, r, frac, indet, receiving, animTime, barFg)
-								})
-							if bytesText != "" {
-								ui.Text(c.Key("cue-recv-bytes"), bytesText).
-									Font("monospace").
-									FontSize(10.5).
-									TextColor(pal.TextSecondary).
-									SingleLine()
+							type progressState struct {
+								fraction      float32
+								indeterminate bool
+								time          float64
 							}
+							progress := ui.NewMemo(func() progressState {
+								recv := snapshot.Get()
+								data := progressState{fraction: recv.Fraction, indeterminate: recv.Indeterminate && receiving}
+								if receiving {
+									data.time = state.Get().AnimTime
+								}
+								return data
+							})
+							track := ui.Box().Key("cue-recv-track").
+								Style(style.MinWidth(96), style.Grow(1), style.Height(3.5), style.Radius(2), style.Background(pal.TrackBg)).
+								Draw(func(p *ui.Painter, r ui.Rect) {
+									data := progress.Peek()
+									drawProgressBar(p, r, data.fraction, data.indeterminate, receiving, data.time, ink)
+								})
+							ui.Watch(progress.Get, func(_, _ progressState) { track.Repaint() })
+							bytes := ui.NewMemo(func() string {
+								r := snapshot.Get()
+								return formatReceiveBytesText(language.Get(), &r)
+							})
+							ui.Show(func() bool { return bytes.Get() != "" }, func() {
+								ui.Text(bytes).Key("cue-recv-bytes").
+									Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+							})
 						})
 				})
 		})
@@ -653,9 +657,9 @@ func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha floa
 				p.FillGradient(band, ui.LinearGradient{
 					Angle: 90,
 					Stops: []ui.GradientStop{
-						{Color: ui.Transparent, At: 0},
+						{Color: style.Transparent, At: 0},
 						{Color: mid, At: 0.5},
-						{Color: ui.Transparent, At: 1},
+						{Color: style.Transparent, At: 1},
 					},
 				}, 0)
 				return
@@ -674,7 +678,7 @@ func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha floa
 	})
 }
 
-func drawProgressBar(p *ui.Painter, r ui.Rect, frac float32, indeterminate, receiving bool, animTime float64, barColor ui.Color) {
+func drawProgressBar(p *ui.Painter, r ui.Rect, frac float32, indeterminate, receiving bool, animTime float64, barColor style.Color) {
 	rad := r.H / 2
 	p.Clip(r, rad, func() {
 		if indeterminate {
@@ -701,9 +705,9 @@ func drawProgressBar(p *ui.Painter, r ui.Rect, frac float32, indeterminate, rece
 				p.FillGradient(sheen, ui.LinearGradient{
 					Angle: 90,
 					Stops: []ui.GradientStop{
-						{Color: ui.Transparent, At: 0},
-						{Color: ui.RGBA(255, 255, 255, 0.45), At: 0.5},
-						{Color: ui.Transparent, At: 1},
+						{Color: style.Transparent, At: 0},
+						{Color: style.RGBA(255, 255, 255, 0.45), At: 0.5},
+						{Color: style.Transparent, At: 1},
 					},
 				}, 0)
 			})
@@ -714,7 +718,7 @@ func drawProgressBar(p *ui.Painter, r ui.Rect, frac float32, indeterminate, rece
 // drawCountdownRing paints the 30x30 SVG-equivalent countdown ring from
 // prototype/cue.html: cx=15 cy=15 r=13 stroke-width=1.75, starting at 12 o'clock
 // clockwise and draining smoothly as ratio approaches 0.
-func drawCountdownRing(p *ui.Painter, r ui.Rect, ratio float32, trackColor, progColor ui.Color) {
+func drawCountdownRing(p *ui.Painter, r ui.Rect, ratio float32, trackColor, progColor style.Color) {
 	cx := r.X + r.W/2
 	cy := r.Y + r.H/2
 	rad := float32(13)
@@ -771,7 +775,7 @@ func clamp01(v float32) float32 {
 	return v
 }
 
-func withAlphaMul(c ui.Color, mul float32) ui.Color {
+func withAlphaMul(c style.Color, mul float32) style.Color {
 	c.A = uint8(math.Round(float64(c.A) * float64(clamp01(mul))))
 	return c
 }

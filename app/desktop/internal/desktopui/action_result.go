@@ -12,9 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -155,6 +157,7 @@ func (d *viewState) copyHistoryID(id string, onApplied func()) {
 	}) {
 		l.stopBusy()
 	}
+	l.wake()
 }
 
 func (d *viewState) focusHistoryItem(id string) {
@@ -165,11 +168,13 @@ func (d *viewState) focusHistoryItem(id string) {
 		d.selectEntry(id)
 		d.detailOpen, d.inspector = true, true
 		d.list.ScrollTo(id)
+		d.live.wake()
 		return
 	}
 
 	d.live.pendingSelectID = id
 	d.live.nextRefresh = time.Time{}
+	d.live.wake()
 }
 
 func (d *viewState) cancelRunningAction() {
@@ -178,111 +183,163 @@ func (d *viewState) cancelRunningAction() {
 	}
 }
 
-func (d *viewState) actionResultDialog(c *ui.Context, k desktopkit.Kit) {
-	if !d.actionResult.open {
-		return
-	}
-	open := true
+func (d *viewState) actionResultDialog(k desktopkit.Kit) {
+	c := ui.Current()
+	revision := d.viewRevision()
+	open := ui.NewSignal(false)
+	presented := ui.NewSignal(actionResultState{})
+	copied := ui.NewSignal(false)
+	ui.Watch(func() actionResultState {
+		revision.Get()
+		return d.actionResult
+	}, func(result, _ actionResultState) {
+		if !result.open {
+			open.Set(false)
+			return
+		}
+		copied.Set(result.copied)
+		result.copied, result.applyFailed = false, false
+		presented.Set(result)
+		open.Set(true)
+	})
+	ui.Watch(open.Get, func(shown, wasShown bool) {
+		if shown || !wasShown {
+			return
+		}
+		d.actionResult = actionResultState{}
+		d.publishView()
+		// Let the dialog's backdrop and panel exit before releasing its content.
+		delay := time.Duration(boardui.Number("dialog-ms")) * time.Millisecond
+		if c.Preferences().ReduceMotion {
+			delay = 0
+		}
+		ui.OnCleanup(c.After(delay, func() { presented.Set(actionResultState{}) }))
+	})
+	ui.DynamicOn(presented.Get, func(result actionResultState) {
+		if result.open {
+			d.mountActionResult(k, result, open, copied.Get)
+		}
+	})
+}
+
+func (d *viewState) mountActionResult(k desktopkit.Kit, result actionResultState, open *ui.Signal[bool], copied func() bool) {
+	dismiss := func() { open.Set(false) }
 	border := k.Color("separator-border")
-	k.Dialog(c, desktopkit.DialogProps{
-		Open:        &open,
-		Title:       d.actionResult.title,
-		Description: d.actionResult.plugin,
-		Width:       480,
+	k.Dialog(desktopkit.DialogProps{
+		Open: open, Title: result.title, Description: result.plugin, Width: 480,
 	}, func() {
-		if d.actionResult.copied {
+		ui.Show(copied, func() {
 			bg, fg := k.TagTint("green")
-			ui.Row(c.Key("copied-badge")).Padding(6, 10).Radius(8).Gap(6).AlignItems(ui.Center).Background(bg).Children(func() {
-				k.Icon(c.Key("ico"), desktopkit.IconCopy, 13).TextColor(fg)
-				ui.Text(c.Key("txt"), d.tr("已自动复制到剪贴板")).FontSize(12.5).FontWeight(500).TextColor(fg)
-			})
-		}
-		content := d.actionResult.text
-		if content == "" {
-			content = d.tr("结果已保存到历史。")
-		}
-		cardMaxHeight := float32(220)
-		scrollMaxHeight := float32(196)
-		if d.actionResult.qr != nil {
-			cardMaxHeight = 120
-			scrollMaxHeight = 96
-		}
-		ui.Box(c.Key("result-card")).Padding(12, 14).Radius(10).Background(k.DrawerInnerSurface()).Border(1, border).MaxHeight(cardMaxHeight).Children(func() {
-			scroll := k.Scroll(c.Key("result-scroll")).MaxHeight(scrollMaxHeight)
-			scroll.Children(func() {
-				txt := ui.Text(c.Key("result-text"), content).FontSize(13)
-				if d.actionResult.url != "" {
-					txt.Font("monospace").TextColor(k.Color("accent-500"))
-				} else {
-					txt.TextColor(k.Color("text-primary"))
-				}
+			ui.Row().Key("copied-badge").Style(style.Padding(6, 10), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Background(bg)).Children(func() {
+				k.Icon(desktopkit.IconCopy, 13).Key("ico").Style(style.TextColor(fg))
+				ui.Text(d.tr("已自动复制到剪贴板")).Key("txt").Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(fg))
 			})
 		})
-		if d.actionResult.truncated {
-			k.Text(c.Key("trunc"), d.tr("内容较长，仅展示前段，完整内容已保存到历史。"), desktopkit.TextProps{
-				Role: desktopkit.RoleCaption,
-				Tone: desktopkit.ToneTertiary,
-			})
-		}
-		if d.actionResult.qr != nil {
-			ui.Column(c.Key("qr-card")).Padding(14, 16).Radius(10).Background(k.DrawerInnerSurface()).Border(1, border).Gap(10).AlignItems(ui.Center).Children(func() {
-				ui.Box(c.Key("qr-frame")).Padding(6).Radius(10).Background(ui.RGB(255, 255, 255)).Border(1, border).Children(func() {
-					ui.Image(c.Key("qr-image"), d.actionResult.qr).Size(168, 168).Fit(ui.Contain).Role(ui.RoleImage).Label(d.tr("链接二维码"))
+		d.renderActionResultText(k, result, border)
+		if result.qr != nil {
+			ui.Column().Key("qr-card").Style(style.Padding(14, 16), style.Radius(10), style.Background(k.DrawerInnerSurface()), style.BorderWidth(1), style.BorderColor(border), style.Gap(10), style.Align(style.Center)).Children(func() {
+				ui.Box().Key("qr-frame").Style(style.Padding(6), style.Radius(10), style.Background(style.RGB(255, 255, 255)), style.BorderWidth(1), style.BorderColor(border)).Children(func() {
+					ui.Image(result.qr).Fit(ui.Contain).Key("qr-image").Style(style.Width(168), style.Height(168)).Role(ui.RoleImage).Label(d.tr("链接二维码"))
 				})
-				k.Text(c.Key("qr-hint"), d.tr("使用手机扫码打开链接"), desktopkit.TextProps{
+				k.Text(d.tr("使用手机扫码打开链接"), desktopkit.TextProps{
 					Role: desktopkit.RoleCaption,
 					Tone: desktopkit.ToneSecondary,
-				})
+				}).Key("qr-hint")
 			})
 		}
-		ui.Row(c.Key("footer")).AlignItems(ui.Center).Gap(8).Children(func() {
-			if d.actionResult.historyID != "" {
-				if k.Button(c.Key("view-item"), d.tr("查看条目"), desktopkit.ButtonProps{Variant: desktopkit.Link}).Clicked() {
-					targetID := d.actionResult.historyID
-					open = false
-					d.focusHistoryItem(targetID)
-				}
+		ui.Row().Key("footer").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+			if result.historyID != "" {
+				k.Button(d.tr("查看条目"), desktopkit.ButtonProps{Variant: desktopkit.Link}).Key("view-item").OnClick(func() {
+					dismiss()
+					d.focusHistoryItem(result.historyID)
+					d.publishView()
+				})
 			}
-			ui.Box(c.Key("spacer")).Grow(1)
-			if k.Button(c.Key("close"), d.tr("关闭"), desktopkit.ButtonProps{}).Clicked() {
-				open = false
-			}
-			if d.actionResult.historyID != "" {
-				copyLabel := d.tr("复制")
-				copyVariant := desktopkit.Primary
-				if d.actionResult.copied {
-					copyLabel = d.tr("再次复制")
-					copyVariant = desktopkit.Standard
-				}
-				if k.Button(c.Key("copy-result"), copyLabel, desktopkit.ButtonProps{
-					Icon:     desktopkit.IconCopy,
-					Variant:  copyVariant,
-					Disabled: d.live.showBusy(),
-				}).Clicked() {
-					targetID := d.actionResult.historyID
-					d.copyHistoryID(targetID, func() {
-						d.actionResult.copied = true
-						d.actionResult.applyFailed = false
-					})
-				}
-			}
-			if d.actionResult.url != "" {
-				openVariant := desktopkit.Standard
-				if d.actionResult.copied {
-					openVariant = desktopkit.Primary
-				}
-				if k.Button(c.Key("open-link"), d.tr("打开链接"), desktopkit.ButtonProps{
-					Icon:    desktopkit.IconLink,
-					Variant: openVariant,
-				}).Clicked() {
-					if err := d.openExternalURL(d.actionResult.url); err != nil {
-						d.toastError(d.tr("无法打开链接。"))
-					}
-				}
+			ui.Spacer().Key("spacer")
+			k.Button(d.tr("关闭"), desktopkit.ButtonProps{}).Key("close").OnClick(dismiss)
+			native := boardui.Kit{Dark: k.Dark, Colors: k.Colors}
+			d.renderActionResultCopy(k, native, result.historyID, copied)
+			d.renderActionResultLink(k, native, result.url, copied)
+		})
+	})
+}
+
+func (d *viewState) renderActionResultText(k desktopkit.Kit, result actionResultState, border style.Color) {
+	content := result.text
+	if content == "" {
+		content = d.tr("结果已保存到历史。")
+	}
+	cardMaxHeight := float32(220)
+	scrollMaxHeight := float32(196)
+	if result.qr != nil {
+		cardMaxHeight = 120
+		scrollMaxHeight = 96
+	}
+	ui.Box().Key("result-card").Style(style.Padding(12, 14), style.Radius(10), style.Background(k.DrawerInnerSurface()), style.BorderWidth(1), style.BorderColor(border), style.MaxHeight(cardMaxHeight)).Children(func() {
+		scroll := k.Scroll().Key("result-scroll").Style(style.MaxHeight(scrollMaxHeight))
+		scroll.Children(func() {
+			txt := ui.Text(content).Key("result-text").Style(style.FontSize(13))
+			if result.url != "" {
+				txt.Style(style.Font("monospace")).Style(style.TextColor(k.Color("accent-500")))
+			} else {
+				txt.Style(style.TextColor(k.Color("text-primary")))
 			}
 		})
 	})
-	if !open {
-		d.actionResult = actionResultState{}
+	if result.truncated {
+		k.Text(d.tr("内容较长，仅展示前段，完整内容已保存到历史。"), desktopkit.TextProps{
+			Role: desktopkit.RoleCaption,
+			Tone: desktopkit.ToneTertiary,
+		}).Key("trunc")
+	}
+}
+
+func (d *viewState) renderActionResultCopy(k desktopkit.Kit, native boardui.Kit, historyID string, copied func() bool) {
+	if historyID != "" {
+		native.DressButtonLive(ui.ButtonBase().Key("copy-result"), func() string {
+			if copied() {
+				return d.tr("再次复制")
+			}
+			return d.tr("复制")
+		}, func() boardui.ButtonProps {
+			d.viewRevision().Get()
+			variant := "primary"
+			if copied() {
+				variant = "secondary"
+			}
+			return boardui.ButtonProps{
+				Variant: variant, Disabled: d.live.showBusy(),
+				Leading: func(size float32) { k.Icon(desktopkit.IconCopy, size).AccessHidden(true) },
+			}
+		}).OnClick(func() {
+			d.copyHistoryID(historyID, func() {
+				if d.actionResult.open && d.actionResult.historyID == historyID {
+					d.actionResult.copied = true
+					d.actionResult.applyFailed = false
+				}
+			})
+			d.publishView()
+		})
+	}
+}
+
+func (d *viewState) renderActionResultLink(k desktopkit.Kit, native boardui.Kit, link string, copied func() bool) {
+	if link != "" {
+		native.DressButtonLive(ui.ButtonBase().Key("open-link"), func() string {
+			return d.tr("打开链接")
+		}, func() boardui.ButtonProps {
+			variant := "secondary"
+			if copied() {
+				variant = "primary"
+			}
+			return boardui.ButtonProps{
+				Variant: variant,
+				Leading: func(size float32) { k.Icon(desktopkit.IconLink, size).AccessHidden(true) },
+			}
+		}).OnClick(func() {
+			if err := d.openExternalURL(link); err != nil {
+				d.toastError(d.tr("无法打开链接。"))
+			}
+		})
 	}
 }

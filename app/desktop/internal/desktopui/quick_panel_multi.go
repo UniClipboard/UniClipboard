@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -118,7 +119,7 @@ func (p *quickPanelState) mergeSelectionKey() string {
 }
 
 func (p *quickPanelState) showMergeBusy() bool {
-	if p.mergeBusy && !p.mergeSince.IsZero() && !p.now.IsZero() && !p.now.Before(p.mergeSince.Add(foregroundLoadingIndicatorDelay)) {
+	if p.mergeBusy && !p.mergeSince.IsZero() && !p.panelNow().Before(p.mergeSince.Add(foregroundLoadingIndicatorDelay)) {
 		return true
 	}
 	return p.live.d.live.showBusy()
@@ -396,30 +397,43 @@ func (p *quickPanelState) startFloatingStack() {
 	p.update()
 }
 
-func (p *quickPanelState) renderMultiFooter(c *ui.Context, a qpPalette) {
-	items := p.multiSelectedEntries()
-	scale := zoomScale(p.textZoom)
-	ui.Column(c.Key("multi-footer")).FillWidth().Shrink(0).Padding(7, 10, 8, 12).Gap(6).Background(a.muted.Alpha(.45)).BorderWidth(1, 0, 0, 0).BorderColor(a.border).Children(func() {
-		p.renderMultiFooterTop(c, a, len(items), scale)
-		p.renderMultiFooterActions(c, a, len(items), scale)
+func (p *quickPanelState) renderMultiFooter(a qpPalette, count func() int) {
+	c := ui.Current()
+	ui.Column().Key("multi-footer").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(7, 10, 8, 12), style.Gap(6), style.Background(a.muted.Alpha(.45)), style.BorderColor(a.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		p.renderMultiFooterTop(a, count)
+		type actionState struct {
+			count, textZoom, windowZoom int
+			canMerge, canPaste, busy    bool
+			reason                      string
+		}
+		ui.DynamicOn(func() actionState {
+			p.observePanel()
+			canMerge, reason := p.mergeEligibility()
+			canPaste := p.live.system != nil && p.live.system.CanPaste
+			return actionState{count(), p.textZoom, p.windowZoom, canMerge, canPaste, p.showMergeBusy(), reason}
+		}, func(state actionState) {
+			p.withPanelTextMeasure(c, func() {
+				p.renderMultiFooterActions(a, state.count, zoomScale(state.textZoom))
+			})
+		})
 	})
 }
 
-func (p *quickPanelState) renderMultiFooterTop(c *ui.Context, a qpPalette, count int, scale float32) {
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-		ui.Text(c, fmt.Sprintf(p.tr("已选 %d 项（按勾选顺序）"), count)).FontSize(11.5 * scale).FontWeight(600).TextColor(a.foreground)
-		ui.Spacer(c)
-		clearLabel := p.tr("退出多选")
-		if count > 0 {
-			clearLabel = p.tr("清空")
+func (p *quickPanelState) renderMultiFooterTop(a qpPalette, count func() int) {
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+		ui.Text(func() string { return fmt.Sprintf(p.tr("已选 %d 项（按勾选顺序）"), count()) }).Style(style.FontSize(p.scaledPanelText(11.5)), style.FontWeight(600), style.TextColor(a.foreground))
+		ui.Spacer()
+		clearLabel := func() string {
+			if count() > 0 {
+				return p.tr("清空")
+			}
+			return p.tr("退出多选")
 		}
-		clearBtn := ui.ButtonBase(c.Key("multi-clear")).Label(clearLabel).KeepFocus().Row().Gap(4).AlignItems(ui.Center).Padding(2, 5).Radius(5)
-		if clearBtn.Hovered() {
-			clearBtn.Background(a.muted)
-		}
+		clearBtn := ui.ButtonBase().Key("multi-clear").Label(clearLabel).KeepFocus().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Padding(2, 5), style.Radius(5))
+		clearBtn.Style(style.Hover(style.Background(a.muted)))
 		clearBtn.Children(func() {
-			ui.Text(c, clearLabel).FontSize(11.5 * scale).TextColor(a.quiet)
-			qpKeycap(c, "Esc", a)
+			ui.Text(clearLabel).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
+			qpKeycap("Esc", a)
 		})
 		clearBtn.OnClick(func() {
 			if len(p.multiIDs) > 0 {
@@ -429,18 +443,14 @@ func (p *quickPanelState) renderMultiFooterTop(c *ui.Context, a qpPalette, count
 			}
 			p.input.Focus()
 		})
-		actBtn := ui.ButtonBase(c.Key("actions")).Label(p.tr("操作")).KeepFocus().Row().Gap(4).AlignItems(ui.Center).Padding(2, 5).Radius(5)
-		if p.menu != "" {
-			actBtn.Background(a.primary.Alpha(.14))
-		} else if actBtn.Hovered() {
-			actBtn.Background(a.muted)
-		}
+		actBtn := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Padding(2, 5), style.Radius(5))
+		actBtn.Style(p.panelToggleStyle(a, func() bool { return p.menu != "" }))
 		actBtn.Children(func() {
-			ui.Text(c, p.tr("操作")).FontSize(11.5 * scale).TextColor(a.quiet)
+			ui.Text(p.tr("操作")).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
 			hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
 
 			if hint != "" {
-				qpKeycap(c, hint, a)
+				qpKeycap(hint, a)
 			}
 		})
 		actBtn.OnClick(p.openActions)
@@ -450,13 +460,13 @@ func (p *quickPanelState) renderMultiFooterTop(c *ui.Context, a qpPalette, count
 func (p *quickPanelState) multiFooterActionWidth(label, keycap string, gap, textScale float32) float32 {
 	labelW := p.measureSingleLineWidth(label, 12*textScale) * 1.06
 	if p.measureText != nil {
-		if w, _ := p.measureText(10000, ui.Span{Text: label, Size: 12 * textScale, Weight: 500}); w > 0 {
+		if w, _ := p.measureText(10000, ui.Span{Text: label, Style: style.Of(style.FontSize(12*textScale), style.FontWeight(500))}); w > 0 {
 			labelW = w
 		}
 	}
 	keycapW := max(float32(18), p.measureSingleLineWidth(keycap, 10.5)+10)
 	if p.measureText != nil {
-		if w, _ := p.measureText(10000, ui.Span{Text: keycap, Font: "monospace", Size: 10.5}); w > 0 {
+		if w, _ := p.measureText(10000, ui.Span{Text: keycap, Style: style.Of(style.Font("monospace"), style.FontSize(10.5))}); w > 0 {
 			keycapW = max(float32(18), w+10)
 		}
 	}
@@ -481,7 +491,7 @@ func (p *quickPanelState) multiFooterActionRows(rowWidth float32, count int, tex
 	return 3
 }
 
-func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, count int, scale float32) {
+func (p *quickPanelState) renderMultiFooterActions(a qpPalette, count int, scale float32) {
 	canMerge, reason := p.mergeEligibility()
 	canPaste := canMerge && (p.live.system != nil && p.live.system.CanPaste)
 	pasteLabel := p.tr("合并粘贴")
@@ -492,77 +502,77 @@ func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, c
 	rows := p.multiFooterActionRows(rowWidth, count, scale)
 
 	renderPaste := func(fillRow bool) {
-		pasteBtn := ui.ButtonBase(c.Key("multi-merge-paste")).Label(pasteLabel).Tooltip(p.tr(reason)).KeepFocus().Disabled(!canPaste).Height(28).Radius(7).PaddingX(8).Row().Gap(6).AlignItems(ui.Center).Justify(ui.Center).Background(a.primary).TextColor(a.white)
+		pasteBtn := ui.ButtonBase().Key("multi-merge-paste").Label(pasteLabel).Tooltip(p.tr(reason)).KeepFocus().Disabled(!canPaste).Style(style.Height(28), style.Radius(7), style.Padding(0, 8, 0, 8), style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.Background(a.primary), style.TextColor(a.white))
 		if fillRow {
-			pasteBtn.FillWidth()
+			pasteBtn.Style(style.Width(style.Fill))
 		} else {
-			pasteBtn.Grow(1)
+			pasteBtn.Style(style.Grow(1))
 		}
 		if !canPaste {
-			pasteBtn.Opacity(.45)
+			pasteBtn.Style(style.Opacity(.45))
 		}
 		pasteBtn.Children(func() {
-			ui.Text(c, pasteLabel).FontSize(12 * scale).FontWeight(500).TextColor(a.white).SingleLine()
-			ui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(4).Background(a.white.Alpha(.22)).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, "⏎").Font("monospace").FontSize(10.5).TextColor(a.white).SingleLine()
+			ui.Text(pasteLabel).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.white), style.SingleLine(true))
+			ui.Row().Style(style.MinWidth(18), style.Height(18), style.Padding(0, 5, 0, 5), style.Radius(4), style.Background(a.white.Alpha(.22)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+				ui.Text("⏎").Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(a.white), style.SingleLine(true))
 			})
 		})
 		pasteBtn.OnClick(func() { p.mergeAndApply(true, false) })
 	}
 
 	renderCopy := func(fillRow bool) {
-		copyBtn := ui.ButtonBase(c.Key("multi-merge-copy")).Label(p.tr("合并复制")).Tooltip(p.tr(reason)).KeepFocus().Disabled(!canMerge).Height(28).Radius(7).PaddingX(8).Row().Gap(6).AlignItems(ui.Center).Justify(ui.Center).Background(a.background).Border(1, a.border).TextColor(a.foreground)
+		copyBtn := ui.ButtonBase().Key("multi-merge-copy").Label(p.tr("合并复制")).Tooltip(p.tr(reason)).KeepFocus().Disabled(!canMerge).Style(style.Height(28), style.Radius(7), style.Padding(0, 8, 0, 8), style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.Background(a.background), style.BorderWidth(1), style.BorderColor(a.border), style.TextColor(a.foreground))
 		if fillRow {
-			copyBtn.FillWidth()
+			copyBtn.Style(style.Width(style.Fill))
 		} else {
-			copyBtn.Grow(1)
+			copyBtn.Style(style.Grow(1))
 		}
 		if !canMerge {
-			copyBtn.Opacity(.45)
+			copyBtn.Style(style.Opacity(.45))
 		}
 		copyBtn.Children(func() {
-			ui.Text(c, p.tr("合并复制")).FontSize(12 * scale).FontWeight(500).TextColor(a.foreground).SingleLine()
-			qpKeycap(c, p.commandLabel()+"C", a)
+			ui.Text(p.tr("合并复制")).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.foreground), style.SingleLine(true))
+			qpKeycap(p.commandLabel()+"C", a)
 		})
 		copyBtn.OnClick(func() { p.mergeAndApply(false, false) })
 	}
 
 	renderStack := func(fillRow bool) {
-		stackBtn := ui.ButtonBase(c.Key("multi-start-stack")).Label(p.tr("悬浮")).KeepFocus().Disabled(p.mergeBusy).Height(28).Radius(7).PaddingX(8).Row().Gap(4).AlignItems(ui.Center).Justify(ui.Center).Background(a.background).Border(1, a.border).TextColor(a.foreground)
+		stackBtn := ui.ButtonBase().Key("multi-start-stack").Label(p.tr("悬浮")).KeepFocus().Disabled(p.mergeBusy).Style(style.Height(28), style.Radius(7), style.Padding(0, 8, 0, 8), style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Justify(style.Center), style.Background(a.background), style.BorderWidth(1), style.BorderColor(a.border), style.TextColor(a.foreground))
 		if fillRow {
-			stackBtn.FillWidth()
+			stackBtn.Style(style.Width(style.Fill))
 		} else {
-			stackBtn.Shrink(0)
+			stackBtn.Style(style.Shrink(0))
 		}
 		if p.mergeBusy {
-			stackBtn.Opacity(.45)
-		} else if stackBtn.Hovered() {
-			stackBtn.Background(a.muted)
+			stackBtn.Style(style.Opacity(.45))
+		} else {
+			stackBtn.Style(style.Hover(style.Background(a.muted)))
 		}
 		stackBtn.Children(func() {
-			ui.Text(c, p.tr("悬浮")).FontSize(12 * scale).FontWeight(500).TextColor(a.foreground).SingleLine()
-			qpKeycap(c, "⇧⏎", a)
+			ui.Text(p.tr("悬浮")).Style(style.FontSize(12*scale), style.FontWeight(500), style.TextColor(a.foreground), style.SingleLine(true))
+			qpKeycap("⇧⏎", a)
 		})
 		stackBtn.OnClick(p.startFloatingStack)
 	}
 
 	switch rows {
 	case 3:
-		ui.Column(c.Key("multi-footer-actions-stack")).FillWidth().Gap(6).Children(func() {
+		ui.Column().Key("multi-footer-actions-stack").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 			renderPaste(true)
 			renderCopy(true)
 			renderStack(true)
 		})
 	case 2:
-		ui.Column(c.Key("multi-footer-actions-stack")).FillWidth().Gap(6).Children(func() {
+		ui.Column().Key("multi-footer-actions-stack").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 			renderPaste(true)
-			ui.Row(c.Key("multi-footer-actions-secondary")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Row().Key("multi-footer-actions-secondary").Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 				renderCopy(false)
 				renderStack(false)
 			})
 		})
 	default:
-		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
 			renderPaste(false)
 			renderCopy(false)
 			renderStack(false)
@@ -570,131 +580,157 @@ func (p *quickPanelState) renderMultiFooterActions(c *ui.Context, a qpPalette, c
 	}
 }
 
-func (p *quickPanelState) renderMultiSatellite(c *ui.Context, k desktopkit.Kit, a qpPalette) {
-	items := p.multiSelectedEntries()
-	scale := zoomScale(p.textZoom)
-	ui.Row(c.Key("multi-sat-hdr")).FillWidth().Padding(10, 14, 8, 14).BorderWidth(0, 0, 1, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-		ui.Text(c, p.tr("队列顺序与内置合并预览")).FontSize(12 * scale).FontWeight(600).TextColor(a.foreground).Grow(1)
-		if len(items) >= 2 {
-			revBtn := ui.ButtonBase(c.Key("multi-reverse")).Label(p.tr("反转顺序")).KeepFocus().Padding(2, 7).Radius(5).Border(1, a.border).Background(a.background)
-			if revBtn.Hovered() {
-				revBtn.Background(a.muted)
-			}
+func (p *quickPanelState) renderMultiSatellite(k desktopkit.Kit, a qpPalette) {
+	items := func() []qpEntry {
+		p.observePanel()
+		return p.multiSelectedEntries()
+	}
+	count := ui.NewMemo(func() int { return len(items()) })
+	ui.Row().Key("multi-sat-hdr").Style(style.Width(style.Fill), style.Padding(10, 14, 8, 14), style.BorderColor(a.border), style.Align(style.Center), style.Gap(8), style.NoShrink(true), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Text(p.tr("队列顺序与内置合并预览")).Style(style.FontSize(p.scaledPanelText(12)), style.FontWeight(600), style.TextColor(a.foreground), style.Grow(1))
+		ui.Show(func() bool { return count.Get() >= 2 }, func() {
+			revBtn := ui.ButtonBase().Key("multi-reverse").Label(p.tr("反转顺序")).KeepFocus().
+				Style(style.Padding(2, 7), style.Radius(5), style.BorderWidth(1), style.BorderColor(a.border), style.Background(a.background), style.Hover(style.Background(a.muted)))
 			revBtn.Children(func() {
-				ui.Text(c, p.tr("反转顺序")).FontSize(11 * scale).TextColor(a.quiet)
+				ui.Text(p.tr("反转顺序")).Style(style.FontSize(p.scaledPanelText(11)), style.TextColor(a.quiet))
 			})
 			revBtn.OnClick(func() { p.reverseMultiSelect(); p.input.Focus() })
-		}
-		ui.Text(c, fmt.Sprintf(p.tr("共 %d 项"), len(items))).FontSize(11 * scale).TextColor(a.quiet).Shrink(0)
-	})
-	if len(items) == 0 {
-		ui.Column(c).FillWidth().Grow(1).MinHeight(150).Padding(10, 14, 12, 14).Gap(6).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, p.tr("在左侧按顺序勾选记录")).FontSize(13.5 * scale).FontWeight(600).TextColor(a.foreground)
-			ui.Text(c, p.tr("勾选顺序即合并顺序（① → ② → ③）")).FontSize(12 * scale).TextColor(a.quiet)
-			ui.Text(c, fmt.Sprintf(p.tr("点击行、%s点击、Shift+↑↓ 或 Space"), p.commandLabel())).FontSize(11.5 * scale).TextColor(a.quiet)
 		})
-		p.renderMultiFooter(c, a)
-		return
-	}
-	scroll := k.Scroll(c.Key("satellite-multi-scroll")).TrackScroll(&p.satelliteScroll).Grow(1).MinHeight(0)
-	scroll.Children(func() {
-		ui.Column(c.Key("multi-queue")).FillWidth().Padding(10, 14, 10, 14).Gap(4).Children(func() {
-			for idx, it := range items {
-				p.renderMultiQueueRow(c, k, a, idx, it, scale)
-			}
+		ui.Text(func() string { return fmt.Sprintf(p.tr("共 %d 项"), count.Get()) }).Style(style.FontSize(p.scaledPanelText(11)), style.TextColor(a.quiet), style.NoShrink(true))
+	})
+	ui.Show(func() bool { return count.Get() > 0 }, func() {
+		scroll := k.Scroll().Key("satellite-multi-scroll").TrackScroll(p.satelliteScrollState()).Style(style.Grow(1), style.MinHeight(0))
+		scroll.Children(func() {
+			ui.Column().Key("multi-queue").Style(style.Width(style.Fill), style.Padding(10, 14, 10, 14), style.Gap(4)).Children(func() {
+				ui.For(func() []qpIndexedEntry {
+					values := items()
+					rows := make([]qpIndexedEntry, len(values))
+					for i, it := range values {
+						rows[i] = qpIndexedEntry{index: i, entry: it}
+					}
+					return rows
+				}, func(item qpIndexedEntry) string { return item.entry.id }, func(item qpIndexedEntry) {
+					p.renderMultiQueueRow(k, a, item.index, item.entry)
+				})
+			})
+		})
+		p.renderMultiMergeBox(a)
+	}, func() {
+		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(150), style.Padding(10, 14, 12, 14), style.Gap(6), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Text(p.tr("在左侧按顺序勾选记录")).Style(style.FontSize(p.scaledPanelText(13.5)), style.FontWeight(600), style.TextColor(a.foreground))
+			ui.Text(p.tr("勾选顺序即合并顺序（① → ② → ③）")).Style(style.FontSize(p.scaledPanelText(12)), style.TextColor(a.quiet))
+			ui.Textf(p.tr("点击行、%s点击、Shift+↑↓ 或 Space"), p.commandLabel()).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
 		})
 	})
-	p.renderMultiMergeBox(c, a, scale)
-	p.renderMultiFooter(c, a)
+	p.renderMultiFooter(a, count.Get)
 }
 
-func (p *quickPanelState) renderMultiQueueRow(c *ui.Context, k desktopkit.Kit, a qpPalette, idx int, entry qpEntry, scale float32) {
-	row := ui.Row(c.Key("q-"+entry.id)).FillWidth().Padding(5, 7).Radius(7).Background(a.muted.Alpha(.55)).Border(1, a.border).AlignItems(ui.Center).Gap(7).Drag(qpMultiDragItem{id: entry.id})
-	if row.Dragging() {
-		row.Cursor(ui.CursorGrabbing).Opacity(.45)
-	} else {
-		row.Cursor(ui.CursorGrab)
-	}
-	if dragged, over := ui.DragOver[qpMultiDragItem](row); over && dragged.id != entry.id {
-		row.BorderColor(a.primary).Background(a.primary.Alpha(.14))
-	}
-	if dropped, ok := ui.Drop[qpMultiDragItem](row); ok && dropped.id != entry.id {
-		p.reorderMultiSelect(dropped.id, idx)
-		p.input.Focus()
-	}
+func (p *quickPanelState) renderMultiQueueRow(k desktopkit.Kit, a qpPalette, idx int, entry qpEntry) {
+	dragging, target := ui.NewSignal(false), ui.NewSignal(false)
+	row := ui.Row().Key("q-"+entry.id).Style(style.Width(style.Fill), style.Padding(5, 7), style.Radius(7), style.Background(a.muted.Alpha(.55)), style.BorderWidth(1), style.BorderColor(a.border), style.Align(style.Center), style.Gap(7),
+		style.Dynamic(func() style.Attr {
+			if dragging.Get() {
+				return style.Of(style.Cursor(style.CursorGrabbing), style.Opacity(.45))
+			}
+			if target.Get() {
+				return style.Of(style.Cursor(style.CursorGrab), style.BorderColor(a.primary), style.Background(a.primary.Alpha(.14)))
+			}
+			return style.Cursor(style.CursorGrab)
+		})).Drag(qpMultiDragItem{id: entry.id})
+	row.OnDragging(dragging.Set)
+	row.OnDragOver(func(value qpMultiDragItem, over bool) {
+		target.Set(over && value.id != entry.id)
+	})
+	row.OnDrop(func(value qpMultiDragItem, _ ui.Point) {
+		if value.id != entry.id {
+			p.reorderMultiSelect(value.id, idx)
+			p.input.Focus()
+		}
+	})
 	row.Children(func() {
-		ui.Text(c, "⋮⋮").FontSize(11 * scale).TextColor(a.quiet.Alpha(.7)).Shrink(0)
-		ui.Row(c).Size(18, 18).Radius(9).Background(a.primary).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-			ui.Text(c, strconv.Itoa(idx+1)).FontSize(10.5 * scale).Bold().TextColor(a.white)
+		ui.Text("⋮⋮").Style(style.FontSize(p.scaledPanelText(11)), style.TextColor(a.quiet.Alpha(.7)), style.NoShrink(true))
+		ui.Row().Style(style.Width(18), style.Height(18), style.Radius(9), style.Background(a.primary), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+			ui.Text(strconv.Itoa(idx+1)).Style(style.FontSize(p.scaledPanelText(10.5)), style.FontWeight(style.Bold), style.TextColor(a.white))
 		})
 		if entry.sourceAppIcon != nil {
-			ui.Image(c.Key("app-ico"), entry.sourceAppIcon).Size(15, 15).Radius(3.5).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			ui.Image(func() ui.ImageSource { return entry.sourceAppIcon }).Fit(ui.Contain).Key("app-ico").Style(style.Width(15), style.Height(15), style.Radius(3.5), style.NoShrink(true)).AccessHidden(true)
 		} else if entry.sourceAppName != "" {
-			ui.Box(c.Key("app-fallback")).Size(15, 15).Radius(3.5).Background(a.background).Center().Shrink(0).AccessHidden(true).Children(func() {
-				k.Icon(c, desktopkit.IconPackage, 10).TextColor(a.quiet)
+			ui.Box().Key("app-fallback").Style(style.Width(15), style.Height(15), style.Radius(3.5), style.Background(a.background), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).AccessHidden(true).Children(func() {
+				k.Icon(desktopkit.IconPackage, 10).Style(style.TextColor(a.quiet))
 			})
 		}
-		title := ui.Text(c, strings.NewReplacer("\n", " ", "\r", " ").Replace(entry.title)).FontSize(12 * scale).Grow(1).MinWidth(0).MaxLines(1)
+		title := ui.Text(strings.NewReplacer("\n", " ", "\r", " ").Replace(entry.title)).Style(style.FontSize(p.scaledPanelText(12)), style.Grow(1), style.MinWidth(0), style.MaxLines(1))
 		if entry.kind == "代码" {
-			title.Font("monospace").FontSize(11.5 * scale)
+			title.Style(style.Font("monospace"), style.FontSize(p.scaledPanelText(11.5)))
 		}
-		p.renderMultiQueueOp(c, a, "rm-"+entry.id, "移除", "×", false, scale, func() { p.removeMultiSelect(entry.id) })
+		p.renderMultiQueueOp(a, "rm-"+entry.id, "移除", "×", false, func() { p.removeMultiSelect(entry.id) })
 	})
 }
 
-func (p *quickPanelState) renderMultiQueueOp(c *ui.Context, a qpPalette, key, label, glyph string, disabled bool, scale float32, onClick func()) {
-	btn := ui.ButtonBase(c.Key(key)).Label(p.tr(label)).KeepFocus().Disabled(disabled).Size(20, 20).Radius(4).AlignItems(ui.Center).Justify(ui.Center)
+func (p *quickPanelState) renderMultiQueueOp(a qpPalette, key, label, glyph string, disabled bool, onClick func()) {
+	btn := ui.ButtonBase().Key(key).Label(p.tr(label)).KeepFocus().Disabled(disabled).Style(style.Width(20), style.Height(20), style.Radius(4), style.Align(style.Center), style.Justify(style.Center))
 	if disabled {
-		btn.Opacity(.35)
-	} else if btn.Hovered() {
-		btn.Background(a.muted)
+		btn.Style(style.Opacity(.35))
+	} else {
+		btn.Style(style.Hover(style.Background(a.muted)))
 	}
-	btn.Children(func() { ui.Text(c, glyph).FontSize(11.5 * scale).TextColor(a.quiet) })
+	btn.Children(func() {
+		ui.Text(glyph).Style(style.FontSize(p.scaledPanelText(11.5)), style.TextColor(a.quiet))
+	})
 	btn.OnClick(func() {
 		onClick()
 		p.input.Focus()
 	})
 }
 
-func (p *quickPanelState) renderMultiMergeBox(c *ui.Context, a qpPalette, scale float32) {
-	ui.Column(c.Key("multi-merge-box")).FillWidth().Shrink(0).Padding(10, 14, 12, 14).Background(a.background).BorderWidth(1, 0, 0, 0).BorderColor(a.border).Gap(7).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, p.tr("合并分隔符")).FontSize(11.5 * scale).FontWeight(600).TextColor(a.quiet)
-			qpKeycap(c, "⌥S", a)
+func (p *quickPanelState) renderMultiMergeBox(a qpPalette) {
+	warnBg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-background")
+	warnFg := p.colors.Color(ui.Current().Theme().Dark, "status-yellow-text")
+	ui.Column().Key("multi-merge-box").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(10, 14, 12, 14), style.Background(a.background), style.BorderColor(a.border), style.Gap(7), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
+			ui.Text(p.tr("合并分隔符")).Style(style.FontSize(p.scaledPanelText(11.5)), style.FontWeight(600), style.TextColor(a.quiet))
+			qpKeycap("⌥S", a)
 		})
-		activeSep := p.mergeSeparator().id
-		ui.Row(c.Key("sep-chips")).FillWidth().Gap(4).Wrap().Children(func() {
+		active := ui.NewMemo(func() string { p.observePanel(); return p.mergeSeparator().id })
+		ui.Row().Key("sep-chips").Style(style.Width(style.Fill), style.Gap(4), style.Wrap(true)).Children(func() {
 			for _, sep := range qpMergeSeparators {
-				s := sep
-				on := s.id == activeSep
-				chip := ui.ButtonBase(c.Key("sep-"+s.id)).Label(p.tr(s.label)).KeepFocus().Padding(2, 7).Radius(5).Border(1, a.border).Background(a.background)
-				ink := a.foreground
-				if on {
-					chip.Background(a.primary.Alpha(.14)).BorderColor(a.primary)
-					ink = a.primary
-				} else if chip.Hovered() {
-					chip.Background(a.muted)
-				}
+				on := func() bool { return sep.id == active.Get() }
+				chip := ui.ButtonBase().Key("sep-"+sep.id).Label(p.tr(sep.label)).KeepFocus().
+					Style(style.Padding(2, 7), style.Radius(5), style.BorderWidth(1), style.BorderColor(a.border), style.Background(a.background), style.Dynamic(func() style.Attr {
+						if on() {
+							return style.Of(style.Background(a.primary.Alpha(.14)), style.BorderColor(a.primary))
+						}
+						return style.Hover(style.Background(a.muted))
+					}))
 				chip.Children(func() {
-					t := ui.Text(c, p.tr(s.label)).FontSize(11 * scale).TextColor(ink)
-					if on {
-						t.FontWeight(600)
-					}
+					ui.Text(p.tr(sep.label)).Style(style.FontSize(p.scaledPanelText(11)), style.Dynamic(func() style.Attr {
+						if on() {
+							return style.Of(style.TextColor(a.primary), style.FontWeight(600))
+						}
+						return style.TextColor(a.foreground)
+					}))
 				})
-				chip.OnClick(func() { p.setMergeSeparator(s.id); p.input.Focus() })
+				chip.OnClick(func() { p.setMergeSeparator(sep.id); p.input.Focus() })
 			}
 		})
-		canMerge, reason := p.mergeEligibility()
-		if canMerge {
-			ui.Column(c.Key("merge-preview")).FillWidth().Padding(8, 10).Radius(8).Background(a.muted.Alpha(.55)).Border(1, a.border).Children(func() {
-				ui.Text(c, p.mergedPreviewText()).FontSize(12 * scale).TextColor(a.foreground).FillWidth().MaxLines(4).Selectable()
-			})
-		} else {
-			warnBg := p.colors.Color(c.Theme().Dark, "status-yellow-background")
-			warnFg := p.colors.Color(c.Theme().Dark, "status-yellow-text")
-			ui.Column(c.Key("merge-warn")).FillWidth().Padding(8, 10).Radius(8).Background(warnBg).Children(func() {
-				ui.Text(c, p.tr(reason)).FontSize(12 * scale).TextColor(warnFg).FillWidth()
-			})
+		type eligibility struct {
+			allowed bool
+			reason  string
 		}
+		state := ui.NewMemo(func() eligibility {
+			p.observePanel()
+			allowed, reason := p.mergeEligibility()
+			return eligibility{allowed, reason}
+		})
+		ui.Show(func() bool { return state.Get().allowed }, func() {
+			ui.Column().Key("merge-preview").Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(a.muted.Alpha(.55)), style.BorderWidth(1), style.BorderColor(a.border)).Children(func() {
+				ui.Text(func() string { p.observePanel(); return p.mergedPreviewText() }).
+					Style(style.FontSize(p.scaledPanelText(12)), style.TextColor(a.foreground), style.Width(style.Fill), style.MaxLines(4)).Selectable()
+			})
+		}, func() {
+			ui.Column().Key("merge-warn").Style(style.Width(style.Fill), style.Padding(8, 10), style.Radius(8), style.Background(warnBg)).Children(func() {
+				ui.Text(func() string { return p.tr(state.Get().reason) }).Style(style.FontSize(p.scaledPanelText(12)), style.TextColor(warnFg), style.Width(style.Fill))
+			})
+		})
 	})
 }

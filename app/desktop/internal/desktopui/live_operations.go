@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -1172,10 +1173,44 @@ func (d *viewState) formatTransferTooltip(withPct, withoutPct string, count int,
 	return fmt.Sprintf(d.tr(withoutPct), count)
 }
 
-func (d *viewState) sidebarTransferCenter(c *ui.Context, k desktopkit.Kit, compactStrip bool) {
+func (d *viewState) sidebarTransferCenter(k desktopkit.Kit, compactStrip bool) {
+	filterValue := func() string {
+		if d.transferFilter == "" {
+			return "all"
+		}
+		return d.transferFilter
+	}
+	filter := ui.NewSignal(filterValue())
+	open := ui.NewSignal(d.transferPopoverOpen)
+	props := ui.NewSignalFunc(desktopkit.TransferCenterProps{}, nil)
+	ui.Watch(d.viewRevision().Get, func(_, _ uint64) {
+		next := d.transferCenterProps(filterValue())
+		open.Set(d.transferPopoverOpen)
+		filter.Set(filterValue())
+		props.Set(next)
+		if next.Visible && d.live != nil && d.live.ctx != nil {
+			d.live.scheduleWake(d)
+		}
+	})
+	ui.Watch(open.Get, func(on, _ bool) {
+		if d.transferPopoverOpen != on {
+			d.transferPopoverOpen = on
+			d.publishView()
+		}
+	})
+	ui.Watch(filter.Get, func(value, _ string) {
+		if filterValue() != value {
+			d.transferFilter = value
+			d.publishView()
+		}
+	})
+	k.TransferCenter(desktopkit.TransferCenterProps{Open: open, Filter: filter, CompactStrip: compactStrip, Read: props.Get})
+}
+
+func (d *viewState) transferCenterProps(filter string) desktopkit.TransferCenterProps {
 	l := d.live
 	if l == nil {
-		return
+		return desktopkit.TransferCenterProps{}
 	}
 	autoHideSec := d.reconcileTransferAutoHide(time.Now())
 	pendingManual := l.sendCancel != nil
@@ -1187,35 +1222,40 @@ func (d *viewState) sidebarTransferCenter(c *ui.Context, k desktopkit.Kit, compa
 	}
 	if len(l.transferOps) == 0 && !pendingManual {
 		d.transferPopoverOpen = false
-		return
-	}
-
-	if d.transferFilter == "" {
-		d.transferFilter = "all"
+		return desktopkit.TransferCenterProps{}
 	}
 
 	agg := d.collectTransferAggregate(pendingManual)
 	props := desktopkit.TransferCenterProps{
 		Visible:            true,
-		Open:               &d.transferPopoverOpen,
-		Filter:             &d.transferFilter,
-		CompactStrip:       compactStrip,
 		TriggerLabel:       d.tr("传输任务"),
 		Title:              d.tr("传输任务"),
 		ActiveCount:        agg.activeCount,
 		TotalCount:         len(agg.items),
 		DoneCount:          agg.doneCount,
 		FailedCount:        agg.failedCount,
-		Tasks:              filterTransferItems(agg.items, d.transferFilter),
+		Tasks:              filterTransferItems(agg.items, filter),
 		ClearFinishedLabel: d.tr("清除已完成"),
 		CloseLabel:         d.tr("关闭"),
 		TabAllLabel:        d.tr("全部"),
 		TabActiveLabel:     d.tr("进行中"),
 		TabDoneLabel:       d.tr("已结束"),
-		OnCancelTask:       d.cancelTransferByID,
-		OnRetryTask:        d.retryTransferOp,
-		OnRemoveTask:       d.dismissTransferOp,
-		OnClearFinished:    d.clearFinishedTransfers,
+		OnCancelTask: func(id string) {
+			d.cancelTransferByID(id)
+			d.publishView()
+		},
+		OnRetryTask: func(id string) {
+			d.retryTransferOp(id)
+			d.publishView()
+		},
+		OnRemoveTask: func(id string) {
+			d.dismissTransferOp(id)
+			d.publishView()
+		},
+		OnClearFinished: func() {
+			d.clearFinishedTransfers()
+			d.publishView()
+		},
 	}
 
 	switch {
@@ -1244,7 +1284,7 @@ func (d *viewState) sidebarTransferCenter(c *ui.Context, k desktopkit.Kit, compa
 		props.FooterLeftTone = desktopkit.StatusPositive
 	}
 
-	switch d.transferFilter {
+	switch filter {
 	case "active":
 		props.EmptyLabel = d.tr("当前无进行中的传输任务")
 	case "done":
@@ -1253,7 +1293,7 @@ func (d *viewState) sidebarTransferCenter(c *ui.Context, k desktopkit.Kit, compa
 		props.EmptyLabel = d.tr("暂无传输任务")
 	}
 
-	k.TransferCenter(c, props)
+	return props
 }
 
 func historySendStageLabel(stage string) string {
@@ -1515,88 +1555,92 @@ func persistedOperationForEntry(v *entry) (engine.Operation, bool) {
 	}, true
 }
 
-func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *entry, inDrawer bool) {
-	ui.Column(c).Gap(6).Children(func() {
-		op, ok := d.live.operationForHistory(v.id)
-		if !ok || len(op.Targets) == 0 {
-			op, ok = persistedOperationForEntry(v)
-		}
-		if ok && len(op.Targets) > 0 {
-			items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
-			received, active, failed, discarded := 0, 0, 0, 0
-			hasExternal := false
-			hasCriticalFailure := false
-			for _, t := range op.Targets {
-				item := d.deliveryTargetItem(v.id, t)
-				item.RetryBusy = item.ID == d.live.sendRetryItem && (op.RequestID == "" || op.RequestID != d.live.sendRequest)
-				hasExternal = hasExternal || item.External
-				items = append(items, item)
-				switch t.State {
-				case engine.TargetSent:
-					received++
-				case engine.TargetQueued, engine.TargetSending:
-					active++
-				case engine.TargetFailed:
-					failed++
-					hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
-				case engine.TargetDiscarded, engine.TargetInterrupted:
-					discarded++
-				}
-			}
-			summary := d.deliverySummary(received, len(op.Targets), hasExternal)
-			if active > 0 {
-				summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), active)
-				if hasExternal {
-					summary = d.tr("正在传输…")
-				}
-			}
-			headTone := desktopkit.StatusPositive
-			switch {
-			case active > 0:
-				headTone = desktopkit.StatusInfo
-			case hasCriticalFailure:
-				headTone = desktopkit.StatusCritical
-			case discarded > 0:
-				headTone = desktopkit.StatusWarning
-			case failed > 0:
-				headTone = desktopkit.StatusNeutral
-			}
-			res := k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{
-				EntryID:       v.id,
-				ListLabel:     d.tr("送达情况"),
-				Summary:       summary,
-				Tone:          headTone,
-				ExpandLabel:   d.tr("明细"),
-				CollapseLabel: d.tr("收起"),
-				Compact:       inDrawer,
-				InDrawer:      inDrawer,
-				Items:         items,
-			})
-			if res.RetryTarget != "" && v.id == d.selected {
-				d.startHistorySend(v.id, res.RetryTarget, res.RetryItemID, op)
-			}
-			return
-		}
-		if items := d.historyBackendItems(v); len(items) > 0 {
-			k.DeliveryCard(c.Key("backends"), desktopkit.DeliveryCardProps{
-				EntryID:       v.id,
-				ListLabel:     d.tr("同步渠道"),
-				Summary:       d.tr("同步状态：") + d.tr(syncStateLabel(v.syncState)),
-				Tone:          syncStateTone(v.syncState),
-				ExpandLabel:   d.tr("明细"),
-				CollapseLabel: d.tr("收起"),
-				Compact:       inDrawer,
-				InDrawer:      inDrawer,
-				Items:         items,
-			})
-			return
-		}
-		k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{
-			EntryID:        v.id,
-			InDrawer:       inDrawer,
-			FallbackPrefix: d.tr("同步状态："),
-			FallbackValue:  d.tr(syncStateLabel(v.syncState)),
-			FallbackTone:   syncStateTone(v.syncState),
-		})
+func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer bool) {
+	revision := d.viewRevision()
+	props := ui.NewMemoFunc(func() desktopkit.DeliveryCardProps {
+		revision.Get()
+		return d.deliveryCardProps(v)
+	}, nil)
+	ui.Column().Style(style.Gap(6)).Children(func() {
+		k.DeliveryCard(desktopkit.DeliveryCardProps{
+			Read: props.Get, Compact: inDrawer, InDrawer: inDrawer,
+			ExpandLabel: d.tr("明细"), CollapseLabel: d.tr("收起"),
+		}).Key("card")
 	})
+}
+
+func (d *viewState) deliveryCardProps(v *entry) desktopkit.DeliveryCardProps {
+	op, ok := d.live.operationForHistory(v.id)
+	if !ok || len(op.Targets) == 0 {
+		op, ok = persistedOperationForEntry(v)
+	}
+	if ok && len(op.Targets) > 0 {
+		items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
+		received, active, failed, discarded := 0, 0, 0, 0
+		hasExternal := false
+		hasCriticalFailure := false
+		for _, t := range op.Targets {
+			item := d.deliveryTargetItem(v.id, t)
+			item.RetryBusy = item.ID == d.live.sendRetryItem && (op.RequestID == "" || op.RequestID != d.live.sendRequest)
+			hasExternal = hasExternal || item.External
+			items = append(items, item)
+			switch t.State {
+			case engine.TargetSent:
+				received++
+			case engine.TargetQueued, engine.TargetSending:
+				active++
+			case engine.TargetFailed:
+				failed++
+				hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
+			case engine.TargetDiscarded, engine.TargetInterrupted:
+				discarded++
+			}
+		}
+		summary := d.deliverySummary(received, len(op.Targets), hasExternal)
+		if active > 0 {
+			summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), active)
+			if hasExternal {
+				summary = d.tr("正在传输…")
+			}
+		}
+		headTone := desktopkit.StatusPositive
+		switch {
+		case active > 0:
+			headTone = desktopkit.StatusInfo
+		case hasCriticalFailure:
+			headTone = desktopkit.StatusCritical
+		case discarded > 0:
+			headTone = desktopkit.StatusWarning
+		case failed > 0:
+			headTone = desktopkit.StatusNeutral
+		}
+		return desktopkit.DeliveryCardProps{
+			EntryID:   v.id,
+			ListLabel: d.tr("送达情况"),
+			Summary:   summary,
+			Tone:      headTone,
+			Items:     items,
+			OnRetry: func(target, itemID string) {
+				if target != "" && v.id == d.selected {
+					d.startHistorySend(v.id, target, itemID, op)
+					d.publishView()
+				}
+			},
+		}
+	}
+	if items := d.historyBackendItems(v); len(items) > 0 {
+		return desktopkit.DeliveryCardProps{
+			EntryID:   v.id,
+			ListLabel: d.tr("同步渠道"),
+			Summary:   d.tr("同步状态：") + d.tr(syncStateLabel(v.syncState)),
+			Tone:      syncStateTone(v.syncState),
+			Items:     items,
+		}
+	}
+	return desktopkit.DeliveryCardProps{
+		EntryID:        v.id,
+		FallbackPrefix: d.tr("同步状态："),
+		FallbackValue:  d.tr(syncStateLabel(v.syncState)),
+		FallbackTone:   syncStateTone(v.syncState),
+	}
 }

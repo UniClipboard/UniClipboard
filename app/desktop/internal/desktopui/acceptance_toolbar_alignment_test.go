@@ -19,7 +19,6 @@ import (
 // insets; expanded search pushes commands outside compact windows; menu hit
 // targets lose alignment. Drive the complete history view at supported sizes.
 func scenarioToolbarAlignment(t *testing.T) {
-
 	results := map[string]map[string]ui.Rect{}
 	rimResults := map[string]map[string]float64{}
 	defer func() {
@@ -44,7 +43,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
 		d.layout = "grid"
 		attachWindowsControls(d)
-		tt := ui.NewTesterWith(d.view, 1080, 600, ui.TesterOptions{})
+		tt := ui.NewTesterWith(func() { d.view() }, 1080, 600, ui.TesterOptions{})
 		modifier := ui.Ctrl
 		if runtime.GOOS == "darwin" {
 			modifier = ui.Cmd
@@ -78,7 +77,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 					t.Run(name, func(t *testing.T) {
 						d := newFixtureDesktop(t, "history", theme)
 						d.layout = layout
-						tt := ui.NewTesterWith(d.view, width, height, ui.TesterOptions{Dark: theme == "dark"})
+						tt := ui.NewTesterWith(func() { d.view() }, float32(width), float32(height), ui.TesterOptions{Dark: theme == "dark"})
 						tt.SetScale(scale)
 						if expanded {
 							tt.Key(ui.Cmd, ui.KeyF)
@@ -101,7 +100,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 							// outline is not part of the unified source reference.
 							frames := map[string]ui.Rect{}
 							for _, target := range []struct {
-								role ui.Role
+								role ui.AccessRole
 								name string
 							}{
 								{ui.RoleGroup, "显示方式"}, {ui.RoleSearch, ""},

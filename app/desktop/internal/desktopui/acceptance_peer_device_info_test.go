@@ -536,7 +536,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 			for _, width := range []int{1120, 640} {
 				t.Run(fmt.Sprintf("%s-%d", theme, width), func(t *testing.T) {
 					desktop := &Desktop{d: newFixtureDesktop(t, "devices", theme)}
-					tt := ui.NewTesterWith(desktop.View, width, 760, ui.TesterOptions{Dark: theme == "dark"})
+					tt := ui.NewTesterWith(desktop.View, float32(width), 760, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
 					for _, os := range []string{"Windows", "Linux", "Android", "未知系统"} {
 						if !slices.ContainsFunc(tt.Texts(), func(label string) bool { return strings.HasPrefix(label, os+" · ") }) {

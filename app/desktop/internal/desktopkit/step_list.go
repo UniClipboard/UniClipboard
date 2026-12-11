@@ -1,6 +1,9 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type StepListStep struct {
 	ID          string
@@ -26,82 +29,72 @@ type StepAction struct {
 }
 
 type StepListProps struct {
-	Label string
-	Steps []StepListStep
+	Label    string
+	Steps    []StepListStep
+	OnAction func(string)
 }
 
-// StepListResult 报告本帧被点击的步骤命令。
-type StepListResult struct {
-	ui.Element
-	// Clicked 是被点击命令所在步骤的 id（"" 无）。
-	Clicked string
-}
-
-func (k Kit) StepList(c *ui.Context, p StepListProps) StepListResult {
-	res := StepListResult{}
-	col := ui.Column(c).Label(p.Label).Role(ui.RoleList).Gap(8)
+func (k Kit) StepList(p StepListProps) ui.Element {
+	col := ui.Column().Label(p.Label).Role(ui.RoleList).Style(style.Gap(8))
 	col.Children(func() {
 		for i, s := range p.Steps {
-			if id := k.stepRow(c.Key(s.ID), s, i+1); id != "" {
-				res.Clicked = id
-			}
+			k.stepRow(s, i+1, p.OnAction)
 		}
 	})
-	res.Element = col
-	return res
+	return col
 }
 
-func (k Kit) stepRow(c *ui.Context, s StepListStep, n int) (clicked string) {
+func (k Kit) stepRow(s StepListStep, n int, action func(string)) {
 	rad := float32(12)
 
-	card := ui.Row(c).AlignItems(ui.Start).Gap(12).Padding(12).Radius(rad).Role(ui.RoleListItem).
-		Label(s.Title).Background(k.surfaceSolid()).Border(1, k.Color("separator-border"))
+	card := ui.Row().Style(style.Align(style.Start), style.Gap(12), style.Padding(12), style.Radius(rad), style.Background(k.surfaceSolid()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border"))).Role(ui.RoleListItem).
+		Label(s.Title)
 	card.Children(func() {
-		badge := ui.Row(c).Size(24, 24).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Radius(12)
+		badge := ui.Row().Style(style.Width(24), style.Height(24), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true), style.Radius(12))
 		if s.Done {
-			badge.Background(k.stepPositive())
+			badge.Style(style.Background(k.stepPositive()))
 		} else {
-			badge.Background(k.Color("background-secondary-default"))
+			badge.Style(style.Background(k.Color("background-secondary-default")))
 		}
 		badge.Children(func() {
 			if s.Done {
-				ui.Box(c).Size(24, 24).Draw(func(p *ui.Painter, r ui.Rect) {
+				ui.Box().Style(style.Width(24), style.Height(24)).Draw(func(p *ui.Painter, r ui.Rect) {
 					path := (&ui.Path{}).MoveTo(r.X+7, r.Y+12.5).LineTo(r.X+10.5, r.Y+16).LineTo(r.X+17, r.Y+8.5)
 					p.StrokePath(path, 1.8, k.Color("text-white"))
 				})
 				return
 			}
-			ui.Text(c, itoaStep(n)).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary"))
+			ui.Text(itoaStep(n)).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
 		})
-		body := ui.Column(c).Gap(3).Grow(1).MinWidth(0)
+		body := ui.Column().Style(style.Gap(3), style.Grow(1), style.MinWidth(0))
 		body.Children(func() {
-			ui.Text(c, s.Title).FontSize(k.navFont()).FontWeight(600).TextColor(k.Color("text-primary"))
+			ui.Text(s.Title).Style(style.FontSize(k.navFont()), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
 			if s.Description != "" {
-				k.Text(c, s.Description, TextProps{Tone: ToneSecondary, Role: RoleCaption})
+				k.Text(s.Description, TextProps{Tone: ToneSecondary, Role: RoleCaption})
 			}
 			if s.Status != nil {
 				col := k.Color("text-secondary")
 				if s.Status.Active {
 					col = k.Color("accent-500")
 				}
-				ui.Text(c, s.Status.Text).FontSize(12).TextColor(col)
+				ui.Text(s.Status.Text).Style(style.FontSize(12), style.TextColor(col))
 			}
 			if a := s.Action; a != nil {
 				v := Standard
 				if a.Primary {
 					v = Primary
 				}
-				if k.Button(c.Key("act"), a.Label, ButtonProps{Variant: v, Size: SizeSmall}).Clicked() {
-					clicked = s.ID
-				}
+				k.Button(a.Label, ButtonProps{Variant: v, Size: SizeSmall}).OnClick(func() {
+					if action != nil {
+						action(s.ID)
+					}
+				})
 			}
 		})
 	})
-	return clicked
 }
 
-func (k Kit) stepPositive() ui.Color {
-
+func (k Kit) stepPositive() style.Color {
 	return k.Color("notification-success-foreground")
 }
 

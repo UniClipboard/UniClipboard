@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -156,7 +157,7 @@ func (d *viewState) openShortcutPermissionSettings() {
 	}()
 }
 
-func (d *viewState) shortcutPermissionSettings(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) shortcutPermissionSettings(k desktopkit.Kit) {
 	s := &d.shortcuts
 	if !s.loading && (!s.loaded || time.Now().After(s.nextRead)) {
 		d.refreshShortcutPermission()
@@ -178,41 +179,45 @@ func (d *viewState) shortcutPermissionSettings(c *ui.Context, k desktopkit.Kit) 
 		label = d.tr("正在读取权限状态…")
 		tone = desktopkit.StatusNeutral
 	}
-	k.SettingsGroup(c.Key("shortcut-permissions"), desktopkit.SettingsGroupProps{Title: d.tr("系统权限")}, func() {
-		k.SettingsRow(c.Key("accessibility-status"), desktopkit.SettingsRowProps{
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("系统权限")}, func() {
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("辅助功能权限（macOS）"),
 			Description: d.tr("仅显示当前应用的系统授权状态，读取不会弹出授权框；此状态不代表目标应用一定支持自动粘贴。"),
 		}, nil, func() {
-			settingsPill(c.Key("status-pill"), k, label, tone, true, false)
-		})
+			settingsPill(k, label, tone, true, false)
+		}).Key("accessibility-status")
 		hint := d.tr("授权完成后请手动点击刷新，以读取系统最新状态。")
 		if s.status == "unsupported" {
 			hint = d.tr("当前平台无需 macOS 辅助功能权限开关。")
 		}
-		settingsFooterBar(c.Key("permission-actions"), k, hint, false, func() {
-			if k.Button(c.Key("refresh"), d.tr("刷新权限状态"), desktopkit.ButtonProps{
+
+		settingsFooterBar(k, hint, false, func() {
+			k.Button(d.tr("刷新权限状态"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
 				Disabled: s.loading,
 				Busy:     s.loading,
-			}).Clicked() {
+			}).Key("refresh").OnClick(func() {
+				defer d.publishView()
 				d.refreshShortcutPermission()
-			}
+			})
 			if s.status != "unsupported" {
 				variant := desktopkit.Standard
 				if s.status == "denied" {
 					variant = desktopkit.Primary
 				}
-				if k.Button(c.Key("open-settings"), d.tr("打开系统设置"), desktopkit.ButtonProps{
+				k.Button(d.tr("打开系统设置"), desktopkit.ButtonProps{
 					Variant:  variant,
 					Size:     desktopkit.SizeSmall,
 					Disabled: s.opening || s.open == nil,
-				}).Clicked() {
+				}).Key("open-settings").OnClick(func() {
+					defer d.publishView()
 					d.openShortcutPermissionSettings()
-				}
+				})
 			}
 		})
-	})
+	}).Key("shortcut-permissions")
 }
 
 func shouldShowWaylandShortcutExport(goos string, display windowchrome.DisplayServer, getenv func(string) string) bool {
@@ -285,7 +290,7 @@ func (d *viewState) syncWaylandShortcutState(desktop localconfig.Desktop) waylan
 
 // waylandShortcutExportRow renders a single compact Linux Wayland row inside the Global
 // Shortcuts group with one-click copy and an on-demand configuration sheet trigger.
-func (d *viewState) waylandShortcutExportRow(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config) {
+func (d *viewState) waylandShortcutExportRow(k desktopkit.Kit, cfg *localconfig.Config) {
 	if !d.showWaylandShortcutExport() || cfg == nil {
 		return
 	}
@@ -297,74 +302,79 @@ func (d *viewState) waylandShortcutExportRow(c *ui.Context, k desktopkit.Kit, cf
 	if res.IncludeLine != "" {
 		desc = fmt.Sprintf(d.tr("在 %s 中引入托管配置，修改快捷键后自动更新。"), res.TargetConfigHint)
 	}
-	k.SettingsRow(c.Key("wayland-compositor-row"), desktopkit.SettingsRowProps{
+
+	k.SettingsRow(desktopkit.SettingsRowProps{
 		Label:       d.tr("Wayland 合成器配置"),
 		Description: desc,
 	}, func() {
-		d.renderWaylandStatusPill(c.Key("status"), k)
+		d.renderWaylandStatusPill(k)
 	}, func() {
 		if res.IncludeLine != "" {
-			if k.Button(c.Key("copy-include"), d.tr("复制引用行"), desktopkit.ButtonProps{
+			k.Button(d.tr("复制引用行"), desktopkit.ButtonProps{
 				Size: desktopkit.SizeSmall,
 				Icon: desktopkit.IconCopy,
-			}).Clicked() {
+			}).Key("copy-include").OnClick(func() {
+				defer d.publishView()
 				d.copyShortcutSnippet(res.IncludeLine, d.tr("已复制引用行"))
-			}
+			})
 		} else {
-			if k.Button(c.Key("copy-full"), d.tr("复制完整配置"), desktopkit.ButtonProps{
+			k.Button(d.tr("复制完整配置"), desktopkit.ButtonProps{
 				Size: desktopkit.SizeSmall,
 				Icon: desktopkit.IconCopy,
-			}).Clicked() {
+			}).Key("copy-full").OnClick(func() {
+				defer d.publishView()
 				d.copyShortcutSnippet(res.Content, d.tr("已复制完整配置"))
-			}
+			})
 		}
-		if k.Button(c.Key("open-config"), d.tr("配置详情"), desktopkit.ButtonProps{
+		k.Button(d.tr("配置详情"), desktopkit.ButtonProps{
 			Variant: desktopkit.Subtle,
 			Size:    desktopkit.SizeSmall,
-		}).Clicked() {
+		}).Key("open-config").OnClick(func() {
+			defer d.publishView()
 			w.sheetOpen = true
-		}
-	})
+		})
+	}).Key("wayland-compositor-row")
 }
 
-func (d *viewState) renderWaylandStatusPill(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) renderWaylandStatusPill(k desktopkit.Kit) {
 	w := &d.shortcuts.wayland
 	switch {
 	case w.syncErr != "":
-		settingsPill(c, k, d.tr("同步失败"), desktopkit.StatusWarning, true, false)
+		settingsPill(k, d.tr("同步失败"), desktopkit.StatusWarning, true, false)
 	case waylandbinds.SupportsInclude(w.compositor) && w.syncedPath != "":
 		label := fmt.Sprintf(d.tr("%s · 已同步"), d.waylandCompositorLabel(w.compositor))
-		settingsPill(c, k, label, desktopkit.StatusPositive, true, false)
+		settingsPill(k, label, desktopkit.StatusPositive, true, false)
 	default:
-		settingsPill(c, k, d.waylandCompositorLabel(w.compositor), desktopkit.StatusNeutral, false, false)
+		settingsPill(k, d.waylandCompositorLabel(w.compositor), desktopkit.StatusNeutral, false, false)
 	}
 }
 
-func (d *viewState) waylandShortcutSheet(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) waylandShortcutSheet(k desktopkit.Kit) {
 	w := &d.shortcuts.wayland
-	if !d.showWaylandShortcutExport() {
-		w.sheetOpen = false
-		return
+	wantOpen := func() bool {
+		d.viewRevision().Get()
+		return d.page == "settings" && d.settings.Value == "shortcuts" && d.showWaylandShortcutExport() && w.sheetOpen
 	}
-	desktop := w.lastDesktop
-	if d.live != nil {
-		desktop = d.live.config.Config.Desktop
-	}
-	done := k.Sheet(c, desktopkit.SheetProps{
-		Variant: desktopkit.SheetTask,
-		Open:    &w.sheetOpen,
-		Title:   d.tr("Wayland 合成器快捷键配置"),
-		Done:    d.tr("完成"),
+	open := ui.NewSignal(ui.Untrack(wantOpen))
+	ui.Watch(wantOpen, func(v, _ bool) { open.Set(v) })
+	k.Sheet(desktopkit.SheetProps{
+		Variant: desktopkit.SheetTask, Open: open, Title: d.tr("Wayland 合成器快捷键配置"), Done: d.tr("完成"),
+		OnClose: func() {
+			w.sheetOpen = false
+			d.publishView()
+		},
 	}, func() {
-		res := d.syncWaylandShortcutState(desktop)
-		d.renderWaylandSheetBody(c.Key("body"), k, res)
+		ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+			desktop := w.lastDesktop
+			if d.live != nil {
+				desktop = d.live.config.Config.Desktop
+			}
+			d.renderWaylandSheetBody(k, d.syncWaylandShortcutState(desktop))
+		})
 	})
-	if done {
-		w.sheetOpen = false
-	}
 }
 
-func (d *viewState) renderWaylandSheetBody(c *ui.Context, k desktopkit.Kit, res waylandbinds.RenderResult) {
+func (d *viewState) renderWaylandSheetBody(k desktopkit.Kit, res waylandbinds.RenderResult) {
 	w := &d.shortcuts.wayland
 	supportsInclude := res.IncludeLine != ""
 	if w.mode == "" || (!supportsInclude && w.mode == "include") {
@@ -375,63 +385,65 @@ func (d *viewState) renderWaylandSheetBody(c *ui.Context, k desktopkit.Kit, res 
 		}
 	}
 
-	ui.Column(c).FillWidth().Gap(14).Children(func() {
-		k.Text(c.Key("intro"), d.tr("Niri、Sway 等合成器不支持应用直接注册全局快捷键，可将下方配置加入合成器配置中。"), desktopkit.TextProps{
+	ui.Column().Style(style.Width(style.Fill), style.Gap(14)).Children(func() {
+		k.Text(d.tr("Niri、Sway 等合成器不支持应用直接注册全局快捷键，可将下方配置加入合成器配置中。"), desktopkit.TextProps{
 			Role: desktopkit.RoleCaption,
 			Tone: desktopkit.ToneSecondary,
-		})
+		}).Key("intro")
 
-		k.SettingsGroup(c.Key("options"), desktopkit.SettingsGroupProps{}, func() {
+		k.SettingsGroup(desktopkit.SettingsGroupProps{}, func() {
 			selected := string(w.compositor)
-			k.SettingsRow(c.Key("compositor"), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label: d.tr("合成器格式"),
 			}, nil, func() {
-				if k.Select(c.Key("select"), desktopkit.SelectProps{
+				k.Select(desktopkit.SelectProps{
 					Label: d.tr("合成器格式"),
-					Value: &selected,
+					Value: settingsValue(selected, func(next string) {
+						selected = next
+						w.compositor = waylandbinds.Compositor(selected)
+						w.lastSyncedKey = ""
+						w.syncErr = ""
+						if waylandbinds.SupportsInclude(w.compositor) {
+							w.mode = "include"
+						} else {
+							w.mode = "full"
+						}
+						d.publishView()
+					}),
 					Items: []desktopkit.SelectItem{
 						{Value: string(waylandbinds.CompositorNiri), Label: "Niri"},
 						{Value: string(waylandbinds.CompositorHyprland), Label: "Hyprland"},
 						{Value: string(waylandbinds.CompositorSway), Label: "Sway"},
 						{Value: string(waylandbinds.CompositorGeneric), Label: d.tr("通用命令")},
 					},
-				}).Changed {
-					w.compositor = waylandbinds.Compositor(selected)
-					w.lastSyncedKey = ""
-					w.syncErr = ""
-					if waylandbinds.SupportsInclude(w.compositor) {
-						w.mode = "include"
-					} else {
-						w.mode = "full"
-					}
-				}
-			})
+				}).Key("select")
+			}).Key("compositor")
 
 			if supportsInclude {
-				k.SettingsRow(c.Key("mode-row"), desktopkit.SettingsRowProps{
+				k.SettingsRow(desktopkit.SettingsRowProps{
 					Label: d.tr("配置方式"),
 				}, nil, func() {
-					k.SegmentedControl(c.Key("mode"), desktopkit.SegmentedControlProps{
+					k.SegmentedControl(desktopkit.SegmentedControlProps{
 						Label: d.tr("配置方式"),
-						Value: &w.mode,
+						Value: settingsValue(w.mode, func(mode string) { w.mode = mode; d.publishView() }),
 						Items: []desktopkit.SegmentedItem{
 							{Value: "include", Label: d.tr("引用行（推荐）")},
 							{Value: "full", Label: d.tr("完整配置")},
 						},
-					})
-				})
+					}).Key("mode")
+				}).Key("mode-row")
 			}
-		})
+		}).Key("options")
 
-		d.renderWaylandSnippetCard(c.Key("snippet"), k, res)
+		d.renderWaylandSnippetCard(k, res)
 
 		if res.SkippedTwoStep > 0 {
-			subtleInfoCard(c.Key("skip-twostep"), k, "", d.tr("已跳过两段式快捷键（合成器配置仅支持单步组合键）。"))
+			subtleInfoCard(k, "", d.tr("已跳过两段式快捷键（合成器配置仅支持单步组合键）。"))
 		}
 	})
 }
 
-func (d *viewState) renderWaylandSnippetCard(c *ui.Context, k desktopkit.Kit, res waylandbinds.RenderResult) {
+func (d *viewState) renderWaylandSnippetCard(k desktopkit.Kit, res waylandbinds.RenderResult) {
 	w := &d.shortcuts.wayland
 	isInclude := w.mode == "include" && res.IncludeLine != ""
 
@@ -448,57 +460,53 @@ func (d *viewState) renderWaylandSnippetCard(c *ui.Context, k desktopkit.Kit, re
 		codeText = res.IncludeLine
 	}
 
-	ui.Column(c).FillWidth().Radius(12).
-		Background(k.CardSurface()).
-		Border(1, k.Color("separator-border")).
-		Dividers(1, k.Color("separator-border")).
-		Clip().
+	ui.Column().Style(style.Width(style.Fill), style.Radius(12), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Overflow(style.Clip)).Dividers(style.Rule{Width: 1, Color: k.Color("separator-border")}).
 		Children(func() {
-			ui.Row(c.Key("head")).FillWidth().Padding(10, 14).Gap(8).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).
+			ui.Row().Key("head").Style(style.Width(style.Fill), style.Padding(10, 14), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 				Children(func() {
-					k.Text(c.Key("title"), headerTitle, desktopkit.TextProps{
+					k.Text(headerTitle, desktopkit.TextProps{
 						Role:       desktopkit.RoleCaption,
 						Tone:       desktopkit.ToneSecondary,
 						Emphasized: true,
 						Monospace:  isInclude,
-					})
-					if k.Button(c.Key("copy"), copyLabel, desktopkit.ButtonProps{
+					}).Key("title")
+					k.Button(copyLabel, desktopkit.ButtonProps{
 						Size: desktopkit.SizeSmall,
 						Icon: desktopkit.IconCopy,
-					}).Clicked() {
+					}).Key("copy").OnClick(func() {
+						defer d.publishView()
 						d.copyShortcutSnippet(copyPayload, copyToast)
-					}
+					})
 				})
 
-			ui.Column(c.Key("code-wrap")).FillWidth().Padding(12, 14).
-				Background(k.SubtleCardSurface()).
+			ui.Column().Key("code-wrap").Style(style.Width(style.Fill), style.Padding(12, 14), style.Background(k.SubtleCardSurface())).
 				Children(func() {
-					ui.Text(c.Key("code"), codeText).Font("monospace").FontSize(11.5).
-						TextColor(k.Color("text-primary")).FillWidth().Selectable()
+					ui.Text(codeText).Key("code").Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(k.Color("text-primary")), style.Width(style.Fill)).Selectable()
 				})
 
-			d.renderWaylandSnippetFooter(c.Key("foot"), k, res, isInclude)
+			d.renderWaylandSnippetFooter(k, res, isInclude)
 		})
 }
 
-func (d *viewState) renderWaylandSnippetFooter(c *ui.Context, k desktopkit.Kit, res waylandbinds.RenderResult, isInclude bool) {
+func (d *viewState) renderWaylandSnippetFooter(k desktopkit.Kit, res waylandbinds.RenderResult, isInclude bool) {
 	w := &d.shortcuts.wayland
 	if isInclude {
 		if w.syncErr != "" {
-			settingsFooterBar(c.Key("sync-err"), k, d.tr("托管文件同步失败，请检查配置目录写入权限。"), true, nil)
+			settingsFooterBar(k, d.tr("托管文件同步失败，请检查配置目录写入权限。"), true, nil)
 			return
 		}
 		if w.syncedPath != "" {
-			settingsNoteRow(c.Key("sync-ok"), k, fmt.Sprintf(d.tr("托管文件已自动同步：%s"), w.syncedPath))
+			settingsNoteRow(k, fmt.Sprintf(d.tr("托管文件已自动同步：%s"), w.syncedPath))
 			return
 		}
-		settingsNoteRow(c.Key("include-hint"), k, fmt.Sprintf(d.tr("在 %s 中添加一次下方引用行；后续在此页修改快捷键会自动更新托管文件。"), res.TargetConfigHint))
+
+		settingsNoteRow(k, fmt.Sprintf(d.tr("在 %s 中添加一次下方引用行；后续在此页修改快捷键会自动更新托管文件。"), res.TargetConfigHint))
 		return
 	}
 	if res.IncludeLine != "" {
-		settingsNoteRow(c.Key("full-hint"), k, d.tr("不使用 include 时，也可直接复制整段配置粘贴到合成器配置文件中。"))
+		settingsNoteRow(k, d.tr("不使用 include 时，也可直接复制整段配置粘贴到合成器配置文件中。"))
 		return
 	}
-	settingsNoteRow(c.Key("generic-hint"), k, d.tr("将以下命令绑定到你的 Wayland 合成器快捷键配置中。"))
+
+	settingsNoteRow(k, d.tr("将以下命令绑定到你的 Wayland 合成器快捷键配置中。"))
 }

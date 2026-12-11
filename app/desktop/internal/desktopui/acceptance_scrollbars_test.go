@@ -47,7 +47,6 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 		for _, theme := range []string{"dark", "light"} {
 			for _, area := range []string{"history", "grid", "detail", "preview"} {
 				t.Run(skin+"/"+theme+"/"+area, func(t *testing.T) {
-
 					data := fixtures.Desktop(theme)
 					data.Status.Pending = nil
 					if area == "grid" {
@@ -59,7 +58,7 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 					if area == "detail" {
 						height = 520
 					}
-					tt := ui.NewTesterWith(d.view, 1100, height, ui.TesterOptions{Dark: theme == "dark"})
+					tt := ui.NewTesterWith(func() { d.view() }, 1100, float32(height), ui.TesterOptions{Dark: theme == "dark"})
 					waitFixtureView(t, tt, func() bool { return !d.live.detailBusy && strings.HasPrefix(d.current().text, "长文本预览") })
 					proof.Capture(t, tt)
 					var box, parentBox ui.Rect
@@ -127,9 +126,9 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 					if area == "detail" {
 						x = box.X + 6
 					}
-					tt.Move(x, y)
+					tt.MoveTo(ui.Point{X: x, Y: y})
 					r := result{Skin: skin, Theme: theme, Area: area, Hover: difference(box, base)}
-					tt.Scroll(x, y, 0, 120)
+					tt.Scroll(ui.Point{X: x, Y: y}, 0, 120)
 					tt.Advance(16 * time.Millisecond)
 					r.Moving = difference(box, base)
 					if area == "preview" {

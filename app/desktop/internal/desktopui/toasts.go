@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -251,33 +252,33 @@ func (d *viewState) syncRestartToast(active, restartService bool, key, title str
 	d.toasts.SyncPersistent(toastIDRestart, title, opts)
 }
 
-func (d *viewState) toasterOverlay(c *ui.Context, k desktopkit.Kit) {
-	d.syncStateToasts()
-	k.Toaster(c, &d.toasts, desktopkit.ToasterProps{
-		Position:   desktopkit.ToastBottomCenter,
-		Limit:      desktopkit.DefaultToastLimit,
-		Duration:   desktopkit.DefaultToastDuration,
-		Label:      d.tr("通知"),
-		CloseLabel: d.tr("关闭提示"),
+func (d *viewState) toasterOverlay(k desktopkit.Kit) {
+	ctx := ui.Current()
+	ui.Watch(d.viewRevision().Get, func(_, _ uint64) { d.syncStateToasts() })
+	k.Toaster(&d.toasts, desktopkit.ToasterProps{
+		Position: desktopkit.ToastBottomCenter, Limit: desktopkit.DefaultToastLimit,
+		Duration: desktopkit.DefaultToastDuration, Label: d.tr("通知"), CloseLabel: d.tr("关闭提示"),
 		Accessory: func() {
-			res := d.floatingAnnouncement(c.Key("floating-announcement"), k)
-			if !res.Present {
-				return
+			width := func() float32 {
+				const maxWidth = 360
+				w := ctx.Size().Get().Width
+				switch {
+				case w <= 0:
+					return maxWidth
+				case w < 640:
+					return min(maxWidth, max(260, w-24))
+				default:
+					return min(maxWidth, max(260, w-48))
+				}
 			}
-			w, _ := c.Size()
-			inset := float32(24)
-			if w > 0 && w < 640 {
-				inset = 12
-			}
-			const maxAnnouncementWidth = float32(360)
-			annWidth := maxAnnouncementWidth
-			if w > 0 {
-				annWidth = min(maxAnnouncementWidth, max(260, w-2*inset))
-			}
-			res.Width(annWidth)
-			if d.toasts.Len() > 0 {
-				res.Margin(0, 0, 8, 0)
-			}
+			slot := ui.Column().Key("floating-announcement").PassThrough(true).Style(s.Width(width))
+			size := slot.Size()
+			slot.Style(s.MarginBottom(func() float32 {
+				if size.Get().Height > 0 && d.toasts.Len() > 0 {
+					return 8
+				}
+				return 0
+			})).Children(func() { d.floatingAnnouncement(k) })
 		},
 	})
 }

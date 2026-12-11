@@ -425,9 +425,13 @@ macOS DMG construction (`tools/package/macos_dmg.py`) emits a `ULFO` (LZFSE) dis
 If `hdiutil create` reports `Resource busy`, the packager retries up to twice with a fresh temporary image path. Other creation errors fail immediately.
 The writable staging image is hidden from Finder browsing. The constructor detaches it by the device identifier returned at attachment and reports the native error if detachment fails.
 Only tested construction/lifecycle states count as acceptance; see the [package delivery receipt](../exec/0018-v2-package-channel-receipt.md).
-Linux uses the pinned mygo GTK3 native-view path and a tray indicator library. These recipes do not inherit v1's GTK4/Wails/WebKitGTK dependency set.
+Linux package recipes still declare GTK3, the tray indicator library and
+GTK3 layer shell. With mygo 1.0, the Desktop executable requires GTK 4.14 or
+later. The package dependencies and runtime wrappers still need updating
+and native acceptance on Linux.
 The receive chime uses mygo audio output. Native package recipes supply the PulseAudio client library. Nix recipes also include the ALSA fallback. Flatpak exposes the PulseAudio socket, and Snap requests its audio playback interface.
-AppImage uses the host GTK3 and audio libraries; self-contained runtime delivery remains open.
+AppImage uses the host GTK and audio libraries. A self-contained runtime
+is pending.
 An adjacent `<AppImage>.unic` directory selects the Unic profile through
 `UNIC_HOME` when the caller supplied neither `UNIC_HOME` nor `UNIC_PROFILE`.
 Desktop roles and the service it starts use the same profile. The launcher

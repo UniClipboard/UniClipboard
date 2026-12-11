@@ -108,7 +108,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 	defer desktop.Close()
 	d := desktop.d
 	d.page, d.settings.Value = "settings", "general"
-	view := ui.NewTesterWith(d.view, 1100, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	view := ui.NewTesterWith(func() { d.view() }, 1100, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	wait("settings loaded", func() bool { view.Frame(); return d.live.loaded })
 	if err := view.Click("外部接口"); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func scenarioSettingsExternalAPI(t *testing.T) {
 		t.Helper()
 		bounds := switchNode(label).Bounds
 		view.Advance(500 * time.Millisecond)
-		view.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+		view.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 	}
 	const enableLabel = "启用外部接口"
 	const readLabel = "允许读取剪贴板"

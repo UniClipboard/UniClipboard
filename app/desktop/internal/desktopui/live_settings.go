@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -19,487 +20,662 @@ import (
 // platforms that support following a text caret.
 var showQuickPanelPositionSetting = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
-func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) liveSettingsContent(k desktopkit.Kit) {
 	l := d.live
 	if !l.loaded {
-		k.Text(c, d.tr("正在读取设置…"), secondary)
+		k.Text(d.tr("正在读取设置…"), secondary)
 		return
 	}
 	cfg := l.config.Config
 	cfg.History.ExcludedTags = slices.Clone(cfg.History.ExcludedTags)
-	changed := false
-	group := func(id, title string, body func()) {
-		k.SettingsGroup(c.Key(id), desktopkit.SettingsGroupProps{Title: title}, body)
+	save := func() {
+		d.saveLiveConfig(cfg)
+		d.publishView()
 	}
-	toggle := func(id, label, desc string, value *bool, dim, disabled bool) {
-		k.SettingsRow(c.Key(id), desktopkit.SettingsRowProps{Label: label, Description: desc, Dim: dim}, nil, func() {
-			if k.Switch(c, value, desktopkit.SwitchProps{Label: label, Disabled: l.showBusy() || disabled}).Changed() && !l.busy {
-				changed = true
-			}
-		})
-	}
-	number := func(id, label, desc string, value *int, values []int, unit string, dim, disabled bool) {
-		k.SettingsRow(c.Key(id), desktopkit.SettingsRowProps{Label: label, Description: desc, Dim: dim}, nil, func() {
-			opts := []desktopkit.SelectItem{}
-			if !slices.Contains(values, *value) {
-				values = append(slices.Clone(values), *value)
-			}
-			for _, n := range values {
-				text := fmt.Sprintf("%d %s", n, unit)
-				if n == 0 {
-					text = d.tr("无限制")
-				}
-				opts = append(opts, desktopkit.SelectItem{Value: strconv.Itoa(n), Label: text})
-			}
-			v := strconv.Itoa(*value)
-			if k.Select(c, desktopkit.SelectProps{Label: label, Value: &v, Items: opts, Disabled: l.showBusy() || disabled}).Changed && !l.busy {
-				*value, _ = strconv.Atoi(v)
-				changed = true
-			}
-		})
-	}
-
 	switch d.settings.Value {
 	case "general":
-		group("language-device", d.tr("语言与设备"), func() {
-			d.languageRow(c, k)
-			k.SettingsRow(c.Key("device-name"), desktopkit.SettingsRowProps{
-				Label:       d.tr("设备名称"),
-				Description: d.tr("其他已配对设备将看到此名称，按回车保存。"),
-			}, nil, func() {
-				field := k.TextField(c, desktopkit.TextFieldProps{Label: d.tr("设备名称"), Value: &d.deviceName})
-				if field.Submitted && !l.busy && strings.TrimSpace(d.deviceName) != "" {
-					cfg.DeviceName = strings.TrimSpace(d.deviceName)
-					changed = true
-				}
-			})
-		})
-
-		var loginEnabled bool
-		var loginMsg string
-		hasLoginStatus := l.loginStatus != nil
-		if hasLoginStatus {
-			loginEnabled, loginMsg = l.loginStatus()
-		}
-		var startupTrailing func()
-		if hasLoginStatus {
-			startupTrailing = func() {
-				if loginEnabled {
-					settingsPill(c.Key("login-pill"), k, d.tr("系统登录启动已开启"), desktopkit.StatusPositive, true, false)
-				} else {
-					settingsPill(c.Key("login-pill"), k, d.tr("系统登录启动已关闭"), desktopkit.StatusNeutral, true, false)
-				}
-			}
-		}
-		k.SettingsGroup(c.Key("startup"), desktopkit.SettingsGroupProps{
-			Title:    d.tr("启动与运行模式"),
-			Trailing: startupTrailing,
-		}, func() {
-			k.SettingsRow(c.Key("mode"), desktopkit.SettingsRowProps{
-				Label:       d.tr("运行模式"),
-				Description: d.tr("常规模式关闭主窗口后保留托盘与同步服务；轻量模式仅保留后台同步服务。"),
-			}, nil, func() {
-				if k.Select(c, desktopkit.SelectProps{
-					Label:    d.tr("运行模式"),
-					Value:    &cfg.Desktop.Mode,
-					Disabled: l.showBusy(),
-					Items: []desktopkit.SelectItem{
-						{Value: "normal", Label: d.tr("常规模式")},
-						{Value: "lightweight", Label: d.tr("轻量模式")},
-					},
-				}).Changed && !l.busy {
-					changed = true
-				}
-			})
-			toggle("startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &cfg.Desktop.LaunchAtLogin, false, false)
-			lightweight := cfg.Desktop.Mode == "lightweight"
-			toggle("background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &cfg.Desktop.StartInBackground, lightweight, lightweight)
-			if hasLoginStatus && (loginEnabled != cfg.Desktop.LaunchAtLogin || loginMsg != "") {
-				msg := loginMsg
-				if msg == "" {
-					msg = d.tr("系统登录注册状态与配置不一致，可重新应用。")
-				}
-				settingsFooterBar(c.Key("login-retry"), k, msg, true, func() {
-					if k.Button(c.Key("retry-login"), d.tr("重新应用登录启动设置"), desktopkit.ButtonProps{
-						Size:     desktopkit.SizeSmall,
-						Disabled: l.showBusy(),
-					}).Clicked() && !l.busy && l.retryLogin != nil {
-						l.retryLogin()
-					}
-				})
-			}
-			if l.stopServiceAndQuit != nil {
-				k.SettingsRow(c.Key("stop-service"), desktopkit.SettingsRowProps{
-					Label:       d.tr("后台同步服务"),
-					Description: d.tr("停止后台同步服务（unicd）并退出应用。"),
-				}, nil, func() {
-					if k.Button(c.Key("stop"), d.tr("停止服务并退出"), desktopkit.ButtonProps{
-						Variant:  desktopkit.Destructive,
-						Size:     desktopkit.SizeSmall,
-						Disabled: l.showBusy() || l.stoppingService,
-						Busy:     l.stoppingService,
-					}).Clicked() && !l.showBusy() && !l.stoppingService {
-						d.requestStopServiceAndQuit()
-					}
-				})
-			}
-		})
-
-		d.cliInstallSettingsGroup(c, k)
+		d.generalSettings(k, &cfg, save)
 
 	case "appearance":
-		changed = d.liveAppearanceContent(c, k, &cfg)
+		d.liveAppearanceContent(k, &cfg, save)
 
 	case "external-api":
-		d.liveExternalAPISettings(c, k, &cfg, &changed)
+		d.liveExternalAPISettings(k, &cfg, save)
 
 	case "diagnostics":
-		d.diagnosticsSettings(c, k, &cfg, &changed)
+		d.diagnosticsSettings(k, &cfg, save)
 
 	case "plugins":
-		d.builtinPluginsContent(c, k)
-		return
+		d.builtinPluginsContent(k)
 
 	case "cloud":
-		d.cloudSettingsContent(c, k, &cfg)
+		d.cloudSettingsContent(k, &cfg)
 
 	case "sync":
-		group("sync", d.tr("同步行为"), func() {
-			if l.clipboardUnavailable != nil && l.clipboardUnavailable() {
-				settingsNoteRow(c.Key("clipboard-unavailable"), k, d.tr("此桌面会话不支持后台剪贴板监听。仍可手动复制历史内容。"))
-			}
-			toggle("enabled", d.tr("启用同步"), d.tr("控制所有同步后端的发送与接收。"), &cfg.Sync.Enabled, false, false)
-			dim := !cfg.Sync.Enabled
-			toggle("automatic", d.tr("自动同步"), d.tr("复制内容后自动发送给已授权设备。"), &cfg.Sync.Automatic, dim, false)
-			toggle("lan-direct", d.tr("局域网直传"), d.tr("在局域网内与已授权设备同步剪贴板或发送大文件。"), &cfg.Sync.LanDirect.Enabled, dim, false)
-			toggle("restore", d.tr("使用历史时同步"), d.tr("再次应用本机历史条目后发送一次。"), &cfg.Sync.OnRestore, dim, false)
-			toggle("files", d.tr("同步文件"), d.tr("允许在设备之间发送和接收文件。"), &cfg.Sync.Files, dim, false)
-			toggle("directoryAutomatic", d.tr("自动同步目录"), d.tr("默认关闭。开启后，每次复制目录都会扫描并发送。"), &cfg.Sync.Directories.Automatic, dim, false)
-			if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-				settingsNoteRow(c.Key("dir-platform-note"), k, d.tr("此平台无法识别同一路径的重复复制。请使用主动发送。"))
-			}
-		})
-		group("limits", d.tr("文件传输"), func() {
-			label := d.tr("跨网文件同步上限")
-			k.SettingsRow(c.Key("limit"), desktopkit.SettingsRowProps{Label: label, Description: d.tr("超限文件不会自动同步。可在局域网内手动发送。")}, nil, func() {
-				presets := []int64{0, 10 << 20, 25 << 20, 50 << 20, 100 << 20}
-				items := make([]desktopkit.SelectItem, 0, len(presets)+1)
-				for _, size := range presets {
-					text := fmt.Sprintf("%d MiB", size>>20)
-					switch size {
-					case 0:
-						text = d.tr("禁用（0）")
-					case 100 << 20:
-						text = d.tr("100 MiB（默认）")
-					}
-					items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
-				}
-				current := int64(cfg.Sync.CrossNetworkFileMaxBytes)
-				value := strconv.FormatInt(current, 10)
-				if !slices.Contains(presets, current) {
-					items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
-				}
-				if k.Select(c, desktopkit.SelectProps{Label: label, Value: &value, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
-					if size, err := strconv.ParseInt(value, 10, 64); err == nil {
-						cfg.Sync.CrossNetworkFileMaxBytes = config.Size(size)
-						changed = true
-					}
-				}
-			})
-		})
-		d.relaySettingsGroup(c, k, &cfg, &changed)
+		d.syncSettings(k, &cfg, save)
 
 	case "storage":
-		d.storageBudgetGroup(c, k, &cfg, &changed)
-
-		group("history", d.tr("历史保留"), func() {
-			toggle("cleanup", d.tr("自动清理历史"), d.tr("定期清理过期历史记录及应用管理的关联文件。"), &cfg.History.AutoCleanup, false, false)
-			dim := !cfg.History.AutoCleanup
-			number("days", d.tr("历史保留时间"), d.tr("按记录创建时间计算。"), &cfg.History.RetentionDays, []int{7, 30, 90, 180, 365, 0}, d.tr("天"), dim, dim)
-			number("count", d.tr("最大历史条目数"), d.tr("排除标签命中的记录不计入上限。"), &cfg.History.MaxItems, []int{100, 500, 1000, 5000, 0}, d.tr("条"), dim, dim)
-			k.SettingsRow(c.Key("excluded-tags"), desktopkit.SettingsRowProps{
-				Label:       d.tr("清理时保留标签"),
-				Description: d.tr("命中以下任一标签的历史将不会被自动清理。"),
-				Dim:         dim,
-			}, nil, func() {
-				ui.Row(c.Key("tag-pills")).Wrap().Gap(6).Justify(ui.End).MaxWidth(440).MinWidth(0).Children(func() {
-					for _, tag := range d.tags {
-						tag := tag
-						selected := slices.Contains(cfg.History.ExcludedTags, tag.id)
-						label := "#" + d.tagLabel(tag.id)
-						pill := ui.ButtonBase(c.Key("tag-"+tag.id)).
-							Label(d.tr("保留 ")+label).
-							Selected(selected).
-							Disabled(l.showBusy() || dim).
-							Height(26).Padding(0, 9).Radius(13).Gap(5).
-							AlignItems(ui.Center).
-							FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-						if selected {
-							bg, fg := k.TagTint(tag.color)
-							pill.Background(bg).TextColor(fg)
-						} else {
-							pill.Background(k.SubtleCardSurface()).
-								Border(1, k.Color("border-button-default")).
-								TextColor(k.Color("text-secondary"))
-						}
-						pill.Children(func() {
-							ui.Box(c.Key("dot")).Size(7, 7).Radius(3.5).Shrink(0).Background(k.SwatchColor(tag.color)).AccessHidden(true)
-							w := 500
-							if selected {
-								w = 600
-							}
-							ui.Text(c.Key("name"), label).FontSize(12).FontWeight(w).SingleLine()
-							if selected {
-								ui.Text(c.Key("chk"), "✓").FontSize(11).FontWeight(700).SingleLine().AccessHidden(true)
-							}
-						})
-						if pill.Clicked() && !l.busy && !dim {
-							if selected {
-								cfg.History.ExcludedTags = slices.DeleteFunc(cfg.History.ExcludedTags, func(t string) bool { return t == tag.id })
-							} else {
-								cfg.History.ExcludedTags = append(cfg.History.ExcludedTags, tag.id)
-							}
-							changed = true
-						}
-					}
-				})
-			})
-			k.SettingsRow(c.Key("clear-history"), desktopkit.SettingsRowProps{
-				Label:       d.tr("清空历史"),
-				Description: d.tr("删除本机全部历史记录及应用管理的图片和文件。"),
-			}, nil, func() {
-				if k.Button(c.Key("clear"), d.tr("清空历史"), desktopkit.ButtonProps{
-					Size:     desktopkit.SizeSmall,
-					Disabled: l.showBusy() || d.storage.clearing,
-					Busy:     d.storage.clearing,
-				}).Clicked() && !l.busy && !d.storage.clearing {
-					d.confirm = d.tr("删除本机全部历史记录？")
-					d.confirmID = "history:clear-all"
-					d.confirmEntries = nil
-					d.confirmDesc = d.tr("将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。源文件和接收目录中的文件会保留。")
-					d.confirmLabel = d.tr("确认清空")
-				}
-			})
-		})
-
-		d.backupSettingsContent(c, k)
-		d.storageLocalDataGroup(c, k)
-		d.storageCacheGroup(c, k)
+		d.storageSettings(k, &cfg, save)
 
 	case "shortcuts":
-		changed = d.editShortcuts(c, k, &cfg)
+		d.editShortcuts(k, &cfg, save)
 
 	case "quickPanel":
-		group("shortcut", d.tr("全局快捷键"), func() {
-			k.SettingsRow(c.Key("shortcut-select"), desktopkit.SettingsRowProps{
-				Label:       d.tr("打开快捷面板"),
-				Description: d.tr("在常规模式运行时生效。切换后由托盘进程原子替换注册。"),
-			}, nil, func() {
-				if _, custom := cfg.Desktop.Shortcuts[desktopkeys.TogglePanel]; custom {
-					if k.Button(c.Key("shortcut-settings"), d.tr("编辑快捷键"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Clicked() {
-						d.settings.Value = "shortcuts"
-					}
-					return
-				}
-				items := []desktopkit.SelectItem{
-					{Value: "Ctrl+Alt+V", Label: "Ctrl+Alt+V"},
-					{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
-					{Value: "Ctrl+`", Label: "Ctrl+`"},
-					{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},
-				}
-				if runtime.GOOS == "windows" {
-					items = append(items, desktopkit.SelectItem{Value: "Win+V", Label: "Win+V"})
-				}
-				items = append(items, desktopkit.SelectItem{Value: "", Label: d.tr("关闭")})
-				preset := cfg.Desktop.QuickPanelShortcutForPlatform()
-				if k.Select(c, desktopkit.SelectProps{
-					Label:    d.tr("全局快捷键"),
-					Value:    &preset,
-					Disabled: l.showBusy(),
-					Items:    items,
-				}).Changed && !l.busy {
-					cfg.Desktop.QuickPanelShortcut = preset
-					changed = true
-				}
-			})
-			k.SettingsRow(c.Key("double-tap"), desktopkit.SettingsRowProps{
-				Label: d.tr("双击修饰键打开快捷面板"),
-			}, nil, func() {
-				if k.Select(c, desktopkit.SelectProps{
-					Label: d.tr("双击修饰键打开快捷面板"), Value: &cfg.Desktop.QuickPanelDoubleTap, Disabled: l.showBusy(),
-					Items: []desktopkit.SelectItem{
-						{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: "Option / Alt"},
-						{Value: "control", Label: "Ctrl"}, {Value: "meta", Label: "Command / Win / Super"},
-					},
-				}).Changed && !l.busy {
-					changed = true
-				}
-			})
-			k.SettingsRow(c.Key("preview-quick-panel"), desktopkit.SettingsRowProps{
-				Label:       d.tr("预览快捷面板"),
-				Description: d.tr("立即打开快捷面板查看当前外观与键盘交互。"),
-			}, nil, func() {
-				if k.Button(c.Key("open-quick-panel"), d.tr("打开快捷面板"), desktopkit.ButtonProps{
-					Size:     desktopkit.SizeSmall,
-					Disabled: d.openQuickPanel == nil,
-				}).Clicked() && d.openQuickPanel != nil {
-					d.openQuickPanel()
-				}
-			})
-		})
-		if showQuickPanelPositionSetting {
-			group("quick-panel-position", d.tr("显示位置"), func() {
-				posValue := cfg.Desktop.QuickPanelPositionOrDefault()
-				k.SettingsRow(c.Key("quick-panel-position"), desktopkit.SettingsRowProps{
-					Label:       d.tr("弹出位置"),
-					Description: d.tr("选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。"),
-				}, nil, func() {
-					if k.Select(c, desktopkit.SelectProps{
-						Label:    d.tr("弹出位置"),
-						Value:    &posValue,
-						Disabled: l.showBusy(),
-						Items: []desktopkit.SelectItem{
-							{Value: quickpanel.PositionCenter, Label: d.tr("屏幕中央")},
-							{Value: quickpanel.PositionCursor, Label: d.tr("跟随鼠标")},
-							{Value: quickpanel.PositionCaret, Label: d.tr("跟随输入框")},
-						},
-					}).Changed && !l.busy {
-						cfg.Desktop.QuickPanelPosition = posValue
-						changed = true
-					}
-				})
-			})
-		}
-		group("floating-stack", d.tr("悬浮模式"), func() {
-			stackMode := cfg.Desktop.Stack.DisplayModeOrDefault()
-			if d.renderStackModeSelector(c.Key("stack-display-mode"), k, &stackMode, l.showBusy(), l.busy) {
-				cfg.Desktop.Stack.DisplayMode = stackMode
-				changed = true
-			}
-			if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
-				interceptOn := cfg.Desktop.Stack.InterceptPasteOrDefault()
-				k.SettingsRow(c.Key("stack-intercept-paste"), desktopkit.SettingsRowProps{
-					Label:       d.tr("临时接管系统粘贴键"),
-					Description: d.tr("悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"),
-				}, nil, func() {
-					if k.Switch(c.Key("stack-intercept-paste-switch"), &interceptOn, desktopkit.SwitchProps{Disabled: l.showBusy()}).Changed() && !l.busy {
-						v := interceptOn
-						cfg.Desktop.Stack.InterceptPaste = &v
-						changed = true
-					}
-				})
-			}
-		})
-		group("action-cue", d.tr("动作轻提示"), func() {
-			cueOn := cfg.Desktop.Cue.EnabledOrDefault()
-			k.SettingsRow(c.Key("cue-enabled"), desktopkit.SettingsRowProps{
-				Label:       d.tr("启用动作轻提示"),
-				Description: d.tr("匹配已启用的轻提示插件动作时，在屏幕下方弹出不抢占焦点的胶囊提示。"),
-			}, nil, func() {
-				if k.Switch(c.Key("cue-enabled-switch"), &cueOn, desktopkit.SwitchProps{Disabled: l.showBusy()}).Changed() && !l.busy {
-					v := cueOn
-					cfg.Desktop.Cue.Enabled = &v
-					changed = true
-				}
-			})
-			durVal := fmt.Sprintf("%d", cfg.Desktop.Cue.DurationOrDefault())
-			k.SettingsRow(c.Key("cue-duration"), desktopkit.SettingsRowProps{
-				Label:       d.tr("显示时长"),
-				Description: d.tr("未悬停时自动消失前的倒计时长度。"),
-			}, nil, func() {
-				if k.Select(c.Key("cue-duration-select"), desktopkit.SelectProps{
-					Label:    d.tr("显示时长"),
-					Value:    &durVal,
-					Disabled: l.showBusy() || !cueOn,
-					Items: []desktopkit.SelectItem{
-						{Value: "3000", Label: d.tr("3 秒")},
-						{Value: "5000", Label: d.tr("5 秒")},
-						{Value: "8000", Label: d.tr("8 秒")},
-						{Value: "10000", Label: d.tr("10 秒")},
-						{Value: "15000", Label: d.tr("15 秒")},
-					},
-				}).Changed && !l.busy {
-					var ms int
-					if _, err := fmt.Sscanf(durVal, "%d", &ms); err == nil && ms >= config.MinCueDurationMS && ms <= config.MaxCueDurationMS {
-						cfg.Desktop.Cue.DurationMS = ms
-						changed = true
-					}
-				}
-			})
-			cueKey := cfg.Desktop.Cue.Shortcut
-			k.SettingsRow(c.Key("cue-shortcut"), desktopkit.SettingsRowProps{
-				Label:       d.tr("临时触发快捷键"),
-				Description: d.tr("仅在轻提示可见期间临时生效，消失后立即释放。"),
-			}, nil, func() {
-				if k.Select(c.Key("cue-shortcut-select"), desktopkit.SelectProps{
-					Label:    d.tr("临时触发快捷键"),
-					Value:    &cueKey,
-					Disabled: l.showBusy() || !cueOn,
-					Items: []desktopkit.SelectItem{
-						{Value: "Space", Label: "Space"},
-						{Value: "Alt+Space", Label: "Alt+Space"},
-						{Value: "", Label: d.tr("关闭")},
-					},
-				}).Changed && !l.busy {
-					cfg.Desktop.Cue.Shortcut = cueKey
-					changed = true
-				}
-			})
-			allowLocal := cfg.Desktop.Cue.AllowLocalCopyOrDefault()
-			k.SettingsRow(c.Key("cue-allow-local"), desktopkit.SettingsRowProps{
-				Label:       d.tr("允许本机复制触发轻提示"),
-				Description: d.tr("默认仅对其他设备同步的内容弹出轻提示；开启后，声明支持本机复制的插件也会在复制时提示。"),
-				Dim:         !cueOn,
-			}, nil, func() {
-				if k.Switch(c.Key("cue-allow-local-switch"), &allowLocal, desktopkit.SwitchProps{Disabled: l.showBusy() || !cueOn}).Changed() && !l.busy {
-					v := allowLocal
-					cfg.Desktop.Cue.AllowLocalCopy = &v
-					changed = true
-				}
-			})
-		})
-		group("quick-open", d.tr("快捷打开"), func() {
-			qo := &cfg.Desktop.QuickOpen
-			quickToggle := func(key, label, desc string, val bool, set func(bool)) {
-				v := val
-				k.SettingsRow(c.Key(key), desktopkit.SettingsRowProps{
-					Label:       d.tr(label),
-					Description: d.tr(desc),
-				}, nil, func() {
-					if k.Switch(c.Key(key+"-switch"), &v, desktopkit.SwitchProps{Disabled: l.showBusy()}).Changed() && !l.busy {
-						set(v)
-						changed = true
-					}
-				})
-			}
-			quickToggle("qo-url", "网页链接", "收到其他设备同步的网页链接时，提示在默认浏览器中打开。", qo.URLOrDefault(), func(v bool) { qo.URL = &v })
-			quickToggle("qo-reveal", "在文件夹中显示", "收到文件或文件夹时，提示在系统文件管理器中定位。", qo.RevealOrDefault(), func(v bool) { qo.Reveal = &v })
-			quickToggle("qo-file", "打开文件", "收到安全类型的文件时，提示用系统默认应用直接打开。", qo.FileOrDefault(), func(v bool) { qo.File = &v })
-			quickToggle("qo-app", "应用深链", "收到白名单内的应用链接（如 VS Code、Obsidian）时提示打开。", qo.AppOrDefault(), func(v bool) { qo.App = &v })
-			quickToggle("qo-reveal-path", "本地路径文本", "收到本机存在的绝对路径文本时，提示在文件夹中显示。", qo.RevealPathOrDefault(), func(v bool) { qo.RevealPath = &v })
-			quickToggle("qo-email", "邮件地址", "收到邮箱地址时，提示调用默认邮件客户端写信。", qo.EmailOrDefault(), func(v bool) { qo.Email = &v })
-		})
-		d.shortcutPermissionSettings(c, k)
+		d.quickPanelSettings(k, &cfg, save)
 
 	case "notifications":
-		d.notificationSettingsContent(c, k, &cfg, &changed)
+		d.notificationSettingsContent(k, &cfg, save)
 
 	case "about":
-		d.aboutContent(c, k)
+		d.aboutContent(k)
 
 	default:
-		k.ContentUnavailable(c, desktopkit.ContentUnavailableProps{Title: d.tr("此设置暂不可用"), Description: d.tr("当前版本尚不支持此设置。")}, nil)
+		k.ContentUnavailable(desktopkit.ContentUnavailableProps{Title: d.tr("此设置暂不可用"), Description: d.tr("当前版本尚不支持此设置。")}, nil)
 	}
+}
 
-	if changed {
-		d.saveLiveConfig(cfg)
+func liveSettingsGroup(k desktopkit.Kit, id, title string, body func()) {
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: title}, body).Key(id)
+}
+
+func (d *viewState) liveSettingsToggle(k desktopkit.Kit, save func(), id, label, desc string, value *bool, dim, disabled bool) {
+	l := d.live
+	k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: desc, Dim: dim}, nil, func() {
+		k.Switch(settingsValue(*value, func(next bool) {
+			if l.busy {
+				return
+			}
+			*value = next
+			save()
+		}), desktopkit.SwitchProps{Label: label, Disabled: l.showBusy() || disabled})
+	}).Key(id)
+}
+
+func (d *viewState) liveSettingsNumber(k desktopkit.Kit, save func(), id, label, desc string, value *int, values []int, unit string, dim, disabled bool) {
+	l := d.live
+	k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: desc, Dim: dim}, nil, func() {
+		opts := []desktopkit.SelectItem{}
+		if !slices.Contains(values, *value) {
+			values = append(slices.Clone(values), *value)
+		}
+		for _, n := range values {
+			text := fmt.Sprintf("%d %s", n, unit)
+			if n == 0 {
+				text = d.tr("无限制")
+			}
+			opts = append(opts, desktopkit.SelectItem{Value: strconv.Itoa(n), Label: text})
+		}
+		v := strconv.Itoa(*value)
+		k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(v, func(next string) {
+			if l.busy {
+				return
+			}
+			v = next
+			*value, _ = strconv.Atoi(v)
+			save()
+		}), Items: opts, Disabled: l.showBusy() || disabled})
+	}).Key(id)
+}
+
+func (d *viewState) generalSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	d.languageAndDeviceSettings(k, cfg, save)
+	d.startupSettings(k, cfg, save)
+	d.cliInstallSettingsGroup(k)
+}
+
+func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	liveSettingsGroup(k, "language-device", d.tr("语言与设备"), func() {
+		d.languageRow(k)
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("设备名称"),
+			Description: d.tr("其他已配对设备将看到此名称，按回车保存。"),
+		}, nil, func() {
+			k.TextField(settingsDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
+				if !l.busy && strings.TrimSpace(d.deviceName) != "" {
+					cfg.DeviceName = strings.TrimSpace(d.deviceName)
+					save()
+				}
+			}}))
+		}).Key("device-name")
+	})
+}
+
+func (d *viewState) startupSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	var loginEnabled bool
+	var loginMsg string
+	hasLoginStatus := l.loginStatus != nil
+	if hasLoginStatus {
+		loginEnabled, loginMsg = l.loginStatus()
 	}
+	var startupTrailing func()
+	if hasLoginStatus {
+		startupTrailing = func() {
+			if loginEnabled {
+				settingsPill(k, d.tr("系统登录启动已开启"), desktopkit.StatusPositive, true, false)
+			} else {
+				settingsPill(k, d.tr("系统登录启动已关闭"), desktopkit.StatusNeutral, true, false)
+			}
+		}
+	}
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
+		Title:    d.tr("启动与运行模式"),
+		Trailing: startupTrailing,
+	}, func() {
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("运行模式"),
+			Description: d.tr("常规模式关闭主窗口后保留托盘与同步服务；轻量模式仅保留后台同步服务。"),
+		}, nil, func() {
+			k.Select(desktopkit.SelectProps{
+				Label: d.tr("运行模式"),
+				Value: settingsValue(cfg.Desktop.Mode, func(next string) {
+					if l.busy {
+						return
+					}
+					cfg.Desktop.Mode = next
+					save()
+				}),
+				Disabled: l.showBusy(),
+				Items: []desktopkit.SelectItem{
+					{Value: "normal", Label: d.tr("常规模式")},
+					{Value: "lightweight", Label: d.tr("轻量模式")},
+				},
+			})
+		}).Key("mode")
+		d.liveSettingsToggle(k, save, "startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &cfg.Desktop.LaunchAtLogin, false, false)
+		lightweight := cfg.Desktop.Mode == "lightweight"
+		d.liveSettingsToggle(k, save, "background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &cfg.Desktop.StartInBackground, lightweight, lightweight)
+		d.loginStatusSettingsNotice(k, hasLoginStatus, loginEnabled, cfg.Desktop.LaunchAtLogin, loginMsg)
+		d.stopServiceSettingsRow(k)
+	}).Key("startup")
+}
+
+func (d *viewState) loginStatusSettingsNotice(k desktopkit.Kit, hasLoginStatus, loginEnabled, launchAtLogin bool, loginMsg string) {
+	l := d.live
+	if hasLoginStatus && (loginEnabled != launchAtLogin || loginMsg != "") {
+		msg := loginMsg
+		if msg == "" {
+			msg = d.tr("系统登录注册状态与配置不一致，可重新应用。")
+		}
+
+		settingsFooterBar(k, msg, true, func() {
+			k.Button(d.tr("重新应用登录启动设置"), desktopkit.ButtonProps{
+				Size:     desktopkit.SizeSmall,
+				Disabled: l.showBusy(),
+			}).Key("retry-login").OnClick(func() {
+				if l.busy || l.retryLogin == nil {
+					return
+				}
+				defer d.publishView()
+				l.retryLogin()
+			})
+		})
+	}
+}
+
+func (d *viewState) stopServiceSettingsRow(k desktopkit.Kit) {
+	l := d.live
+
+	if l.stopServiceAndQuit != nil {
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("后台同步服务"),
+			Description: d.tr("停止后台同步服务（unicd）并退出应用。"),
+		}, nil, func() {
+			k.Button(d.tr("停止服务并退出"), desktopkit.ButtonProps{
+				Variant:  desktopkit.Destructive,
+				Size:     desktopkit.SizeSmall,
+				Disabled: l.showBusy() || l.stoppingService,
+				Busy:     l.stoppingService,
+			}).Key("stop").OnClick(func() {
+				if l.showBusy() || l.stoppingService {
+					return
+				}
+				defer d.publishView()
+				d.requestStopServiceAndQuit()
+			})
+		}).Key("stop-service")
+	}
+}
+
+func (d *viewState) syncSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	liveSettingsGroup(k, "sync", d.tr("同步行为"), func() {
+		if l.clipboardUnavailable != nil && l.clipboardUnavailable() {
+			settingsNoteRow(k, d.tr("此桌面会话不支持后台剪贴板监听。仍可手动复制历史内容。"))
+		}
+		d.liveSettingsToggle(k, save, "enabled", d.tr("启用同步"), d.tr("控制所有同步后端的发送与接收。"), &cfg.Sync.Enabled, false, false)
+		dim := !cfg.Sync.Enabled
+		d.liveSettingsToggle(k, save, "automatic", d.tr("自动同步"), d.tr("复制内容后自动发送给已授权设备。"), &cfg.Sync.Automatic, dim, false)
+		d.liveSettingsToggle(k, save, "lan-direct", d.tr("局域网直传"), d.tr("在局域网内与已授权设备同步剪贴板或发送大文件。"), &cfg.Sync.LanDirect.Enabled, dim, false)
+		d.liveSettingsToggle(k, save, "restore", d.tr("使用历史时同步"), d.tr("再次应用本机历史条目后发送一次。"), &cfg.Sync.OnRestore, dim, false)
+		d.liveSettingsToggle(k, save, "files", d.tr("同步文件"), d.tr("允许在设备之间发送和接收文件。"), &cfg.Sync.Files, dim, false)
+		d.liveSettingsToggle(k, save, "directoryAutomatic", d.tr("自动同步目录"), d.tr("默认关闭。开启后，每次复制目录都会扫描并发送。"), &cfg.Sync.Directories.Automatic, dim, false)
+		if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
+			settingsNoteRow(k, d.tr("此平台无法识别同一路径的重复复制。请使用主动发送。"))
+		}
+	})
+	d.syncFileLimitSettings(k, cfg, save)
+	d.relaySettingsGroup(k, cfg, save)
+}
+
+func (d *viewState) syncFileLimitSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	liveSettingsGroup(k, "limits", d.tr("文件传输"), func() {
+		label := d.tr("跨网文件同步上限")
+		k.SettingsRow(desktopkit.SettingsRowProps{Label: label, Description: d.tr("超限文件不会自动同步。可在局域网内手动发送。")}, nil, func() {
+			presets := []int64{0, 10 << 20, 25 << 20, 50 << 20, 100 << 20}
+			items := make([]desktopkit.SelectItem, 0, len(presets)+1)
+			for _, size := range presets {
+				text := fmt.Sprintf("%d MiB", size>>20)
+				switch size {
+				case 0:
+					text = d.tr("禁用（0）")
+				case 100 << 20:
+					text = d.tr("100 MiB（默认）")
+				}
+				items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
+			}
+			current := int64(cfg.Sync.CrossNetworkFileMaxBytes)
+			value := strconv.FormatInt(current, 10)
+			if !slices.Contains(presets, current) {
+				items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
+			}
+			k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(value, func(next string) {
+				if l.busy {
+					return
+				}
+				value = next
+				if size, err := strconv.ParseInt(value, 10, 64); err == nil {
+					cfg.Sync.CrossNetworkFileMaxBytes = config.Size(size)
+					save()
+				}
+			}), Items: items, Disabled: l.showBusy()})
+		}).Key("limit")
+	})
+}
+
+func (d *viewState) storageSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	d.storageBudgetGroup(k, cfg, save)
+
+	liveSettingsGroup(k, "history", d.tr("历史保留"), func() {
+		d.liveSettingsToggle(k, save, "cleanup", d.tr("自动清理历史"), d.tr("定期清理过期历史记录及应用管理的关联文件。"), &cfg.History.AutoCleanup, false, false)
+		dim := !cfg.History.AutoCleanup
+		d.liveSettingsNumber(k, save, "days", d.tr("历史保留时间"), d.tr("按记录创建时间计算。"), &cfg.History.RetentionDays, []int{7, 30, 90, 180, 365, 0}, d.tr("天"), dim, dim)
+		d.liveSettingsNumber(k, save, "count", d.tr("最大历史条目数"), d.tr("排除标签命中的记录不计入上限。"), &cfg.History.MaxItems, []int{100, 500, 1000, 5000, 0}, d.tr("条"), dim, dim)
+		d.historyExcludedTagsSettingsRow(k, cfg, dim, save)
+		d.clearHistorySettingsRow(k)
+	})
+
+	d.backupSettingsContent(k)
+	d.storageLocalDataGroup(k)
+	d.storageCacheGroup(k)
+}
+
+func (d *viewState) historyExcludedTagsSettingsRow(k desktopkit.Kit, cfg *config.Config, dim bool, save func()) {
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("清理时保留标签"),
+		Description: d.tr("命中以下任一标签的历史将不会被自动清理。"),
+		Dim:         dim,
+	}, nil, func() {
+		ui.Row().Key("tag-pills").Style(s.Wrap(true), s.Gap(6), s.Justify(s.End), s.MaxWidth(440), s.MinWidth(0)).Children(func() {
+			for _, tag := range d.tags {
+				d.historyExcludedTagPill(k, cfg, tag, dim, save)
+			}
+		})
+	}).Key("excluded-tags")
+}
+
+func (d *viewState) historyExcludedTagPill(k desktopkit.Kit, cfg *config.Config, tag historyTag, dim bool, save func()) {
+	l := d.live
+	selected := slices.Contains(cfg.History.ExcludedTags, tag.id)
+	label := "#" + d.tagLabel(tag.id)
+	pill := ui.ButtonBase().Key("tag-"+tag.id).
+		Label(d.tr("保留 ")+label).
+		Selected(selected).
+		Disabled(l.showBusy() || dim).
+		Style(s.Height(26), s.Padding(0, 9), s.Radius(13), s.Gap(5), s.Align(s.Center)).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+	if selected {
+		bg, fg := k.TagTint(tag.color)
+
+		pill.Style(s.Background(bg)).Style(s.TextColor(fg))
+	} else {
+		pill.Style(s.Background(k.SubtleCardSurface())).
+			Style(s.BorderWidth(1), s.BorderColor(k.Color("border-button-default"))).
+			Style(s.TextColor(k.Color("text-secondary")))
+	}
+	pill.Children(func() {
+		ui.Box().Key("dot").Style(s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true), s.Background(k.SwatchColor(tag.color))).AccessHidden(true)
+		w := 500
+		if selected {
+			w = 600
+		}
+		ui.Text(label).Key("name").Style(s.FontSize(12), s.FontWeight(s.Weight(w)), s.SingleLine(true))
+		if selected {
+			ui.Text("✓").Key("chk").Style(s.FontSize(11), s.FontWeight(700), s.SingleLine(true)).AccessHidden(true)
+		}
+	})
+
+	pill.OnClick(func() {
+		if l.busy || dim {
+			return
+		}
+		defer d.publishView()
+		if selected {
+			cfg.History.ExcludedTags = slices.DeleteFunc(cfg.History.ExcludedTags, func(t string) bool { return t == tag.id })
+		} else {
+			cfg.History.ExcludedTags = append(cfg.History.ExcludedTags, tag.id)
+		}
+		save()
+	})
+}
+
+func (d *viewState) clearHistorySettingsRow(k desktopkit.Kit) {
+	l := d.live
+
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("清空历史"),
+		Description: d.tr("删除本机全部历史记录及应用管理的图片和文件。"),
+	}, nil, func() {
+		k.Button(d.tr("清空历史"), desktopkit.ButtonProps{
+			Size:     desktopkit.SizeSmall,
+			Disabled: l.showBusy() || d.storage.clearing,
+			Busy:     d.storage.clearing,
+		}).Key("clear").OnClick(func() {
+			if l.busy || d.storage.clearing {
+				return
+			}
+			defer d.publishView()
+			d.confirm = d.tr("删除本机全部历史记录？")
+			d.confirmID = "history:clear-all"
+			d.confirmEntries = nil
+			d.confirmDesc = d.tr("将删除全部本机历史记录及应用管理的图片和文件。此操作无法撤销。源文件和接收目录中的文件会保留。")
+			d.confirmLabel = d.tr("确认清空")
+		})
+	}).Key("clear-history")
+}
+
+func (d *viewState) quickPanelSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	d.quickPanelShortcutSettings(k, cfg, save)
+	d.quickPanelPositionSettings(k, cfg, save)
+	d.floatingStackSettings(k, cfg, save)
+	d.actionCueSettings(k, cfg, save)
+	d.quickOpenSettings(k, cfg, save)
+	d.shortcutPermissionSettings(k)
+}
+
+func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	liveSettingsGroup(k, "shortcut", d.tr("全局快捷键"), func() {
+		d.quickPanelShortcutPresetRow(k, cfg, save)
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label: d.tr("双击修饰键打开快捷面板"),
+		}, nil, func() {
+			k.Select(desktopkit.SelectProps{
+				Label: d.tr("双击修饰键打开快捷面板"), Value: settingsValue(cfg.Desktop.QuickPanelDoubleTap, func(next string) {
+					if l.busy {
+						return
+					}
+					cfg.Desktop.QuickPanelDoubleTap = next
+					save()
+				}), Disabled: l.showBusy(),
+				Items: []desktopkit.SelectItem{
+					{Value: "", Label: d.tr("关闭")}, {Value: "alt", Label: "Option / Alt"},
+					{Value: "control", Label: "Ctrl"}, {Value: "meta", Label: "Command / Win / Super"},
+				},
+			})
+		}).Key("double-tap")
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("预览快捷面板"),
+			Description: d.tr("立即打开快捷面板查看当前外观与键盘交互。"),
+		}, nil, func() {
+			k.Button(d.tr("打开快捷面板"), desktopkit.ButtonProps{
+				Size:     desktopkit.SizeSmall,
+				Disabled: d.openQuickPanel == nil,
+			}).Key("open-quick-panel").OnClick(func() {
+				if d.openQuickPanel == nil {
+					return
+				}
+				defer d.publishView()
+				d.openQuickPanel()
+			})
+		}).Key("preview-quick-panel")
+	})
+}
+
+func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	if showQuickPanelPositionSetting {
+		liveSettingsGroup(k, "quick-panel-position", d.tr("显示位置"), func() {
+			posValue := cfg.Desktop.QuickPanelPositionOrDefault()
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label:       d.tr("弹出位置"),
+				Description: d.tr("选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。"),
+			}, nil, func() {
+				k.Select(desktopkit.SelectProps{
+					Label: d.tr("弹出位置"),
+					Value: settingsValue(posValue, func(next string) {
+						if l.busy {
+							return
+						}
+						posValue = next
+						cfg.Desktop.QuickPanelPosition = posValue
+						save()
+					}),
+					Disabled: l.showBusy(),
+					Items: []desktopkit.SelectItem{
+						{Value: quickpanel.PositionCenter, Label: d.tr("屏幕中央")},
+						{Value: quickpanel.PositionCursor, Label: d.tr("跟随鼠标")},
+						{Value: quickpanel.PositionCaret, Label: d.tr("跟随输入框")},
+					},
+				})
+			}).Key("quick-panel-position")
+		})
+	}
+}
+
+func (d *viewState) floatingStackSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	liveSettingsGroup(k, "floating-stack", d.tr("悬浮模式"), func() {
+		stackMode := cfg.Desktop.Stack.DisplayModeOrDefault()
+
+		d.renderStackModeSelector(k, func() string { return stackMode }, func(next string) {
+			if !l.busy {
+				stackMode = next
+				cfg.Desktop.Stack.DisplayMode = next
+				save()
+			}
+		})
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			interceptOn := cfg.Desktop.Stack.InterceptPasteOrDefault()
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label:       d.tr("临时接管系统粘贴键"),
+				Description: d.tr("悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"),
+			}, nil, func() {
+				k.Switch(settingsValue(interceptOn, func(next bool) {
+					if l.busy {
+						return
+					}
+					interceptOn = next
+					v := interceptOn
+					cfg.Desktop.Stack.InterceptPaste = &v
+					save()
+				}), desktopkit.SwitchProps{Disabled: l.showBusy()}).Key("stack-intercept-paste-switch")
+			}).Key("stack-intercept-paste")
+		}
+	})
+}
+
+func (d *viewState) actionCueSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	liveSettingsGroup(k, "action-cue", d.tr("动作轻提示"), func() {
+		cueOn := cfg.Desktop.Cue.EnabledOrDefault()
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("启用动作轻提示"),
+			Description: d.tr("匹配已启用的轻提示插件动作时，在屏幕下方弹出不抢占焦点的胶囊提示。"),
+		}, nil, func() {
+			k.Switch(settingsValue(cueOn, func(next bool) {
+				if l.busy {
+					return
+				}
+				cueOn = next
+				v := cueOn
+				cfg.Desktop.Cue.Enabled = &v
+				save()
+			}), desktopkit.SwitchProps{Disabled: l.showBusy()}).Key("cue-enabled-switch")
+		}).Key("cue-enabled")
+		d.actionCueDurationRow(k, cfg, cueOn, save)
+		cueKey := cfg.Desktop.Cue.Shortcut
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("临时触发快捷键"),
+			Description: d.tr("仅在轻提示可见期间临时生效，消失后立即释放。"),
+		}, nil, func() {
+			k.Select(desktopkit.SelectProps{
+				Label: d.tr("临时触发快捷键"),
+				Value: settingsValue(cueKey, func(next string) {
+					if l.busy {
+						return
+					}
+					cueKey = next
+					cfg.Desktop.Cue.Shortcut = cueKey
+					save()
+				}),
+				Disabled: l.showBusy() || !cueOn,
+				Items: []desktopkit.SelectItem{
+					{Value: "Space", Label: "Space"},
+					{Value: "Alt+Space", Label: "Alt+Space"},
+					{Value: "", Label: d.tr("关闭")},
+				},
+			}).Key("cue-shortcut-select")
+		}).Key("cue-shortcut")
+		allowLocal := cfg.Desktop.Cue.AllowLocalCopyOrDefault()
+		k.SettingsRow(desktopkit.SettingsRowProps{
+			Label:       d.tr("允许本机复制触发轻提示"),
+			Description: d.tr("默认仅对其他设备同步的内容弹出轻提示；开启后，声明支持本机复制的插件也会在复制时提示。"),
+			Dim:         !cueOn,
+		}, nil, func() {
+			k.Switch(settingsValue(allowLocal, func(next bool) {
+				if l.busy {
+					return
+				}
+				allowLocal = next
+				v := allowLocal
+				cfg.Desktop.Cue.AllowLocalCopy = &v
+				save()
+			}), desktopkit.SwitchProps{Disabled: l.showBusy() || !cueOn}).Key("cue-allow-local-switch")
+		}).Key("cue-allow-local")
+	})
+}
+
+func (d *viewState) quickOpenSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+	liveSettingsGroup(k, "quick-open", d.tr("快捷打开"), func() {
+		qo := &cfg.Desktop.QuickOpen
+		quickToggle := func(key, label, desc string, val bool, set func(bool)) {
+			v := val
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label:       d.tr(label),
+				Description: d.tr(desc),
+			}, nil, func() {
+				k.Switch(settingsValue(v, func(next bool) {
+					if l.busy {
+						return
+					}
+					v = next
+					set(v)
+					save()
+				}), desktopkit.SwitchProps{Disabled: l.showBusy()}).Key(key + "-switch")
+			}).Key(key)
+		}
+		quickToggle("qo-url", "网页链接", "收到其他设备同步的网页链接时，提示在默认浏览器中打开。", qo.URLOrDefault(), func(v bool) { qo.URL = &v })
+		quickToggle("qo-reveal", "在文件夹中显示", "收到文件或文件夹时，提示在系统文件管理器中定位。", qo.RevealOrDefault(), func(v bool) { qo.Reveal = &v })
+		quickToggle("qo-file", "打开文件", "收到安全类型的文件时，提示用系统默认应用直接打开。", qo.FileOrDefault(), func(v bool) { qo.File = &v })
+		quickToggle("qo-app", "应用深链", "收到白名单内的应用链接（如 VS Code、Obsidian）时提示打开。", qo.AppOrDefault(), func(v bool) { qo.App = &v })
+		quickToggle("qo-reveal-path", "本地路径文本", "收到本机存在的绝对路径文本时，提示在文件夹中显示。", qo.RevealPathOrDefault(), func(v bool) { qo.RevealPath = &v })
+		quickToggle("qo-email", "邮件地址", "收到邮箱地址时，提示调用默认邮件客户端写信。", qo.EmailOrDefault(), func(v bool) { qo.Email = &v })
+	})
+}
+
+func (d *viewState) quickPanelShortcutPresetRow(k desktopkit.Kit, cfg *config.Config, save func()) {
+	l := d.live
+
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("打开快捷面板"),
+		Description: d.tr("在常规模式运行时生效。切换后由托盘进程原子替换注册。"),
+	}, nil, func() {
+		if _, custom := cfg.Desktop.Shortcuts[desktopkeys.TogglePanel]; custom {
+			k.Button(d.tr("编辑快捷键"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Key("shortcut-settings").OnClick(func() {
+				defer d.publishView()
+				d.settings.Value = "shortcuts"
+			})
+			return
+		}
+		items := []desktopkit.SelectItem{
+			{Value: "Ctrl+Alt+V", Label: "Ctrl+Alt+V"},
+			{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
+			{Value: "Ctrl+`", Label: "Ctrl+`"},
+			{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},
+		}
+		if runtime.GOOS == "windows" {
+			items = append(items, desktopkit.SelectItem{Value: "Win+V", Label: "Win+V"})
+		}
+		items = append(items, desktopkit.SelectItem{Value: "", Label: d.tr("关闭")})
+		preset := cfg.Desktop.QuickPanelShortcutForPlatform()
+		k.Select(desktopkit.SelectProps{
+			Label: d.tr("全局快捷键"),
+			Value: settingsValue(preset, func(next string) {
+				if l.busy {
+					return
+				}
+				preset = next
+				cfg.Desktop.QuickPanelShortcut = preset
+				save()
+			}),
+			Disabled: l.showBusy(),
+			Items:    items,
+		})
+	}).Key("shortcut-select")
+}
+
+func (d *viewState) actionCueDurationRow(k desktopkit.Kit, cfg *config.Config, cueOn bool, save func()) {
+	l := d.live
+
+	durVal := strconv.Itoa(cfg.Desktop.Cue.DurationOrDefault())
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("显示时长"),
+		Description: d.tr("未悬停时自动消失前的倒计时长度。"),
+	}, nil, func() {
+		k.Select(desktopkit.SelectProps{
+			Label: d.tr("显示时长"),
+			Value: settingsValue(durVal, func(next string) {
+				if l.busy {
+					return
+				}
+				durVal = next
+				var ms int
+				if _, err := fmt.Sscanf(durVal, "%d", &ms); err == nil && ms >= config.MinCueDurationMS && ms <= config.MaxCueDurationMS {
+					cfg.Desktop.Cue.DurationMS = ms
+					save()
+				}
+			}),
+			Disabled: l.showBusy() || !cueOn,
+			Items: []desktopkit.SelectItem{
+				{Value: "3000", Label: d.tr("3 秒")},
+				{Value: "5000", Label: d.tr("5 秒")},
+				{Value: "8000", Label: d.tr("8 秒")},
+				{Value: "10000", Label: d.tr("10 秒")},
+				{Value: "15000", Label: d.tr("15 秒")},
+			},
+		}).Key("cue-duration-select")
+	}).Key("cue-duration")
 }
 
 func (d *viewState) requestRestart(restartService bool) {
 	if d.live.restartApp == nil || d.live.restarting {
 		return
 	}
+	defer d.publishView()
 	l := d.live
 	l.restarting = true
 	l.message = ""

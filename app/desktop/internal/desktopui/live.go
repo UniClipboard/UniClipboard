@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+	"weak"
 
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
@@ -54,7 +55,7 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 func (s *Desktop) SetInitialWorkspace(page, layout, selected string) {
 	switch page {
 	case "history", "devices", "audit", "plugins", "settings":
-		s.d.page = page
+		s.d.setWorkspace(page)
 	}
 	if layout == "grid" || layout == "list" {
 		s.d.layout = layout
@@ -68,18 +69,27 @@ func (s *Desktop) SetTextClipboard(copyText func(string) error) {
 	s.d.about.copyText = copyText
 }
 
-func (s *Desktop) View(c *ui.Context) {
+func (s *Desktop) View() {
+	c := ui.Current()
 	d := s.d
-	d.view(c)
-	benchNotifyView(d)
-	// An empty result is ready only after the service's first successful
-	// response. The initial placeholder has the same empty entries slice.
-	if s.firstHistoryFrame != nil && d.page == "history" && d.live.connected && s.HistoryReady() &&
-		d.live.displayedKey == d.liveQueryKey() && !c.WindowHidden() {
-		ready := s.firstHistoryFrame
-		s.firstHistoryFrame = nil
-		ready()
+	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		if s.firstHistoryFrame != nil && d.page == "history" && d.live.connected && s.HistoryReady() &&
+			d.live.displayedKey == d.liveQueryKey() && !c.WindowHidden().Peek() {
+			ready := s.firstHistoryFrame
+			s.firstHistoryFrame = nil
+			ready()
+		}
+	})
+}
+
+func (d *viewState) applyLive() {
+	d.live.poll(d)
+	if d.pendingCountChanged != nil && len(d.pending) != d.lastPendingCount {
+		d.lastPendingCount = len(d.pending)
+		d.pendingCountChanged(d.lastPendingCount)
 	}
+	benchNotifyView(d)
+	d.publishView()
 }
 
 // HistoryReady reports whether the view has applied an authoritative history page.
@@ -101,14 +111,14 @@ func (s *Desktop) SetPreferredLanguages(langs []string) {
 
 // SetWindowToolbar binds host controls and the frame value used by this GUI.
 // Call on the view thread before the first frame. A nil slot uses native controls.
-func (s *Desktop) SetWindowToolbar(systemFrame bool, trailing func(*ui.Context)) {
+func (s *Desktop) SetWindowToolbar(systemFrame bool, trailing func()) {
 	s.d.windowFrame = &systemFrame
 	s.d.toolbarTrailing = trailing
 }
 
 // SetWindowChrome configures dynamic leading/trailing host caption controls, exact toolbar
 // width budgets, and root window corner/border framing.
-func (s *Desktop) SetWindowChrome(leading func(*ui.Context), leadingWidth, trailingWidth float32, decorate func(*ui.Context, ui.Element, float32, bool)) {
+func (s *Desktop) SetWindowChrome(leading func(), leadingWidth, trailingWidth float32, decorate func(ui.Element, float32, bool)) {
 	s.d.toolbarLeading = leading
 	s.d.hostLeadingW = leadingWidth
 	s.d.hostTrailingW = trailingWidth
@@ -121,18 +131,18 @@ func (s *Desktop) SetWindowCornerRadius(fn func() float32) {
 	s.d.windowCornerRadius = fn
 }
 
-func (d *viewState) leadingToolbar(c *ui.Context) func() {
+func (d *viewState) leadingToolbar() func() {
 	if d.toolbarLeading == nil {
 		return nil
 	}
-	return func() { d.toolbarLeading(c) }
+	return func() { d.toolbarLeading() }
 }
 
-func (d *viewState) trailingToolbar(c *ui.Context) func() {
+func (d *viewState) trailingToolbar() func() {
 	if d.toolbarTrailing == nil {
 		return nil
 	}
-	return func() { d.toolbarTrailing(c) }
+	return func() { d.toolbarTrailing() }
 }
 
 func (s *Desktop) Close() {
@@ -164,6 +174,9 @@ func (s *Desktop) SetMigrationOpener(open func()) { s.d.live.openMigration = ope
 // tray-owned service. The host reports failures to a still-open GUI.
 func (s *Desktop) SetRestarter(restart func(restartService bool, done func(error))) {
 	s.d.live.restartApp = restart
+	if s.d.workspaceLayout != nil {
+		s.d.publishView()
+	}
 }
 
 // SetServiceStopper delegates stopping the active unicd service and quitting
@@ -177,10 +190,12 @@ type liveState struct {
 	copyFallback           func(context.Context, string) error
 	closeClipboardFallback func()
 
-	wakeMu       sync.Mutex
-	wakeServices ui.Services
-	wakeTimer    *time.Timer
-	wakeDue      time.Time
+	wakeMu      sync.Mutex
+	wakeContext weak.Pointer[ui.Context]
+	wakeApply   func()
+	wakePosted  bool
+	wakeTimer   *time.Timer
+	wakeDue     time.Time
 
 	openMigration                              func()
 	restartApp                                 func(restartService bool, done func(error))
@@ -657,6 +672,11 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				l.serviceID = statusID
 				l.readError = ""
 				if historyChanged {
+					first, _ := d.list.VisibleRange()
+					var anchor string
+					if !queryChanged && first >= 0 && first < len(d.entries) {
+						anchor = d.entries[first].id
+					}
 					l.appliedSerial++
 					l.connected = true
 					l.loaded = true
@@ -726,6 +746,9 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						drop := len(d.entries) - historyWindowLimit
 						d.entries = slices.Clone(d.entries[drop:])
 						offset += drop
+					}
+					if anchor != "" && (first >= len(d.entries) || d.entries[first].id != anchor) {
+						d.list.AnchorNextLayout(anchor)
 					}
 					l.windowOffset = offset
 					l.checkpoints = points
@@ -1328,11 +1351,20 @@ func (d *viewState) mutateWithinOnSuccess(work func(context.Context) error, succ
 		}
 	}, budget) {
 		l.stopBusy()
+		return
 	}
+	l.scheduleWake(d)
 }
 func (d *viewState) markDockCopied(id string) {
 	d.dockCopiedID = id
-	d.dockCopiedUntil = time.Now().Add(1500 * time.Millisecond)
+	now := time.Now()
+	d.live.wakeMu.Lock()
+	window := d.live.wakeContext.Value()
+	d.live.wakeMu.Unlock()
+	if window != nil {
+		now = window.Now()
+	}
+	d.dockCopiedUntil = now.Add(1500 * time.Millisecond)
 }
 func (d *viewState) useEntry() {
 	cur := d.current()

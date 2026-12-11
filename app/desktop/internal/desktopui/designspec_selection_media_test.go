@@ -60,10 +60,11 @@ func runQuickPanelSelectionMediaCell(
 	p, releaseFetch := newQuickPanelMediaFixture(t, theme, locale, imageGrid)
 	defer releaseFetch()
 
-	tt := ui.NewTesterWith(p.panel, vp.Width, vp.Height, ui.TesterOptions{
+	tt := ui.NewTesterWith(p.panel, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 		Dark:        theme == "dark",
 		Preferences: ui.Preferences{ReduceMotion: true},
 	})
+	defer tt.Close()
 	if scale != 1 {
 		tt.SetScale(scale)
 	}

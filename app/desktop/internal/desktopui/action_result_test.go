@@ -272,7 +272,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	live.message = ""
 	live.readError = ""
 
-	tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	tt.Advance(300 * time.Millisecond)
 	if snapDir := os.Getenv("UNIC_GRID_SNAP_DIR"); snapDir != "" {
@@ -318,6 +318,8 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 		t.Fatal("present dialog stayed open or retained QR bitmap after close")
 	}
 
+	tt.Close()
+
 	// 1b. Wormhole URL with #fragment keeps the full link and shows QR code by default.
 	d.runHistoryAction("code", "unic.wormhole/share")
 	req = <-reqs
@@ -332,7 +334,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	live.message = ""
 	live.readError = ""
 	d.theme = "light"
-	ttLight := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: false})
+	ttLight := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: false})
 	ttLight.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	ttLight.Advance(300 * time.Millisecond)
 	if _, ok := ttLight.AccessByRole(ui.RoleImage, "链接二维码"); !ok {
@@ -351,6 +353,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 			}
 		}
 	}
+	ttLight.Close()
 	d.theme = "dark"
 	d.actionResult = actionResultState{}
 
@@ -364,7 +367,7 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 	live.nextRefresh = time.Now().Add(time.Hour)
 	live.message = ""
 	live.readError = ""
-	ttLocal := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
+	ttLocal := ui.NewTesterWith((&Desktop{d: d}).View, 1180, 760, ui.TesterOptions{Dark: true})
 	ttLocal.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	ttLocal.Advance(300 * time.Millisecond)
 	if ttLocal.HasText("使用手机扫码打开链接") {
@@ -377,6 +380,8 @@ func TestHistoryActionPostActionsDesktop(t *testing.T) {
 		t.Fatalf("loopback URL missing Open Link button: %v", ttLocal.Texts())
 	}
 	d.actionResult = actionResultState{}
+
+	ttLocal.Close()
 
 	// 2. present-only (no copy): passes Apply=false, opens modal without copied badge, QR code, or Open Link for non-URL text.
 	d.runHistoryAction("code", "example.translate/zh")

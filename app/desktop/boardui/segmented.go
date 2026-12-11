@@ -3,6 +3,7 @@ package boardui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,15 +15,15 @@ type SegmentedItem struct {
 
 // SegmentedProps is the fixed source single-select group. Variant is solid or plain.
 type SegmentedProps struct {
-	Value          *string
+	Value          *ui.Signal[string]
 	Items          []SegmentedItem
 	Label, Variant string
 	Disabled       bool
 }
 
-// SegmentedControl delegates arrows, Home/End and Tab to FocusGroup. ButtonBase
-// owns Enter/Space. Arrow navigation alone does not commit or clear selection.
-func (k Kit) SegmentedControl(c *ui.Context, p SegmentedProps) ui.Element {
+// SegmentedControl delegates keyboard focus movement to FocusGroup and commits
+// a selection on native ButtonBase activation.
+func (k Kit) SegmentedControl(p SegmentedProps) ui.Element {
 	if p.Value == nil {
 		panic("boardui: SegmentedControl requires Value")
 	}
@@ -30,67 +31,79 @@ func (k Kit) SegmentedControl(c *ui.Context, p SegmentedProps) ui.Element {
 		panic("boardui: unsupported Segmented variant")
 	}
 	plain := p.Variant == "plain"
-	track := ui.Row(c).Label(p.Label).Role(ui.RoleGroup).FocusGroup(ui.Horizontal).AlignItems(ui.Start).Gap(2).Radius(10)
+	track := ui.Row().Label(p.Label).Role(ui.RoleGroup).FocusGroup(ui.Horizontal).
+		Style(s.Align(s.Start), s.Gap(2), s.Radius(10))
 	if !plain {
-		track.Padding(4).Background(k.Color("segmented-control-background"))
+		track.Style(s.Padding(4), s.Background(k.Color("segmented-control-background")))
+	}
+	firstEnabled := -1
+	for i, item := range p.Items {
+		if !item.Disabled {
+			firstEnabled = i
+			break
+		}
 	}
 	track.Children(func() {
-		rows := make([]ui.Element, len(p.Items))
-		selectedIndex := -1
-		firstEnabled := -1
-		for i, it := range p.Items {
-			rows[i] = ui.ButtonBase(c.Key(it.Value)).Role(ui.RoleToggleButton).Label(it.Label).Disabled(p.Disabled || it.Disabled).DimDisabled(false).AlignItems(ui.Center).Justify(ui.Center).Padding(4, 10).Radius(6).MinWidth(0)
-			if firstEnabled < 0 && !it.Disabled {
-				firstEnabled = i
-			}
-			if rows[i].Clicked() && !p.Disabled && !it.Disabled {
-				*p.Value = it.Value
-			}
-		}
-		for i, it := range p.Items {
-			if *p.Value == it.Value {
-				selectedIndex = i
-			}
-		}
-		for i, it := range p.Items {
-			e := rows[i]
-			selected := i == selectedIndex
-			entry := selected || selectedIndex < 0 && i == firstEnabled
-			e.Checked(selected).TabStop(entry)
-			style, ink := "body-regular", "text-secondary"
-			if selected {
-				style, ink = "body-medium", "text-primary"
-			} else if e.Hovered() {
-				ink = "text-primary"
-			}
-			dressType(e, style)
-			e.TextColor(k.Color(ink)).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(0)
-			if p.Disabled || it.Disabled {
-				e.Opacity(.5)
-			}
-			e.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1), Colors: true})
-			e.Children(func() {
-				if selected && !plain {
-					// Native matched geometry preserves the source's shared sliding
-					// surface across item parents, including different label widths.
-					thumb := ui.Box(c.Key("selection")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(6).Background(k.Color("segmented-control-selected-background")).AccessHidden(true)
-					k.shadows(thumb, "2xs")
-					thumb.Transition(ui.ElementTransition{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1), Position: true, Size: true, Match: segmentedSurface{track.ID()}})
+		for i, item := range p.Items {
+			selected := func() bool { return p.Value.Get() == item.Value }
+			disabled := p.Disabled || item.Disabled
+			e := ui.ButtonBase().Key(item.Value).Role(ui.RoleToggleButton).Label(item.Label).
+				Disabled(disabled).DimDisabled(false).Checked(selected).
+				Style(s.Align(s.Center), s.Justify(s.Center), s.Padding(4, 10), s.Radius(6), s.MinWidth(0),
+					s.TextColor(k.Color("text-secondary")),
+					s.Hover(s.TextColor(k.Color("text-primary"))), s.Checked(s.TextColor(k.Color("text-primary"))),
+					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1)}, Colors: true})).
+				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(0)
+			e.OnClick(func() {
+				if p.Value.Peek() != item.Value {
+					p.Value.Set(item.Value)
+					track.SetChanged()
 				}
-				ui.Row(c.Key("content")).AlignItems(ui.Center).ZIndex(1).Children(func() {
-					if it.Leading != nil {
-						it.Leading(16)
-					} else if it.Icon != "" {
-						ui.Icon(c.Key("icon"), IconSVG(it.Icon)).Size(16, 16).AccessHidden(true)
-					}
-					if !it.IconOnly {
-						k.Text(c.Key("label"), it.Label, style).TextColor(k.Color(ink)).SingleLine()
-					}
-				})
 			})
+			ui.Effect(func() {
+				stop := selected()
+				if !stop && i == firstEnabled {
+					active := p.Value.Get()
+					stop = true
+					for _, candidate := range p.Items {
+						stop = stop && candidate.Value != active
+					}
+				}
+				e.TabStop(stop)
+			})
+			if disabled {
+				e.Style(s.Opacity(.5))
+			}
+			e.Children(func() { k.segmentedItemContents(plain, selected, track, item) })
 		}
 	})
 	return track
 }
 
-type segmentedSurface struct{ Group uint64 }
+func (k Kit) segmentedItemContents(plain bool, selected func() bool, track ui.Element, item SegmentedItem) {
+	if !plain {
+		ui.Show(selected, func() {
+			ui.Box().Key("selection").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Radius(6), s.Background(k.Color("segmented-control-selected-background")), k.shadowStyle("2xs"),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1)},
+					Position: true, Size: true, Match: segmentedSurface{track}})).AccessHidden(true)
+		})
+	}
+	ui.Row().Key("content").Style(s.Align(s.Center), s.ZIndex(1)).Children(func() {
+		if item.Leading != nil {
+			item.Leading(16)
+		} else if item.Icon != "" {
+			ui.Icon(IconSVG(item.Icon)).Key("icon").Style(controlSize(16, 16)).AccessHidden(true)
+		}
+		if !item.IconOnly {
+			ui.Text(item.Label).Key("label").Style(s.NoWrap(true), s.Ellipsis("…"), s.Dynamic(func() s.Attr {
+				if selected() {
+					return typeStyle("body-medium")
+				}
+				return typeStyle("body-regular")
+			}))
+		}
+	})
+}
+
+type segmentedSurface struct{ Group ui.Element }

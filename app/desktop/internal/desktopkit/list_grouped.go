@@ -1,6 +1,9 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type ListGroup struct {
 	ID    string
@@ -35,7 +38,8 @@ type GroupedListProps struct {
 	Groups   []ListGroup
 	Items    []ItemListItem
 	// Menu 为选区（或被右键且未选中的那一行）的右键菜单；选中的条目读 st.MenuChosen。
-	Menu func(ids []string) []MenuEntry
+	Menu    func(ids []string) []MenuEntry
+	OnEvent func()
 	// Footer 画在最后一行之后（加载指示/提示）；近似为列表下方固定的一条，不随行滚动。
 	Footer func()
 }
@@ -49,7 +53,7 @@ const (
 )
 
 // GroupedList 是分组的长列表（历史列表）。返回列表元素（含 Footer 的外壳），可设 .Grow(1)。
-func (k Kit) GroupedList(c *ui.Context, st *ListState, p GroupedListProps) ui.Element {
+func (k Kit) GroupedList(st *ListState, p GroupedListProps) ui.Element {
 	lk := k.listLook()
 	var (
 		ids     []string
@@ -110,13 +114,12 @@ func (k Kit) GroupedList(c *ui.Context, st *ListState, p GroupedListProps) ui.El
 	if p.Viewport == nil {
 		loLoaded, hiLoaded = 0, 0
 	}
-	st.vpCommands(p.Viewport)
 
 	cardMode := len(p.Items) > 0 && p.Items[0].CardRow
-	shell := ui.Column(c)
+	shell := ui.Column()
 	shell.Children(func() {
-		list := k.runList(c, st, listRun{
-			label: p.Label, ids: ids, multi: true, cardMode: cardMode, menu: p.Menu,
+		list := k.runList(st, listRun{
+			label: p.Label, ids: ids, multi: true, cardMode: cardMode, menu: p.Menu, onEvent: p.OnEvent,
 			header: func(i int) bool { return i >= 0 && i < len(kinds) && kinds[i] == glHeader },
 			text: func(i int) string {
 				if it := itemAt[i]; it >= 0 {
@@ -132,39 +135,40 @@ func (k Kit) GroupedList(c *ui.Context, st *ListState, p GroupedListProps) ui.El
 				return abs[r]
 			},
 			row: func(r ui.ListRow, i int) {
-				switch kinds[i] {
-				case glHeader:
-					if cardMode {
-						k.cardGroupHeader(r.Context, p.Groups[groupAt[i]])
-					} else {
-						k.groupHeader(r.Context, p.Groups[groupAt[i]])
-					}
-				case glHole:
-					ui.Box(r.Context).Height(lk.rowH)
-				default:
-					item := p.Items[itemAt[i]]
-					var el ui.Element
-					if item.CardRow {
-						el = k.l1ListRow(r.Context, r, item, st.menuOpen)
-					} else {
-						el = k.GroupedListRow(r, item, st.sel.Len() > 1)
-					}
-					if el.Hovered() {
-						st.hoverID = item.ID
-					}
-				}
+				k.renderGroupedListRow(p, cardMode, lk, kinds, groupAt, itemAt, st, r, i)
 			},
 		})
+		st.vpCommands(p.Viewport)
 		// Reserve a separate right gutter for the overlay scrollbar.
-		list.Grow(1).Padding(0, lk.cellPadX+12, 0, lk.cellPadX)
+		list.Style(style.Grow(1)).Style(style.Padding(0, lk.cellPadX+12, 0, lk.cellPadX))
 		if lk.rowGap > 0 {
-			list.Gap(lk.rowGap)
+			list.Style(style.Gap(lk.rowGap))
 		}
 		if p.Footer != nil {
-			k.GroupedListFooter(c, p.Footer)
+			k.GroupedListFooter(p.Footer)
 		}
 	})
-	return shell.Grow(1)
+	return shell.Style(style.Grow(1))
+}
+
+func (k Kit) renderGroupedListRow(p GroupedListProps, cardMode bool, lk listLook, kinds []glRowKind, groupAt, itemAt []int, st *ListState, r ui.ListRow, i int) {
+	switch kinds[i] {
+	case glHeader:
+		if cardMode {
+			k.cardGroupHeader(p.Groups[groupAt[i]])
+		} else {
+			k.groupHeader(p.Groups[groupAt[i]])
+		}
+	case glHole:
+		ui.Box().Style(style.Height(lk.rowH))
+	default:
+		item := p.Items[itemAt[i]]
+		if item.CardRow {
+			k.l1ListRow(r, item, st)
+		} else {
+			k.GroupedListRow(r, item, st.sel.Len() > 1).OnHover(func(in bool) { st.trackHover(item.ID, in) })
+		}
+	}
 }
 
 // vpCommands 处理窗口化命令：新查询重置、回到顶部、定位到条目。
@@ -175,73 +179,71 @@ func (s *ListState) vpCommands(vp *HistoryWindowViewport) {
 	if vp.ResetKey != s.vpReset {
 		s.vpReset = vp.ResetKey
 		s.cur = -1
-		s.list.ScrollTo(0, ui.Start)
+		s.ScrollToTop()
 	}
 	if vp.ScrollToTop != s.vpTop {
 		s.vpTop = vp.ScrollToTop
-		s.list.ScrollTo(0, ui.Start)
+		s.ScrollToTop()
 	}
 	if vp.Reveal != "" && vp.Reveal != s.vpReveal {
 		s.vpReveal = vp.Reveal
-		if r, ok := s.rowOf[vp.Reveal]; ok {
-			s.list.ScrollIntoView(r)
-		}
+		s.ScrollTo(vp.Reveal)
 	} else if vp.Reveal == "" {
 		s.vpReveal = ""
 	}
 }
 
 // groupHeader 画分组标题：粗体标题 + 次要详情，右侧对齐的计数文字；底色不透明以便粘性停靠。
-func (k Kit) groupHeader(c *ui.Context, g ListGroup) {
+func (k Kit) groupHeader(g ListGroup) {
 	lk := k.listLook()
-	h := ui.Row(c).AlignItems(ui.Center).Gap(8).Height(lk.headerH).Padding(0, lk.padX).Background(k.surfaceSolid())
+	h := ui.Row().Style(style.Align(style.Center), style.Gap(8), style.Height(lk.headerH), style.Padding(0, lk.padX), style.Background(k.surfaceSolid()))
 	h.Role(ui.RoleNone)
 	h.Children(func() {
-		ui.Text(c, g.Title).FontSize(lk.titleSize - 1).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+		ui.Text(g.Title).Style(style.FontSize(lk.titleSize-1), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 		if g.Detail != "" {
-			ui.Text(c, g.Detail).FontSize(lk.metaSize).TextColor(k.Color("text-secondary")).SingleLine()
+			ui.Text(g.Detail).Style(style.FontSize(lk.metaSize), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if g.Trailing != "" {
 			col := k.Color("text-secondary")
 
-			ui.Text(c, g.Trailing).FontSize(lk.metaSize).TextColor(col).SingleLine()
+			ui.Text(g.Trailing).Style(style.FontSize(lk.metaSize), style.TextColor(col), style.SingleLine(true))
 		}
 	})
 }
 
 // cardGroupHeader renders the quieter sticky day header aligned with L1 floating card rows.
-func (k Kit) cardGroupHeader(c *ui.Context, g ListGroup) {
-	h := ui.Row(c).AlignItems(ui.Center).Gap(7).Height(30).Padding(0, 14).Background(k.surfaceSolid())
+func (k Kit) cardGroupHeader(g ListGroup) {
+	h := ui.Row().Style(style.Align(style.Center), style.Gap(7), style.Height(30), style.Padding(0, 14), style.Background(k.surfaceSolid()))
 	h.Role(ui.RoleNone)
 	h.Children(func() {
-		ui.Text(c, g.Title).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+		ui.Text(g.Title).Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 		if g.Detail != "" {
-			ui.Text(c, g.Detail).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
+			ui.Text(g.Detail).Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
 		}
-		ui.Spacer(c)
+		ui.Spacer()
 		if g.Trailing != "" {
-			ui.Text(c, g.Trailing).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
+			ui.Text(g.Trailing).Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
 		}
 	})
 }
 
 func (k Kit) GroupedListRow(r ui.ListRow, item ItemListItem, multi bool) ui.Element {
 	sp := listRowSpec{title: item.Title, subtitle: item.Subtitle, mono: item.Monospace,
-		highlight: item.Highlight, leading: item.Leading, trailing: item.Trailing, first: r.Index == 0}
+		highlight: item.Highlight, leading: item.Leading, trailing: item.Trailing, first: r.Index() == 0}
 
 	// 分组头紧邻的第一行不画分隔线。
 	{
 		sp.first = true
 	}
-	return k.listRow(r.Context, r, sp)
+	return k.listRow(r, sp)
 }
 
 // GroupedListFooter 是最后一行之后的内容（加载指示/提示），居中的小号次要文字区。
-func (k Kit) GroupedListFooter(c *ui.Context, body func()) ui.Element {
+func (k Kit) GroupedListFooter(body func()) ui.Element {
 	lk := k.listLook()
-	f := ui.Row(c).Justify(ui.Center).AlignItems(ui.Center).Padding(8, 16).Shrink(0)
-	f.TextColor(k.Color("text-secondary")).FontSize(lk.metaSize)
+	f := ui.Row().Style(style.Justify(style.Center), style.Align(style.Center), style.Padding(8, 16), style.NoShrink(true))
+	f.Style(style.TextColor(k.Color("text-secondary"))).Style(style.FontSize(lk.metaSize))
 	f.Children(body)
 	return f
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -22,30 +23,27 @@ func scenarioStatesEndToEnd(t *testing.T) {
 				}
 				k := boardui.Kit{Dark: dark}
 				count := 0
-				text := "中文 日本語 한국어 🙂"
-				role := "member"
-				open := false
-				view := func(c *ui.Context) {
-					k.Apply(c)
-					ui.Column(c).Fill().Padding(24).Gap(8).Background(boardui.Token(dark, "background-full")).Children(func() {
+				text := ui.NewSignal("中文 日本語 한국어 🙂")
+				role := ui.NewSignal("member")
+				open := ui.NewSignal(false)
+				view := func() {
+					k.Apply()
+					ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(8), s.Background(boardui.Token(dark, "background-full"))).Children(func() {
 						for _, size := range []string{"medium", "small", "xs"} {
 							for _, variant := range []string{"primary", "secondary", "ghost", "danger"} {
 								id := size + "-" + variant
-								c.Key(id)
-								ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-									if k.Button(c, id, boardui.ButtonProps{Size: size, Variant: variant}).Clicked() {
-										count++
-									}
-									k.Button(c, "", boardui.ButtonProps{Size: size, Variant: variant, Icon: "settings", Label: "Add " + id})
-									k.Button(c, "Disabled "+id, boardui.ButtonProps{Size: size, Variant: variant, Disabled: true})
+								ui.Row().Key(id).Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+									k.Button(id, boardui.ButtonProps{Size: size, Variant: variant}).OnClick(func() { count++ })
+									k.Button("", boardui.ButtonProps{Size: size, Variant: variant, Icon: "settings", Label: "Add " + id})
+									k.Button("Disabled "+id, boardui.ButtonProps{Size: size, Variant: variant, Disabled: true})
 								})
 							}
 						}
-						k.Input(c, &text, boardui.InputProps{Label: "Gallery input", Description: "Mixed-script text", Size: "small"})
-						k.Select(c, boardui.SelectProps{Label: "Gallery select", Value: &role, Open: &open, Size: "sm", Items: []boardui.SelectItem{{Value: "member", Label: "Member"}, {Value: "blocked", Label: "Blocked", Disabled: true}, {Value: "admin", Label: "Admin"}}})
+						k.Input(text, boardui.InputProps{Label: "Gallery input", Description: "Mixed-script text", Size: "small"})
+						k.Select(boardui.SelectProps{Label: "Gallery select", Value: role, Open: open, Size: "sm", Items: []boardui.SelectItem{{Value: "member", Label: "Member"}, {Value: "blocked", Label: "Blocked", Disabled: true}, {Value: "admin", Label: "Admin"}}})
 					})
 				}
-				tt := ui.NewTesterWith(view, 1000, 760, ui.TesterOptions{Dark: dark})
+				tt := ui.NewTester(view, 1000, 760)
 				tt.SetLocale("en-US")
 				tt.SetScale(scale)
 				capture(t, tt, name+"-default")
@@ -61,14 +59,14 @@ func scenarioStatesEndToEnd(t *testing.T) {
 							t.Fatalf("disabled %s exposed enabled", id)
 						}
 						mustAccess(t, tt, ui.RoleButton, "Add "+id)
-						x, y := a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2
-						tt.Move(x, y)
+						point := ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2}
+						tt.MoveTo(point)
 						tt.Advance(200 * time.Millisecond)
 						capture(t, tt, name+"-"+id+"-hover")
-						tt.Press(x, y)
+						tt.Press(point, 0)
 						tt.Advance(220 * time.Millisecond)
 						capture(t, tt, name+"-"+id+"-pressed")
-						tt.Release(x, y)
+						tt.Release(point)
 						tt.Advance(420 * time.Millisecond)
 					}
 				}
@@ -79,8 +77,8 @@ func scenarioStatesEndToEnd(t *testing.T) {
 				mustClick(t, tt, "Gallery select")
 				tt.Key(0, ui.KeyEnd)
 				tt.Key(0, ui.KeyEnter)
-				if role != "admin" {
-					t.Fatalf("disabled skip/End selection=%s", role)
+				if role.Peek() != "admin" {
+					t.Fatalf("disabled skip/End selection=%s", role.Peek())
 				}
 				tt.Key(0, ui.KeyTab)
 				capture(t, tt, name+"-focus")

@@ -3,29 +3,36 @@ package desktopkit
 import (
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // ListState 是一个列表实例的持久状态（放在应用/视图状态里，每个列表一个，不要共用）。
-// 选中集合按条目 id 保存；每帧的交互结果通过访问器读取（immediate-mode，无回调）。
+// 选中集合按条目 id 保存。OnEvent 回调可以通过访问器读取本次交互结果。
 type ListState struct {
 	tableWidth        float32
 	tableColumnWidths map[string]float32
-	list              ui.ListState
+	tableLayout       *ui.Signal[ui.TableLayout]
+	scrollRow         func(int, style.Alignment)
+	visibleRows       func() (int, int)
+	mountRevision     uint64
+	scroll            *ui.ScrollState
+	cursor            *ui.Signal[string]
+	onEvent           func()
+	gridLayout        bool
 	grid              gridSel
-	sel               ui.Selection[string]
-	cur               int // 键盘移动的起点行（ui.ListState.Selected）
+	sel               *ui.Set[string]
+	cur               int // 键盘移动的起点行
 
 	ids   []string       // 当前帧 行号 -> 条目 id（分组头/占位行为 ""）
 	rowOf map[string]int // id -> 行号
 	// Resolve explicit selections again when the next frame builds its row index.
 	pendingSelection []string
 
-	// 本帧事件。
+	// 本次交互事件。
 	changed    bool
 	prevSel    string
 	clicked    string
@@ -38,8 +45,7 @@ type ListState struct {
 	menuIDs    []string
 	menuB      bool
 	hoverID    string
-	menuOpen   bool
-	menuTarget []string
+	menuOpen   *ui.Signal[bool]
 	endReached bool
 	endWas     bool
 	first      int // 可见区间（绝对序号，含 viewport.Offset）
@@ -54,8 +60,12 @@ type ListState struct {
 	vpReveal string
 
 	// 待生效的滚动命令：在下一帧列表/网格构建完当前帧的行索引后执行，避免使用上一帧的旧 rowOf。
-	pendingScrollTop bool
-	pendingScrollID  string
+	pendingScrollID string
+	scrollIssued    uint64
+	pendingAnchor   string
+	anchorIssued    uint64
+	anchorAdjusted  uint64
+	anchorElement   ui.Element
 }
 
 // ListNav 是窗口化列表请求的翻页方向（HistoryWindowViewport.onNavigate）。
@@ -69,16 +79,17 @@ const (
 
 // Selection 返回选中的条目 id（按列表顺序；未加载的选中项排在最后）。
 func (s *ListState) Selection() []string {
+	s.init()
 	var out []string
 	seen := map[string]bool{}
 	for _, id := range s.ids {
-		if id != "" && s.sel.Has(id) && !seen[id] {
+		if id != "" && s.sel.PeekHas(id) && !seen[id] {
 			out = append(out, id)
 			seen[id] = true
 		}
 	}
 	var rest []string
-	for id := range s.sel.All() {
+	for _, id := range s.sel.PeekKeys() {
 		if !seen[id] {
 			rest = append(rest, id)
 		}
@@ -96,18 +107,22 @@ func (s *ListState) Hovered(grid bool) string {
 }
 
 // Has 报告 id 是否被选中。
-func (s *ListState) Has(id string) bool { return s.sel.Has(id) }
+func (s *ListState) Has(id string) bool {
+	s.init()
+	return s.sel.Has(id)
+}
 
 // Select 以 ids 替换选中集合（最后一个已加载的条目成为键盘起点）。不计入 Changed。
 func (s *ListState) Select(ids ...string) {
-	s.sel.Clear()
-	for _, id := range ids {
-		s.sel.Add(id)
-	}
+	s.init()
+	s.sel.Replace(ids...)
 	s.cur = s.selectionRow(ids)
-	clear(s.pendingSelection)
 	s.pendingSelection = append(s.pendingSelection[:0], ids...)
 	s.prevSel = s.selKey()
+	s.cursor.Set("")
+	if len(ids) > 0 {
+		s.cursor.Set(ids[len(ids)-1])
+	}
 }
 
 func (s *ListState) selectionRow(ids []string) int {
@@ -132,16 +147,16 @@ func (s *ListState) applyPendingSelection() bool {
 // Changed 报告本帧选中集合是否变化（点击、键盘）。
 func (s *ListState) Changed() bool { return s.changed }
 
-// Clicked 返回本帧被主点击的条目 id（即使该条目本已选中）。
+// Clicked 返回本次交互中被主点击的条目 id（即使该条目本已选中）。
 func (s *ListState) Clicked() (string, bool) { return s.clicked, s.clickedB }
 
-// Activated 返回本帧被激活（Enter 或双击）的条目 id。
+// Activated 返回本次交互中被激活（Enter 或双击）的条目 id。
 func (s *ListState) Activated() (string, bool) { return s.activated, s.activatedB }
 
-// DeleteRequested 返回本帧按下平台删除键时的选中集合。
+// DeleteRequested 返回本次按下平台删除键时的选中集合。
 func (s *ListState) DeleteRequested() ([]string, bool) { return s.deleted, s.deletedB }
 
-// MenuChosen 返回本帧右键菜单选中的条目 id 与作用的选中集合。
+// MenuChosen 返回本次右键菜单选中的条目 id 与作用的选中集合。
 func (s *ListState) MenuChosen() (id string, ids []string, ok bool) {
 	return s.menuPick, s.menuIDs, s.menuB
 }
@@ -160,8 +175,16 @@ func (s *ListState) MoveRequest() ListNav { return s.move }
 
 // ScrollToTop 将列表/网格滚动到最顶部（包含首个分组头）。
 func (s *ListState) ScrollToTop() {
-	s.pendingScrollTop = true
-	s.pendingScrollID = ""
+	s.init()
+	s.pendingScrollID, s.pendingAnchor = "", ""
+	s.scroll.ScrollTo(0, 0)
+}
+
+// AnchorNextLayout restores an item to the top when the collection is
+// rebuilt with new pages. Scrolling the old layout would use its old index.
+func (s *ListState) AnchorNextLayout(id string) {
+	s.pendingAnchor, s.anchorIssued, s.anchorAdjusted = id, 0, 0
+	s.anchorElement = ui.Element{}
 }
 
 // ScrollTo 把条目 id 滚到可见（在列表/网格构建完当前帧的行索引后执行，同时支持列表和网格）。
@@ -169,30 +192,32 @@ func (s *ListState) ScrollTo(id string) {
 	if id == "" {
 		return
 	}
-	s.pendingScrollTop = false
-	s.pendingScrollID = id
+	s.pendingScrollID, s.scrollIssued = id, 0
+	s.applyPendingScroll()
 }
 
-func (s *ListState) applyPendingScroll(rowOfID func(string) (int, bool)) {
-	if s.pendingScrollTop {
-		s.pendingScrollTop = false
-		s.pendingScrollID = ""
-		s.list.ScrollTo(0, ui.Start)
+func (s *ListState) rowForID(id string) (int, bool) {
+	row, ok := s.rowOf[id]
+	if ok && s.gridLayout {
+		return s.grid.rowOf[row], true
+	}
+	return row, ok
+}
+
+// A data or selection change can replace the collection before a requested
+// scroll is presented. Keep the request until the target reaches the viewport.
+func (s *ListState) applyPendingScroll() {
+	if s.scrollRow == nil || s.pendingScrollID == "" || s.scrollIssued == s.mountRevision {
 		return
 	}
-	if s.pendingScrollID != "" {
-		if r, ok := rowOfID(s.pendingScrollID); ok {
-			s.list.ScrollIntoView(r)
-		}
-		s.pendingScrollID = ""
+	if row, ok := s.rowForID(s.pendingScrollID); ok {
+		s.scrollIssued = s.mountRevision
+		s.scrollRow(row, 0)
 	}
 }
 
 func (s *ListState) selKey() string {
-	var ks []string
-	for id := range s.sel.All() {
-		ks = append(ks, id)
-	}
+	ks := append([]string(nil), s.sel.PeekKeys()...)
 	sortStrings(ks)
 	return strings.Join(ks, "\x00")
 }
@@ -205,25 +230,31 @@ func sortStrings(a []string) {
 	}
 }
 
-// begin 在一帧开始时清空事件。
-func (s *ListState) begin() {
-	s.changed, s.clickedB, s.activatedB, s.deletedB, s.menuB = false, false, false, false, false
-	s.clicked, s.activated, s.deleted, s.menuPick, s.menuIDs = "", "", nil, "", nil
-	s.hoverID = ""
-	s.nav, s.move = NavNone, NavNone
-	s.endReached = false
-	if !s.started {
-		s.started = true
-		s.cur = -1
-		s.prevSel = s.selKey()
+func (s *ListState) init() {
+	if s.started {
+		return
 	}
+	s.started = true
+	s.cur = -1
+	s.sel = ui.NewSet[string]()
+	s.cursor = ui.NewSignal("")
+	s.menuOpen = ui.NewSignal(false)
+	s.scroll = ui.NewScrollState()
 }
 
-// bind 把行号->id 映射接到 mygo 的 ListState 上。
-func (s *ListState) bind(ids []string, header func(int) bool) {
+func (s *ListState) begin() {
+	s.init()
+	s.changed, s.clickedB, s.activatedB, s.deletedB, s.menuB = false, false, false, false, false
+	s.clicked, s.activated, s.deleted, s.menuPick, s.menuIDs = "", "", nil, "", nil
+	s.nav, s.move = NavNone, NavNone
+	s.endReached = false
+}
+
+func (s *ListState) bind(ids []string) {
+	s.init()
 	s.ids = ids
 	if s.rowOf == nil {
-		s.rowOf = map[string]int{}
+		s.rowOf = make(map[string]int, len(ids))
 	} else {
 		clear(s.rowOf)
 	}
@@ -232,37 +263,118 @@ func (s *ListState) bind(ids []string, header func(int) bool) {
 			s.rowOf[id] = i
 		}
 	}
-	s.list.Selected = &s.cur
-	s.list.Selection = &s.sel
-	s.list.Key = func(i int) any {
-		if i >= 0 && i < len(ids) && ids[i] != "" {
-			return ids[i]
-		}
-		return "\x00row" + strconv.Itoa(i)
-	}
-	s.list.Header = header
-	if s.applyPendingSelection() {
-		s.list.Choose(s.cur)
-	}
+	s.applyPendingSelection()
 }
 
-// settle 在列表构建后收集事件：选中变化、删除键、末尾。
-func (s *ListState) settle(e ui.Element, k Kit) {
-	if e.Submitted() && s.cur >= 0 && s.cur < len(s.ids) && s.ids[s.cur] != "" {
-		s.activated, s.activatedB = s.ids[s.cur], true
-	}
-	if k.deleteKey(e) {
-		if sel := s.Selection(); len(sel) > 0 {
-			s.deleted, s.deletedB = sel, true
-		}
-	}
+func (s *ListState) selectionChanged() {
 	if now := s.selKey(); now != s.prevSel {
 		s.prevSel, s.changed = now, true
 	}
 }
 
-func (k Kit) deleteKey(e ui.Element) bool {
-	return e.Shortcut(0, ui.KeyDelete) || runtime.GOOS == "darwin" && e.Shortcut(0, ui.KeyBackspace)
+func (s *ListState) notify() {
+	if s.onEvent != nil {
+		s.onEvent()
+	}
+}
+
+func (s *ListState) trackHover(id string, in bool) {
+	if in {
+		s.hoverID = id
+	} else if s.hoverID == id {
+		s.hoverID = ""
+	}
+}
+
+func (s *ListState) observeList(el ui.Element, scroll func(int, style.Alignment, ...ui.Animation), scrollBy func(float32) bool, visible func() (int, int), event, report func()) {
+	s.mountRevision++
+	mount := s.mountRevision
+	s.scrollRow = func(index int, align style.Alignment) { scroll(index, align) }
+	s.visibleRows, s.onEvent = visible, event
+	ui.OnCleanup(func() {
+		if mount != s.mountRevision {
+			return
+		}
+		s.mountRevision++
+		s.scrollRow, s.visibleRows, s.onEvent = nil, nil, nil
+		s.anchorElement = ui.Element{}
+		s.hoverID = ""
+		s.menuOpen.Set(false)
+	})
+	size := el.Size()
+	type viewport struct {
+		size    ui.Size
+		y, maxY float32
+	}
+	ui.Watch(func() viewport {
+		return viewport{size.Get(), s.scroll.Y(), s.scroll.MaxY()}
+	}, func(v, _ viewport) {
+		if mount != s.mountRevision || v.size.Width <= 0 || v.size.Height <= 0 {
+			return
+		}
+		first, last := visible()
+		// A newly mounted virtual collection has no measured rows yet.
+		// Replacing the history viewport with this range would evict pending
+		// previews every time a completed preview updates the rows.
+		if last <= first {
+			return
+		}
+		if s.restoreListAnchor(el, mount, first, last, scrollBy) {
+			return
+		}
+		if id := s.pendingScrollID; id != "" {
+			if row, ok := s.rowForID(id); ok && row >= first && row < last {
+				s.pendingScrollID = ""
+			} else {
+				s.applyPendingScroll()
+			}
+		}
+		s.begin()
+		report()
+		s.notify()
+	})
+
+}
+
+// restoreListAnchor reports whether scrolling must settle before the viewport is published.
+func (s *ListState) restoreListAnchor(el ui.Element, mount uint64, first, last int, scrollBy func(float32) bool) bool {
+	if s.pendingAnchor == "" {
+		return false
+	}
+	index, found := s.rowForID(s.pendingAnchor)
+	if found && index != first {
+		if s.anchorIssued != mount {
+			s.anchorIssued = mount
+			s.scrollRow(index, style.Start)
+			return true
+		}
+		// Start places the row below its sticky header. Restore the viewport
+		// boundary used by the history pager.
+		if s.anchorAdjusted != mount && index > first && index < last && s.anchorElement.Valid() {
+			s.anchorAdjusted = mount
+			offset := s.anchorElement.LayoutBounds().Y - el.LayoutBounds().Y
+			if offset > 0 && scrollBy(offset+0.01) {
+				return true
+			}
+		}
+	}
+	s.pendingAnchor = ""
+	s.anchorElement = ui.Element{}
+	return false
+}
+
+func (s *ListState) bindDelete(e ui.Element) {
+	request := func() {
+		s.begin()
+		if ids := s.Selection(); len(ids) > 0 {
+			s.deleted, s.deletedB = ids, true
+			s.notify()
+		}
+	}
+	e.OnShortcut(0, ui.KeyDelete, request)
+	if runtime.GOOS == "darwin" {
+		e.OnShortcut(0, ui.KeyBackspace, request)
+	}
 }
 
 type listLook struct {
@@ -286,61 +398,20 @@ func (k Kit) listLook() listLook {
 	return listLook{rowH: 60, padX: 12, gap: 12, radius: 0, titleSize: 14, metaSize: 12.5, headerH: 34, separators: true}
 }
 
-func (k Kit) selectionFill(active bool) ui.Color {
-	{
-	}
-
+func (k Kit) selectionFill() style.Color {
 	return k.Color("background-tertiary-default")
 }
 
-func (k Kit) listHoverFill() ui.Color {
+func (k Kit) listHoverFill() style.Color {
 	{
 	}
 
 	return k.Color("background-secondary-hover")
 }
 
-func (k Kit) rowColors(selected, active bool) (title, meta ui.Color) {
-
-	return k.Color("text-primary"), k.Color("text-secondary")
-}
-
 // surfaceSolid 是需要不透明时（粘性分组头）用的内容底色。
-func (k Kit) surfaceSolid() ui.Color {
+func (k Kit) surfaceSolid() style.Color {
 	return k.workspaceCanvas()
-}
-
-func (k Kit) withListTheme(c *ui.Context) (restore func()) {
-	old := c.Theme()
-	t := *old
-	lk := k.listLook()
-	t.Accent = k.selectionFill(true)
-	t.InactiveAccent = k.selectionFill(false)
-	{
-		t.InactiveAccent = t.Accent
-	}
-	t.AccentText = k.Color("text-primary")
-
-	t.SurfaceHover = k.listHoverFill()
-	t.Radius = lk.radius
-	t.Focus = k.Color("border-focus-ring")
-	c.SetTheme(&t)
-	return func() { c.SetTheme(old) }
-}
-
-// withCardListTheme suppresses mygo's flat edge-to-edge row selection fill so L1 + S-A
-// rows paint their own inset rounded selection surface and soft accent border.
-func (k Kit) withCardListTheme(c *ui.Context) (restore func()) {
-	old := c.Theme()
-	t := *old
-	t.Accent = ui.Transparent
-	t.InactiveAccent = ui.Transparent
-	t.AccentText = k.Color("text-primary")
-	t.SurfaceHover = ui.Transparent
-	t.Radius = 10
-	t.Focus = k.Color("border-focus-ring")
-	c.SetTheme(&t)
-	return func() { c.SetTheme(old) }
 }
 
 // highlightRuns 把 title 按 terms（不区分大小写）切成 [文本, 是否命中] 片段。
@@ -378,12 +449,12 @@ func highlightRuns(title string, terms []string) (runs []string, hit []bool) {
 }
 
 // rowTitle 画标题（可高亮命中词，可等宽），一行省略。
-func (k Kit) rowTitle(c *ui.Context, title string, mono bool, terms []string, col ui.Color, size float32) {
-	k.rowTitleWeighted(c, title, mono, terms, col, size, 0)
+func (k Kit) rowTitle(title string, mono bool, terms []string, col style.Color, size float32) {
+	k.rowTitleWeighted(title, mono, terms, col, size, 0)
 }
 
-func (k Kit) rowTitleWeighted(c *ui.Context, title string, mono bool, terms []string, col ui.Color, size float32, weight int) {
-	k.HighlightedText(c, title, terms, HighlightTextProps{
+func (k Kit) rowTitleWeighted(title string, mono bool, terms []string, col style.Color, size float32, weight int) {
+	k.HighlightedText(title, terms, HighlightTextProps{
 		FontSize:   size,
 		FontWeight: weight,
 		TextColor:  col,
@@ -392,153 +463,61 @@ func (k Kit) rowTitleWeighted(c *ui.Context, title string, mono bool, terms []st
 	})
 }
 
-type thumbFadeState struct {
-	initialized bool
-	lastID      string
-	hadImage    bool
-}
-
 // l1ListRow renders the L1 + S-A floating-selection card row: rounded 10-DIP inset row
 // with soft blue tint + accent border when selected, 28x28 Source App icon with 13x13
 // bottom-right kind corner badge (or 32x32 image thumbnail), 2.5-line rich text hierarchy,
 // user colored tag pills, and hover quick copy.
-func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem, suppressHover bool) ui.Element {
-	selected := r.Selected()
-	row := ui.Row(c).AlignItems(ui.Start).Gap(10).Padding(9, 11).Margin(0, 6, 3, 8).Radius(10).Grow(1)
-	hovered := row.Hovered() && !suppressHover
+func (k Kit) l1ListRow(r ui.ListRow, it ItemListItem, state *ListState) ui.Element {
+	row := ui.Row().Style(style.Align(style.Start), style.Gap(10), style.Padding(9, 11),
+		style.Margin(0, 6, 3, 8), style.Radius(10), style.Grow(1), style.BorderWidth(1.25))
+	hover := ui.NewSignal(false)
+	row.OnHover(func(in bool) {
+		hover.Set(in)
+		state.trackHover(it.ID, in)
+	})
+	hovered := func() bool { return hover.Get() && !state.menuOpen.Get() }
 	hoverFill := k.Color("background-secondary-default")
+	bgAlpha, borderAlpha := float32(.09), float32(.48)
 	if k.Dark {
-		hoverFill = k.Color("background-primary-default")
+		hoverFill, bgAlpha, borderAlpha = k.Color("background-primary-default"), .15, .62
 	}
-	if selected {
-		bgAlpha := float32(.09)
-		borderAlpha := float32(.48)
-		if k.Dark {
-			bgAlpha = .15
-			borderAlpha = .62
+	selection := k.Color("accent-500").Alpha(bgAlpha)
+	row.Style(style.Background(func() style.Color {
+		switch {
+		case r.Selected():
+			return selection
+		case hovered():
+			return hoverFill
+		default:
+			return style.Transparent
 		}
-		row.Background(k.Color("accent-500").Alpha(bgAlpha)).
-			Border(1.25, k.Color("accent-500").Alpha(borderAlpha))
-	} else if hovered {
-		row.Background(hoverFill).Border(1.25, ui.Transparent)
-	} else {
-		row.Border(1.25, ui.Transparent)
-	}
-
-	badgeRing := k.surfaceSolid()
-	if selected {
-		alpha := float32(.09)
-		if k.Dark {
-			alpha = .15
+	}), style.BorderColor(func() style.Color {
+		if r.Selected() {
+			return k.Color("accent-500").Alpha(borderAlpha)
 		}
-		badgeRing = k.Color("accent-500").Alpha(alpha).Over(badgeRing)
-	} else if hovered {
-		badgeRing = hoverFill
+		return style.Transparent
+	}))
+	badgeRing := func() style.Color {
+		if r.Selected() {
+			return selection.Over(k.surfaceSolid())
+		}
+		if hovered() {
+			return hoverFill
+		}
+		return k.surfaceSolid()
 	}
 
 	row.Children(func() {
 		// Leading provenance / media tile.
-		if it.ColorSwatch != nil {
-			ui.Box(c.Key("color-swatch")).Size(28, 28).Margin(2, 0, 0, 0).Radius(7).
-				Border(1, k.Color("separator-border")).Background(*it.ColorSwatch).Shrink(0).AccessHidden(true)
-		} else if it.VideoBadge != "" {
-			bg, fg := k.TagTint("purple")
-			badge := strings.ToUpper(strings.TrimSpace(it.VideoBadge))
-			if len(badge) > 4 {
-				badge = badge[:4]
-			}
-			ui.Column(c.Key("video-tile")).Size(34, 34).Radius(7).Background(bg).
-				Border(1, k.Color("separator-border")).Justify(ui.Center).AlignItems(ui.Center).Gap(1).
-				Shrink(0).AccessHidden(true).Children(func() {
-				ui.Box(c.Key("play")).Size(10, 10).Draw(func(pt *ui.Painter, r ui.Rect) {
-					var path ui.Path
-					path.MoveTo(r.X+2.5, r.Y+1.5)
-					path.LineTo(r.X+8.5, r.Y+5)
-					path.LineTo(r.X+2.5, r.Y+8.5)
-					path.Close()
-					pt.FillPath(&path, fg)
-				})
-				ui.Text(c.Key("ext"), badge).FontSize(7.5).FontWeight(700).Font("monospace").TextColor(fg).SingleLine()
-			})
-		} else if (it.Kind == KindImage || it.Kind == KindFile) && (it.Image != nil || it.ImageLoading) {
-			slot := ui.Box(c.Key("thumb-slot")).Size(34, 34).Radius(7).Clip().
-				Border(1, k.Color("separator-border")).Shrink(0).AccessHidden(true)
-			tf := ui.Local(slot, "thumb-fade", func() thumbFadeState { return thumbFadeState{} })
-			if !tf.initialized || tf.lastID != it.ID {
-				tf.initialized = true
-				tf.lastID = it.ID
-				tf.hadImage = it.Image != nil
-				slot.Jump("thumb-a", 1)
-			} else if !tf.hadImage && it.Image != nil {
-				tf.hadImage = true
-				slot.Jump("thumb-a", 0)
-			}
-			alpha := slot.AnimateTo("thumb-a", 1, ui.Animation{
-				Duration:  140 * time.Millisecond,
-				Ease:      ui.EaseOut,
-				NonMotion: true,
-			})
-			slot.Children(func() {
-				if it.Image == nil {
-					k.ShimmerBox(c.Key("thumb-skel"), 0).Fill()
-					return
-				}
-				imgEl := ui.Image(c.Key("thumb"), it.Image).Fill().Fit(ui.Cover)
-				if it.ImageDrawOver != nil {
-					imgEl.DrawOver(it.ImageDrawOver)
-				}
-				if alpha < 0.999 {
-					imgEl.Opacity(alpha)
-				}
-			})
-		} else if it.SourceAppName != "" {
-			bg, fg := k.gridKindTint(it.Kind)
-			ui.Box(c.Key("app-tile")).Size(28, 28).Margin(2, 0, 0, 0).Shrink(0).AccessHidden(true).Children(func() {
-				if it.SourceAppIcon != nil {
-					ui.Image(c.Key("app-icon"), it.SourceAppIcon).Size(28, 28).Radius(7).Fit(ui.Contain)
-				} else {
-					ui.Box(c.Key("app-fallback")).Size(28, 28).Radius(7).
-						Background(k.Color("background-secondary-default")).
-						Border(1, k.Color("separator-border")).Center().Children(func() {
-						k.Icon(c, IconPackage, 14).TextColor(k.Color("text-secondary"))
-					})
-				}
-				ui.Box(c.Key("kind-corner")).Absolute().Bottom(-2).Right(-2).Size(14, 14).Radius(4.5).
-					Background(bg).Border(1.5, badgeRing).Center().Children(func() {
-					k.Icon(c, kindIcon(it.Kind), 8.5).TextColor(fg)
-				})
-			})
-		} else {
-			bg, fg := k.gridKindTint(it.Kind)
-			ui.Box(c.Key("kind-tile")).Size(28, 28).Margin(2, 0, 0, 0).Radius(7).
-				Background(bg).Center().Shrink(0).AccessHidden(true).Children(func() {
-				k.Icon(c, kindIcon(it.Kind), 14).TextColor(fg)
-			})
-		}
+		k.renderListRowLeading(it, badgeRing)
 
 		// Main 2.5-line stack: Title + Time (fixed 20-DIP top row so hover never shifts layout),
 		// optional Excerpt, Meta + User Tags.
-		ui.Column(c.Key("col")).Gap(2.5).Grow(1).MinWidth(0).Shrink(1).Children(func() {
-			ui.Row(c.Key("top")).Height(20).AlignItems(ui.Center).Gap(6).MinWidth(0).Children(func() {
-				ui.Box(c.Key("title-wrap")).Grow(1).MinWidth(0).Shrink(1).Children(func() {
-					k.rowTitleWeighted(c, it.Title, it.Monospace, it.Highlight, k.Color("text-primary"), 13, 600)
-				})
-				trail := ui.Row(c.Key("trail")).Gap(4).AlignItems(ui.Center).Shrink(0)
-				if hovered && it.OnCopy != nil {
-					trail.Opacity(0)
-				}
-				trail.Children(func() {
-					if it.Pinned {
-						k.Icon(c.Key("pin"), IconPin, 11).TextColor(k.Color("status-orange-text"))
-					}
-					if it.Time != "" {
-						ui.Text(c.Key("time"), it.Time).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
-					}
-				})
-			})
+		ui.Column().Key("col").Style(style.Gap(2.5), style.Grow(1), style.MinWidth(0), style.Shrink(1)).Children(func() {
+			ui.Row().Key("top").Style(style.Height(20), style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() { k.renderListRowHeading(it, hovered) })
 
 			if it.Excerpt != "" {
-				k.HighlightedText(c.Key("excerpt"), it.Excerpt, it.Highlight, HighlightTextProps{
+				k.HighlightedText(it.Excerpt, it.Highlight, HighlightTextProps{
 					FontSize:   11.8,
 					TextColor:  k.Color("text-secondary"),
 					Monospace:  it.ExcerptKind == KindCode,
@@ -551,61 +530,137 @@ func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem, suppressHov
 				meta = it.Subtitle
 			}
 			if meta != "" || len(it.Tags) > 0 {
-				ui.Row(c.Key("bot")).AlignItems(ui.Center).Gap(6).MinWidth(0).Margin(1, 0, 0, 0).Children(func() {
-					if meta != "" {
-						if it.SourceIcon != nil {
-							ui.Image(c.Key("source-icon"), it.SourceIcon).Size(14, 14).Fit(ui.Contain).Shrink(0).AccessHidden(true)
-						}
-						ui.Text(c.Key("meta"), meta).FontSize(10.8).TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).MinWidth(0)
-					} else {
-						ui.Spacer(c)
-					}
-					if len(it.Tags) > 0 {
-						ui.Row(c.Key("tags")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-							limit := min(2, len(it.Tags))
-							tagBg := k.Color("background-tertiary-default")
-							if k.Dark {
-								tagBg = k.Color("text-primary").Alpha(.08)
-							}
-							for idx := 0; idx < limit; idx++ {
-								tag := it.Tags[idx]
-								ui.Row(c.Key(idx)).Height(17).PaddingX(5.5).Radius(8.5).Gap(3.5).AlignItems(ui.Center).
-									Background(tagBg).Children(func() {
-									ui.Box(c.Key("dot")).Size(5, 5).Radius(2.5).Background(k.SwatchColor(tag.Color)).Shrink(0).AccessHidden(true)
-									ui.Text(c.Key("lbl"), tag.Label).FontSize(10).FontWeight(500).TextColor(k.Color("text-secondary")).SingleLine()
-								})
-							}
-						})
-					}
-				})
+				ui.Row().Key("bot").Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0), style.Margin(1, 0, 0, 0)).Children(func() { k.renderListRowMetadata(meta, it) })
 			}
 		})
 		// Float quick-copy over the top-right slot so hovering causes zero vertical or horizontal jitter.
-		if hovered && it.OnCopy != nil {
-			lbl := it.CopyLabel
-			if lbl == "" {
-				lbl = "Copy"
-			}
-			btn := ui.ButtonBase(c.Key("quick-copy")).Absolute().Top(9).Right(11).ZIndex(2).
-				Height(20).PaddingX(6.5).Radius(5.5).Gap(3.5).
-				AlignItems(ui.Center).Shrink(0).TabStop(false).Label(lbl).
-				Background(k.CardSurface()).
-				Border(1, k.Color("border-button-default"))
-			ink := k.Color("text-secondary")
-			if btn.Hovered() {
-				btn.Background(k.Color("accent-500")).Border(1, k.Color("accent-500"))
-				ink = k.Color("text-on-accent")
-			}
-			btn.Children(func() {
-				k.Icon(c, IconCopy, 10.5).TextColor(ink)
-				ui.Text(c, lbl).FontSize(10.5).FontWeight(500).TextColor(ink).SingleLine()
+		if it.OnCopy != nil {
+			ui.Show(hovered, func() {
+				lbl := it.CopyLabel
+				if lbl == "" {
+					lbl = "Copy"
+				}
+				btn := ui.ButtonBase().Key("quick-copy").Style(style.Position(style.Absolute), style.Top(9), style.Right(11), style.ZIndex(2), style.Height(20), style.Padding(0, 6.5, 0, 6.5), style.Radius(5.5), style.Gap(3.5), style.Align(style.Center), style.NoShrink(true), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).TabStop(false).Label(lbl)
+
+				ink := k.Color("text-secondary")
+				btn.Style(style.Hover(style.Background(k.Color("accent-500")), style.BorderColor(k.Color("accent-500"))))
+				btn.Children(func() {
+					k.Icon(IconCopy, 10.5).Style(style.TextColor(ink))
+					ui.Text(lbl).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(ink), style.SingleLine(true))
+				})
+				btn.OnClick(it.OnCopy)
 			})
-			if btn.Clicked() {
-				it.OnCopy()
-			}
 		}
 	})
 	return row
+}
+
+func (k Kit) renderListRowLeading(it ItemListItem, badgeRing func() style.Color) {
+	switch {
+	case it.ColorSwatch != nil:
+		ui.Box().Key("color-swatch").Style(style.Width(28), style.Height(28), style.Margin(2, 0, 0, 0), style.Radius(7), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Background(*it.ColorSwatch), style.NoShrink(true)).AccessHidden(true)
+	case it.VideoBadge != "":
+		bg, fg := k.TagTint("purple")
+		badge := strings.ToUpper(strings.TrimSpace(it.VideoBadge))
+		if len(badge) > 4 {
+			badge = badge[:4]
+		}
+		ui.Column().Key("video-tile").Style(style.Width(34), style.Height(34), style.Radius(7), style.Background(bg), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Justify(style.Center), style.Align(style.Center), style.Gap(1), style.NoShrink(true)).AccessHidden(true).Children(func() {
+			ui.Box().Key("play").Style(style.Width(10), style.Height(10)).Draw(func(pt *ui.Painter, r ui.Rect) {
+				var path ui.Path
+				path.MoveTo(r.X+2.5, r.Y+1.5)
+				path.LineTo(r.X+8.5, r.Y+5)
+				path.LineTo(r.X+2.5, r.Y+8.5)
+				path.Close()
+				pt.FillPath(&path, fg)
+			})
+			ui.Text(badge).Key("ext").Style(style.FontSize(7.5), style.FontWeight(700), style.Font("monospace"), style.TextColor(fg), style.SingleLine(true))
+		})
+	case (it.Kind == KindImage || it.Kind == KindFile) && (it.Image != nil || it.ImageLoading):
+		slot := ui.Box().Key("thumb-slot").Style(style.Width(34), style.Height(34), style.Radius(7), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.NoShrink(true)).AccessHidden(true)
+		slot.Children(func() {
+			if it.Image == nil {
+				k.ShimmerBox(0).Style(style.Width(style.Fill), style.Height(style.Fill))
+				return
+			}
+			imgEl := imageElement(it.Image).Fit(ui.Cover).Key("thumb").Style(style.Width(style.Fill), style.Height(style.Fill))
+			if it.ImageDrawOver != nil {
+				imgEl.DrawOver(it.ImageDrawOver)
+			}
+			imgEl.Style(style.Enter(style.Opacity(0)), ui.Animate(&ui.Transition{
+				Opacity: true, Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true},
+			}))
+		})
+	case it.SourceAppName != "":
+		bg, fg := k.gridKindTint(it.Kind)
+		ui.Box().Key("app-tile").Style(style.Width(28), style.Height(28), style.Margin(2, 0, 0, 0), style.NoShrink(true)).AccessHidden(true).Children(func() {
+			if it.SourceAppIcon != nil {
+				imageElement(it.SourceAppIcon).Fit(ui.Contain).Key("app-icon").Style(style.Width(28), style.Height(28), style.Radius(7))
+			} else {
+				ui.Box().Key("app-fallback").Style(style.Width(28), style.Height(28), style.Radius(7), style.Background(k.Color("background-secondary-default")), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					k.Icon(IconPackage, 14).Style(style.TextColor(k.Color("text-secondary")))
+				})
+			}
+			ui.Box().Key("kind-corner").Style(style.Position(style.Absolute), style.Bottom(-2), style.Right(-2), style.Width(14), style.Height(14), style.Radius(4.5), style.Background(bg), style.BorderWidth(1.5), style.BorderColor(badgeRing), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				k.Icon(kindIcon(it.Kind), 8.5).Style(style.TextColor(fg))
+			})
+		})
+	default:
+		bg, fg := k.gridKindTint(it.Kind)
+		ui.Box().Key("kind-tile").Style(style.Width(28), style.Height(28), style.Margin(2, 0, 0, 0), style.Radius(7), style.Background(bg), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).AccessHidden(true).Children(func() {
+			k.Icon(kindIcon(it.Kind), 14).Style(style.TextColor(fg))
+		})
+	}
+}
+
+func (k Kit) renderListRowHeading(it ItemListItem, hovered func() bool) {
+	ui.Box().Key("title-wrap").Style(style.Grow(1), style.MinWidth(0), style.Shrink(1)).Children(func() {
+		k.rowTitleWeighted(it.Title, it.Monospace, it.Highlight, k.Color("text-primary"), 13, 600)
+	})
+	trail := ui.Row().Key("trail").Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true))
+	if it.OnCopy != nil {
+		trail.Style(style.Opacity(func() float32 {
+			if hovered() {
+				return 0
+			}
+			return 1
+		}))
+	}
+	trail.Children(func() {
+		if it.Pinned {
+			k.Icon(IconPin, 11).Style(style.TextColor(k.Color("status-orange-text")))
+		}
+		if it.Time != "" {
+			ui.Text(it.Time).Key("time").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
+		}
+	})
+}
+
+func (k Kit) renderListRowMetadata(meta string, it ItemListItem) {
+	if meta != "" {
+		if it.SourceIcon != nil {
+			imageElement(it.SourceIcon).Fit(ui.Contain).Key("source-icon").Style(style.Width(14), style.Height(14), style.NoShrink(true)).AccessHidden(true)
+		}
+		ui.Text(meta).Key("meta").Style(style.FontSize(10.8), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+	} else {
+		ui.Spacer()
+	}
+	if len(it.Tags) > 0 {
+		ui.Row().Key("tags").Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			limit := min(2, len(it.Tags))
+			tagBg := k.Color("background-tertiary-default")
+			if k.Dark {
+				tagBg = k.Color("text-primary").Alpha(.08)
+			}
+			for idx := range limit {
+				tag := it.Tags[idx]
+				ui.Row().Key(idx).Style(style.Height(17), style.Padding(0, 5.5, 0, 5.5), style.Radius(8.5), style.Gap(3.5), style.Align(style.Center), style.Background(tagBg)).Children(func() {
+					ui.Box().Key("dot").Style(style.Width(5), style.Height(5), style.Radius(2.5), style.Background(k.SwatchColor(tag.Color)), style.NoShrink(true)).AccessHidden(true)
+					ui.Text(tag.Label).Key("lbl").Style(style.FontSize(10), style.FontWeight(500), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
+				})
+			}
+		})
+	}
 }
 
 type listRowSpec struct {
@@ -614,19 +669,17 @@ type listRowSpec struct {
 	highlight       []string
 	leading         func()
 	trailing        func()
-	check           *bool // 勾选框（multiSelect）：非 nil 时显示
+	check           func() bool // 勾选框（multiSelect）：非 nil 时显示
 	first           bool
 }
 
-func (k Kit) listRow(c *ui.Context, r ui.ListRow, sp listRowSpec) ui.Element {
+func (k Kit) listRow(r ui.ListRow, sp listRowSpec) ui.Element {
 	lk := k.listLook()
-	selected := r.Selected()
-	active := c.WindowActive()
-	titleCol, metaCol := k.rowColors(selected, active)
-	row := ui.Row(c).AlignItems(ui.Center).Gap(lk.gap).Padding(0, lk.padX).MinHeight(lk.rowH).Grow(1)
-	row.Radius(lk.radius)
+	titleCol, metaCol := k.Color("text-primary"), k.Color("text-secondary")
+	row := ui.Row().Style(style.Align(style.Center), style.Gap(lk.gap), style.Padding(0, lk.padX), style.MinHeight(lk.rowH), style.Grow(1))
+	row.Style(style.Radius(lk.radius))
 	row.DrawOver(func(p *ui.Painter, rc ui.Rect) {
-		if lk.pill && selected && sp.check == nil {
+		if lk.pill && r.Selected() && sp.check == nil {
 			p.Fill(ui.Rect{X: rc.X, Y: rc.Y + rc.H/2 - 8, W: 3, H: 16}, k.Color("accent-500"), 1.5)
 		}
 		if lk.separators && !sp.first {
@@ -635,35 +688,35 @@ func (k Kit) listRow(c *ui.Context, r ui.ListRow, sp listRowSpec) ui.Element {
 	})
 	row.Children(func() {
 		if sp.check != nil {
-			k.rowCheck(c, *sp.check, selected, active)
+			ui.Dynamic(func() { k.rowCheck(sp.check(), r.Selected()) })
 		}
 		if sp.leading != nil {
 			sp.leading()
 		}
-		col := ui.Column(c).Gap(2).Grow(1).MinWidth(0).Shrink(1)
+		col := ui.Column().Style(style.Gap(2), style.Grow(1), style.MinWidth(0), style.Shrink(1))
 		col.Children(func() {
-			k.rowTitle(c, sp.title, sp.mono, sp.highlight, titleCol, lk.titleSize)
+			k.rowTitle(sp.title, sp.mono, sp.highlight, titleCol, lk.titleSize)
 			if sp.subtitle != "" {
-				ui.Text(c, sp.subtitle).FontSize(lk.metaSize).TextColor(metaCol).SingleLine()
+				ui.Text(sp.subtitle).Style(style.FontSize(lk.metaSize), style.TextColor(metaCol), style.SingleLine(true))
 			}
 		})
 		if sp.trailing != nil {
-			t := ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0)
+			t := ui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true))
 			t.Children(sp.trailing)
 		}
 	})
 	return row
 }
 
-func (k Kit) rowCheck(c *ui.Context, on, selected, active bool) {
-	b := ui.Box(c).Size(20, 20).Shrink(0).Radius(float32(8))
+func (k Kit) rowCheck(on, selected bool) {
+	b := ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Radius(float32(8)))
 	{
-		b.Radius(4)
+		b.Style(style.Radius(4))
 	}
 	if on || selected {
 		fill := k.Color("accent-500")
 
-		b.Background(fill)
+		b.Style(style.Background(fill))
 		fg := k.Color("text-on-accent")
 		b.Draw(func(p *ui.Painter, r ui.Rect) {
 			path := (&ui.Path{}).MoveTo(r.X+5, r.Y+10.5).LineTo(r.X+8.5, r.Y+14).LineTo(r.X+15, r.Y+6.5)
@@ -671,18 +724,18 @@ func (k Kit) rowCheck(c *ui.Context, on, selected, active bool) {
 		})
 		return
 	}
-	b.Border(1, k.Color("text-secondary")).Background(k.surfaceSolid())
+	b.Style(style.BorderWidth(1), style.BorderColor(k.Color("text-secondary"))).Style(style.Background(k.surfaceSolid()))
 }
 
 // menuFromEntries 把 MenuEntry 填进 mygo 菜单；选中的条目 id 写入 *chosen。
-func (k Kit) menuFromEntries(m *ui.Menu, items []MenuEntry, chosen *string) {
+func (k Kit) menuFromEntries(m *ui.Menu, items []MenuEntry, choose func(string)) {
 	for _, e := range items {
 		if e.Separator {
 			m.Separator()
 			continue
 		}
 		if len(e.Children) > 0 {
-			m.Submenu(e.Label, func(sub *ui.Menu) { k.menuFromEntries(sub, e.Children, chosen) }).Disabled(e.Disabled).Icon(k.menuEntryImage(e))
+			m.Submenu(e.Label, func(sub *ui.Menu) { k.menuFromEntries(sub, e.Children, choose) }).Disabled(e.Disabled).Icon(k.menuEntryImage(e))
 			continue
 		}
 		it := m.Item(e.Label).ID(e.ID).Disabled(e.Disabled).Icon(k.menuEntryImage(e))
@@ -695,83 +748,58 @@ func (k Kit) menuFromEntries(m *ui.Menu, items []MenuEntry, chosen *string) {
 		if e.Count != "" {
 			it.Trailing(e.Count)
 		}
-		if it.Chosen() {
-			*chosen = e.ID
-		}
+		it.OnClick(func() { choose(e.ID) })
 	}
 }
 
-// AttachContextMenu binds a native popover context menu built from MenuEntry items to e.
-func (k Kit) AttachContextMenu(e ui.Element, items func() []MenuEntry, onChosen func(string)) {
-	if items == nil || onChosen == nil {
-		return
+// AttachContextMenu opens a native context menu filled on request.
+func (k Kit) AttachContextMenu(e ui.Element, items func() []MenuEntry, choose func(string)) {
+	if items != nil && choose != nil {
+		e.ContextMenu(func(m *ui.Menu) { k.menuFromEntries(m, items(), choose) })
 	}
-	e.ContextMenu(func(m *ui.Menu) {
-		var chosen string
-		k.menuFromEntries(m, items(), &chosen)
-		if chosen != "" {
-			onChosen(chosen)
-		}
-	})
 }
 
-// listContextMenu binds the shared BoardUI popover context menu (matching ActionDockMenu
-// and toolbar Menu) to a list, grid, or table element. Right-clicking an unselected item
-// highlights that item without triggering an unintended detail-drawer open.
-func (k Kit) listContextMenu(c *ui.Context, e ui.Element, s *ListState, items func(ids []string) []MenuEntry, hoverID string) {
+func (k Kit) listContextMenu(e ui.Element, s *ListState, items func(ids []string) []MenuEntry, hovered func() string) {
 	if items == nil {
 		return
 	}
-	wasOpen := s.menuOpen
-	m := ui.ContextMenuBase(c.Key("ctxmenu"), e, &s.menuOpen)
-	if !wasOpen && s.menuOpen {
-		if hoverID != "" && !s.sel.Has(hoverID) {
-			s.sel.Clear()
-			s.sel.Add(hoverID)
-			if row, ok := s.rowOf[hoverID]; ok {
-				s.cur = row
-			}
-			s.prevSel = s.selKey()
-		}
-		s.menuTarget = s.Selection()
-		if len(s.menuTarget) == 0 {
-			s.menuOpen = false
-		}
-	}
-	if !s.menuOpen {
-		s.menuTarget = nil
-	}
-	var chosen string
-	var chosenIDs []string
-	m.Popup(func(panel ui.Element) {
-		ids := s.menuTarget
-		if len(ids) == 0 {
-			ids = s.Selection()
+	menu := ui.ContextMenuBase(e, s.menuOpen)
+	menu.Popup(func(panel ui.Element) {
+		id := hovered()
+		ids := s.Selection()
+		if id != "" && !s.sel.PeekHas(id) {
+			ids = []string{id}
+			ui.Current().After(0, func() {
+				if s.menuOpen.Peek() {
+					s.Select(id)
+				}
+			})
 		}
 		if len(ids) == 0 {
+			menu.Close()
 			return
 		}
-		chosenIDs = ids
 		k.popupSurface(panel)
-		k.menuEntriesInto(c, m, items(ids), &chosen)
+		k.MenuEntries(menu, items(ids), func(chosen string) {
+			s.begin()
+			s.menuPick, s.menuIDs, s.menuB = chosen, ids, true
+			s.notify()
+		})
 	})
-	if chosen != "" {
-		s.menuPick, s.menuIDs, s.menuB = chosen, chosenIDs, true
-	}
 }
 
 // scrubPlaceholders 撤销落在占位行（窗口外）的选择，并把它转成翻页请求。
 func (s *ListState) scrubPlaceholders(lo, hi int) {
 	var drop []string
-	for id := range s.sel.All() {
+	for _, id := range s.sel.PeekKeys() {
 		if len(id) > 0 && id[0] == 0 {
 			drop = append(drop, id)
 		}
 	}
 	for _, id := range drop {
-		s.sel.Remove(id)
+		s.sel.Delete(id)
 	}
-	if s.cur >= 0 && (s.cur < lo || s.cur >= hi) {
+	if hi > lo && s.cur >= 0 && (s.cur < lo || s.cur >= hi) {
 		if s.cur < lo {
 			s.move = NavNewer
 			s.cur = lo
@@ -791,7 +819,8 @@ func (s *ListState) visible(n int, loaded [2]int, abs func(int) int) {
 		s.first, s.last = 0, -1
 		return
 	}
-	f, l := s.list.Visible()
+	f, l := s.visibleRows()
+	l--
 	if abs != nil {
 		s.first, s.last = abs(f), abs(l)
 	} else {

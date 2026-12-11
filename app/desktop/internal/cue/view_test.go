@@ -6,8 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -170,11 +172,12 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 		for _, dark := range []bool{true, false} {
 			w, h := WindowSize(sc.state)
 			// 1. Verify root transparency directly (without backdrop): corner must be A == 0.
-			raw := ui.Render(func(c *ui.Context) {
+			raw := ui.Render(func() {
+				c := ui.Current()
 				th := *c.Theme()
 				th.Dark = dark
 				c.SetTheme(&th)
-				RenderPill(c, sc.state, PillCallbacks{})
+				RenderPill(sc.state, PillCallbacks{})
 			}, w, h, 2)
 			if raw == nil || raw.Bounds().Dx() != w*2 || raw.Bounds().Dy() != h*2 {
 				t.Fatalf("unexpected rendered image for %s dark=%v", sc.name, dark)
@@ -188,16 +191,17 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 			}
 
 			if outDir != "" {
-				bgCol := ui.RGB(0xe3, 0xe8, 0xf2)
+				bgCol := s.RGB(0xe3, 0xe8, 0xf2)
 				if dark {
-					bgCol = ui.RGB(0x16, 0x19, 0x22)
+					bgCol = s.RGB(0x16, 0x19, 0x22)
 				}
-				img := ui.Render(func(c *ui.Context) {
+				img := ui.Render(func() {
+					c := ui.Current()
 					th := *c.Theme()
 					th.Dark = dark
 					c.SetTheme(&th)
-					ui.Box(c.Key("test-backdrop")).Fill().Background(bgCol).Children(func() {
-						RenderPill(c, sc.state, PillCallbacks{})
+					ui.Box().Key("test-backdrop").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bgCol)).Children(func() {
+						RenderPill(sc.state, PillCallbacks{})
 					})
 				}, w, h, 2)
 				theme := "light"
@@ -216,5 +220,89 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 				_ = f.Close()
 			}
 		}
+	}
+}
+
+func TestRetainedPillProgressMorphAndActions(t *testing.T) {
+	const lang = "en"
+	recv := ReceiveSnapshot{OperationID: "inbound", Phase: ReceivePhaseReceiving, TotalBytes: 100, BytesReceived: 25, Fraction: .25}
+	start := PillState{Receive: &recv, Language: lang}
+	state := ui.NewSignal(start)
+	var layoutID, cancelled, triggered, dismissed string
+	var bounds ui.Rect
+	var hovered bool
+	mounts := 0
+	tt := ui.NewTester(func() {
+		mounts++
+		RenderLivePill(state, PillCallbacks{
+			OnTrigger:       func(id, action string) { triggered = id + ":" + action },
+			OnDismiss:       func(id string) { dismissed = id },
+			OnCancelReceive: func(id string) { cancelled = id },
+			OnHover:         func(in bool) { hovered = in },
+			onLayout:        func(id string, r ui.Rect) { layoutID, bounds = id, r },
+		})
+	}, 500, 100)
+	t.Cleanup(tt.Close)
+
+	progressed := recv
+	progressed.Fraction = .75
+	progressed.BytesReceived = 75
+	start.Receive = &progressed
+	state.Set(start)
+	tt.Frame()
+	if _, ok := tt.Find("75%"); !ok {
+		t.Fatal("receive progress did not update in the mounted pill")
+	}
+	if err := tt.Click(i18n.Translate(lang, "放弃接收")); err != nil {
+		t.Fatal(err)
+	}
+	if cancelled != recv.OperationID || !hovered {
+		t.Fatalf("receive button dispatched cancel=%q and hover=%v", cancelled, hovered)
+	}
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	if hovered {
+		t.Fatal("leaving the capsule did not resume its countdown")
+	}
+
+	finished := progressed
+	finished.Phase = ReceivePhaseCompleted
+	morph := PillState{
+		Language: lang,
+		PrevRecv: &finished,
+		MorphT:   .5,
+		Progress: .9,
+		Slot: &api.CueSlot{CueID: "first", Actions: []api.CueActionItem{
+			{Key: "open", Title: "Open first"},
+		}},
+	}
+	state.Set(morph)
+	tt.Frame()
+	tt.Frame()
+	if layoutID != "first" || bounds.H != PillHeight || bounds.W <= 0 {
+		t.Fatalf("morph did not acknowledge its painted action bounds: %q %+v", layoutID, bounds)
+	}
+	if _, ok := tt.Find("Open first"); !ok {
+		t.Fatal("morph did not mount its action layer")
+	}
+
+	morph.PrevRecv = nil
+	morph.MorphT = 1
+	morph.Slot = &api.CueSlot{CueID: "second", Actions: []api.CueActionItem{
+		{Key: "open", Title: "Open next"},
+	}}
+	state.Set(morph)
+	tt.Frame()
+	tt.Frame()
+	if layoutID != "second" || bounds.H != PillHeight {
+		t.Fatalf("replacement action did not acknowledge its painted bounds: %q %+v", layoutID, bounds)
+	}
+	if err := tt.Click("Open next"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(i18n.Translate(lang, "关闭")); err != nil {
+		t.Fatal(err)
+	}
+	if triggered != "second:open" || dismissed != "second" || mounts != 1 {
+		t.Fatalf("replacement action dispatched trigger=%q dismiss=%q with %d mounts", triggered, dismissed, mounts)
 	}
 }

@@ -2,25 +2,23 @@ package desktopkit
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionSettings(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		clicks := 0
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.SettingsContent(c, SettingsContentProps{Label: "General"}, func() {
-				k.SettingsGroup(c.Key("g"), SettingsGroupProps{Title: "Sync"}, func() {
-					k.SettingsRow(c.Key("a"), SettingsRowProps{Label: "Auto sync", Description: "Send copies automatically"},
-						func() { k.Text(c, "Beta", TextProps{}) },
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.SettingsContent(SettingsContentProps{Label: "General"}, func() {
+				k.SettingsGroup(SettingsGroupProps{Title: "Sync"}, func() {
+					k.SettingsRow(SettingsRowProps{Label: "Auto sync", Description: "Send copies automatically"},
+						func() { k.Text("Beta", TextProps{}) },
 						func() {
-							if k.Button(c, "Configure", ButtonProps{}).Clicked() {
+							k.Button("Configure", ButtonProps{}).OnClick(func() {
 								clicks++
-							}
+							})
 						})
-					k.SettingsRow(c.Key("b"), SettingsRowProps{}, nil, func() { k.Text(c, "Bare control", TextProps{}) })
+					k.SettingsRow(SettingsRowProps{}, nil, func() { k.Text("Bare control", TextProps{}) })
 				})
 			})
 		}, 800, 500)
@@ -29,7 +27,7 @@ func scenarioCompositionSettings(t *testing.T) {
 				t.Fatalf("missing %q: %v", s, tt.Texts())
 			}
 		}
-		if _, ok := tt.Access("General"); !ok {
+		if _, ok := tt.AccessNamed("General"); !ok {
 			t.Fatal("settings region not named")
 		}
 		if err := tt.Click("Configure"); err != nil || clicks != 1 {

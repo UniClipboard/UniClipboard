@@ -29,6 +29,7 @@ func EvaluateTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nod
 
 	maxH := float32(ctx.Viewport.Height)
 	overlays := visibleOverlays(nodes)
+	scrolls := visibleScrollAreas(nodes)
 	for i, n := range nodes {
 		if n.Offscreen || n.Name == "" || !spec.TextBleedRoles[n.Role] {
 			continue
@@ -38,7 +39,7 @@ func EvaluateTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nod
 		if n.Bounds.W < 40 || n.Bounds.H < 24 || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
 			continue
 		}
-		if isOccludedByLaterOverlay(i, n.Bounds, overlays) {
+		if isOccludedByLaterOverlay(i, n.Bounds, overlays) || isPartiallyScrollClipped(n.Bounds, scrolls) {
 			continue
 		}
 		if bleedPixels, maxDiff := probeRightInnerEdge(img, n.Bounds, scale, inset, thresh); bleedPixels > 0 {
@@ -502,7 +503,7 @@ func isOccludedByLaterOverlay(idx int, b ui.Rect, overlays []indexedOverlay) boo
 	cx := b.X + b.W/2
 	cy := b.Y + b.H/2
 	for _, ov := range overlays {
-		if ov.idx > idx && ov.bounds.Contains(cx, cy) {
+		if ov.idx > idx && ov.bounds.Contains(ui.Point{X: cx, Y: cy}) {
 			return true
 		}
 	}
@@ -636,7 +637,7 @@ type FastWindowInput struct {
 	AfterNodes   []ui.AccessInfo
 	AfterTexts   []string
 	AllowedRects []ui.Rect
-	TargetRole   ui.Role
+	TargetRole   ui.AccessRole
 	TargetName   string
 	TargetBounds ui.Rect
 }
@@ -959,7 +960,7 @@ func attributeDiffToControl(diffBox ui.Rect, beforeNodes, afterNodes []ui.Access
 
 func pointInAllowed(x, y float32, allowed []ui.Rect) bool {
 	for _, r := range allowed {
-		if r.Contains(x, y) {
+		if r.Contains(ui.Point{X: x, Y: y}) {
 			return true
 		}
 	}

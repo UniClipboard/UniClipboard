@@ -14,13 +14,25 @@ import (
 
 type auditManagementState struct {
 	export                               func(context.Context, string, engine.AuditListQuery) (string, error)
-	exportOpen, retentionOpen, clearOpen bool
+	exportOpen, retentionOpen, clearOpen *ui.Signal[bool]
 	exportSince, writeSince              time.Time
-	format, scope, retention, writeError string
+	format, scope, retention             *ui.Signal[string]
+	writeError                           string
+}
+
+func (m *auditManagementState) initDialogs() {
+	if m.exportOpen == nil {
+		m.exportOpen = ui.NewSignal(false)
+		m.retentionOpen = ui.NewSignal(false)
+		m.clearOpen = ui.NewSignal(false)
+		m.format = ui.NewSignal("jsonl")
+		m.scope = ui.NewSignal("filtered")
+		m.retention = ui.NewSignal("")
+	}
 }
 
 func (m *auditManagementState) dialogOpen() bool {
-	return m.exportOpen || m.retentionOpen || m.clearOpen
+	return m.exportOpen != nil && (m.exportOpen.Peek() || m.retentionOpen.Peek() || m.clearOpen.Peek())
 }
 
 // SetAuditExporter binds the Desktop-owned save dialog and destination writer.
@@ -39,119 +51,119 @@ func (d *viewState) auditManagementStatus() (unavailable, writing, exporting boo
 
 func (d *viewState) openAuditExport(scope string) {
 	m := &d.audit.management
-	if m.exportSince.IsZero() {
-		m.format, m.scope, m.exportOpen = "jsonl", scope, true
+	if m.exportSince.IsZero() && m.export != nil {
+		m.initDialogs()
+		m.format.Set("jsonl")
+		m.scope.Set(scope)
+		m.exportOpen.Set(true)
 	}
 }
 
 func (d *viewState) openAuditRetention(days int) {
 	m := &d.audit.management
-	if m.writeSince.IsZero() && (!d.live.busy) {
-		m.retention = strconv.Itoa(days)
-		m.writeError, m.retentionOpen = "", true
+	if m.writeSince.IsZero() && d.live != nil && !d.live.busy {
+		m.initDialogs()
+		m.retention.Set(strconv.Itoa(days))
+		m.writeError = ""
+		m.retentionOpen.Set(true)
 	}
 }
 
 func (d *viewState) openAuditClear() {
 	m := &d.audit.management
-	if m.writeSince.IsZero() && (!d.live.busy) {
-		m.writeError, m.clearOpen = "", true
+	if m.writeSince.IsZero() && d.live != nil && !d.live.busy {
+		m.initDialogs()
+		m.writeError = ""
+		m.clearOpen.Set(true)
 	}
 }
 
-func (d *viewState) renderAuditManagementMenu(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) renderAuditManagementMenu(k desktopkit.Kit) {
 	m := &d.audit.management
-	unavailable, writing, exporting := d.auditManagementStatus()
-	_, choice := k.Menu(c, desktopkit.MenuProps{
-		Label:    d.tr("管理审计日志"),
-		Icon:     desktopkit.IconMore,
-		IconOnly: true,
-		Variant:  desktopkit.Subtle,
-		Size:     desktopkit.SizeSmall,
-		Items: []desktopkit.MenuEntry{
-			{ID: "export", Label: d.tr("导出审计日志…"), Icon: desktopkit.IconDownload, Disabled: unavailable || exporting || m.export == nil},
-			{ID: "retention", Label: d.tr("审计日志保留期…"), Icon: desktopkit.IconSettings, Disabled: unavailable || writing},
-			{ID: "clear", Label: d.tr("清空审计日志…"), Icon: desktopkit.IconDelete, Destructive: true, Disabled: unavailable || writing},
+	k.Menu(desktopkit.MenuProps{
+		Label: d.tr("管理审计日志"), Icon: desktopkit.IconMore, IconOnly: true,
+		Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall,
+		ReadItems: func() []desktopkit.MenuEntry {
+			d.viewRevision().Get()
+			unavailable, writing, exporting := d.auditManagementStatus()
+			return []desktopkit.MenuEntry{
+				{ID: "export", Label: d.tr("导出审计日志…"), Icon: desktopkit.IconDownload, Disabled: unavailable || exporting || m.export == nil},
+				{ID: "retention", Label: d.tr("审计日志保留期…"), Icon: desktopkit.IconSettings, Disabled: unavailable || writing},
+				{ID: "clear", Label: d.tr("清空审计日志…"), Icon: desktopkit.IconDelete, Destructive: true, Disabled: unavailable || writing},
+			}
 		},
-	})
-	if unavailable {
-		return
-	}
-	switch choice {
-	case "export":
-		d.openAuditExport("filtered")
-	case "retention":
-		d.openAuditRetention(d.audit.availability.RetentionDays)
-	case "clear":
-		d.openAuditClear()
-	}
+		OnChoose: func(choice string) {
+			if unavailable, _, _ := d.auditManagementStatus(); unavailable {
+				return
+			}
+			switch choice {
+			case "export":
+				d.openAuditExport("filtered")
+			case "retention":
+				d.openAuditRetention(d.audit.availability.RetentionDays)
+			case "clear":
+				d.openAuditClear()
+			}
+		},
+	}).Key("audit-management")
 }
 
-func (d *viewState) renderAuditManagementDialogs(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) renderAuditManagementDialogs(k desktopkit.Kit) {
 	m := &d.audit.management
+	m.initDialogs()
+	rev := d.viewRevision()
 	cancel := d.tr("取消")
-	if r := k.AlertDialog(c.Key("export"), desktopkit.AlertDialogProps{
-		Open:         &m.exportOpen,
-		Title:        d.tr("导出审计日志"),
-		ConfirmLabel: d.tr("选择保存位置…"),
-		CancelLabel:  cancel,
+	k.AlertDialog(desktopkit.AlertDialogProps{
+		Open: m.exportOpen, Title: d.tr("导出审计日志"),
+		ConfirmLabel: d.tr("选择保存位置…"), CancelLabel: cancel, OnConfirm: d.exportAudit,
 	}, func() {
-		scopes := []desktopkit.SelectItem{{Value: "filtered", Label: d.tr("当前筛选结果")}}
-		if d.audit.selectedID != "" {
-			scopes = append(scopes, desktopkit.SelectItem{Value: "selected", Label: d.tr("当前追踪")})
-		} else {
-			m.scope = "filtered"
-		}
-		k.Select(c.Key("scope"), desktopkit.SelectProps{Label: d.tr("导出范围"), Value: &m.scope, Items: scopes})
-		k.Select(c.Key("format"), desktopkit.SelectProps{Label: d.tr("文件格式"), Value: &m.format, Items: []desktopkit.SelectItem{
-			{Value: "jsonl", Label: "JSONL"},
-			{Value: "csv", Label: "CSV"},
-		}})
-	}); r.Confirmed {
-		d.exportAudit()
+		hasSelection := func() bool { rev.Get(); return d.audit.selectedID != "" }
+		ui.Watch(hasSelection, func(selected, _ bool) {
+			if !selected {
+				m.scope.Set("filtered")
+			}
+		})
+		ui.DynamicOn(hasSelection, func(selected bool) {
+			scopes := []desktopkit.SelectItem{{Value: "filtered", Label: d.tr("当前筛选结果")}}
+			if selected {
+				scopes = append(scopes, desktopkit.SelectItem{Value: "selected", Label: d.tr("当前追踪")})
+			}
+			k.Select(desktopkit.SelectProps{Label: d.tr("导出范围"), Value: m.scope, Items: scopes}).Key("scope")
+		})
+		k.Select(desktopkit.SelectProps{Label: d.tr("文件格式"), Value: m.format, Items: []desktopkit.SelectItem{
+			{Value: "jsonl", Label: "JSONL"}, {Value: "csv", Label: "CSV"},
+		}}).Key("format")
+	})
+	writing := func() bool {
+		rev.Get()
+		_, busy, _ := d.auditManagementStatus()
+		return busy
 	}
-
-	var retentionBusy, clearBusy string
-	if !m.writeSince.IsZero() && time.Since(m.writeSince) >= foregroundLoadingIndicatorDelay {
-		if m.retentionOpen {
-			retentionBusy = d.tr("正在处理…")
+	busyLabel := func() string {
+		if writing() {
+			return d.tr("正在处理…")
 		}
-		if m.clearOpen {
-			clearBusy = d.tr("正在处理…")
-		}
+		return ""
 	}
-	if r := k.AlertDialog(c.Key("retention"), desktopkit.AlertDialogProps{
-		Open:              &m.retentionOpen,
-		Title:             d.tr("审计日志保留期"),
-		Description:       d.tr("超过保留期的审计记录会被删除。"),
-		ConfirmLabel:      d.tr("保存"),
-		CancelLabel:       cancel,
-		KeepOpenOnConfirm: true,
-		ConfirmDisabled:   m.retention == strconv.Itoa(d.audit.availability.RetentionDays),
-		BusyLabel:         retentionBusy,
-		Error:             d.tr(m.writeError),
+	readError := func() string { rev.Get(); return d.tr(m.writeError) }
+	k.AlertDialog(desktopkit.AlertDialogProps{
+		Open: m.retentionOpen, Title: d.tr("审计日志保留期"), Description: d.tr("超过保留期的审计记录会被删除。"),
+		ConfirmLabel: d.tr("保存"), CancelLabel: cancel, KeepOpenOnConfirm: true,
+		ReadConfirmDisabled: func() bool {
+			rev.Get()
+			return m.retention.Get() == strconv.Itoa(d.audit.availability.RetentionDays)
+		},
+		ReadBusyLabel: busyLabel, ReadError: readError, OnConfirm: d.saveAuditRetention,
 	}, func() {
-		k.Select(c.Key("days"), desktopkit.SelectProps{Label: d.tr("审计日志保留期"), Value: &m.retention, Disabled: retentionBusy != "", Items: []desktopkit.SelectItem{
-			{Value: "7", Label: d.tr("7 天")},
-			{Value: "30", Label: d.tr("30 天")},
-			{Value: "90", Label: d.tr("90 天")},
-		}})
-	}); r.Confirmed {
-		d.saveAuditRetention()
-	}
-	if r := k.AlertDialog(c.Key("clear"), desktopkit.AlertDialogProps{
-		Open:              &m.clearOpen,
-		Title:             d.tr("清空审计日志？"),
-		Description:       d.tr("此操作将删除本机审计记录并保留一条清空回执。此操作无法撤销。"),
-		ConfirmLabel:      d.tr("清空"),
-		CancelLabel:       cancel,
-		Destructive:       true,
-		KeepOpenOnConfirm: true,
-		BusyLabel:         clearBusy,
-		Error:             d.tr(m.writeError),
-	}, nil); r.Confirmed {
-		d.clearAudit()
-	}
+		k.Select(desktopkit.SelectProps{Label: d.tr("审计日志保留期"), Value: m.retention, Items: []desktopkit.SelectItem{
+			{Value: "7", Label: d.tr("7 天")}, {Value: "30", Label: d.tr("30 天")}, {Value: "90", Label: d.tr("90 天")},
+		}}).Key("days").Disabled(writing)
+	})
+	k.AlertDialog(desktopkit.AlertDialogProps{
+		Open: m.clearOpen, Title: d.tr("清空审计日志？"), Description: d.tr("此操作将删除本机审计记录并保留一条清空回执。此操作无法撤销。"),
+		ConfirmLabel: d.tr("清空"), CancelLabel: cancel, Destructive: true, KeepOpenOnConfirm: true,
+		ReadBusyLabel: busyLabel, ReadError: readError, OnConfirm: d.clearAudit,
+	}, nil)
 }
 
 func (d *viewState) exportAudit() {
@@ -162,12 +174,13 @@ func (d *viewState) exportAudit() {
 	}
 	query := d.auditQuery()
 	query.Limit = 0
-	if m.scope == "selected" && d.audit.selectedID != "" {
+	if m.scope.Peek() == "selected" && d.audit.selectedID != "" {
 		query = engine.AuditListQuery{TraceID: d.audit.selectedID}
 	}
 	m.exportSince = time.Now()
 	l.scheduleWake(d)
-	export, format := m.export, m.format
+	d.publishView()
+	export, format := m.export, m.format.Peek()
 	// Native Save can stay open while the user chooses a file.
 	go func() {
 		ctx, cancel := context.WithTimeout(l.ctx, 5*time.Minute)
@@ -191,7 +204,7 @@ func (d *viewState) exportAudit() {
 
 func (d *viewState) saveAuditRetention() {
 	m := &d.audit.management
-	days, err := strconv.Atoi(m.retention)
+	days, err := strconv.Atoi(m.retention.Peek())
 	if err != nil || (days != 7 && days != 30 && days != 90) {
 		return
 	}
@@ -201,7 +214,7 @@ func (d *viewState) saveAuditRetention() {
 		}
 		return func() {
 			d.audit.availability.RetentionDays = days
-			m.retentionOpen = false
+			m.retentionOpen.Set(false)
 			d.invalidateAuditReads()
 		}, nil
 	}, "无法保存审计日志保留期。请重试。")
@@ -214,8 +227,12 @@ func (d *viewState) clearAudit() {
 			return nil, err
 		}
 		return func() {
-			d.audit.management.clearOpen = false
+			d.audit.management.clearOpen.Set(false)
 			d.invalidateAuditReads()
+			d.audit.perf.requestSeq++
+			d.audit.perf.loading = false
+			d.audit.perf.loadingSince = time.Time{}
+			d.audit.perf.lastLoadedAt = time.Time{}
 			d.audit.perf.loaded = false
 			d.audit.perf.data = engine.AuditPluginPerfResult{}
 			d.audit.perf.background = engine.AuditBackgroundPerfResult{}
@@ -239,6 +256,7 @@ func (d *viewState) clearAudit() {
 }
 
 func (d *viewState) runAuditWrite(work func(context.Context) (func(), error), failure string) {
+	defer d.publishView()
 	l := d.live
 	m := &d.audit.management
 	if l == nil || l.busy || !m.writeSince.IsZero() {

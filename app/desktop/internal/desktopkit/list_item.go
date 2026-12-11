@@ -1,6 +1,11 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	"strconv"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type ItemListItem struct {
 	ID       string
@@ -29,7 +34,7 @@ type ItemListItem struct {
 	Pinned        bool
 	Tags          []GridTag
 	Image         ui.ImageSource
-	ColorSwatch   *ui.Color
+	ColorSwatch   *s.Color
 	VideoBadge    string // optional container label (e.g. "MP4") for Lite video preview tile
 	ImageDrawOver func(*ui.Painter, ui.Rect)
 	// ImageLoading reserves the 34x34 thumbnail slot with a shimmer placeholder while
@@ -43,30 +48,29 @@ type ItemListProps struct {
 	Label       string
 	Items       []ItemListItem
 	MultiSelect bool
+	OnEvent     func()
 	// Menu 为选区的右键菜单（nil 无菜单）；选中的条目由 st.MenuChosen 读出。
 	Menu func(ids []string) []MenuEntry
 }
 
 // ItemList 是带 listbox 语义的可选列表。返回的元素可继续设尺寸（如 .Grow(1)）。
-func (k Kit) ItemList(c *ui.Context, st *ListState, p ItemListProps) ui.Element {
+func (k Kit) ItemList(st *ListState, p ItemListProps) ui.Element {
 	ids := make([]string, len(p.Items))
 	for i, it := range p.Items {
 		ids[i] = it.ID
 	}
-	return k.runList(c, st, listRun{
-		label: p.Label, ids: ids, multi: p.MultiSelect, menu: p.Menu,
+	return k.runList(st, listRun{
+		label: p.Label, ids: ids, multi: p.MultiSelect, menu: p.Menu, onEvent: p.OnEvent,
 		text: func(i int) string { return p.Items[i].Title },
 		row: func(r ui.ListRow, i int) {
 			it := p.Items[i]
 			sp := listRowSpec{title: it.Title, subtitle: it.Subtitle, mono: it.Monospace, highlight: it.Highlight,
 				leading: it.Leading, trailing: it.Trailing, first: i == 0}
 			if p.MultiSelect {
-				on := r.Selected()
-				sp.check = &on
+				sp.check = r.Selected
 			}
-			if k.listRow(r.Context, r, sp).Hovered() {
-				st.hoverID = it.ID
-			}
+			k.listRow(r, sp).OnHover(func(in bool) { st.trackHover(it.ID, in) })
+
 		},
 	})
 }
@@ -79,6 +83,7 @@ type listRun struct {
 	multi    bool
 	cardMode bool
 	menu     func(ids []string) []MenuEntry
+	onEvent  func()
 	text     func(i int) string
 	row      func(r ui.ListRow, i int)
 	// loaded 是真实行的区间 [lo,hi)；hi>lo 时，键盘选到区间外的占位行会被撤销并转成 MoveRequest。
@@ -87,55 +92,71 @@ type listRun struct {
 	abs func(row int) int
 }
 
-// runList 用 mygo 的虚拟 List 构建列表：只构建可见行；选择/键盘由 mygo 处理，
-func (k Kit) runList(c *ui.Context, st *ListState, r listRun) ui.Element {
+type virtualListRow struct {
+	key, id, label string
+	index          int
+	header         bool
+}
+
+func (k Kit) runList(st *ListState, r listRun) ui.Element {
 	st.begin()
-	st.bind(r.ids, r.header)
-	st.list.Label = r.text
-	if !r.multi {
-		st.list.Selection = nil
-		// 单选：*Selected 是唯一选中行；把对外的集合与之对齐。
-		if st.cur < 0 || st.cur >= len(r.ids) || r.ids[st.cur] == "" {
-			st.cur = -1
-			for id := range st.sel.All() {
-				if row, ok := st.rowOf[id]; ok {
-					st.cur = row
-					break
-				}
+	st.gridLayout = false
+	st.bind(r.ids)
+	rows := make([]virtualListRow, len(r.ids))
+	for i, id := range r.ids {
+		key := id
+		if key == "" {
+			key = "\x00row" + strconv.Itoa(i)
+		}
+		rows[i] = virtualListRow{key: key, id: id, index: i, header: r.header != nil && r.header(i), label: r.text(i)}
+	}
+	list := ui.List(rows, func(row virtualListRow) string { return row.key }, func(row virtualListRow, lr ui.ListRow) {
+		if row.id != "" && row.id == st.pendingAnchor {
+			st.anchorElement = lr.Element()
+		}
+		r.row(lr, row.index)
+	}).RowLabel(func(row virtualListRow) string { return row.label }).
+		Header(func(row virtualListRow) bool { return row.header }).Select(st.cursor).MenuKeepsSelection()
+	if r.multi {
+		list.SelectMany(st.sel)
+	}
+	lk := k.listLook()
+	selection, hover := k.selectionFill(), k.listHoverFill()
+	if r.cardMode {
+		selection, hover = s.Transparent, s.Transparent
+	}
+	list.SelectionColor(selection).SelectionTextColor(k.Color("text-primary")).
+		RowStyle(s.Of(s.Radius(lk.radius), s.Hover(s.Background(hover))))
+	list.OnActivate(func(row virtualListRow) {
+		if row.id == "" {
+			return
+		}
+		st.begin()
+		st.activated, st.activatedB = row.id, true
+		st.notify()
+	})
+	e := scrollingIndicatorWithState(list.Element, st.scroll).Label(r.label)
+	st.observeList(e, list.ScrollTo, list.ScrollBy, list.Visible, r.onEvent, func() {
+		st.visible(len(rows), r.loaded, r.abs)
+	})
+	e.OnChange(func() {
+		st.begin()
+		key := st.cursor.Peek()
+		st.cur = st.selectionRow([]string{key})
+		if !r.multi {
+			if st.cur >= 0 {
+				st.sel.Replace(key)
+			} else {
+				st.sel.Clear()
 			}
 		}
-	}
-	st.applyPendingScroll(func(id string) (int, bool) {
-		row, ok := st.rowOf[id]
-		return row, ok
+		if r.header != nil || r.loaded[1] > r.loaded[0] {
+			st.scrubPlaceholders(r.loaded[0], r.loaded[1])
+		}
+		st.selectionChanged()
+		st.notify()
 	})
-	var restore func()
-	if r.cardMode {
-		restore = k.withCardListTheme(c)
-	} else {
-		restore = k.withListTheme(c)
-	}
-	e := scrollingIndicator(c, ui.List(c, &st.list, len(r.ids))).Rows(func(lr ui.ListRow) { r.row(lr, lr.Index) })
-	restore()
-	e.Label(r.label)
-	if !r.multi {
-		st.sel.Clear()
-		if st.cur >= 0 && st.cur < len(r.ids) && r.ids[st.cur] != "" {
-			st.sel.Add(r.ids[st.cur])
-		}
-	} else if e.Shortcut(0, ui.KeySpace) && st.cur >= 0 && st.cur < len(r.ids) && r.ids[st.cur] != "" {
-		id := r.ids[st.cur]
-		if st.sel.Has(id) {
-			st.sel.Remove(id)
-		} else {
-			st.sel.Add(id)
-		}
-	}
-	if r.loaded[1] > r.loaded[0] {
-		st.scrubPlaceholders(r.loaded[0], r.loaded[1])
-	}
-	st.settle(e, k)
-	st.visible(len(r.ids), r.loaded, r.abs)
-	k.listContextMenu(c, e, st, r.menu, st.hoverID)
+	st.bindDelete(e)
+	k.listContextMenu(e, st, r.menu, func() string { return st.hoverID })
 	return e
 }

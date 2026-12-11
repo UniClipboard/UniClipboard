@@ -54,6 +54,8 @@ type cueWindow struct {
 
 	// Main-thread owned UI state.
 	win          *mygo.Window
+	pill         *ui.Signal[PillState]
+	hovered      bool
 	animating    atomic.Bool
 	acting       bool
 	nextSlot     *api.CueSlot
@@ -207,6 +209,7 @@ func (w *cueWindow) reply(id string) {
 
 func (w *cueWindow) hide() {
 	w.animating.Store(false)
+	w.hovered = false
 	w.ctrl.SetHovered(false, time.Now())
 	w.publish("")
 	w.reply("")
@@ -310,18 +313,12 @@ func (w *cueWindow) cancelReceive(opID string) {
 func (w *cueWindow) presentSlot(slot *api.CueSlot) {
 	if !w.ctrl.Snapshot().IsReceiveMode() {
 		w.publish("")
-		w.ctrl.SetHovered(false, time.Now())
 		w.lastBounds = ui.Rect{}
 		w.win.SetInputRegion([]mygo.Rectangle{})
 	}
 	w.currentID = slot.CueID
 	w.ctrl.Update(*slot, time.Now())
-	w.syncWindowBounds(w.ctrl.Snapshot())
-	if !w.win.IsVisible() {
-		w.win.ShowInactive()
-	}
-	w.animating.Store(true)
-	w.win.Invalidate()
+	w.showPill()
 }
 
 func (w *cueWindow) presentReceive(rs ReceiveSnapshot) {
@@ -335,16 +332,34 @@ func (w *cueWindow) presentReceive(rs ReceiveSnapshot) {
 	} else {
 		w.activeReceiveID.Store("")
 	}
-	w.syncWindowBounds(w.ctrl.Snapshot())
+	w.showPill()
+}
+
+func (w *cueWindow) showPill() {
+	w.ctrl.SetHovered(w.hovered, time.Now())
+	snap := w.ctrl.Snapshot()
+	w.syncWindowBounds(snap)
 	if !w.win.IsVisible() {
 		w.win.ShowInactive()
 	}
+	w.pill.Set(snap)
 	w.animating.Store(true)
-	w.win.Invalidate()
+}
+
+func (w *cueWindow) onHover(in bool) {
+	w.hovered = in
+	w.ctrl.SetHovered(in, time.Now())
 }
 
 func (w *cueWindow) onLayout(id string, bounds ui.Rect) {
 	if w.win == nil || w.acting || !w.win.IsVisible() || w.ctx.Err() != nil {
+		return
+	}
+	wantID := ""
+	if snap := w.pill.Peek(); actionVisible(snap) {
+		wantID = snap.Slot.CueID
+	}
+	if id != wantID {
 		return
 	}
 	if bounds != w.lastBounds {
@@ -368,6 +383,7 @@ func (w *cueWindow) onAppReady() {
 		return
 	}
 	snap := w.ctrl.Snapshot()
+	w.pill = ui.NewSignal(snap)
 	width, height := WindowSize(snap)
 	w.lastWinW, w.lastWinH = width, height
 	x, y := bottomCenterPosition(width)
@@ -388,12 +404,12 @@ func (w *cueWindow) onAppReady() {
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		Content: ui.View(func(c *ui.Context) {
-			RenderPill(c, w.ctrl.Snapshot(), PillCallbacks{
+		Content: ui.View(func() {
+			RenderLivePill(w.pill, PillCallbacks{
 				OnTrigger:       w.trigger,
 				OnDismiss:       w.dismiss,
 				OnCancelReceive: w.cancelReceive,
-				OnHover:         func(h bool) { w.ctrl.SetHovered(h, time.Now()) },
+				OnHover:         w.onHover,
 				onLayout:        w.onLayout,
 			})
 		}),
@@ -401,7 +417,6 @@ func (w *cueWindow) onAppReady() {
 	w.win.SetInputRegion([]mygo.Rectangle{})
 	w.win.ShowInactive()
 	w.animating.Store(true)
-	w.win.Invalidate()
 
 	go w.runEventStream()
 	go w.runLoop()
@@ -453,8 +468,11 @@ func (w *cueWindow) reconcileReceive() {
 		w.activeReceiveID.Store("")
 		mygo.RunOnMain(func() {
 			w.ctrl.ClearReceive(opID)
-			if w.ctrl.Snapshot().Slot == nil && !w.acting {
+			snap := w.ctrl.Snapshot()
+			if snap.Slot == nil && !w.acting {
 				w.quit()
+			} else if !w.acting {
+				w.pill.Set(snap)
 			}
 		})
 		return
@@ -549,8 +567,10 @@ func (w *cueWindow) applySignalSlot(sig Signal, slot *api.CueSlot) {
 	w.refreshReply = sig.Shown
 	if slot.CueID != w.currentID {
 		w.presentSlot(slot)
-	} else {
-		w.win.Invalidate()
+	}
+	if !actionVisible(w.pill.Peek()) {
+		// A receive may keep the action queued without changing the painted layout.
+		w.reply("")
 	}
 }
 
@@ -575,31 +595,31 @@ func (w *cueWindow) handleTick(tickCount uint64) {
 	if !w.ctrl.NeedsFastTick() && tickCount%3 != 0 {
 		return
 	}
-	expired, changed := w.ctrl.advance(time.Now())
-	if expired {
-		mygo.RunOnMain(func() {
+	mygo.RunOnMain(func() {
+		if !w.animating.Load() || w.ctx.Err() != nil {
+			return
+		}
+		expired, changed := w.ctrl.advance(time.Now())
+		if expired {
 			if !w.acting {
 				w.quit()
 			}
-		})
-		return
-	}
-	if !changed {
-		return
-	}
-	snap := w.ctrl.Snapshot()
-	if snap.IsMorphing() || (snap.Slot != nil && snap.Slot.CueID != w.currentID) {
-		mygo.RunOnMain(func() {
-			if snap.Slot != nil {
-				w.currentID = snap.Slot.CueID
-			}
+			return
+		}
+		if !changed {
+			return
+		}
+		snap := w.ctrl.Snapshot()
+		previous := w.pill.Peek()
+		slotChanged := snap.Slot != nil && snap.Slot.CueID != w.currentID
+		if slotChanged {
+			w.currentID = snap.Slot.CueID
+		}
+		if slotChanged || snap.IsMorphing() != previous.IsMorphing() {
 			w.syncWindowBounds(snap)
-			w.win.Invalidate()
-		})
-		return
-	}
-	// Invalidate is safe off the UI thread and coalesces queued frames.
-	w.win.Invalidate()
+		}
+		w.pill.Set(snap)
+	})
 }
 
 func (w *cueWindow) runLoop() {

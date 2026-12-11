@@ -5,9 +5,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func (g *gui) loadHistory(cursor, tag string) {
@@ -46,32 +48,36 @@ func (g *gui) loadHistory(cursor, tag string) {
 			g.historyPreviews = previews
 		}
 		g.mu.Unlock()
-		g.win.Invalidate()
+		g.invalidateLegacyView()
 	}()
 }
-func (g *gui) historyTab(c *ui.Context, s snapshot) {
+func (g *gui) historyTab(s snapshot) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	t := c.Theme()
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-		field := k.TextField(c.Key("history-tag"), desktopkit.TextFieldProps{
-			Label: "按标签筛选", Value: &g.historyTag, Placeholder: "按标签筛选",
+
+	ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		filter := func() {
+			if !s.historyBusy {
+				g.loadHistory("", g.historyTag)
+				g.invalidateLegacyView()
+			}
+		}
+		field := k.TextField(desktopkit.TextFieldProps{
+			Label: "按标签筛选", Value: legacyValue(g.historyTag, func(next string) { g.historyTag = next }),
+			Placeholder: "按标签筛选", OnSubmit: filter,
 		})
-		field.Element.Grow(1)
-		if k.Button(c.Key("history-filter"), "筛选", desktopkit.ButtonProps{Disabled: s.historyBusy}).Clicked() || (field.Submitted && !s.historyBusy) {
-			g.loadHistory("", g.historyTag)
-		}
-		if k.Button(c.Key("history-refresh"), "最新", desktopkit.ButtonProps{Disabled: s.historyBusy}).Clicked() {
-			g.loadHistory("", g.historyTag)
-		}
+		field.Element.Key("history-tag").Style(style.Grow(1))
+		k.Button("筛选", desktopkit.ButtonProps{Disabled: s.historyBusy}).Key("history-filter").OnClick(filter)
+		k.Button("最新", desktopkit.ButtonProps{Disabled: s.historyBusy}).Key("history-refresh").OnClick(filter)
 	})
 	if s.historyError != "" {
-		k.Text(c, s.historyError, desktopkit.TextProps{}).TextColor(t.Warning)
+		k.Text(s.historyError, desktopkit.TextProps{}).Style(style.TextColor(style.Palette.Warning))
 	}
 	if s.historyBusy {
-		ui.Spinner(c)
+		ui.Spinner()
 	}
 	if len(s.history) == 0 && !s.historyBusy {
-		k.ContentUnavailable(c, desktopkit.ContentUnavailableProps{
+		k.ContentUnavailable(desktopkit.ContentUnavailableProps{
 			Icon: desktopkit.IconHistory, Title: "暂无历史",
 			Description: "复制文本、图片或文件后，历史会显示在这里。",
 		}, nil)
@@ -79,51 +85,56 @@ func (g *gui) historyTab(c *ui.Context, s snapshot) {
 	if len(s.history) == 0 {
 		return
 	}
-	k.Scroll(c).Grow(1).MinHeight(0).Children(func() {
-		ui.Column(c).Gap(10).Padding(4).Children(func() {
+	k.Scroll().Style(style.Grow(1)).Style(style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Gap(10), style.Padding(4)).Children(func() {
 			for _, item := range s.history {
-				k.SettingsGroup(c.Key(item.ID), desktopkit.SettingsGroupProps{}, func() {
-					ui.Column(c).Gap(6).Padding(12).Children(func() {
-						k.Text(c, s.historyPreviews[item.ID], desktopkit.TextProps{}).FontSize(13)
-						ui.Row(c).Gap(6).Children(func() {
-							date := time.UnixMilli(item.CreatedAt).Format("2006-01-02 15:04")
-							if item.Origin == "migration" {
-								date += " · 从 v1 导入"
-							}
-							k.Text(c, date, desktopkit.TextProps{}).FontSize(11).TextColor(t.TextMuted)
-							ui.Spacer(c)
-							if k.Button(c.Key("use"), "使用", desktopkit.ButtonProps{}).Clicked() {
-								id := item.ID
-								go func() {
-									ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-									defer cancel()
-									err := g.c.UseHistory(ctx, id)
-									g.mu.Lock()
-									if err != nil {
-										g.historyError = "无法使用此条历史"
-									} else {
-										g.historyError = ""
-									}
-									g.mu.Unlock()
-									g.win.Invalidate()
-								}()
-							}
-						})
-						if len(item.Tags) > 0 {
-							ui.Row(c).Gap(6).Wrap().Children(func() {
-								for _, tag := range item.Tags {
-									k.Tag(c.Key(tag), tag, desktopkit.TagProps{})
-								}
-							})
-						}
-					})
-				})
+				g.renderLegacyHistoryCard(k, item, s.historyPreviews[item.ID])
 			}
 			if s.historyCursor != "" {
-				if k.Button(c.Key("history-next"), "更早的历史", desktopkit.ButtonProps{Disabled: s.historyBusy}).Clicked() {
+				k.Button("更早的历史", desktopkit.ButtonProps{Disabled: s.historyBusy}).Key("history-next").OnClick(func() {
 					g.loadHistory(s.historyCursor, g.historyTag)
-				}
+					g.invalidateLegacyView()
+				})
 			}
 		})
 	})
+}
+
+func (g *gui) renderLegacyHistoryCard(k desktopkit.Kit, item api.HistoryItem, preview string) {
+	k.SettingsGroup(desktopkit.SettingsGroupProps{}, func() {
+		ui.Column().Style(style.Gap(6), style.Padding(12)).Children(func() {
+			k.Text(preview, desktopkit.TextProps{}).Style(style.FontSize(13))
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				date := time.UnixMilli(item.CreatedAt).Format("2006-01-02 15:04")
+				if item.Origin == "migration" {
+					date += " · 从 v1 导入"
+				}
+				k.Text(date, desktopkit.TextProps{}).Style(style.FontSize(11)).Style(style.TextColor(style.Palette.TextMuted))
+				ui.Spacer()
+				k.Button("使用", desktopkit.ButtonProps{}).Key("use").OnClick(func() {
+					id := item.ID
+					go func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+						defer cancel()
+						err := g.c.UseHistory(ctx, id)
+						g.mu.Lock()
+						if err != nil {
+							g.historyError = "无法使用此条历史"
+						} else {
+							g.historyError = ""
+						}
+						g.mu.Unlock()
+						g.invalidateLegacyView()
+					}()
+				})
+			})
+			if len(item.Tags) > 0 {
+				ui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+					for _, tag := range item.Tags {
+						k.Tag(tag, desktopkit.TagProps{}).Key(tag)
+					}
+				})
+			}
+		})
+	}).Key(item.ID)
 }

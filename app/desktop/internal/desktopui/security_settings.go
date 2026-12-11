@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -45,7 +46,7 @@ func (st *securitySettingsState) syncFrom(rev string, s builtinsecurity.Settings
 	st.rulesError = ""
 }
 
-func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg config.Config, instance config.Instance) {
+func (d *viewState) securityGuardSettings(k desktopkit.Kit, cfg config.Config, instance config.Instance) {
 	l := d.live
 	ss := &d.pluginSettings.security
 	var s builtinsecurity.Settings
@@ -59,7 +60,6 @@ func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg c
 	busy := l.showBusy()
 	logicBusy := l.busy
 	enabled := cfg.PluginEnabled(builtinsecurity.ID)
-	mode := s.EffectiveMode()
 
 	save := func(nextEnabled bool, nextOnError string, next builtinsecurity.Settings) {
 		en := nextEnabled
@@ -71,20 +71,28 @@ func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg c
 		d.saveLiveConfig(cfg)
 	}
 
-	// 1. Error policy card (enablement switch lives in the unified Entity Header Card).
-	k.SettingsGroup(c.Key("plugin-detail-builtin.security"), desktopkit.SettingsGroupProps{
+	saveSettings := func(next builtinsecurity.Settings) { save(enabled, instance.OnError, next) }
+	d.securityErrorPolicyGroup(k, cfg.Plugins.OnError, instance.OnError, busy, logicBusy, func(policy string) {
+		save(enabled, policy, s)
+	})
+	d.securityInterceptionGroup(k, &s, enabled, busy, logicBusy, saveSettings)
+	d.securityDetectionGroup(k, &s, enabled, busy, logicBusy, saveSettings)
+	d.securityCustomRules(k, &s, enabled, busy, logicBusy, saveSettings)
+}
+
+func (d *viewState) securityErrorPolicyGroup(k desktopkit.Kit, globalPolicy, policy string, busy, logicBusy bool, save func(string)) {
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("策略设置"),
 		Footer: d.tr("此插件运行在前置拦截阶段，始终先于常规处理器与所有同步后端执行。"),
 	}, func() {
 		global := d.tr("继续处理")
-		if cfg.Plugins.OnError == "block_sync" {
+		if globalPolicy == "block_sync" {
 			global = d.tr("禁止同步此条目")
 		}
-		policy := instance.OnError
 		if policy == "" {
 			policy = "inherit"
 		}
-		k.SettingsRow(c.Key("failure"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("处理失败时"),
 			Description: d.tr("当此插件运行出错或超时时，决定是否允许该条剪贴板继续同步。重启后生效。"),
 		}, nil, func() {
@@ -93,29 +101,35 @@ func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg c
 				{Value: "continue", Label: d.tr("继续处理")},
 				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
 			}
-			ui.Box(c.Key("on-error-box")).Width(220).Children(func() {
-				if k.Select(c, desktopkit.SelectProps{
-					Label:    d.tr("处理失败时"),
-					Value:    &policy,
+			ui.Box().Key("on-error-box").Style(style.Width(220)).Children(func() {
+				k.Select(desktopkit.SelectProps{
+					Label: d.tr("处理失败时"),
+					Value: settingsValue(policy, func(next string) {
+						if logicBusy {
+							return
+						}
+						policy = next
+						nextOnError := policy
+						if policy == "inherit" {
+							nextOnError = ""
+						}
+						save(nextOnError)
+					}),
 					Items:    items,
 					Disabled: busy,
-				}).Changed && !logicBusy {
-					nextOnError := policy
-					if policy == "inherit" {
-						nextOnError = ""
-					}
-					save(enabled, nextOnError, s)
-				}
+				})
 			})
-		})
-	})
+		}).Key("failure")
+	}).Key("plugin-detail-builtin.security")
+}
 
-	// 2. Interception policy card.
-	k.SettingsGroup(c.Key("security-interception"), desktopkit.SettingsGroupProps{
+func (d *viewState) securityInterceptionGroup(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
+	mode := s.EffectiveMode()
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("拦截策略"),
 		Footer: d.tr("100% 本地检测，零网络访问；绝不在日志、错误或通知中记录剪贴板原文、密钥值或文件名。修改后重启生效。"),
 	}, func() {
-		k.SettingsRow(c.Key("mode"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("拦截模式"),
 			Description: d.tr("识别到敏感内容时的处理方式。"),
 			Dim:         !enabled,
@@ -126,127 +140,143 @@ func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg c
 				{Value: builtinsecurity.ModeBlockSync, Label: d.tr("仅本机保留（禁止同步）")},
 				{Value: builtinsecurity.ModeExpire, Label: d.tr("本机短暂保留后自动过期（禁止同步）")},
 			}
-			ui.Box(c.Key("mode-box")).Width(260).Children(func() {
-				if k.Select(c, desktopkit.SelectProps{
-					Label:    d.tr("拦截模式"),
-					Value:    &selected,
+			ui.Box().Key("mode-box").Style(style.Width(260)).Children(func() {
+				k.Select(desktopkit.SelectProps{
+					Label: d.tr("拦截模式"),
+					Value: settingsValue(selected, func(next string) {
+						if logicBusy {
+							return
+						}
+						selected = next
+						s.Mode = selected
+						save(*s)
+					}),
 					Items:    items,
 					Disabled: busy || !enabled,
-				}).Changed && !logicBusy {
-					s.Mode = selected
-					save(enabled, instance.OnError, s)
-				}
+				})
 			})
-		})
+		}).Key("mode")
 
 		if mode == builtinsecurity.ModeExpire {
-			k.SettingsRow(c.Key("expire-seconds"), desktopkit.SettingsRowProps{
-				Label:       d.tr("自动过期时长（秒）"),
-				Description: d.tr("敏感条目在本地历史中保留的秒数（10–86400），回车保存。"),
-				Dim:         !enabled,
-			}, nil, func() {
-				ui.Box(c.Key("exp-box")).Width(180).Children(func() {
-					field := k.TextField(c, desktopkit.TextFieldProps{
-						Label:    d.tr("自动过期时长（秒）"),
-						Value:    &ss.expireDraft,
-						Disabled: busy || !enabled,
-						Error:    d.tr(ss.expireError),
-					})
-					if field.Submitted && !logicBusy {
-						val, err := strconv.Atoi(strings.TrimSpace(ss.expireDraft))
-						if err != nil || val < builtinsecurity.MinExpireSeconds || val > builtinsecurity.MaxExpireSeconds {
-							ss.expireError = "请输入 10 到 86400 之间的整数。"
-						} else {
-							ss.expireError = ""
-							s.ExpireSeconds = val
-							save(enabled, instance.OnError, s)
-						}
-					}
-				})
-			})
+			d.securityExpireRow(k, s, enabled, busy, save)
 		}
-
 		if mode != builtinsecurity.ModeBlock {
-			k.SettingsRow(c.Key("tag"), desktopkit.SettingsRowProps{
-				Label:       d.tr("敏感标签"),
-				Description: d.tr("在本地保留模式下为敏感条目添加的标签，回车保存。"),
-				Dim:         !enabled,
-			}, nil, func() {
-				ui.Box(c.Key("tag-box")).Width(200).Children(func() {
-					field := k.TextField(c, desktopkit.TextFieldProps{
-						Label:    d.tr("敏感标签"),
-						Value:    &ss.tagDraft,
-						Disabled: busy || !enabled,
-						Error:    d.tr(ss.tagError),
-					})
-					if field.Submitted && !logicBusy {
-						candidate := s
-						candidate.Tag = strings.TrimSpace(ss.tagDraft)
-						if candidate.Tag == "" || candidate.Validate() != nil {
-							ss.tagError = "请输入 1 到 64 字节的有效标签名。"
-						} else {
-							ss.tagError = ""
-							s.Tag = candidate.Tag
-							save(enabled, instance.OnError, s)
-						}
-					}
-				})
-			})
+			d.securityTagRow(k, s, enabled, busy, save)
 		}
 
 		interceptRecv := s.InterceptReceivedEnabled()
-		k.SettingsRow(c.Key("intercept-received"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("同时拦截远端接收内容"),
 			Description: d.tr("对从其他设备或外部渠道同步接收的敏感内容同样执行拦截。"),
 			Dim:         !enabled,
 		}, nil, func() {
-			if k.Switch(c, &interceptRecv, desktopkit.SwitchProps{
-				Label:    d.tr("同时拦截远端接收内容"),
-				Disabled: busy || !enabled,
-			}).Changed() && !logicBusy {
+			k.Switch(settingsValue(interceptRecv, func(next bool) {
+				if logicBusy {
+					return
+				}
+				interceptRecv = next
 				v := interceptRecv
 				s.InterceptReceived = &v
-				save(enabled, instance.OnError, s)
-			}
-		})
+				save(*s)
+			}), desktopkit.SwitchProps{
+				Label:    d.tr("同时拦截远端接收内容"),
+				Disabled: busy || !enabled,
+			})
+		}).Key("intercept-received")
 
 		notify := s.NotifyEnabled()
-		k.SettingsRow(c.Key("notify"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("拦截时显示通知"),
 			Description: d.tr("拦截时展示仅包含规则类别的简短提示，绝不包含剪贴板原文。"),
 			Dim:         !enabled,
 		}, nil, func() {
-			if k.Switch(c, &notify, desktopkit.SwitchProps{
-				Label:    d.tr("拦截时显示通知"),
-				Disabled: busy || !enabled,
-			}).Changed() && !logicBusy {
+			k.Switch(settingsValue(notify, func(next bool) {
+				if logicBusy {
+					return
+				}
+				notify = next
 				v := notify
 				s.Notify = &v
-				save(enabled, instance.OnError, s)
-			}
-		})
-	})
+				save(*s)
+			}), desktopkit.SwitchProps{
+				Label:    d.tr("拦截时显示通知"),
+				Disabled: busy || !enabled,
+			})
+		}).Key("notify")
+	}).Key("security-interception")
+}
 
-	// 3. Built-in detection rules card.
-	k.SettingsGroup(c.Key("security-builtin-rules"), desktopkit.SettingsGroupProps{
+func (d *viewState) securityExpireRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.pluginSettings.security
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("自动过期时长（秒）"),
+		Description: d.tr("敏感条目在本地历史中保留的秒数（10–86400），回车保存。"),
+		Dim:         !enabled,
+	}, nil, func() {
+		ui.Box().Key("exp-box").Style(style.Width(180)).Children(func() {
+			k.TextField(settingsDraft(&ss.expireDraft, desktopkit.TextFieldProps{
+				Label:    d.tr("自动过期时长（秒）"),
+				Disabled: busy || !enabled,
+				Error:    d.tr(ss.expireError),
+				OnSubmit: func() {
+					if d.live.busy {
+						return
+					}
+					defer d.publishView()
+					val, err := strconv.Atoi(strings.TrimSpace(ss.expireDraft))
+					if err != nil || val < builtinsecurity.MinExpireSeconds || val > builtinsecurity.MaxExpireSeconds {
+						ss.expireError = "请输入 10 到 86400 之间的整数。"
+					} else {
+						ss.expireError = ""
+						s.ExpireSeconds = val
+						save(*s)
+					}
+				},
+			}))
+		})
+	}).Key("expire-seconds")
+}
+
+func (d *viewState) securityTagRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.pluginSettings.security
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("敏感标签"),
+		Description: d.tr("在本地保留模式下为敏感条目添加的标签，回车保存。"),
+		Dim:         !enabled,
+	}, nil, func() {
+		ui.Box().Key("tag-box").Style(style.Width(200)).Children(func() {
+			k.TextField(settingsDraft(&ss.tagDraft, desktopkit.TextFieldProps{
+				Label:    d.tr("敏感标签"),
+				Disabled: busy || !enabled,
+				Error:    d.tr(ss.tagError),
+				OnSubmit: func() {
+					if d.live.busy {
+						return
+					}
+					defer d.publishView()
+					candidate := *s
+					candidate.Tag = strings.TrimSpace(ss.tagDraft)
+					if candidate.Tag == "" || candidate.Validate() != nil {
+						ss.tagError = "请输入 1 到 64 字节的有效标签名。"
+					} else {
+						ss.tagError = ""
+						s.Tag = candidate.Tag
+						save(*s)
+					}
+				},
+			}))
+		})
+	}).Key("tag")
+}
+
+func (d *viewState) securityDetectionGroup(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("内置检测规则"),
 	}, func() {
 		ruleToggle := func(key, label, desc string, examples []string, current bool, set func(bool)) {
-			on := current
-			k.SettingsRow(c.Key(key), desktopkit.SettingsRowProps{
-				Label:       d.tr(label),
-				Description: d.tr(desc),
-				Dim:         !enabled,
-			}, func() {
-				d.securityRuleExampleHint(c.Key("example"), k, label, examples)
-			}, func() {
-				if k.Switch(c, &on, desktopkit.SwitchProps{
-					Label:    d.tr(label),
-					Disabled: busy || !enabled,
-				}).Changed() && !logicBusy {
-					set(on)
-					save(enabled, instance.OnError, s)
-				}
+			d.securityDetectionToggle(k, key, label, desc, examples, enabled, busy, logicBusy, current, func(next bool) {
+				set(next)
+				save(*s)
 			})
 		}
 		ruleToggle("private-keys", "私钥文本", "识别 PEM、OpenSSH、PGP 与 PuTTY 私钥块。", []string{
@@ -282,99 +312,73 @@ func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg c
 			"vault.kdbx · credentials.json · kubeconfig",
 		}, s.DetectSensitiveFilesEnabled(), func(v bool) { s.DetectSensitiveFiles = &v })
 
-		k.SettingsRow(c.Key("max-scan-bytes"), desktopkit.SettingsRowProps{
-			Label:       d.tr("最大扫描文本字节数"),
-			Description: d.tr("单条文本内容参与敏感检测的最大前缀字节数（1024–1048576），回车保存。"),
-			Dim:         !enabled,
-		}, nil, func() {
-			ui.Box(c.Key("scan-box")).Width(180).Children(func() {
-				field := k.TextField(c, desktopkit.TextFieldProps{
-					Label:    d.tr("最大扫描文本字节数"),
-					Value:    &ss.scanDraft,
-					Disabled: busy || !enabled,
-					Error:    d.tr(ss.scanError),
-				})
-				if field.Submitted && !logicBusy {
+		d.securityScanLimitRow(k, s, enabled, busy, save)
+	}).Key("security-builtin-rules")
+}
+
+func (d *viewState) securityDetectionToggle(k desktopkit.Kit, key, label, desc string, examples []string, enabled, busy, logicBusy, current bool, save func(bool)) {
+	on := current
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr(label),
+		Description: d.tr(desc),
+		Dim:         !enabled,
+	}, func() {
+		d.securityRuleExampleHint(k, label, examples)
+	}, func() {
+		k.Switch(settingsValue(on, func(next bool) {
+			if logicBusy {
+				return
+			}
+			on = next
+			save(on)
+		}), desktopkit.SwitchProps{
+			Label:    d.tr(label),
+			Disabled: busy || !enabled,
+		})
+	}).Key(key)
+}
+
+func (d *viewState) securityScanLimitRow(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.pluginSettings.security
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("最大扫描文本字节数"),
+		Description: d.tr("单条文本内容参与敏感检测的最大前缀字节数（1024–1048576），回车保存。"),
+		Dim:         !enabled,
+	}, nil, func() {
+		ui.Box().Key("scan-box").Style(style.Width(180)).Children(func() {
+			k.TextField(settingsDraft(&ss.scanDraft, desktopkit.TextFieldProps{
+				Label:    d.tr("最大扫描文本字节数"),
+				Disabled: busy || !enabled,
+				Error:    d.tr(ss.scanError),
+				OnSubmit: func() {
+					if d.live.busy {
+						return
+					}
+					defer d.publishView()
 					val, err := strconv.Atoi(strings.TrimSpace(ss.scanDraft))
 					if err != nil || val < builtinsecurity.MinMaxScanBytes || val > builtinsecurity.MaxMaxScanBytes {
 						ss.scanError = "请输入 1024 到 1048576 之间的整数。"
 					} else {
 						ss.scanError = ""
 						s.MaxScanBytes = val
-						save(enabled, instance.OnError, s)
+						save(*s)
 					}
-				}
-			})
+				},
+			}))
 		})
-	})
+	}).Key("max-scan-bytes")
+}
+
+func (d *viewState) securityCustomRules(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings)) {
+	ss := &d.pluginSettings.security
+	rulesFooter := ui.NewSignal(uint64(0))
 
 	// 4. Apps & custom rules card.
-	k.SettingsGroup(c.Key("security-custom-rules"), desktopkit.SettingsGroupProps{
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("应用与自定义规则"),
 	}, func() {
 		renderList := func(key, label, desc, placeholder string, examples []string, maxItems int, list *[]string) {
-			ui.Column(c.Key(key)).Padding(12, 16).Gap(8).MinWidth(0).Children(func() {
-				ui.Row(c.Key("head")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(12).MinWidth(0).Children(func() {
-					ui.Column(c.Key("text")).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Row(c.Key("label")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-							k.Text(c.Key("l"), d.tr(label), desktopkit.TextProps{Emphasized: true})
-							d.securityRuleExampleHint(c.Key("example"), k, label, examples)
-							if len(*list) > 0 {
-								k.Tag(c.Key("count"), fmt.Sprintf(d.tr("%d 项"), len(*list)), desktopkit.TagProps{Color: "gray"})
-							}
-						})
-						k.Text(c.Key("d"), d.tr(desc), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-					})
-					if k.Button(c.Key("add"), d.tr("添加"), desktopkit.ButtonProps{
-						Icon:     desktopkit.IconAdd,
-						Size:     desktopkit.SizeSmall,
-						Disabled: busy || !enabled || len(*list) >= maxItems,
-					}).Clicked() {
-						*list = append(*list, "")
-						ss.rulesDirty = true
-						ss.rulesError = ""
-					}
-				})
-				if len(*list) == 0 {
-					k.Text(c.Key("empty"), d.tr("暂无配置项"), footnote)
-					return
-				}
-				ui.Column(c.Key("items")).Gap(6).MinWidth(0).Children(func() {
-					for i := range *list {
-						idx := i
-						remove := false
-						ui.Row(c.Key(strconv.Itoa(idx))).Gap(8).AlignItems(ui.Center).FillWidth().MinWidth(0).Children(func() {
-							ui.Box(c.Key("ctrl")).Grow(1).MinWidth(0).Children(func() {
-								val := (*list)[idx]
-								if k.TextField(c.Key("in"), desktopkit.TextFieldProps{
-									Label:       d.tr(label),
-									Value:       &val,
-									Placeholder: placeholder,
-									Disabled:    busy || !enabled,
-								}).Edited {
-									(*list)[idx] = val
-									ss.rulesDirty = true
-									ss.rulesError = ""
-								}
-							})
-							remove = k.Button(c.Key("rm"), "", desktopkit.ButtonProps{
-								Variant:  desktopkit.Subtle,
-								Icon:     desktopkit.IconDelete,
-								Size:     desktopkit.SizeSmall,
-								Label:    d.tr("删除"),
-								Tooltip:  d.tr("删除"),
-								Disabled: busy || !enabled,
-							}).Clicked()
-						})
-						if remove {
-							*list = slices.Delete(*list, idx, idx+1)
-							ss.rulesDirty = true
-							ss.rulesError = ""
-							break
-						}
-					}
-				})
-			})
+			d.securityRulesList(k, key, label, desc, placeholder, examples, maxItems, list, enabled, busy, rulesFooter)
 		}
 
 		renderList("blocked-apps", "额外拦截应用列表", "填写应用标识符（Bundle ID / 进程名）或应用名称，来自这些应用的内容将一律被拦截。", "com.agilebits.onepassword7", []string{
@@ -396,70 +400,158 @@ func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg c
 			"DO NOT SHARE",
 			"TOP-SECRET",
 		}, builtinsecurity.MaxCustomKeywords, &ss.customKeywords)
-	})
+	}).Key("security-custom-rules")
 
-	if ss.rulesDirty || ss.rulesError != "" {
-		ui.Row(c.Key("security-rules-actions")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).MinWidth(0).Children(func() {
-			ui.Box(c.Key("status")).Grow(1).MinWidth(0).Children(func() {
-				if ss.rulesError != "" {
-					k.Text(c.Key("err"), d.tr(ss.rulesError), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneCritical})
-				} else {
-					k.Text(c.Key("dirty"), d.tr("有未保存的更改。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-				}
+	d.securityRulesFooter(k, s, enabled, busy, logicBusy, save, rulesFooter)
+}
+
+func (d *viewState) securityRulesList(k desktopkit.Kit, key, label, desc, placeholder string, examples []string, maxItems int, list *[]string, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
+	ss := &d.pluginSettings.security
+	ui.Column().Key(key).Style(style.Padding(12, 16), style.Gap(8), style.MinWidth(0)).Children(func() {
+		ui.Row().Key("head").Style(style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12), style.MinWidth(0)).Children(func() {
+			ui.Column().Key("text").Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+				ui.Row().Key("label").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+					k.Text(d.tr(label), desktopkit.TextProps{Emphasized: true}).Key("l")
+
+					d.securityRuleExampleHint(k, label, examples)
+					if len(*list) > 0 {
+						k.Tag(fmt.Sprintf(d.tr("%d 项"), len(*list)), desktopkit.TagProps{Color: "gray"}).Key("count")
+					}
+				})
+				k.Text(d.tr(desc), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("d")
 			})
-			ui.Row(c.Key("btns")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				if k.Button(c.Key("reset-rules"), d.tr("重置"), desktopkit.ButtonProps{Disabled: busy}).Clicked() {
-					ss.syncFrom(l.config.Revision, s)
-				}
-				if k.Button(c.Key("save-rules"), d.tr("保存规则"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy || !enabled}).Clicked() && !logicBusy {
-					clean := func(in []string) []string {
-						var out []string
-						for _, v := range in {
-							if t := strings.TrimSpace(v); t != "" {
-								out = append(out, t)
-							}
-						}
-						return out
-					}
-					candidate := s
-					candidate.BlockedApps = clean(ss.blockedApps)
-					candidate.AllowedApps = clean(ss.allowedApps)
-					candidate.CustomPatterns = clean(ss.customPatterns)
-					candidate.CustomKeywords = clean(ss.customKeywords)
-					if err := candidate.Validate(); err != nil {
-						ss.rulesError = "规则格式无效，请检查正则表达式语法或条目长度。"
-					} else {
-						ss.rulesError = ""
-						ss.rulesDirty = false
-						save(enabled, instance.OnError, candidate)
-					}
-				}
+			k.Button(d.tr("添加"), desktopkit.ButtonProps{
+				Icon:     desktopkit.IconAdd,
+				Size:     desktopkit.SizeSmall,
+				Disabled: busy || !enabled || len(*list) >= maxItems,
+			}).Key("add").OnClick(func() {
+				defer d.publishView()
+				*list = append(*list, "")
+				ss.rulesDirty = true
+				ss.rulesError = ""
 			})
 		})
+		if len(*list) == 0 {
+			k.Text(d.tr("暂无配置项"), footnote).Key("empty")
+			return
+		}
+		ui.Column().Key("items").Style(style.Gap(6), style.MinWidth(0)).Children(func() {
+			for i := range *list {
+				idx := i
+				d.securityRulesListItem(k, label, placeholder, list, idx, enabled, busy, rulesFooter)
+			}
+		})
+	})
+}
+
+func (d *viewState) securityRulesListItem(k desktopkit.Kit, label, placeholder string, list *[]string, idx int, enabled, busy bool, rulesFooter *ui.Signal[uint64]) {
+	ss := &d.pluginSettings.security
+	ui.Row().Key(strconv.Itoa(idx)).Style(style.Gap(8), style.Align(style.Center), style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+		ui.Box().Key("ctrl").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			k.TextField(desktopkit.TextFieldProps{
+				Label: d.tr(label), Value: ui.NewSignal((*list)[idx]), Placeholder: placeholder, Disabled: busy || !enabled,
+				OnEdit: func(value string) {
+					(*list)[idx] = value
+					updateFooter := !ss.rulesDirty || ss.rulesError != ""
+					ss.rulesDirty, ss.rulesError = true, ""
+					if updateFooter {
+						rulesFooter.Set(rulesFooter.Peek() + 1)
+					}
+				},
+			})
+		})
+		k.Button("", desktopkit.ButtonProps{
+			Variant:  desktopkit.Subtle,
+			Icon:     desktopkit.IconDelete,
+			Size:     desktopkit.SizeSmall,
+			Label:    d.tr("删除"),
+			Tooltip:  d.tr("删除"),
+			Disabled: busy || !enabled,
+		}).Key("rm").OnClick(func() {
+			if d.live.busy {
+				return
+			}
+			*list = slices.Delete(*list, idx, idx+1)
+			ss.rulesDirty, ss.rulesError = true, ""
+			d.publishView()
+		})
+	})
+}
+
+func (d *viewState) securityRulesFooter(k desktopkit.Kit, s *builtinsecurity.Settings, enabled, busy, logicBusy bool, save func(builtinsecurity.Settings), rulesFooter *ui.Signal[uint64]) {
+	ss := &d.pluginSettings.security
+	ui.DynamicOn(rulesFooter.Get, func(_ uint64) {
+		if !ss.rulesDirty && ss.rulesError == "" {
+			return
+		}
+		ui.Row().Key("security-rules-actions").Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12), style.MinWidth(0)).Children(func() {
+			ui.Box().Key("status").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				if ss.rulesError != "" {
+					k.Text(d.tr(ss.rulesError), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneCritical}).Key("err")
+				} else {
+					k.Text(d.tr("有未保存的更改。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("dirty")
+				}
+			})
+			ui.Row().Key("btns").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				k.Button(d.tr("重置"), desktopkit.ButtonProps{Disabled: busy}).Key("reset-rules").OnClick(func() {
+					defer d.publishView()
+					ss.syncFrom(d.live.config.Revision, *s)
+				})
+				k.Button(d.tr("保存规则"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: busy || !enabled}).Key("save-rules").OnClick(func() {
+					if logicBusy {
+						return
+					}
+					defer d.publishView()
+					d.saveSecurityRules(*s, save)
+				})
+			})
+		})
+	})
+}
+
+func (d *viewState) saveSecurityRules(s builtinsecurity.Settings, save func(builtinsecurity.Settings)) {
+	ss := &d.pluginSettings.security
+	clean := func(in []string) []string {
+		var out []string
+		for _, v := range in {
+			if t := strings.TrimSpace(v); t != "" {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
+	candidate := s
+	candidate.BlockedApps = clean(ss.blockedApps)
+	candidate.AllowedApps = clean(ss.allowedApps)
+	candidate.CustomPatterns = clean(ss.customPatterns)
+	candidate.CustomKeywords = clean(ss.customKeywords)
+	if err := candidate.Validate(); err != nil {
+		ss.rulesError = "规则格式无效，请检查正则表达式语法或条目长度。"
+	} else {
+		ss.rulesError = ""
+		ss.rulesDirty = false
+		save(candidate)
 	}
 }
 
 // securityRuleExampleHint renders a subtle circled '!' badge next to a rule
 // title that reveals concrete matching examples on pointer hover.
-func (d *viewState) securityRuleExampleHint(c *ui.Context, k desktopkit.Kit, ruleLabel string, examples []string) {
+func (d *viewState) securityRuleExampleHint(k desktopkit.Kit, ruleLabel string, examples []string) {
 	if len(examples) == 0 {
 		return
 	}
 	hintLabel := d.tr("查看示例") + "：" + d.tr(ruleLabel)
-	anchor := ui.Box(c).Size(20, 20).Radius(10).Shrink(0).Center().Label(hintLabel)
-	fg := k.Color("text-tertiary")
-	if anchor.Hovered() {
-		anchor.Background(k.Color("background-tertiary-hover"))
-		fg = k.Color("text-primary")
-	}
-	anchor.Children(func() {
-		k.Icon(c.Key("ic"), desktopkit.IconWarning, 14).TextColor(fg)
+	anchor := ui.Box().Style(style.Width(20), style.Height(20), style.Radius(10), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Label(hintLabel)
+	anchor.Group().Style(style.Hover(style.Background(k.Color("background-tertiary-hover")))).Children(func() {
+		k.Icon(desktopkit.IconWarning, 14).Key("ic").Style(style.TextColor(k.Color("text-tertiary")),
+			style.GroupHover(style.TextColor(k.Color("text-primary"))))
 	})
-	k.WithRichTooltip(c.Key("tip"), anchor, strings.Join(examples, "\n"), func() {
-		ui.Column(c.Key("body")).Gap(4).MinWidth(0).Children(func() {
-			k.Text(c.Key("title"), d.tr("匹配示例"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
+
+	k.WithRichTooltip(anchor, strings.Join(examples, "\n"), func() {
+		ui.Column().Key("body").Style(style.Gap(4), style.MinWidth(0)).Children(func() {
+			k.Text(d.tr("匹配示例"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Key("title")
 			for i, ex := range examples {
-				ui.Text(c.Key(strconv.Itoa(i)), ex).Font("monospace").FontSize(12).TextColor(k.Color("text-primary"))
+				ui.Text(ex).Key(strconv.Itoa(i)).Style(style.Font("monospace"), style.FontSize(12), style.TextColor(k.Color("text-primary")))
 			}
 		})
 	})

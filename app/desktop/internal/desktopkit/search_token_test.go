@@ -3,43 +3,37 @@ package desktopkit
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionTokenSearchField(t *testing.T) {
 	fieldEachKit(t, func(t *testing.T, k Kit) {
-		q, hi := "", 0
+		q, hi := ui.NewSignal(""), ui.NewSignal(0)
 		tokens := []SearchFieldToken{{ID: "t1", Field: "Tag", Value: "#deploy", Kind: SearchKindTag, RemoveLabel: "Remove Tag #deploy"}}
 		sugg := []SearchSuggestion{
 			{ID: "a", Label: "arch-desktop", Group: "Sources", Kind: SearchKindSource, Detail: "12 items"},
 			{ID: "b", Label: "iPhone", Kind: SearchKindSource, Selected: true},
 			{ID: "c", Label: "Create #re", Create: true, Muted: true},
 		}
-		var res TokenSearchResult
 		var keys []ui.Key
 		picked, removed, cleared := -1, "", 0
-		open := false
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(16).Gap(8).Children(func() {
-				res = k.TokenSearchField(c, TokenSearchFieldProps{
-					Label: "Search clips", Placeholder: "Search", ShortcutHint: "Ctrl+F", Value: &q,
-					Tokens: tokens, Suggestions: sugg, Highlighted: &hi, Open: &open,
+		open := ui.NewSignal(false)
+		view := func() {
+			k.Apply()
+			ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
+				k.TokenSearchField(TokenSearchFieldProps{
+					Label: "Search clips", Placeholder: "Search", ShortcutHint: "Ctrl+F", Value: q,
+					Tokens: tokens, Suggestions: sugg, Highlighted: hi, Open: open,
 					ClearLabel: "Clear search", SuggestionsFooter: "Up/Down to move", Feedback: "Literal search",
+					OnSelect:      func(index int) { picked = index },
+					OnRemoveToken: func(id string) { removed = id },
+					OnClear:       func() { cleared++ },
 					OnKey: func(key SearchFieldKey) bool {
 						keys = append(keys, key.Key)
 						return key.Key == ui.KeyDown
 					},
 				})
-				if res.Selected >= 0 {
-					picked = res.Selected
-				}
-				if res.RemovedToken != "" {
-					removed = res.RemovedToken
-				}
-				if res.Cleared {
-					cleared++
-				}
 			})
 		}
 		tt := compositionTester(t, view, 600, 500)
@@ -50,8 +44,8 @@ func scenarioCompositionTokenSearchField(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Type("ab")
-		if q != "ab" {
-			t.Fatalf("q=%q", q)
+		if q.Peek() != "ab" {
+			t.Fatalf("q=%q", q.Peek())
 		}
 		for _, want := range []string{"arch-desktop", "Up/Down to move", "Literal search"} {
 			if !tt.HasText(want) {

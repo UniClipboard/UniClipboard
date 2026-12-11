@@ -1,8 +1,11 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// Fact is one label/value pair of a FactList.
+)
 
-// Fact is one label/value pair of a FactList.
 type Fact struct {
 	ID        string
 	Label     string
@@ -17,21 +20,21 @@ type FactListProps struct {
 
 // FactList shows small facts side by side, e.g. an image's dimensions and format: wrapping
 // tiles with the label above the value.
-func (k Kit) FactList(c *ui.Context, p FactListProps) ui.Element {
+func (k Kit) FactList(p FactListProps) ui.Element {
 	t := k.layTok()
 	r := k.layRadius()
-	return ui.Row(c).Wrap().Gap(8).Role(ui.RoleGroup).Label(p.Label).Children(func() {
+	return ui.Row().Style(s.Wrap(true), s.Gap(8)).Role(ui.RoleGroup).Label(p.Label).Children(func() {
 		for _, f := range p.Facts {
-			tile := ui.Column(c.Key(f.ID)).MinWidth(120).Padding(8, 12).Radius(r).Gap(2).Background(t.Card)
+			tile := ui.Column().Key(f.ID).Style(s.MinWidth(120), s.Padding(8, 12), s.Radius(r), s.Gap(2), s.Background(t.Card))
 
 			{
-				tile.Border(1, t.CardStroke)
+				tile.Style(s.BorderWidth(1), s.BorderColor(t.CardStroke))
 			}
 			tile.Children(func() {
-				k.Text(c.Key("l"), f.Label, TextProps{Role: RoleCaption, Tone: ToneSecondary})
-				v := k.Text(c.Key("v"), f.Value, TextProps{Role: RoleCallout, Emphasized: true, Truncate: true})
+				k.Text(f.Label, TextProps{Role: RoleCaption, Tone: ToneSecondary})
+				v := k.Text(f.Value, TextProps{Role: RoleCallout, Emphasized: true, Truncate: true})
 				if f.Monospace {
-					v.Font("monospace")
+					v.Style(s.Font("monospace"))
 				}
 			})
 		}

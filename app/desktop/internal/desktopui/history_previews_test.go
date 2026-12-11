@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
@@ -113,6 +114,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 
 	// 1. Verification code (with surrounding text)
 	desk.d.selectEntry("otp-msg")
+	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("004217") || !view.HasText("6 位") || !view.HasText("原文") || !view.HasText("【示例】验证码为 004217，10 分钟内有效。") {
 		t.Fatalf("verification code detail missing expected elements: %v", view.Texts())
@@ -126,6 +128,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 
 	// Standalone verification code omits redundant Original strip.
 	desk.d.selectEntry("otp-bare")
+	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("004318") || view.HasText("原文") {
 		t.Fatalf("standalone verification code should omit original strip: %v", view.Texts())
@@ -133,6 +136,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 
 	// 2. Color (dark-ish blue copied as rgb(), and pale light swatch)
 	desk.d.selectEntry("color-rgb")
+	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("#3B82F6") || !view.HasText("rgb(59, 130, 246)") || !view.HasText("HSL") || !view.HasText("深色") {
 		t.Fatalf("color detail missing expected elements: %v", view.Texts())
@@ -154,6 +158,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	}
 
 	desk.d.selectEntry("color-light")
+	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("#F5F5F4") || !view.HasText("浅色") {
 		t.Fatalf("light color detail should report light tone: %v", view.Texts())
@@ -161,6 +166,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 
 	// 3. JSON inspector: expand nested nodes, copy formatted JSON, reveal original JSON.
 	desk.d.selectEntry("json-obj")
+	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("JSON 对象 · 2 个字段") || !view.HasText("[1]") || !view.HasText("格式化复制") {
 		t.Fatalf("json detail missing expected header/badges: %v", view.Texts())
@@ -188,6 +194,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 
 	// 4. QR code (URL and plain text)
 	desk.d.selectEntry("qr-url")
+	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("二维码链接") || !view.HasText("example.invalid") || !view.HasText("https://example.invalid/share") {
 		t.Fatalf("qr url detail missing expected elements: %v", view.Texts())
@@ -206,6 +213,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 	}
 
 	desk.d.selectEntry("qr-text")
+	desk.d.publishView()
 	view.Frame()
 	if !view.HasText("二维码文本") || !view.HasText("WIFI:T:WPA;S:Studio;P:secret;;") || view.HasText("打开链接") {
 		t.Fatalf("qr text detail mismatch: %v", view.Texts())
@@ -258,7 +266,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 			desk.d.layout = "list"
 			desk.d.inspector = false
 			desk.d.selectEntry(tc.id)
-			tt := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{Dark: false})
+			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: false})
 			if tc.id == "json-obj" {
 				desk.d.jsonDetail = jsonDetailState{}
 				tt.Frame()
@@ -282,7 +290,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 			desk.d.layout = tc.layout
 			desk.d.inspector = tc.layout == "grid"
 			desk.d.selectEntry(tc.id)
-			tt := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{Dark: true})
+			tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: true})
 			if tc.id == "json-obj" {
 				desk.d.jsonDetail = jsonDetailState{}
 				tt.Frame()
@@ -299,6 +307,7 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		desk.d.inspector = true
 		for _, id := range []string{"otp-msg", "color-rgb", "json-obj", "qr-url"} {
 			desk.d.selectEntry(id)
+			desk.d.publishView()
 			view.Frame()
 		}
 	}
@@ -377,7 +386,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		return nil
 	}
 
-	tt := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{})
 	for _, want := range []string{"unic-demo-4k.mp4", "01:42", "3840 × 2160 · 60 fps", "HEVC", "AAC", "18.4 Mbps", "复制视频信息"} {
 		if !tt.HasText(want) {
 			t.Fatalf("expected %q in 4K video detail; texts=%v", want, tt.Texts())
@@ -391,6 +400,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 	}
 
 	desk.d.selectEntry("vid-portrait")
+	desk.d.publishView()
 	tt.Frame()
 	for _, want := range []string{"IMG_4821.MOV", "00:28", "竖屏", "9:16"} {
 		if !tt.HasText(want) {
@@ -399,6 +409,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 	}
 
 	desk.d.selectEntry("vid-muted")
+	desk.d.publishView()
 	tt.Frame()
 	for _, want := range []string{"bug-repro.webm", "00:14", "VP9", "无音轨"} {
 		if !tt.HasText(want) {
@@ -407,6 +418,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 	}
 
 	desk.d.selectEntry("vid-multi")
+	desk.d.publishView()
 	tt.Frame()
 	for _, want := range []string{"teaser-zh.mp4", "subtitles.srt", "2 个文件"} {
 		if !tt.HasText(want) {
@@ -421,6 +433,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		desk.d.inspector = true
 		for _, id := range []string{"vid-4k", "vid-portrait", "vid-muted", "vid-multi"} {
 			desk.d.selectEntry(id)
+			desk.d.publishView()
 			tt.Frame()
 		}
 	}
@@ -459,7 +472,7 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 			desk.d.layout = tc.layout
 			desk.d.inspector = tc.layout == "grid"
 			desk.d.selectEntry(tc.id)
-			snapTT := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{Dark: tc.theme == "dark"})
+			snapTT := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: tc.theme == "dark"})
 			saveSnap(tc.name, snapTT)
 		}
 	}
@@ -545,7 +558,8 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 		for _, gridSize := range []float64{0, 0.5, 1.0} {
 			desk.d.theme = theme
 			desk.d.gridSize = gridSize
-			tt := ui.NewTesterWith(desk.d.view, 920, 520, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { desk.d.view() }, 920, 520, ui.TesterOptions{Dark: theme == "dark"})
+			tt.Advance(120 * time.Millisecond)
 			for _, want := range []string{"preview.docs.uniclipboard.app", "本地审计日志 - Unic", "ScreenRecording_12-02-2026 10.32.45.mp4", "MP4", "01:42", "4K"} {
 				if !tt.HasText(want) {
 					t.Fatalf("theme=%s size=%.1f: missing %q; texts=%v", theme, gridSize, want, tt.Texts())
@@ -555,7 +569,7 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 				_ = os.MkdirAll(snapDir, 0o755)
 				// Hover the first card so we can inspect the hover quick-action pill alignment too.
 				if rect, ok := tt.Find("本地审计日志 - Unic"); ok {
-					tt.Move(rect.X+10, rect.Y+10)
+					tt.MoveTo(ui.Point{X: rect.X + 10, Y: rect.Y + 10})
 					tt.Frame()
 				}
 				img := tt.Image()
@@ -647,7 +661,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 		_ = f.Close()
 	}
 
-	ttArch := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	ttArch := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{})
 	for _, want := range []string{"unic-diagnostics-20261208T015328Z.zip", "ZIP", "logs/", "manifest.json"} {
 		if !ttArch.HasText(want) {
 			t.Fatalf("archive detail missing %q; texts=%v", want, ttArch.Texts())
@@ -656,7 +670,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 	saveSnap("archive-zip-light.png", ttArch)
 
 	desk.d.selectEntry("tbl")
-	ttCSV := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	ttCSV := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{})
 	for _, want := range []string{"sync-latency-benchmark.csv", "CSV", "transport", "lan_direct", "14.2"} {
 		if !ttCSV.HasText(want) {
 			t.Fatalf("table detail missing %q; texts=%v", want, ttCSV.Texts())
@@ -665,7 +679,7 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 	saveSnap("table-csv-light.png", ttCSV)
 
 	desk.d.selectEntry("xlsx")
-	ttXLSX := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	ttXLSX := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{})
 	for _, want := range []string{"Q4-release-metrics.xlsx", "XLSX", "Summary", "macOS", "99.94%"} {
 		if !ttXLSX.HasText(want) {
 			t.Fatalf("xlsx detail missing %q; texts=%v", want, ttXLSX.Texts())
@@ -675,6 +689,6 @@ func TestArchiveAndTablePreviewsRender(t *testing.T) {
 
 	desk.d.theme = "dark"
 	desk.d.selectEntry("arch")
-	ttDark := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{Dark: true})
+	ttDark := ui.NewTesterWith(func() { desk.d.view() }, 1120, 720, ui.TesterOptions{Dark: true})
 	saveSnap("archive-zip-dark.png", ttDark)
 }

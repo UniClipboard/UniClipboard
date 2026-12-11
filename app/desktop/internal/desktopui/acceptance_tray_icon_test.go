@@ -201,7 +201,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	}
 	drain()
 
-	view := ui.NewTesterWith(d.view, 1100, 950, ui.TesterOptions{})
+	view := ui.NewTesterWith(func() { d.view() }, 1100, 950, ui.TesterOptions{})
 	proof.Capture(t, view)
 	if cat, ok := view.AccessByRole(ui.RoleToggleButton, "白猫"); !ok || !cat.Checked {
 		t.Fatal("settings must initially select the white cat")
@@ -216,8 +216,8 @@ func scenarioTrayIconSettings(t *testing.T) {
 			t.Fatalf("tray style option %q missing", label)
 		}
 		x, y := target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2
-		view.Press(x, y)
-		view.Release(x, y)
+		view.Press(ui.Point{X: x, Y: y}, 0)
+		view.Release(ui.Point{X: x, Y: y})
 		wait("saved and applied "+value, func() bool {
 			d.live.poll(d)
 			view.Advance(20 * time.Millisecond)

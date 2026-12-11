@@ -14,9 +14,8 @@ func scenarioTagManagerPlatforms(t *testing.T) {
 	for _, skin := range []string{"boardui"} {
 		for _, theme := range []string{"dark", "light"} {
 			t.Run(skin+"/"+theme, func(t *testing.T) {
-
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if err := tt.Click("管理标签"); err != nil {
 					t.Fatal(err)
@@ -28,7 +27,7 @@ func scenarioTagManagerPlatforms(t *testing.T) {
 				}
 				// Scroll the real list before accessing the Links menu.
 				r := list.Bounds
-				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, r.H)
+				tt.Scroll(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}, 0, r.H)
 				if err := boarduiTableClick(tt, "标签", "#链接", 0, true); err != nil {
 					t.Fatal(err)
 				}

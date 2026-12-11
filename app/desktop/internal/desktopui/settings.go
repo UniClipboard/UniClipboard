@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -122,39 +123,59 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	} else {
 		d.pluginSettings = builtinPluginSettings{id: instanceID}
 	}
+	d.publishView()
 }
 
-func (d *viewState) settingsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
+func (d *viewState) settingsWorkspace(k desktopkit.Kit) workspaceView {
 	if d.settings.Value == "" || d.settings.Value == "plugins" {
 		d.settings.Value = "general"
 	}
-	sections, title := d.settingsSidebarSections()
+	readSections := func() []desktopkit.SidebarNavSection {
+		d.viewRevision().Get()
+		sections, _ := d.settingsSidebarSections()
+		return sections
+	}
+	readTitle := func() string {
+		d.viewRevision().Get()
+		_, title := d.settingsSidebarSections()
+		return title
+	}
+	title := ui.Untrack(readTitle)
 	return workspaceView{
 		props: desktopkit.SplitViewProps{
-			Title:              title,
-			SidebarToggleLabel: d.tr("切换设置侧栏"),
+			ReadTitle: readTitle, SidebarToggleLabel: d.tr("切换设置侧栏"),
 			Sidebar: func() {
-				k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
-					Label:    d.tr("设置"),
-					Sections: sections,
-				}).Grow(1)
-				if d.settings.Changed() {
-					d.shortcutEditor = shortcutEditor{}
-					d.shortcuts.wayland.sheetOpen = false
-					if d.compact {
-						d.sidebarHidden = true
-					}
-				}
+				k.SidebarNav(&d.settings, desktopkit.SidebarNavProps{
+					Label: d.tr("设置"), ReadSections: readSections,
+					OnEvent: func() {
+						if !d.settings.Changed() {
+							return
+						}
+						d.shortcutEditor = shortcutEditor{}
+						d.shortcuts.wayland.sheetOpen = false
+						if d.compact {
+							d.sidebarHidden = true
+						}
+						d.publishView()
+					},
+				}).Style(style.Grow(1))
 			},
 		},
 		body: func() {
-			k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
-				k.SettingsContent(c.Key(d.settings.Value), desktopkit.SettingsContentProps{Label: title}, func() { d.settingsContent(c, k) })
+			k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
+				ui.DynamicOn(func() string {
+					d.viewRevision().Get()
+					return d.settings.Value
+				}, func(page string) {
+					k.SettingsContent(desktopkit.SettingsContentProps{Label: ui.Untrack(readTitle)}, func() {
+						ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.settingsContent(k) })
+					}).Key(page)
+				})
 			})
 		},
 	}
 }
 
-func (d *viewState) settingsContent(c *ui.Context, k desktopkit.Kit) {
-	d.liveSettingsContent(c, k)
+func (d *viewState) settingsContent(k desktopkit.Kit) {
+	d.liveSettingsContent(k)
 }

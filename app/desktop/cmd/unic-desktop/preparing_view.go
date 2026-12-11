@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -66,13 +67,13 @@ type rgb3 struct {
 	r, g, b uint8
 }
 
-func (c rgb3) rgba(alpha float32) ui.Color {
+func (c rgb3) rgba(alpha float32) s.Color {
 	if alpha < 0 {
 		alpha = 0
 	} else if alpha > 1 {
 		alpha = 1
 	}
-	return ui.RGBA(c.r, c.g, c.b, alpha)
+	return s.RGBA(c.r, c.g, c.b, alpha)
 }
 
 func mixRGB3(a, b rgb3, ratio float64) rgb3 {
@@ -90,7 +91,7 @@ func mixRGB3(a, b rgb3, ratio float64) rgb3 {
 }
 
 type pixelPalette struct {
-	bg        ui.Color
+	bg        s.Color
 	cutout    rgb3
 	base      rgb3
 	accent    rgb3
@@ -98,11 +99,11 @@ type pixelPalette struct {
 	catA      rgb3
 	warn      rgb3
 	errCol    rgb3
-	trackBg   ui.Color
-	trackBdr  ui.Color
-	cellOff   ui.Color
-	cellHead  ui.Color
-	warnHead  ui.Color
+	trackBg   s.Color
+	trackBdr  s.Color
+	cellOff   s.Color
+	cellHead  s.Color
+	warnHead  s.Color
 	baseAlpha float64
 	waveScale float64
 }
@@ -110,7 +111,7 @@ type pixelPalette struct {
 func preparingPalette(dark bool) pixelPalette {
 	if dark {
 		return pixelPalette{
-			bg:        ui.RGB(16, 17, 22),
+			bg:        s.RGB(16, 17, 22),
 			cutout:    rgb3{16, 17, 22},
 			base:      rgb3{255, 255, 255},
 			accent:    rgb3{59, 147, 255},
@@ -118,17 +119,17 @@ func preparingPalette(dark bool) pixelPalette {
 			catA:      rgb3{241, 245, 249},
 			warn:      rgb3{245, 158, 11},
 			errCol:    rgb3{248, 113, 113},
-			trackBg:   ui.RGBA(24, 25, 31, 0.80),
-			trackBdr:  ui.RGBA(255, 255, 255, 0.10),
-			cellOff:   ui.RGBA(255, 255, 255, 0.08),
-			cellHead:  ui.RGB(124, 196, 255),
-			warnHead:  ui.RGB(252, 211, 77),
+			trackBg:   s.RGBA(24, 25, 31, 0.80),
+			trackBdr:  s.RGBA(255, 255, 255, 0.10),
+			cellOff:   s.RGBA(255, 255, 255, 0.08),
+			cellHead:  s.RGB(124, 196, 255),
+			warnHead:  s.RGB(252, 211, 77),
 			baseAlpha: 0.075,
 			waveScale: 0.64,
 		}
 	}
 	return pixelPalette{
-		bg:        ui.RGB(246, 247, 250),
+		bg:        s.RGB(246, 247, 250),
 		cutout:    rgb3{246, 247, 250},
 		base:      rgb3{15, 23, 42},
 		accent:    rgb3{43, 127, 255},
@@ -136,11 +137,11 @@ func preparingPalette(dark bool) pixelPalette {
 		catA:      rgb3{30, 41, 59},
 		warn:      rgb3{217, 119, 6},
 		errCol:    rgb3{220, 38, 38},
-		trackBg:   ui.RGBA(255, 255, 255, 0.82),
-		trackBdr:  ui.RGBA(15, 23, 42, 0.10),
-		cellOff:   ui.RGBA(15, 23, 42, 0.07),
-		cellHead:  ui.RGB(96, 165, 250),
-		warnHead:  ui.RGB(251, 191, 36),
+		trackBg:   s.RGBA(255, 255, 255, 0.82),
+		trackBdr:  s.RGBA(15, 23, 42, 0.10),
+		cellOff:   s.RGBA(15, 23, 42, 0.07),
+		cellHead:  s.RGB(96, 165, 250),
+		warnHead:  s.RGB(251, 191, 36),
 		baseAlpha: 0.085,
 		waveScale: 0.58,
 	}
@@ -207,7 +208,8 @@ func preparingPhaseInfo(props preparingViewProps, now time.Time) (code, desc str
 	}
 }
 
-func renderPreparingView(c *ui.Context, k desktopkit.Kit, st *preparingViewState, props preparingViewProps) {
+func renderPreparingView(k desktopkit.Kit, st *preparingViewState, props preparingViewProps) {
+	c := ui.Current()
 	if st == nil {
 		st = &preparingViewState{}
 	}
@@ -216,92 +218,90 @@ func renderPreparingView(c *ui.Context, k desktopkit.Kit, st *preparingViewState
 	}
 
 	pal := preparingPalette(k.Dark)
-	root := ui.Box(c.Key("preparing-root")).Fill().Clip()
+	root := ui.Box().Key("preparing-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip))
 
 	// Capture live pointer position on the full-screen stage for subtle magnetic hover dots.
-	px, py, hovered := root.PointerPosition()
-	pointer := ui.Point{X: px, Y: py}
-
+	pointer := ui.NewSignal(ui.Point{})
+	hovered := ui.NewSignal(false)
+	root.OnPointerMove(func(x, y float32) { pointer.Set(ui.Point{X: x, Y: y}) }).OnHover(hovered.Set)
+	size := root.Size()
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		st.rootBounds = r
-		drawPreparingMatrix(p, r, st, props, pal, pointer, hovered)
+		drawPreparingMatrix(p, r, st, props, pal, pointer.Get(), hovered.Get())
 	})
 
 	root.Children(func() {
 		// Foreground centered content column (title, description, pixel progress / retry).
-		ui.Column(c.Key("preparing-center")).Fill().Padding(40, 32, 32, 32).Center().Gap(8).Children(func() {
+		ui.Column().Key("preparing-center").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(40, 32, 32, 32), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 			// Reserved space for the official pixel Cat Head + bold Unic wordmark rendered in the matrix.
-			ui.Box(c.Key("lockup-spacer")).Width(480).Height(148).AccessHidden(true)
+			ui.Box().Key("lockup-spacer").Style(s.Width(480), s.Height(148)).AccessHidden(true)
 
-			renderPreparingStatusBlock(c, k, props, pal)
+			renderPreparingStatusBlock(k, props, pal)
 		})
 
 		// Bottom utility bar: subtle matrix telemetry (left) + Export Diagnostics button (right).
-		ui.Row(c.Key("preparing-bottom")).Absolute().Left(24).Right(24).Bottom(18).AlignItems(ui.Center).Children(func() {
-			cols := max(1, int(math.Ceil(float64(st.rootBounds.W)/float64(preparingGridStep))))
-			rows := max(1, int(math.Ceil(float64(st.rootBounds.H)/float64(preparingGridStep))))
-			modeTag := "60HZ"
-			if c.Preferences().ReduceMotion {
-				modeTag = "STATIC"
-			}
-			telemetry := fmt.Sprintf("MATRIX %02d×%02d · %s", cols, rows, modeTag)
-			ui.Text(c.Key("matrix-telemetry"), telemetry).
-				Font("monospace").FontSize(10.5).
-				TextColor(k.Color("text-tertiary").Alpha(0.72)).
+		ui.Row().Key("preparing-bottom").Style(s.Position(s.Absolute), s.Left(24), s.Right(24), s.Bottom(18), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string {
+				box := size.Get()
+				cols := max(1, int(math.Ceil(float64(box.Width)/float64(preparingGridStep))))
+				rows := max(1, int(math.Ceil(float64(box.Height)/float64(preparingGridStep))))
+				modeTag := "60HZ"
+				if c.Preferences().ReduceMotion {
+					modeTag = "STATIC"
+				}
+				return fmt.Sprintf("MATRIX %02d×%02d · %s", cols, rows, modeTag)
+			}).Key("matrix-telemetry").
+				Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(k.Color("text-tertiary").Alpha(0.72))).
 				AccessHidden(true)
 
-			ui.Spacer(c.Key("bottom-spacer"))
+			ui.Spacer().Key("bottom-spacer")
 
-			diagWrap := ui.Box(c.Key("diag-btn-wrap")).Radius(8)
+			diagWrap := ui.Box().Key("diag-btn-wrap").Style(s.Radius(8))
 			if props.isError() {
-				diagWrap.Border(1.5, pal.errCol.rgba(0.55)).Background(pal.errCol.rgba(0.10))
+				diagWrap.Style(s.BorderWidth(1.5), s.BorderColor(pal.errCol.rgba(0.55))).Style(s.Background(pal.errCol.rgba(0.10)))
 			}
 			diagWrap.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				st.diagBtnBounds = r
 			})
 			diagWrap.Children(func() {
-				if k.Button(c.Key("export-startup-diagnostics"), i18n.Translate(props.Lang, "导出诊断日志"), desktopkit.ButtonProps{
+				k.Button(i18n.Translate(props.Lang, "导出诊断日志"), desktopkit.ButtonProps{
 					Variant:  desktopkit.Standard,
 					Size:     desktopkit.SizeSmall,
 					Icon:     desktopkit.IconDownload,
 					Disabled: props.Exporting,
 					Busy:     props.Exporting,
-				}).Clicked() && !props.Exporting && props.OnExport != nil {
-					props.OnExport()
-				}
+				}).Key("export-startup-diagnostics").OnClick(props.OnExport)
 			})
 		})
 	})
 }
 
-func renderPreparingStatusBlock(c *ui.Context, k desktopkit.Kit, props preparingViewProps, pal pixelPalette) {
+func renderPreparingStatusBlock(k desktopkit.Kit, props preparingViewProps, pal pixelPalette) {
 	if props.isError() {
-		k.Text(c.Key("err-title"), i18n.Translate(props.Lang, "无法启动应用"), desktopkit.TextProps{
+		k.Text(i18n.Translate(props.Lang, "无法启动应用"), desktopkit.TextProps{
 			Role: desktopkit.RoleTitle,
-		})
-		k.Text(c.Key("err-desc"), i18n.Translate(props.Lang, props.ErrorMessage), desktopkit.TextProps{
+		}).Key("err-title")
+		k.Text(i18n.Translate(props.Lang, props.ErrorMessage), desktopkit.TextProps{
 			Tone: desktopkit.ToneSecondary,
-		})
-		ui.Box(c.Key("err-gap")).Height(6).AccessHidden(true)
-		if k.Button(c.Key("retry-startup"), i18n.Translate(props.Lang, "重试"), desktopkit.ButtonProps{
+		}).Key("err-desc")
+		ui.Box().Key("err-gap").Style(s.Height(6)).AccessHidden(true)
+		k.Button(i18n.Translate(props.Lang, "重试"), desktopkit.ButtonProps{
 			Variant:  desktopkit.Primary,
 			Disabled: props.Starting,
-		}).Clicked() && !props.Starting && props.OnRetry != nil {
-			props.OnRetry()
-		}
+		}).Key("retry-startup").OnClick(props.OnRetry)
 		return
 	}
 
 	// Title row: "正在准备应用…" + crisp pixel cursor block.
-	ui.Row(c.Key("title-row")).AlignItems(ui.Center).Gap(8).Children(func() {
-		k.Text(c.Key("preparing-title"), i18n.Translate(props.Lang, "正在准备应用…"), desktopkit.TextProps{
+	ui.Row().Key("title-row").Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+		k.Text(i18n.Translate(props.Lang, "正在准备应用…"), desktopkit.TextProps{
 			Role: desktopkit.RoleTitle,
-		})
+		}).Key("preparing-title")
 		cursorCol := pal.accent
 		if props.Slow {
 			cursorCol = pal.warn
 		}
-		ui.Box(c.Key("pixel-cursor")).Width(7).Height(14).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+		ui.Box().Key("pixel-cursor").Style(s.Width(7), s.Height(14)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 			alpha := float32(0.92)
 			if p.Preferences().ReduceMotion {
 				alpha = 0.70
@@ -313,31 +313,39 @@ func renderPreparingStatusBlock(c *ui.Context, k desktopkit.Kit, props preparing
 	})
 
 	phaseCode, phaseDesc, progress := preparingPhaseInfo(props, time.Now())
-	k.Text(c.Key("preparing-desc"), i18n.Translate(props.Lang, phaseDesc), desktopkit.TextProps{
+	percent := ui.NewSignal(int(math.Round(float64(progress) * 100)))
+	if !ui.Current().Preferences().ReduceMotion {
+		ui.OnFrame(func(frame ui.Frame) bool {
+			_, _, value := preparingPhaseInfo(props, frame.Now)
+			percent.Set(int(math.Round(float64(value) * 100)))
+			return !props.Ready
+		})
+	}
+	k.Text(i18n.Translate(props.Lang, phaseDesc), desktopkit.TextProps{
 		Tone: desktopkit.ToneSecondary,
-	})
+	}).Key("preparing-desc")
 
 	// 20-cell pixel-segmented progress bar + monospace phase readout.
-	ui.Column(c.Key("progress-wrap")).Width(240).Gap(6).Padding(8, 0, 0, 0).Children(func() {
-		ui.Box(c.Key("pixel-progress")).FillWidth().Height(14).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Column().Key("progress-wrap").Style(s.Width(240), s.Gap(6), s.Padding(8, 0, 0, 0)).Children(func() {
+		ui.Box().Key("pixel-progress").Style(s.Width(s.Fill), s.Height(14)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 			_, _, liveProgress := preparingPhaseInfo(props, p.Now())
 			drawPixelProgressBar(p, r, liveProgress, pal, props.Slow)
 		})
 
-		ui.Row(c.Key("phase-row")).FillWidth().AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("phase-row").Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 			ledCol := pal.accent
 			if props.Slow {
 				ledCol = pal.warn
 			}
-			ui.Row(c.Key("phase-left")).AlignItems(ui.Center).Gap(5).Children(func() {
-				ui.Box(c.Key("phase-led")).Width(5).Height(5).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Row().Key("phase-left").Style(s.Align(s.Center), s.Gap(5)).Children(func() {
+				ui.Box().Key("phase-led").Style(s.Width(5), s.Height(5)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 					p.Fill(r, ledCol.rgba(1), 1)
 				})
-				ui.Text(c.Key("phase-code"), phaseCode).Font("monospace").FontSize(11).TextColor(k.Color("text-tertiary"))
+				ui.Text(phaseCode).Key("phase-code").Style(s.Font("monospace"), s.FontSize(11), s.TextColor(k.Color("text-tertiary")))
 			})
-			ui.Spacer(c.Key("phase-spacer"))
+			ui.Spacer().Key("phase-spacer")
 			pct := fmt.Sprintf("%02d%%", int(math.Round(float64(progress)*100)))
-			ui.Text(c.Key("phase-pct"), pct).Font("monospace").FontSize(11).TextColor(k.Color("text-tertiary"))
+			ui.Text(pct).Key("phase-pct").Style(s.Font("monospace"), s.FontSize(11), s.TextColor(k.Color("text-tertiary")))
 		})
 	})
 }
@@ -347,7 +355,7 @@ func drawPixelProgressBar(p *ui.Painter, r ui.Rect, progress float32, pal pixelP
 		return
 	}
 	p.Fill(r, pal.trackBg, 6)
-	p.Stroke(r, pal.trackBdr, 1, 6)
+	p.Border(r, pal.trackBdr, 6, 1)
 
 	const pad float32 = 4
 	const gap float32 = 3
@@ -482,7 +490,7 @@ func drawBackgroundDot(p *ui.Painter, px, py, baseDotSize float32, energy, secon
 	drawSquareDot(p, px, py, baseDotSize, pal.base.rgba(alpha))
 }
 
-func drawSquareDot(p *ui.Painter, cx, cy, sz float32, col ui.Color) {
+func drawSquareDot(p *ui.Painter, cx, cy, sz float32, col s.Color) {
 	half := sz * 0.5
 	p.Fill(ui.Rect{X: cx - half, Y: cy - half, W: sz, H: sz}, col, 0)
 }

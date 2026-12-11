@@ -200,22 +200,22 @@ func TestQuickPanelImageFilePreview(t *testing.T) {
 	}
 
 	panel := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{})
-	if !hasPixelColor(panel.Image(), sentinel, 8) {
-		t.Fatal("expected quick panel row to render image thumbnail for .png file")
-	}
+	waitFixtureView(t, panel, func() bool {
+		return hasPixelColor(panel.Image(), sentinel, 8)
+	})
 
 	panel.Advance(510 * time.Millisecond)
 	if p.previewID != "png" {
 		t.Fatalf("previewID = %q, want png", p.previewID)
 	}
-	sat := ui.NewTesterWith(p.satellite, 400, 310, ui.TesterOptions{})
+	sat := ui.NewTesterWith(p.satellite, float32(400), float32(310), ui.TesterOptions{})
 	if !hasPixelColor(sat.Image(), sentinel, 8) {
 		t.Fatal("expected satellite preview to render image for .png file")
 	}
 	if !sat.HasText("PixPin_2026-11-24_10-31-22.png") {
 		t.Fatal("expected satellite image preview to keep filename caption")
 	}
-	sat.Move(200, 140)
+	sat.MoveTo(ui.Point{X: 200, Y: 140})
 	sat.Advance(160 * time.Millisecond)
 	if !sat.HasText("原始尺寸") {
 		t.Fatal("expected image zoom control on hover for .png file")
@@ -228,7 +228,7 @@ func TestQuickPanelImageFilePreview(t *testing.T) {
 	}
 	waitFixtureView(t, panel, func() bool { return p.quickImageAvailable(p.rows[1]) })
 	sat.Frame()
-	sat.Move(200, 140)
+	sat.MoveTo(ui.Point{X: 200, Y: 140})
 	sat.Advance(160 * time.Millisecond)
 	if !sat.HasText("48 × 32 · JPG · 来自 本机") {
 		t.Fatalf("expected the JPEG dimensions and format, got %v", sat.Texts())
@@ -283,7 +283,7 @@ func TestMainWindowImageFilePreviews(t *testing.T) {
 			file.picture = &historyImage{bitmap: src, width: 64, height: 48}
 			file.text = "PixPin_2026-11-24_10-31-22.png"
 			app.d.live.details[file.id] = *file
-			tt := ui.NewTesterWith(app.d.view, 960, 640, ui.TesterOptions{})
+			tt := ui.NewTesterWith(func() { app.d.view() }, 960, 640, ui.TesterOptions{})
 			if !hasPixelColor(tt.Image(), sentinel, 8) {
 				t.Fatalf("expected %s layout to render preview image for single .png file entry", layout)
 			}

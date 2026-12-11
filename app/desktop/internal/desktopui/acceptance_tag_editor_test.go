@@ -16,9 +16,8 @@ func scenarioTagEditor(t *testing.T) {
 	for _, skin := range []string{"boardui"} {
 		for _, theme := range []string{"light", "dark"} {
 			t.Run(skin+"/"+theme, func(t *testing.T) {
-
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				mustClick := func(name string) {
 					t.Helper()
@@ -78,7 +77,7 @@ func scenarioTagEditor(t *testing.T) {
 				mustClick("添加标签")
 				tt.Type("取消")
 				tt.Key(ui.Shift, ui.KeyTab)
-				if d.tagEditor.color != "gray" {
+				if d.tagEditor.color.Peek() != "gray" {
 					t.Fatal("Shift-Tab did not wrap colors")
 				}
 				tt.Key(0, ui.KeyEscape)
@@ -87,7 +86,7 @@ func scenarioTagEditor(t *testing.T) {
 				}
 				mustClick("添加标签")
 				tt.Type("不应创建")
-				tt.ClickAt(1090, 710)
+				tt.ClickAt(ui.Point{X: 1090, Y: 710})
 				tt.Advance(100 * time.Millisecond)
 				if d.tagEditor.open || d.tagByID("不应创建") != nil {
 					t.Fatal("click-away did not cancel the editor")
@@ -113,7 +112,7 @@ func scenarioTagEditor(t *testing.T) {
 				mustClick("添加标签")
 				tt.Type("截图标签")
 				mustClick("blue")
-				if _, ok := tt.AccessByRole(ui.RoleOption, "新建 #截图标签"); !ok {
+				if _, ok := tt.AccessByRole(ui.RoleListItem, "新建 #截图标签"); !ok {
 					t.Fatal("create row label missing")
 				}
 			})

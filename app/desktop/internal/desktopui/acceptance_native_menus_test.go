@@ -16,7 +16,6 @@ import (
 // filter; the view delegates to a legacy system menu; a choice loses its value
 // or command. Exercise real in-window options in the complete history view.
 func scenarioBoardUIMenus(t *testing.T) {
-
 	type receipt struct {
 		Theme, Trigger, Choice string
 		Items                  []string
@@ -57,7 +56,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 		} {
 			t.Run(theme+"/"+tc.trigger, func(t *testing.T) {
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				before := tc.value(d)
 				filter := slices.Contains([]string{"内容类型", "来源设备", "标签筛选", "时间范围"}, tc.trigger)
@@ -72,10 +71,18 @@ func scenarioBoardUIMenus(t *testing.T) {
 						role = ui.RoleButton
 					}
 					info, ok := tt.AccessByRole(role, trigger)
+					if filter && !ok {
+						search, collapsed := tt.AccessByRole(ui.RoleButton, "搜索历史")
+						if !collapsed {
+							t.Fatal("collapsed search trigger missing")
+						}
+						tt.ClickAt(search.Bounds.Center())
+						info, ok = tt.AccessByRole(role, trigger)
+					}
 					if !ok {
 						t.Fatal("popup trigger missing", trigger)
 					}
-					tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+					tt.ClickAt(info.Bounds.Center())
 				}
 				// Read and operate the actual chip buttons in the unified filter
 				// popover, or the actual entries in an action menu.
@@ -104,7 +111,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 					if !ok || chip.Disabled || chip.Offscreen {
 						t.Fatal("visible enabled filter chip missing", tc.choice)
 					}
-					tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
+					tt.ClickAt(chip.Bounds.Center())
 				} else if err := boarduiChooseMenu(tt, tc.choice); err != nil {
 					t.Fatal(err)
 				}

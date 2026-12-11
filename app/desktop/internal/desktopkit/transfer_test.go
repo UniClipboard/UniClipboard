@@ -3,14 +3,15 @@ package desktopkit
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionTransfer(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		half := 50.0
-		open := false
-		filter := "all"
+		open := ui.NewSignal(false)
+		filter := ui.NewSignal("all")
 		cancelledID := ""
 		retriedID := ""
 		cleared := 0
@@ -18,8 +19,8 @@ func scenarioCompositionTransfer(t *testing.T) {
 		props := func() TransferCenterProps {
 			return TransferCenterProps{
 				Visible:            true,
-				Open:               &open,
-				Filter:             &filter,
+				Open:               open,
+				Filter:             filter,
 				TriggerLabel:       "Transfers",
 				Title:              "Transfer Tasks",
 				CountLabel:         "Active 1",
@@ -79,10 +80,10 @@ func scenarioCompositionTransfer(t *testing.T) {
 			}
 		}
 
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Row(c).Padding(40).Children(func() {
-				k.TransferCenter(c, props())
+		view := func() {
+			k.Apply()
+			ui.Row().Style(style.Padding(40)).Children(func() {
+				k.TransferCenter(props())
 			})
 		}
 
@@ -116,10 +117,10 @@ func scenarioCompositionTransfer(t *testing.T) {
 		}
 
 		// Hidden state renders nothing.
-		hidden := false
-		compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.TransferCenter(c, TransferCenterProps{Visible: false, Open: &hidden, TriggerLabel: "Transfers"})
+		hidden := ui.NewSignal(false)
+		compositionTester(t, func() {
+			k.Apply()
+			k.TransferCenter(TransferCenterProps{Visible: false, Open: hidden, TriggerLabel: "Transfers"})
 		}, 200, 200).Frame()
 	})
 }

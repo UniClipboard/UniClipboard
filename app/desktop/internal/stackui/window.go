@@ -4,7 +4,6 @@ import (
 	"context"
 	"math"
 	"runtime"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -41,18 +40,20 @@ type stackWindow struct {
 	actions Actions
 	native  quickpanel.Platform
 
-	mu         sync.Mutex
-	snap       stackhelper.Snapshot
-	mode       DisplayMode
-	cat        CatAnimator
-	lang       string
-	win        *mygo.Window
-	lastW      int
-	lastH      int
-	lastX      int
-	lastY      int
-	lastBounds ui.Rect
-	closing    bool
+	// The active projection, animator, and native geometry belong to the UI thread.
+	snap         stackhelper.Snapshot
+	mode         DisplayMode
+	cat          CatAnimator
+	view         stackViewState
+	reduceMotion bool
+	lang         string
+	win          *mygo.Window
+	lastW        int
+	lastH        int
+	lastX        int
+	lastY        int
+	lastBounds   ui.Rect
+	closing      bool
 }
 
 // RunWindow displays the ephemeral Floating Stack overlay (cursor-following
@@ -94,6 +95,7 @@ func (w *stackWindow) onAppReady() {
 	cursor, hasCursor, targetRect := w.samplePointerAndTarget(displays)
 	canPos := len(displays) > 0
 	w.mode = SelectDisplayMode(w.snap, hasCursor, canPos)
+	w.view = newStackViewState(w.mode, w.snap, w.cat.Frame(time.Now(), false))
 
 	width, height := WindowSize(w.mode, w.snap)
 	x, y, _ := w.resolvePosition(w.mode, width, height, cursor, targetRect, displays)
@@ -117,13 +119,13 @@ func (w *stackWindow) onAppReady() {
 		DisableMinimize:   true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		Content: ui.View(func(c *ui.Context) {
-			w.mu.Lock()
-			snap := w.snap
-			mode := w.mode
-			frame := w.cat.Frame(c.Now(), c.Preferences().ReduceMotion)
-			w.mu.Unlock()
-			Render(c, mode, snap, frame, w.lang, Callbacks{
+		Content: ui.View(func() {
+			c := ui.Current()
+			ui.Watch(func() bool { return c.Preferences().ReduceMotion }, func(reduced, _ bool) {
+				w.reduceMotion = reduced
+				w.view.cat.Set(w.cat.Frame(c.Now(), reduced))
+			})
+			renderStack(w.view, w.lang, Callbacks{
 				OnPrev:   w.actions.Prev,
 				OnNext:   w.actions.Next,
 				OnPaste:  w.actions.Paste,
@@ -137,8 +139,6 @@ func (w *stackWindow) onAppReady() {
 		w.win.SetInputRegion([]mygo.Rectangle{})
 	}
 	w.win.ShowInactive()
-	w.win.Invalidate()
-
 	go w.runLoop()
 }
 
@@ -184,13 +184,9 @@ func (w *stackWindow) applySignal(sig Signal) {
 	}
 	if sig.Close || !sig.Snapshot.Active {
 		if sig.Snapshot.LastEvent == stackhelper.EventCompleted {
-			w.mu.Lock()
 			w.snap = sig.Snapshot
 			w.closing = true
-			w.mu.Unlock()
-			if w.win != nil {
-				w.win.Invalidate()
-			}
+			w.view.snapshot.Set(sig.Snapshot)
 			time.AfterFunc(550*time.Millisecond, func() { mygo.RunOnMain(w.quit) })
 			return
 		}
@@ -203,11 +199,9 @@ func (w *stackWindow) applySignal(sig Signal) {
 	cursor, hasCursor, targetRect := w.samplePointerAndTarget(displays)
 	nextMode := SelectDisplayMode(sig.Snapshot, hasCursor, len(displays) > 0)
 
-	w.mu.Lock()
 	w.snap = sig.Snapshot
 	w.mode = nextMode
 	w.cat.Trigger(sig.Snapshot.LastEvent, now)
-	w.mu.Unlock()
 
 	if w.win != nil {
 		if nextMode == DisplayCursorStack {
@@ -215,7 +209,9 @@ func (w *stackWindow) applySignal(sig Signal) {
 			w.win.SetInputRegion([]mygo.Rectangle{})
 		}
 		w.syncBounds(nextMode, sig.Snapshot, cursor, targetRect, displays)
-		w.win.Invalidate()
+		w.view.snapshot.Set(w.snap)
+		w.view.mode.Set(w.mode)
+		w.view.cat.Set(w.cat.Frame(now, w.reduceMotion))
 	}
 }
 
@@ -223,20 +219,15 @@ func (w *stackWindow) onTick(tickCount uint64) {
 	if w.win == nil || w.closing {
 		return
 	}
-	w.mu.Lock()
-	mode := w.mode
-	snap := w.snap
-	fastCat := w.cat.NeedsFastTick(time.Now(), false)
-	w.mu.Unlock()
-
-	if mode == DisplayCursorStack {
+	now := time.Now()
+	if w.mode == DisplayCursorStack {
 		displays := currentDisplays()
 		if cursor, hasCursor, _ := w.samplePointerAndTarget(displays); hasCursor {
-			w.syncBounds(mode, snap, cursor, nil, displays)
+			w.syncBounds(w.mode, w.snap, cursor, nil, displays)
 		}
 	}
-	if fastCat || tickCount%18 == 0 {
-		w.win.Invalidate()
+	if w.cat.NeedsFastTick(now, w.reduceMotion) || tickCount%18 == 0 {
+		w.view.cat.Set(w.cat.Frame(now, w.reduceMotion))
 	}
 }
 

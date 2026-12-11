@@ -23,7 +23,8 @@ func scenarioPluginWorkspace(t *testing.T) {
 	const pluginID, aliasID = "fixture.sync", "fixture.office"
 	const syncName, shareName = "Fixture Sync", "Fixture Share"
 	const repository = "https://github.com/example/fixture-sync"
-	var replaced atomic.Bool
+	var replaced, holdPluginList atomic.Bool
+	pluginListReady := make(chan struct{})
 	started := make(chan api.PluginInstallRequest, 3)
 	canceled := make(chan struct{}, 1)
 	finish := make(chan struct{})
@@ -72,6 +73,13 @@ func scenarioPluginWorkspace(t *testing.T) {
 		},
 	}))
 	mux.HandleFunc("GET /v1/plugins", func(w http.ResponseWriter, r *http.Request) {
+		if holdPluginList.Load() {
+			select {
+			case <-pluginListReady:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		reply([]api.PluginInfo{info(pluginID), info(aliasID)})(w, r)
 	})
 	mux.HandleFunc("GET /v1/plugins/{id}/settings", func(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +121,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
 
-	newView := func(t *testing.T, width, height, zoom int, dark bool) *ui.Tester {
+	newView := func(t *testing.T, width, height float32, zoom int, dark bool) *ui.Tester {
 		t.Helper()
 		desktop := NewDesktop(t.Context(), api.NewClient(sock))
 		t.Cleanup(desktop.Close)
@@ -141,7 +149,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 			if _, ok := view.AccessByRole(ui.RoleRegion, syncName); ok {
 				t.Error("opening the compact market should show only the card list")
 			}
-			view.Scroll(240, 330, 0, 400)
+			view.Scroll(ui.Point{X: 240, Y: 330}, 0, 400)
 			view.Advance(100 * time.Millisecond)
 			pluginWorkspaceClick(t, view, shareName)
 			waitPluginWorkspace(t, view, "share detail", func() bool {
@@ -149,7 +157,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 				return ok && view.HasText("安装")
 			})
 			pluginWorkspaceClick(t, view, "返回列表")
-			view.Scroll(240, 330, 0, -400)
+			view.Scroll(ui.Point{X: 240, Y: 330}, 0, -400)
 			view.Advance(100 * time.Millisecond)
 			pluginWorkspaceClick(t, view, syncName)
 			waitPluginWorkspace(t, view, "sync detail", func() bool {
@@ -165,12 +173,17 @@ func scenarioPluginWorkspace(t *testing.T) {
 	}
 
 	t.Run("shared-update", func(t *testing.T) {
+		holdPluginList.Store(true)
 		view := newView(t, 1150, 860, 0, false)
 		pluginWorkspaceClick(t, view, "插件")
 		waitPluginWorkspace(t, view, "wide marketplace", func() bool {
 			_, card := view.AccessByRole(ui.RoleButton, shareName)
 			_, detail := view.AccessByRole(ui.RoleRegion, syncName)
 			return card && detail
+		})
+		close(pluginListReady)
+		waitPluginWorkspace(t, view, "installed instance in sidebar", func() bool {
+			return view.HasText(syncName + " · " + aliasID)
 		})
 		pluginWorkspaceClick(t, view, "Tailcat 同步")
 		waitPluginWorkspace(t, view, "Tailcat policy", func() bool {
@@ -208,7 +221,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 		if view.HasText("更新至 v2.0.0") {
 			t.Fatal("marketplace offers a separate update while an instance update is running")
 		}
-		view.ClickAt(cancel.X+cancel.W/2, cancel.Y+cancel.H/2)
+		view.ClickAt(ui.Point{X: cancel.X + cancel.W/2, Y: cancel.Y + cancel.H/2})
 		waitPluginWorkspace(t, view, "request cancellation", func() bool {
 			return len(canceled) == 1 && view.HasText("更新至 v2.0.0")
 		})
@@ -227,7 +240,7 @@ func scenarioPluginWorkspace(t *testing.T) {
 			endpoint, ok = view.AccessByRole(ui.RoleTextField, "New endpoint")
 			return ok && !endpoint.Disabled
 		})
-		view.ClickAt(endpoint.Bounds.X+endpoint.Bounds.W/2, endpoint.Bounds.Y+endpoint.Bounds.H/2)
+		view.ClickAt(ui.Point{X: endpoint.Bounds.X + endpoint.Bounds.W/2, Y: endpoint.Bounds.Y + endpoint.Bounds.H/2})
 		view.Type("fixture-endpoint")
 		waitPluginWorkspace(t, view, "typed endpoint", func() bool {
 			field, ok := view.AccessByRole(ui.RoleTextField, "New endpoint")

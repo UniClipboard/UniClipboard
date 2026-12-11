@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -147,7 +146,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 }
 
 // BeginView opens the production panel content without a native window.
-func (p *ProcessPanel) BeginView(favorites bool) (func(*ui.Context), func()) {
+func (p *ProcessPanel) BeginView(favorites bool) (func(), func()) {
 	q := p.newOpenState(favorites)
 	return q.panel, q.live.d.live.cancel
 }
@@ -387,17 +386,17 @@ func (s *Desktop) SetExternalShortcut(conflicts func() []GlobalShortcutConflict,
 func (s *Desktop) OpenFromPanel(action string) {
 	switch {
 	case action == "settings":
-		s.d.page = "settings"
+		s.d.setWorkspace("settings")
 		s.d.settings.Value = "quickPanel"
 	case action == "settings:notifications":
-		s.d.page = "settings"
+		s.d.setWorkspace("settings")
 		s.d.settings.Value = "notifications"
 	case action == "devices":
 		s.d.openPendingDevice("")
 	case strings.HasPrefix(action, "devices:"):
 		s.d.openPendingDevice(strings.TrimPrefix(action, "devices:"))
 	case action == "main":
-		s.d.page = "history"
+		s.d.setWorkspace("history")
 	}
 }
 

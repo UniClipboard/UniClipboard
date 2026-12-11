@@ -4,34 +4,31 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionComboField(t *testing.T) {
 	fieldEachKit(t, func(t *testing.T, k Kit) {
-		text, hi := "re", -1
-		color := TagColor("orange")
+		text, hi := ui.NewSignal("re"), ui.NewSignal(-1)
+		color := ui.NewSignal(TagColor("orange"))
 		sugg := []SearchSuggestion{
 			{ID: "1", Label: "recipes", Swatch: "green", Detail: "3"},
 			{ID: "2", Label: "Create #re", Create: true},
 		}
 		picked, dismissed := -1, 0
 		var keys []ui.Key
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(16).Gap(8).Children(func() {
-				r := k.ComboField(c.Key("combo"), ComboFieldProps{
-					Label: "Tag", Prefix: "#", Value: &text, Suggestions: sugg, Highlighted: &hi,
+		view := func() {
+			k.Apply()
+			ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
+				k.ComboField(ComboFieldProps{
+					Label: "Tag", Prefix: "#", Value: text, Suggestions: sugg, Highlighted: hi,
 					Footer: "Return to add", MaxLength: 8,
-					CreateColor: &ComboFieldCreateColor{Label: "Color", Colors: []TagColor{"orange", "blue", "#ff00aa"}, Value: &color},
+					CreateColor: &ComboFieldCreateColor{Label: "Color", Colors: []TagColor{"orange", "blue", "#ff00aa"}, Value: color},
 					OnKey:       func(key SearchFieldKey) bool { keys = append(keys, key.Key); return false },
+					OnSelect:    func(index int) { picked = index },
+					OnDismiss:   func() { dismissed++ },
 				})
-				if r.Selected >= 0 {
-					picked = r.Selected
-				}
-				if r.Dismissed {
-					dismissed++
-				}
 			})
 		}
 		tt := compositionTester(t, view, 600, 500)
@@ -42,8 +39,8 @@ func scenarioCompositionComboField(t *testing.T) {
 			t.Fatalf("menu missing: %v", tt.Texts())
 		}
 		tt.Type("x")
-		if text != "rex" {
-			t.Fatalf("text=%q", text)
+		if text.Peek() != "rex" {
+			t.Fatalf("text=%q", text.Peek())
 		}
 		tt.Key(0, ui.KeyDown)
 		if len(keys) == 0 {
@@ -52,8 +49,8 @@ func scenarioCompositionComboField(t *testing.T) {
 		if err := tt.Click("blue"); err != nil {
 			t.Fatal(err)
 		}
-		if color != "blue" {
-			t.Fatalf("color=%q", color)
+		if color.Peek() != "blue" {
+			t.Fatalf("color=%q", color.Peek())
 		}
 		if err := tt.Click("recipes"); err != nil {
 			t.Fatal(err)
@@ -61,7 +58,7 @@ func scenarioCompositionComboField(t *testing.T) {
 		if picked != 0 {
 			t.Fatalf("picked=%d", picked)
 		}
-		tt.ClickAt(590, 490) // empty window area: focus leaves the field and its menu
+		tt.ClickAt(ui.Point{X: 590, Y: 490}) // empty window area: focus leaves the field and its menu
 		tt.Advance(time.Second)
 		if dismissed != 1 {
 			t.Fatalf("dismissed=%d", dismissed)

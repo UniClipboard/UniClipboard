@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,12 +32,10 @@ func testMenuItems() []MenuEntry {
 func scenarioCompositionMenuChoose(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
 		var got string
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(20).Children(func() {
-				if _, id := k.Menu(c, MenuProps{Label: "Actions", Items: testMenuItems(), Count: 2}); id != "" {
-					got = id
-				}
+		view := func() {
+			k.Apply()
+			ui.Column().Style(style.Padding(20)).Children(func() {
+				k.Menu(MenuProps{Label: "Actions", Items: testMenuItems(), Count: 2, OnChoose: func(id string) { got = id }})
 			})
 		}
 		tt := compositionTester(t, view, 600, 500)
@@ -67,12 +66,10 @@ func scenarioCompositionMenuChoose(t *testing.T) {
 func scenarioCompositionMenuKeyboardAndEscape(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
 		var got string
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(20).Children(func() {
-				if _, id := k.Menu(c, MenuProps{Label: "More", IconOnly: true, Icon: IconMore, Items: testMenuItems()}); id != "" {
-					got = id
-				}
+		view := func() {
+			k.Apply()
+			ui.Column().Style(style.Padding(20)).Children(func() {
+				k.Menu(MenuProps{Label: "More", IconOnly: true, Icon: IconMore, Items: testMenuItems(), OnChoose: func(id string) { got = id }})
 			})
 		}
 		tt := compositionTester(t, view, 600, 500)
@@ -100,14 +97,11 @@ func scenarioCompositionMenuKeyboardAndEscape(t *testing.T) {
 func scenarioCompositionContextMenu(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
 		var got string
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			got2 := k.ContextMenu(c, ContextMenuProps{Items: testMenuItems()}, func() {
-				ui.Text(c, "Row").Padding(20)
+		view := func() {
+			k.Apply()
+			k.ContextMenu(ContextMenuProps{Items: testMenuItems(), OnChoose: func(id string) { got = id }}, func() {
+				ui.Text("Row").Style(style.Padding(20))
 			})
-			if got2 != "" {
-				got = got2
-			}
 		}
 		tt := compositionTester(t, view, 600, 500)
 		if err := tt.RightClick("Row"); err != nil {
@@ -133,7 +127,7 @@ func scenarioCompositionContextMenu(t *testing.T) {
 		if !ok {
 			t.Fatal("missing Merge into submenu item")
 		}
-		tt.Move(sub.Bounds.X+sub.Bounds.W/2, sub.Bounds.Y+sub.Bounds.H/2)
+		tt.MoveTo(sub.Bounds.Center())
 		if !tt.HasText("Tag A") {
 			t.Fatalf("submenu did not open: %v", tt.Texts())
 		}

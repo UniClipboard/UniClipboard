@@ -34,9 +34,11 @@ type desktopRuntime struct {
 // desktopSession serializes setup and ordinary runtime ownership on the view
 // thread. Only the startup/shutdown worker touches a service in transition.
 type desktopSession struct {
+	revision               *ui.Signal[uint64]
+	startupChrome          func(func())
 	windowFrame            bool
-	windowControls         func(*ui.Context)
-	leadingWindowControls  func(*ui.Context)
+	windowControls         func()
+	leadingWindowControls  func()
 	hostLeadingW           float32
 	hostTrailingW          float32
 	lastWindowCornerRadius float32
@@ -73,11 +75,11 @@ func (s *desktopSession) currentLanguage() string {
 	return resolvedDesktopLanguage(s.settings.Current().Desktop.Language)
 }
 
-func (s *desktopSession) decorateRoot(c *ui.Context, root ui.Element, scale float32, dark bool) {
+func (s *desktopSession) decorateRoot(root ui.Element, scale float32, dark bool) {
 	if runtime.GOOS != "linux" || s.windowFrame || s.g == nil || s.g.win == nil {
 		return
 	}
-	windowchrome.DecorateWindowRoot(s.g.win, s.windowFrame, c, root, scale, dark)
+	windowchrome.DecorateWindowRoot(s.g.win, s.windowFrame, root, scale, dark)
 }
 
 func (s *desktopSession) windowCornerRadius() float32 {
@@ -116,7 +118,7 @@ func (s *desktopSession) showSetup(migrationOnly bool) {
 			OpenGuide: func(language string, colors *boardui.ColorTheme, onGranted, onClosed func()) (func(), error) {
 				invalidate := func() {
 					if s.g != nil && s.g.win != nil {
-						s.g.win.Invalidate()
+						s.invalidate()
 					}
 				}
 				guide, err := setupui.OpenAccessibilityGuide(setupui.AccessibilityGuideConfig{
@@ -140,47 +142,96 @@ func (s *desktopSession) showSetup(migrationOnly bool) {
 				if s.g != nil && s.g.win != nil {
 					s.g.win.Show()
 					s.g.win.Focus()
-					s.g.win.Invalidate()
+					s.invalidate()
 				}
 			},
 		})
 	}
-	s.setup.SetWindowChrome(s.leadingWindowControls, func(c *ui.Context, root ui.Element) {
-		s.decorateRoot(c, root, 1, c.Theme().Dark)
+	s.setup.SetWindowChrome(s.leadingWindowControls, func(root ui.Element) {
+		c := ui.Current()
+		s.decorateRoot(root, 1, c.Theme().Dark)
 	})
 	s.g.win.SetMinimumSize(600, 480)
 	resizeContentCentered(s.g.win, desktopWindowWidth, desktopWindowHeight)
 	s.g.win.Show()
 	s.g.win.Focus()
-	s.g.win.Invalidate()
+	s.invalidate()
 }
-func (s *desktopSession) view(c *ui.Context) {
-	c.OnWindowShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-	if s.setup != nil {
-		s.setup.View(c, s.windowControls)
+func (s *desktopSession) invalidate() {
+	if s.g == nil || s.g.win == nil {
 		return
 	}
-	now := time.Now()
-	if s.preparingShownAt.IsZero() && s.message == "" {
-		s.preparingShownAt = now
-	}
-	if s.runtime != nil && s.message == "" {
-		if s.skipPreparingHold {
-			s.runtime.screen.View(c)
-			return
+	s.g.win.Update(func() {
+		if s.revision != nil {
+			s.revision.Set(s.revision.Peek() + 1)
 		}
-		if rem := preparingRemaining(s.preparingShownAt, now); rem > 0 {
-			s.runtime.screen.Prewarm()
-			c.After(rem)
-		} else {
-			s.runtime.screen.View(c)
-			return
+		if s.runtime != nil {
+			s.runtime.screen.PublishHostState()
 		}
+	})
+}
+
+func (s *desktopSession) view() {
+	c := ui.Current()
+	ui.Shortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
+	revision := ui.NewSignal(uint64(0))
+	s.revision = revision
+	ui.OnCleanup(func() {
+		if s.revision == revision {
+			s.revision = nil
+		}
+	})
+	type stage struct {
+		setup   *setupui.Screen
+		runtime *desktopRuntime
 	}
+	ui.DynamicOn(func() stage {
+		revision.Get()
+		switch {
+		case s.setup != nil:
+			return stage{setup: s.setup}
+		case s.runtime != nil && s.message == "" && (s.skipPreparingHold ||
+			!s.preparingShownAt.IsZero() && preparingRemaining(s.preparingShownAt, time.Now()) <= 0):
+			return stage{runtime: s.runtime}
+		default:
+			return stage{}
+		}
+	}, func(current stage) {
+		switch {
+		case current.setup != nil:
+			current.setup.View(s.windowControls)
+		case current.runtime != nil:
+			current.runtime.screen.View()
+		default:
+			if s.preparingShownAt.IsZero() && s.message == "" {
+				s.preparingShownAt = time.Now()
+			}
+			ui.Watch(revision.Get, func(_, _ uint64) {
+				if s.runtime != nil && s.message == "" {
+					s.runtime.screen.Prewarm()
+					if remaining := preparingRemaining(s.preparingShownAt, time.Now()); remaining > 0 {
+						ui.OnCleanup(c.After(remaining, func() { revision.Set(revision.Peek() + 1) }))
+					}
+				}
+			})
+			body := func() {
+				ui.DynamicOn(revision.Get, func(_ uint64) { s.preparingView() })
+			}
+			if s.startupChrome != nil {
+				s.startupChrome(body)
+			} else {
+				body()
+			}
+		}
+	})
+}
+
+func (s *desktopSession) preparingView() {
+	c := ui.Current()
 	lang := s.currentLanguage()
 	k := desktopkit.For(c.Theme().Dark)
-	k.UiRoot(c, func() {
-		renderPreparingView(c, k, &s.preparing, preparingViewProps{
+	k.UiRoot(func() {
+		renderPreparingView(k, &s.preparing, preparingViewProps{
 			Lang:          lang,
 			Phase:         s.startupPhase,
 			Ready:         s.runtime != nil,
@@ -196,7 +247,7 @@ func (s *desktopSession) view(c *ui.Context) {
 				s.exportStartupDiagnostics(lang)
 			},
 		})
-		k.Toaster(c, &s.toasts, desktopkit.ToasterProps{
+		k.Toaster(&s.toasts, desktopkit.ToasterProps{
 			Position:   desktopkit.ToastTopCenter,
 			Label:      i18n.Translate(lang, "通知"),
 			CloseLabel: i18n.Translate(lang, "关闭提示"),
@@ -216,6 +267,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 	s.preparingShownAt = time.Time{}
 	s.skipPreparingHold = false
 	s.toasts.Dismiss("startup-error")
+	s.invalidate()
 	var request any = mode
 	if s.startup != nil {
 		request = desktopRuntimeStartup{Mode: mode, Token: s.startup.token, Kind: desktopStartupKind(s.flow)}
@@ -231,7 +283,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 				if s.starting && s.runtime == nil && !s.closing && s.ctx.Err() == nil {
 					s.startupSlow = true
 					if s.g != nil && s.g.win != nil {
-						s.g.win.Invalidate()
+						s.invalidate()
 					}
 				}
 			})
@@ -292,7 +344,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 				if s.g != nil && s.g.win != nil {
 					s.g.win.Show()
 					s.g.win.Focus()
-					s.g.win.Invalidate()
+					s.invalidate()
 				}
 			})
 			bindDesktopNotifications(screen, s.dir)
@@ -303,6 +355,9 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			screen.SetWindowCornerRadius(s.windowCornerRadius)
 			r := &desktopRuntime{screen: screen, cancel: cancel}
 			s.runtime = r
+			if s.preparingShownAt.IsZero() && !s.skipPreparingHold {
+				s.preparingShownAt = time.Now()
+			}
 			screen.Prewarm()
 			s.navigate(s.pendingAction)
 			screen.SetMigrationOpener(s.migrate)
@@ -358,7 +413,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 								}
 								screen.CompleteUpdateCheck(status.Owner, status.Supported, err)
 								if s.g.win != nil {
-									s.g.win.Invalidate()
+									s.invalidate()
 								}
 							}
 						})
@@ -390,7 +445,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 							}
 							s.g.mu.Unlock()
 							if s.g.win != nil {
-								s.g.win.Invalidate()
+								s.invalidate()
 							}
 						}
 						return err
@@ -419,7 +474,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 					s.g.shortcut = st
 					s.g.mu.Unlock()
 					if changed && s.g.win != nil {
-						s.g.win.Invalidate()
+						s.invalidate()
 					}
 					return nil
 				})
@@ -429,7 +484,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 				s.g.win.SetMinimumSize(600, 480)
 				resizeContentCentered(s.g.win, desktopWindowWidth, desktopWindowHeight)
 			}
-			s.g.win.Invalidate()
+			s.invalidate()
 			finishGUI(nil)
 		})
 	}()
@@ -461,7 +516,7 @@ func (s *desktopSession) exportStartupDiagnostics(language string) {
 			} else {
 				s.toasts.Show(label, options)
 			}
-			s.g.win.Invalidate()
+			s.invalidate()
 		})
 	}()
 }
@@ -503,7 +558,7 @@ func (s *desktopSession) followHost(ctx context.Context) {
 			}
 			s.g.mu.Unlock()
 			if changed {
-				s.g.win.Invalidate()
+				s.invalidate()
 			}
 		}
 		select {
@@ -524,7 +579,7 @@ func (s *desktopSession) startFailed() {
 			Duration: desktopkit.ToastPersistent,
 		})
 	}
-	s.g.win.Invalidate()
+	s.invalidate()
 }
 func (s *desktopSession) restart(restartService bool, done func(error)) {
 	if s.starting || s.runtime == nil {
@@ -614,14 +669,14 @@ func (s *desktopSession) migrate() {
 			if err != nil {
 				msg := "无法停止当前后台服务。请退出独立服务后重试迁移。"
 				s.runtime.screen.ShowErrorToast(i18n.Translate(s.currentLanguage(), msg))
-				s.g.win.Invalidate()
+				s.invalidate()
 				return
 			}
 			flow, flowErr := setupflow.Open(s.dir)
 			if flowErr != nil {
 				msg := "无法读取引导状态。请重试。"
 				s.runtime.screen.ShowErrorToast(i18n.Translate(s.currentLanguage(), msg))
-				s.g.win.Invalidate()
+				s.invalidate()
 				return
 			}
 			s.flow = flow

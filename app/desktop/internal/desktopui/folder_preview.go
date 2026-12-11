@@ -3,6 +3,7 @@ package desktopui
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -10,40 +11,40 @@ import (
 
 // folderPreview shows a folder entry as a header (icon, name, nature) and,
 // for snapshots, a summary line and an indented tree.
-func (d *viewState) folderPreview(c *ui.Context, k desktopkit.Kit, v *entry, secondary desktopkit.TextProps) {
+func (d *viewState) folderPreview(k desktopkit.Kit, v *entry, secondary desktopkit.TextProps) {
 	info := v.folder
 	if info == nil {
 		info = &folderInfo{}
 	}
-	ui.Column(c.Key("folder")).FillWidth().Padding(20).Gap(14).Children(func() {
+	ui.Column().Key("folder").Style(s.Width(s.Fill), s.Padding(20), s.Gap(14)).Children(func() {
 		for i, name := range info.names {
-			ui.Row(c.Key(fmt.Sprint("head", i))).Gap(14).Children(func() {
-				k.KindBadge(c.Key(fmt.Sprint("badge", i)), desktopkit.KindBadgeProps{Kind: desktopkit.KindFolder, Label: d.tr("文件夹")})
-				ui.Column(c.Key(fmt.Sprint("title", i))).Gap(2).Children(func() {
-					k.Text(c, name, desktopkit.TextProps{})
+			ui.Row().Key(fmt.Sprint("head", i)).Style(s.Gap(14)).Children(func() {
+				k.KindBadge(desktopkit.KindBadgeProps{Kind: desktopkit.KindFolder, Label: d.tr("文件夹")}).Key("badge")
+				ui.Column().Key(fmt.Sprint("title", i)).Style(s.Gap(2)).Children(func() {
+					k.Text(name, desktopkit.TextProps{})
 				})
 			})
 		}
 		if info.listError {
-			k.Text(c, d.tr("无法读取文件夹，可能已移动或删除。"), secondary)
+			k.Text(d.tr("无法读取文件夹，可能已移动或删除。"), secondary)
 			return
 		}
-		k.Text(c, fmt.Sprintf("%d %s · %d %s · %s", info.files, d.tr("个文件"), info.dirs, d.tr("个文件夹"), humanBytes(info.bytes)), secondary)
+		k.Text(fmt.Sprintf("%d %s · %d %s · %s", info.files, d.tr("个文件"), info.dirs, d.tr("个文件夹"), humanBytes(info.bytes)), secondary)
 		for i, r := range info.rows {
-			ui.Row(c.Key(fmt.Sprint("row", i))).Gap(8).Padding(0, 0, 0, float32(r.depth)*16).Children(func() {
+			ui.Row().Key(fmt.Sprint("row", i)).Style(s.Gap(8), s.Padding(0, 0, 0, float32(r.depth)*16)).Children(func() {
 				icon := desktopkit.IconFile
 				if r.dir {
 					icon = desktopkit.IconFolder
 				}
-				k.Icon(c, icon, 14)
-				k.Text(c, r.name, desktopkit.TextProps{})
+				k.Icon(icon, 14)
+				k.Text(r.name, desktopkit.TextProps{})
 				if !r.dir {
-					k.Text(c, humanBytes(r.size), secondary)
+					k.Text(humanBytes(r.size), secondary)
 				}
 			})
 		}
 		if info.truncated {
-			k.Text(c, d.tr("仅显示前 200 项"), secondary)
+			k.Text(d.tr("仅显示前 200 项"), secondary)
 		}
 	})
 }

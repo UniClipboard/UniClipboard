@@ -18,6 +18,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
@@ -58,8 +59,10 @@ const (
 
 // gui is a client of the daemon: all state it shows comes over the socket.
 type gui struct {
-	c   *api.Client
-	win *mygo.Window
+	c                 *api.Client
+	win               *mygo.Window
+	legacyRevision    *ui.Signal[uint64]
+	legacyViewContext *ui.Context
 
 	mu       sync.Mutex // guards the fields below; the view and goroutines both touch them
 	status   api.Status
@@ -262,8 +265,8 @@ func runGUI(settings *config.Manager) error {
 			}
 		}
 		session.windowFrame = settings.Current().Desktop.SystemWindowFrame
-		view := session.view
 		actions := windowchrome.Actions{
+			Window:   func() *mygo.Window { return g.win },
 			Minimize: func() { g.win.Minimize() },
 			ToggleMaximize: func() {
 				if g.win.IsMaximized() {
@@ -271,7 +274,6 @@ func runGUI(settings *config.Manager) error {
 				} else {
 					g.win.Maximize()
 				}
-				g.win.Invalidate()
 			},
 			IsMaximized: func() bool { return g.win != nil && g.win.IsMaximized() },
 			Close:       func() { g.win.Close() },
@@ -283,8 +285,8 @@ func runGUI(settings *config.Manager) error {
 			caps := windowchrome.DetectCurrentSessionCaps(session.windowFrame)
 			if len(caps.StartButtons) > 0 {
 				startButtons := slices.Clone(caps.StartButtons)
-				session.leadingWindowControls = func(c *ui.Context) {
-					windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, session.currentLanguage(), startButtons)
+				session.leadingWindowControls = func() {
+					windowchrome.ControlsForSide(windowchrome.ControlsLeading, actions, session.currentLanguage(), startButtons)
 				}
 				session.hostLeadingW = windowchrome.SideControlsWidth(startButtons)
 			} else {
@@ -293,8 +295,8 @@ func runGUI(settings *config.Manager) error {
 			}
 			if len(caps.EndButtons) > 0 {
 				endButtons := slices.Clone(caps.EndButtons)
-				session.windowControls = func(c *ui.Context) {
-					windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, session.currentLanguage(), endButtons)
+				session.windowControls = func() {
+					windowchrome.ControlsForSide(windowchrome.ControlsTrailing, actions, session.currentLanguage(), endButtons)
 				}
 				session.hostTrailingW = windowchrome.SideControlsWidth(endButtons)
 			} else {
@@ -302,8 +304,9 @@ func runGUI(settings *config.Manager) error {
 				session.hostTrailingW = 0
 			}
 			if session.setup != nil {
-				session.setup.SetWindowChrome(session.leadingWindowControls, func(c *ui.Context, root ui.Element) {
-					session.decorateRoot(c, root, 1, c.Theme().Dark)
+				session.setup.SetWindowChrome(session.leadingWindowControls, func(root ui.Element) {
+					c := ui.Current()
+					session.decorateRoot(root, 1, c.Theme().Dark)
 				})
 			}
 			if session.runtime != nil {
@@ -312,44 +315,24 @@ func runGUI(settings *config.Manager) error {
 			}
 		}
 		if runtime.GOOS == "windows" && !session.windowFrame {
-			session.windowControls = func(c *ui.Context) {
-				windowchrome.Controls(c, actions, session.currentLanguage())
+			session.windowControls = func() {
+				windowchrome.Controls(actions, session.currentLanguage())
 			}
-			view = func(c *ui.Context) {
-				if session.setup != nil || session.runtime != nil {
-					session.view(c)
-					return
-				}
-				windowchrome.View(c, actions, session.currentLanguage(), func() { session.view(c) })
+			session.startupChrome = func(body func()) {
+				windowchrome.View(actions, session.currentLanguage(), body)
 			}
 		} else if runtime.GOOS == "linux" && !session.windowFrame {
 			refreshChrome()
-			view = func(c *ui.Context) {
-				if session.setup != nil || session.runtime != nil {
-					session.view(c)
-					return
-				}
+			session.startupChrome = func(body func()) {
 				caps := windowchrome.DetectCurrentSessionCaps(session.windowFrame)
-				windowchrome.ViewWithLayout(c, actions, session.currentLanguage(),
-					caps.StartButtons, caps.EndButtons,
-					func(ctx *ui.Context, root ui.Element) {
-						session.decorateRoot(ctx, root, 1, ctx.Theme().Dark)
-					},
-					func() { session.view(c) })
+				windowchrome.ViewWithLayout(actions, session.currentLanguage(), caps.StartButtons, caps.EndButtons,
+					func(root ui.Element) { session.decorateRoot(root, 1, ui.Current().Theme().Dark) }, body)
 			}
 		} else if runtime.GOOS == "darwin" && !session.windowFrame {
-			view = func(c *ui.Context) {
-				if session.setup != nil || (session.runtime != nil && session.message == "") {
-					// Normal macOS pages and setup own the window top, as the v1 SplitView did.
-					session.view(c)
-					return
-				}
-				// macOS startup/error fallback overlays a drag area on the full-bleed matrix.
-				windowchrome.NativeView(c, func() { session.view(c) })
-			}
+			session.startupChrome = windowchrome.NativeView
 		}
 
-		opts := mygo.WindowOptions{Title: desktopProductName, Width: desktopWindowWidth, Height: desktopWindowHeight, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(view)}
+		opts := mygo.WindowOptions{Title: desktopProductName, Width: desktopWindowWidth, Height: desktopWindowHeight, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(session.view)}
 		if runtime.GOOS == "darwin" {
 			mygo.App.Dock.Show()
 		}
@@ -374,7 +357,7 @@ func runGUI(settings *config.Manager) error {
 			if session.runtime != nil {
 				_ = settings.Reload()
 				if settings.Current().Desktop.Mode == "lightweight" && !session.runtime.screen.RequestLightweightClose() {
-					g.win.Invalidate()
+					session.invalidate()
 					return
 				}
 			}
@@ -390,7 +373,7 @@ func runGUI(settings *config.Manager) error {
 		offTheme := mygo.Theme.OnUpdated(func() {
 			refreshChrome()
 			if g.win != nil {
-				g.win.Invalidate()
+				session.invalidate()
 			}
 		})
 		settings.OnChange = func(_, current config.Config, err error) {
@@ -402,7 +385,7 @@ func runGUI(settings *config.Manager) error {
 						session.setup.SetLanguage(resolvedDesktopLanguage(current.Desktop.Language))
 					}
 					refreshChrome()
-					g.win.Invalidate()
+					session.invalidate()
 				})
 			}
 		}
@@ -445,7 +428,7 @@ func (g *gui) refresh(ctx context.Context) {
 		}
 	}
 	g.mu.Unlock()
-	g.win.Invalidate()
+	g.invalidateLegacyView()
 	if err == nil {
 		g.mu.Lock()
 		need := !g.historyLoaded
@@ -468,7 +451,7 @@ func (g *gui) fetchCode(fresh bool) {
 	}
 	g.codeBusy, g.codeErr = true, ""
 	g.mu.Unlock()
-	g.win.Invalidate()
+	g.invalidateLegacyView()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -494,7 +477,7 @@ func (g *gui) fetchCode(fresh bool) {
 			g.code, g.hasCode = code, true
 		}
 		g.mu.Unlock()
-		g.win.Invalidate()
+		g.invalidateLegacyView()
 	}()
 }
 
@@ -560,7 +543,7 @@ func (g *gui) fetchTicket() {
 			g.pairingTicket = ""
 		}
 		g.mu.Unlock()
-		g.win.Invalidate()
+		g.invalidateLegacyView()
 	}()
 }
 
@@ -586,6 +569,19 @@ func (g *gui) unpair(id string) {
 	}()
 }
 
+func (g *gui) invalidateLegacyView() {
+	g.mu.Lock()
+	c := g.legacyViewContext
+	g.mu.Unlock()
+	if c != nil {
+		c.Post(func() {
+			if revision := g.legacyRevision; revision != nil {
+				revision.Set(revision.Peek() + 1)
+			}
+		})
+	}
+}
+
 // ---- view ----
 
 // snapshot is what one frame shows, copied under the lock.
@@ -608,19 +604,51 @@ type snapshot struct {
 	historyBusy                 bool
 }
 
-func (g *gui) view(c *ui.Context) {
-	k := desktopkit.For(c.Theme().Dark)
-	k.Apply(c)
-	k.UiRoot(c, func() { g.content(c, k) })
+func (g *gui) bindLegacyView() *ui.Signal[uint64] {
+	c := ui.Current()
+	revision := ui.NewSignal(uint64(0))
+	g.mu.Lock()
+	g.legacyViewContext, g.legacyRevision = c, revision
+	g.mu.Unlock()
+	ui.OnCleanup(func() {
+		g.mu.Lock()
+		if g.legacyViewContext == c && g.legacyRevision == revision {
+			g.legacyViewContext, g.legacyRevision = nil, nil
+		}
+		g.mu.Unlock()
+	})
+	return revision
 }
 
-func (g *gui) content(c *ui.Context, k desktopkit.Kit) {
-	if g.win != nil {
-		c.OnShortcut(ui.Cmd, ui.KeyW, g.win.Close)
-	}
-	c.OnShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-	t := c.Theme()
+func legacyValue[T comparable](initial T, onChange func(T)) *ui.Signal[T] {
+	value := ui.NewSignal(initial)
+	previous := initial
+	ui.Watch(value.Get, func(next, _ T) {
+		if next != previous {
+			previous = next
+			onChange(next)
+		}
+	})
+	return value
+}
 
+func (g *gui) view() {
+	c := ui.Current()
+	revision := g.bindLegacyView()
+	if g.win != nil {
+		ui.Shortcut(ui.Cmd, ui.KeyW, g.win.Close)
+	}
+	ui.Shortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
+	ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
+		k := desktopkit.For(dark)
+		k.UiRoot(func() {
+			ui.DynamicOn(revision.Get, func(_ uint64) { g.content(k) })
+		})
+		c.SetThemes(desktopkit.For(false).Theme(), desktopkit.For(true).Theme())
+	})
+}
+
+func (g *gui) content(k desktopkit.Kit) {
 	g.mu.Lock()
 	s := snapshot{
 		pairingTicket: g.pairingTicket, ticketBusy: g.ticketBusy, st: g.status, up: g.daemonUp, clip: g.clip, logs: append([]string(nil), g.log...),
@@ -634,14 +662,14 @@ func (g *gui) content(c *ui.Context, k desktopkit.Kit) {
 		g.mu.Lock()
 		g.showing = false
 		g.mu.Unlock()
-		ui.Column(c).Fill().Padding(40).Gap(10).Center().Children(func() {
-			k.ContentUnavailable(c, desktopkit.ContentUnavailableProps{
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(40), style.Gap(10), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			k.ContentUnavailable(desktopkit.ContentUnavailableProps{
 				Icon: desktopkit.IconDevices, Title: "后台节点未运行",
 				Description: "unic 的同步由 unicd 负责。启动 unicd 后,此窗口会自动重新连接。",
 			}, func() {
-				ui.Row(c).Gap(8).Center().Children(func() {
-					ui.Spinner(c)
-					k.Text(c, "每 2 秒重试连接", desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+					ui.Spinner()
+					k.Text("每 2 秒重试连接", desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
 				})
 			})
 		})
@@ -655,17 +683,18 @@ func (g *gui) content(c *ui.Context, k desktopkit.Kit) {
 		}
 	}
 
-	ui.Column(c).Fill().Children(func() {
-		ui.Column(c).Grow(1).MinHeight(0).Padding(16, 0, 12).Gap(14).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+
+		ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(14)).Style(style.Padding(16, 0, 12)).Children(func() {
 			// This device.
-			k.Surface(c, desktopkit.RegionSidebar).MarginX(20).Padding(14).Radius(16).Children(func() {
-				ui.Column(c).Gap(2).Grow(1).Children(func() {
-					k.Text(c, s.st.Name, desktopkit.TextProps{}).FontSize(15).Bold()
+			k.Surface(desktopkit.RegionSidebar).Style(style.MarginX(20)).Style(style.Padding(14)).Style(style.Radius(16)).Children(func() {
+				ui.Column().Style(style.Gap(2), style.Grow(1)).Children(func() {
+					k.Text(s.st.Name, desktopkit.TextProps{}).Style(style.FontSize(15)).Style(style.FontWeight(700))
 					sub := "同步中 · 尚未配对设备"
 					if len(s.st.Peers) > 0 {
 						sub = fmt.Sprintf("同步中 · %d/%d 台设备在线", online, len(s.st.Peers))
 					}
-					k.Text(c, sub, desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
+					k.Text(sub, desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
 				})
 			})
 
@@ -673,31 +702,34 @@ func (g *gui) content(c *ui.Context, k desktopkit.Kit) {
 			if n := len(s.st.Pending); n > 0 {
 				devices = fmt.Sprintf("设备 (%d)", n)
 			}
-			ui.Box(c).PaddingX(20).Children(func() {
-				kitSegments(k, c.Key("tabs"), &g.tab, "历史", devices, "动态", "添加设备")
+			ui.Box().Style(style.Padding(0, 20, 0, 20)).Children(func() {
+
+				g.kitSegments(k, &g.tab, "历史", devices, "动态", "添加设备")
 			})
 
 			switch g.tab {
 			case tabHistory:
 				// The history toolbar stays outside the scrolling list: its focus
 				// ring is never clipped, and the empty state gets the remaining height.
-				ui.Column(c).Grow(1).MinHeight(0).Padding(4, 20, 8).Gap(10).Children(func() {
-					g.historyTab(c, s)
+
+				ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Gap(10)).Style(style.Padding(4, 20, 8)).Children(func() {
+					g.historyTab(s)
 				})
 			case tabSettings:
-				g.cleanupSettingsTab(c, k)
+				g.cleanupSettingsTab(k)
 			default:
-				k.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+				k.Scroll().Style(style.Grow(1)).Style(style.MinHeight(0)).Children(func() {
 					// Keep focus rings inside the scroll viewport's clip, and let short
 					// pages retain a gutter on every side.
-					ui.Column(c).Padding(4, 20, 8).Gap(10).Children(func() {
+
+					ui.Column().Style(style.Padding(4, 20, 8)).Style(style.Gap(10)).Children(func() {
 						switch g.tab {
 						case tabDevices:
-							g.devicesTab(c, s)
+							g.devicesTab(s)
 						case tabActivity:
-							g.activityTab(c, s)
+							g.activityTab(s)
 						default:
-							g.addTab(c, s)
+							g.addTab(s)
 						}
 					})
 				})
@@ -711,35 +743,36 @@ func (g *gui) content(c *ui.Context, k desktopkit.Kit) {
 		if _, need := g.codeState(); need {
 			go g.fetchCode(false)
 		}
-		ui.Divider(c)
-		ui.Row(c).Padding(8, 16).Gap(8).Children(func() {
-			k.Text(c, "daemon 运行中", desktopkit.TextProps{}).FontSize(11).TextColor(t.TextMuted)
-			ui.Spacer(c)
-			if k.Button(c.Key("settings"), "设置", desktopkit.ButtonProps{}).Clicked() {
+		ui.Divider()
+		ui.Row().Style(style.Padding(8, 16), style.Gap(8)).Children(func() {
+			k.Text("daemon 运行中", desktopkit.TextProps{}).Style(style.FontSize(11)).Style(style.TextColor(style.Palette.TextMuted))
+			ui.Spacer()
+
+			k.Button("设置", desktopkit.ButtonProps{}).Key("settings").OnClick(func() {
 				g.tab = tabSettings
 				g.loadCleanupSettings()
-			}
-			k.Text(c, "ID "+s.st.ID, desktopkit.TextProps{}).FontSize(11).TextColor(t.TextMuted)
+				g.invalidateLegacyView()
+			})
+			k.Text("ID "+s.st.ID, desktopkit.TextProps{}).Style(style.FontSize(11)).Style(style.TextColor(style.Palette.TextMuted))
 		})
 	})
-	g.removeDialog(c, k, s)
+	g.removeDialog(k, s)
 }
 
 // kitSegments bridges the GUI's tab indexes to the Kit's stable string values.
-func kitSegments(k desktopkit.Kit, c *ui.Context, selected *int, labels ...string) ui.Element {
-	value := strconv.Itoa(*selected)
+func (g *gui) kitSegments(k desktopkit.Kit, selected *int, labels ...string) {
+	value := legacyValue(strconv.Itoa(*selected), func(next string) {
+		*selected, _ = strconv.Atoi(next)
+		g.invalidateLegacyView()
+	})
 	items := make([]desktopkit.SegmentedItem, len(labels))
 	for i, label := range labels {
 		items[i] = desktopkit.SegmentedItem{Value: strconv.Itoa(i), Label: label}
 	}
-	r := k.SegmentedControl(c, desktopkit.SegmentedControlProps{Items: items, Value: &value})
-	if r.Changed {
-		*selected, _ = strconv.Atoi(value)
-	}
-	return r.Element
+	k.SegmentedControl(desktopkit.SegmentedControlProps{Items: items, Value: value})
 }
 
-func (g *gui) removeDialog(c *ui.Context, k desktopkit.Kit, s snapshot) {
+func (g *gui) removeDialog(k desktopkit.Kit, s snapshot) {
 	if g.confirmRemove == "" {
 		return
 	}
@@ -747,55 +780,60 @@ func (g *gui) removeDialog(c *ui.Context, k desktopkit.Kit, s snapshot) {
 		if p.ID != g.confirmRemove {
 			continue
 		}
-		open := true
-		r := k.AlertDialog(c.Key("remove-device"), desktopkit.AlertDialogProps{
-			Open: &open, Title: "移除 " + p.Name + "?",
+		open := ui.NewSignal(true)
+		ui.Watch(open.Get, func(value, previous bool) {
+			if !value && previous {
+				g.confirmRemove = ""
+				g.invalidateLegacyView()
+			}
+		})
+		k.AlertDialog(desktopkit.AlertDialogProps{
+			Open: open, Title: "移除 " + p.Name + "?",
 			Description:  "之后不再同步,需要重新配对。",
 			ConfirmLabel: "移除", CancelLabel: "取消", Destructive: true,
+			OnConfirm: func() { g.unpair(p.ID) },
 		}, nil)
-		if !open {
-			g.confirmRemove = ""
-		}
-		if r.Confirmed {
-			g.unpair(p.ID)
-		}
 		return
 	}
 	g.confirmRemove = ""
 }
 
-func label(c *ui.Context, s string) {
+func label(s string) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	k.Text(c, s, desktopkit.TextProps{}).FontSize(12).Bold().TextColor(c.Theme().TextMuted)
+	k.Text(s, desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.FontWeight(700)).Style(style.TextColor(style.Palette.TextMuted))
 }
 
-func (g *gui) devicesTab(c *ui.Context, s snapshot) {
+func (g *gui) devicesTab(s snapshot) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	t := c.Theme()
+
 	// Devices waiting for a decision come first: they need the user.
 	if len(s.st.Pending) > 0 {
-		label(c, "等待你批准 · 批准后才会连接与同步")
+		label("等待你批准 · 批准后才会连接与同步")
 		for _, p := range s.st.Pending {
-			g.pendingCard(c, p)
+			g.pendingCard(p)
 		}
 	}
 
-	label(c, "当前剪贴板")
+	label("当前剪贴板")
 	clip := s.clip
 	if clip == "" {
 		clip = "还没有内容。复制文本、图片或文件,会自动发送到已配对设备。"
 	}
-	k.Text(c, clip, desktopkit.TextProps{}).Padding(10, 12).Radius(10).Border(1, t.Border).FillWidth()
+	k.Text(clip, desktopkit.TextProps{}).Style(style.Padding(10, 12)).Style(style.Radius(10)).Style(style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Style(style.Width(style.Fill))
 
-	k.SettingsGroup(c, desktopkit.SettingsGroupProps{Title: "已配对设备"}, func() {
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: "已配对设备"}, func() {
 		if len(s.st.Peers) == 0 {
-			k.ContentUnavailable(c, desktopkit.ContentUnavailableProps{
+			k.ContentUnavailable(desktopkit.ContentUnavailableProps{
 				Icon: desktopkit.IconDevices, Title: "还没有配对的设备",
 				Description: "在另一台电脑上运行 unic,用 6 位配对码或完整地址配对。",
 			}, func() {
-				if k.Button(c.Key("go-add"), "添加设备", desktopkit.ButtonProps{Variant: desktopkit.Primary}).Clicked() {
+
+				k.Button("添加设备", desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("go-add").OnClick(func() {
 					g.tab = tabAdd
-				}
+					g.invalidateLegacyView()
+				})
 			})
 			return
 		}
@@ -806,26 +844,28 @@ func (g *gui) devicesTab(c *ui.Context, s snapshot) {
 			} else if p.LastSeen > 0 {
 				state = "离线 · " + ago(time.Unix(p.LastSeen, 0)) + "在线"
 			}
-			k.SettingsRow(c.Key("peer-"+p.ID), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label: p.Name, Description: state,
 			}, nil, func() {
-				if k.Button(c.Key("rm-"+p.ID), "移除…", desktopkit.ButtonProps{}).Clicked() {
+				k.Button("移除…", desktopkit.ButtonProps{}).Key("rm-" + p.ID).OnClick(func() {
 					g.confirmRemove = p.ID
-				}
-			})
+					g.invalidateLegacyView()
+				})
+			}).Key("peer-" + p.ID)
 		}
 	})
 }
 
-func (g *gui) pendingCard(c *ui.Context, p api.PendingPeer) {
+func (g *gui) pendingCard(p api.PendingPeer) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	t := c.Theme()
-	color := t.Warning
+
+	color := style.Palette.Warning
 	if p.ByCode {
-		color = t.Accent
+		color = style.Palette.Accent
 	}
-	ui.Column(c.Key("pend-"+p.ID)).Gap(8).Padding(12).Radius(10).
-		Background(color.Alpha(0.1)).Border(1, color.Alpha(0.45)).Children(func() {
+
+	ui.Column().Key("pend-"+p.ID).Style(style.Gap(8), style.Padding(12), style.Radius(10), style.Background(color.Alpha(0.1)), style.BorderWidth(1), style.BorderColor(color.Alpha(0.45))).Children(func() {
 		from := "直接连接到本机"
 		switch {
 		case p.ByCode:
@@ -833,94 +873,101 @@ func (g *gui) pendingCard(c *ui.Context, p api.PendingPeer) {
 		case p.Via != "":
 			from = "由 " + p.Via + " 介绍"
 		}
-		k.Text(c, p.Name+" 请求加入", desktopkit.TextProps{}).Bold()
-		k.Text(c, from+" · "+ago(time.Unix(p.Time, 0)), desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
-		k.Text(c, "确认对方屏幕上显示相同的指纹:", desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
-		k.Text(c, p.Fingerprint, desktopkit.TextProps{}).Font("monospace").FontSize(15).Bold().LetterSpacing(1.5).
-			Padding(2, 8).Radius(5).Background(t.Background).AlignSelf(ui.Start)
-		ui.Row(c).Gap(8).Children(func() {
+		k.Text(p.Name+" 请求加入", desktopkit.TextProps{}).Style(style.FontWeight(700))
+		k.Text(from+" · "+ago(time.Unix(p.Time, 0)), desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
+		k.Text("确认对方屏幕上显示相同的指纹:", desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
+		k.Text(p.Fingerprint, desktopkit.TextProps{}).Style(style.Font("monospace")).Style(style.FontSize(15)).Style(style.FontWeight(700)).Style(style.LetterSpacing(1.5)).
+			Style(style.Padding(2, 8)).Style(style.Radius(5)).Style(style.Background(style.Palette.Background)).Style(style.AlignSelf(style.Start))
+		ui.Row().Style(style.Gap(8)).Children(func() {
 			approve := "批准"
 			if p.ByCode {
 				approve = "指纹一致,批准"
 			}
-			if k.Button(c.Key("ok-"+p.ID), approve, desktopkit.ButtonProps{Variant: desktopkit.Primary}).Clicked() {
+
+			k.Button(approve, desktopkit.ButtonProps{Variant: desktopkit.Primary}).Key("ok-" + p.ID).OnClick(func() {
 				g.decide(p, true)
-			}
-			if k.Button(c.Key("no-"+p.ID), "拒绝", desktopkit.ButtonProps{}).Clicked() {
+			})
+			k.Button("拒绝", desktopkit.ButtonProps{}).Key("no-" + p.ID).OnClick(func() {
 				g.decide(p, false)
-			}
+			})
 			if p.Via == "" && !p.ByCode {
-				k.Text(c, "不认识的设备请拒绝", desktopkit.TextProps{}).FontSize(11).TextColor(t.Warning)
+				k.Text("不认识的设备请拒绝", desktopkit.TextProps{}).Style(style.FontSize(11)).Style(style.TextColor(style.Palette.Warning))
 			}
 		})
 	})
 }
 
-func (g *gui) activityTab(c *ui.Context, s snapshot) {
+func (g *gui) activityTab(s snapshot) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	t := c.Theme()
+
 	if len(s.logs) == 0 {
-		k.Text(c, "暂无动态。设备连接、剪贴板收发都会记录在这里(仅本次打开期间)。", desktopkit.TextProps{}).
-			TextColor(t.TextMuted).Padding(20)
+		k.Text("暂无动态。设备连接、剪贴板收发都会记录在这里(仅本次打开期间)。", desktopkit.TextProps{}).
+			Style(style.TextColor(style.Palette.TextMuted), style.Padding(20))
 		return
 	}
 	for i, l := range s.logs {
-		k.Text(c.Key(i), l, desktopkit.TextProps{}).FontSize(12).FontFeatures("tnum").Padding(3, 0)
+
+		k.Text(l, desktopkit.TextProps{}).Key(i).Style(style.FontSize(12)).Style(style.FontFeatures("tnum")).Style(style.Padding(3, 0))
 	}
 }
 
-func (g *gui) addTab(c *ui.Context, s snapshot) {
+func (g *gui) addTab(s snapshot) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	kitSegments(k, c.Key("add-mode"), &g.addMode, "让设备加入本机", "加入其他设备")
+
+	g.kitSegments(k, &g.addMode, "让设备加入本机", "加入其他设备")
 	if g.addMode == addShow {
-		g.showPane(c, s)
+		g.showPane(s)
 	} else {
-		g.joinPane(c, s)
+		g.joinPane(s)
 	}
 }
 
-func (g *gui) showPane(c *ui.Context, s snapshot) {
+func (g *gui) showPane(s snapshot) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	t := c.Theme()
-	ui.Column(c).Gap(10).Padding(20, 22).Radius(12).Border(1, t.Border).AlignItems(ui.Center).Children(func() {
-		k.Text(c, "在另一台电脑的 unic 里输入这个配对码", desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
+
+	ui.Column().Style(style.Gap(10), style.Padding(20, 22), style.Radius(12), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Align(style.Center)).Children(func() {
+		k.Text("在另一台电脑的 unic 里输入这个配对码", desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
 		mono := func(s string) ui.Element {
-			return k.Text(c, s, desktopkit.TextProps{}).Font("monospace").FontSize(44).Bold().LetterSpacing(3).FontFeatures("tnum")
+			return k.Text(s, desktopkit.TextProps{}).Style(style.Font("monospace")).Style(style.FontSize(44)).Style(style.FontWeight(700)).Style(style.LetterSpacing(3)).Style(style.FontFeatures("tnum"))
 		}
 		switch {
 		case s.codeErr != "":
-			mono("––– –––").TextColor(t.TextMuted)
+			mono("––– –––").Style(style.TextColor(style.Palette.TextMuted))
 			msg := "暂时无法获取配对码"
 			if s.codeErr == "rate-limited" {
 				msg = "获取配对码太频繁,请稍等一分钟"
 			}
-			k.Text(c, msg, desktopkit.TextProps{}).FontSize(12).TextColor(t.Danger)
-			if k.Button(c.Key("code-retry"), "重试", desktopkit.ButtonProps{}).Clicked() {
+			k.Text(msg, desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.Danger))
+
+			k.Button("重试", desktopkit.ButtonProps{}).Key("code-retry").OnClick(func() {
 				g.fetchCode(true)
-			}
+			})
 		case !s.hasCode || s.codeBusy:
-			mono("––– –––").TextColor(t.TextMuted)
-			ui.Row(c).Gap(6).Children(func() {
-				ui.Spinner(c)
-				k.Text(c, "正在获取配对码…", desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
+			mono("––– –––").Style(style.TextColor(style.Palette.TextMuted))
+			ui.Row().Style(style.Gap(6)).Children(func() {
+				ui.Spinner()
+				k.Text("正在获取配对码…", desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
 			})
 		default:
 			left := time.Until(s.code.Expires())
 			mono(s.code.Display())
 			progress := max(0, left.Seconds()/3)
-			k.ProgressBar(c, desktopkit.ProgressBarProps{Label: "配对码有效期", Value: &progress}).FillWidth()
-			ui.Row(c).FillWidth().Children(func() {
-				k.Text(c, countdown(left)+" 后过期", desktopkit.TextProps{}).FontSize(11).FontFeatures("tnum").TextColor(t.TextMuted)
-				ui.Spacer(c)
-				k.Text(c, "仅可使用一次", desktopkit.TextProps{}).FontSize(11).TextColor(t.TextMuted)
+			k.ProgressBar(desktopkit.ProgressBarProps{Label: "配对码有效期", Value: &progress}).Style(style.Width(style.Fill))
+			ui.Row().Style(style.Width(style.Fill)).Children(func() {
+				k.Text(countdown(left)+" 后过期", desktopkit.TextProps{}).Style(style.FontSize(11)).Style(style.FontFeatures("tnum")).Style(style.TextColor(style.Palette.TextMuted))
+				ui.Spacer()
+				k.Text("仅可使用一次", desktopkit.TextProps{}).Style(style.FontSize(11)).Style(style.TextColor(style.Palette.TextMuted))
 			})
-			ui.Row(c).Gap(8).Children(func() {
-				if k.Button(c.Key("code-copy"), "复制", desktopkit.ButtonProps{}).Clicked() {
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				k.Button("复制", desktopkit.ButtonProps{}).Key("code-copy").OnClick(func() {
 					mygo.Clipboard.WriteText(strings.ReplaceAll(s.code.Code, "-", ""))
-				}
-				if k.Button(c.Key("code-new"), "换一个", desktopkit.ButtonProps{}).Clicked() {
+				})
+				k.Button("换一个", desktopkit.ButtonProps{}).Key("code-new").OnClick(func() {
 					g.fetchCode(true)
-				}
+				})
 			})
 		}
 	})
@@ -928,16 +975,17 @@ func (g *gui) showPane(c *ui.Context, s snapshot) {
 	if s.codeErr != "" {
 		note = "使用下方的完整地址仍然可以配对,不需要配对码服务。"
 	}
-	k.Text(c, note, desktopkit.TextProps{}).FontSize(11).TextColor(t.TextMuted)
+	k.Text(note, desktopkit.TextProps{}).Style(style.FontSize(11)).Style(style.TextColor(style.Palette.TextMuted))
 
 	for _, p := range s.st.Pending {
 		if p.ByCode {
-			g.pendingCard(c, p)
+			g.pendingCard(p)
 		}
 	}
 
-	k.Disclosure(c.Key("full-addr"), "完整地址 · 用于命令行或无法使用配对码时", &g.addrOpen, func() {
-		ui.Column(c).Gap(8).PaddingY(6).Children(func() {
+	open := legacyValue(g.addrOpen, func(next bool) { g.addrOpen = next })
+	k.Disclosure("完整地址 · 用于命令行或无法使用配对码时", open, func() {
+		ui.Column().Style(style.Gap(8), style.Padding(6, 0, 6, 0)).Children(func() {
 			addr := s.pairingTicket
 			shown := "点击生成配对票据"
 			if addr != "" {
@@ -946,94 +994,103 @@ func (g *gui) showPane(c *ui.Context, s snapshot) {
 					shown = addr
 				}
 			}
-			k.Text(c, shown, desktopkit.TextProps{}).Font("monospace").FontSize(11).TextColor(t.TextMuted).
-				Padding(6, 8).Radius(6).Background(t.Surface).FillWidth()
-			ui.Row(c).Gap(8).Children(func() {
-				if k.Button(c.Key("addr-generate"), "生成票据", desktopkit.ButtonProps{Disabled: s.ticketBusy}).Clicked() {
+			k.Text(shown, desktopkit.TextProps{}).Style(style.Font("monospace")).Style(style.FontSize(11)).Style(style.TextColor(style.Palette.TextMuted)).
+				Style(style.Padding(6, 8)).Style(style.Radius(6)).Style(style.Background(style.Palette.Surface)).Style(style.Width(style.Fill))
+			ui.Row().Style(style.Gap(8)).Children(func() {
+				k.Button("生成票据", desktopkit.ButtonProps{Disabled: s.ticketBusy}).Key("addr-generate").OnClick(func() {
 					g.fetchTicket()
-				}
+				})
 				show := "显示"
 				if g.revealAddr {
 					show = "隐藏"
 				}
-				if k.Button(c.Key("addr-reveal"), show, desktopkit.ButtonProps{Disabled: addr == ""}).Clicked() {
+				k.Button(show, desktopkit.ButtonProps{Disabled: addr == ""}).Key("addr-reveal").OnClick(func() {
 					g.revealAddr = !g.revealAddr
-				}
-				if k.Button(c.Key("addr-copy"), "复制", desktopkit.ButtonProps{Disabled: addr == ""}).Clicked() {
+					g.invalidateLegacyView()
+				})
+				k.Button("复制", desktopkit.ButtonProps{Disabled: addr == ""}).Key("addr-copy").OnClick(func() {
 					mygo.Clipboard.WriteText(addr)
-				}
+				})
 			})
-			k.Text(c, "票据等同密码,5 分钟有效且仅能使用一次。只分享给你自己的设备。", desktopkit.TextProps{}).
-				FontSize(11).TextColor(t.Warning)
+			k.Text("票据等同密码,5 分钟有效且仅能使用一次。只分享给你自己的设备。", desktopkit.TextProps{}).
+				Style(style.FontSize(11), style.TextColor(style.Palette.Warning))
 		})
-	})
+	}).Key("full-addr")
 }
 
-func (g *gui) joinPane(c *ui.Context, s snapshot) {
+func (g *gui) joinPane(s snapshot) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	t := c.Theme()
-	kitSegments(k, c.Key("join-mode"), &g.joinMode, "6 位数字", "完整地址")
+
+	g.kitSegments(k, &g.joinMode, "6 位数字", "完整地址")
 
 	if g.joinMode == joinCode {
-		k.Text(c, "输入另一台设备「添加设备」页上显示的 6 位配对码。", desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
-		ui.Row(c).Gap(8).Children(func() {
-			g.codeInput = strings.ReplaceAll(formatCode(g.codeInput), " ", "")
+		k.Text("输入另一台设备「添加设备」页上显示的 6 位配对码。", desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			value := legacyValue(strings.ReplaceAll(formatCode(g.codeInput), " ", ""), func(next string) {
+				g.codeInput = next
+			})
 			submit := func() {
-				if !s.joinBusy && len(g.codeInput) == 6 {
-					code := g.codeInput
+				if !s.joinBusy && len(value.Peek()) == 6 {
+					code := value.Peek()
 					g.startJoin("正在核对配对码…", func(ctx context.Context) (api.PairResult, error) {
 						return g.c.Join(ctx, code)
 					})
 				}
 			}
-			field := k.CodeField(c.Key("code-input"), desktopkit.CodeFieldProps{
-				Label: "6 位配对码", Length: 6, Value: &g.codeInput, Disabled: s.joinBusy,
+
+			field := k.CodeField(desktopkit.CodeFieldProps{
+				Label: "6 位配对码", Length: 6, Value: value, Disabled: s.joinBusy, OnSubmit: submit,
 			})
-			field.Element.Grow(1)
-			if field.Submitted {
-				submit()
-			}
-			ready := len(g.codeInput) == 6
-			if k.Button(c.Key("join"), "配对", desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: !ready || s.joinBusy}).Clicked() {
-				submit()
-			}
+			field.Element.Key("code-input").Style(style.Grow(1))
+			k.Button("配对", desktopkit.ButtonProps{Variant: desktopkit.Primary}).
+				Key("join").Disabled(func() bool { return s.joinBusy || len(value.Get()) != 6 }).OnClick(submit)
 		})
 	} else {
-		k.Text(c, "粘贴另一台设备的完整地址(unic device addr 的输出)。", desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
-		field := k.TextField(c.Key("addr-input"), desktopkit.TextFieldProps{
-			Label: "完整地址", Value: &g.addrInput, Placeholder: "tc…", Disabled: s.joinBusy,
-		})
-		field.Element.FillWidth()
-		field.Input.Font("monospace")
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Spacer(c)
-			addr := strings.TrimSpace(g.addrInput)
-			if k.Button(c.Key("pair"), "配对", desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: addr == "" || s.joinBusy}).Clicked() {
-				g.startJoin("正在连接…最长约 45 秒", func(ctx context.Context) (api.PairResult, error) {
-					return g.c.Pair(ctx, addr)
-				})
+		k.Text("粘贴另一台设备的完整地址(unic device addr 的输出)。", desktopkit.TextProps{}).
+			Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+		value := legacyValue(g.addrInput, func(next string) { g.addrInput = next })
+		submit := func() {
+			addr := strings.TrimSpace(value.Peek())
+			if s.joinBusy || addr == "" {
+				return
 			}
+			g.startJoin("正在连接…最长约 45 秒", func(ctx context.Context) (api.PairResult, error) {
+				return g.c.Pair(ctx, addr)
+			})
+		}
+		field := k.TextField(desktopkit.TextFieldProps{
+			Label: "完整地址", Value: value, Placeholder: "tc…", Disabled: s.joinBusy, OnSubmit: submit,
+		})
+		field.Element.Key("addr-input").Style(style.Width(style.Fill))
+		field.Input.Style(style.Font("monospace"))
+		ui.Row().Style(style.Gap(8)).Children(func() {
+			ui.Spacer()
+			k.Button("配对", desktopkit.ButtonProps{Variant: desktopkit.Primary}).
+				Key("pair").Disabled(func() bool { return s.joinBusy || strings.TrimSpace(value.Get()) == "" }).OnClick(submit)
 		})
 	}
 
 	switch {
 	case s.joinBusy:
-		ui.Row(c).Gap(6).Children(func() {
-			ui.Spinner(c)
-			k.Text(c, s.joinMsg, desktopkit.TextProps{}).FontSize(12).TextColor(t.TextMuted)
+		ui.Row().Style(style.Gap(6)).Children(func() {
+			ui.Spinner()
+			k.Text(s.joinMsg, desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.TextMuted))
 		})
 	case s.joinErr != "":
-		k.Text(c, s.joinErr, desktopkit.TextProps{}).FontSize(12).TextColor(t.Danger)
+		k.Text(s.joinErr, desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.Danger))
 	case s.joinWait != nil:
-		ui.Column(c).Gap(6).Padding(12).Radius(10).
-			Background(t.Accent.Alpha(0.1)).Border(1, t.Accent.Alpha(0.45)).Children(func() {
-			k.Text(c, "等待 "+s.joinWait.Name+" 批准", desktopkit.TextProps{}).Bold()
-			k.Text(c, "在 "+s.joinWait.Name+" 上核对下面的指纹,一致后批准。批准后自动开始同步。", desktopkit.TextProps{}).
-				FontSize(12).TextColor(t.TextMuted)
-			k.Text(c, s.joinWait.Fingerprint, desktopkit.TextProps{}).Font("monospace").FontSize(15).Bold().LetterSpacing(1.5)
+
+		ui.Column().Style(style.Gap(6), style.Padding(12), style.Radius(10), style.Background(style.Palette.
+			Accent.Alpha(0.1)), style.BorderWidth(1), style.BorderColor(style.Palette.
+			Accent.Alpha(0.45))).Children(func() {
+			k.Text("等待 "+s.joinWait.Name+" 批准", desktopkit.TextProps{}).Style(style.FontWeight(700))
+			k.Text("在 "+s.joinWait.Name+" 上核对下面的指纹,一致后批准。批准后自动开始同步。", desktopkit.TextProps{}).
+				Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+			k.Text(s.joinWait.Fingerprint, desktopkit.TextProps{}).Style(style.Font("monospace")).Style(style.FontSize(15)).Style(style.FontWeight(700)).Style(style.LetterSpacing(1.5))
 		})
 	case s.joinDone != "":
-		k.Text(c, "✓ 已连接 "+s.joinDone+",开始同步", desktopkit.TextProps{}).FontSize(12).TextColor(t.Success)
+		k.Text("✓ 已连接 "+s.joinDone+",开始同步", desktopkit.TextProps{}).Style(style.FontSize(12)).Style(style.TextColor(style.Palette.Success))
 	}
 }
 

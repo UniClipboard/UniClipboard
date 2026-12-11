@@ -37,7 +37,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				for i := 0; i < 24; i++ {
 					d.devices = append(d.devices, device{id: fmt.Sprintf("overflow-%d", i), name: fmt.Sprintf("Sidebar overflow device %d", i)})
 				}
-				tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(scale)
 				tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 				proof.Capture(t, tt)
@@ -148,7 +148,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				for _, target := range []struct {
 					name, label string
-					role        ui.Role
+					role        ui.AccessRole
 					bounds      ui.Rect
 				}{
 					{"all-items", "全部项目, 22", ui.RoleListItem, all},
@@ -192,8 +192,8 @@ func scenarioSidebarNavigation(t *testing.T) {
 						}
 					})
 				}
-				tt.SetSize(1100, 480)
-				tt.Move(work.X+work.W/2, work.Y+work.H/2)
+				tt.Resize(1100, 480)
+				tt.MoveTo(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				tt.Frame()
 				if d.nav.Value != "all" || d.tag != "" {
 					t.Fatal("hover changed history filter")
@@ -236,7 +236,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 						t.Fatalf("activity rail buttons overlap or out of order: %+v", railBtns)
 					}
 				}
-				tt.ClickAt(work.X+work.W/2, work.Y+work.H/2)
+				tt.ClickAt(ui.Point{X: work.X + work.W/2, Y: work.Y + work.H/2})
 				settleFixtureHistory(t, tt, d)
 				if d.nav.Value != "tag:工作" || d.tag != "工作" || len(d.filtered()) != 3 {
 					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.nav.Value, d.tag, len(d.filtered()))
@@ -247,12 +247,12 @@ func scenarioSidebarNavigation(t *testing.T) {
 					t.Fatalf("sidebar is not single selection: all=%v work=%v", a.Selected, b.Selected)
 				}
 				all = row("全部项目, 22")
-				tt.ClickAt(all.X+all.W/2, all.Y+all.H/2)
+				tt.ClickAt(ui.Point{X: all.X + all.W/2, Y: all.Y + all.H/2})
 				tt.Frame()
 				if d.nav.Value != "all" || d.tag != "" || len(d.filtered()) != 22 {
 					t.Fatal("all-items navigation did not clear the tag filter")
 				}
-				tt.Scroll(scroll.X+scroll.W-18, scroll.Y+scroll.H/2, 0, 120)
+				tt.Scroll(ui.Point{X: scroll.X + scroll.W - 18, Y: scroll.Y + scroll.H/2}, 0, 120)
 				tt.Advance(16 * time.Millisecond)
 				for i, label := range railLabels {
 					if got := railBounds(label); got != railBtns[i] {
@@ -263,7 +263,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				// Workspace switching via persistent ActivityRail (no top Back button needed).
 				for _, target := range []struct{ label, page string }{{"设备, 2", "devices"}, {"插件", "plugins"}, {"设置", "settings"}} {
 					btn := railBounds(target.label)
-					tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
+					tt.ClickAt(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
 					tt.Frame()
 					if d.page != target.page {
 						t.Fatalf("%q opened page %q, want %q", target.label, d.page, target.page)
@@ -273,20 +273,20 @@ func scenarioSidebarNavigation(t *testing.T) {
 					}
 					if target.page == "settings" {
 						// Zero-travel toggle back: clicking Settings again returns to previous workspace (history).
-						tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
+						tt.ClickAt(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
 						tt.Frame()
 						if d.page != "history" {
 							t.Fatalf("re-clicking Settings did not toggle back to history: page=%q", d.page)
 						}
 					} else {
 						histBtn := railBounds("历史")
-						tt.ClickAt(histBtn.X+histBtn.W/2, histBtn.Y+histBtn.H/2)
+						tt.ClickAt(ui.Point{X: histBtn.X + histBtn.W/2, Y: histBtn.Y + histBtn.H/2})
 						tt.Frame()
 						if d.page != "history" {
 							t.Fatalf("clicking History rail item did not return from %q: page=%q", target.page, d.page)
 						}
 					}
-					tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
+					tt.ClickAt(ui.Point{X: btn.X + btn.W/2, Y: btn.Y + btn.H/2})
 					tt.Key(0, ui.KeyEscape)
 					if d.page != "history" {
 						t.Fatalf("Escape did not return from %q: page=%q", target.label, d.page)
@@ -294,12 +294,12 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				// Re-clicking active History rail icon toggles contextual sidebar collapse/expand.
 				histBtn := railBounds("历史")
-				tt.ClickAt(histBtn.X+histBtn.W/2, histBtn.Y+histBtn.H/2)
+				tt.ClickAt(ui.Point{X: histBtn.X + histBtn.W/2, Y: histBtn.Y + histBtn.H/2})
 				tt.Frame()
 				if !d.sidebarHidden {
 					t.Fatal("re-clicking active History rail icon did not collapse contextual sidebar")
 				}
-				tt.ClickAt(histBtn.X+histBtn.W/2, histBtn.Y+histBtn.H/2)
+				tt.ClickAt(ui.Point{X: histBtn.X + histBtn.W/2, Y: histBtn.Y + histBtn.H/2})
 				tt.Frame()
 				if d.sidebarHidden {
 					t.Fatal("re-clicking active History rail icon did not reopen contextual sidebar")
@@ -325,7 +325,7 @@ func checkSidebarDevices(t *testing.T, theme string) {
 			{state: engine.BindingPending, syncEnabled: true, connection: string(engine.Connecting)},
 		}},
 	}
-	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
 	proof.Capture(t, tt)
 	deviceRow := func(name, platform, connection string) ui.Rect {
 		t.Helper()
@@ -366,12 +366,12 @@ func checkSidebarDevices(t *testing.T, theme string) {
 		}
 	}
 	// Hover below the painted glyph, within the status column's hover area.
-	tt.Move(laptop.X+laptop.W-16, laptop.Y+laptop.H/2+9)
+	tt.MoveTo(ui.Point{X: laptop.X + laptop.W - 16, Y: laptop.Y + laptop.H/2 + 9})
 	tt.Advance(time.Second)
 	if !tt.HasText("连接中") {
 		t.Error("connection icon did not show its tooltip on hover")
 	}
-	tt.Move(500, 400)
+	tt.MoveTo(ui.Point{X: 500, Y: 400})
 	d.devices[2].bindings = nil
 	tt.Frame()
 	if updated := deviceRow("Laptop", "macOS", "离线"); updated != laptop {
@@ -391,6 +391,6 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	if err := tt.Click("历史"); err != nil || d.page != "history" {
 		t.Fatalf("could not return to the history sidebar via ActivityRail: %v, page=%q", err, d.page)
 	}
-	tt.Move(500, 400)
+	tt.MoveTo(ui.Point{X: 500, Y: 400})
 	tt.Advance(time.Second)
 }

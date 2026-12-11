@@ -105,7 +105,7 @@ func scenarioEventWakeup(t *testing.T) {
 	desktop := NewDesktop(ctx, client)
 	defer desktop.Close()
 	frames := 0
-	view := ui.NewTester(func(c *ui.Context) { frames++; desktop.View(c) }, 1100, 720)
+	view := ui.NewTester(func() { frames++; desktop.View() }, 1100, 720)
 	wait("initial async completion", func() bool {
 		view.Advance(20 * time.Millisecond)
 		return desktop.d.live.loaded && !desktop.d.live.loading && len(desktop.d.live.detailReads) == 0 && desktop.d.current() != nil && desktop.d.current().text == "wake initial text"
@@ -136,7 +136,7 @@ func scenarioEventWakeup(t *testing.T) {
 	quick := newLiveQuick(ctx, client, "system", nil)
 	defer quick.live.d.live.cancel()
 	quickFrames := 0
-	panel := ui.NewTester(func(c *ui.Context) { quickFrames++; quick.panel(c) }, 380, 366)
+	panel := ui.NewTester(func() { quickFrames++; quick.panel() }, 380, 366)
 	wait("quick-panel initial results", func() bool {
 		panel.Advance(20 * time.Millisecond)
 		return quick.live.d.live.loaded && !quick.live.d.live.loading && len(quick.live.d.live.detailReads) == 0

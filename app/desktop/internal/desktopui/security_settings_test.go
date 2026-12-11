@@ -72,7 +72,7 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing '!' example hint icon for 私钥文本")
 	}
-	ttDefault.Move(hintRect.X+hintRect.W/2, hintRect.Y+hintRect.H/2)
+	ttDefault.MoveTo(ui.Point{X: hintRect.X + hintRect.W/2, Y: hintRect.Y + hintRect.H/2})
 	ttDefault.Advance(2 * time.Second)
 	for _, want := range []string{"匹配示例", "-----BEGIN OPENSSH PRIVATE KEY-----", "-----BEGIN PGP PRIVATE KEY BLOCK-----"} {
 		if !ttDefault.HasText(want) {
@@ -86,7 +86,7 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing '!' example hint icon for API 密钥、令牌与 JWT")
 	}
-	ttDefault.Move(tokRect.X+tokRect.W/2, tokRect.Y+tokRect.H/2)
+	ttDefault.MoveTo(ui.Point{X: tokRect.X + tokRect.W/2, Y: tokRect.Y + tokRect.H/2})
 	ttDefault.Advance(2 * time.Second)
 	if !ttDefault.HasText("AKIAIOSFODNN7EXAMPLE") {
 		t.Fatalf("expected AWS example in hovered token tooltip; texts=%v", ttDefault.Texts())

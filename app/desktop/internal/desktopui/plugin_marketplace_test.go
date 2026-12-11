@@ -25,6 +25,34 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
+func focusPluginTextField(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	field, ok := tt.AccessByRole(ui.RoleTextField, label)
+	if !ok || field.Offscreen || field.Disabled {
+		t.Fatalf("editable field %q not visible: %+v", label, field)
+	}
+	tt.ClickAt(ui.Point{X: field.Bounds.X + field.Bounds.W/2, Y: field.Bounds.Y + field.Bounds.H/2})
+}
+
+func clickPluginDialogButton(t *testing.T, tt *ui.Tester, title, label string) {
+	t.Helper()
+	dialog, ok := tt.AccessByRole(ui.RoleDialog, title)
+	if !ok {
+		t.Fatalf("dialog %q missing", title)
+	}
+	for _, button := range tt.AccessAll() {
+		if button.Role != ui.RoleButton || button.Name != label || button.Disabled || button.Offscreen {
+			continue
+		}
+		x, y := button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2
+		if x >= dialog.Bounds.X && x <= dialog.Bounds.X+dialog.Bounds.W && y >= dialog.Bounds.Y && y <= dialog.Bounds.Y+dialog.Bounds.H {
+			tt.ClickAt(ui.Point{X: x, Y: y})
+			return
+		}
+	}
+	t.Fatalf("enabled button %q missing within %q", label, title)
+}
+
 func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "unic.sock")
@@ -186,7 +214,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			d.live.poll(d)
+
 			tt.Advance(20 * time.Millisecond)
 			if cond() {
 				return
@@ -265,11 +293,13 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("manual install dialog", func() bool { return tt.HasText("仓库链接") })
-	d.pluginSettings.manualRepo = manualRepo
 	tt.Advance(350 * time.Millisecond)
-	if err := tt.Click("安装"); err != nil {
-		t.Fatal(err)
+	focusPluginTextField(t, tt, "仓库链接")
+	tt.Type(manualRepo)
+	if d.pluginSettings.manualRepo != manualRepo {
+		t.Fatalf("manual install URL editor did not publish its input; texts=%v", tt.Texts())
 	}
+	clickPluginDialogButton(t, tt, "从链接手动安装", "安装")
 	select {
 	case <-manualStarted:
 	case <-time.After(5 * time.Second):
@@ -323,7 +353,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	if bytes.Equal(first, capture("manual-install-loading-2.png")) {
 		t.Fatal("manual install button did not animate while the request was pending")
 	}
-	tt.ClickAt(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+	tt.ClickAt(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 	select {
 	case <-manualStarted:
 		t.Fatal("loading button submitted a second installation")
@@ -361,6 +391,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	// Inspect installed external plugin detail: verify running status is fixed (运行中, not 未运行) and action is visible.
 	d.pluginSettings.view = ""
 	d.pluginSettings.id = "unic.wenshushu"
+	d.live.wake()
 	tt.Advance(20 * time.Millisecond)
 	if !tt.HasText("运行中") {
 		t.Fatalf("expected non-sync running external plugin to show 运行中, texts=%v", tt.Texts())
@@ -379,8 +410,8 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	wait("uninstall confirmation dialog", func() bool {
 		return d.pluginSettings.uninstallOpen && tt.HasText("卸载「文叔叔临时分享」？")
 	})
-	// Confirm uninstall in AlertDialog.
-	d.uninstallExternalPlugin("unic.wenshushu", "文叔叔临时分享")
+	tt.Advance(350 * time.Millisecond)
+	clickPluginDialogButton(t, tt, "卸载「文叔叔临时分享」？", "卸载")
 	wait("uninstall completed", func() bool {
 		return !d.live.busy && len(d.live.externalPlugins) == 0
 	})
@@ -474,7 +505,7 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 78})
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		d.live.poll(d)
+
 		tt.Advance(20 * time.Millisecond)
 		if d.live.loaded && tt.HasText("插件市场") {
 			break
@@ -517,7 +548,7 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	if !tt.HasText("插件市场镜像") || !tt.HasText("下载源") {
 		t.Fatalf("expected mirror group in advanced view, texts=%v", tt.Texts())
 	}
-	tt.Scroll(640, 420, 0, 600)
+	tt.Scroll(ui.Point{X: 640, Y: 420}, 0, 600)
 	tt.Advance(100 * time.Millisecond)
 	if err := tt.Click("官方镜像"); err != nil {
 		t.Fatalf("open default official mirror selector: %v", err)
@@ -531,7 +562,7 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	}
 	saveDeadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(saveDeadline) {
-		d.live.poll(d)
+
 		tt.Advance(20 * time.Millisecond)
 		mu.Lock()
 		saved := cfgState.Config.Plugins.MirrorURL
@@ -705,7 +736,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 78})
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
-				d.live.poll(d)
+
 				tt.Advance(20 * time.Millisecond)
 				if d.live.loaded && d.live.marketplaceLoaded && tt.HasText("微信输入法剪贴板") {
 					break
@@ -719,7 +750,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			saveShot(tt, "marketplace-"+theme+".png")
 
 			// Verify toolbar buttons ("检查更新" and "更多") match history toolbar's 28px quiet neutral style.
-			more, ok := tt.Access("更多")
+			more, ok := tt.AccessNamed("更多")
 			if !ok {
 				t.Fatal("more button missing")
 			}
@@ -748,7 +779,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				{"refresh", refresh.Bounds},
 			} {
 				px := im.RGBAAt(int(tc.r.X+2), int(tc.r.Y+2))
-				diff := absBoardUIChannel(int(px.R)-int(tbBg.R)) + absBoardUIChannel(int(px.G)-int(tbBg.G)) + absBoardUIChannel(int(px.B)-int(tbBg.B))
+				diff := int(math.Abs(float64(px.R)-float64(tbBg.R)) + math.Abs(float64(px.G)-float64(tbBg.G)) + math.Abs(float64(px.B)-float64(tbBg.B)))
 				if diff > 12 {
 					t.Fatalf("%s button corner pixel=%v differs from toolbar bg=%v (diff=%d); expected transparent rest surface", tc.name, px, tbBg, diff)
 				}
@@ -783,7 +814,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				}
 				deadline := time.Now().Add(3 * time.Second)
 				for time.Now().Before(deadline) {
-					d.live.poll(d)
+
 					tt.Advance(20 * time.Millisecond)
 					mu.Lock()
 					n := refreshCount
@@ -1006,7 +1037,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			d.live.poll(d)
+
 			tt.Advance(20 * time.Millisecond)
 			if cond() {
 				return
@@ -1099,6 +1130,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	d.page = "plugins"
 	d.pluginSettings.view = "marketplace"
 	d.pluginSettings.marketSelected = "unic.syncclipboard"
+	d.live.wake()
 	tt.Frame()
 	if err := tt.Click("安装"); err != nil {
 		t.Fatalf("click 安装 third time: %v", err)
@@ -1130,6 +1162,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	d.pluginSettings.id = ""
 	d.pluginSettings.view = "marketplace"
 	d.pluginSettings.marketSelected = "unic.wenshushu"
+	d.live.wake()
 	tt.Frame()
 	if err := tt.Click("安装"); err != nil {
 		t.Fatalf("click 安装 for wenshushu: %v", err)
@@ -1354,7 +1387,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
-			d.live.poll(d)
+
 			tt.Advance(20 * time.Millisecond)
 			if cond() {
 				return
@@ -1415,7 +1448,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	}
 
 	snap := func(ripple float32) {
-		d.live.poll(d)
+
 		src := tt.Image()
 		dst := image.NewRGBA(src.Bounds())
 		draw.Draw(dst, dst.Bounds(), src, src.Bounds().Min, draw.Src)
@@ -1444,7 +1477,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 		var rect ui.Rect
 		if info, ok := tt.AccessByRole(ui.RoleButton, target); ok {
 			rect = info.Bounds
-		} else if info, ok := tt.Access(target); ok {
+		} else if info, ok := tt.AccessNamed(target); ok {
 			rect = info.Bounds
 		} else if r, ok := tt.Find(target); ok {
 			rect = r
@@ -1459,14 +1492,14 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 			ease := 1 - (1-p)*(1-p)
 			curX = sx + (tx-sx)*ease
 			curY = sy + (ty-sy)*ease
-			tt.Move(curX, curY)
+			tt.MoveTo(ui.Point{X: curX, Y: curY})
 			tt.Advance(frameStep)
 			snap(0)
 		}
-		tt.Press(tx, ty)
+		tt.Press(ui.Point{X: tx, Y: ty}, 0)
 		tt.Advance(frameStep)
 		snap(0.25)
-		tt.Release(tx, ty)
+		tt.Release(ui.Point{X: tx, Y: ty})
 		tt.Advance(frameStep)
 		snap(0.6)
 		tt.Advance(frameStep)
@@ -1527,7 +1560,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	// Click "前往配置" in the toast -> jumps directly to SyncClipboard settings page
 	moveAndClick("前往配置")
 	wait("syncclipboard settings loaded", func() bool {
-		return d.page == "settings" && d.pluginSettings.id == "unic.syncclipboard" && tt.HasText("服务器地址")
+		return d.page == "plugins" && d.pluginSettings.id == "unic.syncclipboard" && tt.HasText("服务器地址")
 	})
 	hold(28)
 

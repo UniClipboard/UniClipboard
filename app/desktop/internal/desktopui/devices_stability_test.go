@@ -178,7 +178,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	d.page = "devices"
 	d.deviceList.Value = "peer-1"
 
-	tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -198,7 +198,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 	tt.Frame()
 
 	unrelatedControls := []struct {
-		role  ui.Role
+		role  ui.AccessRole
 		label string
 	}{
 		{ui.RoleButton, "刷新状态"},
@@ -268,6 +268,7 @@ func TestDeviceSyncPolicySwitchAvoidsWholePageFlickerAndStaleGap(t *testing.T) {
 
 	// 2. If the write exceeds 120ms, busy visual state appears without shifting layout.
 	live.busySince = time.Now().Add(-250 * time.Millisecond)
+	d.publishView()
 	tt.Frame()
 	if !live.showBusy() {
 		t.Fatal("expected showBusy() after 120ms threshold")

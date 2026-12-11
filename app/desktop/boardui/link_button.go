@@ -1,42 +1,39 @@
 package boardui
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// DressLinkButton applies the pinned link-button.tsx button variant to a native base.
+// DressLinkButton applies the pinned link-button.tsx paint to a native base.
 // The caller retains action ownership; this does not create a navigation URL.
-func (k Kit) DressLinkButton(c *ui.Context, base ui.Element, label string, p ButtonProps) ui.Element {
+func (k Kit) DressLinkButton(base ui.Element, label string, p ButtonProps) ui.Element {
 	size := normalizedSize(p.Size)
 	m := Geometry("button", size)
-	style := "body-medium"
+	typeName := "body-medium"
 	if size == "xs" {
-		style = "caption-1-semibold"
+		typeName = "caption-1-semibold"
 	}
 	disabled := p.Disabled || p.Busy
 	name := label
 	if p.Label != "" {
 		name = p.Label
 	}
-	e := base.Label(name).Disabled(disabled).DimDisabled(false).Busy(p.Busy).Gap(4).Radius(4).Padding(0)
-	ink := k.Color("accent-600")
-	if e.Pressed() {
-		ink = k.Color("accent-800")
-	}
+	e := base.Label(name).Disabled(disabled).DimDisabled(false).Busy(p.Busy).Style(s.Gap(4), s.Radius(4), s.Padding(0), typeStyle(typeName))
 	if disabled {
-		ink = k.Color("text-tertiary")
+		e.Style(s.TextColor(k.Color("text-tertiary")))
+	} else {
+		e.Style(s.TextColor(k.Color("accent-600")), s.Pressed(s.TextColor(k.Color("accent-800"))), s.Hover(s.Underline(true)))
 	}
-	dressType(e, style)
-	e.TextColor(ink).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+	e.FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	e.Children(func() {
 		if p.Leading != nil {
 			p.Leading(m.IconSize)
 		} else if p.Icon != "" {
-			ui.Icon(c.Key("leading"), IconSVG(p.Icon)).Size(m.IconSize, m.IconSize).AccessHidden(true)
+			ui.Icon(IconSVG(p.Icon)).Key("leading").Style(controlSize(m.IconSize, m.IconSize)).AccessHidden(true)
 		}
 		if !p.IconOnly {
-			t := k.Text(c.Key("label"), label, style).TextColor(ink).SingleLine()
-			if e.Hovered() && !disabled {
-				t.Underline()
-			}
+			ui.Text(label).Key("label").Style(s.NoWrap(true), s.Ellipsis("…"))
 		}
 	})
 	return e

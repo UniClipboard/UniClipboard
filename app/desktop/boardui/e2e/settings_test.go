@@ -27,7 +27,7 @@ func scenarioSettingsEndToEnd(t *testing.T) {
 				a := showcase.New()
 				a.Dark = dark
 				started := time.Now()
-				tt := ui.NewTesterWith(a.View, 800, 760, ui.TesterOptions{Dark: dark})
+				tt := ui.NewTester(a.View, 800, 760)
 				tt.SetLocale("en-US")
 				tt.SetScale(scale)
 				first := time.Since(started)
@@ -46,8 +46,8 @@ func scenarioSettingsEndToEnd(t *testing.T) {
 				capture(t, tt, name+"-select")
 				tt.Key(0, ui.KeyDown)
 				tt.Key(0, ui.KeyEnter)
-				if a.Role != "admin" {
-					t.Fatalf("keyboard selected role=%q", a.Role)
+				if a.Role.Peek() != "admin" {
+					t.Fatalf("keyboard selected role=%q", a.Role.Peek())
 				}
 				if !tt.Focused("Role") {
 					t.Fatal("selection did not restore trigger focus")
@@ -56,19 +56,19 @@ func scenarioSettingsEndToEnd(t *testing.T) {
 				tt.Advance(200 * time.Millisecond)
 				capture(t, tt, name+"-select-selected")
 				tt.Key(0, ui.KeyEscape)
-				if !a.Open || a.RoleOpen {
+				if !a.Open.Peek() || a.RoleOpen.Peek() {
 					t.Fatal("nested Escape closed wrong scope")
 				}
 				mustClick(t, tt, "Name")
 				tt.Command("selectAll")
 				tt.Type("Maya 中文 🙂")
-				if a.Name != "Maya 中文 🙂" {
-					t.Fatalf("edited name=%q", a.Name)
+				if a.Name.Peek() != "Maya 中文 🙂" {
+					t.Fatalf("edited name=%q", a.Name.Peek())
 				}
 				mustClick(t, tt, "Read-only")
 				tt.Command("selectAll")
 				tt.Type("forbidden")
-				if a.ReadOnly != "Managed by workspace" {
+				if a.ReadOnly.Peek() != "Managed by workspace" {
 					t.Fatal("read-only input changed")
 				}
 				if !mustAccess(t, tt, ui.RoleTextField, "Read-only").ReadOnly {
@@ -107,7 +107,7 @@ func scenarioSettingsEndToEnd(t *testing.T) {
 				}
 				tt.Key(0, ui.KeyEscape)
 				tt.Advance(time.Second)
-				if a.Open {
+				if a.Open.Peek() {
 					t.Fatal("dialog did not close")
 				}
 				if !tt.Focused("Open settings") {
@@ -117,7 +117,7 @@ func scenarioSettingsEndToEnd(t *testing.T) {
 				tt.Advance(400 * time.Millisecond)
 				mustClick(t, tt, "Save changes")
 				tt.Advance(time.Second)
-				if a.Open || a.Saved != 1 || a.Name != "Maya 中文 🙂" || a.Role != "admin" {
+				if a.Open.Peek() || a.Saved != 1 || a.Name.Peek() != "Maya 中文 🙂" || a.Role.Peek() != "admin" {
 					t.Fatalf("save/persistence failed: %+v", a)
 				}
 				capture(t, tt, name+"-saved")
@@ -129,9 +129,9 @@ func scenarioSettingsEndToEnd(t *testing.T) {
 				cancel := mustAccess(t, tt, ui.RoleButton, "Cancel")
 				// The popup overlaps the left edge of Cancel. Click its visible
 				// right interior, not a point covered by popup padding.
-				tt.ClickAt(cancel.Bounds.X+cancel.Bounds.W-4, cancel.Bounds.Y+cancel.Bounds.H/2)
+				tt.ClickAt(ui.Point{X: cancel.Bounds.X + cancel.Bounds.W - 4, Y: cancel.Bounds.Y + cancel.Bounds.H/2})
 				tt.Advance(400 * time.Millisecond)
-				if a.Open || a.RoleOpen {
+				if a.Open.Peek() || a.RoleOpen.Peek() {
 					t.Fatal("non-modal outside Cancel was swallowed")
 				}
 				if !tt.Focused("Open settings") {
@@ -145,9 +145,12 @@ func scenarioSettingsEndToEnd(t *testing.T) {
 func scenarioNarrowReducedMotionEndToEnd(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := showcase.New()
-		a.Open = true
+		a.Open.Set(true)
 		a.Dark = dark
-		tt := ui.NewTesterWith(a.View, 360, 720, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt := ui.NewTester(func() {
+			ui.Current().SetMotion(ui.MotionReduced)
+			a.View()
+		}, 360, 720)
 		tt.SetLocale("en-US")
 		stem := "narrow"
 		if dark {
@@ -159,13 +162,13 @@ func scenarioNarrowReducedMotionEndToEnd(t *testing.T) {
 		tt.Advance(200 * time.Millisecond)
 		capture(t, tt, stem+"-select")
 		for _, n := range tt.AccessAll() {
-			if n.Role == ui.RoleOption && !n.Offscreen && (n.Bounds.X < 0 || n.Bounds.X+n.Bounds.W > 360.5) {
+			if n.Role == ui.RoleListItem && n.Selectable && !n.Offscreen && (n.Bounds.X < 0 || n.Bounds.X+n.Bounds.W > 360.5) {
 				t.Fatalf("option outside window: %+v", n)
 			}
 		}
 		tt.Key(0, ui.KeyEnd)
 		tt.Key(0, ui.KeyEnter)
-		if a.Role != "viewer" {
+		if a.Role.Peek() != "viewer" {
 			t.Fatal("End/Enter failed")
 		}
 		capture(t, tt, stem+"-settled")
@@ -174,7 +177,7 @@ func scenarioNarrowReducedMotionEndToEnd(t *testing.T) {
 
 func mustClick(t *testing.T, tt *ui.Tester, name string) {
 	t.Helper()
-	for _, role := range []ui.Role{ui.RoleTextField, ui.RolePopUpButton, ui.RoleButton} {
+	for _, role := range []ui.AccessRole{ui.RoleTextField, ui.RolePopUpButton, ui.RoleButton} {
 		if a, ok := tt.AccessByRole(role, name); ok {
 			if a.Disabled {
 				t.Fatalf("attempted disabled control %q", name)
@@ -182,7 +185,7 @@ func mustClick(t *testing.T, tt *ui.Tester, name string) {
 			if a.Bounds.W <= 0 || a.Bounds.H <= 0 {
 				t.Fatalf("control %q has no visible bounds", name)
 			}
-			tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: a.Bounds.X + a.Bounds.W/2, Y: a.Bounds.Y + a.Bounds.H/2})
 			return
 		}
 	}
@@ -190,7 +193,7 @@ func mustClick(t *testing.T, tt *ui.Tester, name string) {
 		t.Fatal(err)
 	}
 }
-func mustAccess(t *testing.T, tt *ui.Tester, role ui.Role, name string) ui.AccessInfo {
+func mustAccess(t *testing.T, tt *ui.Tester, role ui.AccessRole, name string) ui.AccessInfo {
 	t.Helper()
 	a, ok := tt.AccessByRole(role, name)
 	if !ok {
@@ -222,11 +225,46 @@ func capture(t *testing.T, tt *ui.Tester, name string) {
 	if closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	b, err := json.MarshalIndent(tt.AccessAll(), "", "  ")
+	type geometryNode struct {
+		ui.AccessInfo
+		Kind string `json:"kind,omitempty"`
+	}
+	nodes := tt.AccessAll()
+	geometry := make([]geometryNode, len(nodes))
+	for i, node := range nodes {
+		geometry[i] = geometryNode{node, referenceKind(node)}
+	}
+	b, err := json.MarshalIndent(geometry, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err = os.WriteFile(filepath.Join(root, name+"-access.json"), b, 0644); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// referenceKind records the semantic role compared by the Chromium replay.
+// The renderer projects custom listbox and option roles to platform roles.
+func referenceKind(node ui.AccessInfo) string {
+	switch node.Role {
+	case ui.RoleButton:
+		return "button"
+	case ui.RoleTextField:
+		return "input"
+	case ui.RoleDialog:
+		return "dialog"
+	case ui.RolePopUpButton:
+		return "select"
+	case ui.RoleHeading:
+		return "heading"
+	case ui.RoleList:
+		if node.Selectable {
+			return "listbox"
+		}
+	case ui.RoleListItem:
+		if node.Selectable {
+			return "option"
+		}
+	}
+	return ""
 }

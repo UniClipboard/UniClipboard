@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
@@ -99,6 +100,7 @@ type desktopUpdateWindow struct {
 
 	win        *mygo.Window
 	model      updatewindow.Model
+	modelUI    *ui.Signal[updatewindow.Model]
 	user       bool
 	checking   bool
 	updateDone <-chan struct{}
@@ -270,10 +272,11 @@ func (u *desktopUpdateWindow) checked(up *mygo.Update, status api.DesktopUpdateS
 func (u *desktopUpdateWindow) show(user bool) {
 	if u.win == nil {
 		language := resolvedDesktopLanguage(u.settings.Current().Desktop.Language)
+		u.modelUI = ui.NewSignal(u.model)
 		u.win = windowchrome.NewWindow(mygo.WindowOptions{
 			Title: updatewindow.Title(language), Width: 600, Height: 430, UseContentSize: true,
 			Hidden: true, DisableMaximize: true, DisableFullScreen: true,
-			Content: updatewindow.View(language, func() updatewindow.Model { return u.model }, u.action),
+			Content: updatewindow.View(language, u.modelUI.Get, u.action),
 		}, true)
 		u.win.SetMenu(mygo.NewMenu(nil))
 		u.win.Center()
@@ -294,8 +297,8 @@ func (u *desktopUpdateWindow) show(user bool) {
 }
 
 func (u *desktopUpdateWindow) invalidate() {
-	if u.win != nil {
-		u.win.Invalidate()
+	if u.modelUI != nil {
+		u.modelUI.Set(u.model)
 	}
 }
 

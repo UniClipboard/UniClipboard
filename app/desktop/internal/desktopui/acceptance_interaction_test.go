@@ -16,7 +16,6 @@ import (
 // selection losing state after reversal; a legacy system-menu request.
 // Exercise the complete view through pointer events without a native window.
 func scenarioInteractionMotion(t *testing.T) {
-
 	results := map[string]any{}
 	defer func() {
 		if dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS"); dir != "" {
@@ -36,7 +35,7 @@ func scenarioInteractionMotion(t *testing.T) {
 	}()
 	t.Run("button", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
 		read := func() ui.Rect {
 			for _, label := range []string{"收藏", "取消收藏"} {
@@ -49,28 +48,28 @@ func scenarioInteractionMotion(t *testing.T) {
 		}
 		r := read()
 		initialPinned := d.current().pinned
-		x, y := r.X+r.W/2, r.Y+r.H/2
-		tt.Press(x, y)
+		center := r.Center()
+		tt.Press(center, 0)
 		tt.Advance(220 * time.Millisecond)
 		pressed := read()
-		tt.Release(x, y)
-		if d.current().pinned == initialPinned {
-			t.Error("release did not activate the button")
-		}
+		tt.Release(center)
 		tt.Advance(40 * time.Millisecond)
 		returning := read()
 		if returning.W <= pressed.W || returning.W >= r.W {
 			t.Error("release does not interpolate back to the resting size")
 		}
-		// Retarget during the return, then cancel outside the control.
-		tt.Press(x, y)
+		waitFixtureView(t, tt, func() bool {
+			return !d.live.busy && d.current().pinned != initialPinned
+		})
+		// Start another press after the first write has settled, then cancel outside.
+		tt.Press(center, 0)
 		tt.Advance(220 * time.Millisecond)
-		tt.Move(0, 0)
-		tt.Release(0, 0)
-		if d.current().pinned == initialPinned {
+		tt.MoveTo(ui.Point{})
+		tt.Release(ui.Point{})
+		tt.Advance(500 * time.Millisecond)
+		if d.live.busy || d.current().pinned == initialPinned {
 			t.Error("cancelled press activated the button")
 		}
-		tt.Advance(500 * time.Millisecond)
 		released := read()
 		results["button"] = []ui.Rect{r, pressed, returning, released}
 		if ratio := pressed.W / r.W; ratio < .958 || ratio > .962 {
@@ -82,11 +81,11 @@ func scenarioInteractionMotion(t *testing.T) {
 	})
 	t.Run("selection", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
 		tt.SetScale(2)
 		r, _ := tt.AccessByRole(ui.RoleToggleButton, "网格")
-		tt.Move(r.Bounds.X+r.Bounds.W/2, r.Bounds.Y+r.Bounds.H/2)
+		tt.MoveTo(r.Bounds.Center())
 		tt.Advance(200 * time.Millisecond)
 		pixel := func() any {
 			// Grid mode inserts its size slider before this group. Sample the
@@ -98,7 +97,7 @@ func scenarioInteractionMotion(t *testing.T) {
 			return tt.Image().RGBAAt(int(2*(g.Bounds.X+18)), int(2*(g.Bounds.Y+8)))
 		}
 		before := pixel()
-		tt.ClickAt(r.Bounds.X+r.Bounds.W/2, r.Bounds.Y+r.Bounds.H/2)
+		tt.ClickAt(r.Bounds.Center())
 		first := pixel()
 		tt.Advance(350 * time.Millisecond)
 		last := pixel()
@@ -114,9 +113,9 @@ func scenarioInteractionMotion(t *testing.T) {
 		if !ok {
 			t.Fatal("list segment missing")
 		}
-		tt.ClickAt(left.Bounds.X+left.Bounds.W/2, left.Bounds.Y+left.Bounds.H/2)
+		tt.ClickAt(left.Bounds.Center())
 		tt.Advance(40 * time.Millisecond)
-		tt.ClickAt(r.Bounds.X+r.Bounds.W/2, r.Bounds.Y+r.Bounds.H/2)
+		tt.ClickAt(r.Bounds.Center())
 		tt.Advance(500 * time.Millisecond)
 		if d.layout != "grid" || pixel() != last {
 			t.Error("selection did not settle after rapid reversal")
@@ -124,7 +123,7 @@ func scenarioInteractionMotion(t *testing.T) {
 	})
 	t.Run("menu", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
 		if err := tt.Click("更多动作"); err != nil {
 			t.Fatal(err)
@@ -141,7 +140,7 @@ func scenarioInteractionMotion(t *testing.T) {
 	})
 	t.Run("reduce-motion", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+		tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 		proof.Capture(t, tt)
 		findPin := func() (ui.Rect, bool) {
 			for _, label := range []string{"收藏", "取消收藏"} {
@@ -155,13 +154,13 @@ func scenarioInteractionMotion(t *testing.T) {
 		if !ok {
 			t.Fatal("pin missing")
 		}
-		tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		tt.Press(b.Center(), 0)
 		tt.Advance(220 * time.Millisecond)
 		p, _ := findPin()
 		if p != b {
 			t.Error("press scales with Reduce Motion enabled")
 		}
-		tt.Release(0, 0)
+		tt.Release(ui.Point{})
 		if err := tt.Click("更多动作"); err != nil {
 			t.Fatal(err)
 		}

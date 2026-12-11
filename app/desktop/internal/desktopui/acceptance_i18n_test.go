@@ -35,7 +35,6 @@ func scenarioI18n(t *testing.T) {
 				{"de", "Allgemein", "Bibliothek", "Deutsch", "Ablaufverfolgung der Zwischenablage"},
 			} {
 				t.Run(skin+"/"+theme+"/"+language.code, func(t *testing.T) {
-
 					trace := engine.AuditTraceSummary{
 						TraceID: "i18n-audit-trace", Kind: "copy", Origin: "local_system",
 						SourceAppName: "示例应用", ContentType: "text", CreatedMs: time.Now().UnixMilli(),
@@ -44,7 +43,7 @@ func scenarioI18n(t *testing.T) {
 					data := fixtures.Desktop(theme)
 					data.AuditTraces = []engine.AuditTraceDetail{{Trace: trace}}
 					d := openFixtureDesktop(t, "settings", data).d
-					tt := ui.NewTesterWith(d.view, 1100, 760, ui.TesterOptions{Dark: theme == "dark"})
+					tt := ui.NewTesterWith(func() { d.view() }, 1100, 760, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
 					role := ui.RolePopUpButton
 					target, ok := tt.AccessByRole(role, "界面语言")
@@ -52,8 +51,8 @@ func scenarioI18n(t *testing.T) {
 						t.Fatal("language selector missing")
 					}
 					x, y := target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2
-					tt.Press(x, y)
-					tt.Release(x, y)
+					tt.Press(ui.Point{X: x, Y: y}, 0)
+					tt.Release(ui.Point{X: x, Y: y})
 
 					{
 						if err := tt.Click(language.native); err != nil {
@@ -108,8 +107,8 @@ func scenarioI18n(t *testing.T) {
 							}
 							before := item.value()
 							x, y := sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2
-							tt.Press(x, y)
-							tt.Release(x, y)
+							tt.Press(ui.Point{X: x, Y: y}, 0)
+							tt.Release(ui.Point{X: x, Y: y})
 							settleFixtureHistory(t, tt, d)
 							if item.value() == before {
 								t.Fatalf("switch click failed: %s", label)

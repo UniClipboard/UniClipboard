@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,6 +18,14 @@ var SnappySpring = ui.Animation{
 		Damping:   34,
 		Precision: 0.25,
 	},
+}
+
+// snappyMorphGeometry transitions layout and rounds the corners on the same
+// spring. mygo treats radius transitions as nonspatial, so the radius uses a
+// scalar animation to follow reduced-motion preferences with the size.
+func snappyMorphGeometry(radius func() float32) s.Attr {
+	rounded := ui.AnimateTo(radius, SnappySpring)
+	return s.Of(s.Radius(rounded.Get), ui.Animate(&ui.Transition{Animation: SnappySpring, Size: true}))
 }
 
 // SnappyFadeDuration is the standard crossfade duration paired with SnappySpring
@@ -42,7 +51,6 @@ var (
 	easeOverlayIn   = ui.CubicBezier(.2, .9, .2, 1)
 	easeOverlayOut  = ui.CubicBezier(.4, 0, 1, 1)
 	easePopoverOut  = ui.CubicBezier(0, 0, .2, 1)
-	easeSegmented   = ui.CubicBezier(.25, .1, .25, 1)
 	easeStandard    = ui.CubicBezier(.4, 0, .2, 1)
 	easeSearchWidth = ui.CubicBezier(.2, 0, 0, 1)
 	snappyPressAnim = ui.Animation{
@@ -59,165 +67,75 @@ var (
 	}
 )
 
-// MorphBox describes a 2D container's animated geometry (width, height, radius).
-type MorphBox struct {
-	Width  float32
-	Height float32
-	Radius float32
+// snappyMorphTransition crossfades the content inside the morphing background.
+func snappyMorphTransition() s.Attr {
+	pose := s.Of(s.Opacity(0), s.Scale(.96))
+	return s.Of(s.Enter(pose), s.Exit(pose), ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: SnappyFadeDuration, Ease: snappyFadeEase},
+		Opacity:   true, Pose: true,
+	}))
 }
 
-// SnappyMorphBox smoothly animates a container's Width, Height and Radius using
-// SnappySpring. On the first frame (when initialized is false) or when
-// reduceMotion is true, it jumps directly to target without animating.
-func SnappyMorphBox(el ui.Element, keyPrefix string, target MorphBox, reduceMotion bool) MorphBox {
-	init := ui.Local(el, keyPrefix+".init", func() bool { return false })
-	wKey := keyPrefix + ".w"
-	hKey := keyPrefix + ".h"
-	rKey := keyPrefix + ".r"
-	if !*init || reduceMotion {
-		*init = true
-		el.Jump(wKey, target.Width)
-		el.Jump(hKey, target.Height)
-		el.Jump(rKey, target.Radius)
-		return target
-	}
-	return MorphBox{
-		Width:  el.AnimateTo(wKey, target.Width, SnappySpring),
-		Height: el.AnimateTo(hKey, target.Height, SnappySpring),
-		Radius: el.AnimateTo(rKey, target.Radius, SnappySpring),
-	}
-}
-
-// seedSnappyMorphBox jumps the morph spring channels to from and marks them initialized
-// so the next SnappyMorphBox call animates smoothly from that exact geometry.
-func seedSnappyMorphBox(el ui.Element, keyPrefix string, from MorphBox) {
-	init := ui.Local(el, keyPrefix+".init", func() bool { return false })
-	*init = true
-	el.Jump(keyPrefix+".w", from.Width)
-	el.Jump(keyPrefix+".h", from.Height)
-	el.Jump(keyPrefix+".r", from.Radius)
-}
-
-// SnappyMorphTransition returns a reusable scale+opacity crossfade transition for
-// content swapping inside a morphing container. Under reduceMotion it falls
-// back to an instant swap with no spatial transform.
-func SnappyMorphTransition(reduceMotion bool) ui.ElementTransition {
-	if reduceMotion {
-		return ui.ElementTransition{}
-	}
-	return ui.ElementTransition{
-		Duration: SnappyFadeDuration,
-		Ease:     snappyFadeEase,
-		Enter:    &ui.Motion{Opacity: 0, Scale: .96},
-		Exit:     &ui.Motion{Opacity: 0, Scale: .96},
-	}
-}
-
-// SnappyPressScale applies a tactile spring-like press scale to interactive
-// buttons while honoring reduceMotion.
-func SnappyPressScale(el ui.Element, pressed, reduceMotion bool) {
-	if reduceMotion {
+func snappyPressScale(el ui.Element) {
+	c := ui.Current()
+	if c.Preferences().ReduceMotion {
 		return
 	}
-	scale := float32(1)
-	if pressed {
-		scale = .96
-	}
-	el.AnimatePose(ui.Pose{Scale: scale}, snappyPressAnim)
+	el.Style(s.Pressed(s.Scale(.96)), ui.Animate(&ui.Transition{Animation: snappyPressAnim, Pose: true}))
 }
 
-type errorShakeState struct {
-	seq    int
-	active bool
-}
-
-// SnappyErrorShake returns a dampened horizontal offset (in DIPs) triggered
-// whenever seq increments. Under reduceMotion it always returns 0.
-func SnappyErrorShake(el ui.Element, key string, seq int, reduceMotion bool) float32 {
-	st := ui.Local(el, key+".state", func() errorShakeState { return errorShakeState{seq: seq} })
-	if reduceMotion {
-		st.seq = seq
-		st.active = false
-		return 0
-	}
-	if seq != st.seq {
-		st.seq = seq
-		st.active = true
-		el.Jump(key+".x", 6)
-	}
-	if !st.active {
-		return 0
-	}
-	x := el.AnimateTo(key+".x", 0, snappyShakeSpring)
-	if x == 0 {
-		st.active = false
-	}
-	return x
-}
-
-type detailSwitchState struct {
-	initialized bool
-	lastKey     string
-}
-
-// DetailSwitchProgress tracks a master-detail item switch on host (a stable
-// outer container) and returns the entrance progress in [0, 1].
-// On first render, when activeKey or the previous key is empty, or when
-// reduceMotion is true, it returns 1 immediately without animating.
-func DetailSwitchProgress(host ui.Element, keyPrefix, activeKey string, reduceMotion bool) float32 {
-	st := ui.Local(host, keyPrefix+".state", func() detailSwitchState { return detailSwitchState{} })
-	pKey := keyPrefix + ".p"
-	if !st.initialized {
-		host.Jump(pKey, 1)
-		st.initialized = true
-		st.lastKey = activeKey
-	} else if activeKey != st.lastKey {
-		if st.lastKey != "" && activeKey != "" && !reduceMotion {
-			host.Jump(pKey, 0)
-		} else {
-			host.Jump(pKey, 1)
+func snappyErrorShake(sequence func() int) *ui.Animated {
+	offset := ui.NewAnimated(0, snappyShakeSpring)
+	last := ui.Untrack(sequence)
+	ui.Watch(sequence, func(next, _ int) {
+		if next == last {
+			return
 		}
-		st.lastKey = activeKey
-	}
-	if reduceMotion {
-		host.Jump(pKey, 1)
-		return 1
-	}
-	return host.AnimateTo(pKey, 1, ui.Animation{Duration: DetailSwitchDuration, Ease: snappyFadeEase})
-}
-
-// ApplyDetailSwitchMotion applies the shared master-detail horizontal slide and
-// fade-in transform for progress p returned by DetailSwitchProgress onto target.
-func ApplyDetailSwitchMotion(target ui.Element, p float32) {
-	if p < 0.999 {
-		target.Translate(DetailSwitchSlideDistance*(1-p), 0).
-			Opacity(DetailSwitchMinOpacity + (1-DetailSwitchMinOpacity)*p)
-	}
-}
-
-// ApplyDetailFadeMotion applies a stationary opacity fade-in (no spatial shift)
-// for progress p returned by DetailSwitchProgress. Use this for full-bleed
-// master-detail inspectors where horizontal translation would open a gap along
-// the split divider.
-func ApplyDetailFadeMotion(target ui.Element, p float32) {
-	if p < 0.999 {
-		target.Opacity(DetailFadeMinOpacity + (1-DetailFadeMinOpacity)*p)
-	}
-}
-
-// ApplyStaleDimming smoothly dims host to DetailStaleOpacity while stale is true.
-// It uses NonMotion so pending refresh feedback still appears under ReduceMotion.
-func ApplyStaleDimming(host ui.Element, keyPrefix string, stale bool) {
-	target := float32(1)
-	if stale {
-		target = DetailStaleOpacity
-	}
-	a := host.AnimateTo(keyPrefix+".stale", target, ui.Animation{
-		Duration:  140 * time.Millisecond,
-		Ease:      ui.EaseOut,
-		NonMotion: true,
+		last = next
+		if ui.Current().Preferences().ReduceMotion {
+			return
+		}
+		offset.Jump(6)
+		offset.Set(0)
 	})
-	if a < 0.999 {
-		host.Opacity(a)
-	}
+	return offset
+}
+
+// DetailSwitchProgress animates nonempty item switches while keeping the
+// host mounted. Initial selection and clearing a selection are immediate.
+func DetailSwitchProgress(active func() string) *ui.Animated {
+	progress := ui.NewAnimated(1, ui.Animation{Duration: DetailSwitchDuration, Ease: snappyFadeEase})
+	ui.Watch(active, func(next, previous string) {
+		if next == "" || previous == "" || ui.Current().Preferences().ReduceMotion {
+			progress.Jump(1)
+			return
+		}
+		progress.Jump(0)
+		progress.Set(1)
+	})
+	return progress
+}
+
+// ApplyDetailSwitchMotion slides and fades in detail content.
+func ApplyDetailSwitchMotion(target ui.Element, p *ui.Animated) {
+	target.Style(s.X(func() float32 { return DetailSwitchSlideDistance * (1 - p.Get()) }),
+		s.Opacity(func() float32 { return DetailSwitchMinOpacity + (1-DetailSwitchMinOpacity)*p.Get() }))
+}
+
+// ApplyDetailFadeMotion crossfades a full-bleed inspector without moving it.
+func ApplyDetailFadeMotion(target ui.Element, p *ui.Animated) {
+	target.Style(s.Opacity(func() float32 { return DetailFadeMinOpacity + (1-DetailFadeMinOpacity)*p.Get() }))
+}
+
+// ApplyStaleDimming fades while the next detail is loading, including
+// when the desktop requests less spatial motion.
+func ApplyStaleDimming(host ui.Element, stale func() bool) {
+	host.Style(s.Opacity(func() float32 {
+		if stale() {
+			return DetailStaleOpacity
+		}
+		return 1
+	}), ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{
+		Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true,
+	}}))
 }

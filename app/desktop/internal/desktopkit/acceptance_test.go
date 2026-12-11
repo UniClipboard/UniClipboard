@@ -87,9 +87,9 @@ func scenarioDesktopKitComposition(t *testing.T) {
 
 // compositionTester binds every exercised view to a final PNG, including
 // failure states. The canonical runner creates its isolated artifact directory.
-func compositionTester(t *testing.T, view func(*ui.Context), width, height int) *ui.Tester {
+func compositionTester(t *testing.T, view func(), width, height int) *ui.Tester {
 	t.Helper()
-	tt := ui.NewTester(view, width, height)
+	tt := ui.NewTester(view, float32(width), float32(height))
 	proof.Capture(t, tt)
 	return tt
 }

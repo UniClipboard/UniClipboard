@@ -2,25 +2,23 @@ package desktopkit
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionPreviewFrame(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		for _, kind := range []PreviewKind{PreviewPlain, PreviewCode, PreviewImage, PreviewFile} {
 			fit := 0
-			tt := compositionTester(t, func(c *ui.Context) {
-				k.Apply(c)
-				k.PreviewFrame(c, PreviewFrameProps{
+			tt := compositionTester(t, func() {
+				k.Apply()
+				k.PreviewFrame(PreviewFrameProps{
 					Kind: kind, Caption: "3 lines", CaptionTrailing: "Space",
 					TopEnd: func() {
-						if k.Button(c.Key("fit"), "Fit", ButtonProps{}).Clicked() {
+						k.Button("Fit", ButtonProps{}).OnClick(func() {
 							fit++
-						}
+						})
 					},
-					BottomStart: func() { k.Text(c, "QL", TextProps{}) },
-				}, func() { k.Text(c, "Content", TextProps{}) })
+					BottomStart: func() { k.Text("QL", TextProps{}) },
+				}, func() { k.Text("Content", TextProps{}) })
 			}, 600, 500)
 			for _, s := range []string{"3 lines", "Space", "Content", "QL"} {
 				if !tt.HasText(s) {

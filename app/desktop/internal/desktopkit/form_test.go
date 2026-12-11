@@ -3,22 +3,20 @@ package desktopkit
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionFormField(t *testing.T) {
 	fieldEachKit(t, func(t *testing.T, k Kit) {
-		user, pass, submits := "", "", 0
+		user, pass, submits := ui.NewSignal(""), ui.NewSignal(""), 0
 
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(16).Gap(10).Children(func() {
-				k.FormField(c.Key("user"), FormFieldProps{Label: "Device name", Value: &user, Hint: "Shown to peers"})
-				r := k.FormField(c.Key("pass"), FormFieldProps{Label: "Passphrase", Value: &pass, Password: true,
-					RevealShow: "Show passphrase", RevealHide: "Hide passphrase", Error: "Too short"})
-				if r.Submitted {
-					submits++
-				}
+		view := func() {
+			k.Apply()
+			ui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+				k.FormField(FormFieldProps{Label: "Device name", Value: user, Hint: "Shown to peers"})
+				k.FormField(FormFieldProps{Label: "Passphrase", Value: pass, Password: true,
+					RevealShow: "Show passphrase", RevealHide: "Hide passphrase", Error: "Too short", OnSubmit: func() { submits++ }})
 			})
 		}
 		tt := compositionTester(t, view, 400, 400)
@@ -29,14 +27,14 @@ func scenarioCompositionFormField(t *testing.T) {
 		}
 		tt.Key(0, ui.KeyTab)
 		tt.Type("Mac")
-		if user != "Mac" {
-			t.Fatalf("user=%q", user)
+		if user.Peek() != "Mac" {
+			t.Fatalf("user=%q", user.Peek())
 		}
 		tt.Key(0, ui.KeyTab)
 		tt.Type("secret")
 		tt.Key(0, ui.KeyEnter)
-		if pass != "secret" || submits != 1 {
-			t.Fatalf("pass=%q submits=%d", pass, submits)
+		if pass.Peek() != "secret" || submits != 1 {
+			t.Fatalf("pass=%q submits=%d", pass.Peek(), submits)
 		}
 		if tt.HasText("secret") {
 			t.Fatal("password must be masked")

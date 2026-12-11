@@ -52,7 +52,7 @@ func TestFingerprintPanelSwitchesModesAndChecksGroups(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tt := ui.NewTester(d.view, 1120, 920)
+			tt := ui.NewTester(func() { d.view() }, 1120, 920)
 			group := fingerprint[:4]
 			catName := d.catAccessibilityLabel(features)
 			if cat, ok := tt.AccessByRole(ui.RoleImage, catName); !ok || cat.Offscreen || tt.HasText(group) {
@@ -149,7 +149,7 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 	// 1. Light: Pending approval in inspector (collapsed — cat only)
 	d := newFixtureDesktop(t, "devices", "light")
 	d.deviceList.Value = "pending:p1"
-	tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{})
 	tt.Frame()
 	save(tt, "desktop-pending-collapsed")
 
@@ -163,7 +163,7 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 	// 3. Light: Initiator waiting dialog
 	dWait := newFixtureDesktop(t, "devices", "light")
 	dWait.setDeviceTask("wait")
-	ttWait := ui.NewTesterWith(dWait.view, 1120, 760, ui.TesterOptions{})
+	ttWait := ui.NewTesterWith(func() { dWait.view() }, 1120, 760, ui.TesterOptions{})
 	ttWait.Frame()
 	save(ttWait, "desktop-wait-dialog")
 
@@ -175,7 +175,7 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 			break
 		}
 	}
-	ttDark := ui.NewTesterWith(dDark.view, 1120, 760, ui.TesterOptions{Dark: true})
+	ttDark := ui.NewTesterWith(func() { dDark.view() }, 1120, 760, ui.TesterOptions{Dark: true})
 	ttDark.Frame()
 	save(ttDark, "desktop-trusted-dark")
 }

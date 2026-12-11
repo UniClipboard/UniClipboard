@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,7 +12,7 @@ type TableColumn struct {
 	ID    string
 	Label string
 	// Align 为 ui.Start / ui.Center / ui.End；零值按 Start。
-	Align ui.Align
+	Align s.Alignment
 	// Fill 占满剩余宽度。
 	Fill bool
 	// Width 是固定宽度（Fill 为 false 时；0 用默认 140）。
@@ -20,10 +21,11 @@ type TableColumn struct {
 
 type TableRow struct {
 	ID    string
-	Cells map[string]func(c *ui.Context)
+	Cells map[string]func()
 }
 
 type TableProps struct {
+	OnEvent func()
 	Label   string
 	Columns []TableColumn
 	// FixedColumns disables column resizing and reordering for this table.
@@ -34,14 +36,14 @@ type TableProps struct {
 	Empty string
 }
 
-func (k Kit) Table(c *ui.Context, st *ListState, p TableProps) ui.Element {
+func (k Kit) Table(st *ListState, p TableProps) ui.Element {
 	lk := k.listLook()
 	if len(p.Rows) == 0 {
 		st.begin()
-		st.bind(nil, nil)
+		st.bind(nil)
 		st.sel.Clear()
-		return ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Label(p.Label).Children(func() {
-			k.Text(c, p.Empty, TextProps{Tone: ToneSecondary})
+		return ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center)).Label(p.Label).Children(func() {
+			k.Text(p.Empty, TextProps{Tone: ToneSecondary})
 		})
 	}
 	ids := make([]string, len(p.Rows))
@@ -49,8 +51,12 @@ func (k Kit) Table(c *ui.Context, st *ListState, p TableProps) ui.Element {
 		ids[i] = r.ID
 	}
 	st.begin()
-	st.bind(ids, nil)
-	st.list.Label = nil
+	st.bind(ids)
+	st.gridLayout = false
+	if st.tableLayout == nil {
+		st.tableLayout = ui.NewSignalFunc(ui.TableLayout{}, ui.TableLayout.Equal)
+	}
+	layout := st.tableLayout.Peek()
 	cols := make([]ui.TableColumn, len(p.Columns))
 	for i, col := range p.Columns {
 		w := col.Width
@@ -67,12 +73,12 @@ func (k Kit) Table(c *ui.Context, st *ListState, p TableProps) ui.Element {
 	for i, col := range p.Columns {
 		hasFill = hasFill || col.Fill
 		w := cols[i].Width
-		if saved, ok := st.list.Columns.Widths[col.ID]; ok {
+		if saved, ok := layout.Widths[col.ID]; ok {
 			w = saved
 		}
 		hasFlex = hasFlex || w <= 0
 	}
-	order := slices.DeleteFunc(slices.Clone(st.list.Columns.Order), func(id string) bool {
+	order := slices.DeleteFunc(slices.Clone(layout.Order), func(id string) bool {
 		return !slices.ContainsFunc(cols, func(col ui.TableColumn) bool { return col.ID == id })
 	})
 	for _, col := range cols {
@@ -89,22 +95,70 @@ func (k Kit) Table(c *ui.Context, st *ListState, p TableProps) ui.Element {
 				break
 			}
 		}
-		st.list.Columns.Widths = maps.Clone(st.list.Columns.Widths)
-		delete(st.list.Columns.Widths, last)
+		layout.Widths = maps.Clone(layout.Widths)
+		delete(layout.Widths, last)
 	}
 
-	if hasFill && st.tableWidth > 0 {
+	constrainTableColumnWidths(&hasFill, st, cols, &order, &layout)
+
+	if st.tableColumnWidths == nil {
+		st.tableColumnWidths = make(map[string]float32)
+	}
+
+	table := ui.Table(p.Rows, func(row TableRow) string { return row.ID }, cols, func(row TableRow, ci int) {
+		cell := row.Cells[p.Columns[ci].ID]
+		if cell == nil {
+			return
+		}
+		box := ui.Row().Style(s.Align(s.Center), s.MinHeight(lk.rowH*0.6), s.Padding(0, lk.padX/2))
+
+		// Extend through the native cell padding; the cell clips the stripe.
+
+		box.Children(func() { cell() })
+	})
+	table.Columns(st.tableLayout).Select(st.cursor).SelectMany(st.sel).
+		OnActivate(func(row TableRow) {
+			st.begin()
+			st.activated, st.activatedB = row.ID, true
+			st.notify()
+		})
+	st.tableLayout.Set(layout)
+	table.Rows.SelectionColor(k.selectionFill()).SelectionTextColor(k.Color("text-primary"))
+	table.HeaderCell(func(cell ui.Element, i int) {
+		size := cell.Size()
+		ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
+			st.tableColumnWidths[cols[i].ID] = w
+		})
+	})
+	e := scrollingIndicatorWithState(table.Element, st.scroll).Label(p.Label)
+	size := e.Size()
+	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { st.tableWidth = w })
+	st.observeList(e, table.Rows.ScrollTo, table.Rows.ScrollBy, table.Rows.Visible, p.OnEvent, func() {
+		st.visible(len(ids), [2]int{}, nil)
+	})
+	e.OnChange(func() {
+		st.begin()
+		st.selectionChanged()
+		st.notify()
+	})
+	st.bindDelete(e)
+	k.listContextMenu(e, st, p.Menu, func() string { return st.hoverID })
+	return e
+}
+
+func constrainTableColumnWidths(hasFill *bool, st *ListState, cols []ui.TableColumn, order *[]string, layout *ui.TableLayout) {
+	if (*hasFill) && st.tableWidth > 0 {
 		for i := range cols {
 			var reserved float32
 			before := true
-			for _, id := range order {
+			for _, id := range *order {
 				if id == cols[i].ID {
 					before = false
 					continue
 				}
 				j := slices.IndexFunc(cols, func(col ui.TableColumn) bool { return col.ID == id })
 				w := cols[j].Width
-				if saved, ok := st.list.Columns.Widths[id]; ok {
+				if saved, ok := layout.Widths[id]; ok {
 					w = saved
 				}
 				if w <= 0 {
@@ -117,45 +171,6 @@ func (k Kit) Table(c *ui.Context, st *ListState, p TableProps) ui.Element {
 				reserved += max(w, cols[j].MinWidth, 16)
 			}
 			cols[i].MaxWidth = max(cols[i].MinWidth, 16, st.tableWidth-reserved)
-		}
-	}
-
-	restore := k.withListTheme(c)
-	st.list.RoundRows = false
-	if st.tableColumnWidths == nil {
-		st.tableColumnWidths = make(map[string]float32)
-	}
-	st.list.HeaderCell = func(cell ui.Element, i int) {
-		st.tableColumnWidths[cols[i].ID] = cell.LayoutBounds().W
-
-	}
-
-	e := ui.Table(c, &st.list, cols, len(p.Rows), func(row, ci int) {
-		cell := p.Rows[row].Cells[p.Columns[ci].ID]
-		if cell == nil {
-			return
-		}
-		box := ui.Row(c).AlignItems(ui.Center).MinHeight(lk.rowH*0.6).Padding(0, lk.padX/2)
-
-		// Extend through the native cell padding; the cell clips the stripe.
-
-		box.Children(func() { cell(c) })
-	})
-	restore()
-	st.tableWidth = e.LayoutBounds().W
-	e.Label(p.Label)
-	k.tableSelectAll(e, st)
-	st.settle(e, k)
-	k.listContextMenu(c, e, st, p.Menu, st.hoverID)
-	return e
-}
-
-func (k Kit) tableSelectAll(e ui.Element, st *ListState) {
-	if e.Shortcut(ui.Cmd, ui.KeyA) {
-		for _, id := range st.ids {
-			if id != "" {
-				st.sel.Add(id)
-			}
 		}
 	}
 }

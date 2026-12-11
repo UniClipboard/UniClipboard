@@ -1,81 +1,100 @@
 package desktopkit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 )
 
 type FormFieldProps struct {
-	Label string // visible label above the field
-	Value *string
-	// Password masks the value and adds a show/hide button named by RevealShow / RevealHide.
+	Label string
+	Value *ui.Signal[string]
+	// Password adds a reveal button named by RevealShow and RevealHide.
 	Password            bool
 	RevealShow          string
 	RevealHide          string
 	Placeholder         string
-	Hint                string // help under the field
-	Error               string // shown under the field, marks it invalid
+	Hint                string
+	Error               string
 	Disabled, AutoFocus bool
+	OnEdit              func(string)
+	OnSubmit, OnEscape  func()
 }
 
-// FormField is a labelled field: label above, control (with reveal button for passwords), then
-// the error and the hint. Return is FieldResult.Submitted (not while composing).
-func (k Kit) FormField(c *ui.Context, p FormFieldProps) FieldResult {
-	if !p.Password {
-		var in ui.Element
-		col := ui.Column(c).MinWidth(0)
-		col.Children(func() {
-			in = k.native().Input(c.Key("input"), p.Value, boardui.InputProps{Label: p.Label, Placeholder: p.Placeholder, Description: p.Hint, Error: p.Error, Disabled: p.Disabled})
-		})
-		if p.AutoFocus {
-			in.AutoFocus()
-		}
-		return FieldResult{Element: col, Input: in, Edited: in.Changed(), Submitted: in.Submitted(), Escaped: in.Focused() && in.Shortcut(0, ui.KeyEscape)}
+// FormField mounts a labelled editor and its supporting text.
+func (k Kit) FormField(p FormFieldProps) FieldResult {
+	value := p.Value
+	if value == nil {
+		value = ui.NewSignal("")
 	}
-	pal := k.fldPal()
-	var in ui.Element
-	col := ui.Column(c).Gap(boardui.Number("input-field-gap")).MinWidth(0)
-	var ctl ui.Element
-	col.Children(func() {
-		label := k.native().Text(c.Key("label"), p.Label, "body-medium")
-		ctl = ui.Row(c.Key("control")).AlignItems(ui.Center).PaddingX(pal.padX)
-		ctl.Children(func() {
-			shown := ui.Local(ctl, "desktopkit.revealed", func() bool { return false })
-			in = ui.TextInputBase(c, p.Value).Label(p.Label).LabelledBy(label).Disabled(p.Disabled).DimDisabled(false).Invalid(p.Error != "")
-			fldBareInput(in, pal, p.Placeholder)
-			if p.Password && !*shown {
-				in.Password()
-			}
-			if p.AutoFocus {
-				in.AutoFocus()
-			}
-			if p.Password {
-				name, icon := p.RevealShow, IconLock
-				if *shown {
-					name, icon = p.RevealHide, IconUnlock
-				}
-				b := ui.ButtonBase(c.Key("reveal")).Label(name).Disabled(p.Disabled).Size(26, 26).Radius(6).Shrink(0).Center().
-					TextColor(pal.fg2).Tooltip(name)
-				b.Children(func() { k.Icon(c, icon, 16) })
-				if b.Hovered() {
-					b.Background(pal.hover)
-				}
-				if b.Clicked() {
-					*shown = !*shown
-				}
-			}
-		})
-		k.fldStyle(ctl, pal, in.Focused(), p.Error != "", p.Disabled)
-		if p.Error != "" {
-			err := k.Text(c.Key("error"), p.Error, TextProps{Role: RoleCaption, Tone: ToneCritical}).Role(ui.RoleAlert)
-			in.ErrorMessage(err)
+	var input ui.Element
+	container := ui.Column().Style(s.Gap(boardui.Number("input-field-gap")), s.MinWidth(0))
+	container.Children(func() {
+		if !p.Password {
+			input = k.native().Input(value, boardui.InputProps{
+				Label: p.Label, Placeholder: p.Placeholder, Description: p.Hint,
+				Error: p.Error, Disabled: p.Disabled,
+				OnChange: notifyFieldEdit(value, p.OnEdit), OnSubmit: p.OnSubmit,
+			}).Key("input")
+			return
 		}
-		if p.Hint != "" && p.Error == "" {
-			hint := k.Text(c.Key("hint"), p.Hint, TextProps{Role: RoleCaption, Tone: ToneSecondary})
-			in.DescribedBy(hint)
-		}
+		input = k.passwordFormField(value, p)
 	})
-	return FieldResult{Element: col, Input: in, Edited: in.Changed(), Submitted: in.Submitted(),
-		Escaped: in.Focused() && in.Shortcut(0, ui.KeyEscape)}
+	bindFieldActions(input, p.AutoFocus, p.OnEscape)
+	return FieldResult{Element: container, Input: input}
+}
+
+func (k Kit) passwordFormField(value *ui.Signal[string], p FormFieldProps) ui.Element {
+	palette := k.fldPal()
+	shown, focused := ui.NewSignal(false), ui.NewSignal(false)
+	label := k.native().Text(p.Label, "body-medium")
+	revealLabel := func() string {
+		if shown.Get() {
+			return p.RevealHide
+		}
+		return p.RevealShow
+	}
+	control := ui.Row().Key("control").Style(s.Align(s.Center), s.Padding(0, palette.padX))
+	control = k.fldStyle(control, palette, false, p.Error != "", p.Disabled)
+	if !p.Disabled && p.Error == "" {
+		control.Style(s.Dynamic(func() s.Attr {
+			if focused.Get() {
+				return s.Shadow(s.BoxShadow{Spread: 2, Color: palette.focus, Inset: true})
+			}
+			return s.Of()
+		}))
+	}
+	var input ui.Element
+	control.Children(func() {
+		editor := ui.TextInputBase(value).Password(func() bool { return !shown.Get() })
+		editor.Placeholder(p.Placeholder)
+		if p.OnEdit != nil {
+			editor.OnChange(notifyFieldEdit(value, p.OnEdit))
+		}
+		if p.OnSubmit != nil {
+			editor.OnSubmit(p.OnSubmit)
+		}
+		input = editor.Element.Key("input").Label(p.Label).LabelledBy(label).
+			Disabled(p.Disabled).DimDisabled(false).Invalid(p.Error != "").
+			OnFocus(focused.Set)
+		fldBareInput(input, palette, "")
+		input.Style(s.PlaceholderColor(palette.hint))
+		button := ui.ButtonBase().Key("reveal").Label(revealLabel).Disabled(p.Disabled).
+			Tooltip(revealLabel).
+			Style(s.Width(26), s.Height(26), s.Radius(6), s.NoShrink(true), s.Align(s.Center),
+				s.Justify(s.Center), s.TextColor(palette.fg2), s.Hover(s.Background(palette.hover))).
+			OnClick(func() { shown.Set(!shown.Peek()) })
+		button.Children(func() {
+			ui.Show(shown.Get, func() { k.Icon(IconUnlock, 16) }, func() { k.Icon(IconLock, 16) })
+		})
+	})
+	if p.Error != "" {
+		message := k.Text(p.Error, TextProps{Role: RoleCaption, Tone: ToneCritical}).Role(ui.RoleAlert)
+		input.ErrorMessage(message)
+	} else if p.Hint != "" {
+		hint := k.Text(p.Hint, TextProps{Role: RoleCaption, Tone: ToneSecondary})
+		input.DescribedBy(hint)
+	}
+	return input
 }

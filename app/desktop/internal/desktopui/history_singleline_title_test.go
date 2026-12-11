@@ -59,7 +59,7 @@ func TestHistoryListLeadingBlankLineTitle(t *testing.T) {
 	}
 	d.selectEntry("blank-first-line")
 
-	tt := ui.NewTesterWith(d.view, 1040, 560, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1040, 560, ui.TesterOptions{})
 	tt.SetScale(2)
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	tt.Advance(240 * time.Millisecond)

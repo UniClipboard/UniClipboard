@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,258 +39,215 @@ type ActivityRailProps struct {
 	Label       string
 	TopItems    []ActivityRailItem
 	BottomItems []ActivityRailItem
-	// BottomSlot renders an optional dynamic widget directly above BottomItems
-	// (or directly before BottomItems in CompactStrip mode), such as the
-	// sidebar transfer progress trigger.
-	BottomSlot func()
-	// BottomSlotVisible reports whether BottomSlot occupies a button slot in the compact strip.
-	BottomSlotVisible bool
-	// CompactStrip renders a single-row horizontal workspace strip for ultra-narrow
-	// merged drawers (< UltraNarrowWidth).
+	// ReadItems supplies the rail's current items when the app updates them.
+	ReadItems func() (top, bottom []ActivityRailItem)
+	OnSelect  func(string)
+
+	// BottomSlot renders an optional dynamic widget before the bottom group.
+	BottomSlot        func()
+	BottomSlotVisible func() bool
+
+	// CompactStrip puts the workspace buttons in a single row.
 	CompactStrip bool
 }
 
-var activityRailEase = ui.CubicBezier(.22, 1, .36, 1)
+var activityRailAnimation = ui.Animation{Duration: 220 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)}
 
-// ActivityRail renders the persistent global workspace rail (vertical docked rail
-// or horizontal compact strip inside an ultra-narrow drawer) and returns the ID
-// of the item clicked on this frame, or "".
-func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
-	clicked := ""
+// ActivityRail renders the docked workspace rail or compact drawer strip.
+func (k Kit) ActivityRail(p ActivityRailProps) {
 	label := p.Label
 	if label == "" {
 		label = "Workspace"
 	}
-	dur := 220 * time.Millisecond
-	if c.Preferences().ReduceMotion {
-		dur = 0
-	}
-	activeTop := slices.IndexFunc(p.TopItems, func(item ActivityRailItem) bool { return item.Active })
-	if p.CompactStrip {
-		strip := ui.Row(c.Key("activity-rail-strip")).Role(ui.RoleNavigation).Label(label).
-			Padding(6, 8).Gap(4).AlignItems(ui.Center).Shrink(0).
-			Background(k.activityRailSurface()).
-			InsetShadow(0, -1, 0, 0, k.Color("separator-border"))
-		total := len(p.TopItems) + len(p.BottomItems)
-		stripW := strip.LayoutBounds().W
-		extraSlotW := float32(0)
-		if p.BottomSlot != nil && p.BottomSlotVisible {
-			extraSlotW = 40 + 4
+	top := func() []ActivityRailItem {
+		if p.ReadItems != nil {
+			items, _ := p.ReadItems()
+			return items
 		}
+		return p.TopItems
+	}
+	bottom := func() []ActivityRailItem {
+		if p.ReadItems != nil {
+			_, items := p.ReadItems()
+			return items
+		}
+		return p.BottomItems
+	}
+	activeTop := ui.NewMemo(func() int {
+		return slices.IndexFunc(top(), func(item ActivityRailItem) bool { return item.Active })
+	})
+	buttons := func(items func() []ActivityRailItem, fallback func() bool) {
+		ui.ForStore(items, func(item ActivityRailItem) string { return item.ID }, func(item *ui.Store[ActivityRailItem]) {
+			k.activityRailButton(item, p.CompactStrip, fallback, p.OnSelect)
+		})
+	}
+	if p.CompactStrip {
+		strip := ui.Row().Key("activity-rail-strip").Role(ui.RoleNavigation).Label(label).
+			Style(s.Padding(6, 8), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Background(k.activityRailSurface()), s.Shadow(s.BoxShadow{Y: -1, Color: k.Color("separator-border"), Inset: true}))
+		size := strip.Size()
 		strip.Children(func() {
-			if activeTop >= 0 && stripW > 0 {
-				innerW := max(0, stripW-16-extraSlotW-float32(total-1)*4)
-				btnW := innerW / float32(total)
-				targetX := 8 + float32(activeTop)*(btnW+4)
-				pill := ui.Box(c.Key("selection")).Absolute().Left(0).Top(6).Width(btnW).Height(40).
-					Radius(8).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
-				if !k.Dark {
-					pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
-				}
-				if dur > 0 {
-					pill.AnimatePose(ui.Pose{X: targetX}, ui.Animation{Duration: dur, Ease: activityRailEase})
-				} else {
-					pill.Translate(targetX, 0)
-				}
-			}
-			for _, it := range p.TopItems {
-				if k.activityRailStripButton(c.Key(it.ID), it, dur, stripW <= 0) {
-					clicked = it.ID
-				}
-			}
+			ui.Show(func() bool { return activeTop.Get() >= 0 && size.Get().Width > 0 }, func() {
+				buttonWidth := ui.NewMemo(func() float32 {
+					total := len(top()) + len(bottom())
+					if total == 0 {
+						return 0
+					}
+					slot := float32(0)
+					if p.BottomSlotVisible != nil && p.BottomSlotVisible() {
+						slot = 44
+					}
+					inner := max(0, size.Get().Width-16-slot-float32(total-1)*4)
+					return inner / float32(total)
+				})
+				x := activityRailSlide(func() float32 {
+					return 8 + float32(activeTop.Get())*(buttonWidth.Get()+4)
+				})
+				k.activitySelection(8, s.Left(0), s.Top(6), s.Width(buttonWidth.Get), s.Height(40), s.X(x))
+			})
+			buttons(top, func() bool { return size.Get().Width <= 0 })
 			if p.BottomSlot != nil {
 				p.BottomSlot()
 			}
-			for _, it := range p.BottomItems {
-				if k.activityRailStripButton(c.Key(it.ID), it, dur, true) {
-					clicked = it.ID
-				}
-			}
+			buttons(bottom, func() bool { return true })
 		})
-		return clicked
+		return
 	}
-
-	rail := ui.Column(c.Key("activity-rail")).Role(ui.RoleNavigation).Label(label).
-		Width(ActivityRailWidth).Shrink(0).MinHeight(0).ZIndex(22).
-		AlignItems(ui.Center).Padding(8, 0, 10, 0).Gap(6).
-		Background(k.activityRailSurface())
+	rail := ui.Column().Key("activity-rail").Role(ui.RoleNavigation).Label(label).
+		Style(s.Width(ActivityRailWidth), s.NoShrink(true), s.MinHeight(0), s.ZIndex(22), s.Align(s.Center), s.Padding(8, 0, 10, 0), s.Gap(6), s.Background(k.activityRailSurface()))
 	rail.Children(func() {
-		if activeTop >= 0 {
-			// Single persistent selection capsule animated via paint-only AnimatePose
-			// while the selection stays in the top group.
-			pillX := float32(ActivityRailWidth-44) / 2
-			activeY := 8 + float32(activeTop)*(44+6)
-			pill := ui.Box(c.Key("selection")).Absolute().Left(pillX).Top(0).Size(44, 44).
-				Radius(10).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
-			if !k.Dark {
-				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
-			}
-			if dur > 0 {
-				anim := ui.Animation{Duration: dur, Ease: activityRailEase}
-				pill.AnimatePose(ui.Pose{Y: activeY}, anim)
-			} else {
-				pill.Translate(0, activeY)
-			}
-		}
-		top := ui.Column(c.Key("rail-top")).AlignItems(ui.Center).Gap(6).Shrink(0).ZIndex(1)
-		top.Children(func() {
-			for _, it := range p.TopItems {
-				if k.activityRailButton(c.Key(it.ID), it, dur, false) {
-					clicked = it.ID
-				}
-			}
+		ui.Show(func() bool { return activeTop.Get() >= 0 }, func() {
+			y := activityRailSlide(func() float32 { return 8 + float32(activeTop.Get())*50 })
+			k.activitySelection(10, s.Left(float32(ActivityRailWidth-44)/2), s.Top(0), s.Width(44), s.Height(44), s.Y(y))
 		})
-		ui.Box(c.Key("rail-spacer")).Grow(1).MinHeight(8)
-		if p.BottomSlot != nil || len(p.BottomItems) > 0 {
-			bot := ui.Column(c.Key("rail-bottom")).AlignItems(ui.Center).Gap(6).Shrink(0).ZIndex(1)
-			bot.Children(func() {
-				if p.BottomSlot != nil {
-					p.BottomSlot()
-				}
-				for _, it := range p.BottomItems {
-					if k.activityRailButton(c.Key(it.ID), it, dur, true) {
-						clicked = it.ID
-					}
-				}
-			})
-		}
+		ui.Column().Key("rail-top").Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true), s.ZIndex(1)).Children(func() {
+			buttons(top, func() bool { return false })
+		})
+		ui.Box().Key("rail-spacer").Style(s.Grow(1), s.MinHeight(8))
+		ui.Column().Key("rail-bottom").Style(s.Align(s.Center), s.Gap(6), s.NoShrink(true), s.ZIndex(1)).Children(func() {
+			if p.BottomSlot != nil {
+				p.BottomSlot()
+			}
+			buttons(bottom, func() bool { return true })
+		})
 	})
-	return clicked
 }
 
-func (k Kit) activityRailSurface() ui.Color {
+// Start the slide on the next frame so it opens at the previously painted position.
+func activityRailSlide(target func() float32) func() float32 {
+	next := ui.Untrack(target)
+	slide := ui.NewAnimated(next, activityRailAnimation)
+	frame := ui.OnFrame(func(ui.Frame) bool {
+		slide.Set(next)
+		return false
+	})
+	frame.Stop()
+	ui.Watch(target, func(now, previous float32) {
+		if now != previous {
+			next = now
+			frame.Start()
+		}
+	})
+	return slide.Get
+}
+
+func (k Kit) activitySelection(radius float32, geometry ...s.Attr) {
+	pill := ui.Box().Key("selection").Style(s.Position(s.Absolute), s.Radius(radius), s.Background(k.navSelectedFill())).PassThrough(true).AccessHidden(true)
+	pill.Style(s.Of(geometry...))
+	if !k.Dark {
+		pill.Style(s.BorderWidth(1), s.BorderColor(k.Color("separator-border")), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
+	}
+}
+
+func (k Kit) activityRailSurface() s.Color {
 	if k.Dark {
-		return ui.RGB(16, 16, 18)
+		return s.RGB(16, 16, 18)
 	}
-	return ui.RGB(239, 239, 242)
+	return s.RGB(239, 239, 242)
 }
 
-func (k Kit) activityRailButton(c *ui.Context, item ActivityRailItem, dur time.Duration, fallbackSelection bool) bool {
-	accLabel := item.Label
-	if item.Badge != "" {
-		accLabel = item.Label + ", " + item.Badge
-	}
-	tip := item.Label
-	if item.ShortcutHint != "" {
-		tip += " (" + item.ShortcutHint + ")"
-	}
-	btn := ui.ButtonBase(c).Size(44, 44).Radius(10).Shrink(0).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Label(accLabel).
-		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-	btn.AccessSelected(item.Active)
-	k.WithRightTooltip(c.Key("tip"), btn, tip)
-
-	iconColor := k.Color("foreground-icon-secondary")
-	if item.Active {
-		if k.Dark {
-			iconColor = k.Color("accent-400")
-		} else {
-			iconColor = k.Color("accent-600")
+func (k Kit) activityRailButton(item *ui.Store[ActivityRailItem], compact bool, fallbackSelection func() bool, selectItem func(string)) {
+	initial := item.Peek()
+	accLabel := func() string {
+		current := item.Get()
+		if current.Badge != "" {
+			return current.Label + ", " + current.Badge
 		}
-	} else if btn.Hovered() {
-		btn.Background(k.navHoverFill())
-		iconColor = k.Color("foreground-icon-primary")
+		return current.Label
 	}
-
-	// Tactile press-down micro-scale via paint-only AnimatePose (0 view rebuilds).
-	if dur > 0 {
-		pressScale := float32(1)
-		if btn.Pressed() {
-			pressScale = 0.93
-		}
-		btn.AnimatePose(ui.Pose{Scale: pressScale}, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
+	active := item.Select(func(current *ActivityRailItem) bool { return current.Active })
+	press := ui.NewSignal(false)
+	pressScale := float32(.93)
+	radius, iconSize, focusOffset := float32(10), float32(18), float32(2)
+	badgeSize, badgeRight, badgePadding, badgeFont := float32(15), float32(2), float32(4), float32(9.5)
+	dotSize, dotRight := float32(6.5), float32(4.5)
+	buttonSize := s.Of(s.Width(44), s.Height(44))
+	if compact {
+		pressScale = .94
+		radius, iconSize, focusOffset = 8, 16, 1
+		badgeSize, badgeRight, badgePadding, badgeFont = 14, 3, 3.5, 9
+		dotSize, dotRight = 6, 4
+		buttonSize = s.Of(s.Grow(1), s.MinWidth(0), s.Height(40))
+	} else {
+		buttonSize = s.Of(buttonSize, s.NoShrink(true))
 	}
-
-	btn.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-		if item.Badge == "" && item.Indicator != nil {
-			pt.Fill(ui.Rect{X: rc.X + rc.W - 11, Y: rc.Y + 5, W: 6.5, H: 6.5}, k.navStatusColor(*item.Indicator), 3.25)
+	scale := ui.AnimateTo(func() float32 {
+		if press.Get() {
+			return pressScale
 		}
-	})
-
+		return 1
+	}, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
+	accent := k.Color("accent-600")
+	if k.Dark {
+		accent = k.Color("accent-400")
+	}
+	btn := ui.ButtonBase().Key(initial.ID).Label(accLabel).AccessSelected(active).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(focusOffset).
+		Style(buttonSize, s.Radius(radius), s.Align(s.Center), s.Justify(s.Center), s.Scale(scale.Get), s.Dynamic(func() s.Attr {
+			if active.Get() {
+				return s.TextColor(accent)
+			}
+			return s.Of(s.TextColor(k.Color("foreground-icon-secondary")), s.Hover(s.Background(k.navHoverFill()), s.TextColor(k.Color("foreground-icon-primary"))))
+		}))
+	btn.OnPress(press.Set)
+	if compact {
+		btn.Tooltip(func() string { return item.Get().Label })
+	} else {
+		tip := initial.Label
+		if initial.ShortcutHint != "" {
+			tip += " (" + initial.ShortcutHint + ")"
+		}
+		k.WithRightTooltip(btn, tip)
+	}
 	btn.Children(func() {
-		if item.Active && fallbackSelection {
-			pill := ui.Box(c.Key("selection")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(10).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
-			if !k.Dark {
-				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
-			}
-		}
-
-		k.Icon(c.Key("icon"), item.Icon, 18).TextColor(iconColor).ZIndex(1).AccessHidden(true)
-		if item.Badge != "" {
-			tone := item.BadgeTone
-			if tone == StatusNeutral {
-				tone = StatusCritical
-			}
-			ui.Row(c.Key("badge")).Absolute().Top(2).Right(2).MinWidth(15).Height(15).Padding(0, 4).Radius(7.5).ZIndex(2).
-				Justify(ui.Center).AlignItems(ui.Center).Background(k.navStatusColor(tone)).AccessHidden(true).Children(func() {
-				ui.Text(c.Key("bt"), item.Badge).FontSize(9.5).FontWeight(700).FontFeatures("tnum").
-					TextColor(ui.RGB(255, 255, 255)).SingleLine()
+		ui.Show(func() bool { return active.Get() && fallbackSelection() }, func() {
+			k.activitySelection(radius, s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
+		})
+		ui.DynamicOn(func() IconName { return item.Get().Icon }, func(icon IconName) {
+			k.Icon(icon, iconSize).Style(s.ZIndex(1))
+		})
+		ui.Show(func() bool { return item.Get().Badge != "" }, func() {
+			ui.Row().Key("badge").Style(s.Position(s.Absolute), s.Top(2), s.Right(badgeRight), s.MinWidth(badgeSize), s.Height(badgeSize), s.Padding(0, badgePadding), s.Radius(badgeSize/2), s.ZIndex(2), s.Justify(s.Center), s.Align(s.Center), s.Background(func() s.Color {
+				tone := item.Get().BadgeTone
+				if tone == StatusNeutral {
+					tone = StatusCritical
+				}
+				return k.navStatusColor(tone)
+			})).AccessHidden(true).PassThrough(true).Children(func() {
+				ui.Text(func() string { return item.Get().Badge }).Key("bt").
+					Style(s.FontSize(badgeFont), s.FontWeight(700), s.FontFeatures("tnum"), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true))
 			})
-		}
-	})
-	return btn.Clicked()
-}
-
-func (k Kit) activityRailStripButton(c *ui.Context, item ActivityRailItem, dur time.Duration, fallbackSelection bool) bool {
-	accLabel := item.Label
-	if item.Badge != "" {
-		accLabel = item.Label + ", " + item.Badge
-	}
-	btn := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(40).Radius(8).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Label(accLabel).Tooltip(item.Label).
-		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-	btn.AccessSelected(item.Active)
-
-	iconColor := k.Color("foreground-icon-secondary")
-	if item.Active {
-		if k.Dark {
-			iconColor = k.Color("accent-400")
-		} else {
-			iconColor = k.Color("accent-600")
-		}
-	} else if btn.Hovered() {
-		btn.Background(k.navHoverFill())
-		iconColor = k.Color("foreground-icon-primary")
-	}
-
-	if dur > 0 {
-		pressScale := float32(1)
-		if btn.Pressed() {
-			pressScale = 0.94
-		}
-		btn.AnimatePose(ui.Pose{Scale: pressScale}, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
-	}
-
-	btn.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-		if item.Badge == "" && item.Indicator != nil {
-			pt.Fill(ui.Rect{X: rc.X + rc.W - 10, Y: rc.Y + 5, W: 6, H: 6}, k.navStatusColor(*item.Indicator), 3)
-		}
-	})
-
-	btn.Children(func() {
-		if item.Active && fallbackSelection {
-			pill := ui.Box(c.Key("selection")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(8).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
-			if !k.Dark {
-				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
-			}
-		}
-
-		k.Icon(c.Key("icon"), item.Icon, 16).TextColor(iconColor).ZIndex(1).AccessHidden(true)
-		if item.Badge != "" {
-			tone := item.BadgeTone
-			if tone == StatusNeutral {
-				tone = StatusCritical
-			}
-			ui.Row(c.Key("badge")).Absolute().Top(2).Right(3).MinWidth(14).Height(14).Padding(0, 3.5).Radius(7).ZIndex(2).
-				Justify(ui.Center).AlignItems(ui.Center).Background(k.navStatusColor(tone)).AccessHidden(true).Children(func() {
-				ui.Text(c.Key("bt"), item.Badge).FontSize(9).FontWeight(700).FontFeatures("tnum").
-					TextColor(ui.RGB(255, 255, 255)).SingleLine()
+		}, func() {
+			ui.Show(func() bool { return item.Get().Indicator != nil }, func() {
+				ui.Box().Style(s.Position(s.Absolute), s.Top(5), s.Right(dotRight), s.Width(dotSize), s.Height(dotSize), s.Radius(dotSize/2), s.ZIndex(2), s.Background(func() s.Color {
+					if tone := item.Get().Indicator; tone != nil {
+						return k.navStatusColor(*tone)
+					}
+					return s.Transparent
+				})).AccessHidden(true).PassThrough(true)
 			})
-		}
+		})
 	})
-	return btn.Clicked()
+	if selectItem != nil {
+		btn.OnClick(func() { selectItem(initial.ID) })
+	}
 }

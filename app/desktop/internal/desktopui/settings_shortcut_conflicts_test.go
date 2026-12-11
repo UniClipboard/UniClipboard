@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -13,6 +14,7 @@ import (
 
 func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	cfg := localconfig.Default()
 	cfg.Desktop.Shortcuts = map[string][]string{
@@ -60,12 +62,13 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 
 	// 2. Settings -> Shortcuts displays conflict count, row conflict pill, and retry button.
 	d.settings.Value = "shortcuts"
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
 		k := desktopkit.For(false)
-		k.Apply(c)
-		ui.Box(c).Fill().Children(func() {
-			k.SettingsContent(c.Key("content"), desktopkit.SettingsContentProps{Label: d.tr("设置")}, func() {
-				d.liveSettingsContent(c, k)
+		k.Apply()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+
+			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("设置")}, func() {
+				ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.liveSettingsContent(k) })
 			})
 		})
 	}, 960, 820, ui.TesterOptions{Dark: false})
@@ -83,7 +86,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected '重试注册快捷键' button in Settings -> Shortcuts; texts=%v", texts)
 	}
-	tt.ClickAt(retryBtn.Bounds.X+retryBtn.Bounds.W/2, retryBtn.Bounds.Y+retryBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: retryBtn.Bounds.X + retryBtn.Bounds.W/2, Y: retryBtn.Bounds.Y + retryBtn.Bounds.H/2})
 	tt.Frame()
 	if retried != 1 {
 		t.Fatalf("retried = %d, want 1", retried)
@@ -91,6 +94,7 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 
 	// 3. Settings -> Quick Panel no longer renders registration status / conflict / retry row.
 	d.settings.Value = "quickPanel"
+	d.publishView()
 	tt.Frame()
 	tt.Frame()
 	texts = tt.Texts()

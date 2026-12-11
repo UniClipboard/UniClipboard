@@ -46,7 +46,7 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
 			d.layout = "grid"
 			d.inspector = false
-			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
 				tt.SetScale(2)
@@ -174,7 +174,7 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
 			d.layout = "list"
-			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
 				tt.SetScale(2)
@@ -207,7 +207,7 @@ func TestListL1UnifiedSearchU1AndMotionV3(t *testing.T) {
 			if !ok {
 				t.Fatal("text chip is missing")
 			}
-			tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
 			if d.kind != "文本" {
 				t.Fatalf("kind=%q, want 文本", d.kind)
 			}
@@ -277,7 +277,7 @@ func TestOtherPagesDarkAudit(t *testing.T) {
 			if page == "quick-panel" {
 				w, h = 420, 420
 			}
-			tt := ui.NewTesterWith(d.view, w, h, ui.TesterOptions{Dark: true})
+			tt := ui.NewTesterWith(func() { d.view() }, float32(w), float32(h), ui.TesterOptions{Dark: true})
 			if page != "quick-panel" {
 				tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			}
@@ -353,7 +353,7 @@ func TestLiveProductionParityHelpers(t *testing.T) {
 func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
 	d.layout = "list"
-	tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 	labels := []string{"周一产品讨论", "HTTP 服务示例", "Unic", "桌面布局.png", "设计交付 · 3 个文件"}
@@ -369,7 +369,7 @@ func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 	// Hover each row in sequence and assert every row keeps exact baseline bounds (0px jitter).
 	for _, target := range labels {
 		b := baseline[target]
-		tt.Move(b.X+b.W/2, b.Y+b.H/2)
+		tt.MoveTo(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 		for _, lbl := range labels {
 			a, ok := tt.AccessByRole(ui.RoleListItem, lbl)
 			if !ok {
@@ -407,17 +407,30 @@ func TestHistoryItemContextMenu(t *testing.T) {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
 			d.layout = layout
-			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
+			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
 				tt.SetScale(2)
 			}
-			target, ok := tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
-			if !ok {
-				t.Fatal("missing HTTP 服务示例 item")
+			openMenu := func() {
+				var target ui.AccessInfo
+				waitFixtureView(t, tt, func() bool {
+					var ok bool
+					target, ok = tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
+					return ok
+				})
+				tt.RightClickAt(target.Bounds.Center())
+				tt.Advance(200 * time.Millisecond)
 			}
-			tt.RightClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
-			tt.Advance(200 * time.Millisecond)
+			clickMenu := func(label string) {
+				t.Helper()
+				item, ok := tt.AccessByRole(ui.RoleMenuItem, label)
+				if !ok {
+					t.Fatalf("BoardUI context menu missing %q", label)
+				}
+				tt.ClickAt(item.Bounds.Center())
+			}
+			openMenu()
 			for _, lbl := range []string{"复制", "收藏", "发送到", "删除"} {
 				if !tt.HasText(lbl) {
 					t.Fatalf("BoardUI context menu missing %q", lbl)
@@ -431,24 +444,19 @@ func TestHistoryItemContextMenu(t *testing.T) {
 					}
 				}
 			}
-			if err := tt.Click("收藏"); err != nil {
-				t.Fatalf("click pin from context menu: %v", err)
-			}
+			clickMenu("收藏")
 			settleFixtureHistory(t, tt, d)
 			if !d.entries[1].pinned {
 				t.Fatal("context menu pin did not pin HTTP 服务示例")
 			}
-			tt.RightClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
-			if err := tt.Click("复制"); err != nil {
-				t.Fatalf("click copy from context menu: %v", err)
-			}
+			openMenu()
+			clickMenu("复制")
+			settleFixtureHistory(t, tt, d)
 			if d.notice == "" {
 				t.Fatal("context menu copy did not trigger copy notice")
 			}
-			tt.RightClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
-			if err := tt.Click("删除"); err != nil {
-				t.Fatalf("click delete from context menu: %v", err)
-			}
+			openMenu()
+			clickMenu("删除")
 			if d.confirm == "" {
 				t.Fatal("context menu delete did not open confirmation dialog")
 			}
@@ -461,13 +469,16 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 		t.Run(layout, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
 			d.layout = layout
-			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
+			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
-			target, ok := tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
-			if !ok {
-				t.Fatal("missing HTTP 服务示例 item")
-			}
+			settleFixtureHistory(t, tt, d)
+			var target ui.AccessInfo
+			waitFixtureView(t, tt, func() bool {
+				var ok bool
+				target, ok = tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
+				return ok
+			})
 			cx := target.Bounds.X + target.Bounds.W/2
 			cy := target.Bounds.Y + target.Bounds.H/2
 
@@ -490,20 +501,18 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 			}
 
 			// Hover shows quick-copy button.
-			tt.Move(cx, cy)
-			if !hasQuickCopy() {
-				t.Fatal("expected quick-copy button on hover before right-click")
-			}
+			tt.MoveTo(ui.Point{X: cx, Y: cy})
+			waitFixtureView(t, tt, hasQuickCopy)
 
 			// Right-click opens context menu and suppresses hover quick-copy across all enter frames.
-			tt.PressButton(1, cx, cy)
+			tt.PressButton(ui.Point{X: cx, Y: cy}, 1, 1)
 			if !hasMenu() {
 				t.Fatal("expected context menu after right-click press")
 			}
 			if hasQuickCopy() {
 				t.Error("quick-copy still visible on right-click press while menu open")
 			}
-			tt.ReleaseButton(1, cx, cy)
+			tt.ReleaseButton(ui.Point{X: cx, Y: cy}, 1)
 			if hasQuickCopy() {
 				t.Error("quick-copy still visible on right-click release while menu open")
 			}
@@ -515,18 +524,18 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 			}
 
 			// Moving pointer onto the card outside the menu panel must not flash quick-copy.
-			tt.Move(target.Bounds.X+10, cy)
+			tt.MoveTo(ui.Point{X: target.Bounds.X + 10, Y: cy})
 			if hasQuickCopy() {
 				t.Error("quick-copy appeared on pointer move while menu open")
 			}
 
 			// Re-right-clicking at another point on the card must not flash quick-copy.
 			nx, ny := target.Bounds.X+24, cy
-			tt.PressButton(1, nx, ny)
+			tt.PressButton(ui.Point{X: nx, Y: ny}, 1, 1)
 			if hasQuickCopy() {
 				t.Error("quick-copy flashed on second right-click press")
 			}
-			tt.ReleaseButton(1, nx, ny)
+			tt.ReleaseButton(ui.Point{X: nx, Y: ny}, 1)
 			if hasQuickCopy() {
 				t.Error("quick-copy flashed on second right-click release")
 			}
@@ -545,7 +554,7 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 			if hasMenu() {
 				t.Fatal("expected menu closed after Escape")
 			}
-			tt.Move(cx, cy)
+			tt.MoveTo(ui.Point{X: cx, Y: cy})
 			if !hasQuickCopy() {
 				t.Error("expected quick-copy button to reappear on hover after menu closes")
 			}
@@ -670,7 +679,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			live.message = ""
 			live.readError = ""
 			d.live = live
-			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
+			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			if snapDir != "" {
 				tt.SetScale(2)
@@ -679,13 +688,13 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			if !ok {
 				t.Fatal("missing HTTP 服务示例 item")
 			}
-			tt.RightClickAt(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+			tt.RightClickAt(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 			tt.Advance(200 * time.Millisecond)
 			sub, ok := tt.AccessByRole(ui.RoleMenuItem, "动作")
 			if !ok {
 				t.Fatalf("context menu missing 动作 submenu item for %s layout", layout)
 			}
-			tt.Move(sub.Bounds.X+sub.Bounds.W/2, sub.Bounds.Y+sub.Bounds.H/2)
+			tt.MoveTo(ui.Point{X: sub.Bounds.X + sub.Bounds.W/2, Y: sub.Bounds.Y + sub.Bounds.H/2})
 			tt.Advance(200 * time.Millisecond)
 			if !tt.HasText("转大写") || !tt.HasText("example.texttools") || !tt.HasText("临时分享") || !tt.HasText("unic.wenshushu") || tt.HasText("仅工具栏") || tt.HasText("仅快捷面板") {
 				t.Fatalf("unexpected submenu items for %s layout: %v", layout, tt.Texts())

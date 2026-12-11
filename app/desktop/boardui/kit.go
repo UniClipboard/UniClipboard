@@ -1,6 +1,9 @@
 package boardui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // Kit selects a color scheme. It never stores mutable control state.
 type Kit struct {
@@ -44,32 +47,42 @@ func (k Kit) Theme() *ui.Theme {
 }
 
 // Apply installs the source theme for this view.
-func (k Kit) Apply(c *ui.Context) {
+func (k Kit) Apply() {
+	c := ui.Current()
 	c.SetTheme(k.Theme())
 	c.SetMenuPresentation(ui.PopoverMenus)
 }
 
 // Text applies one complete BoardUI typography record to a native text element.
-func (k Kit) Text(c *ui.Context, text, style string) ui.Element {
-	e := ui.Text(c, text).TextColor(k.Color("text-primary"))
-	dressType(e, style)
-	return e
+func (k Kit) Text(text, name string) ui.Element {
+	return ui.Text(text).Style(typeStyle(name), style.TextColor(k.Color("text-primary")))
 }
 
-func dressType(e ui.Element, name string) {
+func typeStyle(name string) style.Attr {
 	t := Typography(name)
-	e.Font("BoardUI Inter").FontSize(t.Size).FontWeight(t.Weight).
-		FixedLineHeight(t.LineHeight).LetterSpacing(t.LetterSpacing)
+	return style.Of(style.Font(FontFamily), style.FontSize(t.Size), style.FontWeight(style.Weight(t.Weight)),
+		style.FixedLineHeight(t.LineHeight), style.LetterSpacing(t.LetterSpacing))
 }
 
-func (k Kit) shadows(e ui.Element, name string) {
-	for _, s := range k.Shadows(name) {
-		if s.Inset {
-			e.InsetShadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
-		} else {
-			e.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
-		}
+func (k Kit) shadowStyle(name string) style.Attr {
+	layers := k.Shadows(name)
+	shadows := make([]style.BoxShadow, len(layers))
+	for i, s := range layers {
+		shadows[i] = style.BoxShadow{X: s.X, Y: s.Y, Blur: s.Blur, Spread: s.Spread, Color: s.Color, Inset: s.Inset}
 	}
+	return style.Shadow(shadows)
+}
+
+func border(width float32, c style.Color) style.Attr {
+	return style.Of(style.BorderWidth(width), style.BorderColor(c))
+}
+
+func gradient(from, to style.Color, degrees float32) style.Attr {
+	return ui.GradientFill(ui.LinearGradient{From: from, To: to, Angle: degrees})
+}
+
+func controlSize(width, height float32) style.Attr {
+	return style.Of(style.Width(width), style.Height(height))
 }
 
 func normalizedSize(size string) string {

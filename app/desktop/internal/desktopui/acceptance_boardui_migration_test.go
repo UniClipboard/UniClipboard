@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -114,7 +115,7 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 		}
 		for _, item := range []struct {
 			name  string
-			got   ui.Color
+			got   s.Color
 			token string
 		}{
 			{"background", observed.Background, "background-full"},
@@ -145,7 +146,7 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 					titles[i] = d.entries[i].title
 				}
 				var observed ui.Theme
-				view := func(c *ui.Context) { d.view(c); observed = *c.Theme() }
+				view := func() { c := ui.Current(); d.view(); observed = *c.Theme() }
 				tt := ui.NewTesterWith(view, 1280, 840, ui.TesterOptions{Dark: dark})
 				if dark {
 					tt.SetScale(2)
@@ -169,9 +170,7 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				if !ok {
 					t.Fatal("device-name editor missing")
 				}
-				x, y := field.Bounds.X+field.Bounds.W/2, field.Bounds.Y+field.Bounds.H/2
-				tt.Press(x, y)
-				tt.Release(x, y)
+				tt.ClickAt(field.Bounds.Center())
 				tt.Command("selectAll")
 				tt.Type("BoardUI 中文 🙂")
 				if d.deviceName != "BoardUI 中文 🙂" {
@@ -198,7 +197,7 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				capture(tt, label+"-returned")
 				p := newFixtureQuick(t, theme, "history")
 				var quickTheme ui.Theme
-				qt := ui.NewTesterWith(func(c *ui.Context) { p.panel(c); quickTheme = *c.Theme() }, 380, 366, ui.TesterOptions{Dark: dark})
+				qt := ui.NewTesterWith(func() { c := ui.Current(); p.panel(); quickTheme = *c.Theme() }, 380, 366, ui.TesterOptions{Dark: dark})
 				validateTheme(t, quickTheme, dark, label+" quick panel")
 				if _, ok := qt.AccessByRole(ui.RoleTextField, p.tr("搜索快捷面板")); !ok {
 					t.Fatal("quick panel search missing")

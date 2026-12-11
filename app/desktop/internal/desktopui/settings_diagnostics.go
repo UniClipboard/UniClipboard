@@ -204,7 +204,8 @@ func formatOverrideRemaining(expiresMs int64) string {
 	return fmt.Sprintf("%02d:%02d", secs/60, secs%60)
 }
 
-func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *config.Config, changed *bool) {
+func (d *viewState) diagnosticsSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+	c := ui.Current()
 	s := &d.diagnostics
 	l := d.live
 	now := c.Now()
@@ -213,46 +214,61 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 		d.refreshDiagnosticsAt(time.Time{})
 	}
 	hostBusy := l.showBusy()
-	refreshBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "refresh")
-	exportBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "export")
-	openLogsBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "open-logs")
+	refreshBusy := d.delayedActionBusy(now, s.busyAt, s.busy && s.busyKind == "refresh")
+	exportBusy := d.delayedActionBusy(now, s.busyAt, s.busy && s.busyKind == "export")
+	openLogsBusy := d.delayedActionBusy(now, s.busyAt, s.busy && s.busyKind == "open-logs")
 
-	// 1. Unified Telemetry & Privacy group.
-	k.SettingsGroup(c.Key("diagnostic-signals"), desktopkit.SettingsGroupProps{
+	d.diagnosticsPrivacyGroup(k, cfg, c, hostBusy, refreshBusy, save)
+	d.diagnosticsLogLevelsGroup(k, cfg, c, now, hostBusy, save)
+	d.diagnosticsFilesGroup(k, c, hostBusy, exportBusy, openLogsBusy)
+}
+
+func (d *viewState) diagnosticsPrivacyGroup(k desktopkit.Kit, cfg *config.Config, c *ui.Context, hostBusy, refreshBusy bool, save func()) {
+	s := &d.diagnostics
+	l := d.live
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("隐私与遥测"),
 		Trailing: func() {
 			switch {
 			case !s.loaded:
-				settingsPill(c.Key("tel-state"), k, d.tr("诊断状态不可用"), desktopkit.StatusWarning, true, false)
+
+				settingsPill(k, d.tr("诊断状态不可用"), desktopkit.StatusWarning, true, false)
 			case s.telemetry.Effective:
-				settingsPill(c.Key("tel-state"), k, d.tr("当前上传：已启用"), desktopkit.StatusPositive, true, false)
+
+				settingsPill(k, d.tr("当前上传：已启用"), desktopkit.StatusPositive, true, false)
 			default:
-				settingsPill(c.Key("tel-state"), k, d.tr("当前上传：未启用"), desktopkit.StatusNeutral, true, false)
+
+				settingsPill(k, d.tr("当前上传：未启用"), desktopkit.StatusNeutral, true, false)
 			}
-			if k.Button(c.Key("refresh-diagnostic-status"), d.tr("刷新诊断状态"), desktopkit.ButtonProps{
+			k.Button(d.tr("刷新诊断状态"), desktopkit.ButtonProps{
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
 				Disabled: hostBusy,
 				Busy:     refreshBusy,
-			}).Clicked() {
-				d.refreshDiagnosticsAt(now)
-			}
+			}).Key("refresh-diagnostic-status").OnClick(func() {
+				defer d.publishView()
+				d.refreshDiagnosticsAt(c.Now())
+			})
 		},
 	}, func() {
-		k.SettingsRow(c.Key("telemetry"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("发送使用数据与诊断"),
 			Description: d.tr("总开关关闭后立即停止遥测上传，并保留下方各信号的选择。"),
 		}, nil, func() {
-			if k.Switch(c, &cfg.Telemetry.Enabled, desktopkit.SwitchProps{
+			k.Switch(settingsValue(cfg.Telemetry.Enabled, func(next bool) {
+				if l.busy {
+					return
+				}
+				cfg.Telemetry.Enabled = next
+				save()
+			}), desktopkit.SwitchProps{
 				Label:    d.tr("发送使用数据与诊断"),
 				Disabled: hostBusy,
-			}).Changed() && !l.busy {
-				*changed = true
-			}
-		})
+			})
+		}).Key("telemetry")
 		if !cfg.Telemetry.Enabled {
-			settingsNoteRow(c.Key("master-off"), k, d.tr("总开关已关闭：以下 4 项信号当前均暂停上传，但你的偏好开关已被保留。"))
+			settingsNoteRow(k, d.tr("总开关已关闭：以下 4 项信号当前均暂停上传，但你的偏好开关已被保留。"))
 		}
 		signals := []struct {
 			id, label, desc string
@@ -266,13 +282,13 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 		}
 		for _, sig := range signals {
 			sig := sig
-			k.SettingsRow(c.Key(sig.id), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr(sig.label),
 				Description: d.tr(sig.desc),
 				Dim:         !cfg.Telemetry.Enabled,
 			}, func() {
 				if !s.loaded {
-					settingsPill(c.Key("st"), k, d.tr("状态不可用"), desktopkit.StatusNeutral, false, false)
+					settingsPill(k, d.tr("状态不可用"), desktopkit.StatusNeutral, false, false)
 					return
 				}
 				tone := desktopkit.StatusNeutral
@@ -280,25 +296,34 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 					tone = desktopkit.StatusPositive
 				}
 				label := fmt.Sprintf("%s · %d %s", sig.state.State, sig.state.Dropped, d.tr("丢弃"))
-				settingsPill(c.Key("st"), k, label, tone, false, true)
+
+				settingsPill(k, label, tone, false, true)
 			}, func() {
-				if k.Switch(c, sig.value, desktopkit.SwitchProps{
+				k.Switch(settingsValue(*sig.value, func(next bool) {
+					if l.busy {
+						return
+					}
+					*sig.value = next
+					save()
+				}), desktopkit.SwitchProps{
 					Label:    d.tr(sig.label),
 					Disabled: hostBusy,
-				}).Changed() && !l.busy {
-					*changed = true
-				}
-			})
+				})
+			}).Key(sig.id)
 		}
-	})
+	}).Key("diagnostic-signals")
 
-	// 2. Log levels + contextual 15-minute debug overrides.
-	k.SettingsGroup(c.Key("diagnostic-levels"), desktopkit.SettingsGroupProps{
+}
+
+func (d *viewState) diagnosticsLogLevelsGroup(k desktopkit.Kit, cfg *config.Config, c *ui.Context, now time.Time, hostBusy bool, save func()) {
+	s := &d.diagnostics
+	l := d.live
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("诊断日志"),
 		Footer: d.tr("临时调试覆盖仅在服务内存中生效 15 分钟，不改写配置文件，到期后自动恢复已保存等级。"),
 	}, func() {
 		if !s.loaded {
-			settingsNoteRow(c.Key("levels-unavail"), k, d.tr("无法读取服务当前有效日志等级，临时调试操作暂不可用。"))
+			settingsNoteRow(k, d.tr("无法读取服务当前有效日志等级，临时调试操作暂不可用。"))
 		}
 		levelRows := []struct {
 			target, id, label, desc string
@@ -317,8 +342,8 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 		for _, row := range levelRows {
 			row := row
 			overrideActive := s.loaded && row.state.Expires != nil
-			overrideBusy := delayedActionBusy(c, now, s.busyAt, s.busy && s.busyKind == "override:"+row.target)
-			k.SettingsRow(c.Key(row.id), desktopkit.SettingsRowProps{
+			overrideBusy := d.delayedActionBusy(now, s.busyAt, s.busy && s.busyKind == "override:"+row.target)
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr(row.label),
 				Description: d.tr(row.desc),
 			}, func() {
@@ -327,65 +352,77 @@ func (d *viewState) diagnosticsSettings(c *ui.Context, k desktopkit.Kit, cfg *co
 				}
 				if overrideActive {
 					text := fmt.Sprintf("%s %s · %s %s", d.tr("临时调试"), row.state.Effective, d.tr("剩余"), formatOverrideRemaining(*row.state.Expires))
-					settingsPill(c.Key("eff"), k, text, desktopkit.StatusWarning, true, true)
+
+					settingsPill(k, text, desktopkit.StatusWarning, true, true)
 				} else {
-					settingsPill(c.Key("eff"), k, d.tr("有效：")+row.state.Effective, desktopkit.StatusNeutral, false, true)
+					settingsPill(k, d.tr("有效：")+row.state.Effective, desktopkit.StatusNeutral, false, true)
 				}
 			}, func() {
-				if k.Select(c.Key("sel"), desktopkit.SelectProps{
-					Label:    d.tr(row.label),
-					Value:    row.value,
+				k.Select(desktopkit.SelectProps{
+					Label: d.tr(row.label),
+					Value: settingsValue(*row.value, func(next string) {
+						if l.busy {
+							return
+						}
+						*row.value = next
+						save()
+					}),
 					Disabled: hostBusy,
 					Items:    levelItems,
-				}).Changed && !l.busy {
-					*changed = true
-				}
+				}).Key("sel")
 				if overrideActive {
-					if k.Button(c.Key("reset-"+row.target), d.tr("恢复默认"), desktopkit.ButtonProps{
+					k.Button(d.tr("恢复默认"), desktopkit.ButtonProps{
 						Size:     desktopkit.SizeSmall,
 						Disabled: hostBusy || !s.loaded || overrideBusy,
-					}).Clicked() {
-						d.setDiagnosticsOverrideAt(now, row.target, true)
-					}
+					}).Key("reset-" + row.target).OnClick(func() {
+						defer d.publishView()
+						d.setDiagnosticsOverrideAt(c.Now(), row.target, true)
+					})
 				} else {
-					if k.Button(c.Key("debug-"+row.target), d.tr("临时调试 15m"), desktopkit.ButtonProps{
+					k.Button(d.tr("临时调试 15m"), desktopkit.ButtonProps{
 						Size:     desktopkit.SizeSmall,
 						Disabled: hostBusy || !s.loaded || overrideBusy,
-					}).Clicked() {
-						d.setDiagnosticsOverrideAt(now, row.target, false)
-					}
+					}).Key("debug-" + row.target).OnClick(func() {
+						defer d.publishView()
+						d.setDiagnosticsOverrideAt(c.Now(), row.target, false)
+					})
 				}
-			})
+			}).Key(row.id)
 		}
-	})
+	}).Key("diagnostic-levels")
 
-	// 3. Diagnostic files.
-	k.SettingsGroup(c.Key("diagnostic-files"), desktopkit.SettingsGroupProps{Title: d.tr("诊断文件")}, func() {
-		k.SettingsRow(c.Key("export-row"), desktopkit.SettingsRowProps{
+}
+
+func (d *viewState) diagnosticsFilesGroup(k desktopkit.Kit, c *ui.Context, hostBusy, exportBusy, openLogsBusy bool) {
+	s := &d.diagnostics
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("诊断文件")}, func() {
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("导出诊断日志"),
 			Description: d.tr("仅导出本机保留的脱敏日志、状态摘要与校验清单（.zip），不含配置、凭据或剪贴板历史。"),
 		}, nil, func() {
-			if k.Button(c.Key("export-diagnostic-logs"), d.tr("导出诊断日志"), desktopkit.ButtonProps{
+			k.Button(d.tr("导出诊断日志"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconDownload,
 				Disabled: hostBusy || s.export == nil,
 				Busy:     exportBusy,
-			}).Clicked() {
-				d.runDiagnosticsActionAt(now, true)
-			}
-		})
-		k.SettingsRow(c.Key("open-row"), desktopkit.SettingsRowProps{
+			}).Key("export-diagnostic-logs").OnClick(func() {
+				defer d.publishView()
+				d.runDiagnosticsActionAt(c.Now(), true)
+			})
+		}).Key("export-row")
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("本机日志目录"),
 			Description: d.tr("在系统文件管理器中打开当前配置档案的日志目录。"),
 		}, nil, func() {
-			if k.Button(c.Key("open-diagnostic-logs"), d.tr("打开日志目录"), desktopkit.ButtonProps{
+			k.Button(d.tr("打开日志目录"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconFolder,
 				Disabled: hostBusy || s.openLogs == nil,
 				Busy:     openLogsBusy,
-			}).Clicked() {
-				d.runDiagnosticsActionAt(now, false)
-			}
-		})
-	})
+			}).Key("open-diagnostic-logs").OnClick(func() {
+				defer d.publishView()
+				d.runDiagnosticsActionAt(c.Now(), false)
+			})
+		}).Key("open-row")
+	}).Key("diagnostic-files")
 }

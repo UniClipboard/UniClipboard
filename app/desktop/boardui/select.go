@@ -3,6 +3,7 @@ package boardui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -12,11 +13,11 @@ type SelectItem struct {
 	Disabled     bool
 }
 
-// SelectProps keeps the choice and open flag in the caller. A nil Open uses
-// mygo's stable widget-local state. Value is required.
+// SelectProps keeps the choice and open signal in the caller. A nil Open
+// creates state scoped to the mounted control. Value is required.
 type SelectProps struct {
-	Value                                        *string
-	Open                                         *bool
+	Value                                        *ui.Signal[string]
+	Open                                         *ui.Signal[bool]
 	Items                                        []SelectItem
 	Label, Description, Error, Placeholder, Size string
 	Disabled                                     bool
@@ -24,11 +25,9 @@ type SelectProps struct {
 	HideLabel bool
 }
 
-// Select renders a non-modal native listbox. PopoverBase owns dismissal and
-// focus restoration; FocusGroup owns arrows, Home/End and disabled skipping;
-// ButtonBase owns Enter/Space activation. Typeahead is not supported by this
-// first slice. Values and focus remain separate until the option is activated.
-func (k Kit) Select(c *ui.Context, p SelectProps) ui.Element {
+// Select renders a non-modal native listbox. Keyboard focus stays separate from
+// the value until an option is activated.
+func (k Kit) Select(p SelectProps) ui.Element {
 	if p.Value == nil {
 		panic("boardui: Select requires Value")
 	}
@@ -40,128 +39,137 @@ func (k Kit) Select(c *ui.Context, p SelectProps) ui.Element {
 		size = "sm"
 	}
 	m := Geometry("select", size)
+	typeName := "body-medium"
+	if size == "sm" {
+		typeName = "body-2-medium"
+	}
+	c := ui.Current()
+	open := p.Open
+	if open == nil || p.Disabled {
+		open = ui.NewSignal(false)
+	}
+	text := func() string {
+		selected := p.Value.Get()
+		for _, item := range p.Items {
+			if item.Value == selected {
+				return item.Label
+			}
+		}
+		return p.Placeholder
+	}
 	var trigger ui.Element
-	ui.Column(c).MinWidth(0).Gap(Number("select-popup-gap")).Children(func() {
+	ui.Column().Style(s.MinWidth(0), s.Gap(Number("select-popup-gap"))).Children(func() {
 		var label ui.Element
 		if p.Label != "" && !p.HideLabel {
-			label = k.Text(c.Key("label"), p.Label, "body-medium")
+			label = k.Text(p.Label, "body-medium").Key("label")
 		}
-		trigger = ui.ButtonBase(c.Key("select")).Role(ui.RolePopUpButton).HasPopup(ui.PopupListBox).Label(p.Label).Disabled(p.Disabled).DimDisabled(false).Height(m.Height).Padding(m.PaddingY, m.PaddingX).Radius(m.Radius).Gap(m.Gap).MinWidth(0)
-		if p.Label != "" && !p.HideLabel {
+		trigger = ui.ButtonBase().Key("select").Role(ui.RolePopUpButton).HasPopup(ui.PopupListBox).Label(p.Label).
+			Disabled(p.Disabled).DimDisabled(false).Expanded(open).Invalid(p.Error != "").Value(text).
+			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).
+			Style(s.Height(m.Height), s.Padding(m.PaddingY, m.PaddingX), s.Radius(m.Radius), s.Gap(m.Gap),
+				s.MinWidth(0), typeStyle(typeName), border(m.BorderWidth, k.Color("border-button-default")))
+		if label.Valid() {
 			trigger.LabelledBy(label)
 		}
-		localOpen := ui.Local(trigger, "boardui-select-open", func() bool { return false })
-		open := p.Open
-		if open == nil {
-			open = localOpen
-		}
-		if trigger.Clicked() && !p.Disabled {
-			*open = !*open
-		}
-		if !*open && !p.Disabled && (trigger.Shortcut(0, ui.KeyDown) || trigger.Shortcut(0, ui.KeyUp)) {
-			*open = true
-		}
-		style := "body-medium"
-		if size == "sm" {
-			style = "body-2-medium"
-		}
-		dressType(trigger, style)
-		fill := "background-primary-default"
-		edge := "border-button-default"
-		ink := "text-primary"
-		if trigger.Hovered() {
-			fill = "background-primary-hover"
-			edge = "border-button-hover"
-		}
 		if p.Disabled {
-			fill = "background-primary-disabled"
-			ink = "text-tertiary"
-			*open = false
+			trigger.Style(s.Background(k.Color("background-primary-disabled")), s.TextColor(k.Color("text-tertiary")))
+		} else {
+			trigger.Style(s.Background(k.Color("background-primary-default")), s.TextColor(k.Color("text-primary")), k.shadowStyle("xs"),
+				s.Hover(s.Background(k.Color("background-primary-hover")), s.BorderColor(k.Color("border-button-hover"))))
+			trigger.OnClick(func() { open.Set(!open.Peek()) })
+			trigger.OnKey(func(event ui.KeyEvent) bool { return handleSelectKey(open, event) })
 		}
-		trigger.Background(k.Color(fill)).Border(m.BorderWidth, k.Color(edge)).TextColor(k.Color(ink)).Invalid(p.Error != "").FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-		if !p.Disabled {
-			k.shadows(trigger, "xs")
-		}
-		text := p.Placeholder
-		for _, it := range p.Items {
-			if it.Value == *p.Value {
-				text = it.Label
-				break
-			}
-		}
-		trigger.Value(text).Children(func() {
-			k.Text(c.Key("value"), text, style).TextColor(k.Color(ink)).SingleLine().Grow(1).MinWidth(0)
-			chevron := ui.Icon(c.Key("chevron"), IconSVG("chevron-down")).Size(m.IconSize, m.IconSize).Shrink(0).TextColor(k.Color("text-secondary")).AccessHidden(true)
-			angle := float32(0)
-			if *open {
-				angle = 180
-			}
-			chevron.AnimatePose(ui.Pose{Rotate: angle}, ui.Animation{Duration: time.Duration(Number("select-chevron-ms")) * time.Millisecond, Ease: ui.CubicBezier(Number("select-chevron-ease-x1"), Number("select-chevron-ease-y1"), Number("select-chevron-ease-x2"), Number("select-chevron-ease-y2"))})
+		trigger.Children(func() {
+			ui.Text(text).Key("value").Style(s.NoWrap(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			ui.Icon(IconSVG("chevron-down")).Key("chevron").
+				Style(controlSize(m.IconSize, m.IconSize), s.NoShrink(true), s.TextColor(k.Color("text-secondary")),
+					s.Rotate(func() float32 {
+						if open.Get() {
+							return 180
+						}
+						return 0
+					}), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(Number("select-chevron-ms")) * time.Millisecond,
+						Ease: ui.CubicBezier(Number("select-chevron-ease-x1"), Number("select-chevron-ease-y1"), Number("select-chevron-ease-x2"), Number("select-chevron-ease-y2"))}, Pose: true})).
+				AccessHidden(true)
 		})
 		if p.Description != "" {
-			description := k.Text(c.Key("description"), p.Description, "caption-1-medium").TextColor(k.Color("text-secondary"))
+			description := k.Text(p.Description, "caption-1-medium").Key("description").Style(s.TextColor(k.Color("text-secondary")))
 			trigger.DescribedBy(description)
 		}
 		if p.Error != "" {
-			err := k.Text(c.Key("error"), p.Error, "caption-1-medium").TextColor(k.Color("text-error-primary"))
-			trigger.ErrorMessage(err)
+			message := k.Text(p.Error, "caption-1-medium").Key("error").Style(s.TextColor(k.Color("text-error-primary")))
+			trigger.ErrorMessage(message)
 		}
-		trigger.Expanded(*open)
-		width, height := c.Size()
-		var initialFocus ui.Element
-		panel := ui.PopoverBase(c, trigger, open, func(panel ui.Element) {
-			panel.Role(ui.RoleListBox).KeepFocus().Label(p.Label).MinWidth(0).Width(min(Number("select-popup-width"), width-32)).MaxHeight(max(float32(32), height-32)).Padding(Number("select-popup-padding")).Gap(Number("select-popup-gap")).Radius(Number("select-popup-radius")).
-				Margin(Number("select-popup-offset"), 0, 0).Border(1, k.Color("border-button-default")).Background(k.Color("background-popover")).AttachedOrigin()
-			k.shadows(panel, "dropdown")
-			panel.Transition(ui.ElementTransition{Duration: time.Duration(Number("popover-ms")) * time.Millisecond, Ease: ui.CubicBezier(Number("popover-ease-x1"), Number("popover-ease-y1"), Number("popover-ease-x2"), Number("popover-ease-y2")), Enter: &ui.Motion{Opacity: 0, Scale: .95, Blur: 2}, Exit: &ui.Motion{Opacity: 0, Scale: .95, Blur: 2}})
-			ui.Scroll(c.Key("options")).MaxHeight(Number("select-popup-max-height")).Children(func() {
-				ui.Column(c.Key("rows")).FocusGroup(ui.Vertical).Gap(Number("select-popup-gap")).Children(func() {
-					for i, it := range p.Items {
-						row := ui.ButtonBase(c.Key(it.Value)).Role(ui.RoleOption).Label(it.Label).Checked(it.Value == *p.Value).PositionInSet(i+1, len(p.Items)).TabStop(false).FocusRing(false).Disabled(it.Disabled).DimDisabled(false).Padding(Number("select-popup-row-padding")).Radius(Number("select-popup-row-radius")).Justify(ui.Start).MinWidth(0)
-						if size == "sm" {
-							row.Padding(Number("select-popup-row-padding-sm-y"), Number("select-popup-row-padding-sm-x"))
-						}
-						dressType(row, style)
-						color := "text-primary"
-						if it.Disabled {
-							color = "text-disabled"
-						}
-						if !it.Disabled && (!initialFocus.Valid() || it.Value == *p.Value) {
-							initialFocus = row
-						}
-						pointer := ui.Local(row, "boardui-select-pointer", func() selectPointer { return selectPointer{} })
-						x, y, _ := row.PointerPosition()
-						hovered := row.Hovered()
-						if hovered && (!pointer.Hovered || pointer.X != x || pointer.Y != y) {
-							row.Focus()
-						}
-						pointer.Hovered, pointer.X, pointer.Y = hovered, x, y
-						if row.Focused() || row.Hovered() || it.Value == *p.Value {
-							row.Background(k.Color("dropdown-item-hover-background"))
-						}
-						row.Children(func() {
-							k.Text(c.Key(it.Value), it.Label, style).SingleLine().TextColor(k.Color(color)).MinWidth(0)
-						})
-						if row.Clicked() && !it.Disabled {
-							*p.Value = it.Value
-							*open = false
-							trigger.Focus()
-						}
-					}
-				})
-			})
-		})
-		// PopoverBase must record the trigger before programmatic option focus.
-		initialFocus.AutoFocus()
-		if panel.Valid() && panel.FocusLeft() {
-			*open = false
-		}
-		trigger.Expanded(*open)
+		ui.PopoverBase(trigger, open, func(panel ui.Element) {
+			k.selectOptions(c, panel, trigger, open, p, typeName, size)
+		}, ui.Placement{Offset: Number("select-popup-offset")})
 	})
 	return trigger
 }
 
-type selectPointer struct {
-	X, Y    float32
-	Hovered bool
+func handleSelectKey(open *ui.Signal[bool], event ui.KeyEvent) bool {
+	if !open.Peek() && (event.Key == ui.KeyDown || event.Key == ui.KeyUp) {
+		open.Set(true)
+		return true
+	}
+	return false
+}
+
+func (k Kit) selectOptions(c *ui.Context, panel, trigger ui.Element, open *ui.Signal[bool], p SelectProps, typeName, size string) {
+	panel.Role(ui.RoleListBox).KeepFocus().Label(p.Label).OnFocusLeave(func() { open.Set(false) }).Style(
+		s.MinWidth(0), s.Width(func() float32 { return max(0, min(Number("select-popup-width"), c.Size().Get().Width-32)) }),
+		s.MaxHeight(func() float32 { return max(32, c.Size().Get().Height-32) }),
+		s.Padding(Number("select-popup-padding")), s.Gap(Number("select-popup-gap")), s.Radius(Number("select-popup-radius")),
+		border(1, k.Color("border-button-default")), s.Background(k.Color("background-popover")), k.shadowStyle("dropdown"),
+		s.Enter(s.Opacity(0), s.Scale(.95), s.Blur(2)), s.Exit(s.Opacity(0), s.Scale(.95), s.Blur(2)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(Number("popover-ms")) * time.Millisecond,
+			Ease: ui.CubicBezier(Number("popover-ease-x1"), Number("popover-ease-y1"), Number("popover-ease-x2"), Number("popover-ease-y2"))}, Pose: true, Opacity: true}),
+	)
+	var initialFocus ui.Element
+	panel.Children(func() {
+		ui.ScrollView().Key("options").Style(s.MaxHeight(Number("select-popup-max-height"))).
+			Children(func() {
+				ui.Column().Key("rows").FocusGroup(ui.Vertical).Style(s.Gap(Number("select-popup-gap"))).Children(func() {
+					k.selectOptionRows(p, typeName, size, &initialFocus, open, trigger)
+				})
+			})
+	})
+	initialFocus.AutoFocus()
+}
+
+func (k Kit) selectOptionRows(p SelectProps, typeName, size string, initialFocus *ui.Element, open *ui.Signal[bool], trigger ui.Element) {
+	for i, item := range p.Items {
+		rowInk := "text-primary"
+		if item.Disabled {
+			rowInk = "text-disabled"
+		}
+		highlight := s.Background(k.Color("dropdown-item-hover-background"))
+		row := ui.ButtonBase().Key(item.Value).Role(ui.RoleOption).Label(item.Label).
+			Checked(func() bool { return p.Value.Get() == item.Value }).
+			PositionInSet(i+1, len(p.Items)).TabStop(false).FocusRing(false).Disabled(item.Disabled).DimDisabled(false).
+			Style(s.Padding(Number("select-popup-row-padding")), s.Radius(Number("select-popup-row-radius")),
+				s.Justify(s.Start), s.MinWidth(0), typeStyle(typeName), s.TextColor(k.Color(rowInk)),
+				s.Focused(highlight), s.Hover(highlight), s.Checked(highlight))
+		if size == "sm" {
+			row.Style(s.Padding(Number("select-popup-row-padding-sm-y"), Number("select-popup-row-padding-sm-x")))
+		}
+		if !item.Disabled {
+			if !initialFocus.Valid() || item.Value == p.Value.Peek() {
+				(*initialFocus) = row
+			}
+			row.OnPointerMove(func(_, _ float32) { row.Focus() })
+			row.OnClick(func() {
+				changed := p.Value.Peek() != item.Value
+				p.Value.Set(item.Value)
+				open.Set(false)
+				trigger.Focus()
+				if changed {
+					trigger.SetChanged()
+				}
+			})
+		}
+		row.Children(func() {
+			ui.Text(item.Label).Style(s.NoWrap(true), s.Ellipsis("…"), s.MinWidth(0))
+		})
+	}
 }

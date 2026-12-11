@@ -2,27 +2,56 @@ package desktopui
 
 import (
 	"time"
+	"weak"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// Bind only the window that drains this binding. Services is weak and its
-// invalidation method is safe on background workers and after window closure.
-func (l *liveState) bindWake(c *ui.Context) {
+// Bind moves background completions onto the window's retained UI thread.
+// Keep the context weak, and coalesce completions that arrive before the post.
+func (l *liveState) bindWake(apply func()) {
+	c := weak.Make(ui.Current())
 	l.wakeMu.Lock()
 	if l.ctx.Err() == nil {
-		l.wakeServices = c.Services()
+		l.wakeContext = c
+		l.wakeApply = apply
+		l.wakePosted = false
 	}
 	l.wakeMu.Unlock()
+	ui.OnCleanup(func() {
+		l.wakeMu.Lock()
+		defer l.wakeMu.Unlock()
+		if l.wakeContext == c {
+			l.wakeContext = weak.Pointer[ui.Context]{}
+			l.wakeApply = nil
+			l.wakePosted = false
+		}
+	})
 }
 
 func (l *liveState) wake() {
 	l.wakeMu.Lock()
-	services := l.wakeServices
-	l.wakeMu.Unlock()
-	if l.ctx.Err() == nil {
-		services.Invalidate()
+	owner := l.wakeContext
+	c := owner.Value()
+	if c == nil || l.wakePosted || l.ctx.Err() != nil {
+		l.wakeMu.Unlock()
+		return
 	}
+	l.wakePosted = true
+	l.wakeMu.Unlock()
+	c.Post(func() {
+		l.wakeMu.Lock()
+		if l.wakeContext != owner {
+			l.wakeMu.Unlock()
+			return
+		}
+		l.wakePosted = false
+		apply := l.wakeApply
+		l.wakeMu.Unlock()
+		if apply != nil && l.ctx.Err() == nil {
+			apply()
+		}
+	})
 }
 
 func (l *liveState) stopWake() {
@@ -31,7 +60,9 @@ func (l *liveState) stopWake() {
 	if l.wakeTimer != nil {
 		l.wakeTimer.Stop()
 	}
-	l.wakeServices = ui.Services{}
+	l.wakeContext = weak.Pointer[ui.Context]{}
+	l.wakeApply = nil
+	l.wakePosted = false
 }
 
 // Recovery, failed-page retry and invitation expiry are model deadlines, not

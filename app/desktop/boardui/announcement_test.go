@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -17,19 +18,15 @@ func TestCloseButtonSizesAndInteraction(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		k := boardui.Kit{Dark: dark}
 		clicks := map[string]int{}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			k.Apply(c)
-			ui.Row(c).Gap(8).Padding(16).Children(func() {
+		tt := ui.NewTester(func() {
+			k.Apply()
+			ui.Row().Style(s.Gap(8), s.Padding(16)).Children(func() {
 				for _, size := range []string{"2xs", "xs", "sm", "md"} {
-					if k.CloseButton(c.Key(size), boardui.CloseButtonProps{Size: size, Label: "Close " + size}).Clicked() {
-						clicks[size]++
-					}
+					k.CloseButton(boardui.CloseButtonProps{Size: size, Label: "Close " + size}).Key(size).OnClick(func() { clicks[size]++ })
 				}
-				if k.CloseButton(c.Key("disabled"), boardui.CloseButtonProps{Size: "xs", Label: "Disabled close", Disabled: true}).Clicked() {
-					clicks["disabled"]++
-				}
+				k.CloseButton(boardui.CloseButtonProps{Size: "xs", Label: "Disabled close", Disabled: true}).Key("disabled").OnClick(func() { clicks["disabled"]++ })
 			})
-		}, 300, 100, ui.TesterOptions{Dark: dark})
+		}, 300, 100)
 
 		for size, want := range expected {
 			a, ok := tt.AccessByRole(ui.RoleButton, "Close "+size)
@@ -57,7 +54,7 @@ func TestCloseButtonPanicsOnInvalidArgs(t *testing.T) {
 	if err := boardui.LoadFonts(); err != nil {
 		t.Fatal(err)
 	}
-	assertPanics := func(name string, view func(*ui.Context)) {
+	assertPanics := func(name string, view func()) {
 		t.Helper()
 		defer func() {
 			if recover() == nil {
@@ -67,13 +64,13 @@ func TestCloseButtonPanicsOnInvalidArgs(t *testing.T) {
 		ui.NewTester(view, 100, 100)
 	}
 	k := boardui.Kit{}
-	assertPanics("empty label", func(c *ui.Context) {
-		k.Apply(c)
-		k.CloseButton(c, boardui.CloseButtonProps{Size: "xs"})
+	assertPanics("empty label", func() {
+		k.Apply()
+		k.CloseButton(boardui.CloseButtonProps{Size: "xs"})
 	})
-	assertPanics("unknown size", func(c *ui.Context) {
-		k.Apply(c)
-		k.CloseButton(c, boardui.CloseButtonProps{Size: "lg", Label: "Close"})
+	assertPanics("unknown size", func() {
+		k.Apply()
+		k.CloseButton(boardui.CloseButtonProps{Size: "lg", Label: "Close"})
 	})
 }
 
@@ -83,39 +80,28 @@ func TestAnnouncementLayoutAndDismissLifecycle(t *testing.T) {
 	}
 	for _, dark := range []bool{false, true} {
 		k := boardui.Kit{Dark: dark}
-		open := true
+		open := ui.NewSignal(true)
 		actions := 0
 		dismissed := 0
 		closed := 0
-		present := false
 
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Width(236).Padding(0).Children(func() {
-				res := k.Announcement(c.Key("ann"), boardui.AnnouncementProps{
-					Open:        &open,
+		tt := ui.NewTester(func() {
+			k.Apply()
+			ui.Column().Style(s.Width(236), s.Padding(0)).Children(func() {
+				k.Announcement(boardui.AnnouncementProps{
+					Open:        open,
 					Title:       "What's new in v2",
 					Description: "Explore the new features and improvements.",
 					ActionLabel: "See what's new",
 					Dismissible: true,
 					CloseLabel:  "Dismiss",
+					OnAction:    func() { actions++ },
+					OnDismiss:   func() { dismissed++ },
+					OnClosed:    func() { closed++ },
 				})
-				present = res.Present
-				if res.ActionClicked {
-					actions++
-				}
-				if res.Dismissed {
-					dismissed++
-				}
-				if res.Closed {
-					closed++
-				}
 			})
-		}, 300, 260, ui.TesterOptions{Dark: dark})
+		}, 300, 260)
 
-		if !present {
-			t.Fatalf("dark=%v announcement not present", dark)
-		}
 		card, ok := tt.AccessByRole(ui.RoleRegion, "What's new in v2")
 		if !ok {
 			t.Fatalf("dark=%v announcement region missing", dark)
@@ -157,18 +143,18 @@ func TestAnnouncementLayoutAndDismissLifecycle(t *testing.T) {
 		if err := tt.Click("Dismiss"); err != nil {
 			t.Fatalf("click dismiss: %v", err)
 		}
-		if dismissed != 1 || open {
-			t.Fatalf("dismissed=%d open=%v want 1, false", dismissed, open)
+		if dismissed != 1 || open.Peek() {
+			t.Fatalf("dismissed=%d open=%v want 1, false", dismissed, open.Peek())
 		}
 		// Exit animation takes 250ms; card stays present briefly then unmounts.
 		tt.Advance(100 * time.Millisecond)
-		if !present {
-			t.Fatalf("dark=%v card unmounted before exit animation completed", dark)
+		if closed != 0 {
+			t.Fatalf("dark=%v card reported closed before the exit animation completed", dark)
 		}
 		tt.Advance(220 * time.Millisecond)
 		tt.Frame()
-		if present || closed != 1 {
-			t.Fatalf("dark=%v after exit: present=%v closed=%d want false, 1", dark, present, closed)
+		if closed != 1 {
+			t.Fatalf("dark=%v after exit: closed=%d want 1", dark, closed)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleRegion, "What's new in v2"); ok {
 			t.Fatalf("dark=%v dismissed card still in access tree", dark)
@@ -181,29 +167,23 @@ func TestAnnouncementReducedMotionAndOptionalParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := boardui.Kit{}
-	open := true
+	open := ui.NewSignal(true)
 	closed := 0
-	present := false
 
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).Width(236).Children(func() {
-			res := k.Announcement(c.Key("ann"), boardui.AnnouncementProps{
-				Open:        &open,
+	tt := ui.NewTester(func() {
+		k.Apply()
+		ui.Current().SetMotion(ui.MotionReduced)
+		ui.Column().Style(s.Width(236)).Children(func() {
+			k.Announcement(boardui.AnnouncementProps{
+				Open:        open,
 				Title:       "Title only",
 				Dismissible: true,
 				IntroDelay:  300 * time.Millisecond,
+				OnClosed:    func() { closed++ },
 			})
-			present = res.Present
-			if res.Closed {
-				closed++
-			}
 		})
-	}, 300, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	}, 300, 200)
 
-	if !present {
-		t.Fatal("title-only announcement not present")
-	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Dismiss"); !ok {
 		t.Fatal("default CloseLabel Dismiss missing")
 	}
@@ -211,8 +191,8 @@ func TestAnnouncementReducedMotionAndOptionalParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if present || closed != 1 {
-		t.Fatalf("reduced-motion dismiss did not unmount immediately: present=%v closed=%d", present, closed)
+	if _, ok := tt.AccessByRole(ui.RoleRegion, "Title only"); ok || closed != 1 {
+		t.Fatalf("reduced-motion dismiss did not unmount immediately: present=%v closed=%d", ok, closed)
 	}
 }
 
@@ -221,23 +201,18 @@ func TestAnnouncementStartsClosedNoLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	k := boardui.Kit{}
-	open := false
-	present := true
-	tt := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).Width(236).Children(func() {
-			res := k.Announcement(c.Key("ann"), boardui.AnnouncementProps{
-				Open:        &open,
+	open := ui.NewSignal(false)
+	tt := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Style(s.Width(236)).Children(func() {
+			k.Announcement(boardui.AnnouncementProps{
+				Open:        open,
 				Title:       "Hidden",
 				ActionLabel: "Open",
 				Dismissible: true,
 			})
-			present = res.Present
 		})
 	}, 300, 200)
-	if present {
-		t.Fatal("initially closed announcement reported present")
-	}
 	if _, ok := tt.AccessByRole(ui.RoleRegion, "Hidden"); ok {
 		t.Fatal("initially closed announcement rendered")
 	}

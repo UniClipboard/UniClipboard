@@ -103,9 +103,9 @@ func TestStackUIRenderCursorCardsAndControlBar(t *testing.T) {
 		ShortcutsActive: true,
 	}
 	w, h := WindowSize(DisplayCursorStack, emptySnap)
-	tt := ui.NewTester(func(c *ui.Context) {
-		Render(c, DisplayCursorStack, emptySnap, CatFrame{Mood: CatIdle, TailUp: true}, "zh", Callbacks{})
-	}, w, h)
+	tt := ui.NewTester(func() {
+		Render(DisplayCursorStack, emptySnap, CatFrame{Mood: CatIdle, TailUp: true}, "zh", Callbacks{})
+	}, float32(w), float32(h))
 	tt.Frame()
 	if !tt.HasText("等待复制…") {
 		t.Fatal("expected empty listening card text")
@@ -130,13 +130,13 @@ func TestStackUIRenderCursorCardsAndControlBar(t *testing.T) {
 	}
 	var pasted, skipped, exited bool
 	bw, bh := WindowSize(DisplayControlBar, filledSnap)
-	barTester := ui.NewTester(func(c *ui.Context) {
-		Render(c, DisplayControlBar, filledSnap, CatFrame{Mood: CatHappy}, "zh", Callbacks{
+	barTester := ui.NewTester(func() {
+		Render(DisplayControlBar, filledSnap, CatFrame{Mood: CatHappy}, "zh", Callbacks{
 			OnPaste: func() { pasted = true },
 			OnSkip:  func() { skipped = true },
 			OnExit:  func() { exited = true },
 		})
-	}, bw, bh)
+	}, float32(bw), float32(bh))
 	barTester.Frame()
 	if !barTester.HasText("alice@example.com") {
 		t.Fatal("expected top card preview in bottom control bar")

@@ -153,6 +153,7 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	screen.d.page = "devices"
 	screen.d.restartPending = true
 	screen.d.syncChannels = []syncChannel{{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "running", restart: true}}
+	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道设置已保存，请退出并重新启动桌面端以生效。") {
 		t.Fatalf("running-channel restart notice missing: %v", tt.Texts())
@@ -166,6 +167,7 @@ func TestRestartWarningButtonInGeneralSettingsAndDevices(t *testing.T) {
 	tt.Frame()
 
 	screen.d.syncChannels = []syncChannel{{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "disabled", restart: true}}
+	screen.d.publishView()
 	tt.Frame()
 	if !tt.HasText("同步渠道配置已更改，请退出并重新启动桌面端以生效。") {
 		t.Fatalf("zero-channel restart notice missing: %v", tt.Texts())

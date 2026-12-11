@@ -462,10 +462,10 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 			scroll = button.Bounds.Y + button.Bounds.H - (viewport.Y + viewport.H) + 24
 		}
 		if scroll != 0 {
-			tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, scroll)
+			tt.Scroll(ui.Point{X: viewport.X + viewport.W/2, Y: viewport.Y + viewport.H/2}, 0, scroll)
 			button = find()
 		}
-		if button.Offscreen || !viewport.Contains(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2) {
+		if button.Offscreen || !viewport.Contains(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2}) {
 			t.Fatalf("Sync button %q is outside the viewport after scrolling", label)
 		}
 		return button
@@ -500,19 +500,19 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		})
 		d.page = "settings"
 		d.settings.Value = "sync"
-		tt := ui.NewTesterWith(d.view, 1200, 920, ui.TesterOptions{})
+		tt := ui.NewTesterWith(func() { d.view() }, 1200, 920, ui.TesterOptions{})
 		clickSwitch := func(label string) {
 			t.Helper()
 			n, ok := tt.AccessByRole(ui.RoleSwitch, label)
 			if !ok {
 				t.Fatalf("missing switch %q", label)
 			}
-			tt.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 		}
 		clickEnabledButton := func(label string) {
 			t.Helper()
 			n := visibleSyncButton(tt, label)
-			tt.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+			tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 		}
 		capture := func(name string) string {
 			t.Helper()

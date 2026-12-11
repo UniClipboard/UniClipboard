@@ -20,9 +20,8 @@ import (
 // including real Kit controls and the UI event/layout engine. No native window
 // is opened. Geometry checks do not establish visual/native acceptance.
 func scenarioSidebarCollapse(t *testing.T) {
-
 	d := newFixtureDesktop(t, "history", "dark")
-	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: true})
 	proof.Capture(t, tt)
 	type sample struct {
 		Stage    string  `json:"stage"`
@@ -70,12 +69,12 @@ func scenarioSidebarCollapse(t *testing.T) {
 		if !ok {
 			t.Fatal("sidebar toggle missing")
 		}
-		tt.Press(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+		tt.Press(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2}, 0)
 		target, ok = tt.AccessByRole(ui.RoleButton, "切换侧栏")
 		if !ok {
 			t.Fatal("pressed sidebar toggle missing")
 		}
-		tt.Release(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+		tt.Release(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 	}
 	railW := float32(desktopkit.ActivityRailWidth)
 	openW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)

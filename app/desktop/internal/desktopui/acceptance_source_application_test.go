@@ -82,7 +82,6 @@ func scenarioSourceApplication(t *testing.T) {
 						continue
 					}
 					t.Run(fmt.Sprintf("%s-%s-%s-%d", skin, theme, sample.name, width), func(t *testing.T) {
-
 						d := newFixtureDesktop(t, "history", theme)
 						d.language = "zh-CN"
 						item := api.HistoryItem{ID: "source-record", Kind: "text", Origin: "remote_device", DeviceID: "remote-workstation", CreatedAt: time.Now().UnixMilli(), SourceApplication: sample.app}
@@ -96,7 +95,7 @@ func scenarioSourceApplication(t *testing.T) {
 						d.devices = append(d.devices, device{id: item.DeviceID, name: "Workstation", online: true})
 						d.selectEntry(v.id)
 						d.detailOpen = true
-						tt := ui.NewTesterWith(d.view, width, 720, ui.TesterOptions{Dark: theme == "dark"})
+						tt := ui.NewTesterWith(func() { d.view() }, float32(width), 720, ui.TesterOptions{Dark: theme == "dark"})
 						proof.Capture(t, tt)
 						var normalTimeWidth float32
 						if sample.name == "long" {
@@ -167,7 +166,6 @@ func scenarioSourceApplication(t *testing.T) {
 				}
 			}
 			t.Run(skin+"-"+theme+"-selection", func(t *testing.T) {
-
 				d := newFixtureDesktop(t, "history", theme)
 				d.language = "zh-CN"
 				a := projectHistory(api.HistoryItem{ID: "first", Kind: "text", SourceApplication: application("Example Editor", encoded.Bytes()), CreatedAt: time.Now().UnixMilli()})
@@ -178,7 +176,7 @@ func scenarioSourceApplication(t *testing.T) {
 				b.text = "Second fixture"
 				d.entries = []entry{a, b}
 				d.selectEntry(a.id)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if _, ok := tt.AccessByRole(ui.RoleGroup, "来源应用"); !ok {
 					t.Fatal("initial source missing")

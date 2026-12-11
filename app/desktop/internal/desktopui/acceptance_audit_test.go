@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -177,7 +178,8 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 				Seq: 1, Stage: "capture", Type: "receive.admitted", Status: "ok", DurationMs: 7310,
 				Meta: &engine.AuditStepMeta{ReceiveTransfer: tc.transfer},
 			}}}
-			tt := ui.NewTesterWith(d.view, tc.width, 820, ui.TesterOptions{})
+			tt := ui.NewTesterWith(func() { d.view() }, float32(tc.width), 820, ui.TesterOptions{})
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			if shotDir != "" {
 				if err := os.MkdirAll(shotDir, 0o755); err != nil {
@@ -283,7 +285,8 @@ func TestAuditSyncTargetTransportPathPills(t *testing.T) {
 				target.P2POutcome = ""
 				target.ReasonCode = result.ReasonCode
 			}
-			tt := ui.NewTesterWith(d.view, 1320, 820, ui.TesterOptions{})
+			tt := ui.NewTesterWith(func() { d.view() }, 1320, 820, ui.TesterOptions{})
+			t.Cleanup(tt.Close)
 			tt.Frame()
 			if shotDir != "" {
 				if err := os.MkdirAll(shotDir, 0o755); err != nil {
@@ -371,7 +374,7 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 			d.audit.selectedID = "trc_restart_2"
 			d.audit.detailLoadedID = "trc_restart_2"
 			d.audit.detailHistoryAvailable = false
-			d.audit.showStructured = true
+			d.auditModeValue().Set("json")
 			d.audit.detail = &engine.AuditTraceDetail{
 				Trace: d.audit.traces[1],
 				Steps: []engine.AuditStep{
@@ -405,7 +408,8 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 				},
 			}
 
-			tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1200, 820, ui.TesterOptions{Dark: theme == "dark"})
+			t.Cleanup(tt.Close)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 			// Activity Rail must expose "审计日志" and switch to the audit workspace.
@@ -433,6 +437,24 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 	}
 }
 
+func TestAuditWorkspaceRefreshesOnServiceEvent(t *testing.T) {
+	d := newFixtureDesktop(t, "audit", "light")
+	desktop := &Desktop{d: d}
+	view := ui.NewTester(desktop.View, 1280, 820)
+	t.Cleanup(view.Close)
+	waitFixtureView(t, view, func() bool { return d.audit.loaded && !d.audit.listFailed })
+	days := 7
+	if d.audit.availability.RetentionDays == days {
+		days = 90
+	}
+	if err := d.live.client.SetAuditRetention(t.Context(), days); err != nil {
+		t.Fatal(err)
+	}
+	waitFixtureView(t, view, func() bool {
+		return d.audit.availability.RetentionDays == days && view.HasText(fmt.Sprintf("保留 %d 天", days))
+	})
+}
+
 // Exercise the production audit workspace and local API with an isolated unicd.
 // The export destination stands in for the native save dialog.
 func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, client *api.Client, spin func(string, func() bool)) (string, []byte) {
@@ -449,23 +471,28 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 		exports <- exportResult{output.Bytes(), err}
 		return "audit.csv", err
 	})
-	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	tt := ui.NewTesterWith(desktop.View, 1200, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	t.Cleanup(tt.Close)
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
 	}
-	choose := func(role ui.Role, trigger, option string) {
+	choose := func(role ui.AccessRole, trigger, option string) {
 		t.Helper()
 		control, ok := tt.AccessByRole(role, trigger)
 		if !ok || control.Disabled || control.Offscreen {
 			t.Fatalf("audit control %q unavailable", trigger)
 		}
-		tt.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
-		if err := boarduiChooseMenu(tt, option); err != nil {
-			t.Fatal(err)
+		tt.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
+		for _, role := range []ui.AccessRole{ui.RoleMenuItem, ui.RoleOption} {
+			if item, ok := tt.AccessByRole(role, option); ok && !item.Disabled && !item.Offscreen {
+				tt.ClickAt(item.Bounds.Center())
+				return
+			}
 		}
+		t.Fatalf("audit option %q unavailable", option)
 	}
 	click("审计日志")
 	spin("audit workspace loaded", func() bool {
@@ -499,7 +526,7 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 	click("保存")
 	spin("retention visible", func() bool {
 		tt.Frame()
-		return !d.audit.management.retentionOpen && d.audit.availability.RetentionDays == 7 && !d.audit.loading
+		return !d.audit.management.retentionOpen.Peek() && d.audit.availability.RetentionDays == 7 && !d.audit.loading
 	})
 	choose(ui.RoleMenuButton, "管理审计日志", "清空审计日志…")
 	click("取消")
@@ -510,7 +537,7 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 	click("清空")
 	spin("clear receipt visible", func() bool {
 		tt.Frame()
-		return !d.audit.management.clearOpen && !d.audit.loading && d.audit.detail != nil && d.audit.detail.Trace.EntryType == "audit.cleared"
+		return !d.audit.management.clearOpen.Peek() && !d.audit.loading && d.audit.detail != nil && d.audit.detail.Trace.EntryType == "audit.cleared"
 	})
 	if len(d.audit.traces) != 1 || d.audit.selectedID == selected {
 		t.Fatal("cleared audit records are still visible")
@@ -674,7 +701,8 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			var copied string
 			d.copyText = func(s string) error { copied = s; return nil }
 
-			tt := ui.NewTesterWith(d.view, 1320, 820, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1320, 820, ui.TesterOptions{Dark: theme == "dark"})
+			t.Cleanup(tt.Close)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			tt.Frame()
 
@@ -720,8 +748,8 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 			if err := tt.Click("白名单 JSON"); err != nil {
 				t.Fatalf("click json mode: %v", err)
 			}
-			if !d.audit.showStructured {
-				t.Fatalf("expected showStructured=true after clicking 白名单 JSON")
+			if d.auditModeValue().Peek() != "json" {
+				t.Fatalf("expected JSON view after clicking 白名单 JSON")
 			}
 			if !tt.HasText("复制 JSON") {
 				t.Fatalf("missing copy JSON button in structured view")
@@ -729,9 +757,10 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 
 			// Verify medium split width (1080x760) & narrow single-pane (920x760)
 			if theme == "dark" {
-				d.audit.showStructured = false
+				d.auditModeValue().Set("timeline")
 				d.audit.detailOpen = false
-				tt1080 := ui.NewTesterWith(d.view, 1080, 760, ui.TesterOptions{Dark: true})
+				tt1080 := ui.NewTesterWith(func() { d.view() }, 1080, 760, ui.TesterOptions{Dark: true})
+				t.Cleanup(tt1080.Close)
 				tt1080.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 				tt1080.Frame()
 				tt1080.Frame()
@@ -743,7 +772,9 @@ func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
 					}
 				}
 
-				tt920 := ui.NewTesterWith(d.view, 920, 760, ui.TesterOptions{Dark: true})
+				tt920 := ui.NewTesterWith(func() { d.view() }, 920, 760, ui.TesterOptions{Dark: true})
+
+				t.Cleanup(tt920.Close)
 				tt920.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 				tt920.Frame()
 				tt920.Frame()
@@ -825,7 +856,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		d.audit.cacheDetail(traceA.TraceID, detailA, true)
 		d.audit.cacheDetail(traceB.TraceID, detailB, false)
 
-		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true})
+		t.Cleanup(tt.Close)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Frame()
 
@@ -891,7 +923,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		}
 		d.live.cancel()
 
-		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Frame()
 		if tt.HasText("正在加载追踪详情…") {
@@ -913,7 +946,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		d.audit.cacheDetail(traceA.TraceID, detailA, true)
 		d.audit.cacheDetail(traceB.TraceID, detailB, false)
 
-		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt := ui.NewTesterWith(func() { d.view() }, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Frame()
 		regBefore, _ := tt.AccessByRole(ui.RoleRegion, "追踪详情")
@@ -951,7 +985,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		d.audit.cacheDetail(shortTrace.TraceID, shortDet, true)
 		d.audit.cacheDetail(longTrace.TraceID, longDet, true)
 
-		tt := ui.NewTesterWith(d.view, 1080, 760, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt := ui.NewTesterWith(func() { d.view() }, 1080, 760, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		tt.Frame()
 
@@ -974,7 +1009,8 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 
 func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
 	d := newFixtureDesktop(t, "settings", "dark")
-	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(func() { d.view() }, 1200, 820, ui.TesterOptions{Dark: true})
+	t.Cleanup(tt.Close)
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	tt.Frame()
 

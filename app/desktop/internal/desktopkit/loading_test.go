@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,29 +11,29 @@ func TestSmoothLoadingAndHighlightComponents(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		var listSt ListState
 		var gridSt ListState
-		active := true
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			k.Apply(c)
-			k.SplitView(c, SplitViewProps{
-				Title:          "全部历史",
-				Subtitle:       "12",
-				SubtitleMuted:  active,
-				ToolbarLoading: active,
+		active := ui.NewSignal(true)
+		tt := ui.NewTesterWith(func() {
+			k.Apply()
+			k.SplitView(SplitViewProps{
+				Title:              "全部历史",
+				Subtitle:           "12",
+				ReadSubtitleMuted:  active.Get,
+				ReadToolbarLoading: active.Get,
 			}, func() {
-				ui.Column(c).Grow(1).Gap(8).Padding(12).Children(func() {
-					k.HighlightedText(c.Key("single"), "Desktop Alpha build 4 release", []string{"release"}, HighlightTextProps{
+				ui.Column().Style(s.Grow(1), s.Gap(8), s.Padding(12)).Children(func() {
+					k.HighlightedText("Desktop Alpha build 4 release", []string{"release"}, HighlightTextProps{
 						FontSize:   13,
 						FontWeight: 600,
 						SingleLine: true,
 					})
-					k.HighlightedText(c.Key("code"), "go test -race ./app/desktop/...", []string{"desktop"}, HighlightTextProps{
+					k.HighlightedText("go test -race ./app/desktop/...", []string{"desktop"}, HighlightTextProps{
 						FontSize:  12,
 						Monospace: true,
 						MaxLines:  3,
 						OnDark:    true,
 					})
-					k.ShimmerBox(c.Key("skel"), 8).Size(120, 18)
-					k.GroupedList(c.Key("list"), &listSt, GroupedListProps{
+					k.ShimmerBox(8).Style(s.Width(120), s.Height(18))
+					k.GroupedList(&listSt, GroupedListProps{
 						Label:  "历史条目",
 						Groups: []ListGroup{{ID: "today", Title: "今天", Count: 2}},
 						Items: []ItemListItem{
@@ -45,8 +46,8 @@ func TestSmoothLoadingAndHighlightComponents(t *testing.T) {
 								CardRow: true, Kind: KindText, Highlight: []string{"release"},
 							},
 						},
-					}).Height(140)
-					k.GroupedGrid(c.Key("grid"), &gridSt, GroupedGridProps{
+					}).Style(s.Height(140))
+					k.GroupedGrid(&gridSt, GroupedGridProps{
 						Label:  "历史网格",
 						Groups: []ListGroup{{ID: "today", Title: "今天", Count: 2}},
 						Items: []GridItem{
@@ -59,11 +60,12 @@ func TestSmoothLoadingAndHighlightComponents(t *testing.T) {
 								Kind: KindCode, Highlight: []string{"docker"},
 							},
 						},
-					}).Height(180)
+					}).Style(s.Height(180))
 				})
 			})
 		}, 920, 620, ui.TesterOptions{Dark: k.Dark})
 
+		tt.Frame()
 		if !tt.HasText("12") {
 			t.Fatalf("muted subtitle missing: %v", tt.Texts())
 		}
@@ -78,7 +80,7 @@ func TestSmoothLoadingAndHighlightComponents(t *testing.T) {
 		}
 
 		// Verify rendering cleanly settles when loading turns off.
-		active = false
+		active.Set(false)
 		tt.Frame()
 		_ = tt.Image()
 	})
@@ -119,10 +121,10 @@ func TestSingleLineTextAndListLeadingBlankLine(t *testing.T) {
 
 	layEach(t, func(t *testing.T, k Kit) {
 		var listSt ListState
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Fill().Gap(8).Padding(12).Children(func() {
-				k.GroupedList(c.Key("list"), &listSt, GroupedListProps{
+		tt := ui.NewTesterWith(func() {
+			k.Apply()
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(12)).Children(func() {
+				k.GroupedList(&listSt, GroupedListProps{
 					Label:  "历史条目",
 					Groups: []ListGroup{{ID: "today", Title: "今天", Count: 2}},
 					Items: []ItemListItem{
@@ -140,8 +142,8 @@ func TestSingleLineTextAndListLeadingBlankLine(t *testing.T) {
 							Kind:      KindText,
 						},
 					},
-				}).Height(180)
-				k.HighlightedText(c.Key("multiline"), "line1\nline2", nil, HighlightTextProps{
+				}).Style(s.Height(180))
+				k.HighlightedText("line1\nline2", nil, HighlightTextProps{
 					FontSize: 12,
 					MaxLines: 3,
 				})

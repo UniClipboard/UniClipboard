@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BurntSushi/toml"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -18,10 +19,11 @@ import (
 )
 
 type tagEditorState struct {
-	open         bool
-	owner, query string
-	highlight    int
-	color        desktopkit.TagColor
+	open      bool
+	owner     string
+	query     *ui.Signal[string]
+	highlight *ui.Signal[int]
+	color     *ui.Signal[desktopkit.TagColor]
 }
 
 var tagPalette = []desktopkit.TagColor{"orange", "blue", "green", "purple", "gray"}
@@ -30,12 +32,16 @@ func (d *viewState) openTagEditor() {
 	if d.current() == nil || d.live.busy {
 		return
 	}
-	d.tagEditor = tagEditorState{open: true, owner: d.selected, color: "orange"}
+	d.tagEditor = tagEditorState{
+		open: true, owner: d.selected, query: ui.NewSignal(""),
+		highlight: ui.NewSignal(0), color: ui.NewSignal(desktopkit.TagColor("orange")),
+	}
+	d.publishView()
 }
 
 // The shared registry owns names, counts and colors. The editor owns only one intent.
-func (d *viewState) tagSuggestions(v *entry) []desktopkit.SearchSuggestion {
-	name := strings.TrimSpace(d.tagEditor.query)
+func (d *viewState) tagSuggestions(v *entry, query string) []desktopkit.SearchSuggestion {
+	name := strings.TrimSpace(query)
 	needle := strings.ToLower(name)
 	exists := false
 	var similar, frequent []historyTag
@@ -82,89 +88,131 @@ func (d *viewState) tagSuggestions(v *entry) []desktopkit.SearchSuggestion {
 	return out
 }
 
-func (d *viewState) detailTags(c *ui.Context, k desktopkit.Kit, v *entry) {
-	if d.tagEditor.open && d.tagEditor.owner != v.id {
-		d.tagEditor = tagEditorState{}
+func (d *viewState) detailTags(k desktopkit.Kit, v *entry) {
+	revision := d.viewRevision()
+	current := func() *entry {
+		if d.selected == v.id {
+			return d.current()
+		}
+		return nil
 	}
-	busy := d.live.busy
-	showBusy := d.live.showBusy()
-	ui.Row(c).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-		for _, id := range v.tags {
-			props := desktopkit.TagProps{Color: d.tagColor(id)}
-			if tag := d.tagByID(id); tag != nil && !tag.builtin {
-				props.RemoveLabel = fmt.Sprintf(d.tr("移除 #%s"), d.tagLabel(id))
+	type chip struct {
+		id, label, removeLabel string
+		color                  desktopkit.TagColor
+	}
+	ui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+		ui.For(func() []chip {
+			revision.Get()
+			item := current()
+			if item == nil {
+				item = v
 			}
-			if k.Tag(c.Key("tag:"+id), "#"+d.tagLabel(id), props).Removed && !busy {
-				tags := slices.Clone(v.tags)
-				tags = slices.DeleteFunc(tags, func(t string) bool { return t == id })
-				d.setEntryTags(v.id, tags)
+			chips := make([]chip, 0, len(item.tags))
+			for _, id := range item.tags {
+				label := d.tagLabel(id)
+				chip := chip{id: id, label: "#" + label, color: d.tagColor(id)}
+				if tag := d.tagByID(id); tag != nil && !tag.builtin {
+					chip.removeLabel = fmt.Sprintf(d.tr("移除 #%s"), label)
+				}
+				chips = append(chips, chip)
 			}
-		}
-		if !d.tagEditor.open {
-			if k.Button(c.Key("add"), d.tr("添加标签"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Icon: desktopkit.IconAdd, Size: desktopkit.SizeSmall, Disabled: showBusy}).Clicked() {
-				d.openTagEditor()
-			}
-			return
-		}
-		editor := &d.tagEditor
-		suggestions := d.tagSuggestions(v)
-		if len(suggestions) > 0 {
-			editor.highlight = max(0, min(editor.highlight, len(suggestions)-1))
-		} else {
-			editor.highlight = -1
-		}
-		picked := -1
-		result := k.ComboField(c.Key("editor"), desktopkit.ComboFieldProps{
-			Label: d.tr("标签名"), Prefix: "#", Value: &editor.query, Highlighted: &editor.highlight,
-			Suggestions: suggestions, MaxLength: 64, AutoFocus: true, OpenAbove: true,
-			Footer:      d.tr("↑↓ 选择 · ↩ 添加 · ⇥ 颜色 · esc 关闭"),
-			CreateColor: &desktopkit.ComboFieldCreateColor{Label: d.tr("颜色"), Colors: tagPalette, Value: &editor.color},
-			OnKey: func(key desktopkit.SearchFieldKey) bool {
-				switch key.Key {
-				case ui.KeyDown, ui.KeyUp:
-					if len(suggestions) > 0 {
-						step := 1
-						if key.Key == ui.KeyUp {
-							step = -1
-						}
-						editor.highlight = (editor.highlight + step + len(suggestions)) % len(suggestions)
+			return chips
+		}, func(tag chip) chip { return tag }, func(tag chip) {
+			k.Tag(tag.label, desktopkit.TagProps{
+				Color: tag.color, RemoveLabel: tag.removeLabel,
+				OnRemove: func() {
+					if item := current(); item != nil && !d.live.busy {
+						tags := slices.DeleteFunc(slices.Clone(item.tags), func(id string) bool { return id == tag.id })
+						d.setEntryTags(item.id, tags)
+						d.live.wake()
+						d.publishView()
 					}
-					return true
-				case ui.KeyEnter:
-					if editor.highlight >= 0 && editor.highlight < len(suggestions) && !busy {
-						d.pickTag(v, suggestions[editor.highlight], editor.color)
+				},
+			}).Key("tag:" + tag.id)
+		})
+		ui.Show(func() bool {
+			revision.Get()
+			return d.tagEditor.open && d.tagEditor.owner == v.id
+		}, func() {
+			d.mountTagEditor(k, current)
+		}, func() {
+			k.Button(d.tr("添加标签"), desktopkit.ButtonProps{
+				Variant: desktopkit.Subtle, Icon: desktopkit.IconAdd, Size: desktopkit.SizeSmall,
+			}).Key("add").Disabled(func() bool {
+				revision.Get()
+				return d.live.showBusy()
+			}).OnClick(d.openTagEditor)
+		})
+	})
+}
+
+func (d *viewState) mountTagEditor(k desktopkit.Kit, current func() *entry) {
+	editor := d.tagEditor
+	suggestions := ui.NewMemoFunc(func() []desktopkit.SearchSuggestion {
+		d.viewRevision().Get()
+		if item := current(); item != nil {
+			return d.tagSuggestions(item, editor.query.Get())
+		}
+		return nil
+	}, slices.Equal)
+	ui.Watch(func() int { return len(suggestions.Get()) }, func(n, _ int) {
+		editor.highlight.Set(min(max(0, editor.highlight.Peek()), n-1))
+	})
+	dismiss := func() {
+		if d.tagEditor.query == editor.query && d.tagEditor.open {
+			d.tagEditor.open = false
+			d.publishView()
+		}
+	}
+	pick := func(index int) {
+		items := suggestions.Peek()
+		if item := current(); item != nil && d.tagEditor.query == editor.query && !d.live.busy && index >= 0 && index < len(items) {
+			d.pickTag(item, items[index], editor.color.Peek())
+			d.live.wake()
+			d.publishView()
+		}
+	}
+	k.ComboField(desktopkit.ComboFieldProps{
+		Label: d.tr("标签名"), Prefix: "#", Value: editor.query, Highlighted: editor.highlight,
+		ReadSuggestions: suggestions.Get, MaxLength: 64, AutoFocus: true, OpenAbove: true,
+		Footer:      d.tr("↑↓ 选择 · ↩ 添加 · ⇥ 颜色 · esc 关闭"),
+		CreateColor: &desktopkit.ComboFieldCreateColor{Label: d.tr("颜色"), Colors: tagPalette, Value: editor.color},
+		OnChange:    func() { editor.highlight.Set(0) },
+		OnDismiss:   dismiss,
+		OnSelect:    pick,
+		OnKey: func(key desktopkit.SearchFieldKey) bool {
+			items := suggestions.Peek()
+			index := editor.highlight.Peek()
+			switch key.Key {
+			case ui.KeyDown, ui.KeyUp:
+				if len(items) > 0 {
+					step := 1
+					if key.Key == ui.KeyUp {
+						step = -1
 					}
-					return true
-				case ui.KeyTab:
-					if editor.highlight >= 0 && suggestions[editor.highlight].Create {
-						at := slices.Index(tagPalette, editor.color)
-						step := 1
-						if key.Shift() {
-							step = -1
-						}
-						editor.color = tagPalette[(at+step+len(tagPalette))%len(tagPalette)]
-						return true
+					editor.highlight.Set((index + step + len(items)) % len(items))
+				}
+				return true
+			case ui.KeyEnter:
+				pick(index)
+				return true
+			case ui.KeyTab:
+				if index >= 0 && index < len(items) && items[index].Create {
+					at := slices.Index(tagPalette, editor.color.Peek())
+					step := 1
+					if key.Shift() {
+						step = -1
 					}
-				case ui.KeyEscape:
-					editor.open = false
+					editor.color.Set(tagPalette[(at+step+len(tagPalette))%len(tagPalette)])
 					return true
 				}
-				return false
-			},
-		})
-
-		if result.Edited {
-			editor.highlight = 0
-		}
-		if result.Selected >= 0 {
-			picked = result.Selected
-		}
-		if picked >= 0 && picked < len(suggestions) && !busy {
-			d.pickTag(v, suggestions[picked], editor.color)
-		} else if result.Dismissed {
-			editor.open = false
-		}
-	})
+			case ui.KeyEscape:
+				dismiss()
+				return true
+			}
+			return false
+		},
+	}).Element.Key("editor")
 }
 
 func (d *viewState) pickTag(v *entry, s desktopkit.SearchSuggestion, color desktopkit.TagColor) {

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -309,12 +310,12 @@ type CompiledSpec struct {
 	CueScenes                  []CueSceneSpec
 	CueTransitions             []CueTransitionSpec
 	CueMorphs                  []CueMorphSpec
-	LightCueBackdrop           ui.Color
-	DarkCueBackdrop            ui.Color
-	ControlHeightRoles         map[ui.Role]bool
-	TextBleedRoles             map[ui.Role]bool
-	ContrastRoles              map[ui.Role]bool
-	IconSizeContainerRoles     map[ui.Role]bool
+	LightCueBackdrop           style.Color
+	DarkCueBackdrop            style.Color
+	ControlHeightRoles         map[ui.AccessRole]bool
+	TextBleedRoles             map[ui.AccessRole]bool
+	ContrastRoles              map[ui.AccessRole]bool
+	IconSizeContainerRoles     map[ui.AccessRole]bool
 }
 
 // LoadDir loads, parses, compiles, and validates all declarative specs in dir.
@@ -398,8 +399,8 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 	return compiled, nil
 }
 
-func parseRoleSet(field string, names []string) (map[ui.Role]bool, error) {
-	out := make(map[ui.Role]bool, len(names))
+func parseRoleSet(field string, names []string) (map[ui.AccessRole]bool, error) {
+	out := make(map[ui.AccessRole]bool, len(names))
 	for _, raw := range names {
 		r, ok := ParseRole(raw)
 		if !ok {
@@ -700,38 +701,38 @@ func (c *CompiledSpec) CueSceneByID(id string) (CueSceneSpec, bool) {
 	return CueSceneSpec{}, false
 }
 
-func validateCues(f CuesFile) (ui.Color, ui.Color, error) {
+func validateCues(f CuesFile) (style.Color, style.Color, error) {
 	if f.Version != 1 {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: unsupported cues.toml version %d", f.Version)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: unsupported cues.toml version %d", f.Version)
 	}
 	lightBg, darkBg, err := validateCueProfile(f.CapsuleProfile)
 	if err != nil {
-		return ui.Color{}, ui.Color{}, err
+		return style.Color{}, style.Color{}, err
 	}
 	if len(f.Cues) == 0 {
-		return ui.Color{}, ui.Color{}, errors.New("SPEC_TAMPERED: cues.toml must register at least one cue scene")
+		return style.Color{}, style.Color{}, errors.New("SPEC_TAMPERED: cues.toml must register at least one cue scene")
 	}
 	validTokens := cue.ColorTokenNames()
 	seenIDs := make(map[string]bool, len(f.Cues))
 	for _, sc := range f.Cues {
 		if err := validateCueScene(sc, validTokens, seenIDs); err != nil {
-			return ui.Color{}, ui.Color{}, err
+			return style.Color{}, style.Color{}, err
 		}
 	}
 	for _, tr := range f.Transitions {
 		if tr.ID == "" || tr.Scene == "" || tr.Action == "" {
-			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue transition missing id/scene/action: %+v", tr)
+			return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: cue transition missing id/scene/action: %+v", tr)
 		}
 		if !tr.ZeroBoundsShift || !tr.ZeroPixelDiffOutside {
-			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue transition %s must enforce zero_bounds_shift and zero_pixel_diff_outside", tr.ID)
+			return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: cue transition %s must enforce zero_bounds_shift and zero_pixel_diff_outside", tr.ID)
 		}
 	}
 	for _, m := range f.Morphs {
 		if m.ID == "" || m.Scene == "" || m.ToolbarNameKey == "" || m.DismissNameKey == "" {
-			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue morph missing required metadata: %+v", m)
+			return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: cue morph missing required metadata: %+v", m)
 		}
 		if len(m.Keyframes) < 3 {
-			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue morph %s must specify at least 3 keyframes", m.ID)
+			return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: cue morph %s must specify at least 3 keyframes", m.ID)
 		}
 	}
 	return lightBg, darkBg, nil
@@ -777,68 +778,68 @@ func validateCueControl(sceneID string, ctrl CueControlSpec, validTokens []strin
 	return nil
 }
 
-func validateCueProfile(p CueCapsuleProfile) (ui.Color, ui.Color, error) {
+func validateCueProfile(p CueCapsuleProfile) (style.Color, style.Color, error) {
 	if math.Abs(float64(p.PillHeightDIP-cue.PillHeight)) > 0.01 {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: capsule_profile.pill_height_dip=%.2f must equal cue.PillHeight (%d)", p.PillHeightDIP, cue.PillHeight)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: capsule_profile.pill_height_dip=%.2f must equal cue.PillHeight (%d)", p.PillHeightDIP, cue.PillHeight)
 	}
 	if p.PillHeightToleranceDIP < 0 || p.PillHeightToleranceDIP > MaxLegalCueHeightToleranceDIP {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: pill_height_tolerance_dip=%.2f outside [0, %.2f]", p.PillHeightToleranceDIP, MaxLegalCueHeightToleranceDIP)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: pill_height_tolerance_dip=%.2f outside [0, %.2f]", p.PillHeightToleranceDIP, MaxLegalCueHeightToleranceDIP)
 	}
 	if p.PillMinWidthDIP <= 0 || p.PillMaxWidthDIP <= p.PillMinWidthDIP {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: invalid pill width bounds [%.1f, %.1f]", p.PillMinWidthDIP, p.PillMaxWidthDIP)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: invalid pill width bounds [%.1f, %.1f]", p.PillMinWidthDIP, p.PillMaxWidthDIP)
 	}
 	if math.Abs(float64(p.PrimaryButtonHeightDIP-cue.PrimaryButtonHeight)) > 0.01 {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: primary_button_height_dip=%.2f must equal cue.PrimaryButtonHeight (%d)", p.PrimaryButtonHeightDIP, cue.PrimaryButtonHeight)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: primary_button_height_dip=%.2f must equal cue.PrimaryButtonHeight (%d)", p.PrimaryButtonHeightDIP, cue.PrimaryButtonHeight)
 	}
 	if math.Abs(float64(p.CircularButtonSizeDIP-cue.CircularButtonSize)) > 0.01 {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: circular_button_size_dip=%.2f must equal cue.CircularButtonSize (%d)", p.CircularButtonSizeDIP, cue.CircularButtonSize)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: circular_button_size_dip=%.2f must equal cue.CircularButtonSize (%d)", p.CircularButtonSizeDIP, cue.CircularButtonSize)
 	}
 	if p.ControlSizeToleranceDIP < 0 || p.ControlSizeToleranceDIP > MaxLegalCueControlToleranceDIP {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: control_size_tolerance_dip=%.2f outside [0, %.2f]", p.ControlSizeToleranceDIP, MaxLegalCueControlToleranceDIP)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: control_size_tolerance_dip=%.2f outside [0, %.2f]", p.ControlSizeToleranceDIP, MaxLegalCueControlToleranceDIP)
 	}
 	if math.Abs(float64(p.DividerHeightDIP-cue.DividerHeight)) > 0.01 || p.DividerWidthDIP <= 0 {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: divider size %.1fx%.1f must match 1x%d", p.DividerWidthDIP, p.DividerHeightDIP, cue.DividerHeight)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: divider size %.1fx%.1f must match 1x%d", p.DividerWidthDIP, p.DividerHeightDIP, cue.DividerHeight)
 	}
 	if p.AlignCenterYTolerance < 0 || p.AlignCenterYTolerance > MaxLegalCueAlignToleranceDIP {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: align_center_y_tolerance_dip=%.2f outside [0, %.2f]", p.AlignCenterYTolerance, MaxLegalCueAlignToleranceDIP)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: align_center_y_tolerance_dip=%.2f outside [0, %.2f]", p.AlignCenterYTolerance, MaxLegalCueAlignToleranceDIP)
 	}
 	if p.MinControlGapDIP < MinLegalCueControlGapDIP {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: min_control_gap_dip=%.2f below legal minimum %.2f", p.MinControlGapDIP, MinLegalCueControlGapDIP)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: min_control_gap_dip=%.2f below legal minimum %.2f", p.MinControlGapDIP, MinLegalCueControlGapDIP)
 	}
 	if p.InteriorColorTolRGB < 0 || p.InteriorColorTolRGB > MaxLegalCueColorToleranceRGB {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: interior_color_tolerance_rgb=%d outside [0, %d]", p.InteriorColorTolRGB, MaxLegalCueColorToleranceRGB)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: interior_color_tolerance_rgb=%d outside [0, %d]", p.InteriorColorTolRGB, MaxLegalCueColorToleranceRGB)
 	}
 	if p.CornerMaxOpaqueAlpha > MaxLegalCueCornerOpaqueAlpha {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: corner_max_opaque_alpha=%d exceeds legal max %d", p.CornerMaxOpaqueAlpha, MaxLegalCueCornerOpaqueAlpha)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: corner_max_opaque_alpha=%d exceeds legal max %d", p.CornerMaxOpaqueAlpha, MaxLegalCueCornerOpaqueAlpha)
 	}
 	if p.BottomShadowTailMaxA > MaxLegalCueBottomShadowAlpha {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: bottom_shadow_tail_max_alpha=%d exceeds legal max %d", p.BottomShadowTailMaxA, MaxLegalCueBottomShadowAlpha)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: bottom_shadow_tail_max_alpha=%d exceeds legal max %d", p.BottomShadowTailMaxA, MaxLegalCueBottomShadowAlpha)
 	}
 	if p.TextContrastMin < MinLegalCueTextContrastRatio {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: text_contrast_min=%.2f below legal minimum %.2f", p.TextContrastMin, MinLegalCueTextContrastRatio)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: text_contrast_min=%.2f below legal minimum %.2f", p.TextContrastMin, MinLegalCueTextContrastRatio)
 	}
 	if p.IconContrastMin < MinLegalCueIconContrastRatio {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: icon_contrast_min=%.2f below legal minimum %.2f", p.IconContrastMin, MinLegalCueIconContrastRatio)
+		return style.Color{}, style.Color{}, fmt.Errorf("SPEC_TAMPERED: icon_contrast_min=%.2f below legal minimum %.2f", p.IconContrastMin, MinLegalCueIconContrastRatio)
 	}
 	lightBg, err := parseHexColor(p.LightBackdropHex)
 	if err != nil {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("cues.toml: invalid light_backdrop_hex %q: %w", p.LightBackdropHex, err)
+		return style.Color{}, style.Color{}, fmt.Errorf("cues.toml: invalid light_backdrop_hex %q: %w", p.LightBackdropHex, err)
 	}
 	darkBg, err := parseHexColor(p.DarkBackdropHex)
 	if err != nil {
-		return ui.Color{}, ui.Color{}, fmt.Errorf("cues.toml: invalid dark_backdrop_hex %q: %w", p.DarkBackdropHex, err)
+		return style.Color{}, style.Color{}, fmt.Errorf("cues.toml: invalid dark_backdrop_hex %q: %w", p.DarkBackdropHex, err)
 	}
 	return lightBg, darkBg, nil
 }
 
-func parseHexColor(s string) (ui.Color, error) {
+func parseHexColor(s string) (style.Color, error) {
 	hex := strings.TrimPrefix(strings.TrimSpace(s), "#")
 	if len(hex) != 6 {
-		return ui.Color{}, errors.New("expected 6-digit hex color")
+		return style.Color{}, errors.New("expected 6-digit hex color")
 	}
 	v, err := strconv.ParseUint(hex, 16, 32)
 	if err != nil {
-		return ui.Color{}, err
+		return style.Color{}, err
 	}
-	return ui.RGB(uint8((v>>16)&0xff), uint8((v>>8)&0xff), uint8(v&0xff)), nil
+	return style.RGB(uint8((v>>16)&0xff), uint8((v>>8)&0xff), uint8(v&0xff)), nil
 }

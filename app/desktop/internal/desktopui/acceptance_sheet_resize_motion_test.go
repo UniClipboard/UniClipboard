@@ -30,21 +30,27 @@ func scenarioSheetResizeMotion(t *testing.T) {
 	}
 	var samples []sample
 	dir := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS")
-	t.Cleanup(func() {
-		b, err := json.MarshalIndent(samples, "", "  ")
-		if err == nil {
-			err = os.WriteFile(filepath.Join(dir, "sheet-resize-motion.json"), append(b, '\n'), 0644)
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
 		}
-		if err != nil {
-			t.Error(err)
-		}
-	})
+		t.Cleanup(func() {
+			b, err := json.MarshalIndent(samples, "", "  ")
+			if err == nil {
+				err = os.WriteFile(filepath.Join(dir, "sheet-resize-motion.json"), append(b, '\n'), 0o644)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		})
+	}
 	for _, theme := range []string{"dark", "light"} {
 		for _, reduced := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/reduced-%t", theme, reduced), func(t *testing.T) {
-
-				d := openFixtureDesktop(t, "history", fixtures.Desktop(theme)).d
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: reduced}})
+				desktop := openFixtureDesktop(t, "history", fixtures.Desktop(theme))
+				d := desktop.d
+				tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: reduced}})
+				t.Cleanup(tt.Close)
 				click := func(label string) {
 					t.Helper()
 					if err := tt.Click(label); err != nil {
@@ -54,6 +60,13 @@ func scenarioSheetResizeMotion(t *testing.T) {
 				invite := func() {
 					t.Helper()
 					click("添加设备")
+					tt.Advance(350 * time.Millisecond)
+					// Establish the same populated QR state before measuring each opening.
+					if d.inviteCode == "" && !d.live.busy {
+						click("刷新")
+					}
+					waitFixtureView(t, tt, func() bool { return d.inviteCode != "" && !d.live.busy })
+					tt.Advance(350 * time.Millisecond)
 				}
 				read := func(step string) ui.Rect {
 					t.Helper()
@@ -63,9 +76,12 @@ func scenarioSheetResizeMotion(t *testing.T) {
 					}
 					r := n.Bounds
 					if math.Abs(float64(r.X+r.W/2-550)) > 1 || math.Abs(float64(r.Y+r.H/2-360)) > 1 {
-						t.Fatalf("sheet resize lost the viewport center: %+v", r)
+						t.Fatalf("sheet resize lost the viewport center at %s: %+v", step, r)
 					}
 					samples = append(samples, sample{theme, reduced, step, r})
+					if dir == "" {
+						return r
+					}
 					f, err := os.Create(filepath.Join(dir, fmt.Sprintf("resize-%s-%t-%s.png", theme, reduced, step)))
 					if err != nil {
 						t.Fatal(err)
@@ -99,7 +115,6 @@ func scenarioSheetResizeMotion(t *testing.T) {
 				}
 				click("设备, 2")
 				invite()
-				tt.Advance(350 * time.Millisecond)
 				compact := read("compact")
 				click("跨网或命令行配对？改用完整票据 →")
 				tt.Advance(64 * time.Millisecond)
@@ -137,9 +152,8 @@ func scenarioSheetResizeMotion(t *testing.T) {
 					t.Fatal("sheet retained after dismissal during resize")
 				}
 				invite()
-				tt.Advance(350 * time.Millisecond)
 				if final := read("reopened"); final != compact {
-					t.Fatal("sheet task leaked across close/reopen")
+					t.Fatalf("sheet task leaked across close/reopen: %+v -> %+v", compact, final)
 				}
 				tt.Key(0, ui.KeyEscape)
 				tt.Advance(350 * time.Millisecond)

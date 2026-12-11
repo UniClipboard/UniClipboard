@@ -20,9 +20,9 @@ func TestAccessibilityStagePendingAndGranted(t *testing.T) {
 				Enter:                   func() { entered++ },
 			}
 
-			pending := ui.NewTesterWith(func(c *ui.Context) {
-				Render(c, Model{Stage: "accessibility"}, &fields, actions)
-			}, size[0], size[1], ui.TesterOptions{Dark: dark})
+			pending := ui.NewTesterWith(func() {
+				Render(Model{Stage: "accessibility"}, &fields, actions)
+			}, float32(size[0]), float32(size[1]), ui.TesterOptions{Dark: dark})
 
 			if _, ok := pending.AccessByRole(ui.RoleText, "开启自动粘贴"); !ok {
 				t.Fatalf("size=%v dark=%v missing pending heading", size, dark)
@@ -43,9 +43,9 @@ func TestAccessibilityStagePendingAndGranted(t *testing.T) {
 				t.Fatalf("skipped = %d, want 1", skipped)
 			}
 
-			granted := ui.NewTesterWith(func(c *ui.Context) {
-				Render(c, Model{Stage: "accessibility", AccessibilityGranted: true}, &fields, actions)
-			}, size[0], size[1], ui.TesterOptions{Dark: dark})
+			granted := ui.NewTesterWith(func() {
+				Render(Model{Stage: "accessibility", AccessibilityGranted: true}, &fields, actions)
+			}, float32(size[0]), float32(size[1]), ui.TesterOptions{Dark: dark})
 
 			if _, ok := granted.AccessByRole(ui.RoleText, "已准备就绪"); !ok {
 				t.Fatalf("size=%v dark=%v missing granted heading", size, dark)
@@ -60,9 +60,9 @@ func TestAccessibilityStagePendingAndGranted(t *testing.T) {
 				t.Fatalf("entered = %d, want 1", entered)
 			}
 
-			entering := ui.NewTesterWith(func(c *ui.Context) {
-				Render(c, Model{Stage: "accessibility", Entering: true}, &fields, actions)
-			}, size[0], size[1], ui.TesterOptions{Dark: dark})
+			entering := ui.NewTesterWith(func() {
+				Render(Model{Stage: "accessibility", Entering: true}, &fields, actions)
+			}, float32(size[0]), float32(size[1]), ui.TesterOptions{Dark: dark})
 			if _, ok := entering.AccessByRole(ui.RoleText, "正在启动应用…"); !ok {
 				t.Fatalf("size=%v dark=%v missing starting feedback while entering", size, dark)
 			}
@@ -79,54 +79,46 @@ func TestFloatingGuideHUDRenderAndActions(t *testing.T) {
 			Return: func() { returned++ },
 		}
 
-		rightView := ui.NewTesterWith(func(c *ui.Context) {
-			RenderAccessibilityGuide(c, GuideModel{
-				DockSide: GuideDockRight,
-				AppPath:  "/Applications/Unic.app",
-			}, actions)
+		model := ui.NewSignal(GuideModel{DockSide: GuideDockRight, AppPath: "/Applications/Unic.app"})
+		view := ui.NewTesterWith(func() {
+			renderAccessibilityGuide(model.Get, actions)
 		}, guidePanelWidth, guidePanelHeight, ui.TesterOptions{Dark: dark})
+		t.Cleanup(view.Close)
 
-		if _, ok := rightView.AccessByRole(ui.RoleText, "拖入左侧列表"); !ok {
+		if _, ok := view.AccessByRole(ui.RoleText, "拖入左侧列表"); !ok {
 			t.Fatalf("dark=%v missing right-dock title", dark)
 		}
-		if _, ok := rightView.AccessByRole(ui.RoleText, "按住拖进左侧"); !ok {
+		if _, ok := view.AccessByRole(ui.RoleText, "按住拖进左侧"); !ok {
 			t.Fatalf("dark=%v missing right-dock hint", dark)
 		}
-		if err := rightView.Click("跳过"); err != nil {
+		if err := view.Click("跳过"); err != nil {
 			t.Fatalf("dark=%v click skip: %v", dark, err)
 		}
 		if skipped != 1 {
 			t.Fatalf("skipped = %d, want 1", skipped)
 		}
-		if err := rightView.Click("关闭"); err != nil {
+		if err := view.Click("关闭"); err != nil {
 			t.Fatalf("dark=%v click close: %v", dark, err)
 		}
 		if closed != 1 {
 			t.Fatalf("closed = %d, want 1", closed)
 		}
 
-		leftView := ui.NewTesterWith(func(c *ui.Context) {
-			RenderAccessibilityGuide(c, GuideModel{
-				DockSide: GuideDockLeft,
-				AppPath:  "/Applications/Unic.app",
-			}, actions)
-		}, guidePanelWidth, guidePanelHeight, ui.TesterOptions{Dark: dark})
-
-		if _, ok := leftView.AccessByRole(ui.RoleText, "拖入右侧列表"); !ok {
+		state := model.Peek()
+		state.DockSide = GuideDockLeft
+		model.Set(state)
+		view.Frame()
+		if _, ok := view.AccessByRole(ui.RoleText, "拖入右侧列表"); !ok {
 			t.Fatalf("dark=%v missing left-dock title", dark)
 		}
 
-		grantedView := ui.NewTesterWith(func(c *ui.Context) {
-			RenderAccessibilityGuide(c, GuideModel{
-				DockSide: GuideDockRight,
-				Granted:  true,
-			}, actions)
-		}, guidePanelWidth, guidePanelHeight, ui.TesterOptions{Dark: dark})
-
-		if _, ok := grantedView.AccessByRole(ui.RoleText, "已开启"); !ok {
+		state.Granted = true
+		model.Set(state)
+		view.Frame()
+		if _, ok := view.AccessByRole(ui.RoleText, "已开启"); !ok {
 			t.Fatalf("dark=%v missing granted HUD title", dark)
 		}
-		if err := grantedView.Click("返回 Unic"); err != nil {
+		if err := view.Click("返回 Unic"); err != nil {
 			t.Fatalf("dark=%v click return: %v", dark, err)
 		}
 		if returned != 1 {
@@ -263,8 +255,8 @@ func TestScreenAccessibilityDismissedAllowsRetry(t *testing.T) {
 
 	fields := Fields{}
 	retried := 0
-	view := ui.NewTesterWith(func(c *ui.Context) {
-		Render(c, screen.model, &fields, Actions{StartAccessibilityGuide: func() { retried++ }, SkipAccessibility: func() {}})
+	view := ui.NewTesterWith(func() {
+		Render(screen.model, &fields, Actions{StartAccessibilityGuide: func() { retried++ }, SkipAccessibility: func() {}})
 	}, 780, 540, ui.TesterOptions{})
 	if _, ok := view.AccessByRole(ui.RoleText, "未开启"); !ok {
 		t.Fatal("expected 未开启 status pill after closing guide without grant")

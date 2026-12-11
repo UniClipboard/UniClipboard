@@ -4,24 +4,25 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type layTokens struct {
-	Window     ui.Color // window background behind panes
-	View       ui.Color // list/content background
-	Card       ui.Color // raised group / card fill
-	CardStroke ui.Color // hairline around cards
-	Border     ui.Color // dividers
-	Shade      ui.Color // quiet fill (tiles, badges, hover)
-	Hover      ui.Color
-	Fg         ui.Color
-	Fg2        ui.Color
-	Fg3        ui.Color
-	Accent     ui.Color
-	Code       ui.Color // dark code card
-	Header     ui.Color // toolbar band
-	Detail     ui.Color // detail pane background
+	Window     style.Color // window background behind panes
+	View       style.Color // list/content background
+	Card       style.Color // raised group / card fill
+	CardStroke style.Color // hairline around cards
+	Border     style.Color // dividers
+	Shade      style.Color // quiet fill (tiles, badges, hover)
+	Hover      style.Color
+	Fg         style.Color
+	Fg2        style.Color
+	Fg3        style.Color
+	Accent     style.Color
+	Code       style.Color // dark code card
+	Header     style.Color // toolbar band
+	Detail     style.Color // detail pane background
 }
 
 func (k Kit) layTok() layTokens {
@@ -35,8 +36,7 @@ func (k Kit) layTok() layTokens {
 }
 
 // layStatusColor is the colour of a status dot / status text.
-func (k Kit) layStatusColor(t StatusTone) ui.Color {
-
+func (k Kit) layStatusColor(t StatusTone) style.Color {
 	switch t {
 	case StatusPositive:
 		return k.Color("notification-success-foreground")
@@ -53,7 +53,6 @@ func (k Kit) layStatusColor(t StatusTone) ui.Color {
 
 // layRadius is the corner radius of cards and groups.
 func (k Kit) layRadius() float32 {
-
 	return 12
 }
 
@@ -94,11 +93,11 @@ func ToolbarLayout(c *ui.Context, contentScale, sidebarWidth float32, hasHostTra
 
 // ToolbarLayoutWithHost computes toolbar width metrics accounting for leading and trailing host window controls.
 func ToolbarLayoutWithHost(c *ui.Context, contentScale, sidebarWidth, hostLeadingW, hostTrailingW float32) ToolbarMetrics {
-	w, _ := c.Size()
+	w := c.Size().Get().Width
 	if contentScale > 0 {
 		w /= contentScale
 	}
-	caption := c.TitleBar()
+	caption := c.TitleBar().Get()
 	integratedCaption := runtime.GOOS == "darwin" && caption.Left > 0
 	contentW := max(0, w-sidebarWidth)
 	padLeft := float32(16)
@@ -128,12 +127,16 @@ type SplitViewProps struct {
 	// text after it, e.g. the item count. ToolbarLabel sets the accessible label of
 	// the toolbar itself (defaults to Title when empty).
 	Title, Subtitle, ToolbarLabel string
+	ReadSubtitle                  func() string
+	ReadTitle                     func() string
 	// SubtitleMuted softly dims Subtitle during a slow foreground refresh instead of
 	// blanking it out and causing header flicker.
-	SubtitleMuted bool
+	SubtitleMuted     bool
+	ReadSubtitleMuted func() bool
 	// ToolbarLoading draws a subtle 2-DIP indeterminate progress hairline along the
 	// bottom edge of the toolbar while a slow query is in flight.
-	ToolbarLoading bool
+	ToolbarLoading     bool
+	ReadToolbarLoading func() bool
 	// TitleLeading holds navigation controls immediately before the heading.
 	TitleLeading func()
 	// ActivityRail renders a persistent leading workspace rail below a full-width
@@ -155,9 +158,9 @@ type SplitViewProps struct {
 	// SidebarHeader holds navigation in the top band above the sidebar body.
 	// With leading host controls, it uses the adjacent content toolbar.
 	SidebarHeader func()
-	// SidebarHidden is the hidden state of the sidebar; the toggle flips it. Nil keeps the
-	// sidebar always shown and draws no toggle.
-	SidebarHidden *bool
+	// SidebarHidden reads the sidebar state. Nil keeps the sidebar visible and omits the toggle.
+	SidebarHidden   func() bool
+	OnSidebarHidden func(bool)
 	// SidebarOverlay shows the expanded sidebar over the content, without taking column width.
 	SidebarOverlay bool
 	// SidebarToggleLabel names the action the toggle performs now ("Hide sidebar" ...);
@@ -171,7 +174,8 @@ type SplitViewProps struct {
 	SearchCentered bool
 	// SearchTakeover expands Search across the narrow toolbar band while keeping host
 	// caption controls pinned at the trailing edge.
-	SearchTakeover bool
+	SearchTakeover     bool
+	ReadSearchTakeover func() bool
 	// SearchCloseLabel names the collapse button shown beside Search during SearchTakeover.
 	SearchCloseLabel string
 	// OnSearchClose is invoked when the SearchTakeover collapse button is clicked.
@@ -189,14 +193,15 @@ type SplitViewProps struct {
 	HostLeadingWidth, HostTrailingWidth float32
 	// DetailOpen is the explicit detail navigation: below SinglePaneWidth the list and the
 	// detail share one pane and a back button (labelled BackLabel) closes the detail. Pass the
-	// same pointer to the Panes. Nil disables the adaptive behaviour.
-	DetailOpen *bool
-	BackLabel  string
+	// same reader to the Panes. Nil disables the adaptive behaviour.
+	DetailOpen   func() bool
+	BackLabel    string
+	OnDetailBack func()
 	// Drawer renders a full-height global inspector drawer anchored to the trailing window
 	// edge (covering the titlebar region cleanly without reflowing the body).
 	// Set DrawerInset > 0 (e.g. 8) for a floating inset full-height card (D1-b).
 	Drawer       func()
-	DrawerOpen   bool
+	DrawerOpen   func() bool
 	DrawerLabel  string
 	DrawerWidth  float32
 	DrawerInset  float32
@@ -205,8 +210,11 @@ type SplitViewProps struct {
 
 // TitleBarHeight returns the exact height of the SplitView's top band so a full-height
 // global drawer can align its own top bar seam with the main window toolbar.
-func (k Kit) TitleBarHeight(c *ui.Context) float32 {
-	caption := c.TitleBar()
+func (k Kit) TitleBarHeight() float32 {
+	return splitTitleBarHeight(ui.Current().TitleBar().Get())
+}
+
+func splitTitleBarHeight(caption ui.TitleBar) float32 {
 	h := float32(52)
 	if runtime.GOOS == "darwin" && caption.Left > 0 {
 		h = max(h, caption.Height)
@@ -214,717 +222,741 @@ func (k Kit) TitleBarHeight(c *ui.Context) float32 {
 	return h
 }
 
-// SplitViewResult is the element plus the toolbar interactions of the frame.
-type SplitViewResult struct {
-	ui.Element
-	// SidebarToggled is true on the frame the toggle was activated (the pointer is already flipped).
-	SidebarToggled bool
+// SplitView is the adaptive window layout for the sidebar, toolbar and workspace.
+type splitToolbarMode struct {
+	docked, integrated, takeover, drawer, detail bool
+	compact, narrow                              bool
 }
 
-type drawerPresentation struct {
-	initialized bool
-	present     bool
+// splitLayout shares window measurements and animation state across the
+// toolbar, sidebar, and workspace mounted by one SplitView.
+type splitLayout struct {
+	kit     Kit
+	props   SplitViewProps
+	tokens  layTokens
+	context *ui.Context
+	body    func()
+
+	unifiedTop, railFrame, sidebarOverlay        bool
+	sidebarWidth                                 float32
+	dockedWidth, overlayProgress, drawerProgress func() float32
+	trailingOpacity                              style.Attr
 }
 
-// SplitView is the adaptive window layout: a sidebar beside the content whose toolbar band
-func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewResult {
-	t := k.layTok()
-	caption := c.TitleBar()
-	integratedCaption := runtime.GOOS == "darwin" && caption.Left > 0
-	headerHeight := float32(52)
-	if integratedCaption {
-		headerHeight = max(headerHeight, caption.Height)
+func (k Kit) SplitView(p SplitViewProps, body func()) ui.Element {
+	layout := &splitLayout{
+		kit: k, props: p, tokens: k.layTok(), context: ui.Current(), body: body,
+		unifiedTop:     p.ActivityRail != nil,
+		railFrame:      p.ActivityRail != nil && !p.ActivityRailHidden,
+		sidebarOverlay: p.SidebarOverlay && p.Sidebar != nil,
 	}
-	hidden := p.SidebarHidden != nil && *p.SidebarHidden
-	overlay := p.SidebarOverlay && p.Sidebar != nil
-	w, _ := c.Size()
-	if p.ContentScale > 0 {
-		w /= p.ContentScale
-	}
-	single := p.DetailOpen != nil && w < SinglePaneWidth
-	detail := single && *p.DetailOpen
-
-	unifiedTop := p.ActivityRail != nil
-	railFrame := unifiedTop && !p.ActivityRailHidden
-
-	sidebarW := p.SidebarWidth
-	if sidebarW <= 0 {
-		switch {
-		case unifiedTop && p.ActivityRailHidden:
-			sidebarW = UltraNarrowDrawerWidth
-		case unifiedTop:
-			sidebarW = ActivitySidebarWidth
-		default:
-			sidebarW = 250
-		}
-	}
-
-	if p.Sidebar == nil {
-		sidebarW = 0
-	}
-	target := sidebarW
-	if hidden || overlay { // an overlay sidebar floats over the content and takes no column
-		target = 0
-	}
-
-	rootBg := t.Window
-	if railFrame {
+	layout.sidebarWidth = layout.preferredSidebarWidth()
+	rootBg := layout.tokens.Window
+	if layout.railFrame {
 		rootBg = k.activityRailSurface()
 	}
-	root := ui.Column(c).Grow(1).MinHeight(0).AlignSelf(ui.Stretch).Clip().Background(rootBg).AlignItems(ui.Stretch)
-	motion := ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut}
+	root := ui.Column().Style(style.Grow(1), style.MinHeight(0), style.AlignSelf(style.Stretch), style.Overflow(style.Clip), style.Background(rootBg), style.Align(style.Stretch))
+	layout.startAnimations()
+	root.Children(layout.render)
+	return root
+}
 
-	curW := root.AnimateTo("sidebar", target, motion)
+func (l *splitLayout) preferredSidebarWidth() float32 {
+	switch p := l.props; {
+	case p.Sidebar == nil:
+		return 0
+	case p.SidebarWidth > 0:
+		return p.SidebarWidth
+	case l.unifiedTop && p.ActivityRailHidden:
+		return UltraNarrowDrawerWidth
+	case l.unifiedTop:
+		return ActivitySidebarWidth
+	default:
+		return 250
+	}
+}
 
-	// M5 Layered Depth Slide state for the overlay sidebar (with exit retention).
-	overlayState := ui.Local(root, "split-overlay-presentation", func() drawerPresentation { return drawerPresentation{} })
-	overlayOpen := overlay && !hidden
-	if !overlayState.initialized {
-		initial := float32(0)
-		if overlayOpen {
-			initial = 1
-			overlayState.present = true
-		}
-		root.Jump("overlay-visibility", initial)
-		overlayState.initialized = true
+func (l *splitLayout) title() string {
+	if l.props.ReadTitle != nil {
+		return l.props.ReadTitle()
 	}
-	if !overlay {
-		overlayState.present = false
-		root.Jump("overlay-visibility", 0)
+	return l.props.Title
+}
+
+func (l *splitLayout) caption() ui.TitleBar { return l.context.TitleBar().Get() }
+func (l *splitLayout) band() float32        { return splitTitleBarHeight(l.caption()) }
+func (l *splitLayout) integrated() bool     { return runtime.GOOS == "darwin" && l.caption().Left > 0 }
+
+func (l *splitLayout) windowWidth() float32 {
+	w := l.context.Size().Get().Width
+	if l.props.ContentScale > 0 {
+		w /= l.props.ContentScale
 	}
-	overlayTarget := float32(0)
-	if overlayOpen {
-		overlayState.present = true
-		overlayTarget = 1
+	return w
+}
+
+func (l *splitLayout) sidebarHidden() bool {
+	return l.props.SidebarHidden != nil && l.props.SidebarHidden()
+}
+
+func (l *splitLayout) setSidebarHidden(next bool) {
+	if l.props.OnSidebarHidden != nil {
+		l.props.OnSidebarHidden(next)
 	}
-	overlayDur := 280 * time.Millisecond
-	overlayEase := easeDrawerSlide
-	if unifiedTop {
-		// Proposal 2 (Crisp Edge Slide): snappy deceleration on enter, clean acceleration on exit.
-		if overlayOpen {
-			overlayDur = 230 * time.Millisecond
-			overlayEase = easeOverlayIn
+}
+
+func (l *splitLayout) targetSidebarWidth() float32 {
+	if l.sidebarHidden() || l.sidebarOverlay {
+		return 0
+	}
+	return l.sidebarWidth
+}
+
+func (l *splitLayout) dockedLeading() bool {
+	p := l.props
+	return !l.unifiedTop && p.ToolbarLeadingControls != nil && !l.integrated() && p.Sidebar != nil && !l.sidebarHidden() && !l.sidebarOverlay
+}
+
+func (l *splitLayout) overlayOpen() bool    { return l.sidebarOverlay && !l.sidebarHidden() }
+func (l *splitLayout) overlayHidden() bool  { return !l.overlayOpen() }
+func (l *splitLayout) overlayVisible() bool { return l.overlayOpen() || l.overlayProgress() > 0.001 }
+
+func (l *splitLayout) drawerOpen() bool {
+	p := l.props
+	return p.Drawer != nil && p.DrawerOpen != nil && p.DrawerOpen()
+}
+
+func (l *splitLayout) drawerHidden() bool  { return !l.drawerOpen() }
+func (l *splitLayout) drawerVisible() bool { return l.drawerOpen() || l.drawerProgress() > 0.001 }
+
+func (l *splitLayout) startAnimations() {
+	l.dockedWidth = l.targetSidebarWidth
+	if l.props.SidebarHidden != nil && !l.sidebarOverlay && l.props.Sidebar != nil {
+		width := ui.AnimateTo(l.targetSidebarWidth, ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut})
+		l.dockedWidth = func() float32 { return max(0, width.Get()) }
+	}
+
+	l.overlayProgress = func() float32 { return 0 }
+	if l.sidebarOverlay {
+		pos := ui.NewAnimated(openFraction(ui.Untrack(l.overlayOpen)), ui.Animation{})
+		ui.Watch(l.overlayOpen, func(open, _ bool) {
+			animation := ui.Animation{Duration: 210 * time.Millisecond, Ease: easeDrawerSlide}
+			switch {
+			case l.unifiedTop && open:
+				animation = ui.Animation{Duration: 230 * time.Millisecond, Ease: easeOverlayIn}
+			case l.unifiedTop:
+				animation = ui.Animation{Duration: 170 * time.Millisecond, Ease: easeOverlayOut}
+			case open:
+				animation.Duration = 280 * time.Millisecond
+			}
+			pos.Animate(openFraction(open), animation)
+		})
+		l.overlayProgress = pos.Get
+	}
+	l.drawerProgress = func() float32 { return 0 }
+	if l.props.Drawer != nil {
+		pos := ui.NewAnimated(openFraction(ui.Untrack(l.drawerOpen)), ui.Animation{})
+		ui.Watch(l.drawerOpen, func(open, _ bool) {
+			duration := 210 * time.Millisecond
+			if open {
+				duration = 280 * time.Millisecond
+			}
+			pos.Animate(openFraction(open), ui.Animation{Duration: duration, Ease: easeDrawerSlide})
+		})
+		l.drawerProgress = pos.Get
+	}
+	l.trailingOpacity = ui.LiveOpacity(func() float32 { return max(0, 1-l.drawerProgress()*1.4) })
+}
+
+func (l *splitLayout) render() {
+	if l.unifiedTop {
+		l.renderToolbar()
+	}
+	ui.Row().Key("split-body").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(l.renderWorkspace)
+	if !l.railFrame && l.sidebarOverlay {
+		ui.Show(l.overlayVisible, func() {
+			if l.unifiedTop {
+				l.renderOverlayClip()
+			} else {
+				l.renderOverlayScrim(0)
+				l.renderOverlaySidebar()
+			}
+		})
+	}
+	if !l.unifiedTop && l.props.Sidebar != nil {
+		ui.Show(l.integrated, l.renderNativeToggle)
+	}
+	if l.props.Drawer != nil {
+		ui.Show(l.drawerVisible, l.renderDrawer)
+	}
+}
+
+func (l *splitLayout) renderOverlayScrim(alpha float32) {
+	ui.Show(l.overlayOpen, func() {
+		ui.ButtonBase().Key("split-scrim").
+			Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0),
+				style.Background(func() style.Color { return style.RGBA(0, 0, 0, alpha*l.overlayProgress()) }), style.ZIndex(20)).
+			Label(l.props.SidebarToggleLabel).TabStop(false).OnClick(func() { l.setSidebarHidden(true) })
+		ui.Shortcut(0, ui.KeyEscape, func() { l.setSidebarHidden(true) })
+	})
+}
+
+func (l *splitLayout) renderOverlaySidebar() {
+	l.renderSidebar(func() float32 { return l.sidebarWidth }, true)
+}
+
+func (l *splitLayout) renderOverlayClip() {
+	alpha := float32(0.06)
+	if l.kit.Dark {
+		alpha = 0.16
+	}
+	ui.Box().Key("split-overlay-clip").
+		Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Overflow(style.Clip), style.ZIndex(20)).
+		PassThrough(l.overlayHidden).Children(func() {
+		l.renderOverlayScrim(alpha)
+		l.renderOverlaySidebar()
+	})
+}
+
+func (l *splitLayout) renderSidebar(width func() float32, overlayPanel bool) {
+	p, k, t := l.props, l.kit, l.tokens
+	if p.Sidebar == nil {
+		return
+	}
+	s := k.Surface(RegionSidebar).Style(style.Width(width), style.Align(style.Stretch), style.NoShrink(true), style.MinHeight(0))
+	s.Style(style.Overflow(style.Clip))
+	if overlayPanel {
+		s.Role(ui.RoleDialog).Label("Sidebar")
+	}
+	inset := style.BoxShadow{X: -1, Color: t.Border, Inset: true}
+	if overlayPanel {
+		s.Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.ZIndex(21),
+			style.Background(k.Color("background-secondary-default")))
+		shadow := k.Color("drawer-shadow-edge")
+		if l.unifiedTop {
+			// The crisp-edge overlay slides horizontally without scaling the workspace.
+			s.Style(ui.LivePose(func() style.Transform {
+				return style.Transform{X: -l.sidebarWidth * (1 - l.overlayProgress())}
+			}), style.Shadow(func() []style.BoxShadow {
+				return []style.BoxShadow{{X: 12, Blur: 30, Color: shadow.Alpha(l.overlayProgress())}, inset}
+			}))
 		} else {
-			overlayDur = 170 * time.Millisecond
-			overlayEase = easeOverlayOut
+			s.Style(drawerPose(l.overlayProgress, -120),
+				style.Shadow(func() []style.BoxShadow {
+					return []style.BoxShadow{{X: 12, Blur: 32, Color: shadow.Alpha(l.overlayProgress())}, inset}
+				}), ui.LiveOpacity(l.overlayProgress))
 		}
-	} else if !overlayOpen {
-		overlayDur = 210 * time.Millisecond
-	}
-	if c.Preferences().ReduceMotion {
-		overlayDur = 0
-		root.Jump("overlay-visibility", overlayTarget)
-	}
-	overlayProgress := root.AnimateTo("overlay-visibility", overlayTarget, ui.Animation{
-		Duration: overlayDur,
-		Ease:     overlayEase,
-	})
-	if overlayState.present && !overlayOpen && overlayProgress <= 0.001 {
-		overlayState.present = false
-		c.Invalidate()
+		s.IgnoreInput(l.overlayHidden).AccessHidden(l.overlayHidden)
+	} else {
+		s.Style(style.Shadow(inset)).IgnoreInput(l.sidebarHidden)
 	}
 
-	// M5 Layered Depth Slide state for the global trailing drawer (with exit retention).
-	drawerState := ui.Local(root, "split-drawer-presentation", func() drawerPresentation { return drawerPresentation{} })
-	drawerOpen := p.Drawer != nil && p.DrawerOpen
-	if !drawerState.initialized {
-		initial := float32(0)
-		if drawerOpen {
-			initial = 1
-			drawerState.present = true
-		}
-		root.Jump("drawer-visibility", initial)
-		drawerState.initialized = true
-	}
-	drawerTarget := float32(0)
-	if drawerOpen {
-		drawerState.present = true
-		drawerTarget = 1
-	}
-	drawerDur := 280 * time.Millisecond
-	if !drawerOpen {
-		drawerDur = 210 * time.Millisecond
-	}
-	if c.Preferences().ReduceMotion {
-		drawerDur = 0
-		root.Jump("drawer-visibility", drawerTarget)
-	}
-	drawerProgress := root.AnimateTo("drawer-visibility", drawerTarget, ui.Animation{
-		Duration: drawerDur,
-		Ease:     easeDrawerSlide,
-	})
-	if drawerState.present && !drawerOpen && drawerProgress <= 0.001 {
-		drawerState.present = false
-		c.Invalidate()
-	}
-
-	var res SplitViewResult
-	res.Element = root
-
-	toggle := func() {
-		if p.SidebarHidden == nil || p.SidebarToggleLabel == "" {
+	s.Children(func() {
+		// Only the outer viewport changes width. Padding belongs to this
+		// fixed-width inner body: padding on the viewport would impose a
+		body := ui.Column().Key("split-sidebar-body").Style(style.Width(l.sidebarWidth), style.MinWidth(l.sidebarWidth), style.Grow(1), style.MinHeight(0)).AccessHidden(l.sidebarHidden)
+		if l.unifiedTop {
+			body.Children(func() { l.renderRailSidebar(overlayPanel) })
 			return
 		}
-		tip := p.SidebarToggleLabel
-		if p.SidebarToggleHint != "" {
-			tip += " (" + p.SidebarToggleHint + ")"
+		body.Style(style.Padding(0, 0, 8, 8), style.PaddingTop(func() float32 {
+			if l.integrated() || l.dockedLeading() || p.SidebarHeader != nil {
+				return 0
+			}
+			return 8
+		}))
+		body.Children(func() {
+			ui.DynamicOn(func() uint8 {
+				switch {
+				case l.integrated() || (!l.dockedLeading() && p.SidebarHeader != nil):
+					return 1
+				case l.dockedLeading():
+					return 2
+				default:
+					return 0
+				}
+			}, l.renderClassicSidebarCaption)
+			p.Sidebar()
+		})
+
+	})
+}
+
+func (l *splitLayout) renderRailSidebar(overlayPanel bool) {
+	p, k, t := l.props, l.kit, l.tokens
+	if overlayPanel && p.ActivityRailHidden {
+		// Full-height ultra-narrow merged drawer header: traffic-light clearance,
+		// workspace title, and right-aligned collapse toggle.
+		hdrPadLeft := func() float32 {
+			if l.integrated() {
+				return l.caption().Left + 10
+			}
+			return 14
 		}
-		b := ui.ButtonBase(c.Key("split-toggle")).Label(p.SidebarToggleLabel).Tooltip(tip).
-			Size(28, 28).Radius(7).Justify(ui.Center).AlignItems(ui.Center).
-			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-		iconColor := k.Color("foreground-icon-secondary")
-		if b.Pressed() {
-			b.Background(k.Color("background-tertiary-default"))
-			iconColor = k.Color("foreground-icon-primary")
-		} else if b.Hovered() {
-			b.Background(k.Color("background-secondary-hover"))
-			iconColor = k.Color("foreground-icon-primary")
+		ui.Row().Key("ultra-drawer-header").Style(style.Height(l.band), style.NoShrink(true), style.Padding(0, 10, 0, 0), style.PaddingLeft(hdrPadLeft), style.Align(style.Center), style.Gap(8), style.Background(k.Color("background-secondary-default")), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: t.Border, Inset: true})).DragWindow().Children(func() {
+			title := func(text string) {
+				k.Text(text, TextProps{Role: RoleHeadline, Emphasized: true, Truncate: true}).Style(style.MinWidth(0), style.Shrink(1))
+			}
+			if p.ReadTitle != nil {
+				ui.DynamicOn(l.title, title)
+			} else {
+				title(p.Title)
+			}
+			ui.Box().Key("usp").Style(style.Grow(1), style.MinWidth(4))
+			l.renderToggle()
+		})
+	}
+	if p.SidebarHeader != nil {
+		// Full-bleed header (e.g. ultra-narrow merged workspace strip).
+		p.SidebarHeader()
+	}
+	ui.Column().Key("split-sidebar-inner").Style(style.Grow(1), style.MinHeight(0), style.Padding(8, 0, 8, 8), style.Align(style.Stretch)).Children(p.Sidebar)
+}
+
+func (l *splitLayout) renderClassicSidebarCaption(mode uint8) {
+	p := l.props
+	switch mode {
+	case 1:
+		bar := ui.Row().Key("split-sidebar-caption").
+			Style(style.Height(l.band), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).DragWindow()
+		if p.SidebarHeader != nil {
+			bar.Style(style.Dynamic(func() style.Attr {
+				if l.integrated() {
+					return style.Padding(0, 44, 0, l.caption().Left)
+				}
+				return style.Padding(0)
+			})).Children(p.SidebarHeader)
 		}
-		b.Children(func() { k.Icon(c, IconSidebar, 16).TextColor(iconColor).AccessHidden(true) })
-		if p.SidebarBadge != nil && hidden {
-			tone := *p.SidebarBadge
-			b.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+	case 2:
+		ui.Row().Key("split-sidebar-caption").
+			Style(style.Height(l.band), style.Padding(0, 12), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).
+			DragWindow().Children(func() {
+			p.ToolbarLeadingControls()
+			ui.Spacer()
+			l.renderToggle()
+		})
+	}
+}
+
+func (l *splitLayout) renderToggle() {
+	p, k := l.props, l.kit
+	if p.SidebarHidden == nil || p.SidebarToggleLabel == "" {
+		return
+	}
+	tip := p.SidebarToggleLabel
+	if p.SidebarToggleHint != "" {
+		tip += " (" + p.SidebarToggleHint + ")"
+	}
+	b := ui.ButtonBase().Key("split-toggle").Label(p.SidebarToggleLabel).Tooltip(tip).
+		Style(style.Width(28), style.Height(28), style.Radius(7), style.Justify(style.Center), style.Align(style.Center)).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+	b.Style(
+		style.TextColor(k.Color("foreground-icon-secondary")),
+		style.Hover(style.Background(k.Color("background-secondary-hover")), style.TextColor(k.Color("foreground-icon-primary"))),
+		style.Pressed(style.Background(k.Color("background-tertiary-default")), style.TextColor(k.Color("foreground-icon-primary"))),
+	).Children(func() { k.Icon(IconSidebar, 16).AccessHidden(true) })
+	if p.SidebarBadge != nil {
+		ui.Watch(l.sidebarHidden, func(_, _ bool) { b.Repaint() })
+		tone := *p.SidebarBadge
+		b.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+			if l.sidebarHidden() {
 				pt.Fill(ui.Rect{X: rc.X + rc.W - 8, Y: rc.Y + 3, W: 6.5, H: 6.5}, k.layStatusColor(tone), 3.25)
-			})
-		}
-		if b.Clicked() {
-			*p.SidebarHidden = !*p.SidebarHidden
-			res.SidebarToggled = true
-		}
-	}
-
-	sidebar := func(width float32, overlayPanel bool) {
-		if p.Sidebar == nil {
-			return
-		}
-		s := k.Surface(c.Key("split-sidebar"), RegionSidebar).Width(width).AlignItems(ui.Stretch).Shrink(0).MinHeight(0)
-		s.Clip()
-		if overlayPanel {
-			s.Role(ui.RoleDialog).Label("Sidebar")
-		}
-		{
-
-			s.InsetShadow(-1, 0, 0, 0, t.Border)
-		}
-
-		if overlayPanel {
-			if unifiedTop {
-				// Proposal 2 (Crisp Edge Slide): pure horizontal slide inside the
-				// rail-clipped overlay container — zero scale distortion or opacity ghosting.
-				s.Absolute().Left(0).Top(0).Bottom(0).ZIndex(21)
-				shadow := k.Color("drawer-shadow-edge")
-				s.Background(k.Color("background-secondary-default")).
-					Shadow(12, 0, 30, 0, shadow.Alpha(overlayProgress))
-				tx := -sidebarW * (1 - overlayProgress)
-				s.Translate(tx, 0)
-			} else {
-				s.Absolute().Left(0).Top(0).Bottom(0).ZIndex(21)
-				shadow := k.Color("drawer-shadow-edge")
-				s.Background(k.Color("background-secondary-default")).
-					Shadow(12, 0, 32, 0, shadow.Alpha(overlayProgress))
-				// M5 Layered Depth Slide transform: -120px slide + 0.98->1 scale + opacity fade.
-				tx := -120 * (1 - overlayProgress)
-				sc := float32(0.98) + 0.02*overlayProgress
-				s.Translate(tx, 0).Scale(sc, sc).Opacity(overlayProgress)
 			}
-			if !overlayOpen {
-				s.PassThrough().AccessHidden(true)
-			}
-		}
-		s.Children(func() {
-			// Only the outer viewport changes width. Padding belongs to this
-			// fixed-width inner body: padding on the viewport would impose a
-			body := ui.Column(c.Key("split-sidebar-body")).Width(sidebarW).MinWidth(sidebarW).Grow(1).MinHeight(0).AccessHidden(hidden)
-			if unifiedTop {
-				body.Children(func() {
-					if overlayPanel && p.ActivityRailHidden {
-						// Full-height ultra-narrow merged drawer header: traffic-light clearance,
-						// workspace title, and right-aligned collapse toggle.
-						hdrPadLeft := float32(14)
-						if integratedCaption {
-							hdrPadLeft = caption.Left + 10
-						}
-						ui.Row(c.Key("ultra-drawer-header")).Height(headerHeight).Shrink(0).
-							Padding(0, 10, 0, hdrPadLeft).AlignItems(ui.Center).Gap(8).
-							Background(k.Color("background-secondary-default")).
-							InsetShadow(0, -1, 0, 0, t.Border).DragWindow().Children(func() {
-							k.Text(c.Key("ut"), p.Title, TextProps{Role: RoleHeadline, Emphasized: true, Truncate: true}).MinWidth(0).Shrink(1)
-							ui.Box(c.Key("usp")).Grow(1).MinWidth(4)
-							toggle()
-						})
-					}
-					if p.SidebarHeader != nil {
-						// Full-bleed header (e.g. ultra-narrow merged workspace strip).
-						p.SidebarHeader()
-					}
-					ui.Column(c.Key("split-sidebar-inner")).Grow(1).MinHeight(0).Padding(8, 0, 8, 8).AlignItems(ui.Stretch).Children(p.Sidebar)
-				})
-				return
-			}
-			leadingTop := p.ToolbarLeadingControls != nil && !integratedCaption && !hidden && !overlay
-			if integratedCaption || leadingTop || p.SidebarHeader != nil {
-				body.Padding(0, 0, 8, 8)
-			} else {
-				body.Padding(8, 0, 8, 8)
-			}
-
-			body.Children(func() {
-				if integratedCaption || (!leadingTop && p.SidebarHeader != nil) {
-					bar := ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Shrink(0).
-						AlignItems(ui.Center).Justify(ui.Center).DragWindow()
-					if p.SidebarHeader != nil {
-						if integratedCaption {
-							// Center the control between the native traffic lights and the sidebar toggle.
-							bar.Padding(0, 44, 0, caption.Left)
-						}
-						bar.Children(p.SidebarHeader)
-					}
-				} else if leadingTop {
-					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Padding(0, 12, 0, 12).Gap(6).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
-						p.ToolbarLeadingControls()
-						ui.Spacer(c)
-						toggle()
-					})
-				}
-				p.Sidebar()
-			})
 		})
 	}
+	b.OnClick(func() { l.setSidebarHidden(!l.sidebarHidden()) })
+}
 
-	toolbar := func() {
-		h := headerHeight
-		dockedLeading := !unifiedTop && p.ToolbarLeadingControls != nil && !integratedCaption && p.Sidebar != nil && !hidden && !overlay
-		hostLeadingW := p.HostLeadingWidth
-		if p.ToolbarLeadingControls != nil && hostLeadingW <= 0 {
-			hostLeadingW = 144
+func (l *splitLayout) renderToolbar() {
+	p, k, t := l.props, l.kit, l.tokens
+	hostTrailingW := p.HostTrailingWidth
+	if p.ToolbarTrailing != nil && hostTrailingW <= 0 {
+		hostTrailingW = 144
+	}
+	tm := ui.NewMemo(func() splitToolbarMode { return l.measureToolbar(hostTrailingW) })
+	padRight := float32(16)
+	if p.ToolbarTrailing != nil {
+		padRight = 8
+	}
+	padLeft := func() float32 {
+		mode := tm.Get()
+		switch {
+		case l.unifiedTop && mode.integrated:
+			// Native traffic lights sit before the locked sidebar toggle.
+			return l.caption().Left + 12
+		case !l.unifiedTop && mode.integrated:
+			return max(16, l.caption().Left+48-l.dockedWidth())
+		case !mode.docked && p.ToolbarLeadingControls != nil:
+			return 8
+		case mode.takeover:
+			return 12
+		default:
+			return 16
 		}
-		if dockedLeading {
-			hostLeadingW = 0
+	}
+	gap := func() float32 {
+		if tm.Get().compact {
+			return 6
 		}
-		hostTrailingW := p.HostTrailingWidth
-		if p.ToolbarTrailing != nil && hostTrailingW <= 0 {
-			hostTrailingW = 144
-		}
-		toolbarSidebarW := target
-		if unifiedTop {
-			toolbarSidebarW = 0
-		}
-		tm := ToolbarLayoutWithHost(c, p.ContentScale, toolbarSidebarW, hostLeadingW, hostTrailingW)
-		takeover := p.SearchCentered && p.Search != nil && p.SearchTakeover && !drawerOpen
-		padLeft := float32(16)
-		padRight := float32(16)
+		return 8
+	}
+
+	toolbarLabel := l.title
+	if p.ToolbarLabel != "" {
+		toolbarLabel = func() string { return p.ToolbarLabel }
+	}
+	bar := ui.Row().Key("split-toolbar").Style(style.Height(l.band), style.Gap(gap), style.Align(style.Center)).Role(ui.RoleToolbar).
+		Label(toolbarLabel)
+	barBg := t.View
+	if l.unifiedTop {
+		// Solution A: unified top bar shares the ActivityRail chrome surface
+		// so top bar + left rail read as one cohesive outer frame.
+		barBg = k.activityRailSurface()
+	}
+	bar.Style(style.Padding(0, padRight, 0, 0), style.PaddingLeft(padLeft)).Style(style.Background(barBg))
+	if !l.railFrame {
+		bar.Style(style.Shadow(style.BoxShadow{Y: -1, Color: t.Border, Inset: true}))
+	}
+	bar.DragWindow()
+	bar.Children(func() {
+		ui.DynamicOn(tm.Get, l.renderToolbarContents)
 		if p.ToolbarTrailing != nil {
-			padRight = 8
+			ui.Box().Key("split-host-sep").Style(style.Width(1), style.Height(16), style.Background(k.Color("separator-border")), style.NoShrink(true)).AccessHidden(true)
+			ui.Row().Key("split-host-controls").Style(style.NoShrink(true), style.Align(style.Center)).Children(p.ToolbarTrailing)
 		}
-		if unifiedTop {
-			if integratedCaption {
-				// Solution A: unified top bar spans the entire window width so
-				// traffic lights sit cleanly before the locked sidebar toggle.
-				padLeft = caption.Left + 12
-			} else if p.ToolbarLeadingControls != nil {
-				padLeft = 8
-			} else if takeover {
-				padLeft = 12
-			}
-		} else if integratedCaption {
-			// As the sidebar moves, controls must continue clearing the real traffic lights.
-			padLeft = max(16, caption.Left+48-curW)
-		} else if !dockedLeading && p.ToolbarLeadingControls != nil {
-			padLeft = 8
-		} else if takeover {
-			padLeft = 12
+		if p.ReadToolbarLoading == nil {
+			k.TopHairlineProgress(p.ToolbarLoading)
+		} else {
+			ui.Show(p.ReadToolbarLoading, func() { k.TopHairlineProgress(true) })
 		}
-		gap := float32(8)
-		if tm.Compact {
-			gap = 6
+
+	})
+}
+
+func (l *splitLayout) renderToolbarContents(mode splitToolbarMode) {
+	p, k := l.props, l.kit
+	if !mode.docked && p.ToolbarLeadingControls != nil {
+		ui.Row().Key("split-host-leading-controls").Style(style.NoShrink(true), style.Align(style.Center)).Children(p.ToolbarLeadingControls)
+		ui.Box().Key("split-host-leading-sep").Style(style.Width(1), style.Height(16), style.Background(k.Color("separator-border")), style.NoShrink(true)).AccessHidden(true)
+	}
+	if mode.takeover {
+		// Narrow Search Takeover: let the unified omnibar claim the toolbar band
+		// while host window controls remain pinned at the trailing edge.
+		sc := ui.Row().Key("split-search").Style(style.Grow(1), style.MinWidth(0), style.MaxWidth(456), style.Shrink(1), style.Align(style.Center))
+		tp := ui.NewAnimated(0, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
+		tp.Set(1)
+		sc.Style(ui.LiveOpacity(func() float32 { return 0.55 + 0.45*tp.Get() }),
+			ui.LivePose(func() style.Transform { return style.Transform{X: 8 * (1 - tp.Get())} }))
+
+		sc.Children(p.Search)
+		closeLabel := p.SearchCloseLabel
+		if closeLabel == "" {
+			closeLabel = "Close search"
 		}
-		toolbarLabel := p.ToolbarLabel
-		if toolbarLabel == "" {
-			toolbarLabel = p.Title
+		closeBtn := k.ToolbarIconButton(ToolbarIconButtonProps{
+			Icon:    IconDismiss,
+			Label:   closeLabel,
+			Tooltip: closeLabel + " (Esc)",
+		}).KeepFocus()
+		closeBtn.OnClick(p.OnSearchClose)
+		return
+	}
+
+	l.renderToolbarTitleControls(mode)
+	l.renderToolbarHeading(mode)
+	if p.SearchCentered && p.Search != nil {
+		renderCenteredToolbarSearch(p, mode, l.trailingOpacity)
+		return
+	}
+	renderTrailingToolbarSearch(p, mode.drawer, l.trailingOpacity, func() { renderSplitToolbarControls(p) })
+}
+
+func (l *splitLayout) measureToolbar(hostTrailingW float32) splitToolbarMode {
+	p := l.props
+	docked := l.dockedLeading()
+	hostLeadingW := p.HostLeadingWidth
+	if p.ToolbarLeadingControls != nil && hostLeadingW <= 0 {
+		hostLeadingW = 144
+	}
+	if docked {
+		hostLeadingW = 0
+	}
+	toolbarSidebarW := l.targetSidebarWidth()
+	if l.unifiedTop {
+		toolbarSidebarW = 0
+	}
+	tm := ToolbarLayoutWithHost(l.context, p.ContentScale, toolbarSidebarW, hostLeadingW, hostTrailingW)
+	drawer := l.drawerOpen()
+	takeover := p.SearchTakeover
+	if p.ReadSearchTakeover != nil {
+		takeover = p.ReadSearchTakeover()
+	}
+	return splitToolbarMode{
+		docked: docked, integrated: l.integrated(), drawer: drawer, detail: p.DetailOpen != nil && l.windowWidth() < SinglePaneWidth && p.DetailOpen(),
+		takeover: p.SearchCentered && p.Search != nil && takeover && !drawer,
+		compact:  tm.Compact, narrow: tm.Narrow,
+	}
+}
+
+func (l *splitLayout) renderToolbarTitleControls(mode splitToolbarMode) {
+	p, k := l.props, l.kit
+	if l.unifiedTop {
+		l.renderToggle()
+	}
+	if mode.detail {
+		if mode.compact {
+			k.ToolbarIconButton(ToolbarIconButtonProps{
+				Icon:    IconBack,
+				Label:   p.BackLabel,
+				Tooltip: p.BackLabel,
+			}).OnClick(p.OnDetailBack)
+		} else {
+			back := k.Button(p.BackLabel, ButtonProps{Variant: Subtle, Size: SizeSmall, Icon: IconBack})
+			back.OnClick(p.OnDetailBack)
 		}
-		bar := ui.Row(c.Key("split-toolbar")).Height(h).Gap(gap).AlignItems(ui.Center).Role(ui.RoleToolbar).
-			Label(toolbarLabel)
-		barBg := t.View
-		if unifiedTop {
-			// Solution A: unified top bar shares the ActivityRail chrome surface
-			// so top bar + left rail read as one cohesive outer frame.
-			barBg = k.activityRailSurface()
+	}
+	if !l.unifiedTop && !mode.integrated && !mode.docked {
+		l.renderToggle()
+	}
+	if mode.docked && p.SidebarHeader != nil {
+		p.SidebarHeader()
+	}
+	if p.TitleLeading != nil {
+		p.TitleLeading()
+	}
+}
+
+func (l *splitLayout) renderToolbarHeading(mode splitToolbarMode) {
+	p, k := l.props, l.kit
+	hd := ui.Row().Key("split-heading").Style(style.Gap(6), style.Align(style.Baseline), style.MinWidth(0), style.Shrink(1))
+	if p.SearchCentered && !mode.compact {
+		hd.Style(style.MinWidth(68))
+	} else if p.SearchCentered && mode.compact && !mode.narrow {
+		hd.Style(style.MaxWidth(132))
+	}
+	hd.Children(func() {
+		title := func(text string) {
+			k.Text(text, TextProps{Role: RoleHeadline, Emphasized: true, Truncate: true}).Style(style.MinWidth(0), style.Shrink(1))
 		}
-		bar.Padding(0, padRight, 0, padLeft).Background(barBg)
-		if !railFrame {
-			bar.InsetShadow(0, -1, 0, 0, t.Border)
+		if p.ReadTitle != nil {
+			ui.DynamicOn(l.title, title)
+		} else {
+			title(p.Title)
 		}
-		bar.DragWindow()
-		bar.Children(func() {
-			if !dockedLeading && p.ToolbarLeadingControls != nil {
-				ui.Row(c.Key("split-host-leading-controls")).Shrink(0).AlignItems(ui.Center).Children(p.ToolbarLeadingControls)
-				ui.Box(c.Key("split-host-leading-sep")).Width(1).Height(16).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
-			}
-			if takeover {
-				// Narrow Search Takeover: let the unified omnibar claim the toolbar band
-				// while host window controls remain pinned at the trailing edge.
-				sc := ui.Row(c.Key("split-search")).Grow(1).MinWidth(0).MaxWidth(456).Shrink(1).AlignItems(ui.Center)
-				takeoverAnim := ui.Local(sc, "takeover-anim", func() bool { return false })
-				if !*takeoverAnim {
-					*takeoverAnim = true
-					if c.Preferences().ReduceMotion {
-						sc.Jump("takeover-p", 1)
-					} else {
-						sc.Jump("takeover-p", 0)
-					}
-				}
-				takeoverDur := 150 * time.Millisecond
-				if c.Preferences().ReduceMotion {
-					takeoverDur = 0
-					sc.Jump("takeover-p", 1)
-				}
-				tp := sc.AnimateTo("takeover-p", 1, ui.Animation{Duration: takeoverDur, Ease: ui.EaseOut})
-				if tp < 0.999 {
-					sc.Opacity(0.55+0.45*tp).Translate(8*(1-tp), 0)
-				}
-				sc.Children(p.Search)
-				closeLabel := p.SearchCloseLabel
-				if closeLabel == "" {
-					closeLabel = "Close search"
-				}
-				closeBtn := k.ToolbarIconButton(c.Key("split-search-close"), ToolbarIconButtonProps{
-					Icon:    IconDismiss,
-					Label:   closeLabel,
-					Tooltip: closeLabel + " (Esc)",
-				}).KeepFocus()
-				if closeBtn.Clicked() && p.OnSearchClose != nil {
-					p.OnSearchClose()
-				}
-				if p.ToolbarTrailing != nil {
-					ui.Box(c.Key("split-host-sep")).Width(1).Height(16).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
-					ui.Row(c.Key("split-host-controls")).Shrink(0).AlignItems(ui.Center).Children(p.ToolbarTrailing)
-				}
-				k.TopHairlineProgress(c.Key("toolbar-progress"), p.ToolbarLoading)
+
+		makeSubtitle := func(text string) {
+			if text == "" {
 				return
 			}
-
-			if unifiedTop {
-				toggle()
+			sub := k.Text(text, TextProps{Role: RoleCaption, Tone: ToneSecondary, Truncate: true}).Style(style.NoShrink(true))
+			subTarget := float32(1)
+			if p.SubtitleMuted {
+				subTarget = 0.42
 			}
-			if detail {
-				if tm.Compact {
-					if k.ToolbarIconButton(c.Key("split-back"), ToolbarIconButtonProps{
-						Icon:    IconBack,
-						Label:   p.BackLabel,
-						Tooltip: p.BackLabel,
-					}).Clicked() {
-						*p.DetailOpen = false
-					}
-				} else {
-					back := k.Button(c.Key("split-back"), p.BackLabel, ButtonProps{Variant: Subtle, Size: SizeSmall, Icon: IconBack})
-					if back.Clicked() {
-						*p.DetailOpen = false
-					}
-				}
-			}
-			if !unifiedTop && !integratedCaption && !dockedLeading {
-				toggle()
-			}
-			if dockedLeading && p.SidebarHeader != nil {
-				p.SidebarHeader()
-			}
-			if p.TitleLeading != nil {
-				p.TitleLeading()
-			}
-			heading := func() {
-				hd := ui.Row(c.Key("split-heading")).Gap(6).AlignItems(ui.Baseline).MinWidth(0).Shrink(1)
-				if p.SearchCentered && !tm.Compact {
-					hd.MinWidth(68)
-				} else if p.SearchCentered && tm.Compact && !tm.Narrow {
-					hd.MaxWidth(132)
-				}
-				hd.Children(func() {
-					k.Text(c.Key("t"), p.Title, TextProps{Role: RoleHeadline, Emphasized: true, Truncate: true}).MinWidth(0).Shrink(1)
-
-					if p.Subtitle != "" {
-						sub := k.Text(c.Key("s"), p.Subtitle, TextProps{Role: RoleCaption, Tone: ToneSecondary, Truncate: true}).Shrink(0)
-						subTarget := float32(1)
-						if p.SubtitleMuted {
-							subTarget = 0.42
-						}
-						subAlpha := sub.AnimateTo("sub-a", subTarget, ui.Animation{
-							Duration:  140 * time.Millisecond,
-							Ease:      ui.EaseOut,
-							NonMotion: true,
-						})
-						if subAlpha < 0.999 {
-							sub.Opacity(subAlpha)
-						}
-					}
-				})
-			}
-			trailingControls := func() {
-				if p.ToolbarLeading != nil {
-					p.ToolbarLeading()
-				}
-				if p.Search != nil {
-					ui.Row(c.Key("split-search")).Shrink(1).MinWidth(32).Children(p.Search)
-				}
-				if p.Toolbar != nil {
-					ui.Row(c.Key("split-commands")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Toolbar)
-				}
-			}
-			if p.SearchCentered && p.Search != nil {
-				heading()
-				if !drawerOpen {
-					if tm.Narrow {
-						// Narrow Idle: give the window a real draggable region and keep the
-						// compact search trigger beside view and command controls.
-						ui.Box(c.Key("split-spacer")).Grow(1).MinWidth(4)
-						trail := ui.Row(c.Key("split-trailing")).Gap(4).AlignItems(ui.Center).Shrink(0)
-						if drawerProgress > 0 {
-							trail.Opacity(max(0, 1-drawerProgress*1.4))
-						}
-						trail.Children(func() {
-							ui.Row(c.Key("split-search")).Shrink(0).AlignItems(ui.Center).Children(p.Search)
-							if p.ToolbarLeading != nil {
-								p.ToolbarLeading()
-							}
-							if p.Toolbar != nil {
-								ui.Row(c.Key("split-commands")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(p.Toolbar)
-							}
-						})
-					} else if tm.Compact {
-						// Compact Inline: omit double-gap spacers so the inline omnibar keeps
-						// comfortable width without clipping or overlap.
-						sc := ui.Row(c.Key("split-search")).Grow(1).Width(456).MinWidth(0).MaxWidth(456).Shrink(1).AlignItems(ui.Center)
-						if drawerProgress > 0 {
-							sc.Opacity(max(0, 1-drawerProgress*1.4))
-						}
-						sc.Children(p.Search)
-						trail := ui.Row(c.Key("split-trailing")).Gap(6).AlignItems(ui.Center).Shrink(0)
-						if drawerProgress > 0 {
-							trail.Opacity(max(0, 1-drawerProgress*1.4))
-						}
-						trail.Children(func() {
-							if p.ToolbarLeading != nil {
-								p.ToolbarLeading()
-							}
-							if p.Toolbar != nil {
-								ui.Row(c.Key("split-commands")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Toolbar)
-							}
-						})
-					} else {
-						ui.Box(c.Key("split-sp-l")).Grow(1).MinWidth(6)
-						// Allocate the editor before distributing spare width to the spacers.
-						sc := ui.Row(c.Key("split-search")).Width(456).MinWidth(0).MaxWidth(456).Shrink(1).AlignItems(ui.Center)
-						if drawerProgress > 0 {
-							sc.Opacity(max(0, 1-drawerProgress*1.4))
-						}
-						sc.Children(p.Search)
-						ui.Box(c.Key("split-sp-r")).Grow(1).MinWidth(6)
-						trail := ui.Row(c.Key("split-trailing")).Gap(6).AlignItems(ui.Center).Shrink(0)
-						if drawerProgress > 0 {
-							trail.Opacity(max(0, 1-drawerProgress*1.4))
-						}
-						trail.Children(func() {
-							if p.ToolbarLeading != nil {
-								p.ToolbarLeading()
-							}
-							if p.Toolbar != nil {
-								ui.Row(c.Key("split-commands")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Toolbar)
-							}
-						})
-					}
-				} else {
-					ui.Box(c.Key("split-spacer")).Grow(1).MinWidth(0)
-				}
+			if p.ReadSubtitleMuted == nil {
+				sub.Style(ui.LiveOpacity(subTarget))
 			} else {
-				// Leading title/count; trailing view/search/actions across all platforms
-				// so page titles stay aligned with SearchCentered pages.
-				heading()
-				ui.Box(c.Key("split-spacer")).Grow(1).MinWidth(0)
-				if !drawerOpen && (p.ToolbarLeading != nil || p.Search != nil || p.Toolbar != nil) {
-					trail := ui.Row(c.Key("split-trailing")).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0)
-					if drawerProgress > 0 {
-						trail.Opacity(max(0, 1-drawerProgress*1.4))
+				alpha := ui.AnimateTo(func() float32 {
+					if p.ReadSubtitleMuted() {
+						return .42
 					}
-					trail.Children(trailingControls)
-				}
+					return 1
+				}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
+				sub.Style(ui.LiveOpacity(alpha))
 			}
-			if p.ToolbarTrailing != nil {
-				ui.Box(c.Key("split-host-sep")).Width(1).Height(16).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
-				ui.Row(c.Key("split-host-controls")).Shrink(0).AlignItems(ui.Center).Children(p.ToolbarTrailing)
-			}
-			k.TopHairlineProgress(c.Key("toolbar-progress"), p.ToolbarLoading)
+		}
+		if p.ReadSubtitle == nil {
+			makeSubtitle(p.Subtitle)
+		} else {
+			ui.DynamicOn(p.ReadSubtitle, makeSubtitle)
+		}
+	})
+}
 
-		})
+func renderSplitToolbarControls(p SplitViewProps) {
+	if p.ToolbarLeading != nil {
+		p.ToolbarLeading()
 	}
-
-	panes := func() {
-		content := k.Surface(c.Key("split-content"), RegionContent).Grow(1).MinWidth(0).MinHeight(0).Clip().AlignItems(ui.Stretch)
-		// M5 depth recede: gently scale & dim the main canvas as the floating drawer
-		// enters. Proposal 2 (unifiedTop) keeps the main canvas 100% crisp and stationary
-		// behind the Crisp Edge Slide overlay sidebar.
-		recede := drawerProgress
-		if !unifiedTop {
-			recede = max(drawerProgress, overlayProgress)
-		}
-		if recede > 0 {
-			sc := float32(1) - 0.012*recede
-			content.Scale(sc, sc).Opacity(float32(1) - 0.16*recede)
-		}
-
-		content.Children(func() {
-			if !unifiedTop {
-				toolbar()
-			}
-			ui.Row(c.Key("split-panes")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-				if body != nil {
-					body()
-				}
-			})
-		})
+	if p.Search != nil {
+		ui.Row().Key("split-search").Style(style.Shrink(1), style.MinWidth(32)).Children(p.Search)
 	}
-
-	overlayClip := func(clipLeft, clipTop float32) {
-		clip := ui.Box(c.Key("split-overlay-clip")).Absolute().Left(clipLeft).Top(clipTop).Right(0).Bottom(0).Clip().ZIndex(20)
-		if !overlayOpen {
-			clip.PassThrough()
-		}
-		clip.Children(func() {
-			if overlayOpen {
-				alpha := float32(0.06)
-				if k.Dark {
-					alpha = 0.16
-				}
-				scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-					Background(ui.RGBA(0, 0, 0, alpha*overlayProgress)).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
-				if scrim.Clicked() && p.SidebarHidden != nil {
-					*p.SidebarHidden = true
-					res.SidebarToggled = true
-				}
-				c.OnWindowShortcut(0, ui.KeyEscape, func() {
-					if p.SidebarHidden != nil {
-						*p.SidebarHidden = true
-						res.SidebarToggled = true
-					}
-				})
-			}
-			sidebar(sidebarW, true)
-		})
+	if p.Toolbar != nil {
+		ui.Row().Key("split-commands").Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(p.Toolbar)
 	}
+}
 
-	root.Children(func() {
-		if unifiedTop {
-			toolbar()
+func (l *splitLayout) renderPanes() {
+	content := l.kit.Surface(RegionContent).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Overflow(style.Clip), style.Align(style.Stretch))
+	// M5 depth recede: gently scale & dim the main canvas as the floating drawer
+	// enters. The unified toolbar keeps the main canvas 100% crisp and stationary
+	// behind the Crisp Edge Slide overlay sidebar.
+	recede := func() float32 {
+		if l.unifiedTop {
+			return l.drawerProgress()
 		}
+		return max(l.drawerProgress(), l.overlayProgress())
+	}
+	content.Style(ui.LivePose(func() style.Transform { return style.Transform{Scale: 1 - 0.012*recede()} }),
+		ui.LiveOpacity(func() float32 { return 1 - 0.16*recede() }))
 
-		ui.Row(c.Key("split-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if railFrame {
-				p.ActivityRail()
-				cornerR := p.WorkspaceCornerRadius
-				if cornerR <= 0 {
-					cornerR = DefaultWorkspaceCornerRadius(runtime.GOOS)
-				}
-				ws := ui.Row(c.Key("split-workspace")).Grow(1).MinWidth(0).MinHeight(0).
-					AlignItems(ui.Stretch).Background(t.Window).Radius(cornerR, 0, 0, 0).Clip()
-				ws.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-					drawWorkspaceFrameBorder(pt, rc, cornerR, t.Border)
-				})
-				ws.Children(func() {
-					if !overlay && p.Sidebar != nil {
-						// Keep the viewport mounted at zero width, preserving navigation
-						// state and avoiding a structural jump at the end of the motion.
-						sidebar(max(0, curW), false)
-					}
-					panes()
-					if overlay && overlayState.present {
-						overlayClip(0, 0)
-					}
-				})
-				return
+	content.Children(func() {
+		if !l.unifiedTop {
+			l.renderToolbar()
+		}
+		ui.Row().Key("split-panes").Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+			if l.body != nil {
+				l.body()
 			}
-			if !overlay && p.Sidebar != nil {
+		})
+	})
+}
+
+func (l *splitLayout) renderWorkspace() {
+	p, t := l.props, l.tokens
+	if l.railFrame {
+		p.ActivityRail()
+		cornerR := p.WorkspaceCornerRadius
+		if cornerR <= 0 {
+			cornerR = DefaultWorkspaceCornerRadius(runtime.GOOS)
+		}
+		ws := ui.Row().Key("split-workspace").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch), style.Background(t.Window), style.Overflow(style.Clip), style.Radius(cornerR, 0, 0, 0))
+		ws.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+			drawWorkspaceFrameBorder(pt, rc, cornerR, t.Border)
+		})
+		ws.Children(func() {
+			if !l.sidebarOverlay && p.Sidebar != nil {
 				// Keep the viewport mounted at zero width, preserving navigation
 				// state and avoiding a structural jump at the end of the motion.
-				sidebar(max(0, curW), false)
+				l.renderSidebar(l.dockedWidth, false)
 			}
-			panes()
+			l.renderPanes()
+			if l.sidebarOverlay {
+				ui.Show(l.overlayVisible, l.renderOverlayClip)
+			}
 		})
+		return
+	}
+	if !l.sidebarOverlay && p.Sidebar != nil {
+		// Keep the viewport mounted at zero width, preserving navigation
+		// state and avoiding a structural jump at the end of the motion.
+		l.renderSidebar(l.dockedWidth, false)
+	}
+	l.renderPanes()
+}
 
-		if !railFrame && overlay && overlayState.present {
-			if unifiedTop {
-				overlayClip(0, 0)
-			} else {
-				if overlayOpen {
-					scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-						Background(ui.Transparent).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
-					if scrim.Clicked() && p.SidebarHidden != nil {
-						*p.SidebarHidden = true
-						res.SidebarToggled = true
-					}
-					c.OnWindowShortcut(0, ui.KeyEscape, func() {
-						if p.SidebarHidden != nil {
-							*p.SidebarHidden = true
-							res.SidebarToggled = true
-						}
-					})
-				}
-				sidebar(sidebarW, true)
+func (l *splitLayout) renderNativeToggle() {
+	// Keep a toggle outside the inert sidebar.
+	toggleLeft := func() float32 {
+		left := l.caption().Left + 8
+		if l.sidebarOverlay && l.overlayProgress() > 0 {
+			return max(left, l.sidebarWidth*l.overlayProgress()-40)
+		}
+		return max(left, l.dockedWidth()-40)
+	}
+	ui.Row().Key("split-native-toggle").Style(style.Position(style.Absolute), style.Left(toggleLeft),
+		style.Top(func() float32 { return (l.band() - 28) / 2 }), style.Height(28), style.ZIndex(22)).Children(l.renderToggle)
+}
+
+func (l *splitLayout) renderDrawer() {
+	p, k, t := l.props, l.kit, l.tokens
+	inset := p.DrawerInset
+	width := func() float32 {
+		dw, w := p.DrawerWidth, l.windowWidth()
+		if dw <= 0 {
+			dw = 436
+		}
+		if w > 0 {
+			dw = min(dw, max(320, w*0.54))
+			if maxW := w - 2*inset; maxW > 0 {
+				dw = min(dw, maxW)
 			}
 		}
-		if !unifiedTop && integratedCaption && p.Sidebar != nil {
-			// Keep one toggle outside the inert/animated sidebar, as in v1's mac-split-chrome.
-			toggleLeft := max(caption.Left+8, curW-40)
-			if overlay && overlayProgress > 0 {
-				toggleLeft = max(caption.Left+8, sidebarW*overlayProgress-40)
-			}
-			ui.Row(c.Key("split-native-toggle")).Absolute().Left(toggleLeft).
-				Top((headerHeight - 28) / 2).Height(28).ZIndex(22).Children(toggle)
+		return dw
+	}
+	label := p.DrawerLabel
+	if label == "" {
+		label = "Detail"
+	}
+	drawer := ui.Column().Key("split-drawer").Style(style.Position(style.Absolute), style.Top(inset), style.Right(inset), style.Bottom(inset), style.Width(width), style.ZIndex(25), style.Background(k.Color("background-primary-default")), style.Overflow(style.Clip), style.Align(style.Stretch)).Role(ui.RoleRegion).Label(label)
+	if inset > 0 {
+		rad := p.DrawerRadius
+		if rad <= 0 {
+			rad = 12
 		}
-		if p.Drawer != nil && drawerState.present {
-			inset := p.DrawerInset
-			dw := p.DrawerWidth
-			if dw <= 0 {
-				dw = 436
+		shadow := k.Color("drawer-shadow-inset")
+		drawer.Style(style.Radius(rad), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default")),
+			style.Shadow(func() style.BoxShadow {
+				return style.BoxShadow{Y: 18, Blur: 48, Color: shadow.Alpha(l.drawerProgress())}
+			}))
+	} else {
+		shadow := k.Color("drawer-shadow-edge")
+		drawer.Style(style.Shadow(func() []style.BoxShadow {
+			return []style.BoxShadow{
+				{X: -12, Blur: 32, Color: shadow.Alpha(l.drawerProgress())},
+				{X: 1, Color: t.Border, Inset: true},
 			}
-			if w > 0 {
-				dw = min(dw, max(320, w*0.54))
-				if maxW := w - 2*inset; maxW > 0 {
-					dw = min(dw, maxW)
-				}
-			}
-			label := p.DrawerLabel
-			if label == "" {
-				label = "Detail"
-			}
-			drawer := ui.Column(c.Key("split-drawer")).Absolute().
-				Top(inset).Right(inset).Bottom(inset).Width(dw).ZIndex(25).
-				Background(k.Color("background-primary-default")).Clip().
-				Role(ui.RoleRegion).Label(label).AlignItems(ui.Stretch)
-			if inset > 0 {
-				rad := p.DrawerRadius
-				if rad <= 0 {
-					rad = 12
-				}
-				shadow := k.Color("drawer-shadow-inset")
-				drawer.Radius(rad).
-					Border(1, k.Color("border-button-default")).
-					Shadow(0, 18, 48, 0, shadow.Alpha(drawerProgress))
-			} else {
-				shadow := k.Color("drawer-shadow-edge")
-				drawer.InsetShadow(1, 0, 0, 0, t.Border).
-					Shadow(-12, 0, 32, 0, shadow.Alpha(drawerProgress))
-			}
-			// M5 Layered Depth Slide transform: +120px slide + 0.98->1 scale + opacity fade.
-			tx := 120 * (1 - drawerProgress)
-			sc := float32(0.98) + 0.02*drawerProgress
-			drawer.Translate(tx, 0).Scale(sc, sc).Opacity(drawerProgress)
-			if !drawerOpen {
-				// Non-interactive and hidden from assistive tree while sliding out,
-				// allowing immediate re-selection of any grid card mid-exit.
-				drawer.PassThrough().AccessHidden(true)
-			}
-			drawer.Children(p.Drawer)
+		}))
+	}
+	drawer.Style(drawerPose(l.drawerProgress, 120), ui.LiveOpacity(l.drawerProgress)).
+		IgnoreInput(l.drawerHidden).AccessHidden(l.drawerHidden).Children(p.Drawer)
+}
+
+func renderCenteredToolbarSearch(p SplitViewProps, mode splitToolbarMode, opacity style.Attr) {
+	switch {
+	case mode.drawer:
+		ui.Box().Key("split-spacer").Style(style.Grow(1), style.MinWidth(0))
+	case mode.narrow:
+		// Leave a draggable region beside the compact search trigger.
+		ui.Box().Key("split-spacer").Style(style.Grow(1), style.MinWidth(4))
+		renderToolbarCommands(p, 4, opacity, true)
+	case mode.compact:
+		// Omit the two spacers so the inline editor has room.
+		ui.Row().Key("split-search").Style(style.Grow(1), style.Width(456), style.MinWidth(0), style.MaxWidth(456), style.Shrink(1), style.Align(style.Center), opacity).
+			Children(p.Search)
+		renderToolbarCommands(p, 6, opacity, false)
+	default:
+		ui.Box().Key("split-sp-l").Style(style.Grow(1), style.MinWidth(6))
+		ui.Row().Key("split-search").Style(style.Width(456), style.MinWidth(0), style.MaxWidth(456), style.Shrink(1), style.Align(style.Center), opacity).
+			Children(p.Search)
+		ui.Box().Key("split-sp-r").Style(style.Grow(1), style.MinWidth(6))
+		renderToolbarCommands(p, 6, opacity, false)
+	}
+}
+
+func renderToolbarCommands(p SplitViewProps, gap float32, opacity style.Attr, search bool) {
+	ui.Row().Key("split-trailing").Style(style.Gap(gap), style.Align(style.Center), style.NoShrink(true), opacity).Children(func() {
+		if search {
+			ui.Row().Key("split-search").Style(style.NoShrink(true), style.Align(style.Center)).Children(p.Search)
+		}
+		if p.ToolbarLeading != nil {
+			p.ToolbarLeading()
+		}
+		if p.Toolbar != nil {
+			ui.Row().Key("split-commands").Style(style.Gap(gap), style.Align(style.Center), style.NoShrink(true)).Children(p.Toolbar)
 		}
 	})
-	return res
+}
+
+func renderTrailingToolbarSearch(p SplitViewProps, drawer bool, opacity style.Attr, controls func()) {
+	ui.Box().Key("split-spacer").Style(style.Grow(1), style.MinWidth(0))
+	if !drawer && (p.ToolbarLeading != nil || p.Search != nil || p.Toolbar != nil) {
+		ui.Row().Key("split-trailing").Style(style.Gap(8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), opacity).
+			Children(controls)
+	}
+}
+
+func openFraction(open bool) float32 {
+	if open {
+		return 1
+	}
+	return 0
+}
+
+func drawerPose(progress func() float32, travel float32) style.Attr {
+	return ui.LivePose(func() style.Transform {
+		p := progress()
+		return style.Transform{X: travel * (1 - p), Scale: 0.98 + 0.02*p}
+	})
 }
 
 // DefaultWorkspaceCornerRadius returns the platform-aligned workspace corner radius
@@ -945,7 +977,7 @@ func DefaultWorkspaceCornerRadius(goos string) float32 {
 // drawWorkspaceFrameBorder strokes a continuous 1-DIP hairline along the left edge,
 // top-left rounded corner, and top edge of the workspace container nested inside the
 // unified top bar + ActivityRail L-frame.
-func drawWorkspaceFrameBorder(pt *ui.Painter, rc ui.Rect, radius float32, border ui.Color) {
+func drawWorkspaceFrameBorder(pt *ui.Painter, rc ui.Rect, radius float32, border style.Color) {
 	if rc.W <= 0 || rc.H <= 0 {
 		return
 	}

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,10 +34,10 @@ func defaultAnnouncementIcon() *ui.SVG {
 // AnnouncementProps configures the compact BoardUI announcement / onboarding card.
 //
 // When Open is non-nil, the caller owns visibility; clicking the close button
-// sets *Open = false and runs the 250ms blur/scale/fade exit animation before
+// clears Open and runs the 250ms blur/scale/fade exit animation before
 // unmounting. When Open is nil, the card stays open until dismissed locally.
 type AnnouncementProps struct {
-	Open        *bool
+	Open        *ui.Signal[bool]
 	Title       string
 	Description string
 	// Icon selects a named boardui glyph; empty defaults to shield-star-fill.
@@ -55,188 +56,109 @@ type AnnouncementProps struct {
 	// Floating styles the card for a top-level overlay (elevated dropdown shadow,
 	// 16px padding, and 16px corner radius matching Notification cards).
 	Floating bool
-}
-
-// AnnouncementResult reports the card element and frame interactions.
-type AnnouncementResult struct {
-	ui.Element
-	// Present is true while the card is mounted (including during its exit animation).
-	Present bool
-	// ActionClicked is true on the frame the CTA button was activated.
-	ActionClicked bool
-	// Dismissed is true on the frame the close button was activated.
-	Dismissed bool
-	// Closed is true on the frame the exit animation finished and the card unmounted.
-	Closed bool
-}
-
-type announcementState struct {
-	initialized bool
-	present     bool
-	entering    bool
-	dismissed   bool
+	// OnAction receives a committed CTA activation.
+	OnAction func()
+	// OnDismiss is called after the host-owned open signal is cleared.
+	OnDismiss func()
+	// OnClosed follows the exit transition.
+	OnClosed func()
 }
 
 const announcementMotionDuration = 250 * time.Millisecond
 
-// Announcement renders a BoardUI Event/Announcement card sized for a sidebar footer.
-func (k Kit) Announcement(c *ui.Context, p AnnouncementProps) AnnouncementResult {
-	var res AnnouncementResult
-	owner := ui.Box(c.Key("owner")).Absolute().Size(0, 0).PassThrough().AccessHidden(true)
-	st := ui.Local(owner, "boardui.announcement", func() announcementState { return announcementState{} })
-
-	open := !st.dismissed
-	if p.Open != nil {
-		open = *p.Open
+// Announcement mounts its card for the lifetime of the open signal.
+func (k Kit) Announcement(p AnnouncementProps) {
+	c := ui.Current()
+	open := p.Open
+	if open == nil {
+		open = ui.NewSignal(true)
 	}
-
 	reduceMotion := c.Preferences().ReduceMotion
-	hasIntro := p.IntroDelay > 0 && !reduceMotion
-
-	if !st.initialized {
-		st.initialized = true
-		if open {
-			st.present = true
-			if hasIntro {
-				st.entering = true
-				owner.Jump("ann-p", 0)
-			} else {
-				owner.Jump("ann-p", 1)
-			}
-		} else {
-			st.present = false
-			owner.Jump("ann-p", 0)
-		}
-	}
-
-	if open && !st.present {
-		st.present = true
-		st.dismissed = false
-		if hasIntro {
-			st.entering = true
-			owner.Jump("ann-p", 0)
-		} else {
-			st.entering = false
-			owner.Jump("ann-p", 1)
-		}
-	}
-
-	target := float32(0)
-	if open {
-		target = 1
-	} else {
-		st.entering = false
-	}
-
-	var anim ui.Animation
+	exitDuration := announcementMotionDuration
 	if reduceMotion {
-		anim = ui.Animation{Duration: 0}
-		owner.Jump("ann-p", target)
-	} else if open {
-		anim = ui.Animation{
-			Duration: announcementMotionDuration,
-			Ease:     ui.EaseOut,
-			Delay:    p.IntroDelay,
-		}
-	} else {
-		anim = ui.Animation{
-			Duration: announcementMotionDuration,
-			Ease:     ui.EaseInOut,
-		}
+		exitDuration = 0
 	}
+	if p.OnClosed != nil {
+		ui.Watch(open.Get, func(isOpen, wasOpen bool) {
+			if !isOpen && wasOpen {
+				cancel := c.After(exitDuration, func() {
+					if !open.Peek() {
+						p.OnClosed()
+					}
+				})
+				ui.OnCleanup(cancel)
+			}
+		})
+	}
+	ui.Show(open, func() {
+		k.announcementCard(c, open, p, reduceMotion)
+	})
+}
 
-	progress := owner.AnimateTo("ann-p", target, anim)
-	if open && progress >= 0.999 {
-		st.entering = false
-	}
-	if st.present && !open && progress <= 0.001 {
-		st.present = false
-		res.Closed = true
-		c.Invalidate()
-		return res
-	}
-	if !st.present {
-		return res
-	}
-
-	padV, padH := float32(12), float32(12)
+func (k Kit) announcementCard(c *ui.Context, open *ui.Signal[bool], p AnnouncementProps, reduceMotion bool) {
+	padH := float32(12)
 	if p.Floating {
 		padH = 14
 	}
-	card := ui.Column(c.Key("card")).FillWidth().AlignItems(ui.Start).Gap(10).Padding(padV, padH).
-		Radius(12).Border(1, k.Color("border-button-default")).
-		Background(k.Color("background-primary-default")).
+	card := ui.Column().Key("card").Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(10), s.Padding(12, padH),
+		s.Radius(12), border(1, k.Color("border-button-default")), s.Background(k.Color("background-primary-default"))).
 		Role(ui.RoleRegion).Label(p.Title)
 	if p.Floating {
-		k.shadows(card, "dropdown")
+		card.Style(k.shadowStyle("dropdown"))
 	}
-
-	if progress < 0.999 {
-		scale := float32(0.85) + 0.15*progress
-		card.Opacity(progress).Scale(scale, scale).Blur(6 * (1 - progress))
-		if st.entering {
-			card.Translate(0, 15*(1-progress))
+	if !reduceMotion {
+		card.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: announcementMotionDuration, Ease: ui.EaseOut},
+			ExitEase: ui.EaseInOut, Pose: true, Opacity: true}),
+			s.Exit(s.Opacity(0), s.Scale(.85), s.Blur(6)))
+		if p.IntroDelay > 0 {
+			entered := ui.NewSignal(false)
+			card.Style(s.Dynamic(func() s.Attr {
+				if entered.Get() {
+					return s.Of(s.Opacity(1), s.Scale(1), s.Blur(0), s.Y(0))
+				}
+				return s.Of(s.Opacity(0), s.Scale(.85), s.Blur(6), s.Y(15))
+			})).PassThrough(func() bool { return !entered.Get() })
+			ui.OnCleanup(c.After(p.IntroDelay, func() { entered.Set(true) }))
 		}
 	}
-	if !open {
-		card.PassThrough().AccessHidden(true)
-	}
+	card.Children(func() { k.announcementCardContents(p, open) })
+}
 
-	card.Children(func() {
-		ui.Column(c.Key("content")).FillWidth().AlignItems(ui.Start).Gap(4).Children(func() {
-			switch {
-			case p.Leading != nil:
-				p.Leading(20)
-			case p.Icon != "":
-				ui.Icon(c.Key("icon"), IconSVG(p.Icon)).Size(20, 20).Shrink(0).
-					TextColor(k.Color("foreground-icon-secondary")).AccessHidden(true)
-			default:
-				ui.Icon(c.Key("icon"), defaultAnnouncementIcon()).Size(20, 20).Shrink(0).
-					TextColor(k.Color("foreground-icon-secondary")).AccessHidden(true)
+func (k Kit) announcementCardContents(p AnnouncementProps, open *ui.Signal[bool]) {
+	ui.Column().Key("content").Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(4)).Children(func() {
+		if p.Leading != nil {
+			p.Leading(20)
+		} else {
+			icon := defaultAnnouncementIcon()
+			if p.Icon != "" {
+				icon = IconSVG(p.Icon)
 			}
-
-			ui.Column(c.Key("text")).FillWidth().AlignItems(ui.Start).Gap(2).Children(func() {
-				k.Text(c.Key("title"), p.Title, "body-medium").
-					TextColor(k.Color("text-primary")).FillWidth()
-				if p.Description != "" {
-					k.Text(c.Key("description"), p.Description, "body-2-medium").
-						TextColor(k.Color("text-secondary")).FillWidth()
-				}
-			})
+			ui.Icon(icon).Key("icon").Style(controlSize(20, 20), s.NoShrink(true),
+				s.TextColor(k.Color("foreground-icon-secondary"))).AccessHidden(true)
+		}
+		ui.Column().Key("text").Style(s.Width(s.Fill), s.Align(s.Start), s.Gap(2)).Children(func() {
+			k.Text(p.Title, "body-medium").Key("title").Style(s.Width(s.Fill))
+			if p.Description != "" {
+				k.Text(p.Description, "body-2-medium").Key("description").
+					Style(s.Width(s.Fill), s.TextColor(k.Color("text-secondary")))
+			}
 		})
-
-		if p.ActionLabel != "" {
-			btn := k.Button(c.Key("action"), p.ActionLabel, ButtonProps{
-				Variant: "secondary",
-				Size:    "small",
-			}).FillWidth().Justify(ui.Center)
-			if open && btn.Clicked() {
-				res.ActionClicked = true
-			}
-		}
-
-		if p.Dismissible {
-			closeLabel := p.CloseLabel
-			if closeLabel == "" {
-				closeLabel = "Dismiss"
-			}
-			closeBtn := k.CloseButton(c.Key("close"), CloseButtonProps{
-				Size:  "xs",
-				Label: closeLabel,
-			}).Absolute().Right(12).Top(12)
-			if open && closeBtn.Clicked() {
-				res.Dismissed = true
-				if p.Open != nil {
-					*p.Open = false
-				} else {
-					st.dismissed = true
-				}
-				c.Invalidate()
-			}
-		}
 	})
-
-	res.Element = card
-	res.Present = true
-	return res
+	if p.ActionLabel != "" {
+		k.Button(p.ActionLabel, ButtonProps{Variant: "secondary", Size: "small"}).Key("action").
+			Style(s.Width(s.Fill), s.Justify(s.Center)).OnClick(p.OnAction)
+	}
+	if p.Dismissible {
+		closeLabel := p.CloseLabel
+		if closeLabel == "" {
+			closeLabel = "Dismiss"
+		}
+		k.CloseButton(CloseButtonProps{Size: "xs", Label: closeLabel}).Key("close").
+			Style(s.Position(s.Absolute), s.Right(12), s.Top(12)).OnClick(func() {
+			open.Set(false)
+			if p.OnDismiss != nil {
+				p.OnDismiss()
+			}
+		})
+	}
 }

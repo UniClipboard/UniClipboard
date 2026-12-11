@@ -23,8 +23,7 @@ def native_geometry(path):
     for row in rows:
         name = row.get("Name", "")
         b = rect(row.get("Bounds", {}))
-        kind={4:"button",11:"input",15:"dialog",57:"listbox",58:"option",18:"select"}.get(row.get("Role"))
-        if row.get("Level",0)>0:kind="heading"
+        kind = row.get("kind")
         key=(name,kind)
         if kind and name and b["width"] > 0 and b["height"] > 0:
             if key not in result or b["width"]*b["height"] > result[key]["width"]*result[key]["height"]:

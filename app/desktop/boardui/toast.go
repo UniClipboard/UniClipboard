@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -121,30 +122,31 @@ func float32PtrEqual(a, b *float32) bool {
 // ToastStore holds caller-owned toast items for one Toaster region.
 // All methods must be called on the view thread.
 type ToastStore struct {
-	items  []toastRecord
-	nextID uint64
-	rev    uint64
-	paused bool
+	items   []toastRecord
+	nextID  uint64
+	rev     uint64
+	paused  bool
+	changes *ui.Signal[uint64]
 }
 
 // Show displays a toast or replaces an existing toast with the same ID.
-func (s *ToastStore) Show(title string, opts ToastOptions) string {
-	if s == nil {
+func (store *ToastStore) Show(title string, opts ToastOptions) string {
+	if store == nil {
 		return ""
 	}
 	id := opts.ID
 	if id == "" {
-		s.nextID++
-		id = "toast-" + strconv.FormatUint(s.nextID, 10)
+		store.nextID++
+		id = "toast-" + strconv.FormatUint(store.nextID, 10)
 	}
 	status := opts.Status
 	if status == "" {
 		status = StatusNeutral
 	}
-	s.rev++
+	store.rev++
 	rec := toastRecord{
 		id:             id,
-		revision:       s.rev,
+		revision:       store.rev,
 		title:          title,
 		description:    opts.Description,
 		timestamp:      opts.Timestamp,
@@ -158,55 +160,57 @@ func (s *ToastStore) Show(title string, opts ToastOptions) string {
 		nonDismissible: opts.NonDismissible,
 		onDismiss:      opts.OnDismiss,
 	}
-	for i := range s.items {
-		if s.items[i].id == id {
-			s.items[i] = rec
+	for i := range store.items {
+		if store.items[i].id == id {
+			store.items[i] = rec
+			store.changed()
 			return id
 		}
 	}
-	s.items = append(s.items, rec)
+	store.items = append(store.items, rec)
+	store.changed()
 	return id
 }
 
 // Info shows an informational toast.
-func (s *ToastStore) Info(title string, opts ...ToastOptions) string {
+func (store *ToastStore) Info(title string, opts ...ToastOptions) string {
 	o := firstToastOptions(opts)
 	o.Status = StatusInformation
-	return s.Show(title, o)
+	return store.Show(title, o)
 }
 
 // Success shows a success toast.
-func (s *ToastStore) Success(title string, opts ...ToastOptions) string {
+func (store *ToastStore) Success(title string, opts ...ToastOptions) string {
 	o := firstToastOptions(opts)
 	o.Status = StatusSuccess
-	return s.Show(title, o)
+	return store.Show(title, o)
 }
 
 // Warning shows a warning toast.
-func (s *ToastStore) Warning(title string, opts ...ToastOptions) string {
+func (store *ToastStore) Warning(title string, opts ...ToastOptions) string {
 	o := firstToastOptions(opts)
 	o.Status = StatusWarning
-	return s.Show(title, o)
+	return store.Show(title, o)
 }
 
 // Error shows an error toast.
-func (s *ToastStore) Error(title string, opts ...ToastOptions) string {
+func (store *ToastStore) Error(title string, opts ...ToastOptions) string {
 	o := firstToastOptions(opts)
 	o.Status = StatusError
-	return s.Show(title, o)
+	return store.Show(title, o)
 }
 
 // Update modifies an existing toast in place. An empty title keeps the existing
 // title. Setting a new duration restarts its countdown.
-func (s *ToastStore) Update(id, title string, opts ToastOptions) {
-	if s == nil || id == "" {
+func (store *ToastStore) Update(id, title string, opts ToastOptions) {
+	if store == nil || id == "" {
 		return
 	}
-	idx := s.indexOf(id)
+	idx := store.indexOf(id)
 	if idx < 0 {
 		return
 	}
-	cur := s.items[idx]
+	cur := store.items[idx]
 	if title == "" {
 		title = cur.title
 	}
@@ -220,13 +224,13 @@ func (s *ToastStore) Update(id, title string, opts ToastOptions) {
 		opts.OnDismiss = cur.onDismiss
 	}
 	opts.ID = id
-	s.Show(title, opts)
+	store.Show(title, opts)
 }
 
 // SyncPersistent ensures a persistent toast with id matches title/description/
 // status/actions without restarting animations or countdowns when unchanged.
-func (s *ToastStore) SyncPersistent(id, title string, opts ToastOptions) {
-	if s == nil || id == "" {
+func (store *ToastStore) SyncPersistent(id, title string, opts ToastOptions) {
+	if store == nil || id == "" {
 		return
 	}
 	opts.ID = id
@@ -235,16 +239,18 @@ func (s *ToastStore) SyncPersistent(id, title string, opts ToastOptions) {
 	if status == "" {
 		status = StatusNeutral
 	}
-	if idx := s.indexOf(id); idx >= 0 {
-		cur := &s.items[idx]
-		cur.titleImage = opts.TitleImage
+	if idx := store.indexOf(id); idx >= 0 {
+		cur := &store.items[idx]
 		if cur.title == title && cur.description == opts.Description && cur.timestamp == opts.Timestamp &&
 			cur.status == status && cur.loading == opts.Loading && cur.nonDismissible == opts.NonDismissible &&
-			float32PtrEqual(cur.progress, opts.Progress) && cur.closeLabel == opts.CloseLabel {
-			cur.actions = slices.Clone(opts.Actions)
+			float32PtrEqual(cur.progress, opts.Progress) && cur.closeLabel == opts.CloseLabel &&
+			cur.duration == ToastPersistent && cur.titleImage == nil && opts.TitleImage == nil &&
+			slices.EqualFunc(cur.actions, opts.Actions, sameToastAction) {
+			copy(cur.actions, opts.Actions)
 			cur.onDismiss = opts.OnDismiss
 			return
 		}
+		cur.titleImage = opts.TitleImage
 		// Keep revision stable when mutating a persistent toast in place so
 		// action buttons do not flicker or lose focus across updates.
 		cur.title = title
@@ -260,35 +266,43 @@ func (s *ToastStore) SyncPersistent(id, title string, opts ToastOptions) {
 		cur.duration = ToastPersistent
 		cur.resolvedDuration = 0
 		cur.remaining = 0
+		store.changed()
 		return
 	}
-	s.Show(title, opts)
+	store.Show(title, opts)
+}
+
+func sameToastAction(a, b ToastAction) bool {
+	return a.Label == b.Label && a.Variant == b.Variant && a.Disabled == b.Disabled &&
+		a.Busy == b.Busy && a.KeepOpen == b.KeepOpen
 }
 
 // Dismiss removes one toast by ID and runs its OnDismiss callback.
-func (s *ToastStore) Dismiss(id string) {
-	if s == nil || id == "" {
+func (store *ToastStore) Dismiss(id string) {
+	if store == nil || id == "" {
 		return
 	}
-	idx := s.indexOf(id)
+	idx := store.indexOf(id)
 	if idx < 0 {
 		return
 	}
-	cb := s.items[idx].onDismiss
-	s.items = slices.Delete(s.items, idx, idx+1)
+	cb := store.items[idx].onDismiss
+	store.items = slices.Delete(store.items, idx, idx+1)
+	store.changed()
 	if cb != nil {
 		cb()
 	}
 }
 
 // DismissAll removes every active toast and runs their OnDismiss callbacks.
-func (s *ToastStore) DismissAll() {
-	if s == nil || len(s.items) == 0 {
+func (store *ToastStore) DismissAll() {
+	if store == nil || len(store.items) == 0 {
 		return
 	}
-	prev := s.items
-	s.items = nil
-	s.paused = false
+	prev := store.items
+	store.items = nil
+	store.paused = false
+	store.changed()
 	for _, rec := range prev {
 		if rec.onDismiss != nil {
 			rec.onDismiss()
@@ -297,21 +311,30 @@ func (s *ToastStore) DismissAll() {
 }
 
 // Has reports whether an active toast with id is currently in the store.
-func (s *ToastStore) Has(id string) bool {
-	return s != nil && s.indexOf(id) >= 0
+func (store *ToastStore) Has(id string) bool {
+	return store != nil && store.indexOf(id) >= 0
 }
 
 // Len returns the number of active toasts.
-func (s *ToastStore) Len() int {
-	if s == nil {
+func (store *ToastStore) Len() int {
+	if store == nil {
 		return 0
 	}
-	return len(s.items)
+	if store.changes != nil {
+		store.changes.Get()
+	}
+	return len(store.items)
 }
 
-func (s *ToastStore) indexOf(id string) int {
-	for i := range s.items {
-		if s.items[i].id == id {
+func (store *ToastStore) changed() {
+	if store.changes != nil {
+		store.changes.Update(func(revision uint64) uint64 { return revision + 1 })
+	}
+}
+
+func (store *ToastStore) indexOf(id string) int {
+	for i := range store.items {
+		if store.items[i].id == id {
 			return i
 		}
 	}
@@ -358,360 +381,381 @@ type NotificationProps struct {
 	Progress float32
 	// ShowBar forces the countdown bar track when a timer is active.
 	ShowBar bool
+	// OnDismiss handles the standalone card’s close button.
+	OnDismiss func()
+	// OnAction runs after a standalone card action is activated.
+	OnAction func(index int)
 }
 
-// NotificationResult reports interactions on a standalone Notification card.
-type NotificationResult struct {
-	ui.Element
-	Dismissed bool
-	// ActionIndex is the clicked action index, or -1 if none fired this frame.
-	ActionIndex int
+// Notification renders a standalone BoardUI Notification card.
+func (k Kit) Notification(p NotificationProps) ui.Element {
+	return k.notification(func() NotificationProps { return p }, func() float32 { return p.Progress })
 }
 
-// Notification renders a single BoardUI Notification card matching
-// components/base/notification/notification.tsx.
-func (k Kit) Notification(c *ui.Context, p NotificationProps) NotificationResult {
-	status := p.Status
-	if status == "" {
-		status = StatusNeutral
-	}
-	closeLabel := p.CloseLabel
-	if closeLabel == "" {
-		closeLabel = "Dismiss notification"
-	}
-	headerRightPad := float32(26)
-	if p.NonDismissible {
-		headerRightPad = 0
-	}
-	singleLine := p.Description == "" && len(p.Actions) == 0
-	align := ui.Start
-	closeTop := float32(12)
-	if singleLine {
-		align = ui.Center
-		closeTop = 16
-	}
-	role := ui.RoleStatus
-	if status == StatusError {
-		role = ui.RoleAlert
-	}
-
-	res := NotificationResult{ActionIndex: -1}
-	card := ui.Row(c).
-		FillWidth().
-		AlignItems(align).
-		Gap(10).
-		Padding(12, 14).
-		Radius(12).
-		Clip().
-		Background(k.Color("background-primary-default")).
-		Border(1, k.Color("border-button-default")).
-		Role(role)
-	k.shadows(card, "dropdown")
-
-	badgeBg, badgeFg := k.notificationStatusColors(status)
-	card.Children(func() {
-		// 28x28 circular status icon badge sized proportionally to desktop toast typography.
-		ui.Box(c.Key("visual")).Size(28, 28).Radius(14).Shrink(0).Center().Background(badgeBg).Children(func() {
-			if p.Loading {
-				ui.Spinner(c.Key("spin")).Size(16, 16).TextColor(badgeFg).AccessHidden(true)
-			} else {
-				ui.Icon(c.Key("ico"), notificationIconSVG(status)).Size(16, 16).TextColor(badgeFg).AccessHidden(true)
+func (k Kit) notification(props func() NotificationProps, progress func() float32) ui.Element {
+	singleLine := func() bool { p := props(); return p.Description == "" && len(p.Actions) == 0 }
+	card := ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Padding(12, 14), s.Radius(12), s.Overflow(s.Clip),
+		s.Background(k.Color("background-primary-default")), border(1, k.Color("border-button-default")), k.shadowStyle("dropdown"),
+		s.Align(func() s.Alignment {
+			if singleLine() {
+				return s.Center
 			}
-		})
-
-		// Message content column (BoardUI styles.content).
-		ui.Column(c.Key("content")).Grow(1).MinWidth(0).Gap(3).Children(func() {
-			ui.Row(c.Key("header")).MinWidth(0).Padding(0, headerRightPad, 0, 0).Wrap().AlignItems(ui.Baseline).GapX(8).GapY(2).Children(func() {
-				if p.TitleImage != nil {
-					ui.Image(c.Key("title-image"), p.TitleImage).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			return s.Start
+		}))
+	ui.Effect(func() {
+		role := ui.RoleStatus
+		if props().Status == StatusError {
+			role = ui.RoleAlert
+		}
+		card.Role(role)
+	})
+	card.Children(func() {
+		k.notificationBadge(props)
+		ui.Column().Key("content").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+			ui.Row().Key("header").Style(s.MinWidth(0), s.PaddingRight(func() float32 {
+				if props().NonDismissible {
+					return 0
 				}
-				k.Text(c.Key("title"), p.Title, "body-medium").TextColor(k.Color("text-primary"))
-				if p.Timestamp != "" {
-					k.Text(c.Key("ts"), p.Timestamp, "body-regular").TextColor(k.Color("text-tertiary"))
+				return 26
+			}), s.Wrap(true), s.Align(s.Baseline), s.GapX(8), s.GapY(2)).Children(func() {
+				ui.Show(func() bool { return props().TitleImage != nil }, func() {
+					ui.Image(func() ui.ImageSource { return props().TitleImage }).Fit(ui.Contain).Key("title-image").
+						Style(controlSize(16, 16), s.NoShrink(true)).AccessHidden(true)
+				})
+				ui.Text(func() string { return props().Title }).Key("title").Style(typeStyle("body-medium"), s.TextColor(k.Color("text-primary")))
+				ui.Show(func() bool { return props().Timestamp != "" }, func() {
+					ui.Text(func() string { return props().Timestamp }).Key("timestamp").Style(typeStyle("body-regular"), s.TextColor(k.Color("text-tertiary")))
+				})
+			})
+			ui.Show(func() bool { return props().Description != "" }, func() {
+				ui.Text(func() string { return props().Description }).Key("description").Style(typeStyle("body-regular"), s.TextColor(k.Color("text-secondary")))
+			})
+			ui.Show(func() bool { return len(props().Actions) > 0 }, func() {
+				k.notificationActions(props)
+			})
+		})
+		ui.Show(func() bool { return !props().NonDismissible }, func() {
+			label := func() string {
+				if label := props().CloseLabel; label != "" {
+					return label
+				}
+				return "Dismiss notification"
+			}
+			k.CloseButton(CloseButtonProps{Size: "xs", Label: ui.Untrack(label)}).Key("close").Label(label).
+				Style(s.Position(s.Absolute), s.Right(12), s.Top(func() float32 {
+					if singleLine() {
+						return 16
+					}
+					return 12
+				})).OnClick(func() {
+				if dismiss := props().OnDismiss; dismiss != nil {
+					dismiss()
 				}
 			})
-			if p.Description != "" {
-				k.Text(c.Key("desc"), p.Description, "body-regular").TextColor(k.Color("text-secondary"))
-			}
-			if len(p.Actions) > 0 {
-				ui.Row(c.Key("actions")).Margin(6, 0, 0, 0).Wrap().AlignItems(ui.Center).Gap(8).Children(func() {
-					for i, act := range p.Actions {
-						variant := act.Variant
-						if variant == "" {
-							if i == 0 {
-								variant = "secondary"
-							} else {
-								variant = "primary"
-							}
-						}
-						btn := k.Button(c.Key(i), act.Label, ButtonProps{
-							Size:     "small",
-							Variant:  variant,
-							Disabled: act.Disabled,
-							Busy:     act.Busy,
-						})
-						if btn.Clicked() {
-							res.ActionIndex = i
-						}
-					}
-				})
-			}
 		})
-
-		// Top-right circular CloseButton aligned with the title line.
-		if !p.NonDismissible {
-			if k.CloseButton(c.Key("close"), CloseButtonProps{Size: "xs", Label: closeLabel}).
-				Absolute().Top(closeTop).Right(12).Clicked() {
-				res.Dismissed = true
-			}
-		}
-
-		// 3px bottom countdown bar (BoardUI bg-accent-600).
-		if p.ShowBar {
-			frac := max(float32(0), min(float32(1), p.Progress))
-			if frac > 0 {
-				ui.Box(c.Key("countdown")).Absolute().Left(0).Bottom(0).WidthPercent(frac * 100).Height(3).
-					Background(k.Color("accent-600")).PassThrough().AccessHidden(true)
-			}
-		}
+		ui.Show(func() bool { return props().ShowBar }, func() {
+			ui.Box().Key("countdown").Style(s.Position(s.Absolute), s.Left(0), s.Bottom(0), s.Height(3),
+				s.Width(func() s.Length { return s.Percent(100 * min(1, max(0, progress()))) }),
+				s.Background(k.Color("accent-600"))).PassThrough(true).AccessHidden(true)
+		})
 	})
-
-	res.Element = card
-	return res
+	return card
 }
 
-// Toaster renders the floating BoardUI Toast viewport in a top-level overlay.
-// Call it once near the root of the window view after dialogs/sheets.
-func (k Kit) Toaster(c *ui.Context, store *ToastStore, p ToasterProps) {
+func (k Kit) notificationBadge(props func() NotificationProps) {
+	foreground := func() s.Color { _, fg := k.notificationStatusColors(props().Status); return fg }
+	ui.Box().Key("visual").Style(controlSize(28, 28), s.Radius(14), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+		s.Background(func() s.Color { bg, _ := k.notificationStatusColors(props().Status); return bg })).Children(func() {
+		ui.Show(func() bool { return props().Loading }, func() {
+			ui.Spinner().Key("spin").Style(controlSize(16, 16), s.TextColor(foreground)).AccessHidden(true)
+		}, func() {
+			ui.Icon(func() *ui.SVG { return notificationIconSVG(props().Status) }).Key("ico").
+				Style(controlSize(16, 16), s.TextColor(foreground)).AccessHidden(true)
+		})
+	})
+}
+
+func (k Kit) notificationActions(props func() NotificationProps) {
+	ui.Row().Key("actions").Style(s.MarginTop(6), s.Wrap(true), s.Align(s.Center), s.Gap(8)).Children(func() {
+		ui.For(func() []int {
+			items := make([]int, len(props().Actions))
+			for i := range items {
+				items[i] = i
+			}
+			return items
+		}, func(i int) int { return i }, func(i int) {
+			action := func() ToastAction {
+				actions := props().Actions
+				if i < len(actions) {
+					return actions[i]
+				}
+				return ToastAction{Disabled: true}
+			}
+			buttonProps := func() ButtonProps {
+				act := action()
+				if act.Variant == "" {
+					act.Variant = "primary"
+					if i == 0 {
+						act.Variant = "secondary"
+					}
+				}
+				return ButtonProps{Size: "small", Variant: act.Variant, Disabled: act.Disabled, Busy: act.Busy}
+			}
+			button := k.DressButtonLive(ui.ButtonBase().Key(i), func() string { return action().Label }, buttonProps)
+			button.OnClick(func() {
+				act := action()
+				if act.Disabled || act.Busy {
+					return
+				}
+				if act.OnClick != nil {
+					act.OnClick()
+				}
+				if fn := props().OnAction; fn != nil {
+					fn(i)
+				}
+			})
+		})
+	})
+}
+
+type toastKey struct {
+	id       string
+	revision uint64
+}
+
+// Toaster registers the floating stack and its countdown lifecycle.
+func (k Kit) Toaster(store *ToastStore, p ToasterProps) {
 	if store == nil {
 		return
 	}
+	if store.changes == nil {
+		store.changes = ui.NewSignal(uint64(0))
+	}
+	ctx := ui.Current()
 	limit := p.Limit
 	if limit <= 0 {
 		limit = DefaultToastLimit
 	}
-	defaultDuration := p.Duration
-	if defaultDuration == 0 {
-		defaultDuration = DefaultToastDuration
+	duration := p.Duration
+	if duration == 0 {
+		duration = DefaultToastDuration
 	}
-	pos := normalizeToastPosition(p.Position)
-	ariaLabel := p.Label
-	if ariaLabel == "" {
-		ariaLabel = "Notifications"
-	}
-	closeLabel := p.CloseLabel
-	if closeLabel == "" {
-		closeLabel = "Dismiss notification"
-	}
-
-	// Enforce stack limit: oldest toasts leave first.
-	if len(store.items) > limit {
-		overflow := slices.Clone(store.items[:len(store.items)-limit])
-		store.items = store.items[len(store.items)-limit:]
-		for _, rec := range overflow {
-			if rec.onDismiss != nil {
-				rec.onDismiss()
-			}
+	held := map[toastKey]bool{}
+	progressTick := ui.NewSignal(uint64(0))
+	var cancel func()
+	var tick func()
+	tick = func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		delay := store.advance(ctx.Now(), limit, duration, ctx.Preferences().ReduceMotion)
+		progressTick.Update(func(v uint64) uint64 { return v + 1 })
+		if delay > 0 {
+			cancel = ctx.After(delay, tick)
 		}
 	}
-
-	now := c.Now()
-	// Advance active countdowns unless hovered or focused.
-	var expired []func()
-	kept := store.items[:0]
-	for i := range store.items {
-		rec := store.items[i]
-		if rec.lastTick.IsZero() {
-			dur := rec.duration
-			if dur == 0 {
-				dur = defaultDuration
-			}
-			if dur > 0 {
-				rec.resolvedDuration = dur
-				rec.remaining = dur
-			} else {
-				rec.resolvedDuration = 0
-				rec.remaining = 0
-			}
-			rec.lastTick = now
-		} else if rec.resolvedDuration > 0 {
-			if !store.paused {
-				if elapsed := now.Sub(rec.lastTick); elapsed > 0 {
-					rec.remaining -= elapsed
-				}
-			}
-			rec.lastTick = now
-			if rec.remaining <= 0 {
-				if rec.onDismiss != nil {
-					expired = append(expired, rec.onDismiss)
-				}
-				continue
-			}
+	changeHeld := func(key toastKey, value bool) {
+		if value {
+			held[key] = true
+		} else {
+			delete(held, key)
 		}
-		kept = append(kept, rec)
+		paused := len(held) > 0 && len(store.items) > 0
+		if paused != store.paused {
+			store.advance(ctx.Now(), limit, duration, ctx.Preferences().ReduceMotion)
+			store.paused = paused
+			tick()
+		}
 	}
-	clear(store.items[len(kept):])
-	store.items = kept
-	for _, fn := range expired {
-		fn()
-	}
-
-	// Emptying the stack resets pause state so the next toast never starts paused.
-	if len(store.items) == 0 {
+	ui.Watch(store.changes.Get, func(_, _ uint64) { tick() })
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
 		store.paused = false
-	}
+	})
+	k.toastOverlay(ctx, store, p, progressTick, changeHeld)
+}
 
-	w, _ := c.Size()
-	inset := float32(24)
-	if w > 0 && w < 640 {
-		inset = 12
-	}
-	const maxToastWidth = float32(440)
-	stackWidth := maxToastWidth
-	if w > 0 {
-		stackWidth = min(maxToastWidth, max(260, w-2*inset))
-	}
-
-	var dismissIDs []string
-	var pendingActions []func()
-	anyHeld := false
-	reduceMotion := c.Preferences().ReduceMotion
+func (k Kit) toastOverlay(ctx *ui.Context, store *ToastStore, p ToasterProps, progressTick *ui.Signal[uint64], changeHeld func(toastKey, bool)) {
+	pos := normalizeToastPosition(p.Position)
 	isTop := pos == PositionTopStart || pos == PositionTopCenter || pos == PositionTopEnd
-
-	ui.Overlay(c, func() {
-		vp := ui.Column(c.Key("boardui.toaster")).
-			Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			ZIndex(130).
-			Padding(inset).
-			PassThrough()
-		switch pos {
-		case PositionTopStart:
-			vp.Justify(ui.Start).AlignItems(ui.Start)
-		case PositionTopCenter:
-			vp.Justify(ui.Start).AlignItems(ui.Center)
-		case PositionTopEnd:
-			vp.Justify(ui.Start).AlignItems(ui.End)
-		case PositionBottomStart:
-			vp.Justify(ui.End).AlignItems(ui.Start)
-		case PositionBottomCenter:
-			vp.Justify(ui.End).AlignItems(ui.Center)
-		default:
-			vp.Justify(ui.End).AlignItems(ui.End)
+	align := s.End
+	switch pos {
+	case PositionTopStart, PositionBottomStart:
+		align = s.Start
+	case PositionTopCenter, PositionBottomCenter:
+		align = s.Center
+	}
+	justify := s.End
+	if isTop {
+		justify = s.Start
+	}
+	label := p.Label
+	if label == "" {
+		label = "Notifications"
+	}
+	inset := func() float32 {
+		if w := ctx.Size().Get().Width; w > 0 && w < 640 {
+			return 12
 		}
-
-		vp.Children(func() {
+		return 24
+	}
+	ui.Overlay(func() {
+		ui.Column().Key("boardui.toaster").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+			s.ZIndex(130), s.Padding(func() s.Edges { return s.Pad(inset()) }), s.Align(align), s.Justify(justify)).
+			PassThrough(true).Children(func() {
 			if p.Accessory != nil && !isTop {
 				p.Accessory()
 			}
-			stack := ui.Column(c.Key("stack")).
-				Width(stackWidth).
-				Gap(8).
-				Role(ui.RoleRegion).
-				Label(ariaLabel).
-				PassThrough()
-			stack.Children(func() {
-				for i := range store.items {
-					rec := store.items[i]
-					timed := rec.resolvedDuration > 0
-					showBar := timed
-					var progress float32
-					if rec.progress != nil {
-						showBar = true
-						progress = *rec.progress
-					} else if timed {
-						progress = float32(rec.remaining) / float32(rec.resolvedDuration)
-					}
-					itemCloseLabel := closeLabel
-					if rec.closeLabel != "" {
-						itemCloseLabel = rec.closeLabel
-					}
-					itemKey := fmt.Sprintf("toast-%s-%d", rec.id, rec.revision)
-					res := k.Notification(c.Key(itemKey), NotificationProps{
-						Title:          rec.title,
-						TitleImage:     rec.titleImage,
-						Description:    rec.description,
-						Timestamp:      rec.timestamp,
-						Status:         rec.status,
-						Loading:        rec.loading,
-						Actions:        rec.actions,
-						NonDismissible: rec.nonDismissible,
-						CloseLabel:     itemCloseLabel,
-						Progress:       progress,
-						ShowBar:        showBar,
-					})
-					if !reduceMotion {
-						enterY, exitY := float32(12), float32(8)
-						if isTop {
-							enterY, exitY = -12, -8
-						}
-						res.Transition(ui.ElementTransition{
-							Duration:     250 * time.Millisecond,
-							ExitDuration: 180 * time.Millisecond,
-							Position:     true,
-							Ease:         ui.EaseOut,
-							ExitEase:     ui.EaseOut,
-							Enter:        &ui.Motion{Opacity: 0, Y: enterY, Scale: 0.97, Blur: 4},
-							Exit:         &ui.Motion{Opacity: 0, Y: exitY, Scale: 0.96, Blur: 3},
-						})
-					}
-					if res.Hovered() || res.FocusWithin() {
-						anyHeld = true
-					}
-					if res.Dismissed {
-						dismissIDs = append(dismissIDs, rec.id)
-					}
-					if res.ActionIndex >= 0 && res.ActionIndex < len(rec.actions) {
-						act := rec.actions[res.ActionIndex]
-						if act.OnClick != nil {
-							pendingActions = append(pendingActions, act.OnClick)
-						}
-						if !act.KeepOpen {
-							dismissIDs = append(dismissIDs, rec.id)
-						}
-					}
+			ui.Column().Key("stack").Role(ui.RoleRegion).Label(label).PassThrough(true).Style(s.Gap(8), s.Width(func() float32 {
+				w := ctx.Size().Get().Width
+				if w > 0 {
+					return min(440, max(260, w-2*inset()))
 				}
+				return 440
+			})).Children(func() {
+				ui.For(func() []toastKey {
+					store.changes.Get()
+					keys := make([]toastKey, 0, len(store.items))
+					for _, rec := range store.items {
+						keys = append(keys, toastKey{rec.id, rec.revision})
+					}
+					return keys
+				}, func(key toastKey) toastKey { return key }, func(key toastKey) {
+					k.toastRow(ctx, store, key, p.CloseLabel, isTop, progressTick, changeHeld)
+				})
 			})
 			if p.Accessory != nil && isTop {
 				p.Accessory()
 			}
 		})
 	})
+}
 
-	store.paused = anyHeld && len(store.items) > 0
+func (k Kit) toastRow(ctx *ui.Context, store *ToastStore, key toastKey, defaultCloseLabel string, isTop bool, progressTick *ui.Signal[uint64], changeHeld func(toastKey, bool)) {
+	read := func() toastRecord {
+		if i := store.indexOf(key.id); i >= 0 && store.items[i].revision == key.revision {
+			return store.items[i]
+		}
+		return toastRecord{}
+	}
+	initial := read()
+	record := func() toastRecord {
+		store.changes.Get()
+		if current := read(); current.id != "" {
+			return current
+		}
+		return initial
+	}
+	card := k.notification(func() NotificationProps {
+		rec := record()
+		closeLabel := rec.closeLabel
+		if closeLabel == "" {
+			closeLabel = defaultCloseLabel
+		}
+		return NotificationProps{
+			Title: rec.title, TitleImage: rec.titleImage, Description: rec.description, Timestamp: rec.timestamp,
+			Status: rec.status, Loading: rec.loading, Actions: rec.actions, NonDismissible: rec.nonDismissible,
+			CloseLabel: closeLabel, ShowBar: rec.progress != nil || rec.duration != ToastPersistent,
+			OnDismiss: func() {
+				if read().id != "" {
+					store.Dismiss(key.id)
+				}
+			},
+			OnAction: func(i int) {
+				current := read()
+				if i < len(current.actions) && !current.actions[i].KeepOpen {
+					store.Dismiss(key.id)
+				}
+			},
+		}
+	}, func() float32 {
+		progressTick.Get()
+		rec := record()
+		if rec.progress != nil {
+			return *rec.progress
+		}
+		if rec.resolvedDuration > 0 {
+			return float32(rec.remaining) / float32(rec.resolvedDuration)
+		}
+		return 1
+	})
+	hover, focus := false, false
+	card.OnHover(func(value bool) { hover = value; changeHeld(key, hover || focus) })
+	ui.Watch(card.FocusWithin, func(value, _ bool) { focus = value; changeHeld(key, hover || focus) })
+	ui.OnCleanup(func() { changeHeld(key, false) })
+	if !ctx.Preferences().ReduceMotion {
+		enterY, exitY := float32(12), float32(8)
+		if isTop {
+			enterY, exitY = -enterY, -exitY
+		}
+		card.Style(ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.EaseOut},
+			ExitDuration: 180 * time.Millisecond, ExitEase: ui.EaseOut, Position: true, Pose: true, Opacity: true}),
+			s.Enter(s.Opacity(0), s.Y(enterY), s.Scale(.97), s.Blur(4)),
+			s.Exit(s.Opacity(0), s.Y(exitY), s.Scale(.96), s.Blur(3)))
+	}
+}
 
-	for _, fn := range pendingActions {
-		fn()
+func (store *ToastStore) advance(now time.Time, limit int, defaultDuration time.Duration, reduceMotion bool) time.Duration {
+	var dismissed []toastRecord
+	if len(store.items) > limit {
+		cut := len(store.items) - limit
+		dismissed = slices.Clone(store.items[:cut])
+		clear(store.items[:cut])
+		store.items = store.items[cut:]
 	}
-	for _, id := range dismissIDs {
-		store.Dismiss(id)
+	kept := store.items[:0]
+	var next time.Duration
+	step := 33 * time.Millisecond
+	if reduceMotion {
+		step = 100 * time.Millisecond
 	}
-	if len(store.items) == 0 {
-		store.paused = false
-		return
-	}
-
-	// Schedule next frame for active countdown bars and expiration.
-	if !store.paused {
-		var next time.Duration
-		for i := range store.items {
-			rec := store.items[i]
-			if rec.resolvedDuration <= 0 {
+	for _, rec := range store.items {
+		store.updateToastTime(&rec, defaultDuration, now)
+		rec.lastTick = now
+		if rec.resolvedDuration > 0 {
+			if rec.remaining <= 0 {
+				dismissed = append(dismissed, rec)
 				continue
 			}
-			step := 33 * time.Millisecond
-			if reduceMotion {
-				step = 100 * time.Millisecond
-			}
-			if rec.remaining < step {
-				step = max(time.Millisecond, rec.remaining)
-			}
-			if next == 0 || step < next {
-				next = step
+			if !store.paused {
+				delay := min(step, max(time.Millisecond, rec.remaining))
+				if next == 0 || delay < next {
+					next = delay
+				}
 			}
 		}
-		if next > 0 {
-			c.After(next)
+		kept = append(kept, rec)
+	}
+	clear(store.items[len(kept):])
+	store.items = kept
+	if len(store.items) == 0 {
+		store.paused = false
+	}
+	if len(dismissed) > 0 {
+		store.changed()
+	}
+	for _, rec := range dismissed {
+		if rec.onDismiss != nil {
+			rec.onDismiss()
 		}
+	}
+	return next
+}
+
+func (store *ToastStore) updateToastTime(rec *toastRecord, defaultDuration time.Duration, now time.Time) {
+	if rec.lastTick.IsZero() {
+		d := rec.duration
+		if d == 0 {
+			d = defaultDuration
+		}
+		if d > 0 {
+			rec.resolvedDuration, rec.remaining = d, d
+		}
+	} else if rec.resolvedDuration > 0 && !store.paused {
+		rec.remaining -= max(0, now.Sub(rec.lastTick))
 	}
 }
 
@@ -734,7 +778,7 @@ func normalizeToastPosition(pos NotificationPosition) NotificationPosition {
 	}
 }
 
-func (k Kit) notificationStatusColors(status NotificationStatus) (bg, fg ui.Color) {
+func (k Kit) notificationStatusColors(status NotificationStatus) (bg, fg s.Color) {
 	switch status {
 	case StatusNeutral, "":
 		return k.Color("background-tertiary-default"), k.Color("text-secondary")

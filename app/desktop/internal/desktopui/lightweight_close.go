@@ -7,10 +7,9 @@ import (
 )
 
 type lightweightCloseState struct {
-	open         bool
-	dontAskAgain bool
-	dismissed    bool
-	onConfirm    func(dontAskAgain bool)
+	open      bool
+	dismissed bool
+	onConfirm func(dontAskAgain bool)
 }
 
 // SetLightweightCloseHandler configures whether the lightweight-mode close
@@ -28,49 +27,58 @@ func (s *Desktop) RequestLightweightClose() bool {
 		return true
 	}
 	s.d.lightweightClose.open = true
-	s.d.lightweightClose.dontAskAgain = false
 
 	s.d.live.wake()
 
 	return false
 }
 
-func (d *viewState) lightweightCloseDialog(c *ui.Context, k desktopkit.Kit) {
-	if !d.lightweightClose.open {
-		return
-	}
-	r := k.AlertDialog(c, desktopkit.AlertDialogProps{
-		Open:         &d.lightweightClose.open,
-		Title:        d.tr("轻量模式已开启"),
-		Description:  d.tr("关闭窗口后仅保留后台同步服务，如需重新打开请点击应用图标。彻底停止服务可在设置中退出或运行 unic daemon stop。"),
-		ConfirmLabel: d.tr("知道了"),
-		CancelLabel:  d.tr("回到正常模式"),
+func (d *viewState) lightweightCloseDialog(k desktopkit.Kit) {
+	state := &d.lightweightClose
+	open := ui.NewSignal(state.open)
+	suppressed := ui.NewSignal(false)
+	ui.Watch(func() bool {
+		d.viewRevision().Get()
+		return state.open
+	}, func(requested, _ bool) {
+		open.Set(requested)
+	})
+	ui.Watch(open.Get, func(shown, wasShown bool) {
+		if !shown && wasShown {
+			state.open = false
+			suppressed.Set(false)
+			d.publishView()
+		}
+	})
+	k.AlertDialog(desktopkit.AlertDialogProps{
+		Open:              open,
+		Title:             d.tr("轻量模式已开启"),
+		Description:       d.tr("关闭窗口后仅保留后台同步服务，如需重新打开请点击应用图标。彻底停止服务可在设置中退出或运行 unic daemon stop。"),
+		ConfirmLabel:      d.tr("知道了"),
+		CancelLabel:       d.tr("回到正常模式"),
+		KeepOpenOnConfirm: true,
 		Suppression: &desktopkit.AlertSuppression{
 			Label:   d.tr("不再提示"),
-			Checked: &d.lightweightClose.dontAskAgain,
+			Checked: suppressed,
+		},
+		OnConfirm: func() {
+			dontAsk := suppressed.Peek()
+			if dontAsk {
+				state.dismissed = true
+			}
+			state.open = false
+			open.Set(false)
+			if state.onConfirm != nil {
+				state.onConfirm(dontAsk)
+			}
+		},
+		OnCancel: func() {
+			state.open = false
+			cfg := d.live.config.Config
+			cfg.Desktop.Mode = "normal"
+			d.saveLiveConfig(cfg)
+			d.live.wake()
+			d.publishView()
 		},
 	}, nil)
-	if r.Confirmed {
-		dontAsk := d.lightweightClose.dontAskAgain
-		d.lightweightClose.dontAskAgain = false
-		if dontAsk {
-			d.lightweightClose.dismissed = true
-		}
-		if d.lightweightClose.onConfirm != nil {
-			d.lightweightClose.onConfirm(dontAsk)
-		}
-		return
-	}
-	if r.Cancelled {
-		d.lightweightClose.dontAskAgain = false
-
-		cfg := d.live.config.Config
-		cfg.Desktop.Mode = "normal"
-		d.saveLiveConfig(cfg)
-
-		return
-	}
-	if !d.lightweightClose.open {
-		d.lightweightClose.dontAskAgain = false
-	}
 }

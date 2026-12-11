@@ -149,7 +149,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
 		for time.Now().Before(deadline) {
-			d.live.poll(d)
+
 			tt.Advance(25 * time.Millisecond)
 			if cond() {
 				return
@@ -221,7 +221,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
 		for time.Now().Before(deadline) {
-			d2.live.poll(d2)
+
 			tt2.Advance(25 * time.Millisecond)
 			if cond() {
 				return

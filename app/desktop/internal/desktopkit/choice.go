@@ -1,6 +1,9 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type ChoiceListItem struct {
 	ID          string
@@ -14,36 +17,30 @@ type ChoiceListProps struct {
 	Title    string // heading above the group, e.g. "Move or recover"
 	Items    []ChoiceListItem
 	Disabled bool
+	OnSelect func(string)
 }
 
-// ChoiceListResult is what ChoiceList reports.
-type ChoiceListResult struct {
-	Element  ui.Element
-	Selected string // ID of the item activated in this frame, "" for none
-}
-
-func (k Kit) ChoiceList(c *ui.Context, p ChoiceListProps) ChoiceListResult {
+func (k Kit) ChoiceList(p ChoiceListProps) ui.Element {
 	pal := k.fldPal()
 	name := p.Label
 	if p.Title != "" {
 		name = p.Title
 	}
-	res := ChoiceListResult{}
-	outer := ui.Column(c).Gap(6).Role(ui.RoleGroup).Label(name)
+	outer := ui.Column().Style(s.Gap(6)).Role(ui.RoleGroup).Label(name)
 
 	outer.Children(func() {
 		if p.Title != "" {
-			t := ui.Text(c.Key("title"), p.Title).FontWeight(700)
+			t := ui.Text(p.Title).Key("title").Style(s.FontWeight(700))
 
 			{
-				t.FontSize(12).TextColor(pal.fg2).Margin(4, 0, 0, 12)
+				t.Style(s.FontSize(12)).Style(s.TextColor(pal.fg2)).Style(s.Margin(4, 0, 0, 12))
 			}
 		}
 		var list ui.Element
 		{
 			bg := k.Color("background-primary-default")
 
-			list = ui.Column(c.Key("group")).Radius(12).Background(bg).Clip()
+			list = ui.Column().Key("group").Style(s.Radius(12), s.Background(bg), s.Overflow(s.Clip))
 
 			{
 				k.shadowed(list, "xs")
@@ -51,50 +48,20 @@ func (k Kit) ChoiceList(c *ui.Context, p ChoiceListProps) ChoiceListResult {
 		}
 		body := func() {
 			for i, it := range p.Items {
-				row := ui.ButtonBase(c.Key(it.ID)).Label(it.Title).Disabled(p.Disabled).AlignItems(ui.Center).Gap(12).
-					TextColor(pal.fg).Padding(10, 12)
+				row := ui.ButtonBase().Key(it.ID).Label(it.Title).Disabled(p.Disabled).Style(s.Align(s.Center), s.Gap(12), s.TextColor(pal.fg), s.Padding(10, 12))
 
-				switch {
-				case p.Disabled:
-					row.Opacity(.5)
-				case row.Pressed():
-
-					{
-						row.Background(pal.press)
-					}
-				case row.Hovered():
-					row.Background(pal.hover)
+				if p.Disabled {
+					row.Style(s.Opacity(.5))
+				} else {
+					row.Style(s.Hover(s.Background(pal.hover)), s.Pressed(s.Background(pal.press)))
 				}
 
-				row.Children(func() {
-					if it.Icon != "" {
-
-						{
-							tile := ui.Row(c.Key("tile")).Size(32, 32).Radius(8).Center().Shrink(0).TextColor(k.Color("text-white"))
-							switch it.Icon {
-							case IconPhone:
-								tile.Background(k.Color("notification-success-foreground"))
-							case IconPackage:
-								tile.Background(k.Color("text-tertiary"))
-							default:
-								tile.Background(pal.accent).TextColor(k.Color("text-on-accent"))
-							}
-							tile.Children(func() { k.Icon(c, it.Icon, 18) })
-						}
-					}
-					ui.Column(c.Key("text")).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c.Key("t"), it.Title).FontSize(pal.size).FontWeight(500).SingleLine()
-						if it.Description != "" {
-							ui.Text(c.Key("d"), it.Description).FontSize(pal.size - 1.5).TextColor(pal.fg2)
-						}
-					})
-					k.Icon(c.Key("chev"), IconChevronRight, 14).TextColor(pal.hint).Shrink(0)
-				})
+				row.Children(func() { k.choiceListItemContents(it, pal) })
 				if i > 0 {
-					row.InsetShadow(0, 1, 0, 0, pal.edge.Alpha(.6))
+					row.Style(s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: pal.edge.Alpha(.6), Inset: true}))
 				}
-				if row.Clicked() {
-					res.Selected = it.ID
+				if p.OnSelect != nil {
+					row.OnClick(func() { p.OnSelect(it.ID) })
 				}
 			}
 		}
@@ -103,6 +70,29 @@ func (k Kit) ChoiceList(c *ui.Context, p ChoiceListProps) ChoiceListResult {
 			list.Children(body)
 		}
 	})
-	res.Element = outer
-	return res
+	return outer
+}
+
+func (k Kit) choiceListItemContents(it ChoiceListItem, pal fldPal) {
+	if it.Icon != "" {
+		{
+			tile := ui.Row().Key("tile").Style(s.Width(32), s.Height(32), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.TextColor(k.Color("text-white")))
+			switch it.Icon {
+			case IconPhone:
+				tile.Style(s.Background(k.Color("notification-success-foreground")))
+			case IconPackage:
+				tile.Style(s.Background(k.Color("text-tertiary")))
+			default:
+				tile.Style(s.Background(pal.accent)).Style(s.TextColor(k.Color("text-on-accent")))
+			}
+			tile.Children(func() { k.Icon(it.Icon, 18) })
+		}
+	}
+	ui.Column().Key("text").Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+		ui.Text(it.Title).Key("t").Style(s.FontSize(pal.size), s.FontWeight(500), s.SingleLine(true))
+		if it.Description != "" {
+			ui.Text(it.Description).Key("d").Style(s.FontSize(pal.size-1.5), s.TextColor(pal.fg2))
+		}
+	})
+	k.Icon(IconChevronRight, 14).Style(s.TextColor(pal.hint), s.NoShrink(true))
 }

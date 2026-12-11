@@ -32,7 +32,7 @@ func TestHistorySortMainWindowToggleAndDateGrouping(t *testing.T) {
 		t.Fatalf("recent_use entryDisplayDate = %q, want today's date %q", got, formatDate(now.UnixMilli()))
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) { d.view(c) }, 1024, 700)
+	tt := ui.NewTester(func() { d.view() }, 1024, 700)
 	tt.Frame()
 
 	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "排序方式"); !ok {
@@ -80,7 +80,7 @@ func TestHistorySortQuickPanelFooterToggleAndActionMenu(t *testing.T) {
 		t.Fatalf("expected toggle_sort action for switching to created_at, got %+v", p.actions())
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) { p.panel(c) }, 380, 366)
+	tt := ui.NewTester(func() { p.panel() }, 380, 366)
 	tt.Frame()
 
 	if _, ok := tt.AccessByRole(ui.RoleButton, "排序方式"); !ok {

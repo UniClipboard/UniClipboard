@@ -25,7 +25,7 @@ func main() {
 	}
 	a := showcase.New()
 	a.Dark = *theme == "dark"
-	a.Open = *opened
+	a.Open.Set(*opened)
 	mygo.App.SetName("BoardUI Native Demo")
 	mygo.App.WhenReady(func() {
 		windowchrome.NewWindow(mygo.WindowOptions{Title: "BoardUI Native Demo", Width: *width, Height: *height, MinWidth: 320, MinHeight: 640, Content: ui.View(a.View)}, true)

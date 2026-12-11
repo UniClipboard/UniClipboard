@@ -24,14 +24,14 @@ func attachWindowsControls(d *viewState) {
 		Close:          func() {},
 		IsMaximized:    func() bool { return false },
 	}
-	d.toolbarTrailing = func(c *ui.Context) {
-		windowchrome.Controls(c, actions, d.currentLanguage())
+	d.toolbarTrailing = func() {
+		windowchrome.Controls(actions, d.currentLanguage())
 	}
 }
 
 func assertToolbarNoOverlap(t *testing.T, tt *ui.Tester, toolbarTitle string, width float32) []ui.AccessInfo {
 	t.Helper()
-	return assertToolbarNoOverlapScaled(t, tt, toolbarTitle, width, 1)
+	return assertToolbarNoOverlapScaled(t, tt, toolbarTitle, float32(width), 1)
 }
 
 func assertToolbarNoOverlapScaled(t *testing.T, tt *ui.Tester, toolbarTitle string, width, scale float32) []ui.AccessInfo {
@@ -146,7 +146,7 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 				}
 				d.live = l
 
-				tt := ui.NewTesterWith(d.view, width, 480, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, float32(width), 480, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(2)
 				assertToolbarNoOverlap(t, tt, "工具栏", float32(width))
 				if width == 600 {
@@ -161,10 +161,12 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 
 					// Open single-pane detail view (adds Back icon button) and verify still zero overlap.
 					d.detailOpen = true
+					d.publishView()
 					tt.Frame()
 					assertToolbarNoOverlap(t, tt, "工具栏", float32(width))
 					saveOptionalCapture(t, tt, "win-600-"+theme+"-detail-back")
 					d.detailOpen = false
+					d.publishView()
 					tt.Frame()
 				}
 			})
@@ -175,7 +177,7 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
 	attachWindowsControls(d)
-	tt := ui.NewTesterWith(d.view, 600, 480, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Dark: true})
 	tt.SetScale(2)
 
 	// 1. Starts in Narrow Idle: search trigger button visible, commands visible, zero overlap.
@@ -230,7 +232,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if !ok {
 		t.Fatal("filter chip 文本 missing")
 	}
-	tt.ClickAt(chip.Bounds.X+chip.Bounds.W/2, chip.Bounds.Y+chip.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: chip.Bounds.X + chip.Bounds.W/2, Y: chip.Bounds.Y + chip.Bounds.H/2})
 	if d.kind != "文本" || !d.narrowSearchOpen {
 		t.Fatalf("filter chip did not keep takeover open: kind=%q narrowSearchOpen=%v", d.kind, d.narrowSearchOpen)
 	}
@@ -296,7 +298,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	}
 
 	// 8. Resize continuity: Wide (focused) -> Narrow preserves Search Takeover; Narrow -> Wide keeps query.
-	tt.SetSize(1100, 720)
+	tt.Resize(1100, 720)
 	tt.Frame()
 	if err := tt.Click("搜索历史"); err != nil {
 		t.Fatal(err)
@@ -304,12 +306,12 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if active, _ := tt.TextInputActive(); !active {
 		t.Fatal("expected wide search focused")
 	}
-	tt.SetSize(600, 480)
+	tt.Resize(600, 480)
 	tt.Frame()
 	if !d.narrowSearchOpen {
 		t.Fatal("shrinking from focused wide search to narrow should preserve search takeover")
 	}
-	tt.SetSize(1100, 720)
+	tt.Resize(1100, 720)
 	tt.Frame()
 	if d.narrowSearchOpen {
 		t.Fatal("widening back to 1100 should leave takeover mode")
@@ -324,7 +326,7 @@ func TestNarrowTitlebarUltraNarrowZoomOverflow(t *testing.T) {
 	attachWindowsControls(d)
 	// Zoom to 150% on a 600px window -> scaled width = 400 -> availW ~ 232 < ToolbarUltraNarrowWidth (360).
 	d.zoomStep = 5
-	tt := ui.NewTesterWith(d.view, 600, 480, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Dark: true})
 	assertToolbarNoOverlapScaled(t, tt, "工具栏", 600, zoomScale(d.zoomStep))
 	// Duplicated per-item top toolbar controls are removed; titlebar stays clean without overflow.
 	if _, ok := tt.AccessByRole(ui.RoleButton, "切换收藏"); ok {
@@ -340,7 +342,7 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 		for _, theme := range []string{"dark", "light"} {
 			d := newFixtureDesktop(t, "devices", theme)
 			attachWindowsControls(d)
-			tt := ui.NewTesterWith(d.view, 600, 480, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
 			assertToolbarNoOverlap(t, tt, "设备管理", 600)
 			saveOptionalCapture(t, tt, "devices-win-600-"+theme)
@@ -359,7 +361,7 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Run("mac-integrated-600", func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
-			tt := ui.NewTesterWith(d.view, 600, 480, ui.TesterOptions{Dark: true})
+			tt := ui.NewTesterWith(func() { d.view() }, 600, 480, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			tt.SetScale(2)
 			assertToolbarNoOverlap(t, tt, "工具栏", 600)
@@ -396,7 +398,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 		t.Run("docked-windows/"+wLabel, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "dark")
 			attachWindowsControls(d)
-			tt := ui.NewTesterWith(d.view, width, 640, ui.TesterOptions{Dark: true})
+			tt := ui.NewTesterWith(func() { d.view() }, float32(width), 640, ui.TesterOptions{Dark: true})
 			tt.SetScale(2)
 			if d.compact || d.sidebarHidden {
 				t.Fatalf("width=%d should keep sidebar docked: compact=%v sidebarHidden=%v", width, d.compact, d.sidebarHidden)
@@ -424,7 +426,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			t.Run("docked-mac-900/"+theme, func(t *testing.T) {
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 900, 640, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, 900, 640, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 				tt.SetScale(2)
 				if d.compact || d.sidebarHidden {
@@ -443,13 +445,13 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 	t.Run("resize-transition-and-zoom", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
 		attachWindowsControls(d)
-		tt := ui.NewTesterWith(d.view, 900, 640, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(func() { d.view() }, 900, 640, ui.TesterOptions{Dark: true})
 		tt.SetScale(2)
 		if d.compact || d.sidebarHidden {
 			t.Fatalf("initial 900 DIP should dock sidebar: compact=%v hidden=%v", d.compact, d.sidebarHidden)
 		}
 
-		tt.SetSize(899, 640)
+		tt.Resize(899, 640)
 		tt.Advance(350 * time.Millisecond)
 		if !d.compact || !d.sidebarHidden {
 			t.Fatalf("899 DIP should collapse sidebar to overlay: compact=%v hidden=%v", d.compact, d.sidebarHidden)
@@ -472,7 +474,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 			t.Fatal("Escape did not dismiss overlay sidebar at 899 DIP")
 		}
 
-		tt.SetSize(900, 640)
+		tt.Resize(900, 640)
 		tt.Advance(350 * time.Millisecond)
 		if d.compact || d.sidebarHidden {
 			t.Fatalf("widening back to 900 DIP should restore docked sidebar: compact=%v hidden=%v", d.compact, d.sidebarHidden)
@@ -480,7 +482,8 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 
 		// Zoom +1 (110%) at default 1100 DIP -> 1000 logical DIP >= 900 keeps sidebar docked.
 		d.zoomStep = 1
-		tt.SetSize(1100, 720)
+		d.publishView()
+		tt.Resize(1100, 720)
 		tt.Advance(350 * time.Millisecond)
 		if d.compact || d.sidebarHidden {
 			t.Fatalf("1100 DIP at 110%% zoom (1000 logical DIP) should keep sidebar docked: compact=%v hidden=%v", d.compact, d.sidebarHidden)
@@ -510,7 +513,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				if tc.windows {
 					attachWindowsControls(d)
 				}
-				tt := ui.NewTesterWith(d.view, tc.width, tc.height, ui.TesterOptions{Dark: tc.theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, float32(tc.width), float32(tc.height), ui.TesterOptions{Dark: tc.theme == "dark"})
 				if tc.macOS {
 					tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 				}
@@ -573,11 +576,11 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 	t.Run("settings-breakpoint", func(t *testing.T) {
 		d := newFixtureDesktop(t, "settings", "dark")
 		attachWindowsControls(d)
-		tt := ui.NewTesterWith(d.view, 900, 640, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(func() { d.view() }, 900, 640, ui.TesterOptions{Dark: true})
 		if d.compact || d.sidebarHidden {
 			t.Fatalf("settings 900 DIP should dock sidebar: compact=%v hidden=%v", d.compact, d.sidebarHidden)
 		}
-		tt.SetSize(860, 640)
+		tt.Resize(860, 640)
 		tt.Advance(350 * time.Millisecond)
 		if !d.compact || !d.sidebarHidden {
 			t.Fatalf("settings 860 DIP should collapse sidebar to overlay: compact=%v hidden=%v", d.compact, d.sidebarHidden)
@@ -611,7 +614,7 @@ func TestWorkspacePageTitleAlignment(t *testing.T) {
 				if mode.windowsControls {
 					attachWindowsControls(d)
 				}
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{})
+				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{})
 				tt.SetTitleBar(mode.titleBar)
 				var got ui.Rect
 				found := false
@@ -651,7 +654,7 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 			d := newFixtureDesktop(t, "history", "light")
 			d.layout = "grid"
 			attachWindowsControls(d)
-			tt := ui.NewTesterWith(d.view, tc.width, 640, ui.TesterOptions{Dark: false})
+			tt := ui.NewTesterWith(func() { d.view() }, float32(tc.width), 640, ui.TesterOptions{Dark: false})
 			tt.Advance(300 * time.Millisecond)
 
 			if !d.compact {
@@ -664,6 +667,7 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 
 			// Simulate clicking a grid card (sets both detailOpen and inspector).
 			d.detailOpen, d.inspector = true, true
+			d.publishView()
 			tt.Frame()
 			tt.Advance(350 * time.Millisecond)
 
@@ -705,6 +709,7 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 
 			// 5. Re-open and verify Escape closes the floating drawer.
 			d.detailOpen, d.inspector = true, true
+			d.publishView()
 			tt.Frame()
 			tt.Advance(350 * time.Millisecond)
 			tt.Key(0, ui.KeyEscape)
@@ -720,8 +725,9 @@ func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
 		d.layout = "list"
 		attachWindowsControls(d)
-		tt := ui.NewTesterWith(d.view, 600, 640, ui.TesterOptions{Dark: false})
+		tt := ui.NewTesterWith(func() { d.view() }, 600, 640, ui.TesterOptions{Dark: false})
 		d.detailOpen = true
+		d.publishView()
 		tt.Frame()
 		if _, ok := tt.AccessByRole(ui.RoleButton, "返回历史"); !ok {
 			t.Fatal("expected single-pane 返回历史 back button in narrow list layout")

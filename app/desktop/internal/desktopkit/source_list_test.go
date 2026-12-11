@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,12 +24,14 @@ func scenarioCompositionSourceList(t *testing.T) {
 			}}
 		var kind SourceCommandKind
 		var sec string
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.SourceList(c, &st, props).Height(400)
-			if kd, s := st.Command(); kd != SourceNoCommand {
-				kind, sec = kd, s
+		props.OnEvent = func() {
+			if action, section := st.Command(); action != SourceNoCommand {
+				kind, sec = action, section
 			}
+		}
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.SourceList(&st, props).Style(sty.Height(400))
 		}, 400, 500)
 		for _, s := range []string{"Phone", "Key changed", "2 online", "Invite Device"} {
 			if !tt.HasText(s) {
@@ -61,10 +64,10 @@ func scenarioCompositionSourceList(t *testing.T) {
 func scenarioCompositionSourceListDisabledAction(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		st := SourceState{}
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.SourceList(c, &st, SourceListProps{Label: "D", Sections: []SourceListSection{
-				{ID: "s", Title: "S", Action: &SourceListAction{Label: "Refresh", Icon: IconUpdate, Disabled: true}}}}).Height(200)
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.SourceList(&st, SourceListProps{Label: "D", Sections: []SourceListSection{
+				{ID: "s", Title: "S", Action: &SourceListAction{Label: "Refresh", Icon: IconUpdate, Disabled: true}}}}).Style(sty.Height(200))
 		}, 300, 300)
 		_ = tt.Click("Refresh")
 		if kd, _ := st.Command(); kd != SourceNoCommand {

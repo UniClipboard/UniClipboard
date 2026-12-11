@@ -551,10 +551,7 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 	mergeCtx, cancel := context.WithCancel(baseCtx)
 	p.mergeCancel = cancel
 	p.mergeBusy = true
-	p.mergeSince = p.now
-	if p.mergeSince.IsZero() {
-		p.mergeSince = time.Now()
-	}
+	p.mergeSince = p.panelNow()
 	p.update()
 
 	go func() {

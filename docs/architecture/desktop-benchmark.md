@@ -35,6 +35,10 @@ paths:
   - 针对 `unicd` 冷启动 Go runtime 约 ~30–35s 后回落的特性，编排器在基线/回收场景前等待 `unicd` 渡过启动峰值并收敛，将启动瞬间峰单独记为 `EarlyPeak` 而不污染稳态中位数与 `reclaim_ratio_pct`。
   - 时延拆解记录 `ipc_to_visible_ms`、`ipc_to_search_ready_ms`、`ipc_to_original_ready_ms` 等进程内 IPC/自动化派发至渲染/就绪状态耗时，不声称包含 OS 全局热键驱动或显示器首帧光子延迟。
 
+The standard foreground interaction run requires three selected-original
+readiness events. It resolves each image's automation node from its history
+key immediately before selection, since preview loads can replace visible rows.
+
 The offline HTML report groups results into overview and alerts, memory lifecycle, Quick Panel and latency, comparison and budgets when comparison data is present, and OS attribution and scope. An in-page control switches between English and Simplified Chinese without network access.
 
 ## Cold start with 10,000 history entries

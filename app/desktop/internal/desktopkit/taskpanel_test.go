@@ -3,27 +3,27 @@ package desktopkit
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionTaskPanel(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
 		backs, nexts := 0, 0
-		disabled := false
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(20).Grow(1).Children(func() {
-				back := k.TaskPanel(c, TaskPanelProps{
-					Title: "Pair device", Description: "Enter the code", Stage: "Step 2 of 3",
-					BackLabel: "Back", BackDisabled: disabled,
-				}, func() { ui.Text(c, "form body") }, func() {
-					if k.Button(c.Key("next"), "Next", ButtonProps{Variant: Primary}).Clicked() {
-						nexts++
-					}
+		disabled := ui.NewSignal(false)
+		view := func() {
+			k.Apply()
+			ui.Column().Style(style.Padding(20), style.Grow(1)).Children(func() {
+				ui.Dynamic(func() {
+					k.TaskPanel(TaskPanelProps{
+						Title: "Pair device", Description: "Enter the code", Stage: "Step 2 of 3",
+						BackLabel: "Back", BackDisabled: disabled.Get(), OnBack: func() { backs++ },
+					}, func() { ui.Text("form body") }, func() {
+						k.Button("Next", ButtonProps{Variant: Primary}).OnClick(func() {
+							nexts++
+						})
+					})
 				})
-				if back {
-					backs++
-				}
 			})
 		}
 		tt := compositionTester(t, view, 700, 600)
@@ -37,7 +37,7 @@ func scenarioCompositionTaskPanel(t *testing.T) {
 		if backs != 1 || nexts != 1 {
 			t.Fatalf("backs=%d nexts=%d", backs, nexts)
 		}
-		disabled = true
+		disabled.Set(true)
 		tt.Frame()
 		_ = tt.Click("Back")
 		if backs != 1 {

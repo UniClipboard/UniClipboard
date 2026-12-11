@@ -1,84 +1,85 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type SearchFieldProps struct {
-	Label       string  // accessible name
-	Value       *string // the query, edited in place
+	Label       string
+	Value       *ui.Signal[string]
 	Placeholder string
-	// ShortcutHint is a display-only shortcut such as "Ctrl+F"; registering it is the caller's job.
-	ShortcutHint string
-	Disabled     bool
+	// ShortcutHint is a display-only shortcut. The caller registers it.
+	ShortcutHint                 string
+	Disabled                     bool
+	OnChange, OnSubmit, OnEscape func()
 }
 
-func (k Kit) SearchField(c *ui.Context, p SearchFieldProps) FieldResult {
+func (k Kit) SearchField(p SearchFieldProps) FieldResult {
 	pal := k.fldPal()
-	{
+	if p.Value == nil {
+		p.Value = ui.NewSignal("")
 	}
-
 	var in ui.Element
-	row := ui.Row(c).AlignItems(ui.Center).Gap(8).PaddingX(pal.padX).Role(ui.RoleSearch).MinWidth(160)
+	row := ui.Row().Style(s.Align(s.Center), s.Gap(8), s.PaddingX(pal.padX), s.MinWidth(160)).Role(ui.RoleSearch)
 	row.Children(func() {
-		glyph := func() {
-			k.Icon(c.Key("glyph"), IconSearch, 16).TextColor(pal.fg2)
+		k.Icon(IconSearch, 16).Key("glyph").Style(s.TextColor(pal.fg2))
+		editor := ui.TextInputBase(p.Value).Placeholder(p.Placeholder).OnChange(p.OnChange).OnSubmit(p.OnSubmit)
+		if p.OnEscape != nil {
+			editor.OnTextKey(func(key ui.TextKey) bool {
+				if key.Key == ui.KeyEscape && key.Mods == 0 {
+					p.OnEscape()
+					return true
+				}
+				return false
+			})
 		}
-		{
-			glyph()
+		in = fldBareInput(editor.Element.Label(p.Label).Disabled(p.Disabled), pal, p.Placeholder)
+		if p.ShortcutHint != "" {
+			ui.Show(func() bool { return p.Value.Get() == "" }, func() {
+				ui.Text(p.ShortcutHint).Style(s.FontSize(pal.size-2), s.TextColor(pal.hint))
+			})
 		}
-		in = fldBareInput(ui.TextInputBase(c, p.Value).Label(p.Label).Disabled(p.Disabled), pal, p.Placeholder)
-		if p.ShortcutHint != "" && (p.Value == nil || *p.Value == "") {
-			ui.Text(c, p.ShortcutHint).FontSize(pal.size - 2).TextColor(pal.hint)
-		}
-
 	})
-	k.fldStyle(row, pal, in.Focused(), false, p.Disabled)
-
-	return FieldResult{Element: row, Input: in, Edited: in.Changed(), Submitted: in.Submitted(),
-		Escaped: in.Focused() && in.Shortcut(0, ui.KeyEscape)}
+	k.fldStyle(row, pal, false, false, p.Disabled)
+	if !p.Disabled {
+		row.Style(s.FocusWithin(s.Shadow(s.BoxShadow{Spread: 2, Color: pal.focus, Inset: true})))
+	}
+	return FieldResult{Element: row, Input: in}
 }
 
 type SearchTokenProps struct {
 	Field, Value string
 	Kind         SearchTokenKind
-	// RemoveLabel is the accessible name of the remove button ("Remove from: iPhone 16");
-	// empty draws a chip without one.
+	// RemoveLabel is the accessible name of the remove button.
 	RemoveLabel string
-}
-
-// SearchTokenResult is what SearchToken reports.
-type SearchTokenResult struct {
-	Element ui.Element
-	Removed bool // the remove button was pressed in this frame
+	OnRemove    func()
 }
 
 // SearchToken is a read-only condition chip, optionally removable.
-func (k Kit) SearchToken(c *ui.Context, p SearchTokenProps) SearchTokenResult {
+func (k Kit) SearchToken(p SearchTokenProps) ui.Element {
 	h, radius, size := k.fldChipMetrics()
 	bg, ink := k.fldKindColors(p.Kind)
-	removed := false
-	chip := ui.Row(c).Height(h).AlignItems(ui.Center).Gap(4).PaddingX(9).Radius(radius).
-		Background(bg).TextColor(ink).FontSize(size).Shrink(1).MinWidth(0)
+	chip := ui.Row().Style(s.Height(h), s.Align(s.Center), s.Gap(4), s.PaddingX(9), s.Radius(radius),
+		s.Background(bg), s.TextColor(ink), s.FontSize(size), s.Shrink(1), s.MinWidth(0))
 	chip.Children(func() {
 		if p.Field != "" {
-			ui.Text(c, p.Field).Opacity(.75).SingleLine()
+			ui.Text(p.Field).Style(s.Opacity(.75), s.NoWrap(true), s.Ellipsis("…"))
 		}
-		ui.Text(c, p.Value).FontWeight(600).SingleLine().MinWidth(0).Tooltip(p.Value)
+		ui.Text(p.Value).Style(s.FontWeight(600), s.NoWrap(true), s.Ellipsis("…"), s.MinWidth(0)).Tooltip(p.Value)
 		if p.RemoveLabel != "" {
-			removed = k.fldRemoveButton(c, p.RemoveLabel, ink)
+			k.fldRemoveButton(p.RemoveLabel, ink).OnClick(p.OnRemove)
 		}
 	})
 	if p.RemoveLabel != "" {
-		chip.PaddingEnd(3)
+		chip.Style(s.PaddingEnd(3))
 	}
-	return SearchTokenResult{Element: chip, Removed: removed}
+	return chip
 }
 
-// fldRemoveButton is the small round "x" inside chips and tokens. It never takes keyboard focus
-func (k Kit) fldRemoveButton(c *ui.Context, label string, ink ui.Color) bool {
-	b := ui.ButtonBase(c).Label(label).Size(18, 18).Radius(9).Shrink(0).Center().TextColor(ink).KeepFocus()
-	b.Children(func() { k.Icon(c, IconDismiss, 10) })
-	if b.Hovered() {
-		b.Background(ink.Alpha(.16))
-	}
-	return b.Clicked()
+func (k Kit) fldRemoveButton(label string, ink s.Color) ui.Element {
+	return ui.ButtonBase().Label(label).KeepFocus().Style(s.Width(18), s.Height(18), s.Radius(9), s.NoShrink(true),
+		s.Align(s.Center), s.Justify(s.Center), s.TextColor(ink), s.Hover(s.Background(ink.Alpha(.16)))).Children(func() {
+		k.Icon(IconDismiss, 10)
+	})
 }

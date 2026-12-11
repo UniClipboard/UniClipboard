@@ -41,7 +41,7 @@ func scenarioBoardUISurfaces(t *testing.T) {
 		for _, surface := range []string{"view-switch", "search", "secondary-action"} {
 			t.Run(theme+"/"+surface, func(t *testing.T) {
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(2)
 				proof.Capture(t, tt)
 				role, name := ui.RoleGroup, "显示方式"
@@ -84,13 +84,13 @@ func scenarioBoardUISurfaces(t *testing.T) {
 					}
 					x, y = target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2
 				}
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Advance(500 * time.Millisecond)
 				r := result{Theme: theme, Surface: surface, HoverPixels: diff(base, patch())}
 				if r.HoverPixels == 0 {
 					t.Error("BoardUI surface did not expose hover feedback")
 				}
-				tt.Move(0, 0)
+				tt.MoveTo(ui.Point{X: 0, Y: 0})
 				tt.Advance(500 * time.Millisecond)
 				r.ResetPixels = diff(base, patch())
 				if r.ResetPixels != 0 {

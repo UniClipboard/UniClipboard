@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -55,6 +56,7 @@ func TestWaylandShortcutExportOnlyVisibleOnLinuxWayland(t *testing.T) {
 
 func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	dir := t.TempDir()
 	cfg := localconfig.Default()
@@ -65,6 +67,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 
 	d := newFixtureDesktop(t, "settings", "light")
 	d.live.config.Config = cfg
+	d.settings.Value = "shortcuts"
 	d.shortcuts.wayland = waylandShortcutUIState{
 		forceShow:   true,
 		compositor:  waylandbinds.CompositorNiri,
@@ -77,33 +80,35 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 		return nil
 	}
 
-	var rowBounds ui.Rect
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	var rowWrap ui.Element
+	tt := ui.NewTesterWith(func() {
 		k := desktopkit.For(false)
-		k.Apply(c)
-		ui.Box(c).Fill().Children(func() {
-			k.SettingsContent(c.Key("content"), desktopkit.SettingsContentProps{Label: d.tr("快捷键")}, func() {
-				k.SettingsGroup(c.Key("global"), desktopkit.SettingsGroupProps{Title: d.tr("全局快捷键")}, func() {
-					k.SettingsRow(c.Key("toggle-panel"), desktopkit.SettingsRowProps{Label: d.tr("打开快捷面板")}, nil, func() {
-						k.Button(c.Key("k"), "Ctrl+Alt+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+		k.Apply()
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+
+			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("快捷键")}, func() {
+				k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("全局快捷键")}, func() {
+					k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("打开快捷面板")}, nil, func() {
+						k.Button("Ctrl+Alt+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 					})
-					k.SettingsRow(c.Key("toggle-stack"), desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
-						k.Button(c.Key("k"), "Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+					k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
+						k.Button("Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 					})
-					rowWrap := ui.Column(c.Key("wayland-wrap")).FillWidth()
+					rowWrap = ui.Column().Key("wayland-wrap").Style(style.Width(style.Fill))
 					rowWrap.Children(func() {
-						d.waylandShortcutExportRow(c, k, &d.live.config.Config)
+						ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.waylandShortcutExportRow(k, &d.live.config.Config) })
 					})
-					rowBounds = rowWrap.Bounds()
 				})
 			})
-			d.waylandShortcutSheet(c.Key("wayland-shortcuts"), k)
+
+			d.waylandShortcutSheet(k)
 		})
 	}, 820, 680, ui.TesterOptions{Dark: false})
 	tt.Frame()
 	tt.Frame()
 
 	// The inline row must remain compact (single settings row) and never dump the full binds block inline.
+	rowBounds := rowWrap.Bounds()
 	if rowBounds.H <= 0 || rowBounds.H > 96 {
 		t.Fatalf("compact Wayland row height = %.1f DIP, want <= 96 DIP", rowBounds.H)
 	}
@@ -127,7 +132,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing inline copy include button; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(incBtn.Bounds.X+incBtn.Bounds.W/2, incBtn.Bounds.Y+incBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: incBtn.Bounds.X + incBtn.Bounds.W/2, Y: incBtn.Bounds.Y + incBtn.Bounds.H/2})
 	tt.Frame()
 	if len(copied) != 1 || copied[0] != `include "`+managedPath+`"` {
 		t.Fatalf("copied include = %q, want %q", copied, `include "`+managedPath+`"`)
@@ -138,7 +143,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing configure details button; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(openBtn.Bounds.X+openBtn.Bounds.W/2, openBtn.Bounds.Y+openBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: openBtn.Bounds.X + openBtn.Bounds.W/2, Y: openBtn.Bounds.Y + openBtn.Bounds.H/2})
 	tt.Frame()
 	tt.Advance(350 * time.Millisecond)
 	tt.Frame()
@@ -155,14 +160,14 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing full snippet segment inside sheet; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(fullTab.Bounds.X+fullTab.Bounds.W/2, fullTab.Bounds.Y+fullTab.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: fullTab.Bounds.X + fullTab.Bounds.W/2, Y: fullTab.Bounds.Y + fullTab.Bounds.H/2})
 	tt.Frame()
 
 	fullBtn, ok := tt.AccessByRole(ui.RoleButton, d.tr("复制完整配置"))
 	if !ok {
 		t.Fatalf("missing copy full config button inside sheet; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(fullBtn.Bounds.X+fullBtn.Bounds.W/2, fullBtn.Bounds.Y+fullBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: fullBtn.Bounds.X + fullBtn.Bounds.W/2, Y: fullBtn.Bounds.Y + fullBtn.Bounds.H/2})
 	tt.Frame()
 	if len(copied) != 2 || !strings.Contains(copied[1], "binds {") || !strings.Contains(copied[1], `"--stack"`) {
 		t.Fatalf("copied full config = %v", copied)
@@ -173,7 +178,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing done button in sheet; texts=%v", tt.Texts())
 	}
-	tt.ClickAt(doneBtn.Bounds.X+doneBtn.Bounds.W/2, doneBtn.Bounds.Y+doneBtn.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: doneBtn.Bounds.X + doneBtn.Bounds.W/2, Y: doneBtn.Bounds.Y + doneBtn.Bounds.H/2})
 	tt.Frame()
 	if d.shortcuts.wayland.sheetOpen {
 		t.Fatal("expected sheet to close after clicking Done")
@@ -181,6 +186,7 @@ func TestWaylandShortcutExportUICompactRowAndSheet(t *testing.T) {
 
 	// Updating shortcuts in config automatically updates the managed file on next render.
 	d.live.config.Config.Desktop.Shortcuts[desktopkeys.TogglePanel] = []string{"super+v"}
+	d.publishView()
 	tt.Frame()
 	updated, err := os.ReadFile(managedPath)
 	if err != nil {
@@ -213,6 +219,7 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 		}
 		d := newFixtureDesktop(t, "settings", theme)
 		d.live.config.Config = cfg
+		d.settings.Value = "shortcuts"
 		d.shortcuts.wayland = waylandShortcutUIState{
 			forceShow:   true,
 			sheetOpen:   openSheet,
@@ -221,27 +228,30 @@ func TestWaylandShortcutScreenshots(t *testing.T) {
 			commandSpec: waylandbinds.CommandSpec{Executable: "/usr/local/bin/unic-desktop"},
 			configDir:   dir,
 		}
-		tt := ui.NewTesterWith(func(c *ui.Context) {
+		tt := ui.NewTesterWith(func() {
 			k := desktopkit.For(dark)
-			k.Apply(c)
-			ui.Box(c).Fill().Background(k.Color("background-secondary-default")).Children(func() {
-				k.SettingsContent(c.Key("content"), desktopkit.SettingsContentProps{Label: d.tr("快捷键")}, func() {
-					k.SettingsGroup(c.Key("global"), desktopkit.SettingsGroupProps{Title: d.tr("全局快捷键")}, func() {
-						k.SettingsRow(c.Key("toggle-panel"), desktopkit.SettingsRowProps{Label: d.tr("打开快捷面板")}, nil, func() {
-							k.Button(c.Key("k"), "Ctrl+Alt+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+			k.Apply()
+
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(k.Color("background-secondary-default"))).Children(func() {
+
+				k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("快捷键")}, func() {
+					k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("全局快捷键")}, func() {
+						k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("打开快捷面板")}, nil, func() {
+							k.Button("Ctrl+Alt+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 						})
-						k.SettingsRow(c.Key("toggle-stack"), desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
-							k.Button(c.Key("k"), "Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+						k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("切换悬浮栈")}, nil, func() {
+							k.Button("Ctrl+Alt+C", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 						})
-						d.waylandShortcutExportRow(c, k, &d.live.config.Config)
+						d.waylandShortcutExportRow(k, &d.live.config.Config)
 					})
-					k.SettingsGroup(c.Key("stack"), desktopkit.SettingsGroupProps{Title: d.tr("悬浮模式（仅悬浮时临时生效）")}, func() {
-						k.SettingsRow(c.Key("paste-next"), desktopkit.SettingsRowProps{Label: d.tr("粘贴下一项")}, nil, func() {
-							k.Button(c.Key("k"), "Ctrl+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
+					k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("悬浮模式（仅悬浮时临时生效）")}, func() {
+						k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("粘贴下一项")}, nil, func() {
+							k.Button("Ctrl+V", desktopkit.ButtonProps{Size: desktopkit.SizeSmall})
 						})
 					})
 				})
-				d.waylandShortcutSheet(c.Key("wayland-shortcuts"), k)
+
+				d.waylandShortcutSheet(k)
 			})
 		}, 820, 620, ui.TesterOptions{Dark: dark})
 		tt.Frame()

@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -44,21 +45,21 @@ type welcomeRGB struct {
 	r, g, b uint8
 }
 
-func (c welcomeRGB) rgba(alpha float32) ui.Color {
+func (c welcomeRGB) rgba(alpha float32) s.Color {
 	if alpha < 0 {
 		alpha = 0
 	} else if alpha > 1 {
 		alpha = 1
 	}
-	return ui.RGBA(c.r, c.g, c.b, alpha)
+	return s.RGBA(c.r, c.g, c.b, alpha)
 }
 
 type welcomePixelPalette struct {
-	bg        ui.Color
-	glass     ui.Color
-	glassHi   ui.Color
-	border    ui.Color
-	borderHi  ui.Color
+	bg        s.Color
+	glass     s.Color
+	glassHi   s.Color
+	border    s.Color
+	borderHi  s.Color
 	base      welcomeRGB
 	accent    welcomeRGB
 	cyan      welcomeRGB
@@ -72,11 +73,11 @@ type welcomePixelPalette struct {
 func welcomePalette(dark bool) welcomePixelPalette {
 	if dark {
 		return welcomePixelPalette{
-			bg:        ui.RGB(16, 17, 22),
-			glass:     ui.RGBA(20, 21, 28, 0.78),
-			glassHi:   ui.RGBA(25, 27, 36, 0.92),
-			border:    ui.RGBA(255, 255, 255, 0.095),
-			borderHi:  ui.RGBA(255, 255, 255, 0.17),
+			bg:        s.RGB(16, 17, 22),
+			glass:     s.RGBA(20, 21, 28, 0.78),
+			glassHi:   s.RGBA(25, 27, 36, 0.92),
+			border:    s.RGBA(255, 255, 255, 0.095),
+			borderHi:  s.RGBA(255, 255, 255, 0.17),
 			base:      welcomeRGB{255, 255, 255},
 			accent:    welcomeRGB{59, 147, 255},
 			cyan:      welcomeRGB{56, 189, 248},
@@ -88,11 +89,11 @@ func welcomePalette(dark bool) welcomePixelPalette {
 		}
 	}
 	return welcomePixelPalette{
-		bg:        ui.RGB(246, 247, 250),
-		glass:     ui.RGBA(255, 255, 255, 0.78),
-		glassHi:   ui.RGBA(255, 255, 255, 0.94),
-		border:    ui.RGBA(15, 23, 42, 0.09),
-		borderHi:  ui.RGBA(15, 23, 42, 0.17),
+		bg:        s.RGB(246, 247, 250),
+		glass:     s.RGBA(255, 255, 255, 0.78),
+		glassHi:   s.RGBA(255, 255, 255, 0.94),
+		border:    s.RGBA(15, 23, 42, 0.09),
+		borderHi:  s.RGBA(15, 23, 42, 0.17),
 		base:      welcomeRGB{15, 23, 42},
 		accent:    welcomeRGB{43, 127, 255},
 		cyan:      welcomeRGB{14, 165, 233},
@@ -529,7 +530,7 @@ func drawSixConstellationFX(p *ui.Painter, r ui.Rect, st *welcomeTourState, now 
 	}
 	hubRect := ui.Rect{X: hx - hubR, Y: hy - hubR, W: hubR * 2, H: hubR * 2}
 	p.Fill(hubRect, pal.glassHi, 16)
-	p.Stroke(hubRect, pal.accent.rgba(0.70), 16, 1.8)
+	p.Border(hubRect, pal.accent.rgba(0.70), 1.8, 16)
 	catW := 15 * catStep
 	catH := 11 * catStep
 	for rowIdx, row := range welcomeCatHead {
@@ -579,7 +580,7 @@ func drawStackCursorFX(p *ui.Painter, r ui.Rect, st *welcomeTourState, now time.
 		if ct > 5.0 {
 			col = pal.ok
 		}
-		p.Stroke(ui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, col.rgba(float32((1-u)*0.85)), rad, 1.6)
+		p.Border(ui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, col.rgba(float32((1-u)*0.85)), 1.6, rad)
 	}
 
 	// Expanding cyan ripple ring centered on the floating stack on each Shift+Right keypress.
@@ -587,7 +588,7 @@ func drawStackCursorFX(p *ui.Painter, r ui.Rect, st *welcomeTourState, now time.
 		if t >= kt && t < kt+0.75 {
 			u := (t - kt) / 0.75
 			rad := float32(28 + u*72)
-			p.Stroke(ui.Rect{X: stackX - rad, Y: stackY - rad, W: rad * 2, H: rad * 2}, pal.cyan.rgba(float32((1-u)*0.80)), rad, 1.8)
+			p.Border(ui.Rect{X: stackX - rad, Y: stackY - rad, W: rad * 2, H: rad * 2}, pal.cyan.rgba(float32((1-u)*0.80)), 1.8, rad)
 		}
 	}
 }
@@ -655,7 +656,7 @@ func drawPluginMarketplaceFX(p *ui.Painter, r ui.Rect, st *welcomeTourState, now
 	if pt >= 0.95 && pt < 1.75 {
 		u := (pt - 0.95) / 0.80
 		rad := float32(8 + u*34)
-		p.Stroke(ui.Rect{X: dockX - rad, Y: dockY - rad, W: rad * 2, H: rad * 2}, activeCol.rgba(float32((1-u)*0.85)), rad, 1.8)
+		p.Border(ui.Rect{X: dockX - rad, Y: dockY - rad, W: rad * 2, H: rad * 2}, activeCol.rgba(float32((1-u)*0.85)), 1.8, rad)
 	}
 }
 
@@ -705,7 +706,7 @@ func drawPrivacyTraceFX(p *ui.Painter, r ui.Rect, t float64, pal welcomePixelPal
 	if t >= 1.75 && t < 2.55 {
 		u := (t - 1.75) / 0.80
 		rad := float32(8 + u*26)
-		p.Stroke(ui.Rect{X: xs[1] - rad, Y: yMain - rad, W: rad * 2, H: rad * 2}, pal.accent.rgba(float32((1-u)*0.85)), rad, 1.6)
+		p.Border(ui.Rect{X: xs[1] - rad, Y: yMain - rad, W: rad * 2, H: rad * 2}, pal.accent.rgba(float32((1-u)*0.85)), 1.6, rad)
 	}
 
 	// 4 glowing anchor nodes along the X-Ray rail (scaled for 1100×720).
@@ -717,7 +718,7 @@ func drawPrivacyTraceFX(p *ui.Painter, r ui.Rect, t float64, pal welcomePixelPal
 		outer := float32(12)
 		if lit {
 			p.Fill(ui.Rect{X: xs[i] - outer, Y: yMain - outer, W: outer * 2, H: outer * 2}, col.rgba(0.20), outer)
-			p.Stroke(ui.Rect{X: xs[i] - outer, Y: yMain - outer, W: outer * 2, H: outer * 2}, col.rgba(0.88), outer, 1.8)
+			p.Border(ui.Rect{X: xs[i] - outer, Y: yMain - outer, W: outer * 2, H: outer * 2}, col.rgba(0.88), 1.8, outer)
 			p.Fill(ui.Rect{X: xs[i] - 4.5, Y: yMain - 4.5, W: 9, H: 9}, col.rgba(1), 2)
 		} else {
 			p.Fill(ui.Rect{X: xs[i] - 5, Y: yMain - 5, W: 10, H: 10}, pal.base.rgba(0.25), 2.5)

@@ -47,13 +47,13 @@ func TestPreparingViewLoadingSlowAndError(t *testing.T) {
 				OnExport:  func() { exported++ },
 			}
 
-			tt := ui.NewTester(func(c *ui.Context) {
-				k := desktopkit.For(c.Theme().Dark)
-				k.UiRoot(c, func() {
-					renderPreparingView(c, k, st, props)
+			revision := ui.NewSignal(0)
+			tt := ui.NewTesterWith(func() {
+				k := desktopkit.For(dark)
+				k.UiRoot(func() {
+					ui.DynamicOn(revision.Get, func(_ int) { renderPreparingView(k, st, props) })
 				})
-			}, 920, 600)
-			tt.SetDark(dark)
+			}, 920, 600, ui.TesterOptions{Dark: dark})
 
 			// 1. Loading state renders title, phase description, diagnostics button, and pixel matrix.
 			if !tt.HasText("正在准备应用…") {
@@ -73,6 +73,7 @@ func TestPreparingViewLoadingSlowAndError(t *testing.T) {
 
 			// 2. Slow (>5s) state surfaces waiting copy and keeps export button active.
 			props.Slow = true
+			revision.Set(1)
 			tt.Frame()
 			if !tt.HasText("WAITING > 5S") {
 				t.Fatalf("missing slow phase code: %v", tt.Texts())
@@ -81,6 +82,7 @@ func TestPreparingViewLoadingSlowAndError(t *testing.T) {
 			// 3. Error state shows error title, retry button, and pixel arrow pointing to export button.
 			props.Slow = false
 			props.ErrorMessage = "无法启动应用。请检查数据目录和后台服务，然后重试。"
+			revision.Set(2)
 			tt.Frame()
 			// Second frame uses captured diagBtnBounds to stamp the diagonal pixel arrow.
 			tt.Frame()
@@ -116,10 +118,11 @@ func TestPreparingViewReducedMotion(t *testing.T) {
 		Phase:     "gui_profile",
 		StartedAt: time.Now(),
 	}
-	tt := ui.NewTesterWith(func(c *ui.Context) {
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
 		k := desktopkit.For(c.Theme().Dark)
-		k.UiRoot(c, func() {
-			renderPreparingView(c, k, st, props)
+		k.UiRoot(func() {
+			renderPreparingView(k, st, props)
 		})
 	}, 780, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	tt.SetDark(true)

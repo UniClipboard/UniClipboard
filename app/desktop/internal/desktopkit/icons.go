@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -46,17 +47,17 @@ func (k Kit) glyphSVG(glyph string) *ui.SVG {
 
 // Icon renders an application glyph. The action or field owns its accessible
 // name; the SVG is decorative. An empty optional icon renders an empty box.
-func (k Kit) Icon(c *ui.Context, name IconName, size float32) ui.Element {
+func (k Kit) Icon(name IconName, size float32) ui.Element {
 	if name == "" {
-		return ui.Box(c).Size(size, size).AccessHidden(true)
+		return ui.Box().Style(s.Width(size), s.Height(size)).AccessHidden(true)
 	}
 	glyph, ok := iconGlyph[name]
 	if !ok {
 		panic("desktopkit: unknown icon " + string(name))
 	}
-	return k.glyph(c, glyph, size)
+	return k.glyph(glyph, size)
 }
 
-func (k Kit) glyph(c *ui.Context, name string, size float32) ui.Element {
-	return ui.Icon(c, k.glyphSVG(name)).Size(size, size).AccessHidden(true)
+func (k Kit) glyph(name string, size float32) ui.Element {
+	return ui.Icon(k.glyphSVG(name)).Style(s.Width(size), s.Height(size)).AccessHidden(true)
 }

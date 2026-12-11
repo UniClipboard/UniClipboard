@@ -148,10 +148,11 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", theme)
-			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 
 			// 0 authorized paths ("spare"): no batch pause button.
 			d.deviceList.Value = "spare"
+			d.publishView()
 			tt.Frame()
 			if tt.HasText("暂停全部路径") || tt.HasText("恢复全部路径") {
 				t.Fatal("0-path device must not show batch pause/resume button")
@@ -159,6 +160,7 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 
 			// 1 authorized path ("phone"): no batch pause button.
 			d.deviceList.Value = "phone"
+			d.publishView()
 			tt.Frame()
 			if tt.HasText("暂停全部路径") || tt.HasText("恢复全部路径") {
 				t.Fatal("1-path device must not show batch pause/resume button")
@@ -166,6 +168,7 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 
 			// 1 authorized + 1 pending path ("windows"): still only 1 authorized path -> no batch button.
 			d.deviceList.Value = "windows"
+			d.publishView()
 			tt.Frame()
 			if tt.HasText("暂停全部路径") || tt.HasText("恢复全部路径") {
 				t.Fatal("device with 1 authorized + 1 pending path must not show batch pause/resume button")
@@ -173,6 +176,7 @@ func TestBatchPauseButtonVisibility(t *testing.T) {
 
 			// 2 authorized paths ("linux"): must show batch pause button and toggle cleanly.
 			d.deviceList.Value = "linux"
+			d.publishView()
 			tt.Frame()
 			if !tt.HasText("暂停全部路径") {
 				t.Fatal("2-path device missing batch pause button")
@@ -332,7 +336,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", theme)
-			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 
 			for _, label := range []string{"待批准请求", "我的设备", "外部渠道", "可能认识", "同步渠道运行状态"} {
 				if !tt.HasText(label) {
@@ -370,6 +374,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			// Return to devices and check global sync disabled warning + one-click re-enable.
 			d.page = "devices"
 			d.live.config.Config.Sync.Enabled = false
+			d.publishView()
 			tt.Frame()
 			if !tt.HasText("全局同步已关闭") || !tt.HasText("开启同步") {
 				t.Fatal("missing global sync disabled banner")
@@ -384,12 +389,14 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 
 			// External channel inspector renders without fingerprint.
 			d.deviceList.Value = "channel:ch-wx"
+			d.publishView()
 			tt.Frame()
 			if !tt.HasText("外部渠道") || !tt.HasText("收到时自动写入剪贴板") {
 				t.Fatal("external channel inspector missing expected controls")
 			}
 
-			// Zero running pairing channels renders ContentUnavailable in pairing sheet.
+			// Freeze service refreshes while simulating zero running pairing channels.
+			d.live.cancel()
 			for i := range d.syncChannels {
 				d.syncChannels[i].state = "disabled"
 			}
@@ -442,7 +449,7 @@ func TestLiveErrorMessageMappingAndI18n(t *testing.T) {
 func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	t.Run("sidebar entry without focus returns to history", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
-		tt := ui.NewTester(d.view, 1120, 760)
+		tt := ui.NewTester(func() { d.view() }, 1120, 760)
 		if err := tt.Click("设备"); err != nil {
 			t.Fatal(err)
 		}
@@ -457,7 +464,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 
 	t.Run("keyboard shortcut entry returns to history", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
-		tt := ui.NewTester(d.view, 1120, 760)
+		tt := ui.NewTester(func() { d.view() }, 1120, 760)
 		tt.Key(ui.Cmd, ui.Key2)
 		if d.page != "devices" {
 			t.Fatalf("Cmd+2 page = %q, want devices", d.page)
@@ -470,7 +477,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 
 	t.Run("wide layout after selecting device card returns to history and clears detail flag", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
-		tt := ui.NewTester(d.view, 1120, 760)
+		tt := ui.NewTester(func() { d.view() }, 1120, 760)
 		if err := tt.Click("设备"); err != nil {
 			t.Fatal(err)
 		}
@@ -488,7 +495,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 
 	t.Run("single pane pops detail then returns to history", func(t *testing.T) {
 		d := newFixtureDesktop(t, "devices", "light")
-		tt := ui.NewTester(d.view, 640, 760)
+		tt := ui.NewTester(func() { d.view() }, 640, 760)
 		if err := tt.Click("Linux 工作站"); err != nil {
 			t.Fatal(err)
 		}
@@ -507,8 +514,9 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 
 	t.Run("inline rename cancels before leaving devices", func(t *testing.T) {
 		d := newFixtureDesktop(t, "devices", "light")
-		tt := ui.NewTester(d.view, 1120, 760)
+		tt := ui.NewTester(func() { d.view() }, 1120, 760)
 		d.deviceList.Value = "linux"
+		d.publishView()
 		tt.Frame()
 		if err := tt.Click("重命名"); err != nil {
 			t.Fatal(err)
@@ -539,8 +547,9 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 
 	t.Run("path menu and dialogs dismiss before leaving devices", func(t *testing.T) {
 		d := newFixtureDesktop(t, "devices", "light")
-		tt := ui.NewTester(d.view, 1120, 760)
+		tt := ui.NewTester(func() { d.view() }, 1120, 760)
 		d.deviceList.Value = "linux"
+		d.publishView()
 		tt.Frame()
 
 		// Path overflow menu
@@ -594,7 +603,7 @@ func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
 	data.Status.Pending = data.Status.Pending[1:]
 	d := openFixtureDesktop(t, "devices", data).d
 	request := d.pending[0]
-	tt := ui.NewTester(d.view, 1120, 760)
+	tt := ui.NewTester(func() { d.view() }, 1120, 760)
 	if err := tt.Click("待批准请求"); err != nil {
 		t.Fatal(err)
 	}
@@ -626,7 +635,7 @@ func TestDevicesSidebarRowsAndWorkspaceWidth(t *testing.T) {
 		t.Run(fmt.Sprint(width), func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", "light")
 			d.candidates = nil
-			tt := ui.NewTester(d.view, int(width), 760)
+			tt := ui.NewTester(func() { d.view() }, width, 760)
 			local, ok := tt.AccessByRole(ui.RoleButton, "MacBook Pro")
 			peer, peerOK := tt.AccessByRole(ui.RoleButton, "Linux 工作站")
 			if !ok || !peerOK || local.Bounds.X != peer.Bounds.X || local.Bounds.W != peer.Bounds.W || local.Bounds.Y >= peer.Bounds.Y {
@@ -660,7 +669,7 @@ func TestDevicesSidebarMatchesWorkspaceWidthAndGrid(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "history", theme)
-			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 			histItem, ok := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
@@ -669,6 +678,7 @@ func TestDevicesSidebarMatchesWorkspaceWidthAndGrid(t *testing.T) {
 			}
 
 			d.page = "devices"
+			d.publishView()
 			tt.Frame()
 			// Let any sidebar width animation settle if it were triggered; it must stay constant.
 			tt.Advance(400 * time.Millisecond)
@@ -708,6 +718,7 @@ func TestDevicesSidebarMatchesWorkspaceWidthAndGrid(t *testing.T) {
 
 			// Switch to settings and verify identical sidebar grid width.
 			d.page = "settings"
+			d.publishView()
 			tt.Frame()
 			tt.Advance(400 * time.Millisecond)
 			settingsItem, ok := tt.AccessByRole(ui.RoleListItem, "通用")
@@ -734,7 +745,7 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 				}
 				d := openFixtureDesktop(t, "devices", data).d
 				d.deviceList.Value = "phone"
-				tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(func() { d.view() }, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 				tt.Frame()
 
 				// Single binding defaults expanded, showing Plan A controls.
@@ -776,6 +787,7 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 						d.syncChannels[i].noFiles = true
 					}
 				}
+				d.publishView()
 				tt.Frame()
 				if !tt.HasText("渠道已关闭") {
 					t.Fatal("upper-layer channel lock badge not shown")
@@ -785,6 +797,8 @@ func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 						d.syncChannels[i].noFiles = false
 					}
 				}
+				d.publishView()
+				tt.Frame()
 
 				// Quick preset "仅发送" sets all three types to send_only.
 				if err := tt.Click("仅发送"); err != nil {
@@ -937,7 +951,7 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 
 	// 1. Light mode: exact 3-device scenario with aligned 2-col cards + expanded Plan A policy.
 	dLight := makeScreenshotState("light")
-	ttLight := ui.NewTesterWith(dLight.view, 1120, 760, ui.TesterOptions{Dark: false})
+	ttLight := ui.NewTesterWith(func() { dLight.view() }, 1120, 760, ui.TesterOptions{Dark: false})
 	ttLight.SetScale(2)
 	ttLight.Frame()
 	save("01-devices-light-aligned-and-policy.png", ttLight)
@@ -950,7 +964,7 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 		Images: engine.SyncDirectionBidirectional,
 		Files:  engine.SyncDirectionBidirectional,
 	}
-	ttDark := ui.NewTesterWith(dDark.view, 1120, 760, ui.TesterOptions{Dark: true})
+	ttDark := ui.NewTesterWith(func() { dDark.view() }, 1120, 760, ui.TesterOptions{Dark: true})
 	ttDark.SetScale(2)
 	ttDark.Frame()
 	save("02-devices-dark-channel-ceiling.png", ttDark)
@@ -976,7 +990,7 @@ func TestCaptureDevicePolicyEvidence(t *testing.T) {
 			}
 		}
 	}
-	ttMulti := ui.NewTesterWith(dMulti.view, 1120, 760, ui.TesterOptions{Dark: false})
+	ttMulti := ui.NewTesterWith(func() { dMulti.view() }, 1120, 760, ui.TesterOptions{Dark: false})
 	ttMulti.SetScale(2)
 	ttMulti.Frame()
 	save("03-devices-multi-channel-policy.png", ttMulti)

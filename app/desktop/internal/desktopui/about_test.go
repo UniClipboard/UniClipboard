@@ -111,7 +111,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		return nil
 	}
 
-	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{})
 	if dir := os.Getenv("UNIC_ABOUT_CAPTURE_DIR"); dir != "" {
 		savePNG := func(name string, tester *ui.Tester) {
 			f, err := os.Create(filepath.Join(dir, name))
@@ -126,7 +126,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		savePNG("about-light.png", tt)
 		darkDesktop := &Desktop{d: newFixtureDesktop(t, "settings", "dark")}
 		darkDesktop.d.settings.Value = "about"
-		darkTT := ui.NewTesterWith(darkDesktop.d.view, 1100, 900, ui.TesterOptions{Dark: true})
+		darkTT := ui.NewTesterWith(func() { darkDesktop.d.view() }, 1100, 900, ui.TesterOptions{Dark: true})
 		savePNG("about-dark.png", darkTT)
 	}
 	for _, want := range []string{
@@ -208,7 +208,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		{ID: "g9", Name: "陈默", Note: "期待更多插件", Tier: "gold"},
 		{ID: "g10", Name: "Elena K.", Note: "Clean & fast", Tier: "gold"},
 	}
-	goldTT := ui.NewTesterWith(goldDesktop.d.view, 1100, 900, ui.TesterOptions{})
+	goldTT := ui.NewTesterWith(func() { goldDesktop.d.view() }, 1100, 900, ui.TesterOptions{})
 	if !goldTT.HasText("金牌赞助者 · 10") {
 		t.Fatal("missing unified all-gold sponsors header")
 	}
@@ -232,7 +232,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		goldDark.d.about.sponsorsStarted = true
 		goldDark.d.about.sponsorsLoaded = true
 		goldDark.d.about.sponsors = goldDesktop.d.about.sponsors
-		goldDarkTT := ui.NewTesterWith(goldDark.d.view, 1100, 900, ui.TesterOptions{Dark: true})
+		goldDarkTT := ui.NewTesterWith(func() { goldDark.d.view() }, 1100, 900, ui.TesterOptions{Dark: true})
 		fd, err := os.Create(filepath.Join(dir, "about-10-gold-dark.png"))
 		if err != nil {
 			t.Fatal(err)
@@ -274,7 +274,7 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 		},
 	)
 
-	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{})
 
 	// 1. Clicking Check for updates invokes updater check.
 	if err := tt.Click("检查更新"); err != nil {
@@ -289,8 +289,8 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	if !ok {
 		t.Fatal("auto-download switch missing")
 	}
-	tt.Press(dlSwitch.Bounds.X+dlSwitch.Bounds.W/2, dlSwitch.Bounds.Y+dlSwitch.Bounds.H/2)
-	tt.Release(dlSwitch.Bounds.X+dlSwitch.Bounds.W/2, dlSwitch.Bounds.Y+dlSwitch.Bounds.H/2)
+	tt.Press(ui.Point{X: dlSwitch.Bounds.X + dlSwitch.Bounds.W/2, Y: dlSwitch.Bounds.Y + dlSwitch.Bounds.H/2}, 0)
+	tt.Release(ui.Point{X: dlSwitch.Bounds.X + dlSwitch.Bounds.W/2, Y: dlSwitch.Bounds.Y + dlSwitch.Bounds.H/2})
 	if lastAutoDownload == nil || !*lastAutoDownload || !status.AutoDownloadUpdate {
 		t.Fatalf("expected autoDownloadUpdate=true, got %+v", status)
 	}
@@ -300,8 +300,8 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	if !ok {
 		t.Fatal("auto-check switch missing")
 	}
-	tt.Press(chkSwitch.Bounds.X+chkSwitch.Bounds.W/2, chkSwitch.Bounds.Y+chkSwitch.Bounds.H/2)
-	tt.Release(chkSwitch.Bounds.X+chkSwitch.Bounds.W/2, chkSwitch.Bounds.Y+chkSwitch.Bounds.H/2)
+	tt.Press(ui.Point{X: chkSwitch.Bounds.X + chkSwitch.Bounds.W/2, Y: chkSwitch.Bounds.Y + chkSwitch.Bounds.H/2}, 0)
+	tt.Release(ui.Point{X: chkSwitch.Bounds.X + chkSwitch.Bounds.W/2, Y: chkSwitch.Bounds.Y + chkSwitch.Bounds.H/2})
 	if lastAutoCheck == nil || *lastAutoCheck || status.AutoCheckUpdate {
 		t.Fatalf("expected autoCheckUpdate=false, got %+v", status)
 	}
@@ -320,7 +320,7 @@ func TestAboutUpdatePreferencesAndAlphaConfirmation(t *testing.T) {
 	// 4. Switching channel to Alpha in demo mode shows warning dialog first.
 	demo := &Desktop{d: newFixtureDesktop(t, "settings", "light")}
 	demo.d.settings.Value = "about"
-	dt := ui.NewTesterWith(demo.d.view, 1100, 900, ui.TesterOptions{})
+	dt := ui.NewTesterWith(func() { demo.d.view() }, 1100, 900, ui.TesterOptions{})
 	if err := dt.Click("内测版"); err != nil {
 		t.Fatalf("select alpha: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 		nil,
 	)
 
-	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{})
 	if !tt.HasText("此安装由 Homebrew 管理更新，应用内自动更新已关闭。") {
 		t.Fatal("missing external owner notice")
 	}
@@ -399,7 +399,7 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 	devD.about.sponsorsStarted = true
 	devD.about.sponsorsLoaded = true
 	devDesktop.SetUpdater(func() UpdateStatus { return UpdateStatus{Supported: false, Owner: "direct"} }, nil, nil)
-	devTT := ui.NewTesterWith(devD.view, 1100, 900, ui.TesterOptions{})
+	devTT := ui.NewTesterWith(func() { devD.view() }, 1100, 900, ui.TesterOptions{})
 	if !devTT.HasText("Dev") || !devTT.HasText("版本 dev") {
 		t.Fatal("missing Dev badge or version")
 	}
@@ -420,7 +420,7 @@ func TestAboutPortableUpdateCheck(t *testing.T) {
 	}
 	checked := false
 	desktop.SetUpdater(func() UpdateStatus { return status }, func() { checked = true }, func(*bool, *bool) {})
-	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{})
 	autoCheck, ok := tt.AccessByRole(ui.RoleSwitch, "自动检查更新")
 	if !ok || autoCheck.Disabled == status.Supported {
 		t.Fatalf("unexpected auto-check control: %+v", autoCheck)
@@ -471,7 +471,7 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 	var opened []string
 	desktop.SetOpenExternal(func(u string) error { opened = append(opened, u); return nil })
 
-	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{})
 	// Immediately visible with heading and loading skeletons while async fetch is in flight.
 	if !tt.HasText("赞助者") || !tt.HasText("感谢以下朋友的赞助支持，让 Unic 持续向前。") {
 		t.Fatal("sponsors section should render loading state immediately")
@@ -514,7 +514,7 @@ func TestAboutSponsorsAsyncLifecycle(t *testing.T) {
 	errD.about.fetchSponsors = func(context.Context) ([]Sponsor, error) {
 		return nil, errors.New("offline")
 	}
-	errTT := ui.NewTesterWith(errD.view, 1100, 900, ui.TesterOptions{})
+	errTT := ui.NewTesterWith(func() { errD.view() }, 1100, 900, ui.TesterOptions{})
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		errTT.Advance(20 * time.Millisecond)

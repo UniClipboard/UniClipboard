@@ -699,7 +699,7 @@ func (r *runner) runFgInteractiveOnce(ctx context.Context, ds fixture.Preset) re
 	t0 := time.Now()
 	nodes, err := auto.Tree(ctx, winID)
 	if err == nil {
-		if listNode, ok := findNodeByRoleAndLabels(nodes, "list", "History items", "历史条目"); ok {
+		if listNode, ok := findNodeByRoleAndLabels(nodes, "list", "History items", "History entry", "历史条目"); ok {
 			cx := listNode.Bounds.X + listNode.Bounds.Width/2
 			cy := listNode.Bounds.Y + listNode.Bounds.Height/2
 			for step := 0; step < 4; step++ {
@@ -754,7 +754,7 @@ func (r *runner) runFgInteractiveOnce(ctx context.Context, ds fixture.Preset) re
 	// 4. Scroll back to top and select up to 3 2K PNGs (skipping index 0 if >=4 exist
 	// because index 0 is pre-selected on launch) to measure original decode readiness.
 	nodes, _ = auto.Tree(ctx, winID)
-	if listNode, ok := findNodeByRoleAndLabels(nodes, "list", "History items", "历史条目"); ok {
+	if listNode, ok := findNodeByRoleAndLabels(nodes, "list", "History items", "History entry", "历史条目"); ok {
 		cx := listNode.Bounds.X + listNode.Bounds.Width/2
 		cy := listNode.Bounds.Y + listNode.Bounds.Height/2
 		for step := 0; step < 5; step++ {
@@ -763,7 +763,10 @@ func (r *runner) runFgInteractiveOnce(ctx context.Context, ds fixture.Preset) re
 		}
 		_ = auto.Idle(ctx, winID, 3000)
 	}
-	items, _ := sess.listHistory(ctx, 250)
+	items, historyErr := sess.listHistory(ctx, 200)
+	if historyErr != nil {
+		res.Notes = append(res.Notes, fmt.Sprintf("read image selection targets: %v", historyErr))
+	}
 	var imageIDs []string
 	for _, it := range items {
 		if it.Kind == "image" {
@@ -773,29 +776,21 @@ func (r *runner) runFgInteractiveOnce(ctx context.Context, ds fixture.Preset) re
 	if len(imageIDs) > 3 {
 		imageIDs = imageIDs[1:4]
 	}
-	nodes, treeErr := auto.Tree(ctx, winID)
-	if treeErr != nil {
-		res.Notes = append(res.Notes, fmt.Sprintf("gui tree read warning before image selection: %v", treeErr))
-	}
-	var targetRows []autoNode
-	for _, imgID := range imageIDs {
-		if row, ok := findNodeByKey(nodes, "listItem", imgID); ok {
-			targetRows = append(targetRows, row)
-		}
-	}
-	if len(targetRows) == 0 {
-		for _, n := range nodes {
-			if n.Role == "listItem" && (strings.Contains(n.Label, "Image") || strings.Contains(n.Label, "图片") || strings.Contains(n.Label, "2048")) {
-				targetRows = append(targetRows, n)
-			}
-		}
-		if len(targetRows) > 3 {
-			targetRows = targetRows[1:4]
-		}
-	}
 	preGuiEvs, _ := ReadOriginalReadyEvents(metricsDir, "gui", guiPID, 0)
 	guiLastSeq, guiLastSelSeq := LatestEventCursor(preGuiEvs)
-	for _, row := range targetRows {
+	for _, imageID := range imageIDs {
+		// A retained collection can replace a visible row when its preview
+		// arrives. Resolve its current automation ID immediately before use.
+		nodes, treeErr := auto.Tree(ctx, winID)
+		if treeErr != nil {
+			res.Notes = append(res.Notes, fmt.Sprintf("gui tree read before image selection: %v", treeErr))
+			continue
+		}
+		row, ok := findNodeByKey(nodes, "listItem", imageID)
+		if !ok {
+			res.Notes = append(res.Notes, "gui target image row is outside the rendered history list")
+			continue
+		}
 		atMs := time.Now().UTC().UnixMilli()
 		if ierr := auto.Act(ctx, winID, row.ID, "press", ""); ierr != nil {
 			res.Notes = append(res.Notes, fmt.Sprintf("gui image selection press error: %v", ierr))
@@ -850,6 +845,10 @@ func (r *runner) runFgInteractiveOnce(ctx context.Context, ds fixture.Preset) re
 	}
 	if len(origTimes) > 0 {
 		res.Latencies["ipc_to_original_ready_ms"] = summarizeLatency("ipc_to_original_ready_ms", origTimes, "GUI image row selection to decoded original ready")
+	}
+	if ds == fixture.PresetStandard && len(origTimes) != 3 {
+		res.Status = "FAIL"
+		res.Error = fmt.Sprintf("verified %d of 3 selected original image previews", len(origTimes))
 	}
 	if attr, aerr := sampler.CaptureAttribution(ctx, "fg-interactive-settle", rolePIDs); aerr == nil && attr != nil {
 		res.Attribution = append(res.Attribution, *attr)

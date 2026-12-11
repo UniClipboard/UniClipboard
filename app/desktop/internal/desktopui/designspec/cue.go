@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
@@ -25,7 +26,7 @@ type CueEvalInput struct {
 
 // CueBackdropFor returns the deterministic Light/Dark backdrop color configured
 // in cues.toml for interior color sampling and WCAG contrast evaluation.
-func (c *CompiledSpec) CueBackdropFor(theme string) ui.Color {
+func (c *CompiledSpec) CueBackdropFor(theme string) s.Color {
 	if theme == "dark" {
 		return c.DarkCueBackdrop
 	}
@@ -306,7 +307,7 @@ func checkCueControlsGeometry(prof CueCapsuleProfile, sc CueSceneSpec, ctx EvalC
 	return vs
 }
 
-func checkCueDividers(prof CueCapsuleProfile, ctx EvalContext, comp *image.RGBA, pill ui.Rect, ordered []CueControlSpec, resolved map[string]ui.AccessInfo, dark bool, backdrop ui.Color, scale float32) []Violation {
+func checkCueDividers(prof CueCapsuleProfile, ctx EvalContext, comp *image.RGBA, pill ui.Rect, ordered []CueControlSpec, resolved map[string]ui.AccessInfo, dark bool, backdrop s.Color, scale float32) []Violation {
 	var vs []Violation
 	pillBg, okBg := cue.CompositeColorToken(dark, "cue.bg", backdrop)
 	if !okBg {
@@ -361,7 +362,7 @@ func checkCueDividers(prof CueCapsuleProfile, ctx EvalContext, comp *image.RGBA,
 	return vs
 }
 
-func checkCueColorTokens(prof CueCapsuleProfile, sc CueSceneSpec, ctx EvalContext, comp *image.RGBA, pill ui.Rect, ordered []CueControlSpec, resolved map[string]ui.AccessInfo, dark bool, backdrop ui.Color, scale float32) []Violation {
+func checkCueColorTokens(prof CueCapsuleProfile, sc CueSceneSpec, ctx EvalContext, comp *image.RGBA, pill ui.Rect, ordered []CueControlSpec, resolved map[string]ui.AccessInfo, dark bool, backdrop s.Color, scale float32) []Violation {
 	var vs []Violation
 	imgBounds := comp.Bounds()
 

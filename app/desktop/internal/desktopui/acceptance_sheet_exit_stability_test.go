@@ -49,9 +49,8 @@ func scenarioSheetExitStability(t *testing.T) {
 	for _, theme := range []string{"dark", "light"} {
 		for _, closeBy := range []string{"done", "escape", "backdrop"} {
 			t.Run(theme+"/"+closeBy, func(t *testing.T) {
-
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if err := tt.Click("管理标签"); err != nil {
 					t.Fatal(err)
@@ -92,7 +91,7 @@ func scenarioSheetExitStability(t *testing.T) {
 				case "escape":
 					tt.Key(0, ui.KeyEscape)
 				case "backdrop":
-					tt.ClickAt(20, 500)
+					tt.ClickAt(ui.Point{X: 20, Y: 500})
 				}
 				faded := false
 				for _, ms := range []int{16, 32, 48} {

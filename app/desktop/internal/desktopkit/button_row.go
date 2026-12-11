@@ -1,26 +1,20 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// ButtonRow lays out buttons inside page content with a gap, wrapping when narrow: centred on
+)
 
-// ButtonRow lays out buttons inside page content with a gap, wrapping when narrow: centred on
-func (k Kit) ButtonRow(c *ui.Context, body func()) ui.Element {
-	e := ui.Row(c).Wrap().Gap(8).AlignItems(ui.Center)
-	{
-		e.Justify(ui.Center)
-	}
-	return e.Children(body)
+// ButtonRow lays out a centered row of wrapping buttons.
+func (k Kit) ButtonRow(body func()) ui.Element {
+	return ui.Row().Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Justify(s.Center)).Children(body)
 }
 
-// RemoveButton is the small "x" control of a tag or search token: a button of its own, named
-// by the caller's label. Read the click with .Clicked().
-func (k Kit) RemoveButton(c *ui.Context, label string) ui.Element {
-	e := ui.ButtonBase(c).Label(label).Tooltip(label).Size(20, 20).Radius(4).Justify(ui.Center).AlignItems(ui.Center)
-
-	op := float32(.7)
-	if e.Hovered() {
-		op = 1
-	}
-	return e.Opacity(op).Children(func() {
-		k.glyph(c, "close", 10)
-	})
+// RemoveButton is a named close control for a tag or search token.
+func (k Kit) RemoveButton(label string) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).
+		Style(s.Width(20), s.Height(20), s.Radius(4), s.Justify(s.Center), s.Align(s.Center),
+			s.Opacity(.7), s.Hover(s.Opacity(1))).
+		Children(func() { k.glyph("close", 10) })
 }

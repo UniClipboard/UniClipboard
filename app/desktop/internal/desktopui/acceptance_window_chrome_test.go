@@ -63,7 +63,7 @@ func scenarioWindowChrome(t *testing.T) {
 			for _, page := range []string{"history", "settings"} {
 				t.Run("mac-integrated/"+theme+"/"+page, func(t *testing.T) {
 					d := newFixtureDesktop(t, page, theme)
-					tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+					tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 					tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 					proof.Capture(t, tt)
 					label, first, title := "切换侧栏", "全部项目, 22", "工具栏"
@@ -86,7 +86,7 @@ func scenarioWindowChrome(t *testing.T) {
 					if !ok || toggle.Bounds.X < 88 || toggle.Bounds.Y < 0 || toggle.Bounds.Y+toggle.Bounds.H > 52 {
 						t.Fatalf("collapsed sidebar toggle overlaps native controls: %+v", toggle.Bounds)
 					}
-					tt.SetSize(600, 600)
+					tt.Resize(600, 600)
 					toggle, ok = tt.AccessByRole(ui.RoleButton, label)
 					if !ok || toggle.Bounds.X < 88 {
 						t.Fatalf("narrow toggle overlaps native controls: %+v", toggle.Bounds)
@@ -121,12 +121,12 @@ func scenarioWindowChrome(t *testing.T) {
 						Minimize: func() { minimized++ }, Close: func() { closed++ },
 						ToggleMaximize: func() { maximized = !maximized }, IsMaximized: func() bool { return maximized },
 					}
-					tt := ui.NewTesterWith(func(c *ui.Context) {
+					tt := ui.NewTesterWith(func() {
 						if !system {
-							d.toolbarTrailing = func(c *ui.Context) { windowchrome.Controls(c, actions, "zh-CN") }
+							d.toolbarTrailing = func() { windowchrome.Controls(actions, "zh-CN") }
 						}
-						d.view(c)
-					}, width, 720, ui.TesterOptions{Dark: dark})
+						d.view()
+					}, float32(width), 720, ui.TesterOptions{Dark: dark})
 					if width == 640 {
 						tt.SetScale(2)
 					}
@@ -236,12 +236,12 @@ func scenarioWindowChrome(t *testing.T) {
 				closed, minimized := 0, 0
 				fields := setupui.Fields{}
 				model := setupui.Model{Stage: stage, Error: "Synthetic migration failure"}
-				model.WindowControls = func(c *ui.Context) {
-					windowchrome.Controls(c, windowchrome.Actions{Close: func() { closed++ }, Minimize: func() { minimized++ }}, "zh-CN")
+				model.WindowControls = func() {
+					windowchrome.Controls(windowchrome.Actions{Close: func() { closed++ }, Minimize: func() { minimized++ }}, "zh-CN")
 				}
-				tt := ui.NewTesterWith(func(c *ui.Context) {
-					setupui.Render(c, model, &fields, setupui.Actions{})
-				}, width, 560, ui.TesterOptions{Dark: width == 640})
+				tt := ui.NewTesterWith(func() {
+					setupui.Render(model, &fields, setupui.Actions{})
+				}, float32(width), 560, ui.TesterOptions{Dark: width == 640})
 				proof.Capture(t, tt)
 				img := tt.Image()
 				if width == 780 && img.At(16, 20) == img.At(520, 20) {
@@ -298,15 +298,15 @@ func scenarioWindowChrome(t *testing.T) {
 				ToggleMaximize: func() { maximized = !maximized }, IsMaximized: func() bool { return maximized },
 			}
 			d := newFixtureDesktop(t, page, "light")
-			d.toolbarLeading = func(c *ui.Context) {
-				windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", []string{"close"})
+			d.toolbarLeading = func() {
+				windowchrome.ControlsForSide(windowchrome.ControlsLeading, actions, "zh-CN", []string{"close"})
 			}
-			d.toolbarTrailing = func(c *ui.Context) {
-				windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", []string{"minimize", "maximize"})
+			d.toolbarTrailing = func() {
+				windowchrome.ControlsForSide(windowchrome.ControlsTrailing, actions, "zh-CN", []string{"minimize", "maximize"})
 			}
 			d.hostLeadingW = windowchrome.SideControlsWidth([]string{"close"})
 			d.hostTrailingW = windowchrome.SideControlsWidth([]string{"minimize", "maximize"})
-			tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{})
+			tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{})
 			assertDual(tt, 1100, 52.1, &minimized, &closed, &maximized)
 		}
 
@@ -317,19 +317,19 @@ func scenarioWindowChrome(t *testing.T) {
 		}
 		fields := setupui.Fields{}
 		model := setupui.Model{Stage: "welcome"}
-		model.LeadingWindowControls = func(c *ui.Context) {
-			windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", []string{"close"})
+		model.LeadingWindowControls = func() {
+			windowchrome.ControlsForSide(windowchrome.ControlsLeading, actions, "zh-CN", []string{"close"})
 		}
-		model.WindowControls = func(c *ui.Context) {
-			windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", []string{"minimize", "maximize"})
+		model.WindowControls = func() {
+			windowchrome.ControlsForSide(windowchrome.ControlsTrailing, actions, "zh-CN", []string{"minimize", "maximize"})
 		}
-		ttSetup := ui.NewTesterWith(func(c *ui.Context) {
-			setupui.Render(c, model, &fields, setupui.Actions{})
+		ttSetup := ui.NewTesterWith(func() {
+			setupui.Render(model, &fields, setupui.Actions{})
 		}, 780, 560, ui.TesterOptions{})
 		assertDual(ttSetup, 780, 40.1, &minimized, &closed, &maximized)
 
-		ttFallback := ui.NewTesterWith(func(c *ui.Context) {
-			windowchrome.ViewWithLayout(c, actions, "zh-CN", []string{"close"}, []string{"minimize", "maximize"}, nil, func() {})
+		ttFallback := ui.NewTesterWith(func() {
+			windowchrome.ViewWithLayout(actions, "zh-CN", []string{"close"}, []string{"minimize", "maximize"}, nil, func() {})
 		}, 780, 560, ui.TesterOptions{})
 		assertDual(ttFallback, 780, 48.1, &minimized, &closed, &maximized)
 	})

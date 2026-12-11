@@ -30,20 +30,23 @@ Node >=22.12, npm, ego-browser and Pillow are reference/acceptance tools only. R
 
 ## Public interface
 
-Call `LoadFonts()` once before creating a view. `Kit{Dark: true}` selects immutable source-derived resources. Call `Kit.Apply(c)` at the beginning of the view. Read a button's `.Clicked()` result. Pass caller-owned value/open pointers to Input, Select and Dialog. Give repeated controls stable keys with `c.Key(id)`.
+Call `LoadFonts()` before creating a view. `Kit{Dark: true}` selects the dark palette. Call `Kit.Apply()` inside the view. Give interactive controls caller-owned signals and register actions with callbacks. Use `.Key(id)` on repeated elements.
 
 ```go
-kit := boardui.Kit{Dark: false}
-kit.Apply(c)
-kit.Input(c, &name, boardui.InputProps{
-    Label: "Name", Description: "Your display name.",
-})
-if kit.Button(c, "Save changes", boardui.ButtonProps{}).Clicked() {
-    // Validate and persist in the host.
+name := ui.NewSignal("")
+view := func() {
+    kit := boardui.Kit{}
+    kit.Apply()
+    kit.Input(name, boardui.InputProps{
+        Label: "Name", Description: "Your display name.",
+    })
+    kit.Button("Save changes", boardui.ButtonProps{}).OnClick(func() {
+        saveName(name.Peek())
+    })
 }
 ```
 
-Button variants are `primary`, `secondary`, `ghost`, `danger`. Sizes are `medium`, `small`, `xs`. Icon-only controls require a nonempty accessible Label. The bounded glyph vocabulary is `settings`, `close`, `check`, `eye`, `user`, `chevron-down`. Input sizes are `medium` and `small`. Select sizes are `md` and `sm`. Select typeahead is not implemented in this first slice; selection is read from its bound value. Unknown resource names and missing required state pointers are programmer errors; the package panics rather than silently drawing approximate fallback resources.
+Button variants are `primary`, `secondary`, `ghost`, `danger`. Sizes are `medium`, `small`, `xs`. Icon-only controls require a nonempty accessible Label. The bounded glyph vocabulary is `settings`, `close`, `check`, `eye`, `user`, `chevron-down`. Input sizes are `medium` and `small`. Select sizes are `md` and `sm`. Select typeahead is not implemented in this first slice; the selected value is exposed through its signal. Unknown resource names and missing required signals are programmer errors; the package panics rather than silently drawing approximate fallback resources.
 
 ## Resource generation
 
@@ -93,15 +96,15 @@ information notices and accent shadows. No token names are required.
 
 ```go
 colors := boardui.NewPaletteTheme(
-    boardui.Palette{Accent: ui.RGB(168, 85, 247)},
-    boardui.Palette{Accent: ui.RGB(192, 132, 252)},
+    boardui.Palette{Accent: style.RGB(168, 85, 247)},
+    boardui.Palette{Accent: style.RGB(192, 132, 252)},
 )
 // On the view thread, select the host's resolved light/dark scheme.
 kit := boardui.Kit{Dark: dark, Colors: colors}
-kit.Apply(c)
-kit.Button(c, "Save", boardui.ButtonProps{})
-// Raw mygo controls read the same ui.Theme from c.
-ui.Button(c, "Native action")
+kit.Apply()
+kit.Button("Save", boardui.ButtonProps{})
+// Raw mygo controls read the same ui.Theme installed on the window.
+ui.Button("Native action")
 ```
 
 | Base field | Meaning |
@@ -119,7 +122,7 @@ ui.Button(c, "Native action")
 | `Danger` | Error and destructive state |
 | `Overlay` | Dialog mask and shadow hue |
 
-Construct once outside the view. `ui.Color{}` means inherit that scheme's base
+Construct once outside the view. `style.Color{}` means inherit that scheme's base
 value. Empty light/dark palettes preserve every source token exactly. Light and
 dark are independent; a light-only change never modifies dark. `DefaultPalette`
 returns a value copy for inspection or editing. A nil theme and a zero-value
@@ -138,9 +141,9 @@ Use exact final token overrides only for special adjustments:
 
 ```go
 colors, err := colors.WithOverrides(
-    map[string]ui.Color{
-        "border-focus-ring": ui.RGB(0, 180, 150),
-        "dialog-backdrop": {}, // Exactly transparent, not an omitted base.
+    map[string]style.Color{
+        "border-focus-ring": style.RGB(0, 180, 150),
+        "dialog-backdrop": {}, // An explicit transparent override.
     },
     nil,
 )

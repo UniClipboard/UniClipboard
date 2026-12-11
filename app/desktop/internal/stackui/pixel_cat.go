@@ -6,6 +6,7 @@ package stackui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/stackhelper"
@@ -130,41 +131,41 @@ func (a *CatAnimator) NeedsFastTick(now time.Time, reducedMotion bool) bool {
 }
 
 type catPalette struct {
-	outline ui.Color
-	fur     ui.Color
-	belly   ui.Color
-	ear     ui.Color
-	eye     ui.Color
-	cheek   ui.Color
-	heart   ui.Color
-	mark    ui.Color
-	block   ui.Color
+	outline s.Color
+	fur     s.Color
+	belly   s.Color
+	ear     s.Color
+	eye     s.Color
+	cheek   s.Color
+	heart   s.Color
+	mark    s.Color
+	block   s.Color
 }
 
 func pixelCatPalette(dark bool) catPalette {
 	if dark {
 		return catPalette{
-			outline: ui.RGB(20, 22, 28),
-			fur:     ui.RGB(238, 240, 246),
-			belly:   ui.RGB(255, 255, 255),
-			ear:     ui.RGB(247, 168, 184),
-			eye:     ui.RGB(30, 34, 44),
-			cheek:   ui.RGB(249, 152, 168),
-			heart:   ui.RGB(251, 113, 133),
-			mark:    ui.RGB(250, 204, 21),
-			block:   ui.RGB(56, 152, 255),
+			outline: s.RGB(20, 22, 28),
+			fur:     s.RGB(238, 240, 246),
+			belly:   s.RGB(255, 255, 255),
+			ear:     s.RGB(247, 168, 184),
+			eye:     s.RGB(30, 34, 44),
+			cheek:   s.RGB(249, 152, 168),
+			heart:   s.RGB(251, 113, 133),
+			mark:    s.RGB(250, 204, 21),
+			block:   s.RGB(56, 152, 255),
 		}
 	}
 	return catPalette{
-		outline: ui.RGB(38, 42, 54),
-		fur:     ui.RGB(74, 82, 102),
-		belly:   ui.RGB(246, 247, 251),
-		ear:     ui.RGB(244, 154, 174),
-		eye:     ui.RGB(248, 250, 252),
-		cheek:   ui.RGB(244, 140, 164),
-		heart:   ui.RGB(225, 29, 72),
-		mark:    ui.RGB(217, 119, 6),
-		block:   ui.RGB(37, 99, 235),
+		outline: s.RGB(38, 42, 54),
+		fur:     s.RGB(74, 82, 102),
+		belly:   s.RGB(246, 247, 251),
+		ear:     s.RGB(244, 154, 174),
+		eye:     s.RGB(248, 250, 252),
+		cheek:   s.RGB(244, 140, 164),
+		heart:   s.RGB(225, 29, 72),
+		mark:    s.RGB(217, 119, 6),
+		block:   s.RGB(37, 99, 235),
 	}
 }
 
@@ -172,7 +173,7 @@ func pixelCatPalette(dark bool) catPalette {
 // stay razor-sharp at any DPI without external image or video assets.
 func DrawPixelCat(pt *ui.Painter, origin ui.Point, px float32, frame CatFrame, dark bool) {
 	pal := pixelCatPalette(dark)
-	dot := func(x, y int, c ui.Color) {
+	dot := func(x, y int, c s.Color) {
 		if x < 0 || x >= CatGridW || y < 0 || y >= CatGridH {
 			return
 		}
@@ -183,7 +184,7 @@ func DrawPixelCat(pt *ui.Painter, origin ui.Point, px float32, frame CatFrame, d
 			H: px,
 		}, c, 0)
 	}
-	span := func(x0, x1, y int, c ui.Color) {
+	span := func(x0, x1, y int, c s.Color) {
 		for x := x0; x <= x1; x++ {
 			dot(x, y, c)
 		}

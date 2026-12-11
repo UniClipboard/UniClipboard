@@ -41,9 +41,8 @@ func scenarioSendDeviceMenu(t *testing.T) {
 	for _, theme := range []string{"dark", "light"} {
 		for _, choice := range []string{"所有设备", "工作电脑", "Linux 工作站", "我的手机", "cancel", "updated"} {
 			t.Run(theme+"/"+choice, func(t *testing.T) {
-
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if choice == "updated" {
 					if _, err := d.live.client.RenamePeer(t.Context(), "windows", api.PeerRename{Revision: d.deviceByID("windows").revision, Name: "办公室电脑"}); err != nil {
@@ -60,8 +59,8 @@ func scenarioSendDeviceMenu(t *testing.T) {
 				if !ok {
 					t.Fatal("detail send menu trigger missing")
 				}
-				tt.Press(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
-				tt.Release(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+				tt.Press(trigger.Bounds.Center(), 0)
+				tt.Release(trigger.Bounds.Center())
 				items := boarduiMenuItems(tt)
 				if !slices.Contains(items, "所有设备") {
 					t.Fatalf("BoardUI menu missing all devices: %v", items)

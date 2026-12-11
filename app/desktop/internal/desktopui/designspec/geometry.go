@@ -378,7 +378,7 @@ func checkHorizontalOrder(c ConstraintSpec, ctx EvalContext, anchors map[string]
 	}}
 }
 
-func findAnchor(nodes []ui.AccessInfo, role ui.Role, name string) (ui.AccessInfo, bool) {
+func findAnchor(nodes []ui.AccessInfo, role ui.AccessRole, name string) (ui.AccessInfo, bool) {
 	for _, n := range nodes {
 		if n.Offscreen || n.Role != role {
 			continue
@@ -394,7 +394,7 @@ func overlayScope(leaf indexedLeaf, overlays []indexedOverlay) int {
 	cx := leaf.node.Bounds.X + leaf.node.Bounds.W/2
 	cy := leaf.node.Bounds.Y + leaf.node.Bounds.H/2
 	for i, ov := range slices.Backward(overlays) {
-		if leaf.idx > ov.idx && ov.bounds.Contains(cx, cy) {
+		if leaf.idx > ov.idx && ov.bounds.Contains(ui.Point{X: cx, Y: cy}) {
 			return i + 1
 		}
 	}

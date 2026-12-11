@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,19 +15,16 @@ func fieldEachKit(t *testing.T, fn func(t *testing.T, k Kit)) {
 
 func scenarioCompositionTextField(t *testing.T) {
 	fieldEachKit(t, func(t *testing.T, k Kit) {
-		text, submits, escapes := "", 0, 0
-		off := "locked"
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(16).Gap(10).Children(func() {
-				r := k.TextField(c.Key("name"), TextFieldProps{Label: "Name", Value: &text, Placeholder: "Tag name", Error: "exists"})
-				if r.Submitted {
-					submits++
-				}
-				if r.Escaped {
-					escapes++
-				}
-				k.TextField(c.Key("off"), TextFieldProps{Label: "Off", Value: &off, Disabled: true})
+		text, submits, escapes := ui.NewSignal(""), 0, 0
+		off := ui.NewSignal("locked")
+		view := func() {
+			k.Apply()
+			ui.Column().Style(s.Padding(16), s.Gap(10)).Children(func() {
+				k.TextField(TextFieldProps{
+					Label: "Name", Value: text, Placeholder: "Tag name", Error: "exists",
+					OnSubmit: func() { submits++ }, OnEscape: func() { escapes++ },
+				})
+				k.TextField(TextFieldProps{Label: "Off", Value: off, Disabled: true})
 			})
 		}
 		tt := compositionTester(t, view, 400, 300)
@@ -34,8 +32,8 @@ func scenarioCompositionTextField(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Type("你好 abc")
-		if text != "你好 abc" {
-			t.Fatalf("text=%q", text)
+		if text.Peek() != "你好 abc" {
+			t.Fatalf("text=%q", text.Peek())
 		}
 		tt.Key(0, ui.KeyEnter)
 		if submits != 1 {
@@ -50,21 +48,19 @@ func scenarioCompositionTextField(t *testing.T) {
 		}
 		_ = tt.Click("Off")
 		tt.Type("x")
-		if off != "locked" {
-			t.Fatalf("disabled field edited: %q", off)
+		if off.Peek() != "locked" {
+			t.Fatalf("disabled field edited: %q", off.Peek())
 		}
 	})
 }
 
 func scenarioCompositionSearchField(t *testing.T) {
 	fieldEachKit(t, func(t *testing.T, k Kit) {
-		q, submits := "", 0
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(16).Children(func() {
-				if k.SearchField(c, SearchFieldProps{Label: "Search", Value: &q, Placeholder: "Search", ShortcutHint: "Ctrl+F"}).Submitted {
-					submits++
-				}
+		q, submits := ui.NewSignal(""), 0
+		view := func() {
+			k.Apply()
+			ui.Column().Style(s.Padding(16)).Children(func() {
+				k.SearchField(SearchFieldProps{Label: "Search", Value: q, Placeholder: "Search", ShortcutHint: "Ctrl+F", OnSubmit: func() { submits++ }})
 			})
 		}
 		tt := compositionTester(t, view, 400, 200)
@@ -76,8 +72,8 @@ func scenarioCompositionSearchField(t *testing.T) {
 		}
 		tt.Type("abc")
 		tt.Key(0, ui.KeyEnter)
-		if q != "abc" || submits != 1 {
-			t.Fatalf("q=%q submits=%d", q, submits)
+		if q.Peek() != "abc" || submits != 1 {
+			t.Fatalf("q=%q submits=%d", q.Peek(), submits)
 		}
 		if tt.HasText("Ctrl+F") {
 			t.Fatal("hint should hide while there is text")
@@ -91,14 +87,11 @@ func scenarioCompositionSearchField(t *testing.T) {
 func scenarioCompositionSearchToken(t *testing.T) {
 	fieldEachKit(t, func(t *testing.T, k Kit) {
 		removed := 0
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(16).Gap(6).Children(func() {
+		view := func() {
+			k.Apply()
+			ui.Column().Style(s.Padding(16), s.Gap(6)).Children(func() {
 				for i, kind := range []SearchTokenKind{SearchKindDefault, SearchKindTag, SearchKindSource, SearchKindTime, SearchKindType, SearchKindOther} {
-					r := k.SearchToken(c.Key(i), SearchTokenProps{Field: "from:", Value: "iPhone", Kind: kind, RemoveLabel: "Remove token"})
-					if r.Removed {
-						removed++
-					}
+					k.SearchToken(SearchTokenProps{Field: "from:", Value: "iPhone", Kind: kind, RemoveLabel: "Remove token", OnRemove: func() { removed++ }}).Key(i)
 				}
 			})
 		}

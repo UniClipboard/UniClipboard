@@ -309,10 +309,10 @@ func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, e
 	}
 	var err error
 	if c.dir == "" {
-		if err := os.MkdirAll(e.opts.InboxDir, 0700); err != nil {
+		if err := os.MkdirAll(e.cs.inboxDir, 0o700); err != nil {
 			return nil, newErr(CodeUnavailable, "cannot materialize directory")
 		}
-		c.dir, err = os.MkdirTemp(e.opts.InboxDir, contentDirPrefix)
+		c.dir, err = os.MkdirTemp(e.cs.inboxDir, contentDirPrefix)
 		if err != nil {
 			return nil, newErr(CodeUnavailable, "cannot materialize directory")
 		}
@@ -337,7 +337,7 @@ func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, e
 		return nil, newErr(CodeUnavailable, "cannot materialize directory")
 	}
 	defer func() { _ = root.Close() }()
-	ownedRoot, openErr := os.OpenRoot(e.opts.DataDir)
+	ownedRoot, openErr := os.OpenRoot(e.dataDir)
 	if openErr != nil {
 		return nil, newErr(CodeUnavailable, "directory storage unavailable")
 	}
@@ -376,8 +376,8 @@ func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, e
 		if err != nil || !info.Mode().IsRegular() || info.Size() != entry.Size {
 			return nil, newErr(CodeResourceExpired, "directory payload unavailable")
 		}
-		sourceRel, sourceErr := filepath.Rel(e.opts.DataDir, source)
-		targetRel, targetErr := filepath.Rel(e.opts.DataDir, filepath.Join(view, rel))
+		sourceRel, sourceErr := filepath.Rel(e.dataDir, source)
+		targetRel, targetErr := filepath.Rel(e.dataDir, filepath.Join(view, rel))
 		linkErr := error(syscall.EXDEV)
 		if sourceErr == nil && targetErr == nil && filepath.IsLocal(sourceRel) && filepath.IsLocal(targetRel) {
 			linkErr = ownedRoot.Link(sourceRel, targetRel)
@@ -450,7 +450,7 @@ func (e *Engine) storeReceivedDirectory(ctx context.Context, c *contentObj, m *d
 			failure = newErr(CodeUnavailable, "custom directory storage failed")
 		}
 	}()
-	if e.opts.StoreReceivedDirectory == nil {
+	if e.cs.receivedFiles.directory == nil {
 		return newErr(CodeUnsupported, "host cannot store directories")
 	}
 	var parts []*partRec
@@ -463,7 +463,7 @@ func (e *Engine) storeReceivedDirectory(ctx context.Context, c *contentObj, m *d
 			manifest = p
 		}
 	}
-	stored, err := e.opts.StoreReceivedDirectory(ctx, ReceivedDirectory{Manifest: *m, OpenFile: func(i int) (io.ReadCloser, error) {
+	stored, err := e.cs.receivedFiles.directory(ctx, ReceivedDirectory{Manifest: *m, OpenFile: func(i int) (io.ReadCloser, error) {
 		if i < 0 || i >= len(parts) {
 			return nil, newErr(CodeInvalidArgument, "invalid directory member")
 		}

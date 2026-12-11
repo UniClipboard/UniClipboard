@@ -348,18 +348,12 @@ func (d *submissionDispatch) validatePolicy(current Settings, disp SyncDispositi
 // publishLocked resolves the operation reserved by registering targets during
 // preparation. The caller holds Engine.mu and publishes history first.
 func (d *submissionDispatch) publishLocked(e *Engine, id RequestID, history HistoryID, failure *Error) {
-	op := e.ops.reqs[id]
-	if op == nil || !op.unpublished {
+	op := e.ops.resolveReservation(id, history, failure == nil)
+	if op == nil {
 		return
 	}
-	if failure != nil {
-		e.ops.drop(op)
-		return
-	}
-	op.op.HistoryID = history
 	d.targets = d.host.pendingAudit
 	d.host.pendingAudit = nil
-	op.unpublished = false
 	e.operationChangedLocked(op)
 }
 

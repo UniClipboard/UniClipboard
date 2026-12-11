@@ -14,7 +14,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"log/slog"
@@ -34,11 +33,16 @@ import (
 
 // Engine is one running node. All methods are safe for concurrent use.
 type Engine struct {
-	directoryProbe directoryProbe
-	instance       InstanceID
-	opts           Options
-	res            ResourcePolicy
-	log            *slog.Logger
+	directoryProbe   directoryProbe
+	instance         InstanceID
+	dataDir          string
+	migrationMode    bool
+	res              ResourcePolicy
+	log              *slog.Logger
+	observability    observabilityHooks
+	cue              cueHooks
+	lanDestination   func() (LANDirectDestination, error)
+	noPersistDefault bool // pipeline test seam
 
 	lock            *dirLock
 	ident           *identity.Identity // unified device identity
@@ -53,6 +57,7 @@ type Engine struct {
 	lifecycle   lifecycleState
 	peerRefresh peerStateRefresh
 	pairing     pairingState
+	candidates  candidateRetries
 	events      eventPublication
 	settings    settingsState
 	host        HostCapabilities
@@ -139,7 +144,6 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if herr != nil {
 		return nil, herr
 	}
-	opts.Resources = res
 	if opts.InboxDir == "" {
 		opts.InboxDir = filepath.Join(opts.DataDir, "inbox")
 	}
@@ -180,7 +184,6 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	if storedFloor > 0 {
 		res.MaxStoredBytes = max(res.MaxStoredBytes, storedFloor)
-		opts.Resources = res
 		base, baseErr := opts.History.withDefaults(res.MaxStoredBytes)
 		if baseErr != nil {
 			return nil, closeAll(baseErr)
@@ -191,9 +194,8 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if herr2 != nil {
 		return nil, closeAll(herr2)
 	}
-	opts.History = hopts
 	endHistory := startuptrace.Phase(ctx, "history_open")
-	hist, err := openHistory(opts.DataDir, st, hopts)
+	hist, err := openHistory(opts.DataDir, st, hopts, opts.ResolveFileRef)
 	if err != nil {
 		endHistory(err)
 		return nil, closeAll(newErr(CodeUnavailable, "cannot prepare the history"))
@@ -218,19 +220,25 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return nil, closeAll(newErr(CodeUnavailable, "cannot read the device identity"))
 	}
 	e := &Engine{
-		instance: InstanceID(randHex(8)), opts: opts, res: res, log: opts.Logger,
-		lock: lock, st: st, ident: ident, defName: defName,
+		instance: InstanceID(randHex(8)), dataDir: opts.DataDir, migrationMode: opts.MigrationMode, res: res, log: opts.Logger,
+		observability:    observabilityHooks{diagnostics: opts.Diagnostics, productEvents: opts.ProductEvents, tracer: opts.Tracer},
+		cue:              cueHooks{enabled: opts.CueEnabled, onMatch: opts.OnCueMatch},
+		lanDestination:   opts.LANDirectDestination,
+		noPersistDefault: opts.noPersistDefault,
+		lock:             lock, st: st, ident: ident, defName: defName,
 		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
 		lifecycle:       newLifecycleState(),
 		pairing:         newPairingState(opts.rendezvous),
 		settings:        settingsState{revision: 1, value: opts.Settings},
 		host:            host,
 		ops:             newOpTable(),
-		pluginRegistry:  newPluginRegistry(opts.extraBackends),
-		cs:              newContentStore(&hist.bytes, res.MaxStoredBytes, storedFloor, opts.Settings.Storage.MaxBytes),
-		hist:            hist,
+		pluginRegistry:  newPluginRegistry(opts.extraBackends, opts.PluginNotify),
+		cs: newContentStore(opts.InboxDir, &hist.bytes, res.MaxStoredBytes, storedFloor, opts.Settings.Storage.MaxBytes, receivedFileHooks{
+			file: opts.StoreReceivedFile, directory: opts.StoreReceivedDirectory,
+		}),
+		hist: hist,
 	}
-	e.relay = newRelayCoordinator(e)
+	e.relay = newRelayCoordinator(e, opts.RelayAuth, opts.relayClient, opts.configureRelayClient)
 	e.enrich = newEnrichmentScheduler(e)
 	if !opts.MigrationMode {
 		if rec, aerr := openEngineAudit(opts.DataDir, opts.Audit, func() { e.commit(EventAudit) }); aerr != nil {
@@ -360,358 +368,6 @@ func (e *Engine) needRunningLocked() *Error {
 	return nil
 }
 
-// ---- lifecycle ----
-
-// Start brings the engine up. Success means the local services are running,
-// not that any other device is reachable.
-func (e *Engine) Start(ctx context.Context) error {
-	release, gerr := e.enter(ctx)
-	if gerr != nil {
-		return gerr
-	}
-	defer release()
-	if e.opts.MigrationMode {
-		return newErr(CodeInvalidState, "an offline migration session cannot start")
-	}
-	select {
-	case e.lifecycle.ctl <- struct{}{}:
-	case <-ctx.Done():
-		return ctxErr(ctx.Err())
-	}
-
-	e.mu.Lock()
-	if e.lifecycle.life != LifecycleCreated {
-		e.mu.Unlock()
-		<-e.lifecycle.ctl
-		return newErr(CodeInvalidState, "the engine was already started")
-	}
-	sctx, scancel := context.WithCancel(ctx)
-	startDone := make(chan struct{})
-	e.lifecycle.life, e.lifecycle.startCancel, e.lifecycle.startDone = LifecycleStarting, scancel, startDone
-	e.commitLocked(EventLifecycle)
-	active := e.lifecycle.runtime == RuntimeActive
-	e.mu.Unlock()
-	defer scancel()
-
-	var err error
-	if active {
-		err = e.startRun(sctx)
-	}
-	if err == nil {
-		e.mu.Lock()
-		if e.lifecycle.stopReq {
-			err = newErr(CodeCancelled, "the engine was stopped while starting")
-		} else {
-			e.lifecycle.life = LifecycleRunning
-			e.commitLocked(EventLifecycle)
-			e.hist.armSweep(e.sweepTick)
-		}
-		e.mu.Unlock()
-	}
-	close(startDone) // teardown may now proceed
-	<-e.lifecycle.ctl
-	if err != nil {
-		e.beginStop()
-		e.logf(slog.LevelWarn, "start failed", "code", string(asError(err).Code))
-		// Recovery continues in the background when ctx ran out or the start was
-		// cancelled by Stop; otherwise wait (bounded) so the caller sees stopped.
-		if asError(err).Code != CodeCancelled && asError(err).Code != CodeTimeout {
-			waitCtx, c := context.WithTimeout(ctx, 10*time.Second)
-			defer c()
-			select {
-			case <-e.lifecycle.stopped:
-			case <-waitCtx.Done():
-			}
-		}
-		return asError(err)
-	}
-	e.reconcileLAN(false)
-	e.notifyObservers(plugin.EventAppStarted, "")
-	e.logf(slog.LevelInfo, "engine started")
-	return nil
-}
-
-// startRun opens the run context and lets the backends bring the network up.
-func (e *Engine) startRun(ctx context.Context) error {
-	e.mu.Lock()
-	prev := e.lifecycle.runDone
-	e.mu.Unlock()
-	if prev != nil {
-		select {
-		case <-prev:
-		case <-ctx.Done():
-			return ctxErr(ctx.Err())
-		}
-	}
-	e.mu.Lock()
-	if e.lifecycle.stopReq || e.lifecycle.runtime != RuntimeActive {
-		e.mu.Unlock()
-		return newErr(CodeInvalidState, "the engine cannot run now")
-	}
-	var generation uint64
-	var generationErr error
-	if slices.ContainsFunc(e.pluginRegistry.peerBackends, func(b *peerProcBackend) bool { return b.supportsRuntimeGeneration }) {
-		generation, generationErr = advancePeerRuntimeGeneration(ctx, e.st)
-	}
-	runCtx, done := e.lifecycle.startRun(generation, e.settings.value.Sync.Enabled)
-	e.mu.Unlock()
-	if generationErr != nil {
-		e.logf(slog.LevelWarn, "peer runtime generation unavailable")
-	}
-	e.enrich.start(runCtx)
-	close(done) // the backends own their goroutines; the run context only bounds engine work
-	e.reconcileLAN(false)
-	e.syncPeerStates()
-	e.relay.reconcile()
-	return nil
-}
-
-// advancePeerRuntimeGeneration runs under the exclusive data-directory lock
-// and Engine.mu. A generation is used only after the new value is stored.
-func advancePeerRuntimeGeneration(ctx context.Context, st *store.Store) (uint64, error) {
-	const key = "identity.runtime_generation"
-	raw, err := st.Meta(key)
-	if err != nil {
-		return 0, err
-	}
-	generation := uint64(1)
-	if raw != nil {
-		if len(raw) != 8 {
-			return 0, errors.New("invalid stored runtime generation")
-		}
-		generation = binary.BigEndian.Uint64(raw)
-		if generation == 0 {
-			return 0, errors.New("invalid stored runtime generation")
-		}
-		generation++
-		if generation == 0 {
-			return 0, errors.New("runtime generation exhausted")
-		}
-	}
-	if err := st.SetMetaDurable(ctx, key, binary.BigEndian.AppendUint64(nil, generation)); err != nil {
-		return 0, err
-	}
-	return generation, nil
-}
-
-// stopRun stops the session layer and waits for it.
-func (e *Engine) stopRun(ctx context.Context) error {
-	e.mu.Lock()
-	cancel, done := e.lifecycle.stopRun()
-	e.clipboard.clearEchoReceipts()
-	for _, b := range e.pluginRegistry.peerBackends {
-		if b.lan != nil {
-			b.lan.stop(false)
-		}
-	}
-	e.mu.Unlock()
-	if cancel != nil {
-		cancel()
-		e.commitGate.Lock()   // drain commits that passed their last check
-		e.commitGate.Unlock() //nolint:staticcheck // SA2001: taking and dropping the lock is the barrier
-	}
-	if e.relay != nil {
-		e.relay.stop()
-	}
-	if e.enrich != nil {
-		e.enrich.stop()
-	}
-	if done != nil {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return ctxErr(ctx.Err())
-		}
-	}
-	return nil
-}
-
-// beginStop commits to stopping. Teardown then runs to completion whatever the
-// callers do.
-func (e *Engine) beginStop() {
-	defer e.emitCancelledApply(context.Background())
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	switch e.lifecycle.life {
-	case LifecycleCreated:
-		e.lifecycle.life = LifecycleStopped
-		e.lifecycle.stopReq = true
-		e.commitLocked(EventLifecycle)
-		close(e.lifecycle.stopped)
-	case LifecycleStarting, LifecycleRunning:
-		e.lifecycle.life = LifecycleStopping
-		e.lifecycle.stopReq = true
-		e.killTicketLocked()
-		e.commitLocked(EventLifecycle)
-		go e.teardown()
-	}
-}
-
-func (e *Engine) teardown() {
-	e.mu.Lock()
-	if e.lifecycle.startCancel != nil {
-		e.lifecycle.startCancel()
-	}
-	startDone := e.lifecycle.startDone
-	e.mu.Unlock()
-	if startDone != nil {
-		<-startDone // Start may be inside the transport
-	}
-	e.lifecycle.ctl <- struct{}{}
-	_ = e.stopRun(context.Background())
-	<-e.lifecycle.ctl
-	e.lifecycle.opWG.Wait()
-	e.mu.Lock()
-	e.pairing.stopTimer()
-	e.receives.stopExpiry()
-	e.hist.stopSweep()
-	e.mu.Unlock()
-	e.syncPeerStates() // backends drop their sessions; the plugins close with the engine
-	e.mu.Lock()
-	e.lifecycle.life = LifecycleStopped
-	e.commitLocked(EventLifecycle)
-	close(e.lifecycle.stopped)
-	e.mu.Unlock()
-	e.logf(slog.LevelInfo, "engine stopped")
-}
-
-// Stop shuts the network down and waits until nothing is running. Once Stop
-// has begun it always runs to completion; if ctx ends first the engine stays
-// in stopping and a later call can wait again. The database stays open, so
-// queries still work. Stop is idempotent.
-func (e *Engine) Stop(ctx context.Context) error {
-	if ctx == nil {
-		return newErr(CodeInvalidArgument, "nil context")
-	}
-	e.beginStop()
-	select {
-	case <-e.lifecycle.stopped:
-		return nil
-	case <-ctx.Done():
-		return ctxErr(ctx.Err())
-	}
-}
-
-// Close stops the engine and releases the database, the data directory lock
-// and every subscription. Calls made after Close has begun fail with closed.
-// Close is idempotent; if ctx ends first, call it again to keep waiting.
-// Every completed wait reports the same storage and lock release result.
-func (e *Engine) Close(ctx context.Context) error {
-	if ctx == nil {
-		return newErr(CodeInvalidArgument, "nil context")
-	}
-	e.mu.Lock()
-	first := e.lifecycle.beginClose()
-	e.mu.Unlock()
-	if first {
-		e.beginStop()
-		go e.finalize()
-	}
-	select {
-	case <-e.lifecycle.closedCh:
-		if e.lifecycle.closeFailure != "" {
-			return newErr(CodeUnavailable, e.lifecycle.closeFailure)
-		}
-		return nil
-	case <-ctx.Done():
-		return ctxErr(ctx.Err())
-	}
-}
-
-func (e *Engine) finalize() {
-	<-e.lifecycle.stopped
-	e.notifyObservers(plugin.EventAppShutdown, "") // delivered while observers are drained below
-	e.lifecycle.use.Wait()                         // calls may still need the plugin activation lock to finish
-	e.pluginRegistry.activation.Lock()
-	defer e.pluginRegistry.activation.Unlock()
-	e.mu.Lock()
-	subs := e.events.detachAll()
-	e.lifecycle.life = LifecycleClosed
-	e.receives.clear() // their content goes with dropContent
-	e.hist.stopSweep()
-	e.mu.Unlock()
-	for _, s := range subs {
-		s.finish()
-	}
-	if e.perf != nil {
-		e.perf.stop(e)
-	}
-	e.pluginRegistry.close(context.Background())
-	e.dropContent()
-	if e.cache != nil {
-		_ = e.cache.root.Close()
-	}
-	_ = os.RemoveAll(e.recvDir())
-	storageErr := errors.Join(e.audit.Close(), e.st.Close())
-	lockErr := errors.Join(e.pluginRegistry.releaseDirectories(), e.lock.release())
-	switch {
-	case storageErr != nil && lockErr != nil:
-		e.lifecycle.closeFailure = "cannot confirm engine storage closure and lock release"
-	case storageErr != nil:
-		e.lifecycle.closeFailure = "cannot confirm engine storage closure"
-	case lockErr != nil:
-		e.lifecycle.closeFailure = "cannot confirm engine lock release"
-	default:
-		e.logf(slog.LevelInfo, "engine closed")
-	}
-	close(e.lifecycle.closedCh)
-}
-
-// SetRuntimeState tells the engine whether the host lets it use the network.
-// Suspended closes all sessions and fails transfers in flight; active listens
-// and reconnects again. It does not grant OS permissions and is unrelated to
-// the sync.enabled setting, which keeps connections up.
-func (e *Engine) SetRuntimeState(ctx context.Context, state RuntimeState) error {
-	defer e.emitCancelledApply(ctx)
-	release, gerr := e.enter(ctx)
-	if gerr != nil {
-		return gerr
-	}
-	defer release()
-	if state != RuntimeActive && state != RuntimeSuspended {
-		return newErr(CodeInvalidArgument, "unknown runtime state")
-	}
-	select {
-	case e.lifecycle.ctl <- struct{}{}:
-		defer func() { <-e.lifecycle.ctl }()
-	case <-ctx.Done():
-		return ctxErr(ctx.Err())
-	}
-	e.mu.Lock()
-	if e.lifecycle.runtime == state {
-		e.mu.Unlock()
-		return nil
-	}
-	e.lifecycle.runtime = state
-	if state == RuntimeSuspended {
-		e.killTicketLocked()
-		e.clipboard.resetObservation() // content copied while suspended is not sent on resume
-		e.deferCatchupApplicationsLocked()
-	}
-	e.commitLocked(EventRuntime, EventCapabilities)
-	running := e.lifecycle.life == LifecycleRunning
-	e.mu.Unlock()
-	if !running {
-		e.syncPeerStates() // Start applies the rest
-		return nil
-	}
-	if state == RuntimeSuspended {
-		err := asErrorOrNil(e.stopRun(ctx))
-		e.syncPeerStates() // suspended backends must drop their sessions before this returns
-		return err
-	}
-	err := asErrorOrNil(e.startRun(ctx))
-	e.syncPeerStates()
-	return err
-}
-
-func asErrorOrNil(err error) error {
-	if err == nil {
-		return nil
-	}
-	return asError(err)
-}
-
 // NotifyNetworkChanged tells the engine the host's network changed. It
 // triggers a fresh look (resetting backoff for disconnected peers and running
 // bounded liveness/warmup probes on live peer sessions): it does not mean the
@@ -729,7 +385,7 @@ func (e *Engine) NotifyNetworkChanged(ctx context.Context) error {
 		return err
 	}
 	e.mu.Lock()
-	e.lifecycle.netGen++
+	e.lifecycle.networkChanged()
 	e.mu.Unlock()
 	e.reconcileLAN(true)
 	e.syncPeerStates()
@@ -785,7 +441,7 @@ func (e *Engine) RefreshConnections(ctx context.Context, deviceID string) ([]Dev
 	wg.Wait()
 	if needNetGen {
 		e.mu.Lock()
-		e.lifecycle.netGen++
+		e.lifecycle.networkChanged()
 		e.mu.Unlock()
 		e.syncPeerStates()
 	}

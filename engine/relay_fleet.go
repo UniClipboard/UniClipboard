@@ -32,10 +32,10 @@ type relayMailbox struct {
 }
 
 func (r *relayCoordinator) fleetAuth() OfficialRelayAuthProvider {
-	if r.e.opts.relayClient != nil {
+	if r.clientOverride != nil {
 		return nil
 	}
-	fleet, _ := r.e.opts.RelayAuth.(OfficialRelayAuthProvider)
+	fleet, _ := r.auth.(OfficialRelayAuthProvider)
 	return fleet
 }
 
@@ -96,12 +96,12 @@ func (r *relayCoordinator) outboundClient(ctx context.Context, route store.Relay
 
 func (r *relayCoordinator) makeClient(origin, accessKey string) (*relayclient.Client, error) {
 	cfg := relayclient.Config{BaseURL: origin, Logger: r.e.log, AccessKey: accessKey}
-	if auth := r.e.opts.RelayAuth; auth != nil {
+	if auth := r.auth; auth != nil {
 		cfg.AccessKey = ""
 		cfg.AccessKeyProvider = func() (string, bool) { return auth.AccessKey(origin) }
 		cfg.OnAuthFailure = func(ctx context.Context, rejected string) bool { return auth.OnUnauthorized(ctx, origin, rejected) }
 	}
-	if configure := r.e.opts.configureRelayClient; configure != nil {
+	if configure := r.configureClient; configure != nil {
 		configure(&cfg)
 	}
 	return relayclient.New(cfg)
@@ -249,7 +249,7 @@ func (r *relayCoordinator) reconcileFleetMailbox(ctx context.Context, origin str
 	} else if deadline != 0 && trusted != nil {
 		r.fleetAuth().EnsureDrainingRelayOrigin(ctx, origin)
 	}
-	if _, usable := r.e.opts.RelayAuth.AccessKey(origin); usable && ctx.Err() == nil {
+	if _, usable := r.auth.AccessKey(origin); usable && ctx.Err() == nil {
 		if cli := r.clientForOrigin(origin); cli != nil {
 			r.ensureMailbox(cli)
 		}

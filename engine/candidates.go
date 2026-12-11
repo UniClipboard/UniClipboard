@@ -245,11 +245,14 @@ type candWait struct {
 	wait time.Duration
 }
 
-// candidateRetries owns the in-memory backoff for explicit pairing requests.
-type candidateRetries map[string]candWait
+// candidateRetries owns the in-memory backoff for requested candidates.
+// Engine.mu guards it.
+type candidateRetries struct {
+	waiting map[string]candWait
+}
 
 func (r *candidateRetries) claim(id string, now time.Time) bool {
-	w, exists := (*r)[id]
+	w, exists := r.waiting[id]
 	if now.Before(w.next) {
 		return false
 	}
@@ -258,11 +261,15 @@ func (r *candidateRetries) claim(id string, now time.Time) bool {
 	}
 	w.next = now.Add(w.wait)
 	w.wait = min(w.wait*2, candRetryMax)
-	if *r == nil {
-		*r = make(candidateRetries)
+	if r.waiting == nil {
+		r.waiting = make(map[string]candWait)
 	}
-	(*r)[id] = w
+	r.waiting[id] = w
 	return true
+}
+
+func (r *candidateRetries) forget(id string) {
+	delete(r.waiting, id)
 }
 
 // retryCandidates makes another attempt for each requested candidate that is
@@ -295,7 +302,7 @@ func (e *Engine) retryCandidates() {
 		}
 		e.mu.Lock()
 		due := e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive &&
-			e.pairing.retries.claim(r.DeviceID, now)
+			e.candidates.claim(r.DeviceID, now)
 		rctx := e.lifecycle.runCtx
 		e.mu.Unlock()
 		if !due || !e.startPeerWork() {
@@ -308,7 +315,7 @@ func (e *Engine) retryCandidates() {
 			if _, _, err := e.dialPeer(ctx, pp, pair, string(addr), id, nil); err == nil {
 				_ = e.st.ClearCandidateRequest(id)
 				e.mu.Lock()
-				delete(e.pairing.retries, id)
+				e.candidates.forget(id)
 				e.mu.Unlock()
 				e.reconcile()
 				e.candidatesChanged(id)

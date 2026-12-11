@@ -274,6 +274,46 @@ func TestBackendSelection(t *testing.T) {
 	}
 }
 
+func TestOperationCapacityIsSharedByReceiveAndSend(t *testing.T) {
+	backend := &fakeBackend{id: "test.capacity", pol: allTypes, targets: []string{"peer"}, syncEnd: true}
+	n := newContentNode(t, func(o *Options) {
+		o.Resources.MaxOperations = 1
+		o.extraBackends = []syncBackend{backend}
+	})
+	start(t, n)
+	inbound := ReceiveOperation{State: ReceiveReceiving}
+	receiving := n.e.startReceiveOp(inbound, nil)
+	if receiving == "" {
+		t.Fatal("first receive did not get the operation slot")
+	}
+	if second := n.e.startReceiveOp(inbound, nil); second != "" {
+		t.Fatal("a concurrent receive displaced an unfinished operation")
+	}
+
+	h := importText(t, n.e, "clipboard")
+	request := CommitRequest{RequestID: "full", LeaseID: h.LeaseID}
+	full, err := n.e.CommitContent(bg, request)
+	if err != nil || full.HistoryID == "" || full.SyncDisposition != SyncFailed || full.SyncError == nil || full.SyncError.Code != CodeResourceExhausted || full.OperationID != "" {
+		t.Fatalf("commit while the operation table is full: %+v, %v", full, err)
+	}
+
+	n.e.finishReceiveOp(receiving, ReceiveCommitted, nil)
+	sent, err := n.e.CommitContent(bg, CommitRequest{RequestID: "after-receive", LeaseID: h.LeaseID})
+	if err != nil || sent.OperationID == "" {
+		t.Fatalf("completed receive did not make a slot available: %+v, %v", sent, err)
+	}
+	waitSend(t, n.e, sent.OperationID)
+	if _, err := n.e.GetOperation(bg, receiving); code(err) != CodeNotFound {
+		t.Fatalf("evicted receive operation: %v", err)
+	}
+	if id := n.e.startReceiveOp(inbound, nil); id == "" {
+		t.Fatal("completed send did not make a slot available")
+	}
+	if again, err := n.e.CommitContent(bg, request); err != nil || again.HistoryID != full.HistoryID || again.SyncDisposition != SyncFailed {
+		t.Fatalf("retry lost its original submission result: %+v, %v", again, err)
+	}
+}
+
 func TestOperationWaitsForLateRegistrations(t *testing.T) {
 	// a's target is final before b registers: the operation must not complete early.
 	a := &fakeBackend{id: "test.a", pol: allTypes, targets: []string{"x"}, syncEnd: true}

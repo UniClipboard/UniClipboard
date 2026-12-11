@@ -171,10 +171,11 @@ func (e *Engine) findSubmissionLocked(id RequestID, history HistoryID, hash [sha
 		return old, err
 	}
 	e.ops.prune(now, e.res.OperationTTL)
-	if old := e.ops.reqs[id]; old != nil {
-		if old.op.Kind != OperationSend || old.hash != hash {
-			return nil, newErr(CodeConflict, "this RequestID was used for a different request")
-		}
+	old, lookupErr := e.ops.matchRequest(id, OperationSend, hash)
+	if lookupErr != nil {
+		return nil, lookupErr
+	}
+	if old != nil {
 		entry := &submissionEntry{hash: hash, history: history, id: old.op.ID, disp: SyncQueued, done: make(chan struct{}), finished: now}
 		close(entry.done)
 		return entry, nil

@@ -43,7 +43,7 @@ type Tracer interface {
 func noopTraceEnd(TraceSpanFinish) {}
 
 func (e *Engine) startSpan(ctx context.Context, spec TraceSpanSpec) (outCtx context.Context, end func(TraceSpanFinish)) {
-	if e.opts.Tracer == nil {
+	if e.observability.tracer == nil {
 		return ctx, noopTraceEnd
 	}
 	outCtx, end = ctx, noopTraceEnd
@@ -52,7 +52,7 @@ func (e *Engine) startSpan(ctx context.Context, spec TraceSpanSpec) (outCtx cont
 			outCtx, end = ctx, noopTraceEnd
 		}
 	}()
-	next, finish := e.opts.Tracer.StartSpan(ctx, spec)
+	next, finish := e.observability.tracer.StartSpan(ctx, spec)
 	if next != nil {
 		outCtx = next
 	}
@@ -66,7 +66,7 @@ func (e *Engine) startSpan(ctx context.Context, spec TraceSpanSpec) (outCtx cont
 }
 
 func (e *Engine) inheritTrace(dst, src context.Context) (out context.Context) {
-	if e.opts.Tracer == nil || src == nil {
+	if e.observability.tracer == nil || src == nil {
 		return dst
 	}
 	out = dst
@@ -75,14 +75,14 @@ func (e *Engine) inheritTrace(dst, src context.Context) (out context.Context) {
 			out = dst
 		}
 	}()
-	if next := e.opts.Tracer.InheritTrace(dst, src); next != nil {
+	if next := e.observability.tracer.InheritTrace(dst, src); next != nil {
 		out = next
 	}
 	return out
 }
 
 func (e *Engine) traceParent(ctx context.Context) (tp string) {
-	if e.opts.Tracer == nil || ctx == nil {
+	if e.observability.tracer == nil || ctx == nil {
 		return ""
 	}
 	defer func() {
@@ -90,5 +90,5 @@ func (e *Engine) traceParent(ctx context.Context) (tp string) {
 			tp = ""
 		}
 	}()
-	return e.opts.Tracer.TraceParent(ctx)
+	return e.observability.tracer.TraceParent(ctx)
 }

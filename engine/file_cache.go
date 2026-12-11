@@ -240,7 +240,7 @@ func (e *Engine) finalizeReceivedFiles(ctx context.Context, c *contentObj) *Erro
 	if err != nil {
 		return err
 	}
-	if m != nil && e.opts.StoreReceivedFile != nil {
+	if m != nil && e.cs.receivedFiles.file != nil {
 		return e.storeReceivedDirectory(ctx, c, m)
 	}
 	for _, p := range c.parts {
@@ -248,7 +248,7 @@ func (e *Engine) finalizeReceivedFiles(ctx context.Context, c *contentObj) *Erro
 			continue
 		}
 		size := p.desc.Size
-		if e.opts.StoreReceivedFile == nil {
+		if e.cs.receivedFiles.file == nil {
 			id, path, err := e.cache.promote(p.path, p.desc.Name, size)
 			p.cache = id
 			if err != nil {
@@ -282,7 +282,7 @@ func (e *Engine) storeReceivedFile(ctx context.Context, p *partRec) (source Pers
 	}
 	defer func() { _ = reader.Close() }()
 	limited := &io.LimitedReader{R: reader, N: p.desc.Size}
-	stored, hostErr := e.opts.StoreReceivedFile(ctx, ReceivedFile{Name: p.desc.Name, MIME: p.desc.MIME, Size: p.desc.Size, Reader: limited})
+	stored, hostErr := e.cs.receivedFiles.file(ctx, ReceivedFile{Name: p.desc.Name, MIME: p.desc.MIME, Size: p.desc.Size, Reader: limited})
 	if hostErr == nil && limited.N != 0 {
 		return nil, meta, newErr(CodeInvalidArgument, "host file storage did not consume the received file")
 	}

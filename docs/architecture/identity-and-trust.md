@@ -135,13 +135,18 @@ The event contains no device identity, fingerprint, binding context or pairing m
 
 ## Pairing state ownership
 
-The pairing component owns the local ticket offer, the code expiry timer, the
-rendezvous clients, and the retry schedule for requested candidates. Successful
-code creation publishes the offer and code state under `Engine.mu`. A timer for
+The pairing component owns the local ticket offer, the code expiry timer and
+the rendezvous clients. Successful code creation publishes the offer and code
+state under `Engine.mu`. A timer for
 an earlier offer cannot expire a replacement code. Redeeming or cancelling an
 offer uses the same local withdrawal transition. When a code announcement
 is active, the Engine publishes its withdrawal before asking the rendezvous
 service to consume the code.
+
+Candidate onboarding owns explicit pairing requests and their in-memory
+backoff. When a requested candidate is due, it asks pairing to dial. New
+devices and bindings still require approval after the handshake. Device
+approval writes trust and binding authorization.
 
 ## Transport state ownership
 

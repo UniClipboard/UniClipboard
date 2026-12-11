@@ -62,8 +62,8 @@ type lanCoordinator struct {
 }
 
 func (e *Engine) sweepLAN() {
-	if e.opts.LANDirectDestination != nil && !e.opts.MigrationMode {
-		_ = landirect.Sweep(filepath.Join(e.opts.DataDir, "lan-resume"))
+	if e.lanDestination != nil && !e.migrationMode {
+		_ = landirect.Sweep(filepath.Join(e.dataDir, "lan-resume"))
 	}
 }
 
@@ -797,14 +797,14 @@ func (l *lanCoordinator) lanDestination(key lanKey, offer wire.LANControl) (LAND
 		return LANDirectDestination{}, landirect.Destination{}, reason
 	}
 	e := l.b.e
-	if e.opts.LANDirectDestination == nil {
+	if e.lanDestination == nil {
 		return LANDirectDestination{}, landirect.Destination{}, "unsupported"
 	}
-	host, err := e.opts.LANDirectDestination()
+	host, err := e.lanDestination()
 	if err != nil || host.Adopt == nil || !filepath.IsAbs(host.Directory) {
 		return LANDirectDestination{}, landirect.Destination{}, "rejected"
 	}
-	dest := landirect.Destination{PeerID: key.peer, Dir: host.Directory, StateDir: filepath.Join(e.opts.DataDir, "lan-resume"),
+	dest := landirect.Destination{PeerID: key.peer, Dir: host.Directory, StateDir: filepath.Join(e.dataDir, "lan-resume"),
 		TotalBytes: offer.TotalBytes, FileCount: offer.FileCount, EntryCount: offer.EntryCount, Identity: host.Identity,
 		BeforePublish: func() error {
 			if reason := l.ready(key, true); reason != "" {

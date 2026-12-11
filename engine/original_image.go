@@ -30,10 +30,10 @@ func (e *Engine) ensureContentDir(c *contentObj) *Error {
 	if c.dir != "" {
 		return nil
 	}
-	if err := os.MkdirAll(e.opts.InboxDir, 0o700); err != nil {
+	if err := os.MkdirAll(e.cs.inboxDir, 0o700); err != nil {
 		return newErr(CodeUnavailable, "cannot create the storage directory")
 	}
-	dir := filepath.Join(e.opts.InboxDir, contentDirPrefix+randHex(8))
+	dir := filepath.Join(e.cs.inboxDir, contentDirPrefix+randHex(8))
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return newErr(CodeUnavailable, "cannot create the storage directory")
 	}

@@ -48,7 +48,7 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 		return HistoryImportResult{}, err
 	}
 	defer release()
-	if !e.opts.MigrationMode {
+	if !e.migrationMode {
 		return HistoryImportResult{}, newErr(CodeInvalidState, "history import requires an offline migration session")
 	}
 	if req.Source == "" || len(req.Source) > 256 || req.RecordID == "" || len(req.RecordID) > 256 || req.CreatedAtMs < 0 || req.UpdatedAtMs < 0 {
@@ -211,7 +211,7 @@ func (e *Engine) ImportHistoryTags(ctx context.Context, names []string) error {
 		return err
 	}
 	defer release()
-	if !e.opts.MigrationMode {
+	if !e.migrationMode {
 		return newErr(CodeInvalidState, "tag import requires an offline migration session")
 	}
 	tags, err := normalizeTags(names)

@@ -47,6 +47,10 @@ var handoffProbeTimeout = 3 * time.Second
 type relayCoordinator struct {
 	e *Engine
 
+	auth            RelayAuthProvider
+	clientOverride  *relayclient.Client
+	configureClient func(*relayclient.Config)
+
 	onlineSends int // guarded by Engine.mu
 
 	// Admission checks the current mailbox and claims an assembly slot
@@ -185,9 +189,9 @@ type relaySendResult struct {
 
 func asmKey(senderID, transferID string) string { return senderID + ":" + transferID }
 
-func newRelayCoordinator(e *Engine) *relayCoordinator {
+func newRelayCoordinator(e *Engine, auth RelayAuthProvider, override *relayclient.Client, configure func(*relayclient.Config)) *relayCoordinator {
 	return &relayCoordinator{
-		e: e,
+		e: e, auth: auth, clientOverride: override, configureClient: configure,
 		control: relayMailboxControl{
 			registered: map[string]bool{},
 			fleetWake:  make(chan struct{}, 1),
@@ -266,8 +270,8 @@ func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey st
 	}
 	u := strings.TrimSpace(s.Sync.Relay.URL)
 	fleet = u == "" && r.fleetAuth() != nil
-	if u == "" && r.e.opts.relayClient != nil {
-		u = r.e.opts.relayClient.Origin()
+	if u == "" && r.clientOverride != nil {
+		u = r.clientOverride.Origin()
 	}
 	if u == "" {
 		u = relayclient.DefaultURL
@@ -278,7 +282,7 @@ func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey st
 func (r *relayCoordinator) profileDisabled() bool {
 	// A host can hold effective Relay off during temporary credential loss
 	// while keeping it configured for offline delivery.
-	if auth, ok := r.e.opts.RelayAuth.(interface{ RelayConfiguredEnabled() bool }); ok {
+	if auth, ok := r.auth.(interface{ RelayConfiguredEnabled() bool }); ok {
 		return !auth.RelayConfiguredEnabled()
 	}
 	r.e.mu.Lock()
@@ -325,8 +329,8 @@ func (r *relayCoordinator) reconcile() {
 		return
 	}
 	var cli *relayclient.Client
-	if r.e.opts.relayClient != nil && (rawURL == "" || rawURL == r.e.opts.relayClient.Origin()) {
-		cli = r.e.opts.relayClient
+	if r.clientOverride != nil && (rawURL == "" || rawURL == r.clientOverride.Origin()) {
+		cli = r.clientOverride
 	} else {
 		target := strings.TrimSpace(rawURL)
 		if target == "" {

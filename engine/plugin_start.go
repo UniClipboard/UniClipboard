@@ -69,7 +69,7 @@ func (e *Engine) StartExternalPlugin(ctx context.Context, in PluginInstance, pol
 			return invalidPlugin(spec.ID, "the engine owns a backend's directory")
 		}
 		var err *Error
-		dir, lock, err = openPluginDirectory(e.opts.DataDir, id)
+		dir, lock, err = openPluginDirectory(e.dataDir, id)
 		if err != nil {
 			return err
 		}
@@ -188,7 +188,7 @@ func (e *Engine) StopExternalPlugin(ctx context.Context, id PluginID, commit fun
 }
 
 func (e *Engine) startExternalProcess(ctx context.Context, id PluginID, p plugin.Plugin, cfg plugin.Config, imageFilesAsImages bool) (*pluginBackend, *Error) {
-	if err := p.Init(ctx, &pluginHost{e: e, id: id}, cfg); err != nil {
+	if err := p.Init(ctx, e.pluginRegistry.host(id), cfg); err != nil {
 		return nil, newErr(CodeUnavailable, "plugin initialization failed")
 	}
 	var backend *pluginBackend

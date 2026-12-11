@@ -311,12 +311,18 @@ func (c *actionContext) ExportFile(spec plugin.ExportFileSpec) error {
 	return nil
 }
 
+// cueHooks controls automatic Cue publication to the host.
+type cueHooks struct {
+	enabled func() bool
+	onMatch func(CueMatch)
+}
+
 func (e *Engine) publishCue(historyID HistoryID, pc *processedContent) {
-	onMatch := e.opts.OnCueMatch
+	onMatch := e.cue.onMatch
 	if onMatch == nil || pc.item.Origin.kind == "action" {
 		return
 	}
-	if enabled := e.opts.CueEnabled; enabled != nil && !enabled() {
+	if enabled := e.cue.enabled; enabled != nil && !enabled() {
 		return
 	}
 	var totalBytes int64

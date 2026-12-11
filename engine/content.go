@@ -126,14 +126,22 @@ type leaseRec struct {
 	c *contentObj
 }
 
+// receivedFileHooks supplies the optional host-owned storage paths.
+type receivedFileHooks struct {
+	file      func(context.Context, ReceivedFile) (PersistentFileSource, error)
+	directory func(context.Context, ReceivedDirectory) (StoredDirectory, error)
+}
+
 type contentStore struct {
-	cache    *fileCache
-	mu       sync.Mutex
-	contents map[ContentID]*contentObj
-	leases   map[LeaseID]*leaseRec
-	gone     tomb
-	stored   int64
-	readers  map[*ContentReader]struct{}
+	inboxDir      string
+	receivedFiles receivedFileHooks
+	cache         *fileCache
+	mu            sync.Mutex
+	contents      map[ContentID]*contentObj
+	leases        map[LeaseID]*leaseRec
+	gone          tomb
+	stored        int64
+	readers       map[*ContentReader]struct{}
 
 	historyBytes *atomic.Int64
 	limit        atomic.Int64
@@ -141,8 +149,9 @@ type contentStore struct {
 	importFloor  int64
 }
 
-func newContentStore(historyBytes *atomic.Int64, ceiling, floor, limit int64) *contentStore {
+func newContentStore(inboxDir string, historyBytes *atomic.Int64, ceiling, floor, limit int64, receivedFiles receivedFileHooks) *contentStore {
 	cs := &contentStore{
+		inboxDir: inboxDir, receivedFiles: receivedFiles,
 		contents: map[ContentID]*contentObj{}, leases: map[LeaseID]*leaseRec{}, readers: map[*ContentReader]struct{}{},
 		historyBytes: historyBytes, ceiling: ceiling, importFloor: floor,
 	}

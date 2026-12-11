@@ -19,6 +19,7 @@ import (
 // remain fixed until shutdown.
 type pluginRegistry struct {
 	activation   sync.Mutex
+	notifyHost   func(PluginID, string)
 	instances    map[PluginID]plugin.Plugin
 	closeOrder   []plugin.Plugin
 	dirLocks     map[PluginID]*dirLock
@@ -30,11 +31,16 @@ type pluginRegistry struct {
 	peerBackends []*peerProcBackend
 }
 
-func newPluginRegistry(extraBackends []syncBackend) pluginRegistry {
+func newPluginRegistry(extraBackends []syncBackend, notify func(PluginID, string)) pluginRegistry {
 	return pluginRegistry{
 		instances:    make(map[PluginID]plugin.Plugin),
+		notifyHost:   notify,
 		syncBackends: slices.Clone(extraBackends),
 	}
+}
+
+func (r *pluginRegistry) host(id PluginID) *pluginHost {
+	return &pluginHost{id: id, notify: r.notifyHost}
 }
 
 func (r *pluginRegistry) rememberInstance(id PluginID, p plugin.Plugin) {

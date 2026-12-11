@@ -24,12 +24,19 @@ type DiagnosticRecord struct {
 	Duration    time.Duration
 }
 
+// observabilityHooks keeps the optional host callbacks used by instrumentation.
+type observabilityHooks struct {
+	diagnostics   func(context.Context, DiagnosticRecord)
+	productEvents func(context.Context, ProductEvent)
+	tracer        Tracer
+}
+
 func (e *Engine) diagnostic(ctx context.Context, r DiagnosticRecord) {
-	if e.opts.Diagnostics == nil {
+	if e.observability.diagnostics == nil {
 		return
 	}
 	defer func() { _ = recover() }()
-	e.opts.Diagnostics(ctx, r)
+	e.observability.diagnostics(ctx, r)
 }
 func diagnosticBackend(id PluginID) DiagnosticBackend {
 	if id == "" {

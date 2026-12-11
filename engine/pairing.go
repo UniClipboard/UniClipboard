@@ -20,7 +20,7 @@ import (
 const pairTimeout = 45 * time.Second
 
 // pairingState owns the local ticket offer, its code announcement, and the
-// rendezvous clients and retry state used for pairing. Engine.mu guards it.
+// rendezvous clients used for pairing. Engine.mu guards it.
 type pairingState struct {
 	offer         *liveTicket
 	codeTimer     *time.Timer
@@ -29,7 +29,6 @@ type pairingState struct {
 	generation    uint64
 	defaultClient *rendezvous.Client
 	customClient  *rendezvous.Client
-	retries       candidateRetries
 }
 
 func newPairingState(client *rendezvous.Client) pairingState {

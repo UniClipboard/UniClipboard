@@ -111,7 +111,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				if dir != "" {
 					return invalidPlugin(pp.Spec.ID, "the engine owns a backend's directory")
 				}
-				if dir, err = e.pluginRegistry.openStartupDirectory(e.opts.DataDir, PluginID(id)); err != nil {
+				if dir, err = e.pluginRegistry.openStartupDirectory(e.dataDir, PluginID(id)); err != nil {
 					return err
 				}
 			}
@@ -165,7 +165,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				return invalidPlugin(spec.ID, "a sync backend with this ID already exists")
 			}
 			if in.Process == nil { // process backends took theirs above
-				dir, derr := e.pluginRegistry.openStartupDirectory(e.opts.DataDir, PluginID(id))
+				dir, derr := e.pluginRegistry.openStartupDirectory(e.dataDir, PluginID(id))
 				if derr != nil {
 					return derr
 				}
@@ -173,7 +173,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 					da.SetDir(dir)
 				}
 			}
-			host := &pluginHost{e: e, id: PluginID(id)}
+			host := e.pluginRegistry.host(PluginID(id))
 			if ierr := in.Plugin.Init(ctx, host, in.Config); ierr != nil {
 				var re *rpc.Error // a stable code is safe to show; free text is not
 				if in.Builtin && errors.As(ierr, &re) {
@@ -274,7 +274,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 			pending = append(pending, pb)
 			continue
 		}
-		host := &pluginHost{e: e, id: PluginID(spec.ID)}
+		host := e.pluginRegistry.host(PluginID(spec.ID))
 		if ierr := in.Plugin.Init(ctx, host, in.Config); ierr != nil {
 			return invalidPlugin(spec.ID, "Init failed") // its message could carry anything
 		}
@@ -759,14 +759,14 @@ func (v actionView) ExportFile(spec plugin.ExportFileSpec) error {
 
 // pluginHost serves Notify: short, rate limited, never logged.
 type pluginHost struct {
-	e    *Engine
-	id   PluginID
-	mu   sync.Mutex
-	last time.Time
+	notify func(PluginID, string)
+	id     PluginID
+	mu     sync.Mutex
+	last   time.Time
 }
 
 func (h *pluginHost) Notify(_ context.Context, message string) {
-	if h.e.opts.PluginNotify == nil {
+	if h.notify == nil {
 		return
 	}
 	h.mu.Lock()
@@ -782,5 +782,5 @@ func (h *pluginHost) Notify(_ context.Context, message string) {
 	if len(message) > 256 {
 		message = strings.ToValidUTF8(message[:256], "")
 	}
-	h.e.opts.PluginNotify(h.id, message)
+	h.notify(h.id, message)
 }

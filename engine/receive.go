@@ -24,7 +24,7 @@ import (
 // owns the whole directory and empties it at startup and at Close.
 const recvDirName = "unic-recv"
 
-func (e *Engine) recvDir() string { return filepath.Join(e.opts.InboxDir, recvDirName) }
+func (e *Engine) recvDir() string { return filepath.Join(e.cs.inboxDir, recvDirName) }
 
 // receiveState owns the received list, its expiry timer, and in-flight wire
 // claims. Engine.mu orders their changes with the receive commit and apply.
@@ -583,7 +583,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		auditGen = min(auditGen, req.relay.auditGen)
 	}
 	cacheBytes := int64(0)
-	if e.opts.StoreReceivedFile == nil && fileBytes > 0 {
+	if e.cs.receivedFiles.file == nil && fileBytes > 0 {
 		fits := e.reserveCachedFiles(fileBytes)
 		if !fits {
 			outcome, code = "rejected", CodeResourceExhausted
@@ -756,13 +756,10 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 			e.logPipelineFailure(context.Background(), "receive", outcome, backend, t.kind, code)
 		}
 	}()
-	peer, reserved := t.source, t.reserved
+	peer, reserved := t.peer(), t.reserved
 	cacheRemaining := t.cacheReserved
 	if t.cacheReserved > 0 {
 		defer func() { e.cache.cancel(cacheRemaining) }()
-	}
-	if t.channel != "" {
-		peer = "" // a channel is not a device
 	}
 	giveBack := func(n int64) {
 		e.cs.releaseStored(n)
@@ -849,41 +846,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	desc := e.cs.descriptor(c)
 	e.cs.mu.Unlock()
 
-	// A list slot is reserved before anything is stored, so that a full list
-	// cannot be discovered after the history record and dedup entry exist.
-	live := func() bool {
-		return e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.settings.value.Sync.Enabled &&
-			e.lifecycle.runCtx == t.runCtx && e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil &&
-			(t.hedge == nil || !t.hedge.discarded.Load()) && (t.relay == nil || !t.relay.discarded.Load()) && !t.commit.discarded
-	}
-	allowed := func() (bool, error) {
-		if t.lan != nil {
-			return e.lanReceiveAuthorized(t)
-		}
-		device, err := e.st.Device(string(peer))
-		if err != nil || device.Trust != store.TrustTrusted {
-			return false, err
-		}
-		binding, err := e.st.InstanceBinding(string(peer), string(t.backend))
-		if err != nil || binding.State != store.BindingAuthorized || !binding.SyncEnabled {
-			return false, err
-		}
-		current := applyBindingReceivePolicy(t.backendPolicy, fromStoreBindingPolicy(binding.Policy))
-		return current == t.admittedPolicy, nil
-	}
-	autoApply := false
-	switch {
-	case t.ephemeral:
-		allowed = func() (bool, error) { return true, nil }
-	case t.channel != "":
-		allowed = func() (bool, error) {
-			ch, err := e.st.Channel(t.channel)
-			autoApply = ch.AutoApply
-			return err == nil && ch.Enabled && PluginID(ch.InstanceID) == t.backend, err
-		}
-	}
 	var prepared *preparedHistory
-	var hid HistoryID
 	if processed.policy.Persist {
 		var perr *Error
 		prepared, perr = e.prepareHistory(workCtx, processed)
@@ -893,6 +856,25 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 			return
 		}
 		defer prepared.discard(e.hist.dir)
+	}
+	result, failure := e.publishReceived(t, processed, prepared, desc, clipboardEcho)
+	outcome, code = diagnosticOutcome(failure)
+	return result
+}
+
+func (t receiveTicket) peer() DeviceID {
+	if t.channel != "" {
+		return ""
+	}
+	return t.source
+}
+
+// publishReceived orders the final policy check, durable commit and receipt
+// publication. Source preparation and host file callbacks have already run.
+func (e *Engine) publishReceived(t receiveTicket, processed *processedContent, prepared *preparedHistory, desc ContentDescriptor, clipboardEcho clipboardEchoReceipt) (receiveResult, *Error) {
+	c, peer := processed.c, t.peer()
+	var hid HistoryID
+	if prepared != nil {
 		hid = HistoryID(prepared.item.ID)
 	}
 	dedup := e.dedupRecord(t.key)
@@ -922,12 +904,12 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		e.hist.mu.Lock()
 	}
 	e.mu.Lock()
-	victimIndex, commitFailure := e.selectRecvSlotLocked(live, allowed)
+	victimIndex, autoApply, commitFailure := e.selectRecvSlotLocked(t)
 	var evictions []historyEviction
 	if commitFailure == nil {
 		if prepared != nil {
-			evictions, commitFailure = e.commitPreparedHistoryLocked(workCtx, processed, prepared, &dedup, true)
-		} else if err := e.st.CommitReceive(workCtx, dedup); err != nil {
+			evictions, commitFailure = e.commitPreparedHistoryLocked(t.workCtx, processed, prepared, &dedup, true)
+		} else if err := e.st.CommitReceive(t.workCtx, dedup); err != nil {
 			commitFailure = historyStoreErr(err)
 		}
 	}
@@ -935,7 +917,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		e.hist.mu.Unlock()
 	}
 	if commitFailure != nil {
-		outcome, code = diagnosticOutcome(commitFailure)
+		result := receiveRejected
 		if t.commit.discarded {
 			result = receiveExplicitlyDiscarded
 		}
@@ -943,7 +925,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		e.publishMu.Unlock()
 		e.commitGate.RUnlock()
 		e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", commitFailure)
-		return
+		return result, commitFailure
 	}
 	request := e.catchup.request(peer, t.sendSeq, time.Now())
 	if t.catchup || t.catchupText && request.candidateID != "" {
@@ -993,11 +975,10 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		e.notifyObservers(plugin.EventCommitted, string(hid))
 		e.publishCue(hid, processed)
 	}
-	outcome, code = "succeeded", ""
 	if hid != "" {
-		return receiveCommittedHistory
+		return receiveCommittedHistory, nil
 	}
-	return receiveCommittedTemporary
+	return receiveCommittedTemporary, nil
 }
 
 // lanReceiveAuthorized checks the revision from the authenticated
@@ -1016,21 +997,48 @@ func (e *Engine) lanReceiveAuthorized(t receiveTicket) (bool, error) {
 	return uint64(d.Revision+b.AuthRevision) == t.lan.revision && policy == t.admittedPolicy && e.settings.value.Sync.LanDirect.Enabled, nil
 }
 
-// selectRecvSlotLocked returns the oldest replaceable receipt's index or -1
-// for an empty slot. The caller keeps mu held until it publishes the receipt.
-func (e *Engine) selectRecvSlotLocked(live func() bool, allowed func() (bool, error)) (int, *Error) {
-	if !live() {
-		return -1, newErr(CodePermissionDenied, "receive authorization changed")
+// selectRecvSlotLocked checks current authorization and returns the oldest
+// replaceable receipt's index or -1 for an empty slot. The caller keeps mu
+// held until it publishes the receipt.
+func (e *Engine) selectRecvSlotLocked(t receiveTicket) (int, bool, *Error) {
+	live := e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.settings.value.Sync.Enabled &&
+		e.lifecycle.runCtx == t.runCtx && e.policyLocked(t.backend) == t.backendPolicy && t.workCtx.Err() == nil &&
+		(t.hedge == nil || !t.hedge.discarded.Load()) && (t.relay == nil || !t.relay.discarded.Load()) && !t.commit.discarded
+	if !live {
+		return -1, false, newErr(CodePermissionDenied, "receive authorization changed")
 	}
-	trusted, err := allowed()
-	if err != nil || !trusted {
-		return -1, newErr(CodePermissionDenied, "receive authorization changed")
+	allowed, autoApply := e.receiveRouteAllowedLocked(t)
+	if !allowed {
+		return -1, false, newErr(CodePermissionDenied, "receive authorization changed")
 	}
 	if index, ok := e.receives.availableSlot(e.res.MaxReceived); ok {
-		return index, nil
+		return index, autoApply, nil
 	}
 	e.commitLocked(EventResourceWarning)
-	return -1, newErr(CodeResourceExhausted, "all received items are in use")
+	return -1, false, newErr(CodeResourceExhausted, "all received items are in use")
+}
+
+func (e *Engine) receiveRouteAllowedLocked(t receiveTicket) (allowed, autoApply bool) {
+	switch {
+	case t.ephemeral:
+		return true, false
+	case t.channel != "":
+		ch, err := e.st.Channel(t.channel)
+		return err == nil && ch.Enabled && PluginID(ch.InstanceID) == t.backend, ch.AutoApply
+	case t.lan != nil:
+		allowed, err := e.lanReceiveAuthorized(t)
+		return err == nil && allowed, false
+	}
+	device, err := e.st.Device(string(t.source))
+	if err != nil || device.Trust != store.TrustTrusted {
+		return false, false
+	}
+	binding, err := e.st.InstanceBinding(string(t.source), string(t.backend))
+	if err != nil || binding.State != store.BindingAuthorized || !binding.SyncEnabled {
+		return false, false
+	}
+	current := applyBindingReceivePolicy(t.backendPolicy, fromStoreBindingPolicy(binding.Policy))
+	return current == t.admittedPolicy, false
 }
 
 // rescheduleRecvLocked arms the timer for the next expiry. e.mu must be held.

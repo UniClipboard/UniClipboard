@@ -89,13 +89,14 @@ type history struct {
 	syncMu     sync.Mutex  // orders writes of record sync summaries
 	// bytes is what history itself stores. It shares ResourcePolicy.MaxStoredBytes
 	// with live content: shared content counts once, referenced files not at all.
-	bytes   atomic.Int64
-	mu      sync.Mutex // serializes history changes with blob bookkeeping
-	opts    HistoryOptions
-	cleanup HistoryCleanupSettings
-	dir     string
-	blob    *blobTracker
-	key     []byte // cursor MAC key, persisted so cursors verify across restarts
+	bytes          atomic.Int64
+	mu             sync.Mutex // serializes history changes with blob bookkeeping
+	opts           HistoryOptions
+	resolveFileRef func(string) FileSource
+	cleanup        HistoryCleanupSettings
+	dir            string
+	blob           *blobTracker
+	key            []byte // cursor MAC key, persisted so cursors verify across restarts
 }
 
 func (o HistoryOptions) withDefaults(maxStored int64) (HistoryOptions, *Error) {
@@ -113,7 +114,7 @@ func (o HistoryOptions) withDefaults(maxStored int64) (HistoryOptions, *Error) {
 
 // openHistory prepares the history directory and removes blobs no record
 // references (leftovers of an interrupted commit). Caller holds the data lock.
-func openHistory(dataDir string, st *store.Store, opts HistoryOptions) (*history, error) {
+func openHistory(dataDir string, st *store.Store, opts HistoryOptions, resolveFileRef func(string) FileSource) (*history, error) {
 	dir := filepath.Join(dataDir, historyDirName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -139,7 +140,7 @@ func openHistory(dataDir string, st *store.Store, opts HistoryOptions) (*history
 			}
 		}
 	}
-	h := &history{opts: opts, dir: dir, key: key,
+	h := &history{opts: opts, dir: dir, key: key, resolveFileRef: resolveFileRef,
 		blob: &blobTracker{dir: dir, holders: map[string]int{}, doomed: map[string]bool{}}}
 	if err := repairSearch(st, dir, min(opts.MaxBytes, 2<<30)); err != nil {
 		return nil, err
@@ -185,7 +186,7 @@ func (e *Engine) evictStoredHistory(includeCache bool) bool {
 	generation := e.auditGeneration()
 	h := e.hist
 	h.mu.Lock()
-	if !h.cleanup.AutoCleanup || e.opts.MigrationMode {
+	if !h.cleanup.AutoCleanup || e.migrationMode {
 		h.mu.Unlock()
 		return false
 	}
@@ -685,8 +686,8 @@ func (e *Engine) loadHistoryContentFor(id HistoryID, send bool) (*contentObj, *E
 		return nil, err
 	}
 	for _, ref := range refs {
-		if e.opts.ResolveFileRef != nil {
-			if source := e.opts.ResolveFileRef(ref.key); source != nil {
+		if h.resolveFileRef != nil {
+			if source := h.resolveFileRef(ref.key); source != nil {
 				ref.part.src = source
 			}
 		}

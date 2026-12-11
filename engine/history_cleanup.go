@@ -21,7 +21,7 @@ type historyEviction struct {
 func (e *Engine) planHistoryEvictionsLocked(item store.HistoryItem, historyNeeded, sharedNeeded int64) ([]historyEviction, *Error) {
 	policy := e.hist.cleanup
 	budgetExceeded := func() bool { return historyNeeded > 0 || sharedNeeded > 0 }
-	if !policy.AutoCleanup || e.opts.MigrationMode {
+	if !policy.AutoCleanup || e.migrationMode {
 		if budgetExceeded() {
 			return nil, retryable(newErr(CodeResourceExhausted, "not enough storage for this history item"))
 		}
@@ -148,7 +148,7 @@ func (e *Engine) recordHistoryEvictions(generation int64, evictions []historyEvi
 func (e *Engine) cleanupHistoryLocked(keep int64, auditGen int64) (ids []string) {
 	h := e.hist
 	p := h.cleanup
-	if !p.AutoCleanup || e.opts.MigrationMode {
+	if !p.AutoCleanup || e.migrationMode {
 		return nil
 	}
 	n, err := e.st.CleanupHistoryCount(p.ExcludedTags)
@@ -190,7 +190,7 @@ func (e *Engine) cleanupHistoryLocked(keep int64, auditGen int64) (ids []string)
 }
 
 func (e *Engine) cleanupHistory() {
-	if e.hist == nil || e.opts.MigrationMode {
+	if e.hist == nil || e.migrationMode {
 		return
 	}
 	e.hist.mu.Lock()

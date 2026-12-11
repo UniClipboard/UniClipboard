@@ -193,6 +193,16 @@ go test -race ./...
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture docs](docs/architecture/README.md) first. To write a plugin, see the [plugin guide](plugins/README.md).
 
+## Star Trends
+
+<a href="https://star-history.com/#UniClipboard/UniClipboard&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
+  </picture>
+</a>
+
 ## License
 
 [AGPL-3.0](LICENSE)

@@ -114,12 +114,6 @@ Rules:
 - **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox.
 - **Seen**: 1× (2026-12-09)
 
-### L-016: Wait for async results and pin time-dependent UI fixtures
-- **Rule**: Before asserting asynchronously populated UI rows, wait for the relevant result; when a visual fixture spans multiple matrix cells, pin expiring state beyond the run duration.
-- **Why**: Hosted race runs can reach assertions before queries finish or after a short UI deadline expires.
-- **Evidence**: `46a328bb8` (2026-12-09, `Review-Source: ci`) — Quick Panel favorites were asserted before the service query completed; `d3f6d44fd` (2026-12-09, `Review-Source: ci`) — the transfer banner expired during the Desktop DesignSpec matrix; `45ba48c98` (2026-12-10, `Review-Source: ci`) — a screenshot advanced the preview clock before the selected image decoded.
-- **Seen**: 2× (2026-12-09, 2026-12-10)
-
 ### L-017: Update Desktop E2E selectors when navigation controls change
 - **Rule**: When changing a Desktop navigation control, update affected E2E steps to use its current role and name, pin the fixture locale, and reveal offscreen actions before clicking them.
 - **Why**: A scenario can fail before its behavior assertions when it targets a removed control, assumes the host locale, or clicks an offscreen action.
@@ -141,11 +135,17 @@ Rules:
 ### L-020: Clear blocking UI overlays before E2E clicks
 - **Rule**: Before an E2E click, dismiss or wait out any toast or overlay covering the target in the tested viewport and locale.
 - **Why**: A visible target can still be unreachable when a prior operation's overlay intercepts its click.
-- **Evidence**: `12ed8de8a` (2026-12-10, `Review-Source: ci`) — a prior CLI toast covered the copy button in the narrow English settings fixture.
-- **Seen**: 1× (2026-12-10)
+- **Evidence**: `12ed8de8a` (2026-12-10, `Review-Source: ci`) — a prior CLI toast covered the copy button in the narrow English settings fixture; `20953a183` (2026-12-11) — the Desktop CLI fallback acceptance dismissed the removal toast before clicking Copy.
+- **Seen**: 2× (2026-12-10, 2026-12-11)
 
 ### L-021: Review shared state at its declaration
 - **Rule**: Review shared-state declarations against the [Go naming standard](docs/guidelines/go-development.md#name-fields-by-their-role-in-shared-state) before following their call sites.
 - **Why**: Readers need to distinguish the source version, local checkpoint, and audit correlation from the declaration.
 - **Evidence**: `41a9fd769` (2026-12-11, `Review-Source: human`) — the catch-up request used generic fields that hid which device owned the sequence and which event owned the trace.
+- **Seen**: 1× (2026-12-11)
+
+### L-022: Refresh peer state before asserting disconnection in E2E fixtures
+- **Rule**: After stopping a fixture daemon, refresh the surviving peer's connection state before asserting that the stopped peer is offline.
+- **Why**: The stopped network stack can exit without delivering a TCP close, leaving a cached connected session until the next probe.
+- **Evidence**: `42475b345` (2026-12-11, `Review-Source: ci`) — reconnect acceptance polled cached connectivity after peer shutdown until it used the existing device refresh.
 - **Seen**: 1× (2026-12-11)

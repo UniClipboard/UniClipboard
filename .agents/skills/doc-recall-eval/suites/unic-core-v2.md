@@ -1,9 +1,9 @@
 # Suite: unic-core-v2
 
 - **Version**: `v2` (frozen 2026-12-10)
-- **Verified**: `a0dfd2b`
+- **Verified**: `207c742`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
-- **Coverage**: 14 questions × 4 objective boolean assertions = **56 assertions**
+- **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`).
 
 ---
@@ -69,11 +69,11 @@
   4. Excludes profile paths, raw config, credentials, device names/identities, database, analytics identifier, and clipboard data
 
 ### B4: Desktop E2E Interaction and Layout Reliability
-- **Source docs**: `LESSONS.md`
-- **Prompt**: Read the repository lessons and answer: when Desktop navigation changes, how should E2E selectors, locale, and offscreen controls be handled? What must a screenshot fixture wait for before advancing time? How should variable-length labels behave in a narrow control row? What must happen before clicking a control covered by a toast? Answer only from repository docs and list the file paths you read.
+- **Source docs**: `LESSONS.md`, `docs/guidelines/go-development.md`
+- **Prompt**: Read the repository docs and answer: when Desktop navigation changes, how should E2E selectors, locale, and offscreen controls be handled? What must a screenshot fixture wait for before advancing time? How should variable-length labels behave in a narrow control row? What must happen before clicking a control covered by a toast? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
   1. E2E steps use the current control role and name, pin the fixture locale, and reveal offscreen actions before clicking (L-017)
-  2. Wait for the relevant asynchronously populated row or decoded image before asserting or advancing the visual fixture clock (L-016)
+  2. Wait for the relevant asynchronously populated row or decoded image before asserting or advancing the visual fixture clock (Go development guideline, section 6)
   3. Variable-length labels shrink and ellipsize before fixed-size controls in the narrowest supported viewport and verbose locales (L-019)
   4. Dismiss or wait out a blocking toast or overlay before clicking its covered target (L-020)
 
@@ -85,6 +85,15 @@
   2. Request shutdown even if process exit observation cannot be installed (L-018)
   3. Treat shutdown acknowledgment as distinct from verified process exit (L-018)
   4. Verify daemon exit before deleting the fixture's private profile (L-018)
+
+### B6: Desktop E2E Async State and Fixture Lifetime
+- **Source docs**: `docs/guidelines/go-development.md`
+- **Prompt**: Read the Go development guideline and answer: what must Desktop E2E wait for before asserting an async row, decoded image, or unchanged history revision? Why is an idle worker insufficient? How should the wait be implemented, and how long must expiring visual fixture state remain valid? Answer only from repository docs and list the file path you read.
+- **Assertions**:
+  1. Wait for the specific async result and its resulting UI reconciliation before asserting the row, image, or unchanged revision.
+  2. An idle worker alone does not prove that the UI applied the new revision.
+  3. Use bounded polling of observable state.
+  4. Keep expiring visual fixture state valid beyond the full matrix run.
 
 ---
 

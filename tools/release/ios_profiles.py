@@ -543,9 +543,17 @@ def distribute_testflight_build(
     attached_now: list[str] = []
     missing_internal = [g["id"] for g in internal_groups if g["id"] not in existing_group_ids]
     if missing_internal:
-        attach_beta_groups(api_base, resolved_build_id, missing_internal, token)
-        attached_now.extend(missing_internal)
-        existing_group_ids.update(missing_internal)
+        try:
+            attach_beta_groups(api_base, resolved_build_id, missing_internal, token)
+        except HTTPError as error:
+            if error.code != 422:
+                raise
+            existing_group_ids = build_beta_group_ids(api_base, resolved_build_id, token)
+            if not existing_group_ids.issuperset(missing_internal):
+                raise
+        else:
+            attached_now.extend(missing_internal)
+            existing_group_ids.update(missing_internal)
 
     review_status = "not_needed_internal_only"
     overall_status = "distributed"

@@ -37,7 +37,7 @@ Select a trace to see its timeline across six stages: **Capture → Process → 
 
 ## Read delivery receipts: sent does not mean received
 
-In the **Sync** stage, unic shows P2P and relay results separately for each target device and distinguishes what the local device can actually confirm:
+In the **Sync** stage, unic shows results for each target device by route, including LAN Direct, P2P, and relay. A target result can also show a **Reason**, such as **Transfer error**. These receipt statuses show what the local device can confirm:
 
 | Receipt status | What it confirms |
 | --- | --- |
@@ -59,7 +59,7 @@ Content rejected before receipt by a size limit can leave a **Received from peer
 
 Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. The panel shows **P2P only**, **Relay only**, or **P2P + relay**, along with **Live delivery** or **Catch-up delivery**. When the underlying P2P tunnel path is available, both the receive panel and sync target pills distinguish **UDP direct**, **DERP relay**, **Peer relay**, and **Unknown path** so DERP-relayed P2P sessions are clearly separated from direct UDP. The **Received over P2P** and **Received over relay** cards show bytes, chunk counts, and **Cumulative time** when available. For chunked transfers, the panel also shows chunk attribution and byte share by path.
 
-For LAN Direct, the send and receive views show **LAN Direct** as the file data path. The paired session can have a separate path for coordination.
+When clipboard content or an explicit large-file transfer uses LAN Direct, the send and receive views show **LAN Direct** as the data path. The paired session can use a separate path for coordination.
 
 When the same chunk arrives via both paths, unic credits the first path to verify and stage it. Plain streams show **Chunk count not applicable**. Older traces without path evidence show **Not recorded**. **Receive stage time** covers the stage as a whole. The cumulative times measure each path separately and can overlap. The allowlisted `receive_transfer` and `transport_path` metadata is also available in **Allowed JSON fields** and JSONL exports.
 

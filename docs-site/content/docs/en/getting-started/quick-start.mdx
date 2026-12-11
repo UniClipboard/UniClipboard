@@ -11,7 +11,7 @@ Unic (`unic`) syncs your clipboard end-to-end encrypted across **Windows, Linux,
 
 Follow [Installation](./install) to run Unic on your computer or phone:
 
-- **Desktop (Windows / Linux / macOS)**: On first launch, the initial setup wizard generates your device's local identity key. Click **Get Started** to continue; if v1 data is detected, you can import your old history offline right in the wizard. On macOS, if Accessibility permission is not yet granted, setup also offers an optional **Enable auto-paste** step: click **Enable now** to open System Settings with a floating drag-to-allow guide beside it, or choose **Not now** to skip and enable it later.
+- **Desktop (Windows / Linux / macOS)**: On first launch, a 7-page interactive onboarding guide walks through core features (**Continue** / **Back**). Click **Get Started** on the final page to generate your device's local identity key; if v1 data is detected, a confirmation dialog lets you choose **Migrate Data** (opening the single-screen offline migration view) or **Skip and Enter**. On macOS, if Accessibility permission is not yet granted, setup also offers an optional **Enable auto-paste** step: click **Enable now** to open System Settings with a floating drag-to-allow guide beside it, or choose **Not now** to skip and enable it later.
 - **Mobile (iOS / Android)**: Opens directly into the main clipboard view with the full sync engine and a local SQLite history database built in.
 
 ![Desktop First-Install Setup wizard shown on initial launch](/images/docs/getting-started/first-install-setup.png)
@@ -67,6 +67,8 @@ Pairing codes help devices find each other. Verify the full fingerprint before a
 ### Copy and paste across devices
 
 Once approved on both sides, copy normally on any device. Text, images, and files sync by default. File batches up to 100 MiB use ordinary sync, subject to the receiver's settings. To send larger files, use **Send to** and select a paired device on the same LAN.
+
+Unic skips automatic sending when a copy matches content recently received from a paired device. See [Clipboard Sync](../core-features/sync).
 
 <Tabs items={['Windows', 'Linux', 'macOS', 'iOS', 'Android']}>
   <Tab value="Windows">

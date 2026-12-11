@@ -559,10 +559,14 @@ func (k Kit) transferTaskCard(c *ui.Context, task TransferTaskItem, p TransferCe
 	if task.State == TransferStateFailed {
 		cardBorder = k.Color("border-error-default").Alpha(0.32)
 	}
+	label := task.Title
+	if task.StatusText != "" {
+		label += ", " + task.StatusText
+	}
 
 	ui.Column(c).Padding(10, 11).Radius(10).Gap(8).
 		Background(cardBg).Border(1, cardBorder).
-		Role(ui.RoleListItem).Label(task.Title + ", " + task.StatusText).
+		Role(ui.RoleListItem).Label(label).
 		Children(func() {
 			// Top row: icon badge + title/subtitle + actions.
 			ui.Row(c.Key("top")).Gap(9).AlignItems(ui.Start).Children(func() {
@@ -574,9 +578,11 @@ func (k Kit) transferTaskCard(c *ui.Context, task TransferTaskItem, p TransferCe
 							ui.Text(c.Key("title"), task.Title).FontSize(12.5).FontWeight(600).
 								TextColor(k.Color("text-primary")).SingleLine().Ellipsis("…").Tooltip(task.Title)
 						})
-						ui.Text(c.Key("st"), task.StatusText).FontSize(11).FontWeight(600).
-							FontFeatures("tnum").TextColor(k.transferStatusTextColor(task.Direction, task.StatusTone)).
-							SingleLine().Shrink(0)
+						if task.StatusText != "" {
+							ui.Text(c.Key("st"), task.StatusText).FontSize(11).FontWeight(600).
+								FontFeatures("tnum").TextColor(k.transferStatusTextColor(task.Direction, task.StatusTone)).
+								SingleLine().Shrink(0)
+						}
 					})
 					if task.Subtitle != "" {
 						ui.Text(c.Key("sub"), task.Subtitle).FontSize(11).
@@ -830,8 +836,10 @@ func (k Kit) transferTargetRow(c *ui.Context, tg TransferTargetRow) {
 				ui.Text(c.Key("name"), tg.Name).FontSize(11.5).FontWeight(nameWeight).
 					TextColor(nameCol).SingleLine().Ellipsis("…").Tooltip(tg.Name)
 			})
-			ui.Text(c.Key("st"), tg.Status).FontSize(11).FontFeatures("tnum").
-				TextColor(stCol).SingleLine().Shrink(0)
+			if tg.Status != "" {
+				ui.Text(c.Key("st"), tg.Status).FontSize(11).FontFeatures("tnum").
+					TextColor(stCol).SingleLine().Shrink(0)
+			}
 		})
 		ui.Box(c.Key("bar-wrap")).Padding(0, 0, 0, 12).Children(func() {
 			k.transferProgressBar(c.Key("bar"), 3, pct, indeterminate, barCol)

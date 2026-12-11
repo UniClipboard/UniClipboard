@@ -117,6 +117,7 @@ type Desktop struct {
 	QuickPanelDoubleTap string               `toml:"quick_panel_double_tap,omitempty" json:"quick_panel_double_tap,omitempty"`
 	QuickPanelShortcut  string               `toml:"quick_panel_shortcut" json:"quick_panel_shortcut"`
 	QuickPanelPosition  string               `toml:"quick_panel_position,omitempty" json:"quick_panel_position,omitempty"`
+	HistorySort         string               `toml:"history_sort,omitempty" json:"history_sort,omitempty"`
 	Mode                string               `toml:"mode" json:"mode"`
 	LaunchAtLogin       bool                 `toml:"launch_at_login" json:"launch_at_login"`
 	StartInBackground   bool                 `toml:"start_in_background" json:"start_in_background"`
@@ -125,6 +126,22 @@ type Desktop struct {
 	Cue                 DesktopCue           `toml:"cue" json:"cue"`
 	Stack               DesktopStack         `toml:"stack" json:"stack"`
 	QuickOpen           DesktopQuickOpen     `toml:"quick_open" json:"quick_open"`
+}
+
+const (
+	// HistorySortRecentUse orders history by last local apply time (falling back to creation time).
+	HistorySortRecentUse = "recent_use"
+	// HistorySortCreatedAt orders history by creation time descending.
+	HistorySortCreatedAt = "created_at"
+)
+
+// HistorySortOrDefault returns the configured desktop history sort mode,
+// defaulting to HistorySortRecentUse ("recent_use") when unset.
+func (d Desktop) HistorySortOrDefault() string {
+	if d.HistorySort == "" {
+		return HistorySortRecentUse
+	}
+	return d.HistorySort
 }
 
 // QuickPanelShortcutForPlatform resolves the stored preset for the current OS.
@@ -736,6 +753,11 @@ func (c Config) Validate() error {
 	case "", "center", "cursor", "caret":
 	default:
 		return errors.New(`desktop.quick_panel_position: must be "center", "cursor" or "caret"`)
+	}
+	switch c.Desktop.HistorySort {
+	case "", HistorySortRecentUse, HistorySortCreatedAt:
+	default:
+		return errors.New(`desktop.history_sort: must be "recent_use" or "created_at"`)
 	}
 	switch c.Desktop.Stack.DisplayMode {
 	case "", StackDisplayCursor, StackDisplayCue:

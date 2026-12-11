@@ -48,10 +48,10 @@ The PR check validates the page names and tip trailers, then compares the PR
 head and merge preview under each reviewed page and its tracked paths. Update
 the branch and review those paths again if they differ.
 
-Before merging, confirm that the successful `Repository docs lifecycle check`
-used a merge preview of the PR head and the current target branch. If the
-target branch has advanced, update the PR branch, review the affected pages
-against the new tree, and wait for the check on the updated branch.
+Before merging, confirm that the repository docs check used
+a merge preview of the PR head and the current target branch. If the target
+branch has advanced, verify the affected pages against the new tree and wait
+for the updated check.
 
 For a two-parent merge, the main-branch check can use the branch tip's trailers
 when each reviewed page and its tracked paths match the merge commit. For a

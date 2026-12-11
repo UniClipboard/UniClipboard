@@ -14,7 +14,7 @@ func apiHistory(it engine.HistoryItem, deviceName string) api.HistoryItem {
 	out := api.HistoryItem{SourceApplication: it.SourceApplication.Clone(),
 		ID: string(it.ID), Revision: it.Revision, Kind: string(it.Kind), Origin: string(it.Origin.Kind),
 		DeviceID: string(it.Origin.DeviceID), DeviceName: deviceName, PluginID: string(it.Origin.PluginID),
-		CreatedAt: it.CreatedAtMs, UpdatedAt: it.UpdatedAtMs, ExpiresAt: it.ExpiresAtMs,
+		CreatedAt: it.CreatedAtMs, UpdatedAt: it.UpdatedAtMs, LastUsedAt: it.LastUsedAtMs, ExpiresAt: it.ExpiresAtMs,
 		Tags: append([]string{}, it.Tags...), TotalBytes: it.TotalBytes, SyncState: string(it.SyncState),
 		Parts:       make([]api.HistoryPart, len(it.Parts)),
 		Backends:    make([]api.HistoryBackendSync, len(it.BackendSyncStates)),

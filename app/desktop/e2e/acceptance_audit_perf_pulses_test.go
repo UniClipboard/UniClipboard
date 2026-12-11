@@ -54,6 +54,7 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 		"status": "FAIL", "source_head": os.Getenv("UNIC_DESKTOP_E2E_SOURCE_HEAD"),
 		"os": runtime.GOOS, "arch": runtime.GOARCH, "race_detector": race,
 		"fixture": "12 real nonvisual Cue/Stack processes, then synthetic local API events on one live Stack PID",
+		"clock":   "isolated unic_e2e service freezes elapsed time during synthetic events",
 		"not_run": []string{"native_gui_window", "native_cue_pill_window", "native_stack_window", "browser", "cross_os_vm"},
 	}
 	snapshots := map[string]engine.AuditPluginPerfResult{}
@@ -86,7 +87,7 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 	binaries := map[string]string{}
 	for _, spec := range []struct{ name, tags, pkg string }{
 		{"unic", "", "./app/service/cmd/unic"},
-		{"unicd", "", "./app/service/cmd/unicd"},
+		{"unicd", "unic_e2e", "./app/service/cmd/unicd"},
 		{"unic-desktop", "desktop_e2e", "./app/desktop/cmd/unic-desktop"},
 	} {
 		args := []string{"build"}
@@ -108,6 +109,8 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 	}
 	receipt["binary_sha256"] = binaries
 	profile = newAuditPerfProfile(t, base, private, bin, suffix, "lightweight", binaries["unic-desktop"])
+	freezeFile := filepath.Join(base, "private-perf-boot-freeze")
+	profile.env = append(profile.env, "UNIC_E2E_PERF_BOOT_FREEZE_FILE="+freezeFile)
 	profile.initialize()
 	profile.startService()
 	snapshots["service_initial"] = profile.snapshot()
@@ -211,6 +214,9 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 	snapshots["fifo_before_synthetic_events"] = beforeFIFO
 	const pairs = 350
 	stressStart := time.Now()
+	// Give both boundaries the same elapsed timestamp even if the separate
+	// HTTP requests take several milliseconds. Preserve their FIFO positions.
+	must(t, os.WriteFile(freezeFile, nil, 0o600))
 	stressCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	for i := range pairs {
 		if err := profile.client.UnregisterAuditPerfProcess(stressCtx, "stack", identity.PID); err != nil {
@@ -223,6 +229,7 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 		}
 	}
 	cancel()
+	must(t, os.Remove(freezeFile))
 	receipt["synthetic_api_events"] = map[string]any{
 		"target_role": "stack", "live_pid": identity.PID,
 		"register_unregister_pairs": pairs, "calls": pairs * 2,
@@ -233,8 +240,11 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 	snapshots["fifo_after_synthetic_events"] = afterFIFO
 	assertAuditPerfFIFO(t, afterFIFO, identity.PID)
 	chartCtx, chartCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// Start before the synthetic burst so reprojecting the frozen timestamp
+	// against a different response anchor keeps it inside the query.
+	narrowSinceMs := finalReal.GeneratedMs
 	narrowChart, chartErr := profile.client.GetAuditPluginPerf(chartCtx, engine.AuditPluginPerfQuery{
-		SinceMs: stressStart.UnixMilli(), UntilMs: afterFIFO.GeneratedMs,
+		SinceMs: narrowSinceMs, UntilMs: afterFIFO.GeneratedMs,
 	})
 	chartCancel()
 	must(t, chartErr)
@@ -243,7 +253,7 @@ func scenarioAuditPerfPulsesFIFO(t *testing.T) {
 		t.Fatalf("narrow interval was not bounded and bucketed: resolution=%d points=%d gaps=%d", narrowChart.ChartResolutionMs, len(narrowChart.TimestampsMs), len(narrowChart.ChartGaps))
 	}
 	for i, atMs := range narrowChart.TimestampsMs {
-		if atMs < stressStart.UnixMilli() || atMs > afterFIFO.GeneratedMs || i > 0 && atMs < narrowChart.TimestampsMs[i-1] {
+		if atMs < narrowSinceMs || atMs > afterFIFO.GeneratedMs || i > 0 && atMs < narrowChart.TimestampsMs[i-1] {
 			t.Fatalf("narrow bucket %d lies outside the requested ordered interval: %d", i, atMs)
 		}
 	}

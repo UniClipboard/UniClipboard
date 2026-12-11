@@ -307,20 +307,16 @@ To eliminate object-storage round-trips (`PUT`/`HEAD`/`COPY`/`GET`/`DELETE`) for
 
 ### 4.1 逐目标路由判定
 
-当 `dispatchProcessed` 针对目标集合中的某台已授权设备 `D` 派发发送视图时：
+Explicit oversized file or directory sends select named devices and enter the [LAN Direct file path](engine-contract.md#lan-direct-transfers) before ordinary Relay routing. The file path uses a LAN data connection, including when a legacy Tailcat session carries its controls.
 
-1. 若 `builtin.tailcat` 存在与 `D` 的有效活跃会话（`connected` 且 `trustRevision` 匹配）→ 优先派发至 P2P。符合 [small online deliveries](#44-small-online-deliveries-with-releasable-relay-quota) 条件的投递可在发送过程中启动中转；Other eligible online deliveries within the encrypted size limit use [P2P-to-Relay continuation](#54-p2p-to-relay-continuation).
-2. Start Relay without waiting when enabled, permitted by policy, and allowed
-   by a valid `relay_profile`. Check the encoded body total against
-   `effective_relay_max_bytes`. Compress TIFF before this check and report
-   `limit_exceeded` if the encoded body exceeds the cap. Wake the P2P
-   transport asynchronously. Original images use ordinary direct delivery
-   while connected and are excluded from online chunk continuation.
-3. 否则：
-   - 若超过中转大小上限 → 目标记录失败/跳过原因 `relay_size_exceeded`（自动同步）或返回明确可展示错误（显式发送）；
-   - 若无中转路由或中转已禁用 → 维持原有 `no_targets` 行为。
+For ordinary content, the built-in backend registers each authorized target once and selects the route when that target's queued job starts. It checks the current binding and applies the following order.
 
-If the [send-time check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) closes the selected idle session, Engine can start an eligible Relay delivery while P2P reconnects.
+1. Try an authenticated LAN connection to an eligible [known endpoint](sync-backend-contract.md#endpoint-exchange-and-authentication). Once the LAN send starts, a missing receipt can trigger result lookup for the same transfer ID and content view. It does not trigger a second body on another route.
+2. Prefer a current, authorized P2P session whose selected connection has fresh passive `direct` evidence. Eligible [small deliveries](#44-small-online-deliveries-with-releasable-relay-quota) and [chunk continuation](#54-p2p-to-relay-continuation) can start Relay when direct progress stalls or transport recovery requires it.
+3. Start eligible Relay delivery without waiting for P2P reconnect. Relay requires enabled policy, a valid `relay_profile`, and available quota. The encrypted clipboard header, encoded body and authentication tags must fit within `effective_relay_max_bytes`. Compress TIFF before this size check. Original images use an ordinary stream for P2P and remain outside online chunk continuation.
+4. Use a remaining authorized Tailcat session as the compatibility path if Relay is ineligible or the Relay attempt establishes that switching is safe. A passive `derp`, `peer_relay` or `unknown` observation does not qualify as confirmed direct evidence. A link display snapshot does not supply routing evidence.
+
+The [send-time check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) can close an idle session before writing a body. Engine can start eligible Relay while P2P reconnects. A target with no route reports the applicable unavailability, policy or size result. `relay_stored` confirms Relay storage. `remote_received` requires a receiver result.
 
 ### 4.2 Operation、TargetStatus、进度与入站放弃（对齐 0034）
 
@@ -328,7 +324,7 @@ If the [send-time check](sync-backend-contract.md#peer-session-liveness-probes-a
 
 - **复用 `TargetStatus.Progress`（`TransferProgress`）**：上报中转分块上传及 Phase 2 接力续传的单调字节/分块进度，沿用 `EventOperations` 200 ms 合并节流、`Operation.HistoryID` 与 `ListOperations`；绝不写入 SQLite，不含文件名或路径。
 - **扩展 `ReceiptStage` 枚举**：在现有 `"local_written"` / `"remote_received"` / `"remote_discarded"` 基础上新增 **`"relay_stored"`**（中转服务端已接受完整密文分块，等待目标设备领取）。
-- **新增正交字段 `TargetStatus.TransportRoute`**：有限枚举 `""`（未确定）/ `"p2p"` / `"relay"` / `"hybrid"`（发生过 Phase 2 P2P 接力续传）。
+- **`TargetStatus.TransportRoute`** records the delivery route independently of the receipt stage. Its values are `""` when undetermined, `p2p`, `relay`, `hybrid` for a combined P2P and Relay delivery, and `lan_direct`.
 - **发送端终态语义**：
   - 纯中转且所有分块上传成功获服务端确认后，目标进入 `TargetSent` 且 `ReceiptStage="relay_stored"`、`TransportRoute="relay"`；宿主 UI **不得**将 `relay_stored` 渲染为“对方设备已收到或已写入剪贴板”。
   - Phase 2 经 P2P 接力续传完成且双方已协商 `clip_ack` 时，接收端在 `TransferAssembly` 提交或丢弃后经 P2P 回传 `clip_ack`，将发送端目标推进为 `TargetSent` + `ReceiptStage="remote_received"`、`TargetDiscarded` + `ReceiptStage="remote_discarded"` 或 `TargetFailed`（`TransportRoute="hybrid"`）。

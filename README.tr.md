@@ -174,6 +174,20 @@ Geri bildirim paylaşmak, soru sormak, sorun bildirmek ve diğer kullanıcılar 
   </tr>
 </table>
 
+<a id="sponsors"></a>
+
+## Sponsorlar
+
+<p align="center">
+  <a href="https://www.uniclipboard.app/sponsor" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=light" />
+      <img alt="Unic Sponsorları" src="https://www.uniclipboard.app/api/sponsors.svg?theme=light" width="820" />
+    </picture>
+  </a>
+</p>
+
 ## Katkıda bulunma
 
 ```sh

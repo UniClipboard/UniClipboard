@@ -2,6 +2,7 @@ name: 'Docs Check'
 run-name: 'Docs check for ${{ github.head_ref }}'
 
 on:
+  workflow_call:
   pull_request:
     branches:
       - main

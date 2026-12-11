@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/landirect"
 	"github.com/uniclipboard/unic/internal/store"
@@ -25,6 +26,8 @@ const (
 	lanMaxOutgoing  = 4
 )
 
+var errLANRemoteCancelled = newErr(CodeCancelled, "the receiver cancelled the LAN Direct transfer")
+
 type lanPeerBridge interface {
 	SetLANDirectHandler(func(peerID, sessionID string, frame wire.LANControl))
 	LANDirectSession(peerID string) (sessionID string, supported bool)
@@ -32,20 +35,30 @@ type lanPeerBridge interface {
 	SendLANDirectControl(ctx context.Context, peerID, sessionID string, frame wire.LANControl) error
 }
 
-type lanKey struct{ peer, session, transfer string }
+type lanKey struct {
+	peer, session, transfer string
+	local                   *lanLocalConnection
+}
 
 type lanWork struct {
 	inbound bool
 	cancel  context.CancelFunc
 	frames  chan wire.LANControl
+	done    chan struct{}
 }
 
 type lanCoordinator struct {
-	b      *peerProcBackend
-	bridge lanPeerBridge
-	mu     sync.Mutex
-	active map[lanKey]*lanWork
-	reject chan struct{}
+	b                *peerProcBackend
+	bridge           lanPeerBridge
+	endpoints        lanEndpointBridge
+	clips            lanClipBridge
+	mu               sync.Mutex
+	active           map[lanKey]*lanWork
+	reject           chan struct{}
+	outgoing         chan struct{}
+	local            *lanControlRuntime
+	candidates       map[string]lanCandidate
+	localConnections map[*lanLocalConnection]struct{}
 }
 
 func (e *Engine) sweepLAN() {
@@ -54,16 +67,25 @@ func (e *Engine) sweepLAN() {
 	}
 }
 
-func (e *Engine) stopLANBinding(backend, peer string, inboundOnly bool) {
+func (e *Engine) stopLANBinding(backend, peer string, inboundOnly, revoked bool) {
 	for _, b := range e.peerProcs {
 		if b.lan != nil && string(b.id) == backend {
-			b.lan.stopPeer(peer, inboundOnly)
+			b.lan.stopPeer(peer, inboundOnly, revoked)
 		}
 	}
 }
 
 func newLANCoordinator(b *peerProcBackend, bridge lanPeerBridge) *lanCoordinator {
-	return &lanCoordinator{b: b, bridge: bridge, active: make(map[lanKey]*lanWork), reject: make(chan struct{}, 1)}
+	l := &lanCoordinator{b: b, bridge: bridge, active: make(map[lanKey]*lanWork), reject: make(chan struct{}, 1), outgoing: make(chan struct{}, lanMaxOutgoing)}
+	bridge.SetLANDirectHandler(l.handle)
+	if endpoints, ok := bridge.(lanEndpointBridge); ok {
+		l.endpoints = endpoints
+		l.clips, _ = bridge.(lanClipBridge)
+		l.candidates = make(map[string]lanCandidate)
+		l.localConnections = make(map[*lanLocalConnection]struct{})
+		endpoints.SetLANEndpointHandler(l.receiveEndpoint, func(peer, session string) { l.announceOn(nil, peer, session) })
+	}
+	return l
 }
 
 func wantsLAN(req SubmitRequest, settings SyncSettings) bool {
@@ -116,6 +138,19 @@ func (l *lanCoordinator) policy(peer string, inbound bool) string {
 }
 
 func (l *lanCoordinator) ready(key lanKey, inbound bool) string {
+	if reason := l.controlReady(key); reason != "" {
+		return reason
+	}
+	return l.policy(key.peer, inbound)
+}
+
+func (l *lanCoordinator) controlReady(key lanKey) string {
+	if c := key.local; c != nil {
+		if c.ctx.Err() != nil || !l.candidateAuthorized(key.peer, c.candidate) {
+			return "lan_unreachable"
+		}
+		return ""
+	}
 	session, supported := l.bridge.LANDirectSession(key.peer)
 	switch {
 	case session == "" || session != key.session:
@@ -123,7 +158,7 @@ func (l *lanCoordinator) ready(key lanKey, inbound bool) string {
 	case !supported:
 		return "unsupported"
 	default:
-		return l.policy(key.peer, inbound)
+		return ""
 	}
 }
 
@@ -140,7 +175,7 @@ func (l *lanCoordinator) begin(lifetime context.Context, key lanKey, inbound boo
 		return nil, nil
 	}
 	ctx, cancel := submissionContext(runtime, lifetime)
-	w := &lanWork{inbound: inbound, cancel: cancel, frames: make(chan wire.LANControl, 5)}
+	w := &lanWork{inbound: inbound, cancel: cancel, frames: make(chan wire.LANControl, 5), done: make(chan struct{})}
 	l.mu.Lock()
 	allowed := l.active[key] == nil && len(l.active) <= lanMaxOutgoing
 	var count int
@@ -159,8 +194,13 @@ func (l *lanCoordinator) begin(lifetime context.Context, key lanKey, inbound boo
 		e.opWG.Done()
 		return nil, nil
 	}
-	if key.session != "" {
-		done := l.bridge.LANDirectSessionDone(key.peer, key.session)
+	if key.local != nil || key.session != "" {
+		var done <-chan struct{}
+		if key.local != nil {
+			done = key.local.ctx.Done()
+		} else {
+			done = l.bridge.LANDirectSessionDone(key.peer, key.session)
+		}
 		go func() {
 			select {
 			case <-done:
@@ -176,21 +216,43 @@ func (l *lanCoordinator) finish(key lanKey, w *lanWork) {
 	w.cancel()
 	l.mu.Lock()
 	delete(l.active, key)
+	close(w.done)
 	l.mu.Unlock()
 	l.b.e.opWG.Done()
 }
 
-func (l *lanCoordinator) stop() {
+func (l *lanCoordinator) stop(filesOnly bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, w := range l.active {
 		w.cancel()
 	}
+	if !filesOnly {
+		l.stopControlLocked(true)
+	} else {
+		for c := range l.localConnections {
+			if c.clipFiles {
+				c.close()
+			}
+		}
+	}
 }
 
-func (l *lanCoordinator) stopPeer(peer string, inboundOnly bool) {
+func (l *lanCoordinator) stopPeer(peer string, inboundOnly, revoked bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if revoked {
+		delete(l.candidates, peer)
+		if l.local != nil {
+			delete(l.local.received, peer)
+			delete(l.local.pending, peer)
+		}
+	}
+	for c := range l.localConnections {
+		if c.peer == peer && (!inboundOnly || c.incoming && c.clipFiles) {
+			c.close()
+		}
+	}
 	for key, work := range l.active {
 		if key.peer == peer && (!inboundOnly || work.inbound) {
 			work.cancel()
@@ -199,7 +261,10 @@ func (l *lanCoordinator) stopPeer(peer string, inboundOnly bool) {
 }
 
 func (l *lanCoordinator) handle(peer, session string, msg wire.LANControl) {
-	key := lanKey{peer: peer, session: session, transfer: msg.TransferID}
+	l.handleFrame(lanKey{peer: peer, session: session, transfer: msg.TransferID}, msg)
+}
+
+func (l *lanCoordinator) handleFrame(key lanKey, msg wire.LANControl) {
 	if msg.T != wire.LANOffer {
 		l.mu.Lock()
 		defer l.mu.Unlock()
@@ -217,23 +282,55 @@ func (l *lanCoordinator) handle(peer, session string, msg wire.LANControl) {
 	}
 	now := time.Now()
 	if msg.ExpiresAtMS < now.Add(-lanClockSkew).UnixMilli() || msg.ExpiresAtMS > now.Add(lanOfferTimeout+lanClockSkew).UnixMilli() {
+		if key.local != nil {
+			key.local.close()
+		}
 		return
 	}
 	ctx, w := l.begin(context.Background(), key, true)
 	if w == nil {
-		select {
-		case l.reject <- struct{}{}:
-			go func() {
-				defer func() { <-l.reject }()
-				_ = l.control(context.Background(), key, wire.LANControl{T: wire.LANAccept, Reason: "busy"})
-			}()
-		default:
+		l.rejectOffer(key)
+		return
+	}
+	go func() {
+		if key.local != nil {
+			defer key.local.close()
+		}
+		defer l.finish(key, w)
+		l.receiveLAN(ctx, key, msg, w.cancel)
+	}()
+}
+
+func (l *lanCoordinator) rejectOffer(key lanKey) {
+	select {
+	case l.reject <- struct{}{}:
+	default:
+		if key.local != nil {
+			key.local.close()
+		}
+		return
+	}
+	if !l.b.e.startPeerWork() {
+		<-l.reject
+		if key.local != nil {
+			key.local.close()
 		}
 		return
 	}
 	go func() {
-		defer l.finish(key, w)
-		l.receiveLAN(ctx, key, msg, w.cancel)
+		defer l.b.e.opWG.Done()
+		defer func() { <-l.reject }()
+		if key.local != nil {
+			defer key.local.close()
+		}
+		if l.controlReady(key) != "" {
+			return
+		}
+		msg := wire.LANControl{T: wire.LANAccept, Reason: "busy"}
+		if l.fileCommitted(key) {
+			msg = wire.LANControl{T: wire.LANComplete, Status: "received"}
+		}
+		_ = l.control(context.Background(), key, msg)
 	}()
 }
 
@@ -241,6 +338,13 @@ func (l *lanCoordinator) control(ctx context.Context, key lanKey, frame wire.LAN
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	frame.TransferID = key.transfer
+	if key.local != nil {
+		frame.V = wire.Version
+		if !frame.Valid() {
+			return landirect.ErrUnreachable
+		}
+		return key.local.send(ctx, frame)
+	}
 	return l.bridge.SendLANDirectControl(ctx, key.peer, key.session, frame)
 }
 
@@ -257,32 +361,81 @@ func (l *lanCoordinator) submit(lifetime context.Context, devices []DeviceID, ca
 	}
 	for _, target := range selection {
 		h.ReportRoute(target, RouteLANDirect)
-		session, _ := l.bridge.LANDirectSession(target.id)
-		key := lanKey{peer: target.id, session: session, transfer: wire.NewID()}
-		if reason := l.ready(key, false); reason != "" {
+		if reason := l.policy(target.id, false); reason != "" {
 			h.Report(target, TargetFailed, lanReason(reason))
 			continue
 		}
-		ctx, w := l.begin(lifetime, key, false)
-		if w == nil {
+		select {
+		case l.outgoing <- struct{}{}:
+		default:
 			h.Report(target, TargetFailed, lanReason("busy"))
 			continue
 		}
-		go func() {
-			defer l.finish(key, w)
-			h.Report(target, TargetSending, nil)
-			progress := func(bytes int64) {
-				h.ReportProgress(target, "", TransferProgress{BytesSent: bytes, TotalBytes: catalog.total, PartCount: catalog.files})
-			}
-			if err := l.sendLAN(ctx, key, w.frames, catalog, progress); err != nil {
-				h.Report(target, TargetFailed, err)
-			} else {
-				progress(catalog.total)
-				h.ReportReceipt(target, TargetSent, ReceiptStageRemoteReceived, nil)
-			}
-		}()
+		if !l.b.e.startPeerWork() {
+			<-l.outgoing
+			h.Report(target, TargetFailed, lanReason("sync_disabled"))
+			continue
+		}
+		go l.runFileSend(lifetime, target, catalog, h)
 	}
 	return nil
+}
+
+func (l *lanCoordinator) runFileSend(lifetime context.Context, target targetKey, catalog lanCatalog, h backendHost) {
+	defer l.b.e.opWG.Done()
+	defer func() { <-l.outgoing }()
+	l.b.e.mu.Lock()
+	runtime := l.b.e.sendCtx
+	l.b.e.mu.Unlock()
+	if runtime == nil {
+		h.Report(target, TargetFailed, lanReason("sync_disabled"))
+		return
+	}
+	dialCtx, stopDial := submissionContext(runtime, lifetime)
+	defer stopDial()
+	if dialCtx.Err() != nil {
+		h.Report(target, TargetFailed, ctxErr(dialCtx.Err()))
+		return
+	}
+	key := lanKey{peer: target.id, transfer: wire.NewID(), local: l.dialLocal(dialCtx, target.id)}
+	if key.local == nil {
+		key.session, _ = l.bridge.LANDirectSession(target.id)
+	} else {
+		defer l.releaseLocal(key.local)
+	}
+	if reason := l.ready(key, false); reason != "" {
+		h.Report(target, TargetFailed, lanReason(reason))
+		return
+	}
+	ctx, w := l.begin(lifetime, key, false)
+	if w == nil {
+		h.Report(target, TargetFailed, lanReason("busy"))
+		return
+	}
+	defer l.finish(key, w)
+	if key.local != nil {
+		l.b.e.opWG.Go(func() { l.readLocal(key.local, false) })
+	}
+	h.Report(target, TargetSending, nil)
+	progress := func(bytes int64) {
+		h.ReportProgress(target, "", TransferProgress{BytesSent: bytes, TotalBytes: catalog.total, PartCount: catalog.files})
+	}
+	err := l.sendLAN(ctx, key, w.frames, catalog, progress)
+	if err != nil && key.local != nil && dialCtx.Err() == nil &&
+		(err.Code == CodeLANUnreachable || err.Code == CodeCancelled && key.local.ctx.Err() != nil && !errors.Is(err, errLANRemoteCancelled)) {
+		key.local.close()
+		if l.lookupFileReceipt(dialCtx, key) {
+			err = nil
+		} else if err.Code == CodeCancelled {
+			err = lanReason("lan_unreachable")
+		}
+	}
+	if err != nil {
+		h.Report(target, TargetFailed, err)
+		return
+	}
+	progress(catalog.total)
+	h.ReportReceipt(target, TargetSent, ReceiptStageRemoteReceived, nil)
 }
 
 func lanReason(reason string) *Error {
@@ -296,7 +449,7 @@ func lanReason(reason string) *Error {
 	case "rejected":
 		return newErr(CodePermissionDenied, "the device rejected the LAN Direct offer")
 	case "user_cancelled":
-		return ctxErr(context.Canceled)
+		return errLANRemoteCancelled
 	case "source_changed":
 		return newErr(CodeSourceChanged, "the LAN Direct file source changed")
 	default:
@@ -385,6 +538,12 @@ func waitLANAnswer(ctx context.Context, frames <-chan wire.LANControl) (wire.LAN
 		case <-timer.C:
 			return wire.LANControl{}, lanReason("lan_unreachable")
 		case <-ctx.Done():
+			if frame, ok := lastLANFrame(frames); ok {
+				if frame.T == wire.LANComplete {
+					return frame, nil
+				}
+				return wire.LANControl{}, lanReason(frame.Reason)
+			}
 			return wire.LANControl{}, ctxErr(ctx.Err())
 		case frame := <-frames:
 			switch {
@@ -397,6 +556,22 @@ func waitLANAnswer(ctx context.Context, frames <-chan wire.LANControl) (wire.LAN
 			}
 		}
 	}
+}
+
+// A peer may close immediately after writing the receipt or cancellation.
+// The reader queues that frame before signalling the connection loss.
+func lastLANFrame(frames <-chan wire.LANControl) (wire.LANControl, bool) {
+	for range cap(frames) {
+		select {
+		case frame := <-frames:
+			if frame.T == wire.LANComplete || frame.T == wire.LANCancel {
+				return frame, true
+			}
+		default:
+			return wire.LANControl{}, false
+		}
+	}
+	return wire.LANControl{}, false
 }
 
 type lanServer struct {
@@ -439,6 +614,12 @@ func (l *lanCoordinator) serveLAN(ctx context.Context, key lanKey, frames <-chan
 	for {
 		select {
 		case <-ctx.Done():
+			if frame, ok := lastLANFrame(frames); ok {
+				if frame.T == wire.LANComplete {
+					return nil
+				}
+				return lanReason(frame.Reason)
+			}
 			_ = l.control(context.WithoutCancel(ctx), key, wire.LANControl{T: wire.LANCancel, Reason: "user_cancelled"})
 			return ctxErr(ctx.Err())
 		case <-timer.C:
@@ -470,20 +651,23 @@ func (l *lanCoordinator) serveLAN(ctx context.Context, key lanKey, frames <-chan
 }
 
 func (l *lanCoordinator) receiveLAN(ctx context.Context, key lanKey, offer wire.LANControl, cancel func()) {
-	host, dest, reason := l.lanDestination(key, offer)
-	if reason != "" {
-		_ = l.control(context.WithoutCancel(ctx), key, wire.LANControl{T: wire.LANAccept, Reason: reason})
-		return
-	}
 	e := l.b.e
-	dedup := store.Dedup{Key: store.DedupKey{Source: key.peer, Transfer: key.transfer, View: "lan_direct"},
-		NowMs: time.Now().UnixMilli(), TTLMs: e.res.SyncDedupTTL.Milliseconds(), Max: e.res.MaxSyncDedupEntries}
+	ticket := receiveTicket{
+		auditGen: e.auditGeneration(), started: time.Now(), source: DeviceID(key.peer), backend: l.b.id,
+	}
+	dedup := l.fileDedup(key)
 	if _, committed, err := e.st.LookupDedup(dedup.Key, dedup.NowMs, dedup.TTLMs); err != nil || committed {
-		if committed {
+		if committed && l.controlReady(key) == "" {
 			_ = l.control(ctx, key, wire.LANControl{T: wire.LANComplete, Status: "received"})
 		} else {
 			_ = l.control(ctx, key, wire.LANControl{T: wire.LANAccept, Reason: "rejected"})
 		}
+		return
+	}
+	host, dest, reason := l.lanDestination(key, offer)
+	if reason != "" {
+		l.auditFilePolicyRejection(key, offer, reason)
+		_ = l.control(context.WithoutCancel(ctx), key, wire.LANControl{T: wire.LANAccept, Reason: reason})
 		return
 	}
 	ep, err := landirect.NewEndpoint()
@@ -503,7 +687,7 @@ func (l *lanCoordinator) receiveLAN(ctx context.Context, key lanKey, offer wire.
 	op := e.startReceiveOp(ReceiveOperation{BackendID: l.b.id, PeerID: DeviceID(key.peer), State: ReceiveReceiving,
 		ContentKind: kind, FileCount: offer.FileCount, TransportRoute: RouteLANDirect,
 		Progress: ReceiveProgress{TotalBytes: offer.TotalBytes, PartCount: offer.FileCount}}, cancel)
-	failure := l.pullLAN(ctx, key, offer, ep, host, dest, dedup, op)
+	failure := l.pullLAN(ctx, key, offer, ep, host, dest, dedup, op, ticket)
 	if failure == "" {
 		e.finishReceiveOp(op, ReceiveCommitted, nil)
 		_ = l.control(ctx, key, wire.LANControl{T: wire.LANComplete, Status: "received"})
@@ -511,6 +695,89 @@ func (l *lanCoordinator) receiveLAN(ctx context.Context, key lanKey, offer wire.
 	}
 	e.finishReceiveOp(op, ReceiveFailed, lanReason(failure))
 	_ = l.control(context.WithoutCancel(ctx), key, wire.LANControl{T: wire.LANCancel, Reason: failure})
+}
+
+func (l *lanCoordinator) auditFilePolicyRejection(key lanKey, offer wire.LANControl, reason string) {
+	var category string
+	switch reason {
+	case "files_disabled":
+		category = audit.ReasonFilePolicy
+	case "sync_disabled":
+		category = audit.ReasonSyncDisabled
+	default:
+		return
+	}
+	if l.b.e.audit == nil || l.controlReady(key) != "" {
+		return
+	}
+	kind := DiagnosticContentKind("files")
+	if offer.IsDir {
+		kind = "directory"
+	}
+	l.b.e.auditRecordReceiveRejected(key.peer, l.b.id, RouteLANDirect, kind, offer.TotalBytes, offer.FileCount, category)
+}
+
+func (l *lanCoordinator) fileDedup(key lanKey) store.Dedup {
+	e := l.b.e
+	return store.Dedup{Key: store.DedupKey{Source: key.peer, Transfer: key.transfer, View: "lan_direct"},
+		NowMs: time.Now().UnixMilli(), TTLMs: e.res.SyncDedupTTL.Milliseconds(), Max: e.res.MaxSyncDedupEntries}
+}
+
+func (l *lanCoordinator) fileCommitted(key lanKey) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k, work := range l.active {
+		if work.inbound && k.peer == key.peer && k.transfer == key.transfer {
+			return false
+		}
+	}
+	d := l.fileDedup(key)
+	_, committed, err := l.b.e.st.LookupDedup(d.Key, d.NowMs, d.TTLMs)
+	return err == nil && committed
+}
+
+func (l *lanCoordinator) replyFileResult(ctx context.Context, key lanKey) {
+	ctx, cancel := context.WithTimeout(ctx, landirect.DialTimeout)
+	defer cancel()
+	l.mu.Lock()
+	var active <-chan struct{}
+	for k, work := range l.active {
+		if work.inbound && k.peer == key.peer && k.transfer == key.transfer {
+			active = work.done
+		}
+	}
+	l.mu.Unlock()
+	if active != nil {
+		select {
+		case <-active:
+		case <-ctx.Done():
+			return
+		}
+	}
+	frame := wire.LANControl{T: wire.LANAccept, Reason: "rejected"}
+	if l.controlReady(key) == "" && l.fileCommitted(key) {
+		frame = wire.LANControl{T: wire.LANComplete, Status: "received"}
+	}
+	_ = l.control(ctx, key, frame)
+}
+
+func (l *lanCoordinator) lookupFileReceipt(ctx context.Context, key lanKey) bool {
+	ctx, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	key.local = l.dialLocal(ctx, key.peer)
+	if key.local == nil {
+		return false
+	}
+	defer l.releaseLocal(key.local)
+	if err := l.control(ctx, key, wire.LANControl{T: wire.LANResultQuery}); err != nil {
+		return false
+	}
+	deadline, _ := ctx.Deadline()
+	_ = key.local.raw.SetReadDeadline(deadline)
+	unlink := context.AfterFunc(ctx, key.local.close)
+	defer unlink()
+	kind, raw, err := key.local.wire.ReadRaw()
+	return err == nil && kind == wire.LANComplete && validFileReceipt(raw, key.transfer) && l.controlReady(key) == ""
 }
 
 func (l *lanCoordinator) lanDestination(key lanKey, offer wire.LANControl) (LANDirectDestination, landirect.Destination, string) {
@@ -565,7 +832,7 @@ func (l *lanCoordinator) connectLAN(ctx context.Context, key lanKey, offer wire.
 	return client, true, err
 }
 
-func (l *lanCoordinator) pullLAN(ctx context.Context, key lanKey, offer wire.LANControl, ep *landirect.Endpoint, host LANDirectDestination, dest landirect.Destination, dedup store.Dedup, op OperationID) string {
+func (l *lanCoordinator) pullLAN(ctx context.Context, key lanKey, offer wire.LANControl, ep *landirect.Endpoint, host LANDirectDestination, dest landirect.Destination, dedup store.Dedup, op OperationID, ticket receiveTicket) string {
 	var roots []landirect.ReceivedRoot
 	var err error
 	var reverse bool
@@ -593,13 +860,13 @@ func (l *lanCoordinator) pullLAN(ctx context.Context, key lanKey, offer wire.LAN
 	case err != nil:
 		return "lan_unreachable"
 	}
-	if err := l.commitLAN(ctx, key, host, roots, dedup); err != nil {
+	if err := l.commitLAN(ctx, key, host, roots, dedup, ticket); err != nil {
 		return "user_cancelled"
 	}
 	return ""
 }
 
-func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDirectDestination, roots []landirect.ReceivedRoot, dedup store.Dedup) *Error {
+func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDirectDestination, roots []landirect.ReceivedRoot, dedup store.Dedup, ticket receiveTicket) *Error {
 	e := l.b.e
 	if l.ready(key, true) != "" {
 		return newErr(CodePermissionDenied, "LAN Direct receive is no longer authorized")
@@ -640,7 +907,7 @@ func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDire
 	if ctx.Err() != nil || l.ready(key, true) != "" || !processed.policy.Persist {
 		return newErr(CodePermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
-	generation := e.auditGeneration()
+	generation := ticket.auditGen
 	id, persistErr := e.persistHistory(ctx, processed, &dedup, generation)
 	if persistErr != nil {
 		return persistErr
@@ -649,9 +916,8 @@ func (l *lanCoordinator) commitLAN(ctx context.Context, key lanKey, host LANDire
 		e.rollbackReceivedHistory(id, dedup.Key)
 		return newErr(CodePermissionDenied, "LAN Direct receive authorization changed")
 	}
-	e.auditRecordReceive(receiveTicket{auditGen: generation, source: DeviceID(key.peer), backend: l.b.id,
-		started: time.Now(), auditTransfer: &AuditReceiveTransfer{Route: string(RouteLANDirect), DeliveryMode: string(DeliveryLive)}},
-		processed.c, processed.auditRecs, processed.policy, id, nil)
+	ticket.auditTransfer = &AuditReceiveTransfer{Route: string(RouteLANDirect), DeliveryMode: string(DeliveryLive)}
+	e.auditRecordReceive(ticket, processed.c, processed.auditRecs, processed.policy, id, nil)
 	e.enqueueCommitEnrichment(generation, string(id), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
 	e.notifyObservers(plugin.EventCommitted, string(id))
 	return nil

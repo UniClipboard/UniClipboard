@@ -30,7 +30,7 @@ The Desktop Helper registers unic's shortcuts. In normal mode, shortcuts remain 
 | Copy | Write to the clipboard only, without simulating keystrokes |
 | `Esc` | Close the suggestion flyout first, then clear active search filters. With neither open nor active, close the panel and return focus to the previous app if unic is still in the foreground |
 
-Type `#`, `/`, `@`, `on:`, or `ext:` in the search field to open suggestions in a separate flyout when there are matches. Use the arrow keys to highlight a suggestion. Press `Enter` or `Tab` to accept it. The panel uses the same service-side search as the main window. See [Search Syntax](../reference/search-syntax).
+Type `#`, `/`, `@`, `on:`, or `ext:` in the search field to open suggestions in a separate flyout when there are matches. Use the arrow keys to highlight a suggestion. Press `Enter` or `Tab` to accept it. The panel uses the same service-side search and shared sort preference (`desktop.history_sort`, defaulting to **Recently Used**) as the main window. Click the sort toggle button to the left of **Multi-select** in the bottom bar to switch immediately, or open the **Actions** menu (`⌘K` / `Ctrl+K`) and choose **Sort: Switch to Date Added** / **Sort: Switch to Recently Used**. See [Search Syntax](../reference/search-syntax).
 
 When source application metadata is available for a clipboard entry, list rows, image grid tiles, multi-select queue rows, and preview headers display the source app icon (with a content-type micro badge on list rows and the app name in preview headers). Entries without source app metadata fall back to the content-type icon.
 

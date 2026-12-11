@@ -890,7 +890,7 @@ func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, p
 				d.renderAuditRoutePill(c.Key("relay"), k, pal, d.tr("中转"), d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
 			}
 			if tg.ReasonCode != "" {
-				d.renderAuditRoutePill(c.Key("reason"), k, pal, d.tr("策略"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
+				d.renderAuditRoutePill(c.Key("reason"), k, pal, d.tr("原因"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
 			}
 			if !lanDirect && tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
 				d.renderAuditRoutePill(c.Key("st"), k, pal, auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
@@ -2191,6 +2191,8 @@ func (d *viewState) auditReasonLabel(rc string) string {
 		return d.tr("大文件未自动同步")
 	case "timeout":
 		return d.tr("超时")
+	case "transport_error":
+		return d.tr("传输错误")
 	case "relay_unconfirmed":
 		return d.tr("中转待对端确认")
 	case "remote_discarded":

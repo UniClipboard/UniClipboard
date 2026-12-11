@@ -1,6 +1,7 @@
 name: Release checks
 
 'on':
+  workflow_call:
   pull_request:
     paths:
       - 'release/**'
@@ -80,7 +81,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-checks-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

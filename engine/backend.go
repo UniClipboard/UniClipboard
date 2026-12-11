@@ -174,6 +174,12 @@ func (h *dispatchHost) ReportRoute(k targetKey, route TransportRoute) {
 	}
 }
 
+func (h *dispatchHost) reportPeerRoute(k targetKey, path string) {
+	if h.op != nil {
+		h.e.reportTargetRoutePath(h.op.op.ID, k, RouteP2P, path)
+	}
+}
+
 func (h *dispatchHost) ReportProgress(k targetKey, stage ReceiptStage, p TransferProgress) {
 	if h.op != nil {
 		h.e.reportTargetProgress(h.op.op.ID, k, stage, p)

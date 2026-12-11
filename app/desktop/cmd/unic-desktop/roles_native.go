@@ -248,6 +248,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 			cueCoord.Observe(ev)
 			stackCoord.Observe(ev)
 		},
+		PlayReceiveSound: notifications.PlayReceiveChime,
 	})
 	r.testNotification = notifier.SendTest
 	mygo.App.OnNotificationClick(notifier.HandleClick)
@@ -506,49 +507,80 @@ func runTray(settings *config.Manager) (resultErr error) {
 	})
 	return mygo.App.Run()
 }
+
+const (
+	supervisePollInterval = 2 * time.Second
+	superviseRetryMax     = 30 * time.Second
+)
+
 func (r *trayRuntime) supervise() {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	r.superviseWith(supervisePollInterval, superviseRetryMax, r.start)
+}
+
+func (r *trayRuntime) superviseWith(poll, maxBackoff time.Duration, startFn func(context.Context, runtimeStartMode) error) {
+	if poll <= 0 {
+		poll = supervisePollInterval
+	}
+	if maxBackoff < poll {
+		maxBackoff = poll
+	}
+	retryDelay := poll
+	timer := time.NewTimer(poll)
+	defer timer.Stop()
 	for {
 		select {
 		case <-r.ctx.Done():
 			return
-		case <-ticker.C:
-			r.runtimeMu.Lock()
-			service := r.service
-			active := r.adapterCancel != nil
-			wanted := r.wanted
-			r.runtimeMu.Unlock()
-			if !wanted {
-				continue
-			}
-			if !active {
-				ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-				_ = r.start(ctx, startNormally)
-				cancel()
-				continue
-			}
-			failed := false
-			if service != nil {
-				select {
-				case <-service.Done():
-					failed = true
-				default:
-				}
+		case <-timer.C:
+			if r.superviseStep(startFn) {
+				timer.Reset(retryDelay)
+				retryDelay = min(retryDelay*2, maxBackoff)
 			} else {
-				ctx, cancel := context.WithTimeout(r.ctx, time.Second)
-				_, err := api.NewClient(r.socket).Service(ctx)
-				cancel()
-				failed = err != nil
-			}
-			if failed {
-				_ = r.pause(false)
-				ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-				_ = r.start(ctx, startNormally)
-				cancel()
+				retryDelay = poll
+				timer.Reset(poll)
 			}
 		}
 	}
+}
+
+func (r *trayRuntime) superviseStep(startFn func(context.Context, runtimeStartMode) error) (startFailed bool) {
+	r.runtimeMu.Lock()
+	service := r.service
+	active := r.adapterCancel != nil
+	wanted := r.wanted
+	r.runtimeMu.Unlock()
+	if !wanted {
+		return false
+	}
+	if !active {
+		ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
+		err := startFn(ctx, startNormally)
+		cancel()
+		return err != nil
+	}
+	if !r.serviceFailed(service) {
+		return false
+	}
+	_ = r.pause(false)
+	ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
+	err := startFn(ctx, startNormally)
+	cancel()
+	return err != nil
+}
+
+func (r *trayRuntime) serviceFailed(service *lifecycle.Process) bool {
+	if service != nil {
+		select {
+		case <-service.Done():
+			return true
+		default:
+			return false
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.ctx, time.Second)
+	_, err := api.NewClient(r.socket).Service(ctx)
+	cancel()
+	return err != nil
 }
 func runPanel(settings *config.Manager) error {
 	dir, err := paths.Dir()

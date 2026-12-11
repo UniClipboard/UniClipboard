@@ -22,6 +22,7 @@ Unic 将历史、配置和本地日志保存在[数据目录](../reference/envir
 - 关闭了 `sync.enabled` 或 `sync.automatic`；
 - 文件总大小超过 `sync.cross_network_file_max_bytes`（默认 100 MiB）。发送此类文件时，请选择同一局域网上的已配对设备。
 - 复制的是文件夹（默认不自动同步，需要手动发送）；
+- 自动捕获的剪贴板内容与近期从已配对设备收到的内容匹配。要再次发送，请在历史记录中选择 **发送到**。
 - 插件设置了 `block_sync` 并失败。
 
 见[配置文件](../reference/configuration#sync)。

@@ -127,6 +127,12 @@ func (p *Plugin) CheckSendSession(ctx context.Context, peerID, connID string) er
 	}
 	return p.b.CheckSendSession(ctx, peerID, connID)
 }
+func (p *Plugin) SendSessionPath(peerID, connID string) string {
+	if p.b == nil {
+		return rpc.LinkPathUnknown
+	}
+	return p.b.SendSessionPath(peerID, connID)
+}
 func (p *Plugin) SetRelayCallbacks(
 	provide func(peerID string) (plugin.RelayProfile, bool),
 	onPeerProfile func(peerID string, prof plugin.RelayProfile),

@@ -174,6 +174,20 @@ Participe da comunidade do Unic para trocar ideias, tirar dúvidas, enviar suges
   </tr>
 </table>
 
+<a id="sponsors"></a>
+
+## Patrocinadores
+
+<p align="center">
+  <a href="https://www.uniclipboard.app/sponsor" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=light" />
+      <img alt="Patrocinadores do Unic" src="https://www.uniclipboard.app/api/sponsors.svg?theme=light" width="820" />
+    </picture>
+  </a>
+</p>
+
 ## Contribuindo
 
 ```sh

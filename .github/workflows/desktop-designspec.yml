@@ -1,0 +1,63 @@
+name: Desktop design specification
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+      full:
+        type: boolean
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  matrix:
+    name: Desktop design specification (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.full && '["laws-light","laws-dark","other"]' || '["smoke"]') }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install CJK font for desktop UI pixel tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-cache -f
+      # Linux Testers share app font state. Keep each shard in its own process.
+      - name: Test design specification with race detector
+        env:
+          SHARD: ${{ matrix.shard }}
+          UNIC_DESIGNSPEC_FULL: ${{ inputs.full && '1' || '0' }}
+          UNIC_DESIGNSPEC_SHOT_ON_FAIL: "1"
+          UNIC_DESIGNSPEC_SHOT_DIR: ${{ github.workspace }}/.cache/designspec-failures
+        run: |
+          test_regex='^TestDesignSpec'
+          skip_regex='^$'
+          case "$SHARD" in
+            laws-light) test_regex='^TestDesignSpecLaws$/./^light$' ;;
+            laws-dark) test_regex='^TestDesignSpecLaws$/./^dark$' ;;
+            other) skip_regex='^TestDesignSpecLaws$' ;;
+            smoke) ;;
+            *) exit 1 ;;
+          esac
+          go test -race -timeout 15m -count=1 -v -skip "$skip_regex" -run "$test_regex" ./app/desktop/internal/desktopui
+      - name: Upload annotated failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-designspec-failures-${{ matrix.shard }}
+          path: .cache/designspec-failures
+          if-no-files-found: ignore
+          retention-days: 7

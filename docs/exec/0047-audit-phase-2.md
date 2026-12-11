@@ -2,7 +2,7 @@
 
 This receipt covers local audit evidence and management. See the
 [pipeline architecture](../architecture/pipeline.md#local-audit-log) and the
-[local service contract](../contracts/local-service-contract.md#local-audit-log).
+[local service contract](../contracts/local-audit-contract.md#local-audit-log).
 
 ## Reproduce
 

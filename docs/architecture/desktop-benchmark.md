@@ -11,6 +11,7 @@ paths:
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
+  - tools/ci/pr_changes.py
 ---
 # Win/Mac 桌面资源 Benchmark
 
@@ -90,6 +91,32 @@ latency, and audit storage. Run it separately from the Desktop scenarios.
 
 See the [Audit Log benchmark receipt](../exec/0047-audit-resource-benchmark.md)
 for commands, results, and measurement limits.
+
+### macOS unicd memory gate
+
+Run `make bench-unicd-memory-gate` on macOS. The gate builds production `unic`
+and `unicd` and starts the daemon on an isolated profile containing 12 audit
+segments and 60,000 retained performance samples. It checks the startup
+footprint at readiness and once per second for six seconds. It checks that
+each of three seven-day Audit Log queries reads a known sample from every
+segment. After 30 quiet seconds, it samples the footprint five times, one
+second apart.
+
+The same gate runs the paired image scenario with two isolated daemons and a
+loopback relay. It verifies delivery of six PNGs, then samples each daemon
+from 30 to 50 seconds after the transfer. Every physical footprint sample
+in the startup, paired idle, and settled windows must be below 32,000,000
+bytes per daemon. The reports also record active query and transfer footprints
+and lifetime peaks.
+
+The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
+select production headless E2E or touch the benchmark tools. It also runs for
+affected merge groups when a branch uses a merge queue. GitHub reports its
+result in PR checks. The job uploads `report.json` and `SHA256SUMS` on
+success or budget failure. The paired scenario stores its own report and
+checksum manifest alongside the audit receipt. Both use synthetic data and
+run without Desktop. The paired scenario checks the clipboard sequence when
+the platform supplies it.
 
 ## 不变量
 

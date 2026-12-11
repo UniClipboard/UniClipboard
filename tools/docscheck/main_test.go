@@ -61,7 +61,7 @@ func TestPRVerificationSurvivesMergeWithoutPRBody(t *testing.T) {
 			git("reset", "--hard", merge)
 
 			errs, warns = nil, nil
-			checkArchitecture(base, "")
+			checkArchitecture(base, "", "")
 			if !tc.ok {
 				if len(errs) != 1 || !strings.Contains(errs[0], "branch tip commit") {
 					t.Fatalf("expected missing branch tip trailer error, got %v", errs)
@@ -72,7 +72,7 @@ func TestPRVerificationSurvivesMergeWithoutPRBody(t *testing.T) {
 				t.Fatalf("PR check returned errors %v and warnings %v", errs, warns)
 			}
 
-			checkArchitecture("", base)
+			checkArchitecture("", base, "")
 			if len(errs) > 0 || len(warns) > 0 {
 				t.Fatalf("push check returned errors %v and warnings %v", errs, warns)
 			}

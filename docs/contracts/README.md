@@ -32,7 +32,11 @@
 
 ## 宿主、桌面、服务与发布
 
-- [本地服务契约](local-service-contract.md)：`unicd` 本地 HTTP/IPC API、事件流、审计端点与 Desktop 运行时依赖边界。
+- [本地服务契约](local-service-contract.md)：`unicd` 本地 HTTP/IPC 协议主契约（私有 socket 边界、Desktop 禁调 `unic`、无头提交、`/v1/events` 投递、适配器会话、桌面更新、服务生命周期、离线日志归档及子契约路由）。
+  - [外部剪贴板 API 契约](external-clipboard-api-contract.md)：独立 `/ext/v1` 监听器、Bearer token（`external-api.token`）、Host/Origin/CORS、读写限流与 SSE 事件。
+  - [本地服务配置与 CLI 初始化契约](local-service-config-contract.md)：`/v1/history/search*`、`GET/PUT /v1/config` 偏好与存储/中转投影、目录提交取消、显式 CLI 迁移初始化（`cli-migration.json`、exit 6 `migration_required`、`unic init`/`migrate`）。
+  - [本地服务插件、同步后端与 Action Cue 契约](local-service-plugins-contract.md)：`/v1/plugins*` 设置/市场/安装/启停/回滚、`/v1/sync-backends`、历史批注与 `/v1/cue*` Action Cue 槽位。
+  - [本地审计日志与性能契约](local-audit-contract.md)：`/v1/audit/traces*`、导出/清空/保留天数（7/30/90）、`/v1/audit/perf*`（1,024 FIFO、`MaxDiskBytes`、`background_window` 与进程注册）。
 - [Native BoardUI component contract](boardui-native-contract.md)：生产展示层归属、源组件边界、调用方持有状态与原生验收边界。
 - [Desktop Quick Panel contract](desktop-quick-panel-contract.md)：独立 Quick Panel 行为、焦点与自动粘贴边界。
 - [Desktop E2E contract](desktop-e2e-contract.md)：桌面端端到端测试与验证契约。

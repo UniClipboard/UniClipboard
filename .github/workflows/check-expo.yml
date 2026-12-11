@@ -1,6 +1,7 @@
 name: Mobile build and acceptance
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'app/expo/**'
@@ -60,7 +61,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: check-expo-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

@@ -434,6 +434,43 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	visibleSyncButton := func(tt *ui.Tester, label string) ui.AccessInfo {
+		t.Helper()
+		find := func() ui.AccessInfo {
+			t.Helper()
+			// Use the last enabled match when both relay fields have a Save button.
+			for _, button := range slices.Backward(tt.AccessAll()) {
+				if button.Role == ui.RoleButton && button.Name == label && !button.Disabled {
+					return button
+				}
+			}
+			t.Fatalf("missing enabled Sync button %q", label)
+			return ui.AccessInfo{}
+		}
+		region, ok := tt.AccessByRole(ui.RoleRegion, "同步")
+		if !ok {
+			t.Fatal("missing Sync settings viewport")
+		}
+		button := find()
+		viewport := region.Bounds
+		// The accessibility tree includes controls outside the scroll viewport.
+		var scroll float32
+		switch {
+		case button.Bounds.Y < viewport.Y:
+			scroll = button.Bounds.Y - viewport.Y - 24
+		case button.Bounds.Y+button.Bounds.H > viewport.Y+viewport.H:
+			scroll = button.Bounds.Y + button.Bounds.H - (viewport.Y + viewport.H) + 24
+		}
+		if scroll != 0 {
+			tt.Scroll(viewport.X+viewport.W/2, viewport.Y+viewport.H/2, 0, scroll)
+			button = find()
+		}
+		if button.Offscreen || !viewport.Contains(button.Bounds.X+button.Bounds.W/2, button.Bounds.Y+button.Bounds.H/2) {
+			t.Fatalf("Sync button %q is outside the viewport after scrolling", label)
+		}
+		return button
+	}
+
 	newBoundDesktop := func(cli *api.Client, loginCalls *atomic.Int32) (*Desktop, *ui.Tester, func(string, func() bool), func(string), func(string), func(string) string) {
 		desktop := NewDesktop(ctx, cli)
 		d := desktop.d
@@ -474,16 +511,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		}
 		clickEnabledButton := func(label string) {
 			t.Helper()
-			var matches []ui.AccessInfo
-			for _, a := range tt.AccessAll() {
-				if a.Role == ui.RoleButton && a.Name == label && !a.Disabled {
-					matches = append(matches, a)
-				}
-			}
-			if len(matches) == 0 {
-				t.Fatalf("missing enabled button %q", label)
-			}
-			n := matches[len(matches)-1]
+			n := visibleSyncButton(tt, label)
 			tt.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
 		}
 		capture := func(name string) string {
@@ -841,10 +869,6 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	t4 := capture("04-official-reauth-required")
 	assertPresentTexts(t, t4, "需重新登录", "重新登录", "登录已失效，请重新登录。")
 	assertNoAccessKeyRow(t, tt.Texts())
-	reauthButton, ok := tt.AccessByRole(ui.RoleButton, "重新登录")
-	if !ok {
-		t.Fatal("missing Sync reauthentication button")
-	}
 	d.settings.Value = "cloud"
 	t4Cloud := capture("04b-cloud-reauth-required")
 	assertPresentTexts(t, t4Cloud, "需重新登录", "重新登录", "登录已失效，请重新登录以恢复官方服务。")
@@ -853,9 +877,17 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	// 5. Re-authenticate via 重新登录, then log out -> official relay flips off when unbacked.
 	d.settings.Value = "sync"
 	tt.Frame()
-	clickEnabledButton("重新登录")
-	pump("reauth login + provision", func() bool {
-		return !d.cloud.busy && d.cloud.signedIn && !d.live.busy && credSeq.Load() >= 2
+	reauthButton := visibleSyncButton(tt, "重新登录")
+	capture("04c-sync-reauth-action")
+	loginCallsBeforeReauth := loginCalls.Load()
+	credentialsBeforeReauth := credSeq.Load()
+	if err := tt.Click("重新登录"); err != nil {
+		t.Fatal(err)
+	}
+	pump("reauth login starts", func() bool { return loginCalls.Load() == loginCallsBeforeReauth+1 })
+	pump("reauth completes with a new relay credential", func() bool {
+		return !d.cloud.busy && d.cloud.signedIn && !d.live.busy &&
+			credSeq.Load() > credentialsBeforeReauth && d.cloud.session.HasActiveCredential(time.Now())
 	})
 	tt.Frame()
 	logoutButton, ok := tt.AccessByRole(ui.RoleButton, "退出登录")
@@ -863,14 +895,16 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	if !ok || deltaY < -1 || deltaY > 1 {
 		t.Fatalf("loading quota shifted the Sync account action vertically: reauth=%+v logout=%+v", reauthButton.Bounds, logoutButton.Bounds)
 	}
-	clickEnabledButton("退出登录")
+	if err := tt.Click("退出登录"); err != nil {
+		t.Fatal(err)
+	}
 	pump("logout disables official relay", func() bool {
 		return !d.cloud.busy && !d.cloud.signedIn && !d.live.busy && !d.live.config.Config.Sync.Relay.Enabled
 	})
 	if revokeCalls.Load() == 0 {
 		t.Fatal("expected logout to attempt remote credential revocation")
 	}
-	checks = append(checks, "reauth keeps the account action in place while quota loads; logout revokes the credential and disables unbacked official relay")
+	checks = append(checks, "visible Sync reauthentication starts login and provisions a new relay credential; quota loading keeps the account action in place; logout revokes the credential and disables unbacked official relay")
 
 	// 6. Configure explicit self-hosted TLS URL while signed out -> access key row appears and managed cred never hits selfhost.
 	d.relay.urlDraft = selfhostRelaySrv.URL + "/"

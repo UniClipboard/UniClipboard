@@ -167,7 +167,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok {
 		t.Fatal("missing sibling switch 同步文件")
 	}
-	lanBefore, ok := tt.AccessByRole(ui.RoleSwitch, "局域网大文件直传")
+	lanBefore, ok := tt.AccessByRole(ui.RoleSwitch, "局域网直传")
 	if !ok || !lanBefore.Checked || lanBefore.Bounds.Y+lanBefore.Bounds.H > 720 {
 		t.Fatalf("LAN Direct switch must default on and fit the first viewport: %+v", lanBefore)
 	}
@@ -194,7 +194,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}{
 		{"使用历史时同步", siblingBefore.Bounds},
 		{"同步文件", filesBefore.Bounds},
-		{"局域网大文件直传", lanBefore.Bounds},
+		{"局域网直传", lanBefore.Bounds},
 	} {
 		n, ok := tt.AccessByRole(ui.RoleSwitch, pair.label)
 		if !ok || n.Disabled || n.Bounds != pair.before {
@@ -207,7 +207,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	// Concurrent toggle of sibling while busy must be ignored.
 	clickSwitch("同步文件")
-	clickSwitch("局域网大文件直传")
+	clickSwitch("局域网直传")
 	if !live.config.Config.Sync.Files {
 		t.Fatal("concurrent sibling switch click bypassed busy guard")
 	}

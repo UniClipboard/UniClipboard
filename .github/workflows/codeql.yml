@@ -1,10 +1,11 @@
 name: CodeQL
 
 on:
-  pull_request:
-    branches: [main]
-    paths-ignore:
-      - 'release/**'
+  workflow_call:
+    inputs:
+      languages:
+        type: string
+        required: true
   push:
     branches: [main]
     paths-ignore:
@@ -25,17 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - language: csharp
-            build-mode: none
-          - language: go
-            build-mode: autobuild
-          - language: java-kotlin
-            build-mode: none
-          - language: javascript-typescript
-            build-mode: none
-          - language: python
-            build-mode: none
+        language: ${{ fromJSON(inputs.languages || '["csharp","go","java-kotlin","javascript-typescript","python"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -47,7 +38,7 @@ jobs:
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
+          build-mode: ${{ matrix.language == 'go' && 'autobuild' || 'none' }}
           config: |
             disable-default-queries: true
             queries:

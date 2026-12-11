@@ -1,9 +1,9 @@
 ---
 title: Hybrid Relay & Self-Hosting
-description: How P2P-first, zero-wait zero-knowledge E2EE temporary relay works, how to configure it, and how to self-host with Docker Compose or Cloudflare Workers.
+description: How zero-wait zero-knowledge E2EE temporary relay works alongside LAN Direct and P2P, how to configure it, and how to self-host with Docker Compose or Cloudflare Workers.
 ---
 
-unic **prefers a usable P2P session** between paired devices. When **Hybrid Relay (Hyper Relay)** is enabled, eligible sends can start immediately through Relay if a peer is offline. An eligible online send can continue through Relay if its P2P connection fails or the receiver stops making progress.
+Unic tries [LAN Direct](./sync) first for clipboard sync when an authenticated local connection is available. Otherwise, it prefers a direct P2P session. When **Hybrid Relay (Hyper Relay)** is enabled, eligible sends can start immediately through Relay if a peer is offline or a direct P2P path is unavailable. An eligible online send can continue through Relay if its P2P connection fails or the receiver stops making progress.
 
 <Callout>
 Hybrid Relay is only for short-lived, end-to-end encrypted temporary staging (10-minute default TTL, deleted immediately after delivery confirmation). It is **not** a cloud clipboard history store. Neither the relay server nor object storage can read your plaintext, file names, MIME types, or source app names.
@@ -35,7 +35,7 @@ flowchart LR
   D -->|7. ACK & delete immediately| R
 ```
 
-- **Healthy P2P** sends make zero Hybrid Relay requests for that transfer.
+- **Healthy direct P2P** sends make zero Hybrid Relay requests for that transfer.
 - **Zero-wait offline fallback**: When a peer has no active P2P session and the payload fits within the per-transfer cap (official default **25 MiB**), unic starts encrypted HTTPS upload immediately while asynchronously waking P2P reconnection.
 - **File transfers** also follow the cross-network file limit. Files sent using LAN Direct stay on the local network.
 - **Original clipboard images**: JPEG, TIFF, WebP, GIF, HEIC, and HEIF can use Relay while the target is offline and the transfer fits the per-transfer cap. TIFF may be compressed without loss before the cap is checked. The receiving device must support the corresponding original-image capability; WebP, GIF, HEIC, and HEIF also require `original_images_v2`. When a peer is online, these images use ordinary direct delivery without the P2P-to-Relay chunk continuation described below.

@@ -146,8 +146,10 @@ func TestBindingPolicyDirectionsAndExplicitBypass(t *testing.T) {
 	// 4. Receive path on A:
 	//    - Image from B is BLOCKED (Images=send_only).
 	//    - Text from B is ALLOWED (Text=receive_only).
+	// Use a distinct image so B dispatches it to A's receive policy.
+	bPNG := tinyPNG(t, 10, 20, 31)
 	resBImg := observeAutoContent(t, b.e, "ep-b", 2, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
+		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(bPNG)), Reader: bytes.NewReader(bPNG)}},
 	})
 	if resBImg.Disposition != DispSubmitted {
 		t.Fatalf("B auto image = %+v", resBImg)

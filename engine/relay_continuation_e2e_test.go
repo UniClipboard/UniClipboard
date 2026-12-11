@@ -94,11 +94,12 @@ func (w phase2Wire) snapshot() phase2Wire {
 }
 
 type phase2Body struct {
-	left  int64
-	index int
-	chunk bool
-	drop  bool
-	next  time.Time
+	left        int64
+	framedParts int
+	index       int
+	chunk       bool
+	drop        bool
+	next        time.Time
 }
 
 func phase2PauseBody(c *labConn, probe *phaseProbe, duration time.Duration) bool {
@@ -129,7 +130,7 @@ func phase2PauseBody(c *labConn, probe *phaseProbe, duration time.Duration) bool
 // Intercept whole wire writes after the production protocol has framed them.
 // The other node reads the real stream through Tailcat and a loopback DERP.
 func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
-	if c.continuation.left > 0 {
+	if c.continuation.left > 0 || c.continuation.framedParts > 0 {
 		if phase2LatencyScenario(probe.scenario) && !phase2LatencyBodyReady(c, probe) {
 			return 0, net.ErrClosed
 		}
@@ -165,7 +166,20 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 		} else {
 			n, err = c.writePacedPhase2(p, interval)
 		}
-		c.continuation.left -= int64(n)
+		bodyBytes := n
+		if c.continuation.framedParts > 0 {
+			bodyBytes = max(0, n-4)
+			if len(p) == 4 && n == 4 {
+				switch binary.BigEndian.Uint32(p) {
+				case wire.ClipFrameEnd:
+					c.continuation.framedParts--
+				case wire.ClipFrameCancel:
+					c.continuation.framedParts = 0
+					c.continuation.left = 0
+				}
+			}
+		}
+		c.continuation.left -= int64(bodyBytes)
 		if err == nil && c.continuation.left == 0 && probe.scenario == "phase2_healthy_final_write" {
 			// The receiver can acknowledge the body while this Write is returning.
 			select {
@@ -184,7 +198,7 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 				probe.continuation.PacedRecoveryWrite += time.Since(started)
 			}
 		} else {
-			probe.continuation.FileBytes += int64(n)
+			probe.continuation.FileBytes += int64(bodyBytes)
 		}
 		probe.mu.Unlock()
 		return n, err
@@ -225,9 +239,12 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 		stats.ClipFrames++
 		var length int64
 		for _, part := range msg.Parts {
-			length += part.Size
+			length += part.BodySize()
 		}
 		c.continuation = phase2Body{left: length}
+		if msg.Framed {
+			c.continuation.framedParts = len(msg.Parts)
+		}
 	case "relay_handoff_offer":
 		var msg wire.RelayHandoffOffer
 		_ = json.Unmarshal(raw, &msg)

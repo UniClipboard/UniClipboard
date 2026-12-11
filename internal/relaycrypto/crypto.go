@@ -29,7 +29,10 @@ import (
 )
 
 const (
-	Version = 1
+	SharedVersion          = 2
+	SharedCapabilityHeader = "X-Unic-Relay-Shared-Version"
+	MaxSharedRecipients    = 8
+	Version                = 1
 
 	SingleChunkThreshold = 2 << 20   // 2 MiB: 1-RTT single-chunk fast path
 	DefaultChunkSize     = 1 << 20   // 1 MiB plaintext chunk size
@@ -251,21 +254,36 @@ type ChunkCipher struct {
 	noncePrefix [8]byte
 	transferID  string
 	senderID    string
-	recipientID string
+	binding     string
+	domain      string
 	totalChunks int
 }
 
 // NewChunkCipher builds a per-transfer chunk AEAD cipher.
 func NewChunkCipher(cek []byte, transferID, senderID, recipientID string, totalChunks int) (*ChunkCipher, error) {
-	if len(cek) != CEKSize || !validTransferID(transferID) || senderID == "" || recipientID == "" || totalChunks <= 0 || totalChunks > MaxChunks {
-		return nil, ErrInvalidInput
-	}
-	salt := sha256.Sum256(cat([]byte("unic/relay-chunk-salt/v1\x00"), field([]byte(transferID))))
-	chunkKey, err := hkdf.Key(sha256.New, cek, salt[:], "unic/relay-chunk-key/v1\x00", 32)
+	return newChunkCipher(cek, transferID, senderID, recipientID, totalChunks, "v1\x00")
+}
+
+// NewSharedChunkCipher authenticates shared chunks against their Relay origin.
+// Each recipient still verifies its own signed envelope to obtain the CEK.
+func NewSharedChunkCipher(cek []byte, transferID, senderID, origin string, totalChunks int) (*ChunkCipher, error) {
+	origin, err := NormalizeRelayOrigin(origin)
 	if err != nil {
 		return nil, err
 	}
-	noncePrefixBytes, err := hkdf.Key(sha256.New, cek, salt[:], "unic/relay-chunk-nonce/v1\x00", 8)
+	return newChunkCipher(cek, transferID, senderID, origin, totalChunks, "v2\x00")
+}
+
+func newChunkCipher(cek []byte, transferID, senderID, binding string, totalChunks int, domain string) (*ChunkCipher, error) {
+	if len(cek) != CEKSize || !validTransferID(transferID) || senderID == "" || binding == "" || totalChunks <= 0 || totalChunks > MaxChunks {
+		return nil, ErrInvalidInput
+	}
+	salt := sha256.Sum256(cat([]byte("unic/relay-chunk-salt/"+domain), field([]byte(transferID))))
+	chunkKey, err := hkdf.Key(sha256.New, cek, salt[:], "unic/relay-chunk-key/"+domain, 32)
+	if err != nil {
+		return nil, err
+	}
+	noncePrefixBytes, err := hkdf.Key(sha256.New, cek, salt[:], "unic/relay-chunk-nonce/"+domain, 8)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +299,8 @@ func NewChunkCipher(cek []byte, transferID, senderID, recipientID string, totalC
 		aead:        aead,
 		transferID:  transferID,
 		senderID:    senderID,
-		recipientID: recipientID,
+		binding:     binding,
+		domain:      domain,
 		totalChunks: totalChunks,
 	}
 	copy(cc.noncePrefix[:], noncePrefixBytes)
@@ -302,10 +321,10 @@ func (c *ChunkCipher) nonceAndAAD(index int) ([]byte, []byte, error) {
 		idxBuf[8] = 1
 	}
 	aad := cat(
-		[]byte("unic/relay-chunk-aad/v1\x00"),
+		[]byte("unic/relay-chunk-aad/"+c.domain),
 		field([]byte(c.transferID)),
 		field([]byte(c.senderID)),
-		field([]byte(c.recipientID)),
+		field([]byte(c.binding)),
 		idxBuf[:],
 	)
 	return nonce, aad, nil
@@ -347,7 +366,11 @@ func CanonicalEnvelopeBody(relayOrigin string, env Envelope, rawEphPub []byte, r
 	if err != nil {
 		return nil, err
 	}
-	if env.V != Version || !validTransferID(env.TransferID) || env.SenderID == "" || env.RecipientID == "" ||
+	domain := "unic/relay-envelope/v1\x00"
+	if env.V == SharedVersion {
+		domain = "unic/relay-envelope/v2\x00"
+	}
+	if (env.V != Version && env.V != SharedVersion) || !validTransferID(env.TransferID) || env.SenderID == "" || env.RecipientID == "" ||
 		env.CreatedMs <= 0 || env.ExpiresMs <= env.CreatedMs ||
 		env.ChunkSize <= 0 || env.TotalChunks <= 0 || env.TotalChunks > MaxChunks ||
 		env.TotalCiphertextBytes <= 0 || len(rawEphPub) != 32 || len(rawChunkHashes) != env.TotalChunks {
@@ -367,7 +390,7 @@ func CanonicalEnvelopeBody(relayOrigin string, env Envelope, rawEphPub []byte, r
 	binary.BigEndian.PutUint64(nums[24:32], uint64(env.TotalCiphertextBytes))
 
 	return cat(
-		[]byte("unic/relay-envelope/v1\x00"),
+		[]byte(domain),
 		field([]byte(origin)),
 		[]byte{byte(env.V)},
 		field([]byte(env.TransferID)),
@@ -410,6 +433,7 @@ func deriveWrapParams(relayOrigin, senderID, recipientID, transferID string, sha
 
 // SealEnvelopeInput holds parameters for sealing an outer envelope.
 type SealEnvelopeInput struct {
+	Version              int
 	RelayOrigin          string
 	TransferID           string
 	RecipientPK          []byte
@@ -452,8 +476,12 @@ func SealEnvelope(sender Signer, in SealEnvelopeInput) (Envelope, error) {
 	senderID := sender.DeviceID()
 	recipientID := identity.DeviceID(in.RecipientPK)
 
+	version := in.Version
+	if version == 0 {
+		version = Version
+	}
 	env := Envelope{
-		V:                    Version,
+		V:                    version,
 		TransferID:           in.TransferID,
 		SenderID:             senderID,
 		RecipientID:          recipientID,
@@ -508,7 +536,7 @@ func VerifyEnvelope(relayOrigin string, env Envelope, selfID string, senderPK []
 	if err != nil {
 		return VerifiedEnvelope{}, err
 	}
-	if env.V != Version || env.RecipientID != selfID || env.SenderID == "" || env.SenderID == selfID {
+	if (env.V != Version && env.V != SharedVersion) || env.RecipientID != selfID || env.SenderID == "" || env.SenderID == selfID {
 		return VerifiedEnvelope{}, ErrBadEnvelope
 	}
 	if err := identity.CheckID(env.SenderID, senderPK); err != nil {

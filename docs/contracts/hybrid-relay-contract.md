@@ -318,6 +318,76 @@ For ordinary content, the built-in backend registers each authorized target once
 
 The [send-time check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) can close an idle session before writing a body. Engine can start eligible Relay while P2P reconnects. A target with no route reports the applicable unavailability, policy or size result. `relay_stored` confirms Relay storage. `remote_received` requires a receiver result.
 
+### Shared uploads for offline recipients
+
+The built-in peer backend advertises `relay_shared_v1` in the authenticated
+peer hello. The client records that capability against the saved Relay
+profile revision in existing Store metadata. A fresh older-client profile
+clears it. A successful `GET /healthz` with the header
+`X-Unic-Relay-Shared-Version: 1` confirms support at that Relay origin.
+
+Within one dispatch, the sender can group two to eight offline targets with
+the same canonical Relay origin and the same final ordered parts after
+per-device filtering. Each group acquires its members' idle send queues
+together. Online targets, busy queues, different content views, and peers
+without the capability use existing routing. The sender rechecks current
+bindings, route capabilities, LAN and P2P availability, content policy and
+the exact ciphertext length before creating a group. After Relay admits the group,
+delivery is through Relay. An authenticated target can claim the copy when
+it comes online.
+
+The sender generates a fresh CEK for the group. Each recipient receives its
+own signed version-2 envelope with a CEK wrapped to that recipient's key.
+All envelopes share the sender, transfer ID, timestamps, size, layout, and
+chunk hashes. The version-2 envelope body uses
+`unic/relay-envelope/v2\0` and version byte 2. The existing envelope
+signature, wrapping and envelope-AAD domains apply over that versioned body.
+The chunk salt, key, nonce and AAD domains use `v2\0`. Chunk AAD uses the
+canonical Relay origin in the field that carries the recipient ID in v1.
+All other fields and encodings follow §§2.3–2.5. Version-2 shared ciphertext
+is accepted through the Relay receive path.
+
+- `POST /v1/relay/mailboxes/{anchor}/shared-transfers` accepts
+  `{deliveries: [{mailbox_id, delivery_token, envelope}, ...]}`. The first
+  item identifies the anchor and its token matches the Bearer token.
+  Relay checks each mailbox's token and size limits. It keeps a durable
+  identity for the common manifest and, on official Relay, charges the
+  sender's account for the total ciphertext length once at creation.
+  The response uses the ordinary presigned create fields.
+- Each `POST .../shared-transfers/{id}/chunks/{index}/upload-url` obtains
+  a PUT grant. Each `POST .../shared-transfers/{id}/chunks/{index}/commit`
+  marks one immutable stored chunk. The sender uploads each chunk once for
+  the group. The control calls use the sender's Relay account credential and the
+  anchor mailbox's delivery token bound to the admitted batch.
+- `POST .../shared-transfers/{id}/publish` accepts `{exclude: [recipient_id, ...]}`
+  for targets canceled or invalidated since creation. Relay rechecks each
+  recipient's authorization. The first publication freezes the exclusion set.
+  The response lists confirmed mailbox entries in `delivered` and can include
+  a `rejected` map from recipient ID to reason (`forbidden`, `payload_too_large`,
+  `mailbox_full`, `already_exists`, `expired`, or `excluded`). A
+  `503 shared_publish_pending` response can include outcomes confirmed so far.
+  Relay resumes pending publication until it completes or expires. The sender
+  reports `relay_stored` separately for each confirmed mailbox.
+- On an uncertain outcome, the client can retry the same create, commit,
+  or publish request. It does not restart the attempt as ordinary per-device
+  delivery. Replay preserves the original quota debit and mailbox outcomes.
+  When publication cannot be confirmed after retrying, the sender preserves
+  any confirmed outcomes and reports the remaining outcomes as unconfirmed.
+  An absent feature header leaves the ordinary per-device route available.
+
+Each recipient lists, downloads and acknowledges its own mailbox entry.
+The entry points to the same immutable ciphertext as the rest of the group.
+A recipient's ACK, discard or token revocation removes its own reference.
+Relay retries reference release until it succeeds or expires. An authenticated
+sender DELETE with `X-Unic-Relay-Shared-Cancel: 1` can also prevent a pending
+shared receipt for that recipient. The echoed header on a successful DELETE
+confirms that Relay supports and accepted the shared cancellation.
+Relay cleans the stored payload when the last reference is released or the
+transfer expires. Each receiver keeps its existing automatic latest-item
+and manual catch-up behavior. Older clients keep their ordinary path.
+A previously admitted shared entry needs a compatible receiver until it
+is consumed or expires.
+
 ### 4.2 Operation、TargetStatus、进度与入站放弃（对齐 0034）
 
 直接复用 [0034](../decisions/proposed/0034-sync-transfer-progress-and-receipt-ack.md) 落地到 `engine` 与 `/v1/operations` 的进度与回执数据结构，不重复引入平行的进度或阶段字段：

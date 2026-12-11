@@ -53,6 +53,7 @@ type peerJob struct {
 	run        func(context.Context)
 	supersede  func()
 	cancelled  func(error)
+	shared     *relaySharedBatch
 }
 
 type peerQueue struct {
@@ -110,24 +111,26 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 	ctx, cancel := context.WithCancelCause(j.ctx)
 	q.active, q.cancel = j, cancel
 	b.queueMu.Unlock()
-	go func() {
-		defer b.e.opWG.Done()
-		for j != nil {
-			j.run(ctx)
-			cancel(nil)
-			b.queueMu.Lock()
-			j, q.pending = q.pending, nil
-			if j == nil {
-				delete(b.q, peer)
-			} else {
-				j.stopWatching()
-				ctx, cancel = context.WithCancelCause(j.ctx)
-				q.active, q.cancel = j, cancel
-			}
-			b.queueMu.Unlock()
-		}
-	}()
+	go b.runPeerQueue(ctx, cancel, peer, q, j)
 	return true
+}
+
+func (b *peerProcBackend) runPeerQueue(ctx context.Context, cancel context.CancelCauseFunc, peer string, q *peerQueue, j *peerJob) {
+	defer b.e.opWG.Done()
+	for j != nil {
+		j.run(ctx)
+		cancel(nil)
+		b.queueMu.Lock()
+		j, q.pending = q.pending, nil
+		if j == nil {
+			delete(b.q, peer)
+		} else {
+			j.stopWatching()
+			ctx, cancel = context.WithCancelCause(j.ctx)
+			q.active, q.cancel = j, cancel
+		}
+		b.queueMu.Unlock()
+	}
 }
 
 func (b *peerProcBackend) watchPendingLocked(q *peerQueue, j *peerJob) {
@@ -180,12 +183,16 @@ func (j *peerJob) replaced() {
 
 // startPeerWork admits a background send; it fails once the engine stops.
 func (e *Engine) startPeerWork() bool {
+	return e.startPeerWorkers(1)
+}
+
+func (e *Engine) startPeerWorkers(count int) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.life != LifecycleRunning {
 		return false
 	}
-	e.opWG.Add(1)
+	e.opWG.Add(count)
 	return true
 }
 
@@ -354,6 +361,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 	e.mu.Lock()
 	rc := e.sendCtx
 	e.mu.Unlock()
+	sends := make([]scheduledPeerSend, 0, len(planned))
 	for _, pt := range planned {
 		k, pv, payload := pt.key, pt.view, pt.clip
 		queued := time.Now()
@@ -369,7 +377,8 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 			e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: backend, ContentKind: kind, Duration: wait})
 			sendLog.queue(context.Background(), result, wait)
 		}
-		job := &peerJob{
+		var job *peerJob
+		job = &peerJob{
 			submission: ctxSubmission,
 			manual:     pv.manual,
 			supersede:  func() { h.Report(k, TargetSuperseded, nil); emitQueue("superseded") },
@@ -378,6 +387,9 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				ctx, stop := submissionContext(sendCtx, ctxSubmission)
 				defer stop()
 				if ctx.Err() != nil {
+					if job.shared != nil {
+						job.shared.arrive(ctx, pt)
+					}
 					if context.Cause(ctx) == errPeerSendSuperseded {
 						h.Report(k, TargetSuperseded, nil)
 						emitQueue("superseded")
@@ -401,6 +413,21 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				defer func() {
 					endSend(TraceSpanFinish{Result: sendOutcome, Code: sendCode, Backend: backend, ContentKind: kind})
 				}()
+				if job.shared != nil {
+					if result := job.shared.arrive(ctx, pt); result.handled {
+						h.ReportRoute(k, RouteRelay)
+						sendLog.route(ctx, RouteRelay, "no_session")
+						if result.err == nil {
+							h.ReportProgress(k, "", TransferProgress{BytesSent: pv.set.total, TotalBytes: pv.set.total, PartCount: len(pv.set.parts)})
+						}
+						sendOutcome, sendCode = b.reportRelaySend(ctx, pt.relay, h, &sendLog, result.send, result.err, sendLog.started)
+						return
+					}
+					if ctx.Err() != nil {
+						sendOutcome, sendCode = reportPeerSendStartFailure(ctx, h, k, ctxErr(ctx.Err()))
+						return
+					}
+				}
 				payload.TraceParent = e.traceParent(sendSpanCtx)
 				s, outcome, code, completed := b.startRoutedSend(ctx, pt, payload, h, queued, &sendLog)
 				if completed {
@@ -540,9 +567,12 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				}
 			},
 		}
-		if !b.enqueue(rc, k.id, job) {
-			h.Report(k, TargetFailed, errClosed)
-			emitQueue("cancelled")
+		sends = append(sends, scheduledPeerSend{target: pt, job: job})
+	}
+	b.enqueueSharedRelay(rc, h, sends)
+	for _, send := range sends {
+		if send.job.shared == nil && !b.enqueue(rc, send.target.key.id, send.job) {
+			send.job.cancelled(errClosed)
 		}
 	}
 	return true, nil

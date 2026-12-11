@@ -38,6 +38,9 @@ var ErrRunning = errors.New("desktop role already running")
 var ErrUnavailable = errors.New("desktop role unavailable")
 var ErrStaleBuild = errors.New("desktop role belongs to a previous build")
 
+var roleCallTimeout = 30 * time.Second
+var dialRole = dial
+
 type Info struct {
 	Role         Role      `json:"role"`
 	PID          int       `json:"pid"`
@@ -523,6 +526,12 @@ func Call(ctx context.Context, dir string, role Role, command string, payload, r
 }
 
 func callOnce(ctx context.Context, dir string, role Role, command string, payload, result any) (bool, error) {
+	deadline := time.Now().Add(roleCallTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	info, err := identity(dir, role)
 	if err != nil {
 		return false, err
@@ -531,15 +540,11 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	if err != nil {
 		return false, err
 	}
-	conn, err := dial(ctx, root, role)
+	conn, err := dialRole(ctx, root, role)
 	if err != nil {
 		return false, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer func() { _ = conn.Close() }()
-	deadline := time.Now().Add(30 * time.Second)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
 	_ = conn.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()

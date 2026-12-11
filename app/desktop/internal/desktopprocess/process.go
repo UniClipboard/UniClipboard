@@ -542,6 +542,9 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	}
 	conn, err := dialRole(ctx, root, role)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, ctxErr
+		}
 		return false, fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer func() { _ = conn.Close() }()

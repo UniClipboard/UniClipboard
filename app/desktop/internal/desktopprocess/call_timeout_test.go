@@ -41,8 +41,8 @@ func TestCallBoundsBlockedDial(t *testing.T) {
 			started := time.Now()
 			err := Call(ctx, t.TempDir(), GUI, "status", nil, nil)
 			elapsed := time.Since(started)
-			if !errors.Is(err, ErrUnavailable) {
-				t.Fatalf("Call error = %v, want ErrUnavailable", err)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("Call error = %v, want context.DeadlineExceeded", err)
 			}
 			if elapsed > tt.wantWithin {
 				t.Fatalf("Call took %v while dial was blocked, want <= %v", elapsed, tt.wantWithin)

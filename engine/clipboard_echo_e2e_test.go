@@ -178,15 +178,25 @@ func TestClipboardEchoE2E(t *testing.T) {
 		capture(t, text("text-B"), DispSubmitted)
 	})
 	run("rich-text-fingerprint", func(t *testing.T) {
-		richText := func(html string) ContentInput {
-			return ContentInput{Representations: []RepresentationInput{rep(MimeText, "rich"), rep(MimeHTML, html)}}
+		richText := func(plain, html string) ContentInput {
+			return ContentInput{Representations: []RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
 		}
-		rc := send(t, mac, phone, stage(t, mac, richText("<b>rich</b>")), phoneID)
+		rc := send(t, mac, phone, stage(t, mac, richText("rich", "<b>rich</b>")), phoneID)
 		if len(rc.Content.Parts) != 2 {
 			t.Fatalf("expected plain text and HTML in the receipt, got %d parts", len(rc.Content.Parts))
 		}
-		capture(t, richText("<b>rich</b>"), DispLocalOnly)
-		capture(t, richText("<i>rich</i>"), DispSubmitted)
+		capture(t, richText("rich", "<b>rich</b>"), DispLocalOnly)
+		capture(t, text("rich"), DispLocalOnly)
+		capture(t, richText("rich", "<i>rich</i>"), DispSubmitted)
+		capture(t, text("other"), DispSubmitted)
+	})
+	run("plain-to-rich-projection", func(t *testing.T) {
+		richText := func(plain, html string) ContentInput {
+			return ContentInput{Representations: []RepresentationInput{rep(MimeText, plain), rep(MimeHTML, html)}}
+		}
+		send(t, mac, phone, stage(t, mac, text("plain-proj")), phoneID)
+		capture(t, richText("plain-proj", "<p>plain-proj</p>"), DispLocalOnly)
+		capture(t, richText("plain-other", "<p>plain-other</p>"), DispSubmitted)
 	})
 	run("clipboard-first", func(t *testing.T) {
 		const message = "clipboard-first"

@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1945,7 +1944,7 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 		if d.Trust != store.TrustTrusted || liveSet[d.ID] {
 			continue
 		}
-		if len(v.devices) > 0 && !slices.Contains(v.devices, DeviceID(d.ID)) {
+		if !v.allowsDevice(d.ID) {
 			continue
 		}
 		bd, berr := e.st.InstanceBinding(d.ID, string(b.id))

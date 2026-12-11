@@ -344,7 +344,8 @@ type SubmitRequest struct {
 	BackendIDs []PluginID
 	// DeviceIDs, if non-empty, limits a peer-session send to those paired
 	// devices (sorted, validated by CommitContent). Other backend kinds send nothing.
-	DeviceIDs []DeviceID
+	DeviceIDs           []DeviceID
+	excludeOriginDevice DeviceID // set by SyncRestoredHistory to avoid bouncing back to a remote_device origin
 
 	action   *actionRun      // set by RunAction only
 	traceCtx context.Context // optional local trace parent captured before locking

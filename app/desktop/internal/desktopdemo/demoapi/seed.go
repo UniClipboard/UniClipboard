@@ -48,6 +48,7 @@ func (s *Server) seed(data fixtures.Data, quickMode string) {
 		s.seedQuickHistory(data)
 	default:
 		s.seedHistory(data.Entries)
+		s.seedOperations()
 	}
 	s.traces = data.AuditTraces
 	s.seedPlugins()

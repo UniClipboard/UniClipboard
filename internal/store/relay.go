@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"time"
 )
 
@@ -29,6 +30,8 @@ CREATE TABLE IF NOT EXISTS device_relay_tokens (
 const relayOriginalImagesSchema = `CREATE TABLE IF NOT EXISTS device_relay_original_images (
   device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
 ) WITHOUT ROWID;`
+
+const relaySharedKeyPrefix = "relay.shared."
 
 const relayFleetSchema = `
 ALTER TABLE device_relay_tokens RENAME TO device_relay_tokens_single_origin;
@@ -79,6 +82,7 @@ type RelayRoute struct {
 	OriginalImages   bool
 	OriginalImagesV2 bool
 	MultiOrigin      bool
+	Shared           bool
 }
 
 // RelayToken is the per-peer delivery token this device issued for its own mailbox.
@@ -141,6 +145,16 @@ func (s *Store) UpsertRelayRoute(r RelayRoute) error {
 	if err != nil {
 		return err
 	}
+	if r.Shared {
+		// Bind the capability to this profile revision. An older binary can
+		// open the same database and refresh the route without this metadata.
+		_, err = tx.Exec(setMetaSQL, relaySharedKeyPrefix+r.DeviceID, strconv.AppendInt(nil, r.UpdatedMs, 10))
+	} else {
+		_, err = tx.Exec(`DELETE FROM meta WHERE k = ?`, relaySharedKeyPrefix+r.DeviceID)
+	}
+	if err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -148,9 +162,10 @@ func (s *Store) RelayRoute(deviceID string) (RelayRoute, error) {
 	var r RelayRoute
 	err := s.db.QueryRow(`SELECT route.device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms, multi_origin,
 		EXISTS (SELECT 1 FROM device_relay_original_images AS i WHERE i.device_id = route.device_id),
-		EXISTS (SELECT 1 FROM device_relay_original_images_v2 AS i WHERE i.device_id = route.device_id)
-		FROM device_relay_routes AS route WHERE route.device_id = ?`, deviceID).
-		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs, &r.MultiOrigin, &r.OriginalImages, &r.OriginalImagesV2)
+		EXISTS (SELECT 1 FROM device_relay_original_images_v2 AS i WHERE i.device_id = route.device_id),
+		EXISTS (SELECT 1 FROM meta WHERE k = ? AND v = CAST(route.updated_ms AS BLOB))
+		FROM device_relay_routes AS route WHERE route.device_id = ?`, relaySharedKeyPrefix+deviceID, deviceID).
+		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs, &r.MultiOrigin, &r.OriginalImages, &r.OriginalImagesV2, &r.Shared)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RelayRoute{}, ErrRelayRouteNotFound
 	}
@@ -158,8 +173,18 @@ func (s *Store) RelayRoute(deviceID string) (RelayRoute, error) {
 }
 
 func (s *Store) DeleteRelayRoute(deviceID string) error {
-	_, err := s.db.Exec(`DELETE FROM device_relay_routes WHERE device_id = ?`, deviceID)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM device_relay_routes WHERE device_id = ?`, deviceID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM meta WHERE k = ?`, relaySharedKeyPrefix+deviceID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) UpsertRelayToken(t RelayToken) error {

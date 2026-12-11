@@ -830,7 +830,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	hasLANEndpoint := hasLAN && b.lanEndpointHandler != nil && b.lanEndpointReady != nil
 	b.mu.Unlock()
 	if hasRelay {
-		localCaps = append(localCaps, wire.CapRelayProfile)
+		localCaps = append(localCaps, wire.CapRelayProfile, wire.CapRelayShared)
 		if hasRelayFleet {
 			localCaps = append(localCaps, wire.CapRelayMultiOrigin)
 		}
@@ -939,6 +939,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			hedgeCap:        hasHedge && clipAckCap && slices.Contains(h.Caps, wire.CapRelayHedge),
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayMultiOrigin: relayProfileCap && hasRelayFleet && slices.Contains(h.Caps, wire.CapRelayMultiOrigin),
+			relayShared:      relayProfileCap && slices.Contains(h.Caps, wire.CapRelayShared),
 			relayHandoffCap:  relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
@@ -1077,6 +1078,7 @@ type session struct {
 	lastHedgeQuery      time.Time // read loop only
 	relayProfileCap     bool
 	relayMultiOrigin    bool
+	relayShared         bool
 	relayWake           chan struct{}
 	relayHandoffCap     bool
 	handoffMu           sync.Mutex
@@ -1575,6 +1577,7 @@ func (s *session) handleRelayProfile(raw []byte) {
 		Signature:        msg.Signature,
 		OriginalImages:   s.originalImagesCap,
 		OriginalImagesV2: s.originalImagesV2Cap,
+		Shared:           s.relayShared,
 	}
 	if fleetCB != nil {
 		fleetCB(s.peerID, profile, s.relayMultiOrigin)

@@ -530,6 +530,7 @@ func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof
 		MultiOrigin:      multiOrigin,
 		OriginalImages:   prof.OriginalImages,
 		OriginalImagesV2: prof.OriginalImagesV2,
+		Shared:           prof.Shared,
 	}
 	if official && trusted == nil && relayRouteCanRefresh(cli, route, trusted, true) {
 		r.mu.Lock()
@@ -1154,7 +1155,15 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	if err != nil {
 		return nil, false, "invalid_argument"
 	}
-	cc, err := relaycrypto.NewChunkCipher(cek, env.TransferID, env.SenderID, env.RecipientID, env.TotalChunks)
+	var cc *relaycrypto.ChunkCipher
+	if env.V == relaycrypto.SharedVersion {
+		if fromP2P {
+			return nil, false, "invalid_argument"
+		}
+		cc, err = relaycrypto.NewSharedChunkCipher(cek, env.TransferID, env.SenderID, origin, env.TotalChunks)
+	} else {
+		cc, err = relaycrypto.NewChunkCipher(cek, env.TransferID, env.SenderID, env.RecipientID, env.TotalChunks)
+	}
 	if err != nil {
 		return nil, false, "invalid_argument"
 	}
@@ -1992,46 +2001,11 @@ func isTextOnlySendSet(set sendSet) bool {
 func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h backendHost, queued time.Time) (relaySendResult, error) {
 	started := time.Now()
 	e := b.e
-	if plan.rejection != nil {
-		return relaySendResult{canUseCompatibility: true}, plan.rejection
+	limit, canUseCompatibility, err := b.checkRelaySend(ctx, plan)
+	if err != nil {
+		return relaySendResult{canUseCompatibility: canUseCompatibility}, err
 	}
-	if err := ctx.Err(); err != nil {
-		return relaySendResult{}, ctxErr(err)
-	}
-	// Re-verify authorization, sync switches and limits before opening parts.
-	allowed, err := e.allowedPeerOn(string(b.id), plan.peerID)
-	if err != nil || !allowed || !b.syncEnabled(plan.peerID) {
-		return relaySendResult{}, newErr(CodePermissionDenied, "peer is no longer authorized")
-	}
-	e.mu.Lock()
-	rerr := e.needRunningLocked()
-	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
-	e.mu.Unlock()
-	if rerr != nil {
-		return relaySendResult{}, rerr
-	}
-	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
-		return relaySendResult{canUseCompatibility: syncSettings.Enabled}, newErr(CodeSyncDisabled, "sync is paused")
-	}
-	if err := b.authorizeCatchupSend(ctx, plan.peerID, plan.view); err != nil {
-		return relaySendResult{}, err
-	}
-	policy := e.policyOf(b.id)
-	if !plan.view.manual {
-		policy = applyBindingSendPolicy(policy, b.bindingPolicy(plan.peerID))
-	}
-	for _, part := range plan.view.set.parts {
-		if !syncAllowsPart(part, policy) {
-			return relaySendResult{}, newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
-		}
-	}
-	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
-		return relaySendResult{}, lerr
-	}
-	if crossNetworkFilesTooLarge(plan.view.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
-		return relaySendResult{}, crossNetworkFileLimitError()
-	}
-	plan.effectiveMax = min(plan.effectiveMax, relayMaxBytes(syncSettings.Relay))
+	plan.effectiveMax = limit
 	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
 	if !ok {
 		return relaySendResult{canUseCompatibility: true}, retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))

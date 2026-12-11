@@ -40,6 +40,7 @@ const (
 	CapClipAck            = "clip_ack"
 	CapRelayProfile       = "relay_profile"
 	CapRelayMultiOrigin   = "relay_multi_origin"
+	CapRelayShared        = "relay_shared_v1"
 	CapRelayHandoff       = "relay_handoff"
 	CapRelayChunkAck      = "relay_chunk_ack"
 	CapRelayChunkProgress = "relay_chunk_progress"

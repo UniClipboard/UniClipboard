@@ -45,6 +45,7 @@ type RelayProfile struct {
 	Epoch            uint64
 	OriginalImages   bool
 	OriginalImagesV2 bool
+	Shared           bool
 	Signature        string
 }
 

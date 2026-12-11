@@ -646,7 +646,7 @@ A full result cache rejects new requests instead of forgetting a result early.
 A restart ends that deduplication window. The application does not promise durable exactly-once delivery.
 
 Engine authorizes resend with the last successful history apply token.
-`SyncRestoredHistory` dispatches existing content without a new commit or captured processor call.
+`SyncRestoredHistory` dispatches existing content without a new commit or captured processor call, excluding the origin peer when restoring a `remote_device` history item so received content is not bounced back to its sender.
 The stored processor prohibition still blocks resend.
 Applying an Action result uses the local-only apply path and does not trigger a second send.
 Global sync, global file permission, backend policy, limits, and trust still apply.

@@ -282,10 +282,10 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		return false, newErr(CodeSyncDisabled, "sync is paused")
 	}
 	targets := b.liveTargets()
-	if len(v.devices) > 0 {
+	if len(v.devices) > 0 || v.excludeDevice != "" {
 		kept := targets[:0]
 		for _, s := range targets {
-			if slices.Contains(v.devices, DeviceID(s.peerID)) {
+			if v.allowsDevice(s.peerID) {
 				kept = append(kept, s)
 			}
 		}
@@ -297,7 +297,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 	}
 	if b.lan.canSendClip() {
 		for _, peer := range b.lan.candidatePeers() {
-			if liveSet[peer] || len(v.devices) != 0 && !slices.Contains(v.devices, DeviceID(peer)) || !b.lan.clipCandidate(peer) {
+			if liveSet[peer] || !v.allowsDevice(peer) || !b.lan.clipCandidate(peer) {
 				continue
 			}
 			binding, err := e.st.InstanceBinding(peer, string(b.id))

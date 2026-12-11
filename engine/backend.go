@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -75,9 +76,18 @@ type backendView struct {
 	sendSeq          uint64      // one durable sequence shared by every route of this dispatch
 	reconnectCatchup catchupSend // automatic, requested by the target's authenticated session
 	devices          []DeviceID  // non-empty: only these devices receive it
+	excludeDevice    DeviceID    // non-empty: skip this peer device on dispatch
 	manual           bool        // explicit send: bypasses per-binding automatic direction/type policy
 	backendPolicy    BackendSyncPolicy
 	filtered         *bool // set when connected peers were skipped only by per-binding policy
+}
+
+func (v backendView) allowsDevice(peerID string) bool {
+	id := DeviceID(peerID)
+	if v.excludeDevice != "" && id == v.excludeDevice {
+		return false
+	}
+	return len(v.devices) == 0 || slices.Contains(v.devices, id)
 }
 
 func (v backendView) sendIntent() string {
@@ -486,6 +496,7 @@ func (e *Engine) offerProcessed(ctx, workContext context.Context, host *dispatch
 		sendSeq:          sendSeq,
 		reconnectCatchup: processed.reconnectCatchup,
 		devices:          host.req.DeviceIDs,
+		excludeDevice:    host.req.excludeOriginDevice,
 		manual:           host.req.Origin == OriginExplicit,
 	}
 	results := make([]BackendSubmissionResult, 0, len(backends))

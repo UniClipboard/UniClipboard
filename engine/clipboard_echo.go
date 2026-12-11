@@ -35,9 +35,12 @@ const (
 type clipboardEchoDigest [sha256.Size]byte
 
 type clipboardEchoFingerprint struct {
-	exact  clipboardEchoDigest
-	pixels clipboardEchoDigest
-	size   int64
+	exact         clipboardEchoDigest
+	pixels        clipboardEchoDigest
+	plain         clipboardEchoDigest
+	size          int64
+	plainSize     int64
+	plainOnlyText bool
 }
 
 type clipboardEchoReceipt struct {
@@ -96,15 +99,15 @@ func (e *Engine) suppressClipboardEcho(ctx context.Context, c *contentObj, obser
 	}
 
 	files := clipboardEchoFileMetadata(kind, parts)
-	textSize := int64(0)
+	textMeta := clipboardEchoTextMeta{}
 	if kind == "text" {
-		textSize = c.total
+		textMeta = clipboardEchoTextMetadata(c.total, parts)
 	}
 	keys := sync.OnceValue(func() []clipboardEchoFingerprint {
 		return e.clipboardEchoFingerprints(ctx, kind, parts)
 	})
 	matches := func() bool {
-		return e.hasMatchingClipboardEcho(ctx, kind, files, textSize, observedAt, keys)
+		return e.hasMatchingClipboardEcho(ctx, kind, files, textMeta, observedAt, keys)
 	}
 	if matches() {
 		return true
@@ -127,7 +130,41 @@ func (e *Engine) suppressClipboardEcho(ctx context.Context, c *contentObj, obser
 	}
 }
 
-func (e *Engine) hasMatchingClipboardEcho(ctx context.Context, kind DiagnosticContentKind, files clipboardEchoDigest, textSize int64, observedAt time.Time, fingerprints func() []clipboardEchoFingerprint) bool {
+type clipboardEchoTextMeta struct {
+	totalSize     int64
+	plainSize     int64
+	plainOnlyText bool
+}
+
+func clipboardEchoTextMetadata(total int64, parts []*partRec) clipboardEchoTextMeta {
+	meta := clipboardEchoTextMeta{totalSize: total}
+	plainCount := 0
+	hasHTML := false
+	for _, part := range parts {
+		switch part.desc.MIME {
+		case clip.Text:
+			plainCount++
+			meta.plainSize = int64(len(part.data))
+		case clip.HTML:
+			hasHTML = true
+		}
+	}
+	if plainCount != 1 {
+		meta.plainSize = 0
+	} else {
+		meta.plainOnlyText = !hasHTML
+	}
+	return meta
+}
+
+func clipboardEchoTextMetaMatches(receipt clipboardEchoFingerprint, local clipboardEchoTextMeta) bool {
+	if receipt.size == local.totalSize {
+		return true
+	}
+	return local.plainSize > 0 && receipt.plainSize == local.plainSize && receipt.plainOnlyText != local.plainOnlyText
+}
+
+func (e *Engine) hasMatchingClipboardEcho(ctx context.Context, kind DiagnosticContentKind, files clipboardEchoDigest, textMeta clipboardEchoTextMeta, observedAt time.Time, fingerprints func() []clipboardEchoFingerprint) bool {
 	e.mu.Lock()
 	recent := slices.Clone(e.clipboardEcho)
 	e.mu.Unlock()
@@ -136,7 +173,7 @@ func (e *Engine) hasMatchingClipboardEcho(ctx context.Context, kind DiagnosticCo
 			receipt.at.Before(observedAt.Add(-clipboardEchoWindow)) || receipt.at.After(observedAt.Add(clipboardEchoHold)) {
 			continue
 		}
-		if kind == "text" && receipt.keys[0].size != textSize {
+		if kind == "text" && !clipboardEchoTextMetaMatches(receipt.keys[0], textMeta) {
 			continue
 		}
 		if !clipboardEchoMatches(fingerprints(), receipt.keys) {
@@ -154,12 +191,18 @@ func clipboardEchoMatches(local, remote []clipboardEchoFingerprint) bool {
 	for _, l := range local {
 		for _, r := range remote {
 			if (l.size == r.size && l.exact == r.exact) ||
-				(l.pixels != (clipboardEchoDigest{}) && l.pixels == r.pixels) {
+				(l.pixels != (clipboardEchoDigest{}) && l.pixels == r.pixels) ||
+				clipboardEchoPlainProjectionMatches(l, r) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func clipboardEchoPlainProjectionMatches(a, b clipboardEchoFingerprint) bool {
+	return a.plainSize > 0 && a.plainSize == b.plainSize &&
+		a.plain == b.plain && a.plainOnlyText != b.plainOnlyText
 }
 
 func clipboardEchoParts(c *contentObj) (DiagnosticContentKind, []*partRec) {
@@ -218,12 +261,27 @@ func clipboardEchoTextFingerprint(parts []*partRec) clipboardEchoFingerprint {
 	slices.SortFunc(sorted, func(a, b *partRec) int { return strings.Compare(a.desc.MIME, b.desc.MIME) })
 	h := sha256.New()
 	var key clipboardEchoFingerprint
+	var plainPart *partRec
+	plainCount := 0
+	hasHTML := false
 	for _, part := range sorted {
 		_, _ = fmt.Fprintf(h, "%s:%d:", part.desc.MIME, len(part.data))
 		_, _ = h.Write(part.data)
 		key.size += int64(len(part.data))
+		switch part.desc.MIME {
+		case clip.Text:
+			plainCount++
+			plainPart = part
+		case clip.HTML:
+			hasHTML = true
+		}
 	}
 	h.Sum(key.exact[:0])
+	if plainCount == 1 && plainPart != nil {
+		key.plain = sha256.Sum256(plainPart.data)
+		key.plainSize = int64(len(plainPart.data))
+		key.plainOnlyText = !hasHTML
+	}
 	return key
 }
 

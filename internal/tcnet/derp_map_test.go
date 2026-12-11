@@ -2,6 +2,7 @@ package tcnet
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"log"
@@ -95,35 +96,57 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 
 	opts := Options{DERPMapURL: mapSrv.URL}
 
-	srvTr, err := NewWithOptions(localDERPServerDir(t), func(string, ...any) {}, opts)
-	if err != nil {
-		t.Fatal(err)
+	t.Run("ordinary address", func(t *testing.T) {
+		testLocalDERPListener(t, opts, false)
+	})
+	t.Run("4via6 address", func(t *testing.T) {
+		testLocalDERPListener(t, opts, true)
+	})
+}
+
+func testLocalDERPListener(t *testing.T, opts Options, via bool) {
+	t.Helper()
+	serverDir := localDERPServerDir(t, via)
+	start := func(dir string) *Transport {
+		tr, err := NewWithOptions(dir, func(string, ...any) {}, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tr.Close() })
+		if err := tr.Start(); err != nil {
+			t.Fatalf("start transport: %v", err)
+		}
+		return tr
 	}
-	t.Cleanup(func() { _ = srvTr.Close() })
-	if err := srvTr.Start(); err != nil {
-		t.Fatalf("srvTr.Start: %v", err)
-	}
-	if srvTr.Addr() == "" {
-		t.Fatal("srvTr.Addr is empty")
+	server, client := start(serverDir), start(t.TempDir())
+	addr := server.Addr()
+	if addr == "" {
+		t.Fatal("server address is empty")
 	}
 
-	cliTr, err := NewWithOptions(t.TempDir(), func(string, ...any) {}, opts)
-	if err != nil {
-		t.Fatal(err)
+	localDERPRoundTrip(t, server, client)
+	// Pausing sync closes the listener. Resuming opens it on the same transport.
+	localDERPRoundTrip(t, server, client)
+	if err := server.Close(); err != nil {
+		t.Fatalf("close server transport: %v", err)
 	}
-	t.Cleanup(func() { _ = cliTr.Close() })
-	if err := cliTr.Start(); err != nil {
-		t.Fatalf("cliTr.Start: %v", err)
+	restarted := start(serverDir)
+	if restarted.Addr() != addr {
+		t.Fatal("server address changed after restart")
 	}
+	localDERPRoundTrip(t, restarted, client)
+}
 
+func localDERPRoundTrip(t *testing.T, server, client *Transport) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	ln, err := srvTr.Listen(ctx)
+	ln, err := server.Listen(ctx)
 	if err != nil {
 		t.Fatalf("Listen: %v", err)
 	}
-	t.Cleanup(func() { _ = ln.Close() })
+	defer func() { _ = ln.Close() }()
 
 	const msg = "hello-local-derp"
 	accepted := make(chan string, 1)
@@ -143,9 +166,9 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 		accepted <- string(buf)
 	}()
 
-	conn, err := cliTr.Dial(ctx, srvTr.Addr())
+	conn, err := client.Dial(ctx, server.Addr())
 	if err != nil {
-		t.Fatalf("Dial: %v", err)
+		t.Fatal("local Tailcat dial failed")
 	}
 	defer func() { _ = conn.Close() }()
 	if _, err := io.WriteString(conn, msg); err != nil {
@@ -169,30 +192,34 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 	}
 }
 
-func localDERPServerDir(t *testing.T) string {
+func localDERPServerDir(t *testing.T, via bool) string {
 	t.Helper()
 	dir := t.TempDir()
-	for {
-		creds, err := newCredentials()
-		if err != nil {
-			t.Fatal(err)
-		}
-		serverKey, err := parseNodeKey(creds.ServerKey)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Tailcat fills the final 80 address bits from the public key.
-		// Tailscale rejects TCP listeners whose address falls in its 4via6 range.
-		ip := tsaddr.TailscaleULARange().Addr().As16()
-		copy(ip[6:], serverKey.Public().AppendTo(nil))
-		if tsaddr.TailscaleViaRange().Contains(netip.AddrFrom16(ip)) {
-			continue
-		}
-		if err := saveCredentials(dir, creds); err != nil {
-			t.Fatal(err)
-		}
-		return dir
+	creds, err := newCredentials()
+	if err != nil {
+		t.Fatal(err)
 	}
+	// These synthetic X25519 keys exercise both address classes without
+	// relying on the random chance of a 4via6 collision.
+	raw := [32]byte{0: 8, 31: 64}
+	if via {
+		raw = [32]byte{0: 0x30, 1: 0x49, 2: 0x07, 31: 64}
+	}
+	creds.ServerKey = string(hex.AppendEncode([]byte("privkey:"), raw[:]))
+	serverKey, err := parseNodeKey(creds.ServerKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Tailcat fills the final 80 address bits from the public key.
+	ip := tsaddr.TailscaleULARange().Addr().As16()
+	copy(ip[6:], serverKey.Public().AppendTo(nil))
+	if tsaddr.TailscaleViaRange().Contains(netip.AddrFrom16(ip)) != via {
+		t.Fatal("test key produced an unexpected address class")
+	}
+	if err := saveCredentials(dir, creds); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 func TestNewWithOptionsRejectsInvalidDERPMapURL(t *testing.T) {

@@ -1,0 +1,120 @@
+{
+  "generatedAt": "2026-12-11T04:13:37Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 3 个桌面端 UI 文件变更，已编排 2 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/internal/cue/opener.go",
+    "app/desktop/internal/cue/opener_reveal_unix.go",
+    "app/desktop/internal/cue/opener_reveal_windows.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "动作提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "接收进度提示",
+      "reason": "检测到对应浮窗实现变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.502006995,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-initial.png",
+          "name": "initial",
+          "caption": "动作提示 · 初始态",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "动作提示 · 交互后",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 cue 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "动作提示 · 初始态",
+          "target": "cue-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "观察动作胶囊，悬停检查主次动作和关闭按钮的反馈",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察浮窗反馈",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "动作提示 · 交互后",
+          "target": "cue-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.2373932989999998,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-initial.png",
+          "name": "initial",
+          "caption": "接收进度提示 · 初始态",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 receive-cue 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "接收进度提示 · 初始态",
+          "target": "receive-cue-light-01-initial.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

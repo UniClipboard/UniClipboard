@@ -1046,6 +1046,7 @@ class IosStablePromotionE2ETests(unittest.TestCase):
                 "previous_live_tag": "ios/v3.3.0-build.233",
                 "initial_release": False,
                 "fixture": True,
+                "workflow_run_id": self.env.get("GITHUB_RUN_ID", "").strip(),
             }),
             encoding="utf-8",
         )

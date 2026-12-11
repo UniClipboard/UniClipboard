@@ -66,6 +66,7 @@ paths:
   - .github/workflows/submit-ios-appstore.yml
   - .github/workflows/mirror-gitcode.yml
   - .github/workflows/prepare-release.yml
+  - .github/workflows/daily-alpha.yml
   - .github/workflows/release-on-merge.yml
   - .github/workflows/release-checks.yml
   - .github/workflows/repo-docs-check.yml
@@ -265,6 +266,31 @@ Android stable tag to retry without republishing the Android release.
 Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
 The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing Markdown. For `mobile`, it generates the Android changelog, and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job; that job replaces the finalized checkpoint before `publish` runs. It checks the list of edited files, rejects placeholders, and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
+
+**Daily Alpha releases** (`.github/workflows/daily-alpha.yml`) runs on the
+default branch at 01:00 UTC+08:00. It checks Desktop, iOS, and Android
+independently against the source tag of each product's highest published
+numbered GitHub Release. It skips a product when the source diff contains no
+production inputs for that product. Shared Engine changes affect all three.
+Shared Expo and binding changes affect both mobile products. Host-specific
+source, native modules, and platform-specific Expo variants affect their own
+product. Documentation, tests, release metadata, and CI orchestration do not
+trigger a daily Alpha.
+
+After a Stable release, the daily workflow advances the minor version and
+sets the patch to zero. Desktop starts at build 1 for an unused version.
+Android and iOS each keep their own increasing build number across version
+changes. After an Alpha, the workflow keeps the version and allocates the next
+unused build. Published, reserved, and already prepared identities constrain
+the allocation. An open release PR or an active delivery for a product defers
+that product's daily release.
+
+Daily Alpha uses the same release PR and merge dispatch as manual preparation.
+The repository bot requests a merge at the exact prepared head after **PR
+checks** and **Release checks** pass. Failed checks or a changed head stop the
+automatic merge. GitHub's branch rules still apply. Desktop follows its joint
+CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
+and iOS follows its TestFlight and GitHub delivery flow.
 
 When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit. It runs `make relay-upgrade-e2e` on that commit before dispatch. The check compares published SQLite schema steps with release fingerprints, then verifies a fresh profile and two upgrade profiles through route exchange and offline Relay delivery. After the check passes, the workflow dispatches the matching release workflow(s) and deletes the merged release branch:
 
@@ -582,7 +608,7 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | Called by PR checks for pull requests and merge groups. Also runs after pushes to `main`. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `daily-alpha` / `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `daily_alpha.py`, `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
 A portable CLI or service change runs production headless E2E through PR checks. A platform-specific change also builds and smoke-tests the CLI and service on both architectures of the selected platform. The classifier checks old and new source constraints for deletions and changes. Go dependency files, unclear platform constraints, and CLI build, packaging, or release tooling select a complete package set, including the release and joint acceptance suites. PR checks upload that package set as `cli-npm-pr-validation`. Use a standalone Build CLI run for a `cli-npm-candidate` artifact that the Desktop lock tool can acquire. PR checks cancel superseded runs and their called workflows.
 
@@ -658,6 +684,13 @@ shasum -a 256 -c SHA256SUMS
 ```
 
 The report records source hashes, process observations and assertions. Acceptance keeps no installed package or binary archive. The GitHub command fixture verifies orchestration order and exact-byte recovery; it does not verify real GitHub API behavior.
+
+Replay the daily Alpha decision and PR merge gate with a local Git repository
+and GitHub command fixture. The command writes a JSON receipt.
+
+```sh
+python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
+```
 
 ## Gaps
 

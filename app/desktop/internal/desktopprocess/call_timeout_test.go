@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -47,5 +48,58 @@ func TestCallBoundsBlockedDial(t *testing.T) {
 				t.Fatalf("Call took %v while dial was blocked, want <= %v", elapsed, tt.wantWithin)
 			}
 		})
+	}
+}
+
+func TestProbeReturnsCallDeadlineWhenStalledPeerCloses(t *testing.T) {
+	previousTimeout := roleCallTimeout
+	roleCallTimeout = 100 * time.Millisecond
+	defer func() { roleCallTimeout = previousTimeout }()
+
+	dir := t.TempDir()
+	info, err := identity(dir, GUI)
+	if err != nil {
+		t.Fatalf("identity: %v", err)
+	}
+	root, err := runtimeDir(info.Profile)
+	if err != nil {
+		t.Fatalf("runtimeDir: %v", err)
+	}
+	ln, err := listen(root, GUI)
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	release := make(chan struct{})
+	defer close(release)
+	var accepts atomic.Int32
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			accepts.Add(1)
+			go func() {
+				defer conn.Close()
+				<-release
+			}()
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	started := time.Now()
+	_, err = Probe(ctx, dir, GUI)
+	elapsed := time.Since(started)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Probe error = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("Probe took %v, want one bounded attempt", elapsed)
+	}
+	if got := accepts.Load(); got != 1 {
+		t.Fatalf("Probe made %d connection attempts, want 1", got)
 	}
 }

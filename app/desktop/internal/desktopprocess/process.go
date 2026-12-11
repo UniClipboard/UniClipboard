@@ -560,11 +560,11 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return true, errors.New("desktop IPC payload too large")
 	}
 	if err := json.NewEncoder(conn).Encode(request{Identity: info, Command: command, Payload: raw}); err != nil {
-		return true, err
+		return true, connIOError(ctx, deadline, err)
 	}
 	var reply response
 	if err := json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&reply); err != nil {
-		return true, err
+		return true, connIOError(ctx, deadline, err)
 	}
 	if !sameIdentity(info, reply.Identity) || reply.Identity.PID != peerPID {
 		if reply.Identity.Profile == info.Profile && reply.Identity.Role == info.Role && samePath(reply.Identity.BinaryPath, info.BinaryPath) && reply.Identity.BinarySHA256 != info.BinarySHA256 && reply.Identity.PID == peerPID {
@@ -582,6 +582,23 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return true, json.Unmarshal(reply.Result, result)
 	}
 	return true, nil
+}
+
+// connIOError reports the call deadline or cancellation instead of the
+// connection error it caused. The AfterFunc that closes a stalled connection
+// makes reads return net.ErrClosed; surfacing the context error prevents Probe
+// from treating that expiration as a transient peer close and retrying.
+func connIOError(ctx context.Context, deadline time.Time, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	// The connection deadline and the context deadline are equal. The timer
+	// goroutine that records context.DeadlineExceeded can lose the race against
+	// a read that observes the same deadline, so compare the clock as well.
+	if !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+	return err
 }
 
 func isPeerClosed(err error) bool {

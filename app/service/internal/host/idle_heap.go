@@ -15,7 +15,9 @@ const (
 	heapQuietPeriod      = 20 * time.Second
 	heapReleaseCooldown  = 25 * time.Second
 	heapReleaseFootprint = 28_000_000
-	daemonGCPercent      = 25
+	heapRetryDelay       = 5 * time.Second
+	heapRetryFootprint   = 30_000_000
+	daemonGCPercent      = 15
 )
 
 func (n *Node) startIdleHeapRelease(ctx context.Context) {
@@ -57,17 +59,23 @@ func (n *Node) releaseIdleHeap(ctx context.Context) {
 	timer.Stop()
 	var tick <-chan time.Time
 	var nextRelease time.Time
+	var retry bool
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-n.heapActivity:
+			retry = false
 			timer.Reset(max(heapQuietPeriod, time.Until(nextRelease)))
 			tick = timer.C
 		case <-tick:
 			tick = nil
 			usage := procmetrics.ReadPIDSnapshot(os.Getpid())
-			if usage.MemoryStatus != procmetrics.StatusOK || usage.MemoryFootprintBytes < heapReleaseFootprint {
+			budget := uint64(heapReleaseFootprint)
+			if retry {
+				budget = heapRetryFootprint
+			}
+			if usage.MemoryStatus != procmetrics.StatusOK || usage.MemoryFootprintBytes < budget {
 				continue
 			}
 			if !n.canReleaseHeap(ctx) {
@@ -77,6 +85,11 @@ func (n *Node) releaseIdleHeap(ctx context.Context) {
 			}
 			debug.FreeOSMemory()
 			nextRelease = time.Now().Add(heapReleaseCooldown)
+			if !retry {
+				retry = true
+				timer.Reset(heapRetryDelay)
+				tick = timer.C
+			}
 		}
 	}
 }

@@ -139,9 +139,59 @@ func (b relayBodies) read(index int) ([]byte, error) {
 	return data, nil
 }
 
+func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64, bool, error) {
+	e := b.e
+	if plan.rejection != nil {
+		return 0, true, plan.rejection
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, false, ctxErr(err)
+	}
+	// Re-verify authorization, sync switches and limits before opening parts.
+	allowed, err := e.allowedPeerOn(string(b.id), plan.peerID)
+	if err != nil || !allowed || !b.syncEnabled(plan.peerID) {
+		return 0, false, newErr(CodePermissionDenied, "peer is no longer authorized")
+	}
+	e.mu.Lock()
+	rerr := e.needRunningLocked()
+	syncSettings, lim := e.settings.Value.Sync, e.settings.Value.Limits
+	e.mu.Unlock()
+	if rerr != nil {
+		return 0, false, rerr
+	}
+	if !syncSettings.Enabled || !syncSettings.Relay.Enabled {
+		return 0, syncSettings.Enabled, newErr(CodeSyncDisabled, "sync is paused")
+	}
+	policy := e.policyOf(b.id)
+	if !plan.view.manual {
+		policy = applyBindingSendPolicy(policy, b.bindingPolicy(plan.peerID))
+	}
+	for _, part := range plan.view.set.parts {
+		if !syncAllowsPart(part, policy) {
+			return 0, false, newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
+		}
+	}
+	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
+		return 0, false, lerr
+	}
+	if crossNetworkFilesTooLarge(plan.view.set.parts, syncSettings.CrossNetworkFileMaxBytes) {
+		return 0, false, crossNetworkFileLimitError()
+	}
+	return min(plan.effectiveMax, relayMaxBytes(syncSettings.Relay)), false, nil
+}
+
 // sealRelayPayload opens the committed view before sending any wire bytes and
 // produces the signed manifest for the chosen chunk layout.
 func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {
+	params, timing, err := e.prepareRelayPayload(ctx, origin, plan, hdrBytes, chunkSize, totalChunks, false, saveChunk)
+	if err != nil {
+		return relaycrypto.Envelope{}, nil, err
+	}
+	env, err := relaycrypto.SealEnvelope(e.ident, params)
+	return env, timing, err
+}
+
+func (e *Engine) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
 	checked := time.Now()
 	// Open all parts upfront so source_changed is detected before upload starts.
 	hs := make([]io.ReadCloser, len(plan.view.set.parts))
@@ -166,7 +216,7 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 		rc, oerr := e.openPart(octx, p)
 		cancel()
 		if oerr != nil {
-			return relaycrypto.Envelope{}, nil, oerr
+			return relaycrypto.SealEnvelopeInput{}, nil, oerr
 		}
 		hs[i] = rc
 	}
@@ -176,11 +226,17 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 
 	cek := make([]byte, relaycrypto.CEKSize)
 	if _, err := rand.Read(cek); err != nil {
-		return relaycrypto.Envelope{}, nil, newErr(CodeInternal, "random key generation failed")
+		return relaycrypto.SealEnvelopeInput{}, nil, newErr(CodeInternal, "random key generation failed")
 	}
-	cc, err := relaycrypto.NewChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), plan.peerID, totalChunks)
+	var cc *relaycrypto.ChunkCipher
+	var err error
+	if shared {
+		cc, err = relaycrypto.NewSharedChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), origin, totalChunks)
+	} else {
+		cc, err = relaycrypto.NewChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), plan.peerID, totalChunks)
+	}
 	if err != nil {
-		return relaycrypto.Envelope{}, nil, err
+		return relaycrypto.SealEnvelopeInput{}, nil, err
 	}
 
 	// Build unified sequential plaintext reader: header || part[0] || ...
@@ -197,31 +253,31 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 	buf := make([]byte, chunkSize)
 	for i := 0; i < totalChunks; i++ {
 		if err := ctx.Err(); err != nil {
-			return relaycrypto.Envelope{}, nil, ctxErr(err)
+			return relaycrypto.SealEnvelopeInput{}, nil, ctxErr(err)
 		}
 		want := chunkSize
 		if rem := plainTotal - int64(i)*int64(chunkSize); rem < int64(want) {
 			want = int(rem)
 		}
 		if _, err := io.ReadFull(seq, buf[:want]); err != nil {
-			return relaycrypto.Envelope{}, nil, err
+			return relaycrypto.SealEnvelopeInput{}, nil, err
 		}
 		ct, hsum, err := cc.SealChunk(i, buf[:want])
 		if err != nil {
-			return relaycrypto.Envelope{}, nil, err
+			return relaycrypto.SealEnvelopeInput{}, nil, err
 		}
 		if err := saveChunk(i, ct); err != nil {
-			return relaycrypto.Envelope{}, nil, err
+			return relaycrypto.SealEnvelopeInput{}, nil, err
 		}
 		hashes[i] = hsum
 		totalCT += int64(len(ct))
 	}
 	if totalCT > plan.effectiveMax {
-		return relaycrypto.Envelope{}, nil, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
+		return relaycrypto.SealEnvelopeInput{}, nil, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 
 	now := time.Now()
-	env, err := relaycrypto.SealEnvelope(e.ident, relaycrypto.SealEnvelopeInput{
+	params := relaycrypto.SealEnvelopeInput{
 		RelayOrigin:          origin,
 		TransferID:           plan.clip.ID,
 		RecipientPK:          plan.peerPK,
@@ -232,10 +288,9 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 		TotalCiphertextBytes: totalCT,
 		ChunkHashes:          hashes,
 		CEK:                  cek,
-	})
-	if err != nil {
-		return relaycrypto.Envelope{}, nil, err
 	}
-
-	return env, &relayclient.CreatePreparation{Open: opened.Sub(checked), Encrypt: time.Since(opened)}, nil
+	if shared {
+		params.Version = relaycrypto.SharedVersion
+	}
+	return params, &relayclient.CreatePreparation{Open: opened.Sub(checked), Encrypt: time.Since(opened)}, nil
 }

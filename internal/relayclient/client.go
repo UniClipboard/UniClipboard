@@ -1245,11 +1245,16 @@ func (c *Client) CreateTransferDirect(ctx context.Context, mailboxID, deliveryTo
 
 // RequestChunkUploadURL issues or refreshes a short-lived presigned PUT URL for chunk index.
 func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (_ ChunkUploadGrant, err error) {
+	base := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
+	return c.requestChunkUploadURL(ctx, base, deliveryToken, index)
+}
+
+func (c *Client) requestChunkUploadURL(ctx context.Context, base, deliveryToken string, index int) (_ ChunkUploadGrant, err error) {
 	started := time.Now()
 	defer func() {
 		c.logSendStep(ctx, "upload_grant", shouldLogChunkSuccess(ctx, index), err, durationAttr("duration_us", time.Since(started)))
 	}()
-	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s/chunks/%d/upload-url", mailboxID, transferID, index)
+	path := fmt.Sprintf("%s/chunks/%d/upload-url", base, index)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, nil)
 	if err != nil {
 		return ChunkUploadGrant{}, &Error{Code: "invalid_argument"}
@@ -1277,11 +1282,16 @@ func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryT
 
 // CommitChunk notifies the relay control plane that chunk index was uploaded to S3.
 func (c *Client) CommitChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (err error) {
+	base := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
+	return c.commitChunk(ctx, base, deliveryToken, index)
+}
+
+func (c *Client) commitChunk(ctx context.Context, base, deliveryToken string, index int) (err error) {
 	started := time.Now()
 	defer func() {
 		c.logSendStep(ctx, "chunk_commit", shouldLogChunkSuccess(ctx, index), err, durationAttr("duration_us", time.Since(started)))
 	}()
-	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s/chunks/%d/commit", mailboxID, transferID, index)
+	path := fmt.Sprintf("%s/chunks/%d/commit", base, index)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, nil)
 	if err != nil {
 		return &Error{Code: "invalid_argument"}
@@ -1364,6 +1374,11 @@ func (c *Client) UploadChunk(ctx context.Context, mailboxID, deliveryToken, tran
 
 // PutChunk writes ciphertext to storage. The relay does not publish it until CommitChunk.
 func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int, ciphertext []byte, grant *ChunkUploadGrant) error {
+	base := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
+	return c.putChunk(ctx, base, deliveryToken, index, ciphertext, grant)
+}
+
+func (c *Client) putChunk(ctx context.Context, base, deliveryToken string, index int, ciphertext []byte, grant *ChunkUploadGrant) error {
 	logSuccess := shouldLogChunkSuccess(ctx, index)
 	usedCached := c.grantUsable(grant)
 	var effective ChunkUploadGrant
@@ -1372,7 +1387,7 @@ func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transfe
 		c.logSendStep(ctx, "upload_grant", logSuccess, nil)
 	} else {
 		var err error
-		effective, err = c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
+		effective, err = c.requestChunkUploadURL(ctx, base, deliveryToken, index)
 		if err != nil {
 			return err
 		}
@@ -1383,7 +1398,7 @@ func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transfe
 	if err == nil || !usedCached || !errors.As(err, &failure) || (failure.Status != http.StatusForbidden && failure.Status != http.StatusUnauthorized) {
 		return err
 	}
-	fresh, err := c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
+	fresh, err := c.requestChunkUploadURL(ctx, base, deliveryToken, index)
 	if err != nil {
 		return err
 	}

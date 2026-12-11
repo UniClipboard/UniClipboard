@@ -231,7 +231,9 @@ func (e *Engine) ListHistoryTags(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	defer release()
+	e.publishMu.RLock()
 	tags, serr := e.st.ListHistoryTags()
+	e.publishMu.RUnlock()
 	if serr != nil {
 		return nil, historyStoreErr(serr)
 	}

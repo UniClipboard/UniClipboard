@@ -233,7 +233,7 @@ func (e *Engine) claimCatchupReceive(req receiveRequest, sequencedText bool) (fu
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	key := catchupReceiveKey{peer: req.source, sequence: req.sendSeq}
-	if result := e.catchup.claimReceive(e.st, key, req.catchupID, req.view, time.Now()); result != receiveAdmitted {
+	if result := e.catchup.claimReceive(e.st, key, req.catchupID, req.view, time.Now(), e.res.SyncDedupTTL); result != receiveAdmitted {
 		return nil, result
 	}
 	return func() {

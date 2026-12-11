@@ -16,6 +16,7 @@ type opEntry struct {
 	cancel             func()      // release the submission context after all targets finish
 	markReceiveDiscard func() bool // called with Engine.mu
 	discardReceive     func()      // cancel an in-flight inbound peer receive
+	unpublished        bool        // submission preparation has reserved this operation
 	op                 Operation
 	hash               [sha256.Size]byte
 	content            *contentObj // a send holds its content until every target is final
@@ -55,7 +56,7 @@ func (t *opTable) drop(o *opEntry) {
 // and their RequestIDs are forgotten.
 func (t *opTable) prune(now time.Time, ttl time.Duration) {
 	for _, o := range t.byID {
-		if o.op.Done() && now.UnixMilli()-o.op.UpdatedAtMs > ttl.Milliseconds() {
+		if !o.unpublished && o.op.Done() && now.UnixMilli()-o.op.UpdatedAtMs > ttl.Milliseconds() {
 			t.drop(o)
 		}
 	}
@@ -65,7 +66,9 @@ func (t *opTable) prune(now time.Time, ttl time.Duration) {
 func (t *opTable) list() []Operation {
 	out := make([]Operation, 0, len(t.byID))
 	for _, o := range t.byID {
-		out = append(out, o.op.clone())
+		if !o.unpublished {
+			out = append(out, o.op.clone())
+		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].CreatedAtMs != out[j].CreatedAtMs {
@@ -96,7 +99,7 @@ func (e *Engine) newOpLocked(kind OperationKind, req RequestID, hash [sha256.Siz
 		// Make room by evicting the oldest finished operation; unfinished ones stay.
 		var oldest *opEntry
 		for _, c := range e.ops.byID {
-			if c.op.Done() && (oldest == nil || c.op.UpdatedAtMs < oldest.op.UpdatedAtMs) {
+			if !c.unpublished && c.op.Done() && (oldest == nil || c.op.UpdatedAtMs < oldest.op.UpdatedAtMs) {
 				oldest = c
 			}
 		}
@@ -106,12 +109,18 @@ func (e *Engine) newOpLocked(kind OperationKind, req RequestID, hash [sha256.Siz
 		e.ops.drop(oldest)
 	}
 	ms := now.UnixMilli()
-	o = &opEntry{hash: hash, op: Operation{ID: OperationID(e.newID()), RequestID: req, Kind: kind,
+	o = &opEntry{hash: hash, unpublished: kind == OperationSend && e.submissions[req] != nil, op: Operation{ID: OperationID(e.newID()), RequestID: req, Kind: kind,
 		CreatedAtMs: ms, UpdatedAtMs: ms, Phase: phase}}
 	e.ops.byID[o.op.ID] = o
 	e.ops.reqs[req] = o
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(o.op.ID)}}, EventOperations)
+	e.operationChangedLocked(o)
 	return o, false, nil
+}
+
+func (e *Engine) operationChangedLocked(o *opEntry) {
+	if !o.unpublished {
+		e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(o.op.ID)}}, EventOperations)
+	}
 }
 
 // updateOp changes an operation and announces it.
@@ -124,7 +133,7 @@ func (e *Engine) updateOp(id OperationID, f func(*Operation)) {
 	}
 	f(&o.op)
 	o.op.UpdatedAtMs = time.Now().UnixMilli()
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(id)}}, EventOperations)
+	e.operationChangedLocked(o)
 }
 
 // startReceiveOp registers an in-memory receive operation for an admitted peer
@@ -138,7 +147,7 @@ func (e *Engine) startReceiveOp(recv ReceiveOperation, discard func()) Operation
 	if len(e.ops.byID) >= e.res.MaxOperations {
 		var oldest *opEntry
 		for _, c := range e.ops.byID {
-			if c.op.Done() && (oldest == nil || c.op.UpdatedAtMs < oldest.op.UpdatedAtMs) {
+			if !c.unpublished && c.op.Done() && (oldest == nil || c.op.UpdatedAtMs < oldest.op.UpdatedAtMs) {
 				oldest = c
 			}
 		}
@@ -161,7 +170,7 @@ func (e *Engine) startReceiveOp(recv ReceiveOperation, discard func()) Operation
 		},
 	}
 	e.ops.byID[o.op.ID] = o
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(o.op.ID)}}, EventOperations)
+	e.operationChangedLocked(o)
 	return o.op.ID
 }
 
@@ -189,7 +198,7 @@ func (e *Engine) updateReceiveProgress(id OperationID, bytesReceived int64, part
 	o.op.UpdatedAtMs = now.UnixMilli()
 	if o.lastProgressEvent.IsZero() || now.Sub(o.lastProgressEvent) >= receiveProgressEventMinInterval || (o.op.Receive.Progress.TotalBytes > 0 && bytesReceived >= o.op.Receive.Progress.TotalBytes) {
 		o.lastProgressEvent = now
-		e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(id)}}, EventOperations)
+		e.operationChangedLocked(o)
 	}
 }
 
@@ -222,7 +231,7 @@ func (e *Engine) finishReceiveOp(id OperationID, state ReceiveState, cause error
 		}
 	}
 	o.op.UpdatedAtMs = time.Now().UnixMilli()
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(id)}}, EventOperations)
+	e.operationChangedLocked(o)
 }
 
 // DiscardReceive cancels an in-flight inbound peer receive operation. The
@@ -267,7 +276,7 @@ func (e *Engine) DiscardReceive(ctx context.Context, id OperationID) error {
 	o.op.UpdatedAtMs = time.Now().UnixMilli()
 	fn := o.discardReceive
 	o.discardReceive = nil
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(id)}}, EventOperations)
+	e.operationChangedLocked(o)
 	e.mu.Unlock()
 	if fn != nil {
 		fn()

@@ -54,9 +54,9 @@ type Engine struct {
 	defName           string
 	localDeviceInfo   DeviceInfo
 
-	use           sync.RWMutex  // held (read) by every call; Close takes it to free the store
-	ctl           chan struct{} // serializes suspend/resume
-	pluginStartMu sync.Mutex    // serializes runtime plugin activation
+	use           sync.WaitGroup // calls are admitted under mu before Close starts draining
+	ctl           chan struct{}  // serializes startup and runtime transitions
+	pluginStartMu sync.Mutex     // serializes runtime plugin activation
 
 	// Published under mu, read by the session authority without taking mu
 	// while it holds its own lock. Zero means inactive or v1 fallback.
@@ -92,10 +92,10 @@ type Engine struct {
 	sendCtx     context.Context // bounds transfers; cancelled while sync.enabled is off
 	sendCancel  context.CancelFunc
 	opWG        sync.WaitGroup
-	// commitGate orders commits against Stop/suspend: a commit holds it shared
-	// from its last context check to the end of persist+dispatch; stopRun
-	// cancels, then takes it exclusively, so nothing commits after it returns.
+	// Lock order for publication: commitGate (shared), publishMu (history
+	// readers), hist.mu (storage writers), then mu (instance state).
 	commitGate sync.RWMutex
+	publishMu  sync.RWMutex
 
 	stopped      chan struct{} // closed when teardown is complete
 	closedCh     chan struct{} // publishes closeFailure when finalization finishes
@@ -112,7 +112,6 @@ type Engine struct {
 	syncMu             sync.Mutex                  // orders writes of a record's sync summary
 	recv               []*receipt                  // the received list, oldest first
 	clipboardEcho      []clipboardEchoReceipt      // recent paired peer fingerprints, oldest first
-	recvReserved       int                         // list slots set aside for receives being stored; guarded by mu
 	recvTimer          *time.Timer
 	histTimer          *time.Timer // next expiry sweep; guarded by mu
 	obsMu              sync.Mutex  // serializes observation and application
@@ -398,15 +397,13 @@ func (e *Engine) enter(ctx context.Context) (func(), *Error) {
 	if err := ctx.Err(); err != nil {
 		return nil, ctxErr(err)
 	}
-	e.use.RLock()
 	e.mu.Lock()
-	closing := e.closing
-	e.mu.Unlock()
-	if closing {
-		e.use.RUnlock()
+	defer e.mu.Unlock()
+	if e.closing {
 		return nil, errClosed
 	}
-	return e.use.RUnlock, nil
+	e.use.Add(1)
+	return e.use.Done, nil
 }
 
 // needNetwork reports why network work cannot happen now. e.mu must be held.
@@ -445,10 +442,16 @@ func (e *Engine) Start(ctx context.Context) error {
 	if e.opts.MigrationMode {
 		return newErr(CodeInvalidState, "an offline migration session cannot start")
 	}
+	select {
+	case e.ctl <- struct{}{}:
+	case <-ctx.Done():
+		return ctxErr(ctx.Err())
+	}
 
 	e.mu.Lock()
 	if e.life != LifecycleCreated {
 		e.mu.Unlock()
+		<-e.ctl
 		return newErr(CodeInvalidState, "the engine was already started")
 	}
 	sctx, scancel := context.WithCancel(ctx)
@@ -475,6 +478,7 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.mu.Unlock()
 	}
 	close(startDone) // teardown may now proceed
+	<-e.ctl
 	if err != nil {
 		e.beginStop()
 		e.logf(slog.LevelWarn, "start failed", "code", string(asError(err).Code))
@@ -631,7 +635,9 @@ func (e *Engine) teardown() {
 	if startDone != nil {
 		<-startDone // Start may be inside the transport
 	}
+	e.ctl <- struct{}{}
 	_ = e.stopRun(context.Background())
+	<-e.ctl
 	e.opWG.Wait()
 	e.mu.Lock()
 	e.code.stop()
@@ -698,12 +704,10 @@ func (e *Engine) Close(ctx context.Context) error {
 
 func (e *Engine) finalize() {
 	<-e.stopped
-	// An activation may enter the Engine again through the host's configuration
-	// callback. Let it finish before acquiring the exclusive use lock.
+	e.notifyObservers(plugin.EventAppShutdown, "") // delivered while observers are drained below
+	e.use.Wait()                                   // calls may still need pluginStartMu to finish
 	e.pluginStartMu.Lock()
 	defer e.pluginStartMu.Unlock()
-	e.notifyObservers(plugin.EventAppShutdown, "") // delivered while observers are drained below
-	e.use.Lock()                                   // in-flight calls finish before the store goes away
 	e.mu.Lock()
 	subs := make([]*Subscription, 0, len(e.subs))
 	for s := range e.subs {
@@ -737,7 +741,6 @@ func (e *Engine) finalize() {
 		lockErr = errors.Join(lockErr, l.release())
 	}
 	lockErr = errors.Join(lockErr, e.lock.release())
-	e.use.Unlock()
 	switch {
 	case storageErr != nil && lockErr != nil:
 		e.closeFailure = "cannot confirm engine storage closure and lock release"

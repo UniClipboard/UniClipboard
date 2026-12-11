@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +23,12 @@ func (e *Engine) commitObjsLocked(objs []ObjectRef, kinds ...EventKind) {
 		for s := range e.subs {
 			s.deliver(ev)
 		}
+	}
+}
+
+func (e *Engine) submissionChangedLocked(id RequestID) {
+	if validExternalSubmissionID(id) {
+		e.commitObjsLocked([]ObjectRef{{Type: "submission", ID: string(id)}}, EventSubmissions)
 	}
 }
 
@@ -122,6 +129,7 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 		select {
 		case ev := <-s.ch:
 			s.mu.Unlock()
+			ev.Objects = slices.Clone(ev.Objects)
 			return ev, nil
 		default:
 		}

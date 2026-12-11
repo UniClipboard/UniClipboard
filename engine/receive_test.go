@@ -392,6 +392,9 @@ func TestConsecutiveSendsAndPausedPath(t *testing.T) {
 	if _, err := a.e.SetBindingSync(bg, SetBindingSyncRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
+	// The auth revision changes when a binding is paused. Wait for a session
+	// on the new revision so this exercises a connected, paused path.
+	eventually(t, "paused path reconnected", func() bool { return connected(a, b) })
 	paused := sendText(t, a, b, "paused")
 	if paused.Outcome != OutcomeFailed || len(paused.Targets) != 1 ||
 		paused.Targets[0].Error == nil || paused.Targets[0].Error.Code != CodeSyncDisabled {

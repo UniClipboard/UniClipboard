@@ -128,8 +128,11 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 			if err := receiver.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
 				t.Fatal(err)
 			}
-			// The receiver assembles one delivery at a time. Wait for both
-			// acknowledgments before checking the persisted history.
+			waitForHistoryText(t, receiver, senderID, cText, 1)
+			waitUntil(t, 5*time.Second, "receiver acknowledged only the newest delivery", func() bool { return relay.ActiveTransferCount() == 1 })
+			if err := receiver.RefreshRelay(ctx); err != nil {
+				t.Fatal(err)
+			}
 			waitUntil(t, 15*time.Second, "receiver acknowledged both deliveries", func() bool { return relay.ActiveTransferCount() == 0 })
 			waitForHistoryText(t, receiver, senderID, tc.text, 2)
 			waitForHistoryText(t, receiver, senderID, cText, 2)

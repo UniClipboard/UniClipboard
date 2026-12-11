@@ -79,6 +79,15 @@ service requests publish state on the window thread. Query and detail
 updates keep history selection and scroll position in the collection model.
 Only a measured viewport advances the thumbnail and paging windows.
 Startup, recovery, and delayed loading indicators use deadlines.
+The workspace border draws the two straight edges as rectangles and rasterizes
+only the rounded corner. An unchanged device snapshot preserves the device
+identities used by the History action dock, including on scheduled recovery.
+On macOS, the main window returns unused Go heap pages when no detail reads
+remain, ten seconds have passed since the last History paint or image preview
+read, and the backed heap reaches 32 MiB. The existing wake scheduler handles
+this one-shot deadline. A paint can restore GPU textures without changing any
+history records. The background collection preserves the preview cache.
+See the [Desktop memory check](desktop-benchmark.md#macos-desktop-idle-memory-gate).
 The upgrade to mygo 1.0 changes the Linux backend to GTK 4.14 or later.
 Window chrome and the Wayland dismissal backdrop use GTK4. X11 and Wayland
 require separate native acceptance.
@@ -403,9 +412,12 @@ phase boundaries; a running codec/resize call is not preempted. Selected streami
 previews retain full dimensions and encoded reconstruction bytes within
 32 MiB. An offset GIF frame generates a full-size PNG for reconstruction.
 For a selected
-original, a valid local response length up to 32 MiB reserves its encoded buffer
-once, and a fixed 64 KiB copy buffer bounds individual read requests. Unknown or over-limit
-lengths keep the bounded fallback. The actual byte limiter and raster check stay
+original, a fixed 64 KiB copy buffer bounds individual read requests when the
+response supplies a valid length. On macOS, PNG originals with a length hint
+from 2 to 32 MiB use a read-only mapping of an unlinked private file for
+reconstruction bytes. The bitmap owns that mapping until collection. Other
+originals reserve their known buffer size once. Unknown or over-limit lengths
+keep the bounded fallback. The actual byte limiter and raster check stay
 authoritative when a hint is inaccurate. Neighbor thumbnails keep their streaming
 path. See the [image implementation receipt](../exec/desktop-image-memory.md) and
 [independent quick-panel receipt](../exec/quick-panel-memory.md).

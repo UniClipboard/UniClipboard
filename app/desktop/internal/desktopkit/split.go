@@ -981,18 +981,23 @@ func drawWorkspaceFrameBorder(pt *ui.Painter, rc ui.Rect, radius float32, border
 	if rc.W <= 0 || rc.H <= 0 {
 		return
 	}
-	r := min(radius, min(rc.W, rc.H))
-	x := rc.X + 0.5
-	topY := rc.Y + 0.5
-	arcR := max(0, r-0.5)
+	lineWidth := min(float32(1), min(rc.W, rc.H))
+	r := min(max(radius, lineWidth), min(rc.W, rc.H))
+	// A single L-shaped stroke requires a mask as large as the workspace.
+	// Use rectangles for the straight edges and rasterize just the corner.
+	pt.Fill(ui.Rect{X: rc.X, Y: rc.Y + r, W: lineWidth, H: rc.H - r}, border, 0)
+	pt.Fill(ui.Rect{X: rc.X + r, Y: rc.Y, W: rc.W - r, H: lineWidth}, border, 0)
+	if radius <= 0 {
+		pt.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: r, H: r}, border, 0)
+		return
+	}
+	x := rc.X + lineWidth/2
+	topY := rc.Y + lineWidth/2
+	arcR := r - lineWidth/2
 	const kappa = float32(0.55228475)
 	k := arcR * kappa
 	var path ui.Path
-	path.MoveTo(x, rc.Y+rc.H)
-	path.LineTo(x, topY+arcR)
-	if arcR > 0 {
-		path.CubeTo(x, topY+arcR-k, x+arcR-k, topY, x+arcR, topY)
-	}
-	path.LineTo(rc.X+rc.W, topY)
-	pt.StrokePath(&path, 1, border)
+	path.MoveTo(x, topY+arcR)
+	path.CubeTo(x, topY+arcR-k, x+arcR-k, topY, x+arcR, topY)
+	pt.StrokePath(&path, lineWidth, border)
 }

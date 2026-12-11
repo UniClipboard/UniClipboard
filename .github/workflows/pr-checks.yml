@@ -69,6 +69,7 @@ jobs:
       test: ${{ steps.classify.outputs.test }}
       headless: ${{ steps.classify.outputs.headless }}
       unicd_memory: ${{ steps.classify.outputs.unicd_memory }}
+      desktop_idle_memory: ${{ steps.classify.outputs.desktop_idle_memory }}
       desktop_e2e: ${{ steps.classify.outputs.desktop_e2e }}
       desktop_e2e_extra_cases: ${{ steps.classify.outputs.desktop_e2e_extra_cases }}
       desktop_ui: ${{ steps.classify.outputs.desktop_ui }}
@@ -341,6 +342,28 @@ jobs:
         with:
           name: unicd-memory-gate
           path: .build/bench/unicd-memory-gate
+          retention-days: 14
+
+  desktop_idle_memory:
+    name: Desktop idle memory gate (macOS ARM64)
+    needs: changes
+    if: needs.changes.outputs.desktop_idle_memory == 'true'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check visible History memory on a native window
+        run: make bench-desktop-idle-memory
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-idle-memory
+          path: .build/bench/desktop-idle-memory
           retention-days: 14
 
   desktop-e2e:

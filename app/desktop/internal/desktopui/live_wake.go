@@ -75,6 +75,9 @@ func (l *liveState) scheduleWake(d *viewState) {
 			due = l.pageRetry
 		}
 	}
+	if len(l.detailReads) == 0 && !l.previewHeapDue.IsZero() && (due.IsZero() || l.previewHeapDue.Before(due)) {
+		due = l.previewHeapDue
+	}
 	if l.foregroundLoading && !l.loadingSince.IsZero() {
 		showAt := l.loadingSince.Add(foregroundLoadingIndicatorDelay)
 		if time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {

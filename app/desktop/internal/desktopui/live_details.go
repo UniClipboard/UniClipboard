@@ -270,6 +270,9 @@ func (l *liveState) loadDetail(d *viewState) {
 			}
 			apply := func() {
 				delete(l.detailReads, id)
+				if l.trackPreviewHeap && (it.Kind == "image" || v.picture != nil) {
+					l.previewHeapDue = time.Now().Add(previewHeapQuietPeriod)
+				}
 				current, present := l.items[id]
 				if !read.obsolete && epoch == l.detailEpoch && key == d.liveQueryKey() && present && current.Revision == it.Revision && l.detailWanted(d, id) && (v.picture == nil || v.picture.matches(wantedEdge(id))) {
 					prev, hadPrev := l.details[id]

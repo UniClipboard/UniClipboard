@@ -11,6 +11,7 @@ paths:
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
+  - .github/workflows/pr-checks.yml
   - tools/ci/pr_changes.py
 ---
 # Win/Mac 桌面资源 Benchmark
@@ -121,6 +122,28 @@ success or budget failure. The paired scenario stores its own report and
 checksum manifest alongside the audit receipt. Both use synthetic data and
 run without Desktop. The paired scenario checks the clipboard sequence when
 the platform supplies it.
+
+### macOS Desktop idle memory gate
+
+Run `make bench-desktop-idle-memory` from a signed-in macOS ARM64 desktop.
+The check launches the main window over a real service with an isolated profile
+and the standard image-rich corpus. It checks a visible History row and confirms
+that the same GUI process still owns all twelve image previews and one selected
+original after sampling. The test uses the interactive build and a directory
+clipboard. It checks that the system clipboard sequence stays unchanged.
+
+The gate measures the main window process with the kernel physical footprint
+counter. It samples once per second for 108 seconds. Idle samples start after
+a 24-second warm-up and require 12 seconds without a History paint. The check
+requires at least 42 consecutive idle samples, longer than the 30-second
+history recovery interval. Each idle sample must be below 100,000,000 bytes.
+When a probe reports a new paint, the interval since the previous probe is
+treated as active because the probe retains the latest completed paint.
+The receipt records the peak during startup and the peak during later paints.
+The launch, role, window, build, and runtime diagnostics appear in the JSON receipt.
+The check runs in PR checks for Desktop and benchmark changes, including on
+merge-group candidates. CI uploads the receipt and runtime samples on failure
+as well as success.
 
 ## 不变量
 

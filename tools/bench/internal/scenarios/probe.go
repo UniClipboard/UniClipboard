@@ -23,11 +23,14 @@ type probeRuntimeRow struct {
 	NumGC        uint64  `json:"num_gc"`
 	Goroutines   uint64  `json:"goroutines"`
 	Cache        *struct {
-		Entries           int `json:"entries"`
-		MetadataItems     int `json:"metadata_items"`
-		Details           int `json:"details"`
-		ImageOwners       int `json:"image_owners"`
-		SelectedOriginals int `json:"selected_originals"`
+		Entries           int   `json:"entries"`
+		MetadataItems     int   `json:"metadata_items"`
+		Details           int   `json:"details"`
+		DetailReads       int   `json:"detail_reads"`
+		ImageOwners       int   `json:"image_owners"`
+		ReleasedImages    int   `json:"released_images"`
+		LastHistoryPaint  int64 `json:"last_history_paint_unix_ms"`
+		SelectedOriginals int   `json:"selected_originals"`
 	} `json:"cache,omitempty"`
 }
 

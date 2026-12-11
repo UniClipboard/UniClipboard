@@ -153,7 +153,7 @@ BENCH_REPS ?= 3
 VM ?= Windows 11
 BENCH_ARCH ?= arm64
 
-.PHONY: bench-mac bench-unicd-image bench-unicd-memory-gate bench-win-vm bench-compare bench-html
+.PHONY: bench-mac bench-unicd-image bench-unicd-memory-gate bench-desktop-idle-memory bench-win-vm bench-compare bench-html
 bench-mac:
 	go run ./tools/bench/cmd/unic-bench run \
 		--suite "$(BENCH_SUITE)" \
@@ -179,6 +179,10 @@ bench-unicd-memory-gate:
 		CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$$bin_dir/" ./app/service/cmd/unic ./app/service/cmd/unicd; \
 		go run ./tools/bench/cmd/unicd-memory-gate --bin-dir "$$bin_dir" \
 			--output "$(or $(BENCH_OUT),.build/bench/unicd-memory-gate)"
+
+bench-desktop-idle-memory:
+	UNIC_DESKTOP_IDLE_MEMORY_OUT="$(abspath $(or $(BENCH_OUT),.build/bench/desktop-idle-memory))" TMPDIR=/private/tmp \
+		go test ./tools/bench/internal/scenarios -run '^TestNativeDesktopIdleMemory$$' -count=1 -v
 
 bench-win-vm:
 	python3 tools/bench/vm/run_parallels.py \

@@ -10,6 +10,7 @@ import (
 	"image"
 	"io"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -72,7 +73,11 @@ func (s *Desktop) SetTextClipboard(copyText func(string) error) {
 func (s *Desktop) View() {
 	c := ui.Current()
 	d := s.d
+	d.live.trackPreviewHeap = runtime.GOOS == "darwin"
 	d.view().DrawOver(func(_ *ui.Painter, _ ui.Rect) {
+		if d.page == "history" && d.live.loaded {
+			d.live.noteHistoryPaint(d, time.Now())
+		}
 		if s.firstHistoryFrame != nil && d.page == "history" && d.live.connected && s.HistoryReady() &&
 			d.live.displayedKey == d.liveQueryKey() && !c.WindowHidden().Peek() {
 			ready := s.firstHistoryFrame
@@ -213,6 +218,9 @@ type liveState struct {
 	detailEpoch                                uint64
 	detailWindow                               []string
 	detailReads                                map[string]*detailRead
+	trackPreviewHeap                           bool
+	previewHeapDue                             time.Time
+	lastHistoryPaint                           time.Time
 	loadGeneration                             uint64
 	catalogueKey, countKey, sidebarCountKey    string
 	catalogueBaseSerial                        uint64
@@ -406,6 +414,7 @@ drained:
 		l.loadHistory(d, false)
 	}
 	l.loadDetail(d)
+	l.releasePreviewHeap()
 	// Pairing codes are created only while the invitation page is visible and no inline approval has taken over.
 	if d.page == "devices" && d.deviceTask == "invite" && d.matchingInlinePending() == nil && l.pairingBackend != "" {
 		if d.inviteMode != "ticket" && !l.busy && ((l.code.Code == "" && !l.codeAttempted) || (l.code.Code != "" && time.Now().UnixMilli() >= l.code.ExpiresAtMs)) {
@@ -862,7 +871,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					previousName = d.devices[0].name
 				}
 				localInfo := localDeviceInfo()
-				d.devices = []device{{id: "local", name: status.Name, deviceID: status.ID, icon: deviceKindIcon(&localInfo), deviceInfo: &localInfo, online: true}}
+				devices := []device{{id: "local", name: status.Name, deviceID: status.ID, icon: deviceKindIcon(&localInfo), deviceInfo: &localInfo, online: true}}
 				if d.deviceName == "" || d.deviceName == previousName {
 					d.deviceName = status.Name
 				}
@@ -893,7 +902,12 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						})
 						continue
 					}
-					d.devices = append(d.devices, projectLivePeer(p, implByID))
+					devices = append(devices, projectLivePeer(p, implByID))
+				}
+				// Preserve row identity during reconciliation of an unchanged
+				// catalogue. The action dock tracks that identity.
+				if !reflect.DeepEqual(d.devices, devices) {
+					d.devices = devices
 				}
 				l.suggestionSourcesRevision++
 				d.pending = nil

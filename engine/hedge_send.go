@@ -13,11 +13,10 @@ import (
 )
 
 const (
-	hedgeSilence        = 450 * time.Millisecond
-	hedgeP2PReserve     = time.Second
-	hedgeDeadline       = 12 * time.Second
-	maxOnlineRelaySends = 4
-	maxHedgeQueries     = 6
+	hedgeSilence    = 450 * time.Millisecond
+	hedgeP2PReserve = time.Second
+	hedgeDeadline   = 12 * time.Second
+	maxHedgeQueries = 6
 )
 
 type hedgeBridge interface {
@@ -45,32 +44,22 @@ func (b *peerProcBackend) hedgeAuthorized(s session) bool {
 	if !ok || !bridge.HedgeAvailable(s.peerID, s.conn) || !b.syncEnabled(s.peerID) {
 		return false
 	}
-	b.am.Lock()
-	current := b.sess[s.conn]
-	active := current != nil && current.connected && current.ended.IsZero() && current.peerID == s.peerID && current.trustRev == s.trustRev
-	b.am.Unlock()
+	current := b.authority.session(s.conn)
+	active := current.active() && current.peerID == s.peerID && current.trustRev == s.trustRev
 	rev, trusted := b.trustRevision(s.peerID)
-	b.e.mu.Lock()
-	enabled := b.e.life == LifecycleRunning && b.e.runtime == RuntimeActive && b.e.settings.Value.Sync.Enabled
-	b.e.mu.Unlock()
+	enabled := b.sendHost.trafficEnabled()
 	return enabled && active && trusted && rev == s.trustRev
 }
 
 func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeControl) {
-	b.am.Lock()
-	cur := b.sess[conn]
-	var s session
-	if cur != nil {
-		s = *cur
-	}
-	b.am.Unlock()
+	s := b.authority.session(conn)
 	if s.peerID != peer || !b.hedgeAuthorized(s) {
 		return
 	}
 	id := hedgeIdentity{peer, msg.ID}
 	if msg.State == "query" {
 		bridge := b.pb.(hedgeBridge)
-		msg.State = b.e.hedgeResult(id, msg.View)
+		msg.State = b.sendHost.hedgeResult(id, msg.View)
 		if b.hedgeAuthorized(s) {
 			bridge.SendHedgeControl(peer, conn, msg)
 		}
@@ -97,26 +86,6 @@ func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeCo
 	}
 }
 
-func (e *Engine) startOnlineRelaySend(c *contentObj) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.onlineRelaySends >= maxOnlineRelaySends {
-		return false
-	}
-	e.onlineRelaySends++
-	e.cs.mu.Lock()
-	c.refs++
-	e.cs.mu.Unlock()
-	return true
-}
-
-func (e *Engine) finishOnlineRelaySend(c *contentObj) {
-	e.cs.unref(c)
-	e.mu.Lock()
-	e.onlineRelaySends--
-	e.mu.Unlock()
-}
-
 type hedgeP2PResult struct {
 	stage string
 	err   error
@@ -124,17 +93,17 @@ type hedgeP2PResult struct {
 
 func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispatcher, h backendHost, initial session,
 	v backendView, clip rpc.Clip, k targetKey, queued time.Time, sendLog *peerSendLog) (DiagnosticResult, Code, bool) {
-	e := b.e
+	relay := b.relaySend.outbound
 	bridge, ok := b.pb.(hedgeBridge)
 	m := b.wireClipOf(v)
 	if !ok || !m.HedgeEligible() || !b.hedgeAuthorized(initial) {
 		return "", "", false
 	}
 	plan, eligible := b.relayPlanForPeer(v, initial.peerID)
-	if !eligible || plan.view.set.hash != v.set.hash || !e.startOnlineRelaySend(v.set.c) {
+	if !eligible || plan.view.set.hash != v.set.hash || !relay.acquireOnlineSend(v.set.c) {
 		return "", "", false
 	}
-	defer e.finishOnlineRelaySend(v.set.c)
+	defer relay.releaseOnlineSend(v.set.c)
 	plan.clip.Hedged = true
 	view := plan.clip.HedgeView()
 	id := hedgeIdentity{initial.peerID, clip.WireID}
@@ -214,10 +183,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 		if state == TargetDiscarded {
 			return "discarded", "", true
 		}
-		e.mu.Lock()
-		fe := e.sendFailure(err)
-		e.mu.Unlock()
-		result, code := diagnosticOutcome(fe)
+		result, code := b.sendHost.classifyFailure(err)
 		return result, code, true
 	}
 	lead := time.NewTimer(hedgeSilence)
@@ -361,9 +327,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 
 func (b *peerProcBackend) peerDeliveryAuthorized(s session) bool {
 	rev, ok := b.trustRevision(s.peerID)
-	b.e.mu.Lock()
-	enabled := b.e.life == LifecycleRunning && b.e.runtime == RuntimeActive && b.e.settings.Value.Sync.Enabled
-	b.e.mu.Unlock()
+	enabled := b.sendHost.trafficEnabled()
 	return enabled && ok && rev == s.trustRev && b.syncEnabled(s.peerID)
 }
 

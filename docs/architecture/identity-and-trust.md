@@ -1,6 +1,9 @@
 ---
 paths:
   - engine/peerauth.go
+  - engine/peer_authority_host.go
+  - engine/peersend.go
+  - engine/relay_state.go
   - engine/reconnect_catchup.go
   - engine/relay.go
   - engine/relay_fleet.go
@@ -63,7 +66,7 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 - **设备与关联**：`devices` 一行一台设备（`pending`/`trusted`/`revoked` 墓碑）；`device_bindings` 一行一条“设备×后端实例”路径（`pending`/`authorized` + 独立 `sync_enabled` 总开关 + 按 `text`/`images`/`files` 分方向的自动化同步/接收策略 `policy`，默认全 `bidirectional`）。握手通过（`recordPeer`）只会建立 `pending` 设备与 `pending` 关联；待批准设备上限 64（`tailcat_host.go`，仅限新设备与回流的墓碑；超限 `CheckPeer` 返回 reject，此时配对码/票据已被消耗）。有效权限 = 设备 `trusted` ∧ 关联 `authorized`（`allowedPeerOn`、`trustRevision`）。单路径 `policy` 仅在后端实例策略范围内收紧自动同步发送与接收，用户显式手动发送忽略该自动化策略；修改 `policy` 只递增 `revision`（CAS）不递增 `auth_revision`，不断开既有会话也不取消在途传输，仅影响之后新开始的传输。
 - **Approval**: `TrustDevice` requires the user-checked fingerprint and returns `identity_mismatch` on mismatch. It does not authorize a binding. The service host's `Node.Approve` calls `ApproveDevice` with the fingerprint, device revision and complete pending binding ID/revision set. One SQLite transaction checks that set before trusting the device and authorizing all bindings. Added, removed, revised or changed bindings invalidate the whole approval. An already trusted device still requires a fingerprint check for new bindings.
 - **Signed Relay profile**. Engine signs the origin, mailbox and delivery token for a specific trusted peer when both sessions negotiate multi-origin support. The receiving Engine verifies the profile using the paired device key and checks that the mailbox derives from that key and origin. The [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile) defines the signature.
-- **撤销**：`RemoveBinding` 只撤一条路径；`UnpairDevice` 一个事务内置 `revoked` 并删除全部关联，事务提交后另行丢弃该设备的担保（`DropIntroducer`，非原子，错误被忽略）。桌面 reject 等价于 unpair（留墓碑），被拒设备再拨入会以 `pending` 回来并占用名额。已有会话在 `PeerEvent`/状态屏障（`pruneSessions`）里按信任修订失效。被撤销设备再次出现只回到 `pending`，需重新批准。`store.AddBinding` 在 `remote_context` 变化时会把关联重置为 `pending`，但当前唯一调用路径（`recordPeer`）总是传空上下文，此路径不会触发。
+- **撤销**：`RemoveBinding` 只撤一条路径；`UnpairDevice` 一个事务内置 `revoked` 并删除全部关联，事务提交后另行丢弃该设备的担保（`DropIntroducer`，非原子，错误被忽略）。桌面 reject 等价于 unpair（留墓碑），被拒设备再拨入会以 `pending` 回来并占用名额。已有会话在 `PeerEvent`/状态屏障（`peerAuthorityState.confirmState`）里按信任修订失效。被撤销设备再次出现只回到 `pending`，需重新批准。`store.AddBinding` 在 `remote_context` 变化时会把关联重置为 `pending`，但当前唯一调用路径（`recordPeer`）总是传空上下文，此路径不会触发。
 - **指纹**：`identity.Fingerprint(a, b)`，两端公钥按字节排序，对 `"unic/fingerprint/v1\x00"‖a‖b` 做 SHA-256 取前 16 字节，显示为 8 组 4 位大写十六进制，双方各自计算；比对时忽略空白与大小写。DeviceID 为 `SHA-256("unic/device-id/v1\x00"‖公钥)` 前 16 字节的小写 base32（26 字符）。
 - **Pairing code**: `CreatePairingCode` registers a ticket through rendezvous `/v1/web-pairings` and returns a one-use `NNN-NNN` code valid for at most 300 seconds. `rendezvous_url` selects the endpoint; `app/service/internal/host/node.go` applies `UNIC_RENDEZVOUS_URL` only when the saved setting is empty. Only one ticket is active; a new ticket replaces and consumes the previous code. `JoinByCode` resolves a `unic-pair` ticket containing the issuer public key, backend descriptor and 128-bit token. It connects through the issuing backend instance and requires the expected DeviceID. The token is not sent; PairProof uses `HMAC(token, transcript)`. Successful `pairUsedBy` verification consumes the ticket and records its `ticket` provenance without granting trust. An unsupported backend returns `unsupported` without a tailcat fallback.
 - **Ticket kinds in rendezvous**: the same code service holds `unic-pair` tickets (device pairing) and `uc-web-try` tickets (temporary transfer with the browser page, 0022). `unic recv` refuses a `unic-pair` code with `pairing_code`; `unic device add` refuses a `uc-web-try` code as not a unic pairing code. A temporary transfer peer has no device identity: it is never written to `devices`, has no fingerprint and gains no trust. Its address, token, code and link are secrets and follow the pairing ticket rules.
@@ -89,12 +92,13 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 | 路径 | 职责 |
 |---|---|
 | `internal/identity` | 密钥文件、DeviceID、指纹、Hello/转录/Proof、PairProof；向量见 identity-v1.json |
-| `engine/peerauth.go` | 握手状态机、attempt、会话与 `PeerEvent` 校验、`pruneSessions` |
+| `engine/peerauth.go` | Handshakes, connection attempts, session grants, and session pruning |
+| `engine/peer_authority_host.go` | Instance-scoped access to durable trust, identity, and network state |
 | `engine/pairing.go` | 票据、配对码、`JoinByCode/JoinByTicket`、`dialPeer`、配对操作 |
 | `engine/tailcat_host.go` | `recordPeer`（pending 入库）、`allowedPeerOn` |
 | `engine/devices.go` | 设备/关联 API：Trust、Authorize、SetSync、Remove、Unpair |
 | `engine/candidates.go` | 介绍：`Introduce`、候选列表、配对/忽略、重试 |
-| `engine/peerproc.go` | 向后端实例下发 peers（仅已授权）与 `Introduce` 开关 |
+| `engine/peerproc.go`, `peersend.go` | Confirmed backend state publication and per-peer send queues |
 | `internal/store/devices.go`, `candidates.go` | 设备/关联/候选表与 CAS、墓碑、上限 |
 | `internal/rendezvous` | 配对码服务客户端、票据编码 |
 | `internal/session/engine.go` | tailcat 会话层：握手搬运、介绍收发（`introduceLoop`） |
@@ -131,9 +135,49 @@ The event contains no device identity, fingerprint, binding context or pairing m
 - 密钥轮换、备份恢复、多设备共享身份未定义。
 - 待批准设备数达上限时新握手直接被拒绝（`reject`），尚无面向用户的清理提示。
 
+## Pairing state ownership
+
+The pairing component owns the local ticket offer, the code expiry timer and
+the rendezvous clients. `pairingState.client` selects the default or
+URL-specific client. `pairingState.publishCode` replaces the offer and
+starts the expiry timer under `Engine.mu`. A timer for
+an earlier offer cannot expire a replacement code. Redeeming or cancelling an
+offer uses the same local withdrawal transition. When a code announcement
+is active, the Engine publishes its withdrawal before asking the rendezvous
+service to consume the code.
+
+`PairCandidate` stores the user's pairing request and starts an immediate
+dial. During a later sweep, `candidateRetries.claim` checks the next retry
+time and advances the in-memory backoff under `Engine.mu`. The retry worker
+only dials after a claim succeeds. A successful handshake with a new device creates a pending device and
+binding through `recordPeer`. `ApproveDevice` compares
+the fingerprint and passes the device revision and complete pending binding
+revision set to the store. The store checks those revisions in the
+transaction that grants trust and authorizes the reviewed paths.
+
+## Transport state ownership
+
+The peer authority owns one-shot handshakes, session tokens, connection
+transitions, and authorization snapshots. The peer-session adapter receives
+instance-scoped trust operations and an Engine-owned network snapshot. The
+Engine coordinates durable enrollment, introduction storage, and device
+metadata writes. The authority checks the connection report sequence under
+its own lock. The peer-state publisher records the
+last confirmed backend snapshot. After the backend acknowledges a new revision,
+the authority advances the revision used by send grants and prunes invalid
+sessions in one transition. Send queues own active and pending jobs and shared
+starts under a dedicated lock. Transport jobs check current authorization
+before sending.
+
+Relay mailbox control owns client configuration and subscriptions. Relay receive
+state tracks the single active assembly slot and scan scheduling. The coordinator
+uses a shared lock to order mailbox validation, assembly admission, and shutdown.
+It reads device records and asks the Engine to check current peer authorization.
+Relay storage access covers mailbox records, routes, receipt lookup, and the fixed skipped-backlog record. Device trust and session grants remain with their owners.
+
 ## Backend callback state refresh
 
-A handshake that revives a revoked device records it as pending and queues a coalesced state refresh. It never waits for `ApplyState` from a backend callback. A single Engine-owned refresh worker drains these requests; Engine stop prevents new work and drains the worker before closing the store. Explicit unpairing, rejection and other revocations retain the synchronous state barrier. The pending handshake grants no session token or trust.
+A handshake that revives a revoked device records it as pending and queues a coalesced state refresh. It never waits for `ApplyState` from a backend callback. The peer refresh component admits one worker to drain these requests; Engine stop prevents new work and drains the worker before closing the store. Explicit unpairing, rejection and other revocations retain the synchronous state barrier. The pending handshake grants no session token or trust.
 
 ## Device connection refresh
 
@@ -163,7 +207,10 @@ Engine allocates a durable runtime generation before starting built-in peer sess
 
 The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).
 
-A compatible session can start the [clipboard catch-up exchange](../contracts/sync-backend-contract.md#clipboard-catch-up-on-reconnect) after the binding has recorded a previous authenticated session. Engine binds a response to the authorized request and checks that both the session and the original candidate authorization remain current before sending.
+A compatible session can start the [clipboard catch-up exchange](../contracts/sync-backend-contract.md#clipboard-catch-up-on-reconnect) after the binding has recorded a previous authenticated session. The adapter
+checks the current session grant and hands the typed request to the Engine
+catch-up capability. Engine binds a response to the authorized request and
+rechecks the session and candidate before sending.
 
 The selected authenticated session owns Relay profile announcements and withdrawals for its peer. A withdrawal removes that peer's cached Relay route and any pending profile update. The existing device binding continues to authorize P2P delivery. See the [Relay profile contract](../contracts/hybrid-relay-contract.md#31-信箱标识与路由交换relay_profile).
 

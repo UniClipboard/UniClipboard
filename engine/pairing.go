@@ -19,36 +19,115 @@ import (
 // pairTimeout bounds one pairing attempt (dial plus handshake).
 const pairTimeout = 45 * time.Second
 
-// codeTimer tracks the pairing code this device shows, only to announce its
-// expiry; the ticket it stands for is e.tix.
-type codeTimer struct {
-	gen     uint64
-	active  bool
-	expires time.Time
-	timer   *time.Timer
+// pairingState owns the local ticket offer, its code announcement, and the
+// rendezvous clients used for pairing. Engine.mu guards it.
+type pairingState struct {
+	offer         *liveTicket
+	codeTimer     *time.Timer
+	codeExpires   time.Time
+	codeActive    bool
+	generation    uint64
+	defaultClient *rendezvous.Client
+	customClient  *rendezvous.Client
 }
 
-func (c *codeTimer) stop() {
-	if c.timer != nil {
-		c.timer.Stop()
-		c.timer = nil
+func newPairingState(client *rendezvous.Client) pairingState {
+	if client == nil {
+		client = rendezvous.NewWithURL("")
+	}
+	return pairingState{defaultClient: client}
+}
+
+func (p *pairingState) client(url string) *rendezvous.Client {
+	if url == "" {
+		return p.defaultClient
+	}
+	if p.customClient == nil || p.customClient.URL != url {
+		p.customClient = rendezvous.NewWithURL(url)
+	}
+	return p.customClient
+}
+
+func (p *pairingState) replace(offer *liveTicket) (previous *liveTicket) {
+	previous, p.offer = p.offer, offer
+	return previous
+}
+
+func (p *pairingState) publishCode(offer *liveTicket, expire func(uint64)) string {
+	old := p.replace(offer)
+	p.stopTimer()
+	p.codeActive, p.codeExpires = true, offer.expires
+	p.generation++
+	generation := p.generation
+	p.codeTimer = time.AfterFunc(time.Until(offer.expires), func() { expire(generation) })
+	if old != nil {
+		return old.code
+	}
+	return ""
+}
+
+func (p *pairingState) expireCode(generation uint64) bool {
+	if generation != p.generation || !p.codeActive {
+		return false
+	}
+	p.codeActive = false
+	return true
+}
+
+func (p *pairingState) stopTimer() {
+	if p.codeTimer != nil {
+		p.codeTimer.Stop()
+		p.codeTimer = nil
 	}
 }
 
-func (c *codeTimer) clear() { c.stop(); c.active = false; c.gen++ }
+func (p *pairingState) withdraw() (code string, wasActive bool) {
+	if old := p.replace(nil); old != nil {
+		code = old.code
+	}
+	if p.codeActive {
+		p.stopTimer()
+		p.codeActive = false
+		p.generation++
+		return code, true
+	}
+	return code, false
+}
 
-func (c *codeTimer) state(now time.Time) PairingCodeState {
-	if c.active && now.Before(c.expires) {
-		return PairingCodeState{Active: true, ExpiresAtMs: c.expires.UnixMilli()}
+func (p *pairingState) codeState(now time.Time) PairingCodeState {
+	if p.codeActive && now.Before(p.codeExpires) {
+		return PairingCodeState{Active: true, ExpiresAtMs: p.codeExpires.UnixMilli()}
 	}
 	return PairingCodeState{}
+}
+
+func (p *pairingState) currentCode(now time.Time) (PairingCode, bool) {
+	offer := p.offer
+	if offer == nil || offer.code == "" || !now.Before(offer.expires) {
+		return PairingCode{}, false
+	}
+	return PairingCode{Code: offer.code, ExpiresAtMs: offer.expires.UnixMilli()}, true
+}
+
+func (p *pairingState) currentTicket(backend PluginID, now time.Time) (SensitiveTicket, bool) {
+	offer := p.offer
+	if offer == nil || offer.backend != backend || !now.Before(offer.expires) {
+		return SensitiveTicket{}, false
+	}
+	return SensitiveTicket{Ticket: offer.text, ExpiresAtMs: offer.expires.UnixMilli()}, true
+}
+
+func (p *pairingState) matchesProof(backend PluginID, transcript [32]byte, proof []byte, now time.Time) bool {
+	offer := p.offer
+	return offer != nil && offer.backend == backend && now.Before(offer.expires) &&
+		identity.VerifyPairProof(offer.tok, transcript, proof) == nil
 }
 
 // callCtx ends when either ctx or the session layer's run ends, so that a
 // suspend or stop does not leave a call waiting on the network.
 func (e *Engine) callCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	e.mu.Lock()
-	rc := e.runCtx
+	rc := e.lifecycle.runCtx
 	e.mu.Unlock()
 	c, cancel := context.WithCancel(ctx)
 	if rc == nil {
@@ -100,14 +179,7 @@ type liveTicket struct {
 func (e *Engine) rv() *rendezvous.Client {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	u := strings.TrimRight(e.settings.Value.RendezvousURL, "/")
-	if u == "" {
-		return e.rvDefault
-	}
-	if e.rvCache == nil || e.rvCache.URL != u {
-		e.rvCache = rendezvous.NewWithURL(u)
-	}
-	return e.rvCache
+	return e.pairing.client(strings.TrimRight(e.settings.value.RendezvousURL, "/"))
 }
 
 // consumeCode tells the code service a code is used up. Best effort, in the
@@ -118,15 +190,15 @@ func (e *Engine) consumeCode(code string) {
 	}
 	rv := e.rv()
 	e.mu.Lock()
-	if e.closing {
+	if e.lifecycle.closing {
 		e.mu.Unlock()
 		return
 	}
-	parent := e.runCtx
-	e.opWG.Add(1)
+	parent := e.lifecycle.runCtx
+	e.lifecycle.opWG.Add(1)
 	e.mu.Unlock()
 	go func() {
-		defer e.opWG.Done()
+		defer e.lifecycle.opWG.Done()
 		if parent == nil {
 			parent = context.Background()
 		}
@@ -141,17 +213,11 @@ func (e *Engine) consumeCode(code string) {
 // device. A ticket is only good on the backend that issued it.
 func (e *Engine) pairUsedBy(backend PluginID, t [32]byte, proof []byte) bool {
 	e.mu.Lock()
-	lt := e.tix
-	if lt == nil || lt.backend != backend || !time.Now().Before(lt.expires) || identity.VerifyPairProof(lt.tok, t, proof) != nil {
+	if !e.pairing.matchesProof(backend, t, proof, time.Now()) {
 		e.mu.Unlock()
 		return false
 	}
-	e.tix = nil
-	code := lt.code
-	if e.code.active {
-		e.code.clear()
-		e.commitLocked(EventPairingCode)
-	}
+	code := e.withdrawPairingOfferLocked()
 	e.mu.Unlock()
 	e.consumeCode(code)
 	return true
@@ -188,7 +254,7 @@ func (e *Engine) newTicket(ctx context.Context, backend PluginID, purpose string
 // pairingBackend finds a running out-of-process backend that can pair.
 func (e *Engine) pairingBackend(id PluginID) (*peerProcBackend, plugin.PeerPairing) {
 	e.mu.Lock()
-	ps := e.peerProcs
+	ps := e.pluginRegistry.peerBackends
 	e.mu.Unlock()
 	for _, p := range ps {
 		if p.id == id {
@@ -228,28 +294,34 @@ func (e *Engine) CreatePairingCodeVia(ctx context.Context, backend PluginID) (Pa
 		return PairingCode{}, mapNetErr(err)
 	}
 	e.mu.Lock()
-	var oldCode string
-	if e.tix != nil {
-		oldCode = e.tix.code
-	}
-	e.tix = &liveTicket{backend: backend, tok: t.Token, expires: c.Expires, code: c.Code, text: t.Text()}
-	e.code.clear()
-	e.code.active, e.code.expires = true, c.Expires
-	gen := e.code.gen
-	e.code.timer = time.AfterFunc(time.Until(c.Expires), func() {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		if e.code.gen == gen && e.code.active {
-			e.code.active = false
-			e.commitLocked(EventPairingCode)
-		}
-	})
+	oldCode := e.pairing.publishCode(
+		&liveTicket{backend: backend, tok: t.Token, expires: c.Expires, code: c.Code, text: t.Text()},
+		e.expirePairingCode,
+	)
 	e.commitLocked(EventPairingCode)
 	e.mu.Unlock()
 	if oldCode != "" {
 		e.consumeCode(oldCode)
 	}
 	return PairingCode{Code: c.Code, ExpiresAtMs: c.Expires.UnixMilli()}, nil
+}
+
+func (e *Engine) expirePairingCode(generation uint64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.pairing.expireCode(generation) {
+		e.commitLocked(EventPairingCode)
+	}
+}
+
+// withdrawPairingOfferLocked revokes the local offer before notifying the code
+// service outside Engine.mu.
+func (e *Engine) withdrawPairingOfferLocked() string {
+	code, wasActive := e.pairing.withdraw()
+	if wasActive {
+		e.commitLocked(EventPairingCode)
+	}
+	return code
 }
 
 // GetPairingCode returns the code being shown, if it is still valid.
@@ -261,11 +333,8 @@ func (e *Engine) GetPairingCode(ctx context.Context) (PairingCode, bool, error) 
 	defer release()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	t := e.tix
-	if t == nil || t.code == "" || !time.Now().Before(t.expires) {
-		return PairingCode{}, false, nil
-	}
-	return PairingCode{Code: t.code, ExpiresAtMs: t.expires.UnixMilli()}, true, nil
+	code, ok := e.pairing.currentCode(time.Now())
+	return code, ok, nil
 }
 
 // CancelPairingCode withdraws the code and its ticket. They are invalid
@@ -277,15 +346,7 @@ func (e *Engine) CancelPairingCode(ctx context.Context) error {
 	}
 	defer release()
 	e.mu.Lock()
-	var code string
-	if e.tix != nil {
-		code = e.tix.code
-		e.tix = nil
-	}
-	if e.code.active {
-		e.code.clear()
-		e.commitLocked(EventPairingCode)
-	}
+	code := e.withdrawPairingOfferLocked()
 	e.mu.Unlock()
 	e.consumeCode(code)
 	return nil
@@ -313,10 +374,9 @@ func (e *Engine) ExportPairingTicketVia(ctx context.Context, backend PluginID) (
 		e.mu.Unlock()
 		return SensitiveTicket{}, nerr
 	}
-	now := time.Now()
-	if t := e.tix; t != nil && t.backend == backend && now.Before(t.expires) {
-		defer e.mu.Unlock()
-		return SensitiveTicket{Ticket: t.text, ExpiresAtMs: t.expires.UnixMilli()}, nil
+	if current, ok := e.pairing.currentTicket(backend, time.Now()); ok {
+		e.mu.Unlock()
+		return current, nil
 	}
 	e.mu.Unlock()
 	t, nerr := e.newTicket(ctx, backend, rpc.AddressExport)
@@ -326,8 +386,9 @@ func (e *Engine) ExportPairingTicketVia(ctx context.Context, backend PluginID) (
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	exp := time.Now().Add(rendezvous.MaxLifetime)
-	e.tix = &liveTicket{backend: backend, tok: t.Token, expires: exp, text: t.Text()}
-	return SensitiveTicket{Ticket: t.Text(), ExpiresAtMs: exp.UnixMilli()}, nil
+	text := t.Text()
+	e.pairing.replace(&liveTicket{backend: backend, tok: t.Token, expires: exp, text: text})
+	return SensitiveTicket{Ticket: text, ExpiresAtMs: exp.UnixMilli()}, nil
 }
 
 // ---- joining ----
@@ -408,11 +469,11 @@ func (e *Engine) joinVia(ctx context.Context, t rendezvous.Ticket, backend Plugi
 // dialPeer makes one explicit attempt to reach expect at addr. tok is the
 // pairing token of a ticket, or nil when the address came from an introduction.
 func (e *Engine) dialPeer(ctx context.Context, pp *peerProcBackend, pair plugin.PeerPairing, addr, expect string, tok []byte) (peerbackend.Standing, bool, error) {
-	aid, err := pp.newAttempt(addr, expect, tok)
+	aid, err := pp.authority.newAttempt(addr, expect, tok)
 	if err != nil {
 		return peerbackend.Standing{}, false, retryable(newErr(CodeUnavailable, "too many pairing attempts at once"))
 	}
-	defer pp.endAttempt(aid)
+	defer pp.authority.endAttempt(aid)
 	res, err := pair.Connect(ctx, rpc.Connect{AttemptID: aid, Address: addr, ExpectedPeerID: expect})
 	if err != nil {
 		var re *rpc.Error
@@ -467,12 +528,12 @@ func (e *Engine) startPairing(req RequestID, param string, phase Phase,
 		e.mu.Unlock()
 		return id, nil
 	}
-	id, rctx := o.op.ID, e.runCtx
-	e.opWG.Add(1)
+	id, rctx := o.op.ID, e.lifecycle.runCtx
+	e.lifecycle.opWG.Add(1)
 	e.mu.Unlock()
 
 	go func() {
-		defer e.opWG.Done()
+		defer e.lifecycle.opWG.Done()
 		ctx, cancel := context.WithTimeout(rctx, pairTimeout)
 		defer cancel()
 		st, awaiting, err := work(ctx, id)
@@ -535,7 +596,7 @@ func (e *Engine) ListOperations(ctx context.Context) ([]Operation, error) {
 // anyConnected: a live session with the device through any backend.
 func (e *Engine) anyConnected(id string) bool {
 	e.mu.Lock()
-	ps := e.peerProcs
+	ps := e.pluginRegistry.peerBackends
 	e.mu.Unlock()
 	for _, p := range ps {
 		if p.connected(id) {

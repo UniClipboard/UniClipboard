@@ -36,12 +36,12 @@ func (f fakeBuiltinPlugin) Close(context.Context) error                         
 
 func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 	e := &Engine{
-		pluginInstances: map[PluginID]plugin.Plugin{
+		pluginRegistry: pluginRegistry{instances: map[PluginID]plugin.Plugin{
 			"ext.ocr":         fakeProcPlugin{id: "ext.ocr", pid: 4242},
 			"builtin.preview": fakeBuiltinPlugin{id: "builtin.preview"},
-		},
-		perf: newPluginPerfTracker(),
+		}},
 	}
+	e.perf = e.newPluginPerfTracker()
 
 	e.RegisterHostProcess("gui", 5001)
 	e.RegisterHostProcess("tray", 5002)
@@ -85,14 +85,14 @@ func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 	}
 
 	t0 := time.Now().Add(-5500 * time.Millisecond)
-	e.perf.sample(e, t0)
+	e.perf.sampleAt(t0, true)
 
 	// Simulate 5 seconds elapsed: ext.ocr used 0.25s CPU (5% CPU), memory grew to 72 MB;
 	// builtin.preview executed for 50ms (1% CPU).
 	cpuVal = 1.25
 	memVal = 72 * 1024 * 1024
 	e.perf.recordExec("builtin.preview", 50*time.Millisecond)
-	e.perf.sample(e, t0.Add(5*time.Second))
+	e.perf.sampleAt(t0.Add(5*time.Second), true)
 
 	res, err := e.GetAuditPluginPerf(context.Background(), AuditPluginPerfQuery{Window: "1h", Runtime: "all"})
 	if err != nil {
@@ -130,5 +130,62 @@ func TestPluginPerfSamplingAndFiltering(t *testing.T) {
 	}
 	if len(procOnly.Plugins) != 1 || procOnly.Plugins[0].ID != "ext.ocr" {
 		t.Fatalf("expected only ext.ocr for runtime=proc, got %+v", procOnly.Plugins)
+	}
+}
+
+func TestPluginPerfDiscardsHostSampleAfterReplacement(t *testing.T) {
+	e := &Engine{}
+	e.perf = e.newPluginPerfTracker()
+	const oldPID, newPID = 5001, 5002
+	started, resume := make(chan struct{}), make(chan struct{})
+	waitForReplacement := false
+	e.perf.probePID = func(pid int) procmetrics.Snapshot {
+		if pid == oldPID && waitForReplacement {
+			close(started)
+			<-resume
+		}
+		return procmetrics.Snapshot{
+			CPUStatus:            procmetrics.StatusOK,
+			MemoryStatus:         procmetrics.StatusOK,
+			MemoryFootprintBytes: uint64(pid),
+		}
+	}
+	if !e.RegisterHostProcess("gui", oldPID) {
+		t.Fatal("register older process")
+	}
+	waitForReplacement = true
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		e.perf.sampleAt(time.Now(), true)
+	}()
+	defer func() {
+		close(resume)
+		<-done
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("sampler did not probe the old process")
+	}
+	registered := make(chan bool, 1)
+	go func() { registered <- e.RegisterHostProcess("gui", newPID) }()
+	select {
+	case ok := <-registered:
+		if !ok {
+			t.Fatal("register replacement process")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("replacement waited for the in-flight probe")
+	}
+	resume <- struct{}{}
+	<-done
+
+	e.perf.mu.Lock()
+	defer e.perf.mu.Unlock()
+	rec := e.perf.records["system.gui"]
+	last := rec.points[len(rec.points)-1]
+	if last.pid != newPID || !last.running || last.memoryBytes != newPID {
+		t.Fatalf("sample replaced a newer process: pid=%d running=%t bytes=%d", last.pid, last.running, last.memoryBytes)
 	}
 }

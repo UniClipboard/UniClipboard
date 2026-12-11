@@ -6,7 +6,7 @@ package engine
 // the daemon fault fixture.
 func (e *Engine) LANDirectCandidatesForE2E() int {
 	var count int
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		if b.lan != nil {
 			count += len(b.lan.candidatePeers())
 		}
@@ -17,7 +17,7 @@ func (e *Engine) LANDirectCandidatesForE2E() int {
 // LANDirectCorruptPinForE2E leaves an introduced address intact and replaces
 // its expected TLS pin with a different, well-formed pin.
 func (e *Engine) LANDirectCorruptPinForE2E() bool {
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		if b.lan != nil && b.lan.corruptPinForE2E() {
 			return true
 		}
@@ -50,7 +50,7 @@ func (l *lanCoordinator) corruptPinForE2E() bool {
 // writer after offer admission. The returned action closes that connection
 // and releases the slot. A subsequent result query can use a fresh connection.
 func (e *Engine) LANDirectHoldFileReceiptForE2E() func() {
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		if b.lan != nil {
 			if drop := b.lan.holdFileReceiptForE2E(); drop != nil {
 				return drop

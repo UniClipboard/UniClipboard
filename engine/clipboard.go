@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -123,12 +124,87 @@ type ApplyResult struct {
 
 // ---- state ----
 
+// clipboardState owns host capabilities, observation, application, peer echo,
+// and automatic application ordering. Engine.mu protects its state. Admission
+// takes admissionMu before Engine.mu to serialize observation and application.
+type clipboardState struct {
+	admissionMu        sync.Mutex
+	host               HostCapabilities
+	observation        observation
+	application        clipboardApplication
+	lastAutoAppliedSeq map[DeviceID]uint64
+	echoReceipts       []clipboardEchoReceipt // oldest first
+}
+
+func (s *clipboardState) version() (string, uint64) {
+	return s.observation.epoch, s.observation.seq
+}
+
+func (s *clipboardState) resetObservation() {
+	s.observation = observation{}
+}
+
+func (s *clipboardState) clearEchoReceipts() {
+	s.echoReceipts = nil
+}
+
+func (s *clipboardState) forgetPeer(peer DeviceID) {
+	delete(s.lastAutoAppliedSeq, peer)
+}
+
+func (s *clipboardState) recordAutomaticApply(t *applyTicket) {
+	if !t.automatic || t.rc == nil || t.rc.PeerID == "" || t.rc.SendSeq <= s.lastAutoAppliedSeq[t.rc.PeerID] {
+		return
+	}
+	if s.lastAutoAppliedSeq == nil {
+		s.lastAutoAppliedSeq = make(map[DeviceID]uint64)
+	}
+	s.lastAutoAppliedSeq[t.rc.PeerID] = t.rc.SendSeq
+}
+
 // clipboardApplication owns the single application slot and the most recent
-// completion. Engine.mu protects both. When both clipboard locks are needed,
-// observation and application take Engine.obsMu before Engine.mu.
+// completion. Engine.mu protects both.
 type clipboardApplication struct {
 	active    *applyTicket
 	completed applyDone
+}
+
+func (a *clipboardApplication) start(t *applyTicket) {
+	a.active = t
+	if t.rc != nil {
+		t.rc.setApplication(ApplyApplying)
+	}
+}
+
+func (a *clipboardApplication) invalidate() *applyTicket {
+	t := a.active
+	if t == nil || t.dead {
+		return nil
+	}
+	t.dead = true
+	t.ended = time.Now()
+	if t.rc != nil {
+		t.rc.setApplication(ApplyAvailable)
+	}
+	return t
+}
+
+func (a *clipboardApplication) markDirty() {
+	if a.active != nil {
+		a.active.dirty = true
+	}
+}
+
+func (a *clipboardApplication) complete(state ApplyState, params [32]byte) {
+	t := a.active
+	if t.rc != nil && !t.dead {
+		t.rc.setApplication(state)
+	}
+	a.active = nil
+	a.completed = applyDone{token: t.token, params: params}
+	if state == ApplyApplied {
+		a.completed.history = t.history
+	}
 }
 
 func (a *clipboardApplication) snapshot() *ActiveApply {
@@ -158,6 +234,16 @@ type observation struct {
 	baselineCopyID   string
 	baselinePeerEcho bool // the recent peer comparison kept this baseline local
 	last             *obsRecord
+}
+
+// advance records the latest admitted version. A completed host write has
+// no observation record to retry.
+func (o *observation) advance(epoch string, sequence uint64, record *obsRecord) {
+	o.epoch, o.seq, o.last = epoch, sequence, record
+}
+
+func (o *observation) setBaseline(key, copyID string, peerEcho bool) {
+	o.baseline, o.baselineCopyID, o.baselinePeerEcho = key, copyID, peerEcho
 }
 
 type obsRecord struct {
@@ -280,19 +366,9 @@ func (e *Engine) lookupContent(lease LeaseID, retain bool) (*contentObj, *Error)
 		return nil, newErr(CodeNotFound, "no such lease")
 	}
 	if retain {
-		l.c.refs++
+		e.cs.retainLocked(l.c)
 	}
 	return l.c, nil
-}
-
-// newLease gives the caller a lease on c, which must be alive.
-func (e *Engine) newLease(c *contentObj) LeaseID {
-	e.cs.mu.Lock()
-	defer e.cs.mu.Unlock()
-	c.refs++
-	l := LeaseID(e.newID())
-	e.cs.leases[l] = &leaseRec{c: c}
-	return l
 }
 
 // ---- observation ----
@@ -313,12 +389,13 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 		return ObservationResult{}, newErr(CodeInvalidArgument, "invalid observation")
 	}
 	// Only admission is serialized with application; processing/waiting is not.
-	e.obsMu.Lock()
+	e.clipboard.admissionMu.Lock()
 	e.mu.Lock()
-	previous := e.obs.last
-	previousEpoch, previousSequence := e.obs.epoch, e.obs.seq
+	previous := e.clipboard.observation.last
+	previousEpoch, previousSequence := e.clipboard.version()
 	record, err := e.admitObservationLocked(ctx, o)
-	if previousEpoch != e.obs.epoch || previousSequence != e.obs.seq {
+	epoch, sequence := e.clipboard.version()
+	if previousEpoch != epoch || previousSequence != sequence {
 		e.deferCatchupApplicationsLocked()
 	}
 	fresh := record != nil && record != previous
@@ -339,7 +416,7 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 	}
 	pending := record != nil && !record.finished
 	e.mu.Unlock()
-	e.obsMu.Unlock()
+	e.clipboard.admissionMu.Unlock()
 	if fresh {
 		e.diagnostic(ctx, DiagnosticRecord{Stage: "observe", Result: observationResult, Backend: "none", ContentKind: "unknown"})
 	}
@@ -355,7 +432,7 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*obsRecord, *Error) {
 	params := sha256.Sum256([]byte(string(o.Mode) + "\x00" + string(o.LeaseID) + "\x00" + string(o.AppliedToken) +
 		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly) + "\x00" + strconv.FormatBool(o.UserInitiated)))
-	ob := &e.obs
+	ob := &e.clipboard.observation
 	if record, err := e.checkObservationLocked(o, params); record != nil || err != nil {
 		return record, err
 	}
@@ -376,13 +453,12 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 	finish := func(d Disposition) (*obsRecord, *Error) {
 		record.result = ObservationResult{Disposition: d}
 		record.finished = true
-		e.obs.epoch, e.obs.seq, e.obs.baseline, e.obs.last = o.Epoch, o.Sequence, key, record
-		if d != DispUnchanged {
-			e.obs.baselinePeerEcho = false
+		ob.advance(o.Epoch, o.Sequence, record)
+		copyID := o.CopyID
+		if d == DispUnchanged && copyID == "" {
+			copyID = ob.baselineCopyID
 		}
-		if d != DispUnchanged || o.CopyID != "" {
-			e.obs.baselineCopyID = o.CopyID
-		}
+		ob.setBaseline(key, copyID, d == DispUnchanged && ob.baselinePeerEcho)
 		close(record.done)
 		return record, nil
 	}
@@ -391,7 +467,7 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 		return finish(DispBaseline)
 	}
 	if o.AppliedToken != "" {
-		t := e.application.active
+		t := e.clipboard.application.active
 		if t == nil || t.token != o.AppliedToken || t.dead {
 			return nil, newErr(CodeConflict, "that apply token is not current")
 		}
@@ -403,7 +479,8 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 		if o.LocalOnly != ob.last.localOnly || o.UserInitiated != ob.last.userInitiated {
 			return nil, newErr(CodeConflict, "that copy is already being observed under another policy")
 		}
-		ob.seq, ob.last.seq, ob.last.params = o.Sequence, o.Sequence, params
+		ob.last.seq, ob.last.params = o.Sequence, params
+		ob.advance(o.Epoch, o.Sequence, ob.last)
 		return ob.last, nil
 	}
 	// A new copy or return from an intervening observation can have the same
@@ -414,16 +491,14 @@ func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*ob
 		return finish(DispUnchanged)
 	}
 	if c == nil {
-		if t := e.application.active; t != nil {
-			t.dirty = true
-		}
+		e.clipboard.application.markDirty()
 		return finish(DispEmpty)
 	}
 	return e.startObservationSubmissionLocked(ctx, o, c, record)
 }
 
 func (e *Engine) checkObservationLocked(o Observation, params [32]byte) (*obsRecord, *Error) {
-	ob := &e.obs
+	ob := &e.clipboard.observation
 	if ob.epoch == o.Epoch && ob.last != nil && ob.last.seq == o.Sequence {
 		if ob.last.params != params {
 			return nil, newErr(CodeConflict, "that sequence number was used for another observation")
@@ -438,19 +513,19 @@ func (e *Engine) checkObservationLocked(o Observation, params [32]byte) (*obsRec
 		return nil, newErr(CodeConflict, "stale sequence number")
 	case !newEpoch && o.Mode == ObserveBaseline:
 		return nil, newErr(CodeInvalidArgument, "only the first observation of an epoch is a baseline")
-	case e.life != LifecycleRunning:
+	case e.lifecycle.life != LifecycleRunning:
 		return nil, newErr(CodeInvalidState, "the engine is not running")
-	case o.Mode != ObserveBaseline && e.runtime == RuntimeSuspended:
+	case o.Mode != ObserveBaseline && e.lifecycle.runtime == RuntimeSuspended:
 		return nil, newErr(CodeSuspended, "the host suspended networking; start a new epoch when resuming")
 	}
 	return nil, nil
 }
 
 func (e *Engine) startObservationSubmissionLocked(ctx context.Context, o Observation, c *contentObj, record *obsRecord) (*obsRecord, *Error) {
-	req := SubmitRequest{
-		RequestID:     RequestID("obs:" + string(e.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
-		LeaseID:       o.LeaseID,
-		Origin:        OriginClipboard,
+	req := submissionCommand{
+		requestID:     RequestID("obs:" + string(e.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
+		leaseID:       o.LeaseID,
+		origin:        OriginClipboard,
 		localOnly:     o.LocalOnly,
 		userInitiated: o.UserInitiated,
 	}
@@ -462,21 +537,19 @@ func (e *Engine) startObservationSubmissionLocked(ctx context.Context, o Observa
 	if err != nil {
 		return nil, err
 	} // no admission, so this sequence remains retryable
-	sy := e.settings.Value.Sync
+	sy := e.settings.value.Sync
 	if !o.LocalOnly && directoryReference(c) && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic {
 		record.directoryCancel = entry.cancel
 	}
-	if t := e.application.active; t != nil {
-		t.dirty = true
-	}
-	e.obs.epoch, e.obs.seq, e.obs.last = o.Epoch, o.Sequence, record
-	e.opWG.Add(1) // admission and Stop share e.mu, including this watcher
+	e.clipboard.application.markDirty()
+	e.clipboard.observation.advance(o.Epoch, o.Sequence, record)
+	e.lifecycle.opWG.Add(1) // admission and Stop share e.mu, including this watcher
 	go e.finishObservation(o.Epoch, record, entry)
 	return record, nil
 }
 
 func (e *Engine) finishObservation(epoch string, record *obsRecord, entry *submissionEntry) {
-	defer e.opWG.Done()
+	defer e.lifecycle.opWG.Done()
 	<-entry.done
 	result := ObservationResult{HistoryID: entry.history}
 	var failure *Error
@@ -501,9 +574,9 @@ func (e *Engine) finishObservation(epoch string, record *obsRecord, entry *submi
 	}
 	e.mu.Lock()
 	record.result, record.err, record.finished = result, failure, true
-	if failure == nil && e.obs.epoch == epoch && e.obs.seq == record.seq && e.obs.last == record && e.life == LifecycleRunning && e.runtime == RuntimeActive {
-		e.obs.baseline, e.obs.baselineCopyID = record.key, record.copyID
-		e.obs.baselinePeerEcho = entry.localOnly && !record.localOnly
+	ob := &e.clipboard.observation
+	if failure == nil && ob.epoch == epoch && ob.seq == record.seq && ob.last == record && e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive {
+		ob.setBaseline(record.key, record.copyID, entry.localOnly && !record.localOnly)
 	}
 	close(record.done)
 	e.mu.Unlock()
@@ -526,16 +599,11 @@ func waitObservation(ctx context.Context, record *obsRecord) (ObservationResult,
 // killTicketLocked marks the application in progress as void and frees its
 // receipt. The host still has to report an outcome to free the slot. e.mu held.
 func (e *Engine) killTicketLocked() {
-	t := e.application.active
-	if t == nil || t.dead {
+	t := e.clipboard.application.invalidate()
+	if t == nil {
 		return
 	}
-	t.dead = true
-	t.ended = time.Now()
 	e.auditFinishApply(t, ApplyFailed, CodeCancelled)
-	if t.rc != nil {
-		t.rc.locked, t.rc.ApplyState = false, ApplyAvailable
-	}
 	e.commitLocked(EventApply, EventReceived)
 	e.rescheduleRecvLocked()
 }
@@ -543,19 +611,19 @@ func (e *Engine) killTicketLocked() {
 // killReceivedTicketLocked invalidates a received application when sync is
 // paused. A historical application can continue with its local content.
 func (e *Engine) killReceivedTicketLocked() {
-	if t := e.application.active; t != nil && t.history == "" {
+	if t := e.clipboard.application.active; t != nil && t.history == "" {
 		e.killTicketLocked()
 	}
 }
 
 func (e *Engine) checkApplyHostLocked(suspendedMessage string) *Error {
 	switch {
-	case e.life != LifecycleRunning:
+	case e.lifecycle.life != LifecycleRunning:
 		return newErr(CodeInvalidState, "the engine is not running")
-	case e.runtime == RuntimeSuspended:
+	case e.lifecycle.runtime == RuntimeSuspended:
 		return newErr(CodeSuspended, suspendedMessage)
 	}
-	switch e.host.Apply {
+	switch e.clipboard.host.Apply {
 	case AbilityAvailable:
 		return nil
 	case AbilityPermissionRequired:
@@ -568,10 +636,10 @@ func (e *Engine) checkApplyHostLocked(suspendedMessage string) *Error {
 }
 
 func (e *Engine) checkApplySlotLocked(expectedEpoch string, expectedSequence uint64) *Error {
-	if e.application.active != nil {
+	if e.clipboard.application.active != nil {
 		return newErr(CodeInUse, "another application is under way")
 	}
-	if expectedEpoch != e.obs.epoch || (expectedEpoch != "" && expectedSequence != e.obs.seq) {
+	if expectedEpoch != e.clipboard.observation.epoch || (expectedEpoch != "" && expectedSequence != e.clipboard.observation.seq) {
 		return newErr(CodeConflict, "the clipboard changed since the last observation")
 	}
 	return nil
@@ -584,11 +652,11 @@ func (e *Engine) issueApplyTicketLocked(c *contentObj, t *applyTicket) ApplyTick
 	t.kind = diagnosticKind(c)
 	t.token = ApplyToken(e.newID())
 	t.content = c.id
-	t.lease = e.newLease(c)
+	t.lease = LeaseID(e.newID())
+	e.cs.retainLease(c, t.lease)
 	e.auditBeginApply(t, c)
-	e.application.active = t
+	e.clipboard.application.start(t)
 	if t.rc != nil {
-		t.rc.locked, t.rc.ApplyState = true, ApplyApplying
 		e.commitLocked(EventApply, EventReceived)
 	} else {
 		e.commitLocked(EventApply)
@@ -606,18 +674,18 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		return ApplyTicket{}, gerr
 	}
 	defer release()
-	e.obsMu.Lock()
+	e.clipboard.admissionMu.Lock()
 	e.mu.Lock()
 
 	unlock := func() {
 		e.mu.Unlock()
-		e.obsMu.Unlock()
+		e.clipboard.admissionMu.Unlock()
 	}
 	if err := e.checkApplyHostLocked("the host suspended networking"); err != nil {
 		unlock()
 		return ApplyTicket{}, err
 	}
-	if !e.settings.Value.Sync.Enabled {
+	if !e.settings.value.Sync.Enabled {
 		unlock()
 		return ApplyTicket{}, newErr(CodeSyncDisabled, "sync is paused")
 	}
@@ -625,13 +693,8 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		unlock()
 		return ApplyTicket{}, err
 	}
-	var rc *receipt
-	for _, r := range e.recv {
-		if r.ReceiptID == req.ReceiptID && time.Now().Before(r.expires) {
-			rc = r
-		}
-	}
-	if rc == nil {
+	_, rc := e.receives.find(req.ReceiptID)
+	if rc == nil || !time.Now().Before(rc.expires) {
 		unlock()
 		return ApplyTicket{}, newErr(CodeNotFound, "no such received content (it may have expired)")
 	}
@@ -643,7 +706,7 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		unlock()
 		return ApplyTicket{}, newErr(CodeConflict, "a newer send from this device takes precedence")
 	}
-	if !e.appliable(rc.c, e.policyLocked(rc.backend)) {
+	if !e.clipboard.appliable(rc.c, e.policyLocked(rc.backend)) {
 		unlock()
 		return ApplyTicket{}, newErr(CodeUnsupported, "nothing in this content can be applied here")
 	}
@@ -661,19 +724,19 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 
 // appliable reports whether some part can be written by this host under the
 // current sync settings. e.mu held.
-func (e *Engine) appliable(c *contentObj, sy BackendSyncPolicy) bool {
+func (s *clipboardState) appliable(c *contentObj, sy BackendSyncPolicy) bool {
 	for _, p := range c.parts {
 		switch {
 		case p.desc.Kind == PartFile || p.desc.MIME == directory.MIME:
-			if sy.Files && e.host.WriteFiles {
+			if sy.Files && s.host.WriteFiles {
 				return true
 			}
 		case isImageRepresentation(p.desc.MIME):
-			if sy.Images && contains(e.host.WriteFormats, p.desc.MIME) {
+			if sy.Images && contains(s.host.WriteFormats, p.desc.MIME) {
 				return true
 			}
 		default:
-			if sy.Text && contains(e.host.WriteFormats, p.desc.MIME) {
+			if sy.Text && contains(s.host.WriteFormats, p.desc.MIME) {
 				return true
 			}
 		}
@@ -729,16 +792,16 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 	if r.Token == "" || len(r.ErrorCode) > 64 || len(r.CopyID) > 128 || (r.CopyID != "" && r.Outcome != ApplyOutcomeApplied) {
 		return newErr(CodeInvalidArgument, "invalid apply result")
 	}
-	e.obsMu.Lock()
-	defer e.obsMu.Unlock()
+	e.clipboard.admissionMu.Lock()
+	defer e.clipboard.admissionMu.Unlock()
 	params := sha256.Sum256([]byte(string(r.Outcome) + "\x00" + string(r.BaselineLeaseID) + "\x00" + r.Epoch + "\x00" +
 		strconv.FormatUint(r.Sequence, 10) + "\x00" + r.ErrorCode + "\x00" + r.CopyID))
 
 	e.mu.Lock()
-	t := e.application.active
+	t := e.clipboard.application.active
 	if t == nil || t.token != r.Token {
 		defer e.mu.Unlock()
-		if e.application.completed.token == r.Token && e.application.completed.params == params {
+		if e.clipboard.application.completed.token == r.Token && e.clipboard.application.completed.params == params {
 			return nil
 		}
 		return newErr(CodeConflict, "that apply token is not current")
@@ -787,14 +850,7 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 				SourceKind:  "remote",
 			}
 		}
-		if t.rc != nil && !t.dead {
-			t.rc.locked, t.rc.ApplyState = false, state
-		}
-		e.application.active = nil
-		e.application.completed = applyDone{token: t.token, params: params}
-		if state == ApplyApplied {
-			e.application.completed.history = t.history
-		}
+		e.clipboard.application.complete(state, params)
 		e.commitLocked(EventApply, EventReceived)
 		e.rescheduleRecvLocked()
 	}
@@ -805,22 +861,18 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		finish(ApplyDeferred)
 	default:
 		// A host that does not observe the clipboard has no baseline to move.
-		observing := e.obs.epoch != ""
-		if t.dirty || t.dead || r.Epoch != e.obs.epoch || (observing && r.Sequence <= e.obs.seq) {
+		ob := &e.clipboard.observation
+		observing := ob.epoch != ""
+		if t.dirty || t.dead || r.Epoch != ob.epoch || (observing && r.Sequence <= ob.seq) {
 			r.ErrorCode = string(CodeConflict)
 			finish(ApplyFailed)
 			return newErr(CodeConflict, "the clipboard changed while the content was being applied")
 		}
 		if observing {
-			e.obs.seq, e.obs.baseline, e.obs.baselineCopyID, e.obs.last = r.Sequence, key, r.CopyID, nil
-			e.obs.baselinePeerEcho = false
+			ob.advance(r.Epoch, r.Sequence, nil)
+			ob.setBaseline(key, r.CopyID, false)
 		}
-		if t.automatic && t.rc != nil && t.rc.PeerID != "" && t.rc.SendSeq > e.lastAutoAppliedSeq[t.rc.PeerID] {
-			if e.lastAutoAppliedSeq == nil {
-				e.lastAutoAppliedSeq = make(map[DeviceID]uint64)
-			}
-			e.lastAutoAppliedSeq[t.rc.PeerID] = t.rc.SendSeq
-		}
+		e.clipboard.recordAutomaticApply(t)
 		finish(ApplyApplied)
 		if observing {
 			e.deferCatchupApplicationsLocked()

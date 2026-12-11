@@ -15,8 +15,6 @@ import (
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
-const relaySkippedBacklogKey = "relay.skipped_backlog"
-
 type relayPendingTransfer struct {
 	mailbox *relayMailbox
 	env     relaycrypto.Envelope
@@ -32,16 +30,10 @@ func (r *relayCoordinator) requestMailboxScan(trigger string) {
 }
 
 func (r *relayCoordinator) requestMailboxScanLocked(trigger string) {
-	if !r.active {
+	if !r.control.active {
 		return
 	}
-	if r.scanTrigger == "" || trigger == "manual" {
-		r.scanTrigger = trigger
-	}
-	select {
-	case r.scanWake <- struct{}{}:
-	default:
-	}
+	r.receives.requestScan(trigger)
 }
 
 // Query retries run independently of the event connections. A manual refresh
@@ -59,7 +51,7 @@ func (r *relayCoordinator) runMailboxScan(ctx context.Context) {
 		}
 		select {
 		case <-ctx.Done():
-		case <-r.scanWake:
+		case <-r.receives.scanWake:
 		case <-retry:
 		}
 		if timer != nil {
@@ -69,8 +61,7 @@ func (r *relayCoordinator) runMailboxScan(ctx context.Context) {
 			return
 		}
 		r.mu.Lock()
-		trigger := r.scanTrigger
-		r.scanTrigger = ""
+		trigger := r.receives.takeScan()
 		r.mu.Unlock()
 		if retryTrigger == "manual" {
 			trigger = "manual"
@@ -91,13 +82,13 @@ func (r *relayCoordinator) listMailbox(mb *relayMailbox, trigger string) ([]rela
 	ctx, cancel := context.WithTimeout(mb.ctx, 10*time.Second)
 	defer cancel()
 	triggerAttr := slog.String("relay_trigger", trigger)
-	relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "started", nil, triggerAttr)
-	summaries, err := mb.client.ListTransfers(ctx, r.e.ident, mb.id)
+	relayclient.LogReceiveStep(ctx, r.log, "mailbox_poll", "started", nil, triggerAttr)
+	summaries, err := mb.client.ListTransfers(ctx, r.ident, mb.id)
 	if err != nil {
-		relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "", err, triggerAttr)
+		relayclient.LogReceiveStep(ctx, r.log, "mailbox_poll", "", err, triggerAttr)
 		return nil, err
 	}
-	relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "succeeded", nil,
+	relayclient.LogReceiveStep(ctx, r.log, "mailbox_poll", "succeeded", nil,
 		triggerAttr, slog.String("transfer_count", strconv.Itoa(len(summaries))))
 	return summaries, nil
 }
@@ -109,9 +100,9 @@ func (r *relayCoordinator) pollPending(ctx context.Context, trigger string) erro
 		err       error
 	}
 	r.mu.Lock()
-	listings := make([]listing, 0, len(r.mailboxes))
+	listings := make([]listing, 0, len(r.control.mailboxes))
 	nowMs := time.Now().UnixMilli()
-	for _, mb := range r.mailboxes {
+	for _, mb := range r.control.mailboxes {
 		for sig, expiry := range mb.deferredLive {
 			if expiry <= nowMs {
 				delete(mb.deferredLive, sig)
@@ -174,8 +165,8 @@ func (r *relayCoordinator) pendingTransfer(mb *relayMailbox, sum relayclient.Tra
 	}
 	key := asmKey(env.SenderID, env.TransferID)
 	r.mu.Lock()
-	active := r.assemblies[key]
-	outcome := r.completed[key]
+	active := r.receives.assemblies[key]
+	outcome := r.receives.completed[key]
 	live := mb.deferredLive[env.Sig] > now.UnixMilli()
 	if active != nil && active.ve.Envelope.Sig == env.Sig {
 		active.mu.Lock()
@@ -206,7 +197,7 @@ func (r *relayCoordinator) pendingTransfer(mb *relayMailbox, sum relayclient.Tra
 		return relayPendingTransfer{}, false
 	}
 	if ready {
-		if _, err := relaycrypto.OpenCEK(r.e.ident, origin, verified); err != nil {
+		if _, err := relaycrypto.OpenCEK(r.ident, origin, verified); err != nil {
 			return relayPendingTransfer{}, false
 		}
 	}
@@ -245,17 +236,17 @@ func (r *relayCoordinator) receivePending(ctx context.Context, pending []relayPe
 func (r *relayCoordinator) continueManualScan() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(r.assemblies) == 0 {
+	if len(r.receives.assemblies) == 0 {
 		r.requestMailboxScanLocked("manual")
 		return
 	}
-	r.scanAfterAssembly = "manual"
+	r.receives.deferScan("manual")
 }
 
 // Keep the choice after the selected item disappears from the listing. Exact
 // envelope signatures prevent old choices from affecting a different send.
 func (r *relayCoordinator) selectCatchUp(ctx context.Context, pending []relayPendingTransfer, now time.Time) (*relayPendingTransfer, error) {
-	data, err := r.e.st.Meta(relaySkippedBacklogKey)
+	data, err := r.store.RelaySkippedBacklog()
 	if err != nil {
 		return nil, err
 	}
@@ -298,5 +289,5 @@ func (r *relayCoordinator) rememberOlderBacklog(ctx context.Context, older []rel
 	if err != nil {
 		return err
 	}
-	return r.e.st.SetMetaDurable(ctx, relaySkippedBacklogKey, data)
+	return r.store.SetRelaySkippedBacklog(ctx, data)
 }

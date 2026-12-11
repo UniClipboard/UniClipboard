@@ -45,15 +45,18 @@ type relaySharedBatch struct {
 // Admit only queues that are ready together. Waiting for a busy peer while
 // holding the other peers' queues could deadlock two overlapping dispatches.
 func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h backendHost, sends []scheduledPeerSend) {
-	if b.id != BackendTailcat {
-		return
+	if b.id == BackendTailcat {
+		b.sends.enqueueSharedRelay(ctx, b, h, sends)
 	}
+}
+
+func (s *peerSendQueues) enqueueSharedRelay(ctx context.Context, b *peerProcBackend, h backendHost, sends []scheduledPeerSend) {
 	var groups [][]scheduledPeerSend
-	b.queueMu.Lock()
+	s.mu.Lock()
 	for _, send := range sends {
 		route := send.target.relay.route
 		if !route.Shared || send.target.relay.rejection != nil ||
-			b.q[send.target.key.id] != nil || send.job.submissionError() != nil {
+			s.byPeer[send.target.key.id] != nil || send.job.submissionError() != nil {
 			continue
 		}
 		index := slices.IndexFunc(groups, func(group []scheduledPeerSend) bool {
@@ -70,7 +73,7 @@ func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h backendHost,
 	}
 
 	for _, group := range groups {
-		if len(group) < 2 || !b.e.startPeerWorkers(len(group)+1) {
+		if len(group) < 2 || !b.sendHost.work.admit(len(group)+1) {
 			continue
 		}
 		batch := &relaySharedBatch{
@@ -81,22 +84,13 @@ func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h backendHost,
 		}
 		// Individual jobs can report cancellation before the batch stops
 		// preparing its body. Keep the shared view alive independently.
-		b.e.cs.mu.Lock()
-		batch.content.refs++
-		b.e.cs.mu.Unlock()
-		if b.q == nil {
-			b.q = make(map[string]*peerQueue)
-		}
+		b.relaySend.payload.content.retain(batch.content)
 		for _, send := range group {
-			id := send.target.key.id
 			send.job.ctx, send.job.shared = ctx, batch
-			active, cancel := context.WithCancelCause(ctx)
-			queue := &peerQueue{active: send.job, cancel: cancel}
-			b.q[id] = queue
-			go b.runPeerQueue(active, cancel, id, queue, send.job)
+			s.startLocked(send.target.key.id, send.job, b.sendHost.work)
 		}
 	}
-	b.queueMu.Unlock()
+	s.mu.Unlock()
 }
 
 func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSend) relaySharedResult {
@@ -106,9 +100,9 @@ func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSen
 	batch.mu.Unlock()
 	if ready {
 		go func() {
-			defer batch.backend.e.opWG.Done()
+			defer batch.backend.sendHost.work.finish()
 			defer close(batch.done)
-			defer batch.backend.e.cs.unref(batch.content)
+			defer batch.backend.relaySend.payload.content.unref(batch.content)
 			batch.run()
 		}()
 	}
@@ -123,11 +117,11 @@ func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSen
 func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline bool) (int64, error) {
 	b := batch.backend
 	target := member.target
-	binding, err := b.e.st.InstanceBinding(target.key.id, string(b.id))
+	binding, err := b.instanceBinding(target.key.id)
 	if err != nil || binding.ID != target.s.bindingID || binding.AuthRevision != target.s.bindingAuthRev {
 		return 0, newErr(CodePermissionDenied, "peer no longer authorizes delivery")
 	}
-	route, ok := b.e.relay.currentPeerRoute(target.relay.route)
+	route, ok := b.relaySend.outbound.currentPeerRoute(target.relay.route)
 	if !ok || !route.Shared {
 		return 0, newErr(CodeUnavailable, "peer relay route changed")
 	}
@@ -180,9 +174,9 @@ func (batch *relaySharedBatch) run() {
 	defer cancel()
 	stopWatching := watchSharedMembers(members, cancel)
 	defer stopWatching()
-	e := batch.backend.e
+	relay := batch.backend.relaySend
 	plan := members[0].target.relay
-	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
+	cli, _, ok := relay.outbound.outboundClient(ctx, plan.route, true)
 	if !ok {
 		return
 	}
@@ -193,7 +187,7 @@ func (batch *relaySharedBatch) run() {
 		return
 	}
 
-	plan, release, err := e.packRelayImages(ctx, plan)
+	plan, release, err := relay.payload.packRelayImages(ctx, plan)
 	if err != nil {
 		batch.fail(members, err)
 		return
@@ -218,13 +212,13 @@ func (batch *relaySharedBatch) run() {
 	// All members are checked against the exact encrypted size. The payload
 	// originates from the common immutable view, even if the anchor changes.
 	plan.effectiveMax = members[0].limit
-	bodies, err := e.relayChunkBodies(plan, chunkSize, count, plainSize)
+	bodies, err := relay.payload.relayChunkBodies(plan, chunkSize, count, plainSize)
 	if err != nil {
 		batch.fail(members, err)
 		return
 	}
 	defer bodies.close()
-	seal, _, err := e.prepareRelayPayload(ctx, cli.Origin(), plan, header, chunkSize, count, true, bodies.write)
+	seal, _, err := relay.payload.prepareRelayPayload(ctx, cli.Origin(), plan, header, chunkSize, count, true, bodies.write)
 	if err != nil {
 		batch.fail(members, err)
 		return
@@ -241,7 +235,7 @@ func (batch *relaySharedBatch) run() {
 	for _, member := range members {
 		target := member.target.relay
 		seal.RecipientPK = target.peerPK
-		envelope, err := relaycrypto.SealEnvelope(e.ident, seal)
+		envelope, err := relaycrypto.SealEnvelope(relay.payload.signer, seal)
 		if err != nil {
 			batch.fail(members, err)
 			return

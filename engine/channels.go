@@ -102,12 +102,7 @@ func channelStoreErr(err error) *Error {
 func (e *Engine) channelBackend(id PluginID) *pluginBackend {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, b := range e.syncBackends {
-		if pb, ok := b.(*pluginBackend); ok && pb.id == id && pb.spec.ExternalChannels {
-			return pb
-		}
-	}
-	return nil
+	return e.pluginRegistry.channelBackend(id)
 }
 
 func (e *Engine) toChannel(c store.Channel) Channel {
@@ -125,15 +120,24 @@ func (e *Engine) channelChanged(id string) {
 	e.mu.Unlock()
 }
 
-// enabledChannels are the IDs of the enabled channels of this backend.
-func (b *pluginBackend) enabledChannels() []string {
-	cs, err := b.e.st.Channels()
+// pluginChannelHost keeps channel policy and publication in the host while
+// the adapter owns the plugin instance's binding and replacement gate.
+type pluginChannelHost struct {
+	enabled   func(PluginID) []string
+	resolve   func(context.Context, PluginID, []byte) (string, error)
+	authorize func(context.Context, PluginID, string, string) (bool, error)
+	receive   func(PluginID, string, plugin.Received) error
+}
+
+// enabledChannels returns the IDs of the enabled channels of this backend.
+func (e *Engine) enabledChannels(backend PluginID) []string {
+	cs, err := e.st.Channels()
 	if err != nil {
 		return nil
 	}
 	var out []string
 	for _, c := range cs {
-		if c.Enabled && PluginID(c.InstanceID) == b.id {
+		if c.Enabled && PluginID(c.InstanceID) == backend {
 			out = append(out, c.ID)
 		}
 	}
@@ -190,8 +194,8 @@ func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Chann
 		}
 		return Channel{}, newErr(CodeUnavailable, "channel pairing could not complete")
 	}
-	e.pluginStartMu.Lock()
-	defer e.pluginStartMu.Unlock()
+	e.pluginRegistry.activation.Lock()
+	defer e.pluginRegistry.activation.Unlock()
 	if b.preparing.Load() {
 		return Channel{}, newErr(CodeUnavailable, "the backend changed during pairing")
 	}
@@ -202,18 +206,22 @@ func (b *pluginBackend) ResolveChannel(ctx context.Context, remote []byte) (stri
 	if b.preparing.Load() {
 		return "", nil
 	}
-	release, err := b.e.historyGate(ctx, false, false)
+	return b.channelHost.resolve(ctx, b.id, remote)
+}
+
+func (e *Engine) resolveChannel(ctx context.Context, backend PluginID, remote []byte) (string, error) {
+	release, err := e.historyGate(ctx, false, false)
 	if err != nil {
 		return "", err
 	}
 	defer release()
-	b.e.mu.Lock()
-	enabled := b.e.life == LifecycleRunning && b.e.runtime == RuntimeActive && b.e.settings.Value.Sync.Enabled
-	b.e.mu.Unlock()
+	e.mu.Lock()
+	enabled := e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.settings.value.Sync.Enabled
+	e.mu.Unlock()
 	if !enabled {
 		return "", nil
 	}
-	c, lookupErr := b.e.st.ChannelByContext(string(b.id), remote)
+	c, lookupErr := e.st.ChannelByContext(string(backend), remote)
 	switch {
 	case errors.Is(lookupErr, store.ErrChannelNotFound):
 		return "", nil
@@ -448,35 +456,42 @@ func (b *pluginBackend) AuthorizeChannel(ctx context.Context, channelID, mime st
 	if b.preparing.Load() {
 		return false, nil
 	}
-	e := b.e
+	return b.channelHost.authorize(ctx, b.id, channelID, mime)
+}
+
+func (e *Engine) authorizeChannel(ctx context.Context, backend PluginID, channelID, mime string) (bool, error) {
 	release, gateErr := e.historyGate(ctx, false, false)
 	if gateErr != nil {
 		return false, gateErr
 	}
 	defer release()
-	allowed, err := e.channelAllowed(b.id, channelID)
+	allowed, err := e.channelAllowed(backend, channelID)
 	if err != nil || !allowed {
 		return false, err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	policy := e.policyLocked(b.id)
-	return e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled &&
+	policy := e.policyLocked(backend)
+	return e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive && e.settings.value.Sync.Enabled &&
 		(mime == "" || allowsAny([]receivePart{{mime: mime}}, policy)), nil
 }
 
 // Receive implements plugin.Receiver for an external-channel backend. The
 // content goes through the same admission, received pipeline, history and
 // dedup as content from a device, tagged with the channel instead.
-func (b *pluginBackend) Receive(ctx context.Context, channelID string, r plugin.Received) error {
-	declined := newErr(CodeUnavailable, "the content was declined")
+func (b *pluginBackend) Receive(_ context.Context, channelID string, r plugin.Received) error {
 	if b.preparing.Load() {
+		return newErr(CodeUnavailable, "the content was declined")
+	}
+	return b.channelHost.receive(b.id, channelID, r)
+}
+
+func (e *Engine) receiveChannel(backend PluginID, channelID string, r plugin.Received) error {
+	declined := newErr(CodeUnavailable, "the content was declined")
+	if ok, err := e.channelAllowed(backend, channelID); err != nil || !ok || len(r.Parts) == 0 || len(r.Parts) > 16 {
 		return declined
 	}
-	if ok, err := b.e.channelAllowed(b.id, channelID); err != nil || !ok || len(r.Parts) == 0 || len(r.Parts) > 16 {
-		return declined
-	}
-	req := receiveRequest{sourceApplication: r.SourceApplication, backend: b.id, channel: channelID, source: DeviceID(channelID), origin: channelID, transfer: r.Transfer, view: r.View}
+	req := receiveRequest{sourceApplication: r.SourceApplication, backend: backend, channel: channelID, source: DeviceID(channelID), origin: channelID, transfer: r.Transfer, view: r.View}
 	var snap clip.Snapshot
 	for _, p := range r.Parts {
 		if p.MIME == "" || len(p.Data) == 0 {
@@ -486,7 +501,7 @@ func (b *pluginBackend) Receive(ctx context.Context, channelID string, r plugin.
 		req.parts = append(req.parts, receivePart{mime: p.MIME, size: int64(len(p.Data))})
 		snap.Parts = append(snap.Parts, clip.Part{Format: p.MIME, Data: p.Data})
 	}
-	adm, ok := b.e.admitReceive(req)
+	adm, ok := e.admitReceive(req)
 	if !ok {
 		return declined
 	}

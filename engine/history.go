@@ -85,15 +85,17 @@ func (b *blobTracker) drop(names []string) {
 }
 
 type history struct {
+	sweepTimer *time.Timer // guarded by Engine.mu
+	syncMu     sync.Mutex  // orders writes of record sync summaries
 	// bytes is what history itself stores. It shares ResourcePolicy.MaxStoredBytes
 	// with live content: shared content counts once, referenced files not at all.
-	bytes   atomic.Int64
-	mu      sync.Mutex // serializes history changes with blob bookkeeping
-	opts    HistoryOptions
-	cleanup HistoryCleanupSettings
-	dir     string
-	blob    *blobTracker
-	key     []byte // cursor MAC key, persisted so cursors verify across restarts
+	bytes          atomic.Int64
+	mu             sync.Mutex // serializes history changes with blob bookkeeping
+	opts           HistoryOptions
+	resolveFileRef func(string) FileSource
+	dir            string
+	blob           *blobTracker
+	key            []byte // cursor MAC key, persisted so cursors verify across restarts
 }
 
 func (o HistoryOptions) withDefaults(maxStored int64) (HistoryOptions, *Error) {
@@ -111,7 +113,7 @@ func (o HistoryOptions) withDefaults(maxStored int64) (HistoryOptions, *Error) {
 
 // openHistory prepares the history directory and removes blobs no record
 // references (leftovers of an interrupted commit). Caller holds the data lock.
-func openHistory(dataDir string, st *store.Store, opts HistoryOptions) (*history, error) {
+func openHistory(dataDir string, st *store.Store, opts HistoryOptions, resolveFileRef func(string) FileSource) (*history, error) {
 	dir := filepath.Join(dataDir, historyDirName)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -137,7 +139,7 @@ func openHistory(dataDir string, st *store.Store, opts HistoryOptions) (*history
 			}
 		}
 	}
-	h := &history{opts: opts, dir: dir, key: key,
+	h := &history{opts: opts, dir: dir, key: key, resolveFileRef: resolveFileRef,
 		blob: &blobTracker{dir: dir, holders: map[string]int{}, doomed: map[string]bool{}}}
 	if err := repairSearch(st, dir, min(opts.MaxBytes, 2<<30)); err != nil {
 		return nil, err
@@ -162,11 +164,11 @@ var historyNow = time.Now
 // by dropping what can be dropped: received entries nobody is applying (if
 // asked to) and then the oldest history items that store bytes of their own.
 func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
-	if n > e.managedStorageLimit() {
+	if n > e.cs.storageLimit() {
 		return false
 	}
 	for {
-		if e.tryReserveStored(n) {
+		if e.cs.tryReserve(n) {
 			return true
 		}
 		if evictReceived && e.evictOldest(true) {
@@ -178,37 +180,24 @@ func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
 	}
 }
 
-func (e *Engine) managedStorageLimit() int64 {
-	return max(min(e.storageLimit.Load(), e.res.MaxStoredBytes), e.storageFloor)
-}
-
-func (e *Engine) tryReserveStored(n int64) bool {
-	e.cs.mu.Lock()
-	defer e.cs.mu.Unlock()
-	if e.cs.stored+e.hist.bytes.Load()+e.cachedBytes()+n > e.managedStorageLimit() {
-		return false
-	}
-	e.cs.stored += n
-	return true
-}
-
 // evictStoredHistory removes the oldest eligible record that frees storage.
 func (e *Engine) evictStoredHistory(includeCache bool) bool {
 	generation := e.auditGeneration()
 	h := e.hist
 	h.mu.Lock()
-	if !h.cleanup.AutoCleanup || e.opts.MigrationMode {
+	policy := e.settings.historyCleanup()
+	if !policy.AutoCleanup || e.migrationMode {
 		h.mu.Unlock()
 		return false
 	}
-	candidates, err := e.st.HistoryCleanupCandidates(h.cleanup.ExcludedTags, 0, 1, "owned")
+	candidates, err := e.st.HistoryCleanupCandidates(policy.ExcludedTags, 0, 1, "owned")
 	var oldest store.HistoryItem
 	if len(candidates) > 0 {
 		oldest = candidates[0]
 	}
 	id := oldest.ID
 	if err == nil && includeCache {
-		id = e.oldestReclaimableCacheHistory(oldest)
+		id = e.oldestReclaimableCacheHistory(oldest, policy.ExcludedTags)
 	}
 	if err != nil || id == "" {
 		h.mu.Unlock()
@@ -218,7 +207,7 @@ func (e *Engine) evictStoredHistory(includeCache bool) bool {
 	if err == nil {
 		h.dropUnreferenced(e.st, blobs)
 		h.refresh(e.st)
-		e.reapCachedFiles()
+		e.cs.reapCachedFiles()
 	}
 	h.mu.Unlock()
 	if err != nil {
@@ -329,7 +318,7 @@ func historyStoreErr(err error) *Error {
 // through openPart, so a referenced file that changed fails as source_changed.
 func (e *Engine) writeBlob(ctx context.Context, p *partRec, fname string) (string, *Error) {
 	h := e.hist
-	rc, oerr := e.openPart(ctx, p)
+	rc, oerr := openPart(ctx, p)
 	if oerr != nil {
 		return "", oerr
 	}
@@ -455,7 +444,7 @@ func (e *Engine) prepareHistory(ctx context.Context, pc *processedContent) (resu
 			it.Parts[i].Ref = string(refs)
 		}
 	}
-	prepareSearch(&it, h.dir, min(h.opts.MaxBytes, e.managedStorageLimit(), 2<<30))
+	prepareSearch(&it, h.dir, min(h.opts.MaxBytes, e.cs.storageLimit(), 2<<30))
 	if err := ctx.Err(); err != nil {
 		return nil, ctxErr(err)
 	}
@@ -470,11 +459,8 @@ func (e *Engine) commitPreparedHistoryLocked(ctx context.Context, pc *processedC
 	if err := ctx.Err(); err != nil {
 		return nil, ctxErr(err)
 	}
-	e.cs.mu.Lock()
-	used := e.cs.stored - c.owned + h.bytes.Load() + e.cachedBytes()
-	e.cs.mu.Unlock()
+	sharedNeeded := e.cs.storageNeeded(prepared.stored, c)
 	historyNeeded := h.bytes.Load() + prepared.stored - h.opts.MaxBytes
-	sharedNeeded := used + prepared.stored - e.managedStorageLimit()
 	evictions, failure := e.planHistoryEvictionsLocked(prepared.item, historyNeeded, sharedNeeded)
 	if failure != nil {
 		return nil, failure
@@ -504,7 +490,7 @@ func (e *Engine) commitPreparedHistoryLocked(ctx context.Context, pc *processedC
 		c.hist = h.blob
 	}
 	h.refresh(e.st)
-	e.reapCachedFiles()
+	e.cs.reapCachedFiles()
 	pc.policy.Tags = prepared.item.Tags
 	return evictions, nil
 }
@@ -529,7 +515,7 @@ func (e *Engine) historyGate(ctx context.Context, mutate, content bool) (func(),
 		return nil, gerr
 	}
 	e.mu.Lock()
-	life := e.life
+	life := e.lifecycle.life
 	e.mu.Unlock()
 	switch {
 	case mutate && life != LifecycleCreated && life != LifecycleRunning,
@@ -700,15 +686,13 @@ func (e *Engine) loadHistoryContentFor(id HistoryID, send bool) (*contentObj, *E
 		return nil, err
 	}
 	for _, ref := range refs {
-		if e.opts.ResolveFileRef != nil {
-			if source := e.opts.ResolveFileRef(ref.key); source != nil {
+		if h.resolveFileRef != nil {
+			if source := h.resolveFileRef(ref.key); source != nil {
 				ref.part.src = source
 			}
 		}
 	}
-	e.cs.mu.Lock()
-	e.cs.contents[c.id] = c
-	e.cs.mu.Unlock()
+	e.cs.register(c)
 	return c, nil
 }
 
@@ -727,16 +711,16 @@ func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj,
 	if send && it.SyncBlocked {
 		return nil, nil, newErr(CodeSyncDisabled, "history synchronization is prohibited")
 	}
-	c := &contentObj{source: sourceapp.Decode(it.SourceApplication), id: ContentID(e.newID()), total: it.TotalBytes, refs: 1, hist: h.blob}
+	c := &contentObj{source: sourceapp.Decode(it.SourceApplication), id: ContentID(e.newID()), total: it.TotalBytes, hist: h.blob}
 	var refs []unresolvedHistoryFile
 	for index, sp := range it.Parts {
 		p := &partRec{desc: PartDescriptor{ID: PartID("p" + strconv.Itoa(index+1)), Kind: PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
 		switch {
 		case sp.Kind == "file" && strings.HasPrefix(sp.Ref, "cache:"):
 			id := strings.TrimPrefix(sp.Ref, "cache:")
-			path, ok := e.cache.hold(id)
+			path, ok := e.cs.cache.hold(id)
 			if !ok {
-				e.cache.release(c.cached)
+				e.cs.cache.release(c.cached)
 				return nil, nil, newErr(CodeResourceExpired, "cached file content is unavailable")
 			}
 			p.desc.Kind, p.desc.Name, p.cache, p.path = PartFile, sp.Name, id, path
@@ -753,7 +737,7 @@ func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj,
 		case sp.Blob != "":
 			p.path = filepath.Join(h.dir, sp.Blob, "data")
 			if err := validateHistoryRepresentation(p, sp); err != nil {
-				e.cache.release(c.cached)
+				e.cs.cache.release(c.cached)
 				return nil, nil, err
 			}
 			c.blobs = append(c.blobs, sp.Blob)
@@ -762,7 +746,7 @@ func (e *Engine) retainHistoryPartsLocked(id HistoryID, send bool) (*contentObj,
 		}
 		if sp.MIME == directory.MIME && sp.Ref != "" {
 			if json.Unmarshal([]byte(sp.Ref), &p.treeRoots) != nil {
-				e.cache.release(c.cached)
+				e.cs.cache.release(c.cached)
 				return nil, nil, newErr(CodeInvalidArgument, "invalid stored directory roots")
 			}
 		}
@@ -814,7 +798,7 @@ func (e *Engine) retainHistoryContent(ctx context.Context, id HistoryID, send bo
 	cs := e.cs
 	cs.mu.Lock()
 	lease := LeaseID(e.newID())
-	cs.leases[lease] = &leaseRec{c: c} // the lease takes over the loading reference
+	cs.adoptLeaseLocked(c, lease) // the lease takes over the loading reference
 	out := ContentHandle{Content: cs.descriptor(c), LeaseID: lease}
 	cs.mu.Unlock()
 	return out, nil
@@ -855,11 +839,11 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 	if sourceErr != nil {
 		return ApplyTicket{}, historyStoreErr(sourceErr)
 	}
-	e.obsMu.Lock()
+	e.clipboard.admissionMu.Lock()
 	e.mu.Lock()
 	unlock := func() {
 		e.mu.Unlock()
-		e.obsMu.Unlock()
+		e.clipboard.admissionMu.Unlock()
 	}
 	if err := e.checkApplyHostLocked("the host suspended the engine"); err != nil {
 		unlock()
@@ -870,7 +854,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 		return ApplyTicket{}, err
 	}
 	// Local content: the sync type switches do not apply, only what the host can write.
-	if !e.appliable(c, DefaultBackendPolicy()) {
+	if !e.clipboard.appliable(c, DefaultBackendPolicy()) {
 		unlock()
 		return ApplyTicket{}, newErr(CodeUnsupported, "nothing in this content can be applied here")
 	}
@@ -918,35 +902,40 @@ func (h *history) sweep(st *store.Store) []string {
 
 var historySweepEvery = 30 * time.Second // var so tests can shorten it
 
-// scheduleHistorySweepLocked arms the next expiry scan. e.mu held.
-func (e *Engine) scheduleHistorySweepLocked() {
-	if e.histTimer != nil {
-		e.histTimer.Stop()
+// armSweep and stopSweep run under Engine.mu.
+func (h *history) armSweep(tick func()) {
+	h.stopSweep()
+	h.sweepTimer = time.AfterFunc(historySweepEvery, tick)
+}
+
+func (h *history) stopSweep() {
+	if h.sweepTimer != nil {
+		h.sweepTimer.Stop()
+		h.sweepTimer = nil
 	}
-	e.histTimer = time.AfterFunc(historySweepEvery, e.sweepTick)
 }
 
 func (e *Engine) sweepTick() {
 	e.mu.Lock()
-	if e.life != LifecycleRunning {
+	if e.lifecycle.life != LifecycleRunning {
 		e.mu.Unlock()
 		return
 	}
-	e.opWG.Add(1) // admitted together with Stop, which waits for it
+	e.lifecycle.opWG.Add(1) // admitted together with Stop, which waits for it
 	auditGen := e.auditGeneration()
 	e.mu.Unlock()
-	defer e.opWG.Done()
+	defer e.lifecycle.opWG.Done()
 	ids := e.hist.sweep(e.st)
 	e.auditExpiredHistory(auditGen, ids)
-	e.reapCachedFiles()
+	e.cs.reapCachedFiles()
 	e.cleanupHistory()
 	e.sweepLAN()
 	e.mu.Lock()
 	if len(ids) > 0 {
 		e.commitObjsLocked(historyRefs(ids), EventHistory)
 	}
-	if e.life == LifecycleRunning {
-		e.scheduleHistorySweepLocked()
+	if e.lifecycle.life == LifecycleRunning {
+		e.hist.armSweep(e.sweepTick)
 	}
 	e.mu.Unlock()
 	e.notifyObservers(plugin.EventExpired, ids...)
@@ -1052,7 +1041,7 @@ func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
 	if err == nil {
 		h.dropUnreferenced(e.st, blobs)
 		h.refresh(e.st)
-		e.reapCachedFiles()
+		e.cs.reapCachedFiles()
 	}
 	h.mu.Unlock()
 	if err != nil {
@@ -1069,7 +1058,7 @@ func (e *Engine) historyItem(it store.HistoryItem) HistoryItem {
 	for i, p := range it.Parts {
 		out.Parts[i].Available = true
 		if strings.HasPrefix(p.Ref, "cache:") {
-			out.Parts[i].Available = e.cache != nil && e.cache.available(strings.TrimPrefix(p.Ref, "cache:"))
+			out.Parts[i].Available = e.cs.cache != nil && e.cs.cache.available(strings.TrimPrefix(p.Ref, "cache:"))
 		}
 	}
 	return out

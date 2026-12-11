@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/directory"
-	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -27,7 +26,7 @@ func (l *lanCoordinator) receiveClip(c *lanLocalConnection, header []byte) {
 	}
 	_ = l.clips.ReceiveLANClip(c.ctx, c.raw, c.wire, header, func(ctx context.Context, clip rpc.Clip) (rpc.ReceiveGrant, error) {
 		l.markLocalClip(c, clip)
-		if !l.candidateAuthorized(c.peer, c.candidate) {
+		if !l.b.lanCandidateAuthorized(c.peer, c.candidate) {
 			return rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}, nil
 		}
 		return l.b.openReceive(ctx, c.peer, clip, "", c)
@@ -54,10 +53,7 @@ func (l *lanCoordinator) sendClip(ctx context.Context, c *lanLocalConnection, v 
 			return "superseded", ""
 		}
 		h.ReportReceipt(k, TargetFailed, ReceiptStage(res.ReceiptStage), err)
-		l.b.e.mu.Lock()
-		outcome, code := diagnosticOutcome(l.b.e.sendFailure(err))
-		l.b.e.mu.Unlock()
-		return outcome, code
+		return l.host.classifyFailure(err)
 	}
 	if res.ReceiptStage == rpc.ReceiptRemoteDiscarded {
 		var cause error
@@ -98,7 +94,7 @@ func (l *lanCoordinator) lookupClipReceipt(ctx context.Context, peer string, cli
 	kind, raw, err := c.wire.ReadRaw()
 	var ack wire.ClipAck
 	return err == nil && kind == "clip_ack" && len(raw) <= wire.MaxLANControl && json.Unmarshal(raw, &ack) == nil &&
-		ack.ID == query.ID && ack.Status == wire.ClipAckReceived && l.candidateAuthorized(peer, c.candidate)
+		ack.ID == query.ID && ack.Status == wire.ClipAckReceived && l.b.lanCandidateAuthorized(peer, c.candidate)
 }
 
 func (l *lanCoordinator) replyClipResult(c *lanLocalConnection, raw []byte) {
@@ -108,22 +104,11 @@ func (l *lanCoordinator) replyClipResult(c *lanLocalConnection, raw []byte) {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 3*time.Second)
 	defer cancel()
-	if !l.candidateAuthorized(c.peer, c.candidate) {
+	if !l.b.lanCandidateAuthorized(c.peer, c.candidate) {
 		return
 	}
-	e := l.b.e
-	key := store.DedupKey{Source: c.peer, Transfer: query.ID, View: query.Hash}
-	e.mu.Lock()
-	_, pending := e.dedupInflight[key]
-	var seen bool
-	if !pending {
-		var err error
-		seen, _, err = e.st.LookupDedup(key, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
-		seen = err == nil && seen
-	}
-	e.mu.Unlock()
 	status := wire.ClipAckFailed
-	if seen {
+	if l.host.clipReceived(c.peer, query.ID, query.Hash) {
 		status = wire.ClipAckReceived
 	}
 	_ = c.send(ctx, wire.ClipAck{T: "clip_ack", ID: query.ID, Status: status})
@@ -142,5 +127,5 @@ func (l *lanCoordinator) clipCandidate(peer string) bool {
 	l.mu.Lock()
 	candidate := l.candidates[peer]
 	l.mu.Unlock()
-	return candidate.CertFP != "" && l.candidateAuthorized(peer, candidate)
+	return candidate.CertFP != "" && l.b.lanCandidateAuthorized(peer, candidate)
 }

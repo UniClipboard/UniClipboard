@@ -99,8 +99,8 @@ func (e *Engine) recordSync(id HistoryID, results []BackendSubmissionResult, tar
 	nowMs := historyNow().UnixMilli()
 	storeTargets := toStoreTargetSyncs(targets, nowMs)
 
-	e.syncMu.Lock() // the later writer must also hold the newer picture
-	defer e.syncMu.Unlock()
+	e.hist.syncMu.Lock() // the later writer must also hold the newer picture
+	defer e.hist.syncMu.Unlock()
 	e.hist.mu.Lock()
 	mergedTargets := targets
 	mergedResults := results
@@ -256,9 +256,8 @@ func (e *Engine) linkHistory(hid HistoryID, opID OperationID, results []BackendS
 	e.mu.Lock()
 	o := e.ops.byID[opID]
 	if o != nil {
-		changed := o.op.HistoryID != hid
-		o.history, o.results = hid, results
-		o.op.HistoryID = hid
+		changed := o.setHistory(hid)
+		o.summaryLinked, o.results = hid != "", results
 		targets = append(targets, o.op.Targets...)
 		o.recorded = o.op.Phase == PhaseCompleted
 		if changed && hid != "" {
@@ -302,7 +301,7 @@ func (e *Engine) opFinished(id OperationID) {
 			}
 		}
 	}
-	record := o.history != "" && !o.recorded
+	record := o.summaryLinked && !o.recorded
 	if record {
 		o.recorded = true
 	}
@@ -311,7 +310,7 @@ func (e *Engine) opFinished(id OperationID) {
 		o.auditRecorded = true
 	}
 	traceID, attemptID, opSnap := o.traceID, o.attemptID, o.op.clone()
-	hid, results, targets := o.history, o.results, append([]TargetStatus(nil), o.op.Targets...)
+	hid, results, targets := o.op.HistoryID, o.results, append([]TargetStatus(nil), o.op.Targets...)
 	e.mu.Unlock()
 	if record {
 		e.recordSync(hid, results, targets)

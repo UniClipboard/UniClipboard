@@ -9,19 +9,27 @@ import (
 	"github.com/uniclipboard/unic/internal/audit"
 )
 
+type perfHistoryBaselines interface {
+	QueryPerfSampleBefore(context.Context, int64) (audit.PerfSample, bool, error)
+	QueryPerfRunSampleBeforeElapsed(context.Context, string, int64, bool) (audit.PerfSample, bool, error)
+}
+
+type perfHistoryClock struct {
+	runID    string
+	now      perfTimestamp
+	useBoot  bool
+	goNowNs  int64
+	wallSkew int64
+}
+
 type perfHistoryBuild struct {
-	e             *Engine
-	ctx           context.Context
 	sinceMs       int64
 	untilMs       int64
 	querySince    int64
 	queryUntil    int64
 	generatedMs   int64
 	runtimeFilter string
-	currentRun    string
-	clockNow      perfTimestamp
-	useBoot       bool
-	goNowNs       int64
+	clock         perfHistoryClock
 	stats         map[string]*perfHistoryStats
 	callBaseline  map[string]uint64
 	raw           []perfHistoryFrame
@@ -42,8 +50,8 @@ func (e *Engine) buildPersistedPerfResult(ctx context.Context, sinceMs, untilMs 
 	if err := e.audit.Flush(ctx); err != nil {
 		return newErr(CodeUnavailable, "performance history is unavailable")
 	}
-	h := newPerfHistoryBuild(ctx, e, sinceMs, untilMs, runtimeFilter, out)
-	if err := h.loadBaselines(); err != nil {
+	h := newPerfHistoryBuild(e.perf.historyClock(out.GeneratedMs), sinceMs, untilMs, runtimeFilter, out)
+	if err := h.loadBaselines(ctx, e.audit); err != nil {
 		return newErr(CodeUnavailable, "performance history is unavailable")
 	}
 	if err := e.scanPerfHistory(ctx, h.querySince, h.queryUntil, h.acceptSample); err != nil {
@@ -52,31 +60,23 @@ func (e *Engine) buildPersistedPerfResult(ctx context.Context, sinceMs, untilMs 
 	h.fillChart(out)
 	live := out.Window != "custom" || untilMs >= out.GeneratedMs
 	if live {
-		h.addCurrentHosts()
+		e.perf.visitCurrentHistoryHosts(runtimeFilter, h.recordCurrentHost)
 	}
 	h.fillRows(out, live)
-	h.attachBackground(out)
+	e.attachPerfHistoryBackground(ctx, sinceMs, untilMs, out)
 	return nil
 }
 
-func newPerfHistoryBuild(ctx context.Context, e *Engine, sinceMs, untilMs int64, runtimeFilter string, out *AuditPluginPerfResult) *perfHistoryBuild {
+func newPerfHistoryBuild(clock perfHistoryClock, sinceMs, untilMs int64, runtimeFilter string, out *AuditPluginPerfResult) *perfHistoryBuild {
 	h := &perfHistoryBuild{
-		e: e, ctx: ctx, sinceMs: sinceMs, untilMs: untilMs,
+		clock: clock, sinceMs: sinceMs, untilMs: untilMs,
 		generatedMs: out.GeneratedMs, runtimeFilter: runtimeFilter,
 		stats: make(map[string]*perfHistoryStats), callBaseline: make(map[string]uint64),
 		keepRecentRaw: out.Window == "15m" || out.Window == "1h",
 	}
 	h.resolution = (untilMs-sinceMs)/pluginPerfMaxSamples + 1
 	h.bucketCount = min(pluginPerfMaxSamples, int((untilMs-sinceMs)/h.resolution)+1)
-	e.perf.mu.Lock()
-	h.currentRun = e.perf.runID
-	h.clockNow = perfClockStamp()
-	e.perf.observeClockLocked(h.clockNow)
-	h.useBoot = e.perf.useBoot
-	h.goNowNs = max(int64(0), h.clockNow.at.Sub(e.perf.runStartAt).Nanoseconds())
-	wallSkew := h.wallSkewLocked(e.perf)
-	e.perf.mu.Unlock()
-	padding := wallSkew + pluginPerfSampleInterval.Milliseconds()
+	padding := clock.wallSkew + pluginPerfSampleInterval.Milliseconds()
 	h.querySince = max(int64(0), sinceMs-padding)
 	h.queryUntil = untilMs
 	if padding > math.MaxInt64-untilMs {
@@ -94,68 +94,76 @@ func absPerfMillis(a, b int64) int64 {
 	return a - b
 }
 
-func (h *perfHistoryBuild) wallSkewLocked(t *pluginPerfTracker) int64 {
-	if h.useBoot && t.bootWallSet {
-		offset := h.generatedMs - h.clockNow.bootElapsed.Milliseconds()
-		return max(absPerfMillis(t.bootWallMinMs, offset), absPerfMillis(t.bootWallMaxMs, offset))
+func (t *pluginPerfTracker) historyClock(generatedMs int64) perfHistoryClock {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := perfClockStamp()
+	t.observeClockLocked(now)
+	clock := perfHistoryClock{
+		runID: t.runID, now: now, useBoot: t.useBoot,
+		goNowNs: max(int64(0), now.at.Sub(t.runStartAt).Nanoseconds()),
 	}
-	if t.goWallSet {
-		offset := h.generatedMs - h.goNowNs/int64(time.Millisecond)
-		return max(absPerfMillis(t.goWallMinMs, offset), absPerfMillis(t.goWallMaxMs, offset))
+	switch {
+	case clock.useBoot && t.bootWallSet:
+		offset := generatedMs - now.bootElapsed.Milliseconds()
+		clock.wallSkew = max(absPerfMillis(t.bootWallMinMs, offset), absPerfMillis(t.bootWallMaxMs, offset))
+	case t.goWallSet:
+		offset := generatedMs - clock.goNowNs/int64(time.Millisecond)
+		clock.wallSkew = max(absPerfMillis(t.goWallMinMs, offset), absPerfMillis(t.goWallMaxMs, offset))
 	}
-	return 0
+	return clock
 }
 
 func perfCallKey(runID, id string) string { return runID + "\x00" + id }
 
-func (h *perfHistoryBuild) loadBaselines() error {
-	baseline, ok, err := h.e.audit.QueryPerfSampleBefore(h.ctx, h.sinceMs)
+func (h *perfHistoryBuild) loadBaselines(ctx context.Context, samples perfHistoryBaselines) error {
+	baseline, ok, err := samples.QueryPerfSampleBefore(ctx, h.sinceMs)
 	if err != nil {
 		return err
 	}
-	if ok && baseline.RunID != h.currentRun {
+	if ok && baseline.RunID != h.clock.runID {
 		for _, entry := range baseline.Entries {
 			h.callBaseline[perfCallKey(baseline.RunID, entry.ID)] = entry.Calls
 		}
 	}
-	elapsedNs := h.goNowNs
-	if h.useBoot {
-		elapsedNs = h.clockNow.bootElapsed.Nanoseconds()
+	elapsedNs := h.clock.goNowNs
+	if h.clock.useBoot {
+		elapsedNs = h.clock.now.bootElapsed.Nanoseconds()
 	}
 	ageMs := h.generatedMs - h.sinceMs
 	if ageMs < 0 || ageMs >= elapsedNs/int64(time.Millisecond) {
 		return nil
 	}
 	cutoffNs := elapsedNs - (ageMs+1)*int64(time.Millisecond)
-	baseline, ok, err = h.e.audit.QueryPerfRunSampleBeforeElapsed(h.ctx, h.currentRun, cutoffNs, h.useBoot)
+	baseline, ok, err = samples.QueryPerfRunSampleBeforeElapsed(ctx, h.clock.runID, cutoffNs, h.clock.useBoot)
 	if err != nil {
 		return err
 	}
 	if ok {
 		for _, entry := range baseline.Entries {
-			h.callBaseline[perfCallKey(h.currentRun, entry.ID)] = entry.Calls
+			h.callBaseline[perfCallKey(h.clock.runID, entry.ID)] = entry.Calls
 		}
 	}
 	return nil
 }
 
 func (h *perfHistoryBuild) projectSample(sample audit.PerfSample) audit.PerfSample {
-	if sample.RunID != h.currentRun {
+	if sample.RunID != h.clock.runID {
 		return sample
 	}
-	if h.useBoot && sample.ElapsedNs > 0 && h.clockNow.bootElapsed >= time.Duration(sample.ElapsedNs) {
-		sample.AtMs = h.generatedMs - (h.clockNow.bootElapsed - time.Duration(sample.ElapsedNs)).Milliseconds()
-	} else if sample.GoElapsedNs <= h.goNowNs {
-		sample.AtMs = h.generatedMs - (h.goNowNs-sample.GoElapsedNs)/int64(time.Millisecond)
+	if h.clock.useBoot && sample.ElapsedNs > 0 && h.clock.now.bootElapsed >= time.Duration(sample.ElapsedNs) {
+		sample.AtMs = h.generatedMs - (h.clock.now.bootElapsed - time.Duration(sample.ElapsedNs)).Milliseconds()
+	} else if sample.GoElapsedNs <= h.clock.goNowNs {
+		sample.AtMs = h.generatedMs - (h.clock.goNowNs-sample.GoElapsedNs)/int64(time.Millisecond)
 	}
 	return sample
 }
 
 func (h *perfHistoryBuild) acceptSample(sample audit.PerfSample) error {
 	sample = h.projectSample(sample)
-	if sample.RunID == h.currentRun && sample.AtMs < h.sinceMs {
+	if sample.RunID == h.clock.runID && sample.AtMs < h.sinceMs {
 		for _, entry := range sample.Entries {
-			h.callBaseline[perfCallKey(h.currentRun, entry.ID)] = entry.Calls
+			h.callBaseline[perfCallKey(h.clock.runID, entry.ID)] = entry.Calls
 		}
 	}
 	if sample.AtMs < h.sinceMs || sample.AtMs > h.untilMs {
@@ -315,26 +323,30 @@ func (h *perfHistoryBuild) fillChart(out *AuditPluginPerfResult) {
 	out.PeakMemoryBytes = h.peakMem
 }
 
-func (h *perfHistoryBuild) addCurrentHosts() {
-	h.e.perf.mu.Lock()
-	defer h.e.perf.mu.Unlock()
-	for id, rec := range h.e.perf.records {
-		if h.runtimeFilter != "all" && rec.runtime != h.runtimeFilter || !h.e.perf.isCurrentHostLocked(id, rec) {
+func (t *pluginPerfTracker) visitCurrentHistoryHosts(runtimeFilter string, visit func(audit.PerfEntry)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for id, rec := range t.records {
+		if runtimeFilter != "all" && rec.runtime != runtimeFilter || !t.isCurrentHostLocked(id, rec) {
 			continue
 		}
 		pt := rec.points[len(rec.points)-1]
-		st := h.stats[id]
-		if st == nil {
-			st = &perfHistoryStats{id: id, runtime: rec.runtime, carriedHost: true}
-			h.stats[id] = st
-		}
-		st.last = audit.PerfEntry{
+		visit(audit.PerfEntry{
 			ID: id, Runtime: rec.runtime, PID: pt.pid, Running: pt.running,
 			CPUValid: pt.cpuValid, CPUPercent: pt.cpuPercent,
 			MemorySupported: pt.memorySupported, MemoryBytes: pt.memoryBytes, Calls: pt.calls,
-		}
-		st.lastRun = h.currentRun
+		})
 	}
+}
+
+func (h *perfHistoryBuild) recordCurrentHost(entry audit.PerfEntry) {
+	st := h.stats[entry.ID]
+	if st == nil {
+		st = &perfHistoryStats{id: entry.ID, runtime: entry.Runtime, carriedHost: true}
+		h.stats[entry.ID] = st
+	}
+	st.last = entry
+	st.lastRun = h.clock.runID
 }
 
 func (h *perfHistoryBuild) fillRows(out *AuditPluginPerfResult, live bool) {
@@ -363,7 +375,7 @@ func (h *perfHistoryBuild) fillRows(out *AuditPluginPerfResult, live bool) {
 
 func (h *perfHistoryBuild) makeRow(st *perfHistoryStats, live bool, length int) AuditPluginPerfSeries {
 	calls := st.calls
-	if live && st.lastRun == h.currentRun {
+	if live && st.lastRun == h.clock.runID {
 		calls = st.last.Calls
 	}
 	row := AuditPluginPerfSeries{
@@ -381,7 +393,7 @@ func (h *perfHistoryBuild) makeRow(st *perfHistoryStats, live bool, length int) 
 	if st.memCount > 0 {
 		row.AvgMemoryBytes = st.memSum / uint64(st.memCount)
 	}
-	if live && st.lastRun == h.currentRun && st.last.Running {
+	if live && st.lastRun == h.clock.runID && st.last.Running {
 		row.Running, row.PID = true, st.last.PID
 		if st.last.CPUValid {
 			row.CurrentCPUPercent = st.last.CPUPercent
@@ -457,23 +469,13 @@ func fillPerfShares(out *AuditPluginPerfResult) {
 	}
 }
 
-func (h *perfHistoryBuild) attachBackground(out *AuditPluginPerfResult) {
-	if bg, err := h.e.backgroundPerfHistory(h.ctx, h.sinceMs, h.untilMs, 1); err == nil && len(bg.Sessions) > 0 {
+func (e *Engine) attachPerfHistoryBackground(ctx context.Context, sinceMs, untilMs int64, out *AuditPluginPerfResult) {
+	if bg, err := e.backgroundPerfHistory(ctx, sinceMs, untilMs, 1); err == nil && len(bg.Sessions) > 0 {
 		out.BackgroundWindow = &bg.Sessions[0]
 	}
-	if out.Window == "custom" {
-		return
-	}
-	h.e.perf.mu.Lock()
-	defer h.e.perf.mu.Unlock()
-	now := perfClockStamp()
-	if h.e.perf.activeBg != nil {
-		if active := h.e.perf.activeBg.snapshot("active", now, now, out.GeneratedMs, h.e.perf.useBoot); active != nil {
-			out.BackgroundWindow = active
-		}
-	} else if h.e.perf.lastCompletedBg != nil {
-		if completed := h.e.perf.lastCompletedBg.snapshot("completed", h.e.perf.completedBgEnd, now, out.GeneratedMs, h.e.perf.useBoot); completed != nil {
-			out.BackgroundWindow = completed
+	if out.Window != "custom" {
+		if current := e.perf.backgroundWindowForHistory(out.GeneratedMs); current != nil {
+			out.BackgroundWindow = current
 		}
 	}
 }

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -83,7 +84,13 @@ func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (Operatio
 	if !validExternalSubmissionID(req.RequestID) {
 		return "", newErr(CodeInvalidArgument, "invalid submission RequestID")
 	}
-	return e.submit(ctx, req)
+	return e.submit(ctx, submissionCommand{
+		requestID:  req.RequestID,
+		leaseID:    req.LeaseID,
+		origin:     req.Origin,
+		backendIDs: slices.Clone(req.BackendIDs),
+		deviceIDs:  slices.Clone(req.DeviceIDs),
+	})
 }
 
 func checkLimits(set sendSet, lim Limits) *Error {
@@ -115,6 +122,89 @@ func crossNetworkFilesTooLarge(parts []*partRec, maxBytes int64) bool {
 
 func crossNetworkFileLimitError() *Error {
 	return newErr(CodeLimitExceeded, "files exceed the cross-network file limit")
+}
+
+// registerSendTargets opens one shared operation on the first registration.
+func (e *Engine) registerSendTargets(d *sendDispatch, keys []targetKey) *Error {
+	e.mu.Lock()
+	o := d.op.Load()
+	if o == nil {
+		var err *Error
+		o, _, err = e.newOpLocked(OperationSend, d.req.requestID, d.hash, PhaseQueued)
+		if err != nil {
+			e.mu.Unlock()
+			return err
+		}
+		o.manual = d.req.origin == OriginExplicit && d.req.action == nil && !d.req.restored
+		o.kind = diagnosticKind(d.c)
+		o.traceID = d.traceID
+		o.attemptID = d.attemptID
+		if d.req.history != "" {
+			o.setHistory(d.req.history)
+		}
+		if entry := e.submissions.get(d.req.requestID); entry != nil {
+			o.cancel = entry.cancel
+		}
+		o.content, o.open = d.c, true // the operation takes over the dispatch reference
+		d.op.Store(o)
+	}
+	for _, k := range keys {
+		target := TargetStatus{BackendID: k.backend, TargetKind: k.kind, TargetID: k.id, State: TargetQueued}
+		if k.kind == TargetDevice {
+			target.PeerID = DeviceID(k.id)
+		}
+		o.op.Targets = append(o.op.Targets, target)
+	}
+	unpublished := o.unpublished
+	if unpublished {
+		d.pendingAudit = append(d.pendingAudit, keys...)
+	}
+	e.operationChangedLocked(o)
+	e.mu.Unlock()
+	if !unpublished {
+		e.recordSendRegistration(d, o, keys)
+	}
+	return nil
+}
+
+func (e *Engine) recordSendRegistration(d *sendDispatch, o *opEntry, keys []targetKey) {
+	e.auditRecordOpRegistered(d.traceID, d.attemptID, d.req, o.op.ID, keys)
+}
+
+// finishSendRegistration ends the registration window. From now on an
+// operation whose targets are all final may complete.
+func (e *Engine) finishSendRegistration(o *opEntry) {
+	e.mu.Lock()
+	o.open = false
+	done := e.refreshOpLocked(o)
+	e.mu.Unlock()
+	e.releaseCompletedSend(o.op.ID, done)
+}
+
+// refreshOpLocked recomputes phase and outcome and returns the content to
+// release when the operation just completed. e.mu held.
+func (e *Engine) refreshOpLocked(o *opEntry) (done *contentObj) {
+	ph := phaseOf(o.op.Targets)
+	if o.open && ph == PhaseCompleted {
+		ph = PhaseSending // more targets may still register
+	}
+	o.op.Phase, o.op.Outcome = ph, outcomeOf(o.op.Targets)
+	if o.open {
+		o.op.Outcome = ""
+	}
+	o.op.UpdatedAtMs = time.Now().UnixMilli()
+	if o.op.Phase == PhaseCompleted && o.content != nil {
+		done, o.content = o.content, nil
+	}
+	e.operationChangedLocked(o)
+	return done
+}
+
+func (e *Engine) releaseCompletedSend(id OperationID, content *contentObj) {
+	if content != nil {
+		e.cs.unref(content)
+		e.opFinished(id)
+	}
 }
 
 // reportTargetReceipt records how a send fares towards one target (including
@@ -155,14 +245,7 @@ func (e *Engine) reportTargetReceipt(id OperationID, k targetKey, st TargetState
 	if st.final() {
 		e.auditRecordTargetFinal(traceID, attemptID, id, k, targetSnap, cachedPath)
 	}
-	if done != nil {
-		e.cs.unref(done)
-		e.opFinished(id)
-	}
-}
-
-func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportRoute) {
-	e.reportTargetRoutePath(id, k, route, "")
+	e.releaseCompletedSend(id, done)
 }
 
 func (e *Engine) reportTargetRoutePath(id OperationID, k targetKey, route TransportRoute, path string) {
@@ -271,20 +354,20 @@ func (e *Engine) sendFailure(cause error) *Error {
 		return ee
 	case isRPCCode(cause, string(CodeSyncDisabled)):
 		return newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
-	case !e.settings.Value.Sync.Enabled:
+	case !e.settings.value.Sync.Enabled:
 		return newErr(CodeSyncDisabled, "sync was turned off during the transfer")
 	case isRPCCode(cause, string(CodeSourceChanged)):
 		return newErr(CodeSourceChanged, "the content changed after it was added")
 	case isRPCCode(cause, string(CodeResourceExpired)):
 		return newErr(CodeResourceExpired, "the content is no longer available")
-	case e.runtime == RuntimeSuspended:
+	case e.lifecycle.runtime == RuntimeSuspended:
 		return newErr(CodeSuspended, "the host suspended networking during the transfer")
 	case isRPCCode(cause, string(CodeTimeout)), errors.Is(cause, context.DeadlineExceeded):
 		return retryable(newErr(CodeTimeout, "the transfer timed out"))
 	case isRPCCode(cause, string(CodeCancelled)), errors.Is(cause, context.Canceled):
 		return newErr(CodeCancelled, "the transfer was cancelled")
 	case errors.Is(cause, peerbackend.ErrSessionClosed):
-		if e.runtime == RuntimeSuspended {
+		if e.lifecycle.runtime == RuntimeSuspended {
 			return newErr(CodeSuspended, "the host suspended networking during the transfer")
 		}
 		return retryable(newErr(CodeUnavailable, "the connection ended before the content was sent"))

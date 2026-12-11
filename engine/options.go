@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -174,58 +176,94 @@ func DefaultSettings() Settings {
 // that could be a secret, and use the names of the configuration file keys.
 // Hosts that read settings from a file use it to check them.
 func (s Settings) Validate() error {
-	if err := s.validate(); err != nil {
+	if _, err := s.normalized(); err != nil {
 		return err
 	}
 	return nil
 }
 
-func (s Settings) validate() *Error {
-	if s.History.MaxItems < 0 || s.History.MaxItems > 1_000_000 || s.History.RetentionDays < 0 || s.History.RetentionDays > 36500 {
-		return newErr(CodeInvalidArgument, "history: invalid count or retention")
+func (s Settings) normalized() (Settings, *Error) {
+	history, err := s.History.normalized()
+	if err != nil {
+		return Settings{}, err
 	}
-	if _, err := normalizeTags(s.History.ExcludedTags); err != nil {
-		return err
-	}
+	s.History = history
 
 	if n := s.Storage.MaxBytes; n != 0 && (n < MinStorageMaxBytes || n > HardStorageMaxBytes) {
-		return newErr(CodeInvalidArgument, "storage.max_bytes: must be 0 or between 1GiB and 8GiB")
+		return Settings{}, newErr(CodeInvalidArgument, "storage.max_bytes: must be 0 or between 1GiB and 8GiB")
 	}
 	if n := s.Sync.CrossNetworkFileMaxBytes; n < 0 || n > wire.HardCrossNetworkFileMaxBytes {
-		return newErr(CodeInvalidArgument, "sync.cross_network_file_max_bytes: must be between 0 and 100MiB")
+		return Settings{}, newErr(CodeInvalidArgument, "sync.cross_network_file_max_bytes: must be between 0 and 100MiB")
 	}
-	name := strings.TrimSpace(s.DeviceName)
-	if len(name) > 64 || strings.ContainsAny(name, "\r\n\x00") {
-		return newErr(CodeInvalidArgument, "device_name: at most 64 characters, one line")
+	s.DeviceName = strings.TrimSpace(s.DeviceName)
+	if len(s.DeviceName) > 64 || strings.ContainsAny(s.DeviceName, "\r\n\x00") {
+		return Settings{}, newErr(CodeInvalidArgument, "device_name: at most 64 characters, one line")
 	}
-	if u := strings.TrimRight(s.RendezvousURL, "/"); u != "" {
-		if p, err := url.Parse(u); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
-			return newErr(CodeInvalidArgument, "rendezvous_url: must be an http(s) URL")
+	s.RendezvousURL = strings.TrimRight(s.RendezvousURL, "/")
+	if s.RendezvousURL != "" {
+		if p, err := url.Parse(s.RendezvousURL); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
+			return Settings{}, newErr(CodeInvalidArgument, "rendezvous_url: must be an http(s) URL")
 		}
 	}
 	if u := strings.TrimSpace(s.Sync.Relay.URL); u != "" {
 		if _, err := relaycrypto.NormalizeRelayOrigin(u); err != nil {
-			return newErr(CodeInvalidArgument, "sync.relay.url: must be a valid http(s) origin")
+			return Settings{}, newErr(CodeInvalidArgument, "sync.relay.url: must be a valid http(s) origin")
 		}
 	}
 	if s.Sync.Relay.MaxBytes < 0 || s.Sync.Relay.MaxBytes > wire.HardRelayMaxBytes {
-		return newErr(CodeInvalidArgument, "sync.relay.max_bytes: must be between 0 and 100MiB")
+		return Settings{}, newErr(CodeInvalidArgument, "sync.relay.max_bytes: must be between 0 and 100MiB")
 	}
 	if len(s.Sync.Relay.AccessKey) > 512 || strings.ContainsAny(s.Sync.Relay.AccessKey, "\r\n\x00") {
-		return newErr(CodeInvalidArgument, "sync.relay.access_key: invalid access key")
+		return Settings{}, newErr(CodeInvalidArgument, "sync.relay.access_key: invalid access key")
 	}
 	for _, p := range s.BackendPolicies {
 		if p.AutoFileMaxBytes < 0 || p.AutoFileMaxBytes > wire.MaxFileBytes {
-			return errf(CodeInvalidArgument, "auto_file_max_bytes: must be between 0 and %d bytes (4GiB)", int64(wire.MaxFileBytes))
+			return Settings{}, errf(CodeInvalidArgument, "auto_file_max_bytes: must be between 0 and %d bytes (4GiB)", int64(wire.MaxFileBytes))
 		}
 	}
 	if f := s.Limits.MaxFileBytes; f < 0 || f > wire.MaxFileBytes {
-		return errf(CodeInvalidArgument, "limits.max_file_bytes: must be between 0 (no separate limit) and %d bytes (4GiB)", int64(wire.MaxFileBytes))
+		return Settings{}, errf(CodeInvalidArgument, "limits.max_file_bytes: must be between 0 (no separate limit) and %d bytes (4GiB)", int64(wire.MaxFileBytes))
 	}
 	if t := s.Limits.MaxTotalBytes; t <= 0 || t > wire.MaxTotal {
-		return errf(CodeInvalidArgument, "limits.max_total_bytes: must be between 1 byte and %d bytes (4GiB)", int64(wire.MaxTotal))
+		return Settings{}, errf(CodeInvalidArgument, "limits.max_total_bytes: must be between 1 byte and %d bytes (4GiB)", int64(wire.MaxTotal))
 	}
-	return nil
+	return s, nil
+}
+
+func (h HistoryCleanupSettings) normalized() (HistoryCleanupSettings, *Error) {
+	if h.MaxItems < 0 || h.MaxItems > 1_000_000 || h.RetentionDays < 0 || h.RetentionDays > 36500 {
+		return HistoryCleanupSettings{}, newErr(CodeInvalidArgument, "history: invalid count or retention")
+	}
+	tags, err := normalizeTags(h.ExcludedTags)
+	if err != nil {
+		return HistoryCleanupSettings{}, err
+	}
+	h.ExcludedTags = tags
+	return h, nil
+}
+
+// prepareSettings validates both entry points and takes ownership of the
+// tag list. Live replacement canonicalizes the host values. Startup preserves
+// the submitted strings and tag order in its settings snapshot.
+func prepareSettings(s Settings, updating bool) (Settings, *Error) {
+	if !updating && reflect.DeepEqual(s, Settings{}) {
+		s = DefaultSettings()
+	}
+	value, err := s.normalized()
+	if err != nil {
+		return Settings{}, err
+	}
+	if updating {
+		value.Sync.Relay.HasAccessKey = false // output-only
+	} else {
+		value.DeviceName = s.DeviceName
+		value.RendezvousURL = s.RendezvousURL
+		value.History.ExcludedTags = slices.Clone(s.History.ExcludedTags)
+	}
+	if value.Storage.MaxBytes == 0 {
+		value.Storage.MaxBytes = DefaultStorageMaxBytes
+	}
+	return value, nil
 }
 
 func (p ResourcePolicy) withDefaults() (ResourcePolicy, *Error) {

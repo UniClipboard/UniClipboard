@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strconv"
@@ -271,4 +272,16 @@ func (s *Store) OfficialRelayMailboxes() (map[string]int64, error) {
 		result[origin] = deadline
 	}
 	return result, rows.Err()
+}
+
+const relaySkippedBacklogKey = "relay.skipped_backlog"
+
+// RelaySkippedBacklog loads the persisted choice to skip older Relay items.
+func (s *Store) RelaySkippedBacklog() ([]byte, error) {
+	return s.Meta(relaySkippedBacklogKey)
+}
+
+// SetRelaySkippedBacklog makes the choice durable before a newer item is accepted.
+func (s *Store) SetRelaySkippedBacklog(ctx context.Context, value []byte) error {
+	return s.SetMetaDurable(ctx, relaySkippedBacklogKey, value)
 }

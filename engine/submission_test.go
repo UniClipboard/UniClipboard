@@ -11,7 +11,7 @@ import (
 func TestSubmissionRetainsFailuresWithoutContent(t *testing.T) {
 	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
 		calls.Add(1)
 		return nil
 	})}
@@ -39,7 +39,7 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 	n := newContentNode(t, func(o *Options) { o.Resources.MaxSubmissions = 1 })
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
 		if calls.Add(1) == 1 {
 			close(entered)
 			select {
@@ -95,7 +95,7 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 func TestObservationAdmitsNewEpochDuringProcessing(t *testing.T) {
 	n := newContentNode(t, withHost)
 	entered, proceed := make(chan struct{}), make(chan struct{})
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
 		close(entered)
 		select {
 		case <-proceed:
@@ -130,7 +130,7 @@ func TestObservationFailureRetryOutlivesSubmissionCache(t *testing.T) {
 	n := newContentNode(t, withHost)
 	entered := make(chan struct{})
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("cancel", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("cancel", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
 		calls.Add(1)
 		close(entered)
 		<-ctx.Done()
@@ -153,10 +153,8 @@ func TestObservationFailureRetryOutlivesSubmissionCache(t *testing.T) {
 	}
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
 	n.e.mu.Lock()
-	for _, entry := range n.e.submissions {
-		entry.finished = time.Now().Add(-2 * n.e.res.SubmissionTTL)
-	}
-	n.e.pruneSubmissionsLocked(time.Now())
+	ttl := n.e.res.SubmissionTTL
+	n.e.submissions.prune(time.Now().Add(2*ttl), ttl)
 	n.e.mu.Unlock()
 	if _, err := n.e.ObserveClipboard(bg, o); code(err) != CodeCancelled {
 		t.Fatalf("last observation lost its result: %v", err)
@@ -195,7 +193,7 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 	n := newContentNode(t, withHost)
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
 		if calls.Add(1) == 1 {
 			close(entered)
 			select {
@@ -217,11 +215,11 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 	original := importText(t, n.e, "original")
 	// Inspect admission separately so the test can release the earlier processor
 	// deterministically after the newer sequence has been accepted.
-	n.e.obsMu.Lock()
+	n.e.clipboard.admissionMu.Lock()
 	n.e.mu.Lock()
 	record, failure := n.e.admitObservationLocked(bg, Observation{Epoch: host.epoch, Sequence: 3, Mode: ObserveChange, LeaseID: original.LeaseID})
 	n.e.mu.Unlock()
-	n.e.obsMu.Unlock()
+	n.e.clipboard.admissionMu.Unlock()
 	if failure != nil {
 		t.Fatal(failure)
 	}
@@ -243,7 +241,7 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 func TestCommitContentSeparatesCommitFromSync(t *testing.T) {
 	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
 		calls.Add(1)
 		return nil
 	})}

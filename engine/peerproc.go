@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -21,41 +20,38 @@ import (
 // A push returns only once the backend confirmed the state or its process was
 // reclaimed, so callers that revoke something may rely on it as the barrier.
 type peerProcBackend struct {
-	hedgeMu        sync.Mutex
-	hedgeSends     map[hedgeIdentity]*hedgeSend
-	e              *Engine
 	implementation string
 	id             PluginID
 	pb             plugin.PeerBackend
 	bindingID      string
 	lan            *lanCoordinator
+	receiveHost    peerReceiveHost
+	sendHost       peerSendHost
+	relaySend      peerRelaySender
 
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
 	checkSendSession          func(context.Context, string, string) error
 
-	pm   sync.Mutex // serializes pushes and guards the rest
-	rev  uint64
-	last rpc.SyncState // the last state the backend confirmed (Revision zeroed)
-	have bool
+	publisher     peerStatePublisher
+	authority     peerAuthorityState
+	authorityHost peerAuthorityHost
+	catchupHost   *peerCatchupHost
+	sends         peerSendQueues
+	receives      peerReceiveGrants
 
-	am       sync.Mutex // handshakes, attempts, nonces and sessions
-	hs       map[string]*handshake
-	att      map[string]*attempt
-	nonces   map[string]time.Time
-	sess     map[string]*session
-	rx       rxState
-	stateRev uint64 // the revision the backend confirmed last
+	hedgeMu    sync.Mutex
+	hedgeSends map[hedgeIdentity]*hedgeSend
+	p2pSlowMu  sync.Mutex
+	p2pSlow    map[string]p2pSlowEntry
+}
 
-	// Highest generation successfully published for an authorized peer.
-	peerRuntimeGenerations map[string]uint64           // guarded by am
-	catchupDisconnected    map[string]catchupClipboard // guarded by am
-
-	queueMu sync.Mutex // guards q; never held with am
-	q       map[string]*peerQueue
-
-	p2pSlowMu sync.Mutex
-	p2pSlow   map[string]p2pSlowEntry
+// peerStatePublisher serializes publication through the revocation barrier.
+type peerStatePublisher struct {
+	mu       sync.Mutex
+	revision uint64
+	last     rpc.SyncState // last confirmed snapshot, with Revision zeroed
+	haveLast bool
 }
 
 type p2pSlowEntry struct {
@@ -121,7 +117,7 @@ func clipName(s string, n int) string {
 
 // bindMsg is the one-time configuration of this backend session.
 func (b *peerProcBackend) bindMsg() rpc.Bind {
-	return rpc.Bind{BindingID: b.bindingID, SelfID: b.e.ident.DeviceID(), SelfName: clipName(b.e.selfName(), maxStateName),
+	return rpc.Bind{BindingID: b.bindingID, SelfID: b.authorityHost.selfID, SelfName: clipName(b.authorityHost.selfName(), maxStateName),
 		WireVersion: rpc.WireVersion, BackendID: string(b.id), TransportKind: string(TransportPeerSessions)}
 }
 
@@ -129,33 +125,30 @@ func (b *peerProcBackend) bindMsg() rpc.Bind {
 func (e *Engine) selfName() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if n := strings.TrimSpace(e.settings.Value.DeviceName); n != "" {
-		return n
-	}
-	return e.defName
+	return e.selfNameLocked()
 }
 
 // snapshot builds the state from the device store and the current settings.
 // Revision is left zero.
 func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
-	e := b.e
+	return b.authorityHost.stateSnapshot()
+}
+
+func (e *Engine) peerStateSnapshot(backend PluginID, bindingID string) (rpc.SyncState, error) {
 	e.mu.Lock()
-	set := e.settings.Value.clone()
-	up := e.netUp
-	gen := e.netGen
-	name := strings.TrimSpace(set.DeviceName)
-	if name == "" {
-		name = e.defName
-	}
+	set := e.settings.value.clone()
+	up := e.lifecycle.netUp
+	gen := e.lifecycle.netGen
+	name := e.selfNameLocked()
 	e.mu.Unlock()
 
-	pol, ok := set.BackendPolicies[b.id]
+	pol, ok := set.BackendPolicies[backend]
 	if !ok {
 		pol = DefaultBackendPolicy()
 	}
 	pol.Files = pol.Files && set.Sync.Files
 	st := rpc.SyncState{
-		BackendID: string(b.id), BindingID: b.bindingID, Runtime: "active", DeviceName: clipName(name, maxStateName),
+		BackendID: string(backend), BindingID: bindingID, Runtime: "active", DeviceName: clipName(name, maxStateName),
 		SyncEnabled:       set.Sync.Enabled,
 		Introduce:         set.Sync.Introductions,
 		Policy:            rpc.BackendPolicy{Text: pol.Text, Images: pol.Images, Files: pol.Files, AutoFileMaxBytes: rpc.U64(max(pol.AutoFileMaxBytes, 0))},
@@ -173,7 +166,7 @@ func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 	for _, d := range ds {
 		switch d.Trust {
 		case store.TrustTrusted:
-			bd, berr := e.st.InstanceBinding(d.ID, string(b.id))
+			bd, berr := e.st.InstanceBinding(d.ID, string(backend))
 			if berr != nil || bd.State != store.BindingAuthorized || len(bd.Endpoint) == 0 || len(bd.Endpoint) > rpc.MaxPeerAddress {
 				continue
 			}
@@ -198,26 +191,32 @@ func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 
 // push delivers the current state if it differs from the confirmed one.
 func (b *peerProcBackend) push(ctx context.Context) error {
-	b.pm.Lock()
-	defer b.pm.Unlock()
-	st, err := b.snapshot()
+	return b.publisher.publish(ctx, b.snapshot, b.pb.ApplyState, b.confirmState)
+}
+
+func (p *peerStatePublisher) publish(
+	ctx context.Context,
+	snapshot func() (rpc.SyncState, error),
+	apply func(context.Context, rpc.SyncState) error,
+	confirm func(rpc.SyncState),
+) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, err := snapshot()
 	if err != nil {
 		return err
 	}
-	if b.have && st.Equal(b.last) {
+	if p.haveLast && st.Equal(p.last) {
 		return nil
 	}
 	next := st
-	next.Revision = rpc.U64(b.rev + 1)
-	if err := b.pb.ApplyState(ctx, next); err != nil {
+	next.Revision = rpc.U64(p.revision + 1)
+	if err := apply(ctx, next); err != nil {
 		return err
 	}
-	b.rev++
-	b.am.Lock()
-	b.stateRev = b.rev
-	b.am.Unlock()
-	b.last, b.have = st, true
-	b.pruneSessions(st)
+	p.revision++
+	p.last, p.haveLast = st, true
+	confirm(next)
 	return nil
 }
 
@@ -228,7 +227,7 @@ const pushTimeout = 30 * time.Second
 // next change retries it, and a revocation is still safe because the proxy
 // reclaims a process that does not confirm a state that takes authority away.
 func (e *Engine) syncPeerStates() {
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
 		if err := b.push(ctx); err != nil {
 			e.logf(slog.LevelWarn, "peer backend state not applied", "backend", string(b.id), "code", string(asError(err).Code))
@@ -237,32 +236,51 @@ func (e *Engine) syncPeerStates() {
 	}
 }
 
+// peerStateRefresh coalesces refresh requests under Engine.mu. Synchronous
+// state publication for explicit revocations bypasses this worker.
+type peerStateRefresh struct {
+	pending bool
+	running bool
+}
+
+func (r *peerStateRefresh) request() bool {
+	r.pending = true
+	if r.running {
+		return false
+	}
+	r.running = true
+	return true
+}
+
+func (r *peerStateRefresh) next(stopping bool) bool {
+	pending := r.pending
+	r.pending = false
+	if stopping || !pending {
+		r.running = false
+		return false
+	}
+	return true
+}
+
 // refreshPeerStates coalesces callback-triggered updates. ApplyState may wait for
 // the calling backend's handshake to exit, so callbacks cannot push inline.
 // Explicit revocations continue to use the synchronous syncPeerStates barrier.
 func (e *Engine) refreshPeerStates() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.stopReq || e.closing {
+	if e.lifecycle.stopReq || e.lifecycle.closing || !e.peerRefresh.request() {
 		return
 	}
-	e.peerStateDirty = true
-	if e.peerStateRefreshing {
-		return
-	}
-	e.peerStateRefreshing = true
-	e.opWG.Add(1)
+	e.lifecycle.opWG.Add(1)
 	go func() {
-		defer e.opWG.Done()
+		defer e.lifecycle.opWG.Done()
 		for {
 			e.mu.Lock()
-			if e.stopReq || !e.peerStateDirty {
-				e.peerStateDirty, e.peerStateRefreshing = false, false
-				e.mu.Unlock()
+			refresh := e.peerRefresh.next(e.lifecycle.stopReq)
+			e.mu.Unlock()
+			if !refresh {
 				return
 			}
-			e.peerStateDirty = false
-			e.mu.Unlock()
 			e.syncPeerStates()
 		}
 	}()

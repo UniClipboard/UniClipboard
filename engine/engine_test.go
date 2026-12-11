@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 	"github.com/uniclipboard/unic/internal/rendezvous/rvtest"
@@ -215,6 +216,65 @@ func TestDataDirIsExclusiveAndFreedByClose(t *testing.T) {
 		t.Fatalf("after Close the directory is free: %v", err)
 	}
 	_ = e2.Close(bg)
+}
+
+func TestCloseTimeoutKeepsDrainingAdmittedCalls(t *testing.T) {
+	n := dedupNode(t, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	end, admitErr := n.e.enter(ctx)
+	if admitErr != nil {
+		t.Fatal(admitErr)
+	}
+	release := sync.OnceFunc(end)
+	defer release()
+
+	const text = "late receive"
+	incoming, admitted := n.e.admitReceive(clipReq("test.a", "late", "view", text))
+	if !admitted {
+		t.Fatal("receive was not admitted before Stop")
+	}
+	n.e.beginStop()
+	snapshot := clip.Snapshot{Parts: []clip.Part{{Format: MimeText, Data: []byte(text)}}}
+	if got := incoming.Complete(snapshot, ""); got == "committed" {
+		t.Fatal("an admitted receive published after Stop took effect")
+	}
+	if err := n.e.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := historyCount(t, n.e); got != 0 {
+		t.Fatalf("query after Stop found %d late history items", got)
+	}
+	if got := receivedCount(t, n.e); got != 0 {
+		t.Fatalf("query after Stop found %d late receipts", got)
+	}
+
+	expired, endWait := context.WithDeadline(ctx, time.Now())
+	defer endWait()
+	if err := n.e.Close(expired); code(err) != CodeTimeout {
+		t.Fatalf("Close with an expired deadline: %v", err)
+	}
+	if _, err := n.e.GetState(ctx); code(err) != CodeClosed {
+		t.Fatalf("state query while Close drains: %v", err)
+	}
+	opts, _ := newOpts(t, n.dir)
+	if opened, err := New(ctx, opts); code(err) != CodeInUse {
+		if opened != nil {
+			_ = opened.Close(ctx)
+		}
+		t.Fatalf("opening the locked directory during drain: %v", err)
+	}
+	release()
+	if err := n.e.Close(ctx); err != nil {
+		t.Fatalf("waiting again for Close: %v", err)
+	}
+	reopened, err := New(ctx, opts)
+	if err != nil {
+		t.Fatalf("opening the directory after drain: %v", err)
+	}
+	if err := reopened.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestIdentityPersistsAndInstanceChanges(t *testing.T) {
@@ -687,6 +747,35 @@ func TestPairingCodeExpiryIsAnnounced(t *testing.T) {
 		} else if sawCreate {
 			sawExpire = true
 		}
+	}
+}
+
+func TestPairingCodeReplacementIgnoresPreviousExpiry(t *testing.T) {
+	rv := rvtest.New()
+	t.Cleanup(rv.Close)
+	n := newNode(t, rv)
+	start(t, n)
+
+	if _, err := n.e.CreatePairingCode(bg); err != nil {
+		t.Fatal(err)
+	}
+	n.e.mu.Lock()
+	previous := n.e.pairing.generation
+	n.e.mu.Unlock()
+
+	replacement, err := n.e.CreatePairingCode(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := state(t, n.e)
+	n.e.expirePairingCode(previous)
+	after := state(t, n.e)
+	if !after.PairingCode.Active || after.PairingCode.ExpiresAtMs != replacement.ExpiresAtMs || after.Revision != before.Revision {
+		t.Fatal("the previous expiry changed the current pairing code state")
+	}
+	current, ok, err := n.e.GetPairingCode(bg)
+	if err != nil || !ok || current != replacement {
+		t.Fatal("the replacement pairing code is no longer available")
 	}
 }
 

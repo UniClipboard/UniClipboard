@@ -6,33 +6,79 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 func TestNewOwnsHistoryCleanupTags(t *testing.T) {
-	tags := []string{"keep"}
-	settings := DefaultSettings()
-	settings.History.ExcludedTags = tags
-	e, err := New(bg, Options{DataDir: t.TempDir(), Settings: settings})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = e.Close(bg) })
-	before := state(t, e)
+	tags := []string{"keep", "a", "keep"}
+	n := newContentNode(t, func(o *Options) {
+		o.Settings = DefaultSettings()
+		o.Settings.History.MaxItems = 1
+		o.Settings.History.ExcludedTags = tags
+	})
+	start(t, n)
+	before := state(t, n.e)
 
 	tags[0] = "changed"
+	tags[2] = "changed"
 
-	after := state(t, e)
-	if got := after.Settings.Value.History.ExcludedTags[0]; got != "keep" {
-		t.Errorf("live settings tag = %q, want keep", got)
-	}
-	if got := e.hist.cleanup.ExcludedTags[0]; got != "keep" {
-		t.Errorf("cleanup policy tag = %q, want keep", got)
+	after := state(t, n.e)
+	if got := after.Settings.Value.History.ExcludedTags; !slices.Equal(got, []string{"keep", "a", "keep"}) {
+		t.Errorf("live settings tags = %q, want original order and values", got)
 	}
 	if after.Settings.Revision != before.Settings.Revision || after.Revision != before.Revision {
 		t.Fatal("caller slice mutation changed the revision")
+	}
+
+	protected := commitText(t, n.e, "protected", "tagged item")
+	keep := []string{"keep"}
+	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: protected.HistoryID, ExpectedRevision: 1, Tags: &keep}); err != nil {
+		t.Fatal(err)
+	}
+	commitText(t, n.e, "normal", "untagged item")
+	if _, err := n.e.GetItem(bg, protected.HistoryID); err != nil {
+		t.Fatalf("excluded item was removed: %v", err)
+	}
+}
+
+func TestHistoryCleanupUsesUpdatedSettings(t *testing.T) {
+	n := newContentNode(t, nil)
+	start(t, n)
+	protected := commitText(t, n.e, "protected", "tagged item")
+	old := commitText(t, n.e, "old", "old item")
+	recent := commitText(t, n.e, "recent", "recent item")
+	tags := []string{"keep"}
+	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: protected.HistoryID, ExpectedRevision: 1, Tags: &tags}); err != nil {
+		t.Fatal(err)
+	}
+
+	exclusions := []string{"keep", "a", "keep"}
+	updateSettings(t, n.e, func(s *Settings) {
+		s.History.MaxItems = 1
+		s.History.ExcludedTags = exclusions
+	})
+	exclusions[0] = "changed"
+	exclusions[2] = "changed"
+	if got := state(t, n.e).Settings.Value.History.ExcludedTags; !slices.Equal(got, []string{"a", "keep"}) {
+		t.Fatalf("updated settings tags = %q", got)
+	}
+	if _, err := n.e.GetItem(bg, old.HistoryID); code(err) != CodeNotFound {
+		t.Fatalf("cleanup after settings update: %v", err)
+	}
+	if _, err := n.e.GetItem(bg, recent.HistoryID); err != nil {
+		t.Fatal(err)
+	}
+
+	commitText(t, n.e, "new", "new item")
+	if _, err := n.e.GetItem(bg, recent.HistoryID); code(err) != CodeNotFound {
+		t.Fatalf("cleanup during history commit: %v", err)
+	}
+	if _, err := n.e.GetItem(bg, protected.HistoryID); err != nil {
+		t.Fatalf("excluded item was removed: %v", err)
 	}
 }
 
@@ -299,6 +345,45 @@ func TestResolveFileRefUsesNoHistoryLock(t *testing.T) {
 	}
 }
 
+func TestEnrichmentWorkerStartsOnFirstTask(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var scheduler enrichmentScheduler
+	scheduler.start(ctx)
+	t.Cleanup(scheduler.stop)
+	if scheduler.notify != nil || scheduler.queued != nil {
+		t.Fatal("starting without work allocated the worker queue")
+	}
+
+	task := enrichTask{historyID: "history", pluginID: "preview"}
+	started := make(chan enrichTask, 1)
+	stopped := make(chan struct{})
+	scheduler.enqueue(task, false, func(ctx context.Context, task enrichTask) {
+		started <- task
+		<-ctx.Done()
+		close(stopped)
+	})
+	select {
+	case got := <-started:
+		if got != task {
+			t.Fatalf("enrichment task = %+v, want %+v", got, task)
+		}
+	case <-ctx.Done():
+		t.Fatal("the first task did not start the enrichment worker")
+	}
+
+	scheduler.stop()
+	select {
+	case <-stopped:
+	default:
+		t.Fatal("stop returned before the enrichment worker stopped")
+	}
+	if scheduler.notify != nil || scheduler.queued != nil {
+		t.Fatal("stopping retained the worker queue")
+	}
+}
+
 func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	e, err := New(bg, Options{DataDir: t.TempDir()})
 	if err != nil {
@@ -317,7 +402,7 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 	eventually(t, "Start opened a run context", func() bool {
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		return e.life == LifecycleStarting && e.runCtx != nil
+		return e.lifecycle.life == LifecycleStarting && e.lifecycle.runCtx != nil
 	})
 	suspended := make(chan error, 1)
 	go func() { suspended <- e.SetRuntimeState(bg, RuntimeSuspended) }()
@@ -336,7 +421,7 @@ func TestSuspendDuringStartCancelsRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.mu.Lock()
-	runErr, runtime, netUp := e.runCtx.Err(), e.runtime, e.netUp
+	runErr, runtime, netUp := e.lifecycle.runCtx.Err(), e.lifecycle.runtime, e.lifecycle.netUp
 	e.mu.Unlock()
 	if runtime != RuntimeSuspended || netUp || runErr == nil {
 		t.Fatalf("runtime=%s netUp=%t run context error=%v", runtime, netUp, runErr)
@@ -351,12 +436,12 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 	defer func() { _ = e.Close(bg) }()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.recv = []*receipt{{locked: true, expires: time.Now().Add(-time.Second)}}
+	e.receives.items = []*receipt{{locked: true, expires: time.Now().Add(-time.Second)}}
 	e.rescheduleRecvLocked()
-	if e.recvTimer != nil {
-		e.recvTimer.Stop()
-		e.recvTimer = nil
-		e.recv = nil
+	if e.receives.timer != nil {
+		e.receives.timer.Stop()
+		e.receives.timer = nil
+		e.receives.items = nil
 		t.Error("the expired locked receipt schedules an immediate expiry callback again")
 	}
 }
@@ -438,5 +523,40 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 				t.Fatalf("committed submission did not release dispatch: %+v, %v", res, err)
 			}
 		})
+	}
+}
+
+func TestSubmissionRetryPreservesHistoryAfterSendFailure(t *testing.T) {
+	var starts atomic.Int32
+	backend := publicationBackend{probe: func(h backendHost) (bool, *Error) {
+		target := targetKey{backend: "example.publication", kind: TargetRepository, id: "repository"}
+		if err := h.Register([]targetKey{target}); err != nil {
+			return false, err
+		}
+		starts.Add(1)
+		h.Report(target, TargetFailed, newErr(CodeUnavailable, "test delivery failure"))
+		return true, nil
+	}}
+	n := newContentNode(t, func(o *Options) {
+		o.extraBackends = []syncBackend{backend}
+	})
+	start(t, n)
+	content := importText(t, n.e, "committed before send failure")
+	req := CommitRequest{RequestID: "retry-after-delivery-failure", LeaseID: content.LeaseID, BackendIDs: []PluginID{backend.ID()}}
+	first, err := n.e.CommitContent(bg, req)
+	if err != nil || first.HistoryID == "" || first.OperationID == "" {
+		t.Fatalf("commit did not return a history item and send operation: %+v %v", first, err)
+	}
+	failed := waitOp(t, n.e, first.OperationID, PhaseCompleted)
+	if failed.Outcome != OutcomeFailed || len(failed.Targets) != 1 || failed.Targets[0].State != TargetFailed {
+		t.Fatalf("expected a separate failed send: %+v", failed)
+	}
+
+	retry, err := n.e.CommitContent(bg, req)
+	if err != nil || retry.HistoryID != first.HistoryID || retry.OperationID != first.OperationID {
+		t.Fatalf("retry did not return the original result: %+v %v", retry, err)
+	}
+	if starts.Load() != 1 || historyCount(t, n.e) != 1 {
+		t.Fatal("retry repeated the commit or dispatch")
 	}
 }

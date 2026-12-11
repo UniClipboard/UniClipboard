@@ -2,6 +2,7 @@ package engine
 
 import (
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,27 @@ func TestPublicEngineHasNoDesktopDependencies(t *testing.T) {
 		for _, banned := range []string{"/app/", "egoist/mygo", "fsnotify", "BurntSushi/toml", "internal/session", "internal/tcnet"} {
 			if strings.Contains(dep, banned) {
 				t.Errorf("the public engine depends on %s", dep)
+			}
+		}
+	}
+}
+
+// Transport adapters take specific host operations. Holding the Engine would
+// allow the adapter to bypass the owner of any state it needs.
+func TestTransportAdaptersHaveNoEngineField(t *testing.T) {
+	engine := reflect.TypeFor[Engine]()
+	enginePtr := reflect.TypeFor[*Engine]()
+	adapters := []reflect.Type{
+		reflect.TypeFor[dispatchHost](),
+		reflect.TypeFor[pluginBackend](),
+		reflect.TypeFor[peerProcBackend](),
+		reflect.TypeFor[lanCoordinator](),
+		reflect.TypeFor[relayCoordinator](),
+	}
+	for _, adapter := range adapters {
+		for field := range adapter.Fields() {
+			if field.Type == engine || field.Type == enginePtr {
+				t.Errorf("%s.%s holds the Engine", adapter.Name(), field.Name)
 			}
 		}
 	}

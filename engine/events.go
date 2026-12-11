@@ -9,21 +9,52 @@ import (
 	"time"
 )
 
-// commitLocked records an observable change: it advances the revision and
-// emits one event per kind. e.mu must be held. Delivery never blocks.
+// eventPublication owns the revision and subscriber registry under Engine.mu.
+// Snapshot creation and subscription registration share that lock with publish.
+type eventPublication struct {
+	revision    uint64
+	subscribers map[*Subscription]struct{}
+}
+
+// commitLocked records an observable change. e.mu must be held.
 func (e *Engine) commitLocked(kinds ...EventKind) {
 	e.commitObjsLocked(nil, kinds...)
 }
 
 func (e *Engine) commitObjsLocked(objs []ObjectRef, kinds ...EventKind) {
+	e.events.publish(e.instance, objs, kinds)
+}
+
+// publish advances the revision and emits one event per kind without waiting.
+func (p *eventPublication) publish(instance InstanceID, objs []ObjectRef, kinds []EventKind) {
 	for _, k := range kinds {
-		e.rev++
-		ev := Event{InstanceID: e.instance, Revision: e.rev, AtMs: time.Now().UnixMilli(), Kind: k,
+		p.revision++
+		ev := Event{InstanceID: instance, Revision: p.revision, AtMs: time.Now().UnixMilli(), Kind: k,
 			Objects: append([]ObjectRef(nil), objs...)}
-		for s := range e.subs {
+		for s := range p.subscribers {
 			s.deliver(ev)
 		}
 	}
+}
+
+func (p *eventPublication) register(s *Subscription) {
+	if p.subscribers == nil {
+		p.subscribers = make(map[*Subscription]struct{})
+	}
+	p.subscribers[s] = struct{}{}
+}
+
+func (p *eventPublication) unregister(s *Subscription) {
+	delete(p.subscribers, s)
+}
+
+func (p *eventPublication) detachAll() []*Subscription {
+	subs := make([]*Subscription, 0, len(p.subscribers))
+	for s := range p.subscribers {
+		subs = append(subs, s)
+	}
+	p.subscribers = nil
+	return subs
 }
 
 func (e *Engine) submissionChangedLocked(id RequestID) {
@@ -40,8 +71,8 @@ func (e *Engine) commit(kinds ...EventKind) {
 
 // Subscription delivers events after an initial snapshot. Close it when done.
 type Subscription struct {
-	e        *Engine
-	snapshot State
+	unsubscribe func(*Subscription)
+	snapshot    State
 
 	mu     sync.Mutex
 	ch     chan Event
@@ -62,15 +93,15 @@ func (e *Engine) SubscribeEvents(ctx context.Context) (*Subscription, error) {
 	defer release()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if len(e.subs) >= e.res.MaxSubscriptions {
+	if len(e.events.subscribers) >= e.res.MaxSubscriptions {
 		return nil, newErr(CodeResourceExhausted, "too many subscriptions")
 	}
 	st, err := e.stateLocked()
 	if err != nil {
 		return nil, err
 	}
-	s := &Subscription{e: e, snapshot: st, ch: make(chan Event, e.res.EventBuffer), notify: make(chan struct{}, 1)}
-	e.subs[s] = struct{}{}
+	s := &Subscription{unsubscribe: e.unsubscribe, snapshot: st, ch: make(chan Event, e.res.EventBuffer), notify: make(chan struct{}, 1)}
+	e.events.register(s)
 	return s, nil
 }
 
@@ -123,7 +154,7 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 		case s.resync:
 			s.resync, s.closed = false, true
 			s.mu.Unlock()
-			s.e.unsubscribe(s)
+			s.unsubscribe(s)
 			return Event{}, newErr(CodeResyncRequired, "events were lost; subscribe again")
 		}
 		select {
@@ -145,7 +176,7 @@ func (s *Subscription) Next(ctx context.Context) (Event, error) {
 // Close ends the subscription and wakes a waiting Next. It is idempotent.
 func (s *Subscription) Close() error {
 	s.finish()
-	s.e.unsubscribe(s)
+	s.unsubscribe(s)
 	return nil
 }
 
@@ -158,6 +189,6 @@ func (s *Subscription) finish() {
 
 func (e *Engine) unsubscribe(s *Subscription) {
 	e.mu.Lock()
-	delete(e.subs, s)
+	e.events.unregister(s)
 	e.mu.Unlock()
 }

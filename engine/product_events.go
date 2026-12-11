@@ -16,11 +16,11 @@ type ProductEvent struct {
 }
 
 func (e *Engine) productEvent(ctx context.Context, event ProductEvent) {
-	if e.opts.ProductEvents == nil {
+	if e.observability.productEvents == nil {
 		return
 	}
 	defer func() { _ = recover() }()
-	e.opts.ProductEvents(ctx, event)
+	e.observability.productEvents(ctx, event)
 }
 
 // productSource reduces stored origin without retaining the originating device.

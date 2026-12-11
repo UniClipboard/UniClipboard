@@ -21,9 +21,9 @@ type opEntry struct {
 	hash               [sha256.Size]byte
 	content            *contentObj // a send holds its content until every target is final
 	open               bool        // backends may still register targets; guarded by Engine.mu
-	// history links a send to the record it belongs to, so that the record's
-	// sync summary follows the operation. results are the commit decisions.
-	history           HistoryID
+	// A published HistoryID can precede the summary inputs. A completed
+	// operation writes a final summary only after those inputs are linked.
+	summaryLinked     bool
 	results           []BackendSubmissionResult
 	manual            bool
 	productRecorded   bool
@@ -36,6 +36,15 @@ type opEntry struct {
 	targetPaths       map[targetKey]string
 }
 
+// setHistory records the operation's history association under Engine.mu.
+func (o *opEntry) setHistory(id HistoryID) bool {
+	changed := o.op.HistoryID != id
+	o.op.HistoryID = id
+	return changed
+}
+
+// opTable owns the retained operation and request indexes, including operations
+// awaiting submission publication. Callers hold Engine.mu.
 type opTable struct {
 	byID map[OperationID]*opEntry
 	reqs map[RequestID]*opEntry
@@ -43,6 +52,53 @@ type opTable struct {
 
 func newOpTable() opTable {
 	return opTable{byID: map[OperationID]*opEntry{}, reqs: map[RequestID]*opEntry{}}
+}
+
+// admit makes room by evicting the oldest finished operation. An unfinished
+// or unpublished operation always keeps its slot.
+func (t *opTable) admit(o *opEntry, maxOperations int, newID func() string) bool {
+	if len(t.byID) >= maxOperations {
+		var oldest *opEntry
+		for _, candidate := range t.byID {
+			if !candidate.unpublished && candidate.op.Done() && (oldest == nil || candidate.op.UpdatedAtMs < oldest.op.UpdatedAtMs) {
+				oldest = candidate
+			}
+		}
+		if oldest == nil {
+			return false
+		}
+		t.drop(oldest)
+	}
+	o.op.ID = OperationID(newID())
+	t.byID[o.op.ID] = o
+	if o.op.RequestID != "" {
+		t.reqs[o.op.RequestID] = o
+	}
+	return true
+}
+
+func (t *opTable) matchRequest(id RequestID, kind OperationKind, hash [sha256.Size]byte) (*opEntry, *Error) {
+	o := t.reqs[id]
+	if o != nil && (o.op.Kind != kind || o.hash != hash) {
+		return nil, newErr(CodeConflict, "this RequestID was used for a different request")
+	}
+	return o, nil
+}
+
+// resolveReservation publishes a reserved operation after its submission
+// commits, or drops both indexes if the submission fails.
+func (t *opTable) resolveReservation(id RequestID, history HistoryID, committed bool) *opEntry {
+	o := t.reqs[id]
+	if o == nil || !o.unpublished {
+		return nil
+	}
+	if !committed {
+		t.drop(o)
+		return nil
+	}
+	o.setHistory(history)
+	o.unpublished = false
+	return o
 }
 
 func (t *opTable) drop(o *opEntry) {
@@ -85,34 +141,23 @@ func (t *opTable) list() []Operation {
 func (e *Engine) newOpLocked(kind OperationKind, req RequestID, hash [sha256.Size]byte, phase Phase) (o *opEntry, existing bool, err *Error) {
 	now := time.Now()
 	e.ops.prune(now, e.res.OperationTTL)
-	e.pruneSubmissionsLocked(now)
-	if submission := e.submissions[req]; submission != nil && (kind != OperationSend || submission.hash != hash) {
+	e.submissions.prune(now, e.res.SubmissionTTL)
+	submission := e.submissions.get(req)
+	if submission != nil && (kind != OperationSend || submission.hash != hash) {
 		return nil, false, newErr(CodeConflict, "this RequestID was used for a different request")
 	}
-	if old := e.ops.reqs[req]; old != nil {
-		if old.op.Kind != kind || old.hash != hash {
-			return nil, false, newErr(CodeConflict, "this RequestID was used for a different request")
-		}
-		return old, true, nil
-	}
-	if len(e.ops.byID) >= e.res.MaxOperations {
-		// Make room by evicting the oldest finished operation; unfinished ones stay.
-		var oldest *opEntry
-		for _, c := range e.ops.byID {
-			if !c.unpublished && c.op.Done() && (oldest == nil || c.op.UpdatedAtMs < oldest.op.UpdatedAtMs) {
-				oldest = c
-			}
-		}
-		if oldest == nil {
-			return nil, false, retryable(newErr(CodeResourceExhausted, "too many operations in progress"))
-		}
-		e.ops.drop(oldest)
+	if old, lookupErr := e.ops.matchRequest(req, kind, hash); old != nil || lookupErr != nil {
+		return old, old != nil, lookupErr
 	}
 	ms := now.UnixMilli()
-	o = &opEntry{hash: hash, unpublished: kind == OperationSend && e.submissions[req] != nil, op: Operation{ID: OperationID(e.newID()), RequestID: req, Kind: kind,
-		CreatedAtMs: ms, UpdatedAtMs: ms, Phase: phase}}
-	e.ops.byID[o.op.ID] = o
-	e.ops.reqs[req] = o
+	o = &opEntry{
+		hash:        hash,
+		unpublished: kind == OperationSend && submission != nil,
+		op:          Operation{RequestID: req, Kind: kind, CreatedAtMs: ms, UpdatedAtMs: ms, Phase: phase},
+	}
+	if !e.ops.admit(o, e.res.MaxOperations, e.newID) {
+		return nil, false, retryable(newErr(CodeResourceExhausted, "too many operations in progress"))
+	}
 	e.operationChangedLocked(o)
 	return o, false, nil
 }
@@ -136,6 +181,24 @@ func (e *Engine) updateOp(id OperationID, f func(*Operation)) {
 	e.operationChangedLocked(o)
 }
 
+// receiveOperationHooks lets a transport report an admitted receive without
+// reading operation state or controlling its publication.
+type receiveOperationHooks struct {
+	start        func(ReceiveOperation, func()) OperationID
+	guardDiscard func(OperationID, func() bool)
+	progress     func(OperationID, int64, int)
+	finish       func(OperationID, ReceiveState, error)
+}
+
+func (e *Engine) receiveOperationHooks() receiveOperationHooks {
+	return receiveOperationHooks{
+		start:        e.startReceiveOp,
+		guardDiscard: e.receiveDiscardGuard,
+		progress:     e.updateReceiveProgress,
+		finish:       e.finishReceiveOp,
+	}
+}
+
 // startReceiveOp registers an in-memory receive operation for an admitted peer
 // transfer. If the operations table is full of unfinished operations, it returns
 // an empty ID so the receive still succeeds without blocking sync.
@@ -144,24 +207,11 @@ func (e *Engine) startReceiveOp(recv ReceiveOperation, discard func()) Operation
 	defer e.mu.Unlock()
 	now := time.Now()
 	e.ops.prune(now, e.res.OperationTTL)
-	if len(e.ops.byID) >= e.res.MaxOperations {
-		var oldest *opEntry
-		for _, c := range e.ops.byID {
-			if !c.unpublished && c.op.Done() && (oldest == nil || c.op.UpdatedAtMs < oldest.op.UpdatedAtMs) {
-				oldest = c
-			}
-		}
-		if oldest == nil {
-			return ""
-		}
-		e.ops.drop(oldest)
-	}
 	ms := now.UnixMilli()
 	r := recv
 	o := &opEntry{
 		discardReceive: discard,
 		op: Operation{
-			ID:          OperationID(e.newID()),
 			Kind:        OperationReceive,
 			CreatedAtMs: ms,
 			UpdatedAtMs: ms,
@@ -169,7 +219,9 @@ func (e *Engine) startReceiveOp(recv ReceiveOperation, discard func()) Operation
 			Receive:     &r,
 		},
 	}
-	e.ops.byID[o.op.ID] = o
+	if !e.ops.admit(o, e.res.MaxOperations, e.newID) {
+		return ""
+	}
 	e.operationChangedLocked(o)
 	return o.op.ID
 }

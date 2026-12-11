@@ -313,7 +313,7 @@ func (e *Engine) toBindingWithLinks(b store.Binding, links map[PluginID]map[stri
 	conn := Disconnected
 	var path string
 	var latencyMs, checkedMs int64
-	for _, pb := range e.peerProcs {
+	for _, pb := range e.pluginRegistry.peerBackends {
 		if string(pb.id) != b.InstanceID {
 			continue
 		}
@@ -347,11 +347,11 @@ func (e *Engine) toBindingWithLinks(b store.Binding, links map[PluginID]map[stri
 }
 
 func (e *Engine) peerLinkSnapshots() map[PluginID]map[string]rpc.PeerLinkStatus {
-	if len(e.peerProcs) == 0 {
+	if len(e.pluginRegistry.peerBackends) == 0 {
 		return nil
 	}
-	out := make(map[PluginID]map[string]rpc.PeerLinkStatus, len(e.peerProcs))
-	for _, pb := range e.peerProcs {
+	out := make(map[PluginID]map[string]rpc.PeerLinkStatus, len(e.pluginRegistry.peerBackends))
+	for _, pb := range e.pluginRegistry.peerBackends {
 		if snaps := pb.linkSnapshots(); len(snaps) > 0 {
 			out[pb.id] = snaps
 		}
@@ -604,7 +604,7 @@ func (e *Engine) bindingOp(ctx context.Context, id string, rev int64, step audit
 	if reconcile {
 		e.reconcile()
 		if b.SyncEnabled {
-			for _, backend := range e.peerProcs {
+			for _, backend := range e.pluginRegistry.peerBackends {
 				if backend.lan != nil && string(backend.id) == b.InstanceID {
 					if conn, ok := backend.lan.bridge.LANDirectSession(b.DeviceID); ok {
 						backend.lan.announceOn(nil, b.DeviceID, conn)
@@ -669,7 +669,7 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 	e.mu.Lock()
 	err := e.st.RevokeDevice(req.ID, req.ExpectedRevision)
 	if err == nil {
-		delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
+		e.clipboard.forgetPeer(DeviceID(req.ID))
 		e.catchup.forget(DeviceID(req.ID))
 	}
 	e.mu.Unlock()
@@ -677,7 +677,7 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 		return deviceStoreErr(err)
 	}
 	e.auditDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
-	for _, b := range e.peerProcs {
+	for _, b := range e.pluginRegistry.peerBackends {
 		if b.lan != nil {
 			b.lan.stopPeer(req.ID, false, true)
 		}

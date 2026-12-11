@@ -25,11 +25,11 @@ func (e *Engine) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, error
 	}
 	defer release()
 	e.mu.Lock()
-	life, runtime := e.life, e.runtime
+	life, runtime := e.lifecycle.life, e.lifecycle.runtime
 	defer e.mu.Unlock()
-	out := make([]SyncBackendInfo, 0, len(e.syncBackends))
-	for _, backend := range e.syncBackends {
-		p := e.pluginInstances[backend.ID()]
+	out := make([]SyncBackendInfo, 0, len(e.pluginRegistry.syncBackends))
+	for _, backend := range e.pluginRegistry.syncBackends {
+		p := e.pluginRegistry.instances[backend.ID()]
 		if p == nil {
 			continue
 		}

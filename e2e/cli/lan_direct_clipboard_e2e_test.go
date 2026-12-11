@@ -87,8 +87,11 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 		waitLANLocalHistory(t, a, "text", len(disabled))
 		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
 		assertTailcatDisconnected(t, a, b)
-		a.cli(t, "config", "set", "sync.lan_direct.enabled", "true")
 
+		// Pause automatic sends while Tailcat reconnects to exchange new LAN
+		// endpoints. Tailcat catch-up has its own coverage.
+		a.cli(t, "config", "set", "sync.automatic", "false")
+		a.cli(t, "config", "set", "sync.lan_direct.enabled", "true")
 		for _, h := range []*observabilityRun{a, b} {
 			syncControl(t, h, "dial-normal")
 		}
@@ -98,6 +101,7 @@ func TestLANDirectClipboardCutover(t *testing.T) {
 			}
 		}
 		cutTailcat(t, a, b)
+		a.cli(t, "config", "set", "sync.automatic", "true")
 		assertLANClipboardAbsent(t, b, engine.MimeText, disabled, 3)
 		restored := []byte("fresh reverse copy uses reintroduced LAN Direct")
 		setLANBoard(t, b, engine.MimeText, restored)

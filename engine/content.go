@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unicode/utf8"
 
@@ -125,18 +126,120 @@ type leaseRec struct {
 	c *contentObj
 }
 
-type contentStore struct {
-	cache    *fileCache
-	mu       sync.Mutex
-	contents map[ContentID]*contentObj
-	leases   map[LeaseID]*leaseRec
-	gone     tomb
-	stored   int64
-	readers  map[*ContentReader]struct{}
+// receivedFileHooks supplies the optional host-owned storage paths.
+type receivedFileHooks struct {
+	file      func(context.Context, ReceivedFile) (PersistentFileSource, error)
+	directory func(context.Context, ReceivedDirectory) (StoredDirectory, error)
+	lan       *lanFileStorage
 }
 
-func newContentStore() *contentStore {
-	return &contentStore{contents: map[ContentID]*contentObj{}, leases: map[LeaseID]*leaseRec{}, readers: map[*ContentReader]struct{}{}}
+type contentStore struct {
+	inboxDir      string
+	receivedFiles receivedFileHooks
+	cache         *fileCache // set during construction and kept through shutdown
+	mu            sync.Mutex
+	contents      map[ContentID]*contentObj
+	leases        map[LeaseID]*leaseRec
+	gone          tomb
+	stored        int64
+	readers       map[*ContentReader]struct{}
+
+	historyBytes *atomic.Int64
+	limit        atomic.Int64
+	ceiling      int64
+	importFloor  int64
+}
+
+func newContentStore(inboxDir string, historyBytes *atomic.Int64, ceiling, floor, limit int64, receivedFiles receivedFileHooks) *contentStore {
+	cs := &contentStore{
+		inboxDir: inboxDir, receivedFiles: receivedFiles,
+		contents: map[ContentID]*contentObj{}, leases: map[LeaseID]*leaseRec{}, readers: map[*ContentReader]struct{}{},
+		historyBytes: historyBytes, ceiling: ceiling, importFloor: floor,
+	}
+	cs.limit.Store(limit)
+	return cs
+}
+
+func (cs *contentStore) storageLimit() int64 {
+	return max(min(cs.limit.Load(), cs.ceiling), cs.importFloor)
+}
+
+func (cs *contentStore) cachedBytes() int64 {
+	if cs.cache == nil {
+		return 0
+	}
+	return cs.cache.bytes.Load()
+}
+
+func (cs *contentStore) availableLocked() int64 {
+	return cs.storageLimit() - cs.stored - cs.historyBytes.Load() - cs.cachedBytes()
+}
+
+// storageNeeded calculates the additional bytes a write needs. A history
+// commit can credit the staged content it is about to replace.
+func (cs *contentStore) storageNeeded(n int64, staged *contentObj) int64 {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	available := cs.availableLocked()
+	if staged != nil {
+		available += staged.owned
+	}
+	return n - available
+}
+
+func (cs *contentStore) tryReserve(n int64) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if n > cs.availableLocked() {
+		return false
+	}
+	cs.stored += n
+	return true
+}
+
+func (cs *contentStore) releaseStored(n int64) {
+	cs.mu.Lock()
+	cs.stored -= n
+	cs.mu.Unlock()
+}
+
+// registerLocked publishes freshly built content and assigns its first reference
+// to the caller. The caller has already reserved any owned bytes.
+func (cs *contentStore) registerLocked(c *contentObj) {
+	c.refs = 1
+	cs.contents[c.id] = c
+}
+
+func (cs *contentStore) register(c *contentObj) {
+	cs.mu.Lock()
+	cs.registerLocked(c)
+	cs.mu.Unlock()
+}
+
+// adoptLeaseLocked gives an existing reference to a lease.
+func (cs *contentStore) adoptLeaseLocked(c *contentObj, lease LeaseID) {
+	cs.leases[lease] = &leaseRec{c: c}
+}
+
+func (cs *contentStore) retainLeaseLocked(c *contentObj, lease LeaseID) {
+	cs.retainLocked(c)
+	cs.adoptLeaseLocked(c, lease)
+}
+
+func (cs *contentStore) retainLease(c *contentObj, lease LeaseID) {
+	cs.mu.Lock()
+	cs.retainLeaseLocked(c, lease)
+	cs.mu.Unlock()
+}
+
+func (cs *contentStore) retainLocked(c *contentObj) {
+	c.refs++
+}
+
+func (cs *contentStore) retain(c *contentObj) {
+	cs.mu.Lock()
+	cs.retainLocked(c)
+	cs.mu.Unlock()
 }
 
 // unrefLocked drops one reference; at zero the content is forgotten and its
@@ -269,7 +372,7 @@ func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHan
 
 func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHandle, error) {
 	e.mu.Lock()
-	lim := e.settings.Value.Limits
+	lim := e.settings.value.Limits
 	e.mu.Unlock()
 
 	if in.SourceApplication.Validate() != nil {
@@ -334,28 +437,23 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 		if _, isDirectory := in.Files[0].Source.(DirectorySource); !isDirectory {
 			if _, err := png.DecodeConfig(bytes.NewReader(in.FileImagePNG)); err == nil {
 				size := int64(len(in.FileImagePNG))
-				cs.mu.Lock()
-				if cs.stored+e.hist.bytes.Load()+e.cachedBytes()+size <= e.managedStorageLimit() {
-					cs.stored += size
+				if cs.tryReserve(size) {
 					owned += size
 					fileImagePNG = in.FileImagePNG
 				}
-				cs.mu.Unlock()
 			}
 		}
 	}
 
-	c := &contentObj{copyID: in.ObservationKey, source: in.SourceApplication.Clone(), id: ContentID(e.newID()), total: total, owned: owned, refs: 1}
+	c := &contentObj{copyID: in.ObservationKey, source: in.SourceApplication.Clone(), id: ContentID(e.newID()), total: total, owned: owned}
 	c.fileImagePNG = bytes.Clone(fileImagePNG)
 	ok := false
 	defer func() {
 		if !ok {
 			if len(c.cached) > 0 {
-				e.cache.release(c.cached)
+				cs.cache.release(c.cached)
 			}
-			cs.mu.Lock()
-			cs.stored -= owned
-			cs.mu.Unlock()
+			cs.releaseStored(owned)
 			if c.dir != "" {
 				_ = os.RemoveAll(c.dir)
 			}
@@ -415,8 +513,8 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 				return ContentHandle{}, newErr(CodeInvalidArgument, "a file's size differs from the declared size")
 			}
 			p.src, p.meta, p.desc.Referenced = f.Source, meta, true
-			if source, ok := f.Source.(PersistentFileSource); ok && e.cache != nil {
-				if id, found := e.cache.pinPath(source.PersistentRef()); found {
+			if source, ok := f.Source.(PersistentFileSource); ok && cs.cache != nil {
+				if id, found := cs.cache.pinPath(source.PersistentRef()); found {
 					p.cache = id
 					c.cached = append(c.cached, id)
 				}
@@ -440,8 +538,8 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 
 	cs.mu.Lock()
 	lease := LeaseID(e.newID())
-	cs.contents[c.id] = c
-	cs.leases[lease] = &leaseRec{c: c}
+	cs.registerLocked(c)
+	cs.adoptLeaseLocked(c, lease)
 	h := ContentHandle{Content: cs.descriptor(c), LeaseID: lease}
 	cs.mu.Unlock()
 	ok = true
@@ -506,9 +604,8 @@ func (e *Engine) RetainContent(ctx context.Context, id ContentID) (ContentHandle
 		}
 		return ContentHandle{}, newErr(CodeNotFound, "no such content")
 	}
-	c.refs++
 	lease := LeaseID(e.newID())
-	cs.leases[lease] = &leaseRec{c: c}
+	cs.retainLeaseLocked(c, lease)
 	return ContentHandle{Content: cs.descriptor(c), LeaseID: lease}, nil
 }
 
@@ -524,11 +621,21 @@ func (e *Engine) ReleaseContent(ctx context.Context, lease LeaseID) error {
 	return e.releaseContent(lease)
 }
 
+func (cs *contentStore) releaseLeaseLocked(lease LeaseID) (dir string, released bool) {
+	l := cs.leases[lease]
+	if l == nil {
+		return "", false
+	}
+	delete(cs.leases, lease)
+	cs.gone.add(string(lease))
+	return cs.unrefLocked(l.c), true
+}
+
 func (e *Engine) releaseContent(lease LeaseID) error {
 	cs := e.cs
 	cs.mu.Lock()
-	l := cs.leases[lease]
-	if l == nil {
+	dir, released := cs.releaseLeaseLocked(lease)
+	if !released {
 		defer cs.mu.Unlock()
 		switch {
 		case e.foreign(string(lease)):
@@ -538,9 +645,6 @@ func (e *Engine) releaseContent(lease LeaseID) error {
 		}
 		return newErr(CodeNotFound, "no such lease")
 	}
-	delete(cs.leases, lease)
-	cs.gone.add(string(lease))
-	dir := cs.unrefLocked(l.c)
 	cs.mu.Unlock()
 	if dir != "" {
 		_ = os.RemoveAll(dir)
@@ -568,7 +672,7 @@ func (e *Engine) leasedLocked(lease LeaseID, part PartID) (*contentObj, *partRec
 
 // ContentReader streams the bytes of one part. Close it.
 type ContentReader struct {
-	e    *Engine
+	cs   *contentStore
 	c    *contentObj
 	mu   sync.Mutex
 	rc   io.ReadCloser
@@ -621,10 +725,10 @@ func (r *ContentReader) Close() error {
 	r.done = true
 	r.mu.Unlock()
 	err := r.rc.Close()
-	r.e.cs.mu.Lock()
-	delete(r.e.cs.readers, r)
-	dir := r.e.cs.unrefLocked(r.c)
-	r.e.cs.mu.Unlock()
+	r.cs.mu.Lock()
+	delete(r.cs.readers, r)
+	dir := r.cs.unrefLocked(r.c)
+	r.cs.mu.Unlock()
 	if dir != "" {
 		_ = os.RemoveAll(dir)
 	}
@@ -655,15 +759,15 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 		cs.mu.Unlock()
 		return nil, perr
 	}
-	c.refs++
+	cs.retainLocked(c)
 	cs.mu.Unlock()
 
-	rc, oerr := e.openPart(ctx, p)
+	rc, oerr := openPart(ctx, p)
 	if oerr != nil {
 		cs.unref(c)
 		return nil, oerr
 	}
-	r := &ContentReader{e: e, c: c, rc: rc}
+	r := &ContentReader{cs: cs, c: c, rc: rc}
 	cs.mu.Lock()
 	cs.readers[r] = struct{}{}
 	cs.mu.Unlock()
@@ -676,7 +780,7 @@ type nopCloserReaderAt struct {
 
 func (nopCloserReaderAt) Close() error { return nil }
 
-func (e *Engine) openPart(ctx context.Context, p *partRec) (io.ReadCloser, *Error) {
+func openPart(ctx context.Context, p *partRec) (io.ReadCloser, *Error) {
 	switch {
 	case p.data != nil:
 		return nopCloserReaderAt{bytes.NewReader(p.data)}, nil
@@ -745,10 +849,10 @@ func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) 
 		e.cs.mu.Unlock()
 		return "", newErr(CodeUnsupported, "this file has no host reference")
 	}
-	c.refs++
+	e.cs.retainLocked(c)
 	e.cs.mu.Unlock()
 	defer e.cs.unref(c)
-	reader, oerr := e.openPart(ctx, p)
+	reader, oerr := openPart(ctx, p)
 	if oerr != nil {
 		return "", oerr
 	}
@@ -756,25 +860,27 @@ func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) 
 	return source.PersistentRef(), nil
 }
 
-// dropContent ends every read and deletes everything the engine stores. Leases
-// do not survive Close.
-func (e *Engine) dropContent() {
-	e.cs.mu.Lock()
-	rs := make([]*ContentReader, 0, len(e.cs.readers))
-	for r := range e.cs.readers {
+// close ends active reads, removes transient payloads, and closes the file cache.
+func (cs *contentStore) close() {
+	cs.mu.Lock()
+	rs := make([]*ContentReader, 0, len(cs.readers))
+	for r := range cs.readers {
 		rs = append(rs, r)
 	}
 	var dirs []string
-	for _, c := range e.cs.contents {
+	for _, c := range cs.contents {
 		if c.dir != "" {
 			dirs = append(dirs, c.dir)
 		}
 	}
-	e.cs.mu.Unlock()
+	cs.mu.Unlock()
 	for _, r := range rs {
 		r.abort()
 	}
 	for _, d := range dirs {
 		_ = os.RemoveAll(d)
+	}
+	if cs.cache != nil {
+		_ = cs.cache.root.Close()
 	}
 }

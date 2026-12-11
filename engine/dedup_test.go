@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"testing"
+	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
 )
@@ -106,7 +107,7 @@ func TestConcurrentArrivalsAndFailedFirstCopy(t *testing.T) {
 func TestPersistFalseStillRemembersTheTransfer(t *testing.T) {
 	n := newContentNode(t, nil)
 	allowPeer(n.e, string(sender))
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("nop", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("nop", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
 		return c.SetPersist(false)
 	})}
 	start(t, n)
@@ -220,5 +221,60 @@ func allowPeer(e *Engine, id string) {
 		if _, err := e.st.AuthorizeBinding(b.ID, b.Revision); err != nil {
 			panic(err)
 		}
+	}
+}
+
+func TestHedgeRetainsClaimUntilDiscardIsRecorded(t *testing.T) {
+	n := dedupNode(t, nil)
+	id := hedgeIdentity{sender: string(sender), transfer: "hedged"}
+	view := "same-view"
+	shared, releaseP2P, result := n.e.claimHedge(id, view, hedgeReceiveP2P)
+	if result != receiveAdmitted {
+		t.Fatalf("P2P claim: %v", result)
+	}
+	other, releaseRelay, result := n.e.claimHedge(id, view, hedgeReceiveRelay)
+	if result != receiveAdmitted || other != shared {
+		t.Fatalf("Relay did not join the shared claim: %v", result)
+	}
+
+	done := make(chan struct{})
+	func() {
+		// Hold the per-transfer lock to delay recording the discard without
+		// preventing either admitted route from releasing its claim.
+		shared.claim.Lock()
+		defer shared.claim.Unlock()
+		go func() {
+			defer close(done)
+			n.e.discardHedgeClaim(id, shared, "test.a")
+		}()
+		t.Cleanup(func() { <-done })
+		select {
+		case <-shared.ctx.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatal("discard did not cancel the routes")
+		}
+		releaseP2P()
+		releaseRelay()
+		n.e.mu.Lock()
+		retained := n.e.receives.hedge(id) == shared
+		n.e.mu.Unlock()
+		if !retained {
+			t.Fatal("last route released the claim before the discard was recorded")
+		}
+	}()
+	<-done
+
+	n.e.mu.Lock()
+	removed := n.e.receives.hedge(id) == nil
+	n.e.mu.Unlock()
+	if !removed {
+		t.Fatal("discard completion left the claim behind")
+	}
+	_, release, result := n.e.claimHedge(id, view, hedgeReceiveRelay)
+	if release != nil {
+		release()
+	}
+	if result != receiveExplicitlyDiscarded {
+		t.Fatalf("durable discard did not prevent readmission: %v", result)
 	}
 }

@@ -280,6 +280,12 @@ type observabilityRun struct {
 }
 
 func newObservabilityRun(t *testing.T) *observabilityRun {
+	t.Helper()
+	return newObservabilityRunUsingCLI(t, filepath.Join(binDir, "unic"))
+}
+
+func newObservabilityRunUsingCLI(t *testing.T, cli string) *observabilityRun {
+	t.Helper()
 	d, err := os.MkdirTemp("/private/tmp", "uo")
 	if err != nil {
 		t.Fatal(err)
@@ -331,7 +337,8 @@ func newObservabilityRun(t *testing.T) *observabilityRun {
 		removeErr := os.RemoveAll(d)
 		h.finishCleanup(removeErr)
 	})
-	if err := initializeFixtureProfile(filepath.Join(binDir, "unic"), h.home, h.env()); err != nil {
+	h.cliExecutable = cli
+	if err := initializeFixtureProfile(cli, h.home, h.env()); err != nil {
 		t.Fatal(err)
 	}
 	return h

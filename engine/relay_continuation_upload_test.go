@@ -22,6 +22,46 @@ import (
 	"github.com/uniclipboard/unic/internal/store"
 )
 
+func TestOnlineRelaySendSlotsRetainAndReleaseContent(t *testing.T) {
+	n := newContentNode(t, nil)
+	handle := importText(t, n.e, "relay slot payload")
+	content, err := n.e.contentOf(handle.LeaseID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range maxOnlineRelaySends {
+		if !n.e.relay.acquireOnlineSend(content) {
+			t.Fatal("online send was denied before reaching the shared limit")
+		}
+	}
+	if n.e.relay.acquireOnlineSend(content) {
+		t.Fatal("online send exceeded the shared limit")
+	}
+	if err := n.e.ReleaseContent(bg, handle.LeaseID); err != nil {
+		t.Fatal(err)
+	}
+	n.e.cs.mu.Lock()
+	retained := n.e.cs.contents[content.id]
+	n.e.cs.mu.Unlock()
+	if retained != content {
+		t.Fatal("online sends did not retain their content")
+	}
+
+	n.e.relay.releaseOnlineSend(content)
+	if !n.e.relay.acquireOnlineSend(content) {
+		t.Fatal("a freed online send slot was not reusable")
+	}
+	for range maxOnlineRelaySends {
+		n.e.relay.releaseOnlineSend(content)
+	}
+	n.e.cs.mu.Lock()
+	remaining := n.e.cs.contents[content.id]
+	n.e.cs.mu.Unlock()
+	if remaining != nil {
+		t.Fatal("online sends leaked a content reference")
+	}
+}
+
 func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 	ctx := context.Background()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -150,15 +190,17 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.relay.mu.Lock()
-	e.relay.active = true
-	e.relay.client = cli
-	e.relay.maxBytes = 1 << 20
+	e.relay.control.active = true
+	e.relay.control.client = cli
+	e.relay.control.maxBytes = 1 << 20
 	e.relay.mu.Unlock()
 
 	b := &peerProcBackend{
-		id: instanceID,
-		e:  e,
+		id:        instanceID,
+		sendHost:  e.peerSendHooks(instanceID),
+		relaySend: e.peerRelayHooks(instanceID),
 	}
+	e.bindPeerAuthority(b)
 	trustRev, ok := b.trustRevision(peerID)
 	if !ok {
 		t.Fatal("expected trusted peer")

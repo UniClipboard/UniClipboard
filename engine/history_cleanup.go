@@ -19,9 +19,9 @@ type historyEviction struct {
 // planHistoryEvictionsLocked selects records without deleting them. The new
 // item and all planned deletions use the same store transaction.
 func (e *Engine) planHistoryEvictionsLocked(item store.HistoryItem, historyNeeded, sharedNeeded int64) ([]historyEviction, *Error) {
-	policy := e.hist.cleanup
+	policy := e.settings.historyCleanup()
 	budgetExceeded := func() bool { return historyNeeded > 0 || sharedNeeded > 0 }
-	if !policy.AutoCleanup || e.opts.MigrationMode {
+	if !policy.AutoCleanup || e.migrationMode {
 		if budgetExceeded() {
 			return nil, retryable(newErr(CodeResourceExhausted, "not enough storage for this history item"))
 		}
@@ -63,7 +63,7 @@ func (e *Engine) planHistoryEvictionsLocked(item store.HistoryItem, historyNeede
 				return nil, historyStoreErr(err)
 			}
 		}
-		if sharedNeeded > 0 && e.cachedBytes() > 0 && (historyNeeded <= 0 || owned > 0 || reason != audit.ReasonHistoryStorageLimit) {
+		if sharedNeeded > 0 && e.cs.cachedBytes() > 0 && (historyNeeded <= 0 || owned > 0 || reason != audit.ReasonHistoryStorageLimit) {
 			cacheBytes, cacheRefs, err = e.planCacheReclamation(candidate.Seq, policy.ExcludedTags, selectedCacheRefs)
 			if err != nil {
 				return nil, historyStoreErr(err)
@@ -109,7 +109,7 @@ func (e *Engine) planCacheReclamation(seq int64, excluded []string, selected map
 		return 0, false, err
 	}
 	for id, total := range refs {
-		bytes := e.cache.reclaimableSize(id)
+		bytes := e.cs.cache.reclaimableSize(id)
 		if bytes == 0 {
 			continue
 		}
@@ -147,8 +147,8 @@ func (e *Engine) recordHistoryEvictions(generation int64, evictions []historyEvi
 // mutex protects tag changes, policy changes, and all record deletions.
 func (e *Engine) cleanupHistoryLocked(keep int64, auditGen int64) (ids []string) {
 	h := e.hist
-	p := h.cleanup
-	if !p.AutoCleanup || e.opts.MigrationMode {
+	p := e.settings.historyCleanup()
+	if !p.AutoCleanup || e.migrationMode {
 		return nil
 	}
 	n, err := e.st.CleanupHistoryCount(p.ExcludedTags)
@@ -185,12 +185,12 @@ func (e *Engine) cleanupHistoryLocked(keep int64, auditGen int64) (ids []string)
 	e.auditHistoryCleanup(auditGen, expired, audit.ReasonHistoryRetention)
 	e.auditHistoryCleanup(auditGen, overLimit, audit.ReasonHistoryCountLimit)
 	h.refresh(e.st)
-	e.reapCachedFiles()
+	e.cs.reapCachedFiles()
 	return ids
 }
 
 func (e *Engine) cleanupHistory() {
-	if e.hist == nil || e.opts.MigrationMode {
+	if e.hist == nil || e.migrationMode {
 		return
 	}
 	e.hist.mu.Lock()
@@ -202,20 +202,12 @@ func (e *Engine) cleanupHistory() {
 	}
 }
 
-// reserveCachedFiles prepares the cache ledger for a pending receive. The
-// shared storage reservation counts these bytes with the other received parts.
-func (e *Engine) reserveCachedFiles(n int64) bool {
-	e.reapCachedFiles()
-	return e.cache.reserve(n)
-}
-
 // oldestReclaimableCacheHistory finds an older eligible item that can free
 // private cache bytes. The caller holds hist.mu while selecting and deleting.
-func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string {
-	if e.cache == nil || e.cachedBytes() == 0 {
+func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem, excluded []string) string {
+	if e.cs.cachedBytes() == 0 {
 		return before.ID
 	}
-	excluded := e.hist.cleanup.ExcludedTags
 	candidates, err := e.st.HistoryCleanupCandidates(excluded, 0, 256, "cache")
 	if err != nil {
 		return before.ID
@@ -230,16 +222,10 @@ func (e *Engine) oldestReclaimableCacheHistory(before store.HistoryItem) string 
 			continue
 		}
 		for _, p := range item.Parts {
-			if id, ok := strings.CutPrefix(p.Ref, "cache:"); ok && e.cache.reclaimable(id, excluded) {
+			if id, ok := strings.CutPrefix(p.Ref, "cache:"); ok && e.cs.cache.reclaimable(id, excluded) {
 				return candidate.ID
 			}
 		}
 	}
 	return before.ID
-}
-
-func (e *Engine) reapCachedFiles() {
-	if e.cache != nil {
-		e.cache.reap()
-	}
 }

@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"crypto/subtle"
 	"regexp"
 	"sort"
 	"time"
@@ -22,8 +21,6 @@ const (
 	candRetryFirst = time.Minute
 	candRetryMax   = 15 * time.Minute
 )
-
-func tokenEqual(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
 var deviceIDRe = regexp.MustCompile(`^[a-z2-7]{26}$`)
 
@@ -63,36 +60,30 @@ func (e *Engine) candidatesChanged(id string) {
 // Introduce records the devices a connected, still approved peer vouches for.
 // Names are never trusted: an invalid one is dropped, the rest kept.
 func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
-	b.am.Lock()
-	b.sweepLocked(time.Now())
-	s := b.sess[r.ConnectionID]
-	if s == nil {
-		b.am.Unlock()
-		return rpcErr(rpc.CodeNotFound)
+	s, err := b.authority.sessionForToken(r.ConnectionID, r.SessionToken)
+	if err != nil {
+		return err
 	}
-	if !tokenEqual(s.token, r.SessionToken) {
-		b.am.Unlock()
-		return rpcErr(rpc.CodePermission)
-	}
-	if !s.connected || !s.ended.IsZero() {
-		b.am.Unlock()
+	if !s.active() {
 		return rpcErr(rpc.CodeInvalidState)
 	}
 	peer, want := s.peerID, s.trustRev
-	b.am.Unlock()
 	if rev, ok := b.trustRevision(peer); !ok || rev != want {
 		return rpcErr(rpc.CodePermission)
 	}
-	e := b.e
+	return b.authorityHost.introduce(peer, r.Candidates)
+}
+
+func (e *Engine) recordPeerIntroductions(backend PluginID, peer string, offered []rpc.Candidate) error {
 	e.mu.Lock()
-	on := e.settings.Value.Sync.Introductions
+	on := e.settings.value.Sync.Introductions
 	e.mu.Unlock()
 	if !on {
 		return nil
 	}
 	self := e.ident.DeviceID()
 	var cs []store.Candidate
-	for _, c := range r.Candidates {
+	for _, c := range offered {
 		if !deviceIDRe.MatchString(c.ID) || c.ID == self || c.ID == peer || c.Address == "" {
 			continue
 		}
@@ -102,7 +93,7 @@ func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
 		}
 		cs = append(cs, store.Candidate{DeviceID: c.ID, Name: name, Address: []byte(c.Address)})
 	}
-	if err := e.st.ReplaceVouches(peer, string(b.id), cs, time.Now().UnixMilli(), candTTL.Milliseconds()); err != nil {
+	if err := e.st.ReplaceVouches(peer, string(backend), cs, time.Now().UnixMilli(), candTTL.Milliseconds()); err != nil {
 		return rpcErr(rpc.CodeInternal)
 	}
 	e.candidatesChanged(peer)
@@ -245,6 +236,33 @@ type candWait struct {
 	wait time.Duration
 }
 
+// candidateRetries owns the in-memory backoff for requested candidates.
+// Engine.mu guards it.
+type candidateRetries struct {
+	waiting map[string]candWait
+}
+
+func (r *candidateRetries) claim(id string, now time.Time) bool {
+	w, exists := r.waiting[id]
+	if now.Before(w.next) {
+		return false
+	}
+	if !exists {
+		w.wait = candRetryFirst
+	}
+	w.next = now.Add(w.wait)
+	w.wait = min(w.wait*2, candRetryMax)
+	if r.waiting == nil {
+		r.waiting = make(map[string]candWait)
+	}
+	r.waiting[id] = w
+	return true
+}
+
+func (r *candidateRetries) forget(id string) {
+	delete(r.waiting, id)
+}
+
 // retryCandidates makes another attempt for each requested candidate that is
 // due. Called from the periodic sweep; every dial runs in the background.
 func (e *Engine) retryCandidates() {
@@ -274,32 +292,21 @@ func (e *Engine) retryCandidates() {
 			continue
 		}
 		e.mu.Lock()
-		w := e.candRetry[r.DeviceID]
-		due := e.life == LifecycleRunning && e.runtime == RuntimeActive && (w == nil || !now.Before(w.next))
-		if due {
-			if w == nil {
-				w = &candWait{wait: candRetryFirst}
-				if e.candRetry == nil {
-					e.candRetry = map[string]*candWait{}
-				}
-				e.candRetry[r.DeviceID] = w
-			}
-			w.next = now.Add(w.wait)
-			w.wait = min(w.wait*2, candRetryMax)
-		}
-		rctx := e.runCtx
+		due := e.lifecycle.life == LifecycleRunning && e.lifecycle.runtime == RuntimeActive &&
+			e.candidates.claim(r.DeviceID, now)
+		rctx := e.lifecycle.runCtx
 		e.mu.Unlock()
 		if !due || !e.startPeerWork() {
 			continue
 		}
 		go func(id string, addr []byte) {
-			defer e.opWG.Done()
+			defer e.lifecycle.opWG.Done()
 			ctx, cancel := context.WithTimeout(rctx, pairTimeout)
 			defer cancel()
 			if _, _, err := e.dialPeer(ctx, pp, pair, string(addr), id, nil); err == nil {
 				_ = e.st.ClearCandidateRequest(id)
 				e.mu.Lock()
-				delete(e.candRetry, id)
+				e.candidates.forget(id)
 				e.mu.Unlock()
 				e.reconcile()
 				e.candidatesChanged(id)

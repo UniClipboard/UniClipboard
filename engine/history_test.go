@@ -71,7 +71,7 @@ func TestCommitPersistsHistoryWithoutTargets(t *testing.T) {
 
 func TestPersistFalseLeavesNoRecord(t *testing.T) {
 	n := newContentNode(t, nil)
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("nop", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("nop", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
 		return c.SetPersist(false)
 	})}
 	start(t, n)
@@ -771,7 +771,7 @@ func TestFullReceivedListIsNoticedBeforeAnythingIsStored(t *testing.T) {
 		t.Fatal("first")
 	}
 	n.e.mu.Lock()
-	n.e.recv[0].locked = true // being applied: cannot be evicted
+	n.e.receives.items[0].locked = true // being applied: cannot be evicted
 	n.e.mu.Unlock()
 	if !receiveVia(n.e, clipReq("test.a", "t2", "h", "second"), "second") {
 		t.Fatal("admission happens before the list is consulted")
@@ -783,7 +783,7 @@ func TestFullReceivedListIsNoticedBeforeAnythingIsStored(t *testing.T) {
 		t.Fatalf("storage = %d, the dropped clip leaked its reservation", stored(n.e))
 	}
 	n.e.mu.Lock()
-	n.e.recv[0].locked = false
+	n.e.receives.items[0].locked = false
 	n.e.mu.Unlock()
 	if !receiveVia(n.e, clipReq("test.a", "t2", "h", "second"), "second") || historyCount(t, n.e) != 2 {
 		t.Fatal("the dropped transfer was wrongly remembered as done")

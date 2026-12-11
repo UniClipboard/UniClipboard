@@ -311,12 +311,18 @@ func (c *actionContext) ExportFile(spec plugin.ExportFileSpec) error {
 	return nil
 }
 
+// cueHooks controls automatic Cue publication to the host.
+type cueHooks struct {
+	enabled func() bool
+	onMatch func(CueMatch)
+}
+
 func (e *Engine) publishCue(historyID HistoryID, pc *processedContent) {
-	onMatch := e.opts.OnCueMatch
+	onMatch := e.cue.onMatch
 	if onMatch == nil || pc.item.Origin.kind == "action" {
 		return
 	}
-	if enabled := e.opts.CueEnabled; enabled != nil && !enabled() {
+	if enabled := e.cue.enabled; enabled != nil && !enabled() {
 		return
 	}
 	var totalBytes int64
@@ -381,7 +387,7 @@ func matchesCueMIME(formats, patterns []string) bool {
 // desc, plugin order asc, Key asc.
 func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
 	e.mu.Lock()
-	actions := e.actions
+	actions := e.pluginRegistry.actions
 	e.mu.Unlock()
 
 	var matched []*pipelineAction
@@ -465,7 +471,7 @@ func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
 func (e *Engine) findAction(key string) *pipelineAction {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, a := range e.actions {
+	for _, a := range e.pluginRegistry.actions {
 		if a.key() == key {
 			return a
 		}
@@ -481,8 +487,8 @@ func (e *Engine) ListActions(ctx context.Context) ([]ActionInfo, error) {
 	}
 	defer release()
 	e.mu.Lock()
-	out := make([]ActionInfo, 0, len(e.actions))
-	for _, a := range e.actions {
+	out := make([]ActionInfo, 0, len(e.pluginRegistry.actions))
+	for _, a := range e.pluginRegistry.actions {
 		out = append(out, a.info())
 	}
 	e.mu.Unlock()
@@ -539,7 +545,7 @@ func (e *Engine) PreparePlainTextHistory(ctx context.Context, request RequestID,
 func (e *Engine) submitAction(ctx context.Context, req RunActionRequest, act *pipelineAction) (ActionResult, error) {
 	traceCtx := e.inheritTrace(context.Background(), ctx)
 	e.mu.Lock()
-	entry, err := e.startSubmissionLocked(context.Background(), SubmitRequest{RequestID: req.RequestID, action: &actionRun{act: act, source: req.HistoryID}, traceCtx: traceCtx})
+	entry, err := e.startSubmissionLocked(context.Background(), submissionCommand{requestID: req.RequestID, action: &actionRun{act: act, source: req.HistoryID}, traceCtx: traceCtx})
 	e.mu.Unlock()
 	if err != nil {
 		return ActionResult{}, err
@@ -720,9 +726,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine, rec *actionAudit) (*
 	if cerr != nil {
 		return nil, nil, cerr
 	}
-	e.cs.mu.Lock()
-	c.refs++
-	e.cs.mu.Unlock()
+	e.cs.retain(c)
 	_ = e.ReleaseContent(ctx, h.LeaseID)
 	return c, nil, nil
 }

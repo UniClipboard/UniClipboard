@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -17,15 +16,41 @@ type catchupSend struct {
 	connection string
 }
 
+// peerCatchupHost grants the Tailcat adapter access to catch-up policy,
+// history and request publication without exposing other Engine state.
+type peerCatchupHost struct {
+	enter           func(context.Context) (func(), *Error)
+	sendRestriction func(store.Binding) string
+	candidate       func(context.Context, store.Binding) (store.CatchupCandidate, error)
+	remember        func(string, store.Binding, catchupClipboard, plugin.PeerCatchupCandidate) string
+	queue           func(context.Context, string, string, plugin.PeerCatchupCandidate, func() (store.Binding, string)) string
+	auditDecision   func(DeviceID, string) string
+}
+
+func (e *Engine) bindPeerCatchup(b *peerProcBackend) {
+	backend := b.id
+	b.catchupHost = &peerCatchupHost{
+		enter: e.enter,
+		sendRestriction: func(binding store.Binding) string {
+			return e.catchupSendRestriction(backend, binding)
+		},
+		candidate: e.catchupCandidate,
+		remember: func(peer string, binding store.Binding, clipboard catchupClipboard, candidate plugin.PeerCatchupCandidate) string {
+			return e.rememberCatchupRequest(backend, peer, binding, clipboard, candidate)
+		},
+		queue: func(ctx context.Context, peer, conn string, candidate plugin.PeerCatchupCandidate, qualify func() (store.Binding, string)) string {
+			return e.queuePeerCatchup(ctx, backend, peer, conn, candidate, qualify)
+		},
+		auditDecision: e.auditCatchupDecision,
+	}
+}
+
 func (b *peerProcBackend) catchupSession(peer, conn, token string) (session, bool) {
-	b.am.Lock()
-	defer b.am.Unlock()
-	s := b.sess[conn]
-	if s == nil || !s.connected || !s.reconnect || !s.ended.IsZero() || s.peerID != peer ||
-		subtle.ConstantTimeCompare([]byte(s.token), []byte(token)) != 1 {
+	s := b.authority.session(conn)
+	if !s.active() || !s.reconnect || s.peerID != peer || !tokenEqual(s.token, token) {
 		return session{}, false
 	}
-	return *s, true
+	return s, true
 }
 
 func (b *peerProcBackend) canQueryCatchup(peer, conn, token string) bool {
@@ -46,8 +71,8 @@ func (b *peerProcBackend) catchupBinding(peer, conn, token string) (session, sto
 }
 
 func (b *peerProcBackend) offerCatchup(ctx context.Context, peer, conn, token string) (plugin.PeerCatchupCandidate, string) {
-	e := b.e
-	release, err := e.enter(ctx)
+	host := b.catchupHost
+	release, err := host.enter(ctx)
 	if err != nil {
 		return plugin.PeerCatchupCandidate{}, "session_ended"
 	}
@@ -56,13 +81,13 @@ func (b *peerProcBackend) offerCatchup(ctx context.Context, peer, conn, token st
 	if reason != "" {
 		return plugin.PeerCatchupCandidate{}, reason
 	}
-	if reason := b.catchupSendRestriction(binding); reason != "" {
-		e.auditCatchupDecision(DeviceID(peer), reason)
+	if reason := host.sendRestriction(binding); reason != "" {
+		host.auditDecision(DeviceID(peer), reason)
 		return plugin.PeerCatchupCandidate{}, reason
 	}
-	c, errLookup := e.catchupCandidate(ctx, binding)
+	c, errLookup := host.candidate(ctx, binding)
 	if errLookup != nil {
-		e.auditCatchupDecision(DeviceID(peer), "failed")
+		host.auditDecision(DeviceID(peer), "failed")
 		return plugin.PeerCatchupCandidate{}, "failed"
 	}
 	if c.ID == "" {
@@ -72,8 +97,8 @@ func (b *peerProcBackend) offerCatchup(ctx context.Context, peer, conn, token st
 }
 
 func (b *peerProcBackend) requestCatchup(ctx context.Context, peer, conn, token string, c plugin.PeerCatchupCandidate) string {
-	e := b.e
-	release, err := e.enter(ctx)
+	host := b.catchupHost
+	release, err := host.enter(ctx)
 	if err != nil {
 		return "session_ended"
 	}
@@ -82,12 +107,16 @@ func (b *peerProcBackend) requestCatchup(ctx context.Context, peer, conn, token 
 	if reason != "" {
 		return reason
 	}
+	return host.remember(peer, binding, s.catchupClipboard, c)
+}
+
+func (e *Engine) rememberCatchupRequest(backend PluginID, peer string, binding store.Binding, clipboard catchupClipboard, c plugin.PeerCatchupCandidate) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if !binding.SyncEnabled || !e.settings.Value.Sync.Enabled || e.life != LifecycleRunning || e.runtime != RuntimeActive {
+	if !binding.SyncEnabled || !e.settings.value.Sync.Enabled || e.lifecycle.life != LifecycleRunning || e.lifecycle.runtime != RuntimeActive {
 		return "sync_disabled"
 	}
-	if !applyBindingReceivePolicy(e.policyLocked(b.id), fromStoreBindingPolicy(binding.Policy)).Text {
+	if !applyBindingReceivePolicy(e.policyLocked(backend), fromStoreBindingPolicy(binding.Policy)).Text {
 		return "policy_blocked"
 	}
 	seq, serr := e.st.PeerReceiveSequence(peer)
@@ -104,7 +133,7 @@ func (b *peerProcBackend) requestCatchup(ctx context.Context, peer, conn, token 
 	e.catchup.remember(device, catchupPending{
 		candidateID:         c.ID,
 		sourceSequence:      c.Sequence,
-		clipboardCheckpoint: s.catchupClipboard,
+		clipboardCheckpoint: clipboard,
 		requestTraceID:      e.auditCatchupDecision(device, "requested"),
 		expiresAt:           now.Add(e.res.ReceivedTTL),
 	}, now)
@@ -120,28 +149,34 @@ func (e *Engine) reportCatchupLookup(peer, result string, elapsed time.Duration)
 }
 
 func (b *peerProcBackend) resendCatchup(ctx context.Context, peer, conn, token string, c plugin.PeerCatchupCandidate) string {
-	e := b.e
 	res := b.queueCatchup(ctx, peer, conn, token, c)
 	if res != "accepted" {
-		e.auditCatchupDecision(DeviceID(peer), res)
+		b.catchupHost.auditDecision(DeviceID(peer), res)
 	}
 	return res
 }
 
 func (b *peerProcBackend) queueCatchup(ctx context.Context, peer, conn, token string, c plugin.PeerCatchupCandidate) string {
-	e := b.e
-	release, err := e.enter(ctx)
+	host := b.catchupHost
+	release, err := host.enter(ctx)
 	if err != nil {
 		return "session_ended"
 	}
 	defer release()
+	return host.queue(ctx, peer, conn, c, func() (store.Binding, string) {
+		_, binding, reason := b.catchupBinding(peer, conn, token)
+		return binding, reason
+	})
+}
+
+func (e *Engine) queuePeerCatchup(ctx context.Context, backend PluginID, peer, conn string, c plugin.PeerCatchupCandidate, qualify func() (store.Binding, string)) string {
 	e.commitGate.RLock()
 	defer e.commitGate.RUnlock()
-	_, binding, reason := b.catchupBinding(peer, conn, token)
+	binding, reason := qualify()
 	if reason != "" {
 		return reason
 	}
-	if reason := b.catchupSendRestriction(binding); reason != "" {
+	if reason := e.catchupSendRestriction(backend, binding); reason != "" {
 		return reason
 	}
 	candidate, serr := e.catchupCandidate(ctx, binding)
@@ -157,16 +192,16 @@ func (b *peerProcBackend) queueCatchup(ctx context.Context, peer, conn, token st
 		return "candidate_unavailable"
 	}
 	defer e.cs.unref(body)
-	req := SubmitRequest{
-		Origin: OriginClipboard, history: history, reconnectCatchup: true,
-		RequestID: RequestID(wire.NewID()), BackendIDs: []PluginID{b.id}, DeviceIDs: []DeviceID{DeviceID(peer)},
+	req := submissionCommand{
+		origin: OriginClipboard, history: history, reconnectCatchup: true,
+		requestID: RequestID(wire.NewID()), backendIDs: []PluginID{backend}, deviceIDs: []DeviceID{DeviceID(peer)},
 	}
 	trace, attempt := e.auditStartSubmission(e.auditGeneration(), req, body)
 	pc := &processedContent{
 		c: body, policy: pipelinePolicy{Sync: true}, sendSequence: c.Sequence,
 		reconnectCatchup: catchupSend{id: c.ID, connection: conn},
 	}
-	id, disposition, _, syncErr, commitErr := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.RequestID)), pc, trace, attempt)
+	id, disposition, _, syncErr, commitErr := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.requestID)), pc, trace, attempt)
 	if id != "" {
 		return "accepted"
 	}
@@ -181,36 +216,32 @@ func (b *peerProcBackend) authorizeCatchupSend(ctx context.Context, peer string,
 	if v.reconnectCatchup.id == "" {
 		return nil
 	}
-	b.am.Lock()
-	s := b.sess[v.reconnectCatchup.connection]
-	current := s != nil && s.peerID == peer && s.connected && s.ended.IsZero()
-	b.am.Unlock()
-	if !current {
+	s := b.authority.session(v.reconnectCatchup.connection)
+	if b.catchupHost == nil || !s.active() || s.peerID != peer {
 		return newErr(CodeUnavailable, "catch-up request session ended")
 	}
 	binding, _, ok := b.trustedBinding(peer)
 	if !ok || !binding.SyncEnabled {
 		return newErr(CodePermissionDenied, "catch-up peer is no longer authorized")
 	}
-	if b.catchupSendRestriction(binding) != "" {
+	if b.catchupHost.sendRestriction(binding) != "" {
 		return newErr(CodeSyncDisabled, "automatic text sync is paused")
 	}
-	candidate, err := b.e.catchupCandidate(ctx, binding)
+	candidate, err := b.catchupHost.candidate(ctx, binding)
 	if err != nil || candidate.ID != v.reconnectCatchup.id || candidate.Sequence != v.sendSeq {
 		return newErr(CodeConflict, "catch-up candidate is unavailable")
 	}
 	return nil
 }
 
-func (b *peerProcBackend) catchupSendRestriction(binding store.Binding) string {
-	e := b.e
+func (e *Engine) catchupSendRestriction(backend PluginID, binding store.Binding) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	s := e.settings.Value.Sync
+	s := e.settings.value.Sync
 	if e.needRunningLocked() != nil || !s.Enabled || !s.Automatic || !binding.SyncEnabled {
 		return "sync_disabled"
 	}
-	if !applyBindingSendPolicy(e.policyLocked(b.id), fromStoreBindingPolicy(binding.Policy)).Text {
+	if !applyBindingSendPolicy(e.policyLocked(backend), fromStoreBindingPolicy(binding.Policy)).Text {
 		return "policy_blocked"
 	}
 	return ""
@@ -248,7 +279,7 @@ func (e *Engine) catchupApplyReasonLocked(r *receipt) string {
 	if !r.catchup || r.catchupManualReason != "" {
 		return r.catchupManualReason
 	}
-	current := e.catchup.checkpoint(e.obs.epoch, e.obs.seq)
+	current := e.catchup.checkpoint(e.clipboard.version())
 	return r.catchupClipboard.deferReason(current)
 }
 
@@ -268,7 +299,7 @@ func (e *Engine) deferCatchupApplicationLocked(r *receipt) bool {
 // A later clipboard change or receive can make an available receipt manual-only.
 func (e *Engine) deferCatchupApplicationsLocked() {
 	now := time.Now()
-	for _, r := range e.recv {
+	for _, r := range e.receives.items {
 		if r.catchup && !r.locked && r.ApplyState == ApplyAvailable && now.Before(r.expires) {
 			e.deferCatchupApplicationLocked(r)
 		}

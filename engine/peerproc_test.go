@@ -141,7 +141,7 @@ func TestPeerStateRejectedKeepsLast(t *testing.T) {
 	n, fp := peerNode(t)
 	fp.reject = rpc.NewError(rpc.CodeInvalidArgument)
 	n.e.mu.Lock()
-	cur := n.e.settings
+	cur := n.e.settingsLocked()
 	n.e.mu.Unlock()
 	v := cur.Value
 	v.DeviceName = "Renamed"
@@ -267,8 +267,8 @@ func TestPeerHandshakeLimitsAndAttempts(t *testing.T) {
 	}
 
 	// An attempt that expects another peer fails with identity_mismatch and is used up.
-	pb := nb.e.peerProcs[0]
-	id, err := pb.newAttempt("somewhere", "not-the-peer", nil)
+	pb := nb.e.pluginRegistry.peerBackends[0]
+	id, err := pb.authority.newAttempt("somewhere", "not-the-peer", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestPeerHandshakeLimitsAndAttempts(t *testing.T) {
 
 	// With the right expectation and a pairing token the incoming side sees a
 	// pair proof it cannot match to a live ticket.
-	id, _ = pb.newAttempt("somewhere", nc.e.ident.DeviceID(), []byte("0123456789abcdef"))
+	id, _ = pb.authority.newAttempt("somewhere", nc.e.ident.DeviceID(), []byte("0123456789abcdef"))
 	_, _, _, eb := runHandshake(t, fb, fc, "c11", &id, []byte("b"), []byte("b"))
 	if errCode(eb) != "bad_pair_proof" {
 		t.Fatalf("stale ticket: %q", errCode(eb))
@@ -330,9 +330,9 @@ func allowConn(t *testing.T, fa, fb *fakePeer, conn string, outgoing bool) strin
 }
 
 func TestPeerConnectionEvents(t *testing.T) {
-	na, _, fa, fb := allowedPair(t)
-	idB := fb.auth.(*peerProcBackend).e.ident.DeviceID()
-	pa := na.e.peerProcs[0]
+	na, nb, fa, fb := allowedPair(t)
+	idB := nb.e.ident.DeviceID()
+	pa := na.e.pluginRegistry.peerBackends[0]
 	ev := func(conn, tok string, seq uint64, state string) error {
 		return fa.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok, Sequence: rpc.U64(seq), State: state, RemoteAccepted: state == "connected"})
 	}
@@ -393,6 +393,34 @@ func TestPeerConnectionEvents(t *testing.T) {
 	}
 	if pa.connected(idB) {
 		t.Fatal("still connected after revocation")
+	}
+}
+
+func TestPeerEventDuplicateWhileDisconnecting(t *testing.T) {
+	for range 64 {
+		var auth peerAuthorityState
+		const conn, token, peer = "connection", "grant", "peer"
+		grant := session{conn: conn, token: token, peerID: peer, connected: true, seq: 1, state: "connected"}
+		if err := auth.grantSession(grant, nil); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		duplicate := make(chan error, 1)
+		go func() {
+			<-start
+			_, err := auth.applyEvent(rpc.PeerEvent{ConnectionID: conn, SessionToken: token, Sequence: 1, State: "connected"},
+				peerSessionRuntime{}, "", catchupClipboard{}, nil, nil)
+			duplicate <- err
+		}()
+		close(start)
+		changed, err := auth.applyEvent(rpc.PeerEvent{ConnectionID: conn, SessionToken: token, Sequence: 2, State: "disconnected"},
+			peerSessionRuntime{}, "", catchupClipboard{}, nil, nil)
+		if dupErr := <-duplicate; dupErr != nil {
+			t.Fatalf("duplicate report: %v", dupErr)
+		}
+		if err != nil || changed != peer || auth.session(conn).active() {
+			t.Fatalf("disconnection changed %q: %v", changed, err)
+		}
 	}
 }
 
@@ -506,11 +534,11 @@ func TestRevokedPeerHandshakeDoesNotWaitForStatePush(t *testing.T) {
 	if err := na.e.st.RevokeDevice(d.ID, d.Revision); err != nil {
 		t.Fatal(err)
 	}
-	backend := na.e.peerProcs[0]
-	backend.pm.Lock()
+	backend := na.e.pluginRegistry.peerBackends[0]
+	backend.publisher.mu.Lock()
 	done := make(chan error, 1)
 	defer func() {
-		backend.pm.Unlock()
+		backend.publisher.mu.Unlock()
 		select {
 		case err := <-done:
 			if err != nil {

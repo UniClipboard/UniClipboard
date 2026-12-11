@@ -127,7 +127,7 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 	b := &fakeBackend{id: "test.b", pol: BackendSyncPolicy{Text: true, Images: true, Files: true, AutoFileMaxBytes: 10}, targets: []string{"repo"}}
 	n := multiNode(t, a, b)
 	var runs atomic.Int32
-	n.e.processors = []*pipelineProcessor{newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
+	n.e.pluginRegistry.processors = []*pipelineProcessor{newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
 		runs.Add(1)
 		return nil
 	})}
@@ -172,12 +172,12 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 
 	// An automatic send is held back from b by its threshold, but not from a.
 	h2 := textAndFile(t, n.e)
-	res, err := n.e.submit(bg, SubmitRequest{RequestID: "auto", LeaseID: h2.LeaseID, Origin: OriginClipboard})
+	res, err := n.e.submit(bg, submissionCommand{requestID: "auto", leaseID: h2.LeaseID, origin: OriginClipboard})
 	if err != nil || res == "" {
 		t.Fatal(res, err)
 	}
 	n.e.mu.Lock()
-	entry := n.e.submissions["auto"]
+	entry := n.e.submissions.get("auto")
 	n.e.mu.Unlock()
 	got := entry.result("auto")
 	if resultOf(got, "test.b").Disposition != BackendAutoFileTooLarge || resultOf(got, "test.a").Disposition != BackendQueued {
@@ -271,6 +271,46 @@ func TestBackendSelection(t *testing.T) {
 	}
 	if again, err := n.e.CommitContent(bg, CommitRequest{RequestID: "sel", LeaseID: h.LeaseID, BackendIDs: []PluginID{"test.b"}}); err != nil || again.OperationID != r.OperationID {
 		t.Fatalf("%+v %v", again, err)
+	}
+}
+
+func TestOperationCapacityIsSharedByReceiveAndSend(t *testing.T) {
+	backend := &fakeBackend{id: "test.capacity", pol: allTypes, targets: []string{"peer"}, syncEnd: true}
+	n := newContentNode(t, func(o *Options) {
+		o.Resources.MaxOperations = 1
+		o.extraBackends = []syncBackend{backend}
+	})
+	start(t, n)
+	inbound := ReceiveOperation{State: ReceiveReceiving}
+	receiving := n.e.startReceiveOp(inbound, nil)
+	if receiving == "" {
+		t.Fatal("first receive did not get the operation slot")
+	}
+	if second := n.e.startReceiveOp(inbound, nil); second != "" {
+		t.Fatal("a concurrent receive displaced an unfinished operation")
+	}
+
+	h := importText(t, n.e, "clipboard")
+	request := CommitRequest{RequestID: "full", LeaseID: h.LeaseID}
+	full, err := n.e.CommitContent(bg, request)
+	if err != nil || full.HistoryID == "" || full.SyncDisposition != SyncFailed || full.SyncError == nil || full.SyncError.Code != CodeResourceExhausted || full.OperationID != "" {
+		t.Fatalf("commit while the operation table is full: %+v, %v", full, err)
+	}
+
+	n.e.finishReceiveOp(receiving, ReceiveCommitted, nil)
+	sent, err := n.e.CommitContent(bg, CommitRequest{RequestID: "after-receive", LeaseID: h.LeaseID})
+	if err != nil || sent.OperationID == "" {
+		t.Fatalf("completed receive did not make a slot available: %+v, %v", sent, err)
+	}
+	waitSend(t, n.e, sent.OperationID)
+	if _, err := n.e.GetOperation(bg, receiving); code(err) != CodeNotFound {
+		t.Fatalf("evicted receive operation: %v", err)
+	}
+	if id := n.e.startReceiveOp(inbound, nil); id == "" {
+		t.Fatal("completed send did not make a slot available")
+	}
+	if again, err := n.e.CommitContent(bg, request); err != nil || again.HistoryID != full.HistoryID || again.SyncDisposition != SyncFailed {
+		t.Fatalf("retry lost its original submission result: %+v, %v", again, err)
 	}
 }
 

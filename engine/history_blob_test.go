@@ -245,13 +245,13 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 		t.Fatal("timed out waiting for receiver to get big image")
 	}
 
-	// The received entry in b.e.recv must be backed by the persisted history blob, not pinned in p.data.
+	// The received entry in b.e.receives.items must be backed by the persisted history blob, not pinned in p.data.
 	b.e.mu.Lock()
-	if len(b.e.recv) != 1 || len(b.e.recv[0].c.parts) != 1 {
+	if len(b.e.receives.items) != 1 || len(b.e.receives.items[0].c.parts) != 1 {
 		b.e.mu.Unlock()
-		t.Fatalf("unexpected recv state: len=%d", len(b.e.recv))
+		t.Fatalf("unexpected recv state: len=%d", len(b.e.receives.items))
 	}
-	rp := b.e.recv[0].c.parts[0]
+	rp := b.e.receives.items[0].c.parts[0]
 	if rp.data != nil {
 		b.e.mu.Unlock()
 		t.Fatalf("received image part still pinned %d bytes in heap", len(rp.data))
@@ -263,7 +263,7 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 	blobDir := filepath.Dir(rp.path)
 	b.e.mu.Unlock()
 
-	// Deleting the history item while the receipt is still in e.recv must keep the blob readable.
+	// Deleting the history item while the receipt is still in e.receives.items must keep the blob readable.
 	if err := b.e.DeleteItem(bg, DeleteItemRequest{ID: got.HistoryID, ExpectedRevision: 1}); err != nil {
 		t.Fatalf("DeleteItem(received history): %v", err)
 	}

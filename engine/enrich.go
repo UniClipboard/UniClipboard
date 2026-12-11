@@ -116,87 +116,61 @@ type enrichTask struct {
 	auditGen  int64
 }
 
+// enrichmentScheduler owns the queues and worker lifetime. The Engine
+// lifecycle serializes start and stop; enqueue may run concurrently.
 type enrichmentScheduler struct {
-	e      *Engine
 	mu     sync.Mutex
-	notify chan struct{}
+	parent context.Context // set while an Engine run can admit work
+	cancel context.CancelFunc
+	notify chan struct{} // created with the worker on first enqueue
 	prio   []enrichTask
 	bg     []enrichTask
 	queued map[enrichKey]bool
-
-	running bool
-	ctx     context.Context
-	cancel  context.CancelFunc
-	sem     chan struct{}
-	wg      sync.WaitGroup
-}
-
-func newEnrichmentScheduler(e *Engine) *enrichmentScheduler {
-	return &enrichmentScheduler{
-		e:      e,
-		notify: make(chan struct{}, 1),
-		queued: map[enrichKey]bool{},
-		sem:    make(chan struct{}, enrichGlobalWorkers),
-	}
+	wg     sync.WaitGroup
 }
 
 func (s *enrichmentScheduler) start(parent context.Context) {
 	s.mu.Lock()
-	if s.running {
-		s.mu.Unlock()
-		return
+	defer s.mu.Unlock()
+	if s.parent == nil {
+		s.parent = parent
 	}
-	s.ctx, s.cancel = context.WithCancel(parent)
-	s.running = true
-	s.wg.Add(1)
-	s.mu.Unlock()
-	go s.loop()
 }
 
 func (s *enrichmentScheduler) stop() {
 	s.mu.Lock()
-	if !s.running {
-		s.mu.Unlock()
-		return
-	}
 	cancel := s.cancel
-	s.running = false
+	s.parent = nil
+	s.cancel = nil
+	s.notify = nil
 	s.prio = nil
 	s.bg = nil
-	s.queued = map[enrichKey]bool{}
+	s.queued = nil
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()
+		s.wg.Wait()
 	}
-	s.wg.Wait()
 }
 
-func (s *enrichmentScheduler) enqueue(task enrichTask, high bool) {
+func (s *enrichmentScheduler) enqueue(task enrichTask, high bool, run func(context.Context, enrichTask)) {
 	s.mu.Lock()
-	if !s.running {
+	if s.parent == nil || s.parent.Err() != nil {
 		s.mu.Unlock()
 		return
+	}
+	if s.notify == nil {
+		ctx, cancel := context.WithCancel(s.parent)
+		s.cancel = cancel
+		s.notify = make(chan struct{}, 1)
+		s.queued = make(map[enrichKey]bool)
+		s.wg.Add(1)
+		go s.loop(ctx, s.notify, run)
 	}
 	key := enrichKey{historyID: task.historyID, pluginID: task.pluginID}
 	if s.queued[key] {
 		if high {
-			// Promote from bg to prio if already queued.
-			for i, t := range s.bg {
-				if t.historyID == task.historyID && t.pluginID == task.pluginID {
-					s.bg = slices.Delete(s.bg, i, i+1)
-					s.prio = append(s.prio, task)
-					break
-				}
-			}
-			for i, t := range s.prio {
-				if t.historyID == task.historyID && t.pluginID == task.pluginID {
-					if task.force {
-						s.prio[i].force = true
-						s.prio[i].trigger = task.trigger
-					}
-					break
-				}
-			}
+			s.promoteQueuedLocked(task)
 		}
 		s.mu.Unlock()
 		return
@@ -217,10 +191,31 @@ func (s *enrichmentScheduler) enqueue(task enrichTask, high bool) {
 		s.bg = append(s.bg, task)
 	}
 	s.queued[key] = true
+	notify := s.notify
 	s.mu.Unlock()
 	select {
-	case s.notify <- struct{}{}:
+	case notify <- struct{}{}:
 	default:
+	}
+}
+
+func (s *enrichmentScheduler) promoteQueuedLocked(task enrichTask) {
+	for i, pending := range s.bg {
+		if pending.historyID == task.historyID && pending.pluginID == task.pluginID {
+			s.bg = slices.Delete(s.bg, i, i+1)
+			s.prio = append(s.prio, task)
+			return
+		}
+	}
+	if !task.force {
+		return
+	}
+	for i, pending := range s.prio {
+		if pending.historyID == task.historyID && pending.pluginID == task.pluginID {
+			s.prio[i].force = true
+			s.prio[i].trigger = task.trigger
+			return
+		}
 	}
 }
 
@@ -242,42 +237,43 @@ func (s *enrichmentScheduler) pop() (enrichTask, bool) {
 	return enrichTask{}, false
 }
 
-func (s *enrichmentScheduler) loop() {
+func (s *enrichmentScheduler) loop(ctx context.Context, notify <-chan struct{}, run func(context.Context, enrichTask)) {
 	defer s.wg.Done()
+	sem := make(chan struct{}, enrichGlobalWorkers)
 	for {
 		task, ok := s.pop()
 		if !ok {
 			select {
-			case <-s.ctx.Done():
+			case <-ctx.Done():
 				return
-			case <-s.notify:
+			case <-notify:
 				continue
 			}
 		}
 		select {
-		case s.sem <- struct{}{}:
-		case <-s.ctx.Done():
+		case sem <- struct{}{}:
+		case <-ctx.Done():
 			return
 		}
 		s.wg.Add(1)
 		go func(t enrichTask) {
 			defer func() {
-				<-s.sem
+				<-sem
 				s.wg.Done()
 			}()
-			s.e.runEnrichment(s.ctx, t)
+			run(ctx, t)
 		}(task)
 	}
 }
 
 func (e *Engine) enqueueCommitEnrichment(generation int64, historyID, kind string, tags []string) {
 	e.mu.Lock()
-	if len(e.enrichers) == 0 {
+	if len(e.pluginRegistry.enrichers) == 0 {
 		e.mu.Unlock()
 		return
 	}
 	var tasks []enrichTask
-	for _, pe := range e.enrichers {
+	for _, pe := range e.pluginRegistry.enrichers {
 		if pe.matches(kind, tags, plugin.EnrichTriggerOnCommit) {
 			tasks = append(tasks, enrichTask{
 				historyID: historyID,
@@ -289,19 +285,14 @@ func (e *Engine) enqueueCommitEnrichment(generation int64, historyID, kind strin
 	}
 	e.mu.Unlock()
 	for _, t := range tasks {
-		e.enrich.enqueue(t, false)
+		e.enrich.enqueue(t, false, e.runEnrichment)
 	}
 }
 
 func (e *Engine) findEnricher(id PluginID) *pipelineEnricher {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	for _, pe := range e.enrichers {
-		if pe.id == id {
-			return pe
-		}
-	}
-	return nil
+	return e.pluginRegistry.findEnricher(id)
 }
 
 func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
@@ -565,17 +556,14 @@ func (e *Engine) persistEnrichmentResult(historyID string, pe *pipelineEnricher,
 
 	// Reserve budget for annotation payloads and assets without evicting the target item.
 	if totalBytes > 0 {
-		e.cs.mu.Lock()
-		over := e.cs.stored+h.bytes.Load()+e.cachedBytes()+totalBytes > e.managedStorageLimit() ||
-			h.bytes.Load()+totalBytes > h.opts.MaxBytes
-		e.cs.mu.Unlock()
+		over := e.cs.storageNeeded(totalBytes, nil) > 0 || h.bytes.Load()+totalBytes > h.opts.MaxBytes
 		if over {
 			cleanupWritten()
 			return
 		}
 	}
 
-	searchBudget := min(h.opts.MaxBytes, e.managedStorageLimit(), 2<<30) / 2
+	searchBudget := min(h.opts.MaxBytes, e.cs.storageLimit(), 2<<30) / 2
 	h.mu.Lock()
 	_, _, oldBlobs, changed, err := e.st.SaveEnrichment(store.SaveEnrichmentInput{
 		ItemID:        historyID,
@@ -868,8 +856,8 @@ func (e *Engine) GetHistoryAnnotations(ctx context.Context, id HistoryID) ([]His
 		return nil, historyStoreErr(err)
 	}
 	e.mu.Lock()
-	order := make(map[PluginID]int, len(e.enrichers))
-	for i, pe := range e.enrichers {
+	order := make(map[PluginID]int, len(e.pluginRegistry.enrichers))
+	for i, pe := range e.pluginRegistry.enrichers {
 		order[pe.id] = i
 	}
 	e.mu.Unlock()
@@ -971,7 +959,7 @@ func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) er
 		e.mu.Unlock()
 		return err
 	}
-	enrichers := slices.Clone(e.enrichers)
+	enrichers := slices.Clone(e.pluginRegistry.enrichers)
 	e.mu.Unlock()
 
 	e.publishMu.RLock()
@@ -998,7 +986,7 @@ func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) er
 				trigger:   trigger,
 				force:     req.Force,
 				auditGen:  auditGen,
-			}, true)
+			}, true, e.runEnrichment)
 		}
 	}
 	if req.PluginID != "" && !matchedPlugin {

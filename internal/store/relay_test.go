@@ -40,6 +40,13 @@ func TestRelaySharedCapabilityFollowsProfileRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
+
+	profile.Shared = true
+	profile.UpdatedMs = 104
+	if err := s.UpsertRelayRoute(profile); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
 	if err := s.DeleteRelayRoute(profile.DeviceID); err != nil {
 		t.Fatal(err)
 	}

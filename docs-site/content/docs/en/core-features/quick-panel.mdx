@@ -84,7 +84,7 @@ Settings rejects bindings that conflict or share a prefix within the same scope.
 
 ## Wayland compositor shortcuts
 
-On Linux Wayland sessions, compositors such as Niri, Sway, and Hyprland do not allow applications to register global shortcuts directly. The desktop app automatically shows a **Wayland compositor config** row at the bottom of **Settings > Shortcuts > Global shortcuts** (visible on Linux Wayland sessions only):
+On Linux Wayland sessions that support the Global Shortcuts portal, Unic requests shortcut bindings through the portal. For shortcuts managed by the compositor, the desktop app automatically shows a **Wayland compositor config** row at the bottom of **Settings > Shortcuts > Global shortcuts** (visible on Linux Wayland sessions only):
 
 1. unic detects your active compositor and atomically syncs all configured global shortcuts to a managed file under `$XDG_CONFIG_HOME/unic/` (default `~/.config/unic/`):
    - **Niri**: `~/.config/unic/niri-binds.kdl` — add the generated `include "..."` line at the top level of `~/.config/niri/config.kdl` (not inside an existing `binds {}` block, because the managed file already wraps its own `binds { ... }` block)

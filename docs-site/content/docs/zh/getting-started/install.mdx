@@ -26,10 +26,13 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
   <Tab value="Linux">
     按发行版选择对应包格式（支持 x64 与 ARM64）：
 
-    - **Debian / Ubuntu**：下载 `.deb` 包并使用 `apt` 或 `dpkg -i` 安装。
-    - **Fedora / RHEL**：下载 `.rpm` 包并使用 `dnf install` 安装。
+    - **Debian / Ubuntu**：在 Ubuntu 24.04 LTS 或更高版本上，使用 `apt` 安装 `.deb`。在 Debian 上，使用提供 GTK 4.14 或更高版本的发行版。
+    - **Fedora / RHEL**：在提供 GTK 4.14 或更高版本及 `gtk4-layer-shell` 的发行版上，使用 `dnf install` 安装 `.rpm`。
     - **Arch Linux**：下载 pacman 二进制包，或通过 AUR 安装。
-    - **通用**：下载 `.AppImage`，赋予可执行权限后直接运行（需系统提供 GTK 4.14+ 运行时；AppImage 暂不支持应用内自动更新）。
+    - **Snap**：在 Ubuntu 20.04 上，如果 [Snap 商店](https://snapcraft.io/uniclipboard) 已为你的架构提供 GTK4 构建，请从商店安装。Snap 自带 GTK 运行时。请通过 Snap 商店更新。
+    - **AppImage**：下载 `.AppImage`，赋予可执行权限，然后在提供 GTK 4.14 或更高版本的系统上运行。更新时，请从发布页下载新版 AppImage。
+
+    要将现有 v2 配置档案移至 Snap，请先退出 Unic，并停止使用该配置档案的服务。备份完整的源配置档案。标准 Ubuntu 安装的默认原生 v2 配置档案位于 `~/.config/unic`。首次打开 Snap 前，将配置档案内容（含隐藏文件）复制到空的 `~/snap/uniclipboard/common/unic` 目录。确认 Snap 显示历史记录和已配对设备后，再处理备份。如果目标目录已有数据，请保留两份配置档案，并在复制前选择要使用的一份。
 
     AppImage 使用系统音频库播放文件接收提示音。
 

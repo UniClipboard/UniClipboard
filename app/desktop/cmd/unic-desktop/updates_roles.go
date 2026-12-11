@@ -80,9 +80,6 @@ func (r *trayRuntime) restoreUpdateRuntime() {
 		logHostFailure()
 	}
 	if r.shortcut != nil && ctx.Err() == nil {
-		state := r.shortcut(false)
-		r.mu.Lock()
-		r.state.Shortcut = state
-		r.mu.Unlock()
+		r.shortcut(false)
 	}
 }

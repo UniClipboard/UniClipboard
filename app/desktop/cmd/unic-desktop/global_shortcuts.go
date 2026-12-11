@@ -30,6 +30,11 @@ type globalShortcuts struct {
 	register func(context.Context, string, func()) (func(), error)
 	commands []globalCommand
 	keys     map[string]func()
+	portal   bool
+	bound    map[string]string
+	plan     []plannedGlobalBinding
+	failed   map[string]bool
+	onBound  func(globalShortcutsResult)
 	leader   string
 	deadline time.Time
 }
@@ -93,6 +98,12 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 	regFn := g.register
 	if regFn == nil {
 		regFn = registerGlobalKey
+		if g.portal {
+			regFn = g.registerPortalKey
+			if g.bound == nil {
+				g.bound = make(map[string]string)
+			}
+		}
 	}
 
 	// Register each key independently so a single conflicting global shortcut
@@ -115,30 +126,75 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 	}
 	for key, unregister := range g.keys {
 		if _, keep := nextKeys[key]; !keep {
+			delete(g.bound, key)
 			unregister()
 		}
 	}
 
-	var (
-		commands   []globalCommand
-		conflicts  []shortcutConflict
-		panelAlive []string
-	)
+	var commands []globalCommand
 	for _, b := range planned {
 		if b.parseErr != nil || failedKeys[b.first] || (b.second != "" && failedKeys[b.second]) {
-			conflicts = append(conflicts, shortcutConflict{ActionID: b.actionID, Binding: b.raw})
 			continue
 		}
 		commands = append(commands, globalCommand{b.first, b.second, handlers[b.actionID]})
-		if b.actionID == desktopkeys.TogglePanel {
-			panelAlive = append(panelAlive, b.raw)
-		}
 	}
 
 	g.keys, g.commands, g.leader = nextKeys, commands, ""
-	return globalShortcutsResult{
-		EffectiveQuickPanel: strings.Join(panelAlive, " / "),
-		Conflicts:           conflicts,
+	g.plan, g.failed = planned, failedKeys
+	return g.result()
+}
+
+func (g *globalShortcuts) result() globalShortcutsResult {
+	var result globalShortcutsResult
+	var panelAlive []string
+	for _, b := range g.plan {
+		if b.parseErr != nil || g.failed[b.first] || g.failed[b.second] {
+			result.Conflicts = append(result.Conflicts, shortcutConflict{ActionID: b.actionID, Binding: b.raw})
+			continue
+		}
+		binding := b.raw
+		if g.portal {
+			first, ready := g.bound[b.first]
+			second, secondReady := g.bound[b.second]
+			if (ready && first == "") || (b.second != "" && secondReady && second == "") {
+				result.Conflicts = append(result.Conflicts, shortcutConflict{ActionID: b.actionID, Binding: b.raw})
+				continue
+			}
+			if !ready || (b.second != "" && !secondReady) {
+				continue
+			}
+			binding = strings.TrimSpace(first + " " + second)
+		}
+		if b.actionID == desktopkeys.TogglePanel {
+			panelAlive = append(panelAlive, binding)
+		}
+	}
+	result.EffectiveQuickPanel = strings.Join(panelAlive, " / ")
+	return result
+}
+
+func (g *globalShortcuts) registerPortalKey(_ context.Context, key string, press func()) (func(), error) {
+	accelerator := desktopkeys.Accelerator(key)
+	options := mygo.GlobalShortcutOptions{OnKeys: func(keys string) {
+		g.bound[key] = keys
+		if g.onBound != nil {
+			g.onBound(g.result())
+		}
+	}}
+	if err := mygo.GlobalShortcut.RegisterWith(accelerator, options, press); err != nil {
+		delete(g.bound, key)
+		return nil, err
+	}
+	return func() { mygo.GlobalShortcut.Unregister(accelerator) }, nil
+}
+
+func (g *globalShortcuts) retryUnbound() {
+	for key, bound := range g.bound {
+		if bound == "" && g.keys[key] != nil {
+			g.keys[key]()
+			delete(g.keys, key)
+			delete(g.bound, key)
+		}
 	}
 }
 

@@ -814,6 +814,11 @@ global bindings; any failed global bindings are surfaced per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
 the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
 Quick Panel no longer displays a shortcut registration status or conflict row.
+On Wayland, the tray supplies its installed desktop entry ID on the shared GIO
+session connection before GTK reads settings from the portal. The tray reports
+the effective bindings from the portal's response. Compositor-managed bindings
+for Niri, Hyprland and Sway use a separate generated include. The compositor
+runs the Desktop commands after the user adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 

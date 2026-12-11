@@ -376,7 +376,7 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, 
 		go r.registerRuntimeUpdates(adapterCtx)
 	}
 	if r.shortcut != nil {
-		go func() { state := r.shortcut(false); r.mu.Lock(); r.state.Shortcut = state; r.mu.Unlock() }()
+		go r.shortcut(false)
 	}
 	go r.prewarmPanel()
 	return nil
@@ -798,10 +798,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		defer r.opening.Unlock()
 		r.pauseAdmission()
 		if r.shortcut != nil {
-			state := r.shortcut(false)
-			r.mu.Lock()
-			r.state.Shortcut = state
-			r.mu.Unlock()
+			r.shortcut(false)
 		}
 		err := r.closeViews(ctx, desktopprocess.QuickPanel, desktopprocess.Cue, desktopprocess.Stack)
 		if err == nil {
@@ -819,10 +816,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			r.paused = false
 			r.mu.Unlock()
 			if r.shortcut != nil {
-				state := r.shortcut(false)
-				r.mu.Lock()
-				r.state.Shortcut = state
-				r.mu.Unlock()
+				r.shortcut(false)
 			}
 			_ = r.start(ctx, startNormally)
 		}
@@ -834,11 +828,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			return nil, ctx.Err()
 		}
 		if r.shortcut != nil {
-			state := r.shortcut(true)
-			r.mu.Lock()
-			r.state.Shortcut = state
-			r.mu.Unlock()
-			return state, nil
+			return r.shortcut(true), nil
 		}
 		return shortcutStatus{}, nil
 	case "retry-login":

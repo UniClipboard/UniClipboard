@@ -20,7 +20,11 @@ check_commit() (
     go run ./tools/docscheck
 
     printf 'pre-push: checking %s with golangci-lint\n' "$commit"
-    bash tools/hooks/golangci-lint.sh run --allow-serial-runners ./...
+    # cgo's generated sources retain absolute paths. Keep the snapshot path
+    # in Go's cache keys so lint cannot load sources from a deleted snapshot.
+    goflags=$(go env GOFLAGS)
+    GOFLAGS="${goflags:+$goflags }-trimpath=false" \
+        bash tools/hooks/golangci-lint.sh run --allow-serial-runners ./...
     bash tools/hooks/golangci-lint.sh fmt --diff --diff-colored=false
 )
 

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-11T04:13:37Z",
+  "generatedAt": "2026-12-11T04:18:18Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "coverage": "supported",
@@ -32,7 +32,7 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 2.502006995,
+      "durationSec": 2.524924707,
       "mp4": "cue-light.mp4",
       "gif": "cue-light.gif",
       "screenshots": [
@@ -90,7 +90,7 @@
       "width": 1200,
       "height": 760,
       "pixelScale": 2,
-      "durationSec": 1.2373932989999998,
+      "durationSec": 1.246216085,
       "mp4": "receive-cue-light.mp4",
       "gif": "receive-cue-light.gif",
       "screenshots": [

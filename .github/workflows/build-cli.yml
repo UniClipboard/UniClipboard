@@ -1,34 +1,5 @@
 name: Build CLI
 on:
-  pull_request:
-    paths:
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - '.gitattributes'
-      - 'engine/**'
-      - 'internal/**'
-      - '!internal/mobilemigration/**'
-      - '!internal/testboard/**'
-      - '!internal/waylandwire/**'
-      - 'plugin/**'
-      - 'sourceapp/**'
-      - 'app/service/**'
-      - 'e2e/headless/**'
-      - 'e2e/release/run.py'
-      - 'e2e/release/joint_acceptance.py'
-      - 'e2e/release/migration_acceptance.py'
-      - 'e2e/release/migration_resilience.py'
-      - 'e2e/release/github_fixture.py'
-      - 'tools/package/main.go'
-      - 'tools/package/signing.py'
-      - 'tools/release/release.py'
-      - 'tools/release/cli_candidate.py'
-      - 'tools/release/joint.py'
-      - 'tools/release/joint_plan.py'
-      - '.github/workflows/build-cli.yml'
-      - '!**/README*.md'
-      - '!**/AGENTS.md'
   push:
     branches: [main]
     paths:
@@ -97,6 +68,10 @@ on:
       joint:
         type: boolean
         default: false
+      pr_platforms:
+        description: JSON array of native platforms selected by PR checks
+        type: string
+        default: ''
     secrets:
       POSTHOG_PROJECT_KEY:
         required: false
@@ -107,6 +82,7 @@ on:
 permissions:
   contents: read
   actions: read
+
 env:
   CLI_METADATA: ${{ inputs.joint && 'dist/joint-plan/products.toml' || 'release/products.toml' }}
 jobs:
@@ -117,6 +93,7 @@ jobs:
       matrix: ${{ steps.targets.outputs.matrix }}
       source_sha: ${{ steps.targets.outputs.source_sha }}
       linux_amd64: ${{ steps.targets.outputs.linux_amd64 }}
+      full_candidate: ${{ steps.targets.outputs.full_candidate }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -130,12 +107,25 @@ jobs:
       - id: targets
         env:
           EXPECTED_SHA: ${{ inputs.source_sha }}
+          PR_PLATFORMS: ${{ inputs.pr_platforms }}
         run: |
           source_sha=$(git rev-parse HEAD)
           test -z "$EXPECTED_SHA" || test "$EXPECTED_SHA" = "$source_sha"
           matrix=$(python3 tools/release/release.py matrix --metadata "$CLI_METADATA")
+          full_candidate=true
+          if [[ -n "$PR_PLATFORMS" ]]; then
+            filtered=$(jq -c --argjson platforms "$PR_PLATFORMS" '
+              .include |= map(select(.goos as $os | $platforms | index($os)))
+              | select(.include | length > 0)
+            ' <<< "$matrix")
+            test -n "$filtered"
+            if [[ "$(jq '.include | length' <<< "$filtered")" != "$(jq '.include | length' <<< "$matrix")" ]]; then
+              full_candidate=false
+            fi
+            matrix=$filtered
+          fi
           linux_amd64=$(jq -r 'any(.include[]; .target == "linux-amd64")' <<< "$matrix")
-          printf '%s\n' "source_sha=$source_sha" "matrix=$matrix" "linux_amd64=$linux_amd64" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "source_sha=$source_sha" "matrix=$matrix" "linux_amd64=$linux_amd64" "full_candidate=$full_candidate" >> "$GITHUB_OUTPUT"
   targets:
     needs: prepare
     timeout-minutes: 30
@@ -188,7 +178,7 @@ jobs:
   acceptance:
     name: CLI E2E (${{ matrix.suite }})
     needs: prepare
-    if: needs.prepare.outputs.linux_amd64 == 'true'
+    if: needs.prepare.outputs.full_candidate == 'true' && needs.prepare.outputs.linux_amd64 == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -253,7 +243,8 @@ jobs:
   assemble:
     needs: [prepare, targets, acceptance]
     if: >-
-      ${{ !cancelled() && needs.prepare.result == 'success' && needs.targets.result == 'success' &&
+      ${{ !cancelled() && needs.prepare.outputs.full_candidate == 'true' &&
+          needs.prepare.result == 'success' && needs.targets.result == 'success' &&
           (needs.acceptance.result == 'success' || (needs.acceptance.result == 'skipped' && needs.prepare.outputs.linux_amd64 == 'false')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -286,7 +277,7 @@ jobs:
         run: python3 tools/release/release.py assemble --metadata "$CLI_METADATA" --input dist/targets --output dist/npm
       - uses: actions/upload-artifact@v4
         with:
-          name: cli-npm-candidate
+          name: ${{ inputs.pr_platforms != '' && 'cli-npm-pr-validation' || 'cli-npm-candidate' }}
           path: dist/npm/
           if-no-files-found: error
 

@@ -29,6 +29,7 @@ on:
       - 'tools/ci/**'
       - '.github/workflows/pr-checks.yml'
       - '.github/workflows/desktop-e2e-nightly.yml'
+      - '.github/workflows/desktop-designspec.yml'
       - '!**/README*.md'
       - '!**/AGENTS.md'
   merge_group:
@@ -43,8 +44,10 @@ env:
   DESKTOP_E2E_SMOKE_SHARDS: 2
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_attempt != '1'
+    && format('rerun-{0}-{1}', github.run_id, github.run_attempt) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 jobs:
   changes:
@@ -68,6 +71,10 @@ jobs:
       unicd_memory: ${{ steps.classify.outputs.unicd_memory }}
       desktop_e2e: ${{ steps.classify.outputs.desktop_e2e }}
       desktop_e2e_extra_cases: ${{ steps.classify.outputs.desktop_e2e_extra_cases }}
+      desktop_ui: ${{ steps.classify.outputs.desktop_ui }}
+      full_designspec: ${{ steps.classify.outputs.full_designspec }}
+      codeql_languages: ${{ steps.classify.outputs.codeql_languages }}
+      cli_platforms: ${{ steps.classify.outputs.cli_platforms }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -124,6 +131,31 @@ jobs:
   repository_docs:
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     uses: ./.github/workflows/repo-docs-check.yml
+
+  codeql:
+    needs: changes
+    if: >-
+      ${{ github.event_name == 'pull_request' && github.base_ref == 'main' &&
+          needs.changes.outputs.codeql_languages != '[]' }}
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+    with:
+      languages: ${{ needs.changes.outputs.codeql_languages }}
+
+  cli_candidate:
+    needs: changes
+    if: >-
+      ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
+          needs.changes.outputs.integration == 'true' && needs.changes.outputs.cli_platforms != '[]' }}
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/build-cli.yml
+    with:
+      source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
+      pr_platforms: ${{ needs.changes.outputs.cli_platforms }}
 
   quick_build:
     name: PR build and schema check
@@ -203,7 +235,7 @@ jobs:
   desktop_ui_race:
     name: Desktop UI race tests (${{ matrix.shard }})
     needs: changes
-    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
+    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.desktop_ui == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -225,74 +257,33 @@ jobs:
       - name: Test Desktop UI with race detector
         run: go test -race -timeout 15m -count=1 -skip '${{ matrix.skip_regex }}' -run '${{ matrix.test_regex }}' ./app/desktop/internal/desktopui
 
-  desktop_designspec_shard:
-    name: Desktop design specification (${{ matrix.shard }})
-    needs: changes
-    if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: laws-light
-            test_regex: '^TestDesignSpecLaws$/./^light$'
-            skip_regex: '^$'
-          - shard: laws-dark
-            test_regex: '^TestDesignSpecLaws$/./^dark$'
-            skip_regex: '^$'
-          - shard: other
-            test_regex: '^TestDesignSpec'
-            skip_regex: '^TestDesignSpecLaws$'
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-      - *install_cjk_fonts
-      # Linux Testers register app fonts in shared process state. Keep each
-      # shard in a separate process instead of running scenes concurrently.
-      - name: Test full matrix shard with race detector
-        env:
-          UNIC_DESIGNSPEC_FULL: "1"
-          UNIC_DESIGNSPEC_SHOT_ON_FAIL: "1"
-          UNIC_DESIGNSPEC_SHOT_DIR: ${{ github.workspace }}/.cache/designspec-failures
-        run: go test -race -timeout 15m -count=1 -v -skip '${{ matrix.skip_regex }}' -run '${{ matrix.test_regex }}' ./app/desktop/internal/desktopui
-      - name: Upload annotated failure screenshots
-        uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: desktop-designspec-failures-${{ matrix.shard }}
-          path: .cache/designspec-failures
-          if-no-files-found: ignore
-          retention-days: 7
-
   desktop_designspec:
-    name: Desktop design specification
-    needs: [changes, desktop_designspec_shard]
-    if: always() && needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Verify every design specification shard
-        env:
-          SHARD_RESULT: ${{ needs.desktop_designspec_shard.result }}
-        run: test "$SHARD_RESULT" = success
+    needs: changes
+    if: >-
+      ${{ needs.changes.outputs.integration == 'true' &&
+          (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') }}
+    uses: ./.github/workflows/desktop-designspec.yml
+    with:
+      source_sha: ${{ github.sha }}
+      full: ${{ needs.changes.outputs.full_designspec == 'true' }}
 
   test:
     name: Test and build
-    needs: [changes, test_core, desktop_ui_race, desktop_designspec_shard]
+    needs: [changes, test_core, desktop_ui_race, desktop_designspec]
     if: always() && needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Verify race tests, builds, and design specification shards
         env:
           CORE_RESULT: ${{ needs.test_core.result }}
+          DESKTOP_UI_EXPECTED: ${{ needs.changes.outputs.desktop_ui == 'true' && 'success' || 'skipped' }}
           DESKTOP_UI_RESULT: ${{ needs.desktop_ui_race.result }}
-          DESIGNSPEC_RESULT: ${{ needs.desktop_designspec_shard.result }}
+          DESIGNSPEC_EXPECTED: ${{ (needs.changes.outputs.desktop_ui == 'true' || needs.changes.outputs.full_designspec == 'true') && 'success' || 'skipped' }}
+          DESIGNSPEC_RESULT: ${{ needs.desktop_designspec.result }}
         run: |
           test "$CORE_RESULT" = success
-          test "$DESKTOP_UI_RESULT" = success
-          test "$DESIGNSPEC_RESULT" = success
+          test "$DESKTOP_UI_RESULT" = "$DESKTOP_UI_EXPECTED"
+          test "$DESIGNSPEC_RESULT" = "$DESIGNSPEC_EXPECTED"
 
   headless:
     name: Production headless E2E

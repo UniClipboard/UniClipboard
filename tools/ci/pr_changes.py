@@ -98,7 +98,8 @@ DESKTOP_E2E_DIRS = (
     "app/service/",
 )
 
-DESKTOP_E2E_EXCLUDED_INTERNAL = (
+DESKTOP_E2E_EXCLUDED_PATHS = (
+    "app/service/cmd/unic/",
     "internal/mobilemigration/",
     "internal/relayclient/",
     "internal/relaycrypto/",
@@ -109,6 +110,63 @@ DESKTOP_E2E_EXCLUDED_INTERNAL = (
     "internal/webtransfer/",
     "internal/wire/",
 )
+
+DESIGNSPEC_PATHS = (
+    "app/desktop/boardui/",
+    "app/desktop/designspec/",
+    "app/desktop/internal/appicons/",
+    "app/desktop/internal/board/",
+    "app/desktop/internal/cue/",
+    "app/desktop/internal/cuehelper/",
+    "app/desktop/internal/desktopdemo/",
+    "app/desktop/internal/desktopkit/",
+    "app/desktop/internal/desktopui/",
+    "app/desktop/internal/i18n/",
+    "app/desktop/internal/quickpanel/",
+    "app/desktop/internal/setupui/",
+    "app/desktop/internal/stackui/",
+    "app/desktop/internal/trayicon/",
+    "app/desktop/internal/windowchrome/",
+    "internal/desktopkeys/",
+    "internal/testboard/",
+)
+
+CODEQL_LANGUAGES = {
+    "csharp": {".cs"},
+    "go": {".go"},
+    "java-kotlin": {".java", ".kt"},
+    "javascript-typescript": {".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"},
+    "python": {".py", ".pyi", ".pyw"},
+}
+
+CLI_PLATFORMS = ("darwin", "linux", "windows")
+CLI_SOURCE_DIRS = (
+    "app/service/",
+    "engine/",
+    "internal/",
+    "plugin/",
+    "plugins/",
+    "sourceapp/",
+)
+CLI_CANDIDATE_FILES = {
+    ".gitattributes",
+    ".github/workflows/build-cli.yml",
+    ".github/workflows/release-cli.yml",
+    "Makefile",
+    "go.mod",
+    "go.sum",
+    "e2e/release/github_fixture.py",
+    "e2e/release/joint_acceptance.py",
+    "e2e/release/migration_acceptance.py",
+    "e2e/release/migration_resilience.py",
+    "e2e/release/run.py",
+    "tools/package/main.go",
+    "tools/package/signing.py",
+    "tools/release/cli_candidate.py",
+    "tools/release/joint.py",
+    "tools/release/joint_plan.py",
+    "tools/release/release.py",
+}
 
 
 DESKTOP_E2E_HEADER_FIELDS = (
@@ -220,11 +278,94 @@ def classify_paths(paths: list[str]) -> dict[str, bool]:
             result["headless"] = True
 
         if any(path.startswith(d) for d in DESKTOP_E2E_DIRS) and not any(
-            path.startswith(ex) for ex in DESKTOP_E2E_EXCLUDED_INTERNAL
+            path.startswith(ex) for ex in DESKTOP_E2E_EXCLUDED_PATHS
         ):
             result["desktop_e2e"] = True
 
     return result
+
+
+def full_designspec(paths: list[str]) -> bool:
+    return any(
+        path in GLOBAL_ALL_FILES
+        or path in {".github/workflows/desktop-designspec.yml", ".github/workflows/desktop-e2e-nightly.yml"}
+        or path.startswith(DESIGNSPEC_PATHS)
+        for path in paths
+        if not is_ignored_doc(path)
+    )
+
+
+def codeql_languages(paths: list[str]) -> list[str]:
+    selected = set()
+    for path in paths:
+        if is_ignored_doc(path) or path.startswith("release/"):
+            continue
+        suffix = PurePosixPath(path).suffix
+        if suffix == ".md" or (suffix == ".mdx" and path.startswith("docs-site/content/docs/")):
+            continue
+        languages = [language for language, extensions in CODEQL_LANGUAGES.items() if suffix in extensions]
+        if not languages:
+            return list(CODEQL_LANGUAGES)
+        selected.update(languages)
+    return sorted(selected)
+
+
+def cli_platforms(paths: list[str], base: str | None, head: str) -> list[str]:
+    selected = set()
+    portable_inventory_changed = False
+    for path in paths:
+        if path in CLI_CANDIDATE_FILES:
+            return list(CLI_PLATFORMS)
+        if is_ignored_doc(path) or not path.startswith(CLI_SOURCE_DIRS):
+            continue
+        if path.startswith(("internal/mobilemigration/", "internal/testboard/", "internal/waylandwire/")):
+            continue
+        if "/testdata/" in path:
+            continue
+        if not path.endswith(".go"):
+            return list(CLI_PLATFORMS)
+
+        name = PurePosixPath(path).stem.removesuffix("_test")
+        parts = name.split("_")
+        has_architecture_suffix = len(parts) > 1 and parts[-1] in {"amd64", "arm64"}
+        if has_architecture_suffix:
+            parts.pop()
+        if len(parts) > 1 and parts[-1] in CLI_PLATFORMS:
+            selected.add(parts[-1])
+            continue
+        if has_architecture_suffix:
+            return list(CLI_PLATFORMS)
+
+        # Inspect both versions so deleting or removing a platform tag still
+        # validates the platform that previously used the file.
+        versions = []
+        for revision in (base, head):
+            if revision is None:
+                continue
+            file = subprocess.run(
+                ["git", "show", f"{revision}:{path}"], capture_output=True, text=True, errors="replace"
+            )
+            if file.returncode:
+                continue
+            platforms = set()
+            header = re.split(r"(?m)^package[ \t]+", file.stdout, maxsplit=1)[0]
+            for constraint in re.findall(r"(?m)^//(?:go:build| \+build)\s+(.+)$", header):
+                terms = [term.strip() for term in constraint.split("||")]
+                if not set(terms).issubset(CLI_PLATFORMS):
+                    return list(CLI_PLATFORMS)
+                platforms.update(terms)
+            versions.append(platforms)
+        if base and not versions:
+            return list(CLI_PLATFORMS)
+        if len(versions) == 2 and bool(versions[0]) != bool(versions[1]):
+            return list(CLI_PLATFORMS)
+        if base and len(versions) == 1 and not versions[0]:
+            portable_inventory_changed = True
+        selected.update(*versions)
+    if selected and portable_inventory_changed:
+        # A platform source may have moved to or from a portable filename.
+        return list(CLI_PLATFORMS)
+    return sorted(selected)
 
 
 def load_yaml(path: Path) -> dict:
@@ -362,7 +503,14 @@ def main() -> int:
     else:
         flags.update(dict.fromkeys(MERGE_WORKFLOWS, False))
 
+    paths = [path.removeprefix("./") for path in changed]
+    flags["desktop_ui"] = flags["test"] and flags["desktop_e2e"]
+    flags["full_designspec"] = all_checks or full_designspec(paths)
     lines = [f"{key}={'true' if value else 'false'}" for key, value in flags.items()]
+    languages = list(CODEQL_LANGUAGES) if all_checks else codeql_languages(paths)
+    platforms = list(CLI_PLATFORMS) if all_checks else cli_platforms(paths, args.base, args.head)
+    lines.append(f"codeql_languages={json.dumps(languages, separators=(',', ':'))}")
+    lines.append(f"cli_platforms={json.dumps(platforms, separators=(',', ':'))}")
     lines.append(f"desktop_e2e_extra_cases={','.join(extra_cases)}")
     for line in lines:
         print(line)

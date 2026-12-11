@@ -162,9 +162,9 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		transfer.Frame()
-		if _, ok := transfer.AccessByRole(ui.RoleButton, "重试"); !ok ||
-			!transfer.HasText("无法通过局域网连接对端") || !transfer.HasText("1 项存在未送达目标") {
-			t.Fatalf("failed transfer should retain the reason, retry action, and failure count, texts=%v", transfer.Texts())
+		if _, ok := transfer.AccessByRole(ui.RoleButton, "重发"); !ok ||
+			!transfer.HasText("无法通过局域网连接对端") || !transfer.HasText("未送达记录稍后会自动淡出，也可随时在历史中重发") {
+			t.Fatalf("failed transfer should retain the reason, resend action, and calm hint, texts=%v", transfer.Texts())
 		}
 		if transfer.HasText("发送失败") {
 			t.Fatalf("failed transfer should omit duplicate failure labels, texts=%v", transfer.Texts())
@@ -194,7 +194,7 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 	}, 650, 600)
 	proof.Capture(t, view)
 	view.Frame()
-	for _, label := range []string{"传输任务", "已结束 1", "重试"} {
+	for _, label := range []string{"传输任务", "重发"} {
 		if err := view.Click(label); err != nil {
 			t.Fatal(err)
 		}
@@ -210,8 +210,8 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 		t.Fatalf("transfer center retried a different history item or target: %+v", input)
 	}
 	waiting := d.collectTransferAggregate(true)
-	if len(waiting.items) != 1 || waiting.items[0].ID != string(original.ID) || waiting.activeCount != 1 || d.transferFilter != "all" || !view.HasText("正在准备发送…") {
-		t.Fatalf("preparation did not keep the original card visible after retry from Finished: cards=%+v filter=%s view=%v", waiting.items, d.transferFilter, view.Texts())
+	if len(waiting.items) != 1 || waiting.items[0].ID != string(original.ID) || waiting.activeCount != 1 || !view.HasText("正在准备发送…") {
+		t.Fatalf("preparation did not keep the original card visible after retry: cards=%+v view=%v", waiting.items, view.Texts())
 	}
 
 	retry := original
@@ -237,7 +237,7 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 		}) {
 		t.Fatalf("retry progress duplicated, replaced, or merged transfer cards: %+v", progress.items)
 	}
-	if !view.HasText("42%") || !view.HasText("50%") || !view.HasText("WeType") || view.HasText("部分送达") {
+	if !view.HasText("42%") || !view.HasText("50%") || !view.HasText("WeType") {
 		t.Fatalf("transfer center did not render both active cards and retain the other target: %v", view.Texts())
 	}
 	t.Run("progress", func(t *testing.T) { proof.Capture(t, view) })
@@ -262,7 +262,7 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 		!slices.ContainsFunc(finished.items, func(item desktopkit.TransferTaskItem) bool { return item.ID == string(original.ID) && item.CanRetry }) {
 		t.Fatalf("failed retry did not restore the retry action on the original card: %+v", finished.items)
 	}
-	if !view.HasText("50%") || !view.HasText("部分送达") || !view.HasText("重试") {
+	if !view.HasText("50%") || !view.HasText("重发") {
 		t.Fatalf("failed retry did not remain visible beside the independent send: %v", view.Texts())
 	}
 }

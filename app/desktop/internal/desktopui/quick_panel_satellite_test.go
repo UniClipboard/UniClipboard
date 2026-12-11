@@ -279,6 +279,10 @@ func TestQuickPanelSatelliteSizeClampsHugeTextAndFollowsPreviewID(t *testing.T) 
 	if p.previewID != "huge" {
 		t.Fatalf("preview did not switch to huge: %q", p.previewID)
 	}
+	waitFixtureView(t, panel, func() bool {
+		e := p.previewEntry()
+		return e != nil && len(e.text) == len(huge.text)
+	})
 	if gotW != qpSatellitePreviewWidth || gotH != qpSatelliteMaxHeight {
 		t.Fatalf("huge text satellite size = %dx%d, want %dx%d", gotW, gotH, qpSatellitePreviewWidth, qpSatelliteMaxHeight)
 	}

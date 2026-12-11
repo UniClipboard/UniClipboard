@@ -1,7 +1,7 @@
 package desktopkit
 
 import (
-	"fmt"
+	"maps"
 	"math"
 	"strconv"
 	"time"
@@ -36,53 +36,60 @@ const (
 	TransferStateActive TransferTaskState = iota
 	TransferStateDone
 	TransferStateFailed
+	TransferStateSkipped
 )
 
 const (
-	transferPopoverWidth  = 382
-	transferPopoverHeight = 432
+	transferPopoverWidth     = 360
+	transferPopoverMaxHeight = 472
 )
 
 // TransferTargetRow is one per-device or per-channel delivery row inside a send task card.
 type TransferTargetRow struct {
-	ID       string
-	Name     string
-	Status   string
-	Tone     StatusTone
-	Progress float64 // 0..100, or < 0 for indeterminate
-	Reason   string
-	Muted    bool
-	Queued   bool
+	ID          string
+	Name        string
+	Status      string
+	Tone        StatusTone
+	Progress    float64 // 0..100, or < 0 for indeterminate
+	Reason      string
+	Muted       bool
+	Queued      bool
+	RetryTarget string
+	RetryLabel  string
 }
 
 // TransferTaskItem is one unified send or receive task rendered inside the transfer popover.
 type TransferTaskItem struct {
-	ID          string
-	Direction   TransferDirection
-	Kind        TransferTaskKind
-	State       TransferTaskState
-	Title       string
-	StatusText  string
-	StatusTone  StatusTone
-	Subtitle    string
-	Progress    *float64 // 0..100; nil means indeterminate
-	MetaLeft    string   // receive bottom-left meta (bytes or saved summary)
-	MetaRight   string   // receive bottom-right meta (speed or finished time)
-	Targets     []TransferTargetRow
-	CanCancel   bool
-	CancelLabel string
-	CanRetry    bool
-	RetryLabel  string
-	CanRemove   bool
-	RemoveLabel string
+	ID                   string
+	Direction            TransferDirection
+	Kind                 TransferTaskKind
+	State                TransferTaskState
+	Title                string
+	TimeText             string
+	StatusText           string
+	StatusTone           StatusTone
+	Subtitle             string
+	SummaryPrefix        string
+	SummaryHighlight     string
+	SummaryHighlightTone StatusTone
+	Progress             *float64 // 0..100; nil means indeterminate
+	MetaLeft             string   // receive meta (bytes or saved summary)
+	MetaRight            string   // receive meta (speed or finished time)
+	Targets              []TransferTargetRow
+	CanCancel            bool
+	CancelLabel          string
+	CanRetry             bool
+	RetryLabel           string
+	CanRemove            bool
+	RemoveLabel          string
+	ExpandLabel          string
 }
 
 // TransferCenterProps configures the sidebar transfer trigger widget and its
-// floating management popover.
+// floating activity popover.
 type TransferCenterProps struct {
 	Visible      bool
 	Open         *ui.Signal[bool]
-	Filter       *ui.Signal[string] // "all", "active", "done"
 	Read         func() TransferCenterProps
 	CompactStrip bool
 
@@ -106,18 +113,16 @@ type TransferCenterProps struct {
 
 	ClearFinishedLabel string
 	CloseLabel         string
-	TabAllLabel        string
-	TabActiveLabel     string
-	TabDoneLabel       string
+	SectionActiveLabel string
+	SectionRecentLabel string
 	EmptyLabel         string
 	FooterLeft         string
-	FooterLeftTone     StatusTone
-	FooterRight        string
+	FooterHint         string
 	CancelAllLabel     string
-	AutoHidePill       string
 
 	OnCancelTask    func(id string)
 	OnRetryTask     func(id string)
+	OnRetryTarget   func(taskID, targetID string)
 	OnRemoveTask    func(id string)
 	OnClearFinished func()
 	OnCancelAll     func()
@@ -149,6 +154,34 @@ func (k Kit) transferSendTint() s.Color {
 		return s.RGBA(22, 37, 86, 0.72)
 	}
 	return k.Color("accent-50")
+}
+
+func (k Kit) transferAmberDot() s.Color {
+	if k.Dark {
+		return s.RGB(245, 158, 11) // #F59E0B
+	}
+	return s.RGB(217, 119, 6) // #D97706
+}
+
+func (k Kit) transferAmberText() s.Color {
+	if k.Dark {
+		return s.RGB(251, 191, 36) // #FBBF24
+	}
+	return s.RGB(180, 83, 9) // #B45309
+}
+
+func (k Kit) transferOkDot() s.Color {
+	if k.Dark {
+		return s.RGB(132, 204, 22) // #84CC16
+	}
+	return s.RGB(94, 165, 0) // #5EA500
+}
+
+func (k Kit) transferOkText() s.Color {
+	if k.Dark {
+		return s.RGB(163, 230, 53) // #A3E635
+	}
+	return s.RGB(77, 124, 15) // #4D7C0F
 }
 
 func (k Kit) transferAccentFor(dir TransferDirection, tone StatusTone) s.Color {
@@ -253,22 +286,27 @@ func (k Kit) transferCenterVisible(p TransferCenterProps, read func() TransferCe
 			}
 			return label()
 		}
+		expanded := ui.NewSignalFunc(map[string]bool{}, nil)
+		enterPose := s.Of(s.Opacity(0), s.Scale(.95))
+		exitPose := s.Of(s.Opacity(0), s.Scale(.97))
 		panel.Key("popover").Role(ui.RoleDialog).Label(title).
-			Style(s.Width(transferPopoverWidth), s.MaxWidth(s.Percent(92)), s.Height(transferPopoverHeight), s.MaxHeight(s.Percent(84)), s.Radius(13), s.Overflow(s.Clip),
-				s.Background(k.Color("background-popover")), s.BorderWidth(1), s.BorderColor(k.Color("separator-border")))
+			Style(s.Width(transferPopoverWidth), s.MaxWidth(s.Percent(92)), s.MaxHeight(transferPopoverMaxHeight), s.Radius(14), s.Overflow(s.Clip),
+				s.Background(k.Color("background-popover")), s.BorderWidth(1), s.BorderColor(k.Color("separator-border")),
+				s.Enter(enterPose), s.Exit(exitPose),
+				ui.Animate(&ui.Transition{Animation: SnappySpring, Opacity: true, Pose: true}))
 		k.shadowed(panel, "dropdown")
 		panel.Children(func() {
 			ui.Column().Key("shell").Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 				k.transferPopoverHeader(p.Open, read, title)
-				k.transferPopoverFilterBar(p.Filter, read)
-				k.transferPopoverBody(read)
+				k.transferPopoverBody(read, expanded)
 				type footerState struct {
-					left, right, cancel, autoHide string
-					tone                          StatusTone
+					activeCount int
+					left, hint  string
+					cancel      string
 				}
 				ui.DynamicOn(func() footerState {
 					q := read()
-					return footerState{q.FooterLeft, q.FooterRight, q.CancelAllLabel, q.AutoHidePill, q.FooterLeftTone}
+					return footerState{q.ActiveCount, q.FooterLeft, q.FooterHint, q.CancelAllLabel}
 				}, func(_ footerState) { k.transferPopoverFooter(ui.Untrack(read)) })
 			})
 		})
@@ -437,28 +475,31 @@ func drawDownArrow(pt *ui.Painter, cx, cy, half, stroke float32, col s.Color) {
 }
 
 func (k Kit) transferPopoverHeader(open *ui.Signal[bool], read func() TransferCenterProps, title func() string) {
-	ui.Row().Style(s.Padding(12, 14, 10, 14), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Shadow(s.BoxShadow{Y: -1, Color: k.Color("separator-border"), Inset: true})).Children(func() {
-		ui.Row().Key("left").Style(s.Grow(1), s.MinWidth(0), s.Gap(7), s.Align(s.Center)).Children(func() {
-			ui.Text(title).Key("title").Style(s.FontSize(13.5), s.FontWeight(650), s.TextColor(k.Color("text-primary")), s.SingleLine(true))
-			ui.Show(func() bool { return read().CountLabel != "" }, func() { k.renderTransferPopoverCount(read) })
+	ui.Row().Style(s.Padding(12, 12, 10, 15), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Shadow(s.BoxShadow{Y: -1, Color: k.Color("separator-border"), Inset: true})).Children(func() {
+		ui.Row().Key("left").Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(title).Key("title").Style(s.FontSize(13), s.FontWeight(650), s.TextColor(k.Color("text-primary")), s.SingleLine(true))
+			ui.Show(func() bool {
+				p := read()
+				return p.ActiveCount > 0 && p.CountLabel != ""
+			}, func() { k.renderTransferActiveChip(read) })
 		})
 		canClear := func() bool {
 			p := read()
 			return p.DoneCount > 0 && p.OnClearFinished != nil
 		}
-		clearButton := ui.ButtonBase().Key("clear-finished").Label(func() string {
+		clearText := func() string {
 			if text := read().ClearFinishedLabel; text != "" {
 				return text
 			}
 			return "Clear"
-		}).Disabled(func() bool { return !canClear() }).Style(s.Width(24), s.Height(24), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(k.Color("background-secondary-hover"))))
+		}
+		clearButton := ui.ButtonBase().Key("clear-finished").Label(clearText).Disabled(func() bool { return !canClear() }).
+			Style(s.Height(24), s.Padding(0, 8), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+				s.Hover(s.Background(k.Color("background-secondary-hover"))),
+				s.Disabled(s.Opacity(0.4)))
 		clearButton.Children(func() {
-			k.Icon(IconDelete, 14).Style(s.TextColor(func() s.Color {
-				if canClear() {
-					return k.Color("text-secondary")
-				}
-				return k.Color("text-disabled")
-			}), s.GroupHover(s.TextColor(k.Color("text-primary"))))
+			ui.Text(clearText).Key("t").Style(s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true),
+				s.TextColor(k.Color("text-secondary")), s.GroupHover(s.TextColor(k.Color("text-primary"))))
 		})
 		clearButton.OnClick(func() {
 			if canClear() {
@@ -472,220 +513,166 @@ func (k Kit) transferPopoverHeader(open *ui.Signal[bool], read func() TransferCe
 			return "Close"
 		}).Style(s.Width(24), s.Height(24), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(k.Color("background-secondary-hover"))))
 		closeButton.Children(func() {
-			k.Icon(IconDismiss, 13).Style(s.TextColor(k.Color("foreground-icon-secondary")), s.GroupHover(s.TextColor(k.Color("foreground-icon-primary"))))
+			k.Icon(IconDismiss, 12).Style(s.TextColor(k.Color("foreground-icon-secondary")), s.GroupHover(s.TextColor(k.Color("foreground-icon-primary"))))
 		})
 		closeButton.OnClick(func() { open.Set(false) })
 	})
 }
 
-func (k Kit) renderTransferPopoverCount(read func() TransferCenterProps) {
-	ui.Box().Key("count").Style(s.Padding(2, 7), s.Radius(999), s.NoShrink(true), s.Background(func() s.Color {
-		if read().ActiveCount > 0 {
-			return k.transferSendTint()
-		}
-		return k.Color("background-secondary-default")
-	})).Children(func() {
-		ui.Text(func() string { return read().CountLabel }).Key("ct").Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.SingleLine(true), s.TextColor(func() s.Color {
-			if read().ActiveCount == 0 {
-				return k.Color("text-secondary")
-			}
-			if k.Dark {
-				return k.Color("accent-400")
-			}
-			return k.Color("accent-600")
-		}))
+func (k Kit) renderTransferActiveChip(read func() TransferCenterProps) {
+	fg := k.Color("accent-600")
+	if k.Dark {
+		fg = k.Color("accent-400")
+	}
+	pose := s.Of(s.Opacity(0), s.Scale(.88))
+	ui.Box().Key("count").Style(s.Padding(2, 7.5), s.Radius(999), s.NoShrink(true), s.Background(k.transferSendTint()),
+		s.Enter(pose), s.Exit(pose),
+		ui.Animate(&ui.Transition{Animation: SnappySpring, Opacity: true, Pose: true})).Children(func() {
+		ui.Text(func() string { return read().CountLabel }).Key("ct").Style(s.FontSize(11), s.FontWeight(560), s.FontFeatures("tnum"), s.SingleLine(true), s.TextColor(fg))
 	})
 }
 
-func (k Kit) transferPopoverFilterBar(filter *ui.Signal[string], read func() TransferCenterProps) {
-	ui.Row().Style(s.Height(36), s.Padding(0, 12), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Shadow(s.BoxShadow{Y: -1, Color: k.Color("separator-border"), Inset: true})).Children(func() {
-		for _, id := range []string{"all", "active", "done"} {
-			active := func() bool {
-				if filter == nil || filter.Get() == "" {
-					return id == "all"
-				}
-				return filter.Get() == id
-			}
-			tab := func() (label string, count int) {
-				q := read()
-				switch id {
-				case "active":
-					label, count = q.TabActiveLabel, q.ActiveCount
-				case "done":
-					label, count = q.TabDoneLabel, q.DoneCount
-				default:
-					label, count = q.TabAllLabel, q.TotalCount
-				}
-				if label == "" {
-					label = id
-				}
-				return label, count
-			}
-			btn := ui.ButtonBase().Key(id).AccessSelected(active).Label(func() string {
-				label, count := tab()
-				return fmt.Sprintf("%s %d", label, count)
-			}).Style(s.Height(24), s.Padding(0, 9), s.Radius(7), s.NoShrink(true), s.Align(s.Center), s.Gap(5), s.Dynamic(func() s.Attr {
-				if active() {
-					return s.Of(s.Background(k.Color("background-secondary-default")), s.TextColor(k.Color("text-primary")), s.FontWeight(650))
-				}
-				return s.Of(s.TextColor(k.Color("text-secondary")), s.FontWeight(550), s.Hover(s.Background(k.Color("background-secondary-hover")), s.TextColor(k.Color("text-primary"))))
-			}))
-			btn.Children(func() {
-				ui.Text(func() string { text, _ := tab(); return text }).Key("t").Style(s.FontSize(11.5), s.SingleLine(true))
-				ui.Text(func() string { _, count := tab(); return strconv.Itoa(count) }).Key("n").Style(s.FontSize(10.5), s.FontWeight(500), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true))
-			})
-			if filter != nil {
-				btn.OnClick(func() { filter.Set(id) })
+func (k Kit) transferPopoverBody(read func() TransferCenterProps, expanded *ui.Signal[map[string]bool]) {
+	activeTasks := func() []TransferTaskItem {
+		var out []TransferTaskItem
+		for _, t := range read().Tasks {
+			if t.State == TransferStateActive {
+				out = append(out, t)
 			}
 		}
-	})
-}
+		return out
+	}
+	recentTasks := func() []TransferTaskItem {
+		var out []TransferTaskItem
+		for _, t := range read().Tasks {
+			if t.State != TransferStateActive {
+				out = append(out, t)
+			}
+		}
+		return out
+	}
 
-func (k Kit) transferPopoverBody(read func() TransferCenterProps) {
-	k.Scroll().Style(s.Grow(1), s.MinHeight(0), s.Padding(8, 10, 10, 10)).Children(func() {
+	k.Scroll().Style(s.Grow(1), s.MinHeight(0), s.Padding(8, 8, 10, 8)).Children(func() {
 		ui.Show(func() bool { return len(read().Tasks) > 0 }, func() {
-			ui.Column().Key("list").Style(s.Gap(6)).Role(ui.RoleList).Label(func() string { return read().Title }).Children(func() {
-				ui.For(func() []TransferTaskItem { return read().Tasks }, func(task TransferTaskItem) string { return task.ID }, func(task TransferTaskItem) {
-					k.transferTaskCard(task, ui.Untrack(read))
+			ui.Column().Key("list").Style(s.Gap(3)).Role(ui.RoleList).Label(func() string { return read().Title }).Children(func() {
+				ui.Show(func() bool { return len(activeTasks()) > 0 }, func() {
+					k.transferSectionLabel(func() string {
+						if lbl := read().SectionActiveLabel; lbl != "" {
+							return lbl
+						}
+						return "Active"
+					})
+					ui.Column().Key("active-list").Style(s.Gap(6)).Children(func() {
+						ui.For(activeTasks, func(task TransferTaskItem) string { return task.ID }, func(task TransferTaskItem) {
+							k.transferActiveCard(task, ui.Untrack(read))
+						})
+					})
+				})
+
+				ui.Show(func() bool { return len(recentTasks()) > 0 }, func() {
+					ui.Show(func() bool { return len(activeTasks()) > 0 }, func() {
+						k.transferSectionLabel(func() string {
+							if lbl := read().SectionRecentLabel; lbl != "" {
+								return lbl
+							}
+							return "Recent"
+						})
+					})
+					ui.Column().Key("recent-list").Style(s.Gap(2)).Children(func() {
+						ui.For(recentTasks, func(task TransferTaskItem) string { return task.ID }, func(task TransferTaskItem) {
+							k.transferRecentRow(task, ui.Untrack(read), expanded)
+						})
+					})
 				})
 			})
 		}, func() {
-			ui.Column().Key("empty").Style(s.Grow(1), s.Padding(48, 20), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Column().Key("empty").Style(s.Grow(1), s.Padding(40, 20), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				ui.Text(func() string {
 					if text := read().EmptyLabel; text != "" {
 						return text
 					}
-					return "No transfer tasks"
+					return "No recent transfers"
 				}).Key("msg").Style(s.FontSize(12), s.TextColor(k.Color("text-tertiary")))
 			})
 		})
 	})
 }
 
-func (k Kit) transferTaskCard(task TransferTaskItem, p TransferCenterProps) {
-	cardBg := k.Color("background-primary-default")
-	if task.State == TransferStateActive {
-		cardBg = k.Color("background-secondary-default")
-	}
-	cardBorder := k.Color("separator-border")
-	if task.State == TransferStateFailed {
-		cardBorder = k.Color("border-error-default").Alpha(0.32)
-	}
+func (k Kit) transferSectionLabel(text func() string) {
+	ui.Box().Style(s.Padding(6, 8, 3, 8)).Children(func() {
+		ui.Text(text).Style(s.FontSize(10.5), s.FontWeight(600), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true))
+	})
+}
+
+func (k Kit) transferActiveCard(task TransferTaskItem, p TransferCenterProps) {
 	label := task.Title
 	if task.StatusText != "" {
 		label += ", " + task.StatusText
 	}
-
-	ui.Column().Style(s.Padding(10, 11), s.Radius(10), s.Gap(8), s.Background(cardBg), s.BorderWidth(1), s.BorderColor(cardBorder)).
+	enterPose := s.Of(s.Opacity(0), s.Y(6), s.Scale(.985))
+	exitPose := s.Of(s.Opacity(0), s.X(12), s.Scale(.97))
+	ui.Column().Style(s.Padding(10, 11), s.Radius(10), s.Gap(8),
+		s.Background(k.Color("background-secondary-default")), s.BorderWidth(1), s.BorderColor(k.Color("separator-border")),
+		s.Enter(enterPose), s.Exit(exitPose),
+		ui.Animate(&ui.Transition{Animation: SnappySpring, Opacity: true, Pose: true, Size: true})).
 		Role(ui.RoleListItem).Label(label).
 		Children(func() {
-			// Top row: icon badge + title/subtitle + actions.
-			ui.Row().Key("top").Style(s.Gap(9), s.Align(s.Start)).Children(func() {
-				k.transferTaskIconBox(task)
-
+			ui.Row().Key("top").Style(s.Gap(9), s.Align(s.Center)).Children(func() {
+				k.transferActiveIconBox(task)
 				ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 					ui.Row().Key("trow").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 						ui.Row().Key("tw").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-							ui.Text(task.Title).Key("title").Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Ellipsis("…")).Tooltip(task.Title)
+							ui.Text(task.Title).Key("title").Style(s.FontSize(12.5), s.FontWeight(560), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Ellipsis("…")).Tooltip(task.Title)
 						})
 						if task.StatusText != "" {
-							ui.Text(task.StatusText).Key("st").Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(k.transferStatusTextColor(task.Direction, task.StatusTone)), s.SingleLine(true), s.NoShrink(true))
+							ui.Text(task.StatusText).Key("st").Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(k.transferActiveStatusColor(task.Direction)), s.SingleLine(true), s.NoShrink(true))
 						}
 					})
-					if task.Subtitle != "" {
-						ui.Text(task.Subtitle).Key("sub").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.Ellipsis("…"))
+					if sub := transferActiveSubtitle(task); sub != "" {
+						ui.Text(sub).Key("sub").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.Ellipsis("…"))
 					}
 				})
-
-				k.transferTaskActions(task, p)
+				if task.CanCancel && p.OnCancelTask != nil {
+					k.transferIconAction(task.CancelLabel, "Cancel", IconDismiss, 12, false, func() {
+						p.OnCancelTask(task.ID)
+					})
+				}
 			})
 
-			// Receive progress bar: always mounted on receive cards (0px jump on completion).
-			if task.Direction == TransferDirReceive {
-				k.transferReceiveProgressBlock(task)
-			}
+			k.transferActiveProgressBlock(task)
 
-			// Send target breakdown: never auto-collapsed on completion (0px jump).
 			if task.Direction == TransferDirSend && len(task.Targets) > 0 {
-				k.transferSendTargetsBlock(task)
+				k.transferActiveTargetChips(task.Targets)
 			}
 		})
 }
 
-func (k Kit) transferTaskActions(task TransferTaskItem, p TransferCenterProps) {
-	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		if task.CanCancel && p.OnCancelTask != nil {
-			k.transferIconAction(task.CancelLabel, "Cancel", IconDismiss, 12, true, func() {
-				p.OnCancelTask(task.ID)
-			})
+func transferActiveSubtitle(task TransferTaskItem) string {
+	if task.Direction == TransferDirReceive {
+		if task.MetaLeft != "" && task.MetaRight != "" {
+			return task.MetaLeft + " · " + task.MetaRight
 		}
-		if task.CanRetry && p.OnRetryTask != nil {
-			k.transferRetryAction(task.RetryLabel, func() {
-				p.OnRetryTask(task.ID)
-			})
+		if task.MetaLeft != "" && task.Subtitle != "" {
+			return task.Subtitle + " · " + task.MetaLeft
 		}
-		if task.CanRemove && p.OnRemoveTask != nil {
-			k.transferIconAction(task.RemoveLabel, "Remove", IconDismiss, 11, false, func() {
-				p.OnRemoveTask(task.ID)
-			})
+		if task.MetaRight != "" && task.Subtitle != "" {
+			return task.Subtitle + " · " + task.MetaRight
 		}
-	})
+	}
+	return task.Subtitle
 }
 
-func (k Kit) transferIconAction(label, fallback string, icon IconName, iconSize float32, danger bool, onClick func()) {
-	if label == "" {
-		label = fallback
+func (k Kit) transferActiveStatusColor(dir TransferDirection) s.Color {
+	if dir == TransferDirReceive {
+		return k.transferReceiveText()
 	}
-	btn := ui.ButtonBase().Style(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center)).Label(label).Tooltip(label)
-	hoverBg, hoverFg := k.Color("background-secondary-hover"), k.Color("foreground-icon-primary")
-	if danger {
-		hoverBg, hoverFg = k.Color("notification-error-background"), k.Color("foreground-icon-error")
+	if k.Dark {
+		return k.Color("accent-400")
 	}
-	btn.Style(s.Hover(s.Background(hoverBg)))
-	btn.Children(func() {
-		k.Icon(icon, iconSize).Style(s.TextColor(k.Color("foreground-icon-secondary")), s.GroupHover(s.TextColor(hoverFg)))
-	})
-	btn.OnClick(func() {
-		onClick()
-	})
+	return k.Color("accent-600")
 }
 
-func (k Kit) transferRetryAction(label string, onClick func()) {
-	if label == "" {
-		label = "Retry"
-	}
-	btn := ui.ButtonBase().Style(s.Height(22), s.Padding(0, 8), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Background(k.Color("background-primary-default")), s.BorderWidth(1), s.BorderColor(k.Color("border-button-default"))).Label(label)
-	btn.Style(s.Hover(s.Background(k.Color("background-secondary-hover"))))
-	btn.Children(func() {
-		ui.Text(label).Key("t").Style(s.FontSize(11), s.FontWeight(550), s.TextColor(k.Color("text-primary")), s.SingleLine(true))
-	})
-	btn.OnClick(func() {
-		onClick()
-	})
-}
-
-func (k Kit) transferStatusTextColor(dir TransferDirection, tone StatusTone) s.Color {
-	switch tone {
-	case StatusPositive:
-		return k.Color("notification-success-foreground")
-	case StatusCritical:
-		return k.Color("foreground-icon-error")
-	case StatusWarning:
-		return k.layStatusColor(StatusWarning)
-	case StatusInfo:
-		if dir == TransferDirReceive {
-			return k.transferReceiveText()
-		}
-		if k.Dark {
-			return k.Color("accent-400")
-		}
-		return k.Color("accent-600")
-	default:
-		return k.Color("text-secondary")
-	}
-}
-
-func (k Kit) transferTaskIconBox(task TransferTaskItem) {
+func (k Kit) transferActiveIconBox(task TransferTaskItem) {
 	boxBg := k.transferSendTint()
 	iconFg := k.Color("accent-600")
 	if k.Dark {
@@ -695,151 +682,336 @@ func (k Kit) transferTaskIconBox(task TransferTaskItem) {
 		boxBg = k.transferReceiveTint()
 		iconFg = k.transferReceiveText()
 	}
-	switch task.State {
-	case TransferStateDone:
-		boxBg = k.Color("notification-success-background")
-		iconFg = k.Color("notification-success-foreground")
-	case TransferStateFailed:
-		boxBg = k.Color("notification-error-background")
-		iconFg = k.Color("foreground-icon-error")
-	}
-
-	iconName := IconFile
-	switch task.Kind {
-	case TransferKindFolder:
-		iconName = IconFolder
-	case TransferKindImage:
-		iconName = IconImage
-	case TransferKindText:
-		iconName = IconText
-	}
-
-	dirCol := k.Color("accent-600")
-	if k.Dark {
-		dirCol = k.Color("accent-400")
-	}
-	if task.Direction == TransferDirReceive {
-		dirCol = k.transferReceiveText()
-	}
+	dirCol := iconFg
 
 	ui.Box().Style(s.Width(30), s.Height(30), s.Radius(8), s.NoShrink(true), s.Background(boxBg), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true).Children(func() {
-		k.Icon(iconName, 15).Style(s.TextColor(iconFg))
-		ui.Box().Key("dir").Style(s.Position(s.Absolute), s.Right(-3), s.Bottom(-3), s.Width(14), s.Height(14), s.Radius(7), s.Background(k.Color("background-popover")), s.BorderWidth(1), s.BorderColor(k.Color("separator-border"))).
+		k.Icon(transferKindIcon(task.Kind), 15).Style(s.TextColor(iconFg))
+		ui.Box().Key("dir").Style(s.Position(s.Absolute), s.Right(-3), s.Bottom(-3), s.Width(13), s.Height(13), s.Radius(6.5), s.Background(k.Color("background-popover")), s.BorderWidth(1), s.BorderColor(k.Color("separator-border"))).
 			Draw(func(pt *ui.Painter, r ui.Rect) {
 				cx, cy := r.X+r.W/2, r.Y+r.H/2
 				if task.Direction == TransferDirReceive {
-					drawDownArrow(pt, cx, cy, 3.0, 1.4, dirCol)
+					drawDownArrow(pt, cx, cy, 2.8, 1.35, dirCol)
 				} else {
-					drawUpArrow(pt, cx, cy, 3.0, 1.4, dirCol)
+					drawUpArrow(pt, cx, cy, 2.8, 1.35, dirCol)
 				}
 			})
 	})
 }
 
-func (k Kit) transferReceiveProgressBlock(task TransferTaskItem) {
-	fillCol := k.transferReceiveAccent()
-	pct := 100.0
-	indeterminate := false
-	switch task.State {
-	case TransferStateDone:
-		fillCol = k.Color("notification-success-foreground").Alpha(0.72)
-	case TransferStateFailed:
-		fillCol = k.Color("foreground-icon-error").Alpha(0.75)
-		if task.Progress != nil {
-			pct = math.Max(12, math.Min(100, *task.Progress))
+func (k Kit) transferActiveProgressBlock(task TransferTaskItem) {
+	fillCol := k.Color("accent-500")
+	if task.Direction == TransferDirReceive {
+		fillCol = k.transferReceiveAccent()
+	}
+	indeterminate := task.Progress == nil
+	pct := 0.0
+	if task.Progress != nil {
+		pct = math.Max(0, math.Min(100, *task.Progress))
+	}
+	ui.Box().Key("prog").Style(s.Padding(0, 0, 0, 39)).Children(func() {
+		k.transferProgressBar(3.5, pct, indeterminate, fillCol)
+	})
+}
+
+func (k Kit) transferActiveTargetChips(targets []TransferTargetRow) {
+	ui.Row().Key("chips").Style(s.Padding(0, 0, 0, 39), s.Wrap(true), s.Gap(5)).Children(func() {
+		for _, tg := range targets {
+			dotCol := k.Color("text-tertiary")
+			switch tg.Tone {
+			case StatusInfo:
+				dotCol = k.Color("accent-500")
+			case StatusPositive:
+				dotCol = k.transferOkDot()
+			case StatusWarning, StatusCritical:
+				dotCol = k.transferAmberDot()
+			}
+			chipText := tg.Name
+			if tg.Status != "" {
+				chipText += " · " + tg.Status
+			}
+			ui.Row().Key(tg.ID).Style(s.Padding(2, 7), s.Radius(6), s.Gap(4.5), s.Align(s.Center),
+				s.Background(k.Color("background-popover")), s.BorderWidth(1), s.BorderColor(k.Color("separator-border"))).Children(func() {
+				ui.Box().Key("dot").Style(s.Width(5), s.Height(5), s.Radius(2.5), s.NoShrink(true), s.Background(dotCol)).AccessHidden(true)
+				ui.Text(chipText).Key("lbl").Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(k.Color("text-secondary")), s.SingleLine(true))
+			})
 		}
-	default:
-		if task.Progress == nil {
-			indeterminate = true
-		} else {
-			pct = math.Max(0, math.Min(100, *task.Progress))
+	})
+}
+
+func (k Kit) transferRecentRow(task TransferTaskItem, p TransferCenterProps, expanded *ui.Signal[map[string]bool]) {
+	hasTargets := task.Direction == TransferDirSend && len(task.Targets) > 0
+	isExpanded := func() bool {
+		if !hasTargets || expanded == nil {
+			return false
 		}
+		return expanded.Get()[task.ID]
+	}
+	toggle := func() {
+		if !hasTargets || expanded == nil {
+			return
+		}
+		cur := expanded.Peek()
+		next := make(map[string]bool, len(cur)+1)
+		maps.Copy(next, cur)
+		next[task.ID] = !cur[task.ID]
+		expanded.Set(next)
 	}
 
-	ui.Column().Style(s.Padding(0, 0, 0, 39), s.Gap(4)).Children(func() {
-		k.transferProgressBar(4, pct, indeterminate, fillCol)
-		ui.Row().Key("meta").Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-			ui.Text(task.MetaLeft).Key("l").Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.Ellipsis("…"))
-			if task.MetaRight != "" {
-				ui.Text(task.MetaRight).Key("r").Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
+	label := task.Title
+	if task.SummaryHighlight != "" {
+		label += ", " + task.SummaryPrefix + task.SummaryHighlight
+	} else if task.Subtitle != "" {
+		label += ", " + task.Subtitle
+	}
+
+	enterPose := s.Of(s.Opacity(0), s.Y(5), s.Scale(.985))
+	exitPose := s.Of(s.Opacity(0), s.X(12), s.Scale(.97))
+	wrap := ui.Column().Style(s.Radius(9),
+		s.Enter(enterPose), s.Exit(exitPose),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: snappyFadeEase}, Opacity: true, Pose: true}),
+		s.Dynamic(func() s.Attr {
+			if isExpanded() {
+				return s.Background(k.Color("background-secondary-default"))
+			}
+			return s.Hover(s.Background(k.Color("background-secondary-hover")))
+		})).Role(ui.RoleListItem).Label(label)
+
+	wrap.Children(func() {
+		row := ui.Row().Key("row").Style(s.Padding(7, 8), s.Gap(9), s.Align(s.Center))
+		if hasTargets {
+			row.OnClick(toggle)
+		}
+		row.Children(func() {
+			k.transferRecentIconBox(task)
+			k.transferRecentMain(task)
+			k.transferRecentActions(task, p, hasTargets, isExpanded, toggle)
+		})
+
+		if hasTargets {
+			ui.Show(isExpanded, func() {
+				k.transferRecentDetails(task, p)
+			})
+		}
+	})
+}
+
+func (k Kit) transferRecentIconBox(task TransferTaskItem) {
+	ui.Box().Style(s.Width(28), s.Height(28), s.Radius(7), s.NoShrink(true),
+		s.Background(k.Color("background-secondary-default")), s.Align(s.Center), s.Justify(s.Center)).
+		AccessHidden(true).Children(func() {
+		k.Icon(transferKindIcon(task.Kind), 14).Style(s.TextColor(k.Color("foreground-icon-secondary")))
+		switch task.State {
+		case TransferStateFailed:
+			ui.Box().Key("dot").Style(s.Position(s.Absolute), s.Right(-2), s.Bottom(-2), s.Width(8), s.Height(8), s.Radius(4),
+				s.Background(k.transferAmberDot()), s.BorderWidth(1.5), s.BorderColor(k.Color("background-popover"))).AccessHidden(true)
+		case TransferStateDone:
+			ui.Box().Key("dot").Style(s.Position(s.Absolute), s.Right(-2), s.Bottom(-2), s.Width(8), s.Height(8), s.Radius(4),
+				s.Background(k.transferOkDot()), s.BorderWidth(1.5), s.BorderColor(k.Color("background-popover"))).AccessHidden(true)
+		}
+	})
+}
+
+func (k Kit) transferRecentMain(task TransferTaskItem) {
+	ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+		ui.Row().Key("trow").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Row().Key("tw").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Text(task.Title).Key("title").Style(s.FontSize(12.5), s.FontWeight(560), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Ellipsis("…")).Tooltip(task.Title)
+			})
+			if task.TimeText != "" {
+				ui.Text(task.TimeText).Key("time").Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
 			}
 		})
-	})
-}
-
-func (k Kit) transferSendTargetsBlock(task TransferTaskItem) {
-	ui.Column().Style(s.Margin(0, 0, 0, 39), s.Padding(6, 0, 0, 0), s.Gap(5), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: k.Color("separator-border"), Inset: true})).Children(func() {
-		for _, tg := range task.Targets {
-			k.transferTargetRow(tg)
+		if task.SummaryHighlight != "" {
+			hlCol := k.Color("text-tertiary")
+			hlWeight := s.Weight(400)
+			if task.SummaryHighlightTone == StatusWarning || task.SummaryHighlightTone == StatusCritical {
+				hlCol = k.transferAmberText()
+				hlWeight = 500
+			}
+			ui.Row().Key("sub-row").Style(s.MinWidth(0), s.Align(s.Center)).Children(func() {
+				if task.SummaryPrefix != "" {
+					ui.Text(task.SummaryPrefix).Key("pre").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.NoShrink(true))
+				}
+				ui.Text(task.SummaryHighlight).Key("hl").Style(s.FontSize(11), s.FontWeight(hlWeight), s.FontFeatures("tnum"), s.TextColor(hlCol), s.SingleLine(true), s.Ellipsis("…"))
+			})
+		} else if task.Subtitle != "" {
+			ui.Text(task.Subtitle).Key("sub").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.Ellipsis("…"))
 		}
 	})
 }
 
-func (k Kit) transferTargetRow(tg TransferTargetRow) {
-	dotCol := k.Color("text-tertiary")
-	barCol := k.Color("accent-500")
-	stCol := k.Color("text-secondary")
-	indeterminate := tg.Progress < 0
-	pct := math.Max(0, math.Min(100, tg.Progress))
+func (k Kit) transferRecentActions(task TransferTaskItem, p TransferCenterProps, hasTargets bool, isExpanded func() bool, toggle func()) {
+	ui.Row().Key("acts").Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		if task.CanRetry && p.OnRetryTask != nil {
+			k.transferRetryAction(task.RetryLabel, func() {
+				p.OnRetryTask(task.ID)
+			})
+		}
+		if hasTargets {
+			expandLabel := task.ExpandLabel
+			if expandLabel == "" {
+				expandLabel = "Toggle details"
+			}
+			chevBtn := ui.ButtonBase().Key("chev").Label(expandLabel).
+				Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
+			chevBtn.Children(func() {
+				ui.DynamicOn(isExpanded, func(open bool) {
+					ic := IconChevronRight
+					col := k.Color("text-tertiary")
+					if open {
+						ic = IconChevronDown
+						col = k.Color("text-secondary")
+					}
+					k.Icon(ic, 12).Style(s.TextColor(col))
+				})
+			})
+			chevBtn.OnClick(toggle)
+		}
+		if task.CanRemove && p.OnRemoveTask != nil {
+			k.transferHoverDismissAction(task.RemoveLabel, isExpanded, func() {
+				p.OnRemoveTask(task.ID)
+			})
+		}
+	})
+}
 
+func (k Kit) transferRecentDetails(task TransferTaskItem, p TransferCenterProps) {
+	pose := s.Of(s.Opacity(0), s.Y(-4))
+	ui.Column().Key("details").Style(s.Padding(2, 10, 9, 45), s.Gap(5),
+		s.Enter(pose), s.Exit(pose),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 190 * time.Millisecond, Ease: snappyFadeEase}, Opacity: true, Pose: true})).
+		Children(func() {
+			for _, tg := range task.Targets {
+				k.transferDetailDeviceRow(task.ID, tg, p)
+			}
+		})
+}
+
+func (k Kit) transferDetailDeviceRow(taskID string, tg TransferTargetRow, p TransferCenterProps) {
+	dotCol := k.Color("text-tertiary")
+	stCol := k.Color("text-tertiary")
 	switch tg.Tone {
+	case StatusPositive:
+		dotCol = k.transferOkDot()
+		stCol = k.transferOkText()
+	case StatusWarning, StatusCritical:
+		dotCol = k.transferAmberDot()
+		stCol = k.transferAmberText()
 	case StatusInfo:
 		dotCol = k.Color("accent-500")
-		barCol = k.Color("accent-500")
-	case StatusPositive:
-		dotCol = k.Color("notification-success-foreground")
-		barCol = k.Color("notification-success-foreground").Alpha(0.65)
-		stCol = k.Color("notification-success-foreground")
-		pct = 100
-		indeterminate = false
-	case StatusWarning:
-		dotCol = k.layStatusColor(StatusWarning)
-		barCol = k.layStatusColor(StatusWarning).Alpha(0.75)
-		stCol = k.layStatusColor(StatusWarning)
-		pct = 100
-		indeterminate = false
-	case StatusCritical:
-		dotCol = k.Color("foreground-icon-error")
-		barCol = k.Color("foreground-icon-error").Alpha(0.75)
-		stCol = k.Color("foreground-icon-error")
-		if pct < 12 {
-			pct = 12
-		}
-		indeterminate = false
-	default:
-		if tg.Queued {
-			barCol = k.Color("text-tertiary").Alpha(0.35)
-			pct = 8
-			indeterminate = false
-		}
+		stCol = k.Color("text-secondary")
 	}
 
 	nameCol := k.Color("text-primary")
-	nameWeight := 500
-	if tg.Muted {
+	nameWeight := s.Weight(500)
+	if tg.Muted || tg.Tone == StatusPositive || tg.Tone == StatusNeutral {
 		nameCol = k.Color("text-secondary")
 		nameWeight = 400
 	}
 
-	ui.Column().Style(s.Gap(3)).Children(func() {
-		ui.Row().Key("head").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Box().Key("dot").Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(dotCol)).AccessHidden(true)
-			ui.Row().Key("nw").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				ui.Text(tg.Name).Key("name").Style(s.FontSize(11.5), s.FontWeight(s.Weight(nameWeight)), s.TextColor(nameCol), s.SingleLine(true), s.Ellipsis("…")).Tooltip(tg.Name)
-			})
-			if tg.Status != "" {
-				ui.Text(tg.Status).Key("st").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(stCol), s.SingleLine(true), s.NoShrink(true))
+	statusText := tg.Status
+	if tg.Reason != "" {
+		statusText = tg.Reason
+	}
+
+	ui.Row().Key(tg.ID).Style(s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8), s.MinHeight(20)).Children(func() {
+		ui.Row().Key("left").Style(s.Grow(1), s.MinWidth(0), s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Box().Key("dot").Style(s.Width(5.5), s.Height(5.5), s.Radius(2.75), s.NoShrink(true), s.Background(dotCol)).AccessHidden(true)
+			ui.Text(tg.Name).Key("name").Style(s.FontSize(11), s.FontWeight(nameWeight), s.TextColor(nameCol), s.SingleLine(true), s.Ellipsis("…")).Tooltip(tg.Name)
+		})
+		ui.Row().Key("right").Style(s.Gap(7), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			if statusText != "" {
+				ui.Text(statusText).Key("st").Style(s.FontSize(10.5), s.FontFeatures("tnum"), s.TextColor(stCol), s.SingleLine(true), s.NoShrink(true))
+			}
+			if tg.RetryTarget != "" && p.OnRetryTarget != nil {
+				lbl := tg.RetryLabel
+				if lbl == "" {
+					lbl = "Retry"
+				}
+				fg := k.Color("accent-600")
+				if k.Dark {
+					fg = k.Color("accent-400")
+				}
+				btn := ui.ButtonBase().Key("retry-target").Label(lbl).
+					Style(s.Padding(1.5, 5), s.Radius(4), s.Align(s.Center), s.Justify(s.Center),
+						s.Hover(s.Background(k.transferSendTint())))
+				snappyPressScale(btn)
+				btn.Children(func() {
+					ui.Text(lbl).Key("t").Style(s.FontSize(10.5), s.FontWeight(560), s.TextColor(fg), s.SingleLine(true))
+				})
+				targetID := tg.RetryTarget
+				btn.OnClick(func() { p.OnRetryTarget(taskID, targetID) })
 			}
 		})
-		ui.Box().Key("bar-wrap").Style(s.Padding(0, 0, 0, 12)).Children(func() {
-			k.transferProgressBar(3, pct, indeterminate, barCol)
-		})
-		if tg.Reason != "" {
-			ui.Box().Key("reason").Style(s.Padding(0, 0, 0, 12)).Children(func() {
-				ui.Text(tg.Reason).Key("rt").Style(s.FontSize(10.5), s.TextColor(k.Color("foreground-icon-error")))
-			})
-		}
 	})
+}
+
+func (k Kit) transferHoverDismissAction(label string, isExpanded func() bool, onClick func()) {
+	if label == "" {
+		label = "Remove"
+	}
+	btn := ui.ButtonBase().Key("remove").Label(label).Tooltip(label).
+		Style(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			s.Hover(s.Background(k.Color("background-tertiary-default"))),
+			s.Dynamic(func() s.Attr {
+				if isExpanded() {
+					return s.Opacity(1)
+				}
+				return s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)))
+			}),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}))
+	btn.Children(func() {
+		k.Icon(IconDismiss, 11).Style(s.TextColor(k.Color("foreground-icon-secondary")), s.GroupHover(s.TextColor(k.Color("foreground-icon-primary"))))
+	})
+	btn.OnClick(onClick)
+}
+
+func (k Kit) transferIconAction(label, fallback string, icon IconName, iconSize float32, danger bool, onClick func()) {
+	if label == "" {
+		label = fallback
+	}
+	btn := ui.ButtonBase().Style(s.Width(24), s.Height(24), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Label(label).Tooltip(label)
+	hoverBg, hoverFg := k.Color("background-secondary-hover"), k.Color("foreground-icon-primary")
+	if danger {
+		hoverBg, hoverFg = k.Color("notification-error-background"), k.Color("foreground-icon-error")
+	}
+	btn.Style(s.Hover(s.Background(hoverBg)))
+	snappyPressScale(btn)
+	btn.Children(func() {
+		k.Icon(icon, iconSize).Style(s.TextColor(k.Color("foreground-icon-secondary")), s.GroupHover(s.TextColor(hoverFg)))
+	})
+	btn.OnClick(onClick)
+}
+
+func (k Kit) transferRetryAction(label string, onClick func()) {
+	if label == "" {
+		label = "Retry"
+	}
+	hoverFg := k.Color("accent-600")
+	if k.Dark {
+		hoverFg = k.Color("accent-400")
+	}
+	btn := ui.ButtonBase().Style(s.Height(22), s.Padding(0, 8.5), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+		s.Background(k.Color("background-popover")), s.BorderWidth(1), s.BorderColor(k.Color("border-button-default")),
+		s.Hover(s.Background(k.transferSendTint()), s.BorderColor(k.Color("accent-500")))).Label(label)
+	snappyPressScale(btn)
+	btn.Children(func() {
+		ui.Text(label).Key("t").Style(s.FontSize(11), s.FontWeight(520), s.TextColor(k.Color("text-primary")), s.GroupHover(s.TextColor(hoverFg)), s.SingleLine(true))
+	})
+	btn.OnClick(onClick)
+}
+
+func transferKindIcon(kind TransferTaskKind) IconName {
+	switch kind {
+	case TransferKindFolder:
+		return IconFolder
+	case TransferKindImage:
+		return IconImage
+	case TransferKindText:
+		return IconText
+	default:
+		return IconFile
+	}
 }
 
 func (k Kit) transferProgressBar(height float32, pct float64, indeterminate bool, fill s.Color) {
@@ -850,8 +1022,9 @@ func (k Kit) transferProgressBar(height float32, pct float64, indeterminate bool
 			if r.W <= 0 || r.H <= 0 {
 				return
 			}
+			reduce := pt.Preferences().ReduceMotion
 			if indeterminate {
-				if pt.Preferences().ReduceMotion {
+				if reduce {
 					pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * 0.42, H: r.H}, fill.Alpha(0.7), rad)
 					return
 				}
@@ -866,46 +1039,47 @@ func (k Kit) transferProgressBar(height float32, pct float64, indeterminate bool
 				return
 			}
 			w := r.W * float32(math.Max(0, math.Min(100, pct))/100)
-			if w > 0 {
-				pt.Fill(ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, fill, rad)
+			if w <= 0 {
+				return
+			}
+			barRect := ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}
+			pt.Fill(barRect, fill, rad)
+			if !reduce && pct > 0 && pct < 100 {
+				const shimmerPeriod = 1550 * time.Millisecond
+				ph := float32(pt.Now().UnixNano()%shimmerPeriod.Nanoseconds()) / float32(shimmerPeriod.Nanoseconds())
+				shimW := float32(math.Max(18, float64(w)*0.34))
+				sx := r.X - shimW + (w+shimW)*ph
+				pt.Clip(barRect, rad, func() {
+					pt.Fill(ui.Rect{X: sx, Y: r.Y, W: shimW, H: r.H}, s.RGBA(255, 255, 255, 0.36), rad)
+				})
+				pt.AnimationFrame()
 			}
 		})
 }
 
 func (k Kit) transferPopoverFooter(p TransferCenterProps) {
-	leftCol := k.Color("text-secondary")
-	leftWeight := 400
-	switch p.FooterLeftTone {
-	case StatusPositive:
-		leftCol = k.Color("notification-success-foreground")
-		leftWeight = 600
-	case StatusCritical:
-		leftCol = k.Color("foreground-icon-error")
-		leftWeight = 600
-	case StatusWarning:
-		leftCol = k.layStatusColor(StatusWarning)
-		leftWeight = 600
+	showCancelAll := p.ActiveCount > 1 && p.CancelAllLabel != "" && p.OnCancelAll != nil
+	showHint := p.ActiveCount == 0 && p.FooterHint != ""
+	if !showCancelAll && !showHint {
+		return
 	}
-
-	ui.Row().Style(s.Height(38), s.Padding(0, 14), s.Gap(10), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true), s.Background(k.Color("background-secondary-default")), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: k.Color("separator-border"), Inset: true})).Children(func() {
-		ui.Text(p.FooterLeft).Key("left").Style(s.FontSize(11), s.FontWeight(s.Weight(leftWeight)), s.FontFeatures("tnum"), s.TextColor(leftCol), s.SingleLine(true))
-
-		switch {
-		case p.CancelAllLabel != "" && p.OnCancelAll != nil:
-			btn := ui.ButtonBase().Key("cancel-all").Style(s.Height(24), s.Padding(0, 7), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Label(p.CancelAllLabel)
-			btn.Style(s.Hover(s.Background(k.Color("notification-error-background"))))
+	ui.Row().Style(s.Padding(8, 14), s.Gap(10), s.Align(s.Center), s.Justify(s.SpaceBetween), s.NoShrink(true),
+		s.Background(k.Color("background-secondary-default")),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: k.Color("separator-border"), Inset: true})).Children(func() {
+		if showCancelAll {
+			leftText := p.FooterLeft
+			if leftText == "" {
+				leftText = strconv.Itoa(p.ActiveCount)
+			}
+			ui.Text(leftText).Key("left").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true))
+			btn := ui.ButtonBase().Key("cancel-all").Style(s.Height(22), s.Padding(0, 7), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+				s.Hover(s.Background(k.Color("background-secondary-hover")))).Label(p.CancelAllLabel)
 			btn.Children(func() {
-				ui.Text(p.CancelAllLabel).Key("t").Style(s.FontSize(11.5), s.FontWeight(550), s.TextColor(k.Color("foreground-icon-error")), s.SingleLine(true))
+				ui.Text(p.CancelAllLabel).Key("t").Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(k.Color("text-secondary")), s.GroupHover(s.TextColor(k.Color("text-primary"))), s.SingleLine(true))
 			})
-			btn.OnClick(func() {
-				p.OnCancelAll()
-			})
-		case p.AutoHidePill != "":
-			ui.Box().Key("autohide").Style(s.Padding(2, 7), s.Radius(999), s.NoShrink(true), s.Background(k.Color("notification-success-background"))).Children(func() {
-				ui.Text(p.AutoHidePill).Key("t").Style(s.FontSize(10.5), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(k.Color("notification-success-foreground")), s.SingleLine(true))
-			})
-		case p.FooterRight != "":
-			ui.Text(p.FooterRight).Key("right").Style(s.FontSize(11), s.TextColor(k.Color("text-secondary")), s.SingleLine(true))
+			btn.OnClick(p.OnCancelAll)
+			return
 		}
+		ui.Text(p.FooterHint).Key("hint").Style(s.FontSize(11), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.Ellipsis("…"))
 	})
 }

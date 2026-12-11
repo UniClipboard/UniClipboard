@@ -19647,5 +19647,138 @@
     "pt-BR": "Concluído com pendências",
     "ru": "Завершено с ошибками",
     "de": "Teilweise abgeschlossen"
+  },
+  "传输动态": {
+    "en": "Transfers",
+    "ja": "転送アクティビティ",
+    "pt-BR": "Transferências",
+    "ru": "Передачи",
+    "de": "Übertragungen"
+  },
+  "最近没有传输动态": {
+    "en": "No recent transfers",
+    "ja": "最近の転送はありません",
+    "pt-BR": "Nenhuma transferência recente",
+    "ru": "Недавних передач нет",
+    "de": "Keine aktuellen Übertragungen"
+  },
+  "重发": {
+    "en": "Resend",
+    "ja": "再送信",
+    "pt-BR": "Reenviar",
+    "ru": "Повторить",
+    "de": "Erneut senden"
+  },
+  "展开设备详情": {
+    "en": "Toggle device details",
+    "ja": "デバイス詳細を表示/非表示",
+    "pt-BR": "Mostrar/ocultar detalhes dos dispositivos",
+    "ru": "Показать/скрыть подробности устройств",
+    "de": "Gerätedetails ein-/ausblenden"
+  },
+  "等待确认…": {
+    "en": "Awaiting confirmation…",
+    "ja": "確認を待っています…",
+    "pt-BR": "Aguardando confirmação…",
+    "ru": "Ожидание подтверждения…",
+    "de": "Warte auf Bestätigung…"
+  },
+  "传输中": {
+    "en": "Transferring",
+    "ja": "転送中",
+    "pt-BR": "Transferindo",
+    "ru": "Передача",
+    "de": "Wird übertragen"
+  },
+  "传输中断": {
+    "en": "Interrupted",
+    "ja": "中断されました",
+    "pt-BR": "Interrompida",
+    "ru": "Прервано",
+    "de": "Unterbrochen"
+  },
+  "已暂停同步": {
+    "en": "Sync paused",
+    "ja": "同期を一時停止中",
+    "pt-BR": "Sincronização pausada",
+    "ru": "Синхронизация на паузе",
+    "de": "Synchronisierung pausiert"
+  },
+  "暂未响应": {
+    "en": "No response",
+    "ja": "応答なし",
+    "pt-BR": "Sem resposta",
+    "ru": "Нет ответа",
+    "de": "Keine Antwort"
+  },
+  "%d 分钟前": {
+    "en": "%dm ago",
+    "ja": "%d分前",
+    "pt-BR": "há %d min",
+    "ru": "%d мин назад",
+    "de": "vor %d Min."
+  },
+  "%d 小时前": {
+    "en": "%dh ago",
+    "ja": "%d時間前",
+    "pt-BR": "há %d h",
+    "ru": "%d ч назад",
+    "de": "vor %d Std."
+  },
+  "发送到 %d 台设备": {
+    "en": "Sending to %d devices",
+    "ja": "%d台のデバイスに送信中",
+    "pt-BR": "Enviando para %d dispositivos",
+    "ru": "Отправка на %d устр.",
+    "de": "Senden an %d Geräte"
+  },
+  "%d/%d 台已送达 · ": {
+    "en": "%d/%d delivered · ",
+    "ja": "%d/%d台に送信済み · ",
+    "pt-BR": "%d/%d entregues · ",
+    "ru": "Доставлено %d/%d · ",
+    "de": "%d/%d zugestellt · "
+  },
+  " 等 %d 台": {
+    "en": " +%d more",
+    "ja": " 他%d台",
+    "pt-BR": " e mais %d",
+    "ru": " и ещё %d",
+    "de": " +%d weitere"
+  },
+  "已送达 %d 台 · ": {
+    "en": "Delivered to %d · ",
+    "ja": "%d台に送信済み · ",
+    "pt-BR": "Entregue a %d · ",
+    "ru": "Доставлено на %d · ",
+    "de": "An %d zugestellt · "
+  },
+  "%d 项正在传输": {
+    "en": "%d active transfers",
+    "ja": "%d件を転送中",
+    "pt-BR": "%d transferências ativas",
+    "ru": "Активных передач: %d",
+    "de": "%d aktive Übertragungen"
+  },
+  "全部取消": {
+    "en": "Cancel all",
+    "ja": "すべてキャンセル",
+    "pt-BR": "Cancelar tudo",
+    "ru": "Отменить все",
+    "de": "Alle abbrechen"
+  },
+  "未送达记录稍后会自动淡出，也可随时在历史中重发": {
+    "en": "Undelivered items fade out automatically; resend anytime from History",
+    "ja": "未送信の履歴は自動で消えます。履歴からいつでも再送信できます",
+    "pt-BR": "Itens não entregues somem automaticamente; reenvie pelo Histórico quando quiser",
+    "ru": "Недоставленные записи скроются сами; повторить можно в истории",
+    "de": "Nicht zugestellte Einträge blenden sich automatisch aus; jederzeit im Verlauf erneut senden"
+  },
+  "来自 %s · ": {
+    "en": "From %s · ",
+    "ja": "%s から · ",
+    "pt-BR": "De %s · ",
+    "ru": "От %s · ",
+    "de": "Von %s · "
   }
 }

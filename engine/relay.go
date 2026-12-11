@@ -47,7 +47,8 @@ var handoffProbeTimeout = 3 * time.Second
 // (shared across HTTP and Phase 2 P2P handoff), and outbound zero-wait relay
 // uploads with Level 3 P2P handoff settlement and reverse fallback (0036).
 type relayCoordinator struct {
-	e *Engine
+	e         *Engine
+	profileMu sync.Mutex // orders profile persistence, pending promotion, and withdrawal
 
 	mu           sync.Mutex
 	active       bool
@@ -224,6 +225,7 @@ func (e *Engine) NotifyRelayAuthChanged() {
 	}
 	r.mu.Unlock()
 	r.wakeFleet()
+	r.pushDisabledProfile()
 }
 
 // RefreshRelay requests a mailbox scan and skips any active SSE reconnect
@@ -282,6 +284,23 @@ func (r *relayCoordinator) effectiveConfig() (enabled bool, urlStr, accessKey st
 	return true, u, s.Sync.Relay.AccessKey, relayMaxBytes(s.Sync.Relay), fleet
 }
 
+func (r *relayCoordinator) profileDisabled() bool {
+	// A host can hold effective Relay off during temporary credential loss
+	// while keeping it configured for offline delivery.
+	if auth, ok := r.e.opts.RelayAuth.(interface{ RelayConfiguredEnabled() bool }); ok {
+		return !auth.RelayConfiguredEnabled()
+	}
+	r.e.mu.Lock()
+	defer r.e.mu.Unlock()
+	return !r.e.settings.Value.Sync.Relay.Enabled
+}
+
+func (r *relayCoordinator) pushDisabledProfile() {
+	if r.profileDisabled() {
+		r.pushProfiles()
+	}
+}
+
 func relayMaxBytes(s RelaySyncSettings) int64 {
 	if s.MaxBytes == 0 {
 		return wire.DefaultRelayMaxBytes
@@ -304,6 +323,7 @@ func (r *relayCoordinator) reconcile() {
 	enabled, rawURL, accessKey, maxBytes, fleet := r.effectiveConfig()
 	if !enabled {
 		r.stop()
+		r.pushDisabledProfile()
 		return
 	}
 	var cli *relayclient.Client
@@ -533,11 +553,7 @@ func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof
 		Shared:           prof.Shared,
 	}
 	if official && trusted == nil && relayRouteCanRefresh(cli, route, trusted, true) {
-		r.mu.Lock()
-		if r.active && r.client == cli {
-			r.pendingProfiles[peerID] = route
-		}
-		r.mu.Unlock()
+		r.queuePeerRelayRoute(cli, route)
 		r.wakeFleet()
 		return
 	}
@@ -545,7 +561,44 @@ func (r *relayCoordinator) storeRelayProfile(peerID string, peerKey []byte, prof
 		r.e.logf(slog.LevelWarn, "relay peer profile origin mismatch")
 		return
 	}
-	r.savePeerRelayRoute(route)
+	r.profileMu.Lock()
+	r.mu.Lock()
+	current := r.active && r.client == cli
+	if current {
+		delete(r.pendingProfiles, peerID)
+	}
+	r.mu.Unlock()
+	saved := current && r.savePeerRelayRoute(route)
+	r.profileMu.Unlock()
+	if saved {
+		r.e.deviceChanged(peerID)
+	}
+}
+
+func (r *relayCoordinator) queuePeerRelayRoute(cli *relayclient.Client, route store.RelayRoute) {
+	r.profileMu.Lock()
+	defer r.profileMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.active && r.client == cli {
+		r.pendingProfiles[route.DeviceID] = route
+	}
+}
+
+func (r *relayCoordinator) withdrawPeerProfile(peerID string) {
+	if r.deletePeerRelayRoute(peerID) {
+		r.e.deviceChanged(peerID)
+	}
+}
+
+func (r *relayCoordinator) deletePeerRelayRoute(peerID string) bool {
+	r.profileMu.Lock()
+	defer r.profileMu.Unlock()
+	r.mu.Lock()
+	delete(r.pendingProfiles, peerID)
+	r.mu.Unlock()
+	deleted, err := r.e.st.DeleteRelayRoute(peerID)
+	return err == nil && deleted
 }
 
 // routeReady reports whether peerID has a valid stored relay route compatible
@@ -561,6 +614,12 @@ func (r *relayCoordinator) routeReady(peerID string) bool {
 	}
 	_, trusted, official := r.directory(context.Background(), false)
 	return relayRouteAllowed(cli, route, trusted, official)
+}
+
+func (r *relayCoordinator) currentPeerRoute(planned store.RelayRoute) (store.RelayRoute, bool) {
+	current, err := r.e.st.RelayRoute(planned.DeviceID)
+	return current, err == nil && current.RelayOrigin == planned.RelayOrigin && current.MailboxID == planned.MailboxID &&
+		current.DeliveryToken == planned.DeliveryToken && current.Epoch == planned.Epoch
 }
 
 // revokePeer cancels active inbound downloads from peerID, removes stored route
@@ -580,7 +639,7 @@ func (r *relayCoordinator) revokePeer(deviceID string, dropToken bool) {
 	if !dropToken {
 		return
 	}
-	_ = r.e.st.DeleteRelayRoute(deviceID)
+	r.deletePeerRelayRoute(deviceID)
 	tokens, err := r.e.st.DeleteRelayTokens(deviceID)
 	if err != nil {
 		return
@@ -2056,6 +2115,11 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return relaySendResult{}, err
 	}
 	var createResp relayclient.CreateTransferResponse
+	// A queued or hedged send may have prepared its envelope before the
+	// receiver withdrew the route over P2P.
+	if _, ok := e.relay.currentPeerRoute(plan.route); !ok {
+		return relaySendResult{canUseCompatibility: true}, retryable(newErr(CodeUnavailable, "relay route is unavailable"))
+	}
 	if plan.clip.Hedged {
 		if totalChunks != 1 || plan.reservationCleanup == nil {
 			return relaySendResult{}, newErr(CodeInvalidState, "invalid reserved Relay plan")

@@ -345,24 +345,29 @@ func (r *relayCoordinator) onFleetRelayProfile(peerID string, prof plugin.RelayP
 }
 
 func (r *relayCoordinator) applyPendingRelayProfiles(trusted []string) {
+	r.profileMu.Lock()
 	cli, _, _, active := r.snapshotClient()
 	if !active {
+		r.profileMu.Unlock()
 		return
 	}
 	r.mu.Lock()
 	pending := r.pendingProfiles
 	r.pendingProfiles = make(map[string]store.RelayRoute)
 	r.mu.Unlock()
+	var changed []string
 	for _, route := range pending {
-		if relayRouteAllowed(cli, route, trusted, true) {
-			r.savePeerRelayRoute(route)
+		if relayRouteAllowed(cli, route, trusted, true) && r.savePeerRelayRoute(route) {
+			changed = append(changed, route.DeviceID)
 		}
+	}
+	r.profileMu.Unlock()
+	for _, id := range changed {
+		r.e.deviceChanged(id)
 	}
 }
 
-func (r *relayCoordinator) savePeerRelayRoute(route store.RelayRoute) {
+func (r *relayCoordinator) savePeerRelayRoute(route store.RelayRoute) bool {
 	device, err := r.e.st.Device(route.DeviceID)
-	if err == nil && device.Trust == store.TrustTrusted && r.e.st.UpsertRelayRoute(route) == nil {
-		r.e.deviceChanged(route.DeviceID)
-	}
+	return err == nil && device.Trust == store.TrustTrusted && r.e.st.UpsertRelayRoute(route) == nil
 }

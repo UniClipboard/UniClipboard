@@ -626,10 +626,7 @@ func (b *peerProcBackend) startRoutedSend(ctx context.Context, pt plannedPeerSen
 	if s.conn != "" && (b.lan == nil || b.sendSessionPath(s.peerID, s.conn) == rpc.LinkPathDirect) {
 		return s, "", "", false
 	}
-	plan, ok := pt.relay, pt.relay.peerID != ""
-	if !ok {
-		plan, ok = b.relayPlanForPeer(pt.view, k.id)
-	}
+	plan, ok := b.relayPlanForPeer(pt.view, k.id)
 	if ok && (s.conn == "" || plan.rejection == nil) {
 		h.ReportRoute(k, RouteRelay)
 		reason := "no_session"

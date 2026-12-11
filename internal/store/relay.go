@@ -172,19 +172,27 @@ func (s *Store) RelayRoute(deviceID string) (RelayRoute, error) {
 	return r, err
 }
 
-func (s *Store) DeleteRelayRoute(deviceID string) error {
+func (s *Store) DeleteRelayRoute(deviceID string) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`DELETE FROM device_relay_routes WHERE device_id = ?`, deviceID); err != nil {
-		return err
+	result, err := tx.Exec(`DELETE FROM device_relay_routes WHERE device_id = ?`, deviceID)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return false, err
 	}
 	if _, err := tx.Exec(`DELETE FROM meta WHERE k = ?`, relaySharedKeyPrefix+deviceID); err != nil {
-		return err
+		return false, err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return count != 0, nil
 }
 
 func (s *Store) UpsertRelayToken(t RelayToken) error {

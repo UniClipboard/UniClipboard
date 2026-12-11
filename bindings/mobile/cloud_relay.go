@@ -121,6 +121,12 @@ func (c *mobileCloudRelay) storedConfig() (syncEnabled, relayEnabled bool, relay
 	return syncEnabled, relayEnabled, relayURL, manualKey
 }
 
+func (c *mobileCloudRelay) RelayConfiguredEnabled() bool {
+	c.cfgMu.RLock()
+	defer c.cfgMu.RUnlock()
+	return c.relayEnabled
+}
+
 func (c *mobileCloudRelay) isOfficialURL(rawURL string) bool {
 	if strings.TrimSpace(rawURL) != "" {
 		return false

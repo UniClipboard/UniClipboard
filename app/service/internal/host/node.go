@@ -443,6 +443,9 @@ func (n *Node) pushSettings(ctx context.Context) error {
 		}
 		want.BackendPolicies = policies
 		if reflect.DeepEqual(st.Settings.Value, want) {
+			if !want.Sync.Relay.Enabled {
+				n.e.NotifyRelayAuthChanged()
+			}
 			return nil
 		}
 		_, err = n.e.UpdateSettings(ctx, engine.UpdateSettingsRequest{ExpectedRevision: st.Settings.Revision, Value: want})

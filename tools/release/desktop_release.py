@@ -300,7 +300,20 @@ def assemble(args):
     print(manifest)
 
 
-def request(base, path, body=None, access=False, token=None):
+def request(base, path, body=None, access=False, token=None, fixture=False):
+    if fixture:
+        parsed = urlparse(base)
+        if (
+            parsed.username is not None
+            or parsed.password is not None
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+            or parsed.scheme != "http"
+            or parsed.hostname != "127.0.0.1"
+            or parsed.path not in ("", "/")
+        ):
+            raise ValueError("fixture requires loopback http://127.0.0.1 URL")
     headers = {
         "Accept": "application/json",
         "Cache-Control": "no-cache",
@@ -327,7 +340,10 @@ def request(base, path, body=None, access=False, token=None):
         def redirect_request(self, *args, **kwargs):
             return None
 
-    with urllib.request.build_opener(NoRedirect).open(req, timeout=60) as response:
+    handlers = (
+        [urllib.request.ProxyHandler({}), NoRedirect] if fixture else [NoRedirect]
+    )
+    with urllib.request.build_opener(*handlers).open(req, timeout=60) as response:
         data = response.read((2 << 20) + 1)
     if len(data) > 2 << 20:
         raise ValueError("release API response exceeds limit")

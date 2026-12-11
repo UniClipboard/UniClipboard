@@ -13,8 +13,8 @@ import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlencode, urlparse
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 import prepare_release
 from mobile import METADATA, mobile_metadata
@@ -65,9 +65,47 @@ print "#{input}.#{b64.(raw)}"
     ).strip()
 
 
-def asc_request(base: str, path: str, token: str, *, method="GET", body=None) -> dict:
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Never follow HTTP redirects on Bearer-authenticated or fixture ASC requests."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _validate_asc_request_url(url: str, *, fixture: bool | None = None) -> None:
+    parsed = urlparse(url)
+    if (
+        parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or not parsed.hostname
+    ):
+        raise ValueError("unsafe App Store Connect service URL")
+    if fixture is True:
+        if parsed.scheme != "http" or parsed.hostname != "127.0.0.1":
+            raise ValueError("ASC fixture requires loopback http://127.0.0.1 URL")
+    elif fixture is False:
+        if parsed.scheme != "https":
+            raise ValueError("App Store Connect service must use HTTPS")
+    elif parsed.scheme != "https" and not (
+        parsed.scheme == "http" and parsed.hostname == "127.0.0.1"
+    ):
+        raise ValueError("App Store Connect service must use HTTPS")
+
+
+def asc_request(
+    base: str,
+    path: str,
+    token: str,
+    *,
+    method="GET",
+    body=None,
+    fixture: bool | None = None,
+) -> dict:
+    url = base.rstrip("/") + path
+    _validate_asc_request_url(url, fixture=fixture)
     req = Request(
-        base.rstrip("/") + path,
+        url,
         data=json.dumps(body).encode("utf-8") if body is not None else None,
         headers={
             "Authorization": f"Bearer {token}",
@@ -77,7 +115,8 @@ def asc_request(base: str, path: str, token: str, *, method="GET", body=None) ->
         },
         method=method,
     )
-    with urlopen(req, timeout=60) as response:
+    handlers = [ProxyHandler({}), _NoRedirectHandler] if fixture is True else [_NoRedirectHandler]
+    with build_opener(*handlers).open(req, timeout=60) as response:
         data = response.read((8 << 20) + 1)
     if len(data) > 8 << 20:
         raise ValueError("App Store Connect response exceeds size limit")
@@ -209,9 +248,9 @@ def fetch_asc_profiles(
     return {"team": team, "profiles": profiles}
 
 
-def asc_app_id(base: str, bundle_id: str, token: str) -> str:
+def asc_app_id(base: str, bundle_id: str, token: str, *, fixture: bool | None = None) -> str:
     query = urlencode({"filter[bundleId]": bundle_id, "limit": 10})
-    apps = asc_request(base, f"/v1/apps?{query}", token)["data"]
+    apps = asc_request(base, f"/v1/apps?{query}", token, fixture=fixture)["data"]
     matches = [item["id"] for item in apps if item["attributes"]["bundleId"] == bundle_id]
     if len(matches) != 1:
         raise ValueError(f"expected one App Store Connect app for bundle ID {bundle_id}")
@@ -370,23 +409,58 @@ def parse_beta_group_names(raw: str) -> list[str]:
     return names
 
 
-def asc_get_all(base: str, path: str, token: str, *, max_pages: int = 10) -> tuple[list[dict], list[dict]]:
+def asc_get_all(
+    base: str,
+    path: str,
+    token: str,
+    *,
+    max_pages: int = 10,
+    fixture: bool | None = None,
+) -> tuple[list[dict], list[dict]]:
     data: list[dict] = []
     included: list[dict] = []
     next_path: str | None = path
+    base_parsed = urlparse(base.rstrip("/"))
     for _ in range(max_pages):
-        payload = asc_request(base, next_path, token)
-        data.extend(payload.get("data", []))
+        payload = asc_request(base, next_path, token, fixture=fixture)
+        page_data = payload.get("data")
+        if not isinstance(page_data, list):
+            raise ValueError(f"malformed App Store Connect response for {path}: missing data list")
+        data.extend(page_data)
         included.extend(payload.get("included", []))
         next_url = (payload.get("links") or {}).get("next")
         if not next_url:
+            paging = ((payload.get("meta") or {}).get("paging") or {})
+            total = paging.get("total")
+            if isinstance(total, int) and len(data) < total:
+                raise ValueError(
+                    f"incomplete App Store Connect pagination for {path}: received {len(data)} of {total}"
+                )
             return data, included
-        if next_url.startswith(base.rstrip("/")):
-            next_path = next_url[len(base.rstrip("/")):]
-        elif next_url.startswith("/"):
+        if not isinstance(next_url, str) or any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in next_url):
+            raise ValueError(f"unexpected App Store Connect pagination URL: {next_url!r}")
+        if next_url.startswith("/") and not next_url.startswith("//") and not next_url.startswith("/\\"):
+            resolved = urlparse(base.rstrip("/") + next_url)
+            if (
+                resolved.scheme != base_parsed.scheme
+                or resolved.netloc != base_parsed.netloc
+                or resolved.username is not None
+                or resolved.password is not None
+                or resolved.fragment
+            ):
+                raise ValueError(f"unexpected App Store Connect pagination URL: {next_url}")
             next_path = next_url
         else:
-            raise ValueError(f"unexpected App Store Connect pagination URL: {next_url}")
+            next_parsed = urlparse(next_url)
+            if (
+                next_parsed.scheme != base_parsed.scheme
+                or next_parsed.netloc != base_parsed.netloc
+                or next_parsed.username is not None
+                or next_parsed.password is not None
+                or next_parsed.fragment
+            ):
+                raise ValueError(f"unexpected App Store Connect pagination URL: {next_url}")
+            next_path = (next_parsed.path or "/") + (f"?{next_parsed.query}" if next_parsed.query else "")
     raise ValueError(f"App Store Connect pagination exceeded {max_pages} pages for {path}")
 
 

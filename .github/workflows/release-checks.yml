@@ -28,6 +28,7 @@ name: Release checks
       - 'e2e/release/ios_appstore_changelog_test.py'
       - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
+      - 'e2e/release/ios_stable_promotion_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -35,6 +36,7 @@ name: Release checks
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
+      - '.github/workflows/promote-ios-stable.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
       - '.github/workflows/release-checks.yml'
@@ -68,6 +70,7 @@ name: Release checks
       - 'e2e/release/ios_appstore_changelog_test.py'
       - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
+      - 'e2e/release/ios_stable_promotion_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -75,6 +78,7 @@ name: Release checks
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
+      - '.github/workflows/promote-ios-stable.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
       - '.github/workflows/release-checks.yml'
@@ -132,6 +136,8 @@ jobs:
         run: python3 -m unittest e2e/release/ios_appstore_submit_test.py
       - name: Test iOS FlareRelease registration
         run: python3 -m unittest e2e/release/ios_flarerelease_test.py
+      - name: Test iOS stable promotion and cross-version changelogs
+        run: python3 -m unittest e2e/release/ios_stable_promotion_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

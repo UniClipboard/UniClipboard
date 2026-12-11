@@ -14,6 +14,21 @@ on:
         required: false
         type: string
         default: 'main'
+      previous_version:
+        description: 'Optional explicit previous shipped App Store version (e.g. 3.3.0) for offline/override verification'
+        required: false
+        type: string
+        default: ''
+      previous_build:
+        description: 'Optional explicit previous shipped App Store build number (e.g. 233) paired with previous_version'
+        required: false
+        type: string
+        default: ''
+      allow_initial_release:
+        description: 'Allow empty App Store baseline only for the initial App Store release'
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: prepare-ios-appstore-notes-${{ inputs.version || 'current' }}-${{ inputs.base_branch || 'main' }}
@@ -26,6 +41,7 @@ jobs:
   prepare:
     name: Plan App Store changelog rollup
     runs-on: ubuntu-24.04
+    environment: mobile-ios
     permissions:
       contents: read
     outputs:
@@ -35,6 +51,7 @@ jobs:
       release_date: ${{ steps.base.outputs.date }}
       previous_tag: ${{ steps.plan.outputs.previous_tag }}
       previous_version: ${{ steps.plan.outputs.previous_version }}
+      previous_build: ${{ steps.plan.outputs.previous_build }}
       range_expression: ${{ steps.plan.outputs.range_expression }}
       changelog_en: ${{ steps.plan.outputs.changelog_en }}
       changelog_zh: ${{ steps.plan.outputs.changelog_zh }}
@@ -62,10 +79,30 @@ jobs:
         id: plan
         env:
           TARGET_VERSION: ${{ inputs.version }}
+          PREVIOUS_VERSION: ${{ inputs.previous_version }}
+          PREVIOUS_BUILD: ${{ inputs.previous_build }}
+          ALLOW_INITIAL: ${{ inputs.allow_initial_release }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: |
-          python3 -B tools/release/ios_appstore_changelog.py plan \
-            --version "$TARGET_VERSION" \
-            --github-output "$GITHUB_OUTPUT"
+          args=(--version "$TARGET_VERSION" --github-output "$GITHUB_OUTPUT")
+          if [ -n "$PREVIOUS_VERSION" ] || [ -n "$PREVIOUS_BUILD" ]; then
+            args+=(--previous-version "$PREVIOUS_VERSION" --previous-build "$PREVIOUS_BUILD")
+          elif [ "$ALLOW_INITIAL" = true ] && [ -z "${ASC_KEY_ID:-}" ]; then
+            args+=(--allow-initial-release)
+          else
+            : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
+            umask 077
+            key=$(mktemp)
+            trap 'rm -f "$key"' EXIT
+            python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
+            args+=(--key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$key")
+            if [ "$ALLOW_INITIAL" = true ]; then
+              args+=(--allow-initial-release)
+            fi
+          fi
+          python3 -B tools/release/ios_appstore_changelog.py plan "${args[@]}"
 
       - name: Check target branch does not exist
         env:
@@ -119,6 +156,7 @@ jobs:
       RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
       PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
       PREVIOUS_VERSION: ${{ needs.prepare.outputs.previous_version }}
+      PREVIOUS_BUILD: ${{ needs.prepare.outputs.previous_build }}
       RANGE_EXPRESSION: ${{ needs.prepare.outputs.range_expression }}
       CHANGELOG_EN: ${{ needs.prepare.outputs.changelog_en }}
       CHANGELOG_ZH: ${{ needs.prepare.outputs.changelog_zh }}
@@ -157,6 +195,7 @@ jobs:
             --version "$VERSION" \
             --previous-tag "$PREVIOUS_TAG" \
             --previous-version "$PREVIOUS_VERSION" \
+            --previous-build "$PREVIOUS_BUILD" \
             --range-expression "$RANGE_EXPRESSION" \
             --date "$RELEASE_DATE" \
             --github-output "$GITHUB_OUTPUT"

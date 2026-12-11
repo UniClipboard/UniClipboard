@@ -135,10 +135,10 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 		chunks = int((plainTotal + int64(chunkSize) - 1) / int64(chunkSize))
 	}
 	ciphertextBytes := plainTotal + int64(chunks)*relaycrypto.GCMTagSize
-	if err != nil || ciphertextBytes > limit || !e.startOnlineRelaySend(view.set.c) {
+	if err != nil || ciphertextBytes > limit || !e.relay.acquireOnlineSend(view.set.c) {
 		return relaySendResult{}, false, nil
 	}
-	defer e.finishOnlineRelaySend(view.set.c)
+	defer e.relay.releaseOnlineSend(view.set.c)
 	if !e.cs.tryReserve(ciphertextBytes) {
 		return relaySendResult{}, false, nil
 	}

@@ -133,6 +133,16 @@ The event contains no device identity, fingerprint, binding context or pairing m
 - 密钥轮换、备份恢复、多设备共享身份未定义。
 - 待批准设备数达上限时新握手直接被拒绝（`reject`），尚无面向用户的清理提示。
 
+## Pairing state ownership
+
+The pairing component owns the local ticket offer, the code expiry timer, the
+rendezvous clients, and the retry schedule for requested candidates. Successful
+code creation publishes the offer and code state under `Engine.mu`. A timer for
+an earlier offer cannot expire a replacement code. Redeeming or cancelling an
+offer uses the same local withdrawal transition. When a code announcement
+is active, the Engine publishes its withdrawal before asking the rendezvous
+service to consume the code.
+
 ## Transport state ownership
 
 The peer authority owns one-shot handshakes, session grants, and authorization
@@ -147,7 +157,7 @@ uses a shared lock to order mailbox validation, assembly admission, and shutdown
 
 ## Backend callback state refresh
 
-A handshake that revives a revoked device records it as pending and queues a coalesced state refresh. It never waits for `ApplyState` from a backend callback. A single Engine-owned refresh worker drains these requests; Engine stop prevents new work and drains the worker before closing the store. Explicit unpairing, rejection and other revocations retain the synchronous state barrier. The pending handshake grants no session token or trust.
+A handshake that revives a revoked device records it as pending and queues a coalesced state refresh. It never waits for `ApplyState` from a backend callback. The peer refresh component admits one worker to drain these requests; Engine stop prevents new work and drains the worker before closing the store. Explicit unpairing, rejection and other revocations retain the synchronous state barrier. The pending handshake grants no session token or trust.
 
 ## Device connection refresh
 

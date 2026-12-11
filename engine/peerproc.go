@@ -238,32 +238,51 @@ func (e *Engine) syncPeerStates() {
 	}
 }
 
+// peerStateRefresh coalesces refresh requests under Engine.mu. Synchronous
+// state publication for explicit revocations bypasses this worker.
+type peerStateRefresh struct {
+	pending bool
+	running bool
+}
+
+func (r *peerStateRefresh) request() bool {
+	r.pending = true
+	if r.running {
+		return false
+	}
+	r.running = true
+	return true
+}
+
+func (r *peerStateRefresh) next(stopping bool) bool {
+	pending := r.pending
+	r.pending = false
+	if stopping || !pending {
+		r.running = false
+		return false
+	}
+	return true
+}
+
 // refreshPeerStates coalesces callback-triggered updates. ApplyState may wait for
 // the calling backend's handshake to exit, so callbacks cannot push inline.
 // Explicit revocations continue to use the synchronous syncPeerStates barrier.
 func (e *Engine) refreshPeerStates() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.lifecycle.stopReq || e.lifecycle.closing {
+	if e.lifecycle.stopReq || e.lifecycle.closing || !e.peerRefresh.request() {
 		return
 	}
-	e.peerStateDirty = true
-	if e.peerStateRefreshing {
-		return
-	}
-	e.peerStateRefreshing = true
 	e.lifecycle.opWG.Add(1)
 	go func() {
 		defer e.lifecycle.opWG.Done()
 		for {
 			e.mu.Lock()
-			if e.lifecycle.stopReq || !e.peerStateDirty {
-				e.peerStateDirty, e.peerStateRefreshing = false, false
-				e.mu.Unlock()
+			refresh := e.peerRefresh.next(e.lifecycle.stopReq)
+			e.mu.Unlock()
+			if !refresh {
 				return
 			}
-			e.peerStateDirty = false
-			e.mu.Unlock()
 			e.syncPeerStates()
 		}
 	}()

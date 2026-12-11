@@ -23,12 +23,10 @@ import (
 	"reflect"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
-	"github.com/uniclipboard/unic/internal/rendezvous"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -42,42 +40,35 @@ type Engine struct {
 	res            ResourcePolicy
 	log            *slog.Logger
 
-	lock              *dirLock
-	ident             *identity.Identity // unified device identity
-	st                *store.Store
-	audit             *audit.Recorder
-	perf              *pluginPerfTracker
-	pluginRegistry    pluginRegistry
-	auditLastNotifyMs atomic.Int64
-	defName           string
-	localDeviceInfo   DeviceInfo
+	lock            *dirLock
+	ident           *identity.Identity // unified device identity
+	st              *store.Store
+	audit           *audit.Recorder
+	perf            *pluginPerfTracker
+	pluginRegistry  pluginRegistry
+	defName         string
+	localDeviceInfo DeviceInfo
 
-	mu                  sync.Mutex // orders instance state and publication
-	lifecycle           lifecycleState
-	peerStateDirty      bool                 // callback-triggered state refresh is pending; guarded by mu
-	peerStateRefreshing bool                 // at most one refresh worker; guarded by mu
-	candRetry           map[string]*candWait // retry timing of requested candidates; guarded by mu
-	events              eventPublication
-	settings            settingsState
-	host                HostCapabilities
-	ops                 opTable
-	code                codeTimer
-	tix                 *liveTicket // the pairing ticket on offer
-	rvDefault           *rendezvous.Client
-	rvCache             *rendezvous.Client
+	mu          sync.Mutex // orders instance state and publication
+	lifecycle   lifecycleState
+	peerRefresh peerStateRefresh
+	pairing     pairingState
+	events      eventPublication
+	settings    settingsState
+	host        HostCapabilities
+	ops         opTable
 
 	// Lock order for publication: commitGate (shared), publishMu (history
 	// readers), hist.mu (storage writers), then mu (instance state).
 	commitGate sync.RWMutex
 	publishMu  sync.RWMutex
 
-	cs               *contentStore
-	cache            *fileCache
-	hist             *history
-	onlineRelaySends int // guarded by mu
-	receives         receiveState
-	catchup          catchupState // guarded by mu
-	clipboard        clipboardState
+	cs        *contentStore
+	cache     *fileCache
+	hist      *history
+	receives  receiveState
+	catchup   catchupState // guarded by mu
+	clipboard clipboardState
 
 	enrich      *enrichmentScheduler
 	relay       *relayCoordinator
@@ -231,6 +222,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		lock: lock, st: st, ident: ident, defName: defName,
 		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
 		lifecycle:       newLifecycleState(),
+		pairing:         newPairingState(opts.rendezvous),
 		settings:        settingsState{revision: 1, value: opts.Settings},
 		host:            host,
 		ops:             newOpTable(),
@@ -241,7 +233,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	e.relay = newRelayCoordinator(e)
 	e.enrich = newEnrichmentScheduler(e)
 	if !opts.MigrationMode {
-		if rec, aerr := openEngineAudit(opts.DataDir, opts.Audit, e.notifyAuditChanged); aerr != nil {
+		if rec, aerr := openEngineAudit(opts.DataDir, opts.Audit, func() { e.commit(EventAudit) }); aerr != nil {
 			if e.log != nil {
 				e.log.Warn("audit store unavailable; continuing without local audit log")
 			}
@@ -250,11 +242,6 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 			e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
 		}
 	}
-	rv := opts.rendezvous
-	if rv == nil {
-		rv = rendezvous.NewWithURL("") // the production service; settings.RendezvousURL overrides it, the environment does not
-	}
-	e.rvDefault = rv
 	e.perf = newPluginPerfTracker()
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, opts.Plugins); perr != nil {
@@ -575,7 +562,7 @@ func (e *Engine) teardown() {
 	<-e.lifecycle.ctl
 	e.lifecycle.opWG.Wait()
 	e.mu.Lock()
-	e.code.stop()
+	e.pairing.stopTimer()
 	e.receives.stopExpiry()
 	e.hist.stopSweep()
 	e.mu.Unlock()

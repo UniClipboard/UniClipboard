@@ -680,7 +680,7 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 	ctx := context.Background()
 	var out labReply
 	e.mu.Lock()
-	out.Claims, out.SendWorkers = len(e.receives.hedged), e.onlineRelaySends
+	out.Claims, out.SendWorkers = len(e.receives.hedged), e.relay.onlineSends
 	e.mu.Unlock()
 	e.relay.mu.Lock()
 	out.Assemblies = len(e.relay.receives.assemblies)

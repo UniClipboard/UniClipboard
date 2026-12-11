@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/audit"
@@ -230,13 +231,20 @@ type auditProcessorRecord struct {
 	reasonCode    string
 }
 
-func openEngineAudit(dataDir string, opts *AuditOptions, onChange func()) (*audit.Recorder, error) {
+func openEngineAudit(dataDir string, opts *AuditOptions, publishChange func()) (*audit.Recorder, error) {
 	if opts != nil && opts.Disabled {
 		return nil, nil
 	}
+	var lastNotifyMs atomic.Int64
 	cfg := audit.Config{
-		DataDir:  dataDir,
-		OnChange: onChange,
+		DataDir: dataDir,
+		OnChange: func() {
+			now := time.Now().UnixMilli()
+			last := lastNotifyMs.Load()
+			if now-last >= 150 && lastNotifyMs.CompareAndSwap(last, now) {
+				publishChange()
+			}
+		},
 	}
 	if opts != nil {
 		cfg.MaxQueueLen = opts.MaxQueueLen
@@ -247,18 +255,6 @@ func openEngineAudit(dataDir string, opts *AuditOptions, onChange func()) (*audi
 		cfg.BeforeWrite = opts.BeforeWrite
 	}
 	return audit.Open(cfg)
-}
-
-func (e *Engine) notifyAuditChanged() {
-	now := time.Now().UnixMilli()
-	prev := e.auditLastNotifyMs.Load()
-	if now-prev < 150 {
-		return
-	}
-	if !e.auditLastNotifyMs.CompareAndSwap(prev, now) {
-		return
-	}
-	e.commit(EventAudit)
 }
 
 // ListAuditTraces queries allowlisted local audit traces and collection availability.

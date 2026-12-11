@@ -47,6 +47,8 @@ var handoffProbeTimeout = 3 * time.Second
 type relayCoordinator struct {
 	e *Engine
 
+	onlineSends int // guarded by Engine.mu
+
 	// Admission checks the current mailbox and claims an assembly slot
 	// under the same lock, before stop can cancel and wait for the workers.
 	mu         sync.Mutex

@@ -10,6 +10,7 @@ paths:
   - e2e/posthogcloud
   - e2e/cli/posthog_e2e_test.go
   - engine/diagnostics.go
+  - engine/audit.go
   - engine/options.go
   - engine/engine.go
   - engine/state.go
@@ -93,6 +94,9 @@ assigns revisions and registers a subscription with its initial snapshot under
 the same lock. After a queue overflow, the subscriber's next `Next` call
 returns `resync_required`. Pipeline diagnostic callbacks report outcomes
 independently of this subscription path.
+
+The local audit recorder's Engine adapter limits audit-change notifications to
+one per 150 ms per recorder.
 
 The built-in Desktop clipboard adapter records `desktop.clipboard_apply` in the
 bounded local logs included in diagnostic exports. Each attempt that enters

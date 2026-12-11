@@ -274,6 +274,7 @@ import, and it does not change clean-install or Desktop policy.
 - P2P, LAN Direct, Relay, and channel adapters use shared receive admission. The receive component owns in-flight deduplication claims, receipt slots, and receipt expiry. Publication takes `commitGate`, `publishMu`, the history writer lock when needed, then `Engine.mu`. It rechecks authorization and policy, selects a slot, writes durable success, and publishes the receipt before releasing readers.
 - The content store owns reservations, content references, and the shared budget calculation over transient bytes, the history ledger, and cached files. History plans durable record eviction using that budget and its cleanup policy. A history record, a receipt, and a lease can release their references independently.
 - The plugin registry owns the running instances, capability indexes, and per-instance directory locks. The activation lock serializes live start, replacement, and removal. Engine publishes successful changes with the matching settings and events under its state lock.
+- The Relay coordinator bounds concurrent online hedge and continuation sends. Each admitted send holds a content reference. Cleanup drops that reference before releasing the slot.
 
 ## Invariants
 

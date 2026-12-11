@@ -690,6 +690,35 @@ func TestPairingCodeExpiryIsAnnounced(t *testing.T) {
 	}
 }
 
+func TestPairingCodeReplacementIgnoresPreviousExpiry(t *testing.T) {
+	rv := rvtest.New()
+	t.Cleanup(rv.Close)
+	n := newNode(t, rv)
+	start(t, n)
+
+	if _, err := n.e.CreatePairingCode(bg); err != nil {
+		t.Fatal(err)
+	}
+	n.e.mu.Lock()
+	previous := n.e.pairing.generation
+	n.e.mu.Unlock()
+
+	replacement, err := n.e.CreatePairingCode(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := state(t, n.e)
+	n.e.expirePairingCode(previous)
+	after := state(t, n.e)
+	if !after.PairingCode.Active || after.PairingCode.ExpiresAtMs != replacement.ExpiresAtMs || after.Revision != before.Revision {
+		t.Fatal("the previous expiry changed the current pairing code state")
+	}
+	current, ok, err := n.e.GetPairingCode(bg)
+	if err != nil || !ok || current != replacement {
+		t.Fatal("the replacement pairing code is no longer available")
+	}
+}
+
 func TestNetworkWorkNeedsRunningAndActive(t *testing.T) {
 	n := newNode(t, nil)
 	if _, err := n.e.CreatePairingCode(bg); code(err) != CodeInvalidState {

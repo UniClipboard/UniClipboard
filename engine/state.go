@@ -227,7 +227,7 @@ func (e *Engine) stateLocked() (State, *Error) {
 		Settings:     e.settingsLocked(),
 		Capabilities: e.capsLocked(),
 		Devices:      devices,
-		PairingCode:  e.code.state(now),
+		PairingCode:  e.pairing.codeState(now),
 		Operations:   e.ops.list(),
 		Received:     e.receivedLocked(now),
 		ActiveApply:  e.clipboard.application.snapshot(),

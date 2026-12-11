@@ -13,11 +13,10 @@ import (
 )
 
 const (
-	hedgeSilence        = 450 * time.Millisecond
-	hedgeP2PReserve     = time.Second
-	hedgeDeadline       = 12 * time.Second
-	maxOnlineRelaySends = 4
-	maxHedgeQueries     = 6
+	hedgeSilence    = 450 * time.Millisecond
+	hedgeP2PReserve = time.Second
+	hedgeDeadline   = 12 * time.Second
+	maxHedgeQueries = 6
 )
 
 type hedgeBridge interface {
@@ -97,24 +96,6 @@ func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeCo
 	}
 }
 
-func (e *Engine) startOnlineRelaySend(c *contentObj) bool {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.onlineRelaySends >= maxOnlineRelaySends {
-		return false
-	}
-	e.onlineRelaySends++
-	e.cs.retain(c)
-	return true
-}
-
-func (e *Engine) finishOnlineRelaySend(c *contentObj) {
-	e.cs.unref(c)
-	e.mu.Lock()
-	e.onlineRelaySends--
-	e.mu.Unlock()
-}
-
 type hedgeP2PResult struct {
 	stage string
 	err   error
@@ -129,10 +110,10 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 		return "", "", false
 	}
 	plan, eligible := b.relayPlanForPeer(v, initial.peerID)
-	if !eligible || plan.view.set.hash != v.set.hash || !e.startOnlineRelaySend(v.set.c) {
+	if !eligible || plan.view.set.hash != v.set.hash || !e.relay.acquireOnlineSend(v.set.c) {
 		return "", "", false
 	}
-	defer e.finishOnlineRelaySend(v.set.c)
+	defer e.relay.releaseOnlineSend(v.set.c)
 	plan.clip.Hedged = true
 	view := plan.clip.HedgeView()
 	id := hedgeIdentity{initial.peerID, clip.WireID}

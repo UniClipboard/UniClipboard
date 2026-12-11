@@ -15,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
+	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -233,10 +234,13 @@ func relayReceiveHistoryCount(t *testing.T, ctx context.Context, receiver *engin
 }
 
 type relayRefreshStream struct {
-	disconnect  chan struct{}
-	rejected    chan time.Time
-	reconnected chan time.Time
-	dropped     atomic.Int32
+	disconnect      chan struct{}
+	rejected        chan time.Time
+	reconnected     chan time.Time
+	dropped         atomic.Int32
+	beforeReconnect chan struct{}
+	allowReconnect  <-chan struct{}
+	requestedReplay atomic.Bool
 }
 
 type mutedRefreshCtxKey struct{}
@@ -244,7 +248,11 @@ type mutedRefreshCtxKey struct{}
 func (s *relayRefreshStream) serve(relay *relayserver.Server, attempt int32, w http.ResponseWriter, r *http.Request) {
 	switch attempt {
 	case 1:
-		ctx, cancel := context.WithCancel(context.WithValue(r.Context(), mutedRefreshCtxKey{}, &s.dropped))
+		ctx := r.Context()
+		if s.beforeReconnect == nil {
+			ctx = context.WithValue(ctx, mutedRefreshCtxKey{}, &s.dropped)
+		}
+		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		go func() {
 			select {
@@ -255,6 +263,18 @@ func (s *relayRefreshStream) serve(relay *relayserver.Server, attempt int32, w h
 		}()
 		relay.ServeHTTP(w, r.WithContext(ctx))
 	case 2, 3:
+		if s.beforeReconnect != nil {
+			s.requestedReplay.Store(r.Header.Get("Last-Event-ID") != "")
+			if attempt == 2 {
+				close(s.beforeReconnect)
+			}
+			select {
+			case <-s.allowReconnect:
+				relay.ServeHTTP(w, r)
+			case <-r.Context().Done():
+			}
+			return
+		}
 		http.Error(w, "temporary SSE failure", http.StatusServiceUnavailable)
 		s.rejected <- time.Now()
 	default:
@@ -467,15 +487,16 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 			t.Fatalf("content downloads = %d, want only the ready transfer", got)
 		}
 	})
-	run("only_one_slot_and_ack_after_history", func(t *testing.T) {
+	run("startup_selects_latest_and_manual_refresh_drains_older_entries", func(t *testing.T) {
 		downloadGate, ackGate := make(chan struct{}), make(chan struct{})
 		releaseDownload := sync.OnceFunc(func() { close(downloadGate) })
 		releaseAck := sync.OnceFunc(func() { close(ackGate) })
 		f := newRelayReceiveBufferFixture(t, downloadGate, ackGate)
 		f.send(t, "backlog-marker-one")
 		f.send(t, "backlog-marker-two")
-		if got := f.server.ActiveTransferCount(); got != 2 {
-			t.Fatalf("offline backlog = %d, want 2", got)
+		f.send(t, "backlog-marker-three")
+		if got := f.server.ActiveTransferCount(); got != 3 {
+			t.Fatalf("offline backlog = %d, want 3", got)
 		}
 
 		receiver := f.startReceiver(t, nil)
@@ -491,19 +512,74 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 		}
 		releaseDownload()
 		waitUntil(t, 5*time.Second, "first consume ACK", func() bool { return f.acks.Load() > 0 })
-		if got := relayReceiveHistoryCount(t, f.ctx, receiver); got == 0 {
-			t.Fatal("received a consume ACK before any history commit")
+		waitForHistoryText(t, receiver, f.senderID, "backlog-marker-three", 1)
+		if err := receiver.RefreshRelay(f.ctx); err != nil {
+			t.Fatal(err)
 		}
-		waitUntil(t, 1500*time.Millisecond, "second history commit while first ACK is held", func() bool {
-			return relayReceiveHistoryCount(t, f.ctx, receiver) == 2
+		waitUntil(t, 5*time.Second, "older history commits while first ACK is held", func() bool {
+			return relayReceiveHistoryCount(t, f.ctx, receiver) == 3
 		})
 		if f.firstAckEnded.Load() {
-			t.Fatal("second transfer did not commit until the held ACK ended")
+			t.Fatal("manual refresh waited for the held ACK")
 		}
 		releaseAck()
-		waitForHistoryText(t, receiver, f.senderID, "backlog-marker-one", 2)
-		waitForHistoryText(t, receiver, f.senderID, "backlog-marker-two", 2)
-		waitUntil(t, 5*time.Second, "both transfers consumed", func() bool { return f.server.ActiveTransferCount() == 0 })
+		waitForHistoryText(t, receiver, f.senderID, "backlog-marker-one", 3)
+		waitForHistoryText(t, receiver, f.senderID, "backlog-marker-two", 3)
+		waitUntil(t, 5*time.Second, "all transfers consumed", func() bool { return f.server.ActiveTransferCount() == 0 })
+	})
+	run("reconnect_selects_latest_and_leaves_older_entries_until_expiry", func(t *testing.T) {
+		f := newRelayReceiveBufferFixture(t, nil, nil)
+		f.send(t, "relay-reconnect-seed")
+		allowReconnect := make(chan struct{})
+		reconnect := sync.OnceFunc(func() { close(allowReconnect) })
+		stream := &relayRefreshStream{
+			disconnect: make(chan struct{}), beforeReconnect: make(chan struct{}), allowReconnect: allowReconnect,
+		}
+		f.refreshStream.Store(stream)
+		receiver := f.startReceiver(t, nil)
+		t.Cleanup(reconnect)
+		waitForHistoryText(t, receiver, f.senderID, "relay-reconnect-seed", 1)
+		waitUntil(t, 5*time.Second, "initial stream connected and scanned", func() bool {
+			return f.streams.Load() == 1 && f.lists.Load() >= 2
+		})
+		f.send(t, "relay-live-before-reconnect")
+		waitForHistoryText(t, receiver, f.senderID, "relay-live-before-reconnect", 2)
+		waitUntil(t, 5*time.Second, "initial transfers consumed", func() bool { return f.server.ActiveTransferCount() == 0 })
+		close(stream.disconnect)
+		select {
+		case <-stream.beforeReconnect:
+		case <-time.After(5 * time.Second):
+			t.Fatal("receiver did not start reconnecting")
+		}
+		f.send(t, "relay-reconnect-older")
+		f.send(t, "relay-reconnect-newest")
+		reconnect()
+		waitForHistoryText(t, receiver, f.senderID, "relay-reconnect-newest", 3)
+		waitUntil(t, 5*time.Second, "newest transfer consumed", func() bool { return f.server.ActiveTransferCount() == 1 })
+		if stream.requestedReplay.Load() {
+			t.Fatal("receiver requested a replay of disconnected mailbox events")
+		}
+		if err := receiver.Close(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		lists := f.lists.Load()
+		f.refreshStream.Store(nil)
+		receiver = f.startReceiver(t, nil)
+		waitUntil(t, 5*time.Second, "restart and connection scans", func() bool { return f.lists.Load() >= lists+2 })
+		if got := f.downloads.Load(); got != 3 {
+			t.Fatalf("downloads including seed, live and newest = %d, want 3", got)
+		}
+		if got := f.server.ActiveTransferCount(); got != 1 {
+			t.Fatalf("older entries retained after restart = %d, want 1", got)
+		}
+		f.clockOffset.Store(int64(relaycrypto.DefaultTTL + time.Second))
+		if got := f.server.ActiveTransferCount(); got != 0 {
+			t.Fatalf("older entries after expiry = %d, want 0", got)
+		}
+		if err := receiver.RefreshRelay(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitForHistoryText(t, receiver, f.senderID, "relay-reconnect-newest", 3)
 	})
 	run("receiver_stops_before_commit", func(t *testing.T) {
 		downloadGate := make(chan struct{})

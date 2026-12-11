@@ -25,9 +25,10 @@ type relayMailbox struct {
 	id            string
 	ctx           context.Context
 	cancel        context.CancelFunc
-	wake          chan string
+	initialScan   chan struct{}
 	authWake      chan struct{}
-	reconnectWake chan struct{} // protected by relayCoordinator.mu
+	reconnectWake chan struct{}    // protected by relayCoordinator.mu
+	deferredLive  map[string]int64 // envelope signature -> expiry, protected by relayCoordinator.mu
 }
 
 func (r *relayCoordinator) fleetAuth() OfficialRelayAuthProvider {
@@ -127,9 +128,11 @@ func (r *relayCoordinator) startMailboxLocked(cli *relayclient.Client, id string
 	ctx, cancel := context.WithCancel(r.runCtx)
 	mb := &relayMailbox{
 		client: cli, id: id, ctx: ctx, cancel: cancel,
-		wake: make(chan string, 1), authWake: make(chan struct{}, 1),
+		initialScan: make(chan struct{}), authWake: make(chan struct{}, 1),
+		deferredLive: make(map[string]int64),
 	}
 	r.mailboxes[cli.Origin()] = mb
+	r.requestMailboxScanLocked("startup")
 	r.wg.Go(func() { r.runLoop(mb) })
 	return mb
 }
@@ -175,6 +178,7 @@ func (r *relayCoordinator) runRelayFleet(ctx context.Context) {
 	defer ticker.Stop()
 	var previousOrigin string
 	var previousTrusted []string
+	initial := true
 	for ctx.Err() == nil {
 		discoveryCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		recommended, trusted, official := r.directory(discoveryCtx, true)
@@ -186,6 +190,11 @@ func (r *relayCoordinator) runRelayFleet(ctx context.Context) {
 			r.applyPendingRelayProfiles(trusted)
 		}
 		cancel()
+		if initial {
+			// Include remembered regional mailboxes in the first catch-up choice.
+			r.wg.Go(func() { r.runMailboxScan(ctx) })
+			initial = false
+		}
 		if preferred != previousOrigin || !slices.Equal(trusted, previousTrusted) {
 			previousOrigin, previousTrusted = preferred, trusted
 			r.pushProfiles()

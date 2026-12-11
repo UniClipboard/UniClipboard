@@ -168,14 +168,14 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) workspaceView {
 					return d.settings.Value
 				}, func(page string) {
 					k.SettingsContent(desktopkit.SettingsContentProps{Label: ui.Untrack(readTitle)}, func() {
-						ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.settingsContent(k) })
+						if page == "general" {
+							d.generalSettings(k)
+							return
+						}
+						ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.liveSettingsContent(k) })
 					}).Key(page)
 				})
 			})
 		},
 	}
-}
-
-func (d *viewState) settingsContent(k desktopkit.Kit) {
-	d.liveSettingsContent(k)
 }

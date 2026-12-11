@@ -108,6 +108,9 @@ func scenarioI18n(t *testing.T) {
 							before := item.value()
 							x, y := sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2
 							tt.Press(ui.Point{X: x, Y: y}, 0)
+							// A background refresh can publish while the pointer is held.
+							d.publishView()
+							tt.Frame()
 							tt.Release(ui.Point{X: x, Y: y})
 							settleFixtureHistory(t, tt, d)
 							if item.value() == before {

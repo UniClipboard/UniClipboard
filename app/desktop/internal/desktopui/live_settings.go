@@ -33,9 +33,6 @@ func (d *viewState) liveSettingsContent(k desktopkit.Kit) {
 		d.publishView()
 	}
 	switch d.settings.Value {
-	case "general":
-		d.generalSettings(k, &cfg, save)
-
 	case "appearance":
 		d.liveAppearanceContent(k, &cfg, save)
 
@@ -117,13 +114,23 @@ func (d *viewState) liveSettingsNumber(k desktopkit.Kit, save func(), id, label,
 	}).Key(id)
 }
 
-func (d *viewState) generalSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
-	d.languageAndDeviceSettings(k, cfg, save)
-	d.startupSettings(k, cfg, save)
-	d.cliInstallSettingsGroup(k)
+func (d *viewState) generalSettings(k desktopkit.Kit) {
+	revision := d.viewRevision()
+	ui.DynamicOn(func() bool {
+		revision.Get()
+		return d.live.loaded
+	}, func(loaded bool) {
+		if !loaded {
+			k.Text(d.tr("正在读取设置…"), secondary)
+			return
+		}
+		ui.DynamicOn(revision.Get, func(_ uint64) { d.languageAndDeviceSettings(k) })
+		d.startupSettings(k)
+		ui.DynamicOn(revision.Get, func(_ uint64) { d.cliInstallSettingsGroup(k) })
+	})
 }
 
-func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit) {
 	l := d.live
 	liveSettingsGroup(k, "language-device", d.tr("语言与设备"), func() {
 		d.languageRow(k)
@@ -133,26 +140,59 @@ func (d *viewState) languageAndDeviceSettings(k desktopkit.Kit, cfg *config.Conf
 		}, nil, func() {
 			k.TextField(settingsDraft(&d.deviceName, desktopkit.TextFieldProps{Label: d.tr("设备名称"), OnSubmit: func() {
 				if !l.busy && strings.TrimSpace(d.deviceName) != "" {
+					cfg := l.config.Config
 					cfg.DeviceName = strings.TrimSpace(d.deviceName)
-					save()
+					d.saveLiveConfig(cfg)
+					d.publishView()
 				}
 			}}))
 		}).Key("device-name")
 	})
 }
 
-func (d *viewState) startupSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+type startupSettingsView struct {
+	mode, language, loginMessage          string
+	launchAtLogin, startInBackground      bool
+	hasLoginStatus, loginEnabled          bool
+	busy, canStopService, stoppingService bool
+}
+
+func (d *viewState) startupSettings(k desktopkit.Kit) {
 	l := d.live
-	var loginEnabled bool
-	var loginMsg string
-	hasLoginStatus := l.loginStatus != nil
-	if hasLoginStatus {
-		loginEnabled, loginMsg = l.loginStatus()
+	// Retain the controls through unrelated view publications so a press
+	// and its release reach the same switch.
+	ui.DynamicOn(func() startupSettingsView {
+		d.viewRevision().Get()
+		cfg := l.config.Config.Desktop
+		state := startupSettingsView{
+			mode: cfg.Mode, language: d.currentLanguage(),
+			launchAtLogin: cfg.LaunchAtLogin, startInBackground: cfg.StartInBackground,
+			busy: l.showBusy(), canStopService: l.stopServiceAndQuit != nil, stoppingService: l.stoppingService,
+		}
+		if l.loginStatus != nil {
+			state.hasLoginStatus = true
+			state.loginEnabled, state.loginMessage = l.loginStatus()
+		}
+		return state
+	}, func(state startupSettingsView) {
+		d.renderStartupSettings(k, state)
+	})
+}
+
+func (d *viewState) renderStartupSettings(k desktopkit.Kit, state startupSettingsView) {
+	l := d.live
+	save := func() {
+		cfg := l.config.Config
+		cfg.Desktop.Mode = state.mode
+		cfg.Desktop.LaunchAtLogin = state.launchAtLogin
+		cfg.Desktop.StartInBackground = state.startInBackground
+		d.saveLiveConfig(cfg)
+		d.publishView()
 	}
 	var startupTrailing func()
-	if hasLoginStatus {
+	if state.hasLoginStatus {
 		startupTrailing = func() {
-			if loginEnabled {
+			if state.loginEnabled {
 				settingsPill(k, d.tr("系统登录启动已开启"), desktopkit.StatusPositive, true, false)
 			} else {
 				settingsPill(k, d.tr("系统登录启动已关闭"), desktopkit.StatusNeutral, true, false)
@@ -169,24 +209,24 @@ func (d *viewState) startupSettings(k desktopkit.Kit, cfg *config.Config, save f
 		}, nil, func() {
 			k.Select(desktopkit.SelectProps{
 				Label: d.tr("运行模式"),
-				Value: settingsValue(cfg.Desktop.Mode, func(next string) {
+				Value: settingsValue(state.mode, func(next string) {
 					if l.busy {
 						return
 					}
-					cfg.Desktop.Mode = next
+					state.mode = next
 					save()
 				}),
-				Disabled: l.showBusy(),
+				Disabled: state.busy,
 				Items: []desktopkit.SelectItem{
 					{Value: "normal", Label: d.tr("常规模式")},
 					{Value: "lightweight", Label: d.tr("轻量模式")},
 				},
 			})
 		}).Key("mode")
-		d.liveSettingsToggle(k, save, "startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &cfg.Desktop.LaunchAtLogin, false, false)
-		lightweight := cfg.Desktop.Mode == "lightweight"
-		d.liveSettingsToggle(k, save, "background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &cfg.Desktop.StartInBackground, lightweight, lightweight)
-		d.loginStatusSettingsNotice(k, hasLoginStatus, loginEnabled, cfg.Desktop.LaunchAtLogin, loginMsg)
+		d.liveSettingsToggle(k, save, "startup", d.tr("登录时启动"), d.tr("登录操作系统后自动启动 Unic。"), &state.launchAtLogin, false, false)
+		lightweight := state.mode == "lightweight"
+		d.liveSettingsToggle(k, save, "background", d.tr("后台启动"), d.tr("仅控制常规模式的登录启动；手动点击应用图标始终打开主窗口。"), &state.startInBackground, lightweight, lightweight)
+		d.loginStatusSettingsNotice(k, state.hasLoginStatus, state.loginEnabled, state.launchAtLogin, state.loginMessage)
 		d.stopServiceSettingsRow(k)
 	}).Key("startup")
 }

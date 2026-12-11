@@ -1,0 +1,832 @@
+{
+  "generatedAt": "2026-12-11T16:38:48Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 186 个桌面端 UI 文件变更，已编排 6 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/boardui/CONTROLS.md",
+    "app/desktop/boardui/README.md",
+    "app/desktop/boardui/announcement.go",
+    "app/desktop/boardui/announcement_test.go",
+    "app/desktop/boardui/assets/source-lock.json",
+    "app/desktop/boardui/button.go",
+    "app/desktop/boardui/checkbox.go",
+    "app/desktop/boardui/close_button.go",
+    "app/desktop/boardui/color_theme.go",
+    "app/desktop/boardui/dialog.go",
+    "app/desktop/boardui/doc.go",
+    "app/desktop/boardui/e2e/compare.py",
+    "app/desktop/boardui/e2e/palette_test.go",
+    "app/desktop/boardui/e2e/settings_test.go",
+    "app/desktop/boardui/e2e/states_test.go",
+    "app/desktop/boardui/e2e/theme_test.go",
+    "app/desktop/boardui/input.go",
+    "app/desktop/boardui/kit.go",
+    "app/desktop/boardui/link_button.go",
+    "app/desktop/boardui/palette.go",
+    "app/desktop/boardui/reference/generate.mjs",
+    "app/desktop/boardui/resources.go",
+    "app/desktop/boardui/segmented.go",
+    "app/desktop/boardui/select.go",
+    "app/desktop/boardui/showcase/showcase.go",
+    "app/desktop/boardui/slider.go",
+    "app/desktop/boardui/switch.go",
+    "app/desktop/boardui/toast.go",
+    "app/desktop/boardui/toast_test.go",
+    "app/desktop/boardui/tokens_gen.go",
+    "app/desktop/cmd/boardui-demo/main.go",
+    "app/desktop/cmd/unic-desktop/acceptance_gui_test.go",
+    "app/desktop/cmd/unic-desktop/acceptance_setup_test.go",
+    "app/desktop/cmd/unic-desktop/acceptance_startup_chrome_test.go",
+    "app/desktop/cmd/unic-desktop/cleanup_gui.go",
+    "app/desktop/cmd/unic-desktop/global_shortcuts.go",
+    "app/desktop/cmd/unic-desktop/gui.go",
+    "app/desktop/cmd/unic-desktop/history_gui.go",
+    "app/desktop/cmd/unic-desktop/preparing_view.go",
+    "app/desktop/cmd/unic-desktop/preparing_view_test.go",
+    "app/desktop/cmd/unic-desktop/roles.go",
+    "app/desktop/cmd/unic-desktop/roles_native.go",
+    "app/desktop/cmd/unic-desktop/session_gui.go",
+    "app/desktop/cmd/unic-desktop/shortcut_portal_linux.go",
+    "app/desktop/cmd/unic-desktop/shortcut_portal_other.go",
+    "app/desktop/cmd/unic-desktop/startup_gui.go",
+    "app/desktop/cmd/unic-desktop/update_window.go",
+    "app/desktop/cmd/unic-desktop/updates_roles.go",
+    "app/desktop/e2e/install-ubuntu-deps.sh",
+    "app/desktop/internal/cue/view.go",
+    "app/desktop/internal/cue/view_test.go",
+    "app/desktop/internal/cue/window.go",
+    "app/desktop/internal/desktopdemo/demo.go",
+    "app/desktop/internal/desktopdemo/overlay.go",
+    "app/desktop/internal/desktopdemo/overlay_test.go",
+    "app/desktop/internal/desktopkit/acceptance_test.go",
+    "app/desktop/internal/desktopkit/actionbar.go",
+    "app/desktop/internal/desktopkit/actionbar_test.go",
+    "app/desktop/internal/desktopkit/activity_rail.go",
+    "app/desktop/internal/desktopkit/activity_rail_test.go",
+    "app/desktop/internal/desktopkit/announcement.go",
+    "app/desktop/internal/desktopkit/button.go",
+    "app/desktop/internal/desktopkit/button_row.go",
+    "app/desktop/internal/desktopkit/button_test.go",
+    "app/desktop/internal/desktopkit/choice.go",
+    "app/desktop/internal/desktopkit/choice_test.go",
+    "app/desktop/internal/desktopkit/code.go",
+    "app/desktop/internal/desktopkit/code_test.go",
+    "app/desktop/internal/desktopkit/combo.go",
+    "app/desktop/internal/desktopkit/combo_test.go",
+    "app/desktop/internal/desktopkit/delivery.go",
+    "app/desktop/internal/desktopkit/delivery_test.go",
+    "app/desktop/internal/desktopkit/dialog.go",
+    "app/desktop/internal/desktopkit/dialog_test.go",
+    "app/desktop/internal/desktopkit/entry.go",
+    "app/desktop/internal/desktopkit/entry_test.go",
+    "app/desktop/internal/desktopkit/fact.go",
+    "app/desktop/internal/desktopkit/fact_test.go",
+    "app/desktop/internal/desktopkit/field.go",
+    "app/desktop/internal/desktopkit/field_look.go",
+    "app/desktop/internal/desktopkit/field_test.go",
+    "app/desktop/internal/desktopkit/form.go",
+    "app/desktop/internal/desktopkit/form_test.go",
+    "app/desktop/internal/desktopkit/grid_grouped.go",
+    "app/desktop/internal/desktopkit/grid_grouped_test.go",
+    "app/desktop/internal/desktopkit/header.go",
+    "app/desktop/internal/desktopkit/header_test.go",
+    "app/desktop/internal/desktopkit/icons.go",
+    "app/desktop/internal/desktopkit/image_source.go",
+    "app/desktop/internal/desktopkit/indicator.go",
+    "app/desktop/internal/desktopkit/indicator_tag.go",
+    "app/desktop/internal/desktopkit/indicator_tag_test.go",
+    "app/desktop/internal/desktopkit/indicator_test.go",
+    "app/desktop/internal/desktopkit/inset_list.go",
+    "app/desktop/internal/desktopkit/inset_list_test.go",
+    "app/desktop/internal/desktopkit/kit.go",
+    "app/desktop/internal/desktopkit/list_common.go",
+    "app/desktop/internal/desktopkit/list_grouped.go",
+    "app/desktop/internal/desktopkit/list_grouped_test.go",
+    "app/desktop/internal/desktopkit/list_item.go",
+    "app/desktop/internal/desktopkit/list_item_test.go",
+    "app/desktop/internal/desktopkit/loading.go",
+    "app/desktop/internal/desktopkit/loading_test.go",
+    "app/desktop/internal/desktopkit/masterdetail.go",
+    "app/desktop/internal/desktopkit/masterdetail_test.go",
+    "app/desktop/internal/desktopkit/menu.go",
+    "app/desktop/internal/desktopkit/menu_test.go",
+    "app/desktop/internal/desktopkit/motion.go",
+    "app/desktop/internal/desktopkit/motion_test.go",
+    "app/desktop/internal/desktopkit/overlay_style.go",
+    "app/desktop/internal/desktopkit/pane.go",
+    "app/desktop/internal/desktopkit/pane_test.go",
+    "app/desktop/internal/desktopkit/parse.go",
+    "app/desktop/internal/desktopkit/preview.go",
+    "app/desktop/internal/desktopkit/preview_test.go",
+    "app/desktop/internal/desktopkit/quicklook.go",
+    "app/desktop/internal/desktopkit/quicklook_test.go",
+    "app/desktop/internal/desktopkit/scroll_indicator.go",
+    "app/desktop/internal/desktopkit/search.go",
+    "app/desktop/internal/desktopkit/search_suggest.go",
+    "app/desktop/internal/desktopkit/search_token.go",
+    "app/desktop/internal/desktopkit/search_token_test.go",
+    "app/desktop/internal/desktopkit/segmented.go",
+    "app/desktop/internal/desktopkit/segmented_test.go",
+    "app/desktop/internal/desktopkit/select.go",
+    "app/desktop/internal/desktopkit/select_test.go",
+    "app/desktop/internal/desktopkit/settings.go",
+    "app/desktop/internal/desktopkit/settings_test.go",
+    "app/desktop/internal/desktopkit/sheet.go",
+    "app/desktop/internal/desktopkit/sheet_test.go",
+    "app/desktop/internal/desktopkit/sidebar_compact.go",
+    "app/desktop/internal/desktopkit/sidebar_nav.go",
+    "app/desktop/internal/desktopkit/sidebar_nav_test.go",
+    "app/desktop/internal/desktopkit/source_list.go",
+    "app/desktop/internal/desktopkit/source_list_test.go",
+    "app/desktop/internal/desktopkit/split.go",
+    "app/desktop/internal/desktopkit/split_test.go",
+    "app/desktop/internal/desktopkit/step_list.go",
+    "app/desktop/internal/desktopkit/step_list_test.go",
+    "app/desktop/internal/desktopkit/surface.go",
+    "app/desktop/internal/desktopkit/table.go",
+    "app/desktop/internal/desktopkit/table_test.go",
+    "app/desktop/internal/desktopkit/taskpanel.go",
+    "app/desktop/internal/desktopkit/taskpanel_test.go",
+    "app/desktop/internal/desktopkit/text.go",
+    "app/desktop/internal/desktopkit/toggle.go",
+    "app/desktop/internal/desktopkit/toggle_test.go",
+    "app/desktop/internal/desktopkit/toolbar.go",
+    "app/desktop/internal/desktopkit/toolbar_test.go",
+    "app/desktop/internal/desktopkit/tooltip.go",
+    "app/desktop/internal/desktopkit/tooltip_test.go",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopkit/transfer_test.go",
+    "app/desktop/internal/desktopkit/unavailable.go",
+    "app/desktop/internal/desktopkit/unavailable_test.go",
+    "app/desktop/internal/desktopui/about.go",
+    "app/desktop/internal/desktopui/about_test.go",
+    "app/desktop/internal/desktopui/acceptance_audit_perf_view_test.go",
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/acceptance_boardui_menu_helpers_test.go",
+    "app/desktop/internal/desktopui/acceptance_boardui_migration_test.go",
+    "app/desktop/internal/desktopui/acceptance_browsing_test.go",
+    "app/desktop/internal/desktopui/acceptance_delivery_test.go",
+    "app/desktop/internal/desktopui/acceptance_glass_test.go",
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/acceptance_images_test.go",
+    "app/desktop/internal/desktopui/acceptance_interaction_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/acceptance_native_menus_test.go",
+    "app/desktop/internal/desktopui/acceptance_peer_device_info_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_icons_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_workspace_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_screenshots_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/acceptance_scrollbars_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_badge_delete_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_disclosure_test.go",
+    "app/desktop/internal/desktopui/acceptance_send_menu_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_cloud_relay_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_external_api_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_notification_refresh_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_exit_stability_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_motion_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_resize_motion_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_navigation_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_test.go",
+    "app/desktop/internal/desktopui/acceptance_source_application_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_editor_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_fixed_columns_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_manager_platforms_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_manager_test.go",
+    "app/desktop/internal/desktopui/acceptance_token_search_test.go",
+    "app/desktop/internal/desktopui/acceptance_toolbar_alignment_test.go",
+    "app/desktop/internal/desktopui/acceptance_tray_icon_test.go",
+    "app/desktop/internal/desktopui/acceptance_wake_test.go",
+    "app/desktop/internal/desktopui/acceptance_window_chrome_test.go",
+    "app/desktop/internal/desktopui/action_result.go",
+    "app/desktop/internal/desktopui/action_result_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/audit_management.go",
+    "app/desktop/internal/desktopui/audit_perf.go",
+    "app/desktop/internal/desktopui/audit_perf_background.go",
+    "app/desktop/internal/desktopui/audit_perf_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/bench_probe.go",
+    "app/desktop/internal/desktopui/classification_settings.go",
+    "app/desktop/internal/desktopui/cloud_settings.go",
+    "app/desktop/internal/desktopui/copy_stability_test.go",
+    "app/desktop/internal/desktopui/designspec/cue.go",
+    "app/desktop/internal/desktopui/designspec/geometry.go",
+    "app/desktop/internal/desktopui/designspec/hover.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec/wrap.go",
+    "app/desktop/internal/desktopui/designspec_cue_test.go",
+    "app/desktop/internal/desktopui/designspec_selection_media_test.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/device_channels.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_redesign_test.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/devices_stability_test.go",
+    "app/desktop/internal/desktopui/devices_status_test.go",
+    "app/desktop/internal/desktopui/external_api_settings.go",
+    "app/desktop/internal/desktopui/external_api_settings_test.go",
+    "app/desktop/internal/desktopui/fingerprint_cat.go",
+    "app/desktop/internal/desktopui/fingerprint_cat_test.go",
+    "app/desktop/internal/desktopui/folder_preview.go",
+    "app/desktop/internal/desktopui/grid_drawer_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_empty.go",
+    "app/desktop/internal/desktopui/history_empty_test.go",
+    "app/desktop/internal/desktopui/history_previews.go",
+    "app/desktop/internal/desktopui/history_previews_test.go",
+    "app/desktop/internal/desktopui/history_singleline_title_test.go",
+    "app/desktop/internal/desktopui/history_sort_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/lightweight_close.go",
+    "app/desktop/internal/desktopui/lightweight_close_test.go",
+    "app/desktop/internal/desktopui/link_preview.go",
+    "app/desktop/internal/desktopui/link_preview_test.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_details.go",
+    "app/desktop/internal/desktopui/live_image_backing_darwin.go",
+    "app/desktop/internal/desktopui/live_images.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_operations_test.go",
+    "app/desktop/internal/desktopui/live_preview_memory.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/live_wake.go",
+    "app/desktop/internal/desktopui/narrow_titlebar_test.go",
+    "app/desktop/internal/desktopui/notifications_ui_test.go",
+    "app/desktop/internal/desktopui/pairing_qr_test.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_live_test.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_schema_form.go",
+    "app/desktop/internal/desktopui/plugin_schema_form_test.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/plugin_wetype.go",
+    "app/desktop/internal/desktopui/preview_settings.go",
+    "app/desktop/internal/desktopui/process_panel.go",
+    "app/desktop/internal/desktopui/quick_panel_badge_test.go",
+    "app/desktop/internal/desktopui/quick_panel_image.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_model_test.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_multi_test.go",
+    "app/desktop/internal/desktopui/quick_panel_satellite_test.go",
+    "app/desktop/internal/desktopui/quick_panel_source_app_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/desktopui/relay_settings.go",
+    "app/desktop/internal/desktopui/relay_settings_test.go",
+    "app/desktop/internal/desktopui/restart_notice_test.go",
+    "app/desktop/internal/desktopui/retained.go",
+    "app/desktop/internal/desktopui/search_model.go",
+    "app/desktop/internal/desktopui/search_ux_test.go",
+    "app/desktop/internal/desktopui/security_settings.go",
+    "app/desktop/internal/desktopui/security_settings_test.go",
+    "app/desktop/internal/desktopui/settings.go",
+    "app/desktop/internal/desktopui/settings_appearance.go",
+    "app/desktop/internal/desktopui/settings_appearance_test.go",
+    "app/desktop/internal/desktopui/settings_backup.go",
+    "app/desktop/internal/desktopui/settings_cli.go",
+    "app/desktop/internal/desktopui/settings_cli_test.go",
+    "app/desktop/internal/desktopui/settings_diagnostics.go",
+    "app/desktop/internal/desktopui/settings_notifications.go",
+    "app/desktop/internal/desktopui/settings_shortcut_conflicts_test.go",
+    "app/desktop/internal/desktopui/settings_shortcuts.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go",
+    "app/desktop/internal/desktopui/settings_storage.go",
+    "app/desktop/internal/desktopui/settings_ui.go",
+    "app/desktop/internal/desktopui/settings_wayland_shortcuts_test.go",
+    "app/desktop/internal/desktopui/sidebar_announcement.go",
+    "app/desktop/internal/desktopui/sidebar_announcement_test.go",
+    "app/desktop/internal/desktopui/smooth_search_test.go",
+    "app/desktop/internal/desktopui/stack_mode_preview.go",
+    "app/desktop/internal/desktopui/stack_mode_preview_test.go",
+    "app/desktop/internal/desktopui/tag_editor.go",
+    "app/desktop/internal/desktopui/tag_manager.go",
+    "app/desktop/internal/desktopui/toasts.go",
+    "app/desktop/internal/desktopui/toasts_test.go",
+    "app/desktop/internal/desktopui/updatewindow/view.go",
+    "app/desktop/internal/desktopui/updatewindow/view_test.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/setupui/accessibility_guide_darwin.go",
+    "app/desktop/internal/setupui/accessibility_guide_view.go",
+    "app/desktop/internal/setupui/accessibility_stage.go",
+    "app/desktop/internal/setupui/accessibility_test.go",
+    "app/desktop/internal/setupui/migration_views.go",
+    "app/desktop/internal/setupui/screen.go",
+    "app/desktop/internal/setupui/view.go",
+    "app/desktop/internal/setupui/view_test.go",
+    "app/desktop/internal/setupui/welcome_matrix.go",
+    "app/desktop/internal/setupui/welcome_stage.go",
+    "app/desktop/internal/stackui/pixel_cat.go",
+    "app/desktop/internal/stackui/stackui_test.go",
+    "app/desktop/internal/stackui/view.go",
+    "app/desktop/internal/stackui/window.go",
+    "app/desktop/internal/windowchrome/chrome.go",
+    "app/desktop/internal/windowchrome/linux_native_linux.go",
+    "app/desktop/internal/windowchrome/linux_native_other.go",
+    "app/desktop/internal/windowchrome/session.go",
+    "app/desktop/internal/windowchrome/session_test.go",
+    "app/desktop/internal/windowchrome/wayland_backdrop_linux.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "动作提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "接收进度提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 控制条",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 光标卡片",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "审计日志工作区",
+      "reason": "检测到 audit 视图或详情组件变更"
+    },
+    {
+      "surface": "Quick Panel",
+      "reason": "检测到快捷面板视图或交互变更"
+    },
+    {
+      "surface": "设备管理",
+      "reason": "检测到设备列表、配对或通道界面变更"
+    },
+    {
+      "surface": "插件工作区",
+      "reason": "检测到插件市场或插件设置界面变更"
+    },
+    {
+      "surface": "设置页",
+      "reason": "检测到设置页面变更"
+    },
+    {
+      "surface": "剪贴板历史主窗口",
+      "reason": "检测到桌面端主界面或通用组件变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史浏览与详情预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 4.781465489,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "进入历史页（浅色主题）：左侧标签/设备栏、中部历史列表、右侧详情三栏排版完整可见",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "记录 hover 状态下的条目反馈：标题、摘要、来源应用与时间排版未错位",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "右侧详情已切换为代码类内容，类型徽标、来源应用与时间行保持一致的对齐节奏",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "筛选后历史列表仅保留图片条目，标签选中态、计数与分组标题排版正常",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "进入历史页（浅色主题）：左侧标签/设备栏、中部历史列表、右侧详情三栏排版完整可见",
+          "target": "history-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停历史条目「UniClipboard 设计系统文档」，检查行 hover 高亮与阴影反馈",
+          "target": "UniClipboard 设计系统文档",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录 hover 状态下的条目反馈：标题、摘要、来源应用与时间排版未错位",
+          "target": "history-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击切换到「HTTP 超时与链路追踪中间件」条目，验证详情预览随选中项更新",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "右侧详情已切换为代码类内容，类型徽标、来源应用与时间行保持一致的对齐节奏",
+          "target": "history-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击左侧标签「图片」进行筛选，检查标签选中态与列表收敛反馈",
+          "target": "图片, 1",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "筛选后历史列表仅保留图片条目，标签选中态、计数与分组标题排版正常",
+          "target": "history-light-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.299040102,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录动作胶囊初始状态：打开链接 / 生成二维码 / 转纯文本 / 关闭 四个动作",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录主操作悬停态，确认胶囊内动作按钮的 hover 视觉反馈",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录关闭按钮悬停态，完成动作提示胶囊的交互反馈检查",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认动作提示浮窗已弹出，胶囊以「快捷操作」工具条形式呈现",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录动作胶囊初始状态：打开链接 / 生成二维码 / 转纯文本 / 关闭 四个动作",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主操作「打开链接」，检查高亮与主次动作层级反馈",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录主操作悬停态，确认胶囊内动作按钮的 hover 视觉反馈",
+          "target": "cue-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次要操作「转纯文本」，检查次要动作的弱化悬停反馈",
+          "target": "转纯文本",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停「关闭」按钮，检查关闭动作的危险/退出态反馈（不点击，避免浮窗消失）",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录关闭按钮悬停态，完成动作提示胶囊的交互反馈检查",
+          "target": "cue-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.371210006,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "截图记录来源设备与接收中的文件数量",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "截图确认进度百分比与传输大小对应",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录取消按钮的悬停反馈",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收进度浮窗整体结构（工具栏容器）",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录来源设备与接收中的文件数量",
+          "target": "receive-cue-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认进度百分比与传输大小对应",
+          "target": "receive-cue-light-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录取消按钮的悬停反馈",
+          "target": "receive-cue-light-03-step-8.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.842600502,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "初始截图：序号 1/3，预览内容为「下周发布清单」",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图确认序号与预览内容随选择更新",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图确认序号继续递增、预览文案同步刷新",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 控制条初始状态，当前序号与预览文案",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "初始截图：序号 1/3，预览内容为「下周发布清单」",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「下一张」切换下一条 Stack 内容",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认序号与预览内容随选择更新",
+          "target": "stack-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次点击「下一张」，继续向后切换",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认序号继续递增、预览文案同步刷新",
+          "target": "stack-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.351680639,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取卡片初始状态：确认堆叠层次、当前项与猫咪光标位置",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录悬停后卡片高亮与猫咪相对位置",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "截取最终画面，核对堆叠卡片、当前项与猫咪光标这三处位置是否正确",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先整体观察悬浮 Stack 光标卡片浮窗的初始布局与合成数据",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取卡片初始状态：确认堆叠层次、当前项与猫咪光标位置",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录悬停后卡片高亮与猫咪相对位置",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取最终画面，核对堆叠卡片、当前项与猫咪光标这三处位置是否正确",
+          "target": "stack-cursor-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-perf",
+      "title": "审计性能统计",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 6.4308823,
+      "mp4": "audit-perf.mp4",
+      "gif": "audit-perf.gif",
+      "screenshots": [
+        {
+          "file": "audit-perf-01-step-3.png",
+          "name": "step-3",
+          "caption": "切换后的性能统计页面：时间窗筛选、CPU / 内存趋势与后台进程概览",
+          "width": 2560,
+          "height": 1640
+        },
+        {
+          "file": "audit-perf-02-step-6.png",
+          "name": "step-6",
+          "caption": "截取时间范围下拉展开后的选项面板，确认时间窗维度与采样区间文案",
+          "width": 2560,
+          "height": 1640
+        },
+        {
+          "file": "audit-perf-03-step-9.png",
+          "name": "step-9",
+          "caption": "截取切换后的后台性能趋势：平均/峰值 CPU、内存、时段分布图与常驻/按需进程列表",
+          "width": 2560,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "当前处于「审计日志 · 复制追踪」详情页，左侧栏下方为「系统与诊断」分组",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击左侧「系统与诊断 › 性能统计」，切入审计性能面板",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "切换后的性能统计页面：时间窗筛选、CPU / 内存趋势与后台进程概览",
+          "target": "audit-perf-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认性能面板布局，定位时间窗选择器、CPU 与内存趋势图、后台进程列表的位置",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击右上角“时间范围”下拉，查看性能统计可选的时间窗（最近时段/全部汇总等）",
+          "target": "时间范围",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取时间范围下拉展开后的选项面板，确认时间窗维度与采样区间文案",
+          "target": "audit-perf-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按 Esc 收起时间范围下拉，保持页面状态整洁",
+          "target": "Escape",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "在“无 GUI 时的后台性能”卡片中切换到“最近时段”，观察单一时段的 CPU/内存曲线",
+          "target": "最近时段",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取切换后的后台性能趋势：平均/峰值 CPU、内存、时段分布图与常驻/按需进程列表",
+          "target": "audit-perf-03-step-9.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

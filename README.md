@@ -186,6 +186,15 @@ Join the Unic community to share feedback, ask questions, report issues, and cha
 
 <a id="sponsors"></a>
 
+## Contributing
+
+```sh
+make build            # dist/
+go test -race ./...
+```
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture docs](docs/architecture/README.md) first. To write a plugin, see the [plugin guide](plugins/README.md).
+
 ## Sponsors
 
 <p align="center">
@@ -197,15 +206,6 @@ Join the Unic community to share feedback, ask questions, report issues, and cha
     </picture>
   </a>
 </p>
-
-## Contributing
-
-```sh
-make build            # dist/
-go test -race ./...
-```
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [architecture docs](docs/architecture/README.md) first. To write a plugin, see the [plugin guide](plugins/README.md).
 
 ## Star Trends
 

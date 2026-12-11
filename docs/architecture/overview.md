@@ -190,7 +190,8 @@ The service lifecycle, exclusive clipboard adapter, tray and normal/lightweight 
 Global literal text/file-name search, rich-text classification, extension/source/tag/time filters, paged candidates and exact prospective counts use the Engine-owned [search interface](../contracts/history-search-contract.md).
 The main editor searches for individual words, and the Quick Panel searches for a literal phrase. Both require every selected tag. Both reject obsolete read generations and use separately cancellable search/count/content reads.
 The main window's Favorites scope and the Quick Panel's Favorites toggle both combine with the active search filters. See the [Desktop search contract](../contracts/history-search-contract.md#desktop).
-The GUI, tray menu and global shortcut request the same independent real-data quick-panel process. Copy/delete call the existing service. OS paste follows the [quick-panel system contract](../contracts/desktop-quick-panel-contract.md) and requires separate native acceptance. Semantic classifiers, global tag rename/merge/deletion and standalone empty-tag creation, richer device policies/status and direct history sending remain gaps.
+In Desktop History, Send To sends the selected history item to a paired device and updates delivery status on the original item. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history).
+The GUI, tray menu and global shortcut request the same independent real-data quick-panel process. Copy/delete call the existing service. OS paste follows the [quick-panel system contract](../contracts/desktop-quick-panel-contract.md) and requires separate native acceptance. Semantic classifiers, global tag rename/merge/deletion and standalone empty-tag creation, and richer device policies/status remain gaps.
 The normal UI never falls back to fixture data or simulated effects.
 See the [execution receipt](../exec/desktop-live-data.md) for nonvisual process acceptance and native limits.
 
@@ -452,6 +453,10 @@ binding also manages Unic Cloud PKCE session exchange,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
 runtime shared with headless background services and the iOS Keyboard Extension.
+The mobile binding reports the stored Relay setting separately from the
+effective setting. The Engine uses the stored setting to distinguish profile
+withdrawal from a temporary credential hold. See the
+[clipboard pipeline](pipeline.md#current-behavior).
 
 The existing mobile Send To sheet selects paired devices for explicit file
 sends. The Engine selects LAN Direct for an eligible file batch over the

@@ -172,6 +172,18 @@ a route without this capability. A newly received profile without the
 capability clears its recorded support. Version changes are unknown while
 the target stays offline.
 
+**Profile withdrawal.** Peers that negotiate both `relay_profile` and
+`relay_profile_withdraw` can send
+`{"t":"relay_profile_withdraw","v":1}` on the authenticated session. A device
+queues the frame when its local Relay configuration is disabled and on each
+new session in that state. Cloud sign-out without a Relay credential fallback
+disables that configuration. A temporary credential hold preserves the
+configuration and its advertised route. The frame identifies its sender
+through the current authorized session and carries no mailbox or credential.
+The recipient deletes the saved route and any pending profile for that device.
+A later valid profile can restore the route. Older peers retain the existing
+profile exchange.
+
 ### 3.2 接收方请求鉴权（Owner Auth）
 
 所有读/管信箱请求必须携带以下 HTTP Header：
@@ -313,7 +325,7 @@ For ordinary content, the built-in backend registers each authorized target once
 
 1. Try an authenticated LAN connection to an eligible [known endpoint](sync-backend-contract.md#endpoint-exchange-and-authentication). Once the LAN send starts, a missing receipt can trigger result lookup for the same transfer ID and content view. It does not trigger a second body on another route.
 2. Prefer a current, authorized P2P session whose selected connection has fresh passive `direct` evidence. Eligible [small deliveries](#44-small-online-deliveries-with-releasable-relay-quota) and [chunk continuation](#54-p2p-to-relay-continuation) can start Relay when direct progress stalls or transport recovery requires it.
-3. Start eligible Relay delivery without waiting for P2P reconnect. Relay requires enabled policy, a valid `relay_profile`, and available quota. The encrypted clipboard header, encoded body and authentication tags must fit within `effective_relay_max_bytes`. Compress TIFF before this size check. Original images use an ordinary stream for P2P and remain outside online chunk continuation.
+3. Start eligible Relay delivery without waiting for P2P reconnect. Relay requires enabled policy, a valid `relay_profile`, and available quota. A received profile withdrawal makes that target ineligible for new Relay uploads until it advertises a valid profile again. The sender checks that the planned mailbox and token still match the saved route before creating a Relay transfer, including a queued send, hedge, or chunk continuation. The encrypted clipboard header, encoded body and authentication tags must fit within `effective_relay_max_bytes`. Compress TIFF before this size check. Original images use an ordinary stream for P2P and remain outside online chunk continuation.
 4. Use a remaining authorized Tailcat session as the compatibility path if Relay is ineligible or the Relay attempt establishes that switching is safe. A passive `derp`, `peer_relay` or `unknown` observation does not qualify as confirmed direct evidence. A link display snapshot does not supply routing evidence.
 
 The [send-time check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) can close an idle session before writing a body. Engine can start eligible Relay while P2P reconnects. A target with no route reports the applicable unavailability, policy or size result. `relay_stored` confirms Relay storage. `remote_received` requires a receiver result.

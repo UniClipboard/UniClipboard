@@ -485,6 +485,11 @@ written into `config.toml`; visual disabled/busy states across both `liveState` 
 `cloudAccountState` follow the `120ms` `showBusy()` threshold while write handlers
 guard concurrency via `busy`.
 
+When Cloud sign-out leaves official Relay without a fallback key, the service
+saves Relay as disabled and notifies the Engine. A temporary credential hold
+keeps Relay configured. The Engine withdraws the mailbox route from compatible
+peers only after Relay is disabled. See the [clipboard pipeline](pipeline.md#current-behavior).
+
 The Cloud and Sync pages show official monthly relay usage for a signed-in
 account. The service projects its effective relay mode through the
 [local configuration API](../contracts/local-service-config-contract.md#hybrid-relay-host-status-projection).

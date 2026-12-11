@@ -66,13 +66,13 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 		}
 		for _, p := range status.Peers {
 			if p.ID == id {
-				return p.Connected == connected && len(p.Bindings) == 1 && (!relayReady || p.Bindings[0].RelayRouteReady)
+				return p.Connected == connected && len(p.Bindings) == 1 && p.Bindings[0].RelayRouteReady == relayReady
 			}
 		}
 		return false
 	}
 	a.eventually(t, func() bool {
-		return peerReady(lanID, true, false) && peerReady(directID, true, false) && peerReady(relayID, true, true) &&
+		return peerReady(lanID, true, true) && peerReady(directID, true, true) && peerReady(relayID, true, true) &&
 			lanCandidateCount(t, a) == 1 && lanCandidateCount(t, b) == 1
 	})
 	if lanCandidateCount(t, c) != 0 || lanCandidateCount(t, d) != 0 {
@@ -124,7 +124,7 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 	a.run(t, "direct-fallback-from-stale-candidate", func(t *testing.T) {
 		b.cli(t, "config", "set", "sync.lan_direct.enabled", "false")
 		b.eventually(t, func() bool { return lanCandidateCount(t, b) == 0 })
-		if lanCandidateCount(t, a) != 1 || !peerReady(lanID, true, false) {
+		if lanCandidateCount(t, a) != 1 || !peerReady(lanID, true, true) {
 			t.Fatal("expected a stale sender candidate and an active Tailcat connection")
 		}
 		fresh := "stale LAN candidate falls back to the connected direct peer"
@@ -157,18 +157,33 @@ func TestLANDirectMixedRoutes(t *testing.T) {
 			t.Fatal("DERP fallback did not create and consume one additional Relay transfer")
 		}
 
+		c.cli(t, "config", "set", "sync.relay.enabled", "false")
+		a.eventually(t, func() bool { return peerReady(directID, true, false) })
+		withdrawn := "active DERP delivers after the receiver withdraws its Relay route"
+		op, exit := lanFixtureSendOperation(t, a, []string{directID}, withdrawn)
+		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engine.RouteP2P || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
+			t.Fatal("expected a confirmed P2P receipt after the receiver withdrew Relay")
+		}
+		a.eventually(t, func() bool { return hasLANFixturePathAudit(t, a, op, directID, "derp") })
+		c.eventually(t, func() bool { return lanBoardMatches(c, engine.MimeText, []byte(withdrawn)) })
+		if countLANRemoteHistory(t, c) != 3 || created.Load() != 2 {
+			t.Fatal("receiver withdrawal must use the existing DERP session without a Relay upload")
+		}
+
+		c.cli(t, "config", "set", "sync.relay.enabled", "true")
+		a.eventually(t, func() bool { return peerReady(directID, true, true) })
 		a.cli(t, "config", "set", "sync.relay.enabled", "false")
 		legacy := "DERP compatibility path remains available with Relay disabled"
-		op, exit := lanFixtureSendOperation(t, a, []string{directID}, legacy)
+		op, exit = lanFixtureSendOperation(t, a, []string{directID}, legacy)
 		if exit != 0 || len(op.Targets) != 1 || op.Targets[0].TransportRoute != engine.RouteP2P || op.Targets[0].ReceiptStage != engine.ReceiptStageRemoteReceived {
 			t.Fatal("expected the existing P2P compatibility path while Relay is disabled")
 		}
 		a.eventually(t, func() bool { return hasLANFixturePathAudit(t, a, op, directID, "derp") })
 		c.eventually(t, func() bool { return lanBoardMatches(c, engine.MimeText, []byte(legacy)) })
-		if countLANRemoteHistory(t, c) != 3 || created.Load() != 2 {
+		if countLANRemoteHistory(t, c) != 4 || created.Load() != 2 {
 			t.Fatal("DERP compatibility must commit once and leave the disabled Relay untouched")
 		}
-		t.Log("active DERP selected Relay when eligible and delivered over DERP after Relay was disabled")
+		t.Log("active DERP selected Relay when eligible and delivered over DERP after receiver withdrawal or sender disable")
 	})
 }
 

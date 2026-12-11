@@ -54,6 +54,10 @@ func (c *cloudRelayController) isEngineRelayHeld() bool {
 	return c.engineRelayHeld
 }
 
+func (c *cloudRelayController) RelayConfiguredEnabled() bool {
+	return c.n.cfg.Current().Sync.Relay.Enabled
+}
+
 func (c *cloudRelayController) getEngineRelayURL() string {
 	c.stateMu.Lock()
 	defer c.stateMu.Unlock()

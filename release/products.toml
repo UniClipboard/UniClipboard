@@ -25,7 +25,7 @@ legacy_build_floor = 204
 
 [products.ios]
 version = "3.6.0"
-build_number = 241
+build_number = 242
 targets = ["ios-arm64"]
 application_id = "app.uniclipboard.UniClipboard"
 legacy_build_floor = 204

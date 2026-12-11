@@ -285,8 +285,14 @@ func TestUpdateAndDeleteRules(t *testing.T) {
 	}
 	defer func() { _ = sub.Close() }()
 	r := commitText(t, n.e, "u1", "to update")
-	ev, _ := sub.Next(bg)
-	if ev.Kind != EventHistory || len(ev.Objects) != 1 || ev.Objects[0].ID != string(r.HistoryID) {
+	ctx, cancel := context.WithTimeout(bg, time.Second)
+	defer cancel()
+	ev, err := sub.Next(ctx)
+	if err != nil || ev.Kind != EventSubmissions || len(ev.Objects) != 1 || ev.Objects[0].ID != "u1" {
+		t.Fatalf("submission admission event: %+v, %v", ev, err)
+	}
+	ev, err = sub.Next(ctx)
+	if err != nil || ev.Kind != EventHistory || len(ev.Objects) != 1 || ev.Objects[0].ID != string(r.HistoryID) {
 		t.Fatalf("event %+v", ev)
 	}
 	if st := state(t, n.e); st.HistoryRevision != 1 {
@@ -781,9 +787,6 @@ func TestFullReceivedListIsNoticedBeforeAnythingIsStored(t *testing.T) {
 	n.e.mu.Unlock()
 	if !receiveVia(n.e, clipReq("test.a", "t2", "h", "second"), "second") || historyCount(t, n.e) != 2 {
 		t.Fatal("the dropped transfer was wrongly remembered as done")
-	}
-	if n.e.recvReserved != 0 {
-		t.Fatalf("%d slots still reserved", n.e.recvReserved)
 	}
 }
 

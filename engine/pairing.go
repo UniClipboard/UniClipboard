@@ -505,7 +505,7 @@ func (e *Engine) GetOperation(ctx context.Context, id OperationID) (Operation, e
 	defer e.mu.Unlock()
 	e.ops.prune(time.Now(), e.res.OperationTTL)
 	o := e.ops.byID[id]
-	if o == nil {
+	if o == nil || o.unpublished {
 		if e.foreign(string(id)) {
 			return Operation{}, newErr(CodeResourceExpired, "the operation belongs to an earlier instance")
 		}

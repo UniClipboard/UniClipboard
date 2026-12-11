@@ -861,7 +861,9 @@ func (e *Engine) GetHistoryAnnotations(ctx context.Context, id HistoryID) ([]His
 	if id == "" {
 		return nil, newErr(CodeInvalidArgument, "history ID is required")
 	}
+	e.publishMu.RLock()
 	anns, err := e.st.ListAnnotations(string(id), historyNow().UnixMilli())
+	e.publishMu.RUnlock()
 	if err != nil {
 		return nil, historyStoreErr(err)
 	}
@@ -934,6 +936,8 @@ func (e *Engine) OpenHistoryAnnotationAsset(ctx context.Context, id HistoryID, p
 	if id == "" || pluginID == "" || !rpc.ValidAnnotationType(annType) || !rpc.ValidEnrichAssetKey(assetKey) {
 		return nil, HistoryAnnotationAsset{}, newErr(CodeInvalidArgument, "invalid annotation asset parameters")
 	}
+	e.publishMu.RLock()
+	defer e.publishMu.RUnlock()
 	asset, err := e.st.GetAnnotationAsset(string(id), string(pluginID), annType, assetKey, historyNow().UnixMilli())
 	if err != nil {
 		return nil, HistoryAnnotationAsset{}, historyStoreErr(err)
@@ -970,7 +974,9 @@ func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) er
 	enrichers := slices.Clone(e.enrichers)
 	e.mu.Unlock()
 
+	e.publishMu.RLock()
 	it, err := e.st.GetHistory(string(req.HistoryID), historyNow().UnixMilli(), false)
+	e.publishMu.RUnlock()
 	if err != nil {
 		return historyStoreErr(err)
 	}

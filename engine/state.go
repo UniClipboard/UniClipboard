@@ -14,6 +14,7 @@ var coreFormats = []string{MimeText, MimeHTML, MimePNG, MimeTIFF, MimeJPEG, Mime
 func (s State) clone() State {
 	c := s
 	c.Capabilities = s.Capabilities.clone()
+	c.Settings.Value = s.Settings.Value.clone()
 	c.Devices = make([]Device, len(s.Devices))
 	for i, d := range s.Devices {
 		d.Bindings = append([]DeviceBinding(nil), d.Bindings...)
@@ -29,7 +30,7 @@ func (s State) clone() State {
 	}
 	c.Received = make([]ReceivedContent, len(s.Received))
 	for i, r := range s.Received {
-		r.Content.Parts = append([]PartDescriptor{}, r.Content.Parts...)
+		r.Content = r.Content.clone()
 		c.Received[i] = r
 	}
 	c.Operations = make([]Operation, len(s.Operations))
@@ -409,11 +410,15 @@ func normalizePolicies(s Settings, ids []PluginID) (Settings, *Error) {
 
 // policyLocked is the effective policy of a backend. e.mu held.
 func (e *Engine) policyLocked(id PluginID) BackendSyncPolicy {
-	p, ok := e.settings.Value.BackendPolicies[id]
+	return e.settings.Value.backendPolicy(id)
+}
+
+func (s Settings) backendPolicy(id PluginID) BackendSyncPolicy {
+	p, ok := s.BackendPolicies[id]
 	if !ok {
 		p = DefaultBackendPolicy()
 	}
-	p.Files = p.Files && e.settings.Value.Sync.Files
+	p.Files = p.Files && s.Sync.Files
 	return p
 }
 

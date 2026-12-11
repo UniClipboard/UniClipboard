@@ -111,23 +111,19 @@ UNION ALL SELECT MAX(send_seq) AS send_seq FROM sync_dedup WHERE source = ? AND 
 	return decodeReceiveSequence(seq)
 }
 
-// PeerReceivedSequence looks up an exact logical delivery in the bounded
-// receive ledger. A later, unrelated dispatch cannot hide an unseen receipt.
-func (s *Store) PeerReceivedSequence(source string, seq uint64, view string) (bool, error) {
-	var seen bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sync_dedup WHERE source = ? AND send_seq = ? AND send_view = ?)`,
-		source, binary.BigEndian.AppendUint64(nil, seq), view).Scan(&seen)
-	return seen, err
+// LookupPeerDelivery distinguishes a temporary receipt from a history commit
+// for the same source version and view.
+func (s *Store) LookupPeerDelivery(source string, seq uint64, view string, newerThanMs int64) (seen, historyCommitted bool, err error) {
+	var committed sql.NullBool
+	err = s.db.QueryRow(`SELECT MAX(history_committed) FROM sync_dedup WHERE source = ? AND send_seq = ? AND send_view = ? AND created_ms > ?`,
+		source, binary.BigEndian.AppendUint64(nil, seq), view, newerThanMs).Scan(&committed)
+	return committed.Valid, committed.Bool, err
 }
 
-// ConfirmPeerReceiveSequence preserves a successful peer receive's high-water
-// mark independently of the transfer deduplication history's age and limits.
-func (s *Store) ConfirmPeerReceiveSequence(source string, seq uint64) error {
-	if seq == 0 {
-		return nil
-	}
-	_, err := s.db.Exec(`INSERT INTO reconnect_receive_sequence(source, send_seq) VALUES (?, ?)
+// confirmPeerReceiveSequence preserves the high-water mark when dedup rows age out.
+func confirmPeerReceiveSequence(tx *sql.Tx, source string, seq []byte) error {
+	_, err := tx.Exec(`INSERT INTO reconnect_receive_sequence(source, send_seq) VALUES (?, ?)
 ON CONFLICT(source) DO UPDATE SET send_seq = excluded.send_seq WHERE reconnect_receive_sequence.send_seq < excluded.send_seq`,
-		source, binary.BigEndian.AppendUint64(nil, seq))
+		source, seq)
 	return err
 }

@@ -783,7 +783,7 @@ func runPhase2Case(t *testing.T, receipt *json.Encoder, tc phase2Case) {
 		row.ReceiverWire = row.Receiver.Continuation
 		s := row.Receiver
 		return fixture.ref.ActiveTransferCount() == 0 && fixture.ref.StoredObjectCount() == 0 &&
-			s.Assemblies == 0 && s.Claims == 0 && s.Slots == 0 && s.Pending == 0 && s.Temp == 0 &&
+			s.Assemblies == 0 && s.Claims == 0 && s.Pending == 0 && s.Temp == 0 &&
 			sender.Temp == 0 && sender.SendWorkers == 0
 	})
 	row.HistoryDelta = row.Receiver.History - initial

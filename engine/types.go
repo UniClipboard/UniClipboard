@@ -550,6 +550,7 @@ const (
 	EventCapabilities EventKind = "capabilities"
 	EventPairingCode  EventKind = "pairing_code"
 	EventOperations   EventKind = "operations"
+	EventSubmissions  EventKind = "submissions" // Objects: type "submission", ID = RequestID
 	EventReceived     EventKind = "received"
 	EventApply        EventKind = "apply"
 	EventHistory      EventKind = "history" // Objects: type "history", ID = HistoryID

@@ -1,0 +1,1345 @@
+{
+  "generatedAt": "2026-12-11T17:06:30Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "这是一次把整套桌面端 UI 从基于 ui.Context 的有状态控件 API 迁移到 mygo Signal + style 声明式 API 的大改造，同时重写了 palette/tokens 配色与一批通用控件（按钮、分段、选择、列表、表格、Toast、传输/投递组件），因此 history、devices、audit、plugins、settings、quick-panel、cue、stack 等所有工作区的视觉一致性、交互反馈与深浅色对比都需要重新核对。",
+  "changedFiles": [
+    "app/desktop/boardui/CONTROLS.md",
+    "app/desktop/boardui/README.md",
+    "app/desktop/boardui/announcement.go",
+    "app/desktop/boardui/announcement_test.go",
+    "app/desktop/boardui/assets/source-lock.json",
+    "app/desktop/boardui/button.go",
+    "app/desktop/boardui/checkbox.go",
+    "app/desktop/boardui/close_button.go",
+    "app/desktop/boardui/color_theme.go",
+    "app/desktop/boardui/dialog.go",
+    "app/desktop/boardui/doc.go",
+    "app/desktop/boardui/e2e/compare.py",
+    "app/desktop/boardui/e2e/palette_test.go",
+    "app/desktop/boardui/e2e/settings_test.go",
+    "app/desktop/boardui/e2e/states_test.go",
+    "app/desktop/boardui/e2e/theme_test.go",
+    "app/desktop/boardui/input.go",
+    "app/desktop/boardui/kit.go",
+    "app/desktop/boardui/link_button.go",
+    "app/desktop/boardui/palette.go",
+    "app/desktop/boardui/reference/generate.mjs",
+    "app/desktop/boardui/resources.go",
+    "app/desktop/boardui/segmented.go",
+    "app/desktop/boardui/select.go",
+    "app/desktop/boardui/showcase/showcase.go",
+    "app/desktop/boardui/slider.go",
+    "app/desktop/boardui/switch.go",
+    "app/desktop/boardui/toast.go",
+    "app/desktop/boardui/toast_test.go",
+    "app/desktop/boardui/tokens_gen.go",
+    "app/desktop/cmd/boardui-demo/main.go",
+    "app/desktop/cmd/unic-desktop/acceptance_gui_test.go",
+    "app/desktop/cmd/unic-desktop/acceptance_setup_test.go",
+    "app/desktop/cmd/unic-desktop/acceptance_startup_chrome_test.go",
+    "app/desktop/cmd/unic-desktop/cleanup_gui.go",
+    "app/desktop/cmd/unic-desktop/global_shortcuts.go",
+    "app/desktop/cmd/unic-desktop/gui.go",
+    "app/desktop/cmd/unic-desktop/history_gui.go",
+    "app/desktop/cmd/unic-desktop/preparing_view.go",
+    "app/desktop/cmd/unic-desktop/preparing_view_test.go",
+    "app/desktop/cmd/unic-desktop/roles.go",
+    "app/desktop/cmd/unic-desktop/roles_native.go",
+    "app/desktop/cmd/unic-desktop/session_gui.go",
+    "app/desktop/cmd/unic-desktop/shortcut_portal_linux.go",
+    "app/desktop/cmd/unic-desktop/shortcut_portal_other.go",
+    "app/desktop/cmd/unic-desktop/startup_gui.go",
+    "app/desktop/cmd/unic-desktop/update_window.go",
+    "app/desktop/cmd/unic-desktop/updates_roles.go",
+    "app/desktop/e2e/install-ubuntu-deps.sh",
+    "app/desktop/internal/cue/view.go",
+    "app/desktop/internal/cue/view_test.go",
+    "app/desktop/internal/cue/window.go",
+    "app/desktop/internal/desktopdemo/demo.go",
+    "app/desktop/internal/desktopdemo/overlay.go",
+    "app/desktop/internal/desktopdemo/overlay_test.go",
+    "app/desktop/internal/desktopkit/acceptance_test.go",
+    "app/desktop/internal/desktopkit/actionbar.go",
+    "app/desktop/internal/desktopkit/actionbar_test.go",
+    "app/desktop/internal/desktopkit/activity_rail.go",
+    "app/desktop/internal/desktopkit/activity_rail_test.go",
+    "app/desktop/internal/desktopkit/announcement.go",
+    "app/desktop/internal/desktopkit/button.go",
+    "app/desktop/internal/desktopkit/button_row.go",
+    "app/desktop/internal/desktopkit/button_test.go",
+    "app/desktop/internal/desktopkit/choice.go",
+    "app/desktop/internal/desktopkit/choice_test.go",
+    "app/desktop/internal/desktopkit/code.go",
+    "app/desktop/internal/desktopkit/code_test.go",
+    "app/desktop/internal/desktopkit/combo.go",
+    "app/desktop/internal/desktopkit/combo_test.go",
+    "app/desktop/internal/desktopkit/delivery.go",
+    "app/desktop/internal/desktopkit/delivery_test.go",
+    "app/desktop/internal/desktopkit/dialog.go",
+    "app/desktop/internal/desktopkit/dialog_test.go",
+    "app/desktop/internal/desktopkit/entry.go",
+    "app/desktop/internal/desktopkit/entry_test.go",
+    "app/desktop/internal/desktopkit/fact.go",
+    "app/desktop/internal/desktopkit/fact_test.go",
+    "app/desktop/internal/desktopkit/field.go",
+    "app/desktop/internal/desktopkit/field_look.go",
+    "app/desktop/internal/desktopkit/field_test.go",
+    "app/desktop/internal/desktopkit/form.go",
+    "app/desktop/internal/desktopkit/form_test.go",
+    "app/desktop/internal/desktopkit/grid_grouped.go",
+    "app/desktop/internal/desktopkit/grid_grouped_test.go",
+    "app/desktop/internal/desktopkit/header.go",
+    "app/desktop/internal/desktopkit/header_test.go",
+    "app/desktop/internal/desktopkit/icons.go",
+    "app/desktop/internal/desktopkit/image_source.go",
+    "app/desktop/internal/desktopkit/indicator.go",
+    "app/desktop/internal/desktopkit/indicator_tag.go",
+    "app/desktop/internal/desktopkit/indicator_tag_test.go",
+    "app/desktop/internal/desktopkit/indicator_test.go",
+    "app/desktop/internal/desktopkit/inset_list.go",
+    "app/desktop/internal/desktopkit/inset_list_test.go",
+    "app/desktop/internal/desktopkit/kit.go",
+    "app/desktop/internal/desktopkit/list_common.go",
+    "app/desktop/internal/desktopkit/list_grouped.go",
+    "app/desktop/internal/desktopkit/list_grouped_test.go",
+    "app/desktop/internal/desktopkit/list_item.go",
+    "app/desktop/internal/desktopkit/list_item_test.go",
+    "app/desktop/internal/desktopkit/loading.go",
+    "app/desktop/internal/desktopkit/loading_test.go",
+    "app/desktop/internal/desktopkit/masterdetail.go",
+    "app/desktop/internal/desktopkit/masterdetail_test.go",
+    "app/desktop/internal/desktopkit/menu.go",
+    "app/desktop/internal/desktopkit/menu_test.go",
+    "app/desktop/internal/desktopkit/motion.go",
+    "app/desktop/internal/desktopkit/motion_test.go",
+    "app/desktop/internal/desktopkit/overlay_style.go",
+    "app/desktop/internal/desktopkit/pane.go",
+    "app/desktop/internal/desktopkit/pane_test.go",
+    "app/desktop/internal/desktopkit/parse.go",
+    "app/desktop/internal/desktopkit/preview.go",
+    "app/desktop/internal/desktopkit/preview_test.go",
+    "app/desktop/internal/desktopkit/quicklook.go",
+    "app/desktop/internal/desktopkit/quicklook_test.go",
+    "app/desktop/internal/desktopkit/scroll_indicator.go",
+    "app/desktop/internal/desktopkit/search.go",
+    "app/desktop/internal/desktopkit/search_suggest.go",
+    "app/desktop/internal/desktopkit/search_token.go",
+    "app/desktop/internal/desktopkit/search_token_test.go",
+    "app/desktop/internal/desktopkit/segmented.go",
+    "app/desktop/internal/desktopkit/segmented_test.go",
+    "app/desktop/internal/desktopkit/select.go",
+    "app/desktop/internal/desktopkit/select_test.go",
+    "app/desktop/internal/desktopkit/settings.go",
+    "app/desktop/internal/desktopkit/settings_test.go",
+    "app/desktop/internal/desktopkit/sheet.go",
+    "app/desktop/internal/desktopkit/sheet_test.go",
+    "app/desktop/internal/desktopkit/sidebar_compact.go",
+    "app/desktop/internal/desktopkit/sidebar_nav.go",
+    "app/desktop/internal/desktopkit/sidebar_nav_test.go",
+    "app/desktop/internal/desktopkit/source_list.go",
+    "app/desktop/internal/desktopkit/source_list_test.go",
+    "app/desktop/internal/desktopkit/split.go",
+    "app/desktop/internal/desktopkit/split_test.go",
+    "app/desktop/internal/desktopkit/step_list.go",
+    "app/desktop/internal/desktopkit/step_list_test.go",
+    "app/desktop/internal/desktopkit/surface.go",
+    "app/desktop/internal/desktopkit/table.go",
+    "app/desktop/internal/desktopkit/table_test.go",
+    "app/desktop/internal/desktopkit/taskpanel.go",
+    "app/desktop/internal/desktopkit/taskpanel_test.go",
+    "app/desktop/internal/desktopkit/text.go",
+    "app/desktop/internal/desktopkit/toggle.go",
+    "app/desktop/internal/desktopkit/toggle_test.go",
+    "app/desktop/internal/desktopkit/toolbar.go",
+    "app/desktop/internal/desktopkit/toolbar_test.go",
+    "app/desktop/internal/desktopkit/tooltip.go",
+    "app/desktop/internal/desktopkit/tooltip_test.go",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopkit/transfer_test.go",
+    "app/desktop/internal/desktopkit/unavailable.go",
+    "app/desktop/internal/desktopkit/unavailable_test.go",
+    "app/desktop/internal/desktopui/about.go",
+    "app/desktop/internal/desktopui/about_test.go",
+    "app/desktop/internal/desktopui/acceptance_audit_perf_view_test.go",
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/acceptance_boardui_menu_helpers_test.go",
+    "app/desktop/internal/desktopui/acceptance_boardui_migration_test.go",
+    "app/desktop/internal/desktopui/acceptance_browsing_test.go",
+    "app/desktop/internal/desktopui/acceptance_delivery_test.go",
+    "app/desktop/internal/desktopui/acceptance_glass_test.go",
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/acceptance_images_test.go",
+    "app/desktop/internal/desktopui/acceptance_interaction_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/acceptance_native_menus_test.go",
+    "app/desktop/internal/desktopui/acceptance_peer_device_info_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_icons_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_workspace_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_screenshots_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/acceptance_scrollbars_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_badge_delete_test.go",
+    "app/desktop/internal/desktopui/acceptance_search_disclosure_test.go",
+    "app/desktop/internal/desktopui/acceptance_send_menu_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_cloud_relay_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_external_api_test.go",
+    "app/desktop/internal/desktopui/acceptance_settings_notification_refresh_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_exit_stability_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_motion_test.go",
+    "app/desktop/internal/desktopui/acceptance_sheet_resize_motion_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_navigation_test.go",
+    "app/desktop/internal/desktopui/acceptance_sidebar_test.go",
+    "app/desktop/internal/desktopui/acceptance_source_application_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_editor_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_fixed_columns_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_manager_platforms_test.go",
+    "app/desktop/internal/desktopui/acceptance_tag_manager_test.go",
+    "app/desktop/internal/desktopui/acceptance_token_search_test.go",
+    "app/desktop/internal/desktopui/acceptance_toolbar_alignment_test.go",
+    "app/desktop/internal/desktopui/acceptance_tray_icon_test.go",
+    "app/desktop/internal/desktopui/acceptance_wake_test.go",
+    "app/desktop/internal/desktopui/acceptance_window_chrome_test.go",
+    "app/desktop/internal/desktopui/action_result.go",
+    "app/desktop/internal/desktopui/action_result_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/audit.go",
+    "app/desktop/internal/desktopui/audit_management.go",
+    "app/desktop/internal/desktopui/audit_perf.go",
+    "app/desktop/internal/desktopui/audit_perf_background.go",
+    "app/desktop/internal/desktopui/audit_perf_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/desktopui/bench_probe.go",
+    "app/desktop/internal/desktopui/classification_settings.go",
+    "app/desktop/internal/desktopui/cloud_settings.go",
+    "app/desktop/internal/desktopui/copy_stability_test.go",
+    "app/desktop/internal/desktopui/designspec/cue.go",
+    "app/desktop/internal/desktopui/designspec/geometry.go",
+    "app/desktop/internal/desktopui/designspec/hover.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec/wrap.go",
+    "app/desktop/internal/desktopui/designspec_cue_test.go",
+    "app/desktop/internal/desktopui/designspec_selection_media_test.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/device_channels.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_redesign_test.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/devices_stability_test.go",
+    "app/desktop/internal/desktopui/devices_status_test.go",
+    "app/desktop/internal/desktopui/external_api_settings.go",
+    "app/desktop/internal/desktopui/external_api_settings_test.go",
+    "app/desktop/internal/desktopui/fingerprint_cat.go",
+    "app/desktop/internal/desktopui/fingerprint_cat_test.go",
+    "app/desktop/internal/desktopui/folder_preview.go",
+    "app/desktop/internal/desktopui/grid_drawer_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/history_empty.go",
+    "app/desktop/internal/desktopui/history_empty_test.go",
+    "app/desktop/internal/desktopui/history_previews.go",
+    "app/desktop/internal/desktopui/history_previews_test.go",
+    "app/desktop/internal/desktopui/history_singleline_title_test.go",
+    "app/desktop/internal/desktopui/history_sort_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go",
+    "app/desktop/internal/desktopui/lightweight_close.go",
+    "app/desktop/internal/desktopui/lightweight_close_test.go",
+    "app/desktop/internal/desktopui/link_preview.go",
+    "app/desktop/internal/desktopui/link_preview_test.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_details.go",
+    "app/desktop/internal/desktopui/live_image_backing_darwin.go",
+    "app/desktop/internal/desktopui/live_images.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_operations_test.go",
+    "app/desktop/internal/desktopui/live_preview_memory.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/live_wake.go",
+    "app/desktop/internal/desktopui/narrow_titlebar_test.go",
+    "app/desktop/internal/desktopui/notifications_ui_test.go",
+    "app/desktop/internal/desktopui/pairing_qr_test.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_live_test.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_schema_form.go",
+    "app/desktop/internal/desktopui/plugin_schema_form_test.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/plugin_wetype.go",
+    "app/desktop/internal/desktopui/preview_settings.go",
+    "app/desktop/internal/desktopui/process_panel.go",
+    "app/desktop/internal/desktopui/quick_panel_badge_test.go",
+    "app/desktop/internal/desktopui/quick_panel_image.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_model_test.go",
+    "app/desktop/internal/desktopui/quick_panel_multi.go",
+    "app/desktop/internal/desktopui/quick_panel_multi_test.go",
+    "app/desktop/internal/desktopui/quick_panel_satellite_test.go",
+    "app/desktop/internal/desktopui/quick_panel_source_app_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/desktopui/relay_settings.go",
+    "app/desktop/internal/desktopui/relay_settings_test.go",
+    "app/desktop/internal/desktopui/restart_notice_test.go",
+    "app/desktop/internal/desktopui/retained.go",
+    "app/desktop/internal/desktopui/search_model.go",
+    "app/desktop/internal/desktopui/search_ux_test.go",
+    "app/desktop/internal/desktopui/security_settings.go",
+    "app/desktop/internal/desktopui/security_settings_test.go",
+    "app/desktop/internal/desktopui/settings.go",
+    "app/desktop/internal/desktopui/settings_appearance.go",
+    "app/desktop/internal/desktopui/settings_appearance_test.go",
+    "app/desktop/internal/desktopui/settings_backup.go",
+    "app/desktop/internal/desktopui/settings_cli.go",
+    "app/desktop/internal/desktopui/settings_cli_test.go",
+    "app/desktop/internal/desktopui/settings_diagnostics.go",
+    "app/desktop/internal/desktopui/settings_notifications.go",
+    "app/desktop/internal/desktopui/settings_shortcut_conflicts_test.go",
+    "app/desktop/internal/desktopui/settings_shortcuts.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go",
+    "app/desktop/internal/desktopui/settings_storage.go",
+    "app/desktop/internal/desktopui/settings_ui.go",
+    "app/desktop/internal/desktopui/settings_wayland_shortcuts_test.go",
+    "app/desktop/internal/desktopui/sidebar_announcement.go",
+    "app/desktop/internal/desktopui/sidebar_announcement_test.go",
+    "app/desktop/internal/desktopui/smooth_search_test.go",
+    "app/desktop/internal/desktopui/stack_mode_preview.go",
+    "app/desktop/internal/desktopui/stack_mode_preview_test.go",
+    "app/desktop/internal/desktopui/tag_editor.go",
+    "app/desktop/internal/desktopui/tag_manager.go",
+    "app/desktop/internal/desktopui/toasts.go",
+    "app/desktop/internal/desktopui/toasts_test.go",
+    "app/desktop/internal/desktopui/updatewindow/view.go",
+    "app/desktop/internal/desktopui/updatewindow/view_test.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/desktopui/workspace_fixture_test.go",
+    "app/desktop/internal/setupui/accessibility_guide_darwin.go",
+    "app/desktop/internal/setupui/accessibility_guide_view.go",
+    "app/desktop/internal/setupui/accessibility_stage.go",
+    "app/desktop/internal/setupui/accessibility_test.go",
+    "app/desktop/internal/setupui/migration_views.go",
+    "app/desktop/internal/setupui/screen.go",
+    "app/desktop/internal/setupui/view.go",
+    "app/desktop/internal/setupui/view_test.go",
+    "app/desktop/internal/setupui/welcome_matrix.go",
+    "app/desktop/internal/setupui/welcome_stage.go",
+    "app/desktop/internal/stackui/pixel_cat.go",
+    "app/desktop/internal/stackui/stackui_test.go",
+    "app/desktop/internal/stackui/view.go",
+    "app/desktop/internal/stackui/window.go",
+    "app/desktop/internal/windowchrome/chrome.go",
+    "app/desktop/internal/windowchrome/linux_native_linux.go",
+    "app/desktop/internal/windowchrome/linux_native_other.go",
+    "app/desktop/internal/windowchrome/session.go",
+    "app/desktop/internal/windowchrome/session_test.go",
+    "app/desktop/internal/windowchrome/wayland_backdrop_linux.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history（剪贴板历史主工作区）",
+      "reason": "history.go / history_previews.go / history_empty.go / search_model.go 等 2000+ 行重写，列表、预览、搜索令牌与空态全部换用新控件与配色 token。"
+    },
+    {
+      "surface": "quick-panel（快捷剪贴板浮窗）",
+      "reason": "quick_panel_view.go / _model.go / _multi.go / _image.go 大幅重写，紧凑搜索输入、键盘上下切换与多选高亮改为 Signal 驱动。"
+    },
+    {
+      "surface": "devices（设备管理）",
+      "reason": "devices.go 2200+ 行重写，device_channels / devices_sidebar / fingerprint_cat 同步改造，设备卡片、通道状态与配对 QR 视觉需复核。"
+    },
+    {
+      "surface": "audit（审计日志与性能统计）",
+      "reason": "audit.go / audit_view.go / audit_perf.go / audit_perf_background.go 全面重写，时间线、传输路径卡片、CPU/内存趋势与后台进程面板改用新的 table/grid_grouped/transfer 组件。"
+    },
+    {
+      "surface": "plugins（插件市场与配置）",
+      "reason": "plugin_marketplace.go、plugin_schema_form.go、plugin_settings.go 大改，市场卡片、Schema 表单字段与设置页控件外观变化明显。"
+    },
+    {
+      "surface": "settings（设置各分区）",
+      "reason": "settings_ui / appearance / cloud / relay / security / external_api / shortcuts / storage / diagnostics 全部迁移，控件与配色 token 改动集中。"
+    }
+  ],
+  "reviewHints": [
+    "重点检查浅色与深色两种主题下所有页面是否出现硬编码颜色残留或对比度不足（尤其是侧边栏、输入框边框、搜索令牌与次级文字）。",
+    "确认按钮/分段控件/开关/复选框等基础控件在迁移后交互反馈（点击、悬停、动画、禁用态）与原设计一致，无重复触发或状态不同步。",
+    "在 history 与 quick-panel 中验证列表选中、键盘上下切换、搜索令牌解析与右侧预览是否正确随选择更新。",
+    "在 devices 与 audit 中检查网格/表格/传输组件的分组、列宽、状态色与滚动区域是否错位或被截断。",
+    "浮层类（cue / receive-cue / stack / stack-cursor）需确认入场/退场动画、位置与可点击区域在窗口缩放后仍正确。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史主工作区（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.7850798359999995,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录基线：分组标签（今天 6 项 / 昨天 2 项）与列表行的间距、分隔线和右侧预览起点是否对齐。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图确认搜索框 hover 态边框对比度与筛选、排序控件之间的水平间距是否一致。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图收尾：对比选中行背景、列表卡片边框与右侧预览区域的间距、分割线在浅色下是否统一。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先整体观察浅色下的历史主工作区：顶部工具栏、左侧资料库、中间历史列表与右侧历史详情三栏的分布。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录基线：分组标签（今天 6 项 / 昨天 2 项）与列表行的间距、分隔线和右侧预览起点是否对齐。",
+          "target": "history-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停顶部搜索框，检查迁移后输入框在浅色主题下的 hover 描边与圆角、内边距表现。",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认搜索框 hover 态边框对比度与筛选、排序控件之间的水平间距是否一致。",
+          "target": "history-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击左侧标签「开发」做筛选，核对分组标签项的选中态底色与文字对比度。",
+          "target": "开发, 7",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中一条历史记录，检查列表行选中态高亮与右侧预览的联动呈现。",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图收尾：对比选中行背景、列表卡片边框与右侧预览区域的间距、分割线在浅色下是否统一。",
+          "target": "history-light-03-step-7.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: id=\"281\" role=\"listItem\" label=\"Q4 桌面端发布检查清单\""
+      ]
+    },
+    {
+      "id": "history-dark",
+      "title": "剪贴板历史主工作区（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 8.443057665,
+      "mp4": "history-dark.mp4",
+      "gif": "history-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "基线：深色主题下历史三栏（工作区导航 / 资料库 / 列表 / 详情）的整体对比度与面板层次",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-02-step-3.png",
+          "name": "step-3",
+          "caption": "悬停态对比：行背景高亮是否可见、次级文字（时间/来源/摘要）在深色下是否过暗",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-03-step-5.png",
+          "name": "step-5",
+          "caption": "详情面板层次：标题、元信息与操作区在深色下的对比与分级",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-04-step-7.png",
+          "name": "step-7",
+          "caption": "网格视图对比：卡片背景、边框与标签次级文字，确认无残留浅色 token",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-05-step-10.png",
+          "name": "step-10",
+          "caption": "截图对比深色下选中卡片与未选中卡片的底色层次、标题主文字与「工作电脑 · 7.9 KB」「设计/工作」等次级文字对比度",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-06-step-12.png",
+          "name": "step-12",
+          "caption": "截图核对列表视图深色配色：卡片边框、次级元信息文字与标签胶囊是否仍残留浅色 token",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "基线：深色主题下历史三栏（工作区导航 / 资料库 / 列表 / 详情）的整体对比度与面板层次",
+          "target": "history-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停一条历史记录，检查深色下行背景与标题/摘要次级文字的对比",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "悬停态对比：行背景高亮是否可见、次级文字（时间/来源/摘要）在深色下是否过暗",
+          "target": "history-dark-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中该条记录，打开右侧详情面板以核对面板分隔与信息层次",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "详情面板层次：标题、元信息与操作区在深色下的对比与分级",
+          "target": "history-dark-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到网格视图，验证分段按钮选中态与卡片次级文字的深色表现",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "网格视图对比：卡片背景、边框与标签次级文字，确认无残留浅色 token",
+          "target": "history-dark-04-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察网格视图容器，确认当前处于深色主题的网格布局",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中「设计交付包 · 4 个文件」卡片，与已选的 Q4 卡片形成选中/未选中对比",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图对比深色下选中卡片与未选中卡片的底色层次、标题主文字与「工作电脑 · 7.9 KB」「设计/工作」等次级文字对比度",
+          "target": "history-dark-05-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回列表显示方式，检查同一组数据在列表布局下的面板层次与分隔线对比",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图核对列表视图深色配色：卡片边框、次级元信息文字与标签胶囊是否仍残留浅色 token",
+          "target": "history-dark-06-step-12.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: id=\"203\" role=\"toggleButton\" label=\"列表\""
+      ]
+    },
+    {
+      "id": "quick-panel-dark",
+      "title": "快捷剪贴板浮窗与键盘切换（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 560,
+      "pixelScale": 2,
+      "durationSec": 3.984555136,
+      "mp4": "quick-panel-dark.mp4",
+      "gif": "quick-panel-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "深色快捷浮窗初始态：紧凑搜索框、类型/收藏筛选按钮与历史列表整体对比度",
+          "width": 1640,
+          "height": 846
+        },
+        {
+          "file": "quick-panel-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "过滤结果态：确认条目行高不变、类型徽标与来源信息在深色背景上依然清晰",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "选中态核对：高亮行与类型徽标、底部预览及 Ctrl+C 快捷键提示是否随选中同步更新",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-dark-04-step-8.png",
+          "name": "step-8",
+          "caption": "深色快捷浮窗当前状态：上键后首条历史选中高亮",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-dark-05-step-11.png",
+          "name": "step-11",
+          "caption": "验证深色浮窗中选中高亮与类型徽标可读性",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "深色快捷浮窗初始态：紧凑搜索框、类型/收藏筛选按钮与历史列表整体对比度",
+          "target": "quick-panel-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击聚焦紧凑搜索输入框，检查深色下聚焦边框与光标可见性",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入关键字过滤，验证紧凑输入框在深色浮窗中的文字与占位可读性",
+          "target": "搜索快捷面板=\"桌面\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "过滤结果态：确认条目行高不变、类型徽标与来源信息在深色背景上依然清晰",
+          "target": "quick-panel-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按向下键切换选中项，验证选中高亮条与列表行联动是否明显",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "选中态核对：高亮行与类型徽标、底部预览及 Ctrl+C 快捷键提示是否随选中同步更新",
+          "target": "quick-panel-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按向上键回到上一项，确认键盘切换与高亮移动方向一致无残留",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色快捷浮窗当前状态：上键后首条历史选中高亮",
+          "target": "quick-panel-dark-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“切换类型”查看类型徽标/过滤联动",
+          "target": "切换类型",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "在结果列表中按下键移动选中项",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "验证深色浮窗中选中高亮与类型徽标可读性",
+          "target": "quick-panel-dark-05-step-11.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowUp\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowUp\" in \"ArrowUp\"",
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    },
+    {
+      "id": "devices-light",
+      "title": "设备管理：通道与待审批（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 7.235506426,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "设备管理页浅色整体布局：左侧为我的设备 / 外部渠道 / 可能认识三组列表，右侧为本机详情卡片",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "devices-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "候选设备卡片详情：设备名、类别 / 系统 / 端到端加密状态标签与配对安全指纹说明的排布",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "devices-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "本机卡片：本机标识、demo-local 设备 ID 与 Ed25519 信息，以及下方同步渠道运行概览的通道状态色",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "devices-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "待审批 / 候选设备列表展开后的排布与状态色对比",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "devices-light-05-step-10.png",
+          "name": "step-10",
+          "caption": "记录备机 Mac mini 详情区在新组件下的排布与配色",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "devices-light-06-step-12.png",
+          "name": "step-12",
+          "caption": "记录外部渠道详情与通道状态色，完成本轮设备与通道状态核对",
+          "width": 2560,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "设备管理页浅色整体布局：左侧为我的设备 / 外部渠道 / 可能认识三组列表，右侧为本机详情卡片",
+          "target": "devices-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点选「可能认识」中的候选设备「书房 iMac」，查看其详情卡片",
+          "target": "书房 iMac",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "候选设备卡片详情：设备名、类别 / 系统 / 端到端加密状态标签与配对安全指纹说明的排布",
+          "target": "devices-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回本机卡片「MacBook Pro · 设计评审机」，核对本机信息区",
+          "target": "MacBook Pro · 设计评审机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "本机卡片：本机标识、demo-local 设备 ID 与 Ed25519 信息，以及下方同步渠道运行概览的通道状态色",
+          "target": "devices-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧栏底部「同步渠道运行状态」，检查新组件的 hover 反馈",
+          "target": "同步渠道运行状态",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点开侧栏顶部「待批准请求」，展开待审批设备列表",
+          "target": "e2e.backup",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "待审批 / 候选设备列表展开后的排布与状态色对比",
+          "target": "devices-light-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到备机 Mac mini 卡片，核对已配对设备卡片的选中态与状态色",
+          "target": "备机 Mac mini",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录备机 Mac mini 详情区在新组件下的排布与配色",
+          "target": "devices-light-05-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到外部渠道「微信输入法 · 个人组」，检查通道运行状态的展示方式",
+          "target": "微信输入法 · 个人组",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录外部渠道详情与通道状态色，完成本轮设备与通道状态核对",
+          "target": "devices-light-06-step-12.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-light",
+      "title": "审计日志详情时间线与性能趋势（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 7.422437231,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "审计日志工作区浅色总览：左侧追踪分类导航、中部审计记录列表、右侧追踪详情与阶段时间线",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "audit-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "查看分发阶段展开后的传输路径卡片：自动分发批次 att-1、工作电脑 P2P sent、Linux 工作站 超时 / 中转 stored 的双行配色与状态标签",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "audit-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "核对筛选后的审计记录列表配色（标题、时间、涉及目标、已同步状态标签）",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "audit-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "截取最近时段下的后台性能趋势卡与四宫格指标对比",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "audit-light-05-step-10.png",
+          "name": "step-10",
+          "caption": "截取时间轴标记悬停态与完整时段/采集中断/GUI 运行中图例配色",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "audit-light-06-step-11.png",
+          "name": "step-11",
+          "caption": "整体核对后台常驻进程与按需运行进程面板的布局与浅色对比",
+          "width": 2560,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "审计日志工作区浅色总览：左侧追踪分类导航、中部审计记录列表、右侧追踪详情与阶段时间线",
+          "target": "audit-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停「④ Sync · 多端分发」阶段卡，核对分发阶段卡片的悬停反馈与浅色下的边界对比",
+          "target": "④ Sync · 多端分发 1 次尝试 · 2 个目标 350 ms",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看分发阶段展开后的传输路径卡片：自动分发批次 att-1、工作电脑 P2P sent、Linux 工作站 超时 / 中转 stored 的双行配色与状态标签",
+          "target": "audit-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到「有传输记录」分类，核对筛选后审计记录列表的选中态与信息层级",
+          "target": "有传输记录",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "核对筛选后的审计记录列表配色（标题、时间、涉及目标、已同步状态标签）",
+          "target": "audit-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入「性能统计」，查看 CPU / 内存趋势曲线与后台进程面板的布局与配色",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到“最近时段”视图，核对分段按钮选中态配色",
+          "target": "最近时段",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取最近时段下的后台性能趋势卡与四宫格指标对比",
+          "target": "audit-light-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停时间轴上的“16:56 · 最近完整时段”标记，检查悬停反馈",
+          "target": "16:58 · 最近完整时段",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取时间轴标记悬停态与完整时段/采集中断/GUI 运行中图例配色",
+          "target": "audit-light-05-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "整体核对后台常驻进程与按需运行进程面板的布局与浅色对比",
+          "target": "audit-light-06-step-11.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-dark",
+      "title": "设置：外观与通用分区（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 8.214115017000001,
+      "mp4": "settings-dark.mp4",
+      "gif": "settings-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "深色主题下通用分区总览：核对分组标题、说明文案与控件的对比度是否一致",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "下拉控件悬停态截图，对比右侧开关与下拉的视觉一致性",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "外观分区首屏截图，用于核对主题切换区与其他设置项控件在深色下的一致性",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-dark-04-step-10.png",
+          "name": "step-10",
+          "caption": "截图核对托盘图标选中态与颜色模式卡片在深色下的一致性",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-dark-05-step-12.png",
+          "name": "step-12",
+          "caption": "截图核对开关、分段卡片与整体深色设置项外观",
+          "width": 2560,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "进入设置-通用分区，先看深色下整体排版：标题分组、语言选择、设备名称输入框、运行模式下拉与两个开关的位置关系",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色主题下通用分区总览：核对分组标题、说明文案与控件的对比度是否一致",
+          "target": "settings-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停「运行模式」下拉，检查迁移后下拉控件在深色下的边框与悬停反馈",
+          "target": "运行模式",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "下拉控件悬停态截图，对比右侧开关与下拉的视觉一致性",
+          "target": "settings-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停「后台启动」开关，核对新的开关控件在深色下的轨道/滑块对比",
+          "target": "后台启动",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到左侧「外观」分区，检查主题切换区与外观相关控件",
+          "target": "外观",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "外观分区首屏截图，用于核对主题切换区与其他设置项控件在深色下的一致性",
+          "target": "settings-dark-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停深色主题卡片，核对选中态高亮与深色背景的对比度",
+          "target": "深色",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换托盘图标为「机甲猫」，验证迁移后 toggleButton 的选中反馈",
+          "target": "机甲猫",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图核对托盘图标选中态与颜色模式卡片在深色下的一致性",
+          "target": "settings-dark-04-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换「使用系统原生边框」开关，检查 switch 在深色下的开/关视觉",
+          "target": "使用系统原生边框",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图核对开关、分段卡片与整体深色设置项外观",
+          "target": "settings-dark-05-step-12.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.363836842,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下动作胶囊的默认视觉与胶囊间距",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录主操作悬停态与文字对比度",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图确认关闭按钮悬停反馈以及整体胶囊一致性",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作胶囊整体：快捷操作工具条与四个胶囊动作按钮",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下动作胶囊的默认视觉与胶囊间距",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主操作「打开链接」，检查主操作的悬停高亮反馈",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录主操作悬停态与文字对比度",
+          "target": "cue-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次操作「生成二维码」，观察次级动作的悬停反馈差异",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，检查关闭操作的悬停状态与可辨识度",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认关闭按钮悬停反馈以及整体胶囊一致性",
+          "target": "cue-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.430160189,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "浅色主题下浮窗整体外观：标题、进度百分比、已传输量与取消按钮的对比",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "悬停态下的进度信息显示效果",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "取消按钮悬停态与进度区域的浅色对比最终确认",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收浮窗：标题显示 3 个文件正在从 MacBook Pro 接收",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "浅色主题下浮窗整体外观：标题、进度百分比、已传输量与取消按钮的对比",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "悬停态下的进度信息显示效果",
+          "target": "receive-cue-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "取消按钮悬停态与进度区域的浅色对比最终确认",
+          "target": "receive-cue-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.182700188,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录初始态截图，作为序号与预览对比基线",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取悬停态，确认按钮高亮与提示可见",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "截图核对序号是否变为 2/3、主预览与下一张预告文案是否同步更新",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 控制条：当前序号 1/3，主预览为「下周发布清单」，预告下一张为「项目会议纪要」",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录初始态截图，作为序号与预览对比基线",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取悬停态，确认按钮高亮与提示可见",
+          "target": "stack-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「下一张」，将选中项切换到第 2 张",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图核对序号是否变为 2/3、主预览与下一张预告文案是否同步更新",
+          "target": "stack-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.392121097,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录初始状态，核对堆叠卡片层级、当前项「下周发布清单」与猫咪图案的位置及浅色对比度",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图确认悬停后提示行与进度「1 / 3」的视觉一致性",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "再次截图，检查切换后卡片层叠顺序、当前项标题与猫咪位置是否正常",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先整体观察悬浮 Stack 光标卡片：顶部序号、快捷键提示与堆叠卡片区域的位置关系",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录初始状态，核对堆叠卡片层级、当前项「下周发布清单」与猫咪图案的位置及浅色对比度",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认悬停后提示行与进度「1 / 3」的视觉一致性",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次截图，检查切换后卡片层叠顺序、当前项标题与猫咪位置是否正常",
+          "target": "stack-cursor-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

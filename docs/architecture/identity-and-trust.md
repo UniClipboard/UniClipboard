@@ -138,8 +138,9 @@ The event contains no device identity, fingerprint, binding context or pairing m
 ## Pairing state ownership
 
 The pairing component owns the local ticket offer, the code expiry timer and
-the rendezvous clients. Successful code creation publishes the offer and code
-state under `Engine.mu`. A timer for
+the rendezvous clients. `pairingState.client` selects the default or
+URL-specific client. `pairingState.publishCode` replaces the offer and
+starts the expiry timer under `Engine.mu`. A timer for
 an earlier offer cannot expire a replacement code. Redeeming or cancelling an
 offer uses the same local withdrawal transition. When a code announcement
 is active, the Engine publishes its withdrawal before asking the rendezvous

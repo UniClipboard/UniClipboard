@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -75,32 +76,33 @@ func TestDeliveryCardZeroHeightShiftAcrossStates(t *testing.T) {
 			},
 		}
 
-		current := states[0]
+		current := ui.NewSignal(states[0])
 		var retried string
-		var cardOpen bool
-		tt := ui.NewTester(func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).FillWidth().Padding(16).Children(func() {
-				res := k.DeliveryCard(c.Key("card"), DeliveryCardProps{
-					EntryID:       "hist-1",
-					ListLabel:     "送达情况",
-					Summary:       current.summary,
-					Tone:          current.tone,
-					DefaultOpen:   true,
-					ExpandLabel:   "明细",
-					CollapseLabel: "收起",
-					Items: []DeliveryTargetItem{
-						current.first,
-						{ID: "mac", Label: "Mac-mini.local", Icon: IconDesktop, Status: "对端已接收", Tone: StatusPositive, Confirmed: true},
-						{ID: "wetype", Label: "WeType", Icon: IconLink, External: true, ChannelLabel: "渠道", Status: "已发送", Tone: StatusPositive},
-					},
+		cardOpen := ui.NewSignal(true)
+		tt := ui.NewTester(func() {
+			k.Apply()
+			ui.Column().Style(s.Width(s.Fill), s.Padding(16)).Children(func() {
+				ui.Dynamic(func() {
+					state := current.Get()
+					k.DeliveryCard(DeliveryCardProps{
+						Open:          cardOpen,
+						OnRetry:       func(target, _ string) { retried = target },
+						EntryID:       "hist-1",
+						ListLabel:     "送达情况",
+						Summary:       state.summary,
+						Tone:          state.tone,
+						DefaultOpen:   true,
+						ExpandLabel:   "明细",
+						CollapseLabel: "收起",
+						Items: []DeliveryTargetItem{
+							state.first,
+							{ID: "mac", Label: "Mac-mini.local", Icon: IconDesktop, Status: "对端已接收", Tone: StatusPositive, Confirmed: true},
+							{ID: "wetype", Label: "WeType", Icon: IconLink, External: true, ChannelLabel: "渠道", Status: "已发送", Tone: StatusPositive},
+						},
+					})
 				})
-				if res.RetryTarget != "" {
-					retried = res.RetryTarget
-				}
-				cardOpen = res.Open
 				// Anchor element right below DeliveryCard to measure exact vertical position.
-				ui.Box(c.Key("anchor")).Height(10).Label("bottom-anchor")
+				ui.Box().Key("anchor").Style(s.Height(10)).Label("bottom-anchor")
 			})
 		}, 520, 420)
 
@@ -109,7 +111,7 @@ func TestDeliveryCardZeroHeightShiftAcrossStates(t *testing.T) {
 		if !ok {
 			t.Fatal("missing bottom-anchor")
 		}
-		if !cardOpen {
+		if !cardOpen.Peek() {
 			t.Fatal("expected card to start open when DefaultOpen=true")
 		}
 		if err := tt.Click("重试 iPhone"); err != nil {
@@ -120,9 +122,9 @@ func TestDeliveryCardZeroHeightShiftAcrossStates(t *testing.T) {
 		}
 
 		for _, st := range states[1:] {
-			current = st
+			current.Set(st)
 			tt.Frame()
-			if !cardOpen {
+			if !cardOpen.Peek() {
 				t.Fatalf("state %s unexpectedly auto-collapsed card", st.name)
 			}
 			rect, ok := tt.Find("bottom-anchor")
@@ -135,11 +137,11 @@ func TestDeliveryCardZeroHeightShiftAcrossStates(t *testing.T) {
 		}
 
 		// User can collapse and re-expand via header trigger.
-		if err := tt.Click(current.summary); err != nil {
+		if err := tt.Click(current.Peek().summary); err != nil {
 			t.Fatalf("collapse click: %v", err)
 		}
 		tt.Frame()
-		if cardOpen {
+		if cardOpen.Peek() {
 			t.Fatal("expected card to collapse after clicking header")
 		}
 		if tt.HasText("Mac-mini.local") && tt.HasText("对端已接收") {
@@ -150,10 +152,10 @@ func TestDeliveryCardZeroHeightShiftAcrossStates(t *testing.T) {
 
 func TestDeliveryCardCollapsedDefaultAndFallback(t *testing.T) {
 	k := Kit{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).FillWidth().Padding(16).Gap(12).Children(func() {
-			k.DeliveryCard(c.Key("healthy"), DeliveryCardProps{
+	tt := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(12)).Children(func() {
+			k.DeliveryCard(DeliveryCardProps{
 				EntryID:       "hist-ok",
 				ListLabel:     "送达情况",
 				Summary:       "已送达 2/2 台设备",
@@ -166,7 +168,7 @@ func TestDeliveryCardCollapsedDefaultAndFallback(t *testing.T) {
 					{ID: "wetype", Label: "WeType", Icon: IconLink, External: true, ChannelLabel: "渠道", Status: "已发送", Tone: StatusPositive},
 				},
 			})
-			k.DeliveryCard(c.Key("fallback"), DeliveryCardProps{
+			k.DeliveryCard(DeliveryCardProps{
 				EntryID:        "hist-old",
 				FallbackPrefix: "同步状态：",
 				FallbackValue:  "已发送",

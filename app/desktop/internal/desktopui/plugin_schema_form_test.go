@@ -436,6 +436,7 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	desk.d.pluginSettings.id = "unic.security"
 	desk.d.pluginSettings.form = form
 	tt := ui.NewTesterWith(desk.View, 1100, 1400, ui.TesterOptions{})
+	defer tt.Close()
 	for _, want := range []string{
 		"敏感内容拦截", "前置拦截", "处理失败时",
 		"拦截策略", "拦截模式", "自动过期时长（秒）", "敏感标签", "同时拦截远端接收内容", "拦截时显示通知",
@@ -449,18 +450,27 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	saveSnap("unic-security-form-zh-light.png", tt)
 
 	// 2. Verify invalid numeric value surfaces a clear range error.
-	form.values["expire_seconds"] = json.Number("5")
-	ttInvalid := ui.NewTesterWith(desk.View, 1100, 1400, ui.TesterOptions{})
-	if !ttInvalid.HasText("请输入 10 到 86400 之间的数值。") || !ttInvalid.HasText("请修正无效配置项后再保存。") {
-		t.Fatalf("expected range error for expire_seconds=5; texts=%v", ttInvalid.Texts())
+	focusPluginTextField(t, tt, "自动过期时长（秒）")
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("5")
+	if !tt.HasText("请输入 10 到 86400 之间的数值。") || !tt.HasText("请修正无效配置项后再保存。") {
+		t.Fatalf("expected live range error for expire_seconds=5; texts=%v", tt.Texts())
 	}
-	form.values["expire_seconds"] = json.Number("300")
+	if got := form.values["expire_seconds"]; got != json.Number("5") {
+		t.Fatalf("numeric editor wrote %v, want 5", got)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("300")
+	if tt.HasText("请输入 10 到 86400 之间的数值。") || !form.lastValid {
+		t.Fatalf("corrected value did not clear the error; texts=%v", tt.Texts())
+	}
 
 	// 3. Render staged execution order view: guard appears in its own stage ahead of annotate & sync.
 	desk.d.pluginSettings.id = ""
 	desk.d.pluginSettings.form = nil
 	desk.d.pluginSettings.view = "order"
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})
+	defer ttAdv.Close()
 	for _, want := range []string{
 		"前置拦截顺序（Guard）",
 		"内容处理顺序（Annotate）",

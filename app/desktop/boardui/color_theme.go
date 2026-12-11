@@ -6,19 +6,19 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 // ColorTheme contains immutable resolved light/dark colors. Its zero value and
 // a nil pointer select the source palette. Construct overrides once, outside View.
-type ColorTheme struct{ schemes [2]map[string]ui.Color }
+type ColorTheme struct{ schemes [2]map[string]s.Color }
 
 // NewColorTheme overlays code-defined colors on the current presentation.
 // Unknown names return an error. Input maps are copied and never retained.
 // Partial overrides inherit the default palette, not the opposite scheme.
-func NewColorTheme(light, dark map[string]ui.Color) (*ColorTheme, error) {
+func NewColorTheme(light, dark map[string]s.Color) (*ColorTheme, error) {
 	theme := &ColorTheme{}
-	for i, overrides := range []map[string]ui.Color{light, dark} {
+	for i, overrides := range []map[string]s.Color{light, dark} {
 		colors := defaultColorTokens(i == 1)
 		for _, name := range slices.Sorted(maps.Keys(overrides)) {
 			if _, ok := colors[name]; !ok {
@@ -49,14 +49,14 @@ func NewColorTheme(light, dark map[string]ui.Color) (*ColorTheme, error) {
 }
 
 // Tokens returns an independent snapshot suitable for inspection or export.
-func (t *ColorTheme) Tokens(dark bool) map[string]ui.Color {
+func (t *ColorTheme) Tokens(dark bool) map[string]s.Color {
 	if colors := t.scheme(dark); colors != nil {
 		return maps.Clone(colors)
 	}
 	return defaultColorTokens(dark)
 }
 
-func (t *ColorTheme) scheme(dark bool) map[string]ui.Color {
+func (t *ColorTheme) scheme(dark bool) map[string]s.Color {
 	if t == nil {
 		return nil
 	}
@@ -67,7 +67,7 @@ func (t *ColorTheme) scheme(dark bool) map[string]ui.Color {
 }
 
 // Color resolves one theme token, accepting the source's optional CSS prefix.
-func (t *ColorTheme) Color(dark bool, name string) ui.Color {
+func (t *ColorTheme) Color(dark bool, name string) s.Color {
 	name = strings.TrimPrefix(name, "--color-")
 	if colors := t.scheme(dark); colors != nil {
 		if color, ok := colors[name]; ok {
@@ -88,11 +88,11 @@ var primaryGradientTokens = map[string][2]string{
 	"button-primary-active":  {"accent-600", "accent-700"},
 }
 
-var defaultThemeColors = map[bool]map[string]ui.Color{
+var defaultThemeColors = map[bool]map[string]s.Color{
 	false: defaultColorTokens(false), true: defaultColorTokens(true),
 }
 
-func defaultColorTokens(dark bool) map[string]ui.Color {
+func defaultColorTokens(dark bool) map[string]s.Color {
 	colors := maps.Clone(generatedColors[dark])
 	for name, ends := range generatedGradients[dark] {
 		colors["gradient-"+name+"-from"] = ends[0]
@@ -110,20 +110,20 @@ func defaultColorTokens(dark bool) map[string]ui.Color {
 	colors["background-popover"] = colors["background-primary-default"]
 	colors["text-on-accent"] = colors["text-white"]
 	colors["text-on-danger"] = colors["text-white"]
-	colors["dialog-backdrop"] = ui.RGBA(0, 0, 0, Number("dialog-backdrop-opacity"))
+	colors["dialog-backdrop"] = s.RGBA(0, 0, 0, Number("dialog-backdrop-opacity"))
 	colors["dock-background"] = colors["background-primary-default"].Alpha(.95)
-	colors["dock-border"] = ui.RGBA(10, 10, 10, .09)
-	colors["dock-shadow-far"] = ui.RGBA(0, 0, 0, .10)
-	colors["dock-shadow-near"] = ui.RGBA(0, 0, 0, .06)
-	colors["drawer-shadow-inset"] = ui.RGBA(0, 0, 0, .16)
-	colors["drawer-shadow-edge"] = ui.RGBA(0, 0, 0, .12)
+	colors["dock-border"] = s.RGBA(10, 10, 10, .09)
+	colors["dock-shadow-far"] = s.RGBA(0, 0, 0, .10)
+	colors["dock-shadow-near"] = s.RGBA(0, 0, 0, .06)
+	colors["drawer-shadow-inset"] = s.RGBA(0, 0, 0, .16)
+	colors["drawer-shadow-edge"] = s.RGBA(0, 0, 0, .12)
 	if dark {
-		colors["dock-background"] = ui.RGBA(34, 34, 34, .94)
-		colors["dock-border"] = ui.RGBA(255, 255, 255, .10)
-		colors["dock-shadow-far"] = ui.RGBA(0, 0, 0, .48)
-		colors["dock-shadow-near"] = ui.RGBA(0, 0, 0, .32)
-		colors["drawer-shadow-inset"] = ui.RGBA(0, 0, 0, .58)
-		colors["drawer-shadow-edge"] = ui.RGBA(0, 0, 0, .45)
+		colors["dock-background"] = s.RGBA(34, 34, 34, .94)
+		colors["dock-border"] = s.RGBA(255, 255, 255, .10)
+		colors["dock-shadow-far"] = s.RGBA(0, 0, 0, .48)
+		colors["dock-shadow-near"] = s.RGBA(0, 0, 0, .32)
+		colors["drawer-shadow-inset"] = s.RGBA(0, 0, 0, .58)
+		colors["drawer-shadow-edge"] = s.RGBA(0, 0, 0, .45)
 	}
 	for name, color := range nativeDerivedColors(colors) {
 		colors[name] = color
@@ -132,25 +132,25 @@ func defaultColorTokens(dark bool) map[string]ui.Color {
 }
 
 // These existing native paints supplement, rather than modify, generated source resources.
-var presentationColors = map[string]ui.Color{
-	"control-highlight":        ui.RGBA(255, 255, 255, .25),
-	"slider-highlight":         ui.RGBA(255, 255, 255, .24),
-	"slider-thumb-highlight":   ui.RGBA(255, 255, 255, .8),
-	"slider-track-shadow":      ui.RGBA(0, 0, 0, .06),
-	"slider-accent-shadow":     ui.RGBA(4, 80, 226, .16),
-	"slider-thumb-shadow":      ui.RGBA(0, 0, 0, .1),
-	"switch-thumb-shadow":      ui.RGBA(0, 0, 0, .03),
-	"switch-thumb-edge":        ui.RGBA(0, 0, 0, .05),
-	"checkbox-check":           ui.RGB(255, 255, 255),
-	"sidebar-selection-shadow": ui.RGBA(0, 0, 0, .04),
-	"toggle-shadow":            ui.RGBA(0, 0, 0, .16),
+var presentationColors = map[string]s.Color{
+	"control-highlight":        s.RGBA(255, 255, 255, .25),
+	"slider-highlight":         s.RGBA(255, 255, 255, .24),
+	"slider-thumb-highlight":   s.RGBA(255, 255, 255, .8),
+	"slider-track-shadow":      s.RGBA(0, 0, 0, .06),
+	"slider-accent-shadow":     s.RGBA(4, 80, 226, .16),
+	"slider-thumb-shadow":      s.RGBA(0, 0, 0, .1),
+	"switch-thumb-shadow":      s.RGBA(0, 0, 0, .03),
+	"switch-thumb-edge":        s.RGBA(0, 0, 0, .05),
+	"checkbox-check":           s.RGB(255, 255, 255),
+	"sidebar-selection-shadow": s.RGBA(0, 0, 0, .04),
+	"toggle-shadow":            s.RGBA(0, 0, 0, .16),
 }
 
 // Color resolves the active scheme from this Kit's immutable theme.
-func (k Kit) Color(name string) ui.Color { return k.Colors.Color(k.Dark, name) }
+func (k Kit) Color(name string) s.Color { return k.Colors.Color(k.Dark, name) }
 
 // Gradient resolves independently customizable endpoints from the same palette.
-func (k Kit) Gradient(name string) (ui.Color, ui.Color) {
+func (k Kit) Gradient(name string) (s.Color, s.Color) {
 	return k.Color("gradient-" + name + "-from"), k.Color("gradient-" + name + "-to")
 }
 
@@ -163,8 +163,8 @@ func (k Kit) Shadows(name string) []Shadow {
 	return layers
 }
 
-func nativeDerivedColors(colors map[string]ui.Color) map[string]ui.Color {
-	return map[string]ui.Color{
+func nativeDerivedColors(colors map[string]s.Color) map[string]s.Color {
+	return map[string]s.Color{
 		"native-inactive-accent": colors["accent-500"],
 		"native-selection":       colors["accent-500"].Alpha(.25),
 		"native-scrollbar":       colors["text-secondary"].Alpha(.35),

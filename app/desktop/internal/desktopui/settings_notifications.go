@@ -183,7 +183,8 @@ func (d *viewState) sendTestNotification(now time.Time) {
 	}()
 }
 
-func delayedActionBusy(c *ui.Context, now, startedAt time.Time, active bool) bool {
+func (d *viewState) delayedActionBusy(now, startedAt time.Time, active bool) bool {
+	c := ui.Current()
 	if !active || startedAt.IsZero() {
 		return false
 	}
@@ -191,11 +192,13 @@ func delayedActionBusy(c *ui.Context, now, startedAt time.Time, active bool) boo
 	if elapsed >= foregroundLoadingIndicatorDelay {
 		return true
 	}
-	c.After(foregroundLoadingIndicatorDelay - elapsed)
+
+	ui.OnCleanup(c.After(foregroundLoadingIndicatorDelay-elapsed, d.publishView))
 	return false
 }
 
-func (d *viewState) notificationSettingsContent(c *ui.Context, k desktopkit.Kit, cfg *config.Config, changed *bool) {
+func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Config, save func()) {
+	c := ui.Current()
 	l := d.live
 	s := &d.notifications
 	now := c.Now()
@@ -210,31 +213,39 @@ func (d *viewState) notificationSettingsContent(c *ui.Context, k desktopkit.Kit,
 	masterOn := cfg.Desktop.Notifications.EnabledOrDefault()
 	pairingOn := cfg.Desktop.Notifications.DevicePairing == nil || *cfg.Desktop.Notifications.DevicePairing
 
-	k.SettingsGroup(c.Key("notification-switches"), desktopkit.SettingsGroupProps{Title: d.tr("通知开关")}, func() {
-		k.SettingsRow(c.Key("notif-enabled"), desktopkit.SettingsRowProps{
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("通知开关")}, func() {
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("系统通知"),
 			Description: d.tr("接收来自 Unic 的系统级桌面通知。关闭后仍会在应用内保留红点提醒。"),
 		}, nil, func() {
 			val := masterOn
-			if k.Switch(c, &val, desktopkit.SwitchProps{Label: d.tr("系统通知"), Disabled: l.showBusy()}).Changed() && !l.busy {
+			k.Switch(settingsValue(val, func(next bool) {
+				if l.busy {
+					return
+				}
+				val = next
 				v := val
 				cfg.Desktop.Notifications.Enabled = &v
-				*changed = true
-			}
-		})
-		k.SettingsRow(c.Key("notif-device-pairing"), desktopkit.SettingsRowProps{
+				save()
+			}), desktopkit.SwitchProps{Label: d.tr("系统通知"), Disabled: l.showBusy()})
+		}).Key("notif-enabled")
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("新设备配对与路径请求"),
 			Description: d.tr("有新设备请求加入或新增同步路径时发送系统通知。"),
 			Dim:         !masterOn,
 		}, nil, func() {
 			val := pairingOn
-			if k.Switch(c, &val, desktopkit.SwitchProps{Label: d.tr("新设备配对与路径请求"), Disabled: l.showBusy() || !masterOn}).Changed() && !l.busy {
+			k.Switch(settingsValue(val, func(next bool) {
+				if l.busy {
+					return
+				}
+				val = next
 				v := val
 				cfg.Desktop.Notifications.DevicePairing = &v
-				*changed = true
-			}
-		})
-	})
+				save()
+			}), desktopkit.SwitchProps{Label: d.tr("新设备配对与路径请求"), Disabled: l.showBusy() || !masterOn})
+		}).Key("notif-device-pairing")
+	}).Key("notification-switches")
 
 	label := d.tr("状态未知")
 	tone := desktopkit.StatusNeutral
@@ -259,24 +270,24 @@ func (d *viewState) notificationSettingsContent(c *ui.Context, k desktopkit.Kit,
 	}
 
 	unsupported := s.status == "unsupported"
-	showPill := s.loaded || delayedActionBusy(c, now, s.firstReadAt, s.loading)
-	refreshBusy := delayedActionBusy(c, now, s.manualReadAt, s.loading)
-	openBusy := delayedActionBusy(c, now, s.openingAt, s.opening)
-	testBusy := delayedActionBusy(c, now, s.testingAt, s.testing)
+	showPill := s.loaded || d.delayedActionBusy(now, s.firstReadAt, s.loading)
+	refreshBusy := d.delayedActionBusy(now, s.manualReadAt, s.loading)
+	openBusy := d.delayedActionBusy(now, s.openingAt, s.opening)
+	testBusy := d.delayedActionBusy(now, s.testingAt, s.testing)
 
 	openVariant := desktopkit.Standard
 	if s.status == "denied" {
 		openVariant = desktopkit.Primary
 	}
 
-	k.SettingsGroup(c.Key("notification-permissions"), desktopkit.SettingsGroupProps{
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("系统通知权限"),
 		Footer: footer,
 		Trailing: func() {
 			if showPill {
-				settingsPill(c.Key("status-pill"), k, label, tone, true, false)
+				settingsPill(k, label, tone, true, false)
 			}
-			if k.Button(c.Key("refresh"), d.tr("刷新"), desktopkit.ButtonProps{
+			k.Button(d.tr("刷新"), desktopkit.ButtonProps{
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
@@ -284,39 +295,43 @@ func (d *viewState) notificationSettingsContent(c *ui.Context, k desktopkit.Kit,
 				Tooltip:  d.tr("刷新权限状态"),
 				Disabled: s.read == nil,
 				Busy:     refreshBusy,
-			}).Clicked() {
-				d.refreshNotificationPermission(now, now)
-			}
+			}).Key("refresh").OnClick(func() {
+				defer d.publishView()
+				clickTime := c.Now()
+				d.refreshNotificationPermission(clickTime, clickTime)
+			})
 		},
 	}, func() {
-		k.SettingsRow(c.Key("notif-open-settings"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("系统通知设置"),
 			Description: d.tr("前往系统设置管理本应用的通知权限与提醒方式。"),
 			Dim:         unsupported,
 		}, nil, func() {
-			if k.Button(c.Key("open-settings"), d.tr("打开系统设置"), desktopkit.ButtonProps{
+			k.Button(d.tr("打开系统设置"), desktopkit.ButtonProps{
 				Variant:  openVariant,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconSettings,
 				Disabled: unsupported || s.open == nil,
 				Busy:     openBusy,
-			}).Clicked() {
-				d.openNotificationSystemSettings(now)
-			}
-		})
-		k.SettingsRow(c.Key("notif-send-test"), desktopkit.SettingsRowProps{
+			}).Key("open-settings").OnClick(func() {
+				defer d.publishView()
+				d.openNotificationSystemSettings(c.Now())
+			})
+		}).Key("notif-open-settings")
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("测试通知"),
 			Description: d.tr("发送一条测试通知，验证通知送达或触发首次系统授权。"),
 			Dim:         unsupported,
 		}, nil, func() {
-			if k.Button(c.Key("test"), d.tr("发送测试通知"), desktopkit.ButtonProps{
+			k.Button(d.tr("发送测试通知"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconSend,
 				Disabled: unsupported || s.sendTest == nil,
 				Busy:     testBusy,
-			}).Clicked() {
-				d.sendTestNotification(now)
-			}
-		})
-	})
+			}).Key("test").OnClick(func() {
+				defer d.publishView()
+				d.sendTestNotification(c.Now())
+			})
+		}).Key("notif-send-test")
+	}).Key("notification-permissions")
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -18,11 +19,12 @@ import (
 )
 
 type qpPalette struct {
-	background, foreground, muted, quiet, border, primary, white ui.Color
-	suggestionHighlight, onAccent                                ui.Color
+	background, foreground, muted, quiet, border, primary, white s.Color
+	suggestionHighlight, onAccent                                s.Color
 }
 
-func (p *quickPanelState) palette(c *ui.Context) qpPalette {
+func (p *quickPanelState) palette() qpPalette {
+	c := ui.Current()
 	dark := c.Theme().Dark
 	if p.theme != "system" {
 		dark = p.theme == "dark"
@@ -49,351 +51,506 @@ func (p *quickPanelState) commandLabel() string {
 	}
 	return "Ctrl+"
 }
-func qpKeycap(c *ui.Context, text string, a qpPalette) {
-	ui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(4).Background(a.muted).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, text).Font("monospace").FontSize(10.5).TextColor(a.quiet).SingleLine()
+func qpKeycap(text string, a qpPalette) {
+	ui.Row().Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5, 0, 5), s.Radius(4), s.Background(a.muted), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text(text).Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(a.quiet), s.SingleLine(true))
 	})
 }
-func (p *quickPanelState) panel(c *ui.Context) {
-	p.renderPanel(c, nil)
+func (p *quickPanelState) panel() {
+	p.renderPanel(nil)
 }
 
-func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
-	p.panelInvalidate = c.Invalidate
-	a := p.palette(c)
+func (p *quickPanelState) renderPanel(win *mygo.Window) {
+	c := ui.Current()
+	a := p.palette()
 	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
-	k.Apply(c)
-	prevMeasure := p.measureText
-	p.measureText = c.MeasureText
-	defer func() { p.measureText = prevMeasure }()
-	if p.now.IsZero() {
-		p.now = c.Now()
-		p.previewDue = time.Time{}
-		p.pendingPreview = ""
-		p.schedulePreview()
-	}
-	p.tick(c)
-	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
-	windowchrome.DecorateFloatingRoot(win, c, root, a.border, k.Dark, false)
+	k.Apply()
+	p.bindPanel(win)
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
+	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, false)
 	root.Children(func() {
-		if !p.visible {
-			ui.Column(c).Fill().Gap(12).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, p.tr("面板已关闭")).FontSize(15 * zoomScale(p.textZoom))
-				if ui.Button(c, p.tr("重新唤起")).Clicked() {
+		ui.Show(func() bool { p.observePanel(); return p.visible }, func() {
+			p.searchRow(k, a)
+			p.historyRows(k, a)
+			p.panelFooter(k, a)
+		}, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(12), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+				ui.Text(p.tr("面板已关闭")).Style(s.FontSize(p.scaledPanelText(15)))
+				ui.Button(p.tr("重新唤起")).OnClick(func() {
 					p.visible = true
 					p.query = ""
 					p.kind = ""
 					p.chips = nil
 					p.applySearch()
-					p.update()
-				}
+				})
 			})
-			return
-		}
-		p.searchRow(c, k, a)
-		qpSlow := p.live.d.live.showForegroundLoading()
-		qpPending := !p.queryDue.IsZero() || (p.live.d.live.foregroundLoading)
-		scroll := k.Scroll(c.Key("history-scroll")).Grow(1).MinHeight(0)
-		viewport := scroll.Bounds()
-		p.listViewport = viewport
-		first, last := len(p.rows), -1
-		scroll.Children(func() {
-			body := ui.Column(c).FillWidth().Padding(6)
-			staleTarget := float32(1)
-			if qpSlow && len(p.rows) > 0 {
-				staleTarget = 0.76
-			}
-			staleA := body.AnimateTo("qp-stale-a", staleTarget, ui.Animation{
-				Duration:  140 * time.Millisecond,
-				Ease:      ui.EaseOut,
-				NonMotion: true,
-			})
-			if staleA < 0.999 {
-				body.Opacity(staleA)
-			}
-			// Pointer motion re-enables hover. A stationary pointer cannot undo a key.
-			x, y, over := body.PointerPosition()
-			if over && (!p.pointerKnown || x != p.pointerX || y != p.pointerY) {
-				p.keyboard = false
-				p.pointerKnown = true
-				p.pointerX = x
-				p.pointerY = y
-			}
-			body.Children(func() {
-				switch {
-				case len(p.rows) == 0 && qpPending:
-					p.anchor = ui.Rect{}
-					if qpSlow || !p.queryDue.IsZero() {
-						ui.Row(c.Key("qp-loading")).Padding(24).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Spinner(c.Key("spin")).Size(14, 14).TextColor(a.quiet).AccessHidden(true)
-							ui.Text(c, p.tr("正在搜索…")).FontSize(13 * zoomScale(p.textZoom)).TextColor(a.quiet)
-						})
-					}
-				case len(p.rows) == 0:
-					p.anchor = ui.Rect{}
-					p.emptyView(c, a)
-				case p.kind == "图片":
-					p.imageGrid(c, k, a)
-					first, last = p.gridTop*3, min(len(p.rows)-1, p.gridTop*3+p.imageGridVisibleRows()*3-1)
-				default:
-					for i, e := range p.rows {
-						row := p.resultRow(c.Key(e.id), k, a, i, e, qpPending).Bounds()
-						if row.H > 0 && viewport.H > 0 && row.Y < viewport.Y+viewport.H && row.Y+row.H > viewport.Y {
-							first, last = min(first, i), i
-						}
-					}
-				}
-			})
-		})
-		if p.queryDue.IsZero() && (p.kind == "图片" || len(p.rows) == 0 || viewport.H > 0) {
-			p.live.d.live.prefetchDetails(p.live.d, p.live.d.entries, first, last)
-		}
-		ui.Row(c).Height(34).Shrink(0).Padding(0, 10, 0, 12).BorderWidth(1, 0, 0, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(7).Children(func() {
-			ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
-			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom)).
-				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-			shortcut := "⏎"
-			if p.live.system == nil || !p.live.system.CanPaste {
-				shortcut = p.commandLabel() + "C"
-			}
-			qpKeycap(c, shortcut, a)
-			ui.Spacer(c)
-			sortByCreated := p.sortByCreatedAt()
-			sortTip := p.tr("排序：最近使用（点击切换为入库时间）")
-			if sortByCreated {
-				sortTip = p.tr("排序：入库时间（点击切换为最近使用）")
-			}
-			sortBtn := ui.ButtonBase(c.Key("sort-toggle")).Label(p.tr("排序方式")).Tooltip(sortTip).KeepFocus().Row().AlignItems(ui.Center).Justify(ui.Center).Padding(3, 5).Radius(5)
-			if sortByCreated {
-				sortBtn.Background(a.primary.Alpha(.14))
-			} else if sortBtn.Hovered() {
-				sortBtn.Background(a.muted)
-			}
-			sortBtn.Children(func() {
-				ink := a.quiet
-				if sortByCreated {
-					ink = a.primary
-				}
-				k.Icon(c.Key("ic"), desktopkit.IconSort, 13.5).TextColor(ink)
-			})
-			sortBtn.OnClick(func() {
-				p.toggleHistorySort()
-				p.input.Focus()
-			})
-			multiLabel := p.tr("多选")
-			if p.inMultiSelect() {
-				multiLabel = p.tr("退出多选")
-			}
-			multiBtn := ui.ButtonBase(c.Key("multi-toggle")).Label(multiLabel).KeepFocus().Row().Gap(4).AlignItems(ui.Center).Padding(2, 5).Radius(5)
-			if p.inMultiSelect() {
-				multiBtn.Background(a.primary.Alpha(.14))
-			} else if multiBtn.Hovered() {
-				multiBtn.Background(a.muted)
-			}
-			multiBtn.Children(func() {
-				ink := a.quiet
-				if p.inMultiSelect() {
-					ink = a.primary
-				}
-				ui.Text(c, multiLabel).FontSize(12 * zoomScale(p.textZoom)).TextColor(ink)
-			})
-			multiBtn.OnClick(func() {
-				if p.inMultiSelect() {
-					p.exitMultiSelect()
-				} else {
-					p.enterMultiSelect()
-				}
-				p.input.Focus()
-			})
-			b := ui.ButtonBase(c.Key("actions")).Label(p.tr("操作")).KeepFocus().Row().Gap(6).AlignItems(ui.Center)
-			b.Children(func() {
-				ui.Text(c, p.tr("操作")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-				hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
-
-				if hint != "" {
-					qpKeycap(c, hint, a)
-				}
-			})
-			b.OnClick(p.openActions)
 		})
 	})
-	p.syncFloatingAnchors()
-	// A pending timer can be created by an input action after the prior build.
-	if !p.queryDue.IsZero() {
-		c.After(max(time.Millisecond, p.queryDue.Sub(c.Now())))
-	}
-	if !p.previewDue.IsZero() {
-		c.After(max(time.Millisecond, p.previewDue.Sub(c.Now())))
-	}
-	if p.visible && p.telemetry != nil {
-		focused := false
-		if win != nil {
-			focused = win.IsFocused()
-		} else if p.nativeFocused != nil {
-			focused = p.nativeFocused()
-		}
-		p.telemetry.onFrame(focused, strings.TrimSpace(p.query) != "", p.favoriteOnly || p.kind != "" || len(p.chips) > 0)
+	p.recordPanelFrame(win)
+}
+
+func (p *quickPanelState) observePanel() { p.panelRevision().Get() }
+
+func (p *quickPanelState) scaledPanelText(size float32) func() float32 {
+	return func() float32 {
+		p.observePanel()
+		return size * zoomScale(p.textZoom)
 	}
 }
-func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette) {
-	qpSlow := p.live.d.live.showForegroundLoading()
-	qpPending := !p.queryDue.IsZero() || (p.live.d.live.foregroundLoading)
-	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
 
-	ui.Row(c).Height(48).Shrink(0).PaddingX(14).Gap(8).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(a.border).Children(func() {
-		if qpSlow {
-			ui.Spinner(c.Key("search-spin")).Size(16, 16).TextColor(a.primary).Shrink(0).AccessHidden(true)
-		} else {
-			k.Icon(c, desktopkit.IconSearch, 16).TextColor(a.foreground)
+func (p *quickPanelState) panelLoading() bool {
+	p.observePanel()
+	return p.live.d.live.showForegroundLoading()
+}
+
+func (p *quickPanelState) panelSearchPending() bool {
+	p.observePanel()
+	return !p.queryDue.IsZero() || p.live.d.live.foregroundLoading
+}
+
+type qpIndexedEntry struct {
+	index int
+	entry qpEntry
+}
+
+func (p *quickPanelState) historyRows(k desktopkit.Kit, a qpPalette) {
+	c := ui.Current()
+	offset := ui.NewScrollState()
+	elements := make(map[string]ui.Element)
+	rememberRow := func(id string, el ui.Element) {
+		elements[id] = el
+		ui.OnCleanup(func() {
+			if elements[id] == el {
+				delete(elements, id)
+			}
+		})
+	}
+	type projection struct {
+		first *qpEntry
+		size  int
+	}
+	rows := ui.NewMemo(func() projection {
+		p.observePanel()
+		if len(p.rows) == 0 {
+			return projection{}
 		}
-		for i, f := range p.chips {
-			b := ui.ButtonBase(c.Key(f.dimension + f.value)).Label(p.tr("移除 ") + p.filterLabel(f)).KeepFocus().Height(24).PaddingX(8).Radius(6).Background(a.muted).Shrink(0)
+		return projection{&p.rows[0], len(p.rows)}
+	})
+	// Keep a single source for the keyed list, including replacement at the same length.
+	rowsList := func() []qpIndexedEntry {
+		source := rows.Get()
+		items := make([]qpIndexedEntry, source.size)
+		for i, e := range p.rows {
+			items[i] = qpIndexedEntry{index: i, entry: e}
+		}
+		return items
+	}
+	stale := ui.NewMemo(p.panelSearchPending)
+	scroll := k.Scroll().Key("history-scroll").TrackScroll(offset).Style(s.Grow(1), s.MinHeight(0))
+	scroll.Children(func() {
+		opacity := ui.AnimateTo(func() float32 {
+			if p.panelLoading() && len(p.rows) > 0 {
+				return 0.76
+			}
+			return 1
+		}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
+		body := ui.Column().Style(s.Width(s.Fill), s.Padding(6), s.Opacity(opacity.Get))
+		body.Children(func() { p.renderPanelHistory(k, a, rowsList, stale.Get, rememberRow) })
+	})
+	type viewportChange struct {
+		revision uint64
+		viewport ui.Size
+		input    ui.Size
+		scroll   float32
+	}
+	viewport, input := scroll.Size(), p.input.Size()
+	postGeometry := false
+	ui.Watch(func() viewportChange {
+		return viewportChange{p.panelRevision().Get(), viewport.Get(), input.Get(), offset.Y()}
+	}, func(_, _ viewportChange) {
+		if postGeometry {
+			return
+		}
+		postGeometry = true
+		c.Post(func() {
+			postGeometry = false
+			if !scroll.Valid() || p.live == nil || !p.visible {
+				return
+			}
+			p.listViewport = scroll.Bounds()
+			p.searchInputBounds = p.input.Bounds()
+			p.syncPanelRows(elements)
+			p.withPanelTextMeasure(c, p.syncFloatingAnchors)
+		})
+	})
+}
+
+type panelHistoryMode int
+
+const (
+	panelHistoryEmpty panelHistoryMode = iota
+	panelHistoryPending
+	panelHistoryWaiting
+	panelHistoryGrid
+	panelHistoryList
+)
+
+func (p *quickPanelState) panelHistoryMode() panelHistoryMode {
+	p.observePanel()
+	if len(p.rows) > 0 {
+		if p.kind == "图片" {
+			return panelHistoryGrid
+		}
+		return panelHistoryList
+	}
+	if p.panelSearchPending() {
+		if p.panelLoading() || !p.queryDue.IsZero() {
+			return panelHistoryPending
+		}
+		return panelHistoryWaiting
+	}
+	return panelHistoryEmpty
+}
+
+func (p *quickPanelState) renderPanelHistory(k desktopkit.Kit, a qpPalette, rowsList func() []qpIndexedEntry, stale func() bool, rememberRow func(string, ui.Element)) {
+	ui.DynamicOn(p.panelHistoryMode, func(mode panelHistoryMode) {
+		switch mode {
+		case panelHistoryPending:
+			ui.Row().Key("qp-loading").Style(s.Padding(24), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Spinner().Key("spin").Style(s.Width(14), s.Height(14), s.TextColor(a.quiet)).AccessHidden(true)
+				ui.Text(p.tr("正在搜索…")).Style(s.FontSize(p.scaledPanelText(13)), s.TextColor(a.quiet))
+			})
+		case panelHistoryEmpty:
+			p.emptyView(a)
+		case panelHistoryGrid:
+			p.imageGrid(k, a, rememberRow)
+		case panelHistoryList:
+			ui.For(rowsList, func(item qpIndexedEntry) string { return item.entry.id }, func(item qpIndexedEntry) {
+				row := p.resultRow(k, a, item.index, item.entry, stale)
+				rememberRow(item.entry.id, row)
+			})
+		}
+	})
+}
+
+func (p *quickPanelState) syncPanelRows(elements map[string]ui.Element) {
+	p.anchor = ui.Rect{}
+	first, last := len(p.rows), -1
+	active := p.activeIndex()
+	for i, e := range p.rows {
+		el := elements[e.id]
+		if !el.Valid() {
+			continue
+		}
+		if i == p.selected && p.keyboard && p.revealSelection {
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			p.revealSelection = false
+		}
+		rect := el.Bounds()
+		if rect.H > 0 && p.listViewport.H > 0 && rect.Y < p.listViewport.Y+p.listViewport.H && rect.Y+rect.H > p.listViewport.Y {
+			first, last = min(first, i), i
+		}
+		if i == active && !p.suggestFocused {
+			p.anchor = p.clampedAnchor(rect, p.listViewport)
+		}
+	}
+	if p.kind == "图片" {
+		first, last = p.gridTop*3, min(len(p.rows)-1, p.gridTop*3+p.imageGridVisibleRows()*3-1)
+	}
+	if p.queryDue.IsZero() && (p.kind == "图片" || len(p.rows) == 0 || p.listViewport.H > 0) {
+		p.live.d.live.prefetchDetails(p.live.d, p.live.d.entries, first, last)
+	}
+}
+
+func (p *quickPanelState) withPanelTextMeasure(c *ui.Context, fn func()) {
+	prev := p.measureText
+	p.measureText = func(width float32, spans ...ui.Span) (float32, float32) {
+		layout := c.ShapeRichText(spans, s.Of(), width)
+		return layout.Width, layout.Height
+	}
+	defer func() { p.measureText = prev }()
+	fn()
+}
+
+func (p *quickPanelState) panelFooter(k desktopkit.Kit, a qpPalette) {
+	ui.Row().Style(s.Height(34), s.NoShrink(true), s.Padding(0, 10, 0, 12), s.BorderColor(a.border), s.Align(s.Center), s.Gap(7), s.BorderWidth(1, 0, 0, 0)).Children(func() {
+		ui.Row().Style(s.Width(16), s.Height(16), s.Radius(4), s.Background(a.foreground), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text("T").Style(s.FontSize(p.scaledPanelText(9)), s.TextColor(a.background))
+		})
+		ui.Text(func() string {
+			p.observePanel()
+			return p.pasteTargetLabel()
+		}).Style(s.FontSize(p.scaledPanelText(12)), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+		ui.DynamicOn(func() bool {
+			p.observePanel()
+			return p.live.system != nil && p.live.system.CanPaste
+		}, func(canPaste bool) {
+			shortcut := "⏎"
+			if !canPaste {
+				shortcut = p.commandLabel() + "C"
+			}
+			qpKeycap(shortcut, a)
+		})
+		ui.Spacer()
+		sortTip := func() string {
+			p.observePanel()
+			if p.sortByCreatedAt() {
+				return p.tr("排序：入库时间（点击切换为最近使用）")
+			}
+			return p.tr("排序：最近使用（点击切换为入库时间）")
+		}
+		sortBtn := ui.ButtonBase().Key("sort-toggle").Label(p.tr("排序方式")).Tooltip(sortTip).KeepFocus().
+			Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Justify(s.Center), s.Padding(3, 5), s.Radius(5), p.panelToggleStyle(a, p.sortByCreatedAt))
+		sortBtn.Children(func() {
+			k.Icon(desktopkit.IconSort, 13.5).Key("ic").Style(s.TextColor(p.panelToggleInk(a, p.sortByCreatedAt)))
+		})
+		sortBtn.OnClick(func() {
+			p.toggleHistorySort()
+			p.input.Focus()
+		})
+		multiLabel := func() string {
+			p.observePanel()
+			if p.inMultiSelect() {
+				return p.tr("退出多选")
+			}
+			return p.tr("多选")
+		}
+		multiBtn := ui.ButtonBase().Key("multi-toggle").Label(multiLabel).KeepFocus().
+			Style(s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.Padding(2, 5), s.Radius(5), p.panelToggleStyle(a, p.inMultiSelect))
+		multiBtn.Children(func() {
+			ui.Text(multiLabel).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(p.panelToggleInk(a, p.inMultiSelect)))
+		})
+		multiBtn.OnClick(func() {
+			if p.inMultiSelect() {
+				p.exitMultiSelect()
+			} else {
+				p.enterMultiSelect()
+			}
+			p.input.Focus()
+		})
+		b := ui.ButtonBase().Key("actions").Label(p.tr("操作")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center))
+		b.Children(func() {
+			ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+			hint := shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+			if hint != "" {
+				qpKeycap(hint, a)
+			}
+		})
+		b.OnClick(p.openActions)
+	})
+}
+
+func (p *quickPanelState) panelToggleStyle(a qpPalette, on func() bool) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		p.observePanel()
+		if on() {
+			return s.Background(a.primary.Alpha(.14))
+		}
+		return s.Hover(s.Background(a.muted))
+	})
+}
+
+func (p *quickPanelState) panelToggleInk(a qpPalette, on func() bool) func() s.Color {
+	return func() s.Color {
+		p.observePanel()
+		if on() {
+			return a.primary
+		}
+		return a.quiet
+	}
+}
+
+func (p *quickPanelState) searchRow(k desktopkit.Kit, a qpPalette) {
+	c := ui.Current()
+	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
+	ui.Row().Style(s.Height(48), s.NoShrink(true), s.Padding(0, 14, 0, 14), s.Gap(8), s.Align(s.Center), s.BorderColor(a.border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		ui.Show(p.panelLoading, func() {
+			ui.Spinner().Key("search-spin").Style(s.Width(16), s.Height(16), s.TextColor(a.primary), s.NoShrink(true)).AccessHidden(true)
+		}, func() {
+			k.Icon(desktopkit.IconSearch, 16).Style(s.TextColor(a.foreground))
+		})
+		ui.For(func() []qpFilter {
+			p.observePanel()
+			return p.chips
+		}, func(f qpFilter) string { return f.dimension + f.value }, func(f qpFilter) {
+			b := ui.ButtonBase().Key(f.dimension+f.value).Label(p.tr("移除 ")+p.filterLabel(f)).KeepFocus().
+				Style(s.Height(24), s.Padding(0, 8, 0, 8), s.Radius(6), s.Background(a.muted), s.NoShrink(true))
 			b.Children(func() {
-				ui.Text(c, p.filterLabel(f)).FontSize(12.5 * zoomScale(p.textZoom)).TextColor(a.primary).SingleLine()
+				ui.Text(p.filterLabel(f)).Style(s.FontSize(p.scaledPanelText(12.5)), s.TextColor(a.primary), s.SingleLine(true))
 			})
 			b.OnClick(func() {
-				p.chips = append(p.chips[:i], p.chips[i+1:]...)
+				p.chips = slices.DeleteFunc(p.chips, func(chip qpFilter) bool { return chip == f })
 				p.queryChanged()
-				p.suggestOpen = false
-				p.suggestFocused = false
+				p.suggestOpen, p.suggestFocused = false, false
 				p.input.Focus()
 			})
-		}
-		in := ui.TextInputBase(c.Key("search"), &p.query).Label(p.tr("搜索快捷面板")).Placeholder(p.tr("搜索，或输入 # 标签  / 类型  @ 设备  on: 时间")).PlaceholderColor(a.quiet).ReadOnly(p.menu != "").FontSize(15 * zoomScale(p.textZoom)).Height(32).Grow(1).MinWidth(0).AutoFocus()
-		p.searchInputBounds = in.Bounds()
-		p.queryStart, p.queryEnd = in.TextSelection()
-		in.Bind(&p.input).OnChange(func() {
-			if p.menu != "" {
-				return
-			}
-			if p.suppressSpaceText {
-				p.suppressSpaceText = false
-				if p.query != p.suppressSpaceQuery {
-					p.query = p.suppressSpaceQuery
-					p.update()
-					return
-				}
-			}
-			p.queryStart = len([]rune(p.query))
-			p.queryEnd = p.queryStart
-			p.queryChanged()
 		})
-		in.ObserveInput(func(ev ui.InputEvent) {
-			if !p.visible {
-				return
-			}
-			switch ev.Kind {
-			case ui.InputCompose:
-				p.composing = ev.Text != ""
-			case ui.InputText:
-				p.composing = false
-			case ui.InputKeyDown:
-				if ev.Key == ui.KeyEscape {
-					p.composing = false
+		in := p.panelSearchInput(c, a)
+		p.bindKeys(in)
+		hasFilter := func() bool { p.observePanel(); return p.hasActiveFilter() }
+		ui.Show(hasFilter, func() {
+			opacity := ui.AnimateTo(func() float32 {
+				if p.panelSearchPending() {
+					return .45
 				}
-			}
-		})
-		in.HandleInput(func(ev ui.InputEvent) bool {
-			if !p.visible {
-				return false
-			}
-			switch ev.Kind {
-			case ui.InputKeyUp:
-				if ev.Key == ui.KeySpace {
-					p.suppressSpaceText = false
-				}
-				return false
-			case ui.InputKeyDown:
-				p.suppressSpaceText = false
-				if p.menu != "" || p.composing || ev.Repeat {
-					return false
-				}
-				if ev.Mods == ui.Alt && ev.Key == ui.KeyS && p.inMultiSelect() && len(p.suggestions()) == 0 {
-					p.cycleMergeSeparator()
-					return true
-				}
-				if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 {
-					if ev.Mods == ui.Shift || (ev.Mods == 0 && p.queryStart == p.queryEnd && p.canSpaceToggleMulti()) {
-						if e := p.active(); e != nil {
-							p.suppressSpaceText = true
-							p.suppressSpaceQuery = p.query
-							p.toggleMultiSelect(*e)
-							return true
-						}
-						if ev.Mods == ui.Shift {
-							p.suppressSpaceText = true
-							p.suppressSpaceQuery = p.query
-							return true
-						}
-					}
-				}
-			}
-			return false
-		})
-		p.bindKeys(c, in)
-		if p.hasActiveFilter() {
-			cnt := ui.Text(c.Key("qp-count"), func() string {
+				return 1
+			}, ui.Animation{Duration: 140 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true})
+			ui.Text(func() string {
+				p.observePanel()
 				if len(p.suggestions()) > 0 {
 					return fmt.Sprintf(p.tr("%d 条文字匹配"), len(p.rows))
 				}
 				return fmt.Sprintf(p.tr("%d 条"), len(p.rows))
-			}()).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0)
-			cntTarget := float32(1)
-			if qpPending {
-				cntTarget = 0.45
-			}
-			cntA := cnt.AnimateTo("qp-cnt-a", cntTarget, ui.Animation{
-				Duration:  140 * time.Millisecond,
-				Ease:      ui.EaseOut,
-				NonMotion: true,
-			})
-			if cntA < 0.999 {
-				cnt.Opacity(cntA)
-			}
-		}
-		favHint := shortcutHint(overrides, desktopkeys.PanelFavoritesFilter)
-		favTip := p.tr("仅看已收藏")
-		if favHint != "" {
-			favTip += " (" + favHint + ")"
-		}
-		favBtn := ui.ButtonBase(c.Key("favorites-toggle")).Label(p.tr("仅看已收藏")).Tooltip(favTip).KeepFocus().Height(24).Radius(6).PaddingX(6).Row().Gap(4).AlignItems(ui.Center).Shrink(0)
-		starInk := a.quiet
-		if p.favoriteOnly {
-			starInk = p.colors.Color(c.Theme().Dark, "status-yellow-text")
-			favBtn.Background(a.muted)
-		} else if favBtn.Hovered() {
-			favBtn.Background(a.muted)
-		}
-		favBtn.Children(func() {
-			ui.Text(c, "★").FontSize(12.5 * zoomScale(p.textZoom)).TextColor(starInk).SingleLine()
-			if p.favoriteOnly {
-				ui.Text(c, p.tr("已收藏")).FontSize(11.5 * zoomScale(p.textZoom)).FontWeight(600).TextColor(a.foreground).SingleLine()
-			}
+			}).Key("qp-count").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.NoShrink(true), s.Opacity(opacity.Get))
 		})
-		favBtn.OnClick(func() { p.toggleFavoriteFilter(); p.input.Focus() })
+		p.renderPanelFavoriteFilter(k, a, overrides)
 
-		b := ui.ButtonBase(c.Key("type")).Label(p.tr("切换类型")).KeepFocus().Row().Gap(6).AlignItems(ui.Center).Shrink(0)
+		b := ui.ButtonBase().Key("type").Label(p.tr("切换类型")).KeepFocus().Style(s.Direction(s.Horizontal), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
 		b.Children(func() {
-			label := p.kind
-			if label == "" {
-				label = p.tr("全部")
-			}
-			ui.Text(c, p.tr(label)).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-			qpKeycap(c, "⇥", a)
+			ui.Text(func() string {
+				p.observePanel()
+				if p.kind == "" {
+					return p.tr("全部")
+				}
+				return p.tr(p.kind)
+			}).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+			qpKeycap("⇥", a)
 		})
 		b.OnClick(func() { p.tab(false); p.input.Focus() })
-		if p.hasActiveFilter() {
-			ui.ButtonBase(c.Key("clear")).Label(p.tr("清空")).KeepFocus().Size(18, 18).Children(func() { ui.Text(c, "×").FontSize(16 * zoomScale(p.textZoom)).TextColor(a.quiet) }).OnClick(func() { p.clear(); p.input.Focus() })
-		}
-		k.TopHairlineProgress(c.Key("qp-progress"), qpSlow || !p.queryDue.IsZero())
+		ui.Show(hasFilter, func() {
+			ui.ButtonBase().Key("clear").Label(p.tr("清空")).KeepFocus().Style(s.Width(18), s.Height(18)).Children(func() {
+				ui.Text("×").Style(s.FontSize(p.scaledPanelText(16)), s.TextColor(a.quiet))
+			}).OnClick(func() { p.clear(); p.input.Focus() })
+		})
+		ui.Show(func() bool { return p.panelLoading() || !p.queryDue.IsZero() }, func() {
+			k.TopHairlineProgress(true)
+		})
 	})
 }
-func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
-	type binding struct {
-		mods ui.Modifiers
-		key  ui.Key
+
+func (p *quickPanelState) panelSearchInput(c *ui.Context, a qpPalette) *ui.TextInputElement {
+	in := ui.TextInputBase(p.queryText).Placeholder(p.tr("搜索，或输入 # 标签  / 类型  @ 设备  on: 时间")).
+		ReadOnly(func() bool { p.observePanel(); return p.menu != "" })
+	in.Key("search").Label(p.tr("搜索快捷面板")).Style(s.PlaceholderColor(a.quiet), s.FontSize(p.scaledPanelText(15)), s.Height(32), s.Grow(1), s.MinWidth(0)).Ref(&p.input).AutoFocus()
+	in.OnChange(func() {
+		if p.menu != "" {
+			return
+		}
+		p.query = p.queryText.Peek()
+		if p.suppressSpaceText {
+			p.suppressSpaceText = false
+			if p.query != p.suppressSpaceQuery {
+				p.query = p.suppressSpaceQuery
+				p.queryText.Set(p.query)
+				p.update()
+				return
+			}
+		}
+		p.queryStart, p.queryEnd = in.TextSelection()
+		p.queryChanged()
+	})
+	in.ObserveInput(func(ev ui.InputEvent) {
+		if !p.visible {
+			return
+		}
+		switch ev.Kind {
+		case ui.InputCompose:
+			p.composing = ev.Text != ""
+		case ui.InputText:
+			p.composing = false
+		case ui.InputKeyDown:
+			if ev.Key == ui.KeyEscape {
+				p.composing = false
+			}
+		}
+	})
+	in.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind != ui.PointerRelease {
+			return
+		}
+		c.Post(func() {
+			if !in.Valid() {
+				return
+			}
+			start, end := in.TextSelection()
+			if start != p.queryStart || end != p.queryEnd {
+				p.queryStart, p.queryEnd = start, end
+				p.update()
+			}
+		})
+	})
+	in.OnKeyUp(func(ev ui.KeyEvent) bool {
+		if ev.Key == ui.KeySpace {
+			p.suppressSpaceText = false
+		}
+		return false
+	})
+	in.OnKey(func(ev ui.KeyEvent) bool {
+		return p.handlePanelSearchKey(in, ev)
+	})
+	return in
+}
+
+func (p *quickPanelState) handlePanelSearchKey(in *ui.TextInputElement, ev ui.KeyEvent) bool {
+	if !p.visible {
+		return false
 	}
-	handlers := map[binding]func(){}
+	p.suppressSpaceText = false
+	if p.menu != "" || p.composing || ev.Repeat {
+		return false
+	}
+	p.queryStart, p.queryEnd = in.TextSelection()
+	if ev.Mods == ui.Alt && ev.Key == ui.KeyS && p.inMultiSelect() && len(p.suggestions()) == 0 {
+		p.cycleMergeSeparator()
+		return true
+	}
+	if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 {
+		if ev.Mods == ui.Shift || (ev.Mods == 0 && p.queryStart == p.queryEnd && p.canSpaceToggleMulti()) {
+			if e := p.active(); e != nil {
+				p.suppressSpaceText = true
+				p.suppressSpaceQuery = p.query
+				p.toggleMultiSelect(*e)
+				return true
+			}
+			if ev.Mods == ui.Shift {
+				p.suppressSpaceText = true
+				p.suppressSpaceQuery = p.query
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (p *quickPanelState) renderPanelFavoriteFilter(k desktopkit.Kit, a qpPalette, overrides map[string][]string) {
+	favHint := shortcutHint(overrides, desktopkeys.PanelFavoritesFilter)
+	favTip := p.tr("仅看已收藏")
+	if favHint != "" {
+		favTip += " (" + favHint + ")"
+	}
+	favoriteOnly := func() bool { p.observePanel(); return p.favoriteOnly }
+	favBtn := ui.ButtonBase().Key("favorites-toggle").Label(p.tr("仅看已收藏")).Tooltip(favTip).KeepFocus().Style(s.Height(24), s.Radius(6), s.Padding(0, 6), s.Direction(s.Horizontal), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.Hover(s.Background(a.muted)), s.Dynamic(func() s.Attr {
+		if favoriteOnly() {
+			return s.Background(a.muted)
+		}
+		return s.Of()
+	}))
+	favBtn.Children(func() {
+		ui.Text("★").Style(s.FontSize(p.scaledPanelText(12.5)), s.TextColor(func() s.Color {
+			if favoriteOnly() {
+				return k.Color("status-yellow-text")
+			}
+			return a.quiet
+		}), s.SingleLine(true))
+		ui.Show(favoriteOnly, func() {
+			ui.Text(p.tr("已收藏")).Style(s.FontSize(p.scaledPanelText(11.5)), s.FontWeight(600), s.TextColor(a.foreground), s.SingleLine(true))
+		})
+	})
+	favBtn.OnClick(func() { p.toggleFavoriteFilter(); p.input.Focus() })
+}
+
+func (p *quickPanelState) bindKeys(in *ui.TextInputElement) {
+	handlers := make(map[shortcutStroke]func())
 	overrides := p.live.d.live.config.Config.Desktop.Shortcuts
 
 	commands := shortcutCommands(overrides, map[string]func(){
@@ -413,199 +570,241 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 	menuCommands := shortcutCommands(overrides, map[string]func(){
 		desktopkeys.PanelActions: p.openActions,
 	})
-	bind := func(mods ui.Modifiers, key ui.Key, fn func()) { handlers[binding{mods, key}] = fn }
+	bind := func(mods ui.Modifiers, key ui.Key, fn func()) { handlers[shortcutStroke{mods, key}] = fn }
 	command := ui.Cmd
 	if runtime.GOOS != "darwin" {
 		command = ui.Ctrl
 	}
-	enter := func(plain, keep bool) {
-		if p.menu != "" && !plain && !keep {
-			rows := p.actions()
-			if len(rows) > p.cursor && rows[p.cursor].enabled {
-				p.runAction(rows[p.cursor].id)
-			}
-			return
-		}
-		if options := p.suggestions(); len(options) > 0 && !plain && !keep {
-			at := 0
-			if p.suggestFocused && p.suggestCursor >= 0 && p.suggestCursor < len(options) {
-				at = p.suggestCursor
-			}
-			p.accept(options[at])
-			return
-		}
-		if len(p.rows) == 0 && !plain && !keep && !p.inMultiSelect() {
-			options := p.relaxations()
-			if len(options) > 0 {
-				p.relax(options[min(p.relaxCursor, len(options)-1)].dimension)
-			}
-			return
-		}
-		if p.inMultiSelect() {
-			p.menu = ""
-			if plain && !keep {
-				p.startFloatingStack()
-				return
-			}
-			p.mergeAndApply(true, keep)
-			return
-		}
-		p.menu = ""
-		p.restore(true, plain, keep)
-	}
-	stepGridHorizontal := func(right bool) {
-		if p.kind != "图片" || p.menu != "" || len(p.rows) == 0 {
-			return
-		}
-		at := p.selected
-		if !right && at%3 > 0 {
-			at--
-		}
-		if right && at%3 < 2 {
-			at++
-		}
-		p.listBrowsing = true
-		p.selectRow(at)
-	}
-	selStart, selEnd := in.TextSelection()
 	in.OnTextKey(func(key ui.TextKey) bool {
-		if !p.visible {
-			return false
+		return p.handlePanelTextKey(in, key, command, handlers, commands, menuCommands)
+	})
+	p.bindPanelNavigation(command, bind)
+	p.bindPanelActions(command, bind)
+	ui.Shortcut(command, ui.KeyQ, func() {
+		p.invalidateMerge()
+		if p.live.system != nil {
+			p.live.system.Dismiss(true)
 		}
-		p.query = key.Text()
-		p.queryStart, p.queryEnd = selStart, selEnd
-		before := p.query
+		p.visible = false
+		p.update()
+	})
+}
 
-		// When the action menu is open, handle menu navigation and lock the
-		// search box so stray character keys never wipe out the menu.
-		if p.menu != "" {
-			if p.keySequence.take(shortcutStroke{key.Mods, key.Key}, menuCommands) {
-				p.update()
-				return true
-			}
-			switch {
-			case key.Mods == 0 && key.Key == ui.KeyEscape:
-				p.escape()
-			case (key.Mods == 0 && key.Key == ui.KeyUp) || (key.Mods == ui.Ctrl && key.Key == ui.KeyP):
-				p.navigate(false)
-			case (key.Mods == 0 && key.Key == ui.KeyDown) || (key.Mods == ui.Ctrl && key.Key == ui.KeyN):
-				p.navigate(true)
-			case key.Mods == 0 && key.Key == ui.KeyEnter:
-				enter(false, false)
-			case key.Mods == command && key.Key == ui.KeyQ:
-				p.invalidateMerge()
-				if p.live.system != nil {
-					p.live.system.Dismiss(true)
-				}
-				p.visible = false
-				p.update()
-			}
+func (p *quickPanelState) activatePanelSelection(plain, keep bool) {
+	if p.menu != "" && !plain && !keep {
+		rows := p.actions()
+		if len(rows) > p.cursor && rows[p.cursor].enabled {
+			p.runAction(rows[p.cursor].id)
+		}
+		return
+	}
+	if options := p.suggestions(); len(options) > 0 && !plain && !keep {
+		at := 0
+		if p.suggestFocused && p.suggestCursor >= 0 && p.suggestCursor < len(options) {
+			at = p.suggestCursor
+		}
+		p.accept(options[at])
+		return
+	}
+	if len(p.rows) == 0 && !plain && !keep && !p.inMultiSelect() {
+		options := p.relaxations()
+		if len(options) > 0 {
+			p.relax(options[min(p.relaxCursor, len(options)-1)].dimension)
+		}
+		return
+	}
+	if p.inMultiSelect() {
+		p.menu = ""
+		if plain && !keep {
+			p.startFloatingStack()
+			return
+		}
+		p.mergeAndApply(true, keep)
+		return
+	}
+	p.menu = ""
+	p.restore(true, plain, keep)
+}
+
+func (p *quickPanelState) stepPanelImageColumn(right bool) {
+	if p.kind != "图片" || p.menu != "" || len(p.rows) == 0 {
+		return
+	}
+	at := p.selected
+	if !right && at%3 > 0 {
+		at--
+	}
+	if right && at%3 < 2 {
+		at++
+	}
+	p.listBrowsing = true
+	p.selectRow(at)
+}
+
+func (p *quickPanelState) handlePanelMenuKey(key ui.TextKey, command ui.Modifiers, menuCommands []shortcutCommand) {
+	if p.keySequence.take(shortcutStroke{key.Mods, key.Key}, menuCommands) {
+		p.update()
+		return
+	}
+	switch {
+	case key.Mods == 0 && key.Key == ui.KeyEscape:
+		p.escape()
+	case (key.Mods == 0 && key.Key == ui.KeyUp) || (key.Mods == ui.Ctrl && key.Key == ui.KeyP):
+		p.navigate(false)
+	case (key.Mods == 0 && key.Key == ui.KeyDown) || (key.Mods == ui.Ctrl && key.Key == ui.KeyN):
+		p.navigate(true)
+	case key.Mods == 0 && key.Key == ui.KeyEnter:
+		p.activatePanelSelection(false, false)
+	case key.Mods == command && key.Key == ui.KeyQ:
+		p.invalidateMerge()
+		if p.live.system != nil {
+			p.live.system.Dismiss(true)
+		}
+		p.visible = false
+		p.update()
+	}
+}
+
+func (p *quickPanelState) handlePanelEmptyQueryKey(key ui.TextKey, command ui.Modifiers) bool {
+	switch {
+	case key.Mods == 0 && key.Key == ui.KeyBackspace:
+		return p.removePanelFilterWithBackspace()
+	case key.Mods == command && key.Key == ui.KeyV:
+		if p.inMultiSelect() {
+			p.mergeAndApply(true, false)
 			return true
 		}
-
-		// Live query-dependent shortcuts evaluated against current key.Text().
-		if before == "" {
-			switch {
-			case key.Mods == 0 && key.Key == ui.KeyBackspace:
-				if len(p.chips) > 0 {
-					p.chips = p.chips[:len(p.chips)-1]
-					p.queryChanged()
-					p.suggestOpen = false
-					p.suggestFocused = false
-					p.update()
-					return true
-				}
-				if p.kind != "" {
-					p.kind = ""
-					p.queryChanged()
-					p.suggestOpen = false
-					p.suggestFocused = false
-					p.update()
-					return true
-				}
-				if p.favoriteOnly {
-					p.favoriteOnly = false
-					p.queryDue = time.Time{}
-					p.applySearch()
-					p.update()
-					return true
-				}
-			case key.Mods == command && key.Key == ui.KeyV:
-				if p.inMultiSelect() {
-					p.mergeAndApply(true, false)
-					return true
-				}
-				p.restore(true, false, false)
-				p.update()
-				return true
-			case key.Mods == (command|ui.Shift) && key.Key == ui.KeyV:
-				if p.inMultiSelect() {
-					p.mergeAndApply(true, false)
-					return true
-				}
-				p.restore(true, true, false)
-				p.update()
-				return true
-			case key.Mods == 0 && key.Key == ui.KeyHome:
-				if len(p.rows) > 0 {
-					p.listBrowsing = true
-					p.selectRow(0)
-					return true
-				}
-			case key.Mods == 0 && key.Key == ui.KeyEnd:
-				if len(p.rows) > 0 {
-					p.listBrowsing = true
-					p.selectRow(len(p.rows) - 1)
-					return true
-				}
-			case key.Mods == 0 && (key.Key == ui.KeyLeft || key.Key == ui.KeyRight) && p.kind == "图片":
-				stepGridHorizontal(key.Key == ui.KeyRight)
-				return true
-			}
-		}
-		if p.inMultiSelect() && selStart == selEnd && (before == "" || p.listBrowsing) && len(p.suggestions()) == 0 {
-			if (key.Mods == command || key.Mods == (command|ui.Shift)) && key.Key == ui.KeyV {
-				p.mergeAndApply(true, false)
-				return true
-			}
-		}
-		if key.Mods == command && key.Key == ui.KeyC {
-			if selStart == selEnd {
-				if p.inMultiSelect() {
-					p.mergeAndApply(false, false)
-					return true
-				}
-				p.restore(false, false, false)
-				p.update()
-				return true
-			}
-			return false
-		}
-		if key.Mods == command && key.Key == ui.Key0 {
-			if p.toggleImageActualSize() {
-				return true
-			}
-			if runtime.GOOS == "linux" {
-				p.selectAndPaste(9, false)
-				return true
-			}
-		}
-
-		taken := p.keySequence.take(shortcutStroke{key.Mods, key.Key}, commands)
-		if !taken {
-			fn := handlers[binding{key.Mods, key.Key}]
-			if fn == nil {
-				p.listBrowsing = false
-				return false
-			}
-			fn()
-		}
-		if before != p.query {
-			key.SetText(p.query)
-		}
+		p.restore(true, false, false)
 		p.update()
 		return true
-	})
+	case key.Mods == (command|ui.Shift) && key.Key == ui.KeyV:
+		if p.inMultiSelect() {
+			p.mergeAndApply(true, false)
+			return true
+		}
+		p.restore(true, true, false)
+		p.update()
+		return true
+	case key.Mods == 0 && key.Key == ui.KeyHome:
+		if len(p.rows) > 0 {
+			p.listBrowsing = true
+			p.selectRow(0)
+			return true
+		}
+	case key.Mods == 0 && key.Key == ui.KeyEnd:
+		if len(p.rows) > 0 {
+			p.listBrowsing = true
+			p.selectRow(len(p.rows) - 1)
+			return true
+		}
+	case key.Mods == 0 && (key.Key == ui.KeyLeft || key.Key == ui.KeyRight) && p.kind == "图片":
+		p.stepPanelImageColumn(key.Key == ui.KeyRight)
+		return true
+	}
+	return false
+}
+
+func (p *quickPanelState) removePanelFilterWithBackspace() bool {
+	if len(p.chips) > 0 {
+		p.chips = p.chips[:len(p.chips)-1]
+		p.queryChanged()
+		p.suggestOpen = false
+		p.suggestFocused = false
+		p.update()
+		return true
+	}
+	if p.kind != "" {
+		p.kind = ""
+		p.queryChanged()
+		p.suggestOpen = false
+		p.suggestFocused = false
+		p.update()
+		return true
+	}
+	if p.favoriteOnly {
+		p.favoriteOnly = false
+		p.queryDue = time.Time{}
+		p.applySearch()
+		p.update()
+		return true
+	}
+	return false
+}
+
+func (p *quickPanelState) handlePanelEditingShortcut(key ui.TextKey, command ui.Modifiers, emptySelection, emptyQuery bool) (handled, intercept bool) {
+	if p.inMultiSelect() && emptySelection && (emptyQuery || p.listBrowsing) && len(p.suggestions()) == 0 {
+		if (key.Mods == command || key.Mods == (command|ui.Shift)) && key.Key == ui.KeyV {
+			p.mergeAndApply(true, false)
+			return true, true
+		}
+	}
+	if key.Mods == command && key.Key == ui.KeyC {
+		if emptySelection {
+			if p.inMultiSelect() {
+				p.mergeAndApply(false, false)
+				return true, true
+			}
+			p.restore(false, false, false)
+			p.update()
+			return true, true
+		}
+		return false, true
+	}
+	if key.Mods == command && key.Key == ui.Key0 {
+		if p.toggleImageActualSize() {
+			return true, true
+		}
+		if runtime.GOOS == "linux" {
+			p.selectAndPaste(9, false)
+			return true, true
+		}
+	}
+	return false, false
+}
+
+func (p *quickPanelState) handlePanelTextKey(in *ui.TextInputElement, key ui.TextKey, command ui.Modifiers, handlers map[shortcutStroke]func(), commands, menuCommands []shortcutCommand) bool {
+	if !p.visible {
+		return false
+	}
+	p.query = key.Text()
+	selStart, selEnd := in.TextSelection()
+	p.queryStart, p.queryEnd = selStart, selEnd
+	before := p.query
+
+	// When the action menu is open, handle menu navigation and lock the
+	// search box so stray character keys never wipe out the menu.
+	if p.menu != "" {
+		p.handlePanelMenuKey(key, command, menuCommands)
+		return true
+	}
+
+	// Live query-dependent shortcuts evaluated against current key.Text().
+	if before == "" {
+		if p.handlePanelEmptyQueryKey(key, command) {
+			return true
+		}
+	}
+	if handled, intercept := p.handlePanelEditingShortcut(key, command, selStart == selEnd, before == ""); intercept {
+		return handled
+	}
+
+	taken := p.keySequence.take(shortcutStroke{key.Mods, key.Key}, commands)
+	if !taken {
+		fn := handlers[shortcutStroke{key.Mods, key.Key}]
+		if fn == nil {
+			p.listBrowsing = false
+			return false
+		}
+		fn()
+	}
+	if before != p.query {
+		key.SetText(p.query)
+	}
+	p.update()
+	return true
+}
+
+func (p *quickPanelState) bindPanelNavigation(command ui.Modifiers, bind func(ui.Modifiers, ui.Key, func())) {
 	bind(0, ui.KeyEscape, p.escape)
 	bind(0, ui.KeyTab, func() { p.tab(false) })
 	bind(ui.Shift, ui.KeyTab, func() { p.tab(true) })
@@ -658,8 +857,8 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 			p.selectRow(len(p.rows) - 1)
 		}
 	})
-	bind(ui.Alt, ui.KeyLeft, func() { stepGridHorizontal(false) })
-	bind(ui.Alt, ui.KeyRight, func() { stepGridHorizontal(true) })
+	bind(ui.Alt, ui.KeyLeft, func() { p.stepPanelImageColumn(false) })
+	bind(ui.Alt, ui.KeyRight, func() { p.stepPanelImageColumn(true) })
 	bind(ui.Alt, ui.KeyUp, func() { p.scrollPreview(-120) })
 	bind(ui.Alt, ui.KeyDown, func() { p.scrollPreview(120) })
 	bind(ui.Shift, ui.KeyPageUp, func() { p.scrollPreview(-220) })
@@ -667,14 +866,17 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 	bind(ui.Ctrl, ui.KeySpace, p.togglePreviewNow)
 	bind(ui.Alt, ui.KeySpace, p.togglePreviewNow)
 	bind(ui.Alt, ui.Key0, func() { p.toggleImageActualSize() })
-	bind(0, ui.KeyEnter, func() { enter(false, false) })
-	bind(ui.Shift, ui.KeyEnter, func() { enter(true, false) })
-	bind(command, ui.KeyEnter, func() { enter(false, true) })
-	bind(command|ui.Shift, ui.KeyEnter, func() { enter(false, true) })
+	bind(0, ui.KeyEnter, func() { p.activatePanelSelection(false, false) })
+	bind(ui.Shift, ui.KeyEnter, func() { p.activatePanelSelection(true, false) })
+	bind(command, ui.KeyEnter, func() { p.activatePanelSelection(false, true) })
+	bind(command|ui.Shift, ui.KeyEnter, func() { p.activatePanelSelection(false, true) })
+}
+
+func (p *quickPanelState) bindPanelActions(command ui.Modifiers, bind func(ui.Modifiers, ui.Key, func())) {
 	bind(command|ui.Shift, ui.KeyBackspace, func() { p.runAction("delete") })
 	if runtime.GOOS == "linux" {
 		bind(ui.Alt, ui.KeyBackspace, func() { p.runAction("delete") })
-		bind(ui.Alt, ui.KeyEnter, func() { enter(true, false) })
+		bind(ui.Alt, ui.KeyEnter, func() { p.activatePanelSelection(true, false) })
 		for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9, ui.Key0} {
 			idx := i
 			bind(command|ui.Alt, key, func() { p.selectAndPaste(idx, true) })
@@ -708,14 +910,6 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 			})
 		}
 	}
-	c.OnWindowShortcut(command, ui.KeyQ, func() {
-		p.invalidateMerge()
-		if p.live.system != nil {
-			p.live.system.Dismiss(true)
-		}
-		p.visible = false
-		p.update()
-	})
 }
 
 func (p *quickPanelState) imageGridVisibleRows() int {
@@ -766,8 +960,8 @@ func (p *quickPanelState) syncFloatingAnchors() {
 	}
 }
 
-func (p *quickPanelState) suggestView(c *ui.Context) {
-	p.renderSuggestions(c, nil)
+func (p *quickPanelState) suggestView() {
+	p.renderSuggestions(nil)
 }
 
 var qpSuggestDimensionLabels = map[string]string{
@@ -779,141 +973,197 @@ var qpSuggestDimensionLabels = map[string]string{
 	"extension": "扩展名",
 }
 
-func (p *quickPanelState) renderSuggestions(c *ui.Context, win *mygo.Window) {
-	p.suggestInvalidate = c.Invalidate
-	a := p.palette(c)
+func (p *quickPanelState) renderSuggestions(win *mygo.Window) {
+	c := ui.Current()
+	a := p.palette()
 	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
-	k.Apply(c)
-	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
-	windowchrome.DecorateFloatingRoot(win, c, root, a.border, k.Dark, true)
+	k.Apply()
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
+	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, true)
 	root.Children(func() {
-		if p.menu != "" {
-			return
-		}
-		options := p.suggestions()
-		if len(options) == 0 {
-			return
-		}
-		textScale := zoomScale(p.textZoom)
-		rowH := float32(qpSuggestRowHeight) * max(float32(1), textScale)
-		headerH := float32(qpSuggestHeaderHeight) * max(float32(1), textScale)
-		cursor := 0
-		if p.suggestFocused && p.suggestCursor >= 0 && p.suggestCursor < len(options) {
-			cursor = p.suggestCursor
-		}
-		start := max(0, min(cursor-qpSuggestMaxVisible+1, max(0, len(options)-qpSuggestMaxVisible)))
-		end := min(len(options), start+qpSuggestMaxVisible)
-		hidden := len(options) - end
-
-		ui.Column(c.Key("suggest-flyout-body")).Fill().Padding(qpSuggestPad).Gap(qpSuggestRowGap).Children(func() {
-			ui.Row(c.Key("suggest-heading")).Height(headerH).PaddingX(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c, p.tr("建议")).FontSize(11 * textScale).Bold().TextColor(a.quiet)
-				ui.Spacer(c)
-				ui.Text(c, "↑↓ · ⏎/⇥").FontSize(11 * textScale).TextColor(a.quiet)
-			})
-			if p.suggestBelow {
-				// Downward fallback flyout: render top-to-bottom so index 0 stays closest to the search input above.
-				for i := start; i < end; i++ {
-					p.renderSuggestionRow(c, a, options[i], i, i == cursor, rowH, textScale)
-				}
-				p.renderSuggestionMore(c, a, hidden, textScale)
-			} else {
-				// Default upward flyout: render bottom-up so index 0 sits at the bottom closest to the search input.
-				p.renderSuggestionMore(c, a, hidden, textScale)
-				for i := end - 1; i >= start; i-- {
-					p.renderSuggestionRow(c, a, options[i], i, i == cursor, rowH, textScale)
-				}
+		options := func() []qpFilter {
+			p.observePanel()
+			if p.menu != "" {
+				return nil
 			}
+			return p.suggestions()
+		}
+		cursor := ui.NewMemo(func() int {
+			n := len(options())
+			if p.suggestFocused && p.suggestCursor >= 0 && p.suggestCursor < n {
+				return p.suggestCursor
+			}
+			return 0
+		})
+		ui.Show(func() bool { return len(options()) > 0 }, func() {
+			ui.Column().Key("suggest-flyout-body").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(qpSuggestPad), s.Gap(qpSuggestRowGap)).Children(func() {
+				ui.Row().Key("suggest-heading").Style(s.Height(func() float32 {
+					p.observePanel()
+					return qpSuggestHeaderHeight * max(1, zoomScale(p.textZoom))
+				}), s.Padding(0, 8, 0, 8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					ui.Text(p.tr("建议")).Style(s.FontSize(p.scaledPanelText(11)), s.FontWeight(s.Bold), s.TextColor(a.quiet))
+					ui.Spacer()
+					ui.Text("↑↓ · ⏎/⇥").Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
+				})
+				ui.For(func() []panelSuggestionItem {
+					return p.visibleSuggestionItems(options(), cursor.Get())
+				}, func(item panelSuggestionItem) string {
+					if item.hidden > 0 {
+						return "suggest-more"
+					}
+					return item.filter.dimension + "/" + item.filter.value
+				}, func(item panelSuggestionItem) {
+					if item.hidden > 0 {
+						p.renderSuggestionMore(a, item.hidden)
+						return
+					}
+					p.renderSuggestionRow(a, item.filter, item.index, func() bool { return cursor.Get() == item.index })
+				})
+			})
 		})
 	})
 }
 
-func (p *quickPanelState) renderSuggestionMore(c *ui.Context, a qpPalette, hidden int, textScale float32) {
-	if hidden <= 0 {
-		return
+type panelSuggestionItem struct {
+	filter qpFilter
+	index  int
+	hidden int
+}
+
+func (p *quickPanelState) visibleSuggestionItems(filters []qpFilter, cursor int) []panelSuggestionItem {
+	start := max(0, min(cursor-qpSuggestMaxVisible+1, len(filters)-qpSuggestMaxVisible))
+	end := min(len(filters), start+qpSuggestMaxVisible)
+	items := make([]panelSuggestionItem, 0, end-start+1)
+	for i := start; i < end; i++ {
+		items = append(items, panelSuggestionItem{filter: filters[i], index: i})
 	}
-	ui.Row(c.Key("suggest-more")).Height(float32(qpSuggestMoreHeight) * max(float32(1), textScale)).PaddingX(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, fmt.Sprintf(p.tr("还有 %d 条"), hidden)).FontSize(11 * textScale).TextColor(a.quiet)
+	if hidden := len(filters) - end; hidden > 0 {
+		items = append(items, panelSuggestionItem{hidden: hidden})
+	}
+	if !p.suggestBelow {
+		slices.Reverse(items)
+	}
+	return items
+}
+
+func (p *quickPanelState) renderSuggestionMore(a qpPalette, hidden int) {
+	ui.Row().Key("suggest-more").Style(s.Height(func() float32 {
+		p.observePanel()
+		return qpSuggestMoreHeight * max(1, zoomScale(p.textZoom))
+	}), s.Padding(0, 8, 0, 8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Textf(p.tr("还有 %d 条"), hidden).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet))
 	})
 }
 
-func (p *quickPanelState) renderSuggestionRow(c *ui.Context, a qpPalette, f qpFilter, idx int, highlighted bool, rowH, textScale float32) {
-	colors := a
-	b := ui.ButtonBase(c.Key("suggest-" + f.dimension + f.value)).Label(p.tr("建议：") + p.filterLabel(f)).KeepFocus().Height(rowH).FillWidth().PaddingX(8).Radius(7).Row().AlignItems(ui.Center).Gap(6).Shrink(0)
-	if highlighted {
-		b.Background(a.suggestionHighlight).TextColor(a.onAccent)
-		colors.quiet, colors.primary, colors.muted = a.onAccent, a.onAccent, ui.Transparent
-	} else if b.Hovered() {
-		b.Background(a.muted)
-	}
-	hovered := ui.Local(b, "hover", func() bool { return false })
-	if b.Hovered() {
-		if !*hovered {
-			p.suggestFocused = true
-			p.suggestCursor = idx
+func (p *quickPanelState) renderSuggestionRow(a qpPalette, f qpFilter, idx int, highlighted func() bool) {
+	b := ui.ButtonBase().Key("suggest-"+f.dimension+f.value).Label(p.tr("建议：")+p.filterLabel(f)).KeepFocus().
+		Style(s.Height(func() float32 {
+			p.observePanel()
+			return qpSuggestRowHeight * max(1, zoomScale(p.textZoom))
+		}), s.Width(s.Fill), s.Padding(0, 8, 0, 8), s.Radius(7), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(6), s.NoShrink(true),
+			s.Dynamic(func() s.Attr {
+				if highlighted() {
+					return s.Of(s.Background(a.suggestionHighlight), s.TextColor(a.onAccent))
+				}
+				return s.Hover(s.Background(a.muted))
+			}))
+	b.OnHover(func(in bool) {
+		if in && (p.suggestCursor != idx || !p.suggestFocused) {
+			p.suggestFocused, p.suggestCursor = true, idx
+			p.update()
 		}
-		*hovered = true
-	} else {
-		*hovered = false
+	})
+	color := func(fallback s.Color) func() s.Color {
+		return func() s.Color {
+			if highlighted() {
+				return a.onAccent
+			}
+			return fallback
+		}
 	}
 	b.Children(func() {
-		ui.Text(c, p.filterLabel(f)).FontSize(12.5*textScale).Bold().TextColor(colors.primary).Padding(1, 7).Radius(5).Background(colors.muted).MaxLines(1)
-		ui.Text(c, p.tr(qpSuggestDimensionLabels[f.dimension])).FontSize(11.5 * textScale).TextColor(colors.quiet).Grow(1).MinWidth(0).MaxLines(1)
-		if highlighted {
-			qpKeycap(c, "⏎", colors)
-		} else {
-			qpKeycap(c, "⇥", colors)
-		}
+		ui.Text(p.filterLabel(f)).Style(s.FontSize(p.scaledPanelText(12.5)), s.FontWeight(s.Bold), s.TextColor(color(a.primary)), s.Padding(1, 7), s.Radius(5), s.Background(func() s.Color {
+			if highlighted() {
+				return s.Transparent
+			}
+			return a.muted
+		}), s.MaxLines(1))
+		ui.Text(p.tr(qpSuggestDimensionLabels[f.dimension])).Style(s.FontSize(p.scaledPanelText(11.5)), s.TextColor(color(a.quiet)), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+		ui.DynamicOn(highlighted, func(active bool) {
+			colors := a
+			if active {
+				colors.muted, colors.quiet = s.Transparent, a.onAccent
+				qpKeycap("⏎", colors)
+			} else {
+				qpKeycap("⇥", colors)
+			}
+		})
 	})
 	b.OnClick(func() { p.accept(f); p.input.Focus() })
 }
-func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quiet ui.Color) []ui.Span {
+
+func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quiet s.Color) []ui.Span {
 	text := strings.NewReplacer("\n", " ", "\r", " ").Replace(e.title)
-	q := strings.ToLower(strings.TrimSpace(query))
+	runes := []rune(text)
 	lower := []rune(strings.ToLower(text))
-	queryRunes := []rune(q)
+	queryRunes := []rune(strings.ToLower(strings.TrimSpace(query)))
 	tint := ink.Alpha(.22)
 	if selected {
 		tint = ink.Alpha(.3)
 	}
-	end := 0
-	spans := []ui.Span{}
-	for at, r := range []rune(text) {
-		if q != "" && strings.HasPrefix(string(lower[at:]), q) {
-			end = at + len(queryRunes)
+	link := e.kind == "链接"
+	slash := slices.Index(runes, '/')
+	type spanLook struct {
+		matched, linkPath bool
+	}
+	var spans []ui.Span
+	add := func(chars []rune, look spanLook) {
+		color := ink
+		weight := s.Weight(0)
+		if look.linkPath {
+			color = quiet
+		} else if link {
+			weight = 500
 		}
-		span := ui.Span{Text: string(r), Color: ink, Strikethrough: e.lost}
+		attrs := s.Of(s.TextColor(color), s.Strikethrough(e.lost))
+		if weight != 0 {
+			attrs = s.Of(attrs, s.FontWeight(weight))
+		}
+		if look.matched {
+			attrs = s.Of(attrs, s.Background(tint), s.Radius(3), s.Padding(0, 1.5))
+		}
+		spans = append(spans, ui.Span{Text: string(chars), Style: attrs})
+	}
+	var prev spanLook
+	start, end := 0, 0
+	for at := range runes {
+		next := at + len(queryRunes)
+		if len(queryRunes) > 0 && next <= len(lower) && slices.Equal(lower[at:next], queryRunes) {
+			end = next
+		}
 		matched := at < end
 		if !staleQuery && len(e.highlights) > 0 {
 			matched = false
-			for _, range_ := range e.highlights {
-				matched = matched || (at >= range_.Start && at < range_.End)
+			for _, span := range e.highlights {
+				if at >= span.Start && at < span.End {
+					matched = true
+					break
+				}
 			}
 		}
-		if matched {
-			span.Background = tint
-			span.Radius = 3
-			span.PaddingX = 1.5
+		look := spanLook{matched, link && slash >= 0 && at >= slash}
+		if at > start && look != prev {
+			add(runes[start:at], prev)
+			start = at
 		}
-		if e.kind == "链接" {
-			slash := slices.Index([]rune(text), '/')
-			if slash < 0 || at < slash {
-				span.Weight = 500
-			} else {
-				span.Color = quiet
-			}
-		}
-		if n := len(spans); n > 0 {
-			prev := &spans[n-1]
-			if prev.Color == span.Color && prev.Background == span.Background && prev.Weight == span.Weight && prev.Strikethrough == span.Strikethrough && prev.Radius == span.Radius {
-				prev.Text += span.Text
-				continue
-			}
-		}
-		spans = append(spans, span)
+		prev = look
+	}
+	if len(runes) > 0 {
+		add(runes[start:], prev)
 	}
 	return spans
 }
+
 func qpSingleFileName(e qpEntry) string {
 	lines := 0
 	name := ""
@@ -980,157 +1230,221 @@ func qpKindIcon(kind string) desktopkit.IconName {
 	}
 }
 
-func (p *quickPanelState) renderImageLeadIcon(c *ui.Context, k desktopkit.Kit, e qpEntry, hasSourceApp bool, rowBg, quiet ui.Color) {
+func (p *quickPanelState) renderImageLeadIcon(k desktopkit.Kit, e qpEntry, hasSourceApp bool, rowBg, quiet s.Color) {
 	if img := p.quickImage(e); img.source != nil {
-		img.element(c).Size(24, 16).Radius(3).Fit(ui.Cover)
+		img.element().Fit(ui.Cover).Style(s.Width(24), s.Height(16), s.Radius(3))
 	} else if e.previewError != "" {
-		k.Icon(c, desktopkit.IconImage, 14).TextColor(quiet)
+		k.Icon(desktopkit.IconImage, 14).Style(s.TextColor(quiet))
 	} else {
-		k.ShimmerBox(c.Key("thumb-skel"), 3).Size(24, 16)
+		k.ShimmerBox(3).Key("thumb-skel").Style(s.Width(24), s.Height(16))
 	}
 	if !hasSourceApp {
 		return
 	}
-	ui.Box(c.Key("img-app-badge")).Absolute().Right(0).Bottom(0).Size(12, 12).Radius(3.5).Background(rowBg).Border(1, rowBg).Center().AccessHidden(true).Children(func() {
+	ui.Box().Key("img-app-badge").Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(12), s.Height(12), s.Radius(3.5), s.Background(rowBg), s.BorderWidth(1), s.BorderColor(rowBg), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true).Children(func() {
 		if e.sourceAppIcon != nil {
-			ui.Image(c.Key("ico"), e.sourceAppIcon).Size(10, 10).Radius(2.5).Fit(ui.Contain).AccessHidden(true)
+			ui.Image(func() ui.ImageSource { return e.sourceAppIcon }).Fit(ui.Contain).Key("ico").Style(s.Width(10), s.Height(10), s.Radius(2.5)).AccessHidden(true)
 			return
 		}
-		k.Icon(c, desktopkit.IconPackage, 8).TextColor(quiet)
+		k.Icon(desktopkit.IconPackage, 8).Style(s.TextColor(quiet))
 	})
 }
 
-func renderAppLeadIcon(c *ui.Context, k desktopkit.Kit, a qpPalette, e qpEntry, selected bool, rowBg ui.Color) {
-	appWrap := ui.Box(c.Key("app-wrap")).Size(18, 18).Radius(4.5).Center().Clip().AccessHidden(true)
+func renderAppLeadIcon(k desktopkit.Kit, a qpPalette, e qpEntry, selected bool, rowBg s.Color) {
+	appWrap := ui.Box().Key("app-wrap").Style(s.Width(18), s.Height(18), s.Radius(4.5), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip)).AccessHidden(true)
 	if selected {
-		appWrap.Border(1, a.white.Alpha(.34))
+		appWrap.Style(s.BorderWidth(1), s.BorderColor(a.white.Alpha(.34)))
 	}
 	appWrap.Children(func() {
 		if e.sourceAppIcon != nil {
-			ui.Image(c.Key("app-ico"), e.sourceAppIcon).Size(18, 18).Radius(4.5).Fit(ui.Contain).AccessHidden(true)
+			ui.Image(func() ui.ImageSource { return e.sourceAppIcon }).Fit(ui.Contain).Key("app-ico").Style(s.Width(18), s.Height(18), s.Radius(4.5)).AccessHidden(true)
 			return
 		}
 		bg, fg := a.muted, a.quiet
 		if selected {
 			bg, fg = a.white.Alpha(.22), a.white
 		}
-		ui.Box(c.Key("app-fallback")).Fill().Radius(4.5).Background(bg).Center().AccessHidden(true).Children(func() {
-			k.Icon(c, desktopkit.IconPackage, 11).TextColor(fg)
+		ui.Box().Key("app-fallback").Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(4.5), s.Background(bg), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true).Children(func() {
+			k.Icon(desktopkit.IconPackage, 11).Style(s.TextColor(fg))
 		})
 	})
 	subBg, subFg := a.background, a.quiet
 	if selected {
 		subBg, subFg = a.suggestionHighlight, a.white
 	}
-	ui.Box(c.Key("type-subbadge")).Absolute().Right(0).Bottom(0).Size(11, 11).Radius(3.5).Background(subBg).Border(1, rowBg).Center().AccessHidden(true).Children(func() {
-		k.Icon(c, qpKindIcon(e.kind), 7).TextColor(subFg)
+	ui.Box().Key("type-subbadge").Style(s.Position(s.Absolute), s.Right(0), s.Bottom(0), s.Width(11), s.Height(11), s.Radius(3.5), s.Background(subBg), s.BorderWidth(1), s.BorderColor(rowBg), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true).Children(func() {
+		k.Icon(qpKindIcon(e.kind), 7).Style(s.TextColor(subFg))
 	})
 }
 
-func (p *quickPanelState) renderRowLeadIcon(c *ui.Context, k desktopkit.Kit, a qpPalette, e qpEntry, selected bool, rowBg, quiet ui.Color) {
+func (p *quickPanelState) renderRowLeadIcon(k desktopkit.Kit, a qpPalette, e qpEntry, selected bool, rowBg, quiet s.Color) {
 	hasSourceApp := e.sourceAppIcon != nil || e.sourceAppName != ""
-	ui.Box(c.Key("lead-slot")).Size(24, 22).Shrink(0).Center().Children(func() {
+	ui.Box().Key("lead-slot").Style(s.Width(24), s.Height(22), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		switch {
 		case p.quickHasImagePreview(e):
-			p.renderImageLeadIcon(c, k, e, hasSourceApp, rowBg, quiet)
+			p.renderImageLeadIcon(k, e, hasSourceApp, rowBg, quiet)
 		case hasSourceApp:
-			renderAppLeadIcon(c, k, a, e, selected, rowBg)
+			renderAppLeadIcon(k, a, e, selected, rowBg)
 		default:
-			k.Icon(c, qpKindIcon(e.kind), 14).TextColor(quiet)
+			k.Icon(qpKindIcon(e.kind), 14).Style(s.TextColor(quiet))
 		}
 	})
 }
 
-func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette, i int, e qpEntry, staleQuery bool) ui.Element {
-	selected := i == p.selected && !p.suggestFocused
-	inMulti := p.inMultiSelect()
-	order := p.multiOrder(e.id)
-	checked := order > 0
-	ink, quiet := a.foreground, a.quiet
-	if selected {
-		ink = a.white
-		quiet = a.white.Alpha(.78)
-	}
-	b := ui.ButtonBase(c).Label(p.tr("历史：")+e.title).KeepFocus().FillWidth().Height(30).Shrink(0).Padding(0, 10, 0, 6).Radius(7).Row().Gap(8).AlignItems(ui.Center).TextColor(ink)
-	rowBg := a.background
-	if selected {
-		b.Background(a.primary)
-		rowBg = a.primary
-	} else if checked {
-		b.Background(a.primary.Alpha(.12))
-	} else if b.Hovered() && !p.keyboard {
-		b.Background(a.muted)
-		rowBg = a.muted
-	}
-	b.Children(func() {
-		if inMulti {
-			badge := ui.Row(c.Key("order")).Size(18, 18).Radius(9).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
-			switch {
-			case checked && selected:
-				badge.Background(a.white)
-				badge.Children(func() {
-					ui.Text(c, strconv.Itoa(order)).FontSize(10.5 * zoomScale(p.textZoom)).Bold().TextColor(a.primary)
-				})
-			case checked:
-				badge.Background(a.primary)
-				badge.Children(func() {
-					ui.Text(c, strconv.Itoa(order)).FontSize(10.5 * zoomScale(p.textZoom)).Bold().TextColor(a.white)
-				})
-			case selected:
-				badge.Border(1.5, a.white.Alpha(.72))
-			default:
-				badge.Border(1.5, a.quiet.Alpha(.55)).Background(a.background)
-			}
+func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, i int, e qpEntry, staleQuery func() bool) ui.Element {
+	selected := ui.NewMemo(func() bool {
+		p.observePanel()
+		return i == p.selected && !p.suggestFocused
+	})
+	order := ui.NewMemo(func() int { p.observePanel(); return p.multiOrder(e.id) })
+	inside := ui.NewSignal(false)
+	hovered := ui.NewMemo(func() bool { p.observePanel(); return inside.Get() && !p.keyboard })
+	ink := func() s.Color {
+		if selected.Get() {
+			return a.white
 		}
-		p.renderRowLeadIcon(c, k, a, e, selected, rowBg, quiet)
-		text := ui.RichText(c, qpMarkedSpans(e, p.query, selected, staleQuery, ink, quiet)...).FontSize(13 * zoomScale(p.textZoom)).Grow(1).MinWidth(0).MaxLines(1)
+		return a.foreground
+	}
+	quiet := func() s.Color {
+		if selected.Get() {
+			return a.white.Alpha(.78)
+		}
+		return a.quiet
+	}
+	b := ui.ButtonBase().Key(e.id).Label(p.tr("历史：")+e.title).KeepFocus().
+		Style(s.Width(s.Fill), s.Height(30), s.NoShrink(true), s.Padding(0, 10, 0, 6), s.Radius(7), s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.TextColor(ink), s.Background(func() s.Color {
+			switch {
+			case selected.Get():
+				return a.primary
+			case order.Get() > 0:
+				return a.primary.Alpha(.12)
+			case hovered.Get():
+				return a.muted
+			default:
+				return s.Transparent
+			}
+		}))
+	b.OnHover(inside.Set)
+	b.Children(func() {
+		p.renderResultOrder(a, selected.Get, order.Get)
+		p.renderResultLead(k, a, e, selected.Get, hovered.Get, order.Peek)
+		text := ui.Spans(func() []ui.Span {
+			return qpMarkedSpans(e, p.queryText.Get(), selected.Get(), staleQuery(), ink(), quiet())
+		}).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
 		if e.kind == "代码" {
-			text.Font("monospace").FontSize(12 * zoomScale(p.textZoom))
+			text.Style(s.Font("monospace"), s.FontSize(p.scaledPanelText(12)))
 		}
 		if e.lost {
-			text.Opacity(.5)
+			text.Style(s.Opacity(.5))
 		}
 		if e.kind == "富文本" || e.kind == "文件" || e.kind == "文件夹" {
 			label := p.tr(e.kind)
-			if e.kind == "文件" {
-				if ext := qpFileExtensionBadge(e); ext != "" {
-					label = ext
-				}
+			if ext := qpFileExtensionBadge(e); e.kind == "文件" && ext != "" {
+				label = ext
 			}
-			ui.Text(c, label).FontSize(10.5*zoomScale(p.textZoom)).TextColor(quiet).Background(a.muted).Radius(4).Padding(1, 5).Shrink(0)
+			ui.Text(label).Style(s.FontSize(p.scaledPanelText(10.5)), s.TextColor(quiet), s.Background(a.muted), s.Radius(4), s.Padding(1, 5), s.NoShrink(true))
 		}
 		if e.favorite {
-			ui.Text(c, "★").FontSize(12 * zoomScale(p.textZoom)).TextColor(p.colors.Color(c.Theme().Dark, "status-yellow-text"))
+			ui.Text("★").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(k.Color("status-yellow-text")))
 		}
 		if e.source != "本机" && e.source != p.tr("本机") {
-			desktopkit.For(false).Icon(c, desktopkit.IconDownload, 12).TextColor(quiet)
+			k.Icon(desktopkit.IconDownload, 12).Style(s.TextColor(quiet))
 		}
-		ui.Text(c, e.age).FontSize(11 * zoomScale(p.textZoom)).TextColor(quiet).Shrink(0)
+		ui.Text(e.age).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(quiet), s.NoShrink(true))
 		if i < 9 {
-			qpKeycap(c, p.commandLabel()+fmt.Sprint(i+1), a)
+			qpKeycap(p.commandLabel()+strconv.Itoa(i+1), a)
 		}
 	})
-	if selected && p.keyboard && p.revealSelection {
-		b.ScrollIntoView()
-		p.revealSelection = false
+	p.bindPanelRow(b, i, e)
+	return b
+}
+
+func (p *quickPanelState) renderResultOrder(a qpPalette, selected func() bool, order func() int) {
+	ui.Show(func() bool { p.observePanel(); return p.inMultiSelect() }, func() {
+		badge := ui.Row().Key("order").Style(s.Width(18), s.Height(18), s.Radius(9), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Dynamic(func() s.Attr {
+			switch {
+			case order() > 0 && selected():
+				return s.Background(a.white)
+			case order() > 0:
+				return s.Background(a.primary)
+			case selected():
+				return s.Of(s.BorderWidth(1.5), s.BorderColor(a.white.Alpha(.72)))
+			default:
+				return s.Of(s.BorderWidth(1.5), s.BorderColor(a.quiet.Alpha(.55)), s.Background(a.background))
+			}
+		}))
+		badge.Children(func() {
+			ui.Show(func() bool { return order() > 0 }, func() {
+				ui.Text(func() string { return strconv.Itoa(order()) }).
+					Style(s.FontSize(p.scaledPanelText(10.5)), s.FontWeight(s.Bold), s.TextColor(func() s.Color {
+						if selected() {
+							return a.primary
+						}
+						return a.white
+					}))
+			})
+		})
+	})
+}
+
+func (p *quickPanelState) renderResultLead(k desktopkit.Kit, a qpPalette, e qpEntry, selected, hovered func() bool, order func() int) {
+	type leadState struct {
+		selected, hovered, hasPreview bool
+		image                         bitmapPreview
 	}
-	if b.Hovered() && !p.keyboard && p.menu == "" && p.hovered != i {
-		p.hovered = i
+	ui.DynamicOn(func() leadState {
+		lead := leadState{selected: selected(), hovered: hovered()}
+		if e.kind == "图片" || e.kind == "文件" {
+			p.observePanel()
+			lead.hasPreview = p.quickHasImagePreview(e)
+			if lead.hasPreview {
+				lead.image = p.quickImage(e)
+			}
+		}
+		return lead
+	}, func(state leadState) {
+		rowBg := a.background
+		switch {
+		case state.selected:
+			rowBg = a.primary
+		case state.hovered && order() == 0:
+			rowBg = a.muted
+		}
+		color := a.quiet
+		if state.selected {
+			color = a.white.Alpha(.78)
+		}
+		p.renderRowLeadIcon(k, a, e, state.selected, rowBg, color)
+	})
+}
+
+func (p *quickPanelState) bindPanelRow(b ui.Element, index int, e qpEntry) {
+	b.OnPointerMove(func(x, y float32) {
+		x, y = b.LocalToWindow(x, y)
+		if p.pointerKnown && x == p.pointerX && y == p.pointerY {
+			return
+		}
+		p.pointerKnown, p.pointerX, p.pointerY = true, x, y
+		if p.menu != "" || (!p.keyboard && p.hovered == index) {
+			return
+		}
+		p.keyboard, p.hovered = false, index
 		p.schedulePreview()
 		p.update()
-	}
-	if i == p.activeIndex() && !p.suggestFocused {
-		if rect := p.clampedAnchor(b.Bounds(), p.listViewport); rect.H > 0 {
-			p.anchor = rect
+	})
+	b.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Button == 1 && ev.Kind == ui.PointerRelease {
+			p.selectRow(index)
+			p.openActions()
 		}
-	}
-	mods := b.ClickModifiers()
+	})
 	command := ui.Cmd
 	if runtime.GOOS != "darwin" {
 		command = ui.Ctrl
 	}
 	b.OnClick(func() {
-		p.selectRow(i)
+		mods := ui.Current().Modifiers()
+		p.selectRow(index)
 		if p.inMultiSelect() || mods&command != 0 {
 			p.toggleMultiSelect(e)
 			p.input.Focus()
@@ -1138,258 +1452,310 @@ func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 		}
 		p.restore(true, mods&ui.Shift != 0, false)
 	})
-	if b.RightClicked() {
-		p.selectRow(i)
-		p.openActions()
-	}
-	return b
 }
-func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette) {
-	visRows := p.imageGridVisibleRows()
-	grid := ui.Column(c.Key("image-wall")).FillWidth().HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll {
-			return false
-		}
+
+func (p *quickPanelState) imageGrid(k desktopkit.Kit, a qpPalette, rememberRow func(string, ui.Element)) {
+	grid := ui.Column().Key("image-wall").Style(s.Width(s.Fill)).OnScroll(func(ev ui.ScrollEvent) bool {
 		rows := int(math.Round(float64(ev.DY) / 30))
-		p.gridTop = max(0, min(p.gridTop+rows, max(0, (len(p.rows)+2)/3-visRows)))
+		p.gridTop = max(0, min(p.gridTop+rows, max(0, (len(p.rows)+2)/3-p.imageGridVisibleRows())))
 		p.update()
 		return true
 	})
 	grid.Children(func() {
-		for row := range visRows {
-			ui.Row(c.Key(row)).FillWidth().Height(90).Gap(4).Children(func() {
-				for col := 0; col < 3; col++ {
-					at := p.gridTop*3 + row*3 + col
-					if at >= len(p.rows) {
-						ui.Column(c).Grow(1).Height(86)
-						continue
-					}
-					e := p.rows[at]
-					order := p.multiOrder(e.id)
-					b := ui.ButtonBase(c.Key(e.id)).Label(p.tr("图片：")+e.title).KeepFocus().Grow(1).MinWidth(0).Height(86).Padding(2).Radius(7).Border(2, a.border).Clip()
-					if at == p.selected {
-						b.BorderColor(a.primary)
-					} else if order > 0 {
-						b.BorderColor(a.primary.Alpha(.55))
-					}
-					b.Children(func() {
-						if img := p.quickImage(e); img.source != nil {
-							img.element(c).Fill().Fit(ui.Cover).Radius(5)
-						} else if e.previewError != "" {
-							ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-								k.Icon(c, desktopkit.IconImage, 24).TextColor(a.quiet)
-							})
-						} else {
-							k.ShimmerBox(c.Key("img-skel"), 5).Fill()
+		ui.For(func() []int {
+			p.observePanel()
+			return []int{0, 1, 2}[:p.imageGridVisibleRows()]
+		}, func(i int) int { return i }, func(row int) {
+			ui.Row().Key(row).Style(s.Width(s.Fill), s.Height(90), s.Gap(4)).Children(func() {
+				for col := range 3 {
+					ui.For(func() []qpIndexedEntry {
+						p.observePanel()
+						at := p.gridTop*3 + row*3 + col
+						if at >= len(p.rows) {
+							return []qpIndexedEntry{{index: -1}}
 						}
-						if order > 0 {
-							ui.Row(c.Key("img-order")).Absolute().Left(5).Top(5).Size(18, 18).Radius(9).Background(a.primary).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-								ui.Text(c, strconv.Itoa(order)).FontSize(10.5 * zoomScale(p.textZoom)).Bold().TextColor(a.white)
-							})
-						}
-						if e.sourceAppIcon != nil || e.sourceAppName != "" {
-							ui.Box(c.Key("img-grid-app")).Absolute().Left(4).Bottom(4).Size(20, 20).Radius(5).Background(a.background.Alpha(.9)).Center().AccessHidden(true).Children(func() {
-								if e.sourceAppIcon != nil {
-									ui.Image(c.Key("ico"), e.sourceAppIcon).Size(14, 14).Radius(3).Fit(ui.Contain).AccessHidden(true)
-								} else {
-									k.Icon(c, desktopkit.IconPackage, 11).TextColor(a.quiet)
-								}
-							})
-						}
-						ui.Row(c).Absolute().Right(4).Bottom(4).Children(func() { qpKeycap(c, p.commandLabel()+strconv.Itoa(row*3+col+1), a) })
-					})
-					if b.Hovered() && !p.keyboard && p.menu == "" && p.hovered != at {
-						p.hovered = at
-						p.schedulePreview()
-						p.update()
-					}
-					if at == p.activeIndex() {
-						if rect := p.clampedAnchor(b.Bounds(), p.listViewport); rect.H > 0 {
-							p.anchor = rect
-						}
-					}
-					mods := b.ClickModifiers()
-					command := ui.Cmd
-					if runtime.GOOS != "darwin" {
-						command = ui.Ctrl
-					}
-					b.OnClick(func() {
-						p.selectRow(at)
-						if p.inMultiSelect() || mods&command != 0 {
-							p.toggleMultiSelect(e)
-							p.input.Focus()
+						return []qpIndexedEntry{{index: at, entry: p.rows[at]}}
+					}, func(item qpIndexedEntry) string { return item.entry.id }, func(item qpIndexedEntry) {
+						if item.index < 0 {
+							ui.Column().Style(s.Grow(1), s.Height(86))
 							return
 						}
-						p.restore(true, mods&ui.Shift != 0, false)
+						tile := p.imageTile(k, a, item.index, row*3+col, item.entry)
+						rememberRow(item.entry.id, tile)
 					})
-					if b.RightClicked() {
-						p.selectRow(at)
-						p.openActions()
-					}
+				}
+			})
+		})
+	})
+}
+
+func (p *quickPanelState) imageTile(k desktopkit.Kit, a qpPalette, index, slot int, e qpEntry) ui.Element {
+	order := ui.NewMemo(func() int { p.observePanel(); return p.multiOrder(e.id) })
+	b := ui.ButtonBase().Key(e.id).Label(p.tr("图片：")+e.title).KeepFocus().
+		Style(s.Grow(1), s.MinWidth(0), s.Height(86), s.Padding(2), s.Radius(7), s.BorderWidth(2), s.Overflow(s.Clip), s.BorderColor(func() s.Color {
+			p.observePanel()
+			if index == p.selected {
+				return a.primary
+			}
+			if order.Get() > 0 {
+				return a.primary.Alpha(.55)
+			}
+			return a.border
+		}))
+	b.Children(func() {
+		ui.DynamicOn(func() bitmapPreview {
+			p.observePanel()
+			return p.quickImage(e)
+		}, func(img bitmapPreview) {
+			switch {
+			case img.source != nil:
+				img.element().Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill), s.Radius(5))
+			case e.previewError != "":
+				ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					k.Icon(desktopkit.IconImage, 24).Style(s.TextColor(a.quiet))
+				})
+			default:
+				k.ShimmerBox(5).Key("img-skel").Style(s.Width(s.Fill), s.Height(s.Fill))
+			}
+		})
+		ui.Show(func() bool { return order.Get() > 0 }, func() {
+			ui.Row().Key("img-order").Style(s.Position(s.Absolute), s.Left(5), s.Top(5), s.Width(18), s.Height(18), s.Radius(9), s.Background(a.primary), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text(func() string { return strconv.Itoa(order.Get()) }).Style(s.FontSize(p.scaledPanelText(10.5)), s.FontWeight(s.Bold), s.TextColor(a.white))
+			})
+		})
+		if e.sourceAppIcon != nil || e.sourceAppName != "" {
+			ui.Box().Key("img-grid-app").Style(s.Position(s.Absolute), s.Left(4), s.Bottom(4), s.Width(20), s.Height(20), s.Radius(5), s.Background(a.background.Alpha(.9)), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true).Children(func() {
+				if e.sourceAppIcon != nil {
+					ui.Image(func() ui.ImageSource { return e.sourceAppIcon }).Fit(ui.Contain).Key("ico").Style(s.Width(14), s.Height(14), s.Radius(3)).AccessHidden(true)
+				} else {
+					k.Icon(desktopkit.IconPackage, 11).Style(s.TextColor(a.quiet))
+				}
+			})
+		}
+		ui.Row().Style(s.Position(s.Absolute), s.Right(4), s.Bottom(4)).Children(func() { qpKeycap(p.commandLabel()+strconv.Itoa(slot+1), a) })
+	})
+	p.bindPanelRow(b, index, e)
+	return b
+}
+
+func (p *quickPanelState) emptyView(a qpPalette) {
+	title := func() string {
+		p.observePanel()
+		switch {
+		case p.live.d.live.readError != "":
+			return p.tr(p.live.d.live.readError)
+		case p.query != "":
+			return p.tr("没有匹配“") + p.query + p.tr("”的内容")
+		case p.hasActiveFilter():
+			return p.tr("没有符合条件的内容")
+		default:
+			return p.tr("还没有剪贴板历史")
+		}
+	}
+	hint := func() string {
+		p.observePanel()
+		if p.live.d.live.readError != "" || !p.hasActiveFilter() {
+			return p.tr("在任意设备上复制内容，都会出现在这里。")
+		}
+		if len(p.multiIDs) > 0 {
+			return fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.multiIDs))
+		}
+		return p.tr("试试其他关键词或筛选条件")
+	}
+	ui.Column().Style(s.Width(s.Fill), s.MinHeight(220), s.Gap(10), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		ui.Text(title).Role(ui.RoleHeading).Style(s.FontSize(p.scaledPanelText(15)), s.FontWeight(s.Bold))
+		ui.Text(hint).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+		ui.Show(func() bool { p.observePanel(); return p.hasActiveFilter() }, func() {
+			options := func() []qpRelaxation { p.observePanel(); return p.relaxations() }
+			ui.Show(func() bool { return len(options()) > 0 }, func() {
+				ui.Text(p.tr("试试放宽：")).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+			})
+			type relaxItem struct {
+				qpRelaxation
+				index int
+			}
+			ui.For(func() []relaxItem {
+				relaxations := options()
+				rows := make([]relaxItem, len(relaxations))
+				for i, r := range relaxations {
+					rows[i] = relaxItem{r, i}
+				}
+				return rows
+			}, func(item relaxItem) string { return item.dimension }, func(item relaxItem) {
+				b := ui.ButtonBase().Key(item.dimension).Label(item.label).KeepFocus().
+					Style(s.Width(s.Fill), s.Height(30), s.Radius(7), s.Padding(0, 10), s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Background(func() s.Color {
+						p.observePanel()
+						if item.index == p.relaxCursor {
+							return a.muted
+						}
+						return s.Transparent
+					}))
+				b.Children(func() {
+					qpKeycap(p.commandLabel()+strconv.Itoa(item.index+1), a)
+					ui.Text(item.label).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1))
+					ui.Textf(p.tr("%d 条"), item.count).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+				})
+				b.OnClick(func() { p.relax(item.dimension); p.input.Focus() })
+			})
+			ui.Button(p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
+		}, func() {
+			ui.Text(p.tr("随时唤起  ")+p.commandLabel()+"Ctrl+V").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet))
+		})
+	})
+}
+func (p *quickPanelState) satellite() {
+	p.renderSatellite(nil)
+}
+
+func (p *quickPanelState) renderSatellite(win *mygo.Window) {
+	c := ui.Current()
+	a := p.palette()
+	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	k.Apply()
+	root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.background), s.TextColor(a.foreground))
+	windowchrome.DecorateFloatingRoot(win, root, a.border, k.Dark, true)
+	type satelliteMode uint8
+	const (
+		previewMode satelliteMode = iota
+		menuMode
+		multiMode
+	)
+	root.Children(func() {
+		ui.DynamicOn(func() satelliteMode {
+			p.observePanel()
+			switch {
+			case p.menu != "":
+				return menuMode
+			case p.inMultiSelect():
+				return multiMode
+			default:
+				return previewMode
+			}
+		}, func(mode satelliteMode) {
+			switch mode {
+			case menuMode:
+				p.renderPanelMenu(k, a)
+			case multiMode:
+				p.renderMultiSatellite(k, a)
+			default:
+				p.renderPanelPreview(k, a)
+			}
+		})
+	})
+	ui.Watch(func() uint64 { return p.panelRevision().Get() }, func(_, _ uint64) {
+		if p.visible && p.onUpdate != nil {
+			p.withPanelTextMeasure(c, func() {
+				if w, h := p.satelliteSize(); w != p.satelliteWidth || h != p.satelliteHeight {
+					p.onUpdate()
 				}
 			})
 		}
 	})
 }
-func (p *quickPanelState) emptyView(c *ui.Context, a qpPalette) {
-	title := p.tr("还没有剪贴板历史")
-	hint := p.tr("在任意设备上复制内容，都会出现在这里。")
-	switch {
-	case p.live.d.live.readError != "":
-		title = p.tr(p.live.d.live.readError)
-	case p.query != "":
-		title = p.tr("没有匹配“") + p.query + p.tr("”的内容")
-	case p.hasActiveFilter():
-		title = p.tr("没有符合条件的内容")
-	}
-	if p.live.d.live.readError == "" && p.hasActiveFilter() {
-		hint = p.tr("试试其他关键词或筛选条件")
-		if len(p.multiIDs) > 0 {
-			hint = fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.multiIDs))
-		}
-	}
-	ui.Column(c).FillWidth().MinHeight(220).Gap(10).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, title).Role(ui.RoleHeading).FontSize(15 * zoomScale(p.textZoom)).Bold()
-		ui.Text(c, hint).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-		if p.hasActiveFilter() {
-			options := p.relaxations()
-			if len(options) > 0 {
-				ui.Text(c, p.tr("试试放宽：")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-				for i, r := range options {
-					b := ui.ButtonBase(c.Key(r.dimension)).Label(r.label).KeepFocus().FillWidth().Height(30).Radius(7).PaddingX(10).Row().Gap(8).AlignItems(ui.Center)
-					if i == p.relaxCursor {
-						b.Background(a.muted)
-					}
-					b.Children(func() {
-						qpKeycap(c, p.commandLabel()+fmt.Sprint(i+1), a)
-						ui.Text(c, r.label).FontSize(13 * zoomScale(p.textZoom)).Grow(1)
-						ui.Text(c, fmt.Sprintf(p.tr("%d 条"), r.count)).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-					})
-					b.OnClick(func() { p.relax(r.dimension); p.input.Focus() })
-				}
+
+func (p *quickPanelState) renderPanelMenu(k desktopkit.Kit, a qpPalette) {
+	ui.Text(p.tr("操作")).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.NoShrink(true), s.Padding(qpSatelliteMenuPad))
+	scroll := k.Scroll().Key("satellite-menu-scroll").TrackScroll(p.satelliteScrollState()).Style(s.Grow(1), s.MinHeight(0))
+	scroll.Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(qpSatelliteMenuListPad), s.Gap(qpSatelliteMenuRowGap)).Children(func() {
+			type menuRow struct {
+				qpAction
+				index int
 			}
-			ui.Button(c, p.tr("清空筛选")).KeepFocus().OnClick(func() { p.clear(); p.input.Focus() })
-		} else {
-			ui.Text(c, p.tr("随时唤起  ")+p.commandLabel()+"Ctrl+V").FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-		}
+			ui.For(func() []menuRow {
+				p.observePanel()
+				actions := p.actions()
+				rows := make([]menuRow, len(actions))
+				for i, a := range actions {
+					rows[i] = menuRow{a, i}
+				}
+				return rows
+			}, func(row menuRow) string { return row.id }, func(row menuRow) {
+				b := ui.ButtonBase().Key(row.id).Label(p.actionLabel(row.qpAction)).KeepFocus().Disabled(!row.enabled).
+					Style(s.Width(s.Fill), s.Height(qpSatelliteMenuRowHeight), s.Padding(0, 10, 0, 10), s.Radius(7), s.Direction(s.Horizontal), s.Gap(8), s.Align(s.Center), s.Dynamic(func() s.Attr {
+						p.observePanel()
+						if row.index == p.cursor {
+							return s.Of(s.Background(a.primary), s.TextColor(a.white))
+						}
+						return s.Of()
+					}))
+				if !row.enabled {
+					b.Style(s.Opacity(.45))
+				}
+				b.Children(func() {
+					ui.Text(p.actionLabel(row.qpAction)).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1))
+					if row.shortcut != "" {
+						qpKeycap(row.shortcut, a)
+					}
+				})
+				b.OnClick(func() { p.runAction(row.id) })
+			})
+		})
 	})
-}
-func (p *quickPanelState) satellite(c *ui.Context) {
-	p.renderSatellite(c, nil)
+	ui.Text(p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回")).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.Padding(10, 12), s.NoShrink(true))
 }
 
-func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
-	p.satelliteInvalidate = c.Invalidate
-	a := p.palette(c)
-	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
-	k.Apply(c)
-	prevMeasure := p.measureText
-	p.measureText = c.MeasureText
-	defer func() { p.measureText = prevMeasure }()
-	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
-	windowchrome.DecorateFloatingRoot(win, c, root, a.border, k.Dark, true)
-	root.Children(func() {
-		if p.menu == "" && p.inMultiSelect() {
-			p.renderMultiSatellite(c, k, a)
+func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
+	type previewItem struct {
+		entry qpEntry
+		image bool
+	}
+	ui.For(func() []previewItem {
+		p.observePanel()
+		if e := p.previewEntry(); e != nil {
+			return []previewItem{{*e, p.quickHasImagePreview(*e)}}
+		}
+		return nil
+	}, func(item previewItem) string { return item.entry.id }, func(item previewItem) {
+		e := item.entry
+		if p.lastPreviewID != e.id {
+			p.lastPreviewID = e.id
+			p.satelliteScrollState().ScrollTo(0, 0)
+		}
+		if item.image {
+			p.imagePreview(k, a, e)
 			return
 		}
-		e := p.previewEntry()
-		if p.menu == "" && e == nil {
-			return
-		}
-		if p.menu == "" && p.quickHasImagePreview(*e) {
-			p.imagePreview(c, k, a, *e)
-			if p.quickImageAvailable(*e) || e.previewError != "" {
-				p.telemetry.onPreviewReady(e.id)
-			}
-			return
-		}
-		if p.menu == "" {
-			p.telemetry.onPreviewReady(e.id)
-		}
-		if p.menu != "" {
-			ui.Text(c, p.tr("操作")).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0).Padding(qpSatelliteMenuPad)
-		} else if e.sourceAppName != "" {
-			ui.Row(c.Key("sat-app-header")).FillWidth().Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		p.telemetry.onPreviewReady(e.id)
+		if e.sourceAppName != "" {
+			ui.Row().Key("sat-app-header").Style(s.Width(s.Fill), s.Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 				if e.sourceAppIcon != nil {
-					ui.Image(c.Key("sat-app-ico"), e.sourceAppIcon).Size(16, 16).Radius(4).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+					ui.Image(func() ui.ImageSource { return e.sourceAppIcon }).Fit(ui.Contain).Key("sat-app-ico").Style(s.Width(16), s.Height(16), s.Radius(4), s.NoShrink(true)).AccessHidden(true)
 				} else {
-					ui.Box(c.Key("sat-app-fallback")).Size(16, 16).Radius(4).Background(a.muted).Center().Shrink(0).AccessHidden(true).Children(func() {
-						k.Icon(c, desktopkit.IconPackage, 10).TextColor(a.quiet)
+					ui.Box().Key("sat-app-fallback").Style(s.Width(16), s.Height(16), s.Radius(4), s.Background(a.muted), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).AccessHidden(true).Children(func() {
+						k.Icon(desktopkit.IconPackage, 10).Style(s.TextColor(a.quiet))
 					})
 				}
-				ui.Text(c.Key("sat-app-name"), e.sourceAppName).FontSize(11.5 * zoomScale(p.textZoom)).FontWeight(600).TextColor(a.foreground).SingleLine().MinWidth(0).Shrink(1)
-				ui.Text(c.Key("sat-meta"), "· "+p.tr(e.kind)+" · "+e.age+" · "+e.source).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet).SingleLine().Shrink(0)
+				ui.Text(e.sourceAppName).Key("sat-app-name").Style(s.FontSize(p.scaledPanelText(11.5)), s.FontWeight(600), s.TextColor(a.foreground), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+				ui.Text("· "+p.tr(e.kind)+" · "+e.age+" · "+e.source).Key("sat-meta").Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.SingleLine(true), s.NoShrink(true))
 			})
 		} else {
 			title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
-			ui.Text(c, title).FontSize(11*zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0).Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide)
+			ui.Text(title).Style(s.FontSize(p.scaledPanelText(11)), s.TextColor(a.quiet), s.NoShrink(true), s.Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide))
 		}
-		scrollKey := "menu"
-		if e != nil {
-			scrollKey = e.id
-			if p.lastPreviewID != e.id {
-				p.lastPreviewID = e.id
-				p.satelliteScroll.Y = 0
-			}
-		}
-		scroll := k.Scroll(c.Key("satellite-scroll-" + p.menu + "-" + scrollKey)).TrackScroll(&p.satelliteScroll).Grow(1).MinHeight(0)
+		scroll := k.Scroll().Key("satellite-scroll--"+e.id).TrackScroll(p.satelliteScrollState()).Style(s.Grow(1), s.MinHeight(0))
 		scroll.Children(func() {
-			if p.menu != "" {
-				ui.Column(c).FillWidth().Padding(qpSatelliteMenuListPad).Gap(qpSatelliteMenuRowGap).Children(func() {
-					for i, row := range p.actions() {
-						b := ui.ButtonBase(c.Key(row.id)).Label(p.actionLabel(row)).KeepFocus().Disabled(!row.enabled).FillWidth().Height(qpSatelliteMenuRowHeight).PaddingX(10).Radius(7).Row().Gap(8).AlignItems(ui.Center)
-						if i == p.cursor {
-							b.Background(a.primary).TextColor(a.white)
-						}
-						if !row.enabled {
-							b.Opacity(.45)
-						}
-						b.Children(func() {
-							ui.Text(c, p.actionLabel(row)).FontSize(13 * zoomScale(p.textZoom)).Grow(1)
-							if row.shortcut != "" {
-								qpKeycap(c, row.shortcut, a)
-							}
-						})
-						b.OnClick(func() { p.runAction(row.id) })
-					}
-				})
-				return
-			}
-			ui.Column(c).FillWidth().Padding(qpSatelliteBodyPadTop, qpSatelliteBodyPadSide, qpSatelliteBodyPadBot, qpSatelliteBodyPadSide).Gap(qpSatelliteBodyGap).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(qpSatelliteBodyPadTop, qpSatelliteBodyPadSide, qpSatelliteBodyPadBot, qpSatelliteBodyPadSide), s.Gap(qpSatelliteBodyGap)).Children(func() {
 				switch e.kind {
-				case "图片":
-					p.quickImage(*e).element(c).FillWidth().Height(230).Fit(ui.Contain).Label(e.title)
-				case "富文本":
-					ui.Text(c, e.text).FontSize(14 * zoomScale(p.textZoom)).FillWidth().Selectable()
-
 				case "链接":
-					ui.Text(c, e.title).FontSize(14 * zoomScale(p.textZoom)).Bold().FillWidth().Selectable()
-					ui.Text(c, e.text).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet).FillWidth().Selectable()
+					ui.Text(e.title).Style(s.FontSize(p.scaledPanelText(14)), s.FontWeight(s.Bold), s.Width(s.Fill)).Selectable()
+					ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill)).Selectable()
 				case "文件":
 					for _, file := range strings.Split(e.text, "\n") {
-						ui.Row(c).FillWidth().Gap(qpSatelliteFileRowGap).AlignItems(ui.Center).Children(func() {
-							k.Icon(c, desktopkit.IconFile, qpSatelliteFileIconSize).Shrink(0)
-							ui.Text(c, file).FontSize(13 * zoomScale(p.textZoom)).Grow(1).MinWidth(0)
+						ui.Row().Style(s.Width(s.Fill), s.Gap(qpSatelliteFileRowGap), s.Align(s.Center)).Children(func() {
+							k.Icon(desktopkit.IconFile, qpSatelliteFileIconSize).Style(s.Shrink(0))
+							ui.Text(file).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1), s.MinWidth(0))
 						})
 					}
 				default:
-					text := ui.Text(c, e.text).FontSize(14 * zoomScale(p.textZoom)).FillWidth().Selectable()
+					text := ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(14)), s.Width(s.Fill)).Selectable()
 					if e.kind == "代码" {
-						text.Font("monospace").FontSize(12 * zoomScale(p.textZoom))
+						text.Style(s.Font("monospace"), s.FontSize(p.scaledPanelText(12)))
 					}
 				}
 			})
 		})
-		if p.menu != "" {
-			ui.Text(c, p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回")).FontSize(11*zoomScale(p.textZoom)).TextColor(a.quiet).Padding(10, 12).Shrink(0)
-		}
 	})
-	if p.visible && (p.menu != "" || p.inMultiSelect() || p.previewEntry() != nil) && p.onUpdate != nil {
-		if w, h := p.satelliteSize(); w != p.satelliteWidth || h != p.satelliteHeight {
-			p.onUpdate()
-		}
-	}
 }
 
 func (p *quickPanelState) pasteTargetLabel() string {

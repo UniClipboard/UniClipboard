@@ -9,19 +9,42 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// boarduiMenuItems reads the actual in-window accessible menu/listbox. It does
-// not fabricate a system-menu request or invoke a command behind the view.
-func boarduiMenuItems(tt *ui.Tester) []string {
-	var items []string
-	for _, node := range tt.AccessAll() {
+func boarduiPopupEntries(tt *ui.Tester) []ui.AccessInfo {
+	tree, all := tt.Access(), tt.AccessAll()
+	var items []ui.AccessInfo
+	for i, node := range all {
 		if node.Offscreen || node.Name == "" {
 			continue
 		}
 		switch node.Role {
-		case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio, ui.RoleOption:
-			if !slices.Contains(items, node.Name) {
-				items = append(items, node.Name)
+		case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio:
+			items = append(items, node)
+		case ui.RoleListItem:
+			if !node.Selectable {
+				continue
 			}
+			// SelectBase exposes a top-level list and the dock places its
+			// options inside the toolbar or picker sheet.
+			for parent := tree.Nodes[i].Parent; parent >= 0; parent = tree.Nodes[parent].Parent {
+				owner := tree.Nodes[parent]
+				listPopup := owner.Role == ui.RoleList && owner.Parent < 0 && all[parent].Selectable
+				if owner.Role == ui.RolePopup || owner.Role == ui.RoleToolbar || listPopup {
+					items = append(items, node)
+					break
+				}
+			}
+		}
+	}
+	return items
+}
+
+// boarduiMenuItems reads the actual in-window accessible menu/listbox. It does
+// not fabricate a system-menu request or invoke a command behind the view.
+func boarduiMenuItems(tt *ui.Tester) []string {
+	var items []string
+	for _, node := range boarduiPopupEntries(tt) {
+		if !slices.Contains(items, node.Name) {
+			items = append(items, node.Name)
 		}
 	}
 	return items
@@ -41,12 +64,8 @@ func boarduiChooseMenu(tt *ui.Tester, path ...string) error {
 	// label. Resolve a real visible option/menu-item role and use its bounds.
 	entry := func(label string) (ui.AccessInfo, error) {
 		var matches []ui.AccessInfo
-		for _, node := range tt.AccessAll() {
-			if node.Offscreen || node.Name != label {
-				continue
-			}
-			switch node.Role {
-			case ui.RoleMenuItem, ui.RoleMenuItemCheckBox, ui.RoleMenuItemRadio, ui.RoleOption:
+		for _, node := range boarduiPopupEntries(tt) {
+			if node.Name == label {
 				matches = append(matches, node)
 			}
 		}
@@ -66,16 +85,16 @@ func boarduiChooseMenu(tt *ui.Tester, path ...string) error {
 		if err != nil {
 			return err
 		}
-		x, y := node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2
+		point := node.Bounds.Center()
 		if i < len(path)-1 {
-			tt.Move(x, y)
+			tt.MoveTo(point)
 			tt.Advance(300 * time.Millisecond)
 			if _, err := entry(path[i+1]); err != nil {
-				tt.ClickAt(x, y)
+				tt.ClickAt(point)
 			}
 			tt.Advance(300 * time.Millisecond)
 		} else {
-			tt.ClickAt(x, y)
+			tt.ClickAt(point)
 		}
 	}
 	return nil
@@ -132,7 +151,7 @@ func boarduiTableCell(tt *ui.Tester, containerName, label string) (ui.Rect, erro
 			}
 		}
 		if attempt < 3 {
-			tt.Scroll(container.Bounds.X+container.Bounds.W/2, container.Bounds.Y+container.Bounds.H/2, 0, container.Bounds.H)
+			tt.Scroll(container.Bounds.Center(), 0, container.Bounds.H)
 		}
 	}
 	return ui.Rect{}, fmt.Errorf("visible row %q in %q missing", label, containerName)
@@ -143,11 +162,13 @@ func boarduiTableClick(tt *ui.Tester, tableName, label string, mods ui.Modifiers
 	if err != nil {
 		return err
 	}
-	x, y := r.X+r.W/2, r.Y+r.H/2
+	point := r.Center()
 	if secondary {
-		tt.RightClickAt(x, y)
+		tt.RightClickAt(point)
 	} else {
-		tt.ClickAtWith(mods, x, y)
+		tt.HoldModifiers(mods)
+		defer tt.HoldModifiers(0)
+		tt.ClickAt(point)
 	}
 	return nil
 }

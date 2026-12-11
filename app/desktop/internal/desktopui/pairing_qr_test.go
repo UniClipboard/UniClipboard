@@ -89,7 +89,7 @@ func TestPairingSheetQRCodeAndTicketModes(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newFixtureDesktop(t, "devices", theme)
-			tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 			if evidenceDir != "" {
 				tt.SetScale(2)
 			}
@@ -300,6 +300,7 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 			}
 		checked:
 			if !d.live.busy {
+				d.publishView()
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -309,7 +310,7 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 
 	d.deviceTask = "invite"
 	d.inviteMode = "code"
-	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{})
 	tt.Advance(350 * time.Millisecond)
 
 	// 1. Before any code exists, placeholder is shown and no QR image node is present.
@@ -373,6 +374,7 @@ func TestPairingSheetQRLiveLifecycleAndPlaceholder(t *testing.T) {
 		fingerprint: "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D",
 		paths:       []pendingPath{{id: "bp1", instanceID: "builtin.tailcat", state: "pending", revision: 1}},
 	}}
+	d.publishView()
 	tt.Frame()
 	if d.pairingQR.bitmap != nil || d.pairingQR.payload != "" {
 		t.Fatalf("inline approval did not clear QR cache: %+v", d.pairingQR)

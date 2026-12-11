@@ -3,29 +3,28 @@ package desktopkit
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionAlertDialogConfirmCancel(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
-		open := true
-		suppress := false
-		field := ""
-		var res AlertResult
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(20).Children(func() {
-				ui.Text(c, "behind")
-				r := k.AlertDialog(c, AlertDialogProps{
-					Open: &open, Title: "Reset?", Description: "Cannot be undone",
+		open := ui.NewSignal(true)
+		suppress := ui.NewSignal(false)
+		field := ui.NewSignal("")
+		confirmed, cancelled := false, false
+		view := func() {
+			k.Apply()
+			ui.Column().Style(s.Padding(20)).Children(func() {
+				ui.Text("behind")
+				k.AlertDialog(AlertDialogProps{
+					Open: open, Title: "Reset?", Description: "Cannot be undone",
 					ConfirmLabel: "Reset", CancelLabel: "Keep", Destructive: true,
-					Suppression: &AlertSuppression{Label: "Do not ask again", Checked: &suppress},
-					Field:       &AlertField{Label: "Type RESET", Value: &field},
+					Suppression: &AlertSuppression{Label: "Do not ask again", Checked: suppress},
+					Field:       &AlertField{Label: "Type RESET", Value: field},
 					Error:       "Failed",
-				}, func() { ui.Text(c, "Extra body") })
-				if r.Confirmed || r.Cancelled {
-					res = r
-				}
+					OnConfirm:   func() { confirmed = true }, OnCancel: func() { cancelled = true },
+				}, func() { ui.Text("Extra body") })
 			})
 		}
 		tt := compositionTester(t, view, 700, 600)
@@ -34,51 +33,53 @@ func scenarioCompositionAlertDialogConfirmCancel(t *testing.T) {
 				t.Fatalf("missing %q: %v", s, tt.Texts())
 			}
 		}
-		if err := tt.Click("Do not ask again"); err != nil || !suppress {
-			t.Fatalf("suppression: %v %v", err, suppress)
+		if err := tt.Click("Do not ask again"); err != nil || !suppress.Peek() {
+			t.Fatalf("suppression: %v %v", err, suppress.Peek())
 		}
-		if err := tt.Click("Reset"); err != nil || !res.Confirmed || open {
-			t.Fatalf("confirm: %v %+v open=%v", err, res, open)
+		if err := tt.Click("Reset"); err != nil || !confirmed || open.Peek() {
+			t.Fatalf("confirm: %v confirmed=%v open=%v", err, confirmed, open.Peek())
 		}
-		open, res = true, AlertResult{}
+		open.Set(true)
 		tt.Frame()
-		if err := tt.Click("Keep"); err != nil || !res.Cancelled || open {
-			t.Fatalf("cancel: %v %+v open=%v", err, res, open)
+		if err := tt.Click("Keep"); err != nil || !cancelled || open.Peek() {
+			t.Fatalf("cancel: %v cancelled=%v open=%v", err, cancelled, open.Peek())
 		}
 	})
 }
 
 func scenarioCompositionAlertDialogEscapeAndBusy(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
-		open, busy := true, ""
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			k.AlertDialog(c, AlertDialogProps{
-				Open: &open, Title: "T", ConfirmLabel: "OK", CancelLabel: "No", BusyLabel: busy,
+		open, busy := ui.NewSignal(true), ui.NewSignal("")
+		var ctx *ui.Context
+		view := func() {
+			ctx = ui.Current()
+			k.Apply()
+			k.AlertDialog(AlertDialogProps{
+				Open: open, Title: "T", ConfirmLabel: "OK", CancelLabel: "No", ReadBusyLabel: busy.Get,
 				ConfirmDisabled: false,
 			}, nil)
 		}
 		tt := compositionTester(t, view, 700, 600)
-		busy = "Working"
+		busy.Set("Working")
 		tt.Frame()
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
-		if !open || !tt.HasText("Working") {
+		if !open.Peek() || !tt.HasText("Working") {
 			t.Fatal("busy alert was dismissed")
 		}
-		busy = ""
+		busy.Set("")
 		tt.Frame()
 		tt.Key(0, ui.KeyEscape)
-		if open {
+		if open.Peek() {
 			t.Fatal("Escape did not close the idle alert")
 		}
 		// A single asynchronous completion update must be able to clear both
 		// BusyLabel and Open; the prior busy frame must not resurrect the dialog.
-		open, busy = true, "Working"
+		ctx.Post(func() { open.Set(true); busy.Set("Working") })
 		tt.Frame()
-		open, busy = false, ""
+		ctx.Post(func() { open.Set(false); busy.Set("") })
 		tt.Frame()
-		if open {
+		if open.Peek() {
 			t.Fatal("completed work reopened the idle alert")
 		}
 
@@ -87,18 +88,16 @@ func scenarioCompositionAlertDialogEscapeAndBusy(t *testing.T) {
 
 func scenarioCompositionAlertDialogConfirmDisabled(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
-		open := true
-		var res AlertResult
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			if r := k.AlertDialog(c, AlertDialogProps{Open: &open, Title: "T", ConfirmLabel: "OK",
-				CancelLabel: "No", ConfirmDisabled: true}, nil); r.Confirmed {
-				res = r
-			}
+		open := ui.NewSignal(true)
+		confirmed := false
+		view := func() {
+			k.Apply()
+			k.AlertDialog(AlertDialogProps{Open: open, Title: "T", ConfirmLabel: "OK",
+				CancelLabel: "No", ConfirmDisabled: true, OnConfirm: func() { confirmed = true }}, nil)
 		}
 		tt := compositionTester(t, view, 700, 600)
 		_ = tt.Click("OK")
-		if res.Confirmed || !open {
+		if confirmed || !open.Peek() {
 			t.Fatal("disabled confirm acted")
 		}
 	})

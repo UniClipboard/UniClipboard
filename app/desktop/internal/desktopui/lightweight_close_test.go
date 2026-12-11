@@ -17,7 +17,8 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 		if desktop.RequestLightweightClose() {
 			t.Fatal("expected RequestLightweightClose to open dialog")
 		}
-		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		tt := ui.NewTesterWith(desktop.View, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		if _, ok := tt.AccessByRole(ui.RoleDialog, "轻量模式已开启"); !ok {
 			t.Fatal("expected lightweight close dialog to be open")
 		}
@@ -29,6 +30,10 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 		}
 		if desktop.RequestLightweightClose() {
 			t.Fatal("expected prompt to remain active when suppression was not checked")
+		}
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleDialog, "轻量模式已开启"); !ok {
+			t.Fatal("second close request did not reopen the dialog")
 		}
 	})
 
@@ -42,7 +47,8 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 		if desktop.RequestLightweightClose() {
 			t.Fatal("expected RequestLightweightClose to open dialog")
 		}
-		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		tt := ui.NewTesterWith(desktop.View, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		if err := tt.Click("不再提示"); err != nil {
 			t.Fatal(err)
 		}
@@ -67,7 +73,8 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 		if desktop.RequestLightweightClose() {
 			t.Fatal("expected RequestLightweightClose to open dialog")
 		}
-		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		tt := ui.NewTesterWith(desktop.View, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		if err := tt.Click("不再提示"); err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +103,8 @@ func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
 		desktop.SetServiceStopper(func(func(error)) {
 			stopped++
 		})
-		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		tt := ui.NewTesterWith(desktop.View, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(tt.Close)
 		if err := tt.Click("停止服务并退出"); err != nil {
 			t.Fatal(err)
 		}

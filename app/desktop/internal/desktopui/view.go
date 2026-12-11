@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -191,13 +192,15 @@ type deviceCandidate struct {
 }
 
 type viewState struct {
+	workspaceLayout    *ui.Signal[workspaceLayout]
+	revision           *ui.Signal[uint64]
 	jsonDetail         jsonDetailState
 	colors             *boardui.ColorTheme
-	toolbarLeading     func(*ui.Context)
-	toolbarTrailing    func(*ui.Context)
+	toolbarLeading     func()
+	toolbarTrailing    func()
 	hostLeadingW       float32
 	hostTrailingW      float32
-	decorateRoot       func(*ui.Context, ui.Element, float32, bool)
+	decorateRoot       func(ui.Element, float32, bool)
 	windowCornerRadius func() float32
 	windowFrame        *bool
 	pluginSettings     builtinPluginSettings
@@ -283,84 +286,178 @@ func (s *Desktop) SetPendingCountChanged(fn func(int)) {
 	s.d.lastPendingCount = -1
 }
 
-func (d *viewState) view(c *ui.Context) {
-	d.live.bindWake(c)
-	d.live.poll(d)
+type workspaceLayout struct {
+	page        string
+	compact     bool
+	ultraNarrow bool
+}
 
-	if d.pendingCountChanged != nil && len(d.pending) != d.lastPendingCount {
-		d.lastPendingCount = len(d.pending)
-		d.pendingCountChanged(d.lastPendingCount)
+func (d *viewState) publishViewState() {
+	if d.workspaceLayout != nil {
+		d.workspaceLayout.Set(workspaceLayout{d.page, d.compact, d.ultraNarrow})
 	}
-	dark := c.Theme().Dark
-	if d.theme != "system" {
-		dark = d.theme == "dark"
+}
+
+func (d *viewState) setWorkspace(page string) {
+	d.page = page
+	d.publishViewState()
+}
+
+func (d *viewState) resizeWorkspace(width, scale float32) {
+	compact := width/scale < desktopkit.SidebarOverlayWidth
+	ultraNarrow := width/scale < desktopkit.UltraNarrowWidth
+	if d.page == "history" && (compact != d.compact || ultraNarrow != d.ultraNarrow) && d.search.wasFocused {
+		d.search.restore = true
 	}
-	k := desktopkit.Kit{Dark: dark, Colors: d.colors}
-	k.Apply(c)
-	scale := zoomScale(d.zoomStep)
-	root := k.ScaledUiRoot(c, scale, func() {
-		w, _ := c.Size()
-		// Collapse the sidebar into an overlay below SidebarOverlayWidth (900 DIP)
-		// so three-column browsing and inline toolbar search remain comfortable.
-		// The Kit separately switches list/detail navigation below SinglePaneWidth.
-		compact := w/scale < desktopkit.SidebarOverlayWidth
-		d.ultraNarrow = w/scale < desktopkit.UltraNarrowWidth
-		if compact != d.compact {
-			d.sidebarHidden, d.compact = compact, compact
+	d.ultraNarrow = ultraNarrow
+	if compact != d.compact {
+		d.sidebarHidden, d.compact = compact, compact
+	}
+	d.publishViewState()
+}
+
+func (d *viewState) view() ui.Element {
+	c := ui.Current()
+	d.live.bindWake(d.applyLive)
+	d.applyLive()
+	revision := d.viewRevision()
+	workspace := ui.NewSignal(workspaceLayout{d.page, d.compact, d.ultraNarrow})
+	d.workspaceLayout = workspace
+	ui.OnCleanup(func() {
+		if d.workspaceLayout == workspace {
+			d.workspaceLayout = nil
 		}
-		c.OnWindowShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-		if !d.quickLook && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && !d.announcement.detailOpen && d.deviceTask == "" && d.confirm == "" && !d.about.alphaWarningOpen && !d.about.manualUpdateOpen && !d.backup.confirmOpen && !d.audit.management.dialogOpen() && !d.lightweightClose.open {
-			if d.shortcutEditor.id == "" || d.page != "settings" {
-				d.bindKeyboardCommands(c)
-			}
-			if d.page == "settings" && d.shortcutEditor.id == "" && (!d.compact || d.sidebarHidden) {
-				// A narrow sidebar drawer owns Escape before page navigation.
-				c.OnWindowShortcut(0, ui.KeyEscape, d.returnFromSettings)
-			}
-			if d.page == "plugins" && !d.pluginSettings.manualOpen && !d.pluginSettings.uninstallOpen && !d.pluginSettings.rollbackOpen && (!d.compact || d.sidebarHidden) {
-				c.OnWindowShortcut(0, ui.KeyEscape, func() {
-					if c.ShortcutRepeated() {
-						return
-					}
-					p := &d.pluginSettings
-					if p.id != "" {
-						p.id = ""
-						p.form = nil
-						p.channelPair = weTypePairing{}
-						p.marketDetailOpen = false
-						return
-					}
-					if p.showingMarketplace() && p.marketDetailOpen && w/scale < desktopkit.SinglePaneWidth {
-						p.marketDetailOpen = false
-						return
-					}
-					d.returnToHistory()
-				})
-			}
-			if d.page == "devices" && (!d.compact || d.sidebarHidden) {
-				singlePane := w/scale < desktopkit.SinglePaneWidth
-				c.OnWindowShortcut(0, ui.KeyEscape, func() {
-					if c.ShortcutRepeated() {
-						return
-					}
-					d.devicesBack(singlePane)
-				})
-			}
-		}
-		d.renderWorkspaceShell(c, k)
-		d.deviceTaskSheet(c.Key("devices"), k)
-		d.tagSheet(c.Key("tags"), k)
-		d.actionResultDialog(c.Key("action-result"), k)
-		d.confirmDialog(c.Key("confirm"), k)
-		d.aboutDialogs(c.Key("about"), k)
-		d.lightweightCloseDialog(c.Key("lightweight-close"), k)
-		d.announcementDetailSheet(c.Key("announcement-detail"), k)
-		d.waylandShortcutSheet(c.Key("wayland-shortcuts"), k)
-		d.toasterOverlay(c, k)
 	})
-	if d.decorateRoot != nil {
-		d.decorateRoot(c, root, scale, dark)
+
+	type appearance struct {
+		system   bool
+		dark     bool
+		language string
+		colors   *boardui.ColorTheme
+		scale    float32
 	}
+	ui.Shortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
+	return ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		ui.DynamicOn(func() appearance {
+			revision.Get()
+			dark := c.Theme().Dark
+			system := d.theme == "system"
+			if !system {
+				dark = d.theme == "dark"
+			}
+			return appearance{system, dark, d.language, d.colors, zoomScale(d.zoomStep)}
+		}, func(theme appearance) {
+			k := desktopkit.Kit{Dark: theme.dark, Colors: theme.colors}
+			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {
+				d.resizeWorkspace(width, theme.scale)
+			})
+			root := k.ScaledUiRoot(theme.scale, func() {
+				ui.DynamicOn(workspace.Get, func(_ workspaceLayout) {
+					d.renderWorkspace(k, theme.scale)
+				})
+				d.deviceTaskSheet(k)
+				d.waylandShortcutSheet(k)
+				d.backupImportDialog(k)
+				type confirmation struct{ title, description, label, id string }
+				ui.DynamicOn(func() confirmation {
+					revision.Get()
+					return confirmation{d.confirm, d.confirmDesc, d.confirmLabel, d.confirmID}
+				}, func(_ confirmation) { d.confirmDialog(k) })
+			})
+			if d.decorateRoot != nil {
+				d.decorateRoot(root, theme.scale, theme.dark)
+			}
+			if theme.system {
+				light := desktopkit.Kit{Colors: theme.colors}
+				dark := desktopkit.Kit{Dark: true, Colors: theme.colors}
+				c.SetThemes(light.Theme(), dark.Theme())
+			}
+		})
+	})
+}
+
+func (d *viewState) renderWorkspace(k desktopkit.Kit, scale float32) {
+
+	d.bindWorkspaceKeys(scale)
+	d.renderWorkspaceShell(k)
+	d.tagSheet(k)
+	d.actionResultDialog(k)
+	d.aboutDialogs(k)
+	d.lightweightCloseDialog(k)
+	d.announcementDetailSheet(k)
+	d.toasterOverlay(k)
+}
+
+func (d *viewState) bindWorkspaceKeys(scale float32) {
+	c := ui.Current()
+	type shortcuts struct {
+		page, configRevision                                   string
+		commands, settingsEscape, pluginsEscape, devicesEscape bool
+	}
+	ui.DynamicOn(func() shortcuts {
+		d.viewRevision().Get()
+		if d.quickLook || d.tagsOpen || d.tagEditor.open || d.actionResult.open || d.announcement.detailOpen || d.deviceTask != "" || d.confirm != "" ||
+			d.about.alphaWarningOpen || d.about.manualUpdateOpen || d.backup.confirmOpen || d.audit.management.dialogOpen() || d.lightweightClose.open {
+			return shortcuts{}
+		}
+		editing := d.page == "settings" && d.shortcutEditor.id != ""
+		keys := shortcuts{
+			page:           d.page,
+			commands:       d.live != nil && !editing,
+			settingsEscape: d.page == "settings" && !editing,
+			pluginsEscape:  d.page == "plugins" && !d.pluginSettings.manualOpen && !d.pluginSettings.uninstallOpen && !d.pluginSettings.rollbackOpen,
+			devicesEscape:  d.page == "devices",
+		}
+		if keys.commands {
+			keys.configRevision = d.live.config.Revision
+		}
+		return keys
+	}, func(keys shortcuts) {
+		if keys.commands {
+			d.bindKeyboardCommands()
+		}
+		if keys.settingsEscape {
+			// A narrow sidebar drawer owns Escape before page navigation.
+			ui.Shortcut(0, ui.KeyEscape, func() {
+				if !d.compact || d.sidebarHidden {
+					d.returnFromSettings()
+					d.publishView()
+				}
+			})
+		}
+		if keys.pluginsEscape {
+			ui.Shortcut(0, ui.KeyEscape, func() { d.escapePluginWorkspace(c, scale) })
+		}
+		if keys.devicesEscape {
+			ui.Shortcut(0, ui.KeyEscape, func() {
+				if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
+					return
+				}
+				d.devicesBack(c.Size().Peek().Width/scale < desktopkit.SinglePaneWidth)
+				d.publishView()
+			})
+		}
+	})
+}
+
+func (d *viewState) escapePluginWorkspace(c *ui.Context, scale float32) {
+	if c.ShortcutRepeated() || d.compact && !d.sidebarHidden {
+		return
+	}
+	defer d.publishView()
+	p := &d.pluginSettings
+	if p.id != "" {
+		p.id = ""
+		p.form = nil
+		p.channelPair = weTypePairing{}
+		p.marketDetailOpen = false
+		return
+	}
+	if p.showingMarketplace() && p.marketDetailOpen && c.Size().Peek().Width/scale < desktopkit.SinglePaneWidth {
+		p.marketDetailOpen = false
+		return
+	}
+	d.returnToHistory()
 }
 
 type workspaceView struct {
@@ -369,24 +466,24 @@ type workspaceView struct {
 	overlay func()
 }
 
-func (d *viewState) renderWorkspaceShell(c *ui.Context, k desktopkit.Kit) {
-	leading := d.leadingToolbar(c)
-	trailing := d.trailingToolbar(c)
+func (d *viewState) renderWorkspaceShell(k desktopkit.Kit) {
+	leading := d.leadingToolbar()
+	trailing := d.trailingToolbar()
 	var ws workspaceView
 	switch d.page {
 	case "history":
-		ws = d.historyWorkspace(c, k, leading, trailing)
+		ws = d.historyWorkspace(k, leading, trailing)
 	case "devices":
-		ws = d.devicesWorkspace(c, k, leading, trailing)
+		ws = d.devicesWorkspace(k, leading, trailing)
 	case "plugins":
-		ws = d.pluginsWorkspace(c, k)
+		ws = d.pluginsWorkspace(k)
 	case "audit":
-		ws = d.auditWorkspace(c, k)
+		ws = d.auditWorkspace(k)
 	case "settings":
-		ws = d.settingsWorkspace(c, k)
+		ws = d.settingsWorkspace(k)
 	default:
 		d.page = "history"
-		ws = d.historyWorkspace(c, k, leading, trailing)
+		ws = d.historyWorkspace(k, leading, trailing)
 	}
 	scale := zoomScale(d.zoomStep)
 	ws.props.ContentScale = scale
@@ -399,17 +496,26 @@ func (d *viewState) renderWorkspaceShell(c *ui.Context, k desktopkit.Kit) {
 	ws.props.ToolbarTrailing = trailing
 	ws.props.HostLeadingWidth = d.hostLeadingW
 	ws.props.HostTrailingWidth = d.hostTrailingW
-	ws.props.ActivityRail = func() { d.renderActivityRail(c.Key("activity-rail"), k, false) }
+	ws.props.ActivityRail = func() {
+		d.renderActivityRail(k, false)
+	}
 	ws.props.ActivityRailHidden = d.ultraNarrow
-	ws.props.SidebarHidden = &d.sidebarHidden
+	ws.props.SidebarHidden = func() bool {
+		d.viewRevision().Get()
+		return d.sidebarHidden
+	}
+	ws.props.OnSidebarHidden = func(hidden bool) {
+		d.sidebarHidden = hidden
+		d.publishView()
+	}
 	ws.props.SidebarOverlay = d.compact
 	if ws.props.SidebarToggleLabel == "" {
 		ws.props.SidebarToggleLabel = d.tr("切换侧栏")
 	}
 	ws.props.SidebarBadge = d.workspaceSidebarBadge()
-	ws.props.SidebarHeader = d.ultraNarrowRailHeader(c, k)
+	ws.props.SidebarHeader = d.ultraNarrowRailHeader(k)
 
-	k.SplitView(c.Key("workspace-shell"), ws.props, ws.body)
+	k.SplitView(ws.props, ws.body).Key("workspace-shell")
 	if ws.overlay != nil {
 		ws.overlay()
 	}
@@ -467,12 +573,16 @@ func (d *viewState) current() *entry {
 }
 
 func (d *viewState) selectEntry(id string) {
-	if d.selected != id {
+	changed := d.selected != id
+	if changed {
 		d.tagEditor = tagEditorState{}
 	}
 	d.selected = id
 	d.list.Select(id)
 	d.notice = ""
+	if changed && d.live != nil {
+		d.live.wake()
+	}
 }
 
 func (d *viewState) requestDelete(ids []string) {
@@ -481,13 +591,14 @@ func (d *viewState) requestDelete(ids []string) {
 	}
 	d.confirm, d.confirmID = fmt.Sprintf(d.tr("删除 %d 条历史？"), len(ids)), ""
 	d.confirmEntries = slices.Clone(ids)
+	d.publishView()
 }
 
-func (d *viewState) confirmDialog(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) confirmDialog(k desktopkit.Kit) {
 	if d.confirm == "" {
 		return
 	}
-	open := true
+	open := ui.NewSignal(true)
 	desc := d.confirmDesc
 	if desc == "" {
 		desc = d.tr("删除历史记录及应用管理的内容。此操作无法撤销。")
@@ -500,14 +611,18 @@ func (d *viewState) confirmDialog(c *ui.Context, k desktopkit.Kit) {
 	if confirmLabel == "" {
 		confirmLabel = d.tr("移除")
 	}
-	r := k.AlertDialog(c, desktopkit.AlertDialogProps{Open: &open, Title: d.confirm, Description: desc, ConfirmLabel: confirmLabel, CancelLabel: d.tr("取消"), Destructive: true}, nil)
-	if r.Confirmed {
-		d.applyConfirmation()
-	}
-	if !open {
-		d.confirm, d.confirmDesc, d.confirmLabel, d.confirmID = "", "", "", ""
-		d.confirmEntries = nil
-	}
+	ui.Watch(open.Get, func(show, wasOpen bool) {
+		if !show && wasOpen {
+			d.confirm, d.confirmDesc, d.confirmLabel, d.confirmID = "", "", "", ""
+			d.confirmEntries = nil
+			d.publishView()
+		}
+	})
+	k.AlertDialog(desktopkit.AlertDialogProps{
+		Open: open, Title: d.confirm, Description: desc, ConfirmLabel: confirmLabel,
+		CancelLabel: d.tr("取消"), Destructive: true, OnConfirm: d.applyConfirmation,
+	}, nil)
+
 }
 
 func (d *viewState) applyConfirmation() {

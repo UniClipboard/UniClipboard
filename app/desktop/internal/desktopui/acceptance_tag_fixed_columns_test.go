@@ -39,9 +39,8 @@ func scenarioTagFixedColumns(t *testing.T) {
 	for _, skin := range []string{"boardui"} {
 		for _, theme := range []string{"dark", "light"} {
 			t.Run(skin+"/"+theme, func(t *testing.T) {
-
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if err := tt.Click("管理标签"); err != nil {
 					t.Fatal(err)
@@ -66,9 +65,7 @@ func scenarioTagFixedColumns(t *testing.T) {
 				if err := tt.Click("在侧边栏显示 #工作"); err != nil {
 					t.Fatal(err)
 				}
-				if d.tagByID("工作").sidebar {
-					t.Fatal("switch stopped working")
-				}
+				waitFixtureView(t, tt, func() bool { return !d.tagByID("工作").sidebar })
 				if err := boarduiTableClick(tt, "标签", "#工作", 0, true); err != nil {
 					t.Fatal(err)
 				}

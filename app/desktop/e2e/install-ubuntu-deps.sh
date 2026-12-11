@@ -2,7 +2,7 @@
 # Install display and recording dependencies on GitHub's Ubuntu 24.04 runners.
 set -euo pipefail
 
-packages=(ffmpeg xvfb xauth dbus-x11 libgtk-3-0t64 libayatana-appindicator3-1 fonts-noto-cjk)
+packages=(ffmpeg xvfb xauth dbus-x11 libgtk-4-1 libxext6 fonts-noto-cjk)
 for mirror in https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com/ubuntu; do
   echo "Downloading Desktop E2E dependencies from $mirror"
   sudo sed -i -E "s@^URIs:.*@URIs: $mirror@" /etc/apt/sources.list.d/ubuntu.sources

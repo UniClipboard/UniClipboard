@@ -2,523 +2,537 @@ package desktopkit
 
 import (
 	"runtime"
+	"slices"
+	"strconv"
 	"time"
 
-	"github.com/uniclipboard/unic/app/desktop/boardui"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 )
 
-type searchDisclosureState struct{ Open, Request, WasFocused, ReturnFocus bool }
-
 type SearchFieldToken struct {
-	ID          string
-	Field       string // the condition's field, already localized; display only
-	Value       string
-	Kind        SearchTokenKind
-	RemoveLabel string // accessible name of the remove button, e.g. "Remove Tag #deploy"
+	ID, Field, Value string
+	Kind             SearchTokenKind
+	RemoveLabel      string
 }
 
 type TokenSearchFieldProps struct {
-	Toolbar bool
-	// Unified renders the always-visible U1 centered omnibar combining live token search
-	// with an integrated trailing filter funnel button and quick-filter popover.
-	Unified bool
-	// Compact tightens padding/gaps and hides the decorative shortcut hint pill so the
-	// omnibar stays legible and keeps the filter button unclipped in narrower toolbars.
-	Compact bool
-	// Collapsed renders a compact search trigger (or active search/filter badge pill)
-	// inside the search landmark for narrow toolbars; clicking it invokes OnExpand.
-	Collapsed bool
-	// NarrowTakeover keeps the narrow search open while its filters are in use.
-	NarrowTakeover bool
-	// ActiveTooltip overrides the collapsed trigger tooltip while a query or filter is active.
-	ActiveTooltip string
-	// ReturnFocus moves keyboard focus to the collapsed trigger button on this frame.
-	ReturnFocus bool
-	// OnExpand is called when the collapsed search trigger is clicked.
-	OnExpand func()
-	// OnExit is called when Escape leaves the empty unified search field.
-	OnExit           func()
-	Label            string
-	Placeholder      string
-	ExternalShortcut bool
-	ShortcutHint     string // display-only, e.g. "⌘F"
-	Value            *string
-	// Feedback is immediate completion or literal-search feedback shown above the suggestions.
-	Feedback    string
-	Tokens      []SearchFieldToken
-	Suggestions []SearchSuggestion
-	// Open is optional two-way state of the suggestion menu: it is set when the field gains
-	// focus or its text changes, cleared when it loses focus, and the menu shows while it is
-	// true and the field has focus. Nil shows the menu whenever the field has focus.
-	Open *bool
-	// Highlighted is the highlighted suggestion (-1 for none). The caller moves it with the
-	// arrow keys (via OnKey); pointer hover writes it.
-	Highlighted *int
-	// OnKey sees each key before the field acts on it (the contract's onKeyDown); returning
-	// true prevents the default action. Keys during input-method composition are never
-	// delivered.
-	OnKey func(SearchFieldKey) bool
-	// OnSelectionChange uses rune offsets, matching mygo's text editor.
-	OnSelectionChange func(start, end int)
-	// ClearLabel names the trailing clear-all button, shown while there is text or a token.
-	ClearLabel        string
-	SuggestionsFooter string
-	// FilterOpen, FilterCount, FilterLabel and FilterPanel power the integrated filter
-	// button inside the U1 unified omnibar.
-	FilterOpen  *bool
-	FilterCount int
-	FilterLabel string
-	FilterPanel func(hidden []SearchFieldToken)
-	// Loading replaces the leading search glyph with a quiet spinner of the same size
-	// while a foreground query is taking noticeably long.
-	Loading  bool
-	Disabled bool
+	Toolbar, Unified, Compact, Collapsed, NarrowTakeover bool
+	ActiveTooltip, Label, Placeholder, ShortcutHint      string
+	ReadActiveTooltip                                    func() string
+	ReturnFocus, ExternalShortcut                        bool
+	Value                                                *ui.Signal[string]
+	Feedback                                             string
+	Tokens                                               []SearchFieldToken
+	Suggestions                                          []SearchSuggestion
+	ReadFeedback                                         func() string
+	ReadTokens                                           func() []SearchFieldToken
+	ReadSuggestions                                      func() []SearchSuggestion
+	// Open optionally controls suggestion visibility while the field holds focus.
+	Open        *ui.Signal[bool]
+	Highlighted *ui.Signal[int]
+	OnKey       func(SearchFieldKey) bool
+	// OnSelectionChange receives the editor selection in rune offsets.
+	OnSelectionChange                             func(start, end int)
+	OnChange, OnSubmit, OnExpand, OnExit, OnClear func()
+	OnSelect                                      func(int)
+	OnRemoveToken                                 func(string)
+	OnFocus                                       func(bool)
+	ClearLabel, SuggestionsFooter, FilterLabel    string
+	FilterOpen                                    *ui.Signal[bool]
+	FilterCount                                   int
+	ReadFilterCount                               func() int
+	FilterPanel                                   func(hidden []SearchFieldToken)
+	Loading, Disabled                             bool
+	ReadLoading                                   func() bool
 }
 
-// TokenSearchResult is what TokenSearchField reports for one frame.
 type TokenSearchResult struct {
 	Element, Input ui.Element
-	Focused        bool   // whether the text input holds focus in this frame
-	Edited         bool   // the text changed
-	Submitted      bool   // Return reached the field (OnKey did not prevent it)
-	Selected       int    // index of the suggestion clicked in this frame, -1 for none
-	RemovedToken   string // ID of the token whose remove button was pressed, "" for none
-	Cleared        bool   // the clear-all button or unified suggestion Escape was pressed
+	Editor         *ui.TextInputElement
 }
 
-func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearchResult {
-	pal := k.fldPal()
-
-	local := -1
-	hi := p.Highlighted
-	if hi == nil {
-		hi = &local
+func (k Kit) TokenSearchField(p TokenSearchFieldProps) TokenSearchResult {
+	if p.Value == nil {
+		p.Value = ui.NewSignal("")
 	}
-	res := TokenSearchResult{Selected: -1}
-	hasText := p.Value != nil && *p.Value != ""
-	active := hasText || len(p.Tokens) > 0
+	if p.Highlighted == nil {
+		p.Highlighted = ui.NewSignal(-1)
+	}
+	if p.Unified && p.FilterPanel != nil && p.FilterOpen == nil {
+		p.FilterOpen = ui.NewSignal(false)
+	}
+	readTokens := p.ReadTokens
+	if readTokens == nil {
+		readTokens = func() []SearchFieldToken { return p.Tokens }
+	}
+	readCount := p.ReadFilterCount
+	if readCount == nil {
+		readCount = func() int { return p.FilterCount }
+	}
+	loading := p.ReadLoading
+	if loading == nil {
+		loading = func() bool { return p.Loading }
+	}
+	active := func() bool { return p.Value.Get() != "" || len(readTokens()) > 0 }
 	if p.Unified && p.Collapsed {
-		activeCount := p.FilterCount
-		if hasText {
-			activeCount++
-		}
-		hasActive := active || activeCount > 0
-		tip := p.Label
-		if hasActive && p.ActiveTooltip != "" {
-			tip = p.ActiveTooltip
-		} else if p.ShortcutHint != "" && tip != "" {
-			tip += " (" + p.ShortcutHint + ")"
-		}
-		var trigger ui.Element
-		row := ui.Row(c).AlignItems(ui.Center).Shrink(0).Role(ui.RoleSearch)
-		row.Children(func() {
-			b := ui.ButtonBase(c.Key("search-trigger")).Label(p.Label).Tooltip(tip).
-				Disabled(p.Disabled).DimDisabled(false).Shrink(0).
-				AlignItems(ui.Center).Justify(ui.Center).Radius(7).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-			trigger = b
-			pressed := !p.Disabled && (b.Pressed() || (b.Focused() && c.KeyDown(ui.KeySpace)))
-			if hasActive {
-				bg := k.Color("accent-500").Alpha(.12)
-				if pressed {
-					bg = k.Color("accent-500").Alpha(.22)
-				} else if b.Hovered() {
-					bg = k.Color("accent-500").Alpha(.18)
-				}
-				b.Height(28).Padding(0, 7).Gap(5).Background(bg).Border(1, k.Color("accent-500").Alpha(.32))
-				ink := k.Color("accent-500")
-				b.Children(func() {
-					if p.Loading {
-						ui.Spinner(c.Key("glyph-spin")).Size(13, 13).TextColor(ink).Shrink(0).AccessHidden(true)
-					} else {
-						k.Icon(c.Key("glyph"), IconSearch, 14).TextColor(ink).Shrink(0).AccessHidden(true)
-					}
-					if activeCount > 0 {
-						ui.Box(c.Key("acnt")).MinWidth(15).Height(15).PaddingX(4).Radius(7.5).Center().
-							Background(ink).AccessHidden(true).Children(func() {
-							ui.Text(c, itoaPos(activeCount)).FontSize(9.5).FontWeight(700).TextColor(k.Color("text-on-accent")).SingleLine()
-						})
-					}
-				})
-			} else {
-				hoverBg := ui.RGB(243, 243, 246)
-				pressBg := ui.RGB(236, 236, 240)
-				if k.Dark {
-					hoverBg = ui.RGBA(255, 255, 255, .06)
-					pressBg = ui.RGBA(255, 255, 255, .10)
-				}
-				ink := k.Color("foreground-icon-secondary")
-				switch {
-				case p.Disabled:
-					b.Opacity(.35)
-				case pressed:
-					b.Background(pressBg)
-					ink = k.Color("foreground-icon-primary")
-				case b.Hovered():
-					b.Background(hoverBg)
-					ink = k.Color("foreground-icon-primary")
-				}
-				b.Size(28, 28)
-				b.Children(func() {
-					if p.Loading {
-						ui.Spinner(c.Key("glyph-spin")).Size(14, 14).TextColor(k.Color("accent-500")).Shrink(0).AccessHidden(true)
-					} else {
-						k.Icon(c.Key("glyph"), IconSearch, 15).TextColor(ink).Shrink(0).AccessHidden(true)
-					}
-				})
-			}
-			scale := float32(1)
-			duration := time.Duration(boardui.Number("return-ms")) * time.Millisecond
-			if pressed && !c.Preferences().ReduceMotion {
-				scale = boardui.Number("press-scale")
-				duration = time.Duration(boardui.Number("press-ms")) * time.Millisecond
-			}
-			if c.Preferences().ReduceMotion {
-				duration = 0
-			}
-			if s := b.AnimateTo("toolbar-press-scale", scale, ui.Animation{Duration: duration, Ease: ui.EaseOut}); s != 1 {
-				b.Scale(s, s)
-			}
-			if b.Clicked() && p.OnExpand != nil {
-				p.OnExpand()
-			}
-		})
-		if p.ReturnFocus {
-			trigger.Focus()
-		}
-		res.Element = row
-		return res
+		return TokenSearchResult{Element: k.collapsedSearch(p, active, readCount, loading)}
 	}
-	var in, trigger, filterBtn ui.Element
-	row := ui.Row(c).AlignItems(ui.Center).Gap(6).PaddingX(pal.padX).MinWidth(220)
-	disclosure := p.Toolbar && !p.Unified
+	ctx := ui.Current()
+	pal := k.fldPal()
 	if p.Toolbar {
 		m := boardui.Geometry("input", "small")
 		pal.h, pal.radius, pal.padX = m.Height, m.Radius, m.PaddingX
 	}
-	var state *searchDisclosureState
-	tokens := p.Tokens
-	var hidden []SearchFieldToken
-	width := float32(460)
-	if p.Unified {
-		state = ui.Local(row, "unified-focus", func() searchDisclosureState { return searchDisclosureState{} })
-		if !p.Disabled && !p.ExternalShortcut {
-			modifier := ui.Ctrl
-			if runtime.GOOS == "darwin" {
-				modifier = ui.Cmd
+	disclosure := p.Toolbar && !p.Unified
+	disclosed := ui.NewSignal(!disclosure || ui.Untrack(active))
+	filterOpen := func() bool { return p.FilterOpen != nil && p.FilterOpen.Get() }
+	if disclosure {
+		ui.Watch(active, func(on, _ bool) {
+			if on {
+				disclosed.Set(true)
 			}
-			c.OnWindowShortcut(modifier, ui.KeyF, func() {
-				state.Request = true
-				if p.FilterOpen != nil {
-					*p.FilterOpen = false
-				}
-			})
-		}
-		padL := float32(10)
-		gap := float32(6)
-		if p.Compact {
-			padL, gap = 8, 5
-		}
-		row.Grow(1).Height(32).MinWidth(0).MaxWidth(456).Shrink(1).Padding(0, 4, 0, padL).Gap(gap).Radius(9).Clip()
-		if p.FilterPanel != nil && len(tokens) > 0 {
-			// LayoutBounds reports the previous frame. Recheck after a viewport
-			// change, even when resize does not produce another input event.
-			viewport, _ := c.Size()
-			previous := ui.Local(row, "token-viewport", func() float32 { return 0 })
-			if *previous != viewport {
-				*previous = viewport
-				c.Invalidate()
-			}
-
-			filterWidth := float32(25)
-			if p.FilterCount > 0 {
-				countWidth, _ := c.MeasureText(0, ui.Span{Text: itoaPos(p.FilterCount), Size: 9.5, Weight: 700})
-				filterWidth += 4 + max(15, countWidth+8)
-			}
-			// Reserve the clear button even when the query is empty.
-			chrome := padL + 4 + 14 + 20 + 1 + filterWidth + 4*gap + 4
-			tokens = k.fitSearchTokens(c, tokens, row.LayoutBounds().W-chrome-120, gap)
-			if len(tokens) == 0 {
-				hidden = p.Tokens
-			}
-		}
-
-	} else if disclosure {
-		state = ui.Local(row, "disclosure", func() searchDisclosureState { return searchDisclosureState{Open: active} })
-		if active {
-			state.Open = true
-		}
-		if !p.Disabled && !p.ExternalShortcut {
-			modifier := ui.Ctrl
-			if runtime.GOOS == "darwin" {
-				modifier = ui.Cmd
-			}
-			c.OnWindowShortcut(modifier, ui.KeyF, func() { state.Open, state.Request = true, true })
-		}
-		target := float32(32)
-		if state.Open {
-			target = 460
-		}
-		width = row.AnimateTo("width", target, ui.Animation{Duration: 280 * time.Millisecond, Ease: easeSearchWidth})
-		row.Padding(0).Gap(0).Height(32).Width(width).MinWidth(32).MaxWidth(width).Shrink(1).Radius(pal.radius).Clip()
-	} else if p.Toolbar {
-		row.Grow(1).MinWidth(80)
+		})
 	}
+	row := ui.Row().Role(ui.RoleSearch).Style(s.Align(s.Center), s.Gap(6), s.PaddingX(pal.padX), s.MinWidth(220))
+	pad, gap := float32(10), float32(6)
+	if p.Compact {
+		pad, gap = 8, 5
+	}
+	revealWidth := styleSearchFieldRow(row, p, disclosure, disclosed, pad, gap)
+	visibleTokens := readTokens
+	hiddenTokens := func() []SearchFieldToken { return nil }
+	if p.Unified && p.FilterPanel != nil {
+		visibleTokens, hiddenTokens = k.searchTokenOverflow(ctx, row.Size().Get, readTokens, readCount, pad, gap)
+	}
+	var input, trigger ui.Element
+	var editor *ui.TextInputElement
+	focusInput := func() {
+		disclosed.Set(true)
+		input.Focus()
+	}
+	bindSearchFieldShortcut(p, disclosure, focusInput)
 	body := func() {
-		for _, t := range tokens {
-			r := k.SearchToken(c.Key("token:"+t.ID), SearchTokenProps{Field: t.Field, Value: t.Value, Kind: t.Kind, RemoveLabel: t.RemoveLabel})
-			if r.Removed {
-				res.RemovedToken = t.ID
-			}
-		}
-		placeholder := p.Placeholder
-		if len(p.Tokens) > 0 {
-			placeholder = ""
-		}
-		disabled := p.Disabled || (disclosure && !state.Open)
-		in = fldBareInput(ui.TextInputBase(c.Key("input"), p.Value).Label(p.Label).Disabled(disabled).Role(ui.RoleComboBox), pal, placeholder)
-		if p.Unified {
-			minIn := float32(44)
-			if p.Compact {
-				minIn = 28
-			}
-			in.MinWidth(minIn).Grow(1)
-		} else {
-			in.MinWidth(64)
-		}
-		if p.OnKey != nil || disclosure || p.Unified {
-			start, end := in.TextSelection()
-			in.OnTextKey(func(tk ui.TextKey) bool {
-				before := tk.Text()
-				if p.Value != nil {
-					*p.Value = before
-				}
-				handled := false
-				if p.OnKey != nil {
-					handled = p.OnKey(SearchFieldKey{Key: tk.Key, Mods: tk.Mods, Text: before, Start: start, End: end})
-				}
-				if !handled && p.Unified && tk.Key == ui.KeyEscape {
-					if p.FilterOpen != nil && *p.FilterOpen {
-						*p.FilterOpen = false
-						handled = true
-					} else if p.OnExit != nil {
-						p.OnExit()
-						handled = true
-					}
-				}
-				if !handled && disclosure && tk.Key == ui.KeyEscape {
-					state.Open, state.Request = false, false
-					state.ReturnFocus = true
-					handled = true
-				}
-				if handled && p.Value != nil && *p.Value != before {
-					tk.SetText(*p.Value)
-				}
-				return handled
-			})
-		}
-		if (disclosure || p.Unified) && state.Request && !p.Disabled {
-			in.Focus()
-			if in.Focused() {
-				state.Request = false
-			}
-		}
-		if !active && p.ShortcutHint != "" && (!p.Unified || !p.Compact) {
-			if p.Unified {
-				ui.Box(c.Key("hint")).Padding(1.5, 5).Radius(5).Background(k.surfaceSolid()).
-					Border(1, k.Color("separator-border")).Shrink(0).AccessHidden(true).Children(func() {
-					ui.Text(c, p.ShortcutHint).FontSize(10).FontWeight(500).TextColor(k.Color("text-tertiary")).SingleLine()
-				})
-			} else {
-				ui.Text(c.Key("hint"), p.ShortcutHint).FontSize(pal.size - 2).TextColor(pal.hint)
-			}
-		}
-		if active && p.ClearLabel != "" {
-			clear := ui.ButtonBase(c.Key("clear")).Label(p.ClearLabel).Size(20, 20).Radius(10).Shrink(0).Center().
-				Background(pal.fill).TextColor(pal.fg).KeepFocus()
-			clear.Children(func() { k.Icon(c, IconDismiss, 10) })
-			if clear.Clicked() {
-				res.Cleared = true
-			}
-		}
-		if p.Unified && p.FilterPanel != nil {
-			ui.Box(c.Key("fsep")).Width(1).Height(14).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
-			flbl := p.FilterLabel
-			if flbl == "" {
-				flbl = "Filters"
-			}
-			fOpen := p.FilterOpen != nil && *p.FilterOpen
-			fActive := p.FilterCount > 0 || fOpen
-			fb := ui.ButtonBase(c.Key("filter-btn")).Label(flbl).Tooltip(flbl).Height(24).MinWidth(24).PaddingX(6).Radius(6).
-				Gap(4).Center().Shrink(0).KeepFocus()
-			filterBtn = fb
-			fInk := k.Color("text-secondary")
-			if fActive {
-				fb.Background(k.Color("accent-500").Alpha(.12))
-				fInk = k.Color("accent-500")
-			} else if fb.Hovered() {
-				fb.Background(k.Color("background-tertiary-default"))
-				fInk = k.Color("text-primary")
-			}
-			fb.Children(func() {
-				k.Icon(c, IconFilter, 13).TextColor(fInk)
-				if p.FilterCount > 0 {
-					ui.Box(c.Key("fcnt")).MinWidth(15).Height(15).PaddingX(4).Radius(7.5).Center().
-						Background(k.Color("accent-500")).AccessHidden(true).Children(func() {
-						ui.Text(c, itoaPos(p.FilterCount)).FontSize(9.5).FontWeight(700).TextColor(k.Color("text-on-accent")).SingleLine()
-					})
-				}
-			})
-			if fb.Clicked() && p.FilterOpen != nil {
-				*p.FilterOpen = !*p.FilterOpen
-				if *p.FilterOpen && p.Open != nil {
-					*p.Open = false
-				} else if !*p.FilterOpen && p.NarrowTakeover {
-					in.Focus()
-				}
-			}
-		}
+		input, editor = k.searchFieldContents(p, pal, visibleTokens, readTokens, readCount, active, disclosed, &trigger, focusInput)
 	}
 	row.Children(func() {
-		glyph := func() {
-			if p.Loading {
-				ui.Spinner(c.Key("glyph-spin")).Size(14, 14).TextColor(k.Color("accent-500")).Shrink(0).AccessHidden(true)
-				return
-			}
-			k.Icon(c.Key("glyph"), IconSearch, 14).TextColor(pal.fg2).Shrink(0)
-		}
-		if disclosure {
-			trigger = ui.ButtonBase(c.Key("search-icon")).Label(p.Label).Size(32, 32).Shrink(0).KeepFocus().Disabled(p.Disabled).Center().TextColor(pal.fg2)
-			trigger.Children(glyph)
-			if trigger.Clicked() {
-				state.Open, state.Request = true, true
-			}
-			ui.Row(c.Key("reveal")).Width(max(0, width-32)).Height(32).MinWidth(0).Shrink(1).Clip().AccessHidden(!state.Open).Children(func() {
-				ui.Row(c.Key("input-body")).Width(428).MinWidth(0).Shrink(1).Gap(6).PaddingEnd(10).AlignItems(ui.Center).Children(body)
-			})
-		} else {
-			{
-				glyph()
-			}
+		glyph := func() { k.searchGlyph(loading, pal.fg2, 14) }
+		if !disclosure {
+			glyph()
 			body()
-
+			return
 		}
+		trigger = ui.ButtonBase().Key("search-icon").Label(p.Label).KeepFocus().Disabled(p.Disabled).
+			Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.TextColor(pal.fg2)).
+			Children(glyph).OnClick(focusInput)
+		ui.Row().Key("reveal").AccessHidden(func() bool { return !disclosed.Get() }).
+			Style(s.Width(revealWidth), s.Height(32), s.MinWidth(0), s.Shrink(1), s.Overflow(s.Clip)).Children(func() {
+			ui.Row().Key("input-body").Style(s.Width(428), s.MinWidth(0), s.Shrink(1), s.Gap(6), s.PaddingEnd(10), s.Align(s.Center)).Children(body)
+		})
 	})
-	if disclosure && state.ReturnFocus {
-		trigger.Focus()
-		state.ReturnFocus = false
-	}
-	focused := in.Focused()
 	if p.Unified {
-		fOpen := p.FilterOpen != nil && *p.FilterOpen
-		if k.Dark {
-			if focused || fOpen {
-				row.Background(k.Color("background-secondary-default")).Border(1.25, k.Color("accent-500"))
-			} else if row.Hovered() {
-				row.Background(k.Color("background-primary-default").MixOklab(k.Color("background-quaternary-default"), .25)).Border(1, k.Color("border-button-hover"))
-			} else {
-				row.Background(k.Color("background-primary-default")).Border(1, k.Color("separator-border"))
-			}
-		} else {
-			if focused || fOpen {
-				row.Background(k.Color("background-primary-default")).Border(1.25, k.Color("accent-500"))
-			} else if row.Hovered() {
-				row.Background(k.Color("background-tertiary-default")).Border(1, k.Color("border-button-hover"))
-			} else {
-				row.Background(k.Color("background-secondary-default")).Border(1, k.Color("separator-border"))
-			}
-		}
+		k.unifiedSearchSurface(row, input, filterOpen)
 	} else {
-		k.fldStyle(row, pal, focused, false, p.Disabled)
+		k.fldStyle(row, pal, false, false, p.Disabled)
+		row.Style(s.FocusWithin(s.Shadow(s.BoxShadow{Spread: 2, Color: pal.focus, Inset: true})))
 	}
-
-	row.Role(ui.RoleSearch)
-	if disclosure {
-		if state.WasFocused && !focused && !state.Request && !active {
-			state.Open = false
-		}
-		state.WasFocused = focused
-	}
-	if focused && p.OnSelectionChange != nil {
-		a, b := in.TextSelection()
-		p.OnSelectionChange(a, b)
-	}
-
-	// Menu visibility. In Unified mode, bare focus never opens the legacy full
-	// suggestion list (filters live in the integrated FilterPanel popover); only
-	// explicit prefix-driven suggestions or non-unified fields open on focus.
-	if p.Open != nil {
-		gained := ui.Local(in, "desktopkit.focus", func() bool { return false })
-		if !p.Unified && (focused && !*gained || (in.Changed() && p.OnKey == nil)) {
-			*p.Open = true
-		}
-		if p.Unified && focused && !*gained && p.FilterOpen != nil {
-			*p.FilterOpen = false
-		}
-		if !focused {
-			*p.Open = false
-		}
-		*gained = focused
-	}
-	showSuggestions := focused && (p.Open == nil || *p.Open) && (len(p.Suggestions) > 0 || p.Feedback != "")
-	showFilter := p.Unified && p.FilterPanel != nil && p.FilterOpen != nil && *p.FilterOpen && !showSuggestions
-	open := showSuggestions || showFilter
-	popup := ui.PopoverBase(c, row, &open, func(panel ui.Element) {
-		minWidth := float32(280)
-		if showFilter {
-			minWidth = 356
-		}
-		viewW, _ := c.Size()
-		w := max(row.Bounds().W, minWidth)
-		if viewW > 0 {
-			maxW := max(240, viewW-24)
-			w = min(w, maxW)
-			panel.MaxWidth(maxW)
-		}
-		k.fldPopup(panel, pal, w)
-		if showFilter {
-			p.FilterPanel(hidden)
-		} else {
-			k.Scroll(c.Key("suggestion-scroll")).MaxHeight(360).MinHeight(0).Children(func() {
-				res.Selected = k.fldSuggestions(c, p.Suggestions, suggestCfg{
-					label: p.Label, footer: p.SuggestionsFooter, feedback: p.Feedback, hi: hi,
-				})
-			})
-		}
-	})
-	if popup.Dismissed() {
-		// PopoverBase takes Escape before the text input. An outside press
-		// dismisses suggestions while preserving the current search text.
-		if p.Unified && showSuggestions && !popup.PressedOutside() {
-			res.Cleared = true
-		}
-		if p.Open != nil {
-			*p.Open = false
-		}
-		if p.FilterOpen != nil {
-			*p.FilterOpen = false
-		}
-	}
-	res.Element, res.Input = row, in
-	res.Focused = focused || (filterBtn != (ui.Element{}) && (filterBtn.Focused() || filterBtn.Pressed()))
-	res.Edited, res.Submitted = in.Changed(), in.Submitted()
-	return res
+	input.OnFocus(func(focused bool) { handleSearchFieldFocus(p, disclosure, active, disclosed, focused) })
+	k.searchPopup(row, input, p, pal, filterOpen, hiddenTokens)
+	return TokenSearchResult{Element: row, Input: input, Editor: editor}
 }
 
-// fitSearchTokens keeps each displayed label readable and preserves the
-// complete filter set in the funnel when even the short labels exceed budget.
+func styleSearchFieldRow(row ui.Element, p TokenSearchFieldProps, disclosure bool, disclosed *ui.Signal[bool], pad, gap float32) func() float32 {
+	switch {
+	case p.Unified:
+		row.Style(s.Grow(1), s.Height(32), s.MinWidth(0), s.MaxWidth(456), s.Shrink(1), s.Padding(0, 4, 0, pad), s.Gap(gap), s.Overflow(s.Clip))
+	case disclosure:
+		width := ui.AnimateTo(func() float32 {
+			if disclosed.Get() {
+				return 460
+			}
+			return 32
+		}, ui.Animation{Duration: 280 * time.Millisecond, Ease: easeSearchWidth})
+		row.Style(s.Padding(0), s.Gap(0), s.Height(32), s.Width(width.Get), s.MinWidth(32), s.MaxWidth(width.Get), s.Shrink(1), s.Overflow(s.Clip))
+		return func() float32 { return max(0, width.Get()-32) }
+	case p.Toolbar:
+		row.Style(s.Grow(1), s.MinWidth(80))
+	}
+	return nil
+}
+
+func (k Kit) searchTokenOverflow(ctx *ui.Context, rowSize func() ui.Size, readTokens func() []SearchFieldToken, readCount func() int, pad, gap float32) (visible, hidden func() []SearchFieldToken) {
+	fitted := ui.NewMemoFunc(func() []SearchFieldToken {
+		countWidth := float32(0)
+		if count := readCount(); count > 0 {
+			width := ctx.ShapeText(strconv.Itoa(count), s.Of(s.FontSize(9.5), s.FontWeight(700)), 0).Width
+			countWidth = 4 + max(15, width+8)
+		}
+		chrome := pad + 4 + 14 + 20 + 1 + 25 + countWidth + 4*gap + 4
+		return k.fitSearchTokens(ctx, readTokens(), rowSize().Width-chrome-120, gap)
+	}, slices.Equal[[]SearchFieldToken])
+	return fitted.Get, func() []SearchFieldToken {
+		if len(fitted.Get()) == 0 {
+			return readTokens()
+		}
+		return nil
+	}
+}
+
+func bindSearchFieldShortcut(p TokenSearchFieldProps, disclosure bool, focusInput func()) {
+	if !p.Unified && !disclosure || p.Disabled || p.ExternalShortcut {
+		return
+	}
+	shortcut := ui.Ctrl
+	if runtime.GOOS == "darwin" {
+		shortcut = ui.Cmd
+	}
+	ui.Shortcut(shortcut, ui.KeyF, func() {
+		if p.FilterOpen != nil {
+			p.FilterOpen.Set(false)
+		}
+		focusInput()
+	})
+}
+
+func (k Kit) searchFieldContents(p TokenSearchFieldProps, pal fldPal, visibleTokens, readTokens func() []SearchFieldToken, readCount func() int, active func() bool, disclosed *ui.Signal[bool], trigger *ui.Element, focusInput func()) (ui.Element, *ui.TextInputElement) {
+	ui.For(visibleTokens, func(token SearchFieldToken) SearchFieldToken { return token }, func(token SearchFieldToken) {
+		k.SearchToken(SearchTokenProps{Field: token.Field, Value: token.Value, Kind: token.Kind, RemoveLabel: token.RemoveLabel,
+			OnRemove: func() {
+				if p.OnRemoveToken != nil {
+					p.OnRemoveToken(token.ID)
+				}
+			},
+		})
+	})
+	editor := ui.TextInputBase(p.Value).Placeholder(func() string {
+		if len(readTokens()) > 0 {
+			return ""
+		}
+		return p.Placeholder
+	}).OnSubmit(p.OnSubmit)
+	input := fldBareInput(editor.Element.Key("input").Role(ui.RoleComboBox).Label(p.Label).Disabled(func() bool {
+		return p.Disabled || !disclosed.Get()
+	}), pal, p.Placeholder)
+	minWidth := float32(64)
+	if p.Unified {
+		minWidth = 44
+		if p.Compact {
+			minWidth = 28
+		}
+	}
+	input.Style(s.MinWidth(minWidth))
+	k.searchEditor(ui.Current(), editor, p, disclosed, trigger)
+	if p.ShortcutHint != "" && (!p.Unified || !p.Compact) {
+		ui.Show(func() bool { return !active() }, func() { k.searchShortcutHint(p, pal) })
+	}
+	if p.ClearLabel != "" {
+		ui.Show(active, func() {
+			clearButton := ui.ButtonBase().Key("clear").Label(p.ClearLabel).KeepFocus().
+				Style(s.Width(20), s.Height(20), s.Radius(10), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center),
+					s.Background(pal.fill), s.TextColor(pal.fg))
+			clearButton.Children(func() { k.Icon(IconDismiss, 10) })
+			clearButton.OnClick(p.OnClear)
+		})
+	}
+	if p.Unified && p.FilterPanel != nil {
+		k.searchFilterButton(p, readCount, focusInput)
+	}
+	return input, editor
+}
+
+func handleSearchFieldFocus(p TokenSearchFieldProps, disclosure bool, active func() bool, disclosed *ui.Signal[bool], focused bool) {
+	if p.Open != nil {
+		if !focused || !p.Unified {
+			p.Open.Set(focused)
+		}
+	}
+	if focused && p.Unified && p.FilterOpen != nil {
+		p.FilterOpen.Set(false)
+	}
+	if disclosure && !focused && !ui.Untrack(active) {
+		disclosed.Set(false)
+	}
+	if p.OnFocus != nil {
+		p.OnFocus(focused)
+	}
+}
+
+func (k Kit) searchEditor(ctx *ui.Context, editor *ui.TextInputElement, p TokenSearchFieldProps, disclosed *ui.Signal[bool], trigger *ui.Element) {
+	var cancelSelection func()
+	selection := func() {
+		if p.OnSelectionChange == nil || cancelSelection != nil {
+			return
+		}
+		cancelSelection = ctx.After(0, func() {
+			cancelSelection = nil
+			if editor.Focused() {
+				start, end := editor.TextSelection()
+				p.OnSelectionChange(start, end)
+			}
+		})
+	}
+	ui.OnCleanup(func() {
+		if cancelSelection != nil {
+			cancelSelection()
+		}
+	})
+	editor.OnPointer(func(event ui.PointerEvent) {
+		if event.Kind == ui.PointerRelease {
+			selection()
+		}
+	})
+	editor.OnChange(func() {
+		if p.Open != nil && !p.Unified && p.OnKey == nil {
+			p.Open.Set(true)
+		}
+		if p.OnChange != nil {
+			p.OnChange()
+		}
+		selection()
+	})
+	editor.OnTextKey(func(key ui.TextKey) bool { return handleSearchEditorKey(selection, p, editor, trigger, disclosed, key) })
+}
+
+func handleSearchEditorKey(selection func(), p TokenSearchFieldProps, editor *ui.TextInputElement, trigger *ui.Element, disclosed *ui.Signal[bool], key ui.TextKey) bool {
+	selection()
+	escape := key.Key == ui.KeyEscape && key.Mods == 0
+	if escape && p.Unified && p.FilterOpen != nil && p.FilterOpen.Peek() {
+		p.FilterOpen.Set(false)
+		return true
+	}
+	if p.OnKey != nil {
+		start, end := editor.TextSelection()
+		if p.OnKey(SearchFieldKey{Key: key.Key, Mods: key.Mods, Text: key.Text(), Start: start, End: end}) {
+			return true
+		}
+	}
+	if !escape {
+		return false
+	}
+	if p.Unified {
+		if p.Open != nil && p.Open.Peek() && p.OnClear != nil {
+			p.OnClear()
+			return true
+		}
+		if p.OnExit != nil {
+			p.OnExit()
+			return true
+		}
+	}
+	if trigger.Valid() {
+		disclosed.Set(false)
+		trigger.Focus()
+		return true
+	}
+	return false
+}
+
+func (k Kit) searchPopup(row, input ui.Element, p TokenSearchFieldProps, pal fldPal, filterOpen func() bool, hidden func() []SearchFieldToken) {
+	suggestions := p.ReadSuggestions
+	if suggestions == nil {
+		suggestions = func() []SearchSuggestion { return p.Suggestions }
+	}
+	feedback := p.ReadFeedback
+	if feedback == nil {
+		feedback = func() string { return p.Feedback }
+	}
+	useSuggestions := func() bool {
+		return input.Focused() && (p.Open == nil || p.Open.Get()) && (len(suggestions()) > 0 || feedback() != "")
+	}
+	desired := func() bool { return useSuggestions() || filterOpen() }
+	open := ui.NewSignal(false)
+	ui.Watch(desired, func(on, _ bool) { open.Set(on) })
+	ui.Watch(open.Get, func(on, wasOpen bool) {
+		if on || !wasOpen || !desired() {
+			return
+		}
+		if p.Open != nil {
+			p.Open.Set(false)
+		}
+		if p.FilterOpen != nil {
+			p.FilterOpen.Set(false)
+		}
+	})
+	ctx := ui.Current()
+	ui.PopoverBase(row, open, func(panel ui.Element) {
+		k.fldPopup(panel, pal, 0)
+		panel.Style(s.MinWidth(func() float32 {
+			width := float32(280)
+			if filterOpen() && !useSuggestions() {
+				width = 356
+			}
+			return min(width, max(240, ctx.Size().Get().Width-24))
+		}), s.MaxWidth(func() float32 { return max(240, ctx.Size().Get().Width-24) }))
+		ui.Show(useSuggestions, func() {
+			k.Scroll().Key("suggestion-scroll").Style(s.MaxHeight(360), s.MinHeight(0)).Children(func() {
+				k.fldSuggestions(suggestions, suggestCfg{label: p.Label, footer: p.SuggestionsFooter,
+					feedback: feedback, hi: p.Highlighted, onSelect: p.OnSelect})
+			})
+		}, func() {
+			if p.FilterPanel != nil {
+				ui.Dynamic(func() { p.FilterPanel(hidden()) })
+			}
+		})
+	}, ui.Placement{MatchWidth: true})
+}
+
+func (k Kit) searchFilterButton(p TokenSearchFieldProps, count func() int, focusInput func()) {
+	ui.Box().Key("filter-separator").Style(s.Width(1), s.Height(14), s.Background(k.Color("separator-border")), s.NoShrink(true)).AccessHidden(true)
+	label := p.FilterLabel
+	if label == "" {
+		label = "Filters"
+	}
+	active := func() bool { return count() > 0 || p.FilterOpen.Get() }
+	ink := k.Color("accent-500")
+	button := ui.ButtonBase().Key("filter-button").Label(label).Tooltip(label).KeepFocus().Expanded(p.FilterOpen).
+		Style(s.Height(24), s.MinWidth(24), s.PaddingX(6), s.Radius(6), s.Gap(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true),
+			s.TextColor(k.Color("text-secondary")), s.Hover(s.Background(k.Color("background-tertiary-default")), s.TextColor(k.Color("text-primary"))),
+			s.Dynamic(func() s.Attr {
+				if active() {
+					return s.Of(s.Background(ink.Alpha(.12)), s.TextColor(ink))
+				}
+				return s.Attr{}
+			}))
+	button.Children(func() {
+		k.Icon(IconFilter, 13)
+		k.searchCount(count, ink)
+	})
+	button.OnClick(func() {
+		on := !p.FilterOpen.Peek()
+		p.FilterOpen.Set(on)
+		if on && p.Open != nil {
+			p.Open.Set(false)
+		} else if !on && p.NarrowTakeover {
+			focusInput()
+		}
+	})
+}
+
+func (k Kit) unifiedSearchSurface(row, input ui.Element, filterOpen func() bool) {
+	bg := k.Color("background-secondary-default")
+	hover := k.Color("background-tertiary-default")
+	focus := k.Color("background-primary-default")
+	if k.Dark {
+		bg, focus = focus, bg
+		hover = bg.MixOklab(k.Color("background-quaternary-default"), .25)
+	}
+	row.Style(s.Radius(9), s.Background(bg), s.BorderWidth(1), s.BorderColor(k.Color("separator-border")),
+		s.Hover(s.Background(hover), s.BorderColor(k.Color("border-button-hover"))),
+		s.Dynamic(func() s.Attr {
+			if input.Focused() || filterOpen() {
+				return s.Of(s.Background(focus), s.BorderWidth(1.25), s.BorderColor(k.Color("accent-500")))
+			}
+			return s.Attr{}
+		}))
+}
+
+func (k Kit) searchShortcutHint(p TokenSearchFieldProps, pal fldPal) {
+	if !p.Unified {
+		ui.Text(p.ShortcutHint).Key("hint").Style(s.FontSize(pal.size-2), s.TextColor(pal.hint))
+		return
+	}
+	ui.Box().Key("hint").AccessHidden(true).Style(s.Padding(1.5, 5), s.Radius(5), s.Background(k.surfaceSolid()),
+		s.BorderWidth(1), s.BorderColor(k.Color("separator-border")), s.NoShrink(true)).Children(func() {
+		ui.Text(p.ShortcutHint).Style(s.FontSize(10), s.FontWeight(500), s.TextColor(k.Color("text-tertiary")), s.NoWrap(true))
+	})
+}
+
+func (k Kit) searchGlyph(loading func() bool, ink s.Color, size float32) {
+	ui.Show(loading, func() {
+		ui.Spinner().Key("glyph-spin").AccessHidden(true).Style(s.Width(size), s.Height(size), s.TextColor(k.Color("accent-500")), s.NoShrink(true))
+	}, func() {
+		k.Icon(IconSearch, size).Key("glyph").AccessHidden(true).Style(s.TextColor(ink), s.NoShrink(true))
+	})
+}
+
+func (k Kit) searchCount(count func() int, ink s.Color) {
+	ui.Show(func() bool { return count() > 0 }, func() {
+		ui.Box().Key("count").AccessHidden(true).Style(s.MinWidth(15), s.Height(15), s.PaddingX(4), s.Radius(7.5),
+			s.Align(s.Center), s.Justify(s.Center), s.Background(ink)).Children(func() {
+			ui.Text(func() string { return strconv.Itoa(count()) }).Style(s.FontSize(9.5), s.FontWeight(700),
+				s.TextColor(k.Color("text-on-accent")), s.NoWrap(true))
+		})
+	})
+}
+
+func (k Kit) collapsedSearch(p TokenSearchFieldProps, active func() bool, filterCount func() int, loading func() bool) ui.Element {
+	row := ui.Row().Role(ui.RoleSearch).Style(s.Align(s.Center), s.NoShrink(true))
+	row.Children(func() {
+		count := func() int {
+			n := filterCount()
+			if p.Value.Get() != "" {
+				n++
+			}
+			return n
+		}
+		hasActive := func() bool { return active() || count() > 0 }
+		ink := k.Color("accent-500")
+		hoverBg, pressBg := s.RGB(243, 243, 246), s.RGB(236, 236, 240)
+		if k.Dark {
+			hoverBg, pressBg = s.RGBA(255, 255, 255, .06), s.RGBA(255, 255, 255, .10)
+		}
+		button := ui.ButtonBase().Key("search-trigger").Label(p.Label).Disabled(p.Disabled).DimDisabled(false).
+			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).
+			Style(s.Align(s.Center), s.Justify(s.Center), s.Radius(7), s.NoShrink(true), s.Height(28),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(boardui.Number("return-ms")) * time.Millisecond, Ease: ui.EaseOut}, Pose: true}),
+				s.Pressed(s.Scale(boardui.Number("press-scale")), ui.Animate(&ui.Transition{
+					Animation: ui.Animation{Duration: time.Duration(boardui.Number("press-ms")) * time.Millisecond, Ease: ui.EaseOut}, Pose: true})),
+				s.Dynamic(func() s.Attr {
+					if hasActive() {
+						return s.Of(s.Padding(0, 7), s.Gap(5), s.Background(ink.Alpha(.12)), s.BorderWidth(1), s.BorderColor(ink.Alpha(.32)),
+							s.TextColor(ink), s.Hover(s.Background(ink.Alpha(.18))), s.Pressed(s.Background(ink.Alpha(.22))))
+					}
+					fg := k.Color("foreground-icon-primary")
+					return s.Of(s.Width(28), s.TextColor(k.Color("foreground-icon-secondary")),
+						s.Hover(s.Background(hoverBg), s.TextColor(fg)), s.Pressed(s.Background(pressBg), s.TextColor(fg)))
+				}))
+		button.Tooltip(func() string {
+			if hasActive() {
+				tip := p.ActiveTooltip
+				if p.ReadActiveTooltip != nil {
+					tip = p.ReadActiveTooltip()
+				}
+				if tip != "" {
+					return tip
+				}
+			}
+			if p.ShortcutHint != "" && p.Label != "" {
+				return p.Label + " (" + p.ShortcutHint + ")"
+			}
+			return p.Label
+		}).OnClick(p.OnExpand)
+		if p.Disabled {
+			button.Style(s.Opacity(.35))
+		}
+		button.Children(func() {
+			ui.Show(hasActive, func() {
+				k.searchGlyph(loading, ink, 14)
+				k.searchCount(count, ink)
+			}, func() { k.searchGlyph(loading, k.Color("foreground-icon-secondary"), 15) })
+		})
+		if p.ReturnFocus {
+			button.AutoFocus()
+		}
+	})
+	return row
+}
+
+// fitSearchTokens preserves the complete filter set when the available field is narrow.
 func (k Kit) fitSearchTokens(c *ui.Context, tokens []SearchFieldToken, budget, gap float32) []SearchFieldToken {
+	if len(tokens) == 0 || budget <= 0 {
+		return nil
+	}
 	_, _, size := k.fldChipMetrics()
-	fits := func(tokens []SearchFieldToken) bool {
+	valueStyle := s.Of(s.FontSize(size), s.FontWeight(600))
+	fieldStyle := s.FontSize(size)
+	fits := func(list []SearchFieldToken) bool {
 		width := float32(0)
-		for _, token := range tokens {
-			labelWidth, _ := c.MeasureText(0, ui.Span{Text: token.Value, Size: size, Weight: 600})
-			width += labelWidth + gap + 2 // Account for fractional glyph and layout rounding.
+		for _, token := range list {
+			width += c.ShapeText(token.Value, valueStyle, 0).Width + gap + 2
 			if token.Field != "" {
-				fieldWidth, _ := c.MeasureText(0, ui.Span{Text: token.Field, Size: size})
-				width += fieldWidth + 4
+				width += c.ShapeText(token.Field, fieldStyle, 0).Width + 4
 			}
 			if token.RemoveLabel != "" {
 				width += 9 + 3 + 4 + 18
@@ -531,10 +545,7 @@ func (k Kit) fitSearchTokens(c *ui.Context, tokens []SearchFieldToken, budget, g
 	if fits(tokens) {
 		return tokens
 	}
-	if budget <= 0 {
-		return nil
-	}
-	short := append([]SearchFieldToken(nil), tokens...)
+	short := slices.Clone(tokens)
 	for i := range short {
 		short[i].Field = ""
 		if short[i].Kind == SearchKindSource {

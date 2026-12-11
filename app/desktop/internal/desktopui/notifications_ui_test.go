@@ -98,8 +98,11 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	}
 
 	// Clearing pending items updates badge count to 0.
-	d.pending = nil
-	d.live.pending = map[string]api.PendingPeer{}
+	d.live.results <- func() {
+		d.pending = nil
+		d.live.pending = map[string]api.PendingPeer{}
+	}
+	d.live.wake()
 	tt.Frame()
 	if badgeCounts[len(badgeCounts)-1] != 0 {
 		t.Fatalf("badgeCounts after clear = %v, want last=0", badgeCounts)

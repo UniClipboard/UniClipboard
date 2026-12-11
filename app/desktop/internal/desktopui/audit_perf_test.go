@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"bytes"
 	"fmt"
 	"image/png"
 	"os"
@@ -97,7 +98,9 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 			d.audit.perf.loaded = true
 			d.audit.perf.data = sampleAuditPerfData()
 
-			tt := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{Dark: theme == "dark"})
+
+			t.Cleanup(tt.Close)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 			// Verify Scheme A header, KPI cards, trend charts, and ranking table render cleanly.
@@ -131,6 +134,13 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 			}
 			if d.audit.perf.sortCol != "mem" || d.audit.perf.sortAsc {
 				t.Fatalf("expected sortCol=mem desc, got col=%q asc=%v", d.audit.perf.sortCol, d.audit.perf.sortAsc)
+			}
+			if err := tt.Focus("当前内存"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Key(0, ui.KeyEnter)
+			if !d.audit.perf.sortAsc || !tt.Focused("当前内存") {
+				t.Fatal("keyboard sort did not change order while retaining focus")
 			}
 			// Reset sort back to default CPU desc before optional screenshot capture.
 			if err := tt.Click("当前 CPU"); err != nil {
@@ -297,7 +307,8 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	d.audit.perf.background = bg
 	d.audit.perf.backgroundSelection = "summary"
 
-	tt := ui.NewTesterWith(d.view, 1360, 880, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1360, 880, ui.TesterOptions{})
+	t.Cleanup(tt.Close)
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 	// Verify seeded timeline blocks and summary toggle work interactively.
@@ -312,6 +323,30 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	}
 	if d.audit.perf.backgroundSelection != "summary" {
 		t.Fatalf("expected summary selection, got %q", d.audit.perf.backgroundSelection)
+	}
+
+	// The timeline tooltip must float without moving the hovered session.
+	const completed = "23:45 · 最近完整时段"
+	target, ok := tt.AccessByRole(ui.RoleButton, completed)
+	if !ok || target.Offscreen {
+		t.Fatal("completed timeline session is missing")
+	}
+	idle := tt.Image()
+	tt.MoveTo(target.Bounds.Center())
+	var tooltip bool
+	for _, node := range tt.AccessAll() {
+		if node.Role == ui.RoleTooltip && !node.Offscreen {
+			tooltip = true
+			break
+		}
+	}
+	after, _ := tt.AccessByRole(ui.RoleButton, completed)
+	if !tooltip || after.Bounds != target.Bounds {
+		t.Fatal("hover must show a tooltip without moving the timeline session")
+	}
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
+	if !bytes.Equal(idle.Pix, tt.Image().Pix) {
+		t.Fatal("moving off the timeline did not restore the original pixels")
 	}
 
 	outDir := os.Getenv("UNIC_AUDIT_PERF_EVIDENCE_DIR")
@@ -349,7 +384,7 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	if node, ok := tt.AccessByRole(ui.RoleButton, "23:45 · 最近完整时段"); ok {
 		cx := node.Bounds.X + node.Bounds.W/2
 		cy := node.Bounds.Y + node.Bounds.H/2
-		tt.Move(cx, cy)
+		tt.MoveTo(ui.Point{X: cx, Y: cy})
 		capture(tt, 20)
 		_ = tt.Click("23:45 · 最近完整时段")
 		capture(tt, 28)
@@ -359,7 +394,7 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	if node, ok := tt.AccessByRole(ui.RoleButton, "09:20 · 采集中断"); ok {
 		cx := node.Bounds.X + node.Bounds.W/2
 		cy := node.Bounds.Y + node.Bounds.H/2
-		tt.Move(cx, cy)
+		tt.MoveTo(ui.Point{X: cx, Y: cy})
 		capture(tt, 18)
 		_ = tt.Click("09:20 · 采集中断")
 		capture(tt, 26)
@@ -367,12 +402,12 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 
 	// 4. Return to all-periods summary
 	_ = tt.Click("全部汇总 (4)")
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	capture(tt, 20)
 
 	// 5. Smooth scroll down to Trend Charts + Ranking Table
 	for range 20 {
-		tt.Scroll(760, 440, 0, 48)
+		tt.Scroll(ui.Point{X: 760, Y: 440}, 0, 48)
 		capture(tt, 2)
 	}
 	savePNG(filepath.Join(outDir, "audit-perf-light-bottom.png"), tt)
@@ -390,14 +425,14 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 		for step := range 10 {
 			x := cpuTitle.X + 60 + float32(step)*38
 			y := cpuTitle.Y + 115
-			tt.Move(x, y)
+			tt.MoveTo(ui.Point{X: x, Y: y})
 			capture(tt, 4)
 		}
 	}
 
 	// 7. Click legend chip to focus OCR 文字识别
 	_ = tt.Click("聚焦 OCR 文字识别")
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	capture(tt, 24)
 	_ = tt.Click("聚焦 OCR 文字识别")
 	capture(tt, 14)
@@ -415,13 +450,14 @@ func TestAuditPerfSeededEvidence(t *testing.T) {
 	dDark.audit.perf.backgroundLoaded = true
 	dDark.audit.perf.background = bg
 	dDark.audit.perf.backgroundSelection = "summary"
-	ttDark := ui.NewTesterWith(dDark.view, 1360, 880, ui.TesterOptions{Dark: true})
+	ttDark := ui.NewTesterWith(func() { dDark.view() }, 1360, 880, ui.TesterOptions{Dark: true})
+	t.Cleanup(ttDark.Close)
 	ttDark.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
 	savePNG(filepath.Join(outDir, "audit-perf-dark-top.png"), ttDark)
 	capture(ttDark, 28)
 	for range 20 {
-		ttDark.Scroll(760, 440, 0, 48)
+		ttDark.Scroll(ui.Point{X: 760, Y: 440}, 0, 48)
 		capture(ttDark, 2)
 	}
 	savePNG(filepath.Join(outDir, "audit-perf-dark-bottom.png"), ttDark)

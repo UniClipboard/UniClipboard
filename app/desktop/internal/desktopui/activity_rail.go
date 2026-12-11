@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -83,20 +84,20 @@ func (d *viewState) switchWorkspace(target string) {
 	}
 	switch target {
 	case "history":
-		d.page = "history"
+		d.setWorkspace("history")
 	case "devices":
 		if len(d.pending) > 0 && d.page != "devices" {
 			d.openPendingDevice("")
 		} else {
-			d.page = "devices"
+			d.setWorkspace("devices")
 		}
 	case "plugins":
 		d.openPluginSettings("")
 	case "audit":
-		d.page = "audit"
+		d.setWorkspace("audit")
 		d.refreshAudit(true)
 	case "settings":
-		d.page = "settings"
+		d.setWorkspace("settings")
 		if d.settings.Value == "" || d.settings.Value == "plugins" {
 			d.settings.Value = "general"
 		}
@@ -201,56 +202,55 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 	return []desktopkit.ActivityRailItem{historyItem, devicesItem, pluginsItem, auditItem}, []desktopkit.ActivityRailItem{settingsItem}
 }
 
-func (d *viewState) renderActivityRail(c *ui.Context, k desktopkit.Kit, compactStrip bool) {
-	top, bottom := d.activityRailItems()
-	transferVisible := d.sidebarTransferVisible()
-	var transferSlot func()
-	if transferVisible {
-		transferSlot = func() {
-			d.sidebarTransferCenter(c.Key("transfer-center"), k, compactStrip)
-		}
+func (d *viewState) renderActivityRail(k desktopkit.Kit, compactStrip bool) {
+	transferVisible := func() bool {
+		d.viewRevision().Get()
+		return d.sidebarTransferVisible()
 	}
-	clicked := k.ActivityRail(c, desktopkit.ActivityRailProps{
-		Label:             d.tr("工作区"),
-		TopItems:          top,
-		BottomItems:       bottom,
-		BottomSlot:        transferSlot,
+	k.ActivityRail(desktopkit.ActivityRailProps{
+		Label: d.tr("工作区"),
+		ReadItems: func() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
+			d.viewRevision().Get()
+			return d.activityRailItems()
+		},
+		BottomSlot: func() {
+			ui.Show(transferVisible, func() { d.sidebarTransferCenter(k, compactStrip) })
+		},
 		BottomSlotVisible: transferVisible,
 		CompactStrip:      compactStrip,
+		OnSelect: func(clicked string) {
+			defer d.publishView()
+			if clicked == "settings" && d.page == "settings" {
+				d.returnFromSettings()
+				return
+			}
+			curPage := d.page
+			if curPage == "" {
+				curPage = "history"
+			}
+			if clicked == curPage && !compactStrip {
+				// Clicking the active workspace icon toggles its contextual sidebar.
+				d.sidebarHidden = !d.sidebarHidden
+				return
+			}
+			d.switchWorkspace(clicked)
+			if compactStrip {
+				d.sidebarHidden = true
+			}
+		},
 	})
-	if clicked == "" {
-		return
-	}
-	if clicked == "settings" && d.page == "settings" {
-		// Zero-travel toggle back to the previous workspace.
-		d.returnFromSettings()
-		return
-	}
-	curPage := d.page
-	if curPage == "" {
-		curPage = "history"
-	}
-	if clicked == curPage && !compactStrip {
-		// Clicking the already-active workspace icon toggles the contextual sidebar.
-		d.sidebarHidden = !d.sidebarHidden
-		return
-	}
-	d.switchWorkspace(clicked)
-	if compactStrip {
-		d.sidebarHidden = true
-	}
 }
 
-func (d *viewState) ultraNarrowRailHeader(c *ui.Context, k desktopkit.Kit) func() {
+func (d *viewState) ultraNarrowRailHeader(k desktopkit.Kit) func() {
 	if !d.ultraNarrow {
 		return nil
 	}
 	return func() {
-		d.renderActivityRail(c.Key("ultra-rail"), k, true)
+		d.renderActivityRail(k, true)
 	}
 }
 
-func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
+func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	p := &d.pluginSettings
 	if p.id == "" && p.view == "" {
 		p.view = "marketplace"
@@ -258,11 +258,11 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 
 	var title string
 	var toolbar func()
-	var detailOpen *bool
+	var detailOpen func() bool
 
 	d.ensureMarketplaceLoaded(false)
 	if p.showingMarketplace() {
-		detailOpen = &p.marketDetailOpen
+		detailOpen = func() bool { d.viewRevision().Get(); return p.marketDetailOpen }
 	}
 	switch {
 	case p.id != "":
@@ -281,7 +281,7 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 		title = d.tr("插件市场")
 	}
 	toolbar = func() {
-		d.pluginsToolbarActions(c, k)
+		d.pluginsToolbarActions(k)
 	}
 
 	switch {
@@ -294,6 +294,75 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 	default:
 		d.pluginsNav.Value = "marketplace"
 	}
+
+	return workspaceView{
+		props: desktopkit.SplitViewProps{
+			Toolbar:    toolbar,
+			Title:      title,
+			DetailOpen: detailOpen,
+			BackLabel:  d.tr("返回列表"),
+			OnDetailBack: func() {
+				p.marketDetailOpen = false
+				d.publishView()
+			},
+			Sidebar: func() {
+				k.SidebarNav(&d.pluginsNav, desktopkit.SidebarNavProps{
+					Label: d.tr("插件"),
+					ReadSections: func() []desktopkit.SidebarNavSection {
+						return d.pluginSidebarSections(k)
+					},
+					OnEvent: func() {
+						if !d.pluginsNav.Changed() {
+							return
+						}
+						defer d.publishView()
+						p.form = nil
+						d.toasts.Dismiss(toastIDPluginUnsaved)
+						p.channelPair = weTypePairing{}
+						p.detailTechOpen = false
+						p.createInstanceOpen = false
+						p.instanceName = ""
+						p.marketDetailOpen = false
+						switch d.pluginsNav.Value {
+						case "marketplace":
+							p.id = ""
+							p.view = "marketplace"
+
+							d.ensureMarketplaceLoaded(false)
+
+						case "order":
+							p.id = ""
+							p.view = "order"
+						case "advanced":
+							p.id = ""
+							p.view = "advanced"
+						default:
+							p.id = d.pluginsNav.Value
+							p.view = ""
+						}
+						if d.compact {
+							d.sidebarHidden = true
+						}
+					},
+				}).Key("plugins-nav").Style(style.Grow(1))
+			},
+		},
+		body: func() {
+			k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
+				if p.showingMarketplace() {
+					d.pluginsMarketplaceWorkspace(k)
+					return
+				}
+				k.SettingsContent(desktopkit.SettingsContentProps{Label: title}, func() {
+					d.builtinPluginsContent(k)
+				})
+			})
+		},
+	}
+}
+
+func (d *viewState) pluginSidebarSections(k desktopkit.Kit) []desktopkit.SidebarNavSection {
+	d.viewRevision().Get()
 
 	marketItem := desktopkit.SidebarNavItem{
 		ID:     "marketplace",
@@ -332,7 +401,7 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 			Muted:     !enabled,
 			Indicator: &ind,
 			Leading: func() {
-				pluginSidebarIcon(c.Key("sb-ico-"+e.id), k, e.icon, e.tone, nil, !enabled)
+				pluginSidebarIcon(k, e.icon, e.tone, nil, !enabled)
 			},
 		})
 	}
@@ -368,7 +437,7 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 			Muted:     !item.Configured,
 			Indicator: &ind,
 			Leading: func() {
-				pluginSidebarIcon(c.Key("sb-ico-"+item.ID), k, icon, tone, img, !item.Configured)
+				pluginSidebarIcon(k, icon, tone, img, !item.Configured)
 			},
 		})
 	}
@@ -396,58 +465,5 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 		},
 	)
 
-	return workspaceView{
-		props: desktopkit.SplitViewProps{
-			Toolbar:    toolbar,
-			Title:      title,
-			DetailOpen: detailOpen,
-			BackLabel:  d.tr("返回列表"),
-			Sidebar: func() {
-				k.SidebarNav(c.Key("plugins-nav"), &d.pluginsNav, desktopkit.SidebarNavProps{
-					Label:    d.tr("插件"),
-					Sections: sections,
-				}).Grow(1)
-				if d.pluginsNav.Changed() {
-					p.form = nil
-					d.toasts.Dismiss(toastIDPluginUnsaved)
-					p.channelPair = weTypePairing{}
-					p.detailTechOpen = false
-					p.createInstanceOpen = false
-					p.instanceName = ""
-					p.marketDetailOpen = false
-					switch d.pluginsNav.Value {
-					case "marketplace":
-						p.id = ""
-						p.view = "marketplace"
-
-						d.ensureMarketplaceLoaded(false)
-
-					case "order":
-						p.id = ""
-						p.view = "order"
-					case "advanced":
-						p.id = ""
-						p.view = "advanced"
-					default:
-						p.id = d.pluginsNav.Value
-						p.view = ""
-					}
-					if d.compact {
-						d.sidebarHidden = true
-					}
-				}
-			},
-		},
-		body: func() {
-			k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
-				if p.showingMarketplace() {
-					d.pluginsMarketplaceWorkspace(c, k)
-					return
-				}
-				k.SettingsContent(c.Key("plugins-live"), desktopkit.SettingsContentProps{Label: title}, func() {
-					d.builtinPluginsContent(c, k)
-				})
-			})
-		},
-	}
+	return sections
 }

@@ -2,24 +2,19 @@ package desktopkit
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionStepList(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		clicked := ""
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			r := k.StepList(c, StepListProps{Label: "Setup", Steps: []StepListStep{
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.StepList(StepListProps{Label: "Setup", OnAction: func(id string) { clicked = id }, Steps: []StepListStep{
 				{ID: "s1", Title: "Name this device", Description: "Pick a name", Done: true},
 				{ID: "s2", Title: "Pair a device", Status: &StepStatus{Text: "Waiting for your first copy", Active: true},
 					Action: &StepAction{Label: "Pair a Device", Primary: true}},
 				{ID: "s3", Title: "Copy something"},
 			}})
-			if r.Clicked != "" {
-				clicked = r.Clicked
-			}
 		}, 500, 500)
 		for _, s := range []string{"Name this device", "Waiting for your first copy", "3", "Pair a Device"} {
 			if !tt.HasText(s) {

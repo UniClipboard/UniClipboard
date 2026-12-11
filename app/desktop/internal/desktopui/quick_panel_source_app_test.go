@@ -206,7 +206,7 @@ func TestQuickPanelSatelliteHeaderShowsSourceAppAndUpdatesSizeKey(t *testing.T) 
 		t.Fatalf("unexpected satellite size key for s1: %+v", k1)
 	}
 	w, h := p.satelliteSize()
-	sat1 := ui.NewTesterWith(p.satellite, w, h, ui.TesterOptions{Dark: false})
+	sat1 := ui.NewTesterWith(p.satellite, float32(w), float32(h), ui.TesterOptions{Dark: false})
 	if !sat1.HasText("VS Code") {
 		t.Fatalf("expected satellite header to display source app name VS Code")
 	}
@@ -219,7 +219,7 @@ func TestQuickPanelSatelliteHeaderShowsSourceAppAndUpdatesSizeKey(t *testing.T) 
 		t.Fatalf("unexpected satellite size key for s2: %+v", k2)
 	}
 	w2, h2 := p.satelliteSize()
-	sat2 := ui.NewTesterWith(p.satellite, w2, h2, ui.TesterOptions{Dark: false})
+	sat2 := ui.NewTesterWith(p.satellite, float32(w2), float32(h2), ui.TesterOptions{Dark: false})
 	if sat2.HasText("VS Code") {
 		t.Fatalf("did not expect stale source app name in fallback satellite header")
 	}
@@ -260,7 +260,7 @@ func TestQuickPanelImageGridAndMultiSelectWithSourceApp(t *testing.T) {
 	p.multiMode = true
 	p.multiIDs = []string{"i1", "i2"}
 	w, h := p.satelliteSize()
-	sat := ui.NewTesterWith(p.satellite, w, h, ui.TesterOptions{Dark: true})
+	sat := ui.NewTesterWith(p.satellite, float32(w), float32(h), ui.TesterOptions{Dark: true})
 	if !sat.HasText("Figma mockup.png") {
 		t.Fatalf("expected multi-select satellite to list selected entry")
 	}

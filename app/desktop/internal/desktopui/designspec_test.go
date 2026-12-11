@@ -16,8 +16,10 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/designspec"
 	"github.com/uniclipboard/unic/engine"
@@ -71,10 +73,11 @@ func TestDesignSpecLaws(t *testing.T) {
 								Scale:    scale,
 							}
 							nodes := tt.AccessAll()
+							geometryNodes := designSpecLayoutBounds(t, tt, nodes)
 							img := tt.Image()
-							vs := designspec.EvaluateGeometry(spec, ctx, nodes, translate)
-							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, nodes)...)
-							vs = append(vs, designspec.EvaluateVerticalTextBleed(spec, ctx, img, nodes)...)
+							vs := designspec.EvaluateGeometry(spec, ctx, geometryNodes, translate)
+							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, geometryNodes)...)
+							vs = append(vs, designspec.EvaluateVerticalTextBleed(spec, ctx, img, geometryNodes)...)
 							vs = append(vs, designspec.EvaluateControlTextFit(designspec.ControlTextFitInput{
 								Spec:        spec,
 								Context:     ctx,
@@ -104,6 +107,25 @@ func TestDesignSpecLaws(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Geometry and edge sampling use each control's full box. The visible part
+// from AccessAll gives the bounds for on-screen interaction checks.
+func designSpecLayoutBounds(t *testing.T, tt *ui.Tester, visible []ui.AccessInfo) []ui.AccessInfo {
+	t.Helper()
+	tree := tt.Access()
+	if len(tree.Nodes) != len(visible) {
+		t.Fatalf("accessibility snapshots disagree on node count: %d != %d", len(tree.Nodes), len(visible))
+	}
+	nodes := append([]ui.AccessInfo(nil), visible...)
+	for i, node := range tree.Nodes {
+		if node.Role != nodes[i].Role || node.Label != nodes[i].Name {
+			t.Fatalf("accessibility snapshots disagree at node %d: %q != %q", i, node.Label, nodes[i].Name)
+		}
+		b := node.Bounds
+		nodes[i].Bounds = ui.Rect{X: float32(b.X), Y: float32(b.Y), W: float32(b.W), H: float32(b.H)}
+	}
+	return nodes
 }
 
 func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState {
@@ -158,7 +180,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 		p := newFixtureQuick(t, theme, "history")
 		setFixtureLanguage(p.live.d, locale)
 		p.live.d.live.cancel()
-		tt := ui.NewTesterWith(p.panel, vp.Width, vp.Height, opts)
+		tt := ui.NewTesterWith(p.panel, float32(vp.Width), float32(vp.Height), opts)
+		t.Cleanup(tt.Close)
 		if scale != 1 {
 			tt.SetScale(scale)
 		}
@@ -173,7 +196,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 			p.toggleMultiSelect(p.entries[0])
 			p.toggleMultiSelect(p.entries[1])
 		}
-		tt := ui.NewTesterWith(p.satellite, vp.Width, vp.Height, opts)
+		tt := ui.NewTesterWith(p.satellite, float32(vp.Width), float32(vp.Height), opts)
+		t.Cleanup(tt.Close)
 		if scale != 1 {
 			tt.SetScale(scale)
 		}
@@ -193,11 +217,20 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 	d.compact = false
 	d.sidebarHidden = false
 	setFixtureLanguage(d, locale)
-	tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, opts)
+	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), opts)
+	t.Cleanup(tt.Close)
 	if scale != 1 {
 		tt.SetScale(scale)
 	}
 	tt.Frame()
+	if sceneID == "audit" {
+		// The hover and geometry baselines include the selected trace's details.
+		waitFixtureView(t, tt, func() bool {
+			a := &d.audit
+			return a.loaded && !a.loading && !a.detailLoading && a.selectedID != "" &&
+				a.detail != nil && a.detailLoadedID == a.selectedID
+		})
+	}
 	return tt, d.tr
 }
 
@@ -255,11 +288,13 @@ func measureSingleLineTextWidth(text string, fontSize float32, weight int) float
 	textMeasureMu.Unlock()
 
 	var measured float32
-	tt := ui.NewTesterWith(func(c *ui.Context) {
-		(desktopkit.Kit{}).Apply(c)
-		w, _ := c.MeasureText(10000, ui.Span{Text: text, Size: fontSize, Weight: weight})
-		measured = w
+	tt := ui.NewTesterWith(func() {
+		k := desktopkit.Kit{}
+		k.Apply()
+		attrs := s.Of(s.Font(boardui.FontFamily), s.FontSize(fontSize), s.FontWeight(s.Weight(weight)))
+		measured = ui.ShapeText(text, attrs, 10000).Width
 	}, 100, 40, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
 	tt.Frame()
 
 	textMeasureMu.Lock()
@@ -358,7 +393,7 @@ func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, 
 					t.Run(name, func(t *testing.T) {
 						tt, translate := renderDesignSpecScene(t, contract.Scene, theme, locale, vp, scale)
 						// Ensure neutral pointer position for the idle baseline.
-						tt.Move(1, 1)
+						tt.MoveTo(ui.Point{X: 1, Y: 1})
 						idleImg := settleIdleFrame(tt)
 						idleNodes := tt.AccessAll()
 
@@ -370,13 +405,13 @@ func runAuditPerfTimelineHoverSpec(t *testing.T, spec *designspec.CompiledSpec, 
 						}
 
 						// Hover the timeline segment.
-						tt.Move(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
+						tt.MoveTo(ui.Point{X: target.Bounds.X + target.Bounds.W/2, Y: target.Bounds.Y + target.Bounds.H/2})
 						tt.Frame()
 						hoverImg := cloneRGBA(tt.Image())
 						hoverNodes := tt.AccessAll()
 
 						// Unhover back to neutral position.
-						tt.Move(1, 1)
+						tt.MoveTo(ui.Point{X: 1, Y: 1})
 						tt.Frame()
 						restoredImg := cloneRGBA(tt.Image())
 						restoredNodes := tt.AccessAll()
@@ -434,7 +469,7 @@ func TestDesignSpecHoverSweep(t *testing.T) {
 	}
 
 	type shapeKey struct {
-		role ui.Role
+		role ui.AccessRole
 		x    int
 		w    int
 		h    int
@@ -447,8 +482,16 @@ func TestDesignSpecHoverSweep(t *testing.T) {
 		}
 		for _, theme := range themes {
 			t.Run(sc.ID+"/"+theme, func(t *testing.T) {
-				tt, _ := renderDesignSpecScene(t, sc.ID, theme, "zh-CN", vp, 1)
-				tt.Move(1, 1)
+				var history *viewState
+				switch sc.ID {
+				case "history", "history:tag-editor", "history:send-picker":
+					history = newDesignSpecDesktopFixture(t, sc.ID, theme)
+				}
+				tt, _ := renderDesignSpecSceneWithDesktop(t, history, sc.ID, theme, "zh-CN", vp, 1)
+				if history != nil {
+					waitFixtureHistoryPreviews(t, tt, history)
+				}
+				tt.MoveTo(ui.Point{X: 1, Y: 1})
 				idleImg := settleIdleFrame(tt)
 				idleNodes := tt.AccessAll()
 
@@ -493,7 +536,7 @@ func TestDesignSpecHoverSweep(t *testing.T) {
 						}
 					}
 
-					tt.Move(cx, cy)
+					tt.MoveTo(ui.Point{X: cx, Y: cy})
 					hoverNodes := tt.AccessAll()
 					lastTarget = node
 					hoveredAny = true
@@ -517,7 +560,7 @@ func TestDesignSpecHoverSweep(t *testing.T) {
 					}
 				}
 				if len(allVs) == 0 && hoveredAny && spec.Laws.Hover.RequireUnhoverRestore {
-					tt.Move(1, 1)
+					tt.MoveTo(ui.Point{X: 1, Y: 1})
 					restoredNodes := tt.AccessAll()
 					restoredImg := tt.Image()
 					vs := designspec.EvaluateHoverStability(designspec.HoverStabilityInput{
@@ -596,7 +639,7 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 			defer live.stopWake()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
-			tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, ui.TesterOptions{
+			tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 				Dark:        theme == "dark",
 				Preferences: ui.Preferences{ReduceMotion: true},
 			})
@@ -668,7 +711,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 			defer live.stopWake()
 
 			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
-			tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, ui.TesterOptions{
+			tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 				Dark:        theme == "dark",
 				Preferences: ui.Preferences{ReduceMotion: true},
 			})
@@ -796,20 +839,26 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				defer cancel()
 				live := newMockLiveState(ctx, cancel, d)
 				live.client = api.NewClient(sock)
+				live.results = make(chan func(), 1)
 				live.config = d.live.config
 				d.live = live
 				defer live.stopWake()
 				seedFixtureDiagnostics(d)
 
 				vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
-				tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, ui.TesterOptions{
+				var view *ui.Context
+				tt := ui.NewTesterWith(func() {
+					view = ui.Current()
+					d.view()
+				}, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
 					Dark:        theme == "dark",
 					Preferences: ui.Preferences{ReduceMotion: true},
 				})
+				t.Cleanup(tt.Close)
 				if scale != 1 {
 					tt.SetScale(scale)
 				}
-				tt.Move(1, 1)
+				tt.MoveTo(ui.Point{X: 1, Y: 1})
 				beforeImg := settleIdleFrame(tt)
 				beforeNodes := tt.AccessAll()
 
@@ -854,7 +903,8 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				}
 
 				// Trigger the localized log-level override mutation.
-				d.setDiagnosticsOverride("local", false)
+				d.setDiagnosticsOverrideAt(view.Now(), "local", false)
+				d.publishView()
 
 				// 1. Fast-window (<120ms): zero flicker, zero unrelated Disabled flips, zero spinner.
 				tt.Frame()
@@ -907,7 +957,8 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 				select {
 				case job := <-live.jobs:
 					if apply := job(ctx); apply != nil {
-						apply()
+						live.results <- apply
+						live.wake()
 					}
 				default:
 					t.Fatal("expected setDiagnosticsOverride to enqueue a worker job")

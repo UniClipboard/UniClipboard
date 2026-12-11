@@ -1,6 +1,9 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type MenuEntry struct {
 	ID    string // stable id; returned when the entry is chosen
@@ -27,77 +30,64 @@ type MenuEntry struct {
 func MenuSeparator(id string) MenuEntry { return MenuEntry{ID: id, Separator: true} }
 
 type MenuProps struct {
-	Items    []MenuEntry
-	Label    string // trigger text, or its accessible name when IconOnly
-	Icon     IconName
-	IconOnly bool
-	Variant  ButtonVariant
-	Size     ControlSize
+	Items     []MenuEntry
+	ReadItems func() []MenuEntry
+	OnChoose  func(string)
+	Label     string // trigger text, or its accessible name when IconOnly
+	Icon      IconName
+	IconOnly  bool
+	Variant   ButtonVariant
+	Size      ControlSize
 	// Count is a badge on the trigger, e.g. active filter values; 0 hides it.
 	Count int
 	// Open is the optional open state; nil lets the menu keep its own.
-	Open *bool
+	Open *ui.Signal[bool]
 }
 
 type ContextMenuProps struct {
-	Items []MenuEntry
+	Items     []MenuEntry
+	ReadItems func() []MenuEntry
+	OnChoose  func(string)
 	// Open is the optional open state; nil lets the menu keep its own.
-	Open *bool
+	Open *ui.Signal[bool]
 }
 
-// Menu draws the trigger button and its menu. It returns the trigger and the id of the entry
-// chosen this frame ("" when none); the menu closes on a choice. Items are chosen with
-// pointer, Enter/Space; Up/Down/Home/End/type-ahead move, Right/Left open/close submenus,
-// Esc closes and focus returns to the trigger (MenuBase).
-func (k Kit) Menu(c *ui.Context, p MenuProps) (trigger ui.Element, chosen string) {
-
-	// Native triggers sit directly beside commands, without a MenuBase host.
-
-	if p.Open == nil {
-		host := ui.Row(c)
-		open := ui.Local(host, "desktopkit.menu.open", func() bool { return false })
-		host.Children(func() {
-			trigger, chosen = k.Menu(c, MenuProps{
-				Items: p.Items, Label: p.Label, Icon: p.Icon, IconOnly: p.IconOnly,
-				Variant: p.Variant, Size: p.Size, Count: p.Count, Open: open,
-			})
-		})
-		return trigger, chosen
-	}
-	m := ui.MenuBase(c, p.Open)
-	trigger = m.Trigger
-	k.menuTrigger(c, trigger, p)
-	m.Popup(func(panel ui.Element) {
-		k.popupSurface(panel)
-		k.menuEntriesInto(c, m, p.Items, &chosen)
-	})
-	return trigger, chosen
-}
-
-func (k Kit) ContextMenu(c *ui.Context, p ContextMenuProps, body func()) (chosen string) {
-	area := ui.Column(c)
-	area.Children(body)
-
+// Menu draws a trigger with pointer and keyboard navigation. OnChoose runs
+// after the item is chosen and the menu closes.
+func (k Kit) Menu(p MenuProps) ui.Element {
 	open := p.Open
 	if open == nil {
-		open = ui.Local(area, "desktopkit.ctxmenu.open", func() bool { return false })
+		open = ui.NewSignal(false)
 	}
-	m := ui.ContextMenuBase(c, area, open)
+	m := ui.MenuBase(open)
+	k.menuTrigger(m.Trigger, p)
+	k.menuPopup(m, p.Items, p.ReadItems, p.OnChoose)
+	return m.Trigger
+}
+
+func (k Kit) ContextMenu(p ContextMenuProps, body func()) ui.Element {
+	area := ui.Column().Children(body)
+	open := p.Open
+	if open == nil {
+		open = ui.NewSignal(false)
+	}
+	k.menuPopup(ui.ContextMenuBase(area, open), p.Items, p.ReadItems, p.OnChoose)
+	return area
+}
+
+func (k Kit) menuPopup(m *ui.MenuParts, items []MenuEntry, read func() []MenuEntry, choose func(string)) {
 	m.Popup(func(panel ui.Element) {
 		k.popupSurface(panel)
-		k.menuEntriesInto(c, m, p.Items, &chosen)
+		if read == nil {
+			k.MenuEntries(m, items, choose)
+		} else {
+			ui.Dynamic(func() { k.MenuEntries(m, read(), choose) })
+		}
 	})
-	return chosen
 }
 
-func (k Kit) MenuEntries(c *ui.Context, m ui.MenuParts, items []MenuEntry) (chosen string) {
-	k.menuEntriesInto(c, m, items, &chosen)
-	return chosen
-}
-
-// menuEntriesInto writes the chosen entry ID into out, including selections
-// from deferred submenu panels executed after the root panel returns.
-func (k Kit) menuEntriesInto(c *ui.Context, m ui.MenuParts, items []MenuEntry, out *string) {
+// MenuEntries supplies a menu's contents, including deferred submenu panels.
+func (k Kit) MenuEntries(m *ui.MenuParts, items []MenuEntry, choose func(string)) {
 	prim, _, tert := k.fgTone()
 	gutter := false
 	anyChecked := false
@@ -109,22 +99,21 @@ func (k Kit) menuEntriesInto(c *ui.Context, m ui.MenuParts, items []MenuEntry, o
 	}
 	for _, e := range items {
 		if e.Separator {
-			sep := ui.Box(c).Height(1).Background(k.dividerColor())
-
-			{
-				sep.Margin(4, 0)
-			}
+			m.Separator().Style(s.Height(1), s.Background(k.dividerColor()), s.Margin(4, 0))
 			continue
 		}
 		var item ui.Element
+		var submenu *ui.MenuParts
 		switch {
 		case len(e.Children) > 0:
-			item = m.SubmenuItem()
+			submenu = m.Submenu()
+			item = submenu.Trigger
 		case anyChecked:
-			item = m.RadioItem(e.Checked)
+			item = m.RadioItem(ui.NewSignal(e.Checked), true)
 		default:
 			item = m.Item()
 		}
+		item.Key(e.ID).Label(e.Label)
 		k.menuRowStyle(item, e.Subtitle != "")
 		col, hi := prim, k.hoverFill()
 		switch {
@@ -134,82 +123,72 @@ func (k Kit) menuEntriesInto(c *ui.Context, m ui.MenuParts, items []MenuEntry, o
 			col = k.dangerText()
 		}
 
-		item.TextColor(col).Disabled(e.Disabled)
-		if item.Highlighted() && !e.Disabled {
-			item.Background(hi)
-
+		item.Style(s.TextColor(col)).Disabled(e.Disabled)
+		if !e.Disabled {
+			item.Style(s.Focused(s.Background(hi)))
 		}
-		item.Children(func() {
-			if gutter {
-				g := ui.Row(c).Size(16, 16).Justify(ui.Center).AlignItems(ui.Center)
-				g.Children(func() {
-					switch {
-					case e.Icon != "":
-						k.Icon(c, e.Icon, 14)
-					case e.Swatch != "":
-						ui.Box(c).Size(12, 12).Radius(3).Background(k.swatchColor(e.Swatch))
-					case e.Checked:
-						drawCheck(ui.Box(c).Size(14, 14), col, 1.6)
-					}
-				})
-			}
-			if e.Subtitle != "" {
-				ui.Column(c).Grow(1).Gap(1).Children(func() {
-					ui.Text(c, e.Label).FontSize(k.menuFont()).SingleLine()
-					ui.Text(c, e.Subtitle).FontSize(11).TextColor(tert).SingleLine()
-				})
-			} else {
-				ui.Text(c, e.Label).Grow(1).FontSize(k.menuFont())
-			}
-			if e.Count != "" {
-				ui.Text(c, e.Count).FontSize(k.menuFont() - 1).Opacity(.6)
-			}
-			if e.Shortcut != "" {
-				ui.Text(c, e.Shortcut).FontSize(k.menuFont() - 1).Opacity(.6)
-			}
-			if len(e.Children) > 0 {
-				k.Icon(c, IconChevronRight, 10)
+		item.Children(func() { k.menuEntryContent(&gutter, e, &col, tert) })
+		if submenu != nil {
+			k.menuPopup(submenu, e.Children, nil, choose)
+		} else if !e.Disabled && choose != nil {
+			item.OnClick(func() { choose(e.ID) })
+		}
+	}
+}
+
+func (k Kit) menuEntryContent(gutter *bool, e MenuEntry, col *s.Color, tert s.Color) {
+	if *gutter {
+		g := ui.Row().Style(s.Width(16), s.Height(16), s.Justify(s.Center), s.Align(s.Center))
+		g.Children(func() {
+			switch {
+			case e.Icon != "":
+				k.Icon(e.Icon, 14)
+			case e.Swatch != "":
+				ui.Box().Style(s.Width(12), s.Height(12), s.Radius(3), s.Background(k.swatchColor(e.Swatch)))
+			case e.Checked:
+				drawCheck(ui.Box().Style(s.Width(14), s.Height(14)), (*col), 1.6)
 			}
 		})
-		if len(e.Children) > 0 {
-			children := e.Children
-			m.Submenu(item, func(panel ui.Element) {
-				k.popupSurface(panel)
-				k.menuEntriesInto(c, m, children, out)
-			})
-			continue
-		}
-		if item.Clicked() && !e.Disabled {
-			*out = e.ID
-		}
+	}
+	if e.Subtitle != "" {
+		ui.Column().Style(s.Grow(1), s.Gap(1)).Children(func() {
+			ui.Text(e.Label).Style(s.FontSize(k.menuFont()), s.SingleLine(true))
+			ui.Text(e.Subtitle).Style(s.FontSize(11), s.TextColor(tert), s.SingleLine(true))
+		})
+	} else {
+		ui.Text(e.Label).Style(s.Grow(1), s.FontSize(k.menuFont()))
+	}
+	if e.Count != "" {
+		ui.Text(e.Count).Style(s.FontSize(k.menuFont()-1), s.Opacity(.6))
+	}
+	if e.Shortcut != "" {
+		ui.Text(e.Shortcut).Style(s.FontSize(k.menuFont()-1), s.Opacity(.6))
+	}
+	if len(e.Children) > 0 {
+		k.Icon(IconChevronRight, 10)
 	}
 }
 
-func (k Kit) menuFont() float32 {
-	{
-	}
-
-	return 14
-}
+func (k Kit) menuFont() float32 { return 14 }
 
 func (k Kit) menuRowStyle(item ui.Element, hasSubtitle bool) {
 	if hasSubtitle {
-		item.MinHeight(42).Padding(6, 12).Radius(6).Gap(10)
+		item.Style(s.MinHeight(42)).Style(s.Padding(6, 12)).Style(s.Radius(6)).Style(s.Gap(10))
 	} else {
-		item.Height(32).Padding(0, 12).Radius(6).Gap(10)
+		item.Style(s.Height(32)).Style(s.Padding(0, 12)).Style(s.Radius(6)).Style(s.Gap(10))
 	}
 
-	item.AlignItems(ui.Center)
+	item.Style(s.Align(s.Center))
 }
 
 // menuTrigger gives the MenuBase trigger the look of a button of the requested variant.
-func (k Kit) menuTrigger(c *ui.Context, t ui.Element, p MenuProps) {
+func (k Kit) menuTrigger(t ui.Element, p MenuProps) {
 	label := p.Label
 	if p.IconOnly {
 		label = ""
 	}
-	k.dressButton(c, t, label, ButtonProps{Variant: p.Variant, Size: p.Size, Icon: p.Icon, Label: p.Label}, false)
-	t.AlignSelf(ui.Center)
+	k.dressButton(t, label, ButtonProps{Variant: p.Variant, Size: p.Size, Icon: p.Icon, Label: p.Label}, false)
+	t.Style(s.AlignSelf(s.Center))
 	if p.Count > 0 {
 		t.Description(itoa(p.Count))
 	}

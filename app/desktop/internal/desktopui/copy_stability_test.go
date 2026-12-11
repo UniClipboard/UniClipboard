@@ -69,8 +69,8 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	d.live = live
 	defer live.stopWake()
 
-	tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
-	tt.Frame()
+	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	tt.Advance(600 * time.Millisecond)
 	baselineImg := cloneRGBA(tt.Image())
 
 	moreBtnBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
@@ -128,7 +128,16 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 		t.Fatalf("custom tag remove button changed during fast copy: ok=%v before=%+v after=%+v", ok, removeTagBefore.Bounds, removeTagFast.Bounds)
 	}
 	if !imagesEqual(baselineImg, fastBusyImg) {
-		t.Fatal("fast in-flight copy produced visual flicker compared to idle frame")
+		bounds := baselineImg.Bounds().Intersect(fastBusyImg.Bounds())
+		var changed image.Rectangle
+		for y := bounds.Min.Y; y < bounds.Max.Y; y++ {
+			for x := bounds.Min.X; x < bounds.Max.X; x++ {
+				if baselineImg.RGBAAt(x, y) != fastBusyImg.RGBAAt(x, y) {
+					changed = changed.Union(image.Rect(x, y, x+1, y+1))
+				}
+			}
+		}
+		t.Fatalf("fast in-flight copy changed pixels in %v", changed)
 	}
 
 	// 2. Functional guard still blocks concurrent mutations while live.busy is true.
@@ -144,6 +153,7 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 
 	// 3. Once busy exceeds the delay threshold (> 120ms), busy cues appear WITHOUT shifting layout.
 	live.busySince = time.Now().Add(-250 * time.Millisecond)
+	d.publishView()
 	tt.Frame()
 	if !live.showBusy() {
 		t.Fatal("expected live.showBusy() after delay threshold")
@@ -174,6 +184,7 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	// 4. Completing the mutation restores idle state cleanly.
 	live.stopBusy()
 	d.notice = "已复制"
+	d.publishView()
 	tt.Frame()
 	if tt.HasText("正在处理…") {
 		t.Fatal("expected busy status to clear after completion")
@@ -336,7 +347,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	d := desktop.d
 	live := d.live
 
-	tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -356,7 +367,7 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		return live.loaded && !live.loading && !live.detailBusy &&
 			d.current() != nil && d.current().id == "text-1" &&
 			d.current().text == "https://github.com/UniClipboard/UniClipboard/releases" &&
-			len(live.actions) == 1
+			len(live.actions) == 1 && len(live.detailReads) == 0 && live.details["img-1"].picture != nil
 	})
 
 	moreBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
@@ -427,9 +438,12 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 
 	// Now select the image entry and favorite it: image preview and quick-look button must stay intact with 0 re-fetches!
 	d.selectEntry("img-1")
-	waitFor("img-1 detail loaded", func() bool {
-		return !live.detailBusy && d.current() != nil && d.current().id == "img-1" && d.current().image != nil
+	waitFor("img-1 original preview loaded", func() bool {
+		current := d.current()
+		return !live.detailBusy && len(live.detailReads) == 0 && current != nil &&
+			current.id == "img-1" && current.picture != nil && current.picture.edge == 0
 	})
+	imageBefore := d.current().picture
 	imgFetchesBefore := imgContentFetches.Load()
 	imgSerialBefore := live.contentSerial
 
@@ -438,8 +452,8 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		if live.detailBusy {
 			t.Fatal("favoriting image flashed detailBusy")
 		}
-		if d.current() == nil || d.current().image == nil {
-			t.Fatal("favoriting image cleared image preview")
+		if current := d.current(); current == nil || current.picture != imageBefore {
+			t.Fatal("favoriting image replaced its cached original preview")
 		}
 		if _, ok := tt.AccessByRole(ui.RoleButton, "快速查看"); !ok {
 			t.Fatal("favoriting image hid 快速查看 button")
@@ -469,11 +483,12 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 
 func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
-	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{
 		Dark:        true,
 		Preferences: ui.Preferences{ReduceMotion: true},
 	})
 
+	settleFixtureHistory(t, tt, d)
 	first := d.entries[0]
 	row, ok := tt.AccessByRole(ui.RoleListItem, first.title)
 	if !ok {
@@ -489,20 +504,16 @@ func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
 	if !ok {
 		t.Fatal("first history list item missing")
 	}
-	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W/2, Y: row.Bounds.Y + row.Bounds.H/2})
 	if tt.HasText("已复制") {
 		t.Fatal("expected Copy button to start in idle state before pressing Enter")
 	}
 	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if d.dockCopiedID != d.selected {
-		t.Fatalf("expected Enter copy to set dockCopiedID=%q, got %q", d.selected, d.dockCopiedID)
-	}
-	if !tt.HasText("已复制") {
-		t.Fatal("expected Copy button to display 已复制 feedback after pressing Enter")
-	}
+	waitFixtureView(t, tt, func() bool {
+		return d.dockCopiedID == first.id && tt.HasText("已复制")
+	})
 	// Advance past the scheduled redraw without waiting on the wall clock.
-	tt.Advance(d.dockCopiedUntil.Sub(tt.Now()) + 16*time.Millisecond)
+	tt.Advance(1516 * time.Millisecond)
 	if tt.HasText("已复制") {
 		t.Fatal("expected Copy button to return to idle state after feedback timeout")
 	}

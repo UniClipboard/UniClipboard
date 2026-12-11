@@ -5,31 +5,34 @@ import (
 	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
-func (d *viewState) syncChannelOverview(c *ui.Context, k desktopkit.Kit, width float32, local bool) {
+func (d *viewState) syncChannelOverview(k desktopkit.Kit, width float32, local bool) {
 	title := d.tr("同步渠道管理")
 	if local {
 		title = d.tr("同步渠道运行概览")
 	}
 	subtitle := fmt.Sprintf(d.tr("%d 个渠道运行中"), len(d.runningSyncChannels()))
-	deviceSectionCard(c, k).Gap(14).Children(func() {
-		deviceSectionHeader(c.Key("heading"), k, title, subtitle, func() {
+	deviceSectionCard(k).Style(s.Gap(14)).Children(func() {
+
+		deviceSectionHeader(k, title, subtitle, func() {
 			var variant desktopkit.ButtonVariant
 			if local {
 				variant = desktopkit.Link
 			}
-			if k.Button(c.Key("plugins"), d.tr("前往插件设置"), desktopkit.ButtonProps{Variant: variant, Size: desktopkit.SizeSmall}).Clicked() {
+
+			k.Button(d.tr("前往插件设置"), desktopkit.ButtonProps{Variant: variant, Size: desktopkit.SizeSmall}).Key("plugins").OnClick(func() {
 				d.openPluginSettings("")
-			}
+			})
 		})
 		if len(d.syncChannels) == 0 {
-			k.ContentUnavailable(c.Key("empty"), desktopkit.ContentUnavailableProps{
+			k.ContentUnavailable(desktopkit.ContentUnavailableProps{
 				Icon: desktopkit.IconPackage, Title: d.tr("当前没有运行中的同步渠道（仅本地历史模式）"),
-			}, nil)
+			}, nil).Key("empty")
 			return
 		}
 
@@ -37,15 +40,17 @@ func (d *viewState) syncChannelOverview(c *ui.Context, k desktopkit.Kit, width f
 		if width >= 580 {
 			columns = 2
 		}
-		ui.Column(c.Key("grid")).Gap(12).Children(func() {
+		ui.Column().Key("grid").Style(s.Gap(12)).Children(func() {
+
 			for start := 0; start < len(d.syncChannels); start += columns {
 				items := d.syncChannels[start:min(start+columns, len(d.syncChannels))]
-				ui.Row(c.Key(items[0].id)).Gap(12).AlignItems(ui.Stretch).Children(func() {
+				ui.Row().Key(items[0].id).Style(s.Gap(12), s.Align(s.Stretch)).Children(func() {
 					for _, ch := range items {
-						d.syncChannelCard(c.Key(ch.id), k, ch, local)
+
+						d.syncChannelCard(k, ch, local)
 					}
 					if len(items) < columns {
-						ui.Box(c.Key("space")).Grow(1).Basis(0)
+						ui.Box().Key("space").Style(s.Grow(1), s.Basis(0))
 					}
 				})
 			}
@@ -53,7 +58,7 @@ func (d *viewState) syncChannelOverview(c *ui.Context, k desktopkit.Kit, width f
 	})
 }
 
-func (d *viewState) syncChannelCard(c *ui.Context, k desktopkit.Kit, ch syncChannel, local bool) {
+func (d *viewState) syncChannelCard(k desktopkit.Kit, ch syncChannel, local bool) {
 	tone := desktopkit.StatusNeutral
 	switch ch.state {
 	case "running":
@@ -77,55 +82,64 @@ func (d *viewState) syncChannelCard(c *ui.Context, k desktopkit.Kit, ch syncChan
 		kinds = append(kinds, d.tr("无"))
 	}
 
-	deviceSubCard(c, k).Grow(1).Basis(0).MinWidth(0).Gap(10).Children(func() {
-		ui.Row(c.Key("top")).Gap(8).AlignItems(ui.Start).Children(func() {
-			ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c.Key("title-row")).Gap(6).AlignItems(ui.Center).Children(func() {
+	deviceSubCard(k).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(10)).Children(func() {
+		ui.Row().Key("top").Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+			ui.Column().Key("meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(3)).Children(func() {
+				ui.Row().Key("title-row").Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+
 					if icon := d.syncPluginImage(ch.id); icon != nil {
-						ui.Image(c.Key("icon"), icon).Size(18, 18).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+						ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("icon").Style(s.Width(18), s.Height(18), s.NoShrink(true)).AccessHidden(true)
 					}
-					k.Text(c.Key("name"), d.channelDisplayName(ch.id), desktopkit.TextProps{Emphasized: true, Truncate: true}).MinWidth(0)
+
+					k.Text(d.channelDisplayName(ch.id), desktopkit.TextProps{Emphasized: true, Truncate: true}).Key("name").Style(s.MinWidth(0))
 				})
 				meta := ch.implementationID + " · " + strings.Join(kinds, " · ")
-				k.Text(c.Key("meta-line"), meta, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true})
+				k.Text(meta, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("meta-line")
 			})
-			d.statusPill(c.Key("state"), k, d.channelStateLabel(ch.state), tone).Shrink(0)
+
+			d.statusPill(k, d.channelStateLabel(ch.state), tone).Style(s.NoShrink(true))
 		})
 		if ch.restart {
-			d.inlineBadge(c.Key("restart"), k, d.tr("需重启"), desktopkit.StatusWarning).AlignSelf(ui.Start)
+
+			d.inlineBadge(k, d.tr("需重启"), desktopkit.StatusWarning).Style(s.AlignSelf(s.Start))
 		}
 		if local {
 			return
 		}
-		var links []string
-		label := "关联设备：%s"
-		if ch.externalChannels {
-			label = "外部渠道：%s"
-			for _, external := range d.channels {
-				if external.backendID == ch.id {
-					links = append(links, external.name)
-				}
-			}
-		} else {
-			for _, v := range d.devices {
-				if slices.ContainsFunc(v.bindings, func(b deviceBinding) bool {
-					return b.state == "authorized" && b.instanceID == ch.id
-				}) {
-					links = append(links, v.displayName())
-				}
-			}
-		}
-		if len(links) == 0 {
-			links = append(links, d.tr("无"))
-		}
-		ui.Box(c.Key("sep")).Height(1).Background(k.Color("separator-border"))
-		ui.Row(c.Key("foot")).Gap(8).AlignItems(ui.Center).Children(func() {
-			k.Text(c.Key("links"), fmt.Sprintf(d.tr(label), strings.Join(links, " · ")), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Grow(1).MinWidth(0)
-			if k.Button(c.Key("settings"), d.tr("插件设置"), desktopkit.ButtonProps{
+
+		ui.Box().Key("sep").Style(s.Height(1), s.Background(k.Color("separator-border")))
+		ui.Row().Key("foot").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			k.Text(d.syncChannelLinks(ch), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("links").Style(s.Grow(1)).Style(s.MinWidth(0))
+			k.Button(d.tr("插件设置"), desktopkit.ButtonProps{
 				Variant: desktopkit.Link, Size: desktopkit.SizeSmall,
-			}).Shrink(0).Clicked() {
+			}).Key("settings").Style(s.Shrink(0)).OnClick(func() {
 				d.openPluginSettings(ch.id)
-			}
+			})
 		})
 	})
+}
+
+func (d *viewState) syncChannelLinks(ch syncChannel) string {
+	var links []string
+	label := "关联设备：%s"
+	if ch.externalChannels {
+		label = "外部渠道：%s"
+		for _, external := range d.channels {
+			if external.backendID == ch.id {
+				links = append(links, external.name)
+			}
+		}
+	} else {
+		for _, v := range d.devices {
+			if slices.ContainsFunc(v.bindings, func(b deviceBinding) bool {
+				return b.state == "authorized" && b.instanceID == ch.id
+			}) {
+				links = append(links, v.displayName())
+			}
+		}
+	}
+	if len(links) == 0 {
+		links = append(links, d.tr("无"))
+	}
+	return fmt.Sprintf(d.tr(label), strings.Join(links, " · "))
 }

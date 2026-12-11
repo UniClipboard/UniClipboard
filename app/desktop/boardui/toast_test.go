@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -18,13 +19,14 @@ func TestToasterLifecycleAndControls(t *testing.T) {
 	var dismissed, acted, keptActed int
 	busyAction := false
 
-	view := func(c *ui.Context) {
+	view := func() {
+		c := ui.Current()
 		k := boardui.Kit{Dark: c.Theme().Dark}
-		k.Apply(c)
-		ui.Column(c).Fill().Background(k.Color("background-full")).Children(func() {
-			k.Text(c.Key("page"), "Workspace", "body-regular")
+		k.Apply()
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Color("background-full"))).Children(func() {
+			k.Text("Workspace", "body-regular").Key("page")
 		})
-		k.Toaster(c, &store, boardui.ToasterProps{
+		k.Toaster(&store, boardui.ToasterProps{
 			Position:   boardui.PositionBottomEnd,
 			Limit:      3,
 			Duration:   3 * time.Second,
@@ -33,7 +35,7 @@ func TestToasterLifecycleAndControls(t *testing.T) {
 		})
 	}
 
-	tt := ui.NewTesterWith(view, 900, 640, ui.TesterOptions{})
+	tt := ui.NewTester(view, 900, 640)
 
 	// 1. Error toast uses RoleAlert; success/info/warning/neutral use RoleStatus.
 	store.Error("Migration failed", boardui.ToastOptions{
@@ -91,13 +93,13 @@ func TestToasterLifecycleAndControls(t *testing.T) {
 		t.Fatal("success toast not found")
 	}
 	// Hover over the toast card and advance past duration -> must stay open!
-	tt.Move(bounds.X+bounds.W/2, bounds.Y+bounds.H/2)
+	tt.MoveTo(ui.Point{X: bounds.X + bounds.W/2, Y: bounds.Y + bounds.H/2})
 	tt.Advance(2500 * time.Millisecond)
 	if !store.Has("save") || !tt.HasText("Changes saved") {
 		t.Fatal("hovered toast expired while paused")
 	}
 	// Move pointer away -> resumes countdown and dismisses after remaining duration.
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Advance(2500 * time.Millisecond)
 	if store.Has("save") || tt.HasText("Changes saved") {
 		t.Fatal("toast did not auto-dismiss after hover ended")
@@ -130,6 +132,25 @@ func TestToasterLifecycleAndControls(t *testing.T) {
 	if store.Has("exp") {
 		t.Fatal("updated toast did not expire on new duration")
 	}
+
+	// A persistent toast keeps the action mounted while refreshing its callbacks.
+	persistent := boardui.ToastOptions{Actions: []boardui.ToastAction{{Label: "Restart", KeepOpen: true}}}
+	var clicked string
+	persistent.Actions[0].OnClick = func() { clicked = "previous" }
+	store.SyncPersistent("sync", "Restart required", persistent)
+	tt.Frame()
+	persistent.Actions[0].OnClick = func() { clicked = "current" }
+	store.SyncPersistent("sync", "Restart required", persistent)
+	if err := tt.Click("Restart"); err != nil || clicked != "current" {
+		t.Fatalf("persistent toast used a stale action: %v %q", err, clicked)
+	}
+	persistent.Actions[0].Busy = true
+	store.SyncPersistent("sync", "Restart required", persistent)
+	tt.Frame()
+	action, ok := tt.AccessByRole(ui.RoleButton, "Restart")
+	if !ok || !action.Disabled {
+		t.Fatalf("persistent action did not follow its busy state: %+v", action)
+	}
 }
 
 func TestToasterDarkModeAndPositions(t *testing.T) {
@@ -149,12 +170,12 @@ func TestToasterDarkModeAndPositions(t *testing.T) {
 			store.Show("Neutral", boardui.ToastOptions{Duration: boardui.ToastPersistent})
 			store.Warning("Warning", boardui.ToastOptions{Duration: boardui.ToastPersistent})
 			store.Error("Error", boardui.ToastOptions{Duration: boardui.ToastPersistent})
-			tt := ui.NewTesterWith(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
 				k := boardui.Kit{Dark: dark}
-				k.Apply(c)
-				ui.Box(c).Fill().Background(k.Color("background-full"))
-				k.Toaster(c, &store, boardui.ToasterProps{Position: pos})
-			}, 800, 600, ui.TesterOptions{Dark: dark})
+				k.Apply()
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Color("background-full")))
+				k.Toaster(&store, boardui.ToasterProps{Position: pos})
+			}, 800, 600)
 			tt.Frame()
 			if !tt.HasText("Neutral") || !tt.HasText("Warning") || !tt.HasText("Error") {
 				t.Fatalf("dark=%v pos=%s missing toasts: %v", dark, pos, tt.Texts())
@@ -181,12 +202,13 @@ func TestToasterResponsiveWidth(t *testing.T) {
 				Description: "A longer notification description to verify generous horizontal breathing room.",
 				Duration:    boardui.ToastPersistent,
 			})
-			tt := ui.NewTesterWith(func(c *ui.Context) {
+			tt := ui.NewTester(func() {
 				k := boardui.Kit{}
-				k.Apply(c)
-				ui.Box(c).Fill().Background(k.Color("background-full"))
-				k.Toaster(c, &store, boardui.ToasterProps{Position: boardui.PositionBottomCenter})
-			}, tc.winW, 600, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+				k.Apply()
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Color("background-full")))
+				ui.Current().SetMotion(ui.MotionReduced)
+				k.Toaster(&store, boardui.ToasterProps{Position: boardui.PositionBottomCenter})
+			}, float32(tc.winW), 600)
 			tt.Frame()
 			region, ok := tt.AccessByRole(ui.RoleRegion, "Notifications")
 			if !ok {

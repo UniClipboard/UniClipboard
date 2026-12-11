@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -13,21 +14,21 @@ import (
 )
 
 type auditPalette struct {
-	workspaceBg  ui.Color
-	cardBg       ui.Color
-	cardSubtleBg ui.Color
-	cardHoverBg  ui.Color
-	rowHoverBg   ui.Color
-	pillBg       ui.Color
-	insetBg      ui.Color
-	sep          ui.Color
-	cardBorder   ui.Color
-	rowSelected  ui.Color
-	accentBar    ui.Color
-	skipDot      ui.Color
-	bannerBg     ui.Color
-	bannerBorder ui.Color
-	bannerFg     ui.Color
+	workspaceBg  style.Color
+	cardBg       style.Color
+	cardSubtleBg style.Color
+	cardHoverBg  style.Color
+	rowHoverBg   style.Color
+	pillBg       style.Color
+	insetBg      style.Color
+	sep          style.Color
+	cardBorder   style.Color
+	rowSelected  style.Color
+	accentBar    style.Color
+	skipDot      style.Color
+	bannerBg     style.Color
+	bannerBorder style.Color
+	bannerFg     style.Color
 }
 
 func newAuditPalette(k desktopkit.Kit) auditPalette {
@@ -113,70 +114,67 @@ func (d *viewState) groupAuditTracesByDay(traces []engine.AuditTraceSummary) []a
 	return groups
 }
 
-func (d *viewState) renderAuditTraceRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, tr engine.AuditTraceSummary, selected bool) {
-	row := ui.Row(c).
+func (d *viewState) renderAuditTraceRow(k desktopkit.Kit, pal auditPalette, tr engine.AuditTraceSummary) {
+	selected := func() bool { d.viewRevision().Get(); return d.audit.selectedID == tr.TraceID }
+	row := ui.ButtonBase().Key(tr.TraceID).
 		Role(ui.RoleOption).
 		Label(d.auditTraceTitle(tr)).
-		Padding(11, 14).
-		Gap(10).
-		AlignItems(ui.Start).
-		InsetShadow(0, -1, 0, 0, pal.sep)
-	row.AccessSelected(selected)
-	if selected {
-		row.Background(pal.rowSelected)
-	} else if row.Hovered() {
-		row.Background(pal.rowHoverBg)
-	}
-
-	row.Children(func() {
-		if selected {
-			ui.Box(c.Key("sel-bar")).Absolute().Left(0).Top(0).Bottom(0).Width(3).Background(pal.accentBar)
+		Style(style.Padding(11, 14), style.Gap(10), style.Align(style.Start), style.Justify(style.Start), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true}))
+	row.AccessSelected(selected).Style(style.Dynamic(func() style.Attr {
+		if selected() {
+			return style.Background(pal.rowSelected)
 		}
+		return style.Hover(style.Background(pal.rowHoverBg))
+	}))
+	row.Children(func() {
+		ui.Show(selected, func() {
+			ui.Box().Key("sel-bar").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(3), style.Background(pal.accentBar))
+		})
 
 		// Left 28x28 semantic origin tile
-		d.renderAuditOriginTile(c.Key("tile"), k, tr)
+		d.renderAuditOriginTile(k, tr)
 
 		// Right 3-line calm summary column
-		ui.Column(c.Key("main")).Grow(1).MinWidth(0).Gap(4).Children(func() {
+		ui.Column().Key("main").Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 			// Line 1: title + timestamp
-			ui.Row(c.Key("top")).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("title"), d.auditTraceTitle(tr)).
-					FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).
-					SingleLine().Grow(1).MinWidth(0)
-				ui.Text(c.Key("time"), formatAuditShortTime(auditTraceTimeMs(tr))).
-					FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).Shrink(0)
+			ui.Row().Key("top").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(d.auditTraceTitle(tr)).Key("title").
+					Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				ui.Text(formatAuditShortTime(auditTraceTimeMs(tr))).Key("time").
+					Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")), style.NoShrink(true))
 			})
 
 			// Line 2: single-line outcome summary
 			if sub := d.auditTraceSubtitle(tr); sub != "" {
-				ui.Text(c.Key("sub"), sub).
-					FontSize(11.5).TextColor(k.Color("text-secondary")).SingleLine()
+				ui.Text(sub).Key("sub").
+					Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
 			}
 
 			// Line 3: compact 6-segment micro-bar (left) + single status pill (right)
-			ui.Row(c.Key("foot")).Gap(8).AlignItems(ui.Center).Margin(2, 0, 0, 0).Children(func() {
-				d.renderAuditMicroBar(c.Key("micro"), k, pal, tr)
-				ui.Box(c.Key("sp")).Grow(1)
-				d.renderImpactBadge(c.Key("impact"), k, tr.Impact, tr.PrimaryReason)
+			ui.Row().Key("foot").Style(style.Gap(8), style.Align(style.Center), style.Margin(2, 0, 0, 0)).Children(func() {
+				d.renderAuditMicroBar(k, pal, tr)
+				ui.Box().Key("sp").Style(style.Grow(1))
+				d.renderImpactBadge(k, tr.Impact, tr.PrimaryReason)
 			})
 		})
 	})
 
-	if row.Clicked() {
+	row.OnClick(func() {
 		d.audit.returnTraceID = ""
 		d.selectAuditTrace(tr.TraceID)
 		d.audit.detailOpen = true
 
 		d.live.loadAuditDetail(d, tr.TraceID, false)
-	}
+		d.publishView()
+	})
 }
 
-func (d *viewState) renderAuditOriginTile(c *ui.Context, k desktopkit.Kit, tr engine.AuditTraceSummary) {
+func (d *viewState) renderAuditOriginTile(k desktopkit.Kit, tr engine.AuditTraceSummary) {
 	icon, hue := auditOriginTileSpec(tr)
 	bg := k.Color("status-" + hue + "-background")
 	fg := k.Color("status-" + hue + "-text")
-	ui.Row(c).Size(28, 28).Radius(8).Center().Shrink(0).Margin(1, 0, 0, 0).Background(bg).Children(func() {
-		k.Icon(c.Key("ic"), icon, 15).TextColor(fg)
+	ui.Row().Style(style.Width(28), style.Height(28), style.Radius(8), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Margin(1, 0, 0, 0), style.Background(bg)).Children(func() {
+		k.Icon(icon, 15).Key("ic").Style(style.TextColor(fg))
 	})
 }
 
@@ -215,7 +213,7 @@ func auditOriginTileSpec(tr engine.AuditTraceSummary) (desktopkit.IconName, stri
 	}
 }
 
-func (d *viewState) renderAuditMicroBar(c *ui.Context, k desktopkit.Kit, pal auditPalette, tr engine.AuditTraceSummary) {
+func (d *viewState) renderAuditMicroBar(k desktopkit.Kit, pal auditPalette, tr engine.AuditTraceSummary) {
 	var states []string
 	if tr.Kind == "system" {
 		st := "ok"
@@ -237,48 +235,48 @@ func (d *viewState) renderAuditMicroBar(c *ui.Context, k desktopkit.Kit, pal aud
 		}
 	}
 
-	ui.Row(c).Gap(3).AlignItems(ui.Center).Shrink(0).Children(func() {
+	ui.Row().Style(style.Gap(3), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		for i, st := range states {
 			col := auditStageDotColor(k, pal, st)
-			ui.Box(c.Key(fmt.Sprintf("seg-%d", i))).Size(12, 3.5).Radius(999).Background(col).Shrink(0)
+			ui.Box().Key(fmt.Sprintf("seg-%d", i)).Style(style.Width(12), style.Height(3.5), style.Radius(999), style.Background(col), style.NoShrink(true))
 		}
 	})
 }
 
-func (d *viewState) renderAuditStatusPill(c *ui.Context, k desktopkit.Kit, label string, tone desktopkit.StatusTone) {
+func (d *viewState) renderAuditStatusPill(k desktopkit.Kit, label string, tone desktopkit.StatusTone) {
 	bg, fg, dot := auditToneColors(k, tone)
-	ui.Row(c).Padding(2, 7).Gap(4).AlignItems(ui.Center).Radius(999).Background(bg).Shrink(0).Children(func() {
-		ui.Box(c.Key("dot")).Size(5, 5).Radius(999).Background(dot).Shrink(0)
-		ui.Text(c.Key("t"), label).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
+	ui.Row().Style(style.Padding(2, 7), style.Gap(4), style.Align(style.Center), style.Radius(999), style.Background(bg), style.NoShrink(true)).Children(func() {
+		ui.Box().Key("dot").Style(style.Width(5), style.Height(5), style.Radius(999), style.Background(dot), style.NoShrink(true))
+		ui.Text(label).Key("t").Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
-func (d *viewState) renderAuditNeutralChip(c *ui.Context, k desktopkit.Kit, pal auditPalette, label string) {
-	ui.Box(c).Padding(1.5, 6).Radius(5).Background(pal.insetBg).Border(1, pal.sep).Shrink(0).Children(func() {
-		ui.Text(c.Key("t"), label).FontSize(10.5).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine()
+func (d *viewState) renderAuditNeutralChip(k desktopkit.Kit, pal auditPalette, label string) {
+	ui.Box().Style(style.Padding(1.5, 6), style.Radius(5), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep), style.NoShrink(true)).Children(func() {
+		ui.Text(label).Key("t").Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
 	})
 }
 
-func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit, pal auditPalette, singlePane bool, inspectorW float32) {
+func (d *viewState) renderAuditInspector(k desktopkit.Kit, pal auditPalette, singlePane bool, inspectorW float32) {
 	if d.audit.selectedID == "" {
-		ui.Column(c.Key("none")).Padding(56, 24).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Row(c.Key("ic-box")).Size(46, 46).Radius(13).Center().Background(pal.insetBg).Children(func() {
-				k.Icon(c.Key("ic"), desktopkit.IconShield, 22).TextColor(k.Color("text-tertiary"))
+		ui.Column().Key("none").Style(style.Padding(56, 24), style.Gap(10), style.Align(style.Center)).Children(func() {
+			ui.Row().Key("ic-box").Style(style.Width(46), style.Height(46), style.Radius(13), style.Align(style.Center), style.Justify(style.Center), style.Background(pal.insetBg)).Children(func() {
+				k.Icon(desktopkit.IconShield, 22).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
 			})
-			ui.Text(c.Key("t"), d.tr("选择左侧追踪，查看本机可核验的生命周期证据")).
-				TextColor(k.Color("text-tertiary")).FontSize(13)
+			ui.Text(d.tr("选择左侧追踪，查看本机可核验的生命周期证据")).Key("t").
+				Style(style.TextColor(k.Color("text-tertiary")), style.FontSize(13))
 		})
 		return
 	}
 	if d.audit.detailFailed {
-		ui.Column(c.Key("loading")).Padding(48, 24).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("t"), d.tr("追踪详情不可用。")).TextColor(k.Color("text-secondary")).FontSize(13)
+		ui.Column().Key("loading").Style(style.Padding(48, 24), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(d.tr("追踪详情不可用。")).Key("t").Style(style.TextColor(k.Color("text-secondary")), style.FontSize(13))
 		})
 		return
 	}
 	if d.audit.detail == nil {
-		ui.Column(c.Key("loading")).Padding(48, 24).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("t"), d.tr("正在加载追踪详情…")).TextColor(k.Color("text-secondary")).FontSize(13)
+		ui.Column().Key("loading").Style(style.Padding(48, 24), style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(d.tr("正在加载追踪详情…")).Key("t").Style(style.TextColor(k.Color("text-secondary")), style.FontSize(13))
 		})
 		return
 	}
@@ -291,180 +289,169 @@ func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit, pal au
 		headPadH = 14
 	}
 
-	d.renderAuditInspectorHeader(c, k, pal, det, singlePane, narrowHead, headPadH)
-	d.renderAuditInspectorBody(c, k, pal, det, narrowGrid, headPadH)
+	d.renderAuditInspectorHeader(k, pal, det, singlePane, narrowHead, headPadH)
+	d.renderAuditInspectorBody(k, pal, det, narrowGrid, headPadH)
 }
 
-func (d *viewState) renderAuditInspectorHeader(c *ui.Context, k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, singlePane, narrowHead bool, headPadH float32) {
+func (d *viewState) renderAuditInspectorHeader(k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, singlePane, narrowHead bool, headPadH float32) {
 	tr := det.Trace
-	ui.Column(c.Key("insp-head")).Padding(12, headPadH, 10, headPadH).Gap(7).
-		Background(pal.workspaceBg).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+	ui.Column().Key("insp-head").Style(style.Padding(12, headPadH, 10, headPadH), style.Gap(7), style.Background(pal.workspaceBg), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
 		if singlePane {
-			ui.Row(c.Key("back-row")).Children(func() {
-				if d.renderAuditLinkButton(c.Key("back-list"), k, d.tr("← 返回追踪列表")) {
+			ui.Row().Key("back-row").Children(func() {
+				d.renderAuditLinkButton(k, d.tr("← 返回追踪列表"), func() {
 					d.audit.detailOpen = false
-				}
+					d.publishView()
+				})
 			})
 		}
 		if d.audit.returnTraceID != "" {
-			ui.Row(c.Key("ret-row")).Children(func() {
-				if k.Button(c.Key("return-trace"), d.tr("返回原追踪"), desktopkit.ButtonProps{
+			ui.Row().Key("ret-row").Children(func() {
+				k.Button(d.tr("返回原追踪"), desktopkit.ButtonProps{
 					Variant: desktopkit.Subtle,
 					Icon:    desktopkit.IconBack,
 					Size:    desktopkit.SizeSmall,
-				}).Height(26).Radius(6).Clicked() {
+				}).Key("return-trace").Style(style.Height(26), style.Radius(6)).OnClick(func() {
 					d.selectAuditTrace(d.audit.returnTraceID)
 					d.audit.returnTraceID = ""
-				}
+					d.live.loadAuditDetail(d, d.audit.selectedID, false)
+					d.publishView()
+				})
 			})
 		}
 
 		// Row 1: Title + Status Pill + Uniform 28px Actions
 		if narrowHead {
-			ui.Column(c.Key("head-top-stack")).Gap(7).Children(func() {
-				d.renderAuditHeaderTitle(c.Key("head-left"), k, tr)
-				d.renderAuditHeaderActions(c.Key("head-actions"), k, tr)
+			ui.Column().Key("head-top-stack").Style(style.Gap(7)).Children(func() {
+				d.renderAuditHeaderTitle(k, tr)
+				d.renderAuditHeaderActions(k, tr)
 			})
 		} else {
-			ui.Row(c.Key("head-top")).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-				d.renderAuditHeaderTitle(c.Key("head-left"), k, tr)
-				d.renderAuditHeaderActions(c.Key("head-actions"), k, tr)
+			ui.Row().Key("head-top").Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
+				d.renderAuditHeaderTitle(k, tr)
+				d.renderAuditHeaderActions(k, tr)
 			})
 		}
 
 		// Row 2: Compact single-line metadata
-		d.renderAuditHeaderMeta(c, k, pal, tr)
+		d.renderAuditHeaderMeta(k, pal, tr)
 
 		// Row 3: Single sleek 26px 6-stage interactive ribbon
 		if tr.Kind != "system" {
-			d.renderAuditStageRibbon(c.Key("stage-ribbon"), k, pal, det)
+			d.renderAuditStageRibbon(k, pal, det)
 		}
 	})
 }
 
-func (d *viewState) renderAuditHeaderTitle(hc *ui.Context, k desktopkit.Kit, tr engine.AuditTraceSummary) {
-	ui.Row(hc).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-		ui.Text(hc.Key("title"), d.auditTraceTitle(tr)).
-			FontSize(14.5).FontWeight(700).TextColor(k.Color("text-primary")).SingleLine().MinWidth(0)
-		d.renderImpactBadge(hc.Key("impact"), k, tr.Impact, tr.PrimaryReason)
+func (d *viewState) renderAuditHeaderTitle(k desktopkit.Kit, tr engine.AuditTraceSummary) {
+	ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+		ui.Text(d.auditTraceTitle(tr)).Key("title").
+			Style(style.FontSize(14.5), style.FontWeight(700), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0))
+		d.renderImpactBadge(k, tr.Impact, tr.PrimaryReason)
 	})
 }
 
-func (d *viewState) renderAuditHeaderActions(hc *ui.Context, k desktopkit.Kit, tr engine.AuditTraceSummary) {
-	ui.Row(hc).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+func (d *viewState) renderAuditHeaderActions(k desktopkit.Kit, tr engine.AuditTraceSummary) {
+	ui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		if tr.HistoryID != "" {
 			if d.audit.detailHistoryAvailable {
-				if k.Button(hc.Key("resend"), d.tr("重新发送"), desktopkit.ButtonProps{
-					Variant: desktopkit.Subtle,
-					Size:    desktopkit.SizeSmall,
-					Icon:    desktopkit.IconSend,
-				}).Height(28).Radius(7).Clicked() {
+				k.Button(d.tr("重新发送"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconSend}).
+					Key("resend").Style(style.Height(28), style.Radius(7)).OnClick(func() {
 					d.startHistorySend(tr.HistoryID, "all", "", engine.Operation{})
-				}
+					d.publishView()
+				})
 			} else {
-				k.Button(hc.Key("resend-disabled"), d.tr("重新发送不可用"), desktopkit.ButtonProps{
-					Variant:  desktopkit.Subtle,
-					Size:     desktopkit.SizeSmall,
-					Disabled: true,
-				}).Height(28).Radius(7)
+				k.Button(d.tr("重新发送不可用"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: true}).
+					Key("resend-disabled").Style(style.Height(28), style.Radius(7))
 			}
 		}
-		m := &d.audit.management
-		unavailable, _, exporting := d.auditManagementStatus()
-		if k.Button(hc.Key("export-one"), d.tr("导出"), desktopkit.ButtonProps{
-			Size:     desktopkit.SizeSmall,
-			Icon:     desktopkit.IconDownload,
-			Label:    d.tr("导出此追踪"),
-			Tooltip:  d.tr("导出此追踪"),
-			Disabled: unavailable || exporting || m.export == nil,
-		}).Height(28).Radius(7).Clicked() {
-			d.openAuditExport("selected")
-		}
+		k.Button(d.tr("导出"), desktopkit.ButtonProps{
+			Size: desktopkit.SizeSmall, Icon: desktopkit.IconDownload, Label: d.tr("导出此追踪"), Tooltip: d.tr("导出此追踪"),
+		}).Key("export-one").Style(style.Height(28), style.Radius(7)).Disabled(func() bool {
+			d.viewRevision().Get()
+			unavailable, _, exporting := d.auditManagementStatus()
+			return unavailable || exporting || d.audit.management.export == nil
+		}).OnClick(func() { d.openAuditExport("selected") })
 	})
 }
 
-func (d *viewState) renderAuditHeaderMeta(c *ui.Context, k desktopkit.Kit, pal auditPalette, tr engine.AuditTraceSummary) {
+func (d *viewState) renderAuditHeaderMeta(k desktopkit.Kit, pal auditPalette, tr engine.AuditTraceSummary) {
 	metaText := fmt.Sprintf("%s · %s%s", formatAuditFullTime(auditTraceTimeMs(tr)), d.tr("来源："), d.auditSourceDisplay(tr))
-	ui.Row(c.Key("meta-row")).Height(22).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-		ui.Text(c.Key("meta"), metaText).
-			FontSize(11.5).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine().MinWidth(0).Shrink(1)
+	ui.Row().Key("meta-row").Style(style.Height(22), style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+		ui.Text(metaText).Key("meta").
+			Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
 
-		idBtn := ui.Row(c.Key("tid-btn")).Role(ui.RoleButton).Label(d.tr("复制 Trace ID")).
-			Height(20).Padding(0, 6).Gap(4).Radius(5).AlignItems(ui.Center).Shrink(0).
-			Background(pal.insetBg).Border(1, pal.sep).Cursor(ui.CursorPointer)
-		if idBtn.Hovered() {
-			idBtn.Border(1, k.Color("border-button-hover"))
-		}
+		idBtn := ui.ButtonBase().Key("tid-btn").Label(d.tr("复制 Trace ID")).
+			Style(style.Height(20), style.Padding(0, 6), style.Gap(4), style.Radius(5), style.Align(style.Center), style.NoShrink(true), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep), style.Cursor(style.CursorPointer))
+		idBtn.Style(style.Hover(style.BorderColor(k.Color("border-button-hover"))))
 		idBtn.Children(func() {
-			ui.Text(c.Key("t"), shortID(tr.TraceID)).FontSize(10.5).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine()
-			k.Icon(c.Key("ic"), desktopkit.IconCopy, 10).TextColor(k.Color("text-tertiary"))
+			ui.Text(shortID(tr.TraceID)).Key("t").Style(style.FontSize(10.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
+			k.Icon(desktopkit.IconCopy, 10).Key("ic").Style(style.TextColor(k.Color("text-tertiary")))
 		})
-		if idBtn.Clicked() {
+		idBtn.OnClick(func() {
 			d.copyPreviewText(tr.TraceID, d.tr("已复制 Trace ID"))
-		}
+		})
 
 		if tr.HistoryID != "" {
 			hLabel := "#" + compactAuditID(tr.HistoryID)
 			if !d.audit.detailHistoryAvailable {
 				hLabel += d.tr(" · 已移除")
 			}
-			d.renderAuditNeutralChip(c.Key("hist"), k, pal, hLabel)
+			d.renderAuditNeutralChip(k, pal, hLabel)
 		}
 	})
 }
 
-func (d *viewState) renderAuditInspectorBody(c *ui.Context, k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, narrowGrid bool, headPadH float32) {
+func (d *viewState) renderAuditInspectorBody(k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, narrowGrid bool, headPadH float32) {
 	tr := det.Trace
-	ui.Column(c.Key("insp-body")).Padding(12, headPadH, 24, headPadH).Gap(11).Children(func() {
+	ui.Column().Key("insp-body").Style(style.Padding(12, headPadH, 24, headPadH), style.Gap(11)).Children(func() {
 		if tr.Incomplete {
 			bg, edge, fg := deviceWarnBannerSurface(k)
-			ui.Row(c.Key("inc-callout")).Padding(9, 12).Gap(9).AlignItems(ui.Start).
-				Radius(9).Background(bg).Border(1, edge).Children(func() {
-				k.Icon(c.Key("ic"), desktopkit.IconWarning, 14).TextColor(fg).Shrink(0)
-				ui.Text(c.Key("txt"), fmt.Sprintf(d.tr("审计记录不完整（%s）：部分在途步骤未收到终态回执，受影响结果已标记为「未知」。"), d.auditReasonLabel(tr.IncompleteReason))).
-					FontSize(11.5).TextColor(fg).Grow(1)
+			ui.Row().Key("inc-callout").Style(style.Padding(9, 12), style.Gap(9), style.Align(style.Start), style.Radius(9), style.Background(bg), style.BorderWidth(1), style.BorderColor(edge)).Children(func() {
+				k.Icon(desktopkit.IconWarning, 14).Key("ic").Style(style.TextColor(fg)).Style(style.Shrink(0))
+				ui.Textf(d.tr("审计记录不完整（%s）：部分在途步骤未收到终态回执，受影响结果已标记为「未知」。"), d.auditReasonLabel(tr.IncompleteReason)).Key("txt").
+					Style(style.FontSize(11.5), style.TextColor(fg), style.Grow(1))
 			})
 		}
 
-		// View Switcher Toolbar: 时间线 | 白名单 JSON
-		ui.Row(c.Key("view-bar")).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-			secLabel := d.tr("阶段证据时间线")
-			if d.audit.showStructured {
-				secLabel = d.tr("白名单结构化字段")
-			}
-			ui.Text(c.Key("lbl"), secLabel).FontSize(11.5).FontWeight(600).TextColor(k.Color("text-secondary")).Grow(1).MinWidth(100).SingleLine()
-
-			mode := "timeline"
-			if d.audit.showStructured {
-				mode = "json"
-			}
-			if seg := k.SegmentedControl(c.Key("mode-seg"), desktopkit.SegmentedControlProps{
-				Label:   d.tr("详情视图模式"),
-				Value:   &mode,
-				Toolbar: true,
+		mode := d.auditModeValue()
+		showJSON := func() bool { return mode.Get() == "json" }
+		ui.Row().Key("view-bar").Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			ui.Text(func() string {
+				if showJSON() {
+					return d.tr("白名单结构化字段")
+				}
+				return d.tr("阶段证据时间线")
+			}).Key("lbl").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.Color("text-secondary")),
+				style.Grow(1), style.MinWidth(100), style.SingleLine(true))
+			k.SegmentedControl(desktopkit.SegmentedControlProps{
+				Label: d.tr("详情视图模式"), Value: mode, Toolbar: true,
 				Items: []desktopkit.SegmentedItem{
-					{Value: "timeline", Label: d.tr("时间线")},
-					{Value: "json", Label: d.tr("白名单 JSON")},
+					{Value: "timeline", Label: d.tr("时间线")}, {Value: "json", Label: d.tr("白名单 JSON")},
 				},
-			}); seg.Changed {
-				d.audit.showStructured = mode == "json"
+			}).Key("mode-seg")
+		})
+		ui.Show(showJSON, func() {
+			d.renderAuditJSONPanel(k, pal, det)
+		}, func() {
+			if tr.Kind == "system" {
+				d.renderAuditSystemTimeline(k, pal, det, narrowGrid)
+			} else {
+				d.renderAuditCopyTimeline(k, pal, det, narrowGrid)
 			}
 		})
 
-		if d.audit.showStructured {
-			d.renderAuditJSONPanel(c.Key("json-panel"), k, pal, det)
-			return
-		}
-
-		if tr.Kind == "system" {
-			d.renderAuditSystemTimeline(c.Key("sys-timeline"), k, pal, det, narrowGrid)
-		} else {
-			d.renderAuditCopyTimeline(c.Key("copy-timeline"), k, pal, det, narrowGrid)
-		}
 	})
 }
 
-func (d *viewState) renderAuditStageRibbon(c *ui.Context, k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail) {
+func (d *viewState) auditModeValue() *ui.Signal[string] {
+	if d.audit.mode == nil {
+		d.audit.mode = ui.NewSignal("timeline")
+	}
+	return d.audit.mode
+}
+
+func (d *viewState) renderAuditStageRibbon(k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail) {
+	c := ui.Current()
 	tr := det.Trace
 	items := []struct {
 		key   string
@@ -479,40 +466,45 @@ func (d *viewState) renderAuditStageRibbon(c *ui.Context, k desktopkit.Kit, pal 
 		{"end", d.tr("终结"), tr.Stages.End},
 	}
 
-	ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().Padding(2, 0, 0, 0).Children(func() {
+	ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Wrap(true), style.Padding(2, 0, 0, 0)).Children(func() {
 		for i, it := range items {
 			isSkip := isAuditStageSkipped(it.state)
 			dotCol := auditStageDotColor(k, pal, it.state)
-			pill := ui.Row(c.Key("p-"+it.key)).Role(ui.RoleButton).Label(it.name).
-				Height(24).Padding(0, 8).Gap(5).Radius(6).AlignItems(ui.Center).
-				Background(pal.pillBg).Border(1, pal.sep).Cursor(ui.CursorPointer).Shrink(0)
+			pill := ui.ButtonBase().Key("p-"+it.key).Label(it.name).
+				Style(style.Height(24), style.Padding(0, 8), style.Gap(5), style.Radius(6), style.Align(style.Center), style.Background(pal.pillBg), style.BorderWidth(1), style.BorderColor(pal.sep), style.Cursor(style.CursorPointer), style.NoShrink(true))
 			if isSkip {
-				pill.Opacity(0.56)
+				pill.Style(ui.LiveOpacity(0.56))
 			}
-			if pill.Hovered() {
-				pill.Background(pal.cardHoverBg).Border(1, k.Color("border-button-hover"))
-			}
+			pill.Style(style.Hover(style.Background(pal.cardHoverBg), style.BorderColor(k.Color("border-button-hover"))))
 			pill.Children(func() {
-				ui.Box(c.Key("d")).Size(6, 6).Radius(999).Background(dotCol).Shrink(0)
-				ui.Text(c.Key("n"), it.name).FontSize(11).FontWeight(500).TextColor(k.Color("text-primary")).SingleLine()
+				ui.Box().Key("d").Style(style.Width(6), style.Height(6), style.Radius(999), style.Background(dotCol), style.NoShrink(true))
+				ui.Text(it.name).Key("n").Style(style.FontSize(11), style.FontWeight(500), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 			})
-			if pill.Clicked() {
-				d.audit.showStructured = false
+			pill.OnClick(func() {
+				d.auditModeValue().Set("timeline")
 				if d.audit.collapsedStages == nil {
 					d.audit.collapsedStages = map[string]bool{}
 				}
 				d.audit.collapsedStages[tr.TraceID+":"+it.key] = false
 				d.audit.highlightStage = it.key
-				d.audit.highlightUntil = time.Now().Add(900 * time.Millisecond)
-			}
+				until := time.Now().Add(900 * time.Millisecond)
+				d.audit.highlightUntil = until
+				d.publishView()
+				c.After(900*time.Millisecond, func() {
+					if d.audit.highlightUntil.Equal(until) {
+						d.audit.highlightStage = ""
+						d.publishView()
+					}
+				})
+			})
 			if i < len(items)-1 {
-				ui.Box(c.Key(fmt.Sprintf("sep-%d", i))).Size(8, 1).Background(pal.sep).Shrink(0)
+				ui.Box().Key(fmt.Sprintf("sep-%d", i)).Style(style.Width(8), style.Height(1), style.Background(pal.sep), style.NoShrink(true))
 			}
 		}
 	})
 }
 
-func (d *viewState) renderAuditCopyTimeline(c *ui.Context, k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, narrow bool) {
+func (d *viewState) renderAuditCopyTimeline(k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, narrow bool) {
 	tr := det.Trace
 	captureLabel := d.tr("① Capture · 本机捕获")
 	switch tr.Origin {
@@ -537,95 +529,90 @@ func (d *viewState) renderAuditCopyTimeline(c *ui.Context, k desktopkit.Kit, pal
 		{"end", d.tr("⑥ End · 终结与保留"), tr.Stages.End},
 	}
 
-	ui.Column(c).Gap(10).Children(func() {
+	ui.Column().Style(style.Gap(10)).Children(func() {
 		for i, st := range stages {
 			isLast := i == len(stages)-1
-			d.renderAuditTimelineStage(c.Key("stage-"+st.key), k, pal, st.key, st.label, st.state, det, isLast, narrow)
+			d.renderAuditTimelineStage(k, pal, st.key, st.label, st.state, det, isLast, narrow)
 		}
 	})
 }
 
-func (d *viewState) renderAuditSystemTimeline(c *ui.Context, k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, narrow bool) {
+func (d *viewState) renderAuditSystemTimeline(k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail, narrow bool) {
 	if len(det.Steps) == 0 {
-		d.renderAuditTimelineStage(c.Key("sys-0"), k, pal, det.Trace.EntryType, d.auditStepTypeLabel(det.Trace.EntryType), "ok", det, true, narrow)
+		d.renderAuditTimelineStage(k, pal, det.Trace.EntryType, d.auditStepTypeLabel(det.Trace.EntryType), "ok", det, true, narrow)
 		return
 	}
-	ui.Column(c).Gap(10).Children(func() {
+	ui.Column().Style(style.Gap(10)).Children(func() {
 		for i, st := range det.Steps {
 			isLast := i == len(det.Steps)-1
-			d.renderAuditSystemStepNode(c.Key(fmt.Sprintf("sys-%d", st.Seq)), k, pal, st, isLast, narrow)
+			d.renderAuditSystemStepNode(k, pal, st, isLast, narrow)
 		}
 	})
 }
 
-func (d *viewState) renderAuditSystemStepNode(c *ui.Context, k desktopkit.Kit, pal auditPalette, st engine.AuditStep, isLast, narrow bool) {
-	ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
-		d.renderAuditStageRail(c.Key("rail"), k, pal, st.Status, isLast)
-		ui.Column(c.Key("card")).Grow(1).MinWidth(0).
-			Background(pal.cardBg).Radius(10).Border(1, pal.cardBorder).Children(func() {
-			ui.Row(c.Key("head")).Padding(10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("name"), d.auditStepTypeLabel(st.Type)).
-					FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).Grow(1).MinWidth(0)
+func (d *viewState) renderAuditSystemStepNode(k desktopkit.Kit, pal auditPalette, st engine.AuditStep, isLast, narrow bool) {
+	ui.Row().Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
+		d.renderAuditStageRail(k, pal, st.Status, isLast)
+		ui.Column().Key("card").Style(style.Grow(1), style.MinWidth(0), style.Background(pal.cardBg), style.Radius(10), style.BorderWidth(1), style.BorderColor(pal.cardBorder)).Children(func() {
+			ui.Row().Key("head").Style(style.Padding(10, 14), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(d.auditStepTypeLabel(st.Type)).Key("name").
+					Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.Grow(1), style.MinWidth(0))
 				if st.DurationMs > 0 {
-					ui.Text(c.Key("dur"), fmt.Sprintf("%d ms", st.DurationMs)).
-						FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary"))
+					ui.Textf("%d ms", st.DurationMs).Key("dur").
+						Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")))
 				}
-				d.renderAuditStatusPill(c.Key("pill"), k, d.auditStageStateLabel(st.Status), stageStateTone(st.Status))
+				d.renderAuditStatusPill(k, d.auditStageStateLabel(st.Status), stageStateTone(st.Status))
 			})
 			kvs := d.auditStepKV(st)
 			if len(kvs) > 0 {
-				ui.Column(c.Key("body")).Padding(10, 14, 12, 14).Gap(8).InsetShadow(0, 1, 0, 0, pal.sep).Children(func() {
-					d.renderAuditKVGrid(c.Key("kv"), k, kvs, narrow)
+				ui.Column().Key("body").Style(style.Padding(10, 14, 12, 14), style.Gap(8), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
+					d.renderAuditKVGrid(k, kvs, narrow)
 				})
 			}
 		})
 	})
 }
 
-func (d *viewState) renderAuditStageRail(c *ui.Context, k desktopkit.Kit, pal auditPalette, state string, isLast bool) {
+func (d *viewState) renderAuditStageRail(k desktopkit.Kit, pal auditPalette, state string, isLast bool) {
 	markerBg, markerBorder, markerFg := auditMarkerColors(k, pal, state)
 	glyph := auditStageGlyph(state)
 
-	ui.Column(c).Width(22).Shrink(0).AlignItems(ui.Center).Padding(9, 0, 0, 0).Children(func() {
-		ui.Row(c.Key("marker")).Size(20, 20).Radius(999).Center().Shrink(0).
-			Background(markerBg).Border(1.5, markerBorder).Children(func() {
-			ui.Text(c.Key("g"), glyph).FontSize(10).FontWeight(700).TextColor(markerFg).SingleLine()
+	ui.Column().Style(style.Width(22), style.NoShrink(true), style.Align(style.Center), style.Padding(9, 0, 0, 0)).Children(func() {
+		ui.Row().Key("marker").Style(style.Width(20), style.Height(20), style.Radius(999), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Background(markerBg), style.BorderWidth(1.5), style.BorderColor(markerBorder)).Children(func() {
+			ui.Text(glyph).Key("g").Style(style.FontSize(10), style.FontWeight(700), style.TextColor(markerFg), style.SingleLine(true))
 		})
 		if !isLast {
-			ui.Box(c.Key("stem")).Width(1.5).Grow(1).MinHeight(12).Margin(4, 0, -19, 0).Background(pal.sep)
+			ui.Box().Key("stem").Style(style.Width(1.5), style.Grow(1), style.MinHeight(12), style.Margin(4, 0, -19, 0), style.Background(pal.sep))
 		}
 	})
 }
 
-func (d *viewState) renderAuditStageHeader(c *ui.Context, k desktopkit.Kit, pal auditPalette, label, summary, dur string, collapsed bool) bool {
-	hdr := ui.Row(c.Key("hdr")).Padding(10, 14).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if hdr.Hovered() {
-		hdr.Background(pal.cardHoverBg)
-	}
+func (d *viewState) renderAuditStageHeader(k desktopkit.Kit, pal auditPalette, label, summary, dur string, collapsed func() bool, click func()) {
+	hdr := ui.ButtonBase().Key("hdr").Style(style.Padding(10, 14), style.Gap(8), style.Align(style.Center), style.Cursor(style.CursorPointer))
+	hdr.Style(style.Hover(style.Background(pal.cardHoverBg))).OnClick(click)
 	hdr.Children(func() {
-		ui.Row(c.Key("title-wrap")).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c.Key("lbl"), label).
-				FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine().Shrink(0)
+		ui.Row().Key("title-wrap").Style(style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Text(label).Key("lbl").
+				Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.NoShrink(true))
 			if summary != "" {
-				ui.Text(c.Key("sum"), summary).
-					FontSize(12).TextColor(k.Color("text-secondary")).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(summary).Key("sum").
+					Style(style.FontSize(12), style.TextColor(k.Color("text-secondary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
 			}
 		})
-		ui.Row(c.Key("right")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row().Key("right").Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			if dur != "" {
-				ui.Text(c.Key("dur"), dur).FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
+				ui.Text(dur).Key("dur").Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
 			}
-			ic := desktopkit.IconChevronDown
-			if collapsed {
-				ic = desktopkit.IconChevronRight
-			}
-			k.Icon(c.Key("chev"), ic, 13).TextColor(k.Color("text-tertiary"))
+			ui.Show(collapsed, func() {
+				k.Icon(desktopkit.IconChevronRight, 13).Key("chev").Style(style.TextColor(k.Color("text-tertiary")))
+			}, func() {
+				k.Icon(desktopkit.IconChevronDown, 13).Key("chev").Style(style.TextColor(k.Color("text-tertiary")))
+			})
 		})
 	})
-	return hdr.Clicked()
 }
 
-func (d *viewState) renderAuditTimelineStage(c *ui.Context, k desktopkit.Kit, pal auditPalette, stageKey, label, state string, det *engine.AuditTraceDetail, isLast, narrow bool) {
+func (d *viewState) renderAuditTimelineStage(k desktopkit.Kit, pal auditPalette, stageKey, label, state string, det *engine.AuditTraceDetail, isLast, narrow bool) {
 	var stageSteps []engine.AuditStep
 	for _, s := range det.Steps {
 		if s.Stage == stageKey {
@@ -635,9 +622,12 @@ func (d *viewState) renderAuditTimelineStage(c *ui.Context, k desktopkit.Kit, pa
 
 	cKey := det.Trace.TraceID + ":" + stageKey
 	isSkip := isAuditStageSkipped(state)
-	collapsed := isSkip
-	if v, ok := d.audit.collapsedStages[cKey]; ok {
-		collapsed = v
+	collapsed := func() bool {
+		d.viewRevision().Get()
+		if v, ok := d.audit.collapsedStages[cKey]; ok {
+			return v
+		}
+		return isSkip
 	}
 
 	summary := d.auditStageSummary(stageKey, state, det, stageSteps)
@@ -645,40 +635,43 @@ func (d *viewState) renderAuditTimelineStage(c *ui.Context, k desktopkit.Kit, pa
 	if stageKey == "capture" && det.Trace.Origin == "remote" && dur != "—" {
 		dur = fmt.Sprintf(d.tr("接收阶段耗时 %s"), dur)
 	}
-	highlighted := d.audit.highlightStage == stageKey && time.Now().Before(d.audit.highlightUntil)
 
-	ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
-		d.renderAuditStageRail(c.Key("rail"), k, pal, state, isLast)
+	ui.Row().Style(style.Gap(12), style.Align(style.Stretch)).Children(func() {
+		d.renderAuditStageRail(k, pal, state, isLast)
 
 		cardBg := pal.cardBg
 		if isSkip {
 			cardBg = pal.cardSubtleBg
 		}
-		borderCol := pal.cardBorder
-		if highlighted {
-			borderCol = k.Color("accent-500")
+		border := func() style.Color {
+			d.viewRevision().Get()
+			if d.audit.highlightStage == stageKey && time.Now().Before(d.audit.highlightUntil) {
+				return k.Color("accent-500")
+			}
+			return pal.cardBorder
 		}
-		card := ui.Column(c.Key("card")).Grow(1).MinWidth(0).
-			Background(cardBg).Radius(10).Border(1, borderCol)
+		card := ui.Column().Key("card").Style(style.Grow(1), style.MinWidth(0), style.Background(cardBg), style.Radius(10), style.BorderWidth(1), style.BorderColor(border))
+
 		if isSkip {
-			card.Opacity(0.76)
+			card.Style(ui.LiveOpacity(0.76))
 		}
 
 		card.Children(func() {
-			if d.renderAuditStageHeader(c, k, pal, label, summary, dur, collapsed) {
+			d.renderAuditStageHeader(k, pal, label, summary, dur, collapsed, func() {
 				if d.audit.collapsedStages == nil {
 					d.audit.collapsedStages = map[string]bool{}
 				}
-				d.audit.collapsedStages[cKey] = !collapsed
-			}
-			if collapsed {
-				return
-			}
-			ui.Column(c.Key("body")).Padding(11, 14, 13, 14).Gap(10).
-				Background(pal.cardBg).InsetShadow(0, 1, 0, 0, pal.sep).Children(func() {
-				d.renderAuditStageBody(c.Key("content"), k, pal, stageKey, state, det, stageSteps, narrow)
+				d.audit.collapsedStages[cKey] = !collapsed()
+				d.publishView()
+			})
+			ui.Show(func() bool { return !collapsed() }, func() {
+				ui.Column().Key("body").Style(style.Padding(11, 14, 13, 14), style.Gap(10), style.Background(pal.cardBg),
+					style.Shadow(style.BoxShadow{Y: 1, Color: pal.sep, Inset: true})).Children(func() {
+					d.renderAuditStageBody(k, pal, stageKey, state, det, stageSteps, narrow)
+				})
 			})
 		})
+
 	})
 }
 
@@ -695,12 +688,12 @@ func (d *viewState) auditStageEmptyMessage(state string) string {
 	}
 }
 
-func (d *viewState) renderAuditStageBody(c *ui.Context, k desktopkit.Kit, pal auditPalette, stageKey, state string, det *engine.AuditTraceDetail, stageSteps []engine.AuditStep, narrow bool) {
+func (d *viewState) renderAuditStageBody(k desktopkit.Kit, pal auditPalette, stageKey, state string, det *engine.AuditTraceDetail, stageSteps []engine.AuditStep, narrow bool) {
 	tr := det.Trace
 
 	// Capture stage: Parent trace lineage banner at top
 	if stageKey == "capture" && tr.ParentTraceID != "" {
-		d.renderAuditLineageBanner(c.Key("parent-banner"), k, pal,
+		d.renderAuditLineageBanner(k, pal,
 			fmt.Sprintf(d.tr("衍生自父追踪 #%s"), compactAuditID(tr.ParentTraceID)),
 			d.tr("回到父追踪 →"),
 			tr.ParentTraceID,
@@ -711,55 +704,56 @@ func (d *viewState) renderAuditStageBody(c *ui.Context, k desktopkit.Kit, pal au
 	// 1. Key-value overview in 2-col (or 1-col narrow) grid
 	kvs := d.auditStageKV(stageKey, det, stageSteps)
 	if len(kvs) > 0 {
-		d.renderAuditKVGrid(c.Key("kv"), k, kvs, narrow)
+		d.renderAuditKVGrid(k, kvs, narrow)
 	}
 
 	// 1b. Remote receive chunked transfer breakdown surface
 	hasReceiveTransfer := stageKey == "capture" && tr.Origin == "remote"
 	if hasReceiveTransfer {
-		d.renderAuditReceiveTransferBox(c.Key("recv-transfer"), k, pal, auditReceiveTransfer(stageSteps), narrow)
-		ui.Text(c.Key("recv-note"), d.tr("ⓘ 归属规则：同一块经两条路径到达时，仅计入最先通过校验并写入组装的路径；各路径累计耗时与顶部「接收阶段耗时」口径独立。")).
-			FontSize(11).TextColor(k.Color("text-tertiary"))
+		d.renderAuditReceiveTransferBox(k, pal, auditReceiveTransfer(stageSteps), narrow)
+		ui.Text(d.tr("ⓘ 归属规则：同一块经两条路径到达时，仅计入最先通过校验并写入组装的路径；各路径累计耗时与顶部「接收阶段耗时」口径独立。")).Key("recv-note").
+			Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 	}
 
 	// 2. Sync attempts grouped into Attempt Boxes with separate P2P & Relay route pills
 	hasSyncAttempts := stageKey == "sync" && len(det.Attempts) > 0
 	if hasSyncAttempts {
 		for _, att := range det.Attempts {
-			d.renderAuditAttemptBox(c.Key("att-"+att.AttemptID), k, pal, att, stageSteps)
+			d.renderAuditAttemptBox(k, pal, att, stageSteps)
 		}
-		ui.Text(c.Key("ev-note"), d.tr("ⓘ 证据边界：remote_received 仅证明对端已接收，不证明对端已写入系统剪贴板或粘贴；relay_stored 表示密文已存中转，对端接收尚未确认。")).
-			FontSize(11).TextColor(k.Color("text-tertiary"))
+		ui.Text(d.tr("ⓘ 证据边界：remote_received 仅证明对端已接收，不证明对端已写入系统剪贴板或粘贴；relay_stored 表示密文已存中转，对端接收尚未确认。")).Key("ev-note").
+			Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 	}
 
 	// 3. Processing / Use / fallback step sub-rows
 	showSteps := stageKey == "processing" || stageKey == "use" || (stageKey == "sync" && !hasSyncAttempts)
 	if showSteps {
 		for _, st := range stageSteps {
-			d.renderAuditSubRow(c.Key(fmt.Sprintf("step-%d", st.Seq)), k, pal, st)
+			d.renderAuditSubRow(k, pal, st)
 		}
 	}
 
 	// Empty state fallback if nothing rendered
 	if len(kvs) == 0 && !hasReceiveTransfer && !hasSyncAttempts && (!showSteps || len(stageSteps) == 0) {
-		ui.Text(c.Key("empty"), d.auditStageEmptyMessage(state)).FontSize(11.5).TextColor(k.Color("text-secondary"))
+		ui.Text(d.auditStageEmptyMessage(state)).Key("empty").Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")))
 	}
 
 	// 4. Commit stage: Jump to history entry link
 	if stageKey == "commit" && tr.HistoryID != "" && d.audit.detailHistoryAvailable {
-		ui.Row(c.Key("jump-hist")).Justify(ui.End).Padding(2, 0, 0, 0).Children(func() {
-			if d.renderAuditLinkButton(c.Key("btn"), k, fmt.Sprintf(d.tr("跳转到历史条目 #%s →"), compactAuditID(tr.HistoryID))) {
+		ui.Row().Key("jump-hist").Style(style.Justify(style.End), style.Padding(2, 0, 0, 0)).Children(func() {
+			d.renderAuditLinkButton(k, fmt.Sprintf(d.tr("跳转到历史条目 #%s →"), compactAuditID(tr.HistoryID)), func() {
 				d.selectEntry(tr.HistoryID)
-				d.page = "history"
+				d.setWorkspace("history")
 				d.inspector = true
-			}
+				d.publishView()
+			})
 		})
 	}
 
 	// 5. Use stage: Child trace lineage banners
 	if stageKey == "use" && len(det.ChildTraceIDs) > 0 {
-		for i, cid := range det.ChildTraceIDs {
-			d.renderAuditLineageBanner(c.Key(fmt.Sprintf("child-banner-%d", i)), k, pal,
+		for _, cid := range det.ChildTraceIDs {
+			d.renderAuditLineageBanner(k, pal,
 				fmt.Sprintf(d.tr("此操作产生了衍生追踪 #%s"), compactAuditID(cid)),
 				d.tr("查看衍生追踪 →"),
 				cid,
@@ -769,37 +763,37 @@ func (d *viewState) renderAuditStageBody(c *ui.Context, k desktopkit.Kit, pal au
 	}
 }
 
-func (d *viewState) renderAuditKVGrid(c *ui.Context, k desktopkit.Kit, rows [][2]string, narrow bool) {
-	renderCell := func(cc *ui.Context, kv [2]string, grow bool) {
-		col := ui.Column(cc).Gap(2)
+func (d *viewState) renderAuditKVGrid(k desktopkit.Kit, rows [][2]string, narrow bool) {
+	renderCell := func(key string, kv [2]string, grow bool) {
+		col := ui.Column().Key(key).Style(style.Gap(2))
 		if grow {
-			col.Grow(1).MinWidth(0)
+			col.Style(style.Grow(1)).Style(style.MinWidth(0))
 		}
 		col.Children(func() {
-			ui.Text(cc.Key("k"), kv[0]).FontSize(11).TextColor(k.Color("text-tertiary"))
-			ui.Text(cc.Key("v"), kv[1]).FontSize(12).FontWeight(500).FontFeatures("tnum").TextColor(k.Color("text-primary"))
+			ui.Text(kv[0]).Key("k").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
+			ui.Text(kv[1]).Key("v").Style(style.FontSize(12), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(k.Color("text-primary")))
 		})
 	}
 	if narrow || len(rows) == 1 {
-		ui.Column(c).Gap(7).Children(func() {
+		ui.Column().Style(style.Gap(7)).Children(func() {
 			for i, kv := range rows {
-				renderCell(c.Key(fmt.Sprintf("r-%d", i)), kv, false)
+				renderCell(fmt.Sprintf("r-%d", i), kv, false)
 			}
 		})
 		return
 	}
-	ui.Column(c).Gap(8).Children(func() {
+	ui.Column().Style(style.Gap(8)).Children(func() {
 		for i := 0; i < len(rows); i += 2 {
-			ui.Row(c.Key(fmt.Sprintf("row-%d", i))).Gap(18).AlignItems(ui.Start).Children(func() {
+			ui.Row().Key(fmt.Sprintf("row-%d", i)).Style(style.Gap(18), style.Align(style.Start)).Children(func() {
 				for j := i; j < i+2 && j < len(rows); j++ {
-					renderCell(c.Key(fmt.Sprintf("c-%d", j)), rows[j], true)
+					renderCell(fmt.Sprintf("c-%d", j), rows[j], true)
 				}
 			})
 		}
 	})
 }
 
-func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal auditPalette, att engine.AuditAttempt, stageSteps []engine.AuditStep) {
+func (d *viewState) renderAuditAttemptBox(k desktopkit.Kit, pal auditPalette, att engine.AuditAttempt, stageSteps []engine.AuditStep) {
 	triggerLabel := att.Trigger
 	switch att.Trigger {
 	case "auto", "automatic":
@@ -813,20 +807,19 @@ func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal a
 		triggerLabel = d.tr("发送尝试")
 	}
 
-	ui.Column(c).Radius(9).Border(1, pal.sep).Background(pal.cardSubtleBg).Clip().Children(func() {
+	ui.Column().Style(style.Radius(9), style.BorderWidth(1), style.BorderColor(pal.sep), style.Background(pal.cardSubtleBg), style.Overflow(style.Clip)).Children(func() {
 		// Attempt Box Header
-		ui.Row(c.Key("head")).Padding(7, 11).Gap(8).AlignItems(ui.Center).Wrap().
-			Background(pal.insetBg).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
-			ui.Row(c.Key("hl")).Gap(7).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c.Key("lbl"), triggerLabel).FontSize(11.5).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+		ui.Row().Key("head").Style(style.Padding(7, 11), style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Background(pal.insetBg), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
+			ui.Row().Key("hl").Style(style.Gap(7), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text(triggerLabel).Key("lbl").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 				if att.AttemptID != "" {
-					d.renderAuditNeutralChip(c.Key("aid"), k, pal, shortID(att.AttemptID))
+					d.renderAuditNeutralChip(k, pal, shortID(att.AttemptID))
 				}
 			})
 			if att.OperationID != "" {
-				d.renderAuditNeutralChip(c.Key("op"), k, pal, "op="+shortID(att.OperationID))
+				d.renderAuditNeutralChip(k, pal, "op="+shortID(att.OperationID))
 			} else if att.InFlight {
-				d.renderAuditStatusPill(c.Key("inf"), k, d.tr("进行中"), desktopkit.StatusInfo)
+				d.renderAuditStatusPill(k, d.tr("进行中"), desktopkit.StatusInfo)
 			}
 		})
 
@@ -835,10 +828,10 @@ func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal a
 			if desc == "" {
 				desc = att.Disposition
 			}
-			ui.Row(c.Key("empty")).Padding(9, 11).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("d"), desc).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1)
+			ui.Row().Key("empty").Style(style.Padding(9, 11), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Text(desc).Key("d").Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")), style.Grow(1))
 				if att.Disposition != "" {
-					d.renderAuditNeutralChip(c.Key("disp"), k, pal, att.Disposition)
+					d.renderAuditNeutralChip(k, pal, att.Disposition)
 				}
 			})
 			return
@@ -846,34 +839,34 @@ func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal a
 
 		for i, tg := range att.Targets {
 			route, path := auditTargetRoute(stageSteps, att.AttemptID, tg.TargetID, tg.BackendID)
-			d.renderAuditTargetRouteRow(c.Key("tg-"+tg.TargetID+"-"+tg.BackendID), k, pal, tg, route, path, i == len(att.Targets)-1)
+			d.renderAuditTargetRouteRow(k, pal, tg, route, path, i == len(att.Targets)-1)
 		}
 	})
 }
 
-func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, tg engine.AuditTarget, route, transportPath string, isLast bool) {
+func (d *viewState) renderAuditTargetRouteRow(k desktopkit.Kit, pal auditPalette, tg engine.AuditTarget, route, transportPath string, isLast bool) {
 	targetName := d.auditTargetName(tg.TargetID)
 	lanDirect := route == string(engine.RouteLANDirect)
 
-	row := ui.Column(c).Padding(9, 11).Gap(6)
+	row := ui.Column().Style(style.Padding(9, 11), style.Gap(6))
 	if !isLast {
-		row.InsetShadow(0, -1, 0, 0, pal.sep)
+		row.Style(style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true}))
 	}
 	row.Children(func() {
-		ui.Row(c.Key("top")).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Row(c.Key("name-row")).Gap(6).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c.Key("name"), targetName).FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+		ui.Row().Key("top").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Row().Key("name-row").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+				ui.Text(targetName).Key("name").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 				if tg.BackendID != "" {
-					d.renderAuditNeutralChip(c.Key("be"), k, pal, tg.BackendID)
+					d.renderAuditNeutralChip(k, pal, tg.BackendID)
 				}
 			})
-			d.renderAuditStatusPill(c.Key("rcpt"), k, d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
+			d.renderAuditStatusPill(k, d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
 		})
 
 		// Separate route evidence pills (P2P + Relay shown independently per 0047 §1)
-		ui.Row(c.Key("routes")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("routes").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			if lanDirect {
-				d.renderAuditRoutePill(c.Key("lan"), k, pal, d.tr("局域网直传"), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
+				d.renderAuditRoutePill(k, pal, d.tr("局域网直传"), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
 			}
 			if tg.P2POutcome != "" {
 				p2pKind := "P2P"
@@ -884,31 +877,30 @@ func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, p
 				if transportPath == "derp" && p2pTone == desktopkit.StatusPositive {
 					p2pTone = desktopkit.StatusWarning
 				}
-				d.renderAuditRoutePill(c.Key("p2p"), k, pal, p2pKind, d.auditRouteOutcomeLabel(tg.P2POutcome), p2pTone)
+				d.renderAuditRoutePill(k, pal, p2pKind, d.auditRouteOutcomeLabel(tg.P2POutcome), p2pTone)
 			}
 			if tg.RelayOutcome != "" {
-				d.renderAuditRoutePill(c.Key("relay"), k, pal, d.tr("中转"), d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
+				d.renderAuditRoutePill(k, pal, d.tr("中转"), d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
 			}
 			if tg.ReasonCode != "" {
-				d.renderAuditRoutePill(c.Key("reason"), k, pal, d.tr("原因"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
+				d.renderAuditRoutePill(k, pal, d.tr("原因"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
 			}
 			if !lanDirect && tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
-				d.renderAuditRoutePill(c.Key("st"), k, pal, auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
+				d.renderAuditRoutePill(k, pal, auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
 			}
 		})
 	})
 }
 
-func (d *viewState) renderAuditRoutePill(c *ui.Context, k desktopkit.Kit, pal auditPalette, kind, text string, tone desktopkit.StatusTone) {
+func (d *viewState) renderAuditRoutePill(k desktopkit.Kit, pal auditPalette, kind, text string, tone desktopkit.StatusTone) {
 	bg, fg, _ := auditToneColors(k, tone)
 	if tone == desktopkit.StatusNeutral {
 		bg = pal.cardBg
 		fg = k.Color("text-secondary")
 	}
-	ui.Row(c).Padding(2, 8).Gap(5).Radius(6).AlignItems(ui.Center).
-		Background(bg).Border(1, fg.Alpha(0.24)).Shrink(0).Children(func() {
-		ui.Text(c.Key("k"), kind).FontSize(10.5).FontWeight(700).FontFeatures("tnum").TextColor(fg).SingleLine()
-		ui.Text(c.Key("v"), text).FontSize(11).TextColor(fg).SingleLine()
+	ui.Row().Style(style.Padding(2, 8), style.Gap(5), style.Radius(6), style.Align(style.Center), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.24)), style.NoShrink(true)).Children(func() {
+		ui.Text(kind).Key("k").Style(style.FontSize(10.5), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(fg), style.SingleLine(true))
+		ui.Text(text).Key("v").Style(style.FontSize(11), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
@@ -923,88 +915,79 @@ func routeOutcomeTone(outcome string) desktopkit.StatusTone {
 	}
 }
 
-func (d *viewState) renderAuditJSONPanel(c *ui.Context, k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail) {
+func (d *viewState) renderAuditJSONPanel(k desktopkit.Kit, pal auditPalette, det *engine.AuditTraceDetail) {
 	jsonStr := auditStructuredJSON(det)
-	ui.Column(c).Background(pal.cardBg).Radius(10).Border(1, pal.cardBorder).Clip().Children(func() {
-		ui.Row(c.Key("hdr")).Padding(9, 14).Gap(10).AlignItems(ui.Center).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
-			ui.Text(c.Key("title"), d.tr("仅含白名单字段 · 零剪贴板正文 / 路径 / 设备地址 / 分享 URL")).
-				FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).MinWidth(0).SingleLine()
-			if k.Button(c.Key("copy"), d.tr("复制 JSON"), desktopkit.ButtonProps{
+	ui.Column().Style(style.Background(pal.cardBg), style.Radius(10), style.BorderWidth(1), style.BorderColor(pal.cardBorder), style.Overflow(style.Clip)).Children(func() {
+		ui.Row().Key("hdr").Style(style.Padding(9, 14), style.Gap(10), style.Align(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
+			ui.Text(d.tr("仅含白名单字段 · 零剪贴板正文 / 路径 / 设备地址 / 分享 URL")).Key("title").
+				Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			k.Button(d.tr("复制 JSON"), desktopkit.ButtonProps{
 				Variant: desktopkit.Subtle,
 				Size:    desktopkit.SizeSmall,
-			}).Clicked() {
-				d.copyPreviewText(jsonStr, d.tr("已复制 Trace JSON"))
-			}
+			}).Key("copy").OnClick(func() { d.copyPreviewText(jsonStr, d.tr("已复制 Trace JSON")) })
 		})
-		ui.Box(c.Key("box")).Padding(12, 14).Background(pal.insetBg).Children(func() {
-			ui.Text(c.Key("code"), jsonStr).FontSize(11.5).FontFeatures("tnum").TextColor(k.Color("text-secondary"))
+		ui.Box().Key("box").Style(style.Padding(12, 14), style.Background(pal.insetBg)).Children(func() {
+			ui.Text(jsonStr).Key("code").Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")))
 		})
 	})
 }
 
-func (d *viewState) renderAuditLinkButton(c *ui.Context, k desktopkit.Kit, label string) bool {
+func (d *viewState) renderAuditLinkButton(k desktopkit.Kit, label string, click func()) {
 	fg := k.Color("accent-600")
 	if k.Dark {
 		fg = k.Color("accent-400")
 	}
-	btn := ui.Row(c).Role(ui.RoleButton).Label(label).Padding(3, 6).MinHeight(22).Radius(5).
-		AlignItems(ui.Center).Focusable().Cursor(ui.CursorPointer)
-	if btn.Hovered() {
-		btn.Background(k.Color("accent-500").Alpha(0.10))
-	}
+	btn := ui.ButtonBase().Label(label).Style(style.Padding(3, 6), style.MinHeight(22), style.Radius(5), style.Align(style.Center), style.Cursor(style.CursorPointer)).Focusable()
+	btn.Style(style.Hover(style.Background(k.Color("accent-500").Alpha(0.10)))).OnClick(click)
 	btn.Children(func() {
-		ui.Text(c.Key("t"), label).FontSize(11.5).FontWeight(600).TextColor(fg).SingleLine()
+		ui.Text(label).Key("t").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 	})
-	return btn.Clicked()
 }
 
-func (d *viewState) renderAuditLineageBanner(c *ui.Context, k desktopkit.Kit, pal auditPalette, text, btnLabel, targetTraceID string, available bool) {
-	ui.Row(c).Padding(8, 10).Gap(10).AlignItems(ui.Center).
-		Background(pal.bannerBg).Radius(8).Border(1, pal.bannerBorder).Children(func() {
-		ui.Text(c.Key("txt"), text).FontSize(11.5).TextColor(pal.bannerFg).Grow(1).MinWidth(0)
+func (d *viewState) renderAuditLineageBanner(k desktopkit.Kit, pal auditPalette, text, btnLabel, targetTraceID string, available bool) {
+	ui.Row().Style(style.Padding(8, 10), style.Gap(10), style.Align(style.Center), style.Background(pal.bannerBg), style.Radius(8), style.BorderWidth(1), style.BorderColor(pal.bannerBorder)).Children(func() {
+		ui.Text(text).Key("txt").Style(style.FontSize(11.5), style.TextColor(pal.bannerFg), style.Grow(1), style.MinWidth(0))
 		if !available {
-			ui.Text(c.Key("unavail"), d.tr("已不可用")).FontSize(11).TextColor(k.Color("text-tertiary"))
+			ui.Text(d.tr("已不可用")).Key("unavail").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 			return
 		}
-		if !d.renderAuditLinkButton(c.Key("jump"), k, btnLabel) {
-			return
-		}
-		if d.audit.returnTraceID == "" {
-			d.audit.returnTraceID = d.audit.selectedID
-		}
-		d.selectAuditTrace(targetTraceID)
-
-		d.live.loadAuditDetail(d, targetTraceID, false)
+		d.renderAuditLinkButton(k, btnLabel, func() {
+			if d.audit.returnTraceID == "" {
+				d.audit.returnTraceID = d.audit.selectedID
+			}
+			d.selectAuditTrace(targetTraceID)
+			d.live.loadAuditDetail(d, targetTraceID, false)
+			d.publishView()
+		})
 
 	})
 }
 
-func (d *viewState) renderAuditSubRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, st engine.AuditStep) {
+func (d *viewState) renderAuditSubRow(k desktopkit.Kit, pal auditPalette, st engine.AuditStep) {
 	phase, title, desc := d.auditSubRowDetails(st)
-	ui.Row(c).Padding(7, 9).Gap(10).AlignItems(ui.Start).
-		Background(pal.cardSubtleBg).Radius(8).Border(1, pal.sep).Children(func() {
-		ui.Column(c.Key("left")).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			ui.Row(c.Key("title-row")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
+	ui.Row().Style(style.Padding(7, 9), style.Gap(10), style.Align(style.Start), style.Background(pal.cardSubtleBg), style.Radius(8), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
+		ui.Column().Key("left").Style(style.Gap(2), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Row().Key("title-row").Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				if phase != "" {
-					d.renderAuditPhaseTag(c.Key("phase"), k, pal, phase)
+					d.renderAuditPhaseTag(k, pal, phase)
 				}
-				ui.Text(c.Key("title"), title).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary"))
+				ui.Text(title).Key("title").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
 			})
 			if desc != "" {
-				ui.Text(c.Key("desc"), desc).FontSize(11.5).TextColor(k.Color("text-secondary"))
+				ui.Text(desc).Key("desc").Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")))
 			}
 		})
-		ui.Column(c.Key("right")).Gap(3).AlignItems(ui.End).Shrink(0).Children(func() {
-			d.renderAuditStatusPill(c.Key("pill"), k, d.auditStageStateLabel(st.Status), stageStateTone(st.Status))
+		ui.Column().Key("right").Style(style.Gap(3), style.Align(style.End), style.NoShrink(true)).Children(func() {
+			d.renderAuditStatusPill(k, d.auditStageStateLabel(st.Status), stageStateTone(st.Status))
 			if st.DurationMs > 0 {
-				ui.Text(c.Key("dur"), fmt.Sprintf("%d ms", st.DurationMs)).
-					FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary"))
+				ui.Textf("%d ms", st.DurationMs).Key("dur").
+					Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")))
 			}
 		})
 	})
 }
 
-func (d *viewState) renderAuditPhaseTag(c *ui.Context, k desktopkit.Kit, pal auditPalette, phase string) {
+func (d *viewState) renderAuditPhaseTag(k desktopkit.Kit, pal auditPalette, phase string) {
 	bg := pal.insetBg
 	fg := k.Color("text-secondary")
 	hasBorder := true
@@ -1022,12 +1005,12 @@ func (d *viewState) renderAuditPhaseTag(c *ui.Context, k desktopkit.Kit, pal aud
 		fg = k.Color("status-blue-text")
 		hasBorder = false
 	}
-	box := ui.Box(c).Padding(1, 5).Radius(4).Background(bg).Shrink(0)
+	box := ui.Box().Style(style.Padding(1, 5), style.Radius(4), style.Background(bg), style.NoShrink(true))
 	if hasBorder {
-		box.Border(1, pal.cardBorder)
+		box.Style(style.BorderWidth(1), style.BorderColor(pal.cardBorder))
 	}
 	box.Children(func() {
-		ui.Text(c.Key("t"), phase).FontSize(10).FontWeight(600).TextColor(fg).SingleLine()
+		ui.Text(phase).Key("t").Style(style.FontSize(10), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
@@ -1039,7 +1022,7 @@ func auditStructuredJSON(det *engine.AuditTraceDetail) string {
 	return string(b)
 }
 
-func (d *viewState) renderImpactBadge(c *ui.Context, k desktopkit.Kit, impact, reason string) {
+func (d *viewState) renderImpactBadge(k desktopkit.Kit, impact, reason string) {
 	var label string
 	tone := desktopkit.StatusNeutral
 	switch impact {
@@ -1073,10 +1056,10 @@ func (d *viewState) renderImpactBadge(c *ui.Context, k desktopkit.Kit, impact, r
 		label = d.tr("仅本机")
 		tone = desktopkit.StatusNeutral
 	}
-	d.renderAuditStatusPill(c, k, label, tone)
+	d.renderAuditStatusPill(k, label, tone)
 }
 
-func auditToneColors(k desktopkit.Kit, tone desktopkit.StatusTone) (bg, fg, dot ui.Color) {
+func auditToneColors(k desktopkit.Kit, tone desktopkit.StatusTone) (bg, fg, dot style.Color) {
 	switch tone {
 	case desktopkit.StatusPositive:
 		return k.Color("status-lime-background"), k.Color("status-lime-text"), k.Color("notification-success-foreground")
@@ -1098,7 +1081,7 @@ func stageMarkerTone(state string) desktopkit.StatusTone {
 	return stageStateTone(state)
 }
 
-func auditStageDotColor(k desktopkit.Kit, pal auditPalette, state string) ui.Color {
+func auditStageDotColor(k desktopkit.Kit, pal auditPalette, state string) style.Color {
 	tone := stageMarkerTone(state)
 	if tone == desktopkit.StatusNeutral {
 		return pal.skipDot
@@ -1107,7 +1090,7 @@ func auditStageDotColor(k desktopkit.Kit, pal auditPalette, state string) ui.Col
 	return dot
 }
 
-func auditMarkerColors(k desktopkit.Kit, pal auditPalette, state string) (bg, border, fg ui.Color) {
+func auditMarkerColors(k desktopkit.Kit, pal auditPalette, state string) (bg, border, fg style.Color) {
 	tone := stageMarkerTone(state)
 	if tone == desktopkit.StatusNeutral {
 		return pal.cardBg, pal.skipDot, k.Color("text-tertiary")
@@ -1432,7 +1415,7 @@ func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer
 	return d.tr("未记录")
 }
 
-func auditReceiveRouteColors(k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) (bg, fg, dot ui.Color, hybrid bool) {
+func auditReceiveRouteColors(k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) (bg, fg, dot style.Color, hybrid bool) {
 	if transfer != nil {
 		switch transfer.Route {
 		case string(engine.RouteLANDirect):
@@ -1466,22 +1449,21 @@ func auditReceiveByteShare(partBytes, totalBytes int64) string {
 	return fmt.Sprintf("%.1f%%", pct)
 }
 
-func (d *viewState) renderAuditReceiveRoutePill(c *ui.Context, k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) {
+func (d *viewState) renderAuditReceiveRoutePill(k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) {
 	bg, fg, dot, hybrid := auditReceiveRouteColors(k, transfer)
-	ui.Row(c).Padding(2, 8).Gap(5).AlignItems(ui.Center).Radius(999).
-		Background(bg).Border(1, fg.Alpha(0.24)).Shrink(0).Children(func() {
+	ui.Row().Style(style.Padding(2, 8), style.Gap(5), style.Align(style.Center), style.Radius(999), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.24)), style.NoShrink(true)).Children(func() {
 		if hybrid {
 			_, _, p2pDot := auditToneColors(k, desktopkit.StatusPositive)
 			_, _, relayDot := auditToneColors(k, desktopkit.StatusInfo)
-			ui.Row(c.Key("split-dot")).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Box(c.Key("d1")).Size(5, 5).Radius(999).Background(p2pDot).Shrink(0)
-				ui.Box(c.Key("d2")).Size(5, 5).Radius(999).Background(relayDot).Shrink(0)
+			ui.Row().Key("split-dot").Style(style.Gap(1), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				ui.Box().Key("d1").Style(style.Width(5), style.Height(5), style.Radius(999), style.Background(p2pDot), style.NoShrink(true))
+				ui.Box().Key("d2").Style(style.Width(5), style.Height(5), style.Radius(999), style.Background(relayDot), style.NoShrink(true))
 			})
 		} else {
-			ui.Box(c.Key("dot")).Size(5.5, 5.5).Radius(999).Background(dot).Shrink(0)
+			ui.Box().Key("dot").Style(style.Width(5.5), style.Height(5.5), style.Radius(999), style.Background(dot), style.NoShrink(true))
 		}
-		ui.Text(c.Key("lbl"), d.auditReceiveRouteLabel(transfer)).
-			FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
+		ui.Text(d.auditReceiveRouteLabel(transfer)).Key("lbl").
+			Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
@@ -1518,17 +1500,17 @@ func computeAuditReceiveStats(transfer *engine.AuditReceiveTransfer) auditReceiv
 	return st
 }
 
-func (d *viewState) renderAuditReceiveTransferBox(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, narrow bool) {
+func (d *viewState) renderAuditReceiveTransferBox(k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, narrow bool) {
 	st := computeAuditReceiveStats(transfer)
-	ui.Column(c).Radius(9).Border(1, pal.sep).Background(pal.cardSubtleBg).Clip().Children(func() {
-		d.renderAuditReceiveTransferHeader(c.Key("head"), k, pal, transfer, st)
+	ui.Column().Style(style.Radius(9), style.BorderWidth(1), style.BorderColor(pal.sep), style.Background(pal.cardSubtleBg), style.Overflow(style.Clip)).Children(func() {
+		d.renderAuditReceiveTransferHeader(k, pal, transfer, st)
 
 		if transfer == nil {
-			ui.Column(c.Key("legacy")).Padding(10, 11).Gap(4).Children(func() {
-				ui.Text(c.Key("t"), d.tr("传输路径")+" · "+d.tr("未记录")).
-					FontSize(12).FontWeight(600).TextColor(k.Color("text-primary"))
-				ui.Text(c.Key("desc"), d.tr("旧记录未采集传输路径与分块明细。")).
-					FontSize(11.5).TextColor(k.Color("text-secondary"))
+			ui.Column().Key("legacy").Style(style.Padding(10, 11), style.Gap(4)).Children(func() {
+				ui.Text(d.tr("传输路径")+" · "+d.tr("未记录")).Key("t").
+					Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-primary")))
+				ui.Text(d.tr("旧记录未采集传输路径与分块明细。")).Key("desc").
+					Style(style.FontSize(11.5), style.TextColor(k.Color("text-secondary")))
 			})
 			return
 		}
@@ -1536,26 +1518,24 @@ func (d *viewState) renderAuditReceiveTransferBox(c *ui.Context, k desktopkit.Ki
 			return
 		}
 
-		ui.Column(c.Key("inner")).Padding(10, 11).Gap(9).Children(func() {
-			d.renderAuditReceiveChunkBar(c.Key("viz"), k, pal, transfer, st, narrow)
-			d.renderAuditReceivePathCards(c.Key("cards"), k, pal, transfer, st, narrow)
+		ui.Column().Key("inner").Style(style.Padding(10, 11), style.Gap(9)).Children(func() {
+			d.renderAuditReceiveChunkBar(k, pal, transfer, st, narrow)
+			d.renderAuditReceivePathCards(k, pal, transfer, st, narrow)
 		})
 	})
 }
 
-func (d *viewState) renderAuditReceiveTransferHeader(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats) {
-	ui.Row(c).Padding(7, 11).Gap(8).AlignItems(ui.Center).Wrap().
-		Background(pal.insetBg).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
-		ui.Row(c.Key("left")).Gap(6).AlignItems(ui.Center).Grow(1).MinWidth(0).Wrap().Children(func() {
-			d.renderAuditReceiveRoutePill(c.Key("route"), k, transfer)
+func (d *viewState) renderAuditReceiveTransferHeader(k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats) {
+	ui.Row().Style(style.Padding(7, 11), style.Gap(8), style.Align(style.Center), style.Wrap(true), style.Background(pal.insetBg), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
+		ui.Row().Key("left").Style(style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0), style.Wrap(true)).Children(func() {
+			d.renderAuditReceiveRoutePill(k, transfer)
 			if transfer != nil {
-				d.renderAuditReceiveDeliveryChip(c.Key("mode"), k, pal, transfer.DeliveryMode)
+				d.renderAuditReceiveDeliveryChip(k, pal, transfer.DeliveryMode)
 			}
 		})
 
 		if transfer == nil {
-			ui.Text(c.Key("sum"), d.tr("传输路径")).FontSize(11).
-				TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+			ui.Text(d.tr("传输路径")).Key("sum").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.NoShrink(true))
 			return
 		}
 		if transfer.Route == string(engine.RouteLANDirect) {
@@ -1565,30 +1545,29 @@ func (d *viewState) renderAuditReceiveTransferHeader(c *ui.Context, k desktopkit
 		if st.chunked {
 			summary = fmt.Sprintf(d.tr("共 %d 块"), st.totalChunks()) + " · " + summary
 		}
-		ui.Text(c.Key("sum"), summary).FontSize(11).FontWeight(600).FontFeatures("tnum").
-			TextColor(k.Color("text-secondary")).SingleLine().Shrink(0)
+		ui.Text(summary).Key("sum").Style(style.FontSize(11), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true), style.NoShrink(true))
 	})
 }
 
-func (d *viewState) renderAuditReceiveDeliveryChip(c *ui.Context, k desktopkit.Kit, pal auditPalette, mode string) {
+func (d *viewState) renderAuditReceiveDeliveryChip(k desktopkit.Kit, pal auditPalette, mode string) {
 	switch mode {
 	case string(engine.DeliveryLive):
-		d.renderAuditNeutralChip(c, k, pal, d.tr("实时接收"))
+		d.renderAuditNeutralChip(k, pal, d.tr("实时接收"))
 	case string(engine.DeliveryCatchup):
 		bg, fg, _ := auditToneColors(k, desktopkit.StatusWarning)
-		ui.Box(c).Padding(1.5, 6).Radius(5).Background(bg).Border(1, fg.Alpha(0.26)).Shrink(0).Children(func() {
-			ui.Text(c.Key("t"), d.tr("补收")).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
+		ui.Box().Style(style.Padding(1.5, 6), style.Radius(5), style.Background(bg), style.BorderWidth(1), style.BorderColor(fg.Alpha(0.26)), style.NoShrink(true)).Children(func() {
+			ui.Text(d.tr("补收")).Key("t").Style(style.FontSize(10.5), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
 		})
 	}
 }
 
-func (d *viewState) renderAuditReceiveChunkBar(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
+func (d *viewState) renderAuditReceiveChunkBar(k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
 	_, _, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
 	relayBg, relayFg, relayBar := auditToneColors(k, desktopkit.StatusInfo)
 	totalBytes := st.totalBytes()
 
 	if !st.chunked {
-		var barBg, barFg ui.Color
+		var barBg, barFg style.Color
 		var label string
 		if transfer.Route == string(engine.RouteRelay) {
 			barBg, barFg, label = relayBg, relayFg, d.tr("普通中转流（未启用分块）")
@@ -1606,10 +1585,9 @@ func (d *viewState) renderAuditReceiveChunkBar(c *ui.Context, k desktopkit.Kit, 
 				label = d.tr("普通 P2P 流（未启用分块）")
 			}
 		}
-		ui.Row(c).Height(24).Padding(0, 10).Gap(8).AlignItems(ui.Center).Radius(6).
-			Background(barBg).Border(1, barFg.Alpha(0.24)).Children(func() {
-			ui.Text(c.Key("lbl"), label).FontSize(11).FontWeight(600).TextColor(barFg).SingleLine().Grow(1).MinWidth(0)
-			ui.Text(c.Key("sz"), humanBytes(totalBytes)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(barFg).SingleLine().Shrink(0)
+		ui.Row().Style(style.Height(24), style.Padding(0, 10), style.Gap(8), style.Align(style.Center), style.Radius(6), style.Background(barBg), style.BorderWidth(1), style.BorderColor(barFg.Alpha(0.24))).Children(func() {
+			ui.Text(label).Key("lbl").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(barFg), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+			ui.Text(humanBytes(totalBytes)).Key("sz").Style(style.FontSize(11), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(barFg), style.SingleLine(true), style.NoShrink(true))
 		})
 		return
 	}
@@ -1622,30 +1600,30 @@ func (d *viewState) renderAuditReceiveChunkBar(c *ui.Context, k desktopkit.Kit, 
 		shareParts = append(shareParts, d.tr("中转")+" "+auditReceiveByteShare(st.relayBytes, totalBytes))
 	}
 
-	ui.Column(c).Gap(5).Children(func() {
-		ui.Row(c.Key("hdr")).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("lbl"), d.tr("分块路径归属汇总")).FontSize(11).TextColor(k.Color("text-tertiary")).Grow(1).MinWidth(0).SingleLine()
+	ui.Column().Style(style.Gap(5)).Children(func() {
+		ui.Row().Key("hdr").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			ui.Text(d.tr("分块路径归属汇总")).Key("lbl").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 			if len(shareParts) > 0 {
-				ui.Text(c.Key("pct"), strings.Join(shareParts, " · ")).FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+				ui.Text(strings.Join(shareParts, " · ")).Key("pct").Style(style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.NoShrink(true))
 			}
 		})
 
-		d.renderAuditReceiveChunkBlocks(c.Key("blocks"), k, st, narrow)
+		d.renderAuditReceiveChunkBlocks(k, st, narrow)
 
 		if totalBytes > 0 {
-			ui.Row(c.Key("ratio")).Height(4).Gap(2).Radius(999).Background(pal.insetBg).Clip().Children(func() {
+			ui.Row().Key("ratio").Style(style.Height(4), style.Gap(2), style.Radius(999), style.Background(pal.insetBg), style.Overflow(style.Clip)).Children(func() {
 				if st.p2pBytes > 0 {
-					ui.Box(c.Key("p2p")).Grow(float32(st.p2pBytes)).MinWidth(4).Height(4).Radius(999).Background(p2pBar)
+					ui.Box().Key("p2p").Style(style.Grow(float32(st.p2pBytes)), style.MinWidth(4), style.Height(4), style.Radius(999), style.Background(p2pBar))
 				}
 				if st.relayBytes > 0 {
-					ui.Box(c.Key("rly")).Grow(float32(st.relayBytes)).MinWidth(4).Height(4).Radius(999).Background(relayBar)
+					ui.Box().Key("rly").Style(style.Grow(float32(st.relayBytes)), style.MinWidth(4), style.Height(4), style.Radius(999), style.Background(relayBar))
 				}
 			})
 		}
 	})
 }
 
-func (d *viewState) renderAuditReceiveChunkBlocks(c *ui.Context, k desktopkit.Kit, st auditReceiveStats, narrow bool) {
+func (d *viewState) renderAuditReceiveChunkBlocks(k desktopkit.Kit, st auditReceiveStats, narrow bool) {
 	p2pBg, p2pFg, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
 	relayBg, relayFg, relayBar := auditToneColors(k, desktopkit.StatusInfo)
 	maxDiscrete := 12
@@ -1653,43 +1631,40 @@ func (d *viewState) renderAuditReceiveChunkBlocks(c *ui.Context, k desktopkit.Ki
 		maxDiscrete = 8
 	}
 
-	ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+	ui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
 		total := st.totalChunks()
 		if total <= maxDiscrete {
 			for i := 0; i < st.p2pChunks; i++ {
-				ui.Row(c.Key(fmt.Sprintf("p2p-%d", i))).Grow(1).MinWidth(0).Height(18).Radius(4).Center().Clip().
-					Background(p2pBg).Border(1, p2pBar.Alpha(0.45)).Children(func() {
-					ui.Text(c.Key("t"), "P2P").FontSize(9.5).FontWeight(700).TextColor(p2pFg).SingleLine()
+				ui.Row().Key(fmt.Sprintf("p2p-%d", i)).Style(style.Grow(1), style.MinWidth(0), style.Height(18), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip), style.Background(p2pBg), style.BorderWidth(1), style.BorderColor(p2pBar.Alpha(0.45))).Children(func() {
+					ui.Text("P2P").Key("t").Style(style.FontSize(9.5), style.FontWeight(700), style.TextColor(p2pFg), style.SingleLine(true))
 				})
 			}
 			for i := 0; i < st.relayChunks; i++ {
-				ui.Row(c.Key(fmt.Sprintf("rly-%d", i))).Grow(1).MinWidth(0).Height(18).Radius(4).Center().Clip().
-					Background(relayBg).Border(1, relayBar.Alpha(0.45)).Children(func() {
-					ui.Text(c.Key("t"), d.tr("中转")).FontSize(9.5).FontWeight(700).TextColor(relayFg).SingleLine()
+				ui.Row().Key(fmt.Sprintf("rly-%d", i)).Style(style.Grow(1), style.MinWidth(0), style.Height(18), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip), style.Background(relayBg), style.BorderWidth(1), style.BorderColor(relayBar.Alpha(0.45))).Children(func() {
+					ui.Text(d.tr("中转")).Key("t").Style(style.FontSize(9.5), style.FontWeight(700), style.TextColor(relayFg), style.SingleLine(true))
 				})
 			}
 			return
 		}
-		renderGroupedChunkSegment(c.Key("p2p-grp"), st.p2pChunks, total, "P2P · "+fmt.Sprintf(d.tr("%d 块"), st.p2pChunks), p2pBg, p2pFg, p2pBar)
-		renderGroupedChunkSegment(c.Key("rly-grp"), st.relayChunks, total, d.tr("中转")+" · "+fmt.Sprintf(d.tr("%d 块"), st.relayChunks), relayBg, relayFg, relayBar)
+		renderGroupedChunkSegment(st.p2pChunks, total, "P2P · "+fmt.Sprintf(d.tr("%d 块"), st.p2pChunks), p2pBg, p2pFg, p2pBar)
+		renderGroupedChunkSegment(st.relayChunks, total, d.tr("中转")+" · "+fmt.Sprintf(d.tr("%d 块"), st.relayChunks), relayBg, relayFg, relayBar)
 	})
 }
 
-func renderGroupedChunkSegment(c *ui.Context, count, total int, label string, bg, fg, bar ui.Color) {
+func renderGroupedChunkSegment(count, total int, label string, bg, fg, bar style.Color) {
 	if count <= 0 || total <= 0 {
 		return
 	}
 	const minLabelRatio = 0.18
 	showLabel := float64(count)/float64(total) >= minLabelRatio
-	ui.Row(c).Grow(float32(count)).MinWidth(8).Height(18).Radius(4).Center().Clip().
-		Background(bg).Border(1, bar.Alpha(0.45)).Children(func() {
+	ui.Row().Style(style.Grow(float32(count)), style.MinWidth(8), style.Height(18), style.Radius(4), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip), style.Background(bg), style.BorderWidth(1), style.BorderColor(bar.Alpha(0.45))).Children(func() {
 		if showLabel {
-			ui.Text(c.Key("t"), label).FontSize(9.5).FontWeight(700).FontFeatures("tnum").TextColor(fg).SingleLine()
+			ui.Text(label).Key("t").Style(style.FontSize(9.5), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(fg), style.SingleLine(true))
 		}
 	})
 }
 
-func (d *viewState) renderAuditReceivePathCards(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
+func (d *viewState) renderAuditReceivePathCards(k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
 	totalBytes := st.totalBytes()
 	p2pTitle := d.tr("P2P 接收")
 	p2pTone := desktopkit.StatusPositive
@@ -1699,22 +1674,22 @@ func (d *viewState) renderAuditReceivePathCards(c *ui.Context, k desktopkit.Kit,
 		}
 		p2pTone = auditTransportPathTone(tp)
 	}
-	renderBoth := func(parent *ui.Context, grow bool) {
-		d.renderAuditReceivePathCard(parent.Key("p2p"), k, pal, p2pTitle, transfer.P2P, p2pTone, st.chunked, totalBytes, grow)
-		d.renderAuditReceivePathCard(parent.Key("relay"), k, pal, d.tr("中转接收"), transfer.Relay, desktopkit.StatusInfo, st.chunked, totalBytes, grow)
+	renderBoth := func(grow bool) {
+		d.renderAuditReceivePathCard(k, pal, p2pTitle, transfer.P2P, p2pTone, st.chunked, totalBytes, grow)
+		d.renderAuditReceivePathCard(k, pal, d.tr("中转接收"), transfer.Relay, desktopkit.StatusInfo, st.chunked, totalBytes, grow)
 	}
 	if narrow {
-		ui.Column(c).Gap(8).Children(func() {
-			renderBoth(c, false)
+		ui.Column().Style(style.Gap(8)).Children(func() {
+			renderBoth(false)
 		})
 		return
 	}
-	ui.Row(c).Gap(8).AlignItems(ui.Stretch).Children(func() {
-		renderBoth(c, true)
+	ui.Row().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
+		renderBoth(true)
 	})
 }
 
-func (d *viewState) renderAuditReceivePathCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, title string, path *engine.AuditReceivePath, tone desktopkit.StatusTone, chunked bool, totalBytes int64, grow bool) {
+func (d *viewState) renderAuditReceivePathCard(k desktopkit.Kit, pal auditPalette, title string, path *engine.AuditReceivePath, tone desktopkit.StatusTone, chunked bool, totalBytes int64, grow bool) {
 	toneBg, toneFg, toneDot := auditToneColors(k, tone)
 	active := path != nil
 
@@ -1726,48 +1701,47 @@ func (d *viewState) renderAuditReceivePathCard(c *ui.Context, k desktopkit.Kit, 
 		shareBg, shareFg = toneBg, toneFg
 	}
 
-	card := ui.Column(c).Radius(8).Border(1, borderCol).Background(cardBg).Clip()
+	card := ui.Column().Style(style.Radius(8), style.BorderWidth(1), style.BorderColor(borderCol), style.Background(cardBg), style.Overflow(style.Clip))
 	if grow {
-		card.Grow(1).MinWidth(0)
+		card.Style(style.Grow(1)).Style(style.MinWidth(0))
 	}
 	if !active {
-		card.Opacity(0.75)
+		card.Style(ui.LiveOpacity(0.75))
 	}
 
 	card.Children(func() {
 		if active {
-			ui.Box(c.Key("bar")).Absolute().Left(0).Top(0).Bottom(0).Width(3).Background(toneDot)
+			ui.Box().Key("bar").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(3), style.Background(toneDot))
 		}
 
-		ui.Column(c.Key("pad")).Padding(8, 10, 8, 12).Gap(6).Children(func() {
-			ui.Row(c.Key("top")).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Row(c.Key("name")).Gap(5).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-					ui.Box(c.Key("d")).Size(6, 6).Radius(999).Background(dotCol).Shrink(0)
-					ui.Text(c.Key("t"), title).FontSize(11.5).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+		ui.Column().Key("pad").Style(style.Padding(8, 10, 8, 12), style.Gap(6)).Children(func() {
+			ui.Row().Key("top").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+				ui.Row().Key("name").Style(style.Gap(5), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+					ui.Box().Key("d").Style(style.Width(6), style.Height(6), style.Radius(999), style.Background(dotCol), style.NoShrink(true))
+					ui.Text(title).Key("t").Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 				})
-				ui.Box(c.Key("share")).Padding(1, 6).Radius(999).Background(shareBg).Shrink(0).Children(func() {
-					ui.Text(c.Key("t"), shareText).FontSize(10).FontWeight(600).FontFeatures("tnum").TextColor(shareFg).SingleLine()
+				ui.Box().Key("share").Style(style.Padding(1, 6), style.Radius(999), style.Background(shareBg), style.NoShrink(true)).Children(func() {
+					ui.Text(shareText).Key("t").Style(style.FontSize(10), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(shareFg), style.SingleLine(true))
 				})
 			})
 
-			d.renderAuditReceivePathMetrics(c.Key("metrics"), k, path, chunked)
+			d.renderAuditReceivePathMetrics(k, path, chunked)
 
-			ui.Row(c.Key("foot")).Padding(5, 0, 0, 0).Gap(6).AlignItems(ui.Center).
-				InsetShadow(0, 1, 0, 0, pal.sep).Children(func() {
-				ui.Text(c.Key("k"), d.tr("累计耗时")).FontSize(11).TextColor(k.Color("text-tertiary")).Grow(1).MinWidth(0).SingleLine()
-				ui.Text(c.Key("v"), d.auditReceivePathDuration(path)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine().Shrink(0)
+			ui.Row().Key("foot").Style(style.Padding(5, 0, 0, 0), style.Gap(6), style.Align(style.Center), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: pal.sep, Inset: true})).Children(func() {
+				ui.Text(d.tr("累计耗时")).Key("k").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+				ui.Text(d.auditReceivePathDuration(path)).Key("v").Style(style.FontSize(11), style.FontWeight(600), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true), style.NoShrink(true))
 			})
 		})
 	})
 }
 
-func (d *viewState) renderAuditReceivePathMetrics(c *ui.Context, k desktopkit.Kit, path *engine.AuditReceivePath, chunked bool) {
+func (d *viewState) renderAuditReceivePathMetrics(k desktopkit.Kit, path *engine.AuditReceivePath, chunked bool) {
 	if path == nil {
 		unusedText := d.tr("未使用")
 		if chunked {
 			unusedText = fmt.Sprintf(d.tr("%d 块"), 0) + " · " + unusedText
 		}
-		ui.Text(c.Key("unused"), unusedText).FontSize(12).FontWeight(500).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
+		ui.Text(unusedText).Key("unused").Style(style.FontSize(12), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
 		return
 	}
 	chunkLabel := d.tr("分块不适用")
@@ -1776,11 +1750,9 @@ func (d *viewState) renderAuditReceivePathMetrics(c *ui.Context, k desktopkit.Ki
 		chunkLabel = fmt.Sprintf(d.tr("%d 块"), *path.Chunks)
 		chunkFontSize = 14.5
 	}
-	ui.Row(c.Key("primary")).Gap(6).AlignItems(ui.Baseline).Wrap().Children(func() {
-		ui.Text(c.Key("chunks"), chunkLabel).FontSize(chunkFontSize).FontWeight(700).FontFeatures("tnum").
-			TextColor(k.Color("text-primary")).SingleLine()
-		ui.Text(c.Key("bytes"), humanBytes(path.Bytes)).FontSize(11.5).FontWeight(500).FontFeatures("tnum").
-			TextColor(k.Color("text-secondary")).SingleLine()
+	ui.Row().Key("primary").Style(style.Gap(6), style.Align(style.Baseline), style.Wrap(true)).Children(func() {
+		ui.Text(chunkLabel).Key("chunks").Style(style.FontSize(chunkFontSize), style.FontWeight(700), style.FontFeatures("tnum"), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
+		ui.Text(humanBytes(path.Bytes)).Key("bytes").Style(style.FontSize(11.5), style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")), style.SingleLine(true))
 	})
 }
 

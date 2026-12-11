@@ -46,17 +46,24 @@ func scenarioTokenSearch(t *testing.T) {
 		for _, theme := range []string{"dark", "light"} {
 			for _, scenario := range []string{"device", "tags", "type", "time", "extension", "middle", "literal", "paste", "pointer", "quote", "filters", "keyboard", "escape", "zero"} {
 				t.Run(skin+"/"+theme+"/"+scenario, func(t *testing.T) {
-
 					d := newFixtureDesktop(t, "history", theme)
-					tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+					tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
 					if err := tt.Click("搜索历史"); err != nil {
 						t.Fatal(err)
 					}
 					tt.Advance(400 * time.Millisecond)
+					suggestion := func(label string) (ui.AccessInfo, bool) {
+						for _, option := range boarduiPopupEntries(tt) {
+							if option.Role == ui.RoleListItem && option.Name == label {
+								return option, true
+							}
+						}
+						return ui.AccessInfo{}, false
+					}
 					choose := func(label string) {
 						t.Helper()
-						if _, ok := tt.AccessByRole(ui.RoleOption, label); !ok {
+						if _, ok := suggestion(label); !ok {
 							t.Fatalf("candidate missing: %s", label)
 						}
 						tt.Key(0, ui.KeyEnter)
@@ -85,9 +92,7 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatal("tag filter not applied")
 						}
 						tt.Type("#工作")
-						if !tt.HasText("1 项") {
-							t.Fatal("candidate count ignores the existing tag")
-						}
+						waitFixtureView(t, tt, func() bool { return tt.HasText("1 项") })
 						choose("工作")
 						if len(d.filtered()) != 1 || d.filtered()[0].id != "files" {
 							t.Fatal("tag intersection not applied")
@@ -105,6 +110,7 @@ func scenarioTokenSearch(t *testing.T) {
 						if err := tt.Click("移除类型条件"); err != nil {
 							t.Fatal(err)
 						}
+						settleFixtureHistory(t, tt, d)
 						if len(d.filtered()) != 22 {
 							t.Fatal("removing type chip did not reset filter")
 						}
@@ -123,6 +129,7 @@ func scenarioTokenSearch(t *testing.T) {
 						if err := tt.Click("清除搜索"); err != nil {
 							t.Fatal(err)
 						}
+						settleFixtureHistory(t, tt, d)
 						if len(d.filtered()) != 22 {
 							t.Fatal("clear did not reset extension")
 						}
@@ -131,10 +138,11 @@ func scenarioTokenSearch(t *testing.T) {
 						for i := 0; i < utf8.RuneCountInString(" 服务示例"); i++ {
 							tt.Key(0, ui.KeyLeft)
 						}
-						if _, ok := tt.AccessByRole(ui.RoleOption, "Linux 工作站"); !ok {
+						if _, ok := suggestion("Linux 工作站"); !ok {
 							t.Fatal("caret did not activate middle condition")
 						}
 						tt.Key(0, ui.KeyTab)
+						settleFixtureHistory(t, tt, d)
 						if strings.Join(strings.Fields(d.query), " ") != "HTTP 服务示例" || d.source != "linux" || len(d.filtered()) != 1 {
 							t.Fatal("completion lost surrounding text")
 						}
@@ -156,12 +164,16 @@ func scenarioTokenSearch(t *testing.T) {
 						}
 					case "pointer":
 						tt.Type("@Linux")
-						option, ok := tt.AccessByRole(ui.RoleOption, "Linux 工作站")
+						option, ok := suggestion("Linux 工作站")
 						if !ok {
 							t.Fatal("source option missing")
 						}
-						tt.ClickAt(option.Bounds.X+option.Bounds.W/2, option.Bounds.Y+option.Bounds.H/2)
+						tt.ClickAt(option.Bounds.Center())
+						if active, _ := tt.TextInputActive(); !active || d.search.buffer != "" {
+							t.Fatalf("completion did not retain the cleared editor: active=%v buffer=%q", active, d.search.buffer)
+						}
 						tt.Type("HTTP 服务示例")
+						settleFixtureHistory(t, tt, d)
 						if d.source != "linux" || d.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
 							t.Fatalf("pointer completion: source=%q query=%q buffer=%q results=%d", d.source, d.query, d.search.buffer, len(d.filtered()))
 						}
@@ -177,9 +189,12 @@ func scenarioTokenSearch(t *testing.T) {
 						if err := tt.Click("筛选条件"); err != nil {
 							t.Fatal(err)
 						}
-						if err := tt.Click("Linux 工作站"); err != nil {
-							t.Fatal(err)
+						chip, ok := tt.AccessByRole(ui.RoleButton, "Linux 工作站")
+						if !ok || chip.Offscreen || chip.Disabled {
+							t.Fatal("source filter chip missing")
 						}
+						tt.ClickAt(chip.Bounds.Center())
+						settleFixtureHistory(t, tt, d)
 						if d.source != "linux" || len(d.filtered()) != 2 {
 							t.Fatal("source filter did not apply")
 						}
@@ -190,6 +205,7 @@ func scenarioTokenSearch(t *testing.T) {
 						if err := tt.Click("移除设备条件"); err != nil {
 							t.Fatal(err)
 						}
+						settleFixtureHistory(t, tt, d)
 						if d.source != "" || len(d.filtered()) != 22 {
 							t.Fatal("chip and filter control drifted")
 						}
@@ -219,17 +235,18 @@ func scenarioTokenSearch(t *testing.T) {
 					case "escape":
 						d.tags = append(d.tags, historyTag{id: "file-tag", name: "文件"})
 						tt.Type("#文件")
-						if _, ok := tt.AccessByRole(ui.RoleOption, "文件"); !ok {
+						if _, ok := suggestion("文件"); !ok {
 							t.Fatal("file tag candidate missing before Escape")
 						}
 						tt.Key(0, ui.KeyEscape)
-						if _, ok := tt.AccessByRole(ui.RoleOption, "文件"); ok || d.search.open || d.search.buffer != "" || d.query != "" || len(d.filtered()) != 22 {
+						if _, ok := suggestion("文件"); ok || d.search.open || d.search.buffer != "" || d.query != "" || len(d.filtered()) != 22 {
 							t.Fatalf("Escape did not exit file tag search: candidates=%v input=%q query=%q results=%d", d.search.open, d.search.buffer, d.query, len(d.filtered()))
 						}
 						tt.Type("#设计")
 						choose("设计")
 						tt.Type("@Lin")
 						tt.Key(0, ui.KeyEscape)
+						settleFixtureHistory(t, tt, d)
 						if d.search.open || d.query != "" || d.tag != "" || len(d.filtered()) != 22 {
 							t.Fatal("Escape did not clear the query and applied conditions")
 						}
@@ -243,6 +260,7 @@ func scenarioTokenSearch(t *testing.T) {
 						if err := tt.Click("清除搜索"); err != nil {
 							t.Fatal(err)
 						}
+						settleFixtureHistory(t, tt, d)
 						if len(d.filtered()) != 22 {
 							t.Fatal("zero-result search could not be cleared")
 						}

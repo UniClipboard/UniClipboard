@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -174,11 +175,12 @@ func (d *viewState) openStorageDirectory() {
 	}
 }
 
-func (d *viewState) storageBudgetGroup(c *ui.Context, k desktopkit.Kit, cfg *config.Config, changed *bool) {
+func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, save func()) {
 	l := d.live
-	k.SettingsGroup(c.Key("app-storage"), desktopkit.SettingsGroupProps{Title: d.tr("应用存储")}, func() {
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("应用存储")}, func() {
 		label := d.tr("应用存储上限")
-		k.SettingsRow(c.Key("quota"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       label,
 			Description: d.tr("限制历史记录、图片和应用管理的缓存总量。"),
 		}, nil, func() {
@@ -199,13 +201,17 @@ func (d *viewState) storageBudgetGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 			if !slices.Contains(presets, current) {
 				items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
 			}
-			if k.Select(c, desktopkit.SelectProps{Label: label, Value: &value, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
+			k.Select(desktopkit.SelectProps{Label: label, Value: settingsValue(value, func(next string) {
+				if l.busy {
+					return
+				}
+				value = next
 				if size, err := strconv.ParseInt(value, 10, 64); err == nil {
 					cfg.Storage.MaxBytes = config.Size(size)
-					*changed = true
+					save()
 				}
-			}
-		})
+			}), Items: items, Disabled: l.showBusy()})
+		}).Key("quota")
 
 		inbox := cfg.Storage.Inbox
 		if inbox == "" && !slices.Contains(l.config.RestartRequired, "storage.inbox") {
@@ -214,84 +220,92 @@ func (d *viewState) storageBudgetGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 		if inbox == "" {
 			inbox = filepath.Join("Downloads", "Unic")
 		}
-		k.SettingsRow(c.Key("inbox"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("接收文件保存目录"),
 			Description: inbox + "\n" + d.tr("接收文件归用户管理，不占用应用存储额度，也不会自动清理。"),
-		}, nil, nil)
-	})
+		}, nil, nil).Key("inbox")
+	}).Key("app-storage")
 }
 
-func (d *viewState) storageCacheGroup(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) storageCacheGroup(k desktopkit.Kit) {
 	if !d.storage.requested {
 		d.refreshStorageUsage()
 	}
 	s := &d.storage
-	k.SettingsGroup(c.Key("storage-usage"), desktopkit.SettingsGroupProps{
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("接收文件缓存"),
 		Trailing: func() {
-			if k.Button(c.Key("refresh-storage"), d.tr("刷新缓存用量"), desktopkit.ButtonProps{
+			k.Button(d.tr("刷新缓存用量"), desktopkit.ButtonProps{
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
 				Disabled: s.loading,
 				Busy:     s.loading,
-			}).Clicked() {
+			}).Key("refresh-storage").OnClick(func() {
+				defer d.publishView()
 				d.refreshStorageUsage()
-			}
+			})
 		},
 		Footer: d.tr("仅显示应用管理的接收文件缓存。"),
 	}, func() {
-		ui.Column(c.Key("cache-metrics")).Padding(14, 16).Gap(10).MinWidth(0).Children(func() {
+		ui.Column().Key("cache-metrics").Style(style.Padding(14, 16), style.Gap(10), style.MinWidth(0)).Children(func() {
 			if s.loaded {
-				ui.Row(c.Key("facts")).Wrap().Gap(8).MinWidth(0).Children(func() {
+				ui.Row().Key("facts").Style(style.Wrap(true), style.Gap(8), style.MinWidth(0)).Children(func() {
 					for _, tile := range []struct{ id, label, value string }{
 						{"stored", d.tr("已存储文件"), humanBytes(s.storedBytes)},
 						{"reserved", d.tr("传输预留空间"), humanBytes(s.reservedBytes)},
 						{"files", d.tr("缓存文件数"), fmt.Sprint(s.fileCount)},
 						{"held", d.tr("使用中文件数"), fmt.Sprint(s.heldCount)},
 					} {
-						ui.Column(c.Key(tile.id)).Basis(140).Grow(1).MinWidth(120).Padding(9, 11).Gap(2).Radius(9).
-							Background(k.SubtleCardSurface()).Border(1, k.Color("border-button-default")).Children(func() {
-							k.Text(c.Key("l"), tile.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-							ui.Text(c.Key("v"), tile.value).FontSize(14).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+						ui.Column().Key(tile.id).Style(style.Basis(140), style.Grow(1), style.MinWidth(120), style.Padding(9, 11), style.Gap(2), style.Radius(9), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).Children(func() {
+							k.Text(tile.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("l")
+
+							ui.Text(tile.value).Key("v").Style(style.FontSize(14), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
 						})
 					}
 				})
 			} else if s.loading {
-				k.Text(c.Key("loading"), d.tr("正在读取缓存用量…"), footnote)
+				k.Text(d.tr("正在读取缓存用量…"), footnote).Key("loading")
 			}
 		})
-	})
+	}).Key("storage-usage")
 }
 
-func (d *viewState) storageLocalDataGroup(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) storageLocalDataGroup(k desktopkit.Kit) {
 	s := &d.storage
 	l := d.live
-	k.SettingsGroup(c.Key("storage-directory"), desktopkit.SettingsGroupProps{Title: d.tr("本机数据与迁移")}, func() {
-		k.SettingsRow(c.Key("data-dir"), desktopkit.SettingsRowProps{
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("本机数据与迁移")}, func() {
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("数据目录"),
 			Description: d.tr("在系统文件管理器中查看当前配置的数据目录。"),
 		}, nil, func() {
-			if k.Button(c.Key("open-data-directory"), d.tr("打开数据目录"), desktopkit.ButtonProps{
+			k.Button(d.tr("打开数据目录"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconFolder,
 				Disabled: s.openDirectory == nil || s.opening,
-			}).Clicked() {
+			}).Key("open-data-directory").OnClick(func() {
+				defer d.publishView()
 				d.openStorageDirectory()
-			}
-		})
+			})
+		}).Key("data-dir")
 		if l.openMigration != nil {
-			k.SettingsRow(c.Key("migration"), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("从 v1 迁移"),
 				Description: d.tr("迁移前会停止当前同步和剪贴板捕获，旧数据会保留。"),
 			}, nil, func() {
-				if k.Button(c.Key("open-migration"), d.tr("从 v1 迁移"), desktopkit.ButtonProps{
+				k.Button(d.tr("从 v1 迁移"), desktopkit.ButtonProps{
 					Size:     desktopkit.SizeSmall,
 					Disabled: l.showBusy(),
-				}).Clicked() && !l.busy {
+				}).Key("open-migration").OnClick(func() {
+					if l.busy {
+						return
+					}
+					defer d.publishView()
 					l.openMigration()
-				}
-			})
+				})
+			}).Key("migration")
 		}
-	})
+	}).Key("storage-directory")
 }

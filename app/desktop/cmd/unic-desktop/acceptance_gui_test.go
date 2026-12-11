@@ -127,17 +127,17 @@ func scenarioGUINavigation(t *testing.T) {
 		if !ok {
 			t.Fatal("code input missing")
 		}
-		tt.ClickAt(code.Bounds.X+code.Bounds.W/2, code.Bounds.Y+code.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: code.Bounds.X + code.Bounds.W/2, Y: code.Bounds.Y + code.Bounds.H/2})
 		tt.Type("１２３")
 		tt.Key(0, ui.KeyEnter) // An incomplete code must never start a request.
 		if g.joinBusy || g.codeInput != "123" {
 			t.Fatal("incomplete or full-width input handling changed")
 		}
-		if a, ok := tt.Access("配对"); !ok || !a.Disabled {
+		if a, ok := tt.AccessByRole(ui.RoleButton, "配对"); !ok || !a.Disabled {
 			t.Fatal("incomplete code can be submitted")
 		}
 		tt.Type("４５６")
-		if a, ok := tt.Access("配对"); !ok || a.Disabled {
+		if a, ok := tt.AccessByRole(ui.RoleButton, "配对"); !ok || a.Disabled {
 			t.Fatal("complete code cannot be submitted")
 		}
 		guiClick(t, tt, "完整地址")
@@ -164,12 +164,14 @@ func scenarioGUIApprovalAndReconnect(t *testing.T) {
 		}
 		guiScreenshot(t, tt, "approval")
 		g.daemonUp = false
+		g.invalidateLegacyView()
 		tt.Frame()
 		if !tt.HasText("后台节点未运行") || g.showing {
 			t.Fatal("disconnected state is incorrect")
 		}
 		guiScreenshot(t, tt, "disconnected")
 		g.daemonUp = true
+		g.invalidateLegacyView()
 		tt.Frame()
 		if !tt.HasText("新电脑") {
 			t.Fatal("view did not recover after reconnect")
@@ -210,9 +212,13 @@ func scenarioGUIEmptyHistoryLayout(t *testing.T) {
 			}
 		}
 
-		tt.SetSize(360, 520)
+		tt.Resize(360, 520)
 		for _, label := range []string{"按标签筛选", "筛选", "最新"} {
-			a, ok := tt.Access(label)
+			role := ui.RoleButton
+			if label == "按标签筛选" {
+				role = ui.RoleTextField
+			}
+			a, ok := tt.AccessByRole(role, label)
 			if !ok || a.Bounds.X < 0 || a.Bounds.X+a.Bounds.W > 360 {
 				t.Fatalf("%s overflows the narrow window: %+v", label, a.Bounds)
 			}

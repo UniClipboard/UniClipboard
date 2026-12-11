@@ -222,7 +222,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	d := desktop.d
 	spin := func(label string, ready func() bool) {
 		t.Helper()
-		wait(label, func() bool { d.live.poll(d); return ready() })
+		wait(label, func() bool { d.applyLive(); return ready() })
 	}
 	spin("initial page", func() bool { return d.live.loaded && !d.live.loading && len(d.entries) == 50 })
 	selected := d.entries[20].id
@@ -245,7 +245,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	idleSearches := searches()
 	idle := time.Now().Add(11500 * time.Millisecond)
 	for time.Now().Before(idle) {
-		d.live.poll(d)
+		d.applyLive()
 		time.Sleep(20 * time.Millisecond)
 	}
 	if d.live.appliedSerial != serial || searches() != idleSearches {
@@ -253,14 +253,14 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	}
 	checks = append(checks, "unchanged idle list: no search reapplication across 11.5 seconds")
 	// Exercise the real list renderer and its scroll-triggered pager.
-	tt := ui.NewTester(d.view, 1100, 720)
+	tt := ui.NewTester(func() { d.view() }, 1100, 720)
 	proof.Capture(t, tt)
 	list, ok := tt.AccessByRole(ui.RoleList, "历史条目")
 	if !ok {
 		t.Fatal("history list missing")
 	}
 	box := list.Bounds
-	tt.Scroll(box.X+box.W/2, box.Y+box.H/2, 0, 100000)
+	tt.Scroll(ui.Point{X: box.X + box.W/2, Y: box.Y + box.H/2}, 0, 100000)
 	tt.Frame()
 	spin("automatic page", func() bool { tt.Frame(); return !d.live.loading && len(d.entries) > 50 })
 	if _, ok := tt.AccessByRole(ui.RoleButton, "加载更早的历史"); ok {
@@ -305,26 +305,34 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 	}
 	checks = append(checks, "newer browsing reloads evicted rows while retaining selection")
 	// Reconciliation must retain a surviving middle row after insertion.
-	d.list.ScrollTo(d.entries[200].id)
-	tt.Frame()
-	first, _ := d.list.VisibleRange()
-	if first >= 0 && first < len(d.entries) {
-		anchor := d.entries[first].id
-		for n := 0; n < 60; n++ {
-			_, e := client.Submit(ctx, api.SubmitInput{RequestID: fmt.Sprintf("browse-new-%d", n), Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte(fmt.Sprintf("new browsing row %d", n))}}}})
-			if e != nil {
-				t.Fatal(e)
-			}
+	scrollID := d.entries[200].id
+	d.list.ScrollTo(scrollID)
+	first := 0
+	spin("scroll to middle of history", func() bool {
+		tt.Frame()
+		var last int
+		first, last = d.list.VisibleRange()
+		return first > 0 && first <= 200 && last >= 200 && d.entries[200].id == scrollID
+	})
+	anchor := d.entries[first].id
+	for n := range 60 {
+		_, e := client.Submit(ctx, api.SubmitInput{RequestID: fmt.Sprintf("browse-new-%d", n), Snapshot: clip.Snapshot{Parts: []clip.Part{{Format: "text/plain", Data: []byte(fmt.Sprintf("new browsing row %d", n))}}}})
+		if e != nil {
+			t.Fatal(e)
 		}
-		serial := d.live.appliedSerial
-		spin("insert reconciliation", func() bool { return !d.live.loading && d.live.appliedSerial > serial })
+	}
+	serial = d.live.appliedSerial
+	spin("insert reconciliation", func() bool {
+		tt.Frame()
+		return !d.live.loading && d.live.appliedSerial > serial
+	})
+	spin("restore keyed scroll anchor", func() bool {
 		tt.Frame()
 		now, _ := d.list.VisibleRange()
-		if now < 0 || now >= len(d.entries) || d.entries[now].id != anchor {
-			t.Fatalf("insertion moved scroll anchor: before=%d after=%d offset=%d want=%s", first, now, d.live.windowOffset, anchor)
-		}
-		checks = append(checks, "sixty new history entries preserve the visible keyed scroll anchor")
-	}
+		return now >= 0 && now < len(d.entries) && d.entries[now].id == anchor
+	})
+	checks = append(checks, "sixty new history entries preserve the visible keyed scroll anchor")
+
 	// Drop a real history notification and advance only the recovery deadline.
 	suppress.Store(true)
 	lost := d.entries[100].id
@@ -367,7 +375,7 @@ func scenarioIncrementalBrowsing(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("row 179")
-	d.live.poll(d)
+	d.applyLive()
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Type("row 001")
 	if d.query != "row 001" {

@@ -1,64 +1,60 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	"time"
 
-func (k Kit) WithTooltip(c *ui.Context, anchor ui.Element, text string) ui.Element {
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (k Kit) WithTooltip(anchor ui.Element, text string) ui.Element {
+	if text != "" {
+		ui.TooltipBase(anchor, text, func(tip ui.Element) {
+			k.tooltipSurface(tip)
+			tip.Children(func() { ui.Text(text).Style(s.FontSize(13)) })
+		})
+	}
+	return anchor
+}
+
+// WithRightTooltip places a hover or keyboard focus tooltip beside the anchor.
+func (k Kit) WithRightTooltip(anchor ui.Element, text string) ui.Element {
 	if text == "" {
 		return anchor
 	}
 	anchor.Description(text)
-	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		k.tooltipSurface(tip)
-		tip.Children(func() { ui.Text(c, text).FontSize(k.tooltipFont()) })
+	ctx := ui.Current()
+	hover, show := ui.NewSignal(false), ui.NewSignal(false)
+	anchor.OnHover(hover.Set)
+	ui.Watch(func() bool { return hover.Get() || anchor.FocusVisible() }, func(on, _ bool) {
+		if !on {
+			show.Set(false)
+			return
+		}
+		ui.OnCleanup(ctx.After(600*time.Millisecond, func() { show.Set(true) }))
+	})
+	ui.Show(show, func() {
+		ui.AttachTo(anchor, ui.Placement{Side: ui.SideRight, Offset: 8}, func(tip ui.Element) {
+			k.tooltipSurface(tip.PassThrough(true).AccessHidden(true).OverlayShortcut(0, ui.KeyEscape, func() { show.Set(false) }))
+			tip.Children(func() { ui.Text(text).Style(s.FontSize(13)) })
+		})
 	})
 	return anchor
 }
 
-// WithRightTooltip attaches a hover/focus tooltip placed to the right of anchor.
-func (k Kit) WithRightTooltip(c *ui.Context, anchor ui.Element, text string) ui.Element {
-	if text == "" {
-		return anchor
+func (k Kit) WithRichTooltip(anchor ui.Element, description string, body func()) ui.Element {
+	if body != nil {
+		ui.TooltipBase(anchor, description, func(tip ui.Element) {
+			tip.Style(s.Padding(9, 12), s.Radius(8), s.MaxWidth(400), s.Background(k.Color("background-popover")),
+				s.BorderWidth(1), s.BorderColor(k.Color("separator-border")), s.TextColor(k.Color("text-primary")))
+			k.shadowed(tip, "dropdown")
+			tip.Children(body)
+		})
 	}
-	anchor.Description(text)
-	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).MarginStart(8)
-		k.tooltipSurface(tip)
-		tip.Children(func() { ui.Text(c, text).FontSize(k.tooltipFont()) })
-	})
 	return anchor
-}
-
-// WithRichTooltip attaches a styled multi-line hover tooltip surface to anchor.
-func (k Kit) WithRichTooltip(c *ui.Context, anchor ui.Element, description string, body func()) ui.Element {
-	if body == nil {
-		return anchor
-	}
-	if description != "" {
-		anchor.Description(description)
-	}
-	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		tip.Padding(9, 12).Radius(8).MaxWidth(400).
-			Background(k.Color("background-popover")).
-			Border(1, k.Color("separator-border")).
-			TextColor(k.Color("text-primary"))
-		k.shadowed(tip, "dropdown")
-		tip.Children(body)
-	})
-	return anchor
-}
-
-func (k Kit) tooltipFont() float32 {
-	{
-	}
-
-	return 13
 }
 
 func (k Kit) tooltipSurface(tip ui.Element) {
-	{
-
-		tip.Padding(4, 9).Radius(6).Background(k.Color("background-primary-default")).TextColor(k.Color("text-primary"))
-		k.shadowed(tip, "dropdown")
-	}
-
+	tip.Style(s.Padding(4, 9), s.Radius(6), s.Background(k.Color("background-primary-default")), s.TextColor(k.Color("text-primary")))
+	k.shadowed(tip, "dropdown")
 }

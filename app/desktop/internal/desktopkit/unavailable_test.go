@@ -2,19 +2,17 @@ package desktopkit
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionContentUnavailable(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		clicks := 0
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.ContentUnavailable(c, ContentUnavailableProps{Icon: IconSearch, Title: "No results", Description: "Try another word"}, func() {
-				if k.Button(c, "Clear search", ButtonProps{}).Clicked() {
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.ContentUnavailable(ContentUnavailableProps{Icon: IconSearch, Title: "No results", Description: "Try another word"}, func() {
+				k.Button("Clear search", ButtonProps{}).OnClick(func() {
 					clicks++
-				}
+				})
 			})
 		}, 600, 400)
 		if !tt.HasText("No results") || !tt.HasText("Try another word") {

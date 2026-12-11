@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -27,7 +29,7 @@ type welcomeTourState struct {
 	stackOffset   float64
 	stackRotExtra int
 	privacyOffset float64
-	rootBounds    ui.Rect
+	changed       func()
 }
 
 func (st *welcomeTourState) ensureInit(now time.Time) {
@@ -56,6 +58,7 @@ func (st *welcomeTourState) goPage(next int, now time.Time) {
 	st.privacyOffset = 0
 	st.sixWaveAt = now
 	st.pluginAt = now
+	st.changed()
 }
 
 func (st *welcomeTourState) syncTime(now time.Time, reduced bool) float64 {
@@ -69,15 +72,7 @@ func (st *welcomeTourState) sixWaveTime(now time.Time, reduced bool) float64 {
 	if reduced {
 		return 1.6
 	}
-	elapsed := now.Sub(st.sixWaveAt).Seconds()
-	if elapsed >= 2.7 {
-		st.sixSender = (st.sixSender + 1) % 6
-		st.sixWaveAt = now
-		st.rippleAt = now
-		st.rippleOrigin = ui.Point{X: sixOrbitCoords[st.sixSender][0], Y: sixOrbitCoords[st.sixSender][1]}
-		return 0
-	}
-	return elapsed
+	return now.Sub(st.sixWaveAt).Seconds()
 }
 
 func (st *welcomeTourState) qpTime(now time.Time, reduced bool) float64 {
@@ -105,15 +100,7 @@ func (st *welcomeTourState) pluginTime(now time.Time, reduced bool) float64 {
 	if reduced {
 		return 1.6
 	}
-	elapsed := now.Sub(st.pluginAt).Seconds()
-	if elapsed >= 3.2 {
-		st.pluginIdx = (st.pluginIdx + 1) % 4
-		st.pluginAt = now
-		st.rippleAt = now
-		st.rippleOrigin = ui.Point{X: 0.41, Y: 0.56}
-		return 0
-	}
-	return elapsed
+	return now.Sub(st.pluginAt).Seconds()
 }
 
 func (st *welcomeTourState) stackCursorPos(r ui.Rect, now time.Time, reduced bool) (float32, float32) {
@@ -196,132 +183,212 @@ func stackTimeline(t float64, extraRot int) (pushed, rotations, popped int) {
 	return pushed, rotations, popped
 }
 
-func renderWelcome(c *ui.Context, k desktopkit.Kit, m Model, a Actions, tr func(string) string, compact bool, topBand float32) {
+func (st *welcomeTourState) advance(now time.Time) {
+	switch {
+	case st.page == 2 && st.sixWaveTime(now, false) >= 2.7:
+		st.sixSender = (st.sixSender + 1) % 6
+		st.sixWaveAt = now
+		st.rippleAt = now
+		st.rippleOrigin = ui.Point{X: sixOrbitCoords[st.sixSender][0], Y: sixOrbitCoords[st.sixSender][1]}
+	case st.page == 5 && st.pluginTime(now, false) >= 3.2:
+		st.pluginIdx = (st.pluginIdx + 1) % 4
+		st.pluginAt = now
+		st.rippleAt = now
+		st.rippleOrigin = ui.Point{X: 0.41, Y: 0.56}
+	}
+}
+
+type welcomeFrame struct {
+	now      time.Time
+	revision uint64
+	reduced  bool
+}
+
+func renderWelcome(k desktopkit.Kit, read func() Model, a Actions, tr func(string) string, compact bool, topBand float32, st *welcomeTourState) {
+	c := ui.Current()
 	p := paletteFor(k)
 	pal := welcomePalette(k.Dark)
-	now := time.Now()
-	reduced := c.Preferences().ReduceMotion
+	st.ensureInit(c.Now())
+	page := ui.NewSignal(st.page)
+	clock := ui.NewSignal(welcomeFrame{now: c.Now(), reduced: c.Preferences().ReduceMotion})
+	root := ui.Box().Key("welcome-pixel-root").Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip))
+	st.changed = func() {
+		page.Set(st.page)
+		clock.Update(func(f welcomeFrame) welcomeFrame {
+			f.now = c.Now()
+			f.revision++
+			return f
+		})
+		root.Repaint()
+	}
+	ui.OnCleanup(func() { st.changed = nil })
 
-	root := ui.Box(c.Key("welcome-pixel-root")).Fill().Clip()
-	st := ui.Local(root, "setupui.welcomeTour", func() welcomeTourState {
-		return welcomeTourState{}
+	loop := ui.OnFrame(func(f ui.Frame) bool {
+		st.advance(f.Now)
+		clock.Update(func(v welcomeFrame) welcomeFrame {
+			v.now = f.Now
+			return v
+		})
+		return true
 	})
-	st.ensureInit(now)
+	ui.Watch(func() bool { return c.Preferences().ReduceMotion }, func(reduced, _ bool) {
+		clock.Update(func(f welcomeFrame) welcomeFrame {
+			f.reduced = reduced
+			return f
+		})
+		root.Repaint()
+		if reduced {
+			loop.Stop()
+		} else {
+			loop.Start()
+		}
+	})
+	handleWelcomeShortcuts(st, read, a)
 
-	if !reduced {
-		c.After(16 * time.Millisecond)
-	}
-
-	// Keyboard pagination: Left / Right / Enter / 1-7 (suppressed while migration prompt is open).
-	if !m.MigrationPromptOpen {
-		handleWelcomeShortcuts(c, st, now, m, a)
-	}
-
-	px, py, hovered := root.PointerPosition()
-	pointer := ui.Point{X: px, Y: py}
-
+	var pointer ui.Point
+	var hovered bool
+	root.OnPointerMove(func(x, y float32) {
+		pointer, hovered = ui.Point{X: x, Y: y}, true
+		root.Repaint()
+	}).OnHover(func(in bool) {
+		hovered = in
+		root.Repaint()
+	})
 	root.Draw(func(pt *ui.Painter, rc ui.Rect) {
-		st.rootBounds = rc
 		drawWelcomeMatrix(pt, rc, st, pal, pointer, hovered)
 		drawWelcomeFX(pt, rc, st, pal)
+		if !pt.Preferences().ReduceMotion {
+			pt.RepaintNext()
+		}
 	})
 
 	root.Children(func() {
 		// Top macOS traffic-light clearance & drag band.
 		dragH := max(topBand, float32(36))
-		drag := ui.Row(c.Key("welcome-top-band")).Absolute().Top(0).Left(0).Right(0).Height(dragH).Padding(0, 20).AlignItems(ui.Center)
+		drag := ui.Row().Key("welcome-top-band").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(dragH), s.Padding(0, 20), s.Align(s.Center))
 		if topBand > 0 {
 			drag.DragWindow()
 		}
 		drag.Children(func() {
-			ui.Spacer(c)
-			meta := fmt.Sprintf("0%d / 0%d", st.page+1, welcomePageCount)
-			ui.Text(c.Key("welcome-step-meta"), meta).Font("monospace").FontSize(11).TextColor(p.textMuted).AccessHidden(true)
+			ui.Spacer()
+			ui.Text(func() string { return fmt.Sprintf("0%d / 0%d", page.Get()+1, welcomePageCount) }).
+				Key("welcome-step-meta").Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted)).AccessHidden(true)
 		})
 
 		topPad := max(topBand+12, float32(48))
-		switch st.page {
-		case 0:
-			renderWelcomePageReady(c, k, p, pal, m, a, tr, compact)
-		case 1:
-			renderWelcomePageSync(c, k, p, pal, st, now, reduced, tr, compact, topPad)
-		case 2:
-			renderWelcomePageSix(c, k, p, pal, st, now, reduced, tr, compact, topPad)
-		case 3:
-			renderWelcomePageQuickPanel(c, k, p, pal, st, now, reduced, tr, compact, topPad)
-		case 4:
-			renderWelcomePageStack(c, k, p, pal, st, now, reduced, tr, compact, topPad)
-		case 5:
-			renderWelcomePagePlugins(c, k, p, pal, st, now, reduced, tr, compact, topPad)
-		case 6:
-			renderWelcomePagePrivacy(c, k, p, pal, st, now, reduced, tr, compact, topPad)
-		}
+		ui.DynamicOn(page.Get, func(current int) {
+			if current == 0 {
+				renderWelcomePageReady(k, p, pal, read, a, tr, compact)
+				return
+			}
+			frame := clock.Get
+			switch current {
+			case 1:
+				renderWelcomePageSync(k, p, pal, st, frame, tr, compact, topPad)
+			case 2:
+				renderWelcomePageSix(k, p, pal, st, frame, tr, compact, topPad)
+			case 3:
+				renderWelcomePageQuickPanel(k, p, pal, st, frame, tr, compact, topPad)
+			case 4:
+				renderWelcomePageStack(k, p, pal, st, frame, tr, compact, topPad)
+			case 5:
+				renderWelcomePagePlugins(k, p, pal, st, frame, tr, compact, topPad)
+			case 6:
+				renderWelcomePagePrivacy(k, p, pal, st, frame, tr, compact, topPad)
+			}
 
-		renderWelcomeBottomHUD(c, k, p, pal, st, m, a, tr, now)
+		})
+		type footerState struct {
+			page int
+			busy bool
+		}
+		ui.DynamicOn(func() footerState {
+			m := read()
+			current := page.Get()
+			return footerState{current, current == welcomePageCount-1 && (m.PendingStart || m.Entering)}
+		}, func(v footerState) {
+			renderWelcomeBottomHUD(k, p, pal, st, Model{Entering: v.busy}, a, tr)
+		})
 	})
 
-	renderWelcomeMigrationPrompt(c, k, p, m, a, tr)
+	renderWelcomeMigrationPrompt(k, p, read, a, tr)
 }
 
-func renderWelcomeMigrationPrompt(c *ui.Context, k desktopkit.Kit, p setupColors, m Model, a Actions, tr func(string) string) {
-	open := m.MigrationPromptOpen
-	var body func()
-	if m.Source != "" {
-		body = func() {
-			ui.Row(c.Key("mig-prompt-src")).FillWidth().Padding(8, 11).Radius(8).
-				Background(p.inset).Border(1, p.cardBorder).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(1.5).Background(k.Color("accent-500")).AccessHidden(true)
-				ui.Text(c, m.Source).Font("monospace").FontSize(11.5).TextColor(p.textSub).SingleLine()
-			})
+// animatedContent remounts decorative content only when a discrete cue changes.
+func animatedContent(clock func() welcomeFrame, sample func(welcomeFrame) float64, cuts []float64, render func(float64)) {
+	ui.DynamicOn(func() int {
+		t := sample(clock())
+		for i, cut := range cuts {
+			if t < cut {
+				return i
+			}
 		}
-	}
-	res := k.AlertDialog(c.Key("v1-migration-prompt"), desktopkit.AlertDialogProps{
-		Open:         &open,
-		Title:        tr("检测到 Unic v1 数据"),
-		Description:  tr("是否将旧版历史记录、收藏与兼容设置迁移到当前版本？也可以稍后在设置中迁移。"),
-		ConfirmLabel: tr("迁移旧数据"),
-		CancelLabel:  tr("暂不迁移，直接进入"),
-	}, body)
-	switch {
-	case res.Confirmed:
-		if a.ConfirmMigration != nil {
-			a.ConfirmMigration()
-		}
-	case res.Cancelled:
-		if a.SkipMigration != nil {
-			a.SkipMigration()
-		}
-	case m.MigrationPromptOpen && !open:
-		if a.DismissMigrationPrompt != nil {
+		return len(cuts)
+	}, func(_ int) { render(sample(ui.Untrack(clock))) })
+}
+
+func renderWelcomeMigrationPrompt(k desktopkit.Kit, p setupColors, read func() Model, a Actions, tr func(string) string) {
+	modelOpen := func() bool { return read().MigrationPromptOpen }
+	open := ui.NewSignal(false)
+	ui.Watch(modelOpen, func(show, _ bool) { open.Set(show) })
+	ui.Watch(open.Get, func(show, wasOpen bool) {
+		if !show && wasOpen && modelOpen() && a.DismissMigrationPrompt != nil {
 			a.DismissMigrationPrompt()
 		}
-	}
+	})
+	native := boardui.Kit{Dark: k.Dark, Colors: k.Colors}
+	native.Dialog(boardui.DialogProps{
+		Open:        open,
+		Title:       tr("检测到 Unic v1 数据"),
+		Description: tr("是否将旧版历史记录、收藏与兼容设置迁移到当前版本？也可以稍后在设置中迁移。"),
+	}, func() {
+		ui.Show(func() bool { return read().Source != "" }, func() {
+			ui.Row().Key("mig-prompt-src").Style(s.Width(s.Fill), s.Padding(8, 11), s.Radius(8), s.Background(p.inset), s.BorderWidth(1), s.BorderColor(p.cardBorder), s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(1.5), s.Background(k.Color("accent-500"))).AccessHidden(true)
+				ui.Text(func() string { return read().Source }).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(p.textSub), s.SingleLine(true))
+			})
+		})
+		closeWith := func(action func()) func() {
+			if action == nil {
+				return nil
+			}
+			return func() {
+				action()
+				open.Set(false)
+			}
+		}
+		ui.Row().Key("mig-prompt-actions").Style(s.Justify(s.End), s.Gap(12)).Children(func() {
+			actionButton(k, "skip", tr("暂不迁移，直接进入"), desktopkit.Standard, desktopkit.SizeLarge, false, false, closeWith(a.SkipMigration))
+			actionButton(k, "confirm", tr("迁移旧数据"), desktopkit.Primary, desktopkit.SizeLarge, false, false, closeWith(a.ConfirmMigration)).AutoFocus()
+		})
+	})
 }
 
-func handleWelcomeShortcuts(c *ui.Context, st *welcomeTourState, now time.Time, m Model, a Actions) {
-	switch {
-	case c.Shortcut(0, ui.KeyRight):
-		st.goPage(st.page+1, now)
-	case c.Shortcut(0, ui.KeyLeft):
-		st.goPage(st.page-1, now)
-	case c.Shortcut(0, ui.KeyEnter):
-		if st.page < welcomePageCount-1 {
-			st.goPage(st.page+1, now)
-		} else if !m.PendingStart && !m.Entering && a.Begin != nil {
-			a.Begin()
-		}
-	default:
-		keys := [7]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7}
-		for i, key := range keys {
-			if c.Shortcut(0, key) {
-				st.goPage(i, now)
-				break
+func handleWelcomeShortcuts(st *welcomeTourState, read func() Model, a Actions) {
+	c := ui.Current()
+	whenNoPrompt := func(action func()) func() {
+		return func() {
+			if !read().MigrationPromptOpen {
+				action()
 			}
 		}
 	}
+	ui.Shortcut(0, ui.KeyRight, whenNoPrompt(func() { st.goPage(st.page+1, c.Now()) }))
+	ui.Shortcut(0, ui.KeyLeft, whenNoPrompt(func() { st.goPage(st.page-1, c.Now()) }))
+	ui.Shortcut(0, ui.KeyEnter, whenNoPrompt(func() {
+		m := read()
+		if st.page < welcomePageCount-1 {
+			st.goPage(st.page+1, c.Now())
+		} else if !m.PendingStart && !m.Entering && a.Begin != nil {
+			a.Begin()
+		}
+	}))
+	for i, key := range [...]ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7} {
+		ui.Shortcut(0, key, whenNoPrompt(func() { st.goPage(i, c.Now()) }))
+	}
 }
 
-func renderWelcomeHeading(c *ui.Context, k desktopkit.Kit, kicker, title string, accent welcomeRGB, topPad float32, compact bool) {
+func renderWelcomeHeading(k desktopkit.Kit, kicker, title string, accent welcomeRGB, topPad float32, compact bool) {
 	left := float32(52)
 	titleSize := float32(36)
 	kickerSize := float32(12)
@@ -330,69 +397,86 @@ func renderWelcomeHeading(c *ui.Context, k desktopkit.Kit, kicker, title string,
 		titleSize = 22
 		kickerSize = 11
 	}
-	ui.Column(c.Key("ed-head")).Absolute().Left(left).Top(topPad + 6).Gap(8).Children(func() {
-		ui.Row(c.Key("ed-kicker-row")).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Box(c.Key("ed-cursor")).Width(7).Height(13).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
+	ui.Column().Key("ed-head").Style(s.Position(s.Absolute), s.Left(left), s.Top(topPad+6), s.Gap(8)).Children(func() {
+		ui.Row().Key("ed-kicker-row").Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Box().Key("ed-cursor").Style(s.Width(7), s.Height(13)).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
 				a := float32(0.95)
 				if !pt.Preferences().ReduceMotion && (pt.Now().UnixMilli()/430)%2 == 1 {
 					a = 0.16
 				}
 				pt.Fill(rc, accent.rgba(a), 1)
+				if !pt.Preferences().ReduceMotion {
+					pt.RepaintNext()
+				}
 			})
-			ui.Text(c.Key("ed-kicker"), kicker).Font("monospace").FontSize(kickerSize).TextColor(accent.rgba(0.95))
+
+			ui.Text(kicker).Key("ed-kicker").Style(s.Font("monospace"), s.FontSize(kickerSize), s.TextColor(accent.rgba(0.95)))
 		})
-		k.Text(c.Key("ed-title"), title, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).
-			FontSize(titleSize).LetterSpacing(-0.6)
+
+		k.Text(title, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Key("ed-title").
+			Style(s.FontSize(titleSize)).Style(s.LetterSpacing(-0.6))
 	})
 }
 
-func renderModeChips(c *ui.Context, pal welcomePixelPalette, labels []string, active int, accent welcomeRGB, topPad float32, onPick func(int)) {
-	ui.Row(c.Key("mode-chips")).Absolute().Right(44).Top(topPad + 10).Gap(8).Children(func() {
+func renderModeChips(pal welcomePixelPalette, labels []string, active func() int, accent welcomeRGB, topPad float32, onPick func(int)) {
+	ui.Row().Key("mode-chips").Style(s.Position(s.Absolute), s.Right(44), s.Top(topPad+10), s.Gap(8)).Children(func() {
 		for i, lbl := range labels {
 			idx := i
-			on := idx == active
-			bg := pal.glass
-			bdr := pal.border
-			fg := pal.base.rgba(0.58)
-			if on {
-				bg = accent.rgba(0.16)
-				bdr = accent.rgba(0.45)
-				fg = accent.rgba(1)
-			}
-			btn := ui.Row(c.Key(fmt.Sprintf("mchip-%d", idx))).Height(30).PaddingX(13).Radius(7).
-				Background(bg).Border(1, bdr).AlignItems(ui.Center).Gap(6).
-				Role(ui.RoleButton).Label(lbl)
-			btn.Children(func() {
-				dotA := float32(0.35)
-				if on {
-					dotA = 1
+			on := func() bool { return idx == active() }
+			bg := func() s.Color {
+				if on() {
+					return accent.rgba(0.16)
 				}
-				ui.Box(c).Size(6, 6).Radius(1.2).Background(fg.Alpha(dotA)).AccessHidden(true)
-				ui.Text(c, lbl).FontSize(12).TextColor(fg).NoWrap()
-			})
-			if btn.Clicked() {
-				onPick(idx)
+				return pal.glass
 			}
+			bdr := func() s.Color {
+				if on() {
+					return accent.rgba(0.45)
+				}
+				return pal.border
+			}
+			fg := func() s.Color {
+				if on() {
+					return accent.rgba(1)
+				}
+				return pal.base.rgba(0.58)
+			}
+			btn := ui.ButtonBase().Key(fmt.Sprintf("mchip-%d", idx)).Label(lbl).
+				Style(s.Direction(s.Horizontal), s.Height(30), s.Padding(0, 13, 0, 13), s.Radius(7), s.Background(bg), s.BorderWidth(1), s.BorderColor(bdr), s.Align(s.Center), s.Gap(6))
+			btn.Children(func() {
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(1.2), s.Background(func() s.Color {
+					if on() {
+						return fg()
+					}
+					return fg().Alpha(0.35)
+				})).AccessHidden(true)
+				ui.Text(lbl).Style(s.FontSize(12), s.TextColor(fg), s.NoWrap(true))
+			})
+			btn.OnClick(func() {
+				onPick(idx)
+			})
 		}
 	})
 }
 
 // Page 0: Full-bleed Pixel Cat Monument + "一切就绪" blinking pixel cursor.
-func renderWelcomePageReady(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, a Actions, tr func(string) string, compact bool) {
+func renderWelcomePageReady(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, read func() Model, a Actions, tr func(string) string, compact bool) {
 	spacerH := float32(168)
 	titleSize := float32(20)
 	if compact {
 		spacerH = 98
 		titleSize = 16
 	}
-	ui.Column(c.Key("p0-center")).Fill().Padding(0, 28, 40).AlignItems(ui.Center).Justify(ui.Center).Gap(16).Children(func() {
-		// Reserves centered vertical space for the pixel Cat + Unic lockup drawn in welcome_matrix.go.
-		ui.Box(c.Key("p0-lockup-spacer")).Width(560).Height(spacerH).AccessHidden(true)
 
-		ui.Row(c.Key("p0-ready-row")).AlignItems(ui.Center).Gap(10).Children(func() {
-			k.Text(c.Key("heading"), tr("一切就绪"), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).
-				FontSize(titleSize).TextColor(p.textSub)
-			ui.Box(c.Key("p0-cursor")).Width(9).Height(18).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
+	ui.Column().Key("p0-center").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Style(s.Padding(0, 28, 40)).Children(func() {
+		// Reserves centered vertical space for the pixel Cat + Unic lockup drawn in welcome_matrix.go.
+		ui.Box().Key("p0-lockup-spacer").Style(s.Width(560), s.Height(spacerH)).AccessHidden(true)
+
+		ui.Row().Key("p0-ready-row").Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+
+			k.Text(tr("一切就绪"), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true}).Key("heading").
+				Style(s.FontSize(titleSize)).Style(s.TextColor(p.textSub))
+			ui.Box().Key("p0-cursor").Style(s.Width(9), s.Height(18)).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
 				alpha := float32(0.92)
 				if pt.Preferences().ReduceMotion {
 					alpha = 0.70
@@ -400,117 +484,148 @@ func renderWelcomePageReady(c *ui.Context, k desktopkit.Kit, p setupColors, pal 
 					alpha = 0.16
 				}
 				pt.Fill(rc, pal.accent.rgba(alpha), 1.5)
+				if !pt.Preferences().ReduceMotion {
+					pt.RepaintNext()
+				}
 			})
 		})
 
-		if m.Error != "" {
-			renderWelcomeErrorChip(c, k, p, pal, m, a, tr)
+		type status struct {
+			message  string
+			entering bool
 		}
-		if m.Entering {
-			k.Text(c.Key("starting"), tr("正在启动应用…"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).FontSize(12).TextColor(p.textSub)
-		}
+		ui.DynamicOn(func() status {
+			m := read()
+			return status{m.Error, m.Entering}
+		}, func(v status) {
+			if v.message != "" {
+				renderWelcomeErrorChip(k, p, Model{Error: v.message, Entering: v.entering}, a, tr)
+			}
+			if v.entering {
+				k.Text(tr("正在启动应用…"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).
+					Key("starting").Style(s.FontSize(12), s.TextColor(p.textSub))
+			}
+		})
 	})
 }
 
-func renderWelcomeErrorChip(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, a Actions, tr func(string) string) {
-	ui.Row(c.Key("chip-err")).Padding(6, 12).Radius(8).Background(p.errBg).Border(1, p.errEdge).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c.Key("detection-error"), tr(m.Error)).FontSize(11.5).TextColor(p.errFg)
-		actionButton(c, k, "redetect", tr("重试"), desktopkit.Link, desktopkit.SizeSmall, "", m.Entering, false, a.Redetect)
-		actionButton(c, k, "manual", tr("手动选择目录"), desktopkit.Link, desktopkit.SizeSmall, "", m.Entering, false, a.Pick)
+func renderWelcomeErrorChip(k desktopkit.Kit, p setupColors, m Model, a Actions, tr func(string) string) {
+
+	ui.Row().Key("chip-err").Style(s.Padding(6, 12), s.Radius(8), s.Background(p.errBg), s.BorderWidth(1), s.BorderColor(p.errEdge), s.Align(s.Center), s.Gap(10)).Children(func() {
+
+		ui.Text(tr(m.Error)).Key("detection-error").Style(s.FontSize(11.5), s.TextColor(p.errFg))
+		actionButton(k, "redetect", tr("重试"), desktopkit.Link, desktopkit.SizeSmall, m.Entering, false, a.Redetect)
+		actionButton(k, "manual", tr("手动选择目录"), desktopkit.Link, desktopkit.SizeSmall, m.Entering, false, a.Pick)
 	})
-	_ = pal
 }
 
 // Page 1: Full-bleed diagonal sync highway + encryption barrier.
-func renderWelcomePageSync(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, now time.Time, reduced bool, tr func(string) string, compact bool, topPad float32) {
-	t := st.syncTime(now, reduced)
-	step := 0
-	if t >= 4.2 {
-		step = 2
-	} else if t >= 1.5 {
-		step = 1
+func renderWelcomePageSync(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, clock func() welcomeFrame, tr func(string) string, compact bool, topPad float32) {
+	sample := func(f welcomeFrame) float64 { return st.syncTime(f.now, f.reduced) }
+	stepAt := func(t float64) int {
+		if t >= 4.2 {
+			return 2
+		}
+		if t >= 1.5 {
+			return 1
+		}
+		return 0
 	}
 
-	renderWelcomeHeading(c, k, "02 · SYNC", tr("多设备同步，跨网也可用"), pal.accent, topPad, compact)
+	renderWelcomeHeading(k, "02 · SYNC", tr("多设备同步，跨网也可用"), pal.accent, topPad, compact)
 	if !compact {
-		renderModeChips(c, pal, []string{tr("本机复制"), tr("局域网直连"), tr("跨网加密")}, step, pal.accent, topPad, func(idx int) {
+		renderModeChips(pal, []string{tr("本机复制"), tr("局域网直连"), tr("跨网加密")}, func() int { return stepAt(sample(clock())) }, pal.accent, topPad, func(idx int) {
 			offsets := [3]float64{0.1, 1.55, 4.45}
-			st.pageAt = now
+			st.pageAt = ui.Current().Now()
 			st.syncOffset = offsets[idx]
+			st.changed()
 		})
 	}
 
-	// Bottom-left MacBook slab (scaled for 1100×720).
-	macBdr := pal.borderHi
-	if t < 1.3 || (t > 4.2 && t < 5.0) {
-		macBdr = pal.accent.rgba(0.60)
-	}
-	slabW := float32(280)
-	if compact {
-		slabW = 204
-	}
-	ui.Column(c.Key("sync-mac")).Absolute().Left(60).Bottom(116).Width(slabW).Padding(18, 20).Radius(12).
-		Background(pal.glassHi).Border(1.2, macBdr).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, "MacBook Pro").Font("monospace").FontSize(12).TextColor(p.textMuted)
-			ui.Spacer(c)
-			ui.Text(c, "⌘C").Font("monospace").FontSize(12).TextColor(pal.accent.rgba(1))
-		})
-		ui.Text(c, "unic sync --e2ee").Font("monospace").FontSize(15).TextColor(pal.catFg.rgba(0.96))
-		ui.Text(c, "LOCAL · Terminal").Font("monospace").FontSize(10.5).TextColor(p.textMuted)
-	})
+	animatedContent(clock, sample, []float64{1.3, 1.5, 2.6, 4.2, 5.0, 5.85, 6.4}, func(t float64) {
+		step := stepAt(t)
 
-	// Center barrier pill.
-	bText, bCol := "CAPTURING ⌘C", pal.base
-	switch step {
-	case 1:
-		bText, bCol = "⚡ LAN · 2ms", pal.ok
-	case 2:
-		bText, bCol = "🔒 E2EE RELAY", pal.accent
-	}
-	ui.Box(c.Key("sync-barrier")).Absolute().Left(0).Right(0).Top(0).Bottom(0).Center().PassThrough().Children(func() {
-		ui.Row(c).Height(38).PaddingX(16).Radius(8).Background(pal.glassHi).Border(1.2, bCol.rgba(0.50)).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, bText).Font("monospace").FontSize(12.5).TextColor(bCol.rgba(0.98)).NoWrap()
-		})
-	})
-
-	// Top-right peer slab.
-	peerName, peerNet, peerCode, peerState := "iPhone 16 Pro", "Wi-Fi", "…", "STANDBY"
-	peerBdr := pal.borderHi
-	switch step {
-	case 1:
-		if t > 2.6 {
-			peerCode, peerState = "unic sync --e2ee", "SYNCED · 2ms"
-			peerBdr = pal.ok.rgba(0.60)
+		// Bottom-left MacBook slab (scaled for 1100×720).
+		macBdr := pal.borderHi
+		if t < 1.3 || (t > 4.2 && t < 5.0) {
+			macBdr = pal.accent.rgba(0.60)
 		}
-	case 2:
-		peerName, peerNet = "Windows", "5G WAN"
-		if t > 5.85 && t < 6.4 {
-			peerCode, peerState = "0x7F·A9·E2·4C…", "DECRYPTING"
-			peerBdr = pal.accent.rgba(0.60)
-		} else if t >= 6.4 {
-			peerCode, peerState = "unic sync --e2ee", "E2EE ✓"
-			peerBdr = pal.accent.rgba(0.60)
+		slabW := float32(280)
+		if compact {
+			slabW = 204
 		}
-	}
-	ui.Column(c.Key("sync-peer")).Absolute().Right(60).Top(topPad+114).Width(slabW).Padding(18, 20).Radius(12).
-		Background(pal.glassHi).Border(1.2, peerBdr).Gap(10).Children(func() {
-		ui.Row(c).FillWidth().Children(func() {
-			ui.Text(c, peerName).Font("monospace").FontSize(12).TextColor(p.textMuted)
-			ui.Spacer(c)
-			ui.Text(c, peerNet).Font("monospace").FontSize(12).TextColor(pal.ok.rgba(0.95))
+
+		ui.Column().Key("sync-mac").Style(s.Position(s.Absolute), s.Left(60), s.Bottom(116), s.Width(slabW), s.Padding(18, 20), s.Radius(12), s.Background(pal.glassHi), s.BorderWidth(1.2), s.BorderColor(macBdr), s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill)).Children(func() {
+
+				ui.Text("MacBook Pro").Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.textMuted))
+				ui.Spacer()
+
+				ui.Text("⌘C").Style(s.Font("monospace"), s.FontSize(12), s.TextColor(pal.accent.rgba(1)))
+			})
+
+			ui.Text("unic sync --e2ee").Style(s.Font("monospace"), s.FontSize(15), s.TextColor(pal.catFg.rgba(0.96)))
+
+			ui.Text("LOCAL · Terminal").Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(p.textMuted))
 		})
-		ui.Text(c, peerCode).Font("monospace").FontSize(15).TextColor(pal.catFg.rgba(0.96))
-		ui.Text(c, peerState).Font("monospace").FontSize(10.5).TextColor(p.textMuted)
+
+		// Center barrier pill.
+		bText, bCol := "CAPTURING ⌘C", pal.base
+		switch step {
+		case 1:
+			bText, bCol = "⚡ LAN · 2ms", pal.ok
+		case 2:
+			bText, bCol = "🔒 E2EE RELAY", pal.accent
+		}
+		ui.Box().Key("sync-barrier").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+
+			ui.Row().Style(s.Height(38), s.Padding(0, 16, 0, 16), s.Radius(8), s.Background(pal.glassHi), s.BorderWidth(1.2), s.BorderColor(bCol.rgba(0.50)), s.Align(s.Center)).Children(func() {
+
+				ui.Text(bText).Style(s.Font("monospace"), s.FontSize(12.5), s.TextColor(bCol.rgba(0.98)), s.NoWrap(true))
+			})
+		})
+
+		// Top-right peer slab.
+		peerName, peerNet, peerCode, peerState := "iPhone 16 Pro", "Wi-Fi", "…", "STANDBY"
+		peerBdr := pal.borderHi
+		switch step {
+		case 1:
+			if t > 2.6 {
+				peerCode, peerState = "unic sync --e2ee", "SYNCED · 2ms"
+				peerBdr = pal.ok.rgba(0.60)
+			}
+		case 2:
+			peerName, peerNet = "Windows", "5G WAN"
+			if t > 5.85 && t < 6.4 {
+				peerCode, peerState = "0x7F·A9·E2·4C…", "DECRYPTING"
+				peerBdr = pal.accent.rgba(0.60)
+			} else if t >= 6.4 {
+				peerCode, peerState = "unic sync --e2ee", "E2EE ✓"
+				peerBdr = pal.accent.rgba(0.60)
+			}
+		}
+
+		ui.Column().Key("sync-peer").Style(s.Position(s.Absolute), s.Right(60), s.Top(topPad+114), s.Width(slabW), s.Padding(18, 20), s.Radius(12), s.Background(pal.glassHi), s.BorderWidth(1.2), s.BorderColor(peerBdr), s.Gap(10)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill)).Children(func() {
+
+				ui.Text(peerName).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.textMuted))
+				ui.Spacer()
+
+				ui.Text(peerNet).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(pal.ok.rgba(0.95)))
+			})
+
+			ui.Text(peerCode).Style(s.Font("monospace"), s.FontSize(15), s.TextColor(pal.catFg.rgba(0.96)))
+
+			ui.Text(peerState).Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(p.textMuted))
+		})
 	})
 }
 
 // Page 2: Full-canvas 6-platform constellation (click any satellite to broadcast!).
-func renderWelcomePageSix(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, now time.Time, reduced bool, tr func(string) string, compact bool, topPad float32) {
-	renderWelcomeHeading(c, k, "03 · 6 PLATFORMS", tr("横跨 6 端，全平台可用"), pal.cyan, topPad, compact)
+func renderWelcomePageSix(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, clock func() welcomeFrame, tr func(string) string, compact bool, topPad float32) {
+	renderWelcomeHeading(k, "03 · 6 PLATFORMS", tr("横跨 6 端，全平台可用"), pal.cyan, topPad, compact)
 
-	wt := st.sixWaveTime(now, reduced)
-	pOut := clamp01((wt - 0.65) / 0.85)
+	size := ui.Current().Size()
 	nodes := [6][2]string{
 		{"macOS", "⌥V · Quick Panel"},
 		{"Windows", "Win+V · Native"},
@@ -520,210 +635,252 @@ func renderWelcomePageSix(c *ui.Context, k desktopkit.Kit, p setupColors, pal we
 		{"CLI", "$ unic paste"},
 	}
 
-	w, h := st.rootBounds.W, st.rootBounds.H
-	if w <= 0 {
-		w, h = 780, 540
-	}
 	for i, nd := range nodes {
 		idx := i
-		isSender := idx == st.sixSender
-		isHit := !isSender && pOut >= 0.88
-		bdr := pal.border
-		led := pal.base.rgba(0.28)
-		if isSender {
-			bdr = pal.accent.rgba(0.60)
-			led = pal.accent.rgba(1)
-		} else if isHit {
-			bdr = pal.ok.rgba(0.55)
-			led = pal.ok.rgba(1)
+		signalColor := func(border bool) s.Color {
+			f := clock()
+			pOut := clamp01((st.sixWaveTime(f.now, f.reduced) - 0.65) / 0.85)
+			if idx == st.sixSender {
+				if border {
+					return pal.accent.rgba(0.60)
+				}
+				return pal.accent.rgba(1)
+			}
+			if pOut >= 0.88 {
+				if border {
+					return pal.ok.rgba(0.55)
+				}
+				return pal.ok.rgba(1)
+			}
+			if border {
+				return pal.border
+			}
+			return pal.base.rgba(0.28)
 		}
 
 		nodeW := float32(174)
 		if compact {
 			nodeW = 124
 		}
-		nx := sixOrbitCoords[idx][0]*w - nodeW*0.5
-		ny := sixOrbitCoords[idx][1]*h - 32
-		sat := ui.Column(c.Key(fmt.Sprintf("sat-%d", idx))).Absolute().Left(nx).Top(ny).Width(nodeW).
-			Padding(12, 16).Radius(10).Background(pal.glassHi).Border(1.2, bdr).Gap(5).
+		nx := func() float32 { return sixOrbitCoords[idx][0]*size.Get().Width - nodeW*0.5 }
+		ny := func() float32 { return sixOrbitCoords[idx][1]*size.Get().Height - 32 }
+
+		sat := ui.ButtonBase().Key(fmt.Sprintf("sat-%d", idx)).Style(s.Direction(s.Vertical), s.Position(s.Absolute), s.Left(nx), s.Top(ny), s.Width(nodeW), s.Padding(12, 16), s.Radius(10), s.Background(pal.glassHi), s.BorderWidth(1.2), s.BorderColor(func() s.Color { return signalColor(true) }), s.Gap(5)).
 			Role(ui.RoleButton).Label(nd[0])
 		sat.Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, nd[0]).FontSize(14).TextColor(pal.catFg.rgba(0.96)).NoWrap()
-				ui.Spacer(c)
-				ui.Box(c).Size(7, 7).Radius(1.5).Background(led).AccessHidden(true)
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+
+				ui.Text(nd[0]).Style(s.FontSize(14), s.TextColor(pal.catFg.rgba(0.96)), s.NoWrap(true))
+				ui.Spacer()
+
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(1.5), s.Background(func() s.Color { return signalColor(false) })).AccessHidden(true)
 			})
-			ui.Text(c, nd[1]).Font("monospace").FontSize(11).TextColor(p.textMuted).NoWrap()
+
+			ui.Text(nd[1]).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted), s.NoWrap(true))
 		})
-		if sat.Clicked() {
+
+		sat.OnClick(func() {
 			st.sixSender = idx
-			st.sixWaveAt = now
-			st.rippleAt = now
+			st.sixWaveAt = ui.Current().Now()
+			st.rippleAt = st.sixWaveAt
 			st.rippleOrigin = ui.Point{X: sixOrbitCoords[idx][0], Y: sixOrbitCoords[idx][1]}
-		}
+			st.changed()
+		})
 	}
 }
 
 // Page 3: Full-bleed code backdrop + Quick Panel structured token search (#tag @device /ext) -> Enter paste.
-func renderWelcomePageQuickPanel(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, now time.Time, reduced bool, tr func(string) string, compact bool, topPad float32) {
-	t := st.qpTime(now, reduced)
-	step := 0
-	switch {
-	case t >= 3.7:
-		step = 2
-	case t >= 2.4:
-		step = 1
+func renderWelcomePageQuickPanel(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, clock func() welcomeFrame, tr func(string) string, compact bool, topPad float32) {
+	sample := func(f welcomeFrame) float64 { return st.qpTime(f.now, f.reduced) }
+	stepAt := func() int {
+		t := sample(clock())
+		switch {
+		case t >= 3.7:
+			return 2
+		case t >= 2.4:
+			return 1
+		default:
+			return 0
+		}
 	}
 
-	renderWelcomeHeading(c, k, "04 · QUICK PANEL", tr("Quick Panel，追求高效"), pal.accent, topPad, compact)
+	renderWelcomeHeading(k, "04 · QUICK PANEL", tr("Quick Panel，追求高效"), pal.accent, topPad, compact)
 	if !compact {
-		renderModeChips(c, pal, []string{"# " + tr("标签"), "@ " + tr("设备"), "/ " + tr("后缀")}, step, pal.accent, topPad, func(idx int) {
+		renderModeChips(pal, []string{"# " + tr("标签"), "@ " + tr("设备"), "/ " + tr("后缀")}, stepAt, pal.accent, topPad, func(idx int) {
 			offsets := [3]float64{1.3, 2.6, 3.9}
-			st.pageAt = now
+			st.pageAt = ui.Current().Now()
 			st.qpOffset = offsets[idx]
+			st.changed()
 		})
 	}
 
-	renderQuickPanelCodeBackdrop(c, p, pal, t, topPad)
+	animatedContent(clock, sample, []float64{0.12, 0.35, 0.50, 1.15, 1.50, 2.45, 2.8, 3.70, 4.05, 4.95, 5.35, 5.38, 6.45}, func(t float64) {
 
-	// Floating Quick Panel modal open from 0.35s to 5.35s.
-	if t >= 0.35 && t < 5.35 {
-		hasTag := t >= 1.15
-		hasDev := t >= 2.45
-		hasExt := t >= 3.70
-		renderQuickPanelTokenModal(c, p, pal, tr, hasTag, hasDev, hasExt, compact)
-	}
+		renderQuickPanelCodeBackdrop(p, pal, t, topPad)
 
-	// Bottom-right keycap indicator synced to each token & Enter paste.
-	kLabel, kDown := "⌥ V", t > 0.12 && t < 0.50
-	kCol := pal.accent
-	switch {
-	case t >= 4.95:
-		kLabel = "Enter ↵"
-		kDown = t >= 4.95 && t < 5.35
-		kCol = pal.ok
-	case t >= 3.70:
-		kLabel = "/json"
-		kDown = t < 4.05
-		kCol = pal.ok
-	case t >= 2.45:
-		kLabel = "@MacBook"
-		kDown = t < 2.80
-		kCol = pal.cyan
-	case t >= 1.15:
-		kLabel = "#" + tr("配置")
-		kDown = t < 1.50
-		kCol = pal.purple
-	}
-	kBg, kFg, kBdr := pal.glassHi, pal.catFg.rgba(0.95), kCol.rgba(0.55)
-	if kDown {
-		kBg, kFg, kBdr = kCol.rgba(0.95), ui.RGB(255, 255, 255), kCol.rgba(1)
-	}
-	ui.Row(c.Key("qp-keycap")).Absolute().Right(52).Bottom(106).Height(38).PaddingX(16).Radius(8).
-		Background(kBg).Border(1.3, kBdr).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, kLabel).Font("monospace").FontSize(13).TextColor(kFg).NoWrap()
+		// Floating Quick Panel modal open from 0.35s to 5.35s.
+		if t >= 0.35 && t < 5.35 {
+			hasTag := t >= 1.15
+			hasDev := t >= 2.45
+			hasExt := t >= 3.70
+			renderQuickPanelTokenModal(p, pal, tr, hasTag, hasDev, hasExt, compact)
+		}
+
+		// Bottom-right keycap indicator synced to each token & Enter paste.
+		kLabel, kDown := "⌥ V", t > 0.12 && t < 0.50
+		kCol := pal.accent
+		switch {
+		case t >= 4.95:
+			kLabel = "Enter ↵"
+			kDown = t >= 4.95 && t < 5.35
+			kCol = pal.ok
+		case t >= 3.70:
+			kLabel = "/json"
+			kDown = t < 4.05
+			kCol = pal.ok
+		case t >= 2.45:
+			kLabel = "@MacBook"
+			kDown = t < 2.80
+			kCol = pal.cyan
+		case t >= 1.15:
+			kLabel = "#" + tr("配置")
+			kDown = t < 1.50
+			kCol = pal.purple
+		}
+		kBg, kFg, kBdr := pal.glassHi, pal.catFg.rgba(0.95), kCol.rgba(0.55)
+		if kDown {
+			kBg, kFg, kBdr = kCol.rgba(0.95), s.RGB(255, 255, 255), kCol.rgba(1)
+		}
+
+		ui.Row().Key("qp-keycap").Style(s.Position(s.Absolute), s.Right(52), s.Bottom(106), s.Height(38), s.Padding(0, 16, 0, 16), s.Radius(8), s.Background(kBg), s.BorderWidth(1.3), s.BorderColor(kBdr), s.Align(s.Center)).Children(func() {
+
+			ui.Text(kLabel).Style(s.Font("monospace"), s.FontSize(13), s.TextColor(kFg), s.NoWrap(true))
+		})
 	})
 }
 
-func renderQuickPanelSearchBar(c *ui.Context, p setupColors, pal welcomePixelPalette, tr func(string) string, hasTag, hasDev, hasExt bool) {
-	ui.Row(c.Key("qp-inp")).FillWidth().Height(40).PaddingX(12).Radius(8).
-		Background(pal.bg).Border(1.2, pal.accent.rgba(0.55)).AlignItems(ui.Center).Gap(7).Children(func() {
+func renderQuickPanelSearchBar(p setupColors, pal welcomePixelPalette, tr func(string) string, hasTag, hasDev, hasExt bool) {
+
+	ui.Row().Key("qp-inp").Style(s.Width(s.Fill), s.Height(40), s.Padding(0, 12, 0, 12), s.Radius(8), s.Background(pal.bg), s.BorderWidth(1.2), s.BorderColor(pal.accent.rgba(0.55)), s.Align(s.Center), s.Gap(7)).Children(func() {
 		if hasTag {
-			renderTokenChip(c.Key("tok-tag"), pal.purple, "#"+tr("配置"))
+
+			renderTokenChip(pal.purple, "#"+tr("配置"))
 		}
 		if hasDev {
-			renderTokenChip(c.Key("tok-dev"), pal.cyan, "@MacBook")
+
+			renderTokenChip(pal.cyan, "@MacBook")
 		}
 		if hasExt {
-			renderTokenChip(c.Key("tok-ext"), pal.ok, "/json")
+
+			renderTokenChip(pal.ok, "/json")
 		}
 		if !hasTag && !hasDev && !hasExt {
-			ui.Text(c, "#"+tr("标签")+"  @"+tr("设备")+"  /"+tr("后缀")).Font("monospace").FontSize(12).TextColor(p.textMuted).NoWrap()
+
+			ui.Text("#"+tr("标签")+"  @"+tr("设备")+"  /"+tr("后缀")).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(p.textMuted), s.NoWrap(true))
 		}
-		ui.Box(c.Key("qp-inp-caret")).Width(6).Height(15).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
+		ui.Box().Key("qp-inp-caret").Style(s.Width(6), s.Height(15)).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
 			a := float32(0.92)
 			if !pt.Preferences().ReduceMotion && (pt.Now().UnixMilli()/420)%2 == 1 {
 				a = 0.16
 			}
 			pt.Fill(rc, pal.accent.rgba(a), 1)
 		})
-		ui.Spacer(c)
-		ui.Text(c, "ESC").Font("monospace").FontSize(10.5).TextColor(p.textMuted)
+		ui.Spacer()
+
+		ui.Text("ESC").Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(p.textMuted))
 	})
 }
 
-func renderQuickPanelTokenModal(c *ui.Context, p setupColors, pal welcomePixelPalette, tr func(string) string, hasTag, hasDev, hasExt, compact bool) {
+func renderQuickPanelTokenModal(p setupColors, pal welcomePixelPalette, tr func(string) string, hasTag, hasDev, hasExt, compact bool) {
 	modalW := float32(520)
 	if compact {
 		modalW = 360
 	}
-	ui.Box(c.Key("qp-center")).Absolute().Left(0).Right(0).Top(50).Bottom(50).Center().PassThrough().Children(func() {
-		ui.Column(c.Key("qp-modal")).Width(modalW).Padding(14).Radius(13).
-			Background(pal.glassHi).Border(1.2, pal.borderHi).Gap(8).Children(func() {
-			renderQuickPanelSearchBar(c, p, pal, tr, hasTag, hasDev, hasExt)
-			renderQPRow(c.Key("qpr0"), pal, "prod-gateway.json", "#"+tr("配置")+" · @MacBook · /json", hasTag || hasDev || hasExt)
+	ui.Box().Key("qp-center").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(50), s.Bottom(50), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+
+		ui.Column().Key("qp-modal").Style(s.Width(modalW), s.Padding(14), s.Radius(13), s.Background(pal.glassHi), s.BorderWidth(1.2), s.BorderColor(pal.borderHi), s.Gap(8)).Children(func() {
+			renderQuickPanelSearchBar(p, pal, tr, hasTag, hasDev, hasExt)
+
+			renderQPRow(pal, "prod-gateway.json", "#"+tr("配置")+" · @MacBook · /json", hasTag || hasDev || hasExt)
 			if !hasTag {
-				renderQPRow(c.Key("qpr1"), pal, "launch-banner.png", "#"+tr("设计")+" · @iPhone · /png", false)
-				renderQPRow(c.Key("qpr2"), pal, "api-client.ts", "#"+tr("代码")+" · @MacBook · /ts", false)
+
+				renderQPRow(pal, "launch-banner.png", "#"+tr("设计")+" · @iPhone · /png", false)
+
+				renderQPRow(pal, "api-client.ts", "#"+tr("代码")+" · @MacBook · /ts", false)
 			}
 			if !hasDev && !hasExt {
-				renderQPRow(c.Key("qpr3"), pal, "deploy-notes.md", "#"+tr("配置")+" · @iPhone · /md", false)
+
+				renderQPRow(pal, "deploy-notes.md", "#"+tr("配置")+" · @iPhone · /md", false)
 			}
 		})
 	})
 }
 
-func renderTokenChip(c *ui.Context, col welcomeRGB, label string) {
-	ui.Row(c).Height(24).PaddingX(8).Radius(5).Background(col.rgba(0.18)).Border(1, col.rgba(0.55)).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).Font("monospace").FontSize(12).TextColor(col.rgba(1)).NoWrap()
+func renderTokenChip(col welcomeRGB, label string) {
+
+	ui.Row().Style(s.Height(24), s.Padding(0, 8, 0, 8), s.Radius(5), s.Background(col.rgba(0.18)), s.BorderWidth(1), s.BorderColor(col.rgba(0.55)), s.Align(s.Center)).Children(func() {
+
+		ui.Text(label).Style(s.Font("monospace"), s.FontSize(12), s.TextColor(col.rgba(1)), s.NoWrap(true))
 	})
 }
 
-func renderQuickPanelCodeBackdrop(c *ui.Context, p setupColors, pal welcomePixelPalette, t float64, topPad float32) {
+func renderQuickPanelCodeBackdrop(p setupColors, pal welcomePixelPalette, t float64, topPad float32) {
 	pasted := t >= 5.38
 	flash := pasted && t < 6.45
-	ui.Column(c.Key("qp-bg-code")).Absolute().Left(56).Top(topPad + 128).Gap(16).PassThrough().Children(func() {
-		ui.Text(c, "// workspace/deploy.ts").Font("monospace").FontSize(18).TextColor(p.textMuted.Alpha(0.55))
-		ui.Text(c, `import { loadConfig } from "@unic/core";`).Font("monospace").FontSize(18).TextColor(p.textMuted.Alpha(0.55))
-		ui.Row(c.Key("qp-active-line")).AlignItems(ui.Center).Gap(0).Children(func() {
-			ui.Text(c, `const config = "`).Font("monospace").FontSize(21).TextColor(pal.catFg.rgba(0.92)).NoWrap()
+	ui.Column().Key("qp-bg-code").Style(s.Position(s.Absolute), s.Left(56), s.Top(topPad+128), s.Gap(16)).PassThrough(true).Children(func() {
+
+		ui.Text("// workspace/deploy.ts").Style(s.Font("monospace"), s.FontSize(18), s.TextColor(p.textMuted.Alpha(0.55)))
+
+		ui.Text(`import { loadConfig } from "@unic/core";`).Style(s.Font("monospace"), s.FontSize(18), s.TextColor(p.textMuted.Alpha(0.55)))
+		ui.Row().Key("qp-active-line").Style(s.Align(s.Center), s.Gap(0)).Children(func() {
+
+			ui.Text(`const config = "`).Style(s.Font("monospace"), s.FontSize(21), s.TextColor(pal.catFg.rgba(0.92)), s.NoWrap(true))
 			if pasted {
 				bgA := float32(0.14)
-				bdrCol := ui.Transparent
+				bdrCol := s.Transparent
 				if flash {
 					bgA = 0.24
 					bdrCol = pal.ok.rgba(0.55)
 				}
-				ui.Row(c.Key("qp-pasted-pill")).Padding(3, 9).Radius(6).Background(pal.ok.rgba(bgA)).Border(1, bdrCol).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "prod-gateway.json").Font("monospace").FontSize(21).TextColor(pal.ok.rgba(0.98)).NoWrap()
+
+				ui.Row().Key("qp-pasted-pill").Style(s.Padding(3, 9), s.Radius(6), s.Background(pal.ok.rgba(bgA)), s.BorderWidth(1), s.BorderColor(bdrCol), s.Align(s.Center)).Children(func() {
+
+					ui.Text("prod-gateway.json").Style(s.Font("monospace"), s.FontSize(21), s.TextColor(pal.ok.rgba(0.98)), s.NoWrap(true))
 				})
 			}
-			ui.Box(c.Key("qp-code-caret")).Width(9).Height(22).Margin(0, 3, 0, 3).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
+			ui.Box().Key("qp-code-caret").Style(s.Width(9), s.Height(22), s.Margin(0, 3, 0, 3)).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
 				a := float32(0.92)
 				if !pt.Preferences().ReduceMotion && (pt.Now().UnixMilli()/430)%2 == 1 {
 					a = 0.16
 				}
 				pt.Fill(rc, pal.accent.rgba(a), 1.5)
+				if !pt.Preferences().ReduceMotion {
+					pt.RepaintNext()
+				}
 			})
-			ui.Text(c, `";`).Font("monospace").FontSize(21).TextColor(pal.catFg.rgba(0.92)).NoWrap()
+
+			ui.Text(`";`).Style(s.Font("monospace"), s.FontSize(21), s.TextColor(pal.catFg.rgba(0.92)), s.NoWrap(true))
 		})
-		ui.Text(c, "await loadConfig(config);").Font("monospace").FontSize(18).TextColor(p.textMuted.Alpha(0.55))
+
+		ui.Text("await loadConfig(config);").Style(s.Font("monospace"), s.FontSize(18), s.TextColor(p.textMuted.Alpha(0.55)))
 	})
 }
 
-func renderQPRow(c *ui.Context, pal welcomePixelPalette, label, meta string, sel bool) {
-	bg := ui.Transparent
-	bdr := ui.Transparent
+func renderQPRow(pal welcomePixelPalette, label, meta string, sel bool) {
+	bg := s.Transparent
+	bdr := s.Transparent
 	fg := pal.catFg.rgba(0.75)
 	if sel {
 		bg = pal.accent.rgba(0.18)
 		bdr = pal.accent.rgba(0.45)
 		fg = pal.catFg.rgba(1)
 	}
-	ui.Row(c).FillWidth().Height(38).PaddingX(12).Radius(7).Background(bg).Border(1, bdr).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).Font("monospace").FontSize(13).TextColor(fg).NoWrap()
-		ui.Spacer(c)
-		ui.Text(c, meta).Font("monospace").FontSize(11).TextColor(pal.accent.rgba(0.9))
+	ui.Row().Style(s.Width(s.Fill), s.Height(38), s.Padding(0, 12, 0, 12), s.Radius(7), s.Background(bg), s.BorderWidth(1), s.BorderColor(bdr), s.Align(s.Center)).Children(func() {
+
+		ui.Text(label).Style(s.Font("monospace"), s.FontSize(13), s.TextColor(fg), s.NoWrap(true))
+		ui.Spacer()
+
+		ui.Text(meta).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.accent.rgba(0.9)))
 	})
 }
 
@@ -748,68 +905,86 @@ func buildStackDeck(pushed, rotations, popped int) (remaining, popOrder []int) {
 	return remaining, popOrder
 }
 
-func renderStackKeycap(c *ui.Context, pal welcomePixelPalette, st *welcomeTourState, now time.Time, t float64, step int, stackCenterX, stackBaseY float32) {
-	kLabel, kDown := "⌘ C", (t >= 0.30 && t < 0.65) || (t >= 1.20 && t < 1.55) || (t >= 2.10 && t < 2.45)
-	kCol := pal.accent
-	switch step {
-	case 1:
-		kLabel = "⇧ →"
-		kDown = (t >= 3.50 && t < 3.90) || (t >= 4.60 && t < 5.00)
-		kCol = pal.cyan
-	case 2:
-		kLabel = "⌘ V"
-		kDown = (t >= 5.90 && t < 6.25) || (t >= 6.90 && t < 7.25) || (t >= 7.90 && t < 8.25)
-		kCol = pal.ok
+func renderStackKeycap(pal welcomePixelPalette, st *welcomeTourState, sample func() float64, stepAt func(float64) int) {
+	size := ui.Current().Size()
+	type keycap struct {
+		label          string
+		bg, fg, border s.Color
 	}
-	kBg, kFg, kBdr := pal.glassHi, pal.catFg.rgba(0.96), kCol.rgba(0.55)
-	if kDown {
-		kBg, kFg, kBdr = kCol.rgba(0.95), ui.RGB(255, 255, 255), kCol.rgba(1)
+	state := func() keycap {
+		t := sample()
+		step := stepAt(t)
+		kLabel, kDown := "⌘ C", (t >= 0.30 && t < 0.65) || (t >= 1.20 && t < 1.55) || (t >= 2.10 && t < 2.45)
+		kCol := pal.accent
+		switch step {
+		case 1:
+			kLabel = "⇧ →"
+			kDown = (t >= 3.50 && t < 3.90) || (t >= 4.60 && t < 5.00)
+			kCol = pal.cyan
+		case 2:
+			kLabel = "⌘ V"
+			kDown = (t >= 5.90 && t < 6.25) || (t >= 6.90 && t < 7.25) || (t >= 7.90 && t < 8.25)
+			kCol = pal.ok
+		}
+		kBg, kFg, kBdr := pal.glassHi, pal.catFg.rgba(0.96), kCol.rgba(0.55)
+		if kDown {
+			kBg, kFg, kBdr = kCol.rgba(0.95), s.RGB(255, 255, 255), kCol.rgba(1)
+		}
+
+		return keycap{kLabel, kBg, kFg, kBdr}
 	}
-	keyBtn := ui.Row(c.Key("stack-keycap")).Absolute().Left(stackCenterX-54).Top(stackBaseY).Height(38).PaddingX(18).Radius(8).
-		Background(kBg).Border(1.4, kBdr).AlignItems(ui.Center).Gap(8).
-		Role(ui.RoleButton).Label(kLabel)
+	label := func() string { return state().label }
+	keyBtn := ui.ButtonBase().Key("stack-keycap").Label(label).Style(
+		s.Direction(s.Horizontal), s.Position(s.Absolute),
+		s.Left(func() float32 { return size.Get().Width*0.5 - 54 }),
+		s.Top(func() float32 { return size.Get().Height - 150 }),
+		s.Height(38), s.Padding(0, 18, 0, 18), s.Radius(8),
+		s.Background(func() s.Color { return state().bg }),
+		s.BorderWidth(1.4), s.BorderColor(func() s.Color { return state().border }),
+		s.Align(s.Center), s.Gap(8),
+	)
 	keyBtn.Children(func() {
-		ui.Text(c, kLabel).Font("monospace").FontSize(13.5).TextColor(kFg).NoWrap()
+		ui.Text(label).Style(s.Font("monospace"), s.FontSize(13.5), s.TextColor(func() s.Color { return state().fg }), s.NoWrap(true))
 	})
-	if keyBtn.Clicked() {
+
+	keyBtn.OnClick(func() {
 		st.stackRotExtra = (st.stackRotExtra + 1) % 3
-		st.rippleAt = now
+		st.rippleAt = ui.Current().Now()
 		st.rippleOrigin = ui.Point{X: 0.33, Y: 0.54}
-	}
+		st.changed()
+	})
 }
 
 // Page 4: 3-Act Floating Stack demo:
 //  1. Copy 3 items to build a 3D stacked card deck
 //  2. Press Shift+Right (⇧ →) to cycle which card sits on top (changing pop order)
 //  3. Paste (⌘V) in the newly chosen order onto the right-hand targets
-func renderWelcomePageStack(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, now time.Time, reduced bool, tr func(string) string, compact bool, topPad float32) {
-	t := st.stackTime(now, reduced)
-	step := 0
-	if t >= 5.8 {
-		step = 2
-	} else if t >= 3.2 {
-		step = 1
+func renderWelcomePageStack(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, frame func() welcomeFrame, tr func(string) string, compact bool, topPad float32) {
+	sample := func(f welcomeFrame) float64 { return st.stackTime(f.now, f.reduced) }
+	stepAt := func(t float64) int {
+		if t >= 5.8 {
+			return 2
+		}
+		if t >= 3.2 {
+			return 1
+		}
+		return 0
 	}
+	c := ui.Current()
 
-	renderWelcomeHeading(c, k, "05 · STACK MODE", tr("悬浮模式，复制堆叠粘贴出栈"), pal.cyan, topPad, compact)
+	renderWelcomeHeading(k, "05 · STACK MODE", tr("悬浮模式，复制堆叠粘贴出栈"), pal.cyan, topPad, compact)
 	if !compact {
-		renderModeChips(c, pal, []string{tr("复制堆叠"), "⇧→ " + tr("切换顺序"), tr("粘贴出栈")}, step, pal.cyan, topPad, func(idx int) {
+		renderModeChips(pal, []string{tr("复制堆叠"), "⇧→ " + tr("切换顺序"), tr("粘贴出栈")}, func() int { return stepAt(sample(frame())) }, pal.cyan, topPad, func(idx int) {
 			offsets := [3]float64{0.1, 3.3, 5.85}
-			st.pageAt = now
+			st.pageAt = ui.Current().Now()
 			st.stackOffset = offsets[idx]
+			st.changed()
 		})
 	}
 
-	pushed, rotations, popped := stackTimeline(t, st.stackRotExtra)
 	vals := [3]string{"Alex Chen", "alex@unic.app", "UC-2048"}
 	tags := [3]string{"#1", "#2", "#3"}
 
-	remaining, popOrder := buildStackDeck(pushed, rotations, popped)
-
-	w, h := st.rootBounds.W, st.rootBounds.H
-	if w <= 0 {
-		w, h = 1100, 720
-	}
 	cardW := float32(230)
 	srcW := float32(210)
 	dstW := float32(252)
@@ -820,84 +995,111 @@ func renderWelcomePageStack(c *ui.Context, k desktopkit.Kit, p setupColors, pal 
 		dstW = 164
 		marginX = 24
 	}
-	rowYs := [3]float32{h * 0.40, h * 0.54, h * 0.68}
-
-	// Left-hand source items (where the cursor copies each card from!).
-	for i := range 3 {
-		copied := i < pushed
-		bg, bdr := pal.glass, pal.border
-		if copied {
-			bg, bdr = pal.accent.rgba(0.14), pal.accent.rgba(0.50)
+	// The deck changes only on copy, rotation and paste cues.
+	type deckState struct{ pushed, rotations, popped int }
+	ui.DynamicOn(func() deckState {
+		pushed, rotations, popped := stackTimeline(sample(frame()), st.stackRotExtra)
+		return deckState{pushed, rotations, popped}
+	}, func(d deckState) {
+		pushed, popped := d.pushed, d.popped
+		remaining, popOrder := buildStackDeck(d.pushed, d.rotations, d.popped)
+		rowY := func(i int, offset float32) func() float32 {
+			return func() float32 {
+				return c.Size().Get().Height*[3]float32{.40, .54, .68}[i] + offset
+			}
 		}
-		ui.Row(c.Key(fmt.Sprintf("fs-%d", i))).Absolute().Left(marginX).Top(rowYs[i]-21).Width(srcW).
-			Height(42).PaddingX(14).Radius(9).Background(bg).Border(1.2, bdr).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Text(c, vals[i]).Font("monospace").FontSize(13.5).TextColor(pal.catFg.rgba(0.95)).NoWrap()
-			ui.Spacer(c)
-			ui.Text(c, tags[i]).Font("monospace").FontSize(10.5).TextColor(p.textMuted).NoWrap()
-		})
-	}
 
-	// Right-hand paste target lines (cursor moves directly onto each line to paste!).
-	for i := range 3 {
-		filled := i < popped && i < len(popOrder)
-		lineCol, txt, txtCol, tagTxt, tagCol := pal.borderHi, "…", p.textMuted, fmt.Sprintf("0%d", i+1), p.textMuted
-		if filled {
-			cardIdx := popOrder[i]
-			lineCol, txt, txtCol, tagTxt, tagCol = pal.ok.rgba(0.90), vals[cardIdx], pal.catFg.rgba(0.96), tags[cardIdx]+" ✓", pal.ok.rgba(0.95)
-		}
-		ui.Column(c.Key(fmt.Sprintf("fd-%d", i))).Absolute().Right(marginX).Top(rowYs[i] - 18).Width(dstW).Gap(6).Children(func() {
-			ui.Row(c).FillWidth().Children(func() {
-				ui.Text(c, txt).Font("monospace").FontSize(14).TextColor(txtCol).NoWrap()
-				ui.Spacer(c)
-				ui.Text(c, tagTxt).Font("monospace").FontSize(11).TextColor(tagCol).NoWrap()
+		// Left-hand source items (where the cursor copies each card from!).
+		for i := range 3 {
+			copied := i < pushed
+			bg, bdr := pal.glass, pal.border
+			if copied {
+				bg, bdr = pal.accent.rgba(0.14), pal.accent.rgba(0.50)
+			}
+
+			ui.Row().Key(fmt.Sprintf("fs-%d", i)).Style(s.Position(s.Absolute), s.Left(marginX), s.Top(rowY(i, -21)), s.Width(srcW), s.Height(42), s.Padding(0, 14, 0, 14), s.Radius(9), s.Background(bg), s.BorderWidth(1.2), s.BorderColor(bdr), s.Align(s.Center), s.Gap(8)).Children(func() {
+
+				ui.Text(vals[i]).Style(s.Font("monospace"), s.FontSize(13.5), s.TextColor(pal.catFg.rgba(0.95)), s.NoWrap(true))
+				ui.Spacer()
+
+				ui.Text(tags[i]).Style(s.Font("monospace"), s.FontSize(10.5), s.TextColor(p.textMuted), s.NoWrap(true))
 			})
-			ui.Box(c).FillWidth().Height(2.5).Background(lineCol).AccessHidden(true)
-		})
-	}
-
-	// Trailing 3D-layered card stack: follows cursor smoothly and flips to left-of-cursor when pasting on the right!
-	cx, cy := st.stackCursorPos(ui.Rect{W: w, H: h}, now, reduced)
-	stackLeft := cx + 26
-	if cx > w*0.58 {
-		stackLeft = cx - cardW - 26
-	}
-	stackLeft = min(max(stackLeft, marginX), w-marginX-cardW)
-	stackTop := min(max(cy+14, topPad+112), h-196)
-
-	for layer, cardIdx := range remaining {
-		isTop := layer == len(remaining)-1
-		depthFromTop := len(remaining) - 1 - layer
-		lx := stackLeft - float32(depthFromTop)*10
-		ly := stackTop - float32(depthFromTop)*18
-		bdr, bg := pal.borderHi, pal.glass
-		if isTop {
-			bdr, bg = pal.cyan.rgba(0.78), pal.glassHi
 		}
-		ui.Column(c.Key(fmt.Sprintf("stack-card-%d", cardIdx))).Absolute().Left(max(24, lx)).Top(ly).Width(cardW).
-			Padding(13, 16).Radius(11).Background(bg).Border(1.4, bdr).Gap(5).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, tags[cardIdx]).Font("monospace").FontSize(11).TextColor(pal.cyan.rgba(0.95)).NoWrap()
-				ui.Spacer(c)
-				if isTop {
-					ui.Text(c, "TOP · NEXT").Font("monospace").FontSize(10).TextColor(pal.cyan.rgba(1)).NoWrap()
-				}
-			})
-			ui.Text(c, vals[cardIdx]).Font("monospace").FontSize(14.5).TextColor(pal.catFg.rgba(0.98)).NoWrap()
-		})
-	}
 
-	renderStackKeycap(c, pal, st, now, t, step, w*0.50, h-150)
+		// Right-hand paste target lines (cursor moves directly onto each line to paste!).
+		for i := range 3 {
+			filled := i < popped && i < len(popOrder)
+			lineCol, txt, txtCol, tagTxt, tagCol := pal.borderHi, "…", p.textMuted, fmt.Sprintf("0%d", i+1), p.textMuted
+			if filled {
+				cardIdx := popOrder[i]
+				lineCol, txt, txtCol, tagTxt, tagCol = pal.ok.rgba(0.90), vals[cardIdx], pal.catFg.rgba(0.96), tags[cardIdx]+" ✓", pal.ok.rgba(0.95)
+			}
+
+			ui.Column().Key(fmt.Sprintf("fd-%d", i)).Style(s.Position(s.Absolute), s.Right(marginX), s.Top(rowY(i, -18)), s.Width(dstW), s.Gap(6)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill)).Children(func() {
+
+					ui.Text(txt).Style(s.Font("monospace"), s.FontSize(14), s.TextColor(txtCol), s.NoWrap(true))
+					ui.Spacer()
+
+					ui.Text(tagTxt).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(tagCol), s.NoWrap(true))
+				})
+
+				ui.Box().Style(s.Width(s.Fill), s.Height(2.5), s.Background(lineCol)).AccessHidden(true)
+			})
+		}
+
+		// Trailing 3D-layered card stack: follows cursor smoothly and flips to left-of-cursor when pasting on the right!
+		cursor := func() (float32, float32) {
+			f := frame()
+			size := c.Size().Get()
+			w, h := size.Width, size.Height
+			cx, cy := st.stackCursorPos(ui.Rect{W: w, H: h}, f.now, f.reduced)
+			stackLeft := cx + 26
+			if cx > w*0.58 {
+				stackLeft = cx - cardW - 26
+			}
+			return min(max(stackLeft, marginX), w-marginX-cardW), min(max(cy+14, topPad+112), h-196)
+		}
+
+		for layer, cardIdx := range remaining {
+			isTop := layer == len(remaining)-1
+			depthFromTop := len(remaining) - 1 - layer
+			lx := func() float32 {
+				x, _ := cursor()
+				return max(24, x-float32(depthFromTop)*10)
+			}
+			ly := func() float32 {
+				_, y := cursor()
+				return y - float32(depthFromTop)*18
+			}
+			bdr, bg := pal.borderHi, pal.glass
+			if isTop {
+				bdr, bg = pal.cyan.rgba(0.78), pal.glassHi
+			}
+
+			ui.Column().Key(fmt.Sprintf("stack-card-%d", cardIdx)).Style(s.Position(s.Absolute), s.Left(lx), s.Top(ly), s.Width(cardW), s.Padding(13, 16), s.Radius(11), s.Background(bg), s.BorderWidth(1.4), s.BorderColor(bdr), s.Gap(5)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+
+					ui.Text(tags[cardIdx]).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(pal.cyan.rgba(0.95)), s.NoWrap(true))
+					ui.Spacer()
+					if isTop {
+
+						ui.Text("TOP · NEXT").Style(s.Font("monospace"), s.FontSize(10), s.TextColor(pal.cyan.rgba(1)), s.NoWrap(true))
+					}
+				})
+
+				ui.Text(vals[cardIdx]).Style(s.Font("monospace"), s.FontSize(14.5), s.TextColor(pal.catFg.rgba(0.98)), s.NoWrap(true))
+			})
+		}
+
+	})
+	renderStackKeycap(pal, st, func() float64 { return sample(frame()) }, stepAt)
 }
 
 // Page 5: Plugin Marketplace constellation magnetically docking into your Personalized Clipboard.
-func renderWelcomePagePlugins(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, now time.Time, reduced bool, tr func(string) string, compact bool, topPad float32) {
-	pt := st.pluginTime(now, reduced)
-	renderWelcomeHeading(c, k, "06 · PLUGIN MARKETPLACE", tr("插件系统，定制剪贴板"), pal.purple, topPad, compact)
-
-	w, h := st.rootBounds.W, st.rootBounds.H
-	if w <= 0 {
-		w, h = 1100, 720
-	}
+func renderWelcomePagePlugins(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, clock func() welcomeFrame, tr func(string) string, compact bool, topPad float32) {
+	size := ui.Current().Size()
+	renderWelcomeHeading(k, "06 · PLUGIN MARKETPLACE", tr("插件系统，定制剪贴板"), pal.purple, topPad, compact)
 
 	type marketPlugin struct {
 		name, runtime, raw, out string
@@ -930,99 +1132,134 @@ func renderWelcomePagePlugins(c *ui.Context, k desktopkit.Kit, p setupColors, pa
 	}
 
 	// Left-center: Living Personalized Clipboard core that mutates as plugins dock in.
-	active := plugins[st.pluginIdx]
-	activeCol := pal.pluginColor(st.pluginIdx)
-	docked := pt >= 1.0
-	bodyText := active.raw
-	bodyCol := p.textSub
-	statusTag := "RAW"
-	statusCol := p.textMuted
-	if docked {
-		bodyText = active.out
-		bodyCol = pal.catFg.rgba(0.98)
-		statusTag = tr("已装配") + " · " + active.name
-		statusCol = activeCol.rgba(0.98)
+	type dock struct {
+		plugin int
+		ready  bool
 	}
+	ui.DynamicOn(func() dock {
+		f := clock()
+		return dock{st.pluginIdx, st.pluginTime(f.now, f.reduced) >= 1.0}
+	}, func(d dock) {
+		active := plugins[d.plugin]
+		activeCol := pal.pluginColor(d.plugin)
+		docked := d.ready
+		bodyText := active.raw
+		bodyCol := p.textSub
+		statusTag := "RAW"
+		statusCol := p.textMuted
+		if docked {
+			bodyText = active.out
+			bodyCol = pal.catFg.rgba(0.98)
+			statusTag = tr("已装配") + " · " + active.name
+			statusCol = activeCol.rgba(0.98)
+		}
 
-	clipW := min(max(w*0.38, 340), 440)
-	clipLeft := w*0.41 - clipW
-	clipTop := h*0.56 - 84
-	ui.Column(c.Key("personal-clipboard")).Absolute().Left(max(44, clipLeft)).Top(clipTop).Width(clipW).
-		Padding(20, 22).Radius(13).Background(pal.glassHi).Border(1.4, activeCol.rgba(0.60)).Gap(14).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Text(c, tr("你的剪贴板")).FontSize(14).TextColor(pal.catFg.rgba(0.95)).NoWrap()
-			ui.Spacer(c)
-			ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-				for i := range 4 {
-					ledA := float32(0.22)
-					if i == st.pluginIdx {
-						ledA = 1
+		clipW := func() float32 { return min(max(size.Get().Width*0.38, 340), 440) }
+		clipLeft := func() float32 { return max(44, size.Get().Width*0.41-clipW()) }
+		clipTop := func() float32 { return size.Get().Height*0.56 - 84 }
+
+		ui.Column().Key("personal-clipboard").Style(s.Position(s.Absolute), s.Left(clipLeft), s.Top(clipTop), s.Width(clipW), s.Padding(20, 22), s.Radius(13), s.Background(pal.glassHi), s.BorderWidth(1.4), s.BorderColor(activeCol.rgba(0.60)), s.Gap(14)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6)).Children(func() {
+
+				ui.Text(tr("你的剪贴板")).Style(s.FontSize(14), s.TextColor(pal.catFg.rgba(0.95)), s.NoWrap(true))
+				ui.Spacer()
+				ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {
+					for i := range 4 {
+						ledA := float32(0.22)
+						if i == d.plugin {
+							ledA = 1
+						}
+
+						ui.Box().Style(s.Width(7), s.Height(7), s.Radius(1.5), s.Background(pal.pluginColor(i).rgba(ledA))).AccessHidden(true)
 					}
-					ui.Box(c).Size(7, 7).Radius(1.5).Background(pal.pluginColor(i).rgba(ledA)).AccessHidden(true)
-				}
+				})
+			})
+
+			ui.Text(bodyText).Key("plug-body").Style(s.Font("monospace"), s.FontSize(16), s.TextColor(bodyCol))
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+
+				ui.Text(statusTag).Key("plug-status").Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(statusCol), s.NoWrap(true))
+				ui.Spacer()
+
+				ui.Text(active.runtime).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted), s.NoWrap(true))
 			})
 		})
-		ui.Text(c.Key("plug-body"), bodyText).Font("monospace").FontSize(16).TextColor(bodyCol)
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("plug-status"), statusTag).Font("monospace").FontSize(11.5).TextColor(statusCol).NoWrap()
-			ui.Spacer(c)
-			ui.Text(c, active.runtime).Font("monospace").FontSize(11).TextColor(p.textMuted).NoWrap()
-		})
+
 	})
 
 	// Right open pixel field: Floating Plugin Marketplace label + 4 clickable pluggable satellites.
-	ui.Text(c.Key("market-label"), "MARKETPLACE · "+tr("插件市场")).Absolute().
-		Left(w * 0.58).Top(topPad + 20).Font("monospace").FontSize(12).TextColor(p.textMuted)
+
+	ui.Text("MARKETPLACE · "+tr("插件市场")).Key("market-label").Style(s.Position(s.Absolute), s.Left(func() float32 { return size.Get().Width * .58 }), s.Top(topPad+20), s.Font("monospace"), s.FontSize(12), s.TextColor(p.textMuted))
 
 	satW := float32(182)
 	if compact {
 		satW = 124
 	}
+
 	for i, pl := range plugins {
 		idx := i
-		isOn := idx == st.pluginIdx
 		col := pal.pluginColor(idx)
-		bdr := pal.border
-		led := pal.base.rgba(0.25)
-		if isOn {
-			bdr = col.rgba(0.70)
-			led = col.rgba(1)
+		active := func() bool {
+			clock()
+			return idx == st.pluginIdx
 		}
-		sx := pluginMarketCoords[idx][0]*w - satW*0.5
-		sy := pluginMarketCoords[idx][1]*h - 32
-		sat := ui.Column(c.Key(fmt.Sprintf("market-%d", idx))).Absolute().Left(sx).Top(sy).Width(satW).
-			Padding(12, 16).Radius(10).Background(pal.glassHi).Border(1.2, bdr).Gap(5).
+		bdr := func() s.Color {
+			if active() {
+				return col.rgba(0.70)
+			}
+			return pal.border
+		}
+		led := func() s.Color {
+			if active() {
+				return col.rgba(1)
+			}
+			return pal.base.rgba(0.25)
+		}
+
+		sx := func() float32 { return pluginMarketCoords[idx][0]*size.Get().Width - satW*0.5 }
+		sy := func() float32 { return pluginMarketCoords[idx][1]*size.Get().Height - 32 }
+
+		sat := ui.ButtonBase().Key(fmt.Sprintf("market-%d", idx)).Style(s.Direction(s.Vertical), s.Position(s.Absolute), s.Left(sx), s.Top(sy), s.Width(satW), s.Padding(12, 16), s.Radius(10), s.Background(pal.glassHi), s.BorderWidth(1.2), s.BorderColor(bdr), s.Gap(5)).
 			Role(ui.RoleButton).Label(pl.name)
 		sat.Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, pl.name).FontSize(14).TextColor(pal.catFg.rgba(0.96)).NoWrap()
-				ui.Spacer(c)
-				ui.Box(c).Size(7, 7).Radius(1.5).Background(led).AccessHidden(true)
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+
+				ui.Text(pl.name).Style(s.FontSize(14), s.TextColor(pal.catFg.rgba(0.96)), s.NoWrap(true))
+				ui.Spacer()
+
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(1.5), s.Background(led)).AccessHidden(true)
 			})
-			ui.Text(c, pl.runtime).Font("monospace").FontSize(11).TextColor(p.textMuted).NoWrap()
+
+			ui.Text(pl.runtime).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(p.textMuted), s.NoWrap(true))
 		})
-		if sat.Clicked() {
+
+		sat.OnClick(func() {
 			st.pluginIdx = idx
-			st.pluginAt = now
-			st.rippleAt = now
+			st.pluginAt = ui.Current().Now()
+			st.rippleAt = st.pluginAt
 			st.rippleOrigin = ui.Point{X: 0.41, Y: 0.56}
-		}
+			st.changed()
+		})
 	}
 }
 
 // Page 6: Borderless Full-Bleed X-Ray Provenance Trace + Physical Local-Shield Wall
 // + Dual-Layer Live Pixel Memory & CPU Horizon (zero boxed cards!).
-func renderWelcomePagePrivacy(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, now time.Time, reduced bool, tr func(string) string, compact bool, topPad float32) {
-	t := st.privacyTime(now, reduced)
-	renderWelcomeHeading(c, k, "07 · PRIVACY & AUDIT", tr("隐私与透明，清清楚楚"), pal.ok, topPad, compact)
-
-	w, h := st.rootBounds.W, st.rootBounds.H
-	if w <= 0 {
-		w, h = 780, 540
+func renderWelcomePagePrivacy(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, frame func() welcomeFrame, tr func(string) string, compact bool, topPad float32) {
+	size := ui.Current().Size()
+	sample := func() float64 {
+		f := frame()
+		return st.privacyTime(f.now, f.reduced)
 	}
-	yMain := h * 0.37
-	yLocal := h * 0.56
-	xs := [4]float32{w * 0.10, w * 0.36, w * 0.64, w * 0.90}
+	renderWelcomeHeading(k, "07 · PRIVACY & AUDIT", tr("隐私与透明，清清楚楚"), pal.ok, topPad, compact)
+
+	screenX := func(i int, offset float32) func() float32 {
+		return func() float32 { return [4]float32{.10, .36, .64, .90}[i]*size.Get().Width + offset }
+	}
+	mainY := func() float32 { return size.Get().Height*.37 + 20 }
+	localY := func(offset float32) func() float32 {
+		return func() float32 { return size.Get().Height*.56 + offset }
+	}
 
 	// Bare floating X-Ray typography pinned directly to the 4 luminous beam anchors (zero boxes!).
 	type anchorSpec struct {
@@ -1037,66 +1274,91 @@ func renderWelcomePagePrivacy(c *ui.Context, k desktopkit.Kit, p setupColors, pa
 		{title: tr("加密同步"), sub: "E2EE → iPhone", timeAt: 2.65, col: pal.cyan},
 		{title: "Terminal", sub: tr("已粘贴 ✓"), timeAt: 3.85, col: pal.ok, alignRight: true},
 	}
+
 	for i, an := range anchors {
-		lit := t >= an.timeAt
-		titleCol := p.textSub
-		subCol := p.textMuted
-		if lit {
-			titleCol = pal.catFg.rgba(0.96)
-			subCol = an.col.rgba(0.95)
+		titleCol := func() s.Color {
+			if sample() >= an.timeAt {
+				return pal.catFg.rgba(0.96)
+			}
+			return p.textSub
 		}
-		left := xs[i] - 4
-		if an.alignRight {
-			left = xs[i] - 88
+		subCol := func() s.Color {
+			if sample() >= an.timeAt {
+				return an.col.rgba(0.95)
+			}
+			return p.textMuted
 		}
-		colBox := ui.Column(c.Key(fmt.Sprintf("xray-%d", i))).Absolute().Left(left).Top(yMain + 20).Gap(4).PassThrough()
+		offset := float32(-4)
 		if an.alignRight {
-			colBox.Width(116).AlignItems(ui.End)
+			offset = -88
+		}
+
+		colBox := ui.Column().Key(fmt.Sprintf("xray-%d", i)).Style(s.Position(s.Absolute), s.Left(screenX(i, offset)), s.Top(mainY), s.Gap(4)).PassThrough(true)
+		if an.alignRight {
+
+			colBox.Style(s.Width(116), s.Align(s.End))
 		}
 		colBox.Children(func() {
-			ui.Text(c, an.title).FontSize(16).TextColor(titleCol).NoWrap()
-			ui.Text(c, an.sub).Font("monospace").FontSize(11.5).TextColor(subCol).NoWrap()
+
+			ui.Text(an.title).Style(s.FontSize(16), s.TextColor(titleCol), s.NoWrap(true))
+
+			ui.Text(an.sub).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(subCol), s.NoWrap(true))
 		})
 	}
 
 	// Lower sensitive track: 1Password -> vertical emerald Local-Shield laser wall (zero boxes!).
-	ui.Column(c.Key("xray-1p")).Absolute().Left(xs[0] - 4).Top(yLocal + 16).Gap(4).PassThrough().Children(func() {
-		ui.Text(c, "1Password").FontSize(16).TextColor(pal.catFg.rgba(0.95)).NoWrap()
-		ui.Text(c, "••••••••").Font("monospace").FontSize(11.5).TextColor(p.textMuted).NoWrap()
+
+	ui.Column().Key("xray-1p").Style(s.Position(s.Absolute), s.Left(screenX(0, -4)), s.Top(localY(16)), s.Gap(4)).PassThrough(true).Children(func() {
+
+		ui.Text("1Password").Style(s.FontSize(16), s.TextColor(pal.catFg.rgba(0.95)), s.NoWrap(true))
+
+		ui.Text("••••••••").Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(p.textMuted), s.NoWrap(true))
 	})
-	ui.Column(c.Key("xray-shield")).Absolute().Left(xs[1] + 18).Top(yLocal - 20).Gap(4).PassThrough().Children(func() {
-		ui.Text(c, tr("仅本机 🔒")).FontSize(16).TextColor(pal.ok.rgba(0.98)).NoWrap()
-		ui.Text(c, tr("禁止同步")).Font("monospace").FontSize(11.5).TextColor(pal.ok.rgba(0.75)).NoWrap()
+
+	ui.Column().Key("xray-shield").Style(s.Position(s.Absolute), s.Left(screenX(1, 18)), s.Top(localY(-20)), s.Gap(4)).PassThrough(true).Children(func() {
+
+		ui.Text(tr("仅本机 🔒")).Style(s.FontSize(16), s.TextColor(pal.ok.rgba(0.98)), s.NoWrap(true))
+
+		ui.Text(tr("禁止同步")).Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(pal.ok.rgba(0.75)), s.NoWrap(true))
 	})
 
 	// Monumental unboxed Memory & CPU readouts floating directly over the live pixel horizon.
-	cpuVal := 0.2 + 0.1*math.Sin(t*2.5)
 	padX := float32(52)
 	numSize := float32(38)
 	if compact {
 		padX = 20
 		numSize = 22
 	}
-	ui.Row(c.Key("priv-horizon")).Absolute().Left(padX).Right(padX).Bottom(94).AlignItems(ui.End).PassThrough().Children(func() {
-		ui.Column(c.Key("m-unicd")).Gap(4).Children(func() {
-			ui.Text(c, "18 MB").Font("monospace").FontSize(numSize).TextColor(pal.ok.rgba(0.96)).NoWrap()
-			ui.Text(c, "unicd · RAM").Font("monospace").FontSize(11.5).TextColor(p.textMuted).NoWrap()
+	ui.Row().Key("priv-horizon").Style(s.Position(s.Absolute), s.Left(padX), s.Right(padX), s.Bottom(94), s.Align(s.End)).PassThrough(true).Children(func() {
+		ui.Column().Key("m-unicd").Style(s.Gap(4)).Children(func() {
+
+			ui.Text("18 MB").Style(s.Font("monospace"), s.FontSize(numSize), s.TextColor(pal.ok.rgba(0.96)), s.NoWrap(true))
+
+			ui.Text("unicd · RAM").Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(p.textMuted), s.NoWrap(true))
 		})
-		ui.Spacer(c)
-		ui.Column(c.Key("m-cpu")).AlignItems(ui.Center).Gap(4).Children(func() {
-			ui.Text(c, fmt.Sprintf("%.1f%%", cpuVal)).Font("monospace").FontSize(numSize).TextColor(pal.cyan.rgba(0.96)).NoWrap()
-			ui.Text(c, "CPU · NATIVE GO").Font("monospace").FontSize(11.5).TextColor(p.textMuted).NoWrap()
+		ui.Spacer()
+		ui.Column().Key("m-cpu").Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+
+			ui.Text(func() string {
+				return fmt.Sprintf("%.1f%%", 0.2+0.1*math.Sin(sample()*2.5))
+			}).Style(s.Font("monospace"), s.FontSize(numSize), s.TextColor(pal.cyan.rgba(0.96)), s.NoWrap(true))
+
+			ui.Text("CPU · NATIVE GO").Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(p.textMuted), s.NoWrap(true))
 		})
-		ui.Spacer(c)
-		ui.Column(c.Key("m-plug")).AlignItems(ui.End).Gap(4).Children(func() {
-			ui.Text(c, "4 MB").Font("monospace").FontSize(numSize).TextColor(pal.catFg.rgba(0.85)).NoWrap()
-			ui.Text(c, "PLUGINS · RAM").Font("monospace").FontSize(11.5).TextColor(p.textMuted).NoWrap()
+		ui.Spacer()
+		ui.Column().Key("m-plug").Style(s.Align(s.End), s.Gap(4)).Children(func() {
+
+			ui.Text("4 MB").Style(s.Font("monospace"), s.FontSize(numSize), s.TextColor(pal.catFg.rgba(0.85)), s.NoWrap(true))
+
+			ui.Text("PLUGINS · RAM").Style(s.Font("monospace"), s.FontSize(11.5), s.TextColor(p.textMuted), s.NoWrap(true))
 		})
 	})
 }
 
-func renderWelcomePager(c *ui.Context, pal welcomePixelPalette, st *welcomeTourState, now time.Time) {
-	ui.Row(c.Key("px-pager")).Padding(6, 9).Radius(8).Background(pal.glass).Border(1, pal.border).Gap(5).AlignItems(ui.Center).Children(func() {
+func renderWelcomePager(pal welcomePixelPalette, st *welcomeTourState) {
+
+	ui.Row().Key("px-pager").Style(s.Padding(6, 9), s.Radius(8), s.Background(pal.glass), s.BorderWidth(1), s.BorderColor(pal.border), s.Gap(5), s.Align(s.Center)).Children(func() {
+
 		for i := range welcomePageCount {
 			idx := i
 			w := float32(18)
@@ -1108,39 +1370,40 @@ func renderWelcomePager(c *ui.Context, pal welcomePixelPalette, st *welcomeTourS
 				w = 38
 				col = pal.accent.rgba(1)
 			}
-			seg := ui.Box(c.Key(fmt.Sprintf("pseg-%d", idx))).Width(w).Height(7).Radius(1.5).Background(col).
+
+			seg := ui.Box().Key(fmt.Sprintf("pseg-%d", idx)).Style(s.Width(w), s.Height(7), s.Radius(1.5), s.Background(col)).
 				Role(ui.RoleButton).Label(strconv.Itoa(idx + 1))
-			if seg.Clicked() {
-				st.goPage(idx, now)
-			}
+			seg.OnClick(func() {
+				st.goPage(idx, ui.Current().Now())
+			})
 		}
 	})
 }
 
 // Floating bottom HUD directly over the open 13px pixel field.
-func renderWelcomeBottomHUD(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, m Model, a Actions, tr func(string) string, now time.Time) {
+func renderWelcomeBottomHUD(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, st *welcomeTourState, m Model, a Actions, tr func(string) string) {
 	isLast := st.page == welcomePageCount-1
-	ui.Row(c.Key("welcome-hud")).Absolute().Left(40).Right(40).Bottom(24).AlignItems(ui.Center).Children(func() {
-		ui.Row(c.Key("hud-left")).Width(116).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("welcome-hud").Style(s.Position(s.Absolute), s.Left(40), s.Right(40), s.Bottom(24), s.Align(s.Center)).Children(func() {
+		ui.Row().Key("hud-left").Style(s.Width(116), s.Align(s.Center)).Children(func() {
 			if st.page > 0 {
-				actionButton(c, k, "welcome-prev", tr("上一步"), desktopkit.Standard, desktopkit.SizeSmall, "", false, false, func() {
-					st.goPage(st.page-1, now)
+				actionButton(k, "welcome-prev", tr("上一步"), desktopkit.Standard, desktopkit.SizeSmall, false, false, func() {
+					st.goPage(st.page-1, ui.Current().Now())
 				})
 			}
 		})
 
-		ui.Spacer(c)
+		ui.Spacer()
 
-		renderWelcomePager(c, pal, st, now)
+		renderWelcomePager(pal, st)
 
-		ui.Spacer(c)
+		ui.Spacer()
 
-		ui.Row(c.Key("hud-right")).Width(116).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+		ui.Row().Key("hud-right").Style(s.Width(116), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			if isLast {
-				actionButton(c, k, "begin", tr("开始使用"), desktopkit.Primary, desktopkit.SizeMedium, "", m.PendingStart || m.Entering, m.PendingStart || m.Entering, a.Begin)
+				actionButton(k, "begin", tr("开始使用"), desktopkit.Primary, desktopkit.SizeMedium, m.PendingStart || m.Entering, m.PendingStart || m.Entering, a.Begin)
 			} else {
-				actionButton(c, k, "welcome-next", tr("继续"), desktopkit.Primary, desktopkit.SizeMedium, "", false, false, func() {
-					st.goPage(st.page+1, now)
+				actionButton(k, "welcome-next", tr("继续"), desktopkit.Primary, desktopkit.SizeMedium, false, false, func() {
+					st.goPage(st.page+1, ui.Current().Now())
 				})
 			}
 		})

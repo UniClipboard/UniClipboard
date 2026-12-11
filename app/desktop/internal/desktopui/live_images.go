@@ -4,15 +4,18 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/draw"
 	"image/gif"
 	"image/png"
 	"io"
+	"runtime"
 	"time"
 
 	"github.com/disintegration/imaging"
 	"github.com/egoist/mygo/ui"
+	_ "golang.org/x/image/bmp" // Register BMP for image.DecodeConfig and mygo's bitmap reconstruction.
 	"golang.org/x/image/webp"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -23,6 +26,12 @@ const (
 	thumbnailMemoryBudget = 32 << 20
 	streamPreviewBytes    = 32 << 20
 )
+
+var errPreviewInputTooLarge = errors.New("encoded preview exceeds size limit")
+
+// The darwin implementation can back large originals with a private file.
+// A nil slice and nil error means no source bytes were consumed.
+var mapPreviewOriginal func(io.Reader) ([]byte, func(), error)
 
 // One shared owner follows an image through cache, projections and selection.
 // An edge of zero denotes the selected preview tier.
@@ -60,16 +69,27 @@ func (image bitmapPreview) drawOver() func(*ui.Painter, ui.Rect) {
 	return nil
 }
 
-func (image bitmapPreview) element(c *ui.Context) ui.Element {
-	element := ui.Image(c, image.source)
-	if drawOver := image.drawOver(); drawOver != nil {
-		return element.DrawOver(drawOver)
+func (preview bitmapPreview) element() *ui.ImageElement {
+	var element *ui.ImageElement
+	switch source := preview.source.(type) {
+	case nil:
+		element = ui.Image((*ui.Bitmap)(nil))
+	case *ui.Bitmap:
+		element = ui.Image(source)
+	case *ui.SVG:
+		element = ui.Image(source)
+	default:
+		element = ui.Image(func() ui.ImageSource { return source })
+	}
+	if drawOver := preview.drawOver(); drawOver != nil {
+		element.DrawOver(drawOver)
 	}
 	return element
 }
 
 // Release on a later accelerated frame so the preceding frame can upload the
-// pixels. mygo retains the encoded data for texture recovery.
+// pixels. The redraw belongs to the mounted element and does not rerun the
+// view. mygo retains the encoded data for texture recovery.
 func (p *historyImage) afterAcceleratedPaint(paint *ui.Painter, _ ui.Rect) {
 	if p.released {
 		return
@@ -83,7 +103,7 @@ func (p *historyImage) afterAcceleratedPaint(paint *ui.Painter, _ ui.Rect) {
 	now := paint.Now()
 	if p.firstFrame.IsZero() {
 		p.firstFrame = now
-		paint.After(time.Millisecond)
+		paint.RepaintAfter(time.Millisecond)
 	} else if !p.firstFrame.Equal(now) {
 		p.bitmap.ReleasePixels()
 		p.released = true
@@ -118,9 +138,11 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		return nil, "读取内容失败。"
 	}
 	var sizeHint int64
+	var mapOriginal bool
 	decodeConfig := image.DecodeConfig
 	if content, ok := r.(api.HistoryContent); ok {
 		sizeHint = content.Size
+		mapOriginal = content.MIME == clip.PNG
 		if content.MIME == clip.WebP {
 			decodeConfig = func(r io.Reader) (image.Config, string, error) {
 				cfg, err := webp.DecodeConfig(r)
@@ -134,6 +156,7 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 	var cfg image.Config
 	var format string
 	var raster image.Image
+	var releaseInput func()
 	p := &historyImage{edge: edge}
 	if edge > 0 {
 		// Do not let a hostile dimension header grow its replay buffer past
@@ -169,23 +192,17 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 			return nil, "读取内容失败。"
 		}
 	} else {
-		if sizeHint > 0 && sizeHint <= streamPreviewBytes {
-			// Reserve the known input once, with bounded socket read requests.
-			// Keep the actual byte limit independent of this optional hint.
-			var encoded bytes.Buffer
-			encoded.Grow(int(sizeHint))
-			// Expose only Write so CopyBuffer keeps its fixed read buffer instead
-			// of delegating to Buffer.ReadFrom's whole-capacity read requests.
-			_, err = io.CopyBuffer(struct{ io.Writer }{&encoded}, io.LimitReader(r, streamPreviewBytes+1), make([]byte, 64<<10))
-			raw = encoded.Bytes()
-		} else {
-			raw, err = io.ReadAll(io.LimitReader(r, streamPreviewBytes+1))
+		raw, releaseInput, err = readOriginalPreviewInput(r, sizeHint, mapOriginal)
+		defer func() {
+			if releaseInput != nil {
+				releaseInput()
+			}
+		}()
+		if errors.Is(err, errPreviewInputTooLarge) {
+			return nil, "内容超过预览大小限制。"
 		}
 		if err != nil {
 			return nil, "读取内容失败。"
-		}
-		if len(raw) > streamPreviewBytes {
-			return nil, "内容超过预览大小限制。"
 		}
 		cfg, format, err = decodeConfig(bytes.NewReader(raw))
 		if err != nil || format == "heic" || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width) > 16_000_000/int64(cfg.Height) {
@@ -208,6 +225,10 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		}
 	}
 	if raster != nil {
+		if releaseInput != nil {
+			releaseInput()
+			releaseInput = nil
+		}
 		// Keep encoded reconstruction data so accelerated painting can release
 		// the decoded pixels, including for a composed GIF preview.
 		var encoded bytes.Buffer
@@ -224,6 +245,12 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 	if err != nil {
 		return nil, "图片无法预览。"
 	}
+	if releaseInput != nil {
+		// Bitmap keeps the byte slice for texture reconstruction. It owns the
+		// mapping until neither the view nor the renderer can use the bitmap.
+		runtime.AddCleanup(p.bitmap, func(release func()) { release() }, releaseInput)
+		releaseInput = nil
+	}
 	if edge == 0 {
 		p.width, p.height = p.bitmap.Size()
 	}
@@ -231,6 +258,32 @@ func readPreviewImage(ctx context.Context, r io.Reader, edge int) (*historyImage
 		return nil, "读取内容失败。"
 	}
 	return p, ""
+}
+
+func readOriginalPreviewInput(r io.Reader, sizeHint int64, mapOriginal bool) ([]byte, func(), error) {
+	limited := io.LimitReader(r, streamPreviewBytes+1)
+	if mapOriginal && mapPreviewOriginal != nil && sizeHint >= 2<<20 && sizeHint <= streamPreviewBytes {
+		data, release, err := mapPreviewOriginal(limited)
+		if data != nil || err != nil {
+			return data, release, err
+		}
+	}
+	var raw []byte
+	var err error
+	if sizeHint > 0 && sizeHint <= streamPreviewBytes {
+		// Reserve once. Expose only Write so CopyBuffer uses its fixed-size
+		// socket reads instead of delegating to Buffer.ReadFrom.
+		var encoded bytes.Buffer
+		encoded.Grow(int(sizeHint))
+		_, err = io.CopyBuffer(struct{ io.Writer }{&encoded}, limited, make([]byte, 64<<10))
+		raw = encoded.Bytes()
+	} else {
+		raw, err = io.ReadAll(limited)
+	}
+	if err == nil && len(raw) > streamPreviewBytes {
+		err = errPreviewInputTooLarge
+	}
+	return raw, nil, err
 }
 
 func decodeStreamingRaster(r io.Reader, cfg image.Config, format string) (image.Image, error) {

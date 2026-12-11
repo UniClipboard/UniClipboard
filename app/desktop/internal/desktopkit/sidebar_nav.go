@@ -1,7 +1,12 @@
 package desktopkit
 
 import (
+	"slices"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 )
 
 type NavAction struct {
@@ -78,13 +83,16 @@ type SidebarNavSection struct {
 }
 
 type SidebarNavProps struct {
-	Label    string
-	Sections []SidebarNavSection
+	Label        string
+	Sections     []SidebarNavSection
+	ReadSections func() []SidebarNavSection
+	OnEvent      func()
 	// Announcement renders an optional card pinned above the fixed footer,
 	// outside the scroll viewport and aligned to the 12-DIP sidebar grid.
-	Announcement func() AnnouncementResult
+	Announcement func()
 	// Footer 固定在底部（如设置），与其他条目一样选中。
-	Footer []SidebarNavItem
+	Footer     []SidebarNavItem
+	ReadFooter func() []SidebarNavItem
 	// FooterContent renders custom footer content pinned below the scroll area,
 	// aligned to the same 12-DIP sidebar grid as the navigation rows.
 	FooterContent func()
@@ -104,24 +112,52 @@ const (
 	NavToggleCollapse                // 展开/收起（调用方翻转 Collapse.Collapsed）
 )
 
-// NavState 是侧边导航的持久状态；Value 即选中的条目 id，调用方可直接读写。
+// NavState 是侧边导航的持久状态；Value 可在挂载前初始化，挂载后用 SetValue 更新。
 type NavState struct {
-	Value string
+	Value     string
+	selection *ui.Signal[string]
 
 	changed bool
 	cmd     NavCommandKind
 	cmdSec  string
 }
 
-// Changed 报告本帧 Value 被点击或键盘改变。
-func (s *NavState) Changed() bool { return s.changed }
+// Changed reports whether the latest user event selected a different item.
+func (st *NavState) Changed() bool { return st.changed }
 
-// Command 返回本帧触发的命令与所属分区 id。
-func (s *NavState) Command() (NavCommandKind, string) { return s.cmd, s.cmdSec }
+// Command reports the section command from the latest user event.
+func (st *NavState) Command() (NavCommandKind, string) { return st.cmd, st.cmdSec }
 
-func (s *NavState) pick(id string) {
-	if s.Value != id {
-		s.Value, s.changed = id, true
+func (st *NavState) SetValue(id string) {
+	st.Value = id
+	if st.selection != nil {
+		st.selection.Set(id)
+	}
+}
+
+func (st *NavState) current() string {
+	if st.selection == nil {
+		st.selection = ui.NewSignal(st.Value)
+	}
+	return st.selection.Get()
+}
+
+func (st *NavState) pick(id string, onEvent func()) bool {
+	st.cmd, st.cmdSec = NavNoCommand, ""
+	st.changed = st.Value != id
+	if st.changed {
+		st.SetValue(id)
+		if onEvent != nil {
+			onEvent()
+		}
+	}
+	return st.changed
+}
+
+func (st *NavState) dispatch(kind NavCommandKind, section string, onEvent func()) {
+	st.changed, st.cmd, st.cmdSec = false, kind, section
+	if onEvent != nil {
+		onEvent()
 	}
 }
 
@@ -137,21 +173,21 @@ func (k Kit) navLook() navLook {
 	return navLook{h: 30, radius: 8, padX: 8, gap: 8, icon: 16, heading: 11}
 }
 
-func (k Kit) navSelectedFill() ui.Color {
+func (k Kit) navSelectedFill() s.Color {
 	if k.Dark {
 		return k.Color("text-primary").Alpha(.095)
 	}
 	return k.Color("background-primary-default")
 }
 
-func (k Kit) navHoverFill() ui.Color {
+func (k Kit) navHoverFill() s.Color {
 	if k.Dark {
 		return k.Color("text-primary").Alpha(.045)
 	}
 	return k.Color("background-secondary-hover")
 }
 
-func (k Kit) navStatusColor(t StatusTone) ui.Color {
+func (k Kit) navStatusColor(t StatusTone) s.Color {
 
 	switch t {
 	case StatusPositive:
@@ -168,404 +204,436 @@ func (k Kit) navStatusColor(t StatusTone) ui.Color {
 	return k.Color("text-tertiary")
 }
 
-// SidebarNavEntry 画一条导航条目（图标/色点/状态点、标签、计数、快捷键提示），点击选中。
-// 在 SidebarNav 内使用；单独使用时由调用方读 NavState。
-func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) ui.Element {
+// SidebarNavEntry draws a single sidebar list item. OnChange receives user selection.
+func (k Kit) SidebarNavEntry(st *NavState, item SidebarNavItem) ui.Element {
+	return k.sidebarNavEntry(st, item, nil)
+}
+
+func (k Kit) sidebarNavEntry(st *NavState, item SidebarNavItem, onEvent func()) ui.Element {
 	lk := k.navLook()
-	selected := st.Value == item.ID
+	selected := func() bool { return st.current() == item.ID }
 	accLabel := item.Label
 	if item.Count != "" {
-		accLabel = item.Label + ", " + item.Count
+		accLabel += ", " + item.Count
 	}
-	row := ui.Row(c.Key(item.ID)).AlignItems(ui.Center).Gap(lk.gap).Padding(0, lk.padX).Height(lk.h).Shrink(0).
-		Radius(lk.radius).Label(accLabel).Role(ui.RoleListItem).
-		Focusable().FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
-	row.AccessSelected(selected)
-	hovered := row.Hovered()
-	fg := k.Color("text-primary")
-	if item.Muted && !selected {
-		fg = k.Color("text-secondary")
+	height := lk.h
+	if item.Accent {
+		height = 34
 	}
-	iconColor := k.Color("foreground-icon-secondary")
-	mute := k.Color("text-secondary")
-	labelStyle := "body-2-regular"
-	countStyle := "caption-1-regular"
-	if selected {
-		if item.Accent {
-			if k.Dark {
-				row.Background(k.Color("accent-500").Alpha(.14)).Border(1, k.Color("accent-400").Alpha(.35))
-				fg = k.Color("accent-400")
-				iconColor = k.Color("accent-400")
-			} else {
-				row.Background(k.Color("accent-50")).Border(1, k.Color("accent-200"))
-				fg = k.Color("accent-600")
-				iconColor = k.Color("accent-500")
-			}
-		} else {
-			// Soft borderless tint in dark mode and elevated white pill in light mode
-			// keep colored tag swatches legible while giving leading icons a restrained accent.
-			row.Background(k.navSelectedFill())
-			if !k.Dark {
-				row.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
-			}
-			if k.Dark {
-				iconColor = k.Color("accent-400")
-			} else {
-				iconColor = k.Color("accent-600")
-			}
-		}
-		labelStyle = "body-2-medium"
-		countStyle = "caption-1-medium"
-	} else if hovered {
-		row.Background(k.navHoverFill())
-		iconColor = k.Color("foreground-icon-primary")
+	row := ui.ButtonBase().Key(item.ID).Label(accLabel).Role(ui.RoleListItem).Group().AccessSelected(selected).
+		Style(s.Align(s.Center), s.Justify(s.Start), s.Gap(lk.gap), s.Padding(0, lk.padX), s.Height(height), s.NoShrink(true), s.Radius(lk.radius),
+			s.Hover(s.Background(k.navHoverFill())),
+			s.Dynamic(func() s.Attr {
+				if selected() {
+					return k.navSelectedStyle(item.Accent)
+				}
+				return s.Attr{}
+			})).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
+	iconSelected := k.Color("accent-600")
+	inkSelected := k.Color("text-primary")
+	if k.Dark {
+		iconSelected = k.Color("accent-400")
 	}
 	if item.Accent {
-		row.Height(34)
+		inkSelected = iconSelected
+		if !k.Dark {
+			iconSelected = k.Color("accent-500")
+		}
 	}
 	row.Children(func() {
 		switch {
 		case item.Leading != nil:
 			item.Leading()
 		case item.Status != nil:
-			box := ui.Row(c).Size(lk.icon, lk.icon).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-			box.Children(func() {
-				ui.Box(c).Size(7, 7).Radius(3.5).Background(k.navStatusColor(*item.Status))
-			})
+			navDotTile(lk.icon, 7, k.navStatusColor(*item.Status))
 		case item.Swatch != "":
-			box := ui.Row(c).Size(lk.icon, lk.icon).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-			box.Children(func() {
-				ui.Box(c).Size(8, 8).Radius(4).Background(k.SwatchColor(item.Swatch))
-			})
+			navDotTile(lk.icon, 8, k.SwatchColor(item.Swatch))
 		case item.Icon != "":
-			icon := k.Icon(c.Key("icon"), item.Icon, lk.icon).TextColor(iconColor).Shrink(0)
+			icon := k.Icon(item.Icon, lk.icon).Key("icon").Style(s.NoShrink(true),
+				s.TextColor(k.Color("foreground-icon-secondary")), s.GroupHover(s.TextColor(k.Color("foreground-icon-primary"))),
+				s.Dynamic(func() s.Attr {
+					if selected() {
+						return s.Of(s.TextColor(iconSelected), s.GroupHover(s.TextColor(iconSelected)))
+					}
+					return s.Attr{}
+				}))
 			if item.IconLabel != "" {
 				icon.AccessHidden(false).Role(ui.RoleImage).Label(item.IconLabel).Tooltip(item.IconLabel)
 			}
 		}
-		k.native().Text(c, item.Label, labelStyle).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
-		if item.Badge != "" {
-			tone := item.BadgeTone
-			if tone == StatusNeutral {
-				tone = StatusCritical
+		navText(item.Label, "body-2-regular", "body-2-medium", selected).Style(s.TextColor(func() s.Color {
+			if selected() {
+				return inkSelected
 			}
-			bg := k.navStatusColor(tone)
-			ui.Row(c.Key("badge")).MinWidth(18).Height(18).Padding(0, 5).Radius(9).
-				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Background(bg).Children(func() {
-				ui.Text(c.Key("t"), item.Badge).FontSize(11).FontWeight(600).FontFeatures("tnum").
-					TextColor(ui.RGB(255, 255, 255)).SingleLine()
-			})
-		} else if status := item.StatusIcon; status != nil {
-			ink := k.navStatusColor(status.Tone)
-			if status.Tone == StatusNeutral {
-				ink = k.Color("foreground-icon-secondary")
+			if item.Muted {
+				return k.Color("text-secondary")
 			}
-			ui.Row(c.Key("status-icon")).Size(lk.icon, 24).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-				Role(ui.RoleImage).Label(status.Label).Tooltip(status.Label).Children(func() {
-				k.Icon(c, status.Icon, 12).TextColor(ink)
-			})
-		} else if item.Indicator != nil {
-			ui.Box(c.Key("ind")).Size(7, 7).Radius(3.5).Shrink(0).Background(k.navStatusColor(*item.Indicator)).AccessHidden(true)
-		}
-		if item.Count != "" {
-			k.native().Text(c, item.Count, countStyle).TextColor(mute).SingleLine().Shrink(0).AccessHidden(true)
-		}
-		if item.ShortcutHint != "" {
-			k.native().Text(c, item.ShortcutHint, countStyle).TextColor(mute).SingleLine().Shrink(0).AccessHidden(true)
+			return k.Color("text-primary")
+		}), s.Grow(1), s.MinWidth(0))
+		k.navEntryIndicator(item, lk)
+		for _, text := range []string{item.Count, item.ShortcutHint} {
+			if text != "" {
+				navText(text, "caption-1-regular", "caption-1-medium", selected).
+					Style(s.NoShrink(true), s.TextColor(k.Color("text-secondary"))).AccessHidden(true)
+			}
 		}
 	})
-	if row.Clicked() {
-		st.pick(item.ID)
-	}
+	row.OnClick(func() {
+		if st.pick(item.ID, onEvent) {
+			row.SetChanged()
+		}
+	})
 	return row
 }
 
-func (k Kit) navFont() float32 {
-
-	return 14
+func navText(text, regular, medium string, selected func() bool) ui.Element {
+	t := boardui.Typography(regular)
+	m := boardui.Typography(medium)
+	return ui.Text(text).Style(s.Font(boardui.FontFamily), s.FontSize(t.Size), s.FixedLineHeight(t.LineHeight),
+		s.LetterSpacing(t.LetterSpacing), s.FontWeight(func() s.Weight {
+			if selected() {
+				return s.Weight(m.Weight)
+			}
+			return s.Weight(t.Weight)
+		}), s.SingleLine(true))
 }
 
-// navOrder 列出可选条目 id（按显示顺序，跳过收起分区或使用独立 NavState 的分区）。
+func navDotTile(size, dot float32, color s.Color) {
+	ui.Row().Style(s.Width(size), s.Height(size), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
+		AccessHidden(true).Children(func() {
+		ui.Box().Style(s.Width(dot), s.Height(dot), s.Radius(dot/2), s.Background(color))
+	})
+}
+
+func (k Kit) navSelectedStyle(accent bool) s.Attr {
+	bg := k.navSelectedFill()
+	edge := k.Color("separator-border")
+	if accent {
+		bg, edge = k.Color("accent-50"), k.Color("accent-200")
+		if k.Dark {
+			bg = k.Color("accent-500").Alpha(.14)
+			edge = k.Color("accent-400").Alpha(.35)
+		}
+	}
+	fill := s.Of(s.Background(bg), s.Hover(s.Background(bg)))
+	if k.Dark && !accent {
+		return fill
+	}
+	stroke := s.Of(s.BorderWidth(1), s.BorderColor(edge))
+	if accent {
+		return s.Of(fill, stroke)
+	}
+	return s.Of(fill, stroke, s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
+}
+
+func (k Kit) navEntryIndicator(item SidebarNavItem, lk navLook) {
+	switch {
+	case item.Badge != "":
+		k.navBadge(item)
+	case item.StatusIcon != nil:
+		status := item.StatusIcon
+		ink := k.Color("foreground-icon-secondary")
+		if status.Tone != StatusNeutral {
+			ink = k.navStatusColor(status.Tone)
+		}
+		ui.Row().Key("status-icon").Role(ui.RoleImage).Label(status.Label).Tooltip(status.Label).
+			Style(s.Width(lk.icon), s.Height(24), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
+			Children(func() { k.Icon(status.Icon, 12).Style(s.TextColor(ink)) })
+	case item.Indicator != nil:
+		ui.Box().Key("indicator").AccessHidden(true).Style(s.Width(7), s.Height(7), s.Radius(3.5),
+			s.NoShrink(true), s.Background(k.navStatusColor(*item.Indicator)))
+	}
+}
+
+func (k Kit) navBadge(item SidebarNavItem) ui.Element {
+	tone := item.BadgeTone
+	if tone == StatusNeutral {
+		tone = StatusCritical
+	}
+	return ui.Row().Key("badge").Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5), s.Radius(9),
+		s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(k.navStatusColor(tone))).AccessHidden(true).
+		Children(func() {
+			ui.Text(item.Badge).Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"),
+				s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true))
+		})
+}
+
+func (p SidebarNavProps) sections() []SidebarNavSection {
+	if p.ReadSections != nil {
+		return p.ReadSections()
+	}
+	return p.Sections
+}
+
+func (p SidebarNavProps) footer() []SidebarNavItem {
+	if p.ReadFooter != nil {
+		return p.ReadFooter()
+	}
+	return p.Footer
+}
+
 func navOrder(st *NavState, p SidebarNavProps) []string {
 	var ids []string
-	for _, s := range p.Sections {
-		if s.State != nil && s.State != st {
+	for _, sec := range p.sections() {
+		if sec.State != nil && sec.State != st {
 			continue
 		}
-		if s.Collapse != nil && s.Collapse.Collapsed {
+		if sec.Collapse != nil && sec.Collapse.Collapsed {
 			continue
 		}
-		for _, it := range s.Items {
+		for _, it := range sec.Items {
 			ids = append(ids, it.ID)
 		}
 	}
-	for _, it := range p.Footer {
+	for _, it := range p.footer() {
 		ids = append(ids, it.ID)
 	}
 	return ids
 }
 
 // SidebarNav renders single-selection navigation with keyboard-focusable rows.
-func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Element {
-	st.changed, st.cmd, st.cmdSec = false, NavNoCommand, ""
-	for _, s := range p.Sections {
-		if s.State != nil && s.State != st {
-			s.State.changed, s.State.cmd, s.State.cmdSec = false, NavNoCommand, ""
-		}
-	}
+func (k Kit) SidebarNav(st *NavState, p SidebarNavProps) ui.Element {
 	if p.Compact {
-		return k.SidebarNavCompact(c, st, p)
+		return k.SidebarNavCompact(st, p)
 	}
 	lk := k.navLook()
-	// SplitView contributes 8 DIP on the leading edge; 4 DIP here yields a
-	// symmetric 12-DIP margin against the 12-DIP trailing scrollbar lane.
-	nav := ui.Column(c).Label(p.Label).Role(ui.RoleNavigation).MinHeight(0).Gap(0).Padding(4, 0, 4, 4)
-
+	nav := ui.Column().Label(p.Label).Role(ui.RoleNavigation).Style(s.MinHeight(0), s.Padding(4, 0, 4, 4))
 	nav.Children(func() {
-		// The native overlay indicator and its hit target need a content-free lane.
-		// Keep it stable while idle so rows do not shift when scrolling starts.
-		body := k.Scroll(c).Grow(1).MinHeight(0).Gap(14).Padding(0, 12, 0, 0)
-		body.Children(func() {
-			for _, s := range p.Sections {
-				secState := st
-				if s.State != nil {
-					secState = s.State
+		k.Scroll().Key("body").Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.Padding(0, 12, 0, 0)).Children(func() {
+			render := func(sec SidebarNavSection) {
+				state := sec.State
+				if state == nil {
+					state = st
 				}
-				k.navSection(c, secState, s, lk, p.Label)
+				k.navSection(state, sec, lk, p.Label, p.OnEvent)
+			}
+			if p.ReadSections != nil {
+				ui.For(p.ReadSections, func(sec SidebarNavSection) string { return sec.ID }, render)
+			} else {
+				for _, sec := range p.Sections {
+					render(sec)
+				}
 			}
 		})
 		if p.Announcement != nil {
-			slot := ui.Column(c.Key("announcement-slot")).Shrink(0).Padding(0, 12, 0, 0)
-			slot.Children(func() {
-				if res := p.Announcement(); res.Present {
-					res.Margin(8, 0, 4, 0)
-				}
-			})
+			ui.Column().Key("announcement-slot").Style(s.NoShrink(true), s.PaddingEnd(12)).Children(p.Announcement)
 		}
 		if p.FooterContent != nil {
-			ui.Box(c.Key("footer-sep")).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(6, 12, 6, 0)
-			ui.Column(c.Key("footer-content")).Shrink(0).Padding(0, 12, 4, 0).Children(p.FooterContent)
+			k.navFooterSeparator()
+			ui.Column().Key("footer-content").Style(s.NoShrink(true), s.Padding(0, 12, 4, 0)).Children(p.FooterContent)
 		}
-		if len(p.Footer) > 0 {
-			var foot ui.Element
-			if p.FooterIcons {
-				foot = ui.Row(c.Key("footer")).Margin(8, 12, 4, 0).Padding(4).Gap(4).Radius(12).
-					Background(k.Color("background-primary-default")).Border(1, k.Color("border-button-default"))
-			} else {
-				ui.Box(c).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(6, 12, 6, 0)
-				foot = ui.Column(c.Key("footer")).Gap(2).Padding(0, 12, 0, 0)
-			}
-			foot.Shrink(0).Children(func() {
-				for _, it := range p.Footer {
-					k.sidebarNavFooterButton(c, st, it, lk, p.FooterIcons)
-				}
-			})
+		if p.ReadFooter != nil {
+			ui.Show(func() bool { return len(p.ReadFooter()) > 0 }, func() { k.navFooter(st, p, lk) })
+		} else if len(p.Footer) > 0 {
+			k.navFooter(st, p, lk)
 		}
 	})
-	k.navKeys(nav, st, navOrder(st, p))
+	k.navKeys(nav, st, p)
 	return nav
 }
 
-func (k Kit) navKeys(nav ui.Element, st *NavState, order []string) {
-	if len(order) == 0 {
-		return
-	}
-	idx := -1
-	for i, id := range order {
-		if id == st.Value {
-			idx = i
-		}
-	}
-	switch {
-	case nav.Shortcut(0, ui.KeyDown):
-		st.pick(order[min(idx+1, len(order)-1)])
-	case nav.Shortcut(0, ui.KeyUp):
-		st.pick(order[max(idx-1, 0)])
-	case nav.Shortcut(0, ui.KeyHome):
-		st.pick(order[0])
-	case nav.Shortcut(0, ui.KeyEnd):
-		st.pick(order[len(order)-1])
-	}
+func (k Kit) navFooterSeparator() {
+	ui.Box().Style(s.Height(1), s.NoShrink(true), s.Background(k.Color("separator-border")), s.Margin(6, 12, 6, 0))
 }
 
-func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNavItem, lk navLook, iconOnly bool) {
-	accLabel := item.Label
-	if item.Badge != "" {
-		accLabel = item.Label + ", " + item.Badge
+func (k Kit) navFooter(st *NavState, p SidebarNavProps, lk navLook) {
+	var footer ui.Element
+	if p.FooterIcons {
+		footer = ui.Row().Style(s.Margin(8, 12, 4, 0), s.Padding(4), s.Gap(4), s.Radius(12), s.Background(k.Color("background-primary-default")),
+			s.BorderWidth(1), s.BorderColor(k.Color("border-button-default")))
+	} else {
+		k.navFooterSeparator()
+		footer = ui.Column().Style(s.Gap(2), s.PaddingEnd(12))
 	}
-	btn := ui.ButtonBase(c.Key(item.ID)).AlignItems(ui.Center).Justify(ui.Start).Gap(lk.gap).Padding(0, lk.padX).Height(lk.h).Shrink(0).
-		Radius(lk.radius).Label(accLabel).
+	footer.Key("footer").Style(s.NoShrink(true)).Children(func() {
+		render := func(item SidebarNavItem) { k.sidebarNavFooterButton(st, item, lk, p.FooterIcons, p.OnEvent) }
+		if p.ReadFooter != nil {
+			ui.For(p.ReadFooter, func(item SidebarNavItem) string { return item.ID }, render)
+		} else {
+			for _, item := range p.Footer {
+				render(item)
+			}
+		}
+	})
+}
+
+func (k Kit) navKeys(nav ui.Element, st *NavState, p SidebarNavProps) {
+	nav.OnKey(func(event ui.KeyEvent) bool {
+		id, handled := navChoice(st.Value, navOrder(st, p), event)
+		if handled {
+			st.pick(id, p.OnEvent)
+		}
+		return handled
+	})
+}
+
+func navChoice(current string, order []string, event ui.KeyEvent) (string, bool) {
+	if event.Mods != 0 || len(order) == 0 {
+		return "", false
+	}
+	switch event.Key {
+	case ui.KeyDown:
+		return order[min(slices.Index(order, current)+1, len(order)-1)], true
+	case ui.KeyUp:
+		return order[max(slices.Index(order, current)-1, 0)], true
+	case ui.KeyHome:
+		return order[0], true
+	case ui.KeyEnd:
+		return order[len(order)-1], true
+	}
+	return "", false
+}
+
+func (k Kit) sidebarNavFooterButton(st *NavState, item SidebarNavItem, lk navLook, iconOnly bool, onEvent func()) {
+	name := item.Label
+	if item.Badge != "" {
+		name += ", " + item.Badge
+	}
+	btn := ui.ButtonBase().Key(item.ID).Label(name).Group().Style(s.Align(s.Center), s.Justify(s.Start),
+		s.Gap(lk.gap), s.Padding(0, lk.padX), s.Height(lk.h), s.NoShrink(true), s.Radius(lk.radius)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
 	iconSize := lk.icon
 	iconColor := k.Color("foreground-icon-secondary")
 	labelColor := k.Color("text-secondary")
 	labelStyle := "body-2-regular"
-	hoverFill := k.navHoverFill()
+	hover := k.navHoverFill()
 	if iconOnly {
-		tip := accLabel
+		tip := name
 		if item.ShortcutHint != "" {
 			tip += " (" + item.ShortcutHint + ")"
 		}
-		btn.Center().Height(36).Padding(0).Grow(1).Basis(0).MinWidth(0).Tooltip(tip).
-			FocusRingOffset(sidebarRowFocusRingOffset)
+		btn.Tooltip(tip).Style(s.Justify(s.Center), s.Height(36), s.Padding(0), s.Grow(1), s.Basis(0), s.MinWidth(0),
+			s.Pressed(s.Background(k.Color("accent-500").Alpha(.12))))
 		iconSize = 20
 		iconColor = k.Color("text-secondary")
-		hoverFill = k.Color("background-primary-hover")
-	}
-	switch {
-	case iconOnly && (btn.Pressed() || (btn.Focused() && c.KeyDown(ui.KeySpace))):
-		btn.Background(k.Color("accent-500").Alpha(.12))
-		iconColor = k.Color("foreground-icon-primary")
-	case item.Active && !iconOnly:
-		labelColor = k.Color("text-primary")
-		labelStyle = "body-2-medium"
+		hover = k.Color("background-primary-hover")
+	} else if item.Active {
+		labelColor, labelStyle = k.Color("text-primary"), "body-2-medium"
+		iconColor = k.Color("accent-600")
 		if k.Dark {
 			iconColor = k.Color("accent-400")
-		} else {
-			iconColor = k.Color("accent-600")
 		}
-		if btn.Hovered() {
-			btn.Background(hoverFill)
-		}
-	case btn.Hovered():
-		btn.Background(hoverFill)
-		iconColor = k.Color("foreground-icon-primary")
-		labelColor = k.Color("text-primary")
 	}
+	btn.Style(s.Hover(s.Background(hover)))
 	btn.Children(func() {
 		if item.Icon != "" {
-			k.Icon(c.Key("icon"), item.Icon, iconSize).TextColor(iconColor).Shrink(0).AccessHidden(true)
+			icon := k.Icon(item.Icon, iconSize).Key("icon").AccessHidden(true).Style(s.NoShrink(true), s.TextColor(iconColor))
+			if !item.Active || iconOnly {
+				icon.Style(s.GroupHover(s.TextColor(k.Color("foreground-icon-primary"))), s.GroupPressed(s.TextColor(k.Color("foreground-icon-primary"))))
+			}
 		}
 		if !iconOnly {
-			k.native().Text(c, item.Label, labelStyle).TextColor(labelColor).SingleLine().Grow(1).MinWidth(0)
+			k.native().Text(item.Label, labelStyle).Style(s.TextColor(labelColor), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+				s.GroupHover(s.TextColor(k.Color("text-primary"))))
 		}
 		if item.Badge != "" {
-			tone := item.BadgeTone
-			if tone == StatusNeutral {
-				tone = StatusCritical
-			}
-			bg := k.navStatusColor(tone)
-			badge := ui.Row(c.Key("badge")).MinWidth(18).Height(18).Padding(0, 5).Radius(9).
-				Center().Shrink(0).Background(bg).AccessHidden(true)
+			badge := k.navBadge(item)
 			if iconOnly {
-				badge.Absolute().Top(2).Right(4).PassThrough()
+				badge.PassThrough(true).Style(s.Position(s.Absolute), s.Top(2), s.Right(4))
 			}
-			badge.Children(func() {
-				ui.Text(c.Key("t"), item.Badge).FontSize(11).FontWeight(600).FontFeatures("tnum").
-					TextColor(ui.RGB(255, 255, 255)).SingleLine()
-			})
 		} else if item.Indicator != nil {
-			ind := ui.Box(c.Key("ind")).Size(7, 7).Radius(3.5).Shrink(0).Background(k.navStatusColor(*item.Indicator)).AccessHidden(true)
+			dot := ui.Box().Key("indicator").AccessHidden(true).Style(s.Width(7), s.Height(7), s.Radius(3.5), s.NoShrink(true),
+				s.Background(k.navStatusColor(*item.Indicator)))
 			if iconOnly {
-				ind.Absolute().Top(6).Right(6).PassThrough()
+				dot.PassThrough(true).Style(s.Position(s.Absolute), s.Top(6), s.Right(6))
 			}
 		}
 		if !iconOnly && item.ShortcutHint != "" {
-			k.native().Text(c, item.ShortcutHint, "caption-1-regular").TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0).AccessHidden(true)
+			k.native().Text(item.ShortcutHint, "caption-1-regular").Style(s.TextColor(k.Color("text-tertiary")), s.SingleLine(true),
+				s.NoShrink(true)).AccessHidden(true)
 		}
 	})
-	if btn.Clicked() {
-		st.pick(item.ID)
-	}
+	btn.OnClick(func() { st.pick(item.ID, onEvent) })
 }
 
-func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk navLook, navLabel string) {
-	sec := ui.Column(c.Key(s.ID)).Gap(2).Shrink(0)
-
-	sec.Children(func() {
-		if s.Separator {
-			ui.Box(c.Key("sep")).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(2, lk.padX, 6, lk.padX)
+func (k Kit) navSection(st *NavState, sec SidebarNavSection, lk navLook, navLabel string, onEvent func()) {
+	ui.Column().Key(sec.ID).Style(s.Gap(2), s.NoShrink(true)).Children(func() {
+		if sec.Separator {
+			ui.Box().Key("separator").Style(s.Height(1), s.NoShrink(true), s.Background(k.Color("separator-border")),
+				s.Margin(2, lk.padX, 6, lk.padX))
 		}
-		collapsed := s.Collapse != nil && s.Collapse.Collapsed
-		if s.Title != "" || s.Action != nil || s.Collapse != nil {
-			// Inset the trailing edge by 4 DIP less so the centered 14-DIP glyph
-			// inside a 24-DIP action button aligns visually with row counts.
-			padRight := lk.padX
-			if s.Action != nil || s.Collapse != nil {
-				padRight = lk.padX - 4
-			}
-			head := ui.Row(c).AlignItems(ui.Center).Height(24).Padding(0, padRight, 0, lk.padX).Gap(4)
-
-			head.Children(func() {
-				k.native().Text(c, s.Title, "caption-2-semibold").TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).Role(ui.RoleHeading).Level(2)
-				if s.Count != "" {
-					ui.Text(c.Key("count"), s.Count).FontSize(11).FontWeight(500).FontFeatures("tnum").
-						TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0).AccessHidden(true)
-				}
-				if s.Collapse != nil {
-					ic := IconChevronDown
-					if collapsed {
-						ic = IconChevronRight
-					}
-					b := k.navSectionAction(c.Key("collapse"), s.Collapse.Label, ic)
-					if b.Clicked() {
-						st.cmd, st.cmdSec = NavToggleCollapse, s.ID
-					}
-				}
-				if s.Action != nil {
-					b := k.navSectionAction(c.Key("action"), s.Action.Label, s.Action.Icon)
-					if b.Clicked() {
-						st.cmd, st.cmdSec = NavSectionAction, s.ID
-					}
-				}
-			})
-		}
+		collapsed := sec.Collapse != nil && sec.Collapse.Collapsed
+		k.navSectionHeader(sec, lk, collapsed, st, onEvent)
 		if collapsed {
 			return
 		}
-		if len(s.Items) > 0 {
-			listLabel := s.Title
-			if listLabel == "" {
-				listLabel = navLabel
-			}
-			ui.Column(c.Key("items")).Gap(2).Role(ui.RoleList).Label(listLabel).Children(func() {
-				for _, it := range s.Items {
-					k.SidebarNavEntry(c, st, it)
-				}
-			})
-		}
-		if len(s.Items) == 0 && s.Placeholder != nil {
-			ph := ui.Column(c).Gap(6).Padding(4, lk.padX)
-			ph.Children(func() {
-				if s.Placeholder.Text != "" {
-					k.Text(c, s.Placeholder.Text, TextProps{Tone: ToneSecondary, Role: RoleCaption})
-				}
-				if a := s.Placeholder.Action; a != nil {
-					if k.Button(c.Key("ph"), a.Label, ButtonProps{Variant: Subtle, Size: SizeSmall, Icon: a.Icon}).Clicked() {
-						st.cmd, st.cmdSec = NavPlaceholderAct, s.ID
-					}
-				}
-			})
-		}
-		if s.More != nil {
-			more := ui.ButtonBase(c.Key("more")).Label(s.More.Label).Height(26).Shrink(0).Justify(ui.Start).AlignItems(ui.Center).
-				Gap(4).Padding(0, lk.padX, 0, lk.padX+lk.icon+lk.gap).Radius(lk.radius).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
-			textColor := k.Color("text-secondary")
-			if more.Hovered() {
-				more.Background(k.navHoverFill())
-				textColor = k.Color("text-primary")
-			}
-			more.Children(func() {
-				k.native().Text(c, s.More.Label, "caption-1-medium").TextColor(textColor).SingleLine()
-				k.Icon(c.Key("chev"), IconChevronRight, 12).TextColor(textColor).Shrink(0).AccessHidden(true)
-			})
-			if more.Clicked() {
-				st.cmd, st.cmdSec = NavMore, s.ID
-			}
+		k.navSectionItems(sec, navLabel, st, onEvent, lk)
+		if sec.More != nil {
+			k.navMore(sec, st, lk, onEvent)
 		}
 	})
 }
 
-// navSectionAction is a quiet inline section command, not a page CTA.
-func (k Kit) navSectionAction(c *ui.Context, label string, icon IconName) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Tooltip(label).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).
-		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-	iconColor := k.Color("foreground-icon-secondary")
-	if b.Hovered() {
-		b.Background(k.navHoverFill())
-		iconColor = k.Color("foreground-icon-primary")
+func (k Kit) navSectionHeader(sec SidebarNavSection, lk navLook, collapsed bool, st *NavState, onEvent func()) {
+	if sec.Title == "" && sec.Action == nil && sec.Collapse == nil {
+		return
 	}
-	b.Children(func() { k.Icon(c, icon, 14).TextColor(iconColor).AccessHidden(true) })
-	return b
+	padRight := lk.padX
+	if sec.Action != nil || sec.Collapse != nil {
+		padRight -= 4
+	}
+	ui.Row().Key("head").Style(s.Align(s.Center), s.Height(24), s.Padding(0, padRight, 0, lk.padX), s.Gap(4)).Children(func() {
+		k.native().Text(sec.Title, "caption-2-semibold").Role(ui.RoleHeading).Level(2).
+			Style(s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.Grow(1))
+		if sec.Count != "" {
+			ui.Text(sec.Count).Key("count").AccessHidden(true).Style(s.FontSize(11), s.FontWeight(500), s.FontFeatures("tnum"),
+				s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
+		}
+		if sec.Collapse != nil {
+			icon := IconChevronDown
+			if collapsed {
+				icon = IconChevronRight
+			}
+			k.navSectionAction(sec.Collapse.Label, icon).Key("collapse").Expanded(!collapsed).
+				OnClick(func() { st.dispatch(NavToggleCollapse, sec.ID, onEvent) })
+		}
+		if sec.Action != nil {
+			k.navSectionAction(sec.Action.Label, sec.Action.Icon).Key("action").
+				OnClick(func() { st.dispatch(NavSectionAction, sec.ID, onEvent) })
+		}
+	})
 }
+
+func (k Kit) navSectionItems(sec SidebarNavSection, navLabel string, st *NavState, onEvent func(), lk navLook) {
+	if len(sec.Items) > 0 {
+		label := sec.Title
+		if label == "" {
+			label = navLabel
+		}
+		ui.Column().Key("items").Role(ui.RoleList).Label(label).Style(s.Gap(2)).Children(func() {
+			for _, it := range sec.Items {
+				k.sidebarNavEntry(st, it, onEvent)
+			}
+		})
+	} else if ph := sec.Placeholder; ph != nil {
+		ui.Column().Key("placeholder").Style(s.Gap(6), s.Padding(4, lk.padX)).Children(func() {
+			if ph.Text != "" {
+				k.Text(ph.Text, TextProps{Tone: ToneSecondary, Role: RoleCaption})
+			}
+			if a := ph.Action; a != nil {
+				k.Button(a.Label, ButtonProps{Variant: Subtle, Size: SizeSmall, Icon: a.Icon}).Key("action").
+					OnClick(func() { st.dispatch(NavPlaceholderAct, sec.ID, onEvent) })
+			}
+		})
+	}
+}
+
+func (k Kit) navMore(sec SidebarNavSection, st *NavState, lk navLook, onEvent func()) {
+	ui.ButtonBase().Key("more").Label(sec.More.Label).Group().FocusRingColor(k.Color("border-focus-ring")).
+		FocusRingOffset(sidebarRowFocusRingOffset).Style(s.Height(26), s.NoShrink(true), s.Justify(s.Start), s.Align(s.Center),
+		s.Gap(4), s.Padding(0, lk.padX, 0, lk.padX+lk.icon+lk.gap), s.Radius(lk.radius), s.Hover(s.Background(k.navHoverFill()))).
+		Children(func() {
+			ink := s.Of(s.TextColor(k.Color("text-secondary")), s.GroupHover(s.TextColor(k.Color("text-primary"))))
+			k.native().Text(sec.More.Label, "caption-1-medium").Style(s.SingleLine(true), ink)
+			k.Icon(IconChevronRight, 12).AccessHidden(true).Style(s.NoShrink(true), ink)
+		}).OnClick(func() { st.dispatch(NavMore, sec.ID, onEvent) })
+}
+
+func (k Kit) navSectionAction(label string, icon IconName) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).Style(s.Width(24), s.Height(24), s.Radius(6), s.Justify(s.Center), s.Align(s.Center),
+		s.TextColor(k.Color("foreground-icon-secondary")), s.Hover(s.Background(k.navHoverFill()), s.TextColor(k.Color("foreground-icon-primary")))).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).Children(func() { k.Icon(icon, 14).AccessHidden(true) })
+}
+
+func (k Kit) navFont() float32 { return 14 }

@@ -3,40 +3,42 @@ package boardui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// DialogProps describes a bounded settings form shell. It is derived from the
-// pinned Settings Modal surface, not the unavailable newer generic Modal.
+// DialogProps describes a bounded settings form shell, derived from the pinned
+// Settings Modal surface.
 type DialogProps struct {
-	Open               *bool
+	Open               *ui.Signal[bool]
 	Title, Description string
 	Width              float32
 }
 
-// Dialog uses native mygo modal focus scopes, top-overlay Escape and opener
-// restoration. The body follows the title/description and owns its own form
-// state and actions. It returns the panel or a zero element while closed.
-func (k Kit) Dialog(c *ui.Context, p DialogProps, body func()) ui.Element {
+// Dialog uses mygo's modal focus scope and restores focus to its opener on close.
+func (k Kit) Dialog(p DialogProps, body func()) {
 	if p.Open == nil {
 		panic("boardui: Dialog requires Open")
 	}
-	w, h := c.Size()
+	c := ui.Current()
 	width := p.Width
 	if width == 0 {
 		width = 480
 	}
-	panel := ui.DialogBase(c, p.Open, func(backdrop, panel ui.Element) {
-		backdrop.Background(k.Color("dialog-backdrop"))
-		panel.Label(p.Title).Description(p.Description).TabStop(false).FocusRing(false).Column().Width(min(width, w-32)).MaxHeight(h - 32).Padding(Number("dialog-padding")).Gap(Number("dialog-header-body-gap")).
-			Radius(Number("dialog-radius")).Background(k.Color("background-dialog"))
-		k.shadows(panel, "xs")
-		panel.Transition(ui.ElementTransition{Duration: time.Duration(Number("dialog-ms")) * time.Millisecond, Ease: ui.CubicBezier(.32, .72, 0, 1), Enter: &ui.Motion{Opacity: 0, Scale: .85, Blur: 4}, Exit: &ui.Motion{Opacity: 0, Scale: .85, Blur: 4}})
-		panel.Children(func() {
-			ui.Column(c.Key("heading")).Gap(4).Children(func() {
-				k.Text(c.Key("title"), p.Title, "title-2-medium").Role(ui.RoleHeading).Level(2)
+	ui.DialogBase(p.Open, func(backdrop, panel ui.Element) {
+		backdrop.Style(s.Background(k.Color("dialog-backdrop")))
+		panel.Label(p.Title).Description(p.Description).TabStop(false).FocusRing(false).Style(
+			s.Direction(s.Vertical), s.Width(func() float32 { return max(0, min(width, c.Size().Get().Width-32)) }),
+			s.MaxHeight(func() float32 { return max(0, c.Size().Get().Height-32) }), s.Padding(Number("dialog-padding")), s.Gap(Number("dialog-header-body-gap")),
+			s.Radius(Number("dialog-radius")), s.Background(k.Color("background-dialog")), k.shadowStyle("xs"),
+			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(Number("dialog-ms")) * time.Millisecond, Ease: ui.CubicBezier(.32, .72, 0, 1)}, Pose: true, Opacity: true}),
+			s.Enter(s.Opacity(0), s.Scale(.85), s.Blur(4)), s.Exit(s.Opacity(0), s.Scale(.85), s.Blur(4)),
+		)
+		panel.AutoFocus().Children(func() {
+			ui.Column().Key("heading").Style(s.Gap(4)).Children(func() {
+				k.Text(p.Title, "title-2-medium").Key("title").Role(ui.RoleHeading).Level(2)
 				if p.Description != "" {
-					k.Text(c.Key("description"), p.Description, "body-regular").TextColor(k.Color("text-secondary"))
+					k.Text(p.Description, "body-regular").Key("description").Style(s.TextColor(k.Color("text-secondary")))
 				}
 			})
 			if body != nil {
@@ -44,7 +46,4 @@ func (k Kit) Dialog(c *ui.Context, p DialogProps, body func()) ui.Element {
 			}
 		})
 	})
-	// DialogBase records its opener after its body callback returns. Focusing
-	// inside that callback would record the new panel as its own opener.
-	return panel.AutoFocus()
 }

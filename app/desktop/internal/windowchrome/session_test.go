@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -83,11 +84,14 @@ func TestClampCornerRadii(t *testing.T) {
 
 func TestApplyRootFrameClippingModes(t *testing.T) {
 	renderCornerAlpha := func(transparent, boxClip bool, radii [4]float32, drawBorder bool) (cornerA uint8, edgePixel color.RGBA) {
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			c.Theme().Background = ui.RGB(255, 255, 255)
-			root := ui.Column(c).Fill().Background(ui.RGB(255, 255, 255))
-			applyRootFrame(c, root, 1, radii, drawBorder, transparent, false, boxClip)
+		tt := ui.NewTesterWith(func() {
+			theme := ui.LightTheme()
+			theme.Background = s.RGB(255, 255, 255)
+			ui.Current().SetTheme(theme)
+			root := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.RGB(255, 255, 255)))
+			applyRootFrame(root, 1, radii, drawBorder, transparent, false, boxClip)
 		}, 120, 80, ui.TesterOptions{})
+		defer tt.Close()
 		img := tt.Image()
 		corner := img.RGBAAt(0, 0)
 		midTop := img.RGBAAt(60, 0)
@@ -116,6 +120,32 @@ func TestApplyRootFrameClippingModes(t *testing.T) {
 	cornerA, _ = renderCornerAlpha(false, false, [4]float32{12, 12, 12, 12}, true)
 	if cornerA != 255 {
 		t.Fatalf("expected opaque corner alpha=255 when transparent=false, got %d", cornerA)
+	}
+}
+
+func TestControlsFollowMaximizedState(t *testing.T) {
+	maximized := false
+	toggles := 0
+	tt := ui.NewTesterWith(func() {
+		Controls(Actions{
+			IsMaximized: func() bool { return maximized },
+			ToggleMaximize: func() {
+				maximized = !maximized
+				toggles++
+			},
+		}, "zh-CN")
+	}, 240, 60, ui.TesterOptions{})
+	defer tt.Close()
+
+	if err := tt.Click("最大化"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tt.Find("还原"); !ok || toggles != 1 {
+		t.Fatalf("maximize control did not update its label, toggles = %d", toggles)
+	}
+	tt.Key(0, ui.KeySpace)
+	if _, ok := tt.Find("最大化"); !ok || toggles != 2 {
+		t.Fatalf("the focused control did not restore through Space, toggles = %d", toggles)
 	}
 }
 

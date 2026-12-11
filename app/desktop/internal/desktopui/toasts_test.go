@@ -71,6 +71,7 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 
 	// Persistent restart warning respects manual dismissal until condition changes.
 	d.live.config.RestartRequired = []string{"plugins"}
+	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
 		t.Fatalf("restart toast missing: %v", tt.Texts())
@@ -85,15 +86,17 @@ func TestDesktopToastOverlayDoesNotShiftLayoutAndDismisses(t *testing.T) {
 
 	// Clearing and re-triggering shows the toast again.
 	d.live.config.RestartRequired = nil
+	d.publishView()
 	tt.Frame()
 	d.live.config.RestartRequired = []string{"plugins"}
+	d.publishView()
 	tt.Frame()
 	if !tt.HasText("插件设置已保存。请退出并重新启动桌面端以生效。") {
 		t.Fatal("restart toast did not reappear after condition reset")
 	}
 
 	// Move pointer away from the bottom-right toast stack so hover pause does not hold the timer.
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	// Timed toast auto-dismisses cleanly.
 	screen.ShowToast(desktopkit.ToastSuccess, "配置备份已导出", desktopkit.ToastOptions{Duration: time.Second})
 	tt.Frame()
@@ -172,13 +175,13 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 
 	// 1. Plugins list view at Linux CI geometry (1100x720, 1000x640 docked, and compact 860x640 overlay).
 	for _, size := range [][2]int{{1100, 720}, {1000, 640}, {860, 640}} {
-		tt := ui.NewTesterWith(screen.View, size[0], size[1], ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		tt := ui.NewTesterWith(screen.View, float32(size[0]), float32(size[1]), ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 		toastRegion, ok := tt.AccessByRole(ui.RoleRegion, "通知")
 		if !ok {
 			t.Fatalf("size=%v missing toast region", size)
 		}
 		for _, target := range []struct {
-			role  ui.Role
+			role  ui.AccessRole
 			label string
 		}{
 			{ui.RoleButton, "检查更新"},
@@ -202,7 +205,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		t.Fatal("detail view missing toast region")
 	}
 	for _, target := range []struct {
-		role  ui.Role
+		role  ui.AccessRole
 		label string
 	}{
 		{ui.RoleSwitch, "启用内容分类"},
@@ -232,14 +235,14 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		t.Fatal("missing trigger")
 	}
 	tx, ty := trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2
-	tt.Press(tx, ty)
-	tt.Release(tx, ty)
+	tt.Press(ui.Point{X: tx, Y: ty}, 0)
+	tt.Release(ui.Point{X: tx, Y: ty})
 	toastRegion, ok = tt.AccessByRole(ui.RoleRegion, "通知")
 	if !ok {
 		t.Fatal("detail open-menu view missing toast region")
 	}
 	for _, n := range tt.AccessAll() {
-		if n.Role == ui.RoleOption && !n.Offscreen && rectsOverlap(toastRegion.Bounds, n.Bounds) {
+		if n.Role == ui.RoleListItem && n.Selectable && !n.Offscreen && rectsOverlap(toastRegion.Bounds, n.Bounds) {
 			t.Fatalf("toast %+v overlaps open select option %q %+v", toastRegion.Bounds, n.Name, n.Bounds)
 		}
 	}

@@ -158,11 +158,11 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 				t.Fatalf("satellite height %d at default zoom is below minimum native frame floor 100", gotH)
 			}
 
-			sat := ui.NewTesterWith(p.satellite, gotW, gotH, ui.TesterOptions{Dark: false})
+			sat := ui.NewTesterWith(p.satellite, float32(gotW), float32(gotH), ui.TesterOptions{Dark: false})
 			sat.Frame()
 			// If satellite refined its size, apply and re-check.
 			if gotW != p.satelliteWidth || gotH != p.satelliteHeight {
-				sat.SetSize(p.satelliteWidth, p.satelliteHeight)
+				sat.Resize(float32(p.satelliteWidth), float32(p.satelliteHeight))
 				sat.Frame()
 				gotW, gotH = p.satelliteWidth, p.satelliteHeight
 			}
@@ -183,7 +183,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 
 			// Verify scroll container has zero vertical overflow in either scroll direction.
 			for _, dy := range []float32{200, -200} {
-				sat.Scroll(float32(gotW)/2, float32(gotH)/2, 0, dy)
+				sat.Scroll(ui.Point{X: float32(gotW) / 2, Y: float32(gotH) / 2}, 0, dy)
 				sat.Frame()
 				after, ok := sat.Find(probe)
 				if !ok {
@@ -210,10 +210,10 @@ func TestQuickPanelSatelliteMenuFitsWithoutOverflow(t *testing.T) {
 		panel.Advance(510 * time.Millisecond)
 		p.openActions()
 		panel.Frame()
-		sat := ui.NewTesterWith(p.satellite, gotW, gotH, ui.TesterOptions{Dark: false})
+		sat := ui.NewTesterWith(p.satellite, float32(gotW), float32(gotH), ui.TesterOptions{Dark: false})
 		sat.Frame()
 		if gotW != p.satelliteWidth || gotH != p.satelliteHeight {
-			sat.SetSize(p.satelliteWidth, p.satelliteHeight)
+			sat.Resize(float32(p.satelliteWidth), float32(p.satelliteHeight))
 			sat.Frame()
 			gotW, gotH = p.satelliteWidth, p.satelliteHeight
 		}
@@ -224,7 +224,7 @@ func TestQuickPanelSatelliteMenuFitsWithoutOverflow(t *testing.T) {
 			t.Fatalf("textZoom=%d: missing last action %q", textZoom, lastLabel)
 		}
 		for _, dy := range []float32{200, -200} {
-			sat.Scroll(float32(gotW)/2, float32(gotH)/2, 0, dy)
+			sat.Scroll(ui.Point{X: float32(gotW) / 2, Y: float32(gotH) / 2}, 0, dy)
 			sat.Frame()
 			after, ok := sat.Find(lastLabel)
 			if !ok || after.Y != before.Y {
@@ -282,7 +282,7 @@ func TestQuickPanelSatelliteSizeClampsHugeTextAndFollowsPreviewID(t *testing.T) 
 	if gotW != qpSatellitePreviewWidth || gotH != qpSatelliteMaxHeight {
 		t.Fatalf("huge text satellite size = %dx%d, want %dx%d", gotW, gotH, qpSatellitePreviewWidth, qpSatelliteMaxHeight)
 	}
-	sat := ui.NewTesterWith(p.satellite, gotW, gotH, ui.TesterOptions{Dark: false})
+	sat := ui.NewTesterWith(p.satellite, float32(gotW), float32(gotH), ui.TesterOptions{Dark: false})
 	sat.Frame()
 	before, ok := sat.Find(huge.text)
 	if !ok {
@@ -290,7 +290,7 @@ func TestQuickPanelSatelliteSizeClampsHugeTextAndFollowsPreviewID(t *testing.T) 
 	}
 	scrolled := false
 	for _, dy := range []float32{200, -200} {
-		sat.Scroll(float32(gotW)/2, float32(gotH)/2, 0, dy)
+		sat.Scroll(ui.Point{X: float32(gotW) / 2, Y: float32(gotH) / 2}, 0, dy)
 		sat.Frame()
 		if after, ok := sat.Find(huge.text); ok && after.Y != before.Y {
 			scrolled = true
@@ -367,6 +367,7 @@ func TestQuickPanelExitFavoritesResetsSelectionAndAnchor(t *testing.T) {
 	q.live.d.live.displayedKey = q.live.d.liveQueryKey()
 	q.live.d.live.appliedSerial = 2
 	syncedBounds = nil
+	q.live.d.live.wake()
 
 	tt.Frame()
 	tt.Advance(510 * time.Millisecond)
@@ -437,7 +438,7 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 
 	// Scroll row 0 far above the viewport while keeping it selected.
 	for range 6 {
-		tt.Scroll(qpPanelWidth/2, qpPanelHeight/2, 0, 240)
+		tt.Scroll(ui.Point{X: qpPanelWidth / 2, Y: qpPanelHeight / 2}, 0, 240)
 		tt.Frame()
 	}
 	if lastBounds.Y < headerBottom || lastBounds.Y+lastBounds.Height > footerTop {
@@ -450,7 +451,7 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 	tt.Frame()
 	tt.Advance(150 * time.Millisecond)
 	for range 6 {
-		tt.Scroll(qpPanelWidth/2, qpPanelHeight/2, 0, -240)
+		tt.Scroll(ui.Point{X: qpPanelWidth / 2, Y: qpPanelHeight / 2}, 0, -240)
 		tt.Frame()
 	}
 	if lastBounds.Y < headerBottom || lastBounds.Y+lastBounds.Height > footerTop {
@@ -505,7 +506,7 @@ func TestQuickPanelSuggestionFlyoutCompactCaretAnchorAndNoSqueeze(t *testing.T) 
 	for _, textZoom := range []int{0, 3} {
 		p.textZoom = textZoom
 		w, h := p.suggestionFlyoutSize()
-		flyout := ui.NewTesterWith(p.suggestView, w, h, ui.TesterOptions{Dark: false})
+		flyout := ui.NewTesterWith(p.suggestView, float32(w), float32(h), ui.TesterOptions{Dark: false})
 		flyout.Frame()
 		opts := p.suggestions()
 		if len(opts) < 3 {
@@ -530,6 +531,7 @@ func TestQuickPanelSuggestionFlyoutCompactCaretAnchorAndNoSqueeze(t *testing.T) 
 	p.queryStart = len([]rune(p.query))
 	p.queryEnd = p.queryStart
 	p.suggestOpen = true
+	p.update()
 	tt.Frame()
 	midAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
 	if midAnchor.X <= startAnchor.X {
@@ -542,6 +544,7 @@ func TestQuickPanelSuggestionFlyoutCompactCaretAnchorAndNoSqueeze(t *testing.T) 
 	p.query = strings.Repeat("长前缀文本", 10) + " #"
 	p.queryStart = len([]rune(p.query))
 	p.queryEnd = p.queryStart
+	p.update()
 	tt.Frame()
 	clampedAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
 	if wantMaxX := qpPanelWidth - sw; clampedAnchor.X != wantMaxX {
@@ -584,7 +587,7 @@ func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
 	// Simulate insufficient room above the input so the flyout flips below it.
 	p.suggestBelow = true
 	w, h := p.suggestionFlyoutSize()
-	flyout := ui.NewTesterWith(p.suggestView, w, h, ui.TesterOptions{Dark: false})
+	flyout := ui.NewTesterWith(p.suggestView, float32(w), float32(h), ui.TesterOptions{Dark: false})
 	flyout.Frame()
 
 	row0, ok0 := flyout.AccessByRole(ui.RoleButton, p.tr("建议：")+p.filterLabel(opts[0]))
@@ -650,7 +653,7 @@ func TestQuickPanelActionMenuNavigationDoesNotOscillateOrRemapSatellite(t *testi
 
 	// Initial open + first render measures real text metrics and settles size.
 	sync()
-	sat := ui.NewTesterWith(p.satellite, p.satelliteWidth, p.satelliteHeight, ui.TesterOptions{Dark: false})
+	sat := ui.NewTesterWith(p.satellite, float32(p.satelliteWidth), float32(p.satelliteHeight), ui.TesterOptions{Dark: false})
 	sat.Frame()
 	if p.measureText != nil {
 		t.Fatal("expected p.measureText to be nil outside render")

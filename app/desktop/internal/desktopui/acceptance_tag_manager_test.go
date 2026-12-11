@@ -48,9 +48,8 @@ func scenarioTagManager(t *testing.T) {
 	for _, theme := range []string{"dark", "light"} {
 		for _, scenario := range []string{"builtin", "create", "rename", "color", "sidebar", "delete", "merge", "show", "filter", "protected-delete", "geometry", "cancel", "duplicate", "bulk", "sort"} {
 			t.Run(theme+"/"+scenario, func(t *testing.T) {
-
 				d := newFixtureDesktop(t, "history", theme)
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith((&Desktop{d: d}).View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				proof.Capture(t, tt)
 				if scenario == "builtin" {
 					for _, want := range []struct{ id, name, color string }{
@@ -167,9 +166,11 @@ func scenarioTagManager(t *testing.T) {
 					if err := tt.Click("在侧边栏显示 #工作"); err != nil {
 						t.Fatal(err)
 					}
+					waitFixtureView(t, tt, func() bool { return !d.tagByID("工作").sidebar })
 					if err := tt.Click("完成"); err != nil {
 						t.Fatal(err)
 					}
+					tt.Advance(350 * time.Millisecond)
 					if _, ok := tt.AccessByRole(ui.RoleListItem, "工作"); ok {
 						t.Fatal("hidden tag remains in sidebar")
 					}
@@ -232,14 +233,14 @@ func scenarioTagManager(t *testing.T) {
 						t.Fatal(err)
 					}
 					choose("最新")
-					if d.tagManager.sort != "newest" {
+					if d.tagManager.sort.Peek() != "newest" {
 						t.Fatal("sort did not apply")
 					}
 					list, ok := tt.AccessByRole(ui.RoleList, "标签")
 					if !ok {
 						t.Fatal("tag list missing after sort")
 					}
-					tt.Scroll(list.Bounds.X+list.Bounds.W/2, list.Bounds.Y+list.Bounds.H/2, 0, -10000)
+					tt.Scroll(ui.Point{X: list.Bounds.X + list.Bounds.W/2, Y: list.Bounds.Y + list.Bounds.H/2}, 0, -10000)
 					first := ""
 					y := float32(10000)
 					for _, item := range tt.AccessAll() {

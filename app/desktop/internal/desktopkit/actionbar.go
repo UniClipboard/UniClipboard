@@ -3,8 +3,10 @@ package desktopkit
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,26 +18,26 @@ type ActionBarProps struct {
 }
 
 func (k Kit) dockSurface(e ui.Element, radius float32) {
-	e.Background(k.Color("dock-background")).
-		Border(1, k.Color("dock-border")).
-		Radius(radius)
+	e.Style(style.Background(k.Color("dock-background"))).
+		Style(style.BorderWidth(1), style.BorderColor(k.Color("dock-border"))).
+		Style(style.Radius(radius))
 }
 
-func (k Kit) ActionBar(c *ui.Context, p ActionBarProps, body func()) ui.Element {
-	wrap := ui.Column(c).AlignItems(ui.Center).Gap(8).Shrink(0)
+func (k Kit) ActionBar(p ActionBarProps, body func()) ui.Element {
+	wrap := ui.Column().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true))
 	if p.Floating {
-		wrap.Absolute().Left(0).Right(0).Bottom(16).Padding(0, 8).ZIndex(2).PassThrough()
+		wrap.Style(style.Position(style.Absolute)).Style(style.Left(0)).Style(style.Right(0)).Style(style.Bottom(16)).Style(style.Padding(0, 8)).Style(style.ZIndex(2)).PassThrough(true)
 	}
 	wrap.Children(func() {
-		dock := ui.Row(c.Key("dock")).Padding(4).Gap(4).AlignItems(ui.Center).Shrink(0)
+		dock := ui.Row().Key("dock").Style(style.Padding(4), style.Gap(4), style.Align(style.Center), style.NoShrink(true))
 		k.dockSurface(dock, 20)
 		dock.Children(func() {
 			if body != nil {
 				body()
 			}
 			if !p.Floating && p.Hint != "" {
-				k.native().Text(c, p.Hint, "caption-1-regular").TextColor(k.Color("text-secondary")).
-					Padding(0, 8, 0, 4).Label(p.Hint).SingleLine()
+				k.native().Text(p.Hint, "caption-1-regular").Style(style.TextColor(k.Color("text-secondary"))).
+					Style(style.Padding(0, 8, 0, 4)).Label(p.Hint).Style(style.SingleLine(true))
 			}
 		})
 	})
@@ -43,74 +45,68 @@ func (k Kit) ActionBar(c *ui.Context, p ActionBarProps, body func()) ui.Element 
 }
 
 // ActionDockPrimary draws the primary capsule button inside a floating ActionBar dock.
-func (k Kit) ActionDockPrimary(c *ui.Context, label string, icon IconName, shortcut string) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Height(32).Padding(0, 13).Radius(16).Gap(6).
-		Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+func (k Kit) ActionDockPrimary(label string, icon IconName, shortcut string) ui.Element {
+	b := ui.ButtonBase().Label(label).Style(style.Height(32), style.Padding(0, 13), style.Radius(16), style.Gap(6), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-	from, to := k.Color("accent-500"), k.Color("accent-600")
-	pressed := b.Pressed() || (b.Focused() && c.KeyDown(ui.KeySpace))
-	if pressed {
-		from, to = k.Color("accent-600"), k.Color("accent-700")
-	} else if b.Hovered() {
-		from, to = k.Color("accent-400"), k.Color("accent-500")
-	}
-	b.Gradient(from, to, 180)
-	SnappyPressScale(b, pressed, c.Preferences().ReduceMotion)
+	b.Style(dockGradient(k.Color("accent-500"), k.Color("accent-600")),
+		style.Hover(dockGradient(k.Color("accent-400"), k.Color("accent-500"))),
+		style.Pressed(dockGradient(k.Color("accent-600"), k.Color("accent-700"))))
+	snappyPressScale(b)
 	ink := k.Color("text-on-accent")
 	b.Children(func() {
 		if icon != "" {
-			k.Icon(c, icon, 15).TextColor(ink).Shrink(0)
+			k.Icon(icon, 15).Style(style.TextColor(ink), style.NoShrink(true))
 		}
-		k.native().Text(c, label, "body-2-medium").TextColor(ink).SingleLine()
+		k.native().Text(label, "body-2-medium").Style(style.TextColor(ink)).Style(style.SingleLine(true))
 		if shortcut != "" {
-			k.native().Text(c, shortcut, "caption-2-medium").TextColor(ink.Alpha(.74)).SingleLine()
+			k.native().Text(shortcut, "caption-2-medium").Style(style.TextColor(ink.Alpha(.74))).Style(style.SingleLine(true))
 		}
 	})
 	return b
 }
 
 // ActionDockSeparator draws a hairline vertical divider between actions inside the floating dock.
-func (k Kit) ActionDockSeparator(c *ui.Context) ui.Element {
+func (k Kit) ActionDockSeparator() ui.Element {
 	col := k.Color("separator-border-strong")
 	if !k.Dark {
 		col = k.Color("border-button-hover")
 	}
-	return ui.Box(c).Size(1, 16).Margin(0, 2).Shrink(0).Background(col)
+	return ui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 2), style.NoShrink(true), style.Background(col))
 }
 
 // ActionDockMenu draws a quiet, borderless capsule menu trigger inside the floating dock.
-func (k Kit) ActionDockMenu(c *ui.Context, p MenuProps) (trigger ui.Element, chosen string) {
-	if p.Open == nil {
-		host := ui.Row(c)
-		open := ui.Local(host, "desktopkit.dockmenu.open", func() bool { return false })
-		host.Children(func() {
-			p.Open = open
-			trigger, chosen = k.ActionDockMenu(c, p)
-		})
-		return trigger, chosen
+func (k Kit) ActionDockMenu(p MenuProps) ui.Element {
+	open := p.Open
+	if open == nil {
+		open = ui.NewSignal(false)
 	}
-	m := ui.MenuBase(c, p.Open)
-	trigger = m.Trigger
-	trigger.Label(p.Label).Height(32).Padding(0, 12).Radius(16).Gap(6).
-		Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+	m := ui.MenuBase(open)
+	trigger := m.Trigger.Label(p.Label).
+		Style(style.Height(32), style.Padding(0, 12), style.Radius(16), style.Gap(6),
+			style.Justify(style.Center), style.Align(style.Center), style.Shrink(0),
+			style.Background(func() style.Color {
+				if open.Get() {
+					return k.Color("background-tertiary-default")
+				}
+				return style.Transparent
+			}), style.Hover(style.Background(k.navHoverFill())),
+			style.Pressed(style.Background(k.Color("background-tertiary-default")))).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-	if trigger.Pressed() || *p.Open {
-		trigger.Background(k.Color("background-tertiary-default"))
-	} else if trigger.Hovered() {
-		trigger.Background(k.navHoverFill())
-	}
 	ink := k.Color("text-primary")
 	trigger.Children(func() {
 		if p.Icon != "" {
-			k.Icon(c, p.Icon, 15).TextColor(ink).Shrink(0)
+			k.Icon(p.Icon, 15).Style(style.TextColor(ink), style.NoShrink(true))
 		}
-		k.native().Text(c, p.Label, "body-2-medium").TextColor(ink).SingleLine()
+		k.native().Text(p.Label, "body-2-medium").Style(style.TextColor(ink), style.SingleLine(true))
 	})
-	m.Popup(func(panel ui.Element) {
-		k.popupSurface(panel)
-		k.menuEntriesInto(c, m, p.Items, &chosen)
-	})
-	return trigger, chosen
+	k.menuPopup(m, p.Items, p.ReadItems, p.OnChoose)
+	return trigger
+}
+
+func dockGradient(from, to style.Color) style.Attr {
+	return ui.GradientFill(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+		{Color: from, At: 0}, {Color: to, At: 1},
+	}})
 }
 
 // ActionDockTarget describes a remote peer offered in the morphing send picker.
@@ -138,12 +134,14 @@ type ActionDockTransfer struct {
 // ActionDockProps configures the Proposal A2 adaptive morphing floating dock.
 type ActionDockProps struct {
 	Floating bool
+	OnAction func(ActionDockResult)
 
 	// Primary copy button (fixed width to avoid jitter between Copy and Copied).
 	CopyLabel    string
 	CopiedLabel  string
 	CopyShortcut string
 	Copied       bool
+	ReadCopied   func() bool // optional retained source for Copied
 
 	// Send well & adaptive 1D/2D morphing device picker.
 	SendMenuLabel string // accessible label on the picker trigger, e.g. "发送到…"
@@ -156,12 +154,13 @@ type ActionDockProps struct {
 	CloseLabel    string // accessible label for closing picker
 	LastTargetID  string
 	Targets       []ActionDockTarget
-	SendDisabled  bool  // disables submission while keeping the device picker available
-	PickerOpen    *bool // optional caller-owned open state
+	SendDisabled  bool             // disables submission while keeping the device picker available
+	PickerOpen    *ui.Signal[bool] // optional caller-owned open state
 
 	// Compact icon actions on the right of the A2 dock.
 	ShowPin     bool
 	Pinned      bool
+	ReadPinned  func() bool // optional retained source for Pinned
 	PinLabel    string
 	PinDisabled bool
 
@@ -171,10 +170,11 @@ type ActionDockProps struct {
 	MoreDisabled bool
 
 	// Live transfer state (overrides idle/picker with inline morphing progress).
-	Transfer ActionDockTransfer
+	Transfer     ActionDockTransfer
+	ReadTransfer func() ActionDockTransfer
 }
 
-// ActionDockResult reports user actions triggered in this frame.
+// ActionDockResult reports one user action.
 type ActionDockResult struct {
 	Copied       bool
 	SendTargetID string
@@ -186,16 +186,9 @@ type ActionDockResult struct {
 }
 
 type actionDockState struct {
-	initialized bool
-	morphing    bool
-	seedMorph   bool
-	pickerOpen  bool
-	moreOpen    bool
-	search      string
-	activeIndex int
-	lastPhase   string
-	lastRowW    float32
-	lastBox     MorphBox
+	moreOpen    *ui.Signal[bool]
+	search      *ui.Signal[string]
+	activeIndex *ui.Signal[int]
 }
 
 const (
@@ -210,253 +203,136 @@ const (
 // With <= 3 remote targets it morphs horizontally (1D); with >= 4 targets it
 // morphs in 2D (width + height + radius via SnappySpring) into a searchable,
 // grouped, keyboard-navigable device sheet.
-func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
-	var res ActionDockResult
-	reduceMotion := c.Preferences().ReduceMotion
-
-	wrap := ui.Column(c).AlignItems(ui.Center).Gap(8).Shrink(0)
-	if p.Floating {
-		wrap.Absolute().Left(0).Right(0).Bottom(16).Padding(0, 8).ZIndex(2).PassThrough()
+func (k Kit) ActionDock(p ActionDockProps) ui.Element {
+	open := p.PickerOpen
+	if open == nil {
+		open = ui.NewSignal(false)
 	}
-	st := ui.Local(wrap, "desktopkit.actiondock.state", func() actionDockState {
-		return actionDockState{}
+	st := actionDockState{moreOpen: ui.NewSignal(false), search: ui.NewSignal(""), activeIndex: ui.NewSignal(0)}
+	action := p.OnAction
+	if action == nil {
+		action = func(ActionDockResult) {}
+	}
+	transfer := p.ReadTransfer
+	if transfer == nil {
+		transfer = func() ActionDockTransfer { return p.Transfer }
+	}
+	phase := func() string {
+		state := transfer()
+		switch {
+		case state.Active:
+			return "sending"
+		case state.FailedLabel != "":
+			return "failed"
+		case state.SentLabel != "":
+			return "sent"
+		case open.Get():
+			return "pick"
+		default:
+			return "idle"
+		}
+	}
+	sheet := func() bool { return phase() == "pick" && len(p.Targets) > actionDockInlineLimit }
+	filtered := func() []ActionDockTarget { return filterDockTargets(p.Targets, p.LastTargetID, st.search.Get()) }
+	send := func(id string) {
+		open.Set(false)
+		action(ActionDockResult{SendTargetID: id})
+	}
+	ui.Watch(phase, func(next, _ string) {
+		if next == "pick" {
+			st.moreOpen.Set(false)
+			st.search.Set("")
+			st.activeIndex.Set(0)
+		} else if next != "idle" {
+			open.Set(false)
+			st.moreOpen.Set(false)
+		}
 	})
-	pickerOpen := &st.pickerOpen
-	if p.PickerOpen != nil {
-		pickerOpen = p.PickerOpen
-	}
 
-	// Determine active phase.
-	phase := "idle"
-	switch {
-	case p.Transfer.Active:
-		phase = "sending"
-		*pickerOpen = false
-		st.moreOpen = false
-	case p.Transfer.FailedLabel != "":
-		phase = "failed"
-		*pickerOpen = false
-		st.moreOpen = false
-	case p.Transfer.SentLabel != "":
-		phase = "sent"
-		*pickerOpen = false
-		st.moreOpen = false
-	case *pickerOpen:
-		phase = "pick"
-		st.moreOpen = false
+	wrap := ui.Column().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true))
+	if p.Floating {
+		wrap.Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(16), style.Padding(0, 8), style.ZIndex(2)).PassThrough(true)
 	}
-
-	// Escape closes the morphing picker cleanly without sending.
-	if *pickerOpen && c.KeyDown(ui.KeyEscape) {
-		*pickerOpen = false
-		phase = "idle"
-	}
-
-	if !st.initialized {
-		st.initialized = true
-		st.lastPhase = phase
-	} else if phase != st.lastPhase {
-		if phase == "pick" {
-			st.search = ""
-			st.activeIndex = 0
+	width := wrap.Size()
+	sheetWidth := func() float32 {
+		w := width.Get().Width
+		if w <= 0 {
+			return actionDockSheetWidth
 		}
-		st.lastPhase = phase
-		if !reduceMotion {
-			st.morphing = true
-			st.seedMorph = true
-		}
+		return min(actionDockSheetWidth, max(260, w-24))
 	}
-	if reduceMotion {
-		st.morphing = false
-		st.seedMorph = false
-	}
-
-	useSheet := phase == "pick" && len(p.Targets) > actionDockInlineLimit
-	var filtered []ActionDockTarget
-	if phase == "pick" {
-		filtered = filterDockTargets(p.Targets, p.LastTargetID, st.search)
-		if st.activeIndex >= len(filtered) {
-			st.activeIndex = max(0, len(filtered)-1)
-		}
-	}
-
-	// Keyboard shortcuts when the morphing picker is open.
-	if phase == "pick" && !p.SendDisabled {
-		if useSheet && len(filtered) > 0 {
-			if c.KeyDown(ui.KeyDown) {
-				st.activeIndex = (st.activeIndex + 1) % len(filtered)
-			} else if c.KeyDown(ui.KeyUp) {
-				st.activeIndex = (st.activeIndex - 1 + len(filtered)) % len(filtered)
-			}
-		}
-		if st.search == "" {
-			digitKeys := []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6}
-			for i, key := range digitKeys {
-				if i < len(filtered) && !filtered[i].Disabled && c.KeyDown(key) {
-					res.SendTargetID = filtered[i].ID
-					*pickerOpen = false
-					break
-				}
-			}
-		}
-	}
-
-	// Compute sheet width and (only while morphing) target MorphBox.
-	sheetW := actionDockSheetWidth
-	if availW := wrap.LayoutBounds().W; availW > 0 {
-		sheetW = min(actionDockSheetWidth, max(260, availW-24))
-	}
-
+	layerSize := ui.NewSignal(ui.Size{})
 	wrap.Children(func() {
-		host := ui.Box(c.Key("dock-host")).Role(ui.RoleToolbar).MaxWidthPercent(100).MinWidth(0).Shrink(0)
-		shakeX := SnappyErrorShake(host, "dock.shake", p.Transfer.FailedSeq, reduceMotion)
-		if shakeX != 0 {
-			host.Translate(shakeX, 0)
-		}
-
+		host := ui.Box().Key("dock-host").Role(ui.RoleToolbar).Style(style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.NoShrink(true))
+		host.Style(ui.LivePose(ui.AnimatedPose{X: snappyErrorShake(func() int { return transfer().FailedSeq })}))
 		host.Children(func() {
-			var bg ui.Element
-			if st.morphing {
-				if st.seedMorph {
-					st.seedMorph = false
-					if st.lastBox.Width > 0 && st.lastBox.Height > 0 {
-						seedSnappyMorphBox(host, "dock.morph", st.lastBox)
+			bg := ui.Box().Key("glass-bg").Style(style.Position(style.Absolute), style.Bottom(0),
+				style.Left(style.Percent(50)), style.Pose(style.Transform{XPercent: -50}), style.ZIndex(0)).PassThrough(true)
+			k.dockSurface(bg, actionDockPillRadius)
+			bg.Style(style.Width(func() float32 { return layerSize.Get().Width }),
+				style.Height(func() float32 { return layerSize.Get().Height }),
+				snappyMorphGeometry(func() float32 {
+					if sheet() {
+						return actionDockSheetRadius
 					}
-				}
-				targetBox := estimateDockBox(phase, useSheet, sheetW, p, filtered, st.lastRowW)
-				animBox := SnappyMorphBox(host, "dock.morph", targetBox, false)
-				bg = ui.Box(c.Key("glass-bg")).Absolute().Bottom(0).ZIndex(0).
-					Width(animBox.Width).Height(animBox.Height).PassThrough()
-				if w := host.LayoutBounds().W; w > 0 {
-					bg.Left((w - animBox.Width) / 2)
-				} else {
-					bg.Left(0)
-				}
-				k.dockSurface(bg, animBox.Radius)
-				if math.Abs(float64(animBox.Width-targetBox.Width)) <= 0.3 &&
-					math.Abs(float64(animBox.Height-targetBox.Height)) <= 0.3 &&
-					math.Abs(float64(animBox.Radius-targetBox.Radius)) <= 0.3 {
-					st.morphing = false
-				}
-			} else {
-				radius := actionDockPillRadius
-				if useSheet {
-					radius = actionDockSheetRadius
-				}
-				bg = ui.Box(c.Key("glass-bg")).Absolute().Left(0).Top(0).Right(0).Bottom(0).ZIndex(0).PassThrough()
-				k.dockSurface(bg, radius)
-			}
-			switch phase {
-			case "sent":
-				bg.Border(1, k.Color("notification-success-foreground").Alpha(.42))
-			case "failed":
-				bg.Border(1, k.Color("border-error-default").Alpha(.55))
-			}
-
-			// Active content layer strictly above glass-bg; only attach crossfade
-			// transition while actively morphing between phases.
-			layer := ui.Box(c.Key("layer-" + phase + boolTag(useSheet))).MaxWidthPercent(100).MinWidth(0).ZIndex(1)
-			if st.morphing {
-				layer.Transition(SnappyMorphTransition(false))
-			}
-			layer.Children(func() {
-				switch phase {
-				case "sending":
-					row := k.renderDockSending(c, p.Transfer, &res)
-					if w := row.LayoutBounds().W; w > 0 {
-						st.lastRowW = w
-						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
+					return actionDockPillRadius
+				}),
+				style.BorderColor(func() style.Color {
+					switch phase() {
+					case "sent":
+						return k.Color("notification-success-foreground").Alpha(.42)
+					case "failed":
+						return k.Color("border-error-default").Alpha(.55)
+					default:
+						return k.Color("dock-border")
 					}
-				case "sent":
-					row := k.renderDockSent(c, p.Transfer)
-					if w := row.LayoutBounds().W; w > 0 {
-						st.lastRowW = w
-						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
+				}))
+			ui.DynamicOn(phase, func(active string) {
+				layer := ui.Box().Key("layer-"+active).Style(style.MaxWidth(style.Percent(100)),
+					style.MinWidth(0), style.ZIndex(1), snappyMorphTransition())
+				size := layer.Size()
+				ui.Watch(size.Get, func(now, _ ui.Size) {
+					if now.Width > 0 && now.Height > 0 {
+						layerSize.Set(now)
 					}
-				case "failed":
-					row := k.renderDockFailed(c, p.Transfer, &res)
-					if w := row.LayoutBounds().W; w > 0 {
-						st.lastRowW = w
-						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
-					}
-				case "pick":
-					if useSheet {
-						k.renderDockSheetPicker(c, sheetW, p, st, pickerOpen, filtered, &res)
-						if b := host.LayoutBounds(); b.W > 0 && b.H > 0 {
-							st.lastBox = MorphBox{Width: b.W, Height: b.H, Radius: actionDockSheetRadius}
-						}
-					} else {
-						row := k.renderDockInlinePicker(c, p, pickerOpen, filtered, &res)
-						if w := row.LayoutBounds().W; w > 0 {
-							st.lastRowW = w
-							st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
-						}
-					}
-				default:
-					row := k.renderDockIdle(c, p, st, pickerOpen, &res)
-					if w := row.LayoutBounds().W; w > 0 {
-						st.lastRowW = w
-						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
-					}
-				}
+				})
+				layer.Children(func() { k.renderDockPhase(active, transfer, action, open, filtered, p, &st, send, sheetWidth) })
 			})
 		})
 	})
-	return res
+	return wrap
 }
 
-func boolTag(b bool) string {
-	if b {
-		return "-sheet"
+func (k Kit) renderDockPhase(active string, transfer func() ActionDockTransfer, action func(ActionDockResult), open *ui.Signal[bool], filtered func() []ActionDockTarget, p ActionDockProps, st *actionDockState, send func(id string), sheetWidth func() float32) {
+	switch active {
+	case "sending":
+		ui.Dynamic(func() { k.renderDockSending(transfer(), action) })
+	case "sent":
+		ui.Dynamic(func() { k.renderDockSent(transfer()) })
+	case "failed":
+		ui.Dynamic(func() { k.renderDockFailed(transfer(), action) })
+	case "pick":
+		ui.Shortcut(0, ui.KeyEscape, func() { open.Set(false) })
+		for i, key := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6} {
+			ui.Shortcut(0, key, func() {
+				targets := filtered()
+				if !p.SendDisabled && st.search.Peek() == "" && i < len(targets) && !targets[i].Disabled {
+					send(targets[i].ID)
+				}
+			})
+		}
+		if len(p.Targets) > actionDockInlineLimit {
+			k.renderDockSheetPicker(sheetWidth, p, st, open, filtered, send)
+		} else {
+			k.renderDockInlinePicker(p, open, filtered(), send)
+		}
+	default:
+		k.renderDockIdle(p, st, open, action)
 	}
-	return "-row"
 }
 
-func estimateDockBox(phase string, useSheet bool, sheetW float32, p ActionDockProps, filtered []ActionDockTarget, lastRowW float32) MorphBox {
-	if useSheet {
-		online, offline := countOnlineOffline(filtered)
-		groups := 0
-		if online > 0 {
-			groups++
-		}
-		if offline > 0 {
-			groups++
-		}
-		rows := len(filtered)
-		listH := float32(rows*34 + groups*22 + 12)
-		if rows == 0 {
-			listH = 64
-		}
-		if listH > 220 {
-			listH = 220
-		}
-		// Header (40) + list + footer (44) + borders (2)
-		return MorphBox{
-			Width:  sheetW,
-			Height: 40 + listH + 44 + 2,
-			Radius: actionDockSheetRadius,
-		}
-	}
-	w := lastRowW
-	if w < 160 {
-		switch phase {
-		case "sent":
-			w = 210
-		case "failed":
-			w = 250
-		case "sending":
-			w = 300
-		case "pick":
-			w = float32(130 + len(p.Targets)*84)
-		default:
-			w = 320
-		}
-	}
-	return MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
-}
-
-func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockState, pickerOpen *bool, res *ActionDockResult) ui.Element {
-	row := ui.Row(c.Key("idle-row")).Height(actionDockPillHeight).MaxWidthPercent(100).MinWidth(0).Padding(5, 5).Gap(4).AlignItems(ui.Center).Shrink(0)
+func (k Kit) renderDockIdle(p ActionDockProps, st *actionDockState, pickerOpen *ui.Signal[bool], action func(ActionDockResult)) ui.Element {
+	row := ui.Row().Key("idle-row").Style(style.Height(actionDockPillHeight), style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.Padding(5, 5), style.Gap(4), style.Align(style.Center), style.NoShrink(true))
 	row.Children(func() {
 		// 1. Primary Accent Copy Button (fixed min-width to prevent Copy <-> Copied jitter).
 		copyLabel := p.CopyLabel
@@ -467,44 +343,28 @@ func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockStat
 		if copiedLabel == "" {
 			copiedLabel = "已复制"
 		}
-		copyBtn := ui.ButtonBase(c.Key("copy")).Label(copyLabel).Height(32).MinWidth(90).Padding(0, 11).Radius(16).Gap(5).
-			Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+		copyBtn := ui.ButtonBase().Key("copy").Label(copyLabel).Style(style.Height(32), style.MinWidth(90), style.Padding(0, 11), style.Radius(16), style.Gap(5), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
 			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-		pressed := copyBtn.Pressed() || (copyBtn.Focused() && c.KeyDown(ui.KeySpace))
-		if p.Copied {
-			copyBtn.Background(k.Color("notification-success-foreground"))
+		copiedPaint := style.Background(k.Color("notification-success-foreground"))
+		copyPaint := style.Of(dockGradient(k.Color("gradient-button-primary-default-from"), k.Color("gradient-button-primary-default-to")),
+			style.Hover(dockGradient(k.Color("gradient-button-primary-hover-from"), k.Color("gradient-button-primary-hover-to"))),
+			style.Pressed(dockGradient(k.Color("gradient-button-primary-active-from"), k.Color("gradient-button-primary-active-to"))))
+		paint := func(copied bool) style.Attr {
+			if copied {
+				return copiedPaint
+			}
+			return copyPaint
+		}
+		if p.ReadCopied == nil {
+			copyBtn.Style(paint(p.Copied))
 		} else {
-			from, to := k.Color("gradient-button-primary-default-from"), k.Color("gradient-button-primary-default-to")
-			if pressed {
-				from, to = k.Color("gradient-button-primary-active-from"), k.Color("gradient-button-primary-active-to")
-			} else if copyBtn.Hovered() {
-				from, to = k.Color("gradient-button-primary-hover-from"), k.Color("gradient-button-primary-hover-to")
-			}
-			copyBtn.Gradient(from, to, 180)
+			copyBtn.Style(style.Dynamic(func() style.Attr { return paint(p.ReadCopied()) }))
 		}
-		SnappyPressScale(copyBtn, pressed, c.Preferences().ReduceMotion)
-		ink := k.Color("text-on-accent")
-		if p.Copied && k.Dark {
-			ink = k.Color("background-full")
-		}
-		copyBtn.Children(func() {
-			if p.Copied {
-				k.Icon(c.Key("chk"), IconCheck, 14).TextColor(ink).Shrink(0)
-				k.native().Text(c.Key("lbl"), copiedLabel, "body-2-medium").TextColor(ink).SingleLine()
-			} else {
-				k.Icon(c.Key("ico"), IconCopy, 14).TextColor(ink).Shrink(0)
-				k.native().Text(c.Key("lbl"), copyLabel, "body-2-medium").TextColor(ink).SingleLine()
-				if p.CopyShortcut != "" {
-					badge := ui.Box(c.Key("kbd")).Padding(1, 5).Radius(5).Background(ink.Alpha(.18)).Shrink(0)
-					badge.Children(func() {
-						k.native().Text(c, p.CopyShortcut, "caption-2-medium").TextColor(ink.Alpha(.90)).SingleLine()
-					})
-				}
-			}
+		snappyPressScale(copyBtn)
+		copyBtn.Children(func() { k.renderDockCopyContent(copiedLabel, copyLabel, p) })
+		copyBtn.OnClick(func() {
+			action(ActionDockResult{Copied: true})
 		})
-		if copyBtn.Clicked() {
-			res.Copied = true
-		}
 
 		// 2. Secondary Send Well (A2 recessed frosted pill: Quick-Send + Picker Chevron).
 		sendMenuLabel := p.SendMenuLabel
@@ -518,373 +378,400 @@ func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockStat
 			wellBg = k.Color("background-primary-default").Alpha(.72)
 			wellHover = k.navHoverFill()
 		}
-		well := ui.Row(c.Key("send-well")).Height(32).Padding(2).Gap(1).Radius(16).
-			AlignItems(ui.Center).Shrink(1).MinWidth(0).Background(wellBg).Border(1, k.Color("separator-border"))
+		well := ui.Row().Key("send-well").Style(style.Height(32), style.Padding(2), style.Gap(1), style.Radius(16), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Background(wellBg), style.BorderWidth(1), style.BorderColor(k.Color("separator-border")))
 		well.Children(func() {
 			if quickTarget != nil {
-				qBtn := ui.ButtonBase(c.Key("quick-send")).
+				qBtn := ui.ButtonBase().Key("quick-send").
 					Label(p.QuickSendPref+quickTarget.Name).
 					Disabled(p.SendDisabled || quickTarget.Disabled).
-					Height(28).Padding(0, 9).Radius(14).Gap(6).
-					AlignItems(ui.Center).Shrink(1).MinWidth(0).
+					Style(style.Height(28), style.Padding(0, 9), style.Radius(14), style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-				if qBtn.Pressed() {
-					qBtn.Background(k.Color("background-tertiary-hover"))
-				} else if qBtn.Hovered() {
-					qBtn.Background(wellHover)
-				}
+				qBtn.Style(style.Hover(style.Background(wellHover)), style.Pressed(style.Background(k.Color("background-tertiary-hover"))))
 				qBtn.Children(func() {
-					k.statusDot(c.Key("dot"), quickTarget.Online)
+					k.statusDot(quickTarget.Online)
 					short := truncateDockName(quickTarget.Name, 10)
-					k.native().Text(c.Key("txt"), p.QuickSendPref+short, "body-2-medium").
-						TextColor(k.Color("text-primary")).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					k.native().Text(p.QuickSendPref+short, "body-2-medium").
+						Style(style.TextColor(k.Color("text-primary"))).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
 				})
-				if qBtn.Clicked() {
-					res.SendTargetID = quickTarget.ID
-				}
+				qBtn.OnClick(func() {
+					action(ActionDockResult{SendTargetID: quickTarget.ID})
+				})
 
 				// Picker chevron trigger (carries RoleMenuButton + "发送到…" for full a11y & tests).
-				chev := ui.ButtonBase(c.Key("send-picker")).Role(ui.RoleMenuButton).Label(sendMenuLabel).
-					Height(28).Padding(0, 7).Radius(14).Gap(3).
-					Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+				chev := ui.ButtonBase().Key("send-picker").Role(ui.RoleMenuButton).Label(sendMenuLabel).
+					Style(style.Height(28), style.Padding(0, 7), style.Radius(14), style.Gap(3), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-				if chev.Pressed() {
-					chev.Background(k.Color("background-tertiary-hover"))
-				} else if chev.Hovered() {
-					chev.Background(wellHover)
-				}
+				chev.Style(style.Hover(style.Background(wellHover)), style.Pressed(style.Background(k.Color("background-tertiary-hover"))))
 				chev.Children(func() {
 					if len(p.Targets) > actionDockInlineLimit {
-						k.native().Text(c.Key("cnt"), fmt.Sprintf("%d", len(p.Targets)), "caption-2-medium").
-							TextColor(k.Color("text-secondary")).SingleLine()
+						k.native().Text(strconv.Itoa(len(p.Targets)), "caption-2-medium").
+							Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true))
 					}
-					k.Icon(c.Key("ico"), IconChevronDown, 13).TextColor(k.Color("text-secondary")).Shrink(0)
+					k.Icon(IconChevronDown, 13).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
 				})
-				if chev.Clicked() {
-					*pickerOpen = true
-				}
+				chev.OnClick(func() {
+					pickerOpen.Set(true)
+				})
 			} else {
 				// No remote targets yet: single disabled/empty trigger.
-				trig := ui.ButtonBase(c.Key("send-picker")).Role(ui.RoleMenuButton).Label(sendMenuLabel).
+				trig := ui.ButtonBase().Key("send-picker").Role(ui.RoleMenuButton).Label(sendMenuLabel).
 					Disabled(len(p.Targets) == 0).
-					Height(28).Padding(0, 10).Radius(14).Gap(6).
-					AlignItems(ui.Center).Shrink(1).MinWidth(0).
+					Style(style.Height(28), style.Padding(0, 10), style.Radius(14), style.Gap(6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-				if trig.Hovered() {
-					trig.Background(k.navHoverFill())
-				}
+				trig.Style(style.Hover(style.Background(k.navHoverFill())))
 				trig.Children(func() {
-					k.Icon(c.Key("ico"), IconSend, 14).TextColor(k.Color("text-secondary")).Shrink(0)
-					k.native().Text(c.Key("txt"), sendMenuLabel, "body-2-medium").TextColor(k.Color("text-secondary")).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+					k.Icon(IconSend, 14).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
+					k.native().Text(sendMenuLabel, "body-2-medium").Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true)).Style(style.Shrink(1)).Style(style.MinWidth(0))
 				})
-				if trig.Clicked() && len(p.Targets) > 0 {
-					*pickerOpen = true
-				}
+				trig.OnClick(func() { pickerOpen.Set(true) })
 			}
 		})
 
 		// 3. Compact Pin button.
-		if p.ShowPin {
-			pinBtn := ui.ButtonBase(c.Key("pin")).Label(p.PinLabel).Disabled(p.PinDisabled).
-				Size(32, 32).Radius(16).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-			pinInk := k.Color("text-secondary")
-			if p.Pinned {
-				pinBtn.Background(k.Color("status-orange-background"))
-				pinInk = k.Color("status-orange-text")
-			} else if pinBtn.Pressed() {
-				pinBtn.Background(k.Color("background-tertiary-default"))
-				pinInk = k.Color("text-primary")
-			} else if pinBtn.Hovered() {
-				pinBtn.Background(k.navHoverFill())
-				pinInk = k.Color("text-primary")
-			}
-			SnappyPressScale(pinBtn, pinBtn.Pressed(), c.Preferences().ReduceMotion)
-			pinBtn.Children(func() {
-				k.Icon(c.Key("ico"), IconPin, 14).TextColor(pinInk).Shrink(0)
-			})
-			if pinBtn.Clicked() {
-				res.PinToggled = true
-			}
-		}
+		k.renderDockPinButton(p, action)
 
 		// 4. Compact Plugin Actions / More menu.
-		if len(p.MoreItems) > 0 {
-			moreIcon := p.MoreIcon
-			if moreIcon == "" {
-				moreIcon = IconMore
-			}
-			m := ui.MenuBase(c.Key("more"), &st.moreOpen)
-			m.Trigger.Label(p.MoreLabel).Disabled(p.MoreDisabled).
-				Size(32, 32).Radius(16).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-			moreInk := k.Color("text-secondary")
-			if st.moreOpen {
-				m.Trigger.Background(k.Color("status-blue-background"))
-				moreInk = k.Color("status-blue-text")
-			} else if m.Trigger.Hovered() {
-				m.Trigger.Background(k.navHoverFill())
-				moreInk = k.Color("text-primary")
-			}
-			m.Trigger.Children(func() {
-				k.Icon(c.Key("ico"), moreIcon, 14).TextColor(moreInk).Shrink(0)
-			})
-			var chosen string
-			m.Popup(func(panel ui.Element) {
-				k.popupSurface(panel)
-				k.menuEntriesInto(c, m, p.MoreItems, &chosen)
-			})
-			if chosen != "" {
-				res.MoreCommand = chosen
-			}
-		}
+		k.renderDockMoreButton(p, st, action)
 	})
 	return row
 }
 
-func (k Kit) renderDockInlinePicker(c *ui.Context, p ActionDockProps, pickerOpen *bool, targets []ActionDockTarget, res *ActionDockResult) ui.Element {
-	row := ui.Row(c.Key("pick-row")).Height(actionDockPillHeight).Padding(5, 7).Gap(4).AlignItems(ui.Center).Shrink(0)
+func (k Kit) renderDockCopyContent(copiedLabel, copyLabel string, p ActionDockProps) {
+	renderCopied := func() {
+		ink := k.Color("text-on-accent")
+		if k.Dark {
+			ink = k.Color("background-full")
+		}
+		k.Icon(IconCheck, 14).Style(style.TextColor(ink), style.NoShrink(true))
+		k.native().Text(copiedLabel, "body-2-medium").Style(style.TextColor(ink), style.SingleLine(true))
+	}
+	renderCopy := func() {
+		ink := k.Color("text-on-accent")
+		k.Icon(IconCopy, 14).Style(style.TextColor(ink), style.NoShrink(true))
+		k.native().Text(copyLabel, "body-2-medium").Style(style.TextColor(ink), style.SingleLine(true))
+		if p.CopyShortcut != "" {
+			ui.Box().Key("kbd").Style(style.Padding(1, 5), style.Radius(5), style.Background(ink.Alpha(.18)), style.NoShrink(true)).Children(func() {
+				k.native().Text(p.CopyShortcut, "caption-2-medium").Style(style.TextColor(ink.Alpha(.90)), style.SingleLine(true))
+			})
+		}
+	}
+	if p.ReadCopied != nil {
+		ui.Show(p.ReadCopied, renderCopied, renderCopy)
+	} else {
+		ui.Show(p.Copied, renderCopied, renderCopy)
+	}
+}
+
+func (k Kit) renderDockPinButton(p ActionDockProps, action func(ActionDockResult)) {
+	if !p.ShowPin {
+		return
+	}
+	pinBtn := ui.ButtonBase().Key("pin").Label(p.PinLabel).Disabled(p.PinDisabled).
+		Style(style.Width(32), style.Height(32), style.Radius(16), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true)).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+	pinStyle := func(pinned bool) style.Attr {
+		if pinned {
+			return style.Background(k.Color("status-orange-background"))
+		}
+		return style.Of(style.Hover(style.Background(k.navHoverFill())),
+			style.Pressed(style.Background(k.Color("background-tertiary-default"))))
+	}
+	if p.ReadPinned != nil {
+		pinBtn.Style(style.Dynamic(func() style.Attr { return pinStyle(p.ReadPinned()) }))
+	} else {
+		pinBtn.Style(pinStyle(p.Pinned))
+	}
+	snappyPressScale(pinBtn)
+	pinBtn.Children(func() {
+		icon := k.Icon(IconPin, 14).Style(style.NoShrink(true))
+		ink := func(pinned bool) style.Color {
+			if pinned {
+				return k.Color("status-orange-text")
+			}
+			return k.Color("text-secondary")
+		}
+		if p.ReadPinned != nil {
+			icon.Style(style.TextColor(func() style.Color { return ink(p.ReadPinned()) }))
+		} else {
+			icon.Style(style.TextColor(ink(p.Pinned)))
+		}
+	})
+	pinBtn.OnClick(func() {
+		action(ActionDockResult{PinToggled: true})
+	})
+}
+
+func (k Kit) renderDockMoreButton(p ActionDockProps, st *actionDockState, action func(ActionDockResult)) {
+	if len(p.MoreItems) > 0 {
+		moreIcon := p.MoreIcon
+		if moreIcon == "" {
+			moreIcon = IconMore
+		}
+		m := ui.MenuBase(st.moreOpen)
+		m.Trigger.Key("more")
+		m.Trigger.Label(p.MoreLabel).Disabled(p.MoreDisabled).
+			Style(style.Width(32), style.Height(32)).Style(style.Radius(16)).Style(style.Justify(style.Center)).Style(style.Align(style.Center)).Style(style.Shrink(0)).
+			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+		m.Trigger.Style(style.Hover(style.Background(k.navHoverFill())),
+			style.Background(func() style.Color {
+				if st.moreOpen.Get() {
+					return k.Color("status-blue-background")
+				}
+				return style.Transparent
+			}))
+		m.Trigger.Children(func() {
+			k.Icon(moreIcon, 14).Style(style.NoShrink(true), style.TextColor(func() style.Color {
+				if st.moreOpen.Get() {
+					return k.Color("status-blue-text")
+				}
+				return k.Color("text-secondary")
+			}))
+		})
+		k.menuPopup(m, p.MoreItems, nil, func(id string) { action(ActionDockResult{MoreCommand: id}) })
+	}
+}
+
+func (k Kit) renderDockInlinePicker(p ActionDockProps, pickerOpen *ui.Signal[bool], targets []ActionDockTarget, send func(string)) ui.Element {
+	row := ui.Row().Key("pick-row").Style(style.Height(actionDockPillHeight), style.Padding(5, 7), style.Gap(4), style.Align(style.Center), style.NoShrink(true))
 	row.Children(func() {
 		for _, t := range targets {
-			chip := ui.ButtonBase(c.Key("dev-"+t.ID)).Role(ui.RoleOption).Label(t.Name).
+			chip := ui.ButtonBase().Key("dev-"+t.ID).Role(ui.RoleOption).Label(t.Name).
 				Disabled(p.SendDisabled || t.Disabled).
-				Height(30).Padding(0, 10).Radius(15).Gap(6).
-				AlignItems(ui.Center).Shrink(0).
-				Background(k.Color("background-tertiary-default")).Border(1, k.Color("separator-border")).
+				Style(style.Height(30), style.Padding(0, 10), style.Radius(15), style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.Background(k.Color("background-tertiary-default")), style.BorderWidth(1), style.BorderColor(k.Color("separator-border"))).
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-			if chip.Hovered() {
-				chip.Background(k.Color("status-blue-background")).Border(1, k.Color("accent-500").Alpha(.45))
-			}
+			chip.Style(style.Hover(style.Background(k.Color("status-blue-background")), style.BorderWidth(1), style.BorderColor(k.Color("accent-500").Alpha(.45))))
 			if !t.Online {
-				chip.Opacity(.68)
+				chip.Style(ui.LiveOpacity(.68))
 			}
 			chip.Children(func() {
-				k.statusDot(c.Key("dot"), t.Online)
-				k.native().Text(c.Key("name"), t.Name, "body-2-medium").TextColor(k.Color("text-primary")).SingleLine()
+				k.statusDot(t.Online)
+				k.native().Text(t.Name, "body-2-medium").Style(style.TextColor(k.Color("text-primary"))).Style(style.SingleLine(true))
 			})
-			if chip.Clicked() {
-				res.SendTargetID = t.ID
-				*pickerOpen = false
-			}
+			chip.OnClick(func() {
+				send(t.ID)
+			})
 		}
 
 		allLabel := p.AllLabel
 		if allLabel == "" {
 			allLabel = "所有设备"
 		}
-		allBtn := ui.ButtonBase(c.Key("dev-all")).Role(ui.RoleOption).Label(allLabel).
+		allBtn := ui.ButtonBase().Key("dev-all").Role(ui.RoleOption).Label(allLabel).
 			Disabled(p.SendDisabled || len(targets) == 0).
-			Height(30).Padding(0, 10).Radius(15).Gap(5).
-			AlignItems(ui.Center).Shrink(0).
-			Background(k.Color("status-blue-background")).
+			Style(style.Height(30), style.Padding(0, 10), style.Radius(15), style.Gap(5), style.Align(style.Center), style.NoShrink(true), style.Background(k.Color("status-blue-background"))).
 			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
-		if allBtn.Hovered() {
-			allBtn.Background(k.Color("accent-500").Alpha(.24))
-		}
+		allBtn.Style(style.Hover(style.Background(k.Color("accent-500").Alpha(.24))))
 		allBtn.Children(func() {
-			k.Icon(c.Key("ico"), IconDevices, 13).TextColor(k.Color("status-blue-text")).Shrink(0)
-			k.native().Text(c.Key("lbl"), allLabel, "body-2-medium").TextColor(k.Color("status-blue-text")).SingleLine()
+			k.Icon(IconDevices, 13).Style(style.TextColor(k.Color("status-blue-text")), style.NoShrink(true))
+			k.native().Text(allLabel, "body-2-medium").Style(style.TextColor(k.Color("status-blue-text"))).Style(style.SingleLine(true))
 		})
-		if allBtn.Clicked() {
-			res.SendTargetID = "all"
-			*pickerOpen = false
-		}
+		allBtn.OnClick(func() {
+			send("all")
+		})
 
 		closeLbl := p.CloseLabel
 		if closeLbl == "" {
 			closeLbl = "关闭"
 		}
-		cls := ui.ButtonBase(c.Key("close-pick")).Label(closeLbl).
-			Size(28, 28).Radius(14).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-		if cls.Hovered() {
-			cls.Background(k.navHoverFill())
-		}
+		cls := ui.ButtonBase().Key("close-pick").Label(closeLbl).
+			Style(style.Width(28), style.Height(28), style.Radius(14), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
+		cls.Style(style.Hover(style.Background(k.navHoverFill())))
 		cls.Children(func() {
-			k.Icon(c.Key("ico"), IconDismiss, 13).TextColor(k.Color("text-secondary")).Shrink(0)
+			k.Icon(IconDismiss, 13).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
 		})
-		if cls.Clicked() {
-			*pickerOpen = false
-		}
+		cls.OnClick(func() {
+			pickerOpen.Set(false)
+		})
 	})
 	return row
 }
 
-func (k Kit) renderDockSheetPicker(c *ui.Context, sheetW float32, p ActionDockProps, st *actionDockState, pickerOpen *bool, filtered []ActionDockTarget, res *ActionDockResult) {
+func (k Kit) renderDockSheetPicker(sheetW func() float32, p ActionDockProps, st *actionDockState, pickerOpen *ui.Signal[bool], filtered func() []ActionDockTarget, send func(string)) {
 	onlineCount, _ := countOnlineOffline(p.Targets)
-	sheet := ui.Column(c.Key("pick-sheet")).Role(ui.RolePopup).Width(sheetW).Shrink(0)
+	sheet := ui.Column().Key("pick-sheet").Role(ui.RolePopup).Style(style.Width(sheetW), style.NoShrink(true))
 	sheet.Children(func() {
 		// Search header
-		head := ui.Row(c.Key("head")).Height(40).Padding(0, 8, 0, 12).Gap(8).
-			AlignItems(ui.Center).Shrink(0)
-		head.Children(func() {
-			k.Icon(c.Key("s-ico"), IconSearch, 14).TextColor(k.Color("text-tertiary")).Shrink(0)
-			hint := p.SearchHint
-			if hint == "" {
-				hint = fmt.Sprintf("搜索 %d 台设备…", len(p.Targets))
-			}
-			in := ui.TextInputBase(c.Key("search"), &st.search).Label(hint).Placeholder(hint).
-				Height(28).Grow(1).MinWidth(0).FontSize(12.5).TextColor(k.Color("text-primary"))
-			if in.Submitted() && len(filtered) > 0 && st.activeIndex < len(filtered) {
-				target := filtered[st.activeIndex]
-				if !target.Disabled && !p.SendDisabled {
-					res.SendTargetID = target.ID
-					*pickerOpen = false
-				}
-			}
-			if in.Focused() && in.Shortcut(0, ui.KeyEscape) {
-				*pickerOpen = false
-			}
-			cnt := ui.Box(c.Key("cnt")).Padding(2, 6).Radius(9).Background(k.Color("background-tertiary-default")).Shrink(0)
-			cnt.Children(func() {
-				k.native().Text(c, fmt.Sprintf("%d/%d", onlineCount, len(p.Targets)), "caption-2-medium").
-					TextColor(k.Color("text-secondary")).SingleLine()
-			})
-			closeLbl := p.CloseLabel
-			if closeLbl == "" {
-				closeLbl = "关闭"
-			}
-			cls := ui.ButtonBase(c.Key("close-sheet")).Label(closeLbl).
-				Size(26, 26).Radius(13).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-			if cls.Hovered() {
-				cls.Background(k.navHoverFill())
-			}
-			cls.Children(func() {
-				k.Icon(c.Key("ico"), IconDismiss, 13).TextColor(k.Color("text-secondary")).Shrink(0)
-			})
-			if cls.Clicked() {
-				*pickerOpen = false
-			}
-		})
+		head := ui.Row().Key("head").Style(style.Height(40), style.Padding(0, 8, 0, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
+		head.Children(func() { k.renderDockPickerHeader(p, st, filtered, send, pickerOpen, onlineCount) })
 
-		ui.Box(c.Key("head-sep")).Height(1).FillWidth().Background(k.Color("separator-border")).Shrink(0)
+		ui.Box().Key("head-sep").Style(style.Height(1), style.Width(style.Fill), style.Background(k.Color("separator-border")), style.NoShrink(true))
 
 		// Scrollable grouped device list
-		list := k.Scroll(c.Key("list")).MaxHeight(220).Padding(6).Gap(2)
+		list := k.Scroll().Style(style.MaxHeight(220), style.Padding(6), style.Gap(2))
 		list.Children(func() {
-			if len(filtered) == 0 {
-				ui.Box(c.Key("empty")).Height(52).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-					k.native().Text(c, "无匹配设备", "caption-1-regular").TextColor(k.Color("text-tertiary")).SingleLine()
-				})
-				return
-			}
-			var onlineList, offlineList []ActionDockTarget
-			for _, t := range filtered {
-				if t.Online {
-					onlineList = append(onlineList, t)
-				} else {
-					offlineList = append(offlineList, t)
-				}
-			}
-			flatIdx := 0
-			renderGroup := func(key, title string, items []ActionDockTarget) {
-				if len(items) == 0 {
+			ui.Dynamic(func() {
+				targets := filtered()
+				if len(targets) == 0 {
+					ui.Box().Key("empty").Style(style.Height(52), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+						k.native().Text("无匹配设备", "caption-1-regular").Style(style.TextColor(k.Color("text-tertiary"))).Style(style.SingleLine(true))
+					})
 					return
 				}
-				ui.Row(c.Key("grp-"+key)).Height(22).Padding(0, 8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-					k.native().Text(c.Key("t"), title, "caption-2-medium").TextColor(k.Color("text-tertiary")).SingleLine()
-					k.native().Text(c.Key("n"), fmt.Sprintf("%d", len(items)), "caption-2-regular").TextColor(k.Color("text-tertiary")).SingleLine()
-				})
-				for _, t := range items {
-					idx := flatIdx
-					flatIdx++
-					itemBtn := ui.ButtonBase(c.Key("row-"+t.ID)).Role(ui.RoleOption).Label(t.Name).
-						Disabled(p.SendDisabled || t.Disabled).
-						Height(32).Padding(0, 9).Radius(8).Gap(8).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween).FillWidth().Shrink(0)
-					if idx == st.activeIndex {
-						itemBtn.Background(k.Color("status-blue-background"))
-					} else if itemBtn.Hovered() {
-						st.activeIndex = idx
-						itemBtn.Background(k.navHoverFill())
-					}
-					if !t.Online {
-						itemBtn.Opacity(.68)
-					}
-					itemBtn.Children(func() {
-						ui.Row(c.Key("l")).Gap(8).AlignItems(ui.Center).MinWidth(0).Grow(1).Children(func() {
-							k.statusDot(c.Key("dot"), t.Online)
-							k.native().Text(c.Key("name"), t.Name, "body-2-medium").
-								TextColor(k.Color("text-primary")).SingleLine()
-							if t.ID == p.LastTargetID && p.RecentBadge != "" {
-								b := ui.Box(c.Key("rec")).Padding(1, 5).Radius(4).Background(k.Color("status-blue-background")).Shrink(0)
-								b.Children(func() {
-									k.native().Text(c, p.RecentBadge, "caption-2-medium").TextColor(k.Color("status-blue-text")).SingleLine()
-								})
-							}
-						})
-						ui.Row(c.Key("r")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-							if t.LinkTag != "" {
-								bgCol, fgCol := k.Color("background-tertiary-default"), k.Color("text-secondary")
-								if t.Online {
-									bgCol, fgCol = k.Color("notification-success-background"), k.Color("notification-success-foreground")
-								}
-								tag := ui.Box(c.Key("tag")).Padding(1, 6).Radius(8).Background(bgCol).Shrink(0)
-								tag.Children(func() {
-									k.native().Text(c, t.LinkTag, "caption-2-medium").TextColor(fgCol).SingleLine()
-								})
-							}
-							if idx < 6 {
-								k.native().Text(c.Key("k"), fmt.Sprintf("%d", idx+1), "caption-2-regular").
-									TextColor(k.Color("text-tertiary")).SingleLine()
-							}
-						})
-					})
-					if itemBtn.Clicked() {
-						res.SendTargetID = t.ID
-						*pickerOpen = false
+				var onlineList, offlineList []ActionDockTarget
+				for _, t := range targets {
+					if t.Online {
+						onlineList = append(onlineList, t)
+					} else {
+						offlineList = append(offlineList, t)
 					}
 				}
-			}
-			onTitle := p.OnlineGroup
-			if onTitle == "" {
-				onTitle = "在线设备"
-			}
-			offTitle := p.OfflineGroup
-			if offTitle == "" {
-				offTitle = "离线设备"
-			}
-			renderGroup("on", onTitle, onlineList)
-			renderGroup("off", offTitle, offlineList)
+				onTitle := p.OnlineGroup
+				if onTitle == "" {
+					onTitle = "在线设备"
+				}
+				offTitle := p.OfflineGroup
+				if offTitle == "" {
+					offTitle = "离线设备"
+				}
+				k.renderDockTargetGroup(0, p, st, send, "on", onTitle, onlineList)
+				k.renderDockTargetGroup(len(onlineList), p, st, send, "off", offTitle, offlineList)
+			})
 		})
 
-		ui.Box(c.Key("foot-sep")).Height(1).FillWidth().Background(k.Color("separator-border")).Shrink(0)
+		ui.Box().Key("foot-sep").Style(style.Height(1), style.Width(style.Fill), style.Background(k.Color("separator-border")), style.NoShrink(true))
 
 		// Sticky footer with "All devices" broadcast button
 		allLabel := p.AllLabel
 		if allLabel == "" {
 			allLabel = "所有设备"
 		}
-		foot := ui.Row(c.Key("foot")).Height(44).Padding(6).AlignItems(ui.Center).Shrink(0)
+		foot := ui.Row().Key("foot").Style(style.Height(44), style.Padding(6), style.Align(style.Center), style.NoShrink(true))
 		foot.Children(func() {
-			allBtn := ui.ButtonBase(c.Key("all")).Role(ui.RoleOption).Label(allLabel).
+			allBtn := ui.ButtonBase().Key("all").Role(ui.RoleOption).Label(allLabel).
 				Disabled(p.SendDisabled || len(p.Targets) == 0).
-				Height(30).Padding(0, 10).Radius(9).Gap(6).FillWidth().
-				Justify(ui.Center).AlignItems(ui.Center).
-				Background(k.Color("status-blue-background"))
-			if allBtn.Hovered() {
-				allBtn.Background(k.Color("accent-500").Alpha(.24))
-			}
+				Style(style.Height(30), style.Padding(0, 10), style.Radius(9), style.Gap(6), style.Width(style.Fill), style.Justify(style.Center), style.Align(style.Center), style.Background(k.Color("status-blue-background")))
+			allBtn.Style(style.Hover(style.Background(k.Color("accent-500").Alpha(.24))))
 			allBtn.Children(func() {
-				k.Icon(c.Key("ico"), IconDevices, 13).TextColor(k.Color("status-blue-text")).Shrink(0)
-				k.native().Text(c.Key("lbl"), allLabel, "body-2-medium").TextColor(k.Color("status-blue-text")).SingleLine()
+				k.Icon(IconDevices, 13).Style(style.TextColor(k.Color("status-blue-text")), style.NoShrink(true))
+				k.native().Text(allLabel, "body-2-medium").Style(style.TextColor(k.Color("status-blue-text"))).Style(style.SingleLine(true))
 			})
-			if allBtn.Clicked() {
-				res.SendTargetID = "all"
-				*pickerOpen = false
-			}
+			allBtn.OnClick(func() {
+				send("all")
+			})
 		})
 	})
 }
 
-func (k Kit) renderDockSending(c *ui.Context, tr ActionDockTransfer, res *ActionDockResult) ui.Element {
-	row := ui.Row(c.Key("sending-row")).Height(actionDockPillHeight).Padding(5, 10).Gap(8).AlignItems(ui.Center).Shrink(0)
+func (k Kit) renderDockPickerHeader(p ActionDockProps, st *actionDockState, filtered func() []ActionDockTarget, send func(string), pickerOpen *ui.Signal[bool], onlineCount int) {
+	k.Icon(IconSearch, 14).Style(style.TextColor(k.Color("text-tertiary")), style.NoShrink(true))
+	hint := p.SearchHint
+	if hint == "" {
+		hint = fmt.Sprintf("搜索 %d 台设备…", len(p.Targets))
+	}
+	in := ui.TextInputBase(st.search).Placeholder(hint)
+	in.Element.Key("search").Label(hint).
+		Style(style.Height(28), style.Grow(1), style.MinWidth(0), style.FontSize(12.5), style.TextColor(k.Color("text-primary")))
+	in.OnSubmit(func() {
+		idx, targets := st.activeIndex.Peek(), filtered()
+		if idx >= 0 && idx < len(targets) && !p.SendDisabled && !targets[idx].Disabled {
+			send(targets[idx].ID)
+		}
+	}).
+		OnChange(func() { st.activeIndex.Set(0) })
+	in.Element.OnShortcut(0, ui.KeyEscape, func() { pickerOpen.Set(false) }).
+		OnKey(func(evt ui.KeyEvent) bool {
+			n := len(filtered())
+			if evt.Mods != 0 || n == 0 || evt.Key != ui.KeyUp && evt.Key != ui.KeyDown {
+				return false
+			}
+			step := 1
+			if evt.Key == ui.KeyUp {
+				step = -1
+			}
+			st.activeIndex.Set((st.activeIndex.Peek() + n + step) % n)
+			return true
+		})
+	cnt := ui.Box().Key("cnt").Style(style.Padding(2, 6), style.Radius(9), style.Background(k.Color("background-tertiary-default")), style.NoShrink(true))
+	cnt.Children(func() {
+		k.native().Text(fmt.Sprintf("%d/%d", onlineCount, len(p.Targets)), "caption-2-medium").
+			Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true))
+	})
+	closeLbl := p.CloseLabel
+	if closeLbl == "" {
+		closeLbl = "关闭"
+	}
+	cls := ui.ButtonBase().Key("close-sheet").Label(closeLbl).
+		Style(style.Width(26), style.Height(26), style.Radius(13), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
+	cls.Style(style.Hover(style.Background(k.navHoverFill())))
+	cls.Children(func() {
+		k.Icon(IconDismiss, 13).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
+	})
+	cls.OnClick(func() {
+		pickerOpen.Set(false)
+	})
+}
+
+func (k Kit) renderDockTargetGroup(startIndex int, p ActionDockProps, st *actionDockState, send func(string), key, title string, items []ActionDockTarget) {
+	if len(items) == 0 {
+		return
+	}
+	ui.Row().Key("grp-"+key).Style(style.Height(22), style.Padding(0, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+		k.native().Text(title, "caption-2-medium").Style(style.TextColor(k.Color("text-tertiary"))).Style(style.SingleLine(true))
+		k.native().Text(strconv.Itoa(len(items)), "caption-2-regular").Style(style.TextColor(k.Color("text-tertiary"))).Style(style.SingleLine(true))
+	})
+	for i, t := range items {
+		idx := startIndex + i
+		itemBtn := ui.ButtonBase().Key("row-"+t.ID).Role(ui.RoleOption).Label(t.Name).
+			Disabled(p.SendDisabled || t.Disabled).
+			Style(style.Height(32), style.Padding(0, 9), style.Radius(8), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Width(style.Fill), style.NoShrink(true))
+		itemBtn.Style(style.Background(func() style.Color {
+			if idx == st.activeIndex.Get() {
+				return k.Color("status-blue-background")
+			}
+			return style.Transparent
+		}), style.Hover(style.Background(k.navHoverFill()))).
+			OnHover(func(in bool) {
+				if in {
+					st.activeIndex.Set(idx)
+				}
+			})
+		if !t.Online {
+			itemBtn.Style(ui.LiveOpacity(.68))
+		}
+		itemBtn.Children(func() {
+			ui.Row().Key("l").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Grow(1)).Children(func() {
+				k.statusDot(t.Online)
+				k.native().Text(t.Name, "body-2-medium").
+					Style(style.TextColor(k.Color("text-primary"))).Style(style.SingleLine(true))
+				if t.ID == p.LastTargetID && p.RecentBadge != "" {
+					b := ui.Box().Key("rec").Style(style.Padding(1, 5), style.Radius(4), style.Background(k.Color("status-blue-background")), style.NoShrink(true))
+					b.Children(func() {
+						k.native().Text(p.RecentBadge, "caption-2-medium").Style(style.TextColor(k.Color("status-blue-text"))).Style(style.SingleLine(true))
+					})
+				}
+			})
+			ui.Row().Key("r").Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				if t.LinkTag != "" {
+					bgCol, fgCol := k.Color("background-tertiary-default"), k.Color("text-secondary")
+					if t.Online {
+						bgCol, fgCol = k.Color("notification-success-background"), k.Color("notification-success-foreground")
+					}
+					tag := ui.Box().Key("tag").Style(style.Padding(1, 6), style.Radius(8), style.Background(bgCol), style.NoShrink(true))
+					tag.Children(func() {
+						k.native().Text(t.LinkTag, "caption-2-medium").Style(style.TextColor(fgCol)).Style(style.SingleLine(true))
+					})
+				}
+				if idx < 6 {
+					k.native().Text(strconv.Itoa(idx+1), "caption-2-regular").
+						Style(style.TextColor(k.Color("text-tertiary"))).Style(style.SingleLine(true))
+				}
+			})
+		})
+		itemBtn.OnClick(func() {
+			send(t.ID)
+		})
+	}
+}
+
+func (k Kit) renderDockSending(tr ActionDockTransfer, action func(ActionDockResult)) ui.Element {
+	row := ui.Row().Key("sending-row").Style(style.Height(actionDockPillHeight), style.Padding(5, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
 	row.Children(func() {
-		k.Icon(c.Key("ico"), IconSend, 14).TextColor(k.Color("accent-500")).Shrink(0)
+		k.Icon(IconSend, 14).Style(style.TextColor(k.Color("accent-500")), style.NoShrink(true))
 		lbl := tr.Label
 		if lbl == "" {
 			lbl = "正在发送…"
 		}
-		k.native().Text(c.Key("lbl"), lbl, "body-2-medium").TextColor(k.Color("text-primary")).SingleLine()
+		k.native().Text(lbl, "body-2-medium").Style(style.TextColor(k.Color("text-primary"))).Style(style.SingleLine(true))
 
 		// Progress track
 		trackW := float32(84)
@@ -892,87 +779,80 @@ func (k Kit) renderDockSending(c *ui.Context, tr ActionDockTransfer, res *Action
 		if tr.Percent != nil {
 			pct = math.Max(0, math.Min(100, *tr.Percent))
 		}
-		track := ui.Box(c.Key("track")).Size(trackW, 4).Radius(2).Background(k.Color("separator-border-strong")).Clip().Shrink(0)
+		track := ui.Box().Key("track").Style(style.Width(trackW), style.Height(4), style.Radius(2), style.Background(k.Color("separator-border-strong")), style.Overflow(style.Clip), style.NoShrink(true))
 		track.Children(func() {
 			fillW := trackW * float32(pct/100)
 			if tr.Percent == nil {
 				fillW = trackW * 0.35
 			}
-			ui.Box(c.Key("fill")).Height(4).Width(fillW).Radius(2).Background(k.Color("accent-500"))
+			ui.Box().Key("fill").Style(style.Height(4), style.Width(fillW), style.Radius(2), style.Background(k.Color("accent-500")))
 		})
 		if tr.Percent != nil {
-			k.native().Text(c.Key("pct"), fmt.Sprintf("%.0f%%", pct), "caption-2-medium").
-				TextColor(k.Color("text-secondary")).SingleLine()
+			k.native().Text(fmt.Sprintf("%.0f%%", pct), "caption-2-medium").
+				Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true))
 		}
 		if tr.CanCancel {
 			cLbl := tr.CancelLabel
 			if cLbl == "" {
 				cLbl = "取消"
 			}
-			cBtn := ui.ButtonBase(c.Key("cancel")).Label(cLbl).Height(26).Padding(0, 9).Radius(13).
-				Justify(ui.Center).AlignItems(ui.Center).Background(k.Color("background-tertiary-default")).Shrink(0)
-			if cBtn.Hovered() {
-				cBtn.Background(k.Color("notification-error-background"))
-			}
+			cBtn := ui.ButtonBase().Key("cancel").Label(cLbl).Style(style.Height(26), style.Padding(0, 9), style.Radius(13), style.Justify(style.Center), style.Align(style.Center), style.Background(k.Color("background-tertiary-default")), style.NoShrink(true))
+			cBtn.Style(style.Hover(style.Background(k.Color("notification-error-background"))))
 			cBtn.Children(func() {
-				k.native().Text(c, cLbl, "caption-1-medium").TextColor(k.Color("text-secondary")).SingleLine()
+				k.native().Text(cLbl, "caption-1-medium").Style(style.TextColor(k.Color("text-secondary"))).Style(style.SingleLine(true))
 			})
-			if cBtn.Clicked() {
-				res.Canceled = true
-			}
+			cBtn.OnClick(func() {
+				action(ActionDockResult{Canceled: true})
+			})
 		}
 	})
 	return row
 }
 
-func (k Kit) renderDockSent(c *ui.Context, tr ActionDockTransfer) ui.Element {
-	row := ui.Row(c.Key("sent-row")).Height(actionDockPillHeight).Padding(5, 14).Gap(6).AlignItems(ui.Center).Shrink(0)
+func (k Kit) renderDockSent(tr ActionDockTransfer) ui.Element {
+	row := ui.Row().Key("sent-row").Style(style.Height(actionDockPillHeight), style.Padding(5, 14), style.Gap(6), style.Align(style.Center), style.NoShrink(true))
 	row.Children(func() {
-		k.Icon(c.Key("ico"), IconCheck, 14).TextColor(k.Color("notification-success-foreground")).Shrink(0)
-		k.native().Text(c.Key("lbl"), tr.SentLabel, "body-2-medium").
-			TextColor(k.Color("notification-success-foreground")).SingleLine()
+		k.Icon(IconCheck, 14).Style(style.TextColor(k.Color("notification-success-foreground")), style.NoShrink(true))
+		k.native().Text(tr.SentLabel, "body-2-medium").
+			Style(style.TextColor(k.Color("notification-success-foreground"))).Style(style.SingleLine(true))
 	})
 	return row
 }
 
-func (k Kit) renderDockFailed(c *ui.Context, tr ActionDockTransfer, res *ActionDockResult) ui.Element {
-	row := ui.Row(c.Key("fail-row")).Height(actionDockPillHeight).Padding(5, 8, 5, 12).Gap(8).AlignItems(ui.Center).Shrink(0)
+func (k Kit) renderDockFailed(tr ActionDockTransfer, action func(ActionDockResult)) ui.Element {
+	row := ui.Row().Key("fail-row").Style(style.Height(actionDockPillHeight), style.Padding(5, 8, 5, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true))
 	row.Children(func() {
-		k.Icon(c.Key("ico"), IconWarning, 14).TextColor(k.Color("notification-error-foreground")).Shrink(0)
-		k.native().Text(c.Key("lbl"), tr.FailedLabel, "body-2-medium").
-			TextColor(k.Color("notification-error-foreground")).SingleLine()
+		k.Icon(IconWarning, 14).Style(style.TextColor(k.Color("notification-error-foreground")), style.NoShrink(true))
+		k.native().Text(tr.FailedLabel, "body-2-medium").
+			Style(style.TextColor(k.Color("notification-error-foreground"))).Style(style.SingleLine(true))
 		if tr.RetryLabel != "" {
-			rBtn := ui.ButtonBase(c.Key("retry")).Label(tr.RetryLabel).Height(26).Padding(0, 9).Radius(13).Gap(4).
-				AlignItems(ui.Center).Background(k.Color("status-blue-background")).Shrink(0)
+			rBtn := ui.ButtonBase().Key("retry").Label(tr.RetryLabel).Style(style.Height(26), style.Padding(0, 9), style.Radius(13), style.Gap(4), style.Align(style.Center), style.Background(k.Color("status-blue-background")), style.NoShrink(true))
 			rBtn.Children(func() {
-				k.Icon(c.Key("r-ico"), IconRetry, 12).TextColor(k.Color("status-blue-text")).Shrink(0)
-				k.native().Text(c.Key("r-lbl"), tr.RetryLabel, "caption-1-medium").TextColor(k.Color("status-blue-text")).SingleLine()
+				k.Icon(IconRetry, 12).Style(style.TextColor(k.Color("status-blue-text")), style.NoShrink(true))
+				k.native().Text(tr.RetryLabel, "caption-1-medium").Style(style.TextColor(k.Color("status-blue-text"))).Style(style.SingleLine(true))
 			})
-			if rBtn.Clicked() {
-				res.Retried = true
-			}
+			rBtn.OnClick(func() {
+				action(ActionDockResult{Retried: true})
+			})
 		}
-		cls := ui.ButtonBase(c.Key("dismiss")).Label("关闭").Size(26, 26).Radius(13).
-			Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-		if cls.Hovered() {
-			cls.Background(k.navHoverFill())
-		}
+		cls := ui.ButtonBase().Key("dismiss").Label("关闭").Style(style.Width(26), style.Height(26), style.Radius(13), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
+		cls.Style(style.Hover(style.Background(k.navHoverFill())))
 		cls.Children(func() {
-			k.Icon(c.Key("d-ico"), IconDismiss, 12).TextColor(k.Color("text-secondary")).Shrink(0)
+			k.Icon(IconDismiss, 12).Style(style.TextColor(k.Color("text-secondary")), style.NoShrink(true))
 		})
-		if cls.Clicked() {
-			res.DismissedErr = true
-		}
+		cls.OnClick(func() {
+			action(ActionDockResult{DismissedErr: true})
+		})
 	})
 	return row
 }
 
-func (k Kit) statusDot(c *ui.Context, online bool) {
+func (k Kit) statusDot(online bool) {
 	col := k.Color("text-tertiary").Alpha(.55)
 	if online {
 		col = k.Color("notification-success-foreground")
 	}
-	ui.Box(c).Size(6.5, 6.5).Radius(3.25).Background(col).Shrink(0)
+	ui.Box().Style(style.Width(6.5), style.Height(6.5), style.Radius(3.25), style.Background(col), style.NoShrink(true))
 }
 
 func pickQuickTarget(targets []ActionDockTarget, lastID string) *ActionDockTarget {

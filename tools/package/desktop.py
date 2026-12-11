@@ -808,22 +808,17 @@ def package(args):
                 for name, path in LINUX_ICONS.items()
             ]
             dependencies = {
-                "deb": [
-                    "libgtk-3-0 | libgtk-3-0t64",
-                    "libayatana-appindicator3-1",
-                    "libgtk-layer-shell0",
-                    "libpulse0",
-                ],
+                "deb": ["libgtk-4-1 (>= 4.14)", "libxext6", "libpulse0"],
                 "rpm": [
-                    "gtk3",
-                    "libappindicator-gtk3",
-                    "gtk-layer-shell",
+                    "gtk4 >= 4.14",
+                    "gtk4-layer-shell",
+                    "libXext",
                     "pulseaudio-libs",
                 ],
                 "archlinux": [
-                    "gtk3",
-                    "libappindicator-gtk3",
-                    "gtk-layer-shell",
+                    "gtk4>=1:4.14",
+                    "gtk4-layer-shell",
+                    "libxext",
                     "libpulse",
                 ],
             }

@@ -1,138 +1,127 @@
 package desktopkit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 )
 
-// DialogProps configures a general BoardUI modal dialog.
-type DialogProps struct {
-	Open               *bool
-	Title, Description string
-	Width              float32
+type DialogProps = boardui.DialogProps
+
+// Dialog uses the BoardUI settings shell and its native modal focus scope.
+func (k Kit) Dialog(p DialogProps, body func()) {
+	k.native().Dialog(p, body)
 }
 
-// Dialog shows a BoardUI modal dialog with native focus trapping and Escape dismissal.
-func (k Kit) Dialog(c *ui.Context, p DialogProps, body func()) ui.Element {
-	return k.native().Dialog(c, boardui.DialogProps{
-		Open:        p.Open,
-		Title:       p.Title,
-		Description: p.Description,
-		Width:       p.Width,
-	}, body)
-}
-
-// AlertSuppression adds an application-owned suppression choice.
 type AlertSuppression struct {
 	Label   string
-	Checked *bool
+	Checked *ui.Signal[bool]
 }
 
-// AlertField is a text field the user must fill before confirming, e.g. "Type RESET to
-// confirm"; it takes the initial focus.
 type AlertField struct {
 	Label       string
-	Value       *string
+	Value       *ui.Signal[string]
 	Placeholder string
 }
 
 type AlertDialogProps struct {
-	// Open is shown while true. Esc, a click outside and Cancel set it false; Confirm sets
-	// it false too unless KeepOpenOnConfirm.
-	Open                      *bool
-	Title                     string
-	Description               string
+	Open                      *ui.Signal[bool]
+	Title, Description        string
 	ConfirmLabel, CancelLabel string
-	// Destructive uses the source danger button and initially focuses Cancel.
-	Destructive bool
-	// KeepOpenOnConfirm is the asynchronous confirmation (onConfirm returning a promise): the
-	// alert stays open, the caller sets BusyLabel / Error and closes it on success.
+	Destructive               bool
+	// KeepOpenOnConfirm lets the caller close the alert after asynchronous work.
 	KeepOpenOnConfirm bool
 	Suppression       *AlertSuppression
 	Field             *AlertField
 	ConfirmDisabled   bool
-	// BusyLabel (non-empty) means the confirmed work is running: it replaces the confirm
-	// label, disables both buttons and the alert cannot be dismissed.
-	BusyLabel string
-	Error     string
+	BusyLabel, Error  string
+	// The readers follow asynchronous state while the alert stays mounted.
+	ReadBusyLabel       func() string
+	ReadError           func() string
+	ReadConfirmDisabled func() bool
+	OnConfirm, OnCancel func()
 }
 
-// AlertResult reports what the user did this frame.
-type AlertResult struct {
-	Confirmed bool // the confirm button was used
-	Cancelled bool // the Cancel button was used (not Esc / click outside)
-}
-
-// AlertDialog shows a modal alert; body adds content under the description (may be nil).
-// Focus is trapped inside while open, Esc closes it and focus returns to the opener
-// (DialogBase).
-func (k Kit) AlertDialog(c *ui.Context, p AlertDialogProps, body func()) (res AlertResult) {
-	open := p.Open
-	if open == nil {
-		open = new(bool)
+// AlertDialog traps focus until dismissal. A busy alert refuses dismissal.
+func (k Kit) AlertDialog(p AlertDialogProps, body func()) {
+	if p.Open == nil {
+		p.Open = ui.NewSignal(false)
 	}
-	busy := p.BusyLabel != ""
-	host := ui.Box(c).Size(0, 0).Absolute()
-	st := ui.Local(host, "desktopkit.alert", func() alertMemo { return alertMemo{} })
-	if !*open && st.open && st.busy && busy {
-		*open = true
+	busyLabel := p.ReadBusyLabel
+	if busyLabel == nil {
+		busyLabel = func() string { return p.BusyLabel }
 	}
-	st.open, st.busy = *open, busy
-	var initial ui.Element
-	k.native().Dialog(c, boardui.DialogProps{Open: open, Title: p.Title, Description: p.Description, Width: 480}, func() {
-		if body != nil {
-			ui.Column(c.Key("body")).Gap(8).Children(body)
-		}
-		if s := p.Suppression; s != nil && s.Checked != nil {
-			k.Checkbox(c.Key("suppression"), s.Checked, CheckboxProps{Label: s.Label, Disabled: busy})
-		}
-		if f := p.Field; f != nil && f.Value != nil {
-			initial = k.native().Input(c.Key("field"), f.Value, boardui.InputProps{Label: f.Label, Placeholder: f.Placeholder, Disabled: busy})
-		}
-		if p.Error != "" {
-			k.Text(c.Key("error"), p.Error, TextProps{Tone: ToneCritical}).Role(ui.RoleAlert)
-		}
-		var cancel, confirm ui.Element
-		variant := Primary
-		if p.Destructive {
-			variant = Destructive
-		}
-		label := p.ConfirmLabel
-		if busy {
-			label = p.BusyLabel
-		}
-		ui.Row(c.Key("actions")).Justify(ui.End).Gap(12).Children(func() {
-			cancel = k.Button(c.Key("cancel"), p.CancelLabel, ButtonProps{Disabled: busy})
-			confirm = k.Button(c.Key("confirm"), label, ButtonProps{Variant: variant, Disabled: p.ConfirmDisabled, Busy: busy})
-		})
-		if p.Field == nil {
-			if p.Destructive {
-				initial = cancel
-			} else {
-				initial = confirm
-			}
-		}
-		if confirm.Clicked() && !p.ConfirmDisabled && !busy {
-			res.Confirmed = true
-			if !p.KeepOpenOnConfirm {
-				*open = false
-			}
-		}
-		if cancel.Clicked() && !busy {
-			res.Cancelled = true
-			*open = false
+	busy := func() bool { return busyLabel() != "" }
+	disableConfirm := p.ReadConfirmDisabled
+	if disableConfirm == nil {
+		disableConfirm = func() bool { return p.ConfirmDisabled }
+	}
+	errorText := p.ReadError
+	if errorText == nil {
+		errorText = func() string { return p.Error }
+	}
+	ui.Watch(p.Open.Get, func(on, wasOpen bool) {
+		if !on && wasOpen && ui.Untrack(busy) {
+			p.Open.Set(true)
 		}
 	})
-	// Run after DialogBase records the opener, preserving native scope restoration.
-	if !busy {
+	variant := "primary"
+	if p.Destructive {
+		variant = "danger"
+	}
+	native := k.native()
+	native.Dialog(boardui.DialogProps{Open: p.Open, Title: p.Title, Description: p.Description, Width: 480}, func() {
+		if body != nil {
+			ui.Column().Key("body").Style(s.Gap(8)).Children(body)
+		}
+		if opt := p.Suppression; opt != nil && opt.Checked != nil {
+			k.Checkbox(opt.Checked, CheckboxProps{Label: opt.Label}).Key("suppression").Disabled(busy).
+				Style(s.Disabled(s.Opacity(.5)))
+		}
+		var initial ui.Element
+		if f := p.Field; f != nil && f.Value != nil {
+			initial = native.Input(f.Value, boardui.InputProps{Label: f.Label, Placeholder: f.Placeholder, DisabledValue: busy}).Key("field")
+		}
+		ui.Show(func() bool { return errorText() != "" }, func() {
+			text := boardui.Typography("body-regular")
+			ui.Text(errorText).Key("error").Role(ui.RoleAlert).Style(s.Font(boardui.FontFamily), s.FontSize(text.Size),
+				s.FontWeight(s.Weight(text.Weight)), s.FixedLineHeight(text.LineHeight), s.LetterSpacing(text.LetterSpacing),
+				s.TextColor(k.Color("text-error-primary")))
+		})
+		ui.Row().Key("actions").Style(s.Justify(s.End), s.Gap(12)).Children(func() { alertDialogButtons(native, &p, busy, &busyLabel, &variant, &disableConfirm, &initial) })
 		initial.AutoFocus()
-	}
-	if busy && !*open {
-		*open = true
-		c.Invalidate()
-	}
-	return res
+	})
 }
 
-type alertMemo struct{ open, busy bool }
+func alertDialogButtons(native boardui.Kit, p *AlertDialogProps, busy func() bool, busyLabel *func() string, variant *string, disableConfirm *func() bool, initial *ui.Element) {
+	cancel := native.DressButtonLive(ui.ButtonBase().Key("cancel"), func() string { return p.CancelLabel }, func() boardui.ButtonProps {
+		return boardui.ButtonProps{Variant: "secondary", Disabled: busy()}
+	}).OnClick(func() {
+		p.Open.Set(false)
+		if p.OnCancel != nil {
+			p.OnCancel()
+		}
+	})
+	confirm := native.DressButtonLive(ui.ButtonBase().Key("confirm"), func() string {
+		if label := (*busyLabel)(); label != "" {
+			return label
+		}
+		return p.ConfirmLabel
+	}, func() boardui.ButtonProps {
+		return boardui.ButtonProps{Variant: (*variant), Disabled: (*disableConfirm)(), Busy: busy()}
+	}).OnClick(func() {
+		if !p.KeepOpenOnConfirm {
+			p.Open.Set(false)
+		}
+		if p.OnConfirm != nil {
+			p.OnConfirm()
+		}
+	})
+	if !initial.Valid() {
+		(*initial) = confirm
+		if p.Destructive {
+			(*initial) = cancel
+		}
+	}
+}

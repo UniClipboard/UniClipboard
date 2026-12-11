@@ -59,9 +59,10 @@ func scenarioSheetMotion(t *testing.T) {
 			for _, sheet := range []string{"管理标签", "添加设备", "添加标签"} {
 				for _, closeBy := range []string{"done", "escape", "backdrop"} {
 					t.Run(mode+"/"+theme+"/"+sheet+"/"+closeBy, func(t *testing.T) {
-
-						d := openFixtureDesktop(t, "history", fixtures.Desktop(theme)).d
-						tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: reduced}})
+						desktop := openFixtureDesktop(t, "history", fixtures.Desktop(theme))
+						d := desktop.d
+						tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Dark: theme == "dark", Preferences: ui.Preferences{ReduceMotion: reduced}})
+						t.Cleanup(tt.Close)
 						proof.Capture(t, tt)
 						label := sheet
 						if sheet == "添加设备" {
@@ -90,7 +91,7 @@ func scenarioSheetMotion(t *testing.T) {
 							case "escape":
 								tt.Key(0, ui.KeyEscape)
 							case "backdrop":
-								tt.ClickAt(1090, 710)
+								tt.ClickAt(ui.Point{X: 1090, Y: 710})
 							}
 							tt.Advance(350 * time.Millisecond)
 							if _, ok := tt.AccessByRole(ui.RoleComboBox, "标签名"); ok {
@@ -100,6 +101,12 @@ func scenarioSheetMotion(t *testing.T) {
 								t.Fatal("inline tag dismissal left a modal")
 							}
 							confirmed := closeBy == "done"
+							if confirmed {
+								waitFixtureView(t, tt, func() bool {
+									current := d.current()
+									return d.tagByID(name) != nil && current != nil && slices.Contains(current.tags, name)
+								})
+							}
 							if (d.tagByID(name) != nil) != confirmed || slices.Contains(d.current().tags, name) != confirmed {
 								t.Fatal("inline tag confirmation/cancellation changed the wrong state")
 							}
@@ -159,7 +166,7 @@ func scenarioSheetMotion(t *testing.T) {
 						case "escape":
 							tt.Key(0, ui.KeyEscape)
 						case "backdrop":
-							tt.ClickAt(20, 650)
+							tt.ClickAt(ui.Point{X: 20, Y: 650})
 						}
 						tt.Advance(60 * time.Millisecond)
 						_, liveDuringExit := tt.AccessByRole(ui.RoleDialog, sheet)

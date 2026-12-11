@@ -3,7 +3,7 @@ package setupui
 import (
 	"context"
 	"errors"
-	"time"
+	"sync/atomic"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -46,6 +46,8 @@ type a11yEvent struct {
 type Screen struct {
 	flow                  *setupflow.Flow
 	model                 Model
+	revision              *ui.Signal[uint64]
+	waker                 atomic.Pointer[func()]
 	fields                Fields
 	toasts                desktopkit.ToastStore
 	enter                 func(bool)
@@ -59,8 +61,8 @@ type Screen struct {
 	guideGen              uint64
 	pendingDiscard        bool
 	closeAfter            func()
-	leadingWindowControls func(*ui.Context)
-	decorateRoot          func(*ui.Context, ui.Element)
+	leadingWindowControls func()
+	decorateRoot          func(ui.Element)
 }
 
 // SetAccessibilityHooks configures optional macOS Accessibility permission
@@ -70,7 +72,7 @@ func (s *Screen) SetAccessibilityHooks(hooks AccessibilityHooks) {
 }
 
 // SetWindowChrome configures optional leading caption controls and root corner/border framing.
-func (s *Screen) SetWindowChrome(leading func(*ui.Context), decorate func(*ui.Context, ui.Element)) {
+func (s *Screen) SetWindowChrome(leading func(), decorate func(ui.Element)) {
 	s.leadingWindowControls = leading
 	s.decorateRoot = decorate
 }
@@ -114,6 +116,7 @@ func (s *Screen) detect(source string) {
 			found, err = setupflow.Detect(source)
 		}
 		s.detections <- detection{source, found, err}
+		s.wake()
 	}()
 }
 func (s *Screen) begin() {
@@ -156,7 +159,7 @@ func (s *Screen) enterApp(discardPending bool) {
 	}
 	if s.model.Stage != "accessibility" && !s.model.MigrationOnly && s.a11y.Check != nil && !s.a11y.Check() {
 		s.pendingDiscard = discardPending
-		s.fields.Passphrase = ""
+		s.fields.clear()
 		s.model.Stage = "accessibility"
 		s.model.AccessibilityGranted = false
 		s.model.AccessibilityGuiding = false
@@ -171,7 +174,7 @@ func (s *Screen) finishEnter(discardPending bool) {
 		return
 	}
 	s.dismissGuide()
-	s.fields.Passphrase = ""
+	s.fields.clear()
 	s.model.Entering, s.model.Error = true, ""
 	s.enter(discardPending)
 }
@@ -196,11 +199,13 @@ func (s *Screen) startAccessibilityGuide() {
 	closeFn, err := s.a11y.OpenGuide(s.model.Language, s.model.Colors, func() {
 		select {
 		case s.a11yEvents <- a11yEvent{kind: a11yGranted, gen: gen}:
+			s.wake()
 		default:
 		}
 	}, func() {
 		select {
 		case s.a11yEvents <- a11yEvent{kind: a11yClosed, gen: gen}:
+			s.wake()
 		default:
 		}
 	})
@@ -225,8 +230,14 @@ func (s *Screen) dismissGuide() {
 		fn()
 	}
 }
-func (s *Screen) SetLanguage(language string) { s.model.Language = language }
+func (s *Screen) SetLanguage(language string) {
+	if s.model.Language != language {
+		s.model.Language = language
+		s.publish()
+	}
+}
 func (s *Screen) EnterFailed(message string) {
+	defer s.publish()
 	s.model.Entering, s.model.Error = false, message
 	if message != "" {
 		s.toasts.Error(i18n.Translate(s.model.Language, message), desktopkit.ToastOptions{ID: "setup-error"})
@@ -252,7 +263,7 @@ func (s *Screen) start(password []byte) {
 		clear(password)
 		return
 	}
-	s.fields.Passphrase = ""
+	s.fields.clear()
 	s.model.Error = ""
 	if err := s.flow.SelectSource(s.model.Source); err != nil {
 		clear(password)
@@ -271,11 +282,13 @@ func (s *Screen) start(password []byte) {
 			default:
 			}
 			s.progress <- p
+			s.wake()
 		})
 		if ctx.Err() != nil {
 			report.Status, err = "cancelled", ctx.Err()
 		}
 		s.results <- completion{report, err}
+		s.wake()
 	}()
 }
 func (s *Screen) stop() {
@@ -288,7 +301,8 @@ func (s *Screen) stop() {
 // RequestClose preserves pending setup and waits for migration to release all
 // storage resources before the host exits. The host keeps the window alive.
 func (s *Screen) RequestClose(done func()) bool {
-	s.fields.Passphrase = ""
+	defer s.publish()
+	s.fields.clear()
 	s.dismissGuide()
 	if s.cancel == nil {
 		return true
@@ -297,33 +311,78 @@ func (s *Screen) RequestClose(done func()) bool {
 	s.stop()
 	return false
 }
-func (s *Screen) View(c *ui.Context, windowControls func(*ui.Context)) {
+func (s *Screen) wake() {
+	if wake := s.waker.Load(); wake != nil {
+		(*wake)()
+	}
+}
+
+func (s *Screen) publish() {
+	if s.revision != nil {
+		s.revision.Update(func(v uint64) uint64 { return v + 1 })
+	}
+}
+
+func (s *Screen) View(windowControls func()) {
+	c := ui.Current()
+	revision := ui.NewSignal(uint64(0))
+	s.revision = revision
+	var posted atomic.Bool
+	wake := func() {
+		if !posted.CompareAndSwap(false, true) {
+			return
+		}
+		c.Post(func() {
+			posted.Store(false)
+			if s.revision == revision {
+				s.poll()
+			}
+		})
+	}
+	s.waker.Store(&wake)
+	ui.OnCleanup(func() {
+		s.waker.CompareAndSwap(&wake, nil)
+		if s.revision == revision {
+			s.revision = nil
+		}
+	})
+	// The first detection may have completed before the window mounted.
 	s.poll()
-	c.After(50 * time.Millisecond)
-	model := s.model
-	model.Toasts = &s.toasts
-	model.WindowControls = windowControls
-	model.LeadingWindowControls = s.leadingWindowControls
-	model.DecorateRoot = s.decorateRoot
-	Render(c, model, &s.fields, Actions{
-		Begin: s.begin, Redetect: func() { s.detect("") }, Pick: s.pick,
-		Start: func() { s.start(nil) }, Unlock: func() { s.start([]byte(s.fields.Passphrase)) },
-		Stop:                   s.stop,
-		ConfirmMigration:       s.confirmMigration,
-		SkipMigration:          s.skipMigration,
-		DismissMigrationPrompt: s.dismissMigrationPrompt,
-		Enter: func() {
+
+	live := func(action func()) func() {
+		return func() {
+			defer s.publish()
+			action()
+		}
+	}
+	render(func() Model {
+		revision.Get()
+		model := s.model
+		model.Toasts = &s.toasts
+		model.WindowControls = windowControls
+		model.LeadingWindowControls = s.leadingWindowControls
+		model.DecorateRoot = s.decorateRoot
+		return model
+	}, &s.fields, Actions{
+		Begin: live(s.begin), Redetect: live(func() { s.detect("") }), Pick: live(s.pick),
+		Start: live(func() { s.start(nil) }), Unlock: live(func() { s.start([]byte(s.fields.Passphrase)) }),
+		Stop:                   live(s.stop),
+		ConfirmMigration:       live(s.confirmMigration),
+		SkipMigration:          live(s.skipMigration),
+		DismissMigrationPrompt: live(s.dismissMigrationPrompt),
+		Enter: live(func() {
 			if s.model.Stage == "accessibility" {
 				s.finishEnter(s.pendingDiscard)
 				return
 			}
 			s.enterApp(s.model.Stage != "complete")
-		},
-		StartAccessibilityGuide: s.startAccessibilityGuide,
-		SkipAccessibility:       s.skipAccessibility,
+		}),
+		StartAccessibilityGuide: live(s.startAccessibilityGuide),
+		SkipAccessibility:       live(s.skipAccessibility),
 	})
 }
 func (s *Screen) poll() {
+	defer s.publish()
 	select {
 	case d := <-s.detections:
 		s.model.Detecting, s.model.Source, s.model.Found = false, d.source, d.found
@@ -407,5 +466,9 @@ func (s *Screen) poll() {
 }
 
 // SetColorTheme selects code-defined setup colors on the view thread.
-// Invalidate the host window after changing the theme.
-func (s *Screen) SetColorTheme(theme *boardui.ColorTheme) { s.model.Colors = theme }
+func (s *Screen) SetColorTheme(theme *boardui.ColorTheme) {
+	if s.model.Colors != theme {
+		s.model.Colors = theme
+		s.publish()
+	}
+}

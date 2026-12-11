@@ -78,12 +78,19 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 
 	k := desktopkit.Kit{}
 	changed := false
-	tester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).Children(func() {
-			d.relaySettingsGroup(c, k, &cfg, &changed)
+	saved := func() {
+		changed = true
+		d.publishView()
+	}
+	tester := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Children(func() {
+			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+				d.relaySettingsGroup(k, &cfg, saved)
+			})
 		})
 	}, 900, 700)
+	defer tester.Close()
 	tester.Frame()
 
 	texts := strings.Join(tester.Texts(), " | ")
@@ -110,6 +117,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 	// Service URL input remains discoverable and saveable while signed out in official mode.
 	changed = false
 	d.relay.urlDraft = "ftp://bad.example"
+	d.publishView()
 	tester.Frame()
 	if err := tester.Click("保存"); err != nil {
 		t.Fatalf("click 保存: %v", err)
@@ -120,6 +128,7 @@ func TestRelaySettingsGroupRenderAndInteractions(t *testing.T) {
 	}
 
 	d.relay.urlDraft = "https://RELAY.Home.Example:443/"
+	d.publishView()
 	tester.Frame()
 	if err := tester.Click("保存"); err != nil {
 		t.Fatalf("click 保存 valid URL: %v", err)
@@ -192,13 +201,20 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 
 	k := desktopkit.Kit{}
 	changed := false
-	tester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).Children(func() {
-			d.relaySettingsGroup(c, k, &cfg, &changed)
-			d.cloudAccountGroup(c, k, &cfg)
+	saved := func() {
+		changed = true
+		d.publishView()
+	}
+	tester := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Children(func() {
+			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+				d.relaySettingsGroup(k, &cfg, saved)
+				d.cloudAccountGroup(k, &cfg)
+			})
 		})
 	}, 960, 820)
+	defer tester.Close()
 	tester.Frame()
 
 	texts := strings.Join(tester.Texts(), " | ")
@@ -211,7 +227,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing switch %q", label)
 		}
-		tester.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+		tester.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 	}
 
 	// Toggling ON while signed in without active credential triggers provisioning.
@@ -236,6 +252,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	}
 	cfg.Sync.Relay.Enabled = true
 	d.live.config.Config.Sync.Relay.Enabled = true
+	d.publishView()
 	tester.Frame()
 	assertAbsentTexts(t, strings.Join(tester.Texts(), " | "), "uc_dc_", "secretvalue")
 
@@ -243,6 +260,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	d.live.busy = true
 	// Keep software-rendered frames inside the fast window even under -race.
 	d.live.busySince = time.Now().Add(5 * time.Second)
+	d.publishView()
 	tester.Frame()
 	sw, ok := tester.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || sw.Disabled {
@@ -265,6 +283,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	future := time.Now().Add(2 * time.Second)
 	_ = os.Chtimes(cloudauth.SessionPath(dir), future, future)
 	d.cloud.lastStatAt = time.Time{}
+	d.publishView()
 	tester.Frame()
 	reauthTexts := strings.Join(tester.Texts(), " | ")
 	assertPresentTexts(t, reauthTexts, "需重新登录", "重新登录", "登录已失效，请重新登录。", "登录已失效，请重新登录以恢复官方服务。")
@@ -272,6 +291,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 
 	// Clicking toggle ON while reauth_required without fallback launches login.
 	cfg.Sync.Relay.Enabled = false
+	d.publishView()
 	tester.Frame()
 	clickSwitch("启用混合中转")
 	tester.Frame()
@@ -303,10 +323,12 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	cfg.Sync.Relay.AccessKeySet = false
 	cfg.Sync.Relay.EnvAccessKeySet = false
 	changed = false
+	d.publishView()
 	tester.Frame()
 	assertAbsentTexts(t, strings.Join(tester.Texts(), " | "), "当前使用手动配置的接入密钥，也可登录云账号。")
 
 	cfg.Sync.Relay.EnvAccessKeySet = true
+	d.publishView()
 	tester.Frame()
 	fallbackNodes := tester.Texts()
 	fallbackTexts := strings.Join(fallbackNodes, " | ")
@@ -332,6 +354,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 	d.cloud.busy = true
 	d.cloud.busySince = time.Now()
 	d.cloud.busyLabel = d.tr("等待浏览器登录…")
+	d.publishView()
 	tester.Frame()
 	if d.cloud.showBusy() {
 		t.Fatal("expected d.cloud.showBusy()=false inside 120ms window")
@@ -341,6 +364,7 @@ func TestRelaySettingsOfficialStatesToggleAndStability(t *testing.T) {
 		t.Fatalf("expected relay switch visually enabled under <120ms cloud busy, ok=%v disabled=%v", ok, swFast.Disabled)
 	}
 	d.cloud.busySince = time.Now().Add(-200 * time.Millisecond)
+	d.publishView()
 	tester.Frame()
 	swSlow, ok := tester.AccessByRole(ui.RoleSwitch, "启用混合中转")
 	if !ok || !swSlow.Disabled {
@@ -402,10 +426,10 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 	}
 
 	k := desktopkit.Kit{}
-	tester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).Children(func() {
-			d.cloudAccountGroup(c, k, &cfg)
+	tester := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Children(func() {
+			d.cloudAccountGroup(k, &cfg)
 		})
 	}, 900, 700)
 	tester.Frame()
@@ -488,10 +512,10 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 	}
 
 	k := desktopkit.Kit{}
-	tester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).Children(func() {
-			d.cloudSettingsContent(c, k, &cfg)
+	tester := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Children(func() {
+			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.cloudSettingsContent(k, &cfg) })
 		})
 	}, 960, 800)
 	tester.Frame()
@@ -499,6 +523,7 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 	select {
 	case fn := <-d.live.results:
 		fn()
+		d.publishView()
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for cloud usage fetch")
 	}
@@ -527,11 +552,10 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 		t.Fatal("expected sidebar cloud item to have StatusCritical indicator when quota exhausted")
 	}
 
-	changed := false
-	syncTester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Column(c).Children(func() {
-			d.relaySettingsGroup(c, k, &cfg, &changed)
+	syncTester := ui.NewTester(func() {
+		k.Apply()
+		ui.Column().Children(func() {
+			d.relaySettingsGroup(k, &cfg, func() {})
 		})
 	}, 960, 800)
 	syncTester.Frame()

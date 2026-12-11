@@ -74,7 +74,7 @@ jobs:
       - name: Install native display and recording dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg xvfb xauth dbus-x11 libgtk-3-0t64 libayatana-appindicator3-1
+          sudo apt-get install -y ffmpeg xvfb xauth dbus-x11 libgtk-4-1 libxext6
       - name: Standard native GTK scenario with isolated data
         run: xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- python3 app/desktop/e2e/run.py run --case history-search-copy
       - uses: actions/upload-artifact@v4

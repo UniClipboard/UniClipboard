@@ -15,6 +15,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
@@ -26,7 +27,17 @@ var (
 	easeHistoryStage  = ui.CubicBezier(.22, 1, .36, 1)
 )
 
-func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) sidebar(k desktopkit.Kit) {
+	k.SidebarNav(&d.nav, desktopkit.SidebarNavProps{
+		Label: d.tr("资料库"), ReadSections: d.historySidebarSections, OnEvent: func() {
+			d.handleHistorySidebar()
+			d.publishView()
+		},
+	}).Style(style.Grow(1))
+}
+
+func (d *viewState) historySidebarSections() []desktopkit.SidebarNavSection {
+	d.viewRevision().Get()
 	favoriteCount := ""
 	if count, ok := d.live.countFor(favoriteHistoryQuery()); ok {
 		favoriteCount = strconv.FormatUint(count, 10)
@@ -49,25 +60,29 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 		}
 		devices = append(devices, d.sidebarDeviceItem(v))
 	}
-	k.SidebarNav(c, &d.nav, desktopkit.SidebarNavProps{Label: d.tr("资料库"), Sections: []desktopkit.SidebarNavSection{
+	return []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory, Count: d.historyCountLabel()}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin, Count: favoriteCount}}},
 		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
 		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconChevronRight}},
-	}}).Grow(1)
+	}
+}
+
+func (d *viewState) handleHistorySidebar() {
 	cmd, section := d.nav.Command()
 	if section == "tags" && (cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore) {
 		d.tagsOpen = true
 	}
 	manageDevices := section == "devices" && cmd == desktopkit.NavSectionAction
 	if d.nav.Changed() || manageDevices {
+		defer d.live.wake()
 		d.notice = ""
 		switch {
 		case manageDevices:
 			if len(d.pending) > 0 {
 				d.openPendingDevice("")
 			} else {
-				d.page = "devices"
-				d.nav.Value = "all"
+				d.setWorkspace("devices")
+				d.nav.SetValue("all")
 			}
 		case strings.HasPrefix(d.nav.Value, "tag:"):
 			d.tag, d.source = strings.TrimPrefix(d.nav.Value, "tag:"), ""
@@ -106,14 +121,19 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 	return desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Icon: icon, IconLabel: label, StatusIcon: &status}
 }
 
-func (d *viewState) historyWorkspace(c *ui.Context, k desktopkit.Kit, leading, trailing func()) workspaceView {
-	items := d.filtered()
-	if d.current() == nil {
-		d.selectEntry("")
-		if len(items) > 0 {
-			d.selectEntry(items[0].id)
-		}
-	}
+func (d *viewState) historyWorkspace(k desktopkit.Kit, leading, trailing func()) workspaceView {
+	c := ui.Current()
+	revision := d.viewRevision()
+	layout := ui.NewSignal(d.layout)
+	cardSize := ui.NewSignal(d.gridSize)
+	sortOpen := ui.NewSignal(false)
+	ui.Watch(sortOpen.Get, func(open, _ bool) { d.sortMenuOpen = open })
+	ui.Watch(revision.Get, func(_, _ uint64) {
+		layout.Set(d.layout)
+		cardSize.Set(d.gridSize)
+		sortOpen.Set(d.sortMenuOpen)
+	})
+
 	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
 	if trailing != nil && hostTrailingW <= 0 {
 		hostTrailingW = 144
@@ -121,316 +141,272 @@ func (d *viewState) historyWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 	if leading != nil && hostLeadingW <= 0 {
 		hostLeadingW = 144
 	}
-	// Unified top bar (Solution A) spans the full window width above ActivityRail + Sidebar.
-	tm := desktopkit.ToolbarLayoutWithHost(c, zoomScale(d.zoomStep), 0, hostLeadingW, hostTrailingW)
-	if tm.Narrow && !d.wasNarrow {
-		if d.search.wasFocused || d.filterOpen {
-			d.narrowSearchOpen = true
-			d.search.hadActivity = true
-		} else {
+	scale := zoomScale(d.zoomStep)
+	metrics := func() desktopkit.ToolbarMetrics {
+		return desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW)
+	}
+	ui.Watch(func() bool { return metrics().Narrow }, func(narrow, _ bool) {
+		if narrow && !d.wasNarrow {
+			d.narrowSearchOpen = d.search.wasFocused || d.search.restore || d.filterOpen
+			d.search.restore = d.search.restore || d.search.wasFocused
+			d.search.hadActivity = d.search.hadActivity || d.narrowSearchOpen
+		} else if !narrow && d.wasNarrow {
 			d.narrowSearchOpen = false
 		}
-	} else if !tm.Narrow && d.wasNarrow {
-		d.narrowSearchOpen = false
+		d.wasNarrow = narrow
+		revision.Set(revision.Peek() + 1)
+	})
+	detailOpen := func() bool {
+		revision.Get()
+		return d.layout != "grid" && d.detailOpen
 	}
-	d.wasNarrow = tm.Narrow
+	drawerOpen := func() bool {
+		revision.Get()
+		return d.layout == "grid" && d.inspector && d.current() != nil
+	}
+	closeDetail := func() {
+		d.inspector, d.detailOpen = false, false
+		d.publishView()
+	}
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		switch {
+		case drawerOpen():
+			closeDetail()
+		case len(d.filtered()) == 0 && (d.hasActiveSearchOrFilter() || d.isSearchUnavailableState()) &&
+			!d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" &&
+			d.confirm == "" && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen:
+			d.clearAllHistoryFilters()
+			d.publishView()
+		}
+	})
 
-	gridDrawerOpen := d.layout == "grid" && d.inspector && d.current() != nil
-	if gridDrawerOpen {
-		c.OnWindowShortcut(0, ui.KeyEscape, func() {
-			d.inspector, d.detailOpen = false, false
-		})
-	} else if len(items) == 0 && (d.hasActiveSearchOrFilter() || d.isSearchUnavailableState()) && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" && d.confirm == "" && !d.filterOpen && !d.sortMenuOpen && !d.narrowSearchOpen {
-		c.OnWindowShortcut(0, ui.KeyEscape, d.clearAllHistoryFilters)
-	}
-	var detailOpen *bool
-	if d.layout != "grid" {
-		detailOpen = &d.detailOpen
-	}
-	coldLoading := len(items) == 0 && d.live.foregroundLoading && !d.live.loaded
-	subtitle := fmt.Sprint(len(items))
-	if d.isSearchUnavailableState() {
-		subtitle = "—"
-	} else if coldLoading {
-		subtitle = ""
-	}
-	subtitleMuted := !coldLoading && d.live.showForegroundLoading() && d.live.displayedKey != d.liveQueryKey()
 	return workspaceView{
 		props: desktopkit.SplitViewProps{
-			Title:            d.historyHeadingTitle(),
-			Subtitle:         subtitle,
-			SubtitleMuted:    subtitleMuted,
-			ToolbarLabel:     d.tr("工具栏"),
-			ToolbarLoading:   d.live.showForegroundLoading(),
-			Sidebar:          func() { d.sidebar(c, k) },
-			DetailOpen:       detailOpen,
-			BackLabel:        d.tr("返回历史"),
-			DrawerOpen:       gridDrawerOpen,
-			DrawerLabel:      d.tr("历史详情"),
-			DrawerWidth:      436,
-			DrawerInset:      8,
-			DrawerRadius:     12,
-			SearchCentered:   true,
-			SearchTakeover:   tm.Narrow && d.narrowSearchOpen,
-			SearchCloseLabel: d.tr("收起搜索"),
+			Title:        d.historyHeadingTitle(),
+			ToolbarLabel: d.tr("工具栏"),
+			ReadSubtitle: func() string {
+				revision.Get()
+				items := d.filtered()
+				switch {
+				case d.isSearchUnavailableState():
+					return "—"
+				case len(items) == 0 && d.live.foregroundLoading && !d.live.loaded:
+					return ""
+				default:
+					return strconv.Itoa(len(items))
+				}
+			},
+			ReadSubtitleMuted: func() bool {
+				revision.Get()
+				return d.live.loaded && d.live.showForegroundLoading() && d.live.displayedKey != d.liveQueryKey()
+			},
+			ReadToolbarLoading: func() bool { revision.Get(); return d.live.showForegroundLoading() },
+			Sidebar:            func() { d.sidebar(k) },
+			DetailOpen:         detailOpen,
+			BackLabel:          d.tr("返回历史"),
+			OnDetailBack:       closeDetail,
+			DrawerOpen:         drawerOpen,
+			DrawerLabel:        d.tr("历史详情"),
+			DrawerWidth:        436,
+			DrawerInset:        8,
+			DrawerRadius:       12,
+			SearchCentered:     true,
+			ReadSearchTakeover: func() bool { revision.Get(); return metrics().Narrow && d.narrowSearchOpen },
+			SearchCloseLabel:   d.tr("收起搜索"),
 			OnSearchClose: func() {
-				d.narrowSearchOpen = false
-				d.filterOpen = false
-				d.search.open = false
+				d.narrowSearchOpen, d.filterOpen, d.search.open = false, false, false
 				d.search.returnFocus = true
-				c.Invalidate()
+				d.publishView()
 			},
 			Drawer: func() {
-				d.gridDetailDrawer(c.Key("grid-drawer"), k, items)
+				d.gridDetailDrawer(k, nil)
 			},
 			Search: func() {
-				d.historySearch(c.Key("search"), k, tm)
+				ui.DynamicOn(func() bool { return metrics().Narrow }, func(narrow bool) {
+					tm := metrics()
+					tm.Narrow = narrow
+					d.historySearch(k, tm)
+				})
 			},
 			ToolbarLeading: func() {
-				ui.Row(c.Key("layout-controls")).AlignItems(ui.Center).Shrink(0).Children(func() {
-					showSlider := d.layout == "grid" && !d.compact && len(items) > 0
-					sliderHost := ui.Row(c.Key("card-size-reveal")).Height(30).AlignItems(ui.Center).Clip().Shrink(0).AccessHidden(!showSlider)
-					sliderDur := 220 * time.Millisecond
-					if c.Preferences().ReduceMotion {
-						sliderDur = 0
-					}
-					targetP := float32(0)
-					if showSlider {
-						targetP = 1
-					}
-					sliderP := sliderHost.AnimateTo("slider-p", targetP, ui.Animation{
-						Duration: sliderDur,
-						Ease:     easeHistorySlider,
-					})
-					if sliderP > 0.01 {
-						sliderHost.Width(124*sliderP).Margin(0, 6*sliderP, 0, 0).Opacity(sliderP)
-						sliderHost.Children(func() {
-							ui.Row(c.Key("card-size-group")).Width(124).Gap(7).PaddingX(4).Height(30).AlignItems(ui.Center).Shrink(0).Children(func() {
-								k.Icon(c.Key("small"), desktopkit.IconGrid, 13).TextColor(k.Color("text-tertiary"))
-								k.Slider(c.Key("card-size"), &d.gridSize, desktopkit.SliderProps{Label: d.tr("卡片大小"), Min: 0, Max: 1, Step: .05, Compact: true}).Width(74)
-								ui.Box(c.Key("large")).Size(13, 13).Radius(2.5).Border(1.4, k.Color("text-tertiary")).Shrink(0).AccessHidden(true)
-							})
-						})
-					} else {
-						sliderHost.Width(0)
-					}
-					sortMode := d.historySortMode()
-					sortLabel := d.tr("最近使用")
-					if sortMode == engine.HistorySearchSortCreatedAt {
-						sortLabel = d.tr("入库时间")
-					}
-					sortGap := float32(6)
-					if tm.Narrow {
-						sortGap = 4
-					}
-					sortBtn, chosenSort := k.ToolbarIconMenu(c.Key("history-sort"), desktopkit.ToolbarIconMenuProps{
-						Icon:        desktopkit.IconSort,
-						Label:       d.tr("排序方式"),
-						Tooltip:     fmt.Sprintf(d.tr("排序：%s"), sortLabel),
-						Active:      sortMode == engine.HistorySearchSortCreatedAt,
-						ActiveColor: k.Color("accent-500"),
-						Open:        &d.sortMenuOpen,
-						Items: []desktopkit.MenuEntry{
-							{
-								ID:       string(engine.HistorySearchSortRecentUse),
-								Label:    d.tr("最近使用"),
-								Subtitle: d.tr("复制或粘贴后移到最前"),
-								Checked:  sortMode == engine.HistorySearchSortRecentUse,
-							},
-							{
-								ID:       string(engine.HistorySearchSortCreatedAt),
-								Label:    d.tr("入库时间"),
-								Subtitle: d.tr("按首次记录时间倒序"),
-								Checked:  sortMode == engine.HistorySearchSortCreatedAt,
-							},
-						},
-					})
-					sortBtn.Margin(0, sortGap, 0, 0)
-					if chosenSort != "" {
-						d.setHistorySortMode(engine.HistorySearchSort(chosenSort))
-					}
-					r := k.SegmentedControl(c.Key("layout"), desktopkit.SegmentedControlProps{Label: d.tr("显示方式"), Value: &d.layout, Toolbar: true, Items: []desktopkit.SegmentedItem{{Value: "list", Label: d.tr("列表"), Icon: desktopkit.IconList, IconOnly: true}, {Value: "grid", Label: d.tr("网格"), Icon: desktopkit.IconGrid, IconOnly: true}}})
-					if r.Changed {
-						d.inspector, d.detailOpen = false, false
-					}
-				})
+				d.renderHistoryLayoutControls(k, layout, cardSize, sortOpen, closeDetail)
 			},
 		},
 		body: func() {
-			// V3 Segmented Directional Slide between List and Grid views (±28 DIP).
-			stage := ui.Row(c.Key("v3-layout-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip().
-				Role(ui.RoleRegion).Label(d.historyHeadingTitle()).TabStop(false)
-			if d.search.focusHistory {
-				d.search.focusHistory = false
-				stage.Focus(ui.FocusOptions{PreventScroll: true})
-			}
-			st := ui.Local(stage, "v3-switch", func() layoutSwitchState { return layoutSwitchState{} })
-			if !st.initialized {
-				stage.Jump("v3-p", 1)
-				st.initialized = true
-				st.lastLayout = d.layout
-			} else if d.layout != st.lastLayout {
-				if !c.Preferences().ReduceMotion {
-					if d.layout == "grid" {
-						st.dir = 1
-					} else {
-						st.dir = -1
-					}
-					stage.Jump("v3-p", 0)
-				} else {
-					stage.Jump("v3-p", 1)
+			stage := ui.Row().Key("v3-layout-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch),
+				style.Overflow(style.Clip)).Role(ui.RoleRegion).Label(d.historyHeadingTitle()).TabStop(false)
+			ui.Watch(func() bool { revision.Get(); return d.search.focusHistory }, func(focus, _ bool) {
+				if focus {
+					d.search.focusHistory = false
+					stage.Focus(ui.FocusOptions{PreventScroll: true})
 				}
-				st.lastLayout = d.layout
-			}
-			v3Dur := 230 * time.Millisecond
-			if c.Preferences().ReduceMotion {
-				v3Dur = 0
-				stage.Jump("v3-p", 1)
-			}
-			v3P := stage.AnimateTo("v3-p", 1, ui.Animation{Duration: v3Dur, Ease: easeHistoryStage})
-			if v3P < 0.999 {
-				stage.Translate(28*st.dir*(1-v3P), 0).Opacity(0.55 + 0.45*v3P)
-			}
+			})
 			stage.Children(func() {
-				empty := len(items) == 0
-				coldLoading := empty && d.live.foregroundLoading && !d.live.loaded
-				initialLoading := empty && d.live.foregroundLoading
-				showColdSplit := coldLoading && d.layout == "list" && !d.compact
-				pane := desktopkit.PaneList
-				if d.layout == "grid" || (empty && !showColdSplit) {
-					pane = desktopkit.PaneMain
-				}
-				k.Pane(c.Key("browse"), desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: detailOpen}, func() {
-					resultsStage := ui.Column(c.Key("results-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
-					rsw := ui.Local(resultsStage, "results-transition", func() resultsTransitionState { return resultsTransitionState{} })
-					resultKey := d.resultsTransitionKey(empty)
-					if !rsw.initialized {
-						resultsStage.Jump("res-p", 1)
-						resultsStage.Jump("stale-a", 1)
-						rsw.initialized = true
-						rsw.lastKey = resultKey
-						rsw.wasEmpty = empty
-						rsw.lastScope = d.liveScopeKey()
-					} else if resultKey != rsw.lastKey {
-						scopeShift := rsw.wasEmpty != empty || d.isScopeResultTransition(rsw.lastScope)
-						rsw.scopeShift = scopeShift
-						rsw.wasEmpty = empty
-						rsw.lastScope = d.liveScopeKey()
-						if !c.Preferences().ReduceMotion {
-							resultsStage.Jump("res-p", 0)
-						} else {
-							resultsStage.Jump("res-p", 1)
-						}
-						rsw.lastKey = resultKey
-					}
-					resAnim := ui.Animation{Duration: 115 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true}
-					if rsw.scopeShift {
-						resAnim = ui.Animation{Duration: 165 * time.Millisecond, Ease: easeHistoryStage}
-					}
-					if c.Preferences().ReduceMotion {
-						resAnim.Duration = 0
-						resultsStage.Jump("res-p", 1)
-					}
-					resP := resultsStage.AnimateTo("res-p", 1, resAnim)
-					staleTarget := float32(1)
-					if d.live.showForegroundLoading() && !empty {
-						staleTarget = 0.78
-					}
-					staleA := resultsStage.AnimateTo("stale-a", staleTarget, ui.Animation{
-						Duration:  140 * time.Millisecond,
-						Ease:      ui.EaseOut,
-						NonMotion: true,
-					})
-					baseOpacity := float32(0.88) + 0.12*resP
-					if rsw.scopeShift {
-						baseOpacity = 0.68 + 0.32*resP
-					}
-					opacity := baseOpacity * staleA
-					if rsw.scopeShift && resP < 0.999 {
-						resultsStage.Translate(0, 4*(1-resP))
-					}
-					if opacity < 0.999 {
-						resultsStage.Opacity(opacity)
-					}
-					resultsStage.Children(func() {
-						if coldLoading {
-							if d.live.showForegroundLoading() {
-								if d.layout == "grid" {
-									d.coldStartGridSkeleton(c.Key("cold-grid"), k)
-								} else {
-									d.coldStartListSkeleton(c.Key("cold-list"), k)
-								}
-							}
-						} else if initialLoading {
-							if d.live.showForegroundLoading() {
-								ui.Column(c.Key("history-loading")).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
-									ui.Spinner(c.Key("spin")).Size(18, 18).TextColor(k.Color("text-tertiary"))
-									k.Text(c.Key("lbl"), d.tr("正在读取历史…"), secondary)
-								})
-							}
-						} else if empty {
-							d.historyEmptyState(c, k)
-						} else {
-							d.historyList(c, k, items)
-						}
-					})
+				ui.DynamicOn(layout.Get, func(mode string) {
+					d.historyBody(k, mode, scale, detailOpen)
 				})
-				if showColdSplit {
-					k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() {
-						if d.live.showForegroundLoading() {
-							d.coldStartDetailSkeleton(c.Key("cold-detail"), k)
-						}
-					})
-				} else if !empty && d.layout == "list" {
-					k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() { d.detail(c, k) })
-				}
 			})
 		},
 		overlay: func() {
-			if d.quickLook && d.current() != nil {
-				copyLabel := "复制图片"
-				if d.current().kind == desktopkit.KindFile {
-					copyLabel = "复制文件"
-				}
-				image := d.entryImage(*d.current())
-				r := k.QuickLook(c.Key("quick-look"), desktopkit.QuickLookProps{
-					Open: &d.quickLook, Title: desktopkit.SingleLineText(d.entryTitle(*d.current())), CloseLabel: d.tr("关闭预览"),
-					Src: image.source, Alt: d.current().title, ImageDrawOver: image.drawOver(), PrimaryLabel: d.tr(copyLabel),
-				}, nil)
-				if r.Primary {
-					d.useEntry()
-				}
-			}
+			d.renderHistoryQuickLook(k)
 		},
 	}
 }
 
-type layoutSwitchState struct {
-	initialized bool
-	lastLayout  string
-	dir         float32
+func (d *viewState) renderHistoryQuickLook(k desktopkit.Kit) {
+	revision := d.viewRevision()
+	ui.Show(func() bool { revision.Get(); return d.quickLook && d.current() != nil }, func() {
+		v := d.current()
+		image := d.entryImage(*v)
+		copyLabel := "复制图片"
+		if v.kind == desktopkit.KindFile {
+			copyLabel = "复制文件"
+		}
+		open := ui.NewSignal(true)
+		ui.Watch(open.Get, func(current, _ bool) {
+			if !current {
+				d.quickLook = false
+				d.publishView()
+			}
+		})
+		k.QuickLook(desktopkit.QuickLookProps{
+			Open: open, Title: desktopkit.SingleLineText(d.entryTitle(*v)), CloseLabel: d.tr("关闭预览"),
+			Src: image.source, Alt: v.title, ImageDrawOver: image.drawOver(), PrimaryLabel: d.tr(copyLabel),
+			OnPrimary: func() { d.useEntry(); open.Set(false) },
+		}, nil)
+	})
 }
 
-type resultsTransitionState struct {
-	initialized bool
-	lastKey     string
-	lastScope   string
-	wasEmpty    bool
-	scopeShift  bool
+func (d *viewState) renderHistoryLayoutControls(k desktopkit.Kit, layout *ui.Signal[string], cardSize *ui.Signal[float64], sortOpen *ui.Signal[bool], closeDetail func()) {
+	revision := d.viewRevision()
+	ui.Row().Key("layout-controls").Style(style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Show(func() bool {
+			revision.Get()
+			return layout.Get() == "grid" && !d.compact && len(d.filtered()) != 0
+		}, func() {
+			ui.Row().Key("card-size-reveal").Style(style.Width(124), style.Height(30), style.Margin(0, 6, 0, 0),
+				style.Gap(7), style.Padding(0, 4), style.Align(style.Center), style.NoShrink(true),
+				style.Overflow(style.Clip), style.Enter(style.Width(0), style.Opacity(0)),
+				style.Exit(style.Width(0), style.Opacity(0)),
+				ui.Animate(&ui.Transition{Width: true, Opacity: true,
+					Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: easeHistorySlider}})).
+				Children(func() {
+					k.Icon(desktopkit.IconGrid, 13).Key("small").Style(style.TextColor(k.Color("text-tertiary")))
+					k.Slider(cardSize, desktopkit.SliderProps{Label: d.tr("卡片大小"), Min: 0, Max: 1, Step: .05, Compact: true}).
+						Key("card-size").Style(style.Width(74)).OnChange(func() {
+						d.gridSize = cardSize.Peek()
+						d.publishView()
+					})
+					ui.Box().Key("large").Style(style.Width(13), style.Height(13), style.Radius(2.5), style.BorderWidth(1.4),
+						style.BorderColor(k.Color("text-tertiary")), style.NoShrink(true)).AccessHidden(true)
+				})
+		})
+		ui.DynamicOn(func() engine.HistorySearchSort { revision.Get(); return d.historySortMode() }, func(sortMode engine.HistorySearchSort) {
+			sortLabel := d.tr("最近使用")
+			if sortMode == engine.HistorySearchSortCreatedAt {
+				sortLabel = d.tr("入库时间")
+			}
+			k.ToolbarIconMenu(desktopkit.ToolbarIconMenuProps{
+				Icon: desktopkit.IconSort, Label: d.tr("排序方式"),
+				Tooltip: fmt.Sprintf(d.tr("排序：%s"), sortLabel), Open: sortOpen,
+				Active: sortMode == engine.HistorySearchSortCreatedAt, ActiveColor: k.Color("accent-500"),
+				Items: []desktopkit.MenuEntry{
+					{ID: string(engine.HistorySearchSortRecentUse), Label: d.tr("最近使用"), Subtitle: d.tr("复制或粘贴后移到最前"), Checked: sortMode == engine.HistorySearchSortRecentUse},
+					{ID: string(engine.HistorySearchSortCreatedAt), Label: d.tr("入库时间"), Subtitle: d.tr("按首次记录时间倒序"), Checked: sortMode == engine.HistorySearchSortCreatedAt},
+				},
+				OnChoose: func(id string) { d.setHistorySortMode(engine.HistorySearchSort(id)); d.publishView() },
+			}).Key("history-sort").Style(style.Margin(0, 6, 0, 0))
+		})
+		k.SegmentedControl(desktopkit.SegmentedControlProps{
+			Label: d.tr("显示方式"), Value: layout, Toolbar: true,
+			Items: []desktopkit.SegmentedItem{
+				{Value: "list", Label: d.tr("列表"), Icon: desktopkit.IconList, IconOnly: true},
+				{Value: "grid", Label: d.tr("网格"), Icon: desktopkit.IconGrid, IconOnly: true},
+			},
+		}).Key("layout").OnChange(func() {
+			d.layout = layout.Peek()
+			closeDetail()
+		})
+	})
 }
 
-type detailImageFadeState struct {
-	initialized bool
-	lastID      string
-	hadImage    bool
+type historyContentState struct {
+	empty, cold, waiting, showLoading bool
 }
 
-func (d *viewState) resultsTransitionKey(empty bool) string {
-	return fmt.Sprintf("live:%d:%v", d.live.resultEpoch, empty)
+func (d *viewState) historyBody(k desktopkit.Kit, mode string, scale float32, detailOpen func() bool) {
+	revision := d.viewRevision()
+	state := func() historyContentState {
+		revision.Get()
+		empty := len(d.filtered()) == 0
+		return historyContentState{empty: empty, cold: empty && d.live.foregroundLoading && !d.live.loaded,
+			waiting: empty && d.live.foregroundLoading, showLoading: empty && d.live.showForegroundLoading()}
+	}
+	dir := float32(-1)
+	if mode == "grid" {
+		dir = 1
+	}
+	ui.Row().Key(mode).Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch),
+		style.Enter(style.X(28*dir), style.Opacity(.55)), ui.Animate(&ui.Transition{Pose: true, Opacity: true,
+			Animation: ui.Animation{Duration: 230 * time.Millisecond, Ease: easeHistoryStage}})).Children(func() {
+		ui.DynamicOn(state, func(state historyContentState) {
+			showColdDetail := state.cold && mode == "list" && !d.compact
+			pane := desktopkit.PaneList
+			if mode == "grid" || state.empty && !showColdDetail {
+				pane = desktopkit.PaneMain
+			}
+			k.Pane(desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: detailOpen, ContentScale: scale}, func() {
+				d.renderHistoryResults(k, mode, state)
+			}).Key("browse")
+			if mode != "grid" && (showColdDetail || !state.empty) {
+				k.Pane(desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen, ContentScale: scale},
+					func() {
+						if showColdDetail {
+							if state.showLoading {
+								d.coldStartDetailSkeleton(k)
+							}
+							return
+						}
+						d.detail(k)
+					}).Key("detail")
+			}
+		})
+	})
 }
 
-func (d *viewState) isScopeResultTransition(prevScope string) bool {
-	return d.live.lastResultKind == "scope" || d.live.lastResultKind == "cold"
+func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state historyContentState) {
+	revision := d.viewRevision()
+	results := ui.Column().Key("results-stage").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Align(style.Stretch))
+	desktopkit.ApplyStaleDimming(results, func() bool { revision.Get(); return !state.empty && d.live.showForegroundLoading() })
+	results.Children(func() {
+		switch {
+		case state.cold && state.showLoading:
+			if mode == "grid" {
+				d.coldStartGridSkeleton(k)
+			} else {
+				d.coldStartListSkeleton(k)
+			}
+		case state.waiting && state.showLoading:
+			ui.Column().Key("history-loading").Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center),
+				style.Justify(style.Center), style.Gap(10)).Children(func() {
+				ui.Spinner().Key("spin").Style(style.Width(18), style.Height(18), style.TextColor(k.Color("text-tertiary")))
+				k.Text(d.tr("正在读取历史…"), secondary).Key("lbl")
+			})
+		case state.waiting:
+		case state.empty:
+			d.historyEmptyState(k)
+		default:
+			type rowsVersion struct {
+				result, content uint64
+				size            float64
+				displayed       string
+			}
+			ui.DynamicOn(func() rowsVersion {
+				revision.Get()
+				return rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}
+			}, func(_ rowsVersion) { d.historyList(k, d.filtered()) })
+		}
+	})
 }
 
 func isImageFilename(name string) bool {
@@ -503,165 +479,129 @@ func (d *viewState) previewTextWhileLoading(v entry) (string, bool) {
 	return v.preview, true
 }
 
-func (d *viewState) renderDetailImagePreview(c *ui.Context, k desktopkit.Kit, v entry, height float32) {
+func (d *viewState) renderDetailImagePreview(k desktopkit.Kit, v entry, height float32) {
 	img := d.entryImage(v)
 	upgrading := v.picture != nil && !v.picture.matches(0)
-	stage := ui.Box(c.Key("img-stage")).FillWidth().Height(height).Clip().Center()
-	st := ui.Local(stage, "detail-img-fade", func() detailImageFadeState { return detailImageFadeState{} })
-	if !st.initialized || st.lastID != v.id {
-		st.initialized = true
-		st.lastID = v.id
-		st.hadImage = img.source != nil
-		stage.Jump("img-a", 1)
-		if upgrading {
-			stage.Jump("img-blur", 1)
-		} else {
-			stage.Jump("img-blur", 0)
-		}
-	} else if !st.hadImage && img.source != nil {
-		st.hadImage = true
-		stage.Jump("img-a", 0)
-	}
-	alpha := stage.AnimateTo("img-a", 1, ui.Animation{
-		Duration:  150 * time.Millisecond,
-		Ease:      ui.EaseOut,
-		NonMotion: true,
-	})
-	blurTarget := float32(0)
-	if upgrading {
-		blurTarget = 1
-	}
-	blurP := stage.AnimateTo("img-blur", blurTarget, ui.Animation{
-		Duration:  210 * time.Millisecond,
-		Ease:      ui.EaseOut,
-		NonMotion: true,
-	})
+	stage := ui.Box().Key("img-stage").Style(style.Width(style.Fill), style.Height(height), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center))
 	stage.Children(func() {
 		if img.source == nil {
-			k.ShimmerBox(c.Key("img-skel"), 8).Fill()
+			k.ShimmerBox(8).Key("img-skel").Style(style.Width(style.Fill), style.Height(style.Fill))
 			return
 		}
-		im := img.element(c.Key("img")).FillWidth().Height(height).Fit(ui.Contain)
-		if alpha < 0.999 {
-			im.Opacity(alpha)
-		}
-		if blurP > 0.01 {
-			im.Blur(6 * blurP)
-			if !c.Preferences().ReduceMotion {
-				sc := float32(1) + 0.03*blurP
-				im.Scale(sc, sc)
+		im := img.element().Fit(ui.Contain).Style(style.Width(style.Fill), style.Height(height),
+			style.Enter(style.Opacity(0)), ui.Animate(&ui.Transition{
+				Opacity: true, Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true},
+			}))
+		if upgrading {
+			im.Style(style.Blur(6))
+			if !ui.Current().Preferences().ReduceMotion {
+				im.Style(style.Scale(1.03))
 			}
 		}
 		if upgrading && d.live.showDetailLoading() {
-			ui.Row(c.Key("hd-badge")).Absolute().Right(10).Bottom(10).Padding(4, 9).Radius(999).Gap(5).
-				AlignItems(ui.Center).Background(ui.RGBA(17, 17, 20, .64)).ZIndex(2).Children(func() {
-				ui.Spinner(c.Key("spin")).Size(11, 11).TextColor(ui.RGB(255, 255, 255)).Shrink(0).AccessHidden(true)
-				ui.Text(c.Key("lbl"), d.tr("正在加载原图…")).FontSize(11).TextColor(ui.RGB(255, 255, 255)).SingleLine()
+			ui.Row().Key("hd-badge").Style(style.Position(style.Absolute), style.Right(10), style.Bottom(10), style.Padding(4, 9), style.Radius(999), style.Gap(5), style.Align(style.Center), style.Background(style.RGBA(17, 17, 20, .64)), style.ZIndex(2)).Children(func() {
+				ui.Spinner().Key("spin").Style(style.Width(11), style.Height(11), style.TextColor(style.RGB(255, 255, 255)), style.NoShrink(true)).AccessHidden(true)
+				ui.Text(d.tr("正在加载原图…")).Key("lbl").Style(style.FontSize(11), style.TextColor(style.RGB(255, 255, 255)), style.SingleLine(true))
 			})
 		}
 	})
 }
 
-func (d *viewState) renderStreamingTailSkeleton(c *ui.Context, k desktopkit.Kit, padX float32, onDark bool) {
+func (d *viewState) renderStreamingTailSkeleton(k desktopkit.Kit, padX float32, onDark bool) {
 	sep := k.Color("separator-border")
 	if onDark {
-		sep = ui.RGBA(255, 255, 255, .14)
+		sep = style.RGBA(255, 255, 255, .14)
 	}
-	ui.Column(c.Key("streaming-tail")).Margin(0, padX, 16, padX).Padding(10, 0, 0, 0).Gap(7).
-		BorderWidth(1, 0, 0, 0).BorderColor(sep).Children(func() {
-		k.ShimmerBox(c.Key("t1"), 5).WidthPercent(88).Height(11)
-		k.ShimmerBox(c.Key("t2"), 5).WidthPercent(62).Height(11)
+	ui.Column().Key("streaming-tail").Style(style.Margin(0, padX, 16, padX), style.Padding(10, 0, 0, 0), style.Gap(7), style.BorderColor(sep), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		k.ShimmerBox(5).Key("t1").Style(style.Width(style.Percent(88))).Style(style.Height(11))
+		k.ShimmerBox(5).Key("t2").Style(style.Width(style.Percent(62))).Style(style.Height(11))
 	})
 }
 
-func (d *viewState) renderDetailLoadingSkeleton(c *ui.Context, k desktopkit.Kit, v entry, padY, padX float32) {
+func (d *viewState) renderDetailLoadingSkeleton(k desktopkit.Kit, v entry, padY, padX float32) {
 	if v.kind == desktopkit.KindFolder {
-		ui.Column(c.Key("folder-skel")).Padding(padY, padX).Gap(10).FillWidth().Children(func() {
+		ui.Column().Key("folder-skel").Style(style.Padding(padY, padX), style.Gap(10), style.Width(style.Fill)).Children(func() {
 			widths := []float32{78, 64, 86, 52}
 			for i, w := range widths {
-				ui.Row(c.Key(i)).Gap(10).AlignItems(ui.Center).FillWidth().Children(func() {
-					k.ShimmerBox(c.Key("ic"), 4).Size(16, 16).Shrink(0)
-					k.ShimmerBox(c.Key("ln"), 5).WidthPercent(w).Height(12)
+				ui.Row().Key(i).Style(style.Gap(10), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+					k.ShimmerBox(4).Key("ic").Style(style.Width(16), style.Height(16)).Style(style.Shrink(0))
+					k.ShimmerBox(5).Key("ln").Style(style.Width(style.Percent(w))).Style(style.Height(12))
 				})
 			}
 		})
 		return
 	}
-	ui.Column(c.Key("body-skel")).Padding(padY, padX).Gap(10).FillWidth().Children(func() {
-		k.ShimmerBox(c.Key("l1"), 5).WidthPercent(84).Height(13)
-		k.ShimmerBox(c.Key("l2"), 5).WidthPercent(94).Height(13)
-		k.ShimmerBox(c.Key("l3"), 5).WidthPercent(62).Height(13)
+	ui.Column().Key("body-skel").Style(style.Padding(padY, padX), style.Gap(10), style.Width(style.Fill)).Children(func() {
+		k.ShimmerBox(5).Key("l1").Style(style.Width(style.Percent(84))).Style(style.Height(13))
+		k.ShimmerBox(5).Key("l2").Style(style.Width(style.Percent(94))).Style(style.Height(13))
+		k.ShimmerBox(5).Key("l3").Style(style.Width(style.Percent(62))).Style(style.Height(13))
 	})
 }
 
-func (d *viewState) coldStartListSkeleton(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) coldStartListSkeleton(k desktopkit.Kit) {
 	border := k.Color("separator-border")
-	ui.Column(c).Grow(1).FillWidth().Padding(10, 10, 24, 10).Gap(6).Children(func() {
-		ui.Row(c.Key("gh")).Padding(6, 6, 4, 6).AlignItems(ui.Center).Children(func() {
-			k.ShimmerBox(c.Key("t"), 5).Size(44, 11)
-			ui.Spacer(c)
-			k.ShimmerBox(c.Key("cnt"), 5).Size(28, 11)
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Padding(10, 10, 24, 10), style.Gap(6)).Children(func() {
+		ui.Row().Key("gh").Style(style.Padding(6, 6, 4, 6), style.Align(style.Center)).Children(func() {
+			k.ShimmerBox(5).Key("t").Style(style.Width(44), style.Height(11))
+			ui.Spacer()
+			k.ShimmerBox(5).Key("cnt").Style(style.Width(28), style.Height(11))
 		})
 		widths := [][2]float32{{72, 54}, {64, 48}, {82, 66}, {58, 70}, {76, 44}}
 		for i, w := range widths {
-			ui.Row(c.Key(i)).Padding(9, 11).Radius(10).Gap(10).AlignItems(ui.Start).
-				Background(k.CardSurface()).Border(1, border).FillWidth().Children(func() {
+			ui.Row().Key(i).Style(style.Padding(9, 11), style.Radius(10), style.Gap(10), style.Align(style.Start), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(border), style.Width(style.Fill)).Children(func() {
 				if i == 1 {
-					k.ShimmerBox(c.Key("th"), 7).Size(34, 34).Shrink(0)
+					k.ShimmerBox(7).Key("th").Style(style.Width(34), style.Height(34)).Style(style.Shrink(0))
 				} else {
-					k.ShimmerBox(c.Key("ic"), 7).Size(28, 28).Margin(2, 0, 0, 0).Shrink(0)
+					k.ShimmerBox(7).Key("ic").Style(style.Width(28), style.Height(28)).Style(style.Margin(2, 0, 0, 0)).Style(style.Shrink(0))
 				}
-				ui.Column(c.Key("col")).Grow(1).MinWidth(0).Gap(6).Children(func() {
-					k.ShimmerBox(c.Key("r1"), 5).WidthPercent(w[0]).Height(13)
-					k.ShimmerBox(c.Key("r2"), 5).WidthPercent(w[1]).Height(11)
-					k.ShimmerBox(c.Key("r3"), 5).Size(108, 10)
+				ui.Column().Key("col").Style(style.Grow(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+					k.ShimmerBox(5).Key("r1").Style(style.Width(style.Percent(w[0]))).Style(style.Height(13))
+					k.ShimmerBox(5).Key("r2").Style(style.Width(style.Percent(w[1]))).Style(style.Height(11))
+					k.ShimmerBox(5).Key("r3").Style(style.Width(108), style.Height(10))
 				})
 			})
 		}
 	})
 }
 
-func (d *viewState) coldStartDetailSkeleton(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) coldStartDetailSkeleton(k desktopkit.Kit) {
 	border := k.Color("separator-border")
-	ui.Column(c).Grow(1).FillWidth().Padding(18, 24, 36, 24).Gap(16).Children(func() {
-		ui.Row(c.Key("hdr")).Gap(10).AlignItems(ui.Center).Children(func() {
-			k.ShimmerBox(c.Key("badge"), 6).Size(48, 20)
-			k.ShimmerBox(c.Key("prov"), 5).Size(168, 13)
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Padding(18, 24, 36, 24), style.Gap(16)).Children(func() {
+		ui.Row().Key("hdr").Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+			k.ShimmerBox(6).Key("badge").Style(style.Width(48), style.Height(20))
+			k.ShimmerBox(5).Key("prov").Style(style.Width(168), style.Height(13))
 		})
-		ui.Column(c.Key("frame")).Padding(20).Gap(10).Radius(12).
-			Background(k.SubtleCardSurface()).Border(1, border).FillWidth().Children(func() {
-			k.ShimmerBox(c.Key("p1"), 5).WidthPercent(82).Height(14)
-			k.ShimmerBox(c.Key("p2"), 5).WidthPercent(94).Height(14)
-			k.ShimmerBox(c.Key("p3"), 5).WidthPercent(76).Height(14)
-			k.ShimmerBox(c.Key("p4"), 5).WidthPercent(46).Height(14)
+		ui.Column().Key("frame").Style(style.Padding(20), style.Gap(10), style.Radius(12), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(border), style.Width(style.Fill)).Children(func() {
+			k.ShimmerBox(5).Key("p1").Style(style.Width(style.Percent(82))).Style(style.Height(14))
+			k.ShimmerBox(5).Key("p2").Style(style.Width(style.Percent(94))).Style(style.Height(14))
+			k.ShimmerBox(5).Key("p3").Style(style.Width(style.Percent(76))).Style(style.Height(14))
+			k.ShimmerBox(5).Key("p4").Style(style.Width(style.Percent(46))).Style(style.Height(14))
 		})
-		ui.Row(c.Key("facts")).Gap(8).FillWidth().Children(func() {
-			for i := 0; i < 3; i++ {
-				ui.Column(c.Key(i)).Grow(1).Basis(0).Padding(9, 11).Radius(9).Gap(6).
-					Background(k.SubtleCardSurface()).Border(1, border).Children(func() {
-					k.ShimmerBox(c.Key("k"), 4).Size(44, 10)
-					k.ShimmerBox(c.Key("v"), 5).Size(74, 13)
+		ui.Row().Key("facts").Style(style.Gap(8), style.Width(style.Fill)).Children(func() {
+			for i := range 3 {
+				ui.Column().Key(i).Style(style.Grow(1), style.Basis(0), style.Padding(9, 11), style.Radius(9), style.Gap(6), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(border)).Children(func() {
+					k.ShimmerBox(4).Key("k").Style(style.Width(44), style.Height(10))
+					k.ShimmerBox(5).Key("v").Style(style.Width(74), style.Height(13))
 				})
 			}
 		})
 	})
 }
 
-func (d *viewState) coldStartGridSkeleton(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) coldStartGridSkeleton(k desktopkit.Kit) {
 	border := k.Color("separator-border")
-	ui.Column(c).Grow(1).FillWidth().Padding(14, 16, 28, 16).Gap(12).Children(func() {
-		k.ShimmerBox(c.Key("gh"), 5).Size(48, 12)
-		for row := 0; row < 2; row++ {
-			ui.Row(c.Key(row)).Gap(12).FillWidth().Children(func() {
-				for col := 0; col < 3; col++ {
-					ui.Column(c.Key(col)).Grow(1).Basis(0).Height(176).Padding(11).Radius(12).Gap(8).
-						Background(k.CardSurface()).Border(1, border).Children(func() {
-						ui.Row(c.Key("h")).Gap(6).AlignItems(ui.Center).Children(func() {
-							k.ShimmerBox(c.Key("ic"), 5).Size(18, 18).Shrink(0)
-							k.ShimmerBox(c.Key("t"), 5).WidthPercent(58).Height(12)
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Padding(14, 16, 28, 16), style.Gap(12)).Children(func() {
+		k.ShimmerBox(5).Key("gh").Style(style.Width(48), style.Height(12))
+		for row := range 2 {
+			ui.Row().Key(row).Style(style.Gap(12), style.Width(style.Fill)).Children(func() {
+				for col := range 3 {
+					ui.Column().Key(col).Style(style.Grow(1), style.Basis(0), style.Height(176), style.Padding(11), style.Radius(12), style.Gap(8), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(border)).Children(func() {
+						ui.Row().Key("h").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							k.ShimmerBox(5).Key("ic").Style(style.Width(18), style.Height(18)).Style(style.Shrink(0))
+							k.ShimmerBox(5).Key("t").Style(style.Width(style.Percent(58))).Style(style.Height(12))
 						})
-						k.ShimmerBox(c.Key("m"), 8).Grow(1).FillWidth()
-						k.ShimmerBox(c.Key("f"), 5).WidthPercent(52).Height(10)
+						k.ShimmerBox(8).Key("m").Style(style.Grow(1)).Style(style.Width(style.Fill))
+						k.ShimmerBox(5).Key("f").Style(style.Width(style.Percent(52))).Style(style.Height(10))
 					})
 				}
 			})
@@ -723,7 +663,7 @@ func listRowExcerpt(v entry, title string) string {
 	}
 }
 
-func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) {
+func (d *viewState) historyList(k desktopkit.Kit, items []entry) {
 	groups := []desktopkit.ListGroup{}
 	for _, v := range items {
 		day := strings.Fields(d.entryDisplayDate(v))[0]
@@ -739,238 +679,264 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 	for i := range groups {
 		groups[i].Title = d.tr(groups[i].Title)
 	}
+	onEvent := func() { d.handleHistoryListEvent(d.filtered()) }
 	if d.layout == "grid" {
 		cards := make([]desktopkit.GridItem, 0, len(items))
 		for _, v := range items {
-			entryItem := v
-			displayDate := d.entryDisplayDate(v)
-			shortTime := strings.TrimPrefix(strings.TrimPrefix(displayDate, "今天 "), "昨天 ")
-			sourceName := d.historySourceName(v)
-			meta := sourceName
-			if v.size != "" && v.kind != desktopkit.KindImage {
-				meta += " · " + v.size
-			}
-			var cardTags []desktopkit.GridTag
-			for _, name := range v.tags {
-				if tag := d.tagByID(name); tag != nil && tag.builtin {
-					continue
-				}
-				cardTags = append(cardTags, desktopkit.GridTag{Label: d.tagLabel(name), Color: d.tagColor(name)})
-			}
-			card := desktopkit.GridItem{
-				ID:            v.id,
-				Title:         d.entryTitle(v),
-				Subtitle:      sourceName + " · " + d.displayDate(displayDate),
-				Kind:          v.kind,
-				KindLabel:     d.tr(kindName(v.kind)),
-				Text:          entryBodyText(v),
-				Time:          shortTime,
-				Meta:          meta,
-				SourceIcon:    d.syncPluginImage(v.sourceBackendID),
-				SourceAppName: v.sourceAppName,
-				SourceAppIcon: v.sourceAppIcon,
-				Pinned:        v.pinned,
-				Tags:          cardTags,
-				Highlight:     d.historyHighlightTerms(v),
-				CopyLabel:     d.tr("复制"),
-				PinLabel:      d.tr("切换收藏"),
-				OnCopy: func() {
-					d.selected = entryItem.id
-					d.list.Select(entryItem.id)
-					d.useEntry()
-				},
-				OnPin: func() {
-					d.toggleFavorites([]string{entryItem.id})
-				},
-			}
-			if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(entryItem)) {
-				if img := d.entryImage(entryItem); img.source != nil {
-					card.Media = func() { img.element(c).FillWidth().Grow(1).Fit(ui.Cover) }
-				} else if v.kind == desktopkit.KindImage || !d.detailCached(entryItem.id) {
-					card.ImageLoading = true
-				}
-			}
-			if v.linkPreview != nil {
-				card.KindLabel = d.tr("链接")
-				card.LinkSite = v.linkPreview.siteName
-				card.LinkTitle = v.linkPreview.title
-				card.LinkDescription = v.linkPreview.description
-				card.LinkFavicon = v.linkPreview.favicon
-				if v.linkPreview.thumbnail != nil && v.linkPreview.thumbnail.bitmap != nil {
-					card.LinkImage = v.linkPreview.thumbnail.bitmap
-					card.LinkImageDrawOver = bitmapDrawOver(v.linkPreview.thumbnail)
-				}
-			}
-			if v.verificationCode != "" {
-				card.KindLabel = d.tr("验证码")
-				card.VerificationCode = v.verificationCode
-			}
-			if v.colorPreview != nil {
-				swatch := displayColor(*v.colorPreview)
-				card.ColorSwatch = &swatch
-				card.Title, card.Text = v.colorPreview.Hex(), v.colorPreview.Hex()
-				card.KindLabel = d.tr("颜色")
-			}
-			if v.jsonPreview != nil {
-				card.Title, card.Text = d.jsonPreviewTitle(*v.jsonPreview), ""
-				card.KindLabel = "JSON"
-			}
-			if v.qrPreview != "" {
-				card.Title = d.qrPreviewTitle(v.qrPreview)
-				card.Meta = card.Title + " · " + meta
-			}
-			if v.videoPreview != nil {
-				vp := *v.videoPreview
-				card.KindLabel = d.tr("视频")
-				card.VideoPreview = &desktopkit.GridVideoPreview{
-					Container:  vp.Container,
-					Duration:   vp.FormatDuration(),
-					Resolution: vp.ResolutionTier(),
-					SpecLine:   d.videoPreviewSpecLine(vp),
-					RatioLabel: vp.AspectLabel(),
-					Portrait:   vp.Portrait(),
-					Muted:      vp.HasAudio != nil && !*vp.HasAudio,
-				}
-			}
-			cards = append(cards, card)
+			cards = append(cards, d.historyGridCard(v))
 		}
-		k.GroupedGrid(c.Key("grid"), &d.list, desktopkit.GroupedGridProps{Label: d.tr("历史网格"), Groups: groups, Items: cards, Size: float32(d.gridSize), Menu: d.historyItemMenu}).Grow(1).MinHeight(0)
+		k.GroupedGrid(&d.list, desktopkit.GroupedGridProps{Label: d.tr("历史网格"), Groups: groups, Items: cards, Size: float32(d.gridSize), Menu: d.historyItemMenu, OnEvent: onEvent}).Key("grid").Style(style.Grow(1)).Style(style.MinHeight(0))
 	} else {
 		rows := make([]desktopkit.ItemListItem, 0, len(items))
 		for _, v := range items {
-			entryItem := v
-			title := d.entryTitle(v)
-			excerpt := listRowExcerpt(v, title)
-			if lp := v.linkPreview; lp != nil {
-				if lp.title != "" {
-					title = lp.title
-				}
-				if lp.description != "" {
-					excerpt = lp.description
-				} else if rawURL := strings.TrimSpace(v.text); rawURL != "" && rawURL != title {
-					excerpt = rawURL
-				}
-			}
-			if v.verificationCode != "" {
-				title = v.verificationCode
-				excerpt = listRowExcerpt(v, title)
-			}
-			if v.colorPreview != nil {
-				title, excerpt = v.colorPreview.Hex(), ""
-			}
-			if v.jsonPreview != nil {
-				title, excerpt = d.jsonPreviewTitle(*v.jsonPreview), ""
-			}
-			if v.qrPreview != "" {
-				title, excerpt = d.qrPreviewTitle(v.qrPreview), ""
-			}
-			if v.videoPreview != nil {
-				excerpt = d.videoPreviewExcerpt(*v.videoPreview)
-			}
-			if v.archivePreview != nil {
-				excerpt = d.archivePreviewExcerpt(*v.archivePreview)
-			}
-			if v.tablePreview != nil {
-				excerpt = d.tablePreviewExcerpt(*v.tablePreview)
-			}
-			shortTime := strings.TrimPrefix(strings.TrimPrefix(d.entryDisplayDate(v), "今天 "), "昨天 ")
-			sourceName := d.historySourceName(v)
-			sourceIcon := d.syncPluginImage(v.sourceBackendID)
-			meta := sourceName
-			if v.sourceAppName != "" && sourceIcon != nil {
-				meta += " · " + v.sourceAppName
-			} else if v.sourceAppName != "" {
-				meta = v.sourceAppName + " · " + meta
-			} else if v.size != "" {
-				meta += " · " + v.size
-			}
-			if v.verificationCode != "" {
-				meta = d.tr("验证码") + " · " + meta
-			}
-			if v.colorPreview != nil {
-				meta = d.tr("颜色") + " · " + meta
-			}
-			if v.videoPreview != nil {
-				meta = d.tr("视频") + " · " + meta
-			}
-			if v.archivePreview != nil {
-				meta = d.tr("压缩包") + " · " + meta
-			}
-			if v.tablePreview != nil {
-				meta = d.tr("表格") + " · " + meta
-			}
-			var rowTags []desktopkit.GridTag
-			for _, name := range v.tags {
-				if tag := d.tagByID(name); tag != nil && tag.builtin {
-					continue
-				}
-				rowTags = append(rowTags, desktopkit.GridTag{Label: d.tagLabel(name), Color: d.tagColor(name)})
-			}
-			row := desktopkit.ItemListItem{
-				ID:            v.id,
-				Title:         title,
-				Subtitle:      sourceName + " · " + shortTime,
-				Highlight:     d.historyHighlightTerms(v),
-				CardRow:       true,
-				Monospace:     v.verificationCode != "" || v.colorPreview != nil,
-				Excerpt:       excerpt,
-				ExcerptKind:   v.kind,
-				Time:          shortTime,
-				Meta:          meta,
-				SourceIcon:    sourceIcon,
-				SourceAppName: v.sourceAppName,
-				SourceAppIcon: v.sourceAppIcon,
-				Kind:          v.kind,
-				KindLabel:     d.tr(kindName(v.kind)),
-				Pinned:        v.pinned,
-				Tags:          rowTags,
-				CopyLabel:     d.tr("复制"),
-				OnCopy: func() {
-					d.selected = entryItem.id
-					d.list.Select(entryItem.id)
-					d.useEntry()
-				},
-			}
-			if v.linkPreview != nil {
-				row.KindLabel = d.tr("链接")
-			}
-			if v.colorPreview != nil {
-				swatch := displayColor(*v.colorPreview)
-				row.ColorSwatch = &swatch
-			}
-			if v.videoPreview != nil {
-				row.VideoBadge = v.videoPreview.Container
-				row.KindLabel = d.tr("视频")
-			}
-			if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(entryItem)) {
-				img := d.entryImage(entryItem)
-				row.Image, row.ImageDrawOver = img.source, img.drawOver()
-				row.ImageLoading = row.Image == nil && (v.kind == desktopkit.KindImage || !d.detailCached(entryItem.id))
-			}
-			rows = append(rows, row)
+			rows = append(rows, d.historyListRow(v))
 		}
-		k.GroupedList(c.Key("list"), &d.list, desktopkit.GroupedListProps{Label: d.tr("历史条目"), Groups: groups, Items: rows, Menu: d.historyItemMenu}).Grow(1).MinHeight(0)
+		k.GroupedList(&d.list, desktopkit.GroupedListProps{Label: d.tr("历史条目"), Groups: groups, Items: rows, Menu: d.historyItemMenu, OnEvent: onEvent}).Key("list").Style(style.Grow(1)).Style(style.MinHeight(0))
 	}
 
+}
+
+func (d *viewState) historyGridCard(v entry) desktopkit.GridItem {
+	id := v.id
+	displayDate := d.entryDisplayDate(v)
+	shortTime := strings.TrimPrefix(strings.TrimPrefix(displayDate, "今天 "), "昨天 ")
+	sourceName := d.historySourceName(v)
+	meta := sourceName
+	if v.size != "" && v.kind != desktopkit.KindImage {
+		meta += " · " + v.size
+	}
+	card := desktopkit.GridItem{
+		ID:            v.id,
+		Title:         d.entryTitle(v),
+		Subtitle:      sourceName + " · " + d.displayDate(displayDate),
+		Kind:          v.kind,
+		KindLabel:     d.tr(kindName(v.kind)),
+		Text:          entryBodyText(v),
+		Time:          shortTime,
+		Meta:          meta,
+		SourceIcon:    d.syncPluginImage(v.sourceBackendID),
+		SourceAppName: v.sourceAppName,
+		SourceAppIcon: v.sourceAppIcon,
+		Pinned:        v.pinned,
+		Tags:          d.historyUserTags(v),
+		Highlight:     d.historyHighlightTerms(v),
+		CopyLabel:     d.tr("复制"),
+		PinLabel:      d.tr("切换收藏"),
+		OnCopy: func() {
+			d.selected = id
+			d.list.Select(id)
+			d.useEntry()
+		},
+		OnPin: func() {
+			d.toggleFavorites([]string{id})
+		},
+	}
+	if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(v)) {
+		if img := d.entryImage(v); img.source != nil {
+			card.Media = func() { img.element().Fit(ui.Cover).Style(style.Width(style.Fill), style.Grow(1)) }
+		} else if v.kind == desktopkit.KindImage || !d.detailCached(id) {
+			card.ImageLoading = true
+		}
+	}
+	if v.linkPreview != nil {
+		card.KindLabel = d.tr("链接")
+		card.LinkSite = v.linkPreview.siteName
+		card.LinkTitle = v.linkPreview.title
+		card.LinkDescription = v.linkPreview.description
+		card.LinkFavicon = v.linkPreview.favicon
+		if v.linkPreview.thumbnail != nil && v.linkPreview.thumbnail.bitmap != nil {
+			card.LinkImage = v.linkPreview.thumbnail.bitmap
+			card.LinkImageDrawOver = bitmapDrawOver(v.linkPreview.thumbnail)
+		}
+	}
+	if v.verificationCode != "" {
+		card.KindLabel = d.tr("验证码")
+		card.VerificationCode = v.verificationCode
+	}
+	if v.colorPreview != nil {
+		swatch := displayColor(*v.colorPreview)
+		card.ColorSwatch = &swatch
+		card.Title, card.Text = v.colorPreview.Hex(), v.colorPreview.Hex()
+		card.KindLabel = d.tr("颜色")
+	}
+	if v.jsonPreview != nil {
+		card.Title, card.Text = d.jsonPreviewTitle(*v.jsonPreview), ""
+		card.KindLabel = "JSON"
+	}
+	if v.qrPreview != "" {
+		card.Title = d.qrPreviewTitle(v.qrPreview)
+		card.Meta = card.Title + " · " + meta
+	}
+	if v.videoPreview != nil {
+		vp := *v.videoPreview
+		card.KindLabel = d.tr("视频")
+		card.VideoPreview = &desktopkit.GridVideoPreview{
+			Container:  vp.Container,
+			Duration:   vp.FormatDuration(),
+			Resolution: vp.ResolutionTier(),
+			SpecLine:   d.videoPreviewSpecLine(vp),
+			RatioLabel: vp.AspectLabel(),
+			Portrait:   vp.Portrait(),
+			Muted:      vp.HasAudio != nil && !*vp.HasAudio,
+		}
+	}
+	return card
+}
+
+func (d *viewState) historyListRow(v entry) desktopkit.ItemListItem {
+	id := v.id
+	title, excerpt := d.historyRowText(v)
+	shortTime := strings.TrimPrefix(strings.TrimPrefix(d.entryDisplayDate(v), "今天 "), "昨天 ")
+	sourceName := d.historySourceName(v)
+	sourceIcon := d.syncPluginImage(v.sourceBackendID)
+	meta := d.historyRowMetadata(v, sourceName, sourceIcon)
+	row := desktopkit.ItemListItem{
+		ID:            v.id,
+		Title:         title,
+		Subtitle:      sourceName + " · " + shortTime,
+		Highlight:     d.historyHighlightTerms(v),
+		CardRow:       true,
+		Monospace:     v.verificationCode != "" || v.colorPreview != nil,
+		Excerpt:       excerpt,
+		ExcerptKind:   v.kind,
+		Time:          shortTime,
+		Meta:          meta,
+		SourceIcon:    sourceIcon,
+		SourceAppName: v.sourceAppName,
+		SourceAppIcon: v.sourceAppIcon,
+		Kind:          v.kind,
+		KindLabel:     d.tr(kindName(v.kind)),
+		Pinned:        v.pinned,
+		Tags:          d.historyUserTags(v),
+		CopyLabel:     d.tr("复制"),
+		OnCopy: func() {
+			d.selected = id
+			d.list.Select(id)
+			d.useEntry()
+		},
+	}
+	if v.linkPreview != nil {
+		row.KindLabel = d.tr("链接")
+	}
+	if v.colorPreview != nil {
+		swatch := displayColor(*v.colorPreview)
+		row.ColorSwatch = &swatch
+	}
+	if v.videoPreview != nil {
+		row.VideoBadge = v.videoPreview.Container
+		row.KindLabel = d.tr("视频")
+	}
+	if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(v)) {
+		img := d.entryImage(v)
+		row.Image, row.ImageDrawOver = img.source, img.drawOver()
+		row.ImageLoading = row.Image == nil && (v.kind == desktopkit.KindImage || !d.detailCached(id))
+	}
+	return row
+}
+
+func (d *viewState) historyRowText(v entry) (string, string) {
+	title := d.entryTitle(v)
+	excerpt := listRowExcerpt(v, title)
+	if lp := v.linkPreview; lp != nil {
+		if lp.title != "" {
+			title = lp.title
+		}
+		if lp.description != "" {
+			excerpt = lp.description
+		} else if rawURL := strings.TrimSpace(v.text); rawURL != "" && rawURL != title {
+			excerpt = rawURL
+		}
+	}
+	if v.verificationCode != "" {
+		title = v.verificationCode
+		excerpt = listRowExcerpt(v, title)
+	}
+	if v.colorPreview != nil {
+		title, excerpt = v.colorPreview.Hex(), ""
+	}
+	if v.jsonPreview != nil {
+		title, excerpt = d.jsonPreviewTitle(*v.jsonPreview), ""
+	}
+	if v.qrPreview != "" {
+		title, excerpt = d.qrPreviewTitle(v.qrPreview), ""
+	}
+	if v.videoPreview != nil {
+		excerpt = d.videoPreviewExcerpt(*v.videoPreview)
+	}
+	if v.archivePreview != nil {
+		excerpt = d.archivePreviewExcerpt(*v.archivePreview)
+	}
+	if v.tablePreview != nil {
+		excerpt = d.tablePreviewExcerpt(*v.tablePreview)
+	}
+	return title, excerpt
+}
+
+func (d *viewState) historyRowMetadata(v entry, sourceName string, sourceIcon ui.ImageSource) string {
+	meta := sourceName
+	if v.sourceAppName != "" && sourceIcon != nil {
+		meta += " · " + v.sourceAppName
+	} else if v.sourceAppName != "" {
+		meta = v.sourceAppName + " · " + meta
+	} else if v.size != "" {
+		meta += " · " + v.size
+	}
+	if v.verificationCode != "" {
+		meta = d.tr("验证码") + " · " + meta
+	}
+	if v.colorPreview != nil {
+		meta = d.tr("颜色") + " · " + meta
+	}
+	if v.videoPreview != nil {
+		meta = d.tr("视频") + " · " + meta
+	}
+	if v.archivePreview != nil {
+		meta = d.tr("压缩包") + " · " + meta
+	}
+	if v.tablePreview != nil {
+		meta = d.tr("表格") + " · " + meta
+	}
+	return meta
+}
+
+func (d *viewState) historyUserTags(v entry) []desktopkit.GridTag {
+	var tags []desktopkit.GridTag
+	for _, name := range v.tags {
+		if tag := d.tagByID(name); tag != nil && tag.builtin {
+			continue
+		}
+		tags = append(tags, desktopkit.GridTag{Label: d.tagLabel(name), Color: d.tagColor(name)})
+	}
+	return tags
+}
+
+func (d *viewState) handleHistoryListEvent(items []entry) {
 	first, last := d.list.VisibleRange()
-	d.live.prefetchDetails(d, items, first, last)
-	d.live.browseRange(d, first, last, len(items))
+	if first >= 0 && last >= first {
+		d.live.prefetchDetails(d, items, first, last)
+		d.live.browseRange(d, first, last, len(items))
+	}
+	changed := false
 
 	if d.list.Changed() {
 		if ids := d.list.Selection(); len(ids) > 0 {
+			changed = true
 			d.selected, d.notice, d.detailOpen, d.inspector = ids[0], "", true, true
 		}
 	} else if id, ok := d.list.Clicked(); ok && d.layout == "grid" {
 		if ids := d.list.Selection(); len(ids) == 1 {
+			changed = true
 			d.selected, d.notice, d.detailOpen, d.inspector = id, "", true, true
 		}
 	}
 	if id, ok := d.list.Activated(); ok {
+		changed = true
 		d.selected = id
 		d.useEntry()
 		d.detailOpen, d.inspector = true, true
 	}
 	if cmd, ids, ok := d.list.MenuChosen(); ok && len(ids) > 0 {
+		changed = true
 		d.selected = ids[0]
 		switch {
 		case cmd == "copy":
@@ -992,6 +958,9 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 
 	if ids, ok := d.list.DeleteRequested(); ok && len(ids) > 0 {
 		d.requestDelete(ids)
+	}
+	if changed {
+		d.publishView()
 	}
 }
 
@@ -1139,7 +1108,7 @@ func (d *viewState) historySourceLabel(v entry) string {
 
 // sourceApplication shows the stored origin application's identity, independent
 // of the source device and the clipboard content preview.
-func (d *viewState) sourceApplication(c *ui.Context, k desktopkit.Kit, v entry) {
+func (d *viewState) sourceApplication(k desktopkit.Kit, v entry) {
 	if v.sourceAppName == "" {
 		return
 	}
@@ -1147,221 +1116,298 @@ func (d *viewState) sourceApplication(c *ui.Context, k desktopkit.Kit, v entry) 
 	if v.sourceAppID != "" && v.sourceAppID != v.sourceAppName {
 		tooltip += "\n" + v.sourceAppID
 	}
-	ui.Row(c).Gap(5).AlignItems(ui.Center).MinWidth(0).MaxWidth(180).Shrink(1).
+	ui.Row().Style(style.Gap(5), style.Align(style.Center), style.MinWidth(0), style.MaxWidth(180), style.Shrink(1)).
 		Role(ui.RoleGroup).Label(d.tr("来源应用")).Tooltip(tooltip).Children(func() {
 		if v.sourceAppIcon != nil {
-			ui.Image(c.Key("icon"), v.sourceAppIcon).Size(16, 16).Shrink(0).Fit(ui.Contain).Role(ui.RoleImage).Label(v.sourceAppName)
+			ui.Image(func() ui.ImageSource { return v.sourceAppIcon }).Fit(ui.Contain).Key("icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).Role(ui.RoleImage).Label(v.sourceAppName)
 		} else {
-			ui.Box(c.Key("icon")).Size(16, 16).Shrink(0).Role(ui.RoleImage).Label(v.sourceAppName).
-				TextColor(k.Color("text-secondary")).Children(func() { k.Icon(c, desktopkit.IconPackage, 16) })
+			ui.Box().Key("icon").Style(style.Width(16), style.Height(16), style.NoShrink(true), style.TextColor(k.Color("text-secondary"))).Role(ui.RoleImage).Label(v.sourceAppName).
+				Children(func() { k.Icon(desktopkit.IconPackage, 16) })
 		}
-		k.Text(c.Key("name"), v.sourceAppName, desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).MinWidth(0).Shrink(1)
+		k.Text(v.sourceAppName, desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("name").Style(style.MinWidth(0)).Style(style.Shrink(1))
 	})
 }
 
-func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
+type historyDetailVersion struct {
+	entry                         *entry
+	selectedCount                 int
+	content                       uint64
+	detailBusy, showDetailLoading bool
+}
+
+func (d *viewState) historyDetailVersion() historyDetailVersion {
+	d.viewRevision().Get()
+	return historyDetailVersion{
+		entry: d.current(), selectedCount: len(d.list.Selection()),
+		content: d.live.contentSerial, detailBusy: d.live.detailBusy,
+		showDetailLoading: d.live.showDetailLoading(),
+	}
+}
+
+func (d *viewState) detail(k desktopkit.Kit) {
+	progress := desktopkit.DetailSwitchProgress(func() string { d.viewRevision().Get(); return d.selected })
+	ui.Column().Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip)).Children(func() {
+		ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.renderDetail(k, progress) })
+		d.detailDock(k)
+	})
+}
+
+func (d *viewState) detailDock(k desktopkit.Kit) {
+	type dockState struct {
+		id, lastTarget        string
+		pinned, busy, sending bool
+		firstDevice           *device
+		devices               int
+	}
+	ui.DynamicOn(func() dockState {
+		d.viewRevision().Get()
+		v := d.current()
+		if v == nil || len(d.list.Selection()) > 1 {
+			return dockState{}
+		}
+		state := dockState{id: v.id, pinned: v.pinned, busy: d.live.showBusy(), sending: d.live.sendCancel != nil, lastTarget: d.lastSendTarget, devices: len(d.devices)}
+		if len(d.devices) != 0 {
+			state.firstDevice = &d.devices[0]
+		}
+		return state
+	}, func(state dockState) {
+		if state.id != "" {
+			d.renderDetailActionDock(k, d.current())
+		}
+	})
+}
+
+func (d *viewState) renderDetail(k desktopkit.Kit, progress *ui.Animated) {
 	if ids := d.list.Selection(); len(ids) > 1 {
-		k.ContentUnavailable(c, desktopkit.ContentUnavailableProps{Icon: desktopkit.IconCopy, Title: fmt.Sprintf(d.tr("已选择 %d 项"), len(ids)), Description: d.tr("通过工具栏置顶或删除所选历史。")}, nil)
+		k.ContentUnavailable(desktopkit.ContentUnavailableProps{Icon: desktopkit.IconCopy, Title: fmt.Sprintf(d.tr("已选择 %d 项"), len(ids)), Description: d.tr("通过工具栏置顶或删除所选历史。")}, nil)
 		return
 	}
 	v := d.current()
 	if v == nil {
-		k.ContentUnavailable(c, desktopkit.ContentUnavailableProps{Title: d.tr("未选择历史"), Description: d.tr("选择一条历史以查看内容。")}, nil)
+		k.ContentUnavailable(desktopkit.ContentUnavailableProps{Title: d.tr("未选择历史"), Description: d.tr("选择一条历史以查看内容。")}, nil)
 		return
 	}
 	border := k.Color("separator-border")
-	detailStage := ui.Column(c.Key("detail-s1-stage")).Grow(1).MinHeight(0).Clip()
-	ds1P := desktopkit.DetailSwitchProgress(detailStage, "detail-s1", v.id, c.Preferences().ReduceMotion)
-	desktopkit.ApplyStaleDimming(detailStage, "detail-s1", d.live.showForegroundLoading())
+	detailStage := ui.Column().Key("detail-s1-stage").Style(style.Grow(1), style.MinHeight(0), style.Overflow(style.Clip))
+	desktopkit.ApplyStaleDimming(detailStage, func() bool { d.viewRevision().Get(); return d.live.showForegroundLoading() })
 	highlightTerms := d.historyHighlightTerms(*v)
 	sourceName := d.historySourceName(*v)
 	detailStage.Children(func() {
-		detailScroll := k.Scroll(c.Key(v.id)).Grow(1).MinHeight(0)
-		desktopkit.ApplyDetailSwitchMotion(detailScroll, ds1P)
+		detailScroll := k.Scroll().Key(v.id).Style(style.Grow(1)).Style(style.MinHeight(0))
+		desktopkit.ApplyDetailSwitchMotion(detailScroll, progress)
 		detailScroll.Children(func() {
-			ui.Column(c).Padding(4, 24, 88).Gap(16).Children(func() {
-				// Main-toolbar actions own pin/delete on every platform.
-				k.DetailHeader(c, desktopkit.DetailHeaderProps{}, func() {
-					k.KindBadge(c, desktopkit.KindBadgeProps{Kind: v.kind, Label: d.tr(kindName(v.kind)), Variant: desktopkit.KindPill})
-					ui.Row(c.Key("provenance")).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-						if icon := d.syncPluginImage(v.sourceBackendID); icon != nil {
-							ui.Image(c.Key("source-icon"), icon).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
-						}
-						stamp := k.Text(c.Key("device-time"), sourceName+" · "+d.displayDate(v.date), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).MinWidth(0)
-						if v.sourceAppName == "" {
-							stamp.Grow(1)
-						} else {
-							stamp.Shrink(0).MaxWidthPercent(65)
-						}
-						d.sourceApplication(c.Key("source-application"), k, *v)
-					})
-				})
-				kind := desktopkit.PreviewPlain
-				if v.kind == desktopkit.KindCode {
-					kind = desktopkit.PreviewCode
-				}
-				if v.kind == desktopkit.KindFile || v.kind == desktopkit.KindFolder {
-					kind = desktopkit.PreviewFile
-				}
-				if d.expectImagePreview(*v) && (v.image != nil || d.live.detailBusy) {
-					kind = desktopkit.PreviewImage
-				}
-				loadingPreviewText, useLoadingPreviewText := d.previewTextWhileLoading(*v)
-				previewPal := detailPreviewPalette(k, false, true)
-				switch {
-				case v.verificationCode != "":
-					d.renderVerificationCode(c, k, *v, highlightTerms, previewPal)
-				case v.colorPreview != nil:
-					d.renderColorPreview(c, k, *v, *v.colorPreview, previewPal)
-				case v.jsonPreview != nil:
-					d.renderJSONPreview(c, k, *v, previewPal)
-				case v.linkPreview != nil:
-					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
-				case v.videoPreview != nil:
-					d.renderVideoPreview(c, k, *v, *v.videoPreview, previewPal, false)
-				case v.archivePreview != nil:
-					d.renderArchivePreview(c, k, *v, *v.archivePreview, previewPal)
-				case v.tablePreview != nil:
-					d.renderTablePreview(c, k, *v, *v.tablePreview, previewPal)
-				default:
-					p := desktopkit.PreviewFrameProps{Kind: kind}
-					if kind == desktopkit.PreviewImage {
-						if v.kind == desktopkit.KindFile {
-							capText := v.text
-							if capText == "" {
-								capText = strings.TrimSpace(v.preview)
-							}
-							p.Caption = capText
-						}
-						if v.image != nil {
-							p.BottomStart = func() {
-								if k.Button(c, d.tr("快速查看"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Clicked() {
-									d.quickLook = true
-								}
-							}
-						}
-					}
-					k.PreviewFrame(c, p, func() {
-						if message := cmp.Or(v.contentError, v.previewError); message != "" && !d.live.detailBusy {
-							k.Text(c, d.tr(message), secondary).Padding(20, 24)
-							return
-						}
-						if kind == desktopkit.PreviewImage {
-							d.renderDetailImagePreview(c, k, *v, 220)
-							return
-						}
-						if d.live.detailBusy && useLoadingPreviewText {
-							isCode := v.kind == desktopkit.KindCode
-							textCol := k.Color("text-primary")
-							if isCode {
-								textCol = ui.RGBA(235, 235, 240, 1)
-							}
-							ui.Column(c.Key("loading-preview")).FillWidth().Children(func() {
-								k.HighlightedText(c.Key("txt"), loadingPreviewText, highlightTerms, desktopkit.HighlightTextProps{
-									FontSize:  13,
-									TextColor: textCol,
-									Monospace: isCode,
-									OnDark:    isCode,
-								}).Padding(24).FillWidth()
-								if d.live.showDetailLoading() && len([]rune(loadingPreviewText)) >= 80 {
-									d.renderStreamingTailSkeleton(c, k, 24, isCode)
-								}
-							})
-							return
-						}
-						if d.live.detailBusy {
-							if v.kind == desktopkit.KindFile && strings.TrimSpace(v.preview) != "" {
-								for i, name := range strings.Split(strings.TrimSpace(v.preview), "\n") {
-									k.SettingsRow(c.Key(i), desktopkit.SettingsRowProps{Label: name, Description: d.tr("已接收")}, nil, func() { k.Icon(c, desktopkit.IconFile, 18) })
-								}
-								return
-							}
-							d.renderDetailLoadingSkeleton(c, k, *v, 20, 24)
-							return
-						}
-
-						if v.rich != nil {
-							richtext.EditorBase(c, v.rich, richtext.EditorOptions{Label: d.tr("富文本预览"), ReadOnly: true}).FillWidth().Height(240)
-							return
-						}
-						if v.kind == desktopkit.KindFolder {
-							d.folderPreview(c, k, v, secondary)
-							return
-						}
-						if v.kind == desktopkit.KindFile {
-							for i, name := range strings.Split(v.text, "\n") {
-								k.SettingsRow(c.Key(i), desktopkit.SettingsRowProps{Label: name, Description: d.tr("已接收")}, nil, func() { k.Icon(c, desktopkit.IconFile, 18) })
-							}
-							return
-						}
-						isCode := v.kind == desktopkit.KindCode
-						textCol := k.Color("text-primary")
-						if isCode {
-							textCol = ui.RGBA(235, 235, 240, 1)
-						}
-						k.HighlightedText(c, v.text, highlightTerms, desktopkit.HighlightTextProps{
-							FontSize:  13,
-							TextColor: textCol,
-							Monospace: isCode,
-							OnDark:    isCode,
-						}).Padding(24).FillWidth()
-					})
-				}
-				if v.qrPreview != "" {
-					d.renderQRPreview(c, k, v.qrPreview, previewPal)
-				}
-				// 3-column compact facts strip matching the D1-b drawer.
-				sizeVal := v.size
-				if sizeVal == "" {
-					sizeVal = fmt.Sprintf("%d", len([]rune(v.text)))
-				}
-				ui.Row(c.Key("facts")).Gap(8).AlignItems(ui.Stretch).Children(func() {
-					factCard := func(key, label, value string) {
-						ui.Column(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Radius(9).Gap(2).
-							Background(k.SubtleCardSurface()).Border(1, border).Children(func() {
-							ui.Text(c.Key("k"), label).FontSize(10.5).TextColor(k.Color("text-tertiary")).SingleLine()
-							ui.Text(c.Key("v"), value).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
-						})
-					}
-					factCard("kind", d.tr("内容类型"), d.tr(kindName(v.kind)))
-					factCard("spec", d.tr("规格"), sizeVal)
-					factCard("dev", d.historySourceLabel(*v), sourceName)
-				})
+			ui.Column().Style(style.Padding(4, 24, 88)).Style(style.Gap(16)).Children(func() {
+				d.renderHistoryDetailHeader(k, v, sourceName)
+				kind := d.historyPreviewKind(*v)
+				d.renderHistoryEntryPreview(k, v, highlightTerms, border, kind, false)
+				d.renderHistoryDetailFacts(k, v, sourceName, k.SubtleCardSurface(), border)
 				if kind == desktopkit.PreviewImage {
-					var facts []desktopkit.Fact
-					if v.image != nil {
-						w, h := imageDimensions(*v)
-						facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: fmt.Sprintf("%.0f × %.0f", w, h)}, {ID: "bytes", Label: d.tr("大小"), Value: v.size}}
-					} else if d.live.detailBusy {
-						facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: "—"}, {ID: "bytes", Label: d.tr("大小"), Value: v.size}}
-					}
-
-					if len(facts) > 0 {
-						k.FactList(c, desktopkit.FactListProps{Label: d.tr("图片信息"), Facts: facts})
-					}
+					d.renderHistoryImageFacts(k, v)
 				}
-				d.detailTags(c.Key("detail-tags"), k, v)
-				d.renderDeliverySection(c.Key("detail-delivery"), k, v, false)
+				d.detailTags(k, v)
+				d.renderDeliverySection(k, v, false)
 			})
 		})
 	})
-	d.renderDetailActionDock(c.Key("detail-dock"), k, v)
 }
 
-type drawerSwitchState struct {
-	initialized bool
-	lastID      string
-	lastIdx     int
-	lastEntry   entry
-	prevEntry   *entry
-	prevIdx     int
-	dir         float32
+func (d *viewState) renderHistoryDetailHeader(k desktopkit.Kit, v *entry, sourceName string) {
+	// Main-toolbar actions own pin/delete on every platform.
+	k.DetailHeader(desktopkit.DetailHeaderProps{}, func() {
+		k.KindBadge(desktopkit.KindBadgeProps{Kind: v.kind, Label: d.tr(kindName(v.kind)), Variant: desktopkit.KindPill})
+		ui.Row().Key("provenance").Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+			if icon := d.syncPluginImage(v.sourceBackendID); icon != nil {
+				ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("source-icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).AccessHidden(true)
+			}
+			stamp := k.Text(sourceName+" · "+d.displayDate(v.date), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("device-time").Style(style.MinWidth(0))
+			if v.sourceAppName == "" {
+				stamp.Style(style.Grow(1))
+			} else {
+				stamp.Style(style.Shrink(0)).Style(style.MaxWidth(style.Percent(65)))
+			}
+			d.sourceApplication(k, *v)
+		})
+	})
 }
 
-// gridDetailDrawer renders the D1-b floating inset full-height inspector card
-// (8-DIP window margin, 12-DIP radius) with M5 enter/exit depth motion owned by
-// SplitView and S1 directional micro-slide transitions when switching cards.
-func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []entry) {
+func (d *viewState) renderHistoryImageFacts(k desktopkit.Kit, v *entry) {
+	var facts []desktopkit.Fact
+	if v.image != nil {
+		w, h := imageDimensions(*v)
+		facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: fmt.Sprintf("%.0f × %.0f", w, h)}, {ID: "bytes", Label: d.tr("大小"), Value: v.size}}
+	} else if d.live.detailBusy {
+		facts = []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: "—"}, {ID: "bytes", Label: d.tr("大小"), Value: v.size}}
+	}
+
+	if len(facts) > 0 {
+		k.FactList(desktopkit.FactListProps{Label: d.tr("图片信息"), Facts: facts})
+	}
+}
+
+func (d *viewState) historyPreviewKind(v entry) desktopkit.PreviewKind {
+	switch {
+	case d.expectImagePreview(v) && (v.image != nil || d.live.detailBusy):
+		return desktopkit.PreviewImage
+	case v.kind == desktopkit.KindCode:
+		return desktopkit.PreviewCode
+	case v.kind == desktopkit.KindFile || v.kind == desktopkit.KindFolder:
+		return desktopkit.PreviewFile
+	default:
+		return desktopkit.PreviewPlain
+	}
+}
+
+func (d *viewState) renderHistoryEntryPreview(k desktopkit.Kit, v *entry, highlights []string, border style.Color, kind desktopkit.PreviewKind, drawer bool) {
+	palette := detailPreviewPalette(k, drawer, true)
+	switch {
+	case v.verificationCode != "":
+		d.renderVerificationCode(k, *v, highlights, palette)
+	case v.colorPreview != nil:
+		d.renderColorPreview(k, *v, *v.colorPreview, palette)
+	case v.jsonPreview != nil:
+		d.renderJSONPreview(k, *v, palette)
+	case v.linkPreview != nil:
+		card, footer := k.SubtleCardSurface(), k.DrawerInnerSurface()
+		if drawer {
+			card, footer = footer, k.Color("background-primary-default")
+		}
+		d.renderLinkPreviewCard(k, *v, highlights, card, footer, border)
+	case v.videoPreview != nil:
+		d.renderVideoPreview(k, *v, *v.videoPreview, palette, drawer)
+	case v.archivePreview != nil:
+		d.renderArchivePreview(k, *v, *v.archivePreview, palette)
+	case v.tablePreview != nil:
+		d.renderTablePreview(k, *v, *v.tablePreview, palette)
+	default:
+		d.renderHistoryPreviewFrame(k, v, highlights, kind, drawer)
+	}
+	if v.qrPreview != "" {
+		d.renderQRPreview(k, v.qrPreview, palette)
+	}
+}
+
+func (d *viewState) renderHistoryPreviewFrame(k desktopkit.Kit, v *entry, highlights []string, kind desktopkit.PreviewKind, drawer bool) {
+	props := desktopkit.PreviewFrameProps{Kind: kind}
+	if kind == desktopkit.PreviewImage {
+		if v.kind == desktopkit.KindFile {
+			props.Caption = v.text
+			if props.Caption == "" {
+				props.Caption = strings.TrimSpace(v.preview)
+			}
+		}
+		if v.image != nil {
+			props.BottomStart = func() {
+				k.Button(d.tr("快速查看"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).OnClick(func() {
+					d.quickLook = true
+					d.publishView()
+				})
+			}
+		}
+	}
+	k.PreviewFrame(props, func() { d.renderHistoryFrameContent(k, v, highlights, kind, drawer) })
+}
+
+func (d *viewState) renderHistoryFrameContent(k desktopkit.Kit, v *entry, highlights []string, kind desktopkit.PreviewKind, drawer bool) {
+	padY, padX, textPad := float32(20), float32(24), float32(24)
+	imageHeight, richHeight := float32(220), float32(240)
+	if drawer {
+		padY, padX, textPad = 18, 20, 18
+		imageHeight, richHeight = 210, 220
+	}
+	message := cmp.Or(v.contentError, v.previewError)
+	switch {
+	case message != "" && !d.live.detailBusy:
+		k.Text(d.tr(message), secondary).Style(style.Padding(padY, padX))
+	case kind == desktopkit.PreviewImage:
+		d.renderDetailImagePreview(k, *v, imageHeight)
+	case d.live.detailBusy:
+		d.renderHistoryLoadingPreview(k, *v, highlights, padY, padX, textPad)
+	case v.rich != nil:
+		richtext.EditorBase(v.rich, richtext.EditorOptions{Label: d.tr("富文本预览"), ReadOnly: true}).Style(style.Width(style.Fill)).Style(style.Height(richHeight))
+	case v.kind == desktopkit.KindFolder:
+		d.folderPreview(k, v, secondary)
+	case v.kind == desktopkit.KindFile:
+		d.renderHistoryPreviewFiles(k, v.text)
+	default:
+		historyPreviewText(k, *v, v.text, highlights, textPad)
+	}
+}
+
+func (d *viewState) renderHistoryLoadingPreview(k desktopkit.Kit, v entry, highlights []string, padY, padX, textPad float32) {
+	if text, ok := d.previewTextWhileLoading(v); ok {
+		ui.Column().Key("loading-preview").Style(style.Width(style.Fill)).Children(func() {
+			historyPreviewText(k, v, text, highlights, textPad).Key("txt")
+			if d.live.showDetailLoading() && len([]rune(text)) >= 80 {
+				d.renderStreamingTailSkeleton(k, textPad, v.kind == desktopkit.KindCode)
+			}
+		})
+		return
+	}
+	if files := strings.TrimSpace(v.preview); v.kind == desktopkit.KindFile && files != "" {
+		d.renderHistoryPreviewFiles(k, files)
+		return
+	}
+	d.renderDetailLoadingSkeleton(k, v, padY, padX)
+}
+
+func (d *viewState) renderHistoryPreviewFiles(k desktopkit.Kit, files string) {
+	for i, name := range strings.Split(files, "\n") {
+		k.SettingsRow(desktopkit.SettingsRowProps{Label: name, Description: d.tr("已接收")}, nil, func() { k.Icon(desktopkit.IconFile, 18) }).Key(i)
+	}
+}
+
+func historyPreviewText(k desktopkit.Kit, v entry, text string, highlights []string, padding float32) ui.Element {
+	isCode := v.kind == desktopkit.KindCode
+	textColor := k.Color("text-primary")
+	if isCode {
+		textColor = style.RGBA(235, 235, 240, 1)
+	}
+	return k.HighlightedText(text, highlights, desktopkit.HighlightTextProps{
+		FontSize: 13, TextColor: textColor, Monospace: isCode, OnDark: isCode,
+	}).Style(style.Padding(padding)).Style(style.Width(style.Fill))
+}
+
+func (d *viewState) renderHistoryDetailFacts(k desktopkit.Kit, v *entry, sourceName string, bg, border style.Color) {
+	sizeVal := v.size
+	if sizeVal == "" {
+		sizeVal = strconv.Itoa(len([]rune(v.text)))
+	}
+	ui.Row().Key("facts").Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
+		factCard := func(key, label, value string) {
+			ui.Column().Key(key).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(8, 10), style.Radius(9), style.Gap(2), style.Background(bg), style.BorderWidth(1), style.BorderColor(border)).Children(func() {
+				ui.Text(label).Key("k").Style(style.FontSize(10.5), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true))
+				ui.Text(value).Key("v").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true))
+			})
+		}
+		factCard("kind", d.tr("内容类型"), d.tr(kindName(v.kind)))
+		factCard("spec", d.tr("规格"), sizeVal)
+		factCard("dev", d.historySourceLabel(*v), sourceName)
+	})
+}
+
+func (d *viewState) gridDetailDrawer(k desktopkit.Kit, _ []entry) {
+	revision := d.viewRevision()
+	ui.DynamicOn(func() string { revision.Get(); return d.selected }, func(id string) {
+		if id == "" {
+			return
+		}
+		direction := float32(d.drawerSwitchDir)
+		if direction == 0 {
+			direction = 1
+		}
+		ui.Column().Key(id).Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch),
+			style.Enter(style.X(24*direction), style.Opacity(0)),
+			style.Exit(style.X(-16*direction), style.Opacity(0)),
+			ui.Animate(&ui.Transition{Pose: true, Opacity: true,
+				Animation: ui.Animation{Duration: 210 * time.Millisecond, Ease: easeHistoryStage}})).
+			Children(func() {
+				ui.DynamicOn(d.historyDetailVersion, func(_ historyDetailVersion) { d.gridDetailDrawerContent(k, d.filtered()) })
+				d.detailDock(k)
+			})
+	})
+}
+
+func (d *viewState) gridDetailDrawerContent(k desktopkit.Kit, items []entry) {
 	v := d.current()
 	if v == nil {
 		return
@@ -1380,368 +1426,138 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 		d.selectEntry(items[next].id)
 		d.notice = ""
 		d.list.ScrollTo(items[next].id)
+		d.live.loadDetail(d)
+		d.publishView()
 	}
 
-	root := ui.Column(c.Key("drawer-root")).Grow(1).MinHeight(0).AlignItems(ui.Stretch)
-	sw := ui.Local(root, "drawer-switch-s1", func() drawerSwitchState { return drawerSwitchState{} })
-	if !sw.initialized {
-		root.Jump("s1-p", 1)
-		sw.initialized = true
-		sw.lastID = v.id
-		sw.lastIdx = curIdx
-		sw.lastEntry = *v
-	} else if v.id != sw.lastID {
-		if sw.lastID != "" && d.inspector && !c.Preferences().ReduceMotion {
-			prev := sw.lastEntry
-			sw.prevEntry = &prev
-			sw.prevIdx = sw.lastIdx
-			switch {
-			case d.drawerSwitchDir != 0:
-				sw.dir = float32(d.drawerSwitchDir)
-			case curIdx >= 0 && sw.lastIdx >= 0 && curIdx < sw.lastIdx:
-				sw.dir = -1
-			default:
-				sw.dir = 1
-			}
-			root.Jump("s1-p", 0)
-		} else {
-			sw.prevEntry = nil
-			root.Jump("s1-p", 1)
-		}
-		d.drawerSwitchDir = 0
-		sw.lastID = v.id
-		sw.lastIdx = curIdx
-		sw.lastEntry = *v
-	} else {
-		sw.lastEntry = *v
-		sw.lastIdx = curIdx
-	}
-
-	swDur := 210 * time.Millisecond
-	if c.Preferences().ReduceMotion {
-		swDur = 0
-		root.Jump("s1-p", 1)
-	}
-	swP := root.AnimateTo("s1-p", 1, ui.Animation{Duration: swDur, Ease: easeHistoryStage})
-	if swP >= 0.999 && sw.prevEntry != nil {
-		sw.prevEntry = nil
-	}
-	outP := min(float32(1), swP/0.67)
-
+	root := ui.Column().Key("drawer-root").Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch))
 	const headerH = float32(48)
 	border := k.Color("separator-border")
 
-	renderTitle := func(key string, item *entry) ui.Element {
-		row := ui.Row(c.Key(key)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Gap(8).AlignItems(ui.Center)
-		row.Children(func() {
-			if item.sourceAppName != "" {
-				if item.sourceAppIcon != nil {
-					ui.Image(c.Key("app-icon"), item.sourceAppIcon).Size(22, 22).Radius(5.5).Fit(ui.Contain).Shrink(0).Role(ui.RoleImage).Label(item.sourceAppName)
-				} else {
-					ui.Box(c.Key("app-fallback")).Size(22, 22).Radius(5.5).Background(k.Color("background-secondary-default")).
-						Border(1, border).Center().Shrink(0).Children(func() {
-						k.Icon(c, desktopkit.IconPackage, 13).TextColor(k.Color("text-secondary"))
-					})
-				}
-				ui.Text(c.Key("app-name"), item.sourceAppName).FontSize(13.5).FontWeight(600).
-					TextColor(k.Color("text-primary")).SingleLine().MinWidth(0).Shrink(1)
-			} else {
-				ui.Text(c.Key("entry-title"), desktopkit.SingleLineText(d.entryTitle(*item))).FontSize(13.5).FontWeight(600).
-					TextColor(k.Color("text-primary")).SingleLine().MinWidth(0).Shrink(1)
-			}
-			k.KindBadge(c.Key("kind"), desktopkit.KindBadgeProps{Kind: item.kind, Label: d.tr(kindName(item.kind)), Variant: desktopkit.KindPill}).Shrink(0)
-		})
-		return row
-	}
-
-	renderBody := func(key string, item *entry, idx int, interactive bool) ui.Element {
-		layer := k.Scroll(c.Key(key)).Grow(1).MinHeight(0)
-		drawerStaleTarget := float32(1)
-		if d.live.showForegroundLoading() {
-			drawerStaleTarget = 0.78
-		}
-		drawerStaleA := layer.AnimateTo("drawer-stale-a", drawerStaleTarget, ui.Animation{
-			Duration:  140 * time.Millisecond,
-			Ease:      ui.EaseOut,
-			NonMotion: true,
-		})
-		if drawerStaleA < 0.999 {
-			layer.Opacity(drawerStaleA)
-		}
-		drawerHighlights := d.historyHighlightTerms(*item)
-		sourceName := d.historySourceName(*item)
-		layer.Children(func() {
-			ui.Column(c).Padding(14, 18, 88).Gap(14).Children(func() {
-				// Source and timestamp on the left, index counter on the right.
-				ui.Row(c.Key("sub-meta")).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-					if icon := d.syncPluginImage(item.sourceBackendID); icon != nil {
-						ui.Image(c.Key("source-icon"), icon).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
-					}
-					ui.Text(c.Key("sub"), sourceName+" · "+d.displayDate(item.date)).
-						FontSize(12).TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).MinWidth(0)
-					if idx >= 0 && len(items) > 0 {
-						ui.Text(c.Key("counter"), fmt.Sprintf("%d / %d", idx+1, len(items))).
-							FontSize(11.5).TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
-					}
-				})
-
-				// Semantic content preview.
-				drawerLoadingText, useDrawerLoadingText := d.previewTextWhileLoading(*item)
-				drawerPreviewPal := detailPreviewPalette(k, true, interactive)
-				switch {
-				case item.verificationCode != "":
-					d.renderVerificationCode(c, k, *item, drawerHighlights, drawerPreviewPal)
-				case item.colorPreview != nil:
-					d.renderColorPreview(c, k, *item, *item.colorPreview, drawerPreviewPal)
-				case item.jsonPreview != nil:
-					d.renderJSONPreview(c, k, *item, drawerPreviewPal)
-				case item.linkPreview != nil:
-					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
-				case item.videoPreview != nil:
-					d.renderVideoPreview(c, k, *item, *item.videoPreview, drawerPreviewPal, true)
-				case item.archivePreview != nil:
-					d.renderArchivePreview(c, k, *item, *item.archivePreview, drawerPreviewPal)
-				case item.tablePreview != nil:
-					d.renderTablePreview(c, k, *item, *item.tablePreview, drawerPreviewPal)
-				default:
-					kind := desktopkit.PreviewPlain
-					if item.kind == desktopkit.KindCode {
-						kind = desktopkit.PreviewCode
-					}
-					if item.kind == desktopkit.KindFile || item.kind == desktopkit.KindFolder {
-						kind = desktopkit.PreviewFile
-					}
-					if d.expectImagePreview(*item) && (item.image != nil || d.live.detailBusy) {
-						kind = desktopkit.PreviewImage
-					}
-					p := desktopkit.PreviewFrameProps{Kind: kind}
-					if kind == desktopkit.PreviewImage {
-						if item.kind == desktopkit.KindFile {
-							capText := item.text
-							if capText == "" {
-								capText = strings.TrimSpace(item.preview)
-							}
-							p.Caption = capText
-						}
-						if interactive && (item.image != nil) {
-							p.BottomStart = func() {
-								if k.Button(c, d.tr("快速查看"), desktopkit.ButtonProps{Size: desktopkit.SizeSmall}).Clicked() {
-									d.quickLook = true
-								}
-							}
-						}
-					}
-					k.PreviewFrame(c, p, func() {
-						if message := cmp.Or(item.contentError, item.previewError); message != "" && !d.live.detailBusy {
-							k.Text(c, d.tr(message), secondary).Padding(18, 20)
-							return
-						}
-						if kind == desktopkit.PreviewImage {
-							d.renderDetailImagePreview(c, k, *item, 210)
-							return
-						}
-						if d.live.detailBusy && useDrawerLoadingText {
-							isCode := item.kind == desktopkit.KindCode
-							textCol := k.Color("text-primary")
-							if isCode {
-								textCol = ui.RGBA(235, 235, 240, 1)
-							}
-							ui.Column(c.Key("loading-preview")).FillWidth().Children(func() {
-								k.HighlightedText(c.Key("txt"), drawerLoadingText, drawerHighlights, desktopkit.HighlightTextProps{
-									FontSize:  13,
-									TextColor: textCol,
-									Monospace: isCode,
-									OnDark:    isCode,
-								}).Padding(18).FillWidth()
-								if d.live.showDetailLoading() && len([]rune(drawerLoadingText)) >= 80 {
-									d.renderStreamingTailSkeleton(c, k, 18, isCode)
-								}
-							})
-							return
-						}
-						if d.live.detailBusy {
-							if item.kind == desktopkit.KindFile && strings.TrimSpace(item.preview) != "" {
-								for i, name := range strings.Split(strings.TrimSpace(item.preview), "\n") {
-									k.SettingsRow(c.Key(i), desktopkit.SettingsRowProps{Label: name, Description: d.tr("已接收")}, nil, func() { k.Icon(c, desktopkit.IconFile, 18) })
-								}
-								return
-							}
-							d.renderDetailLoadingSkeleton(c, k, *item, 18, 20)
-							return
-						}
-						if item.rich != nil {
-							richtext.EditorBase(c, item.rich, richtext.EditorOptions{Label: d.tr("富文本预览"), ReadOnly: true}).FillWidth().Height(220)
-							return
-						}
-						if item.kind == desktopkit.KindFolder {
-							d.folderPreview(c, k, item, secondary)
-							return
-						}
-						if item.kind == desktopkit.KindFile {
-							for i, name := range strings.Split(item.text, "\n") {
-								k.SettingsRow(c.Key(i), desktopkit.SettingsRowProps{Label: name, Description: d.tr("已接收")}, nil, func() { k.Icon(c, desktopkit.IconFile, 18) })
-							}
-							return
-						}
-						isCode := item.kind == desktopkit.KindCode
-						textCol := k.Color("text-primary")
-						if isCode {
-							textCol = ui.RGBA(235, 235, 240, 1)
-						}
-						k.HighlightedText(c, item.text, drawerHighlights, desktopkit.HighlightTextProps{
-							FontSize:  13,
-							TextColor: textCol,
-							Monospace: isCode,
-							OnDark:    isCode,
-						}).Padding(18).FillWidth()
-					})
-				}
-				if item.qrPreview != "" {
-					d.renderQRPreview(c, k, item.qrPreview, drawerPreviewPal)
-				}
-
-				// 3-column compact facts strip.
-				sizeVal := item.size
-				if sizeVal == "" {
-					sizeVal = fmt.Sprintf("%d", len([]rune(item.text)))
-				}
-				ui.Row(c.Key("facts")).Gap(8).AlignItems(ui.Stretch).Children(func() {
-					factCard := func(key, label, value string) {
-						ui.Column(c.Key(key)).Grow(1).Basis(0).MinWidth(0).Padding(8, 10).Radius(9).Gap(2).
-							Background(k.DrawerInnerSurface()).Border(1, border).Children(func() {
-							ui.Text(c.Key("k"), label).FontSize(10.5).TextColor(k.Color("text-tertiary")).SingleLine()
-							ui.Text(c.Key("v"), value).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
-						})
-					}
-					factCard("kind", d.tr("内容类型"), d.tr(kindName(item.kind)))
-					factCard("spec", d.tr("规格"), sizeVal)
-					factCard("dev", d.historySourceLabel(*item), sourceName)
-				})
-
-				// Interactive tags section.
-				if interactive {
-					d.detailTags(c.Key("drawer-tags"), k, item)
-				}
-
-				// Delivery status section.
-				d.renderDeliverySection(c.Key("delivery"), k, item, true)
-			})
-		})
-		return layer
-	}
-
 	root.Children(func() {
 		// 48-DIP integrated D1-b top bar: [App icon + Name + KindPill] ... [‹ ›] [Pin] [Del] [×].
-		ui.Row(c.Key("drawer-bar")).Height(headerH).Padding(0, 12, 0, 16).Gap(8).AlignItems(ui.Center).Shrink(0).
-			Background(k.Color("background-primary-default")).InsetShadow(0, -1, 0, 0, border).Children(func() {
-			ui.Box(c.Key("drawer-title-stage")).Grow(1).MinWidth(0).Height(28).Clip().DragWindow().Children(func() {
-				if sw.prevEntry != nil && swP < 0.999 {
-					renderTitle("title-out-"+sw.prevEntry.id, sw.prevEntry).
-						Translate(0, -4*outP).Opacity(1 - outP).PassThrough().AccessHidden(true)
-				}
-				inTitle := renderTitle("title-in-"+v.id, v)
-				if swP < 0.999 {
-					inTitle.Translate(0, 4*(1-swP)).Opacity(swP)
-				}
+		ui.Row().Key("drawer-bar").Style(style.Height(headerH), style.Padding(0, 12, 0, 16), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(k.Color("background-primary-default")), style.Shadow(style.BoxShadow{X: 0, Y: -1, Blur: 0, Spread: 0, Color: border, Inset: true})).Children(func() {
+			ui.Box().Key("drawer-title-stage").Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Overflow(style.Clip)).DragWindow().Children(func() {
+				d.renderHistoryDrawerTitle(k, "title-"+v.id, v, border)
 			})
 
-			// Trailing controls: compact ‹ › pager pill + Pin + Delete + Close.
-			ui.Row(c.Key("drawer-actions")).Gap(3).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Row(c.Key("pager")).Padding(2).Gap(1).Radius(7).Margin(0, 3, 0, 0).Background(k.Color("background-tertiary-default")).
-					AlignItems(ui.Center).Shrink(0).Children(func() {
-					prev := ui.ButtonBase(c.Key("prev")).Size(24, 22).Radius(5).Center().
-						Label(d.tr("上一条")).Tooltip(d.tr("上一条")).Disabled(len(items) <= 1)
-					prevCol := k.Color("text-secondary")
-					if prev.Hovered() && len(items) > 1 {
-						prev.Background(k.Color("background-primary-default"))
-						prevCol = k.Color("text-primary")
-					}
-					prev.Children(func() { k.Icon(c, desktopkit.IconBack, 13).TextColor(prevCol) })
-					if prev.Clicked() {
-						step(-1)
-					}
-
-					next := ui.ButtonBase(c.Key("next")).Size(24, 22).Radius(5).Center().
-						Label(d.tr("下一条")).Tooltip(d.tr("下一条")).Disabled(len(items) <= 1)
-					nextCol := k.Color("text-secondary")
-					if next.Hovered() && len(items) > 1 {
-						next.Background(k.Color("background-primary-default"))
-						nextCol = k.Color("text-primary")
-					}
-					next.Children(func() { k.Icon(c, desktopkit.IconChevronRight, 13).TextColor(nextCol) })
-					if next.Clicked() {
-						step(1)
-					}
-				})
-
-				busy := d.live.showBusy()
-				pinBtn := ui.ButtonBase(c.Key("drawer-pin")).Size(28, 28).Radius(7).Center().
-					Label(d.tr("切换收藏")).Tooltip(d.tr("切换收藏")).Disabled(busy)
-				pinCol := k.Color("text-secondary")
-				if v.pinned {
-					pinCol = k.Color("status-orange-text")
-				}
-				if pinBtn.Hovered() && !busy {
-					pinBtn.Background(k.Color("background-secondary-hover"))
-					if !v.pinned {
-						pinCol = k.Color("text-primary")
-					}
-				}
-				pinBtn.Children(func() { k.Icon(c, desktopkit.IconPin, 13).TextColor(pinCol) })
-				if pinBtn.Clicked() {
-					d.toggleFavorites([]string{v.id})
-				}
-
-				delBtn := ui.ButtonBase(c.Key("drawer-del")).Size(28, 28).Radius(7).Center().
-					Label(d.tr("删除")).Tooltip(d.tr("删除"))
-				delCol := k.Color("text-secondary")
-				if delBtn.Hovered() {
-					delBtn.Background(k.Color("text-error-primary").Alpha(.1))
-					delCol = k.Color("text-error-primary")
-				}
-				delBtn.Children(func() { k.Icon(c, desktopkit.IconDelete, 13).TextColor(delCol) })
-				if delBtn.Clicked() {
-					d.requestDelete([]string{v.id})
-				}
-
-				closeBtn := ui.ButtonBase(c.Key("drawer-close")).Size(28, 28).Radius(7).Center().
-					Label(d.tr("关闭详情")).Tooltip(d.tr("关闭详情"))
-				closeCol := k.Color("text-secondary")
-				if closeBtn.Hovered() {
-					closeBtn.Background(k.Color("background-secondary-hover"))
-					closeCol = k.Color("text-primary")
-				}
-				closeBtn.Children(func() { k.Icon(c, desktopkit.IconDismiss, 14).TextColor(closeCol) })
-				if closeBtn.Clicked() {
-					d.inspector, d.detailOpen = false, false
-				}
-			})
+			d.renderHistoryDrawerActions(k, v, len(items), step)
 		})
 
-		// S1 Directional Micro-Slide body stage: outgoing shifts -16px*dir while incoming enters from +24px*dir.
-		ui.Box(c.Key("drawer-body-stage")).Grow(1).MinHeight(0).Clip().Children(func() {
-			if sw.prevEntry != nil && swP < 0.999 {
-				out := ui.Column(c.Key("body-out-"+sw.prevEntry.id)).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-					Translate(-16*sw.dir*outP, 0).Opacity(1 - outP).PassThrough().AccessHidden(true)
-				out.Children(func() {
-					renderBody("drawer-scroll-out-"+sw.prevEntry.id, sw.prevEntry, sw.prevIdx, false)
-				})
-			}
-			in := ui.Column(c.Key("body-in-" + v.id)).Absolute().Top(0).Left(0).Right(0).Bottom(0)
-			if swP < 0.999 {
-				in.Translate(24*sw.dir*(1-swP), 0).Opacity(swP)
-			}
-			in.Children(func() {
-				renderBody("drawer-scroll-"+v.id, v, curIdx, true)
-			})
-		})
+		d.renderHistoryDrawerBody(k, v, curIdx, len(items), border)
 
-		// Anchored floating pill dock (never jumps during card switches).
-		d.renderDetailActionDock(c.Key("drawer-dock"), k, v)
 	})
 }
 
-func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *entry) {
+func (d *viewState) renderHistoryDrawerTitle(k desktopkit.Kit, key string, item *entry, border style.Color) {
+	row := ui.Row().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0), style.Gap(8), style.Align(style.Center))
+	row.Children(func() {
+		if item.sourceAppName != "" {
+			if item.sourceAppIcon != nil {
+				ui.Image(func() ui.ImageSource { return item.sourceAppIcon }).Fit(ui.Contain).Key("app-icon").Style(style.Width(22), style.Height(22), style.Radius(5.5), style.NoShrink(true)).Role(ui.RoleImage).Label(item.sourceAppName)
+			} else {
+				ui.Box().Key("app-fallback").Style(style.Width(22), style.Height(22), style.Radius(5.5), style.Background(k.Color("background-secondary-default")), style.BorderWidth(1), style.BorderColor(border), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+					k.Icon(desktopkit.IconPackage, 13).Style(style.TextColor(k.Color("text-secondary")))
+				})
+			}
+			ui.Text(item.sourceAppName).Key("app-name").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+		} else {
+			ui.Text(desktopkit.SingleLineText(d.entryTitle(*item))).Key("entry-title").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(k.Color("text-primary")), style.SingleLine(true), style.MinWidth(0), style.Shrink(1))
+		}
+		k.KindBadge(desktopkit.KindBadgeProps{Kind: item.kind, Label: d.tr(kindName(item.kind)), Variant: desktopkit.KindPill}).Key("kind").Style(style.Shrink(0))
+	})
+}
+
+func (d *viewState) renderHistoryDrawerBody(k desktopkit.Kit, item *entry, idx, itemCount int, border style.Color) {
+	layer := k.Scroll().Key("drawer-scroll-" + item.id).Style(style.Grow(1)).Style(style.MinHeight(0))
+	desktopkit.ApplyStaleDimming(layer, func() bool {
+		d.viewRevision().Get()
+		return d.live.showForegroundLoading()
+	})
+	drawerHighlights := d.historyHighlightTerms(*item)
+	sourceName := d.historySourceName(*item)
+	layer.Children(func() {
+		ui.Column().Style(style.Padding(14, 18, 88)).Style(style.Gap(14)).Children(func() {
+			// Source and timestamp on the left, index counter on the right.
+			ui.Row().Key("sub-meta").Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
+				if icon := d.syncPluginImage(item.sourceBackendID); icon != nil {
+					ui.Image(func() ui.ImageSource { return icon }).Fit(ui.Contain).Key("source-icon").Style(style.Width(16), style.Height(16), style.NoShrink(true)).AccessHidden(true)
+				}
+				ui.Text(sourceName+" · "+d.displayDate(item.date)).Key("sub").
+					Style(style.FontSize(12), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.Grow(1), style.MinWidth(0))
+				if idx >= 0 && itemCount > 0 {
+					ui.Textf("%d / %d", idx+1, itemCount).Key("counter").
+						Style(style.FontSize(11.5), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.NoShrink(true))
+				}
+			})
+
+			d.renderHistoryEntryPreview(k, item, drawerHighlights, border, d.historyPreviewKind(*item), true)
+			d.renderHistoryDetailFacts(k, item, sourceName, k.DrawerInnerSurface(), border)
+			d.detailTags(k, item)
+			d.renderDeliverySection(k, item, true)
+		})
+	})
+}
+
+func (d *viewState) renderHistoryDrawerActions(k desktopkit.Kit, v *entry, itemCount int, step func(int)) {
+	// Trailing controls: compact ‹ › pager pill + Pin + Delete + Close.
+	ui.Row().Key("drawer-actions").Style(style.Gap(3), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		ui.Row().Key("pager").Style(style.Padding(2), style.Gap(1), style.Radius(7), style.Margin(0, 3, 0, 0), style.Background(k.Color("background-tertiary-default")), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			prev := ui.ButtonBase().Key("prev").Style(style.Width(24), style.Height(22), style.Radius(5), style.Align(style.Center), style.Justify(style.Center)).
+				Label(d.tr("上一条")).Tooltip(d.tr("上一条")).Disabled(itemCount <= 1)
+			prevCol := k.Color("text-secondary")
+			prev.Style(style.Hover(style.Background(k.Color("background-primary-default"))))
+			prev.Children(func() { k.Icon(desktopkit.IconBack, 13).Style(style.TextColor(prevCol)) })
+			prev.OnClick(func() {
+				step(-1)
+			})
+
+			next := ui.ButtonBase().Key("next").Style(style.Width(24), style.Height(22), style.Radius(5), style.Align(style.Center), style.Justify(style.Center)).
+				Label(d.tr("下一条")).Tooltip(d.tr("下一条")).Disabled(itemCount <= 1)
+			nextCol := k.Color("text-secondary")
+			next.Style(style.Hover(style.Background(k.Color("background-primary-default"))))
+			next.Children(func() { k.Icon(desktopkit.IconChevronRight, 13).Style(style.TextColor(nextCol)) })
+			next.OnClick(func() {
+				step(1)
+			})
+		})
+
+		busy := d.live.showBusy()
+		pinBtn := ui.ButtonBase().Key("drawer-pin").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).
+			Label(d.tr("切换收藏")).Tooltip(d.tr("切换收藏")).Disabled(busy)
+		pinCol := k.Color("text-secondary")
+		if v.pinned {
+			pinCol = k.Color("status-orange-text")
+		}
+		pinBtn.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
+		pinBtn.Children(func() { k.Icon(desktopkit.IconPin, 13).Style(style.TextColor(pinCol)) })
+		pinBtn.OnClick(func() {
+			d.toggleFavorites([]string{v.id})
+		})
+
+		delBtn := ui.ButtonBase().Key("drawer-del").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).
+			Label(d.tr("删除")).Tooltip(d.tr("删除"))
+		delCol := k.Color("text-secondary")
+		delBtn.Style(style.Hover(style.Background(k.Color("text-error-primary").Alpha(.1))))
+		delBtn.Children(func() { k.Icon(desktopkit.IconDelete, 13).Style(style.TextColor(delCol)) })
+		delBtn.OnClick(func() {
+			d.requestDelete([]string{v.id})
+		})
+
+		closeBtn := ui.ButtonBase().Key("drawer-close").Style(style.Width(28), style.Height(28), style.Radius(7), style.Align(style.Center), style.Justify(style.Center)).
+			Label(d.tr("关闭详情")).Tooltip(d.tr("关闭详情"))
+		closeCol := k.Color("text-secondary")
+		closeBtn.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
+		closeBtn.Children(func() { k.Icon(desktopkit.IconDismiss, 14).Style(style.TextColor(closeCol)) })
+		closeBtn.OnClick(func() {
+			d.inspector, d.detailOpen = false, false
+			d.publishView()
+		})
+	})
+}
+
+func (d *viewState) renderDetailActionDock(k desktopkit.Kit, v *entry) {
+	c := ui.Current()
 	if v == nil {
 		return
 	}
@@ -1782,23 +1598,43 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 		desktopkit.MenuEntry{ID: "delete", Label: d.tr("删除"), Icon: desktopkit.IconDelete, Destructive: true},
 	)
 
-	transfer := d.actionDockTransfer(v.id)
-
-	now := c.Now()
-	copied := d.dockCopiedID == v.id && now.Before(d.dockCopiedUntil)
-	if copied {
-		c.After(d.dockCopiedUntil.Sub(now) + 16*time.Millisecond)
-	}
+	revision := d.viewRevision()
+	copied := ui.NewSignal(false)
+	var cancelCopyExpiry func()
+	ui.Watch(func() time.Time {
+		revision.Get()
+		if d.dockCopiedID != v.id {
+			return time.Time{}
+		}
+		return d.dockCopiedUntil
+	}, func(expires, _ time.Time) {
+		if cancelCopyExpiry != nil {
+			cancelCopyExpiry()
+			cancelCopyExpiry = nil
+		}
+		remaining := expires.Sub(c.Now())
+		copied.Set(remaining > 0)
+		if remaining > 0 {
+			cancelCopyExpiry = c.After(remaining, func() { copied.Set(false) })
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancelCopyExpiry != nil {
+			cancelCopyExpiry()
+		}
+	})
+	picker := ui.NewSignal(d.dockPickerOpen)
+	ui.Watch(picker.Get, func(open, _ bool) { d.dockPickerOpen = open })
 	pinLabel := d.tr("收藏")
 	if v.pinned {
 		pinLabel = d.tr("取消收藏")
 	}
-	res := k.ActionDock(c, desktopkit.ActionDockProps{
+	k.ActionDock(desktopkit.ActionDockProps{
 		Floating:      true,
 		CopyLabel:     d.tr("复制"),
 		CopiedLabel:   d.tr("已复制"),
 		CopyShortcut:  "↩",
-		Copied:        copied,
+		ReadCopied:    copied.Get,
 		SendMenuLabel: d.tr("发送到…"),
 		QuickSendPref: d.tr("发给 "),
 		AllLabel:      d.tr("所有设备"),
@@ -1809,7 +1645,7 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 		LastTargetID:  d.lastSendTarget,
 		Targets:       targets,
 		SendDisabled:  sendBusy,
-		PickerOpen:    &d.dockPickerOpen,
+		PickerOpen:    picker,
 		ShowPin:       true,
 		Pinned:        v.pinned,
 		PinLabel:      pinLabel,
@@ -1818,8 +1654,18 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 		MoreIcon:      desktopkit.IconMore,
 		MoreItems:     moreItems,
 		MoreDisabled:  d.live.showBusy(),
-		Transfer:      transfer,
+		ReadTransfer: func() desktopkit.ActionDockTransfer {
+			revision.Get()
+			return d.actionDockTransfer(v.id)
+		},
+		OnAction: func(res desktopkit.ActionDockResult) {
+			d.handleHistoryDockAction(v.id, res)
+		},
 	})
+}
+
+func (d *viewState) handleHistoryDockAction(id string, res desktopkit.ActionDockResult) {
+	defer d.publishView()
 	if res.Copied {
 		d.useEntry()
 	}
@@ -1839,12 +1685,12 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 	switch {
 	case strings.HasPrefix(res.MoreCommand, "action:"):
 		if !d.live.busy {
-			d.runHistoryAction(v.id, strings.TrimPrefix(res.MoreCommand, "action:"))
+			d.runHistoryAction(id, strings.TrimPrefix(res.MoreCommand, "action:"))
 		}
 	case res.MoreCommand == "tags":
 		d.tagsOpen = true
 	case res.MoreCommand == "delete":
-		d.requestDelete([]string{v.id})
+		d.requestDelete([]string{id})
 	}
 }
 

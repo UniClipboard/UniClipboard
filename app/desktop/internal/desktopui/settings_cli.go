@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cliinstall"
@@ -84,6 +85,7 @@ func (d *viewState) refreshCLIInstall(now, manualAt time.Time) {
 	if s.loading {
 		if !manualAt.IsZero() && s.manualReadAt.IsZero() {
 			s.manualReadAt = manualAt
+			d.publishView()
 		}
 		return
 	}
@@ -126,6 +128,9 @@ func (d *viewState) refreshCLIInstall(now, manualAt time.Time) {
 		case <-l.ctx.Done():
 		}
 	}()
+	if !manualAt.IsZero() {
+		d.publishView()
+	}
 }
 
 func (d *viewState) mutateCLIInstall(now time.Time, remove bool) {
@@ -184,9 +189,17 @@ func (d *viewState) mutateCLIInstall(now time.Time, remove bool) {
 		case <-l.ctx.Done():
 		}
 	}()
+	d.publishView()
 }
 
-func (d *viewState) cliInstallSettingsGroup(c *ui.Context, k desktopkit.Kit) {
+type cliInstallRowState struct {
+	description                                    string
+	managed, unavailable                           bool
+	initialBusy, hostBusy, installBusy, removeBusy bool
+}
+
+func (d *viewState) cliInstallSettingsGroup(k desktopkit.Kit) {
+	c := ui.Current()
 	s := &d.cli
 	if s.read == nil {
 		return
@@ -244,21 +257,25 @@ func (d *viewState) cliInstallSettingsGroup(c *ui.Context, k desktopkit.Kit) {
 		pillTone = desktopkit.StatusNeutral
 	}
 
-	showPill := s.loaded || delayedActionBusy(c, now, s.firstReadAt, s.loading)
-	initialBusy := delayedActionBusy(c, now, s.firstReadAt, !s.loaded && s.loading)
-	refreshBusy := delayedActionBusy(c, now, s.manualReadAt, s.loading)
-	installBusy := delayedActionBusy(c, now, s.mutatingAt, s.mutating && s.mutatingKind == "install")
-	removeBusy := delayedActionBusy(c, now, s.mutatingAt, s.mutating && s.mutatingKind == "remove")
+	showPill := s.loaded || d.delayedActionBusy(now, s.firstReadAt, s.loading)
+	initialBusy := d.delayedActionBusy(now, s.firstReadAt, !s.loaded && s.loading)
+	refreshBusy := d.delayedActionBusy(now, s.manualReadAt, s.loading)
+	installBusy := d.delayedActionBusy(now, s.mutatingAt, s.mutating && s.mutatingKind == "install")
+	removeBusy := d.delayedActionBusy(now, s.mutatingAt, s.mutating && s.mutatingKind == "remove")
 	hostBusy := l.showBusy()
+	controls := cliInstallRowState{
+		description: desc, managed: isManaged, unavailable: installUnavailable,
+		initialBusy: initialBusy, hostBusy: hostBusy, installBusy: installBusy, removeBusy: removeBusy,
+	}
 
-	k.SettingsGroup(c.Key("cli-install"), desktopkit.SettingsGroupProps{
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:  d.tr("命令行工具"),
 		Footer: footer,
 		Trailing: func() {
 			if showPill {
-				settingsPill(c.Key("status-pill"), k, pillLabel, pillTone, true, false)
+				settingsPill(k, pillLabel, pillTone, true, false)
 			}
-			if k.Button(c.Key("refresh"), d.tr("刷新"), desktopkit.ButtonProps{
+			k.Button(d.tr("刷新"), desktopkit.ButtonProps{
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
@@ -266,74 +283,94 @@ func (d *viewState) cliInstallSettingsGroup(c *ui.Context, k desktopkit.Kit) {
 				Tooltip:  d.tr("刷新命令行状态"),
 				Disabled: hostBusy,
 				Busy:     refreshBusy,
-			}).Clicked() {
-				d.refreshCLIInstall(now, now)
-			}
+			}).Key("refresh").OnClick(func() {
+				clickTime := c.Now()
+				d.refreshCLIInstall(clickTime, clickTime)
+			})
 		},
 	}, func() {
-		k.SettingsRow(c.Key("cli-commands"), desktopkit.SettingsRowProps{
-			Label:       d.tr("安装 unic 到本机 bin 目录"),
-			Description: desc,
-			Dim:         installUnavailable && !s.status.Installed,
-		}, nil, func() {
-			showRemove := s.loaded && !isManaged && (s.status.Complete || s.status.Installed)
-			showInstall := !s.loaded || !s.status.Complete || installUnavailable
-			if showRemove {
-				if k.Button(c.Key("remove"), d.tr("移除"), desktopkit.ButtonProps{
-					Size:     desktopkit.SizeSmall,
-					Disabled: s.remove == nil || initialBusy || hostBusy,
-					Busy:     removeBusy,
-				}).Clicked() {
-					d.mutateCLIInstall(now, true)
-				}
-			}
-			if showInstall {
-				if k.Button(c.Key("install"), d.tr("安装"), desktopkit.ButtonProps{
-					Variant:  desktopkit.Primary,
-					Size:     desktopkit.SizeSmall,
-					Label:    d.tr("安装 unic 到本机 bin 目录"),
-					Tooltip:  d.tr("安装 unic 到本机 bin 目录"),
-					Disabled: installUnavailable || s.install == nil || initialBusy || hostBusy,
-					Busy:     installBusy,
-				}).Clicked() {
-					d.mutateCLIInstall(now, false)
-				}
-			}
-		})
+		d.cliInstallCommandRow(k, c, controls)
 
-		if s.loaded && isConflict {
-			detail := cliProblemDetail(s.err)
-			if detail == "" {
-				detail = binPath
-			}
-			settingsFooterBar(c.Key("conflict-note"), k, fmt.Sprintf(d.tr("已保留现有命令：%s。解决冲突后，可刷新状态并重新安装。"), detail), true, nil)
-		} else if s.loaded && isMacTemp {
-			settingsNoteRow(c.Key("macos-temp-note"), k, d.tr("当前正在临时磁盘映像或系统隔离位置运行 Unic。请先将 Unic 移动到“应用程序”文件夹后再安装命令行工具。"))
-		} else if s.loaded && (isManaged || isMissing || s.writeFailed) {
-			guidance := d.tr("无法写入用户命令行目录或 PATH，请检查目录权限后重试，或改用 npm 全局安装：")
-			if isManaged {
-				guidance = fmt.Sprintf(d.tr("当前通过 %s 运行，沙箱或只读包环境无法自动写入用户命令行目录。你仍可通过 npm 全局安装："), cliProblemDetail(s.err))
-			} else if isMissing {
-				guidance = d.tr("当前构建未包含随附的 unic / unicd 可执行文件。可通过 npm 全局安装：")
-			}
-			ui.Column(c.Key("npm-fallback")).Padding(10, 16).Gap(8).Background(k.SubtleCardSurface()).MinWidth(0).Children(func() {
-				ui.Row(c.Key("note")).Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
-					k.Icon(c.Key("icon"), desktopkit.IconInfo, 14).TextColor(k.Color("text-secondary")).Shrink(0)
-					ui.Text(c.Key("text"), guidance).FontSize(12).TextColor(k.Color("text-secondary")).Grow(1).MinWidth(0)
-				})
-				ui.Row(c.Key("cmd-box")).FillWidth().Padding(8, 10).Gap(8).AlignItems(ui.Center).Radius(8).
-					Background(k.CardSurface()).Border(1, k.Color("border-button-default")).Children(func() {
-					k.Text(c.Key("cmd"), npmCLICommand, desktopkit.TextProps{Role: desktopkit.RoleCaption, Monospace: true}).Grow(1).MinWidth(0)
-					copyLabel := d.tr("复制命令")
-					if s.copiedFallback {
-						copyLabel = d.tr("已复制")
-					}
-					if k.Button(c.Key("copy-cmd"), copyLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Clicked() {
-						d.copyAboutText(npmCLICommand)
-						s.copiedFallback = true
-					}
-				})
+		d.cliInstallGuidance(k, binPath, isConflict, isMacTemp, isManaged, isMissing)
+	}).Key("cli-install")
+}
+
+func (d *viewState) cliInstallCommandRow(k desktopkit.Kit, c *ui.Context, controls cliInstallRowState) {
+	s := &d.cli
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("安装 unic 到本机 bin 目录"),
+		Description: controls.description,
+		Dim:         controls.unavailable && !s.status.Installed,
+	}, nil, func() {
+		showRemove := s.loaded && !controls.managed && (s.status.Complete || s.status.Installed)
+		showInstall := !s.loaded || !s.status.Complete || controls.unavailable
+		if showRemove {
+			k.Button(d.tr("移除"), desktopkit.ButtonProps{
+				Size:     desktopkit.SizeSmall,
+				Disabled: s.remove == nil || controls.initialBusy || controls.hostBusy,
+				Busy:     controls.removeBusy,
+			}).Key("remove").OnClick(func() {
+				d.mutateCLIInstall(c.Now(), true)
 			})
 		}
+		if showInstall {
+			k.Button(d.tr("安装"), desktopkit.ButtonProps{
+				Variant:  desktopkit.Primary,
+				Size:     desktopkit.SizeSmall,
+				Label:    d.tr("安装 unic 到本机 bin 目录"),
+				Tooltip:  d.tr("安装 unic 到本机 bin 目录"),
+				Disabled: controls.unavailable || s.install == nil || controls.initialBusy || controls.hostBusy,
+				Busy:     controls.installBusy,
+			}).Key("install").OnClick(func() {
+				d.mutateCLIInstall(c.Now(), false)
+			})
+		}
+	}).Key("cli-commands")
+}
+
+func (d *viewState) cliInstallGuidance(k desktopkit.Kit, binPath string, isConflict, isMacTemp, isManaged, isMissing bool) {
+	s := &d.cli
+	if s.loaded && isConflict {
+		detail := cliProblemDetail(s.err)
+		if detail == "" {
+			detail = binPath
+		}
+
+		settingsFooterBar(k, fmt.Sprintf(d.tr("已保留现有命令：%s。解决冲突后，可刷新状态并重新安装。"), detail), true, nil)
+	} else if s.loaded && isMacTemp {
+		settingsNoteRow(k, d.tr("当前正在临时磁盘映像或系统隔离位置运行 Unic。请先将 Unic 移动到“应用程序”文件夹后再安装命令行工具。"))
+	} else if s.loaded && (isManaged || isMissing || s.writeFailed) {
+		guidance := d.tr("无法写入用户命令行目录或 PATH，请检查目录权限后重试，或改用 npm 全局安装：")
+		if isManaged {
+			guidance = fmt.Sprintf(d.tr("当前通过 %s 运行，沙箱或只读包环境无法自动写入用户命令行目录。你仍可通过 npm 全局安装："), cliProblemDetail(s.err))
+		} else if isMissing {
+			guidance = d.tr("当前构建未包含随附的 unic / unicd 可执行文件。可通过 npm 全局安装：")
+		}
+
+		d.cliNPMFallback(k, guidance)
+	}
+}
+
+func (d *viewState) cliNPMFallback(k desktopkit.Kit, guidance string) {
+	s := &d.cli
+	ui.Column().Key("npm-fallback").Style(style.Padding(10, 16), style.Gap(8), style.Background(k.SubtleCardSurface()), style.MinWidth(0)).Children(func() {
+		ui.Row().Key("note").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			k.Icon(desktopkit.IconInfo, 14).Key("icon").Style(style.TextColor(k.Color("text-secondary"))).Style(style.Shrink(0))
+
+			ui.Text(guidance).Key("text").Style(style.FontSize(12), style.TextColor(k.Color("text-secondary")), style.Grow(1), style.MinWidth(0))
+		})
+
+		ui.Row().Key("cmd-box").Style(style.Width(style.Fill), style.Padding(8, 10), style.Gap(8), style.Align(style.Center), style.Radius(8), style.Background(k.CardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).Children(func() {
+			k.Text(npmCLICommand, desktopkit.TextProps{Role: desktopkit.RoleCaption, Monospace: true}).Key("cmd").Style(style.Grow(1)).Style(style.MinWidth(0))
+			copyLabel := d.tr("复制命令")
+			if s.copiedFallback {
+				copyLabel = d.tr("已复制")
+			}
+			k.Button(copyLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Key("copy-cmd").OnClick(func() {
+				defer d.publishView()
+				d.copyAboutText(npmCLICommand)
+				s.copiedFallback = true
+			})
+		})
 	})
 }

@@ -1,13 +1,14 @@
 package desktopui
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 // settingsPill renders a compact semantic capsule badge (matching prototype/settings.html .pill).
-func settingsPill(c *ui.Context, k desktopkit.Kit, text string, tone desktopkit.StatusTone, dot, mono bool) ui.Element {
+func settingsPill(k desktopkit.Kit, text string, tone desktopkit.StatusTone, dot, mono bool) {
 	bg, fg, dotCol := k.Color("background-tertiary-default"), k.Color("text-secondary"), k.Color("text-tertiary")
 	switch tone {
 	case desktopkit.StatusPositive:
@@ -23,58 +24,89 @@ func settingsPill(c *ui.Context, k desktopkit.Kit, text string, tone desktopkit.
 		bg, fg = k.Color("background-tertiary-error"), k.Color("text-error-primary")
 		dotCol = k.Color("text-error-primary")
 	}
-	return ui.Row(c).Height(21).Padding(0, 8).Radius(11).AlignItems(ui.Center).Gap(5).Shrink(0).Background(bg).Children(func() {
+
+	ui.Row().Style(s.Height(21), s.Padding(0, 8), s.Radius(11), s.Align(s.Center), s.Gap(5), s.NoShrink(true), s.Background(bg)).Children(func() {
 		if dot {
-			ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Shrink(0).Background(dotCol).AccessHidden(true)
+			ui.Box().Key("dot").Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true), s.Background(dotCol)).AccessHidden(true)
 		}
-		t := ui.Text(c.Key("text"), text).FontSize(11).FontWeight(600).TextColor(fg).SingleLine()
+
+		t := ui.Text(text).Key("text").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg), s.SingleLine(true))
 		if mono {
-			t.Font("monospace")
+			t.Style(s.Font("monospace"))
 		}
 	})
 }
 
 // settingsNoteRow renders a quiet, non-alarming contextual note inside a
 // SettingsGroup card (used only for static explanatory notes, never errors or warnings).
-func settingsNoteRow(c *ui.Context, k desktopkit.Kit, text string) ui.Element {
+func settingsNoteRow(k desktopkit.Kit, text string) {
 	fg := k.Color("text-secondary")
-	return ui.Row(c).Padding(9, 16).Gap(8).AlignItems(ui.Center).Background(k.SubtleCardSurface()).MinWidth(0).Children(func() {
-		k.Icon(c.Key("icon"), desktopkit.IconInfo, 14).TextColor(fg).Shrink(0)
-		ui.Text(c.Key("text"), text).FontSize(12).TextColor(fg).Grow(1).MinWidth(0)
+
+	ui.Row().Style(s.Padding(9, 16), s.Gap(8), s.Align(s.Center), s.Background(k.SubtleCardSurface()), s.MinWidth(0)).Children(func() {
+		k.Icon(desktopkit.IconInfo, 14).Key("icon").Style(s.TextColor(fg)).Style(s.Shrink(0))
+
+		ui.Text(text).Key("text").Style(s.FontSize(12), s.TextColor(fg), s.Grow(1), s.MinWidth(0))
 	})
 }
 
 // subtleInfoCard renders a quiet contextual card for static documentation notes
 // (such as plugin privacy details or package-manager update ownership).
-func subtleInfoCard(c *ui.Context, k desktopkit.Kit, title, text string) ui.Element {
+func subtleInfoCard(k desktopkit.Kit, title, text string) {
 	fg := k.Color("text-secondary")
-	return ui.Row(c).Padding(10, 14).Radius(12).Gap(10).AlignItems(ui.Start).
-		Background(k.SubtleCardSurface()).Border(1, k.Color("separator-border")).MinWidth(0).Children(func() {
-		k.Icon(c.Key("icon"), desktopkit.IconInfo, 15).TextColor(fg).Margin(2, 0, 0).Shrink(0)
-		ui.Column(c.Key("body")).Grow(1).MinWidth(0).Gap(2).Children(func() {
+
+	ui.Row().Style(s.Padding(10, 14), s.Radius(12), s.Gap(10), s.Align(s.Start), s.Background(k.SubtleCardSurface()), s.BorderWidth(1), s.BorderColor(k.Color("separator-border")), s.MinWidth(0)).Children(func() {
+		k.Icon(desktopkit.IconInfo, 15).Key("icon").Style(s.TextColor(fg)).Style(s.Margin(2, 0, 0)).Style(s.Shrink(0))
+		ui.Column().Key("body").Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			if title != "" {
-				k.Text(c.Key("title"), title, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true})
+				k.Text(title, desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true}).Key("title")
 			}
 			if text != "" {
-				k.Text(c.Key("text"), text, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+				k.Text(text, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("text")
 			}
 		})
 	})
 }
 
 // settingsFooterBar renders a subtly tinted padded footer action bar inside a SettingsGroup (.s-foot-bar).
-func settingsFooterBar(c *ui.Context, k desktopkit.Kit, message string, warn bool, actions func()) ui.Element {
+func settingsFooterBar(k desktopkit.Kit, message string, warn bool, actions func()) {
 	msgColor := k.Color("text-secondary")
 	if warn {
 		msgColor = k.Color("status-yellow-text")
 	}
-	return ui.Row(c).Wrap().Padding(10, 16).GapX(12).GapY(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		Background(k.SubtleCardSurface()).MinWidth(0).Children(func() {
+
+	ui.Row().Style(s.Wrap(true), s.Padding(10, 16), s.GapX(12), s.GapY(8), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Background(k.SubtleCardSurface()), s.MinWidth(0)).Children(func() {
 		if message != "" {
-			ui.Text(c.Key("msg"), message).FontSize(12).TextColor(msgColor).Basis(180).Grow(1).MinWidth(0)
+			ui.Text(message).Key("msg").Style(s.FontSize(12), s.TextColor(msgColor), s.Basis(180), s.Grow(1), s.MinWidth(0))
 		}
+
 		if actions != nil {
-			ui.Row(c.Key("actions")).Wrap().Gap(8).AlignItems(ui.Center).Justify(ui.End).Shrink(0).Children(actions)
+			ui.Row().Key("actions").Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Justify(s.End), s.NoShrink(true)).Children(actions)
 		}
 	})
+}
+
+// settingsValue invokes onChange after a retained control changes its value.
+func settingsValue[T comparable](initial T, onChange func(T)) *ui.Signal[T] {
+	value := ui.NewSignal(initial)
+	previous := initial
+	ui.Watch(value.Get, func(next, _ T) {
+		if next != previous {
+			previous = next
+			onChange(next)
+		}
+	})
+	return value
+}
+
+// settingsDraft keeps a text field's draft in a signal while its editor is mounted.
+func settingsDraft(value *string, props desktopkit.TextFieldProps) desktopkit.TextFieldProps {
+	props.Value = ui.NewSignal(*value)
+	edit := props.OnEdit
+	props.OnEdit = func(text string) {
+		*value = text
+		if edit != nil {
+			edit(text)
+		}
+	}
+	return props
 }

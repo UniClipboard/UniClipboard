@@ -41,7 +41,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			data := fixtures.Desktop(theme)
 			data.Entries, data.Status.Peers = nil, nil
 			d := openFixtureDesktop(t, "history", data).d
-			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
@@ -71,7 +71,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		data := fixtures.Desktop("light")
 		data.Entries = nil
 		d := openFixtureDesktop(t, "history", data).d
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: false})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: false})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
@@ -94,7 +94,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		data.Status.Peers = append(data.Status.Peers, api.PeerStatus{ID: "mba-empty", Name: "MacBook Air"})
 		d := openFixtureDesktop(t, "history", data).d
 		d.nav.Value = "pinned"
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: false})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: false})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		settleFixtureHistory(t, tt, d)
@@ -125,8 +125,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		}
 
 		// Tag empty
-		d.nav.Value = "tag:归档"
+		d.nav.SetValue("tag:归档")
 		d.tag = "归档"
+		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
 		if !tt.HasText("“归档” 标签下还没有内容") {
@@ -135,9 +136,10 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		saveEmptyShot(t, tt, "04-empty-tag-light")
 
 		// Device empty (offline)
-		d.nav.Value = "device:mba-empty"
+		d.nav.SetValue("device:mba-empty")
 		d.source = "mba-empty"
 		d.tag = ""
+		d.applyLive()
 		tt.SetDark(false)
 		settleFixtureHistory(t, tt, d)
 		if !tt.HasText("还没有来自 MacBook Air 的历史") {
@@ -156,7 +158,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			d.search.last = d.query
 			d.search.initialized = true
 
-			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
@@ -192,7 +194,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		d.search.last = d.query
 		d.search.initialized = true
 
-		tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: true})
 		tt.SetScale(2)
 		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
@@ -203,6 +205,9 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 		saveEmptyShot(t, tt, "07-search-keyword-dark")
 
 		// Pressing Escape clears the search and restores items.
+		if err := tt.Focus("搜索历史"); err != nil {
+			t.Fatal(err)
+		}
 		tt.Key(0, ui.KeyEscape)
 		settleFixtureHistory(t, tt, d)
 		if d.query != "" || len(d.filtered()) == 0 {
@@ -213,7 +218,7 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 	t.Run("populated-toolbar-visual", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			d := newFixtureDesktop(t, "history", theme)
-			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
+			tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: theme == "dark"})
 			tt.SetScale(2)
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			saveEmptyShot(t, tt, "08-populated-toolbar-"+theme)
@@ -231,7 +236,7 @@ func TestHistoryPaneOmitsWarningBanner(t *testing.T) {
 	l.readError = "无法完成搜索。请稍后重试。"
 	d.live = l
 
-	tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{Dark: false})
+	tt := ui.NewTesterWith(func() { d.view() }, 1120, 688, ui.TesterOptions{Dark: false})
 	if tt.HasText(l.message) {
 		t.Fatalf("unexpected warning banner for live.message in history pane: %v", tt.Texts())
 	}

@@ -64,10 +64,10 @@ jobs:
           nix build --print-build-logs .#uniclipboard -o result-desktop
           ./result-desktop/bin/uniclipboard --version --json
           ./result-desktop/lib/uniclipboard/unic-desktop --version --json
-          readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'gtk+3'
+          readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'gtk4'
           readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'libxkbcommon'
-          readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'gtk-layer-shell'
-          grep -Fq 'gtk-layer-shell' ./result-desktop/bin/uniclipboard
+          readelf -d ./result-desktop/lib/uniclipboard/unic-desktop | grep -E 'RUNPATH|RPATH' | grep -q 'gtk4-layer-shell'
+          grep -Fq 'gtk4-layer-shell' ./result-desktop/bin/uniclipboard
           test -x ./result-desktop/lib/uniclipboard/unic-desktop
           test -x ./result-desktop/lib/uniclipboard/unic
           test -x ./result-desktop/lib/uniclipboard/unicd

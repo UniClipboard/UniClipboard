@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"sync"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
@@ -89,16 +90,16 @@ func trayIconOptionLabel(id string) string {
 // liveAppearanceContent edits only the caller's configuration snapshot. The
 // existing revision-checked save path owns persistence; the Desktop host owns
 // application to every native window through mygo's shared theme source.
-func (d *viewState) liveAppearanceContent(c *ui.Context, k desktopkit.Kit, cfg *config.Config) bool {
-	changed := false
+func (d *viewState) liveAppearanceContent(k desktopkit.Kit, cfg *config.Config, save func()) {
 	busy := d.live.showBusy()
 	logicBusy := d.live.busy
 
 	// 1. Visual Color Mode cards (matching prototype/settings.html).
-	k.SettingsGroup(c.Key("appearance"), desktopkit.SettingsGroupProps{
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("颜色模式"),
 		Trailing: func() {
-			settingsPill(c.Key("live-pill"), k, d.tr("实时生效 · 同步全角色"), desktopkit.StatusInfo, false, false)
+			settingsPill(k, d.tr("实时生效 · 同步全角色"), desktopkit.StatusInfo, false, false)
 		},
 		Footer: d.tr("同步应用到主窗口、首次引导与快捷面板，无需重启。"),
 	}, func() {
@@ -107,262 +108,279 @@ func (d *viewState) liveAppearanceContent(c *ui.Context, k desktopkit.Kit, cfg *
 			{"light", "浅色", "始终使用明亮界面"},
 			{"dark", "深色", "始终使用低眩光深色"},
 		}
-		ui.Row(c.Key("theme-grid")).Wrap().Padding(14, 16).Gap(12).MinWidth(0).Children(func() {
+		ui.Row().Key("theme-grid").Style(s.Wrap(true), s.Padding(14, 16), s.Gap(12), s.MinWidth(0)).Children(func() {
 			for _, m := range modes {
 				selected := cfg.Desktop.ColorMode == m.id
-				card := ui.ButtonBase(c.Key("mode-" + m.id)).
+				card := ui.ButtonBase().Key("mode-"+m.id).
 					Label(d.tr(m.name)).
 					Selected(selected).
 					Disabled(busy).
-					Basis(170).Grow(1).MinWidth(150).
-					Padding(10).Radius(11).
+					Style(s.Basis(170), s.Grow(1), s.MinWidth(150), s.Padding(10), s.Radius(11)).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 				bg := k.SubtleCardSurface()
 				borderCol := k.Color("border-button-default")
 				const borderW = 1
+
 				if selected {
 					bg = k.Color("accent-50")
 					borderCol = k.Color("accent-500")
-				} else if card.Hovered() && !busy {
-					borderCol = k.Color("border-button-hover")
 				}
-				card.Background(bg).Border(borderW, borderCol)
+
+				card.Style(s.Background(bg), s.BorderWidth(borderW), s.BorderColor(borderCol))
+				if !selected && !busy {
+					card.Style(s.Hover(s.BorderColor(k.Color("border-button-hover"))))
+				}
 				card.Children(func() {
-					ui.Column(c.Key("inner")).FillWidth().Gap(9).MinWidth(0).Children(func() {
-						themeMiniPreview(c.Key("preview"), m.id)
-						ui.Row(c.Key("meta")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(6).Padding(0, 2).MinWidth(0).Children(func() {
-							ui.Column(c.Key("labels")).Grow(1).MinWidth(0).Gap(1).Children(func() {
-								k.Text(c.Key("name"), d.tr(m.name), desktopkit.TextProps{Emphasized: true, Truncate: true})
-								k.Text(c.Key("sub"), d.tr(m.sub), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true})
+					ui.Column().Key("inner").Style(s.Width(s.Fill), s.Gap(9), s.MinWidth(0)).Children(func() {
+						themeMiniPreview(m.id)
+						ui.Row().Key("meta").Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(6), s.Padding(0, 2), s.MinWidth(0)).Children(func() {
+							ui.Column().Key("labels").Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+								k.Text(d.tr(m.name), desktopkit.TextProps{Emphasized: true, Truncate: true}).Key("name")
+								k.Text(d.tr(m.sub), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("sub")
 							})
-							check := ui.Row(c.Key("check")).Size(18, 18).Radius(9).Center().Shrink(0).AccessHidden(true)
+							check := ui.Row().Key("check").Style(s.Width(18), s.Height(18), s.Radius(9), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).AccessHidden(true)
+
 							if selected {
-								check.Background(k.Color("accent-500"))
+								check.Style(s.Background(k.Color("accent-500")))
 								check.Children(func() {
-									ui.Text(c.Key("mark"), "✓").FontSize(11).FontWeight(700).TextColor(k.Color("text-white"))
+									ui.Text("✓").Key("mark").Style(s.FontSize(11), s.FontWeight(700), s.TextColor(k.Color("text-white")))
 								})
 							} else {
-								check.Border(1.5, k.Color("border-button-default"))
+								check.Style(s.BorderWidth(1.5), s.BorderColor(k.Color("border-button-default")))
 							}
 						})
 					})
 				})
-				if card.Clicked() && !logicBusy && !selected {
+
+				card.OnClick(func() {
+					if logicBusy || selected {
+						return
+					}
+					defer d.publishView()
 					cfg.Desktop.ColorMode = m.id
-					changed = true
-				}
+					save()
+				})
 			}
 		})
-	})
+	}).Key("appearance")
 
 	// 2. Tray icon visual grid section.
-	if d.trayIconPicker(c, k, &cfg.Desktop.TrayIcon, busy, logicBusy) {
-		changed = true
-	}
+	d.trayIconPicker(k, &cfg.Desktop.TrayIcon, busy, logicBusy, save)
 
-	// 3. Window section.
-	k.SettingsGroup(c.Key("window-group"), desktopkit.SettingsGroupProps{Title: d.tr("窗口")}, func() {
+	d.windowFrameSettings(k, cfg, busy, logicBusy, save)
+}
+
+func (d *viewState) windowFrameSettings(k desktopkit.Kit, cfg *config.Config, busy, logicBusy bool, save func()) {
+	k.SettingsGroup(desktopkit.SettingsGroupProps{Title: d.tr("窗口")}, func() {
 		framePending := d.windowFrame != nil && *d.windowFrame != cfg.Desktop.SystemWindowFrame
 		var extra func()
 		if framePending {
 			extra = func() {
-				settingsPill(c.Key("restart-pill"), k, d.tr("需重开窗口"), desktopkit.StatusWarning, false, false)
+				settingsPill(k, d.tr("需重开窗口"), desktopkit.StatusWarning, false, false)
 			}
 		}
-		k.SettingsRow(c.Key("system-window-frame"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("使用系统原生边框"),
 			Description: d.tr("关闭并重新打开主窗口后生效。"),
 		}, extra, func() {
-			if k.Switch(c, &cfg.Desktop.SystemWindowFrame, desktopkit.SwitchProps{
+			k.Switch(settingsValue(cfg.Desktop.SystemWindowFrame, func(next bool) {
+				if logicBusy {
+					return
+				}
+				cfg.Desktop.SystemWindowFrame = next
+				save()
+			}), desktopkit.SwitchProps{
 				Label:    d.tr("使用系统原生边框"),
 				Disabled: busy,
-			}).Changed() && !logicBusy {
-				changed = true
-			}
-		})
-	})
+			})
+		}).Key("system-window-frame")
+	}).Key("window-group")
 
-	return changed
 }
 
-func (d *viewState) trayIconActivePill(c *ui.Context, k desktopkit.Kit, active string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(4, 10).Radius(999).
-		Background(k.SubtleCardSurface()).Border(1, k.Color("border-button-default")).Shrink(0).AccessHidden(true).Children(func() {
+func (d *viewState) trayIconActivePill(k desktopkit.Kit, active string) {
+	ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Padding(4, 10), s.Radius(999), s.Background(k.SubtleCardSurface()), s.BorderWidth(1), s.BorderColor(k.Color("border-button-default")), s.NoShrink(true)).AccessHidden(true).Children(func() {
 		if src := trayIconPreviewSource(active, k.Dark); src != nil {
 			sz := float32(15)
 			if active == "glyph" {
 				sz = 13
 			}
-			ui.Image(c.Key("img"), src).Size(sz, sz).Fit(ui.Contain)
+			ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Key("img").Style(s.Width(sz), s.Height(sz))
 		}
-		k.Text(c.Key("name"), d.tr(trayIconOptionLabel(active)), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true})
+
+		k.Text(d.tr(trayIconOptionLabel(active)), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).Key("name")
 	})
 }
 
 // trayIconPicker renders the tray icon group in Appearance.
-func (d *viewState) trayIconPicker(c *ui.Context, k desktopkit.Kit, current *string, busy, logicBusy bool) bool {
+func (d *viewState) trayIconPicker(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
 	active := *current
 	if !config.IsValidTrayIcon(active) {
 		active = config.DefaultTrayIcon
 	}
-	changed := false
-	k.SettingsGroup(c.Key("tray-icon-group"), desktopkit.SettingsGroupProps{
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("托盘图标"),
 		Trailing: func() {
-			d.trayIconActivePill(c.Key("active-pill"), k, active)
+			d.trayIconActivePill(k, active)
 		},
 		Footer: d.tr("更改后立即生效，无需重启。"),
 	}, func() {
-		if d.trayIconGrid(c.Key("tray-icon"), k, current, busy, logicBusy) {
-			changed = true
-		}
-	})
-	return changed
+		d.trayIconGrid(k, current, busy, logicBusy, save)
+	}).Key("tray-icon-group")
 }
 
 // trayIconGrid renders the padded 10-item tray icon grid directly inside its own SettingsGroup.
-func (d *viewState) trayIconGrid(c *ui.Context, k desktopkit.Kit, current *string, busy, logicBusy bool) bool {
-	changed := false
-	ui.Box(c).FillWidth().Padding(14, 16).MinWidth(0).Children(func() {
-		if d.trayIconGridItems(c.Key("grid"), k, current, busy, logicBusy) {
-			changed = true
-		}
+func (d *viewState) trayIconGrid(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
+	ui.Box().Style(s.Width(s.Fill), s.Padding(14, 16), s.MinWidth(0)).Children(func() {
+		d.trayIconGridItems(k, current, busy, logicBusy, save)
 	})
-	return changed
 }
 
 // trayIconGridItems renders the responsive pixel-cat grid.
-func (d *viewState) trayIconGridItems(c *ui.Context, k desktopkit.Kit, current *string, busy, logicBusy bool) bool {
-	changed := false
+func (d *viewState) trayIconGridItems(k desktopkit.Kit, current *string, busy, logicBusy bool, save func()) {
 	active := *current
 	if !config.IsValidTrayIcon(active) {
 		active = config.DefaultTrayIcon
 	}
-	ui.Row(c).Wrap().Gap(8).MinWidth(0).Children(func() {
+	ui.Row().Style(s.Wrap(true), s.Gap(8), s.MinWidth(0)).Children(func() {
+
 		for _, opt := range trayIconOptions {
-			selected := active == opt.id
-			tile := ui.ButtonBase(c.Key("opt-"+opt.id)).
-				Role(ui.RoleToggleButton).
-				Label(d.tr(opt.label)).
-				Checked(selected).
-				Selected(selected).
-				Disabled(busy).
-				Basis(116).Grow(1).MinWidth(104).
-				Padding(10, 8, 9, 8).Radius(10).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-
-			bg := k.SubtleCardSurface()
-			borderCol := k.Color("border-button-default")
-			const borderW = 1
-			if selected {
-				if k.Dark {
-					bg = k.SubtleCardSurface().MixOklab(k.Color("accent-500"), .16)
-				} else {
-					bg = k.Color("accent-50")
-				}
-				borderCol = k.Color("accent-500")
-			} else if tile.Hovered() && !busy {
-				borderCol = k.Color("border-button-hover")
-			}
-			tile.Background(bg).Border(borderW, borderCol)
-
-			stageBg := k.Color("background-primary-default")
-			if k.Dark {
-				stageBg = k.Color("background-secondary-default")
-			}
-			stageBorder := k.Color("border-button-default")
-			if selected {
-				stageBorder = stageBg.MixOklab(k.Color("accent-500"), .35)
-			}
-
-			tile.Children(func() {
-				ui.Column(c.Key("inner")).FillWidth().AlignItems(ui.Center).Gap(7).MinWidth(0).AccessHidden(true).Children(func() {
-					ui.Row(c.Key("stage")).Size(44, 44).Radius(10).Center().Background(stageBg).Border(1, stageBorder).Children(func() {
-						if src := trayIconPreviewSource(opt.id, k.Dark); src != nil {
-							sz := float32(30)
-							if opt.id == "glyph" {
-								sz = 22
-							}
-							ui.Image(c.Key("img"), src).Size(sz, sz).Fit(ui.Contain)
-						}
-					})
-					ui.Row(c.Key("meta")).AlignItems(ui.Center).Justify(ui.Center).Gap(4).MinWidth(0).Children(func() {
-						if selected {
-							ui.Row(c.Key("check")).Size(13, 13).Radius(7).Center().Shrink(0).Background(k.Color("accent-500")).Children(func() {
-								ui.Text(c.Key("mark"), "✓").FontSize(8.5).FontWeight(700).TextColor(k.Color("text-white"))
-							})
-						}
-						tone := desktopkit.ToneSecondary
-						if selected {
-							tone = desktopkit.TonePrimary
-						}
-						k.Text(c.Key("name"), d.tr(opt.label), desktopkit.TextProps{
-							Role:       desktopkit.RoleCaption,
-							Emphasized: selected,
-							Tone:       tone,
-							Truncate:   true,
-						})
-					})
-				})
-			})
-
-			if tile.Clicked() && !logicBusy && !selected {
-				*current = opt.id
-				changed = true
-			}
+			d.trayIconTile(k, opt, current, active == opt.id, busy, logicBusy, save)
 		}
 	})
-	return changed
+}
+
+func (d *viewState) trayIconTile(k desktopkit.Kit, opt trayIconOption, current *string, selected, busy, logicBusy bool, save func()) {
+	tile := ui.ButtonBase().Key("opt-"+opt.id).
+		Role(ui.RoleToggleButton).
+		Label(d.tr(opt.label)).
+		Checked(selected).
+		Selected(selected).
+		Disabled(busy).
+		Style(s.Basis(116), s.Grow(1), s.MinWidth(104), s.Padding(10, 8, 9, 8), s.Radius(10)).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+
+	bg := k.SubtleCardSurface()
+	borderCol := k.Color("border-button-default")
+	const borderW = 1
+
+	if selected {
+		if k.Dark {
+			bg = k.SubtleCardSurface().MixOklab(k.Color("accent-500"), .16)
+		} else {
+			bg = k.Color("accent-50")
+		}
+		borderCol = k.Color("accent-500")
+	}
+
+	tile.Style(s.Background(bg), s.BorderWidth(borderW), s.BorderColor(borderCol))
+	if !selected && !busy {
+		tile.Style(s.Hover(s.BorderColor(k.Color("border-button-hover"))))
+	}
+
+	stageBg := k.Color("background-primary-default")
+	if k.Dark {
+		stageBg = k.Color("background-secondary-default")
+	}
+	stageBorder := k.Color("border-button-default")
+	if selected {
+		stageBorder = stageBg.MixOklab(k.Color("accent-500"), .35)
+	}
+
+	tile.Children(func() {
+		d.trayIconTileContent(k, opt, selected, stageBg, stageBorder)
+	})
+
+	tile.OnClick(func() {
+		if logicBusy || selected {
+			return
+		}
+		defer d.publishView()
+		*current = opt.id
+		save()
+	})
+}
+
+func (d *viewState) trayIconTileContent(k desktopkit.Kit, opt trayIconOption, selected bool, stageBg, stageBorder s.Color) {
+	ui.Column().Key("inner").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(7), s.MinWidth(0)).AccessHidden(true).Children(func() {
+		ui.Row().Key("stage").Style(s.Width(44), s.Height(44), s.Radius(10), s.Align(s.Center), s.Justify(s.Center), s.Background(stageBg), s.BorderWidth(1), s.BorderColor(stageBorder)).Children(func() {
+			if src := trayIconPreviewSource(opt.id, k.Dark); src != nil {
+				sz := float32(30)
+				if opt.id == "glyph" {
+					sz = 22
+				}
+				ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Key("img").Style(s.Width(sz), s.Height(sz))
+			}
+		})
+		ui.Row().Key("meta").Style(s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.MinWidth(0)).Children(func() {
+			if selected {
+				ui.Row().Key("check").Style(s.Width(13), s.Height(13), s.Radius(7), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(k.Color("accent-500"))).Children(func() {
+					ui.Text("✓").Key("mark").Style(s.FontSize(8.5), s.FontWeight(700), s.TextColor(k.Color("text-white")))
+				})
+			}
+			tone := desktopkit.ToneSecondary
+			if selected {
+				tone = desktopkit.TonePrimary
+			}
+
+			k.Text(d.tr(opt.label), desktopkit.TextProps{
+				Role:       desktopkit.RoleCaption,
+				Emphasized: selected,
+				Tone:       tone,
+				Truncate:   true,
+			}).Key("name")
+		})
+	})
 }
 
 // themeMiniPreview draws a crisp miniature BoardUI split-window preview inside each theme card.
-func themeMiniPreview(c *ui.Context, kind string) {
+func themeMiniPreview(kind string) {
 	lightSide, lightBorder, lightMain, lightBar, lightAccent, lightCard, lightCardBorder :=
-		ui.RGB(242, 242, 245), ui.RGB(226, 226, 231), ui.RGB(255, 255, 255), ui.RGB(212, 212, 220), ui.RGB(43, 127, 255), ui.RGB(247, 247, 250), ui.RGB(229, 229, 234)
+		s.RGB(242, 242, 245), s.RGB(226, 226, 231), s.RGB(255, 255, 255), s.RGB(212, 212, 220), s.RGB(43, 127, 255), s.RGB(247, 247, 250), s.RGB(229, 229, 234)
 	darkSide, darkBorder, darkMain, darkBar, darkAccent, darkCard, darkCardBorder :=
-		ui.RGB(20, 20, 23), ui.RGB(43, 43, 50), ui.RGB(30, 30, 34), ui.RGB(59, 59, 68), ui.RGB(77, 160, 255), ui.RGB(39, 39, 45), ui.RGB(53, 53, 61)
+		s.RGB(20, 20, 23), s.RGB(43, 43, 50), s.RGB(30, 30, 34), s.RGB(59, 59, 68), s.RGB(77, 160, 255), s.RGB(39, 39, 45), s.RGB(53, 53, 61)
 
-	dots := func(key string, dotCol ui.Color, count int) {
-		ui.Row(c.Key(key)).Gap(3).Margin(0, 0, 2, 0).Children(func() {
+	dots := func(key string, dotCol s.Color, count int) {
+		ui.Row().Key(key).Style(s.Gap(3), s.Margin(0, 0, 2, 0)).Children(func() {
 			for i := 0; i < count; i++ {
-				ui.Box(c.Key(i)).Size(4, 4).Radius(2).Background(dotCol)
+				ui.Box().Key(i).Style(s.Width(4), s.Height(4), s.Radius(2), s.Background(dotCol))
 			}
 		})
 	}
 	pane := func(key string, dark, withSide bool) {
 		sideBg, sideBdr, mainBg, barCol, accCol, cardBg, cardBdr := lightSide, lightBorder, lightMain, lightBar, lightAccent, lightCard, lightCardBorder
-		dotCol := ui.RGBA(136, 136, 136, .45)
+		dotCol := s.RGBA(136, 136, 136, .45)
 		if dark {
 			sideBg, sideBdr, mainBg, barCol, accCol, cardBg, cardBdr = darkSide, darkBorder, darkMain, darkBar, darkAccent, darkCard, darkCardBorder
-			dotCol = ui.RGBA(120, 120, 128, .45)
+			dotCol = s.RGBA(120, 120, 128, .45)
 		}
-		ui.Row(c.Key(key)).Grow(1).FillHeight().MinWidth(0).Children(func() {
+		ui.Row().Key(key).Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 			if withSide {
-				ui.Column(c.Key("side")).Width(42).FillHeight().Padding(6, 5).Gap(4).Background(sideBg).
-					Border(0, sideBdr).Children(func() {
+				ui.Column().Key("side").Style(s.Width(42), s.Height(s.Fill), s.Padding(6, 5), s.Gap(4), s.Background(sideBg), s.BorderWidth(0), s.BorderColor(sideBdr)).Children(func() {
 					dots("dots", dotCol, 3)
-					ui.Box(c.Key("b1")).Height(5).FillWidth().Radius(2).Background(accCol)
-					ui.Box(c.Key("b2")).Height(5).Width(24).Radius(2).Background(barCol)
-					ui.Box(c.Key("b3")).Height(5).Width(18).Radius(2).Background(barCol)
+					ui.Box().Key("b1").Style(s.Height(5), s.Width(s.Fill), s.Radius(2), s.Background(accCol))
+					ui.Box().Key("b2").Style(s.Height(5), s.Width(24), s.Radius(2), s.Background(barCol))
+					ui.Box().Key("b3").Style(s.Height(5), s.Width(18), s.Radius(2), s.Background(barCol))
 				})
-				ui.Box(c.Key("sep")).Width(1).FillHeight().Background(sideBdr)
+				ui.Box().Key("sep").Style(s.Width(1), s.Height(s.Fill), s.Background(sideBdr))
 			}
-			ui.Column(c.Key("main")).Grow(1).FillHeight().Padding(7, 6).Background(mainBg).MinWidth(0).Children(func() {
-				ui.Column(c.Key("card")).Grow(1).FillWidth().Padding(5).Gap(4).Radius(4).Background(cardBg).Border(1, cardBdr).Children(func() {
+			ui.Column().Key("main").Style(s.Grow(1), s.Height(s.Fill), s.Padding(7, 6), s.Background(mainBg), s.MinWidth(0)).Children(func() {
+				ui.Column().Key("card").Style(s.Grow(1), s.Width(s.Fill), s.Padding(5), s.Gap(4), s.Radius(4), s.Background(cardBg), s.BorderWidth(1), s.BorderColor(cardBdr)).Children(func() {
 					if withSide {
-						ui.Box(c.Key("c1")).Height(5).Width(42).Radius(2).Background(barCol)
-						ui.Box(c.Key("c2")).Height(5).FillWidth().Radius(2).Background(barCol)
-						ui.Box(c.Key("c3")).Height(5).Width(30).Radius(2).Background(barCol)
+						ui.Box().Key("c1").Style(s.Height(5), s.Width(42), s.Radius(2), s.Background(barCol))
+						ui.Box().Key("c2").Style(s.Height(5), s.Width(s.Fill), s.Radius(2), s.Background(barCol))
+						ui.Box().Key("c3").Style(s.Height(5), s.Width(30), s.Radius(2), s.Background(barCol))
 					} else {
-						ui.Box(c.Key("c1")).Height(5).Width(36).Radius(2).Background(accCol)
-						ui.Box(c.Key("c2")).Height(5).FillWidth().Radius(2).Background(barCol)
+						ui.Box().Key("c1").Style(s.Height(5), s.Width(36), s.Radius(2), s.Background(accCol))
+						ui.Box().Key("c2").Style(s.Height(5), s.Width(s.Fill), s.Radius(2), s.Background(barCol))
 					}
 				})
 			})
 		})
 	}
 
-	ui.Row(c).FillWidth().Height(74).Radius(7).Clip().Border(1, ui.RGBA(128, 128, 140, .24)).AccessHidden(true).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(74), s.Radius(7), s.Overflow(s.Clip), s.BorderWidth(1), s.BorderColor(s.RGBA(128, 128, 140, .24))).AccessHidden(true).Children(func() {
 		switch kind {
 		case "system":
 			pane("left", false, true)

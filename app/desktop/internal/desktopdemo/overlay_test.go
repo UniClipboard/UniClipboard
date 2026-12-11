@@ -10,7 +10,7 @@ import (
 func TestOverlayPreviewRendersSyntheticScenes(t *testing.T) {
 	for _, scene := range []struct {
 		page    string
-		preview func(bool) (int, int, func(*ui.Context))
+		preview func(bool) (int, int, func())
 		variant bool
 		text    string
 	}{
@@ -21,7 +21,7 @@ func TestOverlayPreviewRendersSyntheticScenes(t *testing.T) {
 	} {
 		t.Run(scene.page, func(t *testing.T) {
 			width, height, view := scene.preview(scene.variant)
-			tester := ui.NewTester(view, width, height)
+			tester := ui.NewTester(view, float32(width), float32(height))
 			tester.Frame()
 			if !tester.HasText(scene.text) {
 				t.Fatalf("preview is missing %q", scene.text)
@@ -32,7 +32,7 @@ func TestOverlayPreviewRendersSyntheticScenes(t *testing.T) {
 
 func TestStackPreviewNavigationUpdatesSelectedCard(t *testing.T) {
 	width, height, view := stackPreview(false)
-	tester := ui.NewTester(view, width, height)
+	tester := ui.NewTester(view, float32(width), float32(height))
 	tester.Frame()
 	for _, step := range []struct{ button, title string }{
 		{"下一张", "项目会议纪要"},

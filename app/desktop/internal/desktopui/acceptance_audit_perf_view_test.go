@@ -44,7 +44,8 @@ func scenarioAuditPerfView(t *testing.T) {
 					d.live.cancel()
 					d.audit.perf.loaded = true
 					d.audit.perf.data = auditPerfViewFixture()
-					view := ui.NewTesterWith(d.view, size.width, size.height, ui.TesterOptions{Dark: theme == "dark"})
+					view := ui.NewTesterWith(func() { d.view() }, float32(size.width), float32(size.height), ui.TesterOptions{Dark: theme == "dark"})
+					t.Cleanup(view.Close)
 					view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 					proof.Capture(t, view)
 
@@ -63,7 +64,7 @@ func scenarioAuditPerfView(t *testing.T) {
 					if auditPerfViewHasText(view, "GUI · active") {
 						t.Fatal("GUI appeared in background process summary")
 					}
-					view.Scroll(float32(size.width)/2, float32(size.height)/2, 0, 420)
+					view.Scroll(ui.Point{X: float32(size.width) / 2, Y: float32(size.height) / 2}, 0, 420)
 				})
 			}
 		}
@@ -75,7 +76,8 @@ func scenarioAuditPerfView(t *testing.T) {
 		d.live.cancel()
 		d.audit.perf.loaded = true
 		d.audit.perf.data = engine.AuditPluginPerfResult{}
-		view := ui.NewTesterWith(d.view, 760, 600, ui.TesterOptions{})
+		view := ui.NewTesterWith(func() { d.view() }, 760, 600, ui.TesterOptions{})
+		t.Cleanup(view.Close)
 		proof.Capture(t, view)
 		if !auditPerfViewHasText(view, "GUI 退出后，服务会采集后台进程。进入此页可查看最近一次后台时段。") {
 			t.Fatal("background empty state missing")
@@ -99,7 +101,8 @@ func scenarioAuditPerfAlignmentGate(t *testing.T) {
 					d.live.cancel()
 					d.audit.perf.loaded = true
 					d.audit.perf.data = auditPerfViewFixture()
-					view := ui.NewTesterWith(d.view, width, 820, ui.TesterOptions{Dark: theme == "dark"})
+					view := ui.NewTesterWith(func() { d.view() }, float32(width), 820, ui.TesterOptions{Dark: theme == "dark"})
+					t.Cleanup(view.Close)
 					view.SetScale(scale)
 					view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 					proof.Capture(t, view)
@@ -151,7 +154,7 @@ func perfVisibleRegion(t *testing.T, view *ui.Tester, label string, width, heigh
 		if region, ok := view.AccessByRole(ui.RoleRegion, label); ok && !region.Offscreen && region.Bounds.W > 0 && region.Bounds.H > 80 {
 			return region.Bounds
 		}
-		view.Scroll(float32(width-40), float32(height/2), 0, 300)
+		view.Scroll(ui.Point{X: float32(width - 40), Y: float32(height / 2)}, 0, 300)
 	}
 	t.Fatalf("visible performance region %q missing after scrolling", label)
 	return ui.Rect{}
@@ -163,16 +166,25 @@ func perfMaxRGBDelta(a, b color.RGBA) int {
 
 func auditPerfCPUPlot(t *testing.T, view *ui.Tester) (ui.Rect, float64, float64) {
 	t.Helper()
-	title, titleOK := view.AccessByRole(ui.RoleText, "CPU 占用趋势 (%)")
-	chart, chartOK := view.AccessByRole(ui.RoleRegion, "CPU 占用趋势 (%)")
-	if !titleOK || !chartOK || title.Bounds.W <= 0 || chart.Bounds.W <= 0 {
-		t.Fatal("CPU chart title or card is not visible")
+	scroll, ok := view.AccessByRole(ui.RoleRegion, "插件性能统计")
+	if !ok {
+		t.Fatal("performance scroll region is missing")
 	}
-	// The chart canvas has an 8 DIP margin inside the card on each side.
-	const canvasMargin float64 = 8
-	left := float64(chart.Bounds.X) + canvasMargin + float64(perfChartPadL)
-	width := float64(chart.Bounds.W) - 2*canvasMargin - float64(perfChartPadL) - float64(perfChartPadR)
-	return title.Bounds, left, width
+	for range 12 {
+		title, titleOK := view.AccessByRole(ui.RoleText, "CPU 占用趋势 (%)")
+		chart, chartOK := view.AccessByRole(ui.RoleRegion, "CPU 占用趋势 (%)")
+		if titleOK && chartOK && !title.Offscreen && title.Bounds.W > 0 && chart.Bounds.W > 0 &&
+			title.Bounds.Y+240 <= scroll.Bounds.Y+scroll.Bounds.H {
+			// The chart canvas has an 8 DIP margin inside the card on each side.
+			const canvasMargin float64 = 8
+			left := float64(chart.Bounds.X) + canvasMargin + float64(perfChartPadL)
+			width := float64(chart.Bounds.W) - 2*canvasMargin - float64(perfChartPadL) - float64(perfChartPadR)
+			return title.Bounds, left, width
+		}
+		view.Scroll(scroll.Bounds.Center(), 0, 180)
+	}
+	t.Fatal("CPU chart title or card is not visible after scrolling")
+	return ui.Rect{}, 0, 0
 }
 
 // The software-rendered history view distinguishes stored aggregate points
@@ -207,7 +219,8 @@ func scenarioAuditPerfPersistedHistoryView(t *testing.T) {
 	d.audit.perf.backgroundLoaded = true
 	d.audit.perf.background = engine.AuditBackgroundPerfResult{Summary: &period, Sessions: []engine.AuditBackgroundPerfWindow{period}}
 	d.audit.perf.backgroundSelection = perfBackgroundSelectionKey(period)
-	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})
+	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
+	t.Cleanup(view.Close)
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	proof.Capture(t, view)
 	for _, want := range []string{"采集中断", "性能采集存在缺口，所选时间段的统计可能不完整。", "图表按约 60 秒聚合。缩小时间范围可查看原始采样。", "时间轴存在未采集的数据空档。", "平均 CPU 10.00%"} {
@@ -246,16 +259,17 @@ func scenarioAuditPerfNonmonotonicTimeHover(t *testing.T) {
 	d.live.cancel()
 	d.audit.perf.loaded = true
 	d.audit.perf.data = data
-	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})
+	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
+	t.Cleanup(view.Close)
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	proof.Capture(t, view)
 	title, plotLeft, plotWidth := auditPerfCPUPlot(t, view)
 	y := title.Y + 100
-	view.Move(float32(plotLeft+plotWidth/2), y)
+	view.MoveTo(ui.Point{X: float32(plotLeft + plotWidth/2), Y: y})
 	if !auditPerfViewHasText(view, "10.00%") {
 		t.Fatal("middle hover did not select the active Cue point")
 	}
-	view.Move(float32(plotLeft+plotWidth+10), y)
+	view.MoveTo(ui.Point{X: float32(plotLeft + plotWidth + 10), Y: y})
 	if !auditPerfViewHasText(view, "0.00%") || auditPerfViewHasText(view, "10.00%") {
 		t.Fatal("descending-time right hover did not select the final zero Cue point")
 	}
@@ -282,7 +296,8 @@ func scenarioAuditPerfExact1024Pulses(t *testing.T) {
 					d.live.cancel()
 					d.audit.perf.loaded = true
 					d.audit.perf.data = data
-					view := ui.NewTesterWith(d.view, size.width, size.height, ui.TesterOptions{Dark: theme == "dark"})
+					view := ui.NewTesterWith(func() { d.view() }, float32(size.width), float32(size.height), ui.TesterOptions{Dark: theme == "dark"})
+					t.Cleanup(view.Close)
 					view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 					proof.Capture(t, view)
 					if _, ok := view.AccessByRole(ui.RoleRegion, d.tr("插件性能统计")); !ok {
@@ -297,7 +312,7 @@ func scenarioAuditPerfExact1024Pulses(t *testing.T) {
 						assertAuditPerf1024Chart(t, view, data)
 					}
 					if size.name == "narrow" {
-						view.Scroll(float32(size.width)/2, float32(size.height)/2, 0, 280)
+						view.Scroll(ui.Point{X: float32(size.width) / 2, Y: float32(size.height) / 2}, 0, 280)
 					}
 				})
 			}
@@ -369,11 +384,11 @@ func assertAuditPerf1024Chart(t *testing.T, view *ui.Tester, data engine.AuditPl
 	// The pointer is inside the chart but outside its plot at both ends.
 	// Hover must clamp to the first or final original timestamp.
 	y := title.Y + 100
-	view.Move(float32(plotLeft-30), y)
+	view.MoveTo(ui.Point{X: float32(plotLeft - 30), Y: y})
 	if !auditPerfViewHasText(view, "时间 "+formatPerfTimeLabel(data.TimestampsMs[0], data.Window)) {
 		t.Fatal("left-edge hover did not clamp to the first original sample")
 	}
-	view.Move(float32(plotLeft+plotWidth+10), y)
+	view.MoveTo(ui.Point{X: float32(plotLeft + plotWidth + 10), Y: y})
 	if !auditPerfViewHasText(view, "时间 "+formatPerfTimeLabel(data.TimestampsMs[len(data.TimestampsMs)-1], data.Window)) {
 		t.Fatal("right-edge hover did not clamp to the final original sample")
 	}
@@ -408,7 +423,8 @@ func scenarioAuditPerfCueTimeAxis(t *testing.T) {
 	d.live.cancel()
 	d.audit.perf.loaded = true
 	d.audit.perf.data = data
-	view := ui.NewTesterWith(d.view, 1280, 820, ui.TesterOptions{})
+	view := ui.NewTesterWith(func() { d.view() }, 1280, 820, ui.TesterOptions{})
+	t.Cleanup(view.Close)
 	view.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	proof.Capture(t, view)
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -359,106 +360,139 @@ func (d *viewState) ensureCloudSessionLoaded() {
 	}
 }
 
-func (d *viewState) cloudSettingsContent(c *ui.Context, k desktopkit.Kit, cfg *config.Config) {
-	d.cloudAccountGroup(c, k, cfg)
-	d.cloudServicesGroup(c, k, cfg)
+func (d *viewState) cloudSettingsContent(k desktopkit.Kit, cfg *config.Config) {
+	d.cloudAccountGroup(k, cfg)
+	d.cloudServicesGroup(k, cfg)
 }
 
-func (d *viewState) cloudAccountGroup(c *ui.Context, k desktopkit.Kit, cfg *config.Config) {
+func (d *viewState) cloudAccountGroup(k desktopkit.Kit, cfg *config.Config) {
 	d.ensureCloudSessionLoaded()
-	l := d.live
 
 	trailing := func() {
 		switch {
 		case d.cloud.showBusy():
-			settingsPill(c.Key("cloud-pill"), k, d.cloud.busyLabel, desktopkit.StatusWarning, true, false)
+
+			settingsPill(k, d.cloud.busyLabel, desktopkit.StatusWarning, true, false)
 		case d.cloud.signedIn:
-			settingsPill(c.Key("cloud-pill"), k, d.tr("已登录"), desktopkit.StatusPositive, true, false)
+
+			settingsPill(k, d.tr("已登录"), desktopkit.StatusPositive, true, false)
 		case d.cloud.reauthRequired:
-			settingsPill(c.Key("cloud-pill"), k, d.tr("需重新登录"), desktopkit.StatusWarning, true, false)
+
+			settingsPill(k, d.tr("需重新登录"), desktopkit.StatusWarning, true, false)
 		default:
-			settingsPill(c.Key("cloud-pill"), k, d.tr("未登录"), desktopkit.StatusNeutral, false, false)
+
+			settingsPill(k, d.tr("未登录"), desktopkit.StatusNeutral, false, false)
 		}
 	}
 
-	k.SettingsGroup(c.Key("cloud-account"), desktopkit.SettingsGroupProps{
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:    d.tr("账号"),
 		Trailing: trailing,
 	}, func() {
 		switch {
 		case d.cloud.signedIn:
-			var tierExtra func()
-			if d.cloud.usageLoaded {
-				if tier := d.relayUsageMetrics().tierLabel; tier != "" {
-					tierExtra = func() {
-						settingsPill(c.Key("cloud-tier-pill"), k, tier, desktopkit.StatusInfo, false, false)
-					}
-				}
-			}
-			k.SettingsRow(c.Key("cloud-user"), desktopkit.SettingsRowProps{
-				Label:       d.cloud.session.User.DisplayLabel(),
-				Description: d.tr("已连接，可使用云服务功能。"),
-			}, tierExtra, func() {
-				if k.Button(c.Key("cloud-logout"), d.tr("退出登录"), desktopkit.ButtonProps{
-					Size:     desktopkit.SizeSmall,
-					Variant:  desktopkit.Destructive,
-					Disabled: l.showBusy() || d.cloud.showBusy(),
-				}).Clicked() && !l.busy && !d.cloud.busy {
-					d.startCloudLogout(*cfg)
-				}
-			})
+			d.cloudSignedInRow(k, cfg)
 		case d.cloud.reauthRequired:
-			accountLabel := d.cloud.session.User.DisplayLabel()
-			if accountLabel == "" {
-				accountLabel = d.tr("云服务账号")
-			}
-			k.SettingsRow(c.Key("cloud-reauth"), desktopkit.SettingsRowProps{
-				Label:       accountLabel,
-				Description: d.tr("登录已失效，请重新登录以恢复官方服务。"),
-			}, nil, func() {
-				if k.Button(c.Key("cloud-reauth-btn"), d.tr("重新登录"), desktopkit.ButtonProps{
-					Size:     desktopkit.SizeSmall,
-					Variant:  desktopkit.Primary,
-					Disabled: l.showBusy() || d.cloud.showBusy(),
-				}).Clicked() && !l.busy && !d.cloud.busy {
-					d.startCloudLogin(*cfg, true)
-				}
-			})
+			d.cloudReauthRow(k, cfg)
 		default:
-			k.SettingsRow(c.Key("cloud-signin"), desktopkit.SettingsRowProps{
-				Label:       d.tr("登录账号"),
-				Description: d.tr("登录后可使用官方中转等云功能。"),
-			}, nil, func() {
-				if d.cloud.showBusy() {
-					if k.Button(c.Key("cloud-cancel"), d.tr("取消"), desktopkit.ButtonProps{
-						Size: desktopkit.SizeSmall,
-					}).Clicked() {
-						if d.cloud.cancel != nil {
-							d.cloud.cancel()
-							d.cloud.cancel = nil
-						}
-						d.cloud.busy = false
-						d.cloud.busySince = time.Time{}
-						d.cloud.busyLabel = ""
-						d.cloud.err = ""
-					}
-				} else if k.Button(c.Key("cloud-login-btn"), d.tr("登录"), desktopkit.ButtonProps{
-					Size:     desktopkit.SizeSmall,
-					Variant:  desktopkit.Primary,
-					Disabled: l.showBusy() || d.cloud.showBusy(),
-				}).Clicked() && !l.busy && !d.cloud.busy {
-					d.startCloudLogin(*cfg, true)
-				}
-			})
+			d.cloudSignInRow(k, cfg)
 		}
 
 		if d.cloud.err != "" {
-			settingsNoteRow(c.Key("cloud-err"), k, d.cloud.err)
+			settingsNoteRow(k, d.cloud.err)
 		}
-	})
+	}).Key("cloud-account")
 }
 
-func (d *viewState) cloudServicesGroup(c *ui.Context, k desktopkit.Kit, cfg *config.Config) {
+func (d *viewState) cloudSignedInRow(k desktopkit.Kit, cfg *config.Config) {
+	l := d.live
+	var tierExtra func()
+	if d.cloud.usageLoaded {
+		if tier := d.relayUsageMetrics().tierLabel; tier != "" {
+			tierExtra = func() {
+				settingsPill(k, tier, desktopkit.StatusInfo, false, false)
+			}
+		}
+	}
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.cloud.session.User.DisplayLabel(),
+		Description: d.tr("已连接，可使用云服务功能。"),
+	}, tierExtra, func() {
+		k.Button(d.tr("退出登录"), desktopkit.ButtonProps{
+			Size:     desktopkit.SizeSmall,
+			Variant:  desktopkit.Destructive,
+			Disabled: l.showBusy() || d.cloud.showBusy(),
+		}).Key("cloud-logout").OnClick(func() {
+			if l.busy || d.cloud.busy {
+				return
+			}
+			defer d.publishView()
+			d.startCloudLogout(*cfg)
+		})
+	}).Key("cloud-user")
+}
+
+func (d *viewState) cloudReauthRow(k desktopkit.Kit, cfg *config.Config) {
+	l := d.live
+	accountLabel := d.cloud.session.User.DisplayLabel()
+	if accountLabel == "" {
+		accountLabel = d.tr("云服务账号")
+	}
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       accountLabel,
+		Description: d.tr("登录已失效，请重新登录以恢复官方服务。"),
+	}, nil, func() {
+		k.Button(d.tr("重新登录"), desktopkit.ButtonProps{
+			Size:     desktopkit.SizeSmall,
+			Variant:  desktopkit.Primary,
+			Disabled: l.showBusy() || d.cloud.showBusy(),
+		}).Key("cloud-reauth-btn").OnClick(func() {
+			if l.busy || d.cloud.busy {
+				return
+			}
+			defer d.publishView()
+			d.startCloudLogin(*cfg, true)
+		})
+	}).Key("cloud-reauth")
+}
+
+func (d *viewState) cloudSignInRow(k desktopkit.Kit, cfg *config.Config) {
+	l := d.live
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("登录账号"),
+		Description: d.tr("登录后可使用官方中转等云功能。"),
+	}, nil, func() {
+		if d.cloud.showBusy() {
+			k.Button(d.tr("取消"), desktopkit.ButtonProps{
+				Size: desktopkit.SizeSmall,
+			}).Key("cloud-cancel").OnClick(func() {
+				defer d.publishView()
+				if d.cloud.cancel != nil {
+					d.cloud.cancel()
+					d.cloud.cancel = nil
+				}
+				d.cloud.busy = false
+				d.cloud.busySince = time.Time{}
+				d.cloud.busyLabel = ""
+				d.cloud.err = ""
+			})
+		} else {
+			k.Button(d.tr("登录"), desktopkit.ButtonProps{
+				Size:     desktopkit.SizeSmall,
+				Variant:  desktopkit.Primary,
+				Disabled: l.showBusy() || d.cloud.showBusy(),
+			}).Key("cloud-login-btn").OnClick(func() {
+				if l.busy || d.cloud.busy {
+					return
+				}
+				defer d.publishView()
+				d.startCloudLogin(*cfg, true)
+			})
+		}
+	}).Key("cloud-signin")
+}
+
+func (d *viewState) cloudServicesGroup(k desktopkit.Kit, cfg *config.Config) {
 	l := d.live
 	customRelay := !showsOfficialRelayQuota(*cfg)
 	hasFallback := hasRelayFallbackKey(*cfg)
@@ -474,15 +508,20 @@ func (d *viewState) cloudServicesGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 			if d.cloud.usageLoading {
 				label = d.tr("刷新中…")
 			}
-			if k.Button(c.Key("cloud-refresh-usage"), label, desktopkit.ButtonProps{
+
+			k.Button(label, desktopkit.ButtonProps{
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconRetry,
 				Disabled: d.cloud.usageLoading,
 				Busy:     d.cloud.usageLoading,
-			}).Clicked() && !d.cloud.usageLoading {
+			}).Key("cloud-refresh-usage").OnClick(func() {
+				if d.cloud.usageLoading {
+					return
+				}
+				defer d.publishView()
 				d.refreshCloudUsage(*cfg)
-			}
+			})
 		}
 	}
 
@@ -491,201 +530,219 @@ func (d *viewState) cloudServicesGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 		footerText = d.tr("自建中转服务独立于 Unic Cloud 账号与月度配额体系。")
 	}
 
-	k.SettingsGroup(c.Key("cloud-services"), desktopkit.SettingsGroupProps{
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title:    d.tr("可用服务"),
 		Trailing: svcTrailing,
 		Footer:   footerText,
 	}, func() {
+
 		switch {
 		case customRelay:
-			k.SettingsRow(c.Key("cloud-svc-relay"), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("混合中转"),
 				Description: d.tr("当前使用自建服务，可在同步设置中调整。"),
 			}, nil, func() {
-				if k.Button(c.Key("cloud-svc-relay-open"), d.tr("前往同步"), desktopkit.ButtonProps{
+				k.Button(d.tr("前往同步"), desktopkit.ButtonProps{
 					Size: desktopkit.SizeSmall,
-				}).Clicked() {
+				}).Key("cloud-svc-relay-open").OnClick(func() {
+					defer d.publishView()
 					d.settings.Value = "sync"
-				}
-			})
-		case officialReady:
-			pillText, pillTone := d.tr("已开启"), desktopkit.StatusPositive
-			if d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
-				switch d.relayUsageMetrics().level {
-				case "err":
-					pillText, pillTone = d.tr("额度已用完"), desktopkit.StatusCritical
-				case "warn":
-					pillText, pillTone = d.tr("即将用完"), desktopkit.StatusWarning
-				}
-			}
-			k.SettingsRow(c.Key("cloud-svc-relay"), desktopkit.SettingsRowProps{
-				Label:       d.tr("混合中转"),
-				Description: d.tr("设备离线时加密暂存，上线后自动接收。"),
-			}, nil, func() {
-				ui.Row(c.Key("cloud-svc-relay-actions")).Gap(8).AlignItems(ui.Center).Children(func() {
-					settingsPill(c.Key("cloud-svc-relay-pill"), k, pillText, pillTone, true, false)
-					if k.Button(c.Key("cloud-svc-relay-open"), d.tr("设置"), desktopkit.ButtonProps{
-						Size: desktopkit.SizeSmall,
-					}).Clicked() {
-						d.settings.Value = "sync"
-					}
 				})
-			})
+			}).Key("cloud-svc-relay")
+		case officialReady:
+			d.cloudReadyRelayRow(k)
 		case d.cloud.signedIn:
-			k.SettingsRow(c.Key("cloud-svc-relay"), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("混合中转"),
 				Description: d.tr("设备离线时加密暂存，上线后自动接收。"),
 			}, nil, func() {
-				if k.Button(c.Key("cloud-svc-relay-enable"), d.tr("开启"), desktopkit.ButtonProps{
+				k.Button(d.tr("开启"), desktopkit.ButtonProps{
 					Size:     desktopkit.SizeSmall,
 					Variant:  desktopkit.Primary,
 					Disabled: l.showBusy() || d.cloud.showBusy(),
-				}).Clicked() && !l.busy && !d.cloud.busy {
+				}).Key("cloud-svc-relay-enable").OnClick(func() {
+					if l.busy || d.cloud.busy {
+						return
+					}
+					defer d.publishView()
 					d.provisionCloudRelay(*cfg)
-				}
-			})
+				})
+			}).Key("cloud-svc-relay")
 		case d.cloud.reauthRequired:
-			k.SettingsRow(c.Key("cloud-svc-relay"), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("混合中转"),
 				Description: d.tr("登录已失效，请重新登录。"),
 				Dim:         true,
 			}, nil, func() {
-				settingsPill(c.Key("cloud-svc-relay-pill"), k, d.tr("需重新登录"), desktopkit.StatusWarning, true, false)
-			})
+				settingsPill(k, d.tr("需重新登录"), desktopkit.StatusWarning, true, false)
+			}).Key("cloud-svc-relay")
 		default:
-			k.SettingsRow(c.Key("cloud-svc-relay"), desktopkit.SettingsRowProps{
+			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("混合中转"),
 				Description: d.tr("设备离线时加密暂存，登录后即可开启。"),
 				Dim:         true,
 			}, nil, func() {
-				settingsPill(c.Key("cloud-svc-relay-pill"), k, d.tr("需登录"), desktopkit.StatusNeutral, false, false)
-			})
+				settingsPill(k, d.tr("需登录"), desktopkit.StatusNeutral, false, false)
+			}).Key("cloud-svc-relay")
 		}
 
 		if !customRelay && (d.cloud.signedIn || (d.cloud.reauthRequired && d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0)) {
-			d.cloudQuotaMeterBlock(c.Key("cloud-quota-meter"), k, cfg)
+			d.cloudQuotaMeterBlock(k, cfg)
 		}
-	})
+	}).Key("cloud-services")
 }
 
-func (d *viewState) cloudQuotaMeterBlock(c *ui.Context, k desktopkit.Kit, cfg *config.Config) {
+func (d *viewState) cloudReadyRelayRow(k desktopkit.Kit) {
+	pillText, pillTone := d.tr("已开启"), desktopkit.StatusPositive
+	if d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
+		switch d.relayUsageMetrics().level {
+		case "err":
+			pillText, pillTone = d.tr("额度已用完"), desktopkit.StatusCritical
+		case "warn":
+			pillText, pillTone = d.tr("即将用完"), desktopkit.StatusWarning
+		}
+	}
+	k.SettingsRow(desktopkit.SettingsRowProps{
+		Label:       d.tr("混合中转"),
+		Description: d.tr("设备离线时加密暂存，上线后自动接收。"),
+	}, nil, func() {
+		ui.Row().Key("cloud-svc-relay-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+			settingsPill(k, pillText, pillTone, true, false)
+			k.Button(d.tr("设置"), desktopkit.ButtonProps{
+				Size: desktopkit.SizeSmall,
+			}).Key("cloud-svc-relay-open").OnClick(func() {
+				defer d.publishView()
+				d.settings.Value = "sync"
+			})
+		})
+	}).Key("cloud-svc-relay")
+}
+
+func (d *viewState) cloudQuotaMeterBlock(k desktopkit.Kit, cfg *config.Config) {
 	if d.cloud.usageLoading && !d.cloud.usageLoaded {
-		ui.Column(c.Key("loading")).Padding(14, 16).Gap(10).MinWidth(0).Children(func() {
-			k.Text(c.Key("lbl"), d.tr("正在读取本月混合中转用量…"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-			k.ProgressBar(c.Key("bar"), desktopkit.ProgressBarProps{Label: d.tr("正在读取本月混合中转用量…")})
+		ui.Column().Key("loading").Style(style.Padding(14, 16), style.Gap(10), style.MinWidth(0)).Children(func() {
+			k.Text(d.tr("正在读取本月混合中转用量…"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("lbl")
+			k.ProgressBar(desktopkit.ProgressBarProps{Label: d.tr("正在读取本月混合中转用量…")}).Key("bar")
 		})
 		return
 	}
 
 	if d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
-		u := d.cloud.usage
-		m := d.relayUsageMetrics()
-		fillCol := k.Color("accent-500")
-		remCol := k.Color("text-primary")
-		switch m.level {
-		case "warn":
-			fillCol = k.Color("status-yellow-text")
-			remCol = k.Color("status-yellow-text")
-		case "err":
-			fillCol = k.Color("text-error-primary")
-			remCol = k.Color("text-error-primary")
-		}
-		remPct := max(0, 100-m.pct)
-
-		block := ui.Column(c.Key("meter")).Padding(15, 16).Gap(11).MinWidth(0)
-		if d.cloud.reauthRequired {
-			block.Opacity(0.62)
-		}
-		block.Children(func() {
-			ui.Row(c.Key("head")).Wrap().AlignItems(ui.Baseline).Justify(ui.SpaceBetween).Gap(8).MinWidth(0).Children(func() {
-				ui.Row(c.Key("left")).Wrap().AlignItems(ui.Baseline).Gap(7).Children(func() {
-					ui.Text(c.Key("primary"), humanBytes(u.UsedBytes)).FontSize(20).FontWeight(700).TextColor(k.Color("text-primary"))
-					k.Text(c.Key("sub"), d.tr("本月已用"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-				})
-				capLabel := fmt.Sprintf("%s %s (%s)", d.tr("额度"), humanBytes(u.QuotaBytes), m.pctLabel)
-				k.Text(c.Key("cap"), capLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-			})
-
-			ui.Row(c.Key("bar")).FillWidth().Height(8).Radius(4).Clip().Background(k.Color("background-tertiary-default")).AccessHidden(true).Children(func() {
-				if m.pct > 0 {
-					ui.Box(c.Key("used")).Grow(float32(m.pct)).FillHeight().Background(fillCol)
-				}
-				if remPct > 0 {
-					ui.Box(c.Key("rem")).Grow(float32(remPct)).FillHeight()
-				}
-			})
-
-			ui.Row(c.Key("facts")).Wrap().Gap(8).MinWidth(0).Children(func() {
-				tiles := []struct {
-					id, label, value string
-					col              ui.Color
-				}{
-					{"remaining", d.tr("剩余可用"), humanBytes(m.remaining), remCol},
-					{"reset", d.tr("下次重置（本地时间）"), m.resetText, k.Color("text-primary")},
-					{"max", d.tr("服务端单次上限"), humanBytes(m.maxBytes), k.Color("text-primary")},
-				}
-				for _, tile := range tiles {
-					ui.Column(c.Key(tile.id)).Basis(160).Grow(1).MinWidth(130).Padding(9, 11).Gap(2).Radius(9).
-						Background(k.SubtleCardSurface()).Border(1, k.Color("border-button-default")).Children(func() {
-						k.Text(c.Key("l"), tile.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-						ui.Text(c.Key("v"), tile.value).FontSize(13.5).FontWeight(600).TextColor(tile.col).SingleLine()
-					})
-				}
-			})
-
-			ui.Row(c.Key("foot")).Wrap().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).MinWidth(0).Children(func() {
-				k.Text(c.Key("updated"), m.updateText, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
-				if d.cloud.signedIn {
-					if k.Button(c.Key("manage"), d.tr("管理额度 ↗"), desktopkit.ButtonProps{
-						Variant: desktopkit.Subtle,
-						Size:    desktopkit.SizeSmall,
-					}).Clicked() {
-						_ = d.openExternalURL(d.cloudUsageManageURL())
-					}
-				}
-			})
-		})
-
-		if d.cloud.usageErr != "" {
-			settingsFooterBar(c.Key("err-bar"), k, d.cloud.usageErr, true, func() {
-				if k.Button(c.Key("retry"), d.tr("重试"), desktopkit.ButtonProps{
-					Size:     desktopkit.SizeSmall,
-					Disabled: d.cloud.usageLoading,
-				}).Clicked() && !d.cloud.usageLoading {
-					d.refreshCloudUsage(*cfg)
-				}
-			})
-		} else if !d.cloud.reauthRequired && m.level == "err" {
-			ui.Row(c.Key("exhausted-bar")).Wrap().Padding(10, 16).GapX(12).GapY(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Background(k.Color("background-tertiary-error")).MinWidth(0).Children(func() {
-				ui.Text(c.Key("msg"), d.tr("本月混合中转额度已用完。设备在线时仍优先 P2P 直连同步，不受影响；您也可切换自建中转。")).
-					FontSize(12).TextColor(k.Color("text-error-primary")).Basis(180).Grow(1).MinWidth(0)
-				if k.Button(c.Key("switch-self"), d.tr("切换自建"), desktopkit.ButtonProps{
-					Size: desktopkit.SizeSmall,
-				}).Clicked() {
-					d.settings.Value = "sync"
-				}
-			})
-		} else if !d.cloud.reauthRequired && m.level == "warn" {
-			ui.Row(c.Key("warn-bar")).Wrap().Padding(10, 16).GapX(12).GapY(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Background(k.Color("status-yellow-background")).MinWidth(0).Children(func() {
-				ui.Text(c.Key("msg"), fmt.Sprintf(d.tr("本月额度即将用完（已用 %s）。设备在线时优先 P2P 直连，不消耗中转额度。"), m.pctLabel)).
-					FontSize(12).TextColor(k.Color("status-yellow-text")).Basis(180).Grow(1).MinWidth(0)
-			})
-		}
+		metrics := d.relayUsageMetrics()
+		d.cloudQuotaMeter(k, metrics)
+		d.cloudQuotaNotices(k, cfg, metrics)
 		return
 	}
-
 	if d.cloud.usageErr != "" {
-		settingsFooterBar(c.Key("err-only"), k, d.cloud.usageErr, true, func() {
-			if k.Button(c.Key("retry"), d.tr("重试"), desktopkit.ButtonProps{
-				Size:     desktopkit.SizeSmall,
-				Disabled: d.cloud.usageLoading,
-			}).Clicked() && !d.cloud.usageLoading {
-				d.refreshCloudUsage(*cfg)
+		d.cloudQuotaError(k, cfg)
+	}
+}
+
+func (d *viewState) cloudQuotaMeter(k desktopkit.Kit, m relayUsageSummary) {
+	u := d.cloud.usage
+	fillCol := k.Color("accent-500")
+	remCol := k.Color("text-primary")
+	switch m.level {
+	case "warn":
+		fillCol = k.Color("status-yellow-text")
+		remCol = k.Color("status-yellow-text")
+	case "err":
+		fillCol = k.Color("text-error-primary")
+		remCol = k.Color("text-error-primary")
+	}
+	remPct := max(0, 100-m.pct)
+
+	block := ui.Column().Key("meter").Style(style.Padding(15, 16), style.Gap(11), style.MinWidth(0))
+	if d.cloud.reauthRequired {
+		block.Style(ui.LiveOpacity(0.62))
+	}
+	block.Children(func() {
+		ui.Row().Key("head").Style(style.Wrap(true), style.Align(style.Baseline), style.Justify(style.SpaceBetween), style.Gap(8), style.MinWidth(0)).Children(func() {
+			ui.Row().Key("left").Style(style.Wrap(true), style.Align(style.Baseline), style.Gap(7)).Children(func() {
+				ui.Text(humanBytes(u.UsedBytes)).Key("primary").Style(style.FontSize(20), style.FontWeight(700), style.TextColor(k.Color("text-primary")))
+				k.Text(d.tr("本月已用"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("sub")
+			})
+			capLabel := fmt.Sprintf("%s %s (%s)", d.tr("额度"), humanBytes(u.QuotaBytes), m.pctLabel)
+			k.Text(capLabel, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("cap")
+		})
+
+		ui.Row().Key("bar").Style(style.Width(style.Fill), style.Height(8), style.Radius(4), style.Overflow(style.Clip), style.Background(k.Color("background-tertiary-default"))).AccessHidden(true).Children(func() {
+			if m.pct > 0 {
+				ui.Box().Key("used").Style(style.Grow(float32(m.pct)), style.Height(style.Fill), style.Background(fillCol))
+			}
+			if remPct > 0 {
+				ui.Box().Key("rem").Style(style.Grow(float32(remPct)), style.Height(style.Fill))
 			}
 		})
+
+		ui.Row().Key("facts").Style(style.Wrap(true), style.Gap(8), style.MinWidth(0)).Children(func() {
+			tiles := []struct {
+				id, label, value string
+				col              style.Color
+			}{
+				{"remaining", d.tr("剩余可用"), humanBytes(m.remaining), remCol},
+				{"reset", d.tr("下次重置（本地时间）"), m.resetText, k.Color("text-primary")},
+				{"max", d.tr("服务端单次上限"), humanBytes(m.maxBytes), k.Color("text-primary")},
+			}
+			for _, tile := range tiles {
+				ui.Column().Key(tile.id).Style(style.Basis(160), style.Grow(1), style.MinWidth(130), style.Padding(9, 11), style.Gap(2), style.Radius(9), style.Background(k.SubtleCardSurface()), style.BorderWidth(1), style.BorderColor(k.Color("border-button-default"))).Children(func() {
+					k.Text(tile.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("l")
+
+					ui.Text(tile.value).Key("v").Style(style.FontSize(13.5), style.FontWeight(600), style.TextColor(tile.col), style.SingleLine(true))
+				})
+			}
+		})
+
+		ui.Row().Key("foot").Style(style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8), style.MinWidth(0)).Children(func() {
+			k.Text(m.updateText, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Key("updated")
+			if d.cloud.signedIn {
+				k.Button(d.tr("管理额度 ↗"), desktopkit.ButtonProps{
+					Variant: desktopkit.Subtle,
+					Size:    desktopkit.SizeSmall,
+				}).Key("manage").OnClick(func() {
+					defer d.publishView()
+					_ = d.openExternalURL(d.cloudUsageManageURL())
+				})
+			}
+		})
+	})
+}
+
+func (d *viewState) cloudQuotaNotices(k desktopkit.Kit, cfg *config.Config, m relayUsageSummary) {
+	if d.cloud.usageErr != "" {
+		d.cloudQuotaError(k, cfg)
+	} else if !d.cloud.reauthRequired && m.level == "err" {
+		ui.Row().Key("exhausted-bar").Style(style.Wrap(true), style.Padding(10, 16), style.GapX(12), style.GapY(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(k.Color("background-tertiary-error")), style.MinWidth(0)).Children(func() {
+			ui.Text(d.tr("本月混合中转额度已用完。设备在线时仍优先 P2P 直连同步，不受影响；您也可切换自建中转。")).Key("msg").
+				Style(style.FontSize(12), style.TextColor(k.Color("text-error-primary")), style.Basis(180), style.Grow(1), style.MinWidth(0))
+			k.Button(d.tr("切换自建"), desktopkit.ButtonProps{
+				Size: desktopkit.SizeSmall,
+			}).Key("switch-self").OnClick(func() {
+				defer d.publishView()
+				d.settings.Value = "sync"
+			})
+		})
+	} else if !d.cloud.reauthRequired && m.level == "warn" {
+		ui.Row().Key("warn-bar").Style(style.Wrap(true), style.Padding(10, 16), style.GapX(12), style.GapY(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(k.Color("status-yellow-background")), style.MinWidth(0)).Children(func() {
+			ui.Textf(d.tr("本月额度即将用完（已用 %s）。设备在线时优先 P2P 直连，不消耗中转额度。"), m.pctLabel).Key("msg").
+				Style(style.FontSize(12), style.TextColor(k.Color("status-yellow-text")), style.Basis(180), style.Grow(1), style.MinWidth(0))
+		})
 	}
+}
+
+func (d *viewState) cloudQuotaError(k desktopkit.Kit, cfg *config.Config) {
+	settingsFooterBar(k, d.cloud.usageErr, true, func() {
+		k.Button(d.tr("重试"), desktopkit.ButtonProps{
+			Size:     desktopkit.SizeSmall,
+			Disabled: d.cloud.usageLoading,
+		}).Key("retry").OnClick(func() {
+			if d.cloud.usageLoading {
+				return
+			}
+			defer d.publishView()
+			d.refreshCloudUsage(*cfg)
+		})
+	})
 }
 
 func (d *viewState) startCloudLogin(curCfg config.Config, autoEnableRelay bool) {
@@ -702,6 +759,9 @@ func (d *viewState) startCloudLogin(curCfg config.Config, autoEnableRelay bool) 
 	d.cloud.busyLabel = d.tr("等待浏览器登录…")
 	d.cloud.err = ""
 	d.cloud.cancel = cancel
+	if d.live.ctx != nil {
+		d.live.scheduleWake(d)
+	}
 
 	loginFn := d.cloud.loginFn
 	if loginFn == nil {
@@ -789,6 +849,9 @@ func (d *viewState) provisionCloudRelay(curCfg config.Config) {
 	d.cloud.busyLabel = d.tr("正在配置中转…")
 	d.cloud.err = ""
 	d.cloud.cancel = cancel
+	if d.live.ctx != nil {
+		d.live.scheduleWake(d)
+	}
 
 	profileDir := d.cloudProfileDir()
 	deviceName := strings.TrimSpace(curCfg.DeviceName)

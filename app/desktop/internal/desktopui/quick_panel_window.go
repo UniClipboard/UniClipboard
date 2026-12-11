@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
@@ -278,7 +279,7 @@ func (p *quickPanelState) measureTextHeight(width float32, text, font string, si
 		return maxHeight
 	}
 	if p.measureText != nil {
-		if _, h := p.measureText(width, ui.Span{Text: sample, Font: font, Size: size, Weight: weight}); h > 0 {
+		if _, h := p.measureText(width, ui.Span{Text: sample, Style: style.Of(style.Font(font), style.FontSize(size), style.FontWeight(style.Weight(weight)))}); h > 0 {
 			return h
 		}
 	}
@@ -404,7 +405,7 @@ func (p *quickPanelState) measureSingleLineWidth(text string, size float32) floa
 		size = 15
 	}
 	if p.measureText != nil {
-		if w, _ := p.measureText(10000, ui.Span{Text: text, Size: size}); w > 0 {
+		if w, _ := p.measureText(10000, ui.Span{Text: text, Style: style.FontSize(size)}); w > 0 {
 			return w
 		}
 	}
@@ -532,7 +533,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		Title: title, Width: int(qpPanelWidth * scale), Height: int(qpPanelHeight * scale), UseContentSize: true,
 		DisableResize: true, AlwaysOnTop: true,
 		Panel:   (runtime.GOOS == "darwin" || runtime.GOOS == "linux"),
-		Content: ui.View(func(c *ui.Context) { p.renderPanel(c, history) }),
+		Content: ui.View(func() { p.renderPanel(history) }),
 	}
 	if pos != nil {
 		opts.Hidden = true
@@ -548,7 +549,6 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	var suggestFlyout *mygo.Window
 	var suggestAnchor mygo.Rectangle
 	var suggestHeight int
-	var suggestVersion uint64
 	suggestVisible := false
 	hideSatellite := func() {
 		p.satelliteWidth, p.satelliteHeight = 0, 0
@@ -569,7 +569,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		below := suggestionFlyoutPlacedBelow(history.ContentBounds(), suggestAnchor, suggestFlyout.Bounds())
 		if below != p.suggestBelow {
 			p.suggestBelow = below
-			suggestFlyout.Invalidate()
+			p.postPanelUpdate()
 		}
 	}
 	p.syncSuggestions = func(anchor mygo.Rectangle, height int) {
@@ -579,13 +579,12 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		}
 		anchorChanged := anchor != suggestAnchor
 		sizeChanged := anchor.Width != suggestAnchor.Width || height != suggestHeight
-		contentChanged := suggestVersion != p.suggestionCache.version
-		suggestAnchor, suggestHeight, suggestVersion = anchor, height, p.suggestionCache.version
+		suggestAnchor, suggestHeight = anchor, height
 		if suggestFlyout == nil {
 			suggestFlyout = windowchrome.NewFlyout(mygo.FlyoutOptions{
 				Parent: history, Width: anchor.Width, Height: height, Hidden: true, Focusable: false,
 				Placement: mygo.PlacementTopStart, Gap: qpSuggestGap, Shadow: true,
-				Anchor: anchor, Content: ui.View(func(c *ui.Context) { p.renderSuggestions(c, suggestFlyout) }),
+				Anchor: anchor, Content: ui.View(func() { p.renderSuggestions(suggestFlyout) }),
 			})
 			suggestFlyout.OnMove(refreshSuggestionDirection)
 		} else {
@@ -599,9 +598,6 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			if sizeChanged {
 				suggestFlyout.SetSize(anchor.Width, height)
 			}
-		}
-		if contentChanged || !suggestVisible {
-			suggestFlyout.Invalidate()
 		}
 		if !suggestVisible {
 			suggestVisible = true
@@ -644,7 +640,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			flyout = windowchrome.NewFlyout(mygo.FlyoutOptions{
 				Parent: history, Width: w, Height: h, Hidden: true, Focusable: false,
 				Placement: pl, Gap: 8, Shadow: true,
-				Anchor: b, Content: ui.View(func(c *ui.Context) { p.renderSatellite(c, flyout) }),
+				Anchor: b, Content: ui.View(func() { p.renderSatellite(flyout) }),
 			})
 			return flyout
 		})
@@ -661,7 +657,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		if p.blurDue.Before(ignoreBlurUntil) {
 			p.blurDue = ignoreBlurUntil
 		}
-		history.Invalidate()
+		p.refreshPanelDeadline()
 	})
 	detachBackdrop := windowchrome.AttachWaylandLayerDismissBackdrop(history, func() {
 		p.dismissBlur()
@@ -672,9 +668,6 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		detachBackdrop()
 		offActivate()
 		p.onUpdate = nil
-		p.panelInvalidate = nil
-		p.satelliteInvalidate = nil
-		p.suggestInvalidate = nil
 		p.syncSuggestions = nil
 		p.suggestionCache = qpSuggestionCache{}
 		p.satelliteMeasuredOK = false

@@ -22,6 +22,7 @@ type BenchCacheSnapshot struct {
 	ImageOwners       int    `json:"image_owners"`
 	SelectedOriginals int    `json:"selected_originals"`
 	ReleasedImages    int    `json:"released_images"`
+	LastHistoryPaint  int64  `json:"last_history_paint_unix_ms,omitempty"`
 	Layout            string `json:"layout,omitempty"`
 }
 
@@ -152,6 +153,10 @@ func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 			released++
 		}
 	}
+	var lastPaint int64
+	if !l.lastHistoryPaint.IsZero() {
+		lastPaint = l.lastHistoryPaint.UnixMilli()
+	}
 	return BenchCacheSnapshot{
 		Entries:           len(d.entries),
 		MetadataItems:     len(l.items),
@@ -161,6 +166,7 @@ func ReadBenchCacheSnapshot() (BenchCacheSnapshot, bool) {
 		ImageOwners:       len(seen),
 		SelectedOriginals: originals,
 		ReleasedImages:    released,
+		LastHistoryPaint:  lastPaint,
 		Layout:            d.layout,
 	}, true
 }

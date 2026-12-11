@@ -16,7 +16,7 @@ func runOverlayPreview(page string) error {
 	mygo.App.WhenReady(func() {
 		var title string
 		var width, height int
-		var view func(*ui.Context)
+		var view func()
 		switch page {
 		case "cue", "receive-cue":
 			title = "Unic Cue"
@@ -38,7 +38,7 @@ func runOverlayPreview(page string) error {
 	return mygo.App.Run()
 }
 
-func cuePreview(receiving bool) (int, int, func(*ui.Context)) {
+func cuePreview(receiving bool) (int, int, func()) {
 	state := cue.PillState{Language: "zh-CN", Shortcut: "Space", Progress: 0.7}
 	if receiving {
 		state.Receive = &cue.ReceiveSnapshot{
@@ -62,12 +62,12 @@ func cuePreview(receiving bool) (int, int, func(*ui.Context)) {
 		}
 	}
 	width, height := cue.WindowSize(state)
-	return width, height, func(context *ui.Context) {
-		cue.RenderPill(context, state, cue.PillCallbacks{})
+	return width, height, func() {
+		cue.RenderPill(state, cue.PillCallbacks{})
 	}
 }
 
-func stackPreview(cursor bool) (int, int, func(*ui.Context)) {
+func stackPreview(cursor bool) (int, int, func()) {
 	mode := stackui.DisplayControlBar
 	if cursor {
 		mode = stackui.DisplayCursorStack
@@ -83,17 +83,18 @@ func stackPreview(cursor bool) (int, int, func(*ui.Context)) {
 			{Kind: "text", Title: "设计评审待办"},
 		},
 	}
-	callbacks := stackui.Callbacks{
-		OnPrev: func() { snapshot.Index = (snapshot.Index + len(snapshot.Items) - 1) % len(snapshot.Items) },
-		OnNext: func() { snapshot.Index = (snapshot.Index + 1) % len(snapshot.Items) },
-	}
 	cat := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
 	width, height := stackui.WindowSize(mode, snapshot)
-	return width, height, func(context *ui.Context) {
-		index := snapshot.Index
-		stackui.Render(context, mode, snapshot, cat, "zh-CN", callbacks)
-		if snapshot.Index != index {
-			context.After(0)
+	return width, height, func() {
+		current := ui.NewSignalFunc(snapshot, nil)
+		move := func(delta int) {
+			next := current.Peek()
+			next.Index = (next.Index + len(next.Items) + delta) % len(next.Items)
+			current.Set(next)
 		}
+		stackui.RenderLive(ui.NewSignal(mode), current, ui.NewSignal(cat), "zh-CN", stackui.Callbacks{
+			OnPrev: func() { move(-1) },
+			OnNext: func() { move(1) },
+		})
 	}
 }

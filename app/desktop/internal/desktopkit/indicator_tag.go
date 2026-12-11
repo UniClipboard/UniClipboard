@@ -1,6 +1,7 @@
 package desktopkit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -15,55 +16,45 @@ type TagProps struct {
 	// RemoveLabel shows a remove button named by it, e.g. "Remove #finance".
 	RemoveLabel string
 	// ActionLabel makes the tag itself a button, e.g. "Add #docker to all 3".
-	ActionLabel string
-}
-
-// TagResult is what Tag returns: the element, and which of its buttons fired this frame.
-type TagResult struct {
-	ui.Element
-	Removed   bool // the remove button was clicked
-	Activated bool // the tag itself (ActionLabel) was clicked
+	ActionLabel          string
+	OnRemove, OnActivate func()
 }
 
 // Tag is a coloured tag chip, optionally removable and/or itself a button.
-func (k Kit) Tag(c *ui.Context, name string, p TagProps) TagResult {
+func (k Kit) Tag(name string, p TagProps) ui.Element {
 	bg, ink := k.TagTint(p.Color)
 	var h, padX, padR, r, size float32
 	nameWeight := 700
 	{
-
 		h, padX, padR, r, size = 22, 9, 6, 11, 12
 	}
 
 	if p.RemoveLabel == "" {
 		padR = padX
 	}
-	var res TagResult
-	e := ui.Row(c).Height(h).Padding(0, padR, 0, padX).Radius(r).Gap(4).Center().Background(bg).TextColor(ink)
+	e := ui.Row().Style(s.Height(h), s.Padding(0, padR, 0, padX), s.Radius(r), s.Gap(4), s.Align(s.Center), s.Justify(s.Center), s.Background(bg), s.TextColor(ink))
 	if p.Partial {
 		e.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
 			pt.StrokeDashed(ui.Rect{X: rc.X + .5, Y: rc.Y + .5, W: rc.W - 1, H: rc.H - 1}, ink, r, 1)
 		})
 	}
 	content := func() {
-		ui.Text(c, name).FontSize(size).FontWeight(nameWeight)
+		ui.Text(name).Style(s.FontSize(size), s.FontWeight(s.Weight(nameWeight)))
 		if p.Detail != "" {
-			ui.Text(c, p.Detail).FontSize(size).FontWeight(400).Opacity(.8)
+			ui.Text(p.Detail).Style(s.FontSize(size), s.FontWeight(400), s.Opacity(.8))
 		}
 	}
 	e.Children(func() {
 		if p.ActionLabel != "" {
-			b := ui.ButtonBase(c).Label(p.ActionLabel).Gap(4).Radius(r).Children(content)
-			res.Activated = b.Clicked()
+			ui.ButtonBase().Label(p.ActionLabel).Style(s.Gap(4), s.Radius(r)).Children(content).OnClick(p.OnActivate)
 		} else {
-			ui.Row(c).Gap(4).Center().Children(content)
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Justify(s.Center)).Children(content)
 		}
 		if p.RemoveLabel != "" {
-			res.Removed = k.RemoveButton(c, p.RemoveLabel).Clicked()
+			k.RemoveButton(p.RemoveLabel).OnClick(p.OnRemove)
 		}
 	})
-	res.Element = e
-	return res
+	return e
 }
 
 // ToastStore, ToastOptions, ToastAction, ToasterProps, ToastStatus, and ToastPosition
@@ -97,31 +88,27 @@ const (
 )
 
 // Toaster renders the floating BoardUI Toast stack in a top-level overlay.
-func (k Kit) Toaster(c *ui.Context, store *ToastStore, p ToasterProps) {
-	k.native().Toaster(c, store, p)
+func (k Kit) Toaster(store *ToastStore, p ToasterProps) {
+	k.native().Toaster(store, p)
 }
 
-func (k Kit) Disclosure(c *ui.Context, label string, open *bool, body func()) ui.Element {
-
+func (k Kit) Disclosure(label string, open *ui.Signal[bool], body func()) ui.Element {
 	size := float32(13)
 	fg := k.Color("text-secondary")
 
-	return ui.Column(c).Gap(8).Children(func() {
-		hd := ui.ButtonBase(c.Key("hd")).Label(label).Expanded(*open).Gap(6).Padding(2, 0).Radius(6).
-			TextColor(fg).AlignSelf(ui.Start)
+	return ui.Column().Style(s.Gap(8)).Children(func() {
+		hd := ui.ButtonBase().Key("hd").Label(label).Expanded(open).Style(s.Gap(6), s.Padding(2, 0), s.Radius(6), s.TextColor(fg), s.AlignSelf(s.Start))
 		hd.Children(func() {
-			if *open {
-				k.glyph(c, "chevronDown", 11)
-			} else {
-				k.glyph(c, "chevronRight", 11)
-			}
-			ui.Text(c, label).FontSize(size)
+			ui.DynamicOn(open.Get, func(expanded bool) {
+				if expanded {
+					k.glyph("chevronDown", 11)
+				} else {
+					k.glyph("chevronRight", 11)
+				}
+			})
+			ui.Text(label).Style(s.FontSize(size))
 		})
-		if hd.Clicked() {
-			*open = !*open
-		}
-		if *open {
-			ui.Column(c.Key("body")).Children(body)
-		}
+		hd.OnClick(func() { open.Set(!open.Peek()) })
+		ui.Show(open.Get, func() { ui.Column().Key("body").Children(body) })
 	})
 }

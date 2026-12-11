@@ -1,6 +1,9 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type TextProps struct {
 	Role                                   TextRole
@@ -8,7 +11,7 @@ type TextProps struct {
 	Emphasized, Monospace, Large, Truncate bool
 }
 
-func (k Kit) toneColor(t TextTone) ui.Color {
+func (k Kit) toneColor(t TextTone) style.Color {
 	name := "text-primary"
 	switch t {
 	case ToneSecondary:
@@ -22,7 +25,7 @@ func (k Kit) toneColor(t TextTone) ui.Color {
 	}
 	return k.Color(name)
 }
-func (k Kit) Text(c *ui.Context, s string, p TextProps) ui.Element {
+func (k Kit) Text(s string, p TextProps) ui.Element {
 	name := "body-regular"
 	switch p.Role {
 	case RoleTitle:
@@ -49,12 +52,12 @@ func (k Kit) Text(c *ui.Context, s string, p TextProps) ui.Element {
 	if p.Large {
 		name = "display-4-medium"
 	}
-	e := k.native().Text(c, s, name).TextColor(k.toneColor(p.Tone))
+	e := k.native().Text(s, name).Style(style.TextColor(k.toneColor(p.Tone)))
 	if p.Monospace {
-		e.Font("monospace")
+		e.Style(style.Font("monospace"))
 	}
 	if p.Truncate {
-		e.SingleLine()
+		e.Style(style.SingleLine(true))
 	}
 	return e
 }

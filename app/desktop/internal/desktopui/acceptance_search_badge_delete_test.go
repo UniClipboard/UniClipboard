@@ -38,12 +38,11 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 	for _, skin := range []string{"boardui"} {
 		for _, action := range []string{"backspace", "remove"} {
 			t.Run(skin+"/"+action, func(t *testing.T) {
-
 				data := fixtures.Desktop("dark")
 				const longTag = "DesignReviewAndInterfaceSpecification"
 				data.SetTags([]fixtures.TagSeed{{ID: longTag, Sidebar: true}, {ID: "工作", Sidebar: true}})
 				d := openFixtureDesktop(t, "history", data).d
-				tt := ui.NewTesterWith(d.view, 1000, 720, ui.TesterOptions{Dark: true})
+				tt := ui.NewTesterWith(func() { d.view() }, 1000, 720, ui.TesterOptions{Dark: true})
 				proof.Capture(t, tt)
 				if err := tt.Click("搜索历史"); err != nil {
 					t.Fatal(err)
@@ -83,7 +82,7 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 	t.Run("preserve-query-space", func(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "dark")
 		attachWindowsControls(d)
-		tt := ui.NewTesterWith(d.view, 1080, 600, ui.TesterOptions{Dark: true})
+		tt := ui.NewTesterWith(func() { d.view() }, 1080, 600, ui.TesterOptions{Dark: true})
 		if err := tt.Click("搜索历史"); err != nil {
 			t.Fatal(err)
 		}
@@ -96,7 +95,7 @@ func scenarioSearchBadgeDelete(t *testing.T) {
 		}
 		tt.Type("界面规范")
 		for _, width := range []int{1420, 1080, 620, 1080} {
-			tt.SetSize(width, 600)
+			tt.Resize(float32(width), 600)
 			tt.Advance(350 * time.Millisecond)
 			proof.Capture(t, tt)
 			field, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")

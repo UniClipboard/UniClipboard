@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -12,37 +13,44 @@ import (
 
 // Application overlays share the pinned BoardUI surface and motion resources.
 func (k Kit) shadowed(e ui.Element, name string) ui.Element {
-	for _, s := range k.native().Shadows(name) {
-		if s.Inset {
-			e.InsetShadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
-		} else {
-			e.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
+	shadows := k.native().Shadows(name)
+	if len(shadows) == 0 {
+		return e
+	}
+	boxShadows := make([]style.BoxShadow, len(shadows))
+	for i, shadow := range shadows {
+		boxShadows[i] = style.BoxShadow{
+			X: shadow.X, Y: shadow.Y, Blur: shadow.Blur, Spread: shadow.Spread,
+			Color: shadow.Color, Inset: shadow.Inset,
 		}
 	}
-	return e
+	return e.Style(style.Shadow(boxShadows))
 }
-func (k Kit) scrim() ui.Color {
+func (k Kit) scrim() style.Color {
 	return k.Color("dialog-backdrop")
 }
-func (k Kit) fgTone() (ui.Color, ui.Color, ui.Color) {
+func (k Kit) fgTone() (style.Color, style.Color, style.Color) {
 	return k.Color("text-primary"), k.Color("text-secondary"), k.Color("text-tertiary")
 }
-func (k Kit) dangerText() ui.Color            { return k.Color("text-error-primary") }
-func (k Kit) hoverFill() ui.Color             { return k.Color("dropdown-item-hover-background") }
-func (k Kit) dividerColor() ui.Color          { return k.Color("separator-border") }
-func (k Kit) swatchColor(t TagColor) ui.Color { return k.SwatchColor(t) }
+func (k Kit) dangerText() style.Color            { return k.Color("text-error-primary") }
+func (k Kit) hoverFill() style.Color             { return k.Color("dropdown-item-hover-background") }
+func (k Kit) dividerColor() style.Color          { return k.Color("separator-border") }
+func (k Kit) swatchColor(t TagColor) style.Color { return k.SwatchColor(t) }
 func (k Kit) popupSurface(panel ui.Element) ui.Element {
-	panel.Padding(boardui.Number("select-popup-padding")).Radius(boardui.Number("select-popup-radius")).
-		Background(k.Color("background-popover")).Border(1, k.Color("separator-border")).
-		MinWidth(200).TextColor(k.Color("text-primary"))
-	panel.AttachedOrigin().Transition(ui.ElementTransition{Duration: time.Duration(boardui.Number("popover-ms")) * time.Millisecond, Ease: easePopoverOut, Colors: true, Enter: &ui.Motion{Scale: .95, Opacity: 0}})
+	panel.Style(style.Padding(boardui.Number("select-popup-padding"))).Style(style.Radius(boardui.Number("select-popup-radius"))).
+		Style(style.Background(k.Color("background-popover"))).Style(style.BorderWidth(1), style.BorderColor(k.Color("separator-border"))).
+		Style(style.MinWidth(200)).Style(style.TextColor(k.Color("text-primary")))
+	panel.Style(style.Enter(style.Scale(.95), style.Opacity(0)), ui.Animate(&ui.Transition{
+		Animation: ui.Animation{Duration: time.Duration(boardui.Number("popover-ms")) * time.Millisecond, Ease: easePopoverOut},
+		Colors:    true, Pose: true, Opacity: true,
+	}))
 	return k.shadowed(panel, "dropdown")
 }
 func (k Kit) dialogSurface(panel ui.Element) ui.Element {
-	return k.shadowed(panel.Radius(boardui.Number("dialog-radius")).Background(k.Color("background-popover")).TextColor(k.Color("text-primary")), "dropdown")
+	return k.shadowed(panel.Style(style.Radius(boardui.Number("dialog-radius"))).Style(style.Background(k.Color("background-popover"))).Style(style.TextColor(k.Color("text-primary"))), "dropdown")
 }
-func drawCheck(e ui.Element, col ui.Color, w float32) ui.Element {
-	return e.Draw(func(p *ui.Painter, r ui.Rect) {
+func drawCheck(e ui.Element, col style.Color, w float32) {
+	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		var path ui.Path
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		path.MoveTo(cx-4, cy)
@@ -54,9 +62,9 @@ func drawCheck(e ui.Element, col ui.Color, w float32) ui.Element {
 func itoa(n int) string { return strconv.Itoa(n) }
 
 // parseCustomColor remains for persisted user tag colors; no theme CSS is parsed.
-func parseCustomColor(s string) (ui.Color, bool) {
+func parseCustomColor(s string) (style.Color, bool) {
 	if !strings.HasPrefix(s, "#") {
-		return ui.Color{}, false
+		return style.Color{}, false
 	}
 	return parseColor(s)
 }

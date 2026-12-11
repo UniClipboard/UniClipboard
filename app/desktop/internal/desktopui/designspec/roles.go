@@ -2,7 +2,7 @@ package designspec
 
 import "github.com/egoist/mygo/ui"
 
-var roleByName = map[string]ui.Role{
+var roleByName = map[string]ui.AccessRole{
 	"button":        ui.RoleButton,
 	"menu_button":   ui.RoleMenuButton,
 	"popup_button":  ui.RolePopUpButton,
@@ -30,8 +30,8 @@ var roleByName = map[string]ui.Role{
 	"scroll":        ui.RoleScroll,
 }
 
-var nameByRole = func() map[ui.Role]string {
-	m := make(map[ui.Role]string, len(roleByName))
+var nameByRole = func() map[ui.AccessRole]string {
+	m := make(map[ui.AccessRole]string, len(roleByName))
 	for name, role := range roleByName {
 		m[role] = name
 	}
@@ -39,13 +39,13 @@ var nameByRole = func() map[ui.Role]string {
 }()
 
 // ParseRole maps a declarative spec role name to a mygo ui.Role.
-func ParseRole(name string) (ui.Role, bool) {
+func ParseRole(name string) (ui.AccessRole, bool) {
 	r, ok := roleByName[name]
 	return r, ok
 }
 
 // RoleName returns a human-readable name for a mygo ui.Role.
-func RoleName(r ui.Role) string {
+func RoleName(r ui.AccessRole) string {
 	if s, ok := nameByRole[r]; ok {
 		return s
 	}
@@ -54,7 +54,7 @@ func RoleName(r ui.Role) string {
 
 // IsLeafInteractive reports whether r is a leaf interactive control that should
 // participate in sibling overlap, viewport containment, and hit-target checks.
-func IsLeafInteractive(r ui.Role) bool {
+func IsLeafInteractive(r ui.AccessRole) bool {
 	switch r {
 	case ui.RoleButton,
 		ui.RoleMenuButton,
@@ -78,7 +78,7 @@ func IsLeafInteractive(r ui.Role) bool {
 
 // IsOverlayContainer reports whether r represents a floating overlay layer
 // whose interior controls should be scoped separately from underlying controls.
-func IsOverlayContainer(r ui.Role) bool {
+func IsOverlayContainer(r ui.AccessRole) bool {
 	switch r {
 	case ui.RoleDialog, ui.RoleAlertDialog, ui.RoleMenu, ui.RolePopup, ui.RoleTooltip:
 		return true
@@ -89,7 +89,7 @@ func IsOverlayContainer(r ui.Role) bool {
 
 // IsLayoutTrackedRole reports whether r participates in hover layout-shift
 // tracking (interactive controls, landmarks/containers, and rendered text).
-func IsLayoutTrackedRole(r ui.Role) bool {
+func IsLayoutTrackedRole(r ui.AccessRole) bool {
 	if IsLeafInteractive(r) {
 		return true
 	}

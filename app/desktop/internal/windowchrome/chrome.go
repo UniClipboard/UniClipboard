@@ -5,6 +5,7 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -84,53 +85,57 @@ func Configure(opts *mygo.WindowOptions, platform string, system bool) {
 type Actions struct {
 	Minimize, ToggleMaximize, Close func()
 	IsMaximized                     func() bool
+	Window                          func() *mygo.Window
 }
 
 // NativeView keeps the macOS traffic-light drag area over a full-bleed fallback.
-func NativeView(c *ui.Context, body func()) {
-	k := desktopkit.For(c.Theme().Dark)
+func NativeView(body func()) {
+	c := ui.Current()
+	k := desktopkit.For(ui.Untrack(c.Theme).Dark)
 	bar := c.TitleBar()
-	height := max(bar.Height, 32)
-	k.UiRoot(c, func() {
+	k.UiRoot(func() {
 		body()
-		ui.Row(c.Key("native-caption")).Absolute().Top(0).Left(0).Right(0).Height(height).DragWindow()
+		ui.Row().Key("native-caption").Style(
+			s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0),
+			s.Height(func() float32 { return max(bar.Get().Height, 32) }),
+		).DragWindow()
 	})
 }
 
 // Controls supplies the trailing slot of an existing application toolbar.
-func Controls(c *ui.Context, actions Actions, language string) {
-	ControlsForSide(c, ControlsTrailing, actions, language, []string{"minimize", "maximize", "close"})
+func Controls(actions Actions, language string) {
+	ControlsForSide(ControlsTrailing, actions, language, []string{"minimize", "maximize", "close"})
 }
 
 // View overlays caption actions on a full-bleed fallback without a toolbar.
-func View(c *ui.Context, actions Actions, language string, body func()) {
+func View(actions Actions, language string, body func()) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	k.UiRoot(c, func() {
+	k.UiRoot(func() {
 		body()
-		ui.Row(c.Key("caption")).Absolute().Top(0).Left(0).Right(0).Height(48).
-			AlignItems(ui.Center).Justify(ui.End).DragWindow().Children(func() {
-			Controls(c, actions, language)
+		ui.Row().Key("caption").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(48), s.Align(s.Center), s.Justify(s.End)).DragWindow().Children(func() {
+			Controls(actions, language)
 		})
 	})
 }
 
 // ViewWithLayout overlays Linux caption actions on a full-bleed fallback.
-func ViewWithLayout(c *ui.Context, actions Actions, language string, startButtons, endButtons []string, decorateRoot func(*ui.Context, ui.Element), body func()) {
+func ViewWithLayout(actions Actions, language string, startButtons, endButtons []string, decorateRoot func(ui.Element), body func()) {
+	c := ui.Current()
 	k := desktopkit.For(c.Theme().Dark)
-	root := k.UiRoot(c, func() {
+	root := k.UiRoot(func() {
 		body()
-		ui.Row(c.Key("caption")).Absolute().Top(0).Left(0).Right(0).Height(48).
-			Padding(0, 12, 0, 16).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
+		ui.Row().Key("caption").Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Height(48), s.Padding(0, 12, 0, 16), s.Gap(8), s.Align(s.Center)).DragWindow().Children(func() {
 			if len(FilterCaptionButtons(startButtons)) > 0 {
-				ControlsForSide(c, ControlsLeading, actions, language, startButtons)
+				ControlsForSide(ControlsLeading, actions, language, startButtons)
 			}
-			ui.Spacer(c)
+			ui.Spacer()
 			if len(FilterCaptionButtons(endButtons)) > 0 {
-				ControlsForSide(c, ControlsTrailing, actions, language, endButtons)
+				ControlsForSide(ControlsTrailing, actions, language, endButtons)
 			}
 		})
 	})
 	if decorateRoot != nil {
-		decorateRoot(c, root)
+		decorateRoot(root)
 	}
 }

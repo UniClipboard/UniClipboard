@@ -26,10 +26,13 @@ Download the installer for your platform from [uniclipboard.app/download](https:
   <Tab value="Linux">
     Choose the package for your distribution (x64 and ARM64):
 
-    - **Debian / Ubuntu**: Download the `.deb` package and install with `apt` or `dpkg -i`.
-    - **Fedora / RHEL**: Download the `.rpm` package and install with `dnf install`.
+    - **Debian / Ubuntu**: On Ubuntu 24.04 LTS or later, install the `.deb` with `apt`. On Debian, use a release that provides GTK 4.14 or later.
+    - **Fedora / RHEL**: On a release that provides GTK 4.14 or later and `gtk4-layer-shell`, install the `.rpm` with `dnf install`.
     - **Arch Linux**: Download the pacman binary package, or install from the AUR.
-    - **Universal**: Download the `.AppImage`, make it executable, and run it directly (requires system GTK3 runtime; AppImage does not support in-app auto-updates yet).
+    - **Snap**: Use the [Snap Store](https://snapcraft.io/uniclipboard) on Ubuntu 20.04 when the GTK4 build is available for your architecture. The Snap supplies its GTK runtime. Use the Snap Store for updates.
+    - **AppImage**: Download the `.AppImage`, make it executable, and run it on a system with GTK 4.14 or later. Download a new AppImage from the release page when you update.
+
+    To move an existing v2 profile to Snap, quit Unic and stop the service for that profile. Back up the entire source profile. On a standard Ubuntu installation, the default native v2 profile is `~/.config/unic`. Before opening the Snap, copy the profile contents, including hidden files, into an empty `~/snap/uniclipboard/common/unic` directory. Keep the backup until you confirm that the Snap shows your history and paired devices. If the destination already has data, keep both profiles and choose the one to use before copying.
 
     The AppImage uses your system audio libraries for the file receive chime.
 

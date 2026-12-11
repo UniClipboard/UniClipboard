@@ -5,6 +5,7 @@ package boardui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -33,7 +34,7 @@ var closeButtonSizes = map[string]closeButtonMetrics{
 }
 
 // CloseButton is a native circular dismiss button with BoardUI's per-size X glyph.
-func (k Kit) CloseButton(c *ui.Context, p CloseButtonProps) ui.Element {
+func (k Kit) CloseButton(p CloseButtonProps) ui.Element {
 	size := p.Size
 	if size == "" {
 		size = "xs"
@@ -45,39 +46,37 @@ func (k Kit) CloseButton(c *ui.Context, p CloseButtonProps) ui.Element {
 	if p.Label == "" {
 		panic("boardui: CloseButton requires Label")
 	}
-
-	e := ui.ButtonBase(c).Label(p.Label).Disabled(p.Disabled).DimDisabled(false).
-		Size(m.container, m.container).Shrink(0).Padding(0).Radius(m.container / 2).
-		Center().
-		Background(k.Color("background-tertiary-default")).
+	e := ui.ButtonBase().Label(p.Label).Disabled(p.Disabled).DimDisabled(false).
+		Style(controlSize(m.container, m.container), s.NoShrink(true), s.Padding(0), s.Radius(m.container/2),
+			s.Align(s.Center), s.Justify(s.Center), s.Background(k.Color("background-tertiary-default"))).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-
-	ink := k.Color("foreground-icon-secondary")
-	if !p.Disabled && (e.Hovered() || e.Pressed()) {
-		ink = k.Color("text-primary")
-	}
 	if p.Disabled {
-		e.Opacity(0.5)
+		e.Style(s.Opacity(.5))
 	}
-
-	colorDuration := time.Duration(Number("color-ms")) * time.Millisecond
-	if c.Preferences().ReduceMotion {
-		colorDuration = -1
-	} else {
-		ink = e.AnimateColor("close-ink", ink, ui.Animation{Duration: colorDuration, Ease: ui.CubicBezier(.25, .1, .25, 1)})
+	hovered, pressed := ui.NewSignal(false), ui.NewSignal(false)
+	e.OnHover(hovered.Set).OnPress(pressed.Set)
+	target := func() s.Color {
+		if !p.Disabled && (hovered.Get() || pressed.Get()) {
+			return k.Color("text-primary")
+		}
+		return k.Color("foreground-icon-secondary")
 	}
-	e.Transition(ui.ElementTransition{Duration: colorDuration, Colors: true, Ease: ui.CubicBezier(.25, .1, .25, 1)})
-	e.TextColor(ink)
-
+	color := ui.NewMemo(target)
+	get, peek := color.Get, color.Peek
+	if !ui.Current().Preferences().ReduceMotion {
+		ink := ui.AnimateColorTo(target, ui.Animation{Duration: time.Duration(Number("color-ms")) * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1)})
+		get, peek = ink.Get, ink.Peek
+	}
 	e.Children(func() {
-		glyph := ui.Box(c.Key("glyph")).Size(m.glyph, m.glyph).Shrink(0).AccessHidden(true)
+		glyph := ui.Box().Key("glyph").Style(controlSize(m.glyph, m.glyph), s.NoShrink(true)).AccessHidden(true)
+		ui.Effect(func() { get(); glyph.Repaint() })
 		glyph.Draw(func(pt *ui.Painter, r ui.Rect) {
 			x0, y0 := r.X+m.inset, r.Y+m.inset
 			x1, y1 := r.X+m.glyph-m.inset, r.Y+m.glyph-m.inset
 			p1 := (&ui.Path{}).Cap(ui.RoundCap).MoveTo(x0, y0).LineTo(x1, y1)
 			p2 := (&ui.Path{}).Cap(ui.RoundCap).MoveTo(x1, y0).LineTo(x0, y1)
-			pt.StrokePath(p1, m.strokeWidth, ink)
-			pt.StrokePath(p2, m.strokeWidth, ink)
+			pt.StrokePath(p1, m.strokeWidth, peek())
+			pt.StrokePath(p2, m.strokeWidth, peek())
 		})
 	})
 	return e

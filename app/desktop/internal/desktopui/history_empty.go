@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
@@ -22,95 +23,95 @@ var emptyBrandLogoSVG = sync.OnceValue(func() *ui.SVG {
 })
 
 type emptyPalette struct {
-	workspace       ui.Color
-	card            ui.Color
-	cardSubtle      ui.Color
-	cardSubtleHover ui.Color
-	sep             ui.Color
-	cardBorder      ui.Color
-	btnBorder       ui.Color
-	btnBorderHover  ui.Color
-	tertiaryBg      ui.Color
-	ghostBg         ui.Color
-	ghostBorder     ui.Color
-	frontBg         ui.Color
-	frontBorder     ui.Color
-	frontShadow     ui.Color
-	guideIconBg     ui.Color
-	guideIconBorder ui.Color
-	textPrimary     ui.Color
-	textSecondary   ui.Color
-	textTertiary    ui.Color
-	okDot           ui.Color
-	warnBg          ui.Color
-	warnBorder      ui.Color
-	warnFg          ui.Color
-	warnDot         ui.Color
-	accentBg        ui.Color
-	accentBorder    ui.Color
-	accentFg        ui.Color
+	workspace       style.Color
+	card            style.Color
+	cardSubtle      style.Color
+	cardSubtleHover style.Color
+	sep             style.Color
+	cardBorder      style.Color
+	btnBorder       style.Color
+	btnBorderHover  style.Color
+	tertiaryBg      style.Color
+	ghostBg         style.Color
+	ghostBorder     style.Color
+	frontBg         style.Color
+	frontBorder     style.Color
+	frontShadow     style.Color
+	guideIconBg     style.Color
+	guideIconBorder style.Color
+	textPrimary     style.Color
+	textSecondary   style.Color
+	textTertiary    style.Color
+	okDot           style.Color
+	warnBg          style.Color
+	warnBorder      style.Color
+	warnFg          style.Color
+	warnDot         style.Color
+	accentBg        style.Color
+	accentBorder    style.Color
+	accentFg        style.Color
 }
 
 func emptyPaletteFor(k desktopkit.Kit) emptyPalette {
 	if k.Dark {
 		return emptyPalette{
 			workspace:       k.WorkspaceSurface(),
-			card:            ui.RGB(36, 36, 40),
-			cardSubtle:      ui.RGB(35, 35, 39),
-			cardSubtleHover: ui.RGB(43, 43, 49),
-			sep:             ui.RGBA(255, 255, 255, .08),
-			cardBorder:      ui.RGBA(255, 255, 255, .095),
-			btnBorder:       ui.RGBA(255, 255, 255, .14),
-			btnBorderHover:  ui.RGBA(255, 255, 255, .24),
-			tertiaryBg:      ui.RGB(44, 44, 50),
-			ghostBg:         ui.RGB(37, 37, 43),
-			ghostBorder:     ui.RGBA(255, 255, 255, .11),
-			frontBg:         ui.RGB(43, 43, 50),
-			frontBorder:     ui.RGBA(255, 255, 255, .14),
-			frontShadow:     ui.RGBA(0, 0, 0, .38),
-			guideIconBg:     ui.RGB(44, 44, 51),
-			guideIconBorder: ui.RGBA(255, 255, 255, .09),
-			textPrimary:     ui.RGB(244, 244, 246),
-			textSecondary:   ui.RGB(156, 156, 166),
-			textTertiary:    ui.RGB(110, 110, 120),
-			okDot:           ui.RGB(132, 204, 22),
-			warnBg:          ui.RGBA(217, 119, 6, .14),
-			warnBorder:      ui.RGBA(245, 158, 11, .28),
-			warnFg:          ui.RGB(251, 191, 36),
-			warnDot:         ui.RGB(245, 158, 11),
-			accentBg:        ui.RGBA(43, 127, 255, .14),
-			accentBorder:    ui.RGBA(43, 127, 255, .24),
-			accentFg:        ui.RGB(77, 160, 255),
+			card:            style.RGB(36, 36, 40),
+			cardSubtle:      style.RGB(35, 35, 39),
+			cardSubtleHover: style.RGB(43, 43, 49),
+			sep:             style.RGBA(255, 255, 255, .08),
+			cardBorder:      style.RGBA(255, 255, 255, .095),
+			btnBorder:       style.RGBA(255, 255, 255, .14),
+			btnBorderHover:  style.RGBA(255, 255, 255, .24),
+			tertiaryBg:      style.RGB(44, 44, 50),
+			ghostBg:         style.RGB(37, 37, 43),
+			ghostBorder:     style.RGBA(255, 255, 255, .11),
+			frontBg:         style.RGB(43, 43, 50),
+			frontBorder:     style.RGBA(255, 255, 255, .14),
+			frontShadow:     style.RGBA(0, 0, 0, .38),
+			guideIconBg:     style.RGB(44, 44, 51),
+			guideIconBorder: style.RGBA(255, 255, 255, .09),
+			textPrimary:     style.RGB(244, 244, 246),
+			textSecondary:   style.RGB(156, 156, 166),
+			textTertiary:    style.RGB(110, 110, 120),
+			okDot:           style.RGB(132, 204, 22),
+			warnBg:          style.RGBA(217, 119, 6, .14),
+			warnBorder:      style.RGBA(245, 158, 11, .28),
+			warnFg:          style.RGB(251, 191, 36),
+			warnDot:         style.RGB(245, 158, 11),
+			accentBg:        style.RGBA(43, 127, 255, .14),
+			accentBorder:    style.RGBA(43, 127, 255, .24),
+			accentFg:        style.RGB(77, 160, 255),
 		}
 	}
 	return emptyPalette{
 		workspace:       k.WorkspaceSurface(),
-		card:            ui.RGB(255, 255, 255),
-		cardSubtle:      ui.RGB(247, 247, 249),
-		cardSubtleHover: ui.RGB(240, 240, 244),
-		sep:             ui.RGB(232, 232, 236),
-		cardBorder:      ui.RGB(228, 228, 232),
-		btnBorder:       ui.RGB(220, 220, 226),
-		btnBorderHover:  ui.RGB(197, 197, 206),
-		tertiaryBg:      ui.RGB(236, 236, 240),
-		ghostBg:         ui.RGB(247, 247, 249),
-		ghostBorder:     ui.RGB(228, 228, 232),
-		frontBg:         ui.RGB(255, 255, 255),
-		frontBorder:     ui.RGB(228, 228, 232),
-		frontShadow:     ui.RGBA(17, 17, 20, .06),
-		guideIconBg:     ui.RGB(255, 255, 255),
-		guideIconBorder: ui.RGB(232, 232, 236),
-		textPrimary:     ui.RGB(17, 17, 20),
-		textSecondary:   ui.RGB(104, 104, 112),
-		textTertiary:    ui.RGB(150, 150, 159),
-		okDot:           ui.RGB(94, 165, 0),
-		warnBg:          ui.RGB(255, 251, 235),
-		warnBorder:      ui.RGB(253, 230, 138),
-		warnFg:          ui.RGB(146, 64, 14),
-		warnDot:         ui.RGB(217, 119, 6),
-		accentBg:        ui.RGB(240, 246, 255),
-		accentBorder:    ui.RGB(219, 234, 254),
-		accentFg:        ui.RGB(21, 93, 252),
+		card:            style.RGB(255, 255, 255),
+		cardSubtle:      style.RGB(247, 247, 249),
+		cardSubtleHover: style.RGB(240, 240, 244),
+		sep:             style.RGB(232, 232, 236),
+		cardBorder:      style.RGB(228, 228, 232),
+		btnBorder:       style.RGB(220, 220, 226),
+		btnBorderHover:  style.RGB(197, 197, 206),
+		tertiaryBg:      style.RGB(236, 236, 240),
+		ghostBg:         style.RGB(247, 247, 249),
+		ghostBorder:     style.RGB(228, 228, 232),
+		frontBg:         style.RGB(255, 255, 255),
+		frontBorder:     style.RGB(228, 228, 232),
+		frontShadow:     style.RGBA(17, 17, 20, .06),
+		guideIconBg:     style.RGB(255, 255, 255),
+		guideIconBorder: style.RGB(232, 232, 236),
+		textPrimary:     style.RGB(17, 17, 20),
+		textSecondary:   style.RGB(104, 104, 112),
+		textTertiary:    style.RGB(150, 150, 159),
+		okDot:           style.RGB(94, 165, 0),
+		warnBg:          style.RGB(255, 251, 235),
+		warnBorder:      style.RGB(253, 230, 138),
+		warnFg:          style.RGB(146, 64, 14),
+		warnDot:         style.RGB(217, 119, 6),
+		accentBg:        style.RGB(240, 246, 255),
+		accentBorder:    style.RGB(219, 234, 254),
+		accentFg:        style.RGB(21, 93, 252),
 	}
 }
 
@@ -471,37 +472,38 @@ func (d *viewState) trySampleCopy() {
 
 // historyEmptyState renders the unified full-canvas empty state for both Empty
 // History (fresh, cleared, favorites, tag, device) and Search/Filter No-Results.
-func (d *viewState) historyEmptyState(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) historyEmptyState(k desktopkit.Kit) {
 	p := emptyPaletteFor(k)
-	scroll := k.Scroll(c.Key("empty-scroll")).Grow(1).MinWidth(0).MinHeight(0)
+	scroll := k.Scroll().Key("empty-scroll").Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0))
 	scroll.Children(func() {
-		canvas := ui.Column(c.Key("empty-canvas")).Grow(1).FillWidth().MinHeight(420).
-			Padding(24, 28, 40).AlignItems(ui.Center).Justify(ui.Center)
+		canvas := ui.Column().Key("empty-canvas").Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(420), style.Align(style.Center), style.Justify(style.Center)).Style(style.Padding(24, 28, 40))
 		canvas.Children(func() {
-			shell := ui.Column(c.Key("empty-shell")).FillWidth().MaxWidth(448).
-				AlignItems(ui.Center).Margin(0, 0, 12, 0)
+			shell := ui.Column().Key("empty-shell").Style(style.Width(style.Fill), style.MaxWidth(448), style.Align(style.Center), style.Margin(0, 0, 12, 0))
 			shell.Children(func() {
-				switch {
-				case d.isSearchUnavailableState():
-					d.renderEmptySearchUnavailable(c, k, p)
-				case d.hasActiveSearchOrFilter():
-					d.renderEmptySearchNoResults(c, k, p)
-				case d.nav.Value == "pinned":
-					d.renderEmptyPinned(c, k, p)
-				case strings.HasPrefix(d.nav.Value, "tag:"):
-					d.renderEmptyTag(c, k, p, strings.TrimPrefix(d.nav.Value, "tag:"))
-				case strings.HasPrefix(d.nav.Value, "device:"):
-					d.renderEmptyDevice(c, k, p, strings.TrimPrefix(d.nav.Value, "device:"))
-				default:
-					d.renderEmptyFreshHistory(c, k, p)
-				}
+				ui.Dynamic(func() {
+					d.viewRevision().Get()
+					switch {
+					case d.isSearchUnavailableState():
+						d.renderEmptySearchUnavailable(k, p)
+					case d.hasActiveSearchOrFilter():
+						d.renderEmptySearchNoResults(k, p)
+					case d.nav.Value == "pinned":
+						d.renderEmptyPinned(k, p)
+					case strings.HasPrefix(d.nav.Value, "tag:"):
+						d.renderEmptyTag(k, p, strings.TrimPrefix(d.nav.Value, "tag:"))
+					case strings.HasPrefix(d.nav.Value, "device:"):
+						d.renderEmptyDevice(k, p, strings.TrimPrefix(d.nav.Value, "device:"))
+					default:
+						d.renderEmptyFreshHistory(k, p)
+					}
+				})
 			})
 		})
 	})
 }
 
-func (d *viewState) renderEmptySearchUnavailable(c *ui.Context, k desktopkit.Kit, p emptyPalette) {
-	emptySquircleBadge(c.Key("badge"), k, p, desktopkit.IconInfo, p.warnBg, p.warnBorder, p.warnFg, nil)
+func (d *viewState) renderEmptySearchUnavailable(k desktopkit.Kit, p emptyPalette) {
+	emptySquircleBadge(k, p, desktopkit.IconInfo, p.warnBg, p.warnBorder, p.warnFg, nil)
 	title := d.tr("搜索索引暂不可用")
 	desc := d.tr("本地搜索索引正在修复或遇到预算限制。为避免漏检，当前暂停关键词检索；你仍可按侧栏或时间浏览完整历史。")
 	if d.unsupportedSearch() {
@@ -510,45 +512,42 @@ func (d *viewState) renderEmptySearchUnavailable(c *ui.Context, k desktopkit.Kit
 	} else if d.live.readError != "" && !strings.Contains(d.live.readError, "索引") {
 		desc = d.tr(d.live.readError)
 	}
-	emptyTitleText(c.Key("title"), title, p)
-	emptyDescText(c.Key("desc"), desc, p)
-	ui.Row(c.Key("actions")).Margin(18, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		if emptyActionButton(c.Key("browse-all"), k, p, d.tr("浏览全部历史"), "", "", true, false).Clicked() {
+	emptyTitleText(title, p)
+	emptyDescText(desc, p)
+	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+		emptyActionButton(k, p, d.tr("浏览全部历史"), "", "", true, false).OnClick(func() {
+			defer d.publishView()
 			d.clearAllHistoryFilters()
-		}
+		})
 		if !d.unsupportedSearch() {
-			if emptyActionButton(c.Key("retry"), k, p, d.tr("重试搜索"), "", "", false, false).Clicked() {
+			emptyActionButton(k, p, d.tr("重试搜索"), "", "", false, false).OnClick(func() {
+				defer d.publishView()
 				d.live.readError = ""
 				d.live.historyInvalid = true
 				d.live.nextRefresh = time.Time{}
-			}
+			})
 		}
 	})
 }
 
-func (d *viewState) renderEmptyFreshHistory(c *ui.Context, k desktopkit.Kit, p emptyPalette) {
+func (d *viewState) renderEmptyFreshHistory(k desktopkit.Kit, p emptyPalette) {
 	// Layered canvas emblem matching prototype .canvas-emblem (112×74).
-	emblem := ui.Box(c.Key("canvas-emblem")).Size(112, 74).Margin(0, 0, 18, 0).Shrink(0).AccessHidden(true)
+	emblem := ui.Box().Key("canvas-emblem").Style(style.Width(112), style.Height(74), style.Margin(0, 0, 18, 0), style.NoShrink(true)).AccessHidden(true)
 	emblem.Children(func() {
-		ui.Box(c.Key("ghost-l")).Absolute().Left(4).Top(14).Size(68, 46).Radius(10).
-			Background(p.ghostBg).Border(1, p.ghostBorder).Rotate(-7).Opacity(.78)
-		ui.Box(c.Key("ghost-r")).Absolute().Right(4).Top(16).Size(68, 46).Radius(10).
-			Background(p.ghostBg).Border(1, p.ghostBorder).Rotate(7).Opacity(.78)
-		front := ui.Column(c.Key("front")).Absolute().Left(17).Top(4).Size(78, 58).Radius(12).
-			Background(p.frontBg).Border(1, p.frontBorder).Shadow(0, 6, 18, 0, p.frontShadow).
-			AlignItems(ui.Center).Justify(ui.Center).Gap(6)
+		ui.Box().Key("ghost-l").Style(style.Position(style.Absolute), style.Left(4), style.Top(14), style.Width(68), style.Height(46), style.Radius(10), style.Background(p.ghostBg), style.BorderWidth(1), style.BorderColor(p.ghostBorder), style.Opacity(.78), style.Rotate(-7))
+		ui.Box().Key("ghost-r").Style(style.Position(style.Absolute), style.Right(4), style.Top(16), style.Width(68), style.Height(46), style.Radius(10), style.Background(p.ghostBg), style.BorderWidth(1), style.BorderColor(p.ghostBorder), style.Opacity(.78), style.Rotate(7))
+		front := ui.Column().Key("front").Style(style.Position(style.Absolute), style.Left(17), style.Top(4), style.Width(78), style.Height(58), style.Radius(12), style.Background(p.frontBg), style.BorderWidth(1), style.BorderColor(p.frontBorder), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Spread: 0, Color: p.frontShadow}), style.Align(style.Center), style.Justify(style.Center), style.Gap(6))
 		front.Children(func() {
-			ui.Box(c.Key("cat")).Size(24, 24).Radius(6).Clip().Shrink(0).
-				Background(ui.RGB(17, 17, 20)).Children(func() {
-				ui.Image(c, emptyBrandLogoSVG()).Size(24, 24).Fit(ui.Contain).AccessHidden(true)
+			ui.Box().Key("cat").Style(style.Width(24), style.Height(24), style.Radius(6), style.Overflow(style.Clip), style.NoShrink(true), style.Background(style.RGB(17, 17, 20))).Children(func() {
+				ui.Image(emptyBrandLogoSVG()).Fit(ui.Contain).Style(style.Width(24), style.Height(24)).AccessHidden(true)
 			})
 			lineCol := p.tertiaryBg
 			if k.Dark {
-				lineCol = ui.RGBA(255, 255, 255, .14)
+				lineCol = style.RGBA(255, 255, 255, .14)
 			}
-			ui.Column(c.Key("lines")).Width(42).Gap(3.5).AlignItems(ui.Center).Children(func() {
-				ui.Box(c.Key("l1")).Size(42, 3).Radius(1.5).Background(lineCol)
-				ui.Box(c.Key("l2")).Size(27, 3).Radius(1.5).Background(lineCol)
+			ui.Column().Key("lines").Style(style.Width(42), style.Gap(3.5), style.Align(style.Center)).Children(func() {
+				ui.Box().Key("l1").Style(style.Width(42), style.Height(3), style.Radius(1.5), style.Background(lineCol))
+				ui.Box().Key("l2").Style(style.Width(27), style.Height(3), style.Radius(1.5), style.Background(lineCol))
 			})
 		})
 	})
@@ -561,16 +560,15 @@ func (d *viewState) renderEmptyFreshHistory(c *ui.Context, k desktopkit.Kit, p e
 		pillDot = p.textTertiary
 		pillText = d.tr("正在连接本地服务…")
 	}
-	ui.Row(c.Key("listen-pill")).Height(24).Padding(0, 10).Radius(12).Gap(6).Margin(0, 0, 12, 0).
-		AlignItems(ui.Center).Background(p.cardSubtle).Border(1, p.cardBorder).Children(func() {
-		ui.Box(c.Key("dot-halo")).Size(11, 11).Radius(5.5).Background(pillDot.Alpha(.20)).Center().Shrink(0).AccessHidden(true).Children(func() {
-			ui.Box(c.Key("dot")).Size(7, 7).Radius(3.5).Background(pillDot)
+	ui.Row().Key("listen-pill").Style(style.Height(24), style.Padding(0, 10), style.Radius(12), style.Gap(6), style.Margin(0, 0, 12, 0), style.Align(style.Center), style.Background(p.cardSubtle), style.BorderWidth(1), style.BorderColor(p.cardBorder)).Children(func() {
+		ui.Box().Key("dot-halo").Style(style.Width(11), style.Height(11), style.Radius(5.5), style.Background(pillDot.Alpha(.20)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).AccessHidden(true).Children(func() {
+			ui.Box().Key("dot").Style(style.Width(7), style.Height(7), style.Radius(3.5), style.Background(pillDot))
 		})
-		ui.Text(c.Key("lbl"), pillText).FontSize(11.5).FontWeight(500).TextColor(p.textSecondary).SingleLine()
+		ui.Text(pillText).Key("lbl").Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.textSecondary), style.SingleLine(true))
 	})
 
-	emptyTitleText(c.Key("title"), d.tr("还没有剪贴板历史"), p)
-	emptyDescText(c.Key("desc"), d.tr("现在复制任意文字、代码、图片或文件，这里就会自动记录。"), p)
+	emptyTitleText(d.tr("还没有剪贴板历史"), p)
+	emptyDescText(d.tr("现在复制任意文字、代码、图片或文件，这里就会自动记录。"), p)
 
 	// 3-Row BoardUI Inset Capability Card (.inset-card).
 	remoteCount, onlineCount := 0, 0
@@ -585,95 +583,97 @@ func (d *viewState) renderEmptyFreshHistory(c *ui.Context, k desktopkit.Kit, p e
 	}
 	hasDevices := remoteCount > 0
 
-	ui.Column(c.Key("guide-card")).FillWidth().MaxWidth(424).Margin(20, 0, 0).Radius(12).Clip().
-		Background(p.cardSubtle).Border(1, p.cardBorder).AlignItems(ui.Stretch).Children(func() {
-		emptyGuideStaticRow(c.Key("row-copy"), k, p, desktopkit.IconCopy,
-			d.tr("复制即刻整理"), d.tr("自动归类文本、图片与文件夹，仅保存在本机"),
-			shortcutText("⌘C", "Ctrl+C"))
-		ui.Box(c.Key("sep-1")).FillWidth().Height(1).Background(p.sep).Shrink(0)
-		emptyGuideStaticRow(c.Key("row-quick"), k, p, desktopkit.IconSearch,
-			d.tr("随时唤起快捷面板"), d.tr("无需切出当前应用，搜索后直接粘贴"),
-			shortcutText("⇧⌘V", "Ctrl+Shift+V"))
-		ui.Box(c.Key("sep-2")).FillWidth().Height(1).Background(p.sep).Shrink(0)
+	ui.Column().Key("guide-card").Style(style.Width(style.Fill), style.MaxWidth(424), style.Radius(12), style.Overflow(style.Clip), style.Background(p.cardSubtle), style.BorderWidth(1), style.BorderColor(p.cardBorder), style.Align(style.Stretch)).Style(style.Margin(20, 0, 0)).
+		Children(func() {
+			emptyGuideStaticRow(k, p, desktopkit.IconCopy,
+				d.tr("复制即刻整理"), d.tr("自动归类文本、图片与文件夹，仅保存在本机"),
+				shortcutText("⌘C", "Ctrl+C"))
+			ui.Box().Key("sep-1").Style(style.Width(style.Fill), style.Height(1), style.Background(p.sep), style.NoShrink(true))
+			emptyGuideStaticRow(k, p, desktopkit.IconSearch,
+				d.tr("随时唤起快捷面板"), d.tr("无需切出当前应用，搜索后直接粘贴"),
+				shortcutText("⇧⌘V", "Ctrl+Shift+V"))
+			ui.Box().Key("sep-2").Style(style.Width(style.Fill), style.Height(1), style.Background(p.sep), style.NoShrink(true))
 
-		devTitle := d.tr("关联其他设备")
-		devSub := d.tr("与另一台电脑或手机配对，端到端加密同步剪贴板")
-		devTrailing := d.tr("去关联")
-		if hasDevices {
-			devTitle = d.tr("跨设备同步已就绪")
-			devSub = fmt.Sprintf(d.tr("已关联 %d 台设备（%d 台在线），复制后自动同步"), remoteCount, onlineCount)
-			devTrailing = d.tr("管理")
-		}
-		btn := ui.ButtonBase(c.Key("row-devices")).FillWidth().Padding(11, 14).Gap(12).
-			AlignItems(ui.Center).Label(devTitle).Role(ui.RoleButton).
-			FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(-2)
-		if btn.Hovered() {
-			btn.Background(p.cardSubtleHover)
-		}
-		btn.Children(func() {
-			tileBg, tileBorder, iconCol := p.guideIconBg, p.guideIconBorder, p.textSecondary
-			if !hasDevices {
-				tileBg, tileBorder, iconCol = p.accentBg, p.accentBorder, p.accentFg
+			devTitle := d.tr("关联其他设备")
+			devSub := d.tr("与另一台电脑或手机配对，端到端加密同步剪贴板")
+			devTrailing := d.tr("去关联")
+			if hasDevices {
+				devTitle = d.tr("跨设备同步已就绪")
+				devSub = fmt.Sprintf(d.tr("已关联 %d 台设备（%d 台在线），复制后自动同步"), remoteCount, onlineCount)
+				devTrailing = d.tr("管理")
 			}
-			ui.Box(c.Key("ic")).Size(32, 32).Radius(8).Background(tileBg).Border(1, tileBorder).Center().Shrink(0).AccessHidden(true).Children(func() {
-				k.Icon(c, desktopkit.IconDevices, 15).TextColor(iconCol)
+			btn := ui.ButtonBase().Key("row-devices").Style(style.Width(style.Fill), style.Padding(11, 14), style.Gap(12), style.Align(style.Center)).Label(devTitle).Role(ui.RoleButton).
+				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(-2)
+			btn.Style(style.Hover(style.Background(p.cardSubtleHover)))
+			btn.Children(func() {
+				tileBg, tileBorder, iconCol := p.guideIconBg, p.guideIconBorder, p.textSecondary
+				if !hasDevices {
+					tileBg, tileBorder, iconCol = p.accentBg, p.accentBorder, p.accentFg
+				}
+				ui.Box().Key("ic").Style(style.Width(32), style.Height(32), style.Radius(8), style.Background(tileBg), style.BorderWidth(1), style.BorderColor(tileBorder), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).AccessHidden(true).Children(func() {
+					k.Icon(desktopkit.IconDevices, 15).Style(style.TextColor(iconCol))
+				})
+				ui.Column().Key("body").Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+					ui.Text(devTitle).Key("t").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.textPrimary), style.SingleLine(true))
+					ui.Text(devSub).Key("s").Style(style.FontSize(11.5), style.TextColor(p.textSecondary))
+				})
+				ui.Row().Key("end").Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+					ui.Text(devTrailing).Key("act").Style(style.FontSize(11.5), style.TextColor(p.textTertiary), style.SingleLine(true))
+					k.Icon(desktopkit.IconChevronRight, 14).Key("chev").Style(style.TextColor(p.textTertiary)).AccessHidden(true)
+				})
 			})
-			ui.Column(c.Key("body")).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c.Key("t"), devTitle).FontSize(12.5).FontWeight(600).TextColor(p.textPrimary).SingleLine()
-				ui.Text(c.Key("s"), devSub).FontSize(11.5).TextColor(p.textSecondary)
-			})
-			ui.Row(c.Key("end")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
-				ui.Text(c.Key("act"), devTrailing).FontSize(11.5).TextColor(p.textTertiary).SingleLine()
-				k.Icon(c.Key("chev"), desktopkit.IconChevronRight, 14).TextColor(p.textTertiary).AccessHidden(true)
+			btn.OnClick(func() {
+				defer d.publishView()
+				d.setWorkspace("devices")
 			})
 		})
-		if btn.Clicked() {
-			d.page = "devices"
-		}
-	})
 
 	// Bottom actions (.empty-actions).
-	ui.Row(c.Key("actions")).Margin(18, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-		if emptyActionButton(c.Key("sample-copy"), k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).Clicked() {
+	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+		emptyActionButton(k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).OnClick(func() {
+			defer d.publishView()
 			d.trySampleCopy()
-		}
+		})
 		if !hasDevices {
-			if emptyActionButton(c.Key("import-v1"), k, p, d.tr("从旧版导入…"), "", "", false, true).Clicked() {
+			emptyActionButton(k, p, d.tr("从旧版导入…"), "", "", false, true).OnClick(func() {
+				defer d.publishView()
 				if d.live.openMigration != nil {
 					d.live.openMigration()
 				} else {
-					d.page = "settings"
-					d.settings.Value = "storage"
+					d.setWorkspace("settings")
+					d.settings.SetValue("storage")
 				}
-			}
+			})
 		}
 	})
 }
 
-func (d *viewState) renderEmptyPinned(c *ui.Context, k desktopkit.Kit, p emptyPalette) {
-	emptySquircleBadge(c.Key("badge"), k, p, desktopkit.IconPin, p.warnBg, p.warnBorder, p.warnDot, nil)
-	emptyTitleText(c.Key("title"), d.tr("还没有收藏的内容"), p)
-	emptyDescText(c.Key("desc"), fmt.Sprintf(d.tr("选中任意历史条目后点击工具栏星标，或按下 %s，即可把常用片段固定在这里。"), shortcutText("⌘P", "Ctrl+P")), p)
+func (d *viewState) renderEmptyPinned(k desktopkit.Kit, p emptyPalette) {
+	emptySquircleBadge(k, p, desktopkit.IconPin, p.warnBg, p.warnBorder, p.warnDot, nil)
+	emptyTitleText(d.tr("还没有收藏的内容"), p)
+	emptyDescText(fmt.Sprintf(d.tr("选中任意历史条目后点击工具栏星标，或按下 %s，即可把常用片段固定在这里。"), shortcutText("⌘P", "Ctrl+P")), p)
 	total, known := d.totalHistoryCount()
-	ui.Row(c.Key("actions")).Margin(18, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		if !known || total > 0 {
 			lbl := d.tr("返回全部项目")
 			if known && total > 0 {
 				lbl = fmt.Sprintf(d.tr("返回全部项目 (%d)"), total)
 			}
-			if emptyActionButton(c.Key("go-all"), k, p, lbl, desktopkit.IconBack, "", false, false).Clicked() {
+			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
+				defer d.publishView()
 				d.nav.Value = "all"
 				d.tag, d.source = "", ""
-			}
+			})
 		} else {
-			if emptyActionButton(c.Key("sample-copy"), k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).Clicked() {
+			emptyActionButton(k, p, d.tr("复制示例试试"), desktopkit.IconCopy, "", false, false).OnClick(func() {
+				defer d.publishView()
 				d.trySampleCopy()
-			}
+			})
 		}
 	})
 }
 
-func (d *viewState) renderEmptyTag(c *ui.Context, k desktopkit.Kit, p emptyPalette, tagID string) {
+func (d *viewState) renderEmptyTag(k desktopkit.Kit, p emptyPalette, tagID string) {
 	label := d.tagLabel(tagID)
 	var col desktopkit.TagColor
 	if t := d.tagByID(tagID); t != nil {
@@ -681,28 +681,30 @@ func (d *viewState) renderEmptyTag(c *ui.Context, k desktopkit.Kit, p emptyPalet
 	}
 	bg, fg := k.TagTint(col)
 	swatch := k.SwatchColor(col)
-	emptySquircleBadge(c.Key("badge"), k, p, desktopkit.IconTag, bg, swatch.Alpha(.28), fg, &swatch)
-	emptyTitleText(c.Key("title"), fmt.Sprintf(d.tr("“%s” 标签下还没有内容"), label), p)
-	emptyDescText(c.Key("desc"), fmt.Sprintf(d.tr("选中任意历史条目后按 T 添加「%s」标签，相关内容会自动归集在这里。"), label), p)
+	emptySquircleBadge(k, p, desktopkit.IconTag, bg, swatch.Alpha(.28), fg, &swatch)
+	emptyTitleText(fmt.Sprintf(d.tr("“%s” 标签下还没有内容"), label), p)
+	emptyDescText(fmt.Sprintf(d.tr("选中任意历史条目后按 T 添加「%s」标签，相关内容会自动归集在这里。"), label), p)
 	total, known := d.totalHistoryCount()
-	ui.Row(c.Key("actions")).Margin(18, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		if !known || total > 0 {
 			lbl := d.tr("返回全部项目")
 			if known && total > 0 {
 				lbl = fmt.Sprintf(d.tr("返回全部项目 (%d)"), total)
 			}
-			if emptyActionButton(c.Key("go-all"), k, p, lbl, desktopkit.IconBack, "", false, false).Clicked() {
+			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
+				defer d.publishView()
 				d.nav.Value = "all"
 				d.tag, d.source = "", ""
-			}
+			})
 		}
-		if emptyActionButton(c.Key("manage-tags"), k, p, d.tr("管理标签…"), "", "", false, true).Clicked() {
+		emptyActionButton(k, p, d.tr("管理标签…"), "", "", false, true).OnClick(func() {
+			defer d.publishView()
 			d.tagsOpen = true
-		}
+		})
 	})
 }
 
-func (d *viewState) renderEmptyDevice(c *ui.Context, k desktopkit.Kit, p emptyPalette, devID string) {
+func (d *viewState) renderEmptyDevice(k desktopkit.Kit, p emptyPalette, devID string) {
 	name := d.sourceName(devID)
 	online := false
 	for _, dev := range d.devices {
@@ -715,28 +717,30 @@ func (d *viewState) renderEmptyDevice(c *ui.Context, k desktopkit.Kit, p emptyPa
 	if online {
 		dot = p.okDot
 	}
-	emptySquircleBadge(c.Key("badge"), k, p, desktopkit.IconDesktop, p.cardSubtle, p.cardBorder, p.textSecondary, &dot)
-	emptyTitleText(c.Key("title"), fmt.Sprintf(d.tr("还没有来自 %s 的历史"), name), p)
+	emptySquircleBadge(k, p, desktopkit.IconDesktop, p.cardSubtle, p.cardBorder, p.textSecondary, &dot)
+	emptyTitleText(fmt.Sprintf(d.tr("还没有来自 %s 的历史"), name), p)
 	desc := fmt.Sprintf(d.tr("%s 当前离线。设备重新连线后，新复制的内容会自动同步到这里。"), name)
 	if online {
 		desc = fmt.Sprintf(d.tr("在 %s 上复制内容后，会自动同步到这台设备。"), name)
 	}
-	emptyDescText(c.Key("desc"), desc, p)
+	emptyDescText(desc, p)
 	total, known := d.totalHistoryCount()
-	ui.Row(c.Key("actions")).Margin(18, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		if !known || total > 0 {
 			lbl := d.tr("返回全部项目")
 			if known && total > 0 {
 				lbl = fmt.Sprintf(d.tr("返回全部项目 (%d)"), total)
 			}
-			if emptyActionButton(c.Key("go-all"), k, p, lbl, desktopkit.IconBack, "", false, false).Clicked() {
+			emptyActionButton(k, p, lbl, desktopkit.IconBack, "", false, false).OnClick(func() {
+				defer d.publishView()
 				d.nav.Value = "all"
 				d.tag, d.source = "", ""
-			}
+			})
 		}
-		if emptyActionButton(c.Key("device-status"), k, p, d.tr("查看设备状态…"), "", "", false, true).Clicked() {
-			d.page = "devices"
-		}
+		emptyActionButton(k, p, d.tr("查看设备状态…"), "", "", false, true).OnClick(func() {
+			defer d.publishView()
+			d.setWorkspace("devices")
+		})
 	})
 }
 
@@ -830,7 +834,7 @@ func (d *viewState) activeConstraintChips() []emptyConstraintChip {
 	return chips
 }
 
-func (d *viewState) renderEmptySearchNoResults(c *ui.Context, k desktopkit.Kit, p emptyPalette) {
+func (d *viewState) renderEmptySearchNoResults(k desktopkit.Kit, p emptyPalette) {
 	qText := strings.TrimSpace(d.query)
 	chips := d.activeConstraintChips()
 	relaxations := d.activeRelaxations()
@@ -840,55 +844,23 @@ func (d *viewState) renderEmptySearchNoResults(c *ui.Context, k desktopkit.Kit, 
 	if isFilterOnly {
 		badgeIcon = desktopkit.IconFilter
 	}
-	emptySquircleBadge(c.Key("badge"), k, p, badgeIcon, p.cardSubtle, p.cardBorder, p.textSecondary, nil)
+	emptySquircleBadge(k, p, badgeIcon, p.cardSubtle, p.cardBorder, p.textSecondary, nil)
 
-	// Title + Description.
-	if isFilterOnly {
-		emptyTitleText(c.Key("title"), d.tr("当前筛选条件下没有内容"), p)
-		emptyDescText(c.Key("desc"), d.tr("同时满足以下条件的历史条目为空，可以移除部分条件或扩大时间范围。"), p)
-	} else {
-		shown := truncRunes(qText, 28)
-		tmpl := d.tr("没有找到匹配 %s 的内容")
-		fullTitle := fmt.Sprintf(tmpl, shown)
-		pre, suf, hasSplit := strings.Cut(tmpl, "%s")
-		pre, suf = strings.TrimSpace(pre), strings.TrimSpace(suf)
-		ui.Row(c.Key("title-row")).Wrap().Justify(ui.Center).AlignItems(ui.Center).Gap(5).MaxWidth(420).
-			Role(ui.RoleHeading).Label(fullTitle).Children(func() {
-			if hasSplit {
-				if pre != "" {
-					ui.Text(c.Key("pre"), pre).FontSize(17).FontWeight(600).TextColor(p.textPrimary)
-				}
-				ui.Box(c.Key("q-pill")).Padding(1, 7).Radius(6).Background(p.cardSubtle).Border(1, p.sep).Children(func() {
-					ui.Text(c.Key("q"), shown).FontSize(16).FontWeight(600).TextColor(p.textPrimary).SingleLine()
-				})
-				if suf != "" {
-					ui.Text(c.Key("suf"), suf).FontSize(17).FontWeight(600).TextColor(p.textPrimary)
-				}
-			} else {
-				ui.Text(c.Key("full"), fullTitle).FontSize(17).FontWeight(600).TextColor(p.textPrimary).TextAlign(ui.Center)
-			}
-		})
-		if len(chips) > 0 {
-			emptyDescText(c.Key("desc"), fmt.Sprintf(d.tr("当前同时生效了 %d 项范围或筛选条件，放宽任意一项即可扩大查找范围。"), len(chips)), p)
-		} else {
-			emptyDescText(c.Key("desc"), d.tr("请检查拼写或换用更短的关键词。搜索匹配纯文本、网页正文与文件名，不检索图片文字或文件内部内容。"), p)
-		}
-	}
-
+	d.renderEmptySearchTitle(p, qText, len(chips), isFilterOnly)
 	// Active filter echo chips (.active-echo).
 	if len(chips) > 0 {
-		ui.Row(c.Key("echo")).Margin(14, 0, 0).Gap(6).Wrap().Justify(ui.Center).MaxWidth(424).Children(func() {
+		ui.Row().Key("echo").Style(style.Margin(14, 0, 0)).Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center), style.MaxWidth(424)).Children(func() {
 			for _, ch := range chips {
 				chip := ch
-				r := k.SearchToken(c.Key("echo-"+chip.id), desktopkit.SearchTokenProps{
-					Field:       chip.field + ":",
-					Value:       chip.value,
-					Kind:        chip.kind,
+				k.SearchToken(desktopkit.SearchTokenProps{
+					Field: chip.field + ":", Value: chip.value, Kind: chip.kind,
 					RemoveLabel: fmt.Sprintf(d.tr("清除%s筛选"), chip.field),
-				})
-				if r.Removed {
-					chip.remove()
-				}
+					OnRemove: func() {
+						chip.remove()
+						d.nav.SetValue(d.nav.Value)
+						d.publishView()
+					},
+				}).Key("echo-" + chip.id)
 			}
 		})
 	}
@@ -901,82 +873,46 @@ func (d *viewState) renderEmptySearchNoResults(c *ui.Context, k desktopkit.Kit, 
 			break
 		}
 	}
-	if len(relaxations) > 0 {
-		ui.Column(c.Key("relax-card")).FillWidth().MaxWidth(424).Margin(18, 0, 0).Radius(12).Clip().
-			Background(p.cardSubtle).Border(1, p.cardBorder).AlignItems(ui.Stretch).Children(func() {
-			ui.Row(c.Key("hd")).Padding(8, 14, 6).AlignItems(ui.Center).Children(func() {
-				ui.Text(c.Key("l"), d.tr("试试放宽条件")).FontSize(11).FontWeight(600).TextColor(p.textTertiary).Grow(1)
-				ui.Text(c.Key("r"), d.tr("点击立即切换")).FontSize(11).TextColor(p.textTertiary).SingleLine()
-			})
-			for _, rel := range relaxations {
-				r := rel
-				ui.Box(c.Key("sep-" + r.id)).FillWidth().Height(1).Background(p.sep).Shrink(0)
-				row := ui.ButtonBase(c.Key("rel-"+r.id)).FillWidth().Padding(9, 14).Gap(10).
-					AlignItems(ui.Center).Label(r.label).Role(ui.RoleButton).
-					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(-2)
-				hovered := row.Hovered()
-				if hovered {
-					row.Background(p.cardSubtleHover)
-				}
-				row.Children(func() {
-					icCol, icEdge := p.textSecondary, p.sep
-					if hovered {
-						icCol, icEdge = p.accentFg, p.accentBorder
-					}
-					ui.Box(c.Key("ic")).Size(24, 24).Radius(6).Background(p.card).Border(1, icEdge).Center().Shrink(0).AccessHidden(true).Children(func() {
-						k.Icon(c, desktopkit.IconRetry, 13).TextColor(icCol)
-					})
-					ui.Text(c.Key("lbl"), r.label).FontSize(12.5).FontWeight(500).TextColor(p.textPrimary).Grow(1).MinWidth(0)
-					ui.Box(c.Key("cnt")).Padding(2, 8).Radius(999).Background(p.accentBg).Shrink(0).Children(func() {
-						ui.Text(c, fmt.Sprintf(d.tr("%d 条"), r.count)).FontSize(11.5).FontWeight(600).TextColor(p.accentFg).SingleLine()
-					})
-					k.Icon(c.Key("chev"), desktopkit.IconChevronRight, 14).TextColor(p.textTertiary).AccessHidden(true)
-				})
-				if row.Clicked() {
-					r.apply()
-				}
-			}
-		})
-	}
-
+	d.renderSearchRelaxations(k, p, relaxations)
 	// Action buttons (.empty-actions).
-	ui.Row(c.Key("actions")).Margin(18, 0, 0).Gap(8).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+	ui.Row().Key("actions").Style(style.Margin(18, 0, 0)).Style(style.Gap(8), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 		if scopeRelax != nil {
 			sr := *scopeRelax
-			if emptyActionButton(c.Key("expand-scope"), k, p, fmt.Sprintf(d.tr("在全部项目中搜索 (%d)"), sr.count), "", "", true, false).Clicked() {
+			emptyActionButton(k, p, fmt.Sprintf(d.tr("在全部项目中搜索 (%d)"), sr.count), "", "", true, false).OnClick(func() {
+				defer d.publishView()
 				sr.apply()
-			}
-			if emptyActionButton(c.Key("clear-all"), k, p, d.tr("清除全部筛选"), "", "Esc", false, false).Clicked() {
+			})
+			emptyActionButton(k, p, d.tr("清除全部筛选"), "", "Esc", false, false).OnClick(func() {
+				defer d.publishView()
 				d.clearAllHistoryFilters()
-			}
+			})
 		} else {
 			lbl := d.tr("清除全部筛选")
 			if qText != "" && len(chips) == 0 {
 				lbl = d.tr("清除搜索词")
 			}
-			if emptyActionButton(c.Key("clear-all"), k, p, lbl, "", "Esc", false, false).Clicked() {
+			emptyActionButton(k, p, lbl, "", "Esc", false, false).OnClick(func() {
+				defer d.publishView()
 				d.clearAllHistoryFilters()
-			}
+			})
 		}
 	})
 
 	// Syntax hint strip on keyword-only miss (.syntax-strip).
 	if !isFilterOnly && len(chips) == 0 {
-		ui.Row(c.Key("syntax")).Margin(20, 0, 0).Gap(6).Wrap().Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("lbl"), d.tr("按条件筛选：")).FontSize(11.5).TextColor(p.textSecondary)
+		ui.Row().Key("syntax").Style(style.Margin(20, 0, 0)).Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+			ui.Text(d.tr("按条件筛选：")).Key("lbl").Style(style.FontSize(11.5), style.TextColor(p.textSecondary))
 			syntaxPill := func(key, text string, onClick func()) {
-				b := ui.ButtonBase(c.Key(key)).Height(24).Padding(0, 8).Radius(6).
-					Background(p.cardSubtle).Border(1, p.cardBorder).AlignItems(ui.Center).Justify(ui.Center).
+				b := ui.ButtonBase().Key(key).Style(style.Height(24), style.Padding(0, 8), style.Radius(6), style.Background(p.cardSubtle), style.BorderWidth(1), style.BorderColor(p.cardBorder), style.Align(style.Center), style.Justify(style.Center)).
 					Label(text).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-				if b.Hovered() {
-					b.Background(p.card).Border(1, p.btnBorderHover)
-				}
+				b.Style(style.Hover(style.Background(p.card), style.BorderColor(p.btnBorderHover)))
 				b.Children(func() {
-					ui.Text(c, text).FontSize(11.5).TextColor(p.textPrimary).SingleLine()
+					ui.Text(text).Style(style.FontSize(11.5), style.TextColor(p.textPrimary), style.SingleLine(true))
 				})
-				if b.Clicked() {
+				b.OnClick(func() {
+					defer d.publishView()
 					onClick()
-				}
+				})
 			}
 			syntaxPill("syn-img", "/"+d.tr("图片"), func() {
 				d.search.clear(d)
@@ -1005,101 +941,156 @@ func (d *viewState) renderEmptySearchNoResults(c *ui.Context, k desktopkit.Kit, 
 	}
 }
 
-func emptySquircleBadge(c *ui.Context, k desktopkit.Kit, p emptyPalette, icon desktopkit.IconName, bg, border, fg ui.Color, pipColor *ui.Color) {
-	wrap := ui.Box(c).Size(52, 52).Margin(0, 0, 16, 0).Shrink(0).AccessHidden(true)
+func (d *viewState) renderEmptySearchTitle(p emptyPalette, qText string, chipCount int, filterOnly bool) {
+	// Title + Description.
+	if filterOnly {
+		emptyTitleText(d.tr("当前筛选条件下没有内容"), p)
+		emptyDescText(d.tr("同时满足以下条件的历史条目为空，可以移除部分条件或扩大时间范围。"), p)
+		return
+	}
+	shown := truncRunes(qText, 28)
+	tmpl := d.tr("没有找到匹配 %s 的内容")
+	fullTitle := fmt.Sprintf(tmpl, shown)
+	pre, suf, hasSplit := strings.Cut(tmpl, "%s")
+	pre, suf = strings.TrimSpace(pre), strings.TrimSpace(suf)
+	ui.Row().Key("title-row").Style(style.Wrap(true), style.Justify(style.Center), style.Align(style.Center), style.Gap(5), style.MaxWidth(420)).
+		Role(ui.RoleHeading).Label(fullTitle).Children(func() {
+		if hasSplit {
+			if pre != "" {
+				ui.Text(pre).Key("pre").Style(style.FontSize(17), style.FontWeight(600), style.TextColor(p.textPrimary))
+			}
+			ui.Box().Key("q-pill").Style(style.Padding(1, 7), style.Radius(6), style.Background(p.cardSubtle), style.BorderWidth(1), style.BorderColor(p.sep)).Children(func() {
+				ui.Text(shown).Key("q").Style(style.FontSize(16), style.FontWeight(600), style.TextColor(p.textPrimary), style.SingleLine(true))
+			})
+			if suf != "" {
+				ui.Text(suf).Key("suf").Style(style.FontSize(17), style.FontWeight(600), style.TextColor(p.textPrimary))
+			}
+		} else {
+			ui.Text(fullTitle).Key("full").Style(style.FontSize(17), style.FontWeight(600), style.TextColor(p.textPrimary), style.TextAlign(style.Center))
+		}
+	})
+	if chipCount > 0 {
+		emptyDescText(fmt.Sprintf(d.tr("当前同时生效了 %d 项范围或筛选条件，放宽任意一项即可扩大查找范围。"), chipCount), p)
+	} else {
+		emptyDescText(d.tr("请检查拼写或换用更短的关键词。搜索匹配纯文本、网页正文与文件名，不检索图片文字或文件内部内容。"), p)
+	}
+}
+
+func (d *viewState) renderSearchRelaxations(k desktopkit.Kit, p emptyPalette, relaxations []historyRelaxation) {
+	if len(relaxations) > 0 {
+		ui.Column().Key("relax-card").Style(style.Width(style.Fill), style.MaxWidth(424), style.Radius(12), style.Overflow(style.Clip), style.Background(p.cardSubtle), style.BorderWidth(1), style.BorderColor(p.cardBorder), style.Align(style.Stretch)).Style(style.Margin(18, 0, 0)).
+			Children(func() {
+				ui.Row().Key("hd").Style(style.Padding(8, 14, 6)).Style(style.Align(style.Center)).Children(func() {
+					ui.Text(d.tr("试试放宽条件")).Key("l").Style(style.FontSize(11), style.FontWeight(600), style.TextColor(p.textTertiary), style.Grow(1))
+					ui.Text(d.tr("点击立即切换")).Key("r").Style(style.FontSize(11), style.TextColor(p.textTertiary), style.SingleLine(true))
+				})
+				for _, rel := range relaxations {
+					r := rel
+					ui.Box().Key("sep-"+r.id).Style(style.Width(style.Fill), style.Height(1), style.Background(p.sep), style.NoShrink(true))
+					row := ui.ButtonBase().Key("rel-"+r.id).Style(style.Width(style.Fill), style.Padding(9, 14), style.Gap(10), style.Align(style.Center)).Label(r.label).Role(ui.RoleButton).
+						FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(-2)
+					row.Group().Style(style.Hover(style.Background(p.cardSubtleHover)))
+					row.Children(func() {
+						ui.Box().Key("ic").Style(style.Width(24), style.Height(24), style.Radius(6), style.Background(p.card), style.BorderWidth(1), style.BorderColor(p.sep), style.GroupHover(style.BorderColor(p.accentBorder)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).AccessHidden(true).Children(func() {
+							k.Icon(desktopkit.IconRetry, 13).Style(style.TextColor(p.textSecondary), style.GroupHover(style.TextColor(p.accentFg)))
+						})
+						ui.Text(r.label).Key("lbl").Style(style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.textPrimary), style.Grow(1), style.MinWidth(0))
+						ui.Box().Key("cnt").Style(style.Padding(2, 8), style.Radius(999), style.Background(p.accentBg), style.NoShrink(true)).Children(func() {
+							ui.Textf(d.tr("%d 条"), r.count).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.accentFg), style.SingleLine(true))
+						})
+						k.Icon(desktopkit.IconChevronRight, 14).Key("chev").Style(style.TextColor(p.textTertiary)).AccessHidden(true)
+					})
+					row.OnClick(func() {
+						defer d.publishView()
+						r.apply()
+					})
+				}
+			})
+	}
+}
+
+func emptySquircleBadge(k desktopkit.Kit, p emptyPalette, icon desktopkit.IconName, bg, border, fg style.Color, pipColor *style.Color) {
+	wrap := ui.Box().Style(style.Width(52), style.Height(52), style.Margin(0, 0, 16, 0), style.NoShrink(true)).AccessHidden(true)
 	wrap.Children(func() {
-		ui.Box(c.Key("tile")).Fill().Radius(15).Background(bg).Border(1, border).Center().Children(func() {
-			k.Icon(c, icon, 24).TextColor(fg)
+		ui.Box().Key("tile").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(15), style.Background(bg), style.BorderWidth(1), style.BorderColor(border), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			k.Icon(icon, 24).Style(style.TextColor(fg))
 		})
 		if pipColor != nil {
-			ui.Box(c.Key("pip")).Absolute().Right(-3).Bottom(-3).Size(16, 16).Radius(8).
-				Background(p.workspace).Center().Children(func() {
-				ui.Box(c.Key("dot")).Size(9, 9).Radius(4.5).Background(*pipColor)
+			ui.Box().Key("pip").Style(style.Position(style.Absolute), style.Right(-3), style.Bottom(-3), style.Width(16), style.Height(16), style.Radius(8), style.Background(p.workspace), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				ui.Box().Key("dot").Style(style.Width(9), style.Height(9), style.Radius(4.5), style.Background(*pipColor))
 			})
 		}
 	})
 }
 
-func emptyTitleText(c *ui.Context, text string, p emptyPalette) {
-	ui.Box(c).MaxWidth(420).Children(func() {
-		ui.Text(c, text).Role(ui.RoleHeading).FontSize(17).FontWeight(600).
-			TextColor(p.textPrimary).TextAlign(ui.Center)
+func emptyTitleText(text string, p emptyPalette) {
+	ui.Box().Style(style.MaxWidth(420)).Children(func() {
+		ui.Text(text).Role(ui.RoleHeading).Style(style.FontSize(17), style.FontWeight(600), style.TextColor(p.textPrimary), style.TextAlign(style.Center))
 	})
 }
 
-func emptyDescText(c *ui.Context, text string, p emptyPalette) {
-	ui.Box(c).MaxWidth(444).Margin(7, 0, 0).Children(func() {
-		ui.Text(c, text).FontSize(13).TextColor(p.textSecondary).TextAlign(ui.Center)
+func emptyDescText(text string, p emptyPalette) {
+	ui.Box().Style(style.MaxWidth(444)).Style(style.Margin(7, 0, 0)).Children(func() {
+		ui.Text(text).Style(style.FontSize(13), style.TextColor(p.textSecondary), style.TextAlign(style.Center))
 	})
 }
 
-func emptyGuideStaticRow(c *ui.Context, k desktopkit.Kit, p emptyPalette, icon desktopkit.IconName, title, sub, kbd string) {
-	ui.Row(c).FillWidth().Padding(11, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Box(c.Key("ic")).Size(32, 32).Radius(8).Background(p.guideIconBg).Border(1, p.guideIconBorder).
-			Center().Shrink(0).AccessHidden(true).Children(func() {
-			k.Icon(c, icon, 15).TextColor(p.textSecondary)
+func emptyGuideStaticRow(k desktopkit.Kit, p emptyPalette, icon desktopkit.IconName, title, sub, kbd string) {
+	ui.Row().Style(style.Width(style.Fill), style.Padding(11, 14), style.Gap(12), style.Align(style.Center)).Children(func() {
+		ui.Box().Key("ic").Style(style.Width(32), style.Height(32), style.Radius(8), style.Background(p.guideIconBg), style.BorderWidth(1), style.BorderColor(p.guideIconBorder), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).AccessHidden(true).Children(func() {
+			k.Icon(icon, 15).Style(style.TextColor(p.textSecondary))
 		})
-		ui.Column(c.Key("body")).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c.Key("t"), title).FontSize(12.5).FontWeight(600).TextColor(p.textPrimary).SingleLine()
-			ui.Text(c.Key("s"), sub).FontSize(11.5).TextColor(p.textSecondary)
+		ui.Column().Key("body").Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			ui.Text(title).Key("t").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.textPrimary), style.SingleLine(true))
+			ui.Text(sub).Key("s").Style(style.FontSize(11.5), style.TextColor(p.textSecondary))
 		})
 		if kbd != "" {
-			emptyKeycap(c.Key("kbd"), p, kbd)
+			emptyKeycap(p, kbd)
 		}
 	})
 }
 
-func emptyKeycap(c *ui.Context, p emptyPalette, text string) {
-	ui.Box(c).Padding(3, 6).Radius(5).Background(p.card).Border(1, p.btnBorder).
-		Shadow(0, 1, 0, 0, p.sep).Shrink(0).AccessHidden(true).Children(func() {
-		ui.Text(c, text).FontSize(11).FontWeight(500).TextColor(p.textPrimary).SingleLine()
+func emptyKeycap(p emptyPalette, text string) {
+	ui.Box().Style(style.Padding(3, 6), style.Radius(5), style.Background(p.card), style.BorderWidth(1), style.BorderColor(p.btnBorder), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: p.sep}), style.NoShrink(true)).AccessHidden(true).Children(func() {
+		ui.Text(text).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(p.textPrimary), style.SingleLine(true))
 	})
 }
 
-func emptyActionButton(c *ui.Context, k desktopkit.Kit, p emptyPalette, label string, icon desktopkit.IconName, kbd string, primary, subtle bool) ui.Element {
-	b := ui.ButtonBase(c).Height(32).Padding(0, 14).Radius(8).Gap(6).
-		AlignItems(ui.Center).Justify(ui.Center).Label(label).
+func emptyActionButton(k desktopkit.Kit, p emptyPalette, label string, icon desktopkit.IconName, kbd string, primary, subtle bool) ui.Element {
+	b := ui.ButtonBase().Style(style.Height(32), style.Padding(0, 14), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Justify(style.Center)).Label(label).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	fg := p.textPrimary
 	switch {
 	case primary:
-		bg := k.Color("accent-500")
-		if b.Hovered() {
-			bg = k.Color("accent-600")
-		}
-		b.Background(bg).Border(1, bg)
+		bg, hover := k.Color("accent-500"), k.Color("accent-600")
+		b.Style(style.Background(bg), style.BorderWidth(1), style.BorderColor(bg),
+			style.Hover(style.Background(hover), style.BorderColor(hover)))
 		fg = k.Color("text-white")
 	case subtle:
 		fg = p.textSecondary
-		if b.Hovered() {
-			b.Background(p.cardSubtleHover)
-			fg = p.textPrimary
-		}
+		b.Style(style.Hover(style.Background(p.cardSubtleHover), style.TextColor(p.textPrimary)))
 	default:
-		bg, edge := p.card, p.btnBorder
-		if b.Hovered() {
-			bg, edge = p.cardSubtle, p.btnBorderHover
-		}
-		b.Background(bg).Border(1, edge)
+		b.Style(style.Background(p.card), style.BorderWidth(1), style.BorderColor(p.btnBorder),
+			style.Hover(style.Background(p.cardSubtle), style.BorderColor(p.btnBorderHover)))
 		if !k.Dark {
-			b.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, .04))
+			b.Style(style.Shadow(style.BoxShadow{Y: 1, Blur: 2, Color: style.RGBA(0, 0, 0, .04)}))
 		}
 	}
-	b.TextColor(fg)
+	b.Style(style.TextColor(fg))
 	b.Children(func() {
 		if icon != "" {
-			k.Icon(c.Key("ic"), icon, 14).TextColor(fg).AccessHidden(true)
+			k.Icon(icon, 14).Key("ic").AccessHidden(true)
 		}
-		ui.Text(c.Key("lbl"), label).FontSize(12.5).FontWeight(500).TextColor(fg).SingleLine()
+		ui.Text(label).Key("lbl").Style(style.FontSize(12.5), style.FontWeight(500), style.SingleLine(true))
 		if kbd != "" {
 			kbdBg := p.tertiaryBg
 			kbdFg := p.textSecondary
 			if primary {
-				kbdBg = ui.RGBA(255, 255, 255, .20)
+				kbdBg = style.RGBA(255, 255, 255, .20)
 				kbdFg = k.Color("text-white")
 			}
-			ui.Box(c.Key("kbd")).Padding(1, 5).Radius(4).Background(kbdBg).AccessHidden(true).Children(func() {
-				ui.Text(c, kbd).FontSize(10.5).FontWeight(500).TextColor(kbdFg).SingleLine()
+			ui.Box().Key("kbd").Style(style.Padding(1, 5), style.Radius(4), style.Background(kbdBg)).AccessHidden(true).Children(func() {
+				ui.Text(kbd).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(kbdFg), style.SingleLine(true))
 			})
 		}
 	})

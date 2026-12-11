@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"strconv"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,19 +14,18 @@ type ProgressBarProps struct {
 	Value *float64
 }
 
-func (k Kit) ProgressBar(c *ui.Context, p ProgressBarProps) ui.Element {
+func (k Kit) ProgressBar(p ProgressBarProps) ui.Element {
 	v := -1.0
 	if p.Value != nil {
 		v = min(max(*p.Value, 0), 100) / 100
 	}
 	var h float32 = 6
-	var track, fill ui.Color
+	var track, fill s.Color
 	{
-
 		track, fill = k.Color("background-tertiary-default"), k.Color("accent-500")
 	}
 
-	return ui.Progress(c, v).Label(p.Label).Height(h).Radius(h / 2).Background(track).TextColor(fill)
+	return ui.ProgressBar(v).Label(p.Label).Style(s.Height(h), s.Radius(h/2), s.Background(track), s.TextColor(fill))
 }
 
 type BadgeProps struct {
@@ -36,23 +36,22 @@ type BadgeProps struct {
 }
 
 // Badge is a small count capsule.
-func (k Kit) Badge(c *ui.Context, p BadgeProps) ui.Element {
+func (k Kit) Badge(p BadgeProps) ui.Element {
 	var h, padX, size float32
-	var bg, fg ui.Color
+	var bg, fg s.Color
 	weight := 700
 	{
-
 		h, padX, size = 20, 6, 12
 		bg, fg = k.Color("accent-500"), k.Color("text-on-accent")
 	}
 
-	return ui.Row(c).Height(h).MinWidth(h).PaddingX(padX).Radius(h / 2).Center().Background(bg).
+	return ui.Row().Style(s.Height(h), s.MinWidth(h), s.Padding(0, padX, 0, padX), s.Radius(h/2), s.Align(s.Center), s.Justify(s.Center), s.Background(bg)).
 		Label(p.Label).Children(func() {
-		ui.Text(c, strconv.Itoa(p.Count)).FontSize(size).FontWeight(weight).TextColor(fg).AccessHidden(true)
+		ui.Text(strconv.Itoa(p.Count)).Style(s.FontSize(size), s.FontWeight(s.Weight(weight)), s.TextColor(fg)).AccessHidden(true)
 	})
 }
 
-func (k Kit) TagTint(color TagColor) (bg, ink ui.Color) {
+func (k Kit) TagTint(color TagColor) (bg, ink s.Color) {
 	if col, ok := parseCustomColor(string(color)); ok {
 		return col.Alpha(0x29 / 255.0), col
 	}
@@ -71,7 +70,7 @@ func (k Kit) TagTint(color TagColor) (bg, ink ui.Color) {
 }
 
 // SwatchColor preserves user-defined tag colors and maps named tags to BoardUI statuses.
-func (k Kit) SwatchColor(color TagColor) ui.Color {
+func (k Kit) SwatchColor(color TagColor) s.Color {
 	if col, ok := parseCustomColor(string(color)); ok {
 		return col
 	}
@@ -94,12 +93,12 @@ type ColorDotProps struct {
 }
 
 // ColorDot is a colour mark, e.g. a tag's colour beside its name.
-func (k Kit) ColorDot(c *ui.Context, p ColorDotProps) ui.Element {
+func (k Kit) ColorDot(p ColorDotProps) ui.Element {
 	var d float32 = 10
 
 	col := k.SwatchColor(p.Color)
 
-	e := ui.Box(c).Size(d, d).Radius(d / 2).Background(col)
+	e := ui.Box().Style(s.Width(d), s.Height(d), s.Radius(d/2), s.Background(col))
 	if p.Label != "" {
 		e.Label(p.Label)
 	} else {
@@ -128,7 +127,7 @@ type KindBadgeProps struct {
 }
 
 // kindColors returns the background and ink for a content kind.
-func (k Kit) kindColors(kind ContentKind) (bg, ink ui.Color) {
+func (k Kit) kindColors(kind ContentKind) (bg, ink s.Color) {
 	switch kind {
 	case KindCode:
 		{
@@ -159,45 +158,42 @@ func kindIcon(kind ContentKind) IconName {
 }
 
 // KindBadge is the type mark of a clipboard entry: a square tile or a capsule label.
-func (k Kit) KindBadge(c *ui.Context, p KindBadgeProps) ui.Element {
+func (k Kit) KindBadge(p KindBadgeProps) ui.Element {
 	bg, ink := k.kindColors(p.Kind)
 	if p.Variant == KindPill {
 		var h, padX, size float32
 		var r float32
 		weight := 700
 		{
-
 			h, padX, size, r = 22, 9, 12, 11
 		}
 
-		return ui.Row(c).Height(h).PaddingX(padX).Radius(min(r, h/2)).Center().Gap(4).Background(bg).TextColor(ink).
+		return ui.Row().Style(s.Height(h), s.Padding(0, padX, 0, padX), s.Radius(min(r, h/2)), s.Align(s.Center), s.Justify(s.Center), s.Gap(4), s.Background(bg), s.TextColor(ink)).
 			Label(p.Label).Children(func() {
-			k.Icon(c.Key("icon"), kindIcon(p.Kind), size+3).AccessHidden(true)
-			ui.Text(c, p.Label).FontSize(size).FontWeight(weight).AccessHidden(true)
+			k.Icon(kindIcon(p.Kind), size+3).AccessHidden(true)
+			ui.Text(p.Label).Style(s.FontSize(size), s.FontWeight(s.Weight(weight))).AccessHidden(true)
 		})
 	}
 	var w, h, r float32
 	{
-
 		w, h, r = 40, 32, 6
 	}
 
-	e := ui.Row(c).Size(w, h).Radius(r).Center().Clip().Background(bg).TextColor(ink).Label(p.Label)
+	e := ui.Row().Style(s.Width(w), s.Height(h), s.Radius(r), s.Align(s.Center), s.Justify(s.Center), s.Overflow(s.Clip), s.Background(bg), s.TextColor(ink)).Label(p.Label)
 	if p.Kind == KindImage {
 		{
-
-			e.Background(k.Color("text-white"))
+			e.Style(s.Background(k.Color("text-white")))
 		}
 
 		return e.Children(func() {
 			if p.Image != nil {
-				ui.Image(c, p.Image).Size(w, h).Fit(ui.Cover)
+				imageElement(p.Image).Fit(ui.Cover).Style(s.Width(w), s.Height(h))
 				return
 			}
-			k.Icon(c.Key("icon"), IconImage, 16).AccessHidden(true)
+			k.Icon(IconImage, 16).AccessHidden(true)
 		})
 	}
 	return e.Children(func() {
-		k.Icon(c.Key("icon"), kindIcon(p.Kind), 16).AccessHidden(true)
+		k.Icon(kindIcon(p.Kind), 16).AccessHidden(true)
 	})
 }

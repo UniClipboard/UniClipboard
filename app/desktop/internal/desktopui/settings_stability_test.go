@@ -128,7 +128,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.page = "settings"
 	d.settings.Value = "sync"
 
-	tt := ui.NewTesterWith(d.view, 1120, 720, ui.TesterOptions{})
+	tt := ui.NewTesterWith(func() { d.view() }, 1120, 720, ui.TesterOptions{})
 	waitFor := func(desc string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -153,7 +153,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing switch %q", label)
 		}
-		tt.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: n.Bounds.X + n.Bounds.W/2, Y: n.Bounds.Y + n.Bounds.H/2})
 	}
 
 	// Sync writes can flash or move sibling controls, undo an optimistic change,
@@ -221,6 +221,8 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatalf("expected 1 PUT /v1/config call, got %d", saveCalls.Load())
 	}
 
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Advance(300 * time.Millisecond)
 	siblingBefore, ok = tt.AccessByRole(ui.RoleSwitch, "同步文件")
 	if !ok {
 		t.Fatal("missing sibling file sync switch")
@@ -233,10 +235,16 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	mu.Lock()
 	saveGate = make(chan struct{})
 	mu.Unlock()
-	tt.Press(limit.Bounds.X+limit.Bounds.W/2, limit.Bounds.Y+limit.Bounds.H/2)
-	tt.Release(limit.Bounds.X+limit.Bounds.W/2, limit.Bounds.Y+limit.Bounds.H/2)
-	for range 4 {
+	tt.Press(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2}, 0)
+	tt.Release(ui.Point{X: limit.Bounds.X + limit.Bounds.W/2, Y: limit.Bounds.Y + limit.Bounds.H/2})
+	for range 6 {
+		if option, ok := tt.AccessByRole(ui.RoleListItem, "禁用（0）"); ok && option.Focused {
+			break
+		}
 		tt.Key(0, ui.KeyUp)
+	}
+	if option, ok := tt.AccessByRole(ui.RoleListItem, "禁用（0）"); !ok || !option.Focused {
+		t.Fatal("keyboard navigation did not reach 禁用（0）")
 	}
 	tt.Key(0, ui.KeyEnter)
 	live.busySince = time.Now().Add(5 * time.Second)
@@ -245,6 +253,9 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	if !ok || limit.Value != "禁用（0）" || limit.Disabled || live.config.Config.Sync.CrossNetworkFileMaxBytes != 0 {
 		t.Fatalf("disabled cross-network files did not update in place: %+v", limit)
 	}
+	// The exiting listbox overlaps this switch in the retained renderer.
+	tt.MoveTo(ui.Point{X: 1, Y: 1})
+	tt.Advance(300 * time.Millisecond)
 	sibling, ok := tt.AccessByRole(ui.RoleSwitch, "同步文件")
 	if !ok || sibling.Disabled || sibling.Bounds != siblingBefore.Bounds ||
 		!regionPixelsEqual(limitBaseline, tt.Image(), siblingBefore.Bounds) {
@@ -264,6 +275,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	d.pluginSettings.id = "builtin.classify"
 	d.pluginSettings.view = ""
 	d.live.marketplaceLoaded = true
+	d.publishView()
 	tt.Frame()
 
 	// The email rule can fail by starting disabled, bouncing after a click,
@@ -340,6 +352,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	d.page = "settings"
 	d.settings.Value = "quickPanel"
+	d.publishView()
 	tt.Frame()
 
 	posSel, ok := tt.AccessByRole(ui.RolePopUpButton, "弹出位置")
@@ -357,13 +370,13 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	mu.Unlock()
 
 	// Open the popup position select and pick "跟随输入框".
-	tt.Press(posSel.Bounds.X+posSel.Bounds.W/2, posSel.Bounds.Y+posSel.Bounds.H/2)
-	tt.Release(posSel.Bounds.X+posSel.Bounds.W/2, posSel.Bounds.Y+posSel.Bounds.H/2)
+	tt.Press(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2}, 0)
+	tt.Release(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2})
 	if err := tt.Click("跟随输入框"); err != nil {
 		t.Fatalf("select 跟随输入框: %v", err)
 	}
 	live.busySince = time.Now().Add(5 * time.Second)
-	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
 	qpInflight := cloneRGBA(tt.Image())
 
 	if live.config.Config.Desktop.QuickPanelPosition != "caret" {

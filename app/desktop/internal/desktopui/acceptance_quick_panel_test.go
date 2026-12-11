@@ -29,7 +29,6 @@ import (
 // - fixtures call real clipboard, host, network or persistence APIs.
 // These scenarios drive the complete mygo views. They do not launch a native window.
 func scenarioQuickPanel(t *testing.T) {
-
 	receipt := map[string]any{"reference": quickPanelReference, "native_window_acceptance": "NOT RUN", "scenarios": []string{}}
 	record := func(s string) { receipt["scenarios"] = append(receipt["scenarios"].([]string), s) }
 	defer func() {
@@ -81,7 +80,7 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal("first preview missing")
 		}
 		width, height := p.satelliteSize()
-		preview := ui.NewTesterWith(p.satellite, width, height, ui.TesterOptions{Dark: true}).Image()
+		preview := ui.NewTesterWith(p.satellite, float32(width), float32(height), ui.TesterOptions{Dark: true}).Image()
 		bounds := preview.Bounds()
 		cornerAlpha := [4]uint32{}
 		_, _, _, cornerAlpha[0] = preview.At(bounds.Min.X, bounds.Min.Y).RGBA()
@@ -155,7 +154,7 @@ func scenarioQuickPanel(t *testing.T) {
 				if sw != qpSuggestFlyoutWidth || sh <= 0 {
 					t.Fatalf("unexpected suggestion flyout size %dx%d", sw, sh)
 				}
-				flyout := ui.NewTesterWith(p.suggestView, sw, sh, ui.TesterOptions{Dark: dark})
+				flyout := ui.NewTesterWith(p.suggestView, float32(sw), float32(sh), ui.TesterOptions{Dark: dark})
 				assertHighlight := func(t *testing.T, active int) {
 					flyout.Frame()
 					proof.Capture(t, flyout)
@@ -226,7 +225,7 @@ func scenarioQuickPanel(t *testing.T) {
 		if p.menu != "main" {
 			t.Fatal("menu missing")
 		}
-		satellite := ui.NewTesterWith(p.satellite, 380, 400, ui.TesterOptions{Dark: true})
+		satellite := ui.NewTesterWith(p.satellite, float32(380), float32(400), ui.TesterOptions{Dark: true})
 		proof.Capture(t, satellite)
 		receipt["actions_accessibility"] = satellite.AccessAll()
 		cursor := p.cursor
@@ -291,12 +290,12 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatalf("Quick Panel must not render inline error alert: %+v", alert)
 		}
 		tt.Key(ui.Cmd, ui.KeyK)
-		satellite := ui.NewTesterWith(p.satellite, 380, 400, ui.TesterOptions{Dark: true})
+		satellite := ui.NewTesterWith(p.satellite, float32(380), float32(400), ui.TesterOptions{Dark: true})
 		click(satellite, "删除")
 		waitFixtureView(t, tt, func() bool { return !p.live.d.live.busy && len(p.rows) == 0 })
 		p, tt, _ = create(t)
 		row, _ := tt.AccessByRole(ui.RoleButton, "历史：HTTP 服务示例")
-		tt.Move(row.Bounds.X+20, row.Bounds.Y+15)
+		tt.MoveTo(ui.Point{X: row.Bounds.X + 20, Y: row.Bounds.Y + 15})
 		tt.Advance(510 * time.Millisecond)
 		if p.selected != 0 || p.previewID != "code" {
 			t.Fatalf("hover changed keyboard selection or did not preview: %d %s", p.selected, p.previewID)
@@ -317,7 +316,7 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Key(0, ui.KeyTab)
 		tt.Advance(310 * time.Millisecond)
 		waitFixtureView(t, tt, func() bool { return p.kind == "图片" && len(p.rows) >= 10 })
-		tt.Scroll(180, 150, 0, 30)
+		tt.Scroll(ui.Point{X: 180, Y: 150}, 0, 30)
 		if p.gridTop != 1 {
 			t.Fatalf("grid wheel page: %d", p.gridTop)
 		}
@@ -332,14 +331,16 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Advance(310 * time.Millisecond)
 		waitFixtureView(t, tt, func() bool { return p.active() != nil && p.quickImageAvailable(*p.active()) })
 		tt.Advance(510 * time.Millisecond)
-		satellite := ui.NewTesterWith(p.satellite, 400, 300, ui.TesterOptions{Dark: true})
+		satellite := ui.NewTesterWith(p.satellite, float32(400), float32(300), ui.TesterOptions{Dark: true})
 		proof.Capture(t, satellite)
-		satellite.Move(200, 150)
+		satellite.MoveTo(ui.Point{X: 200, Y: 150})
 		satellite.Advance(150 * time.Millisecond)
 		click(satellite, "原始尺寸")
 		if !p.actualSize {
 			t.Fatal("image zoom did not toggle")
 		}
+		tt.Frame()
+		satellite.Frame()
 		click(satellite, "完整显示")
 		if p.actualSize {
 			t.Fatal("image fit did not restore")
@@ -385,7 +386,6 @@ func scenarioQuickPanel(t *testing.T) {
 	})
 	t.Run("themes-and-platform-modifiers", func(t *testing.T) {
 		for _, skin := range []string{"boardui"} {
-
 			for _, theme := range []string{"light", "dark"} {
 				p, clipboard := newFixtureQuickWithClipboard(t, theme, "history")
 				tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: theme == "dark"})

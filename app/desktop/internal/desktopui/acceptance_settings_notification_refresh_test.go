@@ -76,7 +76,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 				},
 			)
 			screen.OpenFromPanel("settings:notifications")
-			view := ui.NewTesterWith(screen.View, tc.width, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			view := ui.NewTesterWith(screen.View, float32(tc.width), 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			proof.Capture(t, view)
 
 			// Initial fast load must not flash "状态未知" before the first permission arrives.
@@ -136,7 +136,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			clickButton := func(name string) {
 				t.Helper()
 				b := button(name).Bounds
-				view.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+				view.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 			}
 
 			deniedOtherPixels := regionHash(initial[1], initial[2])

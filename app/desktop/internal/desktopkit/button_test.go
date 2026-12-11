@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,13 +11,13 @@ func scenarioCompositionButton(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		var p ButtonProps
 		n := 0
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Row(c).Padding(20).Gap(8).Children(func() {
-				if k.Button(c.Key("a"), "Go", p).Clicked() {
+		view := func() {
+			k.Apply()
+			ui.Row().Style(s.Padding(20), s.Gap(8)).Children(func() {
+				k.Button("Go", p).OnClick(func() {
 					n++
-				}
-				k.Button(c.Key("b"), "", ButtonProps{Icon: IconAdd, Label: "Add", Size: SizeSmall})
+				})
+				k.Button("", ButtonProps{Icon: IconAdd, Label: "Add", Size: SizeSmall})
 			})
 		}
 		for _, v := range []ButtonVariant{Standard, Primary, Subtle, Destructive, Link} {
@@ -27,7 +28,7 @@ func scenarioCompositionButton(t *testing.T) {
 				t.Fatalf("variant %v click: %v n=%d", v, err, n)
 			}
 		}
-		if _, ok := compositionTester(t, view, 300, 120).Access("Add"); !ok {
+		if _, ok := compositionTester(t, view, 300, 120).AccessNamed("Add"); !ok {
 			t.Fatal("icon-only button has no accessible name")
 		}
 		for _, q := range []ButtonProps{{Disabled: true}, {Busy: true}, {Variant: Subtle, Disabled: true}, {Variant: Subtle, Busy: true}} {
@@ -41,12 +42,12 @@ func scenarioCompositionButton(t *testing.T) {
 
 		// Subtle buttons must stay transparent at rest (no BoardUI blue ghost fill)
 		// and use quiet compact geometry (28x28 icon-only, 28 small, 32 medium).
-		subtleView := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Row(c).Fill().Padding(20).Gap(8).AlignItems(ui.Center).Background(k.WorkspaceSurface()).Children(func() {
-				k.Button(c.Key("icon"), "", ButtonProps{Variant: Subtle, Icon: IconSettings, Label: "IconSubtle"})
-				k.Button(c.Key("small"), "SmallSubtle", ButtonProps{Variant: Subtle, Size: SizeSmall, Icon: IconCopy})
-				k.Button(c.Key("med"), "MedSubtle", ButtonProps{Variant: Subtle})
+		subtleView := func() {
+			k.Apply()
+			ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(20), s.Gap(8), s.Align(s.Center), s.Background(k.WorkspaceSurface())).Children(func() {
+				k.Button("", ButtonProps{Variant: Subtle, Icon: IconSettings, Label: "IconSubtle"})
+				k.Button("SmallSubtle", ButtonProps{Variant: Subtle, Size: SizeSmall, Icon: IconCopy})
+				k.Button("MedSubtle", ButtonProps{Variant: Subtle})
 			})
 		}
 		stt := compositionTester(t, subtleView, 420, 120)
@@ -86,13 +87,13 @@ func scenarioCompositionButton(t *testing.T) {
 func scenarioCompositionButtonRowRemove(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		n := 0
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			k.ButtonRow(c, func() {
-				k.Button(c.Key("a"), "One", ButtonProps{})
-				if k.RemoveButton(c.Key("r"), "Remove x").Clicked() {
+		view := func() {
+			k.Apply()
+			k.ButtonRow(func() {
+				k.Button("One", ButtonProps{})
+				k.RemoveButton("Remove x").OnClick(func() {
 					n++
-				}
+				})
 			})
 		}
 		tt := compositionTester(t, view, 300, 100)

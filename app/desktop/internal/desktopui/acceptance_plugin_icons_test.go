@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -54,58 +55,58 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		inMarket      bool
 		wantIcon      bool
 		expandSummary string
-		draw          func(*viewState, *ui.Context, desktopkit.Kit)
+		draw          func(*viewState, desktopkit.Kit)
 	}{
-		{"market-card", pluginName, true, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
-			d.marketplaceCard(c, k, d.live.marketplace.Plugins[0], true)
+		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
+			d.marketplaceCard(k, d.live.marketplace.Plugins[0], func() bool { return true })
 		}},
-		{"market-detail", pluginName, true, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
-			d.marketplaceDetailInspector(c, k, d.live.marketplace.Plugins[0], cfg)
+		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
+			d.marketplaceDetailInspector(k, d.live.marketplace.Plugins[0])
 		}},
-		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
+		{"sidebar-external-plugin-enabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.externalPlugins[0].Configured = true
-			ws := d.pluginsWorkspace(c, k)
+			ws := d.pluginsWorkspace(k)
 			ws.props.Sidebar()
 		}},
-		{"sidebar-external-plugin-disabled", pluginName, false, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
-			ws := d.pluginsWorkspace(c, k)
+		{"sidebar-external-plugin-disabled", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
+			ws := d.pluginsWorkspace(k)
 			ws.props.Sidebar()
 		}},
-		{"order-stage-row", pluginName, false, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
+		{"order-stage-row", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.live.externalPlugins[0].Configured = true
-			d.pluginsOrderView(c, k, cfg)
+			d.pluginsOrderView(k, cfg)
 		}},
-		{"installed-detail", pluginName, false, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
-			d.externalPluginDetail(c, k, d.live.externalPlugins[0], cfg)
+		{"installed-detail", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
+			d.externalPluginDetail(k, d.live.externalPlugins[0], cfg)
 		}},
-		{"missing-image-fallback", pluginName, false, false, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
-			d.externalPluginDetail(c, k, d.live.externalPlugins[0], cfg)
+		{"missing-image-fallback", pluginName, false, false, "", func(d *viewState, k desktopkit.Kit) {
+			d.externalPluginDetail(k, d.live.externalPlugins[0], cfg)
 		}},
-		{"channel-detail", channelName, false, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
-			d.externalChannelDetail(c, k, channelID)
+		{"channel-detail", channelName, false, true, "", func(d *viewState, k desktopkit.Kit) {
+			d.externalChannelDetail(k, channelID)
 		}},
-		{"history-list-source", pluginName, false, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
+		{"history-list-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.layout = "list"
-			d.historyList(c, k, []entry{projectHistory(source)})
+			d.historyList(k, []entry{projectHistory(source)})
 		}},
-		{"history-grid-source", pluginName, false, true, "", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
+		{"history-grid-source", pluginName, false, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.layout = "grid"
-			d.historyList(c, k, []entry{projectHistory(source)})
+			d.historyList(k, []entry{projectHistory(source)})
 		}},
-		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
+		{"external-sync-result", channelName, false, true, "正在传输…", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: channelID, TargetKind: engine.TargetGroup, State: engine.TargetSending})
-			d.renderDeliverySection(c, k, &entry{id: recordID}, false)
+			d.renderDeliverySection(k, &entry{id: recordID}, false)
 		}},
-		{"native-device-result", deviceName, false, false, "正在传输到 1 台设备", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
+		{"native-device-result", deviceName, false, false, "正在传输到 1 台设备", func(d *viewState, k desktopkit.Kit) {
 			liveResult(d, engine.TargetStatus{BackendID: instanceID, TargetID: deviceID, TargetKind: engine.TargetDevice, State: engine.TargetSending})
-			d.renderDeliverySection(c, k, &entry{id: recordID}, false)
+			d.renderDeliverySection(k, &entry{id: recordID}, false)
 		}},
-		{"stored-sync-result", "已发送", false, true, "同步状态：已发送", func(d *viewState, c *ui.Context, k desktopkit.Kit) {
+		{"stored-sync-result", "已发送", false, true, "同步状态：已发送", func(d *viewState, k desktopkit.Kit) {
 			stored := source
 			stored.SyncState = string(engine.HistorySyncSent)
 			stored.Backends = []api.HistoryBackendSync{{BackendID: instanceID, State: stored.SyncState, Disposition: string(engine.BackendQueued)}}
 			v := projectHistory(stored)
-			d.renderDeliverySection(c, k, &v, true)
+			d.renderDeliverySection(k, &v, true)
 		}},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
@@ -129,10 +130,10 @@ func scenarioSharedPluginIcons(t *testing.T) {
 			d.live.marketplace = api.PluginMarketplace{Version: 1, Plugins: []api.MarketplaceEntry{marketEntry}}
 			d.projectLiveSyncChannels()
 			k := desktopkit.Kit{}
-			view := ui.NewTester(func(c *ui.Context) {
-				k.Apply(c)
-				ui.Column(c).Fill().Padding(12).Background(ui.RGB(255, 255, 255)).
-					Children(func() { sample.draw(d, c, k) })
+			view := ui.NewTester(func() {
+				k.Apply()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(12), s.Background(s.RGB(255, 255, 255))).
+					Children(func() { sample.draw(d, k) })
 			}, 800, 640)
 			proof.Capture(t, view)
 			view.Frame()

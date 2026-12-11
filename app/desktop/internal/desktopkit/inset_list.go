@@ -1,6 +1,9 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type InsetListRow struct {
 	ID    string
@@ -15,27 +18,20 @@ type InsetListRow struct {
 }
 
 type InsetListProps struct {
-	Label string
-	Rows  []InsetListRow
-}
-
-// InsetListResult 报告本帧被点击命令所在行 id。
-type InsetListResult struct {
-	ui.Element
-	Clicked string
+	Label    string
+	Rows     []InsetListRow
+	OnAction func(string)
 }
 
 // InsetList 是成组（inset）的短行表，每行有标题、状态文字/点与可选命令，如各设备的送达情况。
-func (k Kit) InsetList(c *ui.Context, p InsetListProps) InsetListResult {
-	res := InsetListResult{}
+func (k Kit) InsetList(p InsetListProps) ui.Element {
 	rad := float32(12)
 
-	box := ui.Column(c).Label(p.Label).Role(ui.RoleList).Radius(rad).Clip().Background(k.CardSurface()).
-		Border(1, k.Color("separator-border"))
+	box := ui.Column().Label(p.Label).Role(ui.RoleList).Style(s.Radius(rad), s.Overflow(s.Clip), s.Background(k.CardSurface()), s.BorderWidth(1), s.BorderColor(k.Color("separator-border")))
 
 	box.Children(func() {
 		for i, r := range p.Rows {
-			row := ui.Row(c.Key(r.ID)).AlignItems(ui.Center).Gap(10).Padding(0, 12).MinHeight(40).Role(ui.RoleListItem).
+			row := ui.Row().Key(r.ID).Style(s.Align(s.Center), s.Gap(10), s.Padding(0, 12), s.MinHeight(40)).Role(ui.RoleListItem).
 				Label(r.Title)
 
 			first := i == 0
@@ -45,27 +41,28 @@ func (k Kit) InsetList(c *ui.Context, p InsetListProps) InsetListResult {
 				}
 			})
 			row.Children(func() {
-				ui.Text(c, r.Title).FontSize(k.navFont()).TextColor(k.Color("text-primary")).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(r.Title).Style(s.FontSize(k.navFont()), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				switch {
 				case r.Status != nil:
 					r.Status()
 				case r.Detail != "":
-					ui.Box(c).Size(8, 8).Radius(4).Background(k.navStatusColor(r.Tone)).Shrink(0)
-					ui.Text(c, r.Detail).FontSize(k.navFont() - 1).TextColor(k.insetTone(r.Tone)).SingleLine().Shrink(0)
+					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(k.navStatusColor(r.Tone)), s.NoShrink(true))
+					ui.Text(r.Detail).Style(s.FontSize(k.navFont()-1), s.TextColor(k.insetTone(r.Tone)), s.SingleLine(true), s.NoShrink(true))
 				}
 				if r.Action != "" {
-					if k.Button(c.Key("act"), r.Action, ButtonProps{Variant: Link, Size: SizeSmall}).Clicked() {
-						res.Clicked = r.ID
-					}
+					k.Button(r.Action, ButtonProps{Variant: Link, Size: SizeSmall}).OnClick(func() {
+						if p.OnAction != nil {
+							p.OnAction(r.ID)
+						}
+					})
 				}
 			})
 		}
 	})
-	res.Element = box
-	return res
+	return box
 }
 
-func (k Kit) insetTone(t StatusTone) ui.Color {
+func (k Kit) insetTone(t StatusTone) s.Color {
 	if t == StatusNeutral {
 		return k.Color("text-secondary")
 	}

@@ -10,7 +10,7 @@ require (
 	github.com/creack/pty v1.1.24
 	github.com/disintegration/imaging v1.6.2
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v0.9.2
+	github.com/egoist/mygo v1.0.0-beta.11
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/gen2brain/h265 v0.3.2
 	github.com/gen2brain/vpx v0.4.1

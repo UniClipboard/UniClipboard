@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -98,7 +99,7 @@ func representativeFrameIndex(mode string, total int) int {
 	return min(total-1, 26)
 }
 
-func (p *stackGIFPlayer) frame(mode string, animate bool) (*ui.Bitmap, time.Duration) {
+func (p *stackGIFPlayer) frame(mode string, animate bool, now time.Time) (*ui.Bitmap, time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -110,7 +111,6 @@ func (p *stackGIFPlayer) frame(mode string, animate bool) (*ui.Bitmap, time.Dura
 		return nil, 0
 	}
 
-	now := time.Now()
 	if p.mode != mode || p.anim != anim || p.canvas == nil {
 		p.initCanvasLocked(mode, anim)
 	}
@@ -134,7 +134,7 @@ func (p *stackGIFPlayer) frame(mode string, animate bool) (*ui.Bitmap, time.Dura
 	}
 
 	if !p.nextAt.IsZero() && now.Before(p.nextAt) {
-		return p.bitmap, time.Until(p.nextAt)
+		return p.bitmap, p.nextAt.Sub(now)
 	}
 
 	next := (p.frameIdx + 1) % len(anim.Image)
@@ -206,124 +206,128 @@ func gifFrameDelay(anim *gif.GIF, idx int) time.Duration {
 
 // renderStackModeSelector renders the visual two-card Floating Stack display
 // mode picker inside Settings > Quick Panel > Floating Stack.
-func (d *viewState) renderStackModeSelector(c *ui.Context, k desktopkit.Kit, current *string, busy, logicBusy bool) bool {
+func (d *viewState) renderStackModeSelector(k desktopkit.Kit, current func() string, onSelect func(string)) {
 	if d.stackPreview == nil {
 		d.stackPreview = &stackModePreviewPair{}
 	}
-	active := config.StackDisplayCursor
-	if current != nil && *current == config.StackDisplayCue {
-		active = config.StackDisplayCue
-	}
-	changed := false
-	reduceMotion := c.Preferences().ReduceMotion
-
-	ui.Column(c).FillWidth().Padding(12, 16, 14, 16).Gap(10).MinWidth(0).Children(func() {
-		ui.Column(c.Key("head")).FillWidth().Gap(2).Children(func() {
-			k.Text(c.Key("label"), d.tr("展示形态"), desktopkit.TextProps{
-				Role:       desktopkit.RoleBody,
-				Emphasized: true,
-			})
-			k.Text(c.Key("desc"), d.tr("点击卡片选择悬浮粘贴时的展示方式，更改后立即生效。"), secondary)
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12, 16, 14, 16), s.Gap(10), s.MinWidth(0)).Children(func() {
+		ui.Column().Key("head").Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			k.Text(d.tr("展示形态"), desktopkit.TextProps{
+				Role: desktopkit.RoleBody, Emphasized: true,
+			}).Key("label")
+			k.Text(d.tr("点击卡片选择悬浮粘贴时的展示方式，更改后立即生效。"), secondary).Key("desc")
 		})
-
-		ui.Row(c.Key("cards")).FillWidth().Wrap().Gap(12).MinWidth(0).Children(func() {
+		ui.Row().Key("cards").Style(s.Width(s.Fill), s.Wrap(true), s.Gap(12), s.MinWidth(0)).Children(func() {
 			for _, opt := range stackModeOptions {
-				if d.renderStackModeCard(c.Key("card-"+opt.id), k, opt, active == opt.id, busy, reduceMotion) && !logicBusy {
-					*current = opt.id
-					changed = true
-				}
+				selected := func() bool { return current() == opt.id }
+				d.renderStackModeCard(k, opt, selected, func() {
+					if !d.live.busy && !selected() {
+						onSelect(opt.id)
+					}
+				})
 			}
 		})
 	})
-	return changed
 }
 
-func (d *viewState) renderStackModeCard(c *ui.Context, k desktopkit.Kit, opt stackModeOption, selected, busy, reduceMotion bool) bool {
-	card := ui.ButtonBase(c).
-		Role(ui.RoleToggleButton).
-		Label(d.tr(opt.title)).
-		Checked(selected).
-		Selected(selected).
-		Disabled(busy).
-		Basis(240).Grow(1).MinWidth(210).
-		Padding(10, 10, 11, 10).Radius(12).
+func (d *viewState) renderStackModeCard(k desktopkit.Kit, opt stackModeOption, selected func() bool, selectMode func()) {
+	c := ui.Current()
+	busy := func() bool {
+		d.viewRevision().Get()
+		return d.live.showBusy()
+	}
+	hover := ui.NewSignal(false)
+	hovered := func() bool { return hover.Get() && !busy() }
+	card := ui.ButtonBase().Key(opt.id).Role(ui.RoleToggleButton).Label(d.tr(opt.title)).
+		Checked(selected).AccessSelected(selected).Disabled(busy).OnHover(hover.Set).OnClick(selectMode).
+		Style(s.Basis(240), s.Grow(1), s.MinWidth(210), s.Padding(10, 10, 11, 10), s.Radius(12), s.BorderWidth(1.5)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-
-	hovered := card.Hovered() && !busy
-	bg := k.SubtleCardSurface()
-	borderCol := k.Color("border-button-default")
-	var borderW float32 = 1.5
-	if selected {
-		if k.Dark {
-			bg = k.SubtleCardSurface().MixOklab(k.Color("accent-500"), .16)
-		} else {
-			bg = k.Color("accent-50")
+	card.Style(s.Background(func() s.Color {
+		if !selected() {
+			return k.SubtleCardSurface()
 		}
-		borderCol = k.Color("accent-500")
-	} else if hovered {
-		borderCol = k.Color("border-button-hover")
-	}
-	card.Background(bg).Border(borderW, borderCol)
-
-	stageBorder := k.Color("border-button-default")
-	if selected {
-		stageBorder = k.Color("accent-500").Alpha(.45)
-	}
-
-	animate := !reduceMotion && (selected || hovered)
-	bmp, delay := d.stackPreview.playerFor(opt.id).frame(opt.id, animate)
-	if delay > 0 {
-		c.After(delay)
-	}
+		if k.Dark {
+			return k.SubtleCardSurface().MixOklab(k.Color("accent-500"), .16)
+		}
+		return k.Color("accent-50")
+	}), s.BorderColor(func() s.Color {
+		switch {
+		case selected():
+			return k.Color("accent-500")
+		case hovered():
+			return k.Color("border-button-hover")
+		default:
+			return k.Color("border-button-default")
+		}
+	}))
 
 	card.Children(func() {
-		ui.Column(c.Key("inner")).FillWidth().Gap(9).MinWidth(0).AccessHidden(true).Children(func() {
-			ui.Box(c.Key("stage")).
-				FillWidth().
-				Height(168).
-				Radius(8).
-				Clip().
-				Border(1, stageBorder).
-				Background(ui.RGB(238, 242, 249)).
-				Children(func() {
-					if bmp != nil {
-						ui.Image(c.Key("gif"), bmp).Fill().Fit(ui.Contain)
+		ui.Column().Key("inner").Style(s.Width(s.Fill), s.Gap(9), s.MinWidth(0)).AccessHidden(true).Children(func() {
+			ui.Box().Key("stage").Style(s.Width(s.Fill), s.Height(168), s.Radius(8), s.Overflow(s.Clip), s.BorderWidth(1),
+				s.Background(s.RGB(238, 242, 249)), s.BorderColor(func() s.Color {
+					if selected() {
+						return k.Color("accent-500").Alpha(.45)
 					}
+					return k.Color("border-button-default")
+				})).Children(func() {
+				d.stackModeGIF(c, opt.id, func() bool {
+					return !c.Preferences().ReduceMotion && (selected() || hovered())
 				})
-			ui.Column(c.Key("meta")).FillWidth().Gap(4).Padding(0, 2).MinWidth(0).Children(func() {
-				ui.Row(c.Key("title-row")).FillWidth().AlignItems(ui.Center).Gap(6).MinWidth(0).Children(func() {
-					if selected {
-						ui.Row(c.Key("check")).Size(15, 15).Radius(8).Center().Shrink(0).Background(k.Color("accent-500")).Children(func() {
-							ui.Text(c.Key("mark"), "✓").FontSize(9.5).FontWeight(700).TextColor(k.Color("text-white"))
-						})
-					} else {
-						ui.Box(c.Key("ring")).Size(15, 15).Radius(8).Shrink(0).Border(1.5, k.Color("border-button-hover"))
-					}
-					tone := desktopkit.ToneSecondary
-					if selected {
-						tone = desktopkit.TonePrimary
-					}
-					k.Text(c.Key("title"), d.tr(opt.title), desktopkit.TextProps{
-						Role:       desktopkit.RoleBody,
-						Emphasized: selected,
-						Tone:       tone,
-						Truncate:   true,
+			})
+			ui.Column().Key("meta").Style(s.Width(s.Fill), s.Gap(4), s.Padding(0, 2), s.MinWidth(0)).Children(func() {
+				ui.Row().Key("title-row").Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(6), s.MinWidth(0)).Children(func() {
+					ui.DynamicOn(selected, func(active bool) {
+						indicator := ui.Row().Key("check").Style(s.Width(15), s.Height(15), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
+						tone := desktopkit.ToneSecondary
+						if active {
+							tone = desktopkit.TonePrimary
+							indicator.Style(s.Background(k.Color("accent-500"))).Children(func() {
+								ui.Text("✓").Key("mark").Style(s.FontSize(9.5), s.FontWeight(700), s.TextColor(k.Color("text-white")))
+							})
+						} else {
+							indicator.Style(s.BorderWidth(1.5), s.BorderColor(k.Color("border-button-hover")))
+						}
+						k.Text(d.tr(opt.title), desktopkit.TextProps{
+							Role: desktopkit.RoleBody, Emphasized: active, Tone: tone, Truncate: true,
+						}).Key("title")
 					})
-					ui.Spacer(c)
-					ui.Row(c.Key("badge")).Padding(2, 7).Radius(999).Shrink(0).Background(k.Color("background-primary-default")).Border(1, k.Color("border-button-default")).Children(func() {
-						k.Text(c.Key("badge-txt"), d.tr(opt.audience), desktopkit.TextProps{
-							Role: desktopkit.RoleCaption,
-							Tone: desktopkit.ToneSecondary,
-						})
+					ui.Spacer()
+					ui.Row().Key("badge").Style(s.Padding(2, 7), s.Radius(999), s.NoShrink(true), s.Background(k.Color("background-primary-default")),
+						s.BorderWidth(1), s.BorderColor(k.Color("border-button-default"))).Children(func() {
+						k.Text(d.tr(opt.audience), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("badge-txt")
 					})
 				})
-				k.Text(c.Key("desc"), d.tr(opt.desc), desktopkit.TextProps{
-					Role: desktopkit.RoleCaption,
-					Tone: desktopkit.ToneSecondary,
-				})
+				k.Text(d.tr(opt.desc), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("desc")
 			})
 		})
 	})
+}
 
-	return card.Clicked() && !selected
+func (d *viewState) stackModeGIF(c *ui.Context, mode string, animate func() bool) {
+	player := d.stackPreview.playerFor(mode)
+	bitmap := ui.NewSignal[*ui.Bitmap](nil)
+	preview := ui.Image(func() ui.ImageSource {
+		if image := bitmap.Get(); image != nil {
+			return image
+		}
+		return nil
+	}).Fit(ui.Contain).Key("gif").Style(s.Width(s.Fill), s.Height(s.Fill))
+	ui.Watch(animate, func(playing, _ bool) {
+		var cancel func()
+		var step func()
+		step = func() {
+			image, delay := player.frame(mode, playing, c.Now())
+			bitmap.Set(image)
+			preview.Repaint()
+			if delay > 0 {
+				cancel = c.After(delay, step)
+			}
+		}
+		step()
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+	})
 }

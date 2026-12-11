@@ -5,19 +5,20 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type fldPal struct {
-	bg, fg, fg2, hint ui.Color // field fill, text, secondary text, placeholder
-	edge, underline   ui.Color // hairline edge, Windows rest underline
-	focus, accent     ui.Color // focus ring (Adwaita/macOS), accent (macOS ring core, Fluent underline)
-	danger            ui.Color
-	fill              ui.Color // neutral chip / segmented-track fill
-	hover, press      ui.Color // row hover and pressed fills
-	popup             ui.Color // menu surface
-	h, radius, padX   float32  // field height, corner radius, horizontal padding
-	size              float32  // font size
+	bg, fg, fg2, hint s.Color // field fill, text, secondary text, placeholder
+	edge, underline   s.Color // hairline edge, Windows rest underline
+	focus, accent     s.Color // focus ring (Adwaita/macOS), accent (macOS ring core, Fluent underline)
+	danger            s.Color
+	fill              s.Color // neutral chip / segmented-track fill
+	hover, press      s.Color // row hover and pressed fills
+	popup             s.Color // menu surface
+	h, radius, padX   float32 // field height, corner radius, horizontal padding
+	size              float32 // font size
 	popupRadius       float32
 }
 
@@ -33,34 +34,29 @@ func (k Kit) fldPal() fldPal {
 
 // fldStyle dresses application composites that contain a mature native editor.
 func (k Kit) fldStyle(e ui.Element, p fldPal, focused, invalid, disabled bool) ui.Element {
-	e.Radius(p.radius).Background(p.bg).TextColor(p.fg).FocusRing(false).DimDisabled(false)
+	e.Style(s.Radius(p.radius)).Style(s.Background(p.bg)).Style(s.TextColor(p.fg)).FocusRing(false).DimDisabled(false)
 	if invalid {
-		e.Background(k.Color("background-tertiary-error"))
+		e.Style(s.Background(k.Color("background-tertiary-error")))
 	}
 	if disabled {
-		return e.Background(k.Color("input-disabled-background")).TextColor(k.Color("input-disabled-text"))
-	}
-	edge := ui.Transparent
-	if e.Hovered() {
-		edge = k.Color("border-button-hover")
-	}
-	if focused {
-		edge = p.focus
+		return e.Style(s.Background(k.Color("input-disabled-background"))).Style(s.TextColor(k.Color("input-disabled-text")))
 	}
 	if invalid {
-		edge = p.danger
-	}
-	if edge.A != 0 {
-		e.InsetShadow(0, 0, 0, 2, edge)
+		e.Style(s.Shadow(s.BoxShadow{Spread: 2, Color: p.danger, Inset: true}))
+	} else {
+		e.Style(s.Hover(s.Shadow(s.BoxShadow{Spread: 2, Color: k.Color("border-button-hover"), Inset: true})))
+		if focused {
+			e.Style(s.Shadow(s.BoxShadow{Spread: 2, Color: p.focus, Inset: true}))
+		}
 	}
 	return e
 }
 
 func fldBareInput(e ui.Element, p fldPal, placeholder string) ui.Element {
 	t := boardui.Typography("body-regular")
-	e.Background(ui.Transparent).TextColor(p.fg).Font(boardui.FontFamily).FontSize(t.Size).FixedLineHeight(t.LineHeight).FontWeight(t.Weight).LetterSpacing(t.LetterSpacing).Grow(1).MinWidth(0).Height(p.h)
+	e.Style(s.Background(s.Transparent)).Style(s.TextColor(p.fg)).Style(s.Font(boardui.FontFamily)).Style(s.FontSize(t.Size)).Style(s.FixedLineHeight(t.LineHeight)).Style(s.FontWeight(t.Weight)).Style(s.LetterSpacing(t.LetterSpacing)).Style(s.Grow(1)).Style(s.MinWidth(0)).Style(s.Height(p.h))
 	if placeholder != "" {
-		e.Placeholder(placeholder).PlaceholderColor(p.hint)
+		e.Style(s.PlaceholderColor(p.hint))
 	}
 	return e
 }
@@ -79,7 +75,7 @@ type FieldResult struct {
 
 // fldTagInk returns the chip fill and ink of a palette name ("orange","blue","green","purple",
 // "gray"); a custom "#rrggbb" becomes a tinted chip, "" the neutral one.
-func (k Kit) fldTagInk(color TagColor) (bg, ink ui.Color) {
+func (k Kit) fldTagInk(color TagColor) (bg, ink s.Color) {
 	name := string(color)
 	if strings.HasPrefix(name, "#") {
 		if c, ok := parseColor(name); ok {
@@ -97,7 +93,7 @@ func (k Kit) fldTagInk(color TagColor) (bg, ink ui.Color) {
 	return k.Color("status-" + name + "-background"), k.Color("status-" + name + "-text")
 }
 
-func (k Kit) fldSwatch(color TagColor) ui.Color {
+func (k Kit) fldSwatch(color TagColor) s.Color {
 	if strings.HasPrefix(string(color), "#") {
 		if c, ok := parseColor(string(color)); ok {
 			return c
@@ -121,7 +117,7 @@ const (
 )
 
 // fldKindColors returns the chip fill and ink for a token kind.
-func (k Kit) fldKindColors(kind SearchTokenKind) (bg, ink ui.Color) {
+func (k Kit) fldKindColors(kind SearchTokenKind) (bg, ink s.Color) {
 	switch kind {
 	case SearchKindType:
 		return k.fldTagInk("blue")
@@ -129,14 +125,14 @@ func (k Kit) fldKindColors(kind SearchTokenKind) (bg, ink ui.Color) {
 		return k.fldTagInk("purple")
 	case SearchKindSource:
 		if k.Dark {
-			return ui.RGBA(20, 184, 166, .20), ui.RGB(94, 234, 212)
+			return s.RGBA(20, 184, 166, .20), s.RGB(94, 234, 212)
 		}
-		return ui.RGB(204, 251, 241), ui.RGB(15, 118, 110)
+		return s.RGB(204, 251, 241), s.RGB(15, 118, 110)
 	case SearchKindTime:
 		if k.Dark {
-			return ui.RGBA(245, 158, 11, .20), ui.RGB(252, 211, 77)
+			return s.RGBA(245, 158, 11, .20), s.RGB(252, 211, 77)
 		}
-		return ui.RGB(254, 243, 199), ui.RGB(180, 83, 9)
+		return s.RGB(254, 243, 199), s.RGB(180, 83, 9)
 	}
 	return k.Color("background-secondary-default"), k.Color("text-primary")
 }

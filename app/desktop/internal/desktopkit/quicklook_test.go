@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,25 +33,17 @@ func testImage(t *testing.T) ui.ImageSource {
 func scenarioCompositionQuickLookKeysAndClose(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
 		src := testImage(t)
-		open := true
+		open := ui.NewSignal(true)
 		var prev, next, primary int
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(20).Children(func() {
-				ui.Text(c, "behind")
-				r := k.QuickLook(c, QuickLookProps{
-					Open: &open, Title: "2 of 21", CloseLabel: "Close", Src: src, Alt: "pic",
+		view := func() {
+			k.Apply()
+			ui.Column().Style(style.Padding(20)).Children(func() {
+				ui.Text("behind")
+				k.QuickLook(QuickLookProps{
+					Open: open, Title: "2 of 21", CloseLabel: "Close", Src: src, Alt: "pic",
 					PreviousLabel: "Previous", NextLabel: "Next", PrimaryLabel: "Copy",
-				}, func() { ui.Text(c, "Open in Preview") })
-				if r.Previous {
-					prev++
-				}
-				if r.Next {
-					next++
-				}
-				if r.Primary {
-					primary++
-				}
+					OnPrevious: func() { prev++ }, OnNext: func() { next++ }, OnPrimary: func() { primary++ },
+				}, func() { ui.Text("Open in Preview") })
 			})
 		}
 		tt := compositionTester(t, view, 900, 700)
@@ -66,13 +59,13 @@ func scenarioCompositionQuickLookKeysAndClose(t *testing.T) {
 			t.Fatalf("keys: prev=%d next=%d primary=%d", prev, next, primary)
 		}
 		tt.Key(0, ui.KeySpace)
-		if open {
+		if open.Peek() {
 			t.Fatal("Space did not close")
 		}
-		open = true
+		open.Set(true)
 		tt.Frame()
 		tt.Key(0, ui.KeyEscape)
-		if open {
+		if open.Peek() {
 			t.Fatal("Escape did not close")
 		}
 	})

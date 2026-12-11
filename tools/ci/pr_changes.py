@@ -405,6 +405,10 @@ def main() -> int:
         path.removeprefix("./").startswith("tools/bench/") and not is_ignored_doc(path)
         for path in changed
     )
+    flags["desktop_idle_memory"] = flags["desktop_e2e"] or any(
+        path.removeprefix("./").startswith("tools/bench/") and not is_ignored_doc(path)
+        for path in changed
+    )
 
     if args.merge_group:
         flags.update(dict.fromkeys(MERGE_WORKFLOWS, True) if all_checks else merge_workflows(changed))

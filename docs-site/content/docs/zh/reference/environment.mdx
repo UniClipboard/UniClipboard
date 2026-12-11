@@ -41,6 +41,8 @@ Unix 套接字路径长度有限（macOS 约 104 字节）。使用 `UNIC_HOME` 
 | Windows | `%AppData%\unic` |
 | Linux | `$XDG_CONFIG_HOME/unic`，默认 `~/.config/unic` |
 
+Snap 将 `UNIC_HOME` 设为 `$SNAP_USER_COMMON/unic`，通常对应 `~/snap/uniclipboard/common/unic`。
+
 用 `unic config path` 可以查看实际使用的配置文件位置。
 
 ## 插件进程获得的变量

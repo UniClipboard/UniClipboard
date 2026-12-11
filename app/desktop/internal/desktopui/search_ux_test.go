@@ -115,7 +115,7 @@ func TestSearchMatcherMultilingualAndPinyin(t *testing.T) {
 
 func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	d := newFixtureDesktop(t, "history", "dark")
-	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+	tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: true})
 	total := len(d.filtered())
 	favCount := 0
 	for _, e := range d.entries {
@@ -132,7 +132,7 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("#sc")
-	if _, ok := tt.AccessByRole(ui.RoleOption, "★ 已收藏"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "★ 已收藏"); !ok {
 		t.Fatal("#sc did not suggest ★ 已收藏")
 	}
 	tt.Key(0, ui.KeyEnter)
@@ -142,11 +142,13 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	if slices.Contains(selectedSearchTags(d.tag), plugin.TagFavorite) {
 		t.Fatal("reserved favorite tag leaked into d.tag")
 	}
+	settleFixtureHistory(t, tt, d)
 	if len(d.filtered()) != favCount {
 		t.Fatalf("favorite filter count=%d want=%d", len(d.filtered()), favCount)
 	}
 	// Backspace removes the favorite chip cleanly.
 	tt.Key(0, ui.KeyBackspace)
+	settleFixtureHistory(t, tt, d)
 	if d.search.favorite || len(d.filtered()) != total {
 		t.Fatalf("Backspace did not clear favorite filter: fav=%v count=%d", d.search.favorite, len(d.filtered()))
 	}
@@ -158,6 +160,7 @@ func TestGUISearchFavoritesQuickSwitch(t *testing.T) {
 	if err := tt.Click("★ 仅看已收藏"); err != nil {
 		t.Fatal(err)
 	}
+	settleFixtureHistory(t, tt, d)
 	if !d.search.favorite || len(d.filtered()) != favCount {
 		t.Fatalf("filter popover favorite toggle failed: fav=%v count=%d", d.search.favorite, len(d.filtered()))
 	}

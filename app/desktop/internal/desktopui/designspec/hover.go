@@ -25,7 +25,7 @@ type HoverStabilityInput struct {
 	AllowedRects          []ui.Rect
 	CheckPixelIsolation   bool
 	RequireHoverOverlay   bool
-	ExpectedOverlayRole   ui.Role
+	ExpectedOverlayRole   ui.AccessRole
 	RequireUnhoverRestore bool
 }
 
@@ -265,14 +265,14 @@ func isInsideAnyOverlay(idx int, b ui.Rect, overlays []indexedOverlay) bool {
 	cx := b.X + b.W/2
 	cy := b.Y + b.H/2
 	for _, ov := range overlays {
-		if idx >= ov.idx && ov.bounds.Contains(cx, cy) {
+		if idx >= ov.idx && ov.bounds.Contains(ui.Point{X: cx, Y: cy}) {
 			return true
 		}
 	}
 	return false
 }
 
-func layoutShiftPriority(r ui.Role) int {
+func layoutShiftPriority(r ui.AccessRole) int {
 	switch {
 	case r == ui.RoleRegion || r == ui.RoleToolbar:
 		return 0

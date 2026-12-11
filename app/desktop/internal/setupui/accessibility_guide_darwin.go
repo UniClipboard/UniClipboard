@@ -93,6 +93,7 @@ type AccessibilityGuide struct {
 
 	mu       sync.Mutex
 	win      *mygo.Window
+	model    *ui.Signal[GuideModel]
 	dockSide GuideDockSide
 	granted  bool
 	dragging atomic.Bool
@@ -145,6 +146,7 @@ func (g *AccessibilityGuide) Close() {
 }
 
 func (g *AccessibilityGuide) createWindow() {
+	g.model = ui.NewSignal(g.guideModel())
 	win := windowchrome.NewFramelessWindow(mygo.WindowOptions{
 		Title:         "Unic",
 		Width:         guidePanelWidth,
@@ -155,28 +157,18 @@ func (g *AccessibilityGuide) createWindow() {
 		AlwaysOnTop:   true,
 		DisableResize: true,
 		Hidden:        true,
-		Content: ui.View(func(c *ui.Context) {
-			c.After(50 * time.Millisecond)
-			g.mu.Lock()
-			model := GuideModel{
-				Colors:   g.cfg.Colors,
-				Language: g.cfg.Language,
-				DockSide: g.dockSide,
-				AppPath:  g.appPath,
-				Granted:  g.granted,
-				Dragging: g.dragging.Load(),
-			}
-			g.mu.Unlock()
-			RenderAccessibilityGuide(c, model, GuideActions{
+		Content: ui.View(func() {
+			renderAccessibilityGuide(g.model.Get, GuideActions{
 				Close:  g.Close,
 				Skip:   g.Close,
 				Return: g.Close,
 				DragStart: func() {
 					g.dragging.Store(true)
+					g.updateView()
 				},
 				DragDone: func(transfer.Result) {
 					g.dragging.Store(false)
-					g.invalidate()
+					g.updateView()
 				},
 			})
 		}),
@@ -189,12 +181,22 @@ func (g *AccessibilityGuide) createWindow() {
 	g.mu.Unlock()
 }
 
-func (g *AccessibilityGuide) invalidate() {
+func (g *AccessibilityGuide) guideModel() GuideModel {
 	g.mu.Lock()
-	win := g.win
-	g.mu.Unlock()
-	if win != nil {
-		win.Invalidate()
+	defer g.mu.Unlock()
+	return GuideModel{
+		Colors:   g.cfg.Colors,
+		Language: g.cfg.Language,
+		DockSide: g.dockSide,
+		AppPath:  g.appPath,
+		Granted:  g.granted,
+		Dragging: g.dragging.Load(),
+	}
+}
+
+func (g *AccessibilityGuide) updateView() {
+	if !g.closed.Load() {
+		g.model.Set(g.guideModel())
 	}
 }
 
@@ -307,9 +309,9 @@ func (g *AccessibilityGuide) handleGranted() {
 		g.granted = true
 		win := g.win
 		g.mu.Unlock()
+		g.updateView()
 		if win != nil {
 			win.Show()
-			win.Invalidate()
 		}
 		if g.cfg.OnGranted != nil {
 			g.cfg.OnGranted()
@@ -356,11 +358,11 @@ func (g *AccessibilityGuide) syncPlacement(settings GuideRect, show bool) {
 		g.mu.Unlock()
 
 		win.SetPosition(placement.X, placement.Y)
+		if sideChanged {
+			g.updateView()
+		}
 		if !wasVisible {
 			win.Show()
-		}
-		if sideChanged || !wasVisible {
-			win.Invalidate()
 		}
 	})
 }

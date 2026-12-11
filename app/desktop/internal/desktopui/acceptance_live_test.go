@@ -284,7 +284,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	// A built-in color must reach the real config API, update before the next
 	// write is enabled, and survive a refresh and a fresh Desktop binding.
-	tagView := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	tagView := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	if err := tagView.Click("管理标签"); err != nil {
 		t.Fatal(err)
 	}
@@ -728,7 +728,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		// A new tester per step drops pointer state left by the previous menu.
 		// Reduce Motion keeps the settings sheet still while coordinates are used;
 		// motion behavior has its own dedicated acceptance case.
-		tt = ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+		tt = ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 		// Rendering can start a background refresh. Wait until the actual trigger
 		// is enabled before opening the BoardUI menu.
 		spin("failure policy trigger enabled", func() bool {
@@ -741,8 +741,8 @@ func scenarioDesktopLiveData(t *testing.T) {
 			t.Fatal("failure policy trigger missing")
 		}
 		x, y := trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2
-		tt.Press(x, y)
-		tt.Release(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
+		tt.Release(ui.Point{X: x, Y: y})
 		if items := boarduiMenuItems(tt); len(items) != 3 || !slices.Contains(items, step.choice) {
 			t.Fatalf("failure policy menu items for %q = %v (trigger=%+v busy=%v loading=%v)", step.choice, items, trigger, d.live.busy, d.live.loading)
 		}
@@ -951,7 +951,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	}
 	tt.Frame()
 	for _, label := range []string{peer.name, "所有设备"} {
-		if option, ok := tt.AccessByRole(ui.RoleOption, label); !ok || !option.Disabled {
+		if option, ok := tt.AccessByRole(ui.RoleListItem, label); !ok || !option.Disabled {
 			t.Fatalf("Send To must keep %q visible and unavailable during Retry", label)
 		}
 	}
@@ -989,7 +989,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	if !ok {
 		t.Fatal("missing sidebar transfer center trigger")
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 	transfers := d.collectTransferAggregate(false)
 	if len(transfers.items) != 1 || transfers.items[0].ID != string(original.ID) || transfers.items[0].StatusText != "42%" {
@@ -1131,7 +1131,7 @@ func checkHistoryResend(ctx context.Context, t *testing.T, desktop *Desktop, cli
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if option, ok := tt.AccessByRole(ui.RoleOption, "所有设备"); !ok || option.Disabled {
+	if option, ok := tt.AccessByRole(ui.RoleListItem, "所有设备"); !ok || option.Disabled {
 		t.Fatal("Send To did not offer enabled targets after successful Retry")
 	}
 }

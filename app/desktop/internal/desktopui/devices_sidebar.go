@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -21,40 +22,43 @@ func (d *viewState) selectDeviceDetail(id string) {
 	if d.compact {
 		d.sidebarHidden = true
 	}
+	d.publishView()
 }
 
-func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, inSidebar bool) {
+func (d *viewState) devicesSidebar(k desktopkit.Kit, inSidebar bool) {
 	sidebarBg := k.Color("background-secondary-default")
-	root := ui.Column(c).Grow(1).MinHeight(0).Gap(0).
+	root := ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(0)).
 		Role(ui.RoleNavigation).Label(d.tr("设备管理"))
 	if inSidebar {
 		// SplitView contributes 8 DIP on the leading edge; 4 DIP here yields the
 		// same symmetric 12-DIP grid as desktopkit.SidebarNav.
-		root.Padding(4, 0, 4, 4)
+		root.Style(s.Padding(4, 0, 4, 4))
 	} else {
-		root.Padding(12, 0, 12, 12)
+		root.Style(s.Padding(12, 0, 12, 12))
 	}
 
 	root.Children(func() {
-		k.Scroll(c.Key("roster")).Grow(1).MinHeight(0).Gap(14).Padding(0, 12, 0, 0).Children(func() {
-			d.renderPendingNavRow(c.Key("pending-sec"), k)
-			d.renderMyDevicesSection(c.Key("my-devices"), k, sidebarBg)
-			d.renderExternalChannelsSection(c.Key("external-channels"), k)
-			if len(d.candidates) > 0 {
-				d.renderCandidatesSection(c.Key("candidates"), k)
-			}
+		k.Scroll().Key("roster").Style(s.Grow(1), s.MinHeight(0), s.Gap(14), s.Padding(0, 12, 0, 0)).Children(func() {
+			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+				d.renderPendingNavRow(k)
+				d.renderMyDevicesSection(k, sidebarBg)
+				d.renderExternalChannelsSection(k)
+				if len(d.candidates) > 0 {
+					d.renderCandidatesSection(k)
+				}
+			})
 		})
 
-		ui.Box(c.Key("footer-sep")).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(6, 12, 6, 0)
-		ui.Column(c.Key("footer-wrap")).Shrink(0).Padding(0, 12, 4, 0).Children(func() {
-			d.renderChannelsFooter(c, k)
+		ui.Box().Key("footer-sep").Style(s.Height(1), s.NoShrink(true), s.Background(k.Color("separator-border")), s.Margin(6, 12, 6, 0))
+		ui.Column().Key("footer-wrap").Style(s.NoShrink(true), s.Padding(0, 12, 4, 0)).Children(func() {
+			ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.renderChannelsFooter(k) })
 		})
 	})
 }
 
-func (d *viewState) renderMyDevicesSection(c *ui.Context, k desktopkit.Kit, sidebarBg ui.Color) {
-	ui.Column(c).Gap(2).Shrink(0).Children(func() {
-		d.deviceSideHeading(c, k, "我的设备", len(d.devices))
+func (d *viewState) renderMyDevicesSection(k desktopkit.Kit, sidebarBg s.Color) {
+	ui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
+		d.deviceSideHeading(k, "我的设备", len(d.devices))
 		for _, v := range d.devices {
 			status, tone, _ := d.deviceAggregateStatus(v)
 			_, osKind := deviceCategoryAndOS(v)
@@ -66,23 +70,25 @@ func (d *viewState) renderMyDevicesSection(c *ui.Context, k desktopkit.Kit, side
 			}
 			name := v.displayName()
 			selected := d.deviceList.Value == v.id
-			row := deviceSideRow(c, k, v.id, name, sub, selected)
-			ringBg := deviceSideRowBg(k, sidebarBg, selected, row.Hovered())
+			row := deviceSideRow(k, v.id, name, sub, selected)
+			hovered := ui.NewSignal(false)
+			row.OnHover(hovered.Set)
+			ringBg := func() s.Color { return deviceSideRowBg(k, sidebarBg, selected, hovered.Get()) }
 			row.Children(func() {
-				d.renderDeviceAvatar(c.Key("avatar"), k, v, 28, ringBg)
-				d.deviceSideLabel(c, k, name, sub, selected)
-				deviceSideStatusDot(c.Key("status-dot"), k, tone)
+				d.renderDeviceAvatar(k, v, 28, ringBg)
+				d.deviceSideLabel(k, name, sub, selected)
+				deviceSideStatusDot(k, tone)
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				d.selectDeviceDetail(v.id)
-			}
+			})
 		}
 	})
 }
 
-func (d *viewState) renderExternalChannelsSection(c *ui.Context, k desktopkit.Kit) {
-	ui.Column(c).Gap(2).Shrink(0).Children(func() {
-		d.deviceSideHeading(c, k, "外部渠道", len(d.channels))
+func (d *viewState) renderExternalChannelsSection(k desktopkit.Kit) {
+	ui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
+		d.deviceSideHeading(k, "外部渠道", len(d.channels))
 		for _, ch := range d.channels {
 			id := "channel:" + ch.id
 			provider := ch.backendID
@@ -91,44 +97,44 @@ func (d *viewState) renderExternalChannelsSection(c *ui.Context, k desktopkit.Ki
 			}
 			sub := provider + " · " + d.tr("第三方")
 			selected := d.deviceList.Value == id
-			row := deviceSideRow(c, k, id, ch.name, sub, selected)
+			row := deviceSideRow(k, id, ch.name, sub, selected)
 			row.Children(func() {
-				d.externalChannelIconTile(c.Key("avatar"), k, ch.backendID, 28, false)
-				d.deviceSideLabel(c, k, ch.name, sub, selected)
+				d.externalChannelIconTile(k, ch.backendID, 28, false)
+				d.deviceSideLabel(k, ch.name, sub, selected)
 				tone := desktopkit.StatusNeutral
 				if ch.enabled {
 					tone = desktopkit.StatusPositive
 				}
-				deviceSideStatusDot(c.Key("status-dot"), k, tone)
+				deviceSideStatusDot(k, tone)
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				d.selectDeviceDetail(id)
-			}
+			})
 		}
 	})
 }
 
-func (d *viewState) renderCandidatesSection(c *ui.Context, k desktopkit.Kit) {
-	ui.Column(c).Gap(2).Shrink(0).Children(func() {
-		d.deviceSideHeading(c, k, "可能认识", len(d.candidates))
+func (d *viewState) renderCandidatesSection(k desktopkit.Kit) {
+	ui.Column().Style(s.Gap(2), s.NoShrink(true)).Children(func() {
+		d.deviceSideHeading(k, "可能认识", len(d.candidates))
 		for _, candidate := range d.candidates {
 			id := "candidate:" + candidate.id
 			sub := fmt.Sprintf(d.tr("由 %s 介绍"), candidate.introducer)
 			selected := d.deviceList.Value == id
-			row := deviceSideRow(c, k, id, candidate.name, sub, selected)
+			row := deviceSideRow(k, id, candidate.name, sub, selected)
 			row.Children(func() {
-				d.deviceIconTile(c.Key("avatar"), k, candidate.icon, 28, false, false)
-				d.deviceSideLabel(c, k, candidate.name, sub, selected)
-				deviceSideStatusDot(c.Key("status-dot"), k, desktopkit.StatusNeutral)
+				d.deviceIconTile(k, candidate.icon, 28, false, false)
+				d.deviceSideLabel(k, candidate.name, sub, selected)
+				deviceSideStatusDot(k, desktopkit.StatusNeutral)
 			})
-			if row.Clicked() {
+			row.OnClick(func() {
 				d.selectDeviceDetail(id)
-			}
+			})
 		}
 	})
 }
 
-func (d *viewState) renderPendingNavRow(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) renderPendingNavRow(k desktopkit.Kit) {
 	names := make([]string, 0, len(d.pending))
 	for _, p := range d.pending {
 		names = append(names, p.name)
@@ -140,12 +146,11 @@ func (d *viewState) renderPendingNavRow(c *ui.Context, k desktopkit.Kit) {
 	selected := strings.HasPrefix(d.deviceList.Value, "pending:")
 	warning := len(names) > 0
 
-	row := ui.ButtonBase(c.Key(pendingQueue)).Label(d.tr("待批准请求")).Description(subtitle).
-		Height(30).MinWidth(0).Padding(0, 8).Gap(8).Radius(8).AlignItems(ui.Center).Shrink(0).
+	row := ui.ButtonBase().Key(pendingQueue).Label(d.tr("待批准请求")).Description(subtitle).
+		Style(s.Height(30), s.MinWidth(0), s.Padding(0, 8), s.Gap(8), s.Radius(8), s.Align(s.Center), s.NoShrink(true)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(-3)
 	row.AccessSelected(selected)
-	hovered := row.Hovered()
-	applyDeviceSideNavSurface(row, k, selected, hovered)
+	applyDeviceSideNavSurface(row, k, selected)
 
 	iconColor := k.Color("foreground-icon-secondary")
 	labelWeight := 400
@@ -159,55 +164,49 @@ func (d *viewState) renderPendingNavRow(c *ui.Context, k desktopkit.Kit) {
 		}
 	case warning:
 		iconColor = k.Color("status-yellow-text")
-	case hovered:
-		iconColor = k.Color("foreground-icon-primary")
 	}
 
 	row.Children(func() {
-		k.Icon(c.Key("icon"), desktopkit.IconShield, 16).TextColor(iconColor).Shrink(0).AccessHidden(true)
-		ui.Text(c.Key("label"), d.tr("待批准请求")).FontSize(13).FontWeight(labelWeight).
-			TextColor(k.Color("text-primary")).SingleLine().Grow(1).MinWidth(0)
+		icon := k.Icon(desktopkit.IconShield, 16).Key("icon").
+			Style(s.TextColor(iconColor), s.Shrink(0)).AccessHidden(true)
+		if !selected && !warning {
+			icon.Style(s.GroupHover(s.TextColor(k.Color("foreground-icon-primary"))))
+		}
+		ui.Text(d.tr("待批准请求")).Key("label").Style(s.FontSize(13), s.FontWeight(s.Weight(labelWeight)), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		if warning {
-			ui.Row(c.Key("badge")).MinWidth(18).Height(18).Padding(0, 5).Radius(9).
-				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-				Background(k.Color("status-yellow-text")).Children(func() {
-				ui.Text(c.Key("t"), strconv.Itoa(len(names))).FontSize(11).FontWeight(600).
-					FontFeatures("tnum").TextColor(ui.RGB(255, 255, 255)).SingleLine()
+			ui.Row().Key("badge").Style(s.MinWidth(18), s.Height(18), s.Padding(0, 5), s.Radius(9), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Background(k.Color("status-yellow-text"))).Children(func() {
+				ui.Text(strconv.Itoa(len(names))).Key("t").Style(s.FontSize(11), s.FontWeight(600), s.FontFeatures("tnum"), s.TextColor(s.RGB(255, 255, 255)), s.SingleLine(true))
 			})
 		} else {
 			countWeight := 400
 			if selected {
 				countWeight = 500
 			}
-			ui.Text(c.Key("count"), "0").FontSize(11).FontWeight(countWeight).FontFeatures("tnum").
-				TextColor(k.Color("text-secondary")).SingleLine().Shrink(0).AccessHidden(true)
+			ui.Text("0").Key("count").Style(s.FontSize(11), s.FontWeight(s.Weight(countWeight)), s.FontFeatures("tnum"), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.NoShrink(true)).AccessHidden(true)
 		}
 	})
-	if row.Clicked() {
+	row.OnClick(func() {
 		d.selectDeviceDetail(pendingQueue)
-	}
+	})
 }
 
-func (d *viewState) renderChannelsFooter(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) renderChannelsFooter(k desktopkit.Kit) {
 	running := d.runningSyncChannels()
 	title := d.tr("同步渠道运行状态")
 	subtitle := fmt.Sprintf(d.tr("%d 个渠道运行中"), len(running))
 	selected := d.deviceList.Value == channelsOverview
 
-	footer := ui.ButtonBase(c.Key(channelsOverview)).Column().Label(title).Description(subtitle).
-		MinWidth(0).Padding(8, 10).Gap(5).Radius(8).AlignItems(ui.Stretch).Shrink(0).
+	footer := ui.ButtonBase().Key(channelsOverview).Style(s.Direction(s.Vertical), s.MinWidth(0), s.Padding(8, 10), s.Gap(5), s.Radius(8), s.Align(s.Stretch), s.NoShrink(true)).Label(title).Description(subtitle).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(-3)
 	footer.AccessSelected(selected)
 	switch {
 	case selected && k.Dark:
-		footer.Background(k.Color("text-primary").Alpha(.095)).Border(1, k.Color("accent-400").Alpha(.45))
+		footer.Style(s.Background(k.Color("text-primary").Alpha(.095))).Style(s.BorderWidth(1), s.BorderColor(k.Color("accent-400").Alpha(.45)))
 	case selected:
-		footer.Background(k.Color("background-primary-default")).Border(1, k.Color("accent-500")).
-			Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
-	case footer.Hovered():
-		footer.Background(deviceCardBg(k)).Border(1, deviceCardBorderHover(k))
+		footer.Style(s.Background(k.Color("background-primary-default"))).Style(s.BorderWidth(1), s.BorderColor(k.Color("accent-500"))).
+			Style(s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
 	default:
-		footer.Background(deviceCardBg(k)).Border(1, deviceCardBorder(k))
+		footer.Style(s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Hover(s.BorderColor(deviceCardBorderHover(k))))
 	}
 
 	footer.Children(func() {
@@ -215,52 +214,48 @@ func (d *viewState) renderChannelsFooter(c *ui.Context, k desktopkit.Kit) {
 		if selected {
 			titleColor = k.Color("text-primary")
 		}
-		ui.Row(c.Key("top")).Gap(4).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			ui.Text(c.Key("title"), title).FontSize(11).FontWeight(600).
-				TextColor(titleColor).SingleLine().Grow(1).MinWidth(0)
-			ui.Text(c.Key("count"), fmt.Sprintf("· %d", len(running))).FontSize(11).FontFeatures("tnum").
-				TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
-			k.Icon(c.Key("chev"), desktopkit.IconChevronRight, 12).
-				TextColor(k.Color("foreground-icon-tertiary")).Shrink(0).AccessHidden(true)
+		ui.Row().Key("top").Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+			ui.Text(title).Key("title").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(titleColor), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Textf("· %d", len(running)).Key("count").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
+			k.Icon(desktopkit.IconChevronRight, 12).Key("chev").
+				Style(s.TextColor(k.Color("foreground-icon-tertiary")), s.Shrink(0)).AccessHidden(true)
 		})
 		if len(running) == 0 {
-			ui.Text(c.Key("none"), subtitle).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
+			ui.Text(subtitle).Key("none").Style(s.FontSize(11), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true))
 		} else {
 			ch := running[0]
-			ui.Row(c.Key("channels")).Gap(6).AlignItems(ui.Center).MinWidth(0).Children(func() {
-				deviceSideStatusDot(c.Key("dot"), k, desktopkit.StatusPositive)
-				ui.Text(c.Key("name"), d.channelDisplayName(ch.id)).FontSize(11.5).FontWeight(500).
-					TextColor(k.Color("text-primary")).SingleLine().Grow(1).MinWidth(0)
+			ui.Row().Key("channels").Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				deviceSideStatusDot(k, desktopkit.StatusPositive)
+				ui.Text(d.channelDisplayName(ch.id)).Key("name").Style(s.FontSize(11.5), s.FontWeight(500), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				if len(running) > 1 {
-					ui.Text(c.Key("more"), fmt.Sprintf("+%d", len(running)-1)).FontSize(11).FontFeatures("tnum").
-						TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+					ui.Textf("+%d", len(running)-1).Key("more").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
 				}
 			})
 		}
 	})
-	if footer.Clicked() {
+	footer.OnClick(func() {
 		d.selectDeviceDetail(channelsOverview)
-	}
+	})
 }
 
-func applyDeviceSideNavSurface(row ui.Element, k desktopkit.Kit, selected, hovered bool) {
+func applyDeviceSideNavSurface(row ui.Element, k desktopkit.Kit, selected bool) {
 	switch {
 	case selected && k.Dark:
-		row.Background(k.Color("text-primary").Alpha(.095)).Border(1, ui.Transparent)
+		row.Style(s.Background(k.Color("text-primary").Alpha(.095))).Style(s.BorderWidth(1), s.BorderColor(s.Transparent))
 	case selected:
-		row.Background(k.Color("background-primary-default")).
-			Border(1, k.Color("separator-border")).
-			Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
-	case hovered && k.Dark:
-		row.Background(k.Color("text-primary").Alpha(.045)).Border(1, ui.Transparent)
-	case hovered:
-		row.Background(k.Color("background-secondary-hover")).Border(1, ui.Transparent)
+		row.Style(s.Background(k.Color("background-primary-default"))).
+			Style(s.BorderWidth(1), s.BorderColor(k.Color("separator-border"))).
+			Style(s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("sidebar-selection-shadow")}))
 	default:
-		row.Border(1, ui.Transparent)
+		hoverBg := k.Color("background-secondary-hover")
+		if k.Dark {
+			hoverBg = k.Color("text-primary").Alpha(.045)
+		}
+		row.Style(s.BorderWidth(1), s.BorderColor(s.Transparent), s.Hover(s.Background(hoverBg)))
 	}
 }
 
-func deviceSideRowBg(k desktopkit.Kit, sidebarBg ui.Color, selected, hovered bool) ui.Color {
+func deviceSideRowBg(k desktopkit.Kit, sidebarBg s.Color, selected, hovered bool) s.Color {
 	switch {
 	case selected && k.Dark:
 		return sidebarBg.MixOklab(k.Color("text-primary"), 0.095)
@@ -275,46 +270,41 @@ func deviceSideRowBg(k desktopkit.Kit, sidebarBg ui.Color, selected, hovered boo
 	}
 }
 
-func deviceSideRow(c *ui.Context, k desktopkit.Kit, id, name, subtitle string, selected bool) ui.Element {
-	row := ui.ButtonBase(c.Key(id)).Label(name).Description(subtitle).
-		MinHeight(42).MinWidth(0).Padding(5, 8).Gap(10).Radius(8).AlignItems(ui.Center).Shrink(0).
+func deviceSideRow(k desktopkit.Kit, id, name, subtitle string, selected bool) ui.Element {
+	row := ui.ButtonBase().Key(id).Label(name).Description(subtitle).
+		Style(s.MinHeight(42), s.MinWidth(0), s.Padding(5, 8), s.Gap(10), s.Radius(8), s.Align(s.Center), s.NoShrink(true)).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(-3)
 	row.AccessSelected(selected)
-	applyDeviceSideNavSurface(row, k, selected, row.Hovered())
+	applyDeviceSideNavSurface(row, k, selected)
 	return row
 }
 
-func (d *viewState) sideCountPill(c *ui.Context, k desktopkit.Kit, text string, tone desktopkit.StatusTone) ui.Element {
+func (d *viewState) sideCountPill(k desktopkit.Kit, text string, tone desktopkit.StatusTone) ui.Element {
 	bg, fg, _ := statusPillColors(k, tone)
-	return ui.Row(c).MinWidth(20).Height(19).Padding(0, 6).Radius(9.5).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
-		Background(bg).Children(func() {
-		k.Text(c.Key("lbl"), text, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).TextColor(fg)
+	return ui.Row().Style(s.MinWidth(20), s.Height(19), s.Padding(0, 6), s.Radius(9.5), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.Background(bg)).Children(func() {
+		k.Text(text, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).Key("lbl").Style(s.TextColor(fg))
 	})
 }
 
-func (d *viewState) deviceSideLabel(c *ui.Context, k desktopkit.Kit, title, subtitle string, selected bool) {
+func (d *viewState) deviceSideLabel(k desktopkit.Kit, title, subtitle string, selected bool) {
 	titleWeight := 500
 	if selected {
 		titleWeight = 600
 	}
-	ui.Column(c.Key("label")).Grow(1).MinWidth(0).Gap(1).Children(func() {
-		ui.Text(c.Key("title"), title).FontSize(13).FontWeight(titleWeight).
-			TextColor(k.Color("text-primary")).SingleLine().MinWidth(0)
-		ui.Text(c.Key("subtitle"), subtitle).FontSize(11).
-			TextColor(k.Color("text-secondary")).SingleLine().MinWidth(0)
+	ui.Column().Key("label").Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+		ui.Text(title).Key("title").Style(s.FontSize(13), s.FontWeight(s.Weight(titleWeight)), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.MinWidth(0))
+		ui.Text(subtitle).Key("subtitle").Style(s.FontSize(11), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.MinWidth(0))
 	})
 }
 
-func (d *viewState) deviceSideHeading(c *ui.Context, k desktopkit.Kit, title string, count int) {
-	ui.Row(c.Key("heading")).AlignItems(ui.Center).Height(24).Padding(0, 8, 0, 8).Gap(4).Children(func() {
-		ui.Text(c.Key("t"), d.tr(title)).FontSize(11).FontWeight(600).
-			TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).Role(ui.RoleHeading).Level(2)
-		ui.Text(c.Key("n"), strconv.Itoa(count)).FontSize(11).FontFeatures("tnum").
-			TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+func (d *viewState) deviceSideHeading(k desktopkit.Kit, title string, count int) {
+	ui.Row().Key("heading").Style(s.Align(s.Center), s.Height(24), s.Padding(0, 8, 0, 8), s.Gap(4)).Children(func() {
+		ui.Text(d.tr(title)).Key("t").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.Grow(1)).Role(ui.RoleHeading).Level(2)
+		ui.Text(strconv.Itoa(count)).Key("n").Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
 	})
 }
 
-func deviceSideStatusDot(c *ui.Context, k desktopkit.Kit, tone desktopkit.StatusTone) {
+func deviceSideStatusDot(k desktopkit.Kit, tone desktopkit.StatusTone) {
 	_, _, dot := statusPillColors(k, tone)
-	ui.Box(c).Size(7, 7).Radius(3.5).Background(dot).Shrink(0).AccessHidden(true)
+	ui.Box().Style(s.Width(7), s.Height(7), s.Radius(3.5), s.Background(dot), s.NoShrink(true)).AccessHidden(true)
 }

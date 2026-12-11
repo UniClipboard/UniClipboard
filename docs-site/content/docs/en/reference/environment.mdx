@@ -41,6 +41,8 @@ When `UNIC_HOME` is not set, the location is resolved in this order:
 | Windows | `%AppData%\unic` |
 | Linux | `$XDG_CONFIG_HOME/unic`, defaulting to `~/.config/unic` |
 
+The Snap sets `UNIC_HOME` to `$SNAP_USER_COMMON/unic`, normally `~/snap/uniclipboard/common/unic`.
+
 Run `unic config path` to see the exact configuration file path in use.
 
 ## Variables Passed to Plugin Processes

@@ -2,26 +2,21 @@ package desktopkit
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionEntryPage(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		back, next := 0, 0
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			r := k.EntryPage(c, EntryPageProps{
+		view := func() {
+			k.Apply()
+			k.EntryPage(EntryPageProps{
 				Status: EntryPageStatus{Text: "Setting up", Tone: EntryPositive, Busy: true},
-				Title:  "Welcome", Description: "Pair your first device", BackLabel: "Go back",
-			}, func() { k.Text(c, "StepBody", TextProps{}) }, func() {
-				if k.Button(c, "Continue", ButtonProps{Variant: Primary, Size: SizeLarge}).Clicked() {
+				Title:  "Welcome", Description: "Pair your first device", BackLabel: "Go back", OnBack: func() { back++ },
+			}, func() { k.Text("StepBody", TextProps{}) }, func() {
+				k.Button("Continue", ButtonProps{Variant: Primary, Size: SizeLarge}).OnClick(func() {
 					next++
-				}
+				})
 			})
-			if r.BackClicked {
-				back++
-			}
 		}
 		tt := compositionTester(t, view, 800, 600)
 		for _, s := range []string{"Setting up", "Welcome", "Pair your first device", "StepBody"} {

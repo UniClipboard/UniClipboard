@@ -9,15 +9,18 @@ pkgbase = uniclipboard-git
 	makedepends = git
 	makedepends = go
 	makedepends = python
-	depends = gtk3
-	depends = libappindicator-gtk3
+	depends = gtk4>=1:4.14
+	depends = gtk4-layer-shell
+	depends = libxext
+	depends = libpulse
 	provides = uniclipboard
 	conflicts = uniclipboard
 	conflicts = uniclipboard-bin
+	conflicts = uniclipboard-official-bin
 	options = !strip
 	options = !debug
 	options = !lto
-	source = uniclipboard::git+https://github.com/UniClipboard/UniClipboard.git#branch=v2
+	source = uniclipboard::git+https://github.com/UniClipboard/UniClipboard.git#branch=main
 	sha256sums = SKIP
 
 pkgname = uniclipboard-git

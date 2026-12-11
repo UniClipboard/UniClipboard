@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -447,86 +448,91 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 	return value
 }
 
-func (d *viewState) backupSettingsContent(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) backupSettingsContent(k desktopkit.Kit) {
 	s := &d.backup
 	l := d.live
 	disabled := s.busy || l.showBusy() || !l.loaded || l.config.Error != ""
-	k.SettingsGroup(c.Key("configuration-backup"), desktopkit.SettingsGroupProps{
+
+	k.SettingsGroup(desktopkit.SettingsGroupProps{
 		Title: d.tr("配置备份"),
 		Trailing: func() {
-			settingsPill(c.Key("scope-pill"), k, d.tr("仅 26 项可移动偏好"), desktopkit.StatusNeutral, false, false)
+			settingsPill(k, d.tr("仅 26 项可移动偏好"), desktopkit.StatusNeutral, false, false)
 		},
 	}, func() {
-		k.SettingsRow(c.Key("export-row"), desktopkit.SettingsRowProps{
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("导出配置"),
 			Description: d.tr("生成可跨设备迁移的 JSON 偏好文件（绝不覆盖已有目标文件）。"),
 		}, nil, func() {
-			if k.Button(c.Key("export-settings"), d.tr("导出配置"), desktopkit.ButtonProps{
+			k.Button(d.tr("导出配置"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconDownload,
 				Disabled: disabled || s.export == nil,
-			}).Clicked() {
+			}).Key("export-settings").OnClick(func() {
+				defer d.publishView()
 				d.runBackupAction(true)
-			}
-		})
-		k.SettingsRow(c.Key("import-row"), desktopkit.SettingsRowProps{
+			})
+		}).Key("export-row")
+		k.SettingsRow(desktopkit.SettingsRowProps{
 			Label:       d.tr("导入配置"),
 			Description: d.tr("读取后严格校验并展示逐项对比预览，二次确认后按原修订版本写入。"),
 		}, nil, func() {
-			if k.Button(c.Key("import-settings"), d.tr("导入配置"), desktopkit.ButtonProps{
+			k.Button(d.tr("导入配置"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconUpdate,
 				Disabled: disabled || s.read == nil,
-			}).Clicked() {
+			}).Key("import-settings").OnClick(func() {
+				defer d.publishView()
 				d.runBackupAction(false)
-			}
-		})
+			})
+		}).Key("import-row")
 		// Collapsible scope disclosure row matching prototype/settings.html.
-		toggle := ui.ButtonBase(c.Key("scope-toggle")).
+
+		toggle := ui.ButtonBase().Key("scope-toggle").
 			Label(d.tr("查看备份包含与排除范围")).
 			Expanded(s.scopeOpen).
-			FillWidth().Padding(9, 16).
-			Background(k.SubtleCardSurface()).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween)
+			Style(style.Width(style.Fill), style.Padding(9, 16), style.Background(k.SubtleCardSurface()), style.Align(style.Center), style.Justify(style.SpaceBetween))
 		toggle.Children(func() {
-			k.Text(c.Key("l"), d.tr("查看备份包含与排除范围"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+			k.Text(d.tr("查看备份包含与排除范围"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("l")
 			ic := desktopkit.IconChevronRight
 			if s.scopeOpen {
 				ic = desktopkit.IconChevronDown
 			}
-			k.Icon(c.Key("chev"), ic, 14).TextColor(k.Color("text-secondary"))
+			k.Icon(ic, 14).Key("chev").Style(style.TextColor(k.Color("text-secondary")))
 		})
-		if toggle.Clicked() {
+
+		toggle.OnClick(func() {
 			s.scopeOpen = !s.scopeOpen
-		}
+			d.publishView()
+		})
+
 		if s.scopeOpen {
-			ui.Row(c.Key("scope-cols")).Wrap().Padding(12, 16, 14).Gap(14).Background(k.SubtleCardSurface()).MinWidth(0).Children(func() {
-				ui.Column(c.Key("inc")).Basis(240).Grow(1).MinWidth(0).Gap(5).Children(func() {
-					ui.Text(c.Key("h"), d.tr("✓ 包含（26 项白名单偏好）")).FontSize(12).FontWeight(600).TextColor(k.Color("status-lime-text"))
-					k.Text(c.Key("p"), d.tr("界面语言、颜色模式、托盘图标、更新渠道、系统边框、运行模式、后台启动、日志等级、遥测开关、同步开关、历史保留与缓存配额、单文件/总大小上限。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+			ui.Row().Key("scope-cols").Style(style.Wrap(true), style.Gap(14), style.Background(k.SubtleCardSurface()), style.MinWidth(0)).Style(style.Padding(12, 16, 14)).Children(func() {
+				ui.Column().Key("inc").Style(style.Basis(240), style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+					ui.Text(d.tr("✓ 包含（26 项白名单偏好）")).Key("h").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("status-lime-text")))
+					k.Text(d.tr("界面语言、颜色模式、托盘图标、更新渠道、系统边框、运行模式、后台启动、日志等级、遥测开关、同步开关、历史保留与缓存配额、单文件/总大小上限。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("p")
 				})
-				ui.Column(c.Key("exc")).Basis(240).Grow(1).MinWidth(0).Gap(5).Children(func() {
-					ui.Text(c.Key("h"), d.tr("✕ 明确排除（保留本机原值）")).FontSize(12).FontWeight(600).TextColor(k.Color("text-secondary"))
-					k.Text(c.Key("p"), d.tr("设备名称与身份密钥、配对凭据、插件配置与私有目录、数据/接收路径、系统登录注册、全局快捷键绑定、更新器独立偏好。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+				ui.Column().Key("exc").Style(style.Basis(240), style.Grow(1), style.MinWidth(0), style.Gap(5)).Children(func() {
+					ui.Text(d.tr("✕ 明确排除（保留本机原值）")).Key("h").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-secondary")))
+					k.Text(d.tr("设备名称与身份密钥、配对凭据、插件配置与私有目录、数据/接收路径、系统登录注册、全局快捷键绑定、更新器独立偏好。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("p")
 				})
 			})
 		}
-	})
+	}).Key("configuration-backup")
 
 	// Dedicated Import Preview Diff Card.
+
 	if s.preview != nil {
 		accentFg := k.Color("accent-600")
 		if k.Dark {
 			accentFg = k.Color("accent-400")
 		}
-		ui.Column(c.Key("preview-card")).Radius(12).Background(k.CardSurface()).
-			Border(1.5, k.Color("accent-500").Alpha(.42)).
-			Dividers(1, k.Color("separator-border")).Clip().MinWidth(0).Children(func() {
-			ui.Row(c.Key("head")).Padding(11, 16).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Background(k.Color("accent-50")).MinWidth(0).Children(func() {
-				ui.Row(c.Key("left")).Gap(8).AlignItems(ui.Center).Children(func() {
-					k.Text(c.Key("title"), d.tr("导入预览"), desktopkit.TextProps{Emphasized: true})
-					settingsPill(c.Key("count"), k, fmt.Sprintf(d.tr("%d 项变更"), len(s.preview.changes)), desktopkit.StatusInfo, false, false)
+
+		ui.Column().Key("preview-card").Style(style.Radius(12), style.Background(k.CardSurface()), style.BorderWidth(1.5), style.BorderColor(k.Color("accent-500").Alpha(.42)), style.Overflow(style.Clip), style.MinWidth(0)).Dividers(style.Rule{Width: 1, Color: k.Color("separator-border")}).Children(func() {
+			ui.Row().Key("head").Style(style.Padding(11, 16), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(k.Color("accent-50")), style.MinWidth(0)).Children(func() {
+				ui.Row().Key("left").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					k.Text(d.tr("导入预览"), desktopkit.TextProps{Emphasized: true}).Key("title")
+
+					settingsPill(k, fmt.Sprintf(d.tr("%d 项变更"), len(s.preview.changes)), desktopkit.StatusInfo, false, false)
 				})
 			})
 			for _, change := range s.preview.changes {
@@ -534,41 +540,75 @@ func (d *viewState) backupSettingsContent(c *ui.Context, k desktopkit.Kit) {
 				var extra func()
 				if change.key == "desktop.system_window_frame" {
 					extra = func() {
-						settingsPill(c.Key("restart"), k, d.tr("需重启"), desktopkit.StatusWarning, false, false)
+						settingsPill(k, d.tr("需重启"), desktopkit.StatusWarning, false, false)
 					}
 				}
-				k.SettingsRow(c.Key("ch-"+change.key), desktopkit.SettingsRowProps{
+				k.SettingsRow(desktopkit.SettingsRowProps{
 					Label: d.tr(portableSettingLabels[change.key]),
 				}, extra, func() {
-					ui.Row(c.Key("diff")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-						k.Text(c.Key("old"), d.backupDisplayValue(change.key, change.before), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-						k.Text(c.Key("arr"), "→", desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
-						ui.Text(c.Key("new"), d.backupDisplayValue(change.key, change.after)).FontSize(12.5).FontWeight(600).TextColor(accentFg)
+					ui.Row().Key("diff").Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+						k.Text(d.backupDisplayValue(change.key, change.before), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("old")
+						k.Text("→", desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Key("arr")
+
+						ui.Text(d.backupDisplayValue(change.key, change.after)).Key("new").Style(style.FontSize(12.5), style.FontWeight(600), style.TextColor(accentFg))
 					})
-				})
+				}).Key("ch-" + change.key)
 			}
-			settingsFooterBar(c.Key("footer"), k, d.tr("预览阶段尚未写入任何配置。确认后仅替换上方列出的可移动设置。"), false, func() {
-				if k.Button(c.Key("cancel-settings-preview"), d.tr("取消导入"), desktopkit.ButtonProps{
+
+			settingsFooterBar(k, d.tr("预览阶段尚未写入任何配置。确认后仅替换上方列出的可移动设置。"), false, func() {
+				k.Button(d.tr("取消导入"), desktopkit.ButtonProps{
 					Size:     desktopkit.SizeSmall,
 					Disabled: s.busy || l.showBusy(),
-				}).Clicked() && !l.busy {
+				}).Key("cancel-settings-preview").OnClick(func() {
+					if l.busy {
+						return
+					}
+					defer d.publishView()
 					d.cancelBackupImport()
-				}
-				if k.Button(c.Key("confirm-settings-preview"), d.tr("应用导入"), desktopkit.ButtonProps{
+				})
+				k.Button(d.tr("应用导入"), desktopkit.ButtonProps{
 					Variant:  desktopkit.Primary,
 					Size:     desktopkit.SizeSmall,
 					Disabled: disabled || len(s.preview.changes) == 0,
-				}).Clicked() && !l.busy {
+				}).Key("confirm-settings-preview").OnClick(func() {
+					if l.busy {
+						return
+					}
+					defer d.publishView()
 					s.confirmOpen = true
-				}
+				})
 			})
 		})
 	}
 
-	if s.confirmOpen {
-		result := k.AlertDialog(c.Key("confirm-settings-import"), desktopkit.AlertDialogProps{Open: &s.confirmOpen, Title: d.tr("导入配置？"), Description: d.tr("导入将替换预览中的设置。部分设置需要重启。"), ConfirmLabel: d.tr("确认导入"), CancelLabel: d.tr("取消"), Destructive: true, ConfirmDisabled: disabled}, nil)
-		if result.Confirmed {
-			d.confirmBackupImport()
-		}
+}
+
+func (d *viewState) backupImportDialog(k desktopkit.Kit) {
+	s := &d.backup
+	wantOpen := func() bool {
+		d.viewRevision().Get()
+		return d.page == "settings" && d.settings.Value == "storage" && s.confirmOpen
 	}
+	open := ui.NewSignal(ui.Untrack(wantOpen))
+	ui.Watch(wantOpen, func(value, _ bool) { open.Set(value) })
+	ui.Watch(open.Get, func(value, previous bool) {
+		if !value && previous && s.confirmOpen {
+			s.confirmOpen = false
+			d.publishView()
+		}
+	})
+	k.AlertDialog(desktopkit.AlertDialogProps{
+		Open: open, Title: d.tr("导入配置？"),
+		Description:  d.tr("导入将替换预览中的设置。部分设置需要重启。"),
+		ConfirmLabel: d.tr("确认导入"), CancelLabel: d.tr("取消"), Destructive: true,
+		ReadConfirmDisabled: func() bool {
+			d.viewRevision().Get()
+			l := d.live
+			return s.busy || l == nil || l.showBusy() || !l.loaded || l.config.Error != ""
+		},
+		OnConfirm: func() {
+			d.confirmBackupImport()
+			d.publishView()
+		},
+	}, nil)
 }

@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,19 +20,22 @@ func scenarioCompositionItemListSelectKeysDelete(t *testing.T) {
 		var st ListState
 		var act, del []string
 		var menu string
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.ItemList(c, &st, ItemListProps{Label: "Items", Items: itemsABC(),
-				Menu: func(ids []string) []MenuEntry { return []MenuEntry{{ID: "x", Label: "Do"}} }}).Height(300)
-			if id, ok := st.Activated(); ok {
-				act = append(act, id)
-			}
-			if ids, ok := st.DeleteRequested(); ok {
-				del = ids
-			}
-			if id, _, ok := st.MenuChosen(); ok {
-				menu = id
-			}
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.ItemList(&st, ItemListProps{Label: "Items", Items: itemsABC(),
+				Menu: func(ids []string) []MenuEntry { return []MenuEntry{{ID: "x", Label: "Do"}} },
+				OnEvent: func() {
+					if id, ok := st.Activated(); ok {
+						act = append(act, id)
+					}
+					if ids, ok := st.DeleteRequested(); ok {
+						del = ids
+					}
+					if id, _, ok := st.MenuChosen(); ok {
+						menu = id
+					}
+				},
+			}).Style(s.Height(300))
 		}, 400, 400)
 		if !tt.HasText("Alpha") || !tt.HasText("Charlie") {
 			t.Fatalf("rows missing: %v", tt.Texts())
@@ -61,9 +65,9 @@ func scenarioCompositionItemListSelectKeysDelete(t *testing.T) {
 func scenarioCompositionItemListMultiSelect(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		var st ListState
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.ItemList(c, &st, ItemListProps{Label: "Items", Items: itemsABC(), MultiSelect: true}).Height(300)
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.ItemList(&st, ItemListProps{Label: "Items", Items: itemsABC(), MultiSelect: true}).Style(s.Height(300))
 		}, 400, 400)
 		_ = tt.Click("Alpha")
 		tt.Key(ui.Shift, ui.KeyDown)
@@ -88,9 +92,9 @@ func scenarioCompositionItemListEmptyAndHighlight(t *testing.T) {
 	}
 	layEach(t, func(t *testing.T, k Kit) {
 		var st ListState
-		compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.ItemList(c, &st, ItemListProps{Label: "Empty"}).Height(100)
+		compositionTester(t, func() {
+			k.Apply()
+			k.ItemList(&st, ItemListProps{Label: "Empty"}).Style(s.Height(100))
 		}, 300, 200)
 	})
 }

@@ -1,0 +1,78 @@
+package desktopui
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
+	live := newStaticLiveState()
+	live.loaded = true
+	live.searchSlots = make(chan struct{}, 1)
+	live.searchSlots <- struct{}{}
+	d := &viewState{live: live}
+	panel := &quickPanelState{
+		live:    &quickLive{d: d},
+		visible: true,
+		hovered: -1,
+		rows:    []qpEntry{{id: "first", title: "Existing row"}},
+	}
+	d.queryOverride = panel.searchQuery
+	var mounts int
+	tt := ui.NewTester(func() {
+		mounts++
+		panel.bindPanel(nil)
+		ui.TextInputBase(panel.queryText).OnChange(func() {
+			panel.query = panel.queryText.Peek()
+			panel.queryChanged()
+		}).Label("search").AutoFocus()
+	}, 300, 60)
+	t.Cleanup(func() {
+		if panel.panelMount != nil {
+			tt.Close()
+		}
+	})
+	tt.Advance(time.Second)
+
+	windowTimers := tt.Timers()
+	typedAt := panel.panelNow()
+	tt.Type("d")
+	firstDeadline := panel.queryDue
+	if want := typedAt.Add(300 * time.Millisecond); !firstDeadline.Equal(want) {
+		t.Fatalf("first deadline after idle = %v, want %v", firstDeadline, want)
+	}
+	if armed := panel.panelMount.deadline; !armed.Equal(firstDeadline) || tt.Timers() != windowTimers+1 {
+		t.Fatalf("first query has %d timers, armed deadline %v, want %d timers and a debounce at %v", tt.Timers(), armed, windowTimers+1, firstDeadline)
+	}
+
+	tt.Advance(150 * time.Millisecond)
+	tt.Type("o")
+	secondDeadline := panel.queryDue
+	if !secondDeadline.After(firstDeadline) || !panel.panelMount.deadline.Equal(secondDeadline) || tt.Timers() != windowTimers+1 {
+		t.Fatalf("typing again did not replace the debounce deadline: %v, armed %v", secondDeadline, panel.panelMount.deadline)
+	}
+	tt.Advance(150 * time.Millisecond)
+	if panel.panelNow().Before(firstDeadline) || !panel.panelNow().Before(secondDeadline) {
+		t.Fatalf("expected to cross only the first deadline, got %v", panel.panelNow())
+	}
+	if panel.query != "do" || len(panel.rows) != 1 {
+		t.Fatalf("superseded deadline changed the pending query or rows: query %q, rows %d", panel.query, len(panel.rows))
+	}
+	generation := live.loadGeneration
+	tt.Advance(180 * time.Millisecond)
+	if !panel.queryDue.IsZero() || len(panel.rows) != 0 || live.loadGeneration != generation+1 {
+		t.Fatalf("latest debounce did not apply once: due %v, rows %d, search generation %d", panel.queryDue, len(panel.rows), live.loadGeneration)
+	}
+
+	tt.Type("g")
+	if panel.query != "dog" || mounts != 1 || panel.panelMount.cancelTimer == nil {
+		t.Fatalf("retained input lost editing state: query %q, mounts %d", panel.query, mounts)
+	}
+	m := panel.panelMount
+	tt.Close()
+	if panel.panelMount != nil || m.cancelTimer != nil || m.posted || tt.Timers() != 0 {
+		t.Fatal("closing the panel left a scheduled debounce")
+	}
+}

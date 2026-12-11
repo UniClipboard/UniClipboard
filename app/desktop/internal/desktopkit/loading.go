@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,7 +25,7 @@ func SingleLineText(text string) string {
 type HighlightTextProps struct {
 	FontSize   float32
 	FontWeight int
-	TextColor  ui.Color
+	TextColor  s.Color
 	Monospace  bool
 	SingleLine bool
 	MaxLines   int
@@ -34,9 +35,9 @@ type HighlightTextProps struct {
 
 // SearchHighlightColors returns the inline background and foreground colors used
 // to mark matched search terms on normal or dark (code) surfaces.
-func (k Kit) SearchHighlightColors(onDark bool) (bg, fg ui.Color) {
+func (k Kit) SearchHighlightColors(onDark bool) (bg, fg s.Color) {
 	if onDark {
-		return k.Color("accent-500").Alpha(.32), ui.RGB(191, 219, 254)
+		return k.Color("accent-500").Alpha(.32), s.RGB(191, 219, 254)
 	}
 	if k.Dark {
 		return k.Color("accent-500").Alpha(.24), k.Color("accent-500")
@@ -46,46 +47,43 @@ func (k Kit) SearchHighlightColors(onDark bool) (bg, fg ui.Color) {
 
 // HighlightedText draws text with matched search terms highlighted as rounded inline
 // spans via ui.RichText so single-line truncation and multi-line wrapping stay intact.
-func (k Kit) HighlightedText(c *ui.Context, text string, terms []string, p HighlightTextProps) ui.Element {
+func (k Kit) HighlightedText(text string, terms []string, p HighlightTextProps) ui.Element {
 	if p.SingleLine {
 		text = SingleLineText(text)
 	}
 	col := p.TextColor
-	if col == (ui.Color{}) {
+	if col == (s.Color{}) {
 		col = k.Color("text-primary")
 	}
 	runs, hit := highlightRuns(text, terms)
 	var e ui.Element
 	if len(runs) == 1 && !hit[0] {
-		e = ui.Text(c, text).TextColor(col)
+		e = ui.Text(text).Style(s.TextColor(col))
 	} else {
 		bg, fg := k.SearchHighlightColors(p.OnDark)
 		spans := make([]ui.Span, len(runs))
 		for i, r := range runs {
-			sp := ui.Span{Text: r, Color: col}
+			sp := ui.Span{Text: r, Style: s.TextColor(col)}
 			if hit[i] {
-				sp.Background = bg
-				sp.Color = fg
-				sp.Radius = 3
-				sp.PaddingX = 1.5
+				sp.Style = s.Of(s.Background(bg), s.TextColor(fg), s.Radius(3), s.Padding(0, 1.5))
 			}
 			spans[i] = sp
 		}
-		e = ui.RichText(c, spans...).TextColor(col)
+		e = ui.Spans(spans).Style(s.TextColor(col))
 	}
 	if p.FontSize > 0 {
-		e.FontSize(p.FontSize)
+		e.Style(s.FontSize(p.FontSize))
 	}
 	if p.FontWeight > 0 {
-		e.FontWeight(p.FontWeight)
+		e.Style(s.FontWeight(p.FontWeight))
 	}
 	if p.Monospace {
-		e.Font("monospace")
+		e.Style(s.Font("monospace"))
 	}
 	if p.SingleLine {
-		e.SingleLine()
+		e.Style(s.SingleLine(true))
 	} else if p.MaxLines > 0 {
-		e.MaxLines(p.MaxLines)
+		e.Style(s.MaxLines(p.MaxLines))
 	}
 	return e
 }
@@ -93,20 +91,15 @@ func (k Kit) HighlightedText(c *ui.Context, text string, terms []string, p Highl
 // TopHairlineProgress draws a 2-DIP indeterminate accent progress hairline pinned to
 // the bottom edge of its parent container (e.g. a toolbar or Quick Panel search row).
 // Motion runs inside Painter.Draw so the view tree does not rebuild each frame.
-func (k Kit) TopHairlineProgress(c *ui.Context, active bool) {
-	bar := ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(2).Clip().ZIndex(10).AccessHidden(true)
-	target := float32(0)
-	if active {
-		target = 1
-	}
-	alpha := bar.AnimateTo("hairline-a", target, ui.Animation{
-		Duration:  160 * time.Millisecond,
-		Ease:      ui.EaseOut,
-		NonMotion: true,
-	})
-	if alpha <= 0.01 {
+func (k Kit) TopHairlineProgress(active bool) {
+	if !active {
 		return
 	}
+	bar := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
+		s.Height(2), s.Overflow(s.Clip), s.ZIndex(10), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+		ui.Animate(&ui.Transition{Opacity: true, Animation: ui.Animation{
+			Duration: 160 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true,
+		}})).AccessHidden(true)
 	accent := k.Color("accent-500")
 	ease := easeStandard
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -114,7 +107,7 @@ func (k Kit) TopHairlineProgress(c *ui.Context, active bool) {
 			return
 		}
 		if p.Preferences().ReduceMotion {
-			p.Fill(r, accent.Alpha(.55*alpha), 1)
+			p.Fill(r, accent.Alpha(.55), 1)
 			return
 		}
 		const period = 1050 * time.Millisecond
@@ -128,8 +121,8 @@ func (k Kit) TopHairlineProgress(c *ui.Context, active bool) {
 				Angle: 90,
 				Stops: []ui.GradientStop{
 					{Color: accent.Alpha(0), At: 0},
-					{Color: accent.Alpha(.92 * alpha), At: 0.45},
-					{Color: accent.Alpha(.92 * alpha), At: 0.65},
+					{Color: accent.Alpha(.92), At: 0.45},
+					{Color: accent.Alpha(.92), At: 0.65},
 					{Color: accent.Alpha(0), At: 1},
 				},
 			}, r.H/2)
@@ -140,14 +133,14 @@ func (k Kit) TopHairlineProgress(c *ui.Context, active bool) {
 
 // ShimmerBox draws a calm BoardUI skeleton block with a low-contrast shimmer sweep.
 // When ReduceMotion is enabled it renders a static tinted box with no animation loop.
-func (k Kit) ShimmerBox(c *ui.Context, radius float32) ui.Element {
+func (k Kit) ShimmerBox(radius float32) ui.Element {
 	base := k.Color("background-tertiary-default")
 	hi := k.Color("background-primary-default").Alpha(.72)
 	if k.Dark {
-		base = ui.RGBA(255, 255, 255, .055)
-		hi = ui.RGBA(255, 255, 255, .115)
+		base = s.RGBA(255, 255, 255, .055)
+		hi = s.RGBA(255, 255, 255, .115)
 	}
-	box := ui.Box(c).Radius(radius).Clip().AccessHidden(true)
+	box := ui.Box().Style(s.Radius(radius), s.Overflow(s.Clip)).AccessHidden(true)
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return

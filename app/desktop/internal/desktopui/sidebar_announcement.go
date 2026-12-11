@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/announcements"
@@ -31,12 +32,6 @@ type announcementState struct {
 	fetchChannel    string
 	lastFetch       time.Time
 
-	// displayedItem pins the FlareRelease card currently mounted in the sidebar
-	// so its exit animation finishes cleanly before any next announcement mounts.
-	displayed     bool
-	displayedItem announcements.Announcement
-	cardOpen      bool
-
 	detailOpen bool
 	detailItem announcements.Announcement
 }
@@ -52,6 +47,7 @@ func (s *Desktop) SetDismissedAnnouncements(ids []string, onDismiss func(id stri
 	}
 	s.d.announcement.dismissedIDs = m
 	s.d.announcement.onDismissRemote = onDismiss
+	s.d.publishView()
 }
 
 // SetRemoteAnnouncements supplies FlareRelease announcements directly (used by
@@ -59,12 +55,14 @@ func (s *Desktop) SetDismissedAnnouncements(ids []string, onDismiss func(id stri
 func (s *Desktop) SetRemoteAnnouncements(items []announcements.Announcement) {
 	s.d.announcement.remote = slices.Clone(items)
 	s.d.announcement.remoteLoaded = true
+	s.d.publishView()
 }
 
 // SetAnnouncementFetcher overrides how live desktop sessions fetch FlareRelease
 // announcements. Nil uses the production HTTPS FlareRelease endpoint.
 func (s *Desktop) SetAnnouncementFetcher(fetch func(ctx context.Context, version, channel, locale string) ([]announcements.Announcement, error)) {
 	s.d.announcement.fetchRemote = fetch
+	s.d.publishView()
 }
 
 func (d *viewState) persistRemoteAnnouncementDismissed(id string) {
@@ -150,7 +148,8 @@ func (d *viewState) ensureRemoteAnnouncementsLoaded() {
 		items, err := fetcher(l.ctx, ver, channel, locale)
 		apply := func() {
 			d.announcement.fetchInFlight = false
-			if d.announcement.fetchLocale != locale || d.announcement.fetchChannel != channel {
+			currentVersion, _ := d.aboutVersionParts()
+			if d.currentLanguage() != locale || parseAboutChannel(currentVersion, d.currentUpdateChannel()) != channel {
 				return
 			}
 			d.announcement.remoteLoaded = true
@@ -166,27 +165,53 @@ func (d *viewState) ensureRemoteAnnouncementsLoaded() {
 	}()
 }
 
-func (d *viewState) floatingAnnouncement(c *ui.Context, k desktopkit.Kit) desktopkit.AnnouncementResult {
-	d.ensureRemoteAnnouncementsLoaded()
-
+func (d *viewState) floatingAnnouncement(k desktopkit.Kit) {
+	c := ui.Current()
+	revision := d.viewRevision()
 	a := &d.announcement
-	if !a.displayed {
-		if item, ok := d.nextSidebarAnnouncement(); ok {
-			a.displayed = true
-			a.displayedItem = item
-			a.cardOpen = true
-		}
-	} else if d.isRemoteDismissed(a.displayedItem.ID) {
-		a.cardOpen = false
-	} else if updated, ok := d.findRemoteAnnouncement(a.displayedItem.ID); ok {
-		a.displayedItem = updated
-	} else {
-		a.cardOpen = false
-	}
 
-	var props desktopkit.AnnouncementProps
-	if a.displayed {
-		item := a.displayedItem
+	// Hold this card through its exit before choosing another announcement.
+	displayed := ui.NewSignal(announcements.Announcement{})
+	open := ui.NewSignal(false)
+	pickNext := func() {
+		if item, ok := d.nextSidebarAnnouncement(); ok {
+			displayed.Set(item)
+			open.Set(true)
+		}
+	}
+	ui.Watch(revision.Get, func(_, _ uint64) {
+		d.ensureRemoteAnnouncementsLoaded()
+		current := displayed.Peek()
+		if current.ID == "" {
+			pickNext()
+			return
+		}
+		if !open.Peek() {
+			return
+		}
+		item, ok := d.findRemoteAnnouncement(current.ID)
+		if !ok || d.isRemoteDismissed(current.ID) {
+			open.Set(false)
+			return
+		}
+		// Only presentation fields determine whether the card needs to change.
+		if item.Title != current.Title || item.Content != current.Content ||
+			item.Severity != current.Severity || item.ActionURL != current.ActionURL {
+			displayed.Set(item)
+		}
+	})
+	var refresh func()
+	var cancelRefresh func()
+	refresh = func() {
+		d.ensureRemoteAnnouncementsLoaded()
+		cancelRefresh = c.After(announcementRefreshPeriod, refresh)
+	}
+	cancelRefresh = c.After(announcementRefreshPeriod, refresh)
+	ui.OnCleanup(func() { cancelRefresh() })
+	ui.DynamicOn(displayed.Get, func(item announcements.Announcement) {
+		if item.ID == "" {
+			return
+		}
 		var icon desktopkit.IconName
 		if item.Severity == "critical" || item.Severity == "warning" {
 			icon = desktopkit.IconWarning
@@ -195,96 +220,93 @@ func (d *viewState) floatingAnnouncement(c *ui.Context, k desktopkit.Kit) deskto
 		if item.ActionURL != "" || strings.TrimSpace(item.Content) != "" {
 			actionLabel = d.tr("查看详情")
 		}
-		props = desktopkit.AnnouncementProps{
-			Open:        &a.cardOpen,
-			Title:       item.Title,
-			Description: announcementSummary(item.Content),
-			Icon:        icon,
-			ActionLabel: actionLabel,
-			Dismissible: true,
-			CloseLabel:  d.tr("关闭"),
-			IntroDelay:  300 * time.Millisecond,
-			Floating:    true,
-		}
-	} else {
-		closed := false
-		props = desktopkit.AnnouncementProps{Open: &closed, Floating: true}
-	}
-
-	res := k.Announcement(c, props)
-	if res.ActionClicked && a.displayed {
-		item := a.displayedItem
-		if item.ActionURL != "" {
-			if err := d.openExternalURL(item.ActionURL); err != nil {
-				msg := d.tr("无法打开链接。")
-				d.notice = msg
-				d.toastError(msg)
-			} else {
+		k.Announcement(desktopkit.AnnouncementProps{
+			Open: open, Title: item.Title, Description: announcementSummary(item.Content), Icon: icon, ActionLabel: actionLabel,
+			Dismissible: true, CloseLabel: d.tr("关闭"), IntroDelay: 300 * time.Millisecond, Floating: true,
+			OnAction: func() {
+				if item.ActionURL != "" {
+					if err := d.openExternalURL(item.ActionURL); err != nil {
+						msg := d.tr("无法打开链接。")
+						d.notice = msg
+						d.toastError(msg)
+						d.publishView()
+						return
+					}
+					open.Set(false)
+					d.persistRemoteAnnouncementDismissed(item.ID)
+				} else {
+					a.detailItem, a.detailOpen = item, true
+				}
+				d.publishView()
+			},
+			OnDismiss: func() {
 				d.persistRemoteAnnouncementDismissed(item.ID)
-				a.cardOpen = false
-				c.Invalidate()
-			}
-		} else if strings.TrimSpace(item.Content) != "" {
-			a.detailItem = item
-			a.detailOpen = true
-			c.Invalidate()
-		}
-	}
-	if res.Dismissed && a.displayed {
-		d.persistRemoteAnnouncementDismissed(a.displayedItem.ID)
-	}
-	if res.Closed {
-		a.displayed = false
-		a.displayedItem = announcements.Announcement{}
-		c.Invalidate()
-	}
-	return res
-}
-
-func (d *viewState) announcementDetailSheet(c *ui.Context, k desktopkit.Kit) {
-	a := &d.announcement
-	item := a.detailItem
-	done := k.Sheet(c, desktopkit.SheetProps{
-		Variant: desktopkit.SheetCompact,
-		Open:    &a.detailOpen,
-		Title:   item.Title,
-		Done:    d.tr("完成"),
-		Footer: func() {
-			if item.ID != "" && k.Button(c.Key("dismiss"), d.tr("不再显示"), desktopkit.ButtonProps{Variant: desktopkit.Subtle}).Clicked() {
-				d.persistRemoteAnnouncementDismissed(item.ID)
-				if a.displayed && a.displayedItem.ID == item.ID {
-					a.cardOpen = false
-				}
-				a.detailOpen = false
-				c.Invalidate()
-			}
-		},
-		OnClosed: func() {
-			a.detailItem = announcements.Announcement{}
-		},
-	}, func() {
-		ui.Column(c.Key("body")).FillWidth().Gap(12).Children(func() {
-			ui.Row(c.Key("meta")).Gap(8).AlignItems(ui.Center).Children(func() {
-				label, color := d.tr("发布公告"), desktopkit.TagColor("blue")
-				switch item.Severity {
-				case "critical":
-					label, color = d.tr("重要公告"), desktopkit.TagColor("red")
-				case "warning":
-					label, color = d.tr("注意事项"), desktopkit.TagColor("orange")
-				}
-				k.Tag(c.Key("severity"), label, desktopkit.TagProps{Color: color})
-				if pub := formatAnnouncementDate(item.PublishedAt); pub != "" {
-					k.Text(c.Key("date"), pub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-				}
-			})
-			if content := strings.TrimSpace(item.Content); content != "" {
-				k.Text(c.Key("content"), stripAnnouncementMarkdown(content), desktopkit.TextProps{Role: desktopkit.RoleBody})
-			}
+				d.publishView()
+			},
+			OnClosed: func() {
+				displayed.Set(announcements.Announcement{})
+				pickNext()
+			},
 		})
 	})
-	if done {
-		a.detailOpen = false
-	}
+}
+
+func (d *viewState) announcementDetailSheet(k desktopkit.Kit) {
+	a := &d.announcement
+	revision := d.viewRevision()
+	ui.DynamicOn(func() announcements.Announcement {
+		revision.Get()
+		return a.detailItem
+	}, func(item announcements.Announcement) {
+		if item.ID == "" {
+			return
+		}
+		open := ui.NewSignal(a.detailOpen)
+		ui.Watch(func() bool {
+			revision.Get()
+			return a.detailOpen
+		}, func(shown, _ bool) { open.Set(shown) })
+		k.Sheet(desktopkit.SheetProps{
+			Variant: desktopkit.SheetCompact,
+			Open:    open,
+			Title:   item.Title,
+			Done:    d.tr("完成"),
+			Footer: func() {
+				k.Button(d.tr("不再显示"), desktopkit.ButtonProps{Variant: desktopkit.Subtle}).Key("dismiss").OnClick(func() {
+					d.persistRemoteAnnouncementDismissed(item.ID)
+					open.Set(false)
+					d.publishView()
+				})
+			},
+			OnClose: func() {
+				a.detailOpen = false
+				d.publishView()
+			},
+			OnClosed: func() {
+				a.detailItem = announcements.Announcement{}
+				d.publishView()
+			},
+		}, func() {
+			ui.Column().Key("body").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+				ui.Row().Key("meta").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+					label, color := d.tr("发布公告"), desktopkit.TagColor("blue")
+					switch item.Severity {
+					case "critical":
+						label, color = d.tr("重要公告"), desktopkit.TagColor("red")
+					case "warning":
+						label, color = d.tr("注意事项"), desktopkit.TagColor("orange")
+					}
+					k.Tag(label, desktopkit.TagProps{Color: color}).Key("severity")
+					if pub := formatAnnouncementDate(item.PublishedAt); pub != "" {
+						k.Text(pub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("date")
+					}
+				})
+				if content := strings.TrimSpace(item.Content); content != "" {
+					k.Text(stripAnnouncementMarkdown(content), desktopkit.TextProps{Role: desktopkit.RoleBody}).Key("content")
+				}
+			})
+		})
+	})
 }
 
 func formatAnnouncementDate(raw string) string {

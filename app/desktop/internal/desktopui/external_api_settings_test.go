@@ -101,7 +101,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 	d.openURL = func(u string) error { openedURL = u; return nil }
 	d.copyText = func(s string) error { copiedText = s; return nil }
 
-	view := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	view := ui.NewTesterWith(func() { d.view() }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	wait := func(desc string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -178,6 +178,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 
 	// Bind 0.0.0.0 shows security warning and LAN pill.
 	d.live.config.Config.ExternalAPI.Listen = "0.0.0.0:18080"
+	d.publishView()
 	view.Frame()
 	if !view.HasText("局域网可访问") || !view.HasText("http://0.0.0.0:18080") {
 		t.Fatal("expected LAN pill and 0.0.0.0:18080 endpoint")
@@ -185,6 +186,7 @@ func TestExternalAPISettingsUI(t *testing.T) {
 
 	// Port conflict state shows 监听失败 pill.
 	d.live.config.Config.ExternalAPI.ListenError = "cannot bind external API listener"
+	d.publishView()
 	view.Frame()
 	if !view.HasText("监听失败") {
 		t.Fatal("expected 监听失败 pill when ListenError is set")

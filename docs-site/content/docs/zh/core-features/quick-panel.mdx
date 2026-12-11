@@ -84,7 +84,7 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 
 ## Wayland 合成器快捷键
 
-在 Linux Wayland 会话中，Niri、Sway、Hyprland 等合成器不支持应用直接注册全局快捷键。桌面端会在 **设置 > 快捷键 > 全局快捷键** 底部自动显示 **Wayland 合成器配置** 行（仅 Linux Wayland 会话可见）：
+在支持全局快捷键门户的 Linux Wayland 会话中，Unic 通过门户请求绑定快捷键。对于由合成器管理的快捷键，桌面端会在 **设置 > 快捷键 > 全局快捷键** 底部自动显示 **Wayland 合成器配置** 行（仅 Linux Wayland 会话可见）：
 
 1. unic 会自动识别当前合成器，并将所有已配置的全局快捷键同步写入托管文件（默认位于 `~/.config/unic/`，遵循 `$XDG_CONFIG_HOME`）：
    - **Niri**：`~/.config/unic/niri-binds.kdl`（在 `~/.config/niri/config.kdl` 顶层添加一行 `include "..."`；注意该托管文件自带 `binds { ... }` 区块，请放在顶层而不要放进现有的 `binds {}` 内部）

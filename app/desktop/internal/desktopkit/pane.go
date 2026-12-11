@@ -1,6 +1,9 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 // PaneKind is the role of a column of the content region below the toolbar band.
 type PaneKind int
@@ -10,66 +13,59 @@ const (
 	PaneList PaneKind = iota
 	// PaneDetail fills the remaining width.
 	PaneDetail
-	// PaneMain is a browsing column that fills the width by itself (the grid without its inspector).
+	// PaneMain is a browsing column that fills the width by itself.
 	PaneMain
 )
 
 type PaneProps struct {
 	Kind  PaneKind
-	Label string // accessible name of the region
-	// DetailOpen is the same pointer given to SplitViewProps.DetailOpen. In the single-pane
-	// layout (window narrower than SinglePaneWidth) the list shows while it is false and the
-	// detail while it is true; the hidden pane is not built.
-	DetailOpen *bool
+	Label string
+	// DetailOpen is the same reader given to SplitViewProps.DetailOpen.
+	// A narrow window builds only the list or the detail, according to this value.
+	DetailOpen func() bool
+	// ContentScale is the viewport zoom used when testing the single-pane breakpoint.
+	ContentScale float32
 }
 
-// Pane is one column of the SplitView content region; body builds its content.
-func (k Kit) Pane(c *ui.Context, p PaneProps, body func()) ui.Element {
+// Pane is one column of the SplitView content region.
+func (k Kit) Pane(p PaneProps, body func()) ui.Element {
+	size := ui.Current().Size()
 	t := k.layTok()
-	w, _ := c.Size()
-	if p.DetailOpen != nil && w < SinglePaneWidth {
-		if (p.Kind == PaneDetail) != *p.DetailOpen && p.Kind != PaneMain {
-			return ui.Box(c).Size(0, 0).AccessHidden(true)
+	single := func() bool {
+		if p.DetailOpen == nil {
+			return false
 		}
+		w := size.Get().Width
+		if p.ContentScale > 0 {
+			w /= p.ContentScale
+		}
+		return w < SinglePaneWidth
 	}
-	e := ui.Column(c).Role(ui.RoleRegion).Label(p.Label).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
-	single := p.DetailOpen != nil && w < SinglePaneWidth
-	list, detail := float32(356), float32(340)
-	listMin, detailMin := float32(300), float32(300)
-	{
-	}
-
+	hide := func() bool { return p.Kind != PaneMain && single() && (p.Kind == PaneDetail) != p.DetailOpen() }
+	pane := ui.Column().Role(ui.RoleRegion).Label(p.Label).
+		Style(s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch)).Hidden(hide)
 	switch p.Kind {
 	case PaneList:
-		if single {
-			e.Grow(1)
-		} else {
-			e.Basis(list).Grow(0).Shrink(1).MinWidth(listMin)
-		}
-		{
-
-			e.Background(t.View).InsetShadow(-1, 0, 0, 0, t.Border).Padding(6, 0, 0)
-		}
-
+		pane.Style(s.Background(t.View), s.Shadow(s.BoxShadow{X: -1, Color: t.Border, Inset: true}), s.Padding(6, 0, 0),
+			s.Dynamic(func() s.Attr {
+				if single() {
+					return s.Grow(1)
+				}
+				return s.Of(s.Basis(356), s.Grow(0), s.Shrink(1), s.MinWidth(300))
+			}))
 	case PaneDetail:
-		if single {
-			e.Grow(1)
-		} else {
-			e.Basis(detail).Grow(1).Shrink(1).MinWidth(detailMin)
-		}
-		e.Background(t.Detail)
-		{
-			e.Padding(8, 0, 0)
-		}
+		pane.Style(s.Background(t.Detail), s.Padding(8, 0, 0), s.Grow(1),
+			s.Dynamic(func() s.Attr {
+				if single() {
+					return s.Of()
+				}
+				return s.Of(s.Basis(340), s.Shrink(1), s.MinWidth(300))
+			}))
 	default:
-		e.Grow(1)
-		{
-			e.Padding(6, 0, 0)
-		}
+		pane.Style(s.Grow(1), s.Padding(6, 0, 0))
 	}
-	return e.Children(func() {
-		if body != nil {
-			body()
-		}
-	})
+	if body != nil {
+		pane.Children(func() { ui.Show(func() bool { return !hide() }, body) })
+	}
+	return pane
 }

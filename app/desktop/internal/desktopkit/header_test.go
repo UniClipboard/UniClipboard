@@ -2,22 +2,17 @@ package desktopkit
 
 import (
 	"testing"
-
-	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionDetailHeader(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		var pin, del int
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			r := k.DetailHeader(c, DetailHeaderProps{PinLabel: "Pin", DeleteLabel: "Delete"}, func() { k.Text(c, "Meta", TextProps{}) })
-			if r.PinClicked {
-				pin++
-			}
-			if r.DeleteClicked {
-				del++
-			}
+		view := func() {
+			k.Apply()
+			k.DetailHeader(DetailHeaderProps{
+				PinLabel: "Pin", DeleteLabel: "Delete",
+				OnPin: func() { pin++ }, OnDelete: func() { del++ },
+			}, func() { k.Text("Meta", TextProps{}) })
 		}
 		tt := compositionTester(t, view, 600, 200)
 		if !tt.HasText("Meta") {
@@ -35,16 +30,16 @@ func scenarioCompositionDetailHeader(t *testing.T) {
 func scenarioCompositionEntityHeader(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		clicks := 0
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			k.EntityHeader(c, EntityHeaderProps{
+		view := func() {
+			k.Apply()
+			k.EntityHeader(EntityHeaderProps{
 				Icon: IconDesktop, Title: "Office PC", Badge: "This device",
 				Status:      EntityStatus{Text: "Online", Tone: StatusPositive, Detail: "LAN"},
 				Description: "Paired yesterday",
 			}, func() {
-				if k.Button(c, "Unpair", ButtonProps{Variant: Destructive}).Clicked() {
+				k.Button("Unpair", ButtonProps{Variant: Destructive}).OnClick(func() {
 					clicks++
-				}
+				})
 			})
 		}
 		tt := compositionTester(t, view, 700, 200)

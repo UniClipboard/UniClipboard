@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -119,11 +120,11 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 		id:        "hist-file-1",
 		syncState: "pending",
 	}
-	tester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Row(c).Children(func() {
-			d.sidebarTransferCenter(c.Key("transfer"), k, false)
-			d.renderDeliverySection(c.Key("delivery"), k, detailEntry, false)
+	tester := ui.NewTester(func() {
+		k.Apply()
+		ui.Row().Children(func() {
+			d.sidebarTransferCenter(k, false)
+			d.renderDeliverySection(k, detailEntry, false)
 		})
 	}, 900, 600)
 	tester.Frame()
@@ -159,6 +160,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 			Progress:     &engine.TransferProgress{BytesSent: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		}},
 	}})
+	d.publishView()
 	tester.Frame()
 	if !tester.HasText("对端已接收") {
 		t.Fatalf("expected MacBook Pro receipt confirmation label after remote_received, texts=%v", tester.Texts())
@@ -279,11 +281,11 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 	}})
 
 	k := desktopkit.Kit{}
-	tester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		ui.Row(c).Padding(20).Children(func() {
-			d.sidebarTransferCenter(c.Key("transfer"), k, false)
-			d.toasterOverlay(c, k)
+	tester := ui.NewTester(func() {
+		k.Apply()
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			d.sidebarTransferCenter(k, false)
+			d.toasterOverlay(k)
 		})
 	}, 900, 600)
 	tester.Frame()
@@ -319,6 +321,7 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 			Progress:    engine.ReceiveProgress{BytesReceived: 100 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
+	d.publishView()
 	tester.Frame()
 	if !tester.HasText("已接收") {
 		t.Fatalf("expected in-place completion status in popover, texts=%v", tester.Texts())
@@ -360,6 +363,7 @@ func TestSidebarTransferReceiveThresholdNoToastDiscardAndAutoHide(t *testing.T) 
 			Progress:    engine.ReceiveProgress{BytesReceived: 20 << 20, TotalBytes: 100 << 20, PartCount: 1},
 		},
 	}})
+	d.publishView()
 	tester.Frame()
 	if err := tester.Click("传输任务"); err != nil {
 		t.Fatalf("open transfer popover for second receive: %v", err)
@@ -404,9 +408,9 @@ func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T
 	}
 
 	k := desktopkit.Kit{}
-	tester := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		d.renderDeliverySection(c, k, v, false)
+	tester := ui.NewTester(func() {
+		k.Apply()
+		d.renderDeliverySection(k, v, false)
 	}, 720, 480)
 	tester.Frame()
 	if !tester.HasText("已送达 2/2 台设备") {

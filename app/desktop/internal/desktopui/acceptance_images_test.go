@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
@@ -194,6 +195,8 @@ func scenarioImagePreviews(t *testing.T) {
 	old := d.selected
 	selected := d.entries[7].id
 	d.selectEntry(selected)
+	l.loadDetail(d)
+	d.publishView()
 	view.Frame()
 	wait("original selection", func() bool {
 		view.Advance(20 * time.Millisecond)
@@ -280,6 +283,8 @@ func scenarioImagePreviews(t *testing.T) {
 		t.Fatalf("thumbnail lost EXIF orientation: %.0fx%.0f", w, h)
 	}
 	d.selectEntry(id)
+	l.loadDetail(d)
+	d.publishView()
 	view.Frame()
 	wait("EXIF original", func() bool {
 		view.Advance(20 * time.Millisecond)
@@ -525,6 +530,8 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 		return ok && item.Kind == kind
 	})
 	desktop.d.selectEntry(id)
+	desktop.d.live.loadDetail(desktop.d)
+	desktop.d.publishView()
 	wait(name+" Quick Panel metadata", func() bool {
 		panel.Advance(20 * time.Millisecond)
 		for i, row := range quick.rows {
@@ -567,7 +574,7 @@ func checkImageFormatPreview(ctx context.Context, t *testing.T, client *api.Clie
 			t.Errorf("%s %s returned %gx%g (reduced=%t), want %v", name, surface.name, w, h, v.picture.reduced, size)
 		}
 		if fixture.firstRed {
-			bitmap := ui.NewTester(func(c *ui.Context) { ui.Image(c, v.image).Fill() }, 64, 64)
+			bitmap := ui.NewTester(func() { ui.Image(func() ui.ImageSource { return v.image }).Style(s.Width(s.Fill), s.Height(s.Fill)) }, 64, 64)
 			pixel := bitmap.Image().RGBAAt(32, 32)
 			if pixel.R < 240 || pixel.B > 15 {
 				t.Errorf("%s %s did not display the red first frame: %v", name, surface.name, pixel)

@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
@@ -47,56 +49,77 @@ func Title(language string) string {
 	return i18n.Translate(language, "软件更新")
 }
 
-// View reads a snapshot each frame. The caller handles actions and invalidates
-// the window when the snapshot changes.
+// View follows current, which reads the host's model signal. handle receives user actions.
 func View(language string, current func() Model, handle func(Action)) mygo.Content {
+	return ui.View(func() { render(language, current, handle) })
+}
+
+func render(language string, current func() Model, handle func(Action)) {
 	translate := func(text string) string { return i18n.Translate(language, text) }
-	return ui.View(func(c *ui.Context) {
-		model := current()
-		kit := desktopkit.For(c.Theme().Dark)
-		kit.Apply(c)
-		message, buttons := presentation(model, translate)
-		escape := ActionClose
-		if model.Stage == StageAvailable || model.Stage == StageReady {
-			escape = ActionLater
-		}
-		if model.Stage != StageInstalling && c.Shortcut(0, ui.KeyEscape) {
-			handle(escape)
-			return
-		}
-		ui.Column(c).Fill().Padding(24).Gap(16).Background(kit.Color("background-primary-default")).Children(func() {
-			kit.Text(c.Key("message"), message, desktopkit.TextProps{Role: desktopkit.RoleTitle})
-			if model.Stage == StageChecking || model.Stage == StageDownloading || model.Stage == StageInstalling {
-				kit.ProgressBar(c.Key("progress"), desktopkit.ProgressBarProps{Label: message})
-			}
-			if model.Stage == StageAvailable && strings.TrimSpace(model.Notes) != "" {
-				kit.Text(c.Key("notes-label"), translate("版本说明"), desktopkit.TextProps{Role: desktopkit.RoleBody, Emphasized: true})
-				ui.Scroll(c.Key("notes")).Grow(1).Padding(12).Radius(8).
-					Background(kit.Color("background-secondary-default")).Children(func() {
-					kit.Text(c.Key("notes-text"), model.Notes, desktopkit.TextProps{Role: desktopkit.RoleBody}).Selectable()
-				})
-			} else {
-				ui.Spacer(c)
-			}
-			if model.Stage == StageAvailable {
-				checked := model.AutomaticDownloads
-				if kit.Checkbox(c.Key("automatic-downloads"), &checked, desktopkit.CheckboxProps{Label: translate("后台下载更新")}).Changed() {
-					handle(ActionToggleAutomaticDownloads)
-				}
-			}
-			if len(buttons) == 0 {
-				return
-			}
-			ui.Row(c.Key("actions")).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Spacer(c)
-				for _, button := range buttons {
-					if kit.Button(c.Key(string(button.action)), translate(button.label), desktopkit.ButtonProps{Variant: button.variant}).Clicked() {
-						handle(button.action)
+	kit := desktopkit.For(ui.Current().Theme().Dark)
+	kit.Apply()
+	stage := ui.NewMemo(func() Stage { return current().Stage })
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(16),
+		s.Background(kit.Color("background-primary-default"))).Children(func() {
+		message := ui.NewMemo(func() string {
+			message, _ := presentation(current(), translate)
+			return message
+		})
+		ui.Text(message).Key("message").Style(updateTextStyle("title-2-medium", kit.Color("text-primary")))
+		ui.DynamicOn(stage.Get, func(stage Stage) {
+			if stage != StageInstalling {
+				ui.Shortcut(0, ui.KeyEscape, func() {
+					if stage == StageAvailable || stage == StageReady {
+						handle(ActionLater)
+					} else {
+						handle(ActionClose)
 					}
-				}
-			})
+				})
+			}
+			if stage == StageChecking || stage == StageDownloading || stage == StageInstalling {
+				kit.ProgressBar(desktopkit.ProgressBarProps{Label: message.Peek()}).Key("progress")
+			}
+			if stage == StageAvailable {
+				renderOffer(kit, current, translate, handle)
+			} else {
+				ui.Spacer()
+			}
+			_, buttons := presentation(Model{Stage: stage}, translate)
+			if len(buttons) > 0 {
+				ui.Row().Key("actions").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Spacer()
+					for _, button := range buttons {
+						kit.Button(translate(button.label), desktopkit.ButtonProps{Variant: button.variant}).
+							Key(string(button.action)).OnClick(func() { handle(button.action) })
+					}
+				})
+			}
 		})
 	})
+}
+
+func renderOffer(kit desktopkit.Kit, current func() Model, translate func(string) string, handle func(Action)) {
+	ui.Show(func() bool { return strings.TrimSpace(current().Notes) != "" }, func() {
+		kit.Text(translate("版本说明"), desktopkit.TextProps{Role: desktopkit.RoleBody, Emphasized: true}).Key("notes-label")
+		ui.ScrollView().Key("notes").Style(s.Grow(1), s.Padding(12), s.Radius(8),
+			s.Background(kit.Color("background-secondary-default"))).Children(func() {
+			ui.Text(func() string { return current().Notes }).Key("notes-text").Selectable().
+				Style(updateTextStyle("body-regular", kit.Color("text-primary")))
+		})
+	}, func() { ui.Spacer() })
+	checked := ui.NewSignal(ui.Untrack(current).AutomaticDownloads)
+	ui.Watch(func() bool { return current().AutomaticDownloads }, func(on, _ bool) { checked.Set(on) })
+	kit.Checkbox(checked, desktopkit.CheckboxProps{Label: translate("后台下载更新")}).Key("automatic-downloads").
+		OnChange(func() {
+			handle(ActionToggleAutomaticDownloads)
+			checked.Set(current().AutomaticDownloads)
+		})
+}
+
+func updateTextStyle(name string, ink s.Color) s.Attr {
+	t := boardui.Typography(name)
+	return s.Of(s.Font(boardui.FontFamily), s.FontSize(t.Size), s.FontWeight(s.Weight(t.Weight)),
+		s.FixedLineHeight(t.LineHeight), s.LetterSpacing(t.LetterSpacing), s.TextColor(ink))
 }
 
 type button struct {

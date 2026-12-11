@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
@@ -119,9 +120,9 @@ func TestDesignSpecCueMorphContinuity(t *testing.T) {
 					for _, kf := range morph.Keyframes {
 						st := actionCueMorphState(locale, kf)
 						w, h := cue.WindowSize(st)
-						tt := ui.NewTesterWith(func(c *ui.Context) {
-							cue.RenderPill(c, st, cue.PillCallbacks{})
-						}, w, h, opts)
+						tt := ui.NewTesterWith(func() {
+							cue.RenderPill(st, cue.PillCallbacks{})
+						}, float32(w), float32(h), opts)
 						tt.Frame()
 						frames = append(frames, designspec.CueMorphFrame{
 							T:        kf,
@@ -129,6 +130,7 @@ func TestDesignSpecCueMorphContinuity(t *testing.T) {
 							Nodes:    tt.AccessAll(),
 							Viewport: designspec.Viewport{Name: "cue", Width: w, Height: h},
 						})
+						tt.Close()
 					}
 					ctx := designspec.EvalContext{
 						Scene:    morph.Scene,
@@ -167,19 +169,22 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 	if variant, ok := strings.CutPrefix(sceneID, "action-cue:"); ok {
 		st := actionCueDesignSpecState(variant, locale)
 		w, h := cue.WindowSize(st)
-		rawTT := ui.NewTesterWith(func(c *ui.Context) {
-			cue.RenderPill(c, st, cue.PillCallbacks{})
-		}, w, h, opts)
+		rawTT := ui.NewTesterWith(func() {
+			cue.RenderPill(st, cue.PillCallbacks{})
+		}, float32(w), float32(h), opts)
+		t.Cleanup(rawTT.Close)
 		if scale != 1 {
 			rawTT.SetScale(scale)
 		}
 		rawTT.Frame()
 
-		compTT := ui.NewTesterWith(func(c *ui.Context) {
-			ui.Box(c.Key("cue-gate-backdrop")).Fill().Background(backdrop).Children(func() {
-				cue.RenderPill(c, st, cue.PillCallbacks{})
+		compTT := ui.NewTesterWith(func() {
+
+			ui.Box().Key("cue-gate-backdrop").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(backdrop)).Children(func() {
+				cue.RenderPill(st, cue.PillCallbacks{})
 			})
-		}, w, h, opts)
+		}, float32(w), float32(h), opts)
+		defer compTT.Close()
 		if scale != 1 {
 			compTT.SetScale(scale)
 		}
@@ -194,19 +199,22 @@ func renderCueGateScene(t *testing.T, spec *designspec.CompiledSpec, sceneID, th
 			catFrame.Mood = stackui.CatHappy
 		}
 		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
-		rawTT := ui.NewTesterWith(func(c *ui.Context) {
-			stackui.Render(c, stackui.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
-		}, w, h, opts)
+		rawTT := ui.NewTesterWith(func() {
+			stackui.Render(stackui.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
+		}, float32(w), float32(h), opts)
+		t.Cleanup(rawTT.Close)
 		if scale != 1 {
 			rawTT.SetScale(scale)
 		}
 		rawTT.Frame()
 
-		compTT := ui.NewTesterWith(func(c *ui.Context) {
-			ui.Box(c.Key("cue-gate-backdrop")).Fill().Background(backdrop).Children(func() {
-				stackui.Render(c, stackui.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
+		compTT := ui.NewTesterWith(func() {
+
+			ui.Box().Key("cue-gate-backdrop").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(backdrop)).Children(func() {
+				stackui.Render(stackui.DisplayControlBar, snap, catFrame, locale, stackui.Callbacks{})
 			})
-		}, w, h, opts)
+		}, float32(w), float32(h), opts)
+		defer compTT.Close()
 		if scale != 1 {
 			compTT.SetScale(scale)
 		}
@@ -366,9 +374,11 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 	case "action_countdown_tick":
 		st := actionCueDesignSpecState("dual", "zh-CN")
 		w, h := cue.WindowSize(st)
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			cue.RenderPill(c, st, cue.PillCallbacks{})
-		}, w, h, opts)
+		state := ui.NewSignal(st)
+		tt := ui.NewTesterWith(func() {
+			cue.RenderLivePill(state, cue.PillCallbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
 		tt.Frame()
 		beforeImg := cloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
@@ -377,6 +387,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 			t.Fatal("missing dismiss button")
 		}
 		st.Progress = 0.35
+		state.Set(st)
 		tt.Frame()
 		afterImg := cloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
@@ -394,9 +405,10 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 	case "action_hover_primary":
 		st := actionCueDesignSpecState("dual", "zh-CN")
 		w, h := cue.WindowSize(st)
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			cue.RenderPill(c, st, cue.PillCallbacks{})
-		}, w, h, opts)
+		tt := ui.NewTesterWith(func() {
+			cue.RenderPill(st, cue.PillCallbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
 		tt.Frame()
 		beforeImg := cloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
@@ -404,7 +416,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		if !ok {
 			t.Fatal("missing primary button")
 		}
-		tt.Move(primary.Bounds.X+primary.Bounds.W/2, primary.Bounds.Y+primary.Bounds.H/2)
+		tt.MoveTo(ui.Point{X: primary.Bounds.X + primary.Bounds.W/2, Y: primary.Bounds.Y + primary.Bounds.H/2})
 		tt.Frame()
 		afterImg := cloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
@@ -422,9 +434,10 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 	case "action_hover_dismiss":
 		st := actionCueDesignSpecState("dual", "zh-CN")
 		w, h := cue.WindowSize(st)
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			cue.RenderPill(c, st, cue.PillCallbacks{})
-		}, w, h, opts)
+		tt := ui.NewTesterWith(func() {
+			cue.RenderPill(st, cue.PillCallbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
 		tt.Frame()
 		beforeImg := cloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
@@ -432,7 +445,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		if !ok {
 			t.Fatal("missing dismiss button")
 		}
-		tt.Move(dismiss.Bounds.X+dismiss.Bounds.W/2, dismiss.Bounds.Y+dismiss.Bounds.H/2)
+		tt.MoveTo(ui.Point{X: dismiss.Bounds.X + dismiss.Bounds.W/2, Y: dismiss.Bounds.Y + dismiss.Bounds.H/2})
 		tt.Frame()
 		afterImg := cloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
@@ -452,9 +465,11 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		st.Receive.Fraction = 0.25
 		st.Receive.BytesReceived = 12 << 20
 		w, h := cue.WindowSize(st)
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			cue.RenderPill(c, st, cue.PillCallbacks{})
-		}, w, h, opts)
+		state := ui.NewSignal(st)
+		tt := ui.NewTesterWith(func() {
+			cue.RenderLivePill(state, cue.PillCallbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
 		tt.Frame()
 		beforeImg := cloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
@@ -462,9 +477,12 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		if !ok {
 			t.Fatal("missing cancel receive button")
 		}
+		receive := *st.Receive
+		st.Receive = &receive
 		st.Receive.Fraction = 0.55
 		st.Receive.BytesReceived = 26 << 20
 		st.AnimTime = 0.7
+		state.Set(st)
 		tt.Frame()
 		afterImg := cloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
@@ -484,9 +502,11 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		snap := stackCueDesignSpecSnapshot("active")
 		catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
 		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			stackui.Render(c, stackui.DisplayControlBar, snap, catFrame, "zh", stackui.Callbacks{})
-		}, w, h, opts)
+		mode, snapshot, cat := ui.NewSignal(stackui.DisplayControlBar), ui.NewSignalFunc(snap, nil), ui.NewSignal(catFrame)
+		tt := ui.NewTesterWith(func() {
+			stackui.RenderLive(mode, snapshot, cat, "zh", stackui.Callbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
 		tt.Frame()
 		beforeImg := cloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
@@ -495,6 +515,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 			t.Fatal("missing prev button")
 		}
 		snap.Index = 1
+		snapshot.Set(snap)
 		tt.Frame()
 		afterImg := cloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
@@ -514,9 +535,11 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		snap := stackCueDesignSpecSnapshot("active")
 		catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
 		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			stackui.Render(c, stackui.DisplayControlBar, snap, catFrame, "zh", stackui.Callbacks{})
-		}, w, h, opts)
+		mode, snapshot, cat := ui.NewSignal(stackui.DisplayControlBar), ui.NewSignalFunc(snap, nil), ui.NewSignal(catFrame)
+		tt := ui.NewTesterWith(func() {
+			stackui.RenderLive(mode, snapshot, cat, "zh", stackui.Callbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
 		tt.Frame()
 		beforeImg := cloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
@@ -525,6 +548,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 			t.Fatal("missing stack cue toolbar")
 		}
 		catFrame = stackui.CatFrame{Mood: stackui.CatHappy, TailUp: false}
+		cat.Set(catFrame)
 		tt.Frame()
 		afterImg := cloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}
@@ -545,9 +569,10 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		snap := stackCueDesignSpecSnapshot("active")
 		catFrame := stackui.CatFrame{Mood: stackui.CatIdle, TailUp: true}
 		w, h := stackui.WindowSize(stackui.DisplayControlBar, snap)
-		tt := ui.NewTesterWith(func(c *ui.Context) {
-			stackui.Render(c, stackui.DisplayControlBar, snap, catFrame, "zh", stackui.Callbacks{})
-		}, w, h, opts)
+		tt := ui.NewTesterWith(func() {
+			stackui.Render(stackui.DisplayControlBar, snap, catFrame, "zh", stackui.Callbacks{})
+		}, float32(w), float32(h), opts)
+		defer tt.Close()
 		tt.Frame()
 		beforeImg := cloneRGBA(tt.Image())
 		beforeNodes := tt.AccessAll()
@@ -555,7 +580,7 @@ func runCueTransitionSpec(t *testing.T, tr designspec.CueTransitionSpec, theme s
 		if !ok {
 			t.Fatal("missing paste button")
 		}
-		tt.Move(pasteBtn.Bounds.X+pasteBtn.Bounds.W/2, pasteBtn.Bounds.Y+pasteBtn.Bounds.H/2)
+		tt.MoveTo(ui.Point{X: pasteBtn.Bounds.X + pasteBtn.Bounds.W/2, Y: pasteBtn.Bounds.Y + pasteBtn.Bounds.H/2})
 		tt.Frame()
 		afterImg := cloneRGBA(tt.Image())
 		vp := designspec.Viewport{Name: "cue", Width: w, Height: h}

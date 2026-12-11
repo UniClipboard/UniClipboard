@@ -46,7 +46,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 					},
 				})
 
-				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
+				tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{
 					Dark:        theme == "dark",
 					Preferences: ui.Preferences{ReduceMotion: true},
 				})
@@ -148,7 +148,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 		setFixtureLanguage(d, "en")
 		d.announcement.fetchLocale = "en"
 
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
+		tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{
 			Preferences: ui.Preferences{ReduceMotion: true},
 		})
 		if err := tt.Click("View details"); err != nil {
@@ -195,7 +195,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 			},
 		})
 
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
+		tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{
 			Dark:        true,
 			Preferences: ui.Preferences{ReduceMotion: true},
 		})
@@ -235,7 +235,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 			{ID: "crit-1", Severity: "critical", Title: "Urgent security fix", Content: "Upgrade now", PublishedAt: "2026-11-25T00:00:00Z"},
 		})
 
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
+		tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{
 			Preferences: ui.Preferences{ReduceMotion: true},
 		})
 		if _, ok := tt.AccessByRole(ui.RoleRegion, "Urgent security fix"); !ok {
@@ -255,7 +255,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 		d := newFixtureDesktop(t, "history", "light")
 		desktop := &Desktop{d: d}
 		desktop.SetRemoteAnnouncements(nil)
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{})
+		tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{})
 		if _, ok := tt.AccessByRole(ui.RoleButton, "查看详情"); ok {
 			t.Fatal("unexpected announcement button when feed is empty")
 		}
@@ -281,7 +281,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 				},
 			}, nil
 		})
-		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{
+		tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{
 			Preferences: ui.Preferences{ReduceMotion: true},
 		})
 		deadline := time.Now().Add(2 * time.Second)

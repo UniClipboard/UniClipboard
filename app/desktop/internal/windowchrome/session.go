@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -265,39 +266,69 @@ func linuxWindowSurfaceCaps(floating bool) SessionCaps {
 // DecorateWindowRoot applies resolved Linux rounded corners, CSS classes, XShape fallback,
 // and root clipping while verifying the window's actual visual depth so an opaque X11
 // fallback never clears transparent corners into black pixels.
-func DecorateWindowRoot(win *mygo.Window, systemFrame bool, c *ui.Context, root ui.Element, scale float32, dark bool) {
+func DecorateWindowRoot(win *mygo.Window, systemFrame bool, root ui.Element, scale float32, dark bool) {
 	if runtime.GOOS != "linux" || systemFrame || win == nil {
 		return
 	}
-	decorateLinuxWindowRoot(win, c, root, scale, dark, false)
+	decorateLinuxWindowRoot(win, root, scale, dark, false)
 }
 
 // DecorateFloatingRoot applies one frame policy to application-owned panels and flyouts.
-func DecorateFloatingRoot(win *mygo.Window, c *ui.Context, root ui.Element, border ui.Color, dark, flyout bool) {
+func DecorateFloatingRoot(win *mygo.Window, root ui.Element, border style.Color, dark, flyout bool) {
+	c := ui.Current()
 	if runtime.GOOS == "linux" && win != nil {
 		if flyout {
 			// Keep the inset used by the flyout's content measurement.
-			root.Border(1, ui.Color{})
+			root.Style(style.BorderWidth(1), style.BorderColor(style.Transparent))
 		}
-		decorateLinuxWindowRoot(win, c, root, 1, dark, true)
+		decorateLinuxWindowRoot(win, root, 1, dark, true)
 		return
 	}
 	if flyout {
 		// Applying the view theme fills the synthetic canvas. A transparent
 		// flyout needs that canvas to stay clear outside its rounded content.
-		c.Root().Background(ui.Color{})
+		c.Root().Style(style.Background(style.Transparent))
 	}
-	root.Radius(defaultCornerRadius).Border(1, border).Clip()
+	root.Style(style.Radius(defaultCornerRadius), style.BorderWidth(1), style.BorderColor(border), style.Overflow(style.Clip))
 }
 
-func decorateLinuxWindowRoot(win *mygo.Window, c *ui.Context, root ui.Element, scale float32, dark, floating bool) {
+func decorateLinuxWindowRoot(win *mygo.Window, root ui.Element, scale float32, dark, floating bool) {
+	c := ui.Current()
+	frame := ui.NewSignal(syncLinuxRootFrame(win, scale, dark, floating))
+	refresh := func() {
+		frame.Set(syncLinuxRootFrame(win, scale, c.Theme().Dark, floating))
+	}
+	ui.OnCleanup(win.OnShow(refresh))
+	ui.OnCleanup(win.OnResize(refresh))
+	ui.OnCleanup(win.OnMove(refresh))
+	ui.OnCleanup(win.OnMaximize(refresh))
+	ui.OnCleanup(win.OnUnmaximize(refresh))
+	ui.OnCleanup(win.OnEnterFullScreen(refresh))
+	ui.OnCleanup(win.OnLeaveFullScreen(refresh))
+	ui.Watch(func() bool { return c.Theme().Dark }, func(_, _ bool) { refresh() })
+
+	c.Root().Style(style.Dynamic(func() style.Attr {
+		f := frame.Get()
+		if f.transparent {
+			return style.Background(style.Transparent)
+		}
+		return style.Attr{}
+	}))
+	root.Style(style.Dynamic(func() style.Attr {
+		f := frame.Get()
+		return style.Of(style.Overflow(style.Clip), frameRadius(f.radii, f.scale))
+	}))
+	root.DrawOver(func(p *ui.Painter, r ui.Rect) { frame.Peek().paintBorder(p, r) })
+	ui.Watch(frame.Get, func(_, _ rootFrame) { root.Repaint() })
+}
+
+func syncLinuxRootFrame(win *mygo.Window, scale float32, dark, floating bool) rootFrame {
 	caps := linuxWindowSurfaceCaps(floating)
 	transparent := caps.SupportsTransparent
 	if caps.Display == DisplayX11 && transparent && !LinuxWindowHasRGBA(win) {
 		transparent = false
 		caps.SupportsRoundedSurface = LinuxXShapeSupported()
 	}
-	useBoxClip := transparent && !LinuxWindowUsesGL(win)
 	var radii [4]float32
 	var tiled bool
 	if caps.SupportsRoundedSurface {
@@ -306,9 +337,14 @@ func decorateLinuxWindowRoot(win *mygo.Window, c *ui.Context, root ui.Element, s
 		tiled = edges.Any()
 	}
 	SyncLinuxWindowRadii(win, false, radii, tiled)
-	boxClipActive := SyncLinuxWindowBoxClip(win, useBoxClip, radii)
 	SyncLinuxWindowShape(win, false, radii)
-	applyRootFrame(c, root, scale, radii, caps.WindowBorder, transparent, dark, boxClipActive)
+	return rootFrame{
+		scale:       validFrameScale(scale),
+		radii:       radii,
+		drawBorder:  caps.WindowBorder,
+		transparent: transparent,
+		dark:        dark,
+	}
 }
 
 func clampCornerRadii(radii [4]float32, w, h float64) [4]float64 {
@@ -366,59 +402,73 @@ func ResolveCornerRadii(maximized, fullScreen bool, tiled EdgeFlags, baseRadius 
 
 // ApplyRootFrame clips the window root element to radii and optionally draws a subtle hairline perimeter
 // without altering Flexbox layout bounds.
-func ApplyRootFrame(c *ui.Context, root ui.Element, scale float32, radii [4]float32, drawBorder, transparent, dark bool) {
-	applyRootFrame(c, root, scale, radii, drawBorder, transparent, dark, false)
+func ApplyRootFrame(root ui.Element, scale float32, radii [4]float32, drawBorder, transparent, dark bool) {
+	applyRootFrame(root, scale, radii, drawBorder, transparent, dark, false)
 }
 
-func applyRootFrame(c *ui.Context, root ui.Element, scale float32, radii [4]float32, drawBorder, transparent, dark, boxClip bool) {
+type rootFrame struct {
+	scale                         float32
+	radii                         [4]float32
+	drawBorder, transparent, dark bool
+}
+
+func validFrameScale(scale float32) float32 {
+	if scale <= 0 {
+		return 1
+	}
+	return scale
+}
+
+func frameRadius(radii [4]float32, scale float32) style.Attr {
+	return style.Radius(radii[0]/scale, radii[1]/scale, radii[2]/scale, radii[3]/scale)
+}
+
+func applyRootFrame(root ui.Element, scale float32, radii [4]float32, drawBorder, transparent, dark, boxClip bool) {
+	c := ui.Current()
 	if c != nil && transparent && !boxClip {
 		// Clear mygo's synthetic root canvas fill so transparent rounded corners do not reveal
 		// an opaque rectangle behind the clipped UI root.
-		c.Root().Background(ui.Color{})
+		c.Root().Style(style.Background(style.Transparent))
 	}
-	if scale <= 0 {
-		scale = 1
-	}
+	scale = validFrameScale(scale)
+	root.Style(style.Overflow(style.Clip))
 	if radii != ([4]float32{}) && !boxClip {
-		root.Radius(radii[0]/scale, radii[1]/scale, radii[2]/scale, radii[3]/scale).Clip()
-	} else {
-		root.Clip()
+		root.Style(frameRadius(radii, scale))
 	}
 	if !drawBorder {
 		return
 	}
-	borderCol := ui.RGBA(0, 0, 0, .14)
-	if dark {
-		borderCol = ui.RGBA(255, 255, 255, .14)
+	frame := rootFrame{scale: scale, radii: radii, drawBorder: drawBorder, dark: dark}
+	root.DrawOver(frame.paintBorder)
+}
+
+func (f rootFrame) paintBorder(pt *ui.Painter, rc ui.Rect) {
+	w := 1 / f.scale
+	if !f.drawBorder || rc.W <= 2*w || rc.H <= 2*w {
+		return
 	}
-	w := 1 / scale
-	root.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-		if rc.W <= 2*w || rc.H <= 2*w {
-			return
-		}
-		if radii[0] > 0 && radii[0] == radii[1] && radii[1] == radii[2] && radii[2] == radii[3] {
-			r := radii[0] / scale
-			pt.Stroke(rc, borderCol, r, w)
-			return
-		}
-		if radii == ([4]float32{}) {
-			pt.Stroke(rc, borderCol, 0, w)
-			return
-		}
-		// Partial tiling: draw subtle 1px border only along edges that are not tiled flush to screen.
-		if radii[0] > 0 || radii[1] > 0 {
-			pt.Line(rc.X, rc.Y+w*0.5, rc.X+rc.W, rc.Y+w*0.5, w, borderCol)
-		}
-		if radii[1] > 0 || radii[2] > 0 {
-			pt.Line(rc.X+rc.W-w*0.5, rc.Y, rc.X+rc.W-w*0.5, rc.Y+rc.H, w, borderCol)
-		}
-		if radii[2] > 0 || radii[3] > 0 {
-			pt.Line(rc.X, rc.Y+rc.H-w*0.5, rc.X+rc.W, rc.Y+rc.H-w*0.5, w, borderCol)
-		}
-		if radii[3] > 0 || radii[0] > 0 {
-			pt.Line(rc.X+w*0.5, rc.Y, rc.X+w*0.5, rc.Y+rc.H, w, borderCol)
-		}
-	})
+	borderCol := style.RGBA(0, 0, 0, .14)
+	if f.dark {
+		borderCol = style.RGBA(255, 255, 255, .14)
+	}
+	radii := f.radii
+	if radii[0] == radii[1] && radii[1] == radii[2] && radii[2] == radii[3] {
+		pt.Border(rc, borderCol, w, radii[0]/f.scale)
+		return
+	}
+	// Partial tiling: draw a one-pixel border along the free edges.
+	if radii[0] > 0 || radii[1] > 0 {
+		pt.Line(rc.X, rc.Y+w*0.5, rc.X+rc.W, rc.Y+w*0.5, w, borderCol)
+	}
+	if radii[1] > 0 || radii[2] > 0 {
+		pt.Line(rc.X+rc.W-w*0.5, rc.Y, rc.X+rc.W-w*0.5, rc.Y+rc.H, w, borderCol)
+	}
+	if radii[2] > 0 || radii[3] > 0 {
+		pt.Line(rc.X, rc.Y+rc.H-w*0.5, rc.X+rc.W, rc.Y+rc.H-w*0.5, w, borderCol)
+	}
+	if radii[3] > 0 || radii[0] > 0 {
+		pt.Line(rc.X+w*0.5, rc.Y, rc.X+w*0.5, rc.Y+rc.H, w, borderCol)
+	}
 }
 
 // ExtensionChecklist documents the integration points required when adding support for a new Linux DE/compositor.
@@ -439,61 +489,100 @@ const (
 )
 
 // ControlsForSide renders host caption controls from a filtered button list under a side-specific key.
-func ControlsForSide(c *ui.Context, side ControlsSide, actions Actions, language string, buttons []string) {
+func ControlsForSide(side ControlsSide, actions Actions, language string, buttons []string) {
 	filtered := FilterCaptionButtons(buttons)
 	if len(filtered) == 0 {
 		return
 	}
-	k := desktopkit.For(c.Theme().Dark)
 	tr := func(s string) string { return i18n.Translate(language, s) }
 	groupKey := "window-controls-trailing"
 	if side == ControlsLeading {
 		groupKey = "window-controls-leading"
 	}
-	ui.Row(c.Key(groupKey)).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
-		button := func(id, label string, icon desktopkit.IconName, action func()) ui.Element {
-			name := tr(label)
-			b := ui.ButtonBase(c.Key(id)).Size(42, 32).Shrink(0).Radius(5).
-				AlignItems(ui.Center).Justify(ui.Center).Label(name).Tooltip(name).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(0)
-			ink := k.Color("foreground-icon-secondary")
-			pressed := b.Pressed() || (b.Focused() && c.KeyDown(ui.KeySpace))
-			if pressed || b.Hovered() {
-				ink = k.Color("foreground-icon-primary")
-				fill := ink.Alpha(.08)
-				if pressed {
-					fill = ink.Alpha(.14)
-				}
-				if id == "close" {
-					ink = k.Color("text-on-danger")
-					fill = k.Color("gradient-button-danger-default-to")
-					if pressed {
-						fill = k.Color("gradient-button-danger-active-to")
-					}
-				}
-				b.Background(fill)
-			}
-			b.Children(func() {
-				k.Icon(c.Key("glyph"), icon, 14).TextColor(ink)
-			})
-			if b.Clicked() && action != nil {
-				action()
-			}
-			return b
+	ui.Row().Key(groupKey).Style(style.Gap(2), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+		k := desktopkit.For(false)
+		glyph := func(icon desktopkit.IconName) func() {
+			return func() { k.Icon(icon, 14).Key("glyph") }
 		}
 		for _, kind := range filtered {
 			switch kind {
 			case "minimize":
-				button("minimize", "最小化", desktopkit.IconRemove, actions.Minimize)
+				name := tr("最小化")
+				captionButton("minimize", func() string { return name }, actions.Minimize).
+					Children(glyph(desktopkit.IconRemove))
 			case "maximize":
-				label, icon := "最大化", desktopkit.IconMaximize
-				if actions.IsMaximized != nil && actions.IsMaximized() {
-					label, icon = "还原", desktopkit.IconCopy
+				maximized, refresh := watchMaximized(actions)
+				name := func() string {
+					if maximized.Get() {
+						return tr("还原")
+					}
+					return tr("最大化")
 				}
-				button("maximize", label, icon, actions.ToggleMaximize).MaximizeButton()
+				toggle := func() {
+					if actions.ToggleMaximize != nil {
+						actions.ToggleMaximize()
+						refresh()
+					}
+				}
+				captionButton("maximize", name, toggle).MaximizeButton().Children(func() {
+					ui.Show(maximized, glyph(desktopkit.IconCopy), glyph(desktopkit.IconMaximize))
+				})
 			case "close":
-				button("close", "关闭", desktopkit.IconDismiss, actions.Close)
+				name := tr("关闭")
+				captionButton("close", func() string { return name }, actions.Close).
+					Children(glyph(desktopkit.IconDismiss))
 			}
 		}
 	})
+}
+
+func captionColor(token string) style.Color {
+	return style.LightDark(desktopkit.For(false).Color(token), desktopkit.For(true).Color(token))
+}
+
+func captionButton(id string, name func() string, action func()) ui.Element {
+	ink := captionColor("foreground-icon-primary")
+	hover, pressed := captionInkAlpha(.08), captionInkAlpha(.14)
+	if id == "close" {
+		ink = captionColor("text-on-danger")
+		hover = captionColor("gradient-button-danger-default-to")
+		pressed = captionColor("gradient-button-danger-active-to")
+	}
+	button := ui.ButtonBase().Key(id).Style(
+		style.Width(42), style.Height(32), style.NoShrink(true), style.Radius(5),
+		style.Align(style.Center), style.Justify(style.Center),
+		style.TextColor(captionColor("foreground-icon-secondary")),
+		style.Hover(style.Background(hover), style.TextColor(ink)),
+		style.Pressed(style.Background(pressed), style.TextColor(ink)),
+	).Label(name).Tooltip(name).FocusRingColor(captionColor("border-focus-ring")).FocusRingOffset(0)
+	if action != nil {
+		button.OnClick(action)
+	}
+	return button
+}
+
+func captionInkAlpha(alpha float32) style.Color {
+	const token = "foreground-icon-primary"
+	return style.LightDark(desktopkit.For(false).Color(token).Alpha(alpha), desktopkit.For(true).Color(token).Alpha(alpha))
+}
+
+func watchMaximized(actions Actions) (*ui.Signal[bool], func()) {
+	var win *mygo.Window
+	if actions.Window != nil {
+		win = actions.Window()
+	}
+	isMaximized := actions.IsMaximized
+	if isMaximized == nil && win != nil {
+		isMaximized = win.IsMaximized
+	}
+	if isMaximized == nil {
+		return ui.NewSignal(false), func() {}
+	}
+	state := ui.NewSignal(ui.Untrack(isMaximized))
+	refresh := func() { state.Set(isMaximized()) }
+	if win != nil {
+		ui.OnCleanup(win.OnMaximize(refresh))
+		ui.OnCleanup(win.OnUnmaximize(refresh))
+	}
+	return state, refresh
 }

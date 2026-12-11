@@ -198,6 +198,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 	}
 	defer func() { _ = owner.Close() }()
 	defer r.close()
+	portalAvailable, releasePortal := prepareShortcutPortal()
+	if releasePortal != nil {
+		defer releasePortal()
+	}
 	reporter := startRoleResourceReporter(ctx, "tray", r.socket, settings, "background")
 	defer reporter.Close()
 	configureNativeRole(r.dir, settings.Current().Desktop.ColorMode)
@@ -276,8 +280,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 			stackClipboard = clipboardintegration.NewPanelClipboard(r.dir, newDesktopBoard())
 		}
 		stackCoord.SetRuntime(nativePlatform, stackClipboard)
-		shortcuts := globalShortcuts{ctx: ctx}
-		var effective, listeningModifier string
+		wayland := windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland
+		portal := wayland || (portalAvailable && os.Getenv("WAYLAND_DISPLAY") != "")
+		shortcuts := globalShortcuts{ctx: ctx, portal: portal}
+		var listeningModifier string
 		var winVRuntimeReady bool
 		var stopModifier context.CancelFunc
 		shortcutHandlers := map[string]func(){
@@ -353,10 +359,12 @@ func runTray(settings *config.Manager) (resultErr error) {
 				if modifier != listeningModifier {
 					message = "无法启用双击修饰键。请检查系统权限或会话类型后重试。"
 				}
+				shortcuts.onBound = nil
+				if retry {
+					shortcuts.retryUnbound()
+				}
 				hadWinV := shortcuts.keys["super+v"] != nil
 				res := shortcuts.apply(desktop, paused, shortcutHandlers)
-				effective = res.EffectiveQuickPanel
-				conflicts := res.Conflicts
 				if !paused {
 					if runtime.GOOS == "windows" && hadWinV && shortcuts.keys["super+v"] != nil &&
 						(retry || (runtimeReady && !winVRuntimeReady)) {
@@ -369,15 +377,12 @@ func runTray(settings *config.Manager) (resultErr error) {
 						finish(err)
 						if err != nil {
 							message = "无法重新注册 Win+V。请重试。"
-							conflicts = appendWinVConflict(conflicts, desktop)
+							res.Conflicts = appendWinVConflict(res.Conflicts, desktop)
 						}
 					}
 					winVRuntimeReady = winVRuntimeReady || runtimeReady
 				}
-				if message == "" && len(conflicts) > 0 {
-					message = "部分全局快捷键注册冲突。请在快捷键设置中查看并调整。"
-				}
-				if !paused && waylandbinds.IsWaylandSession(runtime.GOOS, windowchrome.DetectDisplay(runtime.GOOS) == windowchrome.DisplayWayland, os.Getenv) {
+				if !paused && waylandbinds.IsWaylandSession(runtime.GOOS, wayland, os.Getenv) {
 					if comp := waylandbinds.DetectCompositor(os.Getenv); waylandbinds.SupportsInclude(comp) {
 						snapshot := desktop
 						go func() {
@@ -385,7 +390,24 @@ func runTray(settings *config.Manager) (resultErr error) {
 						}()
 					}
 				}
-				done <- shortcutStatus{Requested: requested, Effective: effective, Error: message, Conflicts: conflicts}
+				publish := func(result globalShortcutsResult) shortcutStatus {
+					state := shortcutStatus{Requested: requested, Effective: result.EffectiveQuickPanel, Error: message, Conflicts: result.Conflicts}
+					if state.Error == "" && len(state.Conflicts) > 0 {
+						if portal {
+							state.Error = "部分全局快捷键未获桌面系统绑定。请检查系统快捷键设置。"
+						} else {
+							state.Error = "部分全局快捷键注册冲突。请在快捷键设置中查看并调整。"
+						}
+					}
+					r.mu.Lock()
+					r.state.Shortcut = state
+					r.mu.Unlock()
+					return state
+				}
+				if portal {
+					shortcuts.onBound = func(result globalShortcutsResult) { publish(result) }
+				}
+				done <- publish(res)
 			})
 			select {
 			case state := <-done:
@@ -449,10 +471,9 @@ func runTray(settings *config.Manager) (resultErr error) {
 			}
 		})
 		apply := func() {
-			s := r.shortcut(false)
+			r.shortcut(false)
 			enabled, message := r.login(false)
 			r.mu.Lock()
-			r.state.Shortcut = s
 			r.state.LoginEnabled = enabled
 			r.state.LoginError = message
 			r.mu.Unlock()

@@ -387,16 +387,16 @@ if (Test-Path $exe) {
             put("nix/sources.nix", "{\n" + "\n".join(entries) + "\n}\n")
             put(
                 "nix/package.nix",
-                f'''{{ lib, stdenv, fetchurl, dpkg, patchelf, wrapGAppsHook3, gtk3, gtk-layer-shell, libayatana-appindicator, glib, cairo, gdk-pixbuf, libpulseaudio, alsa-lib }}:
+                f'''{{ lib, stdenv, fetchurl, dpkg, patchelf, wrapGAppsHook4, gtk4, gtk4-layer-shell, libxext, glib, cairo, gdk-pixbuf, libxkbcommon, libpulseaudio, alsa-lib }}:
 let
   sources = import ./sources.nix;
-  runtimeLibs = [ gtk3 gtk-layer-shell libayatana-appindicator glib cairo gdk-pixbuf libpulseaudio alsa-lib ];
+  runtimeLibs = [ gtk4 gtk4-layer-shell libxext glib cairo gdk-pixbuf libxkbcommon libpulseaudio alsa-lib ];
 in
 stdenv.mkDerivation {{
   pname = "uniclipboard";
   version = "{version}-build.{build}";
   src = fetchurl sources.${{stdenv.hostPlatform.system}};
-  nativeBuildInputs = [ dpkg patchelf wrapGAppsHook3 ];
+  nativeBuildInputs = [ dpkg patchelf wrapGAppsHook4 ];
   buildInputs = runtimeLibs;
   dontUnpack = true;
   dontPatchELF = true;
@@ -447,9 +447,9 @@ Source1: {arm["url"]}
 ExclusiveArch: x86_64 aarch64
 BuildRequires: rpm-build
 BuildRequires: cpio
-Requires: gtk3
-Requires: libappindicator-gtk3
-Requires: gtk-layer-shell
+Requires: gtk4 >= 4.14
+Requires: gtk4-layer-shell
+Requires: libXext
 Requires: pulseaudio-libs
 %global __os_install_post %{{nil}}
 %global debug_package %{{nil}}
@@ -505,7 +505,7 @@ pkgdesc='Cross-device clipboard synchronization'
 arch=('x86_64' 'aarch64')
 url='https://uniclipboard.app'
 license=('AGPL-3.0-only')
-depends=('gtk3' 'libappindicator-gtk3' 'gtk-layer-shell' 'libpulse')
+depends=('gtk4>=1:4.14' 'gtk4-layer-shell' 'libxext' 'libpulse')
 provides=('uniclipboard')
 conflicts=('uniclipboard' 'uniclipboard-bin' 'uniclipboard-git')
 options=('!strip' '!debug')
@@ -627,6 +627,8 @@ package() {{
                         "apps": {
                             "uniclipboard": {
                                 "command": "usr/lib/uniclipboard/unic-desktop",
+                                "common-id": APP_ID,
+                                "desktop": f"usr/share/applications/{APP_ID}.desktop",
                                 "environment": {"UNIC_HOME": "$SNAP_USER_COMMON/unic"},
                                 "extensions": ["gnome"],
                                 "plugs": [
@@ -650,12 +652,14 @@ package() {{
                                 "source-type": "deb",
                                 # The Snap starts unic-desktop directly inside its mount.
                                 "prime": ["-usr/bin/uniclipboard"],
-                                "stage-packages": [
-                                    "libgtk-3-0t64",
-                                    "libayatana-appindicator3-1",
-                                    "libgtk-layer-shell0",
-                                    "libpulse0",
-                                ],
+                                "override-prime": (
+                                    "craftctl default\n"
+                                    "sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/"
+                                    "hicolor/512x512/apps/uniclipboard.png|' "
+                                    f'"$CRAFT_PRIME/usr/share/applications/{APP_ID}.desktop"'
+                                ),
+                                # The GNOME content snap supplies GTK 4 and its graphics stack.
+                                "stage-packages": ["libpulse0"],
                             }
                         },
                     },

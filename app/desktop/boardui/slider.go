@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,106 +17,120 @@ type SliderProps struct {
 	FormatValue                      func(float64) string
 }
 
-// Slider delegates dragging, keyboard range changes and accessibility to SliderBase.
-func (k Kit) Slider(c *ui.Context, value *float64, p SliderProps) ui.Element {
+// Slider delegates drag, keyboard and accessibility input to SliderBase.
+func (k Kit) Slider(value *ui.Signal[float64], p SliderProps) ui.Element {
 	if value == nil {
 		panic("boardui: Slider requires Value")
 	}
 	if p.Max <= p.Min {
 		panic("boardui: Slider requires Max > Min")
 	}
+	name := p.ThumbLabel
+	if name == "" {
+		name = p.Label
+	}
+	if name == "" {
+		name = "Value"
+	}
+	step := p.Step
+	if step <= 0 {
+		step = 1
+	}
+	fraction := func() s.Length {
+		return s.Percent(100 * float32(min(1, max(0, (value.Get()-p.Min)/(p.Max-p.Min)))))
+	}
 	var slider ui.Element
-	ui.Column(c).MinWidth(0).Gap(8).Children(func() {
+	ui.Column().Style(s.MinWidth(0), s.Gap(8)).Children(func() {
 		if p.Label != "" && !p.HideLabel {
-			k.Text(c.Key("label"), p.Label, "body-medium")
+			k.Text(p.Label, "body-medium").Key("label")
 		}
-		name := p.ThumbLabel
-		if name == "" {
-			name = p.Label
-		}
-		if name == "" {
-			name = "Value"
-		}
-		slider = ui.SliderBase(c.Key("slider"), value, p.Min, p.Max).Label(name).Disabled(p.Disabled).DimDisabled(false).FocusRing(false).Height(32).Width(100).Padding(0)
-		step := p.Step
-		if step <= 0 {
-			step = 1
-		}
-		slider.Step(step)
+		dragging, hovered := ui.NewSignal(false), ui.NewSignal(false)
+		slider = ui.SliderBase(value, p.Min, p.Max, ui.SliderOptions{Step: step}).Key("slider").Label(name).
+			Disabled(p.Disabled).DimDisabled(false).FocusRing(false).
+			OnPress(dragging.Set).OnHover(hovered.Set).
+			Style(s.Height(32), s.Width(100), s.Padding(0))
 		if !p.HideTooltip {
-			slider.Margin(32, 0, 0)
+			slider.Style(s.MarginTop(32))
 		}
 		if p.Disabled {
-			slider.Opacity(.5)
+			slider.Style(s.Opacity(.5))
 		}
-		fraction := float32((*value - p.Min) / (p.Max - p.Min))
-		fraction = min(max(fraction, 0), 1)
-		dragging := slider.Pressed()
-		a := ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1), Colors: true, Shadows: true}
+		anim := ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1)}, Colors: true, Shadow: true, Pose: true})
 		slider.Children(func() {
-			fill := "background-tertiary-default"
-			if slider.Hovered() {
-				fill = "background-tertiary-hover"
-			}
-			ui.Box(c.Key("track")).Absolute().Left(0).Right(0).Top(13).Height(6).Radius(3).Background(k.Color(fill)).InsetShadow(0, 1, 1, 0, k.Color("slider-track-shadow")).Transition(a).AccessHidden(true)
-			ui.Box(c.Key("selected")).Absolute().Left(0).Top(13).WidthPercent(fraction*100).Height(6).Radius(3).
-				Gradient(k.Color("accent-500"), k.Color("accent-600"), 90).InsetShadow(0, 1, 0, 0, k.Color("slider-highlight")).Shadow(0, 1, 2, 0, k.Color("slider-accent-shadow")).AccessHidden(true)
-			thumb := ui.Box(c.Key("thumb")).Absolute().LeftPercent(fraction*100).Top(6).Translate(-10, 0).Size(20, 20).Radius(10).Center().
-				Background(k.Color("control-indicator-background")).Border(1, k.Color("border-button-default")).
-				AccessHidden(true)
-			if !dragging {
-				thumb.Shadow(0, 2, 4, 0, k.Color("slider-thumb-shadow")).InsetShadow(0, 1, 0, 0, k.Color("slider-thumb-highlight"))
-			}
-			scale := float32(1)
-			if thumb.Hovered() && !p.Disabled {
-				scale = 1.05
-				thumb.Border(1, k.Color("border-button-hover"))
-			}
-			if dragging && !p.Disabled {
-				scale = 1.1
-				thumb.Border(1, k.Color("accent-500")).Shadow(0, 3, 8, 0, k.Color("accent-600").Alpha(.22))
-			}
-			if p.Disabled {
-				scale = 1
-			}
-			thumb.AnimatePose(ui.Pose{Scale: scale, X: -10}, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.CubicBezier(.25, .1, .25, 1)})
-			if slider.FocusVisible() {
-				thumb.Draw(func(pt *ui.Painter, r ui.Rect) { pt.FocusRing(r, [4]float32{10, 10, 10, 10}) })
-			}
-			thumb.Children(func() {
-				from, to := k.Color("accent-500"), k.Color("accent-600")
-				if dragging || slider.Focused() {
-					from = sourceBrightness(from, 1.1)
-					to = sourceBrightness(to, 1.1)
-				}
-				ui.Box(c.Key("dot")).Size(8, 8).Radius(4).Gradient(from, to, 180).InsetShadow(0, 1, 0, 0, k.Color("slider-highlight"))
-				if !p.HideTooltip {
-					text := fmt.Sprintf("%g", *value)
-					if p.FormatValue != nil {
-						text = p.FormatValue(*value)
+			ui.Box().Key("track").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(13), s.Height(6), s.Radius(3),
+				s.Background(func() s.Color {
+					if hovered.Get() {
+						return k.Color("background-tertiary-hover")
 					}
-					bubble := ui.Box(c.Key("bubble")).Absolute().Bottom(29).LeftPercent(50).TranslatePercent(-50, 0).Height(28).MinWidth(32).PaddingX(8).Radius(8).Border(1, k.Color("border-button-default")).Background(k.Color("background-primary-default")).Center().AccessHidden(true)
-					shadow := "xs"
-					if dragging || slider.Focused() {
-						bubble.TranslatePercent(-50, 0).Translate(0, -2)
-						shadow = "dropdown"
-					}
-					k.shadows(bubble, shadow)
-					bubble.Children(func() {
-						k.Text(c.Key("value"), text, "caption-1-medium").SingleLine()
-						ui.Box(c.Key("arrow")).Absolute().Bottom(-4.5).LeftPercent(50).TranslatePercent(-50, 0).Rotate(45).Size(8, 8).Background(k.Color("background-primary-default")).Border(1, k.Color("border-button-default")).BorderWidth(0, 1, 1, 0)
-					})
+					return k.Color("background-tertiary-default")
+				}),
+				s.Shadow(s.BoxShadow{Y: 1, Blur: 1, Color: k.Color("slider-track-shadow"), Inset: true}), anim).AccessHidden(true)
+			ui.Box().Key("selected").Style(s.Position(s.Absolute), s.Left(0), s.Top(13), s.Width(fraction), s.Height(6), s.Radius(3),
+				gradient(k.Color("accent-500"), k.Color("accent-600"), 90),
+				s.Shadow(s.BoxShadow{Y: 1, Color: k.Color("slider-highlight"), Inset: true}, s.BoxShadow{Y: 1, Blur: 2, Color: k.Color("slider-accent-shadow")})).AccessHidden(true)
+			thumb := ui.Box().Key("thumb").Style(s.Position(s.Absolute), s.Left(fraction), s.Top(6), s.Translate(-10, 0), controlSize(20, 20),
+				s.Radius(10), s.Align(s.Center), s.Justify(s.Center), s.Background(k.Color("control-indicator-background")), border(1, k.Color("border-button-default")), anim,
+				s.Shadow(s.BoxShadow{Y: 2, Blur: 4, Color: k.Color("slider-thumb-shadow")}, s.BoxShadow{Y: 1, Color: k.Color("slider-thumb-highlight"), Inset: true})).AccessHidden(true)
+			if !p.Disabled {
+				thumb.Style(s.Hover(s.Scale(1.05), s.BorderColor(k.Color("border-button-hover"))),
+					s.Dynamic(func() s.Attr {
+						if dragging.Get() {
+							return s.Of(s.Scale(1.1), s.BorderColor(k.Color("accent-500")), s.Shadow(s.BoxShadow{Y: 3, Blur: 8, Color: k.Color("accent-600").Alpha(.22)}))
+						}
+						return s.Of()
+					}))
+			}
+			thumb.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				if slider.FocusVisible() {
+					pt.FocusRing(r, 10)
 				}
 			})
+			ui.Effect(func() { slider.FocusVisible(); thumb.Repaint() })
+			thumb.Children(func() { k.sliderThumbContents(dragging, &slider, p, value) })
 		})
 	})
 	return slider
 }
 
-// sourceBrightness implements the source brightness-110 sRGB channel filter.
-func sourceBrightness(c ui.Color, scale float32) ui.Color {
-	c.R = uint8(min(float32(c.R)*scale+0.5, 255))
-	c.G = uint8(min(float32(c.G)*scale+0.5, 255))
-	c.B = uint8(min(float32(c.B)*scale+0.5, 255))
-	return c
+func (k Kit) sliderThumbContents(dragging *ui.Signal[bool], slider *ui.Element, p SliderProps, value *ui.Signal[float64]) {
+	ui.Box().Key("dot").Style(controlSize(8, 8), s.Radius(4),
+		s.Dynamic(func() s.Attr {
+			from, to := k.Color("accent-500"), k.Color("accent-600")
+			if dragging.Get() || slider.Focused() {
+				from, to = sourceBrightness(from, 1.1), sourceBrightness(to, 1.1)
+			}
+			return gradient(from, to, 180)
+		}), s.Shadow(s.BoxShadow{Y: 1, Color: k.Color("slider-highlight"), Inset: true}))
+	if !p.HideTooltip {
+		k.sliderTooltip(value, p.FormatValue, func() bool { return dragging.Get() || slider.Focused() })
+	}
+}
+
+func (k Kit) sliderTooltip(value *ui.Signal[float64], format func(float64) string, active func() bool) {
+	bubble := ui.Box().Key("bubble").Style(s.Position(s.Absolute), s.Bottom(29), s.Left(s.Percent(50)),
+		s.TranslatePercent(-50, 0), s.Height(28), s.MinWidth(32), s.PaddingX(8), s.Radius(8), border(1, k.Color("border-button-default")),
+		s.Background(k.Color("background-primary-default")), s.Align(s.Center), s.Justify(s.Center),
+		s.Dynamic(func() s.Attr {
+			if active() {
+				return s.Of(s.Y(-2), k.shadowStyle("dropdown"))
+			}
+			return k.shadowStyle("xs")
+		})).AccessHidden(true)
+	bubble.Children(func() {
+		ui.Text(func() string {
+			v := value.Get()
+			if format != nil {
+				return format(v)
+			}
+			return fmt.Sprintf("%g", v)
+		}).Key("value").Style(typeStyle("caption-1-medium"), s.NoWrap(true), s.Ellipsis("…"))
+		ui.Box().Key("arrow").Style(s.Position(s.Absolute), s.Bottom(-4.5), s.Left(s.Percent(50)), s.TranslatePercent(-50, 0),
+			s.Rotate(45), controlSize(8, 8), s.Background(k.Color("background-primary-default")),
+			s.BorderWidth(0, 1, 1, 0), s.BorderColor(k.Color("border-button-default")))
+	})
+}
+
+func sourceBrightness(c s.Color, scale float32) s.Color {
+	adjust := func(channel uint8) uint8 { return uint8(min(float32(channel)*scale+.5, 255)) }
+	return s.RGBA(adjust(c.R), adjust(c.G), adjust(c.B), float32(c.A)/255)
 }

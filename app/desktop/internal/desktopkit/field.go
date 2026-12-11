@@ -1,6 +1,7 @@
 package desktopkit
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -8,26 +9,45 @@ import (
 
 type TextFieldProps struct {
 	Label                         string
-	Value                         *string
+	Value                         *ui.Signal[string]
 	Placeholder                   string
 	MaxLength                     int
 	Password, AutoFocus, Disabled bool
 	Error                         string
+	OnEdit                        func(string)
+	OnSubmit, OnEscape            func()
 }
 
-// TextField preserves the native editor handle and its per-frame edit/submit events.
-func (k Kit) TextField(c *ui.Context, p TextFieldProps) FieldResult {
-	col := ui.Column(c).MinWidth(0)
+// TextField mounts a native editor and reports actions through callbacks.
+func (k Kit) TextField(p TextFieldProps) FieldResult {
 	value := p.Value
 	if value == nil {
-		value = ui.Local(col, "value", func() string { return "" })
+		value = ui.NewSignal("")
 	}
-	var in ui.Element
-	col.Children(func() {
-		in = k.native().Input(c.Key("input"), value, boardui.InputProps{Label: p.Label, HideLabel: true, Placeholder: p.Placeholder, MaxLength: p.MaxLength, Password: p.Password, Disabled: p.Disabled, Error: p.Error})
+	var input ui.Element
+	container := ui.Column().Style(s.MinWidth(0)).Children(func() {
+		input = k.native().Input(value, boardui.InputProps{
+			Label: p.Label, HideLabel: true, Placeholder: p.Placeholder,
+			MaxLength: p.MaxLength, Password: p.Password, Disabled: p.Disabled, Error: p.Error,
+			OnChange: notifyFieldEdit(value, p.OnEdit), OnSubmit: p.OnSubmit,
+		}).Key("input")
 	})
-	if p.AutoFocus {
-		in.AutoFocus()
+	bindFieldActions(input, p.AutoFocus, p.OnEscape)
+	return FieldResult{Element: container, Input: input}
+}
+
+func notifyFieldEdit(value *ui.Signal[string], onEdit func(string)) func() {
+	if onEdit == nil {
+		return nil
 	}
-	return FieldResult{Element: col, Input: in, Edited: in.Changed(), Submitted: in.Submitted(), Escaped: in.Focused() && in.Shortcut(0, ui.KeyEscape)}
+	return func() { onEdit(value.Peek()) }
+}
+
+func bindFieldActions(input ui.Element, autoFocus bool, onEscape func()) {
+	if autoFocus {
+		input.AutoFocus()
+	}
+	if onEscape != nil {
+		input.OnShortcut(0, ui.KeyEscape, onEscape)
+	}
 }

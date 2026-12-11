@@ -31,18 +31,19 @@ func scenarioStartupChrome(t *testing.T) {
 				props.OnRetry = func() { retried++ }
 				props.OnExport = func() { exported++ }
 				actions := windowchrome.Actions{Close: func() { closed++ }}
-				body := func(c *ui.Context) {
+				body := func() {
+					c := ui.Current()
 					k := desktopkit.For(c.Theme().Dark)
-					k.UiRoot(c, func() { renderPreparingView(c, k, st, props) })
+					k.UiRoot(func() { renderPreparingView(k, st, props) })
 				}
-				tt := ui.NewTester(func(c *ui.Context) {
+				tt := ui.NewTester(func() {
 					switch platform {
 					case "windows":
-						windowchrome.View(c, actions, "zh-CN", func() { body(c) })
+						windowchrome.View(actions, "zh-CN", func() { body() })
 					case "linux":
-						windowchrome.ViewWithLayout(c, actions, "zh-CN", []string{"close"}, nil, nil, func() { body(c) })
+						windowchrome.ViewWithLayout(actions, "zh-CN", []string{"close"}, nil, nil, func() { body() })
 					case "darwin":
-						windowchrome.NativeView(c, func() { body(c) })
+						windowchrome.NativeView(func() { body() })
 					}
 				}, 920, 600)
 				tt.SetTitleBar(ui.TitleBar{Height: 32, Left: 80})

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -87,9 +88,9 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		t.Fatal("operation refresh timed out")
 	}
 	k := desktopkit.Kit{}
-	tt := ui.NewTester(func(c *ui.Context) {
-		k.Apply(c)
-		d.renderDeliverySection(c, k, &entry{id: "history"}, false)
+	tt := ui.NewTester(func() {
+		k.Apply()
+		d.renderDeliverySection(k, &entry{id: "history"}, false)
 	}, 600, 400)
 	tt.Frame()
 	if !tt.HasText("明细") || tt.HasText("收起") || tt.HasText("重试") {
@@ -110,12 +111,14 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		t.Fatalf("offline device should use neutral presentation without a raw error tooltip, item=%+v", item)
 	}
 	d.devices[0].online = true
+	d.publishView()
 	tt.Frame()
 	if !tt.HasText("未送达") || tt.HasText("离线") || !tt.HasText("收起") {
 		t.Fatalf("reconnection should update the label and respect the open disclosure, texts=%v", tt.Texts())
 	}
 	original := target.Targets[0]
 	target.Targets[0].Error = &engine.Error{Code: engine.CodeSyncDisabled}
+	d.publishView()
 	tt.Frame()
 	if !tt.HasText("本机暂停同步，未发送") || tt.HasText("未送达") || tt.HasText("发送失败") {
 		t.Fatalf("local sync pause should explain why the item was not sent, texts=%v", tt.Texts())
@@ -148,10 +151,10 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		failed.Targets = []engine.TargetStatus{phone}
 		failureView := &viewState{language: d.language, devices: d.devices, live: &liveState{}}
 		failureView.live.applyOperations([]engine.Operation{failed})
-		transfer := ui.NewTester(func(c *ui.Context) {
-			k.Apply(c)
-			ui.Row(c).Padding(20).Children(func() {
-				failureView.sidebarTransferCenter(c.Key("transfer"), k, false)
+		transfer := ui.NewTester(func() {
+			k.Apply()
+			ui.Row().Style(s.Padding(20)).Children(func() {
+				failureView.sidebarTransferCenter(k, false)
 			})
 		}, 900, 600)
 		transfer.Frame()
@@ -183,9 +186,11 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 	t.Helper()
 	d.entries = []entry{{id: string(original.HistoryID), title: "unic-test.bin"}}
 	kit := desktopkit.Kit{}
-	view := ui.NewTester(func(c *ui.Context) {
-		kit.Apply(c)
-		ui.Row(c).Padding(20).Children(func() { d.sidebarTransferCenter(c.Key("transfer"), kit, false) })
+	view := ui.NewTester(func() {
+		kit.Apply()
+		ui.Row().Style(s.Padding(20)).Children(func() {
+			d.sidebarTransferCenter(kit, false)
+		})
 	}, 650, 600)
 	proof.Capture(t, view)
 	view.Frame()
@@ -220,6 +225,7 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 	independent.Targets = slices.Clone(retry.Targets)
 	independent.Targets[0].Progress = &engine.TransferProgress{BytesSent: 1 << 19, TotalBytes: 1 << 20}
 	d.live.applyOperations([]engine.Operation{retry, independent, original})
+	d.publishView()
 	view.Frame()
 	progress := d.collectTransferAggregate(false)
 	if len(progress.items) != 2 || progress.activeCount != 2 || progress.doneCount != 0 ||
@@ -249,6 +255,7 @@ func checkTransferCenterRetry(t *testing.T, d *viewState, original engine.Operat
 			t.Fatal("failed retry did not finish")
 		}
 	}
+	d.publishView()
 	view.Frame()
 	finished := d.collectTransferAggregate(false)
 	if len(finished.items) != 2 || finished.activeCount != 1 || finished.failedCount != 1 ||

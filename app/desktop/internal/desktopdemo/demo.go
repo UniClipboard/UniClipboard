@@ -110,6 +110,7 @@ func openDemoWindow(screen *desktopui.Desktop, panel *desktopui.ProcessPanel, op
 	var win *mygo.Window
 	if runtime.GOOS == "linux" {
 		actions := windowchrome.Actions{
+			Window:   func() *mygo.Window { return win },
 			Minimize: func() { win.Minimize() },
 			ToggleMaximize: func() {
 				if win.IsMaximized() {
@@ -123,22 +124,22 @@ func openDemoWindow(screen *desktopui.Desktop, panel *desktopui.ProcessPanel, op
 			Close:       func() { win.Close() },
 		}
 		caps := windowchrome.DetectCurrentSessionCaps(false)
-		var leading, trailing func(*ui.Context)
+		var leading, trailing func()
 		if len(caps.StartButtons) > 0 {
 			sb := slices.Clone(caps.StartButtons)
-			leading = func(c *ui.Context) {
-				windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", sb)
+			leading = func() {
+				windowchrome.ControlsForSide(windowchrome.ControlsLeading, actions, "zh-CN", sb)
 			}
 		}
 		if len(caps.EndButtons) > 0 {
 			eb := slices.Clone(caps.EndButtons)
-			trailing = func(c *ui.Context) {
-				windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", eb)
+			trailing = func() {
+				windowchrome.ControlsForSide(windowchrome.ControlsTrailing, actions, "zh-CN", eb)
 			}
 		}
 		screen.SetWindowToolbar(false, trailing)
-		screen.SetWindowChrome(leading, windowchrome.SideControlsWidth(caps.StartButtons), windowchrome.SideControlsWidth(caps.EndButtons), func(c *ui.Context, root ui.Element, scale float32, dark bool) {
-			windowchrome.DecorateWindowRoot(win, false, c, root, scale, dark)
+		screen.SetWindowChrome(leading, windowchrome.SideControlsWidth(caps.StartButtons), windowchrome.SideControlsWidth(caps.EndButtons), func(root ui.Element, scale float32, dark bool) {
+			windowchrome.DecorateWindowRoot(win, false, root, scale, dark)
 		})
 	}
 	systemFrame := runtime.GOOS != "darwin" && runtime.GOOS != "linux"

@@ -98,7 +98,7 @@ func scenarioQuickPanelScreenshots(t *testing.T) {
 				if p.previewID == "" && p.menu == "" {
 					t.Fatal("preview not ready")
 				}
-				satellite := ui.NewTesterWith(p.satellite, width, height, options)
+				satellite := ui.NewTesterWith(p.satellite, float32(width), float32(height), options)
 				proof.Capture(t, satellite)
 				satellite.SetScale(scale)
 				satellite.Advance(160 * time.Millisecond)

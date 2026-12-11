@@ -101,7 +101,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 			} {
 				desk.d.selected = tc.id
 				desk.d.list.Select(tc.id)
-				tt := ui.NewTesterWith(desk.d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
+				tt := ui.NewTesterWith(desk.View, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				if !tt.HasText(tc.wantText) {
 					t.Fatalf("layout=%s theme=%s id=%s: expected text %q", layout, theme, tc.id, tc.wantText)
 				}
@@ -117,6 +117,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 						_ = f.Close()
 					}
 				}
+				tt.Close()
 			}
 		}
 	}

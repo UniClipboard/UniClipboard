@@ -6,9 +6,11 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/internal/v1migration"
 )
 
 type journeyStepState int
@@ -32,119 +34,156 @@ type migVisualState struct {
 	lastStg  string
 }
 
-func renderMigration(c *ui.Context, k desktopkit.Kit, m Model, fields *Fields, a Actions, tr func(string) string, compact bool, topBand float32) {
+func renderMigration(k desktopkit.Kit, read func() Model, fields *Fields, a Actions, tr func(string) string, compact bool, topBand float32, st *migVisualState) {
+	c := ui.Current()
 	p := paletteFor(k)
 	pal := welcomePalette(k.Dark)
-	now := time.Now()
-	reduced := c.Preferences().ReduceMotion
-	steps := journeyStepsFor(m, tr)
 
-	root := ui.Box(c.Key("mig-pixel-root")).Fill().Clip()
-	st := ui.Local(root, "setupui.migVisual", func() migVisualState {
-		return migVisualState{originAt: now, stageAt: now, lastStg: m.Stage}
+	root := ui.Box().Key("mig-pixel-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip))
+	var pointer ui.Point
+	var hovered bool
+	root.OnPointerMove(func(x, y float32) {
+		pointer, hovered = ui.Point{X: x, Y: y}, true
+		root.Repaint()
+	}).OnHover(func(in bool) {
+		hovered = in
+		root.Repaint()
 	})
-	if st.originAt.IsZero() {
-		st.originAt = now
-		st.stageAt = now
-	}
-	if st.lastStg != m.Stage {
-		st.lastStg = m.Stage
-		st.stageAt = now
-	}
-
-	if !reduced && (m.Stage == "credentials" || m.Stage == "import" || m.Stage == "verify" || m.Stage == "stopping") {
-		c.After(33 * time.Millisecond)
-	}
-
-	px, py, hovered := root.PointerPosition()
-	pointer := ui.Point{X: px, Y: py}
-
+	stage := func() string { return read().Stage }
+	ui.Watch(stage, func(next, _ string) {
+		now := c.Now()
+		if st.originAt.IsZero() {
+			st.originAt = now
+		}
+		if st.lastStg != next {
+			st.lastStg, st.stageAt = next, now
+		}
+		root.Repaint()
+	})
 	root.Draw(func(pt *ui.Painter, rc ui.Rect) {
+		m := read()
 		drawMigrationMatrix(pt, rc, st, m, pal, pointer, hovered)
+		if !pt.Preferences().ReduceMotion {
+			switch m.Stage {
+			case "credentials", "import", "verify", "stopping":
+				pt.RepaintNext()
+			}
+		}
 	})
 
 	root.Children(func() {
 		dragH := max(topBand, float32(40))
-		drag := ui.Row(c.Key("mig-top-band")).Absolute().Top(0).Left(0).Right(0).Height(dragH)
+		drag := ui.Row().Key("mig-top-band").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(dragH))
 		if topBand > 0 {
 			drag.DragWindow()
 		}
 
 		topPad := max(topBand+12, float32(48))
-		if compact {
-			renderMigrationCompact(c, k, p, pal, m, fields, a, steps, tr, topPad)
-			return
+		type presentation struct {
+			stage, source, message string
+			detecting, entering    bool
+			report                 v1migration.Report
+			stopStage              string
 		}
-		renderMigrationSplit(c, k, p, pal, m, fields, a, steps, tr, topPad)
+		ui.DynamicOn(func() presentation {
+			m := read()
+			stopStage := ""
+			if m.Stage == "stopping" {
+				stopStage = m.Progress.Stage
+			}
+			return presentation{m.Stage, m.Source, m.Error, m.Detecting, m.Entering, m.Report, stopStage}
+		}, func(v presentation) {
+			m := Model{
+				Stage: v.stage, Source: v.source, Error: v.message, Detecting: v.detecting, Entering: v.entering,
+				Report: v.report, Progress: v1migration.Progress{Stage: v.stopStage},
+			}
+			steps := journeyStepsFor(m, tr)
+			if compact {
+				renderMigrationCompact(k, p, pal, m, fields, a, steps, tr, topPad, read)
+			} else {
+				renderMigrationSplit(k, p, pal, m, fields, a, steps, tr, topPad, read)
+			}
+		})
 	})
 }
 
-func renderMigrationSplit(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, steps []journeyStep, tr func(string) string, topPad float32) {
-	ui.Row(c.Key("mig-split")).Fill().Children(func() {
-		renderMigLeftRail(c, k, p, pal, m, steps, tr, topPad)
-		ui.Box(c).Width(1).FillHeight().Background(pal.border).Shrink(0).AccessHidden(true)
-		renderMigStatusPane(c, k, p, pal, m, fields, a, tr, false, topPad)
+func renderMigrationSplit(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, steps []journeyStep, tr func(string) string, topPad float32, read func() Model) {
+	ui.Row().Key("mig-split").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		renderMigLeftRail(k, p, pal, m, steps, tr, topPad)
+
+		ui.Box().Style(style.Width(1), style.Height(style.Fill), style.Background(pal.border), style.NoShrink(true)).AccessHidden(true)
+		renderMigStatusPane(k, p, pal, m, fields, a, tr, false, topPad, read)
 	})
 }
 
-func renderMigrationCompact(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, steps []journeyStep, tr func(string) string, topPad float32) {
-	ui.Column(c.Key("mig-compact")).Fill().Children(func() {
-		renderMigCompactRail(c, p, pal, m, steps, topPad)
-		ui.Box(c).FillWidth().Height(1).Background(pal.border).Shrink(0).AccessHidden(true)
-		renderMigStatusPane(c, k, p, pal, m, fields, a, tr, true, 16)
+func renderMigrationCompact(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, steps []journeyStep, tr func(string) string, topPad float32, read func() Model) {
+	ui.Column().Key("mig-compact").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+		renderMigCompactRail(p, pal, m, steps, topPad)
+
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(pal.border), style.NoShrink(true)).AccessHidden(true)
+		renderMigStatusPane(k, p, pal, m, fields, a, tr, true, 16, read)
 	})
 }
 
-func renderMigLeftRail(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, steps []journeyStep, tr func(string) string, topPad float32) {
+func renderMigLeftRail(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, steps []journeyStep, tr func(string) string, topPad float32) {
 	accent := migrationAccent(m, pal)
 	railBg := pal.glass
-	ui.Column(c.Key("mig-left-rail")).Width(272).FillHeight().Shrink(0).
-		Padding(topPad, 24, 24, 24).Background(railBg).Gap(24).Children(func() {
+
+	ui.Column().Key("mig-left-rail").Style(style.Width(272), style.Height(style.Fill), style.NoShrink(true), style.Padding(topPad, 24, 24, 24), style.Background(railBg), style.Gap(24)).Children(func() {
 		// Sidebar title header.
-		ui.Column(c.Key("mig-rail-head")).Gap(8).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(7).Children(func() {
-				ui.Box(c).Width(5).Height(13).Radius(1).Background(accent.rgba(1)).AccessHidden(true)
-				ui.Text(c, "V1 → V2 · MIGRATION").Font("monospace").FontSize(10.5).TextColor(accent.rgba(0.95))
+		ui.Column().Key("mig-rail-head").Style(style.Gap(8)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(7)).Children(func() {
+
+				ui.Box().Style(style.Width(5), style.Height(13), style.Radius(1), style.Background(accent.rgba(1))).AccessHidden(true)
+
+				ui.Text("V1 → V2 · MIGRATION").Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(accent.rgba(0.95)))
 			})
-			k.Text(c.Key("mig-rail-title"), tr("从 v1 迁移历史"), desktopkit.TextProps{Role: desktopkit.RoleTitle}).
-				FontSize(20).TextColor(k.Color("text-primary"))
+
+			k.Text(tr("从 v1 迁移历史"), desktopkit.TextProps{Role: desktopkit.RoleTitle}).Key("mig-rail-title").
+				Style(style.FontSize(20)).Style(style.TextColor(k.Color("text-primary")))
 		})
 
 		// Vertical step list with pixel connector lines.
-		ui.Column(c.Key("mig-rail-steps")).FillWidth().Gap(0).Children(func() {
+		ui.Column().Key("mig-rail-steps").Style(style.Width(style.Fill), style.Gap(0)).Children(func() {
 			for i, s := range steps {
-				renderMigRailStep(c, p, pal, accent, s, i, i == len(steps)-1, tr)
+				renderMigRailStep(p, pal, accent, s, i, i == len(steps)-1, tr)
 			}
 		})
 
-		ui.Spacer(c)
+		ui.Spacer()
 
 		// Subtle offline safety footer in rail.
-		ui.Row(c.Key("mig-rail-note")).FillWidth().Padding(10, 12).Radius(8).
-			Background(pal.glassHi).Border(1, pal.border).AlignItems(ui.Center).Gap(8).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(1.5).Background(pal.ok.rgba(0.90)).AccessHidden(true)
-			ui.Text(c, tr("迁移期间不会捕获剪贴板，也不会同步")).FontSize(11).TextColor(p.textMuted)
+
+		ui.Row().Key("mig-rail-note").Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(8), style.Background(pal.glassHi), style.BorderWidth(1), style.BorderColor(pal.border), style.Align(style.Center), style.Gap(8)).Children(func() {
+
+			ui.Box().Style(style.Width(6), style.Height(6), style.Radius(1.5), style.Background(pal.ok.rgba(0.90))).AccessHidden(true)
+
+			ui.Text(tr("迁移期间不会捕获剪贴板，也不会同步")).Style(style.FontSize(11), style.TextColor(p.textMuted))
 		})
 	})
 }
 
-func renderMigRailStep(c *ui.Context, p setupColors, pal welcomePixelPalette, accent welcomeRGB, s journeyStep, idx int, last bool, tr func(string) string) {
+func renderMigRailStep(p setupColors, pal welcomePixelPalette, accent welcomeRGB, s journeyStep, idx int, last bool, tr func(string) string) {
 	badgeBg, badgeBdr, badgeFg, titleFg, statusLabel := migStepAppearance(p, pal, accent, s.state, idx, tr)
-	rowBg := ui.RGBA(0, 0, 0, 0)
-	rowBdr := ui.RGBA(0, 0, 0, 0)
+	rowBg := style.RGBA(0, 0, 0, 0)
+	rowBdr := style.RGBA(0, 0, 0, 0)
 	if s.state == stepCurrent || s.state == stepWarning || s.state == stepError {
 		rowBg = pal.glassHi
 		rowBdr = badgeBdr
 	}
 
-	ui.Column(c.Key(fmt.Sprintf("rail-step-%d", idx))).FillWidth().Children(func() {
-		ui.Row(c).FillWidth().Padding(10, 12).Radius(9).Background(rowBg).Border(1, rowBdr).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Box(c).Size(24, 24).Radius(6).Background(badgeBg).Border(1, badgeBdr).Center().Shrink(0).Children(func() {
-				ui.Text(c, migStepGlyph(s.state, idx)).Font("monospace").FontSize(10.5).TextColor(badgeFg).AccessHidden(true)
+	ui.Column().Key(fmt.Sprintf("rail-step-%d", idx)).Style(style.Width(style.Fill)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(10, 12), style.Radius(9), style.Background(rowBg), style.BorderWidth(1), style.BorderColor(rowBdr), style.Align(style.Center), style.Gap(12)).Children(func() {
+
+			ui.Box().Style(style.Width(24), style.Height(24), style.Radius(6), style.Background(badgeBg), style.BorderWidth(1), style.BorderColor(badgeBdr), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+
+				ui.Text(migStepGlyph(s.state, idx)).Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(badgeFg)).AccessHidden(true)
 			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, s.name).FontSize(13).TextColor(titleFg).SingleLine()
-				ui.Text(c, statusLabel).Font("monospace").FontSize(10).TextColor(badgeFg).SingleLine()
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+
+				ui.Text(s.name).Style(style.FontSize(13), style.TextColor(titleFg), style.SingleLine(true))
+
+				ui.Text(statusLabel).Style(style.Font("monospace"), style.FontSize(10), style.TextColor(badgeFg), style.SingleLine(true))
 			})
 		})
 		if !last {
@@ -152,17 +191,18 @@ func renderMigRailStep(c *ui.Context, p setupColors, pal welcomePixelPalette, ac
 			if s.state == stepDone {
 				lineCol = pal.ok.rgba(0.55)
 			}
-			ui.Row(c).Height(14).Padding(0, 0, 0, 23).Children(func() {
-				ui.Box(c).Width(2).FillHeight().Background(lineCol).AccessHidden(true)
+			ui.Row().Style(style.Height(14), style.Padding(0, 0, 0, 23)).Children(func() {
+
+				ui.Box().Style(style.Width(2), style.Height(style.Fill), style.Background(lineCol)).AccessHidden(true)
 			})
 		}
 	})
 }
 
-func renderMigCompactRail(c *ui.Context, p setupColors, pal welcomePixelPalette, m Model, steps []journeyStep, topPad float32) {
+func renderMigCompactRail(p setupColors, pal welcomePixelPalette, m Model, steps []journeyStep, topPad float32) {
 	accent := migrationAccent(m, pal)
-	ui.Row(c.Key("mig-compact-rail")).FillWidth().Padding(topPad, 18, 12, 18).
-		Background(pal.glass).Gap(6).AlignItems(ui.Center).Children(func() {
+
+	ui.Row().Key("mig-compact-rail").Style(style.Width(style.Fill), style.Padding(topPad, 18, 12, 18), style.Background(pal.glass), style.Gap(6), style.Align(style.Center)).Children(func() {
 		for i, s := range steps {
 			bg, bdr, fg := pal.glassHi, pal.border, p.textMuted
 			switch s.state {
@@ -175,10 +215,12 @@ func renderMigCompactRail(c *ui.Context, p setupColors, pal welcomePixelPalette,
 			case stepError:
 				bg, bdr, fg = p.errBg, p.errEdge, p.errFg
 			}
-			ui.Row(c.Key(fmt.Sprintf("cstep-%d", i))).Grow(1).Height(28).PaddingX(8).Radius(6).
-				Background(bg).Border(1, bdr).AlignItems(ui.Center).Justify(ui.Center).Gap(5).Children(func() {
-				ui.Box(c).Size(5, 5).Radius(1).Background(fg).AccessHidden(true)
-				ui.Text(c, s.name).FontSize(11).TextColor(fg).SingleLine()
+
+			ui.Row().Key(fmt.Sprintf("cstep-%d", i)).Style(style.Grow(1), style.Height(28), style.Padding(0, 8, 0, 8), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(bdr), style.Align(style.Center), style.Justify(style.Center), style.Gap(5)).Children(func() {
+
+				ui.Box().Style(style.Width(5), style.Height(5), style.Radius(1), style.Background(fg)).AccessHidden(true)
+
+				ui.Text(s.name).Style(style.FontSize(11), style.TextColor(fg), style.SingleLine(true))
 			})
 		}
 	})
@@ -195,7 +237,7 @@ func migStepGlyph(state journeyStepState, idx int) string {
 	}
 }
 
-func migStepAppearance(p setupColors, pal welcomePixelPalette, accent welcomeRGB, state journeyStepState, _ int, tr func(string) string) (bg, bdr, fg, titleFg ui.Color, status string) {
+func migStepAppearance(p setupColors, pal welcomePixelPalette, accent welcomeRGB, state journeyStepState, _ int, tr func(string) string) (bg, bdr, fg, titleFg style.Color, status string) {
 	switch state {
 	case stepDone:
 		return pal.ok.rgba(0.16), pal.ok.rgba(0.42), pal.ok.rgba(0.95), pal.catFg.rgba(0.90), tr("已完成")
@@ -210,7 +252,7 @@ func migStepAppearance(p setupColors, pal welcomePixelPalette, accent welcomeRGB
 	}
 }
 
-func renderMigStatusPane(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, tr func(string) string, compact bool, topPad float32) {
+func renderMigStatusPane(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, tr func(string) string, compact bool, topPad float32, read func() Model) {
 	padX, padBot := float32(44), float32(28)
 	if compact {
 		padX, padBot = 20, 20
@@ -218,38 +260,41 @@ func renderMigStatusPane(c *ui.Context, k desktopkit.Kit, p setupColors, pal wel
 	accent := migrationAccent(m, pal)
 	title := migrationStatusTitle(m, tr)
 
-	ui.Column(c.Key("mig-status-pane")).Grow(1).MinWidth(0).FillHeight().
-		Padding(topPad, padX, padBot, padX).Gap(20).Children(func() {
+	ui.Column().Key("mig-status-pane").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Padding(topPad, padX, padBot, padX), style.Gap(20)).Children(func() {
 		// Current status header.
-		ui.Column(c.Key("mig-status-head")).FillWidth().Gap(6).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Box(c).Size(6, 6).Radius(1.5).Background(accent.rgba(1)).AccessHidden(true)
-				ui.Text(c, migrationStageBadge(m.Stage)).Font("monospace").FontSize(10.5).TextColor(accent.rgba(0.95))
+		ui.Column().Key("mig-status-head").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+			ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+
+				ui.Box().Style(style.Width(6), style.Height(6), style.Radius(1.5), style.Background(accent.rgba(1))).AccessHidden(true)
+
+				ui.Text(migrationStageBadge(m.Stage)).Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(accent.rgba(0.95)))
 			})
-			k.Text(c.Key("mig-status-title"), title, desktopkit.TextProps{Role: desktopkit.RoleTitle}).
-				FontSize(26).TextColor(k.Color("text-primary"))
+
+			k.Text(title, desktopkit.TextProps{Role: desktopkit.RoleTitle}).Key("mig-status-title").
+				Style(style.FontSize(26)).Style(style.TextColor(k.Color("text-primary")))
 		})
 
 		// Current status body.
-		ui.Column(c.Key("mig-status-body")).Grow(1).FillWidth().Justify(ui.Center).Gap(18).Children(func() {
+		ui.Column().Key("mig-status-body").Style(style.Grow(1), style.Width(style.Fill), style.Justify(style.Center), style.Gap(18)).Children(func() {
 			switch m.Stage {
 			case "confirm", "invalid", "conflict":
-				renderMigConfirmBody(c, k, p, pal, m, a, tr, compact)
+				renderMigConfirmBody(k, p, pal, m, a, tr, compact)
 			case "password":
-				renderMigPasswordBody(c, k, p, pal, m, fields, a, tr)
+				renderMigPasswordBody(k, p, pal, m, fields, a, tr)
 			case "credentials", "import", "verify", "stopping":
-				renderMigProgressBody(c, k, p, pal, m, tr)
+				renderMigProgressBody(k, p, pal, m, tr, func() v1migration.Progress { return read().Progress })
 			default:
-				renderMigReportBody(c, k, p, pal, m, tr, compact)
+				renderMigReportBody(k, p, pal, m, tr, compact)
 			}
 		})
 
 		// Direct status action bar (no wizard pagination).
-		ui.Box(c).FillWidth().Height(1).Background(pal.border).Shrink(0).AccessHidden(true)
-		ui.Row(c.Key("mig-action-bar")).FillWidth().Padding(2, 0, 0, 0).AlignItems(ui.Center).Gap(10).Children(func() {
-			renderMigActionsLeft(c, k, p, m, a, tr)
-			ui.Spacer(c)
-			renderMigActionsRight(c, k, m, fields, a, tr)
+
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(pal.border), style.NoShrink(true)).AccessHidden(true)
+		ui.Row().Key("mig-action-bar").Style(style.Width(style.Fill), style.Padding(2, 0, 0, 0), style.Align(style.Center), style.Gap(10)).Children(func() {
+			renderMigActionsLeft(k, p, m, a, tr)
+			ui.Spacer()
+			renderMigActionsRight(k, m, fields, a, tr)
 		})
 	})
 }
@@ -451,102 +496,129 @@ func journeyStepsFor(m Model, tr func(string) string) []journeyStep {
 	return d
 }
 
-func renderMigConfirmBody(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, a Actions, tr func(string) string, compact bool) {
+func renderMigConfirmBody(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, a Actions, tr func(string) string, compact bool) {
 	if m.Error != "" {
-		renderMigAlert(c.Key("mig-err"), p, tr(m.Error))
+
+		renderMigAlert(p, tr(m.Error))
 	}
 
 	srcPath := m.Source
 	if srcPath == "" {
 		srcPath = tr("未选择目录")
 	}
-	ui.Row(c.Key("mig-source-strip")).FillWidth().Padding(14, 18).Radius(11).
-		Background(pal.glassHi).Border(1.2, pal.borderHi).AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Box(c).Size(8, 8).Radius(2).Background(pal.accent.rgba(0.95)).AccessHidden(true)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			ui.Text(c, tr("v1 数据目录")).Font("monospace").FontSize(10.5).TextColor(p.textMuted)
-			ui.Text(c.Key("mig-source-path"), srcPath).Font("monospace").FontSize(13).TextColor(pal.catFg.rgba(0.96)).SingleLine()
+
+	ui.Row().Key("mig-source-strip").Style(style.Width(style.Fill), style.Padding(14, 18), style.Radius(11), style.Background(pal.glassHi), style.BorderWidth(1.2), style.BorderColor(pal.borderHi), style.Align(style.Center), style.Gap(12)).Children(func() {
+
+		ui.Box().Style(style.Width(8), style.Height(8), style.Radius(2), style.Background(pal.accent.rgba(0.95))).AccessHidden(true)
+		ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+
+			ui.Text(tr("v1 数据目录")).Style(style.Font("monospace"), style.FontSize(10.5), style.TextColor(p.textMuted))
+
+			ui.Text(srcPath).Key("mig-source-path").Style(style.Font("monospace"), style.FontSize(13), style.TextColor(pal.catFg.rgba(0.96)), style.SingleLine(true))
 		})
-		actionButton(c, k, "pick-dir", tr("选择其他目录"), desktopkit.Standard, desktopkit.SizeSmall, "", m.Detecting || m.Entering, false, a.Pick)
+		actionButton(k, "pick-dir", tr("选择其他目录"), desktopkit.Standard, desktopkit.SizeSmall, m.Detecting || m.Entering, false, a.Pick)
 	})
 
 	scopeGap := float32(22)
 	if compact {
 		scopeGap = 12
 	}
-	ui.Column(c.Key("mig-scope-col")).FillWidth().Gap(scopeGap).Children(func() {
-		ui.Column(c.Key("scope-in")).FillWidth().Gap(10).Children(func() {
-			ui.Text(c, "INCLUDE · "+tr("将导入")).Font("monospace").FontSize(11).TextColor(pal.ok.rgba(0.95))
-			ui.Row(c).Wrap().Gap(8).Children(func() {
+	ui.Column().Key("mig-scope-col").Style(style.Width(style.Fill), style.Gap(scopeGap)).Children(func() {
+		ui.Column().Key("scope-in").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+
+			ui.Text("INCLUDE · "+tr("将导入")).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(pal.ok.rgba(0.95)))
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, lbl := range []string{tr("历史记录"), tr("收藏"), tr("兼容的设置")} {
-					renderMigScopePill(c.Key("in-"+lbl), pal, pal.ok, lbl)
+
+					renderMigScopePill(pal, pal.ok, lbl)
 				}
 			})
 		})
-		ui.Column(c.Key("scope-out")).FillWidth().Gap(10).Children(func() {
-			ui.Text(c, "EXCLUDE · "+tr("不迁移")).Font("monospace").FontSize(11).TextColor(p.textMuted)
-			ui.Row(c).Wrap().Gap(8).Children(func() {
+		ui.Column().Key("scope-out").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+
+			ui.Text("EXCLUDE · "+tr("不迁移")).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(p.textMuted))
+			ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
 				for _, lbl := range []string{tr("设备身份"), tr("其他设备需升级到 v2 后重新配对")} {
-					renderMigScopePill(c.Key("out-"+lbl), pal, pal.base, lbl)
+
+					renderMigScopePill(pal, pal.base, lbl)
 				}
 			})
 		})
 	})
 }
 
-func renderMigScopePill(c *ui.Context, pal welcomePixelPalette, col welcomeRGB, label string) {
-	ui.Row(c).Height(32).PaddingX(12).Radius(8).Background(pal.glass).Border(1, col.rgba(0.32)).AlignItems(ui.Center).Gap(7).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(1.5).Background(col.rgba(0.90)).AccessHidden(true)
-		ui.Text(c, label).FontSize(12.5).TextColor(pal.catFg.rgba(0.94)).NoWrap()
+func renderMigScopePill(pal welcomePixelPalette, col welcomeRGB, label string) {
+
+	ui.Row().Style(style.Height(32), style.Padding(0, 12, 0, 12), style.Radius(8), style.Background(pal.glass), style.BorderWidth(1), style.BorderColor(col.rgba(0.32)), style.Align(style.Center), style.Gap(7)).Children(func() {
+
+		ui.Box().Style(style.Width(6), style.Height(6), style.Radius(1.5), style.Background(col.rgba(0.90))).AccessHidden(true)
+
+		ui.Text(label).Style(style.FontSize(12.5), style.TextColor(pal.catFg.rgba(0.94)), style.NoWrap(true))
 	})
 }
 
-func renderMigPasswordBody(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, tr func(string) string) {
-	ui.Column(c.Key("mig-pass-wrap")).FillWidth().MaxWidth(520).Gap(14).Children(func() {
+func renderMigPasswordBody(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, fields *Fields, a Actions, tr func(string) string) {
+	ui.Column().Key("mig-pass-wrap").Style(style.Width(style.Fill), style.MaxWidth(520), style.Gap(14)).Children(func() {
 		if m.Error != "" {
-			renderMigAlert(c.Key("pass-err"), p, tr(m.Error))
+
+			renderMigAlert(p, tr(m.Error))
 		}
-		ui.Column(c.Key("pass-card")).FillWidth().Padding(18, 20).Radius(12).
-			Background(pal.glassHi).Border(1.2, pal.warn.rgba(0.50)).Gap(12).Children(func() {
-			ui.Text(c, "PASSPHRASE · "+tr("输入 v1 加密口令")).Font("monospace").FontSize(11).TextColor(pal.warn.rgba(0.98))
-			field := k.FormField(c.Key("passphrase"), desktopkit.FormFieldProps{
-				Label:      tr("v1 口令"),
-				Value:      &fields.Passphrase,
+
+		ui.Column().Key("pass-card").Style(style.Width(style.Fill), style.Padding(18, 20), style.Radius(12), style.Background(pal.glassHi), style.BorderWidth(1.2), style.BorderColor(pal.warn.rgba(0.50)), style.Gap(12)).Children(func() {
+
+			ui.Text("PASSPHRASE · "+tr("输入 v1 加密口令")).Style(style.Font("monospace"), style.FontSize(11), style.TextColor(pal.warn.rgba(0.98)))
+
+			field := k.FormField(desktopkit.FormFieldProps{
+				Label:  tr("v1 口令"),
+				Value:  fields.editor,
+				OnEdit: func(text string) { fields.Passphrase = text },
+				OnSubmit: func() {
+					if fields.Passphrase != "" && !m.Entering && a.Unlock != nil {
+						a.Unlock()
+					}
+				},
 				Password:   true,
 				RevealShow: tr("显示口令"),
 				RevealHide: tr("隐藏口令"),
 				AutoFocus:  true,
 			})
-			field.Element.FillWidth()
+			field.Element.Style(style.Width(style.Fill))
 			if field.Submitted && fields.Passphrase != "" && !m.Entering && a.Unlock != nil {
 				a.Unlock()
 			}
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				actionButton(c, k, "retry-cred", tr("重试系统凭据"), desktopkit.Link, desktopkit.SizeSmall, "", m.Entering, false, a.Start)
-				ui.Spacer(c)
-				ui.Text(c, "ENTER ↵").Font("monospace").FontSize(10).TextColor(p.textMuted)
+			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+				actionButton(k, "retry-cred", tr("重试系统凭据"), desktopkit.Link, desktopkit.SizeSmall, m.Entering, false, a.Start)
+				ui.Spacer()
+
+				ui.Text("ENTER ↵").Style(style.Font("monospace"), style.FontSize(10), style.TextColor(p.textMuted))
 			})
 		})
 	})
 }
 
-func renderMigProgressBody(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, tr func(string) string) {
+func renderMigProgressBody(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, tr func(string) string, progress func() v1migration.Progress) {
 	accent := migrationAccent(m, pal)
-	prog := float32(0.18)
-	countText := "…"
-	if m.Progress.Total > 0 {
-		prog = float32(m.Progress.Processed) / float32(m.Progress.Total)
-		countText = fmt.Sprintf("%d / %d", m.Progress.Processed, m.Progress.Total)
-	} else if m.Stage == "verify" {
-		prog = 0.85
-	}
 
-	ui.Column(c.Key("mig-prog-center")).FillWidth().AlignItems(ui.Start).Gap(16).Children(func() {
-		ui.Text(c.Key("mig-prog-num"), countText).Font("monospace").FontSize(40).TextColor(accent.rgba(0.98))
+	ui.Column().Key("mig-prog-center").Style(style.Width(style.Fill), style.Align(style.Start), style.Gap(16)).Children(func() {
 
-		ui.Box(c.Key("mig-px-bar")).FillWidth().MaxWidth(420).Height(18).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
+		ui.Text(func() string {
+			p := progress()
+			if p.Total > 0 {
+				return fmt.Sprintf("%d / %d", p.Processed, p.Total)
+			}
+			return "…"
+		}).Key("mig-prog-num").Style(style.Font("monospace"), style.FontSize(40), style.TextColor(accent.rgba(0.98)))
+
+		bar := ui.Box().Key("mig-px-bar").Style(style.Width(style.Fill), style.MaxWidth(420), style.Height(18)).AccessHidden(true).Draw(func(pt *ui.Painter, rc ui.Rect) {
+			progress := progress()
+			prog := float32(0.18)
+			if progress.Total > 0 {
+				prog = float32(progress.Processed) / float32(progress.Total)
+			} else if m.Stage == "verify" {
+				prog = 0.85
+			}
 			pt.Fill(rc, pal.glassHi, 6)
-			pt.Stroke(rc, pal.borderHi, 6, 1)
+			pt.Border(rc, pal.borderHi, 1, 6)
 			const cells = 24
 			gap := float32(3)
 			innerW := rc.W - 10
@@ -569,26 +641,32 @@ func renderMigProgressBody(c *ui.Context, k desktopkit.Kit, p setupColors, pal w
 			}
 		})
 
-		k.Text(c.Key("offline"), tr("迁移期间不会捕获剪贴板，也不会同步"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).
-			FontSize(12.5).TextColor(p.textSub)
+		ui.Watch(progress, func(_, _ v1migration.Progress) { bar.Repaint() })
+
+		k.Text(tr("迁移期间不会捕获剪贴板，也不会同步"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("offline").
+			Style(style.FontSize(12.5)).Style(style.TextColor(p.textSub))
 	})
 }
 
-func renderMigReportBody(c *ui.Context, k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, tr func(string) string, compact bool) {
+func renderMigReportBody(k desktopkit.Kit, p setupColors, pal welcomePixelPalette, m Model, tr func(string) string, compact bool) {
 	if m.Error != "" {
-		renderMigAlert(c.Key("rep-err"), p, tr(m.Error))
+
+		renderMigAlert(p, tr(m.Error))
 	}
 
 	numSize := float32(38)
 	if compact {
 		numSize = 26
 	}
-	ui.Row(c.Key("rep-metrics")).FillWidth().MaxWidth(560).AlignItems(ui.End).Children(func() {
-		renderBigMetric(c.Key("rep-imp"), strconv.Itoa(m.Report.Imported), tr("已导入"), pal.ok, p.textMuted, numSize)
-		ui.Spacer(c)
-		renderBigMetric(c.Key("rep-skip"), strconv.Itoa(m.Report.Skipped), tr("已跳过"), pal.accent, p.textMuted, numSize)
-		ui.Spacer(c)
-		renderBigMetric(c.Key("rep-ver"), strconv.Itoa(m.Report.Verified), tr("已校验"), pal.cyan, p.textMuted, numSize)
+	ui.Row().Key("rep-metrics").Style(style.Width(style.Fill), style.MaxWidth(560), style.Align(style.End)).Children(func() {
+
+		renderBigMetric(strconv.Itoa(m.Report.Imported), tr("已导入"), pal.ok, p.textMuted, numSize)
+		ui.Spacer()
+
+		renderBigMetric(strconv.Itoa(m.Report.Skipped), tr("已跳过"), pal.accent, p.textMuted, numSize)
+		ui.Spacer()
+
+		renderBigMetric(strconv.Itoa(m.Report.Verified), tr("已校验"), pal.cyan, p.textMuted, numSize)
 	})
 
 	type issueItem struct {
@@ -610,17 +688,20 @@ func renderMigReportBody(c *ui.Context, k desktopkit.Kit, p setupColors, pal wel
 			issues = append(issues, it)
 		}
 	}
+
 	if len(issues) > 0 {
-		ui.Row(c.Key("issue-strip")).FillWidth().Wrap().Gap(8).Children(func() {
+		ui.Row().Key("issue-strip").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8)).Children(func() {
 			for _, it := range issues {
 				bg, bdr, fg := p.warnBg, p.warnEdge, p.warnFg
 				if it.critical {
 					bg, bdr, fg = p.errBg, p.errEdge, p.errFg
 				}
-				ui.Row(c.Key(it.label)).Padding(6, 12).Radius(8).Gap(6).AlignItems(ui.Center).
-					Background(bg).Border(1, bdr).Children(func() {
-					ui.Text(c, strconv.Itoa(it.count)).Font("monospace").FontSize(13).TextColor(fg)
-					ui.Text(c, tr(it.label)).FontSize(12).TextColor(fg)
+
+				ui.Row().Key(it.label).Style(style.Padding(6, 12), style.Radius(8), style.Gap(6), style.Align(style.Center), style.Background(bg), style.BorderWidth(1), style.BorderColor(bdr)).Children(func() {
+
+					ui.Text(strconv.Itoa(it.count)).Style(style.Font("monospace"), style.FontSize(13), style.TextColor(fg))
+
+					ui.Text(tr(it.label)).Style(style.FontSize(12), style.TextColor(fg))
 				})
 			}
 		})
@@ -628,58 +709,63 @@ func renderMigReportBody(c *ui.Context, k desktopkit.Kit, p setupColors, pal wel
 	_ = k
 }
 
-func renderBigMetric(c *ui.Context, value, label string, col welcomeRGB, muted ui.Color, size float32) {
-	ui.Column(c).Gap(4).Children(func() {
-		ui.Text(c, value).Font("monospace").FontSize(size).TextColor(col.rgba(0.96)).NoWrap()
-		ui.Text(c, label).Font("monospace").FontSize(11.5).TextColor(muted).NoWrap()
+func renderBigMetric(value, label string, col welcomeRGB, muted style.Color, size float32) {
+	ui.Column().Style(style.Gap(4)).Children(func() {
+
+		ui.Text(value).Style(style.Font("monospace"), style.FontSize(size), style.TextColor(col.rgba(0.96)), style.NoWrap(true))
+		ui.Text(label).Style(style.Font("monospace"), style.FontSize(11.5), style.TextColor(muted), style.NoWrap(true))
 	})
 }
 
-func renderMigAlert(c *ui.Context, p setupColors, message string) {
-	ui.Row(c).FillWidth().Padding(10, 14).Radius(9).Background(p.errBg).Border(1, p.errEdge).
-		AlignItems(ui.Center).Gap(8).Role(ui.RoleAlert).Label(message).Children(func() {
-		ui.Box(c).Size(7, 7).Radius(1.5).Background(p.errFg).AccessHidden(true)
-		ui.Text(c, message).FontSize(12.5).TextColor(p.errFg)
+func renderMigAlert(p setupColors, message string) {
+
+	ui.Row().Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(9), style.Background(p.errBg), style.BorderWidth(1), style.BorderColor(p.errEdge), style.Align(style.Center), style.Gap(8)).Role(ui.RoleAlert).Label(message).Children(func() {
+
+		ui.Box().Style(style.Width(7), style.Height(7), style.Radius(1.5), style.Background(p.errFg)).AccessHidden(true)
+
+		ui.Text(message).Style(style.FontSize(12.5), style.TextColor(p.errFg))
 	})
 }
 
-func renderMigActionsLeft(c *ui.Context, k desktopkit.Kit, p setupColors, m Model, a Actions, tr func(string) string) {
+func renderMigActionsLeft(k desktopkit.Kit, p setupColors, m Model, a Actions, tr func(string) string) {
 	switch m.Stage {
 	case "confirm", "invalid", "password", "conflict":
-		actionButton(c, k, "skip", tr("暂不迁移"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, false, a.Enter)
+		actionButton(k, "skip", tr("暂不迁移"), desktopkit.Standard, desktopkit.SizeMedium, m.Entering, false, a.Enter)
 	case "partial":
-		actionButton(c, k, "retry", tr("重试迁移"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, false, a.Start)
+		actionButton(k, "retry", tr("重试迁移"), desktopkit.Standard, desktopkit.SizeMedium, m.Entering, false, a.Start)
 	case "cancelled":
-		actionButton(c, k, "enter", tr("不再迁移，进入应用"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
+		actionButton(k, "enter", tr("不再迁移，进入应用"), desktopkit.Standard, desktopkit.SizeMedium, m.Entering, m.Entering, a.Enter)
 	case "failed":
-		ui.Row(c.Key("fail-left")).Gap(8).Children(func() {
-			actionButton(c, k, "pick", tr("选择其他目录"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, false, a.Pick)
-			actionButton(c, k, "enter", tr("不再迁移，进入应用"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
+		ui.Row().Key("fail-left").Style(style.Gap(8)).Children(func() {
+			actionButton(k, "pick", tr("选择其他目录"), desktopkit.Standard, desktopkit.SizeMedium, m.Entering, false, a.Pick)
+			actionButton(k, "enter", tr("不再迁移，进入应用"), desktopkit.Standard, desktopkit.SizeMedium, m.Entering, m.Entering, a.Enter)
 		})
 	case "complete":
-		k.Text(c.Key("no-clip"), tr("不会自动应用导入内容到系统剪贴板"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).FontSize(11.5).TextColor(p.textMuted).SingleLine()
+
+		k.Text(tr("不会自动应用导入内容到系统剪贴板"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).Key("no-clip").Style(style.FontSize(11.5)).Style(style.TextColor(p.textMuted)).Style(style.SingleLine(true))
 	}
 }
 
-func renderMigActionsRight(c *ui.Context, k desktopkit.Kit, m Model, fields *Fields, a Actions, tr func(string) string) {
+func renderMigActionsRight(k desktopkit.Kit, m Model, fields *Fields, a Actions, tr func(string) string) {
 	switch m.Stage {
 	case "confirm", "invalid":
-		actionButton(c, k, "start", tr("开始迁移"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Stage == "invalid" || m.Detecting || m.Entering, false, a.Start)
+		actionButton(k, "start", tr("开始迁移"), desktopkit.Primary, desktopkit.SizeMedium, m.Stage == "invalid" || m.Detecting || m.Entering, false, a.Start)
 	case "password":
-		actionButton(c, k, "unlock", tr("解锁并继续"), desktopkit.Primary, desktopkit.SizeMedium, "", fields.Passphrase == "" || m.Entering, false, a.Unlock)
+		actionButton(k, "unlock", tr("解锁并继续"), desktopkit.Primary, desktopkit.SizeMedium, m.Entering, false, a.Unlock).
+			Disabled(func() bool { return m.Entering || a.Unlock == nil || fields.editor.Get() == "" })
 	case "conflict", "failed":
-		actionButton(c, k, "retry", tr("重试"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Entering, false, a.Start)
+		actionButton(k, "retry", tr("重试"), desktopkit.Primary, desktopkit.SizeMedium, m.Entering, false, a.Start)
 	case "credentials", "import", "verify", "stopping":
 		label := "停止迁移"
 		if m.Stage == "stopping" {
 			label = "正在停止…"
 		}
-		actionButton(c, k, "stop", tr(label), desktopkit.Standard, desktopkit.SizeMedium, "", m.Stage == "stopping" || m.Entering, m.Stage == "stopping", a.Stop)
+		actionButton(k, "stop", tr(label), desktopkit.Standard, desktopkit.SizeMedium, m.Stage == "stopping" || m.Entering, m.Stage == "stopping", a.Stop)
 	case "complete":
-		actionButton(c, k, "enter", tr("开始使用"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
+		actionButton(k, "enter", tr("开始使用"), desktopkit.Primary, desktopkit.SizeMedium, m.Entering, m.Entering, a.Enter)
 	case "partial":
-		actionButton(c, k, "enter", tr("不再迁移，进入应用"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
+		actionButton(k, "enter", tr("不再迁移，进入应用"), desktopkit.Primary, desktopkit.SizeMedium, m.Entering, m.Entering, a.Enter)
 	case "cancelled":
-		actionButton(c, k, "retry", tr("继续迁移"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Entering, false, a.Start)
+		actionButton(k, "retry", tr("继续迁移"), desktopkit.Primary, desktopkit.SizeMedium, m.Entering, false, a.Start)
 	}
 }

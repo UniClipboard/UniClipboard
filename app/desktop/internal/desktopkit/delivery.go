@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,7 +40,10 @@ type DeliveryTargetItem struct {
 // DeliveryCardProps configures the collapsible B1 delivery summary and fixed-height
 // per-target list.
 type DeliveryCardProps struct {
+	Read           func() DeliveryCardProps
 	EntryID        string
+	Open           *ui.Signal[bool]
+	OnRetry        func(target, itemID string)
 	ListLabel      string
 	Summary        string
 	Tone           StatusTone
@@ -54,65 +58,27 @@ type DeliveryCardProps struct {
 	FallbackTone   StatusTone
 }
 
-// DeliveryCardResult reports interactions for the current frame.
-type DeliveryCardResult struct {
-	ui.Element
-	RetryTarget string
-	RetryItemID string
-	Open        bool
-}
-
-type deliveryCardState struct {
-	entryID string
-	open    bool
-}
-
 // DeliveryCard renders a collapsible delivery summary strip with a segmented
 // micro-bar and strictly fixed-height (40 DIP) target rows so state transitions
 // between failed, queued, transferring, awaiting confirmation, and delivered
 // never cause vertical layout shift.
-func (k Kit) DeliveryCard(c *ui.Context, p DeliveryCardProps) DeliveryCardResult {
+func (k Kit) DeliveryCard(p DeliveryCardProps) ui.Element {
+	read := func() DeliveryCardProps {
+		if p.Read != nil {
+			return p.Read()
+		}
+		return p
+	}
 	border := k.Color("separator-border")
 	headerBg := k.SubtleCardSurface()
 	if p.InDrawer {
 		headerBg = k.DrawerInnerSurface()
 	}
-
-	if len(p.Items) == 0 {
-		strip := ui.Row(c.Key("fallback")).Height(deliveryRowHeight).Shrink(0).Padding(0, 12).Gap(8).
-			Radius(10).AlignItems(ui.Center).Background(headerBg).Border(1, border).
-			Children(func() {
-				ui.Box(c.Key("dot")).Size(6.5, 6.5).Radius(3.25).Shrink(0).
-					Background(k.deliveryDotColor(p.FallbackTone)).AccessHidden(true)
-				ui.Row(c.Key("text")).Gap(0).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-					if p.FallbackPrefix != "" {
-						ui.Text(c.Key("prefix"), p.FallbackPrefix).FontSize(12).TextColor(k.Color("text-secondary")).SingleLine().Shrink(0)
-					}
-					ui.Text(c.Key("val"), p.FallbackValue).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine().MinWidth(0).Shrink(1)
-				})
-			})
-		return DeliveryCardResult{Element: strip}
+	card := ui.Column().Style(s.Radius(10), s.Overflow(s.Clip), s.Background(headerBg), s.BorderWidth(1), s.BorderColor(border))
+	open := p.Open
+	if open == nil {
+		open = ui.NewSignal(p.DefaultOpen)
 	}
-
-	card := ui.Column(c).Radius(10).Clip().Background(headerBg).Border(1, border)
-	st := ui.Local(card, "delivery-open", func() deliveryCardState {
-		return deliveryCardState{entryID: p.EntryID, open: p.DefaultOpen}
-	})
-	if st.entryID != p.EntryID {
-		st.entryID = p.EntryID
-		st.open = p.DefaultOpen
-	}
-
-	res := DeliveryCardResult{Element: card, Open: st.open}
-
-	previewNames := make([]string, 0, len(p.Items))
-	for _, it := range p.Items {
-		if it.Label != "" {
-			previewNames = append(previewNames, it.Label)
-		}
-	}
-	previewText := strings.Join(previewNames, " · ")
-
 	expandLabel := p.ExpandLabel
 	if expandLabel == "" {
 		expandLabel = "明细"
@@ -121,76 +87,105 @@ func (k Kit) DeliveryCard(c *ui.Context, p DeliveryCardProps) DeliveryCardResult
 	if collapseLabel == "" {
 		collapseLabel = "收起"
 	}
-
 	card.Children(func() {
-		// Strictly fixed 50 DIP collapsible summary header.
-		trig := ui.ButtonBase(c.Key("trigger")).Height(deliveryHeaderHeight).Shrink(0).FillWidth().
-			Padding(0, 12).Label(p.Summary)
-		if trig.Hovered() {
-			trig.Background(k.Color("background-secondary-hover"))
-		}
-		if trig.Clicked() {
-			st.open = !st.open
-			res.Open = st.open
-		}
-		trig.Children(func() {
-			ui.Column(c.Key("inner")).FillWidth().Justify(ui.Center).Gap(7).Children(func() {
-				ui.Row(c.Key("top")).Height(20).Gap(7).AlignItems(ui.Center).FillWidth().Children(func() {
-					k.deliveryHeaderBadge(c.Key("badge"), p.Tone)
-					ui.Text(c.Key("sum"), p.Summary).FontSize(12.5).FontWeight(600).
-						TextColor(k.Color("text-primary")).SingleLine().Shrink(0)
-					if !st.open && previewText != "" {
-						ui.Text(c.Key("preview"), previewText).FontSize(11.5).
-							TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).MinWidth(0)
-					} else {
-						ui.Box(c.Key("spacer")).Grow(1).MinWidth(0)
-					}
-					toggleText := expandLabel
-					if st.open {
-						toggleText = collapseLabel
-					}
-					ui.Row(c.Key("chev-wrap")).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c.Key("lbl"), toggleText).FontSize(11).TextColor(k.Color("text-secondary")).SingleLine()
-						k.deliveryChevron(c.Key("ic"), st.open)
+		ui.Show(func() bool { return len(read().Items) > 0 }, func() {
+			summary := func() string { return read().Summary }
+			trig := ui.ButtonBase().Key("trigger").
+				Style(s.Height(deliveryHeaderHeight), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 12), s.Hover(s.Background(k.Color("background-secondary-hover")))).
+				Label(summary).Expanded(open).OnClick(func() { open.Set(!open.Peek()) })
+			trig.Children(func() {
+				ui.Column().Key("inner").Style(s.Width(s.Fill), s.Justify(s.Center), s.Gap(7)).Children(func() {
+					ui.Row().Key("top").Style(s.Height(20), s.Gap(7), s.Align(s.Center), s.Width(s.Fill)).Children(func() { k.deliveryStatusLabel(read, summary, open, collapseLabel, expandLabel) })
+					ui.Row().Key("meter").Style(s.Height(4), s.Gap(3), s.Width(s.Fill), s.NoShrink(true)).AccessHidden(true).Children(func() {
+						ui.For(func() []DeliveryTargetItem { return read().Items }, func(it DeliveryTargetItem) string { return it.ID }, func(it DeliveryTargetItem) {
+							k.deliveryMeterSegment(it)
+						})
 					})
 				})
-
-				// Segmented micro-bar (one equal-width segment per target).
-				ui.Row(c.Key("meter")).Height(4).Gap(3).FillWidth().Shrink(0).AccessHidden(true).Children(func() {
-					for i, it := range p.Items {
-						k.deliveryMeterSegment(c.Key(i), it)
-					}
-				})
 			})
-		})
 
-		if !st.open {
-			return
-		}
-
-		bodyBg := k.CardSurface()
-		if k.Dark {
-			bodyBg = k.workspaceCanvas()
-		}
-		list := ui.Column(c.Key("targets")).Role(ui.RoleList).Label(p.ListLabel).
-			Background(bodyBg).FillWidth()
-		list.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-			pt.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: 1}, border, 0)
-		})
-		list.Children(func() {
-			for i, it := range p.Items {
-				if k.deliveryRow(c.Key(it.ID), i, it, p.Compact, border) {
-					res.RetryTarget = it.RetryTarget
-					res.RetryItemID = it.ID
+			ui.Show(open, func() {
+				bodyBg := k.CardSurface()
+				if k.Dark {
+					bodyBg = k.workspaceCanvas()
 				}
+				ui.Column().Key("targets").Role(ui.RoleList).Label(func() string { return read().ListLabel }).
+					Style(s.Background(bodyBg), s.Width(s.Fill)).
+					DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+						pt.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: 1}, border, 0)
+					}).
+					Children(func() { k.deliveryRouteSelector(read, p, border) })
+			})
+		}, func() {
+			ui.Row().Key("fallback").Style(s.Height(deliveryRowHeight-2), s.NoShrink(true), s.Padding(0, 12), s.Gap(8), s.Align(s.Center)).
+				Children(func() {
+					ui.Box().Key("dot").
+						Style(s.Width(6.5), s.Height(6.5), s.Radius(3.25), s.NoShrink(true),
+							s.Background(func() s.Color { return k.deliveryDotColor(read().FallbackTone) })).
+						AccessHidden(true)
+					ui.Row().Key("text").Style(s.Gap(0), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
+						prefix := func() string { return read().FallbackPrefix }
+						ui.Show(func() bool { return prefix() != "" }, func() {
+							ui.Text(prefix).Key("prefix").Style(s.FontSize(12), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.NoShrink(true))
+						})
+						ui.Text(func() string { return read().FallbackValue }).Key("val").
+							Style(s.FontSize(12), s.FontWeight(600), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
+					})
+				})
+		})
+	})
+	return card
+}
+
+func (k Kit) deliveryStatusLabel(read func() DeliveryCardProps, summary func() string, open *ui.Signal[bool], collapseLabel, expandLabel string) {
+	ui.DynamicOn(func() StatusTone { return read().Tone }, func(tone StatusTone) { k.deliveryHeaderBadge(tone) })
+	ui.Text(summary).Key("sum").Style(s.FontSize(12.5), s.FontWeight(600), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.NoShrink(true))
+	ui.Text(func() string {
+		if open.Get() {
+			return ""
+		}
+		var labels []string
+		for _, item := range read().Items {
+			if item.Label != "" {
+				labels = append(labels, item.Label)
+			}
+		}
+		return strings.Join(labels, " · ")
+	}).Key("preview").Style(s.FontSize(11.5), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+	ui.Row().Key("chev-wrap").Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Text(func() string {
+			if open.Get() {
+				return collapseLabel
+			}
+			return expandLabel
+		}).Key("lbl").Style(s.FontSize(11), s.TextColor(k.Color("text-secondary")), s.SingleLine(true))
+		ui.DynamicOn(open.Get, func(expanded bool) { k.deliveryChevron(expanded) })
+	})
+}
+
+func (k Kit) deliveryRouteSelector(read func() DeliveryCardProps, p DeliveryCardProps, border s.Color) {
+	type indexedTarget struct {
+		index int
+		item  DeliveryTargetItem
+	}
+	ui.For(func() []indexedTarget {
+		items := read().Items
+		rows := make([]indexedTarget, len(items))
+		for i, item := range items {
+			rows[i] = indexedTarget{i, item}
+		}
+		return rows
+	}, func(row indexedTarget) string { return row.item.ID }, func(row indexedTarget) {
+		item := row.item
+		k.deliveryRow(row.index, item, p.Compact, border, func() {
+			if retry := read().OnRetry; retry != nil {
+				retry(item.RetryTarget, item.ID)
 			}
 		})
 	})
-
-	return res
 }
 
-func (k Kit) deliveryDotColor(t StatusTone) ui.Color {
+func (k Kit) deliveryDotColor(t StatusTone) s.Color {
 	switch t {
 	case StatusPositive:
 		return k.Color("notification-success-foreground")
@@ -205,8 +200,8 @@ func (k Kit) deliveryDotColor(t StatusTone) ui.Color {
 	}
 }
 
-func (k Kit) deliveryHeaderBadge(c *ui.Context, tone StatusTone) ui.Element {
-	var bg, fg ui.Color
+func (k Kit) deliveryHeaderBadge(tone StatusTone) ui.Element {
+	var bg, fg s.Color
 	switch tone {
 	case StatusPositive:
 		bg = k.Color("notification-success-background")
@@ -224,9 +219,11 @@ func (k Kit) deliveryHeaderBadge(c *ui.Context, tone StatusTone) ui.Element {
 		bg = k.Color("background-tertiary-default")
 		fg = k.Color("text-secondary")
 	}
-	e := ui.Box(c).Size(18, 18).Radius(9).Shrink(0).Background(bg).Center().AccessHidden(true)
+	e := ui.Box().Style(s.Width(18), s.Height(18), s.Radius(9), s.NoShrink(true), s.Background(bg), s.Align(s.Center), s.Justify(s.Center)).AccessHidden(true)
 	if tone == StatusInfo {
-		return e.Children(func() { ui.Spinner(c.Key("spin")).Size(12, 12).TextColor(fg) })
+		return e.Children(func() {
+			ui.Spinner().Key("spin").Style(s.Width(12), s.Height(12), s.TextColor(fg))
+		})
 	}
 	return e.Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -241,9 +238,9 @@ func (k Kit) deliveryHeaderBadge(c *ui.Context, tone StatusTone) ui.Element {
 	})
 }
 
-func (k Kit) deliveryChevron(c *ui.Context, open bool) ui.Element {
+func (k Kit) deliveryChevron(open bool) ui.Element {
 	col := k.Color("text-secondary")
-	return ui.Box(c).Size(12, 12).Shrink(0).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
+	return ui.Box().Style(s.Width(12), s.Height(12), s.NoShrink(true)).AccessHidden(true).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		path := &ui.Path{}
 		if open {
@@ -255,8 +252,8 @@ func (k Kit) deliveryChevron(c *ui.Context, open bool) ui.Element {
 	})
 }
 
-func (k Kit) deliveryMeterSegment(c *ui.Context, it DeliveryTargetItem) ui.Element {
-	seg := ui.Box(c).Grow(1).Basis(0).Height(4).Radius(2).Clip()
+func (k Kit) deliveryMeterSegment(it DeliveryTargetItem) ui.Element {
+	seg := ui.Box().Style(s.Grow(1), s.Basis(0), s.Height(4), s.Radius(2), s.Overflow(s.Clip))
 	if it.Active {
 		track := k.Color("notification-information-background")
 		fill := k.Color("accent-500")
@@ -269,7 +266,7 @@ func (k Kit) deliveryMeterSegment(c *ui.Context, it DeliveryTargetItem) ui.Eleme
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * frac, H: r.H}, fill, r.H/2)
 		})
 	}
-	var col ui.Color
+	var col s.Color
 	switch {
 	case it.Tone == StatusPositive && it.Confirmed:
 		col = k.Color("notification-success-foreground")
@@ -282,62 +279,23 @@ func (k Kit) deliveryMeterSegment(c *ui.Context, it DeliveryTargetItem) ui.Eleme
 	default:
 		col = k.Color("border-button-hover")
 	}
-	return seg.Background(col)
+	return seg.Style(s.Background(col))
 }
 
-func (k Kit) deliveryRow(c *ui.Context, index int, it DeliveryTargetItem, compact bool, border ui.Color) (retried bool) {
-	row := ui.Row(c).Height(deliveryRowHeight).Shrink(0).FillWidth().Padding(0, 12).Gap(8).
-		AlignItems(ui.Center).Role(ui.RoleListItem).Label(it.Label + ", " + it.Status)
+func (k Kit) deliveryRow(index int, it DeliveryTargetItem, compact bool, border s.Color, retry func()) {
+	row := ui.Row().Style(s.Height(deliveryRowHeight), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 12), s.Gap(8), s.Align(s.Center)).Role(ui.RoleListItem).Label(it.Label + ", " + it.Status)
 
 	if it.Tone == StatusCritical {
 		alpha := float32(0.045)
 		if k.Dark {
 			alpha = 0.075
 		}
-		row.Background(k.Color("foreground-icon-error").Alpha(alpha))
+		row.Style(s.Background(k.Color("foreground-icon-error").Alpha(alpha)))
 	}
 
 	accent := k.Color("accent-500")
 	ease := easeStandard
-	row.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-		if index > 0 {
-			pt.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: 1}, border, 0)
-		}
-		if !it.Active || rc.W <= 0 {
-			return
-		}
-		barRect := ui.Rect{X: rc.X, Y: rc.Y + rc.H - deliveryHairlineHeight, W: rc.W, H: deliveryHairlineHeight}
-		pt.Fill(barRect, accent.Alpha(0.16), 0)
-		if it.Value != nil {
-			frac := float32(math.Max(0, math.Min(1, *it.Value/100)))
-			if frac > 0 {
-				pt.Fill(ui.Rect{X: barRect.X, Y: barRect.Y, W: barRect.W * frac, H: barRect.H}, accent, 0)
-			}
-			return
-		}
-		if pt.Preferences().ReduceMotion {
-			pt.Fill(ui.Rect{X: barRect.X, Y: barRect.Y, W: barRect.W * 0.72, H: barRect.H}, accent.Alpha(0.75), 0)
-			return
-		}
-		const period = 1150 * time.Millisecond
-		phase := float32(pt.Now().UnixNano()%period.Nanoseconds()) / float32(period.Nanoseconds())
-		eased := ease(phase)
-		segW := barRect.W * 0.38
-		x := barRect.X - segW + (barRect.W+segW)*eased
-		seg := ui.Rect{X: x, Y: barRect.Y, W: segW, H: barRect.H}
-		pt.Clip(barRect, 0, func() {
-			pt.FillGradient(seg, ui.LinearGradient{
-				Angle: 90,
-				Stops: []ui.GradientStop{
-					{Color: accent.Alpha(0), At: 0},
-					{Color: accent.Alpha(0.95), At: 0.45},
-					{Color: accent.Alpha(0.95), At: 0.65},
-					{Color: accent.Alpha(0), At: 1},
-				},
-			}, barRect.H/2)
-		})
-		pt.AnimationFrame()
-	})
+	row.DrawOver(func(pt *ui.Painter, rc ui.Rect) { drawDeliveryRowBackground(index, border, it, accent, ease, pt, rc) })
 
 	icon := it.Icon
 	if icon == "" {
@@ -377,85 +335,117 @@ func (k Kit) deliveryRow(c *ui.Context, index int, it DeliveryTargetItem, compac
 
 	row.Children(func() {
 		if it.Image != nil {
-			ui.Image(c.Key("icon"), it.Image).Size(14, 14).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			imageElement(it.Image).Fit(ui.Contain).Key("icon").Style(s.Width(14), s.Height(14), s.NoShrink(true)).AccessHidden(true)
 		} else {
-			k.Icon(c.Key("icon"), icon, 14).TextColor(iconColor).Shrink(0).AccessHidden(true)
+			k.Icon(icon, 14).Style(s.TextColor(iconColor), s.NoShrink(true)).AccessHidden(true)
 		}
 
-		ui.Row(c.Key("name-group")).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("name"), it.Label).FontSize(12.5).FontWeight(550).
-				TextColor(k.Color("text-primary")).SingleLine().MinWidth(0).Shrink(1).Tooltip(it.Label)
+		ui.Row().Key("name-group").Style(s.Grow(1), s.MinWidth(0), s.Gap(5), s.Align(s.Center)).Children(func() {
+			ui.Text(it.Label).Key("name").Style(s.FontSize(12.5), s.FontWeight(550), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.MinWidth(0), s.Shrink(1)).Tooltip(it.Label)
 			if it.External && it.ChannelLabel != "" {
 				chBg := k.Color("background-tertiary-default")
 				if k.Dark {
 					chBg = k.Color("text-primary").Alpha(0.09)
 				}
-				ui.Box(c.Key("ch")).Padding(1, 5).Radius(4).Shrink(0).
-					Background(chBg).Children(func() {
-					ui.Text(c.Key("ch-t"), it.ChannelLabel).FontSize(10).FontWeight(600).
-						TextColor(k.Color("text-tertiary")).SingleLine()
+				ui.Box().Key("ch").Style(s.Padding(1, 5), s.Radius(4), s.NoShrink(true), s.Background(chBg)).Children(func() {
+					ui.Text(it.ChannelLabel).Key("ch-t").Style(s.FontSize(10), s.FontWeight(600), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true))
 				})
 			}
 		})
 
-		ui.Row(c.Key("trailing")).Shrink(0).Gap(6).AlignItems(ui.Center).Children(func() {
-			if it.Active && it.Bytes != "" && !compact {
-				ui.Text(c.Key("bytes"), it.Bytes).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
-			}
-
-			statusEl := ui.Box(c.Key("st-wrap")).Padding(1, 0).Shrink(0).Children(func() {
-				ui.Text(c.Key("st"), it.Status).FontSize(11.5).FontWeight(statusWeight).
-					TextColor(statusColor).SingleLine()
-			})
-			if it.Reason != "" {
-				dashCol := statusColor.Alpha(0.45)
-				statusEl.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
-					y := rc.Y + rc.H - 0.5
-					for x := rc.X; x < rc.X+rc.W; x += 4 {
-						w := float32(2.2)
-						if x+w > rc.X+rc.W {
-							w = rc.X + rc.W - x
-						}
-						pt.Fill(ui.Rect{X: x, Y: y, W: w, H: 1}, dashCol, 0)
-					}
-				})
-				k.WithTooltip(c.Key("reason-tip"), statusEl, it.Reason)
-			}
-
-			if it.Retryable {
-				retryText := it.RetryLabel
-				if retryText == "" {
-					retryText = "重试"
-				}
-				disabled := it.RetryDisabled || it.RetryBusy
-				btn := ui.ButtonBase(c.Key("retry")).Height(22).Padding(0, 7).Radius(6).Shrink(0).
-					Center().Disabled(disabled).DimDisabled(false).Busy(it.RetryBusy).
-					Background(k.CardSurface()).Border(1, k.Color("border-button-default")).
-					Label(retryText + " " + it.Label)
-				if btn.Hovered() && !disabled {
-					btn.Background(k.Color("background-secondary-hover")).Border(1, k.Color("border-button-hover"))
-				}
-				fg := k.Color("text-primary")
-				if it.RetryDisabled {
-					fg = k.Color("foreground-disabled")
-				}
-				btn.Children(func() {
-					ui.Row(c.Key("rb")).Gap(3).AlignItems(ui.Center).Children(func() {
-						if it.RetryBusy {
-							ui.Spinner(c.Key("ric")).Size(11, 11).Shrink(0).
-								TextColor(k.Color("accent-500")).AccessHidden(true)
-						} else {
-							k.Icon(c.Key("ric"), IconRetry, 11).TextColor(fg)
-						}
-						ui.Text(c.Key("rl"), retryText).FontSize(11).FontWeight(600).TextColor(fg).SingleLine()
-					})
-				})
-				if btn.Clicked() && !disabled {
-					retried = true
-				}
-			}
-		})
+		ui.Row().Key("trailing").Style(s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() { k.deliveryRowMeta(it, compact, statusWeight, statusColor, retry) })
 	})
 
-	return retried
+}
+
+func drawDeliveryRowBackground(index int, border s.Color, it DeliveryTargetItem, accent s.Color, ease ui.Easing, pt *ui.Painter, rc ui.Rect) {
+	if index > 0 {
+		pt.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: 1}, border, 0)
+	}
+	if !it.Active || rc.W <= 0 {
+		return
+	}
+	barRect := ui.Rect{X: rc.X, Y: rc.Y + rc.H - deliveryHairlineHeight, W: rc.W, H: deliveryHairlineHeight}
+	pt.Fill(barRect, accent.Alpha(0.16), 0)
+	if it.Value != nil {
+		frac := float32(math.Max(0, math.Min(1, *it.Value/100)))
+		if frac > 0 {
+			pt.Fill(ui.Rect{X: barRect.X, Y: barRect.Y, W: barRect.W * frac, H: barRect.H}, accent, 0)
+		}
+		return
+	}
+	if pt.Preferences().ReduceMotion {
+		pt.Fill(ui.Rect{X: barRect.X, Y: barRect.Y, W: barRect.W * 0.72, H: barRect.H}, accent.Alpha(0.75), 0)
+		return
+	}
+	const period = 1150 * time.Millisecond
+	phase := float32(pt.Now().UnixNano()%period.Nanoseconds()) / float32(period.Nanoseconds())
+	eased := ease(phase)
+	segW := barRect.W * 0.38
+	x := barRect.X - segW + (barRect.W+segW)*eased
+	seg := ui.Rect{X: x, Y: barRect.Y, W: segW, H: barRect.H}
+	pt.Clip(barRect, 0, func() {
+		pt.FillGradient(seg, ui.LinearGradient{
+			Angle: 90,
+			Stops: []ui.GradientStop{
+				{Color: accent.Alpha(0), At: 0},
+				{Color: accent.Alpha(0.95), At: 0.45},
+				{Color: accent.Alpha(0.95), At: 0.65},
+				{Color: accent.Alpha(0), At: 1},
+			},
+		}, barRect.H/2)
+	})
+	pt.AnimationFrame()
+}
+
+func (k Kit) deliveryRowMeta(it DeliveryTargetItem, compact bool, statusWeight int, statusColor s.Color, retry func()) {
+	if it.Active && it.Bytes != "" && !compact {
+		ui.Text(it.Bytes).Key("bytes").Style(s.FontSize(11), s.TextColor(k.Color("text-tertiary")), s.SingleLine(true), s.NoShrink(true))
+	}
+
+	statusEl := ui.Box().Key("st-wrap").Style(s.Padding(1, 0), s.NoShrink(true)).Children(func() {
+		ui.Text(it.Status).Key("st").Style(s.FontSize(11.5), s.FontWeight(s.Weight(statusWeight)), s.TextColor(statusColor), s.SingleLine(true))
+	})
+	if it.Reason != "" {
+		dashCol := statusColor.Alpha(0.45)
+		statusEl.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+			y := rc.Y + rc.H - 0.5
+			for x := rc.X; x < rc.X+rc.W; x += 4 {
+				w := float32(2.2)
+				if x+w > rc.X+rc.W {
+					w = rc.X + rc.W - x
+				}
+				pt.Fill(ui.Rect{X: x, Y: y, W: w, H: 1}, dashCol, 0)
+			}
+		})
+		k.WithTooltip(statusEl, it.Reason)
+	}
+
+	if it.Retryable {
+		retryText := it.RetryLabel
+		if retryText == "" {
+			retryText = "重试"
+		}
+		disabled := it.RetryDisabled || it.RetryBusy
+		btn := ui.ButtonBase().Key("retry").Style(s.Height(22), s.Padding(0, 7), s.Radius(6), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Background(k.CardSurface()), s.BorderWidth(1), s.BorderColor(k.Color("border-button-default"))).Disabled(disabled).DimDisabled(false).Busy(it.RetryBusy).
+			Label(retryText + " " + it.Label)
+		if !disabled {
+			btn.Style(s.Hover(s.Background(k.Color("background-secondary-hover")), s.BorderColor(k.Color("border-button-hover"))))
+		}
+		fg := k.Color("text-primary")
+		if it.RetryDisabled {
+			fg = k.Color("foreground-disabled")
+		}
+		btn.Children(func() {
+			ui.Row().Key("rb").Style(s.Gap(3), s.Align(s.Center)).Children(func() {
+				if it.RetryBusy {
+					ui.Spinner().Key("ric").Style(s.Width(11), s.Height(11), s.NoShrink(true), s.TextColor(k.Color("accent-500"))).AccessHidden(true)
+				} else {
+					k.Icon(IconRetry, 11).Style(s.TextColor(fg))
+				}
+				ui.Text(retryText).Key("rl").Style(s.FontSize(11), s.FontWeight(600), s.TextColor(fg), s.SingleLine(true))
+			})
+		})
+		btn.OnClick(retry)
+	}
 }

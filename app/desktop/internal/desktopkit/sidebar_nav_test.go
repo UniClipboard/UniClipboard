@@ -3,6 +3,7 @@ package desktopkit
 import (
 	"testing"
 
+	sty "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,18 +31,22 @@ func navProps(compact bool, collapsed bool) SidebarNavProps {
 func scenarioCompositionSidebarNav(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		st := NavState{Value: "all"}
-		collapsed := false
+		collapsed := ui.NewSignal(false)
 		var kind NavCommandKind
 		var sec string
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.SidebarNav(c, &st, navProps(false, collapsed)).Height(500).Width(240)
-			if kd, s := st.Command(); kd != NavNoCommand {
-				kind, sec = kd, s
-				if kd == NavToggleCollapse {
-					collapsed = !collapsed
+		tt := compositionTester(t, func() {
+			k.Apply()
+			p := navProps(false, false)
+			p.ReadSections = func() []SidebarNavSection { return navProps(false, collapsed.Get()).Sections }
+			p.OnEvent = func() {
+				if action, section := st.Command(); action != NavNoCommand {
+					kind, sec = action, section
+					if action == NavToggleCollapse {
+						collapsed.Set(!collapsed.Peek())
+					}
 				}
 			}
+			k.SidebarNav(&st, p).Style(sty.Height(500), sty.Width(240))
 		}, 300, 600)
 		for _, s := range []string{"All Items", "Pinned", "Work", "Phone", "Settings", "No devices", "All Tags"} {
 			if !tt.HasText(s) {
@@ -72,7 +77,7 @@ func scenarioCompositionSidebarNav(t *testing.T) {
 		if err := tt.Click("Add Device"); err != nil || kind != NavPlaceholderAct || sec != "dev" {
 			t.Fatalf("placeholder: %v %v %v", err, kind, sec)
 		}
-		if err := tt.Click("Hide Tags"); err != nil || kind != NavToggleCollapse || !collapsed {
+		if err := tt.Click("Hide Tags"); err != nil || kind != NavToggleCollapse || !collapsed.Peek() {
 			t.Fatalf("collapse: %v %v", err, kind)
 		}
 		tt.Frame()
@@ -85,9 +90,9 @@ func scenarioCompositionSidebarNav(t *testing.T) {
 func scenarioCompositionSidebarNavCompact(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		st := NavState{Value: "all"}
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.SidebarNav(c, &st, navProps(true, false)).Height(500)
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.SidebarNav(&st, navProps(true, false)).Style(sty.Height(500))
 		}, 200, 600)
 		if err := tt.Click("Pinned"); err != nil {
 			t.Fatal(err)
@@ -120,9 +125,9 @@ func scenarioCompositionSidebarNavEntryStatus(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		st := NavState{}
 		on := StatusCritical
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.SidebarNavEntry(c, &st, SidebarNavItem{ID: "x", Label: "Router", Status: &on, Count: "3"})
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.SidebarNavEntry(&st, SidebarNavItem{ID: "x", Label: "Router", Status: &on, Count: "3"})
 		}, 300, 100)
 		if err := tt.Click("Router"); err != nil || st.Value != "x" || !st.Changed() {
 			t.Fatalf("entry: %v %q", err, st.Value)

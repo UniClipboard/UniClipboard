@@ -21,7 +21,7 @@ Failures to exercise before acceptance:
 - Slider drag and keyboard changes must stay clamped and respect Step.
 - Segmented arrows must move focus; Enter/Space must commit selection without
   clearing an already selected item. Disabled items must be skipped.
-- Application adapters must preserve Changed reporting and caller state.
+- Application adapters must report user edits through OnChange and preserve caller-owned state.
 
 ## End-to-end protocol
 
@@ -45,10 +45,8 @@ change the public selection value on arrow navigation alone.
 
 ## Current motion boundary
 
-Switch thumb and Checkbox tick use source duration/easing. Checkbox creates a
-native keyframe sequence when its tick mounts, including an initially checked
-control. The tick sequence uses a fixed widget-local key and does not accumulate
-per-toggle cache entries. Segmented uses native matched geometry for its shared selected surface, with
+Switch thumb and Checkbox tick use source duration/easing. Checkbox animates the tick when its glyph mounts, including on an initially
+checked control. The glyph and its animation are scoped to the checked branch. Segmented uses native matched geometry for its shared selected surface, with
 the source 200ms ease transition. Record motion screenshots separately from
 final-state comparisons.
 

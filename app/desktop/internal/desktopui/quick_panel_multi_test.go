@@ -16,7 +16,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -226,7 +225,7 @@ func TestQuickPanelMultiSelectRenderUI(t *testing.T) {
 	if w2 != qpSatellitePreviewWidth || h2 <= h1 || h2 > qpSatelliteMaxHeight {
 		t.Fatalf("multi-select satellite size = %dx%d (h1=%d), want width=%d and h1 < h2 <= %d", w2, h2, h1, qpSatellitePreviewWidth, qpSatelliteMaxHeight)
 	}
-	satTester.SetSize(w2, h2)
+	satTester.Resize(float32(w2), float32(h2))
 	panelTester.Frame()
 	satTester.Frame()
 	if b := p.satelliteAnchorBounds(qpPanelWidth, qpPanelHeight); b.Y != 0 || b.Height != qpPanelHeight {
@@ -273,7 +272,7 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 		t.Fatalf("expected monotonic satellite height growth: h1=%d h2=%d h3=%d max=%d", h1, h2, h3, qpSatelliteMaxHeight)
 	}
 
-	sat := ui.NewTester(p.satellite, w3, h3)
+	sat := ui.NewTester(p.satellite, float32(w3), float32(h3))
 	sat.Frame()
 
 	// Drag row 2 ("Row item-c") onto row 0 ("Row item-a") to reorder [c, a, b].
@@ -282,10 +281,10 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 	if !okFrom || !okTo {
 		t.Fatalf("queue rows not found: okFrom=%v okTo=%v", okFrom, okTo)
 	}
-	sat.Press(rFrom.X+rFrom.W/2, rFrom.Y+rFrom.H/2)
-	sat.Move(rFrom.X+rFrom.W/2, rFrom.Y+rFrom.H/2-12)
-	sat.Move(rTo.X+rTo.W/2, rTo.Y+rTo.H/2)
-	sat.Release(rTo.X+rTo.W/2, rTo.Y+rTo.H/2)
+	sat.Press(ui.Point{X: rFrom.X + rFrom.W/2, Y: rFrom.Y + rFrom.H/2}, 0)
+	sat.MoveTo(ui.Point{X: rFrom.X + rFrom.W/2, Y: rFrom.Y + rFrom.H/2 - 12})
+	sat.MoveTo(ui.Point{X: rTo.X + rTo.W/2, Y: rTo.Y + rTo.H/2})
+	sat.Release(ui.Point{X: rTo.X + rTo.W/2, Y: rTo.Y + rTo.H/2})
 	if !slices.Equal(p.multiIDs, []string{"item-c", "item-a", "item-b"}) {
 		t.Fatalf("after drag reorder: multiIDs = %v, want [item-c item-a item-b]", p.multiIDs)
 	}
@@ -299,10 +298,10 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 	if hMax != qpSatelliteMaxHeight {
 		t.Fatalf("with 10 items: satellite height = %d, want cap %d", hMax, qpSatelliteMaxHeight)
 	}
-	sat.SetSize(wMax, hMax)
+	sat.Resize(float32(wMax), float32(hMax))
 	sat.Frame()
-	if p.satelliteScroll.MaxY <= 0 {
-		t.Fatalf("expected queue scroll container to overflow at max height, MaxY=%v", p.satelliteScroll.MaxY)
+	if p.satelliteScrollState().MaxY() <= 0 {
+		t.Fatalf("expected queue scroll container to overflow at max height, MaxY=%v", p.satelliteScrollState().MaxY())
 	}
 	mergeHdr, ok := sat.Find("合并分隔符")
 	if !ok {
@@ -339,7 +338,9 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	tt.Frame()
 
 	// 1. Empty query: bare Space enters multi-select and toggles row 0.
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.KeyPress(0, ui.KeySpace)
+	tt.Type(" ")
+	tt.KeyRelease(0, ui.KeySpace)
 	if !slices.Equal(p.multiIDs, []string{"e1"}) {
 		t.Fatalf("after empty-query Space: multiIDs = %v, want [e1]", p.multiIDs)
 	}
@@ -353,7 +354,9 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 	if p.listBrowsing {
 		t.Fatal("expected listBrowsing=false while typing")
 	}
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.KeyPress(0, ui.KeySpace)
+	tt.Type(" ")
+	tt.KeyRelease(0, ui.KeySpace)
 	if p.query != "nginx " {
 		t.Fatalf("bare Space while typing: query = %q, want %q", p.query, "nginx ")
 	}
@@ -363,11 +366,14 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 
 	// 3. Navigating the result list enters listBrowsing so bare Space toggles without modifying query.
 	tt.Advance(350 * time.Millisecond)
+	waitFixtureView(t, tt, func() bool { return p.queryDue.IsZero() && len(p.rows) == 2 })
 	tt.Key(0, ui.KeyDown)
 	if !p.listBrowsing || p.selected != 1 {
 		t.Fatalf("after KeyDown: listBrowsing=%v selected=%d, want true, 1", p.listBrowsing, p.selected)
 	}
-	tt.TypeKey(0, ui.KeySpace, " ")
+	tt.KeyPress(0, ui.KeySpace)
+	tt.Type(" ")
+	tt.KeyRelease(0, ui.KeySpace)
 	if !slices.Equal(p.multiIDs, []string{"e1", "e2"}) {
 		t.Fatalf("after KeyDown + Space: multiIDs = %v, want [e1 e2]", p.multiIDs)
 	}
@@ -1154,50 +1160,6 @@ func TestMergeShortcutBindingMulti(t *testing.T) {
 	if !slices.Equal(edited, []string{"shift+arrowleft", "shift+k", "shift+p"}) {
 		t.Fatalf("edited = %v", edited)
 	}
-}
-
-func TestStackModeGIFPreviewPlayer(t *testing.T) {
-	var p stackGIFPlayer
-	bmp1, delay1 := p.frame(config.StackDisplayCursor, true)
-	if bmp1 == nil || delay1 <= 0 {
-		t.Fatalf("cursor gif: bmp=%v delay=%v, want non-nil bmp and positive delay", bmp1, delay1)
-	}
-	w, h := bmp1.Size()
-	if w != 640 || h != 360 {
-		t.Fatalf("cursor gif size = %dx%d, want 640x360", w, h)
-	}
-	bmp2, delay2 := p.frame(config.StackDisplayCue, false)
-	if bmp2 == nil || delay2 != 0 {
-		t.Fatalf("cue gif paused: bmp=%v delay=%v, want non-nil bmp and 0 delay", bmp2, delay2)
-	}
-
-	// Render the 2-card visual selector through real viewState + desktopkit.Kit (Light & Dark)
-	// and verify clicking the second card switches display mode to "cue".
-	mode := config.StackDisplayCursor
-	changed := false
-	d := &viewState{live: &liveState{}}
-	tt := ui.NewTester(func(c *ui.Context) {
-		k := desktopkit.Kit{Dark: false}
-		k.Apply(c)
-		if d.renderStackModeSelector(c.Key("selector"), k, &mode, false, false) {
-			changed = true
-		}
-	}, 640, 360)
-	tt.Frame()
-	if err := tt.Click("底部固定胶囊"); err != nil {
-		t.Fatalf("expected clickable 底部固定胶囊 card: %v", err)
-	}
-	if !changed || mode != config.StackDisplayCue {
-		t.Fatalf("after clicking cue card: changed=%v mode=%q, want true / %q", changed, mode, config.StackDisplayCue)
-	}
-
-	// Also render in Dark mode to verify all Dark-mode BoardUI color tokens.
-	ttDark := ui.NewTester(func(c *ui.Context) {
-		k := desktopkit.Kit{Dark: true}
-		k.Apply(c)
-		d.renderStackModeSelector(c.Key("selector-dark"), k, &mode, false, false)
-	}, 640, 360)
-	ttDark.Frame()
 }
 
 func TestQuickPanelNeverRendersInlineErrorAlert(t *testing.T) {

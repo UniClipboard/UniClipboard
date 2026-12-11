@@ -3,6 +3,7 @@ package setupui
 import (
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -12,8 +13,8 @@ import (
 func TestWelcomeShowcaseScenes(t *testing.T) {
 	fields := Fields{}
 	begun := 0
-	view := ui.NewTesterWith(func(c *ui.Context) {
-		Render(c, Model{Stage: "welcome", Found: true}, &fields, Actions{Begin: func() { begun++ }})
+	view := ui.NewTesterWith(func() {
+		Render(Model{Stage: "welcome", Found: true}, &fields, Actions{Begin: func() { begun++ }})
 	}, 920, 600, ui.TesterOptions{})
 
 	if _, ok := view.AccessByRole(ui.RoleText, "一切就绪"); !ok {
@@ -76,8 +77,8 @@ func TestWelcomeShowcaseScenes(t *testing.T) {
 func TestWelcomeMigrationPromptModal(t *testing.T) {
 	fields := Fields{}
 	confirmed, skipped := 0, 0
-	view := ui.NewTesterWith(func(c *ui.Context) {
-		Render(c, Model{Stage: "welcome", Found: true, Source: "/synthetic/v1", MigrationPromptOpen: true}, &fields, Actions{
+	view := ui.NewTesterWith(func() {
+		Render(Model{Stage: "welcome", Found: true, Source: "/synthetic/v1", MigrationPromptOpen: true}, &fields, Actions{
 			ConfirmMigration: func() { confirmed++ },
 			SkipMigration:    func() { skipped++ },
 		})
@@ -93,8 +94,8 @@ func TestWelcomeMigrationPromptModal(t *testing.T) {
 		t.Fatalf("confirmed = %d, want 1", confirmed)
 	}
 
-	viewSkip := ui.NewTesterWith(func(c *ui.Context) {
-		Render(c, Model{Stage: "welcome", Found: true, Source: "/synthetic/v1", MigrationPromptOpen: true}, &fields, Actions{
+	viewSkip := ui.NewTesterWith(func() {
+		Render(Model{Stage: "welcome", Found: true, Source: "/synthetic/v1", MigrationPromptOpen: true}, &fields, Actions{
 			ConfirmMigration: func() { confirmed++ },
 			SkipMigration:    func() { skipped++ },
 		})
@@ -163,9 +164,9 @@ func TestMigrationScopeAndResponsiveLayouts(t *testing.T) {
 				Enter:    func() {},
 			}
 
-			confirm := ui.NewTesterWith(func(c *ui.Context) {
-				Render(c, Model{Stage: "confirm", Source: "/synthetic/v1", Found: true}, &fields, actions)
-			}, size[0], size[1], ui.TesterOptions{Dark: dark})
+			confirm := ui.NewTesterWith(func() {
+				Render(Model{Stage: "confirm", Source: "/synthetic/v1", Found: true}, &fields, actions)
+			}, float32(size[0]), float32(size[1]), ui.TesterOptions{Dark: dark})
 			for _, label := range []string{"收藏", "兼容的设置", "设备身份", "其他设备需升级到 v2 后重新配对"} {
 				if _, ok := confirm.AccessByRole(ui.RoleText, label); !ok {
 					t.Fatalf("size=%v dark=%v missing confirm scope text %q", size, dark, label)
@@ -178,9 +179,9 @@ func TestMigrationScopeAndResponsiveLayouts(t *testing.T) {
 				t.Fatalf("start count = %d, want 1", started)
 			}
 
-			pass := ui.NewTesterWith(func(c *ui.Context) {
-				Render(c, Model{Stage: "password", Source: "/synthetic/v1", Error: "无法解锁旧数据。请核对 v1 口令后重试。"}, &fields, actions)
-			}, size[0], size[1], ui.TesterOptions{Dark: dark})
+			pass := ui.NewTesterWith(func() {
+				Render(Model{Stage: "password", Source: "/synthetic/v1", Error: "无法解锁旧数据。请核对 v1 口令后重试。"}, &fields, actions)
+			}, float32(size[0]), float32(size[1]), ui.TesterOptions{Dark: dark})
 			if _, ok := pass.AccessByRole(ui.RoleAlert, "无法解锁旧数据。请核对 v1 口令后重试。"); !ok {
 				t.Fatalf("size=%v dark=%v missing passphrase alert", size, dark)
 			}
@@ -197,9 +198,9 @@ func TestMigrationScopeAndResponsiveLayouts(t *testing.T) {
 				t.Fatalf("unlock count = %d, want 1", unlocked)
 			}
 
-			failed := ui.NewTesterWith(func(c *ui.Context) {
-				Render(c, Model{Stage: "failed", Source: "/synthetic/v1", Report: v1migration.Report{Status: "failed", Imported: 2}}, &fields, actions)
-			}, size[0], size[1], ui.TesterOptions{Dark: dark})
+			failed := ui.NewTesterWith(func() {
+				Render(Model{Stage: "failed", Source: "/synthetic/v1", Report: v1migration.Report{Status: "failed", Imported: 2}}, &fields, actions)
+			}, float32(size[0]), float32(size[1]), ui.TesterOptions{Dark: dark})
 			if err := failed.Click("选择其他目录"); err != nil {
 				t.Fatalf("click pick from failed: %v", err)
 			}
@@ -216,9 +217,9 @@ func TestMacIntegratedCaptionClearance(t *testing.T) {
 	}
 	for _, size := range [][2]int{{780, 540}, {640, 560}} {
 		fields := Fields{}
-		confirm := ui.NewTesterWith(func(c *ui.Context) {
-			Render(c, Model{Stage: "confirm", Source: "/synthetic/v1", Found: true}, &fields, Actions{Start: func() {}, Enter: func() {}, Pick: func() {}})
-		}, size[0], size[1], ui.TesterOptions{})
+		confirm := ui.NewTesterWith(func() {
+			Render(Model{Stage: "confirm", Source: "/synthetic/v1", Found: true}, &fields, Actions{Start: func() {}, Enter: func() {}, Pick: func() {}})
+		}, float32(size[0]), float32(size[1]), ui.TesterOptions{})
 		confirm.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 		confirm.Frame()
 
@@ -233,5 +234,52 @@ func TestMacIntegratedCaptionClearance(t *testing.T) {
 		if node.Bounds.Y < 42 {
 			t.Fatalf("size=%v %q overlaps macOS traffic-light band: %+v", size, checkLabel, node.Bounds)
 		}
+	}
+}
+
+func TestWelcomeAnimationPreservesFocusedPlatform(t *testing.T) {
+	view := ui.NewTesterWith(func() {
+		Render(Model{Stage: "welcome"}, &Fields{}, Actions{})
+	}, 920, 600, ui.TesterOptions{})
+	defer view.Close()
+
+	view.KeyPress(0, ui.Key3)
+	if err := view.Click("CLI"); err != nil {
+		t.Fatalf("activate CLI example: %v", err)
+	}
+	if !view.Focused("CLI") {
+		t.Fatal("CLI control did not take focus")
+	}
+	view.Advance(1600 * time.Millisecond)
+	if !view.Focused("CLI") {
+		t.Fatal("the constellation animation lost focus")
+	}
+	view.Resize(650, 600)
+	if !view.HasText("横跨 6 端，全平台可用") {
+		t.Fatal("resizing lost the current welcome page")
+	}
+}
+
+func TestMountedScreenReceivesDetection(t *testing.T) {
+	s := &Screen{
+		model:      Model{Stage: "confirm", Detecting: true},
+		detections: make(chan detection, 1),
+	}
+	view := ui.NewTesterWith(func() { s.View(nil) }, 780, 540, ui.TesterOptions{})
+	defer view.Close()
+	if view.HasText("/synthetic/v1") {
+		t.Fatal("the source path appeared before detection")
+	}
+
+	posted := make(chan struct{})
+	go func() {
+		s.detections <- detection{source: "/synthetic/v1", found: true}
+		s.wake()
+		close(posted)
+	}()
+	<-posted
+	view.Frame()
+	if !view.HasText("/synthetic/v1") || s.model.Detecting {
+		t.Fatal("the mounted screen did not consume the posted detection")
 	}
 }

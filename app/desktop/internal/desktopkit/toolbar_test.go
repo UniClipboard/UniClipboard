@@ -4,28 +4,29 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func scenarioCompositionToolbarButtons(t *testing.T) {
 	eachKit(t, func(t *testing.T, k Kit) {
 		sent, pinned := 0, 0
-		view := func(c *ui.Context) {
-			k.Apply(c)
-			ui.Column(c).Padding(20).Children(func() {
-				k.Toolbar(c, "Item actions", func() {
-					k.ToolbarGroup(c, func() {
-						if k.ToolbarButton(c.Key("send"), "Send", ToolbarButtonProps{Variant: Primary, Icon: IconSend}).Clicked() {
+		view := func() {
+			k.Apply()
+			ui.Column().Style(s.Padding(20)).Children(func() {
+				k.Toolbar("Item actions", func() {
+					k.ToolbarGroup(func() {
+						k.ToolbarButton("Send", ToolbarButtonProps{Variant: Primary, Icon: IconSend}).OnClick(func() {
 							sent++
-						}
-						if k.ToolbarButton(c.Key("pin"), "", ToolbarButtonProps{Icon: IconPin, Label: "Pin"}).Clicked() {
+						})
+						k.ToolbarButton("", ToolbarButtonProps{Icon: IconPin, Label: "Pin"}).OnClick(func() {
 							pinned++
-						}
+						})
 					})
-					k.ToolbarDivider(c)
-					if k.ToolbarButton(c.Key("off"), "Disabled", ToolbarButtonProps{Disabled: true}).Clicked() {
+					k.ToolbarDivider()
+					k.ToolbarButton("Disabled", ToolbarButtonProps{Disabled: true}).OnClick(func() {
 						t.Error("disabled toolbar button clicked")
-					}
+					})
 				})
 			})
 		}
@@ -49,24 +50,22 @@ func scenarioCompositionToolbarButtons(t *testing.T) {
 	t.Run("QuietButtons", func(t *testing.T) {
 		eachKit(t, func(t *testing.T, k Kit) {
 			backClicks, refreshClicks := 0, 0
-			busy := false
-			view := func(c *ui.Context) {
-				k.Apply(c)
-				ui.Row(c).Padding(20).Gap(8).AlignItems(ui.Center).Children(func() {
-					if k.ToolbarIconButton(c.Key("back"), ToolbarIconButtonProps{
+			busy := ui.NewSignal(false)
+			view := func() {
+				k.Apply()
+				ui.Row().Style(s.Padding(20), s.Gap(8), s.Align(s.Center)).Children(func() {
+					k.ToolbarIconButton(ToolbarIconButtonProps{
 						Icon:    IconBack,
 						Label:   "Back",
 						Tooltip: "Back",
-					}).Clicked() {
+					}).OnClick(func() {
 						backClicks++
-					}
-					if k.ToolbarQuietButton(c.Key("refresh"), "Refresh", ToolbarQuietButtonProps{
-						Icon:     IconRetry,
-						Busy:     busy,
-						Disabled: busy,
-					}).Clicked() {
-						refreshClicks++
-					}
+					})
+					ui.DynamicOn(busy.Get, func(pending bool) {
+						k.ToolbarQuietButton("Refresh", ToolbarQuietButtonProps{
+							Icon: IconRetry, Busy: pending, Disabled: pending,
+						}).OnClick(func() { refreshClicks++ })
+					})
 				})
 			}
 			tt := compositionTester(t, view, 400, 120)
@@ -90,7 +89,7 @@ func scenarioCompositionToolbarButtons(t *testing.T) {
 			if err := tt.Click("Refresh"); err != nil || refreshClicks != 1 {
 				t.Fatalf("click refresh: err=%v clicks=%d", err, refreshClicks)
 			}
-			busy = true
+			busy.Set(true)
 			tt.Advance(20 * time.Millisecond)
 			_ = tt.Click("Refresh")
 			if refreshClicks != 1 {

@@ -1,98 +1,86 @@
 package desktopkit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 type ComboFieldProps struct {
-	Label       string
-	Prefix      string // leading text inside the field, e.g. "#"
-	Placeholder string
-	Value       *string
-	Suggestions []SearchSuggestion
-	// Highlighted is the highlighted suggestion (-1 for none); pointer hover writes it, the
-	// caller moves it with the arrow keys (via OnKey).
-	Highlighted *int
-	// OnKey sees each key before the field acts on it; returning true prevents the default.
-	OnKey func(SearchFieldKey) bool
-	// CreateColor adds a colour choice under a Create suggestion.
+	Label           string
+	Prefix          string
+	Placeholder     string
+	Value           *ui.Signal[string]
+	Suggestions     []SearchSuggestion
+	ReadSuggestions func() []SearchSuggestion
+	// Highlighted is the suggestion index, or -1. Pointer hover and caller keys update it.
+	Highlighted *ui.Signal[int]
+	OnKey       func(SearchFieldKey) bool
+	OnChange    func()
+	OnDismiss   func()
+	OnSelect    func(int)
 	CreateColor *ComboFieldCreateColor
 	MaxLength   int
-	Footer      string // display-only footer of the menu (keyboard hints)
-	// AutoFocus focuses the field when it first appears (the contract's field always does:
-	// it opens on demand, e.g. "Add Tag").
-	AutoFocus bool
-	// OpenAbove leaves the controls below an inline editor unobstructed.
-	OpenAbove bool
+	Footer      string
+	AutoFocus   bool
+	OpenAbove   bool
 }
 
-// ComboResult is what ComboField reports for one frame.
-type ComboResult struct {
-	Element, Input ui.Element
-	Edited         bool
-	Selected       int  // index of the suggestion clicked in this frame, -1 for none
-	Dismissed      bool // focus moved away from the field (and its menu)
-}
+type ComboResult struct{ Element, Input ui.Element }
 
-// ComboField is a pill-shaped entry with a menu of suggestions under it.
-func (k Kit) ComboField(c *ui.Context, p ComboFieldProps) ComboResult {
+// ComboField is a pill-shaped entry with an anchored suggestion menu.
+func (k Kit) ComboField(p ComboFieldProps) ComboResult {
 	pal := k.fldPal()
-	{
-
-		pal.h = 30
-	}
-
+	pal.h = 30
 	pal.radius = pal.h / 2
-
-	local := -1
-	hi := p.Highlighted
-	if hi == nil {
-		hi = &local
+	if p.Value == nil {
+		p.Value = ui.NewSignal("")
+	}
+	if p.Highlighted == nil {
+		p.Highlighted = ui.NewSignal(-1)
+	}
+	suggestions := p.ReadSuggestions
+	if suggestions == nil {
+		suggestions = func() []SearchSuggestion { return p.Suggestions }
 	}
 	var in ui.Element
-	row := ui.Row(c).AlignItems(ui.Center).Gap(2).PaddingX(pal.padX).MinWidth(140)
+	row := ui.Row().Style(s.Align(s.Center), s.Gap(2), s.PaddingX(pal.padX), s.MinWidth(140))
 	row.Children(func() {
 		if p.Prefix != "" {
-			ui.Text(c.Key("prefix"), p.Prefix).FontSize(pal.size).TextColor(pal.fg2)
+			ui.Text(p.Prefix).Key("prefix").Style(s.FontSize(pal.size), s.TextColor(pal.fg2))
 		}
-		in = fldBareInput(ui.TextInputBase(c, p.Value).Label(p.Label).Role(ui.RoleComboBox), pal, p.Placeholder)
-		if p.MaxLength > 0 {
-			in.MaxLength(p.MaxLength)
-		}
+		editor := ui.TextInputBase(p.Value).Placeholder(p.Placeholder).MaxLength(p.MaxLength).OnChange(p.OnChange)
+		in = fldBareInput(editor.Element.Label(p.Label).Role(ui.RoleComboBox), pal, p.Placeholder)
 		if p.AutoFocus {
 			in.AutoFocus()
 		}
 		if p.OnKey != nil {
-			on := p.OnKey
-			in.OnTextKey(func(tk ui.TextKey) bool { return on(SearchFieldKey{Key: tk.Key, Mods: tk.Mods}) })
+			editor.OnTextKey(func(key ui.TextKey) bool {
+				start, end := editor.TextSelection()
+				return p.OnKey(SearchFieldKey{Key: key.Key, Mods: key.Mods, Text: key.Text(), Start: start, End: end})
+			})
 		}
 	})
-	focused := in.Focused()
-	k.fldStyle(row, pal, focused, false, false)
-
-	if true && !focused {
-		row.InsetShadow(0, 0, 0, 2, pal.focus)
-	}
-
-	was := ui.Local(in, "desktopkit.focus", func() bool { return false })
-	dismissed := *was && !focused
-	*was = focused
-
-	open := focused && len(p.Suggestions) > 0
-	res := ComboResult{Element: row, Input: in, Selected: -1, Dismissed: dismissed, Edited: in.Changed()}
-	typed := ""
-	if p.Value != nil {
-		typed = *p.Value
-	}
-	ui.PopoverBase(c, row, &open, func(panel ui.Element) {
-		if p.OpenAbove {
-			panel.AttachTo(row, ui.AnchorTopStart, ui.AnchorBottomStart)
-		}
-		width := max(row.Bounds().W, 220)
-
-		k.fldPopup(panel, pal, width)
-		res.Selected = k.fldSuggestions(c, p.Suggestions, suggestCfg{
-			label: p.Label, footer: p.Footer, dots: true, typed: typed, hi: hi,
-			createColor: p.CreateColor, returnHint: true,
+	k.fldStyle(row, pal, false, false, false)
+	row.Style(s.Shadow(s.BoxShadow{Spread: 2, Color: pal.focus, Inset: true}))
+	if p.OnDismiss != nil {
+		in.OnFocus(func(focused bool) {
+			if !focused {
+				p.OnDismiss()
+			}
 		})
-	})
-	return res
+	}
+	show := ui.NewSignal(false)
+	ui.Watch(func() bool { return in.Focused() && len(suggestions()) > 0 }, func(open, _ bool) { show.Set(open) })
+	place := ui.Placement{MatchWidth: true}
+	if p.OpenAbove {
+		place.Side = ui.SideTop
+	}
+	ui.PopoverBase(row, show, func(panel ui.Element) {
+		k.fldPopup(panel, pal, 220)
+		k.fldSuggestions(suggestions, suggestCfg{
+			label: p.Label, footer: p.Footer, dots: true, typed: p.Value.Get, hi: p.Highlighted,
+			createColor: p.CreateColor, onSelect: p.OnSelect,
+		})
+	}, place)
+	return ComboResult{Element: row, Input: in}
 }

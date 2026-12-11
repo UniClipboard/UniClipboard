@@ -21,16 +21,19 @@ func scenarioCompositionGroupedGrid(t *testing.T) {
 		var st ListState
 		var del []string
 		act := ""
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.GroupedGrid(c, &st, GroupedGridProps{Label: "Grid", Items: gridItems(12),
-				Groups: []ListGroup{{ID: "a", Title: "Group A", Count: 12}}})
-			if ids, ok := st.DeleteRequested(); ok {
-				del = ids
-			}
-			if id, ok := st.Activated(); ok {
-				act = id
-			}
+		tt := compositionTester(t, func() {
+			k.Apply()
+			k.GroupedGrid(&st, GroupedGridProps{Label: "Grid", Items: gridItems(12),
+				Groups: []ListGroup{{ID: "a", Title: "Group A", Count: 12}},
+				OnEvent: func() {
+					if ids, ok := st.DeleteRequested(); ok {
+						del = ids
+					}
+					if id, ok := st.Activated(); ok {
+						act = id
+					}
+				},
+			})
 		}, 700, 500)
 		tt.Frame()
 		if !tt.HasText("Group A") || !tt.HasText("Card 0") {
@@ -72,19 +75,22 @@ func scenarioCompositionGroupedGrid(t *testing.T) {
 func scenarioCompositionGroupedGridReveal(t *testing.T) {
 	layEach(t, func(t *testing.T, k Kit) {
 		var st ListState
-		vp := &HistoryWindowViewport{Total: 100}
-		tt := compositionTester(t, func(c *ui.Context) {
-			k.Apply(c)
-			k.GroupedGrid(c, &st, GroupedGridProps{
-				Label: "Grid", Items: gridItems(100), Viewport: vp,
-				Groups: []ListGroup{{ID: "today", Title: "Today", Count: 100}},
+		vp := ui.NewSignal(HistoryWindowViewport{Total: 100})
+		items := gridItems(100)
+		tt := compositionTester(t, func() {
+			k.Apply()
+			ui.DynamicOn(vp.Get, func(viewport HistoryWindowViewport) {
+				k.GroupedGrid(&st, GroupedGridProps{
+					Label: "Grid", Items: items, Viewport: &viewport,
+					Groups: []ListGroup{{ID: "today", Title: "Today", Count: 100}},
+				})
 			})
 		}, 700, 400)
 		tt.Frame()
 		if tt.HasText("Card 80") {
 			t.Fatal("off-screen card was built before reveal")
 		}
-		vp.Reveal = "g80"
+		vp.Set(HistoryWindowViewport{Total: 100, Reveal: "g80"})
 		tt.Frame()
 		tt.Frame()
 		if !tt.HasText("Card 80") {

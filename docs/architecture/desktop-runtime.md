@@ -74,11 +74,33 @@ authenticated paired-device receipts before dispatch. See the
 [clipboard pipeline](pipeline.md#current-behavior).
 
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. macOS Desktop opts in the sole native clipboard adapter inside unicd. Other platforms host it in the tray. The quick panel runs in a third Desktop OS process with windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
+
+The desktop renderer uses mygo's retained view model. Native events and completed
+service requests publish state on the window thread. Query and detail
+updates keep history selection and scroll position in the collection model.
+Only a measured viewport advances the thumbnail and paging windows.
+Startup, recovery, and delayed loading indicators use deadlines.
+The workspace border draws the two straight edges as rectangles and rasterizes
+only the rounded corner. An unchanged device snapshot preserves the device
+identities used by the History action dock, including on scheduled recovery.
+On macOS, the main window returns unused Go heap pages when no detail reads
+remain, ten seconds have passed since the last History paint or image preview
+read, and the backed heap reaches 32 MiB. The existing wake scheduler handles
+this one-shot deadline. A paint can restore GPU textures without changing any
+history records. The background collection preserves the preview cache.
+See the [Desktop memory check](desktop-benchmark.md#macos-desktop-idle-memory-gate).
+The upgrade to mygo 1.0 changes the Linux backend to GTK 4.14 or later.
+Window chrome and the Wayland dismissal backdrop use GTK4. X11 and Wayland
+require separate native acceptance.
+
 Fresh profiles show first-install setup and optional v1 migration before normal runtime startup. Completed setup and established v2 profiles open history directly. There is no recurring unlock flow. The marker, source detection and exclusive migration lifecycle are described in the [live desktop composition](overview.md#live-desktop-composition).
 Settings > Storage > Migrate from v1 reopens the migration flow. The GUI requests a serialized tray pause. The tray closes its quick panel and unregisters its shortcut. It retires the tray-owned adapter on platforms that use one. It stops and waits for its owned service, including the in-service adapter on macOS, before permitting offline import. The pause and shared profile initialization receipt form the migration admission barrier before the GUI shows migration. The receipt preserves the selected import and lets either CLI or Desktop resume it. A marker write failure prevents migration. Cancellation or process exit preserves this pending state; reopening Desktop returns to migration with its selected source. Import completion alone does not complete setup. Explicit entry starts the normal runtime again and persists completion after service readiness. An external target owner blocks import before credential access; it is not automatically stopped by migration.
 General, Sync and Storage controls save through the revision-checked local configuration API.
+The Startup & Mode group stays mounted across unrelated view updates so its
+switches keep the same pointer target between press and release.
 The External API page sits directly below Sync in the Sync & Data group.
 It uses the same save API for its enable and read/write switches.
+The documentation action uses the BoardUI link button with a lighter accent in dark mode.
 The page displays the configured loopback endpoint and the CLI token
 command when enabled. The listener is disabled by default and is owned by
 `unicd`. See the [external clipboard API contract](../contracts/external-clipboard-api-contract.md#external-clipboard-api).
@@ -298,22 +320,11 @@ Appearance` labels this switch `"使用系统原生边框"`). `windowchrome` pro
 `SessionCaps` (`DisplayServer`, `DecorationMode`, `StartButtons`, `EndButtons`,
 rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
 - Ordinary floating main windows clip root content (`ScaledUiRoot`, Setup, and
-  startup/fallback views) to 12-DIP rounded corners with theme-coordinated frame
-  treatment (Wayland keeps GTK CSD drop shadows and resize borders with
-  RGBA-enabled `GtkGLArea` and CSS `window.unic-csd`; composited X11 attaches an
-  unshown empty `GtkWindow` titlebar before realization so GTK3 provides native
-  CSD drop shadows, `_GTK_FRAME_EXTENTS`, input shaping, and resize margins over
-  an ARGB transparent surface with a 1-DIP hairline rim). On the CPU/Cairo
-  software rendering path (`GtkDrawingArea`, or a `GtkGLArea` that fell back
-  after a GL error), `windowchrome` installs a `GtkWidget::draw` emission hook
-  that clips the rendering area's Cairo context with per-corner rounded-rectangle
-  paths before `mygo`'s `draw` handler paints while keeping the mygo UI
-  root opaque so `CAIRO_OPERATOR_SOURCE` never erases GTK CSD corner shadows
-  or produces double-antialiased dark halos; error-free `GtkGLArea` paths keep
-  RGBA transparency and UI root corner clipping. When maximized,
-  full-screen, or edge-tiled (`GDK_WINDOW_STATE_{TOP,RIGHT,BOTTOM,LEFT}_TILED`
-  or tiled resizability edges), every screen-contact corner straightens to `0`
-  radius and CSD shadow margins drop cleanly.
+  startup/fallback views) to 12-DIP rounded corners through the MyGo renderer.
+  GTK4 CSS tracks straight and tiled edges. Composited X11 uses an empty
+  native title bar to retain the GTK decoration margins. Opaque X11 uses
+  the XShape bounding region when available. GTK4 reports maximized,
+  full-screen and tiled edges through `GdkToplevelState`.
 - Quick Panel and its flyout share the Linux surface setup, root clipping, and
   XShape fallback. mygo provides the GTK popup surface and keeps it anchored
   to the panel. Keyboard focus stays in the panel. On Wayland, the compositor's
@@ -323,15 +334,15 @@ rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
   `mygo.Theme.WindowButtons()` (`Start` before toolbar heading/sidebar controls,
   `End` after trailing toolbar actions, updated live on `mygo.Theme.OnUpdated`).
 - **Capability fallback matrix** (design targets vs runtime probes; real-DE visual acceptance remains gated per environment):
-  - GNOME X11 / XFCE / Openbox (composited X11): live `gdk_display_get_default` X11 detection + `gdk_screen_is_composited` enables `Transparent = true` ARGB rendering, GTK CSD `decoration` shadows/`_GTK_FRAME_EXTENTS` (with an unshown zero-height titlebar widget so no second title bar appears), `ApplyRootFrame` 12-DIP rounded corners (skipping `XShape` masks on RGBA composited screens), inner + CSD edge resize, and GTK button layout via `mygo.Theme.WindowButtons()` (`appmenu:close` -> right-side close button only, or user's configured layout).
-  - GNOME Wayland (`xdg-decoration` absent): Wayland GTK CSD shadows/resize edges + RGBA `GtkGLArea` + `Theme.WindowButtons()`.
-  - KDE Plasma / KWin (`gdk_wayland_display_prefers_ssd` + empty `WindowButtons`): `ResolveSessionCapsWithProbe` detects both `CompositorPrefersSSD` and empty `mygo.Theme.WindowButtons()`, resolving `DecorationCompositorSSD` and omitting duplicate toolbar caption controls and CSD corner rounding.
+  - GNOME X11 / XFCE / Openbox (composited X11): live `gdk_display_get_default` X11 detection + `gdk_display_is_composited` enables `Transparent = true` ARGB rendering, GTK CSD shadows/`_GTK_FRAME_EXTENTS` (with an unshown zero-height titlebar widget so no second title bar appears), `ApplyRootFrame` 12-DIP rounded corners (skipping `XShape` masks on RGBA composited screens), inner + CSD edge resize, and GTK button layout via `mygo.Theme.WindowButtons()` (`appmenu:close` -> right-side close button only, or user's configured layout).
+  - GNOME Wayland (`xdg-decoration` absent): Wayland GTK CSD shadows/resize edges + alpha-enabled GTK4 surfaces + `Theme.WindowButtons()`.
+  - KDE Plasma / KWin (GTK decoration probe + empty `WindowButtons`): `ResolveSessionCapsWithProbe` detects both `CompositorPrefersSSD` and empty `mygo.Theme.WindowButtons()`, resolving `DecorationCompositorSSD` and omitting duplicate toolbar caption controls and CSD corner rounding.
   - Tiling / buttonless compositors (Sway, Hyprland, Niri, i3, or GNOME with empty `gtk-decoration-layout`): when `WindowButtons` is empty without compositor SSD preference, `ResolveSessionCapsWithProbe` resolves `DecorationTilingMinimal` rather than assuming a compositor-drawn title bar, omits caption buttons, and straightens screen-contact edges.
   - Non-composited X11 (`!gdk_screen_is_composited`) or non-RGBA X11 visual fallback: `windowchrome.Configure` keeps `Transparent = false` (opaque visual, no transparent root clear), retains a 1-DIP hairline border, and applies direct X11 XShape (`XShapeCombineRectangles`/`XShapeCombineMask`) rounded corners when available or crisp `0`-radius corners when `XShape` is absent.
 - **DE / Compositor extension checklist** for adding new Linux environments:
   1. Verify display server & decoration mode detection in `app/desktop/internal/windowchrome/session.go` (`SessionCaps`).
   2. Verify `gtk-decoration-layout` / `mygo.Theme.WindowButtons()` mapping for Start/End button slots and RTL/LTR sidebar placement.
-  3. Verify `GDK_WINDOW_STATE_*_TILED` / workarea snapping flags for edge-straightening in `ResolveCornerRadii` / `LinuxWindowEdges`.
+  3. Verify `GDK_TOPLEVEL_STATE_*_TILED` / workarea snapping flags for edge-straightening in `ResolveCornerRadii` / `LinuxWindowEdges`.
 
 With the preference on (`desktop.system_window_frame = true`), Windows, Linux
 and macOS use the single normal native/WM title bar with matching theme styling,
@@ -408,9 +419,12 @@ phase boundaries; a running codec/resize call is not preempted. Selected streami
 previews retain full dimensions and encoded reconstruction bytes within
 32 MiB. An offset GIF frame generates a full-size PNG for reconstruction.
 For a selected
-original, a valid local response length up to 32 MiB reserves its encoded buffer
-once, and a fixed 64 KiB copy buffer bounds individual read requests. Unknown or over-limit
-lengths keep the bounded fallback. The actual byte limiter and raster check stay
+original, a fixed 64 KiB copy buffer bounds individual read requests when the
+response supplies a valid length. On macOS, PNG originals with a length hint
+from 2 to 32 MiB use a read-only mapping of an unlinked private file for
+reconstruction bytes. The bitmap owns that mapping until collection. Other
+originals reserve their known buffer size once. Unknown or over-limit lengths
+keep the bounded fallback. The actual byte limiter and raster check stay
 authoritative when a hint is inaccurate. Neighbor thumbnails keep their streaming
 path. See the [image implementation receipt](../exec/desktop-image-memory.md) and
 [independent quick-panel receipt](../exec/quick-panel-memory.md).
@@ -814,6 +828,11 @@ global bindings; any failed global bindings are surfaced per action and per key
 chip in Settings > Shortcuts (with a retry footer bar and a red-dot indicator on
 the Shortcuts sidebar entry and Activity Rail settings icon), while Settings >
 Quick Panel no longer displays a shortcut registration status or conflict row.
+On Wayland, the tray supplies its installed desktop entry ID on the shared GIO
+session connection before GTK reads settings from the portal. The tray reports
+the effective bindings from the portal's response. Compositor-managed bindings
+for Niri, Hyprland and Sway use a separate generated include. The compositor
+runs the Desktop commands after the user adds the include to its configuration.
 Normal mode keeps shortcuts available after the GUI closes. Lightweight mode
 releases all Desktop registrations when only unicd remains.
 
@@ -954,6 +973,7 @@ Action result history and sync policy.
 The marketplace lists one plugin per row. Wide windows show the selected
 plugin beside the list. Narrow windows open the list first, show the detail
 when a user selects a card, and provide toolbar navigation back to the list.
+The sidebar updates when installed instances and catalog results arrive.
 Each card shows the available author, version, category and install status.
 Cards and details can show the catalog
 [icon](../contracts/plugin-contract.md#display-icon) before installation.

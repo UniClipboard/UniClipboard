@@ -85,7 +85,7 @@ func collectControlRuns(nodes []ui.AccessInfo, overlays []indexedOverlay) []cont
 	return runs
 }
 
-func isWrapRunBoundary(r ui.Role) bool {
+func isWrapRunBoundary(r ui.AccessRole) bool {
 	switch r {
 	case ui.RoleHeading,
 		ui.RoleGroup,

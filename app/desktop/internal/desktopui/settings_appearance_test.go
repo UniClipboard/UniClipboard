@@ -30,11 +30,15 @@ func TestTrayIconPickerAllOptionsAndStability(t *testing.T) {
 	cfg := config.Default()
 	dark := false
 
-	render := func(c *ui.Context) {
+	render := func() {
 		k := desktopkit.Kit{Dark: dark}
-		k.UiRoot(c, func() {
-			k.SettingsContent(c.Key("settings"), desktopkit.SettingsContentProps{Label: d.tr("外观")}, func() {
-				d.liveAppearanceContent(c.Key("appearance"), k, &cfg)
+		k.UiRoot(func() {
+
+			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("外观")}, func() {
+
+				ui.DynamicOn(d.viewRevision().Get, func(_ uint64) {
+					d.liveAppearanceContent(k, &cfg, d.publishView)
+				})
 			})
 		})
 	}
@@ -94,8 +98,8 @@ func TestTrayIconPickerAllOptionsAndStability(t *testing.T) {
 			t.Fatalf("missing option %s", opt.id)
 		}
 		x, y := node.Bounds.X+node.Bounds.W/2, node.Bounds.Y+node.Bounds.H/2
-		tt.Press(x, y)
-		tt.Release(x, y)
+		tt.Press(ui.Point{X: x, Y: y}, 0)
+		tt.Release(ui.Point{X: x, Y: y})
 		tt.Advance(20 * time.Millisecond)
 
 		if cfg.Desktop.TrayIcon != opt.id {

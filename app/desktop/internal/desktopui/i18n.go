@@ -22,22 +22,27 @@ func (p *quickPanelState) tr(source string) string {
 	return p.live.d.tr(source)
 }
 
-func (d *viewState) languageRow(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) languageRow(k desktopkit.Kit) {
 	value := d.currentLanguage()
 	if value == "" {
 		value = "zh-CN"
 	}
-	k.SettingsRow(c.Key("language-choice"), desktopkit.SettingsRowProps{Label: d.tr("界面语言"), Description: d.tr("立即生效，并保存到本机。")}, nil, func() {
+	k.SettingsRow(desktopkit.SettingsRowProps{Label: d.tr("界面语言"), Description: d.tr("立即生效，并保存到本机。")}, nil, func() {
 		items := make([]desktopkit.SelectItem, 0, len(i18n.Languages))
 		for _, language := range i18n.Languages {
 			items = append(items, desktopkit.SelectItem{Value: language.Code, Label: language.NativeName})
 		}
-		if k.Select(c, desktopkit.SelectProps{Label: d.tr("界面语言"), Value: &value, Items: items, Disabled: d.live.showBusy()}).Changed {
+		selected := ui.NewSignal(value)
+		k.Select(desktopkit.SelectProps{Label: d.tr("界面语言"), Value: selected, Items: items, Disabled: d.live.showBusy()}).OnChange(func() {
+			if d.live.busy {
+				selected.Set(value)
+				return
+			}
 			cfg := d.live.config.Config
-			cfg.Desktop.Language = value
+			cfg.Desktop.Language = selected.Peek()
 			d.saveLiveConfig(cfg)
-		}
-	})
+		})
+	}).Key("language-choice")
 }
 
 // historyOriginLabel localizes built-in source IDs, not catalogue text.

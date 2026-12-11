@@ -107,7 +107,7 @@ type Config struct {
 // Recorder owns the single asynchronous audit writer and read-only query pool.
 type Recorder struct {
 	st          *segmentedStore
-	ch          chan writeOp
+	ch          chan *writeOp
 	management  chan func()
 	queueCap    int
 	retention   time.Duration
@@ -161,7 +161,7 @@ func Open(cfg Config) (*Recorder, error) {
 
 	r := &Recorder{
 		st:                st,
-		ch:                make(chan writeOp, cfg.MaxQueueLen),
+		ch:                make(chan *writeOp, cfg.MaxQueueLen),
 		management:        make(chan func()),
 		queueCap:          cfg.MaxQueueLen,
 		retention:         retention,
@@ -202,7 +202,7 @@ func (r *Recorder) Flush(ctx context.Context) error {
 	done := make(chan struct{})
 	op := writeOp{kind: opFlush, flushDone: done}
 	select {
-	case r.ch <- op:
+	case r.ch <- &op:
 	case <-r.doneCh:
 		return nil
 	case <-ctx.Done():
@@ -234,7 +234,7 @@ func (r *Recorder) enqueue(op writeOp) bool {
 		return false
 	}
 	select {
-	case r.ch <- op:
+	case r.ch <- &op:
 		return true
 	default:
 		r.recordOverflow(op, time.Now().UnixMilli())
@@ -435,7 +435,7 @@ func (r *Recorder) run() {
 		for len(batch) < maxBatch {
 			select {
 			case op := <-r.ch:
-				addOp(op)
+				addOp(*op)
 			default:
 				return
 			}
@@ -445,7 +445,7 @@ func (r *Recorder) run() {
 	for {
 		select {
 		case op := <-r.ch:
-			drainAvailable(op)
+			drainAvailable(*op)
 			flushBatch()
 		case manage := <-r.management:
 			manage()
@@ -456,7 +456,7 @@ func (r *Recorder) run() {
 			for {
 				select {
 				case op := <-r.ch:
-					addOp(op)
+					addOp(*op)
 					if len(batch) >= maxBatch {
 						flushBatch()
 					}

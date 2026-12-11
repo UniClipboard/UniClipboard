@@ -43,14 +43,10 @@ func (e *Engine) scanPerfHistory(ctx context.Context, sinceMs, untilMs int64, vi
 	if e.audit == nil {
 		return nil
 	}
+	basis := procmetrics.PerformanceMemoryBasis()
 	cursor := ""
 	for {
-		batch, next, err := e.audit.QueryPerfSamples(ctx, sinceMs, untilMs, cursor, audit.PerfPageSize())
-		if err != nil {
-			return err
-		}
-		for _, sample := range batch {
-			basis := procmetrics.PerformanceMemoryBasis()
+		next, err := e.audit.VisitPerfSamplePage(ctx, sinceMs, untilMs, cursor, audit.PerfPageSize(), func(sample audit.PerfSample) error {
 			for i := range sample.Entries {
 				entry := &sample.Entries[i]
 				if entry.MemorySupported && (basis == "" || entry.MemoryBasis != basis) {
@@ -59,9 +55,10 @@ func (e *Engine) scanPerfHistory(ctx context.Context, sinceMs, untilMs int64, vi
 					entry.MemoryBasis = "legacy"
 				}
 			}
-			if err := visit(sample); err != nil {
-				return err
-			}
+			return visit(sample)
+		})
+		if err != nil {
+			return err
 		}
 		if next == "" {
 			return nil

@@ -96,18 +96,27 @@ for commands, results, and measurement limits.
 
 Run `make bench-unicd-memory-gate` on macOS. The gate builds production `unic`
 and `unicd` and starts the daemon on an isolated profile containing 12 audit
-segments and 60,000 retained performance samples. It checks that each of three
-seven-day Audit Log queries reads a known sample from every segment. After 30
-quiet seconds, it samples the daemon's physical footprint five times, one
-second apart. Every settled sample must be at or below 50,000,000 bytes.
-The receipt records startup and query footprints and lifetime peaks separately.
+segments and 60,000 retained performance samples. It checks the startup
+footprint at readiness and once per second for six seconds. It checks that
+each of three seven-day Audit Log queries reads a known sample from every
+segment. After 30 quiet seconds, it samples the footprint five times, one
+second apart.
+
+The same gate runs the paired image scenario with two isolated daemons and a
+loopback relay. It verifies delivery of six PNGs, then samples each daemon
+from 30 to 50 seconds after the transfer. Every physical footprint sample
+in the startup, paired idle, and settled windows must be below 32,000,000
+bytes per daemon. The reports also record active query and transfer footprints
+and lifetime peaks.
 
 The `unicd memory gate (macOS ARM64)` job runs for PRs with changes that
 select production headless E2E or touch the benchmark tools. It also runs for
 affected merge groups when a branch uses a merge queue. Its result feeds
 `Merge readiness`. The job uploads `report.json` and `SHA256SUMS` on
-success or budget failure. The run measures audit history reads in an
-unpaired daemon, with synthetic data and no Desktop or system clipboard.
+success or budget failure. The paired scenario stores its own report and
+checksum manifest alongside the audit receipt. Both use synthetic data and
+run without Desktop. The paired scenario checks the clipboard sequence when
+the platform supplies it.
 
 ## 不变量
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,7 +161,13 @@ type store struct {
 }
 
 func openStore(path string, maxSteps, maxMetaByte int) (*store, error) {
-	wdb, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.WriteOptions)
+	cacheOptions := ""
+	if runtime.GOOS == "darwin" {
+		// Each retained segment has its own connections. Avoid retaining
+		// unused SQLite pages in all of them after a wide history scan.
+		cacheOptions = "&_pragma=cache_size(0)"
+	}
+	wdb, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.WriteOptions+cacheOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +192,7 @@ func openStore(path string, maxSteps, maxMetaByte int) (*store, error) {
 		return nil, err
 	}
 
-	rdb, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.SearchOptions)
+	rdb, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.SearchOptions+cacheOptions)
 	if err != nil {
 		_ = wdb.Close()
 		return nil, err

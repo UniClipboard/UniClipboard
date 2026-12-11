@@ -352,6 +352,11 @@ def main() -> int:
     else:
         parser.error("provide --all, --base, or explicit paths")
 
+    flags["unicd_memory"] = flags["headless"] or any(
+        path.removeprefix("./").startswith("tools/bench/") and not is_ignored_doc(path)
+        for path in changed
+    )
+
     if args.merge_group:
         flags.update(dict.fromkeys(MERGE_WORKFLOWS, True) if all_checks else merge_workflows(changed))
     else:

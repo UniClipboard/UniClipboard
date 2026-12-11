@@ -14,12 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 MERGE_WORKFLOWS = {
     "docs_site": "docs-check.yml",
-    "mobile": "check-expo.yml",
-    "nix": "check-nix.yml",
-    "nix_vendor": "check-nix-vendor.yml",
     "linux_metadata": "check-linux-metadata.yml",
     "release": "release-checks.yml",
-    "packaging": "package-acceptance.yml",
 }
 
 ALL_TRUE = {
@@ -138,36 +134,6 @@ CODEQL_LANGUAGES = {
     "javascript-typescript": {".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"},
     "python": {".py", ".pyi", ".pyw"},
 }
-
-CLI_PLATFORMS = ("darwin", "linux", "windows")
-CLI_SOURCE_DIRS = (
-    "app/service/",
-    "engine/",
-    "internal/",
-    "plugin/",
-    "plugins/",
-    "sourceapp/",
-)
-CLI_CANDIDATE_FILES = {
-    ".gitattributes",
-    ".github/workflows/build-cli.yml",
-    ".github/workflows/release-cli.yml",
-    "Makefile",
-    "go.mod",
-    "go.sum",
-    "e2e/release/github_fixture.py",
-    "e2e/release/joint_acceptance.py",
-    "e2e/release/migration_acceptance.py",
-    "e2e/release/migration_resilience.py",
-    "e2e/release/run.py",
-    "tools/package/main.go",
-    "tools/package/signing.py",
-    "tools/release/cli_candidate.py",
-    "tools/release/joint.py",
-    "tools/release/joint_plan.py",
-    "tools/release/release.py",
-}
-
 
 DESKTOP_E2E_HEADER_FIELDS = (
     "Case",
@@ -307,64 +273,6 @@ def codeql_languages(paths: list[str]) -> list[str]:
         if not languages:
             return list(CODEQL_LANGUAGES)
         selected.update(languages)
-    return sorted(selected)
-
-
-def cli_platforms(paths: list[str], base: str | None, head: str) -> list[str]:
-    selected = set()
-    portable_inventory_changed = False
-    for path in paths:
-        if path in CLI_CANDIDATE_FILES:
-            return list(CLI_PLATFORMS)
-        if is_ignored_doc(path) or not path.startswith(CLI_SOURCE_DIRS):
-            continue
-        if path.startswith(("internal/mobilemigration/", "internal/testboard/", "internal/waylandwire/")):
-            continue
-        if "/testdata/" in path:
-            continue
-        if not path.endswith(".go"):
-            return list(CLI_PLATFORMS)
-
-        name = PurePosixPath(path).stem.removesuffix("_test")
-        parts = name.split("_")
-        has_architecture_suffix = len(parts) > 1 and parts[-1] in {"amd64", "arm64"}
-        if has_architecture_suffix:
-            parts.pop()
-        if len(parts) > 1 and parts[-1] in CLI_PLATFORMS:
-            selected.add(parts[-1])
-            continue
-        if has_architecture_suffix:
-            return list(CLI_PLATFORMS)
-
-        # Inspect both versions so deleting or removing a platform tag still
-        # validates the platform that previously used the file.
-        versions = []
-        for revision in (base, head):
-            if revision is None:
-                continue
-            file = subprocess.run(
-                ["git", "show", f"{revision}:{path}"], capture_output=True, text=True, errors="replace"
-            )
-            if file.returncode:
-                continue
-            platforms = set()
-            header = re.split(r"(?m)^package[ \t]+", file.stdout, maxsplit=1)[0]
-            for constraint in re.findall(r"(?m)^//(?:go:build| \+build)\s+(.+)$", header):
-                terms = [term.strip() for term in constraint.split("||")]
-                if not set(terms).issubset(CLI_PLATFORMS):
-                    return list(CLI_PLATFORMS)
-                platforms.update(terms)
-            versions.append(platforms)
-        if base and not versions:
-            return list(CLI_PLATFORMS)
-        if len(versions) == 2 and bool(versions[0]) != bool(versions[1]):
-            return list(CLI_PLATFORMS)
-        if base and len(versions) == 1 and not versions[0]:
-            portable_inventory_changed = True
-        selected.update(*versions)
-    if selected and portable_inventory_changed:
-        # A platform source may have moved to or from a portable filename.
-        return list(CLI_PLATFORMS)
     return sorted(selected)
 
 
@@ -508,9 +416,7 @@ def main() -> int:
     flags["full_designspec"] = all_checks or full_designspec(paths)
     lines = [f"{key}={'true' if value else 'false'}" for key, value in flags.items()]
     languages = list(CODEQL_LANGUAGES) if all_checks else codeql_languages(paths)
-    platforms = list(CLI_PLATFORMS) if all_checks else cli_platforms(paths, args.base, args.head)
     lines.append(f"codeql_languages={json.dumps(languages, separators=(',', ':'))}")
-    lines.append(f"cli_platforms={json.dumps(platforms, separators=(',', ':'))}")
     lines.append(f"desktop_e2e_extra_cases={','.join(extra_cases)}")
     for line in lines:
         print(line)

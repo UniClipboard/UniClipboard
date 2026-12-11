@@ -91,7 +91,7 @@ curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b ./bin "$(cat .gola
 ./bin/golangci-lint fmt                    # 自动整理 gofmt / imports
 ```
 
-`.golangci.yml` enables error handling, vet, static analysis, unused-code, spelling, and lint-directive checks. PR checks run lint and formatting checks, parallel Go race tests, the full Desktop design specification matrix, and all three binary builds. The Go version comes from `go.mod`, and the jobs use Ubuntu runners. Require `Lint`, `Test and build`, and `Desktop design specification` in GitHub branch protection when these checks must block merges.
+`.golangci.yml` enables error handling, vet, static analysis, unused-code, spelling, and lint-directive checks. PR checks run lint and formatting checks, parallel Go race tests, and the applicable Desktop design specification matrix. The Go version comes from `go.mod`, and these jobs use Ubuntu runners. Desktop product builds and package acceptance run in dedicated workflows. See the [PR check trigger boundaries](../../docs/architecture/releases.md#pr-check-trigger-boundaries).
 
 ## 第一阶段范围外
 

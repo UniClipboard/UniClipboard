@@ -56,12 +56,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       docs_site: ${{ steps.classify.outputs.docs_site }}
-      mobile: ${{ steps.classify.outputs.mobile }}
-      nix: ${{ steps.classify.outputs.nix }}
-      nix_vendor: ${{ steps.classify.outputs.nix_vendor }}
       linux_metadata: ${{ steps.classify.outputs.linux_metadata }}
       release: ${{ steps.classify.outputs.release }}
-      packaging: ${{ steps.classify.outputs.packaging }}
       base_sha: ${{ steps.classify.outputs.base_sha }}
       preflight: ${{ steps.classify.outputs.preflight }}
       integration: ${{ steps.classify.outputs.integration }}
@@ -74,7 +70,6 @@ jobs:
       desktop_ui: ${{ steps.classify.outputs.desktop_ui }}
       full_designspec: ${{ steps.classify.outputs.full_designspec }}
       codeql_languages: ${{ steps.classify.outputs.codeql_languages }}
-      cli_platforms: ${{ steps.classify.outputs.cli_platforms }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -144,21 +139,8 @@ jobs:
     with:
       languages: ${{ needs.changes.outputs.codeql_languages }}
 
-  cli_candidate:
-    needs: changes
-    if: >-
-      ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-          needs.changes.outputs.integration == 'true' && needs.changes.outputs.cli_platforms != '[]' }}
-    permissions:
-      actions: read
-      contents: read
-    uses: ./.github/workflows/build-cli.yml
-    with:
-      source_sha: ${{ github.event.pull_request.head.sha || github.sha }}
-      pr_platforms: ${{ needs.changes.outputs.cli_platforms }}
-
-  quick_build:
-    name: PR build and schema check
+  schema_check:
+    name: PR schema check
     needs: changes
     if: needs.changes.outputs.preflight == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
@@ -170,8 +152,6 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - name: Build CLI and service
-        run: go build ./app/service/cmd/unic ./app/service/cmd/unicd
       - name: Verify released SQLite schema fingerprints
         run: go test ./internal/store -run '^TestReleasedSchemaSteps$' -count=1
 
@@ -202,7 +182,7 @@ jobs:
         run: golangci-lint fmt --diff --diff-colored=false
 
   test_core:
-    name: Go race tests and builds
+    name: Go race tests
     needs: changes
     if: needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
@@ -226,11 +206,6 @@ jobs:
         run: |
           go list ./... | grep -v '/app/desktop/internal/desktopui$' > "$RUNNER_TEMP/go-packages.txt"
           xargs go test -race -timeout 15m < "$RUNNER_TEMP/go-packages.txt"
-      - name: Build
-        run: |
-          go build -o unic ./app/service/cmd/unic
-          go build -o unicd ./app/service/cmd/unicd
-          go build -o unic-desktop ./app/desktop/cmd/unic-desktop
 
   desktop_ui_race:
     name: Desktop UI race tests (${{ matrix.shard }})
@@ -268,12 +243,12 @@ jobs:
       full: ${{ needs.changes.outputs.full_designspec == 'true' }}
 
   test:
-    name: Test and build
+    name: Test
     needs: [changes, test_core, desktop_ui_race, desktop_designspec]
     if: always() && needs.changes.outputs.integration == 'true' && needs.changes.outputs.test == 'true'
     runs-on: ubuntu-latest
     steps:
-      - name: Verify race tests, builds, and design specification shards
+      - name: Verify race tests and design specification shards
         env:
           CORE_RESULT: ${{ needs.test_core.result }}
           DESKTOP_UI_EXPECTED: ${{ needs.changes.outputs.desktop_ui == 'true' && 'success' || 'skipped' }}
@@ -380,21 +355,6 @@ jobs:
     if: needs.changes.outputs.docs_site == 'true'
     uses: ./.github/workflows/docs-check.yml
 
-  mobile:
-    needs: changes
-    if: needs.changes.outputs.mobile == 'true'
-    uses: ./.github/workflows/check-expo.yml
-
-  nix:
-    needs: changes
-    if: needs.changes.outputs.nix == 'true'
-    uses: ./.github/workflows/check-nix.yml
-
-  nix_vendor:
-    needs: changes
-    if: needs.changes.outputs.nix_vendor == 'true'
-    uses: ./.github/workflows/check-nix-vendor.yml
-
   linux_metadata:
     needs: changes
     if: needs.changes.outputs.linux_metadata == 'true'
@@ -404,8 +364,3 @@ jobs:
     needs: changes
     if: needs.changes.outputs.release == 'true'
     uses: ./.github/workflows/release-checks.yml
-
-  packaging:
-    needs: changes
-    if: needs.changes.outputs.packaging == 'true'
-    uses: ./.github/workflows/package-acceptance.yml

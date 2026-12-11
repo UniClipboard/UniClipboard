@@ -8,11 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
 
 	"tailscale.com/derp/derpserver"
+	"tailscale.com/net/tsaddr"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
 )
@@ -93,7 +95,7 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 
 	opts := Options{DERPMapURL: mapSrv.URL}
 
-	srvTr, err := NewWithOptions(t.TempDir(), func(string, ...any) {}, opts)
+	srvTr, err := NewWithOptions(localDERPServerDir(t), func(string, ...any) {}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +166,32 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for accepted payload over local DERP")
+	}
+}
+
+func localDERPServerDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for {
+		creds, err := newCredentials()
+		if err != nil {
+			t.Fatal(err)
+		}
+		serverKey, err := parseNodeKey(creds.ServerKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Tailcat fills the final 80 address bits from the public key.
+		// Tailscale rejects TCP listeners whose address falls in its 4via6 range.
+		ip := tsaddr.TailscaleULARange().Addr().As16()
+		copy(ip[6:], serverKey.Public().AppendTo(nil))
+		if tsaddr.TailscaleViaRange().Contains(netip.AddrFrom16(ip)) {
+			continue
+		}
+		if err := saveCredentials(dir, creds); err != nil {
+			t.Fatal(err)
+		}
+		return dir
 	}
 }
 

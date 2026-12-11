@@ -56,6 +56,11 @@ type lanListener struct {
 	prefix netip.Prefix
 }
 
+type lanAddress struct {
+	name   string
+	prefix netip.Prefix
+}
+
 // Endpoint owns a transfer-scoped key and listeners on local LAN addresses.
 type Endpoint struct {
 	cert      tls.Certificate
@@ -69,17 +74,26 @@ type Endpoint struct {
 // NewEndpoint opens bounded LAN listeners without advertising wildcard or
 // overlay addresses.
 func NewEndpoint() (*Endpoint, error) {
-	addrs := localLANPrefixes()
+	return newEndpoint(localLANAddresses(), time.Now())
+}
+
+func newEndpoint(addrs []lanAddress, now time.Time) (*Endpoint, error) {
 	if len(addrs) == 0 {
 		return nil, ErrEndpointUnavailable
 	}
-	cert, err := makeEphemeralCert(time.Now())
+	cert, err := makeEphemeralCert(now)
 	if err != nil {
 		return nil, ErrEndpointUnavailable
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &Endpoint{cert: cert, ctx: ctx, cancel: cancel}
-	for _, addr := range addrs {
+	seen := make(map[netip.Addr]bool)
+	for _, candidate := range addrs {
+		addr := candidate.prefix
+		if seen[addr.Addr()] {
+			continue
+		}
+		seen[addr.Addr()] = true
 		listener, err := net.ListenTCP("tcp", net.TCPAddrFromAddrPort(netip.AddrPortFrom(addr.Addr(), 0)))
 		if err != nil {
 			continue
@@ -96,16 +110,15 @@ func NewEndpoint() (*Endpoint, error) {
 	return e, nil
 }
 
-func localLANPrefixes() []netip.Prefix {
+func localLANAddresses() []lanAddress {
 	if get := androidInterfaceGetter.Load(); get != nil {
-		return androidLANPrefixes((*get)())
+		return androidLANAddresses((*get)())
 	}
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
-	var prefixes []netip.Prefix
-	seen := make(map[netip.Addr]bool)
+	var candidates []lanAddress
 	for _, iface := range interfaces {
 		if !isLANInterface(iface) {
 			continue
@@ -115,15 +128,20 @@ func localLANPrefixes() []netip.Prefix {
 			continue
 		}
 		for _, addr := range addrs {
-			prefix, err := netip.ParsePrefix(addr.String())
-			if err != nil || !directLANPeer(prefix, netip.AddrPortFrom(prefix.Addr(), 1)) || seen[prefix.Addr()] {
-				continue
+			if candidate, ok := parseLANAddress(iface.Name, addr.String()); ok {
+				candidates = append(candidates, candidate)
 			}
-			seen[prefix.Addr()] = true
-			prefixes = append(prefixes, prefix)
 		}
 	}
-	return prefixes
+	return candidates
+}
+
+func parseLANAddress(name, address string) (lanAddress, bool) {
+	prefix, err := netip.ParsePrefix(address)
+	if err != nil || !directLANPeer(prefix, netip.AddrPortFrom(prefix.Addr(), 1)) {
+		return lanAddress{}, false
+	}
+	return lanAddress{name: name, prefix: prefix}, true
 }
 
 func isLANInterface(iface net.Interface) bool {
@@ -199,25 +217,30 @@ func decodeLANSecret(encoded string) ([]byte, bool) {
 	return decoded, err == nil
 }
 
-func (e *Endpoint) tlsConfig(peerFP string, server bool) *tls.Config {
+func (e *Endpoint) pinnedTLSConfig(peerFP, protocol string, server bool) *tls.Config {
 	pin, ok := decodeLANSecret(peerFP)
 	if !ok {
 		return nil
 	}
+	return e.tlsConfig(protocol, server, func(sum [sha256.Size]byte) bool {
+		return subtle.ConstantTimeCompare(sum[:], pin) == 1
+	})
+}
+
+func (e *Endpoint) tlsConfig(protocol string, server bool, verifyPin func([sha256.Size]byte) bool) *tls.Config {
 	config := &tls.Config{
 		MinVersion:             tls.VersionTLS13,
 		MaxVersion:             tls.VersionTLS13,
-		NextProtos:             []string{http2.NextProtoTLS},
+		NextProtos:             []string{protocol},
 		Certificates:           []tls.Certificate{e.cert},
 		SessionTicketsDisabled: true,
 		VerifyConnection: func(state tls.ConnectionState) error {
-			if state.NegotiatedProtocol != http2.NextProtoTLS || len(state.PeerCertificates) != 1 {
+			if state.NegotiatedProtocol != protocol || len(state.PeerCertificates) != 1 {
 				return ErrUnreachable
 			}
 			cert := state.PeerCertificates[0]
 			now := time.Now()
-			sum := sha256.Sum256(cert.Raw)
-			if now.Before(cert.NotBefore) || now.After(cert.NotAfter) || subtle.ConstantTimeCompare(sum[:], pin) != 1 {
+			if now.Before(cert.NotBefore) || !now.Before(cert.NotAfter) || !verifyPin(sha256.Sum256(cert.Raw)) {
 				return ErrUnreachable
 			}
 			return nil
@@ -279,7 +302,7 @@ func (e *Endpoint) routes(addrs []string) []lanRoute {
 	return routes
 }
 
-func (route lanRoute) dial(ctx context.Context, config *tls.Config) *tls.Conn {
+func (route lanRoute) dial(ctx context.Context, config *tls.Config, confirmation string) *tls.Conn {
 	dialer := tls.Dialer{NetDialer: &net.Dialer{LocalAddr: net.TCPAddrFromAddrPort(route.local)}, Config: config}
 	raw, err := dialer.DialContext(ctx, "tcp", route.remote.String())
 	if err != nil {
@@ -290,10 +313,14 @@ func (route lanRoute) dial(ctx context.Context, config *tls.Config) *tls.Conn {
 		_ = raw.Close()
 		return nil
 	}
+	if confirmation != "" && !readLANDialConfirmation(ctx, conn, confirmation) {
+		_ = conn.NetConn().Close()
+		return nil
+	}
 	return conn
 }
 
-func firstLANDial(ctx context.Context, routes []lanRoute, config *tls.Config) (lanRoute, *tls.Conn) {
+func firstLANDial(ctx context.Context, routes []lanRoute, config *tls.Config, confirmation string) (lanRoute, *tls.Conn) {
 	type attempt struct {
 		route lanRoute
 		conn  *tls.Conn
@@ -302,7 +329,7 @@ func firstLANDial(ctx context.Context, routes []lanRoute, config *tls.Config) (l
 	defer cancel()
 	results := make(chan attempt, len(routes))
 	for _, route := range routes {
-		go func() { results <- attempt{route, route.dial(ctx, config)} }()
+		go func() { results <- attempt{route, route.dial(ctx, config, confirmation)} }()
 	}
 	var winner attempt
 	for range routes {
@@ -321,18 +348,18 @@ func firstLANDial(ctx context.Context, routes []lanRoute, config *tls.Config) (l
 }
 
 func (e *Endpoint) dialFour(ctx context.Context, addrs []string, peerFP string) ([]*tls.Conn, error) {
-	config := e.tlsConfig(peerFP, false)
+	config := e.pinnedTLSConfig(peerFP, http2.NextProtoTLS, false)
 	if config == nil {
 		return nil, ErrUnreachable
 	}
-	route, first := firstLANDial(ctx, e.routes(addrs), config)
+	route, first := firstLANDial(ctx, e.routes(addrs), config, "")
 	if first == nil {
 		return nil, ErrUnreachable
 	}
 	conns := []*tls.Conn{first}
 	results := make(chan *tls.Conn, lanConnectionCount-1)
 	for range lanConnectionCount - 1 {
-		go func() { results <- route.dial(ctx, config) }()
+		go func() { results <- route.dial(ctx, config, "") }()
 	}
 	for range lanConnectionCount - 1 {
 		if conn := <-results; conn != nil {
@@ -400,7 +427,7 @@ func authenticateLANConn(ctx context.Context, raw *net.TCPConn, config *tls.Conf
 }
 
 func (e *Endpoint) acceptFour(ctx context.Context, peerFP string, header []byte) ([]*tls.Conn, error) {
-	config := e.tlsConfig(peerFP, true)
+	config := e.pinnedTLSConfig(peerFP, http2.NextProtoTLS, true)
 	if config == nil {
 		return nil, ErrUnreachable
 	}

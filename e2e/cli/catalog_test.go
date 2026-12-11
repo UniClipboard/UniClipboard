@@ -79,31 +79,16 @@ func parseCase(path string) (caseDoc, error) {
 
 func render(cases []caseDoc) string {
 	var b strings.Builder
-	b.WriteString("# CLI 端到端用例\n\n")
+	b.WriteString("# CLI 端到端用例索引\n\n")
 	b.WriteString("> 本文件由 `go test ./e2e/cli -run TestCatalog -update` 根据 `testdata/*.txtar` 顶部的说明生成，不要手改。\n")
-	b.WriteString("> 怎么运行、怎么新增用例见 [README.md](README.md)。\n\n")
-	b.WriteString("| 用例 | 标题 |\n|---|---|\n")
+	b.WriteString("> 怎么运行、怎么新增用例见 [README.md](README.md)。\n")
+	b.WriteString("> 单用例运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/<用例名>' -v`。点击下方用例名直达对应 `.txtar` 查看完整流程、期望、不应条件与脚本。\n\n")
+	b.WriteString("| 用例 | 标题 | 目的 |\n|---|---|---|\n")
 	for _, c := range cases {
 		name := strings.TrimSuffix(c.file, ".txtar")
-		fmt.Fprintf(&b, "| [%s](#%s) | %s |\n", name, name, strings.Join(c.fields["用例"], " "))
-	}
-	b.WriteString("\n")
-	for _, c := range cases {
-		name := strings.TrimSuffix(c.file, ".txtar")
-		fmt.Fprintf(&b, "## %s\n\n**%s**\n\n", name, strings.Join(c.fields["用例"], " "))
-		fmt.Fprintf(&b, "运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/%s' -v`\n\n", name)
-		for _, s := range sections[1:] {
-			fmt.Fprintf(&b, "**%s**\n\n", s)
-			for _, l := range c.fields[s] {
-				if strings.HasPrefix(l, "- ") || (len(l) > 2 && l[0] >= '0' && l[0] <= '9') {
-					b.WriteString(l + "\n")
-				} else {
-					b.WriteString(l + "\n\n")
-				}
-			}
-			b.WriteString("\n")
-		}
-		fmt.Fprintf(&b, "<details><summary>脚本 testdata/%s</summary>\n\n```\n%s\n```\n\n</details>\n\n", c.file, c.script)
+		title := strings.ReplaceAll(strings.Join(c.fields["用例"], " "), "|", `\|`)
+		purpose := strings.ReplaceAll(strings.Join(c.fields["目的"], " "), "|", `\|`)
+		fmt.Fprintf(&b, "| [%s](testdata/%s) | %s | %s |\n", name, c.file, title, purpose)
 	}
 	return b.String()
 }

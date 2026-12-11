@@ -7,6 +7,7 @@ import type { ReceivedContent } from '@/engine/types';
 import {
   acquireOperationsWatcher,
   formatBytesPair,
+  formatTransferEta,
   formatTransferSpeed,
   shouldDisplayTransfer,
   useEngineOperationsStore,
@@ -318,9 +319,7 @@ export function useIosTransferSummary(isDark: boolean): IosTransferSummaryResult
           : t('history:transfer.liveSendDetail'));
 
     const etaText =
-      primary.etaSeconds != null
-        ? t('history:transfer.etaSeconds', { seconds: primary.etaSeconds })
-        : t('history:transfer.etaFinishing');
+      formatTransferEta(primary.etaSeconds, t) || t('history:transfer.etaFinishing');
 
     const sig = `${direction}|${roundedPct}|${targetSummary}|${primary.route}|${etaText}`;
     if (lastLiveSig.current === sig) return;

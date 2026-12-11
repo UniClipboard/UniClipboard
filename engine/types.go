@@ -331,6 +331,7 @@ const (
 type SubmitRequest struct {
 	restored      bool
 	localOnly     bool
+	userInitiated bool
 	suppressCue   bool
 	automaticHash [32]byte
 	history       HistoryID // set by SendHistory only

@@ -47,6 +47,7 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其它 `"Ctrl+Alt+V"` | 也可为 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"` 或空字符串 |
 | `quick_panel_double_tap` | `""`（关闭） | `alt`、`control`、`meta`：双击该修饰键打开快捷面板 |
 | `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在 macOS 和 Windows 上，分别在屏幕中央、鼠标指针或插入光标附近打开快捷面板 |
+| `history_sort` | `"recent_use"` | 历史列表排序方式（主窗口与快捷面板共用）：`recent_use`（最近使用：复制或粘贴后移到最前，未使用条目按入库时间参与排序）或 `created_at`（入库时间倒序）；立即生效 |
 | `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，例如 `"clipboard.search" = ["mod+f"]`；写 `[]` 表示禁用 |
 | `stack.display_mode` | `"cursor"` | [悬浮模式](../core-features/quick-panel)展示形态：`cursor`（跟随光标堆叠卡片）或 `cue`（底部固定胶囊）；立即生效 |
 | `stack.intercept_paste` | `true` | macOS / Windows 上悬浮队列非空时是否临时接管 `⌘V` / `Ctrl+V` 直接顺序粘贴；空栈或退出自动恢复，立即生效 |

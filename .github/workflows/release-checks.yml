@@ -1,6 +1,7 @@
 name: Release checks
 
 'on':
+  workflow_call:
   pull_request:
     paths:
       - 'release/**'
@@ -17,6 +18,7 @@ name: Release checks
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
+      - 'e2e/release/daily_alpha.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
@@ -26,6 +28,7 @@ name: Release checks
       - 'e2e/release/ios_flarerelease_test.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
+      - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
@@ -54,6 +57,7 @@ name: Release checks
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
+      - 'e2e/release/daily_alpha.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
@@ -63,6 +67,7 @@ name: Release checks
       - 'e2e/release/ios_flarerelease_test.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
+      - '.github/workflows/daily-alpha.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/submit-fdroid.yml'
@@ -80,7 +85,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: release-checks-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -103,6 +108,8 @@ jobs:
         run: python3 tools/ci/validate_release.py --head-ref "$HEAD_REF"
       - name: Test prepare-release and merge-dispatch workflows
         run: python3 -m unittest e2e/release/prepare_release_test.py
+      - name: Replay daily Alpha release decisions and merge gate
+        run: python3 e2e/release/daily_alpha.py --receipt "$RUNNER_TEMP/daily-alpha-e2e.json"
       - name: Test mobile delivery tooling
         run: |
           python3 -m pip install -r tools/release/requirements.txt
@@ -126,6 +133,7 @@ jobs:
         with:
           name: mobile-release-e2e-attempt-${{ github.run_attempt }}
           path: |
+            ${{ runner.temp }}/daily-alpha-e2e.json
             ${{ runner.temp }}/mobile-delivery-e2e/
             ${{ runner.temp }}/fdroid-submission-e2e.json
             ${{ runner.temp }}/ios-testflight-notes-e2e*.json

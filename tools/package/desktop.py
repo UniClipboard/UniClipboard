@@ -812,9 +812,20 @@ def package(args):
                     "libgtk-3-0 | libgtk-3-0t64",
                     "libayatana-appindicator3-1",
                     "libgtk-layer-shell0",
+                    "libpulse0",
                 ],
-                "rpm": ["gtk3", "libappindicator-gtk3", "gtk-layer-shell"],
-                "archlinux": ["gtk3", "libappindicator-gtk3", "gtk-layer-shell"],
+                "rpm": [
+                    "gtk3",
+                    "libappindicator-gtk3",
+                    "gtk-layer-shell",
+                    "pulseaudio-libs",
+                ],
+                "archlinux": [
+                    "gtk3",
+                    "libappindicator-gtk3",
+                    "gtk-layer-shell",
+                    "libpulse",
+                ],
             }
             config = {
                 "name": "uniclipboard",

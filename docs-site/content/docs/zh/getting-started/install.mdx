@@ -21,7 +21,7 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     提供两种选择（支持 x64 与 ARM64）：
 
     - **安装程序（`.exe`）**：双击运行安装向导，支持自动更新。
-    - **便携版（`.zip`）**：解压即用，适合不希望写入系统安装项的场景。
+    - **便携版（`.zip`）**：解压即用。在**设置 → 关于**中检查更新或开启后台下载，确认重启后原地更新并保留 `data/` 目录。通过 Scoop 安装时，请使用 `scoop update uniclipboard` 更新。
   </Tab>
   <Tab value="Linux">
     按发行版选择对应包格式（支持 x64 与 ARM64）：
@@ -30,6 +30,8 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
     - **Fedora / RHEL**：下载 `.rpm` 包并使用 `dnf install` 安装。
     - **Arch Linux**：下载 pacman 二进制包，或通过 AUR 安装。
     - **通用**：下载 `.AppImage`，赋予可执行权限后直接运行（需系统提供 GTK3 运行时；AppImage 暂不支持应用内自动更新）。
+
+    AppImage 使用系统音频库播放文件接收提示音。
 
     要让 Unic 数据随 AppImage 携带，在旁边新建一个目录，名称为 AppImage 的完整文件名加 `.unic`，例如 `Unic.AppImage.unic`。移动或重命名 AppImage 时，同步调整该目录的位置和名称。显式设置的 `UNIC_HOME` 或 `UNIC_PROFILE` 优先。只启用 `.unic` 目录时，Unic 使用主机的默认浏览器和文件关联。
 
@@ -79,8 +81,10 @@ description: 下载并安装 Unic 桌面端、移动端（iOS / Android）与命
 
 ## 发布通道：stable 与 alpha
 
-- **stable**：`arm64-v8a` 安卓 APK 和直接安装的桌面端只获取明确晋升到正式渠道的构建。npm 对应 `latest` 标签。
-- **alpha**：`arm64-v8a` 安卓 APK 和直接安装的桌面端可获取测试渠道与正式渠道中较新的已晋升构建。安装正式版后，应用内更新渠道仍保持 `alpha`。npm 的 `alpha` 标签和 GitHub Releases 的预发布标记仍用于测试版发布。
+应用内更新渠道适用于 `arm64-v8a` 安卓 APK、直接安装的桌面端，以及自行解压安装的 Windows 便携版。
+
+- **stable** 只获取明确晋升到正式渠道的构建。npm 对应 `latest` 标签。
+- **alpha** 获取测试渠道与正式渠道中较新的已晋升构建。安装正式版后，应用内更新渠道保持 `alpha`。npm 的 `alpha` 标签和 GitHub Releases 的预发布标记用于标识测试版。
 
 通道名不出现在版本号中，版本号形如 `2.0.0-build.N`。同一通道内，v2 桌面端会替换已安装的 v1 并保留用户数据；`alpha` 与 `stable` 共用同一安装身份。
 

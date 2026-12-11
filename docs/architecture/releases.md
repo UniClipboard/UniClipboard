@@ -28,6 +28,8 @@ paths:
   - .github/workflows/build-desktop-test.yml
   - .github/workflows/package-acceptance.yml
   - .github/workflows/pr-checks.yml
+  - .github/workflows/desktop-designspec.yml
+  - .github/workflows/desktop-e2e-nightly.yml
   - .github/workflows/codeql.yml
   - .github/workflows/release-desktop.yml
   - .github/workflows/deploy-docs-cloudflare.yml
@@ -64,6 +66,7 @@ paths:
   - .github/workflows/submit-ios-appstore.yml
   - .github/workflows/mirror-gitcode.yml
   - .github/workflows/prepare-release.yml
+  - .github/workflows/daily-alpha.yml
   - .github/workflows/release-on-merge.yml
   - .github/workflows/release-checks.yml
   - .github/workflows/repo-docs-check.yml
@@ -158,7 +161,9 @@ English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
 the two Markdown bodies with section-heading markers removed, then runs
 `tools/release/ios_profiles.py testflight-distribute` when
 `IOS_TESTFLIGHT_BETA_GROUPS` is configured. Distribution attaches any configured
-internal Beta groups directly; for external Beta groups, if the current build
+internal Beta groups directly. If the internal group attachment returns HTTP
+422, distribution reads the build's groups again and proceeds only if all
+groups from the request are present. For external Beta groups, if the current build
 is already approved for external testing it attaches the external groups
 without creating a new review submission, if another iOS build
 is already in Beta App Review (`WAITING_FOR_REVIEW` or `IN_REVIEW`) it defers
@@ -261,6 +266,33 @@ Android stable tag to retry without republishing the Android release.
 Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
 The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing Markdown. For `mobile`, it generates the Android changelog, and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job; that job replaces the finalized checkpoint before `publish` runs. It checks the list of edited files, rejects placeholders, and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
+
+**Daily Alpha releases** (`.github/workflows/daily-alpha.yml`) runs on the
+default branch at 01:00 UTC+08:00. It checks Desktop, iOS, and Android
+independently against the source tag of each product's highest published
+numbered GitHub Release. It skips a product when the source diff contains no
+production inputs for that product. Shared Engine changes affect all three.
+Shared Expo and binding changes affect both mobile products. Host-specific
+source, native modules, and platform-specific Expo variants affect their own
+product. Documentation, tests, release metadata, and CI orchestration do not
+trigger a daily Alpha.
+
+After a Stable release, the daily workflow advances the minor version and
+sets the patch to zero. Desktop starts at build 1 for an unused version.
+Android and iOS each keep their own increasing build number across version
+changes. After an Alpha, the workflow keeps the version and allocates the next
+unused build. Published, reserved, and already prepared identities constrain
+the allocation. An open release PR or an active delivery for a product defers
+that product's daily release.
+
+Daily Alpha uses the same release PR and merge dispatch as manual preparation.
+Each product in the daily matrix uses its own initial and finalized checkpoint
+artifact names.
+The repository bot requests a merge at the exact prepared head after **PR
+checks** and **Release checks** pass. Failed checks or a changed head stop the
+automatic merge. GitHub's branch rules still apply. Desktop follows its joint
+CLI release flow, Android follows its GitHub and Alpha updater delivery flow,
+and iOS follows its TestFlight and GitHub delivery flow.
 
 When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit. It runs `make relay-upgrade-e2e` on that commit before dispatch. The check compares published SQLite schema steps with release fingerprints, then verifies a fresh profile and two upgrade profiles through route exchange and offline Relay delivery. After the check passes, the workflow dispatches the matching release workflow(s) and deletes the merged release branch:
 
@@ -394,7 +426,8 @@ If `hdiutil create` reports `Resource busy`, the packager retries up to twice wi
 The writable staging image is hidden from Finder browsing. The constructor detaches it by the device identifier returned at attachment and reports the native error if detachment fails.
 Only tested construction/lifecycle states count as acceptance; see the [package delivery receipt](../exec/0018-v2-package-channel-receipt.md).
 Linux uses the pinned mygo GTK3 native-view path and a tray indicator library. These recipes do not inherit v1's GTK4/Wails/WebKitGTK dependency set.
-AppImage currently uses host GTK3 libraries; self-contained runtime delivery remains open.
+The receive chime uses mygo audio output. Native package recipes supply the PulseAudio client library. Nix recipes also include the ALSA fallback. Flatpak exposes the PulseAudio socket, and Snap requests its audio playback interface.
+AppImage uses the host GTK3 and audio libraries; self-contained runtime delivery remains open.
 An adjacent `<AppImage>.unic` directory selects the Unic profile through
 `UNIC_HOME` when the caller supplied neither `UNIC_HOME` nor `UNIC_PROFILE`.
 Desktop roles and the service it starts use the same profile. The launcher
@@ -445,9 +478,9 @@ The Desktop release workflow derives the bilingual updater notes from the finali
 
 The adapter sends the installed identity as `from=<version>-build.<number>` to the numbered Desktop feed. FlareRelease groups eligible published builds between the installed identity and the selected target under one target-version heading and feature/fix sections. Each bullet identifies its source version and build. Stable feeds include eligible Alpha builds so a Stable user sees changes developed across that release series. The response keeps the target artifact and metadata. Invalid `from` values leave the exact single-build notes unchanged.
 
-The host enables automatic/native-menu updates only for direct installations. System Linux packages, Snap, Flatpak, AppImage, Homebrew-owned bundles, Scoop and portable archives remain externally managed. NSIS records winget/Chocolatey ownership from `/MANAGED=`. Manual reinstalls preserve that receipt. Windows and Linux updates use mygo's owned-file list and preserve unowned data. AppImage self-update remains unsupported by the pinned SDK. Public feed/key provisioning remains a deployment prerequisite.
+The host enables automatic and native-menu updates for direct installations and standalone Windows portable archives with a regular `portable.dat`. System Linux packages, Snap, Flatpak, AppImage, Homebrew-owned bundles and portable archives on other platforms use external updates. Windows ownership receipts take precedence over `portable.dat`, including Scoop's `install.json` and the `update-owner` file NSIS records for winget and Chocolatey. Manual reinstalls preserve the NSIS receipt. Windows portable ZIPs and installers share the same signed updater archive for their target. mygo replaces the owned payload and preserves `portable.dat`, `data/`, the portable README and other unowned files. AppImage self-update remains unsupported by the pinned SDK. Public feed/key provisioning remains a deployment prerequisite.
 
-The tray starts installation-source discovery in the background after the service is ready. Foreground startup continues independently. A manual update request shares in-flight discovery and retries once if the background result is unknown. A timeout or unexpected Homebrew error leaves the source unknown. Desktop requires both a packaged update public key and confirmed direct ownership to register automatic updates or open the native updater. Lightweight background launch detaches unicd before handing discovery and registration to a short-lived helper scoped to that service generation.
+The tray starts installation-source discovery in the background after the service is ready. Foreground startup continues independently. A manual update request shares in-flight discovery and retries once if the background result is unknown. A timeout or unexpected Homebrew error leaves the source unknown. Desktop requires a packaged update public key and an eligible installation source to register automatic updates or open the native updater. Lightweight background launch detaches unicd before handing discovery and registration to a short-lived helper scoped to that service generation.
 
 The registered CLI build entry can also call `native-desktop-acceptance.yml` to run the canonical history/search/copy native-window case on all six targets. Its screenshots, continuous recording, source/binary hashes and cleanup receipt remain distinct from production installer and real-system clipboard acceptance. Windows arm64 records the pinned Go toolchain's unavailable race detector explicitly.
 
@@ -560,32 +593,38 @@ The packaged-process E2E uses a temporary home, pseudoterminals and fixed encryp
 
 Git attributes require LF checkout bytes for release TOML metadata on every platform. Metadata digests cover the original file bytes. The real Git checkout regression enables `core.autocrlf=true` and verifies that checkout preserves the canonical metadata bytes before building candidates.
 
-`build-cli.yml` runs on scoped CLI/core/release-tooling PRs and main pushes, as well as unfiltered manual requests and reusable calls. PR candidates use the actual PR head rather than a synthetic merge SHA. Explicit distribution builds import the existing Apple certificate into a temporary keychain, sign CLI executables before hashing and remove the keychain after construction. Its callers provide an exact source SHA. It checks the metadata digest, source identity, required target set and native executable receipts before `npm pack`. CI builds do not publish.
+`build-cli.yml` runs on scoped pushes to `main` and accepts manual dispatches and reusable calls. PR checks call it for selected native platforms or complete CLI candidates. PR candidates use the actual PR head. Explicit distribution builds import the existing Apple certificate into a temporary keychain, sign CLI executables before hashing and remove the keychain after construction. Its callers provide an exact source SHA. It checks the metadata digest, source identity, required target set and native executable receipts before `npm pack`. CI builds do not publish.
 
 ### PR check trigger boundaries
 
-Path filters keep unrelated changes out of cross-platform build and analysis workflows. Release preparation that touches only `release/**` runs the dedicated release checks and the repository documentation check.
+PR checks classifies the full merge-preview diff and runs the repository documentation check on every pull request. Changes limited to `release/**` also run the release checks and skip root Go and Desktop tests.
 
 | Workflow | File | Trigger scope |
 |---|---|---|
-| PR checks | `.github/workflows/pr-checks.yml` | Root Go module code, Desktop E2E harness/cases, Go lint/build config, `desktop-e2e-nightly.yml` and `tools/ci/**`. Its `changes` job (`tools/ci/pr_changes.py`) gates `lint`, `test`, `headless` and two-shard Desktop E2E smoke (`SUITE=smoke` plus any modified isolated `cases/*.txtar`) independently; `merge_group` and `workflow_dispatch` run all jobs. Full six-shard Desktop E2E and six-target native acceptance run nightly (and on demand) in `.github/workflows/desktop-e2e-nightly.yml`. |
-| CodeQL | `.github/workflows/codeql.yml` | PRs targeting `main` and pushes to `main` with at least one changed path outside `release/**`. Weekly and manual runs scan regardless of changed paths. |
-| Build CLI | `.github/workflows/build-cli.yml` | Headless CLI/service/core Go code, `e2e/headless/**` and CLI release/packaging scripts. `workflow_dispatch` and `workflow_call` stay unfiltered. |
+| PR checks | `.github/workflows/pr-checks.yml` | All pull requests and merge groups. Classification gates Lint, Go tests and builds, production headless E2E, the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate), and two-shard Desktop E2E smoke plus changed isolated cases. Pushes to `main` retain path filters. Manual dispatch runs all core jobs. Full Desktop E2E, DesignSpec, and native acceptance also run nightly. |
+| CodeQL | `.github/workflows/codeql.yml` | PR checks on `main` select languages by source extension and skip analysis for documentation or release metadata alone. Unclassified changes select all languages. Matching pushes to `main`, weekly runs, and manual runs use the full matrix. |
+| Build CLI | `.github/workflows/build-cli.yml` | PR checks call it for platform-specific CLI, service, and core changes or for inputs to the complete CLI candidate. The standalone workflow continues to build and accept complete candidates on matching pushes to `main`, manual runs, and release calls. |
 | Package process acceptance | `.github/workflows/package-acceptance.yml` | Desktop packaging, installers, updaters, app icons/license assets, Desktop release-note template and Desktop packaging/release workflows (excluding `release/**` and mobile/prepare-release scripts). |
 | Mobile build and acceptance | `.github/workflows/check-expo.yml` | `app/expo/**`, `bindings/**` and core Go packages transitively imported by `bindings/` (excluding desktop/service-only `internal/*` packages and `release/products.toml`). PRs run binding, Engine boundary, and Expo bundle checks. Native compilation and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch. |
 | Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. Also runs weekly in the upstream repository, because the flake has no `flake.lock` and a nixpkgs change can break the build. |
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
-| Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
+| Repo docs check | `.github/workflows/repo-docs-check.yml` | Called by PR checks for pull requests and merge groups. Also runs after pushes to `main`. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `daily-alpha` / `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `daily_alpha.py`, `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
-`tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers. The trigger matrix covers release-only and mixed changes. It includes the repository documentation check and the `main` pull request auto-merge workflow in each expected workflow set because neither applies a path filter.
+A portable CLI or service change runs production headless E2E through PR checks. A platform-specific change also builds and smoke-tests the CLI and service on both architectures of the selected platform. The classifier checks old and new source constraints for deletions and changes. Go dependency files, unclear platform constraints, and CLI build, packaging, or release tooling select a complete package set, including the release and joint acceptance suites. PR checks upload that package set as `cli-npm-pr-validation`. Use a standalone Build CLI run for a `cli-npm-candidate` artifact that the Desktop lock tool can acquire. PR checks cancel superseded runs and their called workflows.
 
-`Go race tests and builds` tests every root Go package except `desktopui`, including the design specification package, then builds the CLI, service, and Desktop binaries. Two parallel `Desktop UI race tests` jobs split the remaining non-design-specification tests: one runs names beginning with `TestA` through `TestH`, and the other runs every test not selected by the first job. Three `Desktop design specification` shards run the excluded `TestDesignSpec*` tests with the race detector: the full laws matrix is divided by light and dark theme, and a third shard runs every other design specification test, including cue, interaction, and hover-sweep tests. Each Desktop UI shard has its own process because Linux UI testers share font state. All race test jobs install Noto CJK for pixel assertions. The `Test and build` result job fails if any race test, build, or design specification shard fails. The `Desktop design specification` result job fails if any design specification shard fails. Both result jobs preserve their required check names and follow the `test` gate.
+For a pull request, classification and strict Lint use the first parent of the checked-out merge preview. GitHub reports the result of each selected CI job. Standalone workflows use their own path filters.
+
+The workflow also supports GitHub's `merge_group` event. When a branch ruleset requires a queue, its PR workflow runs quick checks and the merge group runs the affected integration and reusable workflows. The repository has no active merge queue rules.
+
+`tools/ci/pr_changes_test.py` verifies the job classifier and the independent PR workflow filters.
+
+`Go race tests and builds` runs the root Go test suite outside `desktopui` and builds the CLI, service, and Desktop binaries. PR changes with Desktop impact run two `Desktop UI race tests` shards for the non-DesignSpec UI tests. Desktop-related changes run the existing default DesignSpec matrix. Changes to layout, themes, fonts, shared UI, DesignSpec fixtures, or global build inputs select the full matrix. Nightly Desktop acceptance uses the same full matrix. It runs the light and dark laws in separate processes and runs the remaining cue and interaction tests in a third process. Each DesignSpec shard uploads annotated failure screenshots. The result jobs verify each selected job and accept a skipped result only when the classifier did not select it.
 
 Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
 
-The repository CodeQL workflow runs the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
+The repository CodeQL workflow uses the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
 
 `release-cli.yml` supports alpha and direct stable publication. When `candidate_run_id` is supplied, the CLI record job acquires the canonical candidate directly. Otherwise the workflow checks for a durable record for the selected version/build and restores its exact package files when it exists. It awaits the reusable build when no record exists. It stages the manifest and packages in a draft GitHub release before publishing to npm. The product tag is `cli/v<version>-build.<number>` and must reference the accepted source SHA. Existing assets are compared and never overwritten. Incomplete staging fails before npm publication, and recovery requires the original candidate artifacts.
 
@@ -647,6 +686,13 @@ shasum -a 256 -c SHA256SUMS
 ```
 
 The report records source hashes, process observations and assertions. Acceptance keeps no installed package or binary archive. The GitHub command fixture verifies orchestration order and exact-byte recovery; it does not verify real GitHub API behavior.
+
+Replay the daily Alpha decision and PR merge gate with a local Git repository
+and GitHub command fixture. The command writes a JSON receipt.
+
+```sh
+python3 e2e/release/daily_alpha.py --receipt /tmp/daily-alpha-e2e.json
+```
 
 ## Gaps
 

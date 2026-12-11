@@ -88,6 +88,13 @@ func (b *peerProcBackend) peerTransportPath(peerID string) string {
 	return rpc.LinkPathUnknown
 }
 
+func (b *peerProcBackend) sendSessionPath(peerID, connID string) string {
+	if paths, ok := b.pb.(interface{ SendSessionPath(string, string) string }); ok {
+		return paths.SendSessionPath(peerID, connID)
+	}
+	return b.peerTransportPath(peerID)
+}
+
 func (b *peerProcBackend) probePeers(ctx context.Context, peerIDs []string) ([]rpc.PeerLinkStatus, bool, error) {
 	insp, ok := b.pb.(plugin.PeerLinkInspector)
 	if !ok {

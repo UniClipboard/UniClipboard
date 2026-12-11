@@ -1,5 +1,6 @@
 name: Package process acceptance
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'tools/package/**'
@@ -37,7 +38,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: package-acceptance-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   github-release:
@@ -114,6 +115,9 @@ jobs:
       - name: Single-target test-package controller and native archive
         if: matrix.target == 'darwin-arm64'
         run: python e2e/packaging/test_package.py
+      - name: Windows portable update admission and About action
+        if: startsWith(matrix.target, 'windows-')
+        run: go test -run 'Test(DesktopUpdateIdentityForPortableOwner|AboutPortableUpdateCheck)$' ./app/desktop/cmd/unic-desktop ./app/desktop/internal/desktopui
       - name: Signed update and native SDK installation acceptance
         run: python e2e/packaging/updates.py
       - name: Channel renderer process acceptance

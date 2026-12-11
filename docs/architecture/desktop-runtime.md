@@ -20,6 +20,7 @@ paths:
   - app/desktop/boardui
   - app/desktop/internal/i18n
   - app/desktop/internal/notifications
+  - app/desktop/internal/cue
   - app/desktop/internal/quickpanel
   - app/desktop/internal/stackhelper
   - app/desktop/internal/stackui
@@ -68,6 +69,10 @@ paths:
 The UI-free service loads `config.toml` and exposes the effective saved configuration over its local socket.
 CLI changes and file edits use the same validation and Engine settings.
 
+The service Engine compares automatic clipboard captures with recent
+authenticated paired-device receipts before dispatch. See the
+[clipboard pipeline](pipeline.md#current-behavior).
+
 The independent GUI process uses the production `desktopui` renderer with live service data. While active, the tray process owns global shortcuts, login intent, Desktop system notifications (`app/desktop/internal/notifications`), pending-request tray/badge state and the service-lifetime pipe. In normal mode on all platforms, the tray delivers native system notifications with foreground banners and click-to-navigate routing to Device Management (and disables any prior macOS daemon fallback subscription). On macOS in lightweight mode (when the tray is not running), a bundled `unicd` service delivers fallback pairing notifications after Desktop opt-in and honors `desktop.notifications`. macOS Desktop opts in the sole native clipboard adapter inside unicd. Other platforms host it in the tray. The quick panel runs in a third Desktop OS process with windowless standby. The separate `unicd` process owns Engine. Manual activation always opens the GUI. Normal GUI close keeps tray and service. Lightweight GUI close retires all Desktop roles and leaves only unicd; unless suppressed in `desktop-setup.json` (`dismissed_lightweight_close_prompt`), a user-initiated main window close in lightweight mode first prompts to confirm (with a "Don't ask again" option or a one-click switch back to normal mode that keeps the window open). Settings > General > Startup & Mode also exposes a "Stop background service & quit" action that calls `StopService` on `unicd` before quitting Desktop.
 Fresh profiles show first-install setup and optional v1 migration before normal runtime startup. Completed setup and established v2 profiles open history directly. There is no recurring unlock flow. The marker, source detection and exclusive migration lifecycle are described in the [live desktop composition](overview.md#live-desktop-composition).
 Settings > Storage > Migrate from v1 reopens the migration flow. The GUI requests a serialized tray pause. The tray closes its quick panel and unregisters its shortcut. It retires the tray-owned adapter on platforms that use one. It stops and waits for its owned service, including the in-service adapter on macOS, before permitting offline import. The pause and shared profile initialization receipt form the migration admission barrier before the GUI shows migration. The receipt preserves the selected import and lets either CLI or Desktop resume it. A marker write failure prevents migration. Cancellation or process exit preserves this pending state; reopening Desktop returns to migration with its selected source. Import completion alone does not complete setup. Explicit entry starts the normal runtime again and persists completion after service readiness. An external target owner blocks import before credential access; it is not automatically stopped by migration.
@@ -76,10 +81,22 @@ The External API page sits directly below Sync in the Sync & Data group.
 It uses the same save API for its enable and read/write switches.
 The page displays the configured loopback endpoint and the CLI token
 command when enabled. The listener is disabled by default and is owned by
-`unicd`. See the [external clipboard API contract](../contracts/local-service-contract.md#external-clipboard-api).
+`unicd`. See the [external clipboard API contract](../contracts/external-clipboard-api-contract.md#external-clipboard-api).
 Saved-but-not-applied failures remain visible. Native login status remains a separate launcher-owned receipt.
 See the [live binding execution receipt](../exec/desktop-live-data.md) for supported operations and gaps.
 `unic-desktop --version --json` reports build identity before configuration, service ownership or UI initialization. See the [release architecture](releases.md).
+
+## Receive sound
+
+The Desktop Helper plays a bundled three-note electronic chime once when a sync
+receipt containing files is committed. The receipt can come from a device or an
+external sync channel. Helper listens to the live
+service event stream and reads the current **Settings > Notifications >
+System notifications** switch at delivery time. Playback works while Helper
+is active, including after closing the main window in normal mode, and uses
+the system audio output. Text and image representations stay silent. Local
+copies, send events, transfer progress, temporary transfers, and existing
+history do not trigger playback.
 
 ## Action Cue
 
@@ -97,7 +114,10 @@ completed status briefly and dismisses. Helper registers its Cue shortcut only
 for a confirmed visible Action Cue slot (never during receive progress) and
 releases the shortcut when that slot clears, hides, expires, or is replaced. A
 pointer action can complete after the service consumes its slot and broadcasts
-the clear event. Settings > Shortcuts exposes `desktop.cue.*` (including
+the clear event. On Windows, the shortcut and pointer action share the reveal
+executor. It quotes the validated path separately from Explorer's `/select,`
+switch so Explorer selects received items whose paths contain spaces.
+Settings > Shortcuts exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
@@ -178,12 +198,15 @@ P2P transport path (`direct`, `derp`, `peer_relay`, or `unknown`) when
 available, and per-path bytes, chunks, and reception times. Sync target pills
 likewise distinguish UDP direct P2P from DERP or peer-relayed P2P when
 recorded. Older records show that route evidence is unavailable.
+The sync target row shows the route, receipt status, and an optional localized
+reason. The `transport_error` reason describes a transfer failure. History's
+delivery details show the recorded target error when available.
 The management menu exports the selected trace or the current filter results
 in JSONL or CSV, sets the audit retention period, and asks for confirmation
 before clearing.
 Desktop owns the save dialog and publishes the destination file after the
 service confirms a complete stream. Clearing invalidates the current view and
-reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+reloads the service snapshot. See the [local audit API](../contracts/local-audit-contract.md#local-audit-log).
 
 The **Performance** view reads live and retained samples from `unicd`.
 Its summary, background, trend, and ranking sections share an 18-unit horizontal
@@ -231,7 +254,7 @@ The period includes timestamps and a sample count; it remains available after
 GUI returns or `unicd` restarts. `chart_gaps` marks unobserved service downtime.
 The trend view breaks the line there. It does not draw a measured zero or
 extend an earlier resource value through the gap.
-See the [performance API](../contracts/local-service-contract.md#local-audit-performance).
+See the [performance API](../contracts/local-audit-contract.md#local-audit-performance).
 
 ## Main-window decoration
 
@@ -337,11 +360,11 @@ mode uses the native caption controls. See the
 
 ## Native application updates
 
-Desktop registers an update-capable direct installation with the profile's unicd. The service owns the background schedule, manual feed requests, release selection, and existing preferences in `updater.json`. The background schedule continues while the registered service runs in lightweight mode. Settings > About and the tray menu open the same independent Update role for a manual check. The tray forwards actions and reads service status for About. The [local service contract](../contracts/local-service-contract.md#desktop-updates) lists the service endpoints.
+Desktop registers an update-capable direct installation or standalone Windows portable archive with the profile's unicd. The service owns the background schedule, manual feed requests, release selection, and existing preferences in `updater.json`. The background schedule continues while the registered service runs in lightweight mode. Settings > About and the tray menu open the same independent Update role for a manual check. The tray forwards actions and reads service status for About. The [local service contract](../contracts/local-service-contract.md#desktop-updates) lists the service endpoints.
 
 Each profile has at most one Update role and one native update window. The window reuses its instance across repeated check requests and main-window close or reopen. Windows requests normal Z-order placement above the active main window while preserving its keyboard focus on a background offer. The Update role presents release notes, manages installation through the mygo updater SDK, and relaunches the Desktop launcher. After archive verification, it coordinates the retirement of Desktop views and any tray-owned service. The profile installation lock blocks a new tray or lightweight service startup during installation. On macOS the Update role holds the lock until quit, when the SDK helper takes over the bundle replacement.
 
-`desktop.update_channel` defaults to `stable` and applies on the next check. Switching About to `alpha` requires explicit confirmation before saving the preference and checking. Package-manager installations and portable archives route About's update check to their package-manager or release-page instructions. The About view loads the public sponsor feed on demand and hides the sponsors section when empty or offline. The [release architecture](releases.md#native-application-updates) defines signed identity verification and deployment prerequisites.
+`desktop.update_channel` defaults to `stable` and applies on the next check. Switching About to `alpha` requires explicit confirmation before saving the preference and checking. Package-manager installations and portable archives on other platforms route About's update check to their package-manager or release-page instructions. The About view loads the public sponsor feed on demand and hides the sponsors section when empty or offline. The [release architecture](releases.md#native-application-updates) defines signed identity verification and deployment prerequisites.
 
 ## Incremental history browsing
 
@@ -464,7 +487,7 @@ guard concurrency via `busy`.
 
 The Cloud and Sync pages show official monthly relay usage for a signed-in
 account. The service projects its effective relay mode through the
-[local configuration API](../contracts/local-service-contract.md#hybrid-relay-host-status-projection).
+[local configuration API](../contracts/local-service-config-contract.md#hybrid-relay-host-status-projection).
 A saved custom URL or a service-host environment override to a custom relay
 suppresses quota requests and quota indicators, including the Cloud sidebar
 indicator. The sidebar still reports sign-in recovery. Desktop discards
@@ -544,7 +567,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `desktop.start_in_background` | `false` | Normal login startup only: true omits the GUI, false opens it. Manual activation always opens the GUI; explicit `--background` always omits it after setup. |
 | `desktop.notifications.enabled` | `true` | Master switch for native Desktop system notifications; applies immediately without a restart. In-app badges and prompts remain visible. |
 | `desktop.notifications.device_pairing` | `true` | Send system notifications when a device requests to join or add a sync path; applies immediately without a restart. |
-| `sync.enabled` | `true` | Pause content sends and receives. Keep connections and local history. |
+| `sync.enabled` | `true` | Pause content sends and receives. Keep Tailcat connectivity and local history. Close LAN Direct listeners and connections while paused. |
 | `sync.automatic` | `true` | Send new observed copies. Local history, manual sends, receives, and Actions remain independent. |
 | `sync.on_restore` | `false` | After a successful explicit history restore, dispatch the restored content once. |
 | `sync.directories.automatic` | `false` | Prepare and send directory copies automatically; explicit send remains available. |
@@ -554,7 +577,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.access_key` | Empty | Write-only manual scoped Cloud API key (`uc_ak_...`) or self-hosted `X-Unic-Relay-Key`; hidden in official UI when `url` is empty, cleared on URL change when omitted, and never returned in status or backups. |
 | `sync.relay.max_bytes` | `"25MiB"` | Per-transfer Relay ciphertext limit, up to 100 MiB. |
 | `sync.cross_network_file_max_bytes` | `"100MiB"` | Bound combined file bytes in cross-network sync. Zero disables file batches. |
-| `sync.lan_direct.enabled` | `true` | Persist the LAN Direct preference. |
+| `sync.lan_direct.enabled` | `true` | Allow authorized devices to sync clipboard content and send selected large files over the local network. |
 | `storage.inbox` | Empty | Empty selects the operating system Downloads directory's `Unic` child. Changes take effect after restart. |
 | `storage.max_bytes` | `"4GiB"` | Share a live budget across managed storage, from 1 GiB to 8 GiB. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |
@@ -637,9 +660,12 @@ Retry shows activity in the button the user presses. It preserves the position o
 When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
 The history detail action dock stays in place during Retry and after completion.
 Send To can open the device picker during Retry. The picker disables device selections until the retry completes.
-The transfer center shows preparation and operation progress. Its popup contains the cancel command.
-The transfer center shows LAN Direct for these sends and receives and derives transfer speed from the current operation's byte counters. Audit shows the LAN data route separately from the paired session.
-Its header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
+The transfer center shows preparation and send progress on the original task card when that card is available.
+The card preserves the delivery status of other targets. A separate Send To action has its own card.
+The transfer center popup contains the cancel command.
+The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the selected route for each target.
+Failed send cards show the delivery count and any available retry action in the header. Targets with a specific failure reason show it below the progress bar. When no transfers are active, the footer counts tasks with undelivered targets.
+The transfer center header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
@@ -673,7 +699,9 @@ The desktop host uses an opaque `desktop-received:` reference for custom receive
 `ResolveFileRef` resolves that reference after restart.
 `FileReference` returns a checked host reference under a content lease.
 `LocalFilePath` returns paths only for Engine-owned files and reports `unsupported` for host sources.
-Only the desktop host decodes references for system clipboard writes.
+Only the desktop host decodes references for system clipboard writes and Cue
+file actions. Cue obtains the checked file reference under a content lease
+before resolving and validating the local path.
 Ordinary history responses, cache inventory, logs, and events contain no host references.
 A partial custom destination from failed finalization remains for the user to inspect.
 
@@ -791,6 +819,8 @@ Migration reports unsupported bindings. See the [quick-panel contract](../contra
 
 Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter applies the plain-text representation from a new history item prepared by the service. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
 
+The Quick Panel footer shortens the paste target label with an ellipsis when space is limited so the control row stays inside the panel.
+
 Quick Panel ordered multi-select and built-in text merge live in `app/desktop/internal/desktopui/quick_panel_multi.go` and `live_quick.go`. Selection state survives search/filter edits (`Escape` clears suggestions and filters before selection), `Space` adapts between list-browsing toggle and search-input space outside IME/text selection (`Shift+Space` toggles outside menus/suggestions/IME; `Cmd/Ctrl+1–9` toggles visible items in multi-select), and the top-aligned satellite window auto-expands up to the height cap with a pinned merge footer and drag-to-reorder queue. Preview text that exceeds the measurement line or rune limit uses the satellite height cap, avoiding a partial text measurement. Live merge resolves `text/plain` parts (fetching metadata via `/v1/history/{id}` for filtered-out entries), enforces the 16 MiB total cap including separators, commits one local-only item via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing `request_id` on retry), and applies that `HistoryID` with `plain=false` and `local_only=true` so no second history, restore-sync, or Cue is triggered; selection is cleared only after confirmed copy/paste and stale completions are cancelled across blur or edits.
 
 Floating Stack session coordination (`app/desktop/internal/stackhelper`) runs inside the resident Desktop Helper alongside `cuehelper.Coordinator` on the shared `/v1/events` stream. It handles global empty-stack Toggle (`desktopkeys.ToggleStack`), Quick Panel multi-select handoff (`stack-start` IPC), FIFO persisted-history auto-enqueue with self-write suppression, tail deduplication and 50-item cap, local-only sequential paste dispatch, dynamic session shortcut registration/release, and mutual exclusion with Action Cue (suppressing Cue during both Quick Panel visibility and active Floating Stack sessions via `cuehelper.Coordinator.SetSuppressed`). The global Floating Stack toggle defaults to `⌘⌃C` (`super+ctrl+c`) on macOS and `Ctrl+Alt+C` on Windows and Linux; saved shortcut overrides remain in effect. When active, the Helper launches and syncs the ephemeral `desktopprocess.Stack` (`unic-desktop --stack` / `--role stack`) non-activating transparent overlay (`app/desktop/internal/stackui`), rendering either click-through cursor-following stacked cards with a perched `20×14` direct-painted pixel cat micro-interaction (respecting reduced motion) or the clickable 3-tier bottom control bar fallback when shortcuts, cursor position, or explicit placement are unavailable, exiting on session end to release GPU memory.
@@ -845,7 +875,7 @@ the service transition lock. A partial or cancelled Desktop import remains
 pending for CLI initialization, including custom sources outside default
 discovery. Only a verified complete import publishes completion. Desktop
 welcome/skip and history navigation do not publish CLI completion. See the
-[initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+[initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 ## External sync instances
 

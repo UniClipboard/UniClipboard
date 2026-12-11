@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -23,12 +24,13 @@ import (
 // keeps the two from echoing each other by serializing both and reporting what
 // it read back after each write.
 type Clipboard struct {
-	e     Engine
-	board Board
-	poll  time.Duration
-	emit  func(api.Event)
-	logf  func(string, ...any)
-	name  func(ctx context.Context, id engine.DeviceID) string
+	e      Engine
+	board  Board
+	poll   time.Duration
+	emit   func(api.Event)
+	logf   func(string, ...any)
+	logger *slog.Logger
+	name   func(ctx context.Context, id engine.DeviceID) string
 	// channelName names an external channel for the event log.
 	channelName func(ctx context.Context, id string) string
 
@@ -378,7 +380,7 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 		}
 		return
 	}
-	category, ok := c.writeTicket(ctx, tk)
+	category, ok := c.writeTicket(ctx, tk, "received")
 	if !ok {
 		return
 	}
@@ -398,7 +400,19 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 // result with what was read back as baseline, so the write does not bounce
 // back. It returns the applied content category on success. The ticket is
 // closed either way. c.mu held.
-func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (string, bool) {
+func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket, trigger string) (string, bool) {
+	started := time.Now()
+	outcome, reason := engine.ApplyOutcomeFailed, "snapshot_failed"
+	if c.logger != nil {
+		defer func() {
+			level := slog.LevelDebug
+			if outcome == engine.ApplyOutcomeFailed {
+				level = slog.LevelWarn
+			}
+			c.logger.Log(ctx, level, "desktop.clipboard_apply", "trigger", trigger,
+				"result", string(outcome), "reason", reason, "duration_ms", time.Since(started).Milliseconds())
+		}()
+	}
 	snap, hasFiles, err := c.snapshotOf(ctx, tk)
 	defer snap.ReleaseOriginalImages()
 	if err != nil {
@@ -412,6 +426,10 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (str
 		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
 	current.ReleaseOriginalImages()
 	if conflict {
+		outcome, reason = engine.ApplyOutcomeDeferred, "prewrite_changed"
+		if readErr != nil {
+			reason = "prewrite_read_failed"
+		}
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeDeferred, ErrorCode: "conflict"})
 		c.release(tk.LeaseID)
 		if readErr == nil {
@@ -422,7 +440,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (str
 	written, writeErr := writeBoard(c.board, snap, expected)
 	if writeErr != nil && written == "" {
 		c.logf("write clipboard: %v", asCode(writeErr))
-		outcome := engine.ApplyOutcomeFailed
+		reason = "native_write_failed"
 		if expected != "" {
 			outcome = engine.ApplyOutcomeDeferred
 		}
@@ -436,7 +454,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (str
 	// is on the clipboard now is the baseline, so that it does not bounce back.
 	back, marker, rerr := readForCapture(c.board)
 	defer back.ReleaseOriginalImages()
-	if writeErr != nil || rerr != nil || marker != "" || !matchesWrittenSnapshot(snap, back, written) {
+	if reason = applyReadbackFailure(snap, back, written, marker, writeErr, rerr); reason != "" {
 		c.endUnverifiedApply(ctx, tk, snap, back, rerr)
 		if marker != "" && rerr == nil {
 			c.observeCaptureBlock(ctx, back.CopyID, marker)
@@ -458,6 +476,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (str
 	c.release(old)
 	base, err := c.importSnap(ctx, back)
 	if err != nil {
+		reason = "baseline_import_failed"
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
 		c.epoch = ""
 		return "", false
@@ -471,12 +490,14 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (str
 	if err != nil {
 		// The user copied something while we wrote, or the engine voided the
 		// ticket. Look at the clipboard as it really is.
+		reason = "apply_result_rejected"
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "conflict"})
 		c.epoch = ""
 		return "", false
 	}
 	c.seen, c.seenCopyID = back.ObservationHash(), back.CopyID
 	c.blockedCopyID = ""
+	outcome, reason = engine.ApplyOutcomeApplied, ""
 	return describe(snap), true
 }
 
@@ -585,7 +606,7 @@ func (c *Clipboard) applyHistory(ctx context.Context, id engine.HistoryID, syncR
 		return out, err
 	}
 	defer c.release(held.LeaseID)
-	if _, ok := c.writeTicket(ctx, tk); !ok {
+	if _, ok := c.writeTicket(ctx, tk, "history"); !ok {
 		return out, &engine.Error{Code: engine.CodeUnavailable, Message: "could not write the clipboard"}
 	}
 	out.LocalApplied, out.SyncDisposition = true, engine.SyncNotRequested
@@ -798,10 +819,42 @@ func (c *Clipboard) Initialize(ctx context.Context) {
 	}
 	c.tickLocked(ctx)
 }
+func (c *Clipboard) retryInitialize(ctx context.Context) {
+	c.mu.Lock()
+	initialized := c.initialized
+	c.mu.Unlock()
+	if !initialized {
+		c.Initialize(ctx)
+		return
+	}
+	c.tick(ctx)
+}
+
 func (c *Clipboard) Ready() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.epoch != "" }
 
 func matchesWrittenSnapshot(want, back clip.Snapshot, copyID string) bool {
 	return (copyID == "" || back.CopyID == copyID) && sameWrittenSnapshot(want, back)
+}
+
+func applyReadbackFailure(want, back clip.Snapshot, copyID, marker string, writeErr, readErr error) string {
+	switch {
+	case writeErr != nil:
+		return "partial_write"
+	case readErr != nil:
+		return "readback_failed"
+	case marker != "":
+		return "readback_blocked"
+	case copyID != "" && back.CopyID != copyID:
+		return "readback_generation_changed"
+	case sameWrittenSnapshot(want, back):
+		return ""
+	case len(want.Files) > 0 && len(want.Files) != len(back.Files):
+		return "readback_file_count_mismatch"
+	case len(want.Files) > 0:
+		return "readback_file_path_mismatch"
+	default:
+		return "readback_content_mismatch"
+	}
 }
 
 func sameWrittenSnapshot(want, back clip.Snapshot) bool {

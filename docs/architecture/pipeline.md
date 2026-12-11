@@ -5,6 +5,8 @@ paths:
   - bindings/mobile/migration.go
   - engine/directory.go
   - engine/landirect.go
+  - engine/landirect_clip.go
+  - engine/landirect_control.go
   - engine/landirect_source.go
   - internal/directory
   - internal/landirect
@@ -31,6 +33,7 @@ paths:
   - app/service/internal/host/received_files.go
   - engine/pipeline.go
   - engine/types.go
+  - engine/peerrecv.go
   - engine/peersend.go
   - engine/peersend_log.go
   - internal/peerbackend/
@@ -38,6 +41,10 @@ paths:
   - engine/hedge_receive.go
   - internal/wire/hedge.go
   - engine/relay.go
+  - engine/relay_shared.go
+  - internal/relayclient/shared.go
+  - internal/relaycrypto/crypto.go
+  - engine/relay_catchup.go
   - engine/relay_fleet.go
   - internal/cloudauth/relay_fleet.go
   - engine/relay_continuation.go
@@ -51,6 +58,7 @@ paths:
   - engine/receive.go
   - engine/ops.go
   - engine/clipboard.go
+  - engine/clipboard_echo.go
   - engine/content.go
   - engine/original_image.go
   - engine/action.go
@@ -103,6 +111,7 @@ The stage chain is Capture/Receive → Processing → Commit → Sync → Use �
 
 - **Entry points**: `ObserveClipboard` uses origin `local_system` and a reserved observation request key. Baseline, echo, unchanged and empty observations do not enter processing. `CommitAutomaticText` uses the same pipeline origin for opt-in host text capture outside the clipboard. It applies automatic sync policy and leaves clipboard observation state independent. Explicit `CommitContent`/`SubmitContent` and `RunAction` use origins `explicit` and `action`. These entries share `startSubmissionLocked` and `runSubmission`. Remote receipt uses `delivered` without a submission record.
 - **Clipboard observation**. An adapter can link the read-back baseline to a native copy ID. A distinct native copy ID allows a new observation even if the content matches. A readable snapshot whose origin is uncertain after an application attempt can enter local history without dispatch. A new observation epoch establishes a baseline before it admits changes.
+- **Clipboard echo comparison**. After an authenticated paired-device receipt commits, the Engine retains a bounded fingerprint window. Automatic clipboard capture on every platform checks the window before dispatch and can wait briefly for an overlapping receive. A matched capture follows local history policy without dispatch. The same path handles receipts whose clipboard application was deferred. See the [clipboard contract](../contracts/engine-contract.md#8-剪贴板观察应用与防回环).
 - **Local file references**. On Windows, reading a referenced regular file allows concurrent rename and deletion. An open reader can finish reading the file it already opened. A later read still resolves and validates the source at its recorded path.
 - **Encoded image capture**. The shared `internal/imagecapture` decision selects one advertised image representation from all reported offers. macOS uses `NSPasteboardItem.types` order; hosts without verified owner order sort canonical MIME values. The Engine image set is PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF. A selected unsupported format, invalid container, or over-limit representation ends the attempt without PNG or file fallback. A bitmap-derived PNG is available only when no encoded image is advertised. Mobile hosts call the same decision through `bindings/mobile`; Android imports a bounded URI stream as an image representation. iOS preserves the selected `UIPasteboard` bytes through representation import, subject to its route-specific limit. Native acceptance is route-specific; see the [step 2 receipt](../exec/archive/issue-2738/0053-step2-capture-decision.md), [iOS native receipt](../exec/archive/issue-2738/0053-step7-ios-native.md), and [original-image contract](../contracts/original-image-contract.md).
 - **Original image representations**. Engine streams JPEG, TIFF, WebP, GIF, HEIC, and HEIF into private storage and records a SHA-256 digest. The clipboard identity includes the MIME, size, and digest. History keeps the original representation in a blob that the content lease can open directly. The Images policy applies to these representations. An automatic clipboard write needs host support for its MIME type. Paired built-in transport sends JPEG/TIFF with `original_images` and the four new formats with `original_images_v2`; offline Relay routes persist the same capability boundary. Legacy plugin format and part lists omit them, and the built-in image export action can read them.
@@ -143,7 +152,7 @@ defines the size and format bounds.
   while the dispatch remains unauthorized. The replacement uses the usual
   send authorization. After authorization, delivery follows the existing
   receipt contract.
-- **Peer send order**. Engine reserves a durable sequence once per dispatch and uses it across the built-in direct and Relay routes. Automatic application checks the sequence against newer applicable receipts and successful automatic writes from the same peer. An older receipt stays eligible for manual use under the existing receive and history policies. Unsequenced receipts follow arrival order.
+- **Peer send order**. Engine reserves a durable sequence once per dispatch and uses it across LAN Direct, P2P and Relay. Automatic application checks the sequence against newer applicable receipts and successful automatic writes from the same peer. An older receipt stays eligible for manual use under the existing receive and history policies. Unsequenced receipts follow arrival order.
 - **Half-open session recovery**. A returning device with a [newer authenticated runtime generation](../contracts/identity-protocol.md#authenticated-runtime-generation) can replace its old session immediately. For equal or unavailable generations, if the new connection would lose the session election, the backend probes the preferred session outside the publication lock. It runs at most one election probe at a time for that session. A responsive session or a transfer with recent I/O progress keeps its priority. If the old session closes, the backend waits for its Engine disconnect event and reruns the election.
 - **Send-time liveness and resume**. A queued send probes an idle built-in session before sending the payload. The probe uses one budget for the write slot, ping, and pong. Recent transfer activity protects the session. An idle timeout closes the selected session, wakes the dialer, and lets Engine start an eligible Relay send. Background and manual probes retain separate write and response budgets. An authorized send that encounters a replacement can retry over the surviving session up to two extra times after a recoverable `unavailable`, `timeout`, `not_found`, or `conflict` error. The receiver deduplicates by wire ID. A mobile network-path monitor coalesces bursts of path changes with a 1.5 s quiet period and at least 8 s between notifications. It ignores virtual interfaces. [Liveness contract](../contracts/sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection)
 - **Tailcat reconnect**. Concurrent dials and open connections to the same address share one Tailcat client. The transport derives a distinct node key for each target address from the saved client key. Independent clients can receive packets through the same DERP relay without competing for a node key. When the last user releases a client, the transport closes it. A later dial creates a new client with the same target-specific key, which prevents repeated registrations from adding duplicate peers to the listener. The listener uses its saved identity, and the Engine authenticates the peer through the existing device binding.
@@ -153,7 +162,8 @@ defines the size and format bounds.
 - **Relay reservation cancellation**. The Engine sends explicit sender cancellation for an online reservation even when the create response is lost. The Worker can fence a delayed create or finalize an existing reservation. A confirmed cancellation does not itself report a refund. The Worker retains committed ciphertext charges and retries pending accounting and object cleanup.
 - **Hybrid relay handoff**. Engine keeps the HTTP upload running during a single P2P probe. It prefers a missing chunk that has neither been uploaded nor started over HTTP, then a missing chunk that has yet to complete its HTTP upload. Within each group it prefers the largest chunk so the probe better represents the remaining transfer. The receiver must record the probe chunk before Engine can use its timing to decide whether to switch. An active P2P probe can finish after an HTTP timeout. When a terminal Relay failure falls back to P2P recovery, Engine performs bounded retries on transient unavailable offer errors while waiting for a live handoff session. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0040).
 - **Short-text Relay delivery**. Eligible single-chunk text can travel as bounded ciphertext through Relay when the receiver has a compatible live subscription. The receiver feeds the chunk through the same receive assembly. Relay can select presigned object storage when inline delivery is unavailable. See the [inline delivery contract](../contracts/hybrid-relay-contract.md#online-short-text-e2ee-inline-fast-path-single-chunk-text).
-- **Relay catch-up**. Each Engine uses one slot to buffer and commit an incoming Relay transfer. It checks for complete uploads during startup, after each successful WebSocket event connection, after releasing a slot that deferred another transfer, and on a manual refresh request. A failed mailbox query retries even while the WebSocket connection is active. Receipts report whether the receiver admitted the transfer from the pending mailbox list or a live path. See the [Relay receive contract](../contracts/hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
+- **Shared offline Relay upload**. Compatible offline targets in one dispatch can share an encrypted upload when their queues are idle, their final payload matches, and their mailbox origin supports the feature. Official Relay charges the sender once for that ciphertext. Committed chunks advance each active target’s progress. Only confirmed mailbox entries receive a stored receipt. When publish is interrupted, the sender retries the same request and keeps any confirmed target outcomes. Each target keeps a separately authorized mailbox entry and can release it independently. The shared payload expires or is removed after the last claim ends. Older peers and unsupported Relay origins use the ordinary per-device path. [Shared upload contract](../contracts/hybrid-relay-contract.md#shared-uploads-for-offline-recipients)
+- **Relay catch-up**. Each Engine uses one slot to buffer and commit an incoming Relay transfer. Startup and WebSocket reconnect scans select the newest eligible complete upload from the available mailboxes. The Engine remembers which older entries to skip until they expire, including across restarts. A manual refresh can claim all eligible pending uploads. A failed mailbox query retries even while the WebSocket connection is active. Receipts report whether the receiver admitted the transfer from the pending mailbox list or a live path. See the [Relay receive contract](../contracts/hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
 - **Official Relay routing**. Cloud recommends a mailbox origin and supplies an expiring set of trusted origins. Engine uses the receiver's signed profile for negotiated multi-origin delivery and sends an origin-bound credential. Legacy peers use the global mailbox when the Cloud directory trusts it. Multiple mailboxes share the Engine receive slot and receipt ledger. An explicit self-hosted origin uses the existing equality check. See the [official Relay fleet contract](../contracts/hybrid-relay-contract.md#official-relay-fleet).
 - **Relay route schema upgrades**. The shared Store applies missing SQLite migration steps when the Engine opens a profile. Step 11 creates the original-image capability table for profiles that ran the earlier Relay migration before it included that table. Existing route, trust, capability, and history rows remain in place. Devices can refresh their capabilities at the next authenticated connection. The fleet migration keeps existing tokens, keys them by device and Relay origin, and persists mailbox drain deadlines.
 - **Receive**: Admission checks part sizes, policy, deduplication and storage before body delivery. A header rejected for a receiver size limit produces a finite discard reason and, when the bounded local audit recorder admits the event, a `blocked` rejection trace without received content or history. Processing sees only accepted parts. An empty filtered result is dropped without successful deduplication. Received content is never forwarded. Reserve a Received slot before writing history and successful deduplication. The final publication rechecks lifecycle, sync policy and source authorization. Failure removes the new history and deduplication record.
@@ -209,7 +219,7 @@ service transition lock. Pending imports bind to one source identity; partial,
 cancelled and failed imports cannot grant CLI admission. Credential lookup
 preserves binary bytes and fixed platform guidance. Linux uses the standard
 bounded Secret Service prompt protocol. See the
-[initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization)
+[initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization)
 and [credential boundaries](../contracts/history-contract.md#v1-system-credentials-and-process-resilience).
 
 Legacy mobile SQLite import preserves original creation times and its built-in
@@ -227,7 +237,7 @@ import, and it does not change clean-install or Desktop policy.
 - Processors and observers cannot change content. User-triggered Actions create new content.
 - A request ID commits at most once. Reserved `obs:` and `recv:` prefixes belong to Engine. Cached failures remain idempotent; changed parameters return conflict.
 - Network dispatch follows successful commit. Send failure never rolls back history or reruns processing.
-- One peer dispatch uses one sequence across its direct, Relay, hedge and handoff routes. Only a successful automatic clipboard write advances the receiver's per-peer high-water mark.
+- One peer dispatch uses one sequence across its LAN, P2P, Relay, hedge and handoff routes. Only a successful automatic clipboard write advances the receiver's per-peer high-water mark.
 - Disabled sync, no backend or no target does not prevent local persistence when the processor permits it.
 - Stop/suspend and commit are ordered by `commitGate`; a completed lifecycle barrier prevents late commit.
 - Committed content is immutable. Tags and expiry remain editable. Delete/expiry hides records immediately while existing leases and operations remain valid.
@@ -254,9 +264,15 @@ See [desktop runtime](desktop-runtime.md) for host storage boundaries.
 
 ## LAN Direct
 
-An explicit send to selected devices can route oversized file batches and directories through LAN Direct. Automatic clipboard copies and sync-on-restore stay on their existing policy paths. Engine checks both sides' authorized peer session and file permissions. The built-in session carries offer, response, fallback and final receipt controls. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. No LAN Direct payload uses DERP or Cloud Relay.
+An explicit send to selected devices can route oversized files and directories through LAN Direct. The built-in Tailcat session introduces control endpoints after device authorization. The Engine keeps the candidates in memory with their certificate pins, expiry times and trust revisions. A device with a valid candidate can authenticate a LAN control connection and start a new transfer after the Tailcat session ends. Peers that negotiated only the legacy capability still carry file controls on the current authorized Tailcat session.
 
-The data plane pulls a paginated manifest, large-file chunks and small-file batches. The receiver validates file bytes against BLAKE3 before publishing completed roots in the host-owned receive directory. The inbox retains incomplete transfer staging and the Engine data directory retains checkpoints. Later sends can resume from verified checkpoints. The receiver includes the revalidated byte count in its first data request, so the sender's progress starts at the same checkpoint. Later requests carry the cumulative count. Successful local history and deduplication commit produce the sender's remote receipt. See the [wire contract](../contracts/sync-backend-contract.md#lan-direct-control-and-data) and [directory contract](../contracts/directory-contract.md#lan-direct-preparation-and-receive).
+The Engine closes local listeners and connections when the runtime stops or suspends, global sync pauses, or the LAN Direct preference turns off. It evicts the relevant candidates when a network notification reports a change to the eligible local LAN interfaces or addresses, or when a device binding loses authorization. WAN connectivity changes alone preserve the candidates. Control addresses and credentials stay within the transport.
+
+Ordinary clipboard sync uses the same target queue, wire format and receive pipeline over a local control connection. The Engine can queue an eligible known LAN candidate even while Tailcat is disconnected. Selection occurs when each target job starts. The job first dials the LAN candidate, then prefers a confirmed P2P direct connection, eligible Relay and the remaining Tailcat compatibility path. A connection change does not replay an old clipboard event. See the [route contract](../contracts/hybrid-relay-contract.md#41-逐目标路由判定).
+
+File policy applies at both ends. The data plane opens four mutually authenticated HTTP/2 connections on a directly connected LAN subnet. The receiver can ask the sender to initiate those same data connections in the opposite direction. File bodies on this route stay on the LAN.
+
+The data plane pulls a paginated manifest, large-file chunks and small-file batches. The receiver validates file bytes against BLAKE3 before publishing completed roots in the host-owned receive directory. The inbox retains incomplete transfer staging and the Engine data directory retains checkpoints. Later sends can resume from verified checkpoints. The receiver includes the revalidated byte count in its first data request, so the sender's progress starts at the same checkpoint. Later requests carry the cumulative count. Successful local history and deduplication commit produce the sender's remote receipt. If the local control connection fails, the sender can query the retained result by the original transfer ID on a new authenticated connection. See the [wire contract](../contracts/sync-backend-contract.md#lan-direct-control-and-data) and [directory contract](../contracts/directory-contract.md#lan-direct-preparation-and-receive).
 
 Desktop uses the history item's existing Send To action for an explicit device selection. Mobile uses the existing file picker and Send To sheet. Both display LAN Direct in the same transfer operations as ordinary sync.
 
@@ -286,6 +302,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
 | `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
 | `engine/clipboard.go`, `product_events.go` | Observation/apply protocol and finite product events |
+| `engine/clipboard_echo.go` | Bounded receipt fingerprints and automatic clipboard echo comparison |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |
 | `bindings/mobile/capture.go`, `app/expo/modules/unic-engine/`, `app/expo/targets/keyboard/`, `app/expo/ios-intents/` | Shared mobile decision, bounded representation import and native capture routes |
 | `engine/action.go`, `plugins/examples/texttools` | Action execution and the optional text tools example |
@@ -295,7 +312,11 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/observers.go` | Bounded read-only notification dispatch |
 | `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
 | `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload, missing-chunk continuation, and shared receive assembly |
-| `engine/landirect.go`, `engine/landirect_source.go`, `internal/landirect/`, `internal/wire/landirect.go` | LAN Direct routing, control frames, transfer progress, verified pull and resume |
+| `engine/relay_shared.go`, `internal/relayclient/shared.go` | Group dispatch admission, shared upload, and per-device Relay storage outcomes |
+| `engine/relay_catchup.go` | Mailbox queries, latest-only automatic catch-up, and manual refresh |
+| `engine/landirect_control.go`, `internal/session/landirect.go`, `internal/landirect/control.go` | LAN endpoint exchange, runtime candidates and authenticated control connections |
+| `engine/landirect_clip.go`, `internal/session/lan_clip.go`, `engine/peerrecv.go` | Ordinary clipboard framing, shared receive admission and LAN result lookup |
+| `engine/landirect.go`, `engine/landirect_source.go`, `internal/landirect/`, `internal/wire/landirect.go` | File offer, receipt recovery, transfer progress, verified pull and resume |
 | `engine/relay_fleet.go`, `internal/cloudauth/relay_fleet.go`, `internal/store/relay.go` | Official origin directory, origin-bound client pool, and persistent mailbox routes |
 | `internal/store/history.go` | History and deduplication storage |
 
@@ -311,7 +332,7 @@ Service routes live in `app/service/internal/server/`; CLI handling lives in `ap
 
 - Two-host CLI acceptance covers the recorded source snapshot. Native clipboard acceptance remains pending. See the [physical-host receipt](../exec/baselines/0004-2026-11-10-cli-twohost.md).
 - Nonempty `CommitRequest.WritebackGuard` returns `unsupported`; automatic writeback is cancelled.
-- Native LAN Direct passed in both directions between macOS and Windows VMs on the pre-merge client snapshot. Native mobile transfer acceptance and automatic recovery after mobile suspension remain pending.
+- The original LAN Direct file path passed in both directions between macOS and Windows VMs on its pre-merge client snapshot. The new control connection has same-host process coverage. Physical WAN-cut acceptance, native mobile transfer acceptance and automatic recovery after mobile suspension remain pending.
 
 ## Explicit history search
 
@@ -326,7 +347,7 @@ The [search contract](../contracts/history-search-contract.md) defines the publi
 
 ### Asynchronous history enrichment
 
-Eligible Go enrichers run through a bounded Engine queue after history commits. They can add local annotations, tags and derived search documents. The original content and base search readiness are independent of enrichment results. Hosts retrieve annotations and assets through the [local service](../contracts/local-service-contract.md#history-annotations-and-enrichment). See the [history contract](../contracts/history-contract.md#derived-history-annotations-and-assets) for ownership and bounds.
+Eligible Go enrichers run through a bounded Engine queue after history commits. They can add local annotations, tags and derived search documents. The original content and base search readiness are independent of enrichment results. Hosts retrieve annotations and assets through the [local service](../contracts/local-service-plugins-contract.md#history-annotations-and-enrichment). See the [history contract](../contracts/history-contract.md#derived-history-annotations-and-assets) for ownership and bounds.
 
 Smart Preview derives local annotations for verification codes, colors, JSON, QR codes, video metadata, archive top-level entries, CSV/TSV headers and rows, and XLSX sheet names and leading rows. Archive previews index at most 16 displayed top-level names; table previews index sheet names and headers, not data rows. The file providers read local content without network requests and do not change the original history item. The Smart Preview master setting and individual provider switches control new enrichment. The web link provider requires the link tag and its own enabled setting.
 
@@ -393,6 +414,18 @@ starts a new segment on a new UTC day or when the latest file needs rotation.
 Each segment contains complete trace records and their evidence. Late steps
 return to the segment that owns the trace. The read path merges segment
 results using the public sort keys and cursor.
+The audit queue allocates event payloads when operations enter the queue.
+Performance history aggregation decodes one row at a time within each cursor
+page. It copies entries for chart frames that it keeps after visiting a row.
+On macOS, each audit catalogue and segment connection sets SQLite's
+`cache_size` to zero. This limits retention of unused database pages across
+segments after historical queries. Active pages and uncommitted writes still
+use memory. Startup validates and recovers each segment. The catalogue and
+newest segment keep their writer connections. Older segments open connections
+on demand and release them when idle. Reopened writers use full synchronous
+durability for late updates.
+The [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate)
+measures the daemon after repeated reads of retained performance samples.
 Write admission reserves capacity for main pages, WAL frames and checkpoint
 growth. If the journal cannot be reused safely, audit collection reports a
 capacity gap and retries on future activity. The primary clipboard path
@@ -413,6 +446,12 @@ assembler credits the path that first verifies and stages each chunk. A
 duplicate chunk adds no audit bytes, count, or duration. Ordinary peer streams
 record body bytes and read time. The Desktop timeline and structured export
 read the same local evidence.
+
+LAN Direct file receive steps measure the lifecycle from receive admission
+through commit. An explicit LAN file offer blocked by global sync or file
+policy records a local header-only rejection on its authenticated route.
+The rejection has no history ID. An unreachable LAN send records a transport
+error in the local target result.
 
 An accepted host application report provides local write evidence. Audit keeps
 the application request and result as separate steps. Action invocation and
@@ -435,7 +474,7 @@ Clear advances the generation, removes the old segment registrations and
 writes the receipt in one durable catalogue transaction. Pruning and startup
 remove unregistered audit segment files. Queued and late results keep the
 generation of their operation. Export releases each bounded read before
-writing the batch to the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+writing the batch to the client. See the [local audit API](../contracts/local-audit-contract.md#local-audit-log).
 
 Engine keeps a 1,024-point live performance cache in memory. A tracker starts
 with Engine, samples at five-second intervals, and stops on close. The audit

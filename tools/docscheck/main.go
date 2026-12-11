@@ -38,7 +38,12 @@ func main() {
 	strict := flag.Bool("strict", false, "treat staleness warnings as errors")
 	pr := flag.String("pr-base", "", "base of a GitHub PR merge checkout; read review trailers from DOCSCHECK_PR_BODY")
 	push := flag.String("push-base", "", "previous main commit; require merged trailers for changed architecture pages")
+	queuedHead := flag.String("pr-head", "", "reviewed PR head of a merge queue candidate; requires -push-base and DOCSCHECK_PR_BODY")
 	flag.Parse()
+	if *queuedHead != "" && (*pr != "" || *push == "") {
+		fmt.Fprintln(os.Stderr, "docscheck: -pr-head requires -push-base and cannot be used with -pr-base")
+		os.Exit(2)
+	}
 
 	root, err := gitOut("rev-parse", "--show-toplevel")
 	if err != nil {
@@ -52,7 +57,7 @@ func main() {
 
 	checkArchiveRefs()
 	checkLinks()
-	checkArchitecture(*pr, *push)
+	checkArchitecture(*pr, *push, *queuedHead)
 	checkDecisions()
 	checkLessons()
 
@@ -329,9 +334,21 @@ func legacyMarker(revision, page string) string {
 	return fm.verified
 }
 
-func prVerifications(base string, pages []string) map[string]bool {
+func commitVerifications(ref string) ([]string, error) {
+	trailers, err := gitOut("show", "-s", "--format="+verificationTrailerFormat, ref)
+	if err != nil {
+		return nil, err
+	}
+	values := strings.Split(trailers, "\x1f")
+	for i, value := range values {
+		values[i] = strings.TrimSpace(value)
+	}
+	return values, nil
+}
+
+func prVerifications(head string, pages []string) map[string]bool {
 	reviewed := make(map[string]bool)
-	if base == "" {
+	if head == "" {
 		return reviewed
 	}
 	cmd := exec.Command("git", "interpret-trailers", "--parse")
@@ -344,12 +361,11 @@ func prVerifications(base string, pages []string) map[string]bool {
 	if len(out) == 0 {
 		return reviewed
 	}
-	tipTrailers, err := gitOut("show", "-s", "--format="+verificationTrailerFormat, "HEAD^2")
+	tipPages, err := commitVerifications(head)
 	if err != nil {
 		errorf("read PR branch tip trailers: %v", err)
 		return reviewed
 	}
-	tipPages := strings.Split(tipTrailers, "\x1f")
 	known := make(map[string]bool, len(pages))
 	for _, page := range pages {
 		known[page] = true
@@ -365,7 +381,7 @@ func prVerifications(base string, pages []string) map[string]bool {
 			continue
 		}
 		reviewed[page] = true
-		if !slices.ContainsFunc(tipPages, func(value string) bool { return strings.TrimSpace(value) == page }) {
+		if !slices.Contains(tipPages, page) {
 			errorf("%s: copy the %s trailer to the PR branch tip commit", page, verificationTrailer)
 		}
 	}
@@ -418,44 +434,85 @@ func checkMergedVerifications(base string, pages []string, baselines map[string]
 	}
 }
 
-func checkArchitecture(prBase, pushBase string) {
+func checkReviewVerifications(base, head string, pages []string) map[string]bool {
+	reviewed := prVerifications(head, pages)
+	for _, page := range changedArchitecturePages(base, pages) {
+		if !reviewed[page] {
+			errorf("%s: add %s to the PR body after checking the page against code", page, verificationTrailer)
+		}
+	}
+	return reviewed
+}
+
+func checkCandidateVerifications(reviewed map[string]bool) {
+	if len(reviewed) == 0 {
+		return
+	}
+	candidatePages, err := commitVerifications("HEAD")
+	if err != nil {
+		errorf("read merge candidate trailers: %v", err)
+		return
+	}
+	for page := range reviewed {
+		if !slices.Contains(candidatePages, page) {
+			errorf("%s: the merge candidate must preserve the %s trailer", page, verificationTrailer)
+		}
+	}
+}
+
+func architecturePagePaths(page string) []string {
+	fm, ok := parseFrontMatter(readLines(page))
+	if !ok {
+		errorf("%s: missing front matter (--- paths: [...] ---)", page)
+		return nil
+	}
+	if len(fm.paths) == 0 {
+		errorf("%s: front matter has no `paths`", page)
+		return nil
+	}
+	for _, path := range fm.paths {
+		if _, err := os.Stat(path); err != nil {
+			errorf("%s: path %q in front matter does not exist", page, path)
+		}
+	}
+	if fm.verified != "" {
+		errorf("%s: remove the legacy verified field and use a %s trailer", page, verificationTrailer)
+	}
+	return fm.paths
+}
+
+func checkArchitecture(prBase, pushBase, queuedHead string) {
 	pages := architecturePages()
 	baselines, err := verificationHistory()
 	if err != nil {
 		errorf("read architecture verification history: %v", err)
 		return
 	}
-	reviewed := prVerifications(prBase, pages)
-	for _, page := range changedArchitecturePages(prBase, pages) {
-		if !reviewed[page] {
-			errorf("%s: add %s to the PR body after checking the page against code", page, verificationTrailer)
-		}
+	var reviewed map[string]bool
+	var reviewedHead string
+	preview := "merge preview"
+	switch {
+	case queuedHead != "":
+		// ALLGREEN checks each prefix. The last squash commit represents this PR.
+		reviewedHead = queuedHead
+		preview = "merge candidate"
+		reviewed = checkReviewVerifications("HEAD^1", reviewedHead, pages)
+		checkCandidateVerifications(reviewed)
+	case prBase != "":
+		// A pull request preview has the source branch tip as its second parent.
+		reviewedHead = "HEAD^2"
+		reviewed = checkReviewVerifications(prBase, reviewedHead, pages)
 	}
 	checkMergedVerifications(pushBase, pages, baselines)
 	for _, p := range pages {
-		fm, ok := parseFrontMatter(readLines(p))
-		if !ok {
-			errorf("%s: missing front matter (--- paths: [...] ---)", p)
+		paths := architecturePagePaths(p)
+		if len(paths) == 0 {
 			continue
-		}
-		if len(fm.paths) == 0 {
-			errorf("%s: front matter has no `paths`", p)
-			continue
-		}
-		for _, cp := range fm.paths {
-			if _, err := os.Stat(cp); err != nil {
-				errorf("%s: path %q in front matter does not exist", p, cp)
-			}
-		}
-		if fm.verified != "" {
-			errorf("%s: remove the legacy verified field and use a %s trailer", p, verificationTrailer)
 		}
 		baseline := baselines[p]
 		if reviewed[p] {
-			// Pull request checkouts have a synthetic merge commit with the PR
-			// head as the second parent. Require the reviewed scope to match.
-			if !reviewedPathsMatch("HEAD^2", "HEAD", p, fm.paths) {
-				errorf("%s: the PR head differs from the merge preview under the reviewed paths; update the branch and review again", p)
+			if !reviewedPathsMatch(reviewedHead, "HEAD", p, paths) {
+				errorf("%s: the PR head differs from the %s under the reviewed paths; update the branch and review again", p, preview)
 				continue
 			}
 			baseline = "HEAD"
@@ -471,7 +528,7 @@ func checkArchitecture(prBase, pushBase string) {
 			warnf("%s: legacy verification commit %q is unavailable; review the page and record a %s trailer", p, baseline, verificationTrailer)
 			continue
 		}
-		args := append([]string{"diff", "--name-only", baseline, "--"}, fm.paths...)
+		args := append([]string{"diff", "--name-only", baseline, "--"}, paths...)
 		out, err := gitOut(args...)
 		if err != nil {
 			errorf("%s: compare tracked paths against %s: %v", p, baseline, err)

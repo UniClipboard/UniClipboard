@@ -150,13 +150,36 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 		}
 		ui.Row(c).Height(34).Shrink(0).Padding(0, 10, 0, 12).BorderWidth(1, 0, 0, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(7).Children(func() {
 			ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
-			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom))
+			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom)).
+				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			shortcut := "⏎"
 			if p.live.system == nil || !p.live.system.CanPaste {
 				shortcut = p.commandLabel() + "C"
 			}
 			qpKeycap(c, shortcut, a)
 			ui.Spacer(c)
+			sortByCreated := p.sortByCreatedAt()
+			sortTip := p.tr("排序：最近使用（点击切换为入库时间）")
+			if sortByCreated {
+				sortTip = p.tr("排序：入库时间（点击切换为最近使用）")
+			}
+			sortBtn := ui.ButtonBase(c.Key("sort-toggle")).Label(p.tr("排序方式")).Tooltip(sortTip).KeepFocus().Row().AlignItems(ui.Center).Justify(ui.Center).Padding(3, 5).Radius(5)
+			if sortByCreated {
+				sortBtn.Background(a.primary.Alpha(.14))
+			} else if sortBtn.Hovered() {
+				sortBtn.Background(a.muted)
+			}
+			sortBtn.Children(func() {
+				ink := a.quiet
+				if sortByCreated {
+					ink = a.primary
+				}
+				k.Icon(c.Key("ic"), desktopkit.IconSort, 13.5).TextColor(ink)
+			})
+			sortBtn.OnClick(func() {
+				p.toggleHistorySort()
+				p.input.Focus()
+			})
 			multiLabel := p.tr("多选")
 			if p.inMultiSelect() {
 				multiLabel = p.tr("退出多选")

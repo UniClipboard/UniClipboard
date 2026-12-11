@@ -32,10 +32,12 @@ func (n *Node) SetAuditRetention(ctx context.Context, days int) error {
 }
 
 func (n *Node) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPerfQuery) (engine.AuditPluginPerfResult, error) {
+	defer n.beginHeapAuditRead()()
 	return n.e.GetAuditPluginPerf(ctx, q)
 }
 
 func (n *Node) GetAuditBackgroundPerf(ctx context.Context, q engine.AuditBackgroundPerfQuery) (engine.AuditBackgroundPerfResult, error) {
+	defer n.beginHeapAuditRead()()
 	return n.e.GetAuditBackgroundPerf(ctx, q)
 }
 

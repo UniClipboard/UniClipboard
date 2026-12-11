@@ -29,6 +29,7 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - Check both devices' `sync.cross_network_file_max_bytes` setting. On mobile, find it under **Settings → Storage → Cross-network file limit**. The default is 100 MiB per batch.
 - To send a larger batch, select a paired device on the same LAN. Check that both devices support LAN Direct and can reach each other. See [Clipboard Sync](../core-features/sync).
 - Folders are not auto-synced by default; send them manually.
+- If you just received the same content, Unic may keep the copy in local history and skip automatic sending. Use **Send to** from history. See [Clipboard Sync](../core-features/sync).
 - If using plugins, check whether any has `on_error = "block_sync"`.
 
 ## An original image does not arrive or preview
@@ -39,7 +40,7 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 
 ## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
 
-The following UDP and DERP checks apply to ordinary sync. LAN Direct file data stays on the LAN.
+The following UDP and DERP checks apply to the Tailcat P2P path. LAN Direct keeps clipboard and file data on the LAN.
 
 Peer-to-peer sync uses DERP (`*.ipn.dev`) for the initial bootstrap handshake and then upgrades to a direct LAN UDP path. When TUN-mode proxies such as Clash or Mihomo are enabled, two issues commonly occur:
 
@@ -66,7 +67,7 @@ Recommended setup:
        - 'relay.uniclipboard.app'
    ```
    If the client uses a regional official Relay, add that hostname to the direct rules and to `fake-ip-filter` when enabled. Leave `sync.relay.url` empty for automatic official Relay selection.
-5. **Verify direct upgrade**: resend a file within the cross-network limit and check the desktop [Audit Log](../core-features/audit-log) to confirm the transport path switched from **DERP relay** to **UDP direct**.
+5. **Verify local delivery**: resend a file within the cross-network limit. In the desktop [Audit Log](../core-features/audit-log), check that the peer confirmed receipt and that the route is **LAN Direct** or **P2P · UDP direct**.
 
 ## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)
 
@@ -76,7 +77,7 @@ To fix this:
 
 1. Open **System Settings → Privacy & Security → Local Network** and make sure **Unic** / **UniClipboard** is enabled.
 2. If you upgraded from v1 or an earlier build, macOS may keep multiple **Unic** / **UniClipboard** entries for older executable paths—enable **all** of them.
-3. Open the Unic main window once so macOS associates Local Network access with the current app bundle, then use **Refresh Status** or **Check Connection** on the Devices page to confirm the path upgrades to direct LAN.
+3. Open the Unic main window once so macOS associates Local Network access with the current app bundle. Resend an item within the cross-network limit and check for a confirmed receipt on **LAN Direct** or **P2P · UDP direct** in the desktop [Audit Log](../core-features/audit-log).
 
 ## A new device never appears
 

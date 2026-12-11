@@ -31,6 +31,15 @@ paths:
 ---
 # Headless service and desktop integration
 
+On macOS, the service schedules idle Go heap reclamation after transfer or
+audit query activity. It waits for 20 quiet seconds and checks the process
+physical footprint. It starts reclamation at 28,000,000 bytes and waits 25
+seconds before handling a new request to reclaim. After collecting, it can
+retry once five seconds later if the footprint is still at least 30,000,000
+bytes. The service checks for active sends and receives, pending submissions,
+and performance history reads before reclaiming. It uses a Go GC percentage
+of 15 unless the environment supplies `GOGC`.
+
 All programs expose `--version --json` before configuration and host initialization. Versioned CLI packaging and npm channels follow the [release architecture](releases.md).
 
 ## Current implementation
@@ -62,14 +71,14 @@ unic-desktop --quick-panel / --role quick-panel --+
 The service accepts explicit text, PNG and file-reference submissions without a clipboard observation epoch.
 Directory snapshot export runs in the CLI and reconstructs independently owned roots under `rN/<original-name>`. It validates manifest bounds and member hashes, preserves empty directories and rejects existing root containers. Failed exports roll back only their newly created containers. See the [directory export contract](../contracts/directory-contract.md#cli-snapshot-export).
 Incoming content remains readable through history or the bounded transient Received list.
-The service also exposes stored history annotations, their assets and explicit enrichment requests through the [local service contract](../contracts/local-service-contract.md#history-annotations-and-enrichment).
+The service also exposes stored history annotations, their assets and explicit enrichment requests through the [local service contract](../contracts/local-service-plugins-contract.md#history-annotations-and-enrichment).
 Clipboard ability does not filter headless content reception.
 An Action creates a new item and applies it only when explicitly requested.
 History restore continues to respect `sync.on_restore`.
 
 ### External clipboard API
 
-Persistent `unicd` generations can serve the [external clipboard API](../contracts/local-service-contract.md#external-clipboard-api)
+Persistent `unicd` generations can serve the [external clipboard API](../contracts/external-clipboard-api-contract.md#external-clipboard-api)
 on a dedicated TCP listener (loopback `127.0.0.1`/`localhost`/`[::1]` by default, or `0.0.0.0` when explicitly configured for trusted LAN access). The owner-only control socket remains the
 management entry point. Desktop Settings > External API and the profile
 configuration control the same listener. The default is disabled. Disabling
@@ -120,7 +129,7 @@ A manual no-argument Desktop launch always opens or activates the GUI. In normal
 
 `unicd` watches host interface changes and clock jumps associated with sleep and wake. The macOS tray also sends a native wake notification to the service. The service coalesces these signals before asking Engine to retry disconnected peers and probe existing peer sessions. This work never replays clipboard content.
 
-`unic device list --refresh` requests a bounded connection check before printing the device list. Desktop can request the same check for all devices or one selected device. See the [local service contract](../contracts/local-service-contract.md#device-connection-refresh) for both routes.
+`unic device list --refresh` requests a bounded connection check before printing the device list. Desktop can request the same check for all devices or one selected device. See the [local service contract](../contracts/local-service-plugins-contract.md#device-connection-refresh) for both routes.
 
 ## Command surface and temporary transfer
 
@@ -134,7 +143,7 @@ The service applies the cross-network file limit to paired-device sends and
 receives. The service saves received files in the active `storage.inbox`, which
 defaults to the system Downloads directory's `Unic` child. History holds an
 external reference to the completed file. See the [storage configuration
-contract](../contracts/local-service-contract.md#cross-network-file-and-storage-configuration).
+contract](../contracts/local-service-config-contract.md#cross-network-file-and-storage-configuration).
 
 `send` without `--to` and `recv CODE|LINK` run a temporary transfer with a peer that has no unic device identity, such as the page at `try.uniclipboard.app`. It speaks the page's pull protocol (`internal/webtransfer`: frames, offer, SHA-256 verification, 20 MiB and 50 items per transfer). The sender listens on a fresh random-key tailcat endpoint (`internal/tcnet/ephemeral.go`) that accepts every virtual port and serves one receiver. When rendezvous accepts the ticket, a 6-digit code aliases it for at most five minutes with ticket kind `uc-web-try`; otherwise the sender prints only a link. Bare tailcat addresses cannot initiate a pull. `recv` accepts links or ticket fragments (`#c=…&k=…`); `recv` refuses a `unic-pair` code and `device add` refuses a transfer code.
 
@@ -187,7 +196,7 @@ initialization. Receipt publication and service acquisition share the profile tr
 lock; acquisition rechecks initialization after waiting. Partial, failure, cancellation
 and dry-run never grant permission. Explicit Desktop imports share this gate; welcome/skip
 does not initialize the CLI. Source identity prevents another source from completing
-a pending import. See the [CLI initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+a pending import. See the [CLI initialization contract](../contracts/local-service-config-contract.md#explicit-cli-migration-initialization).
 
 Offline import fills unset v2 display name, theme, anonymous usage-event
 preference and tag presentation settings. See the
@@ -221,6 +230,7 @@ configuration, credentials, databases or history. See section 12 of the
 - A CLI command stops only a temporary generation whose last lease it released. It never stops a standalone or desktop-owned service.
 - The launcher never unlinks a socket or kills a process it did not create and verify.
 - Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
+- The daemon's Wayland adapter polls a persistent data-control connection for regular selection events. It skips payload reads for an unchanged selection and checks the generation before and after capture. This keeps an owner that encodes different bytes on each request from creating repeated history entries for one copy.
 - Before the bundled macOS service first opens the native clipboard, it requests the background-only activation policy on the main OS thread. The daemon keeps its Go service loop. If macOS declines the policy, the clipboard adapter continues through ordinary admission and error handling.
 - macOS clipboard writes by the native adapter use the current-host-only option. Automatic receive and history restore, including Quick Panel, use the same adapter. AppKit's write generation and the actual read-back must agree before the adapter confirms the write. Paste remains available on the receiving Mac. See the [clipboard application contract](../contracts/engine-contract.md#82-应用流程).
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
@@ -361,8 +371,8 @@ These paths are separate from v1 data. Program replacement never imports v1 hist
 instance a named local channel. The service owns channel identity and the
 revision-checked pause, resume, and removal commands. An installed process can
 check current channel authorization with the plugin RPC before serving a
-published representation. See the [local service contract](../contracts/local-service-contract.md#local-external-channel-registration).
+published representation. See the [local service contract](../contracts/local-service-plugins-contract.md#local-external-channel-registration).
 
 ## Cloud authentication and managed relay credentials
 
-`unic cloud login`, `unic cloud status`, and `unic cloud logout` manage the profile's Unic Cloud OAuth session in owner-only `cloud-session.json` (`0600`) without writing managed relay credentials into `config.toml`. `unic cloud login --no-browser` prints the sign-in URL instead of opening the browser, but `unic` still listens on a local loopback callback on the host executing `unic` (so the signing-in browser must be able to reach that loopback listener); automatic relay enablement checks only the saved TOML `sync.relay.url == ""` (not `unicd`'s `UNIC_RELAY_URL`) and turns on `sync.relay.enabled` without enabling global `sync.enabled`. `unic cloud logout` first attempts best-effort remote revocation under a 10s request context when an active session exists (10s bounds the remote calls only; updating Cloud D1 only when Cloud processes the request) and still attempts to remove local `cloud-session.json` even if remote revocation fails, clearing the in-memory snapshot only after file removal succeeds (local lock/read/delete operations can still fail); `--keep-relay` skips only the CLI's write of `sync.relay.enabled = false` (after checking saved TOML `sync.relay.*` fields and the CLI process's `UNIC_RELAY_ACCESS_KEY`), whereas `unicd` evaluates service-host `UNIC_RELAY_URL` and `UNIC_RELAY_ACCESS_KEY` alongside `config.toml` and may still disable official `sync.relay.enabled` once the session file disappears. `unicd` bridges `internal/cloudauth.Manager` to `engine.Options.RelayAuth`, watching `cloud-session.json`, accepting only canonical `https://` relay URLs from authenticated Cloud credential issuance (binding each `uc_dc_` credential strictly to that origin without storing it in `config.toml` and restricting static fallback credentials to explicit `sync.relay.url` / `UNIC_RELAY_URL` targets or the fixed default official entry), proactively rotating `uc_dc_` device credentials at or after `rotate_after_ms` (before expiry under normal conditions) under a cross-process lock (`cloud-session.lock`), persisting rotated single-use refresh tokens before credential issuance, enforcing a 30s per-key cooldown on relay `401` retries, and projecting sanitized host env availability via `GET` / `PUT /v1/config` (`env_access_key_set`). Authoritative Cloud revocation (`401 invalid_grant` / `session_revoked`) transitions the session to `reauth_required` with all local secrets cleared and disables official relay only when no manual or env fallback key is configured. In official fleet mode the service gives Engine the Cloud directory and per-origin credentials under the same session lock. The service retains explicit URL precedence. Cloud retains the authoritative quota ledger while registered Relay nodes admit against short leases. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#32a-%E5%AE%9E%E4%BE%8B%E5%87%86%E5%85%A5%E6%8E%A7%E5%88%B6%E5%AE%98%E6%96%B9-cloud-api-key-%E4%B8%8E%E8%87%AA%E9%83%A8%E7%BD%B2%E9%98%B2%E7%99%BD%E5%AB%96), [local service contract](../contracts/local-service-contract.md#hybrid-relay-host-status-projection), and [engine contract](../contracts/engine-contract.md#dynamic-relay-admission-credentials-optionsrelayauth).
+`unic cloud login`, `unic cloud status`, and `unic cloud logout` manage the profile's Unic Cloud OAuth session in owner-only `cloud-session.json` (`0600`) without writing managed relay credentials into `config.toml`. `unic cloud login --no-browser` prints the sign-in URL instead of opening the browser, but `unic` still listens on a local loopback callback on the host executing `unic` (so the signing-in browser must be able to reach that loopback listener); automatic relay enablement checks only the saved TOML `sync.relay.url == ""` (not `unicd`'s `UNIC_RELAY_URL`) and turns on `sync.relay.enabled` without enabling global `sync.enabled`. `unic cloud logout` first attempts best-effort remote revocation under a 10s request context when an active session exists (10s bounds the remote calls only; updating Cloud D1 only when Cloud processes the request) and still attempts to remove local `cloud-session.json` even if remote revocation fails, clearing the in-memory snapshot only after file removal succeeds (local lock/read/delete operations can still fail); `--keep-relay` skips only the CLI's write of `sync.relay.enabled = false` (after checking saved TOML `sync.relay.*` fields and the CLI process's `UNIC_RELAY_ACCESS_KEY`), whereas `unicd` evaluates service-host `UNIC_RELAY_URL` and `UNIC_RELAY_ACCESS_KEY` alongside `config.toml` and may still disable official `sync.relay.enabled` once the session file disappears. `unicd` bridges `internal/cloudauth.Manager` to `engine.Options.RelayAuth`, watching `cloud-session.json`, accepting only canonical `https://` relay URLs from authenticated Cloud credential issuance (binding each `uc_dc_` credential strictly to that origin without storing it in `config.toml` and restricting static fallback credentials to explicit `sync.relay.url` / `UNIC_RELAY_URL` targets or the fixed default official entry), proactively rotating `uc_dc_` device credentials at or after `rotate_after_ms` (before expiry under normal conditions) under a cross-process lock (`cloud-session.lock`), persisting rotated single-use refresh tokens before credential issuance, enforcing a 30s per-key cooldown on relay `401` retries, and projecting sanitized host env availability via `GET` / `PUT /v1/config` (`env_access_key_set`). Authoritative Cloud revocation (`401 invalid_grant` / `session_revoked`) transitions the session to `reauth_required` with all local secrets cleared and disables official relay only when no manual or env fallback key is configured. In official fleet mode the service gives Engine the Cloud directory and per-origin credentials under the same session lock. The service retains explicit URL precedence. Cloud retains the authoritative quota ledger while registered Relay nodes admit against short leases. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#32a-%E5%AE%9E%E4%BE%8B%E5%87%86%E5%85%A5%E6%8E%A7%E5%88%B6%E5%AE%98%E6%96%B9-cloud-api-key-%E4%B8%8E%E8%87%AA%E9%83%A8%E7%BD%B2%E9%98%B2%E7%99%BD%E5%AB%96), [local service contract](../contracts/local-service-config-contract.md#hybrid-relay-host-status-projection), and [engine contract](../contracts/engine-contract.md#dynamic-relay-admission-credentials-optionsrelayauth).

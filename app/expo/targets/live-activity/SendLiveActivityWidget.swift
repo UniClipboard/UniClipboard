@@ -22,56 +22,22 @@ struct SendLiveActivityWidget: Widget {
       let tint = statusColor(for: context.state)
       return DynamicIsland {
         DynamicIslandExpandedRegion(.leading) {
-          HStack(spacing: 6) {
-            ExpandedLeadingRing(state: context.state)
-            if !context.state.route.isEmpty {
-              Text(routeBadgeText(for: context.state.route))
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.white.opacity(0.88))
-                .padding(.horizontal, 7)
-                .padding(.vertical, 2)
-                .background(Color.white.opacity(0.16), in: Capsule())
-            }
-          }
+          ExpandedLeadingBadge(state: context.state)
+            .padding(.leading, 4)
+            .padding(.top, 2)
         }
 
         DynamicIslandExpandedRegion(.trailing) {
-          Text(trailingBadgeText(for: context.state))
-            .font(.system(size: 14, weight: .bold, design: .monospaced))
-            .foregroundStyle(tint)
-            .contentTransition(.numericText())
-        }
-
-        DynamicIslandExpandedRegion(.center) {
-          VStack(alignment: .leading, spacing: 2) {
-            Text(context.state.targetSummary)
-              .font(.subheadline.weight(.semibold))
-              .lineLimit(1)
-            Text(displaySubtitle(attributes: context.attributes, state: context.state))
-              .font(.caption)
-              .foregroundStyle(.secondary)
-              .lineLimit(1)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
+          ExpandedTrailingMetric(state: context.state)
+            .padding(.trailing, 4)
+            .padding(.top, 2)
         }
 
         DynamicIslandExpandedRegion(.bottom) {
-          VStack(alignment: .leading, spacing: 6) {
-            if !context.state.etaText.isEmpty {
-              HStack {
-                Text(statusCaption(for: context.state))
-                  .font(.caption2)
-                  .foregroundStyle(.secondary)
-                Spacer()
-                Text(context.state.etaText)
-                  .font(.system(size: 11, weight: .medium, design: .monospaced))
-                  .foregroundStyle(.secondary)
-              }
-            }
-            ProgressView(value: clampedProgress(context.state.progress))
-              .tint(tint)
-          }
-          .padding(.top, 4)
+          ExpandedBottomContent(
+            attributes: context.attributes,
+            state: context.state
+          )
         }
       } compactLeading: {
         CompactLeadingBadge(state: context.state)
@@ -148,27 +114,177 @@ private struct CompactLeadingBadge: View {
   }
 }
 
-private struct ExpandedLeadingRing: View {
+private struct ExpandedLeadingBadge: View {
   let state: SendActivityAttributes.ContentState
 
   var body: some View {
     let tint = statusColor(for: state)
-    if isActivePhase(state.phase) {
-      ProgressRingBadge(
-        progress: state.progress,
-        symbolName: directionArrowSymbol(for: state.direction),
-        symbolSize: 11,
-        symbolColor: tint,
-        ringColor: tint,
-        size: 28,
-        lineWidth: 2.8
-      )
-    } else {
-      Image(systemName: statusSymbol(for: state))
-        .font(.system(size: 20, weight: .semibold))
-        .foregroundStyle(tint)
-        .frame(width: 28, height: 28)
+    Group {
+      if isActivePhase(state.phase) {
+        let clamped = clampedProgress(state.progress)
+        ZStack {
+          Circle()
+            .fill(tint.opacity(0.14))
+          Circle()
+            .inset(by: 1.5)
+            .stroke(tint.opacity(0.22), lineWidth: 3)
+          if clamped > 0 {
+            Circle()
+              .inset(by: 1.5)
+              .trim(from: 0, to: max(clamped, 0.02))
+              .stroke(
+                tint,
+                style: StrokeStyle(lineWidth: 3, lineCap: .round)
+              )
+              .rotationEffect(.degrees(-90))
+          }
+          Image(systemName: directionArrowSymbol(for: state.direction))
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(tint)
+        }
+        .frame(width: 36, height: 36)
+      } else {
+        ZStack {
+          Circle()
+            .fill(tint.opacity(0.18))
+          Circle()
+            .inset(by: 0.75)
+            .stroke(tint.opacity(0.36), lineWidth: 1.5)
+          Image(systemName: lockBadgeSymbol(for: state))
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(tint)
+        }
+        .frame(width: 36, height: 36)
+      }
     }
+    .fixedSize()
+  }
+}
+
+private struct ExpandedTrailingMetric: View {
+  let state: SendActivityAttributes.ContentState
+
+  var body: some View {
+    let tint = statusColor(for: state)
+    Group {
+      if isActivePhase(state.phase) {
+        Text(trailingBadgeText(for: state))
+          .font(.system(size: 22, weight: .bold, design: .rounded))
+          .monospacedDigit()
+          .foregroundStyle(tint)
+          .contentTransition(.numericText())
+          .lineLimit(1)
+      } else {
+        Text(trailingBadgeText(for: state))
+          .font(.system(size: 13, weight: .semibold, design: .rounded))
+          .foregroundStyle(tint)
+          .padding(.horizontal, 10)
+          .padding(.vertical, 5)
+          .background(tint.opacity(0.18), in: Capsule())
+          .lineLimit(1)
+      }
+    }
+    .frame(height: 36, alignment: .trailing)
+    .fixedSize()
+  }
+}
+
+private struct ExpandedBottomContent: View {
+  let attributes: SendActivityAttributes
+  let state: SendActivityAttributes.ContentState
+
+  var body: some View {
+    let tint = statusColor(for: state)
+    VStack(alignment: .leading, spacing: 10) {
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .center, spacing: 8) {
+          Text(state.targetSummary)
+            .font(.system(size: 16, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .truncationMode(.tail)
+          Spacer(minLength: 4)
+          if !state.route.isEmpty {
+            RoutePillBadge(route: state.route)
+          }
+        }
+
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(displaySubtitle(attributes: attributes, state: state))
+            .font(.system(size: 12.5, weight: .medium))
+            .monospacedDigit()
+            .foregroundStyle(.white.opacity(0.68))
+            .lineLimit(1)
+            .truncationMode(.tail)
+          if !state.etaText.isEmpty {
+            Spacer(minLength: 6)
+            Text(state.etaText)
+              .font(.system(size: 12, weight: .medium))
+              .monospacedDigit()
+              .foregroundStyle(.white.opacity(0.52))
+              .lineLimit(1)
+              .fixedSize()
+          }
+        }
+      }
+
+      ExpandedProgressBar(
+        progress: state.progress,
+        tint: tint
+      )
+    }
+    .padding(.horizontal, 6)
+    .padding(.top, 6)
+    .padding(.bottom, 4)
+  }
+}
+
+private struct RoutePillBadge: View {
+  let route: String
+
+  var body: some View {
+    let tint = routeTint(for: route)
+    HStack(spacing: 3.5) {
+      Image(systemName: routeSymbol(for: route))
+        .font(.system(size: 9.5, weight: .bold))
+      Text(routeBadgeText(for: route))
+        .font(.system(size: 11, weight: .semibold))
+    }
+    .foregroundStyle(tint)
+    .padding(.horizontal, 7.5)
+    .padding(.vertical, 3)
+    .background(tint.opacity(0.16), in: Capsule())
+    .lineLimit(1)
+    .fixedSize()
+  }
+}
+
+private struct ExpandedProgressBar: View {
+  let progress: Double
+  let tint: Color
+
+  var body: some View {
+    let clamped = clampedProgress(progress)
+    GeometryReader { proxy in
+      let width = proxy.size.width
+      let fillWidth = clamped > 0 ? max(6, width * clamped) : 0
+      ZStack(alignment: .leading) {
+        Capsule()
+          .fill(Color.white.opacity(0.14))
+        if fillWidth > 0 {
+          Capsule()
+            .fill(
+              LinearGradient(
+                colors: [tint.opacity(0.84), tint],
+                startPoint: .leading,
+                endPoint: .trailing
+              )
+            )
+            .frame(width: min(width, fillWidth))
+        }
+      }
+    }
+    .frame(height: 6)
   }
 }
 
@@ -295,6 +411,21 @@ private func routeTint(for route: String) -> Color {
   }
 }
 
+private func routeSymbol(for route: String) -> String {
+  switch route {
+  case "lan_direct":
+    return "wifi"
+  case "p2p":
+    return "bolt.horizontal.fill"
+  case "relay":
+    return "icloud.fill"
+  case "hybrid":
+    return "arrow.triangle.branch"
+  default:
+    return "network"
+  }
+}
+
 private func routeBadgeText(for route: String) -> String {
   switch route {
   case "p2p":
@@ -318,17 +449,6 @@ private func displaySubtitle(
     return state.detailText
   }
   return attributes.contentTitle
-}
-
-private func statusCaption(for state: SendActivityAttributes.ContentState) -> String {
-  switch state.direction {
-  case "receive":
-    return "Receiving"
-  case "both":
-    return "Sending & receiving"
-  default:
-    return "End-to-end encrypted"
-  }
 }
 
 private func trailingBadgeText(for state: SendActivityAttributes.ContentState) -> String {

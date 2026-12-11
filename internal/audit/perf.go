@@ -240,12 +240,28 @@ func decodePerfCursor(raw string) (perfCursor, error) {
 // filtering is inclusive; insertion order preserves same-ms events and
 // per-run sequence even if the system wall clock moved backward.
 func (r *Recorder) QueryPerfSamples(ctx context.Context, sinceMs, untilMs int64, afterCursor string, limit int) ([]PerfSample, string, error) {
+	out := make([]PerfSample, 0, min(max(1, limit), maxPerfPage))
+	next, err := r.VisitPerfSamplePage(ctx, sinceMs, untilMs, afterCursor, limit, func(sample PerfSample) error {
+		sample.Entries = slices.Clone(sample.Entries)
+		out = append(out, sample)
+		return nil
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return out, next, nil
+}
+
+// VisitPerfSamplePage decodes one sample at a time in durable insertion order.
+// The visitor runs while the page holds a segment read lock. It must not call
+// the recorder. Entries may be reused as soon as the visitor returns.
+func (r *Recorder) VisitPerfSamplePage(ctx context.Context, sinceMs, untilMs int64, afterCursor string, limit int, visit func(PerfSample) error) (string, error) {
 	if r == nil || sinceMs < 0 || untilMs < sinceMs {
-		return nil, "", errors.New("invalid performance sample query")
+		return "", errors.New("invalid performance sample query")
 	}
 	cursor, err := decodePerfCursor(afterCursor)
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	limit = min(max(1, limit), maxPerfPage)
 	r.st.mu.RLock()
@@ -260,31 +276,31 @@ func (r *Recorder) QueryPerfSamples(ctx context.Context, sinceMs, untilMs int64,
 			}
 		}
 		if segmentIndex < 0 {
-			return nil, "", ErrPerfCursorExpired
+			return "", ErrPerfCursorExpired
 		}
 	}
-	out := make([]PerfSample, 0, limit)
+	var count int
 	var last perfCursor
-	for i := segmentIndex; i < len(r.st.segments) && len(out) < limit; i++ {
+	for i := segmentIndex; i < len(r.st.segments) && count < limit; i++ {
 		segment := r.st.segments[i]
 		afterID := int64(0)
 		if segment.id == cursor.SegmentID {
 			afterID = cursor.RowID
 		}
-		page, err := readPerfSegmentPage(ctx, segment.readDB, r.st.generation,
-			sinceMs, untilMs, afterID, limit-len(out))
+		err := readPerfSegmentPage(ctx, segment.readDB, r.st.generation,
+			sinceMs, untilMs, afterID, limit-count, func(row storedPerfSample) error {
+				count++
+				last = perfCursor{SegmentID: segment.id, RowID: row.id}
+				return visit(row.sample)
+			})
 		if err != nil {
-			return nil, "", err
-		}
-		for _, row := range page {
-			out = append(out, row.sample)
-			last = perfCursor{SegmentID: segment.id, RowID: row.id}
+			return "", err
 		}
 	}
-	if len(out) == limit {
-		return out, encodePerfCursor(last), nil
+	if count == limit {
+		return encodePerfCursor(last), nil
 	}
-	return out, "", nil
+	return "", nil
 }
 
 type storedPerfSample struct {
@@ -296,7 +312,7 @@ type perfRowScanner interface {
 	Scan(...any) error
 }
 
-func scanPerfSample(scanner perfRowScanner) (storedPerfSample, error) {
+func scanPerfSample(scanner perfRowScanner, entries []PerfEntry) (storedPerfSample, error) {
 	var row storedPerfSample
 	var guiAbsent int
 	var payload string
@@ -306,30 +322,35 @@ func scanPerfSample(scanner perfRowScanner) (storedPerfSample, error) {
 		return storedPerfSample{}, err
 	}
 	sample.GUIAbsent = guiAbsent != 0
+	clear(entries[:cap(entries)])
+	sample.Entries = entries[:0]
 	if err := json.Unmarshal([]byte(payload), &sample.Entries); err != nil {
 		return storedPerfSample{}, err
 	}
 	return row, nil
 }
 
-func readPerfSegmentPage(ctx context.Context, db *sql.DB, generation, sinceMs, untilMs, afterID int64, limit int) (_ []storedPerfSample, err error) {
+func readPerfSegmentPage(ctx context.Context, db *sql.DB, generation, sinceMs, untilMs, afterID int64, limit int, visit func(storedPerfSample) error) (err error) {
 	rows, err := db.QueryContext(ctx, `SELECT id, run_id, seq, at_ms, elapsed_ns, go_elapsed_ns,
 		kind, gui_absent, background_session_id, entries_json FROM audit_perf_samples
 		WHERE generation = ? AND at_ms >= ? AND at_ms <= ? AND id > ?
 		ORDER BY id LIMIT ?`, generation, sinceMs, untilMs, afterID, limit)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	var out []storedPerfSample
+	var entries []PerfEntry
 	for rows.Next() {
-		row, err := scanPerfSample(rows)
+		row, err := scanPerfSample(rows, entries)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, row)
+		if err := visit(row); err != nil {
+			return err
+		}
+		entries = row.sample.Entries
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // QueryPerfSampleBefore returns the retained sample with the latest stored
@@ -348,7 +369,7 @@ func (r *Recorder) QueryPerfSampleBefore(ctx context.Context, beforeMs int64) (P
 			kind, gui_absent, background_session_id, entries_json FROM audit_perf_samples
 			WHERE generation = ? AND at_ms < ?
 			ORDER BY at_ms DESC, id DESC LIMIT 1`, r.st.generation, beforeMs)
-		candidate, err := scanPerfSample(row)
+		candidate, err := scanPerfSample(row, nil)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -383,7 +404,7 @@ func (r *Recorder) QueryPerfRunSampleBeforeElapsed(ctx context.Context, runID st
 			kind, gui_absent, background_session_id, entries_json FROM audit_perf_samples
 			WHERE generation = ? AND run_id = ? AND `+clockColumn+` <= ?
 			ORDER BY seq DESC LIMIT 1`, r.st.generation, runID, elapsedNs)
-		candidate, err := scanPerfSample(row)
+		candidate, err := scanPerfSample(row, nil)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

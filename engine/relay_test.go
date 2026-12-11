@@ -152,6 +152,8 @@ func (t *toggleTransport) Binding(addr string) ([]byte, error) {
 	return []byte("toggle-bind:" + addr), nil
 }
 
+func (*toggleTransport) Path(net.Conn, bool) string { return rpc.LinkPathDirect }
+
 func (t *toggleTransport) SetBlocked(on bool) {
 	t.blocked.Store(on)
 	if on {
@@ -168,6 +170,8 @@ func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEn
 	t.Helper()
 	settings := engine.DefaultSettings()
 	settings.DeviceName = name
+	// These nodes exercise the P2P and Relay paths through this fixture.
+	settings.Sync.LanDirect.Enabled = false
 	settings.Sync.Relay = engine.RelaySyncSettings{
 		Enabled:  relayEnabled,
 		URL:      relayURL,

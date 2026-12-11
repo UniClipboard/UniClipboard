@@ -307,20 +307,86 @@ To eliminate object-storage round-trips (`PUT`/`HEAD`/`COPY`/`GET`/`DELETE`) for
 
 ### 4.1 逐目标路由判定
 
-当 `dispatchProcessed` 针对目标集合中的某台已授权设备 `D` 派发发送视图时：
+Explicit oversized file or directory sends select named devices and enter the [LAN Direct file path](engine-contract.md#lan-direct-transfers) before ordinary Relay routing. The file path uses a LAN data connection, including when a legacy Tailcat session carries its controls.
 
-1. 若 `builtin.tailcat` 存在与 `D` 的有效活跃会话（`connected` 且 `trustRevision` 匹配）→ 优先派发至 P2P。符合 [small online deliveries](#44-small-online-deliveries-with-releasable-relay-quota) 条件的投递可在发送过程中启动中转；Other eligible online deliveries within the encrypted size limit use [P2P-to-Relay continuation](#54-p2p-to-relay-continuation).
-2. Start Relay without waiting when enabled, permitted by policy, and allowed
-   by a valid `relay_profile`. Check the encoded body total against
-   `effective_relay_max_bytes`. Compress TIFF before this check and report
-   `limit_exceeded` if the encoded body exceeds the cap. Wake the P2P
-   transport asynchronously. Original images use ordinary direct delivery
-   while connected and are excluded from online chunk continuation.
-3. 否则：
-   - 若超过中转大小上限 → 目标记录失败/跳过原因 `relay_size_exceeded`（自动同步）或返回明确可展示错误（显式发送）；
-   - 若无中转路由或中转已禁用 → 维持原有 `no_targets` 行为。
+For ordinary content, the built-in backend registers each authorized target once and selects the route when that target's queued job starts. It checks the current binding and applies the following order.
 
-If the [send-time check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) closes the selected idle session, Engine can start an eligible Relay delivery while P2P reconnects.
+1. Try an authenticated LAN connection to an eligible [known endpoint](sync-backend-contract.md#endpoint-exchange-and-authentication). Once the LAN send starts, a missing receipt can trigger result lookup for the same transfer ID and content view. It does not trigger a second body on another route.
+2. Prefer a current, authorized P2P session whose selected connection has fresh passive `direct` evidence. Eligible [small deliveries](#44-small-online-deliveries-with-releasable-relay-quota) and [chunk continuation](#54-p2p-to-relay-continuation) can start Relay when direct progress stalls or transport recovery requires it.
+3. Start eligible Relay delivery without waiting for P2P reconnect. Relay requires enabled policy, a valid `relay_profile`, and available quota. The encrypted clipboard header, encoded body and authentication tags must fit within `effective_relay_max_bytes`. Compress TIFF before this size check. Original images use an ordinary stream for P2P and remain outside online chunk continuation.
+4. Use a remaining authorized Tailcat session as the compatibility path if Relay is ineligible or the Relay attempt establishes that switching is safe. A passive `derp`, `peer_relay` or `unknown` observation does not qualify as confirmed direct evidence. A link display snapshot does not supply routing evidence.
+
+The [send-time check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) can close an idle session before writing a body. Engine can start eligible Relay while P2P reconnects. A target with no route reports the applicable unavailability, policy or size result. `relay_stored` confirms Relay storage. `remote_received` requires a receiver result.
+
+### Shared uploads for offline recipients
+
+The built-in peer backend advertises `relay_shared_v1` in the authenticated
+peer hello. The client records that capability against the saved Relay
+profile revision in existing Store metadata. A fresh older-client profile
+clears it. A successful `GET /healthz` with the header
+`X-Unic-Relay-Shared-Version: 1` confirms support at that Relay origin.
+
+Within one dispatch, the sender can group two to eight offline targets with
+the same canonical Relay origin and the same final ordered parts after
+per-device filtering. Each group acquires its members' idle send queues
+together. Online targets, busy queues, different content views, and peers
+without the capability use existing routing. The sender rechecks current
+bindings, route capabilities, LAN and P2P availability, content policy and
+the exact ciphertext length before creating a group. After Relay admits the group,
+delivery is through Relay. An authenticated target can claim the copy when
+it comes online.
+
+The sender generates a fresh CEK for the group. Each recipient receives its
+own signed version-2 envelope with a CEK wrapped to that recipient's key.
+All envelopes share the sender, transfer ID, timestamps, size, layout, and
+chunk hashes. The version-2 envelope body uses
+`unic/relay-envelope/v2\0` and version byte 2. The existing envelope
+signature, wrapping and envelope-AAD domains apply over that versioned body.
+The chunk salt, key, nonce and AAD domains use `v2\0`. Chunk AAD uses the
+canonical Relay origin in the field that carries the recipient ID in v1.
+All other fields and encodings follow §§2.3–2.5. Version-2 shared ciphertext
+is accepted through the Relay receive path.
+
+- `POST /v1/relay/mailboxes/{anchor}/shared-transfers` accepts
+  `{deliveries: [{mailbox_id, delivery_token, envelope}, ...]}`. The first
+  item identifies the anchor and its token matches the Bearer token.
+  Relay checks each mailbox's token and size limits. It keeps a durable
+  identity for the common manifest and, on official Relay, charges the
+  sender's account for the total ciphertext length once at creation.
+  The response uses the ordinary presigned create fields.
+- Each `POST .../shared-transfers/{id}/chunks/{index}/upload-url` obtains
+  a PUT grant. Each `POST .../shared-transfers/{id}/chunks/{index}/commit`
+  marks one immutable stored chunk. The sender uploads each chunk once for
+  the group. The control calls use the sender's Relay account credential and the
+  anchor mailbox's delivery token bound to the admitted batch.
+- `POST .../shared-transfers/{id}/publish` accepts `{exclude: [recipient_id, ...]}`
+  for targets canceled or invalidated since creation. Relay rechecks each
+  recipient's authorization. The first publication freezes the exclusion set.
+  The response lists confirmed mailbox entries in `delivered` and can include
+  a `rejected` map from recipient ID to reason (`forbidden`, `payload_too_large`,
+  `mailbox_full`, `already_exists`, `expired`, or `excluded`). A
+  `503 shared_publish_pending` response can include outcomes confirmed so far.
+  Relay resumes pending publication until it completes or expires. The sender
+  reports `relay_stored` separately for each confirmed mailbox.
+- On an uncertain outcome, the client can retry the same create, commit,
+  or publish request. It does not restart the attempt as ordinary per-device
+  delivery. Replay preserves the original quota debit and mailbox outcomes.
+  When publication cannot be confirmed after retrying, the sender preserves
+  any confirmed outcomes and reports the remaining outcomes as unconfirmed.
+  An absent feature header leaves the ordinary per-device route available.
+
+Each recipient lists, downloads and acknowledges its own mailbox entry.
+The entry points to the same immutable ciphertext as the rest of the group.
+A recipient's ACK, discard or token revocation removes its own reference.
+Relay retries reference release until it succeeds or expires. An authenticated
+sender DELETE with `X-Unic-Relay-Shared-Cancel: 1` can also prevent a pending
+shared receipt for that recipient. The echoed header on a successful DELETE
+confirms that Relay supports and accepted the shared cancellation.
+Relay cleans the stored payload when the last reference is released or the
+transfer expires. Each receiver keeps its existing automatic latest-item
+and manual catch-up behavior. Older clients keep their ordinary path.
+A previously admitted shared entry needs a compatible receiver until it
+is consumed or expires.
 
 ### 4.2 Operation、TargetStatus、进度与入站放弃（对齐 0034）
 
@@ -328,7 +394,7 @@ If the [send-time check](sync-backend-contract.md#peer-session-liveness-probes-a
 
 - **复用 `TargetStatus.Progress`（`TransferProgress`）**：上报中转分块上传及 Phase 2 接力续传的单调字节/分块进度，沿用 `EventOperations` 200 ms 合并节流、`Operation.HistoryID` 与 `ListOperations`；绝不写入 SQLite，不含文件名或路径。
 - **扩展 `ReceiptStage` 枚举**：在现有 `"local_written"` / `"remote_received"` / `"remote_discarded"` 基础上新增 **`"relay_stored"`**（中转服务端已接受完整密文分块，等待目标设备领取）。
-- **新增正交字段 `TargetStatus.TransportRoute`**：有限枚举 `""`（未确定）/ `"p2p"` / `"relay"` / `"hybrid"`（发生过 Phase 2 P2P 接力续传）。
+- **`TargetStatus.TransportRoute`** records the delivery route independently of the receipt stage. Its values are `""` when undetermined, `p2p`, `relay`, `hybrid` for a combined P2P and Relay delivery, and `lan_direct`.
 - **发送端终态语义**：
   - 纯中转且所有分块上传成功获服务端确认后，目标进入 `TargetSent` 且 `ReceiptStage="relay_stored"`、`TransportRoute="relay"`；宿主 UI **不得**将 `relay_stored` 渲染为“对方设备已收到或已写入剪贴板”。
   - Phase 2 经 P2P 接力续传完成且双方已协商 `clip_ack` 时，接收端在 `TransferAssembly` 提交或丢弃后经 P2P 回传 `clip_ack`，将发送端目标推进为 `TargetSent` + `ReceiptStage="remote_received"`、`TargetDiscarded` + `ReceiptStage="remote_discarded"` 或 `TargetFailed`（`TransportRoute="hybrid"`）。
@@ -366,9 +432,10 @@ A recorded pre-cancel expires after the maximum transfer lifetime. It applies to
 
 - Each Engine reserves one receive slot for a Relay transfer before downloading its payload. The slot covers assembly, validation, and local commit. The same transfer can still receive chunks through Relay and P2P handoff. Live notifications and mailbox queries feed the same slot.
 - The receiver may download during startup. It waits for the Engine to become active and running before admitting the assembled content to the receive pipeline. The slot stays occupied until the attempt finishes.
-- The receiver queries the mailbox during startup and after each successful WebSocket event connection. The second query covers transfers that arrived before the event subscription became active. A failed mailbox query retries with backoff even when the WebSocket stream remains connected.
-- An explicit `Engine.RefreshRelay` request queues a mailbox query and ends any current event-stream reconnect backoff. An established WebSocket stream stays open. The existing receive loop can coalesce the request with a pending mailbox query. The call returns without waiting for the query, subscription, or transfer completion. An inactive Relay receiver queues no network work.
-- A mailbox query admits transfers only when their availability bitmap marks every chunk ready. Live events and P2P offers can start an assembly before upload finishes. Other payloads remain in the Relay mailbox while the slot is occupied. If the occupied slot deferred a transfer, the receiver checks the mailbox again when it releases the slot.
+- The receiver queries its active mailboxes during startup and after each successful WebSocket event connection. The second query covers transfers that arrived before the event subscription became active. The Engine uses mailbox listings for disconnect recovery. Failed queries retry with backoff even while the WebSocket stream is connected.
+- Automatic catch-up selects one eligible transfer across the available mailbox listings. It sorts by the signed envelope creation time and breaks ties by sender ID, transfer ID, and signature. Every chunk of the selected transfer must be available. Older pending transfers in the listing remain on Relay and are skipped by subsequent automatic scans, including after restart. A later manual refresh can claim them until their original expiry.
+- An explicit `Engine.RefreshRelay` request queues a query that can claim all eligible, complete pending transfers and ends any current event-stream reconnect backoff. An established WebSocket stream stays open. The request can coalesce with a pending mailbox query. The call returns without waiting for the query, subscription, or transfer completion. An inactive Relay receiver queues no network work.
+- Live events and P2P offers can start an assembly before upload finishes. Mailbox queries can update an existing assembly. Releasing the receive slot wakes deferred live deliveries, the selected automatic transfer, or a pending manual refresh as applicable.
 - The path that first admits an assembly sets its delivery mode. A pending-mailbox query sets `catchup`. A live event or a P2P handoff sets `live`. Later signals for the same assembly preserve the mode.
 - An ordinary HTTP assembly that is waiting for more uploaded chunks yields the slot after five seconds without chunk progress if another transfer is waiting. It leaves the incomplete payload unacknowledged on Relay. The receiver can discover that payload again when the upload finishes.
 - Successful submission to the receive pipeline, payload validation, and temporary receipt creation leave Relay consumption pending. After the history transaction commits the payload and its durable deduplication record, the receiver releases the slot and attempts the consumption `POST .../ack`. On rediscovery, the receiver verifies the transfer and can repeat the ACK using a durable record of its history commit. The receiver adds no duplicate history item. Older deduplication records without history commit proof retain their deduplication behavior. Those records do not authorize a consumption ACK.
@@ -532,7 +599,7 @@ An updated receiver makes no transfer-scoped Relay HTTP requests while an assemb
 | `SINGLE_CHUNK_THRESHOLD` | `2 MiB` | ≤ 2 MiB 走 1-RTT 单块上传 |
 | `DEFAULT_CHUNK_SIZE` | `1 MiB` | 允许范围 `256 KiB .. 4 MiB` |
 | `MAX_CHUNKS` | `4096` | 超过拒绝 |
-| `RELAY_OBJECT_TTL` | `10 min` | 服务端硬上限 `30 min`；消费 ACK 即删 |
+| `RELAY_OBJECT_TTL` | `10 min` | 从发送端创建签名信封开始计时，领取尝试不续期。服务端上限为 `30 min`，成功确认消费时提前删除。 |
 | `RELAY_UPLOAD_CONCURRENCY` | `3` | 单笔大传输并发上传分块数 |
 | `HANDOFF_MIN_REMAINING_BYTES` | `2 MiB` | 低于此门槛不触发中途接力，直接 HTTP 收尾 |
 | `HANDOFF_PROBE_TIMEOUT` | `3s` | 0040 主动接力单块探测截止时间；每笔 `(transfer_id, peer_id)` 最多 1 次探测、重复开销上限 1 块 |

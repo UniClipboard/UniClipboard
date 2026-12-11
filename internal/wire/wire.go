@@ -40,6 +40,7 @@ const (
 	CapClipAck            = "clip_ack"
 	CapRelayProfile       = "relay_profile"
 	CapRelayMultiOrigin   = "relay_multi_origin"
+	CapRelayShared        = "relay_shared_v1"
 	CapRelayHandoff       = "relay_handoff"
 	CapRelayChunkAck      = "relay_chunk_ack"
 	CapRelayChunkProgress = "relay_chunk_progress"
@@ -48,6 +49,7 @@ const (
 	CapOriginalImagesV2   = "original_images_v2"
 	CapLargeFiles         = "large_files"
 	CapLanDirect          = "lan_direct_v1"
+	CapLANEndpoint        = "lan_endpoint_v1"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"

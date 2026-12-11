@@ -42,6 +42,7 @@ type receipt struct {
 // sender claims and must equal it, since nothing is forwarded.
 type receiveRequest struct {
 	ctx               context.Context // optional transport receive lifetime
+	lan               *lanReceiveCommit
 	hedgeView         string
 	hedgeRoute        uint8
 	relay             *relayReceiveCommit
@@ -78,6 +79,15 @@ type relayReceiveCommit struct {
 	committed bool // guarded by Engine.mu
 }
 
+// lanReceiveCommit orders a local clipboard discard against publication.
+// Engine.mu protects both flags.
+type lanReceiveCommit struct {
+	bindingID string
+	revision  uint64
+	discarded bool
+	committed bool
+}
+
 func (r *relayReceiveCommit) markDiscard() bool {
 	if r.committed {
 		return false
@@ -109,6 +119,7 @@ type receiveAdmission struct {
 type receiveTicket struct {
 	hedge             *hedgeReceive
 	relay             *relayReceiveCommit
+	lan               *lanReceiveCommit
 	workCtx           context.Context
 	runCtx            context.Context
 	sourceApplication *sourceapp.Application
@@ -449,6 +460,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 	t := receiveTicket{
 		hedge:             shared,
 		relay:             req.relay,
+		lan:               req.lan,
 		workCtx:           workCtx,
 		runCtx:            runCtx,
 		sourceApplication: req.sourceApplication.Clone(),
@@ -515,7 +527,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		},
 		finish: finish,
 	}
-	if shared != nil || len(originalSizes) != 0 || hasFileParts && e.opts.StoreReceivedFile != nil {
+	if req.lan != nil || shared != nil || len(originalSizes) != 0 || hasFileParts && e.opts.StoreReceivedFile != nil {
 		admission.Complete = func(snap clip.Snapshot, dir string) string {
 			switch finish(snap, dir, true, nil) {
 			case receiveCommittedHistory, receiveCommittedTemporary, receiveAlreadyCommittedHistory, receiveAlreadyProcessed:
@@ -525,6 +537,15 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 			default:
 				return ""
 			}
+		}
+	}
+	if req.lan != nil {
+		admission.MarkDiscard = func() bool {
+			if req.lan.committed {
+				return false
+			}
+			req.lan.discarded = true
+			return true
 		}
 	}
 	if shared != nil {
@@ -651,6 +672,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.cs.mu.Lock()
 	e.cs.contents[c.id] = c
 	e.cs.mu.Unlock()
+	clipboardEcho := e.clipboardEchoFromPeer(workCtx, c, peer, t.ephemeral)
 	origin := pipelineOrigin{kind: "remote_device", deviceID: peer}
 	if t.channel != "" {
 		origin = pipelineOrigin{kind: "external", pluginID: string(t.backend)}
@@ -687,9 +709,12 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	live := func() bool {
 		return e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled &&
 			e.runCtx == t.runCtx && e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil &&
-			(t.hedge == nil || !t.hedge.discarded.Load()) && (t.relay == nil || !t.relay.discarded.Load())
+			(t.hedge == nil || !t.hedge.discarded.Load()) && (t.relay == nil || !t.relay.discarded.Load()) && (t.lan == nil || !t.lan.discarded)
 	}
 	allowed := func() (bool, error) {
+		if t.lan != nil {
+			return e.lanReceiveAuthorized(t)
+		}
 		ok, err := e.allowedPeerOn(string(t.backend), string(peer))
 		if !ok || err != nil || (t.hedge == nil && t.relay == nil) {
 			return ok, err
@@ -711,6 +736,11 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	defer e.commitGate.RUnlock()
 	if !e.reserveRecvSlot(live, allowed) {
 		outcome, code = "rejected", CodeResourceExhausted
+		e.mu.Lock()
+		if t.lan != nil && t.lan.discarded {
+			result = receiveExplicitlyDiscarded
+		}
+		e.mu.Unlock()
 		return
 	}
 	slot := true // a reserved slot is given back unless it is published
@@ -754,6 +784,9 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	trusted, trustErr := allowed()
 	if !live() || trustErr != nil || !trusted {
 		outcome, code = "rejected", CodePermissionDenied
+		if t.lan != nil && t.lan.discarded {
+			result = receiveExplicitlyDiscarded
+		}
 		e.mu.Unlock()
 		if hid != "" {
 			e.rollbackReceivedHistory(hid, t.key)
@@ -770,11 +803,15 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.recvReserved--
 	slot = false
 	e.recv = append(e.recv, rc)
+	e.rememberClipboardEchoLocked(clipboardEcho, time.Now())
 	if t.hedge != nil {
 		t.hedge.committed.Store(true)
 	}
 	if t.relay != nil {
 		t.relay.committed = true
+	}
+	if t.lan != nil {
+		t.lan.committed = true
 	}
 	e.commitObjsLocked([]ObjectRef{{Type: "received", ID: string(rc.ReceiptID)}}, EventReceived)
 	e.rescheduleRecvLocked()
@@ -789,6 +826,22 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		return receiveCommittedHistory
 	}
 	return receiveCommittedTemporary
+}
+
+// lanReceiveAuthorized checks the revision from the authenticated
+// introduction and the current receive policy before a commit. Engine.mu is
+// held by the caller.
+func (e *Engine) lanReceiveAuthorized(t receiveTicket) (bool, error) {
+	d, err := e.st.Device(string(t.source))
+	if err != nil || d.Trust != store.TrustTrusted {
+		return false, err
+	}
+	b, err := e.st.InstanceBinding(string(t.source), string(t.backend))
+	if err != nil || b.State != store.BindingAuthorized || !b.SyncEnabled || b.ID != t.lan.bindingID {
+		return false, err
+	}
+	policy := applyBindingReceivePolicy(e.policyLocked(t.backend), fromStoreBindingPolicy(b.Policy))
+	return uint64(d.Revision+b.AuthRevision) == t.lan.revision && policy == t.admittedPolicy && e.settings.Value.Sync.LanDirect.Enabled, nil
 }
 
 // reserveRecvSlot sets one place in the received list aside, making room by

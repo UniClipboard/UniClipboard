@@ -394,15 +394,20 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 // trustRevision is the revision the snapshot reports for a peer, and ok only
 // while the device may still exchange content on this instance.
 func (b *peerProcBackend) trustRevision(peerID string) (uint64, bool) {
+	_, rev, ok := b.trustedBinding(peerID)
+	return rev, ok
+}
+
+func (b *peerProcBackend) trustedBinding(peerID string) (store.Binding, uint64, bool) {
 	d, err := b.e.st.Device(peerID)
 	if err != nil || d.Trust != store.TrustTrusted {
-		return 0, false
+		return store.Binding{}, 0, false
 	}
 	bd, err := b.e.st.InstanceBinding(peerID, string(b.id))
 	if err != nil || bd.State != store.BindingAuthorized {
-		return 0, false
+		return store.Binding{}, 0, false
 	}
-	return uint64(d.Revision + bd.AuthRevision), true
+	return bd, uint64(d.Revision + bd.AuthRevision), true
 }
 
 // syncEnabled reports whether the user has not paused sync on this path.

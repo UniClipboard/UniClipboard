@@ -85,12 +85,14 @@ const (
 // Backend is the session layer. The Engine binds it, then drives it with
 // state snapshots: the network is up exactly while the latest state is active.
 type Backend struct {
-	hedgeHandler func(peer, conn string, msg wire.HedgeControl) // guarded by mu
-	lanHandler   func(peer, conn string, msg wire.LANControl)   // guarded by mu
-	closing      bool
-	cfg          Config
-	auth         plugin.PeerAuthority
-	recv         plugin.PeerReceiver
+	hedgeHandler       func(peer, conn string, msg wire.HedgeControl)                      // guarded by mu
+	lanHandler         func(peer, conn string, msg wire.LANControl)                        // guarded by mu
+	lanEndpointHandler func(peer, conn string, trustRevision uint64, msg wire.LANEndpoint) // guarded by mu
+	lanEndpointReady   func(peer, conn string)                                             // guarded by mu
+	closing            bool
+	cfg                Config
+	auth               plugin.PeerAuthority
+	recv               plugin.PeerReceiver
 
 	life sync.Mutex // serializes bringing the network up and down
 	// A connected callback publishes the send target before it returns.
@@ -823,9 +825,10 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
 	hasLAN := b.lanHandler != nil
+	hasLANEndpoint := hasLAN && b.lanEndpointHandler != nil && b.lanEndpointReady != nil
 	b.mu.Unlock()
 	if hasRelay {
-		localCaps = append(localCaps, wire.CapRelayProfile)
+		localCaps = append(localCaps, wire.CapRelayProfile, wire.CapRelayShared)
 		if hasRelayFleet {
 			localCaps = append(localCaps, wire.CapRelayMultiOrigin)
 		}
@@ -844,6 +847,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	if hasLAN {
 		localCaps = append(localCaps, wire.CapLanDirect)
+	}
+	if hasLANEndpoint {
+		localCaps = append(localCaps, wire.CapLANEndpoint)
 	}
 	werr := make(chan error, 1)
 	go func() {
@@ -928,6 +934,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			hedgeCap:        hasHedge && clipAckCap && slices.Contains(h.Caps, wire.CapRelayHedge),
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayMultiOrigin: relayProfileCap && hasRelayFleet && slices.Contains(h.Caps, wire.CapRelayMultiOrigin),
+			relayShared:      relayProfileCap && slices.Contains(h.Caps, wire.CapRelayShared),
 			relayHandoffCap:  relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
@@ -937,6 +944,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			largeFilesCap:       slices.Contains(h.Caps, wire.CapLargeFiles),
 			clipFramedCap:       slices.Contains(h.Caps, wire.CapClipFramed),
 			lanDirectCap:        hasLAN && slices.Contains(h.Caps, wire.CapLanDirect),
+			lanEndpointCap:      hasLANEndpoint && slices.Contains(h.Caps, wire.CapLANEndpoint) && slices.Contains(h.Caps, wire.CapLanDirect),
 			done:                make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
@@ -1064,6 +1072,7 @@ type session struct {
 	lastHedgeQuery      time.Time // read loop only
 	relayProfileCap     bool
 	relayMultiOrigin    bool
+	relayShared         bool
 	relayWake           chan struct{}
 	relayHandoffCap     bool
 	handoffMu           sync.Mutex
@@ -1081,6 +1090,7 @@ type session struct {
 	largeFilesCap       bool
 	clipFramedCap       bool
 	lanDirectCap        bool
+	lanEndpointCap      bool
 	deviceInfoWake      chan struct{}
 	deviceInfoAccepted  bool
 	link                peerLinkCache // guarded by b.mu
@@ -1243,7 +1253,11 @@ func (b *Backend) establish(r *runState, s *session) bool {
 // serve runs a registered session until it ends.
 func (b *Backend) serve(s *session) {
 	introDone := make(chan struct{})
-	go func() { defer close(introDone); s.introduceLoop() }()
+	go func() {
+		defer close(introDone)
+		s.notifyLANEndpointReady()
+		s.introduceLoop()
+	}()
 	ackDone := make(chan struct{})
 	go func() { defer close(ackDone); s.ackLoop() }()
 	err := b.recvLoop(s)
@@ -1437,17 +1451,9 @@ func (s *session) registerAckWaiter(id string) (chan wire.ClipAck, func()) {
 }
 
 func (s *session) handleClipAck(raw []byte) {
-	var msg wire.ClipAck
-	if err := json.Unmarshal(raw, &msg); err != nil || msg.ID == "" || len(msg.ID) > maxAckIDBytes {
+	msg, ok := parseClipAck(raw)
+	if !ok {
 		return
-	}
-	switch msg.Status {
-	case wire.ClipAckReceived, wire.ClipAckDiscarded, wire.ClipAckFailed:
-	default:
-		return
-	}
-	if msg.Status != wire.ClipAckDiscarded || msg.Reason != rpc.CodeLimitExceeded {
-		msg.Reason = ""
 	}
 	s.ackMu.Lock()
 	ch := s.ackWaiters[msg.ID]
@@ -1562,6 +1568,7 @@ func (s *session) handleRelayProfile(raw []byte) {
 		Signature:        msg.Signature,
 		OriginalImages:   s.originalImagesCap,
 		OriginalImagesV2: s.originalImagesV2Cap,
+		Shared:           s.relayShared,
 	}
 	if fleetCB != nil {
 		fleetCB(s.peerID, profile, s.relayMultiOrigin)
@@ -2011,7 +2018,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		return rpc.SendResult{}, err
 	}
 	sendStart := time.Now()
-	g, err := src.Authorize(ctx, rpc.Authorize{DispatchID: m.DispatchID, ContentHandle: m.ContentHandle, ConnectionID: m.ConnectionID, SessionToken: m.SessionToken})
+	g, err := authorizeClip(ctx, m, src)
 	if err != nil {
 		return rpc.SendResult{}, err
 	}
@@ -2020,30 +2027,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer_size", Direction: "outgoing", Declared: size, ContentKind: kind})
 	startPath := sess.startPath(epoch)
 	logPath := sess.transferPath(epoch)
-	var body wire.BodyObservation
+	body := wire.BodyObservation{OnProgress: clipSendProgress(ctx, src, g.GrantID, size)}
 	var writeSlotWait time.Duration
 	var ackWait time.Duration
-	var lastReportedBytes int64 = -1
-	var lastReportedAt time.Time
-	body.OnProgress = func(bytesSent int64, partIndex int) {
-		if bytesSent <= lastReportedBytes || bytesSent > size {
-			return
-		}
-		now := time.Now()
-		if lastReportedBytes >= 0 && bytesSent < size && bytesSent-lastReportedBytes < progressMinBytes && now.Sub(lastReportedAt) < progressMinInterval {
-			return
-		}
-		lastReportedBytes = bytesSent
-		lastReportedAt = now
-		pidx := partIndex
-		_ = src.ReportProgress(ctx, rpc.SendProgress{
-			GrantID:    g.GrantID,
-			Stage:      rpc.SendStageSending,
-			BytesSent:  rpc.U64(bytesSent),
-			TotalBytes: rpc.U64(size),
-			PartIndex:  &pidx,
-		})
-	}
 	defer func() {
 		res := "succeeded"
 		why := ""
@@ -2071,46 +2057,10 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 			ReceiptStage:  result.ReceiptStage,
 		})
 	}()
-	var open []io.Closer
-	closeParts := func() {
-		for _, c := range open {
-			_ = c.Close()
-		}
-		open = nil
-	}
-	defer closeParts()
-	out := make([]wire.OutPart, len(m.Clip.Parts))
-	var srcErr error
-	for i, p := range m.Clip.Parts {
-		rc, err := src.OpenPart(ctx, g.GrantID, i)
-		if err != nil {
-			return rpc.SendResult{}, err
-		}
-		open = append(open, rc)
-		op := wire.OutPart{Size: int64(p.Size), R: &srcReader{r: rc, fail: &srcErr}}
-		if p.Kind == "file" {
-			op.Kind, op.Name = "file", p.Name
-		} else if clip.IsOriginalImage(p.MIME) {
-			op.Kind, op.Name = "image", p.MIME
-			if p.MIME == clip.TIFF {
-				packed, packedSize, packErr := wire.PackTIFF(ctx, "", op.R, op.Size)
-				if packed != nil {
-					open = append(open, packed)
-				}
-				switch {
-				case srcErr != nil:
-					return rpc.SendResult{}, srcErr
-				case ctx.Err() != nil:
-					return rpc.SendResult{}, rpc.NewError(rpc.CodeCancelled)
-				case packErr != nil:
-					return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
-				}
-				op.R, op.PackedSize = packed, packedSize
-			}
-		} else {
-			op.Kind, op.Name = "fmt", p.MIME
-		}
-		out[i] = op
+	out, err := openWireParts(ctx, m.Clip, src, g.GrantID)
+	defer out.close()
+	if err != nil {
+		return rpc.SendResult{}, err
 	}
 	var ackCh chan wire.ClipAck
 	if sess.clipAckCap {
@@ -2135,13 +2085,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = true
 	}
-	clipMsg := wire.Clip{
-		T: "clip", ID: m.Clip.WireID, Origin: m.Clip.Origin, TS: int64(m.Clip.AtMs), Hash: m.Clip.Hash,
-		SendSeq: uint64(m.Clip.SendSeq), SendIntent: m.Clip.SendIntent,
-		SourceApplication: m.Clip.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.Clip.TraceParent),
-		Hedged: sess.hedgeCap && peerbackend.HedgeView(ctx) != "",
-	}
-	earlyAck, writeErr := sess.writeClipBody(ctx, clipMsg, out, &body, ackCh)
+	clipMsg := wireClipHeader(m.Clip)
+	clipMsg.Hedged = sess.hedgeCap && peerbackend.HedgeView(ctx) != ""
+	earlyAck, writeErr := sess.writeClipBody(ctx, clipMsg, out.parts, &body, ackCh)
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = false
 		_ = sess.conn.SetWriteDeadline(time.Time{})
@@ -2150,7 +2096,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	// Release the write lock immediately once the body is written so concurrent
 	// bidirectional sends and inbound clip_ack writes can never deadlock.
 	sess.releaseWrite()
-	closeParts()
+	out.close()
 	if earlyAck.Status == wire.ClipAckDiscarded {
 		return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded, Reason: earlyAck.Reason}, nil
 	}
@@ -2158,11 +2104,11 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		if errors.Is(writeErr, wire.ErrClipCancelled) {
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeCancelled)
 		}
-		if srcErr != nil {
+		if out.err != nil {
 			if !sess.clipFramedCap {
 				sess.closeWith("io_failure") // legacy unframed stream may be out of step
 			}
-			return rpc.SendResult{}, srcErr
+			return rpc.SendResult{}, out.err
 		}
 		var ne net.Error
 		switch {
@@ -2297,6 +2243,10 @@ func (b *Backend) recvLoop(s *session) error {
 			s.handleLANDirectControl(raw)
 			continue
 		}
+		if typ == wire.LANEndpointAnnouncement {
+			s.handleLANEndpoint(raw)
+			continue
+		}
 		if typ == "clip_ack" {
 			s.handleClipAck(raw)
 			continue
@@ -2397,18 +2347,7 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 	if rcv == nil {
 		return discardAndAck("")
 	}
-	o := rpc.ReceiveOpen{ConnectionID: s.connID, SessionToken: s.token,
-		Clip: rpc.Clip{SourceApplication: m.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.TraceParent), WireID: m.ID, Origin: m.Origin, AtMs: rpc.U64(max(m.TS, 0)), Hash: m.Hash,
-			SendSeq: rpc.U64(m.SendSeq), SendIntent: m.SendIntent}}
-	for i, p := range m.Parts {
-		cp := rpc.ClipPart{Index: i, Size: rpc.U64(p.Size)}
-		if p.Kind == "file" {
-			cp.Kind, cp.Name = "file", p.Name
-		} else {
-			cp.Kind, cp.MIME = "representation", p.Name
-		}
-		o.Clip.Parts = append(o.Clip.Parts, cp)
-	}
+	o := rpc.ReceiveOpen{ConnectionID: s.connID, SessionToken: s.token, Clip: rpcClip(m)}
 	if o.ValidateOriginalImages() != nil {
 		return discardAndAck("") // malformed for the Engine: read and drop
 	}
@@ -2451,10 +2390,7 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 			}
 		}
 	}
-	parts := &recvParts{w: s.w, m: m, observation: body}
-	if m.Framed {
-		parts.framed = wire.NewFramedClipReader(s.w, len(m.Parts))
-	}
+	parts := wireRecvParts(s.w, m, body)
 	result, recvErr := rcv.Receive(ctx, *g.ReceiveID, parts)
 	body.onBytes = nil // discarding unread bytes is not receive progress
 	var drainErr error

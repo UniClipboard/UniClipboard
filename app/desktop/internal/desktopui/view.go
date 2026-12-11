@@ -34,6 +34,7 @@ type entry struct {
 	contentError, previewError          string
 	syncState                           string
 	createdAt                           int64
+	lastUsedAt                          int64
 	id, title, text, source, date, size string
 	kind                                desktopkit.ContentKind
 	tags                                []string
@@ -234,45 +235,45 @@ type viewState struct {
 	announcement                                                        announcementState
 	lightweightClose                                                    lightweightCloseState
 
-	stackPreview                                                            *stackModePreviewPair
-	tags                                                                    []historyTag
-	tagManager                                                              tagManagerState
-	search                                                                  historySearchState
-	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout string
-	nav, settings, pluginsNav                                               desktopkit.NavState
-	list                                                                    desktopkit.ListState
-	queryOverride                                                           func() engine.HistorySearchQuery
-	deviceList                                                              desktopkit.SourceState
-	entries                                                                 []entry
-	syncChannels                                                            []syncChannel
-	devices                                                                 []device
-	expandedBindings                                                        map[string]bool
-	refreshingDevices                                                       bool
-	refreshingDeviceID                                                      string
-	channels                                                                []externalChannel
-	selected                                                                string
-	confirmEntries                                                          []string
-	drawerSwitchDir                                                         int
-	sidebarHidden, detailOpen, inspector, tagsOpen, quickLook, filterOpen   bool
-	narrowSearchOpen, wasNarrow                                             bool
-	zoomStep                                                                int
-	shortcutReturnPage                                                      string
-	shortcutEditor                                                          shortcutEditor
-	keyboardSequence                                                        shortcutSequence
-	historySendMenu, historyActionsMenu                                     bool
-	dockPickerOpen                                                          bool
-	lastSendTarget, dockCopiedID                                            string
-	dockCopiedUntil                                                         time.Time
-	compact, ultraNarrow                                                    bool
-	gridSize                                                                float64
-	deviceTask, deviceTaskForID                                             string
-	fieldError, notice, confirm, confirmDesc, confirmLabel, confirmID       string
-	deviceName                                                              string
-	pending                                                                 []pendingDevice
-	candidates                                                              []deviceCandidate
-	inviteCode, inviteMode, connectInput, renameValue, deviceNote           string
-	pairingQR                                                               pairingQRCache
-	renaming, deviceDetailOpen, restartPending                              bool
+	stackPreview                                                                        *stackModePreviewPair
+	tags                                                                                []historyTag
+	tagManager                                                                          tagManagerState
+	search                                                                              historySearchState
+	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout             string
+	nav, settings, pluginsNav                                                           desktopkit.NavState
+	list                                                                                desktopkit.ListState
+	queryOverride                                                                       func() engine.HistorySearchQuery
+	deviceList                                                                          desktopkit.SourceState
+	entries                                                                             []entry
+	syncChannels                                                                        []syncChannel
+	devices                                                                             []device
+	expandedBindings                                                                    map[string]bool
+	refreshingDevices                                                                   bool
+	refreshingDeviceID                                                                  string
+	channels                                                                            []externalChannel
+	selected                                                                            string
+	confirmEntries                                                                      []string
+	drawerSwitchDir                                                                     int
+	sidebarHidden, detailOpen, inspector, tagsOpen, quickLook, filterOpen, sortMenuOpen bool
+	narrowSearchOpen, wasNarrow                                                         bool
+	zoomStep                                                                            int
+	shortcutReturnPage                                                                  string
+	shortcutEditor                                                                      shortcutEditor
+	keyboardSequence                                                                    shortcutSequence
+	historySendMenu, historyActionsMenu                                                 bool
+	dockPickerOpen                                                                      bool
+	lastSendTarget, dockCopiedID                                                        string
+	dockCopiedUntil                                                                     time.Time
+	compact, ultraNarrow                                                                bool
+	gridSize                                                                            float64
+	deviceTask, deviceTaskForID                                                         string
+	fieldError, notice, confirm, confirmDesc, confirmLabel, confirmID                   string
+	deviceName                                                                          string
+	pending                                                                             []pendingDevice
+	candidates                                                                          []deviceCandidate
+	inviteCode, inviteMode, connectInput, renameValue, deviceNote                       string
+	pairingQR                                                                           pairingQRCache
+	renaming, deviceDetailOpen, restartPending                                          bool
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number

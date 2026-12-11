@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"io"
 	"path/filepath"
 	"regexp"
@@ -145,7 +146,7 @@ func (n *Node) executeHostQuickOpen(ctx context.Context, historyID, key string) 
 			return api.ActionOutput{HostOpen: &api.HostOpenEffect{Target: quickopen.TargetURI, Value: "mailto:" + addr}}, nil
 		}
 	case HostOpenKeyReveal:
-		p, err := n.e.ResolveHistoryOpenPath(ctx, hid)
+		p, err := n.resolveQuickOpenPath(ctx, hid)
 		if err != nil {
 			return api.ActionOutput{}, apiErr(err, false)
 		}
@@ -154,7 +155,7 @@ func (n *Node) executeHostQuickOpen(ctx context.Context, historyID, key string) 
 		}
 		return api.ActionOutput{HostOpen: &api.HostOpenEffect{Target: quickopen.TargetReveal, Value: filepath.Clean(p)}}, nil
 	case HostOpenKeyFile:
-		p, err := n.e.ResolveHistoryOpenPath(ctx, hid)
+		p, err := n.resolveQuickOpenPath(ctx, hid)
 		if err != nil {
 			return api.ActionOutput{}, apiErr(err, false)
 		}
@@ -164,6 +165,32 @@ func (n *Node) executeHostQuickOpen(ctx context.Context, historyID, key string) 
 		return api.ActionOutput{HostOpen: &api.HostOpenEffect{Target: quickopen.TargetFile, Value: filepath.Clean(p)}}, nil
 	}
 	return api.ActionOutput{}, &api.Error{Status: 404, Reason: "not_found", Message: "unknown host quick open action"}
+}
+
+func (n *Node) resolveQuickOpenPath(ctx context.Context, id engine.HistoryID) (string, error) {
+	path, err := n.e.ResolveHistoryOpenPath(ctx, id)
+	var unavailable *engine.Error
+	if !errors.As(err, &unavailable) || unavailable.Code != engine.CodeUnavailable {
+		return path, err
+	}
+
+	// The engine leaves opaque received-file references for the host to decode.
+	h, err := n.e.RetainHistoryContent(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }()
+	for _, part := range h.Content.Parts {
+		if part.Kind != engine.PartFile || !part.Referenced {
+			continue
+		}
+		ref, err := n.e.FileReference(ctx, h.LeaseID, part.ID)
+		if err != nil {
+			return "", err
+		}
+		return desktopFilePath(ref)
+	}
+	return "", unavailable
 }
 
 func (n *Node) readHistoryPlainText(ctx context.Context, historyID string) (string, error) {

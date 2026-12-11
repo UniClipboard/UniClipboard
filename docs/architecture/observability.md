@@ -86,6 +86,16 @@ Current workspace implementation and acceptance scope are recorded in the [PostH
 
 ## Current behavior
 
+The built-in Desktop clipboard adapter records `desktop.clipboard_apply` in the
+bounded local logs included in diagnostic exports. Each attempt that enters
+the host write path records its trigger (received content or history), outcome,
+elapsed milliseconds and a fixed failure reason when applicable. The reason
+distinguishes snapshot preparation, pre-write checks, native writes, read-back
+checks, baseline import and Engine confirmation. File read-back distinguishes
+count and path mismatches. Failures use `WARN`. Applied and deferred outcomes
+use `DEBUG`. These records use the local log level and contain no clipboard
+content, paths, identifiers or raw errors. They stay outside the remote log bridge.
+
 The in-process mobile binding instantiates the same controller per Engine with
 `service.name=unic-mobile`.
 It subscribes to categorical Engine diagnostics, product events, the
@@ -126,7 +136,7 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Desktop and mobile diagnostic archives include retained `DEBUG` `sync.connection` and `sync.transfer` records when local debug logging is active. `sync.connection` covers Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, network-change handling, and liveness probes (distinguishing local frame writes, received frames, and expired response waits). `sync.transfer` records per-transfer P2P direction, content kind, result, transport path (`direct`, `derp`, `peer_relay`, or `unknown`), declared/transferred byte counts, and stage durations (`total_ms`, `body_ms`, plus outgoing `write_slot_ms`, `ack_ms`, and `receipt_stage`). Both use the local log queue independently of telemetry. [Log specification](../contracts/observability-contract.md#41-结构与筛选)
 - The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. A storage address rejection can include the blocked IP in `blocked_ip` on local send or receive events, including in a user-exported archive. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - At debug level, Relay create logs measure job scheduling, sender preparation, and HTTP attempts separately. The optional official Relay request Ray ID lets a diagnostic archive match a create attempt to Cloudflare execution timing. The HTTP measurements identify connection reuse and distinguish the connection, request write, response wait, and response decode.
-- Local `sync.relay_receive` records show when the HTTP event stream opens, receives a heartbeat or ends. They also show how the Engine discovers pending transfers, handles notifications and starts downloads. Use the local `DEBUG` capture to retain successful steps. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
+- Local `sync.relay_receive` records show when the event stream opens, receives a heartbeat or ends. They also show how the Engine discovers pending transfers, handles notifications and starts downloads. Each mailbox poll reports the number of entries returned by that mailbox. Use the local `DEBUG` capture to retain successful steps. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - The `download_inline` step records the result of writing a short-text ciphertext chunk received in an inline event, or using a presigned download grant received in a live event. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#online-short-text-e2ee-inline-fast-path-single-chunk-text).
 - Idempotent submission waits do not create another commit metric. A send result does not prove receive or apply success.
 - With local audit enabled and the event admitted to its bounded queue, a peer receive rejected at header admission by a receiver size limit creates a local audit trace before any body is staged. Its impact and receive step are `blocked`. It records the declared content kind, byte count, file count, authenticated peer ID, and finite `size_limit` reason. It has no history ID or received content. The corresponding sender target audit result also uses `size_limit` when its discarded receipt carries `limit_exceeded`. The Desktop **Received from peer** filter selects remote origin, so it includes both accepted and rejected receives. See the [sync backend contract](../contracts/sync-backend-contract.md#5-接收准入与交付).

@@ -810,9 +810,9 @@ func (f historySendTransport) RoundTrip(r *http.Request) (*http.Response, error)
 
 // Failure inventory: Retry shifts the action dock or prevents opening Send To;
 // Send To admits another submission during Retry; a send toast appears;
-// progress replaces another device row or freezes that row's status; DELETE
-// overtakes admission or targets another request. The operations feed supplies
-// controlled progress. Submission, result, and cancellation use real unicd.
+// retry progress changes the transfer card or freezes another device row;
+// DELETE overtakes admission or targets another request. The operations feed
+// supplies controlled progress. Submission, result, and cancellation use real unicd.
 func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, historyID string) {
 	t.Helper()
 	client := api.NewClient(socket)
@@ -963,6 +963,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	finishedOriginal.Targets = slices.Clone(original.Targets)
 	finishedOriginal.Targets[1].State = engine.TargetSent
 	finishedOriginal.Targets[1].ReceiptStage = engine.ReceiptStageRemoteReceived
+	finishedOriginal.Targets[1].Progress = &engine.TransferProgress{BytesSent: 100, TotalBytes: 100}
 	progress := []engine.Operation{retryOp, finishedOriginal}
 	operations.Store(&progress)
 	d.live.applyOperations(progress)
@@ -981,6 +982,10 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	}
 	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
 	tt.Frame()
+	transfers := d.collectTransferAggregate(false)
+	if len(transfers.items) != 1 || transfers.items[0].ID != string(original.ID) || transfers.items[0].StatusText != "42%" {
+		t.Fatalf("expected the active retry progress on the original transfer card: %+v", transfers.items)
+	}
 	if err := tt.Click("取消发送"); err != nil {
 		t.Fatal(err)
 	}
@@ -1007,6 +1012,11 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		}
 		d.live.poll(d)
 		time.Sleep(10 * time.Millisecond)
+	}
+	d.live.applyOperations(progress)
+	transfers = d.collectTransferAggregate(false)
+	if len(transfers.items) != 1 || transfers.items[0].ID != string(original.ID) {
+		t.Fatalf("cancelling before the submit response changed the retry card: %+v", transfers.items)
 	}
 }
 

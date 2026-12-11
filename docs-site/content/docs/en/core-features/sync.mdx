@@ -14,7 +14,9 @@ flowchart LR
   C --> D{"File batch over cross-network limit?"}
   D -->|"Yes, automatic"| L["Keep in local history"]
   D -->|"Yes, explicit with selected device"| H["LAN Direct"]
-  D -->|"No"| E["Tailcat P2P"]
+  D -->|"No"| M{"Can use LAN Direct?"}
+  M -->|"Yes"| H
+  M -->|"No"| E["Tailcat P2P if available"]
   E -->|"Eligible offline, failed or stalled send"| F["Hybrid Relay if enabled"]
   H --> G["Peer commits history and confirms receipt"]
   E --> G
@@ -23,10 +25,14 @@ flowchart LR
 
 - **Processing**: Built-in classifiers and plugins can only add tags (such as `#code`, `#color`, `#file`), set expiration, or block sync—they **never modify the payload**. What you copy is what gets synced.
 - **Commit**: Content is saved to local history first; even if sync is off, no devices are paired, or you are offline, local history is preserved.
-- **Send & Receipt**. Sending starts after the local commit succeeds. A usable P2P session carries the encrypted send first. When Hybrid Relay is enabled, eligible sends can use it if P2P is unavailable, fails, or stalls. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
+- **Send & Receipt**. Sending starts after the local commit succeeds. Unic tries LAN Direct first when both devices support it and the local connection is available. Otherwise, Unic prefers a direct Tailcat P2P session. When Hybrid Relay is enabled, eligible sends can use it if direct P2P is unavailable, fails, or stalls. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
 - **Receive**: The peer checks payload size, type policy, and available storage before accepting the item. It applies the item to its system clipboard when the format is supported and the settings allow it. Received items are never automatically re-forwarded.
 
+When file sync completes, Unic Desktop plays one chime per received batch. Clipboard text and images stay silent. To disable the chime, turn off **Settings → Notifications → System Notifications**.
+
 On macOS and iOS, Unic writes received or restored history content to the system clipboard for pasting on the current device. The iOS keyboard extension follows the same rule. Apple Universal Clipboard excludes these writes. Ordinary copies in other apps can still use Handoff.
+
+On all platforms, Unic compares automatic clipboard captures with content recently received from paired devices. A match follows the local history rules and skips automatic sending. If you copy the same content again just after receiving it, it may stay on this device. To send it again, use **Send to** from history.
 
 ## Cross-Platform Real-Device Demos
 
@@ -52,7 +58,7 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
     Because iOS suspends background apps and restricts silent pasteboard reads, combine these three workflows:
     - **Live sync while typing (Unic Keyboard)**: Switch to the **Unic** keyboard with **Allow Full Access** enabled in any input field. While active, it captures newly copied text/images to send to your computers and updates live with incoming items, applying them to the iOS pasteboard.
     - **Send without copying (Share Sheet)**: Tap **Share → Unic** in Safari, Photos, or Files to send directly to a chosen device.
-    - **Zero-wait offline delivery**: Enable [Hybrid Relay](./hybrid-relay) so copies made on desktop while your iPhone is locked are encrypted, staged, and pulled automatically as soon as you open Unic or activate the Unic keyboard.
+    - **Zero-wait offline delivery**: Enable [Hybrid Relay](./hybrid-relay) to encrypt and stage desktop copies while your iPhone is locked. When the phone connects to Relay, it automatically pulls only the newest complete, unexpired transfer.
 
     <div className="my-4 flex flex-wrap justify-center gap-6">
       <img
@@ -111,7 +117,9 @@ Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard S
 | `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends a snapshot |
 | `sync.relay.enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures or stalls. [Hybrid Relay & Self-Hosting](./hybrid-relay) explains Cloud sign-in and self-hosting. |
 | `sync.cross_network_file_max_bytes` | `100MiB` | Maximum combined file bytes for cross-network sends and receives. A value of `0` disables this file path. |
-| `sync.lan_direct.enabled` | `true` | Allow LAN Direct between paired devices that support it. |
+| `sync.lan_direct.enabled` | `true` | Allow LAN Direct for clipboard sync and explicit large-file sends between paired devices that support it. |
+
+On Desktop, find **LAN Direct** under **Settings → Sync → Sync behavior**.
 
 Use **Settings → Sync → Cross-network file limit** on Desktop or **Settings → Storage → Cross-network file limit** on mobile. The limit can be set to at most 100 MiB. A file batch over the limit stays in local history and records `large_file_auto_sync_blocked` in audit when automatic sync skips it. Hybrid Relay has a separate payload limit.
 
@@ -135,7 +143,7 @@ unic history send @1 --to laptop         # Resend the latest history item
 
 `unic send` waits for the send to finish: if the content is saved but sending did not complete for all targets, it exits with code `4`. Omitting `--to` starts a [Quick Transfer](./quick-transfer) instead and prints a 6-digit pickup code.
 
-To send a file batch over the cross-network limit, copy the files on Desktop, then right-click the history item and choose **Send to**. On mobile, use the file picker and the existing **Send to** sheet. Select a paired device on the same LAN. Both devices must support LAN Direct and have it enabled. If LAN Direct cannot connect, the send fails without transferring file data over DERP or Hybrid Relay.
+To send a file batch over the cross-network limit, copy the files on Desktop, then right-click the history item and choose **Send to**. On mobile, use the file picker and the existing **Send to** sheet. Select a paired device on the same LAN. Both devices must support LAN Direct and have it enabled. Devices that support endpoint exchange share local connection details over an authorized Tailcat session. They can start new transfers after that session disconnects while those details remain valid and the local network is reachable. If LAN Direct cannot connect, the send fails without transferring file data over DERP or Hybrid Relay.
 
 ## Folders
 

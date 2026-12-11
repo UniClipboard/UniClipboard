@@ -174,6 +174,20 @@ Unic コミュニティに参加して、他のユーザーや開発者と情報
   </tr>
 </table>
 
+<a id="sponsors"></a>
+
+## スポンサー
+
+<p align="center">
+  <a href="https://www.uniclipboard.app/sponsor" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=light" />
+      <img alt="Unic スポンサー" src="https://www.uniclipboard.app/api/sponsors.svg?theme=light" width="820" />
+    </picture>
+  </a>
+</p>
+
 ## 開発に参加する
 
 ```sh

@@ -47,26 +47,8 @@ func ReadImage(ctx context.Context, supported []string, hostMaxBytes int64) (Ima
 	}
 	stop := context.AfterFunc(ctx, conn.Close)
 	defer stop()
-	registry, globals, err := conn.discoverGlobals()
+	deviceID, err := conn.bindDataDevice()
 	if err != nil {
-		return Image{}, &imagecapture.Error{Code: imagecapture.Unavailable}
-	}
-	managerName, manager := pickImageManager(globals)
-	seat := globals["wl_seat"]
-	if manager.Version == 0 || seat.Version == 0 {
-		return Image{}, &imagecapture.Error{Code: imagecapture.Unavailable}
-	}
-	managerID := conn.AllocateID()
-	seatID := conn.AllocateID()
-	version := min(manager.Version, 2)
-	if err := conn.BindGlobal(registry, manager.Name, managerName, version, managerID); err != nil {
-		return Image{}, &imagecapture.Error{Code: imagecapture.Unavailable}
-	}
-	if err := conn.BindGlobal(registry, seat.Name, "wl_seat", 1, seatID); err != nil {
-		return Image{}, &imagecapture.Error{Code: imagecapture.Unavailable}
-	}
-	deviceID := conn.AllocateID()
-	if err := conn.Send(managerID, 1, EncodeU32s(deviceID, seatID), nil); err != nil {
 		return Image{}, &imagecapture.Error{Code: imagecapture.Unavailable}
 	}
 	offers, current, err := collectImageOffers(conn, deviceID)
@@ -101,6 +83,28 @@ func ReadImage(ctx context.Context, supported []string, hostMaxBytes int64) (Ima
 		return Image{}, &imagecapture.Error{Code: code}
 	}
 	return Image{MIME: decision.MIME, Data: data, Rank: decision.Rank}, nil
+}
+
+func (c *Conn) bindDataDevice() (uint32, error) {
+	registry, globals, err := c.discoverGlobals()
+	if err != nil {
+		return 0, err
+	}
+	managerName, manager := pickImageManager(globals)
+	seat := globals["wl_seat"]
+	if manager.Version == 0 || seat.Version == 0 {
+		return 0, &imagecapture.Error{Code: imagecapture.Unavailable}
+	}
+	managerID := c.AllocateID()
+	seatID := c.AllocateID()
+	if err := c.BindGlobal(registry, manager.Name, managerName, min(manager.Version, 2), managerID); err != nil {
+		return 0, err
+	}
+	if err := c.BindGlobal(registry, seat.Name, "wl_seat", 1, seatID); err != nil {
+		return 0, err
+	}
+	deviceID := c.AllocateID()
+	return deviceID, c.Send(managerID, 1, EncodeU32s(deviceID, seatID), nil)
 }
 
 func pickImageManager(globals map[string]Global) (string, Global) {

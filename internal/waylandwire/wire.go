@@ -136,6 +136,18 @@ func (c *Conn) Roundtrip() error {
 }
 
 func (c *Conn) readUntilCallback(cbID uint32, onEvent func(uint32, uint16, []byte)) error {
+	return c.readUntilEvent(func(id uint32, opcode uint16, payload []byte) bool {
+		if id == cbID && opcode == CallbackDone {
+			return true
+		}
+		if onEvent != nil {
+			onEvent(id, opcode, payload)
+		}
+		return false
+	})
+}
+
+func (c *Conn) readUntilEvent(done func(uint32, uint16, []byte) bool) error {
 	tmp := make([]byte, 4096)
 	oob := make([]byte, 256)
 	for {
@@ -155,11 +167,8 @@ func (c *Conn) readUntilCallback(cbID uint32, onEvent func(uint32, uint16, []byt
 			if oid == DisplayID && opcode == 0 {
 				return errors.New("wayland: protocol error")
 			}
-			if oid == cbID && opcode == CallbackDone {
+			if done(oid, opcode, payload) {
 				return nil
-			}
-			if onEvent != nil {
-				onEvent(oid, opcode, payload)
 			}
 		}
 		n, _, _, _, err := c.uc.ReadMsgUnix(tmp, oob)

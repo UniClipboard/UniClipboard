@@ -5,7 +5,6 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
-	"runtime/metrics"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
@@ -13,30 +12,44 @@ import (
 )
 
 const (
-	heapQuietPeriod     = 20 * time.Second
-	heapReleaseCooldown = time.Minute
-	heapFreeThreshold   = 8 << 20
-	heapProcessBudget   = 40 << 20
+	heapQuietPeriod      = 20 * time.Second
+	heapReleaseCooldown  = 25 * time.Second
+	heapReleaseFootprint = 28_000_000
+	heapRetryDelay       = 5 * time.Second
+	heapRetryFootprint   = 30_000_000
+	daemonGCPercent      = 15
 )
 
 func (n *Node) startIdleHeapRelease(ctx context.Context) {
 	if runtime.GOOS != "darwin" {
 		return
 	}
+	if _, configured := os.LookupEnv("GOGC"); !configured {
+		debug.SetGCPercent(daemonGCPercent)
+	}
 	n.heapActivity = make(chan struct{}, 1)
 	n.wg.Go(func() { n.releaseIdleHeap(ctx) })
 }
 
 func (n *Node) noteHeapActivity(kind engine.EventKind) {
-	if n.heapActivity == nil {
-		return
-	}
 	switch kind {
-	case engine.EventOperations, engine.EventHistory, engine.EventApply:
-		select {
-		case n.heapActivity <- struct{}{}:
-		default:
-		}
+	case engine.EventOperations, engine.EventHistory, engine.EventApply, engine.EventReceived:
+		n.scheduleHeapRelease()
+	}
+}
+
+func (n *Node) beginHeapAuditRead() func() {
+	n.heapAuditReads.Add(1)
+	return func() {
+		n.heapAuditReads.Add(-1)
+		n.scheduleHeapRelease()
+	}
+}
+
+func (n *Node) scheduleHeapRelease() {
+	select {
+	case n.heapActivity <- struct{}{}:
+	default:
 	}
 }
 
@@ -46,34 +59,43 @@ func (n *Node) releaseIdleHeap(ctx context.Context) {
 	timer.Stop()
 	var tick <-chan time.Time
 	var nextRelease time.Time
+	var retry bool
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-n.heapActivity:
+			retry = false
 			timer.Reset(max(heapQuietPeriod, time.Until(nextRelease)))
 			tick = timer.C
 		case <-tick:
 			tick = nil
-			if n.canReleaseHeap(ctx) && ctx.Err() == nil && len(n.heapActivity) == 0 {
-				debug.FreeOSMemory()
-				nextRelease = time.Now().Add(heapReleaseCooldown)
+			usage := procmetrics.ReadPIDSnapshot(os.Getpid())
+			budget := uint64(heapReleaseFootprint)
+			if retry {
+				budget = heapRetryFootprint
+			}
+			if usage.MemoryStatus != procmetrics.StatusOK || usage.MemoryFootprintBytes < budget {
+				continue
+			}
+			if !n.canReleaseHeap(ctx) {
+				timer.Reset(heapQuietPeriod)
+				tick = timer.C
+				continue
+			}
+			debug.FreeOSMemory()
+			nextRelease = time.Now().Add(heapReleaseCooldown)
+			if !retry {
+				retry = true
+				timer.Reset(heapRetryDelay)
+				tick = timer.C
 			}
 		}
 	}
 }
 
 func (n *Node) canReleaseHeap(ctx context.Context) bool {
-	if ctx.Err() != nil || len(n.heapActivity) != 0 {
-		return false
-	}
-	samples := []metrics.Sample{{Name: "/memory/classes/heap/free:bytes"}}
-	metrics.Read(samples)
-	if samples[0].Value.Uint64() < heapFreeThreshold {
-		return false
-	}
-	usage := procmetrics.ReadPIDSnapshot(os.Getpid())
-	if usage.MemoryStatus != procmetrics.StatusOK || usage.MemoryFootprintBytes < heapProcessBudget {
+	if ctx.Err() != nil || len(n.heapActivity) != 0 || n.heapAuditReads.Load() != 0 {
 		return false
 	}
 	ops, err := n.e.ListOperations(ctx)
@@ -85,7 +107,7 @@ func (n *Node) canReleaseHeap(ctx context.Context) bool {
 			return false
 		}
 	}
-	return !n.submissions.hasPending()
+	return !n.submissions.hasPending() && n.heapAuditReads.Load() == 0 && len(n.heapActivity) == 0 && ctx.Err() == nil
 }
 
 func (s *submissionState) hasPending() bool {

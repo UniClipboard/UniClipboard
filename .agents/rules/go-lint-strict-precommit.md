@@ -1,6 +1,6 @@
 # Strict Go Best-Practices Pre-Commit Rule
 
-All new and modified Go code is gated at `git commit` time by [lefthook.yml](../../lefthook.yml) using [.golangci-strict.yml](../../.golangci-strict.yml) (`--new-from-rev=HEAD`) and `gofmt`, and in PR CI against `origin/<base>`.
+All new and modified Go code is gated at `git commit` time by [lefthook.yml](../../lefthook.yml) using [.golangci-strict.yml](../../.golangci-strict.yml) (`--new-from-rev=HEAD`) and `gofmt`, and in PR CI against the first parent of the tested merge preview. Merge queue CI uses the fixed base SHA from the merge group event.
 
 ## Mandatory Agent Behavior
 

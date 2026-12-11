@@ -20,7 +20,14 @@ var PublicKey string
 
 const FeedBase = desktopupdate.FeedBase
 
+const PortableOwner = "portable archive"
+
 type Source = desktopupdate.Source
+
+// SelfManaged reports whether the installation allows the native updater to replace its files.
+func SelfManaged(owner string) bool {
+	return owner == "direct" || (runtime.GOOS == "windows" && owner == PortableOwner)
+}
 
 // Owner identifies installations whose files stay under their package manager.
 // It returns an empty string if ownership cannot be determined.
@@ -39,17 +46,27 @@ func Owner(ctx context.Context, executable string) string {
 	if os.Getenv("APPIMAGE") != "" {
 		return "AppImage"
 	}
-	if b, e := os.ReadFile(filepath.Join(dir, "update-owner")); e == nil {
+	if b, err := os.ReadFile(filepath.Join(dir, "update-owner")); err == nil {
 		v := strings.TrimSpace(string(b))
 		if v != "" && v != "direct" {
 			return v
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ""
 	}
-	if _, e := os.Stat(filepath.Join(dir, "portable.dat")); e == nil {
-		return "portable archive"
-	}
-	if _, e := os.Stat(filepath.Join(dir, "install.json")); e == nil {
+	// Scoop extracts the portable ZIP and adds its own ownership marker.
+	if _, err := os.Lstat(filepath.Join(dir, "install.json")); err == nil {
 		return "Scoop"
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	if info, err := os.Lstat(filepath.Join(dir, "portable.dat")); err == nil {
+		if info.Mode().IsRegular() {
+			return PortableOwner
+		}
+		return ""
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return ""
 	}
 	if runtime.GOOS == "linux" && (strings.HasPrefix(executable, "/usr/") || strings.HasPrefix(executable, "/nix/store/") || strings.HasPrefix(executable, "/snap/")) {
 		return "system package manager"

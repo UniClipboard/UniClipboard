@@ -143,3 +143,9 @@ Rules:
 - **Why**: A visible target can still be unreachable when a prior operation's overlay intercepts its click.
 - **Evidence**: `12ed8de8a` (2026-12-10, `Review-Source: ci`) — a prior CLI toast covered the copy button in the narrow English settings fixture.
 - **Seen**: 1× (2026-12-10)
+
+### L-021: Review shared state at its declaration
+- **Rule**: Review shared-state declarations against the [Go naming standard](docs/guidelines/go-development.md#name-fields-by-their-role-in-shared-state) before following their call sites.
+- **Why**: Readers need to distinguish the source version, local checkpoint, and audit correlation from the declaration.
+- **Evidence**: `41a9fd769` (2026-12-11, `Review-Source: human`) — the catch-up request used generic fields that hid which device owned the sequence and which event owned the trace.
+- **Seen**: 1× (2026-12-11)

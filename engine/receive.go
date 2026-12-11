@@ -439,7 +439,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 			outcome, code = "duplicate", ""
 			if logicalResult == receiveLogicalDuplicate || req.catchupID != "" && logicalResult == receiveInFlight {
 				e.mu.Lock()
-				e.auditCatchupReceiveDedup(e.catchup.request(req.source, req.sendSeq, time.Now()).traceID)
+				e.auditCatchupReceiveDedup(e.catchup.request(req.source, req.sendSeq, time.Now()).requestTraceID)
 				e.mu.Unlock()
 			}
 		}
@@ -844,10 +844,10 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		return
 	}
 	request := e.catchup.request(peer, t.sendSeq, time.Now())
-	if t.catchup || t.catchupText && request.id != "" {
+	if t.catchup || t.catchupText && request.candidateID != "" {
 		t.catchup = true
-		t.catchupTraceID = request.traceID
-		rc.catchup, rc.catchupClipboard = true, request.clipboard
+		t.catchupTraceID = request.requestTraceID
+		rc.catchup, rc.catchupClipboard = true, request.clipboardCheckpoint
 	} else {
 		e.catchup.advanceReceive()
 		e.deferCatchupApplicationsLocked()

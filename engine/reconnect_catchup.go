@@ -102,8 +102,11 @@ func (b *peerProcBackend) requestCatchup(ctx context.Context, peer, conn, token 
 	now := time.Now()
 	device := DeviceID(peer)
 	e.catchup.remember(device, catchupPending{
-		id: c.ID, sequence: c.Sequence, clipboard: s.catchupClipboard, traceID: e.auditCatchupDecision(device, "requested"),
-		expires: now.Add(e.res.ReceivedTTL),
+		candidateID:         c.ID,
+		sourceSequence:      c.Sequence,
+		clipboardCheckpoint: s.catchupClipboard,
+		requestTraceID:      e.auditCatchupDecision(device, "requested"),
+		expiresAt:           now.Add(e.res.ReceivedTTL),
 	}, now)
 	return "requested"
 }

@@ -15,12 +15,14 @@ type catchupState struct {
 	receiveGeneration uint64
 }
 
+// catchupPending records the receiver's request for a remote candidate.
+// catchupState keeps at most one pending request per source device.
 type catchupPending struct {
-	id        string
-	sequence  uint64
-	clipboard catchupClipboard
-	traceID   string
-	expires   time.Time
+	candidateID         string
+	sourceSequence      uint64
+	clipboardCheckpoint catchupClipboard
+	requestTraceID      string
+	expiresAt           time.Time
 }
 
 type catchupReceiveKey struct {
@@ -60,20 +62,20 @@ func (s *catchupState) remember(peer DeviceID, request catchupPending, now time.
 	if s.pending == nil {
 		s.pending = make(map[DeviceID]catchupPending)
 	}
-	for id, old := range s.pending {
-		if !now.Before(old.expires) {
-			delete(s.pending, id)
+	for sourceDevice, old := range s.pending {
+		if !now.Before(old.expiresAt) {
+			delete(s.pending, sourceDevice)
 		}
 	}
-	if previous := s.request(peer, request.sequence, now); previous.id == request.id {
-		request.clipboard = previous.clipboard
+	if previous := s.request(peer, request.sourceSequence, now); previous.candidateID == request.candidateID {
+		request.clipboardCheckpoint = previous.clipboardCheckpoint
 	}
 	s.pending[peer] = request
 }
 
-func (s *catchupState) request(peer DeviceID, sequence uint64, now time.Time) catchupPending {
+func (s *catchupState) request(peer DeviceID, sourceSequence uint64, now time.Time) catchupPending {
 	request := s.pending[peer]
-	if request.sequence == sequence && now.Before(request.expires) {
+	if request.sourceSequence == sourceSequence && now.Before(request.expiresAt) {
 		return request
 	}
 	return catchupPending{}
@@ -86,7 +88,7 @@ func (s *catchupState) forget(peer DeviceID) {
 // A receive claim covers the shared source version across wire attempts. The
 // transport still authenticates and acknowledges its own envelope.
 func (s *catchupState) claimReceive(st *store.Store, key catchupReceiveKey, candidateID, view string, now time.Time) receiveResult {
-	if candidateID != "" && s.request(key.peer, key.sequence, now).id != candidateID {
+	if candidateID != "" && s.request(key.peer, key.sequence, now).candidateID != candidateID {
 		return receiveSuperseded
 	}
 	if _, busy := s.inFlight[key]; busy {

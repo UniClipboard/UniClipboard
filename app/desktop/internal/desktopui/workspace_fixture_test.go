@@ -182,6 +182,24 @@ func waitFixtureView(t *testing.T, view *ui.Tester, ready func() bool) {
 	t.Fatalf("fixture view did not settle: %v", view.Texts())
 }
 
+// Measure hover against the completed viewport rather than the loading frame.
+func waitFixtureHistoryPreviews(t *testing.T, view *ui.Tester, d *viewState) {
+	t.Helper()
+	waitFixtureView(t, view, func() bool {
+		live := d.live
+		if len(live.detailWindow) == 0 || len(live.detailReads) != 0 {
+			return false
+		}
+		for _, id := range live.detailWindow {
+			if !d.detailCached(id) {
+				return false
+			}
+		}
+		return true
+	})
+	view.Frame()
+}
+
 func settleFixtureHistory(t *testing.T, view *ui.Tester, d *viewState) {
 	t.Helper()
 	waitFixtureView(t, view, func() bool {

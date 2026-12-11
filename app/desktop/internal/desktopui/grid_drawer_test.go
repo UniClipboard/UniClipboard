@@ -355,6 +355,7 @@ func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 	d.layout = "list"
 	tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+	waitFixtureHistoryPreviews(t, tt, d)
 
 	labels := []string{"周一产品讨论", "HTTP 服务示例", "Unic", "桌面布局.png", "设计交付 · 3 个文件"}
 	baseline := make(map[string]ui.Rect, len(labels))

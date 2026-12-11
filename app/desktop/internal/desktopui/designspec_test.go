@@ -482,7 +482,15 @@ func TestDesignSpecHoverSweep(t *testing.T) {
 		}
 		for _, theme := range themes {
 			t.Run(sc.ID+"/"+theme, func(t *testing.T) {
-				tt, _ := renderDesignSpecScene(t, sc.ID, theme, "zh-CN", vp, 1)
+				var history *viewState
+				switch sc.ID {
+				case "history", "history:tag-editor", "history:send-picker":
+					history = newDesignSpecDesktopFixture(t, sc.ID, theme)
+				}
+				tt, _ := renderDesignSpecSceneWithDesktop(t, history, sc.ID, theme, "zh-CN", vp, 1)
+				if history != nil {
+					waitFixtureHistoryPreviews(t, tt, history)
+				}
 				tt.MoveTo(ui.Point{X: 1, Y: 1})
 				idleImg := settleIdleFrame(tt)
 				idleNodes := tt.AccessAll()

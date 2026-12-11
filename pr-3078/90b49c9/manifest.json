@@ -1,0 +1,192 @@
+{
+  "generatedAt": "2026-12-11T18:19:06Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 6 个桌面端 UI 文件变更，已编排 2 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/internal/desktopdemo/demoapi/operations.go",
+    "app/desktop/internal/desktopdemo/host.go",
+    "app/desktop/internal/desktopkit/transfer.go",
+    "app/desktop/internal/desktopkit/transfer_test.go",
+    "app/desktop/internal/desktopui/acceptance_delivery_test.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_operations_test.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "剪贴板历史主窗口",
+      "reason": "检测到桌面端主界面或通用组件变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史浏览与详情预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 12.002019806,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "检查选中行高亮、标题与摘要截断，以及右侧详情区的标签与来源应用排版",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "核对多文件条目的文件名列表换行、时间与来源应用对齐是否规整",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "确认标签筛选中态标识、列表收敛结果与详情区占位/内容表现",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察浅色主题下「历史列表 + 历史详情」双栏排版与分组标题",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中首条多标签记录（工作 / 发布），触发列表选中态",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查选中行高亮、标题与摘要截断，以及右侧详情区的标签与来源应用排版",
+          "target": "history-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到多文件类型条目，观察详情区随选中项刷新的状态反馈",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "核对多文件条目的文件名列表换行、时间与来源应用对齐是否规整",
+          "target": "history-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击左侧标签「图片」进行标签筛选，检查筛选后的状态与条目数量变化",
+          "target": "图片, 1",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认标签筛选中态标识、列表收敛结果与详情区占位/内容表现",
+          "target": "history-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-dark",
+      "title": "剪贴板历史与侧边栏对比度（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 11.059123772,
+      "mp4": "history-dark.mp4",
+      "gif": "history-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "深色主题基线：三栏分隔边框与标题文字对比度",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "选中态对比：已收藏项高亮背景与列表边框区分度",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-dark-03-step-8.png",
+          "name": "step-8",
+          "caption": "网格视图收尾：卡片边框、标签色与正文对比度核对结果",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色模式下剪贴板历史与左右侧边栏的整体分布",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色主题基线：三栏分隔边框与标题文字对比度",
+          "target": "history-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧边栏「文本」标签项，检查深色下 hover 背景与文字对比",
+          "target": "文本, 25",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到「已收藏」筛选，核对选中态高亮色",
+          "target": "已收藏, 2",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "选中态对比：已收藏项高亮背景与列表边框区分度",
+          "target": "history-dark-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换为网格显示方式，检查卡片边框与描边对比",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停网格卡片，确认描边与文字在深色下的可读性",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "网格视图收尾：卡片边框、标签色与正文对比度核对结果",
+          "target": "history-dark-03-step-8.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

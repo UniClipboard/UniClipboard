@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
@@ -62,7 +63,7 @@ func (s *Desktop) CompleteUpdateCheck(owner string, supported bool, err error) {
 	if err != nil || owner == "" {
 		d.about.updateNotice = "无法完成更新。请重试。"
 		d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
-	} else if owner != "direct" {
+	} else if !appupdates.SelfManaged(owner) {
 		d.about.copiedCommand = false
 		d.about.manualUpdateOpen = true
 	} else if !supported {
@@ -185,7 +186,7 @@ func (d *viewState) currentUpdateChannel() string {
 
 func (d *viewState) ownerDisplayName(owner string) string {
 	switch owner {
-	case "portable archive":
+	case appupdates.PortableOwner:
 		return d.tr("便携版")
 	case "system package manager":
 		return d.tr("系统包管理器")
@@ -196,7 +197,7 @@ func (d *viewState) ownerDisplayName(owner string) string {
 
 func (d *viewState) manualUpdateDetails(owner string) (title, hint, command string) {
 	switch owner {
-	case "portable archive":
+	case appupdates.PortableOwner:
 		return d.tr("请下载新的便携版"),
 			d.tr("你正在运行便携版，它不会原地自更新——请从发布页下载新的便携版压缩包并替换可执行文件（你的数据目录不受影响）。"),
 			""
@@ -261,7 +262,7 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 	badgeChannel := parseAboutChannel(ver, channel)
 	busy := d.live.showBusy()
 	logicBusy := d.live.busy
-	isExternalOwner := status.Owner != "" && status.Owner != "direct"
+	isExternalOwner := status.Owner != "" && !appupdates.SelfManaged(status.Owner)
 
 	// 1. Top Bento Row: Hero identity card (2/3) + Update Radar card (1/3).
 	ui.Row(c.Key("about-bento-top")).Wrap().Gap(12).AlignItems(ui.Stretch).MinWidth(0).Children(func() {

@@ -9,11 +9,13 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -406,6 +408,28 @@ func TestAboutExternalOwnerAndDevBuild(t *testing.T) {
 	}
 	if !devTT.HasText("当前开发构建未启用应用内更新。") {
 		t.Fatal("missing dev-build update notice")
+	}
+}
+
+func TestAboutPortableUpdateCheck(t *testing.T) {
+	desktop, d := newTestAboutLive(t)
+	d.about.sponsorsStarted = true
+	d.about.sponsorsLoaded = true
+	status := UpdateStatus{
+		Owner: appupdates.PortableOwner, Supported: runtime.GOOS == "windows", AutoCheckUpdate: true,
+	}
+	checked := false
+	desktop.SetUpdater(func() UpdateStatus { return status }, func() { checked = true }, func(*bool, *bool) {})
+	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+	autoCheck, ok := tt.AccessByRole(ui.RoleSwitch, "自动检查更新")
+	if !ok || autoCheck.Disabled == status.Supported {
+		t.Fatalf("unexpected auto-check control: %+v", autoCheck)
+	}
+	if err := tt.Click("检查更新"); err != nil {
+		t.Fatal(err)
+	}
+	if checked != status.Supported || d.about.manualUpdateOpen == status.Supported {
+		t.Fatalf("check invoked = %t, manual update opened = %t", checked, d.about.manualUpdateOpen)
 	}
 }
 

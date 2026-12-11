@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlparse
 

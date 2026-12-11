@@ -1,0 +1,28 @@
+name: Daily Alpha releases
+
+on:
+  schedule:
+    # 01:00 UTC+08:00 the following day.
+    - cron: '0 17 * * *'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: daily-alpha
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'UniClipboard/UniClipboard'
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [desktop, ios, android]
+    uses: ./.github/workflows/prepare-release.yml
+    with:
+      platform: ${{ matrix.platform }}
+      channel: alpha
+      daily_alpha: true
+    secrets: inherit

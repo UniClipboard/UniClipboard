@@ -23,7 +23,11 @@ func (k Kit) DressLinkButton(base ui.Element, label string, p ButtonProps) ui.El
 	if disabled {
 		e.Style(s.TextColor(k.Color("text-tertiary")))
 	} else {
-		e.Style(s.TextColor(k.Color("accent-600")), s.Pressed(s.TextColor(k.Color("accent-800"))), s.Hover(s.Underline(true)))
+		ink, pressedInk := k.Color("accent-600"), k.Color("accent-800")
+		if k.Dark {
+			ink, pressedInk = k.Color("accent-400"), k.Color("accent-500")
+		}
+		e.Style(s.TextColor(ink), s.Pressed(s.TextColor(pressedInk)), s.Hover(s.Underline(true)))
 	}
 	e.FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	e.Children(func() {

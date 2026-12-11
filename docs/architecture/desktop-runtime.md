@@ -98,6 +98,7 @@ Settings > Storage > Migrate from v1 reopens the migration flow. The GUI request
 General, Sync and Storage controls save through the revision-checked local configuration API.
 The External API page sits directly below Sync in the Sync & Data group.
 It uses the same save API for its enable and read/write switches.
+The documentation action uses the BoardUI link button with a lighter accent in dark mode.
 The page displays the configured loopback endpoint and the CLI token
 command when enabled. The listener is disabled by default and is owned by
 `unicd`. See the [external clipboard API contract](../contracts/external-clipboard-api-contract.md#external-clipboard-api).

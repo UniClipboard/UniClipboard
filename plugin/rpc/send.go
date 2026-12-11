@@ -1,6 +1,7 @@
 package rpc
 
 import (
+	"regexp"
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/sourceapp"
@@ -35,16 +36,19 @@ type ClipPart struct {
 
 // Clip is the wire clip header the backend writes after being authorized.
 type Clip struct {
-	SendSeq           U64                    `json:"send_seq,omitempty"`
-	SendIntent        string                 `json:"send_intent,omitempty"`
-	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
-	TraceParent       string                 `json:"traceparent,omitempty"`
-	WireID            string                 `json:"wire_id"`
-	Origin            string                 `json:"origin"`
-	AtMs              U64                    `json:"at_ms"`
-	Hash              string                 `json:"hash"`
-	Parts             []ClipPart             `json:"parts"`
+	SendSeq            U64                    `json:"send_seq,omitempty"`
+	SendIntent         string                 `json:"send_intent,omitempty"`
+	ReconnectCandidate string                 `json:"reconnect_candidate,omitempty"`
+	SourceApplication  *sourceapp.Application `json:"source_application,omitempty"`
+	TraceParent        string                 `json:"traceparent,omitempty"`
+	WireID             string                 `json:"wire_id"`
+	Origin             string                 `json:"origin"`
+	AtMs               U64                    `json:"at_ms"`
+	Hash               string                 `json:"hash"`
+	Parts              []ClipPart             `json:"parts"`
 }
+
+var reconnectCandidateID = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 func validTraceParent(s string) bool {
 	if len(s) != 55 || s[0] != '0' || s[1] != '0' || s[2] != '-' || s[35] != '-' || s[52] != '-' {
@@ -76,6 +80,9 @@ func validTraceParent(s string) bool {
 
 func (c Clip) Validate() error {
 	if c.SendIntent != "" && c.SendIntent != "automatic" && c.SendIntent != "explicit" {
+		return NewError(CodeInvalidArgument)
+	}
+	if c.ReconnectCandidate != "" && (c.SendSeq == 0 || c.SendIntent != "automatic" || !reconnectCandidateID.MatchString(c.ReconnectCandidate)) {
 		return NewError(CodeInvalidArgument)
 	}
 	if c.SourceApplication.Validate() != nil {

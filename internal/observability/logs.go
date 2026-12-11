@@ -17,6 +17,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/lockedfile"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
@@ -166,6 +167,18 @@ func safeClipboardApplyAttr(a slog.Attr) (slog.Attr, bool) {
 	return slog.Attr{}, false
 }
 
+func safeReconnectCatchupAttr(a slog.Attr) (slog.Attr, bool) {
+	switch a.Key {
+	case "result":
+		return a, a.Value.Kind() == slog.KindString && audit.ReconnectCatchupResult(a.Value.String()) != ""
+	case "duration_ms":
+		if a.Value.Kind() == slog.KindInt64 && a.Value.Int64() >= 0 {
+			return slog.String(a.Key, a.Value.String()), true
+		}
+	}
+	return slog.Attr{}, false
+}
+
 func safeAttr(a slog.Attr) (slog.Attr, bool) {
 	if a.Value.Kind() != slog.KindString {
 		return slog.Attr{}, false
@@ -240,7 +253,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	relay := relayReceive || r.Message == "sync.relay_send"
 	peerSend := r.Message == "sync.peer_send"
 	clipboardApply := r.Message == "desktop.clipboard_apply"
-	localOnly := relay || peerSend || clipboardApply
+	reconnectCatchup := r.Message == "sync.reconnect_catchup"
+	localOnly := relay || peerSend || clipboardApply || reconnectCatchup
 	if !localOnly && !events[r.Message] {
 		return nil
 	}
@@ -251,6 +265,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 		validate = safePeerSendAttr
 	} else if clipboardApply {
 		validate = safeClipboardApplyAttr
+	} else if reconnectCatchup {
+		validate = safeReconnectCatchupAttr
 	} else if r.Message == "service.hang_detected" {
 		validate = safeHangAttr
 	}
@@ -284,6 +300,9 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	for k, v := range fields {
 		obj[k] = v
 		clean.AddAttrs(slog.String(k, v))
+	}
+	if reconnectCatchup && (r.Level != slog.LevelDebug || fields["result"] == "" || fields["duration_ms"] == "") {
+		return nil
 	}
 	encoded, err := json.Marshal(obj)
 	if err != nil {

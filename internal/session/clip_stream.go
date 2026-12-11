@@ -110,7 +110,8 @@ func wireClipHeader(c rpc.Clip) wire.Clip {
 	return wire.Clip{
 		T: "clip", ID: c.WireID, Origin: c.Origin, TS: int64(c.AtMs), Hash: c.Hash,
 		SendSeq: uint64(c.SendSeq), SendIntent: c.SendIntent,
-		SourceApplication: c.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(c.TraceParent),
+		ReconnectCandidate: c.ReconnectCandidate,
+		SourceApplication:  c.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(c.TraceParent),
 	}
 }
 
@@ -118,7 +119,8 @@ func rpcClip(m *wire.Clip) rpc.Clip {
 	c := rpc.Clip{
 		WireID: m.ID, Origin: m.Origin, AtMs: rpc.U64(max(m.TS, 0)), Hash: m.Hash,
 		SendSeq: rpc.U64(m.SendSeq), SendIntent: m.SendIntent,
-		SourceApplication: m.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.TraceParent),
+		ReconnectCandidate: m.ReconnectCandidate,
+		SourceApplication:  m.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.TraceParent),
 		Parts: make([]rpc.ClipPart, 0, len(m.Parts)),
 	}
 	for i, p := range m.Parts {

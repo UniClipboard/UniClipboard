@@ -63,6 +63,8 @@ When clipboard content or an explicit large-file transfer uses LAN Direct, the s
 
 When the same chunk arrives via both paths, unic credits the first path to verify and stage it. Plain streams show **Chunk count not applicable**. Older traces without path evidence show **Not recorded**. **Receive stage time** covers the stage as a whole. The cumulative times measure each path separately and can overlap. The allowlisted `receive_transfer` and `transport_path` metadata is also available in **Allowed JSON fields** and JSONL exports.
 
+Find reconnect catch-up records in **Allowed JSON fields** and JSONL exports by looking for `reconnect_catchup` in `meta.trigger`. This value identifies what started the sync. The audit records the transfer path separately. `use.apply_deferred` means Unic kept the receiving device's clipboard. If the recovered item was saved to History, you can copy it manually there.
+
 ## Review recorded security blocks
 
 Choose **Policy or security blocks** in the left sidebar to inspect recorded blocks.

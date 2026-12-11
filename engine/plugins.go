@@ -248,6 +248,12 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				if db, ok := in.Plugin.(plugin.PeerDeviceInfoBridge); ok && in.Builtin {
 					db.SetDeviceInfoCallbacks(e.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
 				}
+				if cb, ok := in.Plugin.(plugin.PeerCatchupBridge); ok && in.Builtin && pp.id == BackendTailcat {
+					cb.SetPeerCatchupCallbacks(plugin.PeerCatchupCallbacks{
+						CanQuery: pp.canQueryCatchup, Offer: pp.offerCatchup, Request: pp.requestCatchup,
+						Resend: pp.resendCatchup, Report: e.reportCatchupLookup,
+					})
+				}
 				if bridge, ok := in.Plugin.(lanPeerBridge); ok && in.Builtin {
 					pp.lan = newLANCoordinator(pp, bridge)
 				}

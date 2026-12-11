@@ -55,6 +55,28 @@ no payload. An absent `receive_transfer` field means no path evidence was
 recorded. The receive step's existing `duration_ms` measures its lifecycle
 stage and uses a different time window.
 
+### Reconnect catch-up evidence
+
+An actual reconnect catch-up request or recorded rejection uses a local
+`sync.reconnect_catchup` audit step. Its fixed disposition records the query
+decision or rejection. A corresponding local receive trace can link to the
+request trace. The `meta.trigger=reconnect_catchup` value identifies the
+receive step and the sender's existing send attempt independently of route.
+Duplicate delivery can record `receive.dedup` on the request trace. A policy
+decision to keep the local clipboard records `use.apply_deferred` with a
+fixed reason, such as `local_clipboard_changed`,
+`clipboard_baseline_unavailable`, or `superseded`. The Engine records a
+catch-up deferral when the receipt is published, an eligible receipt becomes
+manual-only, or an automatic apply request hits the guard. Reading the
+receipt list does not write audit records.
+
+The send, receive commit, and clipboard application steps retain their
+existing meanings. The request does not confirm that a peer accepted, sent,
+committed, or applied any content. See the
+[local diagnostic summary](observability-contract.md#41-结构与筛选).
+Candidate IDs, source sequences, content hashes, addresses, and payloads stay
+out of catch-up audit records.
+
 Export format `jsonl` uses `application/x-ndjson` with one trace detail per line.
 Format `csv` uses `text/csv` with a header and one row per trace. Its
 `detail_json` column carries the same typed trace detail. Export reads bounded

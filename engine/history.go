@@ -405,6 +405,8 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 	}
 	now := historyNow()
 	it := store.HistoryItem{
+		CatchupCandidate:  pc.catchupCandidate,
+		CatchupInstance:   string(BackendTailcat),
 		SourceApplication: metadata,
 		SyncBlocked:       !pc.policy.Sync,
 		ID:                randHex(16), Kind: string(historyKindOf(pc.item.Type)), OriginKind: pc.item.Origin.kind,

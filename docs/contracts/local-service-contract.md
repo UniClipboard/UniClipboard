@@ -164,7 +164,7 @@ On macOS, `POST /v1/desktop/notifications/enable` returns a boolean identifying 
 
 ## Desktop updates
 
-`POST /v1/desktop/update/register` accepts the current numbered Desktop version and its public archive verification key. An eligible direct Desktop installation registers once per service generation. The service checks soon after registration and then daily when automatic checks are enabled. A successful manual check resets that schedule. Requests for the same registered identity and settings can share an in-flight periodic check. The service retains the preferences in the existing `updater.json`.
+`POST /v1/desktop/update/register` accepts the current numbered Desktop version and its public archive verification key. An eligible Desktop installation registers once per service generation. The [release contract](release-contract.md#numbered-desktop-updater-and-delivery) defines eligible installation sources. The service checks soon after registration and then daily when automatic checks are enabled. A successful manual check resets that schedule. Requests for the same registered identity and settings can share an in-flight periodic check. The service retains the preferences in the existing `updater.json`.
 
 `POST /v1/desktop/update/check` accepts the current Desktop version and public verification key and returns a manifest and an opaque selection token. The service uses the fixed release origin, the configured channel, the service host target, and the current Desktop language. A manual check reads the latest valid channel setting before fetching. The caller supplies the installed identity only.
 

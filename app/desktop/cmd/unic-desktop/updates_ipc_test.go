@@ -4,10 +4,27 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"runtime"
 	"testing"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
+
+func TestDesktopUpdateIdentityForPortableOwner(t *testing.T) {
+	previous := appupdates.PublicKey
+	t.Cleanup(func() { appupdates.PublicKey = previous })
+	appupdates.PublicKey = ""
+	if desktopUpdateIdentity(appupdates.PortableOwner) != nil {
+		t.Fatal("portable build without a key is update eligible")
+	}
+
+	appupdates.PublicKey = "fixture-key"
+	identity := desktopUpdateIdentity(appupdates.PortableOwner)
+	if (identity != nil) != (runtime.GOOS == "windows") {
+		t.Fatalf("portable update identity = %+v on %s", identity, runtime.GOOS)
+	}
+}
 
 func TestTrayRuntimeUpdateCommands(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

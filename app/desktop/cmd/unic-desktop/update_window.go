@@ -34,7 +34,7 @@ func installedDesktopUpdate(ctx context.Context) (string, *api.DesktopUpdateRequ
 }
 
 func desktopUpdateIdentity(owner string) *api.DesktopUpdateRequest {
-	if appupdates.PublicKey == "" || owner != "direct" {
+	if appupdates.PublicKey == "" || !appupdates.SelfManaged(owner) {
 		return nil
 	}
 	return &api.DesktopUpdateRequest{

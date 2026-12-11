@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 func main() {
@@ -33,7 +34,21 @@ func main() {
 		if err != nil {
 			panic(err)
 		}
-		fmt.Println(appupdates.Owner(ctx, executable))
+		owner := appupdates.Owner(ctx, executable)
+		result := struct {
+			Owner       string `json:"owner"`
+			SelfManaged bool   `json:"self_managed"`
+			ProfileDir  string `json:"profile_dir,omitempty"`
+		}{Owner: owner, SelfManaged: appupdates.SelfManaged(owner)}
+		if owner == appupdates.PortableOwner && runtime.GOOS == "windows" {
+			result.ProfileDir, err = paths.ResolveDir()
+			if err != nil {
+				panic(err)
+			}
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
+			panic(err)
+		}
 		return
 	}
 	mygo.App.SetVersion("2.0.0-build.1")

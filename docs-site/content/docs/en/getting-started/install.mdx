@@ -21,7 +21,7 @@ Download the installer for your platform from [uniclipboard.app/download](https:
     Two options are available (x64 and ARM64):
 
     - **Installer (`.exe`)**: Double-click to run the setup wizard; supports automatic updates.
-    - **Portable (`.zip`)**: Extract and run without writing system installation entries.
+    - **Portable (`.zip`)**: Extract and run without writing system installation entries. Open **Settings > About** to check for updates or enable background downloads. Confirm the restart to update in place and keep your `data/` folder. For Scoop installs, use `scoop update uniclipboard`.
   </Tab>
   <Tab value="Linux">
     Choose the package for your distribution (x64 and ARM64):
@@ -81,8 +81,10 @@ See [CLI Installation](../cli/installation) and [Headless Deployment](../cli/hea
 
 ## Release Channels: stable and alpha
 
-- **stable**: The `arm64-v8a` Android APK and directly installed Desktop app receive only builds explicitly promoted to Stable. npm uses the `latest` tag.
-- **alpha**: The `arm64-v8a` Android APK and directly installed Desktop app receive the newer promoted build from Alpha or Stable. Installing a Stable build leaves the in-app update channel set to `alpha`. The npm `alpha` tag and GitHub Releases prerelease marker still identify Alpha releases.
+The in-app channels apply to the `arm64-v8a` Android APK, direct Desktop installations, and Windows portable ZIPs installed outside a package manager.
+
+- **stable** receives builds explicitly promoted to Stable. npm uses the `latest` tag.
+- **alpha** receives the newer promoted build from Alpha or Stable. Installing a Stable build keeps the in-app channel set to `alpha`. The npm `alpha` tag and GitHub Releases prerelease marker identify Alpha releases.
 
 The channel name does not appear in the version string, which looks like `2.0.0-build.N`. Within the same channel, the v2 desktop app replaces an installed v1 while preserving user data; `alpha` and `stable` share the same installation identity.
 

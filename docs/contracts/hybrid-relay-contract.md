@@ -379,7 +379,9 @@ Each recipient lists, downloads and acknowledges its own mailbox entry.
 The entry points to the same immutable ciphertext as the rest of the group.
 A recipient's ACK, discard or token revocation removes its own reference.
 Relay retries reference release until it succeeds or expires. An authenticated
-sender DELETE can also prevent a pending receipt for that recipient.
+sender DELETE with `X-Unic-Relay-Shared-Cancel: 1` can also prevent a pending
+shared receipt for that recipient. The echoed header on a successful DELETE
+confirms that Relay supports and accepted the shared cancellation.
 Relay cleans the stored payload when the last reference is released or the
 transfer expires. Each receiver keeps its existing automatic latest-item
 and manual catch-up behavior. Older clients keep their ordinary path.

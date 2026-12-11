@@ -72,7 +72,7 @@ func (c *Client) UploadSharedChunk(ctx context.Context, anchor SharedDelivery, i
 
 func (c *Client) WithdrawSharedDelivery(ctx context.Context, mailboxID, token, transferID string) error {
 	return retryShared(ctx, func() error {
-		return c.DeleteTransferAsSender(ctx, mailboxID, token, transferID)
+		return c.deleteTransferAsSender(ctx, mailboxID, token, transferID, sharedCancelHeader)
 	})
 }
 

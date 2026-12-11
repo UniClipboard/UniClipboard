@@ -1590,19 +1590,22 @@ func (c *Client) DeleteTransferAsOwner(ctx context.Context, owner relaycrypto.Si
 	return nil
 }
 
-const reservationCancelHeader = "X-Unic-Relay-Reservation-Cancel"
+const (
+	reservationCancelHeader = "X-Unic-Relay-Reservation-Cancel"
+	sharedCancelHeader      = "X-Unic-Relay-Shared-Cancel"
+)
 
 // DeleteTransferAsSender cancels and cleans up an in-flight upload on behalf of the sender.
 func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string) error {
-	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, false)
+	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, "")
 }
 
 // CancelReservedTransfer also prevents a delayed create from acquiring a hold.
 func (c *Client) CancelReservedTransfer(ctx context.Context, mailboxID, deliveryToken, transferID string) error {
-	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, true)
+	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, reservationCancelHeader)
 }
 
-func (c *Client) deleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string, reserved bool) (err error) {
+func (c *Client) deleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID, cancelHeader string) (err error) {
 	defer func() { c.logSendStep(ctx, "transfer_cleanup", true, err) }()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.origin+path, nil)
@@ -1610,8 +1613,8 @@ func (c *Client) deleteTransferAsSender(ctx context.Context, mailboxID, delivery
 		return &Error{Code: "invalid_argument"}
 	}
 	req.Header.Set("Authorization", "Bearer "+deliveryToken)
-	if reserved {
-		req.Header.Set(reservationCancelHeader, "1")
+	if cancelHeader != "" {
+		req.Header.Set(cancelHeader, "1")
 	}
 	resp, err := c.do(req)
 	if err != nil {
@@ -1619,14 +1622,16 @@ func (c *Client) deleteTransferAsSender(ctx context.Context, mailboxID, delivery
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if reserved && (resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent) {
-		if resp.Header.Get(reservationCancelHeader) != "1" {
+	if cancelHeader != "" {
+		accepted := resp.StatusCode == http.StatusNoContent ||
+			cancelHeader == reservationCancelHeader && resp.StatusCode == http.StatusAccepted
+		if !accepted {
+			return mapHTTPStatus(resp.StatusCode)
+		}
+		if resp.Header.Get(cancelHeader) != "1" {
 			return &Error{Status: resp.StatusCode, Code: "invalid_response"}
 		}
 		return nil
-	}
-	if reserved {
-		return mapHTTPStatus(resp.StatusCode)
 	}
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
 		return mapHTTPStatus(resp.StatusCode)

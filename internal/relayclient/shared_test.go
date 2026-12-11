@@ -1,6 +1,7 @@
 package relayclient
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,44 @@ import (
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
+
+func TestWithdrawSharedDeliveryRequiresCancellationConfirmation(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := calls.Add(1)
+		if (r.Header.Get(sharedCancelHeader) == "1") != (call != 4) {
+			t.Error("shared cancellation header does not match the delete mode")
+		}
+		if call == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if call == 2 {
+			w.Header().Set(sharedCancelHeader, "1")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	cli, err := New(Config{BaseURL: srv.URL, AllowLoopbackStorage: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if err := cli.WithdrawSharedDelivery(ctx, "mailbox", "test-token", "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatalf("confirmed withdrawal after retry: %v", err)
+	}
+	err = cli.WithdrawSharedDelivery(ctx, "mailbox", "test-token", "0123456789abcdef0123456789abcdef")
+	var failure *Error
+	if !errors.As(err, &failure) || failure.Code != "invalid_response" {
+		t.Fatalf("unconfirmed withdrawal = %v", err)
+	}
+	if err := cli.DeleteTransferAsSender(ctx, "mailbox", "test-token", "0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatalf("ordinary delete: %v", err)
+	}
+	if calls.Load() != 4 {
+		t.Fatalf("received %d DELETE requests, want 4", calls.Load())
+	}
+}
 
 func TestPublishSharedTransferReconcilesPartialResults(t *testing.T) {
 	for _, tc := range []struct {

@@ -460,7 +460,7 @@ Native package smoke keeps version inspection state-free, then explicitly initia
 
 The primary PR Desktop suite uses the same Ubuntu 24.04 and native GTK 4.14 runtime baseline as the native Linux acceptance workflow. It installs display and recording tools. PR checks run the smoke suite and modified isolated cases in two shards. The nightly workflow runs the full suite in six shards. The runner records a separate evidence artifact for each shard.
 
-`package-acceptance.yml` runs six-target nonvisual package and signed-update process acceptance, plus disposable-container DEB lifecycle checks. Exact observed results are recorded in the package receipt. These build workflows do not publish.
+`package-acceptance.yml` runs six-target nonvisual package and signed-update process acceptance, plus DEB lifecycle checks in pinned Debian 13 (Trixie) containers that provide GTK 4.14 or later. Exact observed results are recorded in the package receipt. These build workflows do not publish.
 
 ### Native application updates
 

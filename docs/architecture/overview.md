@@ -571,7 +571,9 @@ If iOS declines the handoff, the staged items remain available when the user
 opens the app.
 The main application saves staged content to local Engine history without
 requesting network dispatch. Once saved, the item opens in the same device
-send sheet as the history action. Dismissing the sheet keeps the history
+send sheet as the history action. The first saved item in an incoming batch
+advances an open send sheet to the shared item without a manual dismissal.
+Other items in the batch remain queued. Dismissing the sheet keeps the history
 record. Both entry points require an explicit device selection, and sending
 reuses the stored record. The sheet reads transfer status from the Engine.
 When local dispatch rejects the send for exceeding a size limit, the sheet

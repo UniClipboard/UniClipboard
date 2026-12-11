@@ -31,6 +31,8 @@ Download the installer for your platform from [uniclipboard.app/download](https:
     - **Arch Linux**: Download the pacman binary package, or install from the AUR.
     - **Universal**: Download the `.AppImage`, make it executable, and run it directly (requires system GTK3 runtime; AppImage does not support in-app auto-updates yet).
 
+    The AppImage uses your system audio libraries for the file receive chime.
+
     To carry Unic data with the AppImage, create a directory next to it named after the full filename plus `.unic`, such as `Unic.AppImage.unic`. Move or rename the directory along with the AppImage so their names still match. An explicit `UNIC_HOME` or `UNIC_PROFILE` takes precedence. With only the `.unic` sidecar active, Unic uses the host's default browser and file associations.
 
     To switch from an old `.home` or `.config` setup, quit Unic and stop any service using that profile. Find the old profile. The default v2 location is usually `.config/unic` inside `<AppImage>.home` or `unic` inside `<AppImage>.config`. Copy the profile's contents, including hidden files, into the new `.unic` directory so `config.toml` sits directly inside it. Rename all adjacent `.home` and `.config` sidecars to keep them as backups before relaunching.

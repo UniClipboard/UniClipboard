@@ -150,7 +150,11 @@ func TestLANDirectLegacyPeer(t *testing.T) {
 	if legacy == "" {
 		t.Skip("set UNIC_LAN_LEGACY_UNICD to a pre-introduction unic_e2e daemon")
 	}
-	a, b := newObservabilityRun(t), newObservabilityRun(t)
+	legacyCLI := os.Getenv("UNIC_LAN_LEGACY_UNIC")
+	if legacyCLI == "" {
+		legacyCLI = filepath.Join(filepath.Dir(legacy), "unic")
+	}
+	a, b := newObservabilityRun(t), newObservabilityRunUsingCLI(t, legacyCLI)
 	a.artifactName, b.artifactName = "lan-legacy-sender", "lan-legacy-receiver"
 	b.executable = legacy
 	inbox := filepath.Join(b.dir, "inbox")

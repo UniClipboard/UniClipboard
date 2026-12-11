@@ -97,7 +97,7 @@ The LAN coordinator owns the runtime listener, introduced candidates and active 
 | Production headless build | Passed the existing process acceptance with untagged CLI and service builds. The P2P audit scenario disables LAN Direct in its isolated profiles to preserve its P2P coverage. |
 | Physical WAN and native clipboard | Pending. The daemon fault fixture does not establish physical WAN isolation, real production Relay behavior or native clipboard application. |
 
-Replay the CLI cases on a macOS host with an eligible private LAN interface. For mixed versions, point `UNIC_LAN_LEGACY_UNICD` to the `unic_e2e` daemon built from the reviewed source revision above.
+Replay the CLI cases on a macOS host with an eligible private LAN interface. For mixed versions, build the `unic_e2e` CLI and daemon from the same reviewed source revision above. Set `UNIC_LAN_LEGACY_UNICD` to the daemon and `UNIC_LAN_LEGACY_UNIC` to the matching CLI if it is not named `unic` alongside the daemon. The matching CLI initializes and queries the legacy node's profile.
 
 ```sh
 TMPDIR=/private/tmp UNIC_E2E=1 UNIC_LAN_E2E=1 \

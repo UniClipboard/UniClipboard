@@ -48,17 +48,10 @@ The PR check validates the page names and tip trailers, then compares the PR
 head and merge preview under each reviewed page and its tracked paths. Update
 the branch and review those paths again if they differ.
 
-Before merging outside the queue, confirm that the repository docs check used
+Before merging, confirm that the repository docs check used
 a merge preview of the PR head and the current target branch. If the target
 branch has advanced, verify the affected pages against the new tree and wait
 for the updated check.
-
-On a branch with a merge queue, `Merge readiness` checks the PR preview and the
-actual merge candidate. The candidate must match the original reviewed source
-under the declared paths and preserve the `Docs-Verified` trailers in its
-squash commit. Update the PR and review again when the checked scope differs.
-For each queue prefix, GitHub must provide a successful check before merging
-that prefix.
 
 For a two-parent merge, the main-branch check can use the branch tip's trailers
 when each reviewed page and its tracked paths match the merge commit. For a

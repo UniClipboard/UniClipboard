@@ -550,6 +550,8 @@ The device screen reads pairing operations on Engine operation events,
 resync, and foreground reconciliation. Both peers compare the shared
 fingerprint before approval. The local device row displays the Engine
 device ID. The ticket view clears on close, expiry and backgrounding.
+On Android, the pairing sheet opens full screen and gives the code and ticket
+entry form a scrollable viewport with the keyboard open or dismissed.
 History tags use revision-checked updates and Engine tag queries.
 
 Android SAF copies the selected v1 backup to private cache before passing

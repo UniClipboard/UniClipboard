@@ -138,7 +138,19 @@
     "all": "Todas as etiquetas"
   },
   "transfer": {
-    "routeLanDirect": "Transferência por LAN"
+    "routeLanDirect": "Transferência por LAN",
+    "inFlightTitle": "Transferindo",
+    "emptyInFlight": "Nenhuma transferência ativa",
+    "autoCopiedBadge": "Copiado automaticamente",
+    "autoCopiedPill": "Copiado automaticamente · {{device}}",
+    "copiedToClipboard": "Copiado para a área de transferência",
+    "autoSentPill": "Lido e enviado automaticamente",
+    "savedLocalTitle": "Salvo no histórico",
+    "savedLocalSub": "Envio automático desativado",
+    "quickSendAction": "Enviar",
+    "readAndSendAction": "Ler e enviar",
+    "clipboardReadAndSendSub": "Toque para ler e sincronizar",
+    "clipboardReadLocalSub": "Toque para ler e salvar localmente"
   },
   "receiveQueue": {
     "title": "Itens recebidos",

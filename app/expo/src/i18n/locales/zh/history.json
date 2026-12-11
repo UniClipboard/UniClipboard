@@ -208,6 +208,18 @@
     "liveRecvDetail": "正在写入本地历史",
     "liveBothDetail": "并行通道传输中",
     "liveRetryHint": "需手动重试",
-    "clipboardChipPrompt": "检测到新剪贴板内容 · 点按读取"
+    "clipboardChipPrompt": "检测到新剪贴板内容 · 点按读取",
+    "inFlightTitle": "传输中",
+    "emptyInFlight": "当前没有传输中的任务",
+    "autoCopiedBadge": "已自动复制",
+    "autoCopiedPill": "已收到并自动复制 · {{device}}",
+    "copiedToClipboard": "已复制到系统剪贴板",
+    "autoSentPill": "已读取并自动发送",
+    "savedLocalTitle": "已存入本机历史",
+    "savedLocalSub": "未开启复制自动发送",
+    "quickSendAction": "发送",
+    "readAndSendAction": "读取并发送",
+    "clipboardReadAndSendSub": "轻点读取并自动同步至设备",
+    "clipboardReadLocalSub": "轻点读取并存入本机历史"
   }
 }

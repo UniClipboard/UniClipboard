@@ -26,6 +26,7 @@ import {
   type ClipboardChangedEvent,
   type CloudRelayUsageSnapshot,
   type CloudStatusSnapshot,
+  type ContentDescriptor,
   type DeviceBinding,
   EngineError,
   type EngineCandidate,
@@ -472,6 +473,156 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       });
       emitEvent("operations", [{ type: "operation", id: opId }]);
     }, 1_200);
+
+    return op;
+  };
+
+  let demoReceiveCounter = 0;
+
+  const startDemoReceive = (): EngineOperation => {
+    const now = Date.now();
+    const opId = nextId("demo-recv-op");
+    const reqId = nextId("demo-recv-req");
+    const historyId = nextId("demo-recv-hist");
+    const receiptId = nextId("demo-receipt");
+    const peer =
+      state.devices.find((d) => d.trust === "trusted") ?? state.devices[0];
+    const peerId = peer?.id ?? "macbook-pro";
+    const peerName = peer?.name ?? "MacBook Pro";
+    const sampleFiles = [
+      { name: "Q4_Design_Review.pdf", bytes: 24_600_000, mime: "application/pdf" },
+      { name: "Release_Assets_2026.zip", bytes: 38_400_000, mime: "application/zip" },
+      { name: "Keynote_Final_Deck.pdf", bytes: 19_200_000, mime: "application/pdf" },
+    ];
+    const sample = sampleFiles[demoReceiveCounter++ % sampleFiles.length];
+    const totalBytes = sample.bytes;
+
+    const op: EngineOperation = {
+      id: opId,
+      request_id: reqId,
+      kind: "receive",
+      history_id: historyId,
+      created_at_ms: now,
+      updated_at_ms: now,
+      phase: "receiving",
+      receive: {
+        backend_id: "tailcat",
+        peer_id: peerId,
+        state: "receiving",
+        content_kind: "file",
+        file_count: 1,
+        transport_route: "lan_direct",
+        progress: {
+          bytes_received: Math.round(totalBytes * 0.12),
+          total_bytes: totalBytes,
+          part_index: 0,
+          part_count: 1,
+        },
+      },
+    };
+    state.operations = [op, ...state.operations].slice(0, 20);
+    emitEvent("operations", [{ type: "operation", id: opId }]);
+
+    const steps = [0.28, 0.46, 0.65, 0.84, 0.96];
+    steps.forEach((fraction, idx) => {
+      setTimeout(() => {
+        const current = state.operations.find((entry) => entry.id === opId);
+        if (!current || current.phase !== "receiving" || !current.receive) return;
+        current.updated_at_ms = Date.now();
+        current.receive = {
+          ...current.receive,
+          progress: {
+            bytes_received: Math.round(totalBytes * fraction),
+            total_bytes: totalBytes,
+            part_index: 0,
+            part_count: 1,
+          },
+        };
+        emitEvent("operations", [{ type: "operation", id: opId }]);
+      }, (idx + 1) * 950);
+    });
+
+    setTimeout(() => {
+      const current = state.operations.find((entry) => entry.id === opId);
+      if (!current || current.phase !== "receiving" || !current.receive) return;
+      const doneAt = Date.now();
+      current.phase = "succeeded";
+      current.updated_at_ms = doneAt;
+      current.receive = {
+        ...current.receive,
+        state: "committed",
+        progress: {
+          bytes_received: totalBytes,
+          total_bytes: totalBytes,
+          part_index: 0,
+          part_count: 1,
+        },
+      };
+
+      const content: ContentDescriptor = {
+        id: nextId("demo-content"),
+        total_size: totalBytes,
+        parts: [
+          {
+            id: nextId("demo-part"),
+            kind: "file",
+            name: sample.name,
+            mime: sample.mime,
+            size: totalBytes,
+          },
+        ],
+      };
+
+      const record: DemoHistoryRecord = {
+        item: {
+          id: historyId,
+          revision: "1",
+          kind: "files",
+          origin: { kind: "remote_device", device_id: peerId },
+          created_at_ms: doneAt,
+          updated_at_ms: doneAt,
+          expires_at_ms: doneAt + 30 * DAY_MS,
+          tags: [],
+          parts: [
+            {
+              available: true,
+              kind: "file",
+              mime: sample.mime,
+              size: totalBytes,
+            },
+          ],
+          total_bytes: totalBytes,
+          sync_state: "synced",
+        },
+        files: [
+          {
+            id: content.parts[0].id,
+            kind: "file",
+            name: sample.name,
+            mime: sample.mime,
+            size: totalBytes,
+          },
+        ],
+      };
+      state.history = [record, ...state.history];
+      state.historyRevision += 1;
+      state.received = [
+        {
+          receipt_id: receiptId,
+          content,
+          peer_id: peerId,
+          delivery_mode: "live",
+          received_at_ms: doneAt,
+          expires_at_ms: doneAt + 30 * 60 * 1000,
+          apply_state: "available",
+          history_id: historyId,
+        },
+        ...state.received,
+      ];
+      emitEvent("operations", [{ type: "operation", id: opId }]);
+      emitEvent("history", [{ type: "history", id: historyId }]);
+      emitEvent("received", [{ type: "received", id: receiptId }]);
+    }, (steps.length + 1) * 950);
 
     return op;
   };
@@ -1053,7 +1204,20 @@ export function createDemoEngineRuntime(initialSeed?: DemoRuntimeSeed): UnicEngi
       state.lastCopiedText = found.text ?? found.files?.[0]?.name ?? historyID;
       return { applied: true };
     },
-    readSystemClipboardAndCommit: async () => {
+    readSystemClipboardAndCommit: async (explicit) => {
+      // In demo mode, explicit "+ -> Sync now / Upload clipboard" without an active receive
+      // triggers a realistic ~5.7s incoming large-file transfer so Placeholder Card & Transfer Sheet
+      // animations can be verified deterministically without network throttling.
+      const hasActiveRecv = state.operations.some(
+        (op) => op.kind === "receive" && op.phase === "receiving"
+      );
+      if (explicit !== false && !hasActiveRecv) {
+        const recvOp = startDemoReceive();
+        return {
+          disposition: "committed",
+          operation_id: recvOp.id,
+        };
+      }
       const text = state.lastCopiedText || "Copied from Demo Clipboard";
       const res = appendTextRecord(text);
       return {

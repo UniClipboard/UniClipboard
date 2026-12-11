@@ -146,7 +146,19 @@
     "all": "Все метки"
   },
   "transfer": {
-    "routeLanDirect": "Передача по локальной сети"
+    "routeLanDirect": "Передача по локальной сети",
+    "inFlightTitle": "Передача",
+    "emptyInFlight": "Нет активных передач",
+    "autoCopiedBadge": "Скопировано автоматически",
+    "autoCopiedPill": "Скопировано автоматически · {{device}}",
+    "copiedToClipboard": "Скопировано в буфер обмена",
+    "autoSentPill": "Прочитано и отправлено",
+    "savedLocalTitle": "Сохранено в историю",
+    "savedLocalSub": "Автоотправка выключена",
+    "quickSendAction": "Отправить",
+    "readAndSendAction": "Прочитать и отправить",
+    "clipboardReadAndSendSub": "Нажмите, чтобы прочитать и отправить",
+    "clipboardReadLocalSub": "Нажмите, чтобы сохранить локально"
   },
   "receiveQueue": {
     "title": "Входящие элементы",

@@ -1,0 +1,36 @@
+appId: app.uniclipboard.shell
+name: "TX-05: Auto-send ON reads clipboard and auto-sends with pure-info confirmation"
+---
+# Env:
+#   LOCAL_TEXT: text seeded into iOS clipboard via ClipboardFixture
+#   DEVICE_NAME: paired desktop device name
+- launchApp:
+    stopApp: false
+# If iOS prompts for explicit read, CTA must reflect Auto-send ON ("读取并发送" / "Read & Send")
+- runFlow:
+    when:
+      visible:
+        id: home-read-detected-clipboard
+    commands:
+      - assertVisible: "^(读取并发送|Read & Send)$"
+      - takeScreenshot: tx05-auto-send-on-prompt
+      - tapOn:
+          id: home-read-detected-clipboard-cta
+- tapOn:
+    text: "^(Allow Paste|允许粘贴)$"
+    optional: true
+- extendedWaitUntil:
+    visible: ".*${LOCAL_TEXT}.*"
+    timeout: 25000
+# Pure-info confirmation pill without manual Send CTA
+- extendedWaitUntil:
+    visible:
+      id: home-transfer-feedback-pill
+    timeout: 10000
+- assertNotVisible:
+    id: home-transfer-feedback-send
+- takeScreenshot: tx05-auto-send-on-sent-pill
+- extendedWaitUntil:
+    notVisible:
+      id: home-transfer-feedback-pill
+    timeout: 8000

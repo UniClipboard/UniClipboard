@@ -1,0 +1,23 @@
+appId: app.uniclipboard.shell
+name: iOS Transfer UX first-install setup
+---
+- extendedWaitUntil:
+    visible:
+      id: setup-start-clean
+    timeout: 60000
+- tapOn:
+    id: setup-start-clean
+- extendedWaitUntil:
+    visible:
+      id: onboarding-telemetry-decline
+    timeout: 20000
+- tapOn:
+    id: onboarding-telemetry-decline
+- tapOn:
+    text: "^(Allow Paste|允许粘贴)$"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: home-add-menu
+    timeout: 60000
+- takeScreenshot: transfer-ux-setup-ready

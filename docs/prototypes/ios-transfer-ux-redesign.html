@@ -1,0 +1,2495 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Unic iOS 传输面板与收发提示 UX 重新设计原型</title>
+<style>
+  :root {
+    --page-bg: #0f1115;
+    --panel-bg: #171a21;
+    --panel-border: rgba(255, 255, 255, 0.08);
+    --panel-text: #f3f4f6;
+    --panel-muted: #9ca3af;
+    --panel-subtle: rgba(255, 255, 255, 0.04);
+    --brand-blue: #0a84ff;
+    --brand-green: #30d158;
+    --brand-red: #ff453a;
+    --brand-amber: #ff9f0a;
+    --brand-purple: #bf5af2;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+    background: radial-gradient(circle at 18% 12%, #1a2234 0%, #0f1115 48%, #0b0d11 100%);
+    color: var(--panel-text);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    padding: 28px 24px 48px;
+    line-height: 1.45;
+  }
+
+  .studio {
+    width: 100%;
+    max-width: 1240px;
+    display: grid;
+    grid-template-columns: minmax(380px, 1fr) 410px;
+    gap: 32px;
+    align-items: start;
+  }
+
+  @media (max-width: 960px) {
+    .studio {
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+    .controls-col { width: 100%; max-width: 560px; order: 2; }
+    .device-col { order: 1; }
+  }
+
+  /* ── Left Column: Control Deck & Design Spec ── */
+  .controls-col {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .hero-head {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(10, 132, 255, 0.14);
+    color: #60a5fa;
+    border: 1px solid rgba(10, 132, 255, 0.28);
+  }
+
+  .hero-head h1 {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.4px;
+  }
+
+  .hero-head p {
+    font-size: 13.5px;
+    color: var(--panel-muted);
+  }
+
+  .deck-card {
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-border);
+    border-radius: 18px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .deck-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--panel-muted);
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Toggles */
+  .toggle-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .toggle-box {
+    background: var(--panel-subtle);
+    border: 1px solid var(--panel-border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  .toggle-box:hover { background: rgba(255, 255, 255, 0.06); }
+  .toggle-box.is-on { border-color: rgba(48, 209, 88, 0.42); background: rgba(48, 209, 88, 0.07); }
+  .toggle-box.is-on.blue-accent { border-color: rgba(10, 132, 255, 0.42); background: rgba(10, 132, 255, 0.08); }
+
+  .toggle-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .toggle-name { font-size: 14px; font-weight: 600; color: #fff; }
+  .toggle-desc { font-size: 11.5px; color: var(--panel-muted); }
+
+  .ios-switch {
+    position: relative;
+    width: 44px;
+    height: 26px;
+    border-radius: 999px;
+    background: rgba(120, 120, 128, 0.36);
+    flex-shrink: 0;
+    transition: background 0.22s ease;
+  }
+  .ios-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.28);
+    transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .toggle-box.is-on .ios-switch { background: var(--brand-green); }
+  .toggle-box.is-on.blue-accent .ios-switch { background: var(--brand-blue); }
+  .toggle-box.is-on .ios-switch::after { transform: translateX(18px); }
+
+  /* Segmented appearance/layout */
+  .mini-bar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .seg-group {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .seg-btn {
+    border: none;
+    background: transparent;
+    color: var(--panel-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: all 0.18s;
+  }
+  .seg-btn.active {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+
+  /* Scenario Buttons */
+  .scenario-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+
+  .sim-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    text-align: left;
+    padding: 11px 13px;
+    border-radius: 13px;
+    border: 1px solid var(--panel-border);
+    background: rgba(255, 255, 255, 0.035);
+    color: #fff;
+    cursor: pointer;
+    transition: transform 0.12s, background 0.18s, border-color 0.18s;
+  }
+  .sim-btn:hover { background: rgba(255, 255, 255, 0.075); border-color: rgba(255, 255, 255, 0.16); }
+  .sim-btn:active { transform: scale(0.98); }
+  .sim-btn-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .sim-btn-sub {
+    font-size: 11.5px;
+    color: var(--panel-muted);
+  }
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  }
+  .dot.green { background: var(--brand-green); }
+  .dot.blue { background: var(--brand-blue); }
+  .dot.purple { background: var(--brand-purple); }
+  .dot.red { background: var(--brand-red); }
+  .dot.amber { background: var(--brand-amber); }
+
+  /* 2x2 Matrix */
+  .matrix {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .matrix-cell {
+    border-radius: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--panel-border);
+    background: rgba(255, 255, 255, 0.02);
+    transition: all 0.2s;
+  }
+  .matrix-cell.active {
+    border-color: rgba(10, 132, 255, 0.6);
+    background: rgba(10, 132, 255, 0.11);
+    box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.2) inset;
+  }
+  .matrix-head {
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .matrix-tag {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(10, 132, 255, 0.22);
+    color: #93c5fd;
+    display: none;
+  }
+  .matrix-cell.active .matrix-tag { display: inline-block; }
+  .matrix-body {
+    font-size: 11.5px;
+    color: var(--panel-muted);
+    line-height: 1.5;
+  }
+  .matrix-cell.active .matrix-body { color: #e5e7eb; }
+
+  /* Redesign diff list */
+  .diff-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .diff-col {
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--panel-border);
+    border-radius: 12px;
+    padding: 11px 12px;
+  }
+  .diff-col h4 {
+    font-size: 12px;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .diff-col.old h4 { color: #f87171; }
+  .diff-col.new h4 { color: #4ade80; }
+  .diff-col ul {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    color: var(--panel-muted);
+  }
+  .diff-col li::before { content: "• "; opacity: 0.6; }
+
+  /* ── Right Column: iPhone 16 Pro Simulator ── */
+  .device-col {
+    position: sticky;
+    top: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .iphone-bezel {
+    width: 393px;
+    height: 828px;
+    border-radius: 54px;
+    padding: 10px;
+    background: linear-gradient(145deg, #2d3038 0%, #17191e 50%, #262930 100%);
+    box-shadow:
+      0 30px 70px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+    position: relative;
+  }
+
+  .iphone-screen {
+    --ios-bg: #f2f2f7;
+    --ios-card: #ffffff;
+    --ios-card-muted: #f7f7fa;
+    --ios-label: #000000;
+    --ios-secondary: rgba(60, 60, 67, 0.62);
+    --ios-tertiary: rgba(60, 60, 67, 0.36);
+    --ios-sep: rgba(60, 60, 67, 0.14);
+    --ios-fill: rgba(116, 116, 128, 0.10);
+    --ios-accent: #15171c;
+    --ios-on-accent: #ffffff;
+    --ios-blue: #007aff;
+    --ios-green: #34c759;
+    --ios-green-text: #1f8a3c;
+    --ios-red: #ff3b30;
+    --ios-glass-bg: rgba(255, 255, 255, 0.78);
+    --ios-glass-border: rgba(255, 255, 255, 0.85);
+    --ios-glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.10), 0 1px 2px rgba(0, 0, 0, 0.06);
+    --ios-sheet-bg: rgba(242, 242, 247, 0.92);
+    --ios-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.055);
+    --recv-fill: rgba(52, 199, 89, 0.15);
+    --recv-edge: rgba(52, 199, 89, 0.65);
+    --send-fill: rgba(0, 122, 255, 0.13);
+    --send-edge: rgba(0, 122, 255, 0.6);
+    --fail-fill: rgba(255, 59, 48, 0.12);
+
+    width: 100%;
+    height: 100%;
+    border-radius: 44px;
+    background: var(--ios-bg);
+    color: var(--ios-label);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.25s, color 0.25s;
+  }
+
+  .iphone-screen.dark {
+    --ios-bg: #000000;
+    --ios-card: #1c1c1e;
+    --ios-card-muted: #242426;
+    --ios-label: #ffffff;
+    --ios-secondary: rgba(235, 235, 245, 0.62);
+    --ios-tertiary: rgba(235, 235, 245, 0.36);
+    --ios-sep: rgba(84, 84, 88, 0.56);
+    --ios-fill: rgba(118, 118, 128, 0.24);
+    --ios-accent: #f4f2ee;
+    --ios-on-accent: #15171c;
+    --ios-blue: #0a84ff;
+    --ios-green: #30d158;
+    --ios-green-text: #30d158;
+    --ios-red: #ff453a;
+    --ios-glass-bg: rgba(38, 38, 42, 0.78);
+    --ios-glass-border: rgba(255, 255, 255, 0.14);
+    --ios-glass-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), 0 0 0 0.5px rgba(255,255,255,0.08) inset;
+    --ios-sheet-bg: rgba(28, 28, 30, 0.92);
+    --ios-card-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+    --recv-fill: rgba(48, 209, 88, 0.18);
+    --recv-edge: rgba(48, 209, 88, 0.72);
+    --send-fill: rgba(10, 132, 255, 0.18);
+    --send-edge: rgba(10, 132, 255, 0.7);
+    --fail-fill: rgba(255, 69, 58, 0.18);
+  }
+
+  /* Status Bar + Dynamic Island */
+  .ios-status-bar {
+    height: 52px;
+    padding: 14px 26px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    position: relative;
+    z-index: 20;
+    flex-shrink: 0;
+  }
+
+  .dynamic-island {
+    position: absolute;
+    top: 11px;
+    left: 50%;
+    transform: translateX(-50%);
+    height: 32px;
+    min-width: 118px;
+    padding: 0 12px;
+    border-radius: 20px;
+    background: #000;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    transition: all 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+    cursor: pointer;
+    z-index: 30;
+  }
+  .dynamic-island.active {
+    min-width: 172px;
+    justify-content: space-between;
+    padding: 0 12px;
+  }
+  .di-left { display: flex; align-items: center; gap: 5px; }
+  .di-dot { width: 7px; height: 7px; border-radius: 50%; }
+  .di-pct { font-variant-numeric: tabular-nums; font-size: 11.5px; }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  /* Title Bar */
+  .ios-title-bar {
+    padding: 6px 18px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .ios-title {
+    font-size: 31px;
+    font-weight: 700;
+    letter-spacing: -0.6px;
+  }
+  .ios-top-pill {
+    height: 40px;
+    border-radius: 999px;
+    background: var(--ios-glass-bg);
+    border: 0.5px solid var(--ios-glass-border);
+    box-shadow: var(--ios-glass-shadow);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+  }
+  .ios-top-btn {
+    width: 38px;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: var(--ios-label);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+    border-radius: 999px;
+  }
+  .ios-top-btn:active { opacity: 0.55; }
+  .top-badge-dot {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid var(--ios-card);
+  }
+
+  /* Scrollable Content Area */
+  .ios-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 16px 160px;
+    scrollbar-width: none;
+  }
+  .ios-scroll::-webkit-scrollbar { display: none; }
+
+  /* Grid Layout */
+  .cards-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  /* List Layout */
+  .cards-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* ── Standard Clipboard Card (Grid) ── */
+  .clip-card {
+    position: relative;
+    height: 174px;
+    border-radius: 16px;
+    background: var(--ios-card);
+    box-shadow: var(--ios-card-shadow);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 11px 12px;
+    transition: transform 0.16s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    animation: cardEnter 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .clip-card:active { transform: scale(0.975); }
+
+  @keyframes cardEnter {
+    from { opacity: 0; transform: scale(0.92) translateY(-8px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
+  }
+
+  /* Full-Card Background Progress Fill (THE STAR FEATURE!) */
+  .card-progress-bg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+  }
+  .card-progress-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 0%;
+    transition: width 0.22s linear;
+  }
+  .card-progress-fill.recv {
+    background: linear-gradient(90deg, var(--recv-fill) 0%, rgba(52, 199, 89, 0.24) 100%);
+    border-right: 1.5px solid var(--recv-edge);
+  }
+  .card-progress-fill.send {
+    background: linear-gradient(90deg, var(--send-fill) 0%, rgba(0, 122, 255, 0.22) 100%);
+    border-right: 1.5px solid var(--send-edge);
+  }
+  .card-progress-fill.failed {
+    width: 100% !important;
+    background: var(--fail-fill);
+    border-right: none;
+  }
+
+  .card-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    justify-content: space-between;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .card-kind {
+    color: var(--ios-secondary);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .card-time {
+    color: var(--ios-tertiary);
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .card-quote {
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.38;
+    margin: auto 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .card-para {
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--ios-label);
+    margin: 7px 0 auto;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 5;
+    -webkit-box-orient: vertical;
+  }
+
+  /* Folded paper file visual */
+  .paper-wrap {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .paper-doc {
+    width: 78px;
+    height: 94px;
+    border-radius: 7px;
+    background: var(--ios-card-muted);
+    border: 0.5px solid var(--ios-sep);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 6px;
+    position: relative;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.06);
+  }
+  .ext-chip {
+    font-size: 10px;
+    font-weight: 700;
+    color: #fff;
+    padding: 2px 7px;
+    border-radius: 5px;
+    letter-spacing: 0.3px;
+  }
+  .paper-name {
+    font-size: 10px;
+    color: var(--ios-secondary);
+    text-align: center;
+    line-height: 1.25;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-all;
+  }
+
+  /* Image card */
+  .clip-card.image-card {
+    padding: 0;
+    background: linear-gradient(135deg, #2a4365 0%, #4c51bf 52%, #805ad5 100%);
+    color: #fff;
+  }
+  .clip-card.image-card .card-inner {
+    padding: 11px 12px;
+    background: linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0) 35%, rgba(0,0,0,0.42) 100%);
+  }
+  .clip-card.image-card .card-kind,
+  .clip-card.image-card .card-time { color: rgba(255,255,255,0.88); }
+
+  /* Placeholder Card specifics */
+  .clip-card.placeholder-card {
+    border: 1px solid rgba(52, 199, 89, 0.35);
+    cursor: pointer;
+  }
+  .clip-card.sending-card {
+    border: 1px solid rgba(0, 122, 255, 0.35);
+    cursor: pointer;
+  }
+  .clip-card.failed-card {
+    border: 1px solid rgba(255, 59, 48, 0.42);
+    cursor: pointer;
+  }
+
+  .ph-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 0;
+  }
+  .ph-pct {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.8px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+  }
+  .ph-pct.recv { color: var(--ios-green-text); }
+  .ph-pct.send { color: var(--ios-blue); }
+  .ph-pct.failed { color: var(--ios-red); font-size: 16px; }
+
+  .ph-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ios-label);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ph-meta {
+    font-size: 11px;
+    color: var(--ios-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ph-cancel {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: none;
+    background: var(--ios-fill);
+    color: var(--ios-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 12px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .ph-cancel:hover { background: rgba(255, 59, 48, 0.18); color: var(--ios-red); }
+
+  .card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 22px;
+  }
+  .card-meta-text {
+    font-size: 11px;
+    color: var(--ios-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .latest-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--ios-accent);
+    flex-shrink: 0;
+  }
+
+  /* Inline card status pill (auto-copied / manual copy CTA / sending) */
+  .card-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: none;
+    cursor: default;
+  }
+  .card-pill.auto-copied {
+    background: rgba(52, 199, 89, 0.14);
+    color: var(--ios-green-text);
+  }
+  .card-pill.copy-btn {
+    background: var(--ios-accent);
+    color: var(--ios-on-accent);
+    cursor: pointer;
+    padding: 3px 10px;
+  }
+  .card-pill.copy-btn:active { opacity: 0.72; }
+  .card-pill.retry-btn {
+    background: var(--ios-red);
+    color: #fff;
+    cursor: pointer;
+    padding: 3px 10px;
+  }
+
+  /* ── List Row Variant ── */
+  .clip-row {
+    position: relative;
+    border-radius: 15px;
+    background: var(--ios-card);
+    box-shadow: var(--ios-card-shadow);
+    overflow: hidden;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    animation: cardEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .clip-row.placeholder-card { border: 1px solid rgba(52, 199, 89, 0.35); cursor: pointer; }
+  .clip-row.sending-card { border: 1px solid rgba(0, 122, 255, 0.35); cursor: pointer; }
+  .clip-row.failed-card { border: 1px solid rgba(255, 59, 48, 0.42); cursor: pointer; }
+
+  .row-content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    width: 100%;
+    min-width: 0;
+  }
+  .row-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .row-main { flex: 1; min-width: 0; }
+  .row-title {
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-sub {
+    font-size: 11.5px;
+    color: var(--ios-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .row-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .row-pct {
+    font-size: 13.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Bottom Floating Slot (Unified, Single Coaxial Bar above Tab Bar) ── */
+  .floating-slot {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 92px;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    pointer-events: none;
+  }
+
+  .glass-pill {
+    pointer-events: auto;
+    height: 52px;
+    border-radius: 999px;
+    background: var(--ios-glass-bg);
+    border: 0.5px solid var(--ios-glass-border);
+    box-shadow: var(--ios-glass-shadow);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    display: flex;
+    align-items: center;
+    padding: 0 8px 0 10px;
+    gap: 10px;
+    max-width: 100%;
+    animation: pillIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .glass-pill.full { width: 100%; }
+  .glass-pill.compact {
+    height: 44px;
+    padding: 0 16px 0 12px;
+  }
+
+  @keyframes pillIn {
+    from { opacity: 0; transform: translateY(14px) scale(0.95); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .pill-icon-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .pill-icon-badge.sm { width: 24px; height: 24px; font-size: 13px; }
+  .pill-icon-badge.green { background: rgba(52, 199, 89, 0.16); color: var(--ios-green-text); }
+  .pill-icon-badge.blue { background: rgba(0, 122, 255, 0.15); color: var(--ios-blue); }
+  .pill-icon-badge.red { background: rgba(255, 59, 48, 0.16); color: var(--ios-red); }
+  .pill-icon-badge.dark { background: var(--ios-accent); color: var(--ios-on-accent); }
+
+  .pill-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pill-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--ios-label);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pill-sub {
+    font-size: 11.5px;
+    color: var(--ios-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pill-cta {
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: none;
+    background: var(--ios-accent);
+    color: var(--ios-on-accent);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: opacity 0.15s;
+  }
+  .pill-cta:active { opacity: 0.7; }
+  .pill-cta.danger { background: var(--ios-red); color: #fff; }
+  .pill-cta.subtle { background: var(--ios-fill); color: var(--ios-label); }
+
+  .pill-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--ios-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+  .pill-close:hover { background: var(--ios-fill); }
+
+  /* ── iOS 26 Floating Tab Bar ── */
+  .ios-tab-bar-wrap {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 20px;
+    height: 58px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .ios-tab-pill {
+    pointer-events: auto;
+    flex: 1;
+    height: 58px;
+    border-radius: 999px;
+    background: var(--ios-glass-bg);
+    border: 0.5px solid var(--ios-glass-border);
+    box-shadow: var(--ios-glass-shadow);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 4px;
+  }
+  .ios-tab-item {
+    border-radius: 999px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--ios-secondary);
+  }
+  .ios-tab-item.active {
+    background: var(--ios-fill);
+    color: var(--ios-label);
+  }
+  .ios-search-circle {
+    pointer-events: auto;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: var(--ios-glass-bg);
+    border: 0.5px solid var(--ios-glass-border);
+    box-shadow: var(--ios-glass-shadow);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ios-label);
+    flex-shrink: 0;
+  }
+
+  .home-indicator {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 132px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--ios-label);
+    opacity: 0.22;
+    z-index: 40;
+  }
+
+  /* ── Redesigned Ephemeral Transfer Sheet (Minimalist In-Flight Only) ── */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.32);
+    z-index: 35;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+  }
+  .sheet-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .transfer-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 68%;
+    background: var(--ios-sheet-bg);
+    backdrop-filter: blur(28px);
+    -webkit-backdrop-filter: blur(28px);
+    border-top-left-radius: 28px;
+    border-top-right-radius: 28px;
+    border-top: 0.5px solid var(--ios-glass-border);
+    box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.22);
+    z-index: 38;
+    transform: translateY(104%);
+    transition: transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 24px;
+  }
+  .transfer-sheet.open {
+    transform: translateY(0);
+  }
+
+  .sheet-grabber {
+    width: 36px;
+    height: 4.5px;
+    border-radius: 999px;
+    background: var(--ios-tertiary);
+    margin: 9px auto 4px;
+  }
+
+  .sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 18px 12px;
+  }
+  .sheet-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sheet-title {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+  }
+  .sheet-count {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--ios-fill);
+    color: var(--ios-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+  .sheet-close-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: var(--ios-fill);
+    color: var(--ios-label);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 15px;
+  }
+
+  .sheet-body {
+    overflow-y: auto;
+    padding: 0 16px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  /* Minimalist Transfer Task Card inside Sheet (Same Background Progress DNA!) */
+  .tx-row {
+    position: relative;
+    border-radius: 16px;
+    background: var(--ios-card);
+    border: 0.5px solid var(--ios-sep);
+    overflow: hidden;
+    padding: 13px 14px;
+  }
+  .tx-row-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tx-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .tx-dir-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .tx-dir-badge.send { background: rgba(0, 122, 255, 0.14); color: var(--ios-blue); }
+  .tx-dir-badge.recv { background: rgba(52, 199, 89, 0.16); color: var(--ios-green-text); }
+  .tx-dir-badge.failed { background: rgba(255, 59, 48, 0.16); color: var(--ios-red); }
+
+  .tx-info { flex: 1; min-width: 0; }
+  .tx-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tx-name {
+    font-size: 14.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tx-route {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 5px;
+    flex-shrink: 0;
+  }
+  .tx-route.lan { background: rgba(52, 199, 89, 0.15); color: var(--ios-green-text); }
+  .tx-route.relay { background: rgba(0, 122, 255, 0.14); color: var(--ios-blue); }
+
+  .tx-meta {
+    font-size: 12px;
+    color: var(--ios-secondary);
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .tx-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .tx-pct {
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .tx-pct.send { color: var(--ios-blue); }
+  .tx-pct.recv { color: var(--ios-green-text); }
+  .tx-pct.failed { color: var(--ios-red); }
+
+  /* Compact Multi-Device Chips (No bloated vertical table!) */
+  .peer-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .peer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--ios-fill);
+    color: var(--ios-label);
+    font-variant-numeric: tabular-nums;
+  }
+  .peer-chip.done { color: var(--ios-green-text); background: rgba(52, 199, 89, 0.13); }
+  .peer-chip.sending { color: var(--ios-blue); background: rgba(0, 122, 255, 0.12); }
+
+  .sheet-empty {
+    text-align: center;
+    padding: 26px 12px;
+    color: var(--ios-secondary);
+    font-size: 13.5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .sheet-empty-icon {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: rgba(52, 199, 89, 0.14);
+    color: var(--ios-green-text);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; font-weight: 700;
+  }
+
+  .device-caption {
+    font-size: 12px;
+    color: var(--panel-muted);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="studio">
+  <!-- ── LEFT: INTERACTIVE CONTROL DECK & UX ARCHITECTURE ── -->
+  <div class="controls-col">
+    <div class="hero-head">
+      <span class="hero-badge">iOS UX Redesign Prototype · Interactive</span>
+      <h1>iOS 传输面板 &amp; 收发提示重新设计</h1>
+      <p>从用户心智出发：就地占位进度卡取代底部 Toast、按「收到自动复制 / 复制自动发送」严格区分提示与动作、将传输面板收束为纯粹的“传输中”临时视图。</p>
+    </div>
+
+    <!-- Core Settings Toggles -->
+    <div class="deck-card">
+      <div class="deck-title">
+        <span>1. 同步策略开关（实时影响右侧交互）</span>
+        <div class="mini-bar">
+          <div class="seg-group" id="themeSeg">
+            <button class="seg-btn active" data-theme="light">浅色</button>
+            <button class="seg-btn" data-theme="dark">深色</button>
+          </div>
+          <div class="seg-group" id="layoutSeg">
+            <button class="seg-btn active" data-layout="grid">网格</button>
+            <button class="seg-btn" data-layout="list">列表</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toggle-grid">
+        <div class="toggle-box is-on" id="toggleAutoCopy" role="switch" aria-checked="true">
+          <div class="toggle-info">
+            <span class="toggle-name">收到自动复制</span>
+            <span class="toggle-desc" id="descAutoCopy">收到后仅轻提示，不显复制按钮</span>
+          </div>
+          <div class="ios-switch"></div>
+        </div>
+
+        <div class="toggle-box is-on blue-accent" id="toggleAutoSend" role="switch" aria-checked="true">
+          <div class="toggle-info">
+            <span class="toggle-name">复制自动发送</span>
+            <span class="toggle-desc" id="descAutoSend">读取剪贴板后自动发出</span>
+          </div>
+          <div class="ios-switch"></div>
+        </div>
+      </div>
+
+      <!-- 2x2 Matrix -->
+      <div class="matrix" id="strategyMatrix">
+        <div class="matrix-cell" data-cell="1-1">
+          <div class="matrix-head"><span>自动收 ON + 自动发 ON</span><span class="matrix-tag">当前</span></div>
+          <div class="matrix-body">接收：占位卡进度 → 完成后纯提示「已自动复制」（无按钮）<br/>发送：点按读取即自动发 → 小内容纯提示，大文件卡片背景推进</div>
+        </div>
+        <div class="matrix-cell" data-cell="0-1">
+          <div class="matrix-head"><span>自动收 OFF + 自动发 ON</span><span class="matrix-tag">当前</span></div>
+          <div class="matrix-body">接收：占位卡进度 → 完成后显示「复制」按钮（卡片 &amp; 胶囊）<br/>发送：读取即自动发，无需二次确认</div>
+        </div>
+        <div class="matrix-cell" data-cell="1-0">
+          <div class="matrix-head"><span>自动收 ON + 自动发 OFF</span><span class="matrix-tag">当前</span></div>
+          <div class="matrix-body">接收：占位卡进度 → 完成后纯提示「已自动复制」（无按钮）<br/>发送：读取仅存本地 → 轻提示「已存入历史」+ 可选「发送」按钮</div>
+        </div>
+        <div class="matrix-cell" data-cell="0-0">
+          <div class="matrix-head"><span>自动收 OFF + 自动发 OFF</span><span class="matrix-tag">当前</span></div>
+          <div class="matrix-body">接收：占位卡进度 → 完成后显示「复制」按钮<br/>发送：读取仅存本地 + 可选「发送」按钮，全手动掌控</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Scenario Simulators -->
+    <div class="deck-card">
+      <div class="deck-title">
+        <span>2. 一键情景模拟（点击在右侧 iPhone 实时体验）</span>
+      </div>
+      <div class="scenario-grid">
+        <button class="sim-btn" id="simRecvFile">
+          <span class="sim-btn-top"><span class="dot green"></span>↓ 接收大文件（占位进度卡）</span>
+          <span class="sim-btn-sub">顶部出现占位卡，整张卡背景作为进度条推进</span>
+        </button>
+
+        <button class="sim-btn" id="simRecvText">
+          <span class="sim-btn-top"><span class="dot green"></span>↓ 接收短文本（秒级直达）</span>
+          <span class="sim-btn-sub">无进度条打扰，直接落卡并按开关决定是否显「复制」</span>
+        </button>
+
+        <button class="sim-btn" id="simClipboardPrompt">
+          <span class="sim-btn-top"><span class="dot blue"></span>↑ 本机复制了新内容</span>
+          <span class="sim-btn-sub">弹出 iOS 剪贴板读取胶囊，随「复制自动发送」变化</span>
+        </button>
+
+        <button class="sim-btn" id="simMultiTransfer">
+          <span class="sim-btn-top"><span class="dot purple"></span>⇅ 并发收发（多设备 + 大文件）</span>
+          <span class="sim-btn-sub">触发底部极简传输胶囊，点开新版「传输中」面板</span>
+        </button>
+
+        <button class="sim-btn" id="simFailed">
+          <span class="sim-btn-top"><span class="dot red"></span>⚠ 模拟传输失败</span>
+          <span class="sim-btn-sub">卡片与面板内联红态 + 一键重试</span>
+        </button>
+
+        <button class="sim-btn" id="simOpenSheet">
+          <span class="sim-btn-top"><span class="dot amber"></span>打开新版「传输中」面板</span>
+          <span class="sim-btn-sub">仅展示传输中任务，完成后自动收起</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Redesign Comparison -->
+    <div class="deck-card">
+      <div class="deck-title"><span>3. 为什么推倒重做？旧版痛点 vs 新版解法</span></div>
+      <div class="diff-list">
+        <div class="diff-col old">
+          <h4>✕ 旧版问题</h4>
+          <ul>
+            <li>传输面板塞了 4 种东西：分段 Tab、进行中、待复制队列、接收偏好开关、最近完成记录，太杂乱</li>
+            <li>单张任务卡同时画了「圆环 + 进度条 + 百分比」3 重进度，还有多余的「后台继续」按钮</li>
+            <li>接收内容用底部 Toast/Dock 提示，与实际将要落位的新卡片割裂</li>
+            <li>打开「收到自动复制」后仍容易混淆提示与手动操作</li>
+          </ul>
+        </div>
+        <div class="diff-col new">
+          <h4>✓ 新版核心解法</h4>
+          <ul>
+            <li><strong>就地占位卡</strong>：新接收内容直接占 #1 位，<strong>整卡背景即进度条</strong>，完成后原地 morph 成真实卡片</li>
+            <li><strong>状态严格分流</strong>：自动复制开 → 2s 纯提示无按钮；自动复制关 → 才出现「复制」按钮</li>
+            <li><strong>极简传输面板</strong>：去掉 Tab / 设置 / 历史 / 后台按钮，仅作为<strong>传输中的临时展示</strong>，传完自动收起</li>
+            <li><strong>收发视觉统一</strong>：绿=接收、蓝=发送、红=失败，卡片与面板共享同一套背景填充语言</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── RIGHT: INTERACTIVE IPHONE SIMULATOR ── -->
+  <div class="device-col">
+    <div class="iphone-bezel">
+      <div class="iphone-screen" id="iphoneScreen">
+        <!-- Status Bar & Dynamic Island -->
+        <div class="ios-status-bar">
+          <span>23:15</span>
+          <div class="dynamic-island" id="dynamicIsland" title="点击打开传输中面板">
+            <span id="diIdle" style="opacity:0.01;font-size:10px;">•</span>
+          </div>
+          <div class="status-icons">
+            <span>5G</span>
+            <span>100%</span>
+          </div>
+        </div>
+
+        <!-- Large Title Bar -->
+        <div class="ios-title-bar">
+          <div class="ios-title">剪贴板</div>
+          <div class="ios-top-pill">
+            <button class="ios-top-btn" id="topAddBtn" title="模拟手动发送文件">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </button>
+            <button class="ios-top-btn" id="topMoreBtn" title="打开传输中面板">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+              <span class="top-badge-dot" id="topBadgeDot" style="display:none;background:var(--ios-green);"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable History Grid / List -->
+        <div class="ios-scroll" id="iosScroll">
+          <div class="cards-grid" id="cardsContainer"></div>
+        </div>
+
+        <!-- Unified Floating Bottom Slot -->
+        <div class="floating-slot" id="floatingSlot"></div>
+
+        <!-- iOS 26 Floating Tab Bar -->
+        <div class="ios-tab-bar-wrap">
+          <div class="ios-tab-pill">
+            <div class="ios-tab-item active">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+              <span>剪贴板</span>
+            </div>
+            <div class="ios-tab-item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <span>设备</span>
+            </div>
+            <div class="ios-tab-item">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>设置</span>
+            </div>
+          </div>
+          <div class="ios-search-circle" title="搜索">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </div>
+        </div>
+
+        <!-- Ephemeral Transfer Sheet Backdrop & Sheet -->
+        <div class="sheet-backdrop" id="sheetBackdrop"></div>
+        <div class="transfer-sheet" id="transferSheet">
+          <div class="sheet-grabber"></div>
+          <div class="sheet-header">
+            <div class="sheet-title-wrap">
+              <span class="sheet-title">传输中</span>
+              <span class="sheet-count" id="sheetCount">0</span>
+            </div>
+            <button class="sheet-close-btn" id="sheetCloseBtn" aria-label="关闭">✕</button>
+          </div>
+          <div class="sheet-body" id="sheetBody"></div>
+        </div>
+
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+    <div class="device-caption">点击占位卡片、底部胶囊或灵动岛均可呼出极简「传输中」面板</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ── State ──
+  const state = {
+    autoCopy: true,
+    autoSend: true,
+    dark: false,
+    layout: 'grid', // 'grid' | 'list'
+    sheetOpen: false,
+    scrolledDown: false,
+    clipboardPrompt: null, // { kind: 'text'|'file', title: string, size?: string }
+    feedbackPill: null, // { kind: 'auto_copied'|'manual_copy'|'auto_sent'|'saved_local'|'copied_done', title, sub, cardId?, timer? }
+    transfers: [], // active or failed in-flight transfers
+    items: [
+      {
+        id: 'item-1',
+        kind: 'text',
+        kindLabel: '文本',
+        text: '下午 3 点产品评审会议链接：https://meet.unic.app/ios-ux-v2',
+        time: '2 分钟前',
+        isLatest: true,
+      },
+      {
+        id: 'item-2',
+        kind: 'image',
+        kindLabel: '图片',
+        title: 'IMG_4821.PNG',
+        meta: '3.2 MB · 2560×1440',
+        time: '14 分钟前',
+      },
+      {
+        id: 'item-3',
+        kind: 'file',
+        kindLabel: '文件',
+        ext: 'PDF',
+        extColor: '#ff3b30',
+        title: 'Unic_Architecture_Spec.pdf',
+        meta: '4.8 MB',
+        time: '1 小时前',
+      },
+      {
+        id: 'item-4',
+        kind: 'text',
+        kindLabel: '文本',
+        text: 'git branch -m redesign/ios-transfer-ux',
+        time: '2 小时前',
+      },
+      {
+        id: 'item-5',
+        kind: 'file',
+        kindLabel: '文件',
+        ext: 'ZIP',
+        extColor: '#af52de',
+        title: 'iOS_Icons_Export_26.zip',
+        meta: '12.6 MB',
+        time: '昨天',
+      },
+      {
+        id: 'item-6',
+        kind: 'text',
+        kindLabel: '文本',
+        text: '设计原则：传输面板只做传输中的临时展示，传完即走，不和历史记录抢职责。',
+        time: '昨天',
+      },
+    ],
+  };
+
+  let idSeq = 100;
+  let feedbackTimer = null;
+  let sheetAutoCloseTimer = null;
+
+  // ── DOM Refs ──
+  const screenEl = document.getElementById('iphoneScreen');
+  const cardsEl = document.getElementById('cardsContainer');
+  const scrollEl = document.getElementById('iosScroll');
+  const floatingEl = document.getElementById('floatingSlot');
+  const diEl = document.getElementById('dynamicIsland');
+  const topDotEl = document.getElementById('topBadgeDot');
+  const backdropEl = document.getElementById('sheetBackdrop');
+  const sheetEl = document.getElementById('transferSheet');
+  const sheetCountEl = document.getElementById('sheetCount');
+  const sheetBodyEl = document.getElementById('sheetBody');
+
+  // ── Helpers ──
+  function clearFeedback() {
+    if (feedbackTimer) { clearTimeout(feedbackTimer); feedbackTimer = null; }
+    state.feedbackPill = null;
+  }
+
+  function showFeedback(pill, autoHideMs) {
+    clearFeedback();
+    state.feedbackPill = pill;
+    renderFloatingSlot();
+    if (autoHideMs > 0) {
+      feedbackTimer = setTimeout(() => {
+        state.feedbackPill = null;
+        renderFloatingSlot();
+      }, autoHideMs);
+    }
+  }
+
+  function openSheet() {
+    state.sheetOpen = true;
+    backdropEl.classList.add('open');
+    sheetEl.classList.add('open');
+    renderSheet();
+  }
+
+  function closeSheet() {
+    state.sheetOpen = false;
+    backdropEl.classList.remove('open');
+    sheetEl.classList.remove('open');
+    if (sheetAutoCloseTimer) { clearTimeout(sheetAutoCloseTimer); sheetAutoCloseTimer = null; }
+  }
+
+  function markCardCopied(cardId) {
+    const item = state.items.find(i => i.id === cardId);
+    if (item) {
+      item.pendingCopy = false;
+      item.justCopied = true;
+      setTimeout(() => {
+        item.justCopied = false;
+        renderCards();
+      }, 1800);
+    }
+    showFeedback({
+      kind: 'copied_done',
+      title: '已复制到系统剪贴板',
+    }, 1700);
+    renderCards();
+  }
+
+  function startSendForItem(item, peerList) {
+    const txId = 'tx-' + (++idSeq);
+    const totalMb = item.sizeMb || 18.6;
+    const peers = peerList || [
+      { name: 'MacBook Pro', status: 'sending', pct: 0 },
+    ];
+    const tx = {
+      id: txId,
+      direction: 'send',
+      phase: 'active',
+      progress: 0,
+      title: item.title || item.text.slice(0, 26),
+      device: peers.length > 1 ? `${peers.length} 台设备` : peers[0].name,
+      route: peers.length > 1 ? '局域网' : '局域网',
+      totalMb,
+      speed: 14.8,
+      cardId: item.id,
+      peers,
+    };
+    state.transfers.unshift(tx);
+    renderAll();
+    driveTransfer(tx);
+  }
+
+  function driveTransfer(tx) {
+    const tick = setInterval(() => {
+      if (!state.transfers.includes(tx) || tx.phase !== 'active') {
+        clearInterval(tick);
+        return;
+      }
+      const step = tx.direction === 'receive' ? (5 + Math.random() * 7) : (6 + Math.random() * 8);
+      tx.progress = Math.min(100, tx.progress + step);
+      tx.speed = +(11.2 + Math.random() * 6.5).toFixed(1);
+
+      if (tx.peers && tx.peers.length > 1) {
+        tx.peers.forEach((p, idx) => {
+          const offset = idx === 0 ? 18 : idx === 1 ? 0 : -14;
+          const pPct = Math.max(0, Math.min(100, Math.round(tx.progress + offset)));
+          p.pct = pPct;
+          p.status = pPct >= 100 ? 'done' : pPct > 0 ? 'sending' : 'queued';
+        });
+      }
+
+      if (tx.progress >= 100) {
+        clearInterval(tick);
+        finishTransfer(tx);
+      } else {
+        renderAll();
+      }
+    }, 210);
+  }
+
+  function finishTransfer(tx) {
+    state.transfers = state.transfers.filter(t => t.id !== tx.id);
+
+    if (tx.direction === 'receive') {
+      // Morph placeholder into real history card!
+      state.items.forEach(i => { i.isLatest = false; });
+      const newCard = {
+        id: 'item-' + (++idSeq),
+        kind: tx.cardKind || 'file',
+        kindLabel: tx.cardKind === 'image' ? '图片' : '文件',
+        ext: tx.ext || 'PDF',
+        extColor: tx.extColor || '#007aff',
+        title: tx.title,
+        meta: `${tx.totalMb.toFixed(1)} MB · 来自 ${tx.device}`,
+        time: '刚刚',
+        isLatest: true,
+        autoCopiedBadge: state.autoCopy,
+        pendingCopy: !state.autoCopy,
+      };
+      state.items.unshift(newCard);
+
+      if (state.autoCopy) {
+        // Rule 1: Auto-copy ON -> pure informational toast, NO Copy button
+        showFeedback({
+          kind: 'auto_copied',
+          title: `已收到并自动复制 · ${tx.device}`,
+          sub: tx.title,
+        }, 2800);
+        setTimeout(() => {
+          newCard.autoCopiedBadge = false;
+          renderCards();
+        }, 3200);
+      } else {
+        // Rule 2: Auto-copy OFF -> show Copy button
+        showFeedback({
+          kind: 'manual_copy',
+          title: `收到新内容 · ${tx.device}`,
+          sub: tx.title,
+          cardId: newCard.id,
+        }, 0); // stays until copied or dismissed
+      }
+    } else {
+      // Send completed
+      showFeedback({
+        kind: 'auto_sent',
+        title: `已发送至 ${tx.device}`,
+        sub: tx.title,
+      }, 2400);
+    }
+
+    renderAll();
+
+    // If transfer sheet is open and nothing left, show brief done state then auto-close
+    if (state.sheetOpen && state.transfers.length === 0) {
+      if (sheetAutoCloseTimer) clearTimeout(sheetAutoCloseTimer);
+      sheetAutoCloseTimer = setTimeout(() => {
+        if (state.transfers.length === 0) closeSheet();
+      }, 1250);
+    }
+  }
+
+  function cancelTransfer(txId) {
+    state.transfers = state.transfers.filter(t => t.id !== txId);
+    renderAll();
+    if (state.sheetOpen && state.transfers.length === 0) {
+      setTimeout(() => { if (state.transfers.length === 0) closeSheet(); }, 600);
+    }
+  }
+
+  function retryTransfer(txId) {
+    const tx = state.transfers.find(t => t.id === txId);
+    if (!tx) return;
+    tx.phase = 'active';
+    tx.progress = 8;
+    tx.errorMsg = null;
+    renderAll();
+    driveTransfer(tx);
+  }
+
+  // ── Scenarios ──
+  function simulateReceiveLargeFile() {
+    scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+    const samples = [
+      { title: 'Q4_Design_Review.pdf', ext: 'PDF', extColor: '#ff3b30', totalMb: 24.6, device: 'MacBook Pro', cardKind: 'file' },
+      { title: 'Product_Hero_4K.png', ext: 'PNG', extColor: '#34c759', totalMb: 14.2, device: 'iPad Pro', cardKind: 'image' },
+      { title: 'Release_Assets.zip', ext: 'ZIP', extColor: '#af52de', totalMb: 38.4, device: 'Mac Studio', cardKind: 'file' },
+    ];
+    const pick = samples[idSeq % samples.length];
+    const tx = {
+      id: 'tx-' + (++idSeq),
+      direction: 'receive',
+      phase: 'active',
+      progress: 6,
+      title: pick.title,
+      ext: pick.ext,
+      extColor: pick.extColor,
+      cardKind: pick.cardKind,
+      device: pick.device,
+      route: '局域网',
+      totalMb: pick.totalMb,
+      speed: 13.4,
+    };
+    state.transfers.unshift(tx);
+    state.clipboardPrompt = null;
+    renderAll();
+    driveTransfer(tx);
+  }
+
+  function simulateReceiveQuickText() {
+    scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+    state.items.forEach(i => { i.isLatest = false; });
+    const texts = [
+      '验证码 849201，请在 5 分钟内完成登录。',
+      'https://github.com/uniclipboard/uniclipboard/pull/2891',
+      'ssh mark@100.64.0.12 -p 2222',
+    ];
+    const text = texts[idSeq % texts.length];
+    const card = {
+      id: 'item-' + (++idSeq),
+      kind: 'text',
+      kindLabel: '文本',
+      text,
+      time: '刚刚',
+      isLatest: true,
+      autoCopiedBadge: state.autoCopy,
+      pendingCopy: !state.autoCopy,
+    };
+    state.items.unshift(card);
+
+    if (state.autoCopy) {
+      showFeedback({
+        kind: 'auto_copied',
+        title: '已收到并自动复制 · MacBook Pro',
+        sub: text,
+      }, 2600);
+      setTimeout(() => { card.autoCopiedBadge = false; renderCards(); }, 3000);
+    } else {
+      showFeedback({
+        kind: 'manual_copy',
+        title: '收到新文本 · MacBook Pro',
+        sub: text,
+        cardId: card.id,
+      }, 0);
+    }
+    renderAll();
+  }
+
+  function simulateClipboardPrompt() {
+    clearFeedback();
+    state.clipboardPrompt = {
+      kind: 'text',
+      title: '检测到新剪贴板内容',
+      preview: '明天上午 10:00 同步 iOS 传输交互定稿',
+    };
+    renderFloatingSlot();
+  }
+
+  function handleReadClipboard() {
+    const prompt = state.clipboardPrompt;
+    state.clipboardPrompt = null;
+    state.items.forEach(i => { i.isLatest = false; });
+    const newCard = {
+      id: 'item-' + (++idSeq),
+      kind: 'text',
+      kindLabel: '文本',
+      text: prompt ? prompt.preview : '新的剪贴板文本内容',
+      time: '刚刚',
+      isLatest: true,
+    };
+    state.items.unshift(newCard);
+
+    if (state.autoSend) {
+      // Auto-send ON: instant text send -> crisp confirmation pill
+      showFeedback({
+        kind: 'auto_sent',
+        title: '已读取并自动发送 · MacBook Pro',
+        sub: newCard.text,
+      }, 2500);
+    } else {
+      // Auto-send OFF: saved locally -> optional quick Send action
+      showFeedback({
+        kind: 'saved_local',
+        title: '已存入本机历史',
+        sub: '未开启复制自动发送',
+        cardId: newCard.id,
+      }, 4500);
+    }
+    renderAll();
+  }
+
+  function simulateMultiTransfer() {
+    scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+    state.clipboardPrompt = null;
+
+    // 1. Incoming large file placeholder
+    const recvTx = {
+      id: 'tx-' + (++idSeq),
+      direction: 'receive',
+      phase: 'active',
+      progress: 12,
+      title: 'Keynote_2026_Final.key',
+      ext: 'KEY',
+      extColor: '#007aff',
+      cardKind: 'file',
+      device: 'MacBook Pro',
+      route: '局域网',
+      totalMb: 42.0,
+      speed: 16.4,
+    };
+
+    // 2. Outgoing multi-device send (attached to an existing or new card)
+    state.items.forEach(i => { i.isLatest = false; });
+    const sendCard = {
+      id: 'item-' + (++idSeq),
+      kind: 'file',
+      kindLabel: '文件',
+      ext: 'MOV',
+      extColor: '#ff9500',
+      title: 'ScreenRecording_iOS.mov',
+      meta: '28.5 MB',
+      sizeMb: 28.5,
+      time: '刚刚',
+      isLatest: true,
+    };
+    state.items.unshift(sendCard);
+
+    const sendTx = {
+      id: 'tx-' + (++idSeq),
+      direction: 'send',
+      phase: 'active',
+      progress: 18,
+      title: sendCard.title,
+      device: '3 台设备',
+      route: '局域网',
+      totalMb: 28.5,
+      speed: 15.2,
+      cardId: sendCard.id,
+      peers: [
+        { name: 'MacBook Pro', status: 'sending', pct: 36 },
+        { name: 'iPad Pro', status: 'sending', pct: 18 },
+        { name: 'Windows PC', status: 'queued', pct: 4 },
+      ],
+    };
+
+    state.transfers.unshift(sendTx, recvTx);
+    renderAll();
+    driveTransfer(recvTx);
+    driveTransfer(sendTx);
+  }
+
+  function simulateFailedTransfer() {
+    scrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+    const tx = {
+      id: 'tx-' + (++idSeq),
+      direction: 'receive',
+      phase: 'failed',
+      progress: 62,
+      title: 'Design_Archive_v3.zip',
+      ext: 'ZIP',
+      extColor: '#af52de',
+      cardKind: 'file',
+      device: 'MacBook Pro',
+      route: 'Relay',
+      totalMb: 54.0,
+      speed: 0,
+      errorMsg: '连接中断',
+    };
+    state.transfers.unshift(tx);
+    renderAll();
+  }
+
+  // ── Rendering ──
+  function renderAll() {
+    renderCards();
+    renderFloatingSlot();
+    renderDynamicIsland();
+    renderSheet();
+    renderMatrix();
+  }
+
+  function renderMatrix() {
+    const key = `${state.autoCopy ? 1 : 0}-${state.autoSend ? 1 : 0}`;
+    document.querySelectorAll('.matrix-cell').forEach(el => {
+      el.classList.toggle('active', el.dataset.cell === key);
+    });
+    document.getElementById('descAutoCopy').textContent = state.autoCopy
+      ? '收到后仅轻提示，不显复制按钮'
+      : '收到后显示「复制」按钮由你确认';
+    document.getElementById('descAutoSend').textContent = state.autoSend
+      ? '读取剪贴板后自动发出'
+      : '读取仅存本机，可手动点按发送';
+  }
+
+  function renderDynamicIsland() {
+    const active = state.transfers.filter(t => t.phase === 'active');
+    const failed = state.transfers.filter(t => t.phase === 'failed');
+
+    if (active.length > 0) {
+      const avg = Math.round(active.reduce((s, t) => s + t.progress, 0) / active.length);
+      const hasSend = active.some(t => t.direction === 'send');
+      const hasRecv = active.some(t => t.direction === 'receive');
+      const color = hasRecv && !hasSend ? '#30d158' : '#0a84ff';
+      const arrow = hasSend && hasRecv ? '⇅' : hasRecv ? '↓' : '↑';
+      diEl.classList.add('active');
+      diEl.innerHTML = `
+        <span class="di-left"><span class="di-dot" style="background:${color}"></span><span>${arrow} ${active.length > 1 ? active.length + ' 项' : (hasRecv ? '接收中' : '发送中')}</span></span>
+        <span class="di-pct" style="color:${color}">${avg}%</span>
+      `;
+      topDotEl.style.display = 'block';
+      topDotEl.style.background = color;
+    } else if (failed.length > 0) {
+      diEl.classList.add('active');
+      diEl.innerHTML = `
+        <span class="di-left"><span class="di-dot" style="background:#ff453a"></span><span>传输中断</span></span>
+        <span class="di-pct" style="color:#ff453a">重试</span>
+      `;
+      topDotEl.style.display = 'block';
+      topDotEl.style.background = '#ff453a';
+    } else {
+      diEl.classList.remove('active');
+      diEl.innerHTML = `<span style="opacity:0.01;font-size:10px;">•</span>`;
+      topDotEl.style.display = 'none';
+    }
+  }
+
+  function renderCards() {
+    cardsEl.className = state.layout === 'grid' ? 'cards-grid' : 'cards-list';
+    const html = [];
+
+    // 1. Incoming placeholder cards (position #1!)
+    const incomingTxs = state.transfers.filter(t => t.direction === 'receive');
+    for (const tx of incomingTxs) {
+      const pct = Math.round(tx.progress);
+      const transferred = ((tx.totalMb * tx.progress) / 100).toFixed(1);
+      const isFailed = tx.phase === 'failed';
+
+      if (state.layout === 'grid') {
+        html.push(`
+          <div class="clip-card ${isFailed ? 'failed-card' : 'placeholder-card'}" data-open-sheet="1">
+            <div class="card-progress-bg">
+              <div class="card-progress-fill ${isFailed ? 'failed' : 'recv'}" style="width:${pct}%"></div>
+            </div>
+            <div class="card-inner">
+              <div class="card-header">
+                <span class="card-kind" style="color:${isFailed ? 'var(--ios-red)' : 'var(--ios-green-text)'};font-weight:600;">
+                  ${isFailed ? '⚠ 接收中断' : '↓ 接收中'}
+                </span>
+                <button class="ph-cancel" data-cancel-tx="${tx.id}" title="取消">✕</button>
+              </div>
+              <div class="ph-center">
+                <div class="ph-pct ${isFailed ? 'failed' : 'recv'}">${isFailed ? (tx.errorMsg || '失败') : pct + '%'}</div>
+                <div class="ph-title">${tx.title}</div>
+                <div class="ph-meta">${isFailed ? `${transferred} / ${tx.totalMb} MB` : `${transferred} / ${tx.totalMb} MB · ${tx.speed} MB/s`}</div>
+              </div>
+              <div class="card-footer">
+                <span class="card-meta-text">来自 ${tx.device}</span>
+                ${isFailed ? `<button class="card-pill retry-btn" data-retry-tx="${tx.id}">重试</button>` : `<span class="card-meta-text">${tx.route}</span>`}
+              </div>
+            </div>
+          </div>
+        `);
+      } else {
+        html.push(`
+          <div class="clip-row ${isFailed ? 'failed-card' : 'placeholder-card'}" data-open-sheet="1">
+            <div class="card-progress-bg">
+              <div class="card-progress-fill ${isFailed ? 'failed' : 'recv'}" style="width:${pct}%"></div>
+            </div>
+            <div class="row-content">
+              <div class="row-icon" style="background:${isFailed ? 'rgba(255,59,48,0.16)' : 'rgba(52,199,89,0.16)'};color:${isFailed ? 'var(--ios-red)' : 'var(--ios-green-text)'}">
+                ${isFailed ? '!' : '↓'}
+              </div>
+              <div class="row-main">
+                <div class="row-title">${tx.title}</div>
+                <div class="row-sub">来自 ${tx.device} · ${transferred}/${tx.totalMb} MB${isFailed ? ' · ' + tx.errorMsg : ` · ${tx.speed} MB/s`}</div>
+              </div>
+              <div class="row-right">
+                ${isFailed
+                  ? `<button class="card-pill retry-btn" data-retry-tx="${tx.id}">重试</button>`
+                  : `<span class="row-pct" style="color:var(--ios-green-text)">${pct}%</span>`}
+                <button class="ph-cancel" data-cancel-tx="${tx.id}" title="取消">✕</button>
+              </div>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    // 2. Existing history items (with optional live send progress background!)
+    for (const item of state.items) {
+      const sendTx = state.transfers.find(t => t.direction === 'send' && t.cardId === item.id);
+      const pct = sendTx ? Math.round(sendTx.progress) : 0;
+
+      if (state.layout === 'grid') {
+        const isImg = item.kind === 'image';
+        let bodyHtml = '';
+        if (sendTx) {
+          const transferred = ((sendTx.totalMb * sendTx.progress) / 100).toFixed(1);
+          bodyHtml = `
+            <div class="ph-center">
+              <div class="ph-pct send">${pct}%</div>
+              <div class="ph-title">${item.title || item.text}</div>
+              <div class="ph-meta">${transferred} / ${sendTx.totalMb} MB · ${sendTx.speed} MB/s</div>
+            </div>
+          `;
+        } else if (item.kind === 'file') {
+          bodyHtml = `
+            <div class="paper-wrap">
+              <div class="paper-doc">
+                <span class="ext-chip" style="background:${item.extColor}">${item.ext}</span>
+                <span class="paper-name">${item.title}</span>
+              </div>
+            </div>
+          `;
+        } else if (isImg) {
+          bodyHtml = `<div style="flex:1;display:flex;align-items:center;justify-content:center;font-size:12px;opacity:0.85;">${item.title || '图片预览'}</div>`;
+        } else {
+          const cls = item.text.length <= 28 ? 'card-quote' : 'card-para';
+          bodyHtml = `<div class="${cls}">${item.text}</div>`;
+        }
+
+        let footerLeft = `<span class="card-meta-text">${item.meta || ''}</span>`;
+        if (sendTx) {
+          footerLeft = `<span class="card-meta-text" style="color:var(--ios-blue);font-weight:600;">↑ 发送至 ${sendTx.device}</span>`;
+        } else if (item.justCopied) {
+          footerLeft = `<span class="card-pill auto-copied">✓ 已复制</span>`;
+        } else if (item.autoCopiedBadge) {
+          footerLeft = `<span class="card-pill auto-copied">✓ 已自动复制</span>`;
+        } else if (item.pendingCopy) {
+          footerLeft = `<button class="card-pill copy-btn" data-copy-card="${item.id}">复制</button>`;
+        }
+
+        html.push(`
+          <div class="clip-card ${isImg && !sendTx ? 'image-card' : ''} ${sendTx ? 'sending-card' : ''}" ${sendTx ? 'data-open-sheet="1"' : ''}>
+            ${sendTx ? `<div class="card-progress-bg"><div class="card-progress-fill send" style="width:${pct}%"></div></div>` : ''}
+            <div class="card-inner">
+              <div class="card-header">
+                <span class="card-kind" ${sendTx ? 'style="color:var(--ios-blue);font-weight:600;"' : ''}>
+                  ${sendTx ? '↑ 发送中' : item.kindLabel}
+                </span>
+                ${sendTx
+                  ? `<button class="ph-cancel" data-cancel-tx="${sendTx.id}" title="取消">✕</button>`
+                  : `<span class="card-time">${item.time}</span>`}
+              </div>
+              ${bodyHtml}
+              <div class="card-footer">
+                ${footerLeft}
+                ${item.isLatest && !sendTx ? `<span class="latest-dot" ${isImg ? 'style="background:#fff"' : ''}></span>` : ''}
+              </div>
+            </div>
+          </div>
+        `);
+      } else {
+        const iconBg = sendTx
+          ? 'rgba(0,122,255,0.14)'
+          : item.kind === 'file' ? 'rgba(255,149,0,0.15)'
+          : item.kind === 'image' ? 'rgba(52,199,89,0.15)'
+          : 'rgba(0,122,255,0.12)';
+        const iconFg = sendTx
+          ? 'var(--ios-blue)'
+          : item.kind === 'file' ? '#ff9500'
+          : item.kind === 'image' ? 'var(--ios-green-text)'
+          : 'var(--ios-blue)';
+        const iconText = sendTx ? '↑' : item.kind === 'file' ? (item.ext || 'F') : item.kind === 'image' ? '图' : '文';
+
+        let rightHtml = `<span class="card-time">${item.time}</span>`;
+        if (sendTx) {
+          rightHtml = `<span class="row-pct" style="color:var(--ios-blue)">${pct}%</span><button class="ph-cancel" data-cancel-tx="${sendTx.id}">✕</button>`;
+        } else if (item.justCopied) {
+          rightHtml = `<span class="card-pill auto-copied">✓ 已复制</span>`;
+        } else if (item.autoCopiedBadge) {
+          rightHtml = `<span class="card-pill auto-copied">✓ 已自动复制</span>`;
+        } else if (item.pendingCopy) {
+          rightHtml = `<button class="card-pill copy-btn" data-copy-card="${item.id}">复制</button>`;
+        }
+
+        html.push(`
+          <div class="clip-row ${sendTx ? 'sending-card' : ''}" ${sendTx ? 'data-open-sheet="1"' : ''}>
+            ${sendTx ? `<div class="card-progress-bg"><div class="card-progress-fill send" style="width:${pct}%"></div></div>` : ''}
+            <div class="row-content">
+              <div class="row-icon" style="background:${iconBg};color:${iconFg};font-size:${iconText.length > 2 ? '10px' : '13px'}">${iconText}</div>
+              <div class="row-main">
+                <div class="row-title">${item.title || item.text}</div>
+                <div class="row-sub">${sendTx ? `发送至 ${sendTx.device} · ${sendTx.speed} MB/s` : (item.meta || item.kindLabel)}</div>
+              </div>
+              <div class="row-right">${rightHtml}</div>
+            </div>
+          </div>
+        `);
+      }
+    }
+
+    cardsEl.innerHTML = html.join('');
+  }
+
+  function renderFloatingSlot() {
+    // Priority 1: Active multi-transfer, active send, failed transfer, OR user scrolled down while receiving
+    const active = state.transfers.filter(t => t.phase === 'active');
+    const failed = state.transfers.filter(t => t.phase === 'failed');
+    const onlySingleVisibleReceive =
+      active.length === 1 &&
+      active[0].direction === 'receive' &&
+      failed.length === 0 &&
+      !state.scrolledDown;
+
+    // Notice the UX magic: if there's only 1 incoming file and the user is ALREADY looking at
+    // Placeholder Card #1 at the top of the screen, we DON'T spam a duplicate bottom progress toast!
+    // The bottom pill only appears for multi-transfers, sends, failures, or when scrolled down.
+    if ((active.length > 0 && !onlySingleVisibleReceive) || failed.length > 0) {
+      if (failed.length > 0 && active.length === 0) {
+        const f = failed[0];
+        floatingEl.innerHTML = `
+          <div class="glass-pill full" data-open-sheet="1" style="cursor:pointer;">
+            <div class="pill-icon-badge red">!</div>
+            <div class="pill-text">
+              <span class="pill-title">传输中断 · ${f.device}</span>
+              <span class="pill-sub">${f.title} · ${f.errorMsg || '请重试'}</span>
+            </div>
+            <button class="pill-cta danger" data-retry-tx="${f.id}">重试</button>
+          </div>
+        `;
+        return;
+      }
+
+      const avg = Math.round(active.reduce((s, t) => s + t.progress, 0) / active.length);
+      const hasSend = active.some(t => t.direction === 'send');
+      const hasRecv = active.some(t => t.direction === 'receive');
+      const badgeCls = hasRecv && !hasSend ? 'green' : 'blue';
+      const arrow = hasSend && hasRecv ? '⇅' : hasRecv ? '↓' : '↑';
+      const title = active.length > 1
+        ? `传输中 · ${active.length} 项任务`
+        : hasRecv
+          ? `正在接收 · ${active[0].device}`
+          : `正在发送 · ${active[0].device}`;
+      const sub = active.length > 1
+        ? `总进度 ${avg}% · 点按查看详情`
+        : `${active[0].title} · ${avg}%`;
+
+      floatingEl.innerHTML = `
+        <div class="glass-pill full" data-open-sheet="1" style="cursor:pointer;">
+          <div class="pill-icon-badge ${badgeCls}">${arrow}</div>
+          <div class="pill-text">
+            <span class="pill-title">${title}</span>
+            <span class="pill-sub">${sub}</span>
+          </div>
+          <span style="font-size:13px;font-weight:700;color:var(--ios-${badgeCls === 'green' ? 'green-text' : 'blue'});font-variant-numeric:tabular-nums;padding-right:6px;">${avg}%</span>
+        </div>
+      `;
+      return;
+    }
+
+    // Priority 2: iOS Clipboard Changed Prompt
+    if (state.clipboardPrompt) {
+      const ctaLabel = state.autoSend ? '读取并发送' : '读取';
+      const subLabel = state.autoSend ? '点按读取并自动同步至设备' : '点按读取并存入本机历史';
+      floatingEl.innerHTML = `
+        <div class="glass-pill full">
+          <div class="pill-icon-badge dark">⌘</div>
+          <div class="pill-text">
+            <span class="pill-title">${state.clipboardPrompt.title}</span>
+            <span class="pill-sub">${subLabel}</span>
+          </div>
+          <button class="pill-cta" id="btnReadClipboard">${ctaLabel}</button>
+          <button class="pill-close" id="btnDismissClipboard" aria-label="忽略">✕</button>
+        </div>
+      `;
+      return;
+    }
+
+    // Priority 3: Post-receive / Post-send Ephemeral Feedback Pill
+    if (state.feedbackPill) {
+      const fb = state.feedbackPill;
+      if (fb.kind === 'auto_copied') {
+        // Pure informational capsule — NO Copy button!
+        floatingEl.innerHTML = `
+          <div class="glass-pill compact">
+            <div class="pill-icon-badge sm green">✓</div>
+            <div class="pill-text">
+              <span class="pill-title">${fb.title}</span>
+            </div>
+          </div>
+        `;
+        return;
+      }
+      if (fb.kind === 'manual_copy') {
+        // Auto-copy OFF — Show Copy button!
+        floatingEl.innerHTML = `
+          <div class="glass-pill full">
+            <div class="pill-icon-badge green">↓</div>
+            <div class="pill-text">
+              <span class="pill-title">${fb.title}</span>
+              <span class="pill-sub">${fb.sub || ''}</span>
+            </div>
+            <button class="pill-cta" data-copy-card="${fb.cardId}">复制</button>
+            <button class="pill-close" id="btnDismissFeedback" aria-label="关闭">✕</button>
+          </div>
+        `;
+        return;
+      }
+      if (fb.kind === 'auto_sent') {
+        floatingEl.innerHTML = `
+          <div class="glass-pill compact">
+            <div class="pill-icon-badge sm blue">↑</div>
+            <div class="pill-text">
+              <span class="pill-title">${fb.title}</span>
+            </div>
+          </div>
+        `;
+        return;
+      }
+      if (fb.kind === 'saved_local') {
+        floatingEl.innerHTML = `
+          <div class="glass-pill full">
+            <div class="pill-icon-badge dark">✓</div>
+            <div class="pill-text">
+              <span class="pill-title">${fb.title}</span>
+              <span class="pill-sub">${fb.sub}</span>
+            </div>
+            <button class="pill-cta subtle" data-quick-send="${fb.cardId}">发送</button>
+            <button class="pill-close" id="btnDismissFeedback" aria-label="关闭">✕</button>
+          </div>
+        `;
+        return;
+      }
+      if (fb.kind === 'copied_done') {
+        floatingEl.innerHTML = `
+          <div class="glass-pill compact">
+            <div class="pill-icon-badge sm green">✓</div>
+            <div class="pill-text">
+              <span class="pill-title">${fb.title}</span>
+            </div>
+          </div>
+        `;
+        return;
+      }
+    }
+
+    floatingEl.innerHTML = '';
+  }
+
+  function renderSheet() {
+    sheetCountEl.textContent = String(state.transfers.length);
+    if (state.transfers.length === 0) {
+      sheetBodyEl.innerHTML = `
+        <div class="sheet-empty">
+          <div class="sheet-empty-icon">✓</div>
+          <div>当前没有传输中的任务</div>
+        </div>
+      `;
+      return;
+    }
+
+    sheetBodyEl.innerHTML = state.transfers.map(tx => {
+      const isSend = tx.direction === 'send';
+      const isFailed = tx.phase === 'failed';
+      const pct = Math.round(tx.progress);
+      const transferred = ((tx.totalMb * tx.progress) / 100).toFixed(1);
+      const fillCls = isFailed ? 'failed' : isSend ? 'send' : 'recv';
+      const badgeCls = isFailed ? 'failed' : isSend ? 'send' : 'recv';
+      const routeCls = tx.route === 'Relay' ? 'relay' : 'lan';
+
+      const peersHtml = (isSend && tx.peers && tx.peers.length > 1)
+        ? `<div class="peer-chips">${tx.peers.map(p => `
+            <span class="peer-chip ${p.status}">
+              ${p.name} ${p.status === 'done' ? '✓' : p.status === 'sending' ? p.pct + '%' : '等待'}
+            </span>
+          `).join('')}</div>`
+        : '';
+
+      return `
+        <div class="tx-row">
+          <div class="card-progress-bg">
+            <div class="card-progress-fill ${fillCls}" style="width:${pct}%"></div>
+          </div>
+          <div class="tx-row-inner">
+            <div class="tx-top">
+              <div class="tx-dir-badge ${badgeCls}">${isFailed ? '!' : isSend ? '↑' : '↓'}</div>
+              <div class="tx-info">
+                <div class="tx-title-row">
+                  <span class="tx-name">${tx.title}</span>
+                  <span class="tx-route ${routeCls}">${tx.route}</span>
+                </div>
+                <div class="tx-meta">
+                  ${isSend ? '发送至 ' : '来自 '}${tx.device} · ${transferred}/${tx.totalMb} MB${isFailed ? ' · ' + (tx.errorMsg || '失败') : ` · ${tx.speed} MB/s`}
+                </div>
+              </div>
+              <div class="tx-right">
+                ${isFailed
+                  ? `<button class="card-pill retry-btn" data-retry-tx="${tx.id}">重试</button>`
+                  : `<span class="tx-pct ${badgeCls}">${pct}%</span>`}
+                <button class="ph-cancel" data-cancel-tx="${tx.id}" title="取消">✕</button>
+              </div>
+            </div>
+            ${peersHtml}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  // ── Event Wiring ──
+  document.getElementById('toggleAutoCopy').addEventListener('click', (e) => {
+    state.autoCopy = !state.autoCopy;
+    e.currentTarget.classList.toggle('is-on', state.autoCopy);
+    e.currentTarget.setAttribute('aria-checked', String(state.autoCopy));
+    renderMatrix();
+  });
+
+  document.getElementById('toggleAutoSend').addEventListener('click', (e) => {
+    state.autoSend = !state.autoSend;
+    e.currentTarget.classList.toggle('is-on', state.autoSend);
+    e.currentTarget.setAttribute('aria-checked', String(state.autoSend));
+    renderMatrix();
+    renderFloatingSlot();
+  });
+
+  document.getElementById('themeSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    state.dark = btn.dataset.theme === 'dark';
+    screenEl.classList.toggle('dark', state.dark);
+    document.querySelectorAll('#themeSeg .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+  });
+
+  document.getElementById('layoutSeg').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    state.layout = btn.dataset.layout;
+    document.querySelectorAll('#layoutSeg .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+    renderCards();
+  });
+
+  document.getElementById('simRecvFile').addEventListener('click', simulateReceiveLargeFile);
+  document.getElementById('simRecvText').addEventListener('click', simulateReceiveQuickText);
+  document.getElementById('simClipboardPrompt').addEventListener('click', simulateClipboardPrompt);
+  document.getElementById('simMultiTransfer').addEventListener('click', simulateMultiTransfer);
+  document.getElementById('simFailed').addEventListener('click', simulateFailedTransfer);
+  document.getElementById('simOpenSheet').addEventListener('click', openSheet);
+
+  document.getElementById('topMoreBtn').addEventListener('click', openSheet);
+  document.getElementById('topAddBtn').addEventListener('click', () => {
+    // Quick manual send of top item
+    const target = state.items[0];
+    if (target) startSendForItem({ ...target, sizeMb: 12.4 }, [{ name: 'MacBook Pro', status: 'sending', pct: 0 }]);
+  });
+  diEl.addEventListener('click', () => {
+    if (state.transfers.length > 0) openSheet();
+  });
+
+  backdropEl.addEventListener('click', closeSheet);
+  document.getElementById('sheetCloseBtn').addEventListener('click', closeSheet);
+
+  scrollEl.addEventListener('scroll', () => {
+    const next = scrollEl.scrollTop > 110;
+    if (next !== state.scrolledDown) {
+      state.scrolledDown = next;
+      renderFloatingSlot();
+    }
+  });
+
+  // Delegated clicks inside iPhone screen
+  screenEl.addEventListener('click', (e) => {
+    const cancelBtn = e.target.closest('[data-cancel-tx]');
+    if (cancelBtn) {
+      e.stopPropagation();
+      cancelTransfer(cancelBtn.dataset.cancelTx);
+      return;
+    }
+
+    const retryBtn = e.target.closest('[data-retry-tx]');
+    if (retryBtn) {
+      e.stopPropagation();
+      retryTransfer(retryBtn.dataset.retryTx);
+      return;
+    }
+
+    const copyBtn = e.target.closest('[data-copy-card]');
+    if (copyBtn) {
+      e.stopPropagation();
+      markCardCopied(copyBtn.dataset.copyCard);
+      return;
+    }
+
+    const quickSendBtn = e.target.closest('[data-quick-send]');
+    if (quickSendBtn) {
+      e.stopPropagation();
+      const card = state.items.find(i => i.id === quickSendBtn.dataset.quickSend);
+      clearFeedback();
+      if (card) {
+        startSendForItem({ ...card, sizeMb: 6.4 }, [{ name: 'MacBook Pro', status: 'sending', pct: 0 }]);
+      }
+      return;
+    }
+
+    if (e.target.closest('#btnReadClipboard')) {
+      e.stopPropagation();
+      handleReadClipboard();
+      return;
+    }
+
+    if (e.target.closest('#btnDismissClipboard')) {
+      e.stopPropagation();
+      state.clipboardPrompt = null;
+      renderFloatingSlot();
+      return;
+    }
+
+    if (e.target.closest('#btnDismissFeedback')) {
+      e.stopPropagation();
+      clearFeedback();
+      renderFloatingSlot();
+      return;
+    }
+
+    if (e.target.closest('[data-open-sheet]')) {
+      openSheet();
+    }
+  });
+
+  // Initial render
+  renderAll();
+})();
+</script>
+</body>
+</html>

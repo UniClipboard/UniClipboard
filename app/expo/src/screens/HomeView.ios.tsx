@@ -15,12 +15,18 @@ import { HomeOverlays } from './HomeOverlays';
 import { HomeClipboardPrompt } from './ios/HomeClipboardPrompt';
 import { HomeSearchDock } from './ios/HomeSearchDock';
 import { HomeTransferDock } from './ios/HomeTransferDock';
+import { HomeTransferFeedbackPill } from './ios/HomeTransferFeedbackPill';
 import { getHomeHistoryCollection } from './ios/homeHistoryCollection';
 import { dismissHomeSearch, getHomeSearchSlots } from './ios/homeSearchSlots';
 import { HomeSearchFilterBar } from './ios/HomeSearchFilterBar';
 import { useHomeBaseItems } from './ios/useHomeBaseItems';
 import { useIosTransferSummary } from './ios/useIosTransferSummary';
 import { useSearchPullToDismiss } from './ios/useSearchPullToDismiss';
+import {
+  extractReceivingTransferId,
+  makeReceivingPlaceholderItem,
+} from '@/components/ios/ReceivingPlaceholderCard';
+import type { ClipboardItem } from '@/types/clipboard';
 import type { HomeViewProps } from './HomeView.types';
 
 /** 顶栏按钮行高度(玻璃胶囊 44pt) */
@@ -62,7 +68,11 @@ function clipboardPromptBottomOffset(safeBottom: number): number {
 export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestId = 0 }: HomeViewProps) {
   const clipboardHint = useEngineStore((state) => state.pendingClipboardHint);
   const dismissClipboardHint = useEngineStore((state) => state.dismissClipboardHint);
+  const autoSendEnabled = useEngineStore(
+    (state) => state.snapshot?.settings.value.sync.automatic ?? true
+  );
   const [readingClipboard, setReadingClipboard] = useState(false);
+  const [scrolledDown, setScrolledDown] = useState(false);
   const mountedRef = useRef(true);
   useEffect(() => () => {
     mountedRef.current = false;
@@ -78,7 +88,46 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
   const dismissSearch = useCallback(() => dismissHomeSearch(closeSearch), [closeSearch]);
   const pullToDismiss = useSearchPullToDismiss(c.isSearching, dismissSearch);
   const baseItems = useHomeBaseItems(c);
-  const transferSummary = useIosTransferSummary(c.theme.isDark);
+  const transferSummary = useIosTransferSummary(c.theme.isDark, {
+    scrolledDown,
+    hasInlinePlaceholder: c.historyLayout === 'grid',
+    onQuickSendItem: c.openSendTo,
+  });
+  const handleScrollOffsetChange = useCallback((y: number) => {
+    const next = y > 110;
+    setScrolledDown((prev) => (prev === next ? prev : next));
+  }, []);
+  const displayItems = useMemo(() => {
+    // 仅网格视图使用固定高度的就地占位卡；列表视图改由底部悬浮胶囊展示，避免行高变化引发列表跳动。
+    if (c.historyLayout !== 'grid' || transferSummary.receivingTransfers.length === 0) {
+      return baseItems;
+    }
+    const placeholders = transferSummary.receivingTransfers.map(makeReceivingPlaceholderItem);
+    // 置顶项始终排在最前（见 store.ts refreshHistory），占位卡插入首个非置顶位，
+    // 保证传输完成后真实卡片原地落位，不与置顶卡片交换位置。
+    const firstUnpinnedIndex = baseItems.findIndex((item) => !item.pinned);
+    if (firstUnpinnedIndex === -1) {
+      return [...baseItems, ...placeholders];
+    }
+    if (firstUnpinnedIndex === 0) {
+      return [...placeholders, ...baseItems];
+    }
+    return [
+      ...baseItems.slice(0, firstUnpinnedIndex),
+      ...placeholders,
+      ...baseItems.slice(firstUnpinnedIndex),
+    ];
+  }, [c.historyLayout, transferSummary.receivingTransfers, baseItems]);
+  const handleHomeItemPress = useCallback(
+    (item: ClipboardItem) => {
+      if (extractReceivingTransferId(item.profileHash)) {
+        c.setReceiveResultsOpen(true);
+        return;
+      }
+      c.handleItemPress(item);
+    },
+    [c.setReceiveResultsOpen, c.handleItemPress]
+  );
   // 搜索层的列表用自己的句柄;c.listRef 始终留给首页(新内容到来时滚回顶部)
   const searchListRef = useRef<AnimatedCardGridHandle>(null);
   const frozenHome = useRef<React.ReactElement | null>(null);
@@ -109,13 +158,28 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
   const handleReadDetectedClipboard = useCallback(() => {
     if (readingClipboard || !clipboardHint) return;
     setReadingClipboard(true);
-    void c.handleReadDetectedClipboard(clipboardHint.changeCount).finally(() => {
-      if (mountedRef.current) setReadingClipboard(false);
-    });
-  }, [c.handleReadDetectedClipboard, clipboardHint, readingClipboard]);
+    void c
+      .handleReadDetectedClipboard(clipboardHint.changeCount)
+      .then(() => {
+        if (!mountedRef.current) return;
+        const latest = useEngineStore.getState().records[0];
+        transferSummary.notifyLocalRead(autoSendEnabled, latest);
+      })
+      .finally(() => {
+        if (mountedRef.current) setReadingClipboard(false);
+      });
+  }, [
+    c.handleReadDetectedClipboard,
+    clipboardHint,
+    readingClipboard,
+    autoSendEnabled,
+    transferSummary.notifyLocalRead,
+  ]);
 
   const showTransferDock = transferSummary.dock != null && !immersive;
   const showClipboardPrompt = clipboardHint != null && !immersive;
+  const showFeedbackPill =
+    transferSummary.feedbackPill != null && !showTransferDock && !showClipboardPrompt && !immersive;
   const clipboardPromptLabel = readingClipboard
     ? c.t('history:media.clipboardReading')
     : clipboardHint?.hasStrings && !clipboardHint?.hasImages
@@ -123,14 +187,19 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
       : clipboardHint?.hasImages && !clipboardHint?.hasStrings
         ? c.t('history:media.clipboardChangedImage')
         : c.t('history:media.clipboardChanged');
+  const clipboardPromptSubtitle = autoSendEnabled
+    ? c.t('history:transfer.clipboardReadAndSendSub')
+    : c.t('history:transfer.clipboardReadLocalSub');
+  const clipboardReadActionLabel = autoSendEnabled
+    ? c.t('history:transfer.readAndSendAction')
+    : c.t('history:transfer.readAction');
 
   /**
-   * 方案 A：单一水平同轴悬浮槽（位于 iOS 26 标签栏正上方 12pt，高 54pt）。
-   * - 仅传输或仅剪贴板：全宽 54pt 液态玻璃胶囊；
-   * - 两者共存：左侧 flex:1 传输主胶囊 + 10pt 间距 + 右侧 54pt 圆形剪贴板读取钮（与底栏搜索圆钮垂直同轴）。
+   * 统一底部悬浮槽（位于 iOS 26 标签栏正上方 12pt）：
+   * 优先级：1. 活跃多任务/滚离顶部/失败传输胶囊 → 2. 剪贴板读取胶囊 → 3. 收发反馈轻胶囊（纯提示或手动复制/快捷发送）。
    */
   const renderFloatingDockStack = (bottomOffset: number) => {
-    if (!showTransferDock && !showClipboardPrompt) return null;
+    if (!showTransferDock && !showClipboardPrompt && !showFeedbackPill) return null;
     return (
       <View
         pointerEvents="box-none"
@@ -162,12 +231,18 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
             hint={clipboardHint}
             reading={readingClipboard}
             label={clipboardPromptLabel}
-            subtitle={c.t('history:media.clipboardChangedSubtitle')}
-            readActionLabel={c.t('history:transfer.readAction')}
+            subtitle={clipboardPromptSubtitle}
+            readActionLabel={clipboardReadActionLabel}
             dismissLabel={c.t('history:receiveQueue.dismiss')}
             theme={c.theme}
             onRead={handleReadDetectedClipboard}
             onDismiss={dismissClipboardHint}
+          />
+        ) : null}
+        {showFeedbackPill && transferSummary.feedbackPill ? (
+          <HomeTransferFeedbackPill
+            feedback={transferSummary.feedbackPill}
+            theme={c.theme}
           />
         ) : null}
       </View>
@@ -190,11 +265,11 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         onHistoryLayoutChange={mode === 'compact' ? c.setHistoryLayout : undefined}
         addActions={mode === 'compact' ? addActions : undefined}
         receiveResults={
-          c.receiveEntryCount > 0 || transferSummary.hasAnyTransferOrReceive
+          transferSummary.hasInFlightTransfers
             ? {
-                count: Math.max(c.receiveEntryCount, transferSummary.totalBadgeCount),
+                count: transferSummary.totalBadgeCount,
                 onOpen: () => c.setReceiveResultsOpen(true),
-                dotColor: transferSummary.dock?.dotColor,
+                dotColor: transferSummary.dock?.dotColor ?? (c.theme.isDark ? '#30D158' : '#34C759'),
               }
             : undefined
         }
@@ -219,11 +294,16 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
     const headerInset = c.historyLayout === 'grid' ? 20 : 4;
 
     const floatingClearance =
-      showTransferDock || showClipboardPrompt ? FLOATING_DOCK_CLEARANCE : 0;
+      showTransferDock || showClipboardPrompt || showFeedbackPill ? FLOATING_DOCK_CLEARANCE : 0;
 
     // 搜索期间首页沿用进入搜索前的那一帧,输入关键词、切换筛选都不再重渲染它
     if (!c.isSearching || !frozenHome.current) {
-      const home: HomeController = { ...c, items: baseItems, isSearching: false };
+      const home: HomeController = {
+        ...c,
+        items: displayItems,
+        isSearching: false,
+        handleItemPress: handleHomeItemPress,
+      };
       frozenHome.current = (
         <HomeCompactView
           c={home}
@@ -233,6 +313,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
           gridBottomPadding={tabBarClearance(c.insets.bottom) + floatingClearance}
           showAddActionsFab={false}
           renderOverlays={false}
+          onScrollOffsetChange={handleScrollOffsetChange}
           renderCollection={getHomeHistoryCollection(home)}
           topBar={home.isSelectMode ? (
             <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: c.insets.top }]}>

@@ -1,0 +1,40 @@
+appId: app.uniclipboard.shell
+name: "TX-07: Concurrent send + receive shows multi-task dock and sheet cancel flow"
+---
+# Precondition: a large receive AND a large send are both in-flight simultaneously
+- extendedWaitUntil:
+    visible:
+      id: history-receiving-placeholder
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "history-card-sending-.*"
+    timeout: 20000
+# Multi-task floating dock appears even at top of Home
+- extendedWaitUntil:
+    visible:
+      id: home-transfer-dock
+    timeout: 10000
+- takeScreenshot: tx07-concurrent-home
+# Open minimalist Transfer Sheet
+- tapOn:
+    id: home-transfer-dock
+- extendedWaitUntil:
+    visible:
+      id: transfer-sheet
+    timeout: 10000
+- assertVisible:
+    id: "transfer-sheet-row-.*"
+- assertNotVisible:
+    id: transfer-tab-all
+- takeScreenshot: tx07-concurrent-sheet
+# Cancel one active transfer in-place; remaining transfer finishes and auto-closes sheet
+- tapOn:
+    id: "transfer-sheet-cancel-.*"
+    index: 0
+- takeScreenshot: tx07-after-cancel-one
+- extendedWaitUntil:
+    notVisible:
+      id: transfer-sheet
+    timeout: 90000
+- takeScreenshot: tx07-concurrent-completed

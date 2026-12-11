@@ -211,6 +211,18 @@
     "liveRecvDetail": "Saving to history",
     "liveBothDetail": "Sending & receiving",
     "liveRetryHint": "Tap to retry",
-    "clipboardChipPrompt": "New clipboard detected · Tap to read"
+    "clipboardChipPrompt": "New clipboard detected · Tap to read",
+    "inFlightTitle": "Transferring",
+    "emptyInFlight": "No active transfers",
+    "autoCopiedBadge": "Auto-copied",
+    "autoCopiedPill": "Auto-copied · {{device}}",
+    "copiedToClipboard": "Copied to clipboard",
+    "autoSentPill": "Read & auto-sent",
+    "savedLocalTitle": "Saved to history",
+    "savedLocalSub": "Auto-send copied is off",
+    "quickSendAction": "Send",
+    "readAndSendAction": "Read & Send",
+    "clipboardReadAndSendSub": "Tap to read and sync to devices",
+    "clipboardReadLocalSub": "Tap to read and save locally"
   }
 }

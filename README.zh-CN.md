@@ -183,6 +183,20 @@ v2 设备不能和 v1 设备同步，所以请把所有设备都升级到 v2，�
   </tr>
 </table>
 
+<a id="sponsors"></a>
+
+## 赞助者
+
+<p align="center">
+  <a href="https://www.uniclipboard.app/sponsor" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://www.uniclipboard.app/api/sponsors.svg?theme=light" />
+      <img alt="Unic 赞助者" src="https://www.uniclipboard.app/api/sponsors.svg?theme=light" width="820" />
+    </picture>
+  </a>
+</p>
+
 ## 参与开发
 
 ```sh
@@ -191,6 +205,16 @@ go test -race ./...
 ```
 
 开始之前，请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [架构文档](docs/architecture/README.md)。编写插件请参考 [插件开发指南](plugins/README.md)。
+
+## Star 趋势
+
+<a href="https://star-history.com/#UniClipboard/UniClipboard&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
+    <img alt="GitHub 星标趋势图" src="https://api.star-history.com/svg?repos=UniClipboard/UniClipboard&type=Date" />
+  </picture>
+</a>
 
 ## 许可证
 

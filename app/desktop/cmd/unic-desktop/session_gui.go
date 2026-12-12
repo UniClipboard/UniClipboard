@@ -266,7 +266,6 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 	s.startupStarted = time.Now()
 	s.preparingShownAt = time.Time{}
 	s.skipPreparingHold = false
-	s.toasts.Dismiss("startup-error")
 	s.invalidate()
 	var request any = mode
 	if s.startup != nil {
@@ -572,12 +571,6 @@ func (s *desktopSession) startFailed() {
 	s.message = "无法启动应用。请检查数据目录和后台服务，然后重试。"
 	if s.setup != nil {
 		s.setup.EnterFailed(s.message)
-	} else {
-		lang := s.currentLanguage()
-		s.toasts.Error(i18n.Translate(lang, s.message), desktopkit.ToastOptions{
-			ID:       "startup-error",
-			Duration: desktopkit.ToastPersistent,
-		})
 	}
 	s.invalidate()
 }

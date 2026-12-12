@@ -374,6 +374,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	// Open the popup position select and pick "跟随输入框".
 	tt.Press(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2})
+	// Publish an unrelated config change while the position menu is open.
+	live.config.Config.Sync.Automatic = true
+	d.applyLive()
+	tt.Frame()
 	if err := tt.Click("跟随输入框"); err != nil {
 		t.Fatalf("select 跟随输入框 (posSel=%+v): %v", posSel.Bounds, err)
 	}
@@ -392,8 +396,15 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatal("sibling select pixels flickered during <120ms quick_panel_position save")
 	}
 
+	clickSwitch("向上弹出时反转布局")
 	close(saveGate)
 	waitFor("quick_panel_position config save completed", func() bool { return !live.busy && !live.loading })
+	mu.Lock()
+	savedAutomaticSync := curCfg.Sync.Automatic
+	mu.Unlock()
+	if !savedAutomaticSync {
+		t.Fatal("position save overwrote the refreshed automatic sync setting")
+	}
 
 	// 4. Settings > Quick Panel: toggling "向上弹出时反转布局" writes back in-place.
 	live.nextRefresh = time.Now().Add(time.Minute)
@@ -401,6 +412,9 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	flipSw, ok := tt.AccessByRole(ui.RoleSwitch, "向上弹出时反转布局")
 	if !ok {
 		t.Fatal("missing 向上弹出时反转布局 switch")
+	}
+	if !flipSw.Checked || saveCalls.Load() != 5 {
+		t.Fatalf("flip switch changed during the position save: checked=%v saves=%d", flipSw.Checked, saveCalls.Load())
 	}
 	tt.Press(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2})

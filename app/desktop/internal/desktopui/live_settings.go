@@ -20,7 +20,15 @@ import (
 // platforms that support following a text caret.
 var showQuickPanelPositionSetting = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
-func (d *viewState) liveSettingsContent(k desktopkit.Kit) {
+func (d *viewState) liveSettingsContent(k desktopkit.Kit, page string) {
+	if page == "quickPanel" {
+		d.quickPanelSettings(k)
+		return
+	}
+	ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.renderLiveSettingsContent(k, page) })
+}
+
+func (d *viewState) renderLiveSettingsContent(k desktopkit.Kit, page string) {
 	l := d.live
 	if !l.loaded {
 		k.Text(d.tr("正在读取设置…"), secondary)
@@ -32,7 +40,7 @@ func (d *viewState) liveSettingsContent(k desktopkit.Kit) {
 		d.saveLiveConfig(cfg)
 		d.publishView()
 	}
-	switch d.settings.Value {
+	switch page {
 	case "appearance":
 		d.liveAppearanceContent(k, &cfg, save)
 
@@ -56,9 +64,6 @@ func (d *viewState) liveSettingsContent(k desktopkit.Kit) {
 
 	case "shortcuts":
 		d.editShortcuts(k, &cfg, save)
-
-	case "quickPanel":
-		d.quickPanelSettings(k, &cfg, save)
 
 	case "notifications":
 		d.notificationSettingsContent(k, &cfg, save)
@@ -436,13 +441,34 @@ func (d *viewState) clearHistorySettingsRow(k desktopkit.Kit) {
 	}).Key("clear-history")
 }
 
-func (d *viewState) quickPanelSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
-	d.quickPanelShortcutSettings(k, cfg, save)
-	d.quickPanelPositionSettings(k, cfg, save)
-	d.floatingStackSettings(k, cfg, save)
-	d.actionCueSettings(k, cfg, save)
-	d.quickOpenSettings(k, cfg, save)
-	d.shortcutPermissionSettings(k)
+func (d *viewState) quickPanelSettings(k desktopkit.Kit) {
+	revision := d.viewRevision()
+	ui.DynamicOn(func() bool {
+		revision.Get()
+		return d.live.loaded
+	}, func(loaded bool) {
+		if !loaded {
+			k.Text(d.tr("正在读取设置…"), secondary)
+			return
+		}
+		render := func(body func(*config.Config, func())) {
+			ui.DynamicOn(revision.Get, func(_ uint64) {
+				cfg := d.live.config.Config
+				body(&cfg, func() {
+					d.saveLiveConfig(cfg)
+					d.publishView()
+				})
+			})
+		}
+		render(func(cfg *config.Config, save func()) { d.quickPanelShortcutSettings(k, cfg, save) })
+		d.quickPanelPositionSettings(k)
+		render(func(cfg *config.Config, save func()) {
+			d.floatingStackSettings(k, cfg, save)
+			d.actionCueSettings(k, cfg, save)
+			d.quickOpenSettings(k, cfg, save)
+			d.shortcutPermissionSettings(k)
+		})
+	})
 }
 
 func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
@@ -484,26 +510,43 @@ func (d *viewState) quickPanelShortcutSettings(k desktopkit.Kit, cfg *config.Con
 	})
 }
 
-func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit, cfg *config.Config, save func()) {
+func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit) {
+	if !showQuickPanelPositionSetting {
+		return
+	}
 	l := d.live
-	if showQuickPanelPositionSetting {
+	type positionView struct {
+		position                          string
+		flipAbove, writePending, disabled bool
+	}
+	// Keep the menu mounted when background updates do not change these controls.
+	ui.DynamicOn(func() positionView {
+		d.viewRevision().Get()
+		desktop := l.config.Config.Desktop
+		return positionView{
+			position:     desktop.QuickPanelPositionOrDefault(),
+			flipAbove:    desktop.QuickPanelFlipAboveOrDefault(),
+			writePending: l.busy,
+			disabled:     l.showBusy(),
+		}
+	}, func(state positionView) {
 		liveSettingsGroup(k, "quick-panel-position", d.tr("显示位置"), func() {
-			posValue := cfg.Desktop.QuickPanelPositionOrDefault()
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("弹出位置"),
 				Description: d.tr("选择快捷面板打开时的位置。选“跟随输入框”时，无法获取光标则锚定输入框下方或跟随鼠标。"),
 			}, nil, func() {
 				k.Select(desktopkit.SelectProps{
 					Label: d.tr("弹出位置"),
-					Value: settingsValue(posValue, func(next string) {
+					Value: settingsValue(state.position, func(next string) {
 						if l.busy {
 							return
 						}
-						posValue = next
-						cfg.Desktop.QuickPanelPosition = posValue
-						save()
+						cfg := l.config.Config
+						cfg.Desktop.QuickPanelPosition = next
+						d.saveLiveConfig(cfg)
+						d.publishView()
 					}),
-					Disabled: l.showBusy(),
+					Disabled: state.disabled,
 					Items: []desktopkit.SelectItem{
 						{Value: quickpanel.PositionCenter, Label: d.tr("屏幕中央")},
 						{Value: quickpanel.PositionCursor, Label: d.tr("跟随鼠标")},
@@ -511,23 +554,22 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit, cfg *config.Con
 					},
 				})
 			}).Key("quick-panel-position")
-			flipAboveOn := cfg.Desktop.QuickPanelFlipAboveOrDefault()
 			k.SettingsRow(desktopkit.SettingsRowProps{
 				Label:       d.tr("向上弹出时反转布局"),
 				Description: d.tr("跟随鼠标或输入框在屏幕下方向上弹出时，将搜索框与最新条目贴近光标，列表由下往上排列。"),
 			}, nil, func() {
-				k.Switch(settingsValue(flipAboveOn, func(next bool) {
+				k.Switch(settingsValue(state.flipAbove, func(next bool) {
 					if l.busy {
 						return
 					}
-					flipAboveOn = next
-					v := flipAboveOn
-					cfg.Desktop.QuickPanelFlipAbove = &v
-					save()
-				}), desktopkit.SwitchProps{Label: d.tr("向上弹出时反转布局"), Disabled: l.showBusy()}).Key("quick-panel-flip-above-switch")
+					cfg := l.config.Config
+					cfg.Desktop.QuickPanelFlipAbove = &next
+					d.saveLiveConfig(cfg)
+					d.publishView()
+				}), desktopkit.SwitchProps{Label: d.tr("向上弹出时反转布局"), Disabled: state.disabled}).Key("quick-panel-flip-above-switch")
 			}).Key("quick-panel-flip-above")
 		})
-	}
+	})
 }
 
 func (d *viewState) floatingStackSettings(k desktopkit.Kit, cfg *config.Config, save func()) {

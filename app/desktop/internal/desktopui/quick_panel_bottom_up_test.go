@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
 func TestQuickPanelBottomUpLayoutNavigationAndAnchors(t *testing.T) {
@@ -143,8 +145,11 @@ func TestQuickPanelBottomUpFallbackAnchorAndStableSatellite(t *testing.T) {
 
 func TestQuickPanelBottomUpOverflowInitialScrollShowsNewestItems(t *testing.T) {
 	p, _ := newFixtureQuickWithClipboard(t, "dark", "history")
+	// Stop background fixture sync so synthetic overflow rows are never overwritten by async refreshes.
+	p.live.d.live.cancel()
 	p.bottomUp = true
 	// Simulate opening empty while async loadHistory is in-flight.
+	p.live.d.entries = nil
 	p.rows = nil
 	p.entries = nil
 	p.revealSelection = false
@@ -152,37 +157,34 @@ func TestQuickPanelBottomUpOverflowInitialScrollShowsNewestItems(t *testing.T) {
 	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: true})
 	tt.Frame()
 
-	// Populate 30 items (overflowing the ~284px list viewport) and trigger reveal
-	// just like live_quick.go does when first-page results arrive.
-	items := make([]qpEntry, 30)
-	for i := range items {
-		items[i] = qpEntry{
+	// Populate 30 items (overflowing the ~284px list viewport) through live.poll
+	// so the real empty->populated revealSelection path in live_quick.go is exercised.
+	entries := make([]entry, 30)
+	for i := range entries {
+		entries[i] = entry{
 			id:     "overflow-" + string(rune('a'+i/26)) + string(rune('a'+i%26)),
 			title:  "条目 " + string(rune('A'+i%26)) + "-" + string(rune('0'+i/10)) + string(rune('0'+i%10)),
 			text:   "body",
-			kind:   "文本",
-			source: "本机",
-			age:    "刚刚",
+			kind:   desktopkit.KindText,
+			source: "local",
 		}
 	}
-	p.entries = items
-	p.rows = items
-	p.selected = 0
-	p.revealSelection = true
+	p.live.d.entries = entries
+	p.live.seen = 0
 	p.keyboard = false // Even if pointer touched the panel before history arrived, newest item must still be revealed.
-	p.update()
+	p.live.poll(p)
 
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
 
-	newest, ok := tt.AccessByRole(ui.RoleButton, "历史："+items[0].title)
+	newest, ok := tt.AccessByRole(ui.RoleButton, "历史："+entries[0].title)
 	if !ok {
-		t.Fatalf("missing newest item %q", items[0].title)
+		t.Fatalf("missing newest item %q", entries[0].title)
 	}
-	oldest, ok := tt.AccessByRole(ui.RoleButton, "历史："+items[len(items)-1].title)
+	oldest, ok := tt.AccessByRole(ui.RoleButton, "历史："+entries[len(entries)-1].title)
 	if !ok {
-		t.Fatalf("missing oldest item %q", items[len(items)-1].title)
+		t.Fatalf("missing oldest item %q", entries[len(entries)-1].title)
 	}
 	if p.listViewport.H <= 0 {
 		t.Fatalf("expected non-empty listViewport, got %+v", p.listViewport)

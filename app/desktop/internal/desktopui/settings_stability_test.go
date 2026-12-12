@@ -343,13 +343,15 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatal("检查更新 button pixels flickered during <120ms plugin toggle")
 	}
 	close(saveGate)
-	waitFor("plugin config save completed", func() bool { return !live.busy })
+	waitFor("plugin config save completed", func() bool { return !live.busy && !live.loading })
 
 	// 3. Settings > Quick Panel: changing "弹出位置" writes back in-place without flickering sibling controls.
 	prevShowPos := showQuickPanelPositionSetting
 	showQuickPanelPositionSetting = true
 	defer func() { showQuickPanelPositionSetting = prevShowPos }()
 
+	// Defer periodic background refreshes while interacting with the transient Select popup.
+	live.nextRefresh = time.Now().Add(time.Minute)
 	d.page = "settings"
 	d.settings.Value = "quickPanel"
 	d.publishView()
@@ -373,7 +375,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: posSel.Bounds.X + posSel.Bounds.W/2, Y: posSel.Bounds.Y + posSel.Bounds.H/2})
 	if err := tt.Click("跟随输入框"); err != nil {
-		t.Fatalf("select 跟随输入框: %v", err)
+		t.Fatalf("select 跟随输入框 (posSel=%+v): %v", posSel.Bounds, err)
 	}
 	live.busySince = time.Now().Add(5 * time.Second)
 	tt.Advance(300 * time.Millisecond)
@@ -391,9 +393,10 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	close(saveGate)
-	waitFor("quick_panel_position config save completed", func() bool { return !live.busy })
+	waitFor("quick_panel_position config save completed", func() bool { return !live.busy && !live.loading })
 
 	// 4. Settings > Quick Panel: toggling "向上弹出时反转布局" writes back in-place.
+	live.nextRefresh = time.Now().Add(time.Minute)
 	tt.Frame()
 	flipSw, ok := tt.AccessByRole(ui.RoleSwitch, "向上弹出时反转布局")
 	if !ok {
@@ -402,7 +405,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Press(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2}, 0)
 	tt.Release(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2})
 	if live.config.Config.Desktop.QuickPanelFlipAbove == nil || live.config.Config.Desktop.QuickPanelFlipAboveOrDefault() {
-		t.Fatalf("quick_panel_flip_above not written back in-place: got %v", live.config.Config.Desktop.QuickPanelFlipAboveOrDefault())
+		t.Fatalf("quick_panel_flip_above not written back in-place (flipSw=%+v): got %v", flipSw.Bounds, live.config.Config.Desktop.QuickPanelFlipAboveOrDefault())
 	}
-	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy })
+	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy && !live.loading })
 }

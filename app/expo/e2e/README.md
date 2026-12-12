@@ -98,8 +98,8 @@ with a real peer to verify delivery and recovery after a failed send.
 
 Leave the demo override unset for `live`, `v1` and `migration`.
 Use `--suite native` to run all three suites with one installed build.
-On iOS, the controller builds, installs and starts the clipboard fixture before
-the UI driver brings it forward to use its controls.
+On iOS, the controller builds and installs the clipboard fixture. The fixture flow
+starts it with `simctl` and checks the simulator pasteboard before returning to Unic.
 Use [`--suite v1`](../../../e2e/mobile/README.md) for encrypted vault migration,
 partial recovery and clean installation. Use `--suite migration` for SQLite.
 Use `--suite live` with an Engine-enabled Release build to exercise fresh
@@ -111,8 +111,7 @@ The flow expects the Unic tile in the second share slot. Verify its position
 when changing the simulator model or runtime. The harness builds and
 installs a separate clipboard fixture app on the selected simulator. The
 fixture clears the clipboard before Setup and migration and writes distinct
-synthetic values for the history flow. The flow selects a fixture action
-for each write. With Auto-push off, the flow requests paste access and selects
+synthetic values for the history flow. With Auto-push off, the flow requests paste access and selects
 Allow under Paste from Other Apps in the disposable simulator's Settings. It
 checks that granting access leaves history empty. It then checks that
 Home offers a read action and adds the next value to history after a tap. With

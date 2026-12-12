@@ -1,15 +1,36 @@
+import { execFileSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
+import { clipboard as clipboardBundleId, inspectDevice } from "../../../../e2e/mobile/device.mjs";
+
 export const fixture = true;
 export const only = "ios";
 export const title = "ios-clipboard-fixture";
 
+const samples = new Map([
+  ["clipboard-fixture-clear", ""],
+  ["clipboard-fixture-permission", "Unic Mobile Permission E2E"],
+  ["clipboard-fixture-confirmed", "Unic Mobile Confirmed E2E"],
+  ["clipboard-fixture-automatic", "Unic Mobile E2E"],
+]);
+
 export default async function clipboard(ctx, action = ctx.param("CLIPBOARD_FIXTURE_ACTION")) {
-  const { device, expect, id, text } = ctx;
-  // Reuse the running fixture instead of asking XCTest to terminate it.
-  await device.openApp("app.uniclipboard.e2e.clipboard", { launchArguments: { clipboardControls: "YES" } });
-  // XCTest exposes the UIButton title as a child covering the button.
-  const button = id(action);
-  await expect(button).toBeVisible();
-  const { width, height } = await button.boundingBox();
-  await button.tap({ position: { x: Math.floor(width / 2), y: Math.floor(height / 2) } });
-  await expect(text(/Clipboard fixture updated/)).toBeVisible();
+  const { deviceId } = ctx.device.unstable_raw;
+  const sample = samples.get(action);
+  if (sample === undefined) throw new Error("Unknown iOS clipboard fixture action");
+  inspectDevice("ios", deviceId);
+  const io = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
+  try {
+    const args = sample ? ["-clipboardText", sample] : [];
+    execFileSync("xcrun", [
+      "simctl", "launch", "--terminate-running-process", deviceId, clipboardBundleId, ...args,
+    ], { ...io, timeout: 20000 });
+    const deadline = Date.now() + 15000;
+    do {
+      if (execFileSync("xcrun", ["simctl", "pbpaste", deviceId], { ...io, timeout: 3000 }) === sample) return;
+      await delay(200);
+    } while (Date.now() < deadline);
+  } catch {
+    throw new Error("Could not launch or read back the iOS clipboard fixture");
+  }
+  throw new Error("The iOS clipboard fixture did not publish the expected sample");
 }

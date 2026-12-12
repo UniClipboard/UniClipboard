@@ -397,7 +397,9 @@ internal class ShizukuClipboardController(
       }
       notifiedUnavailable = false
       val service = ensureConnectedInternal()
-      if (service != null) {
+      // A lifecycle reconciliation can run after another app has already copied.
+      // Keep that copy eligible for the next poll during an active monitor session.
+      if (!wasMonitoring) {
         seedBaselineFromService(service)
       }
       reconcilePollLoop(immediate = false)

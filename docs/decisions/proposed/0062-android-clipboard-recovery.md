@@ -1,0 +1,84 @@
+# 0062 · Android clipboard recovery after an empty or unreadable clipboard
+
+- Status: Proposed for discussion
+- Date: 2026-12-12
+
+## Observation and reproduction
+
+On a Galaxy S24 Ultra running Android 17, Windows received five
+`remote_received` acknowledgements from Unic Android 3.6.0 build 240 after
+a phone reboot. Shizuku was running and the phone was unlocked. Android's
+system clipboard remained empty. A further transfer reproduced the failure.
+Copying locally, opening Unic, returning to the previous app and copying
+again on Windows restored paste. This sequence does not isolate which step
+was necessary.
+
+To reproduce, enable automatic text application and Shizuku background
+access on a paired test phone. Verify an ordinary transfer with Unic in
+the background. Clear the primary clip with a fixture while unlocked.
+Copy a unique marker on Windows. Check the sender's receipt and paste into
+an unrelated Android editor before opening Unic to check history. Repeat
+after reboot and with delivery during lock.
+
+## Failure path
+
+In build 243, `ClipboardUserService.getPrimaryClipVersion` returns null
+when Android returns no clip. An empty clipboard, a locked device and a
+denied read can all look this way. The automatic guard in
+`UnicEngineHost.applyReceivedToClipboard` requires a known matching
+version. It can report a deferred result. The foreground and background
+selectors only consider available receipts, so unlocking alone does not
+retry that item. The exact deferral reason on the affected phone was
+not recorded.
+
+The [Android host](../../architecture/overview.md#expo-mobile-client-and-in-process-engine)
+owns this decision. Keep the [Engine apply contract](../../contracts/engine-contract.md#82-应用流程)
+and reconnect eligibility unchanged. Acknowledging delivery cannot prove
+that Android wrote the clipboard. [PR #3096](https://github.com/UniClipboard/UniClipboard/pull/3096)
+addresses capture across app switches in the other direction.
+
+## Options and recommendation
+
+1. **Keep ambiguous reads manual.** This protects newer local content but
+   can require manual action after Android clears the clipboard.
+2. **Test a verified empty observation for fresh text first.** Require
+   an unlocked interactive device, current authorization and independent
+   evidence that reading is possible. A false `hasPrimaryClip()` alone
+   cannot establish access. Record an empty observation before delivery.
+   Never use a non-empty clip first seen at write time to authorize its
+   own replacement. Recheck the version immediately before writing and
+   verify ownership on read-back. A competing copy between the check
+   and the write remains possible.
+3. **Evaluate an unlock retry separately.** Keep at most one eligible
+   text receipt in memory, only for a known temporary lock. Require a
+   pre-lock checkpoint, unchanged observation epoch, sequence and content,
+   current policy and a fresh automatic apply ticket. Drop the retry on
+   a local copy or clear, expiry, supersession, sharing, restart, loss of
+   access or an observation gap. Empty snapshots on both sides of a gap
+   cannot exclude a copy followed by a clear. Never replay the deferred
+   queue.
+
+Try option 2 on one supported route. If that route cannot distinguish
+empty from denied, retain option 1. A listener experiment could reduce
+idle polling but adds Binder lifecycle, fallback and OEM compatibility
+risks. It can be evaluated independently.
+
+## Evidence before enabling recovery
+
+A separate prototype using build 240's Engine and a modified Android host
+applied synthetic text to an empty clipboard and applied a locked receipt
+after unlock on one phone. It bundled several changes. It did not establish
+safe conflict handling or support across devices.
+
+- Verify actual paste after an explicit clear, natural expiry and same-text
+  recopy. Check that no item echoes back to the sender.
+- Test denied reads, revoked permission, Shizuku death, cold start without
+  a checkpoint and expired or superseded receipts. Expect no overwrite.
+- Race a local copy and a clear against delivery and unlock. Include two
+  senders, sharing and policy changes. An ambiguous read-back must never
+  advance the applied baseline.
+- Repeat on stock Android and an OEM build. Use synthetic markers and
+  record only outcomes, without clipboard contents or device identifiers.
+
+Which supported Android access routes, if any, can prove that an empty
+clipboard is readable? That is the decision needed before implementation.

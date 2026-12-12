@@ -103,9 +103,9 @@
           },
           "shizuku": {
             "title": "Shizuku",
-            "summary": "Smoothest, with no overlay at all.",
+            "summary": "Polls the clipboard without an overlay.",
             "tag1": "Shizuku running",
-            "tag2": "Event-driven",
+            "tag2": "Adaptive polling",
             "bestFor": "People who already use Shizuku",
             "tradeoff": "Shizuku usually needs a restart after each reboot",
             "setup": "Install and start Shizuku, then grant access"

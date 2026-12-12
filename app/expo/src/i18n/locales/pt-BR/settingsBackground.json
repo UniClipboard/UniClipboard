@@ -103,9 +103,9 @@
           },
           "shizuku": {
             "title": "Shizuku",
-            "summary": "O mais fluido, sem sobreposição.",
+            "summary": "Verifica periodicamente a área de transferência sem sobreposição.",
             "tag1": "Shizuku em execução",
-            "tag2": "Por eventos",
+            "tag2": "Verificação adaptativa",
             "bestFor": "Quem já usa o Shizuku",
             "tradeoff": "O Shizuku geralmente precisa ser reiniciado após cada reinicialização",
             "setup": "Instale e inicie o Shizuku e depois conceda acesso"

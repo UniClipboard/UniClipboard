@@ -2,18 +2,17 @@
 # Mode: native
 # Purpose: Verify independent GUI, quick-panel, tray and service processes through native windows with an isolated directory clipboard.
 # Steps:
-#   Record role identities; request the panel through tray IPC; copy real service history through the native panel; close the GUI process; reopen it through tray IPC and inspect the new process and window.
+#   Verify Quick Panel is absent at startup; request it through tray IPC; copy real service history through the native panel; close the GUI process; reopen it through tray IPC and inspect the new process and window.
 # Expected:
-#   Every role has a distinct PID; panel Copy writes exact directory-board bytes; standby has no windows while the PID survives; reopening renders fresh history and satellite; GUI close terminates its process; tray and service remain; tray IPC creates a new native GUI process with retained history.
+#   The first explicit opening starts Quick Panel; every role has a distinct PID; panel Copy writes exact directory-board bytes; standby has no windows while the PID survives; reopening renders fresh history and satellite; GUI close terminates its process; tray and service remain; tray IPC creates a new native GUI process with retained history.
 # Forbidden:
 #   System clipboard access, physical input, native tray-click claims, global shortcut claims, hidden resident GUI, shared role PIDs, missing screenshots or missing continuous sampled-window recording.
 
 start
 submit native-role-content 'Desktop independent native process copy'
 ui-wait listItem 'Desktop independent native process copy'
-role-checkpoint started
+role-checkpoint started panel-absent
 screenshot main-started
-role-panel-hidden
 role-open-panel
 ui-wait button '历史：Desktop independent native process copy'
 ui-set textField '搜索快捷面板' 'independent native'

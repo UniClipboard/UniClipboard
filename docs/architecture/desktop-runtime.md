@@ -84,9 +84,13 @@ Startup, recovery, and delayed loading indicators use deadlines.
 The workspace border draws the two straight edges as rectangles and rasterizes
 only the rounded corner. An unchanged device snapshot preserves the device
 identities used by the History action dock, including on scheduled recovery.
-The Devices list and details read sync compatibility from the local service.
-They show a directional update reminder alongside the connection state. A
-cached reminder includes when the local Engine accepted the peer report.
+Desktop reads sync compatibility from the local service. The Devices
+navigation indicator gives pending approvals priority over update reminders.
+Affected device rows show an update badge beside the connection indicator.
+The device header shows which device needs an update in an inline pill. Its
+popover displays the report acceptance time for cached guidance and offers to
+recheck the peer or check for a local update. The badges and popover preserve
+the height of the device rows and header.
 On macOS, the main window returns unused Go heap pages when no detail reads
 remain, ten seconds have passed since the last History paint or image preview
 read, and the backed heap reaches 32 MiB. The existing wake scheduler handles

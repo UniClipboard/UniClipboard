@@ -1,7 +1,7 @@
 export const title = "Live Engine devices and diagnostics";
 
 export default async function run(ctx) {
-  const { app, device, screen, expect, platform, id, text, tapSwitch, settle } = ctx;
+  const { app, device, screen, expect, platform, id, text, tapSwitch } = ctx;
   if (platform === "ios") {
     await device.closeApp();
     await app.restart();
@@ -55,9 +55,9 @@ export default async function run(ctx) {
   await app.screenshot("live-diagnostics");
   if (platform === "ios") {
     await id("diagnostics-export").tap();
-    await expect(text(/^Unic$/)).toBeVisible({ timeout: 30000 });
-    await settle(3000);
-    await screen.tapAt({ x: "39%", y: "75%" });
+    const shareToUnic = text(/^Unic$/);
+    await expect(shareToUnic).toBeVisible({ timeout: 30000 });
+    await shareToUnic.tap();
     await expect(id("send-close")).toBeVisible({ timeout: 20000 });
     await expect(text(/^unic-diagnostics-.*\.zip$/)).toBeVisible();
     await app.screenshot("live-diagnostics-send-to");

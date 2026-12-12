@@ -9,7 +9,6 @@
 #   Copy updates recent use for PNG and JPEG file records. The next unchanged revision probe keeps the preview and does not reload history.
 #   Send To and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the action dock or other device rows. The transfer inspector cancels only the admitted request.
 #   Send To keeps the device picker available during Retry and blocks new sends. Successful Retry shows remote receipt and restores the device options without moving the action dock.
-#   Audit Log exports the selected trace as CSV. Cancel preserves the records. Confirmed clear shows the receipt. The receipt and retention survive restart.
 # Forbidden:
 #   A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 

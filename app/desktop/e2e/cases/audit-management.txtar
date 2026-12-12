@@ -1,0 +1,14 @@
+# Case: Desktop Audit Log management
+# Mode: process
+# Purpose: Verify Audit Log export, retention, clear confirmation, and receipt persistence through a real service.
+# Steps:
+#   Start an isolated service and submit a synthetic clipboard entry.
+#   Export the selected trace, set retention, cancel clear, and then confirm clear through the Desktop view.
+#   Restart the service and read the clear receipt and retention from the same profile.
+# Expected:
+#   The CSV contains the selected trace and its step details. Cancel preserves the trace.
+#   Confirmed clear replaces the trace with its receipt. The receipt and seven-day retention survive restart.
+# Forbidden:
+#   A missing receipt, skipping any action, or labeling software rendering as native acceptance.
+
+acceptance desktopui audit-management

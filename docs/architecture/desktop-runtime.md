@@ -493,6 +493,10 @@ General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notif
 (`cloud`, `sync`, `storage`, `plugins`), and Diagnostics & System (`diagnostics`,
 `about`), removing unimplemented placeholder categories from the navigation.
 
+Settings > Quick Panel keeps the position menu open through background refreshes
+when the position controls are unchanged. Applying a position change uses the
+latest configuration snapshot to preserve unrelated settings.
+
 Settings > Cloud and Settings > Sync > Hybrid Relay separate managed Cloud sign-in
 from self-hosted relay keys: when `sync.relay.url` is empty (official hosted relay),
 the UI hides the `sync.relay.access_key` input, replacement/clear buttons, and any

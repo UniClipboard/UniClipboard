@@ -172,7 +172,7 @@ func (d *viewState) settingsWorkspace(k desktopkit.Kit) workspaceView {
 							d.generalSettings(k)
 							return
 						}
-						ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.liveSettingsContent(k) })
+						d.liveSettingsContent(k, page)
 					}).Key(page)
 				})
 			})

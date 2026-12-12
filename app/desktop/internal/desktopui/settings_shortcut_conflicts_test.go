@@ -68,7 +68,10 @@ func TestGlobalShortcutConflictShownInShortcutsNotQuickPanel(t *testing.T) {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 
 			k.SettingsContent(desktopkit.SettingsContentProps{Label: d.tr("设置")}, func() {
-				ui.DynamicOn(d.viewRevision().Get, func(_ uint64) { d.liveSettingsContent(k) })
+				ui.DynamicOn(func() string {
+					d.viewRevision().Get()
+					return d.settings.Value
+				}, func(page string) { d.liveSettingsContent(k, page) })
 			})
 		})
 	}, 960, 820, ui.TesterOptions{Dark: false})

@@ -373,11 +373,14 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	}
 	tt.MoveTo(ui.Point{X: 500, Y: 400})
 	d.devices[2].bindings = nil
+	// Publish the fixture change through the retained sidebar's view revision.
+	d.publishView()
 	tt.Frame()
 	if updated := deviceRow("Laptop", "macOS", "离线"); updated != laptop {
 		t.Errorf("status change moved the device row: before=%+v after=%+v", laptop, updated)
 	}
 	d.devices[2].bindings = []deviceBinding{connecting}
+	d.publishView()
 	if err := tt.Click("Laptop"); err != nil || d.source != "mac" {
 		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.source)
 	}

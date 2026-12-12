@@ -57,7 +57,7 @@ Open any linked `cases/<id>.txtar` file for full steps, expected/forbidden asser
 | [search-badge-delete](cases/search-badge-delete.txtar) | view | isolated | Whole-condition deletion and usable query width with multiple search badges. |
 | [search-contract](cases/search-contract.txtar) | process | isolated | Literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites. |
 | [search-disclosure-reduced-motion](cases/search-disclosure-reduced-motion.txtar) | view | isolated | Toolbar search disclosure with Reduce Motion enabled. |
-| [search-disclosure](cases/search-disclosure.txtar) | view | isolated | Animated toolbar search expansion, collapse, filtering and keyboard dismissal. |
+| [search-disclosure](cases/search-disclosure.txtar) | view | isolated | Verify toolbar search focus, filtering and keyboard dismissal. |
 | [send-device-menu](cases/send-device-menu.txtar) | view | isolated | Send-menu device projection, disabled targets and selected-device dispatch. |
 | [settings-appearance](cases/settings-appearance.txtar) | process | isolated | Verify appearance defaults, saves, rejection, external edits and service restart without a renderer. |
 | [settings-backup](cases/settings-backup.txtar) | process | isolated | Verify portable allowlisting, strict preflight, preview confirmation, revision conflicts and restart persistence. |

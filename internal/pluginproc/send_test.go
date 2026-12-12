@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -127,7 +128,9 @@ func testSend(wire string, parts ...[]byte) rpc.Send {
 
 func boundPeer(t *testing.T) (plugin.Plugin, string) {
 	spec := peerExeSpec(t)
-	p, _ := start(t, spec, Options{}, nil)
+	// Bind is setup for the send and receive tests. Allow for subprocess
+	// scheduling delays on loaded race-test runners.
+	p, _ := start(t, spec, Options{ProcessTimeout: 5 * time.Second}, nil)
 	if err := p.(plugin.PeerBackend).Bind(context.Background(), testBind()); err != nil {
 		t.Fatal(err)
 	}

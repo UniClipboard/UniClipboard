@@ -1,0 +1,252 @@
+{
+  "generatedAt": "2026-12-12T02:44:20Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "本次改动主要是桌面角色进程生命周期（面板空闲回收、复制事件触发预热、退避重试）与审计性能统计中后台进程数据的呈现调整，并同步了相关多语言文案；对离线合成宿主可见的影响集中在审计页的性能统计/后台进程面板。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/panel_lifetime.go",
+    "app/desktop/cmd/unic-desktop/roles.go",
+    "app/desktop/cmd/unic-desktop/roles_fixture_e2e.go",
+    "app/desktop/cmd/unic-desktop/roles_native.go",
+    "app/desktop/e2e/acceptance_audit_perf_clock_test.go",
+    "app/desktop/e2e/acceptance_audit_perf_persistence_test.go",
+    "app/desktop/e2e/acceptance_audit_perf_test.go",
+    "app/desktop/e2e/acceptance_processes_test.go",
+    "app/desktop/e2e/cases/audit-perf-persistence.txtar",
+    "app/desktop/e2e/cases/desktop-lightweight-close.txtar",
+    "app/desktop/e2e/cases/desktop-native-processes.txtar",
+    "app/desktop/e2e/cases/desktop-processes.txtar",
+    "app/desktop/e2e/native_processes_test.go",
+    "app/desktop/e2e/testdata/macos-bundle/README.md",
+    "app/desktop/e2e/testdata/macos-bundle/run.py",
+    "app/desktop/e2e/testdata/windows-native/run.ps1",
+    "app/desktop/internal/desktopdemo/live_test.go",
+    "app/desktop/internal/desktopprocess/process.go",
+    "app/desktop/internal/desktopui/acceptance_audit_perf_view_test.go",
+    "app/desktop/internal/desktopui/audit_perf_background.go",
+    "app/desktop/internal/desktopui/process_panel.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "审计日志 · 性能统计（后台进程列表）",
+      "reason": "audit_perf_background.go 与 process_panel.go 调整了后台进程采集/展示逻辑，后台进程区块的行内容与状态呈现可能变化。"
+    },
+    {
+      "surface": "审计日志 · 性能统计（CPU/内存趋势与时间窗）",
+      "reason": "后台进程数据变化会连带影响性能统计区块的布局与数值占位，需要确认趋势图、时间窗控件与进程列表共存时不挤压、不换行错位。"
+    },
+    {
+      "surface": "多语言文案（locales.json）",
+      "reason": "新增/调整的文案会影响进程状态、角色名称等标签在中英文下的宽度与截断表现。"
+    },
+    {
+      "surface": "快捷面板 / 托盘角色进程生命周期",
+      "reason": "面板空闲回收、复制事件预热、ErrRetiring 重试属于后台进程行为，不产生稳定的可视化界面变化（宿主也无法呈现真实 IPC 联动）。"
+    }
+  ],
+  "reviewHints": [
+    "重点看审计页性能统计的后台进程区块：行内角色/状态标签是否有未翻译 key、是否溢出或截断，深浅两色下对比度是否正常。",
+    "确认后台进程列表变化后，CPU/内存趋势图与时间窗切换控件布局未被挤压，空列表/无数据时占位提示正确。",
+    "切换中英文（如宿主可切换语言）核对新增进程相关文案长度，长标签不应把数字列挤出可视区域。",
+    "注意本次进程回收/预热逻辑不应在 UI 上产生残留的隐藏窗口或重复进程行（如出现同一角色多行，需回报）。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-perf-processes-light",
+      "title": "审计性能统计 · 后台进程与 CPU/内存趋势（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 14.96374908,
+      "mp4": "audit-perf-processes-light.mp4",
+      "gif": "audit-perf-processes-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-perf-processes-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "记录切换前审计页状态，便于与性能统计页面对比",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-processes-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "截取性能统计页面初步加载画面，等待后台进程与趋势数据呈现",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-processes-light-03-step-10.png",
+          "name": "step-10",
+          "caption": "截图记录后台进程列表与 CPU/内存趋势在最近时段下的呈现",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前位于审计日志页，左侧「系统与诊断」下可见「性能统计」入口",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停「性能统计」入口，确认导航目标可点击",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换前审计页状态，便于与性能统计页面对比",
+          "target": "audit-perf-processes-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击进入审计性能统计页面",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察性能统计主内容区是否加载出后台进程列表与 CPU/内存趋势区块",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取性能统计页面初步加载画面，等待后台进程与趋势数据呈现",
+          "target": "audit-perf-processes-light-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "记录性能统计面板当前后台进程行与趋势控件的布局状态",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停后台进程首行，检查行标签与状态展示是否完整",
+          "target": "unicd 后台服务",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换时间窗为最近时段，验证时间窗控件未被挤压",
+          "target": "最近时段",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录后台进程列表与 CPU/内存趋势在最近时段下的呈现",
+          "target": "audit-perf-processes-light-03-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回全部汇总时间窗，复核控件布局无截断",
+          "target": "全部汇总 (2)",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-perf-processes-dark",
+      "title": "审计性能统计 · 后台进程与 CPU/内存趋势（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 13.342581446,
+      "mp4": "audit-perf-processes-dark.mp4",
+      "gif": "audit-perf-processes-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-perf-processes-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录深色审计页初始状态，作为后续性能统计面板的对比基线。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-processes-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录切换后的性能统计面板，检查进程状态色与趋势线是否可见。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-perf-processes-dark-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录时间窗下拉与趋势线在深色模式下的对比度",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "深色模式下当前停在审计日志·复制追踪页，先确认基线对比度与布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色审计页初始状态，作为后续性能统计面板的对比基线。",
+          "target": "audit-perf-processes-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停左侧「系统与诊断 · 性能统计」入口，检查深色下的悬停态与文字对比度。",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「性能统计」进入后台进程与 CPU/内存趋势面板。",
+          "target": "性能统计",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换后的性能统计面板，检查进程状态色与趋势线是否可见。",
+          "target": "audit-perf-processes-dark-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停时间范围控件，检查深色下描边与文字对比度",
+          "target": "时间范围",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "展开时间范围下拉，复核选项在深色主题下的可读性",
+          "target": "时间范围",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录时间窗下拉与趋势线在深色模式下的对比度",
+          "target": "audit-perf-processes-dark-03-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察下拉列表文案，确认改动后无换行错位",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "收起下拉，回到后台进程与 CPU/内存趋势视图",
+          "target": "Escape",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

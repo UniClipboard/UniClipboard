@@ -27,6 +27,7 @@ paths:
   - app/desktop/internal/resourcereport
   - app/desktop/cmd/unic-desktop
   - internal/localconfig
+  - internal/localpaths/receive.go
   - internal/cloudauth
   - internal/relayclient
   - internal/desktopkeys
@@ -685,10 +686,14 @@ The history detail action dock stays in place during Retry and after completion.
 Send To can open the device picker during Retry. The picker disables device selections until the retry completes.
 The transfer center shows preparation and send progress on the original task card when that card is available.
 The card preserves the delivery status of other targets. A separate Send To action has its own card.
-The transfer center popup contains the cancel command.
+The Transfers popup groups active cards and recent transfers. Active cards
+offer cancellation when supported. The footer offers **Cancel all** when
+multiple transfers are active.
 The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the selected route for each target.
-Failed send cards show the delivery count and any available retry action in the header. Targets with a specific failure reason show it below the progress bar. When no transfers are active, the footer counts tasks with undelivered targets.
-The transfer center header uses an icon-only clear-finished action with an accessible label. During active transfers, the footer shows the transfer counts without a closing hint.
+Recent sends show a delivery summary and expandable target details. Eligible
+failed device targets offer **Resend** for that device. A delivered receipt
+stays visible when another target is retried. The header offers an accessible
+clear-finished action.
 Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
@@ -848,6 +853,12 @@ Migration reports unsupported bindings. See the [quick-panel contract](../contra
 Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter applies the plain-text representation from a new history item prepared by the service. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
 
 The Quick Panel footer shortens the paste target label with an ellipsis when space is limited so the control row stays inside the panel.
+
+The Quick Panel satellite uses the History renderers for stored Smart Preview
+cards. Copying a preview value keeps keyboard focus in the panel.
+Image previews show available QR details below the image. A wrapping tag bar
+shows the selected entry's tags, and the satellite sizes itself to fit the
+preview and tags within its height cap.
 
 Quick Panel ordered multi-select and built-in text merge live in `app/desktop/internal/desktopui/quick_panel_multi.go` and `live_quick.go`. Selection state survives search/filter edits (`Escape` clears suggestions and filters before selection), `Space` adapts between list-browsing toggle and search-input space outside IME/text selection (`Shift+Space` toggles outside menus/suggestions/IME; `Cmd/Ctrl+1–9` toggles visible items in multi-select), and the top-aligned satellite window auto-expands up to the height cap with a pinned merge footer and drag-to-reorder queue. Preview text that exceeds the measurement line or rune limit uses the satellite height cap, avoiding a partial text measurement. Live merge resolves `text/plain` parts (fetching metadata via `/v1/history/{id}` for filtered-out entries), enforces the 16 MiB total cap including separators, commits one local-only item via `POST /v1/submissions` with `local_only=true` and `suppress_cue=true` (reusing `request_id` on retry), and applies that `HistoryID` with `plain=false` and `local_only=true` so no second history, restore-sync, or Cue is triggered; selection is cleared only after confirmed copy/paste and stale completions are cancelled across blur or edits.
 

@@ -147,7 +147,15 @@ After mutual approval, built-in peer sessions exchange the host-reported device 
 
 Engine commits reports against the active session grant and the authorized binding. The paired record keeps the last accepted report across disconnect and restart. Whole-device revocation clears the report. Changes publish `EventDevices` and preserve approval revisions. SDK, local service, CLI and mobile expose the values for trusted devices. Desktop uses the pairing fingerprint for a remote pixel-cat avatar and uses a local identity-derived avatar for its own device. The avatar badge and the operating-system label use only the device information. Pending approval shows the pairing cat without the category badge. See the [device contract](../contracts/device-contract.md#peer-device-information).
 
-The same report carries the running Engine's sync compatibility version. The device record keeps the latest reported version, if present, and the time the local Engine accepted the report. On each device query, Engine compares known versions and recommends a peer update when a valid report omitted the version. Desktop, CLI and mobile render the Engine's upgrade guidance. Offline guidance uses the last confirmation time. The guidance is independent of the peer's connection and transfer state. See the [compatibility contract](../contracts/device-contract.md#peer-sync-compatibility).
+The device report can include the running Engine's sync compatibility version.
+The device record stores the optional version and the local acceptance time.
+On each device query, Engine compares known versions. A valid report with no
+version triggers a peer update reminder. A device with no accepted report has
+unknown compatibility. Engine marks an observation as cached when no current
+authorized session supplied it, including after reconnect while awaiting a
+valid report. Desktop, CLI and mobile render this guidance independently of
+connection and transfer state. See the
+[compatibility contract](../contracts/device-contract.md#peer-sync-compatibility).
 
 In Desktop, trusted-device details and approval requests show the pairing cat by default. Select Verification QR to display a code with the full pairing fingerprint. Select Full fingerprint to compare all eight groups and mark each group as checked. Both views offer a copy action. The cat has a localized accessibility label that describes all six traits.
 

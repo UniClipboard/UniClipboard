@@ -1,0 +1,529 @@
+{
+  "generatedAt": "2026-12-12T00:07:51Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷剪贴板浮窗新增智能预览区（卫星标签胶囊、智能类型徽标、链接 favicon、色块、图片内二维码）与随类型变化的动作项，并把预览卡片按钮统一到可注入 copy/openURL/keepFocus 的 palette，使浮窗内预览按钮不再抢焦点；历史详情预览仅做等价重构。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/history_previews.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/quick_panel_image.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_previews.go",
+    "app/desktop/internal/desktopui/quick_panel_previews_test.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "quick-panel（快捷剪贴板浮窗）",
+      "reason": "新增 quick_panel_previews.go 的卫星标签胶囊、智能预览徽标/色块/favicon/二维码渲染，并参与宽度测量与窗口高度计算"
+    },
+    {
+      "surface": "quick-panel 动作面板",
+      "reason": "actions() 结构改为切片拼接，插入 quickSmartPreviewActions 智能预览动作，顺序与快捷键提示变化"
+    },
+    {
+      "surface": "quick-panel 条目行",
+      "reason": "qpEntry 新增 linkFavicon/colorSwatch/smartBadge/monospaceTitle 字段，标题可能改为等宽渲染并显示徽标"
+    },
+    {
+      "surface": "history 详情预览卡片（颜色/JSON/二维码/验证码/视频）",
+      "reason": "previewCardPalette 重构为统一 copy/openURL/button 封装并引入 keepFocus，需确认历史详情渲染与交互无回归"
+    }
+  ],
+  "reviewHints": [
+    "在快捷浮窗中选中带多个标签的条目，确认 #标签胶囊换行、截断与预览区高度自洽，不会挤压列表或出现滚动抖动",
+    "在浮窗内折叠/展开 JSON 树、点击「复制/格式化复制」时焦点应保持在面板搜索/列表中（keepFocus），不被按钮抢走",
+    "打开动作面板确认智能预览动作（如打开链接、复制二维码内容等）排在粘贴/复制之后、进入多选模式之前，且禁用态与快捷键提示正确",
+    "浅色/深色下检查标签胶囊边框、智能徽标与链接 favicon 的对比度和对齐，避免 1px 边框与 12px 字号在深色下过淡",
+    "历史详情页回归：颜色行、二维码、验证码、视频信息的复制/打开链接按钮样式、禁用态与 toast 文案与改动前一致"
+  ],
+  "scenarios": [
+    {
+      "id": "quick-panel-light",
+      "title": "快捷浮窗智能预览与标签胶囊（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 680,
+      "pixelScale": 2,
+      "durationSec": 4.595756158,
+      "mp4": "quick-panel-light.mp4",
+      "gif": "quick-panel-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "浅色快捷浮窗初始态：已选中带多个标签的条目，预览区下方渲染 #工作 / #发布 / #文本 标签胶囊",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "链接条目预览：favicon 与智能徽标显示正常，未挤压上方列表行高",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "图片条目预览：色块与徽标随类型切换，浮窗整体高度仍保持稳定",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "多标签条目最终态：标签胶囊换行整齐，预览区与列表高度未被挤压",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-light-05-step-9.png",
+          "name": "step-9",
+          "caption": "检查预览区下方 #工作/#发布/#文本 胶囊换行与整体高度，确认未挤压历史列表",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-light-06-step-11.png",
+          "name": "step-11",
+          "caption": "对比文件类型预览的徽标、色块/图标展示，并确认浮窗列表仍可正常浏览",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "浅色快捷浮窗初始态：已选中带多个标签的条目，预览区下方渲染 #工作 / #发布 / #文本 标签胶囊",
+          "target": "quick-panel-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中链接条目，检查预览区新增的链接 favicon 与智能类型徽标",
+          "target": "历史：github.com/UniClipboard/UniClipboard",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "链接条目预览：favicon 与智能徽标显示正常，未挤压上方列表行高",
+          "target": "quick-panel-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到图片条目，观察智能预览区的色块/图片预览尺寸与高度变化",
+          "target": "历史：主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "图片条目预览：色块与徽标随类型切换，浮窗整体高度仍保持稳定",
+          "target": "quick-panel-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "回到多标签文本条目，复核标签胶囊换行排布是否影响列表可见行数",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "多标签条目最终态：标签胶囊换行整齐，预览区与列表高度未被挤压",
+          "target": "quick-panel-light-04-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停首个标签胶囊，确认胶囊间距与换行排布是否正常",
+          "target": "Ctrl+C",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查预览区下方 #工作/#发布/#文本 胶囊换行与整体高度，确认未挤压历史列表",
+          "target": "quick-panel-light-05-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到多文件条目，观察智能类型徽标与预览区高度变化",
+          "target": "历史：设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对比文件类型预览的徽标、色块/图标展示，并确认浮窗列表仍可正常浏览",
+          "target": "quick-panel-light-06-step-11.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-dark",
+      "title": "快捷浮窗智能预览与标签胶囊（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 680,
+      "pixelScale": 2,
+      "durationSec": 5.341507088,
+      "mp4": "quick-panel-dark.mp4",
+      "gif": "quick-panel-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "深色浮窗首屏，预览卡片已显示标签胶囊与智能徽标",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "深色下智能类型徽标与预览标题的对齐与可读性",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "链接 favicon 与徽标在同一行内的垂直居中与间距",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-dark-04-step-8.png",
+          "name": "step-8",
+          "caption": "标签胶囊边框描边与文字对比度特写",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-dark-05-step-10.png",
+          "name": "step-10",
+          "caption": "截图记录深色主题标签胶囊的边框可见度与文字对比度（#工作 / #link / #链接 / #文本 四枚胶囊）",
+          "width": 1640,
+          "height": 796
+        },
+        {
+          "file": "quick-panel-dark-06-step-12.png",
+          "name": "step-12",
+          "caption": "截图记录链接 favicon 与智能徽标在深色背景下的对齐与清晰度，以及预览卡按钮未抢焦点的状态",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "深色快捷面板整体：历史列表 + 右侧智能预览卫星窗",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色浮窗首屏，预览卡片已显示标签胶囊与智能徽标",
+          "target": "quick-panel-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中发布类条目，切换预览内容以复核类型徽标",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色下智能类型徽标与预览标题的对齐与可读性",
+          "target": "quick-panel-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到链接类型条目，触发 favicon 预览",
+          "target": "历史：github.com/UniClipboard/UniClipboard",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "链接 favicon 与徽标在同一行内的垂直居中与间距",
+          "target": "quick-panel-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停标签胶囊，复核深色下 1px 边框与 12px 字号对比度",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "标签胶囊边框描边与文字对比度特写",
+          "target": "quick-panel-dark-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停卫星预览卡上的 #link 标签胶囊，观察深色下 1px 边框与 12px 字号的对比度",
+          "target": "#link",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录深色主题标签胶囊的边框可见度与文字对比度（#工作 / #link / #链接 / #文本 四枚胶囊）",
+          "target": "quick-panel-dark-05-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停链接地址行，检查左侧 favicon 与智能类型徽标的垂直对齐和可读性",
+          "target": "https://github.com/UniClipboard/UniClipboard",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录链接 favicon 与智能徽标在深色背景下的对齐与清晰度，以及预览卡按钮未抢焦点的状态",
+          "target": "quick-panel-dark-06-step-12.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察主面板仍保持焦点在快捷面板内（copy/openURL/keepFocus 注入生效，预览按钮点击不抢焦点）",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: id=\"18\" role=\"text\" label=\"#发布\""
+      ]
+    },
+    {
+      "id": "quick-panel-actions",
+      "title": "快捷浮窗动作面板新增智能预览动作",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 680,
+      "pixelScale": 2,
+      "durationSec": 4.89498764,
+      "mp4": "quick-panel-actions.mp4",
+      "gif": "quick-panel-actions.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-actions-01-step-1.png",
+          "name": "step-1",
+          "caption": "快捷浮窗初始态：历史列表 + 底部动作栏（复制到剪贴板 Ctrl+C、排序方式、多选、操作）",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-actions-02-step-3.png",
+          "name": "step-3",
+          "caption": "确认智能类型徽标、链接 favicon 与卫星标签胶囊在预览区正确渲染",
+          "width": 1640,
+          "height": 822
+        },
+        {
+          "file": "quick-panel-actions-03-step-6.png",
+          "name": "step-6",
+          "caption": "点击操作后卫星操作面板展开：粘贴/复制类动作位于上方，多选入口位于其下，底部保留快捷键提示条",
+          "width": 1600,
+          "height": 1070
+        },
+        {
+          "file": "quick-panel-actions-04-step-10.png",
+          "name": "step-10",
+          "caption": "整屏复核操作面板：粘贴→复制→多选顺序正确，底部 ↑↓ 选择 · ⏎ 执行 · esc 返回 快捷键提示可见",
+          "width": 1600,
+          "height": 1070
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "快捷浮窗初始态：历史列表 + 底部动作栏（复制到剪贴板 Ctrl+C、排序方式、多选、操作）",
+          "target": "quick-panel-actions-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停链接类条目，触发右侧智能预览区加载",
+          "target": "历史：github.com/UniClipboard/UniClipboard",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认智能类型徽标、链接 favicon 与卫星标签胶囊在预览区正确渲染",
+          "target": "quick-panel-actions-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停多文件条目，观察随类型变化的预览内容与卫星标签胶囊",
+          "target": "历史：设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「操作」打开动作面板，准备检查智能预览动作的插入位置",
+          "target": "操作",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "点击操作后卫星操作面板展开：粘贴/复制类动作位于上方，多选入口位于其下，底部保留快捷键提示条",
+          "target": "quick-panel-actions-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停首个粘贴动作，确认其排在复制动作之前且为可点击状态、带快捷键提示",
+          "target": "Ctrl+C",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停复制动作，核对粘贴/复制两项相邻且快捷键提示显示正常",
+          "target": "复制到剪贴板",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停进入多选模式，确认多选入口紧接在复制动作之后，未被预览动作挤占位置",
+          "target": "进入多选模式",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "整屏复核操作面板：粘贴→复制→多选顺序正确，底部 ↑↓ 选择 · ⏎ 执行 · esc 返回 快捷键提示可见",
+          "target": "quick-panel-actions-04-step-10.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-preview-light",
+      "title": "历史详情预览卡片 palette 重构回归（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 17.967969557,
+      "mp4": "history-preview-light.mp4",
+      "gif": "history-preview-light.gif",
+      "screenshots": [
+        {
+          "file": "history-preview-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "浅色主题下历史页整体基线：三栏布局、列表项与标签胶囊均正常",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-preview-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看详情预览卡片首屏：代码块预览与动作按钮样式、禁用态",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-preview-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "链接类条目预览卡片样式与动作项对比截图",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-preview-light-04-step-9.png",
+          "name": "step-9",
+          "caption": "截屏记录浅色主题下文件预览卡片的按钮样式、禁用态与整体布局",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-preview-light-05-step-12.png",
+          "name": "step-12",
+          "caption": "再次截屏对比代码预览卡片的按钮样式与点击反馈，确认与改动前一致",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "浅色主题下历史页整体基线：三栏布局、列表项与标签胶囊均正常",
+          "target": "history-preview-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认历史条目列表可点击的条目及其位置",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中代码类条目，打开右侧详情预览卡片（palette 重构区域）",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看详情预览卡片首屏：代码块预览与动作按钮样式、禁用态",
+          "target": "history-preview-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到链接类条目，验证预览卡片动作项随类型等价变化",
+          "target": "UniClipboard 设计系统文档",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "链接类条目预览卡片样式与动作项对比截图",
+          "target": "history-preview-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停图片类条目，观察列表行 hover 反馈与预览联动",
+          "target": "主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击文件类历史条目，打开右侧详情预览卡片，查看文件列表与随类型变化的动作项",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截屏记录浅色主题下文件预览卡片的按钮样式、禁用态与整体布局",
+          "target": "history-preview-light-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "读取详情预览卡片当前无障碍节点，核对 palette 注入后动作项的可访问名称与角色",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到 SQL 代码类条目，查看代码预览区与复制动作项的渲染",
+          "target": "近 30 天同步延迟 P95 查询",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次截屏对比代码预览卡片的按钮样式与点击反馈，确认与改动前一致",
+          "target": "history-preview-light-05-step-12.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

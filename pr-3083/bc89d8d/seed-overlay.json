@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "prNumber": 3083,
+  "generatedAt": "2026-12-12T00:06:12.943Z",
+  "model": "gpt-6-luna",
+  "summary": "快捷剪贴板浮窗新增智能预览区（卫星标签胶囊、智能类型徽标、链接 favicon、色块、图片内二维码）与随类型变化的动作项，并把预览卡片按钮统一到可注入 copy/openURL/keepFocus 的 palette，使浮窗内预览按钮不再抢焦点；历史详情预览仅做等价重构。",
+  "reason": "基线 quickEntries 未带标签与智能类型样本，无法复现新增的卫星标签胶囊、智能徽标与 favicon；补充最小合成条目以覆盖这些边界",
+  "impactedPages": [
+    "quick-panel",
+    "history"
+  ],
+  "itemCount": 3,
+  "overlay": {
+    "reason": "基线 quickEntries 未带标签与智能类型样本，无法复现新增的卫星标签胶囊、智能徽标与 favicon；补充最小合成条目以覆盖这些边界",
+    "quickEntries": [
+      {
+        "ID": "sprint-review",
+        "Title": "Q4 桌面端发布检查清单",
+        "Text": "1. 历史列表虚拟滚动性能\n2. 快捷面板智能预览\n3. 深色模式对比度复核",
+        "Kind": "文本",
+        "Source": "Notion",
+        "Age": "12 分钟前",
+        "Tags": [
+          "工作",
+          "发布"
+        ],
+        "Favorite": true
+      },
+      {
+        "ID": "qp-json-cfg",
+        "Title": "sync.channel 配置片段",
+        "Text": "{\"channel\":\"relay\",\"timeout_ms\":1500,\"retry\":2}",
+        "Kind": "代码",
+        "Source": "VS Code",
+        "Age": "5 分钟前",
+        "Tags": [
+          "开发"
+        ]
+      },
+      {
+        "ID": "repo-link",
+        "Title": "github.com/UniClipboard/UniClipboard",
+        "Text": "https://github.com/UniClipboard/UniClipboard",
+        "Kind": "链接",
+        "Source": "Safari",
+        "Age": "1 小时前",
+        "Tags": [
+          "工作",
+          "link"
+        ]
+      }
+    ]
+  }
+}

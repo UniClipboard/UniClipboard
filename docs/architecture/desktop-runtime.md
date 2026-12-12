@@ -738,9 +738,13 @@ The desktop host uses an opaque `desktop-received:` reference for custom receive
 `ResolveFileRef` resolves that reference after restart.
 `FileReference` returns a checked host reference under a content lease.
 `LocalFilePath` returns paths only for Engine-owned files and reports `unsupported` for host sources.
-Only the desktop host decodes references for system clipboard writes and Cue
-file actions. Cue obtains the checked file reference under a content lease
-before resolving and validating the local path.
+Only the desktop host decodes references for system clipboard writes and Quick Open
+file actions. Quick Open obtains the checked file reference under a content lease
+before resolving and validating the local path. The History list and grid reuse
+the host reveal action when the user chooses Show in Finder or Show in folder
+for a file or folder entry. The service resolves the first backed path on demand
+and Desktop opens its existing location in the current graphical session. On
+Linux the reveal command opens a directory in the file manager.
 Ordinary history responses, cache inventory, logs, and events contain no host references.
 A partial custom destination from failed finalization remains for the user to inspect.
 

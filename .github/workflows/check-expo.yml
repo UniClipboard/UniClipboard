@@ -256,7 +256,9 @@ jobs:
           EXPO_PUBLIC_UNIC_RUNTIME: demo
         run: |
           node ../../../e2e/mobile/source.mjs > "$RUNNER_TEMP/android-demo-source.json"
-          # The JavaScript bundle task does not track the runtime environment.
+          # Gradle and Metro can both reuse output from the native runtime.
+          export TMPDIR
+          TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-demo-metro.XXXXXX")
           ./gradlew :app:clean :app:assembleRelease --no-build-cache -PreactNativeArchitectures=x86_64
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unic-demo.apk"
       - name: Test Android emulator

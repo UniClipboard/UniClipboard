@@ -98,22 +98,22 @@ When sending or receiving large images or files on iOS, Unic surfaces live trans
 
 ### Background Auto-Sync
 
-On Android, enable background sending and receiving in **Settings → Background Auto-Sync** and complete the guided system permissions:
+On Android, go to **Settings → Background**, turn on **Background auto-sync**, and follow the prompts to grant system permissions.
 
-- **Persistent background service notification**: Improves background service stability.
-- **Ignore battery optimizations**: Prevents power-saving modes from interrupting background sync.
+- **Persistent service notification**: Improves background service stability.
+- **Ignore battery optimization**: Prevents power-saving modes from interrupting background sync.
 - **Continue background sync on mobile data**: When turned off, background sync runs only on Wi-Fi.
-- **Background download / Background upload**: Independently control background auto-receive and auto-upload directions.
+- **Download from remote** and **Upload local clipboard**: Independently control background receiving and sending.
 
 ### Background Clipboard Access Methods
 
-Android restricts background apps from reading the clipboard directly. Choose the detection method that fits your setup in **Settings → Background Auto-Sync → Background Access Method**:
+Android restricts background apps from reading the clipboard directly. Open **Settings → Background** and tap **Background reading** to choose a method. If you select **Timed polling**, the settings row shows **Polling**.
 
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|
 | **Shizuku** (Recommended) | Checks the clipboard every second without a floating overlay. After 30 seconds without a clipboard change, it checks every two seconds. Shizuku can also help resolve clipboard restrictions on some systems, such as MIUI. | Install, start, and grant Shizuku permission on the phone (typically needs restarting after device reboot) |
-| **ADB Events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must be re-run after reinstalling the app) |
-| **Periodic Polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; can interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
+| **ADB events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must be re-run after reinstalling the app) |
+| **Timed polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; can interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
 
 ### In-App Updates
 

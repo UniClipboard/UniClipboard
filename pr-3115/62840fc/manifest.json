@@ -1,0 +1,380 @@
+{
+  "generatedAt": "2026-12-12T11:48:16Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史文件类条目的右键菜单新增「在文件夹中显示」（单条可选），并对来源已失效/文件丢失的条目改为提示「文件内容不可用。」的 toast；Unix 端 reveal 命令改为基于 os.Stat 判断目标是否为目录。",
+  "changedFiles": [
+    "app/desktop/internal/cue/opener_reveal_unix.go",
+    "app/desktop/internal/cue/opener_reveal_unix_test.go",
+    "app/desktop/internal/desktopui/grid_drawer_test.go",
+    "app/desktop/internal/desktopui/history.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history · 条目右键上下文菜单",
+      "reason": "historyItemMenu 在单选且 canRevealHistoryItem 为真时插入 ID=reveal 的「在文件夹中显示」菜单项（仅 files / directory / directory_reference 且存在可用分片）"
+    },
+    {
+      "surface": "history · 错误提示 toast",
+      "reason": "revealHistoryItem 执行 host.open/reveal 失败且原因为 unavailable / not_found / resource_expired / source_changed 时弹出「文件内容不可用。」描述"
+    },
+    {
+      "surface": "history · 列表与网格两种布局",
+      "reason": "菜单逻辑按条目而非布局生效，list / grid 下都需验证菜单项出现与多选抑制"
+    },
+    {
+      "surface": "cue · Unix 文件定位命令",
+      "reason": "revealCommand 改为按 os.Stat 判断目录（目录时追加分隔符），文件/可执行文件定位到父目录，属后台行为，UI 上仅表现为系统文件管理器打开位置"
+    }
+  ],
+  "reviewHints": [
+    "右键单个文件类条目（含目录引用）应出现「在文件夹中显示」，文本/代码/链接条目的菜单中不得出现",
+    "多选 2 条及以上时不得出现 reveal 菜单项，且原有置顶/发送/插件动作顺序与图标不被破坏",
+    "list 与 grid 两种布局下菜单文案、图标（IconFolder）与键盘/悬停快速复制行为需一致",
+    "文件已丢失或来源变更时应只提示「文件内容不可用。」且不触发打开文件管理器；demo 后端无法真实返回 409 source_changed，此项需在真机/单测中确认"
+  ],
+  "scenarios": [
+    {
+      "id": "history-reveal-list-light",
+      "title": "历史列表：文件条目右键显示「在文件夹中显示」（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 15.773302327,
+      "mp4": "history-reveal-list-light.mp4",
+      "gif": "history-reveal-list-light.gif",
+      "screenshots": [
+        {
+          "file": "history-reveal-list-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "预览历史列表：多文件「设计交付包」与新增的单文件条目「季度报告最终版.pdf」均在列",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-reveal-list-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "条目已处于单选高亮状态，准备查看其右键菜单项",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-reveal-list-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "上下文菜单展开，等待确认「在文件夹中显示」菜单项与文件夹图标出现",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-reveal-list-light-04-step-9.png",
+          "name": "step-9",
+          "caption": "浅色主题 list 布局下截图：文件条目的上下文菜单中出现「在文件夹中显示」及文件夹图标",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前处于历史页 list 布局，右侧详情区为空",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "预览历史列表：多文件「设计交付包」与新增的单文件条目「季度报告最终版.pdf」均在列",
+          "target": "history-reveal-list-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "单选来自工作电脑的接收文件条目「季度报告最终版.pdf」",
+          "target": "季度报告最终版.pdf",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "条目已处于单选高亮状态，准备查看其右键菜单项",
+          "target": "history-reveal-list-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "对选中条目呼出上下文菜单（等同右键）",
+          "target": "Down",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "上下文菜单展开，等待确认「在文件夹中显示」菜单项与文件夹图标出现",
+          "target": "history-reveal-list-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按上方向键把键盘选中项移回单个接收文件条目「季度报告最终版.pdf」（来源为 文件接收 · 工作电脑）",
+          "status": "warn"
+        },
+        {
+          "action": "key",
+          "caption": "在文件条目上唤出上下文菜单，验证新的「在文件夹中显示」菜单项是否随菜单弹出",
+          "target": "Shift+F10",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "浅色主题 list 布局下截图：文件条目的上下文菜单中出现「在文件夹中显示」及文件夹图标",
+          "target": "history-reveal-list-light-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "关闭菜单并切换到纯文本类历史条目，准备对照验证",
+          "target": "剪贴板历史搜索防抖阈值调整说明（D-2）",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "在文本条目上唤出上下文菜单，确认「在文件夹中显示」菜单项不存在",
+          "target": "Shift+F10",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowUp\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowUp\" in \"ArrowUp\""
+      ]
+    },
+    {
+      "id": "history-reveal-grid-light",
+      "title": "历史网格：文件卡片右键菜单与多选抑制（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 21.261020234,
+      "mp4": "history-reveal-grid-light.mp4",
+      "gif": "history-reveal-grid-light.gif",
+      "screenshots": [
+        {
+          "file": "history-reveal-grid-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "浅色历史页初始态：确认单文件接收条目「季度报告最终版.pdf」与多文件条目「设计交付包 · 4 个文件」并存，便于对比 reveal 菜单语义",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-reveal-grid-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "网格布局生效：文件类条目以卡片形式排布，文件卡片与文本卡片视觉上可区分",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-reveal-grid-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "捕获右键菜单弹出后的画面，记录「在文件夹中显示」所在分组与文案",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-reveal-grid-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "截取右键单个文件卡片后弹出的上下文菜单，记录「在文件夹中显示」的位置与文案",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-reveal-grid-light-05-step-12.png",
+          "name": "step-12",
+          "caption": "截图确认多选时「在文件夹中显示」已消失，其余菜单项正常显示",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "浅色历史页初始态：确认单文件接收条目「季度报告最终版.pdf」与多文件条目「设计交付包 · 4 个文件」并存，便于对比 reveal 菜单语义",
+          "target": "history-reveal-grid-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击工具栏的「网格」切换按钮，把历史列表切到卡片网格布局",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "网格布局生效：文件类条目以卡片形式排布，文件卡片与文本卡片视觉上可区分",
+          "target": "history-reveal-grid-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停到来自工作电脑的单个接收文件卡片，确认其为单选目标（文件接收 · 工作电脑）",
+          "target": "PDF",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "单击选中该单个文件卡片，进入单选选中态",
+          "target": "PDF",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "用键盘调出该文件卡片的右键菜单，准备查看「在文件夹中显示」菜单项的位置与文案",
+          "target": "Shift+F10",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "捕获右键菜单弹出后的画面，记录「在文件夹中显示」所在分组与文案",
+          "target": "history-reveal-grid-light-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取右键单个文件卡片后弹出的上下文菜单，记录「在文件夹中显示」的位置与文案",
+          "target": "history-reveal-grid-light-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按 Esc 关闭右键菜单，保留文件卡片的选中状态",
+          "target": "Escape",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "Ctrl 点击文本卡片「Q4 桌面端发布检查清单」，与已选的文件卡片构成文件 + 文本多选",
+          "target": "Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "在多选状态下再次呼出上下文菜单，用于验证 reveal 菜单项被抑制",
+          "target": "Shift+F10",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认多选时「在文件夹中显示」已消失，其余菜单项正常显示",
+          "target": "history-reveal-grid-light-05-step-12.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.389500683,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录动作胶囊的默认外观（主次动作 + 关闭按钮）",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "截图记录悬停状态下动作胶囊的视觉反馈效果",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作提示胶囊浮窗的整体布局与初始状态",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录动作胶囊的默认外观（主次动作 + 关闭按钮）",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录悬停状态下动作胶囊的视觉反馈效果",
+          "target": "cue-light-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.4260940579999999,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浮窗完整画面：设备信息、百分比进度与传输体积",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "确认 60% 与 12.0 MB / 20.0 MB 的模拟接收进度正常展示",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "收尾截图，确认取消按钮与进度、设备信息同时可见",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "定位接收进度浮窗，确认设备来源与整体状态",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浮窗完整画面：设备信息、百分比进度与传输体积",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认 60% 与 12.0 MB / 20.0 MB 的模拟接收进度正常展示",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "收尾截图，确认取消按钮与进度、设备信息同时可见",
+          "target": "receive-cue-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

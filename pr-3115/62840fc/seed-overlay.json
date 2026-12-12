@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "prNumber": 3115,
+  "generatedAt": "2026-12-12T11:46:44.015Z",
+  "model": "gpt-6-luna",
+  "summary": "历史文件类条目的右键菜单新增「在文件夹中显示」（单条可选），并对来源已失效/文件丢失的条目改为提示「文件内容不可用。」的 toast；Unix 端 reveal 命令改为基于 os.Stat 判断目标是否为目录。",
+  "reason": "基线仅有一个多文件「设计交付包」条目，reveal 语义含糊；补充一条来自其他设备的单个接收文件条目，用于在单选状态下清晰展示「在文件夹中显示」菜单项与文本条目的菜单差异。",
+  "impactedPages": [
+    "history"
+  ],
+  "itemCount": 1,
+  "overlay": {
+    "reason": "基线仅有一个多文件「设计交付包」条目，reveal 语义含糊；补充一条来自其他设备的单个接收文件条目，用于在单选状态下清晰展示「在文件夹中显示」菜单项与文本条目的菜单差异。",
+    "entries": [
+      {
+        "id": "recv-report",
+        "title": "季度报告最终版.pdf",
+        "text": "季度报告最终版.pdf",
+        "source": "windows",
+        "date": "今天 09:50",
+        "size": "1.8 MB",
+        "sourceAppName": "文件接收",
+        "sourceAppId": "notion.id",
+        "sourceAppIcon": "notion",
+        "kind": "file",
+        "tags": [
+          "工作"
+        ],
+        "pinned": false
+      }
+    ]
+  }
+}

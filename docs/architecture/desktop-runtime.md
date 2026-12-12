@@ -106,6 +106,8 @@ Settings > Storage > Migrate from v1 reopens the migration flow. The GUI request
 General, Sync and Storage controls save through the revision-checked local configuration API.
 The Startup & Mode group stays mounted across unrelated view updates so its
 switches keep the same pointer target between press and release.
+The language picker keeps its pointer target and open list across unrelated
+view updates.
 The External API page sits directly below Sync in the Sync & Data group.
 It uses the same save API for its enable and read/write switches.
 The documentation action uses the BoardUI link button with a lighter accent in dark mode.

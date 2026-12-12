@@ -124,7 +124,17 @@ func (d *viewState) generalSettings(k desktopkit.Kit) {
 			k.Text(d.tr("正在读取设置…"), secondary)
 			return
 		}
-		ui.DynamicOn(revision.Get, func(_ uint64) { d.languageAndDeviceSettings(k) })
+		// Keep the language picker and its popover mounted across unrelated refreshes.
+		type languageAndDeviceView struct {
+			language, deviceName string
+			showBusy             bool
+		}
+		ui.DynamicOn(func() languageAndDeviceView {
+			revision.Get()
+			return languageAndDeviceView{
+				language: d.currentLanguage(), deviceName: d.deviceName, showBusy: d.live.showBusy(),
+			}
+		}, func(_ languageAndDeviceView) { d.languageAndDeviceSettings(k) })
 		d.startupSettings(k)
 		ui.DynamicOn(revision.Get, func(_ uint64) { d.cliInstallSettingsGroup(k) })
 	})

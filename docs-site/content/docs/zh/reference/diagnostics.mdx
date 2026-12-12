@@ -31,12 +31,14 @@ unic dev logs level reset                    # 恢复为配置值
 
 ### 导出日志
 
+电脑端和手机端的具体操作见[导出诊断日志](../help/export-diagnostic-logs)。
+
 ```bash
-unic dev logs export                       # 在当前目录生成 unic-logs-<时间>.tar.gz
-unic dev logs export --output ./logs.tar.gz
+unic dev logs export                       # 在当前目录生成 unic-diagnostics-<时间>.zip
+unic dev logs export --output ./logs.zip
 ```
 
-压缩包只包含保留的日志段及其 SHA-256 清单，可直接附在问题反馈中。输出路径不能位于日志目录内。
+ZIP 包含保留的日志段和 SHA-256 校验清单。如果有经过脱敏的服务卡顿快照，ZIP 也会包含这些快照。如果后台服务响应，清单还可能包含运行状态和诊断摘要。请将 ZIP 保存到日志目录外。
 
 ## 本地审计日志
 

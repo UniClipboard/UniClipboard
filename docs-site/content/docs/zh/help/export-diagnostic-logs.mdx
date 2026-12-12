@@ -1,0 +1,89 @@
+---
+title: 导出诊断日志
+description: Unic 无法启动或剪贴板不同步时，在电脑和手机上保存诊断 ZIP。
+---
+
+电脑端截图采自 macOS 真机。手机端截图采自注入测试数据的 iOS 和 Android 模拟器。
+
+## 电脑端无法启动
+
+1. 如果 Unic 卡在准备界面，或显示「无法启动应用」，点击右下角的 **导出诊断日志**。后台服务不可用时，也可以导出已保留的日志。
+2. 在保存对话框中选择文件夹，保存 ZIP 文件。记下错误提示和启动失败的时间。
+
+![macOS 启动失败界面，右下角显示「导出诊断日志」](/images/docs/diagnostic-logs/macos-startup-error.png)
+
+如果 Unic 没有打开任何窗口，而且已安装 Unic CLI，请从桌面端使用的数据目录导出：
+
+- 如果使用默认数据目录，请运行 `unic dev logs export`。
+- 如果使用具名配置档案，请运行 `unic --profile work dev logs export`。将 `work` 替换为桌面端的配置档案名。
+- 如果使用自定义数据目录，请把 [`UNIC_HOME`](../reference/environment) 设为桌面端使用的目录，再运行 `unic dev logs export`。
+
+命令会显示 ZIP 的路径。参见[诊断与日志](../reference/diagnostics)。
+
+## 电脑端剪贴板不同步
+
+1. 打开 **设置 → 诊断与隐私**。
+2. 在 **诊断日志** 中，点击 **本机日志等级** 一行的 **临时调试 15m**。15 分钟后自动恢复到原来的日志等级。
+3. 在倒计时结束前，重做刚才失败的复制操作或 **发送到** 操作。记下时间和本应收到内容的设备。
+4. 返回 **诊断与隐私**。在 **诊断文件** 中，点击 **导出诊断日志** 并保存 ZIP。如果也可以操作接收设备，请导出接收设备的日志。
+
+![macOS 诊断与隐私设置，本机日志等级一行有「临时调试 15m」，诊断文件区有「导出诊断日志」](/images/docs/diagnostic-logs/macos-settings.png)
+
+## iPhone 或 Android 剪贴板不同步
+
+1. 打开 Unic。在 **设置** 中向下滚动到 **支持** 分组，点按 **诊断日志**。
+2. 点按 **开启详细记录（10 分钟）**。详细记录只保存在本机，从开启时开始记录。
+3. 在界面显示 **正在记录** 时，重做刚才失败的操作。例如，复制一段测试文字。查看接收设备是否收到。
+4. 返回 **诊断日志**，点按 **导出诊断包**。
+
+### iPhone 保存 ZIP
+
+在分享面板点按 **保存到“文件”**。选择文件夹，例如 **我的 iPhone**。点按 **保存**。
+
+<div className="my-4 grid gap-4 sm:grid-cols-2">
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-settings.png" alt="在 iPhone 设置的「支持」分组中打开「诊断日志」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">在 iPhone 设置的「支持」分组中打开「诊断日志」。</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-start-recording.png" alt="开启 iPhone 详细记录。复现问题后点按「导出诊断包」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">开启 iPhone 详细记录。复现问题后点按「导出诊断包」。</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-export-sheet.png" alt="在 iPhone 分享面板选择「保存到“文件”」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">在 iPhone 分享面板选择「保存到“文件”」。</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-save-picker.png" alt="在 iPhone 文件选择器中选择位置并点按「保存」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">在 iPhone 文件选择器中选择位置并点按「保存」。</figcaption>
+  </figure>
+</div>
+
+### Android 保存 ZIP
+
+选择 **导出文件**。在系统文件选择器中选择文件夹，例如 **下载**。点按 **保存**。
+
+<div className="my-4 grid gap-4 sm:grid-cols-2">
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-settings.png" alt="在 Android 设置的「支持」分组中打开「诊断日志」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">在 Android 设置的「支持」分组中打开「诊断日志」。</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-start-recording.png" alt="开启 Android 详细记录。复现问题后点按「导出诊断包」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">开启 Android 详细记录。复现问题后点按「导出诊断包」。</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-export-dialog.png" alt="在 Android 导出对话框中选择「导出文件」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">在 Android 导出对话框中选择「导出文件」。</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-save-picker.png" alt="在 Android 文件选择器中选择位置并点按「保存」。" className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">在 Android 文件选择器中选择位置并点按「保存」。</figcaption>
+  </figure>
+</div>
+
+如果只需要导出已有日志，打开 **诊断日志** 后点按 **导出诊断包**。如果手机端在进入设置前就退出，请在反馈中提供应用版本、系统版本、发生时间和屏幕上的提示。如果问题涉及电脑，也请导出电脑端日志。
+
+## 提交日志
+
+在[问题反馈](https://github.com/UniClipboard/UniClipboard/issues/new/choose)中附上 ZIP。写明各设备的应用版本和系统版本、发送方向、发生时间和时区，以及复现步骤。公开提交前请检查附件。

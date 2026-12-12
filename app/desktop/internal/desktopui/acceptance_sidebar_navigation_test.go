@@ -381,6 +381,7 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	}
 	d.devices[2].bindings = []deviceBinding{connecting}
 	d.publishView()
+	tt.Frame()
 	if err := tt.Click("Laptop"); err != nil || d.source != "mac" {
 		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.source)
 	}

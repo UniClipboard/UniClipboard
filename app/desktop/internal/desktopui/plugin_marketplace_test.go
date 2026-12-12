@@ -874,6 +874,9 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			if d.pluginSettings.id != "builtin.tailcat" || !tt.HasText("同步策略") || !tt.HasText("流水线阶段") {
 				t.Fatalf("expected Tailcat detail after sidebar click; id=%q texts=%v", d.pluginSettings.id, tt.Texts())
 			}
+			if _, ok := tt.AccessByRole(ui.RoleToolbar, "Tailcat 同步"); !ok {
+				t.Fatal("toolbar title did not follow the selected plugin")
+			}
 
 			// Clicking 执行顺序 opens the split execution order view with pipeline stepper.
 			if err := tt.Click("执行顺序"); err != nil {

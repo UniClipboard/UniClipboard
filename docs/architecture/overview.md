@@ -352,6 +352,9 @@ focus to the Engine owner. The `:sync` process skips React Native initialization
 A cold background start enables the selected clipboard monitor. The overlay
 uses a one-pixel software surface. The Shizuku clipboard worker starts when
 the selected access method or an explicit permission request needs it.
+While monitoring remains enabled, foreground and background transitions keep
+the Shizuku polling baseline so a copy made during the transition can be
+observed by the next poll.
 Android release builds use R8 to reduce the code mapped by the background
 process.
 

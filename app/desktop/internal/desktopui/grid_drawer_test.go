@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"context"
+	"encoding/json"
 	"image/png"
 	"net"
 	"net/http"
@@ -14,6 +15,9 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/demoapi"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
@@ -460,6 +464,86 @@ func TestHistoryItemContextMenu(t *testing.T) {
 			clickMenu("删除")
 			if d.confirm == "" {
 				t.Fatal("context menu delete did not open confirmation dialog")
+			}
+		})
+	}
+}
+
+func TestHistoryItemContextMenuRevealsReceivedFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "received report.pdf")
+	if err := os.WriteFile(path, []byte("report"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		layout  string
+		missing bool
+	}{{layout: "list"}, {layout: "grid"}, {layout: "grid", missing: true}} {
+		name := tc.layout
+		if tc.missing {
+			name += "_missing_file"
+		}
+		t.Run(name, func(t *testing.T) {
+			data := fixtures.Desktop("light")
+			data.Entries = []fixtures.EntrySeed{
+				{ID: "received", Kind: "file", Title: "received report.pdf", Text: "received report.pdf", Source: "windows", Date: "今天 09:50"},
+				{ID: "note", Kind: "text", Title: "note", Text: "note", Date: "今天 09:49"},
+			}
+			backend := demoapi.New(data, "")
+			client := api.NewClientWithHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/history/received/actions/host.open/reveal" {
+					backend.ServeHTTP(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if tc.missing {
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"reason":"source_changed","error":"the file is gone"}`))
+					return
+				}
+				_ = json.NewEncoder(w).Encode(api.ActionOutput{HostOpen: &api.HostOpenEffect{Target: "reveal", Value: path}})
+			}))
+			desktop := NewDesktop(t.Context(), client)
+			t.Cleanup(desktop.Close)
+			desktop.SetInitialWorkspace("history", tc.layout, "")
+			desktop.SetPreferredLanguages([]string{"zh-CN"})
+			desktop.SetRemoteAnnouncements(nil)
+			var opened api.HostOpenEffect
+			t.Cleanup(cue.SetOpenEffectForTest(func(target, value string) error {
+				opened = api.HostOpenEffect{Target: target, Value: value}
+				return nil
+			}))
+			d := desktop.d
+			tt := ui.NewTester(func() { d.view() }, 1180, 760)
+			var row ui.AccessInfo
+			waitFixtureView(t, tt, func() bool {
+				var ok bool
+				row, ok = tt.AccessByRole(ui.RoleListItem, "received report.pdf")
+				return ok
+			})
+			tt.RightClickAt(row.Bounds.Center())
+			tt.Advance(200 * time.Millisecond)
+			menuItem, ok := tt.AccessByRole(ui.RoleMenuItem, d.revealInFolderLabel())
+			if !ok {
+				t.Fatalf("file menu missing %q", d.revealInFolderLabel())
+			}
+			tt.ClickAt(menuItem.Bounds.Center())
+			if tc.missing {
+				waitFixtureView(t, tt, func() bool { return tt.HasText("文件内容不可用。") })
+				if opened.Target != "" {
+					t.Fatal("attempted to reveal an unavailable file")
+				}
+			} else {
+				waitFixtureView(t, tt, func() bool { return opened.Target != "" })
+				if opened.Target != "reveal" || opened.Value != path {
+					t.Fatalf("unexpected open effect: %+v", opened)
+				}
+			}
+			for _, ids := range [][]string{{"note"}, {"received", "note"}} {
+				for _, entry := range d.historyItemMenu(ids) {
+					if entry.ID == "reveal" {
+						t.Errorf("unexpected reveal action for %v", ids)
+					}
+				}
 			}
 		})
 	}

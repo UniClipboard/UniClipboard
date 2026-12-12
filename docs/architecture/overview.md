@@ -199,6 +199,7 @@ The normal UI never falls back to fixture data or simulated effects.
 See the [execution receipt](../exec/desktop-live-data.md) for nonvisual process acceptance and native limits.
 
 In History list and grid views, an open item context menu suppresses the background cards' hover styling and quick actions. Closing the menu restores pointer-driven hover states.
+The context menu for a single file or folder entry can reveal its saved location through [the desktop host's Quick Open action](desktop-runtime.md#file-ownership).
 After a confirmed deletion of the selected result, the main History window selects the next remaining result in the same view. If the deleted result was last, it selects the previous result. The detail pane and keyboard navigation follow the new selection. An empty view clears the selection.
 
 ### History detail prefetch

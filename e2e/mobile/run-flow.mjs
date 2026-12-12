@@ -26,6 +26,11 @@ const codes = new Set([
   "UNSUPPORTED_CAPABILITY", "WORKER_CRASH", "WORKER_EXIT", "WORKER_INIT_FAILED", "WORKER_PROTOCOL",
 ]);
 const phases = new Set(["collection", "launch", "beforeAll", "beforeEach", "body", "afterEach", "afterAll", "cleanup"]);
+const fixtureFailures = new Set([
+  "IOS_CLIPBOARD_FIXTURE_DEVICE_CHECK_FAILED", "IOS_CLIPBOARD_FIXTURE_LAUNCH_FAILED",
+  "IOS_CLIPBOARD_FIXTURE_READ_FAILED", "IOS_CLIPBOARD_FIXTURE_SAMPLE_MISMATCH",
+  "IOS_CLIPBOARD_FIXTURE_UNKNOWN_ACTION",
+]);
 
 function safeSource(error, fallback) {
   const frame = userFrame(error?.stack, repo);
@@ -41,8 +46,9 @@ function safeSource(error, fallback) {
 }
 
 function safeError(error, fallback) {
+  const fixtureCode = fixtureFailures.has(error?.message) ? error.message : undefined;
   return {
-    code: codes.has(error?.code) ? error.code : "UNCLASSIFIED",
+    code: fixtureCode ?? (codes.has(error?.code) ? error.code : "UNCLASSIFIED"),
     phase: phases.has(error?.phase) ? error.phase : undefined,
     source: safeSource(error, fallback),
   };

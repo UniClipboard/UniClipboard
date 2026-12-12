@@ -199,6 +199,7 @@ The normal UI never falls back to fixture data or simulated effects.
 See the [execution receipt](../exec/desktop-live-data.md) for nonvisual process acceptance and native limits.
 
 In History list and grid views, an open item context menu suppresses the background cards' hover styling and quick actions. Closing the menu restores pointer-driven hover states.
+After a confirmed deletion of the selected result, the main History window selects the next remaining result in the same view. If the deleted result was last, it selects the previous result. The detail pane and keyboard navigation follow the new selection. An empty view clears the selection.
 
 ### History detail prefetch
 
@@ -228,6 +229,7 @@ The preview is 400 points wide; actions use the same satellite at 380 points wid
 The satellite follows the active result with an 8-point gap and delegates edge flipping to mygo.
 Search waits 300 ms. The first preview waits 500 ms; subsequent previews wait 120 ms.
 Keyboard selection clamps at list boundaries. Hover changes the active preview without changing the keyboard selection.
+Deleting the active result selects the next result in the current view. If the deleted result was last, selection moves to the preceding result. An empty view has no active result.
 The history input handles panel commands through mygo OnTextKey, preserving input-method composition and normal copying of selected query text.
 Actions replace preview content and retain keyboard handling in the history window. Their cursor wraps over enabled rows.
 The fixture accepts filters explicitly, combines values with OR within a dimension and AND across dimensions, and offers independent relaxation proposals after empty searches.

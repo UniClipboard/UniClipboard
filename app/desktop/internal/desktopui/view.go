@@ -579,7 +579,11 @@ func (d *viewState) selectEntry(id string) {
 		d.tagEditor = tagEditorState{}
 	}
 	d.selected = id
-	d.list.Select(id)
+	if id == "" {
+		d.list.Select()
+	} else {
+		d.list.Select(id)
+	}
 	d.notice = ""
 	if changed && d.live != nil {
 		d.live.wake()
@@ -668,6 +672,11 @@ func (d *viewState) applyConfirmation() {
 		client := d.live.client
 		d.mutate(func(ctx context.Context) error { return client.RemoveChannel(ctx, id, rev) }, "外部渠道已移除")
 	default:
-		d.deleteLiveEntries(d.confirmEntries)
+		ids := d.confirmEntries
+		d.deleteLiveEntries(ids, func() {
+			if slices.Contains(ids, d.selected) {
+				d.live.deletedHistorySelectionID = d.selected
+			}
+		})
 	}
 }

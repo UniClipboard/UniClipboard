@@ -1,0 +1,442 @@
+{
+  "generatedAt": "2026-12-12T13:18:47Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置·通用中的界面语言下拉改为按语言/设备名/忙碌状态做细粒度重建，使弹层在不相关刷新时保持挂载；同时历史搜索改为通过输入 \"/file\" 并点击本地化筛选 chip 来选择类型过滤。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/live_settings.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 · 通用 · 界面语言下拉（含设备名/忙碌态刷新）",
+      "reason": "live_settings.go 把 languageAndDeviceSettings 的 DynamicOn 依赖收窄为 language/deviceName/showBusy 结构体，弹层与语言选项不再被无关刷新重建或卸载。"
+    },
+    {
+      "surface": "历史工作区 · 搜索框类型筛选 chip",
+      "reason": "验收用例改为在搜索框输入 \"/file\" 后点击本地化的“文件”筛选项，验证过滤按显示文案选择但内部 kind 标识不被本地化改写。"
+    },
+    {
+      "surface": "跨页文案/身份一致性（设备名、标签名、内部 kind）",
+      "reason": "用例断言切换语言后设备名与标签名保持不变，属通用 i18n 行为的可见回归点。"
+    }
+  ],
+  "reviewHints": [
+    "展开 设置 → 通用 → 界面语言 下拉后触发无关状态变化（设备名更新、忙碌态切换），确认弹层不会关闭、选项列表保持可见且仍可点击。",
+    "切换语言后确认设备名与标签名不被翻译改写，仅界面文案本地化；语言选项文案与当前语言选中态正确。",
+    "在历史搜索框输入 \"/file\"，确认出现本地化的“文件”类型筛选 chip，点击后列表只剩文件类条目，且再次切换语言后筛选结果与内部类型标识保持稳定。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-general-language-light",
+      "title": "设置·通用 界面语言下拉稳定性（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1200,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 15.312010292,
+      "mp4": "settings-general-language-light.mp4",
+      "gif": "settings-general-language-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-general-language-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "浅色主题下通用页整体，含语言与设备分组",
+          "width": 2400,
+          "height": 1600
+        },
+        {
+          "file": "settings-general-language-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "展开后的界面语言弹层与选项列表状态",
+          "width": 2400,
+          "height": 1600
+        },
+        {
+          "file": "settings-general-language-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图记录展开态：界面语言弹层与全部选项列表完整可见",
+          "width": 2400,
+          "height": 1600
+        },
+        {
+          "file": "settings-general-language-light-04-step-10.png",
+          "name": "step-10",
+          "caption": "截图确认弹层与选项列表依旧完整显示、未被重建或异常关闭",
+          "width": 2400,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "click",
+          "caption": "确认停留在设置·常规与体验的「通用」页",
+          "target": "通用",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "浅色主题下通用页整体，含语言与设备分组",
+          "target": "settings-general-language-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停定位右侧「界面语言」下拉控件",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "展开界面语言下拉弹层",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "展开后的界面语言弹层与选项列表状态",
+          "target": "settings-general-language-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停「日本語」选项，确认弹层内选项可交互高亮",
+          "target": "日本語",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录展开态：界面语言弹层与全部选项列表完整可见",
+          "target": "settings-general-language-light-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点选当前语言「简体中文」，验证选项可点选且选中后弹层正常收起、界面不重建",
+          "target": "简体中文",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次点击「界面语言」下拉，验证弹层重新挂载后内容仍完整",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认弹层与选项列表依旧完整显示、未被重建或异常关闭",
+          "target": "settings-general-language-light-04-step-10.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-general-language-dark",
+      "title": "设置·通用 界面语言下拉稳定性（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1200,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 17.973645253,
+      "mp4": "settings-general-language-dark.mp4",
+      "gif": "settings-general-language-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-general-language-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录深色下「语言与设备」分组与界面语言下拉的初始对比度",
+          "width": 2400,
+          "height": 1600
+        },
+        {
+          "file": "settings-general-language-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取展开后的语言弹层，检查深色背景、边框与选项文案渲染",
+          "width": 2400,
+          "height": 1600
+        },
+        {
+          "file": "settings-general-language-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "对比第二次展开的弹层外观，确认选项文案与边框未发生闪变",
+          "width": 2400,
+          "height": 1600
+        },
+        {
+          "file": "settings-general-language-dark-04-step-9.png",
+          "name": "step-9",
+          "caption": "深色下语言下拉弹层的背景/边框对比度与选项文案渲染",
+          "width": 2400,
+          "height": 1600
+        },
+        {
+          "file": "settings-general-language-dark-05-step-12.png",
+          "name": "step-12",
+          "caption": "二次展开的深色下拉弹层：背景/边框与选项文案保持稳定渲染",
+          "width": 2400,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先确认当前处于设置·通用页，界面语言与运行模式控件已渲染",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色下「语言与设备」分组与界面语言下拉的初始对比度",
+          "target": "settings-general-language-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「界面语言」下拉，展开语言选项弹层",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取展开后的语言弹层，检查深色背景、边框与选项文案渲染",
+          "target": "settings-general-language-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按 Esc 关闭弹层，准备二次展开验证",
+          "target": "Down",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次点击「界面语言」下拉，重复展开以验证重建稳定性",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对比第二次展开的弹层外观，确认选项文案与边框未发生闪变",
+          "target": "settings-general-language-dark-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停深色下拉中的「日本語」选项，观察悬停态背景与文字对比度",
+          "target": "日本語",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色下语言下拉弹层的背景/边框对比度与选项文案渲染",
+          "target": "settings-general-language-dark-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "重新选择「简体中文」，触发按语言维度的细粒度重建（语言未变，弹层应不残留）",
+          "target": "简体中文",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "重建后再次展开「界面语言」下拉，验证弹层重新挂载",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "二次展开的深色下拉弹层：背景/边框与选项文案保持稳定渲染",
+          "target": "settings-general-language-dark-05-step-12.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-search-kind-filter-light",
+      "title": "历史搜索 类型筛选 chip 选择（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 17.142189258,
+      "mp4": "history-search-kind-filter-light.mp4",
+      "gif": "history-search-kind-filter-light.gif",
+      "screenshots": [
+        {
+          "file": "history-search-kind-filter-light-01-step-4.png",
+          "name": "step-4",
+          "caption": "观察搜索框下方出现的本地化「文件」类型筛选 chip",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-search-kind-filter-light-02-step-8.png",
+          "name": "step-8",
+          "caption": "截图观察搜索框下方是否弹出本地化的“文件”筛选 chip",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-search-kind-filter-light-03-step-10.png",
+          "name": "step-10",
+          "caption": "确认筛选后列表仅剩文件条目，右侧详情预览与标签显示正常",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "历史页当前为「全部 41」条，可看到标签「文件, 15」，确认起始状态",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击顶部搜索框，聚焦历史搜索输入",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入 \"/file\" 触发类型前缀识别",
+          "target": "搜索历史=\"\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察搜索框下方出现的本地化「文件」类型筛选 chip",
+          "target": "history-search-kind-filter-light-01-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "等待筛选 chip 挂载完成，准备点击本地化「文件」chip 收敛列表",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "鼠标点入历史搜索输入框，聚焦准备输入类型筛选语法",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "在搜索框输入 \"/file\"，触发本地化类型筛选建议",
+          "target": "搜索历史=\"/file\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图观察搜索框下方是否弹出本地化的“文件”筛选 chip",
+          "target": "history-search-kind-filter-light-02-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“文件”类型项，让历史列表收敛为文件类条目",
+          "target": "文件, 15",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认筛选后列表仅剩文件条目，右侧详情预览与标签显示正常",
+          "target": "history-search-kind-filter-light-03-step-10.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-search-kind-filter-dark",
+      "title": "历史搜索 类型筛选 chip 选择（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 14.758624842,
+      "mp4": "history-search-kind-filter-dark.mp4",
+      "gif": "history-search-kind-filter-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-search-kind-filter-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "深色模式下的历史页初始态：左侧资料库与历史列表就绪，顶部搜索框待输入",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-search-kind-filter-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "捕获输入 \"/file\" 后弹出的类型筛选 chip 浮层，确认深色下 chip 与搜索框描边的可见性",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-search-kind-filter-dark-03-step-8.png",
+          "name": "step-8",
+          "caption": "深色模式下观察筛选 chip 出现的样式与结果列表变化的初步反馈",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "深色模式下的历史页初始态：左侧资料库与历史列表就绪，顶部搜索框待输入",
+          "target": "history-search-kind-filter-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击顶部搜索框「搜索历史」，准备输入类型筛选指令",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "在搜索框输入 \"/file\"，触发类型筛选建议，等待本地化筛选 chip 弹出",
+          "target": "搜索历史=\"/file\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "捕获输入 \"/file\" 后弹出的类型筛选 chip 浮层，确认深色下 chip 与搜索框描边的可见性",
+          "target": "history-search-kind-filter-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "等待筛选 chip 浮层渲染完成，以便下一步点击本地化 chip 应用类型过滤",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦顶部历史搜索框，准备输入类型过滤语法",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入 \"/file\" 触发按类型过滤的本地化筛选 chip 候选",
+          "target": "搜索历史=\"/file\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色模式下观察筛选 chip 出现的样式与结果列表变化的初步反馈",
+          "target": "history-search-kind-filter-dark-03-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "读取最新无障碍节点清单，定位筛选 chip 的真实节点，为下一步精确点选做准备",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

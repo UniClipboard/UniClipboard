@@ -1,0 +1,112 @@
+{
+  "generatedAt": "2026-12-12T03:49:42Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 11 个桌面端 UI 文件变更，已编排 1 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/AGENTS.md",
+    "app/desktop/designspec/interactions.toml",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec/state_stability.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_compat.go",
+    "app/desktop/internal/desktopui/devices_compat_test.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设备管理",
+      "reason": "检测到设备列表、配对或通道界面变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "devices-light",
+      "title": "设备管理与通道状态（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 11.155488152,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录本机详情与「同步渠道运行概览」基线画面（3 个渠道运行中）",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "devices-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截取「工作电脑」的通道运行状态与延迟信息",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "devices-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录「我的手机」详情面板中的通道状态与延迟，完成多设备对比",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察设备管理页初始状态：左侧列出 5 台设备，右侧默认展示本机 MacBook Pro 详情",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录本机详情与「同步渠道运行概览」基线画面（3 个渠道运行中）",
+          "target": "devices-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到已配对的「工作电脑」，查看该远端设备的通道状态",
+          "target": "工作电脑",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "等待远端设备详情、配对指纹与通道状态数据加载完成",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取「工作电脑」的通道运行状态与延迟信息",
+          "target": "devices-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再切换到「我的手机」，对比另一台已配对设备的通道状态与延迟表现",
+          "target": "我的手机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录「我的手机」详情面板中的通道状态与延迟，完成多设备对比",
+          "target": "devices-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

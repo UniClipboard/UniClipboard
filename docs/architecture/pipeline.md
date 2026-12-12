@@ -541,7 +541,9 @@ audit store retains historical GUI-free intervals, including intervals closed
 by `unicd` restart. It does
 not infer GUI absence from a missing registration at service startup. These
 summaries exclude GUI usage and list on-demand Cue and Stack activity separately from
-resident process totals. The
-performance tracker keeps its live cache separate from persistent audit
+resident process totals. Quick Panel's background averages include zero usage
+on valid sampling ticks when the process is absent. Actual Quick Panel
+readings determine its peaks and sample counts. The performance tracker keeps
+its live cache separate from persistent audit
 history. See the
 [Engine audit contract](../contracts/engine-contract.md#local-audit).

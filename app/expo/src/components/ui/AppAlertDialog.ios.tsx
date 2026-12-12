@@ -6,21 +6,10 @@ import {
   StyleSheet,
   PlatformColor,
   DynamicColorIOS,
-  type ColorValue,
 } from 'react-native';
+import type { AppAlertDialogProps } from './AppAlertDialog.types';
 
-export interface AppAlertDialogProps {
-  visible: boolean;
-  standalone?: boolean;
-  onDismiss: () => void;
-  title: string;
-  message?: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  dismissLabel?: string;
-  onDismissAction?: () => void;
-  containerColor?: ColorValue;
-}
+export type { AppAlertDialogProps } from './AppAlertDialog.types';
 
 // TODO: replace with SwiftUI Alert (presented via Alert.Trigger / isPresented).
 export function AppAlertDialog({

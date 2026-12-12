@@ -5,21 +5,15 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
-  type ColorValue,
 } from 'react-native';
 import { RNHostView } from '@expo/ui/swift-ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { iosColors } from '@/theme/iosDesignTokens';
+import type { AppBottomSheetProps as SharedAppBottomSheetProps } from './AppBottomSheet.types';
 import { IosBottomSheet } from './IosBottomSheet';
 
-export interface AppBottomSheetProps {
-  visible: boolean;
-  onDismiss: () => void;
-  children: React.ReactNode;
-  containerColor?: ColorValue;
-  fullScreen?: boolean;
-}
+export type AppBottomSheetProps = Omit<SharedAppBottomSheetProps, 'onDidDismiss'>;
 
 /**
  * Native iOS bottom sheet bridge for shared React Native content.

@@ -1,20 +1,9 @@
 import { AlertDialog, Host, TextButton, Text as ComposeText } from '@expo/ui/jetpack-compose';
-import type { ColorValue } from 'react-native';
 import { useTheme } from '@/hooks/useTheme';
 import { MATERIAL_SEED_COLOR } from '@/theme/colors';
+import type { AppAlertDialogProps } from './AppAlertDialog.types';
 
-export interface AppAlertDialogProps {
-  visible: boolean;
-  standalone?: boolean;
-  onDismiss: () => void;
-  title: string;
-  message?: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  dismissLabel?: string;
-  onDismissAction?: () => void;
-  containerColor?: ColorValue;
-}
+export type { AppAlertDialogProps } from './AppAlertDialog.types';
 
 export function AppAlertDialog({
   visible,

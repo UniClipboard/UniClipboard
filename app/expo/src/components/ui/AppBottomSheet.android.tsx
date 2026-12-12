@@ -7,7 +7,6 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
-  type ColorValue,
   type LayoutChangeEvent,
 } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -23,16 +22,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/hooks/useTheme';
 import { duration } from '@/theme/motion';
+import type { AppBottomSheetProps } from './AppBottomSheet.types';
 
-export interface AppBottomSheetProps {
-  visible: boolean;
-  onDismiss: () => void;
-  onDidDismiss?: () => void;
-  children: React.ReactNode;
-  containerColor?: ColorValue;
-  /** Open directly as an M3 full-screen sheet/dialog (no partial-to-fullscreen jump on keyboard show). */
-  fullScreen?: boolean;
-}
+export type { AppBottomSheetProps } from './AppBottomSheet.types';
 
 /**
  * M3 风格底部弹层(纯 RN + Reanimated)。

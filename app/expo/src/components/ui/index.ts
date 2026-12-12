@@ -11,7 +11,7 @@ export { AppProgressIndicator } from './AppProgressIndicator';
 export type { AppProgressIndicatorProps } from './AppProgressIndicator';
 
 export { AppAlertDialog } from './AppAlertDialog';
-export type { AppAlertDialogProps } from './AppAlertDialog';
+export type { AppAlertDialogProps } from './AppAlertDialog.types';
 
 export { AppText } from './AppText';
 export type { AppTextProps } from './AppText';
@@ -35,7 +35,7 @@ export { AppCard } from './AppCard';
 export type { AppCardProps } from './AppCard';
 
 export { AppBottomSheet } from './AppBottomSheet';
-export type { AppBottomSheetProps } from './AppBottomSheet';
+export type { AppBottomSheetProps } from './AppBottomSheet.types';
 
 export { IosBottomSheet } from './IosBottomSheet';
 export type { IosBottomSheetProps } from './IosBottomSheet';

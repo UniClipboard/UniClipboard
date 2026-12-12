@@ -219,11 +219,11 @@ func scenarioWindowChrome(t *testing.T) {
 							t.Error("caption lifecycle actions did not dispatch exactly once")
 						}
 					}
-					d.page = "settings"
+					d.switchWorkspace("settings")
 					tt.Frame()
 					assertBar("通用")
 					checkpoint("general")
-					d.page = "plugins"
+					d.switchWorkspace("plugins")
 					tt.Frame()
 					assertBar("插件市场")
 				})
@@ -243,9 +243,26 @@ func scenarioWindowChrome(t *testing.T) {
 					setupui.Render(model, &fields, setupui.Actions{})
 				}, float32(width), 560, ui.TesterOptions{Dark: width == 640})
 				proof.Capture(t, tt)
-				img := tt.Image()
-				if width == 780 && img.At(16, 20) == img.At(520, 20) {
-					t.Error("setup panels do not extend to the window top")
+				if width == 780 {
+					img := tt.Image()
+					if stage == "welcome" {
+						// Welcome uses a full-width matrix. Sample a small patch on
+						// each side so the check does not depend on a single dot.
+						for _, left := range []int{16, 520} {
+							background := img.RGBAAt(left, 0)
+							hasMatrix := false
+							for y := range 8 {
+								for x := left; x < left+26; x++ {
+									hasMatrix = hasMatrix || img.RGBAAt(x, y) != background
+								}
+							}
+							if !hasMatrix {
+								t.Errorf("Welcome matrix does not reach the window top near x=%d", left)
+							}
+						}
+					} else if img.RGBAAt(16, 20) == img.RGBAAt(520, 20) {
+						t.Error("migration panels do not extend to the window top")
+					}
 				}
 				for _, label := range []string{"最小化", "关闭"} {
 					button, ok := tt.AccessByRole(ui.RoleButton, label)

@@ -378,6 +378,9 @@ invokes the existing GUI-close lifecycle and does not recreate a tray. System
 mode uses the native caption controls. See the
 [acceptance receipt](../exec/desktop-window-chrome.md).
 
+The startup-error page shows the failure inline and offers Retry and Export
+Diagnostic Logs. Diagnostic export results appear in a toast.
+
 ## Native application updates
 
 Desktop registers an update-capable direct installation or standalone Windows portable archive with the profile's unicd. The service owns the background schedule, manual feed requests, release selection, and existing preferences in `updater.json`. The background schedule continues while the registered service runs in lightweight mode. Settings > About and the tray menu open the same independent Update role for a manual check. The tray forwards actions and reads service status for About. The [local service contract](../contracts/local-service-contract.md#desktop-updates) lists the service endpoints.

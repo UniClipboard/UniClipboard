@@ -346,7 +346,7 @@ func (d *viewState) view() ui.Element {
 			if !system {
 				dark = d.theme == "dark"
 			}
-			return appearance{system, dark, d.language, d.colors, zoomScale(d.zoomStep)}
+			return appearance{system, dark, d.currentLanguage(), d.colors, zoomScale(d.zoomStep)}
 		}, func(theme appearance) {
 			k := desktopkit.Kit{Dark: theme.dark, Colors: theme.colors}
 			ui.Watch(func() float32 { return c.Size().Get().Width }, func(width, _ float32) {

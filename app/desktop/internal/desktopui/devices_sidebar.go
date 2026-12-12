@@ -68,15 +68,19 @@ func (d *viewState) renderMyDevicesSection(k desktopkit.Kit, sidebarBg s.Color) 
 			} else {
 				sub += " · " + status
 			}
+			compatibility := d.syncCompatibilityLabel(v, false)
 			name := v.displayName()
 			selected := d.deviceList.Value == v.id
 			row := deviceSideRow(k, v.id, name, sub, selected)
+			if compatibility != "" {
+				row.Description(sub + " · " + compatibility)
+			}
 			hovered := ui.NewSignal(false)
 			row.OnHover(hovered.Set)
 			ringBg := func() s.Color { return deviceSideRowBg(k, sidebarBg, selected, hovered.Get()) }
 			row.Children(func() {
 				d.renderDeviceAvatar(k, v, 28, ringBg)
-				d.deviceSideLabel(k, name, sub, selected)
+				d.deviceSideLabel(k, name, sub, compatibility, selected)
 				deviceSideStatusDot(k, tone)
 			})
 			row.OnClick(func() {
@@ -100,7 +104,7 @@ func (d *viewState) renderExternalChannelsSection(k desktopkit.Kit) {
 			row := deviceSideRow(k, id, ch.name, sub, selected)
 			row.Children(func() {
 				d.externalChannelIconTile(k, ch.backendID, 28, false)
-				d.deviceSideLabel(k, ch.name, sub, selected)
+				d.deviceSideLabel(k, ch.name, sub, "", selected)
 				tone := desktopkit.StatusNeutral
 				if ch.enabled {
 					tone = desktopkit.StatusPositive
@@ -124,7 +128,7 @@ func (d *viewState) renderCandidatesSection(k desktopkit.Kit) {
 			row := deviceSideRow(k, id, candidate.name, sub, selected)
 			row.Children(func() {
 				d.deviceIconTile(k, candidate.icon, 28, false, false)
-				d.deviceSideLabel(k, candidate.name, sub, selected)
+				d.deviceSideLabel(k, candidate.name, sub, "", selected)
 				deviceSideStatusDot(k, desktopkit.StatusNeutral)
 			})
 			row.OnClick(func() {
@@ -286,7 +290,7 @@ func (d *viewState) sideCountPill(k desktopkit.Kit, text string, tone desktopkit
 	})
 }
 
-func (d *viewState) deviceSideLabel(k desktopkit.Kit, title, subtitle string, selected bool) {
+func (d *viewState) deviceSideLabel(k desktopkit.Kit, title, subtitle, compatibility string, selected bool) {
 	titleWeight := 500
 	if selected {
 		titleWeight = 600
@@ -294,6 +298,9 @@ func (d *viewState) deviceSideLabel(k desktopkit.Kit, title, subtitle string, se
 	ui.Column().Key("label").Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 		ui.Text(title).Key("title").Style(s.FontSize(13), s.FontWeight(s.Weight(titleWeight)), s.TextColor(k.Color("text-primary")), s.SingleLine(true), s.MinWidth(0))
 		ui.Text(subtitle).Key("subtitle").Style(s.FontSize(11), s.TextColor(k.Color("text-secondary")), s.SingleLine(true), s.MinWidth(0))
+		if compatibility != "" {
+			ui.Text(compatibility).Key("sync-compatibility").Style(s.FontSize(11), s.TextColor(k.Color("text-secondary")), s.MinWidth(0))
+		}
 	})
 }
 

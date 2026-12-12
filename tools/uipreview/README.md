@@ -16,6 +16,7 @@ git diff ─▶ seed.mjs (读取 fixtures/baseline.json 生成 30 天合成数�
 - **工作区和快捷面板**：`history`、`devices`、`audit`、`plugins`、`settings`、`quick-panel`。
 - **独立浮窗**：`cue`（动作提示和悬停反馈）、`receive-cue`（模拟接收进度）、`stack`（控制条和前后切换）、`stack-cursor`（光标卡片）。对应实现改动会加入录屏目标，LLM 不可用时也一样。
 - **浮窗预览数据**由 `unic-desktop-demo` 在内存中提供。Stack 切换只更改模拟选中项。实际插件动作、传输取消、全局快捷键、指针跟随和跨应用粘贴需要单独执行原生验收。
+- **失败传输**（`transfer-failure`）：历史工作区只加载一条合成失败记录。固定剧本关闭真实传输浮层并等待 9 秒，重新打开确认底部提示，再移除记录并确认传输入口消失。
 - **明确不覆盖的流程**：首次安装向导（`setup`）、系统托盘菜单、原生 OS 权限弹窗、需真实 `unicd` IPC 联动的流程。这类改动必须在 Stage 1 诚实返回 `coverage: "unsupported"` 并跳过录屏，交由 `make desktop-e2e` 承接，**宁可不录，绝不硬录无关画面**。
 
 ## 常见故障排查矩阵（新会话 / 新维护者速查）

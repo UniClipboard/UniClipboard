@@ -101,6 +101,35 @@ func TestDemoProductionWorkspaces(t *testing.T) {
 	}
 }
 
+func TestDemoFailedTransferPreview(t *testing.T) {
+	opt := demoOptions{page: "transfer-failure", theme: "light"}
+	demo, err := newDemoHost(t.Context(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := demo.desktop(opt.page)
+	defer screen.Close()
+	view := ui.NewTesterWith(screen.View, 1200, 760, ui.TesterOptions{})
+	assertViewText(t, view, "周一产品讨论")
+	assertViewText(t, view, "传输任务")
+	if err := view.Click("传输任务"); err != nil {
+		t.Fatal(err)
+	}
+	assertViewText(t, view, "未送达的传输仍会保留，可在此移除。")
+	for _, label := range []string{"展开设备详情", "移除记录"} {
+		if err := view.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		view.Frame()
+	}
+	if _, ok := view.AccessByRole(ui.RoleButton, "传输任务"); ok {
+		t.Fatal("the Transfers trigger remained after removing the only record")
+	}
+	if misses := demo.server.Misses(); len(misses) != 0 {
+		t.Fatalf("unimplemented routes: %v", misses)
+	}
+}
+
 func assertViewText(t *testing.T, view *ui.Tester, text string) {
 	t.Helper()
 	for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {

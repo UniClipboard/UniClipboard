@@ -22,6 +22,7 @@ import {
   formatFingerprintShort,
   needsDeviceApproval,
   sortTrustedDevices,
+  syncCompatibilityLabel,
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
 import { SettingsPage } from '@/screens/settings/SettingsPage';
@@ -137,7 +138,9 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                       />
                     ),
                     title: deviceDisplayName(device),
-                    description: formatDeviceInfoLabel(device, pair),
+                    description: [syncCompatibilityLabel(device, pair), formatDeviceInfoLabel(device, pair)]
+                      .filter(Boolean)
+                      .join(' · '),
                     value: pair(deviceStatusKind(device)),
                     onPress: () => {
                       setName(device.name || device.reported_name || '');
@@ -286,7 +289,9 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               <View style={{ flex: 1 }}>
                 <Text style={titleStyle}>{deviceDisplayName(trusted)}</Text>
                 <Text style={{ color: theme.colors.textSecondary }}>
-                  {formatDeviceInfoLabel(trusted, pair)}
+                  {[formatDeviceInfoLabel(trusted, pair), syncCompatibilityLabel(trusted, pair, true)]
+                    .filter(Boolean)
+                    .join('\n')}
                 </Text>
               </View>
             </View>

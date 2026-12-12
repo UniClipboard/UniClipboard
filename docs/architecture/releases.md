@@ -84,6 +84,8 @@ paths:
 
 `release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent release workflows and metadata.
 
+Engine owns the baseline sync compatibility version. CLI native smoke reads it from the archived `unicd` before recording it in the target receipt, and Desktop consumes that exact CLI build. Android and iOS candidate generation reads the compiled value in the native Engine libraries inside each packaged app. The [release contract](../contracts/release-contract.md) defines artifact evidence and channel validation.
+
 Use the [product manifest](../../release/products.toml) for the build numbers configured at this revision. Use [npm dist-tags](https://www.npmjs.com/package/@uniclipboard/cli) for CLI channel availability and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) for public Desktop preview installers. A checked-in build number is a build input. A joint release can allocate a higher number.
 
 New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic Android <version> (build <number>)`, or `Unic iOS <version> (build <number>)`. Release matching also recognizes existing Desktop and Android titles with the legacy `UniClipboard` prefix and preserves the title of an existing release.

@@ -31,7 +31,7 @@ import {
   settingsTileColors,
 } from '@/screens/settings/ios/common';
 import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
-import { deviceCategory, formatDeviceInfoLabel } from '@/screens/pairing/pairingUtils';
+import { deviceCategory, formatDeviceInfoLabel, syncCompatibilityLabel } from '@/screens/pairing/pairingUtils';
 import { deviceDisplayName, engineDeviceStatus } from './deviceRows';
 import { IosFingerprintSection } from './IosFingerprintSection';
 
@@ -60,19 +60,21 @@ export function DeviceDetailSheet({
   const nameState = useNativeState('');
   const [saving, setSaving] = useState(false);
   const [confirmUnpair, setConfirmUnpair] = useState(false);
+  const deviceID = device?.id;
+  const initialName = device?.name || device?.reported_name || '';
 
   useEffect(() => {
-    if (device) {
-      const initial = device.name || device.reported_name || '';
-      setName(initial);
-      nameState.set(initial);
+    if (deviceID) {
+      setName(initialName);
+      nameState.set(initialName);
       setConfirmUnpair(false);
       setSaving(false);
     }
-  }, [device, nameState]);
+  }, [deviceID, initialName, nameState]);
 
   const status = device ? engineDeviceStatus(device, pair) : null;
   const infoLabel = device ? formatDeviceInfoLabel(device, pair) : '';
+  const compatibilityLabel = syncCompatibilityLabel(device, pair, true);
   const trimmedName = name.trim();
   const canSaveName = Boolean(device && trimmedName && trimmedName !== device.name && !saving);
 
@@ -134,6 +136,11 @@ export function DeviceDetailSheet({
                       {status?.label ?? ''}
                     </SwiftUIText>
                   </HStack>
+                  {compatibilityLabel ? (
+                    <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
+                      {compatibilityLabel}
+                    </SwiftUIText>
+                  ) : null}
                 </VStack>
                 <Spacer />
               </HStack>

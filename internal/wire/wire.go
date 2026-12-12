@@ -115,12 +115,14 @@ type ClipAck struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// DeviceInfo reports the sender's self-reported device category and OS on an
-// authenticated session where both peers negotiated CapDeviceInfo (0041).
+// DeviceInfo reports the sender's device category, OS, and optional baseline
+// sync compatibility on an authenticated session where both peers negotiated
+// CapDeviceInfo.
 type DeviceInfo struct {
-	T    string `json:"t"` // "device_info"
-	Kind string `json:"kind"`
-	OS   string `json:"os"`
+	T                 string `json:"t"` // "device_info"
+	Kind              string `json:"kind"`
+	OS                string `json:"os"`
+	SyncCompatVersion uint32 `json:"sync_compat_version,omitempty"`
 }
 
 // RelayProfile advertises this device's E2EE HTTP relay mailbox and a

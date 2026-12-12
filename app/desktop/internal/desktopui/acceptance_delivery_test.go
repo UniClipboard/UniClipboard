@@ -163,11 +163,34 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 		}
 		transfer.Frame()
 		if _, ok := transfer.AccessByRole(ui.RoleButton, "重发"); !ok ||
-			!transfer.HasText("无法通过局域网连接对端") || !transfer.HasText("未送达记录稍后会自动淡出，也可随时在历史中重发") {
-			t.Fatalf("failed transfer should retain the reason, resend action, and calm hint, texts=%v", transfer.Texts())
+			!transfer.HasText("无法通过局域网连接对端") {
+			t.Fatalf("failed transfer should show the reason and resend action, texts=%v", transfer.Texts())
 		}
 		if transfer.HasText("发送失败") {
 			t.Fatalf("failed transfer should omit duplicate failure labels, texts=%v", transfer.Texts())
+		}
+		if err := transfer.Click("关闭"); err != nil {
+			t.Fatal(err)
+		}
+		transfer.Frame()
+		if failureView.transferPopoverOpen {
+			t.Fatal("Transfers popup should be closed")
+		}
+		now := time.Now()
+		failureView.reconcileTransferAutoHide(now)
+		failureView.reconcileTransferAutoHide(now.Add(transferRecentBannerWindow + time.Second))
+		if err := transfer.Click("传输任务"); err != nil {
+			t.Fatal(err)
+		}
+		transfer.Frame()
+		if !transfer.HasText("未送达的传输仍会保留，可在此移除。") {
+			t.Fatalf("failed transfer footer should explain retention and removal, texts=%v", transfer.Texts())
+		}
+		if err := transfer.Click("移除记录"); err != nil {
+			t.Fatal(err)
+		}
+		if failureView.sidebarTransferVisible() {
+			t.Fatal("removing the only transfer should hide the Transfers entry")
 		}
 	})
 	t.Run("transfer-center-retry", func(t *testing.T) { checkTransferCenterRetry(t, d, op, submissions, admit) })

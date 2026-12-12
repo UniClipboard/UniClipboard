@@ -547,16 +547,17 @@ func apiPeer(d engine.Device) api.PeerStatus {
 		info = &cp
 	}
 	return api.PeerStatus{
-		Bindings:     slices.Clone(d.Bindings),
-		ID:           d.ID,
-		Name:         d.DisplayName(),
-		UserName:     d.Name,
-		ReportedName: d.ReportedName,
-		Fingerprint:  d.Fingerprint,
-		DeviceInfo:   info,
-		Connected:    deviceConnected(d),
-		LastSeen:     last / 1000,
-		Revision:     d.Revision,
+		Bindings:          slices.Clone(d.Bindings),
+		ID:                d.ID,
+		Name:              d.DisplayName(),
+		UserName:          d.Name,
+		ReportedName:      d.ReportedName,
+		Fingerprint:       d.Fingerprint,
+		DeviceInfo:        info,
+		SyncCompatibility: d.SyncCompatibility,
+		Connected:         deviceConnected(d),
+		LastSeen:          last / 1000,
+		Revision:          d.Revision,
 	}
 }
 

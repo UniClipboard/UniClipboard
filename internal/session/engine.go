@@ -1900,7 +1900,7 @@ func (s *session) sendDeviceInfo() error {
 		return nil
 	}
 	info := provide()
-	msg := wire.DeviceInfo{T: "device_info", Kind: info.Kind, OS: info.OS}
+	msg := wire.DeviceInfo{T: "device_info", Kind: info.Kind, OS: info.OS, SyncCompatVersion: info.SyncCompatVersion}
 	raw, err := json.Marshal(msg)
 	if err != nil || len(raw) > wire.MaxDeviceInfoControl {
 		return nil
@@ -1951,6 +1951,11 @@ func (s *session) handleDeviceInfo(raw []byte) {
 			return
 		}
 		if err := json.Unmarshal(trimmed, &info.OS); err != nil {
+			return
+		}
+	}
+	if rawVersion, ok := fields["sync_compat_version"]; ok {
+		if err := json.Unmarshal(rawVersion, &info.SyncCompatVersion); err != nil || info.SyncCompatVersion == 0 {
 			return
 		}
 	}

@@ -728,6 +728,11 @@ def smoke(args):
                 manifest["source_head"],
             ):
                 raise ValueError("native binary identity mismatch")
+            if name == "unicd":
+                sync_version = value.get("sync_compat_version")
+                if type(sync_version) is not int or not 0 < sync_version <= 0xFFFFFFFF:
+                    raise ValueError("invalid sync compatibility version from packaged unicd")
+                manifest["sync_compat_version"] = sync_version
     manifest["acceptance"] = {
         "version_smoke": True,
         "alias_smoke": True,

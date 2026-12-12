@@ -529,6 +529,12 @@
     "demoPhone": "演示手机",
     "thisDevice": "本机",
     "deviceID": "设备 ID：{{id}}",
+    "syncCompatibility": {
+      "update_peer": "请在对端检查更新",
+      "update_local": "请在本机检查更新",
+      "unknown": "同步版本未知",
+      "lastConfirmed": "上次确认版本：{{time}}"
+    },
     "deviceKind": {
       "computer": "电脑",
       "phone": "手机",

@@ -13,12 +13,16 @@ var BuildNumber = "0"
 var Source = "unknown"
 
 // Print handles version requests before configuration, telemetry or GUI startup.
-func Print(out io.Writer, program, product string, args []string) bool {
+func Print(out io.Writer, program, product string, args []string, syncCompatibilityVersion uint32) bool {
 	if len(args) == 0 || (args[0] != "version" && args[0] != "--version") {
 		return false
 	}
 	if len(args) == 2 && args[1] == "--json" {
-		_ = json.NewEncoder(out).Encode(map[string]string{"program": program, "product": product, "version": Version, "build_number": BuildNumber, "source_sha": Source})
+		identity := map[string]any{"program": program, "product": product, "version": Version, "build_number": BuildNumber, "source_sha": Source}
+		if syncCompatibilityVersion != 0 {
+			identity["sync_compat_version"] = syncCompatibilityVersion
+		}
+		_ = json.NewEncoder(out).Encode(identity)
 	} else {
 		_, _ = fmt.Fprintf(out, "%s %s (%s)\n", program, Version, BuildNumber)
 	}

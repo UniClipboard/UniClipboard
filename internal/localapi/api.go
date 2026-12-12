@@ -25,15 +25,16 @@ import (
 
 // PeerStatus is a paired device and whether it is connected right now.
 type PeerStatus struct {
-	Bindings     []engine.DeviceBinding `json:"bindings,omitempty"`
-	ID           string                 `json:"id"`
-	Name         string                 `json:"name"`
-	UserName     string                 `json:"user_name,omitempty"`
-	ReportedName string                 `json:"reported_name,omitempty"`
-	Fingerprint  string                 `json:"fingerprint,omitempty"`
-	DeviceInfo   *engine.DeviceInfo     `json:"device_info,omitempty"`
-	Connected    bool                   `json:"connected"`
-	LastSeen     int64                  `json:"last_seen,omitempty"`
+	Bindings          []engine.DeviceBinding    `json:"bindings,omitempty"`
+	ID                string                    `json:"id"`
+	Name              string                    `json:"name"`
+	UserName          string                    `json:"user_name,omitempty"`
+	ReportedName      string                    `json:"reported_name,omitempty"`
+	Fingerprint       string                    `json:"fingerprint,omitempty"`
+	DeviceInfo        *engine.DeviceInfo        `json:"device_info,omitempty"`
+	SyncCompatibility *engine.SyncCompatibility `json:"sync_compatibility,omitempty"`
+	Connected         bool                      `json:"connected"`
+	LastSeen          int64                     `json:"last_seen,omitempty"`
 	// Kind is "device" (omitted) or "external": a channel of a backend whose
 	// peers cannot prove an identity. Channels have no fingerprint; the
 	// channel-specific fields below are set for them only, while Revision is

@@ -5774,6 +5774,34 @@
     "ru": "Имя от устройства: ",
     "de": "Gemeldeter Name: "
   },
+  "请在对端检查更新": {
+    "en": "Check for updates on the other device",
+    "ja": "相手のデバイスでアップデートを確認",
+    "pt-BR": "Verifique se há atualizações no outro dispositivo",
+    "ru": "Проверьте обновления на другом устройстве",
+    "de": "Auf dem anderen Gerät nach Updates suchen"
+  },
+  "请在本机检查更新": {
+    "en": "Check for updates on this device",
+    "ja": "このデバイスでアップデートを確認",
+    "pt-BR": "Verifique se há atualizações neste dispositivo",
+    "ru": "Проверьте обновления на этом устройстве",
+    "de": "Auf diesem Gerät nach Updates suchen"
+  },
+  "同步版本未知": {
+    "en": "Sync version unknown",
+    "ja": "同期バージョンは不明です",
+    "pt-BR": "Versão de sincronização desconhecida",
+    "ru": "Версия синхронизации неизвестна",
+    "de": "Synchronisierungsversion unbekannt"
+  },
+  "上次确认版本：%s": {
+    "en": "Version last confirmed: %s",
+    "ja": "バージョンの最終確認：%s",
+    "pt-BR": "Última confirmação da versão: %s",
+    "ru": "Последнее подтверждение версии: %s",
+    "de": "Version zuletzt bestätigt: %s"
+  },
   "最近活动 ": {
     "en": "Last active ",
     "ja": "最終アクティビティ ",
@@ -19809,12 +19837,12 @@
     "ru": "Отменить все",
     "de": "Alle abbrechen"
   },
-  "未送达记录稍后会自动淡出，也可随时在历史中重发": {
-    "en": "Undelivered items fade out automatically; resend anytime from History",
-    "ja": "未送信の履歴は自動で消えます。履歴からいつでも再送信できます",
-    "pt-BR": "Itens não entregues somem automaticamente; reenvie pelo Histórico quando quiser",
-    "ru": "Недоставленные записи скроются сами; повторить можно в истории",
-    "de": "Nicht zugestellte Einträge blenden sich automatisch aus; jederzeit im Verlauf erneut senden"
+  "未送达的传输仍会保留，可在此移除。": {
+    "en": "Undelivered transfers stay in the list. You can remove them here.",
+    "ja": "失敗した転送は一覧に残ります。ここから削除できます。",
+    "pt-BR": "As transferências não entregues ficam na lista. Você pode removê-las aqui.",
+    "ru": "Недоставленные передачи остаются в списке. Здесь их можно удалить.",
+    "de": "Fehlgeschlagene Übertragungen bleiben in der Liste. Du kannst sie hier entfernen."
   },
   "来自 %s · ": {
     "en": "From %s · ",

@@ -428,15 +428,36 @@ func printPeers(ps []api.PeerStatus) {
 		return
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tDEVICE\tLAST SEEN")
+	_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tDEVICE\tLAST SEEN\tSYNC COMPATIBILITY")
 	for _, p := range ps {
 		state, seen := peerStateSummary(p), "never"
 		if p.LastSeen > 0 {
 			seen = time.Since(time.Unix(p.LastSeen, 0)).Round(time.Second).String() + " ago"
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.ID, p.Name, state, peerDeviceSummary(p), seen)
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", p.ID, p.Name, state, peerDeviceSummary(p), seen, peerCompatibilitySummary(p.SyncCompatibility))
 	}
 	_ = w.Flush()
+}
+
+func peerCompatibilitySummary(compatibility *engine.SyncCompatibility) string {
+	if compatibility == nil {
+		return "-"
+	}
+	var reminder string
+	switch compatibility.Status {
+	case engine.SyncCompatibilityUpdatePeer:
+		reminder = "Check for updates on peer"
+	case engine.SyncCompatibilityUpdateLocal:
+		reminder = "Check for updates on this device"
+	case engine.SyncCompatibilityUnknown:
+		return "Sync version unknown"
+	default:
+		return "-"
+	}
+	if compatibility.PeerVersionCached && compatibility.PeerVersionObservedMS > 0 {
+		return reminder + " (last confirmed " + time.UnixMilli(compatibility.PeerVersionObservedMS).Local().Format(time.DateTime) + ")"
+	}
+	return reminder
 }
 
 func peerDeviceSummary(p api.PeerStatus) string {

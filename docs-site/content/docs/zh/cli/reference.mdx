@@ -102,7 +102,7 @@ unic recv dismiss ID
 |---|---|---|
 | `add` | `add [CODE\|ADDRESS] [--backend INSTANCE]` | 不带参数时显示配对码并保持服务一段有限时间；带参数时向对方发起配对并等待批准 |
 | `addr` | `addr [--backend INSTANCE]` | 打印本机地址。**地址是秘密**，不要公开 |
-| `list` | `list [--refresh] [--json]` | 列出已配对与待批准的设备。`--refresh` 先检测连接。`--json` 包含路径绑定 ID、修订号和连接状态。 |
+| `list` | `list [--refresh] [--json]` | 列出已配对与待批准的设备。`--refresh` 先检测连接。`--json` 包含路径绑定 ID、修订号和连接状态。 文本和 JSON 输出中的同步兼容性信息与 [status](#status) 一致。 |
 | `approve` | `approve ID FINGERPRINT` | 核对对方设备显示的指纹后批准 |
 | `reject` | `reject ID` | 拒绝等待中的设备 |
 | `remove` | `remove ID` | 忘记设备并撤销其全部路径 |
@@ -128,10 +128,12 @@ unic channel pair INSTANCE [--resume]
 ## status
 
 ```sh
-unic status
+unic status [--json]
 ```
 
 需求：`service`。显示本机名称与 ID、对端和等待批准的设备。
+
+已知的同步兼容版本不同时，`SYNC COMPATIBILITY` 列会指出应在哪台设备上检查更新。提示使用已保存的对端版本时，会显示上次确认时间。对端版本未知时，该列显示 `Sync version unknown`。 使用 `--json` 时，`peers[]` 中的已配对设备可以包含 `sync_compatibility`。
 
 ## config
 

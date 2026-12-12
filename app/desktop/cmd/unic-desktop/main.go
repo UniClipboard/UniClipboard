@@ -48,7 +48,7 @@ func main() {
 			return arg == "--resident-restart" || arg == "--background-restart"
 		})
 	}
-	if releaseinfo.Print(os.Stdout, "unic-desktop", "desktop", args) {
+	if releaseinfo.Print(os.Stdout, "unic-desktop", "desktop", args, 0) {
 		return
 	}
 	err := runDesktop(args, started)

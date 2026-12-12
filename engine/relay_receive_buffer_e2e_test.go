@@ -420,7 +420,7 @@ func TestRelayReceiveBufferE2E(t *testing.T) {
 		f.send(t, "live-transfer-after-manual-reconnect")
 		waitForHistoryText(t, receiver, f.senderID, "live-transfer-after-manual-reconnect", 3)
 	})
-	run("sse_open_recovers_transfer_after_first_list", func(t *testing.T) {
+	run("websocket_open_recovers_transfer_after_first_list", func(t *testing.T) {
 		f := newRelayReceiveBufferFixture(t, nil, nil)
 		f.send(t, "sse-gap-seed")
 		receiver := f.startReceiver(t, nil)

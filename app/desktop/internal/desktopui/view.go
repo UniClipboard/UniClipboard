@@ -128,18 +128,19 @@ type deviceBinding struct {
 
 // device holds unified live and preview display state backed by Engine device/binding facts.
 type device struct {
-	id           string
-	name         string
-	userName     string
-	reportedName string
-	deviceID     string
-	icon         desktopkit.IconName
-	deviceInfo   *engine.DeviceInfo
-	online       bool
-	lastSeen     string
-	fingerprint  string
-	revision     int64
-	bindings     []deviceBinding
+	id                string
+	name              string
+	userName          string
+	reportedName      string
+	deviceID          string
+	icon              desktopkit.IconName
+	deviceInfo        *engine.DeviceInfo
+	syncCompatibility *engine.SyncCompatibility
+	online            bool
+	lastSeen          string
+	fingerprint       string
+	revision          int64
+	bindings          []deviceBinding
 }
 
 func (v device) displayName() string {

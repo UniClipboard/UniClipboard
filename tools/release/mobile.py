@@ -122,6 +122,26 @@ def _verify_ios_ipa(artifact, archive, entries, product):
         raise ValueError("exported app identity differs from release metadata")
 
 
+def _native_sync_compat_version(platform, archive, entries, fixture):
+    pattern = (
+        r"Payload/[^/]+\.app/(?:PlugIns/[^/]+\.appex/)?Frameworks/UnicCore\.framework/UnicCore"
+        if platform == "ios"
+        else r"(?:base/)?lib/[^/]+/libgojni\.so"
+    )
+    libraries = sorted(name for name in entries if re.fullmatch(pattern, name))
+    if not libraries and fixture:
+        return None
+    versions = set()
+    for name in libraries:
+        markers = re.findall(rb"UNICSCV1(.{4})", archive.read(name), re.DOTALL)
+        if not markers:
+            raise ValueError("packaged Engine library is missing its sync compatibility version")
+        versions.update(int.from_bytes(marker, "big") for marker in markers)
+    if len(versions) != 1 or 0 in versions:
+        raise ValueError("expected one matching positive sync compatibility version across packaged Engine libraries")
+    return versions.pop()
+
+
 def candidate(
     platform,
     artifact,
@@ -173,6 +193,7 @@ def candidate(
                 _verify_android_aab(artifact, entries, product, bundletool)
         else:
             _verify_ios_ipa(artifact, archive, entries, product)
+        sync_version = _native_sync_compat_version(platform, archive, entries, fixture)
     source_clean = True
     if fixture:
         revision = source_sha or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
@@ -184,7 +205,7 @@ def candidate(
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("invalid candidate source SHA")
     timestamp = published_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    save(output, {
+    receipt = {
         "schema": 1,
         "platform": platform,
         "product": platform,
@@ -197,7 +218,10 @@ def candidate(
         "version": product["version"],
         "build_number": product["build_number"],
         "artifact": {"name": artifact.name, "bytes": artifact.stat().st_size, "sha256": digest(artifact)},
-    })
+    }
+    if sync_version is not None:
+        receipt["sync_compat_version"] = sync_version
+    save(output, receipt)
 
 
 def main():

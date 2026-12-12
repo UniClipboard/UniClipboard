@@ -74,6 +74,9 @@ type session struct {
 	state          string // state reported at seq
 	connected      bool
 	ended          time.Time // set once disconnected, replaced or revoked
+	// The version and time of the one device-info report accepted on this connection.
+	peerSyncCompatVersion     uint32
+	peerSyncVersionObservedMS int64
 
 	localRuntimeGeneration uint64
 	peerRuntimeGeneration  uint64
@@ -564,6 +567,19 @@ func (b *peerProcBackend) connected(peerID string) bool {
 	return false
 }
 
+func (b *peerProcBackend) hasLivePeerVersion(binding store.Binding, peer store.Device) bool {
+	b.am.Lock()
+	defer b.am.Unlock()
+	trustRev := uint64(peer.Revision + binding.AuthRevision)
+	for _, s := range b.sess {
+		if s.bindingID == binding.ID && s.trustRev == trustRev && s.connected && s.ended.IsZero() &&
+			s.peerSyncCompatVersion == peer.PeerSyncCompatVersion && s.peerSyncVersionObservedMS == peer.PeerSyncVersionObservedMS {
+			return true
+		}
+	}
+	return false
+}
+
 // pruneSessions ends sessions of peers that no longer hold the authority the
 // session was granted under. It runs inside the state barrier.
 func (b *peerProcBackend) pruneSessions(st rpc.SyncState) {
@@ -623,8 +639,9 @@ func (b *peerProcBackend) ProcessEnded() {
 
 func (e *Engine) provideLocalDeviceInfo() plugin.DeviceInfo {
 	return plugin.DeviceInfo{
-		Kind: string(e.localDeviceInfo.Kind),
-		OS:   string(e.localDeviceInfo.OS),
+		Kind:              string(e.localDeviceInfo.Kind),
+		OS:                string(e.localDeviceInfo.OS),
+		SyncCompatVersion: e.localSyncCompatibilityVersion,
 	}
 }
 
@@ -645,10 +662,11 @@ func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw 
 	}
 
 	b.am.Lock()
-	b.sweepLocked(time.Now())
+	now := time.Now()
+	b.sweepLocked(now)
 	s := b.sess[connID]
 	if s == nil || !tokenEqual(s.token, sessionToken) ||
-		!s.connected || !s.ended.IsZero() ||
+		!s.connected || !s.ended.IsZero() || s.peerSyncVersionObservedMS != 0 ||
 		e.netGen != s.gen ||
 		(s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != e.runtimeGeneration.Load()) ||
 		identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.peerRuntimeGenerations[s.peerID]) < 0 {
@@ -656,10 +674,15 @@ func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw 
 		return
 	}
 	peerID := s.peerID
-	changed, err := e.st.SetDeviceInfo(peerID, s.bindingID, s.trustRev, string(normalized.Kind), string(normalized.OS))
+	observedMS := now.UnixMilli()
+	accepted, err := e.st.SetDeviceInfo(peerID, s.bindingID, s.trustRev, string(normalized.Kind), string(normalized.OS), raw.SyncCompatVersion, observedMS)
+	if err == nil && accepted {
+		s.peerSyncCompatVersion = raw.SyncCompatVersion
+		s.peerSyncVersionObservedMS = observedMS
+	}
 	b.am.Unlock()
 
-	if err == nil && changed {
+	if err == nil && accepted {
 		e.commitObjsLocked([]ObjectRef{{Type: "device", ID: peerID}}, EventDevices)
 	}
 }

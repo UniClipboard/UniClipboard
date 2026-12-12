@@ -130,6 +130,7 @@ export function EngineDeviceRow({
   device,
   subtitle,
   statusLabel,
+  compatibilityLabel,
   dotColor,
   kind,
   onPress,
@@ -138,6 +139,7 @@ export function EngineDeviceRow({
   device?: EngineDevice;
   subtitle?: string;
   statusLabel: string;
+  compatibilityLabel?: string;
   dotColor: string | null;
   kind?: DeviceKind;
   onPress: () => void;
@@ -150,7 +152,7 @@ export function EngineDeviceRow({
       onPress={onPress}
       modifiers={[
         buttonStyle('plain'),
-        accessibilityLabel(`${title}, ${statusLabel}`),
+        accessibilityLabel([title, statusLabel, compatibilityLabel].filter(Boolean).join(', ')),
         accessibilityHint(t('space.devices.manageHint')),
       ]}
     >
@@ -172,6 +174,11 @@ export function EngineDeviceRow({
           <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
             {subtitle ?? statusLabel}
           </SwiftUIText>
+          {compatibilityLabel ? (
+            <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
+              {compatibilityLabel}
+            </SwiftUIText>
+          ) : null}
         </VStack>
         <Spacer />
         {dotColor ? <Image systemName="circle.fill" size={8} color={dotColor} /> : null}

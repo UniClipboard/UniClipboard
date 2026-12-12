@@ -250,6 +250,8 @@ created / stopped ─Close─> closed <────停止并释放完成──�
 
 Paired device queries include the optional `Device.Info` field (`device_info` in JSON). Its [DeviceInfo](device-contract.md#peer-device-information) value contains `kind` and `os`. Mobile `ListDevices` preserves the same shape. The field may be absent immediately after approval, or indefinitely with an older peer or unsupported backend. Read the device again on `EventDevices` to obtain an accepted update.
 
+Trusted `Device` results also include `SyncCompatibility` (`sync_compatibility` in JSON). It contains `local_version`, optional `peer_version`, optional `peer_version_observed_ms` in Unix milliseconds, optional `peer_version_cached`, and `status`. Omit `peer_version` when unknown, the timestamp when no report has arrived, and the cache flag when false. Pending devices and external channels omit the result. `ListDevices`, `GetDevice`, and the mobile `ListDevices` binding preserve the same comparison. Refresh on `EventDevices`. See the [device compatibility rules](device-contract.md#peer-sync-compatibility).
+
 ## 6. 内容模型与发送
 
 ### 6.1 输入与描述

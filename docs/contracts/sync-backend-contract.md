@@ -83,10 +83,12 @@ introduce 仅限已 connected、仍批准的会话，每次最多 64 个候选�
 The built-in peer-session backend advertises the optional wire v1 capability `device_info` in `Hello.Caps`. Both peers must advertise it. After both verdicts accept and the current authenticated session is established, each peer queues one bounded control message containing its current [device information](device-contract.md#peer-device-information):
 
 ```json
-{"t":"device_info","kind":"computer","os":"macos"}
+{"t":"device_info","kind":"computer","os":"macos","sync_compat_version":1}
 ```
 
-The complete JSON payload is at most 128 bytes and carries no target ID or address. A missing field or an unrecognized string value means `unknown` for that field. Ignore malformed `device_info` payloads with a readable type tag, oversize reports, reports on sessions without the capability, and duplicates after the first accepted report on that session. Unidentifiable or incomplete wire frames use the general peer-session framing rules. The optional report does not delay approval or gate clipboard transfer. On reconnect, the new session advertises the local values again.
+The complete JSON payload is at most 128 bytes and carries no target ID or address. For `kind` and `os`, a missing field or an unrecognized string means `unknown` for that field. Ignore malformed `device_info` payloads with a readable type tag, oversize reports, reports on sessions without the capability, and duplicates after the first accepted report on that session. Unidentifiable or incomplete wire frames use the general peer-session framing rules. The optional report does not delay approval or gate clipboard transfer. On reconnect, the new session advertises the local values again.
+
+`sync_compat_version` is an optional positive unsigned 32-bit integer supplied by the running Engine. Its absence in an otherwise valid report means the peer version is unknown. A present zero, `null`, number outside the range, or value with a different JSON type or number form makes the report malformed. Preserve the previous observation when discarding a malformed report. Receivers that only understand `kind` and `os` ignore the additional field. The compatibility value uses the existing `device_info` capability and the wire v1 control frame.
 
 Engine derives the receiver-side device ID from the authenticated session. It checks the current session grant, the device trust and the binding authorization at commit. A peer frame cannot select or update another identity. This extension uses the built-in in-process path. It requires no new external plugin RPC, identity proof version, or pairing ticket version. Backends without this extension supply no report.
 

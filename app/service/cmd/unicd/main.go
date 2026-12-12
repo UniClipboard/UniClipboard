@@ -31,7 +31,7 @@ func main() {
 }
 
 func daemonMain() int {
-	if releaseinfo.Print(os.Stdout, "unicd", "cli", os.Args[1:]) {
+	if releaseinfo.Print(os.Stdout, "unicd", "cli", os.Args[1:], engine.SyncCompatibilityVersion) {
 		return 0
 	}
 	mode, profile, ok := parseArgs(os.Args[1:])

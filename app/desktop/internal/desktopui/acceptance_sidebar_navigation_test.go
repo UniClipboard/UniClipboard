@@ -248,7 +248,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				all = row("全部项目, 22")
 				tt.ClickAt(ui.Point{X: all.X + all.W/2, Y: all.Y + all.H/2})
-				tt.Frame()
+				settleFixtureHistory(t, tt, d)
 				if d.nav.Value != "all" || d.tag != "" || len(d.filtered()) != 22 {
 					t.Fatal("all-items navigation did not clear the tag filter")
 				}

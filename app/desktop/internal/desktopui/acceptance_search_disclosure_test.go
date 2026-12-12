@@ -58,6 +58,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 		t.Error("search moved the layout switcher")
 	}
 	tt.Type("HTTP 服务示例")
+	settleFixtureHistory(t, tt, d)
 	if d.query != "HTTP 服务示例" || len(d.filtered()) != 1 {
 		t.Errorf("search input/results: %q %d", d.query, len(d.filtered()))
 	}
@@ -74,6 +75,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 	if err := tt.Click("清除搜索"); err != nil {
 		t.Fatal(err)
 	}
+	settleFixtureHistory(t, tt, d)
 	if d.query != "" || len(d.filtered()) != 22 {
 		t.Error("clear did not restore all results")
 	}

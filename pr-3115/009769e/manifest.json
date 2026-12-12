@@ -1,0 +1,320 @@
+{
+  "generatedAt": "2026-12-12T11:40:28Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "剪贴板历史条目的右键菜单新增「在文件夹中显示」项（仅对内容仍可用的文件/目录类条目开放，点击后走 host.open/reveal，失败时给出不可用提示），同时修正了 Unix 下 reveal 目标路径的判定逻辑。",
+  "changedFiles": [
+    "app/desktop/internal/cue/opener_reveal_unix.go",
+    "app/desktop/internal/cue/opener_reveal_unix_test.go",
+    "app/desktop/internal/desktopui/grid_drawer_test.go",
+    "app/desktop/internal/desktopui/history.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "剪贴板历史 · 条目右键菜单（list / grid）",
+      "reason": "historyItemMenu 为单选的 files / directory / directory_reference 条目追加 ID 为 reveal 的菜单项「在文件夹中显示」，列表与网格两种布局都会出现，文本、图片等条目不应出现。"
+    },
+    {
+      "surface": "剪贴板历史 · 可用性判断与动作执行",
+      "reason": "canRevealHistoryItem 依赖 QuickOpen.RevealOrDefault 配置与 parts 中任一 part 的 Available 状态；revealHistoryItem 异步执行动作，失败时弹出「「在文件夹中显示」执行失败」+「文件内容不可用。」"
+    },
+    {
+      "surface": "打开文件位置（Unix reveal 命令构造）",
+      "reason": "opener_reveal_unix.go 去掉 quickopen.ValidateFilePath 依赖，改为 os.Stat 判断目录并追加路径分隔符；属宿主侧行为，demo 无法呈现真实 xdg-open 效果。"
+    }
+  ],
+  "reviewHints": [
+    "右键文件类条目（如「设计交付包 · 4 个文件」）时，菜单里应出现带文件夹图标的「在文件夹中显示」，且与收藏/发送等动作的顺序、间距一致。",
+    "右键文本、代码、图片等非文件条目时不应出现该菜单项；多选（2 条及以上）时菜单应只保留批量动作，不得出现 reveal。",
+    "对照列表布局与网格布局，确认菜单项在两种布局下的位置与图标渲染完全一致，网格卡片右键不出现裁切或错位。",
+    "若可触发失效文件场景，确认 toast 为「「在文件夹中显示」执行失败」标题 + 描述「文件内容不可用。」，且不会真正调用系统打开。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light-file-reveal-menu",
+      "title": "历史文件条目右键菜单 · 在文件夹中显示（浅色 · 列表）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 13.596968392,
+      "mp4": "history-light-file-reveal-menu.mp4",
+      "gif": "history-light-file-reveal-menu.gif",
+      "screenshots": [
+        {
+          "file": "history-light-file-reveal-menu-01-step-1.png",
+          "name": "step-1",
+          "caption": "确认当前为浅色主题、列表布局的历史页，条目按时间分组排列。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-file-reveal-menu-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录右键菜单，核对其中出现带文件夹图标的「在文件夹中显示」。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-file-reveal-menu-03-step-6.png",
+          "name": "step-6",
+          "caption": "截图 1：文件类条目右键菜单中出现带文件夹图标的「在文件夹中显示」",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-file-reveal-menu-04-step-9.png",
+          "name": "step-9",
+          "caption": "截图 2：文本类条目右键菜单中不含「在文件夹中显示」，仅有复制等通用项",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "确认当前为浅色主题、列表布局的历史页，条目按时间分组排列。",
+          "target": "history-light-file-reveal-menu-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "将鼠标悬停在文件类条目「设计交付包 · 4 个文件」上，高亮该条。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "右键该文件类条目，打开历史条目的上下文菜单。",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录右键菜单，核对其中出现带文件夹图标的「在文件夹中显示」。",
+          "target": "history-light-file-reveal-menu-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "对已选中的「设计交付包 · 4 个文件」按 Shift+F10 唤起右键菜单",
+          "target": "Shift+F10",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图 1：文件类条目右键菜单中出现带文件夹图标的「在文件夹中显示」",
+          "target": "history-light-file-reveal-menu-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击选中文本类条目「下午 14:30 交互走查会议室」，收起上一菜单并切换焦点",
+          "target": "下午 14:30 交互走查会议室",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "对文本类条目同样按 Shift+F10 唤起右键菜单",
+          "target": "Shift+F10",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图 2：文本类条目右键菜单中不含「在文件夹中显示」，仅有复制等通用项",
+          "target": "history-light-file-reveal-menu-04-step-9.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-dark-grid-reveal-menu",
+      "title": "网格布局右键菜单与多选抑制（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.11685045,
+      "mp4": "history-dark-grid-reveal-menu.mp4",
+      "gif": "history-dark-grid-reveal-menu.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-grid-reveal-menu-01-step-1.png",
+          "name": "step-1",
+          "caption": "历史页深色主题当前为列表布局，先记录基线画面",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-grid-reveal-menu-02-step-3.png",
+          "name": "step-3",
+          "caption": "确认已切换为网格布局，卡片在深色背景下正常呈现",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-grid-reveal-menu-03-step-5.png",
+          "name": "step-5",
+          "caption": "截取右键菜单初始状态，准备核对「在文件夹中显示」项的文案、图标与顺序",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "历史页深色主题当前为列表布局，先记录基线画面",
+          "target": "history-dark-grid-reveal-menu-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击工具栏「网格」切换按钮，把历史列表切换为卡片网格视图",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认已切换为网格布局，卡片在深色背景下正常呈现",
+          "target": "history-dark-grid-reveal-menu-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "在网格中右键文件类条目「设计交付包 · 4 个文件」，呼出右键菜单",
+          "target": "工作",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取右键菜单初始状态，准备核对「在文件夹中显示」项的文案、图标与顺序",
+          "target": "history-dark-grid-reveal-menu-03-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.487342419,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "动作提示胶囊整体外观：浅色主题下工具栏收纳「打开链接 / 生成二维码 / 转纯文本」三个动作与右侧关闭按钮",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "回到整体视图，确认动作胶囊主次动作层次清晰、关闭按钮反馈正常",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "动作提示胶囊整体外观：浅色主题下工具栏收纳「打开链接 / 生成二维码 / 转纯文本」三个动作与右侧关闭按钮",
+          "target": "cue-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主操作「打开链接」，观察主按钮的高亮/背景反馈",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次级操作「生成二维码」，确认次动作的悬停样式弱于主操作",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停右上角关闭按钮，检查其悬停高亮与可点击区域反馈",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "回到整体视图，确认动作胶囊主次动作层次清晰、关闭按钮反馈正常",
+          "target": "cue-light-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.391343157,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取初始画面，确认「正在接收 3 个文件（来自 MacBook Pro）」与 60% 进度、12.0 MB / 20.0 MB 的显示",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录悬停后的画面，确认设备信息与进度文案未被遮挡、提示正常显示",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "最终截图，确认接收进度提示浮窗的进度、设备信息与取消按钮均处于可用状态",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收进度浮窗整体状态：文件数量、来源设备、进度百分比与取消按钮是否齐全",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取初始画面，确认「正在接收 3 个文件（来自 MacBook Pro）」与 60% 进度、12.0 MB / 20.0 MB 的显示",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录悬停后的画面，确认设备信息与进度文案未被遮挡、提示正常显示",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "最终截图，确认接收进度提示浮窗的进度、设备信息与取消按钮均处于可用状态",
+          "target": "receive-cue-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

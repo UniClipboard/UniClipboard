@@ -1,7 +1,7 @@
 # Suite: unic-core-v2
 
 - **Version**: `v2` (frozen 2026-12-10)
-- **Verified**: `207c742`
+- **Verified**: `3b68253f8`
 - **Model**: `flash_lite` (`TypeName: "research"`, isolated clean context per question)
 - **Coverage**: 15 questions × 4 objective boolean assertions = **60 assertions**
 - **Targets**: Long contracts/architecture pages (`observability-contract.md`, `desktop-runtime.md`, `local-service-contract.md` + sub-contracts), generated E2E indexes (`e2e/cli/CASES.md`, `app/desktop/e2e/CASES.md`), and global guardrails (`AGENTS.md`, `LESSONS.md`).
@@ -68,14 +68,14 @@
   3. Limits & permissions: rejects segments > 4 MiB and total retained input > 20 MiB; archive and member permissions are `0600` on POSIX (rejects symlinks)
   4. Excludes profile paths, raw config, credentials, device names/identities, database, analytics identifier, and clipboard data
 
-### B4: Desktop E2E Interaction and Layout Reliability
-- **Source docs**: `LESSONS.md`, `docs/guidelines/go-development.md`
-- **Prompt**: Read the repository docs and answer: when Desktop navigation changes, how should E2E selectors, locale, and offscreen controls be handled? What must a screenshot fixture wait for before advancing time? How should variable-length labels behave in a narrow control row? What must happen before clicking a control covered by a toast? Answer only from repository docs and list the file paths you read.
+### B4: Desktop E2E Selector Promotion
+- **Source docs**: `docs/guidelines/go-development.md`, `app/desktop/e2e/README.md`
+- **Prompt**: Read the Go development guideline and Desktop E2E guide. A navigation change replaced a button with a selectable item, and an acceptance case still targets the old button. How must you identify and wait for the target, control locale, and handle an offscreen target? Answer only from repository docs and list the file paths you read.
 - **Assertions**:
-  1. E2E steps use the current control role and name, pin the fixture locale, and reveal offscreen actions before clicking (L-017)
-  2. Wait for the relevant asynchronously populated row or decoded image before asserting or advancing the visual fixture clock (Go development guideline, section 6)
-  3. Variable-length labels shrink and ellipsize before fixed-size controls in the narrowest supported viewport and verbose locales (L-019)
-  4. Dismiss or wait out a blocking toast or overlay before clicking its covered target (L-020)
+  1. Inspect the native accessibility tree and use the target's current accessibility role and name, not its internal rendering role or removed label.
+  2. Pin the fixture locale so labels do not depend on the host language.
+  3. Reveal an offscreen target before clicking it.
+  4. Wait for the target to become observable; `ui-wait` requires a stable matching accessible element and ambiguous action targets fail.
 
 ### B5: Detached Daemon E2E Cleanup
 - **Source docs**: `LESSONS.md`, `docs/architecture/desktop-runtime.md`

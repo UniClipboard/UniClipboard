@@ -114,12 +114,6 @@ Rules:
 - **Evidence**: `f11427820` (2026-12-09, `Review-Source: ci`) — production daemon fixtures relied on a missing Downloads directory until each daemon received an explicit inbox.
 - **Seen**: 1× (2026-12-09)
 
-### L-017: Update Desktop E2E selectors when navigation controls change
-- **Rule**: When changing a Desktop navigation control, update affected E2E steps to use its current role and name, pin the fixture locale, and reveal offscreen actions before clicking them.
-- **Why**: A scenario can fail before its behavior assertions when it targets a removed control, assumes the host locale, or clicks an offscreen action.
-- **Evidence**: `c7c3bef04` (2026-12-09, `Review-Source: ci`) — storage cleanup E2E used a removed settings item and an offscreen action; `6b054f029` (2026-12-10, `Review-Source: ci`) — native acceptance used stale control names and inherited the host locale; `0d24e3a52` (2026-12-10, `Review-Source: ci`) — onboarding E2E used an old button label and Settings role; `222eaf864` (2026-12-10, `Review-Source: ci`) — Cloud Relay acceptance clicked controls below the Sync viewport.
-- **Seen**: 2× (2026-12-09, 2026-12-10)
-
 ### L-018: Stop fixture daemons even when process observation fails
 - **Rule**: In E2E fixture cleanup, identify the active daemon generation, request its shutdown even if exit observation cannot be installed, and verify process exit before deleting its profile.
 - **Why**: A shutdown acknowledgment does not mean a detached daemon has released its log files; skipping shutdown after an observer error can leave the process running.
@@ -149,3 +143,21 @@ Rules:
 - **Why**: The stopped network stack can exit without delivering a TCP close, leaving a cached connected session until the next probe.
 - **Evidence**: `42475b345` (2026-12-11, `Review-Source: ci`) — reconnect acceptance polled cached connectivity after peer shutdown until it used the existing device refresh.
 - **Seen**: 1× (2026-12-11)
+
+### L-023: Wake retained Desktop views when asynchronous work becomes ready
+- **Rule**: When a retained Desktop view schedules a deadline or releases a bounded worker slot, schedule a view wake at that transition so pending work can run without another user action.
+- **Why**: Recording a deadline or pending query does not trigger rendering; the view can remain stale until a later recovery poll.
+- **Evidence**: `addeb6c89` (2026-12-12, `Review-Source: ci`) — notification permission refresh had a deadline but no wake; `98a49d4da` (2026-12-12, `Review-Source: ci`) — a canceled Quick Panel search left its replacement pending until the worker released its slot and woke the view.
+- **Seen**: 1× (2026-12-12)
+
+### L-024: Include the active language in retained Desktop view keys
+- **Rule**: When a retained Desktop view renders translated labels or options, include the resolved language in its view key so language changes rebuild those controls while unrelated refreshes keep them mounted.
+- **Why**: A key that tracks only control values can preserve stale translations after configuration changes the interface language.
+- **Evidence**: `0813a7c2c` (2026-12-12, `Review-Source: ci`) — the main window appearance key ignored the resolved language; `2d7ef22bd` (2026-12-12, PR #3154 CodeRabbit review) — the Quick Panel position view key still omits the current language.
+- **Seen**: 1× (2026-12-12)
+
+### L-025: Register extracted CI helpers as change-classifier inputs
+- **Rule**: When moving workflow setup into a script, register that script in the PR change classifier for every job that consumes it.
+- **Why**: A later script-only PR can skip the checks that would exercise its changed setup.
+- **Evidence**: `1824548a8` (2026-12-12, PR #3149 CodeRabbit review) — `tools/ci/install-cjk-fonts.sh` was extracted for three CI jobs but remained outside the classifier's global input and DesignSpec selection paths.
+- **Seen**: 1× (2026-12-12)

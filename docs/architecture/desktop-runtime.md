@@ -689,6 +689,9 @@ The card preserves the delivery status of other targets. A separate Send To acti
 The Transfers popup groups active cards and recent transfers. Active cards
 offer cancellation when supported. The footer offers **Cancel all** when
 multiple transfers are active.
+Failed transfers stay in the list when the popup closes. Its footer explains
+that users can remove them there. When every transfer is finished and none
+failed, the list auto-hides after eight seconds with the popup closed.
 The transfer center shows LAN Direct when Engine uses that route. Transfer speed comes from the current operation's byte counters. Audit records the selected route for each target.
 Recent sends show a delivery summary and expandable target details. Eligible
 failed device targets offer **Resend** for that device. A delivered receipt

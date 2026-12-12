@@ -1362,7 +1362,7 @@ func (d *viewState) transferCenterProps() desktopkit.TransferCenterProps {
 		props.Badge = strconv.Itoa(agg.failedCount)
 		props.BadgeTone = desktopkit.StatusCritical
 		props.Tooltip = fmt.Sprintf(d.tr("%d 项传输未送达，点击查看"), agg.failedCount)
-		props.FooterHint = d.tr("未送达记录稍后会自动淡出，也可随时在历史中重发")
+		props.FooterHint = d.tr("未送达的传输仍会保留，可在此移除。")
 	default:
 		props.Tone = desktopkit.StatusPositive
 		if autoHideSec > 0 {

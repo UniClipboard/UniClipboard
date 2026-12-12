@@ -1,12 +1,7 @@
-import clipboard from "./ios-clipboard-fixture.mjs";
 export const title = "Live Engine first install";
 
 export default async function run(ctx) {
   const { app, expect, platform, id } = ctx;
-  if (platform === "ios") {
-    await clipboard(ctx, "clipboard-fixture-clear");
-    await app.clearState();
-  }
   await expect(id("setup-start-clean")).toBeVisible({ timeout: 85000 });
   await id("setup-start-clean").tap();
   await expect(id("onboarding-telemetry-decline")).toBeVisible({ timeout: 20000 });

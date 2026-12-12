@@ -19,6 +19,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { seedIOSClipboard } from "./flows/ios-clipboard-fixture.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
@@ -166,6 +167,14 @@ try {
     );
     if (actual !== appId)
       throw new SuiteError("Artifact is not the isolated UI shell");
+    if (suites.includes("live")) {
+      const installed = await command(
+        "xcrun", ["simctl", "listapps", options.device], "ios-list-apps",
+      );
+      if (installed.includes(`"${appId}"`)) {
+        await command("xcrun", ["simctl", "uninstall", options.device, appId], "ios-live-uninstall");
+      }
+    }
     await command(
       "xcrun",
       ["simctl", "install", options.device, artifact],
@@ -452,6 +461,12 @@ try {
               force: true,
             });
           }
+          try {
+            await seedIOSClipboard(options.device, "clipboard-fixture-clear");
+          } catch {
+            throw new SuiteError("iOS live clipboard fixture clear failed");
+          }
+          await command("xcrun", ["simctl", "launch", options.device, appId], "ios-live-launch");
         }
         if (options.platform === "android" && (name === "live-setup" || name === "live-devices-settings")) {
           const shell = ["-s", options.device, "shell"];

@@ -104,11 +104,11 @@ Use [`--suite v1`](../../../e2e/mobile/README.md) for encrypted vault migration,
 partial recovery and clean installation. Use `--suite migration` for SQLite.
 Use `--suite live` with an Engine-enabled Release build to exercise fresh
 Setup, history intake and search, the device page, and diagnostics settings.
-This suite clears the test app data before Setup. The iOS diagnostics flow
-selects Unic in the system share sheet and verifies that Send To displays the
-diagnostic ZIP. Use an ad hoc signed build with App Group entitlements.
-The flow expects the Unic tile in the second share slot. Verify its position
-when changing the simulator model or runtime. The harness builds and
+This suite clears the test app data before Setup. The iOS controller reinstalls
+the test shell when present, clears the clipboard, and starts the shell before
+the UI driver attaches. The iOS diagnostics flow selects the named Unic share
+target and verifies that Send To displays the diagnostic ZIP. Use an ad hoc
+signed build with App Group entitlements. The harness builds and
 installs a separate clipboard fixture app on the selected simulator. The
 fixture clears the clipboard before Setup and migration and writes distinct
 synthetic values for the history flow. With Auto-push off, the flow requests paste access and selects

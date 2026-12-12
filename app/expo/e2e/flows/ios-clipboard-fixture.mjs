@@ -13,8 +13,11 @@ const samples = new Map([
   ["clipboard-fixture-automatic", "Unic Mobile E2E"],
 ]);
 
-export default async function clipboard(ctx, action = ctx.param("CLIPBOARD_FIXTURE_ACTION")) {
-  const { deviceId } = ctx.device.unstable_raw;
+export default function clipboard(ctx, action = ctx.param("CLIPBOARD_FIXTURE_ACTION")) {
+  return seedIOSClipboard(ctx.device.unstable_raw.deviceId, action);
+}
+
+export async function seedIOSClipboard(deviceId, action) {
   const sample = samples.get(action);
   if (sample === undefined) throw new Error("IOS_CLIPBOARD_FIXTURE_UNKNOWN_ACTION");
   try {

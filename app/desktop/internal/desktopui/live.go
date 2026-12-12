@@ -573,16 +573,14 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	started = true
 	go func() {
 		defer func() {
+			// The woken view may need the slot for a replacement search.
 			<-l.searchSlots
-			if firstPanelPage {
-				l.wake()
-			}
+			l.wake()
 		}()
 		defer cancel()
 		publish := func(apply func()) bool {
 			select {
 			case l.results <- apply:
-				l.wake()
 				return true
 			case <-l.ctx.Done():
 				return false
@@ -831,6 +829,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				if !publish(func() { applyPage(pageErr, "") }) || pageErr != nil {
 					return nil
 				}
+				l.wake()
 				status, err = l.client.Status(ctx)
 			}
 			if err == nil {

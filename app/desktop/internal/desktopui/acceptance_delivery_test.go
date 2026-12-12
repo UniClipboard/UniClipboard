@@ -90,7 +90,7 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	k := desktopkit.Kit{}
 	tt := ui.NewTester(func() {
 		k.Apply()
-		d.renderDeliverySection(k, &entry{id: "history"}, false)
+		d.renderDeliverySection(k, &entry{id: "history"}, false, nil)
 	}, 600, 400)
 	tt.Frame()
 	if !tt.HasText("明细") || tt.HasText("收起") || tt.HasText("重试") {

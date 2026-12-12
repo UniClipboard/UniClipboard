@@ -67,6 +67,7 @@ import {
   formatPairingCodeDisplay,
   needsDeviceApproval,
   sortTrustedDevices,
+  syncCompatibilityLabel,
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
 import { SettingsSectionItem, useSettingsSectionRowColors } from '@/screens/settings/SettingsSectionItem';
@@ -148,11 +149,13 @@ function TrustedDeviceRow({
   device,
   statusText,
   infoLabel,
+  compatibilityLabel,
   onSelect,
 }: {
   device: EngineDevice;
   statusText: string;
   infoLabel: string;
+  compatibilityLabel: string;
   onSelect: () => void;
 }) {
   const colors = useMaterialColors();
@@ -184,17 +187,22 @@ function TrustedDeviceRow({
         <ComposeText>{deviceDisplayName(device)}</ComposeText>
       </ListItem.HeadlineContent>
       <ListItem.SupportingContent>
-        <Row verticalAlignment="center">
-          <Icon source={ICONS.status} size={8} tint={statusColor} />
-          <Spacer modifiers={[widthModifier(6)]} />
-          <ComposeText color={statusColor}>{statusText}</ComposeText>
-          {infoLabel ? (
-            <>
-              <Spacer modifiers={[widthModifier(6)]} />
-              <ComposeText color={colors.onSurfaceVariant}>{`· ${infoLabel}`}</ComposeText>
-            </>
+        <Column>
+          <Row verticalAlignment="center">
+            <Icon source={ICONS.status} size={8} tint={statusColor} />
+            <Spacer modifiers={[widthModifier(6)]} />
+            <ComposeText color={statusColor}>{statusText}</ComposeText>
+            {infoLabel ? (
+              <>
+                <Spacer modifiers={[widthModifier(6)]} />
+                <ComposeText color={colors.onSurfaceVariant}>{`· ${infoLabel}`}</ComposeText>
+              </>
+            ) : null}
+          </Row>
+          {compatibilityLabel ? (
+            <ComposeText color={colors.onSurfaceVariant}>{compatibilityLabel}</ComposeText>
           ) : null}
-        </Row>
+        </Column>
       </ListItem.SupportingContent>
       <ListItem.TrailingContent>
         <Icon source={ICONS.chevron} size={20} tint={colors.onSurfaceVariant} />
@@ -473,6 +481,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const offlineCount = trustedDevices.length - onlineCount;
   const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
   const trustedInfoLabel = formatDeviceInfoLabel(trusted, pair);
+  const trustedCompatibilityLabel = syncCompatibilityLabel(trusted, pair, true);
 
   return (
     <SafeAreaView
@@ -534,6 +543,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   device={device}
                   statusText={pair(deviceStatusKind(device))}
                   infoLabel={formatDeviceInfoLabel(device, pair)}
+                  compatibilityLabel={syncCompatibilityLabel(device, pair)}
                   onSelect={() => {
                     setName(device.name || device.reported_name || '');
                     setSelectedDeviceID(device.id);
@@ -721,6 +731,11 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 <Text style={[styles.detailSub, { color: c.textSecondary }]}>
                   {pair(deviceStatusKind(trusted))}
                 </Text>
+                {trustedCompatibilityLabel ? (
+                  <Text style={[styles.detailSub, { color: c.textSecondary }]}>
+                    {trustedCompatibilityLabel}
+                  </Text>
+                ) : null}
               </View>
             </View>
 

@@ -86,6 +86,8 @@ The checked-in product table has `schema = 1`. Release TOML files must use LF ch
 
 Each native `manifest-<os>-<arch>.json` contains `product`, `product_version`, `build_number`, `metadata_sha256`, `source_head`, `source_dirty`, `source_sha256`, `source_unchanged`, `os`, `arch`, `go`, `binaries_sha256`, `archives_sha256` and `aliases`. Native smoke adds `acceptance.version_smoke`, `acceptance.alias_smoke` and `acceptance.native`, all true on success. Assembly requires these observations for every declared target.
 
+Native smoke also records `sync_compat_version` from `unicd --version --json` after unpacking the checked archive. The value is a positive unsigned 32-bit integer. Assembled manifests carry this field in the target receipts. Desktop inherits the evidence from the exact CLI archive it consumes.
+
 The assembled `release-manifest.json` contains:
 
 | Field | Value |
@@ -140,6 +142,8 @@ Desktop/mobile must check the deployed FlareRelease build-identity contract befo
 A numbered FlareRelease build uses separate version/build fields and explicit updater selection for same-platform formats.
 A missing native project, lock, signing prerequisite or required acceptance fails clearly. No placeholder artifact satisfies release.
 Mobile native applications and Store publication are not implemented by the CLI vertical slice.
+
+Android and iOS candidate receipts record `sync_compat_version` from the embedded Engine libraries in the candidate APK, AAB, or IPA. Verify every packaged Engine copy and require one shared positive value. Mobile's native binding exposes the same compiled value for runtime acceptance. Before promoting a compatibility bump to Stable, verify matching package candidates across affected platforms. After each channel publishes, verify the matching update is available through that channel.
 
 ## Desktop staging and format evidence
 

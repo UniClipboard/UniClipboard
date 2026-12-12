@@ -81,7 +81,7 @@ func run(args []string) int {
 	globalJSON = false
 	current = nil
 
-	if releaseinfo.Print(os.Stdout, "unic", "cli", args) {
+	if releaseinfo.Print(os.Stdout, "unic", "cli", args, 0) {
 		return 0
 	}
 	if len(args) < 1 {
@@ -100,7 +100,7 @@ func run(args []string) int {
 	}
 	globalJSON = leadingJSON
 
-	if releaseinfo.Print(os.Stdout, "unic", "cli", cmdArgs) {
+	if releaseinfo.Print(os.Stdout, "unic", "cli", cmdArgs, 0) {
 		return 0
 	}
 	if len(cmdArgs) < 1 {

@@ -35,6 +35,7 @@ import {
   formatPairingCodeDisplay,
   needsDeviceApproval,
   sortTrustedDevices,
+  syncCompatibilityLabel,
 } from '@/screens/pairing/pairingUtils';
 import {
   SettingsNavRow,
@@ -296,6 +297,7 @@ export function DevicesRootPage({
                   kind={deviceCategory(device)}
                   subtitle={infoLabel ? `${infoLabel} · ${status.label}` : status.label}
                   statusLabel={status.label}
+                  compatibilityLabel={syncCompatibilityLabel(device, pair)}
                   dotColor={status.dot}
                   onPress={() => onSelectDevice(device)}
                 />

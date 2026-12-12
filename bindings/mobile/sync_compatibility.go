@@ -1,0 +1,22 @@
+package mobile
+
+import (
+	"encoding/binary"
+
+	"github.com/uniclipboard/unic/engine"
+)
+
+// The candidate verifier reads this record in the packaged native library.
+// Keep the marker and the four big-endian version bytes together.
+var syncCompatibilityRecord = [...]byte{
+	'U', 'N', 'I', 'C', 'S', 'C', 'V', '1',
+	byte(engine.SyncCompatibilityVersion >> 24),
+	byte((engine.SyncCompatibilityVersion >> 16) & 0xff),
+	byte((engine.SyncCompatibilityVersion >> 8) & 0xff),
+	byte(engine.SyncCompatibilityVersion & 0xff),
+}
+
+// SyncCompatibilityVersion returns the compatibility version built into this binding.
+func SyncCompatibilityVersion() int64 {
+	return int64(binary.BigEndian.Uint32(syncCompatibilityRecord[8:]))
+}

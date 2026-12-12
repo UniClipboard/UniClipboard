@@ -992,17 +992,18 @@ func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
 		info = &norm
 	}
 	return device{
-		id:           p.ID,
-		name:         p.Name,
-		userName:     p.UserName,
-		reportedName: p.ReportedName,
-		icon:         deviceKindIcon(info),
-		deviceInfo:   info,
-		online:       p.Connected,
-		lastSeen:     formatSeen(p.LastSeen),
-		fingerprint:  p.Fingerprint,
-		revision:     p.Revision,
-		bindings:     bindings,
+		id:                p.ID,
+		name:              p.Name,
+		userName:          p.UserName,
+		reportedName:      p.ReportedName,
+		icon:              deviceKindIcon(info),
+		deviceInfo:        info,
+		syncCompatibility: p.SyncCompatibility,
+		online:            p.Connected,
+		lastSeen:          formatSeen(p.LastSeen),
+		fingerprint:       p.Fingerprint,
+		revision:          p.Revision,
+		bindings:          bindings,
 	}
 }
 

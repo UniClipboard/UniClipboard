@@ -86,27 +86,37 @@ func assertNoSecretsInStatusJSON(t *testing.T, raw string, extraSecrets ...strin
 		t.Fatalf("unmarshal raw status: %v", err)
 	}
 	allowedPeerKeys := map[string]bool{
-		"bindings":          true,
-		"id":                true,
-		"name":              true,
-		"user_name":         true,
-		"reported_name":     true,
-		"fingerprint":       true,
-		"device_info":       true,
-		"connected":         true,
-		"last_seen":         true,
-		"kind":              true,
-		"backend_id":        true,
-		"enabled":           true,
-		"auto_apply":        true,
-		"remote_revocation": true,
-		"revision":          true,
-		"last_error":        true,
+		"bindings":           true,
+		"id":                 true,
+		"name":               true,
+		"user_name":          true,
+		"reported_name":      true,
+		"fingerprint":        true,
+		"device_info":        true,
+		"sync_compatibility": true,
+		"connected":          true,
+		"last_seen":          true,
+		"kind":               true,
+		"backend_id":         true,
+		"enabled":            true,
+		"auto_apply":         true,
+		"remote_revocation":  true,
+		"revision":           true,
+		"last_error":         true,
 	}
 	for _, peer := range payload.Peers {
 		for k := range peer {
 			if !allowedPeerKeys[k] {
 				t.Fatalf("unexpected peer JSON field %q in %s", k, raw)
+			}
+		}
+		if compatibility, ok := peer["sync_compatibility"].(map[string]any); ok {
+			for k := range compatibility {
+				switch k {
+				case "local_version", "peer_version", "peer_version_observed_ms", "peer_version_cached", "status":
+				default:
+					t.Fatalf("unexpected sync compatibility JSON field %q", k)
+				}
 			}
 		}
 	}

@@ -126,6 +126,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 		return err
 	},
 	migrateReconnectCatchup,
+	migratePeerSyncCompatibility,
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {

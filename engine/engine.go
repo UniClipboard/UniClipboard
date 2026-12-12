@@ -53,6 +53,8 @@ type Engine struct {
 	instLocks         map[PluginID]*dirLock // runtime.lock of each backend instance
 	defName           string
 	localDeviceInfo   DeviceInfo
+	// The Engine's baseline sync version is fixed for its lifetime.
+	localSyncCompatibilityVersion uint32
 
 	use           sync.WaitGroup // calls are admitted under mu before Close starts draining
 	ctl           chan struct{}  // serializes startup and runtime transitions
@@ -275,15 +277,16 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	e := &Engine{
 		instance: InstanceID(randHex(8)), opts: opts, res: res, storageFloor: storedFloor, log: opts.Logger,
 		lock: lock, st: st, ident: ident, defName: defName,
-		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
-		ctl:             make(chan struct{}, 1),
-		life:            LifecycleCreated,
-		runtime:         RuntimeActive,
-		settings:        SettingsState{Revision: 1, Value: opts.Settings},
-		host:            host,
-		subs:            map[*Subscription]struct{}{},
-		ops:             newOpTable(),
-		stopped:         make(chan struct{}), closedCh: make(chan struct{}),
+		localDeviceInfo:               NormalizeDeviceInfo(opts.LocalDeviceInfo),
+		localSyncCompatibilityVersion: SyncCompatibilityVersion,
+		ctl:                           make(chan struct{}, 1),
+		life:                          LifecycleCreated,
+		runtime:                       RuntimeActive,
+		settings:                      SettingsState{Revision: 1, Value: opts.Settings},
+		host:                          host,
+		subs:                          map[*Subscription]struct{}{},
+		ops:                           newOpTable(),
+		stopped:                       make(chan struct{}), closedCh: make(chan struct{}),
 		cs:            newContentStore(),
 		dedupInflight: map[store.DedupKey]struct{}{},
 		hist:          hist,

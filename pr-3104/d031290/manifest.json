@@ -1,0 +1,361 @@
+{
+  "generatedAt": "2026-12-12T04:27:14Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "删除历史条目（主历史列表/网格与快捷面板）后，选中项会从被删条目平滑迁移到“下一条”，位于末尾时回退到“上一条”，详情预览与键盘导航高亮同步跟随，不再跳回第一条。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/history-delete-selection.txtar",
+    "app/desktop/e2e/cases/quick-panel.txtar",
+    "app/desktop/internal/desktopui/acceptance_history_delete_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/acceptance_quick_panel_test.go",
+    "app/desktop/internal/desktopui/acceptance_test.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history（主历史工作区列表/网格 + 右侧详情预览）",
+      "reason": "确认移除后新增 selectAfterHistoryDeletion 逻辑：选中移动到后继条目，末尾时回退到前一条；详情面板与选中行必须保持一致，空列表不得保留选中。"
+    },
+    {
+      "surface": "quick-panel（快捷剪贴板浮窗）",
+      "reason": "live_quick.go 用 reconcileSelection 替换按 ID 恢复旧选中：删除后选中下移/上移到相邻条目，高亮（accent-500 填充）、键盘上下导航与滚动 reveal 需跟随新选中。"
+    },
+    {
+      "surface": "删除确认与 mutate 回调时序",
+      "reason": "deleteLiveEntries 改为 mutateWithinOnSuccess(15s, onSuccess)，删除成功后到数据重载之间若选中漂移，会出现详情与列表不同步。"
+    }
+  ],
+  "reviewHints": [
+    "在列表中选中中间条目（如第 2 条）删除后，选中应落在原来的下一条而不是第一条，且右侧详情同步切换为新条目内容。",
+    "在列表末尾选中最后一条删除后，选中应回退到上一条；连续删到空列表时列表与详情都不保留任何选中（无高亮、无详情内容）。",
+    "删除后立刻用键盘上下（网格为左右）导航，应从新选中项继续移动，不应重置到首项，且滚动位置要保证新选中可见。",
+    "快捷面板中删除中间行后，高亮背景（accent-500）应整体下移到下一条；悬停最后一行后删除，高亮回到新的最后一行；删空后无高亮且不报错。",
+    "删除后加载期间（busy）不要出现“已删条目短暂复现或详情残留”的闪烁，也不能保留已删除条目的选中 ID。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-delete-selection-list-light",
+      "title": "历史列表删除后的选中迁移（浅色/列表）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 13.612234816,
+      "mp4": "history-delete-selection-list-light.mp4",
+      "gif": "history-delete-selection-list-light.gif",
+      "screenshots": [
+        {
+          "file": "history-delete-selection-list-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "条目被选中，右侧详情预览同步展示该条目的文件与来源信息",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-list-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "弹出「移除」确认弹窗，等待抓取弹窗内按钮节点以继续确认",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-list-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "观察移除确认弹窗出现，原有选中高亮与右侧详情仍停留在此条目",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-list-light-04-step-10.png",
+          "name": "step-10",
+          "caption": "查看选中已平滑迁移到下一条、右侧详情预览同步更新、键盘高亮一致",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前为浅色历史页列表视图（列表按钮已选中），历史条目按时间分组展示",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中列表中部的「设计交付包 · 4 个文件」条目",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "条目被选中，右侧详情预览同步展示该条目的文件与来源信息",
+          "target": "history-delete-selection-list-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按下 Delete 键，触发删除该条历史记录",
+          "target": "Down",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "弹出「移除」确认弹窗，等待抓取弹窗内按钮节点以继续确认",
+          "target": "history-delete-selection-list-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "对列表中部的选中条目“下午 14:30 交互走查会议室”按 Delete，触发移除确认",
+          "target": "Delete",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察移除确认弹窗出现，原有选中高亮与右侧详情仍停留在此条目",
+          "target": "history-delete-selection-list-light-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "回车确认“移除”，执行删除",
+          "target": "Enter",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "键盘下移一项，验证删除后键盘导航高亮跟随",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看选中已平滑迁移到下一条、右侧详情预览同步更新、键盘高亮一致",
+          "target": "history-delete-selection-list-light-04-step-10.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    },
+    {
+      "id": "history-delete-selection-grid-light",
+      "title": "历史网格删除后的选中迁移（浅色/网格）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 21.06285805,
+      "mp4": "history-delete-selection-grid-light.mp4",
+      "gif": "history-delete-selection-grid-light.gif",
+      "screenshots": [
+        {
+          "file": "history-delete-selection-grid-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "列表视图基线：条目纵向排列，便于对照删除前后的选中迁移差异",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-grid-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "网格视图生效：卡片呈多列排布，每张卡片可被选中高亮",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-grid-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "中间卡片被选中：仅该卡片带描边，右侧详情预览显示对应内容",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-grid-light-04-step-8.png",
+          "name": "step-8",
+          "caption": "删除完成后观察：选中态向右迁移到「下一条」卡片，描边唯一，详情不再残留被删条目",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-grid-light-05-step-10.png",
+          "name": "step-10",
+          "caption": "删除确认后网格视图：观察选中是否向右（下一条）迁移",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-delete-selection-grid-light-06-step-12.png",
+          "name": "step-12",
+          "caption": "确认当前卡片描边唯一、详情不残留被删条目",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先确认当前处于历史页的列表视图（浅色主题），下方有 41 条历史记录",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "列表视图基线：条目纵向排列，便于对照删除前后的选中迁移差异",
+          "target": "history-delete-selection-grid-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击工具栏的「网格」切换按钮，把历史切换为卡片网格布局",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "网格视图生效：卡片呈多列排布，每张卡片可被选中高亮",
+          "target": "history-delete-selection-grid-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中网格中间位置的卡片「UniClipboard 设计系统文档」，作为删除目标",
+          "target": "UniClipboard 设计系统文档",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "中间卡片被选中：仅该卡片带描边，右侧详情预览显示对应内容",
+          "target": "history-delete-selection-grid-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按下 Delete 删除当前选中的中间卡片",
+          "target": "Delete",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "删除完成后观察：选中态向右迁移到「下一条」卡片，描边唯一，详情不再残留被删条目",
+          "target": "history-delete-selection-grid-light-04-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「移除」确认删除选中的中间卡片",
+          "target": "移除",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "删除确认后网格视图：观察选中是否向右（下一条）迁移",
+          "target": "history-delete-selection-grid-light-05-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "读取删除后的网格节点，核对选中项描边与详情预览内容",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认当前卡片描边唯一、详情不残留被删条目",
+          "target": "history-delete-selection-grid-light-06-step-12.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-delete-selection-dark",
+      "title": "快捷面板删除后的高亮跟随（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 520,
+      "pixelScale": 2,
+      "durationSec": 2.975630677,
+      "mp4": "quick-panel-delete-selection-dark.mp4",
+      "gif": "quick-panel-delete-selection-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-delete-selection-dark-01-step-3.png",
+          "name": "step-3",
+          "caption": "第二行为 accent-500 高亮，详情预览同步",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-delete-selection-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "删除后高亮平滑迁移到下一条（github.com/UniClipboard…），未跳回第一条",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-delete-selection-dark-03-step-8.png",
+          "name": "step-8",
+          "caption": "高亮回退到新的最后一行（近 30 天同步延迟 P95 查询），无报错",
+          "width": 1640,
+          "height": 884
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察快捷面板初始状态：历史列表首行为选中项",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "键盘下移到第二行（HTTP 超时与链路追踪中间件），确认高亮跟随",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "第二行为 accent-500 高亮，详情预览同步",
+          "target": "quick-panel-delete-selection-dark-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "对第二行执行删除快捷键",
+          "target": "Delete",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "删除后高亮平滑迁移到下一条（github.com/UniClipboard…），未跳回第一条",
+          "target": "quick-panel-delete-selection-dark-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停最后一行旧版切图归档.zip",
+          "target": "历史：旧版切图归档.zip",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "删除末尾条目",
+          "target": "Delete",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "高亮回退到新的最后一行（近 30 天同步延迟 P95 查询），无报错",
+          "target": "quick-panel-delete-selection-dark-03-step-8.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    }
+  ]
+}

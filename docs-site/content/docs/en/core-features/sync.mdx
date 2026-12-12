@@ -80,7 +80,7 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
     </div>
   </Tab>
   <Tab value="Android Mobile">
-    On Android, toggle **Auto-copy received** and **Auto-send copied** independently under **Settings → Clipboard Sync**, and choose **Shizuku** (recommended, event-driven with no overlay), **ADB Events**, or **Periodic Polling** under **Settings → Background**.
+    On Android, toggle **Auto-copy received** and **Auto-send copied** independently under **Settings → Clipboard Sync**. Under **Settings → Background**, choose **Shizuku** (recommended) for adaptive polling without an overlay, **ADB Events** for clipboard reads triggered by copy events, or **Periodic Polling** for regular checks using an overlay. See [Background Clipboard Access Methods](./mobile#background-clipboard-access-methods) for polling intervals and setup requirements.
 
     <div className="my-4 flex flex-wrap justify-center gap-6">
       <img

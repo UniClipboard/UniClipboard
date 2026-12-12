@@ -839,6 +839,7 @@ The normal history window uses explicit service search, not filtering its loaded
 Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.
 Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
 The real-data quick panel uses the same service query and catalogue with its existing phrase and tag-union semantics.
+Search edits that cancel a request keep the latest query pending until a search slot is available, even when trimming whitespace leaves the query key unchanged.
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
 Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) and [execution receipt](../exec/desktop-search-implementation.md).
 

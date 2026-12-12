@@ -7,6 +7,35 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestQuickPanelSearchRetriesAfterSupersededRequestReleasesSlot(t *testing.T) {
+	panel := newFixtureQuick(t, "light", "history")
+	live := panel.live.d.live
+	view := ui.NewTester(panel.panel, qpPanelWidth, qpPanelHeight)
+	t.Cleanup(view.Close)
+	waitFixtureView(t, view, func() bool { return len(live.searchSlots) == 0 })
+
+	// Model the unsatisfied first query, with its canceled worker still
+	// holding the only search slot when the equivalent edit settles.
+	panel.query = "github.com"
+	live.key = panel.live.d.liveQueryKey()
+	live.loading = true
+	live.searchSlots <- struct{}{}
+	live.nextRefresh = time.Now().Add(historyRecoveryInterval)
+
+	panel.query += " "
+	panel.queryChanged()
+	view.Advance(350 * time.Millisecond)
+	if !panel.queryDue.IsZero() || len(panel.rows) != 0 {
+		t.Fatal("expected the debounced search to wait for the occupied slot")
+	}
+
+	<-live.searchSlots
+	live.wake()
+	waitFixtureView(t, view, func() bool {
+		return len(panel.rows) == 1 && panel.rows[0].id == "link"
+	})
+}
+
 func TestQuickPanelDeadlineReplacedAfterIdle(t *testing.T) {
 	live := newStaticLiveState()
 	live.loaded = true

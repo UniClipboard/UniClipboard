@@ -416,6 +416,9 @@ func (p *quickPanelState) applySearch() {
 	p.normalizeFilters()
 	l := p.live.d.live
 	l.invalidateSearch()
+	// The canceled request may still hold the search slot. Keep the query
+	// pending even when an edit leaves its normalized key unchanged.
+	l.key = ""
 	p.telemetry.onSearchStart("remote_query")
 	l.loadHistory(p.live.d, false)
 }

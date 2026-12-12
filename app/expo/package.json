@@ -18,7 +18,8 @@
     "designspec": "node scripts/designspec/run.mjs",
     "build:engine": "../../bindings/scripts/build-mobile.sh",
     "verify": "node scripts/verify-shell.mjs",
-    "postinstall": "node scripts/patch-apple-targets.cjs && node scripts/patch-react-native-screens-search-tab.cjs && node scripts/patch-react-native-screens-tab-bar-animation.cjs"
+    "postinstall": "node scripts/patch-apple-targets.cjs && node scripts/patch-react-native-screens-search-tab.cjs && node scripts/patch-react-native-screens-tab-bar-animation.cjs",
+    "doctor": "npx react-doctor@latest"
   },
   "dependencies": {
     "expo": "57.0.22",

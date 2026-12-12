@@ -101,7 +101,7 @@ clear operation. History and its files use a separate retention policy.
 | Method and path | Request | Result |
 |---|---|---|
 | `GET /v1/audit/perf` | `window` (`15m`, `1h`, `24h`, `7d`, `30d`, `90d`) and `runtime` (`all`, `core`, `proc`, `lua`, `builtin`). Optional paired positive `since_ms` and `until_ms` override `window`; `since_ms` must not exceed `until_ms`. Defaults are `1h` and `all`. | `AuditPluginPerfResult` with sample timing, selected totals, `plugins` rows, `chart_gaps`, `memory_chart_gaps`, and optional `background_window`. Memory values use the platform metric specified in the [Engine audit contract](engine-contract.md#local-audit). Invalid absolute bounds return HTTP 400. |
-| `GET /v1/audit/perf/background` | Optional paired positive `since_ms` and `until_ms` select overlapping GUI-free intervals. Optional `limit` is 1 through 100. | `{summary, sessions}` with selected GUI-free statistics and historical interval rows. Each window's `memory_supported` reports whether it has a complete resident-memory reading. Invalid bounds or limit return HTTP 400. |
+| `GET /v1/audit/perf/background` | Optional paired positive `since_ms` and `until_ms` select overlapping GUI-free intervals. Optional `limit` is 1 through 100. | `{summary, sessions}` with selected GUI-free statistics and historical interval rows. Each window's `memory_supported` reports whether it has a complete background memory reading. Invalid bounds or limit return HTTP 400. |
 | `POST /v1/audit/perf/process` | `{role, pid, expected_pid?}` (maximum 4 KiB). Accepts `gui`, `helper`, `tray`, `quick_panel`, `quick-panel`, `cue`, and `stack`. A nonpositive `pid` removes the registration; a positive `expected_pid` makes removal conditional on the current PID. | HTTP 204 on success, including a stale conditional removal. HTTP 400 for an invalid body, role, or negative `expected_pid`. |
 
 The current Engine keeps a 1,024-entry global FIFO for live queries. The audit
@@ -156,15 +156,17 @@ current Engine's memory. Absolute historical ranges return unavailable.
 
 `background_window` is present only after at least one complete GUI-free
 regular sample. It has `status` (`active`, `completed`, or `interrupted`), start/end times,
-duration, sample count, simultaneous resident CPU/memory averages and peaks,
-`processes`, and optional `on_demand`. The resident rows include only running
-`unicd`, Helper, and Quick Panel processes observed in that interval. Cue and
-Stack are listed in `on_demand`; GUI is never included. A completed window remains
+duration, sample count, simultaneous background CPU/memory averages and peaks,
+`processes`, and optional `on_demand`. The background rows cover `unicd`,
+Helper, and Quick Panel when observed in that interval. Quick Panel averages
+include zero contribution on valid regular samples taken while it was absent.
+Its peaks and sample count still reflect its actual process readings. Cue and
+Stack are listed separately in `on_demand`. A completed window remains
 available after GUI reopens or Engine restart. A restart interrupts an active
 interval; downtime has no samples and cannot continue an earlier active value.
 The background history endpoint lists retained intervals and returns a summary
-restricted to the requested time range. Its resident totals exclude GUI in all
-cases. A historical session keeps its final retained status when the selected
+restricted to the requested time range. Both sum the background processes.
+A historical session keeps its final retained status when the selected
 end precedes its completion marker; its displayed end and duration are clipped
 to the selected interval. Current live intervals use monotonic projection after a wall-clock
 change; persisted intervals retain their committed absolute times and elapsed

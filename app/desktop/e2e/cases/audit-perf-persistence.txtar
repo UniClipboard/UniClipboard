@@ -3,16 +3,19 @@
 # Purpose: Verify raw performance history and GUI-free sessions persist in the shared audit store.
 # Steps:
 #   Start isolated production unicd and nonvisual Desktop roles. Capture GUI, Cue, Stack, and GUI-free background samples.
+#   Retire the Quick Panel during the GUI-free interval, sample an absent tick, and start a new panel PID.
 #   Stop unicd, restart the same profile, and query a historical time interval through the production local API.
 #   Query historical GUI-free sessions. Add one content-free capture trace and check the trace export includes it without performance records. Clear audit, then crash a sampled GUI-free service interval and restart it.
 # Expected:
 #   Pre-restart core-process and built-in plugin samples, on-demand exit boundaries, and the completed background session remain available after restart.
 #   Historical rows have zero current usage. The restart gap is explicitly marked unobserved and does not extend old process usage or invent a measured zero. GUI is excluded from background totals.
+#   The absent panel tick lowers the background average while retaining prior samples and peak. The new PID owns current usage.
 #   Performance and trace records use the same audit generation, retention setting, and disk capacity. Crash recovery marks the later sampled interval interrupted.
 # Forbidden:
 #   Empty history after restart; stale PID or current usage; an active-value plateau across the service gap; GUI in background totals;
 #   performance records in the trace export; a separate unbounded performance database; old-generation data after ClearAudit; an active interval surviving a crash as active.
 # Failure inventory:
+#   The panel average divides by running samples only, or the new panel inherits the previous PID and current reading.
 #   The audit writer loses queued samples on graceful close; a process exit zero point is not persisted; a service restart reuses an old PID;
 #   selected time boundaries include external points; a GUI-free session crosses service shutdown as if still active;
 #   a segment containing only performance data is pruned as empty; disk accounting ignores performance pages;

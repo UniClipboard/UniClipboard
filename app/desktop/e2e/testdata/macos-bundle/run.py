@@ -216,22 +216,20 @@ def main():
         wait(lambda: service(background_normal))
         wait(lambda: probe(background_normal, "tray"))
         control(background_normal, "tray", "background")
-        wait(lambda: control(background_normal, "quick-panel", "status")["ready"])
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            try:
-                unexpected_gui = probe(background_normal, "gui")
-            except (AssertionError, OSError, subprocess.SubprocessError):
-                unexpected_gui = None
-            if unexpected_gui is not None:
-                checkpoint(background_normal, "background-normal-unexpected-gui")
-                raise AssertionError("explicit normal --background unexpectedly created a GUI role")
+            for role in ("gui", "quick-panel"):
+                try:
+                    unexpected_role = probe(background_normal, role)
+                except (AssertionError, OSError, subprocess.SubprocessError):
+                    continue
+                checkpoint(background_normal, "background-normal-unexpected-role")
+                raise AssertionError(f"explicit normal --background unexpectedly created a {role} role")
             time.sleep(0.08)
-        roles, _ = checkpoint(background_normal, "background-normal-windowless-panel")
-        assert set(roles) == {"tray", "quick-panel"}
-        assert not window_states(background_normal, panel=True)
+        roles, _ = checkpoint(background_normal, "background-normal-idle")
+        assert set(roles) == {"tray"}
         check_dock("background entry", 0)
-        receipt["checks"].append("explicit normal background bundle entry retains tray, service and windowless panel without a GUI role")
+        receipt["checks"].append("explicit normal background bundle entry retains only tray and service")
 
         normal = new_profile("normal", "normal")
         launch(normal)

@@ -377,8 +377,18 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 					if mapped.Mode == engine.ObserveChange && mapped.Epoch == a.obsEpoch && a.obsEpoch != "" {
 						mapped.Sequence += a.seqOffset
 					}
-					out, err = n.e.ObserveClipboard(ctx, mapped)
+					result, observeErr := n.e.ObserveClipboard(ctx, mapped)
+					out, err = result, observeErr
 					if err == nil {
+						// Emit only for a new local copy, including copies that sync skips.
+						if a.ready && in.Method == "observe" && mapped.Mode == engine.ObserveChange &&
+							mapped.Epoch == a.obsEpoch && mapped.Sequence > a.lastEngineSeq &&
+							mapped.LeaseID != "" && mapped.AppliedToken == "" && !mapped.LocalOnly && !mapped.UserInitiated {
+							switch result.Disposition {
+							case engine.DispSubmitted, engine.DispPreparing, engine.DispDisabled, engine.DispNoTargets, engine.DispTooLarge:
+								n.hub.emit(api.Event{Kind: api.EventClipboardCopy})
+							}
+						}
 						if mapped.Mode == engine.ObserveBaseline {
 							a.baseline = true
 							a.obsEpoch = mapped.Epoch

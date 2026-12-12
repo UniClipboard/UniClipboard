@@ -82,6 +82,7 @@ var capturePublicTarget = func() panelActivation {
 }
 
 type roleStatus struct {
+	PanelPID             int            `json:"panel_pid,omitempty"`
 	Ready                bool           `json:"ready"`
 	SetupRequired        bool           `json:"setup_required"`
 	Paused               bool           `json:"paused,omitempty"`
@@ -146,6 +147,7 @@ type trayRuntime struct {
 	quit                    func()
 	opening                 sync.Mutex
 	panelLaunch             sync.Mutex
+	panelCopies             chan struct{}
 	startupMu               sync.Mutex
 	startup                 *desktopStartup
 	bgStartMu               sync.Mutex
@@ -175,7 +177,7 @@ func newTrayRuntime(ctx context.Context, cancel context.CancelFunc, settings *co
 	if err != nil {
 		return nil, err
 	}
-	r := &trayRuntime{paused: flow.Required(), ctx: ctx, cancel: cancel, dir: dir, socket: socket, executable: executable, settings: settings, nativeReady: make(chan struct{})}
+	r := &trayRuntime{paused: flow.Required(), ctx: ctx, cancel: cancel, dir: dir, socket: socket, executable: executable, settings: settings, nativeReady: make(chan struct{}), panelCopies: make(chan struct{}, 1)}
 	return r, nil
 }
 func (r *trayRuntime) status() roleStatus {
@@ -322,7 +324,6 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, 
 	r.wanted = true
 	if r.adapterCancel != nil {
 		startup.serviceReady(true)
-		go r.prewarmPanel()
 		return nil
 	}
 	if entering && flow.Required() {
@@ -378,24 +379,51 @@ func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, 
 	if r.shortcut != nil {
 		go r.shortcut(false)
 	}
-	go r.prewarmPanel()
 	return nil
 }
 
-// Prewarming shares the role launch with foreground activation without holding
-// the tray's GUI and target-capture admission lock during process startup.
-func (r *trayRuntime) prewarmPanel() {
-	if !r.panelLaunch.TryLock() {
-		return
-	}
-	defer r.panelLaunch.Unlock()
-	r.mu.Lock()
-	ready := r.state.Ready && !r.paused && !r.retiring
-	r.mu.Unlock()
-	if ready && r.settings.Current().Desktop.Mode == "normal" {
-		if _, err := launchDesktopRole(r.ctx, r.dir, r.socket, desktopprocess.QuickPanel); err != nil && r.ctx.Err() == nil {
-			logHostFailure()
+// Observe clipboard copies on the existing event stream without blocking it.
+func (r *trayRuntime) observePanelCopy(ev api.Event) {
+	if ev.Kind == api.EventClipboardCopy {
+		select {
+		case r.panelCopies <- struct{}{}:
+		default:
 		}
+	}
+}
+
+func (r *trayRuntime) watchPanelCopies() {
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-r.panelCopies:
+			r.prewarmPanel()
+		}
+	}
+}
+
+func (r *trayRuntime) prewarmPanel() {
+	ctx, cancel := context.WithTimeout(r.ctx, 5*time.Second)
+	defer cancel()
+	err := withPanelRetirementRetry(ctx, func() error {
+		r.panelLaunch.Lock()
+		r.mu.Lock()
+		ready := r.state.Ready && !r.paused && !r.retiring
+		r.mu.Unlock()
+		if !ready || r.settings.Current().Desktop.Mode != "normal" {
+			r.panelLaunch.Unlock()
+			return nil
+		}
+		_, err := launchDesktopRole(ctx, r.dir, r.socket, desktopprocess.QuickPanel)
+		r.panelLaunch.Unlock()
+		if err != nil {
+			return err
+		}
+		return desktopprocess.Call(ctx, r.dir, desktopprocess.QuickPanel, "prewarm", nil, nil)
+	})
+	if err != nil && r.ctx.Err() == nil {
+		logHostFailure()
 	}
 }
 
@@ -540,7 +568,7 @@ func (r *trayRuntime) openPanelActionTrigger(ctx context.Context, action panelAc
 	} else if flow.Required() {
 		return r.openGUILocked(ctx, "")
 	}
-	return activateQuickPanelWithLauncher(ctx, r.dir, r.socket, action, trigger, startedAt, r.capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
+	return activateQuickPanelWithLauncher(ctx, r.dir, action, trigger, startedAt, r.capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
 		r.panelLaunch.Lock()
 		defer r.panelLaunch.Unlock()
 		return launchDesktopRole(launchCtx, r.dir, r.socket, desktopprocess.QuickPanel)
@@ -552,14 +580,37 @@ func activateQuickPanel(ctx context.Context, dir, socket string, action panelAct
 }
 
 func activateQuickPanelWithTrigger(ctx context.Context, dir, socket string, action panelAction, trigger string, capture func() panelActivation) error {
-	return activateQuickPanelWithLauncher(ctx, dir, socket, action, trigger, time.Now(), capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
+	return activateQuickPanelWithLauncher(ctx, dir, action, trigger, time.Now(), capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
 		return launchDesktopRole(launchCtx, dir, socket, desktopprocess.QuickPanel)
 	})
 }
 
-func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, action panelAction, trigger string, startedAt time.Time, capture func() panelActivation, launch func(context.Context) (desktopprocess.Info, error)) error {
+func withPanelRetirementRetry(ctx context.Context, attempt func() error) error {
+	for {
+		err := attempt()
+		if !errors.Is(err, desktopprocess.ErrRetiring) && !errors.Is(err, desktopprocess.ErrUnavailable) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+func activateQuickPanelWithLauncher(ctx context.Context, dir string, action panelAction, trigger string, startedAt time.Time, capture func() panelActivation, launch func(context.Context) (desktopprocess.Info, error)) error {
+	return withPanelRetirementRetry(ctx, func() error {
+		return activateQuickPanelOnce(ctx, dir, action, trigger, startedAt, capture, launch)
+	})
+}
+
+func activateQuickPanelOnce(ctx context.Context, dir string, action panelAction, trigger string, startedAt time.Time, capture func() panelActivation, launch func(context.Context) (desktopprocess.Info, error)) error {
 	var state roleStatus
 	statusErr := desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "status", nil, &state)
+	if errors.Is(statusErr, desktopprocess.ErrRetiring) {
+		return statusErr
+	}
 	if statusErr == nil && state.Visible {
 		switch action {
 		case panelActionFavorites:
@@ -573,56 +624,55 @@ func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, act
 			return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "focus", nil, nil)
 		}
 	}
-	warmth := "cold"
-	if statusErr == nil {
-		warmth = "warm"
-	}
 	captureStart := time.Now()
-	activation := panelActivation{Error: "target"}
-	if capture != nil {
-		activation = capture()
-	}
-	if activation.Target.PID != 0 {
-		if activation.Target.PID == os.Getpid() {
-			activation = panelActivation{Error: "target"}
-		} else {
-			for _, role := range []desktopprocess.Role{desktopprocess.Helper, desktopprocess.GUI, desktopprocess.QuickPanel} {
-				if info, err := desktopprocess.Probe(ctx, dir, role); err == nil && info.PID == activation.Target.PID {
-					activation = panelActivation{Error: "target"}
-					break
-				}
-			}
-		}
-	} else if activation.Target.ID != 0 {
-		// On Wayland, compositor-managed targets carry no external PID; reject
-		// auto-paste when unic's own main GUI window holds focus or when a live
-		// GUI's focus state cannot be confirmed.
-		var guiState roleStatus
-		if err := desktopprocess.Call(ctx, dir, desktopprocess.GUI, "status", nil, &guiState); err == nil {
-			if guiState.Focused {
-				activation = panelActivation{Error: "target"}
-			}
-		} else if !errors.Is(err, desktopprocess.ErrUnavailable) {
-			activation = panelActivation{Error: "target"}
-		}
-	}
-	targetCaptureNs := time.Since(captureStart).Nanoseconds()
+	activation := capturePanelActivation(ctx, dir, capture)
 	activation.Action = action
 	activation.Favorites = action == panelActionFavorites
 	activation.Trigger = trigger
-	activation.Warmth = warmth
-	activation.TargetCaptureNs = targetCaptureNs
+	activation.TargetCaptureNs = time.Since(captureStart).Nanoseconds()
 	launchStart := time.Now()
 	info, err := launch(ctx)
 	if err != nil {
 		return err
 	}
-	if warmth == "cold" {
+	if statusErr == nil && state.Ready && state.PanelPID == info.PID {
+		activation.Warmth = "warm"
+	} else {
+		activation.Warmth = "cold"
 		activation.ProcessLaunchNs = time.Since(launchStart).Nanoseconds()
 	}
 	quickpanel.AllowForeground(info.PID)
 	activation.PreIPCNs = time.Since(startedAt).Nanoseconds()
 	return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "activate", activation, nil)
+}
+
+func capturePanelActivation(ctx context.Context, dir string, capture func() panelActivation) panelActivation {
+	unavailable := panelActivation{Error: "target"}
+	if capture == nil {
+		return unavailable
+	}
+	activation := capture()
+	if pid := activation.Target.PID; pid != 0 {
+		if pid == os.Getpid() {
+			return unavailable
+		}
+		for _, role := range []desktopprocess.Role{desktopprocess.Helper, desktopprocess.GUI, desktopprocess.QuickPanel} {
+			if info, err := desktopprocess.Probe(ctx, dir, role); err == nil && info.PID == pid {
+				return unavailable
+			}
+		}
+		return activation
+	}
+	if activation.Target.ID != 0 {
+		// Wayland targets carry no external PID. Reject auto-paste if our GUI
+		// holds focus or if a live GUI's focus state cannot be confirmed.
+		var guiState roleStatus
+		err := desktopprocess.Call(ctx, dir, desktopprocess.GUI, "status", nil, &guiState)
+		if guiState.Focused || (err != nil && !errors.Is(err, desktopprocess.ErrUnavailable)) {
+			return unavailable
+		}
+	}
+	return activation
 }
 
 // openMainFromPanel activates the main GUI via an online tray, or starts the
@@ -766,7 +816,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 						startup.attempt.Phase("service")
 						startup.serviceReady(true)
 					}
-					go r.prewarmPanel()
+
 				}
 				return nil, err
 			}
@@ -776,7 +826,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 				startup.attempt.Phase("service")
 				startup.serviceReady(true)
 			}
-			go r.prewarmPanel()
+
 			return nil, nil
 		}
 		r.opening.Lock()

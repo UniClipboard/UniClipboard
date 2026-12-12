@@ -18,9 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
+	"github.com/uniclipboard/unic/internal/testboard"
 )
 
 type desktopRoleIdentity struct {
@@ -121,6 +123,8 @@ func scenarioDesktopProcesses(t *testing.T) {
 	receipt["binary_sha256"] = binaries
 	startupLogsHome := filepath.Join(base, "startup-logs")
 	homes := []string{filepath.Join(base, "external"), filepath.Join(base, "owned"), filepath.Join(base, "foreign"), filepath.Join(base, "fresh"), startupLogsHome}
+	const panelIdleWindow = 14 * time.Second
+	receipt["fixture_panel_idle_window_ms"] = panelIdleWindow.Milliseconds()
 	envFor := func(home string) []string {
 		env := []string{}
 		for _, entry := range os.Environ() {
@@ -131,6 +135,9 @@ func scenarioDesktopProcesses(t *testing.T) {
 		discovery := filepath.Join(base, "discovery")
 		if home == startupLogsHome {
 			env = append(env, "UNIC_E2E_START_DELAY_MS=4000")
+		}
+		if home == homes[0] {
+			env = append(env, "UNIC_DESKTOP_E2E_PANEL_IDLE_TIMEOUT="+panelIdleWindow.String())
 		}
 		return append(env, "UNIC_HOME="+home, "UNIC_SOCK="+filepath.Join(home, "unic.sock"), "UNIC_DESKTOP_E2E_PROFILE="+home, "MYGO_AUTOMATION=", "UNIC_DESKTOP_E2E_PROCESS_FIXTURE=1", "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "HOME="+discovery, "USERPROFILE="+discovery, "APPDATA="+filepath.Join(discovery, "roaming"), "LOCALAPPDATA="+filepath.Join(discovery, "local"), "XDG_CONFIG_HOME="+filepath.Join(discovery, "config"), "XDG_DATA_HOME="+filepath.Join(discovery, "data"))
 	}
@@ -352,6 +359,13 @@ func scenarioDesktopProcesses(t *testing.T) {
 	services = append(services, temporary)
 	checks = append(checks, "tray refuses an active CLI-temporary generation without replacing or stopping it")
 	home := homes[0]
+	board := testboard.Dir(filepath.Join(home, "board"))
+	copyToBoard := func(step, value string) {
+		t.Helper()
+		must(t, board.Write(clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte(value)}}}))
+		timeline = append(timeline, map[string]any{"at": time.Now().UTC(), "profile": filepath.Base(home), "event": step})
+	}
+	copyToBoard("initial-clipboard-baseline", "desktop fixture clipboard baseline")
 	launch(home, "unicd")
 	external := service(home)
 	services = append(services, external)
@@ -364,12 +378,6 @@ func scenarioDesktopProcesses(t *testing.T) {
 		t.Fatal("normal background tray replaced independently running unicd")
 	}
 	var status map[string]any
-	standby := waitRole(home, "quick-panel")
-	must(t, command(home, "quick-panel", "status", &status))
-	if status["ready"] != true || status["visible"] != false {
-		t.Fatalf("normal background panel is not in standby: %v", status)
-	}
-	checks = append(checks, "normal background launch prepares a hidden panel before the first activation and reuses an independently running unicd generation")
 	must(t, command(home, "helper", "status", &status))
 	for round := 0; round < 3; round++ {
 		must(t, command(home, "helper", "open-gui", nil))
@@ -410,6 +418,22 @@ func scenarioDesktopProcesses(t *testing.T) {
 		must(t, err)
 	}
 	gui := waitRole(home, "gui")
+	if _, err := probe(home, "quick-panel"); err == nil {
+		t.Fatal("normal background launch prewarmed Quick Panel with only the initial clipboard baseline")
+	}
+	checks = append(checks, "normal background launch reuses independent unicd and leaves Quick Panel absent with only the initial clipboard baseline")
+	copyToBoard("local-clipboard-copy", "desktop fixture first new clipboard value")
+	standby := waitRole(home, "quick-panel")
+	must(t, command(home, "quick-panel", "status", &status))
+	if status["ready"] != true || status["visible"] != false {
+		t.Fatalf("clipboard copy did not prepare a hidden panel: %v", status)
+	}
+	time.Sleep(max(0, time.Until(standby.StartedAt.Add(panelIdleWindow/2))))
+	copyToBoard("local-clipboard-renewal", "desktop fixture second new clipboard value")
+	time.Sleep(max(0, time.Until(standby.StartedAt.Add(panelIdleWindow+time.Second))))
+	if renewed := waitRole(home, "quick-panel"); renewed.PID != standby.PID || !renewed.StartedAt.Equal(standby.StartedAt) {
+		t.Fatalf("second clipboard copy did not extend the original standby lifetime: %+v", renewed)
+	}
 	must(t, command(home, "helper", "open-quick-panel", nil))
 	panel := waitRole(home, "quick-panel")
 	if panel.PID != standby.PID || !panel.StartedAt.Equal(standby.StartedAt) {
@@ -421,7 +445,7 @@ func scenarioDesktopProcesses(t *testing.T) {
 	must(t, command(home, "quick-panel", "close", nil))
 	hiddenPanel := waitRole(home, "quick-panel")
 	if hiddenPanel.PID != panel.PID {
-		t.Fatal("persistent panel changed process after hiding")
+		t.Fatal("warm panel changed process after hiding")
 	}
 	must(t, command(home, "quick-panel", "status", &status))
 	if status["visible"] != false {
@@ -431,9 +455,24 @@ func scenarioDesktopProcesses(t *testing.T) {
 	waitGone(home, "gui", gui.PID)
 	must(t, command(home, "helper", "open-quick-panel", nil))
 	if waitRole(home, "quick-panel").PID != panel.PID {
-		t.Fatal("reopening quick panel duplicated its persistent process")
+		t.Fatal("reopening quick panel inside its warm window changed the process")
 	}
-	checks = append(checks, "concurrent GUI activation has one owner; quick panel has a distinct persistent process and opens without GUI")
+	checks = append(checks, "clipboard copy creates a hidden Quick Panel, another copy renews it, and activation reuses its distinct process with or without GUI")
+	must(t, command(home, "quick-panel", "close", nil))
+	waitGone(home, "quick-panel", panel.PID)
+	if waitRole(home, "helper").PID != tray.PID || service(home).ID != external.ID {
+		t.Fatal("Quick Panel retirement disturbed tray or unicd")
+	}
+	must(t, command(home, "helper", "open-quick-panel", nil))
+	coldPanel := waitRole(home, "quick-panel")
+	if coldPanel.PID == panel.PID || coldPanel.StartedAt.Equal(panel.StartedAt) {
+		t.Fatal("activation after Quick Panel retirement did not create a fresh process")
+	}
+	must(t, command(home, "quick-panel", "status", &status))
+	if status["visible"] != true {
+		t.Fatalf("activation after retirement did not open the new panel: %v", status)
+	}
+	checks = append(checks, "idle Quick Panel exits after close while tray and unicd stay running, and the next activation cold-starts a new visible process")
 	// Exercise the real adapter across role lifetimes, then verify exact history state.
 	success(home, "unic", "send", "--to", "all", "--request-id", "role-durable", "desktop role durable fixture")
 	var submitted struct {
@@ -610,15 +649,6 @@ func scenarioDesktopProcesses(t *testing.T) {
 	}
 	must(t, command(ownedHome, "helper", "restart", nil))
 	exited(t, ownedPanel.PID)
-	restartedPanel := waitRole(ownedHome, "quick-panel")
-	if restartedPanel.PID == ownedPanel.PID || restartedPanel.StartedAt.Equal(ownedPanel.StartedAt) {
-		t.Fatal("full restart kept the previous panel process")
-	}
-	ownedPanel = restartedPanel
-	must(t, command(ownedHome, "quick-panel", "status", &status))
-	if status["ready"] != true || status["visible"] != false {
-		t.Fatalf("full restart did not restore panel standby: %v", status)
-	}
 	exited(t, ownedGUI.PID)
 	exited(t, ownedService.PID)
 	var restartedService servicelifecycle.Instance
@@ -648,7 +678,12 @@ func scenarioDesktopProcesses(t *testing.T) {
 	ownedGUI = restartedGUI
 	ownedService = restartedService
 	services = append(services, ownedService)
-	checks = append(checks, "tray restart replaces its owned service, clears restart_required, reopens GUI and prepares a fresh hidden panel")
+	if _, err := probe(ownedHome, "quick-panel"); err == nil {
+		t.Fatal("full restart proactively created a panel without a clipboard copy")
+	}
+	must(t, command(ownedHome, "helper", "open-quick-panel", nil))
+	ownedPanel = waitRole(ownedHome, "quick-panel")
+	checks = append(checks, "tray restart replaces its owned service, clears restart_required, reopens GUI and leaves Quick Panel absent before activation")
 	must(t, command(ownedHome, "helper", "quit", nil))
 	waitGone(ownedHome, "helper", ownedTray.PID)
 	waitGone(ownedHome, "gui", ownedGUI.PID)
@@ -1167,10 +1202,8 @@ func scenarioLightweightClose(t *testing.T) {
 	if _, err := probe("gui"); err == nil {
 		t.Fatal("normal background launch created an unwanted GUI process")
 	}
-	waitRole("quick-panel")
-	command("quick-panel", "status", &status)
-	if status["ready"] != true || status["visible"] != false {
-		t.Fatalf("normal background panel is not in standby: %v", status)
+	if _, err := probe("quick-panel"); err == nil {
+		t.Fatal("normal background launch started Quick Panel before a copy or activation")
 	}
 	sameService()
 	success("unic-desktop")
@@ -1193,7 +1226,7 @@ func scenarioLightweightClose(t *testing.T) {
 		t.Fatal("normal GUI close changed the background tray identity")
 	}
 	sameService()
-	checks = append(checks, "explicit normal background launch retains tray, service and hidden panel; manual activation shows GUI and normal close preserves tray")
+	checks = append(checks, "explicit normal background launch retains tray and service with Quick Panel absent; manual activation shows GUI and normal close preserves tray")
 	command("helper", "quit", nil)
 	sameService()
 

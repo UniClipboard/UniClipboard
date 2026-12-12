@@ -118,7 +118,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	profile.startDesktop()
 	gui := profile.waitRole("gui")
 	help := profile.waitRole("helper")
-	panel := profile.waitRole("quick-panel")
+	panel := profile.startPanelFixture()
 	profile.waitPerfRoles("system.gui", "system.helper", "system.quick_panel")
 	time.Sleep(5100 * time.Millisecond) // Include a regular GUI-present sample.
 
@@ -140,6 +140,41 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	active := profile.waitActiveBackground()
 	snapshots["background_active_before_restart"] = active
 	assertBackgroundRoles(t, active.BackgroundWindow, "active", []string{"system.unicd", "system.helper", "system.quick_panel"}, nil)
+	// Retiring the panel keeps earlier samples and adds measured zero
+	// contribution at subsequent GUI-free ticks.
+	profile.command("quick-panel", "quit")
+	profile.waitGone("quick-panel", panel.PID)
+	panelExited := profile.snapshot()
+	snapshots["background_panel_exited"] = panelExited
+	exitedPanel := findPerfRole(t, panelExited, "system.quick_panel")
+	if exitedPanel.Running || exitedPanel.PID != 0 || exitedPanel.CurrentCPUPercent != 0 || exitedPanel.CurrentMemoryBytes != 0 || exitedPanel.PeakMemoryBytes == 0 {
+		t.Fatalf("panel exit did not clear live usage and retain the peak: %+v", exitedPanel)
+	}
+	beforeIdle := auditPerfBackgroundRole(t, panelExited.BackgroundWindow, "system.quick_panel")
+	var panelIdle engine.AuditPluginPerfResult
+	eventually(t, func() bool {
+		panelIdle = profile.snapshot()
+		return panelIdle.BackgroundWindow != nil && panelIdle.BackgroundWindow.SampleCount > panelExited.BackgroundWindow.SampleCount
+	})
+	snapshots["background_panel_absent_at_tick"] = panelIdle
+	afterIdle := auditPerfBackgroundRole(t, panelIdle.BackgroundWindow, "system.quick_panel")
+	if afterIdle.SampleCount != beforeIdle.SampleCount || afterIdle.PeakMemoryBytes != beforeIdle.PeakMemoryBytes ||
+		afterIdle.AvgMemoryBytes >= beforeIdle.AvgMemoryBytes {
+		t.Fatalf("absent panel tick did not lower the background average while retaining prior readings: before=%+v after=%+v", beforeIdle, afterIdle)
+	}
+
+	replacementPanel := profile.startPanelFixture()
+	if replacementPanel.PID == panel.PID {
+		t.Fatal("replacement panel reused the retired fixture PID")
+	}
+	panel = replacementPanel
+	profile.waitPerfRoles("system.quick_panel")
+	reopenedPanel := findPerfRole(t, profile.snapshot(), "system.quick_panel")
+	if !reopenedPanel.Running || reopenedPanel.PID != panel.PID || reopenedPanel.CurrentMemoryBytes == 0 {
+		t.Fatalf("replacement panel was not sampled as the live process: %+v", reopenedPanel)
+	}
+	checks = append(checks, "Quick Panel exit clears current usage, its absent tick lowers the background average, and the new PID registers independently")
+
 	profile.command("helper", "open-gui")
 	profile.waitRole("gui")
 	completed := profile.snapshot()
@@ -315,6 +350,12 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 			period.SampleCount == completed.BackgroundWindow.SampleCount &&
 			auditPerfNearMillis(period.DurationMs, completed.BackgroundWindow.DurationMs) {
 			assertBackgroundRoles(t, period, "completed", []string{"system.unicd", "system.helper", "system.quick_panel"}, nil)
+			persistedPanel := auditPerfBackgroundRole(t, period, "system.quick_panel")
+			completedPanel := auditPerfBackgroundRole(t, completed.BackgroundWindow, "system.quick_panel")
+			if persistedPanel.AvgMemoryBytes != completedPanel.AvgMemoryBytes || persistedPanel.PeakMemoryBytes != completedPanel.PeakMemoryBytes {
+				t.Fatalf("persisted panel contribution differs from the completed window: persisted=%+v completed=%+v", persistedPanel, completedPanel)
+			}
+
 			matchedPeriod = period
 		}
 	}
@@ -400,7 +441,7 @@ func scenarioAuditPerfPersistence(t *testing.T) {
 	profile.startDesktop()
 	crashGUI := profile.waitRole("gui")
 	crashHelper := profile.waitRole("helper")
-	crashPanel := profile.waitRole("quick-panel")
+	crashPanel := profile.startPanelFixture()
 	profile.command("gui", "close")
 	profile.waitGone("gui", crashGUI.PID)
 	crashActive := profile.waitActiveBackground()
@@ -472,4 +513,17 @@ func auditPerfHasMemoryExit(points []uint64) bool {
 func auditPerfNearMillis(a, b int64) bool {
 	delta := a - b
 	return delta >= -1000 && delta <= 1000
+}
+
+func auditPerfBackgroundRole(t *testing.T, window *engine.AuditBackgroundPerfWindow, id string) engine.AuditBackgroundPerfProcess {
+	t.Helper()
+	if window != nil {
+		for _, row := range window.Processes {
+			if row.ID == id {
+				return row
+			}
+		}
+	}
+	t.Fatalf("missing background performance role %s", id)
+	return engine.AuditBackgroundPerfProcess{}
 }

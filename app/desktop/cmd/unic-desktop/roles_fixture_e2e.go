@@ -28,6 +28,9 @@ func init() {
 	if os.Getenv("UNIC_DESKTOP_E2E_PROCESS_FIXTURE") == "1" {
 		runRole = runProcessFixture
 		capturePublicTarget = func() panelActivation { return panelActivation{Error: "target"} }
+		if d, err := time.ParseDuration(os.Getenv("UNIC_DESKTOP_E2E_PANEL_IDLE_TIMEOUT")); err == nil && d > 0 {
+			panelIdleTimeout = d
+		}
 	}
 	if d, err := time.ParseDuration(os.Getenv("UNIC_DESKTOP_E2E_RESOURCE_INTERVAL")); err == nil && d > 0 {
 		resourceReportInterval = d
@@ -74,6 +77,18 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		if err != nil {
 			return err
 		}
+		go r.watchPanelCopies()
+		go func() {
+			client := api.NewClient(socket)
+			for ctx.Err() == nil {
+				_ = client.Events(ctx, r.observePanelCopy)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+		}()
 		if !flow.Required() {
 			if err = r.start(ctx, startNormally); err != nil {
 				return err
@@ -141,12 +156,35 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		panelBoard = clipboardintegration.NewPanelClipboard(dir, &countingFixtureBoard{base: newDesktopBoard(), writes: &panelWrites})
 		defer panelBoard.Close()
 	}
+	idle := panelIdleLifetime{
+		dispatch: func(fn func()) {
+			mu.Lock()
+			defer mu.Unlock()
+			fn()
+		},
+		canRetire: func() bool { return !visible && !panelBoard.RetainsClipboard() },
+	}
+	if panelBoard != nil {
+		panelBoard.SetOwnershipChanged(func() { go idle.dispatch(idle.expire) })
+	}
+	touch := func() {
+		if role == desktopprocess.QuickPanel {
+			idle.touch()
+		}
+	}
 	handler := func(ctx context.Context, command string, raw json.RawMessage) (any, error) {
 		if role == desktopprocess.QuickPanel {
 			switch command {
+			case "quit":
+				return desktopprocess.ReplyAfter(nil, cancel), nil
 			case "panel-write-count":
 				return panelWrites.Load(), nil
 			case "panel-apply":
+				mu.Lock()
+				defer mu.Unlock()
+				if idle.retiring {
+					return nil, desktopprocess.ErrRetiring
+				}
 				var req clipboardRequest
 				if err := json.Unmarshal(raw, &req); err != nil {
 					return nil, err
@@ -173,14 +211,25 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		}
 		mu.Lock()
 		defer mu.Unlock()
+		if idle.retiring {
+			return nil, desktopprocess.ErrRetiring
+		}
 		flow, err := setupflow.Open(dir)
 		if err != nil {
 			return nil, err
 		}
 		switch command {
 		case "status":
-			return roleStatus{Ready: !flow.Required(), SetupRequired: flow.Required(), Visible: visible}, nil
+			status := roleStatus{Ready: !flow.Required(), SetupRequired: flow.Required(), Visible: visible}
+			if role == desktopprocess.QuickPanel {
+				status.PanelPID = os.Getpid()
+			}
+			return status, nil
+		case "prewarm":
+			touch()
+			return nil, nil
 		case "activate":
+			touch()
 			var act panelActivation
 			_ = json.Unmarshal(raw, &act)
 			if role == desktopprocess.QuickPanel && visible && act.Action == panelActionToggle {
@@ -192,9 +241,11 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 			reporter.SetAppState("foreground")
 			return nil, nil
 		case "focus", "favorites":
+			touch()
 			return nil, nil
 		case "close":
 			visible = false
+			touch()
 			reporter.SetAppState("background")
 			if role == desktopprocess.GUI {
 				userClosed = true
@@ -223,10 +274,20 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		reporter.Close()
 		return err
 	}
+	mu.Lock()
+	idle.retire = func() {
+		go func() {
+			owner.Drain()
+			cancel()
+		}()
+	}
+	touch()
+	mu.Unlock()
 	defer func() {
 		reporter.Close()
 		_ = owner.Close()
 		mu.Lock()
+		idle.stop()
 		closed := userClosed
 		mu.Unlock()
 		if closed {

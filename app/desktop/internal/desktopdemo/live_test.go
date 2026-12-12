@@ -37,7 +37,7 @@ func TestDemoProductionWorkspaces(t *testing.T) {
 	steps := []struct{ click, text string }{
 		{"设备, 2", "同步渠道运行状态"},
 		{"审计日志", "搜索审计记录"},
-		{"性能统计", "期间按需运行的进程"},
+		{"性能统计", "单独统计的短时进程"},
 		{"时间范围", "最近 15 分钟"},
 		{"最近 15 分钟", "CPU 占用趋势"},
 		{"插件", "Demo LAN Sync"},

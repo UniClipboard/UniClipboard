@@ -102,8 +102,10 @@ type BindingApproval struct {
 	Revision int64  `json:"revision"`
 }
 
-// Event is pushed to subscribers (the GUI). Info never carries clipboard
-// content: only the kind of thing that moved.
+// EventClipboardCopy is a content-free hint from the active clipboard adapter.
+const EventClipboardCopy = "clipboard-copy"
+
+// Event is pushed to subscribers. Info never carries clipboard content.
 type Event struct {
 	Kind string `json:"kind"` // "peer-up", "peer-down", "sent", "received", "peers", "pending", "code", "candidates" (Info is a device id; fetch /v1/candidates), "config", "history" (Info is the record id; fetch it again, 404 means removed), "channel" (Info is the channel id; "peers" follows)
 	Peer string `json:"peer,omitempty"`

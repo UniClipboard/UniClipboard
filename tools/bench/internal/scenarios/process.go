@@ -323,7 +323,7 @@ func (s *benchSession) waitRoleReady(ctx context.Context, role string, requireVi
 		info, perr := s.roleProbe(wctx, role)
 		if perr == nil {
 			st, serr := s.roleStatus(wctx, role)
-			if serr == nil && (!requireVisible || st.Visible) {
+			if serr == nil && st.Ready && (!requireVisible || st.Visible) {
 				if st.ServicePID > 0 {
 					s.trackPID(st.ServicePID, s.profile.UnicdBin)
 				}
@@ -338,12 +338,17 @@ func (s *benchSession) waitRoleReady(ctx context.Context, role string, requireVi
 	}
 }
 
-func (s *benchSession) waitRoleAbsent(ctx context.Context, role string) error {
-	wctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+func (s *benchSession) waitRoleAbsent(ctx context.Context, role string, pid int, timeout time.Duration) error {
+	wctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for {
 		if _, err := s.roleProbe(wctx, role); err != nil {
-			return nil
+			if pid == 0 {
+				return nil
+			}
+			if _, err := sampler.SampleProcess(pid); err != nil {
+				return nil
+			}
 		}
 		select {
 		case <-wctx.Done():
@@ -370,17 +375,14 @@ func (s *benchSession) startNormalBackground(ctx context.Context) (map[string]in
 	}
 	s.trackPID(traySt.ServicePID, s.profile.UnicdBin)
 
-	qpInfo, _, err := s.waitRoleReady(ctx, "quick-panel", false)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := s.roleProbe(ctx, "gui"); err == nil {
-		return nil, errors.New("unexpected gui process running during normal background idle")
+	for _, role := range []string{"gui", "quick-panel"} {
+		if _, err := s.roleProbe(ctx, role); err == nil {
+			return nil, fmt.Errorf("unexpected %s process running after normal background start", role)
+		}
 	}
 	return map[string]int{
-		"unicd":       traySt.ServicePID,
-		"tray":        trayInfo.PID,
-		"quick-panel": qpInfo.PID,
+		"unicd": traySt.ServicePID,
+		"tray":  trayInfo.PID,
 	}, nil
 }
 
@@ -434,7 +436,7 @@ func (s *benchSession) openGUI(ctx context.Context) (int, float64, error) {
 
 func (s *benchSession) closeGUI(ctx context.Context) error {
 	_ = s.roleCommand(ctx, "gui", "close")
-	return s.waitRoleAbsent(ctx, "gui")
+	return s.waitRoleAbsent(ctx, "gui", 0, 15*time.Second)
 }
 
 func (s *benchSession) openQuickPanelWarm(ctx context.Context) (int, float64, error) {

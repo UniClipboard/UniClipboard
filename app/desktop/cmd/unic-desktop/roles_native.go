@@ -251,6 +251,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 		OnEvent: func(ev api.Event) {
 			cueCoord.Observe(ev)
 			stackCoord.Observe(ev)
+			r.observePanelCopy(ev)
 		},
 		PlayReceiveSound: notifications.PlayReceiveChime,
 	})
@@ -494,13 +495,11 @@ func runTray(settings *config.Manager) (resultErr error) {
 					trayCtrl.updateConfig(current.Desktop)
 				})
 				go apply()
-				if previous.Desktop.Mode != current.Desktop.Mode && current.Desktop.Mode == "normal" {
-					go r.prewarmPanel()
-				}
 			}
 		}
 		go apply()
 		go func() { _ = settings.Watch(ctx) }()
+		go r.watchPanelCopies()
 		go notifier.Watch(ctx, serviceClient, func(summary notifications.PendingSummary) {
 			mygo.RunOnMain(func() {
 				trayCtrl.updatePending(summary)
@@ -620,35 +619,51 @@ func runPanel(settings *config.Manager) error {
 		defer closeLog()
 	}
 	var panel *desktopui.ProcessPanel
+	var localClipboard *clipboardintegration.PanelClipboard
+	idle := panelIdleLifetime{
+		dispatch: func(fn func()) { mygo.RunOnMain(fn) },
+		canRetire: func() bool {
+			return !panel.HasView() && (localClipboard == nil || !localClipboard.RetainsClipboard())
+		},
+	}
 	ready := make(chan struct{})
 	handler := func(requestCtx context.Context, command string, raw json.RawMessage) (any, error) {
+		if command == "status" {
+			select {
+			case <-ready:
+			default:
+				return roleStatus{}, nil
+			}
+		}
 		select {
 		case <-ready:
 		case <-requestCtx.Done():
 			return nil, requestCtx.Err()
 		}
-		switch command {
-		case "status":
-			result := make(chan roleStatus, 1)
-			mygo.RunOnMain(func() {
-				result <- roleStatus{Ready: panel != nil, Visible: panel != nil && panel.Visible(), Focused: panel != nil && panel.Focused()}
-			})
-			select {
-			case state := <-result:
-				return state, nil
-			case <-requestCtx.Done():
-				return nil, requestCtx.Err()
-			}
-		case "activate":
-			ipcRecvAt := time.Now()
-			var activation panelActivation
+		if command == "quit" {
+			return desktopprocess.ReplyAfter(nil, mygo.App.Quit), nil
+		}
+		ipcRecvAt := time.Now()
+		var activation panelActivation
+		if command == "activate" {
 			if err := json.Unmarshal(raw, &activation); err != nil {
 				return nil, err
 			}
-			mygo.RunOnMain(func() {
-				if panel == nil {
-					return
-				}
+		}
+		var result any
+		commandErr := desktopprocess.ErrRetiring
+		mygo.RunOnMain(func() {
+			if idle.retiring || ctx.Err() != nil {
+				return
+			}
+			commandErr = nil
+			switch command {
+			case "status":
+				result = roleStatus{PanelPID: os.Getpid(), Ready: true, Visible: panel.Visible(), Focused: panel.Focused()}
+			case "prewarm":
+				idle.touch()
+			case "activate":
+				idle.touch()
 				if panel.Visible() {
 					switch activation.Action {
 					case panelActionToggle:
@@ -675,34 +690,19 @@ func runPanel(settings *config.Manager) error {
 				} else {
 					observability.StartupStatus(ctx, "panel_open", "failed", "unavailable")
 				}
-			})
-			return nil, nil
-		case "focus":
-			mygo.RunOnMain(func() {
-				if panel != nil {
-					panel.Focus()
-				}
-			})
-			return nil, nil
-		case "favorites":
-			mygo.RunOnMain(func() {
-				if panel != nil {
-					panel.FilterFavorites()
-				}
-			})
-			return nil, nil
-		case "close":
-			mygo.RunOnMain(func() {
-				if panel != nil {
-					panel.Hide()
-				}
-			})
-			return nil, nil
-		case "quit":
-			return desktopprocess.ReplyAfter(nil, mygo.App.Quit), nil
-		default:
-			return nil, errors.New("unknown panel command")
-		}
+			case "focus":
+				idle.touch()
+				panel.Focus()
+			case "favorites":
+				idle.touch()
+				panel.FilterFavorites()
+			case "close":
+				panel.Hide()
+			default:
+				commandErr = errors.New("unknown panel command")
+			}
+		})
+		return result, commandErr
 	}
 	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.QuickPanel, handler)
 	if errors.Is(err, desktopprocess.ErrRunning) {
@@ -712,6 +712,12 @@ func runPanel(settings *config.Manager) error {
 		return err
 	}
 	defer func() { _ = owner.Close() }()
+	idle.retire = func() {
+		go func() {
+			owner.Drain()
+			mygo.App.Quit()
+		}()
+	}
 	reporter := startRoleResourceReporter(ctx, "quick_panel", socket, settings, "background")
 	defer reporter.Close()
 	qpReporter := quickpanelreport.New(ctx, quickpanelreport.Options{Socket: socket, Settings: settings})
@@ -723,6 +729,7 @@ func runPanel(settings *config.Manager) error {
 	}
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		idle.stop()
 		cancel()
 		notifyCtx, notifyCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 		_ = desktopprocess.Call(notifyCtx, dir, desktopprocess.Helper, "panel-visibility", struct {
@@ -738,11 +745,13 @@ func runPanel(settings *config.Manager) error {
 		if useDaemonClipboard {
 			adapter := daemonClipboard{daemon: c}
 			if runtime.GOOS == "linux" {
-				adapter.fallback = clipboardintegration.NewPanelClipboard(dir, newDesktopBoard())
+				localClipboard = clipboardintegration.NewPanelClipboard(dir, newDesktopBoard())
+				adapter.fallback = localClipboard
 			}
 			clipboard = adapter
 		} else {
-			clipboard = clipboardintegration.NewPanelClipboard(dir, newDesktopBoard())
+			localClipboard = clipboardintegration.NewPanelClipboard(dir, newDesktopBoard())
+			clipboard = localClipboard
 		}
 		panel = desktopui.NewProcessPanel(ctx, c, clipboard, settings.Current, func(action string) {
 			nativeAsync(func(ctx context.Context) error {
@@ -780,6 +789,11 @@ func runPanel(settings *config.Manager) error {
 			}(slices.Clone(ids))
 		})
 		panel.SetTelemetryCallback(qpReporter.Submit)
+		panel.SetViewReleasedCallback(idle.touch)
+		if localClipboard != nil {
+			localClipboard.SetOwnershipChanged(func() { go mygo.RunOnMain(idle.expire) })
+		}
+		idle.touch()
 		close(ready)
 		settings.OnChange = func(_, current config.Config, err error) {
 			if err == nil {

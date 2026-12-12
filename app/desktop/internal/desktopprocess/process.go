@@ -34,6 +34,9 @@ const (
 	legacyTray Role = "tray"
 )
 
+// ErrRetiring means the role rejected a command before executing it.
+var ErrRetiring = errors.New("desktop role retiring")
+
 var ErrRunning = errors.New("desktop role already running")
 var ErrUnavailable = errors.New("desktop role unavailable")
 var ErrStaleBuild = errors.New("desktop role belongs to a previous build")
@@ -198,10 +201,13 @@ func selfExecutable() (string, string, error) {
 	}
 	return self.path, self.hash, nil
 }
+
+var errPeerExecutableUnavailable = errors.New("desktop IPC peer executable unavailable")
+
 func verifyPeer(conn net.Conn, server bool, expected Info) (int, error) {
 	rawPath, pid, err := peerExecutable(conn, server)
 	if err != nil {
-		return 0, errors.New("desktop IPC peer executable unavailable")
+		return 0, errPeerExecutableUnavailable
 	}
 	path, err := paths.EvalSymlinks(rawPath)
 	if err != nil || !samePath(path, expected.BinaryPath) {
@@ -348,14 +354,31 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 	}
 	lockPath := filepath.Join(root, string(lockRole)+".lock")
 	unlock, err := lock(lockPath)
-	if role == Helper && errors.Is(err, ErrRunning) {
+	if role == QuickPanel && errors.Is(err, ErrRunning) {
+		waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		err = servicelaunch.Wait(waitCtx, func() (bool, error) {
+			// The previous owner may have closed its listener during retirement.
+			if _, probeErr := Probe(waitCtx, dir, role); probeErr == nil {
+				return false, ErrRunning
+			} else if !errors.Is(probeErr, ErrUnavailable) {
+				return false, probeErr
+			}
+			var lockErr error
+			unlock, lockErr = lock(lockPath)
+			if errors.Is(lockErr, ErrRunning) {
+				return false, nil
+			}
+			return lockErr == nil, lockErr
+		})
+	} else if role == Helper && errors.Is(err, ErrRunning) {
 		unlock, err = acquireHelperAfterUpgrade(ctx, root, lockPath, info)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if err != nil {
-		if errors.Is(err, ErrRunning) {
+		if role != QuickPanel && errors.Is(err, ErrRunning) {
 			// The winning launcher may still be opening its endpoint.
 			ready, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
@@ -426,6 +449,8 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 						reply.Error = err.Error()
 						if errors.Is(err, ErrUnavailable) {
 							reply.ErrorCode = "unavailable"
+						} else if errors.Is(err, ErrRetiring) {
+							reply.ErrorCode = "retiring"
 						}
 					} else {
 						if deferred, ok := value.(afterReply); ok {
@@ -501,6 +526,13 @@ func (o *Owner) closeListener() error {
 	o.closeOnce.Do(func() { o.closeErr = o.listener.Close() })
 	return o.closeErr
 }
+
+// Drain stops admission and lets accepted requests send their final replies.
+func (o *Owner) Drain() {
+	_ = o.closeListener()
+	o.workers.Wait()
+}
+
 func (o *Owner) Close() error {
 	var err error
 	o.once.Do(func() {
@@ -545,7 +577,7 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	defer stop()
 	peerPID, err := verifyPeer(conn, false, info)
 	if err != nil {
-		return false, err
+		return false, classifyPanelDisconnect(ctx, dir, role, command, 0, err)
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -555,11 +587,11 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return true, errors.New("desktop IPC payload too large")
 	}
 	if err := json.NewEncoder(conn).Encode(request{Identity: info, Command: command, Payload: raw}); err != nil {
-		return true, err
+		return true, classifyPanelDisconnect(ctx, dir, role, command, peerPID, err)
 	}
 	var reply response
 	if err := json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&reply); err != nil {
-		return true, err
+		return true, classifyPanelDisconnect(ctx, dir, role, command, peerPID, err)
 	}
 	if !sameIdentity(info, reply.Identity) || reply.Identity.PID != peerPID {
 		if reply.Identity.Profile == info.Profile && reply.Identity.Role == info.Role && samePath(reply.Identity.BinaryPath, info.BinaryPath) && reply.Identity.BinarySHA256 != info.BinarySHA256 && reply.Identity.PID == peerPID {
@@ -568,6 +600,9 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 		return false, errors.New("desktop IPC owner identity mismatch")
 	}
 	if reply.Error != "" {
+		if reply.ErrorCode == "retiring" {
+			return true, ErrRetiring
+		}
 		if reply.ErrorCode == "unavailable" {
 			return true, fmt.Errorf("%w: %s", ErrUnavailable, reply.Error)
 		}
@@ -579,6 +614,29 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	return true, nil
 }
 
+// A connection still waiting in the accept queue can break when the panel
+// closes its listener. Check that the original owner left before retrying an
+// opening or dismissal whose reply could have been lost.
+func classifyPanelDisconnect(ctx context.Context, dir string, role Role, command string, peerPID int, err error) error {
+	if role != QuickPanel || ctx.Err() != nil {
+		return err
+	}
+	peerUnknown := errors.Is(err, errPeerExecutableUnavailable)
+	if !peerUnknown && !isPeerClosed(err) {
+		return err
+	}
+	switch command {
+	case "status", "activate", "focus", "favorites", "prewarm", "close", "quit":
+	default:
+		return err
+	}
+	current, probeErr := Probe(ctx, dir, role)
+	if errors.Is(probeErr, ErrUnavailable) || (probeErr == nil && current.PID != peerPID) {
+		return errors.Join(ErrUnavailable, err)
+	}
+	return err
+}
+
 func isPeerClosed(err error) bool {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) {
 		return true
@@ -587,13 +645,15 @@ func isPeerClosed(err error) bool {
 }
 
 func Probe(ctx context.Context, dir string, role Role) (Info, error) {
-	for {
+	for attempt := 0; ; attempt++ {
 		var result Info
 		verified, err := callOnce(ctx, dir, role, "__probe", nil, &result)
 		if err == nil {
 			return result, nil
 		}
-		if !verified || ctx.Err() != nil || !isPeerClosed(err) {
+		// A retiring panel may exit before its executable can be identified.
+		recheck := attempt == 0 && role == QuickPanel && errors.Is(err, errPeerExecutableUnavailable)
+		if ctx.Err() != nil || (!recheck && (!verified || !isPeerClosed(err))) {
 			return Info{}, err
 		}
 		select {

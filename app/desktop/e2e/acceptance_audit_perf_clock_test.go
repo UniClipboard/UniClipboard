@@ -102,7 +102,7 @@ func scenarioAuditPerfClockRollback(t *testing.T) {
 	profile.startDesktop()
 	gui := profile.waitRole("gui")
 	profile.waitRole("helper")
-	profile.waitRole("quick-panel")
+	profile.startPanelFixture()
 	profile.waitPerfRoles("system.gui", "system.helper", "system.quick_panel")
 	profile.command("gui", "close")
 	profile.waitGone("gui", gui.PID)

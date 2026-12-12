@@ -165,19 +165,21 @@ type backgroundProcessStats struct {
 }
 
 type backgroundPerfSession struct {
-	id          string
-	generation  int64
-	startedAt   perfTimestamp
-	lastMarker  perfTimestamp
-	sampleCount int
-	cpuCount    int
-	cpuSum      float64
-	cpuPeak     float64
-	memCount    int
-	memSum      uint64
-	memPeak     uint64
-	processes   map[string]*backgroundProcessStats
-	onDemand    map[string]*backgroundProcessStats
+	id                     string
+	generation             int64
+	startedAt              perfTimestamp
+	lastMarker             perfTimestamp
+	sampleCount            int
+	cpuCount               int
+	cpuSum                 float64
+	cpuPeak                float64
+	memCount               int
+	memSum                 uint64
+	memPeak                uint64
+	panelAbsentCPUTicks    int
+	panelAbsentMemoryTicks int
+	processes              map[string]*backgroundProcessStats
+	onDemand               map[string]*backgroundProcessStats
 }
 
 type pluginPerfRecord struct {
@@ -814,15 +816,26 @@ func (t *pluginPerfTracker) recordBackgroundSampleLocked(stamp perfTimestamp) {
 			RecordedAtMs:     stamp.wallMs,
 		})
 	}
+	s.recordTotals(cpuTotal, memTotal, cpuValid, memValid && !memIncomplete, t.hostProcs["system.quick_panel"] == 0)
+}
+
+// Track absent panel ticks apart from actual readings to preserve its sample count and peak.
+func (s *backgroundPerfSession) recordTotals(cpuTotal float64, memTotal uint64, cpuValid, memValid, panelAbsent bool) {
 	if cpuValid {
 		s.cpuCount++
 		s.cpuSum += cpuTotal
 		s.cpuPeak = max(s.cpuPeak, cpuTotal)
+		if panelAbsent {
+			s.panelAbsentCPUTicks++
+		}
 	}
-	if memValid && !memIncomplete {
+	if memValid {
 		s.memCount++
 		s.memSum += memTotal
 		s.memPeak = max(s.memPeak, memTotal)
+		if panelAbsent {
+			s.panelAbsentMemoryTicks++
+		}
 	}
 }
 
@@ -854,11 +867,16 @@ func (s *backgroundPerfSession) snapshot(status string, endedAt, now perfTimesta
 		for _, id := range slices.Sorted(maps.Keys(in)) {
 			p := in[id]
 			row := AuditBackgroundPerfProcess{ID: p.id, Name: p.name, Runtime: "core", SampleCount: p.count, Activations: p.activations, PeakCPUPercent: round2(p.cpuPeak), MemorySupported: p.memCount > 0, PeakMemoryBytes: p.memPeak}
+			cpuCount, memCount := p.cpuCount, p.memCount
+			if id == "system.quick_panel" {
+				cpuCount += s.panelAbsentCPUTicks
+				memCount += s.panelAbsentMemoryTicks
+			}
 			if p.cpuCount > 0 {
-				row.AvgCPUPercent = round2(p.cpuSum / float64(p.cpuCount))
+				row.AvgCPUPercent = round2(p.cpuSum / float64(cpuCount))
 			}
 			if p.memCount > 0 {
-				row.AvgMemoryBytes = p.memSum / uint64(p.memCount)
+				row.AvgMemoryBytes = p.memSum / uint64(memCount)
 			}
 			out = append(out, row)
 		}

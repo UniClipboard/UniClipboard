@@ -25,11 +25,11 @@ import (
 func scenarioAuditPerfView(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		for _, language := range []struct {
-			code, heading, completed, resident, onDemand, exited, stack string
+			code, heading, completed, processes, onDemand, exited, stack string
 		}{
-			{"zh-CN", "无 GUI 时的后台性能", "最近完整时段", "后台常驻进程", "期间按需运行的进程", "已退出", "悬浮模式"},
-			{"en", "Background performance without GUI", "Latest completed period", "Resident background processes", "On-demand processes during this period", "Exited", "Floating Stack"},
-			{"ru", "Производительность в фоне без GUI", "Последний завершённый период", "Постоянные фоновые процессы", "Процессы по запросу за этот период", "Завершён", "Плавающая стопка"},
+			{"zh-CN", "无 GUI 时的后台性能", "最近完整时段", "后台进程", "单独统计的短时进程", "已退出", "悬浮模式"},
+			{"en", "Background performance without GUI", "Latest completed period", "Background processes", "Separately tracked short-lived processes", "Exited", "Floating Stack"},
+			{"ru", "Производительность в фоне без GUI", "Последний завершённый период", "Фоновые процессы", "Кратковременные процессы с отдельным учётом", "Завершён", "Плавающая стопка"},
 		} {
 			for _, size := range []struct {
 				name          string
@@ -52,7 +52,7 @@ func scenarioAuditPerfView(t *testing.T) {
 					if _, ok := view.AccessByRole(ui.RoleRegion, language.heading); !ok {
 						t.Fatalf("background region missing for %s", language.code)
 					}
-					for _, want := range []string{language.completed, language.resident, language.onDemand, "Cue", language.stack,
+					for _, want := range []string{language.completed, language.processes, language.onDemand, "Cue", language.stack,
 						"system.cue · " + language.exited, "system.stack · " + language.exited} {
 						if !auditPerfViewHasText(view, want) {
 							t.Fatalf("missing %q in %s/%s", want, language.code, size.name)

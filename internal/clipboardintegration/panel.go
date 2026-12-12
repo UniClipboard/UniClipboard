@@ -43,14 +43,18 @@ type PanelClipboard struct {
 	profile string
 	board   Board
 
-	mu              sync.Mutex
-	client          *api.Client
-	heldService     string
-	heldToken       engine.ApplyToken
-	heldPaths       []string
-	stopWatch       func()
-	pendingReleases []pendingPanelRelease
-	closed          bool
+	mu                   sync.Mutex
+	client               *api.Client
+	heldService          string
+	heldToken            engine.ApplyToken
+	heldPaths            []string
+	stopWatch            func()
+	pendingReleases      []pendingPanelRelease
+	activeApplies        int
+	activeProviders      int
+	fileReleasesInFlight int
+	onOwnershipChanged   func()
+	closed               bool
 
 	// BeforeComplete is an optional test hook invoked after local write and
 	// read-back verification but before sending /v1/desktop/panel-apply/complete.
@@ -59,6 +63,24 @@ type PanelClipboard struct {
 
 func NewPanelClipboard(profile string, b Board) *PanelClipboard {
 	return &PanelClipboard{profile: profile, board: b}
+}
+
+// SetOwnershipChanged installs a callback before any clipboard operations begin.
+func (p *PanelClipboard) SetOwnershipChanged(fn func()) {
+	p.onOwnershipChanged = fn
+}
+
+// RetainsClipboard reports whether exit could discard a selection or file hold.
+func (p *PanelClipboard) RetainsClipboard() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.activeApplies > 0 || p.activeProviders > 0 || p.heldToken != "" || p.fileReleasesInFlight > 0
+}
+
+func (p *PanelClipboard) changedOwnership() {
+	if p.onOwnershipChanged != nil {
+		p.onOwnershipChanged()
+	}
 }
 
 func (p *PanelClipboard) Apply(ctx context.Context, client *api.Client, id string, plain bool) (string, error) {
@@ -77,8 +99,19 @@ func (p *PanelClipboard) apply(ctx context.Context, client *api.Client, id strin
 		return "", ErrClipboard
 	}
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return "", ErrClipboard
+	}
 	p.client = client
+	p.activeApplies++
 	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.activeApplies--
+		p.mu.Unlock()
+		p.changedOwnership()
+	}()
 	p.flushPendingReleases(client)
 
 	var obsBefore *clip.Snapshot
@@ -131,16 +164,25 @@ func (p *PanelClipboard) apply(ctx context.Context, client *api.Client, id strin
 		})
 	}
 
-	var onRelease func()
-	if grant.HasFiles {
-		serviceID, token := grant.ServiceID, grant.Token
-		onRelease = func() {
-			go p.checkRelease(serviceID, token)
-		}
-	}
-
 	if rb, ok := p.board.(ReleaseBoard); ok {
-		err = rb.WriteWithRelease(grant.Snapshot, onRelease)
+		p.mu.Lock()
+		p.activeProviders++
+		p.mu.Unlock()
+		releaseProvider := sync.OnceFunc(func() {
+			p.mu.Lock()
+			p.activeProviders--
+			p.mu.Unlock()
+			p.changedOwnership()
+		})
+		err = rb.WriteWithRelease(grant.Snapshot, func() {
+			releaseProvider()
+			if grant.HasFiles {
+				go p.checkRelease(grant.ServiceID, grant.Token)
+			}
+		})
+		if err != nil {
+			releaseProvider()
+		}
 	} else {
 		err = p.board.Write(grant.Snapshot)
 	}
@@ -195,43 +237,43 @@ func (p *PanelClipboard) apply(ctx context.Context, client *api.Client, id strin
 }
 
 func (p *PanelClipboard) updateFileLease(grant api.PanelApplyGrant) {
+	var paths []string
+	if grant.HasFiles {
+		paths = make([]string, 0, len(grant.Snapshot.Files))
+		for _, f := range grant.Snapshot.Files {
+			paths = append(paths, f.Path)
+		}
+	}
+
 	p.mu.Lock()
-	if p.stopWatch != nil {
-		p.stopWatch()
-		p.stopWatch = nil
-	}
-	if !grant.HasFiles {
-		p.heldService = ""
-		p.heldToken = ""
-		p.heldPaths = nil
-		p.mu.Unlock()
-		return
-	}
-	paths := make([]string, 0, len(grant.Snapshot.Files))
-	for _, f := range grant.Snapshot.Files {
-		paths = append(paths, f.Path)
-	}
-	p.heldService = grant.ServiceID
-	p.heldToken = grant.Token
-	p.heldPaths = paths
-	serviceID, token := grant.ServiceID, grant.Token
-	var cw ChangeWatchBoard
-	if b, ok := p.board.(ChangeWatchBoard); ok {
-		cw = b
+	previousWatch := p.stopWatch
+	p.stopWatch = nil
+	p.heldService, p.heldToken, p.heldPaths = "", "", nil
+	if grant.HasFiles {
+		p.heldService, p.heldToken, p.heldPaths = grant.ServiceID, grant.Token, paths
 	}
 	p.mu.Unlock()
+	if previousWatch != nil {
+		previousWatch()
+	}
+	if !grant.HasFiles {
+		p.changedOwnership()
+		return
+	}
 
-	if cw != nil {
+	serviceID, token := grant.ServiceID, grant.Token
+	if cw, ok := p.board.(ChangeWatchBoard); ok {
 		stop := cw.WatchChanges(func() {
 			go p.checkRelease(serviceID, token)
 		})
 		p.mu.Lock()
 		if p.heldService == serviceID && p.heldToken == token && !p.closed {
-			p.stopWatch = stop
-		} else if stop != nil {
-			stop()
+			p.stopWatch, stop = stop, nil
 		}
 		p.mu.Unlock()
+		if stop != nil {
+			stop()
+		}
 	}
 	// Reconcile once right after recording heldToken and installing the watcher
 	// in case the clipboard was replaced before the watcher became active.
@@ -274,7 +316,14 @@ func (p *PanelClipboard) checkReleaseAttempt(serviceID string, token engine.Appl
 	p.heldToken = ""
 	p.heldPaths = nil
 	client := p.client
+	p.fileReleasesInFlight++
 	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.fileReleasesInFlight--
+		p.mu.Unlock()
+		p.changedOwnership()
+	}()
 
 	if stop != nil {
 		stop()

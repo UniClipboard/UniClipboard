@@ -1,0 +1,343 @@
+{
+  "generatedAt": "2026-12-12T01:17:16Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设备页为已配对设备新增「同步版本兼容性」提示文案：侧边栏设备行显示一行兼容性说明，设备详情页身份区在自报名称下方显示兼容性标签（含上次确认版本时间），并补充多语言文案。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/main.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/devices_sidebar.go",
+    "app/desktop/internal/desktopui/live.go",
+    "app/desktop/internal/desktopui/live_devices.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "devices（设备工作区 · 我的设备侧边栏）",
+      "reason": "deviceSideLabel 新增 compatibility 第三行文本，行高与两行截断布局可能被挤压"
+    },
+    {
+      "surface": "devices（设备详情页身份区）",
+      "reason": "trustedDeviceIdentity 新增 sync-compatibility 文案，验证与自报名称、设备规格之间的排布与截断"
+    },
+    {
+      "surface": "i18n / 多语言文案",
+      "reason": "新增 4 条文案（含带 %s 的时间格式串），需检查 en/ja/ru/de/pt-BR 长度与换行表现"
+    },
+    {
+      "surface": "main.go / releaseinfo",
+      "reason": "仅版本信息打印参数变化，无 UI 影响"
+    }
+  ],
+  "reviewHints": [
+    "在「我的设备」侧边栏观察新增第三行兼容性说明是否让行高变高、标题/副标题被过度压缩或超出可视高度",
+    "设备详情身份区：兼容性标签与「对方自报：」、设备规格的相对顺序与间距，长文案（含时间戳）是否溢出不换行",
+    "切换到非中文语言（尤其 de/ru/pt-BR）检查长翻译在侧边栏窄宽度下是否溢出或被截断",
+    "未知状态在侧边栏被隐藏（showUnknown=false）、详情页才显示「同步版本未知」，两个位置的一致性"
+  ],
+  "scenarios": [
+    {
+      "id": "devices-light",
+      "title": "设备页同步兼容性提示（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "pixelScale": 2,
+      "durationSec": 9.689762685,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "设备页浅色主题基线：当前选中本机 MacBook Pro，准备切到远端已配对设备查看同步兼容性提示",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查侧边栏第三行文案，以及详情身份区自报名称下方的兼容性标签与上次确认版本时间的排布",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "对比另一设备的兼容性标签与上次确认版本时间排布，确认详情身份区无溢出或异常截断",
+          "width": 2880,
+          "height": 1800
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "设备页浅色主题基线：当前选中本机 MacBook Pro，准备切到远端已配对设备查看同步兼容性提示",
+          "target": "devices-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中工作室 Windows 台机（已配对远端设备，带 updatePeer 兼容性合成样本）",
+          "target": "工作室 Windows 台机",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "确认侧边栏该设备行第三行兼容性文案与右侧详情身份区已随选中项加载",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查侧边栏第三行文案，以及详情身份区自报名称下方的兼容性标签与上次确认版本时间的排布",
+          "target": "devices-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到 Pixel 8 · 移动端，检查较长兼容性文案在窄侧边栏行中的截断表现",
+          "target": "Pixel 8 · 移动端",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对比另一设备的兼容性标签与上次确认版本时间排布，确认详情身份区无溢出或异常截断",
+          "target": "devices-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-dark",
+      "title": "设备页同步兼容性提示（深色）",
+      "page": "devices",
+      "theme": "dark",
+      "width": 1440,
+      "height": 900,
+      "pixelScale": 2,
+      "durationSec": 11.681206945,
+      "mp4": "devices-dark.mp4",
+      "gif": "devices-dark.gif",
+      "screenshots": [
+        {
+          "file": "devices-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "截取深色设备页总览，检查侧边栏设备行新增兼容性文案的对比度与视觉层级。",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取该设备详情页身份区，确认兼容性标签使用 text-secondary 在深色模式下清晰可读。",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "截取第二台设备详情页，确认兼容性文本不与状态点或在线徽标产生视觉冲突。",
+          "width": 2880,
+          "height": 1800
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色设备页整体布局，确认侧边栏已配对设备行与状态点、在线徽标的相对位置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取深色设备页总览，检查侧边栏设备行新增兼容性文案的对比度与视觉层级。",
+          "target": "devices-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到远端设备「工作室 Windows 台机」，观察详情页身份区自报名称下方的兼容性标签。",
+          "target": "工作室 Windows 台机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取该设备详情页身份区，确认兼容性标签使用 text-secondary 在深色模式下清晰可读。",
+          "target": "devices-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一台远端设备「家用 Linux 小主机」，检查兼容性标签及上次确认版本时间的排布。",
+          "target": "家用 Linux 小主机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取第二台设备详情页，确认兼容性文本不与状态点或在线徽标产生视觉冲突。",
+          "target": "devices-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再切换到移动端设备「Pixel 8 · 移动端」，观察较长版本文案下的兼容性标签可读性。",
+          "target": "Pixel 8 · 移动端",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-sync-unknown",
+      "title": "同步版本未知的设备提示",
+      "page": "devices",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "pixelScale": 2,
+      "durationSec": 9.505577958,
+      "mp4": "devices-sync-unknown.mp4",
+      "gif": "devices-sync-unknown.gif",
+      "screenshots": [
+        {
+          "file": "devices-sync-unknown-01-step-1.png",
+          "name": "step-1",
+          "caption": "初始状态：设备页选中本机 MacBook Pro，详情区显示本机身份信息，侧边栏设备行仅有名称",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-sync-unknown-02-step-4.png",
+          "name": "step-4",
+          "caption": "详情页身份区在自报名称下方显示「同步版本未知」兼容性标签",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-sync-unknown-03-step-6.png",
+          "name": "step-6",
+          "caption": "对比确认：侧边栏设备行始终不显示兼容性行，仅详情页身份区呈现兼容性标签",
+          "width": 2880,
+          "height": 1800
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "初始状态：设备页选中本机 MacBook Pro，详情区显示本机身份信息，侧边栏设备行仅有名称",
+          "target": "devices-sync-unknown-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停侧边栏「工作室 Windows 台机」，观察该行仅显示设备名，未出现兼容性说明行",
+          "target": "工作室 Windows 台机",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中该远端设备，进入其设备详情页",
+          "target": "工作室 Windows 台机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "详情页身份区在自报名称下方显示「同步版本未知」兼容性标签",
+          "target": "devices-sync-unknown-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一台远端设备，对比其详情页兼容性标签展示",
+          "target": "家用 Linux 小主机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对比确认：侧边栏设备行始终不显示兼容性行，仅详情页身份区呈现兼容性标签",
+          "target": "devices-sync-unknown-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-offline-compat",
+      "title": "离线设备的兼容性提示",
+      "page": "devices",
+      "theme": "light",
+      "width": 1440,
+      "height": 900,
+      "pixelScale": 2,
+      "durationSec": 9.419802658,
+      "mp4": "devices-offline-compat.mp4",
+      "gif": "devices-offline-compat.gif",
+      "screenshots": [
+        {
+          "file": "devices-offline-compat-01-step-1.png",
+          "name": "step-1",
+          "caption": "设备页初始态：顶部显示「0 台在线 · 共 4 台」，侧边栏列出 4 台已配对设备",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-offline-compat-02-step-3.png",
+          "name": "step-3",
+          "caption": "对比侧边栏三行文案（名称 / 离线状态 / 兼容性说明）后的信息密度",
+          "width": 2880,
+          "height": 1800
+        },
+        {
+          "file": "devices-offline-compat-03-step-6.png",
+          "name": "step-6",
+          "caption": "设备详情页身份区：自报名称下方显示兼容性标签（含上次确认版本时间）",
+          "width": 2880,
+          "height": 1800
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "设备页初始态：顶部显示「0 台在线 · 共 4 台」，侧边栏列出 4 台已配对设备",
+          "target": "devices-offline-compat-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停离线设备行，观察离线状态文本与新增兼容性说明叠加后的行高",
+          "target": "工作室 Windows 台机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "对比侧边栏三行文案（名称 / 离线状态 / 兼容性说明）后的信息密度",
+          "target": "devices-offline-compat-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "再悬停另一台离线设备行，确认行高在 updateLocal 设备上保持一致",
+          "target": "家用 Linux 小主机",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击该离线设备，切到其详情页查看身份区兼容性标签",
+          "target": "家用 Linux 小主机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设备详情页身份区：自报名称下方显示兼容性标签（含上次确认版本时间）",
+          "target": "devices-offline-compat-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对兼容性标签与离线状态的排布是否挤压或换行",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

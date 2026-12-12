@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "prNumber": 3088,
+  "generatedAt": "2026-12-12T01:16:24.170Z",
+  "model": "gpt-6-luna",
+  "summary": "设备页为已配对设备新增「同步版本兼容性」提示文案：侧边栏设备行显示一行兼容性说明，设备详情页身份区在自报名称下方显示兼容性标签（含上次确认版本时间），并补充多语言文案。",
+  "reason": "基线设备数据不带 syncCompatibility 字段，无法复现侧边栏第三行文案与详情页兼容性标签（含上次确认版本时间）的排布效果",
+  "impactedPages": [
+    "devices"
+  ],
+  "itemCount": 3,
+  "overlay": {
+    "reason": "基线设备数据不带 syncCompatibility 字段，无法复现侧边栏第三行文案与详情页兼容性标签（含上次确认版本时间）的排布效果",
+    "devices": [
+      {
+        "id": "peer-win-stale",
+        "name": "工作室 Windows 台机",
+        "userName": "",
+        "reportedName": "工作室 Windows 台机",
+        "kind": "computer",
+        "os": "windows",
+        "fingerprint": "FP-1A2B-3C4D",
+        "online": true,
+        "bindings": []
+      },
+      {
+        "id": "peer-linux-old",
+        "name": "家用 Linux 小主机",
+        "userName": "",
+        "reportedName": "家用 Linux 小主机",
+        "kind": "computer",
+        "os": "linux",
+        "fingerprint": "FP-2A2B-3C4D",
+        "online": false,
+        "bindings": []
+      },
+      {
+        "id": "peer-phone-unknown",
+        "name": "Pixel 8 · 移动端",
+        "userName": "",
+        "reportedName": "Pixel 8 · 移动端",
+        "kind": "phone",
+        "os": "android",
+        "fingerprint": "FP-3A2B-3C4D",
+        "online": true,
+        "bindings": []
+      }
+    ]
+  }
+}

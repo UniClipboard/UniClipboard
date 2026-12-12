@@ -249,7 +249,7 @@ Development and diagnostic commands. Running `unic watch`, `unic copy`, etc. dir
 | `dev capabilities` | `service` | Service capabilities (JSON) |
 | `dev watch` | `service` | Stream events until stopped |
 | `dev logs level [debug\|info\|warn\|error\|reset] [--target local\|remote] [--for 15m]` | `service` | Temporarily adjust log level; `--target` defaults to `local`, `--for` defaults to 15m; keeps the service running during the window |
-| `dev logs export [--output FILE]` | `local` | Export local retained logs as tar.gz (with SHA-256 manifest) without the service; does not overwrite existing files |
+| `dev logs export [--output FILE]` | `local` | Export local retained logs as ZIP (with SHA-256 manifest) without the service; does not overwrite existing files |
 | `dev logs help` | `local` | Print logs usage |
 | `dev diagnostics telemetry` | `service` | Effective state of each telemetry signal (JSON) |
 | `dev cache [--json]` | `service` | Cache usage |

@@ -1,0 +1,83 @@
+---
+title: Export diagnostic logs
+description: Save a diagnostic ZIP from a computer or phone when Unic fails to start or the clipboard does not sync.
+---
+
+The Desktop screenshots were captured on a Mac. The mobile screenshots were captured on iOS and Android simulators with test data.
+
+## Desktop cannot start
+
+1. If Unic stays on the preparation screen or shows **Could not start the app**, click **Export diagnostic logs** in the bottom-right corner. This can export retained logs even when the background service is unavailable.
+2. Choose a folder in the save dialog and save the ZIP file. Note the error message and the time of the failed launch.
+
+![Unic startup error on macOS with Export diagnostic logs in the bottom-right corner](/images/docs/diagnostic-logs/macos-startup-error.png)
+
+If no Unic window opens and you have the Unic CLI installed, run `unic dev logs export` against the same local data directory. The command prints the path to the ZIP. See [Diagnostics and Logs](../reference/diagnostics).
+
+## Clipboard does not sync on Desktop
+
+1. Open **Settings → Diagnostics & Privacy**.
+2. Under **Diagnostic logs**, click **Debug 15m** in the **Local log level** row. The temporary level returns to the saved level after 15 minutes.
+3. While the countdown is active, repeat the copy or **Send to** action that failed. Note the time and which device should have received the item.
+4. Return to **Diagnostics & Privacy**. Under **Diagnostic files**, click **Export diagnostic logs** and save the ZIP. Repeat on the receiving device if you can collect its logs.
+
+![macOS settings showing Debug 15m in the Local log level row and the Export diagnostic logs button under Diagnostic files](/images/docs/diagnostic-logs/macos-settings.png)
+
+## Clipboard does not sync on iPhone or Android
+
+1. Open Unic. In **Settings**, scroll to **Support** and tap **Diagnostic logs**.
+2. Tap **Start detailed recording (10 minutes)**. The recording stays on the device and captures activity from this point forward.
+3. While **Recording** is visible, repeat the action that failed. For example, copy a short test string and check whether it appears on the receiving device.
+4. Return to **Diagnostic logs** and tap **Export diagnostic bundle**.
+
+### Save the ZIP on iPhone
+
+Tap **Save to Files** in the share sheet. Choose a location, such as **On My iPhone**. Tap **Save**.
+
+<div className="my-4 grid gap-4 sm:grid-cols-2">
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-settings.png" alt="Open Diagnostic logs under Support in iPhone settings." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Open Diagnostic logs under Support in iPhone settings.</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-start-recording.png" alt="Start detailed recording on iPhone. Reproduce the issue, then tap Export diagnostic bundle." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Start detailed recording on iPhone. Reproduce the issue, then tap Export diagnostic bundle.</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-export-sheet.png" alt="Choose Save to Files in the iPhone share sheet." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Choose Save to Files in the iPhone share sheet.</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/ios-save-picker.png" alt="Choose a location and tap Save in the iPhone file picker." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Choose a location and tap Save in the iPhone file picker.</figcaption>
+  </figure>
+</div>
+
+### Save the ZIP on Android
+
+Choose **Export file**. In the system file picker, choose a folder, such as **Downloads**. Tap **Save**.
+
+<div className="my-4 grid gap-4 sm:grid-cols-2">
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-settings.png" alt="Open Diagnostic logs under Support in Android settings." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Open Diagnostic logs under Support in Android settings.</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-start-recording.png" alt="Start detailed recording on Android. Reproduce the issue, then tap Export diagnostic bundle." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Start detailed recording on Android. Reproduce the issue, then tap Export diagnostic bundle.</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-export-dialog.png" alt="Choose Export file in the Android export dialog." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Choose Export file in the Android export dialog.</figcaption>
+  </figure>
+  <figure className="m-0 max-w-[280px]">
+    <img src="/images/docs/diagnostic-logs/android-save-picker.png" alt="Choose a location and tap Save in the Android file picker." className="m-0 w-full rounded-xl border" loading="lazy" />
+    <figcaption className="mt-2">Choose a location and tap Save in the Android file picker.</figcaption>
+  </figure>
+</div>
+
+To export retained logs directly, open **Diagnostic logs** and tap **Export diagnostic bundle**. If the phone app closes before you can reach Settings, report the app version, OS version, time, and what appeared on screen. If a computer was involved, export its diagnostic logs as well.
+
+## Attach the ZIP to a report
+
+Attach the ZIP files to the [bug report](https://github.com/UniClipboard/UniClipboard/issues/new/choose). Include the app version and OS on each involved device, the direction of sync, the time with its time zone, and the steps you took. Review the files before posting them publicly.

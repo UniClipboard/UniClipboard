@@ -31,9 +31,11 @@ unic dev logs level reset                    # Restore configured levels
 
 ### Exporting Logs
 
+For the Desktop and mobile steps, see [Export diagnostic logs](../help/export-diagnostic-logs).
+
 ```bash
-unic dev logs export                       # Creates unic-logs-<timestamp>.tar.gz in the current directory
-unic dev logs export --output ./logs.tar.gz
+unic dev logs export                       # Creates unic-diagnostics-<timestamp>.zip in the current directory
+unic dev logs export --output ./logs.zip
 ```
 
 The archive contains only the retained log segments and their SHA-256 manifest, ready to attach to bug reports. The output path cannot be inside the log directory.

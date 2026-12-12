@@ -19,10 +19,12 @@ body:
       description: |
         If possible, export logs after the problem occurs and drag the archive here (`.zip` or `.tar.gz`).
 
-        - **Desktop (v2)**: Open **Settings → Privacy and diagnostics → Export diagnostic logs** (generates a diagnostic `.zip` archive).
-        - **CLI (v2)**: Run `unic dev logs export` (generates `unic-logs-<timestamp>.tar.gz` in the current directory; works even when the service is stopped).
-        - **Mobile (iOS / Android)**: Open **Settings → Diagnostics → Export logs** (optionally start temporary capture before reproducing the issue, then export).
+        - **Desktop (v2)**: Open **Settings → Diagnostics & Privacy → Diagnostic files → Export diagnostic logs** (generates a diagnostic `.zip` archive).
+        - **CLI (v2)**: Run `unic dev logs export` (generates `unic-diagnostics-<timestamp>.zip` in the current directory; works even when the service is stopped).
+        - **Mobile (iOS / Android)**: Open **Settings → Diagnostic logs → Export diagnostic bundle** (optionally start temporary capture before reproducing the issue, then export).
         - **v1 (legacy)**: Run `uniclip debug export-logs`.
+
+        For illustrated steps, see [Export diagnostic logs](https://docs.uniclipboard.app/help/export-diagnostic-logs).
 
         Diagnostic logs are designed to exclude clipboard content and secrets, but please still review before uploading if you are unsure. If you cannot export or share logs publicly, explain why instead.
       placeholder: Drag the log archive here, or explain why you cannot provide logs.

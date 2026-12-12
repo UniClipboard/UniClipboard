@@ -12,7 +12,13 @@ The Desktop screenshots were captured on a Mac. The mobile screenshots were capt
 
 ![Unic startup error on macOS with Export diagnostic logs in the bottom-right corner](/images/docs/diagnostic-logs/macos-startup-error.png)
 
-If no Unic window opens and you have the Unic CLI installed, run `unic dev logs export` against the same local data directory. The command prints the path to the ZIP. See [Diagnostics and Logs](../reference/diagnostics).
+If no Unic window opens and you have the Unic CLI installed, export from the data directory used by Desktop:
+
+- For the default data directory, run `unic dev logs export`.
+- For a named profile, run `unic --profile work dev logs export`. Replace `work` with the Desktop profile name.
+- For a custom data directory, set [`UNIC_HOME`](../reference/environment) to the same directory used by Desktop, then run `unic dev logs export`.
+
+The command prints the path to the ZIP. See [Diagnostics and Logs](../reference/diagnostics).
 
 ## Clipboard does not sync on Desktop
 

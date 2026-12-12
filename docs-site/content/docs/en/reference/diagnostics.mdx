@@ -38,7 +38,7 @@ unic dev logs export                       # Creates unic-diagnostics-<timestamp
 unic dev logs export --output ./logs.zip
 ```
 
-The archive contains only the retained log segments and their SHA-256 manifest, ready to attach to bug reports. The output path cannot be inside the log directory.
+The ZIP contains retained log segments and a manifest with SHA-256 checksums. It also includes redacted service hang snapshots when available. If the running service responds, the manifest can include runtime and diagnostics summaries. The output path must be outside the log directory.
 
 ## Local Audit Log
 

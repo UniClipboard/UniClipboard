@@ -12,7 +12,13 @@ description: Unic 无法启动或剪贴板不同步时，在电脑和手机上�
 
 ![macOS 启动失败界面，右下角显示「导出诊断日志」](/images/docs/diagnostic-logs/macos-startup-error.png)
 
-如果 Unic 没有打开任何窗口，而且已安装 Unic CLI，请针对同一个本机数据目录运行 `unic dev logs export`。命令会显示 ZIP 的路径。参见[诊断与日志](../reference/diagnostics)。
+如果 Unic 没有打开任何窗口，而且已安装 Unic CLI，请从桌面端使用的数据目录导出：
+
+- 如果使用默认数据目录，请运行 `unic dev logs export`。
+- 如果使用具名配置档案，请运行 `unic --profile work dev logs export`。将 `work` 替换为桌面端的配置档案名。
+- 如果使用自定义数据目录，请把 [`UNIC_HOME`](../reference/environment) 设为桌面端使用的目录，再运行 `unic dev logs export`。
+
+命令会显示 ZIP 的路径。参见[诊断与日志](../reference/diagnostics)。
 
 ## 电脑端剪贴板不同步
 

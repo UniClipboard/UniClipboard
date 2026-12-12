@@ -189,7 +189,9 @@ func (s *Server) discardOperation(w http.ResponseWriter, r *http.Request) {
 // SeedDemoTransfers populates synthetic transfer operations covering active
 // sends/receives, partial failures, skipped targets, and completed deliveries
 // for interactive UI demo previews.
-func (s *Server) SeedDemoTransfers() {
+// The failed-only scene isolates one failed send so active tasks cannot mask its footer.
+func (s *Server) SeedDemoTransfers(failedOnly bool) {
+	const failedID = "demo-op-send-partial"
 	now := time.Now()
 	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
 
@@ -250,7 +252,7 @@ func (s *Server) SeedDemoTransfers() {
 		},
 		// 3. Partial undelivered (warm amber dot + 1-line summary + expandable device breakdown + Resend).
 		{
-			ID: "demo-op-send-partial", RequestID: "demo-req-send-partial", Kind: engine.OperationSend,
+			ID: failedID, RequestID: "demo-req-send-partial", Kind: engine.OperationSend,
 			HistoryID: imageID, CreatedAtMs: ms(-2 * time.Minute), UpdatedAtMs: ms(-2 * time.Minute),
 			Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed,
 			Targets: []engine.TargetStatus{
@@ -328,5 +330,8 @@ func (s *Server) SeedDemoTransfers() {
 				},
 			},
 		},
+	}
+	if failedOnly {
+		s.operations = slices.DeleteFunc(s.operations, func(op engine.Operation) bool { return op.ID != failedID })
 	}
 }

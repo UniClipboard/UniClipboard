@@ -17,7 +17,11 @@ import {
   summarizeSeedForPrompt,
 } from "./seed-overlay.mjs";
 
-const VALID_PAGES = new Set(["history", "devices", "audit", "plugins", "settings", "quick-panel", "cue", "receive-cue", "stack", "stack-cursor"]);
+const VALID_PAGES = new Set(["history", "devices", "audit", "plugins", "settings", "quick-panel", "cue", "receive-cue", "stack", "stack-cursor", "transfer-failure"]);
+const TRANSFER_FAILURE_TARGET = {
+  id: "transfer-failure", page: "transfer-failure", title: "未送达传输的保留与移除",
+  goal: "关闭传输浮层并等待 9 秒，重新打开查看未送达记录与底部提示，再手动移除记录",
+};
 const SEED_OVERLAY_PAGES = new Set(["history", "quick-panel", "devices"]);
 const OVERLAY_TARGETS = [
   { page: "cue", title: "动作提示", goal: "观察动作胶囊，悬停检查主次动作和关闭按钮的反馈", hover: "打开链接" },
@@ -212,6 +216,7 @@ function buildTriagePrompt(maxScenarios) {
     "",
     "`unic-desktop-demo` 当前支持以下页面（使用离线合成数据，不含真实 unicd IPC）：",
     "- history: 剪贴板历史主工作区（侧边栏标签、搜索、列表、右侧详情预览）",
+    `- transfer-failure: ${TRANSFER_FAILURE_TARGET.title}（${TRANSFER_FAILURE_TARGET.goal}）`,
     "- devices: 设备管理工作区（本机、已配对设备、通道、待审批、候选设备）",
     "- audit: 审计日志工作区（审计记录列表 + 右侧详情时间线、同步目标路由、P2P/中转接收卡片；性能统计的 CPU、内存趋势、时间窗与后台进程）",
     "- plugins: 插件工作区（插件市场与配置视图）",
@@ -456,7 +461,34 @@ function changedOverlayTargets(files) {
     .map(({ page, title, goal }) => sanitizeTarget({ id: `${page}-light`, page, title, goal, theme: "light" }, 0));
 }
 
-function buildFallbackTriage(files, reason, maxScenarios = 6) {
+function changedTransferFailureTarget({ files, patch }) {
+  if (files.includes("app/desktop/internal/desktopdemo/demoapi/operations.go") ||
+      (files.includes("app/desktop/internal/desktopui/live_operations.go") && /^[+-][^\n]*props\.FooterHint\s*=/m.test(patch))) {
+    return sanitizeTarget(TRANSFER_FAILURE_TARGET, 0);
+  }
+  return null;
+}
+
+function transferFailureSteps() {
+  const open = { action: "click", role: "button", label: "传输任务" };
+  const footer = "未送达的传输仍会保留，可在此移除。";
+  return [
+    { ...open, caption: "打开传输任务，查看未送达记录" },
+    { action: "screenshot", name: "failed-transfer", caption: "失败记录与底部提示" },
+    { action: "click", role: "button", label: "关闭", caption: "关闭传输浮层" },
+    { action: "absent", label: footer, caption: "确认传输浮层已关闭" },
+    { action: "observe", ms: 9000, caption: "等待 9 秒，超过 8 秒自动收起窗口" },
+    { ...open, caption: "重新打开传输任务" },
+    { action: "visible", label: footer, caption: "确认未送达记录仍在，底部提示可手动移除" },
+    { action: "screenshot", name: "retained-after-wait", caption: "超过 8 秒后仍保留" },
+    { action: "click", role: "button", label: "展开设备详情", caption: "展开失败记录的设备详情" },
+    { action: "click", role: "button", label: "移除记录", caption: "移除该失败记录" },
+    { action: "absent", role: "button", label: "传输任务", caption: "确认最后一条记录已移除" },
+    { action: "screenshot", name: "removed", caption: "手动移除后的侧栏" },
+  ];
+}
+
+function buildFallbackTriage(files, reason, maxScenarios, transferFailure) {
   const nonTestDesktop = files.filter((f) => !f.endsWith("_test.go") && !f.startsWith("app/desktop/e2e/"));
   const joined = nonTestDesktop.join("\n").toLowerCase();
 
@@ -488,6 +520,10 @@ function buildFallbackTriage(files, reason, maxScenarios = 6) {
 
   const targets = changedOverlayTargets(nonTestDesktop);
   const impactedAreas = targets.map(({ title }) => ({ surface: title, reason: "检测到对应浮窗实现变更" }));
+  if (transferFailure) {
+    targets.unshift(transferFailure);
+    impactedAreas.unshift({ surface: transferFailure.title, reason: transferFailure.goal });
+  }
   if (/audit/.test(joined)) {
     impactedAreas.push({ surface: "审计日志工作区", reason: "检测到 audit 视图或详情组件变更" });
     if (/audit_perf|demoapi\/audit/.test(joined)) {
@@ -564,6 +600,7 @@ async function main() {
   mkdirSync(workDir, { recursive: true });
 
   const diff = collectDiff(args.base, args.head, args.maxDiffChars);
+  const transferFailure = changedTransferFailureTarget(diff);
   const llm = resolveLlmConfig();
   const useLlm = !args.noLlm && Boolean(llm.apiKey) && (diff.files.length > 0 || Boolean(diff.patch));
 
@@ -594,13 +631,17 @@ async function main() {
     try {
       const raw = await callLlmJson(llm, buildTriagePrompt(args.maxScenarios), triageUserPrompt);
       const coverage = raw?.coverage === "unsupported" ? "unsupported" : "supported";
-      const targets =
+      let targets =
         coverage === "supported" && Array.isArray(raw?.targets)
           ? raw.targets.slice(0, args.maxScenarios).map(sanitizeTarget).filter(Boolean)
           : [];
       const overlays = changedOverlayTargets(diff.files);
-      if (coverage === "unsupported" && overlays.length > 0) {
-        throw new Error("triage marked directly supported overlays as unsupported");
+      if (coverage === "unsupported" && (overlays.length > 0 || transferFailure)) {
+        throw new Error("triage marked a directly supported preview as unsupported");
+      }
+      if (transferFailure) {
+        const otherTargets = targets.filter(({ page }) => page !== transferFailure.page);
+        targets = [transferFailure, ...otherTargets.slice(0, args.maxScenarios - 1)];
       }
       if (coverage === "supported" && targets.length === 0) {
         throw new Error("triage returned supported with zero targets");
@@ -662,13 +703,14 @@ async function main() {
       }
     } catch (err) {
       console.warn(`[plan] Stage 1 LLM triage failed, falling back: ${err.message}`);
-      triage = buildFallbackTriage(diff.files, "llm-error", args.maxScenarios);
+      triage = buildFallbackTriage(diff.files, "llm-error", args.maxScenarios, transferFailure);
     }
   } else {
     triage = buildFallbackTriage(
       diff.files,
       args.noLlm ? "--no-llm" : !llm.apiKey ? "no-api-key" : "empty-diff",
       args.maxScenarios,
+      transferFailure,
     );
   }
 
@@ -677,6 +719,10 @@ async function main() {
   // dump-tree-after pass so Round 2 can inspect and click inside the newly opened window.
   const scenarios = [];
   for (const target of triage.targets) {
+    if (target.page === "transfer-failure") {
+      scenarios.push({ ...target, steps: transferFailureSteps() });
+      continue;
+    }
     const initialDump = dumpLiveTree(args, target, workDir);
     const liveNodes = initialDump?.nodes || null;
     const nodeMap = new Map((liveNodes || []).map((n) => [n.id, n]));

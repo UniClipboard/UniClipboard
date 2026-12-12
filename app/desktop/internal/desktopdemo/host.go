@@ -33,7 +33,7 @@ func newDemoHost(ctx context.Context, opt demoOptions) (*demoHost, error) {
 	}
 	server := demoapi.New(data, quickMode)
 	if quickMode == "" {
-		server.SeedDemoTransfers()
+		server.SeedDemoTransfers(opt.page == "transfer-failure")
 	}
 	return &demoHost{
 		ctx: ctx, client: api.NewClientWithHandler(server), server: server,
@@ -42,6 +42,9 @@ func newDemoHost(ctx context.Context, opt demoOptions) (*demoHost, error) {
 }
 
 func (d *demoHost) desktop(page string) *desktopui.Desktop {
+	if page == "transfer-failure" {
+		page = "history"
+	}
 	screen := desktopui.NewDesktop(d.ctx, d.client)
 	screen.SetInitialWorkspace(page, d.layout, d.selected)
 	screen.SetPreferredLanguages([]string{"zh-CN"})

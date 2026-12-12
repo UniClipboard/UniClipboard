@@ -235,6 +235,7 @@ type liveState struct {
 	cancel                                       context.CancelFunc
 	actionCancel                                 context.CancelFunc
 	pendingSelectID                              string
+	deletedHistorySelectionID                    string
 	client                                       *api.Client
 	jobs                                         chan func(context.Context) func()
 	results                                      chan func()
@@ -681,6 +682,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				l.serviceID = statusID
 				l.readError = ""
 				if historyChanged {
+					previousEntries := d.entries
 					first, _ := d.list.VisibleRange()
 					var anchor string
 					if !queryChanged && first >= 0 && first < len(d.entries) {
@@ -812,6 +814,12 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 								d.quickLook, d.detailOpen, d.inspector = false, false, false
 							}
 						}
+					}
+					if !more {
+						if !queryChanged && !selectedPending {
+							d.selectAfterHistoryDeletion(previousEntries)
+						}
+						l.deletedHistorySelectionID = ""
 					}
 				}
 				return true
@@ -1415,7 +1423,7 @@ func (d *viewState) setEntryTags(id string, tags []string) {
 		return err
 	}, "标签已保存")
 }
-func (d *viewState) deleteLiveEntries(ids []string) {
+func (d *viewState) deleteLiveEntries(ids []string, onSuccess func()) {
 	if len(ids) == 0 {
 		return
 	}
@@ -1430,14 +1438,33 @@ func (d *viewState) deleteLiveEntries(ids []string) {
 		}
 	}
 	client := d.live.client
-	d.mutate(func(ctx context.Context) error {
+	d.mutateWithinOnSuccess(func(ctx context.Context) error {
 		for _, it := range records {
 			if err := client.DeleteHistory(ctx, it.ID, it.Revision); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, "已删除")
+	}, "已删除", 15*time.Second, onSuccess)
+}
+
+func (d *viewState) selectAfterHistoryDeletion(previousEntries []entry) {
+	deletedID := d.live.deletedHistorySelectionID
+	if deletedID == "" || d.selected != deletedID || d.current() != nil {
+		return
+	}
+	index := slices.IndexFunc(previousEntries, func(row entry) bool { return row.id == deletedID })
+	if index < 0 || len(d.entries) == 0 {
+		return
+	}
+	d.quickLook = false
+	for _, row := range previousEntries[index+1:] {
+		if _, ok := d.live.items[row.id]; ok {
+			d.selectEntry(row.id)
+			return
+		}
+	}
+	d.selectEntry(d.entries[min(index, len(d.entries)-1)].id)
 }
 func (d *viewState) saveLiveConfig(cfg config.Config) {
 	d.saveLiveConfigThen(cfg, nil)

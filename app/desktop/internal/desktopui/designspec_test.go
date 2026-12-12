@@ -986,3 +986,105 @@ func runDiagnosticsOverrideInteractionSpec(t *testing.T, contract designspec.Int
 		}
 	}
 }
+
+func TestDesignSpecStateStability(t *testing.T) {
+	spec := loadDesktopDesignSpec(t)
+	if !spec.Laws.StateStability.Enabled {
+		t.Fatal("state_stability law must be enabled")
+	}
+	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
+	matrix := spec.Laws.Matrix
+	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" && len(spec.Laws.FullMatrix.Themes) > 0 {
+		matrix = spec.Laws.FullMatrix
+	}
+
+	for _, contract := range spec.StateInteractions {
+		for _, theme := range matrix.Themes {
+			for _, locale := range matrix.Locales {
+				for _, vp := range matrix.Viewports {
+					name := contract.ID + "/" + theme + "/" + locale + "/" + vp.Name
+					t.Run(name, func(t *testing.T) {
+						switch contract.Action {
+						case "devices_peer_update_notice":
+							runDevicesPeerUpdateStateStability(t, spec, contract, theme, locale, vp, shotDir)
+						default:
+							t.Fatalf("unknown state stability action %q in %s", contract.Action, contract.ID)
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+func runDevicesPeerUpdateStateStability(
+	t *testing.T,
+	spec *designspec.CompiledSpec,
+	contract designspec.StateInteractionSpec,
+	theme, locale string,
+	vp designspec.Viewport,
+	shotDir string,
+) {
+	t.Helper()
+	d := newFixtureDesktop(t, "devices", theme)
+	setFixtureLanguage(d, locale)
+	d.live.cancel()
+
+	// Select the first remote peer device (non-local).
+	peerIdx := -1
+	for i := range d.devices {
+		if d.devices[i].id != "local" {
+			peerIdx = i
+			break
+		}
+	}
+	if peerIdx < 0 {
+		t.Fatal("devices fixture must contain at least one remote peer")
+	}
+	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
+		Status: engine.SyncCompatibilityMatch,
+	}
+	d.selectDeviceDetail(d.devices[peerIdx].id)
+
+	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
+		Dark:        theme == "dark",
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	baselineNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+
+	// Transition peer into SyncCompatibilityUpdatePeer (needs peer update).
+	d.devices[peerIdx].syncCompatibility = &engine.SyncCompatibility{
+		Status: engine.SyncCompatibilityUpdatePeer,
+	}
+	d.publishView()
+	tt.Frame()
+	statefulNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+
+	evalCtx := designspec.EvalContext{
+		Scene:    contract.Scene,
+		Theme:    theme,
+		Locale:   locale,
+		Viewport: vp,
+		Scale:    1,
+	}
+	vs := designspec.EvaluateStateHeightStability(designspec.StateStabilityInput{
+		SpecID:        contract.ID,
+		StateLaws:     spec.Laws.StateStability,
+		Context:       evalCtx,
+		Transition:    contract.Action,
+		BaselineNodes: baselineNodes,
+		StatefulNodes: statefulNodes,
+	})
+	if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+		outImg := tt.Image()
+		if len(vs) > 0 {
+			outImg = designspec.AnnotateImage(outImg, vs, 1)
+		}
+		saveDesignSpecShot(t, shotDir, "state-"+strings.ToLower(contract.ID)+"-"+theme+"-"+locale+"-"+vp.Name+".png", outImg)
+	}
+	if len(vs) > 0 {
+		t.Fatalf("state height stability violations:\n%s", designspec.FormatViolations(vs))
+	}
+}

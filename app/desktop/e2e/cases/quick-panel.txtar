@@ -3,6 +3,7 @@
 # Purpose: Quick-panel keyboard, search, actions, previews, scrolling and simulated effects.
 # Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 # Expected: The tag suggestion highlight follows the keyboard in both themes. All panel scenarios retain their selected entries and expected simulated effects.
+#   Deletion selects the next result or the previous result at the end. The highlight and keyboard navigation follow that selection.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui quick-panel

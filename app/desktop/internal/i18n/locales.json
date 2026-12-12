@@ -5802,6 +5802,55 @@
     "ru": "Последнее подтверждение версии: %s",
     "de": "Version zuletzt bestätigt: %s"
   },
+  "建议更新对端": {
+    "en": "Update peer",
+    "ja": "相手を更新",
+    "pt-BR": "Atualizar par",
+    "ru": "Обновить пару",
+    "de": "Gegenstelle aktualisieren"
+  },
+  "建议更新本机": {
+    "en": "Update app",
+    "ja": "本機を更新",
+    "pt-BR": "Atualizar app",
+    "ru": "Обновить клиент",
+    "de": "App aktualisieren"
+  },
+  "在「%s」打开 设置 → 检查更新": {
+    "en": "On \"%s\", open Settings → Check for Updates",
+    "ja": "「%s」で 設定 → アップデートを確認 を開きます",
+    "pt-BR": "Em \"%s\", abra Ajustes → Buscar atualizações",
+    "ru": "На «%s» откройте Настройки → Проверить обновления",
+    "de": "Öffne auf „%s“ Einstellungen → Nach Updates suchen"
+  },
+  "对端版本更新，建议升级本机。": {
+    "en": "The other device runs a newer version. Update this device.",
+    "ja": "相手デバイスのバージョンが新しいため、本機の更新をおすすめします。",
+    "pt-BR": "O outro dispositivo usa uma versão mais recente. Atualize este app.",
+    "ru": "На другом устройстве более новая версия. Обновите это устройство.",
+    "de": "Das andere Gerät nutzt eine neuere Version. Aktualisiere diese App."
+  },
+  "上次确认 %s": {
+    "en": "Last checked %s",
+    "ja": "最終確認 %s",
+    "pt-BR": "Confirmado às %s",
+    "ru": "Проверено в %s",
+    "de": "Geprüft um %s"
+  },
+  "重新检测": {
+    "en": "Recheck",
+    "ja": "再確認",
+    "pt-BR": "Verificar",
+    "ru": "Проверить",
+    "de": "Neu prüfen"
+  },
+  "检查本机更新": {
+    "en": "Check updates",
+    "ja": "アップデートを確認",
+    "pt-BR": "Buscar atualizações",
+    "ru": "Проверить обновления",
+    "de": "Updates suchen"
+  },
   "最近活动 ": {
     "en": "Last active ",
     "ja": "最終アクティビティ ",

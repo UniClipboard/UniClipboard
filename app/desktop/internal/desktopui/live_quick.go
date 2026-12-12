@@ -125,10 +125,7 @@ drained:
 	if !staleQuery && (q.seen != l.appliedSerial || q.contentSeen != l.contentSerial) {
 		resultsChanged := q.seen != l.appliedSerial
 		q.seen, q.contentSeen = l.appliedSerial, l.contentSerial
-		old := ""
-		if !q.resetSelection && p.selected >= 0 && p.selected < len(p.rows) {
-			old = p.rows[p.selected].id
-		}
+		previousRows := p.rows
 		p.entries = nil
 		for _, v := range d.entries {
 			kind := kindName(v.kind)
@@ -165,24 +162,19 @@ drained:
 		wasEmpty := len(p.rows) == 0
 		p.rows = slices.Clone(p.entries)
 		p.refreshMultiEntriesCache()
-		p.selected = 0
-		if old != "" {
-			for i, v := range p.rows {
-				if v.id == old {
-					p.selected = i
-					break
-				}
-			}
-		}
 		if q.resetSelection {
 			q.resetSelection = false
+			p.selected = 0
 			p.hovered = -1
 			p.gridTop = 0
 			p.revealSelection = true
 			p.keyboard = true
 			p.anchor = ui.Rect{}
-		} else if wasEmpty && len(p.rows) > 0 {
-			p.revealSelection = true
+		} else {
+			p.reconcileSelection(previousRows)
+			if wasEmpty && len(p.rows) > 0 {
+				p.revealSelection = true
+			}
 		}
 		if resultsChanged {
 			p.telemetry.onHistoryReady(false)
@@ -198,6 +190,23 @@ drained:
 	}
 	benchNotifyView(d)
 }
+
+func (p *quickPanelState) reconcileSelection(previousRows []qpEntry) {
+	if p.selected < 0 || p.selected >= len(previousRows) || len(p.rows) == 0 {
+		p.selected = 0
+		return
+	}
+	selectedID := previousRows[p.selected].id
+	if at := slices.IndexFunc(p.rows, func(row qpEntry) bool { return row.id == selectedID }); at >= 0 {
+		p.selected = at
+		return
+	}
+	// After removal the next result occupies the vacated position.
+	p.selected = min(p.selected, len(p.rows)-1)
+	p.revealSelection = true
+	p.clampGridTopForSelection()
+}
+
 func (p *quickPanelState) quickImageSize(e qpEntry) (float32, float32) {
 	for _, v := range p.live.d.entries {
 		if v.id == e.id {
@@ -307,7 +316,12 @@ func (p *quickPanelState) liveAction(id string) {
 	case "copy":
 		p.restore(false, false, false)
 	case "delete":
-		d.deleteLiveEntries([]string{e.id})
+		if !d.live.busy {
+			d.deleteLiveEntries([]string{e.id}, nil)
+			if d.live.busy && !p.keyboard {
+				p.selectRow(p.activeIndex())
+			}
+		}
 	case "favorite":
 		d.toggleFavorites([]string{e.id})
 	}

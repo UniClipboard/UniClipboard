@@ -338,7 +338,8 @@ func (e *Engine) peerSyncCompatibility(d store.Device, bindings []store.Binding)
 		LocalVersion: e.localSyncCompatibilityVersion, PeerVersion: d.PeerSyncCompatVersion,
 		PeerVersionObservedMS: d.PeerSyncVersionObservedMS, Status: SyncCompatibilityUnknown,
 	}
-	if compatibility.PeerVersion == 0 {
+	// A valid report can omit the version. Only an unobserved peer stays unknown.
+	if compatibility.PeerVersion == 0 && compatibility.PeerVersionObservedMS == 0 {
 		return compatibility
 	}
 	switch {

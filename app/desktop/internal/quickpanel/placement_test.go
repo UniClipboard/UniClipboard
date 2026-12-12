@@ -197,6 +197,72 @@ func TestResolvePlacementCaretBelowFlipAboveInputBoxAndCursorFallback(t *testing
 	}
 }
 
+func TestResolvePlacementResultAboveAnchorFlag(t *testing.T) {
+	monitors, displays := mixedDPIDisplays()
+	const panelW, panelH = 380, 366
+
+	// Center placement never flips above anchor.
+	res, ok := ResolvePlacementResult(PositionCenter, panelW, panelH, PlacementAnchor{
+		HasCursor: true,
+		Cursor:    Point{X: 5700, Y: 1000},
+		Monitors:  monitors,
+	}, displays)
+	if !ok || res.AboveAnchor {
+		t.Fatalf("center placement = (%+v, %v), want AboveAnchor=false", res, ok)
+	}
+
+	// Cursor in upper half -> below cursor (AboveAnchor=false).
+	res, ok = ResolvePlacementResult(PositionCursor, panelW, panelH, PlacementAnchor{
+		HasCursor: true,
+		Cursor:    Point{X: 600, Y: 300},
+		Monitors:  monitors,
+	}, displays)
+	if !ok || res.AboveAnchor {
+		t.Fatalf("cursor below = (%+v, %v), want AboveAnchor=false", res, ok)
+	}
+
+	// Cursor near bottom -> flips above cursor (AboveAnchor=true).
+	res, ok = ResolvePlacementResult(PositionCursor, panelW, panelH, PlacementAnchor{
+		HasCursor: true,
+		Cursor:    Point{X: 5700, Y: 1000},
+		Monitors:  monitors,
+	}, displays)
+	if !ok || !res.AboveAnchor {
+		t.Fatalf("cursor above = (%+v, %v), want AboveAnchor=true", res, ok)
+	}
+
+	// Caret in upper half -> below caret (AboveAnchor=false).
+	res, ok = ResolvePlacementResult(PositionCaret, panelW, panelH, PlacementAnchor{
+		Kind:     AnchorCaret,
+		Rect:     Rect{X: 900, Y: 450, Width: 3, Height: 30},
+		Monitors: monitors,
+	}, displays)
+	if !ok || res.AboveAnchor {
+		t.Fatalf("caret below = (%+v, %v), want AboveAnchor=false", res, ok)
+	}
+
+	// Caret near bottom -> flips above caret (AboveAnchor=true).
+	res, ok = ResolvePlacementResult(PositionCaret, panelW, panelH, PlacementAnchor{
+		Kind:     AnchorCaret,
+		Rect:     Rect{X: 4100, Y: 960, Width: 2, Height: 20},
+		Monitors: monitors,
+	}, displays)
+	if !ok || !res.AboveAnchor {
+		t.Fatalf("caret above = (%+v, %v), want AboveAnchor=true", res, ok)
+	}
+
+	// Caret unavailable -> cursor fallback near bottom also flips above (AboveAnchor=true).
+	res, ok = ResolvePlacementResult(PositionCaret, panelW, panelH, PlacementAnchor{
+		Kind:      AnchorNone,
+		HasCursor: true,
+		Cursor:    Point{X: 4200, Y: 1000},
+		Monitors:  monitors,
+	}, displays)
+	if !ok || !res.AboveAnchor {
+		t.Fatalf("caret fallback to cursor above = (%+v, %v), want AboveAnchor=true", res, ok)
+	}
+}
+
 func TestCaretAndInputPlausibilityFilters(t *testing.T) {
 	win := Rect{X: 100, Y: 100, Width: 1000, Height: 700}
 

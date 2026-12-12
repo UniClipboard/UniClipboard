@@ -392,4 +392,17 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 
 	close(saveGate)
 	waitFor("quick_panel_position config save completed", func() bool { return !live.busy })
+
+	// 4. Settings > Quick Panel: toggling "向上弹出时反转布局" writes back in-place.
+	tt.Frame()
+	flipSw, ok := tt.AccessByRole(ui.RoleSwitch, "向上弹出时反转布局")
+	if !ok {
+		t.Fatal("missing 向上弹出时反转布局 switch")
+	}
+	tt.Press(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2}, 0)
+	tt.Release(ui.Point{X: flipSw.Bounds.X + flipSw.Bounds.W/2, Y: flipSw.Bounds.Y + flipSw.Bounds.H/2})
+	if live.config.Config.Desktop.QuickPanelFlipAbove == nil || live.config.Config.Desktop.QuickPanelFlipAboveOrDefault() {
+		t.Fatalf("quick_panel_flip_above not written back in-place: got %v", live.config.Config.Desktop.QuickPanelFlipAboveOrDefault())
+	}
+	waitFor("quick_panel_flip_above config save completed", func() bool { return !live.busy })
 }

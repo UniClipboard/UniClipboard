@@ -162,6 +162,7 @@ drained:
 				previewError:   v.previewError,
 			})
 		}
+		wasEmpty := len(p.rows) == 0
 		p.rows = slices.Clone(p.entries)
 		p.refreshMultiEntriesCache()
 		p.selected = 0
@@ -180,6 +181,8 @@ drained:
 			p.revealSelection = true
 			p.keyboard = true
 			p.anchor = ui.Rect{}
+		} else if wasEmpty && len(p.rows) > 0 {
+			p.revealSelection = true
 		}
 		if resultsChanged {
 			p.telemetry.onHistoryReady(false)

@@ -151,6 +151,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 		q.setFavoriteFilter(true)
 	}
 	q.normalizeFilters()
+	q.live.resetSelection = true
 	return q
 }
 
@@ -274,11 +275,13 @@ func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError 
 }
 
 func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState, target quickpanel.Target) *mygo.Point {
+	q.bottomUp = false
 	resolver, ok := p.native.Platform.(quickpanel.PositionResolver)
 	if !ok {
 		return nil
 	}
-	mode := q.live.d.live.config.Config.Desktop.QuickPanelPositionOrDefault()
+	cfg := q.live.d.live.config.Config.Desktop
+	mode := cfg.QuickPanelPositionOrDefault()
 	anchor, captured := resolver.CapturePlacement(mode, target)
 	if !captured {
 		return nil
@@ -300,11 +303,12 @@ func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState, target quickpane
 	}
 	scale := zoomScale(q.windowZoom)
 	panelW, panelH := int(qpPanelWidth*scale), int(qpPanelHeight*scale)
-	x, y, resolved := quickpanel.ResolvePlacement(mode, panelW, panelH, anchor, displays)
+	res, resolved := quickpanel.ResolvePlacementResult(mode, panelW, panelH, anchor, displays)
 	if !resolved {
 		return nil
 	}
-	pt := mygo.Point{X: x, Y: y}
+	q.bottomUp = res.AboveAnchor && cfg.QuickPanelFlipAboveOrDefault()
+	pt := mygo.Point{X: res.X, Y: res.Y}
 	return &pt
 }
 func (p *ProcessPanel) FilterFavorites() {

@@ -511,6 +511,21 @@ func (d *viewState) quickPanelPositionSettings(k desktopkit.Kit, cfg *config.Con
 					},
 				})
 			}).Key("quick-panel-position")
+			flipAboveOn := cfg.Desktop.QuickPanelFlipAboveOrDefault()
+			k.SettingsRow(desktopkit.SettingsRowProps{
+				Label:       d.tr("向上弹出时反转布局"),
+				Description: d.tr("跟随鼠标或输入框在屏幕下方向上弹出时，将搜索框与最新条目贴近光标，列表由下往上排列。"),
+			}, nil, func() {
+				k.Switch(settingsValue(flipAboveOn, func(next bool) {
+					if l.busy {
+						return
+					}
+					flipAboveOn = next
+					v := flipAboveOn
+					cfg.Desktop.QuickPanelFlipAbove = &v
+					save()
+				}), desktopkit.SwitchProps{Label: d.tr("向上弹出时反转布局"), Disabled: l.showBusy()}).Key("quick-panel-flip-above-switch")
+			}).Key("quick-panel-flip-above")
 		})
 	}
 }

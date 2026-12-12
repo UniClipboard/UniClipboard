@@ -107,6 +107,7 @@ type quickPanelState struct {
 	chips                                          []qpFilter
 	selected, hovered, gridTop                     int
 	visible, keyboard, suggestOpen, suggestFocused bool
+	bottomUp                                       bool
 	suggestBelow                                   bool
 	suggestCursor                                  int
 	menu                                           string
@@ -947,28 +948,31 @@ func (p *quickPanelState) navigate(down bool) {
 		}
 		return
 	}
-	step := 1
-	if p.kind == "图片" {
-		step = 3
-	}
-	if !down {
-		step = -step
-	}
+	step := p.verticalListStep(down, 1, 3)
 	p.listBrowsing = true
 	p.selectRow(p.selected + step)
+}
+
+// verticalListStep converts a visual Down/Up key direction into an index delta
+// for the main list or image grid. In bottom-up layout, index 0 sits at the
+// bottom closest to the search field, so Up advances to higher indices and Down
+// moves back toward index 0.
+func (p *quickPanelState) verticalListStep(down bool, listMag, gridMag int) int {
+	step := listMag
+	if p.kind == "图片" {
+		step = gridMag
+	}
+	if down == p.bottomUp {
+		step = -step
+	}
+	return step
 }
 
 func (p *quickPanelState) pageNavigate(down bool) {
 	if p.menu != "" || len(p.suggestions()) > 0 || len(p.rows) == 0 {
 		return
 	}
-	step := 8
-	if p.kind == "图片" {
-		step = 9
-	}
-	if !down {
-		step = -step
-	}
+	step := p.verticalListStep(down, 8, 9)
 	p.listBrowsing = true
 	p.selectRow(p.selected + step)
 }

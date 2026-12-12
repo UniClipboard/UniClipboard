@@ -106,6 +106,7 @@ func scenarioEventWakeup(t *testing.T) {
 	defer desktop.Close()
 	frames := 0
 	view := ui.NewTester(func() { frames++; desktop.View() }, 1100, 720)
+	defer view.Close()
 	wait("initial async completion", func() bool {
 		view.Advance(20 * time.Millisecond)
 		return desktop.d.live.loaded && !desktop.d.live.loading && len(desktop.d.live.detailReads) == 0 && desktop.d.current() != nil && desktop.d.current().text == "wake initial text"
@@ -121,22 +122,30 @@ func scenarioEventWakeup(t *testing.T) {
 		t.Fatalf("idle renderer rebuilt %d times without changes", frames-before)
 	}
 	checks = append(checks, "two seconds of future UI time produce no idle heartbeat frames")
-	submit("wake asynchronous event")
-	wait("service event and result wake", func() bool {
+	const eventText = "wake asynchronous event"
+	submit(eventText)
+	// The row is rendered from the history response before its detail is read.
+	var row ui.AccessInfo
+	wait("service event shows a new history row", func() bool {
 		view.Advance(20 * time.Millisecond)
-		for _, v := range desktop.d.entries {
-			if v.text == "wake asynchronous event" {
-				return true
-			}
-		}
-		return false
+		var visible bool
+		row, visible = view.AccessByRole(ui.RoleListItem, eventText)
+		return visible
 	})
-	checks = append(checks, "new service history and detail completion appear without manual frames or polling")
+	checks = append(checks, "new service history appears without user input or manual polling")
+	view.ClickAt(row.Bounds.Center())
+	wait("selected history detail completion wakes the renderer", func() bool {
+		view.Advance(20 * time.Millisecond)
+		current := desktop.d.current()
+		return current != nil && current.text == eventText
+	})
+	checks = append(checks, "the new row's full content appears after selection without manual polling")
 
 	quick := newLiveQuick(ctx, client, "system", nil)
 	defer quick.live.d.live.cancel()
 	quickFrames := 0
 	panel := ui.NewTester(func() { quickFrames++; quick.panel() }, 380, 366)
+	defer panel.Close()
 	wait("quick-panel initial results", func() bool {
 		panel.Advance(20 * time.Millisecond)
 		return quick.live.d.live.loaded && !quick.live.d.live.loading && len(quick.live.d.live.detailReads) == 0
@@ -165,17 +174,18 @@ func scenarioEventWakeup(t *testing.T) {
 	checks = append(checks, "quick panel settles and wakes for service events independently of its preview satellite")
 
 	// Deadline-based recovery must wake a stopped renderer without After.
-	serial := desktop.d.live.appliedSerial
-	desktop.d.live.nextRefresh = time.Now().Add(50 * time.Millisecond)
-	view.Frame()
+	live := desktop.d.live
+	serial := live.appliedSerial
+	live.nextRefresh = time.Now().Add(50 * time.Millisecond)
+	live.scheduleWake(desktop.d)
 	wait("recovery deadline", func() bool {
 		view.Advance(20 * time.Millisecond)
-		return !desktop.d.live.loading && desktop.d.live.nextRefresh.After(time.Now().Add(time.Second))
+		return !live.loading && live.nextRefresh.After(time.Now().Add(time.Second))
 	})
 	checks = append(checks, "independent recovery deadline runs while no heartbeat frames are scheduled")
 	receipt["frames"] = frames
 	receipt["quick_panel_frames"] = quickFrames
 	receipt["recovery_serial_before"] = serial
-	receipt["recovery_serial_after"] = desktop.d.live.appliedSerial
+	receipt["recovery_serial_after"] = live.appliedSerial
 	checks = append(checks, fmt.Sprintf("real service and both production bindings completed; frames=%d quick_frames=%d", frames, quickFrames))
 }

@@ -15,6 +15,26 @@ import (
 	"github.com/uniclipboard/unic/engine"
 )
 
+func TestHistoryToolbarFollowsLiveLanguage(t *testing.T) {
+	data := fixtures.Desktop("light")
+	data.Config.Desktop.Language = ""
+	desktop := openFixtureDesktop(t, "history", data)
+	desktop.SetPreferredLanguages([]string{"en"})
+	d := desktop.d
+	view := ui.NewTester(desktop.View, 1100, 720)
+	if _, ok := view.AccessByRole(ui.RoleComboBox, "Search history"); !ok {
+		t.Fatal("history search did not use the English fallback")
+	}
+
+	cfg := d.live.config.Config
+	cfg.Desktop.Language = "zh-CN"
+	d.saveLiveConfig(cfg)
+	waitFixtureView(t, view, func() bool { return !d.live.busy && d.currentLanguage() == "zh-CN" })
+	if _, ok := view.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
+		t.Fatal("mounted history search did not switch to the configured language")
+	}
+}
+
 // Failure inventory: missing catalogue entries; lost format arguments;
 // translated content, device names, tags or filter IDs; stale navigation after
 // switching; unsupported persisted languages; selection not applied.

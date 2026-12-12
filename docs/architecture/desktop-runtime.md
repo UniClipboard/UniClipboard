@@ -170,7 +170,8 @@ or via Quick Panel multi-select's `⌘K` action menu) hot-reload into the active
 
 Open Plugins from the Activity Rail. Its sidebar links directly to each built-in
 plugin, including Tailcat sync, Sensitive Content Guard, Smart Preview, content
-classification and Export. A detail page shows the plugin name in the toolbar.
+classification and Export. The toolbar title and accessible label follow the
+selected Plugins sidebar entry while the workspace stays open.
 Its header shows status and offers an enable switch for independently
 configurable plugins. The overview shows capabilities, pipeline stage and
 subscribed events.

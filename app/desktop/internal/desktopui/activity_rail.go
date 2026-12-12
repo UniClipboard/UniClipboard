@@ -283,7 +283,6 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 		p.view = "marketplace"
 	}
 
-	var title string
 	var toolbar func()
 	var detailOpen func() bool
 
@@ -291,21 +290,25 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 	if p.showingMarketplace() {
 		detailOpen = func() bool { d.viewRevision().Get(); return p.marketDetailOpen }
 	}
-	switch {
-	case p.id != "":
-		if entry, ok := builtinPluginByID(p.id); ok {
-			title = d.tr(entry.name)
-		} else if ext, ok := d.installedExternalPlugin(p.id); ok {
-			title, _ = d.pluginDisplay(ext)
-		} else {
-			title = d.tr("插件")
+	readTitle := func() string {
+		d.viewRevision().Get()
+		switch {
+		case p.id != "":
+			if entry, ok := builtinPluginByID(p.id); ok {
+				return d.tr(entry.name)
+			}
+			if ext, ok := d.installedExternalPlugin(p.id); ok {
+				title, _ := d.pluginDisplay(ext)
+				return title
+			}
+			return d.tr("插件")
+		case p.view == "order":
+			return d.tr("执行顺序")
+		case p.view == "advanced":
+			return d.tr("高级设置")
+		default:
+			return d.tr("插件市场")
 		}
-	case p.view == "order":
-		title = d.tr("执行顺序")
-	case p.view == "advanced":
-		title = d.tr("高级设置")
-	default:
-		title = d.tr("插件市场")
 	}
 	toolbar = func() {
 		d.pluginsToolbarActions(k)
@@ -322,10 +325,11 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 		d.pluginsNav.Value = "marketplace"
 	}
 
+	title := ui.Untrack(readTitle)
 	return workspaceView{
 		props: desktopkit.SplitViewProps{
 			Toolbar:    toolbar,
-			Title:      title,
+			ReadTitle:  readTitle,
 			DetailOpen: detailOpen,
 			BackLabel:  d.tr("返回列表"),
 			OnDetailBack: func() {

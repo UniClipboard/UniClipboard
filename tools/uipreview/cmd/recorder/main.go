@@ -381,12 +381,28 @@ func (r *scenarioRunner) executeStep(idx int, step planStep) (stepReceipt, error
 		return r.stepScreenshot(idx, step, sr)
 	case "key":
 		return r.stepKey(step, sr), nil
+	case "visible", "absent":
+		return r.stepCheckVisibility(step, sr)
 	case "hover", "click", "type":
 		return r.stepPointerAction(step, sr), nil
 	default:
 		sr.Status = "skipped"
 		return sr, nil
 	}
+}
+
+func (r *scenarioRunner) stepCheckVisibility(step planStep, sr stepReceipt) (stepReceipt, error) {
+	nodes, _, err := r.client.allTrees(r.ctx)
+	if err != nil {
+		return sr, fmt.Errorf("read accessibility tree for %q: %w", step.Label, err)
+	}
+	_, visible := matchNode(nodes, step.NodeID, step.Role, step.Label)
+	if visible != (step.Action == "visible") {
+		return sr, fmt.Errorf("expected %q to be %s", step.Label, step.Action)
+	}
+	sr.Target = step.Label
+	sr.Status = "ok"
+	return sr, nil
 }
 
 func (r *scenarioRunner) stepScreenshot(idx int, step planStep, sr stepReceipt) (stepReceipt, error) {

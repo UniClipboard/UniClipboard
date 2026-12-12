@@ -19837,12 +19837,12 @@
     "ru": "Отменить все",
     "de": "Alle abbrechen"
   },
-  "未送达记录稍后会自动淡出，也可随时在历史中重发": {
-    "en": "Undelivered items fade out automatically; resend anytime from History",
-    "ja": "未送信の履歴は自動で消えます。履歴からいつでも再送信できます",
-    "pt-BR": "Itens não entregues somem automaticamente; reenvie pelo Histórico quando quiser",
-    "ru": "Недоставленные записи скроются сами; повторить можно в истории",
-    "de": "Nicht zugestellte Einträge blenden sich automatisch aus; jederzeit im Verlauf erneut senden"
+  "未送达的传输仍会保留，可在此移除。": {
+    "en": "Undelivered transfers stay in the list. You can remove them here.",
+    "ja": "失敗した転送は一覧に残ります。ここから削除できます。",
+    "pt-BR": "As transferências não entregues ficam na lista. Você pode removê-las aqui.",
+    "ru": "Недоставленные передачи остаются в списке. Здесь их можно удалить.",
+    "de": "Fehlgeschlagene Übertragungen bleiben in der Liste. Du kannst sie hier entfernen."
   },
   "来自 %s · ": {
     "en": "From %s · ",

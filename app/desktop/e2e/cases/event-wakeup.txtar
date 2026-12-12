@@ -2,9 +2,9 @@
 # Mode: process
 # Purpose: Exercise actual service events, content completions and recovery through stopped production renderers.
 # Steps:
-#   Start isolated unicd, render both production bindings, advance idle UI time, submit real history and await independent deadline recovery.
+#   Start isolated unicd, render both production bindings, advance idle UI time, submit real history, open the new history row and await independent deadline recovery.
 # Expected:
-#   No idle heartbeat builds; async events and content appear without manual frames; recovery still runs.
+#   No idle heartbeat builds. A service event shows the new row without input, selecting it loads the detail, and the quick panel and recovery timer wake independently.
 # Forbidden:
 #   Manual polling to deliver completions, future 200 ms frame requests, native OS claims or missing receipt.
 

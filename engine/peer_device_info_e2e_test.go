@@ -848,11 +848,35 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		start(t, b3)
 		_ = a.e.NotifyNetworkChanged(bg)
 
-		eventually(t, "missing kind normalizes to unknown while replacing both fields", func() bool {
+		eventually(t, "valid report without a version replaces the prior report and recommends a peer update", func() bool {
 			d, ok := listedDevice(a, b3)
 			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSLinux}) &&
-				d.SyncCompatibility != nil && d.SyncCompatibility.Status == "unknown" && d.SyncCompatibility.PeerVersion == 0 &&
+				d.SyncCompatibility != nil && d.SyncCompatibility.Status == "update_peer" && d.SyncCompatibility.PeerVersion == 0 &&
+				!d.SyncCompatibility.PeerVersionCached &&
 				d.SyncCompatibility.PeerVersionObservedMS > original.SyncCompatibility.PeerVersionObservedMS
+		})
+		deliverTextAndWait(t, b3.e, a.e, "sync-without-reported-version")
+		legacy, err := a.e.GetDevice(bg, original.ID)
+		if err != nil || legacy.SyncCompatibility == nil {
+			t.Fatalf("read legacy peer compatibility: %+v, %v", legacy.SyncCompatibility, err)
+		}
+		if err := b3.e.Close(bg); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "offline legacy peer shows a cached reminder", func() bool {
+			d, err := a.e.GetDevice(bg, legacy.ID)
+			return err == nil && d.SyncCompatibility != nil && d.SyncCompatibility.Status == "update_peer" &&
+				d.SyncCompatibility.PeerVersionCached && d.SyncCompatibility.PeerVersionObservedMS == legacy.SyncCompatibility.PeerVersionObservedMS
+		})
+
+		trA.setDeviceInfoReplacement()
+		b4 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+		start(t, b4)
+		_ = a.e.NotifyNetworkChanged(bg)
+		eventually(t, "peer upgrade clears the reminder without re-pairing", func() bool {
+			d, ok := listedDevice(a, b4)
+			return ok && d.SyncCompatibility != nil && d.SyncCompatibility.Status == "match" &&
+				d.SyncCompatibility.PeerVersion == SyncCompatibilityVersion && !d.SyncCompatibility.PeerVersionCached
 		})
 	})
 

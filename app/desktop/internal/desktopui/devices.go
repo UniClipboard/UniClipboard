@@ -720,32 +720,6 @@ func deviceCategoryAndOS(v device) (engine.DeviceKind, engine.DeviceOS) {
 	return engine.DeviceKindUnknown, engine.DeviceOSUnknown
 }
 
-func (d *viewState) syncCompatibilityLabel(v device, showUnknown bool) string {
-	info := v.syncCompatibility
-	if info == nil {
-		return ""
-	}
-	var label string
-	switch info.Status {
-	case engine.SyncCompatibilityUpdatePeer:
-		label = d.tr("请在对端检查更新")
-	case engine.SyncCompatibilityUpdateLocal:
-		label = d.tr("请在本机检查更新")
-	case engine.SyncCompatibilityUnknown:
-		if showUnknown {
-			return d.tr("同步版本未知")
-		}
-		return ""
-	default:
-		return ""
-	}
-	if info.PeerVersionCached && info.PeerVersionObservedMS > 0 {
-		seen := time.UnixMilli(info.PeerVersionObservedMS).Local().Format(time.DateTime)
-		label += " · " + fmt.Sprintf(d.tr("上次确认版本：%s"), seen)
-	}
-	return label
-}
-
 func (d *viewState) deviceCategoryLabel(kind engine.DeviceKind) string {
 	switch kind {
 	case engine.DeviceKindComputer:
@@ -1316,8 +1290,8 @@ func (d *viewState) trustedDeviceHeader(k desktopkit.Kit, v *device, statusText 
 func (d *viewState) trustedDeviceIdentity(k desktopkit.Kit, v *device, statusText string, tone desktopkit.StatusTone, connBadgeText string) {
 	d.renderDeviceAvatar(k, *v, 54, func() style.Color { return deviceCardBg(k) })
 	ui.Column().Key("meta").Style(style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
-		ui.Row().Key("name-row").Style(style.Wrap(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-			k.Text(v.displayName(), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true, Truncate: true}).Key("name").Style(style.MinWidth(0))
+		ui.Row().Key("name-row").Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
+			k.Text(v.displayName(), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true, Truncate: true}).Key("name").Style(style.MinWidth(0), style.Shrink(1))
 			rb := ui.ButtonBase().Key("rename").Label(d.tr("重命名")).Tooltip(d.tr("重命名")).Style(style.Width(26), style.Height(26), style.Radius(7), style.Justify(style.Center), style.Align(style.Center), style.NoShrink(true))
 
 			rb.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
@@ -1334,12 +1308,10 @@ func (d *viewState) trustedDeviceIdentity(k desktopkit.Kit, v *device, statusTex
 			})
 
 			d.statusPill(k, statusText, tone)
+			d.deviceCompatPillAndPopover(k, v)
 		})
 		if v.userName != "" && v.reportedName != "" && v.userName != v.reportedName {
 			k.Text(d.tr("对方自报：")+v.reportedName, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("reported")
-		}
-		if compatibility := d.syncCompatibilityLabel(*v, true); compatibility != "" {
-			k.Text(compatibility, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("sync-compatibility")
 		}
 
 		d.heroDeviceSpecs(k, *v, func() {

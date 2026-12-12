@@ -25,35 +25,37 @@ import (
 // SPEC_TAMPERED. This prevents automated agents from loosening tolerances to
 // make failing UI tests pass.
 const (
-	MaxLegalViewportToleranceDIP         = 1.0
-	MaxLegalOverlapToleranceDIP          = 1.0
-	MaxLegalHeightToleranceDIP           = 1.0
-	MaxLegalColorToleranceRGB            = 12
-	MinLegalGapDIP                       = 0.0
-	MinLegalHitTargetDIP                 = 16.0
-	MinLegalFastWindowMS                 = 100
-	MaxLegalNarrowViewportWidth          = 800
-	MinLegalContrastRatio                = 3.0
-	MaxLegalSingleLineInkRatio           = 0.78
-	MaxLegalVerticalBleedInsetDIP        = 2.0
-	MaxLegalIconFillRatio                = 0.60
-	MaxLegalIconSiblingRatio             = 1.35
-	MaxLegalCueHeightToleranceDIP        = 0.5
-	MaxLegalCueControlToleranceDIP       = 0.5
-	MaxLegalCueAlignToleranceDIP         = 0.5
-	MinLegalCueControlGapDIP             = 4.0
-	MaxLegalCueColorToleranceRGB         = 2
-	MaxLegalCueCornerOpaqueAlpha         = 199
-	MaxLegalCueBottomShadowAlpha         = 4
-	MinLegalCueTextContrastRatio         = 4.5
-	MinLegalCueIconContrastRatio         = 3.0
-	MaxLegalHoverLayoutShiftToleranceDIP = 0.5
-	MaxLegalHoverOverlayHaloDIP          = 32.0
-	MaxLegalMediaChangedPixelRatio       = 0.05
-	MaxLegalMediaRGBThreshold            = 24
-	MinLegalMediaTransitionFrames        = 3
-	MinLegalPrematureWrapLineGapDIP      = 12.0
-	MaxLegalPrematureWrapSpareMarginDIP  = 24.0
+	MaxLegalViewportToleranceDIP           = 1.0
+	MaxLegalOverlapToleranceDIP            = 1.0
+	MaxLegalHeightToleranceDIP             = 1.0
+	MaxLegalColorToleranceRGB              = 12
+	MinLegalGapDIP                         = 0.0
+	MinLegalHitTargetDIP                   = 16.0
+	MinLegalFastWindowMS                   = 100
+	MaxLegalNarrowViewportWidth            = 800
+	MinLegalContrastRatio                  = 3.0
+	MaxLegalSingleLineInkRatio             = 0.78
+	MaxLegalVerticalBleedInsetDIP          = 2.0
+	MaxLegalIconFillRatio                  = 0.60
+	MaxLegalIconSiblingRatio               = 1.35
+	MaxLegalCueHeightToleranceDIP          = 0.5
+	MaxLegalCueControlToleranceDIP         = 0.5
+	MaxLegalCueAlignToleranceDIP           = 0.5
+	MinLegalCueControlGapDIP               = 4.0
+	MaxLegalCueColorToleranceRGB           = 2
+	MaxLegalCueCornerOpaqueAlpha           = 199
+	MaxLegalCueBottomShadowAlpha           = 4
+	MinLegalCueTextContrastRatio           = 4.5
+	MinLegalCueIconContrastRatio           = 3.0
+	MaxLegalHoverLayoutShiftToleranceDIP   = 0.5
+	MaxLegalHoverOverlayHaloDIP            = 32.0
+	MaxLegalMediaChangedPixelRatio         = 0.05
+	MaxLegalMediaRGBThreshold              = 24
+	MinLegalMediaTransitionFrames          = 3
+	MinLegalPrematureWrapLineGapDIP        = 12.0
+	MaxLegalPrematureWrapSpareMarginDIP    = 24.0
+	MaxLegalStateHeightShiftToleranceDIP   = 0.5
+	MaxLegalStatePositionShiftToleranceDIP = 0.5
 )
 
 // Viewport defines a target window size in DIPs.
@@ -117,14 +119,25 @@ type HoverSpec struct {
 	MaxUnhoverDiffPixels  int     `toml:"max_unhover_diff_pixels"`
 }
 
+// StateStabilitySpec defines global state-transition zero-height-shift laws:
+// conditional rows that are invisible in the normal state must never appear
+// in-flow on a state change and grow container height or shift downstream UI.
+type StateStabilitySpec struct {
+	Enabled                    bool    `toml:"enabled"`
+	HeightShiftTolDIP          float32 `toml:"height_shift_tolerance_dip"`
+	PositionShiftTolDIP        float32 `toml:"position_shift_tolerance_dip"`
+	ForbidConditionalRowGrowth bool    `toml:"forbid_conditional_row_growth"`
+}
+
 // LawsFile is the top-level schema for laws.toml.
 type LawsFile struct {
-	Version    int          `toml:"version"`
-	Matrix     MatrixSpec   `toml:"matrix"`
-	FullMatrix MatrixSpec   `toml:"full_matrix"`
-	Geometry   GeometrySpec `toml:"geometry"`
-	Pixel      PixelSpec    `toml:"pixel"`
-	Hover      HoverSpec    `toml:"hover"`
+	Version        int                `toml:"version"`
+	Matrix         MatrixSpec         `toml:"matrix"`
+	FullMatrix     MatrixSpec         `toml:"full_matrix"`
+	Geometry       GeometrySpec       `toml:"geometry"`
+	Pixel          PixelSpec          `toml:"pixel"`
+	Hover          HoverSpec          `toml:"hover"`
+	StateStability StateStabilitySpec `toml:"state_stability"`
 }
 
 // InteractionSpec defines a fast-window / slow-window / resolved stability contract.
@@ -172,12 +185,25 @@ type SelectionMediaInteractionSpec struct {
 	RequireNonBlankBaseline bool    `toml:"require_non_blank_baseline"`
 }
 
+// StateInteractionSpec declares a state-transition height/layout stability
+// contract forbidding normally-invisible conditional rows from growing row or
+// container height and pushing downstream UI down.
+type StateInteractionSpec struct {
+	ID                         string `toml:"id"`
+	Scene                      string `toml:"scene"`
+	Action                     string `toml:"action"`
+	ZeroHeightShift            bool   `toml:"zero_height_shift"`
+	ZeroDownstreamShift        bool   `toml:"zero_downstream_shift"`
+	ForbidConditionalHeightRow bool   `toml:"forbid_conditional_height_row"`
+}
+
 // InteractionsFile is the top-level schema for interactions.toml.
 type InteractionsFile struct {
 	Version                    int                             `toml:"version"`
 	Interactions               []InteractionSpec               `toml:"interactions"`
 	HoverInteractions          []HoverInteractionSpec          `toml:"hover_interactions"`
 	SelectionMediaInteractions []SelectionMediaInteractionSpec `toml:"selection_media_interactions"`
+	StateInteractions          []StateInteractionSpec          `toml:"state_interactions"`
 }
 
 // AnchorSpec identifies a required semantic control within a scene.
@@ -305,6 +331,7 @@ type CompiledSpec struct {
 	Interactions               []InteractionSpec
 	HoverInteractions          []HoverInteractionSpec
 	SelectionMediaInteractions []SelectionMediaInteractionSpec
+	StateInteractions          []StateInteractionSpec
 	Scenes                     []SceneSpec
 	CueProfile                 CueCapsuleProfile
 	CueScenes                  []CueSceneSpec
@@ -378,6 +405,7 @@ func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes Scenes
 		Interactions:               interactions.Interactions,
 		HoverInteractions:          interactions.HoverInteractions,
 		SelectionMediaInteractions: interactions.SelectionMediaInteractions,
+		StateInteractions:          interactions.StateInteractions,
 		Scenes:                     scenes.Scenes,
 		ControlHeightRoles:         heightRoles,
 		TextBleedRoles:             bleedRoles,
@@ -506,6 +534,22 @@ func validateLaws(laws LawsFile) error {
 	if err := validateHoverLaws(laws.Hover); err != nil {
 		return err
 	}
+	return validateStateStabilityLaws(laws.StateStability)
+}
+
+func validateStateStabilityLaws(st StateStabilitySpec) error {
+	if !st.Enabled {
+		return errors.New("SPEC_TAMPERED: state_stability.enabled must be true")
+	}
+	if !st.ForbidConditionalRowGrowth {
+		return errors.New("SPEC_TAMPERED: state_stability.forbid_conditional_row_growth must be true")
+	}
+	if st.HeightShiftTolDIP < 0 || st.HeightShiftTolDIP > MaxLegalStateHeightShiftToleranceDIP {
+		return fmt.Errorf("SPEC_TAMPERED: state_stability.height_shift_tolerance_dip=%.2f outside legal range [0, %.2f]", st.HeightShiftTolDIP, MaxLegalStateHeightShiftToleranceDIP)
+	}
+	if st.PositionShiftTolDIP < 0 || st.PositionShiftTolDIP > MaxLegalStatePositionShiftToleranceDIP {
+		return fmt.Errorf("SPEC_TAMPERED: state_stability.position_shift_tolerance_dip=%.2f outside legal range [0, %.2f]", st.PositionShiftTolDIP, MaxLegalStatePositionShiftToleranceDIP)
+	}
 	return nil
 }
 
@@ -602,7 +646,25 @@ func validateInteractions(f InteractionsFile) error {
 	if err := validateHoverInteractions(f.HoverInteractions); err != nil {
 		return err
 	}
-	return validateSelectionMediaInteractions(f.SelectionMediaInteractions)
+	if err := validateSelectionMediaInteractions(f.SelectionMediaInteractions); err != nil {
+		return err
+	}
+	return validateStateInteractions(f.StateInteractions)
+}
+
+func validateStateInteractions(items []StateInteractionSpec) error {
+	if len(items) == 0 {
+		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one state_interactions stability contract")
+	}
+	for _, st := range items {
+		if st.ID == "" || st.Scene == "" || st.Action == "" {
+			return fmt.Errorf("SPEC_TAMPERED: state interaction missing id/scene/action: %+v", st)
+		}
+		if !st.ZeroHeightShift || !st.ZeroDownstreamShift || !st.ForbidConditionalHeightRow {
+			return fmt.Errorf("SPEC_TAMPERED: state interaction %s must enforce zero_height_shift, zero_downstream_shift, and forbid_conditional_height_row", st.ID)
+		}
+	}
+	return nil
 }
 
 func validateSelectionMediaInteractions(items []SelectionMediaInteractionSpec) error {

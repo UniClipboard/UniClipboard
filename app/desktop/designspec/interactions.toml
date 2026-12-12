@@ -89,3 +89,11 @@ rgb_threshold = 18
 min_transition_frames = 3
 require_previous_and_next = true
 require_non_blank_baseline = true
+
+[[state_interactions]]
+id = "SPEC-STAB-DEVICES-PEER-UPDATE-NOTICE"
+scene = "devices"
+action = "devices_peer_update_notice"
+zero_height_shift = true
+zero_downstream_shift = true
+forbid_conditional_height_row = true

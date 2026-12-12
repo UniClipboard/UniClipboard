@@ -1,0 +1,1454 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UniClipboard Desktop — 对端设备升级提醒原型（零高度漂移）</title>
+<style>
+  :root {
+    --bg-canvas: #f5f6f8;
+    --bg-sidebar: #f3f4f6;
+    --bg-rail: #f0f1f4;
+    --bg-card: #ffffff;
+    --bg-inset: #f7f8fa;
+    --bg-hover: rgba(15, 23, 42, 0.045);
+    --border: #e5e7eb;
+    --border-strong: #d1d5db;
+    --text-primary: #111827;
+    --text-secondary: #6b7280;
+    --text-tertiary: #9ca3af;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: #eff6ff;
+    --accent-text: #1d4ed8;
+    --green-bg: #e7f6e9;
+    --green-text: #2e7d32;
+    --green-dot: #34a853;
+    --amber-bg: #fef3c7;
+    --amber-border: #fcd34d;
+    --amber-text: #b45309;
+    --amber-dot: #d97706;
+    --blue-bg: #e0f2fe;
+    --blue-border: #7dd3fc;
+    --blue-text: #0369a1;
+    --danger-border: #fecaca;
+    --danger-text: #dc2626;
+    --danger-bg: #fff5f5;
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+    --shadow-selected: 0 1px 3px rgba(15, 23, 42, 0.08);
+    --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  }
+
+  [data-theme="dark"] {
+    --bg-canvas: #14161a;
+    --bg-sidebar: #181a1f;
+    --bg-rail: #121418;
+    --bg-card: #1e2128;
+    --bg-inset: #252932;
+    --bg-hover: rgba(255, 255, 255, 0.06);
+    --border: #2c313c;
+    --border-strong: #3b4252;
+    --text-primary: #f3f4f6;
+    --text-secondary: #9ca3af;
+    --text-tertiary: #6b7280;
+    --accent: #3b82f6;
+    --accent-hover: #60a5fa;
+    --accent-soft: rgba(59, 130, 246, 0.16);
+    --accent-text: #93c5fd;
+    --green-bg: rgba(52, 168, 83, 0.18);
+    --green-text: #86efac;
+    --green-dot: #4ade80;
+    --amber-bg: rgba(245, 158, 11, 0.16);
+    --amber-border: rgba(251, 191, 36, 0.35);
+    --amber-text: #fbbf24;
+    --amber-dot: #f59e0b;
+    --blue-bg: rgba(56, 189, 248, 0.16);
+    --blue-border: rgba(56, 189, 248, 0.35);
+    --blue-text: #7dd3fc;
+    --danger-border: rgba(248, 113, 113, 0.35);
+    --danger-text: #f87171;
+    --danger-bg: rgba(239, 68, 68, 0.10);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-selected: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.35);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+    background: #0f1115;
+    color: #e5e7eb;
+    min-height: 100vh;
+    padding: 18px 24px 32px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+
+  /* ---- Prototype Control Bar ---- */
+  .proto-bar {
+    width: 1120px;
+    max-width: 100%;
+    background: #181b22;
+    border: 1px solid #2a2f3a;
+    border-radius: 12px;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .proto-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .proto-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .proto-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #9ca3af;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-right: 4px;
+  }
+  .seg-btn {
+    border: 1px solid #323846;
+    background: #222630;
+    color: #d1d5db;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  .seg-btn:hover { background: #2b303d; }
+  .seg-btn.active {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #fff;
+  }
+  .seg-btn.active.warn {
+    background: #b45309;
+    border-color: #f59e0b;
+    color: #fff;
+  }
+  .seg-btn.active.danger {
+    background: #b91c1c;
+    border-color: #ef4444;
+    color: #fff;
+  }
+
+  /* Pixel Gate Telemetry Strip */
+  .telemetry {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 8px;
+    border-top: 1px solid #262b36;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .metrics {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .metric {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #cbd5e1;
+  }
+  .metric .k { color: #94a3b8; }
+  .metric .v { font-weight: 600; }
+  .gate-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.03em;
+  }
+  .gate-badge.pass { background: rgba(34, 197, 94, 0.18); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.35); }
+  .gate-badge.fail { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.45); }
+
+  /* ---- App Window Frame ---- */
+  .app-window {
+    width: 1120px;
+    max-width: 100%;
+    height: 688px;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    border-radius: 14px;
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+    display: flex;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Left Icon Rail */
+  .rail {
+    width: 54px;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 54px 0 14px;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .rail-group { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+  .rail-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+    position: relative;
+    cursor: default;
+  }
+  .rail-btn.active {
+    background: var(--bg-card);
+    color: var(--accent);
+    box-shadow: var(--shadow-selected);
+    border: 1px solid var(--border);
+  }
+  .rail-badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .rail-dot-amber {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--amber-dot);
+    box-shadow: 0 0 0 1.5px var(--bg-card);
+  }
+  .rail-dot-blue {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 0 1.5px var(--bg-card);
+  }
+
+  /* Main Container (Header + Body) */
+  .main-shell {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Top Header */
+  .topbar {
+    height: 52px;
+    padding: 0 20px;
+    background: var(--bg-canvas);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .topbar-left {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .topbar-title {
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .topbar-sub {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .btn-ghost {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .btn-ghost:hover { background: var(--bg-hover); }
+  .btn-primary {
+    height: 30px;
+    padding: 0 13px;
+    border-radius: 7px;
+    border: none;
+    background: var(--accent);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+  .btn-primary:hover { background: var(--accent-hover); }
+
+  /* Split Body */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+
+  /* Devices Sidebar */
+  .sidebar {
+    width: 232px;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border);
+    padding: 12px 10px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .side-scroll {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .side-nav-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text-primary);
+  }
+  .side-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-tertiary);
+  }
+  .device-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .device-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px;
+    min-height: 46px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    position: relative;
+  }
+  .device-row:hover { background: var(--bg-hover); }
+  .device-row.selected {
+    background: var(--bg-card);
+    border-color: var(--border);
+    box-shadow: var(--shadow-selected);
+  }
+  .avatar-sm {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+    font-size: 14px;
+  }
+  .os-badge-sm {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    border: 1.5px solid var(--bg-card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 7px;
+    font-weight: 700;
+  }
+  .os-badge-sm.mac { background: #dbeafe; color: #1d4ed8; }
+  .os-badge-sm.android { background: #dcfce7; color: #15803d; }
+
+  .side-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .side-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .device-row.selected .side-title { font-weight: 600; }
+  .side-sub {
+    font-size: 11px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Counterexample extra row (ONLY rendered in counterexample mode!) */
+  .bad-extra-row {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 15px;
+    margin-top: 1px;
+  }
+
+  /* Trailing indicators (zero height impact) */
+  .side-trail {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--green-dot);
+    flex-shrink: 0;
+  }
+  .side-upgrade-badge {
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .side-upgrade-badge.amber {
+    background: var(--amber-bg);
+    color: var(--amber-text);
+    border: 1px solid var(--amber-border);
+    animation: upgradeRingPulse 2.4s ease-in-out infinite;
+  }
+  .side-upgrade-badge.blue {
+    background: var(--blue-bg);
+    color: var(--blue-text);
+    border: 1px solid var(--blue-border);
+    animation: upgradeRingPulseBlue 2.4s ease-in-out infinite;
+  }
+  .upgrade-arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    animation: upgradeArrowFloat 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    will-change: transform;
+  }
+  @keyframes upgradeArrowFloat {
+    0%, 100% { transform: translateY(0.8px); }
+    40% { transform: translateY(-2.2px); }
+    58% { transform: translateY(0.8px); }
+    72% { transform: translateY(-1.2px); }
+    86% { transform: translateY(0.8px); }
+  }
+  @keyframes upgradeRingPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.0); }
+    45% { box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22); }
+    75% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.0); }
+  }
+  @keyframes upgradeRingPulseBlue {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.0); }
+    45% { box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22); }
+    75% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .side-upgrade-badge, .upgrade-arrow { animation: none !important; }
+  }
+
+  .side-footer {
+    border-top: 1px solid var(--border);
+    padding-top: 10px;
+  }
+  .side-footer-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.5px;
+  }
+
+  /* Detail Pane */
+  .detail-pane {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 18px 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    box-shadow: var(--shadow-card);
+  }
+
+  /* Hero Card */
+  .hero-card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: relative;
+  }
+  .avatar-lg {
+    width: 54px;
+    height: 54px;
+    border-radius: 13px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 28px;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .os-badge-lg {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: #dcfce7;
+    color: #15803d;
+    border: 2px solid var(--bg-card);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .hero-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .hero-name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    flex-wrap: nowrap;
+  }
+  .hero-name {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .icon-btn-sm {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .icon-btn-sm:hover { background: var(--bg-hover); }
+
+  .pill {
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 11px;
+    font-size: 11.5px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .pill.green {
+    background: var(--green-bg);
+    color: var(--green-text);
+  }
+  .pill .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+
+  /* Inline Update Pill (Scheme A — lives on Row 1, height 22px = 0 height shift!) */
+  .update-pill-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .update-pill {
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: filter 0.12s, transform 0.08s;
+    white-space: nowrap;
+  }
+  .update-pill:hover { filter: brightness(0.96); }
+  .update-pill:active { transform: scale(0.98); }
+  .update-pill.amber {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+    color: var(--amber-text);
+  }
+  .update-pill.blue {
+    background: var(--blue-bg);
+    border-color: var(--blue-border);
+    color: var(--blue-text);
+  }
+  .update-pill.neutral {
+    background: var(--bg-inset);
+    border-color: var(--border);
+    color: var(--text-secondary);
+  }
+
+  /* Detached Floating Popover (position: absolute -> ZERO layout shift!) */
+  .popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    width: 264px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-strong);
+    border-radius: 11px;
+    box-shadow: var(--shadow-popover);
+    padding: 12px 14px;
+    z-index: 40;
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .popover.open { display: flex; }
+  .pop-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+  }
+  .pop-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .pop-icon.amber { background: var(--amber-bg); color: var(--amber-text); }
+  .pop-icon.blue { background: var(--blue-bg); color: var(--blue-text); }
+  .pop-icon.neutral { background: var(--bg-inset); color: var(--text-secondary); }
+  .pop-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.35;
+  }
+  .pop-desc {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    line-height: 1.45;
+    margin-top: 2px;
+  }
+  .pop-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .pop-time {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    font-variant-numeric: tabular-nums;
+  }
+  .pop-btn {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--text-primary);
+  }
+  .pop-btn:hover { background: var(--bg-hover); }
+  .pop-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+
+  /* Spec Chips Row (Row 2 — fixed height 24px) */
+  .hero-specs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    flex-wrap: nowrap;
+  }
+  .spec-chip {
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .spec-chip strong { color: var(--text-primary); font-weight: 600; }
+  .spec-chip.warn-chip {
+    background: var(--amber-bg);
+    border-color: var(--amber-border);
+    color: var(--amber-text);
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .spec-chip.blue-chip {
+    background: var(--blue-bg);
+    border-color: var(--blue-border);
+    color: var(--blue-text);
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  /* Bad extra line in hero (counterexample only) */
+  .bad-hero-row {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 16px;
+  }
+
+  .btn-danger-outline {
+    height: 30px;
+    padding: 0 13px;
+    border-radius: 8px;
+    border: 1px solid var(--danger-border);
+    background: var(--bg-card);
+    color: var(--danger-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .btn-danger-outline:hover { background: var(--danger-bg); }
+
+  /* Sync Paths Card */
+  .section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .section-title { font-size: 14px; font-weight: 600; }
+  .section-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  .section-acts { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+  .link-btn { color: var(--accent); font-weight: 500; cursor: pointer; background: none; border: none; font-size: 12.5px; }
+
+  .path-box {
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .path-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .path-name { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .path-meta { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; }
+  .switch {
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--accent);
+    position: relative;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    right: 3px;
+    top: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: #fff;
+  }
+  .policy-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    padding: 4px 0;
+  }
+  .seg-mini {
+    display: inline-flex;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+    font-size: 11.5px;
+  }
+  .seg-mini span {
+    padding: 3px 8px;
+    border-radius: 5px;
+    color: var(--text-secondary);
+  }
+  .seg-mini span.on {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  /* Security Card */
+  .security-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Design Notes Footer */
+  .notes {
+    width: 1120px;
+    max-width: 100%;
+    background: #181b22;
+    border: 1px solid #2a2f3a;
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #cbd5e1;
+  }
+  .notes h4 {
+    font-size: 12.5px;
+    color: #f8fafc;
+    margin-bottom: 4px;
+  }
+  .notes code {
+    background: #252a36;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 11px;
+    color: #93c5fd;
+  }
+</style>
+</head>
+<body>
+
+  <!-- Prototype Control Bar -->
+  <div class="proto-bar">
+    <div class="proto-row">
+      <div class="proto-group">
+        <span class="proto-label">设计方案</span>
+        <button class="seg-btn active" data-scheme="A">方案 A（推荐）：行内胶囊 + 悬浮说明卡</button>
+        <button class="seg-btn" data-scheme="B">方案 B：规格区警示芯片 + 悬浮说明卡</button>
+        <button class="seg-btn" data-scheme="BAD">反例（当前实现 · 触碰高度红线）</button>
+      </div>
+      <div class="proto-group">
+        <span class="proto-label">对端状态</span>
+        <button class="seg-btn" data-state="match">正常 (match)</button>
+        <button class="seg-btn active warn" data-state="update_peer">对端需更新 (update_peer)</button>
+        <button class="seg-btn" data-state="update_local">本机需更新 (update_local)</button>
+        <button class="seg-btn" data-state="unknown">版本未知 (unknown)</button>
+      </div>
+      <div class="proto-group">
+        <button class="seg-btn" id="themeToggle">切换深色 Dark</button>
+      </div>
+    </div>
+
+    <!-- Live Pixel-Height Telemetry -->
+    <div class="telemetry">
+      <div class="metrics">
+        <div class="metric">
+          <span class="k">侧栏「测试手机」行高:</span>
+          <span class="v" id="mSideH">—</span>
+        </div>
+        <div class="metric">
+          <span class="k">详情头卡高度:</span>
+          <span class="v" id="mHeroH">—</span>
+        </div>
+        <div class="metric">
+          <span class="k">「同步路径」Y 坐标:</span>
+          <span class="v" id="mPathsY">—</span>
+        </div>
+      </div>
+      <span class="gate-badge pass" id="gateStatus">SPEC-STAB-DEVICES-PEER-UPDATE-NOTICE · PASS (ΔH=0, ΔY=0)</span>
+    </div>
+  </div>
+
+  <!-- Desktop App Window -->
+  <div class="app-window" id="appWindow" data-theme="light">
+    <!-- Rail -->
+    <div class="rail">
+      <div class="rail-group">
+        <div class="rail-btn" title="剪贴板历史">🕒</div>
+        <div class="rail-btn active" id="railDevicesBtn" title="设备管理">📱</div>
+        <div class="rail-btn" title="插件">🧩</div>
+        <div class="rail-btn" title="安全审计">🛡</div>
+      </div>
+      <div class="rail-group">
+        <div class="rail-btn" title="更新">
+          🔄
+          <span class="rail-badge">2</span>
+        </div>
+        <div class="rail-btn" title="设置">⚙</div>
+      </div>
+    </div>
+
+    <!-- Main Shell -->
+    <div class="main-shell">
+      <div class="topbar">
+        <div class="topbar-left">
+          <div class="topbar-title">设备管理</div>
+          <div class="topbar-sub">1 台在线 · 共 2 台</div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn-ghost">↻ 刷新状态</button>
+          <button class="btn-primary">+ 添加设备</button>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <!-- Sidebar -->
+        <aside class="sidebar">
+          <div class="side-scroll">
+            <div class="side-nav-row">
+              <span>🛡 待批准请求</span>
+              <span style="color:var(--text-tertiary);font-size:12px;">0</span>
+            </div>
+
+            <div>
+              <div class="side-heading">
+                <span>我的设备</span>
+                <span>2</span>
+              </div>
+              <div class="device-list">
+                <!-- Sibling 1: Local MacBook Pro -->
+                <div class="device-row" id="rowLocal">
+                  <div class="avatar-sm">
+                    🐱
+                    <span class="os-badge-sm mac"></span>
+                  </div>
+                  <div class="side-label">
+                    <div class="side-title">MacBook Pro</div>
+                    <div class="side-sub">macOS · 本机</div>
+                  </div>
+                  <div class="side-trail">
+                    <span class="status-dot"></span>
+                  </div>
+                </div>
+
+                <!-- Sibling 2: Remote Peer -->
+                <div class="device-row selected" id="rowPeer">
+                  <div class="avatar-sm">
+                    🐈‍⬛
+                    <span class="os-badge-sm android">A</span>
+                  </div>
+                  <div class="side-label" id="sidePeerLabel">
+                    <div class="side-title">测试手机</div>
+                    <div class="side-sub">Android · 在线 · 直连</div>
+                    <!-- Counterexample bad line injected here only in BAD mode -->
+                  </div>
+                  <div class="side-trail" id="sidePeerTrail">
+                    <span class="status-dot"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="side-heading">
+                <span>外部渠道</span>
+                <span>0</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="side-footer">
+            <div class="side-footer-card">
+              <div style="display:flex;justify-content:space-between;color:var(--text-secondary);">
+                <span>同步渠道运行状态</span>
+                <span>· 3 ›</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;font-weight:500;">
+                <span class="status-dot"></span>
+                <span>Tailcat 同步</span>
+                <span style="margin-left:auto;color:var(--text-tertiary);">+2</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Detail Pane -->
+        <main class="detail-pane">
+          <!-- Hero Card -->
+          <section class="card hero-card" id="heroCard">
+            <div class="avatar-lg">
+              🐈‍⬛
+              <span class="os-badge-lg">A</span>
+            </div>
+            <div class="hero-meta" id="heroMeta">
+              <div class="hero-name-row" id="heroNameRow">
+                <span class="hero-name">测试手机</span>
+                <button class="icon-btn-sm" title="重命名">✎</button>
+                <span class="pill green"><span class="dot"></span>在线 · 直连</span>
+                <!-- Scheme A inline pill + detached popover mounted here -->
+                <div class="update-pill-wrap" id="schemeASlot"></div>
+              </div>
+
+              <!-- Counterexample bad row mounted here ONLY in BAD mode -->
+              <div id="badHeroSlot" style="display:none;"></div>
+
+              <div class="hero-specs" id="heroSpecsRow">
+                <span class="spec-chip">类别 <strong>手机</strong></span>
+                <span class="spec-chip">系统 <strong>Android</strong></span>
+                <span class="spec-chip">最近活动 <strong>刚刚</strong></span>
+                <span class="spec-chip"><strong>直连 · 4 ms · 检测于 刚刚</strong></span>
+                <!-- Scheme B inline spec chip + detached popover mounted here -->
+                <div class="update-pill-wrap" id="schemeBSlot"></div>
+              </div>
+            </div>
+            <button class="btn-danger-outline">移除设备</button>
+          </section>
+
+          <!-- Sync Paths Card -->
+          <section class="card" id="syncPathsCard">
+            <div class="section-head">
+              <div>
+                <div class="section-title">同步路径 (1)</div>
+                <div class="section-sub">单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。</div>
+              </div>
+              <div class="section-acts">
+                <button class="btn-ghost" style="height:26px;font-size:12px;">↻ 检测连接</button>
+                <button class="link-btn">+ 添加路径</button>
+              </div>
+            </div>
+
+            <div class="path-box">
+              <div class="path-top">
+                <div>
+                  <div class="path-name">
+                    Tailcat 同步
+                    <span class="pill green"><span class="dot"></span>已连接 · 直连 · 4 ms</span>
+                  </div>
+                  <div class="path-meta">builtin.tailcat · 上次检测 刚刚 · 最近活动 刚刚</div>
+                </div>
+                <div class="switch"></div>
+              </div>
+
+              <div class="policy-row">
+                <span style="color:var(--text-secondary);">快捷模式</span>
+                <div class="seg-mini">
+                  <span class="on">全部双向</span>
+                  <span>仅发送</span>
+                  <span>仅接收</span>
+                  <span>不同步</span>
+                </div>
+              </div>
+              <div class="policy-row">
+                <span>T 文本</span>
+                <div class="seg-mini">
+                  <span class="on">双向</span><span>仅发</span><span>仅收</span><span>关闭</span>
+                </div>
+              </div>
+              <div class="policy-row">
+                <span>🖼 图片</span>
+                <div class="seg-mini">
+                  <span class="on">双向</span><span>仅发</span><span>仅收</span><span>关闭</span>
+                </div>
+              </div>
+              <div class="policy-row">
+                <span>📄 文件</span>
+                <div class="seg-mini">
+                  <span class="on">双向</span><span>仅发</span><span>仅收</span><span>关闭</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Security Verification Card -->
+          <section class="card security-card">
+            <div>
+              <div class="section-title">安全核对（设备指纹）</div>
+              <div class="section-sub">由双方公钥共同派生，两端应完全一致</div>
+            </div>
+            <div class="seg-mini">
+              <span class="on">像素猫</span>
+              <span>核对猫码</span>
+              <span>完整指纹</span>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <!-- Design Rationale -->
+  <div class="notes">
+    <div>
+      <h4>1. 导航栏黄点 + 条目右侧黄色升级动效图标（ΔH = 0px）</h4>
+      左侧导航栏「设备管理」图标右上角以 <code>7×7</code> 琥珀色黄点提醒；设备列表条目右侧在绿点旁展示 <code>18×18</code> 黄色升级箭头图标（柔和上浮微动效 + 呼吸光环，仅用 <code>transform</code> / <code>box-shadow</code>），所有行严格等高。
+    </div>
+    <div>
+      <h4>2. 详情头卡复用已有行高（ΔH = 0px）</h4>
+      方案 A（推荐）将提醒收敛为与 <code>在线 · 直连</code> 同高（<code>22px</code>）的琥珀色行内胶囊 <code>↑ 建议更新对端</code>，直接落在第 1 行空白处；下方「同步路径」与「安全核对」纵坐标 <code>ΔY = 0px</code>。
+    </div>
+    <div>
+      <h4>3. 完整升级指引放进脱离文档流的浮层</h4>
+      点击胶囊弹出 <code>ui.Overlay</code> 悬浮卡片，展示原因、上次确认时间与对端升级路径（本机落后时提供一键「检查本机更新」），既完整传达信息又不占任何常规文档流高度。
+    </div>
+  </div>
+
+<script>
+  let currentScheme = 'A';
+  let currentState = 'update_peer';
+  let popoverOpen = false;
+  let baseline = null;
+
+  const UPGRADE_ARROW_SVG = `<svg class="upgrade-arrow" width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M6 9.5V2.5M6 2.5L3.25 5.25M6 2.5L8.75 5.25" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  const STATE_COPY = {
+    update_peer: {
+      tone: 'amber',
+      pillText: '建议更新对端',
+      chipText: '对端可更新',
+      hasUpgradeArrow: true,
+      sideTooltip: '请在对端检查更新',
+      badLine: '请在对端检查更新',
+      popIcon: '↑',
+      popTitle: '请在对端检查更新',
+      popDesc: '在「测试手机」打开 设置 → 检查更新',
+      popTime: '上次确认 10:52',
+      actionLabel: '重新检测',
+      actionPrimary: false
+    },
+    update_local: {
+      tone: 'blue',
+      pillText: '建议更新本机',
+      chipText: '本机可更新',
+      hasUpgradeArrow: true,
+      sideTooltip: '请在本机检查更新',
+      badLine: '请在本机检查更新',
+      popIcon: '↑',
+      popTitle: '请在本机检查更新',
+      popDesc: '对端版本更新，建议升级本机。',
+      popTime: '',
+      actionLabel: '检查本机更新',
+      actionPrimary: true
+    },
+    unknown: {
+      tone: 'neutral',
+      pillText: '? 同步版本未知',
+      chipText: '? 版本未知',
+      hasUpgradeArrow: false,
+      sideTooltip: '',
+      badLine: '同步版本未知',
+      popIcon: '?',
+      popTitle: '同步版本未知',
+      popDesc: '暂未收到该设备的同步版本信息。',
+      popTime: '',
+      actionLabel: '检测连接',
+      actionPrimary: false
+    }
+  };
+
+  function buildPopoverHTML(cfg) {
+    return `
+      <div class="popover ${popoverOpen ? 'open' : ''}" id="updatePopover" role="dialog">
+        <div class="pop-header">
+          <div class="pop-icon ${cfg.tone}">${cfg.popIcon}</div>
+          <div>
+            <div class="pop-title">${cfg.popTitle}</div>
+            <div class="pop-desc">${cfg.popDesc}</div>
+          </div>
+        </div>
+        <div class="pop-footer">
+          <span class="pop-time">${cfg.popTime}</span>
+          <button class="pop-btn ${cfg.actionPrimary ? 'primary' : ''}" data-close-pop>${cfg.actionLabel}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function render() {
+    const railDevicesBtn = document.getElementById('railDevicesBtn');
+    const sideLabel = document.getElementById('sidePeerLabel');
+    const sideTrail = document.getElementById('sidePeerTrail');
+    const schemeASlot = document.getElementById('schemeASlot');
+    const schemeBSlot = document.getElementById('schemeBSlot');
+    const badHeroSlot = document.getElementById('badHeroSlot');
+
+    // Reset slots
+    railDevicesBtn.querySelectorAll('.rail-dot-amber, .rail-dot-blue').forEach(el => el.remove());
+    sideLabel.querySelectorAll('.bad-extra-row').forEach(el => el.remove());
+    sideTrail.innerHTML = '<span class="status-dot"></span>';
+    schemeASlot.innerHTML = '';
+    schemeBSlot.innerHTML = '';
+    badHeroSlot.style.display = 'none';
+    badHeroSlot.innerHTML = '';
+
+    const cfg = STATE_COPY[currentState];
+    if (cfg) {
+      if (currentScheme === 'BAD') {
+        if (currentState !== 'unknown') {
+          const extra = document.createElement('div');
+          extra.className = 'bad-extra-row';
+          extra.textContent = cfg.badLine;
+          sideLabel.appendChild(extra);
+        }
+        badHeroSlot.style.display = 'block';
+        badHeroSlot.innerHTML = `<div class="bad-hero-row">${cfg.badLine}</div>`;
+      } else {
+        // Navigation rail amber dot + device row right-side animated upgrade icon (zero height change)
+        if (currentState === 'update_peer' || currentState === 'update_local') {
+          const dotTone = cfg.tone === 'amber' ? 'amber' : 'blue';
+          const railDot = document.createElement('span');
+          railDot.className = dotTone === 'amber' ? 'rail-dot-amber' : 'rail-dot-blue';
+          railDot.title = cfg.sideTooltip;
+          railDevicesBtn.appendChild(railDot);
+          sideTrail.innerHTML = `<span class="side-upgrade-badge ${dotTone}" title="${cfg.sideTooltip}">${UPGRADE_ARROW_SVG}</span><span class="status-dot"></span>`;
+        }
+
+        const arrowHTML = cfg.hasUpgradeArrow ? UPGRADE_ARROW_SVG : '';
+        if (currentScheme === 'A') {
+          schemeASlot.innerHTML = `
+            <button class="update-pill ${cfg.tone}" id="updateTrigger" aria-expanded="${popoverOpen}">
+              ${arrowHTML}${cfg.pillText} <span style="opacity:.75;font-size:10px;">▾</span>
+            </button>
+            ${buildPopoverHTML(cfg)}
+          `;
+        } else if (currentScheme === 'B') {
+          const chipTone = cfg.tone === 'amber' ? 'warn-chip' : (cfg.tone === 'blue' ? 'blue-chip' : '');
+          schemeBSlot.innerHTML = `
+            <button class="spec-chip ${chipTone}" id="updateTrigger" aria-expanded="${popoverOpen}">
+              ${arrowHTML}${cfg.chipText} <span style="opacity:.75;font-size:10px;">▾</span>
+            </button>
+            ${buildPopoverHTML(cfg)}
+          `;
+        }
+      }
+    }
+
+    const trigger = document.getElementById('updateTrigger');
+    if (trigger) {
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        popoverOpen = !popoverOpen;
+        render();
+      });
+    }
+    document.querySelectorAll('[data-close-pop]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        popoverOpen = false;
+        render();
+      });
+    });
+
+    measureTelemetry();
+  }
+
+  function measureRects() {
+    const winTop = document.getElementById('appWindow').getBoundingClientRect().top;
+    const rowH = document.getElementById('rowPeer').getBoundingClientRect().height;
+    const heroH = document.getElementById('heroCard').getBoundingClientRect().height;
+    const pathsY = document.getElementById('syncPathsCard').getBoundingClientRect().top - winTop;
+    return { rowH, heroH, pathsY };
+  }
+
+  function computeBaseline() {
+    const savedScheme = currentScheme;
+    const savedState = currentState;
+    const savedPop = popoverOpen;
+    currentScheme = 'A';
+    currentState = 'match';
+    popoverOpen = false;
+    renderWithoutTelemetry();
+    baseline = measureRects();
+    currentScheme = savedScheme;
+    currentState = savedState;
+    popoverOpen = savedPop;
+  }
+
+  function renderWithoutTelemetry() {
+    const sideLabel = document.getElementById('sidePeerLabel');
+    sideLabel.querySelectorAll('.bad-extra-row').forEach(el => el.remove());
+    document.getElementById('sidePeerTrail').innerHTML = '<span class="status-dot"></span>';
+    document.getElementById('schemeASlot').innerHTML = '';
+    document.getElementById('schemeBSlot').innerHTML = '';
+    const badHeroSlot = document.getElementById('badHeroSlot');
+    badHeroSlot.style.display = 'none';
+    badHeroSlot.innerHTML = '';
+  }
+
+  function measureTelemetry() {
+    if (!baseline) return;
+    const cur = measureRects();
+    const dRow = cur.rowH - baseline.rowH;
+    const dHero = cur.heroH - baseline.heroH;
+    const dPaths = cur.pathsY - baseline.pathsY;
+
+    const fmt = (val, delta, label) => {
+      const sign = delta > 0.05 ? '+' : '';
+      const bad = Math.abs(delta) > 0.5;
+      const color = bad ? '#f87171' : '#4ade80';
+      return `${val.toFixed(1)}px <span style="color:${color}">(${label}=${sign}${delta.toFixed(1)}px)</span>`;
+    };
+
+    document.getElementById('mSideH').innerHTML = fmt(cur.rowH, dRow, 'ΔH');
+    document.getElementById('mHeroH').innerHTML = fmt(cur.heroH, dHero, 'ΔH');
+    document.getElementById('mPathsY').innerHTML = fmt(cur.pathsY, dPaths, 'ΔY');
+
+    const failed = Math.abs(dRow) > 0.5 || Math.abs(dHero) > 0.5 || Math.abs(dPaths) > 0.5;
+    const badge = document.getElementById('gateStatus');
+    if (failed) {
+      badge.className = 'gate-badge fail';
+      badge.textContent = `SPEC-STAB-DEVICES-PEER-UPDATE-NOTICE · FAIL (ΔH=+${Math.max(dRow, dHero).toFixed(1)}px, ΔY=+${dPaths.toFixed(1)}px)`;
+    } else {
+      badge.className = 'gate-badge pass';
+      badge.textContent = 'SPEC-STAB-DEVICES-PEER-UPDATE-NOTICE · PASS (ΔH=0, ΔY=0)';
+    }
+  }
+
+  // Controls
+  document.querySelectorAll('[data-scheme]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-scheme]').forEach(b => b.classList.remove('active', 'danger'));
+      currentScheme = btn.dataset.scheme;
+      btn.classList.add('active');
+      if (currentScheme === 'BAD') btn.classList.add('danger');
+      popoverOpen = false;
+      render();
+    });
+  });
+
+  document.querySelectorAll('[data-state]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-state]').forEach(b => b.classList.remove('active', 'warn'));
+      currentState = btn.dataset.state;
+      btn.classList.add('active');
+      if (currentState === 'update_peer') btn.classList.add('warn');
+      popoverOpen = false;
+      render();
+    });
+  });
+
+  document.getElementById('themeToggle').addEventListener('click', (e) => {
+    const win = document.getElementById('appWindow');
+    const isDark = win.dataset.theme === 'dark';
+    win.dataset.theme = isDark ? 'light' : 'dark';
+    e.target.textContent = isDark ? '切换深色 Dark' : '切换浅色 Light';
+  });
+
+  document.addEventListener('click', () => {
+    if (popoverOpen) {
+      popoverOpen = false;
+      render();
+    }
+  });
+
+  computeBaseline();
+  render();
+</script>
+</body>
+</html>

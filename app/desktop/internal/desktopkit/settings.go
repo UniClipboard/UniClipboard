@@ -65,16 +65,17 @@ func (k Kit) SettingsGroup(p SettingsGroupProps, body func()) ui.Element {
 }
 
 type SettingsRowProps struct {
-	Label       string
-	Description string
-	Dim         bool
+	Label              string
+	Description        string
+	Dim                bool
+	KeepControlsInline bool
 }
 
 // SettingsRow is one setting: label (plus labelExtra inline, e.g. a status pill) and
 // optional description on the leading side, control on the trailing side. Either func may be nil.
 func (k Kit) SettingsRow(p SettingsRowProps, labelExtra, control func()) ui.Element {
 	hasText := p.Label != "" || p.Description != ""
-	row := ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Justify(s.SpaceBetween), s.GapX(16), s.GapY(8), s.MinWidth(0))
+	row := ui.Row().Style(s.Wrap(!p.KeepControlsInline), s.Align(s.Center), s.Justify(s.SpaceBetween), s.GapX(16), s.GapY(8), s.MinWidth(0))
 	row.Style(s.MinHeight(54)).Style(s.Padding(12, 16))
 	if !hasText {
 		row.Style(s.MinHeight(46))
@@ -101,6 +102,9 @@ func (k Kit) SettingsRow(p SettingsRowProps, labelExtra, control func()) ui.Elem
 		}
 		if control != nil {
 			r := ui.Row().Key("control").Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Justify(s.End), s.MinWidth(0))
+			if p.KeepControlsInline {
+				r.Style(s.NoShrink(true))
+			}
 			if hasText {
 				r.Style(s.MarginStart(0))
 			} else {

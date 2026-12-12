@@ -19165,6 +19165,48 @@
     "ru": "Папка для полученных файлов",
     "de": "Ordner für empfangene Dateien"
   },
+  "选择文件夹…": {
+    "en": "Choose Folder…",
+    "ja": "フォルダを選択…",
+    "pt-BR": "Escolher pasta…",
+    "ru": "Выбрать папку…",
+    "de": "Ordner auswählen…"
+  },
+  "使用默认目录": {
+    "en": "Use Default Folder",
+    "ja": "既定のフォルダを使用",
+    "pt-BR": "Usar pasta padrão",
+    "ru": "Использовать папку по умолчанию",
+    "de": "Standardordner verwenden"
+  },
+  "系统默认目录": {
+    "en": "System default folder",
+    "ja": "システムの既定フォルダ",
+    "pt-BR": "Pasta padrão do sistema",
+    "ru": "Системная папка по умолчанию",
+    "de": "Standardordner des Systems"
+  },
+  "重启同步服务后生效。": {
+    "en": "Applies after restarting the sync service.",
+    "ja": "同期サービスの再起動後に有効になります。",
+    "pt-BR": "A alteração será aplicada após reiniciar o serviço de sincronização.",
+    "ru": "Вступит в силу после перезапуска службы синхронизации.",
+    "de": "Wird nach dem Neustart des Synchronisierungsdienstes wirksam."
+  },
+  "无法选择接收目录。请选择应用数据目录之外的可用文件夹。": {
+    "en": "Couldn't select a receive folder. Choose an available folder outside the app data folder.",
+    "ja": "保存先を選択できませんでした。アプリのデータフォルダ外にある使用可能なフォルダを選択してください。",
+    "pt-BR": "Não foi possível selecionar a pasta de recebimento. Escolha uma pasta disponível fora da pasta de dados do aplicativo.",
+    "ru": "Не удалось выбрать папку для полученных файлов. Выберите доступную папку за пределами папки данных приложения.",
+    "de": "Der Empfangsordner konnte nicht ausgewählt werden. Wähle einen verfügbaren Ordner außerhalb des App-Datenordners."
+  },
+  "无法保存接收目录。请重新选择。": {
+    "en": "Couldn't save the receive folder. Choose it again.",
+    "ja": "保存先を設定できませんでした。もう一度選択してください。",
+    "pt-BR": "Não foi possível salvar a pasta de recebimento. Selecione-a novamente.",
+    "ru": "Не удалось сохранить папку для полученных файлов. Выберите её ещё раз.",
+    "de": "Der Empfangsordner konnte nicht gespeichert werden. Wähle ihn erneut aus."
+  },
   "接收文件归用户管理，不占用应用存储额度，也不会自动清理。": {
     "en": "You manage these files. They are outside the app storage limit and automatic cleanup.",
     "ja": "このファイルはユーザーが管理します。アプリのストレージ上限と自動削除の対象外です。",

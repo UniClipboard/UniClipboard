@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
@@ -17,8 +16,8 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-// storageSettingsState contains aggregate ledger data only. It does not retain
-// cache identifiers, filenames, native paths or raw service errors.
+// Storage settings retain aggregate ledger data and host-owned UI actions.
+// Configuration owns the saved and active receive paths.
 type storageSettingsState struct {
 	requested, loaded, loading bool
 	storedBytes, reservedBytes int64
@@ -28,6 +27,8 @@ type storageSettingsState struct {
 	opening                    bool
 	openMessage                string
 	clearing                   bool
+	pickReceiveDirectory       func(title, start string) (string, error)
+	pickingReceiveDirectory    bool
 }
 
 // clearHistorySnapshot resolves the complete current history before deleting
@@ -113,6 +114,56 @@ func (d *viewState) clearAllHistory() {
 // Configure the callback on the view thread; it runs on the existing I/O worker.
 func (s *Desktop) SetStorageDirectoryOpener(open func() error) {
 	s.d.storage.openDirectory = open
+}
+
+// SetReceiveDirectoryPicker binds the host-owned folder picker. An empty path
+// with no error means the user canceled.
+func (s *Desktop) SetReceiveDirectoryPicker(pick func(title, start string) (string, error)) {
+	s.d.storage.pickReceiveDirectory = pick
+}
+
+func (d *viewState) chooseReceiveDirectory() {
+	l, s := d.live, &d.storage
+	if l == nil || !l.loaded || l.busy || s.pickingReceiveDirectory || s.pickReceiveDirectory == nil {
+		return
+	}
+	pick := s.pickReceiveDirectory
+	current := l.config.Config.Storage.Inbox
+	start := current
+	if start == "" && !slices.Contains(l.config.RestartRequired, "storage.inbox") {
+		start = l.config.ResolvedInbox
+	}
+	title := d.tr("接收文件保存目录")
+	s.pickingReceiveDirectory = true
+	go func() {
+		selected, err := pick(title, start)
+		select {
+		case <-l.ctx.Done():
+		case l.results <- func() {
+			s.pickingReceiveDirectory = false
+			switch {
+			case err != nil:
+				d.toastError(d.tr("无法选择接收目录。请选择应用数据目录之外的可用文件夹。"))
+			case selected == "":
+			case l.busy || l.config.Config.Storage.Inbox != current:
+				d.toastWarning(d.tr("无法保存接收目录。请重新选择。"))
+			default:
+				d.setReceiveDirectory(selected)
+			}
+		}:
+			l.wake()
+		}
+	}()
+}
+
+func (d *viewState) setReceiveDirectory(directory string) {
+	l := d.live
+	if l == nil || !l.loaded || l.busy || d.storage.pickingReceiveDirectory || l.config.Config.Storage.Inbox == directory {
+		return
+	}
+	cfg := l.config.Config
+	cfg.Storage.Inbox = directory
+	d.saveLiveConfig(cfg)
 }
 
 func (d *viewState) refreshStorageUsage() {
@@ -213,17 +264,48 @@ func (d *viewState) storageBudgetGroup(k desktopkit.Kit, cfg *config.Config, sav
 			}), Items: items, Disabled: l.showBusy()})
 		}).Key("quota")
 
+		pending := slices.Contains(l.config.RestartRequired, "storage.inbox")
 		inbox := cfg.Storage.Inbox
-		if inbox == "" && !slices.Contains(l.config.RestartRequired, "storage.inbox") {
+		if inbox == "" && !pending {
 			inbox = l.config.ResolvedInbox
 		}
 		if inbox == "" {
-			inbox = filepath.Join("Downloads", "Unic")
+			inbox = d.tr("系统默认目录")
+		}
+		description := inbox + "\n" + d.tr("接收文件归用户管理，不占用应用存储额度，也不会自动清理。")
+		if pending {
+			description += "\n" + d.tr("重启同步服务后生效。")
 		}
 		k.SettingsRow(desktopkit.SettingsRowProps{
-			Label:       d.tr("接收文件保存目录"),
-			Description: inbox + "\n" + d.tr("接收文件归用户管理，不占用应用存储额度，也不会自动清理。"),
-		}, nil, nil).Key("inbox")
+			Label:              d.tr("接收文件保存目录"),
+			Description:        description,
+			KeepControlsInline: true,
+		}, nil, func() {
+			disabled := l.showBusy() || d.storage.pickingReceiveDirectory
+			ui.Column().Key("inbox-actions").Style(style.Align(style.End), style.Gap(4)).Children(func() {
+				k.Button(d.tr("选择文件夹…"), desktopkit.ButtonProps{
+					Size: desktopkit.SizeSmall, Disabled: disabled || d.storage.pickReceiveDirectory == nil,
+				}).Key("choose-receive-directory").OnClick(func() {
+					defer d.publishView()
+					d.chooseReceiveDirectory()
+				})
+				label := d.tr("使用默认目录")
+				resetDisabled := disabled || cfg.Storage.Inbox == ""
+				ui.ButtonBase().Key("reset-receive-directory").Label(label).
+					Disabled(resetDisabled).DimDisabled(false).Style(style.MinHeight(22), style.Radius(4)).
+					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2).OnClick(func() {
+					defer d.publishView()
+					d.setReceiveDirectory("")
+				}).Children(func() {
+					tone := desktopkit.ToneSecondary
+					if resetDisabled {
+						tone = desktopkit.ToneTertiary
+					}
+					k.Text(label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: tone}).Key("reset-label").
+						Style(style.SingleLine(true), style.Underline(true)).AccessHidden(true)
+				})
+			})
+		}).Key("inbox")
 	}).Key("app-storage")
 }
 

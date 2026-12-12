@@ -22,7 +22,8 @@ u alpha config set sync.cross_network_file_max_bytes 64
 u alpha send --to $TARGET -f $WORK/source/project --json
 stdout '"transport_route":"lan_direct"'
 stdout '"receipt_stage":"remote_received"'
-tree-equal source/project beta-downloads/Unic/project
+tree-equal source/project beta-downloads/project
+! exists beta-downloads/Unic
 u beta history list --json
 stdout '"kind":"directory_reference"'
 

@@ -539,7 +539,11 @@ Settings > Storage & Backup shows bytes and file counts for the legacy managed
 cache through the existing service operation. It also shows the application
 storage limit, receive directory, history retention tag exclusions, a confirmed
 clear-history action and local data
-directory/migration actions. Clear history enumerates the current unfiltered
+directory/migration actions. The native folder picker and **Use Default Folder**
+save `storage.inbox` through the revision-checked configuration API. The storage
+row shows when the saved destination requires a service restart. The host
+validates the selected folder against the same profile boundary as the service.
+Clear history enumerates the current unfiltered
 history through the service, then uses each record's normal deletion path.
 The action includes favorites and records excluded from automatic cleanup. It
 releases app-managed image and file content when no other holder remains. It
@@ -597,7 +601,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.max_bytes` | `"25MiB"` | Per-transfer Relay ciphertext limit, up to 100 MiB. |
 | `sync.cross_network_file_max_bytes` | `"100MiB"` | Bound combined file bytes in cross-network sync. Zero disables file batches. |
 | `sync.lan_direct.enabled` | `true` | Allow authorized devices to sync clipboard content and send selected large files over the local network. |
-| `storage.inbox` | Empty | Empty selects the operating system Downloads directory's `Unic` child. Changes take effect after restart. |
+| `storage.inbox` | Empty | Empty selects the operating system Downloads directory. Changes take effect after restart. |
 | `storage.max_bytes` | `"4GiB"` | Share a live budget across managed storage, from 1 GiB to 8 GiB. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |
@@ -704,7 +708,7 @@ Reading or restoring unavailable content returns `resource_expired`.
 
 The default Downloads destination and a configured receive directory both produce user-managed files.
 The host supplies `Options.StoreReceivedFile` and `Options.StoreReceivedDirectory` for either destination.
-The host creates the default `Unic` child when the first file or directory arrives.
+The host opens the system Downloads directory on the first receive that uses the default.
 Engine calls that callback with `ReceivedFile{Name, MIME, Size, Reader}` after processing the received content.
 The callback consumes the stream and returns a readable `PersistentFileSource`.
 The desktop host creates the file exclusively and owns its destination, permissions, and reference format.

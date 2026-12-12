@@ -1,7 +1,7 @@
 export const title = "Live Engine devices and diagnostics";
 
 export default async function run(ctx) {
-  const { app, device, screen, expect, platform, id, text, tapSwitch, settle } = ctx;
+  const { app, device, screen, expect, platform, id, text, tapSwitch, retry, settle } = ctx;
   if (platform === "ios") {
     await device.closeApp();
     await app.restart();
@@ -41,8 +41,10 @@ export default async function run(ctx) {
   await expect(autoApply).toBeVisible();
   await check(!original);
   await app.screenshot("live-auto-apply-restart");
-  await tapSwitch(autoApply);
-  await check(original);
+  await retry(1, async () => {
+    if (await autoApply.isChecked() === !original) await tapSwitch(autoApply);
+    await check(original);
+  });
   await screen.scrollUntilVisible(id(platform === "android" ? "about" : "diagnostics"), { direction: "down" });
   await id("diagnostics").tap();
   await expect(id("diagnostics-telemetry")).toBeVisible({ timeout: 20000 });

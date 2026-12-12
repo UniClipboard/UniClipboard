@@ -2,7 +2,8 @@
 """Run mobile clipboard conflict regressions against an isolated desktop and Relay."""
 
 import argparse
-from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 import importlib.util
 import json
 import os
@@ -59,21 +60,6 @@ def listening(port):
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
-def verify_fingerprint(options, expected):
-    path = options.output / "pair-join" / "hierarchy.txt"
-    if options.platform == "ios":
-        return baseline.read_mobile_fingerprint(options.maestro, options.device, expected, path)[0]
-    result = baseline.run_cmd(
-        [options.maestro, "--device", options.device, "hierarchy"],
-        env=baseline.maestro_env(), timeout=30, log_path=path,
-    )
-    if result.returncode:
-        return False
-    # Android exposes each group in a label and its child text. Read each group once.
-    groups = re.findall(r'"text"\s*:\s*"([0-9a-fA-F]{4})"', result.stdout)
-    return len(groups) == 8 and "".join(groups).lower() == baseline.normalize_fp(expected)
-
-
 def start(cleanup, output, program, args=(), env=None):
     stream = cleanup.enter_context((output / (program.name + ".log")).open("a"))
     process = subprocess.Popen([program, *args], cwd=ROOT, env=env, stdout=stream, stderr=stream)
@@ -106,10 +92,9 @@ class Mobile:
         return checked("xcrun", "simctl", command, self.device, *args, **kwargs)
 
     def flow(self, name, step, **env):
-        path = EXPO_E2E / "flows" / f"{name}.yaml"
-        if name.startswith("m2d-"):
-            path = BASELINE / "flows" / f"{name}.yaml"
-        baseline.run_maestro(self.options.maestro, self.device, path, env, self.output / step, step)
+        baseline.run_flow(
+            self.options.platform, self.device, EXPO_E2E / "flows" / f"{name}.mjs", env, self.output / step,
+        )
 
     def install(self, cleanup, derp, relay_port):
         self.overrides = {
@@ -147,12 +132,11 @@ class Mobile:
             if self.options.grant_overlay:
                 self.adb("shell", "appops", "set", APP, "SYSTEM_ALERT_WINDOW", "allow")
 
-    def open(self, share=None):
+    def open(self, *, share=None):
         if self.ios:
             if share is not None:
                 subprocess.run(["xcrun", "simctl", "terminate", self.device, FIXTURE], capture_output=True)
                 self.simctl("launch", FIXTURE, "-shareText", share)
-                self.flow("conflict-ios-share", "ios-system-share-" + share)
                 return
             env = {f"SIMCTL_CHILD_{key}": value for key, value in self.overrides.items()}
             self.simctl("launch", APP, env=os.environ | env)
@@ -170,20 +154,20 @@ class Mobile:
         else:
             self.adb("shell", "am", "force-stop", APP)
 
-    def seed(self, text):
+    def seed(self, case, text):
         if self.ios:
             subprocess.run(["xcrun", "simctl", "terminate", self.device, FIXTURE], capture_output=True)
             self.simctl("launch", FIXTURE, "-clipboardText", text)
             until("fixture clipboard write", lambda: self.simctl("pbpaste") == text, timeout=15)
         else:
             self.adb("shell", "am", "start", "-W", "-S", "-n", f"{FIXTURE}/.ClipboardFixture", "--es", "clipboardText", text)
-            self.flow("conflict-android-clipboard", "seed-" + text, CLIPBOARD_TEXT=text)
+            self.flow("conflict-android-clipboard", case + "-seed", CLIPBOARD_TEXT=text)
 
     def assert_clipboard(self, text, check):
         if self.ios:
             observed = self.simctl("pbpaste")
             if observed != text:
-                raise RuntimeError(f"{check}: expected clipboard token {text}, got {observed!r}")
+                raise RuntimeError(f"{check}: unexpected clipboard content")
         else:
             self.adb("shell", "am", "start", "-W", "-S", "-n", f"{FIXTURE}/.ClipboardFixture")
             self.flow("conflict-android-clipboard", check, CLIPBOARD_TEXT=text)
@@ -196,31 +180,54 @@ class Mobile:
             data = subprocess.check_output(["adb", "-s", self.device, "exec-out", "screencap", "-p"], timeout=15)
             path.write_bytes(data)
 
-    def assert_history_order(self, older, newer):
-        path = self.output / "E2E-03-history-order.json"
-        proc = baseline.run_cmd(
-            [self.options.maestro, "--device", self.device, "hierarchy"],
-            env=baseline.maestro_env(), timeout=40, log_path=path,
+
+def run_case(mobile, signals, case, row, acknowledgements, **inputs):
+    """Keep one CLI alive from the native launch through the last UI assertion."""
+    signals.mkdir(mode=0o700)
+    sharing = case in ("E2E-01", "E2E-02")
+    name = "conflict-sheet" if sharing else "conflict-history"
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        flow = pool.submit(
+            mobile.flow, name, case, CONFLICT_SIGNALS=str(signals), CONFLICT_CASE=case, **inputs,
         )
-        proc.check_returncode()
-        tree = json.loads(proc.stdout)
-        positions = {}
 
-        def visit(node):
-            attrs = node.get("attributes", {})
-            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[\d+,\d+\]", attrs.get("bounds", ""))
-            if bounds:
-                for marker in (older, newer):
-                    labels = (attrs.get("text"), attrs.get("accessibilityText"), attrs.get("title"))
-                    if marker not in positions and any(marker in (label or "") for label in labels):
-                        x, y = map(int, bounds.groups())
-                        positions[marker] = (y, x)
-            for child in node.get("children", ()):
-                visit(child)
+        def require_session(stage):
+            if flow.done():
+                flow.result()
+                raise RuntimeError(f"{case} ended before {stage}")
 
-        visit(tree)
-        if len(positions) != 2 or positions[newer] >= positions[older]:
-            raise RuntimeError("The Relay item must appear above the earlier local copy in history")
+        @contextmanager
+        def checkpoint(stage):
+            def ready():
+                require_session(stage)
+                return (signals / stage).is_file()
+
+            until(f"{case} {stage}", ready, timeout=150)
+            yield
+            require_session(stage)
+            (signals / (stage + "-done")).touch(exist_ok=False)
+
+        def new_acknowledgements():
+            require_session("Relay acknowledgement")
+            count = acknowledgements() - before_ack
+            return count if count > 0 else None
+
+        try:
+            with checkpoint("launch"):
+                before_ack = acknowledgements() if case != "E2E-02" else None
+                mobile.open(share=inputs["SHARED_TEXT"] if sharing else None)
+            if sharing:
+                with checkpoint("sheet"):
+                    mobile.screenshot(case + "-system-surface")
+            if case in ("E2E-01", "E2E-03"):
+                with checkpoint("relay"):
+                    row["relay_acknowledgements"] = until("mobile Relay acknowledgement", new_acknowledgements)
+            if case == "E2E-01":
+                with checkpoint("after-relay"):
+                    mobile.screenshot(case + "-after-relay-ack-system-surface")
+            flow.result()
+        finally:
+            (signals / "stop").touch()
 
 
 def run(options, receipt):
@@ -316,13 +323,26 @@ def run(options, receipt):
         mobile.flow("conflict-setup", "setup", RELAY_URL=relay_url)
 
         ticket = until("pairing ticket", lambda: pairing_ticket(cli))
-        mobile.flow("m2d-pair-join", "pair-join", TICKET=ticket)
-        pending = until("one pending pairing request", lambda: one_pending(status()))
-        if not verify_fingerprint(options, pending["fingerprint"]):
-            raise RuntimeError("Mobile displayed a different pairing fingerprint")
-        mobile.flow("m2d-pair-approve", "pair-approve")
-        cli("device", "approve", pending["id"], pending["fingerprint"])
-        until("local peer connection and Relay route", lambda: connected() and relay_ready())
+        mobile.open()
+
+        def approve_and_wait(peer_id, fingerprint):
+            cli("device", "approve", peer_id, fingerprint, timeout=15)
+
+            def paired_route():
+                return any(
+                    peer.get("id") == peer_id and peer.get("connected")
+                    and any(binding.get("relay_route_ready") for binding in peer.get("bindings") or [])
+                    for peer in status().get("peers") or []
+                )
+
+            until("paired mobile peer connection and Relay route", paired_route)
+
+        baseline.pair_mobile(
+            options.platform, options.device, ticket, options.output / "pair-join",
+            lambda: status().get("pending"), approve_and_wait,
+        )
+        # The pairing CLI closes the shell. Restore the overrides before the first case.
+        mobile.open()
 
         def store_offline(marker):
             mobile.stop()
@@ -335,45 +355,37 @@ def run(options, receipt):
             outcome = json.loads(cli("send", "--to", "all", "--json", marker))
             targets = outcome["send"]["operation"]["targets"]
             if len(targets) != 1 or targets[0].get("receipt_stage") != "relay_stored":
-                raise RuntimeError(f"Expected one Relay mailbox commit for {marker}")
+                raise RuntimeError("Expected one Relay mailbox commit")
             return {key: targets[0][key] for key in ("state", "receipt_stage", "transport_route") if key in targets[0]}
 
+        desktop = status()
+        if not desktop.get("id") or desktop.get("name") != DEVICE_NAME:
+            raise RuntimeError("Unexpected isolated desktop identity")
         prefix = f"UC0046{options.platform.upper()}{int(time.time())}"
-        for case in options.case or ("E2E-01", "E2E-02", "E2E-03"):
+        cases = options.case or ("E2E-01", "E2E-02", "E2E-03")
+        for case in cases:
             receipt["cases"][case] = {"status": "FAIL", "started_at": time.time()}
             row = receipt["cases"][case]
-            local, remote, shared = (prefix + case[-1] + label for label in "ABC")
-            remote_label = remote
-            if case == "E2E-03":
-                remote = remote.ljust(64, "B")
-            before_ack = acknowledgements()
+            local, remote_label, shared = (prefix + case[-1] + label for label in "ABC")
+            remote = remote_label.ljust(64, "B") if case == "E2E-03" else remote_label
             if case in ("E2E-01", "E2E-03"):
                 row["send"] = store_offline(remote)
-            mobile.seed(local)
+            mobile.seed(case, local)
+            run_case(
+                mobile, private / case, case, row, acknowledgements,
+                LOCAL_TEXT=local, REMOTE_LABEL=remote_label, REMOTE_TEXT=remote, SHARED_TEXT=shared,
+                DEVICE_NAME=DEVICE_NAME, TARGET_DEVICE_ID=desktop["id"],
+            )
 
-            if case in ("E2E-01", "E2E-02"):
-                mobile.open(share=shared)
-                mobile.flow("conflict-sheet", case + "-sheet", SHARED_TEXT=shared)
-                mobile.screenshot(case + "-system-surface")
-
-            if case == "E2E-01":
-                row["relay_acknowledgements"] = until("mobile Relay acknowledgement with share sheet open", lambda: acknowledgements() - before_ack)
-                mobile.flow("conflict-sheet", case + "-after-relay-ack", SHARED_TEXT=shared)
-                mobile.screenshot(case + "-after-relay-ack-system-surface")
-                mobile.flow("conflict-close", case + "-dismiss")
-                mobile.flow("conflict-history", case + "-remote-history", HISTORY_TEXT=remote)
-                mobile.assert_clipboard(local, case + "-clipboard")
-                mobile.open()
-            elif case == "E2E-02":
-                mobile.flow("conflict-send", case + "-send", DEVICE_NAME=DEVICE_NAME)
+            if case == "E2E-02":
                 until("the explicit share in desktop history", lambda: shared in history())
                 mobile.assert_clipboard(local, case + "-clipboard")
                 mobile.open()
-                deadline = time.monotonic() + 12
                 if board_name:
                     until("desktop clipboard to contain the explicit share", lambda: checked(
                         options.desktop_clipboard, "read", board_name,
                     ) == shared, timeout=15)
+                deadline = time.monotonic() + 12
                 while time.monotonic() < deadline:
                     entries = history()
                     if local in entries or entries[:1] != [shared]:
@@ -385,22 +397,16 @@ def run(options, receipt):
                     row["desktop_clipboard"] = "PASS: isolated AppKit pasteboard"
                 row["desktop_system_clipboard"] = "NOT_RUN"
             else:
-                mobile.open()
-                row["relay_acknowledgements"] = until("mobile Relay acknowledgement after ordinary launch", lambda: acknowledgements() - before_ack)
-                mobile.flow("conflict-history", case + "-local-history", HISTORY_TEXT=local)
-                mobile.flow("conflict-history", case + "-remote-history", HISTORY_TEXT=remote_label)
-                mobile.assert_history_order(local, remote_label)
-                mobile.flow("conflict-received", case + "-received", DEVICE_NAME=DEVICE_NAME,
-                            RELAY_TEXT_SIZE=r"64\.0 B")
+                row["remote_history_detail"] = "PASS"
+                if case == "E2E-03":
+                    row["history_order"] = "PASS"
                 mobile.assert_clipboard(local, case + "-clipboard")
+                if case != cases[-1]:
+                    # A later offline case must be able to terminate the running shell.
+                    mobile.open()
             row["status"] = "PARTIAL" if case == "E2E-02" else "PASS"
             row["finished_at"] = time.time()
             write_receipt(options, receipt)
-
-
-def one_pending(status):
-    pending = status.get("pending") or []
-    return pending[0] if len(pending) == 1 else None
 
 
 def pairing_ticket(cli):
@@ -426,8 +432,9 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--case", choices=("E2E-01", "E2E-02", "E2E-03"), action="append")
     parser.add_argument("--grant-overlay", action="store_true", help="Grant SYSTEM_ALERT_WINDOW on Android before running")
-    parser.add_argument("--maestro", default="maestro")
     options = parser.parse_args()
+    if options.case and len(set(options.case)) != len(options.case):
+        parser.error("each case must be requested once per output directory")
     for name in ("app", "fixture", "bin_dir", "derp_bin", "output"):
         setattr(options, name, getattr(options, name).resolve())
     if options.desktop_clipboard:
@@ -442,14 +449,15 @@ def main():
         "cases": {f"E2E-0{i}": {"status": "NOT_RUN"} for i in range(1, 5)},
     }
     try:
+        receipt["e2e"] = baseline.mobile_version()
         for artifact in (options.app, options.fixture, options.derp_bin, *(options.bin_dir / name for name in ("unic", "unicd", "unic-relay", "relayprobe"))):
             receipt["artifacts"][str(artifact)] = baseline.sha256_tree(artifact)
         if options.desktop_clipboard:
             receipt["artifacts"][str(options.desktop_clipboard)] = baseline.sha256_tree(options.desktop_clipboard)
         run(options, receipt)
-    except subprocess.CalledProcessError as error:
-        # A pairing ticket can appear in command arguments. Keep these out of the receipt.
-        receipt["failure"] = f"{Path(error.cmd[0]).name} exited {error.returncode}: {error.stderr.strip()}"
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        # Command arguments and child diagnostics can contain sensitive data.
+        receipt["failure"] = f"{Path(error.cmd[0]).name} failed ({type(error).__name__})"
         raise SystemExit(receipt["failure"]) from None
     except Exception as error:
         receipt["failure"] = str(error)

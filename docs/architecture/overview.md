@@ -40,7 +40,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - [PR checks](releases.md#pr-check-trigger-boundaries) runs the affected integration checks on the merge preview of each pull request to `main`. For relevant changes, it includes the [macOS unicd memory gate](desktop-benchmark.md#macos-unicd-memory-gate). Full Desktop E2E and native acceptance also run nightly and on demand.
   Product builds and package acceptance use dedicated workflows.
   The repository docs check verifies the page and its tracked paths against the merge preview used by that run. When `main` changes those paths, update the PR branch and let the check run again before merging. See the [architecture verification procedure](README.md#verification).
-- `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. Native iOS and Android builds and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch.
+- `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. PRs that change Expo, the shared mobile runner or the workflow also run Android demo-shell acceptance. The [mobile E2E runner](../../e2e/mobile/README.md) shares its device configuration with the project MCP server. The Expo controller installs the isolated shell and records source identities and artifact and flow hashes. Full iOS and Android simulator and emulator acceptance runs on matching pushes to `main`, on schedule, and on manual dispatch.
   The iOS live history flow retries the Auto-send copied step once if the off-state assertion fails. Each attempt taps only while the switch is on, and the flow requires it to be off before testing manual clipboard intake.
   The iOS live and migration suites open the standalone clipboard fixture without stopping it. They tap its controls to write synthetic text or clear the simulator pasteboard and wait for confirmation. The migration suite clears the pasteboard before launching the migration app.
 - The [Issue Bus scanner](../../tools/issuebus/issuebus.py) uses the open PR list to detect active work.
@@ -346,6 +346,8 @@ with a no-op stub in `metro.config.js` so demo runtime and fixtures are excluded
 from release artifacts, enforced by `app/expo/scripts/verify-shell.mjs`.
 Demo image history keeps source metadata and supplies prepared preview URIs
 through the same preview interface as the native runtime.
+The [mobile E2E runner](../../e2e/mobile/README.md#evidence) uses the same demo
+flows for assertions, screenshots, and opt-in local recordings for PR review.
 
 Android's `:sync` process owns the Engine, profile setup and migration, sync
 preferences, and the native clipboard controllers. The foreground service and

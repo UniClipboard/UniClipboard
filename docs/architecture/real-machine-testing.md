@@ -39,7 +39,7 @@ booted iOS simulator UUIDs and a prepared Shell bundle. It uses the common
 The controller freezes the runner and Go fixture inputs. The simulator
 runner checks the installed App hashes against the prebuilt input.
 
-Maestro long-presses the image in the sender's history and taps Send To.
+The mobile E2E driver long-presses the image in the sender's history and taps Send To.
 The two embedded Engines use fresh profiles, local DERP, and a controlled
 Relay fixture. The receiver's stored PNG and the sender's authenticated
 receipt determine delivery. The simulator-only Go overlay paces P2P part
@@ -79,7 +79,7 @@ Exact fixtures, predeclared budgets and remaining native boundaries are in the [
 | Path | Responsibility |
 |---|---|
 | `e2e/real/main.go`, `config.go` | Commands, strict inventory, preflight, scenario selection and lifecycle |
-| `e2e/real/ios_latency.go`, `e2e/ios-sync-latency` | Native simulator suite dispatch, fixture setup, Maestro flow and receipt |
+| `e2e/real/ios_latency.go`, `e2e/ios-sync-latency` | Native simulator suite dispatch, fixture setup, `@e2e-dev/mobile` flow and receipt |
 | `e2e/real/source.go` | Snapshot isolation, target builds and source/artifact identity |
 | `e2e/real/transport.go`, `protocol.go` | Local/SSH worker control, deployment and ordered responses |
 | `e2e/real/worker.go` | Owned service, local API/CLI operations, exports and cleanup |

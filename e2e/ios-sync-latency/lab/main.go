@@ -351,6 +351,8 @@ func startPeer(ctx context.Context, dir, name, derpMap, relay string) (*engine.E
 	settings := engine.DefaultSettings()
 	settings.DeviceName = name
 	settings.Sync.Automatic = false
+	// Prevent same-host simulators from bypassing the measured Tailcat path.
+	settings.Sync.LanDirect.Enabled = false
 	settings.Sync.Relay = engine.RelaySyncSettings{Enabled: relay != "", URL: relay}
 	if err := writeJSONFile(filepath.Join(dir, "mobile-settings.json"), settings); err != nil {
 		return nil, errors.New("write mobile settings")

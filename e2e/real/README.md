@@ -11,7 +11,8 @@ This is the entry point for physical-host and native simulator testing. `e2e/two
 ## iOS simulator image send
 
 Use an Apple silicon Mac with Xcode, the selected iOS runtime, Go, Python
-3.11 or later, and Maestro. Prepare a signed simulator Shell with the
+3.11 or later, Node.js from [`app/expo/.nvmrc`](../../app/expo/.nvmrc),
+and Bun 1.4.2. Prepare a signed simulator Shell with the
 [receiver body pacer](../ios-sync-latency/README.md#run-the-simulator-comparison).
 Keep two dedicated iOS simulators booted. Copy
 [`lab.ios.example.toml`](lab.ios.example.toml) to `lab.ios.local.toml` and
@@ -24,15 +25,24 @@ make real-e2e-doctor REAL_SUITE=ios-sync-latency LAB=e2e/real/lab.ios.local.toml
 make real-e2e REAL_SUITE=ios-sync-latency LAB=e2e/real/lab.ios.local.toml
 ```
 
-`plan` lists the selected cases. `doctor` checks the tools, bundled Shell,
-and booted devices without installing or launching the App. `run` freezes the
-test inputs, installs the configured App, and verifies the installed
+`plan` lists the selected cases without installing packages or accessing
+simulators. Both `doctor` and `run` freeze the mobile runner and flow with the
+other source inputs. Each command runs `bun install --frozen-lockfile --ignore-scripts`
+in the snapshot's `e2e/mobile` directory before simulator preflight. Bun needs
+access to the locked packages through its cache or the registry. The controller
+passes the frozen revision to the Python driver and its Node subprocesses
+through `UNIC_E2E_SOURCE_HEAD`. The Python manifest uses the same revision
+via `--source-head`.
+
+`doctor` checks the tools, bundled Shell, and booted devices without installing
+or launching the App. `run` installs the configured App and verifies the installed
 executable, JavaScript bundle, and embedded Engine hashes. The App is a
 prebuilt input. To choose an output directory, use `go run ./e2e/real run`
 with the same suite and lab flags plus `--out NEW_DIR`. The default is a new
 directory under `.cache/real`.
 
-The suite uses Maestro to send a history image. Each passing case records a
+The [mobile E2E runner](../mobile/README.md) executes [`send.mjs`](../ios-sync-latency/send.mjs)
+to send a history image. Each passing case records a
 single matching PNG in the receiver's history and an authenticated sender
 receipt. The public report identifies the endpoints as iOS simulators and
 records the route, Relay activity, and elapsed times to receiver commit and

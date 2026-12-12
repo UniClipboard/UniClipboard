@@ -93,10 +93,12 @@ New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic A
 ### Mobile candidates
 
 **Mobile build and acceptance** runs the mobile binding and Engine boundary
-checks and Expo bundle verification on matching pull requests. Matching pushes
-to `main`, scheduled runs, and manual dispatches also build the native iOS and
-Android apps and run the live and migration Maestro suites. Native receipts and
-Expo bundle verification artifacts are uploaded separately.
+checks and Expo bundle verification on matching pull requests. Pull requests
+that change Expo, the shared mobile runner or the workflow also run the Android
+demo `shell` suite. Matching pushes to `main`, scheduled runs, and manual
+dispatches run the demo suite and build both Engine-enabled apps for `live`,
+`v1` and `migration` acceptance. CI uploads native receipts and Expo bundle
+verification artifacts separately.
 
 The **Android release** workflow builds separate `arm64-v8a` and `armeabi-v7a`
 production APKs when the selected source declares both APK targets. Both APKs
@@ -614,7 +616,7 @@ PR checks classifies the full merge-preview diff and runs the repository documen
 | CodeQL | `.github/workflows/codeql.yml` | PR checks on `main` select languages by source extension and skip analysis for documentation or release metadata alone. Unclassified changes select all languages. Matching pushes to `main`, weekly runs, and manual runs use the full matrix. |
 | Build CLI | `.github/workflows/build-cli.yml` | Builds and accepts complete candidates on matching pushes to `main`, manual runs, and release calls. |
 | Package process acceptance | `.github/workflows/package-acceptance.yml` | Runs independently on PRs that change Desktop packaging, installers, updaters, app icons/license assets, the Desktop release-note template, or Desktop packaging/release workflows. It also accepts manual runs. |
-| Mobile build and acceptance | `.github/workflows/check-expo.yml` | `app/expo/**`, `bindings/**` and core Go packages transitively imported by `bindings/` (excluding desktop/service-only `internal/*` packages and `release/products.toml`). PRs run binding, Engine boundary, and Expo bundle checks. Native compilation and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch. |
+| Mobile build and acceptance | `.github/workflows/check-expo.yml` | `app/expo/**`, `e2e/mobile/**`, shared mobile flows, `.codex/config.toml`, `bindings/**` and core Go packages transitively imported by `bindings/` (excluding desktop/service-only `internal/*` packages and `release/products.toml`). PRs run binding, Engine boundary, E2E collection, MCP discovery and Expo bundle checks. Expo, mobile runner and workflow changes also run Android demo-shell acceptance. Matching pushes to `main`, scheduled runs and manual dispatches run full simulator and emulator acceptance. |
 | Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. Also runs weekly in the upstream repository, because the flake has no `flake.lock` and a nixpkgs change can break the build. |
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |

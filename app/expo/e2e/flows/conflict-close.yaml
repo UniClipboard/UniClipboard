@@ -1,7 +1,0 @@
-appId: app.uniclipboard.shell
-name: Dismiss the share sheet
----
-- tapOn:
-    id: send-close
-- assertNotVisible:
-    id: send-close

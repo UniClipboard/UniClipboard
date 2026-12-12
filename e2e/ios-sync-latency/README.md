@@ -1,7 +1,7 @@
 # iOS image send latency
 
-Run the iOS Shell on two dedicated simulators. Maestro long-presses a synthetic
-PNG in the sender's History and taps Send To. The receiver runs its own native
+Run the iOS Shell on two dedicated simulators. The mobile E2E flow long-presses a synthetic
+PNG in the sender's History and taps Send To. The seed disables LAN direct on both simulators so a same-host transfer cannot bypass the Tailcat path under test. The receiver runs its own native
 Engine and writes to a separate profile. The test verifies the sender's
 authenticated `remote_received` audit record and reads the receiver's stored
 PNG to verify its size, SHA-256, and single history entry.
@@ -14,7 +14,13 @@ driver directly while investigating an individual case.
 ## Run the simulator comparison
 
 Use an Apple silicon Mac with Xcode, an installed iOS runtime, Go, Python 3.11
-or later, and Maestro. Create and boot two dedicated simulators once. These
+or later, Node.js, and Bun. Install the [mobile E2E dependencies](../mobile/README.md)
+with `(cd e2e/mobile && bun install --frozen-lockfile)` from the repository root.
+Run `node e2e/mobile/run-flow.mjs --version` in the same source tree as the
+driver. A frozen source tree also needs the runner, its installed dependencies,
+and the source revision for the flow receipt.
+
+Create and boot two dedicated simulators once. These
 commands use the iOS 26.3 runtime and iPhone 17 Pro device type from the baseline.
 
 ```sh
@@ -68,7 +74,7 @@ python3 e2e/ios-sync-latency/run.py \
 
 The two Engines use a local DERP map for peer rendezvous. Unic Relay is a
 separate local service. The paced cases limit reads of the P2P body in the
-receiver Engine. Control messages and Relay HTTP use their normal paths. The
+receiver Engine for both ordinary parts and encrypted hybrid chunks. Control messages and Relay HTTP use their normal paths. The
 measurement starts at the sender's manual send attempt. It excludes profile
 setup, image generation, and simulator startup. The receiver timestamp comes
 from its history row. The sender timestamp comes from its receipt audit record.
@@ -79,7 +85,8 @@ the test asserts zero invocations. The process test below also exercises
 real P2P silence and a slow cleanup after Relay has started.
 
 The runner saves `manifest.json`, `cases.csv`, each case's `receipt.json`,
-body read samples, screenshots, and Maestro output. The manifest records the
+body read samples, screenshots, and `send.mjs` artifacts in each case's `mobile/`
+directory. The manifest records the
 source baseline and the executable, JavaScript bundle, and embedded Engine
 hashes. Share the checked receipt files and screenshots. The local fixture
 profiles contain test device identities and pairing state.

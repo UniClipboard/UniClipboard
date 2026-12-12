@@ -1,8 +1,0 @@
-appId: app.uniclipboard.shell
-name: Explicit original image clipboard upload
----
-- tapOn: "^(Upload Clipboard|上传剪贴板)$"
-- tapOn:
-    text: "^(Allow Paste|允许粘贴)$"
-    optional: true
-- takeScreenshot: issue2738-ios-explicit-upload

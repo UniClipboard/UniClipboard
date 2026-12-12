@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise native Android clipboard URI capture on a disposable emulator.
 
-Run live-setup.yaml first. This harness requires root access only to inspect the
+Run live-setup.mjs first. This harness requires root access only to inspect the
 test app's private Engine history bytes; it never changes that storage.
 """
 

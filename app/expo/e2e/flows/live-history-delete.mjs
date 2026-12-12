@@ -1,0 +1,20 @@
+export const only = "android";
+export const title = "Android live image deletion survives restart";
+
+export default async function run(ctx) {
+  const { app, device, expect, id, text } = ctx;
+  await id("send-close").tap();
+  await device.closeApp();
+  await app.restart();
+  await expect(id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first()).toBeVisible({ timeout: 20000 });
+  await id(/history-card-[a-f0-9]+/).filter({ hasText: /.*\[Image\].*/ }).first().longPress();
+  await id("history-action-delete").tap();
+  await app.screenshot("live-image-after-delete");
+  await expect(text(/.*\[Image\].*/)).toBeHidden({ timeout: 5000 });
+  await expect(text(/.*Unic Mobile E2E.*/)).toBeVisible({ timeout: 10000 });
+  await device.closeApp();
+  await app.restart();
+  await expect(text(/.*Unic Mobile E2E.*/)).toBeVisible({ timeout: 20000 });
+  await expect(text(/.*\[Image\].*/)).toBeHidden();
+  await app.screenshot("live-image-delete-after-restart");
+}

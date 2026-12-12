@@ -5,6 +5,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -14,11 +15,18 @@ import time
 ROOT = Path(__file__).resolve().parents[3]
 APP = "app.uniclipboard.shell"
 FIXTURE = "app.uniclipboard.e2e.clipboard"
-FLOW = ROOT / "app/expo/e2e/flows/issue2738-ios-image.yaml"
+FLOW_RUNNER = ROOT / "e2e/mobile/run-flow.mjs"
+FLOW = ROOT / "app/expo/e2e/flows/issue2738-ios-image.mjs"
 
 
-def run(*args, check=True):
-    return subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=check)
+def run(*args, check=True, env=None):
+    try:
+        return subprocess.run(args, cwd=ROOT, env=env, capture_output=True, text=True, check=check, timeout=180)
+    except subprocess.CalledProcessError as error:
+        # The clipboard fixture takes image bytes in its launch arguments.
+        raise RuntimeError(f"{args[0]} exited {error.returncode}") from None
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"{args[0]} timed out") from None
 
 
 def digest(data):
@@ -54,7 +62,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--skip", default="", help="comma-separated completed MIME suffixes")
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=False)
+    args.output = args.output.resolve()
+    args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     source = ROOT / "engine/testdata/original-image-v2"
     jpeg = args.output / "source.jpg"
     tiff = args.output / "source.tiff"
@@ -72,6 +81,7 @@ def main():
     receipt = {
         "source_commit": run("git", "rev-parse", "HEAD").stdout.strip(),
         "device": args.device,
+        "e2e": run("node", str(FLOW_RUNNER), "--version").stdout.strip(),
         "flow_sha256": digest(FLOW.read_bytes()),
         "cases": [],
     }
@@ -107,9 +117,9 @@ def main():
                 raise RuntimeError("fixture pasteboard read-back differs from source")
             run("xcrun", "simctl", "launch", args.device, APP)
             run(
-                "maestro", "--device", args.device, "test", str(FLOW),
-                "--format", "junit", "--output", str(args.output / f"{suffix}.xml"),
-                "--test-output-dir", str(args.output / suffix),
+                "node", str(FLOW_RUNNER), "--platform", "ios", "--device", args.device,
+                "--flow", str(FLOW), "--output", str(args.output / suffix),
+                env=dict(os.environ, APP_ID=APP),
             )
             deadline = time.monotonic() + 35
             while time.monotonic() < deadline:

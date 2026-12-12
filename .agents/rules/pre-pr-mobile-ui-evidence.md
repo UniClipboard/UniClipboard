@@ -1,32 +1,39 @@
-# Pre-PR Mobile UI Visual Evidence (`gh pr comment --attach`)
+# 移动端 PR 视觉证据
 
-Unlike Desktop (which can record headless UI previews in GitHub Actions), **Mobile (iOS / Android) cannot record UI in GitHub workflows**. Therefore, whenever a change touches mobile UI or interactive flows (`app/expo/src/**` outside pure non-UI utilities, `app/expo/ios-keyboard/**`, `app/expo/ios-intents/**`, or native UI modules), the **implementing agent MUST capture screenshots or screen recordings locally before opening a PR and attach them to the PR via `gh pr comment --attach`**.
+修改 iOS 或 Android 的 UI 或交互流程时，在创建 PR 前采集本地截图或录像。
+该要求适用于 `app/expo/src/**` 中的 UI 和交互代码、`app/expo/ios-keyboard/**`、
+`app/expo/ios-intents/**` 以及原生 UI 模块。
+创建 PR 后，使用 `gh pr comment --attach` 附上证据。CI 工件可作为补充。
 
-## Required Workflow
+## 执行步骤
 
-1. **Capture visual evidence on a real simulator / emulator** (before creating the PR):
-   - **iOS Simulator**:
-     - Screenshot: `xcrun simctl io booted screenshot /tmp/unic-ios-<scene>.png`
-     - Screen recording: `xcrun simctl io booted recordVideo --codec=h264 /tmp/unic-ios-<flow>.mp4`
-   - **Android Emulator**:
-     - Screenshot: `adb exec-out screencap -p > /tmp/unic-android-<scene>.png`
-     - Screen recording: `adb shell screenrecord /sdcard/unic-android-<flow>.mp4` then `adb pull /sdcard/unic-android-<flow>.mp4 /tmp/`
-   - **Maestro E2E**: attach the screenshots / video produced by the Maestro acceptance run.
-   - Prefer **video** for animations, navigation transitions, gesture/sheet flows, or bug-fix walkthroughs; use **screenshots** for static layout, typography, or visual polish changes (before/after when helpful).
+1. **在创建 PR 前，使用本地模拟器采集证据。**
+   - **移动端 E2E**。按[移动端 E2E 指南](../../app/expo/e2e/README.md#builds-and-suites)执行。在同一次测试中验证功能行为并采集截图或录像。
+   - **iOS 模拟器**
+     - 截图运行 `xcrun simctl io booted screenshot /tmp/unic-ios-<scene>.png`。
+     - 录像运行 `xcrun simctl io booted recordVideo --codec=h264 /tmp/unic-ios-<flow>.mp4`。
+   - **Android 模拟器**
+     - 截图运行 `adb exec-out screencap -p > /tmp/unic-android-<scene>.png`。
+     - 录像运行 `adb shell screenrecord /sdcard/unic-android-<flow>.mp4`。结束录制后，运行 `adb pull /sdcard/unic-android-<flow>.mp4 /tmp/`。
+   - 验证动画、导航转场、手势、弹层或缺陷修复流程时，优先使用录像。
+   - 验证静态布局、排版或样式时，使用截图。需要对比时，附上改动前后的截图。
 
-2. **Attach evidence immediately after `gh pr create`**:
+2. **运行 `gh pr create` 后，立即附上证据。**
+
    ```sh
    gh pr comment <pr-number> \
-     --body "Mobile UI visual verification (<platform>, <scenario>):" \
+     --body "移动端 UI 验收（<platform>，<scenario>）" \
      --attach "/tmp/unic-ios-flow.mp4" \
-     --attach "/tmp/unic-ios-result.png#Result screen after fix"
+     --attach "/tmp/unic-ios-result.png#修复后的结果页"
    ```
-   - Image alt text follows `#` after the file path (`<file>#<alt text>`). Video files render as an inline player and take no `#` alt text.
-   - Keep the comment concise and never include clipboard secrets, personal data, or credentials in captured screens.
 
-3. **Honest fallback when no simulator/emulator is available**:
-   - Never fabricate or claim UI verification from TypeScript, `npm run verify`, or build checks alone.
-   - If the host cannot boot the target simulator/emulator, keep the PR as a **Draft PR**, mark visual verification as `NOT_RUN` with the exact blocker, and do not mark the issue as ready for merge without visual review.
+   - 在图片路径后用 `#` 添加替代文本。录像附件会以内联播放器显示，路径后直接结束。
+   - 在评论中写明平台和场景。截图和录像禁止包含剪贴板中的秘密、个人信息或凭据。
 
-4. **Clean up temporary media & simulators**:
-   - After `gh pr comment --attach` succeeds, delete temporary `/tmp/unic-*` media files and shut down any simulator/emulator you booted for the run.
+3. **无法启动目标模拟器时，记录阻塞原因。**
+   - 将视觉验收标为 `NOT_RUN`，写明阻塞原因，并保持 PR 为草稿。完成视觉审查后再标为可合并。
+   - TypeScript、`npm run verify` 和构建检查仅作为各自环节的结果。原生视觉验收以模拟器证据为准。
+
+4. **上传成功后，清理本次运行的临时文件。**
+   - 确认 `gh pr comment --attach` 成功后，删除本次运行生成的 `/tmp/unic-*` 临时媒体。
+   - 关闭本次运行启动的模拟器。

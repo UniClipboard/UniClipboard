@@ -4,10 +4,14 @@ Run the baseline mobile-to-Desktop synchronization suite against a booted dispos
 
 ## Requirements
 
-- macOS with Go, Python 3.10+, Maestro 2.10.0, Xcode (`xcrun simctl`), Android SDK (`adb`), and Parallels (`prlctl`).
+- macOS with Go, Python 3.10+, Node.js, Bun, Xcode (`xcrun simctl`), Android SDK (`adb`), and Parallels (`prlctl`).
 - A booted disposable iOS Simulator and a running disposable Android Emulator.
 - A running Parallels Windows 11 ARM64 VM with Parallels Tools, Shared Network, an active interactive desktop session, and `\\Mac\Home` reachable.
 - Release Simulator `.app` and Release Android `.apk` built from the same source snapshot (see [the Expo E2E guide](../../app/expo/e2e/README.md)).
+
+Install the [mobile E2E dependencies](../mobile/README.md) from the repository root
+with `(cd e2e/mobile && bun install --frozen-lockfile)`. Check the runner with
+`node e2e/mobile/run-flow.mjs --version`.
 
 ## Run
 
@@ -40,5 +44,12 @@ python3 e2e/mobile-to-desktop/run.py \
 
 - `manifest.json`: redacted run identity, build mode, deadlines, preflight, per-case verdicts, UIA visibility, hashes, and cleanup status.
 - `cases.csv`: per-case summary table (`ios-text`, `ios-png`, `android-text`, `android-png`).
-- `<pair>-to-windows/`: Maestro logs, mobile screenshots, and Windows Desktop screenshots.
+- `<pair>-to-windows/`: per-step mobile E2E artifacts and Windows Desktop screenshots.
 - `SHA256SUMS`: checksums of all retained public evidence.
+
+The controller passes the ticket and fixture variables to the child process
+through its environment. The `m2d-pair-join.mjs` flow keeps the approval sheet
+open in one session. It expands the full fingerprint and compares the digest
+of all eight groups with the controller over a private Unix socket. It
+rechecks the fingerprint before approval and waits for mutual connection.
+The controller never saves the UI snapshot.

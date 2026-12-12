@@ -177,7 +177,7 @@ func (c *controller) executeIOSLatency(ctx context.Context, lab iosLatencyLab) (
 		return errors.New("iOS simulator suite requires an Apple silicon Mac")
 	}
 	snapshot := filepath.Join(c.private, "source")
-	identity, err := freezeSource(ctx, c.source, snapshot, "e2e/ios-sync-latency", "e2e/mobile-to-desktop/derp")
+	identity, err := freezeSource(ctx, c.source, snapshot, "e2e/ios-sync-latency", "e2e/mobile", "e2e/mobile-to-desktop/derp")
 	if err != nil {
 		return err
 	}
@@ -192,6 +192,9 @@ func (c *controller) executeIOSLatency(ctx context.Context, lab iosLatencyLab) (
 			c.manifest.IOSLatency.Cases = append(c.manifest.IOSLatency.Cases, iosLatencyCase{Case: name, Status: "not_run"})
 		}
 	}
+	if err := c.installIOSLatencyDeps(ctx); err != nil {
+		return err
+	}
 	if err := c.checkIOSLatency(ctx, lab); err != nil {
 		return err
 	}
@@ -201,6 +204,21 @@ func (c *controller) executeIOSLatency(ctx context.Context, lab iosLatencyLab) (
 	return c.runIOSLatency(ctx, lab)
 }
 
+func (c *controller) installIOSLatencyDeps(ctx context.Context) error {
+	for _, name := range []string{"e2e/mobile/package.json", "e2e/mobile/bun.lock"} {
+		if !validIOSChecksum(c.manifest.Source.Files[name]) {
+			return fmt.Errorf("missing frozen dependency input: %s", name)
+		}
+	}
+	dir := filepath.Join(c.snapshot, "e2e", "mobile")
+	installCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	if _, err := command(installCtx, dir, nil, "bun", "install", "--frozen-lockfile", "--ignore-scripts"); err != nil {
+		return errors.New("failed to install locked mobile E2E dependencies in the iOS snapshot")
+	}
+	return nil
+}
+
 func (c *controller) checkIOSLatency(ctx context.Context, lab iosLatencyLab) error {
 	fmt.Println("PROBE iOS simulator sender, receiver and Shell")
 	log, err := os.OpenFile(filepath.Join(c.private, "doctor.log"), os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
@@ -208,7 +226,7 @@ func (c *controller) checkIOSLatency(ctx context.Context, lab iosLatencyLab) err
 		return err
 	}
 	defer func() { _ = log.Close() }()
-	cmd := iosDriver(ctx, c.snapshot, lab, "--doctor")
+	cmd := c.iosDriver(ctx, lab, "--doctor")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, log
 	if err := cmd.Run(); err != nil {
@@ -240,10 +258,11 @@ func (c *controller) checkIOSLatency(ctx context.Context, lab iosLatencyLab) err
 	return c.check("two booted iOS simulators and prebuilt Shell verified")
 }
 
-func iosDriver(ctx context.Context, source string, lab iosLatencyLab, extra ...string) *exec.Cmd {
+func (c *controller) iosDriver(ctx context.Context, lab iosLatencyLab, extra ...string) *exec.Cmd {
 	args := []string{"-B", "e2e/ios-sync-latency/run.py", "--app", lab.App, "--sender", lab.Sender, "--receiver", lab.Receiver}
 	cmd := exec.CommandContext(ctx, "python3", append(args, extra...)...)
-	cmd.Dir = source
+	cmd.Dir = c.snapshot
+	cmd.Env = append(cmd.Environ(), "UNIC_E2E_SOURCE_HEAD="+c.manifest.Source.Head)
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 40 * time.Second
 	return cmd
@@ -260,7 +279,7 @@ func (c *controller) runIOSLatency(ctx context.Context, lab iosLatencyLab) error
 		return err
 	}
 	defer func() { _ = log.Close() }()
-	cmd := iosDriver(ctx, c.snapshot, lab, args...)
+	cmd := c.iosDriver(ctx, lab, args...)
 	cmd.Stdout, cmd.Stderr = log, log
 	fmt.Printf("RUN %d iOS simulator cases\n", len(lab.Cases))
 	runErr := cmd.Run()

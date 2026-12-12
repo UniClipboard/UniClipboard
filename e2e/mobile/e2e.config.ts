@@ -1,61 +1,43 @@
-import { mobile } from '@e2e-dev/mobile';
-import type { E2EConfig, Target } from 'e2e';
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { dirname, resolve } from "node:path";
+import { mobile } from "@e2e-dev/mobile";
+import type { E2EConfig } from "e2e";
+import { shell, clipboard, checkDevice } from "./device.mjs";
 
-const platform = (process.env.E2E_PLATFORM ?? 'ios').toLowerCase();
-const BUNDLE_ID = 'app.uniclipboard.shell';
-
-const iosTarget: Target = {
-  name: 'ios',
-  engine: mobile({
-    platform: 'ios',
-    device: process.env.E2E_IOS_DEVICE ?? 'A1B5F28E-5DB7-41BE-A80A-DFEB6608EDA2',
-  }),
-  app: {
-    bundleId: BUNDLE_ID,
-    appPath:
-      process.env.E2E_IOS_APP ??
-      '/private/tmp/unic-ios-derived/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app',
-  },
-};
-
-const androidTarget: Target = {
-  name: 'android',
-  engine: mobile({
-    platform: 'android',
-    device: process.env.E2E_ANDROID_DEVICE || undefined,
-  }),
-  app: {
-    bundleId: BUNDLE_ID,
-    appPath:
-      process.env.E2E_ANDROID_APP ??
-      '../../app/expo/android/app/build/outputs/apk/debug/app-debug.apk',
-    command: {
-      executable: 'npx',
-      args: ['expo', 'start', '--port', '8081'],
-      cwd: '../../app/expo',
-    },
-    readyUrl: 'http://127.0.0.1:8081/status',
-  },
-};
-
-const targets: Target[] =
-  platform === 'both'
-    ? [iosTarget, androidTarget]
-    : platform === 'android'
-      ? [androidTarget]
-      : [iosTarget];
+const { E2E_PLATFORM: platform, E2E_DEVICE: device, UNIC_FLOW, UNIC_OUTPUT } = process.env;
+if (!device || (platform !== "ios" && platform !== "android")) {
+  throw new Error("Set E2E_PLATFORM and E2E_DEVICE to an isolated device");
+}
+const perf = !!UNIC_FLOW && dirname(UNIC_FLOW) === resolve(import.meta.dirname, "../../app/expo/e2e/perf/flows");
+// The list command only collects test declarations. A run or MCP session must bind a live device.
+const selected = process.argv[2] === "list" ? device : checkDevice(platform, device, perf);
 
 export default {
-  projectId: 'uniclipboard-mobile-e2e',
-  tests: ['./v1-migration.e2e.mjs'],
-  targets,
+  projectId: "uniclipboard-mobile-e2e",
+  tests: [UNIC_FLOW ? "./flow.e2e.mjs" : "./v1-migration.e2e.mjs"],
+  targets: [{
+    name: platform,
+    engine: mobile({ platform, device: selected, session: "unic-" + createHash("sha256").update(device).digest("hex").slice(0, 16) }),
+    app: { bundleId: process.env.UNIC_FIXTURE === "1" ? clipboard : shell },
+  }],
+  secrets: UNIC_FLOW ? {
+    ...(process.env.TICKET ? { TICKET: process.env.TICKET } : {}),
+    ...(process.env.RELAY_URL ? { RELAY_URL: process.env.RELAY_URL } : {}),
+  } : {
+    V1_PASSPHRASE: () => JSON.parse(readFileSync(
+      resolve(import.meta.dirname, "../../internal/v1migration/testdata/v3.json"), "utf8",
+    )).passphrase,
+    WRONG_PASSPHRASE: "wrong-passphrase",
+  },
   workers: 1,
   retries: 0,
-  timeout: 180_000,
-  launchTimeout: 90_000,
+  timeout: 300_000,
+  launchTimeout: 120_000,
   actionTimeout: 20_000,
-  assertionTimeout: 30_000,
-  trace: 'on',
-  reporters: ['list', 'junit', 'markdown'],
-  output: 'results',
+  assertionTimeout: 10_000,
+  trace: "off",
+  video: "off",
+  reporters: ["list", "junit", "markdown"],
+  output: UNIC_OUTPUT || "results",
 } satisfies E2EConfig;

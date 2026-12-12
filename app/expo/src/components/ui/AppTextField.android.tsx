@@ -1,4 +1,5 @@
 import {
+  Host,
   Icon,
   IconButton,
   OutlinedTextField,
@@ -104,48 +105,50 @@ export function AppTextField({
   const filledStyle = useFilledTextFieldStyle();
 
   return (
-    <Field
-      value={nativeValue}
-      onValueChange={handleValueChange}
-      enabled={disabled !== undefined ? !disabled : undefined}
-      singleLine
-      visualTransformation={secure && !secureVisible ? 'password' : undefined}
-      keyboardOptions={{
-        keyboardType: secure ? 'password' : keyboardType,
-        ...(returnKeyType && returnKeyType !== 'default' ? { imeAction: returnKeyType } : {}),
-      }}
-      keyboardActions={onSubmitEditing ? { onDone: onSubmitEditing } : undefined}
-      {...(filled ? { shape: filledStyle.shape } : {})}
-      colors={fieldColors ?? (filled ? filledStyle.colors : undefined)}
-      modifiers={[
-        ...(fullWidth ? [fillMaxWidth()] : []),
-        ...(testID ? [testIDModifier(testID)] : []),
-      ]}
-    >
-      {label ? (
-        <Field.Label>
-          <Text>{label}</Text>
-        </Field.Label>
-      ) : null}
-      {placeholder ? (
-        <Field.Placeholder>
-          <Text>{placeholder}</Text>
-        </Field.Placeholder>
-      ) : null}
-      {secure && secureToggleLabel ? (
-        <Field.TrailingIcon>
-          <IconButton onClick={() => setSecureVisible((visible) => !visible)}>
-            <Icon
-              source={secureVisible ? ICONS.visibilityOff : ICONS.visibility}
-              size={20}
-              tint={colors.onSurfaceVariant}
-              contentDescription={
-                secureVisible ? secureHideLabel ?? secureToggleLabel : secureToggleLabel
-              }
-            />
-          </IconButton>
-        </Field.TrailingIcon>
-      ) : null}
-    </Field>
+    <Host matchContents={{ vertical: true }} style={fullWidth ? { width: '100%' } : undefined}>
+      <Field
+        value={nativeValue}
+        onValueChange={handleValueChange}
+        enabled={disabled !== undefined ? !disabled : undefined}
+        singleLine
+        visualTransformation={secure && !secureVisible ? 'password' : undefined}
+        keyboardOptions={{
+          keyboardType: secure ? 'password' : keyboardType,
+          ...(returnKeyType && returnKeyType !== 'default' ? { imeAction: returnKeyType } : {}),
+        }}
+        keyboardActions={onSubmitEditing ? { onDone: onSubmitEditing } : undefined}
+        {...(filled ? { shape: filledStyle.shape } : {})}
+        colors={fieldColors ?? (filled ? filledStyle.colors : undefined)}
+        modifiers={[
+          ...(fullWidth ? [fillMaxWidth()] : []),
+          ...(testID ? [testIDModifier(testID)] : []),
+        ]}
+      >
+        {label ? (
+          <Field.Label>
+            <Text>{label}</Text>
+          </Field.Label>
+        ) : null}
+        {placeholder ? (
+          <Field.Placeholder>
+            <Text>{placeholder}</Text>
+          </Field.Placeholder>
+        ) : null}
+        {secure && secureToggleLabel ? (
+          <Field.TrailingIcon>
+            <IconButton onClick={() => setSecureVisible((visible) => !visible)}>
+              <Icon
+                source={secureVisible ? ICONS.visibilityOff : ICONS.visibility}
+                size={20}
+                tint={colors.onSurfaceVariant}
+                contentDescription={
+                  secureVisible ? secureHideLabel ?? secureToggleLabel : secureToggleLabel
+                }
+              />
+            </IconButton>
+          </Field.TrailingIcon>
+        ) : null}
+      </Field>
+    </Host>
   );
 }

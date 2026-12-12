@@ -1,9 +1,12 @@
-import { execFile } from "node:child_process";
+import { androidExitRecord, androidFixtureAccess, failureDeviceStatus } from "../../../e2e/mobile/device.mjs";
+import { readBuildSource, sourceIdentity } from "../../../e2e/mobile/source.mjs";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -11,27 +14,26 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
 const args = process.argv.slice(2);
 if (args.includes("--help")) {
   console.log(
-    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|live|migration]",
+    "node e2e/run.mjs --platform ios|android --device SIMULATOR_ID --app /absolute/path/to/App.app|app.apk [--suite shell|account|transfer-demo|live|migration|v1|native] [--flow shell|search|selection] [--record-video] [--build-source FILE]",
   );
   process.exit(0);
 }
-const options = {};
-for (let index = 0; index < args.length; index += 2) {
-  if (
-    !["--platform", "--device", "--app", "--suite"].includes(args[index]) ||
-    !args[index + 1]
-  )
-    throw new Error("Use --help for arguments");
-  options[args[index].slice(2)] = args[index + 1];
-}
+const { values: options } = parseArgs({ args, options: {
+  platform: { type: "string" }, device: { type: "string" }, app: { type: "string" },
+  suite: { type: "string" }, flow: { type: "string" }, "build-source": { type: "string" },
+  "record-video": { type: "boolean" },
+}});
 if (
   !["ios", "android"].includes(options.platform) ||
   !options.device ||
@@ -42,48 +44,55 @@ if (
   );
 const appId = "app.uniclipboard.shell";
 const suite = options.suite ?? "shell";
-if (!["shell", "account", "live", "migration"].includes(suite)) throw new Error("Unknown E2E suite");
+const shellFlows = ["shell", "search", "selection"];
+if (!["shell", "account", "transfer-demo", "live", "migration", "v1", "native"].includes(suite)) throw new Error("Unknown E2E suite");
+if (suite === "transfer-demo" && options.platform !== "ios") throw new Error("Transfer demo requires iOS");
+if (options.flow !== undefined && (suite !== "shell" || !shellFlows.includes(options.flow))) {
+  throw new Error("Select shell, search or selection with --suite shell");
+}
+if (options["record-video"] && !["shell", "account", "transfer-demo"].includes(suite)) {
+  throw new Error("Select the shell, account or transfer-demo suite for continuous recording");
+}
+const suites = suite === "native" ? ["live", "v1", "migration"] : [suite];
 const output = join(
   root,
   "e2e/results",
   `${new Date().toISOString().replaceAll(/[:.]/g, "-")}-${options.platform}-${process.pid}`,
 );
-mkdirSync(output, { recursive: true });
+mkdirSync(output, { recursive: true, mode: 0o700 });
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "unic-mobile-")));
 const receipt = {
   kind: "native-ui-e2e",
   platform: options.platform,
-  device: options.device,
   appId,
   suite,
+  startedAt: new Date().toISOString(),
   status: "failed",
   stages: [],
 };
+let previousExit;
+// Only publish messages constructed here. Host errors may contain paths or raw device output.
+class SuiteError extends Error {}
+
 function command(program, argv, stage, extraEnv = {}) {
+  const started = performance.now();
   return new Promise((resolveCommand, rejectCommand) => {
     const child = execFile(program, argv, {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 20 * 1024 * 1024,
       timeout: 15 * 60 * 1000,
-      env: {
-        ...process.env,
-        MAESTRO_CLI_NO_ANALYTICS: "1",
-        MAESTRO_CLI_DISABLE_UPDATE_CHECK: "1",
-        ...extraEnv,
-      },
-    }, (error, stdout, stderr) => {
-      try {
-        writeFileSync(join(output, `${stage}.log`), stdout + stderr);
-        receipt.stages.push({
-          name: stage,
-          exitCode: error ? (typeof error.code === "number" ? error.code : null) : 0,
-          error: error?.message,
-        });
-        if (error) rejectCommand(new Error(`${stage} failed`));
-        else resolveCommand(stdout.trim());
-      } catch (logError) {
-        rejectCommand(logError);
-      }
+      env: { ...process.env, ...extraEnv },
+    }, (error, stdout) => {
+      // Host tools may echo profile paths, launch arguments or clipboard data.
+      receipt.stages.push({
+        name: stage,
+        durationMs: Math.round(performance.now() - started),
+        exitCode: error ? (typeof error.code === "number" ? error.code : null) : 0,
+        error: error?.signal ?? error?.code,
+      });
+      if (error) rejectCommand(new SuiteError(`${stage} failed`));
+      else resolveCommand(stdout.trim());
     });
     child.stdin.on("error", () => {});
     child.stdin.end();
@@ -91,7 +100,7 @@ function command(program, argv, stage, extraEnv = {}) {
 }
 async function installIOSClipboardFixture() {
   const source = join(root, "e2e/fixtures/ios-clipboard");
-  const bundle = join(output, "ClipboardFixture.app");
+  const bundle = join(scratch, "ClipboardFixture.app");
   mkdirSync(bundle);
   copyFileSync(join(source, "Info.plist"), join(bundle, "Info.plist"));
   const sdk = await command(
@@ -126,6 +135,8 @@ function treeHash(path) {
   );
 }
 try {
+  receipt.testSource = sourceIdentity();
+  receipt.buildSource = options["build-source"] ? readBuildSource(options["build-source"]) : null;
   const artifact = realpathSync(options.app);
   receipt.artifact = {
     fileName: artifact.split("/").at(-1),
@@ -134,35 +145,36 @@ try {
   receipt.packageLockSha256 = hash(
     readFileSync(join(root, "package-lock.json")),
   );
-  const maestro = process.env.MAESTRO_BIN ?? "maestro";
-  receipt.maestro = await command(maestro, ["--version"], "maestro-version");
+  receipt.e2eLockSha256 = hash(readFileSync(join(dirname(flowRunner), "bun.lock")));
+  receipt.e2e = await command(process.execPath, [flowRunner, "--version"], "e2e-version");
   if (options.platform === "ios") {
     if (!artifact.endsWith(".app"))
-      throw new Error("Expected a Simulator .app");
+      throw new SuiteError("Expected a Simulator .app");
     const devices = JSON.parse(
       await command("xcrun", ["simctl", "list", "devices", "--json"], "device-list"),
     );
     const runtime = Object.keys(devices.devices).find((key) =>
-      devices.devices[key].some((item) => item.udid === options.device && item.state === "Booted"),
+      key.includes(".iOS-") && devices.devices[key].some((item) => item.udid === options.device && item.state === "Booted"),
     );
     if (!runtime)
-      throw new Error("Select an already booted iOS Simulator");
+      throw new SuiteError("Select an already booted iOS Simulator");
+    receipt.deviceSha256 = hash(options.device);
     const actual = await command(
       "/usr/libexec/PlistBuddy",
       ["-c", "Print :CFBundleIdentifier", join(artifact, "Info.plist")],
       "artifact-id",
     );
     if (actual !== appId)
-      throw new Error("Artifact is not the isolated UI shell");
+      throw new SuiteError("Artifact is not the isolated UI shell");
     await command(
       "xcrun",
       ["simctl", "install", options.device, artifact],
       "install",
     );
-    if (suite === "live" || suite === "migration") await installIOSClipboardFixture();
+    if (suites.some(name => ["live", "migration", "v1"].includes(name))) await installIOSClipboardFixture();
   } else {
-    if (!artifact.endsWith(".apk") || !options.device.startsWith("emulator-"))
-      throw new Error(
+    if (!artifact.endsWith(".apk") || !/^emulator-\d+$/.test(options.device))
+      throw new SuiteError(
         "Expected an APK and an explicit Android emulator serial",
       );
     const actual = await command(
@@ -171,7 +183,7 @@ try {
       "artifact-id",
     );
     if (actual !== appId)
-      throw new Error("Artifact is not the isolated UI shell");
+      throw new SuiteError("Artifact is not the isolated UI shell");
     if (
       await command(
         "adb",
@@ -179,43 +191,83 @@ try {
         "emulator-check",
       ) !== "1"
     )
-      throw new Error("Physical devices are excluded");
-    await command(
-      "adb",
-      ["-s", options.device, "install", "-r", "--no-streaming", artifact],
-      "install",
-    );
+      throw new SuiteError("Physical devices are excluded");
+    if (await command(
+      "adb", ["-s", options.device, "shell", "getprop", "sys.boot_completed"], "boot-check",
+    ) !== "1") throw new SuiteError("Select an already booted Android emulator");
+    receipt.deviceSha256 = hash(options.device);
+    previousExit = androidExitRecord(options.device);
+    // Suites share the same Release APK. Reuse only a byte-identical, single APK.
+    const adb = ["-s", options.device];
+    async function installedHash(stage) {
+      const apk = await command("adb", [...adb, "shell", "pm", "path", appId], stage + "-path");
+      if (!/^package:\/data\/app\/[^\s]+\/base\.apk$/.test(apk)) return null;
+      const digest = await command("adb", [
+        ...adb, "shell", "sha256sum", apk.slice("package:".length),
+      ], stage + "-digest");
+      return digest.split(/\s/)[0];
+    }
+    let installed = await installedHash("installed").catch(() => null);
+    if (installed !== receipt.artifact.sha256) {
+      await command("adb", [...adb, "install", "-r", "--no-streaming", artifact], "install");
+      installed = await installedHash("verify-install");
+    }
+    if (installed !== receipt.artifact.sha256) throw new SuiteError("Installed APK checksum mismatch");
+    receipt.installedSha256 = installed;
   }
-  async function runMaestroFlow(name, stageName = name) {
-    const flow = join(root, "e2e/flows", `${name}.yaml`);
+  async function runFlow(name, stageName = name, env = {}) {
+    const flow = name === "v1-migration" ? join(dirname(flowRunner), "v1-migration.e2e.mjs") : join(root, "e2e/flows", `${name}.mjs`);
+    const flowOutput = join(output, stageName);
+    const flowSha256 = hash(readFileSync(flow));
     receipt.stages.push({
       name: `${stageName}-flow`,
-      sha256: hash(readFileSync(flow)),
+      sha256: flowSha256,
+      output: relative(output, flowOutput),
     });
     await command(
-      maestro,
+      process.execPath,
       [
-        "--device",
-        options.device,
-        "test",
-        "-e",
-        `APP_ID=${appId}`,
-        flow,
-        "--format",
-        "junit",
-        "--output",
-        join(output, `${stageName}.xml`),
-        "--test-output-dir",
-        join(output, stageName),
+        flowRunner,
+        "--platform", options.platform,
+        "--device", options.device,
+        "--flow", flow,
+        "--output", flowOutput,
+        ...(options["record-video"] ? ["--record-video"] : []),
       ],
       stageName,
-      options.platform === "ios"
-        ? {
-            MAESTRO_DRIVER_STARTUP_TIMEOUT:
-              process.env.MAESTRO_DRIVER_STARTUP_TIMEOUT ?? "240000",
-          }
-        : {},
+      { APP_ID: appId, ...env },
     );
+    for (const file of ["receipt.json", "junit.xml"]) {
+      const evidence = statSync(join(flowOutput, file), { throwIfNoEntry: false });
+      if (!evidence?.isFile() || !evidence.size) throw new SuiteError(`${stageName}: missing or empty ${file}`);
+    }
+    const flowReceipt = JSON.parse(readFileSync(join(flowOutput, "receipt.json"), "utf8"));
+    if (flowReceipt.status !== "PASS" || flowReceipt.sha256 !== flowSha256 ||
+        flowReceipt.source !== receipt.testSource.commit ||
+        flowReceipt.worktreeSha256 !== receipt.testSource.worktreeSha256) {
+      throw new SuiteError(`${stageName}: flow evidence does not match the suite inputs`);
+    }
+  }
+
+  // Closing a driver session can terminate the shell. Repair the source while
+  // the same test is paused on the partial result, before it taps Retry.
+  async function repairPartial(stage, repair) {
+    const ready = join(scratch, "partial");
+    const done = join(scratch, "repaired");
+    const running = runFlow("migration-wait-partial", stage, { UNIC_REPAIR_DIR: scratch });
+    try {
+      while (!statSync(ready, { throwIfNoEntry: false })) {
+        if (await Promise.race([running.then(() => true), delay(200, false)]))
+          throw new SuiteError("Migration ended before the repair checkpoint");
+      }
+      await repair();
+      writeFileSync(done, "ready");
+    } catch (error) {
+      writeFileSync(done, "failed");
+      await running.catch(() => {});
+      throw error;
+    }
+    await running;
   }
 
   async function querySQLiteCount(dbPath, sql, stageName) {
@@ -223,312 +275,247 @@ try {
     return Number.parseInt(out.trim(), 10);
   }
 
-  if (suite === "migration") {
-    const generator = join(root, "e2e/fixtures/legacy-mobile/generate.py");
-    receipt.fixtureGeneratorSha256 = hash(readFileSync(generator));
-    const fixtureDir = join(output, "legacy-fixtures");
-    const manifest = JSON.parse(
-      await command("python3", [generator, "--out", fixtureDir], "generate-legacy-fixtures"),
-    );
-    receipt.legacyFixtureManifest = manifest;
-
-    if (options.platform === "ios") {
-      // Scenario A: iOS App Group layout (Databases/uniclipboard.db + extensionless payloads/).
-      const agTarget = join(output, "ios-app-group-target");
-      mkdirSync(agTarget, { recursive: true });
-      await command("xcrun", ["simctl", "terminate", options.device, appId], "ios-ag-terminate").catch(() => {});
-      await runMaestroFlow("migration-clear-clipboard");
-      await command("xcrun", ["simctl", "launch", options.device, appId], "ios-ag-launch", {
-        SIMCTL_CHILD_UNIC_MOBILE_DATA_DIR: agTarget,
-        SIMCTL_CHILD_UNIC_MOBILE_LEGACY_DB: manifest.ios_app_group.db_path,
-        SIMCTL_CHILD_UNIC_MOBILE_LEGACY_ATTACHMENTS: manifest.ios_app_group.payloads_dir,
-      });
-      await runMaestroFlow("migration-done-enter", "ios-app-group-done-enter");
-      const agCount = await querySQLiteCount(
-        join(agTarget, "unic.db"),
-        "SELECT count(*) FROM clip_items;",
-        "ios-ag-verify-count",
+  for (const suite of suites) {
+    if (suite === "v1") {
+      await runFlow("v1-migration");
+    } else if (suite === "migration") {
+      const generator = join(root, "e2e/fixtures/legacy-mobile/generate.py");
+      receipt.fixtureGeneratorSha256 = hash(readFileSync(generator));
+      const fixtureDir = join(scratch, "legacy-fixtures");
+      const manifest = JSON.parse(
+        await command("python3", [generator, "--out", fixtureDir], "generate-legacy-fixtures"),
       );
-      if (agCount !== manifest.ios_app_group.active_rows) {
-        throw new Error(`iOS App Group migrated count=${agCount}, expected ${manifest.ios_app_group.active_rows}`);
-      }
-      const agSourceHash = hash(readFileSync(manifest.ios_app_group.db_path));
-      if (agSourceHash !== manifest.ios_app_group.db_sha256) {
-        throw new Error("iOS App Group source uniclipboard.db was modified");
-      }
-      const agMarker = JSON.parse(readFileSync(join(agTarget, "mobile-setup.json"), "utf8"));
-      if (!agMarker.complete || agMarker.source_kind !== "mobile_sqlite") {
-        throw new Error(`Unexpected iOS App Group setup marker: ${JSON.stringify(agMarker)}`);
+      receipt.legacyFixtureManifest = {};
+      for (const key of ["ios_app_group", "ios_sandbox", "android"]) {
+        const { db_sha256, active_rows, initial_recoverable } = manifest[key];
+        receipt.legacyFixtureManifest[key] = { db_sha256, active_rows, initial_recoverable };
       }
 
-      // Scenario B: Zero-override iOS Sandbox default path (Documents/SQLite + Documents/clipboards + Library/Caches/temp_files).
-      await command("xcrun", ["simctl", "terminate", options.device, appId], "ios-sb-terminate").catch(() => {});
-      await command("xcrun", ["simctl", "uninstall", options.device, appId], "ios-sb-uninstall").catch(() => {});
-      await command("xcrun", ["simctl", "install", options.device, artifact], "ios-sb-reinstall");
-      const container = await command("xcrun", ["simctl", "get_app_container", options.device, appId, "data"], "ios-sb-container");
-      const groupContainer = await command(
-        "xcrun",
-        ["simctl", "get_app_container", options.device, appId, `group.${appId}.incoming-share`],
-        "ios-sb-group-container",
-      ).catch(() => container);
-      const sbTarget = join(groupContainer, "Library/Application Support/unic-v2");
-      rmSync(sbTarget, { recursive: true, force: true });
-      cpSync(join(fixtureDir, "ios-sandbox/Documents/SQLite"), join(container, "Documents/SQLite"), { recursive: true });
-      cpSync(join(fixtureDir, "ios-sandbox/Documents/clipboards"), join(container, "Documents/clipboards"), { recursive: true });
-      mkdirSync(join(container, "Library/Caches"), { recursive: true });
-      cpSync(join(fixtureDir, "ios-sandbox/Library/Caches/temp_files"), join(container, "Library/Caches/temp_files"), { recursive: true });
-
-      await command("xcrun", ["simctl", "launch", options.device, appId], "ios-sb-launch");
-      await runMaestroFlow("migration-wait-partial", "ios-sb-wait-partial");
-
-      const sbPartialCount = await querySQLiteCount(
-        join(sbTarget, "unic.db"),
-        "SELECT count(*) FROM clip_items;",
-        "ios-sb-verify-partial-count",
-      );
-      if (sbPartialCount !== manifest.ios_sandbox.initial_recoverable) {
-        throw new Error(`iOS sandbox partial count=${sbPartialCount}, expected ${manifest.ios_sandbox.initial_recoverable}`);
-      }
-      const sbSourceHash = hash(readFileSync(join(container, "Documents/SQLite/uniclipboard.db")));
-      if (sbSourceHash !== manifest.ios_sandbox.db_sha256) {
-        throw new Error("iOS sandbox source uniclipboard.db was modified");
-      }
-
-      // Restore missing attachment and verify retry -> complete -> enter history.
-      const repairDir = join(container, "Documents/clipboards/history/File-sb-missing-3");
-      mkdirSync(repairDir, { recursive: true });
-      copyFileSync(join(fixtureDir, "ios-sandbox/repair/missing.txt"), join(repairDir, "missing.txt"));
-      await runMaestroFlow("migration-partial-repair", "ios-sb-partial-repair");
-
-      const sbFinalCount = await querySQLiteCount(
-        join(sbTarget, "unic.db"),
-        "SELECT count(*) FROM clip_items;",
-        "ios-sb-verify-final-count",
-      );
-      if (sbFinalCount !== manifest.ios_sandbox.active_rows) {
-        throw new Error(`iOS sandbox final count=${sbFinalCount}, expected ${manifest.ios_sandbox.active_rows}`);
-      }
-      const sbMarker = JSON.parse(readFileSync(join(sbTarget, "mobile-setup.json"), "utf8"));
-      if (!sbMarker.complete || sbMarker.source_kind !== "mobile_sqlite") {
-        throw new Error(`Unexpected iOS sandbox setup marker: ${JSON.stringify(sbMarker)}`);
-      }
-
-      // Cold restart must bypass Setup and preserve migrated history.
-      await command("xcrun", ["simctl", "terminate", options.device, appId], "ios-sb-stop-for-restart");
-      await command("xcrun", ["simctl", "launch", options.device, appId], "ios-sb-relaunch");
-      await runMaestroFlow("migration-restart-bypass", "ios-sb-restart-bypass");
-    } else {
-      const shell = ["-s", options.device, "shell"];
-      const cleared = await command("adb", [...shell, "pm", "clear", appId], "android-mig-clear");
-      if (cleared !== "Success") throw new Error("Android Emulator could not clear the test profile");
-
-      let debuggable = false;
-      try {
-        await command("adb", [...shell, "run-as", appId, "true"], "android-check-debuggable");
-        debuggable = true;
-      } catch {
-        debuggable = false;
-      }
-      receipt.androidStagingMode = debuggable ? "run-as-sandbox" : "external-files-intent";
-
-      const remoteExtBase = `/sdcard/Android/data/${appId}/files/legacy-migration-fixture`;
-      const androidFixtureDir = join(fixtureDir, "android");
-      let launchArgs;
-      let sourceDBHashCmd;
-
-      if (debuggable) {
-        const tarPath = join(output, "android-legacy.tar");
-        await command("tar", ["-C", androidFixtureDir, "-cf", tarPath, "SQLite", "clipboards", "temp_files"], "android-pack-fixture", {
-          COPYFILE_DISABLE: "1",
+      if (options.platform === "ios") {
+        // Scenario A: iOS App Group layout (Databases/uniclipboard.db + extensionless payloads/).
+        const agTarget = join(scratch, "ios-app-group-target");
+        mkdirSync(agTarget, { recursive: true });
+        await command("xcrun", ["simctl", "terminate", options.device, appId], "ios-ag-terminate").catch(() => {});
+        await runFlow("migration-clear-clipboard");
+        await command("xcrun", ["simctl", "launch", options.device, appId], "ios-ag-launch", {
+          SIMCTL_CHILD_UNIC_MOBILE_DATA_DIR: agTarget,
+          SIMCTL_CHILD_UNIC_MOBILE_LEGACY_DB: manifest.ios_app_group.db_path,
+          SIMCTL_CHILD_UNIC_MOBILE_LEGACY_ATTACHMENTS: manifest.ios_app_group.payloads_dir,
         });
-        await command("adb", ["-s", options.device, "push", tarPath, "/data/local/tmp/unic_e2e_legacy.tar"], "android-push-fixture");
-        await command(
-          "adb",
-          [...shell, `run-as ${appId} sh -c 'mkdir -p files cache && tar -xf /data/local/tmp/unic_e2e_legacy.tar -C files && mv files/temp_files cache/temp_files'`],
-          "android-extract-fixture",
+        await runFlow("migration-done-enter", "ios-app-group-done-enter");
+        const agCount = await querySQLiteCount(
+          join(agTarget, "unic.db"),
+          "SELECT count(*) FROM clip_items;",
+          "ios-ag-verify-count",
         );
-        await command("adb", [...shell, "rm", "-f", "/data/local/tmp/unic_e2e_legacy.tar"], "android-clean-tmp-tar");
-        launchArgs = [...shell, "am", "start", "-W", "-n", `${appId}/.MainActivity`];
-        sourceDBHashCmd = [...shell, `run-as ${appId} sha256sum files/SQLite/uniclipboard.db`];
-      } else {
-        // Initialize the app-private external files dir under the app's own UID before staging fixtures.
-        const initLaunch = await command("adb", [...shell, "am", "start", "-W", "-n", `${appId}/.MainActivity`], "android-init-ext-dir");
-        if (!/^Status: ok$/m.test(initLaunch)) throw new Error("Android Emulator could not initialize app external dir");
-        for (let i = 0; i < 20; i++) {
-          try {
-            await command("adb", [...shell, `test -d /sdcard/Android/data/${appId}/files`], `android-wait-ext-dir-${i}`);
-            break;
-          } catch {
-            await new Promise((r) => setTimeout(r, 500));
-          }
+        if (agCount !== manifest.ios_app_group.active_rows) {
+          throw new SuiteError(`iOS App Group migrated count=${agCount}, expected ${manifest.ios_app_group.active_rows}`);
         }
-        await command("adb", [...shell, "am", "force-stop", appId], "android-stop-after-ext-init");
-
-        const tarPath = join(output, "android-legacy.tar");
-        await command("tar", ["-C", androidFixtureDir, "-cf", tarPath, "SQLite", "clipboards", "temp_files"], "android-pack-fixture", {
-          COPYFILE_DISABLE: "1",
-        });
-        await command("adb", [...shell, "rm", "-rf", remoteExtBase], "android-clean-ext-dir").catch(() => {});
-        await command("adb", [...shell, "mkdir", "-p", remoteExtBase], "android-mkdir-ext-dir");
-        await command("adb", ["-s", options.device, "push", tarPath, "/data/local/tmp/unic_e2e_legacy.tar"], "android-push-fixture");
-        await command(
-          "adb",
-          [...shell, `tar --no-same-owner -xf /data/local/tmp/unic_e2e_legacy.tar -C ${remoteExtBase} && rm -f /data/local/tmp/unic_e2e_legacy.tar`],
-          "android-extract-ext-fixture",
-        );
-        launchArgs = [
-          ...shell,
-          "am", "start", "-W", "-n", `${appId}/.MainActivity`,
-          "--es", "UNIC_MOBILE_LEGACY_DB", `${remoteExtBase}/SQLite/uniclipboard.db`,
-          "--es", "UNIC_MOBILE_LEGACY_ATTACHMENTS", `${remoteExtBase}/clipboards:${remoteExtBase}/temp_files`,
-        ];
-        sourceDBHashCmd = [...shell, "sha256sum", `${remoteExtBase}/SQLite/uniclipboard.db`];
-      }
-
-      try {
-        const launch = await command("adb", launchArgs, "android-mig-launch");
-        if (!/^Status: ok$/m.test(launch)) throw new Error("Android Emulator could not launch migration test");
-
-        await runMaestroFlow("migration-wait-partial", "android-wait-partial");
-
-        const dbHashOut = await command("adb", sourceDBHashCmd, "android-check-source-sha");
-        const observedHash = dbHashOut.trim().split(/\s+/)[0];
-        if (observedHash !== manifest.android.db_sha256) {
-          throw new Error(`Android source uniclipboard.db modified: got ${observedHash}, want ${manifest.android.db_sha256}`);
+        const agSourceHash = hash(readFileSync(manifest.ios_app_group.db_path));
+        if (agSourceHash !== manifest.ios_app_group.db_sha256) {
+          throw new SuiteError("iOS App Group source uniclipboard.db was modified");
+        }
+        const agMarker = JSON.parse(readFileSync(join(agTarget, "mobile-setup.json"), "utf8"));
+        if (!agMarker.complete || agMarker.source_kind !== "mobile_sqlite") {
+          throw new SuiteError("Unexpected iOS App Group setup marker");
         }
 
-        // Restore missing attachment and tap retry -> complete -> enter history.
-        const repairSrc = join(androidFixtureDir, "repair/deferred.txt");
-        if (debuggable) {
-          await command("adb", ["-s", options.device, "push", repairSrc, "/data/local/tmp/unic_e2e_deferred.txt"], "android-push-repair");
-          await command(
-            "adb",
-            [...shell, `run-as ${appId} sh -c 'mkdir -p files/clipboards/history/File-android-missing-7 && cp /data/local/tmp/unic_e2e_deferred.txt files/clipboards/history/File-android-missing-7/deferred.txt'`],
-            "android-stage-repair",
-          );
-          await command("adb", [...shell, "rm", "-f", "/data/local/tmp/unic_e2e_deferred.txt"], "android-clean-repair-tmp");
-        } else {
-          await command("adb", ["-s", options.device, "push", repairSrc, "/data/local/tmp/unic_e2e_deferred.txt"], "android-push-repair");
-          await command(
-            "adb",
-            [...shell, `mkdir -p ${remoteExtBase}/clipboards/history/File-android-missing-7 && cp /data/local/tmp/unic_e2e_deferred.txt ${remoteExtBase}/clipboards/history/File-android-missing-7/deferred.txt && rm -f /data/local/tmp/unic_e2e_deferred.txt`],
-            "android-stage-ext-repair",
-          );
-        }
-
-        await runMaestroFlow("migration-partial-repair", "android-partial-repair");
-
-        if (debuggable) {
-          const readbackDB = join(output, "android-unic-readback.db");
-          const dbRaw = await new Promise((res, rej) => {
-            execFile("adb", [...shell, `run-as ${appId} cat files/unic-v2/unic.db`], { encoding: "buffer", maxBuffer: 50 * 1024 * 1024 }, (err, out) => {
-              if (err) rej(err);
-              else res(out);
-            });
-          });
-          writeFileSync(readbackDB, dbRaw);
-          const count = await querySQLiteCount(readbackDB, "SELECT count(*) FROM clip_items;", "android-verify-final-count");
-          if (count !== manifest.android.active_rows) {
-            throw new Error(`Android final count=${count}, expected ${manifest.android.active_rows}`);
-          }
-        }
-
-        // Force-stop and cold relaunch with NO extras -> Setup must be bypassed and history preserved.
-        await command("adb", [...shell, "am", "force-stop", appId], "android-mig-stop");
-        const relaunch = await command("adb", [...shell, "am", "start", "-W", "-n", `${appId}/.MainActivity`], "android-mig-relaunch");
-        if (!/^Status: ok$/m.test(relaunch)) throw new Error("Android Emulator could not relaunch after migration");
-        await runMaestroFlow("migration-restart-bypass", "android-restart-bypass");
-      } finally {
-        if (!debuggable) {
-          await command("adb", [...shell, "rm", "-rf", remoteExtBase], "android-cleanup-ext-dir").catch(() => {});
-        }
-      }
-    }
-  } else if (suite === "account") {
-    await runMaestroFlow("account-deletion-disclosure");
-  } else {
-    const flows = suite === "live" ? ["live-setup", "live-history", "live-devices-settings"] : ["shell", "search", "selection"];
-    if (suite === "live" && options.platform === "android") {
-      flows.splice(2, 0, "live-history-delete", "live-history-batch-delete");
-    }
-    for (const name of flows) {
-      if (options.platform === "ios" && name === "live-setup") {
+        // Scenario B: Zero-override iOS Sandbox default path (Documents/SQLite + Documents/clipboards + Library/Caches/temp_files).
+        await command("xcrun", ["simctl", "terminate", options.device, appId], "ios-sb-terminate").catch(() => {});
+        await command("xcrun", ["simctl", "uninstall", options.device, appId], "ios-sb-uninstall").catch(() => {});
+        await command("xcrun", ["simctl", "install", options.device, artifact], "ios-sb-reinstall");
+        const container = await command("xcrun", ["simctl", "get_app_container", options.device, appId, "data"], "ios-sb-container");
         const groupContainer = await command(
           "xcrun",
           ["simctl", "get_app_container", options.device, appId, `group.${appId}.incoming-share`],
-          "ios-live-group-container",
-        ).catch(() => "");
-        if (groupContainer) {
-          rmSync(join(groupContainer, "Library/Application Support/unic-v2"), {
-            recursive: true,
-            force: true,
-          });
-          rmSync(join(groupContainer, "keyboard-bridge"), {
-            recursive: true,
-            force: true,
-          });
-        }
-      }
-      if (options.platform === "android" && (name === "live-setup" || name === "live-devices-settings")) {
-        const shell = ["-s", options.device, "shell"];
-        if (name === "live-setup") {
-          const cleared = await command("adb", [...shell, "pm", "clear", appId], "clear-profile");
-          if (cleared !== "Success") throw new Error("Android Emulator could not clear the test profile");
-        } else {
-          await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
-        }
-        const launch = await command("adb", [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"], name + "-launch");
-        if (!/^Status: ok$/m.test(launch)) throw new Error("Android Emulator could not start the test app");
-      }
-      if (options.platform === "android" && (name === "live-history" || name === "live-history-batch-delete")) {
-        const text = name === "live-history" ? "Unic Mobile E2E" : "Unic Mobile Delete E2E";
-        await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' -n ${appId}/.MainActivity`], `${name}-seed-share-intent`);
-      }
-      if (name === "live-history-delete") {
-        const adb = ["-s", options.device];
-        const media = "content://media/external/images/media";
-        const fixture = join(root, "e2e/fixtures/history-delete.png");
-        const fileName = `unic-history-delete-${process.pid}.png`;
-        const remote = `/sdcard/Download/${fileName}`;
-        receipt.historyImageFixtureSha256 = treeHash(fixture);
-        await command("adb", [...adb, "push", fixture, remote], "push-history-image");
-        try {
-          await command("adb", [
-            ...adb, "shell", "am", "broadcast", "-a",
-            "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${remote}`,
-          ], "scan-history-image");
-          let imageId;
-          for (let attempt = 1; attempt <= 5 && !imageId; attempt++) {
-            const rows = await command("adb", [
-              ...adb, "shell", "content", "query", "--uri", media, "--projection", "_id:_display_name",
-            ], `lookup-history-image-${attempt}`);
-            imageId = rows.split("\n")
-              .find((row) => row.endsWith(`_display_name=${fileName}`))
-              ?.match(/_id=(\d+),/)?.[1];
-            if (!imageId) await delay(500);
+          "ios-sb-group-container",
+        ).catch(() => container);
+        const sbTarget = join(groupContainer, "Library/Application Support/unic-v2");
+        rmSync(sbTarget, { recursive: true, force: true });
+        cpSync(join(fixtureDir, "ios-sandbox/Documents/SQLite"), join(container, "Documents/SQLite"), { recursive: true });
+        cpSync(join(fixtureDir, "ios-sandbox/Documents/clipboards"), join(container, "Documents/clipboards"), { recursive: true });
+        mkdirSync(join(container, "Library/Caches"), { recursive: true });
+        cpSync(join(fixtureDir, "ios-sandbox/Library/Caches/temp_files"), join(container, "Library/Caches/temp_files"), { recursive: true });
+
+        await command("xcrun", ["simctl", "launch", options.device, appId], "ios-sb-launch");
+        await repairPartial("ios-sb-partial-repair", async () => {
+          const sbPartialCount = await querySQLiteCount(
+            join(sbTarget, "unic.db"),
+            "SELECT count(*) FROM clip_items;",
+            "ios-sb-verify-partial-count",
+          );
+          if (sbPartialCount !== manifest.ios_sandbox.initial_recoverable) {
+            throw new SuiteError(`iOS sandbox partial count=${sbPartialCount}, expected ${manifest.ios_sandbox.initial_recoverable}`);
           }
-          if (!imageId) throw new Error("Android Emulator could not index the history image fixture");
-          const uri = `${media}/${imageId}`;
-          const launch = await command("adb", [
-            ...adb, "shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "image/png",
-            "--grant-read-uri-permission", "-d", uri, "--eu", "android.intent.extra.STREAM", uri,
-            "-n", `${appId}/.MainActivity`,
-          ], "seed-image-share-intent");
-          if (!/^Status: ok$/m.test(launch)) throw new Error("Android Emulator could not share the history image fixture");
-          await runMaestroFlow(name);
-        } finally {
-          await command("adb", [...adb, "shell", "rm", "-f", remote], "remove-history-image").catch(() => {});
+          const sbSourceHash = hash(readFileSync(join(container, "Documents/SQLite/uniclipboard.db")));
+          if (sbSourceHash !== manifest.ios_sandbox.db_sha256) {
+            throw new SuiteError("iOS sandbox source uniclipboard.db was modified");
+          }
+
+          // Restore missing attachment and verify retry -> complete -> enter history.
+          const repairDir = join(container, "Documents/clipboards/history/File-sb-missing-3");
+          mkdirSync(repairDir, { recursive: true });
+          copyFileSync(join(fixtureDir, "ios-sandbox/repair/missing.txt"), join(repairDir, "missing.txt"));
+        });
+
+        const sbFinalCount = await querySQLiteCount(
+          join(sbTarget, "unic.db"),
+          "SELECT count(*) FROM clip_items;",
+          "ios-sb-verify-final-count",
+        );
+        if (sbFinalCount !== manifest.ios_sandbox.active_rows) {
+          throw new SuiteError(`iOS sandbox final count=${sbFinalCount}, expected ${manifest.ios_sandbox.active_rows}`);
         }
+        const sbMarker = JSON.parse(readFileSync(join(sbTarget, "mobile-setup.json"), "utf8"));
+        if (!sbMarker.complete || sbMarker.source_kind !== "mobile_sqlite") {
+          throw new SuiteError("Unexpected iOS sandbox setup marker");
+        }
+
+        // Cold restart must bypass Setup and preserve migrated history.
+        await command("xcrun", ["simctl", "terminate", options.device, appId], "ios-sb-stop-for-restart").catch(() => {});
+        await command("xcrun", ["simctl", "launch", options.device, appId], "ios-sb-relaunch");
+        await runFlow("migration-restart-bypass", "ios-sb-restart-bypass");
       } else {
-        await runMaestroFlow(name);
+        const shell = ["-s", options.device, "shell"];
+        const cleared = await command("adb", [...shell, "pm", "clear", appId], "android-mig-clear");
+        if (cleared !== "Success") throw new SuiteError("Android Emulator could not clear the test profile");
+
+        const asApp = androidFixtureAccess(options.device);
+        receipt.androidStagingMode = "private-sandbox";
+        const base = `/data/data/${appId}`;
+        const files = `${base}/files`;
+        const target = `${files}/unic-v2`;
+        const source = `${files}/SQLite/uniclipboard.db`;
+        const androidFixtureDir = join(fixtureDir, "android");
+        const input = execFileSync("tar", ["-C", androidFixtureDir, "-cf", "-", "SQLite", "clipboards", "temp_files"], {
+          env: { ...process.env, COPYFILE_DISABLE: "1" },
+        });
+        asApp(["mkdir", "-p", files, `${base}/cache`]);
+        asApp(["tar", "--no-same-owner", "-xf", "-", "-C", files], { input });
+        asApp(["mv", `${files}/temp_files`, `${base}/cache/temp_files`]);
+        const launchArgs = [...shell, "am", "start", "-W", "-n", `${appId}/.MainActivity`];
+
+        async function verifyImport(stage, expected) {
+          if (asApp(["sha256sum", source]).split(/\s+/)[0] !== manifest.android.db_sha256)
+            throw new SuiteError("Android legacy source changed");
+          // Include the WAL for an import that has not been checkpointed yet.
+          const dir = join(scratch, stage);
+          mkdirSync(dir);
+          const input = asApp(["tar", "-cf", "-", "-C", target,
+            "unic.db", ...asApp(["ls", target]).split(/\s+/).filter(file => file === "unic.db-wal"),
+          ], { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
+          execFileSync("tar", ["-xf", "-", "-C", dir], { input });
+          const count = await querySQLiteCount(join(dir, "unic.db"), "SELECT count(*) FROM clip_items;", stage);
+          if (count !== expected) throw new SuiteError(`Android ${stage} count=${count}, expected ${expected}`);
+        }
+
+        const launch = await command("adb", launchArgs, "android-mig-launch");
+        if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not launch migration test");
+        await repairPartial("android-partial-repair", async () => {
+          await verifyImport("android-partial-count", manifest.android.initial_recoverable);
+          const repair = `${files}/clipboards/history/File-android-missing-7`;
+          asApp(["mkdir", "-p", repair]);
+          asApp(["tee", `${repair}/deferred.txt`], { input: readFileSync(join(androidFixtureDir, "repair/deferred.txt")) });
+        });
+        await verifyImport("android-final-count", manifest.android.active_rows);
+        const marker = JSON.parse(asApp(["cat", `${target}/mobile-setup.json`]));
+        if (!marker.complete || marker.source_kind !== "mobile_sqlite") throw new SuiteError("Unexpected Android setup marker");
+        await command("adb", [...shell, "am", "force-stop", appId], "android-mig-stop");
+        const relaunch = await command("adb", launchArgs, "android-mig-relaunch");
+        if (!/^Status: ok$/m.test(relaunch)) throw new SuiteError("Android Emulator could not relaunch after migration");
+        await runFlow("migration-restart-bypass", "android-restart-bypass");
+      }
+    } else if (suite === "account") {
+      await runFlow("account-deletion-disclosure");
+    } else if (suite === "transfer-demo") {
+      await runFlow("ios-transfer-demo-e2e");
+    } else {
+      const flows = suite === "live" ? ["live-setup", "live-history", "live-devices-settings"]
+        : options.flow ? [options.flow] : shellFlows;
+      if (suite === "live" && options.platform === "android") {
+        flows.splice(2, 0, "live-history-delete", "live-history-batch-delete");
+      }
+      for (const name of flows) {
+        if (options.platform === "ios" && name === "live-setup") {
+          const groupContainer = await command(
+            "xcrun",
+            ["simctl", "get_app_container", options.device, appId, `group.${appId}.incoming-share`],
+            "ios-live-group-container",
+          ).catch(() => "");
+          if (groupContainer) {
+            rmSync(join(groupContainer, "Library/Application Support/unic-v2"), {
+              recursive: true,
+              force: true,
+            });
+            rmSync(join(groupContainer, "keyboard-bridge"), {
+              recursive: true,
+              force: true,
+            });
+          }
+        }
+        if (options.platform === "android" && (name === "live-setup" || name === "live-devices-settings")) {
+          const shell = ["-s", options.device, "shell"];
+          if (name === "live-setup") {
+            const cleared = await command("adb", [...shell, "pm", "clear", appId], "clear-profile");
+            if (cleared !== "Success") throw new SuiteError("Android Emulator could not clear the test profile");
+          } else {
+            await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
+          }
+          const launch = await command("adb", [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"], name + "-launch");
+          if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not start the test app");
+        }
+        if (options.platform === "android" && (name === "live-history" || name === "live-history-batch-delete")) {
+          const text = name === "live-history" ? "Unic Mobile E2E" : "Unic Mobile Delete E2E";
+          await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' -n ${appId}/.MainActivity`], `${name}-seed-share-intent`);
+        }
+        if (name === "live-history-delete") {
+          const adb = ["-s", options.device];
+          const media = "content://media/external/images/media";
+          const fixture = join(root, "e2e/fixtures/history-delete.png");
+          const fileName = `unic-history-delete-${process.pid}.png`;
+          const remote = `/sdcard/Download/${fileName}`;
+          receipt.historyImageFixtureSha256 = treeHash(fixture);
+          await command("adb", [...adb, "push", fixture, remote], "push-history-image");
+          try {
+            await command("adb", [
+              ...adb, "shell", "am", "broadcast", "-a",
+              "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${remote}`,
+            ], "scan-history-image");
+            let imageId;
+            for (let attempt = 1; attempt <= 5 && !imageId; attempt++) {
+              const rows = await command("adb", [
+                ...adb, "shell", "content", "query", "--uri", media, "--projection", "_id:_display_name",
+              ], `lookup-history-image-${attempt}`);
+              imageId = rows.split("\n")
+                .find((row) => row.endsWith(`_display_name=${fileName}`))
+                ?.match(/_id=(\d+),/)?.[1];
+              if (!imageId) await delay(500);
+            }
+            if (!imageId) throw new SuiteError("Android Emulator could not index the history image fixture");
+            const uri = `${media}/${imageId}`;
+            const launch = await command("adb", [
+              ...adb, "shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "image/png",
+              "--grant-read-uri-permission", "-d", uri, "--eu", "android.intent.extra.STREAM", uri,
+              "-n", `${appId}/.MainActivity`,
+            ], "seed-image-share-intent");
+            if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not share the history image fixture");
+            await runFlow(name);
+          } finally {
+            await command("adb", [...adb, "shell", "rm", "-f", remote], "remove-history-image").catch(() => {});
+          }
+        } else {
+          await runFlow(name);
+        }
       }
     }
   }
   receipt.status = "passed";
 } catch (error) {
-  receipt.error = error.message;
+  receipt.error = error instanceof SuiteError ? error.message : "Host or fixture operation failed";
+  if (receipt.deviceSha256) receipt.deviceStatus = failureDeviceStatus(options.platform, options.device, previousExit);
   process.exitCode = 1;
 } finally {
+  rmSync(scratch, { recursive: true, force: true });
   receipt.finishedAt = new Date().toISOString();
   writeFileSync(
     join(output, "receipt.json"),

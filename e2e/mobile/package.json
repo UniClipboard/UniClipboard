@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "doctor": "e2e doctor",
-    "test:ios": "E2E_PLATFORM=ios e2e run",
-    "test:android": "E2E_PLATFORM=android e2e run"
+    "test:ios": "node ../../app/expo/e2e/run.mjs --suite v1 --platform ios",
+    "test:android": "node ../../app/expo/e2e/run.mjs --suite v1 --platform android",
+    "check": "node check.mjs"
   },
   "devDependencies": {
-    "@e2e-dev/mobile": "0.12.8",
-    "e2e": "0.24.0"
+    "@e2e-dev/core": "0.26.1",
+    "@e2e-dev/mobile": "0.13.1",
+    "e2e": "0.26.1"
   }
 }

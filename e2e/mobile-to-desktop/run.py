@@ -2,15 +2,18 @@
 """Run the Mobile-to-Desktop simulator and Parallels Windows VM E2E suite."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import csv
 import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import secrets
 import shlex
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -21,6 +24,7 @@ import zlib
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
+FLOW_RUNNER = REPO / "e2e/mobile/run-flow.mjs"
 APP_ID = "app.uniclipboard.shell"
 
 
@@ -51,6 +55,51 @@ def capture(cmd, cwd=None, env=None, timeout=120):
     return subprocess.check_output(
         cmd, cwd=cwd, env=env, text=True, stderr=subprocess.STDOUT, timeout=timeout
     ).strip()
+
+
+def verify_artifact(platform: str, artifact: Path):
+    if platform == "ios":
+        if artifact.suffix != ".app" or not artifact.is_dir():
+            raise ValueError("Expected a Simulator .app")
+        with (artifact / "Info.plist").open("rb") as info:
+            plist = plistlib.load(info)
+        if not isinstance(plist, dict) or plist.get("CFBundleIdentifier") != APP_ID:
+            raise ValueError("Expected the isolated Simulator UI shell")
+        if "DTPlatformName" in plist and plist["DTPlatformName"] != "iphonesimulator":
+            raise ValueError("Expected an iOS Simulator build")
+    else:
+        if artifact.suffix != ".apk" or not artifact.is_file():
+            raise ValueError("Expected an Android .apk")
+        package = capture([
+            os.environ.get("APKANALYZER_BIN", "apkanalyzer"), "manifest", "application-id", str(artifact)
+        ])
+        if package != APP_ID:
+            raise ValueError("Expected the isolated Android UI shell")
+
+
+def verify_virtual_device(platform: str, device: str):
+    # Use the runner's simulator-only policy before any app mutation, including cleanup.
+    try:
+        subprocess.run(
+            [
+                "node", "--input-type=module", "--eval",
+                'import { checkDevice } from "./e2e/mobile/device.mjs"; checkDevice(process.argv[1], process.argv[2]);',
+                "--", platform, device,
+            ],
+            cwd=REPO, check=True, timeout=50, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError(f"{platform}: expected an explicitly selected, booted simulator or emulator") from None
+
+
+def uninstall_shell(platform: str, device: str):
+    verify_virtual_device(platform, device)
+    if platform == "ios":
+        subprocess.run(["xcrun", "simctl", "terminate", device, APP_ID], capture_output=True)
+        cmd = ["xcrun", "simctl", "uninstall", device, APP_ID]
+    else:
+        cmd = ["adb", "-s", device, "uninstall", APP_ID]
+    return subprocess.run(cmd, capture_output=True).returncode == 0
 
 
 def run_cmd(cmd, cwd=None, env=None, timeout=300, log_path=None):
@@ -160,10 +209,6 @@ def decode_png_rgba(png_bytes: bytes):
     return width, height, bytes(recon), sha256_bytes(bytes(recon))
 
 
-def normalize_fp(fp: str) -> str:
-    return re.sub(r"[^0-9a-fA-F]", "", fp or "").lower()
-
-
 def to_mac_unc(host_path: Path) -> str:
     home = Path.home().resolve()
     resolved = host_path.resolve()
@@ -209,49 +254,128 @@ def prl_exec_json(vm: str, guest_script_unc: str, action: str, params: dict, tim
     for k, v in params.items():
         if v is not None and v != "":
             cmd.extend([f"-{k}", str(v)])
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=timeout)
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"guest {action} timed out after {timeout}s") from None
     if proc.returncode != 0:
-        raise RuntimeError(f"guest {action} failed ({proc.returncode}): {proc.stderr.strip()} | {proc.stdout.strip()}")
+        raise RuntimeError(f"guest {action} failed ({proc.returncode})")
     lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
     for ln in reversed(lines):
         if ln.startswith("{") and ln.endswith("}"):
             return json.loads(ln)
-    raise RuntimeError(f"guest {action} did not emit JSON: {proc.stdout.strip()}")
+    raise RuntimeError(f"guest {action} did not emit JSON")
 
 
-def maestro_env():
-    env = dict(os.environ)
-    env["MAESTRO_CLI_NO_ANALYTICS"] = "1"
-    env["MAESTRO_CLI_DISABLE_UPDATE_CHECK"] = "1"
-    return env
+def mobile_command(*args, env=None, timeout=30):
+    # Never relay child diagnostics or include argv in exceptions and receipts.
+    try:
+        result = subprocess.run(
+            ["node", str(FLOW_RUNNER), *args], cwd=REPO,
+            env={**os.environ, **(env or {}), "APP_ID": APP_ID},
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"Mobile E2E runner timed out after {timeout}s") from None
+    if result.returncode:
+        raise RuntimeError(f"Mobile E2E runner exited {result.returncode}")
+    return result.stdout
 
 
-def run_maestro(maestro_bin: str, device: str, flow: Path, env_vars: dict, out_dir: Path, log_name: str, timeout=180):
-    out_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [maestro_bin, "--device", device, "test", str(flow), "--debug-output", str(out_dir)]
-    for k, v in env_vars.items():
-        cmd.extend(["-e", f"{k}={v}"])
-    proc = run_cmd(cmd, env=maestro_env(), timeout=timeout, log_path=out_dir / f"{log_name}.log")
-    if proc.returncode != 0:
-        raise RuntimeError(f"maestro {flow.name} failed ({proc.returncode}); see {out_dir / (log_name + '.log')}")
+def mobile_version():
+    return mobile_command("--version").decode().strip()
 
 
-def read_mobile_fingerprint(maestro_bin: str, device: str, expected_fp: str, log_path: Path) -> tuple[bool, str]:
-    """Read the expanded 8-group fingerprint from the live UI hierarchy and compare strictly."""
-    proc = run_cmd([maestro_bin, "--device", device, "hierarchy"], env=maestro_env(), timeout=30, log_path=log_path)
-    if proc.returncode != 0:
-        return False, ""
-    text = proc.stdout or ""
-    norm_expected = normalize_fp(expected_fp)
-    # Collect 4-hex-char groups appearing in the hierarchy around devices-approve-fingerprint.
-    groups = re.findall(r'\b([0-9a-fA-F]{4})\b', text)
-    joined = "".join(g.lower() for g in groups)
-    if norm_expected and norm_expected in joined:
-        return True, norm_expected
-    # Also check direct normalized substring match in case formatted continuously.
-    if norm_expected and norm_expected in normalize_fp(text):
-        return True, norm_expected
-    return False, ""
+def run_flow(platform: str, device: str, flow: Path, env_vars: dict, out_dir: Path, timeout=450):
+    try:
+        mobile_command(
+            "--platform", platform, "--device", device, "--flow", str(flow.resolve()),
+            "--output", str(out_dir.resolve()), env=env_vars, timeout=timeout,
+        )
+    except RuntimeError as error:
+        raise RuntimeError(f"{flow.name}: {error}") from None
+    receipt = json.loads((out_dir / "receipt.json").read_text(encoding="utf-8"))
+    if (
+        receipt.get("status") != "PASS"
+        or receipt.get("flow") != flow.relative_to(REPO).as_posix()
+        or receipt.get("platform") != platform
+        or receipt.get("deviceSha256") != sha256_bytes(device.encode())
+    ):
+        raise RuntimeError(f"{flow.name}: missing passing receipt for the requested target")
+
+
+def pairing_request(read_pending, timeout):
+    deadline = time.monotonic() + timeout
+    while True:
+        requests = read_pending() or []
+        if requests:
+            if not isinstance(requests, list) or len(requests) != 1 or not isinstance(requests[0], dict):
+                raise RuntimeError("Expected one pending pairing request")
+            request = requests[0]
+            peer = request.get("id")
+            fingerprint = request.get("fingerprint")
+            if not isinstance(peer, str) or not peer.strip() or not isinstance(fingerprint, str):
+                raise RuntimeError("Incomplete desktop pairing request")
+            if not request.get("revision") or not request.get("bindings"):
+                raise RuntimeError("Missing desktop approval revisions")
+            if not re.fullmatch(r"[0-9a-fA-F]{4}(?:\s+[0-9a-fA-F]{4}){7}", fingerprint):
+                raise RuntimeError("Invalid desktop pairing fingerprint")
+            compact = "".join(fingerprint.split()).upper()
+            return request, sha256_bytes(compact.encode("ascii")).encode("ascii")
+        if time.monotonic() >= deadline:
+            raise RuntimeError("No pending desktop pairing request")
+        time.sleep(0.5)
+
+
+def pair_mobile(platform, device, ticket, out_dir, read_pending, approve_and_wait, timeout=90):
+    """Keep the same mobile test alive through verification and authenticated connection."""
+    if not isinstance(ticket, str) or not ticket.startswith("unic-pair:"):
+        raise RuntimeError("Missing desktop pairing ticket")
+    # A private Unix socket carries only digests and control messages. No payload files.
+    with ThreadPoolExecutor(max_workers=1) as pool, tempfile.TemporaryDirectory(
+        prefix="uc-pair-", dir="/tmp"
+    ) as private, socket.socket(socket.AF_UNIX) as listener:
+        path = str(Path(private) / "pair.sock")
+        listener.bind(path)
+        listener.listen(1)
+        listener.settimeout(0.25)
+        flow = pool.submit(
+            run_flow, platform, device, HERE / "flows/m2d-pair-join.mjs",
+            {"TICKET": ticket, "PAIR_SOCKET": path}, out_dir,
+        )
+        while True:
+            if flow.done():
+                flow.result()
+                raise RuntimeError("Mobile test ended before pairing verification")
+            try:
+                connection, _ = listener.accept()
+                break
+            except socket.timeout:
+                continue
+
+        with connection, connection.makefile("rb") as messages:
+            connection.settimeout(75)
+            observed = messages.readline(66)
+            if not re.fullmatch(rb"[0-9a-f]{64}\n", observed):
+                raise RuntimeError("Missing mobile fingerprint digest")
+            try:
+                request, digest = pairing_request(read_pending, timeout)
+                if not secrets.compare_digest(observed[:-1], digest):
+                    raise RuntimeError("Full pairing fingerprints do not match")
+                connection.sendall(digest + b"\n")
+                if messages.readline(32) != b"confirmed\n":
+                    raise RuntimeError("Mobile approval was not confirmed")
+                # Do not authorize a replacement request, even for the same peer.
+                current, _ = pairing_request(read_pending, 0)
+                if any(current[key] != request[key] for key in ("id", "fingerprint", "revision", "bindings")):
+                    raise RuntimeError("Desktop pairing request changed before approval")
+                result = approve_and_wait(request["id"], request["fingerprint"])
+                connection.sendall(b"connected\n")
+            except subprocess.SubprocessError:
+                # The desktop CLI's argv can include a peer ID and fingerprint.
+                raise RuntimeError("Desktop pairing command failed") from None
+        flow.result()
+        return result
 
 
 def extract_recv_items(recv_payload):
@@ -280,12 +404,14 @@ def extract_history_items(hist_payload):
 
 def collect_remote_ids(payload, sender_peer_id: str):
     """Collect history IDs from recv list and remote history entries from sender_peer_id."""
+    if not sender_peer_id:
+        raise RuntimeError("Missing paired sender ID")
     found = []
     seen = set()
     for it in extract_recv_items(payload.get("recv")):
-        hid = it.get("history_id") or it.get("id")
-        pid = it.get("peer_id") or ""
-        if hid and (not sender_peer_id or not pid or pid == sender_peer_id) and hid not in seen:
+        # A transient receipt ID cannot be used with 'history export'.
+        hid = it.get("history_id")
+        if hid and it.get("peer_id") == sender_peer_id and hid not in seen:
             seen.add(hid)
             found.append(hid)
     for it in extract_history_items(payload.get("history")):
@@ -296,9 +422,8 @@ def collect_remote_ids(payload, sender_peer_id: str):
             origin_dev = origin.get("device_id") or ""
         else:
             origin_kind = str(origin or "").lower()
-            origin_dev = it.get("peer_id") or ""
-        is_remote = origin_kind in ("remote_device", "remote") or (sender_peer_id and origin_dev == sender_peer_id)
-        if hid and is_remote and (not sender_peer_id or not origin_dev or origin_dev == sender_peer_id) and hid not in seen:
+            origin_dev = it.get("device_id") or it.get("peer_id")
+        if hid and origin_kind in ("remote_device", "remote") and origin_dev == sender_peer_id and hid not in seen:
             seen.add(hid)
             found.append(hid)
     return found
@@ -324,23 +449,43 @@ def main():
     ap.add_argument("--pairing-timeout", type=int, default=60)
     ap.add_argument("--delivery-timeout", type=int, default=45)
     ap.add_argument("--dup-window", type=int, default=5)
-    ap.add_argument("--maestro-bin", default=os.environ.get("MAESTRO_BIN", shutil.which("maestro") or str(Path.home() / ".maestro/bin/maestro")))
     ap.add_argument("--keep-private", action="store_true")
     args = ap.parse_args()
+
+    selected_pairs = [p.strip() for p in args.pairs.split(",")]
+    if any(p not in ("ios", "android") for p in selected_pairs):
+        ap.error("--pairs requires a nonempty list of ios or android without empty entries")
+    if len(set(selected_pairs)) != len(selected_pairs):
+        ap.error("each pair must be requested once per output directory")
+    if min(args.pairing_timeout, args.delivery_timeout, args.dup_window) <= 0:
+        ap.error("pairing, delivery and duplicate observation intervals must be positive")
+    devices = {"ios": args.ios_device, "android": args.android_device}
+    if "ios" in selected_pairs and not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", args.ios_device):
+        ap.error("--ios-device requires an explicit iOS Simulator UUID")
+    if "android" in selected_pairs and not re.fullmatch(r"emulator-[0-9]+", args.android_device):
+        ap.error("--android-device requires an explicit emulator serial")
 
     out_dir = Path(args.output).resolve()
     if out_dir.exists():
         sys.exit(f"error: output directory already exists: {out_dir}")
+    artifacts = {}
+    artifact_hashes = {}
+    for pair in selected_pairs:
+        path = args.ios_app if pair == "ios" else args.android_app
+        if not path:
+            ap.error(f"--{pair}-app is required for the {pair} pair")
+        try:
+            artifacts[pair] = Path(path).resolve(strict=True)
+            verify_artifact(pair, artifacts[pair])
+            artifact_hashes[pair] = sha256_tree(artifacts[pair])
+        except (OSError, ValueError, plistlib.InvalidFileException, subprocess.SubprocessError):
+            ap.error(f"--{pair}-app must be a readable {APP_ID} build with a verified application ID")
+    for pair in selected_pairs:
+        try:
+            verify_virtual_device(pair, devices[pair])
+        except RuntimeError as exc:
+            ap.error(str(exc))
     out_dir.mkdir(parents=True, exist_ok=False)
-
-    selected_pairs = [p.strip() for p in args.pairs.split(",") if p.strip()]
-    for p in selected_pairs:
-        if p not in ("ios", "android"):
-            sys.exit(f"error: unknown pair {p!r}")
-    if "ios" in selected_pairs and (not args.ios_device or not args.ios_app):
-        sys.exit("error: --ios-device and --ios-app are required for ios pair")
-    if "android" in selected_pairs and (not args.android_device or not args.android_app):
-        sys.exit("error: --android-device and --android-app are required for android pair")
 
     run_id = f"m2d-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}"
     # Place private staging under $HOME/.cache/unic-m2d/<run_id> so \\Mac\Home reaches it.
@@ -362,7 +507,10 @@ def main():
         },
         "pairs": selected_pairs,
         "status": "failed",
-        "preflight": {},
+        "preflight": {
+            pair: {"app_id": APP_ID, "device_sha256": sha256_bytes(devices[pair].encode())}
+            for pair in selected_pairs
+        },
         "cases": [],
         "cleanup": {},
     }
@@ -381,7 +529,7 @@ def main():
             "commit": commit,
             "tracked_diff_sha256": diff_hash,
             "go": capture(["go", "version"]),
-            "maestro": capture([args.maestro_bin, "--version"]),
+            "e2e": mobile_version(),
         }
 
         build_log = private_root / "build.log"
@@ -416,8 +564,8 @@ def main():
             "unic_desktop_exe_sha256": sha256_file(stage_dir / "unic-desktop.exe"),
             "unicd_exe_sha256": sha256_file(stage_dir / "unicd.exe"),
             "unic_exe_sha256": sha256_file(stage_dir / "unic.exe"),
-            "ios_app_sha256": sha256_tree(Path(args.ios_app)) if args.ios_app else "",
-            "android_app_sha256": sha256_file(Path(args.android_app)) if args.android_app else "",
+            "ios_app_sha256": artifact_hashes.get("ios", ""),
+            "android_app_sha256": artifact_hashes.get("android", ""),
         }
 
         # 2. Start controller-owned local DERP server on host bridge IP.
@@ -495,106 +643,65 @@ def main():
             )
             desktop_status = start_res["status"]
             desktop_id = desktop_status.get("id") or desktop_status.get("device_id") or ""
-            if not desktop_id:
-                raise RuntimeError(f"{pair}: Desktop status did not report device id: {desktop_status}")
-            desktop_fp = desktop_status.get("fingerprint") or ""
+            if not isinstance(desktop_id, str) or not desktop_id.strip():
+                raise RuntimeError(f"{pair}: Desktop status did not report device id")
             ticket = start_res["ticket"]
 
             # Install and launch mobile app with local DERP override.
+            device_id = devices[pair]
+            artifact = artifacts[pair]
+            verify_artifact(pair, artifact)
+            if sha256_tree(artifact) != manifest["artifacts"][f"{pair}_app_sha256"]:
+                raise RuntimeError(f"{pair}: mobile build changed after preflight")
+            uninstall_shell(pair, device_id)
             if pair == "ios":
-                subprocess.run(["xcrun", "simctl", "terminate", args.ios_device, APP_ID], check=False)
-                subprocess.run(["xcrun", "simctl", "uninstall", args.ios_device, APP_ID], check=False)
-                subprocess.run(["xcrun", "simctl", "install", args.ios_device, args.ios_app], check=True)
+                subprocess.run(["xcrun", "simctl", "install", device_id, str(artifact)], check=True)
                 sim_env = dict(
                     os.environ,
                     SIMCTL_CHILD_UNIC_TAILCAT_DERP_MAP_URL=derp_info["map_url"],
                     SIMCTL_CHILD_UNIC_UPDATE_BASE_URL="http://127.0.0.1:1",
                 )
-                subprocess.run(["xcrun", "simctl", "launch", args.ios_device, APP_ID], env=sim_env, check=True)
-                device_id = args.ios_device
+                launch = ["xcrun", "simctl", "launch", device_id, APP_ID]
             else:
-                subprocess.run(["adb", "-s", args.android_device, "uninstall", APP_ID], check=False)
-                subprocess.run(["adb", "-s", args.android_device, "install", "-r", args.android_app], check=True)
-                subprocess.run(
-                    [
-                        "adb",
-                        "-s",
-                        args.android_device,
-                        "shell",
-                        "am",
-                        "start",
-                        "-W",
-                        "-n",
-                        f"{APP_ID}/.MainActivity",
-                        "--es",
-                        "UNIC_TAILCAT_DERP_MAP_URL",
-                        derp_info["map_url"],
-                        "--es",
-                        "UNIC_UPDATE_BASE_URL",
-                        "http://127.0.0.1:1",
-                    ],
-                    check=True,
-                )
-                device_id = args.android_device
+                subprocess.run(["adb", "-s", device_id, "install", str(artifact)], check=True)
+                sim_env = None
+                launch = [
+                    "adb", "-s", device_id, "shell", "am", "start", "-W", "-n", f"{APP_ID}/.MainActivity",
+                    "--es", "UNIC_TAILCAT_DERP_MAP_URL", derp_info["map_url"],
+                    "--es", "UNIC_UPDATE_BASE_URL", "http://127.0.0.1:1",
+                ]
 
-            # Setup + Pair join on mobile
-            run_maestro(args.maestro_bin, device_id, HERE / "flows/m2d-setup.yaml", {}, pair_out / "setup", "setup")
-            run_maestro(
-                args.maestro_bin,
-                device_id,
-                HERE / "flows/m2d-pair-join.yaml",
-                {"TICKET": ticket},
-                pair_out / "pair-join",
-                "pair-join",
+            def launch_shell():
+                if subprocess.run(launch, env=sim_env, capture_output=True).returncode:
+                    raise RuntimeError(f"{pair}: failed to launch the isolated shell")
+
+            launch_shell()
+            run_flow(pair, device_id, HERE / "flows/m2d-setup.mjs", {}, pair_out / "setup")
+            # The setup CLI closes its app session. Restore the launch overrides for pairing.
+            launch_shell()
+            guest_params = {
+                "WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"],
+            }
+
+            def read_pending():
+                response = prl_exec_json(args.vm, guest_script_unc, "pending", guest_params, timeout=15)
+                return response["devices"].get("pending")
+
+            def approve_and_wait(peer_id, fingerprint):
+                result = prl_exec_json(
+                    args.vm, guest_script_unc, "approve",
+                    {**guest_params, "PeerId": peer_id, "Fingerprint": fingerprint, "TimeoutSec": args.pairing_timeout},
+                    timeout=args.pairing_timeout + 20,
+                )
+                if not result.get("ok") or (result.get("peer") or {}).get("id") != peer_id:
+                    raise RuntimeError(f"{pair}: peer session did not connect after mutual approval")
+                return result["peer"]
+
+            approved_peer = pair_mobile(
+                pair, device_id, ticket, pair_out / "pair-join", read_pending, approve_and_wait, args.pairing_timeout,
             )
-
-            # Wait for pending request on Desktop and verify full fingerprints on BOTH sides.
-            pending_deadline = time.monotonic() + args.pairing_timeout
-            mobile_peer_id = ""
-            mobile_peer_fp = ""
-            while time.monotonic() < pending_deadline:
-                pend = prl_exec_json(
-                    args.vm,
-                    guest_script_unc,
-                    "pending",
-                    {"WorkDir": guest_work_dir, "ProfileDir": active_profile_dir, "DerpMapUrl": derp_info["map_url"]},
-                )
-                devs = pend.get("devices") or {}
-                pending_list = devs.get("pending") if isinstance(devs, dict) else []
-                if pending_list:
-                    mobile_peer_id = pending_list[0].get("id", "")
-                    mobile_peer_fp = pending_list[0].get("fingerprint", "")
-                    if mobile_peer_id and mobile_peer_fp:
-                        break
-                time.sleep(0.8)
-            if not mobile_peer_id or not mobile_peer_fp:
-                raise RuntimeError(f"{pair}: Desktop did not observe pending pairing request within {args.pairing_timeout}s")
-
-            if desktop_fp:
-                matched, _ = read_mobile_fingerprint(
-                    args.maestro_bin, device_id, desktop_fp, pair_out / "pair-join" / "hierarchy.txt"
-                )
-                if not matched:
-                    raise RuntimeError(f"{pair}: mobile UI fingerprint did not match Desktop full fingerprint")
-
-            # Approve mobile side, then Desktop side with verified full fingerprint.
-            run_maestro(args.maestro_bin, device_id, HERE / "flows/m2d-pair-approve.yaml", {}, pair_out / "pair-approve", "pair-approve")
-            approve_res = prl_exec_json(
-                args.vm,
-                guest_script_unc,
-                "approve",
-                {
-                    "WorkDir": guest_work_dir,
-                    "ProfileDir": active_profile_dir,
-                    "DerpMapUrl": derp_info["map_url"],
-                    "PeerId": mobile_peer_id,
-                    "Fingerprint": mobile_peer_fp,
-                    "TimeoutSec": args.pairing_timeout,
-                },
-                timeout=args.pairing_timeout + 20,
-            )
-            if not approve_res.get("ok"):
-                raise RuntimeError(f"{pair}: peer session did not become connected after mutual approval")
+            mobile_peer_id = approved_peer["id"]
+            launch_shell()
 
             # Run the 2 required cases for this pair: short text + small PNG.
             for case_kind in ("text", "png"):
@@ -606,7 +713,7 @@ def main():
                     "pair": pair,
                     "kind": case_kind,
                     "status": "failed",
-                    "route": (approve_res.get("peer") or {}).get("connection_path", "unknown"),
+                    "route": approved_peer.get("connection_path", "unknown"),
                 }
                 try:
                     before = prl_exec_json(
@@ -638,13 +745,12 @@ def main():
                                 input=raw_bytes,
                                 check=True,
                             )
-                            run_maestro(
-                                args.maestro_bin,
+                            run_flow(
+                                pair,
                                 device_id,
-                                HERE / "flows/m2d-send-text-ios.yaml",
-                                {"TEXT_TOKEN": token, "TARGET_DEVICE_ID": desktop_id, "TARGET_DEVICE_NAME": desktop_name},
+                                HERE / "flows/m2d-send-text-ios.mjs",
+                                {"TEXT_TOKEN": token, "TARGET_DEVICE_ID": desktop_id},
                                 case_dir / "mobile",
-                                "send-text",
                             )
                         else:
                             shell_cmd = (
@@ -652,17 +758,18 @@ def main():
                                 f"--es android.intent.extra.TEXT {shlex.quote(text_payload)} "
                                 f"-n {APP_ID}/.MainActivity"
                             )
-                            subprocess.run(
+                            share = subprocess.run(
                                 ["adb", "-s", args.android_device, "shell", shell_cmd],
-                                check=True,
+                                capture_output=True,
                             )
-                            run_maestro(
-                                args.maestro_bin,
+                            if share.returncode:
+                                raise RuntimeError(f"Android text share exited {share.returncode}")
+                            run_flow(
+                                pair,
                                 device_id,
-                                HERE / "flows/m2d-send-android.yaml",
-                                {"TARGET_DEVICE_ID": desktop_id, "TARGET_DEVICE_NAME": desktop_name, "SCREENSHOT_NAME": "android-send-text"},
+                                HERE / "flows/m2d-send-android.mjs",
+                                {"TARGET_DEVICE_ID": desktop_id, "SCREENSHOT_NAME": "android-send-text"},
                                 case_dir / "mobile",
-                                "send-text",
                             )
                     else:
                         seed = 17 if pair == "ios" else 53
@@ -679,13 +786,12 @@ def main():
                         t0 = time.monotonic()
                         if pair == "ios":
                             subprocess.run(["xcrun", "simctl", "addmedia", args.ios_device, str(fixture_png)], check=True)
-                            run_maestro(
-                                args.maestro_bin,
+                            run_flow(
+                                pair,
                                 device_id,
-                                HERE / "flows/m2d-import-png-ios.yaml",
+                                HERE / "flows/m2d-import-png-ios.mjs",
                                 {},
                                 case_dir / "mobile-import",
-                                "import-png",
                             )
                             time.sleep(2.5)
                             before = prl_exec_json(
@@ -697,13 +803,12 @@ def main():
                             before_ids = set(collect_remote_ids(before, mobile_peer_id))
                             before_hist_count = extract_history_count(before.get("history"))
                             t0 = time.monotonic()
-                            run_maestro(
-                                args.maestro_bin,
+                            run_flow(
+                                pair,
                                 device_id,
-                                HERE / "flows/m2d-send-png-ios.yaml",
-                                {"TARGET_DEVICE_ID": desktop_id, "TARGET_DEVICE_NAME": desktop_name},
+                                HERE / "flows/m2d-send-png-ios.mjs",
+                                {"TARGET_DEVICE_ID": desktop_id},
                                 case_dir / "mobile",
-                                "send-png",
                             )
                         else:
                             file_name = f"unic-{run_id}-{case_id}.png"
@@ -779,13 +884,12 @@ def main():
                                     ],
                                     check=True,
                                 )
-                                run_maestro(
-                                    args.maestro_bin,
+                                run_flow(
+                                    pair,
                                     device_id,
-                                    HERE / "flows/m2d-send-android.yaml",
-                                    {"TARGET_DEVICE_ID": desktop_id, "TARGET_DEVICE_NAME": desktop_name, "SCREENSHOT_NAME": "android-send-png"},
+                                    HERE / "flows/m2d-send-android.mjs",
+                                    {"TARGET_DEVICE_ID": desktop_id, "SCREENSHOT_NAME": "android-send-png"},
                                     case_dir / "mobile",
-                                    "send-png",
                                 )
                             finally:
                                 subprocess.run(["adb", "-s", args.android_device, "shell", "rm", "-f", remote_png], check=False)
@@ -807,7 +911,7 @@ def main():
                         time.sleep(0.5)
                     if len(new_ids) != 1:
                         (case_dir / "recv-debug.json").write_text(
-                            json.dumps({"before": before, "last": cur, "sender_peer_id": mobile_peer_id}, indent=2) + "\n",
+                            json.dumps({"before_count": len(before_ids), "new_count": len(new_ids)}) + "\n",
                             encoding="utf-8",
                         )
                         raise RuntimeError(f"expected 1 new received entry, observed {len(new_ids)}")
@@ -833,11 +937,14 @@ def main():
                     elapsed_ms = int((time.monotonic() - t0) * 1000)
                     row["observed_e2e_ms"] = elapsed_ms
                     row["history_id"] = hist_id
-                    row["ui"] = exp_res.get("ui", {})
+                    row["ui"] = {
+                        key: value for key, value in exp_res.get("ui", {}).items()
+                        if key in ("window_found", "uia_text_count", "uia_matched_expected", "screenshot_saved")
+                    }
 
                     exported_files = sorted(p for p in export_host_dir.rglob("*") if p.is_file())
-                    if not exported_files:
-                        raise RuntimeError("history export produced no files")
+                    if not exp_res.get("ok") or len(exported_files) != 1:
+                        raise RuntimeError("expected exactly one exported fixture")
                     exp_bytes = exported_files[0].read_bytes()
                     exp_sha = sha256_bytes(exp_bytes)
                     row["exported_bytes"] = len(exp_bytes)
@@ -846,8 +953,6 @@ def main():
                     if case_kind == "text":
                         if exp_sha != expected_bytes_sha:
                             raise RuntimeError(f"text SHA-256 mismatch: got {exp_sha}, want {expected_bytes_sha}")
-                        if not exp_res.get("ui", {}).get("window_found"):
-                            raise RuntimeError("native Desktop window not found via UIA")
                     else:
                         w, h, _, got_rgba_sha = decode_png_rgba(exp_bytes)
                         row["exported_dims"] = [w, h]
@@ -855,6 +960,8 @@ def main():
                         if [w, h] != expected_dims or got_rgba_sha != expected_rgba_sha:
                             raise RuntimeError(f"PNG pixel mismatch: dims={[w,h]} rgba={got_rgba_sha}")
                         row["png_exact_bytes_match"] = (exp_sha == expected_bytes_sha)
+                    if not row["ui"].get("window_found"):
+                        raise RuntimeError("native Desktop window not found via UIA")
 
                     # Duplicate observation window.
                     time.sleep(args.dup_window)
@@ -868,8 +975,21 @@ def main():
                     after_hist_count = extract_history_count(after.get("history"))
                     row["recv_delta"] = len(after_new)
                     row["history_delta"] = after_hist_count - before_hist_count
-                    if len(after_new) != 1:
-                        raise RuntimeError(f"duplicate receive observed after {args.dup_window}s: {len(after_new)}")
+                    if after_new != [hist_id]:
+                        raise RuntimeError("expected the same single received entry throughout the duplicate window")
+                    # A transient receive alone cannot prove that Desktop persisted this item.
+                    history = extract_history_items(after.get("history"))
+                    stored = [item for item in history if item.get("id") == hist_id]
+                    if (row["history_delta"] != 1 or len(stored) != 1
+                            or collect_remote_ids({"history": stored}, mobile_peer_id) != [hist_id]):
+                        raise RuntimeError("expected exactly one new Desktop history item from the paired sender")
+                    expected_mime = "text/plain" if case_kind == "text" else "image/png"
+                    if not any(
+                        part.get("mime", "").partition(";")[0].strip().lower() == expected_mime
+                        for part in stored[0].get("parts", [])
+                    ):
+                        raise RuntimeError(f"received history item is missing {expected_mime}")
+                    row["received_mime"] = expected_mime
 
                     row["status"] = "passed"
                 except Exception as exc:
@@ -890,13 +1010,7 @@ def main():
             if not stop_res.get("ok"):
                 raise RuntimeError(f"Windows cleanup failed for {pair}: {stop_res}")
 
-            if pair == "ios":
-                subprocess.run(["xcrun", "simctl", "terminate", args.ios_device, APP_ID], check=False)
-                un = subprocess.run(["xcrun", "simctl", "uninstall", args.ios_device, APP_ID], check=False)
-                manifest["cleanup"]["ios_app_uninstalled"] = (un.returncode == 0)
-            else:
-                un = subprocess.run(["adb", "-s", args.android_device, "uninstall", APP_ID], check=False)
-                manifest["cleanup"]["android_app_uninstalled"] = (un.returncode == 0)
+            manifest["cleanup"][f"{pair}_app_uninstalled"] = uninstall_shell(pair, device_id)
 
         manifest["status"] = "passed"
     except Exception as exc:

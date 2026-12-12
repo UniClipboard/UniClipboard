@@ -1,0 +1,146 @@
+import { execFileSync } from "node:child_process";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export const shell = "app.uniclipboard.shell";
+export const clipboard = "app.uniclipboard.e2e.clipboard";
+
+function read(bin, ...args) {
+  try {
+    return execFileSync(bin, args, {
+      encoding: "utf8", timeout: 20000, stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch {
+    // Command errors include device IDs and potentially the full inventory.
+    throw new Error(`${bin} failed while checking the requested device`);
+  }
+}
+
+function inventory(tool, ...args) {
+  const raw = read("xcrun", tool, ...args);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error(`Invalid ${tool} device inventory`);
+  }
+}
+
+// Never infer a physical device from a missing simulator or a failed probe.
+export function inspectDevice(platform, device, physicalPerf = false) {
+  if (typeof device !== "string" || !device || /\s/.test(device)) {
+    throw new Error("An explicit device ID is required");
+  }
+  if (platform === "ios") {
+    if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(device)) {
+      const { devices } = inventory("simctl", "list", "devices", "booted", "--json");
+      const runtime = Object.keys(devices).find(key =>
+        key.includes(".iOS-") && devices[key].some(d => d.udid === device && d.state === "Booted"));
+      if (runtime) return { type: "simulator", runtime };
+    } else if (physicalPerf === true && /^(?:[a-f0-9]{8}-[a-f0-9]{16}|[a-f0-9]{40})$/i.test(device)) {
+      const matches = inventory("xcdevice", "list").filter(d => d.identifier === device);
+      const [phone] = matches;
+      if (matches.length === 1 && phone.platform === "com.apple.platform.iphoneos" &&
+          phone.simulator === false && phone.available === true) return { type: "physical" };
+    }
+  }
+  if (platform === "android") {
+    const emulator = /^emulator-\d+$/.test(device);
+    if (emulator || (physicalPerf === true && /^[\w][\w.:-]*$/.test(device))) {
+      const adb = (...args) => read("adb", "-s", device, ...args);
+      // ADB accepts some aliases. Require the serial it reports to match exactly.
+      if (!emulator && adb("get-serialno") !== device) throw new Error("ADB serial mismatch");
+      const qemu = adb("shell", "getprop", "ro.kernel.qemu");
+      if ((emulator ? qemu === "1" : qemu === "" || qemu === "0") &&
+          adb("shell", "getprop", "sys.boot_completed") === "1") {
+        return { type: emulator ? "emulator" : "physical" };
+      }
+    }
+  }
+  throw new Error(physicalPerf === true
+    ? "Select an available performance device by exact UDID or ADB serial"
+    : "Select an already booted disposable simulator or emulator with E2E_PLATFORM and E2E_DEVICE");
+}
+
+// @e2e-dev/mobile interprets a phone ID passed as a string as a display name.
+// A local DeviceProvider binds the exact UDID/serial, even when names collide.
+export function checkDevice(platform, device, physicalPerf = false) {
+  if (inspectDevice(platform, device, physicalPerf).type !== "physical") return device;
+  return {
+    name: "local-perf",
+    async acquire({ slots }) {
+      if (slots !== 1) throw new Error("A physical performance device requires one worker");
+      return {
+        id: "physical-perf",
+        deviceId: device,
+        client: { stateDir: process.env.AGENT_DEVICE_STATE_DIR || join(homedir(), ".agent-device") },
+      };
+    },
+    async release() {}, // The device belongs to the operator.
+  };
+}
+
+function adbProbe(args) {
+  try {
+    return execFileSync("adb", args, {
+      encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+// Use the exit record only to distinguish a new crash or ANR from an older one.
+// Keep the raw dump and its timestamp entirely in memory.
+export function androidExitRecord(device) {
+  if (!/^emulator-\d+$/.test(device)) return undefined;
+  const output = adbProbe(["-s", device, "shell", "dumpsys", "activity", "exit-info", shell]);
+  if (output === null) return undefined;
+  const entry = output.split(/ApplicationExitInfo #\d+:/)[1];
+  if (!entry) return null;
+  const stamp = entry.match(/\btimestamp=([^\n]+?)\s+pid=(\d+)/);
+  const reason = entry.match(/\breason=(\d+)/);
+  if (!stamp || !reason) return undefined;
+  return { identity: stamp[0], reason: Number(reason[1]) };
+}
+
+export function failureDeviceStatus(platform, device, previousExit) {
+  if (platform === "android" && /^emulator-\d+$/.test(device)) {
+    const row = adbProbe(["devices"])?.split("\n").find(line => line.startsWith(device + "\t"));
+    const state = row?.split(/\s+/)[1];
+    if (state !== "device") return { connection: state === "offline" ? "offline" : "unavailable" };
+    const exit = androidExitRecord(device);
+    const reasons = { 4: "crash", 5: "native-crash", 6: "anr" };
+    const appExit = previousExit !== undefined && exit && exit.identity !== previousExit?.identity
+      ? reasons[exit.reason] : undefined;
+    return { connection: "connected", appExit };
+  }
+  if (platform === "ios") {
+    try {
+      inspectDevice(platform, device, true);
+      return { connection: "connected" };
+    } catch {
+      return { connection: "unavailable" };
+    }
+  }
+  return { connection: "unchecked" };
+}
+
+// Only run fixture operations as the installed shell's UID on a disposable
+// Google APIs emulator. Keep adbd unprivileged, including for Release builds.
+export function androidFixtureAccess(device) {
+  inspectDevice("android", device);
+  const adb = (...args) => read("adb", "-s", device, "shell", ...args);
+  if (adb("getprop", "ro.debuggable") !== "1") throw new Error("Use a disposable Google APIs emulator");
+  const packages = adb("cmd", "package", "list", "packages", "--user", "0", "-U", shell);
+  const uid = packages.match(/^package:app\.uniclipboard\.shell uid:(1\d{4})$/m)?.[1];
+  if (!uid || adb("su", uid, "id", "-u") !== uid) throw new Error("Shell UID verification failed");
+  return (args, options = {}) => {
+    try {
+      return execFileSync("adb", ["-s", device, "shell", "-T", "su", uid, ...args], {
+        encoding: "utf8", timeout: 30000, stdio: "pipe", ...options,
+      });
+    } catch {
+      throw new Error("Android fixture operation failed: " + args[0]);
+    }
+  };
+}

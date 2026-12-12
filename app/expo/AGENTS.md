@@ -1,34 +1,21 @@
-# Expo mobile shell
+# Expo 移动端
 
-Read [README.md](README.md), [Expo React Native guidelines](../../docs/guidelines/expo-development.md), and the
-[repository architecture](../../docs/architecture/overview.md) before changes.
+## 按任务查阅
 
-- This is one Expo application for Android and iOS. Do not place its generated
-  native projects in the sibling `app/ios` or `app/android` directories.
-- Native builds integrate the Go Engine via `modules/unic-engine`
-  (`bindings/mobile`). The Android `:sync` process owns the Engine and sync
-  settings. The Android Expo module uses the private Binder bridge. iOS embeds
-  the Engine in its native host. Demo and production share one UI tree and swap
-  only the internal `UnicEngineRuntime` (`src/engine/nativeRuntime.ts` vs
-  `src/engine/demoRuntime.ts`, selected via `EXPO_PUBLIC_UNIC_RUNTIME=demo` or
-  non-production JS-only runs). Production builds (`UNIC_MOBILE_VARIANT=production`)
-  strip the demo runtime via `metro.config.js` and enforce this in `npm run verify`.
-- Keep `app/expo/package.json` `dependencies` and `devDependencies` pinned to the
-  accepted Expo 57 versions and retain the mandatory navigation patches.
-- Reuse existing components in `src/components/ui` and platform settings rows.
-  Shared UI must not branch on `Platform.OS`. Use platform-resolved files for
-  substantial differences. Keep identical screen composition shared.
-- Keep iOS sheets outside animated sub-pages. Their stable parent owns state.
-- Follow the [iOS root header layout](../../docs/architecture/overview.md#expo-mobile-client-and-in-process-engine) for root titles and page actions.
-- Keep whole settings rows interactive. Use existing full-row components.
-- Preserve locked Expo/UI/navigation versions and mandatory UI patches.
-  Read the exact Expo 57 versioned documentation before changing SDK usage.
-- Run `npm run verify` for bundle acceptance. Use native Maestro E2E for
-  interaction acceptance. Produce a receipt and screenshots. Do not add unit
-  tests after implementing code.
-- Any mobile UI or interactive flow change requires local simulator/emulator
-  screenshots or screen recordings attached to the PR via `gh pr comment --attach`
-  per [pre-pr-mobile-ui-evidence](../../.agents/rules/pre-pr-mobile-ui-evidence.md)
-  (GitHub workflows cannot record mobile UI).
-- Do not claim native acceptance from TypeScript, prebuild or bundle checks.
-- Keep documentation in English. Retain upstream license attribution.
+- 构建或启动 Expo 时，查阅[应用配置与启动指南](README.md)。
+- 修改 React Native UI 或 SDK 用法时，查阅 [Expo 开发规范](../../docs/guidelines/expo-development.md)。
+- 修改 Engine 桥接或运行时时，查阅[移动端架构](../../docs/architecture/overview.md#expo-mobile-client-and-in-process-engine)。
+- 验证 UI 或交互变更时，查阅[移动端 E2E 指南](e2e/README.md#builds-and-suites)。选择演示运行时或原生运行时，在同一次测试中验证行为并采集截图或录像。
+- 准备提交含移动端 UI 或交互变更的 PR 时，查阅 [PR 取证规则](../../.agents/rules/pre-pr-mobile-ui-evidence.md)。创建 PR 前在本地模拟器采集证据。创建后把证据附到 PR。
+
+## 开发规则
+
+- Android 和 iOS 共用一个 Expo 应用。将生成的原生工程放在 `app/expo/` 下。保留同级的 `app/ios` 和 `app/android` 目录作为平台指南。
+- 演示和原生的 `UnicEngineRuntime` 实现共用同一棵 UI 树。发布构建排除演示运行时和演示数据。
+- 锁定 Expo 57 依赖、UI 和导航版本。保留必需的导航补丁。修改 SDK 用法前，查阅 Expo 57 对应版本的文档。
+- 复用 `src/components/ui` 中的组件和各平台的设置行组件。共享 UI 禁止使用 `Platform.OS` 分支。平台差异使用按平台解析的文件。相同的页面结构继续共享。
+- 把 iOS 弹层放在带动画的子页面外。由稳定的父组件持有弹层状态。
+- 根页面的标题和操作遵循 [iOS 根页面标题栏布局](../../docs/architecture/overview.md#expo-mobile-client-and-in-process-engine)。
+- 复用支持整行交互的设置行组件。
+- 运行 `npm run verify` 验收应用包。在模拟器上运行 `@e2e-dev/mobile` 验收原生交互。保留运行凭据和截图或录像。实现代码后禁止补写单元测试。
+- 移动端开发文档使用简体中文。保留上游许可证声明。

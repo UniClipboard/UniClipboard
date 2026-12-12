@@ -1,0 +1,248 @@
+{
+  "generatedAt": "2026-12-12T12:06:24Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "历史详情的交付卡片（DeliveryCard）展开状态改为由外部传入的 Open Signal 驱动，并按当前选中条目重建，使展开/收起状态在条目被刷新替换时保持、在切换选中条目时重置；列表详情与网格抽屉两条路径同步调整。",
+  "changedFiles": [
+    "app/desktop/e2e/cases/data-binding.txtar",
+    "app/desktop/internal/desktopui/acceptance_delivery_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_icons_test.go",
+    "app/desktop/internal/desktopui/history.go",
+    "app/desktop/internal/desktopui/live_operations.go",
+    "app/desktop/internal/desktopui/live_operations_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history 列表布局 · 右侧详情交付卡片",
+      "reason": "detail()/renderDetail/renderDeliverySection 新增 deliveryOpen Signal，交付卡片的“明细/收起”展开状态改由该 Signal 驱动，展开状态的作用域上移到选中条目层级。"
+    },
+    {
+      "surface": "history 网格布局 · 右侧详情抽屉交付卡片",
+      "reason": "gridDetailDrawer → gridDetailDrawerContent → renderHistoryDrawerBody 的整条调用链都传入 deliveryOpen，抽屉内交付卡片展开状态同样随选中项重建。"
+    },
+    {
+      "surface": "desktopkit DeliveryCard 通用组件",
+      "reason": "DeliveryCardProps 新增 Open 字段，且测试中仍以 nil 传入，需要组件在 Open 为空或外部 Signal 存在两种模式下都能正常展开/收起。"
+    },
+    {
+      "surface": "历史详情刷新与选中项切换交互",
+      "reason": "新增 acceptance/live 测试覆盖“刷新替换 entry 后展开状态保持”与“切换条目后状态重置”，属于详情区可见的交互行为变化。"
+    }
+  ],
+  "reviewHints": [
+    "在 history 详情中点击“已送达 0/1 台设备”或“明细”展开交付卡片，确认展开/收起动画与逐设备进度、失败重试按钮布局未被新 Signal 影响。",
+    "展开后切换到另一条目再切回，交付卡片应回到收起状态（Signal 随选中项重建），确认没有跨条目串状态。",
+    "真实“刷新替换条目但保持展开”的场景依赖 live 服务，preview 无法触发；请以新增的 TestHistoryDeliveryDisclosureSurvivesDetailRefresh 与 e2e 结果为准，preview 仅验证展开交互与样式。",
+    "检查 DeliveryCardProps.Open 为 nil 的路径（侧边栏传输中心、卡片内嵌等调用点）不会出现点击无响应或空指针。",
+    "列表布局与网格抽屉两种详情容器都要分别验证，注意抽屉内 Compact/InDrawer 样式下展开区域的边界与滚动。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-delivery-disclosure-light",
+      "title": "历史详情交付卡片展开状态（列表布局 · 浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 17.048786706,
+      "mp4": "history-delivery-disclosure-light.mp4",
+      "gif": "history-delivery-disclosure-light.gif",
+      "screenshots": [
+        {
+          "file": "history-delivery-disclosure-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "历史列表初始状态：交付类条目尚未展开交付卡片",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "history-delivery-disclosure-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看详情面板：交付卡片初始为收起状态，记录“明细/收起”按钮位置",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "history-delivery-disclosure-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "截图记录选中“设计交付包 · 4 个文件”后，历史详情中的交付卡片展开态：逐设备进度条与失败重试按钮的布局",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "history-delivery-disclosure-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "截图确认切换条目后交付卡片已重置为收起状态，未残留上一条目的展开内容",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "history-delivery-disclosure-light-05-step-9.png",
+          "name": "step-9",
+          "caption": "截图记录切回后的交付卡片收起态与列表布局，完成展开状态重置校验",
+          "width": 2560,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认历史页处于列表布局、浅色主题，右侧为详情区域",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "历史列表初始状态：交付类条目尚未展开交付卡片",
+          "target": "history-delivery-disclosure-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中带多设备传输状态的交付条目（设计交付包 · 4 个文件）",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看详情面板：交付卡片初始为收起状态，记录“明细/收起”按钮位置",
+          "target": "history-delivery-disclosure-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录选中“设计交付包 · 4 个文件”后，历史详情中的交付卡片展开态：逐设备进度条与失败重试按钮的布局",
+          "target": "history-delivery-disclosure-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到另一条目“主窗口三栏布局-2x.png”，触发交付卡片按新选中条目重建",
+          "target": "主窗口三栏布局-2x.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认切换条目后交付卡片已重置为收起状态，未残留上一条目的展开内容",
+          "target": "history-delivery-disclosure-light-04-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回“设计交付包 · 4 个文件”，验证再次选中时交付卡片保持收起而非记忆展开",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录切回后的交付卡片收起态与列表布局，完成展开状态重置校验",
+          "target": "history-delivery-disclosure-light-05-step-9.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-delivery-drawer-dark",
+      "title": "网格抽屉内交付卡片展开状态（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 16.34613294,
+      "mp4": "history-delivery-drawer-dark.mp4",
+      "gif": "history-delivery-drawer-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-delivery-drawer-dark-01-step-3.png",
+          "name": "step-3",
+          "caption": "深色网格视图布局与卡片间距基准帧",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "history-delivery-drawer-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "网格视图下右侧详情抽屉打开后的深色呈现",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "history-delivery-drawer-dark-03-step-8.png",
+          "name": "step-8",
+          "caption": "记录深色主题下网格视图与右侧详情抽屉首屏（卡片内边距、展开控件对比度）",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "history-delivery-drawer-dark-04-step-10.png",
+          "name": "step-10",
+          "caption": "记录切换选中条目后的抽屉内容，确认展开状态已重置且深色下抽屉滚动区域显示正常",
+          "width": 2560,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前处于深色主题的历史页，记录工具栏视图切换与历史条目位置",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "从列表切换到网格视图，准备在网格中打开右侧详情抽屉",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色网格视图布局与卡片间距基准帧",
+          "target": "history-delivery-drawer-dark-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中带多文件交付内容的条目，触发右侧详情抽屉",
+          "target": "设计交付包 · 4 个文件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "网格视图下右侧详情抽屉打开后的深色呈现",
+          "target": "history-delivery-drawer-dark-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "等待抽屉内交付卡片（DeliveryCard）完成渲染，确认其展开控件位置",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察点击「设计交付包 · 4 个文件」后无障碍树：确认右侧详情抽屉与交付卡片展开控件是否已出现",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下网格视图与右侧详情抽屉首屏（卡片内边距、展开控件对比度）",
+          "target": "history-delivery-drawer-dark-03-step-8.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换选中到相邻条目「下午 14:30 交互走查会议室」，检验切换选中时交付卡片展开状态被重置",
+          "target": "下午 14:30 交互走查会议室",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换选中条目后的抽屉内容，确认展开状态已重置且深色下抽屉滚动区域显示正常",
+          "target": "history-delivery-drawer-dark-04-step-10.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

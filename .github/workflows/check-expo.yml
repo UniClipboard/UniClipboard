@@ -233,6 +233,8 @@ jobs:
       - name: Test iOS Simulator
         if: matrix.platform == 'ios'
         working-directory: app/expo
+        env:
+          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
         run: |
           app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
@@ -264,6 +266,8 @@ jobs:
       - name: Test Android emulator
         if: matrix.platform == 'android'
         working-directory: app/expo
+        env:
+          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
         run: |
           mkdir -p e2e/results

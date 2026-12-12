@@ -106,8 +106,9 @@ Use `--suite live` with an Engine-enabled Release build to exercise fresh
 Setup, history intake and search, the device page, and diagnostics settings.
 This suite clears the test app data before Setup. The iOS controller reinstalls
 the test shell when present, clears the clipboard, and starts the shell before
-the UI driver attaches. The iOS diagnostics flow selects the named Unic share
-target and verifies that Send To displays the diagnostic ZIP. Use an ad hoc
+the UI driver attaches. The iOS diagnostics flow finds the named Unic share
+cell and uses the share sheet's screen position to tap its icon. It verifies
+that Send To displays the diagnostic ZIP. Use an ad hoc
 signed build with App Group entitlements. The harness builds and
 installs a separate clipboard fixture app on the selected simulator. The
 fixture clears the clipboard before Setup and migration and writes distinct
@@ -154,6 +155,8 @@ The suite harness verifies and installs the supplied artifact. It passes
 `node e2e/mobile/run-flow.mjs` from the repository by absolute path with
 `--platform`, `--device`, `--flow` and `--output`. The flow runner controls
 the installed app. Each invocation has a separate output directory.
+CI gives the device driver a job-local `AGENT_DEVICE_STATE_DIR`. Use a separate
+state directory when running suites locally alongside another worktree.
 Keep fixture values in the child environment and use synthetic data only.
 
 The suite writes `e2e/results/<run>/receipt.json` on success and failure.

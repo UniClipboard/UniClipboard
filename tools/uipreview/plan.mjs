@@ -476,7 +476,7 @@ function transferFailureSteps() {
     { ...open, caption: "打开传输任务，查看未送达记录" },
     { action: "observe", ms: 1200, caption: "查看失败记录和底部提示" },
     { action: "screenshot", name: "failed-transfer", caption: "失败记录与底部提示" },
-    { action: "click", role: "button", label: "关闭", caption: "关闭传输浮层" },
+    { action: "key", key: "Escape", caption: "按 Esc 关闭传输浮层" },
     { action: "absent", label: footer, caption: "确认传输浮层已关闭" },
     { action: "observe", ms: 9000, caption: "等待 9 秒，超过 8 秒自动收起窗口" },
     { ...open, caption: "重新打开传输任务" },

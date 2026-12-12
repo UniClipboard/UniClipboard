@@ -206,8 +206,13 @@ func (d *viewState) notificationSettingsContent(k desktopkit.Kit, cfg *config.Co
 		s.scheduleNextRead = false
 		s.nextRead = now.Add(notificationPermissionRefreshInterval)
 	}
-	if !s.loading && (!s.loaded || (s.read != nil && !now.Before(s.nextRead))) {
-		d.refreshNotificationPermission(now, time.Time{})
+	if !s.loading {
+		switch {
+		case !s.loaded || (s.read != nil && !now.Before(s.nextRead)):
+			d.refreshNotificationPermission(now, time.Time{})
+		case s.read != nil:
+			ui.OnCleanup(c.After(s.nextRead.Sub(now), d.publishView))
+		}
 	}
 
 	masterOn := cfg.Desktop.Notifications.EnabledOrDefault()

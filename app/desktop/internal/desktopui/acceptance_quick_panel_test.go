@@ -307,6 +307,72 @@ func scenarioQuickPanel(t *testing.T) {
 		}
 		record("lost-delete-and-hover")
 	})
+	t.Run("delete-selection", func(t *testing.T) {
+		p := &quickPanelState{theme: "dark", visible: true, hovered: -1, keyboard: true}
+		for _, id := range []string{"first", "second", "third", "fourth", "fifth"} {
+			p.entries = append(p.entries, qpEntry{id: id, title: id, text: id, kind: "文本"})
+		}
+		bindFixtureQuick(t, p)
+		tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: true})
+		command := ui.Cmd
+		if runtime.GOOS != "darwin" {
+			command = ui.Ctrl
+		}
+		assertSelected := func(want string) {
+			t.Helper()
+			if active := p.active(); active == nil || active.id != want || p.rows[p.selected].id != want {
+				t.Fatalf("selected index %d, active %v; want %s", p.selected, active, want)
+			}
+			row, ok := tt.AccessByRole(ui.RoleButton, "历史："+want)
+			if !ok {
+				t.Fatalf("selected row %s is missing", want)
+			}
+			accent := p.colors.Color(true, "accent-500")
+			fill := tt.Image().RGBAAt(int(row.Bounds.X)+4, int(row.Bounds.Y+row.Bounds.H/2))
+			if fill != (color.RGBA{R: accent.R, G: accent.G, B: accent.B, A: accent.A}) {
+				t.Fatalf("selected row %s has fill %v, want accent-500", want, fill)
+			}
+		}
+		deleteRow := func(id string) {
+			t.Helper()
+			count := len(p.rows)
+			tt.Key(command|ui.Shift, ui.KeyBackspace)
+			waitFixtureView(t, tt, func() bool { return !p.live.d.live.busy && len(p.rows) == count-1 })
+			if slices.ContainsFunc(p.rows, func(row qpEntry) bool { return row.id == id }) {
+				t.Fatalf("deleted row %s still exists", id)
+			}
+		}
+
+		tt.Key(0, ui.KeyDown)
+		assertSelected("second")
+		deleteRow("second")
+		assertSelected("third")
+		proof.Capture(t, tt)
+		tt.Key(0, ui.KeyDown)
+		assertSelected("fourth")
+		tt.Key(0, ui.KeyUp)
+		assertSelected("third")
+
+		row, ok := tt.AccessByRole(ui.RoleButton, "历史：fifth")
+		if !ok {
+			t.Fatal("row to hover is missing")
+		}
+		tt.MoveTo(ui.Point{X: row.Bounds.X + 20, Y: row.Bounds.Y + row.Bounds.H/2})
+		if active := p.active(); active == nil || active.id != "fifth" {
+			t.Fatal("hover did not activate the last row")
+		}
+		deleteRow("fifth")
+		assertSelected("fourth")
+		deleteRow("fourth")
+		assertSelected("third")
+		deleteRow("third")
+		assertSelected("first")
+		deleteRow("first")
+		if p.active() != nil {
+			t.Fatal("empty panel still has an active row")
+		}
+		record("delete-selection")
+	})
 	t.Run("grid-scroll-and-satellite-image", func(t *testing.T) {
 		p, tt, clipboard := create(t)
 		tt.Key(0, ui.KeyTab)

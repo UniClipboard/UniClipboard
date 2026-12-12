@@ -20,6 +20,7 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("boardui-menus", scenarioBoardUIMenus)
 	t.Run("quick-panel", scenarioQuickPanel)
 	t.Run("quick-panel-screenshots", scenarioQuickPanelScreenshots)
+	t.Run("history-delete-selection", scenarioHistoryDeleteSelection)
 	t.Run("unified-scrollbars", scenarioUnifiedScrollbars)
 	t.Run("search-badge-delete", scenarioSearchBadgeDelete)
 	t.Run("search-disclosure", scenarioSearchDisclosure)

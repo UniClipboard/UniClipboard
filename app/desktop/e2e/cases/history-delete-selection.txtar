@@ -1,0 +1,8 @@
+# Case: History selection after deletion
+# Mode: view
+# Purpose: Keep keyboard selection and detail aligned after confirmed removal in the main History list and grid.
+# Steps: Select a middle result, confirm deletion, navigate forward, and delete the remaining results from the end.
+# Expected: Selection moves to the next result, or to the previous result at the end. Keyboard navigation starts from the selected result. Empty history has no selection.
+# Forbidden: Jumping to the first result, retaining a deleted result, or labeling software-view evidence as native.
+
+acceptance desktopui history-delete-selection

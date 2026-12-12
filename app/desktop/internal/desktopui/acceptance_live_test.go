@@ -649,7 +649,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	spin("post-conflict refresh", func() bool { return !d.live.loading && len(d.entries) == 56 })
 
 	d.selectEntry(id)
-	d.deleteLiveEntries([]string{id})
+	d.deleteLiveEntries([]string{id}, nil)
 	spin("delete", func() bool {
 		if d.live.busy {
 			return false

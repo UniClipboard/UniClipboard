@@ -17982,12 +17982,12 @@
     "ru": "%s · %s–%s · образцов: %d",
     "de": "%s · %s bis %s · %d Stichproben"
   },
-  "常驻合计不含 GUI 主窗口和按需进程。": {
-    "en": "Resident totals exclude the main GUI and on-demand processes.",
-    "ja": "常駐プロセスの合計にメイン GUI とオンデマンドプロセスは含みません。",
-    "pt-BR": "Os totais residentes não incluem a GUI principal nem processos sob demanda.",
-    "ru": "В сумме постоянных процессов не учитываются главное окно GUI и процессы по запросу.",
-    "de": "Die Summe der dauerhaft laufenden Prozesse umfasst weder das GUI-Hauptfenster noch bedarfsgesteuerte Prozesse."
+  "Quick Panel 退出后按零计入后台平均值。": {
+    "en": "Quick Panel contributes zero to background averages while it is closed.",
+    "ja": "クイックパネルの終了中は、バックグラウンドの平均値に使用量ゼロとして計上されます。",
+    "pt-BR": "O Painel Rápido contribui com zero para as médias em segundo plano enquanto está fechado.",
+    "ru": "Пока быстрая панель закрыта, её вклад в средние фоновые показатели равен нулю.",
+    "de": "Wenn der Schnellzugriff geschlossen ist, geht er mit null in die Hintergrundmittelwerte ein."
   },
   "后台平均 CPU": {
     "en": "Average background CPU",
@@ -18017,19 +18017,19 @@
     "ru": "Пиковый расход памяти в фоне",
     "de": "Maximaler Speicherverbrauch im Hintergrund"
   },
-  "后台常驻进程": {
-    "en": "Resident background processes",
-    "ja": "常駐バックグラウンドプロセス",
-    "pt-BR": "Processos residentes em segundo plano",
-    "ru": "Постоянные фоновые процессы",
-    "de": "Dauerhaft laufende Hintergrundprozesse"
+  "后台进程": {
+    "en": "Background processes",
+    "ja": "バックグラウンドプロセス",
+    "pt-BR": "Processos em segundo plano",
+    "ru": "Фоновые процессы",
+    "de": "Hintergrundprozesse"
   },
-  "期间按需运行的进程": {
-    "en": "On-demand processes during this period",
-    "ja": "この期間のオンデマンドプロセス",
-    "pt-BR": "Processos sob demanda neste período",
-    "ru": "Процессы по запросу за этот период",
-    "de": "Bei Bedarf ausgeführte Prozesse in diesem Zeitraum"
+  "单独统计的短时进程": {
+    "en": "Separately tracked short-lived processes",
+    "ja": "個別に計測する短時間プロセス",
+    "pt-BR": "Processos de curta duração medidos separadamente",
+    "ru": "Кратковременные процессы с отдельным учётом",
+    "de": "Separat erfasste kurzlebige Prozesse"
   },
   "%s · 活跃 %d 次": {
     "en": "%s · active %d times",
@@ -18535,12 +18535,12 @@
     "ru": "Нет данных о памяти",
     "de": "Keine Speicherdaten"
   },
-  "共 %d 个常驻进程": {
-    "en": "%d resident processes",
-    "ja": "常駐プロセス %d 件",
-    "pt-BR": "%d processos residentes",
-    "ru": "Постоянных процессов: %d",
-    "de": "%d dauerhafte Prozesse"
+  "共 %d 个后台进程": {
+    "en": "%d background processes",
+    "ja": "バックグラウンドプロセス %d 件",
+    "pt-BR": "%d processos em segundo plano",
+    "ru": "Фоновых процессов: %d",
+    "de": "%d Hintergrundprozesse"
   },
   "较含 GUI 节省 %.1f MB": {
     "en": "%.1f MB saved vs. with GUI",
@@ -18556,12 +18556,12 @@
     "ru": "Разброс +%.1f МБ",
     "de": "Schwankung +%.1f MB"
   },
-  "常驻合计": {
-    "en": "Resident Total",
-    "ja": "常駐合計",
-    "pt-BR": "Total residente",
-    "ru": "Итого постоянных",
-    "de": "Dauerhaft gesamt"
+  "后台合计": {
+    "en": "Background Total",
+    "ja": "バックグラウンド合計",
+    "pt-BR": "Total em segundo plano",
+    "ru": "Итого в фоне",
+    "de": "Hintergrund gesamt"
   },
   "占峰值 %d%%": {
     "en": "%d%% of peak",
@@ -18577,12 +18577,12 @@
     "ru": "Норма < 25%",
     "de": "Richtwert < 25%"
   },
-  "常驻资源构成占比": {
-    "en": "Resident Resource Breakdown",
-    "ja": "常駐リソース構成比",
-    "pt-BR": "Distribuição de recursos residentes",
-    "ru": "Распределение постоянных ресурсов",
-    "de": "Ressourcenverteilung (dauerhaft)"
+  "后台资源构成占比": {
+    "en": "Background Resource Breakdown",
+    "ja": "バックグラウンドのリソース構成比",
+    "pt-BR": "Distribuição de recursos em segundo plano",
+    "ru": "Распределение ресурсов в фоне",
+    "de": "Ressourcenverteilung im Hintergrund"
   },
   "平均 CPU 分布": {
     "en": "Avg CPU Share",
@@ -18626,12 +18626,12 @@
     "ru": "Память",
     "de": "Speicher"
   },
-  "短时唤醒，不计入常驻合计": {
-    "en": "Short-lived activations, excluded from resident totals",
-    "ja": "一時起動のため常駐合計から除外",
-    "pt-BR": "Ativações breves, fora do total residente",
-    "ru": "Кратковременные запуски, не входят в итог",
-    "de": "Kurzzeitig aktiv, nicht in der Summe enthalten"
+  "不计入后台合计": {
+    "en": "Excluded from background totals",
+    "ja": "バックグラウンドの合計から除外",
+    "pt-BR": "Fora do total em segundo plano",
+    "ru": "В фоновый итог не входят",
+    "de": "Nicht in der Hintergrundsumme enthalten"
   },
   "活跃 %d 次": {
     "en": "%d activations",

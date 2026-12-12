@@ -492,7 +492,7 @@ func (r *runner) runBgIdleNormalOnce(ctx context.Context, ds fixture.Preset, rou
 		Track:         string(TrackProduction),
 		Preset:        string(r.opts.Profile),
 		Status:        "PASS",
-		ExpectedRoles: []string{"unicd", "tray", "quick-panel"},
+		ExpectedRoles: []string{"unicd", "tray"},
 	}
 	clipBefore, clipAvail, _ := r.checkClipBefore(&res)
 
@@ -584,7 +584,7 @@ func (r *runner) runFgVisibleIdleOnce(ctx context.Context, ds fixture.Preset, ro
 		Track:         string(TrackProduction),
 		Preset:        string(r.opts.Profile),
 		Status:        "PASS",
-		ExpectedRoles: []string{"unicd", "tray", "quick-panel", "gui"},
+		ExpectedRoles: []string{"unicd", "tray", "gui"},
 		Latencies:     map[string]report.LatencyMetric{},
 	}
 	clipBefore, clipAvail, _ := r.checkClipBefore(&res)
@@ -643,7 +643,7 @@ func (r *runner) runFgInteractiveOnce(ctx context.Context, ds fixture.Preset) re
 		Preset:         string(r.opts.Profile),
 		Rounds:         1,
 		Status:         "PASS",
-		ExpectedRoles:  []string{"unicd", "tray", "quick-panel", "gui"},
+		ExpectedRoles:  []string{"unicd", "tray", "gui"},
 		Latencies:      map[string]report.LatencyMetric{},
 		DerivedMetrics: map[string]float64{},
 	}
@@ -870,7 +870,7 @@ func (r *runner) runFgCloseReclaimOnce(ctx context.Context, ds fixture.Preset) r
 		Preset:         string(r.opts.Profile),
 		Rounds:         r.timings.FgCloseRounds,
 		Status:         "PASS",
-		ExpectedRoles:  []string{"unicd", "tray", "quick-panel"},
+		ExpectedRoles:  []string{"unicd", "tray"},
 		Latencies:      map[string]report.LatencyMetric{},
 		DerivedMetrics: map[string]float64{},
 	}
@@ -903,12 +903,12 @@ func (r *runner) runFgCloseReclaimOnce(ctx context.Context, ds fixture.Preset) r
 	}
 
 	// Pre-open baseline after unicd convergence (15s window with 5s warmup trimmed).
-	baseSamples, err := r.sampleWindow(ctx, "pre-open-bg", bgPIDs, []string{"unicd", "tray", "quick-panel"}, 15*time.Second)
+	baseSamples, err := r.sampleWindow(ctx, "pre-open-bg", bgPIDs, []string{"unicd", "tray"}, 15*time.Second)
 	if err != nil {
 		res.Status, res.Error = "FAIL", err.Error()
 		return res
 	}
-	baseSum := sampler.SummarizePhase("pre-open-bg", baseSamples, []string{"unicd", "tray", "quick-panel"}, 5, 5)
+	baseSum := sampler.SummarizePhase("pre-open-bg", baseSamples, []string{"unicd", "tray"}, 5, 5)
 	res.Phases = append(res.Phases, baseSum)
 
 	// Sub-scenario A: 5 rounds of open-gui -> hold 10s -> close -> verify gui exit -> rest 15s.
@@ -925,13 +925,13 @@ func (r *runner) runFgCloseReclaimOnce(ctx context.Context, ds fixture.Preset) r
 		}
 		openLatencies = append(openLatencies, visMs)
 
-		fgPIDs := map[string]int{"unicd": bgPIDs["unicd"], "tray": bgPIDs["tray"], "quick-panel": bgPIDs["quick-panel"], "gui": guiPID}
-		fgSamples, ferr := r.sampleWindow(ctx, fmt.Sprintf("close-cycle-%d-open", round), fgPIDs, []string{"unicd", "tray", "quick-panel", "gui"}, r.timings.FgCloseHold)
+		fgPIDs := map[string]int{"unicd": bgPIDs["unicd"], "tray": bgPIDs["tray"], "gui": guiPID}
+		fgSamples, ferr := r.sampleWindow(ctx, fmt.Sprintf("close-cycle-%d-open", round), fgPIDs, []string{"unicd", "tray", "gui"}, r.timings.FgCloseHold)
 		if ferr != nil {
 			res.Status, res.Error = "FAIL", ferr.Error()
 			return res
 		}
-		fgSum := sampler.SummarizePhase(fmt.Sprintf("close-cycle-%d-open", round), fgSamples, []string{"unicd", "tray", "quick-panel", "gui"}, 0, 0)
+		fgSum := sampler.SummarizePhase(fmt.Sprintf("close-cycle-%d-open", round), fgSamples, []string{"unicd", "tray", "gui"}, 0, 0)
 		openMedians = append(openMedians, fgSum.SteadyMedianBytes)
 
 		if cerr := sess.closeGUI(ctx); cerr != nil {
@@ -939,17 +939,17 @@ func (r *runner) runFgCloseReclaimOnce(ctx context.Context, ds fixture.Preset) r
 			return res
 		}
 
-		restSamples, rerr := r.sampleWindow(ctx, "post-close-bg", bgPIDs, []string{"unicd", "tray", "quick-panel"}, r.timings.FgCloseRest)
+		restSamples, rerr := r.sampleWindow(ctx, "post-close-bg", bgPIDs, []string{"unicd", "tray"}, r.timings.FgCloseRest)
 		if rerr != nil {
 			res.Status, res.Error = "FAIL", rerr.Error()
 			return res
 		}
 		postCloseAll = append(postCloseAll, restSamples...)
-		restSum := sampler.SummarizePhase("post-close-bg", restSamples, []string{"unicd", "tray", "quick-panel"}, 0, 0)
+		restSum := sampler.SummarizePhase("post-close-bg", restSamples, []string{"unicd", "tray"}, 0, 0)
 		postCloseMedians = append(postCloseMedians, restSum.SteadyMedianBytes)
 	}
 
-	postCloseSum := sampler.SummarizePhase("post-close-bg", postCloseAll, []string{"unicd", "tray", "quick-panel"}, 0, 0)
+	postCloseSum := sampler.SummarizePhase("post-close-bg", postCloseAll, []string{"unicd", "tray"}, 0, 0)
 	slope := ComputeRoundSlope(postCloseMedians)
 	postCloseSum.LeakSlopeBytesPerRound = slope
 	res.Phases = append(res.Phases, postCloseSum)
@@ -981,31 +981,31 @@ func (r *runner) runFgCloseReclaimOnce(ctx context.Context, ds fixture.Preset) r
 		res.Status, res.Error = "FAIL", fmt.Sprintf("hide-retention open: %v", oerr)
 		return res
 	}
-	fgPIDs := map[string]int{"unicd": bgPIDs["unicd"], "tray": bgPIDs["tray"], "quick-panel": bgPIDs["quick-panel"], "gui": guiPID}
-	preHideSamples, err := r.sampleWindow(ctx, "pre-hide-visible", fgPIDs, []string{"unicd", "tray", "quick-panel", "gui"}, 5*time.Second)
+	fgPIDs := map[string]int{"unicd": bgPIDs["unicd"], "tray": bgPIDs["tray"], "gui": guiPID}
+	preHideSamples, err := r.sampleWindow(ctx, "pre-hide-visible", fgPIDs, []string{"unicd", "tray", "gui"}, 5*time.Second)
 	if err != nil {
 		res.Status, res.Error = "FAIL", err.Error()
 		return res
 	}
-	preHideSum := sampler.SummarizePhase("pre-hide-visible", preHideSamples, []string{"unicd", "tray", "quick-panel", "gui"}, 0, 0)
+	preHideSum := sampler.SummarizePhase("pre-hide-visible", preHideSamples, []string{"unicd", "tray", "gui"}, 0, 0)
 	res.Phases = append(res.Phases, preHideSum)
 
 	if herr := hideGUIProcess(guiPID); herr != nil {
 		res.Notes = append(res.Notes, fmt.Sprintf("hide/minimize skipped: %v", herr))
 	} else {
-		hiddenSamples, herr := r.sampleWindow(ctx, "gui-hidden-retained", fgPIDs, []string{"unicd", "tray", "quick-panel", "gui"}, r.timings.FgHideHold)
+		hiddenSamples, herr := r.sampleWindow(ctx, "gui-hidden-retained", fgPIDs, []string{"unicd", "tray", "gui"}, r.timings.FgHideHold)
 		if herr != nil {
 			res.Status, res.Error = "FAIL", herr.Error()
 			return res
 		}
-		hiddenSum := sampler.SummarizePhase("gui-hidden-retained", hiddenSamples, []string{"unicd", "tray", "quick-panel", "gui"}, 0, 0)
+		hiddenSum := sampler.SummarizePhase("gui-hidden-retained", hiddenSamples, []string{"unicd", "tray", "gui"}, 0, 0)
 		res.Phases = append(res.Phases, hiddenSum)
 
 		if rerr := restoreGUIProcess(guiPID); rerr == nil {
 			_ = sess.roleCommand(ctx, "tray", "open-gui")
-			restoredSamples, _ := r.sampleWindow(ctx, "gui-restored", fgPIDs, []string{"unicd", "tray", "quick-panel", "gui"}, 5*time.Second)
+			restoredSamples, _ := r.sampleWindow(ctx, "gui-restored", fgPIDs, []string{"unicd", "tray", "gui"}, 5*time.Second)
 			if len(restoredSamples) > 0 {
-				res.Phases = append(res.Phases, sampler.SummarizePhase("gui-restored", restoredSamples, []string{"unicd", "tray", "quick-panel", "gui"}, 0, 0))
+				res.Phases = append(res.Phases, sampler.SummarizePhase("gui-restored", restoredSamples, []string{"unicd", "tray", "gui"}, 0, 0))
 			}
 		}
 		res.DerivedMetrics["hide_retention_delta_bytes"] = float64(int64(hiddenSum.SteadyMedianBytes) - int64(preHideSum.SteadyMedianBytes))
@@ -1123,12 +1123,25 @@ func (r *runner) runQpLifecycleOnce(ctx context.Context, track Track, ds fixture
 		return res
 	}
 	res.Phases = append(res.Phases, sampler.SummarizePhase("qp-cold-standby", coldStandbySamples, []string{"unicd", "quick-panel"}, 0, 0))
+	if err := coldSess.waitRoleAbsent(ctx, "quick-panel", qpInfo.PID, 75*time.Second); err != nil {
+		_ = coldSess.teardown(r.opts.KeepProfile)
+		res.Status, res.Error = "FAIL", err.Error()
+		return res
+	}
+	delete(coldPIDs, "quick-panel")
+	retiredSamples, err := r.sampleWindow(ctx, "qp-retired-idle", coldPIDs, []string{"unicd"}, r.timings.QpColdRest)
+	if err != nil {
+		_ = coldSess.teardown(r.opts.KeepProfile)
+		res.Status, res.Error = "FAIL", err.Error()
+		return res
+	}
+	res.Phases = append(res.Phases, sampler.SummarizePhase("qp-retired-idle", retiredSamples, []string{"unicd"}, 0, 0))
 	if err := coldSess.teardown(r.opts.KeepProfile); err != nil {
 		res.Status, res.Error = "FAIL", err.Error()
 		return res
 	}
 
-	// Part 2: Warm Normal-prewarmed cycles (10 rounds default / 20 soak).
+	// Part 2: Normal-mode cycles within the warm window after dismissal.
 	warmMetricsDir := ""
 	if interactive {
 		warmMetricsDir = filepath.Join(metricsDir, "warm")
@@ -1157,6 +1170,16 @@ func (r *runner) runQpLifecycleOnce(ctx context.Context, track Track, ds fixture
 		res.Status, res.Error = "FAIL", err.Error()
 		return res
 	}
+	warmPID, _, err := warmSess.openQuickPanelWarm(ctx)
+	if err != nil {
+		res.Status, res.Error = "FAIL", fmt.Sprintf("prepare warm Quick Panel: %v", err)
+		return res
+	}
+	if err := warmSess.closeQuickPanel(ctx); err != nil {
+		res.Status, res.Error = "FAIL", fmt.Sprintf("dismiss warm Quick Panel before sampling: %v", err)
+		return res
+	}
+	warmPIDs["quick-panel"] = warmPID
 
 	warmVisLat := make([]float64, 0, r.timings.QpWarmRounds)
 	warmSearchLat := make([]float64, 0, r.timings.QpWarmRounds)
@@ -1186,7 +1209,10 @@ func (r *runner) runQpLifecycleOnce(ctx context.Context, track Track, ds fixture
 			res.Status, res.Error = "FAIL", fmt.Sprintf("qp warm round %d open: %v", round, oerr)
 			return res
 		}
-		warmPIDs["quick-panel"] = qpPID
+		if qpPID != warmPID {
+			res.Status, res.Error = "FAIL", fmt.Sprintf("qp warm round %d changed PID from %d to %d", round, warmPID, qpPID)
+			return res
+		}
 		warmVisLat = append(warmVisLat, visMs)
 
 		if interactive {
@@ -1266,12 +1292,12 @@ func (r *runner) runQpLifecycleOnce(ctx context.Context, track Track, ds fixture
 	}
 
 	res.Latencies["cold_ipc_to_visible_ms"] = summarizeLatency("cold_ipc_to_visible_ms", []float64{coldVisMs}, "Standalone --quick-panel cold IPC launch to visible=true (excludes physical hotkey & compositor scanout)")
-	res.Latencies["ipc_to_visible_ms"] = summarizeLatency("ipc_to_visible_ms", warmVisLat, "Prewarmed quick-panel IPC open to visible=true (excludes physical hotkey & compositor scanout)")
+	res.Latencies["ipc_to_visible_ms"] = summarizeLatency("ipc_to_visible_ms", warmVisLat, "Quick Panel IPC reopen within the warm window after dismissal to visible=true (excludes physical hotkey & compositor scanout)")
 	if len(coldSearchMs) > 0 {
 		res.Latencies["cold_ipc_to_search_ready_ms"] = summarizeLatency("cold_ipc_to_search_ready_ms", coldSearchMs, "Standalone --quick-panel cold IPC launch to search field ready")
 	}
 	if len(warmSearchLat) > 0 {
-		res.Latencies["ipc_to_search_ready_ms"] = summarizeLatency("ipc_to_search_ready_ms", warmSearchLat, "Prewarmed quick-panel IPC open to search field ready")
+		res.Latencies["ipc_to_search_ready_ms"] = summarizeLatency("ipc_to_search_ready_ms", warmSearchLat, "Quick Panel IPC reopen within the warm window after dismissal to search field ready")
 	}
 	allOrig := append(coldOrigMs, warmOrigLat...)
 	if len(allOrig) > 0 {
@@ -1407,14 +1433,14 @@ func computeReportDerivedMetrics(rep *report.Report) {
 		lph := light.Phases[0]
 		memDelta := float64(int64(nph.SteadyMedianBytes) - int64(lph.SteadyMedianBytes))
 		cpuDelta := nph.CPUPercentMean - lph.CPUPercentMean
-		rep.DerivedMetrics["tray_plus_standby_panel_primary_bytes"] = memDelta
-		rep.DerivedMetrics["tray_plus_standby_panel_cpu_percent"] = cpuDelta
+		rep.DerivedMetrics["normal_over_lightweight_primary_bytes"] = memDelta
+		rep.DerivedMetrics["normal_over_lightweight_cpu_percent"] = cpuDelta
 		if nph.PrivateCommitBytes.Count > 0 && lph.PrivateCommitBytes.Count > 0 {
-			rep.DerivedMetrics["tray_plus_standby_panel_commit_bytes"] = nph.PrivateCommitBytes.Median - lph.PrivateCommitBytes.Median
+			rep.DerivedMetrics["normal_over_lightweight_commit_bytes"] = nph.PrivateCommitBytes.Median - lph.PrivateCommitBytes.Median
 		}
 		light.DerivedMetrics = map[string]float64{
-			"tray_plus_standby_panel_primary_bytes": memDelta,
-			"tray_plus_standby_panel_cpu_percent":   cpuDelta,
+			"normal_over_lightweight_primary_bytes": memDelta,
+			"normal_over_lightweight_cpu_percent":   cpuDelta,
 		}
 	}
 }

@@ -31,6 +31,7 @@ type ProcessPanel struct {
 	settings           func() config.Config
 	root               func(string)
 	onVisibility       func(bool)
+	onViewReleased     func()
 	onStartStack       func([]string)
 	telemetry          func(observability.QuickPanelSample)
 	state              *quickPanelState
@@ -99,6 +100,14 @@ func (p *ProcessPanel) SetProfileDir(dir string) {
 func (p *ProcessPanel) SetVisibilityCallback(fn func(bool)) {
 	p.onVisibility = fn
 }
+
+// SetViewReleasedCallback observes completed window and operation teardown.
+func (p *ProcessPanel) SetViewReleasedCallback(fn func()) {
+	p.onViewReleased = fn
+}
+
+func (p *ProcessPanel) HasView() bool { return p.state != nil }
+
 func (p *ProcessPanel) SetStackCallback(fn func([]string)) {
 	p.onStartStack = fn
 }
@@ -365,6 +374,9 @@ func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	// Closed window callbacks can outlive the native window. Drop the
 	// cancelled binding and projected rows once the view is gone.
 	q.live, q.entries, q.rows = nil, nil, nil
+	if p.onViewReleased != nil {
+		p.onViewReleased()
+	}
 }
 
 // GlobalShortcutConflict describes one global shortcut binding that failed to

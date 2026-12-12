@@ -18,6 +18,8 @@ You can also open it from the tray menu or the button in **Settings > Quick Pane
 The Desktop Helper registers unic's shortcuts. In normal mode, shortcuts remain active after closing the main window; in lightweight mode, closing it leaves only the background service `unicd`, releasing the Helper's shortcuts until you reopen the desktop app. On Wayland, you can also bind the public commands in your compositor or desktop settings.
 </Callout>
 
+In normal mode, a new local copy prewarms Quick Panel in the background. After 60 seconds of inactivity, it exits when it no longer needs to keep clipboard data available. You can still open it with the same shortcut.
+
 ![Standalone Quick Panel floating over an active target application](/images/docs/core-features/quick-panel-overlay.png)
 
 ## Panel Controls

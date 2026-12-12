@@ -2,10 +2,12 @@
 # Mode: process
 # Purpose: Normal runtime retains tray and service after GUI close and independently recreates GUI and quick-panel processes.
 # Steps:
-#   Start normal mode with explicit background intent, verify no initial GUI and a ready hidden panel, then open and close each UI role and verify cleanup.
+#   Start normal mode with explicit background intent and an initial clipboard baseline. Verify that neither the GUI nor Quick Panel starts.
+#   Change the isolated clipboard twice, open and close Quick Panel, wait for its idle exit, and open it again.
 #   Reject a GUI quit, retry the GUI-only restart, and request a full restart after saving a plugin change.
 # Expected:
 #   Tray, GUI, quick panel and unicd have independent process identities; tray activation works with unicd already running.
+#   Clipboard changes start and renew a hidden Quick Panel. Activation within the warm window reuses its PID. Activation after the idle exit creates a fresh PID.
 #   GUI-only restart returns the quit failure and preserves the tray, quick panel and unicd on retry. Full restart replaces the owned unicd and clears the pending configuration.
 # Forbidden:
 #   Resident hidden GUI, shared role PID, duplicate owners, foreign-profile activation, lost state, leaked processes, or native acceptance claims.

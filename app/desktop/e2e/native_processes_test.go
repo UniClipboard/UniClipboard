@@ -129,10 +129,11 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			return nil
 		},
 		"role-checkpoint": func(s *desktopScenario, args []string) error {
-			if len(args) != 1 || filepath.Base(args[0]) != args[0] {
-				return errors.New("role-checkpoint name")
+			if len(args) < 1 || len(args) > 2 || filepath.Base(args[0]) != args[0] ||
+				(len(args) == 2 && args[1] != "panel-absent") {
+				return errors.New("role-checkpoint name [panel-absent]")
 			}
-			return s.nativeRoleCheckpoint(args[0])
+			return s.nativeRoleCheckpoint(args[0], len(args) == 2)
 		},
 		"role-open-panel": func(s *desktopScenario, args []string) error {
 			if len(args) != 0 {
@@ -144,7 +145,7 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			if err := s.selectNativeRole("quick-panel"); err != nil {
 				return err
 			}
-			return s.nativeRoleCheckpoint("panel-open")
+			return s.nativeRoleCheckpoint("panel-open", false)
 		},
 		"role-panel-copy": func(s *desktopScenario, args []string) error {
 			if len(args) != 0 || s.automation != filepath.Join(s.home, "automation-panel.sock") {
@@ -318,7 +319,7 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 				return err
 			}
 			s.result.Assertions = append(s.result.Assertions, fmt.Sprintf("GUI PID %d exited after close %v; tray and service retained identities", current.PID, args))
-			return s.nativeRoleCheckpoint("gui-closed")
+			return s.nativeRoleCheckpoint("gui-closed", false)
 		},
 		"role-reopen-gui": func(s *desktopScenario, args []string) error {
 			if len(args) != 0 {
@@ -349,7 +350,7 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 				return err
 			}
 			s.result.Assertions = append(s.result.Assertions, fmt.Sprintf("tray IPC recreated native GUI PID %d after old GUI PID %d exited", current.PID, old.PID))
-			return s.nativeRoleCheckpoint("gui-reopened")
+			return s.nativeRoleCheckpoint("gui-reopened", false)
 		},
 		"start-standalone-service": func(s *desktopScenario, args []string) error {
 			if len(args) != 0 {
@@ -584,13 +585,23 @@ func (s *desktopScenario) checkNativeBackground() error {
 	return nil
 }
 
-func (s *desktopScenario) nativeRoleCheckpoint(name string) error {
+func (s *desktopScenario) nativeRoleCheckpoint(name string, expectPanelAbsent bool) error {
 	if s.result.Mode != "native" || s.systemClipboard {
 		return errors.New("native role checkpoint requires isolated native directory-board acceptance")
 	}
 	roles := map[string]desktopRoleIdentity{}
 	for _, role := range []string{"helper", "gui", "quick-panel"} {
 		raw, err := s.roleCommand(role, "probe")
+		if role == "quick-panel" && expectPanelAbsent {
+			if err == nil {
+				return errors.New("Quick Panel started before the first activation or local copy")
+			}
+			if !bytes.Contains(raw, []byte("unic-desktop: desktop role unavailable:")) {
+				return fmt.Errorf("cannot verify absent Quick Panel: %w: %s", err, raw)
+			}
+			s.result.Assertions = append(s.result.Assertions, "Quick Panel is absent before the first activation or local copy")
+			continue
+		}
 		if err != nil {
 			if role == "helper" {
 				return err

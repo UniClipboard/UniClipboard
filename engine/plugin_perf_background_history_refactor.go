@@ -93,10 +93,14 @@ func recordBackgroundHistorySample(target *backgroundPerfSession, sample audit.P
 	var cpuTotal float64
 	var memTotal uint64
 	var cpuValid, memValid, memIncomplete bool
+	panelAbsent := true
 	for _, entry := range sample.Entries {
-		resident := entry.ID == "system.unicd" || entry.ID == "system.helper" || entry.ID == "system.quick_panel"
+		if entry.ID == "system.quick_panel" && entry.PID > 0 {
+			panelAbsent = false
+		}
+		background := entry.ID == "system.unicd" || entry.ID == "system.helper" || entry.ID == "system.quick_panel"
 		onDemand := isOnDemandHostID(entry.ID)
-		if !entry.Running || (!resident && !onDemand) || (onDemand && !entry.Sampled) || (resident && sample.Kind != "tick") {
+		if !entry.Running || (!background && !onDemand) || (onDemand && !entry.Sampled) || (background && sample.Kind != "tick") {
 			continue
 		}
 		rec := pluginPerfRecord{id: entry.ID, name: entry.ID, runtime: entry.Runtime}
@@ -106,7 +110,7 @@ func recordBackgroundHistorySample(target *backgroundPerfSession, sample audit.P
 			memoryBytes: entry.MemoryBytes,
 		}
 		target.record(rec, pt, onDemand)
-		if resident {
+		if background {
 			if entry.CPUValid {
 				cpuTotal += entry.CPUPercent
 				cpuValid = true
@@ -119,25 +123,10 @@ func recordBackgroundHistorySample(target *backgroundPerfSession, sample audit.P
 			}
 		}
 	}
-	if sample.Kind == "tick" {
-		recordBackgroundHistoryTotals(target, cpuTotal, memTotal, cpuValid, memValid && !memIncomplete)
-	}
-}
-
-func recordBackgroundHistoryTotals(target *backgroundPerfSession, cpuTotal float64, memTotal uint64, cpuValid, memValid bool) {
-	if !cpuValid && !memValid {
-		return
-	}
-	target.sampleCount++
-	if cpuValid {
-		target.cpuCount++
-		target.cpuSum += cpuTotal
-		target.cpuPeak = max(target.cpuPeak, cpuTotal)
-	}
-	if memValid {
-		target.memCount++
-		target.memSum += memTotal
-		target.memPeak = max(target.memPeak, memTotal)
+	memValid = memValid && !memIncomplete
+	if sample.Kind == "tick" && (cpuValid || memValid) {
+		target.sampleCount++
+		target.recordTotals(cpuTotal, memTotal, cpuValid, memValid, panelAbsent)
 	}
 }
 

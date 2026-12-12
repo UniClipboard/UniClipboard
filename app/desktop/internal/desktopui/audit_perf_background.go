@@ -94,7 +94,7 @@ func (d *viewState) renderAuditBackgroundHeader(
 				}
 				ui.Text(meta).Key("period").Style(style.FontSize(11.5), style.FontFeatures("tnum"), style.TextColor(k.Color("text-secondary")))
 			}
-			ui.Text(d.tr("常驻合计不含 GUI 主窗口和按需进程。")).Key("scope").
+			ui.Text(d.tr("Quick Panel 退出后按零计入后台平均值。")).Key("scope").
 				Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 		})
 
@@ -376,7 +376,7 @@ func (d *viewState) renderAuditBackgroundStats(
 	memAvgVal, memPeakVal := "—", "—"
 	memAvgRatio, memPeakRatio := float32(0), float32(0)
 	memAvgSub := d.tr("暂无内存数据")
-	memPeakSub := fmt.Sprintf(d.tr("共 %d 个常驻进程"), len(bg.Processes))
+	memPeakSub := fmt.Sprintf(d.tr("共 %d 个后台进程"), len(bg.Processes))
 
 	if hasMemory {
 		avgMB := bytesToMB(bg.TotalAvgMemoryBytes)
@@ -404,7 +404,7 @@ func (d *viewState) renderAuditBackgroundStats(
 	cpuPeakRatio := clamp01f(float32(bg.TotalPeakCPUPercent / 25.0))
 
 	c1 := func() {
-		renderAuditBackgroundStatCard(k, pal, d.tr("后台平均 CPU"), d.tr("常驻合计"),
+		renderAuditBackgroundStatCard(k, pal, d.tr("后台平均 CPU"), d.tr("后台合计"),
 			fmt.Sprintf("%.1f%%", bg.TotalAvgCPUPercent), perfHexColor(0x2B7FFF), cpuAvgRatio,
 			fmt.Sprintf(d.tr("占峰值 %d%%"), cpuPeakShare))
 	}
@@ -524,7 +524,7 @@ func (d *viewState) renderAuditBackgroundComposition(
 
 	ui.Column().Style(style.Padding(12, 14), style.Gap(10), style.Radius(10), style.Background(pal.insetBg), style.BorderWidth(1), style.BorderColor(pal.sep)).Children(func() {
 		ui.Row().Key("top").Style(style.Align(style.Center), style.Gap(10), style.Wrap(true)).Children(func() {
-			ui.Text(d.tr("常驻资源构成占比")).Key("title").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-secondary")), style.Grow(1))
+			ui.Text(d.tr("后台资源构成占比")).Key("title").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(k.Color("text-secondary")), style.Grow(1))
 			ui.Row().Key("lg").Style(style.Gap(10), style.Wrap(true)).Children(func() {
 				for i, p := range bg.Processes {
 					m := d.perfBackgroundMeta(k, p, i)
@@ -563,7 +563,7 @@ func (d *viewState) renderAuditBackgroundProcessList(
 	ui.Column().Style(style.Gap(8)).Children(func() {
 		ui.Row().Key("hdr").Style(style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
 			ui.Row().Key("left").Style(style.Align(style.Center), style.Gap(6), style.Grow(1)).Children(func() {
-				ui.Text(d.tr("后台常驻进程")).Key("resident-label").Style(style.FontSize(12), style.FontWeight(650), style.TextColor(k.Color("text-primary")))
+				ui.Text(d.tr("后台进程")).Key("resident-label").Style(style.FontSize(12), style.FontWeight(650), style.TextColor(k.Color("text-primary")))
 				renderPerfCountPill(k, pal, len(bg.Processes))
 			})
 			renderPerfRangeLegend(k, d)
@@ -652,10 +652,10 @@ func (d *viewState) renderAuditBackgroundOnDemandList(
 	ui.Column().Style(style.Gap(8)).Children(func() {
 		ui.Row().Key("hdr").Style(style.Align(style.Center), style.Gap(8), style.Wrap(true)).Children(func() {
 			ui.Row().Key("left").Style(style.Align(style.Center), style.Gap(6), style.Grow(1)).Children(func() {
-				ui.Text(d.tr("期间按需运行的进程")).Key("demand-label").Style(style.FontSize(12), style.FontWeight(650), style.TextColor(k.Color("text-primary")))
+				ui.Text(d.tr("单独统计的短时进程")).Key("demand-label").Style(style.FontSize(12), style.FontWeight(650), style.TextColor(k.Color("text-primary")))
 				renderPerfCountPill(k, pal, len(bg.OnDemand))
 			})
-			ui.Text(d.tr("短时唤醒，不计入常驻合计")).Key("hint").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
+			ui.Text(d.tr("不计入后台合计")).Key("hint").Style(style.FontSize(11), style.TextColor(k.Color("text-tertiary")))
 		})
 
 		if bodyW > 0 && bodyW < 760 || len(bg.OnDemand) == 1 {

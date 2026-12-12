@@ -94,7 +94,7 @@ func TestDerivedMetricsAndLeakSlopes(t *testing.T) {
 		},
 	}
 	computeReportDerivedMetrics(rep)
-	if math.Abs(rep.DerivedMetrics["tray_plus_standby_panel_primary_bytes"]-float64(55<<20)) > 1.0 {
+	if math.Abs(rep.DerivedMetrics["normal_over_lightweight_primary_bytes"]-float64(55<<20)) > 1.0 {
 		t.Fatalf("unexpected net delta: %+v", rep.DerivedMetrics)
 	}
 }

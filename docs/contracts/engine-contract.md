@@ -705,14 +705,18 @@ first enters a pending state. A process probe must find that the old GUI PID
 is no longer readable before the window starts. The confirmation sample is a
 boundary and does not enter the window; the next regular sample has a complete
 GUI-free CPU interval. Each subsequent regular sample aggregates the actual
-running `unicd`, Helper, and Quick Panel processes. Cue and Stack activity
-during that interval is reported separately and does not raise resident totals.
+running `unicd`, Helper, and Quick Panel processes. Quick Panel contributes zero
+to its background CPU or memory average when no panel PID is registered at a
+valid regular sample for that metric. A registered PID with an unreadable
+sample remains present. The background averages cover the observed interval
+and preserve the peaks from sampled Quick Panel processes. Cue and Stack
+activity during that interval is reported separately from background totals.
 Re-registering GUI completes the window. A window with no valid background
 sample does not replace the most recently completed window. The audit store
 persists every sampled background interval. `GetAuditBackgroundPerf` returns
 the intervals overlapping a requested absolute time range, with a summary
 computed only from the selected GUI-free samples. It never adds GUI CPU or
-memory to resident totals. Cue and Stack remain separate on-demand rows.
+memory to background totals. Cue and Stack remain separate on-demand rows.
 An Engine restart closes any previous active interval as `interrupted`;
 the next Engine does not infer continuity across its downtime.
 `GetAuditPluginPerf.background_window` shows the most recent retained interval

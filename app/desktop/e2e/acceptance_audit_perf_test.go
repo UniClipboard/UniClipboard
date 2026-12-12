@@ -108,7 +108,7 @@ func scenarioAuditPerfCueBackground(t *testing.T) {
 	normal.startDesktop()
 	gui := normal.waitRole("gui")
 	helper := normal.waitRole("helper")
-	panel := normal.waitRole("quick-panel")
+	panel := normal.startPanelFixture()
 	servicePID := normal.servicePID()
 	if gui.PID == helper.PID || gui.PID == panel.PID || gui.PID == servicePID || helper.PID == panel.PID || helper.PID == servicePID || panel.PID == servicePID {
 		t.Fatal("normal roles do not have independent process identities")
@@ -342,6 +342,11 @@ func newAuditPerfProfile(t *testing.T, base, private, bin, suffix, mode, desktop
 	env = append(env,
 		"UNIC_HOME="+home, "UNIC_SOCK="+filepath.Join(home, "unic.sock"),
 		"UNIC_DESKTOP_E2E_PROFILE="+home, "UNIC_DESKTOP_E2E_PROCESS_FIXTURE=1",
+		// Audit cases drive panel exits explicitly. The process lifecycle case exercises idle retirement.
+		"UNIC_DESKTOP_E2E_PANEL_IDLE_TIMEOUT=10m",
+		// Do not charge the race runtime's exit delay on each control process
+		// to the short-lived role's wall-clock acceptance bound.
+		"GORACE=atexit_sleep_ms=0",
 		"UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "MYGO_AUTOMATION=",
 		"HOME="+discovery, "USERPROFILE="+discovery,
 		"APPDATA="+filepath.Join(discovery, "roaming"), "LOCALAPPDATA="+filepath.Join(discovery, "local"),
@@ -408,9 +413,16 @@ func (p *auditPerfProfile) startDesktop() {
 	} else {
 		p.run("unic-desktop", "--background")
 		p.waitRole("helper")
-		p.waitRole("quick-panel")
 		p.command("helper", "open-gui")
 	}
+}
+
+// startPanelFixture explicitly starts a windowless process in the nonvisual
+// audit fixture. Normal Desktop startup does not need a panel to be running.
+func (p *auditPerfProfile) startPanelFixture() desktopRoleIdentity {
+	p.t.Helper()
+	p.launch("unic-desktop", "--role", "quick-panel")
+	return p.waitRole("quick-panel")
 }
 
 func (p *auditPerfProfile) command(role, verb string) []byte {

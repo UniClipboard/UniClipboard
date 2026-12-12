@@ -1,9 +1,0 @@
-appId: app.uniclipboard.shell
-name: Open explicit clipboard upload
----
-- tapOn:
-    text: "^(Don’t Allow Paste|Don't Allow Paste|不允许粘贴)$"
-    optional: true
-- tapOn:
-    id: home-add-menu
-- takeScreenshot: issue2738-ios-explicit-menu

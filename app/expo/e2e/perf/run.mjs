@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -11,7 +11,8 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { inspectDevice, shell } from "../../../../e2e/mobile/device.mjs";
 import {
   DEFAULT_BUDGETS,
   aggregateScenarioIterations,
@@ -26,6 +27,8 @@ import {
 
 const perfDir = dirname(fileURLToPath(import.meta.url));
 const root = resolve(perfDir, "../..");
+const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
+const scenarioPath = (name) => join(perfDir, "flows", `${name}.mjs`);
 const defaultScenarios = ["history-scroll", "tab-and-detail", "settings-subpages", "search-typing"];
 
 function usage() {
@@ -34,9 +37,9 @@ function usage() {
 
 Options:
   --platform android|ios      Target mobile platform (required)
-  --device DEVICE_ID          Android adb serial or iOS UDID/name (required; physical devices recommended)
+  --device DEVICE_ID          Exact Android ADB serial or iOS UDID (required, no names)
   --app PATH                  Optional .apk or .app to install before benchmarking
-  --app-id ID                 Application / bundle ID (default: app.uniclipboard.shell)
+  --app-id ID                 Only app.uniclipboard.shell is accepted (default)
   --scenarios LIST            Comma-separated flow names (default: ${defaultScenarios.join(",")})
   --iterations N              Measured iterations per scenario after 1 warmup (default: 3)
   --collector MODE            auto|gfxinfo|flashlight|both|xctrace (default: auto)
@@ -50,7 +53,7 @@ Options:
 
 function parseArgs(argv) {
   const opts = {
-    appId: "app.uniclipboard.shell",
+    appId: shell,
     scenarios: defaultScenarios,
     iterations: 3,
     collector: "auto",
@@ -81,6 +84,7 @@ function parseArgs(argv) {
         opts.platform = next;
         break;
       case "--device":
+        if (opts.device !== undefined) throw new Error("Specify exactly one --device");
         opts.device = next;
         break;
       case "--app":
@@ -118,6 +122,11 @@ function parseArgs(argv) {
     throw new Error("--platform (android|ios) and --device are required. Use --help for usage.");
   }
 
+  if (/\s/.test(opts.device)) throw new Error("Use an exact device ID, not a display name");
+  if (opts.appId !== shell) {
+    throw new Error("Only the isolated UI shell is supported");
+  }
+
   if (opts.collector === "auto") {
     opts.collector = opts.platform === "android" ? "gfxinfo" : "xctrace";
   }
@@ -135,9 +144,9 @@ function parseArgs(argv) {
   }
 
   for (const name of opts.scenarios) {
-    const flowPath = join(perfDir, "flows", `${name}.yaml`);
-    if (!existsSync(flowPath)) {
-      throw new Error(`Unknown scenario "${name}" (missing ${relative(root, flowPath)})`);
+    if (!/^[a-z0-9-]+$/.test(name) || !existsSync(scenarioPath(name)) ||
+        realpathSync(scenarioPath(name)) !== scenarioPath(name)) {
+      throw new Error("Unknown scenario. Select a flow from e2e/perf/flows.");
     }
   }
 
@@ -162,6 +171,12 @@ function treeHash(targetPath) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
+// Resolve all workloads before installing or launching anything on the target.
+for (const name of opts.scenarios) {
+  const flow = await import(pathToFileURL(scenarioPath(name)).href);
+  if (!flow.title || typeof flow.default !== "function" || flow.fixture ||
+      (flow.only && flow.only !== opts.platform)) throw new Error(`Invalid performance flow: ${name}`);
+}
 const outputDir = opts.output
   ? resolve(opts.output)
   : join(
@@ -174,11 +189,11 @@ if (opts.dryRun) {
   const plan = {
     mode: "dry-run",
     platform: opts.platform,
-    device: opts.device,
+    device: `sha256:${hash(opts.device)}`,
     appId: opts.appId,
     collector: opts.collector,
     iterations: opts.iterations,
-    scenarios: opts.scenarios.map((s) => relative(root, join(perfDir, "flows", `${s}.yaml`))),
+    scenarios: opts.scenarios.map((s) => relative(root, scenarioPath(s))),
     budgets: DEFAULT_BUDGETS[opts.platform],
   };
   console.log(JSON.stringify(plan, null, 2));
@@ -191,7 +206,7 @@ const receipt = {
   kind: "mobile-smoothness-benchmark",
   startedAt: new Date().toISOString(),
   platform: opts.platform,
-  device: opts.device,
+  device: `sha256:${hash(opts.device)}`,
   deviceType: "unknown",
   deviceInfo: {},
   appId: opts.appId,
@@ -218,22 +233,21 @@ function command(program, argv, stage, extraEnv = {}) {
         encoding: "utf8",
         maxBuffer: 30 * 1024 * 1024,
         timeout: 15 * 60 * 1000,
-        env: {
-          ...process.env,
-          MAESTRO_CLI_NO_ANALYTICS: "1",
-          MAESTRO_CLI_DISABLE_UPDATE_CHECK: "1",
-          ...extraEnv,
-        },
+        env: { ...process.env, ...extraEnv },
       },
       (error, stdout, stderr) => {
         try {
-          writeFileSync(join(outputDir, `${stage}.log`), stdout + stderr);
+          // Both the driver and Flashlight can echo screen content on failure.
+          if (program !== process.execPath && !extraEnv.ANDROID_SERIAL &&
+              stage !== "android-display-info") {
+            writeFileSync(join(outputDir, `${stage}.log`), (stdout + stderr).replaceAll(opts.device, "[device]"));
+          }
           receipt.stages.push({
             name: stage,
             exitCode: error ? (typeof error.code === "number" ? error.code : null) : 0,
-            error: error?.message,
+            error: error?.signal ?? error?.code,
           });
-          if (error) rejectCmd(new Error(`${stage} failed: ${error.message}`));
+          if (error) rejectCmd(new Error(`${stage} failed`));
           else resolveCmd(stdout.trim());
         } catch (logErr) {
           rejectCmd(logErr);
@@ -245,43 +259,56 @@ function command(program, argv, stage, extraEnv = {}) {
   });
 }
 
-async function runMaestro(scenarioName, stageName) {
-  const maestro = process.env.MAESTRO_BIN ?? "maestro";
-  const flowPath = join(perfDir, "flows", `${scenarioName}.yaml`);
-  const extraEnv =
-    opts.platform === "ios"
-      ? {
-          MAESTRO_DRIVER_STARTUP_TIMEOUT:
-            process.env.MAESTRO_DRIVER_STARTUP_TIMEOUT ?? "240000",
-        }
-      : {};
+// Flashlight accepts a single shell command, including on paths with spaces.
+function shellQuote(value) {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+async function runFlow(scenarioName, stageName, flashlightReport) {
+  const flowOutput = join(outputDir, `${stageName}-${randomUUID()}`);
+  const args = [
+    flowRunner,
+    "--platform", opts.platform,
+    "--device", opts.device,
+    "--flow", scenarioPath(scenarioName),
+    "--output", flowOutput,
+  ];
+  receipt.stages.push({ name: `${stageName}-flow`, output: relative(outputDir, flowOutput) });
+  const env = { APP_ID: opts.appId };
+  if (opts.platform === "android") env.ANDROID_SERIAL = opts.device;
   const startedMs = Date.now();
-  await command(
-    maestro,
-    [
-      "--device",
-      opts.device,
-      "test",
-      "-e",
-      `APP_ID=${opts.appId}`,
-      flowPath,
-      "--test-output-dir",
-      join(outputDir, stageName),
-    ],
-    stageName,
-    extraEnv,
-  );
-  return (Date.now() - startedMs) / 1000;
+  if (flashlightReport) {
+    await command(
+      process.env.FLASHLIGHT_BIN ?? "flashlight",
+      [
+        "test",
+        "--bundleId", opts.appId,
+        "--testCommand", [process.execPath, ...args].map(shellQuote).join(" "),
+        "--resultsFilePath", flashlightReport,
+        "--iterationCount", "1",
+      ],
+      stageName,
+      env,
+    );
+  } else {
+    await command(process.execPath, args, stageName, env);
+  }
+  const elapsedSeconds = (Date.now() - startedMs) / 1000;
+  for (const file of ["receipt.json", "junit.xml"]) {
+    const artifact = statSync(join(flowOutput, file), { throwIfNoEntry: false });
+    if (!artifact?.isFile() || !artifact.size) throw new Error(`${stageName}: missing or empty ${file}`);
+  }
+  // Flashlight may return a report even when its test command failed.
+  if (JSON.parse(readFileSync(join(flowOutput, "receipt.json"), "utf8")).status !== "PASS") {
+    throw new Error(`${stageName}: flow did not pass`);
+  }
+  return elapsedSeconds;
 }
 
 async function detectAndroidDevice() {
   const adb = (subArgs, stage) => command("adb", ["-s", opts.device, ...subArgs], stage);
-  const qemu = await adb(["shell", "getprop", "ro.kernel.qemu"], "android-qemu-check").catch(() => "0");
-  receipt.deviceType = qemu === "1" ? "emulator" : "physical";
   if (receipt.deviceType === "emulator") {
-    receipt.warnings.push(
-      "Running on an Android Emulator: GPU/frame timing is virtualized and does not represent physical device smoothness.",
-    );
+    receipt.warnings.push("Emulator frame timing is virtualized. Use it only for emulator comparisons.");
   }
   const [model, sdk, release, displayDump] = await Promise.all([
     adb(["shell", "getprop", "ro.product.model"], "android-model").catch(() => "unknown"),
@@ -295,6 +322,12 @@ async function detectAndroidDevice() {
   if (opts.app) {
     const artifact = realpathSync(opts.app);
     receipt.artifact = { fileName: artifact.split("/").at(-1), sha256: treeHash(artifact) };
+    const actual = await command(
+      process.env.APKANALYZER_BIN ?? "apkanalyzer",
+      ["manifest", "application-id", artifact],
+      "artifact-id",
+    );
+    if (actual !== opts.appId) throw new Error("Expected an isolated UI shell APK");
     await adb(["install", "-r", "--no-streaming", artifact], "android-install");
   }
 
@@ -305,56 +338,36 @@ async function detectAndroidDevice() {
 }
 
 async function detectIOSDevice() {
-  const simListRaw = await command("xcrun", ["simctl", "list", "devices", "--json"], "ios-sim-list").catch(
-    () => "{}",
-  );
-  let isSimulator = false;
-  try {
-    const parsed = JSON.parse(simListRaw);
-    for (const runtime of Object.keys(parsed.devices ?? {})) {
-      const found = parsed.devices[runtime].find(
-        (d) => d.udid === opts.device && d.state === "Booted",
-      );
-      if (found) {
-        isSimulator = true;
-        receipt.deviceInfo = { name: found.name, runtime, udid: found.udid };
-        break;
-      }
-    }
-  } catch {
-    // ignore JSON parse issues
+  const simulator = receipt.deviceType === "simulator";
+  if (simulator) {
+    receipt.warnings.push("Simulator frame timing is virtualized. Use a physical iPhone for release baselines.");
   }
-
-  receipt.deviceType = isSimulator ? "simulator" : "physical";
-  if (isSimulator) {
-    receipt.warnings.push(
-      "Running on an iOS Simulator: Metal/ProMotion GPU timing is virtualized; use a physical iPhone for release smoothness baselines.",
-    );
-  }
-
+  // xctrace --attach takes an executable name or PID, not a bundle ID.
+  let executable = "UniClipboardUIShell";
   if (opts.app) {
     const artifact = realpathSync(opts.app);
     receipt.artifact = { fileName: artifact.split("/").at(-1), sha256: treeHash(artifact) };
-    if (isSimulator) {
-      await command("xcrun", ["simctl", "install", opts.device, artifact], "ios-install");
-    } else {
-      await command(
-        "xcrun",
-        ["devicectl", "device", "install", "app", "--device", opts.device, artifact],
-        "ios-install",
-      );
-    }
+    const actual = await command(
+      "/usr/libexec/PlistBuddy",
+      ["-c", "Print :CFBundleIdentifier", join(artifact, "Info.plist")],
+      "artifact-id",
+    );
+    if (actual !== opts.appId) throw new Error("Expected an isolated UI shell app");
+    executable = await command(
+      "/usr/libexec/PlistBuddy",
+      ["-c", "Print :CFBundleExecutable", join(artifact, "Info.plist")],
+      "artifact-executable",
+    );
+    const install = simulator
+      ? ["simctl", "install", opts.device, artifact]
+      : ["devicectl", "device", "install", "app", "--device", opts.device, artifact];
+    await command("xcrun", install, "ios-install");
   }
-
-  if (isSimulator) {
-    await command("xcrun", ["simctl", "launch", opts.device, opts.appId], "ios-launch");
-  } else {
-    await command(
-      "xcrun",
-      ["devicectl", "device", "process", "launch", "--device", opts.device, opts.appId],
-      "ios-launch",
-    ).catch(() => {});
-  }
+  receipt.deviceInfo.executable = executable;
+  const launch = simulator
+    ? ["simctl", "launch", opts.device, opts.appId]
+    : ["devicectl", "device", "process", "launch", "--device", opts.device, opts.appId];
+  await command("xcrun", launch, "ios-launch");
   await delay(1500);
 }
 
@@ -368,7 +381,7 @@ async function runAndroidIteration(scenarioName, iterIndex, refreshRateHz) {
       ["-s", opts.device, "shell", "dumpsys", "gfxinfo", opts.appId, "reset"],
       `${tag}-gfx-reset`,
     );
-    result.elapsedSeconds = await runMaestro(scenarioName, `${tag}-maestro`);
+    result.elapsedSeconds = await runFlow(scenarioName, `${tag}-e2e`);
     const rawGfx = await command(
       "adb",
       ["-s", opts.device, "shell", "dumpsys", "gfxinfo", opts.appId, "framestats"],
@@ -376,31 +389,18 @@ async function runAndroidIteration(scenarioName, iterIndex, refreshRateHz) {
     );
     writeFileSync(join(outputDir, `${tag}-gfxinfo.txt`), rawGfx);
     result.gfxinfo = parseAndroidGfxInfo(rawGfx, refreshRateHz);
+    if (!(result.gfxinfo.totalFrames > 0) || result.gfxinfo.jankyPct === null) {
+      throw new Error(`${tag}: gfxinfo returned no usable frame statistics`);
+    }
   }
 
   if (opts.collector === "flashlight" || opts.collector === "both") {
-    const flashlightBin = process.env.FLASHLIGHT_BIN ?? "flashlight";
-    const maestroBin = process.env.MAESTRO_BIN ?? "maestro";
-    const flowPath = join(perfDir, "flows", `${scenarioName}.yaml`);
     const flOutPath = join(outputDir, `${tag}-flashlight.json`);
-    const testCommand = `${maestroBin} --device ${opts.device} test -e APP_ID=${opts.appId} ${flowPath}`;
-    await command(
-      flashlightBin,
-      [
-        "test",
-        "--bundleId",
-        opts.appId,
-        "--testCommand",
-        testCommand,
-        "--resultsFilePath",
-        flOutPath,
-        "--iterationCount",
-        "1",
-      ],
-      `${tag}-flashlight`,
-      { ANDROID_SERIAL: opts.device },
-    );
+    await runFlow(scenarioName, `${tag}-flashlight`, flOutPath);
     result.flashlight = parseFlashlightReport(readFileSync(flOutPath, "utf8"));
+    if (result.flashlight.averageFps === null) {
+      throw new Error(`${tag}: Flashlight returned no frame rate`);
+    }
   }
 
   return result;
@@ -408,7 +408,7 @@ async function runAndroidIteration(scenarioName, iterIndex, refreshRateHz) {
 
 /**
  * Starts `xcrun xctrace record --template "Animation Hitches"` in the background,
- * runs the Maestro scenario, cleanly interrupts xctrace with SIGINT so it flushes
+ * runs the E2E scenario, cleanly interrupts xctrace with SIGINT so it flushes
  * the .trace bundle, and exports the hitches table XML.
  */
 async function runIOSIteration(scenarioName, iterIndex) {
@@ -424,7 +424,7 @@ async function runIOSIteration(scenarioName, iterIndex) {
     "--device",
     opts.device,
     "--attach",
-    opts.appId,
+    receipt.deviceInfo.executable,
     "--output",
     tracePath,
     "--no-prompt",
@@ -444,33 +444,38 @@ async function runIOSIteration(scenarioName, iterIndex) {
   });
 
   const xctraceExit = new Promise((resolveExit) => {
+    xctraceProc.on("error", () => resolveExit({ failed: true }));
     xctraceProc.on("close", (code, signal) => resolveExit({ code, signal }));
   });
 
   // Allow xctrace time to attach before driving UI interactions.
-  await delay(2500);
-  if (xctraceProc.exitCode !== null) {
-    writeFileSync(xctraceLogPath, xctraceLogs);
-    throw new Error(`xctrace exited early (code=${xctraceProc.exitCode}). See ${tag}-xctrace.log`);
+  if (await Promise.race([xctraceExit, delay(2500)])) {
+    writeFileSync(xctraceLogPath, xctraceLogs.replaceAll(opts.device, "[device]"));
+    throw new Error(`xctrace exited early. See ${tag}-xctrace.log`);
   }
 
   let elapsedSeconds = 0;
+  let finished;
   try {
-    elapsedSeconds = await runMaestro(scenarioName, `${tag}-maestro`);
+    elapsedSeconds = await runFlow(scenarioName, `${tag}-e2e`);
+    if (xctraceProc.exitCode !== null || xctraceProc.signalCode) {
+      throw new Error(`xctrace stopped during ${tag}`);
+    }
   } finally {
     // SIGINT tells xctrace to stop recording and write the trace cleanly.
     if (xctraceProc.exitCode === null) {
       xctraceProc.kill("SIGINT");
     }
-    const finished = await Promise.race([
+    finished = await Promise.race([
       xctraceExit,
-      delay(30_000).then(() => ({ timeout: true })),
+      delay(30_000, { timeout: true }, { ref: false }),
     ]);
     if (finished.timeout && xctraceProc.exitCode === null) {
       xctraceProc.kill("SIGKILL");
     }
-    writeFileSync(xctraceLogPath, xctraceLogs);
+    writeFileSync(xctraceLogPath, xctraceLogs.replaceAll(opts.device, "[device]"));
   }
+  if (finished.timeout || finished.failed) throw new Error(`Could not finish ${tag}.trace`);
 
   const tocXml = await command(
     "xcrun",
@@ -498,9 +503,12 @@ async function runIOSIteration(scenarioName, iterIndex) {
 }
 
 try {
-  const maestro = process.env.MAESTRO_BIN ?? "maestro";
-  receipt.maestro = await command(maestro, ["--version"], "maestro-version");
+  receipt.e2eLockSha256 = hash(readFileSync(join(dirname(flowRunner), "bun.lock")));
+  receipt.e2e = await command(process.execPath, [flowRunner, "--version"], "e2e-version");
 
+  const target = inspectDevice(opts.platform, opts.device, true);
+  receipt.deviceType = target.type;
+  if (target.runtime) receipt.deviceInfo.runtime = target.runtime;
   let androidRefreshRateHz = 60;
   if (opts.platform === "android") {
     androidRefreshRateHz = await detectAndroidDevice();
@@ -511,11 +519,11 @@ try {
   let allBudgetsPassed = true;
 
   for (const scenarioName of opts.scenarios) {
-    const flowPath = join(perfDir, "flows", `${scenarioName}.yaml`);
+    const flowPath = scenarioPath(scenarioName);
     const flowSha256 = hash(readFileSync(flowPath));
 
     // Warmup iteration (excluded from measurements).
-    await runMaestro(scenarioName, `${scenarioName}-warmup`);
+    await runFlow(scenarioName, `${scenarioName}-warmup`);
     await delay(1000);
 
     const iterations = [];

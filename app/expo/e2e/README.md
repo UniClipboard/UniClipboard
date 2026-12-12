@@ -1,8 +1,8 @@
 # Native mobile E2E
 
-These Maestro flows run the actual shell app. They cover navigation and detail
+The E2E modules in `flows/*.mjs` exercise the installed shell app. They cover navigation and detail
 return, unavailable device actions, local settings, search/empty states, selection
-and demo deletion. They produce screenshots and JUnit reports.
+and demo deletion. They produce per-flow evidence.
 
 Use a disposable, already booted iOS Simulator or Android emulator. The runner
 requires an explicit device ID and a real Release Simulator `.app` or `.apk`.
@@ -10,8 +10,34 @@ It verifies the isolated application ID and installs that exact artifact before
 running flows. It never starts or deletes a device. Flows reset only the shell's
 application data. Do not use a device with shell data you want to preserve.
 
-Use Maestro 2.10.0, Xcode for iOS, and Android SDK tools plus `apkanalyzer` for
-Android. `MAESTRO_BIN` and `APKANALYZER_BIN` may select installed tools.
+## Setup
+
+Use Node.js 22.23.4 from `app/expo/.nvmrc`, Bun 1.4.2 and Python 3.11+
+(CI uses 3.13). Run these commands from the repository root before
+running either mobile harness.
+
+```sh
+(cd e2e/mobile && bun install --frozen-lockfile)
+node e2e/mobile/check.mjs
+node e2e/mobile/run-flow.mjs --version
+```
+
+The [mobile runner](../../../e2e/mobile/README.md) uses `@e2e-dev/mobile`
+and its pinned `agent-device` dependency. The preflight reads the project
+MCP registration with Python's `tomllib` and checks the MCP handshake and
+tool list without opening a device session. No model credentials are needed.
+
+- On macOS, select Xcode with the matching iOS Simulator SDK and runtime.
+  Use `DEVELOPER_DIR` to select a specific Xcode installation. The driver
+  builds its XCTest runner on first use. Allow writes to its cache.
+- On Android, set `ANDROID_HOME` to the SDK directory and put `adb` and
+  `apkanalyzer` on `PATH`. Set `APKANALYZER_BIN` to override the latter.
+  The driver ships snapshot and input helper APKs. Allow installation on
+  the disposable emulator.
+- For migration, install `sqlite3` and `tar`. The harness sets
+  the iOS launch overrides and Android fixture paths for each case.
+
+## Builds and suites
 
 Prepare a Release build with the project's normal Expo toolchain. For example,
 from `app/expo`:
@@ -40,26 +66,53 @@ node e2e/run.mjs --platform android --device emulator-5554 \
   --app android/app/build/outputs/apk/release/app-release.apk
 ```
 
-Use `--suite account` with a Release shell build bundled with
-`EXPO_PUBLIC_UNIC_RUNTIME=demo`. In English or Simplified Chinese, the flow
+Clear the Metro cache when changing the runtime (use `--reset-cache` with
+`expo export:embed`). Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time for the default `shell`
+suite and for `--suite account`. In English or Simplified Chinese, the account flow
 captures the collapsed and expanded Danger Zone, visits both confirmation
 dialogs, cancels deletion, and checks that reopening the page collapses it.
 
+Run one demo feature on an already booted emulator and capture PR evidence in
+the same run:
+
+```sh
+node e2e/run.mjs --platform android --device emulator-5554 --app /path/to/demo.apk \
+  --suite shell --flow search --record-video
+```
+
+Use `--platform ios`, a simulator ID and a demo `.app` to run the same flow on iOS.
+Select `shell`, `search` or `selection` within the shell suite. The account and
+iOS transfer demo suites each run one feature flow. Omit `--record-video` for a
+screenshot-only run. The assertions and screenshots run in either mode.
+With recording enabled, each flow also writes `video.mp4` and records its relative
+path and SHA-256 in the flow receipt. Use media from the affected platforms in the
+[PR visual evidence workflow](../../../.agents/rules/pre-pr-mobile-ui-evidence.md).
+
+Use the same demo build on iOS with `--suite transfer-demo`. The flow retries
+the seeded failed send, verifies a new operation, and cancels the two active
+transfers. It also checks automatic sheet dismissal, the receiving placeholder,
+the copy action and list progress. Run [Transfer UX](transfer-ux/README.md)
+with a real peer to verify delivery and recovery after a failed send.
+
+Leave the demo override unset for `live`, `v1` and `migration`.
+Use `--suite native` to run all three suites with one installed build.
+On iOS, the controller builds and installs the clipboard fixture once for that run.
+Use [`--suite v1`](../../../e2e/mobile/README.md) for encrypted vault migration,
+partial recovery and clean installation. Use `--suite migration` for SQLite.
 Use `--suite live` with an Engine-enabled Release build to exercise fresh
 Setup, history intake and search, the device page, and diagnostics settings.
 This suite clears the test app data before Setup. The iOS diagnostics flow
 selects Unic in the system share sheet and verifies that Send To displays the
-diagnostic ZIP. Use an ad hoc signed build with App Group entitlements and a
-fresh iPhone 17 Pro simulator on iOS 26.3, where the Unic tile is in the second
-slot. On iOS, the runner builds
-and installs a separate clipboard fixture app on the selected simulator. The
+diagnostic ZIP. Use an ad hoc signed build with App Group entitlements.
+The flow expects the Unic tile in the second share slot. Verify its position
+when changing the simulator model or runtime. The harness builds and
+installs a separate clipboard fixture app on the selected simulator. The
 fixture clears the clipboard before Setup and migration and writes distinct
-synthetic values for the history flow. Maestro opens the same fixture process
-and taps an action for each write. This avoids an XCTest termination wait when
-switching between the shell and the fixture. With Auto-push off, Maestro checks
+synthetic values for the history flow. The flow selects a fixture action
+for each write. With Auto-push off, the flow checks
 that requesting paste permission leaves history empty. It then checks that
 Home offers a read action and adds the next value to history after a tap. With
-Auto-push on, Maestro checks that the final value appears in history when the
+Auto-push on, the flow checks that the final value appears in history when the
 app returns to the foreground. The flow accepts iOS paste prompts when the
 system presents them.
 To verify denial and retry, use an isolated simulator with the app's Paste from
@@ -68,9 +121,9 @@ Auto-push on and verify that Home offers the read action for the same value.
 Tap the action and allow paste. Verify that the value appears in history once.
 
 On Android, the runner uses SDK adb to launch the app and deliver the text through
-a targeted share intent. Maestro checks that the shared send sheet opens,
+a targeted share intent. The flow checks that the shared send sheet opens,
 that the empty device state offers no send action, and that closing the sheet
-leaves the imported content in history. Maestro checks live history search on
+leaves the imported content in history. The flow checks live history search on
 both platforms and verifies the same empty device state when opening Send To
 from the saved entry. The Android live suite also shares a synthetic PNG into
 the Engine. It deletes the image through the history menu and the text through selection.
@@ -87,23 +140,56 @@ idempotent completion → entering History, and confirms cold restart bypasses
 Setup while retaining migrated records. On iOS it covers both App Group
 (`Databases/uniclipboard.db` + extensionless `payloads/`) and zero-override
 sandbox default discovery (`Documents/SQLite/uniclipboard.db`). On Android it
-uses `run-as` for debuggable builds and app external storage plus intent
-overrides for non-debuggable Release APKs.
+uses the verified app UID on a disposable Google APIs emulator to stage the
+default private paths. Both Debug and Release exercise discovery without
+intent overrides. The runner checks eight rows before repair and nine after.
 
-The runner writes `e2e/results/<run>/receipt.json` on success and failure. It
-records artifact/lockfile/flow hashes, the iOS fixture hash when applicable,
-the device ID, the tool version, and every stage's status. The same directory contains Maestro logs, screenshots and JUnit reports.
-Repeat a run using the same artifact and flow revision. A bundle acceptance report
-must always show native UI as `NOT RUN`; the native receipt is the separate proof.
+## Execution and evidence
+
+The suite harness verifies and installs the supplied artifact. It passes
+`APP_ID=app.uniclipboard.shell` in the child environment. It invokes
+`node e2e/mobile/run-flow.mjs` from the repository by absolute path with
+`--platform`, `--device`, `--flow` and `--output`. The flow runner controls
+the installed app. Each invocation has a separate output directory.
+Keep fixture values in the child environment and use synthetic data only.
+
+The suite writes `e2e/results/<run>/receipt.json` on success and failure.
+It records artifact, npm and Bun lockfile hashes, flow hashes, the iOS fixture hash
+when applicable, the device ID hash, the E2E version, and stage results and durations.
+It also records the test source and the build source supplied with `--build-source`.
+Each flow stage links to its directory with `receipt.json`, `junit.xml` and
+screenshots. Inspect that directory for failures. The harness omits raw
+driver output because it can include screen content.
+
+CI runs the mobile preflight once per workflow. Pull requests that change Expo,
+the shared mobile runner or this workflow run the Android demo `shell` suite.
+Matching pushes to `main`, scheduled runs and manual runs also execute the
+Engine-enabled `native` suite on iOS and Android. CI uploads receipts, sanitized
+JSON and JUnit reports, and selected PNGs even on failure. Preserve the first
+failure before repeating a run with the same artifact and test source.
+Bundle checks alone leave native UI acceptance at `NOT RUN`.
 
 The checked-in flows target a phone in the default grid layout. Also inspect
-list/compact layouts, dark mode, all four languages, tablet workspace and iOS
-sheet transitions during native acceptance. These additional cases are not yet
-automated. No native flow was executed as part of the initial migration.
+list and compact layouts, dark mode, all supported languages, tablet workspace
+and iOS sheet transitions during native acceptance.
 
-CLI options and artifact behavior follow the
-[Maestro CLI reference](https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options)
-and [artifact reference](https://docs.maestro.dev/maestro-flows/workspace-management/test-reports-and-artifacts).
+## Original-image clipboard intake
+
+Install the isolated iOS shell and the [clipboard fixture](conflict/README.md)
+on a dedicated simulator. Complete setup before running this command from
+the repository root. Use a new output directory.
+
+```sh
+python3 -B app/expo/e2e/issue2738-ios-original-image.py \
+  --device "$ios_device" --output "$work/original-image"
+```
+
+The controller runs `flows/issue2738-ios-image.mjs` once per image format.
+Each format has a separate output directory. The controller verifies the
+fixture readback hash, then checks the MIME type, size and SHA-256 of the
+new Engine history item. Keep `receipt.json` and first failure evidence private.
+
+## Performance
 
 For automated smoothness and frame-timing benchmarks (`dumpsys gfxinfo` / Flashlight on Android and `xcrun xctrace` Animation Hitches on iOS), see [perf/README.md](perf/README.md).
 

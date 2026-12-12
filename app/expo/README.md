@@ -149,7 +149,7 @@ native build, visual or interaction acceptance.
 
 ## Native UI E2E
 
-The [E2E guide](e2e/README.md) describes the native Maestro flows and artifact
+The [E2E guide](e2e/README.md) describes the native `@e2e-dev/mobile` flows and artifact
 receipt. Native builds and native UI execution are separate from bundle
 acceptance. Do not count an unexecuted flow as passing.
 

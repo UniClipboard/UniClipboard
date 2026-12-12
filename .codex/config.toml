@@ -1,0 +1,6 @@
+[mcp_servers.unic_mobile_e2e]
+command = "node"
+args = ["e2e/mobile/node_modules/.bin/e2e", "mcp", "--config", "e2e/mobile/e2e.config.ts", "--max-sessions", "1"]
+env_vars = ["E2E_PLATFORM", "E2E_DEVICE", "ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME", "DEVELOPER_DIR"]
+env = { E2E_TELEMETRY_DISABLED = "1" }
+tool_timeout_sec = 180

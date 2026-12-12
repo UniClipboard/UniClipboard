@@ -2,7 +2,7 @@
 
 This guide consolidates recurring rules and pitfalls for the mobile application under [`app/expo/`](../../app/expo/README.md) (Expo 57, React Native 0.86, TypeScript `strict: true`, and the in-process Go Engine bridge `modules/unic-engine`).
 
-It serves as **Layer 2 (Permanent Standards)** for mobile in `unic`'s three-layer knowledge loop: mobile lessons in [LESSONS.md](../../LESSONS.md) that reach `Seen ≥ 3×` across 3 distinct dates promote here; rules here that are still repeatedly missed harden into **Layer 3** checks (`app/expo/scripts/verify-shell.mjs`, TypeScript strict checks, `tools/docscheck`, or native Maestro E2E).
+It serves as **Layer 2 (Permanent Standards)** for mobile in `unic`'s three-layer knowledge loop: mobile lessons in [LESSONS.md](../../LESSONS.md) that reach `Seen ≥ 3×` across 3 distinct dates promote here; rules here that are still repeatedly missed harden into **Layer 3** checks (`app/expo/scripts/verify-shell.mjs`, TypeScript strict checks, `tools/docscheck`, or native `@e2e-dev/mobile` E2E).
 
 ## 1. Single Expo App & Pinned Dependencies
 
@@ -49,5 +49,7 @@ It serves as **Layer 2 (Permanent Standards)** for mobile in `unic`'s three-laye
   npm run type-check
   npm run verify
   ```
-- **Do not overclaim acceptance**: Never claim native iOS/Android acceptance from `tsc`, `expo prebuild`, or `npm run verify` alone. Native interaction changes require real simulator/emulator Maestro E2E runs with a reproducible receipt and screenshots.
-- **Follow mobile testing boundaries**: Per [`app/expo/AGENTS.md`](../../app/expo/AGENTS.md), do not add post-hoc unit tests after implementing code; rely on `npm run verify` for bundle acceptance and native Maestro E2E for interaction acceptance.
+- **Android form and search acceptance**. Mount Compose fields inside a Compose `Host` when the parent is a React Native view. Verify the password field with real text input. For a shrinking result grid, check the matching card itself as well as the count. A card at its old position can disappear from the Android accessibility tree.
+- **Mobile E2E sessions**. Keep transient screens, including pending approval and partial migration, in one test. The driver can close the foreground app at the end of a CLI invocation. Use a fresh evidence directory and the [mobile runner](../../e2e/mobile/README.md) for every invocation.
+- **Do not overclaim acceptance**: Never claim native iOS/Android acceptance from `tsc`, `expo prebuild`, or `npm run verify` alone. Native interaction changes require real simulator/emulator `@e2e-dev/mobile` E2E runs with a reproducible receipt and screenshots.
+- **Follow mobile testing boundaries**: Per [`app/expo/AGENTS.md`](../../app/expo/AGENTS.md), do not add post-hoc unit tests after implementing code; rely on `npm run verify` for bundle acceptance and native `@e2e-dev/mobile` E2E for interaction acceptance.

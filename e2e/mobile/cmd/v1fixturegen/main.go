@@ -10,15 +10,16 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"time"
 
 	_ "modernc.org/sqlite"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/v1migration/testdata"
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
 
@@ -27,7 +28,6 @@ type generateOutput struct {
 	SourceDir      string   `json:"sourceDir"`
 	DBPath         string   `json:"dbPath,omitempty"`
 	SourceDBSha256 string   `json:"sourceDbSha256,omitempty"`
-	Passphrase     string   `json:"passphrase,omitempty"`
 	ExpectedCount  int      `json:"expectedCount"`
 	ExpectedFailed int      `json:"expectedFailed"`
 	ExpectedTags   []string `json:"expectedTags,omitempty"`
@@ -42,11 +42,6 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func repoRoot() string {
-	_, file, _, _ := runtime.Caller(0)
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", ".."))
-}
-
 func fatal(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", args...)
 	os.Exit(1)
@@ -56,15 +51,22 @@ func runGenerate(variant, outDir string) {
 	if outDir == "" {
 		fatal("-out is required")
 	}
-	if err := os.RemoveAll(outDir); err != nil {
-		fatal("clean outDir: %v", err)
+	if variant != "complete" && variant != "partial" && variant != "empty" {
+		fatal("unsupported variant %q (want complete, partial, or empty)", variant)
 	}
-	if err := os.MkdirAll(outDir, 0o700); err != nil {
-		fatal("mkdir outDir: %v", err)
-	}
-	absOut, err := filepath.EvalSymlinks(outDir)
+	absOut, err := filepath.Abs(outDir)
 	if err != nil {
-		absOut, _ = filepath.Abs(outDir)
+		fatal("resolve output: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(absOut), 0o700); err != nil {
+		fatal("create parent: %v", err)
+	}
+	if err := os.Mkdir(absOut, 0o700); err != nil {
+		fatal("fixture output must be a new directory: %v", err)
+	}
+	absOut, err = filepath.EvalSymlinks(absOut)
+	if err != nil {
+		fatal("resolve fixture: %v", err)
 	}
 
 	if variant == "empty" {
@@ -75,10 +77,6 @@ func runGenerate(variant, outDir string) {
 		})
 		fmt.Println(string(b))
 		return
-	}
-
-	if variant != "complete" && variant != "partial" {
-		fatal("unsupported variant %q (want complete, partial, or empty)", variant)
 	}
 
 	root, dbPath, f, err := v1fixture.Build(absOut)
@@ -101,7 +99,8 @@ func runGenerate(variant, outDir string) {
 	}
 
 	now := time.Now().UnixMilli()
-	entries := []string{"entry-text", "entry-duplicate", "entry-file", "entry-image", "entry-bad", "entry-deleted"}
+	// Keep readable text above the fold even on a small phone in grid mode.
+	entries := []string{"entry-file", "entry-image", "entry-duplicate", "entry-text", "entry-bad", "entry-deleted"}
 	for idx, id := range entries {
 		ts := now - int64(len(entries)-idx)*60_000
 		if _, err := db.Exec(
@@ -132,7 +131,6 @@ func runGenerate(variant, outDir string) {
 		SourceDir:      root,
 		DBPath:         dbPath,
 		SourceDBSha256: sum,
-		Passphrase:     f.Passphrase,
 		ExpectedCount:  expectedCount,
 		ExpectedFailed: expectedFailed,
 		ExpectedTags:   []string{"标签", "unused"},
@@ -141,9 +139,33 @@ func runGenerate(variant, outDir string) {
 	fmt.Println(string(b))
 }
 
-func runVerify(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount int, deleteSource bool) {
+// Check the app-created store before engine.New can create a fresh empty one.
+func checkPersistedCount(targetDir string, expectedCount int) {
+	dbPath, err := filepath.Abs(filepath.Join(targetDir, "unic.db"))
+	if err != nil {
+		fatal("resolve target database: %v", err)
+	}
+	uri := url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		fatal("open persisted database: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM clip_items").Scan(&count); err != nil {
+		fatal("read persisted history: %v", err)
+	}
+	if count != expectedCount {
+		fatal("persisted history count mismatch: got %d, want %d", count, expectedCount)
+	}
+}
+
+func checkSetup(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount int) {
 	if targetDir == "" {
 		fatal("-target is required")
+	}
+	if expectedCount != 0 && expectedCount != 4 && expectedCount != 5 {
+		fatal("-expected-count must be 0, 4 or 5")
 	}
 
 	markerRaw, err := os.ReadFile(filepath.Join(targetDir, "mobile-setup.json"))
@@ -151,31 +173,142 @@ func runVerify(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount i
 		fatal("read mobile-setup.json: %v", err)
 	}
 	var marker struct {
-		Complete bool   `json:"complete"`
-		Source   string `json:"source,omitempty"`
+		Complete   bool   `json:"complete"`
+		Source     string `json:"source"`
+		SourceKind string `json:"source_kind"`
 	}
 	if err := json.Unmarshal(markerRaw, &marker); err != nil {
-		fatal("parse mobile-setup.json: %v (%s)", err, string(markerRaw))
+		fatal("parse mobile-setup.json: %v", err)
 	}
 	if !marker.Complete {
-		fatal("mobile-setup.json complete=false, expected true after entering history: %s", string(markerRaw))
+		fatal("mobile-setup.json complete=false, expected true after entering history")
 	}
 
-	if sourceDB != "" && sourceSHA != "" {
-		afterSHA, err := sha256File(sourceDB)
+	if expectedCount == 0 {
+		if marker.Source != "" || marker.SourceKind != "" || sourceDir != "" || sourceDB != "" || sourceSHA != "" {
+			fatal("clean install must not have a migration source")
+		}
+		return
+	}
+	if marker.SourceKind != "v1_vault" || sourceDir == "" || marker.Source != sourceDir {
+		fatal("expected setup to retain the exact v1 vault source")
+	}
+	if sourceDB == "" || sourceSHA == "" {
+		fatal("-source-db and -source-sha are required for migration verification")
+	}
+	afterSHA, err := sha256File(sourceDB)
+	if err != nil {
+		fatal("read source DB for read-only check: %v", err)
+	}
+	if afterSHA != sourceSHA {
+		fatal("source DB modified during migration: before=%s after=%s", sourceSHA, afterSHA)
+	}
+}
+
+type partData struct {
+	mime string
+	data []byte
+}
+
+func readAllParts(ctx context.Context, eng *engine.Engine, id engine.HistoryID) []partData {
+	h, err := eng.RetainHistoryContent(ctx, id)
+	if err != nil {
+		fatal("RetainHistoryContent(%s): %v", id, err)
+	}
+	defer func() { _ = eng.ReleaseContent(ctx, h.LeaseID) }()
+	if len(h.Content.Parts) == 0 {
+		fatal("no content parts for %s", id)
+	}
+	parts := make([]partData, 0, len(h.Content.Parts))
+	for _, part := range h.Content.Parts {
+		rd, err := eng.ReadContent(ctx, h.LeaseID, part.ID)
 		if err != nil {
-			fatal("read source DB for read-only check: %v", err)
+			fatal("ReadContent(%s/%s): %v", id, part.ID, err)
 		}
-		if afterSHA != sourceSHA {
-			fatal("source DB modified during migration: before=%s after=%s", sourceSHA, afterSHA)
+		data, rerr := io.ReadAll(rd)
+		_ = rd.Close()
+		if rerr != nil {
+			fatal("ReadAll(%s/%s): %v", id, part.ID, rerr)
 		}
+		parts = append(parts, partData{mime: part.MIME, data: data})
+	}
+	return parts
+}
+
+// Each ordinary text record must carry its own HTML representation.
+// The repaired row is plain text only.
+func checkText(parts []partData) (repaired bool) {
+	if len(parts) == 1 && parts[0].mime == "text/plain" && string(parts[0].data) == "recovered" {
+		return true
+	}
+	var plain, html bool
+	for _, part := range parts {
+		switch part.mime {
+		case "text/plain":
+			plain = string(part.data) == "fixture text"
+		case "text/html":
+			html = string(part.data) == "<b>fixture text</b>"
+		}
+	}
+	if len(parts) != 2 || !plain || !html {
+		fatal("unexpected migrated text representations")
+	}
+	return false
+}
+
+func checkMigratedRecords(ctx context.Context, eng *engine.Engine, items []engine.HistoryItem) {
+	tags, err := eng.ListHistoryTags(ctx)
+	if err != nil {
+		fatal("ListHistoryTags: %v", err)
+	}
+	if !slices.Contains(tags, "标签") || !slices.Contains(tags, "unused") {
+		fatal("missing expected migrated tags")
 	}
 
-	if deleteSource && sourceDir != "" {
-		if err := os.RemoveAll(sourceDir); err != nil {
-			fatal("delete source dir: %v", err)
+	wantPixel, err := testdata.Files.ReadFile("pixel.png")
+	if err != nil {
+		fatal("read pixel.png: %v", err)
+	}
+	wantFile := []byte("binary\x00fixture")
+
+	var texts, tagged, repaired, images, files int
+	for _, item := range items {
+		if item.Origin.Kind != engine.OriginKindMigration {
+			fatal("unexpected origin kind on %s", item.ID)
+		}
+		parts := readAllParts(ctx, eng, item.ID)
+		switch item.Kind {
+		case engine.HistoryText:
+			if checkText(parts) {
+				repaired++
+				continue
+			}
+			texts++
+			if slices.Contains(item.Tags, "标签") {
+				tagged++
+			}
+		case engine.HistoryImage:
+			images++
+			if len(parts) != 1 || !bytes.Equal(parts[0].data, wantPixel) {
+				fatal("image bytes mismatch")
+			}
+		case engine.HistoryFiles:
+			files++
+			if len(parts) != 1 || !bytes.Equal(parts[0].data, wantFile) {
+				fatal("file bytes mismatch")
+			}
+		default:
+			fatal("unexpected migrated item kind %q", item.Kind)
 		}
 	}
+	if texts != 2 || tagged != 1 || repaired != len(items)-4 || images != 1 || files != 1 {
+		fatal("item breakdown mismatch: texts=%d tagged=%d repaired=%d images=%d files=%d", texts, tagged, repaired, images, files)
+	}
+}
+
+func runVerify(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount int) {
+	checkSetup(sourceDir, sourceDB, sourceSHA, targetDir, expectedCount)
+	checkPersistedCount(targetDir, expectedCount)
 
 	ctx := context.Background()
 	settings := engine.DefaultSettings()
@@ -190,7 +323,6 @@ func runVerify(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount i
 	if err != nil {
 		fatal("engine.New verify target: %v", err)
 	}
-	defer func() { _ = eng.Close(ctx) }()
 
 	page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 50})
 	if err != nil {
@@ -201,122 +333,16 @@ func runVerify(sourceDir, sourceDB, sourceSHA, targetDir string, expectedCount i
 	}
 
 	if expectedCount > 0 {
-		tags, err := eng.ListHistoryTags(ctx)
-		if err != nil {
-			fatal("ListHistoryTags: %v", err)
-		}
-		if !slices.Contains(tags, "标签") || !slices.Contains(tags, "unused") {
-			fatal("missing expected migrated tags in %v", tags)
-		}
-
-		wantPixel, err := os.ReadFile(filepath.Join(repoRoot(), "internal", "v1migration", "testdata", "pixel.png"))
-		if err != nil {
-			fatal("read pixel.png: %v", err)
-		}
-		wantFile := []byte("binary\x00fixture")
-
-		type partData struct {
-			mime string
-			data []byte
-		}
-		readAllParts := func(id engine.HistoryID) []partData {
-			h, err := eng.RetainHistoryContent(ctx, id)
-			if err != nil {
-				fatal("RetainHistoryContent(%s): %v", id, err)
-			}
-			defer func() { _ = eng.ReleaseContent(ctx, h.LeaseID) }()
-			if len(h.Content.Parts) == 0 {
-				fatal("no content parts for %s", id)
-			}
-			parts := make([]partData, 0, len(h.Content.Parts))
-			for _, part := range h.Content.Parts {
-				rd, err := eng.ReadContent(ctx, h.LeaseID, part.ID)
-				if err != nil {
-					fatal("ReadContent(%s/%s): %v", id, part.ID, err)
-				}
-				data, rerr := io.ReadAll(rd)
-				_ = rd.Close()
-				if rerr != nil {
-					fatal("ReadAll(%s/%s): %v", id, part.ID, rerr)
-				}
-				parts = append(parts, partData{mime: part.MIME, data: data})
-			}
-			return parts
-		}
-
-		fixtureTextCount := 0
-		htmlTextCount := 0
-		taggedTextCount := 0
-		recoveredCount := 0
-		imageCount := 0
-		fileCount := 0
-
-		for _, item := range page.Items {
-			if item.Origin.Kind != engine.OriginKindMigration {
-				fatal("unexpected origin kind on %s: %+v", item.ID, item.Origin)
-			}
-			parts := readAllParts(item.ID)
-			switch item.Kind {
-			case engine.HistoryText:
-				var plain []byte
-				var hasPlain bool
-				for _, p := range parts {
-					switch p.mime {
-					case "text/plain":
-						plain = p.data
-						hasPlain = true
-					case "text/html":
-						if string(p.data) != "<b>fixture text</b>" {
-							fatal("unexpected migrated html %q on %s", string(p.data), item.ID)
-						}
-						htmlTextCount++
-					default:
-						fatal("unexpected text part mime %q on %s", p.mime, item.ID)
-					}
-				}
-				if !hasPlain {
-					fatal("missing text/plain part on %s", item.ID)
-				}
-				switch string(plain) {
-				case "fixture text":
-					fixtureTextCount++
-					if slices.Contains(item.Tags, "标签") {
-						taggedTextCount++
-					}
-				case "recovered":
-					recoveredCount++
-				default:
-					fatal("unexpected migrated text %q on %s", string(plain), item.ID)
-				}
-			case engine.HistoryImage:
-				imageCount++
-				if !bytes.Equal(parts[0].data, wantPixel) {
-					fatal("image bytes mismatch: got %d bytes, want %d bytes", len(parts[0].data), len(wantPixel))
-				}
-			case engine.HistoryFiles:
-				fileCount++
-				if !bytes.Equal(parts[0].data, wantFile) {
-					fatal("file bytes mismatch: got %x, want %x", parts[0].data, wantFile)
-				}
-			default:
-				fatal("unexpected migrated item kind %q (%+v)", item.Kind, item)
-			}
-		}
-
-		wantRecovered := 0
-		if expectedCount == 5 {
-			wantRecovered = 1
-		}
-		if fixtureTextCount != 2 || htmlTextCount != 2 || taggedTextCount != 1 || recoveredCount != wantRecovered || imageCount != 1 || fileCount != 1 {
-			fatal("item breakdown mismatch: fixtureText=%d html=%d tagged=%d recovered=%d (want %d) image=%d file=%d",
-				fixtureTextCount, htmlTextCount, taggedTextCount, recoveredCount, wantRecovered, imageCount, fileCount)
-		}
+		checkMigratedRecords(ctx, eng, page.Items)
+	}
+	if err := eng.Close(ctx); err != nil {
+		fatal("close verified engine: %v", err)
 	}
 
 	res, _ := json.Marshal(map[string]any{
-		"ok":            true,
-		"verifiedCount": len(page.Items),
-		"sourceDeleted": deleteSource,
+		"ok":             true,
+		"verifiedCount":  len(page.Items),
+		"sourceVerified": expectedCount > 0,
 	})
 	fmt.Println(string(res))
 }
@@ -325,19 +351,18 @@ func main() {
 	mode := flag.String("mode", "generate", "generate or verify")
 	variant := flag.String("variant", "complete", "complete, partial, or empty")
 	outDir := flag.String("out", "", "output fixture directory")
-	sourceDir := flag.String("source", "", "v1 source directory")
-	sourceDB := flag.String("source-db", "", "v1 profile.sqlite path")
+	sourceDir := flag.String("source", "", "original on-device v1 source directory recorded by setup")
+	sourceDB := flag.String("source-db", "", "host path to the detached v1 profile.sqlite")
 	sourceSHA := flag.String("source-sha", "", "expected sha256 of v1 profile.sqlite")
 	targetDir := flag.String("target", "", "migrated v2 target data directory")
-	expectedCount := flag.Int("expected-count", 0, "expected migrated history record count")
-	deleteSource := flag.Bool("delete-source", false, "delete source directory before opening v2 Engine")
+	expectedCount := flag.Int("expected-count", -1, "expected migrated history record count")
 	flag.Parse()
 
 	switch *mode {
 	case "generate":
 		runGenerate(*variant, *outDir)
 	case "verify":
-		runVerify(*sourceDir, *sourceDB, *sourceSHA, *targetDir, *expectedCount, *deleteSource)
+		runVerify(*sourceDir, *sourceDB, *sourceSHA, *targetDir, *expectedCount)
 	default:
 		fatal("unknown -mode %q", *mode)
 	}

@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { LayoutChangeEvent, RefreshControlProps, ScrollView, StyleSheet, View } from 'react-native';
+import { LayoutChangeEvent, Platform, RefreshControlProps, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { GridCell } from './GridCell';
@@ -235,7 +235,9 @@ function AnimatedCardGridInner<T>(
         {header ? <View style={styles.header}>{header}</View> : null}
         {renderIndices.map((i) => {
           const item = items[i];
-          const cellKey = cellKeys[i];
+          // On Android a shrinking search grid can clip a moving cell at its old
+          // position. Mount moved results at their final accessible bounds.
+          const cellKey = Platform.OS === 'android' && header ? `result:${i}:${cellKeys[i]}` : cellKeys[i];
           return (
             <GridCell
               key={cellKey}

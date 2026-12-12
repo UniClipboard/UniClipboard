@@ -23,6 +23,7 @@ import zlib
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+FLOW_RUNNER = ROOT / "e2e/mobile/run-flow.mjs"
 APP_ID = "app.uniclipboard.shell"
 SIMCTL = ["xcrun", "simctl"]
 CASES = {
@@ -45,6 +46,20 @@ def command(args, *, env=None, timeout=90):
         summary = result.stderr.strip() or result.stdout.strip()
         raise RuntimeError(f"{Path(args[0]).name} exited with {result.returncode}. {summary[-1500:]}")
     return result.stdout
+
+
+def mobile_command(*args, timeout=30):
+    try:
+        result = subprocess.run(
+            ["node", str(FLOW_RUNNER), *args], cwd=ROOT, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=timeout,
+            env=dict(os.environ, APP_ID=APP_ID),
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"Mobile E2E runner timed out after {timeout}s") from None
+    if result.returncode:
+        raise RuntimeError(f"Mobile E2E runner exited {result.returncode}")
+    return result.stdout.decode().strip()
 
 
 def wait_for(check, label, timeout, interval=0.1):
@@ -192,18 +207,18 @@ def run_case(name, args, lab, map_url, png, out):
                                  for p in (sender, receiver)), "both simulator Engines", 45)
             screenshot(args.sender, out / "before.png")
             before_ms = time.time_ns() // 1_000_000
-            flow = HERE / "send.yaml"
-            maestro = [args.maestro, "test", "--udid", args.sender, str(flow),
-                       "--test-output-dir", str(out / "maestro")]
-            maestro_env = dict(os.environ, MAESTRO_CLI_NO_ANALYTICS="1", MAESTRO_CLI_DISABLE_UPDATE_CHECK="1")
-            with (out / "maestro.log").open("w") as log:
-                subprocess.run(maestro, cwd=ROOT, env=maestro_env, stdout=log,
-                               stderr=log, timeout=175, check=True)
+            mobile_command("--platform", "ios", "--device", args.sender,
+                           "--flow", str(HERE / "send.mjs"), "--output", str(out / "mobile"),
+                           timeout=175)
 
             receipt = wait_for(lambda: authenticated_receipt(sender, before_ms), "authenticated sender receipt", 10)
             row["receipt"] = receipt
             row["remote_receipt_ms"] = receipt["receipt_ms"] - receipt["started_ms"]
-            screenshot(args.sender, out / "sender.png")
+            # The mobile driver can stop the sender when it releases the session.
+            captures = list((out / "mobile/results").rglob("*-sent.png"))
+            if len(captures) != 1:
+                raise RuntimeError("expected one in-session sender screenshot")
+            shutil.copyfile(captures[0], out / "sender.png")
             row["relay"] = relay_metrics()
             row["route"] = next((route for route in ("p2p", "relay")
                                  if receipt[f"{route}_outcome"] == "remote_received"), None)
@@ -363,7 +378,6 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--source-head", help="source revision supplied by the real E2E controller")
     parser.add_argument("--case", choices=CASES, action="append")
-    parser.add_argument("--maestro", default=shutil.which("maestro") or "maestro")
     args = parser.parse_args()
     if args.list_cases:
         print(json.dumps(list(CASES)))
@@ -379,13 +393,13 @@ def main():
         parser.error("the iOS simulator suite requires macOS and Python 3.11 or newer")
     try:
         manifest = inspect_lab(args)
+        manifest["tools"] = {"e2e": mobile_command("--version")}
         if args.doctor:
             command(["codesign", "--verify", "--deep", "--strict", args.app])
-            manifest["tools"] = {
+            manifest["tools"].update({
                 "python": sys.version.split()[0],
                 "go": command(["go", "version"]).strip(),
-                "maestro": command([args.maestro, "--version"]).strip(),
-            }
+            })
             print(json.dumps(manifest))
             return
         with claim_simulators((args.sender, args.receiver)):

@@ -33,8 +33,12 @@ patched = build_dir / original.name
 before = "\tif p.observation != nil {\n"
 after = "\treader = fixturePaceBody(reader, meta.BodySize())\n" + before
 source = original.read_text()
-if source.count(before) != 1:
+# A hybrid send streams encrypted chunks over the peer connection. This
+# reader is distinct from ordinary clipboard parts and still feeds progress.
+chunk = "\tbody := s.w.Body(msg.Size)\n"
+if source.count(before) != 1 or source.count(chunk) != 1:
     raise SystemExit("The session body reader changed. Update the simulator fixture seam.")
+source = source.replace(chunk, "\tbody := fixturePaceBody(s.w.Body(msg.Size), msg.Size)\n")
 patched.write_text(source.replace(before, after))
 replace = {
     str(original): str(patched),

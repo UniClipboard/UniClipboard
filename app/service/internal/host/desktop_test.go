@@ -257,6 +257,27 @@ func TestFileSync(t *testing.T) {
 	if _, err := os.Stat(s.Files[0].Path); err != nil {
 		t.Fatalf("history file unavailable: %v", err)
 	}
+	checkReceivedFileReveal(t, b, s.Files[0].Path)
+}
+
+func checkReceivedFileReveal(t *testing.T, b *host, path string) {
+	t.Helper()
+	page, err := b.n.ListHistory(bg, api.HistoryQuery{Kinds: []string{"files"}})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("expected one received file history record, got %d: %v", len(page.Items), err)
+	}
+	id := page.Items[0].ID
+	result, err := b.n.ExecuteAction(bg, id, HostOpenKeyReveal, api.ActionInput{})
+	if err != nil || result.HostOpen == nil || result.HostOpen.Target != "reveal" || result.HostOpen.Value != path {
+		t.Fatalf("history reveal did not resolve the received file: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	result, err = b.n.ExecuteAction(bg, id, HostOpenKeyReveal, api.ActionInput{})
+	if api.ReasonOf(err) != string(engine.CodeSourceChanged) || result.HostOpen != nil {
+		t.Fatalf("missing received file must report a source change: %v", err)
+	}
 }
 
 func (h *host) cfgDir() string {

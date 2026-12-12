@@ -13,12 +13,14 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/quickopen"
 	"github.com/uniclipboard/unic/plugin"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -943,6 +945,8 @@ func (d *viewState) handleHistoryListEvent(items []entry) {
 			d.useEntry()
 		case cmd == "pin":
 			d.toggleFavorites(ids)
+		case cmd == "reveal" && len(ids) == 1:
+			d.revealHistoryItem(ids[0])
 		case strings.HasPrefix(cmd, "send:"):
 			d.sendTo(strings.TrimPrefix(cmd, "send:"))
 		case strings.HasPrefix(cmd, "action:"):
@@ -1070,6 +1074,9 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 		{ID: "send", Label: d.tr("发送到"), Icon: desktopkit.IconSend, Disabled: sendDisabled, Children: sendChildren},
 	}
 	if len(ids) == 1 {
+		if d.canRevealHistoryItem(ids[0]) {
+			entries = append(entries, desktopkit.MenuEntry{ID: "reveal", Label: d.revealInFolderLabel(), Icon: desktopkit.IconFolder})
+		}
 		if directActions := d.historyActionsFor(ids[0], "action:", plugin.ActionPlacementHistoryContextMenu); len(directActions) > 0 {
 			entries = append(entries, directActions...)
 		}
@@ -1088,6 +1095,45 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 		desktopkit.MenuEntry{ID: "delete", Label: d.tr("删除"), Icon: desktopkit.IconDelete, Destructive: true, Disabled: len(ids) == 0},
 	)
 	return entries
+}
+
+func (d *viewState) canRevealHistoryItem(id string) bool {
+	l := d.live
+	item := l.items[id]
+	switch item.Kind {
+	case "files", "directory", "directory_reference":
+		return l.config.Config.Desktop.QuickOpen.RevealOrDefault() && slices.ContainsFunc(item.Parts, func(part api.HistoryPart) bool {
+			return part.Available
+		})
+	default:
+		return false
+	}
+}
+
+func (d *viewState) revealHistoryItem(id string) {
+	if !d.canRevealHistoryItem(id) {
+		return
+	}
+	l := d.live
+	l.enqueue(func(ctx context.Context) func() {
+		result, err := l.client.ExecuteAction(ctx, id, "host.open/reveal", api.ActionInput{})
+		return func() {
+			if l.ctx.Err() != nil {
+				return
+			}
+			if effect := result.HostOpen; err == nil && effect != nil && effect.Target == quickopen.TargetReveal {
+				if cue.ExecuteOpenEffect(effect.Target, effect.Value) == nil {
+					return
+				}
+			}
+			opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
+			switch api.ReasonOf(err) {
+			case "unavailable", "not_found", "resource_expired", "source_changed":
+				opts.Description = d.tr("文件内容不可用。")
+			}
+			d.toastError(fmt.Sprintf(d.tr("「%s」执行失败"), d.revealInFolderLabel()), opts)
+		}
+	})
 }
 
 func (d *viewState) historySourceName(v entry) string {

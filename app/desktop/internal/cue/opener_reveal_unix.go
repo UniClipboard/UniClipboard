@@ -3,20 +3,19 @@
 package cue
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-
-	"github.com/uniclipboard/unic/internal/quickopen"
 )
 
 func revealCommand(path string) *exec.Cmd {
 	if runtime.GOOS == "darwin" {
 		return exec.Command("open", "-R", path)
 	}
-	dir := path
-	if err := quickopen.ValidateFilePath(path); err == nil {
-		dir = filepath.Dir(path)
+	dir := filepath.Dir(path)
+	if info, err := os.Stat(path); err == nil && info.IsDir() {
+		dir = path + string(os.PathSeparator)
 	}
 	return exec.Command("xdg-open", dir)
 }

@@ -103,9 +103,9 @@
           },
           "shizuku": {
             "title": "Shizuku",
-            "summary": "最流畅，完全不需要悬浮窗。",
+            "summary": "无需悬浮窗，定期检查剪贴板。",
             "tag1": "需运行 Shizuku",
-            "tag2": "事件驱动",
+            "tag2": "自适应轮询",
             "bestFor": "已经在使用 Shizuku 的人",
             "tradeoff": "Shizuku 通常在每次重启后都需要重新启动",
             "setup": "安装并启动 Shizuku，然后授予访问权限"

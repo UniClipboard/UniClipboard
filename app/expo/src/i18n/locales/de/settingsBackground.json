@@ -103,9 +103,9 @@
           },
           "shizuku": {
             "title": "Shizuku",
-            "summary": "Am flüssigsten, ganz ohne Einblendung über anderen Apps.",
+            "summary": "Fragt die Zwischenablage regelmäßig ab, ohne etwas über anderen Apps einzublenden.",
             "tag1": "Shizuku muss laufen",
-            "tag2": "Ereignisgesteuert",
+            "tag2": "Adaptive Abfrage",
             "bestFor": "Für alle, die Shizuku bereits verwenden",
             "tradeoff": "Shizuku muss normalerweise nach jedem Neustart erneut gestartet werden",
             "setup": "Shizuku installieren und starten, dann Zugriff gewähren"

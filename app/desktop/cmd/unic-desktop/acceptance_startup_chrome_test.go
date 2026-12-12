@@ -9,12 +9,30 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 // Failure inventory: a fallback caption row can push the matrix below the
 // window top, hide caption actions, or cover the diagnostics and retry actions.
+// Startup failure feedback can also duplicate the inline error in a toast.
 // The software view proves layout and interaction, not native OS decoration.
 func scenarioStartupChrome(t *testing.T) {
+	t.Run("session/error", func(t *testing.T) {
+		session := &desktopSession{settings: config.Static(config.Config{
+			Desktop: config.Desktop{Language: "zh-CN"},
+		})}
+		session.startFailed()
+		tt := ui.NewTester(session.view, 920, 600)
+		proof.Capture(t, tt)
+
+		if !tt.HasText("无法启动应用。请检查数据目录和后台服务，然后重试。") {
+			t.Fatal("startup failure must display the inline error")
+		}
+		if _, ok := tt.AccessByRole(ui.RoleAlert, ""); ok {
+			t.Fatal("startup failure must not duplicate the inline error in a toast")
+		}
+	})
+
 	for _, platform := range []string{"windows", "linux", "darwin"} {
 		for _, failed := range []bool{false, true} {
 			name := platform + "/loading"

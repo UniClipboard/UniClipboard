@@ -1,1 +1,1 @@
-{ "title": "Help", "icon": "LifeBuoy", "defaultOpen": true, "pages": ["faq","troubleshooting"] }
+{ "title": "Help", "icon": "LifeBuoy", "defaultOpen": true, "pages": ["faq","troubleshooting","export-diagnostic-logs"] }

@@ -249,7 +249,7 @@ unic migrate --initialize-empty [--target DIR] [--json]
 | `dev capabilities` | `service` | 服务能力（JSON） |
 | `dev watch` | `service` | 持续输出事件，直到手动停止 |
 | `dev logs level [debug\|info\|warn\|error\|reset] [--target local\|remote] [--for 15m]` | `service` | 临时调整日志等级，`--target` 默认 `local`，`--for` 默认 15 分钟；期间保持服务运行 |
-| `dev logs export [--output FILE]` | `local` | 导出本地保留日志为 tar.gz（含 SHA-256 清单），不需要服务；不覆盖已有文件 |
+| `dev logs export [--output FILE]` | `local` | 导出本地保留日志为 ZIP（含 SHA-256 清单），不需要服务；不覆盖已有文件 |
 | `dev logs help` | `local` | 打印 logs 用法 |
 | `dev diagnostics telemetry` | `service` | 遥测各信号的实际状态（JSON） |
 | `dev cache [--json]` | `service` | 缓存占用 |

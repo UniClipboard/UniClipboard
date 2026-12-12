@@ -67,6 +67,12 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			RequireUnhoverRestore: true,
 			MaxUnhoverDiffPixels:  0,
 		},
+		StateStability: StateStabilitySpec{
+			Enabled:                    true,
+			HeightShiftTolDIP:          0.5,
+			PositionShiftTolDIP:        0.5,
+			ForbidConditionalRowGrowth: true,
+		},
 	}
 	interactions := InteractionsFile{
 		Version: 1,
@@ -104,6 +110,14 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			MinTransitionFrames:     3,
 			RequirePreviousAndNext:  true,
 			RequireNonBlankBaseline: true,
+		}},
+		StateInteractions: []StateInteractionSpec{{
+			ID:                         "SPEC-STAB-STATE-DEMO",
+			Scene:                      "devices",
+			Action:                     "devices_peer_update_notice",
+			ZeroHeightShift:            true,
+			ZeroDownstreamShift:        true,
+			ForbidConditionalHeightRow: true,
 		}},
 	}
 	scenes := ScenesFile{
@@ -1053,6 +1067,127 @@ func TestPrematureWrapDetection(t *testing.T) {
 		vs := EvaluateGeometry(spec, ctx, nodes, nil)
 		if len(vs) != 0 {
 			t.Fatalf("expected 0 violations when row has no spare horizontal room, got:\n%s", FormatViolations(vs))
+		}
+	})
+}
+
+func TestStateStabilityAntiTamper(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*LawsFile, *InteractionsFile)
+	}{
+		{
+			name: "disable_state_stability",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.StateStability.Enabled = false
+			},
+		},
+		{
+			name: "disable_forbid_conditional_row_growth",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.StateStability.ForbidConditionalRowGrowth = false
+			},
+		},
+		{
+			name: "loosen_height_shift_tolerance",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.StateStability.HeightShiftTolDIP = 2.0
+			},
+		},
+		{
+			name: "loosen_position_shift_tolerance",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.StateStability.PositionShiftTolDIP = 2.0
+			},
+		},
+		{
+			name: "clear_state_interactions",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.StateInteractions = nil
+			},
+		},
+		{
+			name: "disable_zero_height_shift_on_contract",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.StateInteractions[0].ZeroHeightShift = false
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			laws, interactions, scenes := validBaseSpec()
+			tc.mutate(&laws, &interactions)
+			_, err := Compile(laws, interactions, scenes)
+			if err == nil || !strings.Contains(err.Error(), "SPEC_TAMPERED") {
+				t.Fatalf("expected SPEC_TAMPERED error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestEvaluateStateHeightStability(t *testing.T) {
+	laws, _, _ := validBaseSpec()
+	ctx := EvalContext{
+		Scene:    "devices",
+		Theme:    "light",
+		Locale:   "zh-CN",
+		Viewport: Viewport{Name: "default", Width: 1120, Height: 688},
+		Scale:    1,
+	}
+
+	baseline := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "MacBook Pro", Bounds: ui.Rect{X: 60, Y: 140, W: 196, H: 42}},
+		{Role: ui.RoleButton, Name: "测试手机", Bounds: ui.Rect{X: 60, Y: 184, W: 196, H: 42}},
+		{Role: ui.RoleHeading, Name: "外部渠道", Bounds: ui.Rect{X: 60, Y: 242, W: 196, H: 24}},
+		{Role: ui.RoleHeading, Name: "同步路径 (1)", Bounds: ui.Rect{X: 300, Y: 210, W: 120, H: 22}},
+		{Role: ui.RoleButton, Name: "检测连接", Bounds: ui.Rect{X: 860, Y: 210, W: 84, H: 28}},
+	}
+
+	t.Run("inline_badge_zero_height_shift_passes", func(t *testing.T) {
+		stateful := append([]ui.AccessInfo(nil), baseline...)
+		// Adding an inline badge inside existing row height without shifting any bounds.
+		stateful = append(stateful, ui.AccessInfo{
+			Role:   ui.RoleButton,
+			Name:   "建议更新",
+			Bounds: ui.Rect{X: 520, Y: 100, W: 76, H: 22},
+		})
+		vs := EvaluateStateHeightStability(StateStabilityInput{
+			SpecID:        "SPEC-STAB-DEVICES-PEER-UPDATE-NOTICE",
+			StateLaws:     laws.StateStability,
+			Context:       ctx,
+			Transition:    "devices_peer_update_notice",
+			BaselineNodes: baseline,
+			StatefulNodes: stateful,
+		})
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations for zero-height-shift inline badge, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("conditional_sidebar_row_growth_fails", func(t *testing.T) {
+		stateful := []ui.AccessInfo{
+			{Role: ui.RoleButton, Name: "MacBook Pro", Bounds: ui.Rect{X: 60, Y: 140, W: 196, H: 42}},
+			{Role: ui.RoleButton, Name: "测试手机", Bounds: ui.Rect{X: 60, Y: 184, W: 196, H: 58}},
+			{Role: ui.RoleText, Name: "请在对端检查更新", Bounds: ui.Rect{X: 102, Y: 222, W: 110, H: 14}},
+			{Role: ui.RoleHeading, Name: "外部渠道", Bounds: ui.Rect{X: 60, Y: 258, W: 196, H: 24}},
+			{Role: ui.RoleHeading, Name: "同步路径 (1)", Bounds: ui.Rect{X: 300, Y: 230, W: 120, H: 22}},
+			{Role: ui.RoleButton, Name: "检测连接", Bounds: ui.Rect{X: 860, Y: 230, W: 84, H: 28}},
+		}
+		vs := EvaluateStateHeightStability(StateStabilityInput{
+			SpecID:        "SPEC-STAB-DEVICES-PEER-UPDATE-NOTICE",
+			StateLaws:     laws.StateStability,
+			Context:       ctx,
+			Transition:    "devices_peer_update_notice",
+			BaselineNodes: baseline,
+			StatefulNodes: stateful,
+		})
+		formatted := FormatViolations(vs)
+		if len(vs) < 2 || !strings.Contains(formatted, "changed height") || !strings.Contains(formatted, "changed vertical position") {
+			t.Fatalf("expected both height and vertical position shift violations, got:\n%s", formatted)
+		}
+		if !strings.Contains(formatted, "请在对端检查更新") {
+			t.Fatalf("expected inserted conditional row to be identified, got:\n%s", formatted)
 		}
 	})
 }

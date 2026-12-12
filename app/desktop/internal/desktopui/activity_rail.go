@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -45,6 +46,27 @@ func (d *viewState) settingsIndicatorTone() *desktopkit.StatusTone {
 	if d.settingsHasWarning() {
 		warn := desktopkit.StatusWarning
 		return &warn
+	}
+	return nil
+}
+
+func (d *viewState) devicesUpdateIndicatorTone() *desktopkit.StatusTone {
+	hasLocalUpdate := false
+	for _, dev := range d.devices {
+		if dev.syncCompatibility == nil {
+			continue
+		}
+		switch dev.syncCompatibility.Status {
+		case engine.SyncCompatibilityUpdatePeer:
+			warn := desktopkit.StatusWarning
+			return &warn
+		case engine.SyncCompatibilityUpdateLocal:
+			hasLocalUpdate = true
+		}
+	}
+	if hasLocalUpdate {
+		info := desktopkit.StatusInfo
+		return &info
 	}
 	return nil
 }
@@ -132,6 +154,9 @@ func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
 		crit := desktopkit.StatusCritical
 		return &crit
 	}
+	if tone := d.devicesUpdateIndicatorTone(); tone != nil {
+		return tone
+	}
 	if tone := d.transferSidebarBadgeTone(); tone != nil {
 		return tone
 	}
@@ -164,6 +189,8 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 	if n := len(d.pending); n > 0 {
 		devicesItem.Badge = fmt.Sprint(n)
 		devicesItem.BadgeTone = desktopkit.StatusCritical
+	} else if tone := d.devicesUpdateIndicatorTone(); tone != nil {
+		devicesItem.Indicator = tone
 	}
 
 	pluginsItem := desktopkit.ActivityRailItem{

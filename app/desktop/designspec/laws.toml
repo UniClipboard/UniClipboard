@@ -74,3 +74,9 @@ target_halo_dip = 4.0
 overlay_shadow_halo_dip = 24.0
 require_unhover_restore = true
 max_unhover_diff_pixels = 0
+
+[state_stability]
+enabled = true
+height_shift_tolerance_dip = 0.5
+position_shift_tolerance_dip = 0.5
+forbid_conditional_row_growth = true

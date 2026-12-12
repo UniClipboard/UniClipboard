@@ -275,6 +275,7 @@ type viewState struct {
 	pending                                                                             []pendingDevice
 	candidates                                                                          []deviceCandidate
 	inviteCode, inviteMode, connectInput, renameValue, deviceNote                       string
+	compatPopoverDeviceID                                                               string
 	pairingQR                                                                           pairingQRCache
 	renaming, deviceDetailOpen, restartPending                                          bool
 }

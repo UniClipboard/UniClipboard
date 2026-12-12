@@ -11927,6 +11927,20 @@
     "ru": "У текстового курсора",
     "de": "Textcursor folgen"
   },
+  "向上弹出时反转布局": {
+    "en": "Flip layout when opening upward",
+    "ja": "上向き表示時にレイアウトを反転",
+    "pt-BR": "Inverter layout ao abrir para cima",
+    "ru": "Переворачивать список при открытии вверх",
+    "de": "Layout beim Öffnen nach oben spiegeln"
+  },
+  "跟随鼠标或输入框在屏幕下方向上弹出时，将搜索框与最新条目贴近光标，列表由下往上排列。": {
+    "en": "When cursor or text-cursor placement opens the panel above the anchor, place the search field and latest items closest to the cursor and read upward.",
+    "ja": "マウスまたは入力カーソル追従でパネルが上向きに開くとき、検索欄と最新項目をカーソル側に寄せ、下から上へ並べます。",
+    "pt-BR": "Quando o posicionamento pelo mouse ou cursor de texto abrir o painel acima da âncora, mantém a busca e os itens recentes próximos ao cursor, de baixo para cima.",
+    "ru": "Когда панель открывается вверх над указателем или текстовым курсором, строка поиска и свежие записи располагаются ближе к курсору снизу вверх.",
+    "de": "Wenn sich das Panel über dem Maus- oder Textcursor öffnet, liegen Suchfeld und neueste Einträge am Cursor und die Liste wächst nach oben."
+  },
   "前往配置": {
     "en": "Configure",
     "ja": "設定を開く",

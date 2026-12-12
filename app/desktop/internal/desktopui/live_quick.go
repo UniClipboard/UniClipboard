@@ -159,6 +159,7 @@ drained:
 				previewError:   v.previewError,
 			})
 		}
+		wasEmpty := len(p.rows) == 0
 		p.rows = slices.Clone(p.entries)
 		p.refreshMultiEntriesCache()
 		if q.resetSelection {
@@ -171,6 +172,9 @@ drained:
 			p.anchor = ui.Rect{}
 		} else {
 			p.reconcileSelection(previousRows)
+			if wasEmpty && len(p.rows) > 0 {
+				p.revealSelection = true
+			}
 		}
 		if resultsChanged {
 			p.telemetry.onHistoryReady(false)

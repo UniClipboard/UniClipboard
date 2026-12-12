@@ -68,6 +68,22 @@ auto_file_max_bytes = "100MB"
 			t.Errorf("quick_panel_position = %q, want %q", parsed.Desktop.QuickPanelPosition, pos)
 		}
 	}
+	if !c.Desktop.QuickPanelFlipAboveOrDefault() {
+		t.Error("default quick_panel_flip_above = false, want true")
+	}
+	for _, want := range []bool{false, true} {
+		raw := "[desktop]\nquick_panel_flip_above = false\n"
+		if want {
+			raw = "[desktop]\nquick_panel_flip_above = true\n"
+		}
+		parsed, err := Parse([]byte(raw))
+		if err != nil {
+			t.Fatalf("parse quick_panel_flip_above=%v: %v", want, err)
+		}
+		if parsed.Desktop.QuickPanelFlipAbove == nil || parsed.Desktop.QuickPanelFlipAboveOrDefault() != want {
+			t.Errorf("quick_panel_flip_above = %v, want %v", parsed.Desktop.QuickPanelFlipAboveOrDefault(), want)
+		}
+	}
 }
 
 func TestRelayConfigParseAndRedaction(t *testing.T) {

@@ -145,6 +145,8 @@ On macOS and Windows, open **Settings → Quick Panel → Position → Popup pos
 
 **Follow text cursor** opens the panel below the insertion point, or above it if space is limited. If the insertion point is unavailable, the panel tries a compact input field and then the mouse pointer. On macOS, grant Accessibility permission to locate the insertion point or input field.
 
+The **Flip layout when opening upward** toggle in the same section (`desktop.quick_panel_flip_above`, enabled by default) switches the panel to a bottom-up layout whenever **Follow mouse pointer** or **Follow text cursor** opens above the anchor due to limited space below: the footer moves to the top, the search field and newest item (`⌘1` / `Ctrl+1`) sit at the bottom closest to the cursor with items growing upward, vertical navigation keys (`↑`/`↓`, `Ctrl+P`/`N`, `Shift+↑`/`↓`, `PageUp`/`PageDown`) follow the visual direction, and preview/action satellites continue tracking the active row while multi-select satellites align to the bottom edge. Turn it off to keep the standard top-down layout.
+
 ## Platform Differences & Permissions
 
 <Tabs items={['macOS', 'Windows', 'Linux']}>

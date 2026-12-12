@@ -98,7 +98,8 @@ with a real peer to verify delivery and recovery after a failed send.
 
 Leave the demo override unset for `live`, `v1` and `migration`.
 Use `--suite native` to run all three suites with one installed build.
-On iOS, the controller builds and installs the clipboard fixture once for that run.
+On iOS, the controller builds, installs and starts the clipboard fixture before
+the UI driver brings it forward to use its controls.
 Use [`--suite v1`](../../../e2e/mobile/README.md) for encrypted vault migration,
 partial recovery and clean installation. Use `--suite migration` for SQLite.
 Use `--suite live` with an Engine-enabled Release build to exercise fresh

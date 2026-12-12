@@ -1,4 +1,4 @@
-import { androidExitRecord, androidFixtureAccess, failureDeviceStatus } from "../../../e2e/mobile/device.mjs";
+import { androidExitRecord, androidFixtureAccess, clipboard, failureDeviceStatus } from "../../../e2e/mobile/device.mjs";
 import { readBuildSource, sourceIdentity } from "../../../e2e/mobile/source.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -115,6 +115,9 @@ async function installIOSClipboardFixture() {
   await command("codesign", ["--force", "--sign", "-", bundle], "sign-clipboard-fixture");
   receipt.clipboardFixtureSha256 = treeHash(bundle);
   await command("xcrun", ["simctl", "install", options.device, bundle], "install-clipboard-fixture");
+  await command("xcrun", [
+    "simctl", "launch", options.device, clipboard, "-clipboardControls", "YES",
+  ], "launch-clipboard-fixture");
 }
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 function treeHash(path) {

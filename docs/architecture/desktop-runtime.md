@@ -147,7 +147,7 @@ pointer action can complete after the service consumes its slot and broadcasts
 the clear event. On Windows, the shortcut and pointer action share the reveal
 executor. It quotes the validated path separately from Explorer's `/select,`
 switch so Explorer selects received items whose paths contain spaces.
-Settings > Shortcuts exposes `desktop.cue.*` (including
+Settings > Quick Panel exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
@@ -295,7 +295,7 @@ and Actions. The independent Update window uses the system frame. Native
 operating-system dialogs use their platform frame.
 
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.
-Settings > General exposes the same switch on Windows, Linux and macOS. The host
+Settings > Appearance exposes the same switch on Windows, Linux and macOS. The host
 captures its value when creating each GUI window. Saving a change leaves the
 existing window intact. The restart action recreates only the main window when
 the frame preference is the only pending change. It preserves the tray, quick
@@ -486,7 +486,7 @@ The [Desktop source application receipt](../exec/desktop-source-application.md) 
 
 Settings organizes active categories into three grouped sidebar sections:
 General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notifications`), Sync & Data
-(`cloud`, `sync`, `storage`, `plugins`), and Diagnostics & System (`diagnostics`,
+(`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
 `about`), removing unimplemented placeholder categories from the navigation.
 
 Settings > Cloud and Settings > Sync > Hybrid Relay separate managed Cloud sign-in
@@ -789,7 +789,7 @@ See the [execution receipt](../exec/0016-sync-and-file-settings.md) for exact ve
 
 ## Gaps
 
-The production Settings tab exposes startup, sync, history-cleanup and quick-panel shortcut controls. Other controls remain available through CLI/TOML.
+The Settings tab does not expose every configuration key. For example, set `rendezvous_url` through the CLI or TOML. When it is empty, the service uses `UNIC_RENDEZVOUS_URL`.
 Native clipboard and folder-picker interaction acceptance remains with the user.
 Crash injection at every filesystem/database instruction and forced disk-full/unlink-failure acceptance are not complete.
 Unknown retained-cache entries are not deleted through filename scans; only the ledger grants retained-payload deletion authority.

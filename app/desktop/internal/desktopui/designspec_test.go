@@ -230,6 +230,8 @@ func renderDesignSpecSceneWithDesktop(t *testing.T, sharedDesktop *viewState, sc
 			return a.loaded && !a.loading && !a.detailLoading && a.selectedID != "" &&
 				a.detail != nil && a.detailLoadedID == a.selectedID
 		})
+		// The toolbar progress line can still be fading out after the requests finish.
+		tt.Advance(200 * time.Millisecond)
 	}
 	return tt, d.tr
 }

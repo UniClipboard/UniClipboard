@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
@@ -21,9 +22,12 @@ type qpEntry struct {
 	id, title, text, kind, source, age string
 	sourceAppName                      string
 	sourceAppIcon                      ui.ImageSource
+	linkFavicon                        ui.ImageSource
+	colorSwatch                        *s.Color
+	smartBadge                         string
 	previewError                       string
 	tags                               []string
-	favorite, lost                     bool
+	favorite, lost, monospaceTitle     bool
 }
 type qpFilter struct {
 	dimension, value, label, matched string
@@ -816,18 +820,21 @@ func (p *quickPanelState) actions() []qpAction {
 	if p.sortByCreatedAt() {
 		sortActionLabel = "排序：切换到最近使用"
 	}
-	return []qpAction{
+	rows := []qpAction{
 		{"paste", "粘贴到原应用", "⏎", canPaste},
 		{"plain", "纯文本粘贴", "⇧⏎", canPaste && (e.kind == "文本" || e.kind == "富文本")},
 		{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", canPaste},
 		{"copy", "复制到剪贴板", p.commandLabel() + "C", available},
-		{"enter_multi", "进入多选模式", "Space", !p.live.d.live.busy},
-		{"favorite", favorite, shortcutHint(overrides, desktopkeys.PanelFavorite), available},
-		{"toggle_sort", sortActionLabel, "", true},
-		{"delete", "删除", p.commandLabel() + "⇧⌫", available},
-		{"main", "打开主窗口", p.commandLabel() + "⇧O", true},
-		{"settings", "设置…", p.commandLabel() + ",", true},
 	}
+	rows = append(rows, p.quickSmartPreviewActions(e)...)
+	return append(rows,
+		qpAction{"enter_multi", "进入多选模式", "Space", !p.live.d.live.busy},
+		qpAction{"favorite", favorite, shortcutHint(overrides, desktopkeys.PanelFavorite), available},
+		qpAction{"toggle_sort", sortActionLabel, "", true},
+		qpAction{"delete", "删除", p.commandLabel() + "⇧⌫", available},
+		qpAction{"main", "打开主窗口", p.commandLabel() + "⇧O", true},
+		qpAction{"settings", "设置…", p.commandLabel() + ",", true},
+	)
 }
 func (p *quickPanelState) openActions() {
 	p.input.Focus()
@@ -888,6 +895,10 @@ func (p *quickPanelState) runAction(id string) {
 	case "exit_multi":
 		p.menu = ""
 		p.exitMultiSelect()
+		return
+	}
+
+	if p.runSmartPreviewAction(id) {
 		return
 	}
 

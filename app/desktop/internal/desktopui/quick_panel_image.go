@@ -57,6 +57,8 @@ func (p *quickPanelState) imagePreview(k desktopkit.Kit, a qpPalette, e qpEntry)
 			})
 		}
 	}
+	p.renderQuickImageQR(k, e)
+	p.renderSatelliteTags(k, a, e)
 }
 
 func (p *quickPanelState) handleImagePreviewPointer(ev ui.PointerEvent, current bitmapPreview, stage ui.Element, e qpEntry, toggle func()) {

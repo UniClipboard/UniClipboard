@@ -141,20 +141,25 @@ drained:
 			if text == "" {
 				text = v.preview
 			}
+			title, smartBadge, colorSwatch, linkFavicon, mono := d.projectQuickSmartRow(v)
 			p.entries = append(p.entries, qpEntry{
-				highlights:    v.highlights,
-				id:            v.id,
-				title:         d.entryTitle(v),
-				text:          text,
-				kind:          kind,
-				source:        d.sourceName(v.source),
-				age:           d.displayDate(d.entryDisplayDate(v)),
-				sourceAppName: v.sourceAppName,
-				sourceAppIcon: v.sourceAppIcon,
-				tags:          slices.Clone(v.tags),
-				favorite:      v.pinned,
-				lost:          v.contentError != "",
-				previewError:  v.previewError,
+				highlights:     v.highlights,
+				id:             v.id,
+				title:          title,
+				text:           text,
+				kind:           kind,
+				source:         d.sourceName(v.source),
+				age:            d.displayDate(d.entryDisplayDate(v)),
+				sourceAppName:  v.sourceAppName,
+				sourceAppIcon:  v.sourceAppIcon,
+				linkFavicon:    linkFavicon,
+				colorSwatch:    colorSwatch,
+				smartBadge:     smartBadge,
+				tags:           slices.Clone(v.tags),
+				favorite:       v.pinned,
+				lost:           v.contentError != "",
+				monospaceTitle: mono,
+				previewError:   v.previewError,
 			})
 		}
 		p.rows = slices.Clone(p.entries)

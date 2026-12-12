@@ -1111,7 +1111,7 @@ func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quie
 	if selected {
 		tint = ink.Alpha(.3)
 	}
-	link := e.kind == "链接"
+	link := e.kind == "链接" && !strings.Contains(e.title, " ")
 	slash := slices.Index(runes, '/')
 	type spanLook struct {
 		matched, linkPath bool
@@ -1281,8 +1281,16 @@ func (p *quickPanelState) renderRowLeadIcon(k desktopkit.Kit, a qpPalette, e qpE
 	hasSourceApp := e.sourceAppIcon != nil || e.sourceAppName != ""
 	ui.Box().Key("lead-slot").Style(s.Width(24), s.Height(22), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		switch {
+		case e.colorSwatch != nil:
+			borderCol := a.border
+			if selected {
+				borderCol = a.white.Alpha(.6)
+			}
+			ui.Box().Key("color-swatch").Style(s.Width(16), s.Height(16), s.Radius(4.5), s.Background(*e.colorSwatch), s.BorderWidth(1), s.BorderColor(borderCol)).AccessHidden(true)
 		case p.quickHasImagePreview(e):
 			p.renderImageLeadIcon(k, e, hasSourceApp, rowBg, quiet)
+		case e.linkFavicon != nil && !hasSourceApp:
+			ui.Image(func() ui.ImageSource { return e.linkFavicon }).Fit(ui.Contain).Key("link-fav").Style(s.Width(16), s.Height(16), s.Radius(4)).AccessHidden(true)
 		case hasSourceApp:
 			renderAppLeadIcon(k, a, e, selected, rowBg)
 		default:
@@ -1333,16 +1341,21 @@ func (p *quickPanelState) resultRow(k desktopkit.Kit, a qpPalette, i int, e qpEn
 		}).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
 		if e.kind == "代码" {
 			text.Style(s.Font("monospace"), s.FontSize(p.scaledPanelText(12)))
+		} else if e.monospaceTitle {
+			text.Style(s.Font("monospace"), s.FontWeight(600))
 		}
 		if e.lost {
 			text.Style(s.Opacity(.5))
 		}
-		if e.kind == "富文本" || e.kind == "文件" || e.kind == "文件夹" {
-			label := p.tr(e.kind)
+		badge := e.smartBadge
+		if badge == "" && (e.kind == "富文本" || e.kind == "文件" || e.kind == "文件夹") {
+			badge = p.tr(e.kind)
 			if ext := qpFileExtensionBadge(e); e.kind == "文件" && ext != "" {
-				label = ext
+				badge = ext
 			}
-			ui.Text(label).Style(s.FontSize(p.scaledPanelText(10.5)), s.TextColor(quiet), s.Background(a.muted), s.Radius(4), s.Padding(1, 5), s.NoShrink(true))
+		}
+		if badge != "" {
+			ui.Text(badge).Style(s.FontSize(p.scaledPanelText(10.5)), s.TextColor(quiet), s.Background(a.muted), s.Radius(4), s.Padding(1, 5), s.NoShrink(true))
 		}
 		if e.favorite {
 			ui.Text("★").Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(k.Color("status-yellow-text")))
@@ -1736,25 +1749,36 @@ func (p *quickPanelState) renderPanelPreview(k desktopkit.Kit, a qpPalette) {
 		scroll := k.Scroll().Key("satellite-scroll--"+e.id).TrackScroll(p.satelliteScrollState()).Style(s.Grow(1), s.MinHeight(0))
 		scroll.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(qpSatelliteBodyPadTop, qpSatelliteBodyPadSide, qpSatelliteBodyPadBot, qpSatelliteBodyPadSide), s.Gap(qpSatelliteBodyGap)).Children(func() {
-				switch e.kind {
-				case "链接":
-					ui.Text(e.title).Style(s.FontSize(p.scaledPanelText(14)), s.FontWeight(s.Bold), s.Width(s.Fill)).Selectable()
-					ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill)).Selectable()
-				case "文件":
-					for _, file := range strings.Split(e.text, "\n") {
-						ui.Row().Style(s.Width(s.Fill), s.Gap(qpSatelliteFileRowGap), s.Align(s.Center)).Children(func() {
-							k.Icon(desktopkit.IconFile, qpSatelliteFileIconSize).Style(s.Shrink(0))
-							ui.Text(file).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1), s.MinWidth(0))
-						})
+				ui.DynamicOn(func() qpPreviewBodyKey {
+					p.observePanel()
+					return p.quickPreviewBodyKey(e)
+				}, func(bodyKey qpPreviewBodyKey) {
+					if bodyKey.smartKind != "" {
+						if v, ok := p.quickEntry(e.id); ok && p.renderQuickSmartPreview(k, v) {
+							return
+						}
 					}
-				default:
-					text := ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(14)), s.Width(s.Fill)).Selectable()
-					if e.kind == "代码" {
-						text.Style(s.Font("monospace"), s.FontSize(p.scaledPanelText(12)))
+					switch e.kind {
+					case "链接":
+						ui.Text(e.title).Style(s.FontSize(p.scaledPanelText(14)), s.FontWeight(s.Bold), s.Width(s.Fill)).Selectable()
+						ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(12)), s.TextColor(a.quiet), s.Width(s.Fill)).Selectable()
+					case "文件":
+						for file := range strings.SplitSeq(e.text, "\n") {
+							ui.Row().Style(s.Width(s.Fill), s.Gap(qpSatelliteFileRowGap), s.Align(s.Center)).Children(func() {
+								k.Icon(desktopkit.IconFile, qpSatelliteFileIconSize).Style(s.Shrink(0))
+								ui.Text(file).Style(s.FontSize(p.scaledPanelText(13)), s.Grow(1), s.MinWidth(0))
+							})
+						}
+					default:
+						text := ui.Text(e.text).Style(s.FontSize(p.scaledPanelText(14)), s.Width(s.Fill)).Selectable()
+						if e.kind == "代码" {
+							text.Style(s.Font("monospace"), s.FontSize(p.scaledPanelText(12)))
+						}
 					}
-				}
+				})
 			})
 		})
+		p.renderSatelliteTags(k, a, e)
 	})
 }
 

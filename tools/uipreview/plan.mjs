@@ -474,15 +474,18 @@ function transferFailureSteps() {
   const footer = "未送达的传输仍会保留，可在此移除。";
   return [
     { ...open, caption: "打开传输任务，查看未送达记录" },
+    { action: "observe", ms: 1200, caption: "查看失败记录和底部提示" },
     { action: "screenshot", name: "failed-transfer", caption: "失败记录与底部提示" },
     { action: "click", role: "button", label: "关闭", caption: "关闭传输浮层" },
     { action: "absent", label: footer, caption: "确认传输浮层已关闭" },
     { action: "observe", ms: 9000, caption: "等待 9 秒，超过 8 秒自动收起窗口" },
     { ...open, caption: "重新打开传输任务" },
+    { action: "observe", ms: 1200, caption: "查看仍然保留的失败记录" },
     { action: "visible", label: footer, caption: "确认未送达记录仍在，底部提示可手动移除" },
     { action: "screenshot", name: "retained-after-wait", caption: "超过 8 秒后仍保留" },
     { action: "click", role: "button", label: "展开设备详情", caption: "展开失败记录的设备详情" },
     { action: "click", role: "button", label: "移除记录", caption: "移除该失败记录" },
+    { action: "observe", ms: 700, caption: "查看移除后的侧栏" },
     { action: "absent", role: "button", label: "传输任务", caption: "确认最后一条记录已移除" },
     { action: "screenshot", name: "removed", caption: "手动移除后的侧栏" },
   ];

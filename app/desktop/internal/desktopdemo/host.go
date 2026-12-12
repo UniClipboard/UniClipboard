@@ -31,9 +31,13 @@ func newDemoHost(ctx context.Context, opt demoOptions) (*demoHost, error) {
 	if opt.page == "quick-panel" {
 		quickMode = opt.quickState
 	}
+	failedTransfer := opt.page == "transfer-failure"
+	if failedTransfer {
+		data.Status.Pending = nil
+	}
 	server := demoapi.New(data, quickMode)
 	if quickMode == "" {
-		server.SeedDemoTransfers(opt.page == "transfer-failure")
+		server.SeedDemoTransfers(failedTransfer)
 	}
 	return &demoHost{
 		ctx: ctx, client: api.NewClientWithHandler(server), server: server,

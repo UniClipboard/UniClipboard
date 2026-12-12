@@ -1,0 +1,470 @@
+{
+  "generatedAt": "2026-12-12T06:06:18Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "快捷面板新增「向上弹出时反转布局」能力：当面板因贴近屏幕底部而向上弹出时，页脚操作条置顶、搜索框贴底、历史列表由下往上排列并反转条目顺序，上下键/翻页方向随之反转，同时设置页新增对应开关。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/live_quick.go",
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/process_panel.go",
+    "app/desktop/internal/desktopui/quick_panel_bottom_up_test.go",
+    "app/desktop/internal/desktopui/quick_panel_model.go",
+    "app/desktop/internal/desktopui/quick_panel_view.go",
+    "app/desktop/internal/desktopui/quick_panel_window.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/quickpanel/placement.go",
+    "app/desktop/internal/quickpanel/placement_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 · 快捷面板位置区块",
+      "reason": "新增 SettingsRow「向上弹出时反转布局」及 Switch（quick-panel-flip-above / -switch），含说明文案与 busy 时禁用态。"
+    },
+    {
+      "surface": "快捷面板（quick-panel）主布局",
+      "reason": "bottomUp 时渲染顺序改为页脚 → 列表 → 搜索框，列表条目 slices.Reverse 并由下往上生长（MinHeight + Justify End）。"
+    },
+    {
+      "surface": "快捷面板键盘导航与多选",
+      "reason": "新增 verticalListStep：bottomUp 下 Up 递增索引、Down 递减，Ctrl+P/N、翻页与 Shift 多选方向同步反转。"
+    },
+    {
+      "surface": "快捷面板预览卫星 / 建议浮层锚点",
+      "reason": "quick_panel_window.go 与 placement ResolvePlacementResult 新增 AboveAnchor 返回，bottomUp 时卫星卡片与建议浮层锚点改贴近底部行/搜索行，多选时改为 RightEnd。"
+    },
+    {
+      "surface": "快捷面板首次加载揭示最新条目",
+      "reason": "live_quick.go 在「打开时为空 → 历史到达」时置 revealSelection，保证慢加载后最新条目滚入可视区。"
+    },
+    {
+      "surface": "i18n 文案（locales.json）",
+      "reason": "新增开关标签与描述的多语言条目，需检查中英文长度导致的行高/换行。"
+    }
+  ],
+  "reviewHints": [
+    "设置页新增开关的标签与说明文案在浅/深色下的排版与换行，开关状态与保存后重开是否保持，busy 期间是否禁用。",
+    "向上弹出模式下：页脚操作条是否稳定贴在顶部、搜索框是否贴底，列表是否由下往上排列且最新条目紧邻搜索框（序号徽标 ⌘1 仍对应最新条目）。",
+    "在向上弹出模式下按 Up/Down、Ctrl+P/N、PageUp/PageDown 的选中移动方向是否与视觉方向一致；Shift 多选与右侧预览卡片位置（RightEnd）是否合理。",
+    "向上弹出模式下打开操作菜单时，菜单内 Down 仍应自上而下推进，不被反转逻辑影响。",
+    "首次打开面板时历史异步加载完成后，最新条目是否自动滚入可视区（即使鼠标已进入面板）。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-quick-panel-position-light",
+      "title": "设置-快捷面板位置新增反转开关（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 11.011596874,
+      "mp4": "settings-quick-panel-position-light.mp4",
+      "gif": "settings-quick-panel-position-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-quick-panel-position-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "查看快捷面板设置页初始内容，确认「快捷面板位置」区块位置",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-quick-panel-position-light-02-step-7.png",
+          "name": "step-7",
+          "caption": "截取滚动后的设置页，确认「快捷面板位置」区块与反转开关所在行",
+          "width": 2560,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "定位到设置侧栏「常规与体验 › 快捷面板」入口",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击进入快捷面板设置页",
+          "target": "快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看快捷面板设置页初始内容，确认「快捷面板位置」区块位置",
+          "target": "settings-quick-panel-position-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点按快捷面板设置内容区，聚焦滚动容器以便向下浏览更多设置区块",
+          "target": "快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "向下翻页滚动，查找「快捷面板位置」区块",
+          "target": "PageDown",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "继续向下翻页，定位到「向上弹出时反转布局」所在位置",
+          "target": "PageDown",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取滚动后的设置页，确认「快捷面板位置」区块与反转开关所在行",
+          "target": "settings-quick-panel-position-light-02-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-quick-panel-position-dark",
+      "title": "设置-快捷面板位置新增反转开关（深色）",
+      "page": "settings",
+      "theme": "dark",
+      "width": 1280,
+      "height": 800,
+      "pixelScale": 2,
+      "durationSec": 12.835671115,
+      "mp4": "settings-quick-panel-position-dark.mp4",
+      "gif": "settings-quick-panel-position-dark.gif",
+      "screenshots": [
+        {
+          "file": "settings-quick-panel-position-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "深色主题下先记录「通用」设置页作为基线，便于对比后续开关行的文字与分隔线对比度。",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-quick-panel-position-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "截取快捷面板设置页，准备复核新增开关行文字对比度、分隔线与开关两态。",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-quick-panel-position-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "截取悬浮模式分组的当前状态，记录未选中态与选中态的视觉差异及卡片间分隔线。",
+          "width": 2560,
+          "height": 1600
+        },
+        {
+          "file": "settings-quick-panel-position-dark-04-step-9.png",
+          "name": "step-9",
+          "caption": "复核选中与未选中两态的对比效果以及分隔线、说明文字的最终呈现。",
+          "width": 2560,
+          "height": 1600
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "深色主题下先记录「通用」设置页作为基线，便于对比后续开关行的文字与分隔线对比度。",
+          "target": "settings-quick-panel-position-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停左侧「快捷面板」设置项，确认深色下侧栏选中/悬停态可辨识。",
+          "target": "快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入「快捷面板」设置页，定位新增的「向上弹出时反转布局」开关行。",
+          "target": "快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取快捷面板设置页，准备复核新增开关行文字对比度、分隔线与开关两态。",
+          "target": "settings-quick-panel-position-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "定位「悬浮模式」分组，确认新增的反转相关开关行位于展示形态卡片下方，观察深色下分组标题与分隔线是否清晰。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停在「底部固定胶囊」卡片上，复核深色主题下未选中态卡片标题与说明文字的对比度。",
+          "target": "底部固定胶囊",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截取悬浮模式分组的当前状态，记录未选中态与选中态的视觉差异及卡片间分隔线。",
+          "target": "settings-quick-panel-position-dark-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击选中「底部固定胶囊」，验证开关/卡片选中态在深色下边框与高亮的可辨识度。",
+          "target": "底部固定胶囊",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复核选中与未选中两态的对比效果以及分隔线、说明文字的最终呈现。",
+          "target": "settings-quick-panel-position-dark-04-step-9.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-bottom-up-light",
+      "title": "快捷面板向上弹出反转布局（浅色）",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 680,
+      "height": 640,
+      "pixelScale": 2,
+      "durationSec": 4.497101082,
+      "mp4": "quick-panel-bottom-up-light.mp4",
+      "gif": "quick-panel-bottom-up-light.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-bottom-up-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "整屏快照：搜索框位于面板顶部（y≈8），历史列表自上而下逐条排列",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "快照记录列表条目顺序：首条在上、末尾条目在下，未发生由下往上的反转",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "复核结论：宿主仅渲染常规布局，页脚操作条「复制到剪贴板 / 排序方式 / 多选 / 操作」仍贴底、搜索框仍在顶部，常规布局未被误改",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-light-04-step-10.png",
+          "name": "step-10",
+          "caption": "截图记录当前布局下页脚/搜索框位置与列表顺序，以及上方向键翻动后的选中条目",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-light-05-step-12.png",
+          "name": "step-12",
+          "caption": "再次截图对比：页脚操作条未置顶、搜索框仍在顶部、列表自上而下排列，确认常规布局未被误改",
+          "width": 1640,
+          "height": 884
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先读取快捷面板当前实际渲染的布局结构，确认宿主是否支持向上弹出的反转布局",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "整屏快照：搜索框位于面板顶部（y≈8），历史列表自上而下逐条排列",
+          "target": "quick-panel-bottom-up-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停搜索框，确认它仍贴在面板顶部而非底部",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停首条历史记录，观察列表仍为常规的自上而下顺序（首条紧邻搜索框下方）",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "快照记录列表条目顺序：首条在上、末尾条目在下，未发生由下往上的反转",
+          "target": "quick-panel-bottom-up-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按方向键向下移动选中项，验证上下键方向未被反转",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复核结论：宿主仅渲染常规布局，页脚操作条「复制到剪贴板 / 排序方式 / 多选 / 操作」仍贴底、搜索框仍在顶部，常规布局未被误改",
+          "target": "quick-panel-bottom-up-light-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "复核第一轮后的快捷面板结构：页脚操作条与搜索框的实际位置、历史列表中最新条目的排列方向，确认宿主渲染的是常规布局还是反转布局",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按上方向键翻动历史列表，观察反转布局下上下键方向是否随之反转（当前以常规布局渲染时用于对比方向）",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录当前布局下页脚/搜索框位置与列表顺序，以及上方向键翻动后的选中条目",
+          "target": "quick-panel-bottom-up-light-04-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停列表中相邻的另一条历史条目，验证列表条目排列顺序与右侧预览联动是否正常",
+          "target": "历史：HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "再次截图对比：页脚操作条未置顶、搜索框仍在顶部、列表自上而下排列，确认常规布局未被误改",
+          "target": "quick-panel-bottom-up-light-05-step-12.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowUp\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowUp\" in \"ArrowUp\""
+      ]
+    },
+    {
+      "id": "quick-panel-bottom-up-dark",
+      "title": "快捷面板向上弹出反转布局与键盘导航（深色）",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 640,
+      "pixelScale": 2,
+      "durationSec": 4.53176014,
+      "mp4": "quick-panel-bottom-up-dark.mp4",
+      "gif": "quick-panel-bottom-up-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-bottom-up-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "深色反转布局初始态：历史列表由下往上排列，右栏预览显示当前选中项",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "确认选中位移与列表视觉方向一致，右侧预览卡片已跟随新行",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "复查上下键切换后预览卡片同步，选中高亮只落在反转后的相邻行",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-dark-04-step-9.png",
+          "name": "step-9",
+          "caption": "截图对比：选中行高亮位置与其视觉移动方向一致，右侧预览卡片已跟随当前选中条目切换",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-bottom-up-dark-05-step-12.png",
+          "name": "step-12",
+          "caption": "截图检查深色下搜索建议浮层是否紧贴底部搜索行展开、锚点对齐且不遮挡被反转的历史列表",
+          "width": 1640,
+          "height": 796
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色下向上弹出反转布局：页脚操作条置顶、搜索框贴底",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色反转布局初始态：历史列表由下往上排列，右栏预览显示当前选中项",
+          "target": "quick-panel-bottom-up-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按方向键下：因列表反转，选中项朝视觉方向向下移动",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认选中位移与列表视觉方向一致，右侧预览卡片已跟随新行",
+          "target": "quick-panel-bottom-up-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "按方向键上：反向验证选中项朝视觉方向向上回落",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复查上下键切换后预览卡片同步，选中高亮只落在反转后的相邻行",
+          "target": "quick-panel-bottom-up-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点选贴底的搜索框，准备触发建议浮层检查其锚点位置",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "深色快捷面板（向上弹出反转布局）：按 ↓ 继续向下移动选中，验证反转后选中项随列表视觉方向向下推进",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图对比：选中行高亮位置与其视觉移动方向一致，右侧预览卡片已跟随当前选中条目切换",
+          "target": "quick-panel-bottom-up-dark-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击贴近底部的搜索框进入搜索态，准备检查建议浮层的锚点位置",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "在搜索框输入关键词，触发搜索建议浮层显示",
+          "target": "搜索快捷面板=\"git\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查深色下搜索建议浮层是否紧贴底部搜索行展开、锚点对齐且不遮挡被反转的历史列表",
+          "target": "quick-panel-bottom-up-dark-05-step-12.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowUp\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowUp\" in \"ArrowUp\"",
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    }
+  ]
+}

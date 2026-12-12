@@ -582,8 +582,8 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	})
 	da, _ := listedDevice(a, b)
 	db, _ := listedDevice(b, a)
-	if da.Info != nil || db.Info != nil {
-		t.Fatalf("pending devices leaked device_info: a=%+v b=%+v", da.Info, db.Info)
+	if da.Info != nil || db.Info != nil || da.SyncCompatibility != nil || db.SyncCompatibility != nil {
+		t.Fatal("pending devices leaked device information")
 	}
 	if trA.seenDeviceInfoBeforeVerdict() || trB.seenDeviceInfoBeforeVerdict() {
 		t.Fatal("device_info sent before mutual verdict")
@@ -611,6 +611,11 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 
 	// Saving device_info must not bump device or binding revisions (only ApproveDevice incremented them by 1).
 	da, _ = listedDevice(a, b)
+	if compatibility := da.SyncCompatibility; compatibility == nil || compatibility.Status != "match" ||
+		compatibility.LocalVersion != SyncCompatibilityVersion || compatibility.PeerVersion != SyncCompatibilityVersion ||
+		compatibility.PeerVersionObservedMS == 0 || compatibility.PeerVersionCached {
+		t.Fatalf("approved peer sync compatibility = %+v", compatibility)
+	}
 	if da.Revision != revBeforeA+1 || da.Bindings[0].Revision != bindRevBeforeA+1 {
 		t.Fatalf("unexpected revision bump after device_info: dev %d->%d binding %d->%d",
 			revBeforeA, da.Revision, bindRevBeforeA, da.Bindings[0].Revision)
@@ -644,8 +649,9 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	_ = b.e.Close(bg)
 	_ = a.e.Close(bg)
 
-	trA2 := newDeviceInfoTestTransport(t)
-	a2 := newDeviceInfoNode(t, dirA, trA2, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
+	// Keep the loopback endpoints so either restarted device can dial its stored peer.
+	a2 := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
+	a2.e.localSyncCompatibilityVersion = SyncCompatibilityVersion + 1
 	start(t, a2)
 
 	ds, err := a2.e.ListDevices(bg)
@@ -655,6 +661,37 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	if *ds[0].Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
 		t.Fatalf("persisted info = %+v", *ds[0].Info)
 	}
+	if compatibility := ds[0].SyncCompatibility; compatibility == nil || compatibility.Status != "update_peer" ||
+		compatibility.LocalVersion != SyncCompatibilityVersion+1 || compatibility.PeerVersion != SyncCompatibilityVersion ||
+		compatibility.PeerVersionObservedMS != da.SyncCompatibility.PeerVersionObservedMS || !compatibility.PeerVersionCached {
+		t.Fatalf("offline peer sync compatibility after local upgrade = %+v", compatibility)
+	}
+
+	b2 := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	start(t, b2)
+	eventually(t, "both sides report the version difference after reconnect", func() bool {
+		peerA, okA := listedDevice(a2, b2)
+		peerB, okB := listedDevice(b2, a2)
+		return okA && okB && peerA.SyncCompatibility != nil && peerB.SyncCompatibility != nil &&
+			peerA.SyncCompatibility.Status == "update_peer" && !peerA.SyncCompatibility.PeerVersionCached &&
+			peerA.SyncCompatibility.PeerVersionObservedMS > da.SyncCompatibility.PeerVersionObservedMS &&
+			peerB.SyncCompatibility.Status == "update_local" && !peerB.SyncCompatibility.PeerVersionCached
+	})
+	deliverTextAndWait(t, b2.e, a2.e, "sync-while-versions-differ")
+
+	_ = b2.e.Close(bg)
+	b3 := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	b3.e.localSyncCompatibilityVersion = SyncCompatibilityVersion + 1
+	start(t, b3)
+	eventually(t, "both peers match after the other device upgrades", func() bool {
+		peerA, okA := listedDevice(a2, b3)
+		peerB, okB := listedDevice(b3, a2)
+		return okA && okB && peerA.SyncCompatibility != nil && peerB.SyncCompatibility != nil &&
+			peerA.SyncCompatibility.Status == "match" && !peerA.SyncCompatibility.PeerVersionCached &&
+			peerB.SyncCompatibility.Status == "match" && !peerB.SyncCompatibility.PeerVersionCached
+	})
+	deliverTextAndWait(t, b3.e, a2.e, "sync-after-both-upgrade")
+	_ = b3.e.Close(bg)
 
 	// Whole-device unpair removes device_info; re-pairing into pending must not leak old tombstone metadata.
 	if err := a2.e.UnpairDevice(bg, UnpairDeviceRequest{ID: ds[0].ID, ExpectedRevision: ds[0].Revision}); err != nil {
@@ -665,21 +702,20 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	}
 
 	// Restart B and re-join A -> pending on A must have Info == nil.
-	trB2 := newDeviceInfoTestTransport(t)
-	b2 := newDeviceInfoNode(t, dirB, trB2, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
-	start(t, b2)
+	rejoining := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	start(t, rejoining)
 	tk2, err := a2.e.ExportPairingTicket(bg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	op2, err := b2.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "rejoin-0041", Ticket: tk2.Ticket})
+	op2, err := rejoining.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "rejoin-0041", Ticket: tk2.Ticket})
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitOp(t, b2.e, op2, PhaseSucceeded)
+	waitOp(t, rejoining.e, op2, PhaseSucceeded)
 	eventually(t, "re-paired device pending without stale device_info", func() bool {
-		d, ok := listedDevice(a2, b2)
-		return ok && d.Trust == DeviceTrustPending && d.Info == nil
+		d, ok := listedDevice(a2, rejoining)
+		return ok && d.Trust == DeviceTrustPending && d.Info == nil && d.SyncCompatibility == nil
 	})
 }
 
@@ -698,8 +734,9 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 
 		// Even without CapDeviceInfo, pairing and clipboard sync work, and Info stays nil.
 		deliverTextAndWait(t, b.e, a.e, "legacy-sync-ok")
-		if d, ok := listedDevice(a, b); !ok || d.Info != nil {
-			t.Fatalf("legacy peer should have nil device_info, got %+v", d.Info)
+		if d, ok := listedDevice(a, b); !ok || d.Info != nil || d.SyncCompatibility == nil ||
+			d.SyncCompatibility.Status != "unknown" || d.SyncCompatibility.PeerVersionObservedMS != 0 {
+			t.Fatalf("legacy peer reported device info or compatibility: %+v, %+v", d.Info, d.SyncCompatibility)
 		}
 
 		// Upgrade B (stop stripping CapDeviceInfo) and reconnect under the same DeviceID.
@@ -748,6 +785,9 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":["tablet"],"os":"ios"}`))
 		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":"tablet","os":true}`))
 		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":`))
+		for _, version := range []string{"null", "0", "-1", "1.5", "4294967296", `"9"`} {
+			trA.queueInboundRaw([]byte(`{"t":"device_info","kind":"tablet","os":"ios","sync_compat_version":` + version + `}`))
+		}
 		// 3. Duplicate valid-looking frame injected right after B's own valid report
 		trA.queueAfterDeviceInfoFrame(wire.DeviceInfo{T: "device_info", Kind: "tablet", OS: "windows"})
 
@@ -772,7 +812,7 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 	t.Run("unknown-and-missing-fields-normalize", func(t *testing.T) {
 		trA := newDeviceInfoTestTransport(t)
 		trB := newDeviceInfoTestTransport(t)
-		trA.setDeviceInfoReplacement(`{"t":"device_info","kind":"watch","os":"plan9"}`)
+		trA.setDeviceInfoReplacement(`{"t":"device_info","kind":"watch","os":"plan9","sync_compat_version":2}`)
 
 		dirA, dirB := t.TempDir(), t.TempDir()
 		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
@@ -783,22 +823,36 @@ func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
 
 		eventually(t, "unknown string values normalized to unknown", func() bool {
 			d, ok := listedDevice(a, b)
-			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSUnknown})
+			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSUnknown}) &&
+				d.SyncCompatibility != nil && d.SyncCompatibility.Status == "update_local" && !d.SyncCompatibility.PeerVersionCached
 		})
+		original, _ := listedDevice(a, b)
+		_ = b.e.Close(bg)
+		trA.setDeviceInfoReplacement(`{"t":"device_info","kind":"tablet","os":"ios","sync_compat_version":0}`)
+		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, b2)
+		_ = a.e.NotifyNetworkChanged(bg)
+		deliverTextAndWait(t, b2.e, a.e, "sync-without-valid-version-report")
+		if d, ok := listedDevice(a, b2); !ok || d.SyncCompatibility == nil || d.SyncCompatibility.Status != "update_local" ||
+			!d.SyncCompatibility.PeerVersionCached || d.SyncCompatibility.PeerVersionObservedMS != original.SyncCompatibility.PeerVersionObservedMS {
+			t.Fatalf("live session with invalid report should project cached compatibility: %+v", d.SyncCompatibility)
+		}
 
 		// Reconnect on a new session with missing kind field -> replaces both fields together.
-		_ = b.e.Close(bg)
+		_ = b2.e.Close(bg)
 		trA.setDeviceInfoReplacement(
 			`{"t":"device_info","os":`,
 			`{"t":"device_info","os":"linux"}`,
 		)
-		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
-		start(t, b2)
+		b3 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, b3)
 		_ = a.e.NotifyNetworkChanged(bg)
 
 		eventually(t, "missing kind normalizes to unknown while replacing both fields", func() bool {
-			d, ok := listedDevice(a, b2)
-			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSLinux})
+			d, ok := listedDevice(a, b3)
+			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSLinux}) &&
+				d.SyncCompatibility != nil && d.SyncCompatibility.Status == "unknown" && d.SyncCompatibility.PeerVersion == 0 &&
+				d.SyncCompatibility.PeerVersionObservedMS > original.SyncCompatibility.PeerVersionObservedMS
 		})
 	})
 
@@ -898,14 +952,15 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 		d, ok := listedDevice(a, b2)
 		return ok && d.Trust == DeviceTrustPending && len(d.Bindings) == 1 && d.Bindings[0].State == BindingPending
 	})
-	tapA.invokeRaw(secondGrant.connID, secondGrant.token, plugin.DeviceInfo{Kind: "phone", OS: "android"})
+	tapA.invokeRaw(secondGrant.connID, secondGrant.token, plugin.DeviceInfo{Kind: "phone", OS: "android", SyncCompatVersion: 2})
 	pending, err := a.e.GetDevice(bg, bID)
-	if err != nil || pending.Trust != DeviceTrustPending || pending.Info != nil ||
+	if err != nil || pending.Trust != DeviceTrustPending || pending.Info != nil || pending.SyncCompatibility != nil ||
 		len(pending.Bindings) != 1 || pending.Bindings[0].State != BindingPending {
 		t.Fatalf("late revoked session report changed the pending device: %+v %v", pending, err)
 	}
 	stored, err := a.e.st.Device(bID)
-	if err != nil || stored.DeviceKind != "" || stored.DeviceOS != "" {
-		t.Fatalf("late revoked session report restored device info in storage: kind=%q os=%q err=%v", stored.DeviceKind, stored.DeviceOS, err)
+	if err != nil || stored.DeviceKind != "" || stored.DeviceOS != "" || stored.PeerSyncCompatVersion != 0 || stored.PeerSyncVersionObservedMS != 0 {
+		t.Fatalf("late revoked session report restored device info: kind=%q os=%q version=%d observed=%d err=%v",
+			stored.DeviceKind, stored.DeviceOS, stored.PeerSyncCompatVersion, stored.PeerSyncVersionObservedMS, err)
 	}
 }

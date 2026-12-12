@@ -5774,6 +5774,34 @@
     "ru": "Имя от устройства: ",
     "de": "Gemeldeter Name: "
   },
+  "请在对端检查更新": {
+    "en": "Check for updates on the other device",
+    "ja": "相手のデバイスでアップデートを確認",
+    "pt-BR": "Verifique se há atualizações no outro dispositivo",
+    "ru": "Проверьте обновления на другом устройстве",
+    "de": "Auf dem anderen Gerät nach Updates suchen"
+  },
+  "请在本机检查更新": {
+    "en": "Check for updates on this device",
+    "ja": "このデバイスでアップデートを確認",
+    "pt-BR": "Verifique se há atualizações neste dispositivo",
+    "ru": "Проверьте обновления на этом устройстве",
+    "de": "Auf diesem Gerät nach Updates suchen"
+  },
+  "同步版本未知": {
+    "en": "Sync version unknown",
+    "ja": "同期バージョンは不明です",
+    "pt-BR": "Versão de sincronização desconhecida",
+    "ru": "Версия синхронизации неизвестна",
+    "de": "Synchronisierungsversion unbekannt"
+  },
+  "上次确认版本：%s": {
+    "en": "Version last confirmed: %s",
+    "ja": "バージョンの最終確認：%s",
+    "pt-BR": "Última confirmação da versão: %s",
+    "ru": "Последнее подтверждение версии: %s",
+    "de": "Version zuletzt bestätigt: %s"
+  },
   "最近活动 ": {
     "en": "Last active ",
     "ja": "最終アクティビティ ",

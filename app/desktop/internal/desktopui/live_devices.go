@@ -209,6 +209,7 @@ func (d *viewState) applyLivePeerRename(updated api.PeerStatus) {
 		dev.deviceInfo = &norm
 		dev.icon = deviceKindIcon(dev.deviceInfo)
 	}
+	dev.syncCompatibility = updated.SyncCompatibility
 }
 
 func (d *viewState) renameLivePeer(id string, rev int64, name string) {

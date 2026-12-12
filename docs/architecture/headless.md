@@ -56,6 +56,10 @@ On Windows, `uniclip.cmd` invokes the sibling `unic.exe` and preserves arguments
 The packaging manifest records the alias separately from executable hashes. Moving an extracted installation keeps the alias valid.
 Neither headless program imports the desktop application or a UI toolkit, directly or transitively. Desktop packages must lock a CLI artifact containing the local desktop clipboard API described below.
 
+`unicd --version --json` reports the compiled sync compatibility version
+without opening a profile. `unic status` renders the Engine's version guidance
+for paired devices and shows the observation time for cached reminders.
+
 ```text
 unic ------------------- local IPC -- unicd -- Engine / history / plugins / network
                                           +-- opt-in native clipboard adapter

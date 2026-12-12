@@ -255,7 +255,12 @@ func (r *externalFixture) start(t *testing.T, binary string, args, env []string)
 
 func (n *externalNode) start(t *testing.T) {
 	t.Helper()
-	n.daemon = n.fixture.start(t, filepath.Join(n.fixture.bin, "unicd"), nil, n.env)
+	n.startBinary(t, filepath.Join(n.fixture.bin, "unicd"))
+}
+
+func (n *externalNode) startBinary(t *testing.T, binary string) {
+	t.Helper()
+	n.daemon = n.fixture.start(t, binary, nil, n.env)
 	until(t, "isolated daemon ready", func() bool {
 		state, err := n.local.Service(n.fixture.ctx)
 		return err == nil && state.PID == n.daemon.cmd.Process.Pid

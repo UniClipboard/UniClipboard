@@ -27,7 +27,7 @@ def make_fake_apk(path: Path, abis=("arm64-v8a",)):
     with zipfile.ZipFile(path, "w") as zf:
         zf.writestr(zipfile.ZipInfo("AndroidManifest.xml"), b"binary-manifest-placeholder")
         for abi in abis:
-            zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libunic.so"), b"\x7fELF-placeholder-" + abi.encode())
+            zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libgojni.so"), b"\x7fELF-placeholder-UNICSCV1\0\0\0\2" + abi.encode())
 
 
 def write_executable(path: Path, body: str):
@@ -98,6 +98,7 @@ def test_mobile_candidate_apk(temp: Path, source_sha: str):
     assert data["architecture"] == "arm64-v8a"
     assert data["version"] == "3.0.0"
     assert data["build_number"] == 205
+    assert data["sync_compat_version"] == 2
     assert data["artifact"]["name"] == apk.name
 
     # Reject mismatched legacy rotation lineage root.
@@ -189,12 +190,14 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, regist
             "CFBundleShortVersionString": "3.0.0",
             "CFBundleVersion": "216",
         }))
+        archive.writestr("Payload/UniClipboard.app/Frameworks/UnicCore.framework/UnicCore", b"mock-framework-UNICSCV1\0\0\0\2")
     candidate = temp / "ios-candidate.json"
     mobile.candidate(
         "ios", ipa, candidate, metadata_path=metadata, source_sha=source_sha,
         fixture=True, published_at="2026-11-26T08:00:00Z",
     )
     data = json.loads(candidate.read_text(encoding="utf-8"))
+    assert data["sync_compat_version"] == 2
     # The fixture's working tree contains a decoy. Model the build receipt for
     # the clean export at its committed source.
     data["source_clean"] = True

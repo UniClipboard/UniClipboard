@@ -135,18 +135,21 @@ const channelsSchema = `CREATE TABLE IF NOT EXISTS channels (
   UNIQUE (instance_id, remote_context)
 ) WITHOUT ROWID;`
 
-// Device is a stable device record.
+// Device is a stable device record. It holds the latest accepted compatibility
+// observation for this peer across all authorized bindings.
 type Device struct {
-	ID           string
-	PublicKey    []byte
-	Name         string
-	ReportedName string
-	DeviceKind   string
-	DeviceOS     string
-	Trust        string
-	Revision     int64
-	CreatedMs    int64
-	UpdatedMs    int64
+	ID                        string
+	PublicKey                 []byte
+	Name                      string
+	ReportedName              string
+	DeviceKind                string
+	DeviceOS                  string
+	PeerSyncCompatVersion     uint32 // zero when the report had no version
+	PeerSyncVersionObservedMS int64  // zero when no report was accepted
+	Trust                     string
+	Revision                  int64
+	CreatedMs                 int64
+	UpdatedMs                 int64
 }
 
 // Binding links a device to one local backend instance.
@@ -173,11 +176,19 @@ type Binding struct {
 	Ticket bool
 }
 
-const deviceCols = `id, public_key, name, reported_name, device_kind, device_os, trust, revision, created_ms, updated_ms`
+func migratePeerSyncCompatibility(tx *sql.Tx) error {
+	if err := ensureColumn(tx, "devices", "peer_sync_compat_version", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	return ensureColumn(tx, "devices", "peer_sync_version_observed_ms", "INTEGER NOT NULL DEFAULT 0")
+}
+
+const deviceCols = `id, public_key, name, reported_name, device_kind, device_os, peer_sync_compat_version, peer_sync_version_observed_ms, trust, revision, created_ms, updated_ms`
 
 func scanDevice(r interface{ Scan(...any) error }) (Device, error) {
 	var d Device
-	err := r.Scan(&d.ID, &d.PublicKey, &d.Name, &d.ReportedName, &d.DeviceKind, &d.DeviceOS, &d.Trust, &d.Revision, &d.CreatedMs, &d.UpdatedMs)
+	err := r.Scan(&d.ID, &d.PublicKey, &d.Name, &d.ReportedName, &d.DeviceKind, &d.DeviceOS,
+		&d.PeerSyncCompatVersion, &d.PeerSyncVersionObservedMS, &d.Trust, &d.Revision, &d.CreatedMs, &d.UpdatedMs)
 	return d, err
 }
 
@@ -200,8 +211,8 @@ func (s *Store) AddDevice(id string, publicKey []byte, reportedName string) (Dev
 			return Device{}, ErrIdentityConflict
 		}
 		d = Device{ID: id, PublicKey: publicKey, ReportedName: reportedName, Trust: TrustPending, Revision: 1, CreatedMs: now, UpdatedMs: now}
-		if _, err := tx.Exec(`INSERT INTO devices (`+deviceCols+`) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-			d.ID, d.PublicKey, "", d.ReportedName, "", "", d.Trust, d.Revision, d.CreatedMs, d.UpdatedMs); err != nil {
+		if _, err := tx.Exec(`INSERT INTO devices (id, public_key, reported_name, trust, revision, created_ms, updated_ms) VALUES (?,?,?,?,?,?,?)`,
+			d.ID, d.PublicKey, d.ReportedName, d.Trust, d.Revision, d.CreatedMs, d.UpdatedMs); err != nil {
 			return Device{}, err
 		}
 	case err != nil:
@@ -214,10 +225,13 @@ func (s *Store) AddDevice(id string, publicKey []byte, reportedName string) (Dev
 			if d.Trust == TrustRevoked {
 				d.Trust = TrustPending
 				d.DeviceKind, d.DeviceOS = "", ""
+				d.PeerSyncCompatVersion, d.PeerSyncVersionObservedMS = 0, 0
 			}
 			d.ReportedName, d.Revision, d.UpdatedMs = reportedName, d.Revision+1, now
-			if _, err := tx.Exec(`UPDATE devices SET trust=?, reported_name=?, device_kind=?, device_os=?, revision=?, updated_ms=? WHERE id=?`,
-				d.Trust, d.ReportedName, d.DeviceKind, d.DeviceOS, d.Revision, d.UpdatedMs, d.ID); err != nil {
+			if _, err := tx.Exec(`UPDATE devices SET trust=?, reported_name=?, device_kind=?, device_os=?,
+				peer_sync_compat_version=?, peer_sync_version_observed_ms=?, revision=?, updated_ms=? WHERE id=?`,
+				d.Trust, d.ReportedName, d.DeviceKind, d.DeviceOS, d.PeerSyncCompatVersion, d.PeerSyncVersionObservedMS,
+				d.Revision, d.UpdatedMs, d.ID); err != nil {
 				return Device{}, err
 			}
 		}
@@ -365,7 +379,8 @@ func (s *Store) RevokeDevice(id string, expected int64) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, err := tx.Exec(`UPDATE devices SET trust='revoked', device_kind='', device_os='', revision=revision+1, updated_ms=? WHERE id=? AND revision=?`,
+	res, err := tx.Exec(`UPDATE devices SET trust='revoked', device_kind='', device_os='',
+		peer_sync_compat_version=0, peer_sync_version_observed_ms=0, revision=revision+1, updated_ms=? WHERE id=? AND revision=?`,
 		time.Now().UnixMilli(), id, expected)
 	if err != nil {
 		return err
@@ -383,17 +398,14 @@ func (s *Store) RevokeDevice(id string, expected int64) error {
 	return tx.Commit()
 }
 
-// SetDeviceInfo atomically records peer-reported device_kind and device_os when
-// the device is trusted and the same binding is authorized at the grant's
-// expectedTrustRev (devices.revision + device_bindings.auth_revision). It never
-// bumps device or binding revisions.
-func (s *Store) SetDeviceInfo(id, bindingID string, expectedTrustRev uint64, kind, os string) (bool, error) {
-	now := time.Now().UnixMilli()
+// SetDeviceInfo atomically stores the new report when the device is trusted
+// and the binding is authorized at expectedTrustRev. It returns whether the
+// report was accepted without changing device or binding revisions.
+func (s *Store) SetDeviceInfo(id, bindingID string, expectedTrustRev uint64, kind, os string, peerVersion uint32, observedMS int64) (bool, error) {
 	res, err := s.db.Exec(`UPDATE devices
-		SET device_kind = ?, device_os = ?, updated_ms = ?
+		SET device_kind = ?, device_os = ?, peer_sync_compat_version = ?, peer_sync_version_observed_ms = ?, updated_ms = ?
 		WHERE id = ?
 		  AND trust = 'trusted'
-		  AND (device_kind <> ? OR device_os <> ?)
 		  AND EXISTS (
 		    SELECT 1 FROM device_bindings b
 		    WHERE b.device_id = devices.id
@@ -401,7 +413,7 @@ func (s *Store) SetDeviceInfo(id, bindingID string, expectedTrustRev uint64, kin
 		      AND b.state = 'authorized'
 		      AND (devices.revision + b.auth_revision) = ?
 		  )`,
-		kind, os, now, id, kind, os, bindingID, expectedTrustRev)
+		kind, os, peerVersion, observedMS, observedMS, id, bindingID, expectedTrustRev)
 	if err != nil {
 		return false, err
 	}

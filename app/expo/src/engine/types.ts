@@ -144,6 +144,14 @@ export interface DeviceInfo {
   os: DeviceOS | string;
 }
 
+export interface SyncCompatibility {
+  local_version: number;
+  peer_version?: number;
+  peer_version_observed_ms?: number;
+  peer_version_cached?: boolean;
+  status: 'unknown' | 'match' | 'update_peer' | 'update_local';
+}
+
 export interface EngineDevice {
   id: string;
   name?: string;
@@ -153,6 +161,7 @@ export interface EngineDevice {
   revision: number;
   updated_ms: number;
   device_info?: DeviceInfo;
+  sync_compatibility?: SyncCompatibility;
   bindings?: DeviceBinding[];
 }
 

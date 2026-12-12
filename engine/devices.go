@@ -178,19 +178,44 @@ func NormalizeDeviceInfo(info DeviceInfo) DeviceInfo {
 	return info
 }
 
+// SyncCompatibilityVersion identifies the baseline sync behavior of this Engine.
+// Increase it only when a baseline change requires both peers to upgrade.
+const SyncCompatibilityVersion uint32 = 1
+
+// SyncCompatibilityStatus gives upgrade guidance for a trusted peer.
+type SyncCompatibilityStatus string
+
+const (
+	SyncCompatibilityUnknown     SyncCompatibilityStatus = "unknown"
+	SyncCompatibilityMatch       SyncCompatibilityStatus = "match"
+	SyncCompatibilityUpdatePeer  SyncCompatibilityStatus = "update_peer"
+	SyncCompatibilityUpdateLocal SyncCompatibilityStatus = "update_local"
+)
+
+// SyncCompatibility compares the running Engine with one trusted peer's latest
+// observation. It does not affect pairing, transfer authorization, or sync.
+type SyncCompatibility struct {
+	LocalVersion          uint32                  `json:"local_version"`
+	PeerVersion           uint32                  `json:"peer_version,omitempty"`
+	PeerVersionObservedMS int64                   `json:"peer_version_observed_ms,omitempty"`
+	PeerVersionCached     bool                    `json:"peer_version_cached,omitempty"`
+	Status                SyncCompatibilityStatus `json:"status"`
+}
+
 // Device is one entry of the unified device list. The ID is derived from the
 // device's public key and is not the legacy DeviceID of the tailcat session
 // layer.
 type Device struct {
-	ID           string          `json:"id"`
-	Name         string          `json:"name,omitempty"`          // set by the user
-	ReportedName string          `json:"reported_name,omitempty"` // what the device calls itself; untrusted text
-	Fingerprint  string          `json:"fingerprint"`             // to check against the other device's screen
-	Trust        string          `json:"trust"`
-	Info         *DeviceInfo     `json:"device_info,omitempty"`
-	Revision     int64           `json:"revision"`
-	UpdatedMs    int64           `json:"updated_ms"`
-	Bindings     []DeviceBinding `json:"bindings,omitempty"`
+	ID                string             `json:"id"`
+	Name              string             `json:"name,omitempty"`          // set by the user
+	ReportedName      string             `json:"reported_name,omitempty"` // what the device calls itself; untrusted text
+	Fingerprint       string             `json:"fingerprint"`             // to check against the other device's screen
+	Trust             string             `json:"trust"`
+	Info              *DeviceInfo        `json:"device_info,omitempty"`
+	SyncCompatibility *SyncCompatibility `json:"sync_compatibility,omitempty"`
+	Revision          int64              `json:"revision"`
+	UpdatedMs         int64              `json:"updated_ms"`
+	Bindings          []DeviceBinding    `json:"bindings,omitempty"`
 }
 
 // DisplayName is the user's name for the device, else what it reports.
@@ -295,14 +320,51 @@ func deviceStoreErr(err error) *Error {
 func (e *Engine) toDevice(d store.Device, bs []store.Binding, links map[PluginID]map[string]rpc.PeerLinkStatus) Device {
 	out := Device{ID: d.ID, Name: d.Name, ReportedName: d.ReportedName, Trust: d.Trust, Revision: d.Revision, UpdatedMs: d.UpdatedMs,
 		Fingerprint: identity.Fingerprint(e.ident.Public(), d.PublicKey)}
-	if d.Trust == store.TrustTrusted && (d.DeviceKind != "" || d.DeviceOS != "") {
-		info := NormalizeDeviceInfo(DeviceInfo{Kind: DeviceKind(d.DeviceKind), OS: DeviceOS(d.DeviceOS)})
-		out.Info = &info
+	if d.Trust == store.TrustTrusted {
+		if d.DeviceKind != "" || d.DeviceOS != "" {
+			info := NormalizeDeviceInfo(DeviceInfo{Kind: DeviceKind(d.DeviceKind), OS: DeviceOS(d.DeviceOS)})
+			out.Info = &info
+		}
+		out.SyncCompatibility = e.peerSyncCompatibility(d, bs)
 	}
 	for _, b := range bs {
 		out.Bindings = append(out.Bindings, e.toBindingWithLinks(b, links))
 	}
 	return out
+}
+
+func (e *Engine) peerSyncCompatibility(d store.Device, bindings []store.Binding) *SyncCompatibility {
+	compatibility := &SyncCompatibility{
+		LocalVersion: e.localSyncCompatibilityVersion, PeerVersion: d.PeerSyncCompatVersion,
+		PeerVersionObservedMS: d.PeerSyncVersionObservedMS, Status: SyncCompatibilityUnknown,
+	}
+	if compatibility.PeerVersion == 0 {
+		return compatibility
+	}
+	switch {
+	case compatibility.PeerVersion == compatibility.LocalVersion:
+		compatibility.Status = SyncCompatibilityMatch
+	case compatibility.PeerVersion < compatibility.LocalVersion:
+		compatibility.Status = SyncCompatibilityUpdatePeer
+	default:
+		compatibility.Status = SyncCompatibilityUpdateLocal
+	}
+	compatibility.PeerVersionCached = !e.hasLivePeerVersion(d, bindings)
+	return compatibility
+}
+
+func (e *Engine) hasLivePeerVersion(d store.Device, bindings []store.Binding) bool {
+	for _, binding := range bindings {
+		if binding.State != store.BindingAuthorized {
+			continue
+		}
+		for _, backend := range e.peerProcs {
+			if string(backend.id) == binding.InstanceID && backend.hasLivePeerVersion(binding, d) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (e *Engine) toBinding(b store.Binding) DeviceBinding {

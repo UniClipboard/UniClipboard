@@ -72,11 +72,21 @@ The local host supplies its own classification. A Windows, macOS or Linux Deskto
 
 The built-in peer-session path exchanges the fields during the first authenticated session after both devices approve the path, and on subsequent authenticated connections. Engine accepts reports only for the device and binding identified by the current authorized session. A report identifies what that peer claims to run. It supplies no hardware attestation and participates in no identity, trust, sync policy, or authorization decision. See the [peer-session extension](sync-backend-contract.md#peer-device-information).
 
-Engine stores the latest accepted report on the device record. Replace both fields together. Repeated identical reports have no effect. An absent report or an unsupported transport leaves any saved report available. Publish changed values through the existing device change notification without changing user names, trust, or approval revisions. Keep the report available when the paired device goes offline or the local service restarts. Clear it on whole-device unpair or rejection. Ignore reports from a revoked or superseded session.
+Engine stores the latest accepted report on the device record. Replace both classification fields together. The session admits one report and discards duplicate reports in that session. An absent report or an unsupported transport leaves any saved report available. Publish accepted updates through the existing device change notification without changing user names, trust, or approval revisions. Keep the report available when the paired device goes offline or the local service restarts. Clear it on whole-device unpair or rejection. Ignore reports from a revoked or superseded session.
 
 The paired-device list and details show the category and operating system, such as `Computer · Windows` or `Phone · Android`. Use the generic device presentation and show unknown for any missing value. Old devices still pair and sync. An existing pair can acquire device information on its next compatible authenticated connection without re-pairing. A successful approval can precede this connection. Candidates, pending approvals and external channels carry no `DeviceInfo`.
 
-The report contains only these two fields. Keep it out of pairing codes, tickets, QR payloads, introductions, logs, and telemetry. Do not collect device model, OS version, serial number, or hardware identifiers for this contract.
+The report contains the two classification fields and the optional sync compatibility version. Keep it out of pairing codes, tickets, QR payloads, introductions, logs, and telemetry. Do not collect device model, OS version, serial number, or hardware identifiers for this contract.
+
+### Peer sync compatibility
+
+Engine defines a positive `SyncCompatibilityVersion`, initially `1`. Increase the value when a baseline sync change requires both peers to upgrade. App-only changes, compatible Engine changes, and optional negotiated capabilities can use the same value.
+
+One version observation belongs to each trusted device across its authorized bindings. Store the optional peer version and the receiver's acceptance time together with the rest of the latest report. A valid report on a new session updates the observation even when the version matches the previous report. A valid report without the version records an unknown version. If no valid report arrives, retain the previous observation. Clear it on whole-device unpair or rejection.
+
+Compare the running Engine's value against the observed peer value when reading the device. The results are `match` for equal versions, `update_peer` for a lower peer version, `update_local` for a higher peer version, and `unknown` when the peer version is unavailable. A known version is cached if no current authorized session supplied that observation. This can occur while a peer is offline or after a connection that has yet to provide a valid report.
+
+Use `update_peer` and `update_local` to show a reminder to check for updates on the specified device. Include the last confirmation time with a cached reminder. Show `unknown` in device details. The result describes the versions. Connectivity, authorization and successful transfer remain separate properties.
 
 ## 5. 权限与撤销
 

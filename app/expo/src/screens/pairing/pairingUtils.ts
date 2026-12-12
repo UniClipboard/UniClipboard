@@ -38,6 +38,24 @@ export function formatDeviceInfoLabel(
   return `${pair(`deviceKind.${kind}`)} · ${pair(`deviceOS.${os}`)}`;
 }
 
+export function syncCompatibilityLabel(
+  device: EngineDevice | null | undefined,
+  pair: (key: string, values?: Record<string, string>) => string,
+  showUnknown = false,
+): string {
+  const compatibility = device?.sync_compatibility;
+  if (!compatibility || compatibility.status === 'match') return '';
+  if (compatibility.status === 'unknown') {
+    return showUnknown ? pair('syncCompatibility.unknown') : '';
+  }
+  const reminder = pair(`syncCompatibility.${compatibility.status}`);
+  if (!compatibility.peer_version_cached || !compatibility.peer_version_observed_ms) {
+    return reminder;
+  }
+  const time = new Date(compatibility.peer_version_observed_ms).toLocaleString();
+  return `${reminder} · ${pair('syncCompatibility.lastConfirmed', { time })}`;
+}
+
 export function deviceDisplayName(device: EngineDevice | null | undefined): string {
   if (!device) return '';
   return device.name || device.reported_name || device.id.slice(0, 8);

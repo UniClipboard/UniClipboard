@@ -720,6 +720,32 @@ func deviceCategoryAndOS(v device) (engine.DeviceKind, engine.DeviceOS) {
 	return engine.DeviceKindUnknown, engine.DeviceOSUnknown
 }
 
+func (d *viewState) syncCompatibilityLabel(v device, showUnknown bool) string {
+	info := v.syncCompatibility
+	if info == nil {
+		return ""
+	}
+	var label string
+	switch info.Status {
+	case engine.SyncCompatibilityUpdatePeer:
+		label = d.tr("请在对端检查更新")
+	case engine.SyncCompatibilityUpdateLocal:
+		label = d.tr("请在本机检查更新")
+	case engine.SyncCompatibilityUnknown:
+		if showUnknown {
+			return d.tr("同步版本未知")
+		}
+		return ""
+	default:
+		return ""
+	}
+	if info.PeerVersionCached && info.PeerVersionObservedMS > 0 {
+		seen := time.UnixMilli(info.PeerVersionObservedMS).Local().Format(time.DateTime)
+		label += " · " + fmt.Sprintf(d.tr("上次确认版本：%s"), seen)
+	}
+	return label
+}
+
 func (d *viewState) deviceCategoryLabel(kind engine.DeviceKind) string {
 	switch kind {
 	case engine.DeviceKindComputer:
@@ -1311,6 +1337,9 @@ func (d *viewState) trustedDeviceIdentity(k desktopkit.Kit, v *device, statusTex
 		})
 		if v.userName != "" && v.reportedName != "" && v.userName != v.reportedName {
 			k.Text(d.tr("对方自报：")+v.reportedName, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Key("reported")
+		}
+		if compatibility := d.syncCompatibilityLabel(*v, true); compatibility != "" {
+			k.Text(compatibility, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).Key("sync-compatibility")
 		}
 
 		d.heroDeviceSpecs(k, *v, func() {

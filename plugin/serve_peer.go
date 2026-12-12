@@ -117,10 +117,12 @@ type PeerRelayHandoffBridge interface {
 	SendRelayClipAck(peerID, transferID, status string) bool
 }
 
-// DeviceInfo describes a device's self-reported category and operating system (0041).
+// DeviceInfo describes a device's self-reported category, operating system,
+// and baseline sync compatibility. Zero means that no version was reported.
 type DeviceInfo struct {
-	Kind string
-	OS   string
+	Kind              string
+	OS                string
+	SyncCompatVersion uint32
 }
 
 // PeerDeviceInfoBridge is an optional in-process hook allowing built-in

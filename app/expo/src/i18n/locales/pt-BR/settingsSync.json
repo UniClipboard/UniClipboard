@@ -529,6 +529,12 @@
     "demoPhone": "Celular de demonstração",
     "thisDevice": "Este dispositivo",
     "deviceID": "ID do dispositivo: {{id}}",
+    "syncCompatibility": {
+      "update_peer": "Verifique se há atualizações no outro dispositivo",
+      "update_local": "Verifique se há atualizações neste dispositivo",
+      "unknown": "Versão de sincronização desconhecida",
+      "lastConfirmed": "Última confirmação da versão: {{time}}"
+    },
     "deviceKind": {
       "computer": "Computador",
       "phone": "Celular",

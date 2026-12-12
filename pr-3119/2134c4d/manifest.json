@@ -1,0 +1,205 @@
+{
+  "generatedAt": "2026-12-12T11:16:28Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "插件工作区的工具栏标题改为响应式读取（ReadTitle），在侧边栏点选插件、切换执行顺序/高级设置视图时标题会即时跟随变化，而不再使用只计算一次的静态标题。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "插件工作区 · 顶部工具栏标题",
+      "reason": "标题由一次性计算的静态字符串改为 ReadTitle 回调 + Untrack，需验证随视图/选中插件变化时是否即时刷新且无闪烁或旧值残留"
+    },
+    {
+      "surface": "插件市场 · 详情视图（内置插件与已安装外部插件）",
+      "reason": "点击市场卡片或侧边栏条目进入详情后，标题应显示对应插件名（内置走内置名翻译，外部走 pluginDisplay）"
+    },
+    {
+      "surface": "插件工作区 · 执行顺序 / 高级设置视图",
+      "reason": "非插件详情分支下标题应分别显示“执行顺序”“高级设置”，返回列表后回到“插件市场”"
+    }
+  ],
+  "reviewHints": [
+    "在插件市场侧边栏依次点选内置插件与已安装外部插件，确认工具栏标题立即变为对应插件名，不出现上一项的残留标题",
+    "从插件详情切到“执行顺序”“高级设置”再返回列表，确认标题依次为“执行顺序”“高级设置”“插件市场”，且不出现空白或英文回退串",
+    "注意标题更新时工具栏布局是否抖动（标题长度变化导致按钮位移/换行），以及深浅色下标题对比度是否正常",
+    "确认选中插件被移除或不可用后标题不会卡住旧名称，而是回退到“插件”/“插件市场”"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-detail-title-light",
+      "title": "插件详情工具栏标题跟随选中插件（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 13.546859459,
+      "mp4": "plugins-detail-title-light.mp4",
+      "gif": "plugins-detail-title-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-detail-title-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "初始状态：插件市场页面工具栏标题为「插件市场」，右侧详情区展示 Demo LAN Sync 介绍。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-detail-title-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "观察工具栏标题是否即时切换为「Tailcat 同步」，且无旧标题残留、无布局抖动。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-detail-title-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "工具栏标题应即时变为外部插件名「Demo LAN Sync · e2e.work」，宽度自适应且不遮挡相邻控件。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-detail-title-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "最终确认：工具栏标题随选中插件即时刷新为「Demo Channel Bridge · wx.bridge」，无旧标题残留与抖动。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "初始状态：插件市场页面工具栏标题为「插件市场」，右侧详情区展示 Demo LAN Sync 介绍。",
+          "target": "plugins-detail-title-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "在侧栏「内置插件」中选中第一个内置插件 Tailcat 同步。",
+          "target": "Tailcat 同步",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察工具栏标题是否即时切换为「Tailcat 同步」，且无旧标题残留、无布局抖动。",
+          "target": "plugins-detail-title-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到「第三方插件」中已安装的外部插件 Demo LAN Sync。",
+          "target": "Demo LAN Sync · e2e.work",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "工具栏标题应即时变为外部插件名「Demo LAN Sync · e2e.work」，宽度自适应且不遮挡相邻控件。",
+          "target": "plugins-detail-title-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "继续点选另一个外部插件 Demo Channel Bridge，验证标题连续切换的稳定性。",
+          "target": "Demo Channel Bridge · wx.bridge",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "最终确认：工具栏标题随选中插件即时刷新为「Demo Channel Bridge · wx.bridge」，无旧标题残留与抖动。",
+          "target": "plugins-detail-title-light-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-views-title-dark",
+      "title": "执行顺序/高级设置/返回市场的标题切换（深色）",
+      "page": "plugins",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 11.822402496,
+      "mp4": "plugins-views-title-dark.mp4",
+      "gif": "plugins-views-title-dark.gif",
+      "screenshots": [
+        {
+          "file": "plugins-views-title-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "初始状态：在插件市场详情页，工具栏标题显示「插件市场」，深色主题下标题与右侧按钮位置稳定。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-views-title-dark-02-step-3.png",
+          "name": "step-3",
+          "caption": "工具栏标题即时跟随变为「执行顺序」，深色下文字对比度清晰，检查更新与更多按钮位置未发生位移。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-views-title-dark-03-step-5.png",
+          "name": "step-5",
+          "caption": "工具栏标题切换为「高级设置」，深色主题下标题对比度良好，工具栏按钮布局保持一致。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-views-title-dark-04-step-7.png",
+          "name": "step-7",
+          "caption": "返回插件市场后工具栏标题恢复为「插件市场」，验证标题随视图响应式变化，深色下对比度与按钮位置稳定。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "初始状态：在插件市场详情页，工具栏标题显示「插件市场」，深色主题下标题与右侧按钮位置稳定。",
+          "target": "plugins-views-title-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击侧边栏「管理」下的「执行顺序」，进入排序视图。",
+          "target": "执行顺序",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "工具栏标题即时跟随变为「执行顺序」，深色下文字对比度清晰，检查更新与更多按钮位置未发生位移。",
+          "target": "plugins-views-title-dark-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再点击「高级设置」，切换到高级设置视图。",
+          "target": "高级设置",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "工具栏标题切换为「高级设置」，深色主题下标题对比度良好，工具栏按钮布局保持一致。",
+          "target": "plugins-views-title-dark-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击顶部「插件市场」列表项，返回插件市场视图。",
+          "target": "插件市场, 3",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "返回插件市场后工具栏标题恢复为「插件市场」，验证标题随视图响应式变化，深色下对比度与按钮位置稳定。",
+          "target": "plugins-views-title-dark-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

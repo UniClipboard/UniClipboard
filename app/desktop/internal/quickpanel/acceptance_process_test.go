@@ -195,10 +195,11 @@ func scenarioQuickPanelProcess(t *testing.T) {
 	}()
 	// Capability publication precedes baseline initialization and ready admission.
 	// A successful real adapter read proves that commands can now be accepted.
-	wait("adapter command readiness", func() bool {
+	adapterReady := func() bool {
 		_, e := client.Clipboard(ctx)
 		return e == nil
-	})
+	}
+	wait("adapter command readiness", adapterReady)
 	native.onPaste = func() {
 		got, e := fileBoard.Read()
 		if e != nil || got.Hash() != rich.Hash() {
@@ -392,6 +393,10 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		if controller.Busy || controller.Sent || native.pastes != before {
 			t.Fatal("late apply pasted into canceled/new session")
 		}
+		// A canceled request can outlive its caller at the adapter. If the
+		// service rejects the late result, the adapter reconnects and must
+		// establish a new baseline before the next scenario can use it.
+		wait("adapter command readiness after canceled apply", adapterReady)
 	}
 	checks = append(checks, "cancellation and supersession during a blocked real adapter write ignore its late completion")
 
@@ -419,8 +424,10 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		t.Fatal(e)
 	}
 	wait("delayed activation", func() bool { return !controller.Busy })
-	if !controller.Sent || native.pastes != before+1 || time.Since(delayedAt) < 40*time.Millisecond {
-		t.Fatal("bounded focus wait failed")
+	elapsed := time.Since(delayedAt)
+	if !controller.Sent || native.pastes != before+1 || native.delay != 0 || elapsed < 40*time.Millisecond {
+		t.Fatalf("bounded focus wait failed: sent=%v, paste delta=%d, remaining focus polls=%d, elapsed=%s, message=%q",
+			controller.Sent, native.pastes-before, native.delay, elapsed, controller.Message)
 	}
 	checks = append(checks, "delayed activation is polled without blocking event dispatch")
 

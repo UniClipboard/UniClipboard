@@ -2,7 +2,9 @@
 # Mode: process
 # Purpose: Target session, clipboard application, cancellation and paste-request ordering with OS fixtures.
 # Steps:
-#   Delay the initial clipboard baseline; wait for real adapter command readiness; execute the registered production-process suite and validate its receipt.
+#   Delay the initial clipboard baseline and verify adapter command readiness.
+#   Verify cancellation during a blocked write, then confirm the adapter accepts commands before testing delayed focus.
+#   Execute the remaining production-process assertions and validate the receipt.
 # Expected:
 #   The suite runs, passes its assertions and emits a successful receipt.
 # Forbidden:

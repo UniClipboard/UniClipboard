@@ -28,6 +28,55 @@ type previewCardPalette struct {
 	insetBg     style.Color
 	border      style.Color
 	interactive bool
+	keepFocus   bool
+	onCopyText  func(text, successMsg string)
+	onOpenURL   func(raw string) error
+}
+
+func (pal previewCardPalette) copy(d *viewState, text, successMsg string) {
+	if pal.onCopyText != nil {
+		pal.onCopyText(text, successMsg)
+		return
+	}
+	d.copyPreviewText(text, successMsg)
+}
+
+func (pal previewCardPalette) openURL(d *viewState, raw string) {
+	if pal.onOpenURL != nil {
+		_ = pal.onOpenURL(raw)
+		return
+	}
+	if err := d.openExternalURL(raw); err != nil {
+		d.toastError(d.tr("无法打开链接。"))
+	}
+}
+
+func (pal previewCardPalette) button(el ui.Element) ui.Element {
+	if pal.keepFocus {
+		return el.KeepFocus()
+	}
+	return el
+}
+
+func (v entry) smartPreviewKind() string {
+	switch {
+	case v.verificationCode != "":
+		return "otp"
+	case v.colorPreview != nil:
+		return "color"
+	case v.jsonPreview != nil:
+		return "json"
+	case v.linkPreview != nil:
+		return "link"
+	case v.videoPreview != nil:
+		return "video"
+	case v.archivePreview != nil:
+		return "archive"
+	case v.tablePreview != nil:
+		return "table"
+	default:
+		return ""
+	}
 }
 
 func detailPreviewPalette(k desktopkit.Kit, drawer, interactive bool) previewCardPalette {
@@ -240,15 +289,15 @@ func (d *viewState) renderColorPreview(k desktopkit.Kit, v entry, color builtinp
 						Role: desktopkit.RoleCallout, Monospace: true,
 					}).Key("val").Selectable().Style(style.Grow(1)).Style(style.MinWidth(0))
 					copyLabel := fmt.Sprintf(d.tr("复制 %s"), row.name)
-					k.Button("", desktopkit.ButtonProps{
+					pal.button(k.Button("", desktopkit.ButtonProps{
 						Variant:  desktopkit.Subtle,
 						Size:     desktopkit.SizeSmall,
 						Icon:     desktopkit.IconCopy,
 						Label:    copyLabel,
 						Tooltip:  copyLabel,
 						Disabled: !pal.interactive,
-					}).Key("copy").OnClick(func() {
-						d.copyPreviewText(row.copyVal, fmt.Sprintf(d.tr("已复制 %s"), row.name))
+					}).Key("copy")).OnClick(func() {
+						pal.copy(d, row.copyVal, fmt.Sprintf(d.tr("已复制 %s"), row.name))
 					})
 				})
 			}
@@ -368,20 +417,20 @@ func (d *viewState) renderJSONPreview(k desktopkit.Kit, v entry, pal previewCard
 			k.Text(d.jsonPreviewTitle(*v.jsonPreview), desktopkit.TextProps{
 				Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true,
 			}).Key("summary").Style(style.Grow(1)).Style(style.MinWidth(0))
-			k.Button(d.tr("格式化复制"), desktopkit.ButtonProps{
+			pal.button(k.Button(d.tr("格式化复制"), desktopkit.ButtonProps{
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconCopy,
 				Disabled: !pal.interactive,
-			}).Key("copy-pretty").OnClick(func() {
-				d.copyPreviewText(prettyJSONText(v.text), d.tr("已复制格式化 JSON"))
+			}).Key("copy-pretty")).OnClick(func() {
+				pal.copy(d, prettyJSONText(v.text), d.tr("已复制格式化 JSON"))
 			})
 		})
 
 		// Scrollable syntax-colored tree view.
 		k.Scroll().Key("tree-scroll").Style(style.MaxHeight(340)).Children(func() {
 			ui.Column().Key("tree-pad").Style(style.Padding(10, 12)).Children(func() {
-				renderJSONNodes(k, state.nodes, pal.border)
+				renderJSONNodes(k, state.nodes, pal.border, pal.keepFocus)
 			})
 		})
 
@@ -420,7 +469,7 @@ func renderJSONKey(k desktopkit.Kit, node jsonDetailNode) {
 	ui.Text(":").Key("colon").Style(style.FontSize(12), style.Font("monospace"), style.TextColor(k.Color("text-tertiary")), style.SingleLine(true), style.NoShrink(true))
 }
 
-func renderJSONNodes(k desktopkit.Kit, nodes []jsonDetailNode, border style.Color) {
+func renderJSONNodes(k desktopkit.Kit, nodes []jsonDetailNode, border style.Color, keepFocus bool) {
 	ui.Column().Style(style.Gap(2)).Children(func() {
 		for i := range nodes {
 			node := &nodes[i]
@@ -455,6 +504,9 @@ func renderJSONNodes(k desktopkit.Kit, nodes []jsonDetailNode, border style.Colo
 				open := ui.NewSignal(node.open)
 				btn := ui.ButtonBase().Key("hd").Label(node.label).Expanded(open).
 					Style(style.Padding(4, 6), style.Radius(6), style.Gap(5), style.Align(style.Center), style.Justify(style.Start), style.Width(style.Fill))
+				if keepFocus {
+					btn.KeepFocus()
+				}
 				btn.Style(style.Hover(style.Background(k.Color("background-secondary-hover"))))
 				btn.Children(func() {
 					ui.DynamicOn(open.Get, func(expanded bool) {
@@ -475,7 +527,7 @@ func renderJSONNodes(k desktopkit.Kit, nodes []jsonDetailNode, border style.Colo
 				})
 				ui.Show(open.Get, func() {
 					ui.Column().Key("nested").Style(style.Margin(1, 0, 3, 10), style.Padding(0, 0, 0, 10), style.BorderColor(border), style.BorderWidth(0, 0, 0, 1)).Children(func() {
-						renderJSONNodes(k, node.children, border)
+						renderJSONNodes(k, node.children, border, keepFocus)
 					})
 				})
 			})
@@ -539,23 +591,21 @@ func (d *viewState) renderQRPreview(k desktopkit.Kit, text string, pal previewCa
 		// Footer action bar: Open Link (if URL) + Copy Decoded Content.
 		ui.Row().Key("actions").Style(style.Padding(9, 14), style.Gap(8), style.Align(style.Center), style.Background(pal.footerBg), style.BorderColor(pal.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			if link != nil {
-				k.Button(d.tr("打开链接"), desktopkit.ButtonProps{
+				pal.button(k.Button(d.tr("打开链接"), desktopkit.ButtonProps{
 					Variant:  desktopkit.Primary,
 					Size:     desktopkit.SizeSmall,
 					Icon:     desktopkit.IconGlobe,
 					Disabled: !pal.interactive,
-				}).Key("open").OnClick(func() {
-					if err := d.openExternalURL(link.String()); err != nil {
-						d.toastError(d.tr("无法打开链接。"))
-					}
+				}).Key("open")).OnClick(func() {
+					pal.openURL(d, link.String())
 				})
 			}
-			k.Button(d.tr("复制内容"), desktopkit.ButtonProps{
+			pal.button(k.Button(d.tr("复制内容"), desktopkit.ButtonProps{
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconCopy,
 				Disabled: !pal.interactive,
-			}).Key("copy-qr").OnClick(func() {
-				d.copyPreviewText(text, d.tr("已复制二维码内容"))
+			}).Key("copy-qr")).OnClick(func() {
+				pal.copy(d, text, d.tr("已复制二维码内容"))
 			})
 		})
 	})
@@ -585,13 +635,13 @@ func (d *viewState) renderVerificationCode(k desktopkit.Kit, v entry, highlights
 					FontSize: 26, FontWeight: 700, Monospace: true, SingleLine: true,
 				}).Key("code")
 			})
-			k.Button(d.tr("复制验证码"), desktopkit.ButtonProps{
+			pal.button(k.Button(d.tr("复制验证码"), desktopkit.ButtonProps{
 				Variant:  desktopkit.Primary,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconCopy,
 				Disabled: !pal.interactive,
-			}).Key("copy-code").OnClick(func() {
-				d.copyPreviewText(v.verificationCode, d.tr("已复制验证码"))
+			}).Key("copy-code")).OnClick(func() {
+				pal.copy(d, v.verificationCode, d.tr("已复制验证码"))
 			})
 		})
 
@@ -694,13 +744,13 @@ func (d *viewState) renderVideoPreview(k desktopkit.Kit, v entry, vp builtinprev
 		// Footer action bar: one-click copy of formatted video metadata.
 		ui.Row().Key("footer").Style(style.Padding(8, 12, 8, 14), style.Gap(8), style.Align(style.Center), style.Background(pal.footerBg), style.BorderColor(pal.border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			ui.Spacer()
-			k.Button(d.tr("复制视频信息"), desktopkit.ButtonProps{
+			pal.button(k.Button(d.tr("复制视频信息"), desktopkit.ButtonProps{
 				Variant:  desktopkit.Subtle,
 				Size:     desktopkit.SizeSmall,
 				Icon:     desktopkit.IconCopy,
 				Disabled: !pal.interactive,
-			}).Key("copy-meta").OnClick(func() {
-				d.copyPreviewText(d.videoPreviewCopySummary(v, vp), d.tr("已复制视频信息"))
+			}).Key("copy-meta")).OnClick(func() {
+				pal.copy(d, d.videoPreviewCopySummary(v, vp), d.tr("已复制视频信息"))
 			})
 		})
 	})

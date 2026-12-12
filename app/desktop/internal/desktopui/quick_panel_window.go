@@ -68,7 +68,12 @@ type qpSatelliteSizeKey struct {
 	entryHasAppIcon bool
 	entryTitle      string
 	entryText       string
+	entryTags       string
 	hasImage        bool
+	smartKind       string
+	smartRev        uint64
+	smartHasQR      bool
+	smartHasOG      bool
 }
 
 func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
@@ -107,7 +112,14 @@ func (p *quickPanelState) satelliteSizeKey() qpSatelliteSizeKey {
 		key.entryHasAppIcon = e.sourceAppIcon != nil
 		key.entryTitle = e.title
 		key.entryText = e.text
+		key.entryTags = p.quickEntryTagsKey(*e)
 		key.hasImage = p.quickHasImagePreview(*e)
+		if v, ok := p.quickEntry(e.id); ok {
+			key.smartKind = v.smartPreviewKind()
+			key.smartRev = v.previewRevision
+			key.smartHasQR = v.qrPreview != ""
+			key.smartHasOG = v.linkPreview != nil && v.linkPreview.thumbnail != nil && v.linkPreview.thumbnail.bitmap != nil
+		}
 	}
 	return key
 }
@@ -167,7 +179,14 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 		return width, height
 	}
 	if p.quickHasImagePreview(*e) {
-		height = max(minHeight, min(maxHeight, int(math.Round(float64(qpSatelliteImageHeight*scale)))))
+		targetH := float64(qpSatelliteImageHeight * scale)
+		if v, ok := p.quickEntry(e.id); ok && v.qrPreview != "" {
+			targetH = float64(qpSatelliteMaxHeight * scale)
+		} else {
+			tagW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteBodyPadSide)
+			targetH += float64(p.measureSatelliteTagsHeight(*e, tagW))
+		}
+		height = max(minHeight, min(maxHeight, int(math.Round(targetH))))
 		return width, height
 	}
 
@@ -185,37 +204,42 @@ func (p *quickPanelState) computeSatelliteSize(scale float32, minHeight, maxHeig
 	bodyW := max(float32(1), float32(width)-2*qpSatelliteBorder-2*qpSatelliteBodyPadSide)
 	bodyPad := float32(qpSatelliteBodyPadTop + qpSatelliteBodyPadBot)
 	var bodyH float32
-	switch e.kind {
-	case "富文本":
+	if v, ok := p.quickEntry(e.id); ok && v.smartPreviewKind() != "" {
+		bodyH = p.smartPreviewBodyHeight(v, bodyW, float32(maxHeight))
+	} else {
+		switch e.kind {
+		case "富文本":
 
-		bodyH = p.measureTextHeight(bodyW, e.text, "", 14*textScale, 0, float32(maxHeight))
+			bodyH = p.measureTextHeight(bodyW, e.text, "", 14*textScale, 0, float32(maxHeight))
 
-	case "链接":
-		titleH := p.measureTextHeight(bodyW, e.title, "", 14*textScale, 700, float32(maxHeight))
-		textH := p.measureTextHeight(bodyW, e.text, "", 12*textScale, 0, float32(maxHeight))
-		bodyH = titleH + qpSatelliteBodyGap + textH
-	case "文件":
-		files := strings.Split(e.text, "\n")
-		fileW := max(float32(1), bodyW-qpSatelliteFileIconSize-qpSatelliteFileRowGap)
-		for i, file := range files {
-			if i > 0 {
-				bodyH += qpSatelliteBodyGap
+		case "链接":
+			titleH := p.measureTextHeight(bodyW, e.title, "", 14*textScale, 700, float32(maxHeight))
+			textH := p.measureTextHeight(bodyW, e.text, "", 12*textScale, 0, float32(maxHeight))
+			bodyH = titleH + qpSatelliteBodyGap + textH
+		case "文件":
+			files := strings.Split(e.text, "\n")
+			fileW := max(float32(1), bodyW-qpSatelliteFileIconSize-qpSatelliteFileRowGap)
+			for i, file := range files {
+				if i > 0 {
+					bodyH += qpSatelliteBodyGap
+				}
+				rowH := max(float32(qpSatelliteFileIconSize), p.measureTextHeight(fileW, file, "", 13*textScale, 0, float32(maxHeight)))
+				bodyH += rowH
+				if bodyH >= float32(maxHeight) {
+					break
+				}
 			}
-			rowH := max(float32(qpSatelliteFileIconSize), p.measureTextHeight(fileW, file, "", 13*textScale, 0, float32(maxHeight)))
-			bodyH += rowH
-			if bodyH >= float32(maxHeight) {
-				break
+		default:
+			font, size := "", 14*textScale
+			if e.kind == "代码" {
+				font, size = "monospace", 12*textScale
 			}
+			bodyH = p.measureTextHeight(bodyW, e.text, font, size, 0, float32(maxHeight))
 		}
-	default:
-		font, size := "", 14*textScale
-		if e.kind == "代码" {
-			font, size = "monospace", 12*textScale
-		}
-		bodyH = p.measureTextHeight(bodyW, e.text, font, size, 0, float32(maxHeight))
 	}
 
-	total := float32(2*qpSatelliteBorder) + headerH + bodyPad + bodyH
+	tagsH := p.measureSatelliteTagsHeight(*e, bodyW)
+	total := float32(2*qpSatelliteBorder) + headerH + bodyPad + bodyH + tagsH
 	height = max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))
 	return width, height
 }

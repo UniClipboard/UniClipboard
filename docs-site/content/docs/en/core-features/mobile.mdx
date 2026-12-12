@@ -111,7 +111,7 @@ Android restricts background apps from reading the clipboard directly. Choose th
 
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|
-| **Shizuku** (Recommended) | Event-driven, smoothest experience, no floating overlay; can also lift OEM restrictions (e.g. MIUI) via Shizuku | Install, start, and grant Shizuku permission on the phone (typically needs restarting after device reboot) |
+| **Shizuku** (Recommended) | Checks the clipboard every second without a floating overlay. After 30 seconds without a clipboard change, it checks every two seconds. Shizuku can also help resolve clipboard restrictions on some systems, such as MIUI. | Install, start, and grant Shizuku permission on the phone (typically needs restarting after device reboot) |
 | **ADB Events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must be re-run after reinstalling the app) |
 | **Periodic Polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; can interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
 

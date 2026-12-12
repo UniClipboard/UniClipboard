@@ -889,6 +889,8 @@ macOS uses a nonactivating mygo panel, Accessibility-gated CoreGraphics input, a
 
 The native script runner sets Simplified Chinese in its private profile so accessibility selectors resolve consistently across host locales. The separate `i18n` case exercises language changes.
 
+The `boardui-surfaces` view case captures its idle baseline after entrance motion settles. It requires exact pixel restoration after pointer exit in both themes and checks that the Send to picker can be cancelled without sending.
+
 The `audit-management` process case runs export, retention, cancel, clear, and restart assertions with a private service profile and its own deadline. The `data-binding` process case covers history, pair approval, send, and reconnect with its own service processes.
 
 The `desktop_e2e` build tag imports mygo's opt-in automation plugin, assigns a unique application name and normally supplies the existing directory clipboard through the host Board seam. Untagged builds use the original system board and do not import automation. Ordinary native cases execute real desktop view actions against a production service and check directory-clipboard bytes. Those cases do not establish global key delivery, OS focus policy, system clipboard or cross-application paste.

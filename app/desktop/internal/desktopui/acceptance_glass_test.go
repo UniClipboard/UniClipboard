@@ -44,6 +44,8 @@ func scenarioBoardUISurfaces(t *testing.T) {
 				tt := ui.NewTesterWith(func() { d.view() }, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(2)
 				proof.Capture(t, tt)
+				// The dock's entrance changes idle pixels even with the pointer still.
+				tt.Advance(500 * time.Millisecond)
 				role, name := ui.RoleGroup, "显示方式"
 				if surface == "search" {
 					role, name = ui.RoleSearch, ""

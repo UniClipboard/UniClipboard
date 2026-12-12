@@ -19,7 +19,9 @@ export default {
   targets: [{
     name: platform,
     engine: mobile({ platform, device: selected, session: "unic-" + createHash("sha256").update(device).digest("hex").slice(0, 16) }),
-    app: { bundleId: process.env.UNIC_FIXTURE === "1" ? clipboard : shell },
+    app: process.env.UNIC_FIXTURE === "1"
+      ? { bundleId: clipboard, launchArguments: { clipboardControls: "YES" } }
+      : { bundleId: shell },
   }],
   secrets: UNIC_FLOW ? {
     ...(process.env.TICKET ? { TICKET: process.env.TICKET } : {}),

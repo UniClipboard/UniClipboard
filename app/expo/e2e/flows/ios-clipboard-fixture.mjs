@@ -4,7 +4,8 @@ export const title = "ios-clipboard-fixture";
 
 export default async function clipboard(ctx, action = ctx.param("CLIPBOARD_FIXTURE_ACTION")) {
   const { device, expect, id, text } = ctx;
-  await device.openApp("app.uniclipboard.e2e.clipboard", { relaunch: true, launchArguments: { clipboardControls: "YES" } });
+  // Reuse the running fixture instead of asking XCTest to terminate it.
+  await device.openApp("app.uniclipboard.e2e.clipboard", { launchArguments: { clipboardControls: "YES" } });
   // XCTest exposes the UIButton title as a child covering the button.
   const button = id(action);
   await expect(button).toBeVisible();

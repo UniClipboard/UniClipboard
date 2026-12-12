@@ -36,9 +36,11 @@ export default async function run(ctx) {
     await expect(text(/^(Settings|设置|Unic|UniClipboard|UniClipboard UI Shell|Paste from Other Apps|从其他\s*App\s*粘贴)(?:$|[\s,，、].*)/))
       .toBeVisible({ timeout: 25000 });
     await app.screenshot("ios-paste-settings-entry");
-    if (await id("com.apple.settings.sidebar.collectionView").isVisible()) {
-      const apps = text(/^(Apps|App|应用程序)(?:$|[,，].*)/);
-      await screen.scrollUntilVisible(apps, { direction: "down" });
+    const settingsSidebar = id("com.apple.settings.sidebar.collectionView");
+    if (await settingsSidebar.isVisible()) {
+      await settingsSidebar.scrollTo("bottom");
+      const apps = id("com.apple.settings.apps");
+      await expect(apps).toBeVisible({ timeout: 20000 });
       await apps.tap();
       const appSearch = screen.getByRole("textbox", { name: /^(Search Apps?|搜索\s*App)$/ });
       await expect(appSearch).toBeVisible({ timeout: 20000 });

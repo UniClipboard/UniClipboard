@@ -1,7 +1,7 @@
 export const title = "Live Engine devices and diagnostics";
 
 export default async function run(ctx) {
-  const { app, device, screen, expect, platform, id, text, tapSwitch } = ctx;
+  const { app, device, screen, expect, platform, id, text, tapSwitch, settle } = ctx;
   if (platform === "ios") {
     await device.closeApp();
     await app.restart();
@@ -57,6 +57,7 @@ export default async function run(ctx) {
     await id("diagnostics-export").tap();
     const shareToUnic = screen.getByRole("listitem", { name: /^Unic$/ });
     await expect(shareToUnic).toBeVisible({ timeout: 30000 });
+    await settle(2000);
     const sheet = await id("ShareSheet.RemoteContainerView").boundingBox();
     const content = await id("UIActivityContentView").boundingBox();
     const cell = await shareToUnic.boundingBox();

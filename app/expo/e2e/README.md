@@ -67,8 +67,10 @@ node e2e/run.mjs --platform android --device emulator-5554 \
 ```
 
 Clear the Metro cache when changing the runtime (use `--reset-cache` with
-`expo export:embed`). Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time for the default `shell`
-suite and for `--suite account`. In English or Simplified Chinese, the account flow
+`expo export:embed`). The Android CI demo build uses its own temporary directory
+for Metro's transform cache. Set `EXPO_PUBLIC_UNIC_RUNTIME=demo` at bundle time
+for the default `shell` suite and for `--suite account`. In English or Simplified
+Chinese, the account flow
 captures the collapsed and expanded Danger Zone, visits both confirmation
 dialogs, cancels deletion, and checks that reopening the page collapses it.
 
@@ -109,8 +111,9 @@ when changing the simulator model or runtime. The harness builds and
 installs a separate clipboard fixture app on the selected simulator. The
 fixture clears the clipboard before Setup and migration and writes distinct
 synthetic values for the history flow. The flow selects a fixture action
-for each write. With Auto-push off, the flow checks
-that requesting paste permission leaves history empty. It then checks that
+for each write. With Auto-push off, the flow requests paste access and selects
+Allow under Paste from Other Apps in the disposable simulator's Settings. It
+checks that granting access leaves history empty. It then checks that
 Home offers a read action and adds the next value to history after a tap. With
 Auto-push on, the flow checks that the final value appears in history when the
 app returns to the foreground. The flow accepts iOS paste prompts when the

@@ -1,0 +1,389 @@
+{
+  "generatedAt": "2026-12-12T12:53:37Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "外观聚合值中的语言改为取自实时配置 currentLanguage()，语言变更后已挂载页面（如历史工具栏搜索框、侧栏标签）随即刷新文案，无需重挂载或重启。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "desktopui/view.go 外观聚合（appearance.language）",
+      "reason": "由 mount 期快照 d.language 改为实时 currentLanguage()，语言成为与主题同级的响应式输入"
+    },
+    {
+      "surface": "history 工具栏与搜索框",
+      "reason": "新测试断言搜索框角色/占位文案随语言在 Search history / 搜索历史 之间切换"
+    },
+    {
+      "surface": "settings · 通用（语言选项）",
+      "reason": "语言选项保存后写 live config，是本次行为在宿主中唯一可直接触发的入口"
+    },
+    {
+      "surface": "quick-panel 等浮窗的本地化文案",
+      "reason": "同走 view() 外观聚合，语言切换后紧凑面板文案应一并刷新"
+    }
+  ],
+  "reviewHints": [
+    "在设置里切换语言后，保持历史页挂载：搜索框占位符应立即从「搜索历史」变为「Search history」，不需要关闭窗口或用例重开",
+    "语言与深浅主题在同一次外观更新中下发，确认切换语言不会顺带闪回旧主题、也不会出现一帧未翻译/空文案",
+    "语言配置为空时回退到系统首选语言（英语），不得出现空白或键名占位符",
+    "连续快速切换中/英：历史列表、侧栏标签、快捷浮窗文案保持一致，无残留旧语言碎片"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-language-live-light",
+      "title": "设置·通用语言切换即时生效（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 13.789304913,
+      "mp4": "settings-language-live-light.mp4",
+      "gif": "settings-language-live-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-language-live-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "切换前的中文界面：区块标题「语言与设备」、选项「界面语言」及说明「立即生效，并保存到本机。」",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-language-live-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录下拉展开后的候选语言列表状态",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-language-live-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录下拉菜单展开后的语言选项列表状态",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-language-live-light-04-step-10.png",
+          "name": "step-10",
+          "caption": "观察「语言与设备」「启动与运行模式」等区块标题与说明文案已即时刷新为英文，页面无重启提示",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "停留在设置·通用页，确认侧栏选中「通用」、右侧展示语言与设备区块",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "切换前的中文界面：区块标题「语言与设备」、选项「界面语言」及说明「立即生效，并保存到本机。」",
+          "target": "settings-language-live-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停到「界面语言」下拉，定位当前语言选择入口",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点开语言下拉，准备把界面语言由中文改为 English",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录下拉展开后的候选语言列表状态",
+          "target": "settings-language-live-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次展开「界面语言」下拉菜单，准备把语言从中文切换为 English",
+          "target": "设备名称",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录下拉菜单展开后的语言选项列表状态",
+          "target": "settings-language-live-light-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "用方向键把高亮项下移至 English 选项",
+          "status": "warn"
+        },
+        {
+          "action": "key",
+          "caption": "回车确认选择，界面语言立即生效并保存到本机",
+          "target": "Enter",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "观察「语言与设备」「启动与运行模式」等区块标题与说明文案已即时刷新为英文，页面无重启提示",
+          "target": "settings-language-live-light-04-step-10.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    },
+    {
+      "id": "history-language-switch-light",
+      "title": "历史页挂载状态下语言切换（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 16.473507867000002,
+      "mp4": "history-language-switch-light.mp4",
+      "gif": "history-language-switch-light.gif",
+      "screenshots": [
+        {
+          "file": "history-language-switch-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "浅色主题下的历史页基线：搜索框显示「搜索历史」，侧栏为「全部项目 / 已收藏 / 标签」",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-language-switch-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "鼠标悬停下的搜索框与侧栏标签组（文本 / 图片 / 文件 / 发布 / 工作）仍保持中文",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-language-switch-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录侧栏与历史列表的完整中文状态，作为切换语言前的对照",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-language-switch-light-04-step-10.png",
+          "name": "step-10",
+          "caption": "截图确认语言已切换为 English，同页文案开始即时刷新",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-language-switch-light-05-step-12.png",
+          "name": "step-12",
+          "caption": "截图确认历史页搜索框占位符变为 Search history、侧栏与列表文案同步切换",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先记录历史页当前的中文界面状态：搜索框占位符、侧栏标签与列表标题均为中文",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "浅色主题下的历史页基线：搜索框显示「搜索历史」，侧栏为「全部项目 / 已收藏 / 标签」",
+          "target": "history-language-switch-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停工具栏搜索框，突出本次要观察文案刷新的输入框",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "鼠标悬停下的搜索框与侧栏标签组（文本 / 图片 / 文件 / 发布 / 工作）仍保持中文",
+          "target": "history-language-switch-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "再看侧栏资料库区域，确认这些标签就是切换语言后需要即时刷新的挂载节点",
+          "target": "资料库",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录侧栏与历史列表的完整中文状态，作为切换语言前的对照",
+          "target": "history-language-switch-light-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击左栏「设置」，进入设置页准备把界面语言改为 English",
+          "target": "设置",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击“界面语言”下拉，展开语言选择列表",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "在下拉列表中用方向键切换到 English 选项",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认语言已切换为 English，同页文案开始即时刷新",
+          "target": "history-language-switch-light-04-step-10.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回历史页，页面未重挂载但文案已随语言切换",
+          "target": "历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认历史页搜索框占位符变为 Search history、侧栏与列表文案同步切换",
+          "target": "history-language-switch-light-05-step-12.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    },
+    {
+      "id": "quick-panel-language-switch-dark",
+      "title": "快捷浮窗语言切换与深色可读性",
+      "page": "quick-panel",
+      "theme": "dark",
+      "width": 680,
+      "height": 620,
+      "pixelScale": 2,
+      "durationSec": 5.027586849,
+      "mp4": "quick-panel-language-switch-dark.mp4",
+      "gif": "quick-panel-language-switch-dark.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-language-switch-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "深色快捷浮窗初始态：紧凑搜索框占位符、条目元信息与标签栏的对比度基线",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-language-switch-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "过滤后结果列表：占位符/条目元信息已切换为当前语言，无旧语言残留",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-language-switch-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "选中态与下方面板同步：条目元信息文案跟随高亮，深色对比度可读",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-language-switch-dark-04-step-9.png",
+          "name": "step-9",
+          "caption": "截图检查选中条目元信息文案已是新语言、无旧语言残留、深色对比度可读",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-language-switch-dark-05-step-11.png",
+          "name": "step-11",
+          "caption": "截图确认悬停态文案与占位符均为当前语言，深色下文字对比度充分",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "深色快捷浮窗初始态：紧凑搜索框占位符、条目元信息与标签栏的对比度基线",
+          "target": "quick-panel-language-switch-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "聚焦紧凑搜索框，准备输入关键词验证文案实时刷新",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入「发布」过滤条目，观察深色下搜索文案与结果元信息是否即时跟随",
+          "target": "搜索快捷面板=\"发布\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "过滤后结果列表：占位符/条目元信息已切换为当前语言，无旧语言残留",
+          "target": "quick-panel-language-switch-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "用上下键在过滤结果间移动选中，验证选中文案同步刷新",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "选中态与下方面板同步：条目元信息文案跟随高亮，深色对比度可读",
+          "target": "quick-panel-language-switch-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查预览面板中的来源与元信息文案，确认深色下文字与标签对比度充分、无旧语言残留",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "在深色快捷浮窗按上方向键回选上一条，验证选中态文案随语言实时切换",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查选中条目元信息文案已是新语言、无旧语言残留、深色对比度可读",
+          "target": "quick-panel-language-switch-dark-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停历史条目，观察紧凑行内标题与元信息在高对比深色下的显示",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认悬停态文案与占位符均为当前语言，深色下文字对比度充分",
+          "target": "quick-panel-language-switch-dark-05-step-11.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察浮窗状态，确认切换语言后无需重挂载即已整体刷新",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\"",
+        "key \"ArrowUp\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowUp\" in \"ArrowUp\""
+      ]
+    }
+  ]
+}

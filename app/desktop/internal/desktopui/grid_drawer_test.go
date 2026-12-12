@@ -557,7 +557,7 @@ func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
 			tt := ui.NewTesterWith(func() { d.view() }, 1180, 760, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
-			settleFixtureHistory(t, tt, d)
+			waitFixtureHistoryPreviews(t, tt, d)
 			var target ui.AccessInfo
 			waitFixtureView(t, tt, func() bool {
 				var ok bool

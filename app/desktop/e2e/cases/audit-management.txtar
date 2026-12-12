@@ -3,7 +3,8 @@
 # Purpose: Verify Audit Log export, retention, clear confirmation, and receipt persistence through a real service.
 # Steps:
 #   Start an isolated service and submit a synthetic clipboard entry.
-#   Export the selected trace, set retention, cancel clear, and then confirm clear through the Desktop view.
+#   In the Desktop view, choose Current trace and CSV in the export dialog and save the export.
+#   Set retention, cancel clear, and then confirm clear through the Desktop view.
 #   Restart the service and read the clear receipt and retention from the same profile.
 # Expected:
 #   The CSV contains the selected trace and its step details. Cancel preserves the trace.

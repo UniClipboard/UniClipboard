@@ -566,14 +566,10 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 		if !ok || control.Disabled || control.Offscreen {
 			t.Fatalf("audit control %q unavailable", trigger)
 		}
-		tt.ClickAt(ui.Point{X: control.Bounds.X + control.Bounds.W/2, Y: control.Bounds.Y + control.Bounds.H/2})
-		for _, role := range []ui.AccessRole{ui.RoleMenuItem, ui.RoleOption} {
-			if item, ok := tt.AccessByRole(role, option); ok && !item.Disabled && !item.Offscreen {
-				tt.ClickAt(item.Bounds.Center())
-				return
-			}
+		tt.ClickAt(control.Bounds.Center())
+		if err := boarduiChooseMenu(tt, option); err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("audit option %q unavailable", option)
 	}
 	click("审计日志")
 	spin("audit workspace loaded", func() bool {

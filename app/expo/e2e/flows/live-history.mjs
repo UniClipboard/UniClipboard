@@ -28,20 +28,23 @@ export default async function run(ctx) {
     await screen.scrollUntilVisible(openSettings, { direction: "down" });
     await openSettings.tap();
     await device.openApp("com.apple.Preferences");
-    await expect(text(/^(Settings|设置|Unic|UniClipboard|Paste from Other Apps|从其他 App 粘贴)$/))
+    await expect(text(/^(Settings|设置|Unic|UniClipboard|UniClipboard UI Shell|Paste from Other Apps|从其他 App 粘贴)(?:$|[,， ].*)/))
       .toBeVisible({ timeout: 25000 });
+    await app.screenshot("ios-paste-settings-entry");
     if (await id("com.apple.settings.sidebar.collectionView").isVisible()) {
-      const apps = text(/^(Apps|App|应用程序)$/);
+      const apps = text(/^(Apps|App|应用程序)(?:$|[,，].*)/);
       await screen.scrollUntilVisible(apps, { direction: "down" });
       await apps.tap();
-      const unic = text(/^(Unic|UniClipboard)$/);
+      const unic = text(/^(Unic|UniClipboard|UniClipboard UI Shell)(?:$|[,，].*)/);
       await screen.scrollUntilVisible(unic, { direction: "down" });
       await unic.tap();
     }
-    const pasteAccess = text(/^(Paste from Other Apps|从其他 App 粘贴)$/);
+    await app.screenshot("ios-paste-settings-app");
+    const pasteAccess = text(/^(Paste from Other Apps|从其他 App 粘贴)(?:$|[,， ].*)/);
     await screen.scrollUntilVisible(pasteAccess, { direction: "down" });
     await pasteAccess.tap();
-    await text(/^(Allow|允许)$/).tap();
+    await app.screenshot("ios-paste-settings-options");
+    await text(/^(Allow|允许)(?:$|[,， ].*)/).tap();
     await app.restart();
     await expect(id("home-read-detected-clipboard")).toBeVisible({ timeout: 25000 });
     await expect(text(/.*Unic Mobile Permission E2E.*/)).toBeHidden();

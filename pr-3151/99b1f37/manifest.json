@@ -1,0 +1,487 @@
+{
+  "generatedAt": "2026-12-12T13:02:37Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "视图外观上下文改为使用实时生效的 d.currentLanguage()（而非缓存的 d.language），使界面本地化文案在配置语言变更后无需重挂载即可热切换，最直观体现在历史工作区工具栏搜索框/筛选等文案。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history 工作区工具栏",
+      "reason": "搜索框占位符（Search history / 搜索历史）与筛选、侧边栏标签文案取自 appearance 的语言上下文，是本次热切换最直接的观察点"
+    },
+    {
+      "surface": "全局 appearance / 本地化上下文（desktopkit Kit）",
+      "reason": "view.go 向 appearance 传入 currentLanguage()，所有依赖该上下文的字符串与组合框可访问名都会随语言变化重新求值"
+    },
+    {
+      "surface": "settings · 通用（语言选择）",
+      "reason": "触发语言变更的入口，保存配置后其它页面文案应即时跟随更新"
+    },
+    {
+      "surface": "quick-panel 快捷浮窗",
+      "reason": "紧凑搜索占位符与条目文案同样走本地化上下文，语言热切换后应同步刷新"
+    }
+  ],
+  "reviewHints": [
+    "在设置中把语言从「跟随系统/英文」切到 zh-CN（或反向），确认已挂载的历史工作区工具栏搜索框占位符立即变为对应语言，无需关闭或重开窗口",
+    "语言配置为空时是否按预期回退到系统首选语言（如 en），而不是显示空文案或残留上一种语言",
+    "切换后检查历史列表/侧边栏/筛选下拉的组合框可访问名与可见文案是否一致，留意是否存在仍被硬编码、未随语言更新的字符串",
+    "反复连续切换语言，确认不会出现文案错位、布局挤压或需要重启才生效的旧值缓存"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light-live-language",
+      "title": "历史工作区工具箱文案随语言热切换（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 14.992409618,
+      "mp4": "history-light-live-language.mp4",
+      "gif": "history-light-live-language.gif",
+      "screenshots": [
+        {
+          "file": "history-light-live-language-01-step-1.png",
+          "name": "step-1",
+          "caption": "历史工作区（浅色）初始状态：工具栏含搜索框、筛选条件、排序方式，左侧为资料库导航",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-live-language-02-step-3.png",
+          "name": "step-3",
+          "caption": "记录切换语言前的文案基线：搜索占位符、筛选条件、排序方式与侧栏「标签/设备」标题",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-live-language-03-step-6.png",
+          "name": "step-6",
+          "caption": "设置页已打开，等待在设置页中定位语言选项进行切换",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-light-live-language-04-step-11.png",
+          "name": "step-11",
+          "caption": "截图确认历史工作区的搜索框占位符、筛选与侧边栏标签文案已即时更新且布局无塌陷",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "历史工作区（浅色）初始状态：工具栏含搜索框、筛选条件、排序方式，左侧为资料库导航",
+          "target": "history-light-live-language-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停历史搜索框，确认占位符文案与焦点描边在当前语言下正常",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换语言前的文案基线：搜索占位符、筛选条件、排序方式与侧栏「标签/设备」标题",
+          "target": "history-light-live-language-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停筛选条件按钮，核对图标按钮的提示文案与布局未偏移",
+          "target": "筛选条件",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入设置页，准备切换界面语言以验证文案热切换",
+          "target": "设置",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设置页已打开，等待在设置页中定位语言选项进行切换",
+          "target": "history-light-live-language-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「界面语言」下拉，展开可选语言列表",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "在语言菜单中向下选中另一界面语言选项",
+          "status": "warn"
+        },
+        {
+          "action": "key",
+          "caption": "确认切换语言，使设置项与全局文案即时热更新（无需重挂载）",
+          "target": "Enter",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回历史工作区，准备核对工具箱文案是否已随语言切换",
+          "target": "历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认历史工作区的搜索框占位符、筛选与侧边栏标签文案已即时更新且布局无塌陷",
+          "target": "history-light-live-language-04-step-11.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"ArrowDown\" failed: automation invalid_request: event 0: accelerator: unknown key \"ArrowDown\" in \"ArrowDown\""
+      ]
+    },
+    {
+      "id": "history-dark-live-language",
+      "title": "历史工作区工具箱文案随语言热切换（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 17.654906783,
+      "mp4": "history-dark-live-language.mp4",
+      "gif": "history-dark-live-language.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-live-language-01-step-2.png",
+          "name": "step-2",
+          "caption": "深色主题下历史工作区工具栏初始态：搜索框占位文案「搜索历史」、筛选与排序入口、列表/网格切换排布。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-live-language-02-step-7.png",
+          "name": "step-7",
+          "caption": "深色主题下筛选面板展开与工具栏同屏状态，记录文案对比度与对齐结果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-live-language-03-step-9.png",
+          "name": "step-9",
+          "caption": "截图记录搜索框 hover 态下的本地化文案与边框对比度",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-dark-live-language-04-step-12.png",
+          "name": "step-12",
+          "caption": "截图记录排序菜单展开后工具栏整体文案对比度与对齐效果",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认历史工作区处于深色主题，工具栏（搜索、筛选、排序、显示方式）为当前语言渲染的实时文案。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色主题下历史工作区工具栏初始态：搜索框占位文案「搜索历史」、筛选与排序入口、列表/网格切换排布。",
+          "target": "history-dark-live-language-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停工具栏搜索框，检查深色主题下占位文案与边框、hover 描边的对比度。",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到网格显示方式，观察显示方式分段控件的文案在长度变化后是否仍对齐、不被截断。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回列表显示，确认工具栏文案在重复切换后布局无跳动、无换行。",
+          "target": "列表",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "展开筛选面板，核对面板内本地化文案长度变化后的截断与对齐表现。",
+          "target": "筛选条件",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色主题下筛选面板展开与工具栏同屏状态，记录文案对比度与对齐结果。",
+          "target": "history-dark-live-language-02-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停工具栏搜索框，检查深色主题下输入框描边与占位文案对比度",
+          "target": "搜索历史",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录搜索框 hover 态下的本地化文案与边框对比度",
+          "target": "history-dark-live-language-03-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "展开排序方式菜单，观察菜单内本地化选项文案的长度变化",
+          "target": "排序方式",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察排序菜单项文案在深色主题下的对齐与是否存在截断",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录排序菜单展开后工具栏整体文案对比度与对齐效果",
+          "target": "history-dark-live-language-04-step-12.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "settings-general-language",
+      "title": "设置·通用语言选择与生效路径",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 11.659686572,
+      "mp4": "settings-general-language.mp4",
+      "gif": "settings-general-language.gif",
+      "screenshots": [
+        {
+          "file": "settings-general-language-01-step-2.png",
+          "name": "step-2",
+          "caption": "通用页「语言与设备」分组：界面语言与设备名称两项。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-general-language-02-step-5.png",
+          "name": "step-5",
+          "caption": "展开语言选项后，观察语言列表内容与当前选中项。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-general-language-03-step-9.png",
+          "name": "step-9",
+          "caption": "截图记录设置·通用页语言选项控件的文案状态",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认已进入「设置 · 通用」主区域，右侧内容区为常规设置项。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "通用页「语言与设备」分组：界面语言与设备名称两项。",
+          "target": "settings-general-language-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停语言说明文案，强调语言切换即时生效并保存到本机。",
+          "target": "立即生效，并保存到本机。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「界面语言」下拉控件，展开可选语言列表。",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "展开语言选项后，观察语言列表内容与当前选中项。",
+          "target": "settings-general-language-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停查看界面语言的生效说明文案，确认提示为「立即生效，并保存到本机。」",
+          "target": "立即生效，并保存到本机。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击右侧「界面语言」下拉框，展开语言选项列表",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察展开后的语言选项控件与其文案是否随当前语言正确显示",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录设置·通用页语言选项控件的文案状态",
+          "target": "settings-general-language-03-step-9.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "quick-panel-language",
+      "title": "快捷浮窗搜索与条目文案本地化",
+      "page": "quick-panel",
+      "theme": "light",
+      "width": 720,
+      "height": 620,
+      "pixelScale": 2,
+      "durationSec": 7.903233078,
+      "mp4": "quick-panel-language.mp4",
+      "gif": "quick-panel-language.gif",
+      "screenshots": [
+        {
+          "file": "quick-panel-language-01-step-1.png",
+          "name": "step-1",
+          "caption": "打开快捷浮窗，查看紧凑搜索框占位符「搜索快捷面板」及底部本地化快捷键提示",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-language-02-step-3.png",
+          "name": "step-3",
+          "caption": "查看条目元信息文案「· 文本 · 今天 13:02 · 本机」是否随当前语言实时刷新",
+          "width": 1640,
+          "height": 884
+        },
+        {
+          "file": "quick-panel-language-03-step-6.png",
+          "name": "step-6",
+          "caption": "确认过滤后的历史列表与搜索框文案均以当前语言渲染",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-language-04-step-9.png",
+          "name": "step-9",
+          "caption": "截图记录浮窗顶部搜索框、\"1 条\"计数与条目行元信息当前本地化文案",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-language-05-step-11.png",
+          "name": "step-11",
+          "caption": "截图核对切换类型后条目元信息与底部\"复制到剪贴板 / Ctrl+C\"等文案是否随之刷新",
+          "width": 760,
+          "height": 732
+        },
+        {
+          "file": "quick-panel-language-06-step-13.png",
+          "name": "step-13",
+          "caption": "截图确认清空后搜索占位符与列表空态文案的本地化显示正确",
+          "width": 760,
+          "height": 732
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "打开快捷浮窗，查看紧凑搜索框占位符「搜索快捷面板」及底部本地化快捷键提示",
+          "target": "quick-panel-language-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停历史条目，触发该条目的详情预览面板",
+          "target": "历史：Q4 桌面端发布检查清单",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看条目元信息文案「· 文本 · 今天 13:02 · 本机」是否随当前语言实时刷新",
+          "target": "quick-panel-language-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击聚焦紧凑搜索框",
+          "target": "搜索快捷面板",
+          "status": "ok"
+        },
+        {
+          "action": "type",
+          "caption": "输入关键词，验证搜索筛选即时生效",
+          "target": "搜索快捷面板=\"发布\"",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认过滤后的历史列表与搜索框文案均以当前语言渲染",
+          "target": "quick-panel-language-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「切换类型」展开类型筛选菜单，检查二级面板文案本地化",
+          "target": "切换类型",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察紧凑浮窗搜索框当前占位符文案（语言热切换后应已实时刷新）",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录浮窗顶部搜索框、\"1 条\"计数与条目行元信息当前本地化文案",
+          "target": "quick-panel-language-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击\"切换类型\"筛选按钮，触发浮窗内文案重绘",
+          "target": "切换类型",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图核对切换类型后条目元信息与底部\"复制到剪贴板 / Ctrl+C\"等文案是否随之刷新",
+          "target": "quick-panel-language-05-step-11.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击\"清空\"复位搜索状态",
+          "target": "清空",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认清空后搜索占位符与列表空态文案的本地化显示正确",
+          "target": "quick-panel-language-06-step-13.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

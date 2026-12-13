@@ -9,6 +9,7 @@ const { E2E_PLATFORM: platform, E2E_DEVICE: device, UNIC_FLOW, UNIC_OUTPUT } = p
 if (!device || (platform !== "ios" && platform !== "android")) {
   throw new Error("Set E2E_PLATFORM and E2E_DEVICE to an isolated device");
 }
+const liveIOS = platform === "ios" && UNIC_FLOW?.startsWith(resolve(import.meta.dirname, "../../app/expo/e2e/flows/live-"));
 const perf = !!UNIC_FLOW && dirname(UNIC_FLOW) === resolve(import.meta.dirname, "../../app/expo/e2e/perf/flows");
 // The list command only collects test declarations. A run or MCP session must bind a live device.
 const selected = process.argv[2] === "list" ? device : checkDevice(platform, device, perf);
@@ -34,7 +35,8 @@ export default {
   retries: 0,
   timeout: 300_000,
   launchTimeout: 120_000,
-  actionTimeout: 20_000,
+  // Foregrounding the iOS shell on a cold simulator can exceed 20 seconds.
+  actionTimeout: liveIOS ? 60_000 : 20_000,
   assertionTimeout: 10_000,
   trace: "off",
   video: "off",

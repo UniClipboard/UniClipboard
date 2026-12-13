@@ -135,10 +135,11 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return path
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, input_text=None):
         return subprocess.check_output(
             [sys.executable, str(ROOT / "tools/release/prepare_release.py"), *args],
             cwd=self.repo,
+            input=input_text,
             text=True,
         )
 
@@ -346,6 +347,30 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             "--platform", "mobile", "--version", "3.0.0", "--build-number", "207",
         ]
         repo_root = ["--repo-root", str(self.repo)]
+        for product in ("android", "ios"):
+            run_git(self.repo, "tag", f"{product}/v3.0.0-build.206")
+        (self.repo / "app/desktop").mkdir(parents=True)
+        (self.repo / "app/desktop/menu.go").write_text("package menu\n", encoding="utf-8")
+        run_git(self.repo, "add", "app/desktop/menu.go")
+        run_git(self.repo, "commit", "-m", "Improve Desktop menus")
+        output = self.tmp / "github-output"
+        self.run_cli(
+            "render-prompt", "--platform", "ios", "--channel", "alpha",
+            "--version", "3.0.0", "--build-number", "207",
+            "--previous-tag", "ios/v3.0.0-build.206", "--previous-version", "3.0.0-build.206",
+            "--range-expression", "ios/v3.0.0-build.206..HEAD",
+            "--github-output", str(output), *repo_root,
+        )
+        output_line = output.read_text(encoding="utf-8").strip()
+        key, value = output_line.split("=", 1)
+        self.assertEqual(key, "maintenance")
+        self.assertEqual(json.loads(value), prepare_release.MAINTENANCE_CHANGELOG)
+
+        (self.repo / "app/expo").mkdir(parents=True)
+        (self.repo / "app/expo/share.ts").write_text("// Share UI", encoding="utf-8")
+        run_git(self.repo, "add", "app/expo/share.ts")
+        run_git(self.repo, "commit", "-m", "Improve mobile sharing (#2445)")
+        source_commit = run_git(self.repo, "rev-parse", "HEAD")
         self.run_cli(
             "bump", *identity, "--channel", "alpha",
             "--metadata", str(self.repo / "release/products.toml"),
@@ -355,29 +380,65 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             self.run_cli("validate-changelog", *identity, *repo_root)
 
         items = {
-            "android": ("Share text from Android. (#2445)", "支持从 Android 分享文本。"),
+            "android": ("Share text from Android.", "支持从 Android 分享文本。"),
             "ios": ("Import photos with the iOS Share Extension.", "支持通过 iOS 分享扩展导入照片。"),
         }
         files = []
         for product, notes in items.items():
+            output.unlink(missing_ok=True)
             prompt = self.run_cli(
                 "render-prompt", "--template", str(PROMPT_TEMPLATE), "--platform", product,
                 "--channel", "alpha", "--version", "3.0.0", "--build-number", "207",
                 "--previous-tag", f"{product}/v3.0.0-build.206",
                 "--previous-version", "3.0.0-build.206",
                 "--range-expression", f"{product}/v3.0.0-build.206..HEAD",
-                "--date", "2026-11-28",
+                "--date", "2026-11-28", "--output", str(self.tmp / "prompt.md"),
+                "--github-output", str(output), *repo_root,
             )
+            self.assertEqual(prompt, "")
+            self.assertTrue(output.read_text(encoding="utf-8").startswith("prompt<<"))
+            prompt = (self.tmp / "prompt.md").read_text(encoding="utf-8")
             self.assertNotIn("{{", prompt)
             self.assertIn(f"{product}/v3.0.0-build.206..HEAD", prompt)
+            self.assertIn(f"{source_commit} Improve mobile sharing (#2445)", prompt)
+            self.assertIn("app/expo/share.ts", prompt)
+            self.assertNotIn("initial", prompt)
             self.assertNotIn("android-notes.json", prompt)
-            for suffix, note in zip(("", ".zh"), notes):
-                relative = f"release/changelogs/{product}/v3.0.0-build.207{suffix}.md"
-                path = self.repo / relative
-                self.assertIn(relative, prompt)
-                first_line = path.read_text(encoding="utf-8").splitlines()[0]
-                self.assertEqual(first_line, f"## v3.0.0-build.207 ({product}) - 2026-11-28")
-                path.write_text(f"{first_line}\n\n- {note}\n", encoding="utf-8")
+            bodies = {
+                "en-US": f"### Features\n\n- {notes[0]}",
+                "zh-Hans": f"### 新功能\n\n- {notes[1]}",
+            }
+            inputs = {
+                locale: f"{body} (#3114) (commit {source_commit})"
+                for locale, body in bodies.items()
+            }
+            command = (
+                "write-changelog", "--platform", product, *identity[2:],
+                "--date", "2026-11-28", "--previous-tag", f"{product}/v3.0.0-build.206", *repo_root,
+            )
+            paths = [
+                self.repo / f"release/changelogs/{product}/v3.0.0-build.207{suffix}.md"
+                for suffix in ("", ".zh")
+            ]
+            before = [path.read_bytes() for path in paths]
+            too_long = "中" * (1400 if product == "ios" else 4001)
+            for invalid in (
+                {"en-US": inputs["en-US"]},
+                {**inputs, "zh-Hans": too_long},
+                {**inputs, "zh-Hans": "<!-- placeholder -->"},
+                {**inputs, "zh-Hans": "未经证实的 PR #9999"},
+            ):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    self.run_cli(*command, input_text=json.dumps(invalid))
+                self.assertEqual(before, [path.read_bytes() for path in paths])
+            response = json.dumps(inputs)
+            if product == "ios":
+                response = f"```json\n{response}\n```"
+            for suffix in ("", "</result>"):
+                self.run_cli(*command, input_text=response + suffix)
+            for path, body in zip(paths, bodies.values(), strict=True):
+                heading = f"## v3.0.0-build.207 ({product}) - 2026-11-28"
+                self.assertEqual(path.read_text(encoding="utf-8"), f"{heading}\n\n{body} (#2445)\n")
                 files.append(path)
 
         self.run_cli("validate-changelog", *identity, *repo_root)
@@ -477,6 +538,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             self.assertEqual((self.repo / relative).read_text(encoding="utf-8").splitlines()[4:], bullets)
 
     def test_changelog_init_render_validate_and_parse_branch(self):
+        run_git(self.repo, "tag", "desktop/v2.0.0-build.11")
         self.run_cli(
             "bump",
             "--platform",
@@ -537,6 +599,8 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             "2.0.0-build.11",
             "--range-expression",
             "desktop/v2.0.0-build.11..HEAD",
+            "--repo-root",
+            str(self.repo),
             "--date",
             "2026-11-26",
             "--output",
@@ -657,6 +721,14 @@ class WorkflowExecutionTests(unittest.TestCase):
             "Codex generate iOS changelog for joint mobile release",
         )
         self.assertEqual(ios_codex_step["uses"], "openai/codex-action@v1")
+        self.assertEqual(
+            self.prepare_wf["env"]["RELEASE_CHANGELOG_MODEL"],
+            "${{ vars.CODEX_MODEL || 'gpt-6-luna' }}",
+        )
+        for step in (codex_step, ios_codex_step):
+            self.assertEqual(step["with"]["model"], "${{ env.RELEASE_CHANGELOG_MODEL }}")
+            self.assertEqual(step["with"]["sandbox"], "read-only")
+            self.assertEqual(step["with"]["output-schema"], "${{ env.RELEASE_CHANGELOG_SCHEMA }}")
         codex_jobs = sorted(
             job_name
             for job_name, job in self.prepare_wf["jobs"].items()
@@ -671,7 +743,7 @@ class WorkflowExecutionTests(unittest.TestCase):
         ):
             validate_step = workflow_step(self.prepare_wf, job, step_name)
             self.assertEqual(validate_step["env"]["PREVIOUS_TAG"], "${{ needs.prepare.outputs." + previous_tag + " }}")
-            self.assertIn('finalize-changelog \\', validate_step["run"])
+            self.assertIn('write-changelog \\', validate_step["run"])
             self.assertIn('--previous-tag "$PREVIOUS_TAG"', validate_step["run"])
         self.assertIn("ios_changelog", self.prepare_wf["jobs"]["publish"]["needs"])
         self.assertIn(

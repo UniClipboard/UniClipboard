@@ -50,6 +50,13 @@ PLACEHOLDER_MARKERS = (
 )
 MAX_NOTE_CHARS = 4000
 MAX_FDROID_NOTE_CHARS = 500
+# Leave room for the template and encoding overhead in the action's prompt input.
+MAX_PROMPT_HISTORY_BYTES = 64000
+CHANGELOG_LOCALES = ("en-US", "zh-Hans")
+MAINTENANCE_CHANGELOG = {
+    "en-US": "### Fixes\n\n- General stability improvements.",
+    "zh-Hans": "### 修复\n\n- 提升了整体稳定性。",
+}
 MERGE_PR_RE = re.compile(r"^Merge pull request #([1-9][0-9]*) from ")
 SQUASH_PR_RE = re.compile(r" \(#([1-9][0-9]*)\)$")
 CHANGELOG_SOURCE_RE = re.compile(r"[ \t]+\(commit ([^()\s]+)\)[ \t]*$")
@@ -772,6 +779,36 @@ def cmd_validate_changelog(args):
     validate_changelogs(args.repo_root, args.platform, version, build_number)
 
 
+def cmd_write_changelog(args):
+    response = sys.stdin.read().strip()
+    # The release endpoint can decorate otherwise valid structured output.
+    response = response.removeprefix("<result>").removesuffix("</result>").strip()
+    fenced = re.fullmatch(r"```json\s*\n(.*)\n```", response, flags=re.DOTALL)
+    notes = json.loads(fenced[1] if fenced else response)
+    if (
+        not isinstance(notes, dict)
+        or set(notes) != set(CHANGELOG_LOCALES)
+        or not all(isinstance(body, str) for body in notes.values())
+    ):
+        raise ValueError("changelog output must contain en-US and zh-Hans text bodies")
+
+    version = parse_version(args.version)
+    build_number = int(args.build_number)
+    root = Path(args.repo_root)
+    heading = f"## v{version}-build.{build_number} ({args.platform}) - {args.date}"
+    pull_requests = changelog_pull_requests(root, args.previous_tag)
+    files = {}
+    paths = changelog_paths(args.platform, version, build_number)
+    for locale, relative in zip(CHANGELOG_LOCALES, paths, strict=True):
+        path = root / relative
+        body = notes[locale].replace("\r\n", "\n").replace("\r", "\n").strip()
+        text = f"{heading}\n\n{body}\n"
+        files[path] = finalized_changelog(text, path, version, build_number, args.platform, pull_requests)
+
+    for path, text in files.items():
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
 def changelog_pull_requests(root, previous_tag):
     baseline = run_git(
         ["rev-parse", "--verify", "--end-of-options", f"{previous_tag}^{{commit}}"], cwd=root,
@@ -813,6 +850,15 @@ def attribute_changelog(body, pull_requests, path):
     return "\n".join(lines)
 
 
+def finalized_changelog(content, path, version, build_number, platform, pull_requests):
+    body = changelog_body(content, path, version, build_number, platform)
+    body = attribute_changelog(body, pull_requests, path)
+    finalized = f"{content.splitlines()[0]}\n\n{body}\n"
+    changelog_body(finalized, path, version, build_number, platform)
+    validate_note_size(platform, body, path)
+    return finalized
+
+
 def cmd_finalize_changelog(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
@@ -822,11 +868,7 @@ def cmd_finalize_changelog(args):
     for relative in changelog_paths(args.platform, version, build_number):
         path = root / relative
         content = path.read_text(encoding="utf-8")
-        body = changelog_body(content, path, version, build_number, args.platform)
-        body = attribute_changelog(body, pull_requests, path)
-        finalized = f"{content.splitlines()[0]}\n\n{body}\n"
-        changelog_body(finalized, path, version, build_number, args.platform)
-        validate_note_size(args.platform, body, path)
+        finalized = finalized_changelog(content, path, version, build_number, args.platform, pull_requests)
         pending.append((path, finalized))
     for path, finalized in pending:
         path.write_text(finalized, encoding="utf-8", newline="\n")
@@ -880,8 +922,19 @@ def cmd_write_fdroid_changelog(args):
 def cmd_render_prompt(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
+    if args.github_output and args.platform in DAILY_ALPHA_WORKFLOWS:
+        changed = run_git(
+            [
+                "log", "--format=", "--name-only", "--no-renames", "-z",
+                "--diff-merges=first-parent", "--end-of-options", args.range_expression, "--",
+            ],
+            cwd=args.repo_root,
+        )
+        if not any(args.platform in release_platforms(path) for path in changed.split("\0")):
+            write_github_output(args.github_output, {"maintenance": json.dumps(MAINTENANCE_CHANGELOG)})
+            return
+
     template = Path(args.template).read_text(encoding="utf-8")
-    en_rel, zh_rel = changelog_paths(args.platform, version, build_number)
     release_date = args.date or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     scope_hints = {
         "desktop": "Desktop app (macOS/Windows/Linux GUI, Quick Panel, tray, updater, sync UX, and bundled CLI/service behavior noticeable to desktop users).",
@@ -901,12 +954,19 @@ def cmd_render_prompt(args):
         "{{PREVIOUS_VERSION}}": args.previous_version,
         "{{RANGE_EXPRESSION}}": args.range_expression,
         "{{RELEASE_DATE}}": release_date,
-        "{{CHANGELOG_EN}}": en_rel.as_posix(),
-        "{{CHANGELOG_ZH}}": zh_rel.as_posix(),
     }
     rendered = template
     for token, value in replacements.items():
         rendered = rendered.replace(token, value)
+
+    history = subprocess.check_output(
+        ["git", "log", "--format=%H %s", "--name-only", "--end-of-options", args.range_expression, "--"],
+        cwd=args.repo_root,
+    )
+    if len(history) > MAX_PROMPT_HISTORY_BYTES:
+        history = history[:MAX_PROMPT_HISTORY_BYTES].rpartition(b"\n")[0]
+        rendered += "\nOnly the newest commit summaries fit below. Use the full comparison range if needed.\n"
+    rendered += "\n## Commit summaries\n\n" + history.decode("utf-8", errors="replace")
 
     if args.output:
         Path(args.output).write_text(rendered, encoding="utf-8")
@@ -1056,6 +1116,14 @@ def main():
     p.add_argument("--build-number", required=True)
     p.add_argument("--repo-root", default=str(ROOT))
 
+    p = sub.add_parser("write-changelog")
+    p.add_argument("--platform", choices=CHANGELOG_PLATFORMS, required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--build-number", required=True)
+    p.add_argument("--date", required=True)
+    p.add_argument("--previous-tag", required=True)
+    p.add_argument("--repo-root", default=str(ROOT))
+
     p = sub.add_parser("finalize-changelog")
     p.add_argument("--platform", choices=CHANGELOG_PLATFORMS, required=True)
     p.add_argument("--version", required=True)
@@ -1077,6 +1145,7 @@ def main():
     p.add_argument("--previous-tag", required=True)
     p.add_argument("--previous-version", required=True)
     p.add_argument("--range-expression", required=True)
+    p.add_argument("--repo-root", default=str(ROOT))
     p.add_argument("--date", default="")
     p.add_argument("--output", default="")
     p.add_argument("--github-output", default="")
@@ -1095,6 +1164,7 @@ def main():
         "bump": cmd_bump,
         "init-changelog": cmd_init_changelog,
         "validate-changelog": cmd_validate_changelog,
+        "write-changelog": cmd_write_changelog,
         "finalize-changelog": cmd_finalize_changelog,
         "write-fdroid-changelog": cmd_write_fdroid_changelog,
         "render-prompt": cmd_render_prompt,

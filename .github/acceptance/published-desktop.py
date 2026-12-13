@@ -459,6 +459,15 @@ def exercise_window(program, cli, env, output):
                 except (subprocess.SubprocessError, json.JSONDecodeError):
                     pass
             windows_exit(program)
+            if platform.system() == "Linux":
+                def desktop_processes_exited():
+                    processes = run("ps", "-eo", "stat=,comm=", capture=True)
+                    return not any(
+                        name in {"unic-desktop", "unicd", "unic"} and not state.startswith("Z")
+                        for state, name in (row.split(None, 1) for row in processes.decode().splitlines())
+                    )
+
+                wait_for(desktop_processes_exited, "isolated Linux desktop processes to exit")
             if platform.system() == "Darwin":
                 bundle_prefix = str(program.parents[2]) + "/"
 

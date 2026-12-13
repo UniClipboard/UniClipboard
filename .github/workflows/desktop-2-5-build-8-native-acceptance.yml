@@ -1,7 +1,7 @@
 name: Desktop 2.5.0 build 8 published package acceptance
 on:
   push:
-    branches: [ci/desktop-258-linux-gtk4]
+    branches: [ci/desktop-258-linux-exit]
 permissions:
   contents: read
 jobs:

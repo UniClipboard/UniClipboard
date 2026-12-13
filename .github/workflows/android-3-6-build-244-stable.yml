@@ -1,0 +1,71 @@
+name: Promote published Android 3.6.0 build 244
+on:
+  push:
+    branches: [ci/android-3-6-build-244-stable]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    environment: Production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48985258198
+          name: mobile-android-candidate
+          path: dist/candidate
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48985258198
+          name: mobile-android-delivery-receipt
+          path: dist/original
+      - name: Verify immutable candidates and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist/candidate && sha256sum -c SHA256SUMS)
+          jq -e '.version == "3.6.0" and .build_number == 244 and .source_sha == "8550faaaac6e8e0c090706a4931c66413527fb86"' dist/candidate/candidate.json
+          gh release view android/v3.6.0-build.244 --json isDraft --jq '.isDraft == false' | grep -Fx true
+          python3 -B tools/release/android_release.py github draft \
+            --candidate dist/candidate/candidate.json --armv7-candidate dist/candidate/armv7-candidate.json \
+            --output dist/github-page --channel stable
+      - name: Promote to the Stable update channel
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
+          RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
+        run: |
+          python3 -B tools/release/android_release.py promote \
+            --candidate dist/candidate/candidate.json --publication dist/original/publication.json \
+            --admin "$RELEASE_ADMIN" --channel stable --expected-revision auto --forward-only --source-root . \
+            --receipt dist/promotion.json
+      - name: Publish the Stable GitHub page using the original APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B tools/release/android_release.py github publish \
+            --candidate dist/candidate/candidate.json --armv7-candidate dist/candidate/armv7-candidate.json \
+            --output dist/github-page --channel stable --publication dist/original/publication.json \
+            --promotion dist/promotion.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-3.6.0-build.244-stable-receipt
+          path: |
+            dist/promotion.json
+            dist/github-page/github-receipt.json
+          if-no-files-found: warn

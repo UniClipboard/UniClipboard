@@ -263,6 +263,8 @@ jobs:
           TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-demo-metro.XXXXXX")
           ./gradlew :app:clean :app:assembleRelease --no-build-cache -PreactNativeArchitectures=x86_64
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unic-demo.apk"
+          # Release the build JVM's memory before starting the emulator.
+          ./gradlew --stop
       - name: Test Android emulator
         if: matrix.platform == 'android'
         working-directory: app/expo

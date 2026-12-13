@@ -100,6 +100,10 @@ dispatches run the demo suite and build both Engine-enabled apps for `live`,
 `v1` and `migration` acceptance. CI uploads native receipts and Expo bundle
 verification artifacts separately.
 
+The iOS live suite gives XCTest runner preparation seven minutes for the cold
+build, connection and health check. The Android job stops the Gradle daemon
+after building the demo APK so the emulator can use the released memory.
+
 The **Android release** workflow builds separate `arm64-v8a` and `armeabi-v7a`
 production APKs when the selected source declares both APK targets. Both APKs
 are zipaligned and signed with `apksigner` using APK Signature Scheme v3 key

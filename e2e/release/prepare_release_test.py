@@ -349,7 +349,10 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         repo_root = ["--repo-root", str(self.repo)]
         for product in ("android", "ios"):
             run_git(self.repo, "tag", f"{product}/v3.0.0-build.206")
-        run_git(self.repo, "commit", "--allow-empty", "-m", "Improve mobile sharing")
+        (self.repo / "app/expo").mkdir(parents=True)
+        (self.repo / "app/expo/share.ts").write_text("// Share UI", encoding="utf-8")
+        run_git(self.repo, "add", "app/expo/share.ts")
+        run_git(self.repo, "commit", "-m", "Improve mobile sharing")
         self.run_cli(
             "bump", *identity, "--channel", "alpha",
             "--metadata", str(self.repo / "release/products.toml"),
@@ -375,6 +378,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             self.assertNotIn("{{", prompt)
             self.assertIn(f"{product}/v3.0.0-build.206..HEAD", prompt)
             self.assertIn("Improve mobile sharing", prompt)
+            self.assertIn("app/expo/share.ts", prompt)
             self.assertNotIn("initial", prompt)
             self.assertNotIn("android-notes.json", prompt)
             inputs = {
@@ -399,7 +403,10 @@ class PrepareReleaseScriptTests(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     self.run_cli(*command, input_text=json.dumps(invalid))
                 self.assertEqual(before, [path.read_bytes() for path in paths])
-            self.run_cli(*command, input_text=json.dumps(inputs))
+            response = json.dumps(inputs)
+            if product == "ios":
+                response = f"```json\n{response}\n```"
+            self.run_cli(*command, input_text=response)
             for path, body in zip(paths, inputs.values(), strict=True):
                 heading = f"## v3.0.0-build.207 ({product}) - 2026-11-28"
                 self.assertEqual(path.read_text(encoding="utf-8"), f"{heading}\n\n{body}\n")

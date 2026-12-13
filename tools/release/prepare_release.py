@@ -771,7 +771,10 @@ def cmd_validate_changelog(args):
 
 
 def cmd_write_changelog(args):
-    notes = json.load(sys.stdin)
+    response = sys.stdin.read().strip()
+    # Some providers wrap the structured result in a single JSON code block.
+    fenced = re.fullmatch(r"```json\s*\n(.*)\n```", response, flags=re.DOTALL)
+    notes = json.loads(fenced[1] if fenced else response)
     if (
         not isinstance(notes, dict)
         or set(notes) != set(CHANGELOG_LOCALES)
@@ -870,7 +873,7 @@ def cmd_render_prompt(args):
         rendered = rendered.replace(token, value)
 
     history = subprocess.check_output(
-        ["git", "log", "--format=%h %s", "--end-of-options", args.range_expression, "--"],
+        ["git", "log", "--format=%h %s", "--name-only", "--end-of-options", args.range_expression, "--"],
         cwd=args.repo_root,
     )
     if len(history) > MAX_PROMPT_HISTORY_BYTES:

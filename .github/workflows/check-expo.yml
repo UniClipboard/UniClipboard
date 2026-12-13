@@ -233,6 +233,8 @@ jobs:
       - name: Test iOS Simulator
         if: matrix.platform == 'ios'
         working-directory: app/expo
+        env:
+          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
         run: |
           app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
@@ -256,12 +258,16 @@ jobs:
           EXPO_PUBLIC_UNIC_RUNTIME: demo
         run: |
           node ../../../e2e/mobile/source.mjs > "$RUNNER_TEMP/android-demo-source.json"
-          # The JavaScript bundle task does not track the runtime environment.
+          # Gradle and Metro can both reuse output from the native runtime.
+          export TMPDIR
+          TMPDIR=$(mktemp -d "$RUNNER_TEMP/unic-demo-metro.XXXXXX")
           ./gradlew :app:clean :app:assembleRelease --no-build-cache -PreactNativeArchitectures=x86_64
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/unic-demo.apk"
       - name: Test Android emulator
         if: matrix.platform == 'android'
         working-directory: app/expo
+        env:
+          AGENT_DEVICE_STATE_DIR: ${{ runner.temp }}/unic-agent-device
         shell: bash
         run: |
           mkdir -p e2e/results
@@ -318,4 +324,6 @@ jobs:
             app/expo/e2e/results/**/receipt.json
             app/expo/e2e/results/**/junit.xml
             app/expo/e2e/results/**/report.json
+            app/expo/e2e/results/**/trace.md
+            app/expo/e2e/results/**/video.mp4
             app/expo/e2e/results/**/results/**/*.png

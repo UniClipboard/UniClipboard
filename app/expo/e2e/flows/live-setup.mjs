@@ -1,13 +1,16 @@
-import clipboard from "./ios-clipboard-fixture.mjs";
 export const title = "Live Engine first install";
+
+export const recordVideo = true;
 
 export default async function run(ctx) {
   const { app, expect, platform, id } = ctx;
-  if (platform === "ios") {
-    await clipboard(ctx, "clipboard-fixture-clear");
-    await app.clearState();
+  try {
+    await expect(id("setup-start-clean")).toBeVisible({ timeout: 85000 });
+  } catch (error) {
+    // Record whether a fresh tree is readable without printing its contents.
+    await ctx.screen.tree().catch(() => {});
+    throw error;
   }
-  await expect(id("setup-start-clean")).toBeVisible({ timeout: 85000 });
   await id("setup-start-clean").tap();
   await expect(id("onboarding-telemetry-decline")).toBeVisible({ timeout: 20000 });
   await app.screenshot("live-telemetry-consent");

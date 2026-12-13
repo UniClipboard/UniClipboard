@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { userFrame } from "@e2e-dev/core/lib/internal/source";
 import { androidExitRecord, checkDevice, failureDeviceStatus, shell } from "./device.mjs";
+import { clipboardFailureCode } from "../../app/expo/e2e/flows/ios-clipboard-fixture.mjs";
 import { repo, sourceIdentity } from "./source.mjs";
 
 const root = import.meta.dirname;
@@ -26,7 +27,10 @@ const codes = new Set([
   "UNSUPPORTED_CAPABILITY", "WORKER_CRASH", "WORKER_EXIT", "WORKER_INIT_FAILED", "WORKER_PROTOCOL",
 ]);
 const phases = new Set(["collection", "launch", "beforeAll", "beforeEach", "body", "afterEach", "afterAll", "cleanup"]);
-
+const reportedActions = new Set([
+  "device.openApp", "device.closeApp", "screen.tree", "locator.tap", "locator.fill", "screen.scrollUntilVisible", "screen.scrollTo",
+  "app.restart", "app.clearState", "app.screenshot", "expect.toBeHidden", "expect.toBeVisible", "expect.toBeChecked",
+]);
 function safeSource(error, fallback) {
   const frame = userFrame(error?.stack, repo);
   for (const source of [frame, error?.source, fallback]) {
@@ -41,10 +45,36 @@ function safeSource(error, fallback) {
 }
 
 function safeError(error, fallback) {
+  const fixtureCode = clipboardFailureCode(error);
   return {
-    code: codes.has(error?.code) ? error.code : "UNCLASSIFIED",
+    code: fixtureCode ?? (codes.has(error?.code) ? error.code : "UNCLASSIFIED"),
     phase: phases.has(error?.phase) ? error.phase : undefined,
     source: safeSource(error, fallback),
+  };
+}
+
+// Never forward prepare logs. The pinned mobile engine includes device names
+// and IDs on the same line as its phase timings.
+function prepareTimings(output) {
+  const match = /: boot (\d+\.\d+)s(?:, iOS runner (\d+\.\d+)s)?(?:, open [^,\r\n]+ (\d+\.\d+)s)?/.exec(output);
+  if (!match) return;
+  const ms = value => value === undefined ? undefined : Math.round(Number(value) * 1000);
+  return {
+    bootMs: ms(match[1]), runnerMs: ms(match[2]), openMs: ms(match[3]),
+    runnerDeferred: output.includes("automation runner not prepared"),
+    openDeferred: output.includes("the first attempt opens it"),
+  };
+}
+
+function safeStep(step) {
+  const poll = step.events?.find(event => event.kind === "poll");
+  return {
+    action: reportedActions.has(step.api) ? step.api : "other",
+    status: ["passed", "failed", "cancelled"].includes(step.status) ? step.status : "unknown",
+    durationMs: Number.isFinite(step.durationMs) ? step.durationMs : undefined,
+    nodes: Number.isSafeInteger(step.screen?.nodes) ? step.screen.nodes : undefined,
+    reads: Number.isSafeInteger(poll?.count) ? poll.count : undefined,
+    pollMs: Number.isFinite(poll?.durationMs) ? poll.durationMs : undefined,
   };
 }
 
@@ -62,7 +92,10 @@ function summarize(run) {
     return {
       status,
       durationMs: Number.isFinite(attempt?.durationMs) ? attempt.durationMs : undefined,
+      steps: attempt?.steps?.map(safeStep),
       failedStep: Number.isSafeInteger(failed?.index) ? failed.index : undefined,
+      failedStepDurationMs: Number.isFinite(failed?.durationMs) ? failed.durationMs : undefined,
+      failedAction: reportedActions.has(failed?.api) ? failed.api : undefined,
       failedLine: failure?.source?.line,
       failure,
     };
@@ -73,6 +106,9 @@ function summarize(run) {
 function publishReports(output, receipt, run) {
   const suite = basename(receipt.flow, ".mjs") + "-" + receipt.platform;
   const cases = run.results.map(({ status, failure }, i) => ({ name: "case-" + (i + 1), status, code: failure?.code }));
+  for (const [index, error] of run.errors.entries()) {
+    cases.push({ name: "run-" + (index + 1), status: "failed", code: error.code });
+  }
   if (receipt.status !== "PASS" && cases.every(c => c.status === "passed"))
     cases.push({ name: "runner", status: "failed", code: receipt.failure });
   const failures = cases.filter(c => c.status !== "passed").length;
@@ -80,8 +116,21 @@ function publishReports(output, receipt, run) {
     const failure = status === "passed" ? "" : `<failure message="${code ?? status}"/>`;
     return `  <testcase classname="${suite}" name="${name}">${failure}</testcase>`;
   });
-  const { failure, deviceStatus, video } = receipt;
-  writeFileSync(join(output, "report.json"), JSON.stringify({ failure, deviceStatus, video, run }, null, 2) + "\n");
+  const { failure, deviceStatus, video, prepare } = receipt;
+  if (receipt.status === "FAIL") {
+    // A native trace includes raw screen text. Export only the typed projection.
+    const lines = ["# Mobile failure trace", "", failure, "",
+      ...run.errors.map(error => `- ${error.phase ?? "run"}: ${error.code}`),
+      "", "Step | Action | Status | ms | Reads | Poll ms | Nodes",
+      "--- | --- | --- | --- | --- | --- | ---"];
+    for (const [i, result] of run.results.entries()) {
+      for (const [j, step] of (result.steps ?? []).entries()) {
+        lines.push([i + 1 + "." + j, step.action, step.status, step.durationMs, step.reads, step.pollMs, step.nodes].join(" | "));
+      }
+    }
+    writeFileSync(join(output, "trace.md"), lines.join("\n") + "\n");
+  }
+  writeFileSync(join(output, "report.json"), JSON.stringify({ failure, deviceStatus, video, prepare, run }, null, 2) + "\n");
   writeFileSync(join(output, "junit.xml"),
     `<testsuite name="${suite}" tests="${cases.length}" failures="${failures}">\n${xml.join("\n")}\n</testsuite>\n`);
   writeFileSync(join(output, "report.md"),
@@ -175,8 +224,9 @@ async function runFlow() {
     const flow = v1 ? { fixture: platform === "ios" } : await import(pathToFileURL(file).href);
     if (flow.only && platform !== flow.only) throw new Error("Wrong platform");
     if (process.env.APP_ID && process.env.APP_ID !== shell) throw new Error("Unexpected app ID");
-    if (options["record-video"] && (privateCapture || v1 || flow.recordVideo !== true ||
-        !name.startsWith("app/expo/e2e/flows/"))) {
+    const canRecord = !privateCapture && !v1 && flow.recordVideo === true &&
+      name.startsWith("app/expo/e2e/flows/");
+    if (options["record-video"] && !canRecord) {
       failure = "VIDEO_NOT_ALLOWED";
       receipt.video.status = "blocked";
       throw new Error("This flow does not allow continuous recording");
@@ -192,12 +242,14 @@ async function runFlow() {
     const scratch = join(root, "results");
     mkdirSync(scratch, { recursive: true, mode: 0o700 });
     work = mkdtempSync(join(scratch, "run-"));
-    const videoArgs = options["record-video"] ? ["--video", "on"] : [];
-    const result = spawnSync(process.execPath, [cli, "run", "--strict-cache", ...videoArgs], {
-      cwd: root, stdio: "ignore",
+    const capture = ["--trace", privateCapture || v1 ? "off" : "retain-on-failure"];
+    if (canRecord) capture.push("--video", options["record-video"] ? "on" : "retain-on-failure");
+    const result = spawnSync(process.execPath, [cli, "run", "--strict-cache", ...capture], {
+      cwd: root, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
       env: { ...process.env, E2E_PLATFORM: platform, E2E_DEVICE: device,
         UNIC_OUTPUT: work, UNIC_FLOW: v1 ? "" : file, UNIC_FIXTURE: flow.fixture ? "1" : "0" },
     });
+    receipt.prepare = prepareTimings(result.stderr + "\n" + result.stdout);
     receipt.cliExitCode = result.status;
     failure = "CLI_SPAWN_FAILED";
     if (result.error) throw result.error;
@@ -209,19 +261,24 @@ async function runFlow() {
     const raw = JSON.parse(report).run;
     run = summarize(raw);
     receipt.cases = run.results.map(({ status }) => status);
-    failure = "JUNIT_INVALID";
-    const junit = readFileSync(join(work, "junit.xml"), "utf8");
-    if (junit.match(/<testcase\b/g)?.length !== receipt.cases.length) throw new Error("Unexpected JUnit case count");
     failure = "SCREENSHOT_INVALID";
     if (!privateCapture) publishScreenshots(work, output, raw.results, v1);
-    if (options["record-video"]) {
+    if (canRecord) {
       try {
         const video = await publishVideo(work, output, raw.results);
         if (video) receipt.video = video;
+        else if (result.status !== 0) receipt.video = { status: "missing" };
       } catch {
         receipt.video.status = "invalid";
       }
     }
+    // Each run-level error gets its own testcase, including cleanup errors.
+    // Validate after collecting evidence so malformed XML cannot hide a failure.
+    failure = "JUNIT_INVALID";
+    const junit = readFileSync(join(work, "junit.xml"), "utf8");
+    const listed = raw.results.filter(row => row.selected !== false || row.skip?.filter !== undefined);
+    if ((junit.match(/<testcase\b/g) ?? []).length !== listed.length + raw.errors.length)
+      throw new Error("Unexpected JUnit case count");
     failure = "CASE_FAILED";
     if (result.status === 0 && run.exitCode === 0 && !run.errors.length &&
         receipt.cases.length === (v1 ? 3 : 1) && receipt.cases.every(s => s === "passed")) {

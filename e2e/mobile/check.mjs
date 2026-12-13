@@ -52,7 +52,7 @@ const config = JSON.parse(execFileSync("python3", ["-B", "-c",
 ], { cwd: root, env: hostEnv }));
 // tools/list is static. Check the registration even when CI cannot open a session.
 const args = ["e2e/mobile/node_modules/.bin/e2e", "mcp", "--config", "e2e/mobile/e2e.config.ts", "--max-sessions", "1"];
-const forwarded = ["E2E_PLATFORM", "E2E_DEVICE", "ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME", "DEVELOPER_DIR"];
+const forwarded = ["E2E_PLATFORM", "E2E_DEVICE", "ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME", "DEVELOPER_DIR", "AGENT_DEVICE_STATE_DIR"];
 if (config.command !== "node" || !isDeepStrictEqual(config.args, args) ||
     !isDeepStrictEqual(config.env, { E2E_TELEMETRY_DISABLED: "1" }) ||
     !Array.isArray(config.env_vars) || !isDeepStrictEqual(config.env_vars.toSorted(), forwarded.toSorted())) {

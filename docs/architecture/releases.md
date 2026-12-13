@@ -270,6 +270,13 @@ Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform
 
 The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing Markdown. For `mobile`, it generates the Android changelog, and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job; that job replaces the finalized checkpoint before `publish` runs. It checks the list of edited files, rejects placeholders, and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
 
+Prepare Release takes a source commit from each generated changelog entry and
+resolves its PR from the product's comparison range. A GitHub merge
+establishes ownership for commits it introduces, and a first-parent squash
+commit can identify its PR in its subject. Entries without either form of
+evidence are published without a PR number. Both languages use the same Git
+history, and PR citations supplied directly by Codex are discarded.
+
 **Daily Alpha releases** (`.github/workflows/daily-alpha.yml`) runs on the
 default branch at 01:00 UTC+08:00. It checks Desktop, iOS, and Android
 independently against the source tag of each product's highest published

@@ -26,6 +26,10 @@ const codes = new Set([
   "UNSUPPORTED_CAPABILITY", "WORKER_CRASH", "WORKER_EXIT", "WORKER_INIT_FAILED", "WORKER_PROTOCOL",
 ]);
 const phases = new Set(["collection", "launch", "beforeAll", "beforeEach", "body", "afterEach", "afterAll", "cleanup"]);
+const reportedActions = new Set([
+  "device.openApp", "locator.tap", "screen.scrollUntilVisible", "screen.scrollTo",
+  "app.restart", "app.screenshot", "expect.toBeVisible", "expect.toBeChecked",
+]);
 const fixtureFailures = new Set([
   "IOS_CLIPBOARD_FIXTURE_DEVICE_CHECK_FAILED", "IOS_CLIPBOARD_FIXTURE_LAUNCH_FAILED",
   "IOS_CLIPBOARD_FIXTURE_READ_FAILED", "IOS_CLIPBOARD_FIXTURE_SAMPLE_MISMATCH",
@@ -69,6 +73,7 @@ function summarize(run) {
       status,
       durationMs: Number.isFinite(attempt?.durationMs) ? attempt.durationMs : undefined,
       failedStep: Number.isSafeInteger(failed?.index) ? failed.index : undefined,
+      failedAction: reportedActions.has(failed?.api) ? failed.api : undefined,
       failedLine: failure?.source?.line,
       failure,
     };

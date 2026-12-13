@@ -32,7 +32,13 @@ export default async function run(ctx) {
     const openSettings = id("clipboard-system-settings");
     await screen.scrollUntilVisible(openSettings, { direction: "down" });
     await openSettings.tap();
-    await device.openApp("com.apple.Preferences");
+    // Linking.openSettings can still be switching apps. Only repeat the foreground request.
+    try {
+      await device.openApp("com.apple.Preferences");
+    } catch (error) {
+      if (error?.code !== "ACTION_FAILED") throw error;
+      await device.openApp("com.apple.Preferences");
+    }
     await expect(text(/^(Settings|设置|Unic|UniClipboard|UniClipboard UI Shell|Paste from Other Apps|从其他\s*App\s*粘贴)(?:$|[\s,，、].*)/))
       .toBeVisible({ timeout: 25000 });
     await app.screenshot("ios-paste-settings-entry");

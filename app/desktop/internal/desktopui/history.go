@@ -403,9 +403,16 @@ func (d *viewState) renderHistoryResults(k desktopkit.Kit, mode string, state hi
 				size            float64
 				displayed       string
 			}
+			var lastRows rowsVersion
+			hasRows := false
 			ui.DynamicOn(func() rowsVersion {
 				revision.Get()
-				return rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}
+				if d.list.MenuOpen() && hasRows {
+					return lastRows
+				}
+				lastRows = rowsVersion{d.live.appliedSerial, d.live.contentSerial, d.gridSize, d.live.displayedKey}
+				hasRows = true
+				return lastRows
 			}, func(_ rowsVersion) { d.historyList(k, d.filtered()) })
 		}
 	})

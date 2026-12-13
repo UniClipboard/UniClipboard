@@ -268,6 +268,13 @@ Android stable tag to retry without republishing the Android release.
 
 Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
+When a Desktop Stable promotion already has its metadata and bilingual build
+changelogs on the base branch, preparation records the request in
+`release/promotions/desktop/v<version>-build.<number>.md`. The request provides
+the release PR diff. The workflow validates and previews the existing build
+changelogs without regenerating them. Stable publication still requires the
+native acceptance receipts.
+
 The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing Markdown. For `mobile`, it generates the Android changelog, and the separate `ios_changelog` job generates the iOS changelog because `codex-action` drop-sudo can run only once per job; that job replaces the finalized checkpoint before `publish` runs. It checks the list of edited files, rejects placeholders, and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes. The `publish` job runs `go run ./tools/docscheck` against the finalized release branch. If the check passes, the job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
 
 **Daily Alpha releases** (`.github/workflows/daily-alpha.yml`) runs on the

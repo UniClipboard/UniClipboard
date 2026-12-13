@@ -78,6 +78,7 @@ jobs:
       ios_previous_version: ${{ steps.plan.outputs.ios_previous_version }}
       ios_range_expression: ${{ steps.plan.outputs.ios_range_expression }}
       needs_acceptance: ${{ steps.plan.outputs.needs_acceptance }}
+      promotion_request: ${{ steps.metadata.outputs.promotion_request }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -169,6 +170,7 @@ jobs:
             --date "$RELEASE_DATE"
 
       - name: Commit release metadata
+        id: metadata
         if: steps.plan.outputs.platform != ''
         env:
           PLATFORM: ${{ steps.plan.outputs.platform }}
@@ -178,6 +180,25 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add release/products.toml release/changelogs/
+          if [[ "$PLATFORM" == desktop && "$CHANNEL" == stable ]] && git diff --cached --quiet; then
+            # An existing Alpha can already have all the metadata and notes.
+            # Give its promotion a reviewable diff without editing those notes.
+            request="release/promotions/desktop/${IDENTITY}.md"
+            mkdir -p "$(dirname "$request")"
+            (
+              set -o noclobber
+              cat > "$request" <<EOF
+          # Desktop ${IDENTITY} Stable promotion
+
+          Promote the existing Desktop and bundled CLI builds after native acceptance.
+
+          - [English changelog](../../changelogs/desktop/${IDENTITY}.md)
+          - [Chinese changelog](../../changelogs/desktop/${IDENTITY}.zh.md)
+          EOF
+            )
+            git add "$request"
+            echo "promotion_request=$request" >> "$GITHUB_OUTPUT"
+          fi
           git commit -m "chore(release): prepare ${PLATFORM} ${CHANNEL} ${IDENTITY}"
 
       - name: Save release checkpoint
@@ -214,6 +235,7 @@ jobs:
       BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
       RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
       CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+      PROMOTION_REQUEST: ${{ needs.prepare.outputs.promotion_request }}
     steps:
       - name: Checkout pinned base
         uses: actions/checkout@v6
@@ -241,7 +263,7 @@ jobs:
           python-version: '3.13'
 
       - name: Render Codex changelog prompt
-        if: env.CODEX_API_KEY != ''
+        if: env.PROMOTION_REQUEST == '' && env.CODEX_API_KEY != ''
         id: render-prompt
         env:
           CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
@@ -261,7 +283,7 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Codex generate changelog
-        if: env.CODEX_API_KEY != ''
+        if: env.PROMOTION_REQUEST == '' && env.CODEX_API_KEY != ''
         uses: openai/codex-action@v1
         with:
           safety-strategy: drop-sudo
@@ -275,7 +297,7 @@ jobs:
           CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
           CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
         run: |
-          if [ -z "${CODEX_API_KEY}" ]; then
+          if [ -z "$PROMOTION_REQUEST" ] && [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
             exit 1
           fi
@@ -323,7 +345,7 @@ jobs:
             "fastlane/metadata/android/zh-CN/changelogs/${BUILD_NUMBER}.txt"
 
       - name: Commit changelog changes
-        if: env.CODEX_API_KEY != ''
+        if: env.PROMOTION_REQUEST == '' && env.CODEX_API_KEY != ''
         run: |
           git add release/changelogs/
           git diff --cached --quiet || git commit -m "docs(release): finalize changelog for ${PLATFORM} ${IDENTITY}"
@@ -490,6 +512,7 @@ jobs:
       PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
       IOS_PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
       NEEDS_ACCEPTANCE: ${{ needs.prepare.outputs.needs_acceptance }}
+      PROMOTION_REQUEST: ${{ needs.prepare.outputs.promotion_request }}
     steps:
       - name: Checkout pinned base
         uses: actions/checkout@v6
@@ -578,11 +601,15 @@ jobs:
           This PR prepares the **${PLATFORM}** **${CHANNEL}** release \`${IDENTITY}\` on \`${BASE_BRANCH}\`. ${COMPARISON}
           ${ACCEPTANCE_NOTE}
           ### Changes
-          - Updated \`release/products.toml\` for \`${PLATFORM}\` (\`${IDENTITY}\`)
           EOF
-            while IFS= read -r changelog; do
-              printf -- "- Generated \`%s\`\n" "$changelog"
-            done <<< "$CHANGELOG_FILES"
+            if [ -n "$PROMOTION_REQUEST" ]; then
+              printf -- "- Recorded the Stable promotion request in \`%s\` and reused the existing bilingual changelogs.\n" "$PROMOTION_REQUEST"
+            else
+              printf -- "- Updated \`release/products.toml\` for \`%s\` (\`%s\`)\n" "$PLATFORM" "$IDENTITY"
+              while IFS= read -r changelog; do
+                printf -- "- Generated \`%s\`\n" "$changelog"
+              done <<< "$CHANGELOG_FILES"
+            fi
             while IFS= read -r changelog; do
               label=English
               if [[ "$changelog" == *.zh.md ]]; then
@@ -644,7 +671,7 @@ jobs:
               echo "The checked PR was submitted for merge. Release on PR Merge handles delivery."
             else
               echo "### Next Steps"
-              echo "1. Review the PR diff and generated bilingual changelog"
+              echo "1. Review the PR diff and bilingual changelog"
               echo "2. Merge the PR to automatically trigger the build and release workflow"
             fi
           } >> "$GITHUB_STEP_SUMMARY"

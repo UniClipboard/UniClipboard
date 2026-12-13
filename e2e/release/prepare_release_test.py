@@ -851,6 +851,60 @@ esac
             ],
         )
 
+    def test_desktop_stable_prepares_pr_when_alpha_files_are_already_committed(self):
+        identity = "v2.0.0-build.13"
+        branch = f"release/desktop-stable-{identity}"
+        _, repo, _ = self.make_sandbox(branch)
+        shutil.copytree(ROOT / "tools/release", repo / "tools/release")
+        (repo / "release/products.toml").write_text(
+            prepare_release.update_toml_section(FIXTURE_PRODUCTS_TOML, "desktop", "2.0.0", 13),
+            encoding="utf-8",
+        )
+        run_git(repo, "add", "release/products.toml", "tools")
+        run_git(repo, "commit", "-m", "record Alpha metadata")
+        base_sha = run_git(repo, "rev-parse", "HEAD")
+        output = self.tmp / "github-output"
+        env = {
+            "PLATFORM": "desktop",
+            "CHANNEL": "stable",
+            "IDENTITY": identity,
+            "VERSION": "2.0.0",
+            "BUILD_NUMBER": "13",
+            "RELEASE_DATE": "2026-12-13",
+            "BASE_SHA": base_sha,
+            "RUNNER_TEMP": str(self.tmp),
+            "GITHUB_OUTPUT": str(output),
+        }
+        for step in ("Update product metadata", "Generate changelog skeleton"):
+            run_bash(repo, workflow_step(self.prepare_wf, "prepare", step)["run"], env)
+        self.assertEqual(run_git(repo, "status", "--porcelain"), "")
+
+        for step in ("Commit release metadata", "Save release checkpoint"):
+            run_bash(repo, workflow_step(self.prepare_wf, "prepare", step)["run"], env)
+        request = f"release/promotions/desktop/{identity}.md"
+        self.assertEqual(run_git(repo, "diff", "--name-only", base_sha, "HEAD"), request)
+        self.assertIn(f"promotion_request={request}\n", output.read_text(encoding="utf-8"))
+        shutil.copytree(ROOT / "tools/release", self.tmp / "workflow-source/tools/release")
+        env.update(PROMOTION_REQUEST=request, CODEX_API_KEY="")
+        validate = workflow_step(self.prepare_wf, "changelog", "Validate existing promotion changelogs")
+        writer = workflow_step(self.prepare_wf, "changelog", "Validate changelog output")
+        self.assertEqual(validate["if"], "env.PROMOTION_REQUEST != ''")
+        self.assertEqual(writer["if"], "env.PROMOTION_REQUEST == ''")
+        run_bash(repo, validate["run"], env)
+        self.assertEqual(run_git(repo, "status", "--porcelain"), "")
+        run_bash(repo, workflow_step(self.prepare_wf, "changelog", "Save release checkpoint")["run"], env)
+
+        head = run_git(repo, "rev-parse", "HEAD")
+        self.assertEqual(
+            run_git(repo, "bundle", "list-heads", str(self.tmp / "release.bundle")),
+            f"{head} HEAD",
+        )
+        run_bash(
+            repo,
+            f'python3 tools/release/prepare_release.py parse-branch --branch "{branch}" --validate-repo --repo-root .',
+            env,
+        )
+
     def test_release_on_merge_dispatch_routing_all_platforms(self):
         fake_bin = self.tmp / "dispatch-bin"
         fake_bin.mkdir()

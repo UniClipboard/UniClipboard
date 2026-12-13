@@ -65,6 +65,10 @@ then `close_session`. Do not run MCP and a suite on the same device at once.
 The preflight checks module imports, CLI discovery and MCP initialization
 without launching a device. To exercise the installed app over stdio, run
 `node e2e/mobile/check.mjs --session` with the two device variables set.
+Launch the installed shell on the selected device first. The initial MCP
+snapshot reads the running app and does not launch it. To isolate the device
+driver from other worktrees, export `AGENT_DEVICE_STATE_DIR="$(mktemp -d)"`
+before starting the client and use the same directory for the CLI probe.
 An interactive session may expose screen contents.
 Use synthetic data only and keep raw observations private.
 

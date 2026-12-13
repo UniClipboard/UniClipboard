@@ -1,0 +1,165 @@
+{
+  "generatedAt": "2026-12-13T09:34:45Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 2 个桌面端 UI 文件变更，已编排 2 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/roles_native.go",
+    "app/desktop/internal/stackhelper/coordinator.go",
+    "app/desktop/internal/stackhelper/coordinator_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "悬浮 Stack 控制条",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 光标卡片",
+      "reason": "检测到对应浮窗实现变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.686545434,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录初始状态：序号 1/3 与预览内容「下周发布清单」",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-5.png",
+          "name": "step-5",
+          "caption": "截图记录点击下一张后的序号变化与新预览内容",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "截图记录连续切换后的最终序号与预览内容",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 控制条初始状态，确认当前序号为 1/3",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录初始状态：序号 1/3 与预览内容「下周发布清单」",
+          "target": "stack-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「下一张」按钮，切换 Stack 中的下一条记录",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察序号与预览内容是否随选择更新",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录点击下一张后的序号变化与新预览内容",
+          "target": "stack-light-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次点击「下一张」，验证序号持续递增且预览同步更新",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录连续切换后的最终序号与预览内容",
+          "target": "stack-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.367091219,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录初始状态：堆叠卡片、当前项「下周发布清单」与猫咪的位置关系",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "确认动作提示出现后未遮挡堆叠卡片与猫咪",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录切换后的卡片层级、计数变化及猫咪位置是否保持稳定",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 光标卡片窗口的整体布局与卡片堆叠状态",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录初始状态：堆叠卡片、当前项「下周发布清单」与猫咪的位置关系",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认动作提示出现后未遮挡堆叠卡片与猫咪",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换后的卡片层级、计数变化及猫咪位置是否保持稳定",
+          "target": "stack-cursor-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

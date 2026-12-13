@@ -1,7 +1,7 @@
 name: Desktop 2.5.0 build 8 published package acceptance
 on:
   push:
-    branches: [ci/desktop-258-linux-runtime]
+    branches: [ci/desktop-258-linux-gtk4]
 permissions:
   contents: read
 jobs:
@@ -37,7 +37,7 @@ jobs:
         if: runner.os == 'Linux' && matrix.scope == 'desktop'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-3-0t64 libayatana-appindicator3-1 libfuse2t64 xvfb xauth dbus-x11 openbox xdotool imagemagick
+          sudo apt-get install -y libgtk-4-1 libxext6 libpulse0 libfuse2t64 xvfb xauth dbus-x11 openbox xdotool imagemagick
       - name: Compile the native window probe before package launch
         if: runner.os == 'macOS'
         run: swiftc .github/acceptance/mac-window.swift -o "$RUNNER_TEMP/unic-published-window"

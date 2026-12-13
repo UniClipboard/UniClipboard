@@ -58,10 +58,11 @@ class IosAppStoreChangelogTest(unittest.TestCase):
     def tearDown(self):
         self.tempdir.cleanup()
 
-    def run_tool(self, *args, expect_error=None):
+    def run_tool(self, *args, expect_error=None, input_text=None):
         result = subprocess.run(
             [sys.executable, "-B", str(TOOL), *args, "--repo-root", str(self.repo)],
             capture_output=True,
+            input=input_text,
             text=True,
             timeout=15,
         )
@@ -682,6 +683,23 @@ class IosAppStoreChangelogTest(unittest.TestCase):
         finally:
             asc_srv.shutdown()
             asc_srv.server_close()
+
+    def test_write_synthesis_validates_both_locales_before_replacing_skeletons(self):
+        self.run_tool("init", "--version", "3.2.0", "--date", "2026-12-04")
+        paths = [self.repo / "release/changelogs/ios" / name for name in ("v3.2.0.md", "v3.2.0.zh.md")]
+        skeletons = [path.read_bytes() for path in paths]
+        command = ("write-synthesis", "--version", "3.2.0", "--date", "2026-12-04")
+        notes = {"en-US": "• Improved relay reconnects.", "zh-Hans": "• 改善中转重连。"}
+
+        self.run_tool(*command, input_text='{"en-US":"Missing translation."}', expect_error="en-US and zh-Hans")
+        self.run_tool(*command, input_text=json.dumps({**notes, "zh-Hans": "**无效文本**"}), expect_error="plain text")
+        self.assertEqual([path.read_bytes() for path in paths], skeletons)
+
+        self.run_tool(*command, input_text=json.dumps(notes))
+        for path, text in zip(paths, notes.values(), strict=True):
+            self.assertEqual(path.read_text(encoding="utf-8"), f"## v3.2.0 (ios-appstore) - 2026-12-04\n\n{text}\n")
+        extracted = json.loads(self.run_tool("extract", "--version", "3.2.0"))
+        self.assertEqual(extracted["whats_new"], notes)
 
     def test_validate_and_extract_enforces_appstore_plain_text_rules(self):
         en_path = self.repo / "release/changelogs/ios/v3.2.0.md"

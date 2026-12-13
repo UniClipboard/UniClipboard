@@ -280,7 +280,7 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Codex generate changelog
-        if: env.CODEX_API_KEY != ''
+        if: steps.render-prompt.outputs.prompt != ''
         id: generate
         uses: openai/codex-action@v1
         with:
@@ -295,7 +295,7 @@ jobs:
 
       - name: Validate changelog output
         env:
-          GENERATED_CHANGELOG: ${{ steps.generate.outputs.final-message }}
+          GENERATED_CHANGELOG: ${{ steps.render-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
           CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
@@ -417,7 +417,7 @@ jobs:
             --github-output "$GITHUB_OUTPUT"
 
       - name: Codex generate iOS changelog for joint mobile release
-        if: env.CODEX_API_KEY != ''
+        if: steps.render-ios-prompt.outputs.prompt != ''
         id: generate
         uses: openai/codex-action@v1
         with:
@@ -432,7 +432,7 @@ jobs:
 
       - name: Validate iOS changelog output
         env:
-          GENERATED_CHANGELOG: ${{ steps.generate.outputs.final-message }}
+          GENERATED_CHANGELOG: ${{ steps.render-ios-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2

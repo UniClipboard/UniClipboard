@@ -53,6 +53,10 @@ MAX_FDROID_NOTE_CHARS = 500
 # Leave room for the template and encoding overhead in the action's prompt input.
 MAX_PROMPT_HISTORY_BYTES = 64000
 CHANGELOG_LOCALES = ("en-US", "zh-Hans")
+MAINTENANCE_CHANGELOG = {
+    "en-US": "### Fixes\n\n- General stability improvements.",
+    "zh-Hans": "### 修复\n\n- 提升了整体稳定性。",
+}
 
 
 def parse_version(raw):
@@ -848,6 +852,18 @@ def cmd_write_fdroid_changelog(args):
 def cmd_render_prompt(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
+    if args.github_output and args.platform in DAILY_ALPHA_WORKFLOWS:
+        changed = run_git(
+            [
+                "log", "--format=", "--name-only", "--no-renames", "-z",
+                "--diff-merges=first-parent", "--end-of-options", args.range_expression, "--",
+            ],
+            cwd=args.repo_root,
+        )
+        if not any(args.platform in release_platforms(path) for path in changed.split("\0")):
+            write_github_output(args.github_output, {"maintenance": json.dumps(MAINTENANCE_CHANGELOG)})
+            return
+
     template = Path(args.template).read_text(encoding="utf-8")
     release_date = args.date or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     scope_hints = {

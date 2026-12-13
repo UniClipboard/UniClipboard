@@ -349,6 +349,23 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         repo_root = ["--repo-root", str(self.repo)]
         for product in ("android", "ios"):
             run_git(self.repo, "tag", f"{product}/v3.0.0-build.206")
+        (self.repo / "app/desktop").mkdir(parents=True)
+        (self.repo / "app/desktop/menu.go").write_text("package menu\n", encoding="utf-8")
+        run_git(self.repo, "add", "app/desktop/menu.go")
+        run_git(self.repo, "commit", "-m", "Improve Desktop menus")
+        output = self.tmp / "github-output"
+        self.run_cli(
+            "render-prompt", "--platform", "ios", "--channel", "alpha",
+            "--version", "3.0.0", "--build-number", "207",
+            "--previous-tag", "ios/v3.0.0-build.206", "--previous-version", "3.0.0-build.206",
+            "--range-expression", "ios/v3.0.0-build.206..HEAD",
+            "--github-output", str(output), *repo_root,
+        )
+        output_line = output.read_text(encoding="utf-8").strip()
+        key, value = output_line.split("=", 1)
+        self.assertEqual(key, "maintenance")
+        self.assertEqual(json.loads(value), prepare_release.MAINTENANCE_CHANGELOG)
+
         (self.repo / "app/expo").mkdir(parents=True)
         (self.repo / "app/expo/share.ts").write_text("// Share UI", encoding="utf-8")
         run_git(self.repo, "add", "app/expo/share.ts")
@@ -367,14 +384,19 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         }
         files = []
         for product, notes in items.items():
+            output.unlink(missing_ok=True)
             prompt = self.run_cli(
                 "render-prompt", "--template", str(PROMPT_TEMPLATE), "--platform", product,
                 "--channel", "alpha", "--version", "3.0.0", "--build-number", "207",
                 "--previous-tag", f"{product}/v3.0.0-build.206",
                 "--previous-version", "3.0.0-build.206",
                 "--range-expression", f"{product}/v3.0.0-build.206..HEAD",
-                "--date", "2026-11-28", *repo_root,
+                "--date", "2026-11-28", "--output", str(self.tmp / "prompt.md"),
+                "--github-output", str(output), *repo_root,
             )
+            self.assertEqual(prompt, "")
+            self.assertTrue(output.read_text(encoding="utf-8").startswith("prompt<<"))
+            prompt = (self.tmp / "prompt.md").read_text(encoding="utf-8")
             self.assertNotIn("{{", prompt)
             self.assertIn(f"{product}/v3.0.0-build.206..HEAD", prompt)
             self.assertIn("Improve mobile sharing", prompt)

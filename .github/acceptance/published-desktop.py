@@ -523,6 +523,9 @@ def exercise(item, output):
                 result["window"] = exercise_window(program, cli, env, output)
                 result["native_gui"] = "passed"
             finally:
+                if result["native_gui"] != "passed":
+                    for log_file in (profile / "desktop-runtime").glob("*.log"):
+                        shutil.copyfile(log_file, output / ("role-" + log_file.name))
                 uninstall(kind, program, work)
                 if sentinel.read_text() != "Unic release acceptance data":
                     raise RuntimeError("Removal did not preserve isolated data")

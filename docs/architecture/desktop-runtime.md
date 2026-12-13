@@ -1027,9 +1027,13 @@ and [Wormhole](https://github.com/UniClipboard/unic-plugin-wormhole) share
 Actions. The Wormhole link contains the decryption key and follows normal
 Action result history and sync policy.
 
-The marketplace lists one plugin per row. Wide windows show the selected
-plugin beside the list. Narrow windows open the list first, show the detail
-when a user selects a card, and provide toolbar navigation back to the list.
+Device details, the marketplace header and grid, and plugin settings fill the available pane with fixed 24 DIP side margins. DesignSpec checks both edges of the local device, featured plugin and built-in preview cards against their respective content panes.
+
+The unfiltered marketplace features the first official catalog entry once,
+above a wrapping grid of the remaining plugins. Searches and category filters
+show only the matching grid. Cards offer direct installation. Opening a card
+shows its detail in the content pane at all window sizes. Back navigation
+restores the search and category.
 The sidebar updates when installed instances and catalog results arrive.
 Each card shows the available author, version, category and install status.
 Cards and details can show the catalog

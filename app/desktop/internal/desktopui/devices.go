@@ -936,22 +936,22 @@ func (d *viewState) devicesWorkspace(k desktopkit.Kit, leading, trailing func())
 					return d.deviceList.Value
 				}, func(id string) {
 					k.Scroll().Key("device-detail-scroll:"+id).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0),
-						style.Padding(20, 24, 32, 24), style.Align(style.Center), style.Background(deviceCanvasBg(k))).
+						style.Padding(20, desktopkit.WorkspaceInset, 32, desktopkit.WorkspaceInset), style.Align(style.Center), style.Background(deviceCanvasBg(k))).
 						Role(ui.RoleRegion).Label(d.tr("设备详情")).Children(func() {
-						ui.Column().Key("detail-content").Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.MinWidth(0), style.Gap(16)).Children(func() {
+						ui.Column().Key("detail-content").Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(16)).Children(func() {
 							type sections struct {
 								revision uint64
 								width    float32
 							}
 							ui.DynamicOn(func() sections {
-								width := logicalWidth() - 36
+								width := logicalWidth() - 2*desktopkit.WorkspaceInset
 								if !d.ultraNarrow {
 									width -= desktopkit.ActivityRailWidth
 								}
 								if !d.sidebarHidden && !d.compact {
 									width -= desktopkit.ActivitySidebarWidth
 								}
-								return sections{d.viewRevision().Get(), min(width, 780)}
+								return sections{d.viewRevision().Get(), width}
 							}, func(s sections) {
 								d.deviceSyncWarning(k)
 								d.deviceDetail(k, s.width)
@@ -1040,7 +1040,7 @@ func (d *viewState) localDeviceDetail(k desktopkit.Kit, v *device, width float32
 	ui.Column().Key("local-detail").Style(style.Gap(16)).Children(func() {
 		// Hero Card
 
-		deviceSectionCard(k).Children(func() {
+		deviceSectionCard(k).Role(ui.RoleGroup).Label(d.tr("本机")).Children(func() {
 			ui.Row().Key("hero-row").Style(style.Gap(14), style.Align(style.Center)).Children(func() {
 				d.renderDeviceAvatar(k, *v, 54, func() style.Color { return deviceCardBg(k) })
 				ui.Column().Key("meta").Style(style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {

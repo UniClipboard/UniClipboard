@@ -50,6 +50,21 @@ vertical_scroll = true
 min_interactive_controls = 2
 
 [[scenes]]
+id = "devices:local"
+vertical_scroll = true
+min_interactive_controls = 2
+
+[[scenes]]
+id = "plugins:market"
+vertical_scroll = true
+min_interactive_controls = 2
+
+[[scenes]]
+id = "plugins:preview"
+vertical_scroll = true
+min_interactive_controls = 2
+
+[[scenes]]
 id = "audit"
 vertical_scroll = true
 min_interactive_controls = 2

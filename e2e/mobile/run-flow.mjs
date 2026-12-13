@@ -68,6 +68,7 @@ function summarize(run) {
       status,
       durationMs: Number.isFinite(attempt?.durationMs) ? attempt.durationMs : undefined,
       failedStep: Number.isSafeInteger(failed?.index) ? failed.index : undefined,
+      failedStepDurationMs: Number.isFinite(failed?.durationMs) ? failed.durationMs : undefined,
       failedAction: reportedActions.has(failed?.api) ? failed.api : undefined,
       failedLine: failure?.source?.line,
       failure,

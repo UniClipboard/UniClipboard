@@ -431,6 +431,51 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         self.assertEqual(parsed["products"]["desktop"], before["products"]["desktop"])
         self.assertEqual(parsed["products"]["cli"], before["products"]["cli"])
 
+    def test_finalize_changelog_attributes_both_languages_to_source_commits(self):
+        run_git(self.repo, "commit", "--allow-empty", "-m", "Old feature (#3000)")
+        baseline = run_git(self.repo, "rev-parse", "HEAD")
+        run_git(self.repo, "switch", "-c", "history")
+        run_git(self.repo, "commit", "--allow-empty", "-m", "Reveal History files (#3001)")
+        history = run_git(self.repo, "rev-parse", "HEAD")
+        run_git(self.repo, "switch", "main")
+        run_git(self.repo, "commit", "--allow-empty", "-m", "Refresh AUR lock (#3114)")
+        run_git(self.repo, "merge", "--no-ff", "-m", "Merge pull request #3115 from test/history", "history")
+        run_git(self.repo, "commit", "--allow-empty", "-m", "Retain the position menu (#3154)")
+        position = run_git(self.repo, "rev-parse", "HEAD")
+        run_git(self.repo, "commit", "--allow-empty", "-m", "Keep delivery details open")
+        delivery = run_git(self.repo, "rev-parse", "HEAD")
+
+        paths = prepare_release.changelog_paths("desktop", "2.5.0", 9)
+        for relative, labels in zip(paths, (
+            ("Reveal History files", "Retain the menu", "Keep details open", "Old feature", "Unknown source"),
+            ("显示历史文件", "保持菜单打开", "保持详情展开", "旧功能", "来源不明"),
+        ), strict=True):
+            path = self.repo / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                "## v2.5.0-build.9 (desktop) - 2026-12-13\n\n### Features\n\n"
+                f"- {labels[0]} (#3114) (commit {history})\n"
+                f"- {labels[1]} (commit {position})\n"
+                f"- {labels[2]} (commit {delivery})\n"
+                f"- {labels[3]} (commit {baseline})\n"
+                f"- {labels[4]} (#3114)\n",
+                encoding="utf-8",
+            )
+
+        self.run_cli(
+            "finalize-changelog", "--repo-root", str(self.repo),
+            "--platform", "desktop", "--version", "2.5.0", "--build-number", "9",
+            "--previous-tag", baseline,
+        )
+
+        for relative, bullets in zip(paths, (
+            ["- Reveal History files (#3115)", "- Retain the menu (#3154)",
+             "- Keep details open", "- Old feature", "- Unknown source"],
+            ["- 显示历史文件 (#3115)", "- 保持菜单打开 (#3154)",
+             "- 保持详情展开", "- 旧功能", "- 来源不明"],
+        ), strict=True):
+            self.assertEqual((self.repo / relative).read_text(encoding="utf-8").splitlines()[4:], bullets)
+
     def test_changelog_init_render_validate_and_parse_branch(self):
         self.run_cli(
             "bump",
@@ -501,6 +546,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         self.assertNotIn("{{", prompt_text)
         self.assertNotIn("release/desktop-notes.json", prompt_text)
         self.assertIn("desktop/v2.0.0-build.11..HEAD", prompt_text)
+        self.assertIn("(commit <full SHA>)", prompt_text)
 
         # Finalize changelog files.
         en_file = self.repo / "release/changelogs/desktop/v2.0.0-build.13.md"
@@ -619,6 +665,14 @@ class WorkflowExecutionTests(unittest.TestCase):
             )
         )
         self.assertEqual(codex_jobs, ["changelog", "ios_changelog"])
+        for job, step_name, previous_tag in (
+            ("changelog", "Validate changelog output", "previous_tag"),
+            ("ios_changelog", "Validate iOS changelog output", "ios_previous_tag"),
+        ):
+            validate_step = workflow_step(self.prepare_wf, job, step_name)
+            self.assertEqual(validate_step["env"]["PREVIOUS_TAG"], "${{ needs.prepare.outputs." + previous_tag + " }}")
+            self.assertIn('finalize-changelog \\', validate_step["run"])
+            self.assertIn('--previous-tag "$PREVIOUS_TAG"', validate_step["run"])
         self.assertIn("ios_changelog", self.prepare_wf["jobs"]["publish"]["needs"])
         self.assertIn(
             "needs.ios_changelog.result == 'skipped'",

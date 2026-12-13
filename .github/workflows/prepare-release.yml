@@ -274,6 +274,7 @@ jobs:
         env:
           CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
           CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
@@ -308,10 +309,11 @@ jobs:
             } | sort -u
           )
 
-          python3 tools/release/prepare_release.py validate-changelog \
+          python3 tools/release/prepare_release.py finalize-changelog \
             --platform "$CHANGELOG_PLATFORM" \
             --version "$VERSION" \
-            --build-number "$BUILD_NUMBER"
+            --build-number "$BUILD_NUMBER" \
+            --previous-tag "$PREVIOUS_TAG"
 
       - name: Generate F-Droid changelogs
         if: needs.prepare.outputs.channel == 'stable' && (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'mobile')
@@ -417,6 +419,7 @@ jobs:
       - name: Validate iOS changelog output
         env:
           CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
@@ -445,10 +448,11 @@ jobs:
             } | sort -u
           )
 
-          python3 tools/release/prepare_release.py validate-changelog \
+          python3 tools/release/prepare_release.py finalize-changelog \
             --platform ios \
             --version "$VERSION" \
-            --build-number "$BUILD_NUMBER"
+            --build-number "$BUILD_NUMBER" \
+            --previous-tag "$PREVIOUS_TAG"
 
       - name: Commit changelog changes
         if: env.CODEX_API_KEY != ''

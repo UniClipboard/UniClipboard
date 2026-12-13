@@ -31,6 +31,7 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			},
 		},
 		Geometry: GeometrySpec{
+			WorkspaceInsetDIP:              24,
 			ViewportToleranceDIP:           0.5,
 			ContainerToleranceDIP:          0.5,
 			MinGapDIP:                      0,
@@ -142,7 +143,7 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 		Scenes: []SceneSpec{{
 			ID:                     "history",
 			MinInteractiveControls: 1,
-		}},
+		}, {ID: "devices:local"}, {ID: "plugins:market"}, {ID: "plugins:preview"}},
 	}
 	return laws, interactions, scenes
 }
@@ -156,7 +157,10 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 		mutate func(*LawsFile, *InteractionsFile, *ScenesFile)
 	}{
 		{
-			name:   "viewport_tolerance_too_high",
+			name: "workspace_inset", mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.WorkspaceInsetDIP = 18 },
+		},
+		{name: "workspace_scene", mutate: func(_ *LawsFile, _ *InteractionsFile, s *ScenesFile) { s.Scenes = s.Scenes[:2] }},
+		{name: "viewport_tolerance_too_high",
 			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.ViewportToleranceDIP = 10 },
 		},
 		{
@@ -1407,4 +1411,20 @@ func TestEvaluatePopupScrollStability(t *testing.T) {
 			t.Fatalf("expected SPEC-POPUP-REBUILD-TELEPORT violation, got:\n%s", formatted)
 		}
 	})
+}
+
+func TestWorkspaceEdges(t *testing.T) {
+	laws, _, _ := validBaseSpec()
+	for _, tc := range []struct {
+		width, left, right float32
+		valid              bool
+	}{{828, 24, 24, true}, {828, 18, 18, false}, {828, 44, 44, false}, {828, 24, 25, false}, {1168, 214, 214, false}, {702, 24, 24, true}, {702, 23, 24, false}} {
+		nodes := []ui.AccessInfo{{Role: ui.RoleRegion, Name: "插件市场", Bounds: ui.Rect{X: 272, W: tc.width, H: 600}}, {Role: ui.RoleGroup, Name: "官方推荐", Bounds: ui.Rect{X: 272 + tc.left, W: tc.width - tc.left - tc.right, H: 160}}}
+		for _, scale := range []float32{1, 2} {
+			vs := checkWorkspaceEdges(laws.Geometry, EvalContext{Scene: "plugins:market", Scale: scale}, nodes, func(s string) string { return s })
+			if (len(vs) == 0) != tc.valid {
+				t.Errorf("%+v scale=%v: %v", tc, scale, vs)
+			}
+		}
+	}
 }

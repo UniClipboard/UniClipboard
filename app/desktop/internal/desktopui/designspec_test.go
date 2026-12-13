@@ -26,6 +26,7 @@ import (
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -134,6 +135,14 @@ func newDesignSpecDesktopFixture(t *testing.T, sceneID, theme string) *viewState
 	d := newFixtureDesktop(t, page, theme)
 	if hasSub {
 		switch {
+		case sceneID == "devices:local":
+			d.selectDeviceDetail("local")
+		case sceneID == "plugins:preview":
+			d.pluginSettings.id = builtinpreview.ID
+		case sceneID == "plugins:market":
+			d.pluginSettings.view = "marketplace"
+			d.live.marketplaceLoaded = true
+			d.live.marketplace.Plugins = []api.MarketplaceEntry{{ID: "fixture.share", Name: "Share", Category: "share", Official: true, Version: "1.0", Summary: "Share a link"}}
 		case page == "settings":
 			d.settings.Value = subTab
 			if subTab == "shortcuts" {

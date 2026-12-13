@@ -5,22 +5,30 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// WorkspaceInset is the horizontal content margin in DIP.
+const WorkspaceInset = 24
+
 type SettingsContentProps struct {
-	Label string // accessible name of the page region
+	Label     string // accessible name of the page region
+	FullWidth bool   // use the available width inside the workspace margins
 }
 
 // SettingsContent is the scrolling page body of a settings category: a centred column of
 // SettingsGroups.
 func (k Kit) SettingsContent(p SettingsContentProps, body func()) ui.Element {
 	t := k.layTok()
-	maxW, gap := float32(740), float32(24)
-	pad := []float32{24, 24}
+	gap := float32(24)
+	pad := []float32{24, WorkspaceInset}
 
 	scroll := k.Scroll().Role(ui.RoleRegion).Label(p.Label).Style(s.Grow(1), s.MinHeight(0))
 	scroll.Style(s.Background(t.Window))
 	return scroll.Children(func() {
 		ui.Row().Key("page").Style(s.Padding(s.Pad(pad...))).Style(s.JustifyItems(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Column().Key("column").Style(s.Grow(1), s.MaxWidth(maxW), s.MinWidth(0), s.Gap(gap)).Children(func() {
+			column := ui.Column().Key("column").Style(s.Grow(1), s.MinWidth(0), s.Gap(gap))
+			if !p.FullWidth {
+				column.Style(s.MaxWidth(740))
+			}
+			column.Children(func() {
 				if body != nil {
 					body()
 				}

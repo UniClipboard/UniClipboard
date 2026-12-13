@@ -66,15 +66,15 @@ func TestExternalChannelInPeerListAndAutoApply(t *testing.T) {
 	if got(h) != "hi" {
 		t.Fatalf("clipboard = %q", got(h))
 	}
-	sawChannel := false
-	for len(events) > 0 {
-		if ev := <-events; ev.Kind == "channel" && ev.Info == ch.ID {
-			sawChannel = true
+	// pumpEvents forwards channel changes independently of receipt storage.
+	eventually(t, "channel event", func() bool {
+		select {
+		case ev := <-events:
+			return ev.Kind == "channel" && ev.Info == ch.ID
+		default:
+			return false
 		}
-	}
-	if !sawChannel {
-		t.Fatal("expected a channel event")
-	}
+	})
 
 	if err := h.n.RemoveChannel(bg, ch.ID, p.Revision); err != nil {
 		t.Fatal(err)

@@ -229,30 +229,24 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	})
 
 	// Marketplace is now the first sidebar item and default view on entering Plugins.
-	wait("marketplace view", func() bool {
-		return d.pluginSettings.view == "marketplace" && tt.HasText("如何使用") && tt.HasText("隐私与安全")
-	})
-
-	card, ok := tt.AccessByRole(ui.RoleButton, "文叔叔临时分享")
-	if !ok {
-		t.Fatal("marketplace card missing")
-	}
-	detail, ok := tt.AccessByRole(ui.RoleRegion, "文叔叔临时分享")
-	if !ok {
-		t.Fatal("marketplace detail missing")
-	}
-	iconCrops := []image.Rectangle{
-		image.Rect(int(card.Bounds.X)+15, int(card.Bounds.Y)+13, int(card.Bounds.X)+55, int(card.Bounds.Y)+53),
-		image.Rect(int(detail.Bounds.X)+20, int(detail.Bounds.Y)+18, int(detail.Bounds.X)+66, int(detail.Bounds.Y)+64),
-	}
 	captureIcons := func(name string) [2][]byte {
 		t.Helper()
-		tt.Advance(350 * time.Millisecond)
-		frame := tt.Image()
 		var crops [2][]byte
-		for i, crop := range iconCrops {
+		for i, role := range []ui.AccessRole{ui.RoleButton, ui.RoleRegion} {
+			tt.Advance(350 * time.Millisecond)
+			target, ok := tt.AccessByRole(role, "文叔叔临时分享")
+			if !ok {
+				t.Fatal("missing marketplace target", role)
+			}
+			x, y, size := int(target.Bounds.X)+15, int(target.Bounds.Y)+13, 40
+			if i == 1 {
+				x, y, size = int(target.Bounds.X)+20, int(target.Bounds.Y)+18, 46
+				if !tt.HasText("如何使用") || !tt.HasText("隐私与安全") {
+					t.Fatal("missing detail content")
+				}
+			}
 			var out bytes.Buffer
-			if err := png.Encode(&out, frame.SubImage(crop)); err != nil {
+			if err := png.Encode(&out, tt.Image().SubImage(image.Rect(x, y, x+size, y+size))); err != nil {
 				t.Fatal(err)
 			}
 			crops[i] = out.Bytes()
@@ -261,7 +255,11 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if err := tt.Click([]string{"文叔叔临时分享", "返回列表"}[i]); err != nil {
+				t.Fatal(err)
+			}
 		}
+		tt.Advance(250 * time.Millisecond)
 		return crops
 	}
 	refreshIcon := func(next string) {
@@ -369,6 +367,10 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	wait("manual install dialog closed", func() bool { return !tt.HasText("仓库链接") })
 
 	// One-click install Wenshushu from the marketplace.
+	if err := tt.Click("文叔叔临时分享"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("安装"); err != nil {
 		t.Fatalf("click 安装: %v", err)
 	}
@@ -785,26 +787,18 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				}
 			}
 
-			// Verify Area 3: single-column full-width rectangular cards, stacked one per row.
-			names := []string{"文叔叔临时分享", "SyncClipboard 同步", "微信输入法剪贴板"}
-			cards := make([]ui.Rect, len(names))
-			for i, name := range names {
+			// One full-width recommendation followed by two equal grid cells.
+			var cards []ui.Rect
+			for _, name := range []string{"文叔叔临时分享", "SyncClipboard 同步", "微信输入法剪贴板"} {
 				info, ok := tt.AccessByRole(ui.RoleButton, name)
-				if !ok {
-					t.Fatalf("card %q missing", name)
+				if !ok || info.Bounds.H <= 0 {
+					t.Fatalf("missing card %q", name)
 				}
-				cards[i] = info.Bounds
-				if cards[i].W <= cards[i].H {
-					t.Fatalf("card %q bounds=%+v is not a horizontal rectangular card", name, cards[i])
-				}
-				if i > 0 {
-					if cards[i].X != cards[0].X || cards[i].W != cards[0].W {
-						t.Fatalf("card %q X/W=%v/%v does not match single-column card 0 X/W=%v/%v", name, cards[i].X, cards[i].W, cards[0].X, cards[0].W)
-					}
-					if cards[i].Y < cards[i-1].Y+cards[i-1].H {
-						t.Fatalf("card %q Y=%v overlaps previous row bottom=%v", name, cards[i].Y, cards[i-1].Y+cards[i-1].H)
-					}
-				}
+				cards = append(cards, info.Bounds)
+			}
+			hero, left, right := cards[0], cards[1], cards[2]
+			if hero.W <= left.W || left.W != right.W || left.Y != right.Y || left.Y < hero.Y+hero.H || right.X < left.X+left.W {
+				t.Fatalf("invalid recommendation and grid geometry: %+v", cards)
 			}
 
 			// Click refresh ("检查更新") in dark run and verify it triggers refresh=1.
@@ -871,6 +865,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				t.Fatalf("click Tailcat 同步: %v", err)
 			}
 			tt.Advance(20 * time.Millisecond)
+			saveShot(tt, "tailcat-"+theme+".png")
 			if d.pluginSettings.id != "builtin.tailcat" || !tt.HasText("同步策略") || !tt.HasText("流水线阶段") {
 				t.Fatalf("expected Tailcat detail after sidebar click; id=%q texts=%v", d.pluginSettings.id, tt.Texts())
 			}
@@ -883,6 +878,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				t.Fatalf("click 执行顺序: %v", err)
 			}
 			tt.Advance(20 * time.Millisecond)
+			saveShot(tt, "order-"+theme+".png")
 			if d.pluginSettings.view != "order" || !tt.HasText("前置拦截 (Guard)") {
 				t.Fatalf("expected order view after sidebar click; view=%q", d.pluginSettings.view)
 			}
@@ -892,8 +888,31 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				t.Fatalf("click 高级设置: %v", err)
 			}
 			tt.Advance(20 * time.Millisecond)
+			saveShot(tt, "advanced-"+theme+".png")
 			if d.pluginSettings.view != "advanced" || !tt.HasText("插件市场镜像") || !tt.HasText("手动安装与开发调试") {
 				t.Fatalf("expected advanced view after sidebar click; view=%q", d.pluginSettings.view)
+			}
+			// All three fixture summaries contain this punctuation. Search puts
+			// the featured entry back into the same grid as the other two.
+			if err := tt.Click("插件市场"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Resize(1440, 860)
+			tt.Advance(100 * time.Millisecond)
+			saveShot(tt, "wide-marketplace-"+theme+".png")
+			if err := tt.Click("搜索插件市场"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Type("。")
+			tt.Advance(100 * time.Millisecond)
+			saveShot(tt, "wide-grid-"+theme+".png")
+			var previous ui.Rect
+			for i, name := range []string{"文叔叔临时分享", "SyncClipboard 同步", "微信输入法剪贴板"} {
+				card, ok := tt.AccessByRole(ui.RoleButton, name)
+				if !ok || card.Bounds.W <= 0 || (i > 0 && (card.Bounds.Y != previous.Y || card.Bounds.X < previous.X+previous.W)) {
+					t.Fatalf("expected three columns at 1440 DIP: %s %+v after %+v", name, card.Bounds, previous)
+				}
+				previous = card.Bounds
 			}
 		})
 	}
@@ -1054,6 +1073,10 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		return d.live.loaded && d.live.marketplaceLoaded && tt.HasText("SyncClipboard 同步") && tt.HasText("安装")
 	})
 
+	if err := tt.Click("SyncClipboard 同步"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	// 1. Start installing SyncClipboard; page must remain unblocked (can switch cards and navigate back).
 	if err := tt.Click("安装"); err != nil {
 		t.Fatalf("click 安装: %v", err)
@@ -1070,6 +1093,10 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		return !d.live.busy && tt.HasText("正在安装…") && tt.HasText("正在安装「SyncClipboard 同步」…") && tt.HasText("取消安装")
 	})
 
+	if err := tt.Click("返回列表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	// While installing, switch to another marketplace plugin card and verify it is interactive.
 	if err := tt.Click("文叔叔临时分享"); err != nil {
 		t.Fatalf("switch card during install: %v", err)
@@ -1078,6 +1105,10 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		return d.pluginSettings.marketSelected == "unic.wenshushu" && tt.HasText("无需配置，开箱即用。")
 	})
 	// Switch back to SyncClipboard and cancel from the in-page cancel button.
+	if err := tt.Click("返回列表"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	if err := tt.Click("SyncClipboard 同步"); err != nil {
 		t.Fatalf("switch back to SyncClipboard: %v", err)
 	}
@@ -1133,6 +1164,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	d.page = "plugins"
 	d.pluginSettings.view = "marketplace"
 	d.pluginSettings.marketSelected = "unic.syncclipboard"
+	d.pluginSettings.marketDetailOpen = true
 	d.live.wake()
 	tt.Frame()
 	if err := tt.Click("安装"); err != nil {
@@ -1165,6 +1197,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	d.pluginSettings.id = ""
 	d.pluginSettings.view = "marketplace"
 	d.pluginSettings.marketSelected = "unic.wenshushu"
+	d.pluginSettings.marketDetailOpen = true
 	d.live.wake()
 	tt.Frame()
 	if err := tt.Click("安装"); err != nil {
@@ -1512,11 +1545,13 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	// Scene 1: Marketplace overview (0.7s)
 	hold(14)
 
+	moveAndClick("SyncClipboard 同步")
 	// Scene 2: Click "安装" on SyncClipboard -> async install starts, page stays completely interactive
 	moveAndClick("安装")
 	<-installStarted
 	hold(16)
 
+	moveAndClick("返回列表")
 	// Prove non-blocking: switch to Wenshushu card while SyncClipboard installs in background
 	moveAndClick("文叔叔临时分享")
 	hold(18)

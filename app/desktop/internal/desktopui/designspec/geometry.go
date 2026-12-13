@@ -40,6 +40,7 @@ func EvaluateGeometry(spec *CompiledSpec, ctx EvalContext, nodes []ui.AccessInfo
 		geom.MinHitHeightDIP = sc.MinHitHeightDIP
 	}
 
+	vs = append(vs, checkWorkspaceEdges(geom, ctx, nodes, translate)...)
 	vs = append(vs, checkViewportContainment(geom, ctx, leaves, scrolls, allowVerticalFold)...)
 	vs = append(vs, checkToolbarContainment(geom, ctx, nodes, indexed, overlays)...)
 	vs = append(vs, checkHitTargets(geom, ctx, leaves)...)
@@ -414,4 +415,38 @@ func rectIntersection(a, b ui.Rect) (float32, float32) {
 	right := min(a.X+a.W, b.X+b.W)
 	bottom := min(a.Y+a.H, b.Y+b.H)
 	return right - left, bottom - top
+}
+
+var workspaceEdges = map[string]struct{ pane, card string }{
+	"devices:local":   {"设备详情", "本机"},
+	"plugins:market":  {"插件市场", "官方推荐"},
+	"plugins:preview": {"智能预览", "智能预览"},
+}
+
+func checkWorkspaceEdges(g GeometrySpec, ctx EvalContext, nodes []ui.AccessInfo, tr TranslateFunc) []Violation {
+	keys, ok := workspaceEdges[ctx.Scene]
+	if !ok {
+		return nil
+	}
+	var pane, card ui.Rect
+	for _, n := range nodes {
+		if n.Role == ui.RoleRegion && n.Name == tr(keys.pane) {
+			pane = n.Bounds
+		}
+		if n.Role == ui.RoleGroup && n.Name == tr(keys.card) {
+			card = n.Bounds
+		}
+	}
+	v := Violation{SpecID: "SPEC-GEO-WORKSPACE-EDGES", Context: ctx, Highlight: &card, Hint: "Use the shared centered workspace column."}
+	if pane.W <= 0 || card.W <= 0 {
+		v.Summary = fmt.Sprintf("missing workspace anchors: %s %+v, %s %+v", keys.pane, pane, keys.card, card)
+		return []Violation{v}
+	}
+	inset := g.WorkspaceInsetDIP
+	left, right := card.X-pane.X, pane.X+pane.W-card.X-card.W
+	if math.Round(float64(left*ctx.Scale)) == math.Round(float64(inset*ctx.Scale)) && math.Round(float64(right*ctx.Scale)) == math.Round(float64(inset*ctx.Scale)) {
+		return nil
+	}
+	v.Summary = fmt.Sprintf("workspace margins %.2f / %.2f DIP, expected %.2f DIP on both sides", left, right, inset)
+	return []Violation{v}
 }

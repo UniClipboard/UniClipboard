@@ -203,7 +203,7 @@ type pluginHeaderBadge struct {
 
 // pluginDetailHeaderCard renders the unified 14px-radius entity header card matching prototype/plugins-redesign.html.
 func pluginDetailHeaderCard(k desktopkit.Kit, icon desktopkit.IconName, tone string, image ui.ImageSource, title, desc string, badges []pluginHeaderBadge, actions func()) {
-	ui.Row().Style(s.Padding(18, 20), s.Radius(14), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(16), s.Align(s.Start)).Children(func() {
+	ui.Row().Role(ui.RoleGroup).Label(title).Style(s.Padding(18, 20), s.Radius(14), s.Background(deviceCardBg(k)), s.BorderWidth(1), s.BorderColor(deviceCardBorder(k)), s.Gap(16), s.Align(s.Start)).Children(func() {
 
 		pluginIconTile(k, icon, tone, 44, image)
 		ui.Column().Key("meta").Style(s.Grow(1), s.MinWidth(0), s.Gap(5)).Children(func() {

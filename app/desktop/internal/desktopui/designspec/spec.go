@@ -76,6 +76,7 @@ type MatrixSpec struct {
 
 // GeometrySpec defines global geometric invariants.
 type GeometrySpec struct {
+	WorkspaceInsetDIP              float32   `toml:"workspace_inset_dip"`
 	ViewportToleranceDIP           float32   `toml:"viewport_tolerance_dip"`
 	ContainerToleranceDIP          float32   `toml:"container_tolerance_dip"`
 	MinGapDIP                      float32   `toml:"min_gap_dip"`
@@ -505,6 +506,9 @@ func validateLaws(laws LawsFile) error {
 		}
 	}
 	g := laws.Geometry
+	if g.WorkspaceInsetDIP != 24 {
+		return errors.New("SPEC_TAMPERED: workspace requires fixed 24 DIP margins")
+	}
 	if g.ViewportToleranceDIP < 0 || g.ViewportToleranceDIP > MaxLegalViewportToleranceDIP {
 		return fmt.Errorf("SPEC_TAMPERED: viewport_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ViewportToleranceDIP, MaxLegalViewportToleranceDIP)
 	}
@@ -799,6 +803,11 @@ func validateScenes(f ScenesFile) error {
 	}
 	if len(f.Scenes) == 0 {
 		return errors.New("SPEC_TAMPERED: scenes.toml must register at least one scene")
+	}
+	for id := range workspaceEdges {
+		if !slices.ContainsFunc(f.Scenes, func(sc SceneSpec) bool { return sc.ID == id && sc.CustomViewport == nil }) {
+			return fmt.Errorf("SPEC_TAMPERED: missing full workspace scene %s", id)
+		}
 	}
 	for _, sc := range f.Scenes {
 		if sc.ID == "" {

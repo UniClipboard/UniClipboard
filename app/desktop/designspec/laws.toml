@@ -36,6 +36,9 @@ width = 760
 height = 600
 
 [geometry]
+# At 1100 DIP the local device, marketplace and preview cards used 24/18/44 DIP
+# side margins. Check both edges against the pane, even when the window grows.
+workspace_inset_dip = 24
 viewport_tolerance_dip = 0.5
 container_tolerance_dip = 0.5
 min_gap_dip = 0.0

@@ -1,4 +1,4 @@
-import { androidExitRecord, androidFixtureAccess, failureDeviceStatus } from "../../../e2e/mobile/device.mjs";
+import { androidExitRecord, androidFixtureAccess, driverSession, failureDeviceStatus } from "../../../e2e/mobile/device.mjs";
 import { readBuildSource, sourceIdentity } from "../../../e2e/mobile/source.mjs";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -43,6 +43,8 @@ if (
   throw new Error(
     "Explicit platform, simulator/emulator ID and app artifact are required",
   );
+// The mobile engine appends the worker slot to the configured session name.
+const driver = join(dirname(flowRunner), "node_modules/.bin/agent-device");
 const appId = "app.uniclipboard.shell";
 const suite = options.suite ?? "shell";
 const shellFlows = ["shell", "search", "selection"];
@@ -466,18 +468,29 @@ try {
           } catch (error) {
             throw new SuiteError(clipboardFailureCode(error) ?? "iOS live clipboard fixture clear failed");
           }
-          await command("xcrun", ["simctl", "launch", options.device, appId], "ios-live-launch");
+          await command(process.execPath, [
+            driver, "prepare", "ios-runner", "--platform", "ios", "--udid", options.device,
+            "--session", driverSession(options.device) + "-0",
+          ], "ios-live-prepare-runner");
         }
         if (options.platform === "android" && (name === "live-setup" || name === "live-devices-settings")) {
           const shell = ["-s", options.device, "shell"];
           if (name === "live-setup") {
             const cleared = await command("adb", [...shell, "pm", "clear", appId], "clear-profile");
             if (cleared !== "Success") throw new SuiteError("Android Emulator could not clear the test profile");
+            // Start the snapshot helper before recording. Never persist the returned tree.
+            const opened = JSON.parse(await command(process.execPath, [
+              driver, "open", appId, "--foreground", "--platform", "android", "--serial", options.device,
+              "--session", driverSession(options.device) + "-0", "--json",
+            ], "android-live-open"));
+            if (!opened.data?.snapshot || opened.data.initialSnapshotError) {
+              throw new SuiteError("Android initial snapshot failed");
+            }
           } else {
             await command("adb", [...shell, "am", "force-stop", appId], "stop-app");
+            const launch = await command("adb", [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"], name + "-launch");
+            if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not start the test app");
           }
-          const launch = await command("adb", [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"], name + "-launch");
-          if (!/^Status: ok$/m.test(launch)) throw new SuiteError("Android Emulator could not start the test app");
         }
         if (options.platform === "android" && (name === "live-history" || name === "live-history-batch-delete")) {
           const text = name === "live-history" ? "Unic Mobile E2E" : "Unic Mobile Delete E2E";

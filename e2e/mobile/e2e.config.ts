@@ -1,9 +1,8 @@
 import { readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { mobile } from "@e2e-dev/mobile";
 import type { E2EConfig } from "e2e";
-import { shell, clipboard, checkDevice } from "./device.mjs";
+import { shell, clipboard, checkDevice, driverSession } from "./device.mjs";
 
 const { E2E_PLATFORM: platform, E2E_DEVICE: device, UNIC_FLOW, UNIC_OUTPUT } = process.env;
 if (!device || (platform !== "ios" && platform !== "android")) {
@@ -21,7 +20,7 @@ export default {
     name: platform,
     engine: mobile({
       platform, device: selected, videoTouches: false,
-      session: "unic-" + createHash("sha256").update(device).digest("hex").slice(0, 16),
+      session: driverSession(device),
     }),
     app: { bundleId: process.env.UNIC_FIXTURE === "1" ? clipboard : shell },
   }],

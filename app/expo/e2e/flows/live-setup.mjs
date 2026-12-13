@@ -4,8 +4,6 @@ export const recordVideo = true;
 
 export default async function run(ctx) {
   const { app, expect, platform, id } = ctx;
-  // An external launch alone does not establish the driver's app session.
-  await ctx.device.openApp(ctx.bundleId);
   try {
     await expect(id("setup-start-clean")).toBeVisible({ timeout: 85000 });
   } catch (error) {

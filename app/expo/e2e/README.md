@@ -104,8 +104,10 @@ partial recovery and clean installation. Use `--suite migration` for SQLite.
 Use `--suite live` with an Engine-enabled Release build to exercise fresh
 Setup, history intake and search, the device page, and diagnostics settings.
 This suite clears the test app data before Setup. The iOS controller reinstalls
-the test shell when present, clears the clipboard, and starts the shell before
-the UI driver attaches. The iOS diagnostics flow finds the named Unic share
+the test shell when present, clears the clipboard, and prepares the XCTest runner before
+the framework opens the shell. Android warms the snapshot helper with
+`open --foreground` before recording. The first assertion uses the prepared
+session on both platforms. The iOS diagnostics flow finds the named Unic share
 cell and uses the share sheet's screen position to tap its icon. It verifies
 that Send To displays the diagnostic ZIP. Use an ad hoc
 signed build with App Group entitlements. The harness builds and

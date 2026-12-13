@@ -20,6 +20,7 @@ const maxRepresentation = 64 << 20
 
 // Board uses the native clipboard of the daemon's interactive desktop.
 type Board struct {
+	fileClipboard
 	read              func() (clip.Snapshot, error)
 	write             func(clip.Snapshot) error
 	generation        func() (string, error)
@@ -40,7 +41,7 @@ func (b *Board) Read() (clip.Snapshot, error) {
 		return clip.Snapshot{}, errors.New("clipboard selection unavailable")
 	}
 	out := clip.Snapshot{CopyID: generation, SourceApplication: app}
-	paths, err := clipboard.ReadFiles(ctx)
+	paths, err := b.readFiles(ctx, revision)
 	if err != nil && !errors.Is(err, clipboard.ErrNoData) {
 		return clip.Snapshot{}, err
 	}
@@ -154,8 +155,7 @@ func (b *Board) Write(s clip.Snapshot) error {
 		for _, f := range s.Files {
 			paths = append(paths, f.Path)
 		}
-		_, err := clipboard.WriteFiles(ctx, paths)
-		return err
+		return b.writeFiles(ctx, paths)
 	}
 	options := make([]clipboard.Option, 0, len(s.Parts))
 	for _, part := range s.Parts {

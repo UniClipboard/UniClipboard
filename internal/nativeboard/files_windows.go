@@ -1,0 +1,142 @@
+package nativeboard
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	"golang.design/x/clipboard"
+	"golang.org/x/sys/windows"
+)
+
+const cfHDrop = 15
+
+var (
+	emptyClipboard   = sourceUser32.NewProc("EmptyClipboard")
+	setClipboardData = sourceUser32.NewProc("SetClipboardData")
+	dragQueryFile    = windows.NewLazySystemDLL("shell32.dll").NewProc("DragQueryFileW")
+	kernel32         = windows.NewLazySystemDLL("kernel32.dll")
+	globalAlloc      = kernel32.NewProc("GlobalAlloc")
+	globalFree       = kernel32.NewProc("GlobalFree")
+	moveMemory       = kernel32.NewProc("RtlMoveMemory")
+)
+
+// The URI conversion in x/clipboard drops paths without a drive letter.
+// Only read UNC paths from our own write. External clipboard data must
+// not cause automatic filesystem access to arbitrary network shares.
+type fileClipboard struct{ uncRevision atomic.Uint64 }
+
+func (b *fileClipboard) writeFiles(ctx context.Context, paths []string) error {
+	if !slices.ContainsFunc(paths, func(p string) bool { return strings.HasPrefix(filepath.ToSlash(p), "//") }) {
+		_, err := clipboard.WriteFiles(ctx, paths)
+		return err
+	}
+	mem, err := fileDropMemory(paths)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if mem != 0 {
+			globalFree.Call(mem)
+		}
+	}()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	name, _ := windows.UTF16PtrFromString("STATIC")
+	hwnd, _, err := createClipboardWindow.Call(0, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0, 0, ^uintptr(2), 0, 0, 0)
+	if hwnd == 0 {
+		return err
+	}
+	defer destroyClipboardWindow.Call(hwnd)
+	if err := openFileClipboard(ctx, hwnd); err != nil {
+		return err
+	}
+	defer closeClipboard.Call()
+	if ok, _, err := emptyClipboard.Call(); ok == 0 {
+		return err
+	}
+	if ok, _, err := setClipboardData.Call(cfHDrop, mem); ok == 0 {
+		return err
+	}
+	mem = 0 // Windows owns the allocation now.
+	b.uncRevision.Store(ClipboardOwnerRevision())
+	return nil
+}
+
+func openFileClipboard(ctx context.Context, hwnd uintptr) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if ok, _, _ := openClipboard.Call(hwnd); ok != 0 {
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func fileDropMemory(paths []string) (uintptr, error) {
+	// DROPFILES is five DWORDs followed by a double-NUL-terminated UTF-16 list.
+	data := make([]uint16, 10)
+	data[0], data[8] = 20, 1
+	for _, path := range paths {
+		if !filepath.IsAbs(path) {
+			return 0, errors.New("expected absolute clipboard path")
+		}
+		units, err := windows.UTF16FromString(path)
+		if err != nil {
+			return 0, err
+		}
+		data = append(data, units...)
+	}
+	data = append(data, 0)
+	size := uintptr(len(data)) * 2
+	mem, _, err := globalAlloc.Call(2, size) // GMEM_MOVEABLE
+	if mem == 0 {
+		return 0, err
+	}
+	ptr, _, err := globalLock.Call(mem)
+	if ptr == 0 {
+		globalFree.Call(mem)
+		return 0, err
+	}
+	moveMemory.Call(ptr, uintptr(unsafe.Pointer(&data[0])), size)
+	globalUnlock.Call(mem)
+	return mem, nil
+}
+
+func (b *fileClipboard) readFiles(ctx context.Context, revision uint64) ([]string, error) {
+	if revision == 0 || revision != b.uncRevision.Load() {
+		return clipboard.ReadFiles(ctx)
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := openFileClipboard(ctx, 0); err != nil {
+		return nil, err
+	}
+	defer closeClipboard.Call()
+	if revision != ClipboardOwnerRevision() {
+		return nil, errors.New("clipboard changed during read")
+	}
+	drop, _, err := getClipboardData.Call(cfHDrop)
+	if drop == 0 {
+		return nil, err
+	}
+	count, _, _ := dragQueryFile.Call(drop, 0xffffffff, 0, 0)
+	paths := make([]string, 0, count)
+	for i := range count {
+		n, _, _ := dragQueryFile.Call(drop, i, 0, 0)
+		buf := make([]uint16, n+1)
+		if got, _, _ := dragQueryFile.Call(drop, i, uintptr(unsafe.Pointer(&buf[0])), n+1); got == 0 || got != n {
+			return nil, errors.New("invalid clipboard file path")
+		}
+		paths = append(paths, windows.UTF16ToString(buf))
+	}
+	return paths, nil
+}

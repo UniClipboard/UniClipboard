@@ -81,6 +81,7 @@ type Snapshot struct {
 	Capacity             int       `json:"capacity"`
 	Full                 bool      `json:"full"`
 	ShortcutsActive      bool      `json:"shortcuts_active"`
+	ShortcutsPending     bool      `json:"-"`
 	PasteInterceptActive bool      `json:"paste_intercept_active"`
 	LastEvent            EventKind `json:"last_event,omitempty"`
 	Error                string    `json:"error,omitempty"`
@@ -237,6 +238,7 @@ type Coordinator struct {
 	pasting                 bool
 	lastPasteAt             time.Time
 	stopped                 bool
+	shortcutsPending        bool
 	shortcutsActive         bool
 	pasteInterceptActive    bool
 	selfAppliedIDs          map[string]time.Time
@@ -401,6 +403,7 @@ func (c *Coordinator) Start(ctx context.Context, req StartRequest) Snapshot {
 		c.mu.Unlock()
 		return snap
 	}
+	c.shortcutsPending = true
 	c.active = true
 	c.mode = mode
 	c.items = entries
@@ -849,6 +852,7 @@ func (c *Coordinator) snapshotLocked() Snapshot {
 		Capacity:             c.capacity,
 		Full:                 len(c.items) >= c.capacity,
 		ShortcutsActive:      c.shortcutsActive,
+		ShortcutsPending:     c.active && c.shortcutsPending,
 		PasteInterceptActive: c.pasteInterceptActive,
 		LastEvent:            c.lastEvent,
 		Error:                c.lastError,
@@ -1008,7 +1012,9 @@ func (c *Coordinator) unregisterKeys(keys []string) {
 
 func (c *Coordinator) setShortcutsActive(active bool) {
 	c.mu.Lock()
-	changed := c.shortcutsActive != active
+	// A failed first attempt must also publish the fallback bar.
+	changed := c.shortcutsPending || c.shortcutsActive != active
+	c.shortcutsPending = false
 	c.shortcutsActive = active
 	var snap Snapshot
 	if changed {

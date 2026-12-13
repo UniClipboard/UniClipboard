@@ -536,3 +536,42 @@ func TestNavShortcutsOnlyRegisteredWithAtLeastTwoItemsAndMultiBindings(t *testin
 		t.Fatalf("after exit: reg.count() = %d, want 0", reg.count())
 	}
 }
+
+// A delayed registration must neither flash the fallback bar, lose the real
+// fallback on failure, nor reopen a session dismissed before registration.
+func TestDelayedStackShortcutRegistration(t *testing.T) {
+	for _, scenario := range []string{"success", "failure", "dismiss"} {
+		t.Run(scenario, func(t *testing.T) {
+			reg := newFakeRegistrar()
+			if scenario == "failure" {
+				reg.failKey = "v"
+			}
+			var apply func()
+			var states []bool
+			c := New(Options{
+				Registrar: reg, Shortcuts: &SessionShortcuts{Paste: []string{"v"}, Exit: []string{"e"}},
+				RunOnMain: func(fn func()) { apply = fn },
+				OnStateChange: func(s Snapshot) {
+					if s.Active && !s.ShortcutsPending {
+						states = append(states, s.ShortcutsActive)
+					}
+				},
+			})
+			c.ToggleEmpty(t.Context())
+			if len(states) != 0 {
+				t.Fatal("overlay published before registration")
+			}
+			if scenario == "dismiss" {
+				c.Exit()
+			}
+			apply()
+			want := []bool{scenario == "success"}
+			if scenario == "dismiss" {
+				want = nil
+			}
+			if !slices.Equal(states, want) {
+				t.Fatalf("overlay shortcut states %v, want %v", states, want)
+			}
+		})
+	}
+}

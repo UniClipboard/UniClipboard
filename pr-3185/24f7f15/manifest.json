@@ -1,0 +1,557 @@
+{
+  "generatedAt": "2026-12-13T12:07:41Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "插件市场改为栅格卡片 + 点击进入详情、插件工作区内容改为占满工作区宽度，设备详情/插件市场/插件预览统一为左右各 24 DIP 的工作区留白，并新增对应的几何不变量与文案。",
+  "changedFiles": [
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/e2e/cases/plugin-workspace.txtar",
+    "app/desktop/internal/desktopkit/settings.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_icons_test.go",
+    "app/desktop/internal/desktopui/acceptance_plugin_workspace_test.go",
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/geometry.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go",
+    "app/desktop/internal/desktopui/devices.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_live_test.go",
+    "app/desktop/internal/desktopui/plugin_marketplace_test.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "plugins（插件市场栅格与卡片）",
+      "reason": "plugin_marketplace.go 大改：卡片布局、点击卡片打开详情而非内联详情、市场列表与详情在同一窗格切换，并纳入 plugins:market 场景的 24 DIP 左右留白约束。"
+    },
+    {
+      "surface": "plugins（插件详情/智能预览内容）",
+      "reason": "pluginsWorkspace 传入 SettingsContent FullWidth=true，内容不再受 740 DIP 上限约束，改为在 24 DIP 工作区边距内撑满；新增 plugins:preview 场景校验左右边距一致。"
+    },
+    {
+      "surface": "devices（本机详情工作区）",
+      "reason": "devices.go 移除 deviceToolbarBg / deviceInspectorBg 的 WorkspaceSurface 特例，统一到通用 surface 令牌，并新增 devices:local 场景约束本机卡片左右各 24 DIP。"
+    },
+    {
+      "surface": "desktopkit SettingsContent（共享设置容器）",
+      "reason": "新增 FullWidth 属性，pad 改用 WorkspaceInset 常量；默认仍限宽 740 DIP，但列布局构造方式改变，需确认设置各子页未出现宽度/居中回退。"
+    },
+    {
+      "surface": "designspec 几何规则与场景注册",
+      "reason": "新增 workspace_inset_dip=24 的防篡改校验、checkWorkspaceEdges 不变量与 devices:local / plugins:market / plugins:preview 场景，影响预览判定的边距标准。"
+    },
+    {
+      "surface": "i18n 文案",
+      "reason": "locales.json 新增 14 行，市场/预览相关标签变化会影响卡片与详情标题的可访问名称。"
+    }
+  ],
+  "reviewHints": [
+    "在 1280 及更宽的窗口下逐页对比插件市场、智能预览、设备详情卡片：左右边距必须都恰好 24 DIP，不能出现单侧 18/44 DIP 或随窗口放大而偏移。",
+    "插件市场：点击卡片应进入右侧详情（市场栅格不再内联展开详情），返回列表后滚动位置与卡片状态保持，紧凑宽度下只显示单窗格。",
+    "插件工作区（全宽模式）：检查内容是否真正撑满 24 DIP 内的可用宽度，长插件名/长描述不溢出、不出现内容贴边或居中偏移。",
+    "设备页：本机/已配对/通道卡片在浅色与深色下的背景层级是否仍清晰（工具栏与 inspector 不再使用单独的 WorkspaceSurface 色调）。",
+    "主题切换后检查 24 DIP 留白区域的背景色与卡片边界对比度，尤其是深色模式下市场栅格边缘。"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-market-light",
+      "title": "插件市场栅格与工作区边距（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.652927016,
+      "mp4": "plugins-market-light.mp4",
+      "gif": "plugins-market-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-market-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "查看插件市场栅格整体布局与左右工作区留白",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-market-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "记录首张卡片悬停态及左侧 24 DIP 栅格起边",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-market-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "记录右侧卡片悬停态与栅格右侧 24 DIP 留白",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-market-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "查看筛选后卡片栅格排版、图标与左右留白是否仍对称",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "查看插件市场栅格整体布局与左右工作区留白",
+          "target": "plugins-market-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停左侧首张卡片，观察卡片图标、标题排版与左内边距",
+          "target": "Demo LAN Sync",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录首张卡片悬停态及左侧 24 DIP 栅格起边",
+          "target": "plugins-market-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停最右侧卡片，检查右列卡片未贴边且边距一致",
+          "target": "Demo Link Metadata",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录右侧卡片悬停态与栅格右侧 24 DIP 留白",
+          "target": "plugins-market-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换同步扩展分类，验证筛选后栅格左右边距保持一致",
+          "target": "同步扩展",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看筛选后卡片栅格排版、图标与左右留白是否仍对称",
+          "target": "plugins-market-light-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-market-dark",
+      "title": "插件市场栅格与工作区边距（深色）",
+      "page": "plugins",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 8.59704848,
+      "mp4": "plugins-market-dark.mp4",
+      "gif": "plugins-market-dark.gif",
+      "screenshots": [
+        {
+          "file": "plugins-market-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图市场栅格整体与 24 DIP 工作区边距",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-market-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图悬停态卡片边框、阴影与栅格间隙",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-market-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "截图右侧卡片边缘与工作区右留白",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察深色模式下插件市场栅格初始布局与左右留白",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图市场栅格整体与 24 DIP 工作区边距",
+          "target": "plugins-market-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停首张卡片检查深色卡片背景层级与边缘对比度",
+          "target": "Demo LAN Sync",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图悬停态卡片边框、阴影与栅格间隙",
+          "target": "plugins-market-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停右侧卡片核对栅格右边界留白一致性",
+          "target": "Demo Link Metadata",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图右侧卡片边缘与工作区右留白",
+          "target": "plugins-market-dark-03-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换官方推荐分类验证筛选后栅格留白保持一致",
+          "target": "官方推荐",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "plugins-preview-light",
+      "title": "插件智能预览全宽内容（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.166928281,
+      "mp4": "plugins-preview-light.mp4",
+      "gif": "plugins-preview-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-preview-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录浅色主题下插件市场栅格卡片与左右留白基线",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-preview-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图验证智能预览内容是否在 24 DIP 留白内撑满工作区宽度、无 740 DIP 限宽残留",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-preview-light-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图记录文件智能预览长文案行宽与右侧开关对齐情况，验证无溢出与 24 DIP 边距",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认插件市场工作区当前为栅格卡片布局，记录基线几何（272,52,1008x728）",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录浅色主题下插件市场栅格卡片与左右留白基线",
+          "target": "plugins-preview-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "在左侧插件列表点击「智能预览」，进入智能预览详情页",
+          "target": "内容分类",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图验证智能预览内容是否在 24 DIP 留白内撑满工作区宽度、无 740 DIP 限宽残留",
+          "target": "plugins-preview-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察智能预览顶部分组几何：内容区起于 x=296、宽 960，即工作区左右各留 24 DIP，未见 740 DIP 限宽容器",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "向下翻页，查看文本与图片、文件智能预览分组中的长文本描述",
+          "target": "Down",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停文件智能预览分组标题，确认分组内容仍在 960 DIP 全宽内排布",
+          "status": "failed"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录文件智能预览长文案行宽与右侧开关对齐情况，验证无溢出与 24 DIP 边距",
+          "target": "plugins-preview-light-03-step-8.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: id=\"39\" role=\"text\" label=\"文件智能预览\""
+      ]
+    },
+    {
+      "id": "plugins-preview-dark",
+      "title": "插件智能预览全宽内容（深色）",
+      "page": "plugins",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 14.332724695,
+      "mp4": "plugins-preview-dark.mp4",
+      "gif": "plugins-preview-dark.gif",
+      "screenshots": [
+        {
+          "file": "plugins-preview-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录进入预览前的插件市场（深色）视图作为对照",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-preview-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "查看智能预览工作区内容是否占满工作区宽度、左右各 24 DIP 留白且无贴边或居中偏移",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-preview-dark-03-step-7.png",
+          "name": "step-7",
+          "caption": "记录深色模式下的分组全宽与左右 24 DIP 留白，确认无贴边或居中偏移",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "plugins-preview-dark-04-step-9.png",
+          "name": "step-9",
+          "caption": "记录开关态下的控件对比度与卡片内边距表现",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认深色模式下插件市场页面与左侧插件工作区列表的结构",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录进入预览前的插件市场（深色）视图作为对照",
+          "target": "plugins-preview-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "鼠标悬停在侧栏「智能预览」入口，查看深色模式下的悬停高亮对比",
+          "target": "内容分类",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击进入「智能预览」插件工作区",
+          "target": "智能预览",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看智能预览工作区内容是否占满工作区宽度、左右各 24 DIP 留白且无贴边或居中偏移",
+          "target": "plugins-preview-dark-02-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "向下滚动到下方预览分组，检查深色模式下内容是否占满工作区宽度",
+          "target": "PageDown",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色模式下的分组全宽与左右 24 DIP 留白，确认无贴边或居中偏移",
+          "target": "plugins-preview-dark-03-step-7.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击验证码识别开关，观察深色模式下开关控件的对比度变化",
+          "target": "验证码识别",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录开关态下的控件对比度与卡片内边距表现",
+          "target": "plugins-preview-dark-04-step-9.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再次点击开关恢复原有启用状态，避免残留改动",
+          "target": "验证码识别",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-light",
+      "title": "设备工作区本机详情与留白（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 9.202043075,
+      "mp4": "devices-light.mp4",
+      "gif": "devices-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "浅色主题下本机详情整体布局，确认左右各 24 DIP 工作区留白",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "本机卡片层级：工具头、设备 ID 行与同步渠道概览的分区背景",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-light-03-step-7.png",
+          "name": "step-7",
+          "caption": "运行中 / 已停用状态色与卡片留白一致性最终确认",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "定位设备工作区：左侧设备列表、右侧设备详情区域",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "浅色主题下本机详情整体布局，确认左右各 24 DIP 工作区留白",
+          "target": "devices-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "聚焦本机卡片头部标题与重命名入口",
+          "target": "MacBook Pro · 设计评审机",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "本机卡片层级：工具头、设备 ID 行与同步渠道概览的分区背景",
+          "target": "devices-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击复制本机设备 ID，验证卡片内工具栏按钮态",
+          "target": "复制",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "聚焦已停用状态标签，对比运行中的状态色",
+          "target": "已停用",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "运行中 / 已停用状态色与卡片留白一致性最终确认",
+          "target": "devices-light-03-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-dark",
+      "title": "设备工作区本机详情与留白（深色）",
+      "page": "devices",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 7.731235814,
+      "mp4": "devices-dark.mp4",
+      "gif": "devices-dark.gif",
+      "screenshots": [
+        {
+          "file": "devices-dark-01-step-1.png",
+          "name": "step-1",
+          "caption": "深色模式下设备工作区本机详情整体：本机卡片左右各 24 DIP 工作区留白，背景分层清晰",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-dark-02-step-6.png",
+          "name": "step-6",
+          "caption": "复核本机详情留白、同步渠道运行概览中「运行中/已停用」状态与整体背景分层",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "深色模式下设备工作区本机详情整体：本机卡片左右各 24 DIP 工作区留白，背景分层清晰",
+          "target": "devices-dark-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停本机头像，核对本机卡片内边距与卡片/工作区背景层级未被压平",
+          "target": "本机头像",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察本机分组区块边界，确认标题、类别/系统/端到端加密行仍在正确层级",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停通道运行状态文案，检查深色背景下「运行中」的可读性",
+          "target": "运行中",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击复制本机设备 ID，确认按钮与 demo-local 文案在深色下的对比度",
+          "target": "复制",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "复核本机详情留白、同步渠道运行概览中「运行中/已停用」状态与整体背景分层",
+          "target": "devices-dark-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

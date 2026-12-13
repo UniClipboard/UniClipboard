@@ -276,6 +276,13 @@ Android stable tag to retry without republishing the Android release.
 
 Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
+When a Desktop Stable promotion already has its metadata and bilingual build
+changelogs on the base branch, preparation records the request in
+`release/promotions/desktop/v<version>-build.<number>.md`. The request provides
+the release PR diff. The workflow validates and previews the existing build
+changelogs without regenerating them. Stable publication still requires the
+native acceptance receipts.
+
 The changelog jobs use `openai/codex-action@v1` with the repository variable `CODEX_MODEL` (default `gpt-6-luna`), the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md`. The prompt includes full commit hashes, summaries, and changed paths from the pinned comparison range. Codex runs read-only and returns structured English and Simplified Chinese Markdown bodies. Release tooling from the workflow revision resolves PR citations and validates both bodies before writing the two files with their generated release headings. Validation rejects placeholders and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes.
 
 When the comparison has no Desktop, Android, or iOS release input changes for the selected product, the tooling writes the bilingual maintenance entry without calling Codex. It uses the same product path classification as daily Alpha planning.

@@ -117,6 +117,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 		},
 		OnStateChange: func(snap stackhelper.Snapshot) {
 			cueCoord.SetSuppressed("floating_stack", snap.Active)
+			// Keep Cue suppressed while the main thread determines the first window size.
+			if snap.ShortcutsPending && snap.DisplayModePref != config.StackDisplayCue {
+				return
+			}
 			select {
 			case stackSyncCh <- snap:
 			default:

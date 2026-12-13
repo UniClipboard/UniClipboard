@@ -97,6 +97,7 @@ type ApplyTicket struct {
 	Token     ApplyToken
 	ContentID ContentID
 	LeaseID   LeaseID
+	TIFFToPNG bool `json:"tiff_to_png,omitempty"` // Prepare a PNG snapshot from the original TIFF lease.
 }
 
 // ApplyOutcome is how an application ended.
@@ -591,7 +592,7 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 	rc.locked, rc.ApplyState = true, ApplyApplying
 	e.ticket = t
 	e.commitLocked(EventApply, EventReceived)
-	out := ApplyTicket{Token: t.token, ContentID: t.content, LeaseID: t.lease}
+	out := ApplyTicket{Token: t.token, ContentID: t.content, LeaseID: t.lease, TIFFToPNG: e.host.deriveTIFF(rc.c)}
 	unlock()
 	if parentTrace == nil {
 		parentTrace = context.Background()
@@ -599,6 +600,14 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 	_, endTrace := e.startSpan(parentTrace, TraceSpanSpec{Name: "unic.apply", ContentKind: kind})
 	e.attachApplyTrace(t, kind, endTrace)
 	return out, nil
+}
+
+func (h HostCapabilities) canDeriveTIFF() bool {
+	return h.TIFFToPNG && h.Apply == AbilityAvailable && contains(h.WriteFormats, MimePNG) && !contains(h.WriteFormats, MimeTIFF)
+}
+
+func (h HostCapabilities) deriveTIFF(c *contentObj) bool {
+	return h.canDeriveTIFF() && len(c.parts) == 1 && c.parts[0].desc.Kind == PartRepresentation && c.parts[0].desc.MIME == MimeTIFF
 }
 
 // appliable reports whether some part can be written by this host under the
@@ -611,7 +620,7 @@ func (e *Engine) appliable(c *contentObj, sy BackendSyncPolicy) bool {
 				return true
 			}
 		case isImageRepresentation(p.desc.MIME):
-			if sy.Images && contains(e.host.WriteFormats, p.desc.MIME) {
+			if sy.Images && (contains(e.host.WriteFormats, p.desc.MIME) || e.host.deriveTIFF(c)) {
 				return true
 			}
 		default:

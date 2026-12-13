@@ -108,6 +108,8 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
 
 When you copy an image on macOS, Unic can keep the original PNG, JPEG, TIFF, WebP, GIF, HEIC, or HEIF bytes if the source app provides an encoded representation. The limit is 64 MiB for PNG and 128 MiB for each other format. TIFF can be compressed without loss during transfer. The receiving device must support the corresponding original-image capability; update it if the send status asks for an update. Unic keeps the selected original bytes in local history for you to send again.
 
+On Windows, receiving or restoring a single TIFF clipboard image writes a full-size PNG copy of the first frame for pasting. History and export keep the original TIFF. If conversion fails, export the original from history. This also applies to Quick Panel restores. The converter supports up to 8 bits per channel, 8,192 pixels per side, 20 million pixels total, and 64 MiB of PNG output.
+
 Manual clipboard upload on iOS and Android preserves the encoded image when the clipboard provides it. Images copied as files from Finder or imported as files, including JPEG and HEIC, follow the file sync settings.
 
 ## Common Settings

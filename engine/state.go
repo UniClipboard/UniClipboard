@@ -162,7 +162,7 @@ func (e *Engine) capsLocked() Capabilities {
 	h := e.host.clone()
 	eff := HostCapabilities{
 		ReadFormats: intersect(h.ReadFormats, coreFormats), WriteFormats: intersect(h.WriteFormats, coreFormats),
-		ReadFiles: h.ReadFiles, WriteFiles: h.WriteFiles, Observe: h.Observe, Apply: h.Apply,
+		ReadFiles: h.ReadFiles, WriteFiles: h.WriteFiles, Observe: h.Observe, Apply: h.Apply, TIFFToPNG: h.TIFFToPNG,
 	}
 	var why []string
 	sy := e.settings.Value.Sync
@@ -198,6 +198,7 @@ func (e *Engine) capsLocked() Capabilities {
 			eff.Apply = AbilityUnavailable
 		}
 	}
+	eff.TIFFToPNG = eff.canDeriveTIFF()
 	return Capabilities{Host: h, CoreFormats: append([]string{}, coreFormats...), Effective: eff, Restrictions: why}
 }
 

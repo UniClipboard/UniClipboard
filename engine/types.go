@@ -193,10 +193,12 @@ const (
 type HostCapabilities struct {
 	ReadFormats  []string `json:"read_formats"`  // MIME types the host can read from the clipboard
 	WriteFormats []string `json:"write_formats"` // MIME types the host can write
-	ReadFiles    bool     `json:"read_files"`
-	WriteFiles   bool     `json:"write_files"`
-	Observe      Ability  `json:"observe"` // watching the clipboard for changes
-	Apply        Ability  `json:"apply"`   // writing received content
+	// TIFFToPNG permits a derived clipboard copy, never a native TIFF write.
+	TIFFToPNG  bool    `json:"tiff_to_png,omitempty"`
+	ReadFiles  bool    `json:"read_files"`
+	WriteFiles bool    `json:"write_files"`
+	Observe    Ability `json:"observe"` // watching the clipboard for changes
+	Apply      Ability `json:"apply"`   // writing received content
 }
 
 // Capabilities is what the engine will actually do: the host's declaration,

@@ -671,6 +671,10 @@ See [headless architecture](headless.md) for acquisition, ownership and adapter 
 
 The native adapter in `unicd` reads the pasteboard's advertised PNG, TIFF or JPEG representation. TIFF and JPEG stay in their original encoding. The capture path stages their bytes in a private temporary file for the in-process Engine import. History restore and automatic application write the original representation under an Engine application ticket. The adapter verifies the native generation and the bytes it reads back before it advances the observation baseline. The Quick Panel reuses this path for history application. See the [local service contract](../contracts/local-service-contract.md#adapter-session).
 
+## Windows TIFF paste
+
+The Windows adapter and Quick Panel request a derived PNG when applying a single TIFF representation. The service stages the leased TIFF, decodes the first frame at its original dimensions within the [image limits](../contracts/original-image-contract.md), and verifies the clipboard against the generated PNG. History, export and later sync continue to use the TIFF.
+
 ## Restore
 
 `unic history use` accepts a history ID or `@N`.

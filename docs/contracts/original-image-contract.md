@@ -72,6 +72,8 @@ write-back reports `unsupported`; the history item and original export remain
 available. A conversion may be offered as a separately named derived action,
 but it cannot be reported as original-byte write-back.
 
+The Windows desktop adapter and Quick Panel use a separate `TIFFToPNG` capability for single-representation TIFF receive and restore tickets. Only the first frame is converted, without resizing. The decoder accepts supported 8-bit modes within 8,192 pixels per side and 20 million pixels total. PNG output is bounded at 64 MiB. If conversion fails, no write occurs. Success verifies the PNG baseline, never a native TIFF write. Original bytes, metadata and additional frames remain available in history and export.
+
 ## 2. Formats and bounds
 
 The Engine representation set is the following seven canonical MIME
@@ -150,7 +152,7 @@ host paths remain governed by their implemented format declarations.
 | Android/iOS photo, document, or camera file | Verified file MIME or octet-stream | File / Files | File MIME | — | Configured file/protocol limits; no implicit image conversion |
 | Desktop copied image file | Verified file MIME or octet-stream | File / Files | File MIME | — | Configured file/protocol limits; preserve known MIME |
 | Built-in peer send/receive | Committed representation or file MIME | Unchanged kind / policy | Original representation MIME or file MIME | — | Unsupported peer capability fails that target |
-| macOS/Windows/Linux received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native only | Otherwise `unsupported`; history/export remain |
+| macOS/Windows/Linux received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native or Windows derived PNG for a single TIFF | Otherwise `unsupported`; history/export remain |
 | Android foreground/background received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native only, for the actual route | Otherwise `unsupported`; preserve MIME and extension mapping |
 | iOS foreground/extension received apply or history restore | Committed image MIME | Representation / Images | Already received MIME | Native only | Otherwise `unsupported`; conversion is derived |
 | External channel disabled or absent | Original MIME | Original kind / policy | None | — | No projection work or plugin I/O |

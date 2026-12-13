@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"runtime"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
@@ -242,6 +243,7 @@ func remoteHostCapabilities(b Board, hasLocalImport bool) engine.HostCapabilitie
 	if hasLocalImport && supportsOriginalImages(b) {
 		caps.WriteFormats = append(caps.WriteFormats, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF)
 	}
+	caps.TIFFToPNG = hasLocalImport && runtime.GOOS == "windows" && !supportsOriginalImages(b)
 	return caps
 }
 

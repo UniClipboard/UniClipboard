@@ -689,6 +689,10 @@ func (c *Clipboard) snapshotOf(ctx context.Context, tk engine.ApplyTicket) (s cl
 	if len(s.Files) > 0 {
 		return s, true, nil
 	}
+	if tk.TIFFToPNG {
+		derived, err := DeriveTIFFSnapshot(ctx, c.e, h)
+		return derived, false, err
+	}
 	for _, p := range h.Content.Parts {
 		if clip.IsOriginalImage(p.MIME) {
 			if !supportsOriginalImages(c.board) {

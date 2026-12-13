@@ -900,7 +900,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 	e.auditBeginApply(t, c)
 	e.ticket = t
 	e.commitLocked(EventApply)
-	out := ApplyTicket{Token: t.token, ContentID: t.content, LeaseID: t.lease}
+	out := ApplyTicket{Token: t.token, ContentID: t.content, LeaseID: t.lease, TIFFToPNG: e.host.deriveTIFF(c)}
 	unlock()
 	parentTrace := e.inheritTrace(context.Background(), ctx)
 	_, endTrace := e.startSpan(parentTrace, TraceSpanSpec{Name: "unic.apply", ContentKind: kind})

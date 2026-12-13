@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/directory"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -321,6 +323,10 @@ func (n *Node) snapshotOfTicket(ctx context.Context, tk engine.ApplyTicket) (s c
 	if len(s.Files) > 0 {
 		return s, true, nil
 	}
+	if tk.TIFFToPNG {
+		derived, err := clipboardintegration.DeriveTIFFSnapshot(ctx, clipboardintegration.Local{Engine: n.e}, h)
+		return derived, false, err
+	}
 	for _, p := range h.Content.Parts {
 		r, rerr := n.e.ReadContent(ctx, h.LeaseID, p.ID)
 		if rerr != nil {
@@ -469,6 +475,7 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		if err := n.e.UpdateHostCapabilities(ctx, engine.HostCapabilities{
 			WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG},
 			WriteFiles:   true,
+			TIFFToPNG:    runtime.GOOS == "windows",
 			Observe:      engine.AbilityUnavailable,
 			Apply:        engine.AbilityAvailable,
 		}); err != nil {

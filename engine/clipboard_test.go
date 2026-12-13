@@ -456,3 +456,30 @@ func TestReceiptInUseIsNotEvictedOrExpired(t *testing.T) {
 	// Released, it expires normally.
 	eventually(t, "expiry after the application ends", func() bool { return len(received(b.e)) == 0 })
 }
+
+func TestTIFFClipboardAdmission(t *testing.T) {
+	e := &Engine{host: HostCapabilities{Apply: AbilityAvailable, WriteFormats: []string{MimePNG}}}
+	part := &partRec{desc: PartDescriptor{Kind: PartRepresentation, MIME: MimeTIFF}}
+	c := &contentObj{parts: []*partRec{part}}
+	images := BackendSyncPolicy{Images: true}
+	if e.appliable(c, images) {
+		t.Fatal("host did not opt in")
+	}
+	e.host.TIFFToPNG = true
+	if !e.appliable(c, images) || e.appliable(c, BackendSyncPolicy{}) {
+		t.Fatal("derived PNG must follow image policy")
+	}
+	e.host.WriteFormats = nil
+	if e.appliable(c, images) {
+		t.Fatal("host cannot write PNG")
+	}
+	e.host.WriteFormats = []string{MimeTIFF, MimePNG}
+	if !e.appliable(c, images) || e.host.deriveTIFF(c) {
+		t.Fatal("native TIFF must take precedence")
+	}
+	e.host.WriteFormats = []string{MimePNG}
+	c.parts = append(c.parts, &partRec{desc: PartDescriptor{Kind: PartRepresentation, MIME: MimePNG}})
+	if e.host.deriveTIFF(c) {
+		t.Fatal("must not convert a mixed snapshot")
+	}
+}

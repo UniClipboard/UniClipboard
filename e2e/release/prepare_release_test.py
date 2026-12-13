@@ -406,7 +406,8 @@ class PrepareReleaseScriptTests(unittest.TestCase):
             response = json.dumps(inputs)
             if product == "ios":
                 response = f"```json\n{response}\n```"
-            self.run_cli(*command, input_text=response)
+            for suffix in ("", "</result>"):
+                self.run_cli(*command, input_text=response + suffix)
             for path, body in zip(paths, inputs.values(), strict=True):
                 heading = f"## v3.0.0-build.207 ({product}) - 2026-11-28"
                 self.assertEqual(path.read_text(encoding="utf-8"), f"{heading}\n\n{body}\n")

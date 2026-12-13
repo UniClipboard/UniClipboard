@@ -772,7 +772,8 @@ def cmd_validate_changelog(args):
 
 def cmd_write_changelog(args):
     response = sys.stdin.read().strip()
-    # Some providers wrap the structured result in a single JSON code block.
+    # The release endpoint can decorate otherwise valid structured output.
+    response = response.removeprefix("<result>").removesuffix("</result>").strip()
     fenced = re.fullmatch(r"```json\s*\n(.*)\n```", response, flags=re.DOTALL)
     notes = json.loads(fenced[1] if fenced else response)
     if (

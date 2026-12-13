@@ -33,8 +33,6 @@ if [[ "$operation" == pr ]]; then
     : "${PACKAGE_FORK:?Configure a fork for this upstream package repository}"
     owner=${PACKAGE_FORK%/*}
     origin=$PACKAGE_FORK
-    # Sync the fork before pushing so the token does not need workflow scope.
-    gh repo sync "$origin" --source "$remote" --branch "$base"
 else
     origin=$remote
     branch=$default
@@ -74,13 +72,31 @@ fi
 git -C "$work" "${commit[@]}"
 if [[ "$operation" == pr ]]; then
     # A rerun can resume after pushing the branch but before opening its PR.
-    if [[ -n "$(git -C "$work" ls-remote --heads origin "refs/heads/$branch")" ]]; then
+    pushed_branch=$(git -C "$work" ls-remote --heads origin "refs/heads/$branch")
+    if [[ -n "$pushed_branch" ]]; then
         git -C "$work" fetch --no-tags --depth=1 origin "$branch"
         for mapping in "$@"; do
             dest=${mapping#*=}
             git -C "$work" show "FETCH_HEAD:$dest" | cmp - "$work/$dest"
         done
     else
+        # GitHub can reject a push with changed workflow files when the token
+        # lacks workflow scope. Sync only for workflow drift, so divergent
+        # package commits on the fork do not block an otherwise valid push.
+        git -C "$work" fetch --no-tags --depth=1 origin HEAD
+        upstream_workflows=$(git -C "$work" ls-tree HEAD^ -- .github/workflows)
+        fork_workflows=$(git -C "$work" ls-tree FETCH_HEAD -- .github/workflows)
+        if [[ "$upstream_workflows" != "$fork_workflows" ]]; then
+            gh repo sync "$origin" --source "$remote" --branch "$base"
+            git -C "$work" fetch --no-tags --depth=1 origin HEAD
+        fi
+        upstream_tip=$(git -C "$work" rev-parse HEAD^)
+        fork_tip=$(git -C "$work" rev-parse FETCH_HEAD)
+        if [[ "$upstream_tip" != "$fork_tip" ]]; then
+            # The fork may not advertise our parent commit. Fetch enough
+            # history for a normal push without adding a shallow boundary.
+            git -C "$work" fetch --no-tags --unshallow upstream "$upstream_tip"
+        fi
         git -C "$work" push origin "HEAD:refs/heads/$branch"
     fi
     args=()

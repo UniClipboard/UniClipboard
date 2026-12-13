@@ -80,3 +80,10 @@ enabled = true
 height_shift_tolerance_dip = 0.5
 position_shift_tolerance_dip = 0.5
 forbid_conditional_row_growth = true
+
+[popup_stability]
+enabled = true
+dismiss_on_scroll = true
+forbid_origin_teleport = true
+origin_teleport_threshold_dip = 16.0
+max_outside_diff_pixels = 0

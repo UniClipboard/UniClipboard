@@ -907,6 +907,11 @@ The native script runner sets Simplified Chinese in its private profile so acces
 
 The `boardui-surfaces` view case captures its idle baseline after entrance motion settles. It requires exact pixel restoration after pointer exit in both themes and checks that the Send to picker can be cancelled without sending.
 
+The `settings-cloud-relay` view case applies asynchronous service results through
+the Desktop view update path. It publishes simulated session, draft and busy
+timestamp changes before rendering. With provisioning held, it checks that the
+relay switch becomes disabled at the 120 ms threshold and keeps its bounds.
+
 The `audit-management` process case runs export, retention, cancel, clear, and restart assertions with a private service profile and its own deadline. The `data-binding` process case covers history, pair approval, send, and reconnect with its own service processes.
 
 The `desktop_e2e` build tag imports mygo's opt-in automation plugin, assigns a unique application name and normally supplies the existing directory clipboard through the host Board seam. Untagged builds use the original system board and do not import automation. Ordinary native cases execute real desktop view actions against a production service and check directory-clipboard bytes. Those cases do not establish global key delivery, OS focus policy, system clipboard or cross-application paste.

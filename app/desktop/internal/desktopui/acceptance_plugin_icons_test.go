@@ -58,7 +58,7 @@ func scenarioSharedPluginIcons(t *testing.T) {
 		draw          func(*viewState, desktopkit.Kit)
 	}{
 		{"market-card", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
-			d.marketplaceCard(k, d.live.marketplace.Plugins[0], func() bool { return true })
+			d.marketplaceCard(k, d.live.marketplace.Plugins[0], false)
 		}},
 		{"market-detail", pluginName, true, true, "", func(d *viewState, k desktopkit.Kit) {
 			d.marketplaceDetailInspector(k, d.live.marketplace.Plugins[0])

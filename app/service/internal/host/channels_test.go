@@ -66,7 +66,7 @@ func TestExternalChannelInPeerListAndAutoApply(t *testing.T) {
 	if got(h) != "hi" {
 		t.Fatalf("clipboard = %q", got(h))
 	}
-	// The event pump forwards channel updates independently of ListReceived.
+	// pumpEvents forwards channel changes independently of receipt storage.
 	eventually(t, "channel event", func() bool {
 		select {
 		case ev := <-events:

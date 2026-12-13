@@ -149,7 +149,7 @@ pointer action can complete after the service consumes its slot and broadcasts
 the clear event. On Windows, the shortcut and pointer action share the reveal
 executor. It quotes the validated path separately from Explorer's `/select,`
 switch so Explorer selects received items whose paths contain spaces.
-Settings > Shortcuts exposes `desktop.cue.*` (including
+Settings > Quick Panel exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
 toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
@@ -298,7 +298,7 @@ and Actions. The independent Update window uses the system frame. Native
 operating-system dialogs use their platform frame.
 
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.
-Settings > General exposes the same switch on Windows, Linux and macOS. The host
+Settings > Appearance exposes the same switch on Windows, Linux and macOS. The host
 captures its value when creating each GUI window. Saving a change leaves the
 existing window intact. The restart action recreates only the main window when
 the frame preference is the only pending change. It preserves the tray, quick
@@ -492,7 +492,7 @@ The [Desktop source application receipt](../exec/desktop-source-application.md) 
 
 Settings organizes active categories into three grouped sidebar sections:
 General & Experience (`general`, `appearance`, `shortcuts`, `quickPanel`, `notifications`), Sync & Data
-(`cloud`, `sync`, `storage`, `plugins`), and Diagnostics & System (`diagnostics`,
+(`cloud`, `sync`, `external-api`, `storage`), and Diagnostics & System (`diagnostics`,
 `about`), removing unimplemented placeholder categories from the navigation.
 
 Settings > Quick Panel keeps the position menu open through background refreshes
@@ -805,7 +805,7 @@ See the [execution receipt](../exec/0016-sync-and-file-settings.md) for exact ve
 
 ## Gaps
 
-The production Settings tab exposes startup, sync, history-cleanup and quick-panel shortcut controls. Other controls remain available through CLI/TOML.
+The Settings tab does not expose every configuration key. For example, set `rendezvous_url` through the CLI or TOML. When it is empty, the service uses `UNIC_RENDEZVOUS_URL`.
 Native clipboard and folder-picker interaction acceptance remains with the user.
 Crash injection at every filesystem/database instruction and forced disk-full/unlink-failure acceptance are not complete.
 Unknown retained-cache entries are not deleted through filename scans; only the ledger grants retained-payload deletion authority.
@@ -1027,9 +1027,13 @@ and [Wormhole](https://github.com/UniClipboard/unic-plugin-wormhole) share
 Actions. The Wormhole link contains the decryption key and follows normal
 Action result history and sync policy.
 
-The marketplace lists one plugin per row. Wide windows show the selected
-plugin beside the list. Narrow windows open the list first, show the detail
-when a user selects a card, and provide toolbar navigation back to the list.
+Device details, the marketplace header and grid, and plugin settings fill the available pane with fixed 24 DIP side margins. DesignSpec checks both edges of the local device, featured plugin and built-in preview cards against their respective content panes.
+
+The unfiltered marketplace features the first official catalog entry once,
+above a wrapping grid of the remaining plugins. Searches and category filters
+show only the matching grid. Cards offer direct installation. Opening a card
+shows its detail in the content pane at all window sizes. Back navigation
+restores the search and category.
 The sidebar updates when installed instances and catalog results arrive.
 Each card shows the available author, version, category and install status.
 Cards and details can show the catalog

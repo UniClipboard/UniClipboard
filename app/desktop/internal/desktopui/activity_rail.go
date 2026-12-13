@@ -384,7 +384,7 @@ func (d *viewState) pluginsWorkspace(k desktopkit.Kit) workspaceView {
 					d.pluginsMarketplaceWorkspace(k)
 					return
 				}
-				k.SettingsContent(desktopkit.SettingsContentProps{Label: title}, func() {
+				k.SettingsContent(desktopkit.SettingsContentProps{FullWidth: true, Label: title}, func() {
 					d.builtinPluginsContent(k)
 				})
 			})

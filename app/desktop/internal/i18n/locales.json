@@ -7209,6 +7209,20 @@
     "ru": "Категории плагинов",
     "de": "Plugin-Kategorien"
   },
+  "发现插件": {
+    "en": "Discover plugins",
+    "ja": "プラグインを探す",
+    "pt-BR": "Descobrir plugins",
+    "ru": "Обзор плагинов",
+    "de": "Plugins entdecken"
+  },
+  "更多插件": {
+    "en": "More plugins",
+    "ja": "その他のプラグイン",
+    "pt-BR": "Mais plugins",
+    "ru": "Другие плагины",
+    "de": "Weitere Plugins"
+  },
   "插件市场": {
     "en": "Marketplace",
     "ja": "マーケット",

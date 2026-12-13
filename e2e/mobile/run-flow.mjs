@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { userFrame } from "@e2e-dev/core/lib/internal/source";
 import { androidExitRecord, checkDevice, failureDeviceStatus, shell } from "./device.mjs";
+import { clipboardFailureCode } from "../../app/expo/e2e/flows/ios-clipboard-fixture.mjs";
 import { repo, sourceIdentity } from "./source.mjs";
 
 const root = import.meta.dirname;
@@ -30,12 +31,6 @@ const reportedActions = new Set([
   "device.openApp", "locator.tap", "screen.scrollUntilVisible", "screen.scrollTo",
   "app.restart", "app.screenshot", "expect.toBeVisible", "expect.toBeChecked",
 ]);
-const fixtureFailures = new Set([
-  "IOS_CLIPBOARD_FIXTURE_DEVICE_CHECK_FAILED", "IOS_CLIPBOARD_FIXTURE_LAUNCH_FAILED",
-  "IOS_CLIPBOARD_FIXTURE_READ_FAILED", "IOS_CLIPBOARD_FIXTURE_SAMPLE_MISMATCH",
-  "IOS_CLIPBOARD_FIXTURE_UNKNOWN_ACTION",
-]);
-
 function safeSource(error, fallback) {
   const frame = userFrame(error?.stack, repo);
   for (const source of [frame, error?.source, fallback]) {
@@ -50,7 +45,7 @@ function safeSource(error, fallback) {
 }
 
 function safeError(error, fallback) {
-  const fixtureCode = fixtureFailures.has(error?.message) ? error.message : undefined;
+  const fixtureCode = clipboardFailureCode(error);
   return {
     code: fixtureCode ?? (codes.has(error?.code) ? error.code : "UNCLASSIFIED"),
     phase: phases.has(error?.phase) ? error.phase : undefined,

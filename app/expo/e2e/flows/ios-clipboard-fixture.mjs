@@ -6,6 +6,16 @@ export const fixture = true;
 export const only = "ios";
 export const title = "ios-clipboard-fixture";
 
+const fixtureFailures = new Set([
+  "IOS_CLIPBOARD_FIXTURE_DEVICE_CHECK_FAILED", "IOS_CLIPBOARD_FIXTURE_LAUNCH_FAILED",
+  "IOS_CLIPBOARD_FIXTURE_READ_FAILED", "IOS_CLIPBOARD_FIXTURE_SAMPLE_MISMATCH",
+  "IOS_CLIPBOARD_FIXTURE_UNKNOWN_ACTION",
+]);
+
+export function clipboardFailureCode(error) {
+  return fixtureFailures.has(error?.message) ? error.message : undefined;
+}
+
 const samples = new Map([
   ["clipboard-fixture-clear", ""],
   ["clipboard-fixture-permission", "Unic Mobile Permission E2E"],
@@ -23,7 +33,13 @@ export async function seedIOSClipboard(deviceId, action) {
   try {
     inspectDevice("ios", deviceId);
   } catch {
-    throw new Error("IOS_CLIPBOARD_FIXTURE_DEVICE_CHECK_FAILED");
+    // A busy host can time out listing booted devices. Recheck the same
+    // simulator once before launch. Never repeat a pasteboard write.
+    try {
+      inspectDevice("ios", deviceId);
+    } catch {
+      throw new Error("IOS_CLIPBOARD_FIXTURE_DEVICE_CHECK_FAILED");
+    }
   }
   const io = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
   try {

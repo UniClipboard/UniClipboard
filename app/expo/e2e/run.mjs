@@ -19,7 +19,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { seedIOSClipboard } from "./flows/ios-clipboard-fixture.mjs";
+import { clipboardFailureCode, seedIOSClipboard } from "./flows/ios-clipboard-fixture.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const flowRunner = resolve(root, "../../e2e/mobile/run-flow.mjs");
@@ -463,8 +463,8 @@ try {
           }
           try {
             await seedIOSClipboard(options.device, "clipboard-fixture-clear");
-          } catch {
-            throw new SuiteError("iOS live clipboard fixture clear failed");
+          } catch (error) {
+            throw new SuiteError(clipboardFailureCode(error) ?? "iOS live clipboard fixture clear failed");
           }
           await command("xcrun", ["simctl", "launch", options.device, appId], "ios-live-launch");
         }

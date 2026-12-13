@@ -38,16 +38,8 @@ func connectKind(s string) string {
 
 // ---- Unified Surface Palette Helpers (BoardUI Tokens & desktopkit Surfaces) ----
 
-func deviceToolbarBg(k desktopkit.Kit) style.Color {
-	return k.WorkspaceSurface()
-}
-
 func deviceCanvasBg(k desktopkit.Kit) style.Color {
 	return k.Color("background-secondary-default")
-}
-
-func deviceInspectorBg(k desktopkit.Kit) style.Color {
-	return k.WorkspaceSurface()
 }
 
 func deviceCardBg(k desktopkit.Kit) style.Color {

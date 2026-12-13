@@ -204,7 +204,11 @@ notes, `.github/workflows/prepare-ios-appstore-notes.yml` runs
 changelogs and commits since that shipped App Store baseline into plain-text
 `release/changelogs/ios/v<version>.md` and `v<version>.zh.md` files (validated
 against App Store Connect's plain-text and 4,000-character rules) and opens a
-review PR on `ios-appstore/v<version>`. Once merged,
+review PR on `ios-appstore/v<version>`. Codex uses the repository variable
+`CODEX_MODEL` when set and defaults to `gpt-6-luna`. The `validate_only`
+dispatch input runs the same generation and validation and uploads the final
+bundle for inspection. The branch push and PR creation run only in the default
+mode. Once the notes PR is merged,
 `.github/workflows/submit-ios-appstore.yml` runs
 `tools/release/ios_appstore_submit.py` to create or reuse the iOS
 `appStoreVersions` record, attach the target TestFlight build, upload and

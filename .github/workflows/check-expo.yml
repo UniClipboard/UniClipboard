@@ -324,4 +324,6 @@ jobs:
             app/expo/e2e/results/**/receipt.json
             app/expo/e2e/results/**/junit.xml
             app/expo/e2e/results/**/report.json
+            app/expo/e2e/results/**/trace.md
+            app/expo/e2e/results/**/video.mp4
             app/expo/e2e/results/**/results/**/*.png

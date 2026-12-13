@@ -83,7 +83,9 @@ The same flow can record its attempt with `--record-video`. The runner saves
 the local MP4 beside the flow receipt on both passing and failing attempts when
 the driver produces a complete recording. A successful test with a missing
 requested video fails evidence collection and keeps the test result in the report.
-The standard CI workflow keeps video off.
+CI automatically keeps failed-attempt video for opted-in synthetic flows.
+A passing run discards its recording unless you requested it explicitly.
+The runner checks the MP4 header, size and hash before publishing it.
 
 Use [the suite controller](../../app/expo/e2e/README.md#builds-and-suites) to
 install a known demo artifact and capture feature evidence. If the matching build
@@ -97,8 +99,8 @@ node e2e/mobile/run-flow.mjs --platform ios --device "$UDID" \
 The driver records the whole simulator or emulator screen. Use disposable
 devices and synthetic data. An Expo flow can opt in with
 `export const recordVideo = true` after confirming that its whole attempt is
-safe to share. The navigation, search, selection, account and iOS transfer demo
-flows opt in. Pairing and Relay setup with secrets and v1 passphrase entry
+safe to share. First-run setup, navigation, search, selection, account and the iOS transfer demo
+opt in. Pairing and Relay setup with secrets and v1 passphrase entry
 cannot opt in. Review the recorded frames before attaching the video to a PR.
 
 Reports keep statuses, durations, an allowlist of error codes, known phases and
@@ -111,3 +113,35 @@ The runner requires a fresh output directory and checks every expected case.
 Keep first failures and inspect the failed stage before rerunning. Use the
 controller for fixtures that need a second process or specific launch options.
 Never include pairing tickets, raw hierarchies or clipboard contents in logs.
+
+## Diagnose a failed flow
+
+Read the flow's `report.json` and `trace.md` first. Preparation timings cover
+boot, the iOS runner and opening the app when the driver reports them.
+Steps include elapsed time, assertion read counts, polling time and accessible
+node counts when available. Zero reads means the poll recorded no samples.
+An absent count means that the driver supplied no measurement. A failed
+first-run visibility check also probes the screen tree without printing it.
+Each run-level error has its own JUnit case, separate from test failures.
+The controller collects screenshots and video before validating the JUnit count.
+
+The wrapper enables failure traces outside private and v1 flows. It publishes
+a typed summary and discards the raw trace, step arguments and UI text.
+Use the CLI directly on a fresh disposable simulator for private inspection.
+Only use the following example with an installed, unconfigured test shell,
+an empty pasteboard and no real accounts or secrets. Keep raw output local.
+
+```sh
+cd e2e/mobile
+export E2E_PLATFORM=ios E2E_DEVICE="$UDID" E2E_TELEMETRY_DISABLED=1
+export UNIC_FLOW="$(realpath ../../app/expo/e2e/flows/live-setup.mjs)"
+mkdir -p results
+export UNIC_OUTPUT="$(mktemp -d "$PWD/results/step-XXXXXX")"
+node_modules/.bin/e2e run --step --trace on --video retain-on-failure
+```
+
+At the interactive prompt, use `s` to inspect the current screen.
+Without a terminal use `node_modules/.bin/e2e run --step next` and then
+`node_modules/.bin/e2e run --step rest` from the same directory.
+Use `--step stop` to end a paused run. After it exits, use the MCP session
+probe above to observe the installed shell. CI never waits for a human.

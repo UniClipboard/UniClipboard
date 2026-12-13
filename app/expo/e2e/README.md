@@ -84,8 +84,7 @@ node e2e/run.mjs --platform android --device emulator-5554 --app /path/to/demo.a
 
 Use `--platform ios`, a simulator ID and a demo `.app` to run the same flow on iOS.
 Select `shell`, `search` or `selection` within the shell suite. The account and
-iOS transfer demo suites each run one feature flow. Omit `--record-video` for a
-screenshot-only run. The assertions and screenshots run in either mode.
+iOS transfer demo suites each run one feature flow. Omit `--record-video` to keep video only on failure for opted-in flows. The assertions and screenshots run in either mode.
 With recording enabled, each flow also writes `video.mp4` and records its relative
 path and SHA-256 in the flow receipt. Use media from the affected platforms in the
 [PR visual evidence workflow](../../../.agents/rules/pre-pr-mobile-ui-evidence.md).
@@ -171,7 +170,7 @@ CI runs the mobile preflight once per workflow. Pull requests that change Expo,
 the shared mobile runner or this workflow run the Android demo `shell` suite.
 Matching pushes to `main`, scheduled runs and manual runs also execute the
 Engine-enabled `native` suite on iOS and Android. CI uploads receipts, sanitized
-JSON and JUnit reports, and selected PNGs even on failure. Preserve the first
+JSON and JUnit reports, selected PNGs, sanitized failure traces and validated failure videos from opted-in synthetic flows. See [failure diagnostics](../../../e2e/mobile/README.md#diagnose-a-failed-flow). Preserve the first
 failure before repeating a run with the same artifact and test source.
 Bundle checks alone leave native UI acceptance at `NOT RUN`.
 

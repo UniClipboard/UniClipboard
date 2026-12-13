@@ -19,7 +19,10 @@ export default {
   tests: [UNIC_FLOW ? "./flow.e2e.mjs" : "./v1-migration.e2e.mjs"],
   targets: [{
     name: platform,
-    engine: mobile({ platform, device: selected, session: "unic-" + createHash("sha256").update(device).digest("hex").slice(0, 16) }),
+    engine: mobile({
+      platform, device: selected, videoTouches: false,
+      session: "unic-" + createHash("sha256").update(device).digest("hex").slice(0, 16),
+    }),
     app: { bundleId: process.env.UNIC_FIXTURE === "1" ? clipboard : shell },
   }],
   secrets: UNIC_FLOW ? {
@@ -38,6 +41,7 @@ export default {
   // Foregrounding the iOS shell on a cold simulator can exceed 20 seconds.
   actionTimeout: liveIOS ? 60_000 : 20_000,
   assertionTimeout: 10_000,
+  // run-flow.mjs selects recording modes after checking the flow and its secrets.
   trace: "off",
   video: "off",
   reporters: ["list", "junit", "markdown"],

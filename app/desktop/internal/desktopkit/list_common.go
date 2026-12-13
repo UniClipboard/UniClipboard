@@ -98,6 +98,13 @@ func (s *ListState) Selection() []string {
 	return append(out, rest...)
 }
 
+// MenuOpen reports whether the list's context menu is currently open and
+// subscribes the current reactive computation to open/close transitions.
+func (s *ListState) MenuOpen() bool {
+	s.init()
+	return s.menuOpen.Get()
+}
+
 // Hovered returns the item under the pointer in the current layout.
 func (s *ListState) Hovered(grid bool) string {
 	if grid {
@@ -308,9 +315,12 @@ func (s *ListState) observeList(el ui.Element, scroll func(int, style.Alignment,
 	}
 	ui.Watch(func() viewport {
 		return viewport{size.Get(), s.scroll.Y(), s.scroll.MaxY()}
-	}, func(v, _ viewport) {
+	}, func(v, prev viewport) {
 		if mount != s.mountRevision || v.size.Width <= 0 || v.size.Height <= 0 {
 			return
+		}
+		if v.y != prev.y && s.menuOpen != nil && s.menuOpen.Peek() {
+			s.menuOpen.Set(false)
 		}
 		first, last := visible()
 		// A newly mounted virtual collection has no measured rows yet.
@@ -762,6 +772,12 @@ func (k Kit) AttachContextMenu(e ui.Element, items func() []MenuEntry, choose fu
 func (k Kit) listContextMenu(e ui.Element, s *ListState, items func(ids []string) []MenuEntry, hovered func() string) {
 	if items == nil {
 		return
+	}
+	// A fresh ui.ContextMenuBase starts with a zeroed anchor rect (0, 0).
+	// Clear any stale open flag from a prior mount so rebuilding the list never
+	// teleports the popup to the window origin.
+	if s.menuOpen.Peek() {
+		s.menuOpen.Set(false)
 	}
 	menu := ui.ContextMenuBase(e, s.menuOpen)
 	menu.Popup(func(panel ui.Element) {

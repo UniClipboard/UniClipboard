@@ -50,6 +50,9 @@ PLACEHOLDER_MARKERS = (
 )
 MAX_NOTE_CHARS = 4000
 MAX_FDROID_NOTE_CHARS = 500
+# Leave room for the template and encoding overhead in the action's prompt input.
+MAX_PROMPT_HISTORY_BYTES = 64000
+CHANGELOG_LOCALES = ("en-US", "zh-Hans")
 
 
 def parse_version(raw):
@@ -767,6 +770,32 @@ def cmd_validate_changelog(args):
     validate_changelogs(args.repo_root, args.platform, version, build_number)
 
 
+def cmd_write_changelog(args):
+    notes = json.load(sys.stdin)
+    if (
+        not isinstance(notes, dict)
+        or set(notes) != set(CHANGELOG_LOCALES)
+        or not all(isinstance(body, str) for body in notes.values())
+    ):
+        raise ValueError("changelog output must contain en-US and zh-Hans text bodies")
+
+    version = parse_version(args.version)
+    build_number = int(args.build_number)
+    heading = f"## v{version}-build.{build_number} ({args.platform}) - {args.date}"
+    files = {}
+    paths = changelog_paths(args.platform, version, build_number)
+    for locale, relative in zip(CHANGELOG_LOCALES, paths, strict=True):
+        path = Path(args.repo_root) / relative
+        body = notes[locale].replace("\r\n", "\n").replace("\r", "\n").strip()
+        text = f"{heading}\n\n{body}\n"
+        body = changelog_body(text, path, version, build_number, args.platform)
+        validate_note_size(args.platform, body, path)
+        files[path] = text
+
+    for path, text in files.items():
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+
 def fdroid_note(body, path):
     lines = [line.strip() for line in body.splitlines()]
     lines = [line for line in lines if line and not line.startswith("#")]
@@ -816,7 +845,6 @@ def cmd_render_prompt(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
     template = Path(args.template).read_text(encoding="utf-8")
-    en_rel, zh_rel = changelog_paths(args.platform, version, build_number)
     release_date = args.date or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     scope_hints = {
         "desktop": "Desktop app (macOS/Windows/Linux GUI, Quick Panel, tray, updater, sync UX, and bundled CLI/service behavior noticeable to desktop users).",
@@ -836,12 +864,19 @@ def cmd_render_prompt(args):
         "{{PREVIOUS_VERSION}}": args.previous_version,
         "{{RANGE_EXPRESSION}}": args.range_expression,
         "{{RELEASE_DATE}}": release_date,
-        "{{CHANGELOG_EN}}": en_rel.as_posix(),
-        "{{CHANGELOG_ZH}}": zh_rel.as_posix(),
     }
     rendered = template
     for token, value in replacements.items():
         rendered = rendered.replace(token, value)
+
+    history = subprocess.check_output(
+        ["git", "log", "--format=%h %s", "--end-of-options", args.range_expression, "--"],
+        cwd=args.repo_root,
+    )
+    if len(history) > MAX_PROMPT_HISTORY_BYTES:
+        history = history[:MAX_PROMPT_HISTORY_BYTES].rpartition(b"\n")[0]
+        rendered += "\nOnly the newest commit summaries fit below. Use the full comparison range if needed.\n"
+    rendered += "\n## Commit summaries\n\n" + history.decode("utf-8", errors="replace")
 
     if args.output:
         Path(args.output).write_text(rendered, encoding="utf-8")
@@ -991,6 +1026,13 @@ def main():
     p.add_argument("--build-number", required=True)
     p.add_argument("--repo-root", default=str(ROOT))
 
+    p = sub.add_parser("write-changelog")
+    p.add_argument("--platform", choices=CHANGELOG_PLATFORMS, required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--build-number", required=True)
+    p.add_argument("--date", required=True)
+    p.add_argument("--repo-root", default=str(ROOT))
+
     p = sub.add_parser("write-fdroid-changelog")
     p.add_argument("--version", required=True)
     p.add_argument("--build-number", required=True)
@@ -1005,6 +1047,7 @@ def main():
     p.add_argument("--previous-tag", required=True)
     p.add_argument("--previous-version", required=True)
     p.add_argument("--range-expression", required=True)
+    p.add_argument("--repo-root", default=str(ROOT))
     p.add_argument("--date", default="")
     p.add_argument("--output", default="")
     p.add_argument("--github-output", default="")
@@ -1023,6 +1066,7 @@ def main():
         "bump": cmd_bump,
         "init-changelog": cmd_init_changelog,
         "validate-changelog": cmd_validate_changelog,
+        "write-changelog": cmd_write_changelog,
         "write-fdroid-changelog": cmd_write_fdroid_changelog,
         "render-prompt": cmd_render_prompt,
         "parse-branch": cmd_parse_branch,

@@ -57,6 +57,11 @@ MAINTENANCE_CHANGELOG = {
     "en-US": "### Fixes\n\n- General stability improvements.",
     "zh-Hans": "### 修复\n\n- 提升了整体稳定性。",
 }
+MERGE_PR_RE = re.compile(r"^Merge pull request #([1-9][0-9]*) from ")
+SQUASH_PR_RE = re.compile(r" \(#([1-9][0-9]*)\)$")
+CHANGELOG_SOURCE_RE = re.compile(r"[ \t]+\(commit ([^()\s]+)\)[ \t]*$")
+GENERATED_PR_SUFFIX_RE = re.compile(r"[ \t]*\(#[0-9]+\)")
+GENERATED_PR_REF_RE = re.compile(r"(?<!\w)#[0-9]+\b|github\.com/[^/\s]+/[^/\s]+/pull/[0-9]+", re.I)
 
 
 def parse_version(raw):
@@ -789,19 +794,84 @@ def cmd_write_changelog(args):
 
     version = parse_version(args.version)
     build_number = int(args.build_number)
+    root = Path(args.repo_root)
     heading = f"## v{version}-build.{build_number} ({args.platform}) - {args.date}"
+    pull_requests = changelog_pull_requests(root, args.previous_tag)
     files = {}
     paths = changelog_paths(args.platform, version, build_number)
     for locale, relative in zip(CHANGELOG_LOCALES, paths, strict=True):
-        path = Path(args.repo_root) / relative
+        path = root / relative
         body = notes[locale].replace("\r\n", "\n").replace("\r", "\n").strip()
         text = f"{heading}\n\n{body}\n"
-        body = changelog_body(text, path, version, build_number, args.platform)
-        validate_note_size(args.platform, body, path)
-        files[path] = text
+        files[path] = finalized_changelog(text, path, version, build_number, args.platform, pull_requests)
 
     for path, text in files.items():
         path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def changelog_pull_requests(root, previous_tag):
+    baseline = run_git(
+        ["rev-parse", "--verify", "--end-of-options", f"{previous_tag}^{{commit}}"], cwd=root,
+    )
+    mainline = run_git(
+        ["log", "--first-parent", "--format=%H %P%x09%s", f"{baseline}..HEAD", "--"], cwd=root,
+    )
+    pull_requests = {}
+    for line in mainline.splitlines():
+        history, _, subject = line.partition("\t")
+        commit, *parents = history.split()
+        merge = MERGE_PR_RE.match(subject)
+        squash = SQUASH_PR_RE.search(subject)
+        if len(parents) == 2 and merge:
+            # Only commits introduced by this merge and still in the release
+            # range inherit its PR. Adjacent log entries convey no ownership.
+            introduced = run_git(
+                ["rev-list", commit, f"^{parents[0]}", f"^{baseline}", "--"], cwd=root,
+            )
+            pull_requests.update(dict.fromkeys(introduced.splitlines(), merge[1]))
+        elif len(parents) == 1 and squash:
+            pull_requests[commit] = squash[1]
+    return pull_requests
+
+
+def attribute_changelog(body, pull_requests, path):
+    lines = []
+    for line in body.splitlines():
+        line = GENERATED_PR_SUFFIX_RE.sub("", line)
+        if GENERATED_PR_REF_RE.search(line):
+            raise ValueError(f"changelog file {path} contains a direct PR reference")
+        source = CHANGELOG_SOURCE_RE.search(line)
+        if source:
+            line = line[:source.start()]
+            pull_request = pull_requests.get(source[1])
+            if pull_request and line.startswith("- "):
+                line += f" (#{pull_request})"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def finalized_changelog(content, path, version, build_number, platform, pull_requests):
+    body = changelog_body(content, path, version, build_number, platform)
+    body = attribute_changelog(body, pull_requests, path)
+    finalized = f"{content.splitlines()[0]}\n\n{body}\n"
+    changelog_body(finalized, path, version, build_number, platform)
+    validate_note_size(platform, body, path)
+    return finalized
+
+
+def cmd_finalize_changelog(args):
+    version = parse_version(args.version)
+    build_number = int(args.build_number)
+    root = Path(args.repo_root)
+    pull_requests = changelog_pull_requests(root, args.previous_tag)
+    pending = []
+    for relative in changelog_paths(args.platform, version, build_number):
+        path = root / relative
+        content = path.read_text(encoding="utf-8")
+        finalized = finalized_changelog(content, path, version, build_number, args.platform, pull_requests)
+        pending.append((path, finalized))
+    for path, finalized in pending:
+        path.write_text(finalized, encoding="utf-8", newline="\n")
 
 
 def fdroid_note(body, path):
@@ -890,7 +960,7 @@ def cmd_render_prompt(args):
         rendered = rendered.replace(token, value)
 
     history = subprocess.check_output(
-        ["git", "log", "--format=%h %s", "--name-only", "--end-of-options", args.range_expression, "--"],
+        ["git", "log", "--format=%H %s", "--name-only", "--end-of-options", args.range_expression, "--"],
         cwd=args.repo_root,
     )
     if len(history) > MAX_PROMPT_HISTORY_BYTES:
@@ -1051,6 +1121,14 @@ def main():
     p.add_argument("--version", required=True)
     p.add_argument("--build-number", required=True)
     p.add_argument("--date", required=True)
+    p.add_argument("--previous-tag", required=True)
+    p.add_argument("--repo-root", default=str(ROOT))
+
+    p = sub.add_parser("finalize-changelog")
+    p.add_argument("--platform", choices=CHANGELOG_PLATFORMS, required=True)
+    p.add_argument("--version", required=True)
+    p.add_argument("--build-number", required=True)
+    p.add_argument("--previous-tag", required=True)
     p.add_argument("--repo-root", default=str(ROOT))
 
     p = sub.add_parser("write-fdroid-changelog")
@@ -1087,6 +1165,7 @@ def main():
         "init-changelog": cmd_init_changelog,
         "validate-changelog": cmd_validate_changelog,
         "write-changelog": cmd_write_changelog,
+        "finalize-changelog": cmd_finalize_changelog,
         "write-fdroid-changelog": cmd_write_fdroid_changelog,
         "render-prompt": cmd_render_prompt,
         "parse-branch": cmd_parse_branch,

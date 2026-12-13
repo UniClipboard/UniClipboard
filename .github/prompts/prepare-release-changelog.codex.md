@@ -28,7 +28,7 @@ Generate the end-user changelog for Unic {{PLATFORM}} {{IDENTITY}} ({{CHANNEL}})
 
 - Keep only `### Features` and `### Fixes` (plus `### Breaking Changes` only if there is a verified user-facing breaking change). Omit empty sections.
 - Every bullet must describe something a normal user can notice, in one clear sentence of plain language.
-- Append the PR number at the end of each bullet when present in commit subjects, e.g. `(#2413)`.
+- End each sourced bullet with ` (commit <full SHA>)` in both languages. Use the same source commit for the same change. The release tool resolves the PR from that commit. Omit PR numbers and links from the draft.
 - Merge multiple commits from one PR into a single user-facing bullet per section.
 - Do not mention internal tooling, observability, logging, refactors, CI, tests, dependencies, architecture work, or naming cleanup unless directly user-visible.
 - Avoid implementation terms such as protocol names, internal module names, algorithm names, framework internals, or state-management details.

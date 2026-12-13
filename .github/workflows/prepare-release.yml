@@ -297,6 +297,7 @@ jobs:
         env:
           GENERATED_CHANGELOG: ${{ steps.render-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
           CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
@@ -308,7 +309,8 @@ jobs:
             --platform "$CHANGELOG_PLATFORM" \
             --version "$VERSION" \
             --build-number "$BUILD_NUMBER" \
-            --date "$RELEASE_DATE"
+            --date "$RELEASE_DATE" \
+            --previous-tag "$PREVIOUS_TAG"
 
       - name: Generate F-Droid changelogs
         if: needs.prepare.outputs.channel == 'stable' && (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'mobile')
@@ -433,6 +435,7 @@ jobs:
       - name: Validate iOS changelog output
         env:
           GENERATED_CHANGELOG: ${{ steps.render-ios-prompt.outputs.maintenance || steps.generate.outputs.final-message }}
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
@@ -444,7 +447,8 @@ jobs:
             --platform ios \
             --version "$VERSION" \
             --build-number "$BUILD_NUMBER" \
-            --date "$RELEASE_DATE"
+            --date "$RELEASE_DATE" \
+            --previous-tag "$PREVIOUS_TAG"
 
       - name: Commit changelog changes
         if: env.CODEX_API_KEY != ''

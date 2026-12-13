@@ -814,6 +814,26 @@ def validate_and_extract(repo_root: Path, version: str) -> dict[str, str]:
     return extracted
 
 
+def write_appstore_synthesis(repo_root: Path, version: str, release_date: str, notes: object) -> None:
+    if (
+        not isinstance(notes, dict)
+        or set(notes) != set(APPSTORE_LOCALES)
+        or not all(isinstance(body, str) for body in notes.values())
+    ):
+        raise ValueError("App Store synthesis must contain en-US and zh-Hans text bodies")
+
+    header = expected_heading(version, release_date)
+    files = {}
+    for locale, rel in zip(APPSTORE_LOCALES, appstore_changelog_paths(version), strict=True):
+        path = repo_root / rel
+        text = f"{header}\n\n{notes[locale].strip()}\n"
+        extract_appstore_body(text, path, version)
+        files[path] = text
+
+    for path, text in files.items():
+        path.write_text(text, encoding="utf-8")
+
+
 def write_github_outputs(path: Path, mapping: dict[str, str]) -> None:
     with path.open("a", encoding="utf-8") as handle:
         for key, value in mapping.items():
@@ -858,6 +878,11 @@ def main() -> None:
     p_prompt.add_argument("--repo-root", type=Path, default=ROOT)
     p_prompt.add_argument("--template", type=Path, default=PROMPT_TEMPLATE)
     p_prompt.add_argument("--github-output", type=Path, default=None)
+
+    p_write = sub.add_parser("write-synthesis", help="Write the two localized note bodies from JSON on stdin")
+    p_write.add_argument("--version", required=True)
+    p_write.add_argument("--date", required=True)
+    p_write.add_argument("--repo-root", type=Path, default=ROOT)
 
     for cmd_name in ("validate", "extract"):
         p_val = sub.add_parser(cmd_name)
@@ -924,6 +949,12 @@ def main() -> None:
             write_github_outputs(args.github_output, {"prompt": prompt})
         else:
             print(prompt)
+    elif args.command == "write-synthesis":
+        version = normalize_version(args.version, args.repo_root)
+        try:
+            write_appstore_synthesis(args.repo_root, version, args.date, json.load(sys.stdin))
+        except ValueError as error:
+            parser.error(str(error))
     elif args.command == "validate":
         version = normalize_version(args.version, args.repo_root)
         extracted = validate_and_extract(args.repo_root, version)

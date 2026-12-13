@@ -1634,7 +1634,7 @@ func persistedOperationForEntry(v *entry) (engine.Operation, bool) {
 	}, true
 }
 
-func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer bool) {
+func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer bool, open *ui.Signal[bool]) {
 	revision := d.viewRevision()
 	props := ui.NewMemoFunc(func() desktopkit.DeliveryCardProps {
 		revision.Get()
@@ -1642,7 +1642,7 @@ func (d *viewState) renderDeliverySection(k desktopkit.Kit, v *entry, inDrawer b
 	}, nil)
 	ui.Column().Style(style.Gap(6)).Children(func() {
 		k.DeliveryCard(desktopkit.DeliveryCardProps{
-			Read: props.Get, Compact: inDrawer, InDrawer: inDrawer,
+			Read: props.Get, Compact: inDrawer, InDrawer: inDrawer, Open: open,
 			ExpandLabel: d.tr("明细"), CollapseLabel: d.tr("收起"),
 		}).Key("card")
 	})

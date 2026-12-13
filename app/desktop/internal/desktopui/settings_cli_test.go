@@ -109,10 +109,16 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 					time.Sleep(time.Millisecond)
 				}
 			}
-			drain := func() {
+			waitForCLIUpdate := func() {
 				t.Helper()
-				wait(func() bool { return len(d.live.results) > 0 })
-				view.Frame()
+				// The worker queues a result before posting the UI wake. Wait
+				// until a frame has applied the CLI operation's result.
+				wait(func() bool {
+					if view.FrameRequested() {
+						view.Frame()
+					}
+					return !d.cli.loading && !d.cli.mutating
+				})
 			}
 			button := func(name string) ui.AccessInfo {
 				t.Helper()
@@ -144,7 +150,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 
 			wait(func() bool { return readCalls.Load() == 1 })
 			readGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("未安装")) {
 				t.Fatalf("expected not-installed pill, got %v", view.Texts())
 			}
@@ -184,7 +190,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			}
 
 			installGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin", Installed: true, Complete: true}}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("已安装")) {
 				t.Fatalf("expected installed pill after install, got %v", view.Texts())
 			}
@@ -196,7 +202,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			clickButton(refreshName)
 			wait(func() bool { return readCalls.Load() == 2 })
 			readGate <- reply{err: errors.New("temporary read failure")}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("已安装")) || !view.HasText(d.tr("命令行状态读取失败，请重试。")) {
 				t.Fatalf("failed refresh did not retain status or show toast: %v", view.Texts())
 			}
@@ -210,7 +216,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 				t.Fatalf("remove button flashed disabled=%v busy=%v below 120ms", node.Disabled, node.Busy)
 			}
 			removeGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("未安装")) {
 				t.Fatalf("expected not-installed pill after remove, got %v", view.Texts())
 			}
@@ -219,7 +225,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			clickButton(installName)
 			wait(func() bool { return installCalls.Load() == 2 })
 			installGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}, err: errors.New("permission denied")}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("无法写入用户命令行目录或 PATH，请检查目录权限后重试，或改用 npm 全局安装：")) {
 				t.Fatalf("expected persistent write failure guidance, got %v", view.Texts())
 			}
@@ -234,7 +240,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 				status: cliinstall.Status{Bin: "/tmp/user/.local/bin", Installed: true},
 				err:    &cliinstall.Problem{Kind: cliinstall.ErrMissingBundle, Detail: "/app/unic"},
 			}
-			drain()
+			waitForCLIUpdate()
 			if !button(installName).Disabled {
 				t.Fatal("install button must be disabled when bundle is missing")
 			}
@@ -244,7 +250,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			clickButton(removeName)
 			wait(func() bool { return removeCalls.Load() == 2 })
 			removeGate <- reply{status: cliinstall.Status{Bin: "/tmp/user/.local/bin"}}
-			drain()
+			waitForCLIUpdate()
 
 			// 7. Conflict displays conflicting path.
 			clickButton(refreshName)
@@ -253,7 +259,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 				status: cliinstall.Status{Bin: "/tmp/user/.local/bin"},
 				err:    &cliinstall.Problem{Kind: cliinstall.ErrConflict, Detail: "/usr/local/bin/unic"},
 			}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("检测到命令冲突")) {
 				t.Fatalf("expected conflict pill, got %v", view.Texts())
 			}
@@ -265,7 +271,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			clickButton(refreshName)
 			wait(func() bool { return readCalls.Load() == 5 })
 			readGate <- reply{err: &cliinstall.Problem{Kind: cliinstall.ErrManagedPackage, Detail: "Flatpak"}}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("不支持自动安装")) || !button(installName).Disabled {
 				t.Fatalf("expected disabled install for Flatpak: texts=%v", view.Texts())
 			}
@@ -287,7 +293,7 @@ func TestCLIInstallSettingsStabilityAndStates(t *testing.T) {
 			clickButton(refreshName)
 			wait(func() bool { return readCalls.Load() == 6 })
 			readGate <- reply{err: &cliinstall.Problem{Kind: cliinstall.ErrManagedPackage, Detail: "macOS"}}
-			drain()
+			waitForCLIUpdate()
 			if !view.HasText(d.tr("需移至应用程序")) || !button(installName).Disabled {
 				t.Fatalf("expected macOS Applications prompt and disabled install: %v", view.Texts())
 			}

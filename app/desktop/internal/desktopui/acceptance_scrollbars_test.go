@@ -60,6 +60,9 @@ func scenarioUnifiedScrollbars(t *testing.T) {
 					}
 					tt := ui.NewTesterWith(func() { d.view() }, 1100, float32(height), ui.TesterOptions{Dark: theme == "dark"})
 					waitFixtureView(t, tt, func() bool { return !d.live.detailBusy && strings.HasPrefix(d.current().text, "长文本预览") })
+					// History preview completions can replace the scroll container
+					// after the selected entry is ready. Take bounds from the settled view.
+					waitFixtureHistoryPreviews(t, tt, d)
 					proof.Capture(t, tt)
 					var box, parentBox ui.Rect
 					if area == "history" || area == "grid" {

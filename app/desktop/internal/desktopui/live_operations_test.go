@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +125,7 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 		k.Apply()
 		ui.Row().Children(func() {
 			d.sidebarTransferCenter(k, false)
-			d.renderDeliverySection(k, detailEntry, false)
+			d.renderDeliverySection(k, detailEntry, false, nil)
 		})
 	}, 900, 600)
 	tester.Frame()
@@ -164,6 +165,51 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("对端已接收") {
 		t.Fatalf("expected MacBook Pro receipt confirmation label after remote_received, texts=%v", tester.Texts())
+	}
+}
+
+func TestHistoryDeliveryDisclosureSurvivesDetailRefresh(t *testing.T) {
+	for _, layout := range []string{"list", "grid"} {
+		t.Run(layout, func(t *testing.T) {
+			d := newFixtureDesktop(t, "history", "light")
+			d.entries = []entry{{id: "first", text: "First"}, {id: "second", text: "Second"}}
+			for _, item := range d.entries {
+				d.live.opsByHistory[item.id] = engine.Operation{Targets: []engine.TargetStatus{{
+					TargetKind: engine.TargetDevice, TargetID: "windows", State: engine.TargetFailed,
+				}}}
+			}
+			d.selectEntry("first")
+			k := desktopkit.Kit{}
+			tt := ui.NewTesterWith(func() {
+				k.Apply()
+				if layout == "grid" {
+					d.gridDetailDrawer(k, d.entries)
+				} else {
+					d.detail(k)
+				}
+			}, 900, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			defer tt.Close()
+			const summary = "已送达 0/1 台设备"
+			if err := tt.Click(summary); err != nil {
+				t.Fatal(err)
+			}
+			// History reconciliation can replace the entry while the selection stays.
+			d.entries = slices.Clone(d.entries)
+			d.publishView()
+			tt.Frame()
+			if header, ok := tt.AccessByRole(ui.RoleButton, summary); !ok || !header.Expanded {
+				t.Fatal("history refresh collapsed the selected entry's delivery details")
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, "重试 "+d.deviceByID("windows").name); !ok {
+				t.Fatal("history refresh removed the revealed Retry button")
+			}
+			d.selectEntry("second")
+			d.publishView()
+			tt.Frame()
+			if header, ok := tt.AccessByRole(ui.RoleButton, summary); !ok || header.Expanded {
+				t.Fatal("newly selected history entry did not start collapsed")
+			}
+		})
 	}
 }
 
@@ -410,7 +456,7 @@ func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T
 	k := desktopkit.Kit{}
 	tester := ui.NewTester(func() {
 		k.Apply()
-		d.renderDeliverySection(k, v, false)
+		d.renderDeliverySection(k, v, false, nil)
 	}, 720, 480)
 	tester.Frame()
 	if !tester.HasText("已送达 2/2 台设备") {

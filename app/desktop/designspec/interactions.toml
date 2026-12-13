@@ -97,3 +97,23 @@ action = "devices_peer_update_notice"
 zero_height_shift = true
 zero_downstream_shift = true
 forbid_conditional_height_row = true
+
+[[popup_interactions]]
+id = "SPEC-STAB-HISTORY-LIST-CONTEXT-MENU-SCROLL"
+scene = "history"
+action = "history_list_context_menu_scroll"
+popup_role = "menu"
+dismiss_on_scroll = true
+forbid_origin_teleport = true
+zero_pixel_diff_outside = true
+test_rebuild_stability = true
+
+[[popup_interactions]]
+id = "SPEC-STAB-HISTORY-GRID-CONTEXT-MENU-SCROLL"
+scene = "history:grid"
+action = "history_grid_context_menu_scroll"
+popup_role = "menu"
+dismiss_on_scroll = true
+forbid_origin_teleport = true
+zero_pixel_diff_outside = true
+test_rebuild_stability = true

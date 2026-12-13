@@ -73,6 +73,13 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			PositionShiftTolDIP:        0.5,
 			ForbidConditionalRowGrowth: true,
 		},
+		PopupStability: PopupStabilitySpec{
+			Enabled:                    true,
+			DismissOnScroll:            true,
+			ForbidOriginTeleport:       true,
+			OriginTeleportThresholdDIP: 16.0,
+			MaxOutsideDiffPixels:       0,
+		},
 	}
 	interactions := InteractionsFile{
 		Version: 1,
@@ -118,6 +125,16 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			ZeroHeightShift:            true,
 			ZeroDownstreamShift:        true,
 			ForbidConditionalHeightRow: true,
+		}},
+		PopupInteractions: []PopupInteractionSpec{{
+			ID:                   "SPEC-STAB-POPUP-DEMO",
+			Scene:                "history",
+			Action:               "history_list_context_menu_scroll",
+			PopupRole:            "menu",
+			DismissOnScroll:      true,
+			ForbidOriginTeleport: true,
+			ZeroPixelDiffOutside: true,
+			TestRebuildStability: true,
 		}},
 	}
 	scenes := ScenesFile{
@@ -1188,6 +1205,206 @@ func TestEvaluateStateHeightStability(t *testing.T) {
 		}
 		if !strings.Contains(formatted, "请在对端检查更新") {
 			t.Fatalf("expected inserted conditional row to be identified, got:\n%s", formatted)
+		}
+	})
+}
+
+func TestPopupStabilityAntiTamper(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*LawsFile, *InteractionsFile)
+	}{
+		{
+			name: "disable_popup_stability",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.PopupStability.Enabled = false
+			},
+		},
+		{
+			name: "disable_dismiss_on_scroll",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.PopupStability.DismissOnScroll = false
+			},
+		},
+		{
+			name: "disable_forbid_origin_teleport",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.PopupStability.ForbidOriginTeleport = false
+			},
+		},
+		{
+			name: "loosen_origin_teleport_threshold",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.PopupStability.OriginTeleportThresholdDIP = 48.0
+			},
+		},
+		{
+			name: "zero_origin_teleport_threshold",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.PopupStability.OriginTeleportThresholdDIP = 0
+			},
+		},
+		{
+			name: "allow_outside_diff_pixels",
+			mutate: func(l *LawsFile, _ *InteractionsFile) {
+				l.PopupStability.MaxOutsideDiffPixels = 5
+			},
+		},
+		{
+			name: "clear_popup_interactions",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions = nil
+			},
+		},
+		{
+			name: "invalid_popup_role",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[0].PopupRole = "button"
+			},
+		},
+		{
+			name: "disable_rebuild_stability",
+			mutate: func(_ *LawsFile, it *InteractionsFile) {
+				it.PopupInteractions[0].TestRebuildStability = false
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			laws, interactions, scenes := validBaseSpec()
+			tc.mutate(&laws, &interactions)
+			_, err := Compile(laws, interactions, scenes)
+			if err == nil || !strings.Contains(err.Error(), "SPEC_TAMPERED") {
+				t.Fatalf("expected SPEC_TAMPERED error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestEvaluatePopupScrollStability(t *testing.T) {
+	laws, interactions, _ := validBaseSpec()
+	contract := interactions.PopupInteractions[0]
+	ctx := EvalContext{
+		Scene:    "history",
+		Theme:    "light",
+		Locale:   "zh-CN",
+		Viewport: Viewport{Name: "default", Width: 600, Height: 400},
+		Scale:    1,
+	}
+	listRect := ui.Rect{X: 200, Y: 50, W: 220, H: 320}
+	anchor := ui.Point{X: 300, Y: 120}
+	menuBounds := ui.Rect{X: 300, Y: 120, W: 140, H: 150}
+
+	bg := color.RGBA{R: 245, G: 246, B: 248, A: 255}
+	menuFill := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+	rowFill := color.RGBA{R: 220, G: 230, B: 245, A: 255}
+
+	makeFrame := func() *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, 600, 400))
+		fillRect(img, image.Rect(0, 0, 600, 400), bg)
+		return img
+	}
+
+	baseline := makeFrame()
+	opened := makeFrame()
+	fillRect(opened, image.Rect(int(menuBounds.X), int(menuBounds.Y), int(menuBounds.X+menuBounds.W), int(menuBounds.Y+menuBounds.H)), menuFill)
+	openedNodes := []ui.AccessInfo{{Role: ui.RoleMenu, Name: "", Bounds: menuBounds}}
+
+	t.Run("clean_scroll_dismiss_and_rebuild_dismiss_passes", func(t *testing.T) {
+		afterScroll := makeFrame()
+		// Pixels inside list viewport changed due to scrolling; chrome outside is untouched.
+		fillRect(afterScroll, image.Rect(210, 80, 390, 120), rowFill)
+		afterRebuild := makeFrame()
+
+		vs := EvaluatePopupScrollStability(PopupScrollStabilityInput{
+			Contract:           contract,
+			Laws:               laws.PopupStability,
+			Context:            ctx,
+			AnchorPoint:        anchor,
+			BaselineImg:        baseline,
+			OpenedImg:          opened,
+			OpenedNodes:        openedNodes,
+			AfterScrollImg:     afterScroll,
+			AfterScrollNodes:   nil,
+			AllowedScrollRects: []ui.Rect{listRect},
+			AfterRebuildImg:    afterRebuild,
+			AfterRebuildNodes:  nil,
+		})
+		if len(vs) != 0 {
+			t.Fatalf("expected 0 violations, got:\n%s", FormatViolations(vs))
+		}
+	})
+
+	t.Run("origin_teleport_on_scroll_fails_both_geometry_and_pixel_gates", func(t *testing.T) {
+		afterScroll := makeFrame()
+		// Counterexample: menu teleported to (0, 0) over top-left window chrome.
+		rogue := ui.Rect{X: 0, Y: 0, W: 140, H: 150}
+		fillRect(afterScroll, image.Rect(0, 0, 140, 150), menuFill)
+
+		vs := EvaluatePopupScrollStability(PopupScrollStabilityInput{
+			Contract:           contract,
+			Laws:               laws.PopupStability,
+			Context:            ctx,
+			AnchorPoint:        anchor,
+			BaselineImg:        baseline,
+			OpenedImg:          opened,
+			OpenedNodes:        openedNodes,
+			AfterScrollImg:     afterScroll,
+			AfterScrollNodes:   []ui.AccessInfo{{Role: ui.RoleMenu, Bounds: rogue}},
+			AllowedScrollRects: []ui.Rect{listRect},
+		})
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "SPEC-POPUP-ORIGIN-TELEPORT") {
+			t.Fatalf("expected SPEC-POPUP-ORIGIN-TELEPORT violation, got:\n%s", formatted)
+		}
+		if !strings.Contains(formatted, "SPEC-PIX-POPUP-SCROLL-LEAK") {
+			t.Fatalf("expected SPEC-PIX-POPUP-SCROLL-LEAK violation, got:\n%s", formatted)
+		}
+	})
+
+	t.Run("stale_menu_remaining_after_scroll_fails", func(t *testing.T) {
+		vs := EvaluatePopupScrollStability(PopupScrollStabilityInput{
+			Contract:           contract,
+			Laws:               laws.PopupStability,
+			Context:            ctx,
+			AnchorPoint:        anchor,
+			BaselineImg:        baseline,
+			OpenedImg:          opened,
+			OpenedNodes:        openedNodes,
+			AfterScrollImg:     opened,
+			AfterScrollNodes:   openedNodes,
+			AllowedScrollRects: []ui.Rect{listRect},
+		})
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "SPEC-POPUP-SCROLL-STALE") {
+			t.Fatalf("expected SPEC-POPUP-SCROLL-STALE violation, got:\n%s", formatted)
+		}
+	})
+
+	t.Run("origin_teleport_on_rebuild_fails", func(t *testing.T) {
+		afterScroll := makeFrame()
+		afterRebuild := makeFrame()
+		rogue := ui.Rect{X: 0, Y: 0, W: 140, H: 150}
+		fillRect(afterRebuild, image.Rect(0, 0, 140, 150), menuFill)
+
+		vs := EvaluatePopupScrollStability(PopupScrollStabilityInput{
+			Contract:           contract,
+			Laws:               laws.PopupStability,
+			Context:            ctx,
+			AnchorPoint:        anchor,
+			BaselineImg:        baseline,
+			OpenedImg:          opened,
+			OpenedNodes:        openedNodes,
+			AfterScrollImg:     afterScroll,
+			AfterScrollNodes:   nil,
+			AllowedScrollRects: []ui.Rect{listRect},
+			AfterRebuildImg:    afterRebuild,
+			AfterRebuildNodes:  []ui.AccessInfo{{Role: ui.RoleMenu, Bounds: rogue}},
+		})
+		formatted := FormatViolations(vs)
+		if !strings.Contains(formatted, "SPEC-POPUP-REBUILD-TELEPORT") {
+			t.Fatalf("expected SPEC-POPUP-REBUILD-TELEPORT violation, got:\n%s", formatted)
 		}
 	})
 }

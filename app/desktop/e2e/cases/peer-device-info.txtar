@@ -1,7 +1,7 @@
 # Case: Peer device information presentation
 # Mode: view
 # Purpose: Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views.
-# Steps: Drive the production Desktop binding against isolated real unicd services (including real pairing) and a controlled synthetic /v1 unix-socket service, plus render the independent demo preview across wide and narrow layouts in light and dark themes.
+# Steps: Pair two isolated unicd services and explicitly accept in the Desktop approval dialog. Open device details and pending requests in light and dark views backed by a synthetic /v1 unix-socket service, and render the independent demo at wide and narrow widths.
 # Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, sidebar OS labels, and detail specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
 # Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
 

@@ -1090,3 +1090,207 @@ func runDevicesPeerUpdateStateStability(
 		t.Fatalf("state height stability violations:\n%s", designspec.FormatViolations(vs))
 	}
 }
+
+func TestDesignSpecPopupStability(t *testing.T) {
+	spec := loadDesktopDesignSpec(t)
+	if !spec.Laws.PopupStability.Enabled {
+		t.Fatal("popup_stability law must be enabled")
+	}
+	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
+	matrix := spec.Laws.Matrix
+	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" && len(spec.Laws.FullMatrix.Themes) > 0 {
+		matrix = spec.Laws.FullMatrix
+	}
+
+	for _, contract := range spec.PopupInteractions {
+		for _, theme := range matrix.Themes {
+			for _, scale := range matrix.Scales {
+				for _, locale := range matrix.Locales {
+					for _, vp := range matrix.Viewports {
+						name := fmt.Sprintf("%s/%s/%s/%s/%gx", contract.ID, theme, locale, vp.Name, scale)
+						t.Run(name, func(t *testing.T) {
+							switch contract.Action {
+							case "history_list_context_menu_scroll":
+								runHistoryContextMenuScrollStability(t, spec, contract, "list", theme, locale, vp, scale, shotDir)
+							case "history_grid_context_menu_scroll":
+								runHistoryContextMenuScrollStability(t, spec, contract, "grid", theme, locale, vp, scale, shotDir)
+							default:
+								t.Fatalf("unknown popup stability action %q in %s", contract.Action, contract.ID)
+							}
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+func runHistoryContextMenuScrollStability(
+	t *testing.T,
+	spec *designspec.CompiledSpec,
+	contract designspec.PopupInteractionSpec,
+	layout, theme, locale string,
+	vp designspec.Viewport,
+	scale float32,
+	shotDir string,
+) {
+	t.Helper()
+	newScrollableHistory := func() *viewState {
+		d := newFixtureDesktop(t, "history", theme)
+		setFixtureLanguage(d, locale)
+		d.live.cancel()
+		d.layout = layout
+		// Populate enough entries across two groups so the list/grid is genuinely scrollable.
+		base := d.entries[0]
+		now := time.Now()
+		entries := make([]entry, 0, 24)
+		for i := range 24 {
+			e := base
+			e.id = fmt.Sprintf("scroll-item-%02d", i+1)
+			e.title = fmt.Sprintf("Clipboard item %02d for scroll context menu gate", i+1)
+			e.preview = fmt.Sprintf("Preview excerpt %02d — deterministic scroll test row", i+1)
+			if i < 4 {
+				e.createdAt = now.Add(-time.Duration(i*5) * time.Minute).UnixMilli()
+				e.date = "今天 09:00"
+			} else {
+				e.createdAt = now.Add(-24*time.Hour - time.Duration(i*5)*time.Minute).UnixMilli()
+				e.date = "昨天 18:00"
+			}
+			e.pinned = i == 0
+			entries = append(entries, e)
+		}
+		d.entries = entries
+		d.selected = entries[0].id
+		d.list.Select(entries[0].id)
+		return d
+	}
+
+	d := newScrollableHistory()
+	tt := ui.NewTesterWith(func() { d.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
+		Dark:        theme == "dark",
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	t.Cleanup(tt.Close)
+	if scale != 1 {
+		tt.SetScale(scale)
+	}
+	tt.Frame()
+
+	baselineImg := cloneRGBA(tt.Image())
+	baselineNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+	itemNode, listRect := findHistoryScrollTarget(t, baselineNodes, layout)
+	anchor := itemNode.Bounds.Center()
+
+	// Open context menu on the first history item.
+	tt.RightClickAt(anchor)
+	tt.Advance(200 * time.Millisecond)
+	tt.Frame()
+	openedImg := cloneRGBA(tt.Image())
+	openedNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+
+	// Scroll the list/grid down from an uncovered point inside the list viewport
+	// while the context menu is open, then simulate a real-world scroll prefetch
+	// / contentSerial update that rebuilds historyList.
+	scrollPt := ui.Point{X: listRect.X + 24, Y: listRect.Y + listRect.H - 40}
+	tt.Scroll(scrollPt, 0, 180)
+	tt.Frame()
+	d.live.contentSerial++
+	d.publishView()
+	tt.Frame()
+	afterScrollImg := cloneRGBA(tt.Image())
+	afterScrollNodes := designSpecLayoutBounds(t, tt, tt.AccessAll())
+
+	// Also verify pure background rebuild without scrolling on a fresh instance
+	// so baseline pixels align 1:1 with the un-scrolled frame.
+	d2 := newScrollableHistory()
+	tt2 := ui.NewTesterWith(func() { d2.view() }, float32(vp.Width), float32(vp.Height), ui.TesterOptions{
+		Dark:        theme == "dark",
+		Preferences: ui.Preferences{ReduceMotion: true},
+	})
+	t.Cleanup(tt2.Close)
+	if scale != 1 {
+		tt2.SetScale(scale)
+	}
+	tt2.Frame()
+	tt2.RightClickAt(anchor)
+	tt2.Advance(200 * time.Millisecond)
+	tt2.Frame()
+	d2.live.contentSerial++
+	d2.publishView()
+	tt2.Frame()
+	afterRebuildImg := cloneRGBA(tt2.Image())
+	afterRebuildNodes := designSpecLayoutBounds(t, tt2, tt2.AccessAll())
+
+	evalCtx := designspec.EvalContext{
+		Scene:    contract.Scene,
+		Theme:    theme,
+		Locale:   locale,
+		Viewport: vp,
+		Scale:    scale,
+	}
+	vs := designspec.EvaluatePopupScrollStability(designspec.PopupScrollStabilityInput{
+		Contract:           contract,
+		Laws:               spec.Laws.PopupStability,
+		Context:            evalCtx,
+		AnchorPoint:        anchor,
+		BaselineImg:        baselineImg,
+		OpenedImg:          openedImg,
+		OpenedNodes:        openedNodes,
+		AfterScrollImg:     afterScrollImg,
+		AfterScrollNodes:   afterScrollNodes,
+		AllowedScrollRects: []ui.Rect{listRect},
+		AfterRebuildImg:    afterRebuildImg,
+		AfterRebuildNodes:  afterRebuildNodes,
+	})
+	if shouldSaveDesignSpecShot(shotDir, len(vs) > 0) {
+		outImg := afterScrollImg
+		if len(vs) > 0 {
+			outImg = designspec.AnnotateImage(outImg, vs, scale)
+		}
+		saveDesignSpecShot(t, shotDir, fmt.Sprintf("popup-%s-%s-%s-%s-%gx.png", strings.ToLower(contract.ID), theme, locale, vp.Name, scale), outImg)
+	}
+	if len(vs) > 0 {
+		t.Fatalf("popup scroll/rebuild stability violations:\n%s", designspec.FormatViolations(vs))
+	}
+}
+
+func findHistoryScrollTarget(t *testing.T, nodes []ui.AccessInfo, layout string) (ui.AccessInfo, ui.Rect) {
+	t.Helper()
+	var item ui.AccessInfo
+	foundItem := false
+	for _, n := range nodes {
+		if n.Offscreen || n.Bounds.W <= 1 || n.Bounds.H <= 1 {
+			continue
+		}
+		if strings.Contains(n.Name, "Clipboard item 01") {
+			item = n
+			foundItem = true
+			break
+		}
+	}
+	if !foundItem {
+		t.Fatalf("history %s fixture missing Clipboard item 01", layout)
+	}
+	center := item.Bounds.Center()
+	var container ui.Rect
+	foundContainer := false
+	for _, n := range nodes {
+		if n.Offscreen || n.Bounds.W <= 1 || n.Bounds.H <= 1 {
+			continue
+		}
+		if n.Role != ui.RoleList && n.Role != ui.RoleScroll {
+			continue
+		}
+		if center.X >= n.Bounds.X && center.X <= n.Bounds.X+n.Bounds.W &&
+			center.Y >= n.Bounds.Y && center.Y <= n.Bounds.Y+n.Bounds.H {
+			if !foundContainer || (n.Bounds.W*n.Bounds.H < container.W*container.H) {
+				container = n.Bounds
+				foundContainer = true
+			}
+		}
+	}
+	if !foundContainer {
+		t.Fatalf("history %s fixture missing scroll/list container enclosing item %+v", layout, item.Bounds)
+	}
+	return item, container
+}

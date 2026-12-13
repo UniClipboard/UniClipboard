@@ -878,14 +878,11 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	defer desktop.Close()
 	d := desktop.d
 	d.selectEntry(historyID)
-	deadline := time.Now().Add(20 * time.Second)
-	for d.current() == nil || d.current().id != historyID || len(d.devices) < 2 {
-		if time.Now().After(deadline) {
-			t.Fatal("send cancellation: history did not load")
-		}
+	waitLiveService(ctx, t, "send cancellation: history and detail loaded", func() bool {
 		d.live.poll(d)
-		time.Sleep(10 * time.Millisecond)
-	}
+		return d.current() != nil && d.current().id == historyID && len(d.devices) == 2 &&
+			!d.live.loading && d.live.detailKey == historyID && !d.live.detailBusy
+	})
 	peer := d.devices[1]
 	original := engine.Operation{
 		ID: "previous-send", Kind: engine.OperationSend, HistoryID: engine.HistoryID(historyID),
@@ -896,20 +893,29 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 			{BackendID: engine.BackendTailcat, TargetKind: engine.TargetDevice, TargetID: "验收设备 B", State: engine.TargetSending, Progress: &engine.TransferProgress{BytesSent: 12, TotalBytes: 100}},
 		},
 	}
-	previous := []engine.Operation{original}
-	operations.Store(&previous)
-	d.live.applyOperations(previous)
-	d.theme = "dark"
 	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	defer tt.Close()
 	tt.SetScale(2)
-	tt.Frame()
+	showOperations := func(ops []engine.Operation) {
+		t.Helper()
+		// Let the live reader apply the fixture. A pending read can otherwise
+		// replace a manually injected projection on the next input frame.
+		operations.Store(&ops)
+		d.live.markOperationsDirty()
+		waitLiveService(ctx, t, "send cancellation: operation projected", func() bool {
+			tt.Frame()
+			op, ok := d.live.operationForHistory(historyID)
+			return ok && op.ID == ops[0].ID
+		})
+	}
+	showOperations([]engine.Operation{original})
 	if err := tt.Click("正在传输到 1 台设备"); err != nil {
 		t.Fatal(err)
 	}
 	retryLabel := "重试 " + peer.name
 	retry, ok := tt.AccessByRole(ui.RoleButton, retryLabel)
 	if !ok || retry.Disabled {
-		t.Fatalf("missing enabled Retry button: %+v", retry)
+		t.Fatalf("missing enabled Retry button: present=%t disabled=%t", ok, retry.Disabled)
 	}
 	toolbar, toolbarOK := tt.AccessByRole(ui.RoleMenuButton, "发送到…")
 	card, cardOK := tt.AccessByRole(ui.RoleList, "送达情况")
@@ -958,12 +964,11 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		t.Fatalf("Retry did not spin in place: before=%+v after=%+v", retry, busy)
 	}
 	checkLayout()
-	if err := tt.Click("发送到…"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	tt.ClickAt(toolbar.Bounds.Center())
+	options := boarduiPopupEntries(tt)
 	for _, label := range []string{peer.name, "所有设备"} {
-		if option, ok := tt.AccessByRole(ui.RoleListItem, label); !ok || !option.Disabled {
+		match := slices.IndexFunc(options, func(option ui.AccessInfo) bool { return option.Name == label })
+		if match < 0 || !options[match].Disabled {
 			t.Fatalf("Send To must keep %q visible and unavailable during Retry", label)
 		}
 	}
@@ -986,9 +991,7 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	finishedOriginal.Targets[1].ReceiptStage = engine.ReceiptStageRemoteReceived
 	finishedOriginal.Targets[1].Progress = &engine.TransferProgress{BytesSent: 100, TotalBytes: 100}
 	progress := []engine.Operation{retryOp, finishedOriginal}
-	operations.Store(&progress)
-	d.live.applyOperations(progress)
-	tt.Frame()
+	showOperations(progress)
 	captureHistoryRetryFrame(t, tt, "retry-02-delivery-progress")
 	if _, ok := tt.Find("42%"); !ok {
 		t.Fatal("Retry did not hand off to the existing progress row")
@@ -1027,13 +1030,10 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	case <-time.After(5 * time.Second):
 		t.Fatal("admitted submission was not cancelled")
 	}
-	for d.live.sendCancel != nil {
-		if time.Now().After(deadline) {
-			t.Fatal("send cancellation: UI remained busy")
-		}
+	waitLiveService(ctx, t, "send cancellation: UI no longer busy", func() bool {
 		d.live.poll(d)
-		time.Sleep(10 * time.Millisecond)
-	}
+		return d.live.sendCancel == nil
+	})
 	d.live.applyOperations(progress)
 	transfers = d.collectTransferAggregate(false)
 	if len(transfers.items) != 1 || transfers.items[0].ID != string(original.ID) {

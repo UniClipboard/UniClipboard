@@ -16,6 +16,8 @@ import (
 )
 
 func scenarioSettingsNotificationRefresh(t *testing.T) {
+	// ClickAt and Advance each add a 16 ms frame to the test clock.
+	const justBeforeBusy = foregroundLoadingIndicatorDelay - 2*16*time.Millisecond - time.Millisecond
 	for _, tc := range []struct {
 		language string
 		width    int
@@ -94,15 +96,17 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 					time.Sleep(time.Millisecond)
 				}
 			}
-			drain := func() {
+			settle := func(pending func() bool) {
 				t.Helper()
-				wait(func() bool { return len(d.live.results) > 0 })
-				view.Frame()
+				wait(func() bool {
+					view.Frame()
+					return !pending()
+				})
 			}
 			complete := func(reply result) {
 				t.Helper()
 				responses <- reply
-				drain()
+				settle(func() bool { return d.notifications.loading })
 			}
 			complete(result{status: "denied"})
 
@@ -167,8 +171,11 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 
 			// 1. Passive background refresh after TTL leaves the rendered frame byte-identical.
 			initialFrame := sha256.Sum256(view.Image().Pix)
-			view.Advance(notificationPermissionRefreshInterval)
-			view.Frame()
+			view.Advance(notificationPermissionRefreshInterval - time.Second)
+			if d.notifications.loading || reads.Load() != 1 {
+				t.Fatal("passive permission read started before the refresh deadline")
+			}
+			view.Advance(time.Second)
 			wait(func() bool { return reads.Load() == 2 })
 			view.Advance(200 * time.Millisecond)
 			checkStable("background read pending", "未授权", false, &deniedOtherPixels)
@@ -178,7 +185,7 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 
 			// 2. Manual refresh joins the in-flight passive read and shows delayed feedback in place.
 			clickButton(refresh)
-			view.Advance(119 * time.Millisecond)
+			view.Advance(justBeforeBusy)
 			checkStable("manual refresh joined below delay", "未授权", false, &deniedOtherPixels)
 			view.Advance(time.Millisecond)
 			checkStable("manual refresh joined after delay", "未授权", true, &deniedOtherPixels)
@@ -188,10 +195,9 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			// 3. Dedicated manual refresh: repeat activation is absorbed; busy appears only at 120ms.
 			clickButton(refresh)
 			wait(func() bool { return reads.Load() == 3 })
-			view.Advance(119 * time.Millisecond)
+			view.Advance(justBeforeBusy)
 			checkStable("manual read below delay", "未授权", false, &deniedOtherPixels)
 			clickButton(refresh)
-			view.Advance(time.Millisecond)
 			checkStable("slow manual read", "未授权", true, &deniedOtherPixels)
 
 			// 4. Transition denied -> granted keeps Refresh and Send bounds fixed, keeps Open aligned
@@ -228,34 +234,32 @@ func scenarioSettingsNotificationRefresh(t *testing.T) {
 			// 6. Open System Settings & Send Test Notification obey the 120ms busy threshold with fixed bounds.
 			clickButton(open)
 			wait(func() bool { return openCalls.Load() == 1 })
-			view.Advance(119 * time.Millisecond)
+			view.Advance(justBeforeBusy)
 			if node := button(open); node.Disabled || node.Busy {
 				t.Errorf("open-settings flashed disabled=%v busy=%v below 120ms", node.Disabled, node.Busy)
 			}
 			clickButton(open) // Absorbed by immediate re-entry guard.
-			view.Advance(time.Millisecond)
 			if node := button(open); !node.Disabled || !node.Busy || bounds() != expectedBounds {
 				t.Errorf("slow open-settings busy/bounds mismatch: disabled=%v busy=%v bounds=%v", node.Disabled, node.Busy, bounds())
 			}
 			openGate <- nil
-			drain()
+			settle(func() bool { return d.notifications.opening })
 			if node := button(open); node.Disabled || node.Busy || openCalls.Load() != 1 {
 				t.Errorf("open-settings did not settle cleanly: disabled=%v busy=%v calls=%d", node.Disabled, node.Busy, openCalls.Load())
 			}
 
 			clickButton(send)
 			wait(func() bool { return sendCalls.Load() == 1 })
-			view.Advance(119 * time.Millisecond)
+			view.Advance(justBeforeBusy)
 			if node := button(send); node.Disabled || node.Busy {
 				t.Errorf("send-test flashed disabled=%v busy=%v below 120ms", node.Disabled, node.Busy)
 			}
 			clickButton(send) // Absorbed by immediate re-entry guard.
-			view.Advance(time.Millisecond)
 			if node := button(send); !node.Disabled || !node.Busy || bounds() != expectedBounds {
 				t.Errorf("slow send-test busy/bounds mismatch: disabled=%v busy=%v bounds=%v", node.Disabled, node.Busy, bounds())
 			}
 			sendGate <- nil
-			drain()
+			settle(func() bool { return d.notifications.testing })
 			// Sending a test notification schedules an immediate passive re-read.
 			wait(func() bool { return reads.Load() == 5 })
 			complete(result{status: "unsupported"})

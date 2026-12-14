@@ -160,6 +160,27 @@ verifies a live legacy endpoint against the installed executable identity before
 requesting retirement. It waits for the shared lock before opening its endpoint.
 Existing resource metrics and crash reports keep the `tray` role label.
 
+On Unix, Desktop binds each role at
+`<canonical profile>/desktop-runtime/<role>.sock`. Each address must leave
+room for the terminating NUL in the platform socket address (103 usable
+bytes on macOS). Only an overlong address uses the old private
+`/tmp/unic-desktop-<uid>/<hash>-<role>.sock` path. Clients can still find a
+previous build there during handoff. Both locations require an owner-only
+directory. The existing profile, PID and executable checks apply to both.
+Windows roles use named pipes.
+
+The Unix accept loop checks the socket and held lock every two seconds,
+including while idle. A missing socket is rebound by the same owner without
+releasing its lock or closing accepted streams. The owner prepares a private
+socket in the same directory and publishes it with a hard link. Publication
+fails if another entry already occupies the address. The temporary socket-only
+directory can be recreated. A conflicting entry is left untouched and retries
+back off to ten seconds. A missing or replaced role lock stops admission and
+requests normal role shutdown. Close and drain serialize with rebind. Cleanup
+only removes the owned socket while the original lock still matches.
+See [Unix listener](../../app/desktop/internal/desktopprocess/listener_unix.go)
+and [endpoint selection](../../app/desktop/internal/desktopprocess/platform_unix.go).
+
 Helper also coordinates Floating Stack sessions (`app/desktop/internal/stackhelper`)
 and launches an ephemeral `--role stack` overlay (`desktopprocess.Stack`, rendered by
 `app/desktop/internal/stackui`) when a session is active. Settings changes to

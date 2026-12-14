@@ -14,6 +14,7 @@ import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/history"
@@ -31,6 +32,7 @@ type Engine struct {
 	hist   *history.Records
 	dev    *devices.Service
 	offers *devices.Offers
+	deliv  *delivery.Service
 	node   *usecase.Node
 	_      [0]func() // A running Engine is a handle, never a comparable value.
 }
@@ -42,7 +44,7 @@ type Subscription struct {
 }
 
 const (
-	OriginalImageUpgradeMessage = usecase.OriginalImageUpgradeMessage
+	OriginalImageUpgradeMessage = delivery.OriginalImageUpgradeMessage
 )
 
 // New validates opts, takes the data directory, opens the database and the
@@ -52,7 +54,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), dev: n.Devices(), offers: n.Offers(), node: n}, nil
+	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), dev: n.Devices(), offers: n.Offers(), deliv: n.Delivery(), node: n}, nil
 }
 
 func admitVal[T any](ctx context.Context, e *Engine, class lifecycle.AdmissionClass, fn func() (T, error)) (T, error) {

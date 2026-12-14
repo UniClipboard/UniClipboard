@@ -30,8 +30,9 @@ func (e *Node) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, error) 
 	e.lifetime.Lock()
 	life, runtime := e.lifetime.Phase(), e.lifetime.Mode()
 	defer e.lifetime.Unlock()
-	out := make([]SyncBackendInfo, 0, len(e.syncBackends))
-	for _, backend := range e.syncBackends {
+	backends := e.deliv.BackendsLocked()
+	out := make([]SyncBackendInfo, 0, len(backends))
+	for _, backend := range backends {
 		p := e.plugins.Index[backend.ID()]
 		if p == nil {
 			continue

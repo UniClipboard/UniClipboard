@@ -149,7 +149,7 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 // an optional PNG alternative for a file. The host calls it before reading
 // the additional image data.
 func (e *Engine) WantsClipboardFileImage(ctx context.Context) (bool, error) {
-	result, err := e.instance().WantsClipboardFileImage(ctx)
+	result, err := e.deliv.WantsClipboardFileImage(ctx)
 	return result, publicError(err)
 }
 

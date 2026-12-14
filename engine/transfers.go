@@ -127,13 +127,15 @@ func (e *Engine) DismissReceived(ctx context.Context, id ReceiptID) error {
 // NotifyRelayAuthChanged wakes the relay SSE/catch-up backoff loop immediately
 // after host-managed relay credentials appear or change outside config.toml.
 func (e *Engine) NotifyRelayAuthChanged() {
-	e.instance().NotifyRelayAuthChanged()
+	if e != nil && e.deliv != nil {
+		e.deliv.Relay.NotifyAuthChanged()
+	}
 }
 
 // RefreshRelay requests a mailbox scan and skips any active SSE reconnect
 // delay. The request returns before network I/O and leaves open streams in use.
 func (e *Engine) RefreshRelay(ctx context.Context) error {
-	return publicError(e.instance().RefreshRelay(ctx))
+	return publicError(e.deliv.Relay.Refresh(ctx))
 }
 
 // CommitContent processes leased content and reports the commit and the sync

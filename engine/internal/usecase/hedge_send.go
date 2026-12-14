@@ -56,21 +56,11 @@ func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeCo
 }
 
 func (e *Node) startOnlineRelaySend(c *content.Object) bool {
-	e.lifetime.Lock()
-	defer e.lifetime.Unlock()
-	if e.onlineRelaySends >= maxOnlineRelaySends {
-		return false
-	}
-	e.onlineRelaySends++
-	e.cs.Hold(c)
-	return true
+	return e.deliv.StartOnlineRelaySend(c)
 }
 
 func (e *Node) finishOnlineRelaySend(c *content.Object) {
-	e.cs.Drop(c)
-	e.lifetime.Lock()
-	e.onlineRelaySends--
-	e.lifetime.Unlock()
+	e.deliv.FinishOnlineRelaySend(c)
 }
 
 func (d *peerDelivery) hedge(parent context.Context, initial session) (transferFact, bool, error) {

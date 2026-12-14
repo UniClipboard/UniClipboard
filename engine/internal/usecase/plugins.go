@@ -118,7 +118,10 @@ func (e *Node) publishPlugins(list activePlugins) {
 			backends = append(backends, in.Backend)
 		}
 	}
-	e.plugins.Ordered, e.plugins.Index, e.syncBackends = list, index, backends
+	e.plugins.Ordered, e.plugins.Index = list, index
+	if e.deliv != nil {
+		e.deliv.SetBackendsLocked(backends)
+	}
 }
 
 func (e *Node) pluginSnapshot() (map[ids.Plugin]plugin.Plugin, activePlugins) {
@@ -275,7 +278,7 @@ func (e *Node) prepareBackend(in *pluginLaunch, count int) *fault.Error {
 }
 
 func (e *Node) hasBackendLocked(id ids.Plugin) bool {
-	return slices.ContainsFunc(e.syncBackends, func(b syncBackend) bool { return b.ID() == id })
+	return slices.ContainsFunc(e.deliv.BackendsLocked(), func(b syncBackend) bool { return b.ID() == id })
 }
 
 func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (failure *fault.Error) {
@@ -387,7 +390,7 @@ func (e *Node) connectPluginRelay(in *pluginLaunch, pp *peerProcBackend) {
 		if bridge, ok := in.Plugin.(interface {
 			SetRelayWithdrawalCallbacks(disabled func() bool, withdraw func(string))
 		}); ok && in.Builtin {
-			bridge.SetRelayWithdrawalCallbacks(e.relay.profileDisabled, e.relay.withdrawPeerProfile)
+			bridge.SetRelayWithdrawalCallbacks(e.deliv.Relay.ProfileDisabled, e.relay.withdrawPeerProfile)
 		}
 	}
 	if hb, ok := in.Plugin.(plugin.PeerRelayHandoffBridge); ok {

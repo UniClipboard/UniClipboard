@@ -14,6 +14,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -21,6 +22,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/identity"
@@ -55,17 +57,17 @@ type Node struct {
 	candidates          devices.Retries
 	events              events.Stream[EventKind, ObjectRef]
 	settings            Settings
+	pol                 *syncpolicy.Store
 	host                HostCapabilities
 	ops                 requestIndex // submission and operation retention, guarded by lifetime.Lock
 	dev                 *devices.Service
 	offers              *devices.Offers
+	deliv               *delivery.Service
 
 	// Publication lock order: lifetime.Commits, hist.Visibility, hist.Writer, mu.
 	cs                 *content.Store
 	hist               *history.Records
-	syncBackends       []syncBackend
 	hedgeReceives      map[hedgeIdentity]*hedgeReceive
-	onlineRelaySends   int                         // guarded by mu
 	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by lifetime.Lock
 	catchup            catchupState                // guarded by lifetime.Lock
 	inbox              receive.Inbox[*receipt]
@@ -153,6 +155,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		localDeviceInfo:               NormalizeDeviceInfo(opts.LocalDeviceInfo),
 		localSyncCompatibilityVersion: SyncCompatibilityVersion,
 		settings:                      opts.Settings,
+		pol:                           &syncpolicy.Store{Settings: opts.Settings, DefName: defName, Resources: opts.Resources},
 		host:                          opts.HostCapabilities,
 		ops: requestIndex{
 			Instance:   instance,
@@ -181,7 +184,6 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 	e.lifetime = lifecycle.New[Lifecycle, RuntimeState]()
 	e.events.Configure(opts.Resources.MaxSubscriptions, opts.Resources.EventBuffer)
 	e.cs.SetLimit(opts.Settings.Storage.MaxBytes)
-	e.relay = newRelayCoordinator(e)
 	auditOpts := opts.Audit
 	if opts.MigrationMode {
 		auditOpts = &observability.AuditOptions{Disabled: true}
@@ -200,6 +202,42 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 	}
 	e.obs = obs
 	e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
+	e.relay = newRelayCoordinator(e)
+	fleet := delivery.NewRelayFleet(delivery.RelayFleetConfig{
+		Runtime:   e.lifetime,
+		Policy:    e.pol,
+		Store:     st,
+		Identity:  ident,
+		Logger:    opts.Logger,
+		Auth:      opts.RelayAuth,
+		Client:    opts.relayClient,
+		Configure: opts.ConfigureRelayClient,
+		Hooks: delivery.RelayFleetHooks{
+			Receiver:        e.relay,
+			WaitAssemblies:  e.relay.wg.Wait,
+			CancelAssembly:  e.relay.cancelAssemblyForPeer,
+			ResetBackoff:    e.relay.resetReceiptsBackoff,
+			PushProfiles:    e.relay.pushProfiles,
+			OnDeviceChanged: e.deviceChanged,
+		},
+	})
+	e.relay.fleet = fleet
+	e.deliv = delivery.NewService(delivery.ServiceConfig{
+		Runtime: e.lifetime,
+		Events:  &e.events,
+		Ops:     &e.ops,
+		Policy:  e.pol,
+		Store:   st,
+		Content: e.cs,
+		History: e.hist,
+		Obs:     obs,
+		Relay:   fleet,
+		Hooks: delivery.ServiceHooks{
+			DispatchLAN:       e.dispatchLAN,
+			PeerTransportPath: e.peerTransportPath,
+			OnHistoryChanged:  func(id string) { e.historyChanged(id) },
+		},
+	})
 	e.dev = devices.NewService(st, ident, instance, func() uint32 { return e.localSyncCompatibilityVersion }, obs, e.lifetime.Mutex(), devices.Hooks{
 		PeerLinks: e.peerLinkSnapshots,
 		PeerConnected: func(instanceID, deviceID string) bool {
@@ -265,7 +303,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		},
 	})
 	e.offers = devices.NewOffers(e.lifetime.Mutex(), opts.rendezvous, func() { e.commitLocked(EventPairingCode) })
-	e.syncBackends = append(e.syncBackends, opts.extraBackends...)
+	e.deliv.SetBackendsLocked(append([]syncBackend(nil), opts.extraBackends...))
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, launches); perr != nil {
 		endPlugins(perr)

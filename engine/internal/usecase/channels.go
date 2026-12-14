@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
@@ -16,17 +15,6 @@ import (
 type PairChannelRequest struct {
 	BackendID ids.Plugin
 	Code      string
-}
-
-func (e *Node) channelBackend(id ids.Plugin) *delivery.PluginBackend {
-	e.lifetime.Lock()
-	defer e.lifetime.Unlock()
-	for _, b := range e.syncBackends {
-		if pb, ok := b.(*delivery.PluginBackend); ok && pb.ID() == id && pb.Spec().ExternalChannels {
-			return pb
-		}
-	}
-	return nil
 }
 
 func (e *Node) PairChannel(ctx context.Context, req PairChannelRequest) (Channel, error) {

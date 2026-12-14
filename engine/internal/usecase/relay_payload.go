@@ -104,7 +104,7 @@ func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (i
 	if err := b.validateSend(plan.key.ID, plan.view, lim, syncSettings.CrossNetworkFileMaxBytes, "local sync policy did not allow this transfer"); err != nil {
 		return 0, false, err
 	}
-	return min(plan.effectiveMax, relayMaxBytes(syncSettings.Relay)), false, nil
+	return min(plan.effectiveMax, delivery.RelayMaxBytes(syncSettings.Relay)), false, nil
 }
 
 // sealRelayPayload opens the committed view before sending any wire bytes and

@@ -42,7 +42,7 @@ func (e *Node) admitPlugin(in *pluginLaunch) *fault.Error {
 		return fault.New(fault.InvalidState, "the engine is not running")
 	case e.plugins.Index[in.ID] != nil || e.hasBackendLocked(in.ID):
 		return fault.New(fault.Conflict, "the plugin is already active")
-	case in.spec.ExternalChannels && len(e.syncBackends) >= e.res.MaxSyncBackends:
+	case in.spec.ExternalChannels && len(e.deliv.BackendsLocked()) >= e.res.MaxSyncBackends:
 		return fault.New(fault.LimitExceeded, "too many sync backends are enabled")
 	}
 	return nil

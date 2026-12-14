@@ -261,7 +261,7 @@ func (d *peerDelivery) measure(ctx context.Context, state delivery.TargetState, 
 		result, code = "cancelled", fault.Cancelled
 	default:
 		e.lifetime.Lock()
-		result, code = diagnosticOutcome(e.sendEnvironmentLocked().Failure(err))
+		result, code = diagnosticOutcome(e.deliv.EnvironmentLocked().Failure(err))
 		e.lifetime.Unlock()
 	}
 	if !d.attempt.IsZero() {

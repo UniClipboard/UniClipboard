@@ -8,10 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
-
-	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
@@ -35,18 +32,15 @@ const (
 )
 
 // relayCoordinator connects the active transport to the receive slot and
-// authenticated peer sessions. A nil fleet closes admission.
+// authenticated peer sessions. Fleet and route ownership live in delivery.RelayFleet.
 type relayCoordinator struct {
-	e      *Node
-	runMu  sync.Mutex
-	fleet  atomic.Pointer[relay.Fleet]
-	routes relay.Routes
+	e     *Node
+	fleet *delivery.RelayFleet
 
-	mu         sync.Mutex
-	wg         sync.WaitGroup
-	assembly   *relayAssembly
-	receipts   receive.RelayReceipts
-	peerUpWake map[string]map[chan struct{}]struct{}
+	mu       sync.Mutex
+	wg       sync.WaitGroup
+	assembly *relayAssembly
+	receipts receive.RelayReceipts
 }
 
 type relayAssembly struct {
@@ -129,69 +123,68 @@ func (a *relayAssembly) auditTransfer() *AuditReceiveTransfer {
 
 func newRelayCoordinator(e *Node) *relayCoordinator {
 	return &relayCoordinator{
-		e:          e,
-		routes:     relay.Routes{Store: e.st},
-		receipts:   receive.NewRelayReceipts(e.st, e.res.SyncDedupTTL),
-		peerUpWake: map[string]map[chan struct{}]struct{}{},
+		e:        e,
+		receipts: receive.NewRelayReceipts(e.st, e.res.SyncDedupTTL),
 	}
 }
 
-// NotifyRelayAuthChanged wakes the relay SSE/catch-up backoff loop immediately
-// after host-managed relay credentials appear or change outside config.toml.
-func (e *Node) NotifyRelayAuthChanged() {
-	if e == nil || e.relay == nil {
-		return
-	}
-	r := e.relay
-	r.fleet.Load().Wake(true)
-	r.pushDisabledProfile()
+func (r *relayCoordinator) resetReceiptsBackoff() {
+	r.mu.Lock()
+	r.receipts.ResetBackoff()
+	r.mu.Unlock()
 }
 
-// RefreshRelay requests a mailbox scan and skips any active SSE reconnect
-// delay. The request returns before network I/O and leaves open streams in use.
-func (e *Node) RefreshRelay(ctx context.Context) error {
-	release, err := e.lifetime.Admit(ctx, lifecycle.AdmitMutation)
-	if err != nil {
-		return err
-	}
-	defer release()
-
-	r := e.relay
-	if r == nil {
-		return nil
-	}
-	e.lifetime.Lock()
-	ready := e.lifetime.Active() && e.lifetime.NetworkUp() &&
-		e.settings.Sync.Enabled && e.settings.Sync.Relay.Enabled
-	e.lifetime.Unlock()
-	if ready {
-		r.fleet.Load().Wake(false)
-	}
-	return nil
-}
-
-func (r *relayCoordinator) profileDisabled() bool {
-	// A host can hold effective Relay off during temporary credential loss
-	// while keeping it configured for offline delivery.
-	if auth, ok := r.e.opts.RelayAuth.(interface{ RelayConfiguredEnabled() bool }); ok {
-		return !auth.RelayConfiguredEnabled()
-	}
-	r.e.lifetime.Lock()
-	defer r.e.lifetime.Unlock()
-	return !r.e.settings.Sync.Relay.Enabled
-}
-
-func (r *relayCoordinator) pushDisabledProfile() {
-	if r.profileDisabled() {
-		r.pushProfiles()
+func (r *relayCoordinator) cancelAssemblyForPeer(deviceID string) {
+	r.mu.Lock()
+	a := r.assembly
+	r.mu.Unlock()
+	if a != nil && a.Envelope.SenderID == deviceID {
+		a.cancel()
 	}
 }
 
-func relayMaxBytes(s RelaySyncSettings) int64 {
-	if s.MaxBytes == 0 {
-		return wire.DefaultRelayMaxBytes
-	}
-	return min(s.MaxBytes, int64(wire.HardRelayMaxBytes))
+func (r *relayCoordinator) reconcile()                    { r.fleet.Reconcile() }
+func (r *relayCoordinator) stop()                         { r.fleet.Stop() }
+func (r *relayCoordinator) routeReady(peerID string) bool { return r.fleet.RouteReady(peerID) }
+func (r *relayCoordinator) provideRelayProfile(peerID string) (plugin.RelayProfile, bool) {
+	return r.fleet.ProvideProfile(peerID)
+}
+func (r *relayCoordinator) provideFleetRelayProfile(peerID string, multiOrigin bool) (plugin.RelayProfile, bool) {
+	return r.fleet.ProvideFleetProfile(peerID, multiOrigin)
+}
+func (r *relayCoordinator) onPeerRelayProfile(peerID string, prof plugin.RelayProfile) {
+	r.fleet.OnPeerProfile(peerID, prof)
+}
+func (r *relayCoordinator) onFleetRelayProfile(peerID string, prof plugin.RelayProfile, multiOrigin bool) {
+	r.fleet.OnFleetProfile(peerID, prof, multiOrigin)
+}
+func (r *relayCoordinator) withdrawPeerProfile(peerID string) { r.fleet.WithdrawPeerProfile(peerID) }
+func (r *relayCoordinator) snapshotClient() (*relayclient.Client, string, int64, bool) {
+	return r.fleet.SnapshotClient()
+}
+func (r *relayCoordinator) directory(ctx context.Context, refresh bool) (string, []string, bool) {
+	return r.fleet.Directory(ctx, refresh)
+}
+func (r *relayCoordinator) outboundClient(ctx context.Context, route store.RelayRoute, refresh bool) (*relayclient.Client, int64, bool) {
+	return r.fleet.OutboundClient(ctx, route, refresh)
+}
+func (r *relayCoordinator) currentPeerRoute(planned store.RelayRoute) (store.RelayRoute, bool) {
+	return r.fleet.CurrentPeerRoute(planned)
+}
+func (r *relayCoordinator) revokePeer(deviceID string, dropToken bool) {
+	r.fleet.RevokePeer(deviceID, dropToken)
+}
+func (r *relayCoordinator) watchPeerUp(peerID string) (<-chan struct{}, func()) {
+	return r.fleet.WatchPeerUp(peerID)
+}
+func (r *relayCoordinator) onPeerConnected(peerID string, handoffCap, ok bool) {
+	r.fleet.OnPeerConnected(peerID, handoffCap, ok)
+}
+
+func (e *Node) NotifyRelayAuthChanged()                { e.deliv.Relay.NotifyAuthChanged() }
+func (e *Node) RefreshRelay(ctx context.Context) error { return e.deliv.Relay.Refresh(ctx) }
+func (e *Node) RelayRoute(peerID string) (store.RelayRoute, error) {
+	return e.deliv.Relay.RelayRoute(peerID)
 }
 
 func (r *relayCoordinator) pushProfiles() {
@@ -202,32 +195,6 @@ func (r *relayCoordinator) pushProfiles() {
 		if bridge, ok := pp.pb.(plugin.PeerRelayBridge); ok {
 			bridge.PushRelayProfiles()
 		}
-	}
-}
-
-// RelayRoute returns the current verified profile, including an inactive
-// mailbox. The directory decides whether it can be used for a new send.
-func (e *Node) RelayRoute(peerID string) (store.RelayRoute, error) {
-	return e.st.RelayRoute(peerID)
-}
-
-func (r *relayCoordinator) currentPeerRoute(planned store.RelayRoute) (store.RelayRoute, bool) {
-	current, err := r.e.RelayRoute(planned.DeviceID)
-	return current, err == nil && current.RelayOrigin == planned.RelayOrigin && current.MailboxID == planned.MailboxID &&
-		current.DeliveryToken == planned.DeliveryToken && current.Epoch == planned.Epoch
-}
-
-// revokePeer cancels active inbound downloads from peerID, removes stored route
-// and token, and best-effort revokes the sender token hash on the relay server.
-func (r *relayCoordinator) revokePeer(deviceID string, dropToken bool) {
-	r.mu.Lock()
-	a := r.assembly
-	r.mu.Unlock()
-	if a != nil && a.Envelope.SenderID == deviceID {
-		a.cancel()
-	}
-	if dropToken {
-		r.routes.Revoke(r.fleet.Load(), deviceID)
 	}
 }
 
@@ -259,42 +226,6 @@ func (r *relayCoordinator) sendClipAck(backendID ids.Plugin, peerID, transferID,
 	if hb := r.handoffBridge(backendID); hb != nil {
 		hb.SendRelayClipAck(peerID, transferID, status)
 	}
-}
-
-func (r *relayCoordinator) watchPeerUp(peerID string) (<-chan struct{}, func()) {
-	ch := make(chan struct{}, 1)
-	r.mu.Lock()
-	set := r.peerUpWake[peerID]
-	if set == nil {
-		set = map[chan struct{}]struct{}{}
-		r.peerUpWake[peerID] = set
-	}
-	set[ch] = struct{}{}
-	r.mu.Unlock()
-	return ch, func() {
-		r.mu.Lock()
-		if s := r.peerUpWake[peerID]; s != nil {
-			delete(s, ch)
-			if len(s) == 0 {
-				delete(r.peerUpWake, peerID)
-			}
-		}
-		r.mu.Unlock()
-	}
-}
-
-func (r *relayCoordinator) onPeerConnected(peerID string, handoffCap, _ bool) {
-	if !handoffCap || peerID == "" {
-		return
-	}
-	r.mu.Lock()
-	for ch := range r.peerUpWake[peerID] {
-		select {
-		case ch <- struct{}{}:
-		default:
-		}
-	}
-	r.mu.Unlock()
 }
 
 func (r *relayCoordinator) recordAssemblyOutcome(env relaycrypto.Envelope, result receive.Outcome) {
@@ -393,7 +324,7 @@ func (r *relayCoordinator) verifyReceiveEnvelope(origin string, env relaycrypto.
 		return relaycrypto.VerifiedEnvelope{}, "", "policy"
 	}
 	// Ciphertext includes GCM tag per chunk; reject oversized envelopes up front.
-	if env.TotalCiphertextBytes > relayMaxBytes(settings.Relay) {
+	if env.TotalCiphertextBytes > delivery.RelayMaxBytes(settings.Relay) {
 		return relaycrypto.VerifiedEnvelope{}, "", "limit_exceeded"
 	}
 	return ve, backendID, ""
@@ -822,7 +753,7 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, live map[string]bool
 			continue
 		}
 		route, err := e.RelayRoute(d.ID)
-		if err != nil || !relayRouteCanRefresh(cli, route, trusted, official) {
+		if err != nil || !delivery.RelayRouteCanRefresh(cli, route, trusted, official) {
 			continue
 		}
 		pv := v

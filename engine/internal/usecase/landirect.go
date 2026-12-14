@@ -19,10 +19,6 @@ func (e *Node) sweepLAN() {
 	}
 }
 
-func wantsLAN(req SubmitRequest, settings SyncSettings) bool {
-	return req.Origin == OriginExplicit && !req.restored && req.action == nil && len(req.DeviceIDs) > 0 && settings.LanDirect.Enabled
-}
-
 func (e *Node) dispatchLAN(ctx context.Context, h *dispatchHost, backends []syncBackend, view backendView, preparation *submissionDispatch) (OperationID, SyncDisposition, []delivery.BackendSubmissionResult, *fault.Error, *fault.Error) {
 	for _, backend := range backends {
 		b, ok := backend.(*peerProcBackend)
@@ -30,14 +26,14 @@ func (e *Node) dispatchLAN(ctx context.Context, h *dispatchHost, backends []sync
 			continue
 		}
 		res := delivery.BackendSubmissionResult{BackendID: b.id, Disposition: delivery.BackendFailed}
-		catalog, err := delivery.PlanLANFiles(ctx, h.c)
+		catalog, err := delivery.PlanLANFiles(ctx, h.Content)
 		if err != nil {
 			res.Error = err
 			return "", SyncFailed, []delivery.BackendSubmissionResult{res}, err, nil
 		}
-		e.cs.Hold(h.c)
-		queued, err := preparation.offer(h, func(host *dispatchHost) (bool, *fault.Error) {
-			err := b.lan.submit(view.WorkContext, h.req.DeviceIDs, catalog, host)
+		e.cs.Hold(h.Content)
+		queued, err := preparation.Offer(h, func(host *dispatchHost) (bool, *fault.Error) {
+			err := b.lan.submit(view.WorkContext, h.Req.DeviceIDs, catalog, host)
 			return err == nil, err
 		})
 		if queued {
@@ -46,9 +42,9 @@ func (e *Node) dispatchLAN(ctx context.Context, h *dispatchHost, backends []sync
 			res.Error = err
 		}
 		if preparation == nil {
-			h.endDispatch(nil)
+			h.EndDispatch(nil)
 		}
-		return e.aggregate(h, []delivery.BackendSubmissionResult{res})
+		return e.deliv.Aggregate(h, []delivery.BackendSubmissionResult{res})
 	}
 	return "", SyncFailed, nil, fault.New(fault.Unsupported, "no LAN Direct backend is available"), nil
 }

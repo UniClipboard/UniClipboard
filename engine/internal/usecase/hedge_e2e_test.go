@@ -713,7 +713,7 @@ func phaseSnapshot(t *testing.T, e *Node) labReply {
 	ctx := context.Background()
 	var out labReply
 	e.lifetime.Lock()
-	out.Claims, out.SendWorkers = len(e.hedgeReceives), e.onlineRelaySends
+	out.Claims, out.SendWorkers = len(e.hedgeReceives), e.deliv.OnlineRelaySendsLocked()
 	e.lifetime.Unlock()
 	e.relay.mu.Lock()
 	if e.relay.assembly != nil {

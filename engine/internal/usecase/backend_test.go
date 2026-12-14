@@ -529,7 +529,7 @@ func TestSyncTargetsPersistAcrossRestartAndMergeRetry(t *testing.T) {
 	}
 
 	// Simulate retrying only dev-b: dev-a must stay preserved and overall state becomes sent.
-	e2.recordSync(r.HistoryID, []delivery.BackendSubmissionResult{{BackendID: "test.persist", Disposition: delivery.BackendQueued}}, []delivery.TargetStatus{{
+	delivery.RecordSync(e2.hist, r.HistoryID, []delivery.BackendSubmissionResult{{BackendID: "test.persist", Disposition: delivery.BackendQueued}}, []delivery.TargetStatus{{
 		BackendID:      "test.persist",
 		TargetKind:     delivery.TargetDevice,
 		TargetID:       "dev-b",
@@ -537,7 +537,7 @@ func TestSyncTargetsPersistAcrossRestartAndMergeRetry(t *testing.T) {
 		State:          delivery.TargetSent,
 		ReceiptStage:   delivery.ReceiptStageRemoteReceived,
 		TransportRoute: delivery.RouteP2P,
-	}})
+	}}, func(hid string) { e2.historyChanged(hid) })
 	it = syncOf(t, e2, r.HistoryID)
 	if it.SyncState != delivery.HistorySyncSent || len(it.SyncTargets) != 2 {
 		t.Fatalf("expected merged sent state after single-target retry: %+v", it)

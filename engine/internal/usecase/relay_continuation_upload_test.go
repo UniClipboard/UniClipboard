@@ -151,7 +151,7 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 	if err := e.st.UpsertRelayRoute(route); err != nil {
 		t.Fatal(err)
 	}
-	fleet, _, err := relay.Connect(ctx, relay.Config{Client: cli, Owner: e.ident, Routes: &e.relay.routes, Limit: 1 << 20}, nil)
+	fleet, _, err := relay.Connect(ctx, relay.Config{Client: cli, Owner: e.ident, Routes: e.relay.fleet.Routes(), Limit: 1 << 20}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

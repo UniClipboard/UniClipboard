@@ -267,6 +267,7 @@ func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (S
 	e.cs.SetLimit(value.Storage.MaxBytes)
 	e.lifetime.AdvanceSettingsRevision()
 	e.settings = value
+	e.pol.Settings = value
 	changed = true
 	if toggled {
 		e.lifetime.ResetTransfers(e.settings.Sync.Enabled) // turning sync off cancels transfers in flight
@@ -292,8 +293,9 @@ func (e *Node) settingsLocked() SettingsState {
 }
 
 func (e *Node) backendIDs() []ids.Plugin {
-	out := make([]ids.Plugin, len(e.syncBackends))
-	for i, b := range e.syncBackends {
+	backends := e.deliv.BackendsLocked()
+	out := make([]ids.Plugin, len(backends))
+	for i, b := range backends {
 		out[i] = b.ID()
 	}
 	return out
@@ -329,11 +331,12 @@ func (e *Node) policyOf(id ids.Plugin) BackendSyncPolicy {
 
 // Capture and local history remain available without a sync backend.
 func (e *Node) capturePolicyLocked() BackendSyncPolicy {
-	if len(e.syncBackends) == 0 {
+	backends := e.deliv.BackendsLocked()
+	if len(backends) == 0 {
 		return DefaultBackendPolicy()
 	}
 	var out BackendSyncPolicy
-	for _, b := range e.syncBackends {
+	for _, b := range backends {
 		p := e.policyLocked(b.ID())
 		out.Text = out.Text || p.Text
 		out.Images = out.Images || p.Images

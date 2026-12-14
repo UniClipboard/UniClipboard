@@ -180,7 +180,7 @@ func (e *Node) runSubmission(ctx context.Context, req SubmitRequest, entry *subm
 	prepared.history.Discard(e.hist.Dir)
 	e.recordSubmission(req, entry, prepared.content, &trace)
 	if prepared.dispatch != nil {
-		prepared.dispatch.finish(dispatchErr)
+		prepared.dispatch.Finish(dispatchErr)
 	}
 	if entry.HistoryID != "" {
 		e.linkHistory(entry.HistoryID, entry.OperationID, entry.BackendResults)
@@ -230,7 +230,7 @@ func (e *Node) prepareSubmission(ctx context.Context, req *SubmitRequest, entry 
 			return err
 		}
 	}
-	p.dispatch = &submissionDispatch{published: make(chan struct{})}
+	p.dispatch = &submissionDispatch{Published: make(chan struct{})}
 	d := &p.result
 	d.ItemID = entry.ItemID
 	if p.history != nil {
@@ -253,7 +253,7 @@ func (e *Node) processSubmission(ctx context.Context, req SubmitRequest, entry *
 			case err == nil:
 				e.cs.Drop(c)
 				c = snapshot
-			case wantsLAN(req, sy) && err.Code == fault.LimitExceeded, req.Origin != OriginExplicit && ctx.Err() == nil:
+			case e.wantsLAN(req, sy) && err.Code == fault.LimitExceeded, req.Origin != OriginExplicit && ctx.Err() == nil:
 				// Keep the original reference for LAN or local automatic history.
 				transferErr = err
 			default:
@@ -322,7 +322,7 @@ func (e *Node) publishSubmission(ctx context.Context, req SubmitRequest, entry *
 		entry.Phase, entry.Stage, entry.Error = SubmissionFailed, "failed", cloneError(failure)
 	} else {
 		if op != nil {
-			dispatchErr = recheckDispatch(&p.result, p.dispatch.settings, e.settings)
+			dispatchErr = recheckDispatch(&p.result, p.dispatch.Settings, e.settings)
 		}
 		entry.SubmissionResult, entry.Effect = p.result, p.effect
 	}
@@ -335,8 +335,8 @@ func (e *Node) publishSubmission(ctx context.Context, req SubmitRequest, entry *
 	}
 	if entry.OperationID != "" {
 		op.Op.HistoryID = entry.HistoryID
-		p.dispatch.targets = p.dispatch.host.pendingAudit
-		p.dispatch.host.pendingAudit = nil
+		p.dispatch.Targets = p.dispatch.Host.PendingAudit
+		p.dispatch.Host.PendingAudit = nil
 		op.Unpublished = false
 		e.sendChangedLocked(op)
 	}
@@ -564,8 +564,9 @@ func (e *Node) GetSubmission(ctx context.Context, id RequestID) (SubmissionResul
 // Membership is a condition of new work. A replay returns the original
 // decision even if the device or backend has since been removed.
 func (e *Node) validateTargetsLocked(req SubmitRequest) *fault.Error {
+	backends := e.deliv.BackendsLocked()
 	for _, id := range req.BackendIDs {
-		if !slices.ContainsFunc(e.syncBackends, func(b syncBackend) bool { return b.ID() == id }) {
+		if !slices.ContainsFunc(backends, func(b syncBackend) bool { return b.ID() == id }) {
 			return fault.New(fault.InvalidArgument, "unknown sync backend")
 		}
 	}

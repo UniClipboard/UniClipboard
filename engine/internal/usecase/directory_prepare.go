@@ -167,7 +167,7 @@ func (e *Node) prepareDirectory(ctx context.Context, c *content.Object, entry *s
 		ctx: ctx, probe: &e.directoryProbe,
 		limits: e.settings.Limits, budget: sy.CrossNetworkFileMaxBytes,
 	}
-	allowed := len(e.syncBackends) != 0 && e.capturePolicyLocked().Files
+	allowed := len(e.deliv.BackendsLocked()) != 0 && e.capturePolicyLocked().Files
 	e.lifetime.Unlock()
 	switch {
 	case !sy.Enabled || !sy.Files:

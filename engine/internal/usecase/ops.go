@@ -121,44 +121,7 @@ func (e *Node) reservePairingLocked(req RequestID, hash [sha256.Size]byte, phase
 }
 
 func (e *Node) reserveSendLocked(req RequestID, prepared bool) (*sendOp, *fault.Error) {
-	now := time.Now()
-	ms := now.UnixMilli()
-	if !prepared {
-		key := operations.Key{Kind: string(OperationSend), Digest: sha256.Sum256([]byte(req))}
-		entry, id, err := e.ops.Match(req, key, now)
-		if err != nil {
-			return nil, err
-		}
-		if entry != nil || id != "" {
-			return nil, fault.New(fault.Conflict, "the send operation already exists")
-		}
-		o := &sendOp{
-			Send: &delivery.Task{},
-			Op: Operation{
-				ID: e.ops.NextID(), RequestID: req, Kind: OperationSend,
-				CreatedAtMs: ms, UpdatedAtMs: ms, Phase: PhaseQueued,
-			},
-		}
-		if !e.ops.Reserve(o.Op.ID, o) {
-			return nil, operationLimit()
-		}
-		e.ops.BindOperation(req, key, o.Op.ID)
-		e.operationIDChangedLocked(o.Op.ID)
-		return o, nil
-	}
-	o := &sendOp{
-		Send:        &delivery.Task{},
-		Unpublished: true,
-		Op: Operation{
-			ID: e.ops.NextID(), RequestID: req, Kind: OperationSend,
-			CreatedAtMs: ms, UpdatedAtMs: ms, Phase: PhaseQueued,
-		},
-	}
-	if !e.ops.Reserve(o.Op.ID, o) {
-		return nil, operationLimit()
-	}
-	o.Send.Cancel = e.ops.Result(req).Cancel
-	return o, nil
+	return e.deliv.ReserveSendLocked(req, prepared)
 }
 
 func (e *Node) operationIDChangedLocked(id OperationID) {
@@ -166,14 +129,11 @@ func (e *Node) operationIDChangedLocked(id OperationID) {
 }
 
 func (e *Node) sendChangedLocked(o *sendOp) {
-	if !o.Unpublished {
-		e.operationIDChangedLocked(o.Op.ID)
-	}
+	e.deliv.SendChangedLocked(o)
 }
 
 func (e *Node) lookupSendLocked(id OperationID) *sendOp {
-	o, _ := e.ops.Lookup(id).(*sendOp)
-	return o
+	return e.deliv.LookupSendLocked(id)
 }
 
 func (e *Node) lookupReceiveLocked(id OperationID) *receiveOp {
@@ -369,6 +329,14 @@ func (e *Node) Offers() *devices.Offers {
 		return nil
 	}
 	return e.offers
+}
+
+// Delivery returns the Delivery owner handle for direct SDK wiring.
+func (e *Node) Delivery() *delivery.Service {
+	if e == nil {
+		return nil
+	}
+	return e.deliv
 }
 
 // GetOperationLocked reads a retained operation from the passive index.

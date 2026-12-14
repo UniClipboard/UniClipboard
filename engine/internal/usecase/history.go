@@ -46,7 +46,7 @@ func (e *Node) importContent(ctx context.Context, in content.Input) (content.Han
 	e.lifetime.Lock()
 	limit := e.settings.Limits.MaxTotalBytes
 	e.lifetime.Unlock()
-	return e.cs.Import(ctx, in, limit, e.evictHistory, e.wantsClipboardFileImage)
+	return e.cs.Import(ctx, in, limit, e.evictHistory, e.deliv.WantsClipboardFileImageNow)
 }
 
 func (e *Node) prepareHistory(ctx context.Context, pc *processedContent) (*preparedHistory, *fault.Error) {

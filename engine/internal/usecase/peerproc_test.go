@@ -89,7 +89,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 		t.Fatalf("initial state: %+v (%d)", s, cnt)
 	}
 	// An unchanged snapshot is not pushed again.
-	n.e.syncPeerStates()
+	n.e.deliv.SyncPeerStates()
 	if _, c := fp.last(); c != 2 {
 		t.Fatalf("redundant push: %d", c)
 	}
@@ -111,7 +111,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 	if err = n.e.st.SetBindingEndpoint(b.ID, []byte("addr-1"), false); err != nil {
 		t.Fatal(err)
 	}
-	n.e.syncPeerStates()
+	n.e.deliv.SyncPeerStates()
 	s, cnt = fp.last()
 	if cnt != 3 || s.Revision != 3 || len(s.Peers) != 1 || s.Peers[0].ID != "dev1" || s.Peers[0].Address != "addr-1" {
 		t.Fatalf("after authorize: %+v (%d)", s, cnt)
@@ -154,7 +154,7 @@ func TestPeerStateRejectedKeepsLast(t *testing.T) {
 		t.Fatalf("rejected state counted: %d", c)
 	}
 	fp.reject = nil
-	n.e.syncPeerStates()
+	n.e.deliv.SyncPeerStates()
 	if s, c := fp.last(); c != 2 || s.Revision != 2 || s.DeviceName != "Renamed" {
 		t.Fatalf("retry: %+v (%d)", s, c)
 	}
@@ -271,7 +271,7 @@ func TestPeerHandshakeLimitsAndAttempts(t *testing.T) {
 	}
 
 	// An attempt that expects another peer fails with identity_mismatch and is used up.
-	pb := nb.e.peerProcs[0]
+	pb := nb.e.deliv.PeerProcs()[0]
 	id, err := pb.NewAttempt("somewhere", "not-the-peer", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -313,7 +313,7 @@ func allowedPair(t *testing.T) (na, nb node, fa, fb *fakePeer) {
 	if _, err := na.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	na.e.syncPeerStates()
+	na.e.deliv.SyncPeerStates()
 	return
 }
 
@@ -334,9 +334,9 @@ func allowConn(t *testing.T, fa, fb *fakePeer, conn string, outgoing bool) strin
 }
 
 func TestPeerConnectionEvents(t *testing.T) {
-	na, _, fa, fb := allowedPair(t)
-	idB := fb.auth.(*peerProcBackend).e.ident.DeviceID()
-	pa := na.e.peerProcs[0]
+	na, nb, fa, fb := allowedPair(t)
+	idB := nb.e.ident.DeviceID()
+	pa := na.e.deliv.PeerProcs()[0]
 	ev := func(conn, tok string, seq uint64, state string) error {
 		return fa.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok, Sequence: rpc.U64(seq), State: state, RemoteAccepted: state == "connected"})
 	}
@@ -510,11 +510,11 @@ func TestRevokedPeerHandshakeDoesNotWaitForStatePush(t *testing.T) {
 	if err := na.e.st.RevokeDevice(d.ID, d.Revision); err != nil {
 		t.Fatal(err)
 	}
-	backend := na.e.peerProcs[0]
-	backend.pm.Lock()
+	backend := na.e.deliv.PeerProcs()[0]
+	unlockPush := backend.LockPush()
 	done := make(chan error, 1)
 	defer func() {
-		backend.pm.Unlock()
+		unlockPush()
 		select {
 		case err := <-done:
 			if err != nil {

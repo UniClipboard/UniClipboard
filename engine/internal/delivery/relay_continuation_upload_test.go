@@ -1,4 +1,4 @@
-package usecase
+package delivery
 
 import (
 	"bytes"
@@ -17,7 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/policy"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -81,7 +83,7 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 					break
 				}
 			}
-			if cur >= relayUploadConcurrency {
+			if cur >= relay.MaxWorkers {
 				arrivedOnce.Do(func() { close(allArrived) })
 			}
 			select {
@@ -117,27 +119,53 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	e, err := New(ctx, Options{DataDir: dir, Logger: logger})
+	st, err := store.Open(filepath.Join(dir, "unic.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.Start(ctx); err != nil {
+	defer func() { _ = st.Close() }()
+	ident, err := devices.OpenIdentity(dir, st)
+	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = e.Close(ctx) }()
 
-	dev, err := e.st.AddDevice(peerID, make([]byte, 32), "Peer 1")
+	rt := lifecycle.New[lifecycle.Lifecycle, lifecycle.RuntimeState]()
+	rt.Lock()
+	rt.BeginStart(ctx)
+	rt.Activate(1, true)
+	rt.FinishStart(true)
+	rt.Unlock()
+
+	pol := &policy.Store{Settings: policy.DefaultSettings()}
+	relayFleet := NewRelayFleet(RelayFleetConfig{
+		Runtime:  rt,
+		Policy:   pol,
+		Store:    st,
+		Identity: ident,
+		Logger:   logger,
+	})
+	svc := NewService(ServiceConfig{
+		Runtime:  rt,
+		Policy:   pol,
+		Store:    st,
+		Identity: ident,
+		Logger:   logger,
+		DataDir:  dir,
+		Relay:    relayFleet,
+	})
+
+	dev, err := st.AddDevice(peerID, make([]byte, 32), "Peer 1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.st.TrustDevice(peerID, dev.Revision); err != nil {
+	if _, err := st.TrustDevice(peerID, dev.Revision); err != nil {
 		t.Fatal(err)
 	}
-	bd, err := e.st.AddBinding("bind-1", peerID, instanceID, []byte("{}"))
+	bd, err := st.AddBinding("bind-1", peerID, instanceID, []byte("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
+	if _, err := st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
 	route := store.RelayRoute{
@@ -148,20 +176,17 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 		MaxBytes:      1 << 20,
 		Epoch:         1,
 	}
-	if err := e.st.UpsertRelayRoute(route); err != nil {
+	if err := st.UpsertRelayRoute(route); err != nil {
 		t.Fatal(err)
 	}
-	fleet, _, err := relay.Connect(ctx, relay.Config{Client: cli, Owner: e.ident, Routes: e.relay.fleet.Routes(), Limit: 1 << 20}, nil)
+	fleet, _, err := relay.Connect(ctx, relay.Config{Client: cli, Owner: ident, Routes: relayFleet.Routes(), Limit: 1 << 20}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.relay.fleet.Store(fleet)
+	defer fleet.Close()
+	relayFleet.Store(fleet)
 
-	b := &peerProcBackend{
-		id:        instanceID,
-		Authority: e.authority(instanceID),
-		e:         e,
-	}
+	b := NewPeerBackendForTest(svc, instanceID, nil)
 	trustRev, ok := b.TrustRevision(peerID)
 	if !ok {
 		t.Fatal("expected trusted peer")
@@ -182,13 +207,13 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 
 	cont := relayContinuation{
 		backend: b,
-		initial: session{Peer: peerID, Trust: trustRev},
+		initial: Session{Peer: peerID, Trust: trustRev},
 		plan: relayPlan{
-			key:   delivery.Target{ID: peerID},
+			key:   Target{ID: peerID},
 			route: route,
-			view: backendView{
+			view: BackendView{
 				Manual: true,
-				Set:    sendSet{Total: int64(totalChunks * chunkSize)},
+				Set:    SendSet{Total: int64(totalChunks * chunkSize)},
 			},
 		},
 		client: cli,
@@ -255,7 +280,7 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 			}
 			sawCommit = true
 		case "relay_upload":
-			if str("workers") != strconv.Itoa(relayUploadConcurrency) || str("relay_chunks") != "3" || str("total_chunks") != "4" {
+			if str("workers") != strconv.Itoa(relay.MaxWorkers) || str("relay_chunks") != "3" || str("total_chunks") != "4" {
 				t.Errorf("unexpected relay_upload attrs: %v", rec)
 			}
 			for _, f := range []string{"duration_us", "chunks_duration_us"} {

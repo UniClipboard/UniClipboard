@@ -5,10 +5,8 @@ import (
 	"context"
 	"io"
 	"testing"
-	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
-	lifetime "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 
 	"github.com/uniclipboard/unic/plugin"
@@ -90,7 +88,7 @@ func TestPeerSendReceiveLoopback(t *testing.T) {
 	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, na)
 	start(t, nb)
 
@@ -139,7 +137,7 @@ func TestPeerReceiveGuards(t *testing.T) {
 	_, _ = nb.e.st.TrustDevice(idA, da.Revision)
 	bd, _ := nb.e.st.InstanceBinding(idA, "test.peer")
 	_, _ = nb.e.st.AuthorizeBinding(bd.ID, bd.Revision)
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, nb)
 	bind := []byte("g")
 	_, _, dB, eB := runHandshake(t, fa, fb, "g", nil, bind, bind)
@@ -179,7 +177,7 @@ func TestPeerReceiveGuards(t *testing.T) {
 	// revoked authority: discard
 	dd, _ := nb.e.st.Device(idA)
 	_ = nb.e.st.RevokeDevice(idA, dd.Revision)
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	if g, err := open(*dB.SessionToken, idA); err == nil && g.Decision == rpc.DecisionAccept {
 		t.Fatal("revoked peer admitted")
 	}
@@ -218,58 +216,6 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 	eventually(t, "third dispatched", func() bool { return fa.sends.Load() == 2 })
 }
 
-// Holding the session lock models the side of the original lock cycle that
-// was held by peer authentication. Enqueue and worker cleanup must not need it.
-func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
-	e := &Node{}
-	e.lifetime = lifetime.New[Lifecycle, RuntimeState]()
-	e.lifetime.BeginStart(t.Context())
-	e.lifetime.FinishStart(true)
-	b := &peerProcBackend{e: e, scheduler: delivery.NewScheduler[relaySharedBatch](e.lifetime.AdmitWorkers, &e.lifetime.Workers)}
-	done := make(chan bool, 1)
-	ran := make(chan struct{})
-	b.Mu.Lock()
-	go func() {
-		if !b.scheduler.Enqueue(t.Context(), &delivery.Job[relaySharedBatch]{Peer: "peer", Run: func(context.Context) { close(ran) }}) {
-			done <- false
-			return
-		}
-		e.lifetime.Workers.Wait()
-		done <- true
-	}()
-
-	timer := time.NewTimer(3 * time.Second)
-	defer timer.Stop()
-	var admitted, completed bool
-	select {
-	case admitted = <-done:
-		completed = true
-	case <-timer.C:
-	}
-	b.Mu.Unlock()
-	if !completed {
-		t.Fatal("peer send queue did not drain while the session lock was held")
-	}
-	if !admitted {
-		t.Fatal("running engine rejected the peer send")
-	}
-	select {
-	case <-ran:
-	default:
-		t.Fatal("peer send was not run")
-	}
-
-	e.lifetime.Lock()
-	e.lifetime.BeginStop()
-	e.lifetime.Unlock()
-	if b.scheduler.Enqueue(t.Context(), &delivery.Job[relaySharedBatch]{Peer: "peer", Run: func(context.Context) {
-		t.Error("stopping engine ran a new peer send")
-	}}) {
-		e.lifetime.Workers.Wait()
-		t.Fatal("stopping engine admitted a new peer send")
-	}
-}
-
 // A duplicate connection that loses the election is closed even under an
 // in-flight body. The sender must resume over the surviving session instead of
 // reporting a failure; the receiver deduplicates by wire ID.
@@ -287,7 +233,7 @@ func TestPeerSendResumesOverSurvivorAfterAuthorizedSessionLost(t *testing.T) {
 	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, na)
 	start(t, nb)
 
@@ -351,7 +297,7 @@ func TestDeliveryRecoveryBudgetDrill(t *testing.T) {
 	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, na)
 	start(t, nb)
 

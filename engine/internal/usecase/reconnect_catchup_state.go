@@ -4,20 +4,23 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/internal/wire"
 )
 
+type catchupClipboard = operations.CatchupClipboard
+
 // catchupState owns pending requests, receive claims, and the order of competing
-// receives. Engine.mu serializes this state with receipt and clipboard updates.
+// receives. Runtime.Lock serializes this state with receipt and clipboard updates.
 type catchupState struct {
 	pending           map[ids.Device]catchupPending
 	inFlight          map[catchupReceiveKey]struct{}
 	receiveGeneration uint64
 }
 
-// catchupPending records the receiver's request for a remote candidate.
-// catchupState keeps at most one pending request per source device.
 type catchupPending struct {
 	candidateID         string
 	sourceSequence      uint64
@@ -31,28 +34,21 @@ type catchupReceiveKey struct {
 	sequence uint64
 }
 
-// The checkpoint uses local clipboard observations and receive order only.
-type catchupClipboard struct {
-	epoch             string
-	sequence          uint64
-	receiveGeneration uint64
-}
-
 func (s *catchupState) checkpoint(epoch string, seq uint64) catchupClipboard {
-	return catchupClipboard{epoch, seq, s.receiveGeneration}
+	return catchupClipboard{Epoch: epoch, Sequence: seq, ReceiveGeneration: s.receiveGeneration}
 }
 
 func (s *catchupState) advanceReceive() {
 	s.receiveGeneration++
 }
 
-func (checkpoint catchupClipboard) deferReason(current catchupClipboard) string {
+func catchupDeferReason(checkpoint, current catchupClipboard) string {
 	switch {
-	case checkpoint.epoch == "" || checkpoint.epoch != current.epoch:
+	case checkpoint.Epoch == "" || checkpoint.Epoch != current.Epoch:
 		return audit.ReasonClipboardBaseline
-	case checkpoint.sequence != current.sequence:
+	case checkpoint.Sequence != current.Sequence:
 		return audit.ReasonLocalClipboardChanged
-	case checkpoint.receiveGeneration != current.receiveGeneration:
+	case checkpoint.ReceiveGeneration != current.ReceiveGeneration:
 		return audit.ReasonSuperseded
 	default:
 		return ""
@@ -86,8 +82,6 @@ func (s *catchupState) forget(peer ids.Device) {
 	delete(s.pending, peer)
 }
 
-// A receive claim covers the shared source version across wire attempts. The
-// transport still authenticates and acknowledges its own envelope.
 func (s *catchupState) claimReceive(st *store.Store, key catchupReceiveKey, candidateID, view string, now time.Time, ttl time.Duration) receiveResult {
 	if candidateID != "" && s.request(key.peer, key.sequence, now).candidateID != candidateID {
 		return receiveSuperseded
@@ -123,4 +117,59 @@ func (s *catchupState) claimReceive(st *store.Store, key catchupReceiveKey, cand
 
 func (s *catchupState) releaseReceive(key catchupReceiveKey) {
 	delete(s.inFlight, key)
+}
+
+func (req receiveRequest) catchupVersionedText() bool {
+	return req.backend == BackendTailcat && req.channel == "" && !req.ephemeral && req.sendSeq != 0 &&
+		req.sendIntent == wire.SendIntentAutomatic && len(req.parts) == 1 && !req.parts[0].file && req.parts[0].mime == clip.Text
+}
+
+func (e *Node) claimCatchupReceive(req receiveRequest, sequencedText bool) (func(), receiveResult) {
+	if !sequencedText {
+		if req.catchupID != "" {
+			return nil, receiveRejected
+		}
+		return nil, receiveAdmitted
+	}
+	e.lifetime.Lock()
+	defer e.lifetime.Unlock()
+	key := catchupReceiveKey{peer: req.source, sequence: req.sendSeq}
+	if result := e.catchup.claimReceive(e.st, key, req.catchupID, req.view, time.Now(), e.res.SyncDedupTTL); result != receiveAdmitted {
+		return nil, result
+	}
+	return func() {
+		e.lifetime.Lock()
+		e.catchup.releaseReceive(key)
+		e.lifetime.Unlock()
+	}, receiveAdmitted
+}
+
+func (e *Node) catchupApplyReasonLocked(r *receipt) string {
+	if !r.catchup || r.catchupManualReason != "" {
+		return r.catchupManualReason
+	}
+	current := e.catchup.checkpoint(e.clipboardLifecycle.Checkpoint())
+	return catchupDeferReason(r.catchupClipboard, current)
+}
+
+func (e *Node) deferCatchupApplicationLocked(r *receipt) bool {
+	if r.catchupManualReason != "" {
+		return true
+	}
+	reason := e.catchupApplyReasonLocked(r)
+	if reason == "" {
+		return false
+	}
+	r.catchupManualReason = reason
+	e.auditCatchupApplyDeferred(r.auditTraceID, reason)
+	return true
+}
+
+func (e *Node) deferCatchupApplicationsLocked() {
+	now := time.Now()
+	for _, r := range e.inbox.Items() {
+		if r.catchup && r.ApplyState.Candidate(r.expires, now) {
+			e.deferCatchupApplicationLocked(r)
+		}
+	}
 }

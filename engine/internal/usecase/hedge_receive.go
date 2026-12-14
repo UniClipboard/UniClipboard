@@ -9,7 +9,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/internal/wire"
 )
 
 type hedgeIdentity struct{ sender, transfer string }
@@ -201,21 +200,5 @@ func (e *Node) discardHedgeClaim(id hedgeIdentity, d *hedgeReceive, backend ids.
 }
 
 func (e *Node) sendHedgeNotice(backend ids.Plugin, id hedgeIdentity, view, state string) {
-	e.lifetime.Lock()
-	backends := append([]*peerProcBackend(nil), e.peerProcs...)
-	e.lifetime.Unlock()
-	for _, b := range backends {
-		if b.id != backend {
-			continue
-		}
-		bridge, ok := b.pb.(hedgeBridge)
-		if !ok {
-			return
-		}
-		for _, s := range b.LiveTargets() {
-			if s.Peer == id.sender && b.hedgeAuthorized(s) {
-				bridge.SendHedgeControl(s.Peer, s.Connection, wire.HedgeControl{ID: id.transfer, View: view, State: state})
-			}
-		}
-	}
+	e.deliv.SendHedgeNotice(backend, id.sender, id.transfer, view, state)
 }

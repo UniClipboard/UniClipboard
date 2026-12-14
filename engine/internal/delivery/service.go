@@ -3,12 +3,15 @@ package delivery
 import (
 	"context"
 	"crypto/sha256"
+	"log/slog"
+	"path/filepath"
 	"slices"
 	"sort"
 	"sync"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
@@ -18,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/policy"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -56,62 +60,98 @@ type DispatchPayload struct {
 	CrossNetworkFileBlocked bool
 }
 
-// ServiceHooks connects Delivery to sibling peer/LAN handlers until they move
-// into delivery in Slice E2b.
-type ServiceHooks struct {
-	DispatchLAN       func(ctx context.Context, h *DispatchHost, backends []Backend, view BackendView, prep *SubmissionDispatch) (ids.Operation, operations.SyncDisposition, []BackendSubmissionResult, *fault.Error, *fault.Error)
-	PeerTransportPath func(backendID ids.Plugin, peerID string) string
-	OnHistoryChanged  func(id string)
-}
-
-// Service owns outbound dispatch registration, backend selection, send operation
-// transitions, history sync recording, online relay slot accounting, and RelayFleet.
+// Service owns outbound dispatch registration, backend selection, peer backends,
+// LAN Direct outbound/control, Relay fleet/outbound, send operation transitions,
+// history sync recording, and online relay slot accounting.
 type Service struct {
-	rt    *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev    *events.Stream[events.Kind, events.ObjectRef]
-	ops   *operations.RequestIndex
-	pol   *policy.Store
-	st    *store.Store
-	cs    *content.Store
-	hist  *history.Records
-	obs   *observability.Service
-	Relay *RelayFleet
-	hooks ServiceHooks
+	rt                *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	ev                *events.Stream[events.Kind, events.ObjectRef]
+	ops               *operations.RequestIndex
+	pol               *policy.Store
+	st                *store.Store
+	ident             *identity.Identity
+	cs                *content.Store
+	hist              *history.Records
+	obs               *observability.Service
+	log               *slog.Logger
+	dataDir           string
+	inboxDir          string
+	migrationMode     bool
+	hasLANDestination bool
+	localDeviceInfo   devices.DeviceInfo
+	localCompat       func() uint32
+	inbound           PeerInbound
+	Relay             *RelayFleet
 
-	syncBackends     []Backend // guarded by rt.Lock
-	onlineRelaySends int       // guarded by rt.Lock
+	syncBackends        []Backend      // guarded by rt.Lock
+	peerProcsMu         sync.RWMutex   // leaf lock guarding peerProcs; never nests rt.Lock
+	peerProcs           []*PeerBackend // guarded by peerProcsMu
+	peerStateDirty      bool           // guarded by rt.Lock
+	peerStateRefreshing bool           // guarded by rt.Lock
+	onlineRelaySends    int            // guarded by rt.Lock
 }
 
 // ServiceConfig supplies the dependencies for delivery.Service.
 type ServiceConfig struct {
-	Runtime *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	Events  *events.Stream[events.Kind, events.ObjectRef]
-	Ops     *operations.RequestIndex
-	Policy  *policy.Store
-	Store   *store.Store
-	Content *content.Store
-	History *history.Records
-	Obs     *observability.Service
-	Relay   *RelayFleet
-	Hooks   ServiceHooks
+	Runtime           *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	Events            *events.Stream[events.Kind, events.ObjectRef]
+	Ops               *operations.RequestIndex
+	Policy            *policy.Store
+	Store             *store.Store
+	Identity          *identity.Identity
+	Content           *content.Store
+	History           *history.Records
+	Obs               *observability.Service
+	Logger            *slog.Logger
+	DataDir           string
+	InboxDir          string
+	MigrationMode     bool
+	HasLANDestination bool
+	LocalDeviceInfo   devices.DeviceInfo
+	LocalCompat       func() uint32
+	Inbound           PeerInbound
+	Relay             *RelayFleet
 }
 
 func NewService(cfg ServiceConfig) *Service {
 	return &Service{
-		rt:    cfg.Runtime,
-		ev:    cfg.Events,
-		ops:   cfg.Ops,
-		pol:   cfg.Policy,
-		st:    cfg.Store,
-		cs:    cfg.Content,
-		hist:  cfg.History,
-		obs:   cfg.Obs,
-		Relay: cfg.Relay,
-		hooks: cfg.Hooks,
+		rt:                cfg.Runtime,
+		ev:                cfg.Events,
+		ops:               cfg.Ops,
+		pol:               cfg.Policy,
+		st:                cfg.Store,
+		ident:             cfg.Identity,
+		cs:                cfg.Content,
+		hist:              cfg.History,
+		obs:               cfg.Obs,
+		log:               cfg.Logger,
+		dataDir:           cfg.DataDir,
+		inboxDir:          cfg.InboxDir,
+		migrationMode:     cfg.MigrationMode,
+		hasLANDestination: cfg.HasLANDestination,
+		localDeviceInfo:   cfg.LocalDeviceInfo,
+		localCompat:       cfg.LocalCompat,
+		inbound:           cfg.Inbound,
+		Relay:             cfg.Relay,
 	}
 }
 
-func (s *Service) ConfigureHooks(h ServiceHooks) { s.hooks = h }
+func (s *Service) SetInbound(in PeerInbound) { s.inbound = in }
+
+func (s *Service) recvDir() string     { return filepath.Join(s.inboxDir, "recv") }
+func (s *Service) lanStateDir() string { return filepath.Join(s.dataDir, "lan-resume") }
+
+func (s *Service) historyChanged(id string) {
+	s.rt.Lock()
+	s.ev.Publish([]events.ObjectRef{{Type: "history", ID: id}}, events.History)
+	s.rt.Unlock()
+}
+
+func (s *Service) deviceChanged(id string) {
+	s.rt.Lock()
+	s.ev.Publish([]events.ObjectRef{{Type: "device", ID: id}}, events.Devices)
+	s.rt.Unlock()
+}
 
 // SetBackendsLocked replaces the active sync backends list. Caller holds rt.Lock.
 func (s *Service) SetBackendsLocked(backends []Backend) {
@@ -277,7 +317,7 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 		defer done.Cancel()
 	}
 	if op.HistoryID != "" && done.Results != nil {
-		RecordSync(s.hist, op.HistoryID, done.Results, op.Targets, s.hooks.OnHistoryChanged)
+		RecordSync(s.hist, op.HistoryID, done.Results, op.Targets, s.historyChanged)
 	}
 	s.obs.RecordOpFinished(done.TraceID, done.AttemptID, *op)
 	if done.ManualKind != "" {
@@ -300,7 +340,7 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 func (s *Service) LinkHistory(id ids.History, opID ids.Operation, results []BackendSubmissionResult) {
 	if opID == "" {
 		if slices.ContainsFunc(results, func(r BackendSubmissionResult) bool { return r.Disposition == BackendFailed }) {
-			RecordSync(s.hist, id, results, nil, s.hooks.OnHistoryChanged)
+			RecordSync(s.hist, id, results, nil, s.historyChanged)
 		}
 		return
 	}
@@ -313,7 +353,7 @@ func (s *Service) LinkHistory(id ids.History, opID ids.Operation, results []Back
 	nowMs := history.Now().UnixMilli()
 	updates := SyncTargetUpdates(o.Send.Targets(), nowMs)
 	s.rt.Unlock()
-	WriteSyncSummary(s.hist, id, results, updates, nowMs, s.hooks.OnHistoryChanged)
+	WriteSyncSummary(s.hist, id, results, updates, nowMs, s.historyChanged)
 }
 
 // ---- dispatch ----
@@ -409,7 +449,8 @@ func (h *DispatchHost) RecordRegistration(keys []Target) {
 	h.Service.obs.RecordOpRegistered(h.TraceID, h.AttemptID, h.Req.AuditTrigger, h.Op.Op.ID, recs)
 }
 
-func isKnownTransportPath(path string) bool {
+// IsKnownTransportPath reports whether path is one of the canonical P2P link paths.
+func IsKnownTransportPath(path string) bool {
 	return path == "direct" || path == "derp" || path == "peer_relay"
 }
 
@@ -420,10 +461,7 @@ func (s *Service) auditTransportPath(k Target, effectiveRoute, cached string) st
 	if cached != "" {
 		return cached
 	}
-	if s.hooks.PeerTransportPath != nil {
-		return s.hooks.PeerTransportPath(k.Backend, k.ID)
-	}
-	return ""
+	return s.PeerTransportPath(k.Backend, k.ID)
 }
 
 // Report serializes all backend facts with registration, publication and eviction.
@@ -458,7 +496,7 @@ func (h *DispatchHost) Report(k Target, u Update) {
 		resolved := s.obs.RecordTargetRoute(task.TraceID, task.AttemptID, rec, u.Route, func(effective string) string {
 			return s.auditTransportPath(k, effective, change.Path)
 		})
-		if change.Path == "" && isKnownTransportPath(resolved) {
+		if change.Path == "" && IsKnownTransportPath(resolved) {
 			s.rt.Lock()
 			task.ResolvePath(k, u.Route, resolved)
 			s.rt.Unlock()
@@ -647,10 +685,7 @@ func (s *Service) PrepareDispatch(ctx context.Context, req DispatchRequest, proc
 	case !processed.Sync:
 		return "", operations.SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
 	case WantsLAN(req, syncSettings) && (processed.DirectoryPreparationErr != nil || len(processed.Content.Parts) > wire.MaxParts || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes)):
-		if s.hooks.DispatchLAN != nil {
-			return s.hooks.DispatchLAN(ctx, host, backends, BackendView{WorkContext: workContext}, preparation)
-		}
-		return "", operations.SyncFailed, nil, fault.New(fault.Unsupported, "no LAN Direct backend is available"), nil
+		return s.dispatchLAN(ctx, host, backends, BackendView{WorkContext: workContext}, preparation)
 	case content.DirectoryReference(processed.Content) && !processed.CrossNetworkFileBlocked && processed.DirectoryPreparationErr == nil:
 		return "", operations.SyncNotRequested, initialBackendResults(backends, BackendNotRequested), nil, nil
 	case req.Origin != operations.OriginExplicit && (processed.CrossNetworkFileBlocked || CrossNetworkFilesTooLarge(processed.Content.Parts, syncSettings.CrossNetworkFileMaxBytes)):

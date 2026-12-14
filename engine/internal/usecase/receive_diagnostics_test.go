@@ -146,7 +146,7 @@ func TestReceiveFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 		t.Fatal(err)
 	}
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	start(t, nb)
 
 	_, _, dB, eB := runHandshake(t, fa, fb, "diag-conn", nil, bind, bind)
@@ -298,7 +298,7 @@ func TestSendFailureDiagnosticsAndStructuredLogs(t *testing.T) {
 			if _, err := na.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
 				t.Fatal(err)
 			}
-			na.e.syncPeerStates()
+			na.e.deliv.SyncPeerStates()
 			start(t, na)
 
 			dA, eA, _, _ := runHandshake(t, &fa.fakePeer, fb, "s2", nil, bind, bind)

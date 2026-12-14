@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -19,8 +20,8 @@ type PairCandidateRequest struct {
 	BackendID ids.Plugin
 }
 
-// Introduce records the devices a connected, still approved peer vouches for.
-func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
+// peerIntroduce records the devices a connected, still approved peer vouches for.
+func (e *Node) peerIntroduce(_ context.Context, b *delivery.PeerBackend, r rpc.Introduce) error {
 	s, err := b.Authenticated(r.ConnectionID, r.SessionToken)
 	if err != nil {
 		return err
@@ -32,7 +33,6 @@ func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
 	if rev, ok := b.TrustRevision(peer); !ok || rev != want {
 		return rpc.NewError(rpc.CodePermission)
 	}
-	e := b.e
 	e.lifetime.Lock()
 	on := e.settings.Sync.Introductions
 	e.lifetime.Unlock()
@@ -51,7 +51,7 @@ func (b *peerProcBackend) Introduce(_ context.Context, r rpc.Introduce) error {
 		}
 		cs = append(cs, store.Candidate{DeviceID: c.ID, Name: name, Address: []byte(c.Address)})
 	}
-	if err := e.st.ReplaceVouches(peer, string(b.id), cs, time.Now().UnixMilli(), devices.VouchTTL.Milliseconds()); err != nil {
+	if err := e.st.ReplaceVouches(peer, string(b.ID()), cs, time.Now().UnixMilli(), devices.VouchTTL.Milliseconds()); err != nil {
 		return rpc.NewError(rpc.CodeInternal)
 	}
 	e.candidatesChanged(peer)
@@ -134,7 +134,7 @@ func (e *Node) retryCandidates() {
 				e.lifetime.Lock()
 				delete(e.candidates, id)
 				e.lifetime.Unlock()
-				e.syncPeerStates()
+				e.deliv.SyncPeerStates()
 				e.candidatesChanged(id)
 			}
 		}(r.DeviceID, addr)

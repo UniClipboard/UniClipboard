@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -29,7 +28,6 @@ import (
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
-	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 // Node is one running node. All methods are safe for concurrent use.
@@ -51,18 +49,16 @@ type Node struct {
 
 	lifetime *lifecycle.Lifetime[Lifecycle, RuntimeState]
 
-	peerProcs           []*peerProcBackend
-	peerStateDirty      bool // callback-triggered state refresh is pending; guarded by lifetime.Lock
-	peerStateRefreshing bool // at most one refresh worker; guarded by lifetime.Lock
-	candidates          devices.Retries
-	events              events.Stream[EventKind, ObjectRef]
-	settings            Settings
-	pol                 *syncpolicy.Store
-	host                HostCapabilities
-	ops                 requestIndex // submission and operation retention, guarded by lifetime.Lock
-	dev                 *devices.Service
-	offers              *devices.Offers
-	deliv               *delivery.Service
+	rx         rxState
+	candidates devices.Retries
+	events     events.Stream[EventKind, ObjectRef]
+	settings   Settings
+	pol        *syncpolicy.Store
+	host       HostCapabilities
+	ops        requestIndex // submission and operation retention, guarded by lifetime.Lock
+	dev        *devices.Service
+	offers     *devices.Offers
+	deliv      *delivery.Service
 
 	// Publication lock order: lifetime.Commits, hist.Visibility, hist.Writer, mu.
 	cs                 *content.Store
@@ -223,64 +219,35 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 	})
 	e.relay.fleet = fleet
 	e.deliv = delivery.NewService(delivery.ServiceConfig{
-		Runtime: e.lifetime,
-		Events:  &e.events,
-		Ops:     &e.ops,
-		Policy:  e.pol,
-		Store:   st,
-		Content: e.cs,
-		History: e.hist,
-		Obs:     obs,
-		Relay:   fleet,
-		Hooks: delivery.ServiceHooks{
-			DispatchLAN:       e.dispatchLAN,
-			PeerTransportPath: e.peerTransportPath,
-			OnHistoryChanged:  func(id string) { e.historyChanged(id) },
-		},
+		Runtime:           e.lifetime,
+		Events:            &e.events,
+		Ops:               &e.ops,
+		Policy:            e.pol,
+		Store:             st,
+		Identity:          ident,
+		Content:           e.cs,
+		History:           e.hist,
+		Obs:               obs,
+		Logger:            opts.Logger,
+		DataDir:           opts.DataDir,
+		InboxDir:          opts.InboxDir,
+		MigrationMode:     opts.MigrationMode,
+		HasLANDestination: opts.LANDirectDestination != nil,
+		LocalDeviceInfo:   e.localDeviceInfo,
+		LocalCompat:       func() uint32 { return e.localSyncCompatibilityVersion },
+		Inbound:           e,
+		Relay:             fleet,
 	})
 	e.dev = devices.NewService(st, ident, instance, func() uint32 { return e.localSyncCompatibilityVersion }, obs, e.lifetime.Mutex(), devices.Hooks{
-		PeerLinks: e.peerLinkSnapshots,
-		PeerConnected: func(instanceID, deviceID string) bool {
-			for _, pb := range e.peerProcs {
-				if string(pb.id) == instanceID && pb.Connected(deviceID) {
-					return true
-				}
-			}
-			return false
-		},
-		HasLivePeerVersion: func(binding store.Binding, d store.Device) bool {
-			for _, pb := range e.peerProcs {
-				if string(pb.id) == binding.InstanceID && pb.HasLivePeerVersion(binding, d) {
-					return true
-				}
-			}
-			return false
-		},
-		RelayRouteReady: func(deviceID string) bool { return e.relay != nil && e.relay.routeReady(deviceID) },
-		SyncPeerStates:  e.syncPeerStates,
-		StopLANBinding:  e.stopLANBinding,
-		StopLANPeer: func(deviceID string) {
-			for _, b := range e.peerProcs {
-				if b.lan != nil {
-					b.lan.bridge.StopPeer(deviceID, false, true)
-				}
-			}
-		},
-		RevokeRelayPeer: func(deviceID string, remove bool) {
-			if e.relay != nil {
-				e.relay.revokePeer(deviceID, remove)
-			}
-		},
-		RefreshLANDirect: func(b store.Binding) {
-			for _, backend := range e.peerProcs {
-				if backend.lan == nil || string(backend.id) != b.InstanceID {
-					continue
-				}
-				if conn, ok := backend.lan.bridge.LANDirectSession(b.DeviceID); ok {
-					backend.lan.bridge.Announce(nil, b.DeviceID, conn)
-				}
-			}
-		},
+		PeerLinks:          e.deliv.PeerLinkSnapshots,
+		PeerConnected:      e.deliv.PeerConnected,
+		HasLivePeerVersion: e.deliv.HasLivePeerVersion,
+		RelayRouteReady:    e.deliv.Relay.RouteReady,
+		SyncPeerStates:     e.deliv.SyncPeerStates,
+		StopLANBinding:     e.deliv.StopLANBinding,
+		StopLANPeer:        e.deliv.StopLANPeer,
+		RevokeRelayPeer:    e.deliv.Relay.RevokePeer,
+		RefreshLANDirect:   e.deliv.RefreshLANDirect,
 		OnBindingRemovedLocked: func(b store.Binding) {
 			if b.InstanceID == string(BackendTailcat) {
 				e.catchup.forget(ids.Device(b.DeviceID))
@@ -293,14 +260,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		OnDeviceChanged:    e.deviceChanged,
 		OnCandidateChanged: e.candidatesChanged,
 		OnChannelChanged:   e.channelChanged,
-		ChannelBackend: func(id ids.Plugin) (bool, bool, plugin.ChannelLeaver) {
-			b := e.channelBackend(id)
-			if b == nil {
-				return false, false, nil
-			}
-			lv, _ := b.SyncBackend().(plugin.ChannelLeaver)
-			return true, b.Spec().RemoteRevocation, lv
-		},
+		ChannelBackend:     e.deliv.ChannelBackendInfo,
 	})
 	e.offers = devices.NewOffers(e.lifetime.Mutex(), opts.rendezvous, func() { e.commitLocked(EventPairingCode) })
 	e.deliv.SetBackendsLocked(append([]syncBackend(nil), opts.extraBackends...))
@@ -325,7 +285,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		_ = e.Close(context.WithoutCancel(ctx))
 		return nil, fault.New(fault.Unavailable, "cannot open default file cache")
 	}
-	e.sweepLAN()
+	e.deliv.SweepLAN()
 	if !deferred {
 		endCleanup := startuptrace.Phase(ctx, "startup_cleanup")
 		e.cleanupHistory()
@@ -364,7 +324,7 @@ func (e *Node) needNetworkLocked() *fault.Error {
 	if err := e.lifetime.NeedRunningLocked(); err != nil {
 		return err
 	}
-	if len(e.peerProcs) == 0 {
+	if !e.deliv.HasPeerProcsLocked() {
 		return fault.New(fault.Unsupported, "no peer-to-peer backend is installed")
 	}
 	return nil
@@ -430,7 +390,7 @@ func (e *Node) Start(ctx context.Context) error {
 		}
 		return failure
 	}
-	e.reconcileLAN(false)
+	e.deliv.ReconcileLAN(false)
 	e.notifyObservers(plugin.EventAppStarted, "")
 	e.logf(slog.LevelInfo, "engine started")
 	return nil
@@ -445,7 +405,7 @@ func (e *Node) startRun(ctx context.Context) error {
 	}
 	var generation uint64
 	var generationErr error
-	if slices.ContainsFunc(e.peerProcs, func(b *peerProcBackend) bool { return b.supportsRuntimeGeneration }) {
+	if e.deliv.SupportsRuntimeGenerationLocked() {
 		generation, generationErr = lifecycle.AdvanceGeneration(ctx, e.st)
 	}
 	runCtx := e.lifetime.Activate(generation, e.settings.Sync.Enabled)
@@ -454,9 +414,9 @@ func (e *Node) startRun(ctx context.Context) error {
 		e.logf(slog.LevelWarn, "peer runtime generation unavailable")
 	}
 	e.enrich.start(runCtx)
-	e.reconcileLAN(false)
-	e.syncPeerStates()
-	e.relay.reconcile()
+	e.deliv.ReconcileLAN(false)
+	e.deliv.SyncPeerStates()
+	e.deliv.Relay.Reconcile()
 	return nil
 }
 
@@ -465,19 +425,13 @@ func (e *Node) stopRun() {
 	e.lifetime.Lock()
 	cancel := e.lifetime.Retire()
 	e.clipboardLifecycle.ResetEchoes()
-	for _, b := range e.peerProcs {
-		if b.lan != nil {
-			b.lan.bridge.Stop(false)
-		}
-	}
+	e.deliv.StopAllLANLocked(false)
 	e.lifetime.Unlock()
 	if cancel != nil {
 		cancel()
 		e.lifetime.DrainCommits()
 	}
-	if e.relay != nil {
-		e.relay.stop()
-	}
+	e.deliv.Relay.Stop()
 	e.enrich.stop()
 }
 
@@ -508,7 +462,7 @@ func (e *Node) teardown() {
 	e.inbox.Stop()
 	e.hist.StopSweep()
 	e.lifetime.Unlock()
-	e.syncPeerStates() // backends drop their sessions; the plugins close with the engine
+	e.deliv.SyncPeerStates() // backends drop their sessions; the plugins close with the engine
 	e.lifetime.Lock()
 	e.lifetime.FinishStop()
 	e.commitLocked(EventLifecycle)
@@ -615,16 +569,16 @@ func (e *Node) SetRuntimeState(ctx context.Context, state RuntimeState) error {
 	running := e.lifetime.Phase() == LifecycleRunning
 	e.lifetime.Unlock()
 	if !running {
-		e.syncPeerStates() // Start applies the rest
+		e.deliv.SyncPeerStates() // Start applies the rest
 		return nil
 	}
 	if state == RuntimeSuspended {
 		e.stopRun()
-		e.syncPeerStates() // suspended backends must drop their sessions before this returns
+		e.deliv.SyncPeerStates() // suspended backends must drop their sessions before this returns
 		return nil
 	}
 	err := asErrorOrNil(e.startRun(ctx))
-	e.syncPeerStates()
+	e.deliv.SyncPeerStates()
 	return err
 }
 
@@ -654,8 +608,8 @@ func (e *Node) NotifyNetworkChanged(ctx context.Context) error {
 	e.lifetime.Lock()
 	e.lifetime.BumpNetworkGeneration()
 	e.lifetime.Unlock()
-	e.reconcileLAN(true)
-	e.syncPeerStates()
+	e.deliv.ReconcileLAN(true)
+	e.deliv.SyncPeerStates()
 	return nil
 }
 
@@ -692,9 +646,9 @@ func (e *Node) RefreshConnections(ctx context.Context, deviceID string) ([]Devic
 	defer cancel()
 	needNetGen := false
 	var wg sync.WaitGroup
-	for _, pb := range e.peerProcs {
+	for _, pb := range e.deliv.PeerProcs() {
 		wg.Go(func() {
-			_, supported, _ := pb.probePeers(pctx, targetIDs)
+			_, supported, _ := pb.ProbePeers(pctx, targetIDs)
 			if !supported {
 				e.lifetime.Lock()
 				needNetGen = true
@@ -707,7 +661,7 @@ func (e *Node) RefreshConnections(ctx context.Context, deviceID string) ([]Devic
 		e.lifetime.Lock()
 		e.lifetime.BumpNetworkGeneration()
 		e.lifetime.Unlock()
-		e.syncPeerStates()
+		e.deliv.SyncPeerStates()
 	}
 	out, derr := e.dev.ListDevices()
 	if derr != nil {
@@ -721,19 +675,6 @@ func (e *Node) RefreshConnections(ctx context.Context, deviceID string) ([]Devic
 		}
 	}
 	return out, nil
-}
-
-func (e *Node) peerLinkSnapshots() map[ids.Plugin]map[string]rpc.PeerLinkStatus {
-	if len(e.peerProcs) == 0 {
-		return nil
-	}
-	out := make(map[ids.Plugin]map[string]rpc.PeerLinkStatus, len(e.peerProcs))
-	for _, pb := range e.peerProcs {
-		if snaps := pb.linkSnapshots(); len(snaps) > 0 {
-			out[pb.id] = snaps
-		}
-	}
-	return out
 }
 
 func (e *Node) deviceChanged(id string) {

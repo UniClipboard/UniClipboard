@@ -5,14 +5,12 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
@@ -185,8 +183,8 @@ func (e *Node) loadPlugins(ctx context.Context, list []pluginLaunch) *fault.Erro
 		return fault.New(fault.Unsupported, "sync backend plugins are not supported yet")
 	}
 	for _, in := range e.plugins.Ordered {
-		if peer, ok := in.Backend.(*peerProcBackend); ok {
-			e.peerProcs = append(e.peerProcs, peer)
+		if peer, ok := in.Backend.(*delivery.PeerBackend); ok {
+			e.deliv.AddPeerProc(peer)
 		}
 	}
 	e.publishPlugins(e.plugins.Ordered)
@@ -299,11 +297,11 @@ func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (fa
 		return plugins.InvalidPlugin(in.spec.ID, "Init failed")
 	}
 	if peer := in.peerBackend(); peer != nil {
-		pp := e.connectPeerPlugin(in, peer)
-		if err := peer.Bind(ctx, pp.bindMsg()); err != nil {
+		pp := e.deliv.ConnectPeerPlugin(in.ID, in.spec.ID, in.Builtin, in.Plugin, peer)
+		if err := peer.Bind(ctx, pp.BindMsg()); err != nil {
 			return plugins.InvalidPlugin(in.spec.ID, "Bind failed")
 		}
-		if err := pp.push(ctx); err != nil {
+		if err := pp.Push(ctx); err != nil {
 			return plugins.InvalidPlugin(in.spec.ID, "the initial state was refused")
 		}
 		in.backend = pp
@@ -329,88 +327,6 @@ func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (fa
 		return plugins.InvalidPlugin(in.spec.ID, "Start failed")
 	}
 	return nil
-}
-
-func (e *Node) connectPeerPlugin(in *pluginLaunch, peerAware plugin.PeerBackend) *peerProcBackend {
-	pp := &peerProcBackend{
-		e: e, id: in.ID, implementation: in.spec.ID, pb: peerAware, bindingID: ids.Hex(32),
-		Authority: e.authority(in.ID),
-		scheduler: delivery.NewScheduler[relaySharedBatch](e.lifetime.AdmitWorkers, &e.lifetime.Workers),
-	}
-	if generations, ok := in.Plugin.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && in.Builtin {
-		pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()
-	}
-	if sequencing, ok := in.Plugin.(interface{ SupportsSendSequence() bool }); ok && in.Builtin {
-		pp.supportsSendSequence = sequencing.SupportsSendSequence()
-	}
-	if probe, ok := in.Plugin.(interface {
-		CheckSendSession(context.Context, string, string) error
-		SetPeerPongHandler(func(string, string))
-	}); ok && in.Builtin {
-		pp.checkSendSession = probe.CheckSendSession
-		probe.SetPeerPongHandler(pp.clearP2PSlow)
-	}
-	if aa, ok := in.Plugin.(plugin.PeerAuthorityAware); ok {
-		aa.SetPeerAuthority(pp)
-	}
-	if ra, ok := in.Plugin.(plugin.PeerReceiverAware); ok {
-		ra.SetPeerReceiver(pp)
-	}
-	if la, ok := in.Plugin.(plugin.PeerLinkCallbackAware); ok {
-		la.SetLinkStatusChanged(func(peerID string) {
-			if peerID != "" {
-				e.deviceChanged(peerID)
-			}
-		})
-	}
-	if e.relay != nil {
-		e.connectPluginRelay(in, pp)
-	}
-	if db, ok := in.Plugin.(plugin.PeerDeviceInfoBridge); ok && in.Builtin {
-		db.SetDeviceInfoCallbacks(e.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
-	}
-	if cb, ok := in.Plugin.(plugin.PeerCatchupBridge); ok && in.Builtin && pp.id == BackendTailcat {
-		cb.SetPeerCatchupCallbacks(plugin.PeerCatchupCallbacks{
-			CanQuery: pp.canQueryCatchup, Offer: pp.offerCatchup, Request: pp.requestCatchup,
-			Resend: pp.resendCatchup, Report: e.reportCatchupLookup,
-		})
-	}
-	if bridge, ok := in.Plugin.(lan.Bridge); ok && in.Builtin {
-		pp.lan = newLANCoordinator(pp, bridge)
-	}
-	return pp
-}
-
-func (e *Node) connectPluginRelay(in *pluginLaunch, pp *peerProcBackend) {
-	if rb, ok := in.Plugin.(plugin.PeerRelayBridge); ok {
-		rb.SetRelayCallbacks(e.relay.provideRelayProfile, e.relay.onPeerRelayProfile)
-		if fleet, ok := in.Plugin.(plugin.PeerRelayFleetBridge); ok {
-			fleet.SetRelayFleetCallbacks(e.relay.provideFleetRelayProfile, e.relay.onFleetRelayProfile)
-		}
-		if bridge, ok := in.Plugin.(interface {
-			SetRelayWithdrawalCallbacks(disabled func() bool, withdraw func(string))
-		}); ok && in.Builtin {
-			bridge.SetRelayWithdrawalCallbacks(e.deliv.Relay.ProfileDisabled, e.relay.withdrawPeerProfile)
-		}
-	}
-	if hb, ok := in.Plugin.(plugin.PeerRelayHandoffBridge); ok {
-		hb.SetRelayHandoffCallbacks(
-			e.relay.onHandoffOffer,
-			func(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck {
-				return e.relay.onHandoffChunk(peerID, transferID, index, ciphertext, unknownReceiveDuration)
-			},
-			e.relay.onPeerConnected,
-			nil,
-		)
-		if timed, ok := in.Plugin.(interface {
-			SetTimedRelayHandoffChunkReceiver(func(string, string, int, []byte, time.Duration) plugin.RelayChunkAck)
-		}); ok && in.Builtin {
-			timed.SetTimedRelayHandoffChunkReceiver(e.relay.onHandoffChunk)
-		}
-	}
-	if bridge, ok := in.Plugin.(hedgeBridge); ok && in.Builtin {
-		bridge.SetHedgeHandler(pp.handleHedgeControl)
-	}
 }
 
 func (in *pluginLaunch) releaseDir() {

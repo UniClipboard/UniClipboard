@@ -19,16 +19,19 @@ import (
 // A LAN file offer publishes into a user-owned inbox. The host retains
 // references only after validating them and committing the dedup record.
 type lanInbox struct {
-	*lanCoordinator
+	e      *Node
+	id     ids.Plugin
 	ticket receiveTicket
 	dedup  store.Dedup
 	host   content.LANDirectDestination
 }
 
-func (l *lanCoordinator) File(peer, transfer string) lan.Inbox {
-	return &lanInbox{lanCoordinator: l,
-		ticket: receiveTicket{auditGen: l.e.auditGeneration(), started: time.Now(), source: ids.Device(peer), backend: l.id},
-		dedup:  l.e.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: string(delivery.RouteLANDirect)})}
+func (e *Node) newLANInbox(b *delivery.PeerBackend, peer, transfer string) lan.Inbox {
+	return &lanInbox{
+		e: e, id: b.ID(),
+		ticket: receiveTicket{auditGen: e.auditGeneration(), started: time.Now(), source: ids.Device(peer), backend: b.ID()},
+		dedup:  e.dedupRecord(store.DedupKey{Source: peer, Transfer: transfer, View: string(delivery.RouteLANDirect)}),
+	}
 }
 
 func (i *lanInbox) Committed() (bool, error) {
@@ -143,7 +146,7 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, processed *proc
 	defer e.hist.BeginPublication()()
 	e.lifetime.Lock()
 	defer e.lifetime.Unlock()
-	if i.filePolicyLocked(string(i.ticket.source), true) != "" || !d.StillTrusted() {
+	if e.deliv.LANFilePolicyLocked(i.id, string(i.ticket.source), true) != "" || !d.StillTrusted() {
 		return nil, fault.New(fault.PermissionDenied, "LAN Direct receive is no longer authorized")
 	}
 	evictions, failure := e.commitPreparedHistoryLocked(ctx, processed, prepared, &i.dedup, false)

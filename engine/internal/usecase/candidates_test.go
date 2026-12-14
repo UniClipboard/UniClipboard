@@ -135,7 +135,7 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 func TestProcessEndedDropsSessions(t *testing.T) {
 	na, nb, _, fa, _, _, conn, tok := candidateSetup(t)
 	idB := nb.e.ident.DeviceID()
-	pa := na.e.peerProcs[0]
+	pa := na.e.deliv.PeerProcs()[0]
 	if !pa.Connected(idB) {
 		t.Fatal("setup: not connected")
 	}

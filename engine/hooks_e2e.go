@@ -17,18 +17,18 @@ func (e *Engine) HoldDirectoryStage(hold bool, stage string) {
 // LANDirectCandidatesForE2E exposes only the count of introduced devices to
 // the daemon fault fixture.
 func (e *Engine) LANDirectCandidatesForE2E() int {
-	return e.instance().LANDirectCandidatesForE2E()
+	return e.deliv.LANDirectCandidatesForE2E()
 }
 
 // LANDirectCorruptPinForE2E leaves an introduced address intact and replaces
 // its expected TLS pin with a different, well-formed pin.
 func (e *Engine) LANDirectCorruptPinForE2E() bool {
-	return e.instance().LANDirectCorruptPinForE2E()
+	return e.deliv.LANDirectCorruptPinForE2E()
 }
 
 // LANDirectHoldFileReceiptForE2E occupies the active inbound file control
 // writer after offer admission. The returned action closes that connection
 // and releases the slot. A subsequent result query can use a fresh connection.
 func (e *Engine) LANDirectHoldFileReceiptForE2E() func() {
-	return e.instance().LANDirectHoldFileReceiptForE2E()
+	return e.deliv.LANDirectHoldFileReceiptForE2E()
 }

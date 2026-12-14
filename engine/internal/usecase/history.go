@@ -129,7 +129,7 @@ func (e *Node) sweepTick() {
 	e.auditExpiredHistory(auditGen, expired)
 	e.cs.Cache.Reap()
 	e.cleanupHistory()
-	e.sweepLAN()
+	e.deliv.SweepLAN()
 	e.lifetime.Lock()
 	if len(expired) > 0 {
 		e.commitObjsLocked(historyRefs(expired), EventHistory)

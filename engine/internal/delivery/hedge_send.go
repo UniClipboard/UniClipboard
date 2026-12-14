@@ -1,17 +1,16 @@
-package usecase
+package delivery
 
 import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
-
-const maxOnlineRelaySends = 4
 
 type hedgeBridge interface {
 	SetHedgeHandler(func(string, string, wire.HedgeControl))
@@ -19,17 +18,17 @@ type hedgeBridge interface {
 	SendHedgeControl(peer, conn string, msg wire.HedgeControl) bool
 }
 
-func (b *peerProcBackend) peerDeliveryAuthorized(s session) bool {
+func (b *PeerBackend) peerDeliveryAuthorized(s Session) bool {
 	binding, rev, ok := b.TrustedBinding(s.Peer)
 	if !ok || rev != s.Trust || !binding.SyncEnabled {
 		return false
 	}
-	b.e.lifetime.Lock()
-	defer b.e.lifetime.Unlock()
-	return b.e.lifetime.Active() && b.e.settings.Sync.Enabled
+	b.s.rt.Lock()
+	defer b.s.rt.Unlock()
+	return b.s.rt.Active() && b.s.pol.Settings.Sync.Enabled
 }
 
-func (b *peerProcBackend) hedgeAuthorized(s session) bool {
+func (b *PeerBackend) hedgeAuthorized(s Session) bool {
 	bridge, ok := b.pb.(hedgeBridge)
 	if !ok || !bridge.HedgeAvailable(s.Peer, s.Connection) {
 		return false
@@ -38,15 +37,14 @@ func (b *peerProcBackend) hedgeAuthorized(s session) bool {
 	return current.Active() && current.Peer == s.Peer && current.Trust == s.Trust && b.peerDeliveryAuthorized(s)
 }
 
-func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeControl) {
+func (b *PeerBackend) handleHedgeControl(peer, conn string, msg wire.HedgeControl) {
 	s, _ := b.Snapshot(conn)
 	if s.Peer != peer || !b.hedgeAuthorized(s) {
 		return
 	}
-	id := hedgeIdentity{peer, msg.ID}
 	if msg.State == "query" {
 		bridge := b.pb.(hedgeBridge)
-		msg.State = b.e.hedgeResult(id, msg.View)
+		msg.State = b.s.inbound.HedgeResult(peer, msg.ID, msg.View)
 		if b.hedgeAuthorized(s) {
 			bridge.SendHedgeControl(peer, conn, msg)
 		}
@@ -55,34 +53,44 @@ func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeCo
 	b.controls.Report(peer, conn, msg)
 }
 
-func (e *Node) startOnlineRelaySend(c *content.Object) bool {
-	return e.deliv.StartOnlineRelaySend(c)
+// SendHedgeNotice sends a hedge state notice over authorized live sessions of backend.
+func (s *Service) SendHedgeNotice(backend ids.Plugin, sender, transfer, view, state string) {
+	for _, b := range s.PeerProcs() {
+		if b.id != backend {
+			continue
+		}
+		bridge, ok := b.pb.(hedgeBridge)
+		if !ok {
+			return
+		}
+		for _, sess := range b.LiveTargets() {
+			if sess.Peer == sender && b.hedgeAuthorized(sess) {
+				bridge.SendHedgeControl(sess.Peer, sess.Connection, wire.HedgeControl{ID: transfer, View: view, State: state})
+			}
+		}
+	}
 }
 
-func (e *Node) finishOnlineRelaySend(c *content.Object) {
-	e.deliv.FinishOnlineRelaySend(c)
-}
-
-func (d *peerDelivery) hedge(parent context.Context, initial session) (transferFact, bool, error) {
+func (d *peerDelivery) hedge(parent context.Context, initial Session) (transferFact, bool, error) {
 	b, v := d.b, d.view
 	bridge, ok := b.pb.(hedgeBridge)
-	clip := b.wireClipOf(v)
-	if !ok || !clip.HedgeEligible() || !b.hedgeAuthorized(initial) {
+	c := b.wireClipOf(v)
+	if !ok || !c.HedgeEligible() || !b.hedgeAuthorized(initial) {
 		return transferFact{}, false, nil
 	}
 	plan, eligible := b.relayPlanForPeer(v, initial.Peer)
-	if !eligible || !b.e.startOnlineRelaySend(v.Set.Content) {
+	if !eligible || !b.s.StartOnlineRelaySend(v.Set.Content) {
 		return transferFact{}, false, nil
 	}
 	plan.clip.Hedged = true
 	view := plan.clip.HedgeView()
-	hedge := delivery.Hedge[catchupClipboard, delivery.ReceiptStage, delivery.TransportRoute]{
+	hedge := Hedge[operations.CatchupClipboard, ReceiptStage, TransportRoute]{
 		Controls: &b.controls, Initial: initial, ID: d.clip.WireID, View: view,
 		Authorized: b.hedgeAuthorized, Survivor: b.Survivor, SendControl: bridge.SendHedgeControl,
-		Progress: func(ctx context.Context, route delivery.TransportRoute, reason string) {
+		Progress: func(ctx context.Context, route TransportRoute, reason string) {
 			d.log.FirstProgress(ctx, string(route), reason)
 		},
-		CheckBinding: func(s session) error {
+		CheckBinding: func(s Session) error {
 			if !b.peerDeliveryAuthorized(s) {
 				return fault.New(fault.PermissionDenied, "peer binding no longer allows this transfer")
 			}
@@ -93,18 +101,18 @@ func (d *peerDelivery) hedge(parent context.Context, initial session) (transferF
 			return res, err
 		},
 		Upload: func(ctx context.Context, reason string, cleanup func(func())) (transferFact, error) {
-			d.log.Route(ctx, string(delivery.RouteRelay), reason)
+			d.log.Route(ctx, string(RouteRelay), reason)
 			plan.reservationCleanup = cleanup
 			return b.sendViaRelay(ctx, plan, d.h, d.queued)
 		},
 	}
-	if clip.Parts[0].Name == content.MimePNG {
+	if c.Parts[0].Name == content.MimePNG {
 		hedge.ProgressBytes = v.Set.Total
 	}
-	d.log.Route(parent, string(delivery.RouteP2P), "small_payload")
+	d.log.Route(parent, string(RouteP2P), "small_payload")
 	fact, cancelReservation, err := hedge.Run(parent)
 	d.afterReceipt = func() {
-		defer b.e.finishOnlineRelaySend(v.Set.Content)
+		defer b.s.FinishOnlineRelaySend(v.Set.Content)
 		if cancelReservation != nil {
 			cancelReservation()
 		}

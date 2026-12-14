@@ -213,30 +213,6 @@ func auditTarget(k delivery.Target) audit.TargetRecord {
 	return t
 }
 
-func isKnownTransportPath(path string) bool {
-	return path == "direct" || path == "derp" || path == "peer_relay"
-}
-
-func (e *Node) peerTransportPath(backendID ids.Plugin, peerID string) string {
-	if peerID == "" || len(e.peerProcs) == 0 {
-		return ""
-	}
-	var fallback string
-	for _, pb := range e.peerProcs {
-		if backendID != "" && pb.id != backendID {
-			continue
-		}
-		tp := pb.peerTransportPath(peerID)
-		if isKnownTransportPath(tp) {
-			return tp
-		}
-		if tp != "" && fallback == "" {
-			fallback = tp
-		}
-	}
-	return fallback
-}
-
 func (e *Node) auditTransportPath(k delivery.Target, route, cached string) string {
 	if route != string(delivery.RouteP2P) || k.Kind != delivery.TargetDevice {
 		return ""
@@ -244,7 +220,7 @@ func (e *Node) auditTransportPath(k delivery.Target, route, cached string) strin
 	if cached != "" {
 		return cached
 	}
-	return e.peerTransportPath(k.Backend, k.ID)
+	return e.deliv.PeerTransportPath(k.Backend, k.ID)
 }
 
 func (e *Node) auditRecordTargetRoute(traceID, attemptID string, k delivery.Target, route delivery.TransportRoute, selectedPath ...string) string {

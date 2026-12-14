@@ -18,33 +18,10 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
-	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
 )
-
-func TestSharedPublicationFailureClassifiesRecipient(t *testing.T) {
-	pending := &relayclient.Error{Status: http.StatusServiceUnavailable, Code: "unavailable"}
-	for _, tc := range []struct {
-		reason string
-		err    error
-		want   fault.Code
-	}{
-		{reason: "forbidden", want: fault.PermissionDenied},
-		{reason: "payload_too_large", want: fault.LimitExceeded},
-		{reason: "mailbox_full", err: pending, want: fault.ResourceExhausted},
-		{reason: "already_exists", want: fault.Conflict},
-		{reason: "expired", want: fault.ResourceExpired},
-		{reason: "excluded", want: fault.Cancelled},
-		{want: fault.Unavailable},
-		{err: pending, want: fault.Unavailable},
-	} {
-		if got := code(sharedPublicationFailure(tc.reason, tc.err)); got != tc.want {
-			t.Errorf("reject reason %q with publication error %v = %s, want %s", tc.reason, tc.err, got, tc.want)
-		}
-	}
-}
 
 func TestRelaySharedWorkerE2E(t *testing.T) {
 	ready := os.Getenv("UNIC_SHARED_RELAY_WORKER_READY")
@@ -116,7 +93,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 	net.SetBlocked(true)
 	for _, id := range devices {
 		labUntil(t, 10*time.Second, "no live peer session", func() bool {
-			return !sharedTestPeerOnline(sender.peerProcs[0], id)
+			return !sharedTestPeerOnline(sender.deliv.PeerProcs()[0], id)
 		})
 	}
 

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
@@ -49,7 +50,7 @@ type processedContent struct {
 	directoryPreparationErr *fault.Error
 	catchupCandidate        store.CatchupCandidate
 	sendSequence            uint64
-	reconnectCatchup        catchupSend
+	reconnectCatchup        delivery.CatchupSend
 }
 
 type processingContext struct {

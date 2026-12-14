@@ -95,27 +95,12 @@ func (e *Node) admitSubmissionLocked(lifetime context.Context, req SubmitRequest
 	trace := submissionTrace{action: actionAudit{generation: e.auditGeneration(), started: now}}
 	entry.SubmissionResult = SubmissionResult{RequestID: req.RequestID, Phase: SubmissionProcessing, ItemID: ItemID(e.instance.Next())}
 	entry.Done = make(chan struct{})
-	workCtx, cancel := submissionContext(e.lifetime.Run(), lifetime)
+	workCtx, cancel := lifecycle.DeriveContext(e.lifetime.Run(), lifetime)
 	entry.Cancel = cancel
 	e.submissionChangedLocked(req.RequestID)
 	e.lifetime.Workers.Add(1)
 	go e.runSubmission(workCtx, req, entry, c, trace)
 	return entry, nil
-}
-
-func submissionContext(engineCtx, lifetime context.Context) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(engineCtx)
-	if lifetime == nil || lifetime.Done() == nil {
-		return ctx, cancel
-	}
-	unlink := context.AfterFunc(lifetime, cancel)
-	if lifetime.Err() != nil {
-		cancel()
-	}
-	return ctx, func() {
-		unlink()
-		cancel()
-	}
 }
 
 func (e *Node) findSubmissionLocked(id RequestID, history HistoryID, key operations.Key, now time.Time) (*submissionEntry, *fault.Error) {
@@ -224,7 +209,7 @@ func (e *Node) prepareSubmission(ctx context.Context, req *SubmitRequest, entry 
 		trace.guardReason = e.auditRecordProcessing(trace.traceID, p.content.auditRecs, p.content.policy)
 	}
 	if p.content.policy.Persist {
-		e.prepareCatchupCandidate(ctx, *req, p.content)
+		p.content.sendSequence, p.content.catchupCandidate = e.deliv.PrepareCatchupCandidate(ctx, req.Origin, req.localOnly, req.history != "", len(req.BackendIDs) > 0 || len(req.DeviceIDs) > 0, p.content.policy.Persist, p.content.policy.Sync, p.content.c)
 		p.history, err = e.prepareHistory(ctx, p.content)
 		if err != nil {
 			return err

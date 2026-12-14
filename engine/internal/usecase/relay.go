@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,13 +16,11 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
-	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
-	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 const (
@@ -85,7 +82,7 @@ func (p *relayPathEvidence) recordTransportPath(path string) {
 	if path == "" {
 		return
 	}
-	if isKnownTransportPath(path) || p.transportPath == "" {
+	if delivery.IsKnownTransportPath(path) || p.transportPath == "" {
 		p.transportPath = path
 	}
 }
@@ -187,16 +184,7 @@ func (e *Node) RelayRoute(peerID string) (store.RelayRoute, error) {
 	return e.deliv.Relay.RelayRoute(peerID)
 }
 
-func (r *relayCoordinator) pushProfiles() {
-	r.e.lifetime.Lock()
-	procs := append([]*peerProcBackend(nil), r.e.peerProcs...)
-	r.e.lifetime.Unlock()
-	for _, pp := range procs {
-		if bridge, ok := pp.pb.(plugin.PeerRelayBridge); ok {
-			bridge.PushRelayProfiles()
-		}
-	}
-}
+func (r *relayCoordinator) pushProfiles() { r.e.deliv.PushRelayProfiles() }
 
 func (r *relayCoordinator) RelayAssembly(mb *relay.Mailbox, id string) *relay.Assembly {
 	r.mu.Lock()
@@ -207,25 +195,8 @@ func (r *relayCoordinator) RelayAssembly(mb *relay.Mailbox, id string) *relay.As
 	return nil
 }
 
-func (r *relayCoordinator) handoffBridge(backendID ids.Plugin) plugin.PeerRelayHandoffBridge {
-	r.e.lifetime.Lock()
-	procs := append([]*peerProcBackend(nil), r.e.peerProcs...)
-	r.e.lifetime.Unlock()
-	for _, pp := range procs {
-		if backendID != "" && pp.id != backendID {
-			continue
-		}
-		if hb, ok := pp.pb.(plugin.PeerRelayHandoffBridge); ok {
-			return hb
-		}
-	}
-	return nil
-}
-
 func (r *relayCoordinator) sendClipAck(backendID ids.Plugin, peerID, transferID, status string) {
-	if hb := r.handoffBridge(backendID); hb != nil {
-		hb.SendRelayClipAck(peerID, transferID, status)
-	}
+	r.e.deliv.SendClipAck(backendID, peerID, transferID, status)
 }
 
 func (r *relayCoordinator) recordAssemblyOutcome(env relaycrypto.Envelope, result receive.Outcome) {
@@ -406,7 +377,7 @@ func (r *relayCoordinator) admitOrGetAssembly(message relay.Message) (asm *relay
 			path := &asm.relayEvidence
 			if peer {
 				path = &asm.p2pEvidence
-				path.recordTransportPath(r.e.peerTransportPath("", env.SenderID))
+				path.recordTransportPath(r.e.deliv.PeerTransportPath("", env.SenderID))
 			}
 			path.record(size, elapsed)
 		}
@@ -687,311 +658,11 @@ func cleanRelayAssembly(mb *relay.Mailbox, transferID string, result receive.Out
 
 // authorizedPeerBackend returns the authorized peer backend ID for trusted senderID.
 func (e *Node) authorizedPeerBackend(senderID string) (ids.Plugin, bool) {
-	e.lifetime.Lock()
-	procs := append([]*peerProcBackend(nil), e.peerProcs...)
-	e.lifetime.Unlock()
-	for _, pp := range procs {
-		ok, err := devices.Allowed(e.st, string(pp.id), senderID)
+	for _, pp := range e.deliv.PeerProcs() {
+		ok, err := devices.Allowed(e.st, string(pp.ID()), senderID)
 		if err == nil && ok && pp.SyncEnabled(senderID) {
-			return pp.id, true
+			return pp.ID(), true
 		}
 	}
 	return "", false
-}
-
-// ---- outbound zero-wait relay fallback ----
-
-type relayPlan struct {
-	reservationCleanup func(func())
-	peerPK             []byte
-	route              store.RelayRoute
-	effectiveMax       int64
-	key                delivery.Target
-	view               backendView
-	clip               wire.Clip
-	packedImages       map[int]io.ReadCloser
-	rejection          *fault.Error
-}
-
-// A retry or a directed send usually names exactly one device.
-func (e *Node) relayTargets(v backendView) []store.Device {
-	if len(v.Devices) == 1 {
-		d, err := e.st.Device(string(v.Devices[0]))
-		if err != nil {
-			return nil
-		}
-		return []store.Device{d}
-	}
-	ds, err := e.st.Devices()
-	if err != nil {
-		return nil
-	}
-	return ds
-}
-
-// Resolve trust, revision, route and policy from one binding. Revalidate
-// them at authorization rather than replacing the revision during planning.
-func (b *peerProcBackend) planRelayFallbacks(v backendView, live map[string]bool) ([]plannedPeerSend, *fault.Error) {
-	e := b.e
-	if e.relay == nil {
-		return nil, nil
-	}
-	cli, _, limit, ok := e.relay.snapshotClient()
-	if !ok {
-		return nil, nil
-	}
-	_, trusted, official := e.relay.directory(context.Background(), false)
-	files := hasFiles(v.Set.Content)
-	var plans []plannedPeerSend
-	var sizeErr *fault.Error
-	for _, d := range e.relayTargets(v) {
-		if live[d.ID] || !v.AllowsDevice(d.ID) {
-			continue
-		}
-		binding, err := e.st.InstanceBinding(d.ID, string(b.id))
-		if err != nil || !devices.Authorized(d, binding) || !binding.SyncEnabled {
-			continue
-		}
-		route, err := e.RelayRoute(d.ID)
-		if err != nil || !delivery.RelayRouteCanRefresh(cli, route, trusted, official) {
-			continue
-		}
-		pv := v
-		if !v.Manual && !pv.FilterBinding(b.id, binding.Policy, files) {
-			continue
-		}
-		next, tooLarge := b.offlineSend(pv, d, binding, route, limit)
-		if tooLarge {
-			if v.Manual {
-				sizeErr = fault.New(fault.LimitExceeded, "content exceeds relay size limit while peer is offline")
-			}
-			continue
-		}
-		plans = append(plans, next)
-	}
-	return plans, sizeErr
-}
-
-func (b *peerProcBackend) offlineSend(v backendView, d store.Device, binding store.Binding, route store.RelayRoute, limit int64) (plannedPeerSend, bool) {
-	if route.MaxBytes > 0 {
-		limit = min(limit, route.MaxBytes)
-	}
-	var rejection *fault.Error
-	if !v.Set.SupportedBy(route) {
-		rejection = unsupportedOriginalImage()
-	} else if v.Set.Total > limit && !hasTIFF(v.Set) {
-		return plannedPeerSend{}, true
-	}
-	key := delivery.Target{Backend: b.id, Kind: delivery.TargetDevice, ID: d.ID}
-	return plannedPeerSend{
-		s:    session{Peer: d.ID, Binding: binding.ID, BindingRevision: binding.AuthRevision},
-		view: v, key: key, clip: b.clipOf(v),
-		relay: relayPlan{peerPK: d.PublicKey, route: route, effectiveMax: limit, key: key, view: v, clip: b.wireClipOf(v), rejection: rejection},
-	}, false
-}
-
-func (b *peerProcBackend) wireClipOf(v backendView) wire.Clip {
-	c := wire.Clip{
-		SourceApplication:  v.Set.Content.Source.Clone(),
-		T:                  "clip",
-		ID:                 v.ID,
-		Origin:             b.e.ident.DeviceID(),
-		TS:                 max(v.TsMs, 0),
-		Hash:               v.Set.Hash,
-		ReconnectCandidate: v.ReconnectCatchup.ID,
-	}
-	if v.SendSeq != 0 {
-		c.SendSeq, c.SendIntent = v.SendSeq, v.SendIntent()
-	}
-	for _, p := range v.Set.Parts {
-		pm := wire.PartMeta{Size: p.Desc.Size}
-		if p.Desc.Kind == content.PartFile {
-			pm.Kind, pm.Name = "file", p.Desc.Name
-		} else if clip.IsOriginalImage(p.Desc.MIME) {
-			pm.Kind, pm.Name = "image", p.Desc.MIME
-		} else {
-			pm.Kind, pm.Name = "fmt", p.Desc.MIME
-		}
-		c.Parts = append(c.Parts, pm)
-	}
-	return c
-}
-
-func (b *peerProcBackend) wakePeer(peerID string) {
-	if bridge, ok := b.pb.(plugin.PeerRelayBridge); ok {
-		bridge.WakePeer(peerID)
-	}
-}
-
-func isTextOnlySendSet(set sendSet) bool {
-	if len(set.Parts) == 0 {
-		return false
-	}
-	for _, p := range set.Parts {
-		if p == nil || p.Desc.Kind != content.PartRepresentation {
-			return false
-		}
-		mimeType := strings.ToLower(strings.TrimSpace(p.Desc.MIME))
-		if semi := strings.IndexByte(mimeType, ';'); semi >= 0 {
-			mimeType = strings.TrimSpace(mimeType[:semi])
-		}
-		if !strings.HasPrefix(mimeType, "text/") {
-			return false
-		}
-	}
-	return true
-}
-
-func deleteRelayTransfer(parent context.Context, cli *relayclient.Client, route store.RelayRoute, transferID string) {
-	ctx, cancel := context.WithTimeout(parent, relayCleanupTimeout)
-	defer cancel()
-	_ = cli.DeleteTransferAsSender(ctx, route.MailboxID, route.DeliveryToken, transferID)
-}
-
-func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h delivery.DispatchReporter, queued time.Time) (transferFact, error) {
-	started := time.Now()
-	e := b.e
-	limit, canUseCompatibility, err := b.checkRelaySend(ctx, plan)
-	if err != nil {
-		return transferFact{CanUseCompatibility: canUseCompatibility}, err
-	}
-	plan.effectiveMax = limit
-	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
-	if !ok {
-		return transferFact{CanUseCompatibility: true}, fault.Retryable(fault.New(fault.Unavailable, "relay route or credential is unavailable"))
-	}
-	checked := time.Now()
-
-	var cleanupPacked func()
-	plan, cleanupPacked, err = e.packRelayImages(ctx, plan)
-	if err != nil {
-		return transferFact{}, err
-	}
-	defer cleanupPacked()
-	hdrBytes, err := relaycrypto.EncodePlaintextHeader(plan.clip)
-	if err != nil {
-		return transferFact{}, err
-	}
-	bodyBytes := relayBodySize(plan.clip)
-	if bodyBytes > plan.effectiveMax {
-		return transferFact{CanUseCompatibility: true}, fault.New(fault.LimitExceeded, "content exceeds relay size limit")
-	}
-	plainTotal := int64(len(hdrBytes)) + bodyBytes
-	chunkSize, totalChunks, err := relaycrypto.ChunkParams(plainTotal)
-	if err != nil {
-		return transferFact{}, fault.New(fault.LimitExceeded, "content too large for relay chunking")
-	}
-	if plainTotal+int64(totalChunks)*relaycrypto.GCMTagSize > plan.effectiveMax {
-		return transferFact{CanUseCompatibility: true}, fault.New(fault.LimitExceeded, "encrypted payload exceeds relay limit")
-	}
-	bodies, err := e.relayChunkBodies(plan, chunkSize, totalChunks, plainTotal)
-	if err != nil {
-		return transferFact{}, err
-	}
-	defer bodies.Close()
-	env, prep, err := e.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.Write)
-	if err != nil {
-		return transferFact{}, err
-	}
-	prep.Queue, prep.Checks = started.Sub(queued), checked.Sub(started)
-	if err := b.authorizeCatchupSend(ctx, plan.key.ID, plan.view); err != nil {
-		return transferFact{}, err
-	}
-	// Routes can be withdrawn while the encrypted payload is being prepared.
-	if _, ok := e.relay.currentPeerRoute(plan.route); !ok {
-		return transferFact{CanUseCompatibility: true}, fault.Retryable(fault.New(fault.Unavailable, "relay route is unavailable"))
-	}
-	return b.uploadRelay(ctx, plan, h, cli, env, bodies, prep)
-}
-
-func (b *peerProcBackend) uploadRelay(ctx context.Context, plan relayPlan, h delivery.DispatchReporter, cli *relayclient.Client, env relaycrypto.Envelope, bodies relayBodies, prep *relayclient.CreatePreparation) (transferFact, error) {
-	totalChunks, totalCT := env.TotalChunks, env.TotalCiphertextBytes
-	createResp, err := relay.Create(ctx, cli, plan.delivery(env), bodies, prep, plan.reservationCleanup, plan.clip.Hedged, isTextOnlySendSet(plan.view.Set))
-	if errors.Is(err, relay.ErrReservation) {
-		return transferFact{}, fault.New(fault.InvalidState, err.Error())
-	}
-	if err != nil {
-		var rejected *relayclient.Error
-		denied := errors.As(err, &rejected) && (rejected.Status == 413 || rejected.Status == 429)
-		return transferFact{CanUseCompatibility: denied}, err
-	}
-	if totalChunks == 1 && (createResp.UploadMode == "inline" || createResp.UploadMode == "direct") {
-		return plan.stored(h), nil
-	}
-	upload := relay.NewUpload(cli, plan.delivery(env), createResp.UploadURLs)
-	chunks := relay.NewChunks(totalChunks)
-	if totalChunks == 1 {
-		err = upload.Batch(chunks, nil).Run(ctx, bodies, nil)
-		if err == nil {
-			return plan.stored(h), nil
-		}
-		if plan.clip.Hedged {
-			return transferFact{PossibleCommit: chunks.MayBeStored()}, err
-		}
-		plan.abort(ctx, cli, env.TransferID, chunks)
-		return transferFact{}, err
-	}
-	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)
-	wake, unwatch := b.e.relay.watchPeerUp(plan.key.ID)
-	defer unwatch()
-	result, err := upload.Send(ctx, chunks, relay.Handoff{Peer: plan.key.ID, Bridge: bridge, Wake: wake, LargeFile: plan.view.Set.HasLargeFile(), MaxSwitches: delivery.HandoffMaxSwitches, MaxOfferRetries: delivery.HandoffMaxOfferRetries, Source: bodies, Report: func(p relay.Progress) {
-		if p.Switching {
-			h.Report(plan.key, delivery.Update{Route: delivery.RouteHybrid})
-			return
-		}
-		total := plan.view.Set.Total
-		sent := min(p.CiphertextBytes*total/max(totalCT, 1), total)
-		var stage delivery.ReceiptStage
-		if p.LocalWritten {
-			sent, stage = total, delivery.ReceiptStageLocalWritten
-		}
-		h.Report(plan.key, delivery.Update{Receipt: stage, Progress: &delivery.TransferProgress{BytesSent: sent, TotalBytes: total, PartCount: len(plan.view.Set.Parts)}})
-	}})
-	route := delivery.RouteRelay
-	if result.Hybrid {
-		route = delivery.RouteHybrid
-	}
-	if err != nil && errors.Is(context.Cause(ctx), delivery.ErrSuperseded) && relaycrypto.CountBits(chunks.Snapshot().Committed, totalChunks) == totalChunks {
-		return transferFact{Receipt: delivery.ReceiptStageRelayStored, Route: route}, nil
-	}
-	if err != nil {
-		if !result.AwaitExpiry {
-			plan.abort(ctx, cli, env.TransferID, chunks)
-		}
-		return transferFact{}, handoffFailure(err)
-	}
-	if result.Receipt == rpc.ReceiptRemoteDiscarded {
-		deleteRelayTransfer(context.Background(), cli, plan.route, env.TransferID)
-	}
-	if result.Receipt == "" {
-		result.Receipt = delivery.RelayStored
-	}
-	return transferFact{Receipt: delivery.ReceiptStage(result.Receipt), Route: route}, nil
-}
-
-func (p relayPlan) stored(h delivery.DispatchReporter) transferFact {
-	total := p.view.Set.Total
-	h.Report(p.key, delivery.Update{Progress: &delivery.TransferProgress{BytesSent: total, TotalBytes: total, PartCount: len(p.view.Set.Parts)}})
-	return transferFact{Receipt: delivery.ReceiptStageRelayStored, Route: delivery.RouteRelay}
-}
-
-func (p relayPlan) abort(ctx context.Context, cli *relayclient.Client, id string, chunks *relay.Chunks) {
-	// DELETE can erase an already committed transfer. Leave an ambiguous
-	// supersession to mailbox expiry once all commits may have reached Relay.
-	if !errors.Is(context.Cause(ctx), delivery.ErrSuperseded) || !chunks.MayBeStored() {
-		deleteRelayTransfer(context.Background(), cli, p.route, id)
-	}
-}
-
-func handoffFailure(err error) error {
-	switch {
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return fault.Context(err)
-	case errors.Is(err, relay.ErrAckTimeout):
-		return fault.New(fault.Timeout, relay.ErrAckTimeout.Error())
-	case errors.Is(err, relay.ErrRecoveryUnavailable), errors.Is(err, relay.ErrRefused), errors.Is(err, relay.ErrDisconnected), errors.Is(err, relay.ErrEarlyAck), errors.Is(err, relay.ErrAck):
-		return fault.New(fault.Unavailable, err.Error())
-	default:
-		return err
-	}
 }

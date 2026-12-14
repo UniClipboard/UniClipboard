@@ -57,7 +57,7 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 			idB: {PeerID: idB, State: rpc.LinkStateConnecting},
 		},
 	}
-	na.e.peerProcs[0].pb = insp
+	na.e.deliv.PeerProcs()[0].SetPeerPluginForTest(insp)
 
 	// Before any connected session, inspector's connecting state should project to Connecting.
 	ds, err := na.e.ListDevices(bg)
@@ -76,7 +76,7 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 	if bd, err := nb.e.st.InstanceBinding(da.ID, "test.peer"); err == nil {
 		_, _ = nb.e.st.AuthorizeBinding(bd.ID, bd.Revision)
 	}
-	nb.e.syncPeerStates()
+	nb.e.deliv.SyncPeerStates()
 	bind := []byte("refresh-test")
 	dA, eA, dB, eB := runHandshake(t, fa, fb, "c1", nil, bind, bind)
 	if eA != nil || eB != nil || dA.Decision != "allow" || dB.Decision != "allow" {

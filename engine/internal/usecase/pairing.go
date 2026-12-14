@@ -129,18 +129,15 @@ func (e *Node) newTicket(ctx context.Context, backend ids.Plugin, purpose string
 	if addr == "" || len(addr) > rendezvous.MaxAccess {
 		return rendezvous.Ticket{}, fault.New(fault.Internal, "the backend gave an unusable address")
 	}
-	return rendezvous.Ticket{Transport: rendezvous.TransportPeerSessions, Backend: pp.implementation, Device: e.ident.Public(),
+	return rendezvous.Ticket{Transport: rendezvous.TransportPeerSessions, Backend: pp.ImplementationID(), Device: e.ident.Public(),
 		Access: []byte(addr), Token: rendezvous.NewToken()}, nil
 }
 
 // pairingBackend finds a running out-of-process backend that can pair.
 func (e *Node) pairingBackend(id ids.Plugin) (*peerProcBackend, plugin.PeerPairing) {
-	e.lifetime.Lock()
-	ps := e.peerProcs
-	e.lifetime.Unlock()
-	for _, p := range ps {
-		if p.id == id {
-			if pair, ok := p.pb.(plugin.PeerPairing); ok {
+	for _, p := range e.deliv.PeerProcs() {
+		if p.ID() == id {
+			if pair, ok := p.PeerPlugin().(plugin.PeerPairing); ok {
 				return p, pair
 			}
 		}
@@ -317,7 +314,7 @@ func (e *Node) joinTicket(ctx context.Context, t rendezvous.Ticket, backend ids.
 		backend = ids.Plugin(t.Backend)
 	}
 	pp, pair := e.pairingBackend(backend)
-	if pp == nil || pp.implementation != t.Backend || !utf8.Valid(t.Access) {
+	if pp == nil || pp.ImplementationID() != t.Backend || !utf8.Valid(t.Access) {
 		return peerbackend.Standing{}, false, fault.New(fault.Unsupported, "no installed sync backend can use this ticket")
 	}
 	return e.dialPeer(ctx, pp, pair, string(t.Access), identity.DeviceID(t.Device), t.Token)
@@ -352,7 +349,7 @@ func (e *Node) dialPeer(ctx context.Context, pp *peerProcBackend, pair plugin.Pe
 	if derr != nil {
 		return peerbackend.Standing{}, false, peerbackend.ErrIdentity // the handshake leaves a record; without one nothing was proven
 	}
-	b, _ := e.st.InstanceBinding(res.PeerID, string(pp.id))
+	b, _ := e.st.InstanceBinding(res.PeerID, string(pp.ID()))
 	return peerbackend.Standing{DeviceID: res.PeerID, Name: d.Name,
 		Allowed: devices.Authorized(d, b)}, res.AwaitingRemoteApproval, nil
 }
@@ -402,7 +399,7 @@ func (e *Node) startPairing(req RequestID, param string, phase Phase,
 			e.lifetime.Unlock()
 			return
 		}
-		e.syncPeerStates() // the new device is known now; a ready one connects
+		e.deliv.SyncPeerStates() // the new device is known now; a ready one connects
 		peer, _ := e.st.Device(st.DeviceID)
 		fp := identity.Fingerprint(e.ident.Public(), peer.PublicKey)
 		waiting := awaiting || !e.anyConnected(st.DeviceID)
@@ -448,13 +445,5 @@ func (e *Node) ListOperations(ctx context.Context) ([]Operation, error) {
 
 // anyConnected: a live session with the device through any backend.
 func (e *Node) anyConnected(id string) bool {
-	e.lifetime.Lock()
-	ps := e.peerProcs
-	e.lifetime.Unlock()
-	for _, p := range ps {
-		if p.Connected(id) {
-			return true
-		}
-	}
-	return false
+	return e.deliv.PeerConnected("", id)
 }

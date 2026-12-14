@@ -515,7 +515,7 @@ func TestPhase1EngineNode(t *testing.T) {
 				answer.Ready = bd.State == "authorized" && bd.Connection == Connected
 				answer.RelayReady = bd.RelayRouteReady
 			}
-			for _, b := range e.peerProcs {
+			for _, b := range e.deliv.PeerProcs() {
 				for _, s := range b.LiveTargets() {
 					if s.Peer == cmd.Peer {
 						answer.Connection = s.Connection
@@ -582,12 +582,12 @@ func TestPhase1EngineNode(t *testing.T) {
 				}
 			}
 		case "wake":
-			for _, b := range e.peerProcs {
-				b.wakePeer(cmd.Peer)
+			for _, b := range e.deliv.PeerProcs() {
+				b.WakePeer(cmd.Peer)
 			}
 		case "probe_peer":
-			for _, b := range e.peerProcs {
-				statuses, _, err := b.probePeers(ctx, []string{cmd.Peer})
+			for _, b := range e.deliv.PeerProcs() {
+				statuses, _, err := b.ProbePeers(ctx, []string{cmd.Peer})
 				labMust(t, err)
 				if len(statuses) == 1 {
 					answer.LatencyMs = statuses[0].LatencyMs
@@ -720,11 +720,9 @@ func phaseSnapshot(t *testing.T, e *Node) labReply {
 		out.Assemblies = 1
 	}
 	e.relay.mu.Unlock()
-	for _, b := range e.peerProcs {
-		b.rx.mu.Lock()
-		out.Pending += len(b.rx.m)
-		b.rx.mu.Unlock()
-	}
+	e.rx.mu.Lock()
+	out.Pending += len(e.rx.m)
+	e.rx.mu.Unlock()
 	nodes, _ := os.ReadDir(e.recvDir())
 	out.Temp = len(nodes)
 	probe := phaseActive.Load()

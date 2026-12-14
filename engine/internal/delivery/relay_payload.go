@@ -1,4 +1,4 @@
-package usecase
+package delivery
 
 import (
 	"bytes"
@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -19,15 +18,11 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-func hasTIFF(set sendSet) bool { return set.HasTIFF() }
-
-func relayBodySize(message wire.Clip) int64 { return delivery.RelayBodySize(message) }
-
-func (e *Node) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, func(), error) {
-	if !hasTIFF(plan.view.Set) {
+func (s *Service) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, func(), error) {
+	if !plan.view.Set.HasTIFF() {
 		return plan, func() {}, nil
 	}
-	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
+	if err := os.MkdirAll(s.recvDir(), 0o700); err != nil {
 		return plan, nil, fault.New(fault.Unavailable, "cannot stage relay images")
 	}
 	plan.clip.Parts = slices.Clone(plan.clip.Parts)
@@ -46,7 +41,7 @@ func (e *Node) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, 
 			cleanup()
 			return plan, nil, err
 		}
-		packed, size, packErr := wire.PackTIFF(ctx, e.recvDir(), reader, p.Desc.Size)
+		packed, size, packErr := wire.PackTIFF(ctx, s.recvDir(), reader, p.Desc.Size)
 		_ = reader.Close()
 		if packErr != nil {
 			cleanup()
@@ -61,37 +56,26 @@ func (e *Node) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, 
 	return plan, cleanup, nil
 }
 
-type relayBodies = delivery.RelayBodies
-
-func (e *Node) relayChunkBodies(plan relayPlan, chunkSize, count int, plainTotal int64) (relayBodies, error) {
-	return delivery.NewRelayChunkBodies(e.cs, e.recvDir(), plan.view.Set, chunkSize, count, plainTotal)
-}
-
-func (e *Node) reserveRelayFile(chunkSize int, total int64) (relayBodies, bool) {
-	return delivery.ReserveRelayFile(e.cs, chunkSize, total)
-}
-
 func (p relayPlan) delivery(env relaycrypto.Envelope) relayclient.SharedDelivery {
 	return relayclient.SharedDelivery{MailboxID: p.route.MailboxID, DeliveryToken: p.route.DeliveryToken, Envelope: env}
 }
 
-func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64, bool, error) {
-	e := b.e
+func (b *PeerBackend) checkRelaySend(ctx context.Context, plan relayPlan) (int64, bool, error) {
+	s := b.s
 	if plan.rejection != nil {
 		return 0, true, plan.rejection
 	}
 	if err := ctx.Err(); err != nil {
 		return 0, false, fault.Context(err)
 	}
-	// Re-verify authorization, sync switches and limits before opening parts.
-	allowed, err := devices.Allowed(e.st, string(b.id), plan.key.ID)
+	allowed, err := devices.Allowed(s.st, string(b.id), plan.key.ID)
 	if err != nil || !allowed || !b.SyncEnabled(plan.key.ID) {
 		return 0, false, fault.New(fault.PermissionDenied, "peer is no longer authorized")
 	}
-	e.lifetime.Lock()
-	rerr := e.needRunningLocked()
-	syncSettings, lim := e.settings.Sync, e.settings.Limits
-	e.lifetime.Unlock()
+	s.rt.Lock()
+	rerr := s.rt.NeedRunningLocked()
+	syncSettings, lim := s.pol.Settings.Sync, s.pol.Settings.Limits
+	s.rt.Unlock()
 	if rerr != nil {
 		return 0, false, rerr
 	}
@@ -104,23 +88,20 @@ func (b *peerProcBackend) checkRelaySend(ctx context.Context, plan relayPlan) (i
 	if err := b.validateSend(plan.key.ID, plan.view, lim, syncSettings.CrossNetworkFileMaxBytes, "local sync policy did not allow this transfer"); err != nil {
 		return 0, false, err
 	}
-	return min(plan.effectiveMax, delivery.RelayMaxBytes(syncSettings.Relay)), false, nil
+	return min(plan.effectiveMax, RelayMaxBytes(syncSettings.Relay)), false, nil
 }
 
-// sealRelayPayload opens the committed view before sending any wire bytes and
-// produces the signed manifest for the chosen chunk layout.
-func (e *Node) sealRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {
-	params, timing, err := e.prepareRelayPayload(ctx, origin, plan, hdrBytes, chunkSize, totalChunks, false, saveChunk)
+func (s *Service) sealRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, saveChunk func(int, []byte) error) (relaycrypto.Envelope, *relayclient.CreatePreparation, error) {
+	params, prep, err := s.prepareRelayPayload(ctx, origin, plan, hdrBytes, chunkSize, totalChunks, false, saveChunk)
 	if err != nil {
 		return relaycrypto.Envelope{}, nil, err
 	}
-	env, err := relaycrypto.SealEnvelope(e.ident, params)
-	return env, timing, err
+	env, err := relaycrypto.SealEnvelope(s.ident, params)
+	return env, prep, err
 }
 
-func (e *Node) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
+func (s *Service) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
 	checked := time.Now()
-	// Open all parts upfront so source_changed is detected before upload starts.
 	hs := make([]io.ReadCloser, len(plan.view.Set.Parts))
 	closeAll := func() {
 		for _, rc := range hs {
@@ -149,7 +130,7 @@ func (e *Node) prepareRelayPayload(ctx context.Context, origin string, plan rela
 	}
 	opened := time.Now()
 
-	plainTotal := int64(len(hdrBytes)) + relayBodySize(plan.clip)
+	plainTotal := int64(len(hdrBytes)) + RelayBodySize(plan.clip)
 
 	cek := make([]byte, relaycrypto.CEKSize)
 	if _, err := rand.Read(cek); err != nil {
@@ -158,15 +139,14 @@ func (e *Node) prepareRelayPayload(ctx context.Context, origin string, plan rela
 	var cc *relaycrypto.ChunkCipher
 	var err error
 	if shared {
-		cc, err = relaycrypto.NewSharedChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), origin, totalChunks)
+		cc, err = relaycrypto.NewSharedChunkCipher(cek, plan.clip.ID, s.ident.DeviceID(), origin, totalChunks)
 	} else {
-		cc, err = relaycrypto.NewChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), plan.key.ID, totalChunks)
+		cc, err = relaycrypto.NewChunkCipher(cek, plan.clip.ID, s.ident.DeviceID(), plan.key.ID, totalChunks)
 	}
 	if err != nil {
 		return relaycrypto.SealEnvelopeInput{}, nil, err
 	}
 
-	// Build unified sequential plaintext reader: header || part[0] || ...
 	readers := make([]io.Reader, 0, 1+len(hs))
 	readers = append(readers, bytes.NewReader(hdrBytes))
 	for i, rc := range hs {
@@ -174,7 +154,6 @@ func (e *Node) prepareRelayPayload(ctx context.Context, origin string, plan rela
 	}
 	seq := io.MultiReader(readers...)
 
-	// Encrypt chunks sequentially to compute exact chunk_hashes for the signed envelope.
 	hashes := make([][32]byte, totalChunks)
 	var totalCT int64
 	buf := make([]byte, chunkSize)

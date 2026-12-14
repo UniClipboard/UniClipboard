@@ -8,6 +8,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -39,12 +40,15 @@ func TestAuditTransportPathRecording(t *testing.T) {
 			"peer-unk":    {PeerID: "peer-unk", State: rpc.LinkStateConnected, Path: rpc.LinkPathUnknown},
 		},
 	}
+	deliv := delivery.NewService(delivery.ServiceConfig{
+		Runtime: lifecycle.New[Lifecycle, RuntimeState](),
+		Obs:     obs,
+	})
+	deliv.AddPeerProc(delivery.NewPeerBackendForTest(nil, "builtin.tailcat", insp))
+	deliv.AddPeerProc(delivery.NewPeerBackendForTest(nil, "ext.noinspect", nil))
 	e := &Node{
-		obs: obs,
-		peerProcs: []*peerProcBackend{
-			{id: "builtin.tailcat", pb: insp},
-			{id: "ext.noinspect", pb: nil},
-		},
+		obs:   obs,
+		deliv: deliv,
 	}
 
 	tests := []struct {

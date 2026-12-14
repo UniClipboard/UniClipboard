@@ -1,4 +1,4 @@
-package usecase
+package delivery
 
 import (
 	"cmp"
@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/relayclient"
@@ -18,7 +17,7 @@ import (
 
 type scheduledPeerSend struct {
 	target plannedPeerSend
-	job    *delivery.Job[relaySharedBatch]
+	job    *Job[relaySharedBatch]
 }
 
 type relaySharedResult struct {
@@ -34,8 +33,8 @@ type relaySharedMember struct {
 }
 
 type relaySharedBatch struct {
-	backend *peerProcBackend
-	host    delivery.DispatchReporter
+	backend *PeerBackend
+	host    DispatchReporter
 	ctx     context.Context
 	size    int
 	content *content.Object
@@ -48,7 +47,7 @@ type relaySharedBatch struct {
 
 // Admit only queues that are ready together. Waiting for a busy peer while
 // holding the other peers' queues could deadlock two overlapping dispatches.
-func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h delivery.DispatchReporter, sends []scheduledPeerSend) {
+func (b *PeerBackend) enqueueSharedRelay(ctx context.Context, h DispatchReporter, sends []scheduledPeerSend) {
 	if b.id != BackendTailcat {
 		return
 	}
@@ -75,14 +74,14 @@ func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h delivery.Dis
 		if len(group) < 2 {
 			continue
 		}
-		jobs := make([]*delivery.Job[relaySharedBatch], len(group))
+		jobs := make([]*Job[relaySharedBatch], len(group))
 		for i := range group {
 			jobs[i] = group[i].job
 		}
 		b.scheduler.StartTogether(ctx, jobs, func(n int) *relaySharedBatch {
 			// A member can leave before the batch finishes preparing its body.
 			c := group[0].target.view.Set.Content
-			b.e.cs.Hold(c)
+			b.s.cs.Hold(c)
 			return &relaySharedBatch{backend: b, host: h, ctx: ctx, size: n, content: c,
 				members: make([]relaySharedMember, 0, n), done: make(chan struct{}),
 				results: make(map[string]relaySharedResult, n)}
@@ -97,9 +96,9 @@ func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSen
 	batch.mu.Unlock()
 	if ready {
 		go func() {
-			defer batch.backend.e.lifetime.Workers.Done()
+			defer batch.backend.s.rt.Workers.Done()
 			defer close(batch.done)
-			defer batch.backend.e.cs.Drop(batch.content)
+			defer batch.backend.s.cs.Drop(batch.content)
 			batch.run()
 		}()
 	}
@@ -114,16 +113,16 @@ func (batch *relaySharedBatch) arrive(ctx context.Context, target plannedPeerSen
 func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline bool) (int64, error) {
 	b := batch.backend
 	target := member.target
-	binding, err := b.e.st.InstanceBinding(target.key.ID, string(b.id))
+	binding, err := b.s.st.InstanceBinding(target.key.ID, string(b.id))
 	if err != nil || binding.ID != target.s.Binding || binding.AuthRevision != target.s.BindingRevision {
 		return 0, fault.New(fault.PermissionDenied, "peer no longer authorizes delivery")
 	}
-	route, ok := b.e.relay.currentPeerRoute(target.relay.route)
+	route, ok := b.s.Relay.CurrentPeerRoute(target.relay.route)
 	if !ok || !route.Shared {
 		return 0, fault.New(fault.Unavailable, "peer relay route changed")
 	}
 	if requireOffline && (b.currentSendSession(target.s).Connection != "" ||
-		b.lan != nil && b.lan.bridge.CanSendClip() && b.lan.bridge.Available(target.key.ID)) {
+		b.lan != nil && b.lan.Bridge.CanSendClip() && b.lan.Bridge.Available(target.key.ID)) {
 		return 0, fault.New(fault.Unavailable, "peer can now receive without relay")
 	}
 	limit, _, err := b.checkRelaySend(member.ctx, target.relay)
@@ -170,9 +169,9 @@ func (batch *relaySharedBatch) run() {
 	defer cancel()
 	stopWatching := watchSharedMembers(members, cancel)
 	defer stopWatching()
-	e := batch.backend.e
+	e := batch.backend.s
 	plan := members[0].target.relay
-	cli, _, ok := e.relay.outboundClient(ctx, plan.route, true)
+	cli, _, ok := e.Relay.OutboundClient(ctx, plan.route, true)
 	if !ok {
 		return
 	}
@@ -194,7 +193,7 @@ func (batch *relaySharedBatch) run() {
 		batch.fail(members, err)
 		return
 	}
-	plainSize := int64(len(header)) + relayBodySize(plan.clip)
+	plainSize := int64(len(header)) + RelayBodySize(plan.clip)
 	chunkSize, count, err := relaycrypto.ChunkParams(plainSize)
 	if err != nil {
 		batch.fail(members, fault.New(fault.LimitExceeded, "content too large for relay chunking"))
@@ -208,7 +207,7 @@ func (batch *relaySharedBatch) run() {
 	// All members are checked against the exact encrypted size. The payload
 	// originates from the common immutable view, even if the anchor changes.
 	plan.effectiveMax = members[0].limit
-	bodies, err := e.relayChunkBodies(plan, chunkSize, count, plainSize)
+	bodies, err := NewRelayChunkBodies(e.cs, e.recvDir(), plan.view.Set, chunkSize, count, plainSize)
 	if err != nil {
 		batch.fail(members, err)
 		return
@@ -295,7 +294,7 @@ func (batch *relaySharedBatch) publish(ctx context.Context, cli *relayclient.Cli
 			continue
 		}
 		batch.results[id] = relaySharedResult{handled: true, send: transferFact{
-			Receipt: delivery.ReceiptStageRelayStored, Route: delivery.RouteRelay,
+			Receipt: ReceiptStageRelayStored, Route: RouteRelay,
 		}}
 	}
 	removeWithdrawnSharedDeliveries(cli, withdrawn)
@@ -357,7 +356,7 @@ func watchSharedMembers(members []relaySharedMember, cancel context.CancelFunc) 
 	}
 }
 
-func (batch *relaySharedBatch) upload(ctx context.Context, cli *relayclient.Client, deliveries []relayclient.SharedDelivery, members []relaySharedMember, bodies relayBodies, size int64) error {
+func (batch *relaySharedBatch) upload(ctx context.Context, cli *relayclient.Client, deliveries []relayclient.SharedDelivery, members []relaySharedMember, bodies RelayBodies, size int64) error {
 	created, err := cli.CreateSharedTransfer(ctx, deliveries)
 	if err != nil {
 		return err
@@ -382,7 +381,7 @@ func (batch *relaySharedBatch) reportUploadProgress(members []relaySharedMember,
 		// The relay counts encrypted bytes, while progress represents the
 		// uncompressed view. The final update waits for mailbox publication.
 		sent := int64(float64(uploaded) / float64(size) * float64(set.Total))
-		batch.host.Report(member.target.key, delivery.Update{Progress: &delivery.TransferProgress{
+		batch.host.Report(member.target.key, Update{Progress: &TransferProgress{
 			BytesSent: sent, TotalBytes: set.Total, PartCount: len(set.Parts),
 		}})
 	}

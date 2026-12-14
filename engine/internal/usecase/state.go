@@ -240,8 +240,8 @@ func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (S
 		}
 	}()
 	defer func() {
-		e.syncPeerStates() // after unlocking: publish peer policies
-		e.reconcileLAN(false)
+		e.deliv.SyncPeerStates() // after unlocking: publish peer policies
+		e.deliv.ReconcileLAN(false)
 		if e.relay != nil {
 			e.relay.reconcile()
 		}
@@ -272,11 +272,7 @@ func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (S
 	if toggled {
 		e.lifetime.ResetTransfers(e.settings.Sync.Enabled) // turning sync off cancels transfers in flight
 	}
-	for _, b := range e.peerProcs {
-		if b.lan != nil && (lanDisabled || !e.policyLocked(b.id).Files) {
-			b.lan.bridge.Stop(!lanDisabled)
-		}
-	}
+	e.deliv.StopLANOnPolicyChangeLocked(lanDisabled)
 	if !req.Value.Sync.Enabled {
 		e.invalidateApplyLocked(true)
 	}

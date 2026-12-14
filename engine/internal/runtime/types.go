@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -113,4 +114,21 @@ func NormalizeHost(h HostCapabilities) (HostCapabilities, *fault.Error) {
 		return h, fault.New(fault.InvalidArgument, "invalid MIME type in WriteFormats")
 	}
 	return h, nil
+}
+
+// DeriveContext creates a child context of engineCtx that also cancels when
+// lifetime ends.
+func DeriveContext(engineCtx, lifetime context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(engineCtx)
+	if lifetime == nil || lifetime.Done() == nil {
+		return ctx, cancel
+	}
+	unlink := context.AfterFunc(lifetime, cancel)
+	if lifetime.Err() != nil {
+		cancel()
+	}
+	return ctx, func() {
+		unlink()
+		cancel()
+	}
 }

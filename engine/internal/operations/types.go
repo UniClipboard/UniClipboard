@@ -409,3 +409,11 @@ const (
 	DeliveryLive    DeliveryMode = "live"
 	DeliveryCatchup DeliveryMode = "catchup"
 )
+
+// CatchupClipboard captures local clipboard epoch/sequence and receive
+// generation for reconnect catch-up deferral checks.
+type CatchupClipboard struct {
+	Epoch             string
+	Sequence          uint64
+	ReceiveGeneration uint64
+}

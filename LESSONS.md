@@ -48,11 +48,11 @@ Rules:
 - **Evidence**: `a8c743886` (2026-12-07) — late async v1 detection result overwrote setup `Stage` after entering the accessibility step; `bbb283d8a` (2026-12-07, PR #2745 review) — async merged text could apply after the Quick Panel session ended
 - **Seen**: 1× (2026-12-07)
 
-### L-005: Keep primary collapsible toggles reachable above the 720px fold in Desktop UI
-- **Rule**: Place primary interactive toggles and entry controls above long dynamic schema forms (within the default 720px Desktop E2E viewport) so users and `ui-click` E2E steps can reach them without offscreen misses.
-- **Why**: Rendering a collapsed toggle below an expanded settings form pushes it past Y=720 in the default test window, breaking E2E click reachability and discoverability.
-- **Evidence**: `8d37cd309` (2026-12-07, `Review-Source: ci`) — collapsed new-instance toggle rendered offscreen at Y=832 in a 720px window, causing `external-sync-workflow` `ui-click` failure
-- **Seen**: 1× (2026-12-07)
+### L-005: Keep Desktop controls reachable in constrained viewports
+- **Rule**: In the smallest supported Desktop viewport, keep primary controls above long dynamic forms and let variable-length labels shrink and ellipsize before fixed actions; verify reachability with verbose locales.
+- **Why**: Long forms and non-shrinking labels can push required controls outside the visible viewport.
+- **Evidence**: `8d37cd309` (2026-12-07, `Review-Source: ci`) — a collapsed new-instance toggle rendered below the 720px fold; `6320fb1ba` (2026-12-10, `Review-Source: ci`) — the Quick Panel paste target label pushed footer actions past the 380-DIP viewport.
+- **Seen**: 2× (2026-12-07, 2026-12-10)
 
 ### L-006: Retry `WinError 32` on Windows temp-dir cleanup after binary execution
 - **Rule**: In Windows smoke or release scripts that execute a freshly unpacked `.exe` inside a temporary directory, wrap cleanup in a bounded retry loop for `WinError 32` (sharing violation) instead of relying on immediate `TemporaryDirectory` teardown.
@@ -120,12 +120,6 @@ Rules:
 - **Evidence**: `8b387534f` (2026-12-10) — lightweight Desktop cleanup removed the private profile before the detached daemon exited; `a42803900` (2026-12-10, `Review-Source: verifier`) — observer setup failure skipped the best-effort stop request.
 - **Seen**: 1× (2026-12-10)
 
-### L-019: Let optional labels shrink before fixed controls in narrow Desktop rows
-- **Rule**: In fixed-width Desktop control rows, make variable-length labels shrink and ellipsize before fixed-size actions; verify the narrowest supported viewport and verbose locales.
-- **Why**: A non-shrinking label can push required controls beyond the viewport when another action is added.
-- **Evidence**: `6320fb1ba` (2026-12-10, `Review-Source: ci`) — the Quick Panel paste target label pushed footer actions past the 380-DIP viewport after sorting was added.
-- **Seen**: 1× (2026-12-10)
-
 ### L-020: Clear blocking UI overlays before E2E clicks
 - **Rule**: Before an E2E click, dismiss or wait out any toast or overlay covering the target in the tested viewport and locale.
 - **Why**: A visible target can still be unreachable when a prior operation's overlay intercepts its click.
@@ -162,14 +156,20 @@ Rules:
 - **Evidence**: `1824548a8` (2026-12-12, PR #3149 CodeRabbit review) — `tools/ci/install-cjk-fonts.sh` was extracted for three CI jobs but remained outside the classifier's global input and DesignSpec selection paths.
 - **Seen**: 1× (2026-12-12)
 
-### L-026: Wait for forwarded events before asserting subscriber notifications
-- **Rule**: In service or CLI acceptance tests, wait with a bounded poll for the expected subscriber event and its identity after the triggering operation reports success.
-- **Why**: Persisting a receipt does not mean an asynchronous event pump has delivered the corresponding notification to subscribers.
-- **Evidence**: `551d94a6d` (2026-12-13, `Review-Source: ci`) — the channel test sampled its queue before the host forwarded the update; `24f7f1546` (2026-12-13, `Review-Source: ci`) — a second assertion still sampled the queue before delivery.
-- **Seen**: 1× (2026-12-13)
+### L-026: Wait for each asynchronous completion before asserting its state
+- **Rule**: After an operation reports success, use a bounded poll for each later asynchronous state that the test asserts, including subscriber delivery and worker resource release.
+- **Why**: The operation can publish its result before the event pump delivers a notification or the worker releases its content reference.
+- **Evidence**: `551d94a6d` (2026-12-13, `Review-Source: ci`) — the channel test sampled its queue before the host forwarded the update; `24f7f1546` (2026-12-13, `Review-Source: ci`) — a second assertion still sampled the queue before delivery; `7d83643df` (2026-12-14, `Review-Source: ci`) — the Engine submission result preceded worker content release.
+- **Seen**: 2× (2026-12-13, 2026-12-14)
 
 ### L-027: Ground generated release notes in the selected product's changes
 - **Rule**: Before writing generated release notes, classify the comparison for the selected product and reject feature claims or PR citations that cannot be traced to its source commits.
 - **Why**: A shared comparison can include changes for other products, and generated text can attribute those changes to the wrong release.
 - **Evidence**: `37a950361` (2026-12-13, `Review-Source: verifier`) — an iOS maintenance artifact claimed features from other products; `d463f905c` (2026-12-13) — a Desktop Alpha note cited a PR unrelated to the feature commit.
 - **Seen**: 1× (2026-12-13)
+
+### L-028: Scope readiness deduplication to the view lifecycle
+- **Rule**: When a benchmark or UI probe suppresses repeated readiness events, include the view identity in its deduplication key so a newly opened view can report the same selected item.
+- **Why**: A process-wide item key can suppress the first readiness event of a new view and make warm lifecycle acceptance time out.
+- **Evidence**: `f05247c4b` (2026-12-14, `Review-Source: ci`) — a warm Quick Panel reopen selected the same image, but the benchmark probe suppressed its new readiness event.
+- **Seen**: 1× (2026-12-14)

@@ -28,6 +28,35 @@ func (f lanTestFile) Open(_ context.Context) (io.ReadCloser, FileMeta, error) {
 	return file, FileMeta{Size: info.Size(), Version: fmt.Sprint(info.ModTime().UnixNano())}, nil
 }
 
+// Exercise ordinary file inspection even on machines without a LAN interface.
+// The sender can reject the offer locally once it has built the catalog.
+func TestLANDirectFilePolicyEndToEnd(t *testing.T) {
+	a, b := pairedPair(t, nil)
+	updateSettings(t, a.e, func(s *Settings) {
+		s.Sync.CrossNetworkFileMaxBytes = 1
+		policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Files = false })(s)
+	})
+	h, err := a.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("batch.bin", "ab")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.e.ReleaseContent(bg, h.LeaseID) }()
+	id, err := a.e.SubmitContent(bg, SubmitRequest{
+		RequestID: "lan-file-policy", LeaseID: h.LeaseID, Origin: OriginExplicit, DeviceIDs: []DeviceID{selfID(b.e)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := waitSend(t, a.e, id)
+	if op.Outcome != OutcomeFailed || len(op.Targets) != 1 || op.Targets[0].TransportRoute != RouteLANDirect ||
+		op.Targets[0].Error == nil || op.Targets[0].Error.Code != CodeSyncDisabled || len(received(b.e)) != 0 {
+		t.Fatal("disabled file policy did not reject the LAN offer locally")
+	}
+	writeReceiveE2EReceipt(t, "lan-file-policy.json", map[string]any{
+		"route": op.Targets[0].TransportRoute, "rejection": op.Targets[0].Error.Code,
+	})
+}
+
 func TestLANDirectExplicitFilesEndToEnd(t *testing.T) {
 	if os.Getenv("UNIC_LAN_E2E") != "1" {
 		t.Skip("set UNIC_LAN_E2E=1 on a host with a private LAN interface")

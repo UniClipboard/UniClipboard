@@ -27,7 +27,12 @@ func LANSourceError(ctx context.Context, err error) *fault.Error {
 
 func lanPartOpener(part *content.Part) lan.Opener {
 	return func(ctx context.Context) (io.ReadCloser, error) {
-		return content.OpenPart(ctx, part)
+		r, err := content.OpenPart(ctx, part)
+		if err != nil {
+			return nil, err
+		}
+		// A nil *fault.Error would become a non-nil error interface.
+		return r, nil
 	}
 }
 

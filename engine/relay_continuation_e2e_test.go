@@ -181,9 +181,9 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 		}
 		c.continuation.left -= int64(bodyBytes)
 		if err == nil && c.continuation.left == 0 && probe.scenario == "phase2_healthy_final_write" {
-			// The receiver can acknowledge the body while this Write is returning.
+			// Hold the completed write until the other process has sent the ACK.
 			select {
-			case <-time.After(250 * time.Millisecond):
+			case <-probe.release:
 			case <-c.closed:
 				return n, net.ErrClosed
 			}
@@ -324,12 +324,13 @@ func (c *labConn) writePhase2(probe *phaseProbe, p []byte) (int, error) {
 		}
 		probe.mu.Unlock()
 	}
-	if frame.T == "clip_ack" && frame.Status == wire.ClipAckReceived {
+	n, err := c.Conn.Write(p)
+	if err == nil && n == len(p) && frame.T == "clip_ack" && frame.Status == wire.ClipAckReceived {
 		probe.mu.Lock()
 		probe.continuation.ClipACKSentAt = time.Now().UnixNano()
 		probe.mu.Unlock()
 	}
-	return c.Conn.Write(p)
+	return n, err
 }
 
 // Pace real ciphertext bytes. The first chunk must beat the stall deadline.
@@ -743,6 +744,12 @@ func runPhase2Case(t *testing.T, receipt *json.Encoder, tc phase2Case) {
 		return row.HistoryDelta > 0
 	})
 	row.CommitObservedAt = time.Now().UnixNano()
+	if tc.name == "healthy_final_write" {
+		labUntil(t, 4*time.Second, "receiver sent the commit acknowledgment", func() bool {
+			return b.ask(t, labCommand{Action: "snapshot"}).Continuation.ClipACKSentAt != 0
+		})
+		a.ask(t, labCommand{Action: "unblock"})
+	}
 	if tc.name == "receipt_reconnect" || tc.name == "receipt_restart" {
 		labUntil(t, 2*time.Second, "first commit acknowledgment lost", func() bool {
 			row.Receiver = b.ask(t, labCommand{Action: "snapshot"})
@@ -1035,7 +1042,7 @@ func checkPhase2Case(tc phase2Case, row phase2Receipt) string {
 			return "the second chunk did not start before the first ACK"
 		}
 	case "healthy_final_write":
-		if rw.ClipACKSentAt == 0 || sw.LastWriteReturnedAt <= rw.ClipACKSentAt || row.SessionReplaced {
+		if rw.ClipACKSentAt == 0 || sw.LastWriteReturnedAt <= rw.ClipACKSentAt || !row.SessionRetained {
 			return "P2P success did not preserve the session while the final write was returning"
 		}
 	case "high_rtt":

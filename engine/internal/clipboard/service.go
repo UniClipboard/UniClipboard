@@ -178,7 +178,7 @@ func (s *Service) AppliedAfterLocked(peer string, seq uint64) bool {
 // IsPinnedLocked reports whether opaque is the receipt currently being applied.
 func (s *Service) IsPinnedLocked(opaque any) bool {
 	cur := s.state.Current()
-	return cur != nil && cur.Host.Receipt != nil && cur.Host.Receipt.Opaque == opaque
+	return cur != nil && !cur.Invalidated() && cur.Host.Receipt != nil && cur.Host.Receipt.Opaque == opaque
 }
 
 // ActiveApplyLocked projects the active write for State snapshots.

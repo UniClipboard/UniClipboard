@@ -410,6 +410,35 @@ func TestSuspendVoidsTheTicket(t *testing.T) {
 	_ = b.e.ReleaseContent(bg, tk.LeaseID)
 }
 
+func TestInvalidatedApplyDoesNotPinReceived(t *testing.T) {
+	a, b, hb := appliedPair(t)
+	r := receiveFrom(t, a, b, "invalidate-me")
+	tk, err := b.e.BeginApply(bg, ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: hb.epoch, ExpectedSequence: hb.seq})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = b.e.SetRuntimeState(bg, RuntimeSuspended)
+	_ = b.e.SetRuntimeState(bg, RuntimeActive)
+
+	st := state(t, b.e)
+	if len(st.Received) != 1 || st.Received[0].ApplyState != ApplyAvailable {
+		t.Fatalf("after suspend/resume: received = %+v, want available", st.Received)
+	}
+	if err := b.e.DismissReceived(bg, r.ReceiptID); err != nil {
+		t.Fatalf("DismissReceived after apply invalidation failed: %v", err)
+	}
+	if got := received(b.e); len(got) != 0 {
+		t.Fatalf("received after dismiss = %+v, want empty", got)
+	}
+	if err := b.e.ReportApplyResult(bg, ApplyResult{Token: tk.Token, Outcome: ApplyOutcomeApplied, Epoch: hb.epoch, Sequence: hb.seq + 1}); code(err) != CodeConflict {
+		t.Fatalf("ReportApplyResult after dismiss = %v, want conflict", err)
+	}
+	if st := state(t, b.e); st.ActiveApply != nil {
+		t.Fatalf("ActiveApply after reporting voided ticket = %+v, want nil", st.ActiveApply)
+	}
+	_ = b.e.ReleaseContent(bg, tk.LeaseID)
+}
+
 func TestApplyWithoutObservation(t *testing.T) {
 	// A host that cannot watch the clipboard (a phone in the background) can
 	// still apply what it received.

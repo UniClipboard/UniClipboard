@@ -607,9 +607,6 @@ func (s *Service) IgnoreCandidate(deviceID string, ignored bool) *fault.Error {
 	if err := s.st.SetCandidateIgnored(deviceID, ignored, time.Now().UnixMilli()); err != nil {
 		return fault.New(fault.Internal, "could not save the choice")
 	}
-	if ignored {
-		_ = s.st.ClearCandidateRequest(deviceID)
-	}
 	s.hooks.OnCandidateChanged(deviceID)
 	return nil
 }

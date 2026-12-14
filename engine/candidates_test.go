@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -73,9 +75,9 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 	if err := fa.auth.Introduce(bg, rpc.Introduce{ConnectionID: conn, SessionToken: tok, Candidates: []rpc.Candidate{{ID: idA, Name: "A", Address: "fake://a"}}}); err != nil {
 		t.Fatal(err)
 	}
-	// A is away.
+	// Fail only the first dial. The next attempt can reach A.
 	fa.pmu.Lock()
-	fa.connErr = rpc.NewError(rpc.CodeUnavailable)
+	fa.nextConnectErr = rpc.NewError(rpc.CodeUnavailable)
 	fa.pmu.Unlock()
 	op, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "p1", DeviceID: idA, BackendID: "test.peer"})
 	if err != nil {
@@ -87,9 +89,6 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 		t.Fatalf("request not kept: %+v", cs)
 	}
 	// A comes back; the next retry pairs without anybody clicking again.
-	fa.pmu.Lock()
-	fa.connErr = nil
-	fa.pmu.Unlock()
 	na.e.dev.RetryCandidates()
 	eventually(t, "retry pairing", func() bool { _, err := na.e.st.Device(idA); return err == nil })
 	// A saw C as a new, unapproved device; C trusts nothing yet either.
@@ -103,6 +102,90 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 		return len(cs) == 0
 	})
 	_ = nb
+}
+
+func TestCandidatePairingAdmissionEndToEnd(t *testing.T) {
+	for _, tc := range []struct{ name, abort string }{
+		{"replay", ""},
+		{"save-request", "INSERT ON candidate_requests"},
+		{"restore-ignored", "DELETE ON candidate_ignored"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, c, peer, _, _, conn, tok := candidateSetup(t)
+			req := PairCandidateRequest{RequestID: "pair-once", DeviceID: string(selfID(c.e)), BackendID: "test.peer"}
+			if err := peer.auth.Introduce(bg, rpc.Introduce{
+				ConnectionID: conn, SessionToken: tok,
+				Candidates: []rpc.Candidate{{ID: req.DeviceID, Name: "A", Address: "fake://a"}},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if tc.abort != "" {
+				failCandidateWrite(t, a, req, tc.abort)
+			}
+			id, err := a.e.PairCandidate(bg, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			op := waitOp(t, a.e, id, PhaseSucceeded)
+			if op.Pairing == nil || !op.Pairing.AwaitingLocalApproval {
+				t.Fatal("candidate pairing bypassed local approval")
+			}
+			if rows, err := a.e.ListCandidates(bg); err != nil || len(rows) != 0 {
+				t.Fatal("paired device remained a candidate")
+			}
+			if again, err := a.e.PairCandidate(bg, req); err != nil || again != id {
+				t.Fatalf("completed candidate replay failed: %v", err)
+			}
+			req.BackendID = BackendTailcat
+			if _, err := a.e.PairCandidate(bg, req); code(err) != CodeConflict {
+				t.Fatalf("changed backend should conflict: %v", err)
+			}
+			writeReceiveE2EReceipt(t, "candidate-"+tc.name+".json", map[string]any{
+				"replayed": true, "awaiting_approval": op.Pairing.AwaitingLocalApproval, "changed_request": CodeConflict,
+			})
+		})
+	}
+}
+
+func rejectCandidateWrite(t *testing.T, a node, abort string, check func()) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(a.dir, "unic.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec("CREATE TRIGGER reject_pair BEFORE " + abort + " BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END"); err != nil {
+		t.Fatal(err)
+	}
+	check()
+	if _, err := db.Exec("DROP TRIGGER reject_pair"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func failCandidateWrite(t *testing.T, a node, req PairCandidateRequest, abort string) {
+	t.Helper()
+	if err := a.e.IgnoreCandidate(bg, req.DeviceID, true); err != nil {
+		t.Fatal(err)
+	}
+	rejectCandidateWrite(t, a, abort, func() {
+		if id, err := a.e.PairCandidate(bg, req); id != "" || code(err) != CodeInternal {
+			t.Fatalf("failed write published a pairing: %v", err)
+		}
+	})
+	cs, err := a.e.ListCandidates(bg)
+	if err != nil || len(cs) != 1 || !cs[0].Ignored || cs[0].Requested {
+		t.Error("failed write changed the ignored or requested state")
+	}
+	ops, err := a.e.ListOperations(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		if op.RequestID == req.RequestID {
+			t.Fatal("failed write consumed the request ID")
+		}
+	}
 }
 
 func TestPairCandidateConflictDoesNotPersistRetryRequest(t *testing.T) {
@@ -166,7 +249,7 @@ func TestCandidateRetryIsIndependentOfHistorySweepCadence(t *testing.T) {
 		t.Fatal(err)
 	}
 	fa.pmu.Lock()
-	fa.connErr = rpc.NewError(rpc.CodeUnavailable)
+	fa.nextConnectErr = rpc.NewError(rpc.CodeUnavailable)
 	fa.pmu.Unlock()
 	op, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "indep-retry", DeviceID: idA, BackendID: "test.peer"})
 	if err != nil {
@@ -174,11 +257,8 @@ func TestCandidateRetryIsIndependentOfHistorySweepCadence(t *testing.T) {
 	}
 	waitOp(t, na.e, op, PhaseFailed)
 
-	// Bring A back without triggering history.SweepTick or retryCandidates manually:
-	// Devices' own retry timer must fire even though history.SweepEvery is 5 minutes.
-	fa.pmu.Lock()
-	fa.connErr = nil
-	fa.pmu.Unlock()
+	// The first dial consumed the outage. Only the Devices timer can start
+	// another dial, even if it ticks before waitOp has observed the failure.
 	eventually(t, "scheduled candidate retry independent of history sweep", func() bool {
 		_, err := na.e.st.Device(idA)
 		return err == nil
@@ -191,15 +271,38 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	if err := fa.auth.Introduce(bg, rpc.Introduce{ConnectionID: conn, SessionToken: tok, Candidates: []rpc.Candidate{{ID: idA, Name: "A", Address: "fake://a"}}}); err != nil {
 		t.Fatal(err)
 	}
+	// A failed hide must leave the existing retry intact. A successful
+	// hide cancels it, and restoring visibility must not restart pairing.
+	fa.pmu.Lock()
+	fa.nextConnectErr = rpc.NewError(rpc.CodeUnavailable)
+	fa.pmu.Unlock()
+	op, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "ignore-pending", DeviceID: idA, BackendID: "test.peer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitOp(t, na.e, op, PhaseFailed)
+	checkChoice := func(ignored, requested bool) {
+		t.Helper()
+		cs, err := na.e.ListCandidates(bg)
+		if err != nil || len(cs) != 1 || cs[0].Ignored != ignored || cs[0].Requested != requested {
+			t.Fatalf("expected one candidate with ignored=%v requested=%v: %v", ignored, requested, err)
+		}
+	}
+	checkChoice(false, true)
+	rejectCandidateWrite(t, na, "DELETE ON candidate_requests", func() {
+		if err := na.e.IgnoreCandidate(bg, idA, true); code(err) != CodeInternal {
+			t.Errorf("failed hide must return internal, got %v", err)
+		}
+	})
+	checkChoice(false, true)
 	if err := na.e.IgnoreCandidate(bg, idA, true); err != nil {
 		t.Fatal(err)
 	}
-	if cs, _ := na.e.ListCandidates(bg); len(cs) != 1 || !cs[0].Ignored {
-		t.Fatalf("ignored: %+v", cs)
-	}
+	checkChoice(true, false)
 	if err := na.e.IgnoreCandidate(bg, idA, false); err != nil {
 		t.Fatal(err)
 	}
+	checkChoice(false, false)
 	// Removing the introducer drops what only it vouched for, but nothing it
 	// already led to.
 	d, _ := na.e.st.Device(nb.e.ident.DeviceID())
@@ -212,6 +315,9 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 	if _, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "p", DeviceID: idA, BackendID: "test.peer"}); errCode2(err) != CodeNotFound {
 		t.Fatalf("pairing a dropped candidate: %v", err)
 	}
+	writeReceiveE2EReceipt(t, "candidate-ignore.json", map[string]any{
+		"failed_hide_preserved_request": true, "successful_hide_cancelled_retry": true, "restore_started_retry": false,
+	})
 }
 
 func errCode2(err error) Code {

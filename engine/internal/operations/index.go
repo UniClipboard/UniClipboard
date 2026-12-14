@@ -151,22 +151,36 @@ func (t *Index[R, I, S, P]) BindOperation(id R, key Key, operation I) {
 	t.retain(id, claim[I, S]{key: key, operation: operation})
 }
 
-// Reserve admits an operation record under the active capacity limit.
-// Active (non-terminal) operations are never evicted.
+// slot selects a victim without mutating the index. Active operations are
+// never evicted. An empty victim with ok=true denotes unused capacity.
+func (t *Index[R, I, S, P]) slot() (victim I, ok bool) {
+	if len(t.byID) < t.MaxOperations {
+		return "", true
+	}
+	var earliest int64
+	for id, r := range t.byID {
+		_, updated, done := r.Retention()
+		if done && (victim == "" || updated < earliest) {
+			victim, earliest = id, updated
+		}
+	}
+	return victim, victim != ""
+}
+
+// CanReserve checks capacity before a durable write. The caller must keep
+// the publication lock until Reserve.
+func (t *Index[R, I, S, P]) CanReserve() bool {
+	_, ok := t.slot()
+	return ok
+}
+
 func (t *Index[R, I, S, P]) Reserve(id I, rec Record[R, P]) bool {
-	if len(t.byID) >= t.MaxOperations {
-		var oldest I
-		var earliest int64
-		for candidate, r := range t.byID {
-			_, updated, done := r.Retention()
-			if done && (oldest == "" || updated < earliest) {
-				oldest, earliest = candidate, updated
-			}
-		}
-		if oldest == "" {
-			return false
-		}
-		t.Drop(oldest)
+	victim, ok := t.slot()
+	if !ok {
+		return false
+	}
+	if victim != "" {
+		t.Drop(victim)
 	}
 	if t.byID == nil {
 		t.byID = make(map[I]Record[R, P])

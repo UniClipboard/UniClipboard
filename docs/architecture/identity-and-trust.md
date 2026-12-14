@@ -73,6 +73,9 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 
 ## 不变量
 
+- Devices matches a retained `PairCandidate` request before looking up the current candidate. A matching replay returns the original operation even after pairing removes the candidate. Changed parameters return `conflict`.
+- Devices checks capacity before saving a new pairing request. Clearing the ignored flag and saving the retry request share one transaction. A failed write leaves the request ID free and publishes no operation. Pairing still requires explicit approval.
+- Hiding a candidate and withdrawing its retry share one transaction. A failed hide preserves the previous choice. Restoring visibility does not restart pairing.
 - 配对码/票据只用于找到地址并证明“持有本次票据”，不授信：出码方的设备记录只能经 `recordPeer` 以 `pending` 入库，只有 `TrustDevice` + `AuthorizeBinding` 能改（`engine/tailcat_host.go`、`internal/store/devices.go`）。`ticket` 标记不影响授权。
 - 授权必须双方各自批准：本机 Engine 只在本机一侧批准（设备 `trusted` ∧ 关联 `authorized`）后才发放会话；对端是否批准由对端 Engine 决定，后端经 verdict 互换转告（`internal/session/engine.go`），本机 Engine 不独立验证（`remote_accepted` 仅作字段校验），`AwaitingRemoteApproval` 来自后端 `Connect` 结果。
 - **Fingerprint approval**: `TrustDevice` and `ApproveDevice` compare `ExpectedFingerprint` to the locally computed value. An HTTP approval carries `fingerprint`, `revision` and `bindings:[{id,revision}]`. Missing data, invalid JSON and stale revisions fail approval. GUI approval and interactive CLI approval submit the exact snapshot reviewed by the user. The manual `unic device approve <id> '<verified fingerprint>'` command requires the user-supplied fingerprint and reads the pending revisions from the service.

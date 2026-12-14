@@ -422,7 +422,7 @@ func (s *Service) JoinByCode(ctx context.Context, req JoinRequest) (ids.Operatio
 	if !ok {
 		return "", fault.New(fault.Incomplete, "enter all 6 digits of the code")
 	}
-	return s.startPairing(req.RequestID, "join\x00"+string(req.BackendID)+"\x00"+code, operations.PhaseResolving, func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error) {
+	return s.startPairing(req.RequestID, "join\x00"+string(req.BackendID)+"\x00"+code, operations.PhaseResolving, nil, nil, func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error) {
 		t, err := s.rv().Resolve(ctx, code)
 		if err != nil {
 			return peerbackend.Standing{}, false, err
@@ -450,7 +450,7 @@ func (s *Service) JoinByTicket(ctx context.Context, req JoinTicketRequest) (ids.
 	if !ok {
 		return "", fault.New(fault.InvalidArgument, "that is not a valid pairing ticket")
 	}
-	return s.startPairing(req.RequestID, "ticket\x00"+string(req.BackendID)+"\x00"+t.Encode(), operations.PhaseConnecting, func(ctx context.Context, _ *pairingOp) (peerbackend.Standing, bool, error) {
+	return s.startPairing(req.RequestID, "ticket\x00"+string(req.BackendID)+"\x00"+t.Encode(), operations.PhaseConnecting, nil, nil, func(ctx context.Context, _ *pairingOp) (peerbackend.Standing, bool, error) {
 		return s.joinTicket(ctx, t, req.BackendID)
 	})
 }
@@ -486,73 +486,55 @@ func (s *Service) dialPeer(ctx context.Context, dialer PeerDialer, addr, expect 
 	return peerbackend.Standing{DeviceID: peerID, Name: d.Name, Allowed: Authorized(d, b)}, awaiting, nil
 }
 
-func (s *Service) reservePairingLocked(req ids.Request, hash [sha256.Size]byte, phase operations.Phase) (*pairingOp, bool, *fault.Error) {
-	now := time.Now()
-	key := operations.Key{Kind: string(operations.OperationPairing), Digest: hash}
-	entry, id, err := s.ops.Match(req, key, now)
-	if err != nil {
-		return nil, false, err
-	}
-	if entry != nil || id != "" {
-		existing, _ := s.ops.Lookup(id).(*pairingOp)
-		return existing, true, nil
-	}
-	ms := now.UnixMilli()
-	p := &pairingOp{op: operations.Operation{
-		ID: s.ops.NextID(), RequestID: req, Kind: operations.OperationPairing,
-		CreatedAtMs: ms, UpdatedAtMs: ms, Phase: phase,
-	}}
-	if !s.ops.Reserve(p.op.ID, p) {
-		return nil, false, fault.Retryable(fault.New(fault.ResourceExhausted, "too many operations in progress"))
-	}
-	s.ops.BindOperation(req, key, p.op.ID)
-	s.operationChangedLocked(p.op.ID)
-	return p, false, nil
-}
-
 func (s *Service) operationChangedLocked(id ids.Operation) {
 	s.ev.Publish([]events.ObjectRef{{Type: "operation", ID: string(id)}}, events.Operations)
 }
 
 func (s *Service) startPairing(req ids.Request, param string, phase operations.Phase,
-	work func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error)) (ids.Operation, error) {
-	return s.startPairingWithAccept(req, param, phase, nil, nil, work)
-}
-
-func (s *Service) startPairingWithAccept(req ids.Request, param string, phase operations.Phase,
 	onAcceptLocked func() *fault.Error, afterAccept func(),
 	work func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error)) (ids.Operation, error) {
-	hash := sha256.Sum256([]byte(param))
+	key := operations.Key{Kind: string(operations.OperationPairing), Digest: sha256.Sum256([]byte(param))}
 	s.rt.Lock()
+	now := time.Now()
+	// A completed pairing removes the device from the candidate list. Match
+	// before checking any state that may have changed since the first call.
+	_, previous, err := s.ops.Match(req, key, now)
+	if err != nil {
+		s.rt.Unlock()
+		return "", err
+	}
+	if previous != "" {
+		s.rt.Unlock()
+		return previous, nil
+	}
 	if nerr := s.needNetworkLocked(); nerr != nil {
-		key := operations.Key{Kind: string(operations.OperationPairing), Digest: hash}
-		if _, id, _ := s.ops.Replay(req, key); id != "" {
-			s.rt.Unlock()
-			return id, nil
-		}
 		s.rt.Unlock()
 		return "", nerr
 	}
-	o, existing, oerr := s.reservePairingLocked(req, hash, phase)
-	if oerr != nil {
-		s.rt.Unlock()
-		return "", oerr
-	}
-	if existing {
-		id := o.op.ID
-		s.rt.Unlock()
-		return id, nil
-	}
-	id := o.op.ID
 	if onAcceptLocked != nil {
+		// Capacity stays stable under the publication lock. A failed write
+		// must not evict a completed operation or claim the request ID.
+		if !s.ops.CanReserve() {
+			s.rt.Unlock()
+			return "", fault.Retryable(fault.New(fault.ResourceExhausted, "too many operations in progress"))
+		}
 		if aerr := onAcceptLocked(); aerr != nil {
-			if o.fail(aerr, time.Now()) {
-				s.operationChangedLocked(id)
-			}
 			s.rt.Unlock()
 			return "", aerr
 		}
 	}
+	id := s.ops.NextID()
+	ms := now.UnixMilli()
+	o := &pairingOp{op: operations.Operation{
+		ID: id, RequestID: req, Kind: operations.OperationPairing,
+		CreatedAtMs: ms, UpdatedAtMs: ms, Phase: phase,
+	}}
+	if !s.ops.Reserve(id, o) {
+		s.rt.Unlock()
+		return "", fault.Retryable(fault.New(fault.ResourceExhausted, "too many operations in progress"))
+	}
+	s.ops.BindOperation(req, key, id)
+	s.operationChangedLocked(id)
 	rctx := s.rt.Run()
 	s.rt.Workers.Add(1)
 	s.rt.Unlock()
@@ -630,22 +612,23 @@ func (s *Service) PairCandidate(ctx context.Context, req PairCandidateRequest) (
 	if req.RequestID == "" || !ValidDeviceID(req.DeviceID) {
 		return "", fault.New(fault.InvalidArgument, "RequestID and a device ID are required")
 	}
-	rows, err := s.st.Candidates(time.Now().UnixMilli(), VouchTTL.Milliseconds())
-	if err != nil {
-		return "", fault.New(fault.Internal, "could not read candidates")
-	}
-	addr := CandidateAddress(rows, req.DeviceID, string(req.BackendID))
-	if addr == nil {
-		return "", fault.New(fault.NotFound, "no such candidate (it may have expired)")
-	}
-	dialer := s.transport.PairingDialer(req.BackendID)
-	if dialer == nil {
-		return "", fault.New(fault.Unsupported, "that sync backend cannot pair devices")
-	}
-	return s.startPairingWithAccept(req.RequestID, "candidate\x00"+req.DeviceID+"\x00"+string(req.BackendID), operations.PhaseConnecting,
+	var addr []byte
+	var dialer PeerDialer
+	return s.startPairing(req.RequestID, "candidate\x00"+req.DeviceID+"\x00"+string(req.BackendID), operations.PhaseConnecting,
 		func() *fault.Error {
 			now := time.Now().UnixMilli()
-			_ = s.st.SetCandidateIgnored(req.DeviceID, false, now)
+			rows, err := s.st.Candidates(now, VouchTTL.Milliseconds())
+			if err != nil {
+				return fault.New(fault.Internal, "could not read candidates")
+			}
+			addr = CandidateAddress(rows, req.DeviceID, string(req.BackendID))
+			if addr == nil {
+				return fault.New(fault.NotFound, "no such candidate (it may have expired)")
+			}
+			dialer = s.transport.PairingDialer(req.BackendID)
+			if dialer == nil {
+				return fault.New(fault.Unsupported, "that sync backend cannot pair devices")
+			}
 			if err := s.st.RequestCandidate(req.DeviceID, string(req.BackendID), now); err != nil {
 				return fault.New(fault.Internal, "could not save the request")
 			}

@@ -38,12 +38,12 @@ type fakePeer struct {
 	afterAuthorize func()
 	// afterBody runs once inside the next Send after writing the full body and
 	// reporting awaiting_receipt, then fails with unavailable (lost receipt).
-	afterBody func()
-	purposes  []string
-	dialed    rpc.Connect
-	partner   *fakePeer
-	tt        *testing.T
-	connErr   error
+	afterBody      func()
+	purposes       []string
+	dialed         rpc.Connect
+	partner        *fakePeer
+	tt             *testing.T
+	nextConnectErr error
 }
 
 func (f *fakePeer) Spec() plugin.Spec {
@@ -413,7 +413,8 @@ func (f *fakePeer) PairingAddress(_ context.Context, purpose string) (string, er
 func (f *fakePeer) Connect(_ context.Context, c rpc.Connect) (rpc.ConnectResult, error) {
 	f.pmu.Lock()
 	f.dialed = c
-	cerr := f.connErr
+	cerr := f.nextConnectErr
+	f.nextConnectErr = nil
 	f.pmu.Unlock()
 	if cerr != nil {
 		return rpc.ConnectResult{}, cerr

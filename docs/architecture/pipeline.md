@@ -261,6 +261,7 @@ Received files use the default-cache ledger or a user-managed external reference
 `storage.max_bytes` governs managed payloads and outstanding reservations across live content, history and private cache.
 Unified age/count cleanup and capacity reclamation delete eligible records and release their managed files, with the same tag exclusions.
 History scans in creation order and breaks ties by commit sequence. A page of held payloads does not end a search for reclaimable bytes.
+Deleting, evicting or expiring a row transfers its held bytes to Content before History lowers its total. Content counts inline parts once per row and external blobs once per blob, even with several leases. The last lease or reader releases the charge.
 There is no separate file-retention or payload-only eviction path.
 History deletion and expiry preserve user-managed received files.
 See [desktop runtime](desktop-runtime.md) for host storage boundaries.

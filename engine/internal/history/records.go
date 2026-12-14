@@ -61,28 +61,6 @@ func (h *Records) AttachContent(cs *content.Store) {
 	h.content = cs
 }
 
-// DropRetiredBlobs surrenders retired blob names to Content's blob ledger.
-func (h *Records) DropRetiredBlobs(retired []string) {
-	if h.content == nil {
-		return
-	}
-	for _, name := range retired {
-		h.content.Blobs.Drop(name)
-	}
-}
-
-// ReleaseChangesLocked surrenders blobs retired by a history mutation and
-// reaps unreferenced managed cache entries. Caller holds Writer.
-func (h *Records) ReleaseChangesLocked(changes *Changes) {
-	if changes == nil || h.content == nil {
-		return
-	}
-	h.DropRetiredBlobs(changes.Retired)
-	if h.content.Cache != nil {
-		h.content.Cache.Reap()
-	}
-}
-
 // WriteSyncSummary serializes the snapshot and its merge. An empty state skips
 // the write when the live operation has already finished.
 func (h *Records) WriteSyncSummary(id string, summarize func(store.HistoryItem, int64) (string, map[string]store.BackendSync, []store.TargetSync)) bool {
@@ -137,11 +115,7 @@ func Open(dataDir, instance string, st *store.Store, maxBytes int64) (*Records, 
 	if err := h.repairIndex(); err != nil {
 		return nil, nil, err
 	}
-	ids, retired := h.ExpireLocked()
-	// There are no live leases during startup.
-	for _, name := range retired {
-		_ = os.RemoveAll(filepath.Join(dir, name))
-	}
+	ids := h.expireLocked()
 	if len(ids) == 0 {
 		h.refresh()
 	}
@@ -176,25 +150,34 @@ func (h *Records) refresh() {
 	}
 }
 
-// RefreshLocked runs only after commit. A failed reference check keeps the blob.
-// Transfer retired-but-pinned blobs into Blobs.RetiredBytes before refreshing
-// h.Bytes so concurrent storage reservations never observe a temporary drop.
-func (h *Records) RefreshLocked(blobs []string) []string {
-	retired := slices.DeleteFunc(blobs, func(name string) bool {
-		inUse, err := h.db.BlobInUse(name)
-		return err != nil || inUse
-	})
-	h.DropRetiredBlobs(retired)
+// Retire removed payloads before publishing a lower history total. A failed
+// reference check must leave the file in place.
+func (h *Records) refreshLocked(blobs []string) {
+	for _, name := range blobs {
+		if inUse, err := h.db.BlobInUse(name); err != nil || inUse {
+			continue
+		}
+		if h.content == nil { // Startup expiry has no live holders.
+			_ = os.RemoveAll(filepath.Join(h.Dir, name))
+		} else {
+			h.content.Blobs.Drop(content.PayloadRef{Blob: name})
+		}
+	}
 	h.refresh()
-	return retired
 }
 
-func (h *Records) ExpireLocked() (ids, retired []string) {
+func (h *Records) expireLocked() []string {
 	ids, blobs, _, err := h.db.ExpiredHistory(Now().UnixMilli())
 	if err != nil || len(ids) == 0 {
-		return nil, nil
+		return nil
 	}
-	return ids, h.RefreshLocked(blobs)
+	if h.content != nil {
+		for _, id := range ids {
+			h.content.Blobs.Drop(content.PayloadRef{InlineID: id})
+		}
+	}
+	h.refreshLocked(blobs)
+	return ids
 }
 
 func StoreError(err error) *fault.Error {
@@ -274,11 +257,11 @@ func (h *Records) Update(id string, expected uint64, newTags *[]string, expires 
 
 // Delete removes one record, surrenders retired blobs, and announces the deletion.
 func (h *Records) Delete(id string, expected uint64) *fault.Error {
-	h.Writer.Lock()
-	changes, err := h.DeleteLocked(id, expected)
-	if err == nil {
-		h.ReleaseChangesLocked(changes)
+	if err := checkRevision(id, expected); err != nil {
+		return err
 	}
+	h.Writer.Lock()
+	_, err := h.remove([]Eviction{{ID: id}}, expected)
 	h.Writer.Unlock()
 	if err != nil {
 		return err

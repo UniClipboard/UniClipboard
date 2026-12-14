@@ -87,15 +87,12 @@ func (m *Maintainer) Cleanup() {
 func (m *Maintainer) Evict(shortfall int64) bool {
 	generation := m.obs.Generation()
 	m.hist.Writer.Lock()
-	changes := m.RetentionLocked().CleanupLocked(shortfall)
-	if changes != nil {
-		m.hist.ReleaseChangesLocked(changes)
-	}
+	removed := m.RetentionLocked().CleanupLocked(shortfall)
 	m.hist.Writer.Unlock()
-	if changes == nil || len(changes.Evictions) == 0 {
+	if len(removed) == 0 {
 		return false
 	}
-	ids := m.auditEvictions(generation, changes.Evictions)
+	ids := m.auditEvictions(generation, removed)
 	m.Changed(ids...)
 	m.notifyObservers(plugin.EventDeleted, ids...)
 	return true
@@ -120,9 +117,7 @@ func (m *Maintainer) ReconcileClipboardFiles(ctx context.Context, paths []string
 func (m *Maintainer) SweepExpired() []string {
 	m.hist.Writer.Lock()
 	defer m.hist.Writer.Unlock()
-	expired, retired := m.hist.ExpireLocked()
-	m.hist.DropRetiredBlobs(retired)
-	return expired
+	return m.hist.expireLocked()
 }
 
 // SweepTick runs one periodic history expiry, cache reap, and retention cleanup tick.

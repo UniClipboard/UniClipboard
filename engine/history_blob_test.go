@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -298,6 +300,115 @@ func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
 	}
 	if _, err := os.Stat(blobDir); !os.IsNotExist(err) {
 		t.Fatalf("doomed blob still exists after DismissReceived: err=%v", err)
+	}
+}
+
+func TestRetainedHistoryBudgetEndToEnd(t *testing.T) {
+	const limit = 1 << 20
+	for _, mode := range []string{"delete", "expire", "count", "pressure", "mixed", "blob"} {
+		t.Run(mode, func(t *testing.T) {
+			var clock atomic.Int64
+			clock.Store(time.Now().UnixMilli())
+			old := history.Now
+			history.Now = func() time.Time { return time.UnixMilli(clock.Load()) }
+			t.Cleanup(func() { history.Now = old })
+			n := newContentNode(t, func(o *Options) {
+				smallBudget(limit)(o)
+				o.Settings.History.AutoCleanup = true
+				o.Settings.History.MaxItems = 1
+			})
+			start(t, n)
+			size := history.InlineMaxBytes
+			if mode == "blob" {
+				size++
+			}
+			text := strings.Repeat("a", size)
+			input := ContentInput{Representations: []RepresentationInput{rep(MimeText, text)}}
+			if mode == "mixed" {
+				input.Representations = append(input.Representations, rep(MimeHTML, "<p>b</p>"))
+				input.Files = []FileInput{fileIn("small.bin", "data")}
+				size += len("<p>b</p>") + len("data")
+			}
+			in, err := n.e.ImportContent(bg, input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "retained", LeaseID: in.LeaseID, LocalOnly: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			release := func(h ContentHandle) {
+				t.Helper()
+				if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			release(in)
+			retain := func() ContentHandle {
+				t.Helper()
+				h, err := n.e.RetainHistoryContent(bg, r.HistoryID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return h
+			}
+			a, b := retain(), retain()
+			rd, err := n.e.ReadContent(bg, b.LeaseID, b.Content.Parts[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = rd.Close() }()
+			// Two independent leases and a reader still charge each payload once.
+			release(importText(t, n.e, strings.Repeat("b", limit-size)))
+			if _, err := n.e.GetItem(bg, r.HistoryID); err != nil {
+				t.Fatal("the exact budget must fit without eviction")
+			}
+			switch mode {
+			case "expire":
+				exp := clock.Load() + 1000
+				if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: r.HistoryID, ExpectedRevision: 1, ExpiresAtMs: &exp}); err != nil {
+					t.Fatal(err)
+				}
+				clock.Store(exp)
+				if len(n.e.maint.SweepExpired()) != 1 {
+					t.Fatal("the explicit deadline did not expire the row")
+				}
+			case "count":
+				commitText(t, n.e, "replacement", "y")
+			case "pressure":
+				// The storage limit must skip an entirely held record.
+			default:
+				if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: r.HistoryID, ExpectedRevision: 1}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := n.e.GetItem(bg, r.HistoryID); mode != "pressure" && code(err) != CodeNotFound {
+				t.Fatal("the original row was not removed")
+			}
+			release(b)
+			if mode != "count" {
+				release(importText(t, n.e, strings.Repeat("b", limit-size)))
+			}
+			release(a)
+			over := strings.Repeat("z", limit-size+1)
+			if _, err := n.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{rep(MimeText, over)}}); code(err) != CodeResourceExhausted {
+				t.Fatalf("one byte over budget with an open reader: %v", err)
+			}
+			if _, err := n.e.GetItem(bg, r.HistoryID); mode == "pressure" && err != nil {
+				t.Fatal("quota pressure removed a row without freeing any bytes")
+			}
+			got, err := io.ReadAll(rd)
+			if err != nil || string(got) != text {
+				t.Fatal("retained bytes changed")
+			}
+			if err := rd.Close(); err != nil {
+				t.Fatal(err)
+			}
+			release(importText(t, n.e, over))
+			writeReceiveE2EReceipt(t, "history-budget-"+mode+".json", map[string]any{
+				"retained_bytes": size, "over_by": 1, "while_reading": CodeResourceExhausted, "after_close": true,
+			})
+		})
 	}
 }
 

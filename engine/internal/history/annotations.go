@@ -75,7 +75,7 @@ func (h *Records) ListAnnotations(id string, pluginOrder map[ids.Plugin]int) ([]
 type heldBlobFile struct {
 	*os.File
 	tracker *content.Blobs
-	blob    string
+	ref     content.PayloadRef
 	once    sync.Once
 }
 
@@ -83,7 +83,7 @@ func (f *heldBlobFile) Close() error {
 	var err error
 	f.once.Do(func() {
 		err = f.File.Close()
-		f.tracker.Release([]string{f.blob})
+		f.tracker.Release(f.ref)
 	})
 	return err
 }
@@ -96,6 +96,8 @@ func (h *Records) OpenAnnotationAsset(id string, pluginID ids.Plugin, annType, a
 	}
 	h.Visibility.RLock()
 	defer h.Visibility.RUnlock()
+	h.Writer.Lock()
+	defer h.Writer.Unlock()
 	asset, err := h.db.GetAnnotationAsset(id, string(pluginID), annType, assetKey, Now().UnixMilli())
 	if err != nil {
 		return nil, AnnotationAsset{}, StoreError(err)
@@ -103,14 +105,15 @@ func (h *Records) OpenAnnotationAsset(id string, pluginID ids.Plugin, annType, a
 	if asset.Blob == "" {
 		return nil, AnnotationAsset{}, fault.New(fault.NotFound, "annotation asset not found")
 	}
-	h.content.Blobs.Hold([]content.BlobRef{{Name: asset.Blob, Size: asset.ByteSize}})
+	ref := content.PayloadRef{Blob: asset.Blob}
+	h.content.Blobs.Hold(ref, asset.ByteSize)
 	f, err := os.Open(h.content.Blobs.Path(asset.Blob))
 	if err != nil {
-		h.content.Blobs.Release([]string{asset.Blob})
+		h.content.Blobs.Release(ref)
 		return nil, AnnotationAsset{}, fault.New(fault.ResourceExpired, "annotation asset unavailable")
 	}
 	meta := AnnotationAsset{Key: asset.Key, MIME: asset.MIME, Size: asset.ByteSize}
-	return &heldBlobFile{File: f, tracker: h.content.Blobs, blob: asset.Blob}, meta, nil
+	return &heldBlobFile{File: f, tracker: h.content.Blobs, ref: ref}, meta, nil
 }
 
 // SaveEnrichment persists one enrichment outcome atomically under History's Writer lock.
@@ -125,7 +128,7 @@ func (h *Records) SaveEnrichment(in store.SaveEnrichmentInput, result plugin.Enr
 	_, _, oldBlobs, changed, err := h.db.SaveEnrichment(in)
 	if err == nil && in.Status == plugin.EnrichStatusOK {
 		in.Annotations = nil
-		h.DropRetiredBlobs(h.RefreshLocked(oldBlobs))
+		h.refreshLocked(oldBlobs)
 	}
 	h.Writer.Unlock()
 	if err == nil && changed {
@@ -138,7 +141,7 @@ func (h *Records) SaveEnrichment(in store.SaveEnrichmentInput, result plugin.Enr
 func discardAnnotationAssets(blobs *content.Blobs, annotations []store.Annotation) {
 	for _, ann := range annotations {
 		for _, asset := range ann.Assets {
-			blobs.Drop(asset.Blob)
+			blobs.Drop(content.PayloadRef{Blob: asset.Blob})
 		}
 	}
 }

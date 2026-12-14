@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/policy"
 
@@ -38,20 +39,13 @@ type Eviction struct {
 	Reason string
 }
 
-// Changes are visible only after a successful transaction. Release retired
-// blobs while still holding Writer, publish notifications after unlocking.
-type Changes struct {
-	Evictions []Eviction
-	Retired   []string
-}
-
-func (r Retention) CommitLocked(ctx context.Context, item store.HistoryItem, dedup *store.Dedup, historyNeeded, sharedNeeded int64) (Changes, *fault.Error) {
+func (r Retention) CommitLocked(ctx context.Context, item store.HistoryItem, dedup *store.Dedup, historyNeeded, sharedNeeded int64) ([]Eviction, *fault.Error) {
 	plan, err := r.plan(&item, historyNeeded, sharedNeeded)
 	if errors.Is(err, errFull) {
-		return Changes{}, fault.Retryable(fault.New(fault.ResourceExhausted, "not enough storage for this history item"))
+		return nil, fault.Retryable(fault.New(fault.ResourceExhausted, "not enough storage for this history item"))
 	}
 	if err != nil {
-		return Changes{}, StoreError(err)
+		return nil, StoreError(err)
 	}
 	seqs := make([]int64, len(plan))
 	for i, eviction := range plan {
@@ -59,14 +53,15 @@ func (r Retention) CommitLocked(ctx context.Context, item store.HistoryItem, ded
 	}
 	_, _, blobs, err := r.Records.db.CommitHistory(ctx, item, dedup, seqs)
 	if err != nil {
-		return Changes{}, StoreError(err)
+		return nil, StoreError(err)
 	}
-	return Changes{Evictions: plan, Retired: r.Records.RefreshLocked(blobs)}, nil
+	r.Records.releaseRemovedLocked(plan, blobs)
+	return plan, nil
 }
 
 // CleanupLocked returns the committed prefix even when a later deletion
 // fails. An empty successful batch still triggers cached orphan reclamation.
-func (r Retention) CleanupLocked(shortfall int64) *Changes {
+func (r Retention) CleanupLocked(shortfall int64) []Eviction {
 	if !r.AutoCleanup {
 		return nil
 	}
@@ -74,18 +69,23 @@ func (r Retention) CleanupLocked(shortfall int64) *Changes {
 	if err != nil {
 		return nil
 	}
-	changes, _ := r.Records.remove(plan, 0)
-	return changes
+	removed, _ := r.Records.remove(plan, 0)
+	return removed
 }
 
-func (h *Records) DeleteLocked(id string, expected uint64) (*Changes, *fault.Error) {
-	if err := checkRevision(id, expected); err != nil {
-		return nil, err
+// Only committed deletions transfer their payloads to Content. An empty
+// maintenance batch still reaps orphaned cache entries.
+func (h *Records) releaseRemovedLocked(items []Eviction, blobs []string) {
+	for _, item := range items {
+		h.content.Blobs.Drop(content.PayloadRef{InlineID: item.ID})
 	}
-	return h.remove([]Eviction{{ID: id}}, expected)
+	h.refreshLocked(blobs)
+	if h.content.Cache != nil {
+		h.content.Cache.Reap()
+	}
 }
 
-func (h *Records) remove(items []Eviction, expected uint64) (*Changes, *fault.Error) {
+func (h *Records) remove(items []Eviction, expected uint64) ([]Eviction, *fault.Error) {
 	var blobs []string
 	for i, item := range items {
 		dropped, _, err := h.db.DeleteHistory(item.ID, expected)
@@ -98,7 +98,8 @@ func (h *Records) remove(items []Eviction, expected uint64) (*Changes, *fault.Er
 		}
 		blobs = append(blobs, dropped...)
 	}
-	return &Changes{Evictions: items, Retired: h.RefreshLocked(blobs)}, nil
+	h.releaseRemovedLocked(items, blobs)
+	return items, nil
 }
 
 // Consume the chronological scan in creation and commit order. Page boundaries
@@ -226,7 +227,7 @@ func (r Retention) credit(item store.CleanupCandidate, reason string, historyNee
 		if berr != nil {
 			return 0, 0, 0, false, berr
 		}
-		sharedOwned = max(0, sharedOwned-r.Records.content.Blobs.HeldBytes(blobSizes))
+		sharedOwned = max(0, sharedOwned-r.Records.content.Blobs.HeldBytes(item.ID, blobSizes))
 	}
 	required := reason != audit.ReasonHistoryStorageLimit || (historyNeeded > 0 && owned > 0) || (sharedNeeded > 0 && sharedOwned > 0)
 	if sharedNeeded <= 0 || (!required && historyNeeded > 0) || (selected == nil && required) {

@@ -122,9 +122,8 @@ type Object struct {
 	// Optional clipboard image for an eligible backend send view.
 	FileImagePNG []byte
 
-	// blobs are history blobs this content reads in place; they stay on disk
-	// until the content is freed even if their record is deleted.
-	blobs []string
+	// The object pins its history payloads until its final reference closes.
+	payloads []PayloadRef
 }
 
 // Store protects live references and their storage charges. CreateNewFile
@@ -181,8 +180,8 @@ func (cs *Store) unrefAndUnlock(c *Object) {
 }
 
 func (cs *Store) discardLocal(c *Object) {
-	if len(c.blobs) != 0 {
-		cs.Blobs.Release(c.blobs)
+	if len(c.payloads) != 0 {
+		cs.Blobs.Release(c.payloads...)
 	}
 	if c.Dir != "" {
 		_ = os.RemoveAll(c.Dir)

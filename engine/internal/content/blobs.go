@@ -12,24 +12,24 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
 
-// BlobRef identifies one history blob directory and its byte size.
-type BlobRef struct {
-	Name string
-	Size int64
+// PayloadRef identifies a blob directory or all inline parts of one history
+// item. The two ID spaces are independent. Only Blob is a filesystem name.
+type PayloadRef struct {
+	Blob     string
+	InlineID string
 }
 
-// Blobs keeps a history blob on disk while content retained from
-// history still reads it, even after the record was deleted. It is a leaf
-// lock: nothing else is acquired while holding mu.
+// Blobs keeps one charge per retained payload across leases and readers.
+// History owns the charge until deletion. The last holder releases it.
 type Blobs struct {
 	dir          string
 	retiredBytes atomic.Int64
 	mu           sync.Mutex
-	active       map[string]*blobHold
+	active       map[PayloadRef]*blobHold
 }
 
 func NewBlobs(dir string) *Blobs {
-	return &Blobs{dir: dir, active: make(map[string]*blobHold)}
+	return &Blobs{dir: dir, active: make(map[PayloadRef]*blobHold)}
 }
 
 type blobHold struct {
@@ -40,8 +40,7 @@ type blobHold struct {
 
 func (b *Blobs) Path(blob string) string { return filepath.Join(b.dir, blob) }
 
-// RetiredBytes returns the total size of deleted/evicted history blobs still
-// kept on disk by active leases or readers.
+// RetiredBytes counts deleted history payloads still held by live content.
 func (b *Blobs) RetiredBytes() int64 {
 	if b == nil {
 		return 0
@@ -49,92 +48,82 @@ func (b *Blobs) RetiredBytes() int64 {
 	return b.retiredBytes.Load()
 }
 
-// HasActive reports whether any history blob is currently pinned by a live holder.
 func (b *Blobs) HasActive() bool {
-	if b == nil {
-		return false
-	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.active) > 0
 }
 
-// HeldBytes sums the sizes of blobs in refs that are currently pinned by live holders.
-func (b *Blobs) HeldBytes(refs map[string]int64) int64 {
-	if b == nil || len(refs) == 0 {
-		return 0
-	}
+// HeldBytes excludes live payloads from the shared credit for deleting a row.
+func (b *Blobs) HeldBytes(id string, refs map[string]int64) int64 {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var total int64
+	if h := b.active[PayloadRef{InlineID: id}]; h != nil {
+		total = h.size
+	}
 	for name, size := range refs {
-		if b.active[name] != nil {
+		if b.active[PayloadRef{Blob: name}] != nil {
 			total += size
 		}
 	}
 	return total
 }
 
-func (b *Blobs) Attach(c *Object, refs []BlobRef) {
-	b.Hold(refs)
-	for _, ref := range refs {
-		c.blobs = append(c.blobs, ref.Name)
-	}
+func (b *Blobs) Attach(c *Object, ref PayloadRef, size int64) {
+	b.Hold(ref, size)
+	c.payloads = append(c.payloads, ref)
 }
 
-func (b *Blobs) Hold(refs []BlobRef) {
-	b.mu.Lock()
-	for _, ref := range refs {
-		hold := b.active[ref.Name]
-		if hold == nil {
-			hold = &blobHold{}
-			b.active[ref.Name] = hold
-		}
-		hold.readers++
-		if ref.Size > hold.size {
-			hold.size = ref.Size
-		}
-	}
-	b.mu.Unlock()
-}
-
-func (b *Blobs) Release(names []string) {
+func (b *Blobs) Hold(ref PayloadRef, size int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for _, n := range names {
-		hold := b.active[n]
-		if hold == nil {
+	h := b.active[ref]
+	if h == nil {
+		h = &blobHold{}
+		b.active[ref] = h
+	}
+	h.readers++
+	h.size = max(h.size, size)
+}
+
+func (b *Blobs) Release(refs ...PayloadRef) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, ref := range refs {
+		h := b.active[ref]
+		if h == nil {
 			continue
 		}
-		hold.readers--
-		if hold.readers == 0 {
-			delete(b.active, n)
-			if hold.retired {
-				b.retiredBytes.Add(-hold.size)
-				_ = os.RemoveAll(b.Path(n))
+		h.readers--
+		if h.readers != 0 {
+			continue
+		}
+		delete(b.active, ref)
+		if h.retired {
+			b.retiredBytes.Add(-h.size)
+			if ref.Blob != "" {
+				_ = os.RemoveAll(b.Path(ref.Blob))
 			}
 		}
 	}
 }
 
-// Drop is called after the database no longer references the blob. If a live
-// lease or reader still pins it, the blob's bytes transfer into retiredBytes
-// until the last holder releases it.
-func (b *Blobs) Drop(name string) {
+// Drop transfers the charge before History publishes its lower byte total.
+func (b *Blobs) Drop(ref PayloadRef) {
 	b.mu.Lock()
-	if hold := b.active[name]; hold != nil {
-		if !hold.retired {
-			hold.retired = true
-			if hold.size == 0 {
-				hold.size = blobDirSize(b.Path(name))
-			}
-			b.retiredBytes.Add(hold.size)
+	h := b.active[ref]
+	if h != nil && !h.retired {
+		h.retired = true
+		if h.size == 0 && ref.Blob != "" {
+			h.size = blobDirSize(b.Path(ref.Blob))
 		}
-		b.mu.Unlock()
-		return
+		b.retiredBytes.Add(h.size)
 	}
 	b.mu.Unlock()
-	_ = os.RemoveAll(b.Path(name))
+	if h == nil && ref.Blob != "" {
+		_ = os.RemoveAll(b.Path(ref.Blob))
+	}
 }
 
 func blobDirSize(root string) int64 {

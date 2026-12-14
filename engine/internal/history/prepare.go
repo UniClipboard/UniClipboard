@@ -179,13 +179,12 @@ func (h *Records) CommitPreparedLocked(ctx context.Context, r Retention, c *cont
 	}
 	sharedNeeded := h.content.ReplacementShortfall(c, prepared.Stored)
 	historyNeeded := h.Bytes.Load() + prepared.Stored - h.MaxBytes
-	changes, err := r.CommitLocked(ctx, prepared.Item, dedup, historyNeeded, sharedNeeded)
+	evictions, err := r.CommitLocked(ctx, prepared.Item, dedup, historyNeeded, sharedNeeded)
 	if err != nil {
 		return nil, err
 	}
 	prepared.Published = true
 	if detachRepBlobs {
-		var attached []content.BlobRef
 		var detachedBytes int64
 		for index, part := range prepared.Item.Parts {
 			if part.Kind != "rep" || part.Blob == "" {
@@ -193,12 +192,10 @@ func (h *Records) CommitPreparedLocked(ctx context.Context, r Retention, c *cont
 			}
 			c.Parts[index].Path = filepath.Join(h.Dir, part.Blob, "data")
 			c.Parts[index].Data = nil
-			attached = append(attached, content.BlobRef{Name: part.Blob, Size: part.Size})
+			h.content.Blobs.Attach(c, content.PayloadRef{Blob: part.Blob}, part.Size)
 			detachedBytes += part.Size
 		}
-		h.content.Blobs.Attach(c, attached)
 		h.content.DetachOwned(c, detachedBytes)
 	}
-	h.ReleaseChangesLocked(&changes)
-	return changes.Evictions, nil
+	return evictions, nil
 }

@@ -112,11 +112,11 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 	c.Source, c.Total = sourceapp.Decode(it.SourceApplication), it.TotalBytes
 	defer func() {
 		if failure != nil {
-			h.content.Cache.Release(c.Parts)
+			h.content.Drop(c)
 		}
 	}()
 	var refs []unresolvedFile
-	var blobs []content.BlobRef
+	var inline int64
 	for index, sp := range it.Parts {
 		p := &content.Part{Desc: content.PartDescriptor{ID: content.PartID("p" + strconv.Itoa(index+1)), Kind: content.PartRepresentation, MIME: sp.MIME, Size: sp.Size}}
 		c.Parts = append(c.Parts, p)
@@ -140,9 +140,10 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 			if err := validateHistoryBlob(p, sp); err != nil {
 				return nil, nil, err
 			}
-			blobs = append(blobs, content.BlobRef{Name: sp.Blob, Size: sp.Size})
+			h.content.Blobs.Attach(c, content.PayloadRef{Blob: sp.Blob}, sp.Size)
 		default:
 			p.Data = sp.Inline
+			inline += sp.Size
 		}
 		if sp.MIME == directory.MIME && sp.Ref != "" {
 			if json.Unmarshal([]byte(sp.Ref), &p.TreeRoots) != nil {
@@ -150,7 +151,9 @@ func (h *Records) retainPartsLocked(id string, forSend bool) (_ *content.Object,
 			}
 		}
 	}
-	h.content.Blobs.Attach(c, blobs)
+	if inline > 0 {
+		h.content.Blobs.Attach(c, content.PayloadRef{InlineID: id}, inline)
+	}
 	return c, refs, nil
 }
 

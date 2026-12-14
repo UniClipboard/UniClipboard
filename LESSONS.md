@@ -161,3 +161,15 @@ Rules:
 - **Why**: A later script-only PR can skip the checks that would exercise its changed setup.
 - **Evidence**: `1824548a8` (2026-12-12, PR #3149 CodeRabbit review) — `tools/ci/install-cjk-fonts.sh` was extracted for three CI jobs but remained outside the classifier's global input and DesignSpec selection paths.
 - **Seen**: 1× (2026-12-12)
+
+### L-026: Wait for forwarded events before asserting subscriber notifications
+- **Rule**: In service or CLI acceptance tests, wait with a bounded poll for the expected subscriber event and its identity after the triggering operation reports success.
+- **Why**: Persisting a receipt does not mean an asynchronous event pump has delivered the corresponding notification to subscribers.
+- **Evidence**: `551d94a6d` (2026-12-13, `Review-Source: ci`) — the channel test sampled its queue before the host forwarded the update; `24f7f1546` (2026-12-13, `Review-Source: ci`) — a second assertion still sampled the queue before delivery.
+- **Seen**: 1× (2026-12-13)
+
+### L-027: Ground generated release notes in the selected product's changes
+- **Rule**: Before writing generated release notes, classify the comparison for the selected product and reject feature claims or PR citations that cannot be traced to its source commits.
+- **Why**: A shared comparison can include changes for other products, and generated text can attribute those changes to the wrong release.
+- **Evidence**: `37a950361` (2026-12-13, `Review-Source: verifier`) — an iOS maintenance artifact claimed features from other products; `d463f905c` (2026-12-13) — a Desktop Alpha note cited a PR unrelated to the feature commit.
+- **Seen**: 1× (2026-12-13)

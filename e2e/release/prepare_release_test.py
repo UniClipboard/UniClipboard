@@ -700,6 +700,20 @@ class WorkflowExecutionTests(unittest.TestCase):
         run_git(repo, "commit", "-m", "prepare release")
         return origin, repo, base_sha
 
+    def test_codex_scheduler_permission_is_scoped_to_daily_alpha(self):
+        codex = workflow_step(self.prepare_wf, "changelog", "Codex generate changelog")["with"]
+        self.assertEqual(
+            codex["allow-users"],
+            "${{ inputs.daily_alpha && github.event_name == 'schedule' "
+            "&& github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/daily-alpha.yml@refs/heads/main' "
+            "&& github.actor_id == '251440992' && github.actor || '' }}",
+        )
+        self.assertNotIn("allow-bots", codex)
+        ios_codex = workflow_step(
+            self.prepare_wf, "ios_changelog", "Codex generate iOS changelog for joint mobile release"
+        )["with"]
+        self.assertNotIn("allow-users", ios_codex)
+
     def test_workflows_declare_expected_triggers_and_codex_reuse(self):
         # PyYAML parses bare `on` as boolean True; Ruby Psych + JSON stringifies it as "true".
         on_cfg = workflow_on(self.prepare_wf)

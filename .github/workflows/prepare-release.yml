@@ -306,6 +306,12 @@ jobs:
         id: generate
         uses: openai/codex-action@v1
         with:
+          # The scheduled GitHub App actor can arrive as lodyai without [bot].
+          # Match its account ID before passing the runner's actor name to Codex.
+          allow-users: >-
+            ${{ inputs.daily_alpha && github.event_name == 'schedule'
+            && github.workflow_ref == 'UniClipboard/UniClipboard/.github/workflows/daily-alpha.yml@refs/heads/main'
+            && github.actor_id == '251440992' && github.actor || '' }}
           safety-strategy: drop-sudo
           sandbox: read-only
           working-directory: source

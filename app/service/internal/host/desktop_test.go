@@ -235,21 +235,48 @@ func TestSyncBothWaysWithoutEcho(t *testing.T) {
 func TestFileSync(t *testing.T) {
 	a, b := newHost(t, false), newHost(t, false)
 	pair(t, a, b)
-	src := filepath.Join(t.TempDir(), "report.txt")
-	_ = os.WriteFile(src, []byte("hello file"), 0o644)
-	a.board.user(clip.Snapshot{Files: []clip.File{{Name: "report.txt", Path: src, Size: 10}}})
+	const existing = "already downloaded"
+	collision := filepath.Join(b.n.receiveInbox, "report.txt")
+	if err := os.WriteFile(collision, []byte(existing), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files := []struct{ name, body string }{
+		{"report.txt", "hello file"},
+		{"notes.txt", "more notes"},
+	}
+	var copied clip.Snapshot
+	sourceDir := t.TempDir()
+	for _, file := range files {
+		src := filepath.Join(sourceDir, file.name)
+		if err := os.WriteFile(src, []byte(file.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		copied.Files = append(copied.Files, clip.File{Name: file.name, Path: src, Size: int64(len(file.body))})
+	}
+	a.board.user(copied)
 	eventually(t, "file arrives", func() bool {
 		s, _ := b.board.Read()
-		return len(s.Files) == 1
+		return len(s.Files) == len(files)
 	})
 	s, _ := b.board.Read()
-	data, err := os.ReadFile(s.Files[0].Path)
-	if err != nil || string(data) != "hello file" || s.Files[0].Name != "report.txt" {
-		t.Fatalf("got %q %v %+v", data, err, s.Files)
+	for i, file := range files {
+		got := s.Files[i]
+		// Native file clipboard adapters use the path's basename when pasting.
+		if got.Name != file.name || filepath.Base(got.Path) != file.name {
+			t.Fatalf("clipboard file %d = %+v, want basename %q", i, got, file.name)
+		}
+		if data, err := os.ReadFile(got.Path); err != nil || string(data) != file.body {
+			t.Fatalf("clipboard file %d = %q, %v", i, data, err)
+		}
 	}
-	// The clipboard refers to the host-owned receive file.
-	if !strings.HasPrefix(s.Files[0].Path, b.n.receiveInbox+string(os.PathSeparator)) {
-		t.Fatalf("path = %s", s.Files[0].Path)
+	if s.Files[0].Path == collision || !strings.HasPrefix(s.Files[0].Path, b.n.receiveInbox+string(os.PathSeparator)) {
+		t.Fatalf("colliding file path = %s", s.Files[0].Path)
+	}
+	if data, err := os.ReadFile(collision); err != nil || string(data) != existing {
+		t.Fatalf("existing receive file = %q, %v", data, err)
+	}
+	if want := filepath.Join(b.n.receiveInbox, files[1].name); s.Files[1].Path != want {
+		t.Fatalf("non-colliding file path = %q, want %q", s.Files[1].Path, want)
 	}
 	// Replacing the clipboard releases its lease; persisted history retains the file.
 	a.board.user(text("next"))

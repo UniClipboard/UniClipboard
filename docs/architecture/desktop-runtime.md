@@ -760,6 +760,9 @@ The host opens the system Downloads directory on the first receive that uses the
 Engine calls that callback with `ReceivedFile{Name, MIME, Size, Reader}` after processing the received content.
 The callback consumes the stream and returns a readable `PersistentFileSource`.
 The desktop host creates the file exclusively and owns its destination, permissions, and reference format.
+Ordinary received files keep their original basename when the local filesystem supports it.
+If that name already exists in the receive directory, the host saves the incoming file in a new subdirectory under the same name.
+The clipboard passes those paths to the file manager, which handles name conflicts in the paste destination.
 Engine validates the source and stores its persistent reference without interpreting the reference.
 A callback failure publishes no received item or history and does not fall back to the default cache.
 The callback runs without Engine state, history, or content locks and must honor its context.

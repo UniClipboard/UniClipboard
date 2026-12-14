@@ -310,7 +310,7 @@ func (e *Engine) IgnoreCandidate(ctx context.Context, deviceID string, ignored b
 // device is away more attempts for 24 hours. The device is not trusted by this;
 // it shows up as any new device would and both sides still approve it.
 func (e *Engine) PairCandidate(ctx context.Context, req PairCandidateRequest) (OperationID, error) {
-	result, err := e.dev.PairCandidate(ctx, inPairCandidateRequest(req))
+	result, err := e.dev.PairCandidate(ctx, ids.Request(req.RequestID), req.DeviceID, ids.Plugin(req.BackendID))
 	return OperationID(result), publicError(err)
 }
 
@@ -322,7 +322,7 @@ func (c Channel) DisplayName() string {
 // PairChannel pairs through the selected provider and records its private group
 // context. Retrying an existing group preserves the user's channel settings.
 func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Channel, error) {
-	result, err := e.dev.PairChannel(ctx, inPairChannelRequest(req))
+	result, err := e.dev.PairChannel(ctx, ids.Plugin(req.BackendID), req.Code)
 	return outChannel(result), publicError(err)
 }
 
@@ -367,7 +367,7 @@ func (e *Engine) ListPeers(ctx context.Context) ([]Peer, error) {
 
 func (e *Engine) RenameChannel(ctx context.Context, req RenameChannelRequest) (Channel, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Channel, error) {
-		res, err := e.dev.RenameChannel(devices.RenameChannelRequest(req))
+		res, err := e.dev.RenameChannel(req.ID, req.ExpectedRevision, req.Name)
 		return outChannel(res), err
 	})
 }
@@ -376,14 +376,14 @@ func (e *Engine) RenameChannel(ctx context.Context, req RenameChannelRequest) (C
 // channel is no longer offered to the backend.
 func (e *Engine) SetChannelEnabled(ctx context.Context, req SetChannelEnabledRequest) (Channel, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Channel, error) {
-		res, err := e.dev.SetChannelEnabled(devices.SetChannelEnabledRequest(req))
+		res, err := e.dev.SetChannelEnabled(req.ID, req.ExpectedRevision, req.Enabled)
 		return outChannel(res), err
 	})
 }
 
 func (e *Engine) SetChannelAutoApply(ctx context.Context, req SetChannelAutoApplyRequest) (Channel, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Channel, error) {
-		res, err := e.dev.SetChannelAutoApply(devices.SetChannelAutoApplyRequest(req))
+		res, err := e.dev.SetChannelAutoApply(req.ID, req.ExpectedRevision, req.AutoApply)
 		return outChannel(res), err
 	})
 }
@@ -394,7 +394,7 @@ func (e *Engine) SetChannelAutoApply(ctx context.Context, req SetChannelAutoAppl
 // can. Without remote revocation, removal is local only.
 func (e *Engine) RemoveChannel(ctx context.Context, req RemoveChannelRequest) error {
 	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
-		return e.dev.RemoveChannel(ctx, devices.RemoveChannelRequest(req))
+		return e.dev.RemoveChannel(ctx, req.ID, req.ExpectedRevision)
 	})
 }
 
@@ -457,7 +457,7 @@ func (e *Engine) GetDevice(ctx context.Context, id string) (Device, error) {
 // RenameDevice sets the user's own name for a device.
 func (e *Engine) RenameDevice(ctx context.Context, req RenameDeviceRequest) (Device, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Device, error) {
-		res, err := e.dev.RenameDevice(devices.RenameDeviceRequest(req))
+		res, err := e.dev.RenameDevice(req.ID, req.ExpectedRevision, req.Name)
 		return outDevice(res), err
 	})
 }
@@ -466,7 +466,7 @@ func (e *Engine) RenameDevice(ctx context.Context, req RenameDeviceRequest) (Dev
 // It grants no path: each binding needs its own AuthorizeBinding.
 func (e *Engine) TrustDevice(ctx context.Context, req TrustDeviceRequest) (Device, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (Device, error) {
-		res, err := e.dev.TrustDevice(devices.TrustDeviceRequest(req))
+		res, err := e.dev.TrustDevice(req.ID, req.ExpectedRevision, req.ExpectedFingerprint)
 		return outDevice(res), err
 	})
 }
@@ -489,25 +489,19 @@ func (e *Engine) AuthorizeBinding(ctx context.Context, req BindingRequest) (Devi
 
 // SetBindingSync pauses or resumes content sync on one path only.
 func (e *Engine) SetBindingSync(ctx context.Context, req SetBindingSyncRequest) (DeviceBinding, error) {
-	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (DeviceBinding, error) {
-		res, err := e.dev.SetBindingSync(devices.SetBindingSyncRequest(req))
-		return outDeviceBinding(res), err
-	})
+	return e.UpdateBinding(ctx, UpdateBindingRequest{ID: req.ID, ExpectedRevision: req.ExpectedRevision, Enabled: &req.Enabled})
 }
 
 // SetBindingPolicy keeps live sessions while changing per-type directions.
 func (e *Engine) SetBindingPolicy(ctx context.Context, req SetBindingPolicyRequest) (DeviceBinding, error) {
-	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (DeviceBinding, error) {
-		res, err := e.dev.SetBindingPolicy(inSetBindingPolicyRequest(req))
-		return outDeviceBinding(res), err
-	})
+	return e.UpdateBinding(ctx, UpdateBindingRequest{ID: req.ID, ExpectedRevision: req.ExpectedRevision, Policy: &req.Policy})
 }
 
 // UpdateBinding atomically updates sync_enabled and/or per-type policy by CAS.
 // Live sessions are reconciled only when Enabled is modified.
 func (e *Engine) UpdateBinding(ctx context.Context, req UpdateBindingRequest) (DeviceBinding, error) {
 	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (DeviceBinding, error) {
-		res, err := e.dev.UpdateBinding(inUpdateBindingRequest(req))
+		res, err := e.dev.UpdateBinding(req.ID, req.ExpectedRevision, req.Enabled, convertPtr(req.Policy, inBindingSyncPolicy))
 		return outDeviceBinding(res), err
 	})
 }
@@ -523,7 +517,7 @@ func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
 // database commit returns, no binding of the device authorizes anything.
 func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) error {
 	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
-		return e.dev.UnpairDevice(devices.UnpairDeviceRequest(req))
+		return e.dev.UnpairDevice(req.ID, req.ExpectedRevision)
 	})
 }
 
@@ -569,14 +563,14 @@ func (e *Engine) ExportPairingTicketVia(ctx context.Context, backend PluginID) (
 // JoinByCode pairs with the device showing a code. The result arrives through
 // the returned operation. Both users must still approve each other.
 func (e *Engine) JoinByCode(ctx context.Context, req JoinRequest) (OperationID, error) {
-	result, err := e.dev.JoinByCode(ctx, inJoinRequest(req))
+	result, err := e.dev.JoinByCode(ctx, ids.Request(req.RequestID), ids.Plugin(req.BackendID), req.Code)
 	return OperationID(result), publicError(err)
 }
 
 // JoinByTicket pairs with the device that issued a full ticket (the way that
 // needs no code service). Both users must still approve each other.
 func (e *Engine) JoinByTicket(ctx context.Context, req JoinTicketRequest) (OperationID, error) {
-	result, err := e.dev.JoinByTicket(ctx, inJoinTicketRequest(req))
+	result, err := e.dev.JoinByTicket(ctx, ids.Request(req.RequestID), ids.Plugin(req.BackendID), req.Ticket)
 	return OperationID(result), publicError(err)
 }
 
@@ -623,22 +617,6 @@ func inBindingSyncPolicy(v BindingSyncPolicy) devices.BindingSyncPolicy {
 
 func inDeviceInfo(v DeviceInfo) devices.DeviceInfo {
 	return devices.DeviceInfo{Kind: devices.DeviceKind(v.Kind), OS: devices.DeviceOS(v.OS)}
-}
-
-func inPairCandidateRequest(v PairCandidateRequest) devices.PairCandidateRequest {
-	return devices.PairCandidateRequest{RequestID: ids.Request(v.RequestID), DeviceID: v.DeviceID, BackendID: ids.Plugin(v.BackendID)}
-}
-
-func inPairChannelRequest(v PairChannelRequest) devices.PairChannelRequest {
-	return devices.PairChannelRequest{BackendID: ids.Plugin(v.BackendID), Code: v.Code}
-}
-
-func inSetBindingPolicyRequest(v SetBindingPolicyRequest) devices.SetBindingPolicyRequest {
-	return devices.SetBindingPolicyRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, Policy: inBindingSyncPolicy(v.Policy)}
-}
-
-func inUpdateBindingRequest(v UpdateBindingRequest) devices.UpdateBindingRequest {
-	return devices.UpdateBindingRequest{ID: v.ID, ExpectedRevision: v.ExpectedRevision, Enabled: v.Enabled, Policy: convertPtr(v.Policy, inBindingSyncPolicy)}
 }
 
 func outBindingSyncPolicy(v devices.BindingSyncPolicy) BindingSyncPolicy {

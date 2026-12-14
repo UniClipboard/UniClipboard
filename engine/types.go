@@ -668,10 +668,6 @@ func cloneState(s State) State {
 	return s
 }
 
-func inAutomaticTextRequest(v AutomaticTextRequest) submission.AutomaticTextRequest {
-	return submission.AutomaticTextRequest{RequestID: ids.Request(v.RequestID), Text: v.Text}
-}
-
 func inCommitRequest(v CommitRequest) submission.CommitRequest {
 	return submission.CommitRequest{
 		CancelOnContext: v.CancelOnContext,
@@ -694,14 +690,6 @@ func inHostCapabilities(v HostCapabilities) lifecycle.HostCapabilities {
 		Observe:      lifecycle.Ability(v.Observe),
 		Apply:        lifecycle.Ability(v.Apply),
 	}
-}
-
-func inJoinRequest(v JoinRequest) devices.JoinRequest {
-	return devices.JoinRequest{BackendID: ids.Plugin(v.BackendID), RequestID: ids.Request(v.RequestID), Code: v.Code}
-}
-
-func inJoinTicketRequest(v JoinTicketRequest) devices.JoinTicketRequest {
-	return devices.JoinTicketRequest{BackendID: ids.Plugin(v.BackendID), RequestID: ids.Request(v.RequestID), Ticket: v.Ticket}
 }
 
 func inSendHistoryRequest(v SendHistoryRequest) submission.SendHistoryRequest {

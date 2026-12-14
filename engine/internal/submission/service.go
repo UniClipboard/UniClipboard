@@ -58,12 +58,6 @@ type CommitRequest struct {
 	CancelOnContext bool
 }
 
-// AutomaticTextRequest processes a host text capture without touching clipboard state.
-type AutomaticTextRequest struct {
-	RequestID ids.Request
-	Text      string
-}
-
 // SendHistoryRequest sends an existing history record without creating a new record.
 type SendHistoryRequest struct {
 	RequestID       ids.Request
@@ -671,18 +665,18 @@ func (s *Service) CommitContent(ctx context.Context, req CommitRequest) (operati
 }
 
 // CommitAutomaticText processes a host capture without changing clipboard state.
-func (s *Service) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (operations.SubmissionResult, error) {
+func (s *Service) CommitAutomaticText(ctx context.Context, requestID ids.Request, text string) (operations.SubmissionResult, error) {
 	release, err := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if err != nil {
 		return operations.SubmissionResult{}, err
 	}
 	defer release()
-	if !ValidExternalID(string(req.RequestID)) || req.Text == "" {
+	if !ValidExternalID(string(requestID)) || text == "" {
 		return operations.SubmissionResult{}, fault.New(fault.InvalidArgument, "automatic text capture requires a RequestID and text")
 	}
-	hash := AutomaticText(req.Text)
+	hash := AutomaticText(text)
 	s.rt.Lock()
-	entry, err := s.findSubmissionLocked(req.RequestID, "", operations.Key{Kind: string(operations.OperationSend), Digest: hash}, time.Now())
+	entry, err := s.findSubmissionLocked(requestID, "", operations.Key{Kind: string(operations.OperationSend), Digest: hash}, time.Now())
 	s.rt.Unlock()
 	if err != nil {
 		return operations.SubmissionResult{}, err
@@ -691,14 +685,14 @@ func (s *Service) CommitAutomaticText(ctx context.Context, req AutomaticTextRequ
 		return entry.WaitResult(ctx)
 	}
 	handle, importErr := s.ImportContentUnadmitted(ctx, content.Input{Representations: []content.RepresentationInput{
-		{MIME: content.MimeText, Size: int64(len(req.Text)), Reader: strings.NewReader(req.Text)},
+		{MIME: content.MimeText, Size: int64(len(text)), Reader: strings.NewReader(text)},
 	}})
 	if importErr != nil {
 		return operations.SubmissionResult{}, importErr
 	}
 	defer func() { _ = s.cs.Release(handle.LeaseID) }()
 	return s.commitSubmission(ctx, SubmitRequest{
-		RequestID: req.RequestID, LeaseID: handle.LeaseID, Origin: originAutomatic, automaticHash: hash,
+		RequestID: requestID, LeaseID: handle.LeaseID, Origin: originAutomatic, automaticHash: hash,
 	}, false)
 }
 

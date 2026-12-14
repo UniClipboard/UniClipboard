@@ -190,39 +190,39 @@ func (s *Service) GetDevice(id string) (Device, *fault.Error) {
 	return s.projectDevice(d, bs, s.peerLinks()), nil
 }
 
-func (s *Service) RenameDevice(req RenameDeviceRequest) (Device, *fault.Error) {
-	if req.ID == "" || req.ExpectedRevision == 0 || !ValidDeviceName(req.Name) {
+func (s *Service) RenameDevice(id string, expectedRevision int64, name string) (Device, *fault.Error) {
+	if id == "" || expectedRevision == 0 || !ValidDeviceName(name) {
 		return Device{}, fault.New(fault.InvalidArgument, "ID, a non-zero ExpectedRevision and a valid name (at most 64 bytes, no control characters) are required")
 	}
-	if _, err := s.st.SetDeviceName(req.ID, req.ExpectedRevision, req.Name); err != nil {
+	if _, err := s.st.SetDeviceName(id, expectedRevision, name); err != nil {
 		return Device{}, StoreError(err)
 	}
-	s.hooks.OnDeviceChanged(req.ID)
-	return s.GetDevice(req.ID)
+	s.hooks.OnDeviceChanged(id)
+	return s.GetDevice(id)
 }
 
-func (s *Service) TrustDevice(req TrustDeviceRequest) (Device, *fault.Error) {
-	if req.ID == "" || req.ExpectedRevision == 0 || req.ExpectedFingerprint == "" {
+func (s *Service) TrustDevice(id string, expectedRevision int64, expectedFingerprint string) (Device, *fault.Error) {
+	if id == "" || expectedRevision == 0 || expectedFingerprint == "" {
 		return Device{}, fault.New(fault.InvalidArgument, "ID, a non-zero ExpectedRevision and ExpectedFingerprint are required")
 	}
-	d, err := s.st.Device(req.ID)
+	d, err := s.st.Device(id)
 	if err != nil {
 		return Device{}, StoreError(err)
 	}
 	want := identity.Fingerprint(s.ident.Public(), d.PublicKey)
-	if NormFingerprint(req.ExpectedFingerprint) != NormFingerprint(want) {
+	if NormFingerprint(expectedFingerprint) != NormFingerprint(want) {
 		return Device{}, fault.New(fault.IdentityMismatch, "the fingerprint does not match this device")
 	}
 	generation := s.obs.Generation()
-	if _, err := s.st.TrustDevice(req.ID, req.ExpectedRevision); err != nil {
+	if _, err := s.st.TrustDevice(id, expectedRevision); err != nil {
 		return Device{}, StoreError(err)
 	}
 	if d.Trust != store.TrustTrusted {
-		s.obs.RecordDeviceChange(generation, audit.StepDeviceTrusted, req.ID, "", "")
+		s.obs.RecordDeviceChange(generation, audit.StepDeviceTrusted, id, "", "")
 	}
 	s.hooks.SyncPeerStates()
-	s.hooks.OnDeviceChanged(req.ID)
-	return s.GetDevice(req.ID)
+	s.hooks.OnDeviceChanged(id)
+	return s.GetDevice(id)
 }
 
 func (s *Service) ApproveDevice(ctx context.Context, req ApproveDeviceRequest) (Device, *fault.Error) {
@@ -265,28 +265,20 @@ func (s *Service) AuthorizeBinding(req BindingRequest) (DeviceBinding, *fault.Er
 	})
 }
 
-func (s *Service) SetBindingSync(req SetBindingSyncRequest) (DeviceBinding, *fault.Error) {
-	return s.UpdateBinding(UpdateBindingRequest{ID: req.ID, ExpectedRevision: req.ExpectedRevision, Enabled: &req.Enabled})
-}
-
-func (s *Service) SetBindingPolicy(req SetBindingPolicyRequest) (DeviceBinding, *fault.Error) {
-	return s.UpdateBinding(UpdateBindingRequest{ID: req.ID, ExpectedRevision: req.ExpectedRevision, Policy: &req.Policy})
-}
-
-func (s *Service) UpdateBinding(req UpdateBindingRequest) (DeviceBinding, *fault.Error) {
-	if req.Enabled == nil && req.Policy == nil {
+func (s *Service) UpdateBinding(id string, expectedRevision int64, enabled *bool, policy *BindingSyncPolicy) (DeviceBinding, *fault.Error) {
+	if enabled == nil && policy == nil {
 		return DeviceBinding{}, fault.New(fault.InvalidArgument, "enabled or policy is required")
 	}
 	var sp *store.BindingPolicy
-	if req.Policy != nil {
-		if !req.Policy.Valid() {
+	if policy != nil {
+		if !policy.Valid() {
 			return DeviceBinding{}, fault.New(fault.InvalidArgument, "valid text, images and files sync directions are required")
 		}
-		p := ToStoreBindingPolicy(*req.Policy)
+		p := ToStoreBindingPolicy(*policy)
 		sp = &p
 	}
-	return s.bindingOp(req.ID, req.ExpectedRevision, audit.StepBindingUpdated, req.Enabled != nil, func() (store.Binding, error) {
-		return s.st.UpdateBinding(req.ID, req.ExpectedRevision, req.Enabled, sp)
+	return s.bindingOp(id, expectedRevision, audit.StepBindingUpdated, enabled != nil, func() (store.Binding, error) {
+		return s.st.UpdateBinding(id, expectedRevision, enabled, sp)
 	})
 }
 
@@ -343,27 +335,27 @@ func (s *Service) RemoveBinding(req BindingRequest) *fault.Error {
 	return nil
 }
 
-func (s *Service) UnpairDevice(req UnpairDeviceRequest) *fault.Error {
-	if req.ID == "" || req.ExpectedRevision == 0 {
+func (s *Service) UnpairDevice(id string, expectedRevision int64) *fault.Error {
+	if id == "" || expectedRevision == 0 {
 		return fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
 	generation := s.obs.Generation()
 	s.mu.Lock()
-	err := s.st.RevokeDevice(req.ID, req.ExpectedRevision)
+	err := s.st.RevokeDevice(id, expectedRevision)
 	if err == nil {
-		s.hooks.OnDeviceRevokedLocked(req.ID)
+		s.hooks.OnDeviceRevokedLocked(id)
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return StoreError(err)
 	}
-	s.obs.RecordDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
-	s.hooks.StopLANPeer(req.ID)
-	_ = s.st.DropIntroducer(req.ID)
-	s.hooks.RevokeRelayPeer(req.ID, true)
+	s.obs.RecordDeviceChange(generation, audit.StepDeviceRevoked, id, "", "")
+	s.hooks.StopLANPeer(id)
+	_ = s.st.DropIntroducer(id)
+	s.hooks.RevokeRelayPeer(id, true)
 	s.hooks.SyncPeerStates()
-	s.hooks.OnDeviceChanged(req.ID)
-	s.hooks.OnCandidateChanged(req.ID)
+	s.hooks.OnDeviceChanged(id)
+	s.hooks.OnCandidateChanged(id)
 	return nil
 }
 
@@ -462,44 +454,44 @@ func (s *Service) channelOp(id string, rev int64, step audit.StepType, do func()
 	return s.projectChannel(c), nil
 }
 
-func (s *Service) RenameChannel(req RenameChannelRequest) (Channel, *fault.Error) {
-	if !ValidDeviceName(req.Name) {
+func (s *Service) RenameChannel(id string, expectedRevision int64, name string) (Channel, *fault.Error) {
+	if !ValidDeviceName(name) {
 		return Channel{}, fault.New(fault.InvalidArgument, "name: at most 64 characters, one line")
 	}
-	return s.channelOp(req.ID, req.ExpectedRevision, audit.StepChannelUpdated, func() (store.Channel, error) {
-		return s.st.SetChannelName(req.ID, req.ExpectedRevision, req.Name)
+	return s.channelOp(id, expectedRevision, audit.StepChannelUpdated, func() (store.Channel, error) {
+		return s.st.SetChannelName(id, expectedRevision, name)
 	})
 }
 
-func (s *Service) SetChannelEnabled(req SetChannelEnabledRequest) (Channel, *fault.Error) {
+func (s *Service) SetChannelEnabled(id string, expectedRevision int64, enabled bool) (Channel, *fault.Error) {
 	step := audit.StepChannelDisabled
-	if req.Enabled {
+	if enabled {
 		step = audit.StepChannelEnabled
 	}
-	return s.channelOp(req.ID, req.ExpectedRevision, step, func() (store.Channel, error) {
-		return s.st.SetChannelEnabled(req.ID, req.ExpectedRevision, req.Enabled)
+	return s.channelOp(id, expectedRevision, step, func() (store.Channel, error) {
+		return s.st.SetChannelEnabled(id, expectedRevision, enabled)
 	})
 }
 
-func (s *Service) SetChannelAutoApply(req SetChannelAutoApplyRequest) (Channel, *fault.Error) {
+func (s *Service) SetChannelAutoApply(id string, expectedRevision int64, autoApply bool) (Channel, *fault.Error) {
 	step := audit.StepChannelAutoApplyOff
-	if req.AutoApply {
+	if autoApply {
 		step = audit.StepChannelAutoApplyOn
 	}
-	return s.channelOp(req.ID, req.ExpectedRevision, step, func() (store.Channel, error) {
-		return s.st.SetChannelAutoApply(req.ID, req.ExpectedRevision, req.AutoApply)
+	return s.channelOp(id, expectedRevision, step, func() (store.Channel, error) {
+		return s.st.SetChannelAutoApply(id, expectedRevision, autoApply)
 	})
 }
 
-func (s *Service) RemoveChannel(ctx context.Context, req RemoveChannelRequest) *fault.Error {
-	if req.ID == "" || req.ExpectedRevision == 0 {
+func (s *Service) RemoveChannel(ctx context.Context, id string, expectedRevision int64) *fault.Error {
+	if id == "" || expectedRevision == 0 {
 		return fault.New(fault.InvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
-	c, err := s.st.Channel(req.ID)
+	c, err := s.st.Channel(id)
 	if err != nil {
 		return ChannelStoreError(err)
 	}
-	if c.Revision != req.ExpectedRevision {
+	if c.Revision != expectedRevision {
 		return ChannelStoreError(store.ErrChannelConflict)
 	}
 	generation := s.obs.Generation()

@@ -19,13 +19,6 @@ import (
 
 const enrichGlobalWorkers = 2
 
-// EnrichRequest requests high-priority on-demand or manual enrichment.
-type EnrichRequest struct {
-	HistoryID ids.History `json:"history_id"`
-	PluginID  ids.Plugin  `json:"plugin_id,omitempty"`
-	Force     bool        `json:"force,omitempty"`
-}
-
 // EnricherConfig wires History's enrichment scheduler to sibling owners.
 type EnricherConfig struct {
 	Runtime      *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
@@ -212,13 +205,13 @@ func (c *enrichmentInput) SetResult(result plugin.EnrichmentResult) error {
 }
 
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an existing record.
-func (s *Enricher) EnrichHistory(ctx context.Context, req EnrichRequest) error {
+func (s *Enricher) EnrichHistory(ctx context.Context, historyID ids.History, pluginID ids.Plugin, force bool) error {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
 	}
 	defer release()
-	if req.HistoryID == "" {
+	if historyID == "" {
 		return fault.New(fault.InvalidArgument, "history ID is required")
 	}
 	s.rt.Lock()
@@ -228,16 +221,16 @@ func (s *Enricher) EnrichHistory(ctx context.Context, req EnrichRequest) error {
 	}
 	s.rt.Unlock()
 
-	it, loadErr := s.hist.Metadata(string(req.HistoryID))
+	it, loadErr := s.hist.Metadata(string(historyID))
 	if loadErr != nil {
 		return loadErr
 	}
 	trigger := plugin.EnrichTriggerOnDemand
-	if req.Force {
+	if force {
 		trigger = plugin.EnrichTriggerManual
 	}
 	if !s.enqueueMatching(s.list(), it.Kind, it.Tags, Enrichment{
-		HistoryID: string(req.HistoryID), PluginID: string(req.PluginID),
+		HistoryID: string(historyID), PluginID: string(pluginID),
 		Trigger: trigger, AuditGeneration: s.obs.Generation(),
 	}) {
 		return fault.New(fault.NotFound, "no such enricher plugin")

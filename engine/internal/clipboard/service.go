@@ -34,14 +34,6 @@ type ApplyRequest struct {
 	Automatic        bool
 }
 
-// ApplyHistoryRequest names a stored history record to write to the clipboard.
-type ApplyHistoryRequest struct {
-	UserRestore      bool
-	HistoryID        ids.History
-	ExpectedEpoch    string
-	ExpectedSequence uint64
-}
-
 // ApplyTicket entitles the host to write the content.
 type ApplyTicket struct {
 	Token     ApplyToken

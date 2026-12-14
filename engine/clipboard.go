@@ -124,7 +124,11 @@ type RestoreSyncResult struct {
 // sync settings; the baseline moves in every case that is not an error.
 func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (ObservationResult, error) {
 	result, err := e.clip.ObserveClipboard(ctx, inObservation(o))
-	return outObservationResult(result), publicError(err)
+	return ObservationResult{
+		Disposition: Disposition(result.Disposition),
+		OperationID: OperationID(result.OperationID),
+		HistoryID:   HistoryID(result.HistoryID),
+	}, publicError(err)
 }
 
 // BeginApply starts putting received content on the host's clipboard. It
@@ -132,7 +136,10 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 // clipboard did not move on since the host's last observation. Only one
 // application can be under way; the receipt cannot be evicted meanwhile.
 func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket, error) {
-	result, err := e.clip.BeginApply(ctx, inApplyRequest(req))
+	result, err := e.clip.BeginApply(ctx, clipboard.ApplyRequest{
+		ReceiptID: ids.Receipt(req.ReceiptID), Automatic: req.Automatic,
+		ExpectedEpoch: req.ExpectedEpoch, ExpectedSequence: req.ExpectedSequence,
+	})
 	return outApplyTicket(result), publicError(err)
 }
 
@@ -159,10 +166,6 @@ func (e *Engine) WantsClipboardFileImage(ctx context.Context) (bool, error) {
 func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, lease LeaseID) (RestoreSyncResult, error) {
 	result, err := e.clip.SyncRestoredHistory(ctx, clipboard.ApplyToken(token), content.LeaseID(lease))
 	return outRestoreSyncResult(result), publicError(err)
-}
-
-func inApplyRequest(v ApplyRequest) clipboard.ApplyRequest {
-	return clipboard.ApplyRequest{ReceiptID: ids.Receipt(v.ReceiptID), ExpectedEpoch: v.ExpectedEpoch, ExpectedSequence: v.ExpectedSequence, Automatic: v.Automatic}
 }
 
 func inApplyResult(v ApplyResult) clipboard.ApplyResult[content.LeaseID] {
@@ -193,10 +196,6 @@ func inObservation(v Observation) clipboard.Observation[content.LeaseID] {
 
 func outApplyTicket(v clipboard.ApplyTicket) ApplyTicket {
 	return ApplyTicket{Token: ApplyToken(v.Token), ContentID: ContentID(v.ContentID), LeaseID: LeaseID(v.LeaseID)}
-}
-
-func outObservationResult(v clipboard.ObservationResult) ObservationResult {
-	return ObservationResult{Disposition: Disposition(v.Disposition), OperationID: OperationID(v.OperationID), HistoryID: HistoryID(v.HistoryID)}
 }
 
 func outRestoreSyncResult(v clipboard.RestoreSyncResult) RestoreSyncResult {

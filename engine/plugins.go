@@ -167,7 +167,10 @@ func (e *Engine) ListActions(ctx context.Context) ([]ActionInfo, error) {
 // source is unchanged and a failed run leaves nothing behind. The captured
 // processors still annotate the new item.
 func (e *Engine) RunAction(ctx context.Context, req RunActionRequest) (ActionResult, error) {
-	result, err := e.sub.RunAction(ctx, inRunActionRequest(req))
+	result, err := e.sub.RunAction(ctx, submission.RunActionRequest{
+		RequestID: ids.Request(req.RequestID), Key: req.Key,
+		HistoryID: ids.History(req.HistoryID), CancelOnContext: req.CancelOnContext,
+	})
 	return outActionResult(result), publicError(err)
 }
 
@@ -245,10 +248,6 @@ func inPluginInstance(v PluginInstance) plugins.InstanceSpec {
 		Builtin:            v.Builtin,
 		OnError:            v.OnError,
 	}
-}
-
-func inRunActionRequest(v RunActionRequest) submission.RunActionRequest {
-	return submission.RunActionRequest{CancelOnContext: v.CancelOnContext, RequestID: ids.Request(v.RequestID), Key: v.Key, HistoryID: ids.History(v.HistoryID)}
 }
 
 func outActionEffect(v operations.ActionEffect) ActionEffect {

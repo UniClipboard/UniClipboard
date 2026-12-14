@@ -45,26 +45,26 @@ func (s *Service) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket
 }
 
 // BeginApplyHistory starts writing a stored history record to the host clipboard.
-func (s *Service) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest) (ApplyTicket, error) {
+func (s *Service) BeginApplyHistory(ctx context.Context, historyID ids.History, epoch string, sequence uint64, userRestore bool) (ApplyTicket, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return ApplyTicket{}, gerr
 	}
 	defer release()
-	if req.HistoryID == "" {
+	if historyID == "" {
 		return ApplyTicket{}, fault.New(fault.InvalidArgument, "HistoryID is required")
 	}
-	c, lerr := s.hist.LoadContent(string(req.HistoryID), false)
+	c, lerr := s.hist.LoadContent(string(historyID), false)
 	if lerr != nil {
 		return ApplyTicket{}, lerr
 	}
 	defer s.cs.Drop(c)
-	item, sourceErr := s.hist.Get(string(req.HistoryID), false)
+	item, sourceErr := s.hist.Get(string(historyID), false)
 	if sourceErr != nil {
 		return ApplyTicket{}, sourceErr
 	}
-	return s.beginApply(ctx, ApplyRequest{ExpectedEpoch: req.ExpectedEpoch, ExpectedSequence: req.ExpectedSequence}, c,
-		&applyTicket{HistoryID: string(req.HistoryID), Host: ApplyDetails{UserRestore: req.UserRestore, SourceKind: observability.ProductSource(item.OriginKind)}})
+	return s.beginApply(ctx, ApplyRequest{ExpectedEpoch: epoch, ExpectedSequence: sequence}, c,
+		&applyTicket{HistoryID: string(historyID), Host: ApplyDetails{UserRestore: userRestore, SourceKind: observability.ProductSource(item.OriginKind)}})
 }
 
 // beginApply serializes the same slot and lease handoff for both sources.

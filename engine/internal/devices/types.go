@@ -218,16 +218,6 @@ type Candidate struct {
 }
 
 type (
-	RenameDeviceRequest struct {
-		ID               string
-		ExpectedRevision int64
-		Name             string
-	}
-	TrustDeviceRequest struct {
-		ID                  string
-		ExpectedRevision    int64
-		ExpectedFingerprint string
-	}
 	BindingRequest struct {
 		ID               string
 		ExpectedRevision int64
@@ -238,49 +228,10 @@ type (
 		ExpectedFingerprint string
 		Bindings            []BindingRequest
 	}
-	SetBindingSyncRequest struct {
-		ID               string
-		ExpectedRevision int64
-		Enabled          bool
-	}
-	SetBindingPolicyRequest struct {
-		ID               string
-		ExpectedRevision int64
-		Policy           BindingSyncPolicy
-	}
-	UpdateBindingRequest struct {
-		ID               string
-		ExpectedRevision int64
-		Enabled          *bool
-		Policy           *BindingSyncPolicy
-	}
-	UnpairDeviceRequest struct {
-		ID               string
-		ExpectedRevision int64
-	}
 	AddChannelRequest struct {
 		BackendID     ids.Plugin
 		RemoteContext []byte
 		ReportedName  string
-	}
-	RenameChannelRequest struct {
-		ID               string
-		ExpectedRevision int64
-		Name             string
-	}
-	SetChannelEnabledRequest struct {
-		ID               string
-		ExpectedRevision int64
-		Enabled          bool
-	}
-	SetChannelAutoApplyRequest struct {
-		ID               string
-		ExpectedRevision int64
-		AutoApply        bool
-	}
-	RemoveChannelRequest struct {
-		ID               string
-		ExpectedRevision int64
 	}
 )
 

@@ -33,13 +33,11 @@ func (b *Inbox[T]) IsPinned(item T) bool {
 	return b.pinned != nil && b.pinned(item)
 }
 
-func (b *Inbox[T]) isPinned(item T) bool { return b.IsPinned(item) }
-
 // Items borrows the oldest-first list until the next mutation.
 func (b *Inbox[T]) Items() []T { return b.items }
 
 func (b *Inbox[T]) visible(item T, now time.Time) bool {
-	return b.isPinned(item) || now.Before(item.Expiry())
+	return b.IsPinned(item) || now.Before(item.Expiry())
 }
 
 func (b *Inbox[T]) Visible(now time.Time) iter.Seq[T] {
@@ -55,7 +53,7 @@ func (b *Inbox[T]) Visible(now time.Time) iter.Seq[T] {
 // Oldest skips busy slots. Reclaiming bytes additionally needs the last reference.
 func (b *Inbox[T]) Oldest(eligible func(T) bool) int {
 	for i, item := range b.items {
-		if !b.isPinned(item) && (eligible == nil || eligible(item)) {
+		if !b.IsPinned(item) && (eligible == nil || eligible(item)) {
 			return i
 		}
 	}
@@ -113,7 +111,7 @@ func (b *Inbox[T]) Schedule() {
 	b.Stop()
 	var next time.Time
 	for _, item := range b.items {
-		if !b.isPinned(item) && (next.IsZero() || item.Expiry().Before(next)) {
+		if !b.IsPinned(item) && (next.IsZero() || item.Expiry().Before(next)) {
 			next = item.Expiry()
 		}
 	}

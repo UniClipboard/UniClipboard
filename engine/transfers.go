@@ -151,7 +151,7 @@ func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (Submissi
 // CommitAutomaticText processes a host capture without changing clipboard state.
 // Automatic sync, processing and history policy apply to the leased text.
 func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error) {
-	result, err := e.sub.CommitAutomaticText(ctx, inAutomaticTextRequest(req))
+	result, err := e.sub.CommitAutomaticText(ctx, ids.Request(req.RequestID), req.Text)
 	return outSubmissionResult(result), publicError(err)
 }
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -303,7 +302,7 @@ func (e *Engine) OpenHistoryAnnotationAsset(ctx context.Context, id HistoryID, p
 // EnrichHistory schedules high-priority on-demand or manual enrichment for an
 // existing persisted history record.
 func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) error {
-	return publicError(e.enrich.EnrichHistory(ctx, inHistoryEnrichRequest(req)))
+	return publicError(e.enrich.EnrichHistory(ctx, ids.History(req.HistoryID), ids.Plugin(req.PluginID), req.Force))
 }
 
 func (e *Engine) GetItem(ctx context.Context, id HistoryID) (HistoryItem, error) {
@@ -355,7 +354,7 @@ func (e *Engine) retainHistory(ctx context.Context, id HistoryID, forSend bool) 
 // trust in the original device: the record is already local. It never reruns
 // processors, creates history or syncs.
 func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest) (ApplyTicket, error) {
-	result, err := e.clip.BeginApplyHistory(ctx, inApplyHistoryRequest(req))
+	result, err := e.clip.BeginApplyHistory(ctx, ids.History(req.HistoryID), req.ExpectedEpoch, req.ExpectedSequence, req.UserRestore)
 	return outApplyTicket(result), publicError(err)
 }
 
@@ -464,14 +463,6 @@ func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req HistorySea
 		page.Candidates[i] = c
 	}
 	return page, nil
-}
-
-func inApplyHistoryRequest(v ApplyHistoryRequest) clipboard.ApplyHistoryRequest {
-	return clipboard.ApplyHistoryRequest{UserRestore: v.UserRestore, HistoryID: ids.History(v.HistoryID), ExpectedEpoch: v.ExpectedEpoch, ExpectedSequence: v.ExpectedSequence}
-}
-
-func inHistoryEnrichRequest(v HistoryEnrichRequest) history.EnrichRequest {
-	return history.EnrichRequest{HistoryID: ids.History(v.HistoryID), PluginID: ids.Plugin(v.PluginID), Force: v.Force}
 }
 
 func inHistoryFilter(v HistoryFilter) history.Filter[ids.Device] {

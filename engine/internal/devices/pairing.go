@@ -45,33 +45,6 @@ type SensitiveTicket struct {
 	ExpiresAtMs int64  `json:"expires_at_ms"`
 }
 
-// JoinRequest pairs with a device showing a 6-digit code.
-type JoinRequest struct {
-	BackendID ids.Plugin
-	RequestID ids.Request
-	Code      string
-}
-
-// JoinTicketRequest pairs with a device that issued a standalone ticket.
-type JoinTicketRequest struct {
-	BackendID ids.Plugin
-	RequestID ids.Request
-	Ticket    string
-}
-
-// PairCandidateRequest requests pairing with an introduced candidate device.
-type PairCandidateRequest struct {
-	RequestID ids.Request
-	DeviceID  string
-	BackendID ids.Plugin
-}
-
-// PairChannelRequest pairs an external channel provider instance.
-type PairChannelRequest struct {
-	BackendID ids.Plugin
-	Code      string
-}
-
 // PeerDialer abstracts one peer-session backend's pairing address and connect attempt.
 type PeerDialer interface {
 	ID() ids.Plugin
@@ -409,20 +382,20 @@ func (s *Service) ExportPairingTicketVia(ctx context.Context, backend ids.Plugin
 }
 
 // JoinByCode pairs with the device showing a 6-digit code.
-func (s *Service) JoinByCode(ctx context.Context, req JoinRequest) (ids.Operation, error) {
+func (s *Service) JoinByCode(ctx context.Context, requestID ids.Request, backendID ids.Plugin, rawCode string) (ids.Operation, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return "", gerr
 	}
 	defer release()
-	if req.RequestID == "" {
+	if requestID == "" {
 		return "", fault.New(fault.InvalidArgument, "RequestID is required")
 	}
-	code, ok := rendezvous.NormalizeCode(req.Code)
+	code, ok := rendezvous.NormalizeCode(rawCode)
 	if !ok {
 		return "", fault.New(fault.Incomplete, "enter all 6 digits of the code")
 	}
-	return s.startPairing(req.RequestID, "join\x00"+string(req.BackendID)+"\x00"+code, operations.PhaseResolving, nil, nil, func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error) {
+	return s.startPairing(requestID, "join\x00"+string(backendID)+"\x00"+code, operations.PhaseResolving, nil, nil, func(ctx context.Context, p *pairingOp) (peerbackend.Standing, bool, error) {
 		t, err := s.rv().Resolve(ctx, code)
 		if err != nil {
 			return peerbackend.Standing{}, false, err
@@ -432,26 +405,26 @@ func (s *Service) JoinByCode(ctx context.Context, req JoinRequest) (ids.Operatio
 			s.operationChangedLocked(p.op.ID)
 		}
 		s.rt.Unlock()
-		return s.joinTicket(ctx, t, req.BackendID)
+		return s.joinTicket(ctx, t, backendID)
 	})
 }
 
 // JoinByTicket pairs with the device that issued a full standalone ticket.
-func (s *Service) JoinByTicket(ctx context.Context, req JoinTicketRequest) (ids.Operation, error) {
+func (s *Service) JoinByTicket(ctx context.Context, requestID ids.Request, backendID ids.Plugin, ticket string) (ids.Operation, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return "", gerr
 	}
 	defer release()
-	if req.RequestID == "" {
+	if requestID == "" {
 		return "", fault.New(fault.InvalidArgument, "RequestID is required")
 	}
-	t, ok := rendezvous.ParseText(req.Ticket)
+	t, ok := rendezvous.ParseText(ticket)
 	if !ok {
 		return "", fault.New(fault.InvalidArgument, "that is not a valid pairing ticket")
 	}
-	return s.startPairing(req.RequestID, "ticket\x00"+string(req.BackendID)+"\x00"+t.Encode(), operations.PhaseConnecting, nil, nil, func(ctx context.Context, _ *pairingOp) (peerbackend.Standing, bool, error) {
-		return s.joinTicket(ctx, t, req.BackendID)
+	return s.startPairing(requestID, "ticket\x00"+string(backendID)+"\x00"+t.Encode(), operations.PhaseConnecting, nil, nil, func(ctx context.Context, _ *pairingOp) (peerbackend.Standing, bool, error) {
+		return s.joinTicket(ctx, t, backendID)
 	})
 }
 
@@ -603,43 +576,43 @@ func (s *Service) RecordIntroductions(peer string, backendID ids.Plugin, candida
 }
 
 // PairCandidate asks to pair with an introduced candidate now and retries while away.
-func (s *Service) PairCandidate(ctx context.Context, req PairCandidateRequest) (ids.Operation, error) {
+func (s *Service) PairCandidate(ctx context.Context, requestID ids.Request, deviceID string, backendID ids.Plugin) (ids.Operation, error) {
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return "", gerr
 	}
 	defer release()
-	if req.RequestID == "" || !ValidDeviceID(req.DeviceID) {
+	if requestID == "" || !ValidDeviceID(deviceID) {
 		return "", fault.New(fault.InvalidArgument, "RequestID and a device ID are required")
 	}
 	var addr []byte
 	var dialer PeerDialer
-	return s.startPairing(req.RequestID, "candidate\x00"+req.DeviceID+"\x00"+string(req.BackendID), operations.PhaseConnecting,
+	return s.startPairing(requestID, "candidate\x00"+deviceID+"\x00"+string(backendID), operations.PhaseConnecting,
 		func() *fault.Error {
 			now := time.Now().UnixMilli()
 			rows, err := s.st.Candidates(now, VouchTTL.Milliseconds())
 			if err != nil {
 				return fault.New(fault.Internal, "could not read candidates")
 			}
-			addr = CandidateAddress(rows, req.DeviceID, string(req.BackendID))
+			addr = CandidateAddress(rows, deviceID, string(backendID))
 			if addr == nil {
 				return fault.New(fault.NotFound, "no such candidate (it may have expired)")
 			}
-			dialer = s.transport.PairingDialer(req.BackendID)
+			dialer = s.transport.PairingDialer(backendID)
 			if dialer == nil {
 				return fault.New(fault.Unsupported, "that sync backend cannot pair devices")
 			}
-			if err := s.st.RequestCandidate(req.DeviceID, string(req.BackendID), now); err != nil {
+			if err := s.st.RequestCandidate(deviceID, string(backendID), now); err != nil {
 				return fault.New(fault.Internal, "could not save the request")
 			}
 			return nil
 		},
-		func() { s.hooks.OnCandidateChanged(req.DeviceID) },
+		func() { s.hooks.OnCandidateChanged(deviceID) },
 		func(ctx context.Context, _ *pairingOp) (st peerbackend.Standing, awaiting bool, err error) {
-			st, awaiting, err = s.dialPeer(ctx, dialer, string(addr), req.DeviceID, nil)
+			st, awaiting, err = s.dialPeer(ctx, dialer, string(addr), deviceID, nil)
 			if err == nil {
-				_ = s.st.ClearCandidateRequest(req.DeviceID)
-				s.hooks.OnCandidateChanged(req.DeviceID)
+				_ = s.st.ClearCandidateRequest(deviceID)
+				s.hooks.OnCandidateChanged(deviceID)
 			}
 			return
 		})
@@ -739,15 +712,15 @@ var pairChannelRPCErrors = map[string]struct {
 }
 
 // PairChannel pairs an external channel provider instance and registers its channel.
-func (s *Service) PairChannel(ctx context.Context, req PairChannelRequest) (Channel, error) {
-	if (rpc.ChannelPair{Code: req.Code}).Validate() != nil {
+func (s *Service) PairChannel(ctx context.Context, backendID ids.Plugin, code string) (Channel, error) {
+	if (rpc.ChannelPair{Code: code}).Validate() != nil {
 		return Channel{}, fault.New(fault.InvalidArgument, "channel pairing requires six ASCII digits")
 	}
 	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
 	if gerr != nil {
 		return Channel{}, gerr
 	}
-	pairer := s.transport.ChannelPairer(req.BackendID)
+	pairer := s.transport.ChannelPairer(backendID)
 	release()
 	if pairer == nil {
 		return Channel{}, fault.New(fault.NotFound, "no such external-channel backend")
@@ -759,7 +732,7 @@ func (s *Service) PairChannel(ctx context.Context, req PairChannelRequest) (Chan
 		return Channel{}, fault.New(fault.Unsupported, "this backend does not support channel pairing")
 	}
 	generation := s.obs.Generation()
-	remote, name, err := pairer.PairChannel(ctx, req.Code)
+	remote, name, err := pairer.PairChannel(ctx, code)
 	if ctx.Err() != nil {
 		return Channel{}, fault.Context(ctx.Err())
 	}
@@ -781,7 +754,7 @@ func (s *Service) PairChannel(ctx context.Context, req PairChannelRequest) (Chan
 		return Channel{}, gerr
 	}
 	defer release()
-	ch, ferr := s.AddChannel(AddChannelRequest{BackendID: req.BackendID, RemoteContext: remote, ReportedName: name}, generation, false)
+	ch, ferr := s.AddChannel(AddChannelRequest{BackendID: backendID, RemoteContext: remote, ReportedName: name}, generation, false)
 	if ferr != nil {
 		return Channel{}, ferr
 	}

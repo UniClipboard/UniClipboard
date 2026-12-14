@@ -30,7 +30,7 @@ func TestStopExternalPluginLiveAndRestart(t *testing.T) {
 	if enabled {
 		t.Fatal("commit callback did not run on stop")
 	}
-	if n.e.channelBackend("example.livestop") != nil {
+	if n.e.deliv.ChannelBackend("example.livestop") != nil {
 		t.Fatal("stopped backend must be removed from syncBackends")
 	}
 
@@ -41,7 +41,7 @@ func TestStopExternalPluginLiveAndRestart(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("StartExternalPlugin(2) after live stop: %v", err)
 	}
-	if !enabled || n.e.channelBackend("example.livestop") == nil {
+	if !enabled || n.e.deliv.ChannelBackend("example.livestop") == nil {
 		t.Fatal("backend should be active again after second live start")
 	}
 }

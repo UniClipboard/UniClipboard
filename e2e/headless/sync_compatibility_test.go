@@ -6,11 +6,16 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -53,20 +58,7 @@ func TestProductionSyncCompatibility(t *testing.T) {
 	buildSyncDaemon(ctx, t, root, fixture.bin, same, "", "0.0.101", 2, currentVersion, builds, identities)
 
 	// Compile a second compatibility version without changing production source or adding a runtime override.
-	versionSource := filepath.Join(root, "engine", "devices.go")
-	original, err := os.ReadFile(versionSource)
-	need(t, err)
-	oldDecl := fmt.Appendf(nil, "const SyncCompatibilityVersion uint32 = %d", currentVersion)
-	if bytes.Count(original, oldDecl) != 1 {
-		t.Fatal("could not locate the single compatibility version declaration")
-	}
-	variant := filepath.Join(fixture.bin, "devices.go")
-	updated := bytes.Replace(original, oldDecl, fmt.Appendf(nil, "const SyncCompatibilityVersion uint32 = %d", nextVersion), 1)
-	need(t, os.WriteFile(variant, updated, 0o600))
-	overlay := filepath.Join(fixture.bin, "overlay.json")
-	data, err := json.Marshal(map[string]any{"Replace": map[string]string{versionSource: variant}})
-	need(t, err)
-	need(t, os.WriteFile(overlay, data, 0o600))
+	overlay := writeSyncCompatibilityVersionOverlay(t, root, fixture.bin, currentVersion, nextVersion)
 	newer := filepath.Join(fixture.bin, "newer-compat-unicd")
 	buildSyncDaemon(ctx, t, root, fixture.bin, newer, overlay, "0.0.102", 3, nextVersion, builds, identities)
 
@@ -156,4 +148,82 @@ func buildSyncDaemon(ctx context.Context, t *testing.T, root, bin, output, overl
 		t.Fatal("compiled daemon did not report the expected product and sync compatibility versions")
 	}
 	builds[label] = data
+}
+
+func writeSyncCompatibilityVersionOverlay(t *testing.T, root, bin string, currentVersion, nextVersion uint32) string {
+	t.Helper()
+	type match struct {
+		path     string
+		original []byte
+		start    int
+		end      int
+	}
+	var matches []match
+	engineRoot := filepath.Join(root, "engine")
+	err := filepath.WalkDir(engineRoot, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		src, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, src, 0)
+		if err != nil {
+			return err
+		}
+		tokFile := fset.File(file.Pos())
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				vs, ok := spec.(*ast.ValueSpec)
+				if !ok {
+					continue
+				}
+				for i, name := range vs.Names {
+					if name.Name != "SyncCompatibilityVersion" || i >= len(vs.Values) {
+						continue
+					}
+					lit, ok := vs.Values[i].(*ast.BasicLit)
+					if !ok || lit.Kind != token.INT {
+						continue
+					}
+					val, err := strconv.ParseUint(lit.Value, 0, 32)
+					if err != nil || val != uint64(currentVersion) {
+						continue
+					}
+					matches = append(matches, match{
+						path:     path,
+						original: src,
+						start:    tokFile.Offset(lit.Pos()),
+						end:      tokFile.Offset(lit.End()),
+					})
+				}
+			}
+		}
+		return nil
+	})
+	need(t, err)
+	if len(matches) != 1 {
+		t.Fatalf("located %d SyncCompatibilityVersion integer declarations under engine/, want 1", len(matches))
+	}
+	m := matches[0]
+	updated := make([]byte, 0, len(m.original)+8)
+	updated = append(updated, m.original[:m.start]...)
+	updated = strconv.AppendUint(updated, uint64(nextVersion), 10)
+	updated = append(updated, m.original[m.end:]...)
+	variant := filepath.Join(bin, filepath.Base(m.path))
+	need(t, os.WriteFile(variant, updated, 0o600))
+	overlay := filepath.Join(bin, "overlay.json")
+	data, err := json.Marshal(map[string]any{"Replace": map[string]string{m.path: variant}})
+	need(t, err)
+	need(t, os.WriteFile(overlay, data, 0o600))
+	return overlay
 }

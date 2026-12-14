@@ -4,18 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
-	"github.com/uniclipboard/unic/engine/internal/receive"
 )
 
 func TestSubmissionPublicationAndEvents(t *testing.T) {
@@ -247,111 +244,13 @@ func TestFailedReceivePreservesPreviousReceipt(t *testing.T) {
 	}
 }
 
-func TestResolveFileRefUsesNoHistoryLock(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "synthetic.bin")
-	if err := os.WriteFile(file, []byte("data"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	var e *Engine
-	var resolverSawLock bool
-	var err error
-	e, err = New(bg, Options{
-		DataDir: t.TempDir(),
-		ResolveFileRef: func(ref string) FileSource {
-			if e.hist.Writer.TryLock() {
-				e.hist.Writer.Unlock()
-			} else {
-				resolverSawLock = true
-			}
-			return pathSource{ref}
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = e.Close(bg) }()
-	if err := e.Start(bg); err != nil {
-		t.Fatal(err)
-	}
-	h, err := e.ImportContent(bg, ContentInput{Files: []FileInput{{Name: "synthetic.bin", Size: 4, Source: refSource{pathSource{file}}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := e.CommitContent(bg, CommitRequest{RequestID: "audit-reference", LeaseID: h.LeaseID, LocalOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.RetainHistoryContent(bg, r.HistoryID); err != nil {
-		t.Fatal(err)
-	}
-	if resolverSawLock {
-		t.Error("ResolveFileRef called while history lock was held")
-	}
-}
-
-func TestSuspendDuringStartCancelsRun(t *testing.T) {
-	e, err := New(bg, Options{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = e.Close(bg) }()
-	releaseEnrich := e.enrich.HoldForTest()
-	defer releaseEnrich()
-	done := make(chan error, 1)
-	go func() { done <- e.Start(bg) }()
-	eventually(t, "Start opened a run context", func() bool {
-		e.rt.Lock()
-		defer e.rt.Unlock()
-		return Lifecycle(e.rt.Phase()) == LifecycleStarting && e.rt.Run() != nil
-	})
-	suspended := make(chan error, 1)
-	go func() { suspended <- e.SetRuntimeState(bg, RuntimeSuspended) }()
-	// Suspension must wait while Start is still setting up its run.
-	select {
-	case err := <-suspended:
-		t.Fatalf("suspension returned during startup: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
-	releaseEnrich()
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-suspended; err != nil {
-		t.Fatal(err)
-	}
-	e.rt.Lock()
-	runErr, runtime, netUp := e.rt.Run().Err(), e.rt.Mode(), e.rt.NetworkUp()
-	e.rt.Unlock()
-	if RuntimeState(runtime) != RuntimeSuspended || netUp || runErr == nil {
-		t.Fatalf("runtime=%s netUp=%t run context error=%v", runtime, netUp, runErr)
-	}
-}
-
-func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
-	e, err := New(bg, Options{DataDir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = e.Close(bg) }()
-	e.rt.Lock()
-	defer e.rt.Unlock()
-	rc := &receipt{Expires: time.Now().Add(-time.Second)}
-	rc.ReceivedContent = receive.ReceivedContent{ApplyState: clipboard.Applying}
-	e.clip.State().Begin(&clipboard.Write[clipboard.ApplyDetails]{Host: clipboard.ApplyDetails{Receipt: &clipboard.AppliedReceipt{Opaque: rc}}}, "pin-test", "", 0)
-	e.recv.Inbox().Install(-1, rc)
-	if e.recv.Inbox().Scheduled() {
-		e.recv.Inbox().Clear()
-		t.Error("the expired locked receipt schedules an immediate expiry callback again")
-	}
-}
-
 type publicationBackend struct {
 	probe func(delivery.DispatchReporter) (bool, *fault.Error)
 }
 
 func (b publicationBackend) ID() ids.Plugin               { return "example.publication" }
 func (b publicationBackend) Kind() delivery.TransportKind { return delivery.TransportObjectStore }
-func (b publicationBackend) Submit(_ context.Context, _ backendView, h delivery.DispatchReporter) (bool, *fault.Error) {
+func (b publicationBackend) Submit(_ context.Context, _ delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	return b.probe(h)
 }
 
@@ -395,7 +294,7 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 				return true, nil
 			}
 			n := newContentNode(t, func(o *Options) {
-				o.extraBackends = []syncBackend{publicationBackend{probe: probe}}
+				o.extraBackends = []delivery.Backend{publicationBackend{probe: probe}}
 			})
 			e = n.e
 			start(t, n)

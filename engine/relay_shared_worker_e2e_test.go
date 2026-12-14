@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
 )
@@ -90,7 +91,7 @@ func TestRelaySharedWorkerE2E(t *testing.T) {
 	net.SetBlocked(true)
 	for _, id := range ids {
 		labUntil(t, 10*time.Second, "no live peer session", func() bool {
-			return !sharedTestPeerOnline(sender.peerProcs()[0], id)
+			return !sharedTestPeerOnline(sender.deliv.PeerProcs()[0], id)
 		})
 	}
 
@@ -275,7 +276,7 @@ func (f *sharedWorkerFaults) RoundTrip(req *http.Request) (*http.Response, error
 	return nil, errors.New("fixture dropped the successful response")
 }
 
-func sharedTestPeerOnline(b *peerProcBackend, id DeviceID) bool {
+func sharedTestPeerOnline(b *delivery.PeerBackend, id DeviceID) bool {
 	return b.Connected(string(id))
 }
 

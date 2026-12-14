@@ -21,12 +21,12 @@ import (
 
 type auditFakeBackend struct {
 	id     ids.Plugin
-	onSend func(v backendView, h delivery.DispatchReporter)
+	onSend func(v delivery.BackendView, h delivery.DispatchReporter)
 }
 
 func (f *auditFakeBackend) ID() ids.Plugin               { return f.id }
 func (f *auditFakeBackend) Kind() delivery.TransportKind { return delivery.TransportPeerSessions }
-func (f *auditFakeBackend) Submit(_ context.Context, v backendView, h delivery.DispatchReporter) (bool, *fault.Error) {
+func (f *auditFakeBackend) Submit(_ context.Context, v delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	if f.onSend != nil {
 		f.onSend(v, h)
 	}
@@ -47,7 +47,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	var sendMode atomic.Int32 // 0=remote_received after relay_stored, 1=relay_stored only, 2=local_written only
 	fb := &auditFakeBackend{
 		id: "test.sync",
-		onSend: func(v backendView, h delivery.DispatchReporter) {
+		onSend: func(v delivery.BackendView, h delivery.DispatchReporter) {
 			k := delivery.Target{Backend: "test.sync", Kind: delivery.TargetDevice, ID: "peer-alpha"}
 			if err := h.Register([]delivery.Target{k}); err != nil {
 				return
@@ -79,7 +79,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 		DataDir:       dir,
 		Settings:      cfg,
 		Plugins:       []PluginInstance{{Plugin: secPlugin, Builtin: true}},
-		extraBackends: []syncBackend{fb},
+		extraBackends: []delivery.Backend{fb},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -354,7 +354,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	registered := make(chan struct{})
 	fb := &auditFakeBackend{
 		id: "test.hang",
-		onSend: func(v backendView, h delivery.DispatchReporter) {
+		onSend: func(v delivery.BackendView, h delivery.DispatchReporter) {
 			k := delivery.Target{Backend: "test.hang", Kind: delivery.TargetDevice, ID: "peer-offline"}
 			_ = h.Register([]delivery.Target{k})
 			close(registered)
@@ -370,7 +370,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	e1, err := New(ctx, Options{
 		DataDir:       dir,
 		Settings:      cfg,
-		extraBackends: []syncBackend{fb},
+		extraBackends: []delivery.Backend{fb},
 	})
 	if err != nil {
 		t.Fatalf("New 1: %v", err)

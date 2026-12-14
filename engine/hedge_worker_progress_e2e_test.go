@@ -1,6 +1,10 @@
 package engine
 
-import "time"
+import (
+	"time"
+
+	"github.com/uniclipboard/unic/engine/internal/delivery"
+)
 
 type workerProgressSample struct {
 	At, Consumed int64
@@ -13,14 +17,14 @@ func workerProgressCase(scenario string) bool {
 func checkWorkerProgress(r workerRow) string {
 	frames := r.Receiver.Worker.PNGProgress
 	if len(frames) < 3 || frames[0].Consumed < 1024 || frames[0].At < r.Sender.Start ||
-		time.Duration(frames[0].At-r.Sender.Start) >= hedgeSilence ||
-		time.Duration(r.Sender.End-r.Sender.Start) <= hedgeSilence {
+		time.Duration(frames[0].At-r.Sender.Start) >= delivery.HedgeSilence ||
+		time.Duration(r.Sender.End-r.Sender.Start) <= delivery.HedgeSilence {
 		return "PNG fixture did not deliver early progress over a slow send"
 	}
 	last := frames[0]
 	for _, next := range frames[1:] {
 		gap := time.Duration(next.At - last.At)
-		if gap <= 0 || gap >= hedgeSilence || next.Consumed-last.Consumed < 1024 || next.Consumed > int64(r.PlainBytes) {
+		if gap <= 0 || gap >= delivery.HedgeSilence || next.Consumed-last.Consumed < 1024 || next.Consumed > int64(r.PlainBytes) {
 			return "PNG fixture did not report continuously advancing consumed bytes"
 		}
 		last = next

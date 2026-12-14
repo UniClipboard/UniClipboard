@@ -11,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 )
 
 // remote is a second engine, paired with the one under test, that receives
@@ -414,35 +412,6 @@ func TestSendNeedsRunning(t *testing.T) {
 	_ = n.e.SetRuntimeState(bg, RuntimeSuspended)
 	if _, err := submit(n.e, h); code(err) != CodeSuspended {
 		t.Fatalf("suspended: %v", err)
-	}
-}
-
-func TestOutcomeMatrix(t *testing.T) {
-	st := func(s ...delivery.TargetState) []delivery.TargetStatus {
-		var out []delivery.TargetStatus
-		for _, x := range s {
-			out = append(out, delivery.TargetStatus{State: x})
-		}
-		return out
-	}
-	for _, c := range []struct {
-		in      []delivery.TargetStatus
-		phase   Phase
-		outcome Outcome
-	}{
-		{st(delivery.TargetQueued, delivery.TargetQueued), PhaseQueued, ""},
-		{st(delivery.TargetQueued, delivery.TargetSending), PhaseSending, ""},
-		{st(delivery.TargetSent, delivery.TargetQueued), PhaseSending, ""},
-		{st(delivery.TargetSent, delivery.TargetSent), PhaseCompleted, OutcomeSuccess},
-		{st(delivery.TargetSuperseded, delivery.TargetSuperseded), PhaseCompleted, OutcomeSuperseded},
-		{st(delivery.TargetSent, delivery.TargetFailed), PhaseCompleted, OutcomePartial},
-		{st(delivery.TargetSent, delivery.TargetSuperseded), PhaseCompleted, OutcomePartial},
-		{st(delivery.TargetFailed, delivery.TargetFailed), PhaseCompleted, OutcomeFailed},
-		{st(delivery.TargetFailed, delivery.TargetSuperseded), PhaseCompleted, OutcomeFailed},
-	} {
-		if p, o := delivery.PhaseAndOutcome(delivery.Summary(c.in)); Phase(p) != c.phase || Outcome(o) != c.outcome {
-			t.Errorf("%v: %s/%s, want %s/%s", c.in, p, o, c.phase, c.outcome)
-		}
 	}
 }
 

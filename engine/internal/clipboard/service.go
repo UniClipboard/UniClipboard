@@ -159,10 +159,6 @@ func (s *Service) SetReceipts(r ReceiptSource) { s.receipts = r }
 // State returns the underlying clipboard state machine (for tests).
 func (s *Service) State() *State[content.LeaseID, ApplyDetails] { return &s.state }
 
-// AdmitObservationLocked admits an observation while caller holds State().Serial and Runtime.Lock.
-func (s *Service) AdmitObservationLocked(ctx context.Context, o Observation[content.LeaseID]) (Admission, *fault.Error) {
-	return s.admitObservationLocked(ctx, o)
-}
 func (s *Service) CurrentWrite() *Write[ApplyDetails] { return s.state.Current() }
 func (s *Service) CheckpointLocked() (string, uint64) { return s.state.Checkpoint() }
 func (s *Service) ForgetPeerLocked(peer string)       { s.state.ForgetPeer(peer) }

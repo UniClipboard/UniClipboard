@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/identity"
 )
 
@@ -17,6 +19,14 @@ func remoteKey(t *testing.T, b byte) []byte {
 	return id.Public()
 }
 
+func expectDeviceEvent(t *testing.T, sub *Subscription, deviceID string) {
+	t.Helper()
+	ev, err := sub.Next(bg)
+	if err != nil || ev.Kind != EventDevices || len(ev.Objects) != 1 || ev.Objects[0].Type != "device" || ev.Objects[0].ID != deviceID {
+		t.Fatalf("event %+v %v, want device %q", ev, err, deviceID)
+	}
+}
+
 func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	n := newNode(t, nil)
 	sub, err := n.e.SubscribeEvents(bg)
@@ -27,9 +37,6 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 
 	pk := remoteKey(t, 5)
 	d, err := n.e.registerVerifiedDevice(pk, "Bob's phone")
-	if ev, nerr := sub.Next(bg); nerr != nil || ev.Kind != EventDevices || len(ev.Objects) != 1 || ev.Objects[0].Type != "device" || ev.Objects[0].ID != d.ID {
-		t.Fatalf("event %+v %v", ev, nerr)
-	}
 	if err != nil || d.Trust != DeviceTrustPending || d.DisplayName() != "Bob's phone" {
 		t.Fatalf("%+v %v", d, err)
 	}
@@ -59,6 +66,7 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	if err != nil || d.Trust != DeviceTrustTrusted {
 		t.Fatalf("%+v %v", d, err)
 	}
+	expectDeviceEvent(t, sub, d.ID)
 	// Trusting a device grants no path.
 	for _, b := range d.Bindings {
 		if b.State != BindingPending {
@@ -69,6 +77,7 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	if err != nil || a1.State != BindingAuthorized {
 		t.Fatalf("%+v %v", a1, err)
 	}
+	expectDeviceEvent(t, sub, d.ID)
 	if _, err := n.e.AuthorizeBinding(bg, BindingRequest{ID: b1.ID, ExpectedRevision: b1.Revision}); code(err) != CodeConflict {
 		t.Fatalf("stale: %v", err)
 	}
@@ -76,9 +85,11 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	if p, err := n.e.SetBindingSync(bg, SetBindingSyncRequest{ID: b1.ID, ExpectedRevision: a1.Revision, Enabled: false}); err != nil || p.SyncEnabled {
 		t.Fatalf("%+v %v", p, err)
 	}
+	expectDeviceEvent(t, sub, d.ID)
 	if err := n.e.RemoveBinding(bg, BindingRequest{ID: b2.ID, ExpectedRevision: b2.Revision}); err != nil {
 		t.Fatal(err)
 	}
+	expectDeviceEvent(t, sub, d.ID)
 	got, _ := n.e.GetDevice(bg, d.ID)
 	if len(got.Bindings) != 1 || got.Bindings[0].ID != b1.ID || got.Bindings[0].State != BindingAuthorized {
 		t.Fatalf("%+v", got.Bindings)
@@ -89,6 +100,7 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	if err != nil || named.DisplayName() != "Bob" {
 		t.Fatalf("%+v %v", named, err)
 	}
+	expectDeviceEvent(t, sub, d.ID)
 	if _, err := n.e.registerVerifiedDevice(pk, "Evil name"); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +116,7 @@ func TestDeviceListShowsOneDeviceWithIndependentPaths(t *testing.T) {
 	if err := n.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: cur.Revision}); err != nil {
 		t.Fatal(err)
 	}
+	expectDeviceEvent(t, sub, d.ID)
 	if ds, _ := n.e.ListDevices(bg); len(ds) != 0 {
 		t.Fatalf("%+v", ds)
 	}
@@ -131,23 +144,22 @@ func TestDeviceIdentityConflictIsRefused(t *testing.T) {
 }
 
 // registerVerifiedDevice and bindDevice seed the store the way a verified
-// handshake would, without a network.
+// handshake would, without synthesizing device events on behalf of production code.
 func (e *Engine) registerVerifiedDevice(publicKey []byte, reportedName string) (Device, error) {
 	d, err := e.st.AddDevice(identity.DeviceID(publicKey), publicKey, reportedName)
 	if err != nil {
-		return Device{}, deviceStoreErr(err)
+		return Device{}, publicError(devices.StoreError(err))
 	}
-	e.deviceChanged(d.ID)
-	return e.loadDevice(d.ID)
+	loaded, err := e.dev.GetDevice(d.ID)
+	return outDevice(loaded), publicError(err)
 }
 
 func (e *Engine) bindDevice(deviceID, instanceID string, remoteContext []byte) (DeviceBinding, error) {
-	b, err := e.st.AddBinding(randHex(16), deviceID, instanceID, remoteContext)
+	b, err := e.st.AddBinding(ids.Hex(16), deviceID, instanceID, remoteContext)
 	if err != nil {
-		return DeviceBinding{}, deviceStoreErr(err)
+		return DeviceBinding{}, publicError(devices.StoreError(err))
 	}
-	e.deviceChanged(deviceID)
-	return e.toBinding(b), nil
+	return outDeviceBinding(e.dev.ProjectBinding(b)), nil
 }
 
 func TestApproveDeviceIsAtomicAndBindsTheReviewedPaths(t *testing.T) {

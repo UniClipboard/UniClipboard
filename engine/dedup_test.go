@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/receive"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -23,13 +25,13 @@ func dedupNode(t *testing.T, mutate func(*Options)) node {
 	return n
 }
 
-func clipReq(backend PluginID, transfer, view, text string) receiveRequest {
-	return receiveRequest{Backend: ids.Plugin(backend), Source: ids.Device(sender), Origin: string(sender), Transfer: transfer, View: view,
-		Total: int64(len(text)), Parts: []receivePart{{MIME: MimeText, Size: int64(len(text))}}}
+func clipReq(backend PluginID, transfer, view, text string) receive.ReceiveRequest {
+	return receive.ReceiveRequest{Backend: ids.Plugin(backend), Source: ids.Device(sender), Origin: string(sender), Transfer: transfer, View: view,
+		Total: int64(len(text)), Parts: []receive.ReceivePart{{MIME: MimeText, Size: int64(len(text))}}}
 }
 
 // receiveVia runs one whole receive and reports whether it was admitted.
-func receiveVia(e *Engine, req receiveRequest, text string) bool {
+func receiveVia(e *Engine, req receive.ReceiveRequest, text string) bool {
 	adm, ok := e.recv.AdmitReceive(req)
 	if !ok {
 		return false
@@ -106,11 +108,12 @@ func TestConcurrentArrivalsAndFailedFirstCopy(t *testing.T) {
 }
 
 func TestPersistFalseStillRemembersTheTransfer(t *testing.T) {
-	n := newContentNode(t, nil)
+	n := newContentNode(t, withTestProcessors(
+		newPipelineProcessor("nop", []string{plugin.EventReceived}, func(_ context.Context, c plugin.ProcessContext) error {
+			return c.SetPersist(false)
+		}),
+	))
 	allowPeer(n.e, string(sender))
-	n.e.setTestProcessors(newPipelineProcessor("nop", []string{pipelineReceived}, false, func(_ context.Context, c plugin.ProcessContext) error {
-		return c.SetPersist(false)
-	}))
 	start(t, n)
 	if !receiveVia(n.e, clipReq("test.a", "t1", "h1", "secret"), "secret") {
 		t.Fatal("accepted")
@@ -161,29 +164,13 @@ func TestDedupSurvivesRestartAndIsBounded(t *testing.T) {
 
 func TestAdmissionRefusals(t *testing.T) {
 	n := dedupNode(t, nil)
-	cases := map[string]func(*receiveRequest){
-		"origin differs from the authenticated sender": func(r *receiveRequest) { r.Origin = "someone-else" },
-		"empty transfer id":                            func(r *receiveRequest) { r.Transfer = "" },
-		"empty view hash":                              func(r *receiveRequest) { r.View = "" },
-		"nothing to receive":                           func(r *receiveRequest) { r.Total = 0 },
-	}
-	for name, mut := range cases {
-		req := clipReq("test.a", "t-"+name, "h", "abc")
-		mut(&req)
-		if receiveVia(n.e, req, "abc") {
-			t.Fatalf("%s: was admitted", name)
-		}
-	}
-	if stored(n.e) != 0 {
-		t.Fatalf("a refused clip reserved %d bytes", stored(n.e))
-	}
 	// This backend does not take text: refused before a byte is read.
 	s := state(t, n.e).Settings
 	s.Value.BackendPolicies["test.a"] = BackendSyncPolicy{Images: true}
 	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err == nil {
 		t.Fatal("test.a is not an assembled backend, its policy must be rejected")
 	}
-	n2 := dedupNode(t, func(o *Options) { o.extraBackends = []syncBackend{&fakeBackend{id: "test.a"}} })
+	n2 := dedupNode(t, func(o *Options) { o.extraBackends = []delivery.Backend{&fakeBackend{id: "test.a"}} })
 	s = state(t, n2.e).Settings
 	s.Value.BackendPolicies["test.a"] = BackendSyncPolicy{Images: true}
 	if _, err := n2.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value}); err != nil {

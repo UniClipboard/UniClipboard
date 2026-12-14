@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -72,10 +70,11 @@ func TestCommitPersistsHistoryWithoutTargets(t *testing.T) {
 }
 
 func TestPersistFalseLeavesNoRecord(t *testing.T) {
-	n := newContentNode(t, nil)
-	n.e.setTestProcessors(newPipelineProcessor("nop", []string{pipelineCaptured}, false, func(_ context.Context, c plugin.ProcessContext) error {
-		return c.SetPersist(false)
-	}))
+	n := newContentNode(t, withTestProcessors(
+		newPipelineProcessor("nop", []string{plugin.EventCaptured}, func(_ context.Context, c plugin.ProcessContext) error {
+			return c.SetPersist(false)
+		}),
+	))
 	start(t, n)
 	r := commitText(t, n.e, "np", "secret")
 	if r.HistoryID != "" || r.Phase != SubmissionCommitted {
@@ -171,28 +170,6 @@ func TestHistorySurvivesRestartAndKeepsFiles(t *testing.T) {
 	_ = rd.Close()
 	if string(b) != "file body" || rh.Content.Parts[0].Name != "doc.txt" {
 		t.Fatalf("%q %+v", b, rh.Content.Parts[0])
-	}
-}
-
-func TestOrphanBlobsAreRemovedAtStartup(t *testing.T) {
-	dir := t.TempDir()
-	opts, _ := newOpts(t, dir)
-	e, err := New(bg, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	orphan := e.hist.Dir + "/deadbeef"
-	_ = e.Close(bg)
-	if err := os.MkdirAll(orphan, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	e, err = New(bg, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = e.Close(bg) }()
-	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
-		t.Fatal("unreferenced blob survived startup")
 	}
 }
 
@@ -801,70 +778,6 @@ func TestFullReceivedListIsNoticedBeforeAnythingIsStored(t *testing.T) {
 	_ = n.e.ReleaseContent(bg, ticket.LeaseID)
 	if !receiveVia(n.e, clipReq("test.a", "t2", "h", "second"), "second") || historyCount(t, n.e) != 2 {
 		t.Fatal("the dropped transfer was wrongly remembered as done")
-	}
-}
-
-func TestExpiryFollowsTheWallClock(t *testing.T) {
-	base := time.Now()
-	now := base
-	history.Now = func() time.Time { return now }
-	t.Cleanup(func() { history.Now = time.Now })
-	n := newContentNode(t, nil)
-	start(t, n)
-	a := commitText(t, n.e, "ca", "expires")
-	exp := base.Add(time.Hour).UnixMilli()
-	if _, err := n.e.UpdateItem(bg, UpdateItemRequest{ID: a.HistoryID, ExpectedRevision: 1, ExpiresAtMs: &exp}); err != nil {
-		t.Fatal(err)
-	}
-	// Set the clock back: nothing expires early.
-	now = base.Add(-24 * time.Hour)
-	if _, err := n.e.GetItem(bg, a.HistoryID); err != nil {
-		t.Fatalf("a clock set back must not hide it: %v", err)
-	}
-	// Set it forward: hidden at once, before any sweep.
-	now = base.Add(2 * time.Hour)
-	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != CodeNotFound {
-		t.Fatalf("a clock set forward hides it: %v", err)
-	}
-	if page, _ := n.e.ListHistory(bg, ListHistoryRequest{}); len(page.Items) != 0 {
-		t.Fatal("listed although expired")
-	}
-	if ids := n.e.maint.SweepExpired(); len(ids) != 1 {
-		t.Fatalf("sweep removed %d", len(ids))
-	}
-	// A deleted record does not come back when the clock returns.
-	now = base
-	if _, err := n.e.GetItem(bg, a.HistoryID); code(err) != CodeNotFound {
-		t.Fatalf("a deleted record reappeared: %v", err)
-	}
-}
-
-type failingWriter struct{ err error }
-
-func (f failingWriter) Write([]byte) (int, error) { return 0, f.err }
-func (f failingWriter) Close() error              { return nil }
-
-func TestFullDiskFailsTheCommitWithARetryableError(t *testing.T) {
-	n := newContentNode(t, nil)
-	start(t, n)
-	in, err := n.e.ImportContent(bg, ContentInput{Files: []FileInput{fileIn("f.bin", "payload")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := n.e.cs.CreateNewFile
-	n.e.cs.CreateNewFile = func(string) (io.WriteCloser, error) { return failingWriter{syscall.ENOSPC}, nil }
-	t.Cleanup(func() { n.e.cs.CreateNewFile = old })
-	r, err := n.e.CommitContent(bg, CommitRequest{RequestID: "full", LeaseID: in.LeaseID})
-	var ee *Error
-	if !errors.As(err, &ee) || ee.Code != CodeResourceExhausted || !ee.Retryable || r.Phase != SubmissionFailed {
-		t.Fatalf("%+v %v", r, err)
-	}
-	if entries(t, n.e.hist.Dir) != 0 || historyCount(t, n.e) != 0 {
-		t.Fatal("a failed write left debris or a record")
-	}
-	n.e.cs.CreateNewFile = old
-	if r2, err := n.e.CommitContent(bg, CommitRequest{RequestID: "again", LeaseID: in.LeaseID}); err != nil || r2.HistoryID == "" {
-		t.Fatalf("once space is back a new request works: %+v %v", r2, err)
 	}
 }
 

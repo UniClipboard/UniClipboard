@@ -3,6 +3,8 @@ package engine
 import (
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/internal/ids"
 )
 
 var hostCaps = HostCapabilities{
@@ -21,7 +23,7 @@ type clipboardHost struct {
 }
 
 func newHost(t *testing.T, e *Engine) *clipboardHost {
-	h := &clipboardHost{t: t, e: e, epoch: "epoch-" + randHex(3)}
+	h := &clipboardHost{t: t, e: e, epoch: "epoch-" + ids.Hex(3)}
 	return h
 }
 

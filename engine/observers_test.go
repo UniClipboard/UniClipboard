@@ -95,15 +95,16 @@ func TestSlowOrBrokenObserverNeverBlocksTheEngine(t *testing.T) {
 	broken.failed = true
 	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: obs}, {Plugin: broken}} })
 	start(t, n)
+	const slowObserverBurst = 200
 	begin := time.Now()
-	for i := 0; i < 3*observerQueue; i++ {
+	for i := range slowObserverBurst {
 		tag := fmt.Sprintf("%03d", i)
 		commitText(t, n.e, "s"+tag, "item "+tag)
 	}
 	if d := time.Since(begin); d > 20*time.Second {
 		t.Fatalf("commits stalled for %v", d)
 	}
-	eventually(t, "a panicking observer keeps receiving", func() bool { return len(broken.kinds()) >= 3*observerQueue/2 })
+	eventually(t, "a panicking observer keeps receiving", func() bool { return len(broken.kinds()) >= slowObserverBurst/2 })
 	close(obs.block)
 	if err := n.e.Close(bg); err != nil { // must not hang on the stuck observer
 		t.Fatal(err)

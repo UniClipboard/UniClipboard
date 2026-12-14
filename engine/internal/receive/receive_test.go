@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/events"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -38,6 +39,7 @@ func newReceiveTestService(t *testing.T) *Service {
 		MaxOperations: 16, OperationTTL: time.Minute,
 	}
 	pol := &policy.Store{
+		Settings: policy.Settings{Sync: policy.SyncSettings{Enabled: true}},
 		Resources: policy.ResourcePolicy{
 			MaxReceived:         16,
 			ReceivedTTL:         time.Minute,
@@ -45,6 +47,7 @@ func newReceiveTestService(t *testing.T) *Service {
 			MaxSyncDedupEntries: 64,
 		},
 	}
+	cs := content.NewStore(inst, t.TempDir(), nil, nil, 0, 0)
 	obs, _ := observability.Open(observability.Config{
 		Audit: &observability.AuditOptions{Disabled: true},
 	})
@@ -54,6 +57,7 @@ func newReceiveTestService(t *testing.T) *Service {
 		Events:   ev,
 		Ops:      ops,
 		Policy:   pol,
+		Content:  cs,
 		Store:    st,
 		Obs:      obs,
 	})
@@ -165,4 +169,66 @@ func TestUnifiedClaimReceiveAtomicOccupancyAndRollback(t *testing.T) {
 		t.Fatalf("claimReceive after release = %v, want admitted", res)
 	}
 	t2Retry.claim.release(s)
+}
+
+func TestRelayPathEvidenceKeepsKnownP2PPathOnly(t *testing.T) {
+	var p2pEv, relayEv RelayPathEvidence
+	p2pEv.RecordTransportPath("unknown")
+	p2pEv.RecordTransportPath("derp")
+	p2pEv.RecordTransportPath("unknown")
+	p2pEv.Record(1024, 5*time.Millisecond)
+	relayEv.Record(512, 3*time.Millisecond)
+
+	p2pOut := p2pEv.AuditPath()
+	if p2pOut == nil || p2pOut.TransportPath != "derp" {
+		t.Fatalf("p2p auditPath = %+v, want transport_path=derp", p2pOut)
+	}
+	relayOut := relayEv.AuditPath()
+	if relayOut == nil || relayOut.TransportPath != "" {
+		t.Fatalf("relay auditPath = %+v, want empty transport_path", relayOut)
+	}
+}
+
+func TestAdmitReceiveRejectsMalformedRequests(t *testing.T) {
+	s := newReceiveTestService(t)
+	base := func(name string) ReceiveRequest {
+		return ReceiveRequest{
+			Backend:  delivery.BackendTailcat,
+			Source:   "peer-1",
+			Origin:   "peer-1",
+			Transfer: "t-" + name,
+			View:     "h",
+			Total:    3,
+			Parts:    []ReceivePart{{MIME: clip.Text, Size: 3}},
+		}
+	}
+	cases := map[string]func(*ReceiveRequest){
+		"origin differs from authenticated sender": func(r *ReceiveRequest) { r.Origin = "someone-else" },
+		"empty transfer id":                        func(r *ReceiveRequest) { r.Transfer = "" },
+		"empty view hash":                          func(r *ReceiveRequest) { r.View = "" },
+		"nothing to receive":                       func(r *ReceiveRequest) { r.Total = 0 },
+	}
+	for name, mut := range cases {
+		req := base(name)
+		mut(&req)
+		if _, ok := s.AdmitReceive(req); ok {
+			t.Fatalf("%s: was admitted", name)
+		}
+	}
+	if stored, _ := s.cs.Usage(); stored != 0 {
+		t.Fatalf("a refused clip reserved %d bytes", stored)
+	}
+}
+
+func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
+	rc := &Receipt{Expires: time.Now().Add(-time.Second)}
+	inbox := NewInbox[*Receipt](func() {}, func(item *Receipt) bool {
+		return item == rc
+	})
+	defer inbox.Clear()
+
+	inbox.Install(-1, rc)
+	if inbox.Scheduled() {
+		t.Fatal("the expired pinned receipt scheduled an immediate expiry callback again")
+	}
 }

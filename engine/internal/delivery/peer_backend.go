@@ -86,16 +86,6 @@ func (b *PeerBackend) LAN() *LANCoordinator            { return b.lan }
 func (b *PeerBackend) SupportsRuntimeGeneration() bool { return b.supportsRuntimeGeneration }
 func (b *PeerBackend) SupportsSendSequence() bool      { return b.supportsSendSequence }
 
-// NewPeerBackendForTest constructs a minimal PeerBackend for white-box tests.
-func NewPeerBackendForTest(s *Service, id ids.Plugin, pb plugin.PeerBackend) *PeerBackend {
-	b := &PeerBackend{s: s, id: id, pb: pb}
-	if s != nil {
-		b.Authority = s.authority(id)
-		b.scheduler = NewScheduler[relaySharedBatch](s.rt.AdmitWorkers, &s.rt.Workers)
-	}
-	return b
-}
-
 // WakePeer asks the underlying peer relay bridge to wake peerID.
 func (b *PeerBackend) WakePeer(peerID string) { b.wakePeer(peerID) }
 
@@ -104,9 +94,6 @@ func (b *PeerBackend) LockPush() func() {
 	b.pm.Lock()
 	return b.pm.Unlock
 }
-
-// SetPeerPluginForTest swaps the underlying PeerBackend plugin in tests.
-func (b *PeerBackend) SetPeerPluginForTest(pb plugin.PeerBackend) { b.pb = pb }
 
 func (b *PeerBackend) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 	insp, ok := b.pb.(plugin.PeerLinkInspector)

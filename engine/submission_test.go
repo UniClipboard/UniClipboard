@@ -12,12 +12,13 @@ import (
 )
 
 func TestSubmissionRetainsFailuresWithoutContent(t *testing.T) {
-	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("count", []string{pipelineCaptured}, false, func(context.Context, plugin.ProcessContext) error {
-		calls.Add(1)
-		return nil
-	}))
+	n := newContentNode(t, withTestProcessors(
+		newPipelineProcessor("count", []string{plugin.EventCaptured}, func(context.Context, plugin.ProcessContext) error {
+			calls.Add(1)
+			return nil
+		}),
+	))
 	start(t, n)
 	h := importText(t, n.e, "input")
 	req := SubmitRequest{RequestID: "retained-failure", LeaseID: h.LeaseID, Origin: OriginExplicit}
@@ -39,20 +40,22 @@ func TestSubmissionRetainsFailuresWithoutContent(t *testing.T) {
 }
 
 func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Resources.MaxSubmissions = 1 })
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("wait", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
-		if calls.Add(1) == 1 {
-			close(entered)
-			select {
-			case <-proceed:
-			case <-ctx.Done():
-				return ctx.Err()
+	n := newContentNode(t, composeOptions(
+		func(o *Options) { o.Resources.MaxSubmissions = 1 },
+		withTestProcessors(newPipelineProcessor("wait", []string{plugin.EventCaptured}, func(ctx context.Context, _ plugin.ProcessContext) error {
+			if calls.Add(1) == 1 {
+				close(entered)
+				select {
+				case <-proceed:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
-		}
-		return nil
-	}))
+			return nil
+		})),
+	))
 	start(t, n)
 	h := importText(t, n.e, "input")
 	req := SubmitRequest{RequestID: "cancel-wait", LeaseID: h.LeaseID, Origin: OriginExplicit}
@@ -98,17 +101,18 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 }
 
 func TestObservationAdmitsNewEpochDuringProcessing(t *testing.T) {
-	n := newContentNode(t, withHost)
 	entered, proceed := make(chan struct{}), make(chan struct{})
-	n.e.setTestProcessors(newPipelineProcessor("wait", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
-		close(entered)
-		select {
-		case <-proceed:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}))
+	n := newContentNode(t, composeOptions(withHost, withTestProcessors(
+		newPipelineProcessor("wait", []string{plugin.EventCaptured}, func(ctx context.Context, _ plugin.ProcessContext) error {
+			close(entered)
+			select {
+			case <-proceed:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}),
+	)))
 	start(t, n)
 	host := newHost(t, n.e)
 	host.must(ObserveBaseline, "baseline")
@@ -132,15 +136,16 @@ func TestObservationAdmitsNewEpochDuringProcessing(t *testing.T) {
 }
 
 func TestObservationFailureRetryOutlivesSubmissionCache(t *testing.T) {
-	n := newContentNode(t, withHost)
 	entered := make(chan struct{})
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("cancel", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
-		calls.Add(1)
-		close(entered)
-		<-ctx.Done()
-		return ctx.Err()
-	}))
+	n := newContentNode(t, composeOptions(withHost, withTestProcessors(
+		newPipelineProcessor("cancel", []string{plugin.EventCaptured}, func(ctx context.Context, _ plugin.ProcessContext) error {
+			calls.Add(1)
+			close(entered)
+			<-ctx.Done()
+			return ctx.Err()
+		}),
+	)))
 	start(t, n)
 	host := newHost(t, n.e)
 	host.must(ObserveBaseline, "")
@@ -194,45 +199,53 @@ func TestSubmissionResultSurvivesOperationEviction(t *testing.T) {
 }
 
 func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
-	n := newContentNode(t, withHost)
-	entered, proceed := make(chan struct{}), make(chan struct{})
+	entered1, proceed1 := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("wait", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
-		if calls.Add(1) == 1 {
-			close(entered)
-			select {
-			case <-proceed:
-			case <-ctx.Done():
-				return ctx.Err()
+	n := newContentNode(t, composeOptions(withHost, withTestProcessors(
+		newPipelineProcessor("wait", []string{plugin.EventCaptured}, func(ctx context.Context, _ plugin.ProcessContext) error {
+			if calls.Add(1) == 1 {
+				close(entered1)
+				select {
+				case <-proceed1:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
-		}
-		return nil
-	}))
+			return nil
+		}),
+	)))
 	start(t, n)
 	host := newHost(t, n.e)
 	host.must(ObserveBaseline, "original")
 	h := importText(t, n.e, "different")
 	first := Observation{Epoch: host.epoch, Sequence: 2, Mode: ObserveChange, LeaseID: h.LeaseID}
-	done := make(chan error, 1)
-	go func() { _, err := n.e.ObserveClipboard(bg, first); done <- err }()
-	<-entered
+	done1 := make(chan error, 1)
+	go func() { _, err := n.e.ObserveClipboard(bg, first); done1 <- err }()
+	<-entered1
 	original := importText(t, n.e, "original")
-	// Inspect admission separately so the test can release the earlier processor
-	// deterministically after the newer sequence has been accepted.
-	n.e.clip.State().Serial.Lock()
-	n.e.rt.Lock()
-	record, failure := n.e.clip.AdmitObservationLocked(bg, inObservation(Observation{Epoch: host.epoch, Sequence: 3, Mode: ObserveChange, LeaseID: original.LeaseID}))
-	n.e.rt.Unlock()
-	n.e.clip.State().Serial.Unlock()
-	if failure != nil {
-		t.Fatal(failure)
+	type obsOut struct {
+		res ObservationResult
+		err error
 	}
-	close(proceed)
-	if err := <-done; err != nil {
+	done2 := make(chan obsOut, 1)
+	go func() {
+		r, err := n.e.ObserveClipboard(bg, Observation{Epoch: host.epoch, Sequence: 3, Mode: ObserveChange, LeaseID: original.LeaseID})
+		done2 <- obsOut{res: r, err: err}
+	}()
+	// Wait until sequence 3 has been admitted while sequence 2 is still blocked in processing.
+	eventually(t, "sequence 3 admitted", func() bool {
+		n.e.rt.Lock()
+		_, seq := n.e.clip.CheckpointLocked()
+		n.e.rt.Unlock()
+		return seq == 3
+	})
+	close(proceed1)
+	if err := <-done1; err != nil {
 		t.Fatal(err)
 	}
-	if r, err := record.Wait(bg); err != nil || Disposition(r.Disposition) != DispNoTargets {
-		t.Fatalf("reversion suppressed: %v %v", r, err)
+	out2 := <-done2
+	if out2.err != nil || out2.res.Disposition != DispNoTargets {
+		t.Fatalf("reversion suppressed: %+v %v", out2.res, out2.err)
 	}
 	_ = n.e.ReleaseContent(bg, h.LeaseID)
 	_ = n.e.ReleaseContent(bg, original.LeaseID)
@@ -243,12 +256,13 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 }
 
 func TestCommitContentSeparatesCommitFromSync(t *testing.T) {
-	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("count", []string{pipelineCaptured}, false, func(context.Context, plugin.ProcessContext) error {
-		calls.Add(1)
-		return nil
-	}))
+	n := newContentNode(t, withTestProcessors(
+		newPipelineProcessor("count", []string{plugin.EventCaptured}, func(context.Context, plugin.ProcessContext) error {
+			calls.Add(1)
+			return nil
+		}),
+	))
 	start(t, n)
 	h := importText(t, n.e, "input")
 	req := CommitRequest{RequestID: "commit-1", LeaseID: h.LeaseID}

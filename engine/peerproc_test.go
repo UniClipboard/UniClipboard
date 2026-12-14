@@ -146,9 +146,7 @@ func TestPeerStateSnapshotAndBarrier(t *testing.T) {
 func TestPeerStateRejectedKeepsLast(t *testing.T) {
 	n, fp := peerNode(t)
 	fp.reject = rpc.NewError(rpc.CodeInvalidArgument)
-	n.e.rt.Lock()
-	cur := outSettingsState(n.e.pol.SettingsLocked(n.e.rt.SettingsRevision()))
-	n.e.rt.Unlock()
+	cur := state(t, n.e).Settings
 	v := cur.Value
 	v.DeviceName = "Renamed"
 	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: cur.Revision, Value: v})

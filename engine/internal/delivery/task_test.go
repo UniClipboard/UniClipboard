@@ -71,3 +71,35 @@ func TestNextActionBudgetAndUncertainWrite(t *testing.T) {
 		t.Fatalf("attempt 2 got %v, want ActionStop", got)
 	}
 }
+
+func TestOutcomeMatrix(t *testing.T) {
+	st := func(s ...TargetState) []TargetStatus {
+		out := make([]TargetStatus, len(s))
+		for i, x := range s {
+			out[i] = TargetStatus{State: x}
+		}
+		return out
+	}
+	for _, c := range []struct {
+		in      []TargetStatus
+		phase   string
+		outcome Outcome
+	}{
+		{st(TargetQueued, TargetQueued), "queued", ""},
+		{st(TargetQueued, TargetSending), "sending", ""},
+		{st(TargetSent, TargetQueued), "sending", ""},
+		{st(TargetSent, TargetSent), "completed", OutcomeSuccess},
+		{st(TargetSuperseded, TargetSuperseded), "completed", OutcomeSuperseded},
+		{st(TargetSent, TargetFailed), "completed", OutcomePartial},
+		{st(TargetSent, TargetSuperseded), "completed", OutcomePartial},
+		{st(TargetFailed, TargetFailed), "completed", OutcomeFailed},
+		{st(TargetFailed, TargetSuperseded), "completed", OutcomeFailed},
+		{st(TargetDiscarded), "completed", OutcomeFailed},
+		{st(TargetSent, TargetDiscarded), "completed", OutcomePartial},
+		{st(TargetDiscarded, TargetSuperseded), "completed", OutcomeFailed},
+	} {
+		if p, o := PhaseAndOutcome(Summary(c.in)); p != c.phase || o != c.outcome {
+			t.Errorf("%v: %s/%s, want %s/%s", c.in, p, o, c.phase, c.outcome)
+		}
+	}
+}

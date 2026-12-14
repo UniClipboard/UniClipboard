@@ -98,15 +98,20 @@ func TestActionCommitsANewItemAndLeavesTheSource(t *testing.T) {
 }
 
 func TestActionResultIsAnnotatedAndAlwaysPersisted(t *testing.T) {
-	n := newContentNode(t, withActions("example.text", upperAction(nil)))
+	n := newContentNode(t, composeOptions(
+		withActions("example.text", upperAction(nil)),
+		withTestProcessors(newPipelineProcessor("example.tag", []string{plugin.EventCaptured}, func(_ context.Context, c plugin.ProcessContext) error {
+			if c.Item().Origin.Kind != "action" {
+				return nil
+			}
+			if err := c.AddTag("seen"); err != nil {
+				return err
+			}
+			return c.SetPersist(false)
+		})),
+	))
 	start(t, n)
 	src := commitText(t, n.e, "src", "mail me@example.com")
-	n.e.setTestProcessors(newPipelineProcessor("example.tag", []string{pipelineCaptured}, false, func(_ context.Context, c plugin.ProcessContext) error {
-		if err := c.AddTag("seen"); err != nil {
-			return err
-		}
-		return c.SetPersist(false)
-	}))
 	r, err := n.e.RunAction(bg, RunActionRequest{RequestID: "run", Key: "example.text/upper", HistoryID: src.HistoryID})
 	if err != nil || r.HistoryID == "" {
 		t.Fatalf("%+v %v", r, err)

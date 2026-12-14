@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/uniclipboard/unic/engine/internal/content"
 )
 
 func pngBytes(t *testing.T) []byte {
@@ -82,7 +84,7 @@ func stored(e *Engine) int64     { n, _ := e.cs.Usage(); return n }
 func liveContents(e *Engine) int { _, n := e.cs.Usage(); return n }
 
 func contentDirs(n node) []string {
-	d, _ := filepath.Glob(filepath.Join(n.dir, "inbox", contentDirPrefix+"*"))
+	d, _ := filepath.Glob(filepath.Join(n.dir, "inbox", content.DirPrefix+"*"))
 	return d
 }
 
@@ -412,7 +414,7 @@ func TestCloseAbortsReadsAndCleansUp(t *testing.T) {
 func TestNewRemovesOnlyItsOwnLeftovers(t *testing.T) {
 	dir := t.TempDir()
 	inbox := filepath.Join(dir, "inbox")
-	for _, d := range []string{contentDirPrefix + "dead", "holiday-photos", "clip-1234"} {
+	for _, d := range []string{content.DirPrefix + "dead", "holiday-photos", "clip-1234"} {
 		if err := os.MkdirAll(filepath.Join(inbox, d), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -423,7 +425,7 @@ func TestNewRemovesOnlyItsOwnLeftovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = e.Close(bg) }()
-	if _, err := os.Stat(filepath.Join(inbox, contentDirPrefix+"dead")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(inbox, content.DirPrefix+"dead")); !os.IsNotExist(err) {
 		t.Fatal("a dead instance's content was kept")
 	}
 	for _, keep := range []string{"holiday-photos", "clip-1234"} {

@@ -10,7 +10,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
-	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -24,7 +23,7 @@ type fakeBackend struct {
 	syncEnd bool // report sent from inside Submit, before later backends register
 
 	mu    sync.Mutex
-	views []backendView
+	views []delivery.BackendView
 	host  delivery.DispatchReporter
 	keys  []delivery.Target
 	calls atomic.Int32
@@ -32,7 +31,7 @@ type fakeBackend struct {
 
 func (f *fakeBackend) ID() ids.Plugin               { return f.id }
 func (f *fakeBackend) Kind() delivery.TransportKind { return delivery.TransportPeerSessions }
-func (f *fakeBackend) Submit(_ context.Context, v backendView, h delivery.DispatchReporter) (bool, *fault.Error) {
+func (f *fakeBackend) Submit(_ context.Context, v delivery.BackendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	f.calls.Add(1)
 	if f.fail != nil {
 		return false, f.fail
@@ -67,7 +66,7 @@ func (f *fakeBackend) finish(st TargetState) {
 	}
 }
 
-func (f *fakeBackend) lastView(t *testing.T) backendView {
+func (f *fakeBackend) lastView(t *testing.T) delivery.BackendView {
 	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -80,11 +79,15 @@ func (f *fakeBackend) lastView(t *testing.T) backendView {
 var allTypes = DefaultBackendPolicy()
 
 func multiNode(t *testing.T, backs ...*fakeBackend) node {
-	n := newContentNode(t, func(o *Options) {
+	return multiNodeWith(t, nil, backs...)
+}
+
+func multiNodeWith(t *testing.T, mutate func(*Options), backs ...*fakeBackend) node {
+	n := newContentNode(t, composeOptions(mutate, func(o *Options) {
 		for _, b := range backs {
 			o.extraBackends = append(o.extraBackends, b)
 		}
-	})
+	}))
 	start(t, n)
 	// A backend's policy is Engine's business: apply each fake's wish via settings.
 	s := state(t, n.e).Settings
@@ -118,7 +121,7 @@ func resultOf(r SubmissionResult, id PluginID) BackendSubmissionResult {
 	return BackendSubmissionResult{}
 }
 
-func kinds(v backendView) (reps, files int) {
+func kinds(v delivery.BackendView) (reps, files int) {
 	for _, p := range v.Set.Parts {
 		if p.Desc.Kind == content.PartFile {
 			files++
@@ -132,12 +135,13 @@ func kinds(v backendView) (reps, files int) {
 func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 	a := &fakeBackend{id: "test.a", pol: BackendSyncPolicy{Files: true}, targets: []string{"d1"}}
 	b := &fakeBackend{id: "test.b", pol: BackendSyncPolicy{Text: true, Images: true, Files: true, AutoFileMaxBytes: 10}, targets: []string{"repo"}}
-	n := multiNode(t, a, b)
 	var runs atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("count", []string{pipelineCaptured}, false, func(context.Context, plugin.ProcessContext) error {
-		runs.Add(1)
-		return nil
-	}))
+	n := multiNodeWith(t, composeOptions(withHost, withTestProcessors(
+		newPipelineProcessor("count", []string{plugin.EventCaptured}, func(context.Context, plugin.ProcessContext) error {
+			runs.Add(1)
+			return nil
+		}),
+	)), a, b)
 	h := textAndFile(t, n.e)
 
 	// Manual send crosses the file threshold; each backend sees only what its policy allows.
@@ -177,18 +181,18 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 		t.Fatalf("op = %+v", op)
 	}
 
-	// An automatic send is held back from b by its threshold, but not from a.
-	h2 := textAndFile(t, n.e)
-	res, err := n.e.sub.SubmitInternal(bg, inSubmitRequest(SubmitRequest{RequestID: "auto", LeaseID: h2.LeaseID, Origin: OriginClipboard}))
-	if err != nil || res == "" {
-		t.Fatal(res, err)
+	// An automatic clipboard send is held back from b by its threshold, but not from a.
+	if _, err := n.e.ObserveClipboard(bg, Observation{Epoch: "auto-ep", Sequence: 1, Mode: ObserveBaseline}); err != nil {
+		t.Fatal(err)
 	}
-	n.e.rt.Lock()
-	entry := n.e.ops.Result("auto")
-	n.e.rt.Unlock()
-	got := outSubmissionResult(entry.Snapshot())
-	if resultOf(got, "test.b").Disposition != BackendAutoFileTooLarge || resultOf(got, "test.a").Disposition != BackendQueued {
-		t.Fatalf("auto results = %+v", got.BackendResults)
+	h2 := textAndFile(t, n.e)
+	obsRes, err := n.e.ObserveClipboard(bg, Observation{Epoch: "auto-ep", Sequence: 2, Mode: ObserveChange, LeaseID: h2.LeaseID})
+	if err != nil || obsRes.Disposition != DispSubmitted || obsRes.OperationID == "" {
+		t.Fatalf("ObserveClipboard = %+v, %v", obsRes, err)
+	}
+	it := syncOf(t, n.e, obsRes.HistoryID)
+	if stateOfBackend(it, "test.b").Disposition != BackendAutoFileTooLarge || stateOfBackend(it, "test.a").Disposition != BackendQueued {
+		t.Fatalf("auto backend states = %+v", it.BackendSyncStates)
 	}
 	if b.calls.Load() != 1 {
 		t.Fatal("a backend skipped by its threshold must not be offered the clip")
@@ -451,7 +455,7 @@ func TestPendingSummaryBecomesInterruptedAfterRestart(t *testing.T) {
 	dir := t.TempDir()
 	hang := &fakeBackend{id: "test.hang", pol: allTypes, targets: []string{"x"}}
 	opts, _ := newOpts(t, dir)
-	opts.extraBackends = []syncBackend{hang}
+	opts.extraBackends = []delivery.Backend{hang}
 	e, err := New(bg, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -484,11 +488,11 @@ func TestPendingSummaryBecomesInterruptedAfterRestart(t *testing.T) {
 	}
 }
 
-func TestSyncTargetsPersistAcrossRestartAndMergeRetry(t *testing.T) {
+func TestSyncTargetsPersistAcrossRestart(t *testing.T) {
 	dir := t.TempDir()
 	b := &fakeBackend{id: "test.persist", pol: allTypes, targets: []string{"dev-a", "dev-b"}}
 	opts, _ := newOpts(t, dir)
-	opts.extraBackends = []syncBackend{b}
+	opts.extraBackends = []delivery.Backend{b}
 	e, err := New(bg, opts)
 	if err != nil {
 		t.Fatal(err)
@@ -528,27 +532,6 @@ func TestSyncTargetsPersistAcrossRestartAndMergeRetry(t *testing.T) {
 		it.SyncTargets[0].ReceiptStage != ReceiptStageRemoteReceived || it.SyncTargets[0].TransportRoute != RouteP2P ||
 		it.SyncTargets[1].TargetID != "dev-b" || it.SyncTargets[1].State != TargetFailed || it.SyncTargets[1].ErrorCode != CodeUnavailable {
 		t.Fatalf("unexpected persisted sync targets: %+v", it.SyncTargets)
-	}
-
-	// Simulate retrying only dev-b: dev-a must stay preserved and overall state becomes sent.
-	delivery.RecordSync(e2.hist, ids.History(r.HistoryID), []delivery.BackendSubmissionResult{{BackendID: "test.persist", Disposition: operations.BackendQueued}}, []delivery.TargetStatus{{
-		BackendID:      "test.persist",
-		TargetKind:     delivery.TargetDevice,
-		TargetID:       "dev-b",
-		PeerID:         "dev-b",
-		State:          operations.TargetSent,
-		ReceiptStage:   operations.ReceiptStageRemoteReceived,
-		TransportRoute: operations.RouteP2P,
-	}}, func(hid string) { e2.maint.Changed(hid) })
-	it = syncOf(t, e2, r.HistoryID)
-	if it.SyncState != HistorySyncSent || len(it.SyncTargets) != 2 {
-		t.Fatalf("expected merged sent state after single-target retry: %+v", it)
-	}
-	if it.SyncTargets[0].TargetID != "dev-a" || it.SyncTargets[0].State != TargetSent ||
-		it.SyncTargets[0].ReceiptStage != ReceiptStageRemoteReceived ||
-		it.SyncTargets[1].TargetID != "dev-b" || it.SyncTargets[1].State != TargetSent ||
-		it.SyncTargets[1].ReceiptStage != ReceiptStageRemoteReceived || it.SyncTargets[1].TransportRoute != RouteP2P {
-		t.Fatalf("unexpected merged sync targets: %+v", it.SyncTargets)
 	}
 }
 

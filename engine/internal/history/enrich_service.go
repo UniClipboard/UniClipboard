@@ -82,13 +82,6 @@ func (s *Enricher) Stop() {
 	s.wg.Wait()
 }
 
-// HoldForTest acquires the enrichment mutex until the returned release function is called.
-func (s *Enricher) HoldForTest() func() {
-	s.mu.Lock()
-	var once sync.Once
-	return func() { once.Do(s.mu.Unlock) }
-}
-
 func (s *Enricher) enqueue(task Enrichment) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -427,25 +427,7 @@ func TestRevocationCancelsAckWaitImmediately(t *testing.T) {
 	}
 }
 
-func TestProgressEventsAreThrottledAndOutcomeMatrixHandlesDiscarded(t *testing.T) {
-	// Verify Outcome matrix for TargetDiscarded.
-	st := func(ss ...operations.TargetState) []delivery.TargetStatus {
-		out := make([]delivery.TargetStatus, len(ss))
-		for i, s := range ss {
-			out[i] = delivery.TargetStatus{State: s}
-		}
-		return out
-	}
-	if _, got := delivery.PhaseAndOutcome(delivery.Summary(st(operations.TargetDiscarded))); Outcome(got) != OutcomeFailed {
-		t.Fatalf("outcomeOf(discarded) = %q, want failed", got)
-	}
-	if _, got := delivery.PhaseAndOutcome(delivery.Summary(st(operations.TargetSent, operations.TargetDiscarded))); Outcome(got) != OutcomePartial {
-		t.Fatalf("outcomeOf(sent, discarded) = %q, want partial", got)
-	}
-	if _, got := delivery.PhaseAndOutcome(delivery.Summary(st(operations.TargetDiscarded, operations.TargetSuperseded))); Outcome(got) != OutcomeFailed {
-		t.Fatalf("outcomeOf(discarded, superseded) = %q, want failed", got)
-	}
-
+func TestProgressEventsAreThrottled(t *testing.T) {
 	// Verify progress event throttling prevents EventBuffer(128) overflow.
 	n := newContentNode(t, nil)
 	sub, err := n.e.SubscribeEvents(bg)

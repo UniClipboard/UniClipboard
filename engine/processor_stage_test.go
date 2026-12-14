@@ -1,4 +1,4 @@
-package engine
+package engine_test
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -113,12 +114,12 @@ func TestGuardProcessorRunsBeforeEarlierAnnotateProcessorsAndSyncBackends(t *tes
 
 	syncBackend := &stageTestSyncBackend{id: "ext.thirdparty_sync", submitted: make(chan struct{}, 1)}
 
-	e, err := New(ctx, Options{
+	e, err := engine.New(ctx, engine.Options{
 		DataDir: testDataDir(t),
 		// Simulate user installing a third-party sync backend and annotate processors first,
 		// then installing guard processors afterwards (appended to the end of PluginOrder).
 		PluginOrder: []string{"ext.thirdparty_sync", "ext.annotate_first", "ext.annotate_second", "ext.guard_first", "ext.guard_second"},
-		Plugins: []PluginInstance{
+		Plugins: []engine.PluginInstance{
 			{Plugin: syncBackend},
 			{Plugin: &stageTestProcessor{id: "builtin.unlisted", stage: "", fn: record("builtin.unlisted", false)}},
 			{Plugin: &stageTestProcessor{id: "ext.annotate_first", stage: "", fn: record("ext.annotate_first", false)}},
@@ -136,20 +137,20 @@ func TestGuardProcessorRunsBeforeEarlierAnnotateProcessorsAndSyncBackends(t *tes
 	}
 
 	body := []byte("hello secret")
-	lease, err := e.ImportContent(ctx, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
+	lease, err := e.ImportContent(ctx, engine.ContentInput{
+		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	res, err := e.CommitContent(ctx, CommitRequest{RequestID: "req-stage-order", LeaseID: lease.LeaseID})
+	res, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-stage-order", LeaseID: lease.LeaseID})
 	if err != nil {
 		t.Fatalf("CommitContent: %v", err)
 	}
-	if res.Phase != SubmissionCommitted {
+	if res.Phase != engine.SubmissionCommitted {
 		t.Fatalf("phase = %s, want committed", res.Phase)
 	}
-	if res.SyncDisposition != SyncNotRequested {
+	if res.SyncDisposition != engine.SyncNotRequested {
 		t.Fatalf("sync disposition = %s, want not_requested (blocked by guard)", res.SyncDisposition)
 	}
 	select {
@@ -185,10 +186,10 @@ return {
   close = function() end,
 }
 `
-	e, err := New(ctx, Options{
+	e, err := engine.New(ctx, engine.Options{
 		DataDir:     testDataDir(t),
 		PluginOrder: []string{"ext.annotate", "ext.lua_guard"},
-		Plugins: []PluginInstance{
+		Plugins: []engine.PluginInstance{
 			{Plugin: &stageTestProcessor{id: "ext.annotate", fn: func(c plugin.ProcessContext) error {
 				mu.Lock()
 				if slices.Contains(c.Policy().Tags, "guarded") {
@@ -200,7 +201,7 @@ return {
 				return nil
 			}}},
 		},
-		LuaPlugins: []LuaPluginSpec{{
+		LuaPlugins: []engine.LuaPluginSpec{{
 			ID:             "ext.lua_guard",
 			Version:        "1.0.0",
 			APIVersion:     1,
@@ -218,13 +219,13 @@ return {
 	}
 
 	body := []byte("secret-token")
-	lease, err := e.ImportContent(ctx, ContentInput{
-		Representations: []RepresentationInput{{MIME: MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
+	lease, err := e.ImportContent(ctx, engine.ContentInput{
+		Representations: []engine.RepresentationInput{{MIME: engine.MimeText, Size: int64(len(body)), Reader: bytes.NewReader(body)}},
 	})
 	if err != nil {
 		t.Fatalf("ImportContent: %v", err)
 	}
-	if _, err := e.CommitContent(ctx, CommitRequest{RequestID: "req-lua-guard", LeaseID: lease.LeaseID}); err != nil {
+	if _, err := e.CommitContent(ctx, engine.CommitRequest{RequestID: "req-lua-guard", LeaseID: lease.LeaseID}); err != nil {
 		t.Fatalf("CommitContent: %v", err)
 	}
 	if !slices.Equal(trace, []string{"saw-guard"}) {
@@ -236,20 +237,20 @@ func TestProcessorStageValidation(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
 		name string
-		in   PluginInstance
+		in   engine.PluginInstance
 	}{
 		{
 			name: "unknown stage",
-			in:   PluginInstance{Plugin: &stageTestProcessor{id: "ext.badstage", stage: "first"}},
+			in:   engine.PluginInstance{Plugin: &stageTestProcessor{id: "ext.badstage", stage: "first"}},
 		},
 		{
 			name: "non-processor with stage",
-			in:   PluginInstance{Plugin: &stageTestObserver{id: "ext.obsstage", stage: plugin.ProcessorStageGuard}},
+			in:   engine.PluginInstance{Plugin: &stageTestObserver{id: "ext.obsstage", stage: plugin.ProcessorStageGuard}},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := New(ctx, Options{DataDir: testDataDir(t), Plugins: []PluginInstance{tc.in}}); err == nil {
+			if _, err := engine.New(ctx, engine.Options{DataDir: testDataDir(t), Plugins: []engine.PluginInstance{tc.in}}); err == nil {
 				t.Fatalf("expected New to reject %s", tc.name)
 			}
 		})

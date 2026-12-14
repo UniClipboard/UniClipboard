@@ -90,7 +90,7 @@ func TestPairCandidateRetriesUntilTheDeviceIsThere(t *testing.T) {
 	fa.pmu.Lock()
 	fa.connErr = nil
 	fa.pmu.Unlock()
-	na.e.retryCandidates()
+	na.e.dev.RetryCandidates()
 	eventually(t, "retry pairing", func() bool { _, err := na.e.st.Device(idA); return err == nil })
 	// A saw C as a new, unapproved device; C trusts nothing yet either.
 	eventually(t, "far side recorded", func() bool { _, err := nc.e.st.Device(na.e.ident.DeviceID()); return err == nil })
@@ -139,7 +139,7 @@ func TestPairCandidateConflictDoesNotPersistRetryRequest(t *testing.T) {
 	}
 
 	// Triggering candidate retries must not dial the peer or create a pending device on nc.
-	na.e.retryCandidates()
+	na.e.dev.RetryCandidates()
 	na.e.rt.Workers.Wait()
 	if _, err := nc.e.st.Device(na.e.ident.DeviceID()); err == nil {
 		t.Fatal("conflicting PairCandidate triggered background pairing on peer")
@@ -216,24 +216,4 @@ func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {
 
 func errCode2(err error) Code {
 	return code(err)
-}
-
-func TestProcessEndedDropsSessions(t *testing.T) {
-	na, nb, _, fa, _, _, conn, tok := candidateSetup(t)
-	idB := nb.e.ident.DeviceID()
-	pa := na.e.peerProcs()[0]
-	if !pa.Connected(idB) {
-		t.Fatal("setup: not connected")
-	}
-	pa.ProcessEnded()
-	if pa.Connected(idB) {
-		t.Fatal("session survived the process")
-	}
-	// The old token can never connect again; the new process must pass check_peer.
-	if err := fa.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok, Sequence: 3, State: "connected", RemoteAccepted: true}); errCode(err) != "invalid_state" {
-		t.Fatalf("revived: %q", errCode(err))
-	}
-	if pa.Connected(idB) {
-		t.Fatal("revived")
-	}
 }

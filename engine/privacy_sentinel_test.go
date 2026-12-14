@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log"
 	"log/slog"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 )
 
@@ -59,7 +61,7 @@ func assertNone(t *testing.T, sinks map[string]string, secrets map[string]string
 func TestClipboardBodyOnlyAppearsInContentReads(t *testing.T) {
 	logs, mutate := captureLogs(t)
 	const body = "BODY-SENTINEL-7f3a9c"
-	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: newErr(CodeUnavailable, "backend unavailable")}
+	bad := &fakeBackend{id: "test.bad", pol: allTypes, fail: fault.New(fault.Unavailable, "backend unavailable")}
 	a := newContentNode(t, func(o *Options) { mutate(o); o.extraBackends = append(o.extraBackends, bad) })
 	b := newContentNode(t, mutate)
 	start(t, a)
@@ -167,7 +169,7 @@ func TestRealProcessesKeepSecretsOutOfEveryOutput(t *testing.T) {
 	}
 	secrets := map[string]string{
 		"ticket": tk.Ticket, "ticket address": string(parsed.Access), "ticket token": string(parsed.Token),
-		"pairing token (base64)": b64.EncodeToString(parsed.Token),
+		"pairing token (base64)": base64.StdEncoding.EncodeToString(parsed.Token),
 	}
 	assertNone(t, map[string]string{
 		"logs": logs.String(), "events A": drainEvents(t, subA), "events B": drainEvents(t, subB),

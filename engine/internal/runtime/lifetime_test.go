@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
 )
@@ -87,5 +88,70 @@ func TestLifetimeAdmissionAndSettingsRevision(t *testing.T) {
 		if _, err := rt.Admit(t.Context(), class); err == nil || err.Code != fault.Closed {
 			t.Fatalf("class %d after close expected closed, got %v", class, err)
 		}
+	}
+}
+
+func TestSuspendDuringStartCancelsRun(t *testing.T) {
+	rt := New[Lifecycle, RuntimeState]()
+	enteredEnrich := make(chan struct{})
+	releaseEnrich := make(chan struct{})
+	noop := func() {}
+	ctrl := NewController(rt, ControllerHooks{
+		SyncEnabledLocked:             func() bool { return true },
+		SupportsRuntimeGenerationLock: func() bool { return false },
+		ScheduleSweepLocked:           noop,
+		StartEnrichment: func(context.Context) {
+			close(enteredEnrich)
+			<-releaseEnrich
+		},
+		StopEnrichment:          noop,
+		ReconcileLAN:            func(bool) {},
+		StopAllLANLocked:        func(bool) {},
+		SyncPeerStates:          noop,
+		ReconcileRelay:          noop,
+		StopRelay:               noop,
+		ResetEchoesLocked:       noop,
+		InvalidateApplyLocked:   func(bool) {},
+		ResetObservationsLocked: noop,
+		DeferCatchupLocked:      noop,
+		EmitCancelledApply:      func(context.Context) {},
+		CommitLifecycleLocked:   noop,
+		CommitRuntimeLocked:     noop,
+		NotifyAppStarted:        noop,
+	})
+
+	startDone := make(chan error, 1)
+	go func() { startDone <- ctrl.Start(t.Context()) }()
+	<-enteredEnrich
+
+	rt.Lock()
+	phase, hasRun := rt.Phase(), rt.Run() != nil
+	rt.Unlock()
+	if phase != LifecycleStarting || !hasRun {
+		t.Fatalf("during Start: phase=%s hasRun=%t, want starting/true", phase, hasRun)
+	}
+
+	suspended := make(chan error, 1)
+	go func() { suspended <- ctrl.SetRuntimeState(t.Context(), RuntimeSuspended) }()
+	// Suspension must wait while Start is still setting up its run.
+	select {
+	case err := <-suspended:
+		t.Fatalf("suspension returned during startup: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(releaseEnrich)
+	if err := <-startDone; err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := <-suspended; err != nil {
+		t.Fatalf("SetRuntimeState(suspended): %v", err)
+	}
+
+	rt.Lock()
+	runErr, mode, netUp := rt.Run().Err(), rt.Mode(), rt.NetworkUp()
+	rt.Unlock()
+	if mode != RuntimeSuspended || netUp || runErr == nil {
+		t.Fatalf("mode=%s netUp=%t runErr=%v", mode, netUp, runErr)
 	}
 }

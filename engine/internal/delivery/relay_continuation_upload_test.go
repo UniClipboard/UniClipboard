@@ -186,7 +186,7 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 	defer fleet.Close()
 	relayFleet.Store(fleet)
 
-	b := NewPeerBackendForTest(svc, instanceID, nil)
+	b := newPeerBackendForTest(svc, instanceID, nil)
 	trustRev, ok := b.TrustRevision(peerID)
 	if !ok {
 		t.Fatal("expected trusted peer")

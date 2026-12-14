@@ -630,11 +630,6 @@ func (s *Service) SubmitContent(ctx context.Context, req SubmitRequest) (ids.Ope
 	return s.submit(ctx, req)
 }
 
-// SubmitInternal submits a request directly without origin/RequestID external validation (for tests).
-func (s *Service) SubmitInternal(ctx context.Context, req SubmitRequest) (ids.Operation, error) {
-	return s.submit(ctx, req)
-}
-
 func (s *Service) submit(ctx context.Context, req SubmitRequest) (ids.Operation, error) {
 	req.BackendIDs, req.DeviceIDs = slices.Clone(req.BackendIDs), slices.Clone(req.DeviceIDs)
 	req.traceCtx = s.obs.InheritTrace(context.Background(), ctx)

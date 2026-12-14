@@ -48,15 +48,34 @@ func (p *inspectablePeer) ProbePeers(_ context.Context, peerIDs []string) ([]rpc
 }
 
 func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
-	na, nb, fa, fb := allowedPair(t)
-	idB := nb.e.ident.DeviceID()
+	fa := &fakePeer{}
 	insp := &inspectablePeer{
 		fakePeer: fa,
-		snaps: map[string]rpc.PeerLinkStatus{
-			idB: {PeerID: idB, State: rpc.LinkStateConnecting},
-		},
+		snaps:    map[string]rpc.PeerLinkStatus{},
 	}
-	na.e.peerProcs()[0].SetPeerPluginForTest(insp)
+	na := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: insp}} })
+	nb, fb := peerNode(t)
+	bind := []byte("first")
+	if _, ea, _, eb := runHandshake(t, fa, fb, "first", nil, bind, bind); ea != nil || eb != nil {
+		t.Fatal(ea, eb)
+	}
+	idB := nb.e.ident.DeviceID()
+	d, _ := na.e.st.Device(idB)
+	if _, err := na.e.st.TrustDevice(idB, d.Revision); err != nil {
+		t.Fatal(err)
+	}
+	bd, err := na.e.st.InstanceBinding(idB, "test.peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := na.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
+		t.Fatal(err)
+	}
+	na.e.deliv.SyncPeerStates()
+
+	insp.mu.Lock()
+	insp.snaps[idB] = rpc.PeerLinkStatus{PeerID: idB, State: rpc.LinkStateConnecting}
+	insp.mu.Unlock()
 
 	// Before any connected session, inspector's connecting state should project to Connecting.
 	ds, err := na.e.ListDevices(bg)
@@ -75,9 +94,9 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 	if bd, err := nb.e.st.InstanceBinding(da.ID, "test.peer"); err == nil {
 		_, _ = nb.e.st.AuthorizeBinding(bd.ID, bd.Revision)
 	}
-	nb.e.syncPeerStates()
-	bind := []byte("refresh-test")
-	dA, eA, dB, eB := runHandshake(t, fa, fb, "c1", nil, bind, bind)
+	nb.e.deliv.SyncPeerStates()
+	refreshBind := []byte("refresh-test")
+	dA, eA, dB, eB := runHandshake(t, fa, fb, "c1", nil, refreshBind, refreshBind)
 	if eA != nil || eB != nil || dA.Decision != "allow" || dB.Decision != "allow" {
 		t.Fatalf("handshake failed: %+v %v / %+v %v", dA, eA, dB, eB)
 	}
@@ -98,7 +117,7 @@ func TestRefreshConnectionsProjectsPathLatencyAndConnecting(t *testing.T) {
 	}
 
 	// Unknown device ID must return CodeNotFound.
-	if _, err := na.e.RefreshConnections(bg, "nonexistent"); err == nil || asError(err).Code != CodeNotFound {
+	if _, err := na.e.RefreshConnections(bg, "nonexistent"); code(err) != CodeNotFound {
 		t.Fatalf("unknown device err = %v, want not_found", err)
 	}
 }

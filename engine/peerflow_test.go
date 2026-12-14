@@ -6,9 +6,6 @@ import (
 	"io"
 	"testing"
 
-	"github.com/uniclipboard/unic/engine/internal/delivery"
-	"github.com/uniclipboard/unic/internal/peerbackend"
-
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -423,9 +420,5 @@ func TestDeliveryRecoveryBudgetDrill(t *testing.T) {
 	}
 	if got := fa.sends.Load(); got != wantSends {
 		t.Fatalf("sends = %d, want %d", got, wantSends)
-	}
-	// Uncertain write control: NEVER authorizes a second body under any budget.
-	if act := delivery.NextAction(bg, peerbackend.ErrSessionClosed, 0, true, true, true, true); act != delivery.ActionStop {
-		t.Fatalf("uncertain write got %v, want ActionStop", act)
 	}
 }

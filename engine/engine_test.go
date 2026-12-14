@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -380,7 +381,7 @@ func TestCapabilities(t *testing.T) {
 	}
 	c, _ = n.e.GetCapabilities(bg)
 	// Not started yet: the host could observe, but the engine will not.
-	if c.Effective.Observe != AbilityUnavailable || len(c.Effective.ReadFormats) != 0 || !contains(c.Restrictions, "not_running") {
+	if c.Effective.Observe != AbilityUnavailable || len(c.Effective.ReadFormats) != 0 || !slices.Contains(c.Restrictions, "not_running") {
 		t.Fatalf("not running: %+v", c)
 	}
 	start(t, n)
@@ -396,7 +397,7 @@ func TestCapabilities(t *testing.T) {
 	policy(BackendTailcat, func(p *BackendSyncPolicy) { p.Images = false })(&s.Value)
 	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
 	c, _ = n.e.GetCapabilities(bg)
-	if got := strings.Join(c.Effective.ReadFormats, ","); got != "text/plain" || !contains(c.Restrictions, "images_disabled") {
+	if got := strings.Join(c.Effective.ReadFormats, ","); got != "text/plain" || !slices.Contains(c.Restrictions, "images_disabled") {
 		t.Fatalf("images off: %+v", c)
 	}
 	// Pausing sync keeps the connections but disables everything.
@@ -404,7 +405,7 @@ func TestCapabilities(t *testing.T) {
 	s.Value.Sync.Enabled = false
 	_, _ = n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: s.Revision, Value: s.Value})
 	c, _ = n.e.GetCapabilities(bg)
-	if len(c.Effective.ReadFormats) != 0 || !contains(c.Restrictions, "sync_disabled") {
+	if len(c.Effective.ReadFormats) != 0 || !slices.Contains(c.Restrictions, "sync_disabled") {
 		t.Fatalf("sync off: %+v", c)
 	}
 }
@@ -519,7 +520,7 @@ func waitOp(t *testing.T, e *Engine, id OperationID, phase Phase) Operation {
 	return o
 }
 
-func linked(x, y node) bool { return x.e.anyConnected(string(selfID(y.e))) }
+func linked(x, y node) bool { return x.e.deliv.PeerConnected("", string(selfID(y.e))) }
 
 func connected(a, b node) bool { return linked(a, b) && linked(b, a) }
 

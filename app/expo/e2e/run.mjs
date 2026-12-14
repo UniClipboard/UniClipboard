@@ -468,9 +468,11 @@ try {
           } catch (error) {
             throw new SuiteError(clipboardFailureCode(error) ?? "iOS live clipboard fixture clear failed");
           }
+          // Hosted cold starts can spend more than the default four minutes
+          // building, connecting to, and health-checking the XCTest runner.
           await command(process.execPath, [
             driver, "prepare", "ios-runner", "--platform", "ios", "--udid", options.device,
-            "--session", driverSession(options.device) + "-0",
+            "--session", driverSession(options.device) + "-0", "--timeout", "420000",
           ], "ios-live-prepare-runner");
         }
         if (options.platform === "android" && (name === "live-setup" || name === "live-devices-settings")) {

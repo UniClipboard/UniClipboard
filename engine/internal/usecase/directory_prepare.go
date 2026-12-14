@@ -73,7 +73,7 @@ func (s *directoryScan) add(entry content.DirectoryEntry, expected *content.File
 			return fault.New(fault.Unsupported, "selection source is unavailable")
 		case entry.Size > s.budget-s.total:
 			return errDirectoryCrossNetworkLimit
-		case len(s.files) >= directory.MaxFiles || entry.Size > s.limits.fileByteLimit() || entry.Size < 0:
+		case len(s.files) >= directory.MaxFiles || entry.Size > s.limits.FileByteLimit() || entry.Size < 0:
 			return fault.New(fault.LimitExceeded, "directory file limit exceeded")
 		case entry.Size > s.limits.MaxTotalBytes-s.total:
 			return fault.New(fault.LimitExceeded, "directory total limit exceeded")

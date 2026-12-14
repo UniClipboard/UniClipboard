@@ -169,7 +169,7 @@ func (t *Task) Apply(target Target, u Update, now time.Time, env Environment) Ch
 		}
 		status.TransportRoute = u.Route
 	case u.Progress != nil:
-		if !status.advance(u.Progress) {
+		if !advanceTargetProgress(status, u.Progress) {
 			return Change{}
 		}
 		c.ReceiptChanged = u.Receipt != "" && u.Receipt != status.ReceiptStage
@@ -201,7 +201,7 @@ func (t *Task) Apply(target Target, u Update, now time.Time, env Environment) Ch
 	return c
 }
 
-func (s *TargetStatus) advance(p *TransferProgress) bool {
+func advanceTargetProgress(s *TargetStatus, p *TransferProgress) bool {
 	var previous int64
 	if s.Progress != nil {
 		previous = s.Progress.BytesSent

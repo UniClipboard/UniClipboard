@@ -13,22 +13,22 @@ import (
 )
 
 const (
-	maxSwitches     = 3
-	MaxOfferRetries = 2
-	offerGrace      = 100 * time.Millisecond
-	ackTimeout      = 30 * time.Second
-	RetryBackoff    = 500 * time.Millisecond
+	offerGrace   = 100 * time.Millisecond
+	ackTimeout   = 30 * time.Second
+	RetryBackoff = 500 * time.Millisecond
 )
 
 // Handoff uses a single encrypted payload and a single set of confirmed
 // chunks for HTTP, a concurrent probe and any subsequent peer session.
 type Handoff struct {
-	Peer      string
-	Bridge    plugin.PeerRelayHandoffBridge
-	Wake      <-chan struct{}
-	LargeFile bool
-	Source    sizedSource
-	Report    func(Progress)
+	Peer            string
+	Bridge          plugin.PeerRelayHandoffBridge
+	Wake            <-chan struct{}
+	LargeFile       bool
+	MaxSwitches     int
+	MaxOfferRetries int
+	Source          sizedSource
+	Report          func(Progress)
 }
 
 type sizedSource interface {
@@ -66,6 +66,8 @@ type send struct {
 	upload            *Upload
 	chunks            *Chunks
 	envelope          []byte
+	maxSwitches       int
+	maxOfferRetries   int
 	retries, switches int
 	httpStart         time.Time
 	probed, hybrid    bool
@@ -84,6 +86,7 @@ func (u *Upload) Send(ctx context.Context, chunks *Chunks, h Handoff) (Result, e
 	s := &send{
 		Peer: h.Peer, Bridge: h.Bridge, Wake: h.Wake, LargeFile: h.LargeFile, TransferID: env.TransferID,
 		Source: h.Source, Report: h.Report, upload: u, chunks: chunks, envelope: data,
+		maxSwitches: h.MaxSwitches, maxOfferRetries: h.MaxOfferRetries,
 	}
 	defer s.Close()
 	result, err := s.run(ctx)
@@ -123,7 +126,7 @@ func (s *send) run(ctx context.Context) (Result, error) {
 
 func (s *send) race(ctx context.Context, batch Batch) (bool, string, error) {
 	update := func(int) { s.progress(nil) }
-	if s.Bridge == nil || s.probed || s.switches >= maxSwitches {
+	if s.Bridge == nil || s.probed || s.switches >= s.maxSwitches {
 		return false, "", batch.Run(ctx, s.Source, update)
 	}
 	if s.httpStart.IsZero() {
@@ -155,7 +158,7 @@ func (s *send) race(ctx context.Context, batch Batch) (bool, string, error) {
 }
 
 func (s *send) canSwitch(required ackRequirement) bool {
-	return s.switches < maxSwitches && s.Ready(required)
+	return s.switches < s.maxSwitches && s.Ready(required)
 }
 
 func (s *send) waitSession(ctx context.Context, required ackRequirement) bool {
@@ -218,7 +221,7 @@ func (s *send) open(ctx context.Context) error {
 }
 
 func (s *send) retryOffer(ctx context.Context, reason string, err error) bool {
-	if ctx.Err() != nil || s.retries >= MaxOfferRetries {
+	if ctx.Err() != nil || s.retries >= s.maxOfferRetries {
 		return false
 	}
 	if failure, ok := errors.AsType[*rpc.Error](err); ok && failure.Code == rpc.CodeUnavailable {
@@ -288,7 +291,7 @@ func (s *send) handoff(ctx context.Context, recovery bool) (Result, bool, error)
 		if !broken || recovery || ctx.Err() != nil {
 			return result, false, err
 		}
-		if s.switches >= maxSwitches || !s.waitSession(ctx, offerOnly) {
+		if s.switches >= s.maxSwitches || !s.waitSession(ctx, offerOnly) {
 			return Result{}, true, nil
 		}
 		needOffer = true

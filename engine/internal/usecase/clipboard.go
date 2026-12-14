@@ -2,20 +2,12 @@ package usecase
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"io"
-	"os"
-	"sort"
 	"strconv"
-
-	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/internal/clip"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
 
 type ObserveMode = clipboard.ObserveMode
@@ -77,64 +69,7 @@ const (
 	ApplyOutcomeDeferred = clipboard.Deferred
 )
 
-// hashContentParts computes the same SHA-256 digest as clip.Snapshot.Hash
-// without loading disk-backed representation blobs into memory.
-func hashContentParts(parts []*content.Part) string {
-	if len(parts) == 0 {
-		return ""
-	}
-	var reps []*content.Part
-	var files []*content.Part
-	for _, p := range parts {
-		if p.Desc.Kind == content.PartFile {
-			files = append(files, p)
-		} else {
-			reps = append(reps, p)
-		}
-	}
-	sort.Slice(reps, func(i, j int) bool { return reps[i].Desc.MIME < reps[j].Desc.MIME })
-	sort.Slice(files, func(i, j int) bool { return files[i].Desc.Name < files[j].Desc.Name })
-	h := sha256.New()
-	for _, p := range reps {
-		switch {
-		case clip.IsOriginalImage(p.Desc.MIME):
-			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.Desc.MIME), p.Desc.MIME, p.Desc.Size)
-			digest := clip.ImageDigest(p.Data, p.SHA256)
-			h.Write(digest[:])
-		case p.Data != nil:
-			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.Desc.MIME), p.Desc.MIME, len(p.Data))
-			h.Write(p.Data)
-		case p.Path != "":
-			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.Desc.MIME), p.Desc.MIME, p.Desc.Size)
-			if f, err := os.Open(p.Path); err == nil {
-				_, _ = io.CopyN(h, f, p.Desc.Size)
-				_ = f.Close()
-			}
-		default:
-			_, _ = fmt.Fprintf(h, "P%d:%s:0:", len(p.Desc.MIME), p.Desc.MIME)
-		}
-	}
-	for _, f := range files {
-		_, _ = fmt.Fprintf(h, "F%d:%s:%d:", len(f.Desc.Name), f.Desc.Name, f.Desc.Size)
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// contentKey identifies content for de-duplication: equal content gives an
-// equal key on every device. Files count by name and size only.
-func contentKey(c *content.Object) string {
-	if c == nil {
-		return ""
-	}
-	h := hashContentParts(c.Parts)
-	if content.DirectoryReference(c) {
-		return h + "/copy/" + c.CopyID
-	}
-	if len(c.FileImagePNG) > 0 {
-		return h + "/image/" + fmt.Sprintf("%x", sha256.Sum256(c.FileImagePNG))
-	}
-	return h
-}
+func contentKey(c *content.Object) string { return content.Key(c) }
 
 // ---- observation ----
 
@@ -208,16 +143,16 @@ func (e *Node) startObservationLocked(ctx context.Context, o Observation, c *con
 	if content.DirectoryReference(c) {
 		var cancel context.CancelFunc
 		if automaticDirectory(o.LocalOnly, e.settings.Sync) {
-			cancel = entry.cancel
+			cancel = entry.Cancel
 		}
 		record.PrepareDirectory(cancel)
 	}
 	// Stop and admission share mu. Register the waiter before releasing it.
 	e.lifetime.Workers.Go(func() {
-		<-entry.done
+		<-entry.Done
 		sub := clipboard.Submission{
 			OperationID: string(entry.OperationID), HistoryID: string(entry.HistoryID),
-			LocalOnly: entry.localOnly, Committed: entry.Error == nil, Failure: entry.legacyErr(),
+			LocalOnly: entry.LocalOnly, Committed: entry.Error == nil, Failure: entry.LegacyErr(),
 		}
 		e.lifetime.Lock()
 		e.clipboardLifecycle.Complete(record, e.lifetime.Active(), sub)

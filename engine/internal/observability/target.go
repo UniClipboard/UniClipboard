@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/internal/audit"
 )
 
@@ -16,18 +17,18 @@ type Target struct {
 	stepStatus audit.StepStatus
 }
 
-func (t *Target) Select(route string) bool {
+func (t *Target) Select(route operations.TransportRoute) bool {
 	t.UpdatedMs, t.Status = time.Now().UnixMilli(), "sending"
-	t.step, t.stepStatus, t.Route = audit.StepSyncTargetRoute, audit.StepInFlight, route
+	t.step, t.stepStatus, t.Route = audit.StepSyncTargetRoute, audit.StepInFlight, string(route)
 	switch route {
-	case "relay":
+	case operations.RouteRelay:
 		t.RelayOutcome = audit.RouteAttempted
-	case "hybrid":
+	case operations.RouteHybrid:
 		t.RelayOutcome = audit.RouteAttempted
 		fallthrough
-	case "p2p":
-		t.Route, t.P2POutcome = "p2p", audit.RouteAttempted
-	case "lan_direct":
+	case operations.RouteP2P:
+		t.Route, t.P2POutcome = string(operations.RouteP2P), audit.RouteAttempted
+	case operations.RouteLANDirect:
 		// LAN has its own route and is not evidence of a P2P attempt.
 	default:
 		return false
@@ -35,57 +36,58 @@ func (t *Target) Select(route string) bool {
 	return true
 }
 
-func (t *Target) Progress(route string, receipt audit.ReceiptStage) {
+func (t *Target) Progress(route operations.TransportRoute, receipt operations.ReceiptStage) {
 	t.Status, t.UpdatedMs = "sending", time.Now().UnixMilli()
-	t.resolve(route, receipt, audit.RouteNone, false)
+	t.resolve(route, audit.ReceiptStage(receipt), audit.RouteNone, false)
 }
 
-func (t *Target) Finish(route string, receipt audit.ReceiptStage, group bool, state, failure string) {
+func (t *Target) Finish(route operations.TransportRoute, receipt operations.ReceiptStage, group bool, state operations.TargetState, failure string) {
 	t.UpdatedMs, t.Status = time.Now().UnixMilli(), "sent"
 	t.step, t.stepStatus = audit.StepSyncTargetResult, audit.StepOK
+	stage := audit.ReceiptStage(receipt)
 	var fallback audit.RouteOutcome
 	switch state {
-	case "sent":
-		if receipt == audit.ReceiptRelayStored {
+	case operations.TargetSent:
+		if receipt == operations.ReceiptStageRelayStored {
 			t.stepStatus, t.ReasonCode = audit.StepPending, audit.ReasonRelayUnconfirmed
 		}
-	case "discarded":
-		receipt = audit.ReceiptRemoteDiscarded
+	case operations.TargetDiscarded:
+		stage = audit.ReceiptRemoteDiscarded
 		t.stepStatus, t.ReasonCode = audit.StepBlocked, audit.ReasonRemoteDiscarded
 		if failure == audit.ReasonSizeLimit {
 			t.ReasonCode = failure
 		}
-	case "superseded":
+	case operations.TargetSuperseded:
 		fallback = audit.RouteCancelled
 		t.Status, t.stepStatus, t.ReasonCode = "cancelled", audit.StepSkipped, audit.ReasonCancelled
-	case "failed":
+	case operations.TargetFailed:
 		fallback = audit.RouteFailed
 		t.Status, t.stepStatus = "failed", audit.StepFailed
 		t.ReasonCode = cmp.Or(failure, audit.ReasonTransportError)
 	}
-	t.resolve(route, receipt, fallback, group)
+	t.resolve(route, stage, fallback, group)
 }
 
 // A verified receipt takes precedence over terminal state. Relay storage
 // identifies its route even when the transfer also tried a direct path.
-func (t *Target) resolve(route string, receipt audit.ReceiptStage, outcome audit.RouteOutcome, group bool) {
+func (t *Target) resolve(route operations.TransportRoute, receipt audit.ReceiptStage, outcome audit.RouteOutcome, group bool) {
 	switch receipt {
 	case audit.ReceiptRemoteReceived, audit.ReceiptRemoteDiscarded, audit.ReceiptLocalWritten:
 		outcome = audit.RouteOutcome(receipt)
-		if route == "relay" && receipt == audit.ReceiptLocalWritten {
+		if route == operations.RouteRelay && receipt == audit.ReceiptLocalWritten {
 			outcome = audit.RouteAttempted
 		}
 	case audit.ReceiptRelayStored:
-		route, outcome = "relay", audit.RouteRelayStored
+		route, outcome = operations.RouteRelay, audit.RouteRelayStored
 	default:
 		receipt = audit.ReceiptNone
 	}
 	t.ReceiptStage = receipt
 	switch route {
-	case "relay":
-		t.Route, t.RelayOutcome = route, outcome
-	case "lan_direct":
-		t.Route = route
+	case operations.RouteRelay:
+		t.Route, t.RelayOutcome = string(route), outcome
+	case operations.RouteLANDirect:
+		t.Route = string(route)
 	default:
 		t.P2POutcome = outcome
 		switch {
@@ -94,7 +96,7 @@ func (t *Target) resolve(route string, receipt audit.ReceiptStage, outcome audit
 		case group:
 			t.Route = "channel"
 		default:
-			t.Route = "p2p"
+			t.Route = string(operations.RouteP2P)
 		}
 	}
 }

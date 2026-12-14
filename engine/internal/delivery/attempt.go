@@ -29,6 +29,11 @@ const (
 	StateDiscarded  = "discarded"
 	StateFailed     = "failed"
 	StateSuperseded = "superseded"
+
+	// HandoffMaxSwitches and HandoffMaxOfferRetries are Delivery's retry
+	// budgets for Relay <-> P2P handoff orchestration.
+	HandoffMaxSwitches     = 3
+	HandoffMaxOfferRetries = 2
 )
 
 // Final reports whether a continuation observed a receipt or an explicit

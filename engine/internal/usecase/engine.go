@@ -260,8 +260,8 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 			if b == nil {
 				return false, false, nil
 			}
-			lv, _ := b.sb.(plugin.ChannelLeaver)
-			return true, b.spec.RemoteRevocation, lv
+			lv, _ := b.SyncBackend().(plugin.ChannelLeaver)
+			return true, b.Spec().RemoteRevocation, lv
 		},
 	})
 	e.offers = devices.NewOffers(e.lifetime.Mutex(), opts.rendezvous, func() { e.commitLocked(EventPairingCode) })

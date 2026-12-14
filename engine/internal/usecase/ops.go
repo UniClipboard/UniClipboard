@@ -35,7 +35,7 @@ func (p *pairingOp) Retention() (RequestID, int64, bool) {
 }
 
 func (p *pairingOp) Published() bool     { return true }
-func (p *pairingOp) Snapshot() Operation { return p.op.clone() }
+func (p *pairingOp) Snapshot() Operation { return p.op.Clone() }
 
 func (p *pairingOp) markConnecting(now time.Time) bool {
 	if p.op.Done() {
@@ -66,25 +66,7 @@ func (p *pairingOp) succeed(res PairingResult, now time.Time) bool {
 	return true
 }
 
-// sendOp is Delivery's typed operation record for an outbound dispatch.
-type sendOp struct {
-	send        *delivery.Task // detached at completion; guarded by Runtime.Lock
-	unpublished bool           // submission preparation has reserved this operation
-	op          Operation
-}
-
-func (s *sendOp) Retention() (RequestID, int64, bool) {
-	return s.op.RequestID, s.op.UpdatedAtMs, !s.unpublished && s.op.Done()
-}
-
-func (s *sendOp) Published() bool { return !s.unpublished }
-func (s *sendOp) Snapshot() Operation {
-	out := s.op.clone()
-	if s.send != nil {
-		out.Targets = s.send.Targets()
-	}
-	return out
-}
+type sendOp = delivery.SendOp
 
 // receiveOp is Receive's typed operation record for an inbound transfer.
 type receiveOp struct {
@@ -99,7 +81,7 @@ func (r *receiveOp) Retention() (RequestID, int64, bool) {
 }
 
 func (r *receiveOp) Published() bool     { return true }
-func (r *receiveOp) Snapshot() Operation { return r.op.clone() }
+func (r *receiveOp) Snapshot() Operation { return r.op.Clone() }
 
 // operationsLocked returns published operations sorted oldest-first.
 func (e *Node) operationsLocked(now time.Time) []Operation {
@@ -151,31 +133,31 @@ func (e *Node) reserveSendLocked(req RequestID, prepared bool) (*sendOp, *fault.
 			return nil, fault.New(fault.Conflict, "the send operation already exists")
 		}
 		o := &sendOp{
-			send: &delivery.Task{},
-			op: Operation{
+			Send: &delivery.Task{},
+			Op: Operation{
 				ID: e.ops.NextID(), RequestID: req, Kind: OperationSend,
 				CreatedAtMs: ms, UpdatedAtMs: ms, Phase: PhaseQueued,
 			},
 		}
-		if !e.ops.Reserve(o.op.ID, o) {
+		if !e.ops.Reserve(o.Op.ID, o) {
 			return nil, operationLimit()
 		}
-		e.ops.BindOperation(req, key, o.op.ID)
-		e.operationIDChangedLocked(o.op.ID)
+		e.ops.BindOperation(req, key, o.Op.ID)
+		e.operationIDChangedLocked(o.Op.ID)
 		return o, nil
 	}
 	o := &sendOp{
-		send:        &delivery.Task{},
-		unpublished: true,
-		op: Operation{
+		Send:        &delivery.Task{},
+		Unpublished: true,
+		Op: Operation{
 			ID: e.ops.NextID(), RequestID: req, Kind: OperationSend,
 			CreatedAtMs: ms, UpdatedAtMs: ms, Phase: PhaseQueued,
 		},
 	}
-	if !e.ops.Reserve(o.op.ID, o) {
+	if !e.ops.Reserve(o.Op.ID, o) {
 		return nil, operationLimit()
 	}
-	o.send.Cancel = e.ops.Result(req).cancel
+	o.Send.Cancel = e.ops.Result(req).Cancel
 	return o, nil
 }
 
@@ -184,8 +166,8 @@ func (e *Node) operationIDChangedLocked(id OperationID) {
 }
 
 func (e *Node) sendChangedLocked(o *sendOp) {
-	if !o.unpublished {
-		e.operationIDChangedLocked(o.op.ID)
+	if !o.Unpublished {
+		e.operationIDChangedLocked(o.Op.ID)
 	}
 }
 

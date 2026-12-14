@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -18,22 +19,12 @@ import (
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
-func hasTIFF(set sendSet) bool {
-	return slices.ContainsFunc(set.parts, func(p *content.Part) bool {
-		return p.Desc.Kind == content.PartRepresentation && p.Desc.MIME == clip.TIFF
-	})
-}
+func hasTIFF(set sendSet) bool { return set.HasTIFF() }
 
-func relayBodySize(message wire.Clip) int64 {
-	var size int64
-	for _, part := range message.Parts {
-		size += part.BodySize()
-	}
-	return size
-}
+func relayBodySize(message wire.Clip) int64 { return delivery.RelayBodySize(message) }
 
 func (e *Node) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, func(), error) {
-	if !hasTIFF(plan.view.set) {
+	if !hasTIFF(plan.view.Set) {
 		return plan, func() {}, nil
 	}
 	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
@@ -46,7 +37,7 @@ func (e *Node) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, 
 			_ = part.Close()
 		}
 	}
-	for i, p := range plan.view.set.parts {
+	for i, p := range plan.view.Set.Parts {
 		if p.Desc.Kind != content.PartRepresentation || p.Desc.MIME != clip.TIFF {
 			continue
 		}
@@ -70,90 +61,14 @@ func (e *Node) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, 
 	return plan, cleanup, nil
 }
 
-// relayBodies owns the ciphertext for a send. Original images and online
-// continuations stage it on disk under the same storage reservation.
-type relayBodies struct {
-	memory [][]byte
-	file   *os.File
-	stride int64
-	total  int64
-	budget *content.Store
-}
+type relayBodies = delivery.RelayBodies
 
 func (e *Node) relayChunkBodies(plan relayPlan, chunkSize, count int, plainTotal int64) (relayBodies, error) {
-	if !containsOriginalImage(plan.view.set) {
-		return relayBodies{memory: make([][]byte, count)}, nil
-	}
-	bodies, ok := e.reserveRelayFile(chunkSize, plainTotal+int64(count)*relaycrypto.GCMTagSize)
-	if !ok {
-		return relayBodies{}, fault.New(fault.ResourceExhausted, "not enough storage to stage relay image")
-	}
-	if err := bodies.open(e.recvDir(), "outgoing-relay-image-"); err != nil {
-		bodies.close()
-		return relayBodies{}, fault.New(fault.Unavailable, "cannot stage relay image")
-	}
-	return bodies, nil
+	return delivery.NewRelayChunkBodies(e.cs, e.recvDir(), plan.view.Set, chunkSize, count, plainTotal)
 }
 
 func (e *Node) reserveRelayFile(chunkSize int, total int64) (relayBodies, bool) {
-	if e.cs.Reserve(total) != 0 {
-		return relayBodies{}, false
-	}
-	return relayBodies{stride: int64(chunkSize) + relaycrypto.GCMTagSize, total: total, budget: e.cs}, true
-}
-
-func (b *relayBodies) open(dir, pattern string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, pattern)
-	b.file = file
-	return err
-}
-
-func (b *relayBodies) close() {
-	if b.file != nil {
-		_ = b.file.Close()
-		_ = os.Remove(b.file.Name())
-	}
-	if b.budget != nil {
-		b.budget.Refund(b.total)
-	}
-}
-
-func (b relayBodies) Size(index int) int64 {
-	if b.file == nil {
-		return int64(len(b.memory[index]))
-	}
-	return min(b.stride, b.total-int64(index)*b.stride)
-}
-
-func (b relayBodies) write(index int, data []byte) error {
-	if b.file == nil {
-		b.memory[index] = data
-		return nil
-	}
-	if _, err := b.file.WriteAt(data, int64(index)*b.stride); err != nil {
-		return fault.New(fault.Unavailable, "cannot stage relay image")
-	}
-	return nil
-}
-
-func (b relayBodies) ReadChunk(index int) ([]byte, error) {
-	if b.file == nil {
-		return b.memory[index], nil
-	}
-	data, err := b.readFile(index)
-	if err != nil {
-		return nil, fault.New(fault.Unavailable, "cannot read relay image chunk")
-	}
-	return data, nil
-}
-
-func (b relayBodies) readFile(index int) ([]byte, error) {
-	data := make([]byte, b.Size(index))
-	_, err := b.file.ReadAt(data, int64(index)*b.stride)
-	return data, err
+	return delivery.ReserveRelayFile(e.cs, chunkSize, total)
 }
 
 func (p relayPlan) delivery(env relaycrypto.Envelope) relayclient.SharedDelivery {
@@ -206,7 +121,7 @@ func (e *Node) sealRelayPayload(ctx context.Context, origin string, plan relayPl
 func (e *Node) prepareRelayPayload(ctx context.Context, origin string, plan relayPlan, hdrBytes []byte, chunkSize, totalChunks int, shared bool, saveChunk func(int, []byte) error) (relaycrypto.SealEnvelopeInput, *relayclient.CreatePreparation, error) {
 	checked := time.Now()
 	// Open all parts upfront so source_changed is detected before upload starts.
-	hs := make([]io.ReadCloser, len(plan.view.set.parts))
+	hs := make([]io.ReadCloser, len(plan.view.Set.Parts))
 	closeAll := func() {
 		for _, rc := range hs {
 			if rc != nil {
@@ -215,7 +130,7 @@ func (e *Node) prepareRelayPayload(ctx context.Context, origin string, plan rela
 		}
 	}
 	defer closeAll()
-	for i, p := range plan.view.set.parts {
+	for i, p := range plan.view.Set.Parts {
 		if packed := plan.packedImages[i]; packed != nil {
 			hs[i] = packed
 			continue

@@ -3,12 +3,10 @@ package usecase
 import (
 	"context"
 	"reflect"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
@@ -20,8 +18,8 @@ func (s State) Clone() State { return s.clone() }
 // clone returns a deep copy, so that callers cannot alter engine state.
 func (s State) clone() State {
 	c := s
-	c.Capabilities = s.Capabilities.clone()
-	c.Settings.Value = s.Settings.Value.clone()
+	c.Capabilities = s.Capabilities.Clone()
+	c.Settings.Value = s.Settings.Value.Clone()
 	c.Devices = make([]Device, len(s.Devices))
 	for i, d := range s.Devices {
 		d.Bindings = append([]DeviceBinding(nil), d.Bindings...)
@@ -42,98 +40,9 @@ func (s State) clone() State {
 	}
 	c.Operations = make([]Operation, len(s.Operations))
 	for i, o := range s.Operations {
-		c.Operations[i] = o.clone()
+		c.Operations[i] = o.Clone()
 	}
 	return c
-}
-
-func (o Operation) clone() Operation {
-	if o.Pairing != nil {
-		p := *o.Pairing
-		o.Pairing = &p
-	}
-	if o.Error != nil {
-		e := *o.Error
-		o.Error = &e
-	}
-	if o.Targets != nil {
-		ts := make([]delivery.TargetStatus, len(o.Targets))
-		for i, t := range o.Targets {
-			if t.Progress != nil {
-				p := *t.Progress
-				t.Progress = &p
-			}
-			if t.Error != nil {
-				e := *t.Error
-				t.Error = &e
-			}
-			ts[i] = t
-		}
-		o.Targets = ts
-	}
-	if o.Receive != nil {
-		r := *o.Receive
-		o.Receive = &r
-	}
-	return o
-}
-
-func (h HostCapabilities) clone() HostCapabilities {
-	h.ReadFormats = append([]string{}, h.ReadFormats...)
-	h.WriteFormats = append([]string{}, h.WriteFormats...)
-	return h
-}
-
-func (c Capabilities) clone() Capabilities {
-	c.Host = c.Host.clone()
-	c.Effective = c.Effective.clone()
-	c.CoreFormats = append([]string{}, c.CoreFormats...)
-	c.Restrictions = append([]string(nil), c.Restrictions...)
-	return c
-}
-
-// normalizeHost validates and canonicalizes a host's declaration.
-func normalizeHost(h HostCapabilities) (HostCapabilities, *fault.Error) {
-	ab := func(a Ability) (Ability, bool) {
-		switch a {
-		case "":
-			return AbilityUnsupported, true
-		case AbilityAvailable, AbilityPermissionRequired, AbilityUnavailable, AbilityUnsupported:
-			return a, true
-		}
-		return a, false
-	}
-	var ok1, ok2 bool
-	if h.Observe, ok1 = ab(h.Observe); !ok1 {
-		return h, fault.New(fault.InvalidArgument, "unknown observe ability")
-	}
-	if h.Apply, ok2 = ab(h.Apply); !ok2 {
-		return h, fault.New(fault.InvalidArgument, "unknown apply ability")
-	}
-	norm := func(in []string) ([]string, bool) {
-		seen := map[string]bool{}
-		out := []string{}
-		for _, f := range in {
-			f = strings.ToLower(strings.TrimSpace(f))
-			if f == "" || len(f) > 127 || !strings.Contains(f, "/") || strings.ContainsAny(f, " \t\r\n") {
-				return nil, false
-			}
-			if !seen[f] {
-				seen[f] = true
-				out = append(out, f)
-			}
-		}
-		sort.Strings(out)
-		return out, true
-	}
-	var ok bool
-	if h.ReadFormats, ok = norm(h.ReadFormats); !ok {
-		return h, fault.New(fault.InvalidArgument, "invalid MIME type in ReadFormats")
-	}
-	if h.WriteFormats, ok = norm(h.WriteFormats); !ok {
-		return h, fault.New(fault.InvalidArgument, "invalid MIME type in WriteFormats")
-	}
-	return h, nil
 }
 
 func intersect(a, b []string) []string {
@@ -166,7 +75,7 @@ func without(in []string, drop ...string) []string {
 
 // capsLocked computes what the engine will really do. e.mu must be held.
 func (e *Node) capsLocked() Capabilities {
-	h := e.host.clone()
+	h := e.host.Clone()
 	eff := HostCapabilities{
 		ReadFormats: intersect(h.ReadFormats, content.CoreFormats), WriteFormats: intersect(h.WriteFormats, content.CoreFormats),
 		ReadFiles: h.ReadFiles, WriteFiles: h.WriteFiles, Observe: h.Observe, Apply: h.Apply,
@@ -283,7 +192,7 @@ func (e *Node) UpdateHostCapabilities(ctx context.Context, caps HostCapabilities
 		return gerr
 	}
 	defer release()
-	h, herr := normalizeHost(caps)
+	h, herr := lifecycle.NormalizeHost(caps)
 	if herr != nil {
 		return herr
 	}
@@ -308,7 +217,7 @@ func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (S
 		return SettingsState{}, gerr
 	}
 	defer release()
-	if verr := req.Value.validateAndNormalize(); verr != nil {
+	if verr := req.Value.ValidateAndNormalize(); verr != nil {
 		return SettingsState{}, verr
 	}
 	if req.Value.Storage.MaxBytes == 0 {
@@ -376,7 +285,7 @@ func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (S
 
 // settingsLocked returns a secret-free copy that shares nothing with the live settings.
 func (e *Node) settingsLocked() SettingsState {
-	v := e.settings.clone()
+	v := e.settings.Clone()
 	v.Sync.Relay.HasAccessKey = v.Sync.Relay.AccessKey != ""
 	v.Sync.Relay.AccessKey = ""
 	return SettingsState{Revision: e.lifetime.SettingsRevision(), Value: v}
@@ -409,16 +318,7 @@ func normalizePolicies(s Settings, backends []ids.Plugin) (Settings, *fault.Erro
 
 // policyLocked is the effective policy of a backend. e.mu held.
 func (e *Node) policyLocked(id ids.Plugin) BackendSyncPolicy {
-	return e.settings.backendPolicy(id)
-}
-
-func (s Settings) backendPolicy(id ids.Plugin) BackendSyncPolicy {
-	p, ok := s.BackendPolicies[id]
-	if !ok {
-		p = DefaultBackendPolicy()
-	}
-	p.Files = p.Files && s.Sync.Files
-	return p
+	return e.settings.BackendPolicy(id)
 }
 
 func (e *Node) policyOf(id ids.Plugin) BackendSyncPolicy {

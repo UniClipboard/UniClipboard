@@ -66,7 +66,7 @@ func (i *lanInbox) Receive(ctx context.Context, d *lan.Download) lan.Failure {
 		reason = lan.UserCancelled
 	}
 	if reason != "" {
-		e.finishReceiveOp(op, ReceiveFailed, lanReason(reason))
+		e.finishReceiveOp(op, ReceiveFailed, delivery.LANReason(reason))
 	} else {
 		e.finishReceiveOp(op, ReceiveCommitted, nil)
 	}

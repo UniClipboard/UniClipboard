@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 )
@@ -26,27 +27,22 @@ func (e *Node) wantsClipboardFileImage() bool {
 		e.lifetime.Unlock()
 		return false
 	}
-	var eligible []*pluginBackend
+	var eligible []*delivery.PluginBackend
 	for _, b := range e.syncBackends {
-		if p, ok := b.(*pluginBackend); ok && p.imageFilesAsImages &&
-			!p.preparing.Load() && e.policyLocked(p.id).Images {
+		if p, ok := b.(*delivery.PluginBackend); ok && p.ImageFilesAsImages() &&
+			!p.Preparing() && e.policyLocked(p.ID()).Images {
 			eligible = append(eligible, p)
 		}
 	}
 	e.lifetime.Unlock()
 	for _, p := range eligible {
-		if !p.preparing.Load() && len(p.enabledChannels()) > 0 {
+		if !p.Preparing() && len(p.EnabledChannels()) > 0 {
 			return true
 		}
 	}
 	return false
 }
 
-// imageFileSendSet projects a single image file into a backend send view.
 func (e *Node) imageFileSendSet(ctx context.Context, c *content.Object) (sendSet, *fault.Error) {
-	part, hash, err := content.ImageFilePNG(ctx, c)
-	if err != nil || part == nil {
-		return sendSet{}, err
-	}
-	return sendSet{c: c, parts: []*content.Part{part}, hash: hash, total: part.Desc.Size}, nil
+	return delivery.ImageFileSendSet(ctx, c)
 }

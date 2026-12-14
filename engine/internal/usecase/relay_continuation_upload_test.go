@@ -187,8 +187,8 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 			key:   delivery.Target{ID: peerID},
 			route: route,
 			view: backendView{
-				manual: true,
-				set:    sendSet{total: int64(totalChunks * chunkSize)},
+				Manual: true,
+				Set:    sendSet{Total: int64(totalChunks * chunkSize)},
 			},
 		},
 		client: cli,

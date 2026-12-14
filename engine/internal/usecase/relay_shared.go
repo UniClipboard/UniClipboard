@@ -35,7 +35,7 @@ type relaySharedMember struct {
 
 type relaySharedBatch struct {
 	backend *peerProcBackend
-	host    *dispatchHost
+	host    delivery.DispatchReporter
 	ctx     context.Context
 	size    int
 	content *content.Object
@@ -48,7 +48,7 @@ type relaySharedBatch struct {
 
 // Admit only queues that are ready together. Waiting for a busy peer while
 // holding the other peers' queues could deadlock two overlapping dispatches.
-func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h *dispatchHost, sends []scheduledPeerSend) {
+func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h delivery.DispatchReporter, sends []scheduledPeerSend) {
 	if b.id != BackendTailcat {
 		return
 	}
@@ -62,7 +62,7 @@ func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h *dispatchHos
 			first := group[0].target
 			return len(group) < relaycrypto.MaxSharedRecipients &&
 				first.relay.route.RelayOrigin == route.RelayOrigin &&
-				slices.Equal(first.view.set.parts, send.target.view.set.parts)
+				slices.Equal(first.view.Set.Parts, send.target.view.Set.Parts)
 		})
 		if index == -1 {
 			groups = append(groups, []scheduledPeerSend{send})
@@ -81,7 +81,7 @@ func (b *peerProcBackend) enqueueSharedRelay(ctx context.Context, h *dispatchHos
 		}
 		b.scheduler.StartTogether(ctx, jobs, func(n int) *relaySharedBatch {
 			// A member can leave before the batch finishes preparing its body.
-			c := group[0].target.view.set.c
+			c := group[0].target.view.Set.Content
 			b.e.cs.Hold(c)
 			return &relaySharedBatch{backend: b, host: h, ctx: ctx, size: n, content: c,
 				members: make([]relaySharedMember, 0, n), done: make(chan struct{}),
@@ -130,7 +130,7 @@ func (batch *relaySharedBatch) eligible(member relaySharedMember, requireOffline
 	if err != nil {
 		return 0, err
 	}
-	if !target.view.set.supportedBy(route) {
+	if !target.view.Set.SupportedBy(route) {
 		return 0, fault.New(fault.Unsupported, "peer no longer supports this relay content")
 	}
 	if route.MaxBytes > 0 {
@@ -213,8 +213,8 @@ func (batch *relaySharedBatch) run() {
 		batch.fail(members, err)
 		return
 	}
-	defer bodies.close()
-	seal, _, err := e.prepareRelayPayload(ctx, cli.Origin(), plan, header, chunkSize, count, true, bodies.write)
+	defer bodies.Close()
+	seal, _, err := e.prepareRelayPayload(ctx, cli.Origin(), plan, header, chunkSize, count, true, bodies.Write)
 	if err != nil {
 		batch.fail(members, err)
 		return
@@ -378,12 +378,12 @@ func (batch *relaySharedBatch) reportUploadProgress(members []relaySharedMember,
 		if member.ctx.Err() != nil {
 			continue
 		}
-		set := member.target.view.set
+		set := member.target.view.Set
 		// The relay counts encrypted bytes, while progress represents the
 		// uncompressed view. The final update waits for mailbox publication.
-		sent := int64(float64(uploaded) / float64(size) * float64(set.total))
+		sent := int64(float64(uploaded) / float64(size) * float64(set.Total))
 		batch.host.Report(member.target.key, delivery.Update{Progress: &delivery.TransferProgress{
-			BytesSent: sent, TotalBytes: set.total, PartCount: len(set.parts),
+			BytesSent: sent, TotalBytes: set.Total, PartCount: len(set.Parts),
 		}})
 	}
 }

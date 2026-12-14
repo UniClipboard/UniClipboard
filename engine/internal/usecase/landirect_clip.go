@@ -13,8 +13,8 @@ func (l *lanCoordinator) OpenClip(ctx context.Context, c *lan.Conn, clip rpc.Cli
 	return l.openReceive(ctx, c.Peer(), clip, "", c)
 }
 
-func (l *lanCoordinator) sendClip(ctx context.Context, c *lan.Conn, v backendView, k delivery.Target, clip rpc.Clip, h *dispatchHost) (transferFact, error) {
-	src := &peerSendSource{b: l.peerProcBackend, v: v, local: c, h: h, key: k, totalBytes: v.set.total, partCount: len(v.set.parts)}
+func (l *lanCoordinator) sendClip(ctx context.Context, c *lan.Conn, v backendView, k delivery.Target, clip rpc.Clip, h delivery.DispatchReporter) (transferFact, error) {
+	src := &peerSendSource{b: l.peerProcBackend, v: v, local: c, h: h, key: k, totalBytes: v.Set.Total, partCount: len(v.Set.Parts)}
 	defer src.close()
 	msg := peerSendMessage(v, k.ID, "", "", clip, l.id)
 	result, err := c.SendClip(ctx, msg, src, src.authorized)

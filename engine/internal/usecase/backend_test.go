@@ -23,14 +23,14 @@ type fakeBackend struct {
 
 	mu    sync.Mutex
 	views []backendView
-	host  *dispatchHost
+	host  delivery.DispatchReporter
 	keys  []delivery.Target
 	calls atomic.Int32
 }
 
 func (f *fakeBackend) ID() ids.Plugin      { return f.id }
 func (f *fakeBackend) Kind() TransportKind { return TransportPeerSessions }
-func (f *fakeBackend) Submit(_ context.Context, v backendView, h *dispatchHost) (bool, *fault.Error) {
+func (f *fakeBackend) Submit(_ context.Context, v backendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	f.calls.Add(1)
 	if f.fail != nil {
 		return false, f.fail
@@ -117,7 +117,7 @@ func resultOf(r SubmissionResult, id ids.Plugin) delivery.BackendSubmissionResul
 }
 
 func kinds(v backendView) (reps, files int) {
-	for _, p := range v.set.parts {
+	for _, p := range v.Set.Parts {
 		if p.Desc.Kind == content.PartFile {
 			files++
 		} else {
@@ -155,7 +155,7 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 	if reps, files := kinds(b.lastView(t)); reps != 1 || files != 1 {
 		t.Fatalf("b saw %d reps %d files", reps, files)
 	}
-	if a.lastView(t).id != b.lastView(t).id || a.lastView(t).id == "" {
+	if a.lastView(t).ID != b.lastView(t).ID || a.lastView(t).ID == "" {
 		t.Fatal("backends must share one transfer identity per commit")
 	}
 	if runs.Load() != 1 {
@@ -184,7 +184,7 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 	n.e.lifetime.Lock()
 	entry := n.e.ops.Result("auto")
 	n.e.lifetime.Unlock()
-	got := entry.snapshot()
+	got := entry.Snapshot()
 	if resultOf(got, "test.b").Disposition != delivery.BackendAutoFileTooLarge || resultOf(got, "test.a").Disposition != delivery.BackendQueued {
 		t.Fatalf("auto results = %+v", got.BackendResults)
 	}

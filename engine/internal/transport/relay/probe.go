@@ -32,7 +32,7 @@ func (s *send) eligible() bool {
 }
 
 func (s *send) retryProbe(ctx context.Context) bool {
-	if ctx.Err() != nil || s.retries >= MaxOfferRetries || !s.waitSession(ctx, chunkReceipt) {
+	if ctx.Err() != nil || s.retries >= s.maxOfferRetries || !s.waitSession(ctx, chunkReceipt) {
 		return false
 	}
 	s.retries++

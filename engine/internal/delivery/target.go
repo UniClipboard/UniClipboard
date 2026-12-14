@@ -1,36 +1,29 @@
 package delivery
 
 import (
-	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 )
 
-type SyncTargetKind string
+type (
+	SyncTargetKind          = operations.SyncTargetKind
+	BackendDisposition      = operations.BackendDisposition
+	BackendSubmissionResult = operations.BackendSubmissionResult
+)
 
 const (
-	TargetDevice     SyncTargetKind = "device"
-	TargetRepository SyncTargetKind = "repository"
-	TargetGroup      SyncTargetKind = "group" // an external channel (0009)
+	TargetDevice     = operations.TargetDevice
+	TargetRepository = operations.TargetRepository
+	TargetGroup      = operations.TargetGroup
+
+	BackendNotRequested     = operations.BackendNotRequested
+	BackendDisabled         = operations.BackendDisabled
+	BackendPolicyFiltered   = operations.BackendPolicyFiltered
+	BackendAutoFileTooLarge = operations.BackendAutoFileTooLarge
+	BackendNoTargets        = operations.BackendNoTargets
+	BackendQueued           = operations.BackendQueued
+	BackendFailed           = operations.BackendFailed
 )
-
-type BackendDisposition string
-
-const (
-	BackendNotRequested     BackendDisposition = "not_requested"
-	BackendDisabled         BackendDisposition = "disabled"
-	BackendPolicyFiltered   BackendDisposition = "policy_filtered"
-	BackendAutoFileTooLarge BackendDisposition = "auto_file_too_large"
-	BackendNoTargets        BackendDisposition = "no_targets"
-	BackendQueued           BackendDisposition = "queued"
-	BackendFailed           BackendDisposition = "failed"
-)
-
-// BackendSubmissionResult is one backend's decision for a commit.
-type BackendSubmissionResult struct {
-	BackendID   ids.Plugin         `json:"backend_id"`
-	Disposition BackendDisposition `json:"disposition"`
-	Error       *fault.Error       `json:"error,omitempty"`
-}
 
 // Target names one target of one backend. id is public and opaque.
 type Target struct {

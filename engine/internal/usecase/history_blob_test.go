@@ -103,8 +103,8 @@ func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
 		t.Fatalf("contentKey mismatch: disk-backed=%s, in-memory=%s", gotKey, origKey)
 	}
 	set := buildSendSet(obj, DefaultBackendPolicy())
-	if set.hash != origKey {
-		t.Fatalf("buildSendSet hash mismatch: got=%s, want=%s", set.hash, origKey)
+	if set.Hash != origKey {
+		t.Fatalf("buildSendSet hash mismatch: got=%s, want=%s", set.Hash, origKey)
 	}
 
 	// 2. Cancelled context passed to ReadContent fails with CodeCancelled.

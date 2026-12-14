@@ -84,7 +84,7 @@ func (e *Node) checkClipLimits(parts []receivePart) error {
 			if fileMax == 0 {
 				return rpc.NewError(rpc.CodeLimitExceeded)
 			}
-			limit = min(int64(wire.MaxFileBytes), lim.fileByteLimit(), fileRemaining)
+			limit = min(int64(wire.MaxFileBytes), lim.FileByteLimit(), fileRemaining)
 			fileRemaining -= p.size
 		case clip.IsOriginalImage(p.mime):
 			limit = clip.MaxOriginalImageBytes
@@ -141,7 +141,7 @@ func (e *Node) admitPolicy(t *receiveTicket, parts []receivePart) bool {
 	e.lifetime.Unlock()
 	t.admittedPolicy = t.backendPolicy
 	if device {
-		t.admittedPolicy = t.backendPolicy.forBinding(syncpolicy.Receive, binding)
+		t.admittedPolicy = t.backendPolicy.ForBinding(syncpolicy.Receive, binding)
 	}
 	return enabled && allowsAny(parts, t.admittedPolicy)
 }

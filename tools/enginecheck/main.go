@@ -55,16 +55,18 @@ const internal = root + "/internal/"
 
 // Cross-feature imports must describe a one-way business dependency.
 var allowed = map[string][]string{
-	"content":    {"ids"},
-	"operations": {"ids"},
-	"plugins":    {"ids", "content", "runtime", "observability"},
-	"usecase":    {"ids", "clipboard", "content", "delivery", "devices", "events", "history", "observability", "operations", "plugins", "policy", "receive", "runtime", "submission", "transport"},
-	"clipboard":  {"submission", "history", "content", "devices", "policy", "ids", "runtime", "events", "observability"},
-	"submission": {"content", "delivery", "history", "plugins", "policy", "operations", "ids", "runtime", "events", "observability"},
-	"history":    {"content", "plugins", "ids", "runtime", "events", "observability"},
-	"devices":    {"operations", "policy", "transport", "ids", "runtime", "events", "observability"},
-	"delivery":   {"devices", "policy", "content", "history", "operations", "transport", "ids", "runtime", "events", "observability"},
-	"receive":    {"content", "devices", "history", "plugins", "policy", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
+	"policy":        {"ids"},
+	"content":       {"ids"},
+	"operations":    {"ids"},
+	"observability": {"ids", "content", "operations"},
+	"plugins":       {"ids", "content", "runtime", "observability"},
+	"usecase":       {"ids", "clipboard", "content", "delivery", "devices", "events", "history", "observability", "operations", "plugins", "policy", "receive", "runtime", "submission", "transport"},
+	"clipboard":     {"submission", "history", "content", "devices", "policy", "operations", "ids", "runtime", "events", "observability"},
+	"submission":    {"content", "delivery", "history", "plugins", "policy", "operations", "ids", "runtime", "events", "observability"},
+	"history":       {"content", "plugins", "policy", "ids", "runtime", "events", "observability"},
+	"devices":       {"operations", "policy", "transport", "ids", "runtime", "events", "observability"},
+	"delivery":      {"devices", "policy", "content", "history", "operations", "plugins", "transport", "ids", "runtime", "events", "observability"},
+	"receive":       {"content", "devices", "history", "plugins", "policy", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
 }
 
 func sdk(dir, tag string) *types.Package {

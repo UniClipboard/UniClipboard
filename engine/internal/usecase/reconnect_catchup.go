@@ -6,6 +6,7 @@ import (
 
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 
@@ -16,10 +17,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-type catchupSend struct {
-	id         string
-	connection string
-}
+type catchupSend = delivery.CatchupSend
 
 func (b *peerProcBackend) catchupSession(peer, conn, token string) (session, bool) {
 	s, err := b.Authenticated(conn, token)
@@ -88,7 +86,7 @@ func (b *peerProcBackend) requestCatchup(ctx context.Context, peer, conn, token 
 	if !binding.SyncEnabled || !e.settings.Sync.Enabled || !e.lifetime.Active() {
 		return "sync_disabled"
 	}
-	if !e.policyLocked(b.id).forBinding(syncpolicy.Receive, binding.Policy).Text {
+	if !e.policyLocked(b.id).ForBinding(syncpolicy.Receive, binding.Policy).Text {
 		return "policy_blocked"
 	}
 	seq, serr := e.st.PeerReceiveSequence(peer)
@@ -165,7 +163,7 @@ func (b *peerProcBackend) queueCatchup(ctx context.Context, peer, conn, token st
 	trace, attempt := e.auditStartSubmission(e.auditGeneration(), req, body)
 	pc := &processedContent{
 		c: body, policy: pipelinePolicy{Sync: true}, sendSequence: c.Sequence,
-		reconnectCatchup: catchupSend{id: c.ID, connection: conn},
+		reconnectCatchup: catchupSend{ID: c.ID, Connection: conn},
 	}
 	id, disposition, _, syncErr, commitErr := e.prepareDispatch(ctx, req, pc, trace, attempt, nil)
 	if id != "" {
@@ -179,10 +177,10 @@ func (b *peerProcBackend) queueCatchup(ctx context.Context, peer, conn, token st
 }
 
 func (b *peerProcBackend) authorizeCatchupSend(ctx context.Context, peer string, v backendView) *fault.Error {
-	if v.reconnectCatchup.id == "" {
+	if v.ReconnectCatchup.ID == "" {
 		return nil
 	}
-	s, _ := b.Snapshot(v.reconnectCatchup.connection)
+	s, _ := b.Snapshot(v.ReconnectCatchup.Connection)
 	current := s.Peer == peer && s.Active()
 	if !current {
 		return fault.New(fault.Unavailable, "catch-up request session ended")
@@ -195,7 +193,7 @@ func (b *peerProcBackend) authorizeCatchupSend(ctx context.Context, peer string,
 		return fault.New(fault.SyncDisabled, "automatic text sync is paused")
 	}
 	candidate, err := b.e.catchupCandidate(ctx, binding)
-	if err != nil || candidate.ID != v.reconnectCatchup.id || candidate.Sequence != v.sendSeq {
+	if err != nil || candidate.ID != v.ReconnectCatchup.ID || candidate.Sequence != v.SendSeq {
 		return fault.New(fault.Conflict, "catch-up candidate is unavailable")
 	}
 	return nil
@@ -209,7 +207,7 @@ func (b *peerProcBackend) catchupSendRestriction(binding store.Binding) string {
 	if e.needRunningLocked() != nil || !s.Enabled || !s.Automatic || !binding.SyncEnabled {
 		return "sync_disabled"
 	}
-	if !e.policyLocked(b.id).forBinding(syncpolicy.Send, binding.Policy).Text {
+	if !e.policyLocked(b.id).ForBinding(syncpolicy.Send, binding.Policy).Text {
 		return "policy_blocked"
 	}
 	return ""

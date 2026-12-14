@@ -4,12 +4,11 @@ import (
 	"context"
 	"errors"
 
-	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/clip"
-	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -19,29 +18,15 @@ type PairChannelRequest struct {
 	Code      string
 }
 
-func (e *Node) channelBackend(id ids.Plugin) *pluginBackend {
+func (e *Node) channelBackend(id ids.Plugin) *delivery.PluginBackend {
 	e.lifetime.Lock()
 	defer e.lifetime.Unlock()
 	for _, b := range e.syncBackends {
-		if pb, ok := b.(*pluginBackend); ok && pb.id == id && pb.spec.ExternalChannels {
+		if pb, ok := b.(*delivery.PluginBackend); ok && pb.ID() == id && pb.Spec().ExternalChannels {
 			return pb
 		}
 	}
 	return nil
-}
-
-func (b *pluginBackend) enabledChannels() []string {
-	cs, err := b.e.st.Channels()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, c := range cs {
-		if c.Enabled && ids.Plugin(c.InstanceID) == b.id {
-			out = append(out, c.ID)
-		}
-	}
-	return out
 }
 
 func (e *Node) PairChannel(ctx context.Context, req PairChannelRequest) (Channel, error) {
@@ -57,10 +42,10 @@ func (e *Node) PairChannel(ctx context.Context, req PairChannelRequest) (Channel
 	if b == nil {
 		return Channel{}, fault.New(fault.NotFound, "no such external-channel backend")
 	}
-	if b.preparing.Load() {
+	if b.Preparing() {
 		return Channel{}, fault.New(fault.Unavailable, "the backend is changing versions")
 	}
-	pairer, ok := b.sb.(plugin.ChannelPairer)
+	pairer, ok := b.SyncBackend().(plugin.ChannelPairer)
 	if !ok {
 		return Channel{}, fault.New(fault.Unsupported, "this backend does not support channel pairing")
 	}
@@ -86,7 +71,7 @@ func (e *Node) PairChannel(ctx context.Context, req PairChannelRequest) (Channel
 	}
 	e.plugins.Changes.Lock()
 	defer e.plugins.Changes.Unlock()
-	if b.preparing.Load() {
+	if b.Preparing() {
 		return Channel{}, fault.New(fault.Unavailable, "the backend changed during pairing")
 	}
 	release, gerr = e.lifetime.Admit(ctx, lifecycle.AdmitHistoryMutate)
@@ -101,64 +86,9 @@ func (e *Node) PairChannel(ctx context.Context, req PairChannelRequest) (Channel
 	return ch, nil
 }
 
-func (b *pluginBackend) ResolveChannel(ctx context.Context, remote []byte) (string, error) {
-	if b.preparing.Load() {
-		return "", nil
-	}
-	release, err := b.e.lifetime.Admit(ctx, lifecycle.AdmitQuery)
-	if err != nil {
-		return "", err
-	}
-	defer release()
-	b.e.lifetime.Lock()
-	enabled := b.e.lifetime.Active() && b.e.settings.Sync.Enabled
-	b.e.lifetime.Unlock()
-	if !enabled {
-		return "", nil
-	}
-	c, lookupErr := b.e.st.ChannelByContext(string(b.id), remote)
-	switch {
-	case errors.Is(lookupErr, store.ErrChannelNotFound):
-		return "", nil
-	case lookupErr != nil:
-		return "", devices.ChannelStoreError(lookupErr)
-	case !c.Enabled:
-		return "", nil
-	default:
-		return c.ID, nil
-	}
-}
-
-func (b *pluginBackend) AuthorizeChannel(ctx context.Context, channelID, mime string) (bool, error) {
-	if b.preparing.Load() {
-		return false, nil
-	}
-	e := b.e
-	release, gateErr := e.lifetime.Admit(ctx, lifecycle.AdmitQuery)
-	if gateErr != nil {
-		return false, gateErr
-	}
-	defer release()
-	allowed, err := e.dev.ChannelAllowed(b.id, channelID)
-	if err != nil || !allowed {
-		return false, err
-	}
-	e.lifetime.Lock()
-	defer e.lifetime.Unlock()
-	policy := e.policyLocked(b.id)
-	return e.lifetime.Active() && e.settings.Sync.Enabled &&
-		(mime == "" || allowsAny([]receivePart{{mime: mime}}, policy)), nil
-}
-
-func (b *pluginBackend) Receive(ctx context.Context, channelID string, r plugin.Received) error {
+func (e *Node) receiveFromChannel(_ context.Context, backendID ids.Plugin, channelID string, r plugin.Received) error {
 	declined := fault.New(fault.Unavailable, "the content was declined")
-	if b.preparing.Load() {
-		return declined
-	}
-	if ok, err := b.e.dev.ChannelAllowed(b.id, channelID); err != nil || !ok || len(r.Parts) == 0 || len(r.Parts) > 16 {
-		return declined
-	}
-	req := receiveRequest{sourceApplication: r.SourceApplication, backend: b.id, channel: channelID, source: ids.Device(channelID), origin: channelID, transfer: r.Transfer, view: r.View}
+	req := receiveRequest{sourceApplication: r.SourceApplication, backend: backendID, channel: channelID, source: ids.Device(channelID), origin: channelID, transfer: r.Transfer, view: r.View}
 	var snap clip.Snapshot
 	for _, p := range r.Parts {
 		if p.MIME == "" || len(p.Data) == 0 {
@@ -168,7 +98,7 @@ func (b *pluginBackend) Receive(ctx context.Context, channelID string, r plugin.
 		req.parts = append(req.parts, receivePart{mime: p.MIME, size: int64(len(p.Data))})
 		snap.Parts = append(snap.Parts, clip.Part{Format: p.MIME, Data: p.Data})
 	}
-	adm, ok := b.e.admitReceive(req)
+	adm, ok := e.admitReceive(req)
 	if !ok {
 		return declined
 	}

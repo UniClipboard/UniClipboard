@@ -7,10 +7,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
-const MaxTags = 1000
+const MaxTags = policy.MaxTags
 
 type Kind string
 type OriginKind string
@@ -80,22 +81,7 @@ type Query[D ~string] struct {
 }
 
 func NormalizeTags(tags []string) ([]string, *fault.Error) {
-	if len(tags) > MaxTags*4 {
-		return nil, fault.New(fault.InvalidArgument, "too many tags")
-	}
-	for _, t := range tags {
-		if t == "" || !utf8.ValidString(t) || utf8.RuneCountInString(t) > 64 {
-			return nil, fault.New(fault.InvalidArgument, "a tag must be 1..64 Unicode characters")
-		}
-	}
-	// Even an omitted tag set has always been signed as [] in a list filter.
-	out := append([]string{}, tags...)
-	slices.Sort(out)
-	out = slices.Compact(out)
-	if len(out) > MaxTags {
-		return nil, fault.New(fault.InvalidArgument, "at most 1000 tags")
-	}
-	return out, nil
+	return policy.NormalizeTags(tags)
 }
 
 // Both read paths filter tags and creation time in the metadata predicate.

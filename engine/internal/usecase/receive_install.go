@@ -46,7 +46,7 @@ func (e *Node) authorizeReceiveLocked(t *receiveTicket, rc *receipt) bool {
 	if lan := t.lan; lan != nil && (!e.settings.Sync.LanDirect.Enabled || b.ID != lan.bindingID || revision != lan.revision) {
 		return false
 	}
-	return t.backendPolicy.forBinding(syncpolicy.Receive, b.Policy) == t.admittedPolicy
+	return t.backendPolicy.ForBinding(syncpolicy.Receive, b.Policy) == t.admittedPolicy
 }
 
 func (e *Node) commitReceive(t *receiveTicket, pc *processedContent, files []clip.File, echo clipboard.Receipt) (_ receive.Outcome, failure *fault.Error) {

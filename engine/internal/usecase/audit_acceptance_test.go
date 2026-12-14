@@ -22,12 +22,12 @@ import (
 
 type auditFakeBackend struct {
 	id     ids.Plugin
-	onSend func(v backendView, h *dispatchHost)
+	onSend func(v backendView, h delivery.DispatchReporter)
 }
 
 func (f *auditFakeBackend) ID() ids.Plugin      { return f.id }
 func (f *auditFakeBackend) Kind() TransportKind { return TransportPeerSessions }
-func (f *auditFakeBackend) Submit(_ context.Context, v backendView, h *dispatchHost) (bool, *fault.Error) {
+func (f *auditFakeBackend) Submit(_ context.Context, v backendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	if f.onSend != nil {
 		f.onSend(v, h)
 	}
@@ -48,7 +48,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	var sendMode atomic.Int32 // 0=remote_received after relay_stored, 1=relay_stored only, 2=local_written only
 	fb := &auditFakeBackend{
 		id: "test.sync",
-		onSend: func(v backendView, h *dispatchHost) {
+		onSend: func(v backendView, h delivery.DispatchReporter) {
 			k := delivery.Target{Backend: "test.sync", Kind: delivery.TargetDevice, ID: "peer-alpha"}
 			if err := h.Register([]delivery.Target{k}); err != nil {
 				return
@@ -355,7 +355,7 @@ func TestAuditRestartMarksUnfinishedAttemptUnknown(t *testing.T) {
 	registered := make(chan struct{})
 	fb := &auditFakeBackend{
 		id: "test.hang",
-		onSend: func(v backendView, h *dispatchHost) {
+		onSend: func(v backendView, h delivery.DispatchReporter) {
 			k := delivery.Target{Backend: "test.hang", Kind: delivery.TargetDevice, ID: "peer-offline"}
 			_ = h.Register([]delivery.Target{k})
 			close(registered)

@@ -30,14 +30,14 @@ func (e *Node) dispatchLAN(ctx context.Context, h *dispatchHost, backends []sync
 			continue
 		}
 		res := delivery.BackendSubmissionResult{BackendID: b.id, Disposition: delivery.BackendFailed}
-		catalog, err := e.planLANFiles(ctx, h.c)
+		catalog, err := delivery.PlanLANFiles(ctx, h.c)
 		if err != nil {
 			res.Error = err
 			return "", SyncFailed, []delivery.BackendSubmissionResult{res}, err, nil
 		}
 		e.cs.Hold(h.c)
 		queued, err := preparation.offer(h, func(host *dispatchHost) (bool, *fault.Error) {
-			err := b.lan.submit(view.workContext, h.req.DeviceIDs, catalog, host)
+			err := b.lan.submit(view.WorkContext, h.req.DeviceIDs, catalog, host)
 			return err == nil, err
 		})
 		if queued {
@@ -69,7 +69,7 @@ func (l *lanCoordinator) submit(lifetime context.Context, devices []ids.Device, 
 		l.bridge.SendFiles(lifetime, target.ID, catalog, func(p lan.Progress) {
 			switch p.Phase {
 			case lan.Failed:
-				h.Report(target, delivery.Update{State: delivery.TargetFailed, Cause: lanReason(p.Failure)})
+				h.Report(target, delivery.Update{State: delivery.TargetFailed, Cause: delivery.LANReason(p.Failure)})
 			case lan.Sending:
 				h.Report(target, delivery.Update{State: delivery.TargetSending})
 			case lan.Verified, lan.Received:
@@ -81,29 +81,4 @@ func (l *lanCoordinator) submit(lifetime context.Context, devices []ids.Device, 
 		})
 	}
 	return nil
-}
-
-func lanReason(reason lan.Failure) *fault.Error {
-	switch reason {
-	case lan.SyncDisabled, lan.FilesDisabled:
-		return fault.New(fault.SyncDisabled, "LAN Direct file sync is disabled")
-	case lan.Unsupported:
-		return fault.New(fault.Unsupported, "the device does not support LAN Direct reception")
-	case lan.Busy, lan.DiskFull:
-		return fault.Retryable(fault.New(fault.ResourceExhausted, "the device cannot reserve space for the LAN Direct transfer"))
-	case lan.Rejected:
-		return fault.New(fault.PermissionDenied, "the device rejected the LAN Direct offer")
-	case lan.UserCancelled:
-		return fault.New(fault.Cancelled, "the receiver cancelled the LAN Direct transfer")
-	case lan.Interrupted:
-		return fault.Context(context.Canceled)
-	case lan.TokenUnavailable:
-		return fault.New(fault.Unavailable, "LAN Direct could not create a transfer token")
-	case lan.InvalidManifest:
-		return fault.New(fault.InvalidArgument, "LAN Direct manifest is invalid")
-	case lan.SourceChanged:
-		return fault.New(fault.SourceChanged, "the LAN Direct file source changed")
-	default:
-		return fault.Retryable(fault.New(fault.LANUnreachable, "the device is unreachable over the local network"))
-	}
 }

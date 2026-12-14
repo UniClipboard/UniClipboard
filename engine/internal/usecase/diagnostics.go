@@ -9,23 +9,12 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/observability"
 )
 
-// Only audit needs sizes and counts after the diagnostic kind is known.
 func describeContent(c *content.Object, kindOnly bool) observability.Content {
-	var result observability.Content
-	if c == nil {
-		return result
-	}
-	for _, part := range c.Parts {
-		d := &part.Desc
-		if result.Add(d.Kind == content.PartFile, d.MIME, d.Size) && kindOnly {
-			break
-		}
-	}
-	return result
+	return observability.DescribeContent(c, kindOnly)
 }
 
 func diagnosticKind(c *content.Object) DiagnosticContentKind {
-	return DiagnosticContentKind(describeContent(c, true).Kind())
+	return observability.DiagnosticKind(c)
 }
 
 func (e *Node) claimApplyDiagnosticLocked(write *applyTicket, result DiagnosticResult, code fault.Code) (*DiagnosticRecord, func(TraceSpanFinish)) {

@@ -20,42 +20,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// A submission owns the published snapshot. Its worker may still be
-// delivering notifications after publication and before done closes.
-type submissionEntry struct {
-	SubmissionResult
-	done      chan struct{}
-	cancel    context.CancelFunc
-	effect    *ActionEffect
-	localOnly bool
-}
-
-// legacyErr maps the committed result back to the old SubmitContent contract:
-// a commit that happened but sent nothing is still reported as an error there.
-func (s *submissionEntry) legacyErr() *fault.Error {
-	switch {
-	case s.Error != nil:
-		return cloneError(s.Error)
-	case s.SyncDisposition == SyncQueued || s.SyncDisposition == "":
-		return nil
-	case s.SyncDisposition == SyncNoTargets:
-		return fault.New(fault.NoTargets, "no paired device is connected")
-	case s.SyncDisposition == SyncFailed:
-		return cloneError(s.SyncError)
-	}
-	return fault.New(fault.SyncDisabled, "sync is disabled for this content")
-}
-
-// snapshot is read under Node.mu or after done closes.
-func (s *submissionEntry) snapshot() SubmissionResult {
-	r := s.SubmissionResult
-	r.Error, r.SyncError = cloneError(r.Error), cloneError(r.SyncError)
-	r.BackendResults = slices.Clone(r.BackendResults)
-	for i := range r.BackendResults {
-		r.BackendResults[i].Error = cloneError(r.BackendResults[i].Error)
-	}
-	return r
-}
+type submissionEntry = operations.SubmissionEntry
 
 func cloneError(err *fault.Error) *fault.Error {
 	if err == nil {
@@ -92,8 +57,8 @@ func (e *Node) admitSubmissionLocked(lifetime context.Context, req SubmitRequest
 	key := operations.Key{Kind: string(OperationSend), Digest: submissionHash(req)}
 	now := time.Now()
 	if old, err := e.findSubmissionLocked(req.RequestID, req.history, key, now); old != nil || err != nil {
-		if old != nil && old.cancel != nil && lifetime.Done() != nil && req.Origin != OriginClipboard {
-			context.AfterFunc(lifetime, old.cancel)
+		if old != nil && old.Cancel != nil && lifetime.Done() != nil && req.Origin != OriginClipboard {
+			context.AfterFunc(lifetime, old.Cancel)
 		}
 		return old, err
 	}
@@ -129,9 +94,9 @@ func (e *Node) admitSubmissionLocked(lifetime context.Context, req SubmitRequest
 	}
 	trace := submissionTrace{action: actionAudit{generation: e.auditGeneration(), started: now}}
 	entry.SubmissionResult = SubmissionResult{RequestID: req.RequestID, Phase: SubmissionProcessing, ItemID: ItemID(e.instance.Next())}
-	entry.done = make(chan struct{})
+	entry.Done = make(chan struct{})
 	workCtx, cancel := submissionContext(e.lifetime.Run(), lifetime)
-	entry.cancel = cancel
+	entry.Cancel = cancel
 	e.submissionChangedLocked(req.RequestID)
 	e.lifetime.Workers.Add(1)
 	go e.runSubmission(workCtx, req, entry, c, trace)
@@ -160,9 +125,9 @@ func (e *Node) findSubmissionLocked(id RequestID, history HistoryID, key operati
 	}
 	// Only the operation is retained. Replay its ID without readmitting
 	// the request, extending the TTL or recreating the result cache entry.
-	entry = &submissionEntry{done: make(chan struct{})}
+	entry = &submissionEntry{Done: make(chan struct{})}
 	entry.SubmissionResult = SubmissionResult{RequestID: id, HistoryID: history, Phase: SubmissionCommitted, OperationID: op, SyncDisposition: SyncQueued}
-	close(entry.done)
+	close(entry.Done)
 	return entry, nil
 }
 
@@ -210,7 +175,7 @@ func (e *Node) runSubmission(ctx context.Context, req SubmitRequest, entry *subm
 	}
 	evictions, dispatchErr := e.publishSubmission(ctx, req, entry, &prepared, failure)
 	if entry.OperationID == "" {
-		defer entry.cancel()
+		defer entry.Cancel()
 	}
 	prepared.history.Discard(e.hist.Dir)
 	e.recordSubmission(req, entry, prepared.content, &trace)
@@ -352,27 +317,27 @@ func (e *Node) publishSubmission(ctx context.Context, req SubmitRequest, entry *
 	// Policy rejection releases the reservation but preserves a local commit.
 	op := e.lookupSendLocked(p.result.OperationID)
 	dispatchErr := failure
-	entry.localOnly = req.localOnly
+	entry.LocalOnly = req.localOnly
 	if failure != nil {
 		entry.Phase, entry.Stage, entry.Error = SubmissionFailed, "failed", cloneError(failure)
 	} else {
 		if op != nil {
-			dispatchErr = p.result.recheckDispatch(p.dispatch.settings, e.settings)
+			dispatchErr = recheckDispatch(&p.result, p.dispatch.settings, e.settings)
 		}
-		entry.SubmissionResult, entry.effect = p.result, p.effect
+		entry.SubmissionResult, entry.Effect = p.result, p.effect
 	}
 	e.ops.CompleteResult(req.RequestID, entry.OperationID, time.Now())
 	if p.history != nil && failure == nil {
 		e.publishHistoryLocked(entry.HistoryID, evictions)
 	}
 	if op != nil && dispatchErr != nil {
-		e.ops.Drop(op.op.ID)
+		e.ops.Drop(op.Op.ID)
 	}
 	if entry.OperationID != "" {
-		op.op.HistoryID = entry.HistoryID
+		op.Op.HistoryID = entry.HistoryID
 		p.dispatch.targets = p.dispatch.host.pendingAudit
 		p.dispatch.host.pendingAudit = nil
-		op.unpublished = false
+		op.Unpublished = false
 		e.sendChangedLocked(op)
 	}
 	e.submissionChangedLocked(req.RequestID)
@@ -381,7 +346,7 @@ func (e *Node) publishSubmission(ctx context.Context, req SubmitRequest, entry *
 
 // A policy change can invalidate a reservation without invalidating the
 // committed history item. No backend may start under the stale policy.
-func (d *SubmissionResult) recheckDispatch(before, current Settings) *fault.Error {
+func recheckDispatch(d *SubmissionResult, before, current Settings) *fault.Error {
 	if !current.Sync.Enabled {
 		d.OperationID, d.SyncDisposition = "", SyncDisabled
 		for i := range d.BackendResults {
@@ -431,12 +396,12 @@ func (e *Node) completeSubmission(ctx context.Context, req SubmitRequest, entry 
 	// The caller's wait includes Cue and both trace completions.
 	trace.commitEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: trace.kind})
 	trace.rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: trace.kind, ActionCategory: trace.actionCategory})
-	close(entry.done)
+	close(entry.Done)
 
 	switch {
 	case req.action != nil:
 		event := ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ActionCategory: trace.actionCategory}
-		if entry.effect == nil {
+		if entry.Effect == nil {
 			event.ContentKind = trace.kind
 		}
 		e.productEvent(ctx, event)
@@ -456,7 +421,7 @@ func (e *Node) completeSubmission(ctx context.Context, req SubmitRequest, entry 
 		e.productEvent(ctx, ProductEvent{Name: "daily_active"})
 	}
 	e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: trace.kind, Code: code, Duration: time.Since(trace.action.started)})
-	if e.log != nil && entry.effect == nil {
+	if e.log != nil && entry.Effect == nil {
 		if entry.Error == nil {
 			e.log.DebugContext(ctx, "pipeline.completed", "stage", "commit", "result", "succeeded")
 		} else {
@@ -476,10 +441,10 @@ func (e *Node) submit(ctx context.Context, req SubmitRequest) (OperationID, erro
 	if err != nil {
 		return "", err
 	}
-	if err := entry.wait(ctx); err != nil {
+	if err := entry.Wait(ctx); err != nil {
 		return "", err
 	}
-	if failure := entry.legacyErr(); failure != nil {
+	if failure := entry.LegacyErr(); failure != nil {
 		return entry.OperationID, failure
 	}
 	return entry.OperationID, nil
@@ -526,7 +491,7 @@ func (e *Node) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest
 		return SubmissionResult{}, err
 	}
 	if entry != nil {
-		return entry.waitResult(ctx)
+		return entry.WaitResult(ctx)
 	}
 	handle, importErr := e.importContent(ctx, content.Input{Representations: []content.RepresentationInput{
 		{MIME: content.MimeText, Size: int64(len(req.Text)), Reader: strings.NewReader(req.Text)},
@@ -571,27 +536,7 @@ func (e *Node) commitSubmission(ctx context.Context, req SubmitRequest, cancelOn
 	if err != nil {
 		return SubmissionResult{}, err
 	}
-	return entry.waitResult(ctx)
-}
-
-func (s *submissionEntry) wait(ctx context.Context) *fault.Error {
-	select {
-	case <-s.done:
-		return nil
-	case <-ctx.Done():
-		return fault.Context(ctx.Err())
-	}
-}
-
-func (s *submissionEntry) waitResult(ctx context.Context) (SubmissionResult, error) {
-	if err := s.wait(ctx); err != nil {
-		return SubmissionResult{}, err
-	}
-	r := s.snapshot()
-	if r.Error != nil {
-		return r, cloneError(r.Error)
-	}
-	return r, nil
+	return entry.WaitResult(ctx)
 }
 
 // GetSubmission returns the retained result of an accepted request. Unknown
@@ -613,7 +558,7 @@ func (e *Node) GetSubmission(ctx context.Context, id RequestID) (SubmissionResul
 	if entry == nil {
 		return SubmissionResult{}, fault.New(fault.NotFound, "no such submission (it may have expired)")
 	}
-	return entry.snapshot(), nil
+	return entry.Snapshot(), nil
 }
 
 // Membership is a condition of new work. A replay returns the original
@@ -652,6 +597,6 @@ func (e *Node) CancelSubmission(ctx context.Context, id RequestID) error {
 	if entry == nil {
 		return fault.New(fault.NotFound, "submission not found")
 	}
-	entry.cancel()
+	entry.Cancel()
 	return nil
 }

@@ -50,7 +50,7 @@ type relayContinuation struct {
 	initial   session
 	plan      relayPlan
 	client    *relayclient.Client
-	host      *dispatchHost
+	host      delivery.DispatchReporter
 	env       relaycrypto.Envelope
 	offer     plugin.RelayHandoffOffer
 	spool     *os.File
@@ -69,13 +69,13 @@ type relayContinuation struct {
 
 func (d *peerDelivery) continuation(ctx context.Context, initial session) *relayContinuation {
 	b, e := d.b, d.b.e
-	if containsOriginalImage(d.view.set) {
+	if containsOriginalImage(d.view.Set) {
 		return nil
 	}
 	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)
 	s := &relayContinuation{
 		backend: b, initial: initial, host: d.h, sendLog: d.log,
-		Bridge: bridge, Peer: initial.Peer, LargeFile: d.view.set.hasLargeFile(),
+		Bridge: bridge, Peer: initial.Peer, LargeFile: d.view.Set.HasLargeFile(),
 		plan: relayPlan{key: d.key, view: d.view},
 	}
 	if !s.Ready(relay.WindowReceipts) || !b.peerDeliveryAuthorized(initial) {
@@ -94,7 +94,7 @@ func (d *peerDelivery) continuation(ctx context.Context, initial session) *relay
 		return nil
 	}
 	client, limit, ok := e.relay.outboundClient(ctx, route, false)
-	if !ok || d.view.set.total >= limit {
+	if !ok || d.view.Set.Total >= limit {
 		return nil
 	}
 	if route.MaxBytes > 0 {
@@ -117,22 +117,22 @@ func (d *peerDelivery) sendP2PFirst(parent context.Context, initial session) (tr
 	if err != nil {
 		return transferFact{}, false, nil
 	}
-	plainTotal := int64(len(header)) + view.set.total
+	plainTotal := int64(len(header)) + view.Set.Total
 	chunkSize, chunks, err := relaycrypto.ChunkParams(plainTotal)
 	if plainTotal > relaycrypto.MinChunkSize && plainTotal <= relaycrypto.SingleChunkThreshold {
 		chunkSize = relaycrypto.MinChunkSize
 		chunks = int((plainTotal + int64(chunkSize) - 1) / int64(chunkSize))
 	}
 	ciphertextBytes := plainTotal + int64(chunks)*relaycrypto.GCMTagSize
-	if err != nil || ciphertextBytes > s.plan.effectiveMax || !e.startOnlineRelaySend(view.set.c) {
+	if err != nil || ciphertextBytes > s.plan.effectiveMax || !e.startOnlineRelaySend(view.Set.Content) {
 		return transferFact{}, false, nil
 	}
-	defer e.finishOnlineRelaySend(view.set.c)
+	defer e.finishOnlineRelaySend(view.Set.Content)
 	bodies, ok := e.reserveRelayFile(chunkSize, ciphertextBytes)
 	if !ok {
 		return transferFact{}, false, nil
 	}
-	defer bodies.close()
+	defer bodies.Close()
 
 	ctx, stop := context.WithTimeout(parent, relaycrypto.DefaultTTL)
 	defer stop()
@@ -153,12 +153,12 @@ func (d *peerDelivery) sendP2PFirst(parent context.Context, initial session) (tr
 	checked := time.Now()
 	// The manifest needs every ciphertext hash up front. Keep memory bounded
 	// by spooling the sealed chunks in the Engine-owned staging directory.
-	if err := bodies.open(e.recvDir(), "outgoing-relay-*"); err != nil {
+	if err := bodies.Open(e.recvDir(), "outgoing-relay-*"); err != nil {
 		return transferFact{}, false, nil
 	}
 	var spoolErr error
 	s.env, s.prep, err = e.sealRelayPayload(ctx, s.client.Origin(), s.plan, header, chunkSize, chunks, func(index int, ciphertext []byte) error {
-		spoolErr = bodies.write(index, ciphertext)
+		spoolErr = bodies.Write(index, ciphertext)
 		return spoolErr
 	})
 	if spoolErr != nil {
@@ -172,7 +172,7 @@ func (d *peerDelivery) sendP2PFirst(parent context.Context, initial session) (tr
 	if err != nil {
 		return transferFact{}, true, err
 	}
-	s.spool, s.headerLen = bodies.file, int64(len(header))
+	s.spool, s.headerLen = bodies.File, int64(len(header))
 	s.remoteHave, _ = relaycrypto.NewBitmap(chunks)
 	s.offer = plugin.RelayHandoffOffer{TransferID: s.env.TransferID, EnvelopeJSON: envelope, RelayUploadedBitmap: relaycrypto.EncodeBitmap(s.remoteHave)}
 	s.TransferID = s.env.TransferID
@@ -241,7 +241,7 @@ func (s *relayContinuation) policy() error {
 	if running != nil {
 		return running
 	}
-	if !syncSettings.Enabled || p.view.reconnectCatchup.id != "" && !syncSettings.Automatic {
+	if !syncSettings.Enabled || p.view.ReconnectCatchup.ID != "" && !syncSettings.Automatic {
 		return fault.New(fault.SyncDisabled, "sync was turned off during transfer")
 	}
 	return b.validateSend(p.key.ID, p.view, limits, syncSettings.CrossNetworkFileMaxBytes, "local sync policy no longer allows this transfer")
@@ -266,7 +266,7 @@ func (s *relayContinuation) receiptResult(ctx context.Context, status string, ro
 
 // The enclosing send owns the file and its reservation until both routes stop.
 func (s *relayContinuation) ciphertext() relayBodies {
-	return relayBodies{file: s.spool, stride: int64(s.env.ChunkSize) + relaycrypto.GCMTagSize, total: s.env.TotalCiphertextBytes}
+	return relayBodies{File: s.spool, Stride: int64(s.env.ChunkSize) + relaycrypto.GCMTagSize, Total: s.env.TotalCiphertextBytes}
 }
 
 func (s *relayContinuation) reportProgress(marked []byte, stage delivery.ReceiptStage) {
@@ -279,7 +279,7 @@ func (s *relayContinuation) reportProgress(marked []byte, stage delivery.Receipt
 	}
 	s.localBytes = max(s.localBytes, sent)
 	s.host.Report(s.plan.key, delivery.Update{Receipt: stage, Progress: &delivery.TransferProgress{
-		BytesSent: s.localBytes, TotalBytes: s.plan.view.set.total, PartCount: len(s.plan.view.set.parts),
+		BytesSent: s.localBytes, TotalBytes: s.plan.view.Set.Total, PartCount: len(s.plan.view.Set.Parts),
 	}})
 }
 
@@ -437,7 +437,7 @@ func (s *relayContinuation) queueP2PChunk(ctx context.Context) error {
 		s.switchReason = "policy"
 		return err
 	}
-	ct, err := s.ciphertext().readFile(index)
+	ct, err := s.ciphertext().ReadChunk(index)
 	if err != nil {
 		s.switchReason = "chunk_failed"
 		return err
@@ -554,7 +554,7 @@ func (s *relayContinuation) waitRecovery(ctx context.Context, attempt int) (stri
 }
 
 func (s *relayContinuation) recoverP2P(ctx context.Context) (res transferFact, err error) {
-	for attempt := 0; attempt <= relay.MaxOfferRetries; attempt++ {
+	for attempt := 0; attempt <= delivery.HandoffMaxOfferRetries; attempt++ {
 		status, waitErr := s.waitRecovery(ctx, attempt)
 		if waitErr != nil {
 			return transferFact{}, waitErr
@@ -817,7 +817,7 @@ func (s *relayContinuation) ReadChunk(index int) ([]byte, error) {
 	if err := s.relayPolicy(); err != nil {
 		return nil, err
 	}
-	return s.ciphertext().readFile(index)
+	return s.ciphertext().ReadChunk(index)
 }
 
 func (s *relayContinuation) relayPolicy() error {

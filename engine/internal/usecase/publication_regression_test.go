@@ -304,12 +304,12 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 }
 
 type publicationBackend struct {
-	probe func(*dispatchHost) (bool, *fault.Error)
+	probe func(delivery.DispatchReporter) (bool, *fault.Error)
 }
 
 func (b publicationBackend) ID() ids.Plugin      { return "example.publication" }
 func (b publicationBackend) Kind() TransportKind { return TransportObjectStore }
-func (b publicationBackend) Submit(_ context.Context, _ backendView, h *dispatchHost) (bool, *fault.Error) {
+func (b publicationBackend) Submit(_ context.Context, _ backendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	return b.probe(h)
 }
 
@@ -324,7 +324,7 @@ func TestSubmissionPublishesBeforeBackendStarts(t *testing.T) {
 			const backendID = ids.Plugin("example.publication")
 			var e *Node
 			var backendStarted bool
-			probe := func(h *dispatchHost) (bool, *fault.Error) {
+			probe := func(h delivery.DispatchReporter) (bool, *fault.Error) {
 				ctx, cancel := context.WithTimeout(bg, time.Second)
 				defer cancel()
 				before, err := e.ListHistory(ctx, ListHistoryRequest{})

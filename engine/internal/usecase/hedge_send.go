@@ -81,7 +81,7 @@ func (d *peerDelivery) hedge(parent context.Context, initial session) (transferF
 		return transferFact{}, false, nil
 	}
 	plan, eligible := b.relayPlanForPeer(v, initial.Peer)
-	if !eligible || !b.e.startOnlineRelaySend(v.set.c) {
+	if !eligible || !b.e.startOnlineRelaySend(v.Set.Content) {
 		return transferFact{}, false, nil
 	}
 	plan.clip.Hedged = true
@@ -109,12 +109,12 @@ func (d *peerDelivery) hedge(parent context.Context, initial session) (transferF
 		},
 	}
 	if clip.Parts[0].Name == content.MimePNG {
-		hedge.ProgressBytes = v.set.total
+		hedge.ProgressBytes = v.Set.Total
 	}
 	d.log.Route(parent, string(delivery.RouteP2P), "small_payload")
 	fact, cancelReservation, err := hedge.Run(parent)
 	d.afterReceipt = func() {
-		defer b.e.finishOnlineRelaySend(v.set.c)
+		defer b.e.finishOnlineRelaySend(v.Set.Content)
 		if cancelReservation != nil {
 			cancelReservation()
 		}

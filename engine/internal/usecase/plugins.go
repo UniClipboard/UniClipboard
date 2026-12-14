@@ -92,16 +92,16 @@ func (in *pluginLaunch) openProcess(dir string) {
 }
 
 func prepareCloseBackend(b syncBackend) {
-	if pb, ok := b.(*pluginBackend); ok {
-		pb.preparing.Store(true)
+	if pb, ok := b.(*delivery.PluginBackend); ok {
+		pb.SetPreparing(true)
 	}
 }
 
 func (e *Node) activatePlugin(in *pluginLaunch) *activePlugin {
 	slot := e.plugins.Activate(in.ID, in.Plugin, in.spec, in.Events, in.OnError == "block_sync", in.actions, in.dir, in.backend)
 	in.dir = nil
-	if b, ok := slot.Backend.(*pluginBackend); ok {
-		b.preparing.Store(false)
+	if b, ok := slot.Backend.(*delivery.PluginBackend); ok {
+		b.SetPreparing(false)
 	}
 	return slot
 }
@@ -305,8 +305,15 @@ func (e *Node) startPlugin(ctx context.Context, in *pluginLaunch, live bool) (fa
 		}
 		in.backend = pp
 	} else if in.spec.TransportKind != "" {
-		pb := &pluginBackend{e: e, id: in.ID, kind: TransportKind(in.spec.TransportKind), sb: in.Plugin.(plugin.SyncBackend), spec: in.spec, imageFilesAsImages: in.ImageFilesAsImages}
-		pb.preparing.Store(live)
+		pb := delivery.NewPluginBackend(delivery.PluginBackendDeps{
+			Runtime:   e.lifetime,
+			Store:     e.st,
+			Devices:   e.dev,
+			Obs:       e.obs,
+			Settings:  func() Settings { return e.settings },
+			OnReceive: e.receiveFromChannel,
+		}, in.ID, TransportKind(in.spec.TransportKind), in.Plugin.(plugin.SyncBackend), in.spec, in.ImageFilesAsImages)
+		pb.SetPreparing(live)
 		if ra, ok := in.Plugin.(plugin.ReceiverAware); ok && in.spec.ExternalChannels {
 			ra.SetReceiver(pb)
 		}

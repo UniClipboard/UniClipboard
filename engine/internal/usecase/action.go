@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -39,37 +40,12 @@ type ActionInfo struct {
 	Cue         *plugin.ActionCueSpec `json:"cue,omitempty"`
 }
 
-// ActionExportFile describes a validated host-owned file export intent for one
-// source history part (effect="export_file").
-type ActionExportFile struct {
-	HistoryID     HistoryID `json:"history_id"`
-	PartIndex     int       `json:"part_index"`
-	SuggestedName string    `json:"suggested_name"`
-	MIME          string    `json:"mime"`
-}
+type (
+	ActionExportFile = operations.ActionExportFile
+	ActionEffect     = operations.ActionEffect
+)
 
-// ActionEffect carries a bounded non-history result returned by RunAction
-// ("open_url", "notify", or "export_file"). It is returned only in the
-// synchronous response to the triggering caller and never written to events,
-// logs, or telemetry.
-type ActionEffect struct {
-	Kind   string            `json:"kind"`             // open_url | notify | export_file
-	URL    string            `json:"url,omitempty"`    // validated http(s) or mailto URL (effect="open_url")
-	Notice string            `json:"notice,omitempty"` // validated single-line status notice (effect="notify")
-	Export *ActionExportFile `json:"export,omitempty"` // validated source-part export intent (effect="export_file")
-}
-
-func cloneActionEffect(e *ActionEffect) *ActionEffect {
-	if e == nil {
-		return nil
-	}
-	cp := *e
-	if e.Export != nil {
-		ex := *e.Export
-		cp.Export = &ex
-	}
-	return &cp
-}
+func cloneActionEffect(e *ActionEffect) *ActionEffect { return e.Clone() }
 
 // CueAction is one content-free matched plugin Cue action metadata entry.
 type CueAction struct {
@@ -362,10 +338,10 @@ func (e *Node) submitAction(ctx context.Context, req RunActionRequest, act *pipe
 	if err != nil {
 		return ActionResult{}, err
 	}
-	result, waitErr := entry.waitResult(ctx)
+	result, waitErr := entry.WaitResult(ctx)
 	out := ActionResult{SubmissionResult: result}
 	if waitErr == nil {
-		out.Effect = cloneActionEffect(entry.effect)
+		out.Effect = cloneActionEffect(entry.Effect)
 	}
 	return out, waitErr
 }

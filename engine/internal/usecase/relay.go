@@ -782,16 +782,10 @@ type relayPlan struct {
 	rejection          *fault.Error
 }
 
-// Both fresh plans and shared revalidation must negotiate the same image formats.
-func (set sendSet) supportedBy(route store.RelayRoute) bool {
-	return (route.OriginalImages || !containsOriginalImage(set)) &&
-		(route.OriginalImagesV2 || !containsV2OriginalImage(set))
-}
-
 // A retry or a directed send usually names exactly one device.
 func (e *Node) relayTargets(v backendView) []store.Device {
-	if len(v.devices) == 1 {
-		d, err := e.st.Device(string(v.devices[0]))
+	if len(v.Devices) == 1 {
+		d, err := e.st.Device(string(v.Devices[0]))
 		if err != nil {
 			return nil
 		}
@@ -816,11 +810,11 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, live map[string]bool
 		return nil, nil
 	}
 	_, trusted, official := e.relay.directory(context.Background(), false)
-	files := hasFiles(v.set.c)
+	files := hasFiles(v.Set.Content)
 	var plans []plannedPeerSend
 	var sizeErr *fault.Error
 	for _, d := range e.relayTargets(v) {
-		if live[d.ID] || !v.allowsDevice(d.ID) {
+		if live[d.ID] || !v.AllowsDevice(d.ID) {
 			continue
 		}
 		binding, err := e.st.InstanceBinding(d.ID, string(b.id))
@@ -832,12 +826,12 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, live map[string]bool
 			continue
 		}
 		pv := v
-		if !v.manual && !pv.filterBinding(b.id, binding.Policy, files) {
+		if !v.Manual && !pv.FilterBinding(b.id, binding.Policy, files) {
 			continue
 		}
 		next, tooLarge := b.offlineSend(pv, d, binding, route, limit)
 		if tooLarge {
-			if v.manual {
+			if v.Manual {
 				sizeErr = fault.New(fault.LimitExceeded, "content exceeds relay size limit while peer is offline")
 			}
 			continue
@@ -852,9 +846,9 @@ func (b *peerProcBackend) offlineSend(v backendView, d store.Device, binding sto
 		limit = min(limit, route.MaxBytes)
 	}
 	var rejection *fault.Error
-	if !v.set.supportedBy(route) {
+	if !v.Set.SupportedBy(route) {
 		rejection = unsupportedOriginalImage()
-	} else if v.set.total > limit && !hasTIFF(v.set) {
+	} else if v.Set.Total > limit && !hasTIFF(v.Set) {
 		return plannedPeerSend{}, true
 	}
 	key := delivery.Target{Backend: b.id, Kind: delivery.TargetDevice, ID: d.ID}
@@ -867,18 +861,18 @@ func (b *peerProcBackend) offlineSend(v backendView, d store.Device, binding sto
 
 func (b *peerProcBackend) wireClipOf(v backendView) wire.Clip {
 	c := wire.Clip{
-		SourceApplication:  v.set.c.Source.Clone(),
+		SourceApplication:  v.Set.Content.Source.Clone(),
 		T:                  "clip",
-		ID:                 v.id,
+		ID:                 v.ID,
 		Origin:             b.e.ident.DeviceID(),
-		TS:                 max(v.tsMs, 0),
-		Hash:               v.set.hash,
-		ReconnectCandidate: v.reconnectCatchup.id,
+		TS:                 max(v.TsMs, 0),
+		Hash:               v.Set.Hash,
+		ReconnectCandidate: v.ReconnectCatchup.ID,
 	}
-	if v.sendSeq != 0 {
-		c.SendSeq, c.SendIntent = v.sendSeq, v.sendIntent()
+	if v.SendSeq != 0 {
+		c.SendSeq, c.SendIntent = v.SendSeq, v.SendIntent()
 	}
-	for _, p := range v.set.parts {
+	for _, p := range v.Set.Parts {
 		pm := wire.PartMeta{Size: p.Desc.Size}
 		if p.Desc.Kind == content.PartFile {
 			pm.Kind, pm.Name = "file", p.Desc.Name
@@ -899,10 +893,10 @@ func (b *peerProcBackend) wakePeer(peerID string) {
 }
 
 func isTextOnlySendSet(set sendSet) bool {
-	if len(set.parts) == 0 {
+	if len(set.Parts) == 0 {
 		return false
 	}
-	for _, p := range set.parts {
+	for _, p := range set.Parts {
 		if p == nil || p.Desc.Kind != content.PartRepresentation {
 			return false
 		}
@@ -923,7 +917,7 @@ func deleteRelayTransfer(parent context.Context, cli *relayclient.Client, route 
 	_ = cli.DeleteTransferAsSender(ctx, route.MailboxID, route.DeliveryToken, transferID)
 }
 
-func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h *dispatchHost, queued time.Time) (transferFact, error) {
+func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h delivery.DispatchReporter, queued time.Time) (transferFact, error) {
 	started := time.Now()
 	e := b.e
 	limit, canUseCompatibility, err := b.checkRelaySend(ctx, plan)
@@ -963,8 +957,8 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h *d
 	if err != nil {
 		return transferFact{}, err
 	}
-	defer bodies.close()
-	env, prep, err := e.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.write)
+	defer bodies.Close()
+	env, prep, err := e.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.Write)
 	if err != nil {
 		return transferFact{}, err
 	}
@@ -979,9 +973,9 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h *d
 	return b.uploadRelay(ctx, plan, h, cli, env, bodies, prep)
 }
 
-func (b *peerProcBackend) uploadRelay(ctx context.Context, plan relayPlan, h *dispatchHost, cli *relayclient.Client, env relaycrypto.Envelope, bodies relayBodies, prep *relayclient.CreatePreparation) (transferFact, error) {
+func (b *peerProcBackend) uploadRelay(ctx context.Context, plan relayPlan, h delivery.DispatchReporter, cli *relayclient.Client, env relaycrypto.Envelope, bodies relayBodies, prep *relayclient.CreatePreparation) (transferFact, error) {
 	totalChunks, totalCT := env.TotalChunks, env.TotalCiphertextBytes
-	createResp, err := relay.Create(ctx, cli, plan.delivery(env), bodies, prep, plan.reservationCleanup, plan.clip.Hedged, isTextOnlySendSet(plan.view.set))
+	createResp, err := relay.Create(ctx, cli, plan.delivery(env), bodies, prep, plan.reservationCleanup, plan.clip.Hedged, isTextOnlySendSet(plan.view.Set))
 	if errors.Is(err, relay.ErrReservation) {
 		return transferFact{}, fault.New(fault.InvalidState, err.Error())
 	}
@@ -1009,18 +1003,18 @@ func (b *peerProcBackend) uploadRelay(ctx context.Context, plan relayPlan, h *di
 	bridge, _ := b.pb.(plugin.PeerRelayHandoffBridge)
 	wake, unwatch := b.e.relay.watchPeerUp(plan.key.ID)
 	defer unwatch()
-	result, err := upload.Send(ctx, chunks, relay.Handoff{Peer: plan.key.ID, Bridge: bridge, Wake: wake, LargeFile: plan.view.set.hasLargeFile(), Source: bodies, Report: func(p relay.Progress) {
+	result, err := upload.Send(ctx, chunks, relay.Handoff{Peer: plan.key.ID, Bridge: bridge, Wake: wake, LargeFile: plan.view.Set.HasLargeFile(), MaxSwitches: delivery.HandoffMaxSwitches, MaxOfferRetries: delivery.HandoffMaxOfferRetries, Source: bodies, Report: func(p relay.Progress) {
 		if p.Switching {
 			h.Report(plan.key, delivery.Update{Route: delivery.RouteHybrid})
 			return
 		}
-		total := plan.view.set.total
+		total := plan.view.Set.Total
 		sent := min(p.CiphertextBytes*total/max(totalCT, 1), total)
 		var stage delivery.ReceiptStage
 		if p.LocalWritten {
 			sent, stage = total, delivery.ReceiptStageLocalWritten
 		}
-		h.Report(plan.key, delivery.Update{Receipt: stage, Progress: &delivery.TransferProgress{BytesSent: sent, TotalBytes: total, PartCount: len(plan.view.set.parts)}})
+		h.Report(plan.key, delivery.Update{Receipt: stage, Progress: &delivery.TransferProgress{BytesSent: sent, TotalBytes: total, PartCount: len(plan.view.Set.Parts)}})
 	}})
 	route := delivery.RouteRelay
 	if result.Hybrid {
@@ -1044,9 +1038,9 @@ func (b *peerProcBackend) uploadRelay(ctx context.Context, plan relayPlan, h *di
 	return transferFact{Receipt: delivery.ReceiptStage(result.Receipt), Route: route}, nil
 }
 
-func (p relayPlan) stored(h *dispatchHost) transferFact {
-	total := p.view.set.total
-	h.Report(p.key, delivery.Update{Progress: &delivery.TransferProgress{BytesSent: total, TotalBytes: total, PartCount: len(p.view.set.parts)}})
+func (p relayPlan) stored(h delivery.DispatchReporter) transferFact {
+	total := p.view.Set.Total
+	h.Report(p.key, delivery.Update{Progress: &delivery.TransferProgress{BytesSent: total, TotalBytes: total, PartCount: len(p.view.Set.Parts)}})
 	return transferFact{Receipt: delivery.ReceiptStageRelayStored, Route: delivery.RouteRelay}
 }
 

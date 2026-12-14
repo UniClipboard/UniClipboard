@@ -1,4 +1,4 @@
-package usecase
+package delivery
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"github.com/uniclipboard/unic/internal/landirect"
 )
 
-func lanSourceError(ctx context.Context, err error) *fault.Error {
+func LANSourceError(ctx context.Context, err error) *fault.Error {
 	switch {
 	case err == nil:
 		return nil
@@ -25,7 +25,7 @@ func lanSourceError(ctx context.Context, err error) *fault.Error {
 	}
 }
 
-func (e *Node) lanPartOpener(part *content.Part) lan.Opener {
+func lanPartOpener(part *content.Part) lan.Opener {
 	return func(ctx context.Context) (io.ReadCloser, error) {
 		f, err := content.OpenPart(ctx, part)
 		if err != nil {
@@ -84,7 +84,7 @@ func addLANDirectory(ctx context.Context, c *lan.Catalog, root string, source co
 			return openErr
 		}
 		if addErr := c.Add(ctx, name, entry.Size, entry.Directory, open); addErr != nil {
-			return lanSourceError(ctx, addErr)
+			return LANSourceError(ctx, addErr)
 		}
 	}
 	if list.Verify != nil {
@@ -95,7 +95,8 @@ func addLANDirectory(ctx context.Context, c *lan.Catalog, root string, source co
 	return nil
 }
 
-func (e *Node) planLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *fault.Error) {
+// PlanLANFiles builds a LAN Direct file catalog from payload parts or directory references.
+func PlanLANFiles(ctx context.Context, payload *content.Object) (*lan.Catalog, *fault.Error) {
 	manifest, err := content.Manifest(payload)
 	if err != nil {
 		return nil, err
@@ -107,7 +108,7 @@ func (e *Node) planLANFiles(ctx context.Context, payload *content.Object) (*lan.
 			continue
 		}
 		if manifest != nil {
-			files = append(files, e.lanPartOpener(part))
+			files = append(files, lanPartOpener(part))
 			continue
 		}
 		root := c.Root(part.Desc.Name)
@@ -119,14 +120,40 @@ func (e *Node) planLANFiles(ctx context.Context, payload *content.Object) (*lan.
 			if err := addLANDirectory(ctx, c, root, source); err != nil {
 				return nil, err
 			}
-		} else if err := c.Add(ctx, root, part.Desc.Size, false, e.lanPartOpener(part)); err != nil {
-			return nil, lanSourceError(ctx, err)
+		} else if err := c.Add(ctx, root, part.Desc.Size, false, lanPartOpener(part)); err != nil {
+			return nil, LANSourceError(ctx, err)
 		}
 	}
 	if manifest != nil {
 		if err := c.Snapshot(ctx, manifest, files); err != nil {
-			return nil, lanSourceError(ctx, err)
+			return nil, LANSourceError(ctx, err)
 		}
 	}
 	return c, nil
+}
+
+// LANReason translates a LAN Direct transport failure to a stable Engine fault.
+func LANReason(reason lan.Failure) *fault.Error {
+	switch reason {
+	case lan.SyncDisabled, lan.FilesDisabled:
+		return fault.New(fault.SyncDisabled, "LAN Direct file sync is disabled")
+	case lan.Unsupported:
+		return fault.New(fault.Unsupported, "the device does not support LAN Direct reception")
+	case lan.Busy, lan.DiskFull:
+		return fault.Retryable(fault.New(fault.ResourceExhausted, "the device cannot reserve space for the LAN Direct transfer"))
+	case lan.Rejected:
+		return fault.New(fault.PermissionDenied, "the device rejected the LAN Direct offer")
+	case lan.UserCancelled:
+		return fault.New(fault.Cancelled, "the receiver cancelled the LAN Direct transfer")
+	case lan.Interrupted:
+		return fault.Context(context.Canceled)
+	case lan.TokenUnavailable:
+		return fault.New(fault.Unavailable, "LAN Direct could not create a transfer token")
+	case lan.InvalidManifest:
+		return fault.New(fault.InvalidArgument, "LAN Direct manifest is invalid")
+	case lan.SourceChanged:
+		return fault.New(fault.SourceChanged, "the LAN Direct file source changed")
+	default:
+		return fault.Retryable(fault.New(fault.LANUnreachable, "the device is unreachable over the local network"))
+	}
 }

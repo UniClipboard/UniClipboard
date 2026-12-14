@@ -3,28 +3,24 @@ package usecase
 import (
 	"context"
 	"log/slog"
-	"net/url"
 	"path/filepath"
 	"reflect"
-	"strings"
-	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
+	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
+	lifetime "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/engine/internal/transport/relay"
 	"github.com/uniclipboard/unic/internal/relayclient"
-	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/rendezvous"
-	"github.com/uniclipboard/unic/internal/wire"
 )
 
 const (
-	MinStorageMaxBytes     = 1 << 30
-	DefaultStorageMaxBytes = 4 << 30
-	HardStorageMaxBytes    = 8 << 30
+	MinStorageMaxBytes     = syncpolicy.MinStorageMaxBytes
+	DefaultStorageMaxBytes = syncpolicy.DefaultStorageMaxBytes
+	HardStorageMaxBytes    = syncpolicy.HardStorageMaxBytes
 )
 
 // Options configure New. DataDir and the zero values of the rest are enough
@@ -115,140 +111,9 @@ type Options struct {
 	ConfigureRelayClient func(*relayclient.Config)
 }
 
-// HistoryOptions sets the storage budget at New. Cleanup rules are live Settings.
-type HistoryOptions struct {
-	MaxBytes int64
-}
-
-// ResourcePolicy bounds what the engine keeps. Zero fields mean the defaults.
-type ResourcePolicy struct {
-	MaxStoredBytes      int64         // default 8 GiB; must hold Settings.Limits.MaxTotalBytes
-	MaxReceived         int           // default 32
-	ReceivedTTL         time.Duration // default 30 minutes
-	MaxOperations       int           // default 1024
-	OperationTTL        time.Duration // default 30 minutes
-	MaxSubmissions      int           // default 1024; independent of retained send operations
-	SubmissionTTL       time.Duration // default 30 minutes from processing completion
-	MaxSyncDedupEntries int           // default 100000; committed receives remembered across restarts
-	SyncDedupTTL        time.Duration // default 7 days
-	MaxSubscriptions    int           // default 16
-	EventBuffer         int           // default 128, per subscription
-	MaxSyncBackends     int           // default 8, at most 32; sync backend plugins that may be enabled together
-}
-
 // DefaultSettings are the settings of a fresh install: everything syncs, up to
 // the protocol's limits.
-func DefaultSettings() Settings {
-	return Settings{
-		Storage: StorageSettings{MaxBytes: DefaultStorageMaxBytes},
-		History: history.DefaultCleanup(),
-		Limits:  Limits{MaxFileBytes: 1 << 30, MaxTotalBytes: wire.MaxTotal},
-		Sync: SyncSettings{
-			Enabled: true, Automatic: true, Files: true, Introductions: true,
-			CrossNetworkFileMaxBytes: wire.DefaultCrossNetworkFileMaxBytes,
-			LanDirect:                LanDirectSettings{Enabled: true},
-		},
-	}
-}
-
-// Validate checks s. The messages name the setting and the rule, never a value
-// that could be a secret, and use the names of the configuration file keys.
-// Hosts that read settings from a file use it to check them.
-func (s Settings) Validate() error {
-	if err := s.validateAndNormalize(); err != nil {
-		return err
-	}
-	return nil
-}
-
-func (s *Settings) validateAndNormalize() *fault.Error {
-	if err := s.History.Normalize(); err != nil {
-		return err
-	}
-	if n := s.Storage.MaxBytes; n != 0 && (n < MinStorageMaxBytes || n > HardStorageMaxBytes) {
-		return fault.New(fault.InvalidArgument, "storage.max_bytes: must be 0 or between 1GiB and 8GiB")
-	}
-	if n := s.Sync.CrossNetworkFileMaxBytes; n < 0 || n > wire.HardCrossNetworkFileMaxBytes {
-		return fault.New(fault.InvalidArgument, "sync.cross_network_file_max_bytes: must be between 0 and 100MiB")
-	}
-	name := strings.TrimSpace(s.DeviceName)
-	if len(name) > 64 || strings.ContainsAny(name, "\r\n\x00") {
-		return fault.New(fault.InvalidArgument, "device_name: at most 64 characters, one line")
-	}
-	if u := strings.TrimRight(s.RendezvousURL, "/"); u != "" {
-		if p, err := url.Parse(u); err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
-			return fault.New(fault.InvalidArgument, "rendezvous_url: must be an http(s) URL")
-		}
-	}
-	if u := strings.TrimSpace(s.Sync.Relay.URL); u != "" {
-		if _, err := relaycrypto.NormalizeRelayOrigin(u); err != nil {
-			return fault.New(fault.InvalidArgument, "sync.relay.url: must be a valid http(s) origin")
-		}
-	}
-	if s.Sync.Relay.MaxBytes < 0 || s.Sync.Relay.MaxBytes > wire.HardRelayMaxBytes {
-		return fault.New(fault.InvalidArgument, "sync.relay.max_bytes: must be between 0 and 100MiB")
-	}
-	if len(s.Sync.Relay.AccessKey) > 512 || strings.ContainsAny(s.Sync.Relay.AccessKey, "\r\n\x00") {
-		return fault.New(fault.InvalidArgument, "sync.relay.access_key: invalid access key")
-	}
-	return s.validateLimits()
-}
-
-func (s Settings) validateLimits() *fault.Error {
-	for _, p := range s.BackendPolicies {
-		if p.AutoFileMaxBytes < 0 || p.AutoFileMaxBytes > wire.MaxFileBytes {
-			return fault.Invalidf("auto_file_max_bytes: must be between 0 and %d bytes (4GiB)", int64(wire.MaxFileBytes))
-		}
-	}
-	if f := s.Limits.MaxFileBytes; f < 0 || f > wire.MaxFileBytes {
-		return fault.Invalidf("limits.max_file_bytes: must be between 0 (no separate limit) and %d bytes (4GiB)", int64(wire.MaxFileBytes))
-	}
-	if t := s.Limits.MaxTotalBytes; t <= 0 || t > wire.MaxTotal {
-		return fault.Invalidf("limits.max_total_bytes: must be between 1 byte and %d bytes (4GiB)", int64(wire.MaxTotal))
-	}
-	return nil
-}
-
-func (p ResourcePolicy) withDefaults() (ResourcePolicy, *fault.Error) {
-	if p.MaxStoredBytes < 0 || p.MaxReceived < 0 || p.ReceivedTTL < 0 || p.MaxOperations < 0 ||
-		p.OperationTTL < 0 || p.MaxSyncDedupEntries < 0 || p.SyncDedupTTL < 0 || p.MaxSubscriptions < 0 || p.EventBuffer < 0 || p.MaxSubmissions < 0 || p.SubmissionTTL < 0 || p.MaxSyncBackends < 0 {
-		return p, fault.New(fault.InvalidArgument, "resource policy values must not be negative")
-	}
-	def := func(v *int64, d int64) {
-		if *v == 0 {
-			*v = d
-		}
-	}
-	defi := func(v *int, d int) {
-		if *v == 0 {
-			*v = d
-		}
-	}
-	def(&p.MaxStoredBytes, 8<<30)
-	defi(&p.MaxReceived, 32)
-	defi(&p.MaxOperations, 1024)
-	defi(&p.MaxSubmissions, 1024)
-	defi(&p.MaxSyncDedupEntries, 100000)
-	defi(&p.MaxSubscriptions, 16)
-	defi(&p.EventBuffer, 128)
-	defi(&p.MaxSyncBackends, 8)
-	if p.MaxSyncBackends > 32 {
-		return p, fault.New(fault.InvalidArgument, "MaxSyncBackends must be between 1 and 32")
-	}
-	if p.ReceivedTTL == 0 {
-		p.ReceivedTTL = 30 * time.Minute
-	}
-	if p.OperationTTL == 0 {
-		p.OperationTTL = 30 * time.Minute
-	}
-	if p.SyncDedupTTL == 0 {
-		p.SyncDedupTTL = 7 * 24 * time.Hour
-	}
-	if p.SubmissionTTL == 0 {
-		p.SubmissionTTL = 30 * time.Minute
-	}
-	return p, nil
-}
+func DefaultSettings() Settings { return syncpolicy.DefaultSettings() }
 
 // Resolve the complete launch configuration before touching the profile.
 func (opts *Options) prepare() ([]pluginLaunch, *fault.Error) {
@@ -273,14 +138,14 @@ func (opts *Options) prepare() ([]pluginLaunch, *fault.Error) {
 		return nil, perr
 	}
 	opts.Settings = pol
-	res, rerr := opts.Resources.withDefaults()
+	res, rerr := opts.Resources.WithDefaults()
 	if rerr != nil {
 		return nil, rerr
 	}
 	if res.MaxStoredBytes < opts.Settings.Limits.MaxTotalBytes {
 		return nil, fault.New(fault.InvalidArgument, "MaxStoredBytes must hold limits.max_total_bytes")
 	}
-	host, herr := normalizeHost(opts.HostCapabilities)
+	host, herr := lifetime.NormalizeHost(opts.HostCapabilities)
 	if herr != nil {
 		return nil, herr
 	}

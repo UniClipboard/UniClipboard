@@ -127,7 +127,7 @@ func (e *Node) selfName() string {
 func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 	e := b.e
 	e.lifetime.Lock()
-	set := e.settings.clone()
+	set := e.settings.Clone()
 	up := e.lifetime.NetworkUp()
 	gen := e.lifetime.NetworkGeneration()
 	name := strings.TrimSpace(set.DeviceName)
@@ -136,13 +136,13 @@ func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 	}
 	e.lifetime.Unlock()
 
-	pol := set.backendPolicy(b.id)
+	pol := set.BackendPolicy(b.id)
 	st := rpc.SyncState{
 		BackendID: string(b.id), BindingID: b.bindingID, Runtime: "active", DeviceName: clipName(name, maxStateName),
 		SyncEnabled:       set.Sync.Enabled,
 		Introduce:         set.Sync.Introductions,
 		Policy:            rpc.BackendPolicy{Text: pol.Text, Images: pol.Images, Files: pol.Files, AutoFileMaxBytes: rpc.U64(max(pol.AutoFileMaxBytes, 0))},
-		Limits:            rpc.StateLimits{MaxFileBytes: rpc.U64(max(set.Limits.fileByteLimit(), 0)), MaxTotalBytes: rpc.U64(max(set.Limits.MaxTotalBytes, 0))},
+		Limits:            rpc.StateLimits{MaxFileBytes: rpc.U64(max(set.Limits.FileByteLimit(), 0)), MaxTotalBytes: rpc.U64(max(set.Limits.MaxTotalBytes, 0))},
 		NetworkGeneration: rpc.U64(gen),
 		Peers:             []rpc.StatePeer{}, Rejected: []rpc.StateRejected{},
 	}

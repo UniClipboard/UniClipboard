@@ -23,55 +23,23 @@ import (
 // target fares. The only production backend is still tailcat (below); the
 // interface is private until the plugin RPC of P4 can carry it.
 
-// BackendTailcat is the ID of the built-in peer-to-peer backend.
-const BackendTailcat ids.Plugin = "builtin.tailcat"
+const BackendTailcat = delivery.BackendTailcat
 
-type TransportKind string
+type TransportKind = delivery.TransportKind
 
 const (
-	TransportPeerSessions TransportKind = "peer_sessions"
-	TransportObjectStore  TransportKind = "object_store"
+	TransportPeerSessions = delivery.TransportPeerSessions
+	TransportObjectStore  = delivery.TransportObjectStore
 )
 
-// backendView is what one backend is asked to send: the final content
-// filtered by that backend's policy. id and tsMs are shared by all backends
-// of a commit (the transfer identity of 0007 §6).
-type backendView struct {
-	workContext      context.Context // owned submission lifetime; nil for short-lived callers
-	traceCtx         context.Context // local trace parent from unic.commit; detached from cancellation
-	set              sendSet
-	id               string
-	tsMs             int64
-	sendSeq          uint64       // one durable sequence shared by every route of this dispatch
-	reconnectCatchup catchupSend  // automatic, requested by the target's authenticated session
-	devices          []ids.Device // non-empty: only these devices receive it
-	excludeDevice    ids.Device   // non-empty: skip this peer device on dispatch
-	manual           bool         // explicit send: bypasses per-binding automatic direction/type policy
-	backendPolicy    BackendSyncPolicy
-	filtered         *bool // set when connected peers were skipped only by per-binding policy
-}
-
-func (v backendView) allowsDevice(peerID string) bool {
-	id := ids.Device(peerID)
-	if v.excludeDevice != "" && id == v.excludeDevice {
-		return false
-	}
-	return len(v.devices) == 0 || slices.Contains(v.devices, id)
-}
-
-func (v backendView) sendIntent() string {
-	if v.manual {
-		return wire.SendIntentExplicit
-	}
-	return wire.SendIntentAutomatic
-}
+type backendView = delivery.BackendView
 
 type syncBackend interface {
 	ID() ids.Plugin
 	Kind() TransportKind
 	// Submit queues the view for the backend's targets without waiting for the
 	// network. queued=false with a nil error means there was nobody to send to.
-	Submit(ctx context.Context, v backendView, h *dispatchHost) (queued bool, err *fault.Error)
+	Submit(ctx context.Context, v backendView, h delivery.DispatchReporter) (queued bool, err *fault.Error)
 }
 
 // ---- dispatch ----
@@ -110,14 +78,14 @@ func (h *dispatchHost) registerLocked(keys []delivery.Target) *fault.Error {
 			return err
 		}
 		if h.req.Origin == OriginExplicit && h.req.action == nil && !h.req.restored {
-			o.send.ManualKind = string(diagnosticKind(h.c))
+			o.Send.ManualKind = string(diagnosticKind(h.c))
 		}
-		o.send.TraceID, o.send.AttemptID = h.traceID, h.attemptID
-		o.op.HistoryID = h.req.history
+		o.Send.TraceID, o.Send.AttemptID = h.traceID, h.attemptID
+		o.Op.HistoryID = h.req.history
 		h.op = o
 	}
 	for _, k := range keys {
-		if !h.op.send.Register(k) {
+		if !h.op.Send.Register(k) {
 			continue
 		}
 		h.registered = append(h.registered, k)
@@ -137,7 +105,7 @@ func (h *dispatchHost) Register(keys []delivery.Target) *fault.Error {
 		h.e.lifetime.Unlock()
 		return fault.New(fault.Conflict, "targets already registered")
 	}
-	unpublished := h.op.unpublished
+	unpublished := h.op.Unpublished
 	if unpublished && h.traceID != "" {
 		h.pendingAudit = append(h.pendingAudit, added...)
 	}
@@ -153,18 +121,18 @@ func (h *dispatchHost) Register(keys []delivery.Target) *fault.Error {
 }
 
 func (h *dispatchHost) recordRegistration(keys []delivery.Target) {
-	h.e.auditRecordOpRegistered(h.traceID, h.attemptID, h.req, h.op.op.ID, keys)
+	h.e.auditRecordOpRegistered(h.traceID, h.attemptID, h.req, h.op.Op.ID, keys)
 }
 
 // finish closes registration after all Submit calls have returned.
 func (h *dispatchHost) finish() {
 	h.e.lifetime.Lock()
-	if h.op == nil || h.op.send == nil {
+	if h.op == nil || h.op.Send == nil {
 		h.e.lifetime.Unlock()
 		return
 	}
-	h.op.send.Content, h.c = h.c, nil
-	done := h.e.publishSendLocked(h.op, h.op.send.Seal())
+	h.op.Send.Content, h.c = h.c, nil
+	done := h.e.publishSendLocked(h.op, h.op.Send.Seal())
 	h.e.lifetime.Unlock()
 	h.e.finishSend(h.op, done)
 }
@@ -286,7 +254,7 @@ func (e *Node) prepareDispatch(ctx context.Context, req SubmitRequest, processed
 	syncSettings := settings.Sync
 	var workContext context.Context
 	if preparation != nil {
-		settings = settings.clone()
+		settings = settings.Clone()
 		preparation.settings = settings
 		workContext = ctx
 	}
@@ -306,7 +274,7 @@ func (e *Node) prepareDispatch(ctx context.Context, req SubmitRequest, processed
 	case !processed.policy.Sync:
 		return "", SyncNotRequested, initialBackendResults(backends, delivery.BackendNotRequested), nil, nil
 	case wantsLAN(req, syncSettings) && (processed.directoryPreparationErr != nil || len(processed.c.Parts) > wire.MaxParts || crossNetworkFilesTooLarge(processed.c.Parts, syncSettings.CrossNetworkFileMaxBytes)):
-		return e.dispatchLAN(ctx, host, backends, backendView{workContext: workContext}, preparation)
+		return e.dispatchLAN(ctx, host, backends, backendView{WorkContext: workContext}, preparation)
 	case content.DirectoryReference(processed.c) && !processed.crossNetworkFileBlocked && processed.directoryPreparationErr == nil:
 		return "", SyncNotRequested, initialBackendResults(backends, delivery.BackendNotRequested), nil, nil
 	case req.Origin != OriginExplicit && (processed.crossNetworkFileBlocked || crossNetworkFilesTooLarge(processed.c.Parts, syncSettings.CrossNetworkFileMaxBytes)):
@@ -357,21 +325,21 @@ func (e *Node) offerProcessed(ctx, workContext context.Context, host *dispatchHo
 	c := host.c
 	e.cs.Hold(c) // dispatch owns the reference until an operation takes it over
 	view := backendView{
-		workContext:      workContext,
-		traceCtx:         e.inheritTrace(context.Background(), ctx),
-		id:               wire.NewID(),
-		tsMs:             time.Now().UnixMilli(),
-		sendSeq:          sendSeq,
-		reconnectCatchup: processed.reconnectCatchup,
-		devices:          host.req.DeviceIDs,
-		excludeDevice:    host.req.excludeOriginDevice,
-		manual:           host.req.Origin == OriginExplicit,
+		WorkContext:      workContext,
+		TraceCtx:         e.inheritTrace(context.Background(), ctx),
+		ID:               wire.NewID(),
+		TsMs:             time.Now().UnixMilli(),
+		SendSeq:          sendSeq,
+		ReconnectCatchup: processed.reconnectCatchup,
+		Devices:          host.req.DeviceIDs,
+		ExcludeDevice:    host.req.excludeOriginDevice,
+		Manual:           host.req.Origin == OriginExplicit,
 	}
 	results := make([]delivery.BackendSubmissionResult, 0, len(backends))
 	for _, b := range backends {
-		view.backendPolicy = settings.backendPolicy(b.ID())
+		view.BackendPolicy = settings.BackendPolicy(b.ID())
 		if preparation == nil {
-			view.backendPolicy = e.policyOf(b.ID())
+			view.BackendPolicy = e.policyOf(b.ID())
 		}
 		results = append(results, e.offerBackend(ctx, host, b, view, settings, preparation))
 	}
@@ -390,19 +358,19 @@ func (e *Node) offerBackend(ctx context.Context, host *dispatchHost, backend syn
 		result.Disposition, result.Error = delivery.BackendFailed, err
 	case skipped != "":
 		result.Disposition = skipped
-	case len(set.parts) == 0:
+	case len(set.Parts) == 0:
 		result.Disposition = delivery.BackendPolicyFiltered
-	case !view.manual && syncpolicy.Rules(view.backendPolicy).AutoFilesTooLarge(policyParts(set.parts), isDir(set.c)):
+	case !view.Manual && syncpolicy.Rules(view.BackendPolicy).AutoFilesTooLarge(policyParts(set.Parts), isDir(set.Content)):
 		result.Disposition = delivery.BackendAutoFileTooLarge
-	case backend.Kind() == TransportPeerSessions && syncpolicy.CrossNetworkFilesTooLarge(policyParts(set.parts), settings.Sync.CrossNetworkFileMaxBytes):
+	case backend.Kind() == TransportPeerSessions && syncpolicy.CrossNetworkFilesTooLarge(policyParts(set.Parts), settings.Sync.CrossNetworkFileMaxBytes):
 		result.Disposition, result.Error = delivery.BackendFailed, syncpolicy.CrossNetworkFileLimitError()
 	default:
-		if err := syncpolicy.CheckLimits(policyParts(set.parts), set.total, policyLimits(settings.Limits, settings.Sync.CrossNetworkFileMaxBytes)); err != nil {
+		if err := syncpolicy.CheckLimits(policyParts(set.Parts), set.Total, policyLimits(settings.Limits, settings.Sync.CrossNetworkFileMaxBytes)); err != nil {
 			result.Disposition, result.Error = delivery.BackendFailed, err
 			return result
 		}
 		var filtered bool
-		view.set, view.filtered = set, &filtered
+		view.Set, view.Filtered = set, &filtered
 		queued, err := preparation.offer(host, func(h *dispatchHost) (bool, *fault.Error) {
 			return backend.Submit(ctx, view, h)
 		})
@@ -423,12 +391,12 @@ func (e *Node) offerBackend(ctx context.Context, host *dispatchHost, backend syn
 }
 
 func (e *Node) prepareBackendSet(ctx context.Context, c *content.Object, backend syncBackend, view backendView) (sendSet, delivery.BackendDisposition, *fault.Error) {
-	files, policy := hasFiles(c), view.backendPolicy
-	if b, ok := backend.(*pluginBackend); files && ok && b.spec.ExternalChannels {
-		if !b.imageFilesAsImages || !policy.Images || len(view.devices) != 0 {
+	files, policy := hasFiles(c), view.BackendPolicy
+	if b, ok := backend.(*delivery.PluginBackend); files && ok && b.Spec().ExternalChannels {
+		if !b.ImageFilesAsImages() || !policy.Images || len(view.Devices) != 0 {
 			return sendSet{}, delivery.BackendPolicyFiltered, nil
 		}
-		if len(b.enabledChannels()) == 0 {
+		if len(b.EnabledChannels()) == 0 {
 			return sendSet{}, delivery.BackendNoTargets, nil
 		}
 		set, err := e.imageFileSendSet(ctx, c)
@@ -445,11 +413,11 @@ func (e *Node) aggregate(h *dispatchHost, results []delivery.BackendSubmissionRe
 	// decisions before closing registration, even for synchronous sends.
 	if h.op != nil {
 		e.lifetime.Lock()
-		if h.op.send != nil && !h.req.reconnectCatchup {
-			h.op.send.Results = results
+		if h.op.Send != nil && !h.req.reconnectCatchup {
+			h.op.Send.Results = results
 		}
 		e.lifetime.Unlock()
-		return h.op.op.ID, SyncQueued, results, nil, nil
+		return h.op.Op.ID, SyncQueued, results, nil, nil
 	}
 	disposition := SyncPolicyFilter
 	for _, r := range results {

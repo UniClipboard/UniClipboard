@@ -248,58 +248,27 @@ func (e *Node) auditTransportPath(k delivery.Target, route, cached string) strin
 }
 
 func (e *Node) auditRecordTargetRoute(traceID, attemptID string, k delivery.Target, route delivery.TransportRoute, selectedPath ...string) string {
-	if !e.hasAuditAttempt(traceID, attemptID) || route == "" {
-		return ""
-	}
-	target := observability.Target{TargetRecord: auditTarget(k)}
-	if !target.Select(string(route)) {
-		return ""
-	}
 	var cached string
 	if len(selectedPath) > 0 {
 		cached = selectedPath[0]
 	}
-	path := e.auditTransportPath(k, target.Route, cached)
-	target.Record(e.obs.Recorder(), traceID, attemptID, "", path)
-	return path
+	return e.obs.RecordTargetRoute(traceID, attemptID, auditTarget(k), route, func(effectiveRoute string) string {
+		return e.auditTransportPath(k, effectiveRoute, cached)
+	})
 }
 
 func (e *Node) auditRecordTargetProgress(traceID, attemptID string, k delivery.Target, route delivery.TransportRoute, stage delivery.ReceiptStage) {
-	if !e.hasAuditAttempt(traceID, attemptID) || stage == "" {
-		return
-	}
-	target := observability.Target{TargetRecord: auditTarget(k)}
-	if target.TargetID != "" {
-		target.Progress(string(route), audit.ReceiptStage(stage))
-		e.obs.Recorder().UpsertTarget(traceID, attemptID, target.TargetRecord)
-	}
+	e.obs.RecordTargetProgress(traceID, attemptID, auditTarget(k), route, stage)
 }
 
 func (e *Node) auditRecordTargetFinal(traceID, attemptID string, opID OperationID, k delivery.Target, t delivery.TargetStatus, cachedPath string) {
-	if !e.hasAuditAttempt(traceID, attemptID) {
-		return
-	}
-	target := observability.Target{TargetRecord: auditTarget(k)}
-	target.BackendID = string(t.BackendID)
-	target.Finish(string(t.TransportRoute), audit.ReceiptStage(t.ReceiptStage),
-		t.TargetKind == delivery.TargetGroup, string(t.State), observability.FailureReason(t.Error))
-	path := e.auditTransportPath(k, target.Route, cachedPath)
-	target.Record(e.obs.Recorder(), traceID, attemptID, string(opID), path)
+	e.obs.RecordTargetFinal(traceID, attemptID, opID, auditTarget(k), t, func(effectiveRoute string) string {
+		return e.auditTransportPath(k, effectiveRoute, cachedPath)
+	})
 }
 
 func (e *Node) auditRecordOpFinished(traceID, attemptID string, op Operation) {
-	if !e.hasAuditAttempt(traceID, attemptID) {
-		return
-	}
-	nowMs := time.Now().UnixMilli()
-	var aggregate observability.Delivery
-	for i := range op.Targets {
-		t := &op.Targets[i]
-		aggregate.Add(t.State == delivery.TargetFailed, audit.ReceiptStage(t.ReceiptStage))
-	}
-	aggregate.Finish(e.obs.Recorder(), traceID, audit.AttemptRecord{
-		AttemptID: attemptID, OperationID: string(op.ID), Disposition: string(op.Outcome), FinishedMs: nowMs,
-	}, op.CreatedAtMs)
+	e.obs.RecordOpFinished(traceID, attemptID, op)
 }
 
 func (e *Node) auditRecordReceiveRejected(peer string, backend ids.Plugin, route delivery.TransportRoute, kind DiagnosticContentKind, size int64, fileCount int, reason string) {

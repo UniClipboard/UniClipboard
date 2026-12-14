@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/engine/internal/policy"
 
 	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/store"
@@ -18,27 +18,9 @@ const batchSize = 256
 
 // CleanupSettings governs automatic record and managed-payload deletion.
 // Zero retention/count mean unlimited. ExcludedTags use exact, case-sensitive matching.
-type CleanupSettings struct {
-	AutoCleanup   bool     `json:"auto_cleanup"`
-	RetentionDays int      `json:"retention_days"`
-	MaxItems      int      `json:"max_items"`
-	ExcludedTags  []string `json:"excluded_tags"`
-}
+type CleanupSettings = policy.HistoryCleanupSettings
 
-func DefaultCleanup() CleanupSettings {
-	return CleanupSettings{AutoCleanup: true, RetentionDays: 180, ExcludedTags: []string{plugin.TagFavorite}}
-}
-
-func (s *CleanupSettings) Normalize() *fault.Error {
-	if s.MaxItems < 0 || s.MaxItems > 1_000_000 || s.RetentionDays < 0 || s.RetentionDays > 36500 {
-		return fault.New(fault.InvalidArgument, "history: invalid count or retention")
-	}
-	tags, err := NormalizeTags(s.ExcludedTags)
-	if err == nil {
-		s.ExcludedTags = tags
-	}
-	return err
-}
+func DefaultCleanup() CleanupSettings { return policy.DefaultHistoryCleanup() }
 
 var errFull = errors.New("insufficient reclaimable history storage")
 

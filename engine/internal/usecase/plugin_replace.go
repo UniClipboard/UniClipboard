@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
@@ -120,10 +121,10 @@ func (e *Node) restoreExternalPlugins(ctx context.Context, changes []externalCha
 	recovered := changes[:0]
 	for _, c := range changes {
 		spec, opts, cfg := c.old.Plugin.(plugins.ExternalProcess).ReplacementSource()
-		backend, _ := c.old.Backend.(*pluginBackend)
+		backend, _ := c.old.Backend.(*delivery.PluginBackend)
 		c.next = describePlugin(PluginInstance{
 			ID: c.next.ID, Plugin: pluginproc.New(spec, opts), Config: cfg, Events: spec.Events,
-			ImageFilesAsImages: backend != nil && backend.imageFilesAsImages,
+			ImageFilesAsImages: backend != nil && backend.ImageFilesAsImages(),
 		})
 		if err := c.next.prepareCapabilities(); err != nil {
 			continue

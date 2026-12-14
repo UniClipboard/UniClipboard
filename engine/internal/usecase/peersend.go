@@ -6,7 +6,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"io"
-	"slices"
 	"sync"
 	"time"
 
@@ -15,12 +14,9 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/observability"
-	"github.com/uniclipboard/unic/engine/internal/transport/lan"
-
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
-
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/engine/internal/transport/lan"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -32,25 +28,11 @@ import (
 // committed view. Per peer there is one send in flight and at most one waiting.
 // Explicit sends take priority over automatic sends.
 
-// OriginalImageUpgradeMessage identifies the upgrade hint on an unsupported
-// original-image target for clients that localize the Engine error.
-const OriginalImageUpgradeMessage = "the receiving device needs a newer version to receive original images"
+const OriginalImageUpgradeMessage = delivery.OriginalImageUpgradeMessage
 
-func containsOriginalImage(set sendSet) bool {
-	return slices.ContainsFunc(set.parts, func(p *content.Part) bool {
-		return p.Desc.Kind == content.PartRepresentation && clip.IsOriginalImage(p.Desc.MIME)
-	})
-}
+func containsOriginalImage(set sendSet) bool { return set.ContainsOriginalImage() }
 
-func containsV2OriginalImage(set sendSet) bool {
-	return slices.ContainsFunc(set.parts, func(p *content.Part) bool {
-		return p.Desc.Kind == content.PartRepresentation && clip.IsV2OriginalImage(p.Desc.MIME)
-	})
-}
-
-func unsupportedOriginalImage() *fault.Error {
-	return fault.New(fault.Unsupported, OriginalImageUpgradeMessage)
-}
+func unsupportedOriginalImage() *fault.Error { return delivery.UnsupportedOriginalImage() }
 
 func rpcFromErr(err error) error {
 	if err == nil {
@@ -63,12 +45,12 @@ func rpcFromErr(err error) error {
 }
 
 func (b *peerProcBackend) clipOf(v backendView) rpc.Clip {
-	c := rpc.Clip{SourceApplication: v.set.c.Source.Clone(), WireID: v.id, Origin: b.e.ident.DeviceID(), AtMs: rpc.U64(max(v.tsMs, 0)), Hash: v.set.hash}
-	if b.supportsSendSequence && v.sendSeq != 0 {
-		c.SendSeq, c.SendIntent = rpc.U64(v.sendSeq), v.sendIntent()
-		c.ReconnectCandidate = v.reconnectCatchup.id
+	c := rpc.Clip{SourceApplication: v.Set.Content.Source.Clone(), WireID: v.ID, Origin: b.e.ident.DeviceID(), AtMs: rpc.U64(max(v.TsMs, 0)), Hash: v.Set.Hash}
+	if b.supportsSendSequence && v.SendSeq != 0 {
+		c.SendSeq, c.SendIntent = rpc.U64(v.SendSeq), v.SendIntent()
+		c.ReconnectCandidate = v.ReconnectCatchup.ID
 	}
-	for i, p := range v.set.parts {
+	for i, p := range v.Set.Parts {
 		cp := rpc.ClipPart{Index: i, Size: rpc.U64(p.Desc.Size)}
 		if p.Desc.Kind == content.PartFile {
 			cp.Kind, cp.Name = "file", p.Desc.Name
@@ -98,7 +80,7 @@ func (b *peerProcBackend) destinations(v backendView) ([]plannedPeerSend, *fault
 	}
 	if b.lan != nil && b.lan.bridge.CanSendClip() {
 		for _, peer := range b.lan.bridge.Candidates() {
-			if live[peer] || !v.allowsDevice(peer) || !b.lan.bridge.Available(peer) {
+			if live[peer] || !v.AllowsDevice(peer) || !b.lan.bridge.Available(peer) {
 				continue
 			}
 			binding, err := b.e.st.InstanceBinding(peer, string(b.id))
@@ -109,11 +91,11 @@ func (b *peerProcBackend) destinations(v backendView) ([]plannedPeerSend, *fault
 			live[peer] = true
 		}
 	}
-	files := hasFiles(v.set.c)
+	files := hasFiles(v.Set.Content)
 	planned := make([]plannedPeerSend, 0, len(sessions))
 	for _, s := range sessions {
 		pv := v
-		if !v.allowsDevice(s.Peer) || !v.manual && !pv.filterBinding(b.id, b.BindingPolicy(s.Peer), files) {
+		if !v.AllowsDevice(s.Peer) || !v.Manual && !pv.FilterBinding(b.id, b.BindingPolicy(s.Peer), files) {
 			continue
 		}
 		planned = append(planned, plannedPeerSend{s: s, key: delivery.Target{Backend: b.id, Kind: delivery.TargetDevice, ID: s.Peer}, view: pv, clip: b.clipOf(pv)})
@@ -126,7 +108,7 @@ func (b *peerProcBackend) destinations(v backendView) ([]plannedPeerSend, *fault
 }
 
 // Submit queues the view for every connected peer without waiting for the network.
-func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h *dispatchHost) (bool, *fault.Error) {
+func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h delivery.DispatchReporter) (bool, *fault.Error) {
 	e := b.e
 	disp, ok := b.pb.(plugin.PeerDispatcher)
 	if !ok {
@@ -149,7 +131,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h *dispatch
 		return false, relayErr
 	}
 	keys := make([]delivery.Target, 0, len(planned))
-	ctxSubmission := v.workContext
+	ctxSubmission := v.WorkContext
 	for _, pt := range planned {
 		keys = append(keys, pt.key)
 	}
@@ -162,9 +144,9 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h *dispatch
 	sends := make([]scheduledPeerSend, 0, len(planned))
 	for _, pt := range planned {
 		d := &peerDelivery{b: b, h: h, dispatcher: disp, plannedPeerSend: pt, queued: time.Now(),
-			log: observability.NewPeerSendLog(e.log, diagnosticBackend(b.id), diagnosticKind(pt.view.set.c), time.Time{})}
+			log: observability.NewPeerSendLog(e.log, diagnosticBackend(b.id), diagnosticKind(pt.view.Set.Content), time.Time{})}
 		d.job = delivery.Job[relaySharedBatch]{
-			Peer: pt.key.ID, Submission: ctxSubmission, Manual: pt.view.manual, Catchup: pt.view.reconnectCatchup.id != "", Sequence: pt.view.sendSeq,
+			Peer: pt.key.ID, Submission: ctxSubmission, Manual: pt.view.Manual, Catchup: pt.view.ReconnectCatchup.ID != "", Sequence: pt.view.SendSeq,
 			Run: d.run, Drop: d.drop,
 		}
 		sends = append(sends, scheduledPeerSend{target: pt, job: &d.job})
@@ -185,7 +167,7 @@ type transferFact = delivery.Fact[delivery.ReceiptStage, delivery.TransportRoute
 type peerDelivery struct {
 	plannedPeerSend
 	b               *peerProcBackend
-	h               *dispatchHost
+	h               delivery.DispatchReporter
 	dispatcher      plugin.PeerDispatcher
 	job             delivery.Job[relaySharedBatch]
 	queued, attempt time.Time
@@ -210,7 +192,7 @@ func (d *peerDelivery) drop(err error) {
 }
 
 func (d *peerDelivery) run(parent context.Context) {
-	ctx, stop := submissionContext(parent, d.view.workContext)
+	ctx, stop := submissionContext(parent, d.view.WorkContext)
 	defer stop()
 	if ctx.Err() != nil {
 		if d.job.Shared != nil {
@@ -223,8 +205,8 @@ func (d *peerDelivery) run(parent context.Context) {
 	d.log.SetStarted(time.Now())
 	d.queueEvent("started", "")
 	d.h.Report(d.key, delivery.Update{State: delivery.TargetSending})
-	d.h.Report(d.key, delivery.Update{Progress: &delivery.TransferProgress{TotalBytes: d.view.set.total, PartCount: len(d.view.set.parts)}})
-	span, end := e.startSpan(e.inheritTrace(ctx, d.view.traceCtx), TraceSpanSpec{Name: "unic.sync.send", Kind: TraceSpanClient, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
+	d.h.Report(d.key, delivery.Update{Progress: &delivery.TransferProgress{TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
+	span, end := e.startSpan(e.inheritTrace(ctx, d.view.TraceCtx), TraceSpanSpec{Name: "unic.sync.send", Kind: TraceSpanClient, Backend: d.log.Backend(), ContentKind: d.log.Kind()})
 	d.clip.TraceParent = e.traceParent(span)
 	fact, err := d.send(ctx)
 	outcome, code := d.finish(ctx, fact, err)
@@ -300,7 +282,7 @@ func (d *peerDelivery) send(ctx context.Context) (transferFact, error) {
 			d.h.Report(d.key, delivery.Update{Route: delivery.RouteRelay})
 			d.log.Route(ctx, string(delivery.RouteRelay), "no_session")
 			if result.err == nil {
-				d.h.Report(d.key, delivery.Update{Progress: &delivery.TransferProgress{BytesSent: d.view.set.total, TotalBytes: d.view.set.total, PartCount: len(d.view.set.parts)}})
+				d.h.Report(d.key, delivery.Update{Progress: &delivery.TransferProgress{BytesSent: d.view.Set.Total, TotalBytes: d.view.Set.Total, PartCount: len(d.view.Set.Parts)}})
 			}
 			return result.send, result.err
 		}
@@ -349,8 +331,8 @@ func (d *peerDelivery) send(ctx context.Context) (transferFact, error) {
 }
 
 func (d *peerDelivery) checkPeerFormats() *fault.Error {
-	b, set := d.b, d.view.set
-	if b.id == BackendTailcat && set.hasLargeFile() && !b.peerSupportsLargeFiles(d.key.ID) {
+	b, set := d.b, d.view.Set
+	if b.id == BackendTailcat && set.HasLargeFile() && !b.peerSupportsLargeFiles(d.key.ID) {
 		return fault.New(fault.LimitExceeded, "the receiving device needs an update for files over 2 GiB")
 	}
 	if containsOriginalImage(set) {
@@ -359,7 +341,7 @@ func (d *peerDelivery) checkPeerFormats() *fault.Error {
 			return unsupportedOriginalImage()
 		}
 	}
-	if containsV2OriginalImage(set) {
+	if set.ContainsV2OriginalImage() {
 		caps, ok := b.pb.(interface{ SupportsOriginalImagesV2(string) bool })
 		if !ok || !caps.SupportsOriginalImagesV2(d.key.ID) {
 			return unsupportedOriginalImage()
@@ -415,7 +397,7 @@ func (d *peerDelivery) preferLocal(ctx context.Context) (transferFact, bool, err
 	if d.s.Connection != "" {
 		return transferFact{}, false, nil
 	}
-	return transferFact{}, true, lanReason("lan_unreachable")
+	return transferFact{}, true, delivery.LANReason("lan_unreachable")
 }
 
 func (d *peerDelivery) stream(ctx context.Context, current session) (transferFact, error) {
@@ -427,11 +409,11 @@ func (d *peerDelivery) stream(ctx context.Context, current session) (transferFac
 		if err == nil {
 			return transferFact{Receipt: delivery.ReceiptStage(delivery.PeerReceipt(res, false)), Reason: res.Reason}, nil
 		}
-		if containsOriginalImage(v.set) && isRPCCode(err, string(fault.Unsupported)) {
+		if containsOriginalImage(v.Set) && isRPCCode(err, string(fault.Unsupported)) {
 			err = unsupportedOriginalImage()
 		}
 		next, ok := b.Survivor(current)
-		switch delivery.NextAction(ctx, err, attempt, authorized, false, ok, v.manual) {
+		switch delivery.NextAction(ctx, err, attempt, authorized, false, ok, v.Manual) {
 		case delivery.ActionResumeSurvivor:
 			// resume on next survivor session
 		case delivery.ActionFallbackRelayOrReconnect:
@@ -467,7 +449,7 @@ func (d *peerDelivery) stream(ctx context.Context, current session) (transferFac
 	}
 }
 
-func (b *peerProcBackend) reportPeerRoute(h *dispatchHost, k delivery.Target, s session) string {
+func (b *peerProcBackend) reportPeerRoute(h delivery.DispatchReporter, k delivery.Target, s session) string {
 	var path string
 	if b.lan != nil {
 		path = b.sendSessionPath(s.Peer, s.Connection)
@@ -491,10 +473,10 @@ func (b *peerProcBackend) peerSupportsLargeFiles(peerID string) bool {
 }
 
 func (b *peerProcBackend) relayPlanForPeer(v backendView, peerID string) (relayPlan, bool) {
-	v.devices = []ids.Device{ids.Device(peerID)}
-	v.filtered = nil
+	v.Devices = []ids.Device{ids.Device(peerID)}
+	v.Filtered = nil
 	plans, _ := b.planRelayFallbacks(v, nil)
-	if len(plans) != 1 || plans[0].view.set.hash != v.set.hash {
+	if len(plans) != 1 || plans[0].view.Set.Hash != v.Set.Hash {
 		return relayPlan{}, false
 	}
 	return plans[0].relay, true
@@ -528,7 +510,7 @@ func (d *peerDelivery) sendOver(ctx context.Context, s session) (rpc.SendResult,
 	if err := msg.Validate(); err != nil {
 		return rpc.SendResult{}, false, err
 	}
-	src := &peerSendSource{b: d.b, v: v, conn: s.Connection, token: s.Token, h: d.h, key: d.key, totalBytes: v.set.total, partCount: len(v.set.parts)}
+	src := &peerSendSource{b: d.b, v: v, conn: s.Connection, token: s.Token, h: d.h, key: d.key, totalBytes: v.Set.Total, partCount: len(v.Set.Parts)}
 	defer src.close()
 	result, err := d.dispatcher.Send(ctx, msg, src)
 	return result, src.authorized(), err
@@ -536,10 +518,10 @@ func (d *peerDelivery) sendOver(ctx context.Context, s session) (rpc.SendResult,
 
 func peerSendMessage(v backendView, peer, conn, token string, payload rpc.Clip, backend ids.Plugin) rpc.Send {
 	mode := "automatic"
-	if v.manual {
+	if v.Manual {
 		mode = "explicit"
 	}
-	return rpc.Send{DispatchID: ids.Hex(16), OperationID: v.id, PeerID: peer, ConnectionID: conn, SessionToken: token,
+	return rpc.Send{DispatchID: ids.Hex(16), OperationID: v.ID, PeerID: peer, ConnectionID: conn, SessionToken: token,
 		ContentHandle: ids.Hex(32), Clip: payload, BackendID: string(backend), Mode: mode}
 }
 
@@ -579,7 +561,7 @@ type peerSendSource struct {
 	v          backendView
 	conn       string
 	token      string
-	h          *dispatchHost
+	h          delivery.DispatchReporter
 	key        delivery.Target
 	totalBytes int64
 	partCount  int
@@ -647,8 +629,8 @@ func (s *peerSendSource) Authorize(ctx context.Context, a rpc.Authorize) (rpc.Se
 	}
 	// Every referenced file is opened now, so a change cannot be found out
 	// after the header went out.
-	hs := make([]io.ReadCloser, len(s.v.set.parts))
-	for i, p := range s.v.set.parts {
+	hs := make([]io.ReadCloser, len(s.v.Set.Parts))
+	for i, p := range s.v.Set.Parts {
 		if p.Data != nil {
 			hs[i] = io.NopCloser(bytes.NewReader(p.Data))
 			continue
@@ -740,33 +722,14 @@ func (s *peerSendSource) ReportProgress(_ context.Context, p rpc.SendProgress) e
 	return nil
 }
 
-// filterBinding narrows the immutable submission for one automatic target.
-// Reuse the exact parts and hash when the binding did not change the set.
-func (v *backendView) filterBinding(id ids.Plugin, p store.BindingPolicy, files bool) bool {
-	effective := v.backendPolicy.forBinding(syncpolicy.Send, p)
-	if effective == v.backendPolicy {
-		return true
-	}
-	if !files || effective.Files {
-		v.set = buildBackendSendSet(v.set.c, effective, id == BackendTailcat)
-		if len(v.set.parts) > 0 {
-			return true
-		}
-	}
-	if v.filtered != nil {
-		*v.filtered = true
-	}
-	return false
-}
-
 // Validate every planned part again before granting a read, including when
 // switching transport in the middle of a send. Never silently trim a plan.
 func (b *peerProcBackend) validateSend(peer string, v backendView, lim Limits, fileLimit int64, denied string) error {
 	effective := syncpolicy.Rules(b.e.policyOf(b.id))
-	if !v.manual {
+	if !v.Manual {
 		effective = effective.Restrict(syncpolicy.Send, b.BindingPolicy(peer))
 	}
-	if err := syncpolicy.ValidatePlanned(syncpolicy.Send, effective, policyParts(v.set.parts), v.set.total, policyLimits(lim, fileLimit), true, denied); err != nil {
+	if err := syncpolicy.ValidatePlanned(syncpolicy.Send, effective, policyParts(v.Set.Parts), v.Set.Total, policyLimits(lim, fileLimit), true, denied); err != nil {
 		return err
 	}
 	return nil

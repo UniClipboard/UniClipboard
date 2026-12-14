@@ -333,7 +333,7 @@ func (s *Service) runSubmission(ctx context.Context, req SubmitRequest, entry *o
 }
 
 func (s *Service) finalizeCommittedHistory(req SubmitRequest, entry *operations.SubmissionEntry, prepared *preparedSubmission, evictions []history.Eviction, generation int64) {
-	s.deliv.LinkHistory(entry.HistoryID, entry.OperationID, entry.BackendResults)
+	s.deliv.RecordSync(entry.HistoryID, entry.OperationID, entry.BackendResults, nil)
 	if prepared.history == nil {
 		return
 	}
@@ -610,7 +610,7 @@ func (s *Service) DispatchRestored(ctx context.Context, auditGen int64, req Subm
 	if prepared.OperationID == "" {
 		s.obs.RecordSyncSkipped(traceID, attemptID, auditTriggerForRequest(req), prepared.Disposition, prepared.SyncError, "")
 	}
-	s.deliv.LinkHistory(req.History, prepared.OperationID, prepared.Results)
+	s.deliv.RecordSync(req.History, prepared.OperationID, prepared.Results, nil)
 	return prepared.OperationID, prepared.Disposition, prepared.SyncError
 }
 

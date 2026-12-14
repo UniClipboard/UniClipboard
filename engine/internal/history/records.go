@@ -83,17 +83,21 @@ func (h *Records) ReleaseChangesLocked(changes *Changes) {
 	}
 }
 
-// WriteSyncSummary merges delivery target projections into a history row under
-// History's sole Writer lock. Returns true when the row was updated.
-func (h *Records) WriteSyncSummary(id string, summarize func(store.HistoryItem) (string, map[string]store.BackendSync, []store.TargetSync), nowMs int64) bool {
+// WriteSyncSummary serializes the snapshot and its merge. An empty state skips
+// the write when the live operation has already finished.
+func (h *Records) WriteSyncSummary(id string, summarize func(store.HistoryItem, int64) (string, map[string]store.BackendSync, []store.TargetSync)) bool {
 	h.Writer.Lock()
+	defer h.Writer.Unlock()
 	item, err := h.db.GetHistory(id, 0, false)
 	if err != nil {
-		item = store.HistoryItem{}
+		return false
 	}
-	state, backends, updates := summarize(item)
+	nowMs := Now().UnixMilli()
+	state, backends, updates := summarize(item, nowMs)
+	if state == "" {
+		return false
+	}
 	_, err = h.db.SetSyncState(id, state, backends, updates, nowMs)
-	h.Writer.Unlock()
 	return err == nil
 }
 

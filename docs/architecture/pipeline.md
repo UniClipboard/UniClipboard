@@ -238,6 +238,7 @@ import, and it does not change clean-install or Desktop policy.
 - Processors and observers cannot change content. User-triggered Actions create new content.
 - A request ID commits at most once. Reserved `obs:` and `recv:` prefixes belong to Engine. Cached failures remain idempotent; changed parameters return conflict.
 - Network dispatch follows successful commit. Send failure never rolls back history or reruns processing.
+- Delivery owns target outcomes. History serializes the live target snapshot and its merge with the terminal write. If the operation has already finished, the initial writer skips the update. Retrying one target preserves the other targets.
 - One peer dispatch uses one sequence across its LAN, P2P, Relay, hedge and handoff routes. Only a successful automatic clipboard write advances the receiver's per-peer high-water mark.
 - Disabled sync, no backend or no target does not prevent local persistence when the processor permits it.
 - Stop/suspend and commit are ordered by `commitGate`; a completed lifecycle barrier prevents late commit.

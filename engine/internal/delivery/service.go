@@ -322,7 +322,7 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 		defer done.Cancel()
 	}
 	if op.HistoryID != "" && done.Results != nil {
-		RecordSync(s.hist, op.HistoryID, done.Results, op.Targets, s.historyChanged)
+		s.RecordSync(op.HistoryID, "", done.Results, op.Targets)
 	}
 	s.obs.RecordOpFinished(done.TraceID, done.AttemptID, *op)
 	if done.ManualKind != "" {
@@ -339,26 +339,6 @@ func (s *Service) FinishSend(o *SendOp, done *Task) {
 		}
 		s.obs.ProductEvent(context.Background(), event)
 	}
-}
-
-// LinkHistory writes the initial summary under History's single Writer lock.
-func (s *Service) LinkHistory(id ids.History, opID ids.Operation, results []BackendSubmissionResult) {
-	if opID == "" {
-		if slices.ContainsFunc(results, func(r BackendSubmissionResult) bool { return r.Disposition == BackendFailed }) {
-			RecordSync(s.hist, id, results, nil, s.historyChanged)
-		}
-		return
-	}
-	s.rt.Lock()
-	o := s.LookupSendLocked(opID)
-	if o == nil || o.Send == nil {
-		s.rt.Unlock()
-		return
-	}
-	nowMs := history.Now().UnixMilli()
-	updates := SyncTargetUpdates(o.Send.Targets(), nowMs)
-	s.rt.Unlock()
-	WriteSyncSummary(s.hist, id, results, updates, nowMs, s.historyChanged)
 }
 
 // ---- dispatch ----

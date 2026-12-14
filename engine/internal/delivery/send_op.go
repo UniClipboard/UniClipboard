@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/policy"
@@ -98,20 +97,29 @@ func (s *SendOp) Snapshot() operations.Operation {
 	return out
 }
 
-// WriteSyncSummary delegates to History's single Writer lock so no second
-// writer can touch a history row.
-func WriteSyncSummary(hist *history.Records, id ids.History, results []BackendSubmissionResult, updates []store.TargetSync, nowMs int64, onChanged func(string)) {
-	updated := hist.WriteSyncSummary(string(id), func(item store.HistoryItem) (string, map[string]store.BackendSync, []store.TargetSync) {
+// RecordSync projects either an active operation or its frozen terminal targets.
+// Take the live snapshot inside History's writer. A terminal projection that
+// wins the writer first must never be overwritten by a pending snapshot.
+func (s *Service) RecordSync(id ids.History, active ids.Operation, results []BackendSubmissionResult, targets []TargetStatus) {
+	if active == "" && targets == nil && !slices.ContainsFunc(results, func(r BackendSubmissionResult) bool { return r.Disposition == BackendFailed }) {
+		return
+	}
+	updated := s.hist.WriteSyncSummary(string(id), func(item store.HistoryItem, nowMs int64) (string, map[string]store.BackendSync, []store.TargetSync) {
+		if active != "" {
+			s.rt.Lock()
+			o := s.LookupSendLocked(active)
+			if o == nil || o.Send == nil {
+				s.rt.Unlock()
+				return "", nil, nil
+			}
+			targets = o.Send.Targets()
+			s.rt.Unlock()
+		}
+		updates := SyncTargetUpdates(targets, nowMs)
 		state, backends := SummaryForHistory(item, results, updates)
 		return string(state), backends, updates
-	}, nowMs)
-	if updated && onChanged != nil {
-		onChanged(string(id))
+	})
+	if updated {
+		s.historyChanged(string(id))
 	}
-}
-
-// RecordSync updates the persisted history sync summary with final target statuses.
-func RecordSync(hist *history.Records, id ids.History, results []BackendSubmissionResult, targets []TargetStatus, onChanged func(string)) {
-	nowMs := history.Now().UnixMilli()
-	WriteSyncSummary(hist, id, results, SyncTargetUpdates(targets, nowMs), nowMs, onChanged)
 }

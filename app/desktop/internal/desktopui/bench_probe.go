@@ -29,6 +29,7 @@ type BenchCacheSnapshot struct {
 var (
 	benchMu                sync.Mutex
 	benchActiveView        weak.Pointer[viewState]
+	benchLastSelectionView weak.Pointer[viewState]
 	benchRoleName          = "desktop"
 	benchLastSelectedID    string
 	benchLastSelectedReady bool
@@ -59,17 +60,20 @@ func benchNotifyView(d *viewState) {
 		return
 	}
 	benchMu.Lock()
-	benchActiveView = weak.Make(d)
+	view := weak.Make(d)
+	benchActiveView = view
 	role := benchRoleName
 	selected := d.selected
 	if selected == "" {
 		benchLastSelectedID = ""
 		benchLastSelectedReady = false
-	} else if selected != benchLastSelectedID {
+	} else if selected != benchLastSelectedID || view != benchLastSelectionView {
+		// A warm Quick Panel reopen can select the same item in a new view.
 		benchLastSelectedID = selected
 		benchLastSelectedReady = false
 		benchSelectionSeq++
 	}
+	benchLastSelectionView = view
 	shouldEmit := false
 	var w, h int
 	var seq, selSeq uint64

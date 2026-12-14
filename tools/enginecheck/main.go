@@ -10,6 +10,7 @@ import (
 	"go/types"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,26 +32,64 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	added := make(map[string]string)
+	existing := make(map[string]bool)
 	for _, tag := range []string{"", "unic_e2e"} {
-		old := sdk(before, tag)
-		current := sdk(after, tag)
-		if diff := apidiff.Changes(old, current); len(diff.Changes) != 0 {
-			log.Fatal(diff.String())
-		}
-		// A type alias can be source-compatible yet change runtime type identity.
-		for _, name := range old.Scope().Names() {
-			if t, ok := old.Scope().Lookup(name).(*types.TypeName); ok && t.Exported() {
-				now, ok := current.Scope().Lookup(name).(*types.TypeName)
-				if !ok || t.IsAlias() != now.IsAlias() {
-					log.Fatalf("SDK type identity changed: %s", name)
+		old, baseline := sdk(before, tag)
+		current, findings := sdk(after, tag)
+		checkCompatibility(old, current)
+		for key, detail := range findings {
+			if _, found := baseline[key]; found {
+				if strings.HasPrefix(key, "A03 ") {
+					existing[key] = true
 				}
+			} else if _, seen := added[key]; !seen {
+				added[key] = fmt.Sprintf("%s (tags=%q)", detail, tag)
 			}
 		}
 		fmt.Printf("SDK and dependency checks passed (tags=%q)\n", tag)
 	}
+	report(added, existing)
 }
 
-const root = "github.com/uniclipboard/unic/engine"
+func checkCompatibility(old, current *types.Package) {
+	if diff := apidiff.Changes(old, current); len(diff.Changes) != 0 {
+		log.Fatal(diff.String())
+	}
+	// A type alias can be source-compatible yet change runtime type identity.
+	for _, name := range old.Scope().Names() {
+		t, ok := old.Scope().Lookup(name).(*types.TypeName)
+		if !ok || !t.Exported() {
+			continue
+		}
+		now, ok := current.Scope().Lookup(name).(*types.TypeName)
+		if !ok || t.IsAlias() != now.IsAlias() {
+			log.Fatalf("SDK type identity changed: %s", name)
+		}
+	}
+}
+
+func report(added map[string]string, existing map[string]bool) {
+	for _, key := range slices.Sorted(maps.Keys(existing)) {
+		if _, newVariant := added[key]; !newVariant {
+			fmt.Println("existing:", key)
+		}
+	}
+	blocked := false
+	for _, key := range slices.Sorted(maps.Keys(added)) {
+		level := "review"
+		if strings.HasPrefix(key, "A03 ") {
+			level, blocked = "error", true
+		}
+		fmt.Printf("%s: %s: %s\n", level, key, added[key])
+	}
+	if blocked {
+		os.Exit(1)
+	}
+}
+
+const rootPrefix = "github.com/uniclipboard/unic/"
+const root = rootPrefix + "engine"
 const internal = root + "/internal/"
 
 // Cross-feature imports must describe a one-way business dependency.
@@ -68,8 +107,8 @@ var allowed = map[string][]string{
 	"receive":       {"content", "devices", "delivery", "history", "plugins", "policy", "submission", "clipboard", "operations", "transport", "ids", "runtime", "events", "observability"},
 }
 
-func sdk(dir, tag string) *types.Package {
-	cfg := &packages.Config{Dir: dir, Mode: packages.NeedName | packages.NeedTypes | packages.NeedImports, BuildFlags: []string{"-mod=readonly", "-tags=" + tag}}
+func sdk(dir, tag string) (*types.Package, map[string]string) {
+	cfg := &packages.Config{Dir: dir, Mode: packages.LoadSyntax, BuildFlags: []string{"-mod=readonly", "-tags=" + tag}}
 	pkgs, err := packages.Load(cfg, "./engine/...")
 	if err != nil {
 		log.Fatal(err)
@@ -77,10 +116,10 @@ func sdk(dir, tag string) *types.Package {
 	if packages.PrintErrors(pkgs) > 0 {
 		log.Fatal("cannot load Engine")
 	}
-	var api *types.Package
+	var api *packages.Package
 	for _, pkg := range pkgs {
 		if pkg.PkgPath == root {
-			api = pkg.Types
+			api = pkg
 			continue
 		}
 		owner, _, _ := strings.Cut(strings.TrimPrefix(pkg.PkgPath, internal), "/")
@@ -95,7 +134,7 @@ func sdk(dir, tag string) *types.Package {
 	if api == nil {
 		log.Fatal("missing public SDK")
 	}
-	return api
+	return api.Types, inspectBoundaries(api, pkgs)
 }
 
 type totals struct{ Files, Functions, Decisions, Cognitive, SingleCall int }
@@ -127,9 +166,9 @@ func measure(dir string) error {
 
 // A single call is a review candidate. Conversions and public entry points
 // can be necessary, so this count is never a pass criterion.
-func singleCall(body []ast.Stmt) bool {
+func singleExpression(body []ast.Stmt) ast.Expr {
 	if len(body) != 1 {
-		return false
+		return nil
 	}
 	var expr ast.Expr
 	switch s := body[0].(type) {
@@ -140,8 +179,7 @@ func singleCall(body []ast.Stmt) bool {
 	case *ast.ExprStmt:
 		expr = s.X
 	}
-	_, ok := expr.(*ast.CallExpr)
-	return ok
+	return expr
 }
 
 func (t *totals) add(f *ast.File) {
@@ -154,7 +192,7 @@ func (t *totals) add(f *ast.File) {
 		t.Functions++
 		t.Decisions += gocyclo.Complexity(fn) - 1
 		t.Cognitive += gocognit.Complexity(fn)
-		if singleCall(fn.Body.List) {
+		if _, ok := singleExpression(fn.Body.List).(*ast.CallExpr); ok {
 			t.SingleCall++
 		}
 	}

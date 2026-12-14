@@ -34,6 +34,14 @@
 - **宿主与插件职责分离**：宿主拥有 OS 剪贴板、本机历史、授权、同步策略、资源上限与插件生命周期；插件拥有自身 provider 协议、凭据与格式转换；通过声明能力路由，未启用/缺失的可选插件不得给普通路径增加额外 I/O、内存或网络开销，验证需覆盖启用、禁用与缺失三种状态。
 - **公开契约变更先审批**：跨层追查缺陷根因；违反契约则直接修实现，若需变更任何公开契约（Engine API、同步行为、插件协议等），必须先向用户提供复现证据、受影响条款与新方案并等待确认。
 
+#### Engine request types and delegation
+
+- Preserve public SDK signatures and named type identity. Keep dependencies one-way. Never alias a public type to an internal type or import `engine` from `engine/internal`.
+- Delete redundant code first. Reuse existing types where dependencies permit. For a simple request with one internal consumer, pass typed parameters directly. For example, keep `engine.PairCandidateRequest` at the SDK boundary and pass the request ID, device ID and plugin ID to the service.
+- Do not add an internal copy of an SDK request just to forward its fields. An independent representation must serve a current invariant, ownership or lifetime requirement, or a distinct protocol. Explain that requirement at the declaration. Inline trivial single-use mappings. Keep admission, validation, normalization, error translation and required snapshot copies intact.
+- Trace the complete call path. Review repeated collection allocations and preserve `nil` versus empty selections. Do not move a copy to another package, add dummy consumers or weaken a check to obtain a pass.
+- Before changing Engine code, record the base commit. Run `make arch-check BASE=<base-sha>` against that same commit before delivery. Use the target merge base for a full branch review. The default base predates the 0066 rewrite. Fix new A03 errors. Review A04–A06 and explain any retained mappings, delegates or copies. Report existing findings separately. When changing the checker, also run `go -C tools/enginecheck test -count=1 -v ./...`.
+
 ### 2. 安全、信任与计费底线
 - **秘密零泄露**：设备地址、配对票据、凭据与剪贴板正文不得写入日志、事件、错误信息或审计记录。
 - **配对审批不可绕过**：通过配对码进入的设备永远需要用户显式批准。

@@ -42,6 +42,13 @@ key immediately before selection, since preview loads can replace visible rows.
 
 The offline HTML report groups results into overview and alerts, memory lifecycle, Quick Panel and latency, comparison and budgets when comparison data is present, and OS attribution and scope. An in-page control switches between English and Simplified Chinese without network access.
 
+For Intel macOS in GitHub Actions, `build-intel` builds the runner and the
+selected benchmark binaries on `macos-15-intel`. The measurement job unpacks
+those same-run binaries and requires them with `--use-prebuilt`. This keeps
+compilation outside the 60-minute measurement job while preserving the suite,
+sampling windows, and repetitions. Each scenario is announced as it starts,
+including each Quick Panel track.
+
 ## Cold start with 10,000 history entries
 
 Run the opt-in startup scenario on a signed-in macOS or Windows desktop:
@@ -168,7 +175,7 @@ as well as success.
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
 | `app/desktop/cmd/unic-desktop/bench_probe.go`、`app/desktop/internal/desktopui/bench_probe*.go` | `//go:build bench_probe` 桌面 UI `runtime/metrics` + `weak.Pointer` 缓存归因与无探针 noop 桩 |
-| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-unicd-image` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
+| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-unicd-image` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`build-intel`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
 
 ## 规格与背景
 

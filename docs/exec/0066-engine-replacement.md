@@ -1,9 +1,9 @@
 # 0066 · Engine replacement register
 
-**Design review only.** The [model](../decisions/proposed/0066-engine-use-cases.md)
-defines the required outcomes independently of this inventory. This register
-evaluates the current branch once those outcomes are known. No removal in
-this file has been claimed as complete.
+**Historical inventory of the paused design.** The [model](../decisions/proposed/0066-engine-use-cases.md)
+defines the required outcomes independently of this inventory. Use the
+[verification record](0066-engine-verification.md#working-tree-follow-up)
+for the replacement and its outstanding acceptance criteria.
 
 ## What must disappear
 

@@ -1,6 +1,6 @@
 # 0066 · Engine state ownership and publication
 
-- Status — revised proposal, awaiting design review. Production work is paused. Start with the [implementation handoff](../../exec/0066-engine-use-cases.md).
+- Status — proposed, under acceptance review. See the [implementation plan](../../exec/0066-engine-use-cases.md) and [verification record](../../exec/0066-engine-verification.md#working-tree-follow-up).
 - Scope — one in-process Engine. Keep the public Go types, callable methods, errors, JSON, wire and storage formats, approval, authentication and encryption unchanged.
 - Inputs — product requirements, the contracts below and externally observable scenarios. Existing private objects have no standing in this model. The [replacement register](../../exec/0066-engine-replacement.md) evaluates the implementation separately.
 

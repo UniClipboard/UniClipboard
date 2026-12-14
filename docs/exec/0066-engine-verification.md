@@ -4,14 +4,133 @@
 [Design under review](../decisions/proposed/0066-engine-use-cases.md) ·
 [Deletion and reuse register](0066-engine-replacement.md)
 
+## Working tree follow-up
+
+The reviewed commit is `3ffa7636cfd8612876fef068e79ec095c1c1a612`.
+These follow-up results describe uncommitted work on `session/65415996`.
+The isolated build applies only the fixes to the reviewed commit. The
+integrated build includes concurrent test changes and removal of private
+test helpers. Both use Go 1.27.4 on macOS arm64.
+
+| Observation on the reviewed commit | Verification after the fix |
+| --- | --- |
+| A successful LAN file open returned a typed nil error and crashed inspection. | The paired LAN transfer verified 5,242,898 bytes, one history entry and a `remote_received` receipt. A disabled file policy and a paused sender each returned `sync_disabled`. |
+| Failed candidate writes consumed the request ID or changed the ignored flag. | Injected failure on each SQL mutation preserved the ignored flag, left no new operation and allowed a retry with the same ID. At capacity, the previous operation survived both failures. |
+| Hiding a candidate reported success even when deleting its retry failed. | Rejecting the deletion now returns `internal` and leaves the request active and visible. Hiding it successfully cancels the retry. Restoring visibility leaves the retry cancelled. |
+| Pairing removed the candidate before a replay could match. | An identical request returned the original operation. A changed backend returned `conflict`. Local approval remained pending. |
+| An initial send summary could overwrite a terminal result. | A Go overlay delayed the initial writer until both targets finished. Previously `sent` became `pending` at revision 3. Both targets now remain `sent` at revision 2. |
+| Inline payloads escaped the shared budget after removal. | Two leases and an open reader retained one charge. The exact limit fit. One byte more returned `resource_exhausted` until close. Cases cover deletion, expiry, count, pressure, mixed parts and the blob boundary. One instrumented blob deletion called Content retirement once. |
+| A full page of held payloads hid the next eligible row. | With equal timestamps and rows 1–256 held, capacity reclamation removed row 257 and preserved row 258. |
+
+The integrated regression run passed 19 top-level cases, including the
+opt-in LAN file transfer. Both builds passed all four CLI workflows with
+`UNIC_E2E=1`. The fixture creates the private Downloads directory it selects.
+The configuration writer omits zero backend thresholds. The round trip
+preserved nonzero plugin and global limits and still rejected a direct
+write to the retired Tailcat key.
+
+In the one-slot pairing check the peer held the first connection open.
+An identical request reused the operation. A changed backend returned
+`conflict`. A new request returned `resource_exhausted` before reaching a
+trigger that rejected any retry insertion. The first operation remained
+visible, dialled exactly once and still required local approval.
+
+The integrated run of `go test -count=1 -race -p 4 ./...` passed 1,098
+top-level tests and skipped 100. The Engine subtree contributed 332
+passes and eight skips. The eight include opt-in fixtures and a child
+process entry point. The LAN, CLI and local transport runs below use
+separate invocations. No race was reported. The source hashes for
+Engine, Store, local configuration and CLI tests matched before and
+after the run. The changed packages passed `go vet` and strict lint
+against `3ffa7636c`.
+
+Three public SDK clients used the branch baseline, the reviewed commit
+and the isolated fixes. Each client wrote a disposable profile for each
+of the other two to read. All six directions preserved the device identity,
+tags, revisions and bytes for records of 262,144 and 262,145 bytes. The
+second client deleted the first record with a reader open and read the
+original bytes after releasing the lease. The writer reopened the profile
+and saw only the intact second record.
+
+The first full race run after the capacity check exposed a timing
+dependency in `TestCandidateRetryIsIndependentOfHistorySweepCadence`.
+The fake peer stayed offline until the test observed the failure. With the
+observer delayed by 120 ms, the retry also failed and the production
+backoff deferred the next attempt for 60 seconds. The fake peer now rejects
+exactly one dial. The same delayed observation passed with the original
+backoff and the independent Devices timer.
+
+All nine [rule changes](#rule-change-and-independence) passed 36 stages
+on the isolated fixes. Each change used one production file. For each
+negative control the original assertion failed for the predicted reason.
+The revised expectation and the restored control both passed.
+
+Four additional History stages cover 258 equal-time rows with only row 1
+held. The control evicts row 2. Reversing each page separately incorrectly
+evicted row 256. History now consumes one chronological scan and no longer
+sorts individual pages. The isolated rule reverses the whole equal-time
+group, evicts row 258 and leaves row 1 readable. Restoring the normal
+rule evicts row 2 again.
+
+The isolated local transport runs passed 32 trials across 17 distinct
+scenario names in `TestPhase1EngineE2E`, 25 in `TestPhase2ProcessE2E`
+and 8 in `TestPhase2RouteLatencyE2E`. The process trials reported 22
+`remote_received` and three `relay_stored` receipts. Only the first
+group confirms receipt by the peer. The LAN result is separate.
+External Worker and physical-device acceptance remain unverified.
+
+A repeat of `healthy_final_write` on the earlier fixture missed the
+intended overlap by 78 ms. The sender had already returned from its
+250 ms wait when the receiver sent its acknowledgment. The receipt,
+single history insertion and original session were intact. An isolated
+350 ms acknowledgment delay reproduced the failure. The fixture now
+holds the final write until the receiver reports a completed ACK write.
+In the final paired run with that delay, the old fixture returned
+222.57 ms before the ACK. The corrected fixture returned 8.46 ms after
+the ACK. Both retained the original session and inserted one row.
+The production transport has no new timeout or synchronization hook.
+
+The uncommitted tree passed `docscheck` with nine freshness warnings.
+A disposable local clone passed the commit hooks and the push-base
+documentation check with seven `Docs-Verified` trailers. It retained
+the same two warnings as the reviewed commit, for `desktop-benchmark.md`
+and `real-machine-testing.md`. No user branch or index was changed by
+this check.
+
+### Local performance sample
+
+The same machine ran three rotations of the five-case race sample
+and five rotations of each image import benchmark. The three trees
+used the same benchmark source. The table reports medians. The race
+sample includes startup. The image benchmarks time import and release.
+
+| Tree | Five cases (s) | Peak RSS (MiB) | PNG (MB/s) | JPEG (MB/s) | TIFF 8 MiB (MB/s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Branch baseline | 7.34 | 396.25 | 30,030.45 | 990.64 | 1,281.44 |
+| Reviewed commit | 7.40 | 404.83 | 27,623.52 | 1,081.98 | 1,347.01 |
+| Isolated fixes | 7.40 | 404.20 | 27,523.68 | 1,047.63 | 1,273.38 |
+
+The fixed build's median throughput fell by 0.36%, 3.17% and 5.47%
+relative to the reviewed commit in this run. The observed ranges
+overlapped for each format. Both builds used 22, 58 and 59 allocations
+per operation respectively. The baseline used 20, 56 and 57.
+
+Ten more pairs reused the same reviewed and fixed binaries. Each ran
+first five times. Median within-pair throughput changes were −5.05%
+for PNG, +1.61% for JPEG and +0.13% for TIFF. PNG was slower in seven
+pairs. With the fixed build first, its median difference was −7.36%.
+With the reviewed build first, it was +0.23%. The PNG result is sensitive
+to order and remains open. These local measurements do not establish
+a performance gain or meet release performance acceptance on their own.
+
 ## Current comparison
 
 Use this branch's `a6fd2cfac118dd70a95a3b21477d7ff8111d1dc3` as the
 only baseline. Its Engine tree is `fad8f68f8865ed58146bfddb1593fd5f8e4a679d`.
 The paused working snapshot has tree `c2183b88830e742cf48f53a2f126dd129c3d0208`
 and Engine tree `784a1fcc64f854ef9c4d315548f6674b8e1dde52`. The latter
-includes previously untracked files. Evaluate the revised design separately
-after implementation. No production code changed during this design review.
+includes files that were untracked at the time. The paused snapshot and
+the two earlier implementation checkpoints below are historical.
 
 | Scope | Production files | Functions | Decisions | Cognitive complexity | Single-call bodies |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -24,6 +143,49 @@ after implementation. No production code changed during this design review.
 | **Final replacement (`343a37684`), whole Engine** | **183** | **2,130** | **6,273** | **6,933** | **292** |
 | **Post-audit remediation (`436f4dd98`), SDK root** | **12** | **266** | **96** | **117** | **99** |
 | **Post-audit remediation (`436f4dd98`), whole Engine** | **183** | **2,146** | **6,331** | **7,008** | **293** |
+| Reviewed commit (`3ffa7636c`), whole Engine | 183 | 2,146 | 6,331 | 7,008 | 293 |
+| Isolated fixes on `3ffa7636c`, whole Engine | 183 | 2,126 | 6,326 | 7,009 | 289 |
+| Integrated working tree, SDK root | 12 | 254 | 96 | 117 | 99 |
+| Integrated working tree, whole Engine | 183 | 2,121 | 6,325 | 7,008 | 287 |
+
+Both SDK variants passed `make arch-check` against `a6fd2cfac` and
+`3ffa7636c`. The isolated fixes remove five decisions and add one cognitive
+complexity point compared with the reviewed commit. The integrated tree
+exceeds the proposed limits by 625 decisions and 1,208 cognitive complexity
+points. These counts cover `engine/`. They exclude the SQL queries in
+`internal/store` and TOML encoding in `internal/localconfig`.
+
+To check for work moved outside Engine, apply the same Go counters to
+`engine/` plus the other three production files in the repair. These
+are `internal/store/candidates.go`, `internal/store/history.go` and
+`internal/localconfig/config.go`. The counters measure Go control flow.
+They do not measure SQL text or the cost of a query.
+
+| Expanded scope | Decisions | Cognitive complexity |
+| --- | ---: | ---: |
+| Branch baseline | 7,503 | 9,550 |
+| Reviewed commit | 6,741 | 7,491 |
+| Isolated fixes | 6,742 | 7,499 |
+| Integrated working tree | 6,741 | 7,498 |
+
+The two candidate transactions add six decisions in the store. In this
+scope the fixes alone add one decision and eight cognitive complexity
+points. They address correctness. They do not establish a net reduction
+in maintenance cost. The 0066 targets still apply to `engine/` alone.
+
+The branch comparison has no A03 failures. The SDK keeps its public
+request types. Simple calls pass typed fields to their owner. Both binding
+setters use the same admission and revision check as `UpdateBinding`.
+The review against `3ffa7636c` produced no new A04–A06 findings.
+The full branch comparison still lists 18 SDK mappings, one clock
+delegate and two collection copies. The mappings convert nested types,
+including optional values and lists. The clock selects a fixture under
+`unic_e2e`. Devices checks duplicate binding IDs before building the
+revision map. Receive validates every file or representation before
+publishing normalized receive parts. Each path currently copies the SDK
+slice before validation. These copies remain a cost in the comparison.
+
+### Historical paused design
 
 **The paused architecture fails the ownership goal.** Decisions fell by 734
 and cognitive complexity by 2,079 across Engine. The number of functions
@@ -32,13 +194,13 @@ of cognitive complexity. The SDK figures alone hide this concentration.
 The file inventory matches 84 baseline and 197 paused production paths.
 Coverage of the register does not imply implementation or behavior coverage.
 
-**Static gate failed.** `make arch-check BASE=a6fd2cfac` printed the totals
-and then rejected `delivery -> ids`. The current checker also grants the
-generic `usecase` package broad access. No exception was added. The failed
+**The paused snapshot failed the static gate.** `make arch-check BASE=a6fd2cfac`
+rejected `delivery -> ids`. The checker at that time granted the generic
+`usecase` package broad access. No exception was added. The failed
 run does not establish API compatibility for either build variant. The
 package totals above use the same AST metrics grouped by source path.
 
-## Known failures at handoff
+## Historical failures at handoff
 
 The following observations are from the earlier baseline run on this
 branch. Its archived Engine sources match the reference. Retain them as
@@ -362,7 +524,10 @@ Independent audit review identified 7 concrete behavioral issues (3 rewrite regr
 - `TMPDIR=/private/tmp go test -race -count=1 ./...`: **PASSED** (`6m8s`, 0 failures, 0 races across all repository packages).
 - 9/9 single-owner rule drills (`-race`, Go `-overlay`): **PASSED (36/36 stages, `4m54s`)**.
 
-#### 6. Open / Unverified Risks
+#### 6. Risks at the `436f4dd98` checkpoint
+
+See the [working tree follow-up](#working-tree-follow-up) for the later
+LAN, transport and CLI results. The entries below record the earlier run.
 
 1. **Whole-Engine complexity numeric target & honest accounting**: `6,331 decisions / 7,008 cognitive` (after adding the 7 bug fixes and domain-independent timers) remains above the proposed `5,700 / 5,800` ceiling (`-10.8% / -22.8%` below baseline `7,097 / 9,073`) and is explicitly left open rather than compromising correctness or readability. Note also that mechanical table-driven validation formatting (such as `firstRuleError` in `engine/internal/plugins/spec.go`, which shifted decision counts from 78 to 44 while preserving the same validation rules) improves readability only and is **not** counted as eliminated business complexity.
 2. **Environment-gated tests**: the 8 opt-in env-gated Engine tests (`TestLANDirectExplicitFilesEndToEnd`, `TestPhase1*`, `TestPhase2*`, `TestRelaySharedWorkerE2E`) and physical multi-device acceptance remain outside local automated runs.

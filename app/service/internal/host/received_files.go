@@ -191,14 +191,20 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 			return nil, err
 		}
 		defer func() { _ = root.Close() }()
-		// Treat the received name as display text. Exclusive creation prevents replacement.
-		if file.Name == "" || filepath.Base(file.Name) != file.Name || strings.ContainsAny(file.Name, "/\\") || file.Name == ".." {
+		if file.Name == "" || file.Name == "." || file.Name == ".." || strings.ContainsAny(file.Name, "/\\\x00") {
 			return nil, errors.New("invalid received filename")
 		}
-		name := randomID() + "-" + file.Name
-		out, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		name := file.Name
+		if !filepath.IsLocal(name) {
+			// Keep receiving Windows device names that were previously made safe by the prefix.
+			name = "_" + name
+			if !filepath.IsLocal(name) {
+				return nil, errors.New("invalid received filename")
+			}
+		}
+		out, relative, err := openReceivedFile(root, name)
 		if err != nil {
-			return nil, err
+			return nil, errors.New("custom received file could not be opened")
 		}
 		_, err = io.CopyN(out, contextFileReader{ctx, file.Reader}, file.Size)
 		if err == nil {
@@ -211,8 +217,28 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 		if err != nil {
 			return nil, errors.New("custom received file could not be saved")
 		}
-		return receivedPathSource{pathSource{Path: filepath.Join(resolved, name)}}, nil
+		return receivedPathSource{pathSource{Path: filepath.Join(resolved, relative)}}, nil
 	}, nil
+}
+
+// The system clipboard carries the file path, so the file manager pastes its basename.
+// Isolate a collision in a new parent directory while preserving that basename.
+func openReceivedFile(root *os.Root, name string) (*os.File, string, error) {
+	const flags = os.O_CREATE | os.O_EXCL | os.O_WRONLY
+	out, err := root.OpenFile(name, flags, 0o600)
+	if !errors.Is(err, os.ErrExist) {
+		return out, name, err
+	}
+	dir := "unic-received-" + randomID()
+	if err := root.Mkdir(dir, 0o700); err != nil {
+		return nil, "", err
+	}
+	relative := filepath.Join(dir, name)
+	out, err = root.OpenFile(relative, flags, 0o600)
+	if err != nil {
+		_ = root.Remove(dir)
+	}
+	return out, relative, err
 }
 
 type contextFileReader struct {

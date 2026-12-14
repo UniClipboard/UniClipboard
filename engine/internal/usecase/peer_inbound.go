@@ -58,7 +58,7 @@ func (e *Node) OnRelayHandoffChunk(peerID, transferID string, index int, ciphert
 func (e *Node) CatchupBaseline() operations.CatchupClipboard {
 	e.lifetime.Lock()
 	defer e.lifetime.Unlock()
-	return e.catchup.checkpoint(e.clipboardLifecycle.Checkpoint())
+	return e.catchup.checkpoint(e.clip.CheckpointLocked())
 }
 
 func (e *Node) RememberCatchup(peer ids.Device, candidateID string, sourceSeq uint64, baseline operations.CatchupClipboard, traceID string, expiresAt time.Time) {

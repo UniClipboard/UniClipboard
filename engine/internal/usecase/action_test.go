@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
+	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -101,7 +102,7 @@ func TestActionResultIsAnnotatedAndAlwaysPersisted(t *testing.T) {
 	n := newContentNode(t, withActions("example.text", upperAction(nil)))
 	start(t, n)
 	src := commitText(t, n.e, "src", "mail me@example.com")
-	n.e.setTestProcessors(newPipelineProcessor("example.tag", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("example.tag", []string{pipelineCaptured}, false, func(_ context.Context, c plugin.ProcessContext) error {
 		if err := c.AddTag("seen"); err != nil {
 			return err
 		}
@@ -144,9 +145,9 @@ func TestActionRetriesNeverRunTwice(t *testing.T) {
 }
 
 func TestActionFailuresLeaveNothingBehind(t *testing.T) {
-	old := actionTimeout
-	actionTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { actionTimeout = old })
+	old := submission.ActionTimeout
+	submission.ActionTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { submission.ActionTimeout = old })
 	mk := func(id string, f func(context.Context, plugin.ActionContext) error) fixtureAction {
 		return fixtureAction{id: id, title: id, kind: "text", run: f}
 	}

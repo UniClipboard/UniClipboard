@@ -217,7 +217,7 @@ type CacheFileState struct {
 // Files are copied (Reader) or kept where they are (Source). It returns a lease
 // the caller must release. On any error nothing is left behind.
 func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHandle, error) {
-	result, err := e.instance().ImportContent(ctx, inContentInput(in))
+	result, err := e.sub.ImportContent(ctx, inContentInput(in))
 	return outContentHandle(result), publicError(err)
 }
 

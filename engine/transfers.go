@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine/internal/delivery"
+	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 )
 
@@ -143,33 +144,33 @@ func (e *Engine) RefreshRelay(ctx context.Context) error {
 // still processed and committed; only SyncDisposition says nothing was sent.
 // A caller timeout says nothing about the work: retry with the same RequestID.
 func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (SubmissionResult, error) {
-	result, err := e.instance().CommitContent(ctx, inCommitRequest(req))
+	result, err := e.sub.CommitContent(ctx, inCommitRequest(req))
 	return outSubmissionResult(result), publicError(err)
 }
 
 // CommitAutomaticText processes a host capture without changing clipboard state.
 // Automatic sync, processing and history policy apply to the leased text.
 func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error) {
-	result, err := e.instance().CommitAutomaticText(ctx, inAutomaticTextRequest(req))
+	result, err := e.sub.CommitAutomaticText(ctx, inAutomaticTextRequest(req))
 	return outSubmissionResult(result), publicError(err)
 }
 
 // SendHistory sends an existing history record without creating another record
 // or running its processors again. Normal sync policy and target checks apply.
 func (e *Engine) SendHistory(ctx context.Context, req SendHistoryRequest) (SubmissionResult, error) {
-	result, err := e.instance().SendHistory(ctx, inSendHistoryRequest(req))
+	result, err := e.sub.SendHistory(ctx, inSendHistoryRequest(req))
 	return outSubmissionResult(result), publicError(err)
 }
 
 // GetSubmission returns the retained result of an accepted request. Unknown
 // or evicted requests are not_found; it never starts or retries work.
 func (e *Engine) GetSubmission(ctx context.Context, id RequestID) (SubmissionResult, error) {
-	result, err := e.instance().GetSubmission(ctx, usecase.RequestID(id))
+	result, err := e.sub.GetSubmission(ctx, ids.Request(id))
 	return outSubmissionResult(result), publicError(err)
 }
 
 func (e *Engine) CancelSubmission(ctx context.Context, id RequestID) error {
-	return publicError(e.instance().CancelSubmission(ctx, usecase.RequestID(id)))
+	return publicError(e.sub.CancelSubmission(ctx, ids.Request(id)))
 }
 
 // AdmitTransfer decides, before any byte is read, whether the engine takes the

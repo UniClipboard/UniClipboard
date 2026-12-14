@@ -1,4 +1,4 @@
-package usecase
+package submission
 
 import (
 	"bytes"
@@ -13,11 +13,19 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/fault"
-	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
+	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
+	"github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/internal/directory"
 )
 
-var errDirectoryCrossNetworkLimit = syncpolicy.CrossNetworkFileLimitError()
+var errDirectoryCrossNetworkLimit = policy.CrossNetworkFileLimitError()
+
+// AutomaticDirectory reports whether a clipboard directory reference should
+// start asynchronous cross-network snapshot preparation.
+func AutomaticDirectory(localOnly bool, sy policy.SyncSettings) bool {
+	return !localOnly && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic
+}
 
 // One scan belongs to one submission. Only the immutable manifest survives it.
 type directoryScan struct {
@@ -28,7 +36,7 @@ type directoryScan struct {
 	probe    *directoryProbe
 	active   content.DirectoryFile
 	digest   hash.Hash
-	limits   Limits
+	limits   policy.TransferLimits
 	budget   int64
 	total    int64
 }
@@ -160,15 +168,20 @@ func (s *directoryScan) input(source *content.SourceApplication) (content.Input,
 
 // prepareDirectory consumes no input reference and returns one new content
 // reference. All payload bytes are reserved and copied by ImportContent.
-func (e *Node) prepareDirectory(ctx context.Context, c *content.Object, entry *submissionEntry) (*content.Object, *fault.Error) {
-	e.lifetime.Lock()
-	sy := e.settings.Sync
+func (s *Service) prepareDirectory(ctx context.Context, c *content.Object, entry *operations.SubmissionEntry) (*content.Object, *fault.Error) {
+	s.rt.Lock()
+	sy := s.pol.Settings.Sync
 	scan := directoryScan{
-		ctx: ctx, probe: &e.directoryProbe,
-		limits: e.settings.Limits, budget: sy.CrossNetworkFileMaxBytes,
+		ctx: ctx, probe: &s.directoryProbe,
+		limits: s.pol.Settings.Limits, budget: sy.CrossNetworkFileMaxBytes,
 	}
-	allowed := len(e.deliv.BackendsLocked()) != 0 && e.capturePolicyLocked().Files
-	e.lifetime.Unlock()
+	backends := s.deliv.BackendsLocked()
+	backendIDs := make([]ids.Plugin, len(backends))
+	for i, b := range backends {
+		backendIDs[i] = b.ID()
+	}
+	allowed := len(backends) != 0 && s.pol.CapturePolicyLocked(backendIDs).Files
+	s.rt.Unlock()
 	switch {
 	case !sy.Enabled || !sy.Files:
 		return nil, fault.New(fault.SyncDisabled, "directory send is disabled")
@@ -177,8 +190,8 @@ func (e *Node) prepareDirectory(ctx context.Context, c *content.Object, entry *s
 	case scan.budget == 0:
 		return nil, errDirectoryCrossNetworkLimit
 	}
-	e.setSubmissionStage(entry, "scanning")
-	if err := e.directoryProbe.observe(ctx, "scan"); err != nil {
+	s.setSubmissionStage(entry, "scanning")
+	if err := s.directoryProbe.observe(ctx, "scan"); err != nil {
 		return nil, fault.Context(err)
 	}
 	if len(c.Parts) > directory.MaxRoots {
@@ -193,22 +206,22 @@ func (e *Node) prepareDirectory(ctx context.Context, c *content.Object, entry *s
 	if failure != nil {
 		return nil, failure
 	}
-	e.setSubmissionStage(entry, "preparing")
-	if err := e.directoryProbe.observe(ctx, "snapshot"); err != nil {
+	s.setSubmissionStage(entry, "preparing")
+	if err := s.directoryProbe.observe(ctx, "snapshot"); err != nil {
 		return nil, fault.Context(err)
 	}
-	return e.importDirectory(&scan, in)
+	return s.importDirectory(&scan, in)
 }
 
-func (e *Node) importDirectory(scan *directoryScan, in content.Input) (*content.Object, *fault.Error) {
+func (s *Service) importDirectory(scan *directoryScan, in content.Input) (*content.Object, *fault.Error) {
 	ctx := scan.ctx
 	scan.digest = sha256.New()
 	defer scan.active.Close()
-	h, err := e.ImportContent(ctx, in)
+	h, err := s.ImportContent(ctx, in)
 	if err != nil {
 		return nil, fault.As(err)
 	}
-	defer func() { _ = e.cs.Release(h.LeaseID) }()
+	defer func() { _ = s.cs.Release(h.LeaseID) }()
 	for _, listing := range scan.listings {
 		if listing.Verify == nil {
 			return nil, fault.New(fault.InvalidArgument, "invalid directory listing")
@@ -219,7 +232,7 @@ func (e *Node) importDirectory(scan *directoryScan, in content.Input) (*content.
 	}
 	// This private lease has not escaped. Import placed the sole representation
 	// before the files in exactly the order validated by the manifest.
-	c, failure := e.cs.Lookup(h.LeaseID, true)
+	c, failure := s.cs.Lookup(h.LeaseID, true)
 	if failure != nil {
 		return nil, failure
 	}

@@ -9,12 +9,13 @@ import (
 
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 func TestSubmissionRetainsFailuresWithoutContent(t *testing.T) {
 	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("count", []string{pipelineCaptured}, false, func(context.Context, plugin.ProcessContext) error {
 		calls.Add(1)
 		return nil
 	}))
@@ -42,7 +43,7 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 	n := newContentNode(t, func(o *Options) { o.Resources.MaxSubmissions = 1 })
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("wait", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
 		if calls.Add(1) == 1 {
 			close(entered)
 			select {
@@ -100,7 +101,7 @@ func TestSubmissionCallerCancellationAndCapacity(t *testing.T) {
 func TestObservationAdmitsNewEpochDuringProcessing(t *testing.T) {
 	n := newContentNode(t, withHost)
 	entered, proceed := make(chan struct{}), make(chan struct{})
-	n.e.setTestProcessors(newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("wait", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
 		close(entered)
 		select {
 		case <-proceed:
@@ -135,7 +136,7 @@ func TestObservationFailureRetryOutlivesSubmissionCache(t *testing.T) {
 	n := newContentNode(t, withHost)
 	entered := make(chan struct{})
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("cancel", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("cancel", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
 		calls.Add(1)
 		close(entered)
 		<-ctx.Done()
@@ -197,7 +198,7 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 	n := newContentNode(t, withHost)
 	entered, proceed := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("wait", []pipelineEvent{pipelineCaptured}, false, func(ctx context.Context, _ *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("wait", []string{pipelineCaptured}, false, func(ctx context.Context, _ plugin.ProcessContext) error {
 		if calls.Add(1) == 1 {
 			close(entered)
 			select {
@@ -219,11 +220,11 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 	original := importText(t, n.e, "original")
 	// Inspect admission separately so the test can release the earlier processor
 	// deterministically after the newer sequence has been accepted.
-	n.e.clipboardLifecycle.Serial.Lock()
+	n.e.clip.State().Serial.Lock()
 	n.e.lifetime.Lock()
-	record, failure := n.e.admitObservationLocked(bg, Observation{Epoch: host.epoch, Sequence: 3, Mode: ObserveChange, LeaseID: original.LeaseID})
+	record, failure := n.e.clip.AdmitObservationLocked(bg, Observation{Epoch: host.epoch, Sequence: 3, Mode: ObserveChange, LeaseID: original.LeaseID})
 	n.e.lifetime.Unlock()
-	n.e.clipboardLifecycle.Serial.Unlock()
+	n.e.clip.State().Serial.Unlock()
 	if failure != nil {
 		t.Fatal(failure)
 	}
@@ -245,7 +246,7 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 func TestCommitContentSeparatesCommitFromSync(t *testing.T) {
 	n := newContentNode(t, nil)
 	var calls atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("count", []string{pipelineCaptured}, false, func(context.Context, plugin.ProcessContext) error {
 		calls.Add(1)
 		return nil
 	}))

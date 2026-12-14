@@ -50,11 +50,11 @@ func (e *Node) authorizeReceiveLocked(t *receiveTicket, rc *receipt) bool {
 }
 
 func (e *Node) commitReceive(t *receiveTicket, pc *processedContent, files []clip.File, echo clipboard.Receipt) (_ receive.Outcome, failure *fault.Error) {
-	c := pc.c
+	c := pc.Content
 	var prepared *preparedHistory
 	defer func() {
 		if failure != nil {
-			e.auditRecordReceive(*t, c, pc.auditRecs, pc.policy, "", failure)
+			e.auditRecordReceive(*t, c, pc.AuditRecs, pc.Policy, "", failure)
 		}
 		prepared.Discard(e.hist.Dir)
 	}()
@@ -65,9 +65,9 @@ func (e *Node) commitReceive(t *receiveTicket, pc *processedContent, files []cli
 	desc := c.Descriptor()
 
 	var hid HistoryID
-	if pc.policy.Persist {
+	if pc.Policy.Persist {
 		var err *fault.Error
-		prepared, err = e.prepareHistory(t.workCtx, pc)
+		prepared, err = e.sub.PrepareHistory(t.workCtx, pc)
 		if err != nil {
 			return receive.Unconfirmed, err
 		}
@@ -99,9 +99,9 @@ func (e *Node) commitReceive(t *receiveTicket, pc *processedContent, files []cli
 	}
 	if hid != "" {
 		e.recordHistoryEvictions(t.auditGen, after.evictions)
-		e.enqueueCommitEnrichment(t.auditGen, string(hid), prepared.Item.Kind, pc.policy.Tags)
+		e.enqueueCommitEnrichment(t.auditGen, string(hid), prepared.Item.Kind, pc.Policy.Tags)
 		e.notifyObservers(plugin.EventCommitted, string(hid))
-		e.publishCue(hid, pc)
+		e.sub.PublishCue(hid, pc)
 	}
 	return result, nil
 }
@@ -130,7 +130,7 @@ func (e *Node) installReceive(t *receiveTicket, pc *processedContent, prepared *
 	slot, failure := e.selectRecvSlotLocked(t, rc)
 	if failure == nil {
 		if prepared != nil {
-			after.evictions, failure = e.commitPreparedHistoryLocked(t.workCtx, pc, prepared, dedup, true)
+			after.evictions, failure = e.sub.CommitPreparedHistoryLocked(t.workCtx, pc, prepared, dedup, true)
 		} else if err := e.st.CommitReceive(t.workCtx, *dedup); err != nil {
 			failure = history.StoreError(err)
 		}
@@ -155,9 +155,9 @@ func (e *Node) installReceive(t *receiveTicket, pc *processedContent, prepared *
 	}
 	if rc.HistoryID != "" {
 		after.staging, rc.c.Dir = rc.c.Dir, ""
-		e.publishHistoryLocked(rc.HistoryID, after.evictions)
+		e.sub.PublishHistoryLocked(rc.HistoryID, after.evictions)
 	}
-	e.clipboardLifecycle.Remember(echo, time.Now())
+	e.clip.RememberEchoLocked(echo, time.Now())
 	t.route.Seal()
 	e.commitObjsLocked(refs, EventReceived)
 	return after, receive.Confirmed(rc.HistoryID != ""), nil
@@ -184,6 +184,6 @@ func (e *Node) recordReceiptLocked(t *receiveTicket, rc *receipt, pc *processedC
 		e.catchup.advanceReceive()
 		e.deferCatchupApplicationsLocked()
 	}
-	rc.auditTraceID = e.auditRecordReceive(*t, rc.c, pc.auditRecs, pc.policy, rc.HistoryID, nil)
+	rc.auditTraceID = e.auditRecordReceive(*t, rc.c, pc.AuditRecs, pc.Policy, rc.HistoryID, nil)
 	e.deferCatchupApplicationLocked(rc)
 }

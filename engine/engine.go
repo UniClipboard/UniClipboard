@@ -13,6 +13,7 @@ package engine
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -20,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 )
 
@@ -33,6 +35,8 @@ type Engine struct {
 	dev    *devices.Service
 	offers *devices.Offers
 	deliv  *delivery.Service
+	sub    *submission.Service
+	clip   *clipboard.Service
 	node   *usecase.Node
 	_      [0]func() // A running Engine is a handle, never a comparable value.
 }
@@ -54,7 +58,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	if err != nil {
 		return nil, publicError(err)
 	}
-	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), dev: n.Devices(), offers: n.Offers(), deliv: n.Delivery(), node: n}, nil
+	return &Engine{rt: n.Runtime(), ev: n.Events(), obs: n.Observability(), cs: n.Content(), hist: n.History(), dev: n.Devices(), offers: n.Offers(), deliv: n.Delivery(), sub: n.Submission(), clip: n.Clipboard(), node: n}, nil
 }
 
 func admitVal[T any](ctx context.Context, e *Engine, class lifecycle.AdmissionClass, fn func() (T, error)) (T, error) {
@@ -176,7 +180,7 @@ func (s *Subscription) Close() error {
 // more. Nothing is queued for devices that are offline, and nothing is
 // resent after a reconnect.
 func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (OperationID, error) {
-	result, err := e.instance().SubmitContent(ctx, inSubmitRequest(req))
+	result, err := e.sub.SubmitContent(ctx, inSubmitRequest(req))
 	return OperationID(result), publicError(err)
 }
 

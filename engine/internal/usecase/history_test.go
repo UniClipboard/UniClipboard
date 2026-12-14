@@ -19,6 +19,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 var commitLeases = map[string]content.LeaseID{}
@@ -75,7 +76,7 @@ func TestCommitPersistsHistoryWithoutTargets(t *testing.T) {
 
 func TestPersistFalseLeavesNoRecord(t *testing.T) {
 	n := newContentNode(t, nil)
-	n.e.setTestProcessors(newPipelineProcessor("nop", []pipelineEvent{pipelineCaptured}, false, func(_ context.Context, c *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("nop", []string{pipelineCaptured}, false, func(_ context.Context, c plugin.ProcessContext) error {
 		return c.SetPersist(false)
 	}))
 	start(t, n)

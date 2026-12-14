@@ -3,15 +3,15 @@
 package engine
 
 func (e *Engine) DirectoryProbeCounts() (uint64, uint64) {
-	return e.instance().DirectoryProbeCounts()
+	return e.sub.DirectoryProbeCounts()
 }
 
 func (e *Engine) HoldDirectoryPreparation(hold bool) {
-	e.instance().HoldDirectoryPreparation(hold)
+	e.sub.HoldDirectoryPreparation(hold)
 }
 
 func (e *Engine) HoldDirectoryStage(hold bool, stage string) {
-	e.instance().HoldDirectoryStage(hold, stage)
+	e.sub.HoldDirectoryStage(hold, stage)
 }
 
 // LANDirectCandidatesForE2E exposes only the count of introduced devices to

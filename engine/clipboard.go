@@ -3,16 +3,17 @@ package engine
 import (
 	"context"
 
+	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
-	"github.com/uniclipboard/unic/engine/internal/usecase"
+	"github.com/uniclipboard/unic/engine/internal/ids"
 )
 
 // ObserveMode is what an observation reports.
 type ObserveMode string
 
 const (
-	ObserveBaseline = ObserveMode(usecase.ObserveBaseline)
-	ObserveChange   = ObserveMode(usecase.ObserveChange)
+	ObserveBaseline = ObserveMode(clipboard.Baseline)
+	ObserveChange   = ObserveMode(clipboard.Change)
 )
 
 // Observation reports the host's clipboard to the engine. A host starts
@@ -45,16 +46,16 @@ type Observation struct {
 type Disposition string
 
 const (
-	DispBaseline  = Disposition(usecase.DispBaseline)
-	DispUnchanged = Disposition(usecase.DispUnchanged)
-	DispEmpty     = Disposition(usecase.DispEmpty)
-	DispEcho      = Disposition(usecase.DispEcho)
-	DispSubmitted = Disposition(usecase.DispSubmitted)
-	DispLocalOnly = Disposition(usecase.DispLocalOnly)
-	DispPreparing = Disposition(usecase.DispPreparing)
-	DispDisabled  = Disposition(usecase.DispDisabled)
-	DispNoTargets = Disposition(usecase.DispNoTargets)
-	DispTooLarge  = Disposition(usecase.DispTooLarge)
+	DispBaseline  = Disposition(clipboard.SetBaseline)
+	DispUnchanged = Disposition(clipboard.Unchanged)
+	DispEmpty     = Disposition(clipboard.Empty)
+	DispEcho      = Disposition(clipboard.Echo)
+	DispSubmitted = Disposition(clipboard.Submitted)
+	DispLocalOnly = Disposition(clipboard.LocalOnly)
+	DispPreparing = Disposition(clipboard.Preparing)
+	DispDisabled  = Disposition(clipboard.Disabled)
+	DispNoTargets = Disposition(clipboard.NoTargets)
+	DispTooLarge  = Disposition(clipboard.TooLarge)
 )
 
 // ObservationResult is the answer to an observation. Every disposition other
@@ -92,9 +93,9 @@ type ApplyTicket struct {
 type ApplyOutcome string
 
 const (
-	ApplyOutcomeApplied  = ApplyOutcome(usecase.ApplyOutcomeApplied)
-	ApplyOutcomeFailed   = ApplyOutcome(usecase.ApplyOutcomeFailed)
-	ApplyOutcomeDeferred = ApplyOutcome(usecase.ApplyOutcomeDeferred)
+	ApplyOutcomeApplied  = ApplyOutcome(clipboard.Applied)
+	ApplyOutcomeFailed   = ApplyOutcome(clipboard.Failed)
+	ApplyOutcomeDeferred = ApplyOutcome(clipboard.Deferred)
 )
 
 // ApplyResult closes a ticket. For applied, BaselineLeaseID leases what the
@@ -122,7 +123,7 @@ type RestoreSyncResult struct {
 // Observation for the protocol. Changes are sent (or not) according to the
 // sync settings; the baseline moves in every case that is not an error.
 func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (ObservationResult, error) {
-	result, err := e.instance().ObserveClipboard(ctx, inObservation(o))
+	result, err := e.clip.ObserveClipboard(ctx, inObservation(o))
 	return outObservationResult(result), publicError(err)
 }
 
@@ -131,7 +132,7 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 // clipboard did not move on since the host's last observation. Only one
 // application can be under way; the receipt cannot be evicted meanwhile.
 func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket, error) {
-	result, err := e.instance().BeginApply(ctx, inApplyRequest(req))
+	result, err := e.clip.BeginApply(ctx, inApplyRequest(req))
 	return outApplyTicket(result), publicError(err)
 }
 
@@ -142,7 +143,7 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 // ticket (suspend, stop, abilities gone). Failed and deferred never move the
 // baseline. Reporting the same result again succeeds.
 func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
-	return publicError(e.instance().ReportApplyResult(ctx, inApplyResult(r)))
+	return publicError(e.clip.ReportApplyResult(ctx, inApplyResult(r)))
 }
 
 // WantsClipboardFileImage reports whether an automatic clipboard copy can use
@@ -156,18 +157,18 @@ func (e *Engine) WantsClipboardFileImage(ctx context.Context) (bool, error) {
 // SyncRestoredHistory sends the content of the last successful history apply.
 // The apply token authorizes one dispatch, without a new commit or processors.
 func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, lease LeaseID) (RestoreSyncResult, error) {
-	result, err := e.instance().SyncRestoredHistory(ctx, usecase.ApplyToken(token), content.LeaseID(lease))
+	result, err := e.clip.SyncRestoredHistory(ctx, clipboard.ApplyToken(token), content.LeaseID(lease))
 	return outRestoreSyncResult(result), publicError(err)
 }
 
-func inApplyRequest(v ApplyRequest) usecase.ApplyRequest {
-	return usecase.ApplyRequest{ReceiptID: usecase.ReceiptID(v.ReceiptID), ExpectedEpoch: v.ExpectedEpoch, ExpectedSequence: v.ExpectedSequence, Automatic: v.Automatic}
+func inApplyRequest(v ApplyRequest) clipboard.ApplyRequest {
+	return clipboard.ApplyRequest{ReceiptID: ids.Receipt(v.ReceiptID), ExpectedEpoch: v.ExpectedEpoch, ExpectedSequence: v.ExpectedSequence, Automatic: v.Automatic}
 }
 
-func inApplyResult(v ApplyResult) usecase.ApplyResult {
-	return usecase.ApplyResult{
-		Token:           usecase.ApplyToken(v.Token),
-		Outcome:         usecase.ApplyOutcome(v.Outcome),
+func inApplyResult(v ApplyResult) clipboard.ApplyResult[content.LeaseID] {
+	return clipboard.ApplyResult[content.LeaseID]{
+		Token:           clipboard.ApplyToken(v.Token),
+		Outcome:         clipboard.ApplyState(v.Outcome),
 		BaselineLeaseID: content.LeaseID(v.BaselineLeaseID),
 		Epoch:           v.Epoch,
 		Sequence:        v.Sequence,
@@ -176,28 +177,28 @@ func inApplyResult(v ApplyResult) usecase.ApplyResult {
 	}
 }
 
-func inObservation(v Observation) usecase.Observation {
-	return usecase.Observation{
+func inObservation(v Observation) clipboard.Observation[content.LeaseID] {
+	return clipboard.Observation[content.LeaseID]{
 		Epoch:           v.Epoch,
 		Sequence:        v.Sequence,
-		Mode:            usecase.ObserveMode(v.Mode),
+		Mode:            clipboard.ObserveMode(v.Mode),
 		LeaseID:         content.LeaseID(v.LeaseID),
 		CopyID:          v.CopyID,
 		LocalOnly:       v.LocalOnly,
 		UserInitiated:   v.UserInitiated,
 		CancelOnContext: v.CancelOnContext,
-		AppliedToken:    usecase.ApplyToken(v.AppliedToken),
+		AppliedToken:    clipboard.ApplyToken(v.AppliedToken),
 	}
 }
 
-func outApplyTicket(v usecase.ApplyTicket) ApplyTicket {
+func outApplyTicket(v clipboard.ApplyTicket) ApplyTicket {
 	return ApplyTicket{Token: ApplyToken(v.Token), ContentID: ContentID(v.ContentID), LeaseID: LeaseID(v.LeaseID)}
 }
 
-func outObservationResult(v usecase.ObservationResult) ObservationResult {
+func outObservationResult(v clipboard.ObservationResult) ObservationResult {
 	return ObservationResult{Disposition: Disposition(v.Disposition), OperationID: OperationID(v.OperationID), HistoryID: HistoryID(v.HistoryID)}
 }
 
-func outRestoreSyncResult(v usecase.RestoreSyncResult) RestoreSyncResult {
+func outRestoreSyncResult(v clipboard.RestoreSyncResult) RestoreSyncResult {
 	return RestoreSyncResult{LocalApplied: v.LocalApplied, SyncDisposition: SyncDisposition(v.SyncDisposition), OperationID: OperationID(v.OperationID), SyncError: outError(v.SyncError)}
 }

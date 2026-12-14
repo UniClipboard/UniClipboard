@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
@@ -295,7 +296,7 @@ func TestExpiredApplyReceiptDoesNotRearmTimer(t *testing.T) {
 	defer e.lifetime.Unlock()
 	rc := &receipt{expires: time.Now().Add(-time.Second)}
 	rc.ReceivedContent = ReceivedContent{ApplyState: ApplyApplying}
-	e.clipboardLifecycle.Begin(&applyTicket{Host: applyDetails{rc: rc}}, "pin-test", "", 0)
+	e.clip.State().Begin(&clipboard.Write[clipboard.ApplyDetails]{Host: clipboard.ApplyDetails{Receipt: &clipboard.AppliedReceipt{Opaque: rc}}}, "pin-test", "", 0)
 	e.inbox.Install(-1, rc)
 	if e.inbox.Scheduled() {
 		e.inbox.Clear()

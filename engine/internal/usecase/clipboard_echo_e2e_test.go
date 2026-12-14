@@ -219,7 +219,7 @@ func TestClipboardEchoE2E(t *testing.T) {
 		eventually(t, "clipboard observation is admitted", func() bool {
 			phone.e.lifetime.Lock()
 			defer phone.e.lifetime.Unlock()
-			_, sequence := phone.e.clipboardLifecycle.Checkpoint()
+			_, sequence := phone.e.clip.CheckpointLocked()
 			return sequence == observation.Sequence
 		})
 		send(t, mac, phone, remoteLease, phoneID)

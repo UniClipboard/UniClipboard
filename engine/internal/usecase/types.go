@@ -1,8 +1,6 @@
 package usecase
 
 import (
-	"context"
-
 	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/devices"
@@ -233,26 +231,6 @@ type JoinTicketRequest struct {
 	Ticket    string
 }
 
-// SubmitRequest asks the engine to send leased content to the devices that are
-// connected right now.
-type SubmitRequest struct {
-	restored            bool
-	reconnectCatchup    bool
-	localOnly           bool
-	userInitiated       bool
-	suppressCue         bool
-	automaticHash       [32]byte
-	history             HistoryID
-	RequestID           RequestID
-	LeaseID             content.LeaseID
-	Origin              Origin
-	BackendIDs          []ids.Plugin
-	DeviceIDs           []ids.Device
-	excludeOriginDevice ids.Device
-	action              *actionRun
-	traceCtx            context.Context
-}
-
 // Self identifies this device.
 type Self struct {
 	ID   ids.Device `json:"id"`
@@ -274,14 +252,6 @@ type State struct {
 	Received        []ReceivedContent `json:"received"`
 	HistoryRevision uint64            `json:"history_revision,string"`
 	ActiveApply     *ActiveApply      `json:"active_apply,omitempty"`
-}
-
-// ActiveApply names the received content a host is writing to the system.
-type ActiveApply struct {
-	Kind      ApplyKind  `json:"kind"`
-	HistoryID HistoryID  `json:"history_id,omitempty"`
-	ReceiptID ReceiptID  `json:"receipt_id"`
-	ContentID content.ID `json:"content_id"`
 }
 
 // ReceivedContent is content that arrived from a paired device.
@@ -308,31 +278,4 @@ type Event struct {
 	AtMs       int64        `json:"at_ms"`
 	Kind       EventKind    `json:"kind"`
 	Objects    []ObjectRef  `json:"objects,omitempty"`
-}
-
-// CommitRequest is an explicit submission.
-type CommitRequest struct {
-	CancelOnContext bool
-	RequestID       RequestID
-	LeaseID         content.LeaseID
-	WritebackGuard  *WritebackGuard
-	BackendIDs      []ids.Plugin
-	DeviceIDs       []ids.Device
-	LocalOnly       bool
-	SuppressCue     bool
-}
-
-// AutomaticTextRequest submits one host-observed text value outside the clipboard.
-type AutomaticTextRequest struct {
-	RequestID RequestID
-	Text      string
-}
-
-// SendHistoryRequest sends an existing record to explicitly selected devices.
-type SendHistoryRequest struct {
-	RequestID       RequestID
-	HistoryID       HistoryID
-	DeviceIDs       []ids.Device
-	BackendIDs      []ids.Plugin
-	CancelOnContext bool
 }

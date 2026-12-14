@@ -4,7 +4,9 @@ import (
 	"context"
 
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
+	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/engine/internal/usecase"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/plugin"
@@ -151,12 +153,12 @@ type PluginProcess struct {
 // persisted item without waking any plugin. Results are sorted by Priority
 // desc, plugin order asc, Key asc.
 func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
-	return convertList(e.instance().MatchCueActions(usecase.CueMatchInput(in)), outCueAction)
+	return convertList(e.sub.MatchCueActions(submission.CueMatchInput(in)), outCueAction)
 }
 
 // ListActions returns the actions that are available, sorted by key.
 func (e *Engine) ListActions(ctx context.Context) ([]ActionInfo, error) {
-	result, err := e.instance().ListActions(ctx)
+	result, err := e.sub.ListActions(ctx)
 	return convertList(result, outActionInfo), publicError(err)
 }
 
@@ -165,21 +167,21 @@ func (e *Engine) ListActions(ctx context.Context) ([]ActionInfo, error) {
 // source is unchanged and a failed run leaves nothing behind. The captured
 // processors still annotate the new item.
 func (e *Engine) RunAction(ctx context.Context, req RunActionRequest) (ActionResult, error) {
-	result, err := e.instance().RunAction(ctx, inRunActionRequest(req))
+	result, err := e.sub.RunAction(ctx, inRunActionRequest(req))
 	return outActionResult(result), publicError(err)
 }
 
 // PreparePlainTextHistory commits a plain-text result for the host's plain paste
 // command. The host checks for a stored text/plain representation before calling.
 func (e *Engine) PreparePlainTextHistory(ctx context.Context, request RequestID, source HistoryID) (HistoryID, error) {
-	result, err := e.instance().PreparePlainTextHistory(ctx, usecase.RequestID(request), usecase.HistoryID(source))
+	result, err := e.sub.PreparePlainTextHistory(ctx, ids.Request(request), ids.History(source))
 	return HistoryID(result), publicError(err)
 }
 
 // ResolveHistoryOpenPath returns the existing absolute local file or directory
 // path backing a stored history item for host-owned Quick Open.
 func (e *Engine) ResolveHistoryOpenPath(ctx context.Context, id HistoryID) (string, error) {
-	result, err := e.instance().ResolveHistoryOpenPath(ctx, usecase.HistoryID(id))
+	result, err := e.sub.ResolveHistoryOpenPath(ctx, ids.History(id))
 	return result, publicError(err)
 }
 
@@ -245,19 +247,19 @@ func inPluginInstance(v PluginInstance) usecase.PluginInstance {
 	}
 }
 
-func inRunActionRequest(v RunActionRequest) usecase.RunActionRequest {
-	return usecase.RunActionRequest{CancelOnContext: v.CancelOnContext, RequestID: usecase.RequestID(v.RequestID), Key: v.Key, HistoryID: usecase.HistoryID(v.HistoryID)}
+func inRunActionRequest(v RunActionRequest) submission.RunActionRequest {
+	return submission.RunActionRequest{CancelOnContext: v.CancelOnContext, RequestID: ids.Request(v.RequestID), Key: v.Key, HistoryID: ids.History(v.HistoryID)}
 }
 
-func outActionEffect(v usecase.ActionEffect) ActionEffect {
+func outActionEffect(v operations.ActionEffect) ActionEffect {
 	return ActionEffect{Kind: v.Kind, URL: v.URL, Notice: v.Notice, Export: convertPtr(v.Export, outActionExportFile)}
 }
 
-func outActionExportFile(v usecase.ActionExportFile) ActionExportFile {
+func outActionExportFile(v operations.ActionExportFile) ActionExportFile {
 	return ActionExportFile{HistoryID: HistoryID(v.HistoryID), PartIndex: v.PartIndex, SuggestedName: v.SuggestedName, MIME: v.MIME}
 }
 
-func outActionInfo(v usecase.ActionInfo) ActionInfo {
+func outActionInfo(v submission.ActionInfo) ActionInfo {
 	return ActionInfo{
 		Key:         v.Key,
 		PluginID:    PluginID(v.PluginID),
@@ -272,11 +274,11 @@ func outActionInfo(v usecase.ActionInfo) ActionInfo {
 	}
 }
 
-func outActionResult(v usecase.ActionResult) ActionResult {
+func outActionResult(v submission.ActionResult) ActionResult {
 	return ActionResult{SubmissionResult: outSubmissionResult(v.SubmissionResult), Effect: convertPtr(v.Effect, outActionEffect)}
 }
 
-func outCueAction(v usecase.CueAction) CueAction {
+func outCueAction(v submission.CueAction) CueAction {
 	return CueAction{
 		Key:      v.Key,
 		PluginID: PluginID(v.PluginID),
@@ -286,7 +288,7 @@ func outCueAction(v usecase.CueAction) CueAction {
 	}
 }
 
-func outCueMatch(v usecase.CueMatch) CueMatch {
+func outCueMatch(v submission.CueMatch) CueMatch {
 	return CueMatch{
 		HistoryID:  HistoryID(v.HistoryID),
 		OriginKind: v.OriginKind,

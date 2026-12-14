@@ -55,14 +55,14 @@ const internal = root + "/internal/"
 
 // Cross-feature imports must describe a one-way business dependency.
 var allowed = map[string][]string{
-	"policy":        {"ids"},
+	"policy":        {"ids", "runtime"},
 	"content":       {"ids"},
 	"operations":    {"ids"},
 	"observability": {"ids", "content", "operations"},
 	"plugins":       {"ids", "content", "runtime", "observability"},
 	"usecase":       {"ids", "clipboard", "content", "delivery", "devices", "events", "history", "observability", "operations", "plugins", "policy", "receive", "runtime", "submission", "transport"},
 	"clipboard":     {"submission", "history", "content", "devices", "policy", "operations", "ids", "runtime", "events", "observability"},
-	"submission":    {"content", "delivery", "history", "plugins", "policy", "operations", "ids", "runtime", "events", "observability"},
+	"submission":    {"content", "delivery", "devices", "history", "plugins", "policy", "operations", "ids", "runtime", "events", "observability"},
 	"history":       {"content", "plugins", "policy", "ids", "runtime", "events", "observability"},
 	"devices":       {"operations", "policy", "transport", "ids", "runtime", "events", "observability"},
 	"delivery":      {"devices", "policy", "content", "history", "operations", "plugins", "transport", "ids", "runtime", "events", "observability"},

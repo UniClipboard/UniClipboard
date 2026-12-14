@@ -257,13 +257,13 @@ func (e *Node) autoApplySupersededLocked(r *receipt, now time.Time) bool {
 	if r.PeerID == "" || r.SendSeq == 0 {
 		return false
 	}
-	if e.clipboardLifecycle.AppliedAfter(string(r.PeerID), r.SendSeq) {
+	if e.clip.AppliedAfterLocked(string(r.PeerID), r.SendSeq) {
 		return true
 	}
 	for _, newer := range e.inbox.Items() {
 		if newer.PeerID == r.PeerID && newer.SendSeq > r.SendSeq &&
 			newer.ApplyState.Candidate(newer.expires, now) &&
-			e.appliable(newer.c, e.policyLocked(newer.backend)) {
+			e.clip.AppliableLocked(newer.c, e.policyLocked(newer.backend)) {
 			return true
 		}
 	}

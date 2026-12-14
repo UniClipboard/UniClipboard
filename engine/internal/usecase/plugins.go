@@ -11,7 +11,6 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -400,19 +399,4 @@ func (e *Node) RestartPlugin(ctx context.Context, id ids.Plugin) error {
 	defer release()
 	instances, _ := e.pluginSnapshot()
 	return plugins.Restart(ctx, instances, id)
-}
-
-func publicItem(i pipelineItem) plugin.Item { return pluginItem(i, false) }
-
-func pluginItem(i pipelineItem, originalImages bool) plugin.Item {
-	formats := slices.Clone(i.Formats)
-	if !originalImages {
-		formats = slices.DeleteFunc(formats, clip.IsOriginalImage)
-	}
-	out := plugin.Item{
-		SourceApplication: i.SourceApplication.Clone(), ID: i.ID, Type: i.Type, Text: i.Text, Formats: formats,
-		Origin: plugin.Origin{Kind: i.Origin.kind, DeviceID: string(i.Origin.deviceID), PluginID: i.Origin.pluginID},
-	}
-	out.Files = slices.Clone(i.Files)
-	return out
 }

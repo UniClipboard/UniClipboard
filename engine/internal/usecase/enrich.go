@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -125,8 +126,8 @@ func (e *Node) runEnrichment(ctx context.Context, task history.Enrichment) {
 		return
 	}
 	defer e.cs.Drop(src)
-	item := describePipelineItem(task.HistoryID, src, pipelineOrigin{
-		kind: it.OriginKind, deviceID: ids.Device(it.DeviceID), pluginID: it.PluginID,
+	item := submission.DescribePipelineItem(task.HistoryID, src, pipelineOrigin{
+		Kind: it.OriginKind, DeviceID: ids.Device(it.DeviceID), PluginID: it.PluginID,
 	})
 	call := p.Begin(ctx)
 	if call == nil {
@@ -142,7 +143,7 @@ func (e *Node) runEnrichment(ctx context.Context, task history.Enrichment) {
 	resultCall := p.NewCall(len(parts))
 	input := &enrichmentInput{trigger: task.Trigger, tags: it.Tags, output: resultCall}
 	input.InvocationSource = plugins.InvocationSource{
-		Ctx: source, Meta: pluginItem(item, false), Lease: handle.LeaseID, Desc: parts, Grants: &resultCall.Source, Enrich: true,
+		Ctx: source, Meta: submission.PluginItem(item, false), Lease: handle.LeaseID, Desc: parts, Grants: &resultCall.Source, Enrich: true,
 	}
 	input.Store.Store(e.cs)
 

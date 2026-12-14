@@ -1,4 +1,4 @@
-package usecase
+package clipboard
 
 import (
 	"context"
@@ -6,19 +6,19 @@ import (
 	"slices"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/store"
 )
 
-type clipboardPeers struct{ e *Node }
+type clipboardPeers struct{ s *Service }
 
-func (p clipboardPeers) RecentReceipts() []clipboard.Receipt {
-	p.e.lifetime.Lock()
-	defer p.e.lifetime.Unlock()
-	return p.e.clipboardLifecycle.RecentReceipts()
+func (p clipboardPeers) RecentReceipts() []Receipt {
+	p.s.rt.Lock()
+	defer p.s.rt.Unlock()
+	return p.s.state.RecentReceipts()
 }
 
 func trustedClipboardPeer(d store.Device) bool {
@@ -26,29 +26,29 @@ func trustedClipboardPeer(d store.Device) bool {
 }
 
 func (p clipboardPeers) TrustedRevision(peer string) (int64, bool) {
-	d, err := p.e.st.Device(peer)
+	d, err := p.s.st.Device(peer)
 	return d.Revision, err == nil && trustedClipboardPeer(d)
 }
 
 func (p clipboardPeers) HasTrustedPeer() bool {
-	devices, err := p.e.st.Devices()
-	return err == nil && slices.ContainsFunc(devices, trustedClipboardPeer)
+	devs, err := p.s.st.Devices()
+	return err == nil && slices.ContainsFunc(devs, trustedClipboardPeer)
 }
 
-// echoSource only borrows the content already held by receive or submission.
 type echoSource struct {
-	e *Node
 	c *content.Object
 }
 
 func (s echoSource) Summary() (string, int, int64) {
-	return string(diagnosticKind(s.c)), len(s.c.Parts), s.c.Total
+	return string(observability.DiagnosticKind(s.c)), len(s.c.Parts), s.c.Total
 }
 
-func (s echoSource) Part(index int) clipboard.Part {
+func (s echoSource) Part(index int) Part {
 	p := s.c.Parts[index]
-	return clipboard.Part{MIME: p.Desc.MIME, Name: p.Desc.Name, Size: p.Desc.Size, Data: p.Data, SHA256: p.SHA256,
-		RegularFile: p.Desc.Kind == content.PartFile && p.Desc.MIME != directory.ReferenceMIME}
+	return Part{
+		MIME: p.Desc.MIME, Name: p.Desc.Name, Size: p.Desc.Size, Data: p.Data, SHA256: p.SHA256,
+		RegularFile: p.Desc.Kind == content.PartFile && p.Desc.MIME != directory.ReferenceMIME,
+	}
 }
 
 func (s echoSource) WriteFile(ctx context.Context, index int, dst io.Writer) bool {
@@ -77,13 +77,15 @@ func (s echoSource) ReadImage(ctx context.Context, index int) []byte {
 	return data
 }
 
-func (e *Node) clipboardEchoFromPeer(ctx context.Context, c *content.Object, peer ids.Device, ephemeral bool) clipboard.Receipt {
-	return clipboard.FromPeer(ctx, clipboardPeers{e}, string(peer), ephemeral, echoSource{e, c})
+// EchoFromPeer computes the echo-suppression fingerprint for a remote receive.
+func (s *Service) EchoFromPeer(ctx context.Context, c *content.Object, peer ids.Device, ephemeral bool) Receipt {
+	return FromPeer(ctx, clipboardPeers{s}, string(peer), ephemeral, echoSource{c})
 }
 
-func (e *Node) suppressClipboardEcho(ctx context.Context, c *content.Object, observedAt time.Time) bool {
-	e.lifetime.Lock()
-	enabled := e.settings.Sync.Enabled && e.settings.Sync.Automatic
-	e.lifetime.Unlock()
-	return enabled && clipboard.Suppress(ctx, clipboardPeers{e}, echoSource{e, c}, observedAt)
+// SuppressEcho reports whether an automatic local observation echoes a recent remote receive.
+func (s *Service) SuppressEcho(ctx context.Context, c *content.Object, observedAt time.Time) bool {
+	s.rt.Lock()
+	enabled := s.pol.Settings.Sync.Enabled && s.pol.Settings.Sync.Automatic
+	s.rt.Unlock()
+	return enabled && Suppress(ctx, clipboardPeers{s}, echoSource{c}, observedAt)
 }

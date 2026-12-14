@@ -1,6 +1,6 @@
 //go:build unic_e2e
 
-package usecase
+package submission
 
 import (
 	"context"
@@ -33,15 +33,18 @@ func (p *directoryProbe) observe(ctx context.Context, stage string) error {
 	}
 	return ctx.Err()
 }
-func (e *Node) DirectoryProbeCounts() (uint64, uint64) {
-	p := &e.directoryProbe
+
+func (s *Service) DirectoryProbeCounts() (uint64, uint64) {
+	p := &s.directoryProbe
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.scans, p.snapshots
 }
-func (e *Node) HoldDirectoryPreparation(hold bool) { e.HoldDirectoryStage(hold, "scan") }
-func (e *Node) HoldDirectoryStage(hold bool, stage string) {
-	p := &e.directoryProbe
+
+func (s *Service) HoldDirectoryPreparation(hold bool) { s.HoldDirectoryStage(hold, "scan") }
+
+func (s *Service) HoldDirectoryStage(hold bool, stage string) {
+	p := &s.directoryProbe
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if hold && p.hold == nil {

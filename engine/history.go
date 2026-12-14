@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 
+	"github.com/uniclipboard/unic/engine/internal/clipboard"
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
@@ -366,7 +367,7 @@ func (e *Engine) retainHistory(ctx context.Context, id HistoryID, forSend bool) 
 // trust in the original device: the record is already local. It never reruns
 // processors, creates history or syncs.
 func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest) (ApplyTicket, error) {
-	result, err := e.instance().BeginApplyHistory(ctx, inApplyHistoryRequest(req))
+	result, err := e.clip.BeginApplyHistory(ctx, inApplyHistoryRequest(req))
 	return outApplyTicket(result), publicError(err)
 }
 
@@ -496,8 +497,8 @@ func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req HistorySea
 	return page, nil
 }
 
-func inApplyHistoryRequest(v ApplyHistoryRequest) usecase.ApplyHistoryRequest {
-	return usecase.ApplyHistoryRequest{UserRestore: v.UserRestore, HistoryID: usecase.HistoryID(v.HistoryID), ExpectedEpoch: v.ExpectedEpoch, ExpectedSequence: v.ExpectedSequence}
+func inApplyHistoryRequest(v ApplyHistoryRequest) clipboard.ApplyHistoryRequest {
+	return clipboard.ApplyHistoryRequest{UserRestore: v.UserRestore, HistoryID: ids.History(v.HistoryID), ExpectedEpoch: v.ExpectedEpoch, ExpectedSequence: v.ExpectedSequence}
 }
 
 func inHistoryEnrichRequest(v HistoryEnrichRequest) usecase.HistoryEnrichRequest {

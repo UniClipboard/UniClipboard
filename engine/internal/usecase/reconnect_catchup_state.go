@@ -148,7 +148,7 @@ func (e *Node) catchupApplyReasonLocked(r *receipt) string {
 	if !r.catchup || r.catchupManualReason != "" {
 		return r.catchupManualReason
 	}
-	current := e.catchup.checkpoint(e.clipboardLifecycle.Checkpoint())
+	current := e.catchup.checkpoint(e.clip.CheckpointLocked())
 	return catchupDeferReason(r.catchupClipboard, current)
 }
 

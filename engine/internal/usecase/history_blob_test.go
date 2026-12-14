@@ -62,7 +62,7 @@ func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
 	if oerr != nil {
 		t.Fatalf("contentOf(import): %v", oerr)
 	}
-	origKey := contentKey(origObj)
+	origKey := content.Key(origObj)
 
 	committed, err := n.e.CommitContent(bg, CommitRequest{RequestID: "big-img-1", LeaseID: in.LeaseID})
 	if err != nil {
@@ -99,7 +99,7 @@ func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
 	}
 
 	// contentKey and buildSendSet must match the original in-memory content hash.
-	if gotKey := contentKey(obj); gotKey != origKey {
+	if gotKey := content.Key(obj); gotKey != origKey {
 		t.Fatalf("contentKey mismatch: disk-backed=%s, in-memory=%s", gotKey, origKey)
 	}
 	set := buildSendSet(obj, DefaultBackendPolicy())

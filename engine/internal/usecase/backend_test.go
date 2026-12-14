@@ -10,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 // fakeBackend is a contract-test backend. It accepts the configured targets,
@@ -132,7 +133,7 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 	b := &fakeBackend{id: "test.b", pol: BackendSyncPolicy{Text: true, Images: true, Files: true, AutoFileMaxBytes: 10}, targets: []string{"repo"}}
 	n := multiNode(t, a, b)
 	var runs atomic.Int32
-	n.e.setTestProcessors(newPipelineProcessor("count", []pipelineEvent{pipelineCaptured}, false, func(context.Context, *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("count", []string{pipelineCaptured}, false, func(context.Context, plugin.ProcessContext) error {
 		runs.Add(1)
 		return nil
 	}))
@@ -177,7 +178,7 @@ func TestBackendsGetIndependentViewsAndThresholds(t *testing.T) {
 
 	// An automatic send is held back from b by its threshold, but not from a.
 	h2 := textAndFile(t, n.e)
-	res, err := n.e.submit(bg, SubmitRequest{RequestID: "auto", LeaseID: h2.LeaseID, Origin: OriginClipboard})
+	res, err := n.e.sub.SubmitInternal(bg, SubmitRequest{RequestID: "auto", LeaseID: h2.LeaseID, Origin: OriginClipboard})
 	if err != nil || res == "" {
 		t.Fatal(res, err)
 	}

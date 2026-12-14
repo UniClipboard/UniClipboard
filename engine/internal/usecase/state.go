@@ -149,7 +149,7 @@ func (e *Node) stateLocked() (State, *fault.Error) {
 	if c := e.offers.CodeLocked(now); c.Code != "" {
 		st.PairingCode = PairingCodeState{Active: true, ExpiresAtMs: c.Expires.UnixMilli()}
 	}
-	st.ActiveApply = activeApply(e.clipboardLifecycle.Current())
+	st.ActiveApply = e.clip.ActiveApplyLocked()
 	return st.clone(), nil
 }
 
@@ -186,7 +186,7 @@ func (e *Node) GetCapabilities(ctx context.Context) (Capabilities, error) {
 // the user grants a permission. It changes no trust and starts no clipboard
 // access.
 func (e *Node) UpdateHostCapabilities(ctx context.Context, caps HostCapabilities) error {
-	defer e.emitCancelledApply(ctx)
+	defer e.clip.EmitCancelledApply(ctx)
 	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
@@ -199,8 +199,9 @@ func (e *Node) UpdateHostCapabilities(ctx context.Context, caps HostCapabilities
 	e.lifetime.Lock()
 	defer e.lifetime.Unlock()
 	e.host = h
+	e.pol.Host = h
 	if h.Apply != AbilityAvailable {
-		e.invalidateApplyLocked(false)
+		e.clip.InvalidateApplyLocked(false)
 	}
 	e.commitLocked(EventCapabilities)
 	return nil
@@ -211,7 +212,7 @@ func (e *Node) UpdateHostCapabilities(ctx context.Context, caps HostCapabilities
 // their next connection, a limit change applies to transfers that start
 // afterwards.
 func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (SettingsState, error) {
-	defer e.emitCancelledApply(ctx)
+	defer e.clip.EmitCancelledApply(ctx)
 	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return SettingsState{}, gerr
@@ -274,7 +275,7 @@ func (e *Node) UpdateSettings(ctx context.Context, req UpdateSettingsRequest) (S
 	}
 	e.deliv.StopLANOnPolicyChangeLocked(lanDisabled)
 	if !req.Value.Sync.Enabled {
-		e.invalidateApplyLocked(true)
+		e.clip.InvalidateApplyLocked(true)
 	}
 	e.commitLocked(EventSettings, EventCapabilities)
 	return e.settingsLocked(), nil

@@ -24,6 +24,7 @@ import (
 	syncpolicy "github.com/uniclipboard/unic/engine/internal/policy"
 	"github.com/uniclipboard/unic/engine/internal/receive"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/engine/internal/submission"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
@@ -32,11 +33,10 @@ import (
 
 // Node is one running node. All methods are safe for concurrent use.
 type Node struct {
-	directoryProbe directoryProbe
-	instance       ids.Instance
-	opts           Options
-	res            ResourcePolicy
-	log            *slog.Logger
+	instance ids.Instance
+	opts     Options
+	res      ResourcePolicy
+	log      *slog.Logger
 
 	lock            *lifecycle.Lock
 	ident           *identity.Identity // unified device identity
@@ -59,15 +59,16 @@ type Node struct {
 	dev        *devices.Service
 	offers     *devices.Offers
 	deliv      *delivery.Service
+	sub        *submission.Service
+	clip       *clipboard.Service
 
 	// Publication lock order: lifetime.Commits, hist.Visibility, hist.Writer, mu.
-	cs                 *content.Store
-	hist               *history.Records
-	hedgeReceives      map[hedgeIdentity]*hedgeReceive
-	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by lifetime.Lock
-	catchup            catchupState                // guarded by lifetime.Lock
-	inbox              receive.Inbox[*receipt]
-	clipboardLifecycle clipboard.State[content.LeaseID, applyDetails]
+	cs            *content.Store
+	hist          *history.Records
+	hedgeReceives map[hedgeIdentity]*hedgeReceive
+	dedupInflight map[store.DedupKey]struct{} // receives being read right now; guarded by lifetime.Lock
+	catchup       catchupState                // guarded by lifetime.Lock
+	inbox         receive.Inbox[*receipt]
 
 	plugins plugins.Registry[syncBackend]
 	enrich  enrichmentScheduler
@@ -151,7 +152,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		localDeviceInfo:               NormalizeDeviceInfo(opts.LocalDeviceInfo),
 		localSyncCompatibilityVersion: SyncCompatibilityVersion,
 		settings:                      opts.Settings,
-		pol:                           &syncpolicy.Store{Settings: opts.Settings, DefName: defName, Resources: opts.Resources},
+		pol:                           &syncpolicy.Store{Settings: opts.Settings, Host: opts.HostCapabilities, DefName: defName, Resources: opts.Resources, MigrationMode: opts.MigrationMode},
 		host:                          opts.HostCapabilities,
 		ops: requestIndex{
 			Instance:   instance,
@@ -164,8 +165,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 	}
 	lock = nil // finalize owns the profile from here onward
 	e.inbox = receive.NewInbox[*receipt](e.expireReceived, func(rc *receipt) bool {
-		cur := e.clipboardLifecycle.Current()
-		return cur != nil && cur.Host.rc == rc
+		return e.clip != nil && e.clip.IsPinnedLocked(rc)
 	})
 	e.hist.AttachContent(e.cs)
 	e.hist.Configure(history.Hooks{
@@ -174,7 +174,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		OnChanged:      e.historyChanged,
 		OnObserver:     e.notifyObservers,
 		OnDeletedAudit: func(id string) {
-			e.auditHistoryRemoval(e.auditHistoryTrace(e.auditGeneration(), HistoryID(id), nil), "")
+			e.auditHistoryRemoval(e.sub.AuditHistoryTrace(e.auditGeneration(), HistoryID(id), nil), "")
 		},
 	})
 	e.lifetime = lifecycle.New[Lifecycle, RuntimeState]()
@@ -254,7 +254,7 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 			}
 		},
 		OnDeviceRevokedLocked: func(deviceID string) {
-			e.clipboardLifecycle.ForgetPeer(deviceID)
+			e.clip.ForgetPeerLocked(deviceID)
 			e.catchup.forget(ids.Device(deviceID))
 		},
 		OnDeviceChanged:    e.deviceChanged,
@@ -262,6 +262,40 @@ func New(ctx context.Context, opts Options) (*Node, error) {
 		OnChannelChanged:   e.channelChanged,
 		ChannelBackend:     e.deliv.ChannelBackendInfo,
 	})
+	e.sub = submission.NewService(submission.ServiceConfig{
+		Instance:               instance,
+		Runtime:                e.lifetime,
+		Events:                 &e.events,
+		Ops:                    &e.ops,
+		Policy:                 e.pol,
+		Content:                e.cs,
+		History:                e.hist,
+		Devices:                e.dev,
+		Delivery:               e.deliv,
+		Plugins:                &e.plugins,
+		Obs:                    obs,
+		Logger:                 opts.Logger,
+		NoPersistDefault:       opts.noPersistDefault,
+		CueEnabled:             opts.CueEnabled,
+		OnCueMatch:             opts.OnCueMatch,
+		EvictHistory:           e.evictHistory,
+		RecordHistoryEvictions: e.recordHistoryEvictions,
+		EnqueueEnrichment:      e.enqueueCommitEnrichment,
+	})
+	e.clip = clipboard.NewService(clipboard.ServiceConfig{
+		Instance:   instance,
+		Runtime:    e.lifetime,
+		Events:     &e.events,
+		Policy:     e.pol,
+		Store:      st,
+		Content:    e.cs,
+		History:    e.hist,
+		Submission: e.sub,
+		Obs:        obs,
+		Logger:     opts.Logger,
+		Receipts:   e,
+	})
+	e.sub.SetSuppressEcho(e.clip.SuppressEcho)
 	e.offers = devices.NewOffers(e.lifetime.Mutex(), opts.rendezvous, func() { e.commitLocked(EventPairingCode) })
 	e.deliv.SetBackendsLocked(append([]syncBackend(nil), opts.extraBackends...))
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
@@ -424,7 +458,7 @@ func (e *Node) startRun(ctx context.Context) error {
 func (e *Node) stopRun() {
 	e.lifetime.Lock()
 	cancel := e.lifetime.Retire()
-	e.clipboardLifecycle.ResetEchoes()
+	e.clip.ResetEchoesLocked()
 	e.deliv.StopAllLANLocked(false)
 	e.lifetime.Unlock()
 	if cancel != nil {
@@ -438,14 +472,14 @@ func (e *Node) stopRun() {
 // beginStop commits to stopping. Teardown then runs to completion whatever the
 // callers do.
 func (e *Node) beginStop() {
-	defer e.emitCancelledApply(context.Background())
+	defer e.clip.EmitCancelledApply(context.Background())
 	e.lifetime.Lock()
 	defer e.lifetime.Unlock()
 	if !e.lifetime.BeginStop() {
 		return
 	}
 	if e.lifetime.Phase() == LifecycleStopping {
-		e.invalidateApplyLocked(false)
+		e.clip.InvalidateApplyLocked(false)
 		go e.teardown()
 	}
 	e.commitLocked(EventLifecycle)
@@ -542,7 +576,7 @@ func (e *Node) finalize() {
 // and reconnects again. It does not grant OS permissions and is unrelated to
 // the sync.enabled setting, which keeps connections up.
 func (e *Node) SetRuntimeState(ctx context.Context, state RuntimeState) error {
-	defer e.emitCancelledApply(ctx)
+	defer e.clip.EmitCancelledApply(ctx)
 	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return gerr
@@ -561,8 +595,8 @@ func (e *Node) SetRuntimeState(ctx context.Context, state RuntimeState) error {
 		return nil
 	}
 	if state == RuntimeSuspended {
-		e.invalidateApplyLocked(false)
-		e.clipboardLifecycle.ResetObservations() // content copied while suspended is not sent on resume
+		e.clip.InvalidateApplyLocked(false)
+		e.clip.ResetObservationsLocked() // content copied while suspended is not sent on resume
 		e.deferCatchupApplicationsLocked()
 	}
 	e.commitLocked(EventRuntime, EventCapabilities)

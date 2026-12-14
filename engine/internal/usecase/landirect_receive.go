@@ -98,7 +98,7 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, roots []landirec
 		}
 		input.Files = append(input.Files, f)
 	}
-	handle, err := e.importContent(ctx, input)
+	handle, err := e.sub.ImportContentUnadmitted(ctx, input)
 	if err != nil {
 		return fault.As(err)
 	}
@@ -107,15 +107,15 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, roots []landirec
 	if failure != nil {
 		return failure
 	}
-	processed, failure := e.processContent(ctx, pipelineReceived, c, pipelineOrigin{kind: "remote_device", deviceID: ticket.source})
+	processed, failure := e.sub.ProcessContent(ctx, pipelineReceived, c, pipelineOrigin{Kind: "remote_device", DeviceID: ticket.source})
 	if failure != nil {
 		return failure
 	}
-	defer e.cs.Drop(processed.c)
-	if !processed.policy.Persist {
+	defer e.cs.Drop(processed.Content)
+	if !processed.Policy.Persist {
 		return fault.New(fault.PermissionDenied, "LAN Direct receive was not admitted to local history")
 	}
-	prepared, failure := e.prepareHistory(ctx, processed)
+	prepared, failure := e.sub.PrepareHistory(ctx, processed)
 	if failure != nil {
 		return failure
 	}
@@ -128,8 +128,8 @@ func (i *lanInbox) commit(ctx context.Context, d *lan.Download, roots []landirec
 	generation := ticket.auditGen
 	e.recordHistoryEvictions(generation, evictions)
 	ticket.auditTransfer = &AuditReceiveTransfer{Route: string(delivery.RouteLANDirect), DeliveryMode: string(DeliveryLive)}
-	e.auditRecordReceive(ticket, processed.c, processed.auditRecs, processed.policy, id, nil)
-	e.enqueueCommitEnrichment(generation, string(id), prepared.Item.Kind, processed.policy.Tags)
+	e.auditRecordReceive(ticket, processed.Content, processed.AuditRecs, processed.Policy, id, nil)
+	e.enqueueCommitEnrichment(generation, string(id), prepared.Item.Kind, processed.Policy.Tags)
 	e.notifyObservers(plugin.EventCommitted, string(id))
 	return nil
 }
@@ -149,9 +149,9 @@ func (i *lanInbox) publish(ctx context.Context, d *lan.Download, processed *proc
 	if e.deliv.LANFilePolicyLocked(i.id, string(i.ticket.source), true) != "" || !d.StillTrusted() {
 		return nil, fault.New(fault.PermissionDenied, "LAN Direct receive is no longer authorized")
 	}
-	evictions, failure := e.commitPreparedHistoryLocked(ctx, processed, prepared, &i.dedup, false)
+	evictions, failure := e.sub.CommitPreparedHistoryLocked(ctx, processed, prepared, &i.dedup, false)
 	if failure == nil {
-		e.publishHistoryLocked(HistoryID(prepared.Item.ID), evictions)
+		e.sub.PublishHistoryLocked(HistoryID(prepared.Item.ID), evictions)
 	}
 	return evictions, failure
 }

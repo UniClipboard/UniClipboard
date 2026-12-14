@@ -8,6 +8,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/content"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 // A backend hands Engine a clip it read from an authenticated sender. These
@@ -108,7 +109,7 @@ func TestConcurrentArrivalsAndFailedFirstCopy(t *testing.T) {
 func TestPersistFalseStillRemembersTheTransfer(t *testing.T) {
 	n := newContentNode(t, nil)
 	allowPeer(n.e, string(sender))
-	n.e.setTestProcessors(newPipelineProcessor("nop", []pipelineEvent{pipelineReceived}, false, func(_ context.Context, c *processingContext) error {
+	n.e.setTestProcessors(newPipelineProcessor("nop", []string{pipelineReceived}, false, func(_ context.Context, c plugin.ProcessContext) error {
 		return c.SetPersist(false)
 	}))
 	start(t, n)

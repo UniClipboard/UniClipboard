@@ -1,4 +1,4 @@
-package usecase
+package submission
 
 import (
 	"cmp"
@@ -9,22 +9,18 @@ import (
 	"time"
 	"unicode/utf8"
 
-	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
-
 	"github.com/uniclipboard/unic/engine/internal/content"
+	"github.com/uniclipboard/unic/engine/internal/delivery"
 	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/ids"
+	"github.com/uniclipboard/unic/engine/internal/observability"
 	"github.com/uniclipboard/unic/engine/internal/operations"
 	"github.com/uniclipboard/unic/engine/internal/plugins"
-	"github.com/uniclipboard/unic/engine/internal/submission"
+	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/plugin"
 )
-
-// Actions are user-invoked content transformations. Unlike processors they
-// never run on their own, and they never touch the source item: the result is
-// committed as a new item and the host decides when it reaches the system
-// clipboard (BeginApplyHistory), so what was copied is never replaced silently.
 
 // ActionInfo describes one action a plugin offers.
 type ActionInfo struct {
@@ -40,13 +36,6 @@ type ActionInfo struct {
 	Cue         *plugin.ActionCueSpec `json:"cue,omitempty"`
 }
 
-type (
-	ActionExportFile = operations.ActionExportFile
-	ActionEffect     = operations.ActionEffect
-)
-
-func cloneActionEffect(e *ActionEffect) *ActionEffect { return e.Clone() }
-
 // CueAction is one content-free matched plugin Cue action metadata entry.
 type CueAction struct {
 	Key      string     `json:"key"`
@@ -59,7 +48,7 @@ type CueAction struct {
 // CueMatch is emitted when a persisted history commit completes. It never
 // carries clipboard text, URLs, notices, or file paths.
 type CueMatch struct {
-	HistoryID  HistoryID   `json:"history_id"`
+	HistoryID  ids.History `json:"history_id"`
 	OriginKind string      `json:"origin_kind"`
 	ItemType   string      `json:"item_type"`
 	Tags       []string    `json:"tags,omitempty"`
@@ -80,20 +69,23 @@ type CueMatchInput struct {
 // RequestID is idempotent like CommitContent's: a retry never runs it twice.
 type RunActionRequest struct {
 	CancelOnContext bool // opt in to cancel admitted work when the caller context ends
-	RequestID       RequestID
+	RequestID       ids.Request
 	Key             string
-	HistoryID       HistoryID
+	HistoryID       ids.History
 }
 
 // ActionResult is the commit of the new item (for commit_text) or the validated
 // host intent (for open_url, where HistoryID is empty).
 type ActionResult struct {
-	SubmissionResult
-	Effect *ActionEffect `json:"effect,omitempty"`
+	operations.SubmissionResult
+	Effect *operations.ActionEffect `json:"effect,omitempty"`
 }
 
-// actionTimeout bounds one run; tests shorten it.
-var actionTimeout = 10 * time.Second
+// ActionTimeout bounds one action execution; tests may shorten it.
+var ActionTimeout = 10 * time.Second
+
+type activePlugin = plugins.Slot[delivery.Backend]
+type activePlugins = plugins.Slots[delivery.Backend]
 
 // The declaration stays with the running instance. A submission holds the
 // version it selected, even when another version is published while it runs.
@@ -117,7 +109,7 @@ func (a pipelineAction) info() ActionInfo {
 // happens inside the idempotent submission record, never before it.
 type actionRun struct {
 	act    *pipelineAction
-	source HistoryID
+	source ids.History
 }
 
 type actionContext struct {
@@ -135,36 +127,64 @@ type actionView struct {
 
 func (c *actionContext) Action() string { return c.act.ID }
 
-func (e *Node) publishCue(historyID HistoryID, pc *processedContent) {
-	onMatch := e.opts.OnCueMatch
-	if onMatch == nil || pc.item.Origin.kind == "action" {
+type actionAudit struct {
+	generation  int64
+	sourceTrace string
+	attemptID   string
+	started     time.Time
+}
+
+func (a *actionAudit) invoke(s *Service, run *actionRun) {
+	if a.sourceTrace == "" {
 		return
 	}
-	if enabled := e.opts.CueEnabled; enabled != nil && !enabled() {
+	a.attemptID = observability.BeginUse(s.obs.Recorder(), a.sourceTrace, audit.StepRecord{
+		Type: audit.StepUseActionInvoked, ActorID: string(run.act.plugin.ID),
+		Meta: &audit.StepMeta{ActionKey: run.act.key()},
+	})
+}
+
+func (a *actionAudit) finish(s *Service, run *actionRun, childTrace string, failure *fault.Error) {
+	if a.generation == 0 {
+		return
+	}
+	a.sourceTrace = observability.FinishAction(s.obs.Recorder(), a.generation, a.sourceTrace, audit.StepRecord{
+		ActorID: string(run.act.plugin.ID), AttemptID: a.attemptID, ReasonCode: observability.FailureReason(failure),
+		DurationMs: time.Since(a.started).Milliseconds(),
+		Meta:       &audit.StepMeta{ActionKey: run.act.key(), ChildTraceID: childTrace},
+	}, run.act.hostOwned)
+}
+
+func (s *Service) PublishCue(historyID ids.History, pc *ProcessedContent) {
+	onMatch := s.onCueMatch
+	if onMatch == nil || pc.Item.Origin.Kind == "action" {
+		return
+	}
+	if s.cueEnabled != nil && !s.cueEnabled() {
 		return
 	}
 	var totalBytes int64
-	if pc.c != nil {
-		for _, p := range pc.c.Parts {
+	if pc.Content != nil {
+		for _, p := range pc.Content.Parts {
 			totalBytes += p.Desc.Size
 		}
 	}
-	if totalBytes == 0 && pc.item.Text != "" {
-		totalBytes = int64(len(pc.item.Text))
+	if totalBytes == 0 && pc.Item.Text != "" {
+		totalBytes = int64(len(pc.Item.Text))
 	}
-	actions := e.MatchCueActions(CueMatchInput{
-		OriginKind: pc.item.Origin.kind,
-		ItemType:   pc.item.Type,
-		Tags:       pc.policy.Tags,
-		Text:       pc.item.Text,
+	actions := s.MatchCueActions(CueMatchInput{
+		OriginKind: pc.Item.Origin.Kind,
+		ItemType:   pc.Item.Type,
+		Tags:       pc.Policy.Tags,
+		Text:       pc.Item.Text,
 		SizeBytes:  totalBytes,
-		Formats:    pc.item.Formats,
+		Formats:    pc.Item.Formats,
 	})
 	onMatch(CueMatch{
 		HistoryID:  historyID,
-		OriginKind: pc.item.Origin.kind,
-		ItemType:   pc.item.Type,
-		Tags:       slices.Clone(pc.policy.Tags),
+		OriginKind: pc.Item.Origin.Kind,
+		ItemType:   pc.Item.Type,
+		Tags:       slices.Clone(pc.Policy.Tags),
 		Actions:    actions,
 	})
 }
@@ -230,17 +250,23 @@ func activeActions(list activePlugins) func(func(int, pipelineAction) bool) {
 	}
 }
 
+func (s *Service) pluginOrderSnapshot() activePlugins {
+	s.rt.Lock()
+	defer s.rt.Unlock()
+	return s.plugins.Ordered
+}
+
 // MatchCueActions evaluates enabled Cue actions purely in memory against a
 // persisted item without waking any plugin. Results are sorted by Priority
 // desc, plugin order asc, Key asc.
-func (e *Node) MatchCueActions(in CueMatchInput) []CueAction {
+func (s *Service) MatchCueActions(in CueMatchInput) []CueAction {
 	type match struct {
 		cue   CueAction
 		order int
 	}
 	var matched []match
 	var scanned string
-	_, active := e.pluginSnapshot()
+	active := s.pluginOrderSnapshot()
 	for order, a := range activeActions(active) {
 		if !a.matchesCue(in) {
 			continue
@@ -269,13 +295,13 @@ func (e *Node) MatchCueActions(in CueMatchInput) []CueAction {
 }
 
 // ListActions returns the actions that are available, sorted by key.
-func (e *Node) ListActions(ctx context.Context) ([]ActionInfo, error) {
-	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitQuery)
+func (s *Service) ListActions(ctx context.Context) ([]ActionInfo, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitQuery)
 	if gerr != nil {
 		return nil, gerr
 	}
 	defer release()
-	_, active := e.pluginSnapshot()
+	active := s.pluginOrderSnapshot()
 	out := make([]ActionInfo, 0)
 	for _, a := range activeActions(active) {
 		out = append(out, a.info())
@@ -288,15 +314,13 @@ func (e *Node) ListActions(ctx context.Context) ([]ActionInfo, error) {
 // new item (origin "action"). Nothing is written to the system clipboard, the
 // source is unchanged and a failed run leaves nothing behind. The captured
 // processors still annotate the new item.
-func (e *Node) RunAction(ctx context.Context, req RunActionRequest) (ActionResult, error) {
-	return e.submitAction(ctx, req, nil)
+func (s *Service) RunAction(ctx context.Context, req RunActionRequest) (ActionResult, error) {
+	return s.submitAction(ctx, req, nil)
 }
 
 // PreparePlainTextHistory commits a plain-text result for the host's plain paste
 // command. The host checks for a stored text/plain representation before calling.
-func (e *Node) PreparePlainTextHistory(ctx context.Context, request RequestID, source HistoryID) (HistoryID, error) {
-	// This host transform retains the original provenance and request key.
-	// It has no plugin registration and cannot be looked up via RunAction.
+func (s *Service) PreparePlainTextHistory(ctx context.Context, request ids.Request, source ids.History) (ids.History, error) {
 	builtinText := &activePlugin{ID: "builtin.text"}
 	builtinText.Gate = plugins.NewGate()
 	act := &pipelineAction{
@@ -304,21 +328,21 @@ func (e *Node) PreparePlainTextHistory(ctx context.Context, request RequestID, s
 		hostOwned: true,
 		Action:    &plugins.Action{ID: "plain", Accepts: []string{"text"}, Effect: plugin.ActionEffectCommitText},
 	}
-	result, runErr := e.submitAction(ctx, RunActionRequest{RequestID: request, HistoryID: source}, act)
+	result, runErr := s.submitAction(ctx, RunActionRequest{RequestID: request, HistoryID: source}, act)
 	return result.HistoryID, runErr
 }
 
-func (e *Node) submitAction(ctx context.Context, req RunActionRequest, act *pipelineAction) (ActionResult, error) {
-	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitMutation)
+func (s *Service) submitAction(ctx context.Context, req RunActionRequest, act *pipelineAction) (ActionResult, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitMutation)
 	if gerr != nil {
 		return ActionResult{}, gerr
 	}
 	defer release()
-	if !submission.ValidExternalID(string(req.RequestID)) || req.HistoryID == "" {
+	if !ValidExternalID(string(req.RequestID)) || req.HistoryID == "" {
 		return ActionResult{}, fault.New(fault.InvalidArgument, "RequestID and HistoryID are required")
 	}
 	if act == nil {
-		_, active := e.pluginSnapshot()
+		active := s.pluginOrderSnapshot()
 		for _, a := range activeActions(active) {
 			if a.key() == req.Key {
 				act = &a
@@ -329,36 +353,34 @@ func (e *Node) submitAction(ctx context.Context, req RunActionRequest, act *pipe
 			return ActionResult{}, fault.New(fault.NotFound, "no such action")
 		}
 	}
-	traceCtx := e.inheritTrace(context.Background(), ctx)
-	e.lifetime.Lock()
-	entry, err := e.admitSubmissionLocked(submissionLifetime(ctx, req.CancelOnContext), SubmitRequest{
+	traceCtx := s.obs.InheritTrace(context.Background(), ctx)
+	s.rt.Lock()
+	entry, err := s.admitSubmissionLocked(Lifetime(ctx, req.CancelOnContext), SubmitRequest{
 		RequestID: req.RequestID, action: &actionRun{act: act, source: req.HistoryID}, traceCtx: traceCtx,
 	}, false)
-	e.lifetime.Unlock()
+	s.rt.Unlock()
 	if err != nil {
 		return ActionResult{}, err
 	}
 	result, waitErr := entry.WaitResult(ctx)
 	out := ActionResult{SubmissionResult: result}
 	if waitErr == nil {
-		out.Effect = cloneActionEffect(entry.Effect)
+		out.Effect = entry.Effect.Clone()
 	}
 	return out, waitErr
 }
 
 // produce holds one history reference until the result has been materialized.
 // Only the submission owner can publish it.
-func (r *actionRun) produce(ctx context.Context, e *Node, rec *actionAudit) (*content.Object, *ActionEffect, *fault.Error) {
-	src, lerr := e.loadHistoryContent(r.source)
+func (r *actionRun) produce(ctx context.Context, s *Service, rec *actionAudit) (*content.Object, *operations.ActionEffect, *fault.Error) {
+	src, lerr := s.hist.LoadContent(string(r.source), false)
 	if lerr != nil {
 		return nil, nil, lerr
 	}
-	// The lease takes the reference returned by loadHistoryContent. Every
-	// reader acquires its own reference through ReadContent.
-	handle := e.cs.Give(src)
-	defer func() { _ = e.cs.Release(handle.LeaseID) }()
-	rec.sourceTrace = e.auditHistoryTrace(rec.generation, r.source, src)
-	item := describePipelineItem(e.instance.Next(), src, pipelineOrigin{kind: "explicit"})
+	handle := s.cs.Give(src)
+	defer func() { _ = s.cs.Release(handle.LeaseID) }()
+	rec.sourceTrace = s.AuditHistoryTrace(rec.generation, r.source, src)
+	item := DescribePipelineItem(s.instance.Next(), src, PipelineOrigin{Kind: "explicit"})
 	if !slices.Contains(r.act.Accepts, item.Type) {
 		return nil, nil, fault.New(fault.Unsupported, "this action does not accept this item")
 	}
@@ -369,43 +391,42 @@ func (r *actionRun) produce(ctx context.Context, e *Node, rec *actionAudit) (*co
 	ac := &actionContext{
 		ActionCall: plugins.NewActionCall(r.act.Effect, content.RepresentationLimit(content.MimeText), len(parts)),
 		act:        r.act,
-		obs:        e.obs.RecordPluginExec,
+		obs:        s.obs.RecordPluginExec,
 	}
 	ac.InvocationSource = plugins.InvocationSource{
-		Meta:   pluginItem(item, r.act.plugin.OriginalImages),
+		Meta:   PluginItem(item, r.act.plugin.OriginalImages),
 		Desc:   parts,
 		Lease:  handle.LeaseID,
 		Grants: &ac.Source,
 	}
-	ac.Store.Store(e.cs)
+	ac.Store.Store(s.cs)
 	defer ac.Store.Store(nil)
-	result, failure := r.execute(ctx, ac, rec, e)
+	result, failure := r.execute(ctx, ac, rec, s)
 	if failure != nil {
 		return nil, nil, failure
 	}
 	switch result.Kind {
 	case plugin.ActionEffectOpenURL:
-		return nil, &ActionEffect{Kind: result.Kind, URL: result.Value}, nil
+		return nil, &operations.ActionEffect{Kind: result.Kind, URL: result.Value}, nil
 	case plugin.ActionEffectNotify:
-		return nil, &ActionEffect{Kind: result.Kind, Notice: result.Value}, nil
+		return nil, &operations.ActionEffect{Kind: result.Kind, Notice: result.Value}, nil
 	case plugin.ActionEffectExportFile:
-		// The plugin's filtered part index may differ from its history index.
 		id := parts[result.File.PartIndex].ID
 		index := slices.IndexFunc(src.Parts, func(p *content.Part) bool { return p.Desc.ID == id })
-		export := &ActionExportFile{HistoryID: r.source, PartIndex: index, SuggestedName: result.File.SuggestedName, MIME: result.File.MIME}
-		return nil, &ActionEffect{Kind: result.Kind, Export: export}, nil
+		export := &operations.ActionExportFile{HistoryID: r.source, PartIndex: index, SuggestedName: result.File.SuggestedName, MIME: result.File.MIME}
+		return nil, &operations.ActionEffect{Kind: result.Kind, Export: export}, nil
 	default:
-		imported, err := e.importActionText(ctx, result.Value)
+		imported, err := s.importActionText(ctx, result.Value)
 		return imported, nil, err
 	}
 }
 
 // The same deadline covers waiting, actor execution and source readers.
 // Leaving the gate revokes outstanding reads before any result is imported.
-func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionAudit, e *Node) (plugins.Result, *fault.Error) {
+func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionAudit, s *Service) (plugins.Result, *fault.Error) {
 	timeout := time.Duration(r.act.TimeoutMS) * time.Millisecond
 	if timeout == 0 {
-		timeout = actionTimeout
+		timeout = ActionTimeout
 	}
 	call, release := r.act.plugin.Gate.Enter(ctx, timeout)
 	if release == nil {
@@ -416,7 +437,7 @@ func (r *actionRun) execute(ctx context.Context, ac *actionContext, rec *actionA
 	}
 	defer release()
 	ac.Ctx = call
-	rec.invoke(e, r)
+	rec.invoke(s, r)
 	runErr := plugins.Invoke(call, runActor, ac)
 	result, failure := ac.Finish(call, runErr)
 	if ctx.Err() != nil {
@@ -441,21 +462,21 @@ func runActor(ctx context.Context, c *actionContext) error {
 	return err
 }
 
-func (e *Node) importActionText(ctx context.Context, text string) (*content.Object, *fault.Error) {
-	h, err := e.ImportContent(ctx, content.Input{Representations: []content.RepresentationInput{{
+func (s *Service) importActionText(ctx context.Context, text string) (*content.Object, *fault.Error) {
+	h, err := s.ImportContent(ctx, content.Input{Representations: []content.RepresentationInput{{
 		MIME: content.MimeText, Reader: strings.NewReader(text), Size: int64(len(text)),
 	}}})
 	if err != nil {
 		return nil, fault.As(err)
 	}
-	defer func() { _ = e.cs.Release(h.LeaseID) }()
-	return e.cs.Lookup(h.LeaseID, true)
+	defer func() { _ = s.cs.Release(h.LeaseID) }()
+	return s.cs.Lookup(h.LeaseID, true)
 }
 
 // ResolveHistoryOpenPath returns the existing absolute local file or directory
 // path backing a stored history item for host-owned Quick Open.
-func (e *Node) ResolveHistoryOpenPath(ctx context.Context, id HistoryID) (string, error) {
-	release, gerr := e.lifetime.Admit(ctx, lifecycle.AdmitQuery)
+func (s *Service) ResolveHistoryOpenPath(ctx context.Context, id ids.History) (string, error) {
+	release, gerr := s.rt.Admit(ctx, lifecycle.AdmitQuery)
 	if gerr != nil {
 		return "", gerr
 	}
@@ -463,11 +484,11 @@ func (e *Node) ResolveHistoryOpenPath(ctx context.Context, id HistoryID) (string
 	if id == "" {
 		return "", fault.New(fault.InvalidArgument, "HistoryID is required")
 	}
-	src, lerr := e.loadHistoryContent(id)
+	src, lerr := s.hist.LoadContent(string(id), false)
 	if lerr != nil {
 		return "", lerr
 	}
-	defer e.cs.Drop(src)
+	defer s.cs.Drop(src)
 	p := resolveContentOpenPath(src)
 	if p == "" {
 		return "", fault.New(fault.Unavailable, "source file or directory is not available on disk")

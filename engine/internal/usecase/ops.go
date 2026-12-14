@@ -22,7 +22,7 @@ import (
 
 const receiveProgressEventMinInterval = 200 * time.Millisecond
 
-type requestIndex = operations.Index[RequestID, OperationID, submissionEntry, Operation]
+type requestIndex = operations.RequestIndex
 
 // pairingOp is Devices' typed operation record for a pairing attempt.
 // Once settled (PhaseSucceeded or PhaseFailed), its projection is immutable.
@@ -220,7 +220,8 @@ func (e *Node) finishReceiveLocked(o *receiveOp, state ReceiveState, cause error
 	}
 	if state == ReceiveFailed && cause != nil {
 		if ee, ok := errors.AsType[*fault.Error](cause); ok {
-			o.op.Error = cloneError(ee)
+			cloned := *ee
+			o.op.Error = &cloned
 		} else {
 			o.op.Error = fault.New(fault.Unavailable, "receive failed")
 		}

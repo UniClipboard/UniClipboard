@@ -67,9 +67,9 @@ func (t *receiveTicket) peer() ids.Device {
 
 func (t *receiveTicket) origin() pipelineOrigin {
 	if t.channel != "" {
-		return pipelineOrigin{kind: "external", pluginID: string(t.backend)}
+		return pipelineOrigin{Kind: "external", PluginID: string(t.backend)}
 	}
-	return pipelineOrigin{kind: "remote_device", deviceID: t.source}
+	return pipelineOrigin{Kind: "remote_device", DeviceID: t.source}
 }
 
 func (e *Node) receiveRunningLocked(t *receiveTicket) bool {
@@ -109,13 +109,13 @@ func (e *Node) deliverReceive(t *receiveTicket, snap clip.Snapshot, dir string, 
 	}
 
 	dir = "" // content references now own the staging directory
-	echo := e.clipboardEchoFromPeer(t.workCtx, c, t.peer(), t.ephemeral)
-	processed, err := e.processContent(t.workCtx, pipelineReceived, c, t.origin())
+	echo := e.clip.EchoFromPeer(t.workCtx, c, t.peer(), t.ephemeral)
+	processed, err := e.sub.ProcessContent(t.workCtx, pipelineReceived, c, t.origin())
 	if err != nil {
 		outcome, code = diagnosticOutcome(err)
-		return receive.Unconfirmed // processContent released the input
+		return receive.Unconfirmed // ProcessContent released the input
 	}
-	defer e.cs.Drop(processed.c)
+	defer e.cs.Drop(processed.Content)
 	result, err := e.commitReceive(t, processed, snap.Files, echo)
 	outcome, code = diagnosticOutcome(err)
 	return result

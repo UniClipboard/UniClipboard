@@ -1,6 +1,6 @@
 //go:build !unic_e2e
 
-package usecase
+package submission
 
 import "context"
 

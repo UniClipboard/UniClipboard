@@ -2,7 +2,10 @@ package engine
 
 import (
 	"testing"
+	"time"
 
+	"github.com/uniclipboard/unic/engine/internal/devices"
+	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -141,6 +144,45 @@ func TestPairCandidateConflictDoesNotPersistRetryRequest(t *testing.T) {
 	if _, err := nc.e.st.Device(na.e.ident.DeviceID()); err == nil {
 		t.Fatal("conflicting PairCandidate triggered background pairing on peer")
 	}
+}
+
+func TestCandidateRetryIsIndependentOfHistorySweepCadence(t *testing.T) {
+	origHistorySweep := history.SweepEvery
+	origCandidateRetry := devices.CandidateRetryEvery
+	t.Cleanup(func() {
+		history.SweepEvery = origHistorySweep
+		devices.CandidateRetryEvery = origCandidateRetry
+	})
+	history.SweepEvery = 5 * time.Minute
+	devices.CandidateRetryEvery = 25 * time.Millisecond
+
+	na, _, nc, fa, _, _, conn, tok := candidateSetup(t)
+	idA := nc.e.ident.DeviceID()
+	if err := fa.auth.Introduce(bg, rpc.Introduce{
+		ConnectionID: conn,
+		SessionToken: tok,
+		Candidates:   []rpc.Candidate{{ID: idA, Name: "A", Address: "fake://a"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	fa.pmu.Lock()
+	fa.connErr = rpc.NewError(rpc.CodeUnavailable)
+	fa.pmu.Unlock()
+	op, err := na.e.PairCandidate(bg, PairCandidateRequest{RequestID: "indep-retry", DeviceID: idA, BackendID: "test.peer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitOp(t, na.e, op, PhaseFailed)
+
+	// Bring A back without triggering history.SweepTick or retryCandidates manually:
+	// Devices' own retry timer must fire even though history.SweepEvery is 5 minutes.
+	fa.pmu.Lock()
+	fa.connErr = nil
+	fa.pmu.Unlock()
+	eventually(t, "scheduled candidate retry independent of history sweep", func() bool {
+		_, err := na.e.st.Device(idA)
+		return err == nil
+	})
 }
 
 func TestCandidateIgnoreAndIntroducerRemoval(t *testing.T) {

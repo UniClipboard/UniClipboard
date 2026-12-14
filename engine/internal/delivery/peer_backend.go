@@ -584,10 +584,46 @@ func (l *LANCoordinator) admitWork(lifetime context.Context) (context.Context, c
 	return lifecycle.DeriveContext(runtime, lifetime)
 }
 
+// LANSweepEvery controls Delivery's independent LAN temporary-state cleanup cadence.
+var LANSweepEvery = 30 * time.Second
+
 func (s *Service) SweepLAN() {
 	if s.hasLANDestination && !s.migrationMode {
 		_ = landirect.Sweep(s.lanStateDir())
 	}
+}
+
+// ScheduleLANSweepLocked arms Delivery's own periodic LAN sweep timer under rt.Lock.
+func (s *Service) ScheduleLANSweepLocked() {
+	s.StopLANSweepLocked()
+	s.lanSweepTimer = time.AfterFunc(LANSweepEvery, s.lanSweepTick)
+}
+
+// StopLANSweepLocked stops Delivery's periodic LAN sweep timer under rt.Lock.
+func (s *Service) StopLANSweepLocked() {
+	if s.lanSweepTimer != nil {
+		s.lanSweepTimer.Stop()
+		s.lanSweepTimer = nil
+	}
+}
+
+func (s *Service) lanSweepTick() {
+	s.rt.Lock()
+	if s.rt.Phase() != lifecycle.LifecycleRunning {
+		s.rt.Unlock()
+		return
+	}
+	s.rt.Workers.Add(1)
+	s.rt.Unlock()
+	defer s.rt.Workers.Done()
+
+	s.SweepLAN()
+
+	s.rt.Lock()
+	if s.rt.Phase() == lifecycle.LifecycleRunning {
+		s.ScheduleLANSweepLocked()
+	}
+	s.rt.Unlock()
 }
 
 func (s *Service) lanEnabledLocked() bool {

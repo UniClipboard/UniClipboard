@@ -256,9 +256,7 @@ func assembleEngine(
 	})
 	e.maint = history.NewMaintainer(history.MaintainerConfig{
 		Runtime: rt, Events: ev, Policy: pol, Records: hist, Obs: obs,
-		OnObserver:      func(event string, objectIDs ...string) { reg.Chain.Notify(event, objectIDs...) },
-		SweepLAN:        func() { e.deliv.SweepLAN() },
-		RetryCandidates: func() { e.dev.RetryCandidates() },
+		OnObserver: func(event string, objectIDs ...string) { reg.Chain.Notify(event, objectIDs...) },
 	})
 	e.recv = receive.NewService(receive.ServiceConfig{
 		Instance: instance, Runtime: rt, Events: ev, Ops: ops, Policy: pol, Store: st, Identity: ident,
@@ -359,35 +357,43 @@ func assembleEngine(
 		SyncEnabledLocked:             func() bool { return pol.Settings.Sync.Enabled },
 		HasPeerProcsLocked:            e.deliv.HasPeerProcsLocked,
 		SupportsRuntimeGenerationLock: e.deliv.SupportsRuntimeGenerationLocked,
-		ScheduleSweepLocked:           func() { hist.Schedule(e.maint.SweepTick) },
-		StopSweepLocked:               hist.StopSweep,
-		StartEnrichment:               e.enrich.Start,
-		StopEnrichment:                e.enrich.Stop,
-		ReconcileLAN:                  e.deliv.ReconcileLAN,
-		StopAllLANLocked:              e.deliv.StopAllLANLocked,
-		SyncPeerStates:                e.deliv.SyncPeerStates,
-		ReconcileRelay:                e.deliv.Relay.Reconcile,
-		StopRelay:                     e.deliv.Relay.Stop,
-		ResetEchoesLocked:             e.clip.ResetEchoesLocked,
-		InvalidateApplyLocked:         e.clip.InvalidateApplyLocked,
-		ResetObservationsLocked:       e.clip.ResetObservationsLocked,
-		DeferCatchupLocked:            e.recv.DeferCatchupApplicationsLocked,
-		EmitCancelledApply:            e.clip.EmitCancelledApply,
-		StopOffersTimerLocked:         e.offers.StopTimerLocked,
-		StopInboxLocked:               e.recv.StopInboxLocked,
-		ClearInboxLocked:              e.recv.ClearInboxLocked,
-		CommitLifecycleLocked:         func() { ev.Publish(nil, events.Lifecycle) },
-		CommitRuntimeLocked:           func() { ev.Publish(nil, events.Runtime, events.Capabilities) },
-		NotifyAppStarted:              func() { e.plugs.NotifyObservers(plugin.EventAppStarted, "") },
-		NotifyAppShutdown:             func() { e.plugs.NotifyObservers(plugin.EventAppShutdown, "") },
-		AcquirePluginChangeLock:       reg.Changes.Lock,
-		ReleasePluginChangeLock:       reg.Changes.Unlock,
-		CloseEventsLocked:             ev.Close,
-		StopObs:                       obs.Stop,
-		ClosePlugins:                  e.plugs.CloseAll,
-		CloseContent:                  cs.Close,
-		RemoveRecvDir:                 func() { _ = os.RemoveAll(e.recv.RecvDir()) },
-		CloseStorage:                  func() error { return errors.Join(obs.Close(), st.Close()) },
+		ScheduleSweepLocked: func() {
+			hist.Schedule(e.maint.SweepTick)
+			e.deliv.ScheduleLANSweepLocked()
+			e.dev.ScheduleCandidateRetryLocked()
+		},
+		StopSweepLocked: func() {
+			hist.StopSweep()
+			e.deliv.StopLANSweepLocked()
+			e.dev.StopCandidateRetryLocked()
+		},
+		StartEnrichment:         e.enrich.Start,
+		StopEnrichment:          e.enrich.Stop,
+		ReconcileLAN:            e.deliv.ReconcileLAN,
+		StopAllLANLocked:        e.deliv.StopAllLANLocked,
+		SyncPeerStates:          e.deliv.SyncPeerStates,
+		ReconcileRelay:          e.deliv.Relay.Reconcile,
+		StopRelay:               e.deliv.Relay.Stop,
+		ResetEchoesLocked:       e.clip.ResetEchoesLocked,
+		InvalidateApplyLocked:   e.clip.InvalidateApplyLocked,
+		ResetObservationsLocked: e.clip.ResetObservationsLocked,
+		DeferCatchupLocked:      e.recv.DeferCatchupApplicationsLocked,
+		EmitCancelledApply:      e.clip.EmitCancelledApply,
+		StopOffersTimerLocked:   e.offers.StopTimerLocked,
+		StopInboxLocked:         e.recv.StopInboxLocked,
+		ClearInboxLocked:        e.recv.ClearInboxLocked,
+		CommitLifecycleLocked:   func() { ev.Publish(nil, events.Lifecycle) },
+		CommitRuntimeLocked:     func() { ev.Publish(nil, events.Runtime, events.Capabilities) },
+		NotifyAppStarted:        func() { e.plugs.NotifyObservers(plugin.EventAppStarted, "") },
+		NotifyAppShutdown:       func() { e.plugs.NotifyObservers(plugin.EventAppShutdown, "") },
+		AcquirePluginChangeLock: reg.Changes.Lock,
+		ReleasePluginChangeLock: reg.Changes.Unlock,
+		CloseEventsLocked:       ev.Close,
+		StopObs:                 obs.Stop,
+		ClosePlugins:            e.plugs.CloseAll,
+		CloseContent:            cs.Close,
+		RemoveRecvDir:           func() { _ = os.RemoveAll(e.recv.RecvDir()) },
+		CloseStorage:            func() error { return errors.Join(obs.Close(), st.Close()) },
 		ReleasePluginDirsLocked: func() error {
 			closed := reg.Ordered
 			reg.Ordered, reg.Index = nil, nil

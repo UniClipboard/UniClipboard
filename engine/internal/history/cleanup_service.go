@@ -14,40 +14,34 @@ import (
 // MaintainerConfig wires History's retention, cleanup, sweep, and clipboard
 // cache reconciliation owner.
 type MaintainerConfig struct {
-	Runtime         *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	Events          *events.Stream[events.Kind, events.ObjectRef]
-	Policy          *syncpolicy.Store
-	Records         *Records
-	Obs             *observability.Service
-	OnObserver      func(event string, ids ...string)
-	SweepLAN        func()
-	RetryCandidates func()
+	Runtime    *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	Events     *events.Stream[events.Kind, events.ObjectRef]
+	Policy     *syncpolicy.Store
+	Records    *Records
+	Obs        *observability.Service
+	OnObserver func(event string, ids ...string)
 }
 
 // Maintainer owns history retention cleanup, periodic expiry sweeps, and
 // default file-cache reconciliation.
 type Maintainer struct {
-	rt              *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev              *events.Stream[events.Kind, events.ObjectRef]
-	pol             *syncpolicy.Store
-	hist            *Records
-	obs             *observability.Service
-	onObserver      func(event string, ids ...string)
-	sweepLAN        func()
-	retryCandidates func()
+	rt         *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	ev         *events.Stream[events.Kind, events.ObjectRef]
+	pol        *syncpolicy.Store
+	hist       *Records
+	obs        *observability.Service
+	onObserver func(event string, ids ...string)
 }
 
 // NewMaintainer constructs History's cleanup and sweep coordinator.
 func NewMaintainer(cfg MaintainerConfig) *Maintainer {
 	return &Maintainer{
-		rt:              cfg.Runtime,
-		ev:              cfg.Events,
-		pol:             cfg.Policy,
-		hist:            cfg.Records,
-		obs:             cfg.Obs,
-		onObserver:      cfg.OnObserver,
-		sweepLAN:        cfg.SweepLAN,
-		retryCandidates: cfg.RetryCandidates,
+		rt:         cfg.Runtime,
+		ev:         cfg.Events,
+		pol:        cfg.Policy,
+		hist:       cfg.Records,
+		obs:        cfg.Obs,
+		onObserver: cfg.OnObserver,
 	}
 }
 
@@ -131,7 +125,7 @@ func (m *Maintainer) SweepExpired() []string {
 	return expired
 }
 
-// SweepTick runs one periodic history expiry, cache reap, LAN sweep, and candidate retry tick.
+// SweepTick runs one periodic history expiry, cache reap, and retention cleanup tick.
 func (m *Maintainer) SweepTick() {
 	m.rt.Lock()
 	if m.rt.Phase() != lifecycle.LifecycleRunning {
@@ -147,9 +141,6 @@ func (m *Maintainer) SweepTick() {
 	m.obs.RecordExpiredHistory(auditGen, expired)
 	m.hist.content.Cache.Reap()
 	m.Cleanup()
-	if m.sweepLAN != nil {
-		m.sweepLAN()
-	}
 	m.rt.Lock()
 	if len(expired) > 0 {
 		m.ev.Publish(historyRefs(expired), events.History)
@@ -159,9 +150,6 @@ func (m *Maintainer) SweepTick() {
 	}
 	m.rt.Unlock()
 	m.notifyObservers(plugin.EventExpired, expired...)
-	if m.retryCandidates != nil {
-		m.retryCandidates()
-	}
 }
 
 // Changed emits an EventHistory commit for the specified history record IDs.

@@ -676,7 +676,43 @@ func (s *Service) retryCandidatePeer(rctx context.Context, id string, addr []byt
 	}
 }
 
-// RetryCandidates retries pending candidate pairing requests on sweep ticks.
+// CandidateRetryEvery controls Devices' independent candidate pairing retry cadence.
+var CandidateRetryEvery = 30 * time.Second
+
+// ScheduleCandidateRetryLocked arms Devices' own periodic candidate retry timer under rt.Lock.
+func (s *Service) ScheduleCandidateRetryLocked() {
+	s.StopCandidateRetryLocked()
+	s.candidateRetryTimer = time.AfterFunc(CandidateRetryEvery, s.candidateRetryTick)
+}
+
+// StopCandidateRetryLocked stops Devices' periodic candidate retry timer under rt.Lock.
+func (s *Service) StopCandidateRetryLocked() {
+	if s.candidateRetryTimer != nil {
+		s.candidateRetryTimer.Stop()
+		s.candidateRetryTimer = nil
+	}
+}
+
+func (s *Service) candidateRetryTick() {
+	s.rt.Lock()
+	if s.rt.Phase() != lifecycle.LifecycleRunning {
+		s.rt.Unlock()
+		return
+	}
+	s.rt.Workers.Add(1)
+	s.rt.Unlock()
+	defer s.rt.Workers.Done()
+
+	s.RetryCandidates()
+
+	s.rt.Lock()
+	if s.rt.Phase() == lifecycle.LifecycleRunning {
+		s.ScheduleCandidateRetryLocked()
+	}
+	s.rt.Unlock()
+}
+
+// RetryCandidates retries pending candidate pairing requests on Devices' retry schedule.
 func (s *Service) RetryCandidates() {
 	now := time.Now()
 	reqs, err := s.st.CandidateRequests(now.UnixMilli(), RequestTTL.Milliseconds())

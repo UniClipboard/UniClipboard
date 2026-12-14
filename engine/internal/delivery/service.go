@@ -91,6 +91,7 @@ type Service struct {
 	peerStateDirty      bool           // guarded by rt.Lock
 	peerStateRefreshing bool           // guarded by rt.Lock
 	onlineRelaySends    int            // guarded by rt.Lock
+	lanSweepTimer       *time.Timer    // guarded by rt.Lock
 }
 
 // ServiceConfig supplies the dependencies for delivery.Service.

@@ -52,14 +52,15 @@ type Service struct {
 	mu          *sync.Mutex
 	hooks       Hooks
 
-	rt            *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
-	ev            *events.Stream[events.Kind, events.ObjectRef]
-	ops           *operations.RequestIndex
-	pol           *syncpolicy.Store
-	offers        *Offers
-	transport     PairingTransport
-	pluginChanges *sync.Mutex
-	retries       Retries
+	rt                  *lifecycle.Lifetime[lifecycle.Lifecycle, lifecycle.RuntimeState]
+	ev                  *events.Stream[events.Kind, events.ObjectRef]
+	ops                 *operations.RequestIndex
+	pol                 *syncpolicy.Store
+	offers              *Offers
+	transport           PairingTransport
+	pluginChanges       *sync.Mutex
+	retries             Retries
+	candidateRetryTimer *time.Timer // guarded by rt.Lock
 }
 
 func NewService(st *store.Store, ident *identity.Identity, instance ids.Instance, localCompat func() uint32, obs *observability.Service, mu *sync.Mutex, hooks Hooks) *Service {

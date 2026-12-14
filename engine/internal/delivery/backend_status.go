@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -62,13 +63,7 @@ func (s *Service) ListSyncBackends(ctx context.Context) ([]SyncBackendInfo, erro
 		})
 	}
 	slices.SortFunc(out, func(a, b SyncBackendInfo) int {
-		if a.ID < b.ID {
-			return -1
-		}
-		if a.ID > b.ID {
-			return 1
-		}
-		return 0
+		return cmp.Compare(a.ID, b.ID)
 	})
 	return out, nil
 }

@@ -23,7 +23,8 @@ paths:
   - internal/waylandwire
   - internal/webtransfer
   - internal/tcnet/ephemeral.go
-  - engine/transfer.go
+  - engine/transfers.go
+  - engine/internal/receive/transfer.go
   - e2e/headless
   - e2e/cli
   - e2e/webinterop

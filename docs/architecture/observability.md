@@ -1,27 +1,20 @@
 ---
 paths:
-  - engine/product_events.go
+  - engine/observability.go
+  - engine/internal/observability/
   - engine/devices.go
-  - engine/backend.go
-  - engine/history_sync.go
-  - engine/restore.go
+  - engine/internal/delivery/
+  - engine/internal/clipboard/restore_service.go
   - internal/clipboardintegration
   - tools/package
   - e2e/posthogcloud
   - e2e/cli/posthog_e2e_test.go
-  - engine/diagnostics.go
   - engine/options.go
   - engine/engine.go
-  - engine/state.go
+  - engine/internal/policy/service.go
   - engine/history.go
-  - engine/submission.go
-  - engine/pipeline.go
-  - engine/peersend.go
-  - engine/peersend_log.go
-  - engine/relay.go
-  - engine/transfer.go
-  - engine/receive.go
-  - engine/catchup_audit.go
+  - engine/internal/submission/
+  - engine/internal/receive/
   - engine/clipboard.go
   - internal/observability
   - internal/relayclient

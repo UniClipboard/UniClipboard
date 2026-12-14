@@ -5,7 +5,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/uniclipboard/unic/engine/internal/fault"
 	"github.com/uniclipboard/unic/engine/internal/observability"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
 	"github.com/uniclipboard/unic/internal/audit"
@@ -383,13 +382,10 @@ type Tracer interface {
 
 // ListAuditTraces queries allowlisted local audit traces and collection availability.
 func (e *Engine) ListAuditTraces(ctx context.Context, q AuditListQuery) (AuditListResult, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return AuditListResult{}, publicError(gerr)
-	}
-	defer release()
-	result, err := e.obs.ListAuditTraces(ctx, inAuditListQuery(q))
-	return outAuditListResult(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (AuditListResult, error) {
+		result, err := e.obs.ListAuditTraces(ctx, inAuditListQuery(q))
+		return outAuditListResult(result), err
+	})
 }
 
 // GetAuditTrace returns one allowlisted audit trace with its ordered steps and attempts.
@@ -409,12 +405,9 @@ func (e *Engine) GetAuditTrace(ctx context.Context, traceID string) (AuditTraceD
 // RecordCaptureBlock records a content-free host pre-read capture block as a
 // separate audit trace without reading clipboard content.
 func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport) (string, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
-	if gerr != nil {
-		return "", publicError(gerr)
-	}
-	defer release()
-	return e.obs.RecordCaptureBlock(inCaptureBlockReport(rep)), nil
+	return admitVal(ctx, e, lifecycle.AdmitMutation, func() (string, error) {
+		return e.obs.RecordCaptureBlock(inCaptureBlockReport(rep)), nil
+	})
 }
 
 // FlushAudit waits until all previously enqueued audit records are processed.
@@ -424,23 +417,17 @@ func (e *Engine) FlushAudit(ctx context.Context) error {
 
 // ClearAudit atomically replaces local audit data with a durable clear receipt.
 func (e *Engine) ClearAudit(ctx context.Context) (AuditTraceDetail, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
-	if gerr != nil {
-		return AuditTraceDetail{}, publicError(gerr)
-	}
-	defer release()
-	result, err := e.obs.ClearAudit(ctx)
-	if err != nil {
-		return AuditTraceDetail{}, publicError(err)
-	}
-	return outAuditTraceDetail(result), nil
+	return admitVal(ctx, e, lifecycle.AdmitMutation, func() (AuditTraceDetail, error) {
+		result, err := e.obs.ClearAudit(ctx)
+		if err != nil {
+			return AuditTraceDetail{}, err
+		}
+		return outAuditTraceDetail(result), nil
+	})
 }
 
 // SetAuditRetention persists the selected audit retention period and prunes old records.
 func (e *Engine) SetAuditRetention(ctx context.Context, days int) error {
-	if days != 7 && days != 30 && days != 90 {
-		return publicError(fault.New(fault.InvalidArgument, "audit retention must be 7, 30, or 90 days"))
-	}
 	return e.admitErr(ctx, lifecycle.AdmitMutation, func() error {
 		return e.obs.SetAuditRetention(ctx, days)
 	})
@@ -478,40 +465,25 @@ func (e *Engine) UnregisterHostProcess(role string, expectedPID int) bool {
 // GetAuditPluginPerf returns per-plugin CPU and memory statistics and
 // retained time-series data for the Audit Log performance view.
 func (e *Engine) GetAuditPluginPerf(ctx context.Context, q AuditPluginPerfQuery) (AuditPluginPerfResult, error) {
-	if !observability.ValidPerfRange(q.SinceMs, q.UntilMs) {
-		return AuditPluginPerfResult{}, publicError(fault.New(fault.InvalidArgument, "invalid performance time range"))
-	}
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return AuditPluginPerfResult{}, publicError(gerr)
-	}
-	defer release()
-	report, avail, err := e.obs.GetAuditPluginPerf(ctx, q.Window, q.Runtime, q.SinceMs, q.UntilMs)
-	if err != nil {
-		return AuditPluginPerfResult{}, publicError(err)
-	}
-	return outAuditPluginPerfResult(report, avail), nil
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (AuditPluginPerfResult, error) {
+		report, avail, err := e.obs.GetAuditPluginPerf(ctx, q.Window, q.Runtime, q.SinceMs, q.UntilMs)
+		if err != nil {
+			return AuditPluginPerfResult{}, err
+		}
+		return outAuditPluginPerfResult(report, avail), nil
+	})
 }
 
 // GetAuditBackgroundPerf returns stored GUI-free intervals and their exact
 // summaries from the retained raw process readings.
 func (e *Engine) GetAuditBackgroundPerf(ctx context.Context, q AuditBackgroundPerfQuery) (AuditBackgroundPerfResult, error) {
-	if q.Limit < 0 || q.Limit > observability.PerfSessionLimit {
-		return AuditBackgroundPerfResult{}, publicError(fault.New(fault.InvalidArgument, "invalid background performance limit"))
-	}
-	if !observability.ValidPerfRange(q.SinceMs, q.UntilMs) {
-		return AuditBackgroundPerfResult{}, publicError(fault.New(fault.InvalidArgument, "invalid performance time range"))
-	}
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return AuditBackgroundPerfResult{}, publicError(gerr)
-	}
-	defer release()
-	bg, err := e.obs.GetAuditBackgroundPerf(ctx, q.SinceMs, q.UntilMs, q.Limit)
-	if err != nil {
-		return AuditBackgroundPerfResult{}, publicError(err)
-	}
-	return outAuditBackgroundPerfResult(bg), nil
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (AuditBackgroundPerfResult, error) {
+		bg, err := e.obs.GetAuditBackgroundPerf(ctx, q.SinceMs, q.UntilMs, q.Limit)
+		if err != nil {
+			return AuditBackgroundPerfResult{}, err
+		}
+		return outAuditBackgroundPerfResult(bg), nil
+	})
 }
 
 func inAuditListQuery(q AuditListQuery) audit.ListQuery {

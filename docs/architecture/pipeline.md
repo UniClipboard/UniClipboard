@@ -3,11 +3,9 @@ paths:
   - internal/v1migration/
   - internal/mobilemigration/
   - bindings/mobile/migration.go
-  - engine/directory.go
-  - engine/landirect.go
-  - engine/landirect_clip.go
-  - engine/landirect_control.go
-  - engine/landirect_source.go
+  - engine/internal/content/
+  - engine/internal/transport/lan/
+  - engine/internal/transport/relay/
   - internal/directory
   - internal/landirect
   - internal/localcontent/directory.go
@@ -33,64 +31,37 @@ paths:
   - internal/pluginproc/
   - app/service/internal/host/history.go
   - app/service/internal/host/received_files.go
-  - engine/pipeline.go
   - engine/types.go
-  - engine/peerrecv.go
-  - engine/peersend.go
-  - engine/peersend_log.go
+  - engine/transfers.go
+  - engine/clipboard.go
+  - engine/content.go
+  - engine/history.go
+  - engine/plugins.go
+  - engine/observability.go
+  - engine/internal/runtime/
+  - engine/internal/events/
+  - engine/internal/policy/
+  - engine/internal/operations/
+  - engine/internal/observability/
+  - engine/internal/plugins/
+  - engine/internal/history/
+  - engine/internal/devices/
+  - engine/internal/delivery/
+  - engine/internal/submission/
+  - engine/internal/clipboard/
+  - engine/internal/receive/
   - internal/peerbackend/
-  - engine/hedge_send.go
-  - engine/hedge_receive.go
   - internal/wire/hedge.go
-  - engine/relay.go
-  - engine/relay_shared.go
   - internal/relayclient/shared.go
   - internal/relaycrypto/crypto.go
-  - engine/relay_catchup.go
-  - engine/relay_fleet.go
   - internal/cloudauth/relay_fleet.go
-  - engine/relay_continuation.go
-  - engine/relay_payload.go
-  - engine/pluginbackend.go
-  - engine/product_events.go
-  - engine/transfer.go
-  - engine/submission.go
-  - engine/backend.go
-  - engine/image_file_sync.go
-  - engine/receive.go
-  - engine/catchup_candidate.go
-  - engine/reconnect_catchup.go
-  - engine/reconnect_catchup_state.go
   - internal/store/reconnect_catchup.go
-  - engine/ops.go
-  - engine/clipboard.go
-  - engine/clipboard_echo.go
-  - engine/content.go
-  - engine/original_image.go
-  - engine/action.go
-  - engine/history.go
-  - engine/enrich.go
-  - engine/enrich_types.go
-  - engine/history_search.go
-  - engine/history_search_types.go
-  - engine/history_cleanup.go
-  - engine/file_cache.go
-  - engine/restore.go
-  - engine/history_sync.go
-  - engine/history_types.go
-  - engine/history_import.go
   - bindings/mobile/capture.go
   - bindings/mobile/engine.go
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/
   - app/expo/modules/unic-engine/ios/
   - app/expo/targets/keyboard/
   - app/expo/ios-intents/
-  - engine/plugins.go
-  - engine/observers.go
-  - engine/audit.go
-  - engine/audit_evidence.go
-  - engine/audit_management.go
-  - engine/plugin_perf.go
   - internal/audit/
   - internal/procmetrics/
   - plugin/plugin.go
@@ -326,30 +297,22 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 
 | Path | Responsibility |
 |---|---|
-| `engine/plugins.go`, `pipeline.go` | Processor/Action registration, staged policy, gate, timeout and rollback |
-| `engine/submission.go`, `types.go` | Submission API, device selection, idempotency and results |
-| `engine/content.go`, `engine/original_image.go` | Content leases, import and private original-image storage |
-| `engine/backend.go`, `peersend.go`, `pluginbackend.go` | Backend dispatch, target filtering and Operation aggregation |
-| `engine/receive.go`, `transfer.go` | Receive admission/publication, temporary-transfer adapter and Received ownership |
-| `engine/catchup_candidate.go`, `engine/reconnect_catchup.go`, `engine/reconnect_catchup_state.go`, `internal/store/reconnect_catchup.go`, `internal/session/catchup.go` | Retained clipboard candidate, authenticated metadata exchange, pending requests, receive deduplication and clipboard checkpoint |
-| `engine/clipboard.go`, `product_events.go` | Observation/apply protocol and finite product events |
-| `engine/clipboard_echo.go` | Bounded receipt fingerprints and automatic clipboard echo comparison |
+| `engine/` (`engine.go`, `types.go`, `options.go`, `clipboard.go`, `content.go`, `devices.go`, `history.go`, `observability.go`, `plugins.go`, `transfers.go`) | Public SDK facade, direct domain assembly, type/error conversions, and build-tagged test hooks |
+| `engine/internal/runtime/`, `events/`, `operations/`, `policy/` | Lifecycle transitions & admission, snapshot/revision event stream, passive request/operation index, and unified settings/capabilities policy |
+| `engine/internal/plugins/` | Plugin lifecycle, live start/stop/replace, processor/observer chain, action/enricher contracts and invocation grants |
+| `engine/internal/submission/` | Submission idempotency, directory preparation, processor execution, Actions, Cue matching, and atomic local commit + dispatch publication |
+| `engine/internal/content/` | Single reference & storage reservation ledger, managed file cache, blobs, original-image storage, directory manifests/views |
+| `engine/internal/history/` | Durable history mutations, search, import, retention/eviction, periodic expiry sweep, and background enrichment scheduler |
+| `engine/internal/clipboard/` | Observation epoch/sequence checkpoint, single-slot apply tickets, echo suppression, and history restore sync |
+| `engine/internal/delivery/` | Outbound dispatch host, backend selection, peer/plugin backends, LAN Direct outbound/control, Relay fleet/shared/continuation/hedging, and history sync projection |
+| `engine/internal/receive/` | Unified inbound admission, deduplication, P2P/LAN/Relay/external/temporary-transfer installation, discard arbitration, and Received inbox |
+| `engine/internal/transport/lan/`, `engine/internal/transport/relay/` | Protocol-level LAN HTTP/2 + control I/O and Relay chunk assembly, uploads/downloads, mailbox fleet, and probes |
+| `engine/internal/observability/` | Redacted audit recorder/export, diagnostics, product events, tracing hooks, and bounded performance sampling |
 | `internal/imagecapture/`, `internal/nativeboard/`, `internal/clipboardintegration/` | Encoded image choice, native desktop read and failure baseline |
 | `bindings/mobile/capture.go`, `app/expo/modules/unic-engine/`, `app/expo/targets/keyboard/`, `app/expo/ios-intents/` | Shared mobile decision, bounded representation import and native capture routes |
-| `engine/action.go`, `plugins/examples/texttools` | Action execution and the optional text tools example |
-| `engine/history.go`, `history_types.go`, `history_sync.go`, `restore.go` | History API, source classification, sync summaries and restore sending |
-| `engine/history_cleanup.go`, `file_cache.go`, `history_import.go` | Cleanup eligibility, managed-file ownership and import |
 | `internal/v1migration/testdata/`, `internal/v1migration/v1fixture/` | Embed the synthetic v3 data and reference image used to build legacy profiles for migration tests |
-| `engine/observers.go` | Bounded read-only notification dispatch |
-| `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
-| `engine/relay_continuation.go`, `engine/relay_payload.go`, `engine/relay.go` | Signed Relay payload, missing-chunk continuation, and shared receive assembly |
-| `engine/relay_shared.go`, `internal/relayclient/shared.go` | Group dispatch admission, shared upload, and per-device Relay storage outcomes |
-| `engine/relay_catchup.go` | Mailbox queries, latest-only automatic catch-up, and manual refresh |
-| `engine/landirect_control.go`, `internal/session/landirect.go`, `internal/landirect/control.go` | LAN endpoint exchange, runtime candidates and authenticated control connections |
-| `engine/landirect_clip.go`, `internal/session/lan_clip.go`, `engine/peerrecv.go` | Ordinary clipboard framing, shared receive admission and LAN result lookup |
-| `engine/landirect.go`, `engine/landirect_source.go`, `internal/landirect/`, `internal/wire/landirect.go` | File offer, receipt recovery, transfer progress, verified pull and resume |
-| `engine/relay_fleet.go`, `internal/cloudauth/relay_fleet.go`, `internal/store/relay.go` | Official origin directory, origin-bound client pool, and persistent mailbox routes |
-| `internal/store/history.go` | History and deduplication storage |
+| `internal/store/history.go`, `internal/store/relay.go`, `internal/store/reconnect_catchup.go` | History, deduplication, Relay mailbox routes, and reconnect catch-up persistence |
+| `plugins/examples/texttools` | Optional text tools action plugin example |
 
 Service routes live in `app/service/internal/server/`; CLI handling lives in `app/service/cmd/unic/history.go`. Shared clients and DTOs live in `internal/localapi/`.
 

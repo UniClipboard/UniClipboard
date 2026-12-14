@@ -1,18 +1,19 @@
 ---
 paths:
-  - engine/peerauth.go
-  - engine/reconnect_catchup.go
-  - engine/relay.go
-  - engine/relay_fleet.go
-  - engine/pairing.go
+  - engine/internal/devices/handshake.go
+  - engine/internal/devices/record.go
+  - engine/internal/devices/session.go
+  - engine/internal/devices/pairing.go
+  - engine/internal/devices/service.go
+  - engine/internal/delivery/reconnect_catchup.go
+  - engine/internal/delivery/relay_send.go
+  - engine/internal/delivery/relay_fleet.go
+  - engine/internal/delivery/peer_backend.go
+  - engine/internal/delivery/backend_status.go
+  - engine/internal/policy/service.go
   - engine/devices.go
-  - engine/state.go
   - engine/engine.go
-  - engine/candidates.go
-  - engine/tailcat_host.go
-  - engine/peerproc.go
   - engine/plugins.go
-  - engine/backend_status.go
   - internal/store/backend_instances.go
   - app/service/internal/host/bindings.go
   - internal/localapi/bindings.go
@@ -89,12 +90,9 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 | 路径 | 职责 |
 |---|---|
 | `internal/identity` | 密钥文件、DeviceID、指纹、Hello/转录/Proof、PairProof；向量见 identity-v1.json |
-| `engine/peerauth.go` | 握手状态机、attempt、会话与 `PeerEvent` 校验、`pruneSessions` |
-| `engine/pairing.go` | 票据、配对码、`JoinByCode/JoinByTicket`、`dialPeer`、配对操作 |
-| `engine/tailcat_host.go` | `recordPeer`（pending 入库）、`allowedPeerOn` |
-| `engine/devices.go` | 设备/关联 API：Trust、Authorize、SetSync、Remove、Unpair |
-| `engine/candidates.go` | 介绍：`Introduce`、候选列表、配对/忽略、重试 |
-| `engine/peerproc.go` | 向后端实例下发 peers（仅已授权）与 `Introduce` 开关 |
+| `engine/internal/devices/` | 身份打开、握手状态机（`handshake.go`/`session.go`）、待批准记录与权限（`record.go`/`authority.go`）、配对码/票据/候选人/渠道配对（`offers.go`/`pairing.go`/`service.go`） |
+| `engine/devices.go` | 公开 SDK 的设备、关联、候选人、渠道与配对入口 |
+| `engine/internal/delivery/peer_backend.go`, `backend_status.go` | 向后端实例下发 peers（仅已授权）、`Introduce` 开关与同步后端状态 |
 | `internal/store/devices.go`, `candidates.go` | 设备/关联/候选表与 CAS、墓碑、上限 |
 | `internal/rendezvous` | 配对码服务客户端、票据编码 |
 | `internal/session/engine.go` | tailcat 会话层：握手搬运、介绍收发（`introduceLoop`） |

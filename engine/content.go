@@ -224,25 +224,19 @@ func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHan
 // RetainContent gives the caller a new lease on content that still exists, for
 // example one held by the received list.
 func (e *Engine) RetainContent(ctx context.Context, id ContentID) (ContentHandle, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitMutation)
-	if gerr != nil {
-		return ContentHandle{}, publicError(gerr)
-	}
-	defer release()
-	result, err := e.cs.Retain(content.ID(id))
-	return outContentHandle(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitMutation, func() (ContentHandle, error) {
+		result, err := e.cs.Retain(content.ID(id))
+		return outContentHandle(result), err
+	})
 }
 
 // ReleaseContent gives up one lease. It is idempotent per lease. Content is
 // deleted when nothing references it any more; transfers and open readers keep
 // it alive until they finish.
 func (e *Engine) ReleaseContent(ctx context.Context, lease LeaseID) error {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitLeaseRelease)
-	if gerr != nil {
-		return publicError(gerr)
-	}
-	defer release()
-	return publicError(e.cs.Release(content.LeaseID(lease)))
+	return e.admitErr(ctx, lifecycle.AdmitLeaseRelease, func() error {
+		return e.cs.Release(content.LeaseID(lease))
+	})
 }
 
 func (r *ContentReader) Read(p []byte) (int, error) {
@@ -260,13 +254,10 @@ func (r *ContentReader) Close() error {
 // referenced file the host's file is opened again and checked against what it
 // was at import (source_changed if it differs).
 func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*ContentReader, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return nil, publicError(gerr)
-	}
-	defer release()
-	result, err := e.cs.Read(ctx, content.LeaseID(lease), content.PartID(part))
-	return (*ContentReader)(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (*ContentReader, error) {
+		result, err := e.cs.Read(ctx, content.LeaseID(lease), content.PartID(part))
+		return (*ContentReader)(result), err
+	})
 }
 
 // LocalFilePath returns the absolute path of a part the engine stores itself
@@ -275,25 +266,25 @@ func (e *Engine) ReadContent(ctx context.Context, lease LeaseID, part PartID) (*
 // appears in a DTO, event or log. Referenced files and in-memory parts return
 // unsupported: the host already has the former, and reads the latter.
 func (e *Engine) LocalFilePath(ctx context.Context, lease LeaseID, part PartID) (string, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return "", publicError(gerr)
-	}
-	defer release()
-	result, err := e.cs.LocalFilePath(content.LeaseID(lease), content.PartID(part))
-	return result, publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (string, error) {
+		path, err := e.cs.LocalFilePath(content.LeaseID(lease), content.PartID(part))
+		if err != nil {
+			return "", err
+		}
+		return path, nil
+	})
 }
 
 // FileReference returns the opaque host reference after checking the source.
 // Only the host may interpret this explicit, lease-protected value as a URI or path.
 func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) (string, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return "", publicError(gerr)
-	}
-	defer release()
-	result, err := e.cs.FileReference(ctx, content.LeaseID(lease), content.PartID(part))
-	return result, publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (string, error) {
+		ref, err := e.cs.FileReference(ctx, content.LeaseID(lease), content.PartID(part))
+		if err != nil {
+			return "", err
+		}
+		return ref, nil
+	})
 }
 
 // DirectoryReferences returns only opaque host roots through an explicit lease call.
@@ -317,22 +308,15 @@ func (e *Engine) ListHistoryFolder(ctx context.Context, id HistoryID, limit int)
 // DirectoryPaths materializes a leased immutable tree for a platform clipboard.
 // Hard links reuse retained payload bytes; cross-filesystem copies are charged.
 func (e *Engine) DirectoryPaths(ctx context.Context, lease LeaseID) ([]string, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return nil, publicError(gerr)
-	}
-	defer release()
-	result, err := e.cs.Paths(ctx, content.LeaseID(lease), e.dataDir, e.maint.Evict)
-	return result, publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() ([]string, error) {
+		return e.cs.Paths(ctx, content.LeaseID(lease), e.dataDir, e.maint.Evict)
+	})
 }
 
 func (e *Engine) GetFileCacheState(ctx context.Context) (FileCacheState, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return FileCacheState{}, publicError(gerr)
-	}
-	defer release()
-	return outFileCacheState(e.cs.Cache.State()), nil
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (FileCacheState, error) {
+		return outFileCacheState(e.cs.Cache.State()), nil
+	})
 }
 
 // ReconcileClipboardFiles pins only default-cache paths currently on the clipboard.

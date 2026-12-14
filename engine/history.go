@@ -10,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/engine/internal/history"
 	"github.com/uniclipboard/unic/engine/internal/ids"
 	lifecycle "github.com/uniclipboard/unic/engine/internal/runtime"
+	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
@@ -281,13 +282,10 @@ type HistoryOptions struct {
 // GetHistoryAnnotations returns persisted derived annotations for an existing,
 // non-expired history record, ordered by configured plugin priority.
 func (e *Engine) GetHistoryAnnotations(ctx context.Context, id HistoryID) ([]HistoryAnnotation, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
-	if gerr != nil {
-		return nil, publicError(gerr)
-	}
-	defer release()
-	result, err := e.hist.ListAnnotations(string(id), e.plugs.EnricherPriority())
-	return convertList(result, outHistoryAnnotation), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() ([]HistoryAnnotation, error) {
+		result, err := e.hist.ListAnnotations(string(id), e.plugs.EnricherPriority())
+		return convertList(result, outHistoryAnnotation), err
+	})
 }
 
 // OpenHistoryAnnotationAsset streams one persisted annotation binary asset while
@@ -309,33 +307,27 @@ func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) er
 }
 
 func (e *Engine) GetItem(ctx context.Context, id HistoryID) (HistoryItem, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return HistoryItem{}, publicError(gerr)
-	}
-	defer release()
-	it, err := e.hist.Metadata(string(id))
-	if err != nil {
-		return HistoryItem{}, publicError(err)
-	}
-	return outHistoryItem(e.hist.ProjectItem(it)), nil
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (HistoryItem, error) {
+		it, err := e.hist.Metadata(string(id))
+		if err != nil {
+			return HistoryItem{}, err
+		}
+		return outHistoryItem(e.hist.ProjectItem(it)), nil
+	})
 }
 
 func (e *Engine) ListHistory(ctx context.Context, req ListHistoryRequest) (HistoryPage, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return HistoryPage{}, publicError(gerr)
-	}
-	defer release()
-	items, err := inHistoryFilter(req.Filter).List(e.hist, req.Cursor, req.Limit)
-	if err != nil {
-		return HistoryPage{}, publicError(err)
-	}
-	page := HistoryPage{Items: make([]HistoryItem, len(items.Items)), NextCursor: items.NextCursor, HistoryRevision: items.Revision}
-	for i, it := range items.Items {
-		page.Items[i] = outHistoryItem(e.hist.ProjectItem(it))
-	}
-	return page, nil
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() (HistoryPage, error) {
+		items, err := inHistoryFilter(req.Filter).List(e.hist, req.Cursor, req.Limit)
+		if err != nil {
+			return HistoryPage{}, err
+		}
+		return HistoryPage{
+			Items:           convertList(items.Items, func(it store.HistoryItem) HistoryItem { return outHistoryItem(e.hist.ProjectItem(it)) }),
+			NextCursor:      items.NextCursor,
+			HistoryRevision: items.Revision,
+		}, nil
+	})
 }
 
 // RetainHistoryContent opens a record's content for reading and returns a
@@ -351,13 +343,10 @@ func (e *Engine) RetainHistoryForSend(ctx context.Context, id HistoryID) (Conten
 }
 
 func (e *Engine) retainHistory(ctx context.Context, id HistoryID, forSend bool) (ContentHandle, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
-	if gerr != nil {
-		return ContentHandle{}, publicError(gerr)
-	}
-	defer release()
-	handle, err := e.hist.RetainContent(string(id), forSend)
-	return outContentHandle(handle), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() (ContentHandle, error) {
+		handle, err := e.hist.RetainContent(string(id), forSend)
+		return outContentHandle(handle), err
+	})
 }
 
 // BeginApplyHistory starts writing a stored record to the host clipboard. It
@@ -374,27 +363,21 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 // matches. Content is immutable. Setting the values it already has succeeds
 // without a new revision or event.
 func (e *Engine) UpdateItem(ctx context.Context, req UpdateItemRequest) (HistoryItem, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
-	if gerr != nil {
-		return HistoryItem{}, publicError(gerr)
-	}
-	defer release()
-	it, _, err := e.hist.Update(string(req.ID), req.ExpectedRevision, req.Tags, req.ExpiresAtMs)
-	if err != nil {
-		return HistoryItem{}, publicError(err)
-	}
-	return outHistoryItem(e.hist.ProjectItem(it)), nil
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (HistoryItem, error) {
+		it, _, err := e.hist.Update(string(req.ID), req.ExpectedRevision, req.Tags, req.ExpiresAtMs)
+		if err != nil {
+			return HistoryItem{}, err
+		}
+		return outHistoryItem(e.hist.ProjectItem(it)), nil
+	})
 }
 
 // DeleteItem removes a record. Readers, leases and applications that already
 // hold its content keep it until they finish; new requests get not_found.
 func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
-	if gerr != nil {
-		return publicError(gerr)
-	}
-	defer release()
-	return publicError(e.hist.Delete(string(req.ID), req.ExpectedRevision))
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
+		return e.hist.Delete(string(req.ID), req.ExpectedRevision)
+	})
 }
 
 func (e *Engine) LookupHistoryImport(ctx context.Context, source, record string) (HistoryID, bool, error) {
@@ -408,38 +391,28 @@ func (e *Engine) LookupHistoryImport(ctx context.Context, source, record string)
 }
 
 func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (HistoryImportResult, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
-	if gerr != nil {
-		return HistoryImportResult{}, publicError(gerr)
-	}
-	defer release()
-	result, err := e.hist.Import(ctx, history.ImportRequest{
-		Source: req.Source, RecordID: req.RecordID,
-		CreatedAtMs: req.CreatedAtMs, UpdatedAtMs: req.UpdatedAtMs,
-		Tags: req.Tags, Content: inContentInput(req.Content),
+	return admitVal(ctx, e, lifecycle.AdmitHistoryMutate, func() (HistoryImportResult, error) {
+		result, err := e.hist.Import(ctx, history.ImportRequest{
+			Source: req.Source, RecordID: req.RecordID,
+			CreatedAtMs: req.CreatedAtMs, UpdatedAtMs: req.UpdatedAtMs,
+			Tags: req.Tags, Content: inContentInput(req.Content),
+		})
+		return HistoryImportResult{HistoryID: HistoryID(result.HistoryID), AlreadyImported: result.AlreadyImported}, err
 	})
-	return HistoryImportResult{HistoryID: HistoryID(result.HistoryID), AlreadyImported: result.AlreadyImported}, publicError(err)
 }
 
 // ImportHistoryTags preserves definitions even when no recoverable history
 // currently refers to them. Existing associations are never changed.
 func (e *Engine) ImportHistoryTags(ctx context.Context, names []string) error {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryMutate)
-	if gerr != nil {
-		return publicError(gerr)
-	}
-	defer release()
-	return publicError(e.hist.ImportTags(names))
+	return e.admitErr(ctx, lifecycle.AdmitHistoryMutate, func() error {
+		return e.hist.ImportTags(names)
+	})
 }
 
 func (e *Engine) ListHistoryTags(ctx context.Context) ([]string, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitQuery)
-	if gerr != nil {
-		return nil, publicError(gerr)
-	}
-	defer release()
-	result, err := e.hist.Tags()
-	return result, publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitQuery, func() ([]string, error) {
+		return e.hist.Tags()
+	})
 }
 
 func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (HistorySearchPage, error) {
@@ -463,13 +436,10 @@ func (e *Engine) SearchHistory(ctx context.Context, req HistorySearchRequest) (H
 }
 
 func (e *Engine) CountHistorySearches(ctx context.Context, req HistorySearchCountsRequest) (HistorySearchCounts, error) {
-	release, gerr := e.rt.Admit(ctx, lifecycle.AdmitHistoryContent)
-	if gerr != nil {
-		return HistorySearchCounts{}, publicError(gerr)
-	}
-	defer release()
-	result, err := history.Count(ctx, e.hist, convertList(req.Queries, inHistorySearchQuery))
-	return HistorySearchCounts(result), publicError(err)
+	return admitVal(ctx, e, lifecycle.AdmitHistoryContent, func() (HistorySearchCounts, error) {
+		result, err := history.Count(ctx, e.hist, convertList(req.Queries, inHistorySearchQuery))
+		return HistorySearchCounts(result), err
+	})
 }
 
 func (e *Engine) ListHistorySearchCandidates(ctx context.Context, req HistorySearchCandidatesRequest) (HistorySearchCandidatesPage, error) {

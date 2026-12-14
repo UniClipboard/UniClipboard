@@ -67,20 +67,12 @@ func (c *processingContext) Event() string { return c.event }
 
 type processView struct{ *processingContext }
 
-func (v processView) Item() plugin.Item { return PluginItem(v.item, false) }
-
-func PluginItem(i PipelineItem, originalImages bool) plugin.Item {
-	return plugins.PluginItem(i, originalImages)
-}
-
-func DescribePipelineItem(id string, c *content.Object, origin PipelineOrigin) PipelineItem {
-	return plugins.DescribePipelineItem(id, c, origin)
-}
+func (v processView) Item() plugin.Item { return plugins.PluginItem(v.item, false) }
 
 // ProcessContent transfers the input reference on success. A plugin can only
 // edit policy, so all steps read the same item and no rollback touches content.
 func (s *Service) ProcessContent(ctx context.Context, event string, c *content.Object, origin PipelineOrigin) (*ProcessedContent, *fault.Error) {
-	w := &ProcessedContent{Content: c, Item: DescribePipelineItem(s.instance.Next(), c, origin)}
+	w := &ProcessedContent{Content: c, Item: plugins.DescribePipelineItem(s.instance.Next(), c, origin)}
 	processing := plugins.NewProcessing(!s.noPersistDefault)
 	for p := range s.plugins.Chain.Processors(event) {
 		if ctx.Err() != nil {

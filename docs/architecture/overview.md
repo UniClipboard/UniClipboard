@@ -67,7 +67,8 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 
 | 路径 | 职责 |
 |---|---|
-| `engine/engine.go`、`types.go`、`options.go` | SDK 入口、设置与校验 |
+| `engine/engine.go`、`types.go`、`options.go` | 公开 SDK 入口、类型转换与各领域服务直接装配 |
+| `engine/internal/`（`runtime`、`events`、`policy`、`operations`、`content`、`observability`、`plugins`、`history`、`devices`、`delivery`、`submission`、`clipboard`、`receive`、`transport/{lan,relay}`、`fault`、`ids`） | 单向无环的 Engine 内部单所有者领域模块（由 `tools/enginecheck` 守卫） |
 | `engine/boundary_test.go` | 公开 Engine 的传递依赖边界测试 |
 | `internal/store/`、`identity/`、`wire/`、`clip/` | SQLite、设备身份、线协议与内容模型 |
 | `internal/session/`、`tcnet/`、`rendezvous/`、`plugins/tailcat/` | 内置 tailcat 后端的会话、传输、配对码与装配 |

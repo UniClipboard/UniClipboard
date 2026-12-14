@@ -1,6 +1,6 @@
 ---
 paths:
-  - engine/directory.go
+  - engine/internal/content/directory.go
   - internal/directory
   - internal/localcontent/directory.go
   - app/desktop/internal/trayicon
@@ -53,16 +53,16 @@ paths:
   - app/service/cmd/unicd/clipboard_desktop.go
   - app/service/cmd/unicd/update.go
   - engine/history.go
-  - engine/history_cleanup.go
-  - engine/file_cache.go
-  - engine/restore.go
+  - engine/internal/history/cleanup_service.go
+  - engine/internal/content/file_cache.go
+  - engine/internal/clipboard/restore_service.go
   - engine/content.go
-  - engine/content_types.go
+  - engine/internal/content/types.go
   - engine/options.go
   - engine/types.go
-  - engine/state.go
-  - engine/peerproc.go
-  - engine/receive.go
+  - engine/internal/policy/service.go
+  - engine/internal/delivery/peer_backend.go
+  - engine/internal/receive/service.go
   - internal/store/file_cache.go
 ---
 # Desktop configuration and received files

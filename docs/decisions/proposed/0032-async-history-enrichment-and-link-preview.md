@@ -15,7 +15,7 @@
 
 对照现有架构，当前 3 种普通插件能力均无法承载这类需求：
 
-- **`processor`**（见 [engine/pipeline.go](../../../engine/pipeline.go)）：同步阻塞在 `commit` 与 `sync` 之前，硬限制 200 ms 超时，且 `plugin.Item` 不提供二进制流读取，只允许修改标签/过期/持久化/同步策略；网络抓取或模型推理绝对不能放进同步捕获路径。
+- **`processor`**（见 [engine/internal/submission/pipeline.go](../../../engine/internal/submission/pipeline.go)）：同步阻塞在 `commit` 与 `sync` 之前，硬限制 200 ms 超时，且 `plugin.Item` 不提供二进制流读取，只允许修改标签/过期/持久化/同步策略；网络抓取或模型推理绝对不能放进同步捕获路径。
 - **`observer`**（见 [plugin/plugin.go](../../../plugin/plugin.go)）：仅接收无正文的 `ItemID` 只读通知，无法读取内容，也不能回写任何派生元数据或搜索文档。
 - **`action`**（见 [Action 契约](../../contracts/clipboard-action-contract.md)）：由用户显式触发，且强语义为“创建一条新的 `origin=action` 文本历史记录”，而非为既有历史条目补充只读派生元数据、搜索索引与预览叠加层。
 

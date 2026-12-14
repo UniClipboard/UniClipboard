@@ -50,7 +50,7 @@ func privateDir(path string) error {
 	}
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil)
 }
-func lock(path string) (func(), error) {
+func lock(path string) (*roleLock, error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err
@@ -68,13 +68,13 @@ func lock(path string) (func(), error) {
 		}
 		return nil, err
 	}
-	return func() { _ = windows.UnlockFileEx(handle, 0, 1, 0, overlapped); _ = windows.CloseHandle(handle) }, nil
+	return &roleLock{release: func() { _ = windows.UnlockFileEx(handle, 0, 1, 0, overlapped); _ = windows.CloseHandle(handle) }}, nil
 }
 func endpoint(root string, role Role) string {
 	sum := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(root))))
 	return `\\.\pipe\unic-desktop-` + hex.EncodeToString(sum[:16]) + "-" + string(role)
 }
-func listen(root string, role Role) (net.Listener, error) {
+func listen(root string, role Role, _ *roleLock) (net.Listener, error) {
 	sid, err := userSID()
 	if err != nil {
 		return nil, err

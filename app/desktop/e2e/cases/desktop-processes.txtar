@@ -3,6 +3,7 @@
 # Purpose: Normal runtime retains tray and service after GUI close and independently recreates GUI and quick-panel processes.
 # Steps:
 #   Start normal mode with explicit background intent and an initial clipboard baseline. Verify that neither the GUI nor Quick Panel starts.
+#   On Unix, unlink the live Helper socket after GUI close and issue one manual launch. Verify GUI visibility and the original Helper and service identities.
 #   Change the isolated clipboard twice, open and close Quick Panel, wait for its idle exit, and open it again.
 #   Reject a GUI quit, retry the GUI-only restart, and request a full restart after saving a plugin change.
 # Expected:

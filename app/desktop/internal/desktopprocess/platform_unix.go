@@ -20,27 +20,26 @@ import (
 
 func samePath(a, b string) bool { return a == b }
 func privateDir(path string) error {
-	if err := os.Mkdir(path, 0700); err != nil && !errors.Is(err, os.ErrExist) {
+	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	stat, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !stat.IsDir() || stat.Mode()&os.ModeSymlink != 0 || stat.Mode().Perm()&0077 != 0 {
-		return errors.New("desktop runtime directory must be private and not a symlink")
-	}
+	return checkPrivateDir(path)
+}
+func checkPrivateDir(path string) error {
 	var native unix.Stat_t
 	if err := unix.Lstat(path, &native); err != nil {
 		return err
+	}
+	if native.Mode&unix.S_IFMT != unix.S_IFDIR || native.Mode&0o077 != 0 {
+		return errors.New("desktop runtime directory must be private and not a symlink")
 	}
 	if native.Uid != uint32(os.Geteuid()) {
 		return errors.New("desktop runtime directory belongs to another user")
 	}
 	return nil
 }
-func lock(path string) (func(), error) {
-	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0600)
+func lock(path string) (*roleLock, error) {
+	fd, err := unix.Open(path, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -51,45 +50,63 @@ func lock(path string) (func(), error) {
 		}
 		return nil, err
 	}
-	return func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = unix.Close(fd) }, nil
+	release := func() { _ = unix.Flock(fd, unix.LOCK_UN); _ = unix.Close(fd) }
+	var locked unix.Stat_t
+	if err := unix.Fstat(fd, &locked); err != nil {
+		release()
+		return nil, err
+	}
+	return &roleLock{release: release, check: func() error {
+		var now unix.Stat_t
+		if err := unix.Lstat(path, &now); err != nil {
+			return err
+		}
+		if now.Dev != locked.Dev || now.Ino != locked.Ino {
+			return errLockLost
+		}
+		return nil
+	}}, nil
 }
+
 func endpoint(root string, role Role) string {
-	// Keep AF_UNIX paths within the macOS 104-byte limit, including long profiles.
+	path := filepath.Join(root, string(role)+".sock")
+	if len(path) < len(unix.RawSockaddrUnix{}.Path) {
+		return path
+	}
+	return hashedEndpoint(root, role)
+}
+
+func hashedEndpoint(root string, role Role) string {
 	sum := sha256.Sum256([]byte(root))
-	return filepath.Join("/tmp", fmt.Sprintf("unic-desktop-%d", os.Getuid()), hex.EncodeToString(sum[:16])+"-"+string(role)+".sock")
+	return fmt.Sprintf("/tmp/unic-desktop-%d/%s-%s.sock", os.Getuid(), hex.EncodeToString(sum[:16]), role)
 }
-func listen(root string, role Role) (net.Listener, error) {
-	path := endpoint(root, role)
-	if err := privateDir(filepath.Dir(path)); err != nil {
-		return nil, err
-	}
-	if conn, err := net.Dial("unix", path); err == nil {
-		_ = conn.Close()
-		return nil, errors.New("unrecognized live desktop role listener")
-	}
-	if stat, err := os.Lstat(path); err == nil {
-		if stat.Mode()&os.ModeSocket == 0 {
-			return nil, errors.New("desktop role endpoint is not a socket")
-		}
-		if err := os.Remove(path); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	ln, err := net.Listen("unix", path)
-	if err != nil {
-		return nil, fmt.Errorf("listen desktop role: %w", err)
-	}
-	if err := os.Chmod(path, 0600); err != nil {
-		_ = ln.Close()
-		return nil, err
-	}
-	return ln, nil
-}
-func dial(ctx context.Context, root string, role Role) (net.Conn, error) {
+func dialSocket(ctx context.Context, path string) (net.Conn, error) {
 	var d net.Dialer
-	return d.DialContext(ctx, "unix", endpoint(root, role))
+	if err := checkPrivateDir(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSocket == 0 {
+		return nil, errors.New("invalid desktop role endpoint")
+	}
+	return d.DialContext(ctx, "unix", path)
+}
+
+func dial(ctx context.Context, root string, role Role) (net.Conn, error) {
+	path := endpoint(root, role)
+	conn, err := dialSocket(ctx, path)
+	// A released build may still own the profile lock at the old address.
+	if !errors.Is(err, unix.ENOENT) && !errors.Is(err, unix.ECONNREFUSED) {
+		return conn, err
+	}
+	old := hashedEndpoint(root, role)
+	if path == old {
+		return nil, err
+	}
+	return dialSocket(ctx, old)
 }
 
 func configureRoleProcess(cmd *exec.Cmd) { servicelaunch.ConfigureProcess(cmd) }

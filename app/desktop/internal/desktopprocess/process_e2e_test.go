@@ -18,6 +18,8 @@ func TestRoleProcesses(t *testing.T) {
 	if os.Getenv("UNIC_ROLE_E2E") != "1" {
 		t.Skip("real OS processes: UNIC_ROLE_E2E=1")
 	}
+	// Exclude the race runtime's exit sleep from client latency measurements.
+	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "role")
 	if runtime.GOOS == "windows" {
@@ -70,7 +72,7 @@ func TestRoleProcesses(t *testing.T) {
 	panel := launch("quick-panel")
 	receipt := map[string]any{"native_ui": false, "processes": []any{wait("helper"), wait("gui"), wait("quick-panel")}}
 	sources := map[string]string{}
-	for _, path := range []string{"process.go", "process_e2e_test.go", "testdata/role.go", "FAILURES.md"} {
+	for _, path := range []string{"process.go", "platform_unix.go", "listener_unix.go", "recovery_e2e_test.go", "process_e2e_test.go", "testdata/role.go", "FAILURES.md"} {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
@@ -91,6 +93,7 @@ func TestRoleProcesses(t *testing.T) {
 		}
 		t.Log(string(raw))
 	}()
+	checkRecovery(t, profile, tray.Process.Pid, call, receipt)
 	retiring, err := call("gui", "classify-retiring")
 	if err != nil {
 		t.Fatal(err)

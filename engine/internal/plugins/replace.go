@@ -77,13 +77,11 @@ func (m *Manager[B, P]) StartExternalPlugin(ctx context.Context, in InstanceSpec
 	}
 	inUse := m.activate(&next)
 	hasBackend := !m.host.IsZero(inUse.Backend)
-	if hasBackend && m.host.SetBackendPolicyLocked != nil {
+	if hasBackend {
 		m.host.SetBackendPolicyLocked(next.ID, policy)
 	}
 	m.publishLocked(append(slices.Clip(m.reg.Ordered), inUse))
-	if m.host.OnMembershipChangedLocked != nil {
-		m.host.OnMembershipChangedLocked(hasBackend)
-	}
+	m.host.OnMembershipChangedLocked(hasBackend)
 	return nil
 }
 
@@ -118,14 +116,12 @@ func (m *Manager[B, P]) StopExternalPlugin(ctx context.Context, id ids.Plugin, c
 	old.Close(context.WithoutCancel(ctx), m.host.PrepareClose)
 	hasBackend := !m.host.IsZero(old.Backend)
 	m.rt.Lock()
-	if hasBackend && m.host.DeleteBackendPolicyLocked != nil {
+	if hasBackend {
 		m.host.DeleteBackendPolicyLocked(id)
 	}
 	i := slices.Index(current, old)
 	m.publishLocked(slices.Delete(slices.Clone(current), i, i+1))
-	if m.host.OnMembershipChangedLocked != nil {
-		m.host.OnMembershipChangedLocked(hasBackend)
-	}
+	m.host.OnMembershipChangedLocked(hasBackend)
 	m.rt.Unlock()
 	if old.Dir != nil {
 		_ = old.Dir.Release()
@@ -138,43 +134,77 @@ type externalChange[B any] struct {
 	next Launch[B]
 }
 
+func (m *Manager[B, P]) prepareOneReplacement(active Slots[B], in InstanceSpec, implID string, seen map[ids.Plugin]bool) (externalChange[B], *store.BackendInstance, *fault.Error) {
+	if !in.CanStartLive() || in.Process.Dir != "" {
+		return externalChange[B]{}, nil, fault.New(fault.Unsupported, "this plugin cannot be updated live")
+	}
+	next := Describe[B](in)
+	if seen[next.ID] || next.spec.ID != implID {
+		return externalChange[B]{}, nil, fault.New(fault.InvalidArgument, "replacements must name distinct instances of one implementation")
+	}
+	seen[next.ID] = true
+	old := active.Find(next.ID)
+	process := old.LiveProcess()
+	if process == nil || process.Spec().ID != next.spec.ID || process.Spec().ExternalChannels != next.spec.ExternalChannels {
+		return externalChange[B]{}, nil, fault.New(fault.Conflict, "the running plugin cannot be replaced by this version")
+	}
+	spec, _, _ := process.ReplacementSource()
+	next.openProcess(spec.Dir)
+	if err := next.validate(); err != nil {
+		return externalChange[B]{}, nil, err
+	}
+	change := externalChange[B]{old: old, next: next}
+	if !next.spec.ExternalChannels {
+		return change, nil, nil
+	}
+	if m.host.IsZero(old.Backend) {
+		return externalChange[B]{}, nil, fault.New(fault.Conflict, "the running external backend is missing")
+	}
+	binding, err := BackendInstanceBinding(string(next.ID), next.spec.ID, in.Config)
+	if err != nil {
+		return externalChange[B]{}, nil, err
+	}
+	return change, &binding, nil
+}
+
 func (m *Manager[B, P]) prepareExternalReplacements(active Slots[B], instances []InstanceSpec) ([]externalChange[B], []store.BackendInstance, *fault.Error) {
 	changes := make([]externalChange[B], 0, len(instances))
 	seen := make(map[ids.Plugin]bool, len(instances))
 	var bindings []store.BackendInstance
+	implID := ""
+	if instances[0].Process != nil {
+		implID = instances[0].Process.Spec.ID
+	}
 	for _, in := range instances {
-		if !in.CanStartLive() || in.Process.Dir != "" {
-			return nil, nil, fault.New(fault.Unsupported, "this plugin cannot be updated live")
-		}
-		next := Describe[B](in)
-		if seen[next.ID] || next.spec.ID != instances[0].Process.Spec.ID {
-			return nil, nil, fault.New(fault.InvalidArgument, "replacements must name distinct instances of one implementation")
-		}
-		seen[next.ID] = true
-		old := active.Find(next.ID)
-		process := old.LiveProcess()
-		if process == nil || process.Spec().ID != next.spec.ID || process.Spec().ExternalChannels != next.spec.ExternalChannels {
-			return nil, nil, fault.New(fault.Conflict, "the running plugin cannot be replaced by this version")
-		}
-		spec, _, _ := process.ReplacementSource()
-		next.openProcess(spec.Dir)
-		if err := next.validate(); err != nil {
+		change, binding, err := m.prepareOneReplacement(active, in, implID, seen)
+		if err != nil {
 			return nil, nil, err
 		}
-		change := externalChange[B]{old: old, next: next}
-		if next.spec.ExternalChannels {
-			if m.host.IsZero(old.Backend) {
-				return nil, nil, fault.New(fault.Conflict, "the running external backend is missing")
-			}
-			binding, err := BackendInstanceBinding(string(next.ID), next.spec.ID, in.Config)
-			if err != nil {
-				return nil, nil, err
-			}
-			bindings = append(bindings, binding)
+		if binding != nil {
+			bindings = append(bindings, *binding)
 		}
 		changes = append(changes, change)
 	}
 	return changes, bindings, nil
+}
+
+func (m *Manager[B, P]) rollbackExternalReplacements(ctx context.Context, changes []externalChange[B], started int) error {
+	for _, c := range slices.Backward(changes[:started]) {
+		_ = c.next.Plugin.Close(ctx)
+	}
+	if !m.restoreExternalPlugins(ctx, changes) {
+		return fault.New(fault.Unavailable, "plugin update failed and the previous process could not restart")
+	}
+	return nil
+}
+
+func verifyReplacementsRunning[B any](changes []externalChange[B]) *fault.Error {
+	for i := range changes {
+		if changes[i].next.Plugin.(interface{ RuntimeStatus() string }).RuntimeStatus() != "running" {
+			return fault.New(fault.Unavailable, "the replacement plugin stopped during startup")
+		}
+	}
+	return nil
 }
 
 // ReplaceExternalPlugins replaces active instances of one external implementation atomically.
@@ -205,14 +235,10 @@ func (m *Manager[B, P]) ReplaceExternalPlugins(ctx context.Context, instances []
 	}
 	started := 0
 	defer func() {
-		if failure == nil {
-			return
-		}
-		for _, c := range slices.Backward(changes[:started]) {
-			_ = c.next.Plugin.Close(restoreCtx)
-		}
-		if !m.restoreExternalPlugins(restoreCtx, changes) {
-			failure = fault.New(fault.Unavailable, "plugin update failed and the previous process could not restart")
+		if failure != nil {
+			if rbErr := m.rollbackExternalReplacements(restoreCtx, changes, started); rbErr != nil {
+				failure = rbErr
+			}
 		}
 	}()
 	for i := range changes {
@@ -224,10 +250,8 @@ func (m *Manager[B, P]) ReplaceExternalPlugins(ctx context.Context, instances []
 	if err := ctx.Err(); err != nil {
 		return fault.Context(err)
 	}
-	for i := range changes {
-		if changes[i].next.Plugin.(interface{ RuntimeStatus() string }).RuntimeStatus() != "running" {
-			return fault.New(fault.Unavailable, "the replacement plugin stopped during startup")
-		}
+	if err := verifyReplacementsRunning(changes); err != nil {
+		return err
 	}
 	if err := commit(); err != nil {
 		return err
@@ -243,7 +267,7 @@ func (m *Manager[B, P]) restoreExternalPlugins(ctx context.Context, changes []ex
 	recovered := changes[:0]
 	for _, c := range changes {
 		spec, opts, cfg := c.old.Plugin.(ExternalProcess).ReplacementSource()
-		imgAsImg := m.host.ImageFilesAsImages != nil && m.host.ImageFilesAsImages(c.old.Backend)
+		imgAsImg := m.host.ImageFilesAsImages(c.old.Backend)
 		c.next = Describe[B](InstanceSpec{
 			ID: c.next.ID, Plugin: pluginproc.New(spec, opts), Config: cfg, Events: spec.Events,
 			ImageFilesAsImages: imgAsImg,
@@ -272,7 +296,5 @@ func (m *Manager[B, P]) publishExternalReplacements(changes []externalChange[B])
 		list[slices.Index(list, c.old)] = m.activate(&c.next)
 	}
 	m.publishLocked(list)
-	if m.host.OnReplacementPublishedLocked != nil {
-		m.host.OnReplacementPublishedLocked()
-	}
+	m.host.OnReplacementPublishedLocked()
 }

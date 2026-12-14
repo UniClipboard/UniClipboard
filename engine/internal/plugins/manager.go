@@ -17,6 +17,10 @@ import (
 
 const builtinTailcatID = "builtin.tailcat"
 
+var validOnErrorPolicies = map[string]bool{
+	"": true, "continue": true, "block_sync": true,
+}
+
 // Launch holds one validated plugin instance ready to be initialized and started.
 type Launch[B any] struct {
 	InstanceSpec
@@ -221,7 +225,7 @@ func (m *Manager[B, P]) CloseAll(ctx context.Context) {
 func (m *Manager[B, P]) activate(in *Launch[B]) *Slot[B] {
 	slot := m.reg.Activate(in.ID, in.Plugin, in.spec, in.Events, in.OnError == "block_sync", in.actions, in.dir, in.backend)
 	in.dir = nil
-	if m.host.SetPreparing != nil && in.hasBack {
+	if in.hasBack {
 		m.host.SetPreparing(slot.Backend, false)
 	}
 	return slot
@@ -240,9 +244,31 @@ func (m *Manager[B, P]) publishLocked(list Slots[B]) {
 		}
 	}
 	m.reg.Ordered, m.reg.Index = list, index
-	if m.host.SetBackendsLocked != nil {
-		m.host.SetBackendsLocked(backends)
+	m.host.SetBackendsLocked(backends)
+}
+
+func (m *Manager[B, P]) loadOne(ctx context.Context, in *Launch[B], seen map[ids.Plugin]bool, backends *int) (unsupported bool, err *fault.Error) {
+	if err := m.preparePlugin(in); err != nil {
+		return false, err
 	}
+	if seen[in.ID] {
+		return false, InvalidPlugin(in.spec.ID, "listed twice")
+	}
+	seen[in.ID] = true
+	if in.Disabled {
+		return false, nil
+	}
+	if in.spec.TransportKind != "" {
+		*backends++
+		if err := m.prepareBackend(in, *backends); err != nil {
+			return err.Code == fault.Unsupported, err
+		}
+	}
+	if err := m.startPlugin(ctx, in, false); err != nil {
+		return false, err
+	}
+	m.reg.Ordered = append(m.reg.Ordered, m.activate(in))
+	return false, nil
 }
 
 // Load validates, initializes, starts, and activates all configured startup plugins.
@@ -255,40 +281,21 @@ func (m *Manager[B, P]) Load(ctx context.Context, list []Launch[B]) *fault.Error
 	seen := make(map[ids.Plugin]bool, len(list))
 	backends, unsupported := 0, false
 	for i := range list {
-		in := &list[i]
-		if err := m.preparePlugin(in); err != nil {
-			return err
-		}
-		if seen[in.ID] {
-			return InvalidPlugin(in.spec.ID, "listed twice")
-		}
-		seen[in.ID] = true
-		if in.Disabled {
+		unsup, err := m.loadOne(ctx, &list[i], seen, &backends)
+		if unsup {
+			unsupported = true
 			continue
 		}
-		if in.spec.TransportKind != "" {
-			backends++
-			if err := m.prepareBackend(in, backends); err != nil {
-				if err.Code != fault.Unsupported {
-					return err
-				}
-				unsupported = true
-				continue
-			}
-		}
-		if err := m.startPlugin(ctx, in, false); err != nil {
+		if err != nil {
 			return err
 		}
-		m.reg.Ordered = append(m.reg.Ordered, m.activate(in))
 	}
 	if unsupported {
 		return fault.New(fault.Unsupported, "sync backend plugins are not supported yet")
 	}
-	if m.host.RegisterPeerBackend != nil {
-		for _, in := range m.reg.Ordered {
-			if !m.host.IsZero(in.Backend) {
-				m.host.RegisterPeerBackend(in.Backend)
-			}
+	for _, in := range m.reg.Ordered {
+		if !m.host.IsZero(in.Backend) {
+			m.host.RegisterPeerBackend(in.Backend)
 		}
 	}
 	m.publishLocked(m.reg.Ordered)
@@ -323,9 +330,7 @@ func (m *Manager[B, P]) preparePlugin(in *Launch[B]) *fault.Error {
 	if in.Plugin == nil {
 		return fault.New(fault.InvalidArgument, "nil plugin")
 	}
-	switch in.OnError {
-	case "", "continue", "block_sync":
-	default:
+	if !validOnErrorPolicies[in.OnError] {
 		return fault.New(fault.InvalidArgument, "unknown on_error policy")
 	}
 	if err := in.validate(); err != nil {

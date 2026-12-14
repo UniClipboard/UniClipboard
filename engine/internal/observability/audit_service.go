@@ -150,6 +150,12 @@ func (s *Service) RecordCommit(traceID string, historyID ids.History, persist bo
 	}
 }
 
+var syncSkipDefaultReasons = map[operations.SyncDisposition]string{
+	operations.SyncDisabled:  audit.ReasonSyncDisabled,
+	operations.SyncNoTargets: audit.ReasonNoTargets,
+	operations.SyncNoBackend: audit.ReasonNoBackend,
+}
+
 // RecordSyncSkipped records a skipped/blocked/failed sync disposition.
 func (s *Service) RecordSyncSkipped(traceID, attemptID, trigger string, disp operations.SyncDisposition, syncErr *fault.Error, reason string) {
 	rec := s.Recorder()
@@ -165,11 +171,6 @@ func (s *Service) RecordSyncSkipped(traceID, attemptID, trigger string, disp ope
 		if reason != "" && reason != audit.ReasonAutoSyncDisabled {
 			status = audit.StepBlocked
 		}
-		reason = cmp.Or(reason, audit.ReasonSyncDisabled)
-	case operations.SyncNoTargets:
-		reason = cmp.Or(reason, audit.ReasonNoTargets)
-	case operations.SyncNoBackend:
-		reason = cmp.Or(reason, audit.ReasonNoBackend)
 	case operations.SyncPolicyFilter:
 		if reason == audit.ReasonLargeFileAutoSyncBlocked {
 			status = audit.StepBlocked
@@ -177,7 +178,7 @@ func (s *Service) RecordSyncSkipped(traceID, attemptID, trigger string, disp ope
 	}
 	Skip(rec, traceID, audit.AttemptRecord{
 		AttemptID: attemptID, Trigger: trigger,
-		Disposition: string(disp), ReasonCode: cmp.Or(reason, audit.ReasonPolicyBlocked),
+		Disposition: string(disp), ReasonCode: cmp.Or(reason, syncSkipDefaultReasons[disp], audit.ReasonPolicyBlocked),
 	}, status)
 }
 

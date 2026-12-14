@@ -11,6 +11,15 @@ import (
 	"github.com/uniclipboard/unic/internal/procmetrics"
 )
 
+func normalizeSampleMemory(sample *audit.PerfSample, basis string) {
+	for i := range sample.Entries {
+		e := &sample.Entries[i]
+		if e.MemorySupported && (basis == "" || e.MemoryBasis != basis) {
+			e.MemorySupported, e.MemoryBytes = false, 0
+		}
+	}
+}
+
 // Stored windows use recorded wall time. The chart uses a padded scan and
 // projects the current run onto its monotonic axis. Both consume one page
 // stream, before the recorder reuses the entries for the next sample.
@@ -39,12 +48,7 @@ func (p *PerfTracker) readHistory(ctx context.Context, w *perfWindows, h *perfHi
 	}
 	basis := procmetrics.PerformanceMemoryBasis()
 	visit := func(sample audit.PerfSample) error {
-		for i := range sample.Entries {
-			e := &sample.Entries[i]
-			if e.MemorySupported && (basis == "" || e.MemoryBasis != basis) {
-				e.MemorySupported, e.MemoryBytes = false, 0
-			}
-		}
+		normalizeSampleMemory(&sample, basis)
 		if w.byID != nil {
 			w.accept(sample)
 		}

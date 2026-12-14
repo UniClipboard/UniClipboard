@@ -1,6 +1,7 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -83,18 +84,18 @@ func IsolatePanic() { _ = recover() }
 // NoopTraceEnd is a no-op span finish callback.
 func NoopTraceEnd(TraceSpanFinish) {}
 
+var productSources = map[string]string{
+	"local_system":  "local",
+	"explicit":      "local",
+	"remote_device": "remote",
+	"external":      "external",
+	"action":        "action",
+	"migration":     "migration",
+}
+
 // ProductSource reduces a stored origin without retaining device identity.
 func ProductSource(origin string) string {
-	switch origin {
-	case "local_system", "explicit":
-		return "local"
-	case "remote_device":
-		return "remote"
-	case "external", "action", "migration":
-		return origin
-	default:
-		return "unknown"
-	}
+	return cmp.Or(productSources[origin], "unknown")
 }
 
 func DiagnosticBackendFor(id string, isTailcat bool) DiagnosticBackend {
@@ -134,6 +135,17 @@ func ReceiveFailureOutcome(err error) (DiagnosticResult, fault.Code) {
 	return FailureOutcome(ReceiveFailureCode(err), true)
 }
 
+var rpcFaultCodes = map[string]fault.Code{
+	rpc.CodeCancelled:       fault.Cancelled,
+	rpc.CodeTimeout:         fault.Timeout,
+	rpc.CodeInvalidArgument: fault.InvalidArgument,
+	rpc.CodeInvalidState:    fault.InvalidState,
+	rpc.CodeLimitExceeded:   fault.LimitExceeded,
+	rpc.CodeExhausted:       fault.ResourceExhausted,
+	rpc.CodePermission:      fault.PermissionDenied,
+	rpc.CodeInternal:        fault.Internal,
+}
+
 func ReceiveFailureCode(err error) fault.Code {
 	if ee, ok := errors.AsType[*fault.Error](err); ok && ee != nil {
 		return ee.Code
@@ -148,34 +160,25 @@ func ReceiveFailureCode(err error) fault.Code {
 		return fault.Timeout
 	}
 	if re, ok := errors.AsType[*rpc.Error](err); ok && re != nil {
-		switch re.Code {
-		case rpc.CodeCancelled, rpc.CodeTimeout, rpc.CodeInvalidArgument, rpc.CodeInvalidState,
-			rpc.CodeLimitExceeded, rpc.CodeExhausted, rpc.CodePermission, rpc.CodeInternal:
-			return fault.Code(re.Code)
-		}
+		return cmp.Or(rpcFaultCodes[re.Code], fault.Unavailable)
 	}
 	return fault.Unavailable
 }
 
+var codeToReason = map[fault.Code]string{
+	fault.SyncDisabled:   audit.ReasonSyncDisabled,
+	fault.NoTargets:      audit.ReasonNoTargets,
+	fault.LimitExceeded:  audit.ReasonSizeLimit,
+	fault.Timeout:        audit.ReasonTimeout,
+	fault.Cancelled:      audit.ReasonCancelled,
+	fault.SourceChanged:  audit.ReasonSourceChanged,
+	fault.Unavailable:    audit.ReasonTransportError,
+	fault.Suspended:      audit.ReasonTransportError,
+	fault.LANUnreachable: audit.ReasonTransportError,
+}
+
 func MapCodeToReason(code fault.Code) string {
-	switch code {
-	case fault.SyncDisabled:
-		return audit.ReasonSyncDisabled
-	case fault.NoTargets:
-		return audit.ReasonNoTargets
-	case fault.LimitExceeded:
-		return audit.ReasonSizeLimit
-	case fault.Timeout:
-		return audit.ReasonTimeout
-	case fault.Cancelled:
-		return audit.ReasonCancelled
-	case fault.SourceChanged:
-		return audit.ReasonSourceChanged
-	case fault.Unavailable, fault.Suspended, fault.LANUnreachable:
-		return audit.ReasonTransportError
-	default:
-		return audit.ReasonUnknown
-	}
+	return cmp.Or(codeToReason[code], audit.ReasonUnknown)
 }
 
 func FailureReason(failure *fault.Error) string {
@@ -185,17 +188,16 @@ func FailureReason(failure *fault.Error) string {
 	return MapCodeToReason(failure.Code)
 }
 
+var applyCodeReasons = map[fault.Code]string{
+	fault.Conflict:         audit.ReasonClipboardConflict,
+	fault.PermissionDenied: audit.ReasonClipboardPermission,
+}
+
 func ApplyReason(code fault.Code) string {
-	switch code {
-	case "":
+	if code == "" {
 		return ""
-	case fault.Conflict:
-		return audit.ReasonClipboardConflict
-	case fault.PermissionDenied:
-		return audit.ReasonClipboardPermission
-	default:
-		return MapCodeToReason(code)
 	}
+	return cmp.Or(applyCodeReasons[code], MapCodeToReason(code))
 }
 
 // PeerSendLog emits bounded structured peer-send stage timings.

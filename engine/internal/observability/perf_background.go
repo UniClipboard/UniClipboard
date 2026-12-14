@@ -71,6 +71,36 @@ func (b *perfBackground) add(e audit.PerfEntry, name string, demand bool) {
 	r.usage.record(e)
 }
 
+var (
+	perfDemandRoles   = map[string]bool{perfCue: true, perfStack: true}
+	perfResidentRoles = map[string]bool{perfService: true, perfHelper: true, perfPanel: true}
+)
+
+func (b *perfBackground) recordEntry(e audit.PerfEntry, frameKind string, summary *perfBackground, live bool, tick *perfUsage, residents *int) {
+	demand := perfDemandRoles[e.ID]
+	if !e.Running || (demand || live) && !e.Sampled {
+		return
+	}
+	if !demand {
+		if frameKind != "tick" || !perfResidentRoles[e.ID] {
+			return
+		}
+		*residents++
+		tick.record(e)
+	}
+	if !e.CPUValid && !e.MemorySupported {
+		return
+	}
+	name := e.ID
+	if live {
+		name = strings.TrimPrefix(name, "system.")
+	}
+	b.add(e, name, demand)
+	if summary != nil {
+		summary.add(e, name, demand)
+	}
+}
+
 // Classify each reading once for the session and the optional range summary.
 // Live ticks use the registered panel PID. History has only the recorded PID.
 func (b *perfBackground) record(frame audit.PerfSample, summary *perfBackground, live, panel bool) bool {
@@ -80,28 +110,7 @@ func (b *perfBackground) record(frame audit.PerfSample, summary *perfBackground,
 		if !live && e.ID == perfPanel && e.PID > 0 {
 			panel = true
 		}
-		demand := e.ID == perfCue || e.ID == perfStack
-		if !e.Running || (demand || live) && !e.Sampled {
-			continue
-		}
-		if !demand {
-			if frame.Kind != "tick" || (e.ID != perfService && e.ID != perfHelper && e.ID != perfPanel) {
-				continue
-			}
-			residents++
-			tick.record(e)
-		}
-		if !e.CPUValid && !e.MemorySupported {
-			continue
-		}
-		name := e.ID
-		if live {
-			name = strings.TrimPrefix(name, "system.")
-		}
-		b.add(e, name, demand)
-		if summary != nil {
-			summary.add(e, name, demand)
-		}
+		b.recordEntry(e, frame.Kind, summary, live, &tick, &residents)
 	}
 	// Keep a partial live reading in the sample count, but never report
 	// incomplete resident memory as a valid total.

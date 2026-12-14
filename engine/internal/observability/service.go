@@ -1,6 +1,7 @@
 package observability
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -81,8 +82,12 @@ func Open(cfg Config) (*Service, error) {
 		productEvents:  cfg.ProductEvents,
 		tracer:         cfg.Tracer,
 		onAuditChanged: cfg.OnAuditChanged,
+		activity:       make(map[string]pluginExecStat),
 		probePID:       procmetrics.ReadPIDPerformanceSnapshot,
 		stopCh:         make(chan struct{}),
+	}
+	if s.onAuditChanged == nil {
+		s.onAuditChanged = func() {}
 	}
 	s.perf = NewPerfTracker(s.activitySnapshot)
 	if cfg.Audit == nil || !cfg.Audit.Disabled {
@@ -108,16 +113,13 @@ func Open(cfg Config) (*Service, error) {
 }
 
 func (s *Service) notifyAuditChanged() {
-	if s.onAuditChanged != nil && s.changeWindow.Due(time.Now()) {
+	if s.changeWindow.Due(time.Now()) {
 		s.onAuditChanged()
 	}
 }
 
 // Start begins periodic performance sampling against the live plugin snapshot callback.
 func (s *Service) Start(runID string, snapshot func() map[string]plugin.Plugin) {
-	if s == nil {
-		return
-	}
 	s.probeMu.Lock()
 	s.snapshotPlugins = snapshot
 	s.probeMu.Unlock()
@@ -139,9 +141,6 @@ func (s *Service) Start(runID string, snapshot func() map[string]plugin.Plugin) 
 
 // Stop stops background sampling and seals live performance readings.
 func (s *Service) Stop() {
-	if s == nil {
-		return
-	}
 	s.stopOnce.Do(func() {
 		close(s.stopCh)
 		s.wg.Wait()
@@ -151,9 +150,6 @@ func (s *Service) Stop() {
 
 // Close stops performance sampling and closes the audit recorder.
 func (s *Service) Close() error {
-	if s == nil {
-		return nil
-	}
 	s.Stop()
 	if s.recorder != nil {
 		return s.recorder.Close()
@@ -169,18 +165,13 @@ func (s *Service) Recorder() *audit.Recorder {
 }
 
 func (s *Service) Generation() int64 {
-	if s == nil || s.recorder == nil {
-		return 0
+	if rec := s.Recorder(); rec != nil {
+		return rec.Generation()
 	}
-	return s.recorder.Generation()
+	return 0
 }
 
-func (s *Service) Perf() *PerfTracker {
-	if s == nil {
-		return nil
-	}
-	return s.perf
-}
+func (s *Service) Perf() *PerfTracker { return s.perf }
 
 func (s *Service) Logger() *slog.Logger {
 	if s == nil {
@@ -190,16 +181,13 @@ func (s *Service) Logger() *slog.Logger {
 }
 
 func (s *Service) SetPluginSnapshot(fn func() map[string]plugin.Plugin) {
-	if s == nil {
-		return
-	}
 	s.probeMu.Lock()
 	s.snapshotPlugins = fn
 	s.probeMu.Unlock()
 }
 
 func (s *Service) SetProbePID(fn func(int) procmetrics.Snapshot) {
-	if s == nil || fn == nil {
+	if fn == nil {
 		return
 	}
 	s.probeMu.Lock()
@@ -225,9 +213,6 @@ func (s *Service) pluginsSnapshot() map[string]plugin.Plugin {
 }
 
 func (s *Service) SampleNow(now time.Time, tick bool) {
-	if s == nil || s.perf == nil {
-		return
-	}
 	SamplePerf(s.perf, s.pluginsSnapshot(), s.probeFunc(), now, tick)
 }
 
@@ -237,9 +222,6 @@ func (s *Service) RecordPluginExec(id string, elapsed time.Duration) {
 	}
 	s.activityMu.Lock()
 	defer s.activityMu.Unlock()
-	if s.activity == nil {
-		s.activity = make(map[string]pluginExecStat)
-	}
 	v := s.activity[id]
 	v.calls++
 	v.elapsed += max(0, elapsed)
@@ -255,17 +237,17 @@ func (s *Service) activitySnapshot(id string) (uint64, time.Duration) {
 
 // RegisterHostProcess registers or removes a Desktop role PID.
 func (s *Service) RegisterHostProcess(role string, pid int) bool {
-	return s != nil && s.perf != nil && s.perf.SetHost(role, pid, 0, s.probeFunc())
+	return s.perf.SetHost(role, pid, 0, s.probeFunc())
 }
 
 // UnregisterHostProcess captures a final sample before removing a Desktop role PID.
 func (s *Service) UnregisterHostProcess(role string, expectedPID int) bool {
-	return s != nil && s.perf != nil && s.perf.SetHost(role, 0, expectedPID, s.probeFunc())
+	return s.perf.SetHost(role, 0, expectedPID, s.probeFunc())
 }
 
 // ListAuditTraces queries allowlisted local audit traces and collection availability.
 func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit.ListResult, error) {
-	if s == nil || s.recorder == nil {
+	if s.recorder == nil {
 		return audit.ListResult{
 			Traces:       []audit.TraceSummary{},
 			Availability: audit.Availability{Status: "unavailable"},
@@ -283,7 +265,7 @@ func (s *Service) ListAuditTraces(ctx context.Context, q audit.ListQuery) (audit
 
 // GetAuditTrace returns one allowlisted audit trace detail.
 func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.TraceDetail, bool, error) {
-	if s == nil || s.recorder == nil {
+	if s.recorder == nil {
 		return audit.TraceDetail{}, false, nil
 	}
 	detail, ok, err := s.recorder.GetTrace(ctx, traceID)
@@ -295,7 +277,7 @@ func (s *Service) GetAuditTrace(ctx context.Context, traceID string) (audit.Trac
 
 // RecordCaptureBlock records a content-free host pre-read capture block.
 func (s *Service) RecordCaptureBlock(rep CaptureBlockReport) string {
-	if s == nil || s.recorder == nil {
+	if s.recorder == nil {
 		return ""
 	}
 	header := audit.TraceSummary{
@@ -308,7 +290,7 @@ func (s *Service) RecordCaptureBlock(rep CaptureBlockReport) string {
 
 // FlushAudit waits until all previously enqueued audit records are processed.
 func (s *Service) FlushAudit(ctx context.Context) error {
-	if s == nil || s.recorder == nil {
+	if s.recorder == nil {
 		return nil
 	}
 	return s.recorder.Flush(ctx)
@@ -316,36 +298,32 @@ func (s *Service) FlushAudit(ctx context.Context) error {
 
 // ClearAudit atomically replaces local audit data with a durable clear receipt.
 func (s *Service) ClearAudit(ctx context.Context) (audit.TraceDetail, error) {
-	if s == nil || s.recorder == nil {
+	if s.recorder == nil {
 		return audit.TraceDetail{}, fault.New(fault.Unavailable, "audit collection is unavailable")
 	}
 	receipt, err := s.recorder.Clear(ctx)
 	if err != nil {
 		return audit.TraceDetail{}, auditManagementError(err)
 	}
-	if s.perf != nil {
-		s.perf.Clear(s.Generation())
-	}
-	if s.onAuditChanged != nil {
-		s.onAuditChanged()
-	}
+	s.perf.Clear(s.Generation())
+	s.onAuditChanged()
 	return receipt, nil
 }
 
+var validAuditRetentionDays = map[int]bool{7: true, 30: true, 90: true}
+
 // SetAuditRetention persists the selected retention period and prunes old records.
 func (s *Service) SetAuditRetention(ctx context.Context, days int) error {
-	if days != 7 && days != 30 && days != 90 {
+	if !validAuditRetentionDays[days] {
 		return fault.New(fault.InvalidArgument, "audit retention must be 7, 30, or 90 days")
 	}
-	if s == nil || s.recorder == nil {
+	if s.recorder == nil {
 		return fault.New(fault.Unavailable, "audit collection is unavailable")
 	}
 	if err := s.recorder.SetRetention(ctx, days); err != nil {
 		return auditManagementError(err)
 	}
-	if s.onAuditChanged != nil {
-		s.onAuditChanged()
-	}
+	s.onAuditChanged()
 	return nil
 }
 
@@ -361,16 +339,15 @@ func (s *Service) GetAuditPluginPerf(ctx context.Context, window, runtime string
 	if !ValidPerfRange(sinceMs, untilMs) {
 		return PerfReport{}, nil, fault.New(fault.InvalidArgument, "invalid performance time range")
 	}
-	p := s.Perf()
-	if p != nil && p.Due() {
+	if s.perf.Due() {
 		s.SampleNow(time.Now(), false)
 	}
-	report, err := p.Report(ctx, window, runtime, sinceMs, untilMs)
+	report, err := s.perf.Report(ctx, window, runtime, sinceMs, untilMs)
 	if err != nil {
 		return PerfReport{}, nil, perfQueryError(err, "performance history is unavailable")
 	}
 	var avail *audit.Availability
-	if s != nil && s.recorder != nil && p != nil {
+	if s.recorder != nil {
 		a := s.recorder.Availability(ctx)
 		avail = &a
 	}
@@ -385,7 +362,7 @@ func (s *Service) GetAuditBackgroundPerf(ctx context.Context, sinceMs, untilMs i
 	if !ValidPerfRange(sinceMs, untilMs) {
 		return PerfBackgroundResult{}, fault.New(fault.InvalidArgument, "invalid performance time range")
 	}
-	bg, err := s.Perf().Background(ctx, sinceMs, untilMs, limit)
+	bg, err := s.perf.Background(ctx, sinceMs, untilMs, limit)
 	if err != nil {
 		return PerfBackgroundResult{}, perfQueryError(err, "background performance history is unavailable")
 	}
@@ -456,15 +433,12 @@ func (s *Service) LogPipelineFailure(ctx context.Context, stage DiagnosticStage,
 	if s == nil || s.log == nil {
 		return
 	}
-	if code == "" {
-		code = fault.Internal
-	}
 	s.log.WarnContext(ctx, "pipeline.failed",
 		"stage", string(stage),
 		"result", string(result),
 		"backend", string(backend),
 		"content_kind", string(kind),
-		"code", string(code),
+		"code", string(cmp.Or(code, fault.Internal)),
 	)
 }
 

@@ -46,21 +46,24 @@ func ValidPerfRange(since, until int64) bool {
 	return since == 0 && until == 0 || since > 0 && until >= since
 }
 
+var perfWindowDurations = map[string]time.Duration{
+	"15m": 15 * time.Minute,
+	"24h": 24 * time.Hour,
+	"7d":  7 * 24 * time.Hour,
+	"30d": 30 * 24 * time.Hour,
+	"90d": 90 * 24 * time.Hour,
+}
+
+var perfAllowedRuntimes = map[perfFilter]bool{
+	"core": true, "proc": true, "lua": true, "builtin": true,
+}
+
 func perfWindow(w string) (string, time.Duration) {
-	switch strings.TrimSpace(w) {
-	case "15m":
-		return "15m", 15 * time.Minute
-	case "24h":
-		return "24h", 24 * time.Hour
-	case "7d":
-		return "7d", 7 * 24 * time.Hour
-	case "30d":
-		return "30d", 30 * 24 * time.Hour
-	case "90d":
-		return "90d", 90 * 24 * time.Hour
-	default:
-		return "1h", time.Hour
+	key := strings.TrimSpace(w)
+	if span, ok := perfWindowDurations[key]; ok {
+		return key, span
 	}
+	return "1h", time.Hour
 }
 
 type perfFilter string
@@ -72,9 +75,7 @@ func (f perfFilter) matches(runtime string) bool {
 func (p *PerfTracker) Report(ctx context.Context, window, runtime string, since, until int64) (PerfReport, error) {
 	label, span := perfWindow(window)
 	filter := perfFilter(strings.TrimSpace(runtime))
-	switch filter {
-	case "core", "proc", "lua", "builtin":
-	default:
+	if !perfAllowedRuntimes[filter] {
 		filter = ""
 	}
 	out := PerfReport{Window: label, Generated: time.Now().UnixMilli() + perfWallOffsetMs()}

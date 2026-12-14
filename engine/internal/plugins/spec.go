@@ -29,77 +29,115 @@ func repeated(values []string) bool {
 	return false
 }
 
+var validCapabilities = map[string]bool{
+	plugin.CapSyncBackend: true,
+	plugin.CapObserver:    true,
+	plugin.CapProcessor:   true,
+	plugin.CapAction:      true,
+	plugin.CapEnricher:    true,
+}
+
+var validProcessorStages = map[string]bool{
+	"":                            true,
+	plugin.ProcessorStageGuard:    true,
+	plugin.ProcessorStageAnnotate: true,
+}
+
+var validEnrichAccepts = map[string]bool{
+	"text": true, "image": true, "files": true,
+}
+
+var validEnrichTriggers = map[string]bool{
+	plugin.EnrichTriggerOnCommit: true,
+	plugin.EnrichTriggerOnDemand: true,
+	plugin.EnrichTriggerManual:   true,
+}
+
+func firstRuleError(rules []struct {
+	bad bool
+	msg string
+}) error {
+	for _, r := range rules {
+		if r.bad {
+			return errors.New(r.msg)
+		}
+	}
+	return nil
+}
+
+func uniqueAllowed(values []string, allowed map[string]bool) bool {
+	return uniqueBy(values, func(v string) bool { return allowed[v] })
+}
+
+func uniqueBy(values []string, ok func(string) bool) bool {
+	for i, v := range values {
+		if !ok(v) || slices.Contains(values[:i], v) {
+			return false
+		}
+	}
+	return true
+}
+
+func validSettingsDigest(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	digest, err := hex.DecodeString(raw)
+	return err == nil && len(digest) == sha256.Size && raw == hex.EncodeToString(digest)
+}
+
 // Prepare verifies adapter capabilities and returns the executable action
 // declarations. Errors contain only fixed reasons that the host may expose.
 func Prepare(s plugin.Spec, impl plugin.Plugin, events []string) ([]Action, error) {
-	if s.SettingsSHA256 != "" {
-		digest, err := hex.DecodeString(s.SettingsSHA256)
-		if err != nil || len(digest) != sha256.Size || s.SettingsSHA256 != hex.EncodeToString(digest) {
-			return nil, errors.New("invalid settings schema digest")
-		}
+	if !validSettingsDigest(s.SettingsSHA256) {
+		return nil, errors.New("invalid settings schema digest")
 	}
-	var proc, act, obs, backend, enr bool
+	caps := make(map[string]bool, len(s.Capabilities))
 	for _, c := range s.Capabilities {
-		switch c {
-		case plugin.CapSyncBackend:
-			backend = true
-		case plugin.CapObserver:
-			obs = true
-		case plugin.CapProcessor:
-			proc = true
-		case plugin.CapAction:
-			act = true
-		case plugin.CapEnricher:
-			enr = true
-		default:
+		if !validCapabilities[c] {
 			return nil, errors.New("unsupported capability")
 		}
+		if caps[c] {
+			return nil, errors.New("a capability is listed twice")
+		}
+		caps[c] = true
 	}
-	if repeated(s.Capabilities) {
-		return nil, errors.New("a capability is listed twice")
-	}
-	if _, ok := impl.(plugin.Processor); proc != ok {
-		return nil, errors.New("capability processor does not match the implementation")
-	}
-	switch s.ProcessorStage {
-	case "", plugin.ProcessorStageGuard, plugin.ProcessorStageAnnotate:
-	default:
-		return nil, errors.New("unknown processor stage")
-	}
-	if s.ProcessorStage != "" && !proc {
-		return nil, errors.New("only processors declare a processor stage")
-	}
-	if _, ok := impl.(plugin.Actor); act != ok {
-		return nil, errors.New("capability action does not match the implementation")
-	}
-	if _, ok := impl.(plugin.Enricher); enr != ok {
-		return nil, errors.New("capability enricher does not match the implementation")
-	}
-	if enr != (s.Enricher != nil) {
-		return nil, errors.New("enricher spec must be declared exactly when the plugin has the enricher capability")
+	proc, act, obs, backend, enr := caps[plugin.CapProcessor], caps[plugin.CapAction], caps[plugin.CapObserver], caps[plugin.CapSyncBackend], caps[plugin.CapEnricher]
+	_, isProc := impl.(plugin.Processor)
+	_, isAct := impl.(plugin.Actor)
+	_, isEnr := impl.(plugin.Enricher)
+	_, isObs := impl.(plugin.Observer)
+	if err := firstRuleError([]struct {
+		bad bool
+		msg string
+	}{
+		{proc != isProc, "capability processor does not match the implementation"},
+		{!validProcessorStages[s.ProcessorStage], "unknown processor stage"},
+		{s.ProcessorStage != "" && !proc, "only processors declare a processor stage"},
+		{act != isAct, "capability action does not match the implementation"},
+		{enr != isEnr, "capability enricher does not match the implementation"},
+		{enr != (s.Enricher != nil), "enricher spec must be declared exactly when the plugin has the enricher capability"},
+	}); err != nil {
+		return nil, err
 	}
 	if s.Enricher != nil {
 		if verr := validateEnricherSpec(*s.Enricher); verr != nil {
 			return nil, verr
 		}
 	}
-	if !backend && (s.ExternalChannels || s.RemoteRevocation) {
-		return nil, errors.New("only sync backends declare channels")
-	}
-	if s.RemoteRevocation && !s.ExternalChannels {
-		return nil, errors.New("remote revocation applies to external channels")
-	}
-	switch {
-	case backend && s.TransportKind != plugin.TransportPeerSessions && s.TransportKind != plugin.TransportObjectStore:
-		return nil, errors.New("a sync backend declares peer_sessions or object_store")
-	case !backend && s.TransportKind != "":
-		return nil, errors.New("only sync backends declare a transport kind")
-	}
-	if _, ok := impl.(plugin.Observer); obs != ok {
-		return nil, errors.New("capability observer does not match the implementation")
-	}
-	if act != (len(s.Actions) != 0) {
-		return nil, errors.New("actions must be declared exactly when the plugin has the action capability")
+	validTransport := s.TransportKind == plugin.TransportPeerSessions || s.TransportKind == plugin.TransportObjectStore
+	if err := firstRuleError([]struct {
+		bad bool
+		msg string
+	}{
+		{!backend && (s.ExternalChannels || s.RemoteRevocation), "only sync backends declare channels"},
+		{s.RemoteRevocation && !s.ExternalChannels, "remote revocation applies to external channels"},
+		{backend && !validTransport, "a sync backend declares peer_sessions or object_store"},
+		{!backend && s.TransportKind != "", "only sync backends declare a transport kind"},
+		{obs != isObs, "capability observer does not match the implementation"},
+		{act != (len(s.Actions) != 0), "actions must be declared exactly when the plugin has the action capability"},
+	}); err != nil {
+		return nil, err
 	}
 
 	actions, err := prepareActions(s.Actions)
@@ -124,60 +162,35 @@ func validateEvents(events []string, proc, obs bool) error {
 			return errors.New("unknown event")
 		}
 	}
-	if repeated(events) {
-		return errors.New("an event is listed twice")
-	}
-	if len(events) != 0 && ((proc && procEv == 0) || (obs && obsEv == 0)) {
-		return errors.New("no subscribed event for one of its capabilities")
-	}
-	if (!proc && procEv != 0) || (!obs && obsEv != 0) {
-		return errors.New("an event does not match its capabilities")
-	}
-	return nil
+	return firstRuleError([]struct {
+		bad bool
+		msg string
+	}{
+		{repeated(events), "an event is listed twice"},
+		{len(events) != 0 && ((proc && procEv == 0) || (obs && obsEv == 0)), "no subscribed event for one of its capabilities"},
+		{(!proc && procEv != 0) || (!obs && obsEv != 0), "an event does not match its capabilities"},
+	})
 }
 
 func validateEnricherSpec(es plugin.EnricherSpec) error {
-	if es.TimeoutMS < 0 || es.TimeoutMS > rpc.MaxEnrichTimeoutMs {
-		return errors.New("enricher timeout is outside 0..120000ms")
-	}
-	if len(es.Accepts) == 0 || len(es.Accepts) > 3 {
-		return errors.New("invalid enricher accepts")
-	}
-	for i, k := range es.Accepts {
-		if (k != "text" && k != "image" && k != "files") || slices.Contains(es.Accepts[:i], k) {
-			return errors.New("invalid or repeated enricher input type")
-		}
-	}
-	if len(es.Triggers) == 0 || len(es.Triggers) > 3 {
-		return errors.New("invalid enricher triggers")
-	}
-	for i, t := range es.Triggers {
-		if (t != plugin.EnrichTriggerOnCommit && t != plugin.EnrichTriggerOnDemand && t != plugin.EnrichTriggerManual) || slices.Contains(es.Triggers[:i], t) {
-			return errors.New("invalid or repeated enricher trigger")
-		}
-	}
-	if len(es.RequiredTags) > 16 {
-		return errors.New("too many enricher required tags")
-	}
-	if !validTags(es.RequiredTags) {
-		return errors.New("invalid or repeated enricher required tag")
-	}
-	if len(es.Annotations) > 16 {
-		return errors.New("too many enricher annotation types")
-	}
-	for i, a := range es.Annotations {
-		if !rpc.ValidAnnotationType(a) || slices.Contains(es.Annotations[:i], a) {
-			return errors.New("invalid or repeated enricher annotation type")
-		}
-	}
-	return nil
+	return firstRuleError([]struct {
+		bad bool
+		msg string
+	}{
+		{es.TimeoutMS < 0 || es.TimeoutMS > rpc.MaxEnrichTimeoutMs, "enricher timeout is outside 0..120000ms"},
+		{len(es.Accepts) == 0 || len(es.Accepts) > 3, "invalid enricher accepts"},
+		{!uniqueAllowed(es.Accepts, validEnrichAccepts), "invalid or repeated enricher input type"},
+		{len(es.Triggers) == 0 || len(es.Triggers) > 3, "invalid enricher triggers"},
+		{!uniqueAllowed(es.Triggers, validEnrichTriggers), "invalid or repeated enricher trigger"},
+		{len(es.RequiredTags) > 16, "too many enricher required tags"},
+		{!validTags(es.RequiredTags), "invalid or repeated enricher required tag"},
+		{len(es.Annotations) > 16, "too many enricher annotation types"},
+		{!uniqueBy(es.Annotations, rpc.ValidAnnotationType), "invalid or repeated enricher annotation type"},
+	})
 }
 
 func validTags(tags []string) bool {
-	for i, tag := range tags {
-		if tag == "" || len(tag) > rpc.MaxTagBytes || !utf8.ValidString(tag) || slices.Contains(tags[:i], tag) {
-			return false
-		}
-	}
-	return true
+	return uniqueBy(tags, func(tag string) bool {
+		return tag != "" && len(tag) <= rpc.MaxTagBytes && utf8.ValidString(tag)
+	})
 }

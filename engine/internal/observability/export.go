@@ -75,15 +75,22 @@ func ExportAudit(ctx context.Context, recorder *audit.Recorder, format string, q
 
 func encodeAuditBatch(dst io.Writer, format string, batch []audit.TraceDetail, first bool) error {
 	if format == "jsonl" {
-		enc := json.NewEncoder(dst)
-		for _, record := range batch {
-			if err := enc.Encode(record); err != nil {
-				return err
-			}
-		}
-		return nil
+		return encodeAuditJSONL(dst, batch)
 	}
+	return encodeAuditCSV(dst, batch, first)
+}
 
+func encodeAuditJSONL(dst io.Writer, batch []audit.TraceDetail) error {
+	enc := json.NewEncoder(dst)
+	for _, record := range batch {
+		if err := enc.Encode(record); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func encodeAuditCSV(dst io.Writer, batch []audit.TraceDetail, first bool) error {
 	cw := csv.NewWriter(dst)
 	if first {
 		if err := cw.Write([]string{"trace_id", "kind", "origin", "created_ms", "updated_ms", "impact", "detail_json"}); err != nil {

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Validate and preview harvested seeds without pushing a branch or opening a PR
+        description: Validate harvested seeds without pushing a branch, opening or updating a PR, or changing labels
         type: boolean
         default: false
 
@@ -93,12 +93,12 @@ jobs:
         if: steps.collect.outputs.count != '0'
         run: |
           set -euo pipefail
+          # Both modes validate the merged baseline in this checkout. Dry run skips publication below.
           node tools/uipreview/harvest-seed.mjs \
             --baseline tools/uipreview/fixtures/baseline.json \
             --overlays-dir .build/harvest/overlays \
             --out-summary .build/harvest/pr-body.md \
-            --out-result .build/harvest/result.json \
-            ${{ inputs.dry_run && '--dry-run' || '' }}
+            --out-result .build/harvest/result.json
 
           HARVESTED_COUNT="$(jq -r '.harvested | length' .build/harvest/result.json)"
           echo "harvested=${HARVESTED_COUNT}" >> "$GITHUB_OUTPUT"

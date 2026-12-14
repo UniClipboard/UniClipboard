@@ -2,7 +2,9 @@ package delivery
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -81,5 +83,123 @@ func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
 	}}) {
 		rt.Workers.Wait()
 		t.Fatal("stopping engine admitted a new peer send")
+	}
+}
+
+type hookErrContext struct {
+	context.Context
+	onFirstErr func()
+	once       sync.Once
+}
+
+func (c *hookErrContext) Err() error {
+	err := c.Context.Err()
+	c.once.Do(c.onFirstErr)
+	return err
+}
+
+func TestSchedulerEnqueueCancelledWhileWaitingForLockDoesNotReplacePending(t *testing.T) {
+	var workers sync.WaitGroup
+	s := NewScheduler[struct{}](func(n int) bool {
+		workers.Add(n)
+		return true
+	}, &workers)
+
+	activeStarted := make(chan struct{})
+	releaseActive := make(chan struct{})
+	activePreempted := make(chan error, 1)
+	if !s.Enqueue(t.Context(), &Job[struct{}]{
+		Peer: "peer-a",
+		Run: func(ctx context.Context) {
+			close(activeStarted)
+			select {
+			case <-releaseActive:
+			case <-ctx.Done():
+				activePreempted <- context.Cause(ctx)
+			}
+		},
+	}) {
+		t.Fatal("active job was not admitted")
+	}
+	<-activeStarted
+
+	pendingRan := make(chan struct{})
+	pendingDropped := make(chan error, 1)
+	if !s.Enqueue(t.Context(), &Job[struct{}]{
+		Peer: "peer-a",
+		Run:  func(context.Context) { close(pendingRan) },
+		Drop: func(err error) { pendingDropped <- err },
+	}) {
+		t.Fatal("pending job was not admitted")
+	}
+
+	subCtx, cancelSub := context.WithCancel(t.Context())
+	var checkedUnderLock bool
+	hookCtx := &hookErrContext{
+		Context: subCtx,
+		onFirstErr: func() {
+			if s.mu.TryLock() {
+				s.mu.Unlock()
+				return
+			}
+			checkedUnderLock = true
+		},
+	}
+	cancelledDropped := make(chan error, 1)
+	cancelledRan := make(chan struct{}, 1)
+
+	// Hold s.mu so Enqueue must wait on the queue lock while the submission is cancelled.
+	s.mu.Lock()
+	enqueued := make(chan bool, 1)
+	go func() {
+		enqueued <- s.Enqueue(t.Context(), &Job[struct{}]{
+			Peer:       "peer-a",
+			Manual:     true,
+			Submission: hookCtx,
+			Run:        func(context.Context) { cancelledRan <- struct{}{} },
+			Drop:       func(err error) { cancelledDropped <- err },
+		})
+	}()
+	cancelSub()
+	s.mu.Unlock()
+
+	if !<-enqueued {
+		t.Fatal("cancelled job reported sealed admission")
+	}
+	if !checkedUnderLock {
+		t.Fatal("Enqueue checked submission cancellation without holding the queue lock")
+	}
+	select {
+	case err := <-cancelledDropped:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled job dropped with %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled job was not dropped")
+	}
+
+	select {
+	case err := <-activePreempted:
+		t.Fatalf("cancelled manual job preempted active send: %v", err)
+	default:
+	}
+	select {
+	case err := <-pendingDropped:
+		t.Fatalf("cancelled job replaced and dropped valid pending send: %v", err)
+	default:
+	}
+
+	close(releaseActive)
+	workers.Wait()
+
+	select {
+	case <-pendingRan:
+	default:
+		t.Fatal("valid pending send never ran")
+	}
+	select {
+	case <-cancelledRan:
+		t.Fatal("cancelled job ran")
+	default:
 	}
 }

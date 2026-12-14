@@ -78,11 +78,12 @@ func (s *Scheduler[B]) start(ctx context.Context, j *Job[B]) {
 // A catch-up never replaces a pending send. An explicit send preempts an
 // automatic body, but still waits for it to release the transport.
 func (s *Scheduler[B]) Enqueue(ctx context.Context, j *Job[B]) bool {
+	s.mu.Lock()
 	if err := j.err(); err != nil {
+		s.mu.Unlock()
 		j.Drop(err)
 		return true
 	}
-	s.mu.Lock()
 	q := s.peers[j.Peer]
 	if q == nil {
 		admitted := s.admit(1)
